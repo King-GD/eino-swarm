@@ -14,6 +14,14 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Opening or closing the side panel by hand applies to that conversation only; switching conversations returns to the automatic open/close instead of keeping the panel pinned everywhere.
+
+- Settings no longer restyles every menu and dialog in the app while it is open; only the menus and dialogs Settings itself opens take its style.
+
+- The composer tools menu is only as tall as its content, up to 320px, instead of always filling that height.
+
+- The Chinese sub-agent wait count now says it counts successful finishes, matching the English.
+
 - The native window-corner cover test expects the colour actually painted at the sampled corner, which is the title bar rail when the sidebar is open.
 
 ### Removed
@@ -70,7 +78,7 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 - Moved New conversation to the top of the sidebar and unified composer menu switching, placement and focus.
 
-- Refreshed the PC/Web conversation workspace with an inline home composer, a compact default conversation list, a live activity indicator and a finished-turn marker.
+- Refreshed the PC/Web conversation workspace with an inline home composer, a compact default conversation list, a live activity indicator and a finished-turn marker. Under the FOFA palette the home composer also takes FOFA's gradient search rim and magnifier send button over a static earth background; other palettes keep their own composer and arrow send button. The sidebar shows no shortcut hints.
 
 - The engine compresses Responses request bodies of at least 1 KiB when the
   selected Gateway advertises gzip support and compression saves bytes. Older
