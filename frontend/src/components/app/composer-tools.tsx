@@ -275,14 +275,14 @@ export function ComposerTools({
         align="start"
         collisionPadding={8}
         sideOffset={placement.sideOffset}
-        style={{ height: placement.maxHeight, maxHeight: "var(--radix-dropdown-menu-content-available-height)" }}
+        style={{ maxHeight: `min(${placement.maxHeight}px, var(--radix-dropdown-menu-content-available-height))` }}
         data-testid="composer-tools-menu"
         onCloseAutoFocus={(event) => {
           if (!openingSettings.current && !switchingComposerPopup(triggerRef.current, "tools")) return
           openingSettings.current = false
           event.preventDefault()
         }}
-        className="z-[80] grid w-80 grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden p-0"
+        className="z-[80] flex w-80 flex-col overflow-hidden p-0"
       >
         <div className="space-y-1.5 border-b px-2 py-2">
           <Input

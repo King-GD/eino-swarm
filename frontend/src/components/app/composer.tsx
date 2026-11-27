@@ -677,6 +677,7 @@ export function Composer({
             value={text}
             rows={1}
             disabled={disabled}
+            aria-busy={creatingThread || undefined}
             data-testid="composer-input" data-slot="composer-input"
             data-prediction={suggestion ? "true" : undefined}
             title={suggestion ? t("composer.predictionHint") : undefined}
@@ -699,7 +700,7 @@ export function Composer({
               "max-h-[200px] min-h-[44px] overflow-y-auto rounded-none border-0 bg-transparent px-4 py-3 shadow-none focus-visible:ring-0",
               // Creating the thread takes one round trip; dimming the draft for
               // it reads as a flash. Every other disabled state stays visible.
-              creatingThread && "disabled:opacity-100",
+              creatingThread && "disabled:opacity-100 disabled:cursor-progress",
               draftOverflows ? "thin-scrollbar" : "composer-scroll-fit",
             )}
             onChange={(e) => {

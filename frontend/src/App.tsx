@@ -56,6 +56,7 @@ import { toggleLocalePref, useT } from "@/lib/use-t"
 import { isMac, readSidebarOpen, writeSidebarOpen } from "@/lib/utils"
 import { WIDE_WORKSPACE_MIN, WIDE_WORKSPACE_QUERY } from "@/lib/breakpoints"
 import { useMediaQuery } from "@/lib/use-media-query"
+import { choosePanel, panelOpenFor, type PanelChoice } from "@/lib/panel-choice"
 import { desktopShell, openLinksNatively } from "@/lib/shell"
 import { applyTheme, useApp } from "@/store/app"
 import { waitingThreadIds } from "@/store/app-schedule"
@@ -137,7 +138,7 @@ function TaskBody({ chat }: { chat: ReactNode }) {
 function AppShell() {
   const t = useT()
   const loginWall = useApp((s) => showLoginGate(s.meta))
-  const [panelChoice, setPanelOpen] = useState<boolean | null>(null)
+  const [panelChoice, setPanelChoice] = useState<PanelChoice>(null)
   const [sidebarOpen, setSidebarOpen] = useState(readSidebarOpen)
   const [panelTab, setPanelTab] = useState<PanelTab>("agents")
   const [paletteOpen, setPaletteOpen] = useState(false)
@@ -203,10 +204,10 @@ function AppShell() {
     s.activeId !== s.freshThreadId || s.status.running || s.transcript.running ||
     visibleManagerBlockCount(s.transcript) > 0 || s.historyHasMore || liveWorkers(s.transcript) > 0
   )))
-  const panelOpen = panelChoice ?? (wideWorkspace && (showThreadInspector || scheduledPane))
+  const panelOpen = panelOpenFor(panelChoice, activeId, wideWorkspace && (showThreadInspector || scheduledPane))
   const showInspector = useCallback((tab: PanelTab) => {
     useSideChat.getState().close()
-    setPanelOpen(true)
+    setPanelChoice(choosePanel(useApp.getState().activeId, true))
     setPanelTab(tab)
   }, [])
   const openKnowledgePage = useCallback((page: string) => {
@@ -228,7 +229,7 @@ function AppShell() {
   const togglePanel = useCallback(() => {
     const chat = useSideChat.getState()
     if (chat.session) chat.close()
-    setPanelOpen(Boolean(chat.session) || !panelOpen)
+    setPanelChoice(choosePanel(useApp.getState().activeId, Boolean(chat.session) || !panelOpen))
   }, [panelOpen])
 
   const toggleSidebar = useCallback(() => {

@@ -65,7 +65,6 @@ export const zh: { [K in keyof typeof en]: string } = {
   "header.waiting": "等待中",
   "header.yourTurn": "请选择",
   "header.compressing": "压缩中",
-  "header.newConversation": "新对话",
   "header.hideConversations": "隐藏会话列表",
   "header.showConversations": "显示会话列表",
   "header.switchTheme": "切换主题",
@@ -160,8 +159,6 @@ export const zh: { [K in keyof typeof en]: string } = {
 
   "empty.title": "你好，今天想做点什么？",
   "empty.greeting": "你好，{name}",
-  "empty.lead":
-    "给 zwai 一个目标，或直接拖入文件开始。",
   "empty.research.title": "从多角度调研",
   "empty.research.hint": "对比不同来源，整理成简报",
   "empty.research.text":
@@ -505,7 +502,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   "transcript.waitingFor": "正在等待 {n} 个子代理",
   "transcript.waitEnded": "本次等待已结束",
   "transcript.waitFailed": "本次等待失败",
-  "transcript.waitCompleted": "已完成 {done}/{total}",
+  "transcript.waitCompleted": "{done}/{total} 已成功完成",
   "transcript.answerStart": "回到回答开头",
   "transcript.answerFiles": "回答中提到的文件",
   "transcript.collectingWait": "正在收回子代理结果",

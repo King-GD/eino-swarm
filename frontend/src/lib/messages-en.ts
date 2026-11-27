@@ -64,7 +64,6 @@ export const en = {
   "header.waiting": "Waiting",
   "header.yourTurn": "Your turn",
   "header.compressing": "Compressing",
-  "header.newConversation": "New conversation",
   "header.hideConversations": "Hide conversations",
   "header.showConversations": "Show conversations",
   "header.switchTheme": "Switch theme",
@@ -159,8 +158,6 @@ export const en = {
 
   "empty.title": "Hello, what would you like to work on?",
   "empty.greeting": "Hello, {name}",
-  "empty.lead":
-    "Give zwai a goal, or drop in a file to get started.",
   "empty.research.title": "Research something broad",
   "empty.research.hint":
     "Compare sources and build a brief.",
