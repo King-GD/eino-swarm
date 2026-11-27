@@ -1,21 +1,22 @@
 import ForceGraph from "force-graph"
-import { Layers, Loader2, Search } from "lucide-react"
+import { Loader2, Search } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import enlargeIcon from "../../../assets/easm/enlarge.svg"
 import shrinkIcon from "../../../assets/easm/shrink.svg"
 import fitIcon from "../../../assets/easm/zoomfit.svg"
+import { Button } from "../../ui/button"
 import { Input } from "../../ui/input"
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../../ui/tooltip"
 import {
-  collapsedHidden, displayKind, graphLabel, highlightIds, hoverIds, kindLabel, layoutOrder, nodeRadius, searchNodes, summaryStats, visibleIds, wrapLabel,
-  type EasmIndex, type EasmTree,
+  collapsedHidden, displayKind, graphLabel, highlightIds, hoverIds, hoverRelations, kindLabel, kindMode, layoutOrder, nodeRadius, searchNodes, SHOW_ALL_KINDS, summaryStats, visibleIds,
+  toggleKindHidden, wrapLabel, type EasmIndex, type EasmTree, type KindModes,
 } from "../../../lib/easm/model"
 import { useEasmText } from "../../../lib/easm/messages"
-import type { DisplayKind, EasmResult } from "../../../lib/easm/types"
+import type { DisplayKind, EasmNode, EasmResult } from "../../../lib/easm/types"
 import { cn } from "@/lib/cn"
-import { badgeCenter, BADGE_HIT_RADIUS, chooseLabels, drawLabels, drawLink, drawNode, FONT_SIZE, MAX_LABEL_WIDTH, type DrawState, type GraphLink, type GraphNode, type Palette } from "./graph-canvas"
+import { badgeCenter, BADGE_HIT_RADIUS, chooseLabels, drawLabels, drawLink, drawNode, drawRelations, FONT_SIZE, MAX_LABEL_WIDTH, type DrawState, type GraphLink, type GraphNode, type Palette } from "./graph-canvas"
 import { KIND_ICONS, KIND_TOKENS, tokenColor } from "./kind-style"
-import { KindIcon, NodeCard } from "./node-card"
+import { KindLegend, MergeAllButton } from "./kind-legend"
+import { NodeCard } from "./node-card"
 
 /** Tests and the dialog read a node's on-canvas point to click it. */
 export interface GraphElement extends HTMLDivElement {
@@ -44,6 +45,7 @@ function readPalette(element: Element): Palette {
     background: tokenColor(element, "--card"),
     edge: tokenColor(element, "--easm-edge"),
     highlight: tokenColor(element, "--easm-highlight"),
+    relation: tokenColor(element, "--primary"),
     kind: (kind: DisplayKind) => kinds.get(kind) ?? "gray",
     rootRing: (alpha: number) => `hsl(${root} / ${alpha})`,
   }
@@ -84,7 +86,7 @@ function ancestorsOf(tree: EasmTree, id: string): string[] {
   return path
 }
 
-export function AssetGraph({ result, index, loading = false, expanded = false, mobile = false, visible: active = true, collapsed = NO_COLLAPSED, onCollapseChange, folded = false, onFoldedChange }: {
+export function AssetGraph({ result, index, loading = false, expanded = false, mobile = false, visible: active = true, collapsed = NO_COLLAPSED, onCollapseChange, kinds, counts, allNodes, modes = SHOW_ALL_KINDS, onModesChange }: {
   result: EasmResult
   index: EasmIndex
   loading?: boolean
@@ -95,14 +97,19 @@ export function AssetGraph({ result, index, loading = false, expanded = false, m
    *  show the same tree. */
   collapsed?: ReadonlySet<string>
   onCollapseChange?: (next: Set<string>) => void
-  /** The one "fold same-type nodes" switch; the panel owns it like the collapse state. */
-  folded?: boolean
-  onFoldedChange?: (next: boolean) => void
+  /** Every type in the unfiltered result, so a hidden type keeps its legend icon. */
+  kinds?: DisplayKind[]
+  counts?: ReadonlyMap<DisplayKind, number>
+  /** The unfiltered nodes, so search can say a match sits in a hidden type. */
+  allNodes?: EasmNode[]
+  /** Show, merge or hide per type; the panel owns it like the collapse state. */
+  modes?: KindModes
+  onModesChange?: (next: KindModes) => void
 }) {
   const text = useEasmText()
   const textRef = useRef(text)
   textRef.current = text
-  const [hidden, setHidden] = useState<Set<DisplayKind>>(() => new Set())
+  const [hiddenHit, setHiddenHit] = useState<{ id: string; kind: DisplayKind } | null>(null)
   const [selected, setSelected] = useState<string | null>(index.rootId ?? result.nodes[0]?.id ?? null)
   const [focus, setFocus] = useState<Focus>(null)
   const [cardId, setCardId] = useState<string | null>(null)
@@ -112,12 +119,12 @@ export function AssetGraph({ result, index, loading = false, expanded = false, m
   // their settled positions, so expanding returns the branch where it was.
   const hiddenByCollapse = useMemo(() => collapsed.size ? collapsedHidden(index.tree, collapsed) : null, [collapsed, index.tree])
   const visible = useMemo(() => {
-    const base = visibleIds(view.nodes, view.edges, hidden)
+    const base = visibleIds(view.nodes, view.edges)
     if (!hiddenByCollapse) return base
     const next = new Set(base)
     for (const id of hiddenByCollapse) next.delete(id)
     return next
-  }, [view, hidden, hiddenByCollapse])
+  }, [view, hiddenByCollapse])
   const currentSelection = (selected && visibleAncestor(index.tree, selected, visible)) ?? index.rootId
 
   const sectionRef = useRef<HTMLElement>(null)
@@ -132,6 +139,8 @@ export function AssetGraph({ result, index, loading = false, expanded = false, m
   const hoveredRef = useRef<string | null>(null)
   const treeRef = useRef(index.tree)
   treeRef.current = index.tree
+  const indexRef = useRef(index)
+  indexRef.current = index
   // The click focus highlight; a hovered branch replaces it until the pointer leaves.
   const focusHighlightRef = useRef<Set<string>>(new Set())
   const focusRef = useRef({ selected, cardId })
@@ -150,15 +159,18 @@ export function AssetGraph({ result, index, loading = false, expanded = false, m
 
   const stats = summaryStats(result.summary, text)
   const graphKinds = new Set(view.nodes.map(displayKind))
-  const legend = index.legend.filter((kind) => kind !== "root" && graphKinds.has(kind))
+  const legend = kinds ?? index.legend.filter((kind) => kind !== "root" && graphKinds.has(kind))
+  const hiddenKinds = legend.filter((kind) => kindMode(modes, kind) === "hide").length
+  const mergedKinds = legend.filter((kind) => kindMode(modes, kind) === "group").length
 
   useEffect(() => {
     setSelected(currentSelection)
     setFocus((current) => current && visible.has(current.id) ? current : null)
     setCardId((current) => {
       if (!current || visible.has(current)) return current
-      // A collapsed branch moves the card up to the node that hides it. A node
-      // filtered out by its kind keeps the old behaviour: the card stays put.
+      // A hidden type takes its nodes out of the graph, and their card with them.
+      if (!index.byId.has(current)) return null
+      // A collapsed branch moves the card up to the node that hides it.
       return hiddenByCollapse?.has(current) ? visibleAncestor(index.tree, current, visible) : current
     })
     drawState.current.rootId = index.rootId
@@ -209,9 +221,19 @@ export function AssetGraph({ result, index, loading = false, expanded = false, m
   const applyHighlight = useCallback(() => {
     const hovered = hoveredRef.current
     drawState.current.highlighted = hovered ? hoverIds(treeRef.current, hovered, drawState.current.rootId) : focusHighlightRef.current
+    // The hovered node's own cross-branch links light their far end and draw
+    // a line to it; nothing is drawn for them otherwise.
+    const links = hoverRelations(indexRef.current, hovered, visibleRef.current)
+    const nodes = new Map(nodesRef.current.map((node) => [node.id, node]))
+    drawState.current.relationLinks = links.flatMap(({ source, target, confirmed }) => {
+      const from = nodes.get(source), to = nodes.get(target)
+      return from && to ? [{ source: from, target: to, confirmed }] : []
+    })
+    drawState.current.relationEnds = new Set(links.flatMap((link) => [link.source, link.target]))
     const stage = stageRef.current
     if (stage) {
-      stage.dataset.highlightedNodes = String(drawState.current.highlighted.size)
+      stage.dataset.highlightedNodes = String(new Set([...drawState.current.highlighted, ...drawState.current.relationEnds]).size)
+      stage.dataset.relationLines = String(drawState.current.relationLinks.length)
       stage.dataset.hoveredId = hovered ?? ""
     }
   }, [])
@@ -330,7 +352,10 @@ export function AssetGraph({ result, index, loading = false, expanded = false, m
         }
       })
       .linkCanvasObject((l, ctx, zoom) => drawLink(l, ctx, zoom, drawState.current, palette()))
-      .onRenderFramePost((ctx, zoom) => drawLabels(ctx, zoom, drawState.current, palette()))
+      .onRenderFramePost((ctx, zoom) => {
+        drawRelations(ctx, zoom, drawState.current, palette())
+        drawLabels(ctx, zoom, drawState.current, palette())
+      })
       .linkLabel(() => "")
       .onNodeClick((n, event) => {
         // The badge sits outside the node circle, so the click has to be
@@ -547,20 +572,18 @@ export function AssetGraph({ result, index, loading = false, expanded = false, m
 
   useEffect(() => { if (cardId) requestAnimationFrame(repositionCard) }, [cardId, repositionCard])
 
-  const toggleKind = (kind: DisplayKind) => {
-    const next = new Set(hidden)
-    if (next.has(kind)) next.delete(kind)
-    else next.add(kind)
-    setHidden(next)
-    const stillVisible = visibleIds(view.nodes, view.edges, next)
-    if (cardId && visible.has(cardId) && !stillVisible.has(cardId)) setCardId(null)
-  }
-
   const search = () => {
+    setHiddenHit(null)
     // Search reads every node, not just the drawn ones: a hit inside a
     // collapsed branch must still be reachable from the search box.
     const first = searchNodes(result.nodes, query, new Set(result.nodes.map((node) => node.id)))[0]
-    if (!first) return
+    if (!first) {
+      // A hidden type is not on the graph at all. Say so instead of
+      // reporting nothing, and leave showing it to the user.
+      const hidden = allNodes?.length ? searchNodes(allNodes, query, new Set(allNodes.map((node) => node.id)))[0] : undefined
+      if (hidden && kindMode(modes, displayKind(hidden)) === "hide") setHiddenHit({ id: hidden.id, kind: displayKind(hidden) })
+      return
+    }
     const blocked = ancestorsOf(index.tree, first.id).filter((id) => collapsedRef.current.has(id))
     if (blocked.length) {
       const next = new Set(collapsedRef.current)
@@ -572,12 +595,31 @@ export function AssetGraph({ result, index, loading = false, expanded = false, m
     select(first.id, false, true, "node")
   }
 
+  // A hit whose type was just shown can land under a branch the user
+  // collapsed; open that path too before selecting it.
   useEffect(() => {
     const id = pendingSelect.current
-    if (!id || !visible.has(id)) return
+    if (!id || !index.byId.has(id)) return
+    if (!visible.has(id)) {
+      const blocked = ancestorsOf(index.tree, id).filter((up) => collapsedRef.current.has(up))
+      if (!blocked.length) return
+      const next = new Set(collapsedRef.current)
+      for (const up of blocked) next.delete(up)
+      onCollapseRef.current?.(next)
+      return
+    }
     pendingSelect.current = null
     select(id, false, true, "node")
-  }, [visible, select])
+  }, [visible, select, index.byId, index.tree])
+
+  const showHiddenHit = () => {
+    if (!hiddenHit) return
+    pendingSelect.current = hiddenHit.id
+    // A type merged before it was hidden comes back merged; the pending
+    // selection then opens the hit's group like any collapsed branch.
+    onModesChange?.(toggleKindHidden(modes, hiddenHit.kind))
+    setHiddenHit(null)
+  }
 
   const zoomBy = (step: number) => {
     const graph = graphRef.current
@@ -593,10 +635,16 @@ export function AssetGraph({ result, index, loading = false, expanded = false, m
       <div className="relative">
         <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
         <Input type="search" aria-label={text.search} placeholder={text.searchPlaceholder} value={query} className="h-8 pl-8 text-xs"
-          onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") search() }} />
+          onChange={(e) => { setQuery(e.target.value); setHiddenHit(null) }} onKeyDown={(e) => { if (e.key === "Enter") search() }} />
       </div>
+      {hiddenHit ? (
+        <p role="status" data-testid="easm-hidden-hit" className="m-0 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          {text.hiddenMatch(kindLabel(hiddenHit.kind, text))}
+          <Button size="sm" variant="outline" className="h-6 px-2 text-xs" onClick={showHiddenHit}>{text.showKind}</Button>
+        </p>
+      ) : null}
       <section ref={sectionRef} aria-label={text.graph} className={cn("relative flex min-h-0 flex-col overflow-hidden rounded-xl border bg-card", expanded ? "flex-1" : "")}>
-        {stats.length ? (
+        {stats.length || hiddenKinds || mergedKinds ? (
           <p className="m-0 flex flex-wrap items-center gap-x-1 border-b px-3 py-2.5 text-[11px] text-muted-foreground">
             {stats.map(([count, label], i) => (
               <span key={label} className="whitespace-nowrap">
@@ -604,6 +652,16 @@ export function AssetGraph({ result, index, loading = false, expanded = false, m
                 <b className="text-xs font-semibold text-foreground tabular-nums">{count}</b> {label}
               </span>
             ))}
+            {/* Never leave the user wondering where nodes went: name what the
+                type choice took away and offer the way back. */}
+            {hiddenKinds || mergedKinds ? (
+              <span data-testid="easm-kind-status" className="ml-auto flex items-center gap-1.5 whitespace-nowrap">
+                {hiddenKinds ? <span>{text.hiddenKinds(hiddenKinds)}</span> : null}
+                {hiddenKinds && mergedKinds ? <span aria-hidden>·</span> : null}
+                {mergedKinds ? <span>{text.mergedKinds(mergedKinds)}</span> : null}
+                <button type="button" className="text-primary underline-offset-2 hover:underline" onClick={() => onModesChange?.(SHOW_ALL_KINDS)}>{text.resetKinds}</button>
+              </span>
+            ) : null}
           </p>
         ) : null}
         <div className={cn("relative", expanded ? "min-h-0 flex-1" : "h-[460px]")}>
@@ -625,45 +683,9 @@ export function AssetGraph({ result, index, loading = false, expanded = false, m
                 <button type="button" className={toolButton} aria-label={text.zoomOutGraph} title={text.zoomOut} onClick={() => zoomBy(-0.3)}><MaskIcon src={shrinkIcon} /></button>
               </> : null}
               <button type="button" className={toolButton} aria-label={text.fit} title={text.fit} onClick={fit}><MaskIcon src={fitIcon} /></button>
+              {onModesChange && legend.length ? <MergeAllButton kinds={legend} modes={modes} onChange={onModesChange} className={toolButton} /> : null}
             </div>
-            <TooltipProvider delayDuration={300}>
-              <div className="flex min-w-0 flex-wrap items-start justify-end gap-1.5">
-                {legend.length ? (
-                  <div role="group" aria-label={text.kindFilter} className="flex min-w-0 flex-wrap justify-end gap-1.5">
-                    {legend.map((kind) => {
-                      const label = kindLabel(kind, text)
-                      return (
-                        <Tooltip key={kind}>
-                          <TooltipTrigger asChild aria-describedby={undefined}>
-                            <button type="button" aria-label={label} aria-pressed={!hidden.has(kind)} onClick={() => toggleKind(kind)}
-                              className={cn(toolButton, "pointer-events-auto shrink-0 rounded-full aria-[pressed=false]:[&>span]:opacity-35")}>
-                              <KindIcon kind={kind} />
-                            </button>
-                          </TooltipTrigger>
-                          <TooltipContent side="bottom">{label}</TooltipContent>
-                        </Tooltip>
-                      )
-                    })}
-                  </div>
-                ) : null}
-                {/* Its own row below the type icons: the tooltip carries the
-                    name, so the canvas keeps no text label. */}
-                {onFoldedChange && view.nodes.length ? (
-                  <div className="flex w-full justify-end">
-                    <Tooltip>
-                      <TooltipTrigger asChild aria-describedby={undefined}>
-                        <button type="button" aria-label={text.foldKinds} aria-pressed={folded} data-testid="easm-fold-kinds"
-                          onClick={() => onFoldedChange(!folded)}
-                          className={cn(toolButton, "pointer-events-auto shrink-0 rounded-full aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground")}>
-                          <Layers className="size-4" aria-hidden />
-                        </button>
-                      </TooltipTrigger>
-                      <TooltipContent side="bottom">{text.foldKinds}</TooltipContent>
-                    </Tooltip>
-                  </div>
-                ) : null}
-              </div>
-            </TooltipProvider>
+            {legend.length ? <KindLegend kinds={legend} counts={counts} modes={modes} onChange={onModesChange} /> : null}
           </div>
         </div>
         {cardNode ? (

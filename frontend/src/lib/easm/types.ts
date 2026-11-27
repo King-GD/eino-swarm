@@ -63,6 +63,22 @@ export interface EasmEdge {
   confirmed?: boolean
 }
 
+/** Enumerated cross-branch relation types (definition v4). */
+export type RelationType =
+  | "same_entity" | "invests_in" | "branch_of" | "officer_of" | "located_at" | "contact_of"
+  | "filing_subject" | "icp_covers" | "cert_covers" | "cert_subject" | "org_is" | "mail_service"
+  | "hosted_in" | "announced_by" | "fingerprint_on" | "affects" | "url_of" | "published_on"
+
+/** A link beside the first-source tree. The backend finds it; the graph only
+ *  draws it while one of its ends is hovered. */
+export interface EasmRelation {
+  source: string
+  target: string
+  type: RelationType
+  confirmed: boolean
+  basis?: EasmBasis[]
+}
+
 export interface EasmTagEvidence {
   title: string
   date?: string
@@ -119,6 +135,8 @@ export interface EasmResult {
   collection: EasmCollection
   nodes: EasmNode[]
   edges: EasmEdge[]
+  /** Absent before definition v4 and on a portrait without cross-branch links. */
+  relations?: EasmRelation[]
   summary?: { clues?: number; fofa_assets?: number; fofa_ips?: number }
   heat: { date: string; value: number }[]
   components: EasmComponent[]

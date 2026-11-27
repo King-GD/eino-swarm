@@ -17,6 +17,7 @@
   --color-easm-other: hsl(var(--easm-other));
   --color-easm-edge: hsl(var(--easm-edge));
   --color-easm-highlight: hsl(var(--easm-highlight));
+  --color-easm-relation: hsl(var(--easm-relation));
 }
 
 @layer base {
@@ -40,5 +41,6 @@
     --easm-other: 220 9% 52%;
     --easm-edge: 212 18% 62%;
     --easm-highlight: 40 100% 35%;
+    --easm-relation: var(--primary);
   }
 }

@@ -4,7 +4,7 @@ import { cn } from "../../../lib/cn"
 import type { EasmSectionStatus } from "../../../lib/easm/data"
 import { Button } from "../../ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../ui/dialog"
-import { foldByKind, indexResult, kindLabel } from "../../../lib/easm/model"
+import { applyKindModes, groupId, indexResult, kindCounts, kindLabel, kindMode, resultKinds, SHOW_ALL_KINDS, type KindModes } from "../../../lib/easm/model"
 import { useEasmText } from "../../../lib/easm/messages"
 import type { EasmResult } from "../../../lib/easm/types"
 import { AssetGraph } from "./asset-graph"
@@ -27,12 +27,15 @@ export function EasmPanel({ result, graphLoading, heatStatus, componentsStatus, 
   headerActions?: ReactNode
 }) {
   const text = useEasmText()
-  // "Fold same-type nodes" only decides whether to fold; which groups are open
-  // is view state, and turning the switch off returns the original graph.
-  const [folded, setFolded] = useState(false)
-  const shown = useMemo(() => folded ? foldByKind(result, (kind) => kindLabel(kind, text)) : result, [folded, result, text])
+  // Show, merge or hide per type. The side panel and the dialog share it, so
+  // enlarging the graph keeps what the user chose; which merged groups are open
+  // is view state below, and showing every type returns the original graph.
+  const [modes, setModes] = useState<KindModes>(SHOW_ALL_KINDS)
+  const kinds = useMemo(() => resultKinds(result.nodes), [result.nodes])
+  const counts = useMemo(() => kindCounts(result.nodes), [result.nodes])
+  const shown = useMemo(() => applyKindModes(result, modes, (kind) => kindLabel(kind, text)), [modes, result, text])
   const index = useMemo(() => indexResult(shown), [shown])
-  const groups = useMemo(() => new Set(folded ? shown.nodes.filter((node) => node.id.startsWith("group:")).map((node) => node.id) : []), [folded, shown])
+  const groups = useMemo(() => new Set(shown.nodes.filter((node) => node.id.startsWith("group:")).map((node) => node.id)), [shown])
   const [open, setOpen] = useState(false)
   // One collapse state for the side panel and the dialog: enlarging the graph
   // must not unfold what the user folded. A new subject is a new tree.
@@ -51,11 +54,12 @@ export function EasmPanel({ result, graphLoading, heatStatus, componentsStatus, 
     setOpenGroups(new Set([...groups].filter((id) => !next.has(id))))
     setCollapsed(new Set([...next].filter((id) => !groups.has(id))))
   }, [groups])
-  const changeFolded = useCallback((next: boolean) => {
-    setFolded(next)
-    setCollapsed(new Set())
-    setOpenGroups(new Set())
-  }, [])
+  // A type that stops being merged forgets that its group was open, so merging
+  // it again starts folded. Branches the user collapsed elsewhere stay as they are.
+  const changeModes = useCallback((next: KindModes) => {
+    setModes(next)
+    setOpenGroups((open) => new Set([...open].filter((id) => kinds.some((kind) => groupId(kind) === id && kindMode(next, kind) === "group"))))
+  }, [kinds])
   const subject = (index.rootId && index.byId.get(index.rootId)?.label) || result.title
   const expand = sheet === undefined ? () => setOpen(true) : undefined
   const heatLoading = heatStatus === "loading"
@@ -75,7 +79,7 @@ export function EasmPanel({ result, graphLoading, heatStatus, componentsStatus, 
         </div>
       </div>
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-2">
-        <AssetGraph result={shown} index={index} loading={graphLoading} visible={visible && !open} mobile={sheet !== undefined} collapsed={activeCollapsed} onCollapseChange={changeCollapsed} folded={folded} onFoldedChange={changeFolded} />
+        <AssetGraph result={shown} index={index} loading={graphLoading} visible={visible && !open} mobile={sheet !== undefined} collapsed={activeCollapsed} onCollapseChange={changeCollapsed} kinds={kinds} counts={counts} allNodes={result.nodes} modes={modes} onModesChange={changeModes} />
         {showHeat && <HeatTrend heat={result.heat} loading={heatLoading} className="flex h-[260px] flex-col rounded-xl border bg-card p-3" />}
         {showComponents && <SupplyTable components={result.components} loading={componentsLoading} className="h-[360px]" sheet={sheet} visible={visible && !open} />}
         {showClouds && <CloudTable clouds={result.clouds} loading={cloudsLoading} className="h-[300px]" />}
@@ -87,7 +91,7 @@ export function EasmPanel({ result, graphLoading, heatStatus, componentsStatus, 
             <DialogDescription className="sr-only">{text.graphDescription}</DialogDescription>
           </header>
           <div className={cn("grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto p-4 md:overflow-hidden", showMetrics && "md:grid-cols-[minmax(0,1.7fr)_minmax(300px,1fr)]")}>
-            <AssetGraph result={shown} index={index} loading={graphLoading} visible={visible} expanded collapsed={activeCollapsed} onCollapseChange={changeCollapsed} folded={folded} onFoldedChange={changeFolded} />
+            <AssetGraph result={shown} index={index} loading={graphLoading} visible={visible} expanded collapsed={activeCollapsed} onCollapseChange={changeCollapsed} kinds={kinds} counts={counts} allNodes={result.nodes} modes={modes} onModesChange={changeModes} />
             {showMetrics && <div className="flex min-h-0 flex-col gap-3">
               {showHeat && <HeatTrend heat={result.heat} loading={heatLoading} className="flex h-[260px] flex-col rounded-xl border bg-card p-3 md:h-auto md:min-h-0 md:flex-1" />}
               {showComponents && <SupplyTable components={result.components} loading={componentsLoading} className="h-[360px] md:h-auto md:flex-1" />}

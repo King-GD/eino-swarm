@@ -1,7 +1,9 @@
 import { easmText } from "./messages"
 import { describe, expect, it } from "vitest"
 import {
-  basisText, branchIds, collapsedHidden, descendantCounts, displayKind, foldByKind, graphLabel, groupId, highlightIds, hotDays, hoverIds, indexResult, isSafeLink, kindLabel,
+  applyKindModes, basisText, branchIds, collapsedHidden, descendantCounts, displayKind, foldByKind, graphLabel, groupId, highlightIds, hotDays, hoverIds, indexResult, isSafeLink,
+  allKindsMerged, kindCounts, kindLabel, kindMode, mergeAllKinds, resultKinds, SHOW_ALL_KINDS, toggleKindHidden, toggleKindMerged,
+  unmergeAllKinds, withKindMode, type KindModes,
   layoutOrder, nodeRadius, primaryTree, projectEasmResult, searchNodes, sortComponents, summaryStats, validity, visibleIds, wrapLabel,
 } from "./model"
 import type { EasmNode, EasmResult } from "./types"
@@ -267,5 +269,125 @@ describe("fold same-type nodes", () => {
   it("leaves a result without a subject root unchanged", () => {
     const rootless = { ...result, nodes: result.nodes.filter((n) => n.kind !== "root") }
     expect(foldByKind(rootless, label)).toBe(rootless)
+  })
+})
+
+// Each type is shown, merged or hidden on its own. Taking one type away must
+// not take away the clues that were found through it: they move up to the
+// nearest node still drawn.
+describe("per-type show, merge and hide", () => {
+  const label = (kind: Parameters<typeof kindLabel>[0]) => kindLabel(kind, zh)
+  const only = (kind: Parameters<typeof kindLabel>[0], mode: "group" | "hide"): KindModes => withKindMode(SHOW_ALL_KINDS, kind, mode)
+  const ids = (r: EasmResult) => r.nodes.map((n) => n.id)
+
+  it("returns the original graph while every type is shown", () => {
+    expect(applyKindModes(result, SHOW_ALL_KINDS, label)).toBe(result)
+    expect(applyKindModes(result, withKindMode(only("domain", "hide"), "domain", "show"), label)).toBe(result)
+  })
+
+  it("hides one type and hangs its children from the nearest shown ancestor", () => {
+    const view = applyKindModes(result, only("domain", "hide"), label)
+    const tree = primaryTree(view.edges)
+    expect(ids(view)).not.toContain("d")
+    expect(view.edges.some((e) => e.source === "d" || e.target === "d")).toBe(false)
+    // The certificate was found through the domain; it now hangs from the company.
+    expect(tree.parent.get("cert")).toBe("c")
+    expect(visibleIds(view.nodes, view.edges).has("cert")).toBe(true)
+    // Untouched branches keep their own edges.
+    expect(tree.parent.get("c")).toBe("r")
+    expect(tree.parent.get("o")).toBe("r")
+  })
+
+  it("climbs past several taken-away levels to the target", () => {
+    const modes = withKindMode(only("company", "hide"), "domain", "hide")
+    const tree = primaryTree(applyKindModes(result, modes, label).edges)
+    expect(tree.parent.get("cert")).toBe("r")
+  })
+
+  it("merges one type into a group and keeps the other types where they were", () => {
+    const view = applyKindModes(result, only("domain", "group"), label)
+    const tree = primaryTree(view.edges)
+    expect(tree.children.get(groupId("domain"))).toEqual(["d"])
+    expect(tree.parent.get(groupId("domain"))).toBe("r")
+    expect(view.edges.filter((e) => e.target === "d")).toHaveLength(1)
+    // The certificate stays drawn when the domain group is folded.
+    expect(tree.parent.get("cert")).toBe("c")
+    expect(collapsedHidden(tree, new Set([groupId("domain")]))).toEqual(new Set(["d"]))
+    expect(ids(view)).not.toContain(groupId("company"))
+  })
+
+  it("merges every type, including one that arrives later, through the fallback", () => {
+    const modes: KindModes = { fallback: "group", byKind: new Map() }
+    expect(applyKindModes(result, modes, label)).toEqual(foldByKind(result, label))
+    expect(kindMode(modes, "vuln")).toBe("group")
+    // A single type can opt out of merge-all.
+    const shownDomain = withKindMode(modes, "domain", "show")
+    expect(shownDomain.byKind.get("domain")).toBe("show")
+    const tree = primaryTree(applyKindModes(result, shownDomain, label).edges)
+    expect(tree.parent.get("d")).toBe("r")
+    expect(tree.parent.get("cert")).toBe(groupId("cert"))
+  })
+
+  it("never merges or hides the target", () => {
+    expect(kindMode({ fallback: "hide", byKind: new Map([["root", "hide"]]) }, "root")).toBe("show")
+    expect(ids(applyKindModes(result, { fallback: "hide", byKind: new Map() }, label))).toEqual(["r"])
+  })
+
+  it("merges all types without bringing back a hidden one", () => {
+    const modes = mergeAllKinds(withKindMode(only("mx", "hide"), "domain", "show"))
+    expect(kindMode(modes, "mx")).toBe("hide")
+    expect(kindMode(modes, "domain")).toBe("group")
+    expect(kindMode(modes, "vuln")).toBe("group")
+  })
+
+  it("drops an entry that matches the fallback", () => {
+    expect(withKindMode(only("mx", "hide"), "mx", "show").byKind.size).toBe(0)
+  })
+
+  // Hiding only decides whether a type is drawn; showing it again must not
+  // throw away a merge the user chose.
+  it("brings a merged type back merged after hiding it", () => {
+    const hidden = toggleKindHidden(only("domain", "group"), "domain")
+    expect(kindMode(hidden, "domain")).toBe("hide")
+    expect(kindMode(toggleKindHidden(hidden, "domain"), "domain")).toBe("group")
+    // A type that was shown when hidden comes back shown.
+    const plain = toggleKindHidden(SHOW_ALL_KINDS, "mx")
+    expect(kindMode(toggleKindHidden(plain, "mx"), "mx")).toBe("show")
+  })
+
+  it("forgets the kept merge once a hidden type gets a fresh choice", () => {
+    const hidden = toggleKindHidden(only("domain", "group"), "domain")
+    const shown = withKindMode(hidden, "domain", "show")
+    expect(kindMode(toggleKindHidden(toggleKindHidden(shown, "domain"), "domain"), "domain")).toBe("show")
+  })
+
+  it("merges and unmerges a shown type, and leaves a hidden one alone", () => {
+    const merged = toggleKindMerged(SHOW_ALL_KINDS, "domain")
+    expect(kindMode(merged, "domain")).toBe("group")
+    expect(kindMode(toggleKindMerged(merged, "domain"), "domain")).toBe("show")
+    const hidden = only("mx", "hide")
+    expect(toggleKindMerged(hidden, "mx")).toBe(hidden)
+  })
+
+  it("undoes merge all and keeps hidden types hidden either way", () => {
+    const kinds = ["company", "domain", "mx"] as const
+    const merged = mergeAllKinds(only("mx", "hide"))
+    expect(allKindsMerged(merged, kinds)).toBe(true)
+    // A type hidden before merge all comes back merged like the rest.
+    expect(kindMode(toggleKindHidden(merged, "mx"), "mx")).toBe("group")
+    const undone = unmergeAllKinds(merged)
+    expect(kinds.map((kind) => kindMode(undone, kind))).toEqual(["show", "show", "hide"])
+    expect(allKindsMerged(undone, kinds)).toBe(false)
+    expect(kindMode(toggleKindHidden(undone, "mx"), "mx")).toBe("show")
+  })
+
+  it("does not read as all merged when every type is hidden or only some are merged", () => {
+    expect(allKindsMerged({ fallback: "hide", byKind: new Map() }, ["domain"])).toBe(false)
+    expect(allKindsMerged(only("domain", "group"), ["domain", "mx"])).toBe(false)
+  })
+
+  it("lists and counts the types without the target", () => {
+    expect(resultKinds(result.nodes)).toEqual(["company", "domain", "cert", "mx"])
+    expect(kindCounts(result.nodes)).toEqual(new Map([["company", 2], ["domain", 1], ["cert", 1], ["mx", 1]]))
   })
 })

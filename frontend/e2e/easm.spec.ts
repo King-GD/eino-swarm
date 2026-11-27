@@ -246,6 +246,68 @@ test("EASM collapses a branch from the canvas badge and a search reopens it", as
   await expect(stage).toHaveAttribute("data-selected-id", "domain:leaf-b.test")
 })
 
+// A cross-branch relation stays off the canvas until one of its ends is
+// hovered; then the far end lights and one line is drawn. Hiding that end by
+// folding its branch takes the line away again.
+test("EASM draws a hovered node's cross-branch relation only while it is hovered", async ({ page }) => {
+  const title = `EASM relations ${Date.now()}`
+  const response = await page.request.post("/api/threads", { data: { title } })
+  await expect(response).toBeOK()
+  const created = await response.json()
+  await servePanel(page, created.thread.id, {
+    schema_version: 1, title: "Relation Enterprise", collection: { status: "done", steps: [] }, heat: [], components: [],
+    nodes: [
+      { id: "root", kind: "root", label: "Relation Enterprise" },
+      { id: "company:left", kind: "company", label: "Left branch" },
+      { id: "feature:icp:left", kind: "feature", featureKind: "icp", label: "Left filing" },
+      { id: "domain:right.test", kind: "domain", label: "right.test" },
+      { id: "feature:cert:right", kind: "feature", featureKind: "cert", label: "right cert", detail: { serial: "0001" } },
+    ],
+    edges: [
+      { source: "root", target: "company:left", confirmed: true },
+      { source: "company:left", target: "feature:icp:left", confirmed: true },
+      { source: "root", target: "domain:right.test", confirmed: true },
+      { source: "domain:right.test", target: "feature:cert:right", confirmed: true },
+    ],
+    relations: [{ source: "feature:icp:left", target: "domain:right.test", type: "icp_covers", confirmed: true }],
+  }, "finished")
+  await page.goto("/")
+  await page.getByTestId("dest-chats").click()
+  await page.getByRole("button", { name: title, exact: true }).click()
+
+  const stage = page.getByTestId("easm-task-panel").getByTestId("easm-graph")
+  await expect(stage).toHaveAttribute("data-ready", "true")
+  await expect(stage).toHaveAttribute("data-layout-moving", "false", { timeout: 20_000 })
+  await expect(stage).toHaveAttribute("data-visible-nodes", "5")
+
+  // Its own branch (filing, left company, target) plus the related domain.
+  await stage.hover({ position: await nodePoint(stage, "feature:icp:left") })
+  await expect(stage).toHaveAttribute("data-hovered-id", "feature:icp:left")
+  await expect(stage).toHaveAttribute("data-relation-lines", "1")
+  await expect(stage).toHaveAttribute("data-highlighted-nodes", "4")
+  // The same relation from the other end.
+  await stage.hover({ position: await nodePoint(stage, "domain:right.test") })
+  await expect(stage).toHaveAttribute("data-relation-lines", "1")
+  await expect(stage).toHaveAttribute("data-highlighted-nodes", "4")
+  // A node beside the relation and the target draw none.
+  await stage.hover({ position: await nodePoint(stage, "feature:cert:right") })
+  await expect(stage).toHaveAttribute("data-hovered-id", "feature:cert:right")
+  await expect(stage).toHaveAttribute("data-relation-lines", "0")
+  await stage.hover({ position: await nodePoint(stage, "root") })
+  await expect(stage).toHaveAttribute("data-relation-lines", "0")
+  await page.mouse.move(0, 0)
+  await expect(stage).toHaveAttribute("data-relation-lines", "0")
+
+  // A folded far end is not drawn, so its relation is not either.
+  await foldBadge(stage, "company:left")
+  await expect(stage).toHaveAttribute("data-visible-nodes", "4")
+  await expect(stage).toHaveAttribute("data-layout-moving", "false", { timeout: 20_000 })
+  await stage.hover({ position: await nodePoint(stage, "domain:right.test") })
+  await expect(stage).toHaveAttribute("data-hovered-id", "domain:right.test")
+  await expect(stage).toHaveAttribute("data-relation-lines", "0")
+  await expect(stage).toHaveAttribute("data-highlighted-nodes", "3")
+})
+
 // Same-type folding hangs the clues under one group per kind. Folding the
 // target then has to take those already-folded groups away as well.
 test("EASM folds every branch of the target in same-type mode", async ({ page }) => {
@@ -278,13 +340,81 @@ test("EASM folds every branch of the target in same-type mode", async ({ page })
   const stage = panel.getByTestId("easm-graph")
   await expect(stage).toHaveAttribute("data-ready", "true")
   await expect(stage).toHaveAttribute("data-layout-moving", "false", { timeout: 20_000 })
-  await panel.getByRole("button", { name: "Fold same-type nodes" }).click()
+  await panel.getByTestId("easm-merge-all").click()
   await expect(stage).toHaveAttribute("data-visible-nodes", "3")
   await expect(stage).toHaveAttribute("data-collapsed-nodes", "2")
 
   await foldBadge(stage, "root")
   await expect(stage).toHaveAttribute("data-visible-nodes", "1")
   await expect(stage).toHaveAttribute("data-collapsed-nodes", "3")
+})
+
+// Each type is shown, merged or hidden on its own. Hiding a type must say so
+// on the canvas, and a search hit inside it offers the way back.
+test("EASM hides or merges a single node type", async ({ page }) => {
+  const title = `EASM kind modes ${Date.now()}`
+  const response = await page.request.post("/api/threads", { data: { title } })
+  await expect(response).toBeOK()
+  const created = await response.json()
+  const nodes: EasmResult["nodes"] = [
+    { id: "root", kind: "root", label: "Kind Enterprise" },
+    { id: "company:kind", kind: "company", label: "Kind subsidiary" },
+    { id: "domain:kind.test", kind: "domain", label: "kind.test" },
+    { id: "domain:leaf-a.test", kind: "domain", label: "leaf-a.test" },
+    { id: "domain:leaf-b.test", kind: "domain", label: "leaf-b.test" },
+  ]
+  await servePanel(page, created.thread.id, {
+    schema_version: 1, title: nodes[0].label, collection: { status: "done", steps: [] }, heat: [], components: [],
+    nodes,
+    edges: [
+      { source: "root", target: "company:kind", confirmed: true },
+      { source: "company:kind", target: "domain:kind.test", confirmed: true },
+      { source: "domain:kind.test", target: "domain:leaf-a.test" },
+      { source: "domain:kind.test", target: "domain:leaf-b.test" },
+    ],
+  }, "finished")
+  await page.goto("/")
+  await page.getByTestId("dest-chats").click()
+  await page.getByRole("button", { name: title, exact: true }).click()
+
+  const panel = page.getByTestId("easm-task-panel")
+  const stage = panel.getByTestId("easm-graph")
+  await expect(stage).toHaveAttribute("data-ready", "true")
+  await expect(stage).toHaveAttribute("data-visible-nodes", "5")
+
+  // The type icon opens a two-item menu; the menu is portaled to the page.
+  const domains = panel.getByRole("button", { name: "Primary domain" })
+  async function choose(item: string) {
+    await domains.click()
+    await page.getByRole("menuitem", { name: item, exact: true }).click()
+  }
+  await choose("Hide")
+  await expect(stage).toHaveAttribute("data-visible-nodes", "2")
+  await expect(panel.getByTestId("easm-kind-status")).toContainText("1 type hidden")
+  await expect(domains).toHaveAttribute("data-kind-mode", "hide")
+
+  const search = panel.getByRole("searchbox", { name: "Search assets or features" })
+  await search.fill("leaf-b")
+  await search.press("Enter")
+  await expect(panel.getByTestId("easm-hidden-hit")).toContainText("Primary domain")
+  await panel.getByRole("button", { name: "Show", exact: true }).click()
+  await expect(stage).toHaveAttribute("data-visible-nodes", "5")
+  await expect(stage).toHaveAttribute("data-selected-id", "domain:leaf-b.test")
+  await expect(panel.getByTestId("easm-kind-status")).toHaveCount(0)
+
+  await choose("Merge")
+  // Root, the company and one folded domain group; the company keeps its place.
+  await expect(stage).toHaveAttribute("data-visible-nodes", "3")
+  await expect(stage).toHaveAttribute("data-collapsed-nodes", "1")
+  await expect(panel.getByTestId("easm-kind-status")).toContainText("1 type merged")
+  // Hiding a merged type and showing it again keeps it merged.
+  await choose("Hide")
+  await expect(stage).toHaveAttribute("data-visible-nodes", "2")
+  await choose("Show")
+  await expect(stage).toHaveAttribute("data-visible-nodes", "3")
+  await expect(domains).toHaveAttribute("data-kind-mode", "group")
+  await panel.getByTestId("easm-kind-status").getByRole("button", { name: "Reset" }).click()
+  await expect(stage).toHaveAttribute("data-visible-nodes", "5")
 })
 
 test("EASM shows the first certificate source and hides detached clues after reopening", async ({ page }) => {

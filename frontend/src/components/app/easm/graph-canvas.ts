@@ -25,6 +25,8 @@ export interface Palette {
   background: string
   edge: string
   highlight: string
+  /** Cross-branch relation lines; falls back to the highlight colour. */
+  relation?: string
   kind: (kind: DisplayKind) => string
   /** Root glow rings use the root colour at these opacities. */
   rootRing: (alpha: number) => string
@@ -43,6 +45,10 @@ export interface DrawState {
   selectedId?: string | null
   /** The node whose details are open: the card carries the same action. */
   cardId?: string | null
+  /** The hovered node's cross-branch links and their far ends. They are kept
+   *  apart from `highlighted` so the far end's own tree edge does not light. */
+  relationLinks?: { source: GraphNode; target: GraphNode; confirmed: boolean }[]
+  relationEnds?: ReadonlySet<string>
 }
 
 export const FONT_SIZE = 12
@@ -114,7 +120,7 @@ export function drawNode(node: GraphNode, ctx: CanvasRenderingContext2D, zoom: n
   const { radius } = node
   const x = node.x ?? 0
   const y = node.y ?? 0
-  const marked = state.highlighted.has(node.id)
+  const marked = state.highlighted.has(node.id) || state.relationEnds?.has(node.id) === true
   const color = palette.kind(node.kind)
   ctx.save()
   if (node.id === state.rootId) {
@@ -180,6 +186,40 @@ export function drawLink(link: GraphLink, ctx: CanvasRenderingContext2D, zoom: n
   ctx.restore()
 }
 
+/** Hover-only relation lines, drawn over the frame from source to target with
+ *  an arrow: solid when confirmed, dashed while it is a pending clue. They are
+ *  not force links, so they never move the layout. */
+export function drawRelations(ctx: CanvasRenderingContext2D, zoom: number, state: DrawState, palette: Palette) {
+  const links = state.relationLinks
+  if (!links?.length) return
+  ctx.save()
+  ctx.strokeStyle = ctx.fillStyle = palette.relation ?? palette.highlight
+  ctx.lineWidth = Math.max(2, 0.8 / zoom)
+  for (const { source, target, confirmed } of links) {
+    const dx = (target.x ?? 0) - (source.x ?? 0)
+    const dy = (target.y ?? 0) - (source.y ?? 0)
+    const length = Math.hypot(dx, dy)
+    const startGap = source.radius * 1.25 + 2
+    const endGap = target.radius * 1.25 + 2
+    if (!length || length <= startGap + endGap) continue
+    const angle = Math.atan2(dy, dx)
+    const x1 = (source.x ?? 0) + (startGap * dx) / length
+    const y1 = (source.y ?? 0) + (startGap * dy) / length
+    const x2 = (target.x ?? 0) - (endGap * dx) / length
+    const y2 = (target.y ?? 0) - (endGap * dy) / length
+    ctx.setLineDash(confirmed ? [] : [4, 3])
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke()
+    ctx.setLineDash([])
+    ctx.beginPath()
+    ctx.moveTo(x2, y2)
+    ctx.lineTo(x2 - 12 * Math.cos(angle) - 5 * Math.cos(angle - Math.PI / 2), y2 - 12 * Math.sin(angle) - 5 * Math.sin(angle - Math.PI / 2))
+    ctx.lineTo(x2 - 12 * Math.cos(angle) - 5 * Math.cos(angle + Math.PI / 2), y2 - 12 * Math.sin(angle) - 5 * Math.sin(angle + Math.PI / 2))
+    ctx.closePath()
+    ctx.fill()
+  }
+  ctx.restore()
+}
+
 export function drawLabels(ctx: CanvasRenderingContext2D, zoom: number, state: DrawState, palette: Palette) {
   ctx.save()
   ctx.textAlign = "center"
@@ -193,7 +233,7 @@ export function drawLabels(ctx: CanvasRenderingContext2D, zoom: number, state: D
     const y = (node.y ?? 0) + node.radius * 2.1 + 5 / zoom
     ctx.strokeStyle = palette.background
     ctx.lineWidth = 3 / zoom
-    ctx.fillStyle = !state.highlighted.size || state.highlighted.has(node.id) ? palette.text : palette.muted
+    ctx.fillStyle = !state.highlighted.size || state.highlighted.has(node.id) || state.relationEnds?.has(node.id) ? palette.text : palette.muted
     node.lines.forEach((line, index) => {
       ctx.strokeText(line, x, y + index * lineWorld)
       ctx.fillText(line, x, y + index * lineWorld)

@@ -50,6 +50,9 @@ export function isEasmResult(value: unknown): value is EasmResult {
       types.add(tag.type)
     }
   }
+  // Relations are optional; the index skips one whose ends are missing
+  // instead of refusing the whole snapshot.
+  if (result.relations !== undefined && !Array.isArray(result.relations)) return false
   // A panel stored before the cloud table existed has no clouds field at all.
   if (result.clouds !== undefined) {
     if (!Array.isArray(result.clouds)) return false

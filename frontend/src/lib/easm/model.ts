@@ -1,6 +1,14 @@
 import type { EasmText } from "./messages"
 import type { DisplayKind, EasmBasis, EasmComponent, EasmEdge, EasmNode, EasmResult, FeatureKind, TagType } from "./types"
 
+/** One drawable cross-branch link. Several types between the same pair draw as
+ *  one line, solid when any of them is confirmed. */
+export interface RelationLink {
+  source: string
+  target: string
+  confirmed: boolean
+}
+
 /** Card feature groups, in the reference order; asset cards also list domains. */
 export const FEATURE_GROUPS: (FeatureKind | "domain")[] = ["cert", "org", "asn", "icon_hash", "domain", "ipc", "fid", "icp", "mx", "vuln", "url", "person", "address", "other"]
 const TAG_ORDER: TagType[] = ["hot", "kev", "cve"]
@@ -55,22 +63,131 @@ export function projectEasmResult(result: EasmResult): EasmResult {
  *  `domain:` or `feature:`, so `group:` never collides with one. */
 export const groupId = (kind: DisplayKind) => `group:${kind}`
 
-/** The "fold same-type nodes" view: every node of one kind hangs under a single
- *  group node tied to the root, wherever it sat before. Grouping is only a
- *  classification, so member edges are the group's and nothing else. */
-export function foldByKind(result: EasmResult, label: (kind: DisplayKind) => string): EasmResult {
+/** How one node type is drawn: as itself, merged into a group node, or not at all. */
+export type KindMode = "show" | "group" | "hide"
+
+/** The view's per-type choice. `fallback` covers every type without its own
+ *  entry, so "merge all" also merges a type that arrives in a later batch.
+ *  `mergedWhenHidden` holds the hidden types that were merged when hidden:
+ *  hiding only decides whether a type is drawn, so showing it again must not
+ *  drop the user's merge. */
+export interface KindModes {
+  fallback: KindMode
+  byKind: ReadonlyMap<DisplayKind, KindMode>
+  mergedWhenHidden?: ReadonlySet<DisplayKind>
+}
+
+export const SHOW_ALL_KINDS: KindModes = { fallback: "show", byKind: new Map() }
+
+/** The target is the graph's anchor; it can be neither merged nor hidden. */
+export const kindMode = (modes: KindModes, kind: DisplayKind): KindMode =>
+  kind === "root" ? "show" : modes.byKind.get(kind) ?? modes.fallback
+
+/** The same choice with one type changed; an entry equal to the fallback is dropped.
+ *  Any mode but `hide` is a fresh choice, so it forgets the merge kept while hidden. */
+export function withKindMode(modes: KindModes, kind: DisplayKind, mode: KindMode): KindModes {
+  const byKind = new Map(modes.byKind)
+  if (mode === modes.fallback) byKind.delete(kind)
+  else byKind.set(kind, mode)
+  const mergedWhenHidden = new Set(modes.mergedWhenHidden)
+  if (mode !== "hide") mergedWhenHidden.delete(kind)
+  return { fallback: modes.fallback, byKind, mergedWhenHidden }
+}
+
+/** Hide a drawn type, remembering a merge; show a hidden one as it was before. */
+export function toggleKindHidden(modes: KindModes, kind: DisplayKind): KindModes {
+  const mode = kindMode(modes, kind)
+  if (mode === "hide") return withKindMode(modes, kind, modes.mergedWhenHidden?.has(kind) ? "group" : "show")
+  const next = withKindMode(modes, kind, "hide")
+  return mode === "group" ? { ...next, mergedWhenHidden: new Set(next.mergedWhenHidden).add(kind) } : next
+}
+
+/** Merge a shown type or unmerge a merged one. A hidden type has nothing to merge. */
+export function toggleKindMerged(modes: KindModes, kind: DisplayKind): KindModes {
+  const mode = kindMode(modes, kind)
+  if (mode === "hide") return modes
+  return withKindMode(modes, kind, mode === "group" ? "show" : "group")
+}
+
+const hiddenKinds = (modes: KindModes) => [...modes.byKind].filter(([, mode]) => mode === "hide").map(([kind]) => kind)
+
+/** "Merge all types" keeps the types the user hid hidden; they come back merged
+ *  like the rest when shown again. */
+export function mergeAllKinds(modes: KindModes): KindModes {
+  const hidden = hiddenKinds(modes)
+  return { fallback: "group", byKind: new Map(hidden.map((kind) => [kind, "hide"])), mergedWhenHidden: new Set(hidden) }
+}
+
+/** Undo "merge all types": every drawn type is shown, hidden types stay hidden
+ *  and come back unmerged. */
+export function unmergeAllKinds(modes: KindModes): KindModes {
+  return { fallback: "show", byKind: new Map(hiddenKinds(modes).map((kind) => [kind, "hide"])), mergedWhenHidden: new Set() }
+}
+
+/** Whether every type still drawn is merged, which is when the Layers button reads as on. */
+export function allKindsMerged(modes: KindModes, kinds: readonly DisplayKind[]): boolean {
+  const drawn = kinds.filter((kind) => kindMode(modes, kind) !== "hide")
+  return drawn.length > 0 && drawn.every((kind) => kindMode(modes, kind) === "group")
+}
+
+/** Every type in the result except the target, in first-appearance order. */
+export function resultKinds(nodes: EasmNode[]): DisplayKind[] {
+  return [...new Set(nodes.filter((node) => node.kind !== "root").map(displayKind))]
+}
+
+export function kindCounts(nodes: EasmNode[]): Map<DisplayKind, number> {
+  const counts = new Map<DisplayKind, number>()
+  for (const node of nodes) if (node.kind !== "root") counts.set(displayKind(node), (counts.get(displayKind(node)) ?? 0) + 1)
+  return counts
+}
+
+/** The graph as the per-type choice draws it. A merged type hangs under one
+ *  group node tied to the target; its members keep only that group edge, since
+ *  grouping is a classification. A hidden type is left out. A shown node whose
+ *  first parent was merged or hidden hangs from its nearest shown ancestor
+ *  instead, so taking a type away never takes the clues found through it, and
+ *  folding a group leaves them drawn. */
+export function applyKindModes(result: EasmResult, modes: KindModes, label: (kind: DisplayKind) => string): EasmResult {
   const root = result.nodes.find((node) => node.kind === "root")
-  if (!root) return result
+  if (!root || (modes.fallback === "show" && [...modes.byKind.values()].every((mode) => mode === "show"))) return result
+  const modeOf = (node: EasmNode) => node.id === root.id ? "show" : kindMode(modes, displayKind(node))
+  const kept = new Set(result.nodes.filter((node) => modeOf(node) === "show").map((node) => node.id))
+  // The edge that first reached each node, as primaryTree chooses it.
+  const firstEdge = new Map<string, EasmEdge>()
+  for (const edge of result.edges) if (edge.source !== edge.target && !firstEdge.has(edge.target)) firstEdge.set(edge.target, edge)
+  const shownAncestor = (id: string) => {
+    const seen = new Set([id])
+    for (let up = firstEdge.get(id)?.source; up !== undefined && !seen.has(up); up = firstEdge.get(up)?.source) {
+      if (kept.has(up)) return up
+      seen.add(up)
+    }
+    return root.id
+  }
+
+  const nodes = result.nodes.filter((node) => kept.has(node.id))
+  const edges: EasmEdge[] = []
+  const reached = new Set<string>()
+  for (const edge of result.edges) {
+    if (!kept.has(edge.source) || !kept.has(edge.target)) continue
+    edges.push(edge)
+    if (edge.source !== edge.target) reached.add(edge.target)
+  }
+  for (const node of nodes) {
+    const first = firstEdge.get(node.id)
+    if (node.id === root.id || !first || reached.has(node.id)) continue
+    const edge: EasmEdge = { source: shownAncestor(node.id), target: node.id }
+    if (first.confirmed !== undefined) edge.confirmed = first.confirmed
+    edges.push(edge)
+  }
+
   const members = new Map<DisplayKind, EasmNode[]>()
   for (const node of result.nodes) {
-    if (node.id === root.id) continue
+    if (modeOf(node) !== "group") continue
     const kind = displayKind(node)
     const list = members.get(kind) ?? []
     list.push(node)
     members.set(kind, list)
   }
-  const nodes: EasmNode[] = [root]
-  const edges: EasmEdge[] = []
   for (const [kind, list] of members) {
     const id = groupId(kind)
     nodes.push({ id, kind: list[0].kind, featureKind: list[0].featureKind, label: label(kind) })
@@ -81,6 +198,11 @@ export function foldByKind(result: EasmResult, label: (kind: DisplayKind) => str
     }
   }
   return { ...result, nodes, edges }
+}
+
+/** "Merge all types": every node of one kind under a single group tied to the root. */
+export function foldByKind(result: EasmResult, label: (kind: DisplayKind) => string): EasmResult {
+  return applyKindModes(result, { fallback: "group", byKind: new Map() }, label)
 }
 
 /** The tree the canvas shrinks with: every node hangs under the first clue that
@@ -170,6 +292,38 @@ export interface EasmIndex {
   descendants: Map<string, number>
   /** Root first, then each kind in first-appearance order. */
   legend: DisplayKind[]
+  /** Node id → the cross-branch links it takes part in, either end. */
+  relations: Map<string, RelationLink[]>
+}
+
+/** Relations the graph can draw: both ends on this view, neither the target
+ *  (everything already hangs from it), and not repeating a drawn edge. */
+export function relationLinks(result: EasmResult, byId: ReadonlyMap<string, EasmNode>, rootId: string | null): Map<string, RelationLink[]> {
+  const pair = (a: string, b: string) => `${a}\n${b}`
+  const drawn = new Set(result.edges.flatMap((edge) => [pair(edge.source, edge.target), pair(edge.target, edge.source)]))
+  const links = new Map<string, RelationLink>()
+  for (const relation of result.relations ?? []) {
+    const { source, target } = relation ?? {}
+    if (typeof source !== "string" || typeof target !== "string" || source === target || !byId.has(source) || !byId.has(target)) continue
+    if (source === rootId || target === rootId || drawn.has(pair(source, target))) continue
+    const key = pair(source, target)
+    const known = links.get(key)
+    if (known) known.confirmed ||= relation.confirmed === true
+    else links.set(key, { source, target, confirmed: relation.confirmed === true })
+  }
+  const byNode = new Map<string, RelationLink[]>()
+  for (const link of links.values()) {
+    for (const id of [link.source, link.target]) byNode.set(id, [...(byNode.get(id) ?? []), link])
+  }
+  return byNode
+}
+
+/** The links to draw while one node is hovered: only that node's own, so a hover
+ *  never lights half the graph, and none from the target. A link whose other
+ *  end is hidden, merged away or collapsed is not drawn. */
+export function hoverRelations(index: Pick<EasmIndex, "relations" | "rootId">, id: string | null, drawn: ReadonlySet<string>): RelationLink[] {
+  if (!id || id === index.rootId) return []
+  return (index.relations.get(id) ?? []).filter((link) => drawn.has(link.source) && drawn.has(link.target))
 }
 
 export function indexResult(result: EasmResult): EasmIndex {
@@ -219,6 +373,7 @@ export function indexResult(result: EasmResult): EasmIndex {
   return {
     byId, rootId: result.nodes.find((node) => node.kind === "root")?.id ?? null, degree, members, related,
     filingDomains, confirmedLinks, children, tree, descendants: descendantCounts(tree), legend,
+    relations: relationLinks(result, byId, result.nodes.find((node) => node.kind === "root")?.id ?? null),
   }
 }
 
