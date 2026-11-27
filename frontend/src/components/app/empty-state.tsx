@@ -1,4 +1,3 @@
-import { HomeEarth } from "./home-earth"
 import { FileText, Layers, Search } from "lucide-react"
 
 import { chromeTypeClass } from "@/lib/chrome-type"
@@ -51,7 +50,8 @@ export function EmptyState({ onPick }: { onPick: (text: string) => void }) {
           </button>
         ))}
       </div>
-      <HomeEarth />
+      {/* FOFA paints its earth here as a CSS background; other palettes hide it. */}
+      <div className="wb-home-earth" aria-hidden="true" />
     </section>
   )
 }

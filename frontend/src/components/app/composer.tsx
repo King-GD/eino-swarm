@@ -22,6 +22,7 @@ import { QueueTray } from "@/components/app/queue-tray"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ThinkingPicker } from "./thinking-picker"
+import { ComposerSendButton } from "./composer-send"
 import { Textarea } from "@/components/ui/textarea"
 import {
   Tooltip,
@@ -642,7 +643,9 @@ export function Composer({
             data-composer-box=""
             data-menu-open={composerMenu ?? undefined}
             className={
-              "relative rounded-2xl border border-border bg-card" +
+              // A palette may swap the hairline for a gradient rim painted
+              // under the padding box; the card fill stays on top of it.
+              "relative rounded-[var(--composer-radius,1rem)] border border-[var(--composer-border,hsl(var(--border)))] bg-card bg-[image:var(--composer-rim,none)] [background-clip:var(--composer-clip,border-box)] [background-origin:border-box] shadow-sm transition-shadow [--tw-shadow-color:var(--composer-shadow)] focus-within:border-[var(--composer-border,hsl(var(--ring)))] focus-within:shadow-md" +
               (armed || adding ? " min-h-36" : "")
             }
           >
@@ -693,7 +696,10 @@ export function Composer({
             }
             className={cn(
               contentTypeClass,
-              "disabled:opacity-100 max-h-[200px] min-h-[44px] overflow-y-auto rounded-none border-0 bg-transparent px-4 py-3 shadow-none focus-visible:ring-0",
+              "max-h-[200px] min-h-[44px] overflow-y-auto rounded-none border-0 bg-transparent px-4 py-3 shadow-none focus-visible:ring-0",
+              // Creating the thread takes one round trip; dimming the draft for
+              // it reads as a flash. Every other disabled state stays visible.
+              creatingThread && "disabled:opacity-100",
               draftOverflows ? "thin-scrollbar" : "composer-scroll-fit",
             )}
             onChange={(e) => {
@@ -900,18 +906,11 @@ export function Composer({
                 <DeliveryMenu disabled={sendDisabled} onSelect={(mode) => void submit(mode)} />
               ) : null}
               {corner.send ? (
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  className="wb-submit"
-                  data-empty-draft={(!sendUnavailable && !text.trim() && !submittable) || undefined}
+                <ComposerSendButton
                   disabled={sendDisabled}
-                  onClick={() => void submit()}
-                  aria-label={t("composer.send")}
-                  title={t("composer.sendHint")}
-                >
-                  <span className="wb-submit-icon" aria-hidden="true" />
-                </Button>
+                  emptyDraft={!sendUnavailable && !text.trim() && !submittable}
+                  onSend={() => void submit()}
+                />
               ) : null}
             </div>
           </div>

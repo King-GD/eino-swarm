@@ -371,7 +371,9 @@
     /* Official search rim: cyan-to-blue gradient under a card fill. */
     --composer-radius: 15px;
     --composer-border: transparent;
-    --composer-shadow: none;
+    --composer-shadow: transparent;
+    --composer-rim: linear-gradient(hsl(var(--card)), hsl(var(--card))),
+      linear-gradient(96deg, hsl(var(--brand-from)) 0%, hsl(var(--brand-to)) 99%);
     --composer-clip: padding-box, border-box;
     --send-radius: 4px;
     /* Execution log: dashed rail plus a monospace clock on each row. */
@@ -396,6 +398,9 @@
   }
 
   html[data-palette="fofa"].dark {
+    /* Dark search rim runs cyan to blue, the reverse of light. */
+    --composer-rim: linear-gradient(hsl(var(--card)), hsl(var(--card))),
+      linear-gradient(96deg, hsl(var(--brand-to)) 0%, hsl(var(--brand-from)) 99%);
     --background: 222 77% 7%;
     --foreground: 0 0% 100%;
     /* Answers use FOFA's blue-gray body text; headings stay pure white. */

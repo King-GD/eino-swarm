@@ -1,20 +1,19 @@
 :root {
-  --wb-brand: #05b5b6;
-  --wb-ink: #087273;
+  --wb-brand: hsl(var(--primary));
+  --wb-ink: hsl(var(--foreground));
   --wb-seam: color-mix(in srgb, hsl(var(--foreground)) 13%, hsl(var(--card)));
   --wb-wash: color-mix(in srgb, var(--wb-brand) 8%, hsl(var(--card)));
   --wb-row: max(34px, var(--sidebar-row-height));
   --wb-control: max(30px, 2em);
-  --wb-overlay-shadow: 0 8px 24px rgb(15 23 42 / .12);
+  --wb-overlay-shadow: 0 8px 24px hsl(var(--foreground) / .12);
   --wb-control-radius: 7px;
   --wb-menu-radius: 12px;
   --wb-active: color-mix(in srgb, hsl(var(--foreground)) 7%, hsl(var(--sidebar)));
-  --wb-search-edge: linear-gradient(96deg, #2384fe 0%, #05f2f2 99%);
-  --wb-search-fill: #fff;
-  --wb-search-icon: #05b5b6;
   --wb-paper: hsl(var(--card));
 }
-.dark { --wb-overlay-shadow: 0 8px 24px rgb(0 0 0 / .32); --wb-search-edge: linear-gradient(96deg, #05f2f2 0%, #2384fe 99%); --wb-search-fill: #0d1527; --wb-search-icon: #05f2f2; --wb-brand: #05f2f2; --wb-ink: #68dfdf; }
+.dark { --wb-overlay-shadow: 0 8px 24px hsl(0 0% 0% / .32); }
+/* FOFA tints actions with its cyan; the other palettes stay neutral. */
+html[data-palette=fofa] { --wb-ink: hsl(var(--accent-text)); --wb-search-icon: hsl(var(--primary)); }
 .wb-titlebar { background: var(--wb-paper); }
 .wb-titlebar [data-testid=titlebar-leading], [data-workspace-sidebar] {
   box-shadow: inset -1px 0 hsl(var(--foreground) / .065);
@@ -73,15 +72,21 @@
   background: var(--wb-paper);
 }
 [data-composer-stage] { container-type: inline-size; }
-.wb-home-earth {
-  position: relative; grid-row: 5; place-self: end center;
+.wb-home-earth { display: none; }
+/* The upper hemisphere shows above the bottom edge. A background image on a
+   hidden element is never fetched, so other palettes do not download it. */
+html[data-palette=fofa] .wb-home-earth {
+  display: block; position: relative; grid-row: 5; place-self: end center;
   height: 100%; max-height: min(390px, 47.5cqw); aspect-ratio: 2;
   min-height: 0; overflow: hidden; pointer-events: none;
 }
-.wb-home-earth canvas { display: block; width: 100%; height: 100%; }
-.wb-earth-poster { position: absolute; top: 100%; left: 50%; width: 300%; max-width: none; transform: translate(-50%, -50%); }
-:root:not(.dark) .wb-earth-poster { filter: invert(1); }
-@container (max-width: 600px) { .wb-home-earth { max-height: min(140px, 45cqw); } }
+html[data-palette=fofa] .wb-home-earth::before {
+  content: ""; position: absolute; top: 100%; left: 50%; width: 300%; aspect-ratio: 4200 / 2085;
+  transform: translate(-50%, -50%);
+  background: url("../assets/fofa-earth.png") center / 100% 100% no-repeat;
+}
+html[data-palette=fofa]:not(.dark) .wb-home-earth::before { filter: invert(1); }
+@container (max-width: 600px) { html[data-palette=fofa] .wb-home-earth { max-height: min(140px, 45cqw); } }
 .wb-welcome .wb-heading { position: relative; }
 .wb-heading h1 { overflow-wrap: anywhere; }
 .wb-ideas { position: relative; }
@@ -113,14 +118,9 @@
 .wb-idea-icon svg { width: 14px; height: 14px; }
 .wb-idea:hover { background: var(--wb-active); color: hsl(var(--foreground)); }
 .wb-idea:focus-visible { outline: 2px solid var(--wb-ink); }
-html [data-composer-stage] [data-composer-box] {
-  background-image: linear-gradient(var(--wb-search-fill), var(--wb-search-fill)), var(--wb-search-edge);
-  background-origin: border-box; background-clip: var(--composer-clip, padding-box, border-box);
-  border: 1px solid transparent; border-radius: var(--composer-radius, 15px);
-  box-shadow: var(--composer-shadow, 0 3px 12px hsl(var(--foreground) / .055), 0 1px 2px hsl(var(--foreground) / .04));
-}
 [data-composer-stage]:has(.wb-welcome) [data-testid=composer-input] { min-height: 81px; padding: 17px 18px; }
-[data-composer-box] > .composer-toolbar {
+/* FOFA's search button sits 19px from the right edge and 12px from the bottom. */
+html[data-palette=fofa] [data-composer-box] > .composer-toolbar {
   padding-right: 18px;
   padding-bottom: 10px;
 }

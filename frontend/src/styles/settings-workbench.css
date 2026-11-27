@@ -52,7 +52,6 @@
   outline: 2px solid var(--wb-ink); outline-offset: 1px;
 }
 [data-settings-page] button:not([role=switch]):not([role=radio]) { border-radius: var(--wb-control-radius); }
-[data-settings-page] [role=switch] { --switch-thumb: #fff; }
 [data-settings-page] [role=tablist] { flex-wrap: wrap; gap: 3px; }
 [data-settings-page] [role=tab][aria-selected=true] { background: var(--wb-wash); color: var(--wb-ink); }
 [data-settings-page] [role=progressbar] { background-color: var(--settings-quiet); }
