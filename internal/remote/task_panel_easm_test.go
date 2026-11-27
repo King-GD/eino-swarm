@@ -188,9 +188,9 @@ func TestEASMPhonesReceiveTheContractTheirBundleNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v1, v2, v3 := published[0], published[1], published[2]
+	v1, v2, v3, v4 := published[0], published[1], published[2], published[3]
 	e, _, source := phonePanelFixture(t)
-	panel, err := e.Store().OpenTaskPanel(t.Context(), v3, source)
+	panel, err := e.Store().OpenTaskPanel(t.Context(), v4, source)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,9 +203,11 @@ func TestEASMPhonesReceiveTheContractTheirBundleNames(t *testing.T) {
 			map[string]any{"id": "root", "kind": "root", "label": "Subject",
 				"detail": map[string]any{"emails": []any{map[string]any{"address": "contact@example.test", "label": "Contact"}}}},
 			map[string]any{"id": "domain", "kind": "domain", "label": "example.test"},
+			map[string]any{"id": "filing", "kind": "feature", "featureKind": "icp", "label": "Filing"},
 		},
-		"edges": []any{map[string]any{"source": "root", "target": "domain"}},
-		"heat":  []any{}, "components": []any{},
+		"edges":     []any{map[string]any{"source": "root", "target": "domain"}, map[string]any{"source": "root", "target": "filing"}},
+		"relations": []any{map[string]any{"source": "filing", "target": "domain", "type": "icp_covers", "confirmed": true}},
+		"heat":      []any{}, "components": []any{},
 		"clouds": []map[string]any{{"name": "Provider", "category": "mail", "assets": 1, "ips": 1,
 			"services": []map[string]any{{"name": "SMTP", "count": 1}}}},
 	})
@@ -215,10 +217,12 @@ func TestEASMPhonesReceiveTheContractTheirBundleNames(t *testing.T) {
 		definition taskpanel.Definition
 		emails     bool
 		clouds     bool
+		relations  bool
 	}{
-		{v2.Version, v2, false, true},
-		{v1.Version, v1, false, false},
-		{v3.Version, v3, true, true},
+		{v2.Version, v2, false, true, false},
+		{v1.Version, v1, false, false, false},
+		{v3.Version, v3, true, true, false},
+		{v4.Version, v4, true, true, true},
 	} {
 		body := readEASMPhoneBody(t, relay, panel, want.version, nil, false)
 		if body.Panel == nil || body.Panel.PluginVersion != want.version ||
@@ -233,6 +237,9 @@ func TestEASMPhonesReceiveTheContractTheirBundleNames(t *testing.T) {
 		}
 		if got := bytes.Contains(body.Panel.State, []byte(`"clouds"`)); got != want.clouds {
 			t.Fatalf("phone v%s clouds = %t", want.version, got)
+		}
+		if got := bytes.Contains(body.Panel.State, []byte(`"relations"`)); got != want.relations {
+			t.Fatalf("phone v%s relations = %t", want.version, got)
 		}
 	}
 }

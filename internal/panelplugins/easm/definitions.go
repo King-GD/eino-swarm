@@ -13,13 +13,14 @@ const (
 	PanelID              = "easm-asset-portrait"
 	LegacyPanelVersion   = "1"
 	PreviousPanelVersion = "2"
-	PanelVersion         = "3"
+	MailboxPanelVersion  = "3"
+	PanelVersion         = "4"
 )
 
 // PanelVersions lists every published EASM contract, oldest first. The first
 // entry is what a client that names no version receives.
 func PanelVersions() ([]taskpanel.Definition, error) {
-	return decodePanelDefinitions(frontend.EASMV1Definition(), frontend.EASMV2Definition(), frontend.TaskPanelCatalog())
+	return decodePanelDefinitions(frontend.EASMV1Definition(), frontend.EASMV2Definition(), frontend.EASMV3Definition(), frontend.TaskPanelCatalog())
 }
 
 // PanelDefinitions returns the first published contract and the current one
@@ -32,12 +33,12 @@ func PanelDefinitions() (legacy, current taskpanel.Definition, err error) {
 	return published[0], published[len(published)-1], nil
 }
 
-func decodePanelDefinitions(v1JSON, v2JSON, catalogJSON []byte) ([]taskpanel.Definition, error) {
+func decodePanelDefinitions(v1JSON, v2JSON, v3JSON, catalogJSON []byte) ([]taskpanel.Definition, error) {
 	var published []taskpanel.Definition
 	for _, legacy := range []struct {
 		name, version string
 		body          []byte
-	}{{"v1", LegacyPanelVersion, v1JSON}, {"v2", PreviousPanelVersion, v2JSON}} {
+	}{{"v1", LegacyPanelVersion, v1JSON}, {"v2", PreviousPanelVersion, v2JSON}, {"v3", MailboxPanelVersion, v3JSON}} {
 		var definition taskpanel.Definition
 		if err := json.Unmarshal(legacy.body, &definition); err != nil {
 			return nil, fmt.Errorf("decode EASM %s panel definition: %w", legacy.name, err)

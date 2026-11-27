@@ -56,6 +56,11 @@ func projectEASMState(raw json.RawMessage, target taskpanel.Definition) (json.Ra
 	state := raw
 	var err error
 	if target.Version != easm.PanelVersion {
+		if state, err = withoutEASMRelations(state); err != nil {
+			return nil, err
+		}
+	}
+	if target.Version != easm.PanelVersion && target.Version != easm.MailboxPanelVersion {
 		if state, err = withoutEASMEmails(state); err != nil {
 			return nil, err
 		}
@@ -69,6 +74,19 @@ func projectEASMState(raw json.RawMessage, target taskpanel.Definition) (json.Ra
 		return nil, err
 	}
 	return state, nil
+}
+
+// withoutEASMRelations drops the cross-branch relations v4 added beside the tree.
+func withoutEASMRelations(raw json.RawMessage) (json.RawMessage, error) {
+	var state map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &state); err != nil {
+		return nil, err
+	}
+	if _, ok := state["relations"]; !ok {
+		return raw, nil
+	}
+	delete(state, "relations")
+	return json.Marshal(state)
 }
 
 // withoutEASMEmails drops the contact mailboxes v3 added to node details.

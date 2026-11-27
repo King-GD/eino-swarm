@@ -47,7 +47,8 @@ type panelTransfer struct {
 func panelRequestValid(req Request) bool {
 	return len(req.ID) <= 128 && len(req.ThreadID) > 0 && len(req.ThreadID) <= 128 && len(req.PanelID) <= 128 && len(req.PanelTransferID) <= 128 &&
 		(req.EASMPanelVersion == "" || req.EASMPanelVersion == easm.LegacyPanelVersion ||
-			req.EASMPanelVersion == easm.PreviousPanelVersion || req.EASMPanelVersion == easm.PanelVersion)
+			req.EASMPanelVersion == easm.PreviousPanelVersion || req.EASMPanelVersion == easm.MailboxPanelVersion ||
+			req.EASMPanelVersion == easm.PanelVersion)
 }
 
 func handleTaskPanels(eng *engine.Engine, req Request, path, sessionID string) Response {
