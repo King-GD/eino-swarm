@@ -141,7 +141,7 @@ export function RightPanel({
   const [rosterSort, setRosterSort] = useState<AgentRosterSort>(defaultAgentRosterSort)
   return (
     <aside
-      data-testid="side-panel"
+      data-testid="side-panel" data-slot="side-panel"
       className="relative flex h-full min-w-0 shrink-0 flex-col overflow-hidden border-l border-border bg-card"
       style={{ width }}
     >
@@ -352,7 +352,7 @@ function AgentsTab({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <RosterSort sort={sort} onChange={onSortChange} />
-      <div data-testid="agent-roster" className="thin-scrollbar min-h-0 flex-1 overflow-y-auto p-2">
+      <div data-testid="agent-roster" data-slot="agent-roster" className="thin-scrollbar min-h-0 flex-1 overflow-y-auto p-2">
         {active.length > 0 ? (
           <Section title={t("panel.active", { n: active.length })}>
             {active.map((id) => (

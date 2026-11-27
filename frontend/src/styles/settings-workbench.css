@@ -9,7 +9,7 @@
   --settings-rail-width: clamp(198px, 18vw, 252px);
   background: var(--wb-paper);
 }
-[data-settings-rail], [data-testid=settings-titlebar] > :first-child {
+[data-settings-rail], [data-slot=settings-titlebar] > :first-child {
   width: var(--settings-rail-width); background: var(--settings-rail); border-color: var(--settings-rule);
 }
 [data-settings-rail] { gap: 16px; padding: 16px 12px; min-height: 0; }
@@ -27,7 +27,7 @@
 [data-settings-rail] [role=tab][aria-selected=true] svg { color: inherit; }
 [data-settings-rail] svg { stroke-width: 1.6; }
 .settings-category-select { display: none; }
-.settings-main, [data-testid=settings-titlebar] > :last-child { background: var(--wb-paper); }
+.settings-main, [data-slot=settings-titlebar] > :last-child { background: var(--wb-paper); }
 .settings-main { container-type: inline-size; }
 [data-settings-page] {
   min-width: 0; gap: 32px;
@@ -72,15 +72,15 @@
 [data-settings-page] .theme-swatch-page { flex: 1; min-width: 0; padding: 9% 7% 6%; border-radius: 6px 6px 0 0; }
 .settings-swatch-composer { margin-top: auto; min-height: 6px; border: 1px solid hsl(var(--swatch-bar)); border-radius: 4px; }
 
-/* Radix mounts the options and confirmation dialogs beside the sheet. */
-body:has([data-settings-workbench][data-state=open]) :is([role=listbox],[role=menu],[role=dialog]:not([data-settings-workbench])) {
+/* Radix portals these beside the sheet; SurfaceProvider marks the ones Settings opened. */
+[data-surface=settings]:is([role=listbox],[role=menu],[role=dialog]) {
   border-radius: var(--wb-menu-radius); border-color: var(--wb-seam); background: hsl(var(--popover));
   box-shadow: var(--wb-overlay-shadow); max-width: calc(100vw - 24px);
 }
-body:has([data-settings-workbench][data-state=open]) :is([role=option],[role=menuitem]) {
+[data-surface=settings] :is([role=option],[role=menuitem]) {
   min-height: var(--wb-control); border-radius: var(--wb-control-radius);
 }
-body:has([data-settings-workbench][data-state=open]) [role=option][data-highlighted] { background: var(--wb-wash); color: var(--wb-ink); }
+[data-surface=settings] [role=option][data-highlighted] { background: var(--wb-wash); color: var(--wb-ink); }
 
 @container (max-width: 560px) {
   [data-settings-page] { padding-inline: 18px; gap: 24px; }
@@ -99,5 +99,5 @@ body:has([data-settings-workbench][data-state=open]) [role=option][data-highligh
   [data-settings-rail] .settings-heading { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; padding: 0; }
   .settings-category-select { display: block; }
   .settings-category-select > button { width: 100%; }
-  [data-testid=settings-titlebar] > :first-child { width: 100%; }
+  [data-slot=settings-titlebar] > :first-child { width: 100%; }
 }

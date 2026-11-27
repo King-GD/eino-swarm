@@ -30,6 +30,7 @@ import { ToolsSettings } from "@/components/app/settings-tools"
 import { mcpSettingsSearch } from "@/components/app/settings-mcp"
 import { SettingsPage, SettingsSection, settingsMatch } from "@/components/app/settings-field"
 import { Button } from "@/components/ui/button"
+import { SurfaceProvider } from "@/components/ui/surface"
 import {
   Dialog,
   DialogContent,
@@ -136,7 +137,7 @@ function SettingsTitlebar() {
   return (
     <div
       data-drag-region
-      data-testid="settings-titlebar"
+      data-testid="settings-titlebar" data-slot="settings-titlebar"
       className="flex h-(--macos-titlebar-height) shrink-0"
     >
       <div
@@ -436,6 +437,7 @@ export function SettingsDialog({
         onPointerDownOutside={(e) => e.preventDefault()}
         className="inset-0 left-0 top-0 flex h-dvh max-h-dvh w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none border-0 p-0 shadow-none sm:rounded-none data-[state=open]:zoom-in-100 data-[state=closed]:zoom-out-100"
       >
+        <SurfaceProvider value="settings">
         {trafficInset ? <SettingsTitlebar /> : null}
         {/* A form, so the API key field belongs to one and browsers stop
             warning about a stray password input. Enter must not close the
@@ -649,6 +651,7 @@ export function SettingsDialog({
           </div>
           </fieldset>
         </form>
+        </SurfaceProvider>
       </DialogContent>
     </Dialog>
   )

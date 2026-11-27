@@ -98,7 +98,9 @@ describe("Sidebar chrome", () => {
     const rail = screen.getByTestId("dest-rail")
     const button = within(rail).getByRole("button", { name: "Settings" })
     expect(within(rail).getByRole("button", { name: "App menu" })).toBeInTheDocument()
-    expect(button).toHaveStyle({ height: "var(--sidebar-row-height)" })
+    // Row height comes from .wb-rail-button in workbench.css, not an inline style.
+    expect(button).toHaveClass("wb-rail-button")
+    expect(button.style.height).toBe("")
     fireEvent.click(button)
     expect(noop.onSettings).toHaveBeenCalled()
   })

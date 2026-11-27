@@ -48,6 +48,9 @@ describe("destination rail", () => {
     expect(screen.queryByTestId("schedule-unread")).not.toBeInTheDocument()
     expect(screen.getByTestId("schedule-inbox")).toHaveAttribute("aria-label", "Scheduled")
     const rail = screen.getByTestId("dest-rail")
-    expect(rail.style.paddingInline).toBe("var(--dest-rail-pad)")
+    // The rail's size lives in workbench.css (checked by workbench-selectors.test.ts);
+    // an inline size would beat the expanded-list override again.
+    expect(rail).toHaveClass("wb-rail")
+    expect(rail.style.paddingInline).toBe("")
   })
 })

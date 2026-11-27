@@ -539,7 +539,7 @@ export function Composer({
 
   return (
     <div
-      data-testid="composer"
+      data-testid="composer" data-slot="composer"
       className="pointer-events-none absolute inset-x-0 bottom-0 z-10"
     >
       {/* Codex-style: pins + box are one plate on the transcript. A
@@ -557,7 +557,7 @@ export function Composer({
       />
       <div
         ref={dockRef}
-        data-testid="composer-dock"
+        data-testid="composer-dock" data-slot="composer-dock"
         aria-disabled={(disabled && !restoreStop && (readOnly || !draftNeedsAttention)) || undefined}
         className={cn(
           "relative z-10 content-column content-gutter pb-3",
@@ -677,7 +677,7 @@ export function Composer({
             value={text}
             rows={1}
             disabled={disabled}
-            data-testid="composer-input"
+            data-testid="composer-input" data-slot="composer-input"
             data-prediction={suggestion ? "true" : undefined}
             title={suggestion ? t("composer.predictionHint") : undefined}
             data-slash-open={slashOpen ? "true" : undefined}

@@ -481,7 +481,7 @@ function MessageMeta({
   const stamped = formatMessageTime(at)
   const stamp = stamped ? (
     <time
-      data-testid={timeTestId}
+      data-testid={timeTestId} data-slot="message-time"
       dateTime={at}
       title={at}
       className="px-0.5 tabular-nums"
@@ -494,7 +494,7 @@ function MessageMeta({
   const hasActions = Children.toArray(children).length > 0
   if (!stamp && !hasActions) return null
   return (
-    <div data-testid="message-meta" data-find-ignore="" className={MESSAGE_META_CLASS}>
+    <div data-testid="message-meta" data-slot="message-meta" data-find-ignore="" className={MESSAGE_META_CLASS}>
       {timeFirst ? stamp : null}
       {children}
       {timeFirst ? null : stamp}
@@ -527,7 +527,7 @@ function Answer({ block, showClock, finishedTurn, onReadAnswer }: {
       <CopyButton text={block.text} size="icon-2xs" className="text-muted-foreground" />
     ) : null
   return (
-    <div ref={answerRef} tabIndex={finalAnswer ? -1 : undefined} className="group/msg relative min-w-0 py-2" data-testid="assistant-message" data-final-answer={finalAnswer || undefined}>
+    <div ref={answerRef} tabIndex={finalAnswer ? -1 : undefined} className="group/msg relative min-w-0 py-2" data-testid="assistant-message" data-slot="assistant-message" data-final-answer={finalAnswer || undefined}>
       <div className="md">
         <MemoMarkdown text={block.text} streaming={block.streaming} indexFiles={finalAnswer} />
       </div>

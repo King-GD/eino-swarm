@@ -64,13 +64,9 @@ function RailButton({
       title={label}
       onClick={onClick}
       className={cn(
-        "relative text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
+        "wb-rail-button relative text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
         current && "bg-sidebar-accent",
       )}
-      style={{
-        width: "var(--sidebar-row-height)",
-        height: "var(--sidebar-row-height)",
-      }}
     >
       {children}
       <span className="wb-nav-label" aria-hidden="true">{label}</span>
@@ -103,10 +99,6 @@ export function DestRail({
       data-expanded={edge}
       aria-label={t("nav.destinations")}
       className="wb-rail flex h-full shrink-0 flex-col items-center gap-1 py-2"
-      style={{
-        width: "var(--dest-rail-width)",
-        paddingInline: "var(--dest-rail-pad)",
-      }}
     >
       <RailButton
         current={pane === "projects"}

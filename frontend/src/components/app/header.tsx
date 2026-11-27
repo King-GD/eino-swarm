@@ -99,7 +99,7 @@ export function Header({
       )}
     >
       <div
-        data-testid="titlebar-leading"
+        data-testid="titlebar-leading" data-slot="titlebar-leading"
         data-expanded={sidebarOpen}
         className={cn(
           "flex h-full min-w-(--dest-rail-width) shrink-0 items-center pr-2 text-muted-foreground",
