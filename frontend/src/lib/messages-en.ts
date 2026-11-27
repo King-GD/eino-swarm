@@ -90,9 +90,9 @@ export const en = {
   "surface.web": "Browser",
   "surface.tui": "Terminal",
 
+  "app.name": "zwai",
   "sidebar.newConversation": "New conversation",
   "sidebar.searchLabel": "Search conversations",
-  "sidebar.search": "Search conversations (⌘K)",
   "sidebar.settings": "Settings",
   "sidebar.appMenu": "App menu",
   "sidebar.closeMenu": "Close menu",

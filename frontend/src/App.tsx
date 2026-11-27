@@ -54,6 +54,8 @@ import { askingThreadIds } from "@/lib/thread-title"
 import { useSideChatScope } from "@/lib/use-side-chat"
 import { toggleLocalePref, useT } from "@/lib/use-t"
 import { isMac, readSidebarOpen, writeSidebarOpen } from "@/lib/utils"
+import { WIDE_WORKSPACE_MIN, WIDE_WORKSPACE_QUERY } from "@/lib/breakpoints"
+import { useMediaQuery } from "@/lib/use-media-query"
 import { desktopShell, openLinksNatively } from "@/lib/shell"
 import { applyTheme, useApp } from "@/store/app"
 import { waitingThreadIds } from "@/store/app-schedule"
@@ -196,14 +198,7 @@ function AppShell() {
   const selectAgent = useApp((s) => s.selectAgent)
   const activeId = useApp((s) => s.activeId)
   const scheduledPane = useApp((s) => s.scheduleInboxOpen)
-  const [wideWorkspace, setWideWorkspace] = useState(() => window.innerWidth >= 1120)
-  useEffect(() => {
-    if (!window.matchMedia) return
-    const query = window.matchMedia("(min-width: 1120px)")
-    const resized = () => setWideWorkspace(query.matches)
-    query.addEventListener("change", resized)
-    return () => query.removeEventListener("change", resized)
-  }, [])
+  const wideWorkspace = useMediaQuery(WIDE_WORKSPACE_QUERY, () => window.innerWidth >= WIDE_WORKSPACE_MIN)
   const showThreadInspector = useApp((s) => Boolean(s.activeId && (
     s.activeId !== s.freshThreadId || s.status.running || s.transcript.running ||
     visibleManagerBlockCount(s.transcript) > 0 || s.historyHasMore || liveWorkers(s.transcript) > 0

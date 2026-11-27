@@ -153,7 +153,7 @@ test("keyboard shortcuts open the palette, a conversation and the panel", async 
   })
   await expect(hideList).toBeVisible()
   const newConversation = page.getByRole("button", { name: "New conversation", exact: true })
-  const search = page.getByTestId("conversation-list").getByRole("button", { name: "Search conversations (⌘K)" })
+  const search = page.getByTestId("conversation-list").getByRole("button", { name: "Search conversations", exact: true })
   await expect(search).toBeVisible()
 
   await expect(newConversation).toBeVisible()

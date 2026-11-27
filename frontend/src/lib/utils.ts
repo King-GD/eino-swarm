@@ -1,3 +1,4 @@
+import { NARROW_SIDEBAR_MAX } from "@/lib/breakpoints"
 import { t, type Locale } from "@/lib/i18n"
 
 // cn lives in its own module so shared UI components can use it without
@@ -55,7 +56,7 @@ const SIDEBAR_KEY = "zwai.sidebar"
 export function readSidebarOpen(): boolean {
   try {
     const saved = localStorage.getItem(SIDEBAR_KEY)
-    return saved === null ? window.innerWidth > 660 : saved !== "0"
+    return saved === null ? window.innerWidth > NARROW_SIDEBAR_MAX : saved !== "0"
   } catch {
     return true
   }

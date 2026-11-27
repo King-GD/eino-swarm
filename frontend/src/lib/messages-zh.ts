@@ -91,9 +91,9 @@ export const zh: { [K in keyof typeof en]: string } = {
   "surface.web": "浏览器",
   "surface.tui": "终端",
 
+  "app.name": "zwai",
   "sidebar.newConversation": "新对话",
   "sidebar.searchLabel": "搜索对话",
-  "sidebar.search": "搜索会话 (⌘K)",
   "sidebar.settings": "设置",
   "sidebar.appMenu": "应用菜单",
   "sidebar.closeMenu": "关闭菜单",

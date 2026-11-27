@@ -58,7 +58,10 @@ describe("Sidebar chrome", () => {
     expect(screen.queryByRole("button", { name: "Hide conversations" })).not.toBeInTheDocument()
     const start = screen.getByRole("button", { name: "New conversation" })
     expect(start.compareDocumentPosition(screen.getByTestId("dest-projects")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(screen.getByRole("button", { name: "Search conversations (⌘K)" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Search conversations" })).toBeInTheDocument()
+    // Shortcut hints were Mac-only text on every platform; the sidebar shows none.
+    expect(document.querySelector("kbd")).toBeNull()
+    expect(screen.getByText("zwai")).toBeInTheDocument()
   })
 
   it("keeps the build number out of the always-on list column", () => {

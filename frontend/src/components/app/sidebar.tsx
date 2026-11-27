@@ -153,16 +153,16 @@ export function Sidebar({
           max={SIDEBAR_WIDTH_MAX}
         />
       ) : null}
-      <div className="wb-brand" aria-label="zwai" title="zwai">
-        <Orbit size={19} aria-hidden="true" />{listOpen ? <span>zwai</span> : null}
+      <div className="wb-brand" title={t("app.name")}>
+        <Orbit size={19} aria-hidden="true" /><span className={listOpen ? undefined : "sr-only"}>{t("app.name")}</span>
       </div>
       <div className="wb-new-row">
-        <Button onClick={onNew} aria-label={t("sidebar.newConversation")} title={t("sidebar.newConversation") + " (⌘N)"}
+        <Button onClick={onNew} aria-label={t("sidebar.newConversation")} title={t("sidebar.newConversation")}
           variant="ghost" className="wb-new-chat">
-          <SquarePen />{listOpen ? <><span>{t("sidebar.newConversation")}</span><kbd aria-hidden="true">⌘N</kbd></> : null}
+          <SquarePen />{listOpen ? <span>{t("sidebar.newConversation")}</span> : null}
         </Button>
-        <Button aria-hidden={!listOpen || undefined} tabIndex={listOpen ? undefined : -1} disabled={!listOpen} onClick={onSearch} variant="ghost" className="wb-search" aria-label={t("sidebar.search")} title={t("sidebar.search")}>
-          <Search /><span>{t("sidebar.searchLabel")}</span><kbd aria-hidden="true">⌘K</kbd>
+        <Button aria-hidden={!listOpen || undefined} tabIndex={listOpen ? undefined : -1} disabled={!listOpen} onClick={onSearch} variant="ghost" className="wb-search" title={t("sidebar.searchLabel")}>
+          <Search /><span>{t("sidebar.searchLabel")}</span>
         </Button>
       </div>
       <DestRail
