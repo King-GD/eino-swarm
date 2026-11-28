@@ -82,6 +82,7 @@ func (s *Server) getMeta(c *gin.Context) {
 			"open_url":        s.opts.OpenURL != nil,
 			"memory":          cfg.Memory.Enabled,
 			"restart_handoff": true,
+			"peer_drafts":     s.peers != nil && s.engine.Config().DesktopPeersAllowed(),
 		},
 		Swarm:          cfg.Swarm,
 		Locale:         cfg.UI.Locale,
@@ -394,6 +395,8 @@ func (s *Server) putSettings(c *gin.Context) {
 		}
 		if req.Remote != nil {
 			next.Remote = *req.Remote
+			next.Remote.PeersEnabled = cfg.Remote.PeersEnabled
+			next.Remote.PeerOrigin, next.Remote.PeerOwner = cfg.Remote.PeerOrigin, cfg.Remote.PeerOwner
 		}
 		if req.Search != nil {
 			next.Search = *req.Search

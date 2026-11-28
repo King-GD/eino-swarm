@@ -57,7 +57,8 @@ type Host struct {
 	afterLoginActivation func()
 
 	// accounts projects the signed-in account's server models into the pool.
-	accounts *AccountModels
+	accounts   *AccountModels
+	peerDrafts PeerDraftHandler
 
 	// wake is the sleep assertion. It follows config, not the hub
 	// socket: Reload must not release and re-acquire or idle sleep

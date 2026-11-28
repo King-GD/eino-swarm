@@ -59,6 +59,8 @@ func omitThreads(ctx context.Context, q queryer, schema string, ids []string) er
 		{"composer_draft_blobs", `DELETE FROM ` + prefix + `composer_draft_blobs WHERE ` + in("draft_key"), drafts},
 		{"composer_drafts", `DELETE FROM ` + prefix + `composer_drafts WHERE ` + in("draft_key"), drafts},
 		{"search_chunks", `DELETE FROM ` + prefix + `search_chunks WHERE ` + in("thread_id"), args},
+		{"peer_drafts", `DELETE FROM ` + prefix + `peer_drafts WHERE ` + in("thread_id"), args},
+		{"peer_records", `DELETE FROM ` + prefix + `peer_records WHERE ` + in("thread_id") + ` OR ` + in("target_thread_id"), runArgs},
 		{"task_panel_change_rows", `DELETE FROM ` + prefix + `task_panel_change_rows WHERE ` + in("thread_id"), args},
 		{"task_panel_mutations", `DELETE FROM ` + prefix + `task_panel_mutations WHERE ` + in("thread_id"), args},
 		{"task_panel_rows", `DELETE FROM ` + prefix + `task_panel_rows WHERE ` + in("thread_id"), args},

@@ -43,6 +43,8 @@ export const OpFollowupSteer = "followup_steer"
 export const OpPreempt = "preempt"
 export const OpClients = "clients"
 export const OpClientRead = "client_read"
+export const OpPeerDrafts = "peer_drafts"
+export const OpPeerApprove = "peer_approve"
 export const OpFiles = "files"
 export const OpFileChunk = "file_chunk"
 export const OpGeneratedImageChunk = "generated_image_chunk"
@@ -110,6 +112,9 @@ export type RemoteRequest = {
   easm_panel_version?: string
   base_revision?: number
   transfer_id?: string
+  peer_draft_id?: string
+  peer_confirmed?: boolean
+  peer_drafts_after?: string
   /** OpFiles: one workspace directory. Empty or omitted is the root. */
   directory?: string
   project_patch?: ProjectPatch
@@ -261,6 +266,7 @@ export type RemoteEvent = {
 }
 
 export type ThreadDetail = {
+  peer_drafts_supported?: boolean
   unread?: boolean
   completed_seq?: number
   id: string
@@ -320,7 +326,33 @@ export type PcWebExecutionStatus = {
   cloud_account: "signed_in" | "sign_in_required" | "unavailable"
 }
 
+export type PeerDraft = {
+  id: string
+  thread_id: string
+  device_id: string
+  device_name?: string
+  title: string
+  text: string
+  project_id?: string
+  created_at: string
+  sent_at?: string
+  sent?: boolean
+}
+
+export type PeerReceipt = {
+  id: string
+  thread_id?: string
+  turn_id?: string
+  status: string
+  result?: string
+  error?: string
+}
+
 export type RemoteResponse = EngineStartup & {
+  peer_drafts?: PeerDraft[]
+  peer_drafts_next?: string
+  peer_draft_id?: string
+  peer_receipt?: PeerReceipt
   v: number
   id: string
   ok: boolean

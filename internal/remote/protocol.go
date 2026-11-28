@@ -177,6 +177,10 @@ type Request struct {
 	PanelBaseRevision *int64 `json:"base_revision,omitempty"`
 	PanelTransferID   string `json:"transfer_id,omitempty"`
 
+	PeerDraftID     string `json:"peer_draft_id,omitempty"`
+	PeerDraftsAfter string `json:"peer_drafts_after,omitempty"`
+	PeerConfirmed   bool   `json:"peer_confirmed,omitempty"`
+
 	ProjectPatch    json.RawMessage `json:"project_patch,omitempty"`
 	TimeoutSettings json.RawMessage `json:"timeout_settings,omitempty"`
 	timeoutInvalid  bool
@@ -191,6 +195,10 @@ type Response struct {
 	HostUpdate          *update.HostUpdate `json:"host_update,omitempty"`
 	HostUpdateChallenge string             `json:"host_update_challenge,omitempty"`
 
+	PeerDraftsNext  string                  `json:"peer_drafts_next,omitempty"`
+	PeerDrafts      []store.PeerDraft       `json:"peer_drafts,omitempty"`
+	PeerDraftID     string                  `json:"peer_draft_id,omitempty"`
+	PeerReceipt     json.RawMessage         `json:"peer_receipt,omitempty"`
 	Translation     string                  `json:"translation,omitempty"`
 	ModelPolicy     *provider.ModelPolicy   `json:"model_policy,omitempty"`
 	Speech          *speech.SnapshotView    `json:"speech,omitempty"`
@@ -425,28 +433,29 @@ type RunningView struct {
 }
 
 type ThreadDetail struct {
-	Unread          bool         `json:"unread"`
-	CompletedSeq    int64        `json:"completed_seq"`
-	ID              string       `json:"id"`
-	ProjectID       string       `json:"project_id,omitempty"`
-	Title           string       `json:"title"`
-	Goal            string       `json:"goal,omitempty"`
-	GoalOn          bool         `json:"goal_on,omitempty"`
-	GoalComplete    bool         `json:"goal_complete,omitempty"`
-	GoalBlocked     bool         `json:"goal_blocked,omitempty"`
-	GoalBlockReason string       `json:"goal_block_reason,omitempty"`
-	GoalCapped      bool         `json:"goal_capped,omitempty"`
-	GoalIdle        bool         `json:"goal_idle,omitempty"`
-	GoalStartedAt   string       `json:"goal_started_at,omitempty"`
-	PlanOn          bool         `json:"plan_on,omitempty"`
-	ProviderID      string       `json:"provider_id,omitempty"`
-	Model           string       `json:"model,omitempty"`
-	Reasoning       string       `json:"reasoning,omitempty"`
-	WebExecution    string       `json:"web_execution,omitempty"`
-	Waiting         bool         `json:"waiting,omitempty"`
-	Wake            *WakeView    `json:"wake,omitempty"`
-	Running         *RunningView `json:"running,omitempty"`
-	Turns           []TurnView   `json:"turns,omitempty"`
+	PeerDraftsSupported bool         `json:"peer_drafts_supported,omitempty"`
+	Unread              bool         `json:"unread"`
+	CompletedSeq        int64        `json:"completed_seq"`
+	ID                  string       `json:"id"`
+	ProjectID           string       `json:"project_id,omitempty"`
+	Title               string       `json:"title"`
+	Goal                string       `json:"goal,omitempty"`
+	GoalOn              bool         `json:"goal_on,omitempty"`
+	GoalComplete        bool         `json:"goal_complete,omitempty"`
+	GoalBlocked         bool         `json:"goal_blocked,omitempty"`
+	GoalBlockReason     string       `json:"goal_block_reason,omitempty"`
+	GoalCapped          bool         `json:"goal_capped,omitempty"`
+	GoalIdle            bool         `json:"goal_idle,omitempty"`
+	GoalStartedAt       string       `json:"goal_started_at,omitempty"`
+	PlanOn              bool         `json:"plan_on,omitempty"`
+	ProviderID          string       `json:"provider_id,omitempty"`
+	Model               string       `json:"model,omitempty"`
+	Reasoning           string       `json:"reasoning,omitempty"`
+	WebExecution        string       `json:"web_execution,omitempty"`
+	Waiting             bool         `json:"waiting,omitempty"`
+	Wake                *WakeView    `json:"wake,omitempty"`
+	Running             *RunningView `json:"running,omitempty"`
+	Turns               []TurnView   `json:"turns,omitempty"`
 }
 
 type TurnView struct {

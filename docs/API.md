@@ -21,6 +21,31 @@ the URL in `engine.json` (a random loopback port unless `--addr` was set).
 | `429` | too many terminals are already open |
 | `501` | the shell cannot do this (`reveal` / `open` when this process is not a loopback engine or the desktop app) |
 
+## Desktop collaboration
+
+`F-136` and `C-065`. Both endpoints run their own engine and authenticate against
+the same Gateway. The local API keeps the regular engine same-origin policy.
+
+| Endpoint | Behavior |
+| --- | --- |
+| `GET /api/peers` | Opt-in state, local connection state and same-account desktop roster |
+| `PUT /api/peers/settings` | Saves `{"enabled":true}` or `false` for this desktop |
+| `POST /api/peers/:device/command` | Sends `{op,payload}`. Operations include `projects`, `tasks`, `history`, `files`, `message`, `delegate` and `delegation`. Add top-level `confirmed:true` for `delegate`. |
+| `GET /api/peers/:device/file` | Downloads the named relative `path` in the selected `scope` with `project_id` or `thread_id` |
+| `POST /api/peers/:device/file` | Streams multipart `files` to the receiving inbox and returns verified file receipts |
+| `GET /api/peers/inbox` and `GET /api/peers/inbox/file` | Lists locally received items and downloads a received file by `path` |
+| `GET /api/peers/drafts` and `POST /api/peers/drafts/:id/approve` | Lists proposals scoped to `thread_id` and approves an exact proposal with `{thread_id,confirmed:true}` |
+
+`tasks` accepts `project_id`, title `query`, `archive` with `active`, `archived` or
+`all`, execution status, and a continuation cursor. `history` pages visible events by sequence.
+An oversized event carries a continuation offset so the caller can read its
+text on demand. File scopes are `task`, `project` and `inbox`. A delegation may
+include file receipts returned by that device for this sender. Command IDs for
+messages and delegates are stable across retries. A paired phone accepts
+`peer_drafts` and `peer_approve` for its selected `thread_id` when
+`peer_drafts_supported` is advertised. The latter carries `peer_draft_id` and
+`peer_confirmed:true`.
+
 ## Voice
 
 `F-148` / `C-048`. Voice is independent of chat turns and writes no audio files

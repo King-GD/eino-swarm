@@ -2,6 +2,13 @@
 
 Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user entry points and [CHANGELOG.md](../CHANGELOG.md) for history. Contract IDs are stable.
 
+## C-065 Desktop peers exchange scoped resources and explicit task requests
+
+- 状态 active。作用范围为同一 Gateway 账号下启用协作的桌面及本机已配对的手机。关联功能 `F-136`。桌面票据与原手机 RPC 使用独立的 relay 路径和协议分发，由受信 Gateway 验证来源设备、目的设备、会话及有效期。关掉协作、退出或撤销设备会使相关链路失效。
+- 项目、任务、文件及游标绑定来源设备和本地资源。历史只投影公开对话事件。文件访问使用显式选择的任务或项目根。旧任务若共用项目目录，需要走明确的项目范围。发送后以持久偏移续传，完整文件通过大小和 SHA-256 校验才进入收件箱。每批最多八个文件，合计 256 MiB。
+- 桌面内确认采用本机用户互信，确认属于产品交互流程。消息保留认证来源及请求 ID。存储回执不代表对方接受工作，读取或留言不会开新回合。远端执行来自发送端确认，草稿留在来源会话。执行端以认证来源与委派 ID 去重，首次执行回执、用户输入及附件引用同一事务提交。同 ID 不同内容拒绝，已提交的重试返回原回执。执行端用自己的模型和工作目录工作。
+- 实现 `internal/app/desktop_peer_acceptance_test.go`、`internal/app/desktop_peer_phone_acceptance_test.go`、`internal/store/peer_drafts_test.go`、`internal/peerresource`、`internal/peerfiles`。
+
 ## C-064 Legacy Nuwa, work-record and knowledge data is neither imported nor shown
 
 - 状态：active；类型：compatibility / lifecycle；关联功能：`F-131`、`F-134`、`F-225`、`F-422`。工作图（见 `C-056` 至 `C-063`）取代了已移除的 Nuwa 项目模式、工作记录账本、项目知识库与 Wiki 建图。旧表（`nuwa_nodes`、`nuwa_revisions`、`nuwa_verify_slots`、work-record 与知识／Wiki 相关行）和项目文件留在磁盘上：不导入图、不在任何面板或接口显示、不进入模型上下文，随所属会话或项目一起被删除。备份继续携带这些旧表（目标库没有时按源表列复制），并且在对话被跳过时同样过滤其旧行，避免内容经无人读取的表泄露；没有这些表的新库和旧归档不要求它们存在。

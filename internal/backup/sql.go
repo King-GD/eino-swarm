@@ -47,6 +47,8 @@ var copyOrder = []string{
 	"pending_schedule_answers",
 	"composer_drafts",
 	"composer_draft_blobs",
+	"peer_records",
+	"peer_drafts",
 	"search_docs",
 	"search_chunks",
 	"remote_devices",
@@ -183,7 +185,7 @@ func knownTables(ctx context.Context, conn *sql.Conn, schema string) error {
 		return err
 	}
 	for _, name := range copyOrder {
-		if _, ok := found[name]; !ok && !legacyTables[name] && !graphTables[name] {
+		if _, ok := found[name]; !ok && !optionalTable(name) {
 			return invalidf("missing table %s", name)
 		}
 	}
@@ -239,7 +241,7 @@ func copyTable(ctx context.Context, q queryer, src, dst, table, where string, ar
 			return err
 		}
 	}
-	if graphTables[table] {
+	if graphTables[table] || desktopPeerTables[table] {
 		if have, err := tableExists(ctx, q, src, table); err != nil || !have {
 			return err
 		}
@@ -322,10 +324,12 @@ func projectFilter(table, projectID string) (string, []any, bool, error) {
 			[]any{projectID, projectID}, false, nil
 	case "nuwa_verify_slots", "project_distillations", "project_wiki_builds", "project_distillation_sources":
 		return `project_id = ?`, []any{projectID}, false, nil
+	case "peer_records":
+		return `(project_id = ? AND op = 'delegate' AND thread_id = '' AND target_thread_id = '') OR thread_id IN (` + threads + `) OR target_thread_id IN (` + threads + `)`, []any{projectID, projectID, projectID}, false, nil
 	case "composer_drafts", "composer_draft_blobs":
 		return `draft_key = ? OR draft_key IN (SELECT 'thread:' || id FROM main.threads WHERE project_id = ?)`,
 			[]any{"new:" + projectID, projectID}, false, nil
-	case "turns", "events", "messages", "attachments", "followups", "llm_calls", "thread_wake_decisions", "pending_schedule_answers", "search_docs", "search_chunks", "task_panel_rows", "task_panel_mutations", "task_panel_change_rows":
+	case "turns", "events", "messages", "attachments", "followups", "llm_calls", "thread_wake_decisions", "pending_schedule_answers", "search_docs", "search_chunks", "task_panel_rows", "task_panel_mutations", "task_panel_change_rows", "peer_drafts":
 		return `thread_id IN (` + threads + `)`, []any{projectID}, false, nil
 	default:
 		return "", nil, false, invalidf("no project filter for %s", table)

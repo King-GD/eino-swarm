@@ -757,6 +757,30 @@ role's own provider and protocol and sends the selected stored image. The
 result belongs to the open preview. Conversation sends use the conversation
 model's visual input path, independently of OCR availability.
 
+## Desktop collaboration
+
+Each engine can opt into same-account desktop collaboration independently of
+its phone relay. `internal/desktoppair` owns a separate, relay-only Pairlink
+receiver and creates authenticated desktop sessions on demand. The Gateway
+binds the desktop ticket to the authorized source, target, key and session.
+The receiver verifies the source before serving the versioned desktop protocol.
+The local server and the manager's `desktop_peer` tool are clients of this
+service. A paired phone can send ordinary instructions to its PC and approve
+that conversation's stored proposals over its existing connection.
+
+`internal/peerresource` projects projects, task status, archived conversations and
+visible history from the source engine. Messages and delegations are persisted
+with the authenticated device and retry ID. The executor uses its own model and
+workspace. The first turn, its literal input and its imported attachment rows
+commit with the delegation receipt. Outgoing proposals belong to the source
+conversation and only the explicit approval route can send them.
+
+`internal/peerfiles` uses a rooted project/task/inbox view. It stages outgoing
+snapshots and incoming partial files on disk. A bounded batch pipelines file
+chunks. The receiver reports its persisted offset and publishes a file only
+after validating its size and SHA-256. Gateway content does not become a source
+of project or task state.
+
 ## Phone remote (pairlink)
 
 Mobile account admission is separate from PC RPC. `gateway-account.ts` and

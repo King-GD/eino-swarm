@@ -28,9 +28,12 @@ const (
 // gateway; Settings can override it for an independent deployment. Host Tokens
 // stay in private storage and never appear in GET /api/settings.
 type RemoteConfig struct {
-	AuthMode string `yaml:"auth_mode" json:"auth_mode"`
-	Enabled  bool   `yaml:"enabled" json:"enabled"`
-	HubURL   string `yaml:"hub_url" json:"hub_url"`
+	AuthMode     string `yaml:"auth_mode" json:"auth_mode"`
+	Enabled      bool   `yaml:"enabled" json:"enabled"`
+	PeersEnabled bool   `yaml:"peers_enabled,omitempty" json:"peers_enabled"`
+	PeerOrigin   string `yaml:"peer_origin,omitempty" json:"-"`
+	PeerOwner    string `yaml:"peer_owner,omitempty" json:"-"`
+	HubURL       string `yaml:"hub_url" json:"hub_url"`
 	// DisplayName is what a bound phone paints on its host chip.
 	// Blank seeds the machine hostname; it is not a compiled label.
 	DisplayName string `yaml:"display_name" json:"display_name"`

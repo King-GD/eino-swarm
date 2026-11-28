@@ -46,6 +46,7 @@ import type { ThreadLog } from "./thread-log"
 import { distillationPath, type DistillRequest, type DistillResult } from "./distillation"
 import type { ComposerDraftRecord } from "./composer-draft"
 import type { MCPServerInput, MCPServerView, MCPToolCatalog } from "./mcp-settings"
+import { peerAPIPath, type DesktopPeerRoster, type PeerCommandResults, type PeerDelegation, type PeerDraft, type PeerFile, type PeerMessage, type PeerTransferredFile } from "./desktop-peers"
 
 /** The fields a project dialog can send. Each is optional so a patch changes
  *  only what the user touched. */
@@ -933,6 +934,38 @@ export const api = {
     request<void>(`/api/schedules/runs/${rid}/read`, { method: "POST" }),
 
   remoteStatus: (signal?: AbortSignal) => request<RemoteStatus>("/api/remote/status", { signal }),
+  desktopPeers: (signal?: AbortSignal) => request<DesktopPeerRoster>("/api/peers", { signal }),
+  desktopPeerDrafts: (threadId: string, after: string | undefined, signal: AbortSignal) => {
+    const query = new URLSearchParams({ thread_id: threadId })
+    if (after) query.set("after", after)
+    return request<{ peer_drafts: PeerDraft[]; peer_drafts_next?: string }>(`/api/peers/drafts?${query}`, { signal })
+  },
+  approveDesktopPeerDraft: (threadId: string, id: string, signal: AbortSignal) =>
+    request<{ peer_draft_id: string; peer_receipt: PeerDelegation }>(`/api/peers/drafts/${encodeURIComponent(id)}/approve`, {
+      method: "POST",
+      body: JSON.stringify({ thread_id: threadId, confirmed: true }),
+      signal,
+    }),
+  setDesktopPeers: (enabled: boolean, signal?: AbortSignal) => request<DesktopPeerRoster>("/api/peers/settings", {
+    method: "PUT",
+    body: JSON.stringify({ enabled }),
+    signal,
+  }),
+  desktopPeerCommand: <Op extends keyof PeerCommandResults>(device: string, op: Op, payload: object, signal?: AbortSignal) =>
+    request<PeerCommandResults[Op]>(`${peerAPIPath(device)}/command`, {
+      method: "POST",
+      body: JSON.stringify({ op, payload, ...(op === "delegate" ? { confirmed: true } : {}) }),
+      signal,
+    }),
+  sendDesktopPeerFiles: (device: string, files: File[], signal?: AbortSignal) => {
+    const body = new FormData()
+    for (const file of files) body.append("files", file, file.name)
+    return request<{ files: PeerTransferredFile[] }>(`${peerAPIPath(device)}/file`, { method: "POST", body, signal })
+  },
+  desktopPeerInbox: (cursor?: string, signal?: AbortSignal) => {
+    const suffix = cursor ? `?${new URLSearchParams({ cursor })}` : ""
+    return request<{ files?: PeerFile[]; messages?: PeerMessage[]; next_cursor?: string }>(`/api/peers/inbox${suffix}`, { signal })
+  },
   startRemoteLogin: (newDevice = false, enableAccount = false) => request<RemoteStatus>("/api/remote/login", {
     method: "POST",
     body: JSON.stringify({

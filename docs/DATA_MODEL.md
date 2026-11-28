@@ -1191,6 +1191,25 @@ not wipe `label`.
 | `label` | the phone-reported one-line model, clipped to 80 runes |
 | `seen_at` | last time this fingerprint opened a link |
 
+## Desktop collaboration records (`F-136` / `C-065`)
+
+`peer_records` uses the authenticated source device plus operation ID as its
+primary key. A message keeps the intended local task and remote source task.
+A delegation keeps the requested project, its local conversation and original
+turn, and any verified attachment receipts. Its first turn, attachment rows
+and input commit together. An exact retry returns the original identity.
+A deleted local owner leaves a tombstone with the operation identity and
+removes the message or delegation body and attachment receipts.
+
+`peer_drafts` uses the local conversation plus proposal ID as its primary key.
+The draft stores the chosen device and project, full title and task, and the
+first successful send time. A draft is a local record until a user confirms it.
+Project backups follow current local task ownership for linked records.
+Omission of a task removes its draft and associated peer content from the
+backup snapshot. In-progress transfers and the separate collaboration inbox
+are held locally in `peer-files/`. A file imported into a task follows that
+task's workspace and attachment lifecycle.
+
 ## Lifecycle and retention
 
 - **Delete a conversation** (`DELETE /api/threads/:id`): its messages, turns,

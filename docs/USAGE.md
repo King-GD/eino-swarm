@@ -1244,6 +1244,21 @@ first reply a short title replaces it. A name you type is never overwritten.
 Switch it off in Settings → Swarm, or pin a cheaper model under Settings →
 Models.
 
+## Other devices
+
+On two computers signed in to the same Gateway account, open **Other devices**
+and enable collaboration on each. Choose an online computer to browse its
+projects, current or archived tasks, conversation history, and files. Load an
+older message or transfer a file when needed. Files sent to this machine appear
+in the collaboration inbox.
+
+The manager in a conversation can use the same discovery and file operations.
+This also works when you send the instruction from a paired phone. The manager
+can save a proposed remote task in your conversation. Open **Desktop
+delegations**, review the selected computer and the full task, and confirm
+sending. The receiving computer uses its own model and workspace. The manual
+desktop delegation form also accepts selected attachments.
+
 ## Other tasks on this PC
 
 Managers can discover other active tasks on this PC with `list_tasks`, compare

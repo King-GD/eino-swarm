@@ -1,14 +1,19 @@
 package app
 
 import (
+	"context"
+	"encoding/json"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/LubyRuffy/eino-swarm/internal/config"
 	"github.com/LubyRuffy/eino-swarm/internal/update"
+	"github.com/gorilla/websocket"
 )
 
 func TestHostUpdateKeepsTheActualWildcardBindAddress(t *testing.T) {
@@ -102,4 +107,101 @@ func TestCandidateUsesTheInheritedListenerAndRefusesWorkUntilPromotion(t *testin
 	if err := <-served; err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestConfiguredDesktopPeerRegistersOnlyAfterHostUpdatePromotion(t *testing.T) {
+	const (
+		base   = "/client/desktop/peer/v1"
+		hostID = "6ac42852b48fa6d0479b417d288da095"
+		owner  = "local-peer-test-owner"
+		token  = "synthetic-desktop-peer-trial-token"
+	)
+	registered := make(chan struct{}, 4)
+	upgrader := websocket.Upgrader{}
+	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+token {
+			http.Error(w, "invalid fixture authority", http.StatusUnauthorized)
+			return
+		}
+		switch r.URL.Path {
+		case base + "/register":
+			var body struct {
+				Pub string `json:"pub"`
+			}
+			if r.Method != http.MethodPost || json.NewDecoder(r.Body).Decode(&body) != nil || body.Pub == "" {
+				http.Error(w, "invalid fixture registration", http.StatusBadRequest)
+				return
+			}
+			select {
+			case registered <- struct{}{}:
+			default:
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]string{"id": hostID, "pub": body.Pub}})
+		case base + "/relay/pairlink/v1/ws":
+			conn, err := upgrader.Upgrade(w, r, nil)
+			if err != nil {
+				return
+			}
+			defer conn.Close()
+			for {
+				if _, _, err := conn.ReadMessage(); err != nil {
+					return
+				}
+			}
+		case base + "/devices":
+			_, _ = w.Write([]byte(`{"data":{"devices":[]}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(gateway.Close)
+
+	cfg, err := config.Load(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Update(func(next *config.Config) error {
+		next.Remote.HubURL, next.Remote.AuthMode = gateway.URL, config.RemoteAuthAccount
+		next.Remote.Enabled = false
+		next.Remote.PeersEnabled, next.Remote.PeerOrigin, next.Remote.PeerOwner = true, gateway.URL, owner
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	staged, err := cfg.StageRemoteToken(token, gateway.URL, "synthetic-trial-device-public-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.ActivateRemoteToken(staged, config.RemoteCredential{
+		Token: token, Origin: gateway.URL, Authorized: true, HostID: hostID, UserID: owner,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	a, err := New(Options{
+		DataDir: cfg.DataDir(), Mock: true, NoAssets: true,
+		HostUpdateTrial: true, DeferRestore: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { a.Shutdown(context.Background()) })
+
+	if status, err := a.Peers.Status(t.Context()); err != nil || !status.Enabled || status.Online {
+		t.Fatalf("trial did not retain an enabled but inactive peer: %+v %v", status, err)
+	}
+	select {
+	case <-registered:
+		t.Fatal("unpromoted update trial attempted desktop peer registration")
+	case <-time.After(250 * time.Millisecond):
+	}
+	a.StartPromotedHostAccounts()
+	select {
+	case <-registered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("promoted owner did not register desktop collaboration")
+	}
+	awaitPeer(t, func() bool {
+		status, err := a.Peers.Status(t.Context())
+		return err == nil && status.Enabled && status.Online
+	})
 }

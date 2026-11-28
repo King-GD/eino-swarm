@@ -22,7 +22,7 @@ var errNotDirectory = errors.New("not a directory")
 // node_modules and vendor are omitted; every other direct child is returned.
 // A symlink is not followed.
 func listDirectory(workspace WorkspaceView, rel string) ([]FileEntry, error) {
-	root, err := workspace.openRoot()
+	root, err := workspace.OpenRoot()
 	if err != nil {
 		return nil, err
 	}
@@ -150,7 +150,7 @@ func (e *Engine) SearchWorkspace(ctx context.Context, view WorkspaceView, query 
 	if err != nil {
 		return nil, fmt.Errorf("engine: search workspace: %w", err)
 	}
-	current, err := view.openRoot()
+	current, err := view.OpenRoot()
 	if err != nil {
 		return nil, err
 	}

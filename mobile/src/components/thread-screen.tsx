@@ -11,6 +11,7 @@ import { Composer, type ComposerExtra } from "@/components/composer"
 import { DeliveryMenu } from "@/components/delivery-menu"
 import { FileBrowser } from "@/components/file-browser"
 import { PhoneFileLinkContext } from "@/components/markdown"
+import { PeerDelegationDrafts } from "@/components/peer-delegation-drafts"
 import { GoalBanner, ScheduleBanner } from "@/components/status-banners"
 import { SelectionActions } from "@/components/selection-actions"
 import { ThreadLog } from "@/components/thread-blocks"
@@ -617,6 +618,8 @@ export function ThreadScreen({
                 <FileText className="size-3.5" aria-hidden />{t("thread.files")}
               </button>
             ) : null}
+            {fileLink && detail.peer_drafts_supported && <PeerDelegationDrafts key={`${panelOwnerKey}\0${detail.id}`} link={fileLink}
+              threadId={detail.id} disabled={restoring} buttonClassName={composerLinkClass} />}
           </div>
         ) : undefined}
         prediction={!running && !asking && !waiting && caughtUp ? prediction : undefined}

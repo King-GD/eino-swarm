@@ -435,3 +435,18 @@ func (c *Config) CompleteRemoteTokenActivation(path, origin, publicKey string) e
 	}
 	return syncRemoteDirectory(c.RemoteDir())
 }
+
+// DesktopPeersAllowed binds an opt-in to the same Gateway account and origin.
+func (c *Config) DesktopPeersAllowed() bool {
+	cfg := c.Snapshot()
+	if !cfg.Remote.PeersEnabled || cfg.Remote.AuthMode != RemoteAuthAccount {
+		return false
+	}
+	origin, err := RemoteOrigin(cfg.Remote.HubURL)
+	if err != nil || cfg.Remote.PeerOrigin != origin {
+		return false
+	}
+	cred, err := cfg.ReadRemoteCredential()
+	return err == nil && cred.Authorized && cred.Origin == origin && cred.HostID != "" &&
+		cred.UserID != "" && cred.UserID == cfg.Remote.PeerOwner
+}

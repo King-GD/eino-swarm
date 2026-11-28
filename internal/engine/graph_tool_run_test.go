@@ -83,6 +83,7 @@ func TestLeadLinkedToConfirmedSameKindIsRetracted(t *testing.T) {
 // names on the link, and its attributes stay.
 func TestLeadOnEitherEndIsStoredRetractedWithoutAVersion(t *testing.T) {
 	e := newTestEngine(t)
+	e.cfg.Swarm.GraphAutoRecord = true
 	thread, err := e.CreateThread("versions", "", "")
 	if err != nil {
 		t.Fatal(err)

@@ -83,7 +83,7 @@ func Open(path string) (*Store, error) {
 	if err := s.dropThreadOwnership(); err != nil {
 		return nil, err
 	}
-	if err := db.AutoMigrate(&Project{}, &Thread{}, &Message{}, &Turn{}, &Event{}, &LLMCall{}, &Attachment{}, &Followup{}, &Schedule{}, &ScheduleRun{}, &RemoteDevice{}, &ThreadWakeDecision{}, &ComposerDraft{}, &ComposerDraftBlob{}, &PendingScheduleAnswer{}, &TaskPanelRow{}, &TaskPanelMutation{}, &TaskPanelChangeRow{}, &ProjectDistillation{}, &ProjectDistillationSource{}, &GraphSubject{}, &GraphSubjectKey{}, &GraphLink{}, &GraphTodo{}, &GraphRevision{}); err != nil {
+	if err := db.AutoMigrate(&Project{}, &Thread{}, &Message{}, &Turn{}, &Event{}, &LLMCall{}, &Attachment{}, &Followup{}, &Schedule{}, &ScheduleRun{}, &RemoteDevice{}, &PeerRecord{}, &PeerDraft{}, &ThreadWakeDecision{}, &ComposerDraft{}, &ComposerDraftBlob{}, &PendingScheduleAnswer{}, &TaskPanelRow{}, &TaskPanelMutation{}, &TaskPanelChangeRow{}, &ProjectDistillation{}, &ProjectDistillationSource{}, &GraphSubject{}, &GraphSubjectKey{}, &GraphLink{}, &GraphTodo{}, &GraphRevision{}); err != nil {
 		return nil, fmt.Errorf("store: migrate: %w", err)
 	}
 	if err := dropWikiSourceScanTriggers(db); err != nil {
@@ -317,10 +317,13 @@ func (s *Store) DeleteThread(id string) error {
 		if err := deleteComposerDraftScopes(tx, []string{"thread:" + id}); err != nil {
 			return err
 		}
+		if err := tombstonePeerRecords(tx, "", []string{id}); err != nil {
+			return err
+		}
 		if err := deleteSearchForThread(tx, id); err != nil {
 			return err
 		}
-		for _, m := range []any{&Message{}, &Turn{}, &Event{}, &LLMCall{}, &Attachment{}, &Followup{}, &ThreadWakeDecision{}, &PendingScheduleAnswer{}} {
+		for _, m := range []any{&Message{}, &Turn{}, &Event{}, &LLMCall{}, &Attachment{}, &Followup{}, &ThreadWakeDecision{}, &PendingScheduleAnswer{}, &PeerDraft{}} {
 			if err := tx.Where("thread_id = ?", id).Delete(m).Error; err != nil {
 				return err
 			}
@@ -427,6 +430,14 @@ func (s *Store) ListMessages(threadID string) ([]Message, error) {
 
 // CreateTurn opens a new turn in the running state.
 func (s *Store) CreateTurn(t *Turn) error {
+	s.initTurn(t)
+	if err := s.threadWriteErr(t.ThreadID, s.db.Create(t).Error); err != nil {
+		return fmt.Errorf("store: create turn: %w", err)
+	}
+	return nil
+}
+
+func (s *Store) initTurn(t *Turn) {
 	if t.ID == "" {
 		t.ID = NewID("tn_")
 	}
@@ -437,10 +448,6 @@ func (s *Store) CreateTurn(t *Turn) error {
 	t.Seq = s.nextSeq(s.turnSeq, t.ThreadID, func() int64 {
 		return s.maxSeq(&Turn{}, "seq", t.ThreadID)
 	})
-	if err := s.threadWriteErr(t.ThreadID, s.db.Create(t).Error); err != nil {
-		return fmt.Errorf("store: create turn: %w", err)
-	}
-	return nil
 }
 
 // FinishTurn closes a turn and discards its private candidate prose atomically.

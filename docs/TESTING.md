@@ -21,6 +21,38 @@ an unavailable cache may still leave a disabled Gateway snapshot. Connection tes
 wait until a dial has started before unmount and account for retained sockets when
 switching PCs; a reused valid ticket intentionally avoids another connect request.
 
+## Desktop collaboration (F-136 / C-065)
+
+Run the focused race suites in `internal/desktoppair`, `internal/peerfiles`,
+`internal/peerresource`, `internal/store`, `internal/server`,
+`internal/remote`, and `internal/app`. The browser flows are
+`frontend/e2e/desktop-peers.spec.ts` and
+`mobile/e2e/peer-delegation.spec.ts`.
+
+`TestDesktopPeerThroughGateway` takes a private fixture path in
+`ZWAI_TEST_PEER_GATEWAY_FILE`. The fixture is a disposable Gateway origin,
+an approved test owner and two authorized test desktop identities. The
+phone-to-Agent flow `TestDesktopPeerPhoneModelThroughGateway` uses
+`ZWAI_TEST_PEER_MOBILE_GATEWAY_FILE` with an additional approved test mobile
+identity. Both tests run two real engine instances and the latter uses the
+ordinary phone Pairlink session and a local model HTTP fixture. Keep the
+credential fixtures outside the source tree and remove them after the run.
+Browser evidence covers the visible flow on each surface. Native phone and
+desktop acceptance uses the corresponding packaged app and isolated test
+environment.
+
+For the packaged iOS scenario in `mobile/e2e/ios-desktop-peer.swift`, start
+`TestDesktopPeerNativeFixture` with the same private Gateway fixture and
+`ZWAI_TEST_PEER_NATIVE_RECEIPT` pointing to a fresh `fixture.json` in a private
+directory. Pass the generated prompt, labels and status URL to the XCTest
+runner. The packaged app signs in through the actual Gateway approval page.
+Its prompt uses the ordinary phone link to A. The fixture uses real engines
+and relay, a scripted local model, and read-only proof of B's archived history,
+the original file checksum on A, and exactly one B turn after phone approval.
+Saving the companion `fixture.json.stop` ends the owned engine fixture. Keep
+the native screenshots, encoded proof and cleanup outside the checkout.
+
+
 ## Voice input and spoken answers (F-148 / C-048)
 
 Versioned Gateway parameters have separate parser, publication and request-boundary regressions:

@@ -3,6 +3,7 @@ import { CalendarClock, FolderKanban, MessageSquare, Settings } from "lucide-rea
 
 import { ChromeMenu } from "@/components/app/chrome-menu"
 import { DesktopAccountMenu } from "@/components/app/desktop-account-menu"
+import { DesktopPeersControl } from "@/components/app/desktop-peers-dialog"
 import { Button } from "@/components/ui/button"
 import {
   scheduledReturnDest,
@@ -133,6 +134,7 @@ export function DestRail({
       >
         <CalendarClock />
       </RailButton>
+      <DesktopPeersControl />
       <div className="mt-auto flex flex-col items-center gap-1 pb-1">
         <ChromeMenu onToggleTheme={onToggleTheme} onToggleLocale={onToggleLocale} />
         <RailButton
