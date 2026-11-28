@@ -49,6 +49,12 @@ export interface DrawState {
    *  apart from `highlighted` so the far end's own tree edge does not light. */
   relationLinks?: { source: GraphNode; target: GraphNode; confirmed: boolean }[]
   relationEnds?: ReadonlySet<string>
+  /** Unmerged ties the view has no edge for (a merged member's real parent),
+   *  drawn over the frame in the highlight colour. */
+  pathLinks?: { source: GraphNode; target: GraphNode; confirmed: boolean }[]
+  /** When set, exactly these `source\ntarget` edges light: a group edge whose
+   *  two ends both happen to be lit is classification, not a tie. */
+  litEdges?: ReadonlySet<string>
 }
 
 export const FONT_SIZE = 12
@@ -158,7 +164,7 @@ export function drawLink(link: GraphLink, ctx: CanvasRenderingContext2D, zoom: n
   const dy = (end.y ?? 0) - (start.y ?? 0)
   const length = Math.hypot(dx, dy)
   if (!length) return
-  const marked = state.highlighted.has(start.id) && state.highlighted.has(end.id)
+  const marked = state.litEdges ? state.litEdges.has(`${start.id}\n${end.id}`) : state.highlighted.has(start.id) && state.highlighted.has(end.id)
   const angle = Math.atan2(dy, dx)
   const startRadius = start.id === state.rootId ? 15 : 18
   const endRadius = end.id === state.rootId ? 15 : 18
@@ -190,10 +196,14 @@ export function drawLink(link: GraphLink, ctx: CanvasRenderingContext2D, zoom: n
  *  an arrow: solid when confirmed, dashed while it is a pending clue. They are
  *  not force links, so they never move the layout. */
 export function drawRelations(ctx: CanvasRenderingContext2D, zoom: number, state: DrawState, palette: Palette) {
-  const links = state.relationLinks
+  drawOverlayLinks(ctx, zoom, state.pathLinks, palette.highlight)
+  drawOverlayLinks(ctx, zoom, state.relationLinks, palette.relation ?? palette.highlight)
+}
+
+function drawOverlayLinks(ctx: CanvasRenderingContext2D, zoom: number, links: DrawState["relationLinks"], color: string) {
   if (!links?.length) return
   ctx.save()
-  ctx.strokeStyle = ctx.fillStyle = palette.relation ?? palette.highlight
+  ctx.strokeStyle = ctx.fillStyle = color
   ctx.lineWidth = Math.max(2, 0.8 / zoom)
   for (const { source, target, confirmed } of links) {
     const dx = (target.x ?? 0) - (source.x ?? 0)

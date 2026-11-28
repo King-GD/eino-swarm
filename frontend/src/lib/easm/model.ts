@@ -326,6 +326,42 @@ export function hoverRelations(index: Pick<EasmIndex, "relations" | "rootId">, i
   return (index.relations.get(id) ?? []).filter((link) => drawn.has(link.source) && drawn.has(link.target))
 }
 
+/** A line a hover or pin draws over the frame: a tie from the unmerged graph,
+ *  or a cross-branch relation when `relation` is set. */
+export interface RelatedLink { source: string; target: string; confirmed: boolean; relation: boolean }
+
+/** What one node is tied to in the unmerged graph: its first-reach path to the
+ *  target, every node it shares an edge with, and its cross-branch relations.
+ *  Merging a type only regroups its nodes, so these ties must outlive the view.
+ *  Null for the target and for nodes the unmerged graph lacks (group nodes):
+ *  the view's own tree answers for those. */
+export function relatedTo(source: EasmIndex, edges: readonly EasmEdge[], id: string | null): { ids: Set<string>; links: RelatedLink[] } | null {
+  if (!id || id === source.rootId || !source.byId.has(id)) return null
+  const ids = new Set([id])
+  const links: RelatedLink[] = []
+  const seen = new Set<string>()
+  const add = (from: string, to: string, confirmed: boolean, relation: boolean) => {
+    if (seen.has(`${from}\n${to}`) || seen.has(`${to}\n${from}`)) return
+    seen.add(`${from}\n${to}`)
+    ids.add(from)
+    ids.add(to)
+    links.push({ source: from, target: to, confirmed, relation })
+  }
+  let child = id
+  let up = source.tree.parent.get(id)
+  while (up !== undefined && !ids.has(up)) {
+    add(up, child, source.confirmedLinks.get(up)?.has(child) === true, false)
+    child = up
+    up = source.tree.parent.get(up)
+  }
+  for (const edge of edges) {
+    if (edge.source === edge.target || (edge.source !== id && edge.target !== id)) continue
+    if (source.byId.has(edge.source) && source.byId.has(edge.target)) add(edge.source, edge.target, edge.confirmed === true, false)
+  }
+  for (const link of source.relations.get(id) ?? []) add(link.source, link.target, link.confirmed, true)
+  return { ids, links }
+}
+
 export function indexResult(result: EasmResult): EasmIndex {
   const byId = new Map(result.nodes.map((node) => [node.id, node]))
   const degree = new Map(result.nodes.map((node) => [node.id, 0]))

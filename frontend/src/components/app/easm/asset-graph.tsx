@@ -7,8 +7,8 @@ import fitIcon from "../../../assets/easm/zoomfit.svg"
 import { Button } from "../../ui/button"
 import { Input } from "../../ui/input"
 import {
-  collapsedHidden, displayKind, graphLabel, highlightIds, hoverIds, hoverRelations, kindLabel, kindMode, layoutOrder, nodeRadius, searchNodes, SHOW_ALL_KINDS, summaryStats, visibleIds,
-  toggleKindHidden, wrapLabel, type EasmIndex, type EasmTree, type KindModes,
+  collapsedHidden, displayKind, graphLabel, highlightIds, hoverIds, hoverRelations, kindLabel, kindMode, layoutOrder, nodeRadius, relatedTo, searchNodes, SHOW_ALL_KINDS, summaryStats, visibleIds,
+  toggleKindHidden, wrapLabel, type EasmIndex, type EasmTree, type KindModes, type RelatedLink,
 } from "../../../lib/easm/model"
 import { useEasmText } from "../../../lib/easm/messages"
 import type { DisplayKind, EasmNode, EasmResult } from "../../../lib/easm/types"
@@ -86,9 +86,15 @@ function ancestorsOf(tree: EasmTree, id: string): string[] {
   return path
 }
 
-export function AssetGraph({ result, index, loading = false, expanded = false, mobile = false, visible: active = true, collapsed = NO_COLLAPSED, onCollapseChange, kinds, counts, allNodes, modes = SHOW_ALL_KINDS, onModesChange }: {
+const pairKey = (a: string, b: string) => `${a}\n${b}`
+/** How long revealed nodes stay after the pointer leaves every node. */
+const REVEAL_LINGER_MS = 0
+
+export function AssetGraph({ result, index, source, loading = false, expanded = false, mobile = false, visible: active = true, collapsed = NO_COLLAPSED, onCollapseChange, kinds, counts, allNodes, modes = SHOW_ALL_KINDS, onModesChange }: {
   result: EasmResult
   index: EasmIndex
+  /** The graph before merging: hover reads a node's real ties from it. */
+  source?: { result: EasmResult; index: EasmIndex }
   loading?: boolean
   expanded?: boolean
   mobile?: boolean
@@ -118,13 +124,26 @@ export function AssetGraph({ result, index, loading = false, expanded = false, m
   // Collapsing hides a branch without touching the layout: hidden nodes keep
   // their settled positions, so expanding returns the branch where it was.
   const hiddenByCollapse = useMemo(() => collapsed.size ? collapsedHidden(index.tree, collapsed) : null, [collapsed, index.tree])
+  // Hovering a node draws, on their own, the related nodes a collapsed branch
+  // or group hides; the rest stays folded. Click keeps opening the card. The
+  // anchor holds while the pointer sits on a node it revealed, so the nodes that
+  // appear under the pointer cannot take the hover over; leaving every node
+  // folds them away again.
+  const [anchor, setAnchor] = useState<string | null>(null)
+  const anchorRelated = useMemo(() => source ? relatedTo(source.index, source.result.edges, anchor) : null, [source, anchor])
+  const revealed = useMemo(() => {
+    if (!anchorRelated || !hiddenByCollapse) return null
+    const ids = [...anchorRelated.ids].filter((id) => hiddenByCollapse.has(id))
+    return ids.length ? new Set(ids) : null
+  }, [anchorRelated, hiddenByCollapse])
   const visible = useMemo(() => {
     const base = visibleIds(view.nodes, view.edges)
     if (!hiddenByCollapse) return base
     const next = new Set(base)
-    for (const id of hiddenByCollapse) next.delete(id)
+    for (const id of hiddenByCollapse) if (!revealed?.has(id)) next.delete(id)
     return next
-  }, [view, hiddenByCollapse])
+  }, [view, hiddenByCollapse, revealed])
+  const shownPairs = useMemo(() => new Set(result.edges.flatMap((edge) => [pairKey(edge.source, edge.target), pairKey(edge.target, edge.source)])), [result.edges])
   const currentSelection = (selected && visibleAncestor(index.tree, selected, visible)) ?? index.rootId
 
   const sectionRef = useRef<HTMLElement>(null)
@@ -141,6 +160,15 @@ export function AssetGraph({ result, index, loading = false, expanded = false, m
   treeRef.current = index.tree
   const indexRef = useRef(index)
   indexRef.current = index
+  const sourceRef = useRef(source)
+  sourceRef.current = source
+  const anchorRef = useRef(anchor)
+  anchorRef.current = anchor
+  const revealedRef = useRef(revealed)
+  revealedRef.current = revealed
+  const revealTimer = useRef(0)
+  const shownPairsRef = useRef(shownPairs)
+  shownPairsRef.current = shownPairs
   // The click focus highlight; a hovered branch replaces it until the pointer leaves.
   const focusHighlightRef = useRef<Set<string>>(new Set())
   const focusRef = useRef({ selected, cardId })
@@ -220,18 +248,46 @@ export function AssetGraph({ result, index, loading = false, expanded = false, m
   // last click focused.
   const applyHighlight = useCallback(() => {
     const hovered = hoveredRef.current
-    drawState.current.highlighted = hovered ? hoverIds(treeRef.current, hovered, drawState.current.rootId) : focusHighlightRef.current
-    // The hovered node's own cross-branch links light their far end and draw
-    // a line to it; nothing is drawn for them otherwise.
-    const links = hoverRelations(indexRef.current, hovered, visibleRef.current)
     const nodes = new Map(nodesRef.current.map((node) => [node.id, node]))
-    drawState.current.relationLinks = links.flatMap(({ source, target, confirmed }) => {
+    const toLinks = (links: Pick<RelatedLink, "source" | "target" | "confirmed">[]) => links.flatMap(({ source, target, confirmed }) => {
       const from = nodes.get(source), to = nodes.get(target)
       return from && to ? [{ source: from, target: to, confirmed }] : []
     })
-    drawState.current.relationEnds = new Set(links.flatMap((link) => [link.source, link.target]))
+    const drawn = visibleRef.current
+    const current = sourceRef.current
+    // Ties come from the unmerged graph, so merging a type never cuts a node
+    // off from the clue that found it. A tie hidden by a fold lights the node
+    // that hides it.
+    // A node the anchor revealed answers for the anchor, not for itself.
+    const held = hovered !== null && (hovered === anchorRef.current || revealedRef.current?.has(hovered) === true)
+    const target = held ? anchorRef.current : hovered ?? anchorRef.current
+    const related = current ? relatedTo(current.index, current.result.edges, target) : null
+    if (related) {
+      const highlighted = new Set<string>()
+      for (const id of related.ids) {
+        const shown = drawn.has(id) ? id : visibleAncestor(treeRef.current, id, drawn)
+        if (shown) highlighted.add(shown)
+      }
+      const onView = related.links.filter((link) => drawn.has(link.source) && drawn.has(link.target))
+      const ties = onView.filter((link) => !link.relation)
+      drawState.current.highlighted = highlighted
+      drawState.current.litEdges = new Set(ties.flatMap((link) => [pairKey(link.source, link.target), pairKey(link.target, link.source)]))
+      drawState.current.pathLinks = toLinks(ties.filter((link) => !shownPairsRef.current.has(pairKey(link.source, link.target))))
+      drawState.current.relationLinks = toLinks(onView.filter((link) => link.relation))
+      drawState.current.relationEnds = new Set()
+    } else {
+      drawState.current.highlighted = hovered ? hoverIds(treeRef.current, hovered, drawState.current.rootId) : focusHighlightRef.current
+      // The hovered node's own cross-branch links light their far end and draw
+      // a line to it; nothing is drawn for them otherwise.
+      const links = hoverRelations(indexRef.current, hovered, drawn)
+      drawState.current.litEdges = undefined
+      drawState.current.pathLinks = []
+      drawState.current.relationLinks = toLinks(links)
+      drawState.current.relationEnds = new Set(links.flatMap((link) => [link.source, link.target]))
+    }
     const stage = stageRef.current
     if (stage) {
+      stage.dataset.pathLines = String(drawState.current.pathLinks.length)
       stage.dataset.highlightedNodes = String(new Set([...drawState.current.highlighted, ...drawState.current.relationEnds]).size)
       stage.dataset.relationLines = String(drawState.current.relationLinks.length)
       stage.dataset.hoveredId = hovered ?? ""
@@ -322,6 +378,8 @@ export function AssetGraph({ result, index, loading = false, expanded = false, m
     stage.addEventListener("pointerdown", moved)
     // The graph only reports hover while the pointer moves over the canvas, so
     // leaving the stage straight from a node would keep its branch lit and its
+      window.clearTimeout(revealTimer.current)
+      setAnchor(null)
     // badge showing.
     const left = () => {
       if (!hoveredRef.current) return
@@ -377,7 +435,11 @@ export function AssetGraph({ result, index, loading = false, expanded = false, m
       })
       .onBackgroundClick(() => { setCardId(null); setFocus(null) })
       .onNodeHover((n) => {
-        hoveredRef.current = n?.id ?? null
+        const id = n?.id ?? null
+        window.clearTimeout(revealTimer.current)
+        if (id === null) revealTimer.current = window.setTimeout(() => setAnchor(null), REVEAL_LINGER_MS)
+        else if (id !== anchorRef.current && !revealedRef.current?.has(id)) setAnchor(id)
+        hoveredRef.current = id
         drawState.current.hoveredId = hoveredRef.current
         stage.style.cursor = n ? "pointer" : "grab"
         applyHighlight()
@@ -449,6 +511,7 @@ export function AssetGraph({ result, index, loading = false, expanded = false, m
       stage.removeEventListener("pointerdown", moved)
       stage.removeEventListener("pointerleave", left)
       resize.disconnect()
+      window.clearTimeout(revealTimer.current)
       theme.disconnect()
       window.clearTimeout(labelTimer.current)
       graph._destructor()
@@ -546,6 +609,17 @@ export function AssetGraph({ result, index, loading = false, expanded = false, m
     if (!graph) return
     graph.nodeVisibility(graph.nodeVisibility()).linkVisibility(graph.linkVisibility())
     queueLabels()
+  // Runs after visibleRef has the revealed nodes, so their lines can be drawn.
+  useEffect(() => {
+    applyHighlight()
+    const stage = stageRef.current
+    if (stage) {
+      stage.dataset.anchorId = anchor ?? ""
+      stage.dataset.revealedNodes = String(revealed?.size ?? 0)
+    }
+    queueLabels()
+  }, [anchor, revealed, visible, applyHighlight, queueLabels])
+
   }, [visible, queueLabels])
 
   useEffect(() => {

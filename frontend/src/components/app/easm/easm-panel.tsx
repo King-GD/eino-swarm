@@ -35,6 +35,9 @@ export function EasmPanel({ result, graphLoading, heatStatus, componentsStatus, 
   const counts = useMemo(() => kindCounts(result.nodes), [result.nodes])
   const shown = useMemo(() => applyKindModes(result, modes, (kind) => kindLabel(kind, text)), [modes, result, text])
   const index = useMemo(() => indexResult(shown), [shown])
+  // Hover reads real ties from the graph before merging.
+  const sourceIndex = useMemo(() => indexResult(result), [result])
+  const source = useMemo(() => ({ result, index: sourceIndex }), [result, sourceIndex])
   const groups = useMemo(() => new Set(shown.nodes.filter((node) => node.id.startsWith("group:")).map((node) => node.id)), [shown])
   const [open, setOpen] = useState(false)
   // One collapse state for the side panel and the dialog: enlarging the graph
@@ -79,7 +82,7 @@ export function EasmPanel({ result, graphLoading, heatStatus, componentsStatus, 
         </div>
       </div>
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-2">
-        <AssetGraph result={shown} index={index} loading={graphLoading} visible={visible && !open} mobile={sheet !== undefined} collapsed={activeCollapsed} onCollapseChange={changeCollapsed} kinds={kinds} counts={counts} allNodes={result.nodes} modes={modes} onModesChange={changeModes} />
+        <AssetGraph result={shown} index={index} source={source} loading={graphLoading} visible={visible && !open} mobile={sheet !== undefined} collapsed={activeCollapsed} onCollapseChange={changeCollapsed} kinds={kinds} counts={counts} allNodes={result.nodes} modes={modes} onModesChange={changeModes} />
         {showHeat && <HeatTrend heat={result.heat} loading={heatLoading} className="flex h-[260px] flex-col rounded-xl border bg-card p-3" />}
         {showComponents && <SupplyTable components={result.components} loading={componentsLoading} className="h-[360px]" sheet={sheet} visible={visible && !open} />}
         {showClouds && <CloudTable clouds={result.clouds} loading={cloudsLoading} className="h-[300px]" />}
@@ -91,7 +94,7 @@ export function EasmPanel({ result, graphLoading, heatStatus, componentsStatus, 
             <DialogDescription className="sr-only">{text.graphDescription}</DialogDescription>
           </header>
           <div className={cn("grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto p-4 md:overflow-hidden", showMetrics && "md:grid-cols-[minmax(0,1.7fr)_minmax(300px,1fr)]")}>
-            <AssetGraph result={shown} index={index} loading={graphLoading} visible={visible} expanded collapsed={activeCollapsed} onCollapseChange={changeCollapsed} kinds={kinds} counts={counts} allNodes={result.nodes} modes={modes} onModesChange={changeModes} />
+            <AssetGraph result={shown} index={index} source={source} loading={graphLoading} visible={visible} expanded collapsed={activeCollapsed} onCollapseChange={changeCollapsed} kinds={kinds} counts={counts} allNodes={result.nodes} modes={modes} onModesChange={changeModes} />
             {showMetrics && <div className="flex min-h-0 flex-col gap-3">
               {showHeat && <HeatTrend heat={result.heat} loading={heatLoading} className="flex h-[260px] flex-col rounded-xl border bg-card p-3 md:h-auto md:min-h-0 md:flex-1" />}
               {showComponents && <SupplyTable components={result.components} loading={componentsLoading} className="h-[360px] md:h-auto md:flex-1" />}
