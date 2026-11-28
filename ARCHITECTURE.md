@@ -3020,6 +3020,8 @@ it preserves function schemas and ordinary tool Trace, rejects redirects,
 propagates cancellation and never falls back locally after a cloud failure.
 The server owns current account/Key/tool authorization. Neither renderer nor
 model receives the Host credential or the user's default Gateway Key.
+For a Gateway `504 fetch_timeout`, the Desktop tool returns a sanitized result
+under the same function call ID and the agent can continue the model turn.
 
 The PC global preference defaults to automatic account/cloud or anonymous/local.
 Each conversation can override it. New turns capture the selected preference
@@ -3039,6 +3041,9 @@ model text as the stream arrives. A page fetch without browser actions may
 repeat one Gateway `fetch_timeout` or `proxy_unavailable` failure inside the
 same tool budget. A recognized search or page failure is returned to the same
 model as a bounded tool error, together with any successful sibling results.
+When the phone's tool deadline expires before response headers, it reports
+`web_tool_timeout` as a local tool result under the same call ID without
+another Fetch or Search attempt.
 Authentication, authorization, cancellation, unsafe input, logging admission,
 and invalid responses or budgets still stop the turn. Tool errors never change
 the model source or run locally.

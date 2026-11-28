@@ -144,6 +144,32 @@ test("a page timeout preserves streamed text and the model continues after one r
   await page.screenshot({ path: testInfo.outputPath("cloud-web-fetch-timeout.png") })
 })
 
+test("a page fetch with no response headers times out independently of the turn", async ({ page }) => {
+  let releaseFetch!: () => void
+  const holdFetch = new Promise<void>((resolve) => { releaseFetch = resolve })
+  const seen = await fixture(page, "chat", false, holdFetch)
+  await page.clock.install()
+  await chooseModel(page)
+  await page.getByLabel("消息").fill("Use web evidence")
+  await page.getByRole("button", { name: "发送", exact: true }).click()
+  try {
+    await expect.poll(() => seen.calls.filter((call) => call.path === "/v1/web/fetch").length).toBe(1)
+    await expect(page.getByText("已找到搜索结果。", { exact: true })).toBeVisible()
+    await page.clock.fastForward(30_000)
+    await expect(page.getByText("已找到搜索结果。依据云端证据完成", { exact: true })).toBeVisible()
+    await expect(page.getByRole("alert")).toHaveCount(0)
+    expect(seen.models()).toBe(3)
+    expect(seen.calls.filter((call) => call.path === "/v1/web/fetch")).toHaveLength(1)
+    const continuation = seen.calls.filter((call) => call.path === "/v1/chat/completions").at(-1)?.body
+    expect(continuation?.messages).toEqual(expect.arrayContaining([
+      expect.objectContaining({ role: "tool", tool_call_id: "call-2", content: expect.stringContaining("web_tool_timeout") }),
+    ]))
+    await expect(page.getByTestId("work-fold")).toHaveClass(/text-destructive/)
+  } finally {
+    releaseFetch()
+  }
+})
+
 test("permission denial is visible; disabling phone Web persists without overriding PC selection", async ({ page }, testInfo) => {
   const seen = await fixture(page, "chat", true)
   await chooseModel(page)

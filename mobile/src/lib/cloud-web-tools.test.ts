@@ -154,13 +154,23 @@ it("cancels a tool request on the caller's Stop signal", async () => {
   expect(requestSignal?.aborted).toBe(true)
 })
 
-it("times out a tool request independently of provider credentials", async () => {
+it("returns a tool-local timeout when no HTTP headers arrive", async () => {
   const fetcher = vi.fn((_url: RequestInfo | URL, options?: RequestInit) => new Promise<Response>((_resolve, reject) => {
     options?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")))
   }))
-  await expect(executeCloudWebTool(currentCloudWebTools(fetcher)!, fetchCall, new AbortController().signal, 5)).rejects.toMatchObject({ kind: "timeout" })
+  await expect(executeCloudWebTool(currentCloudWebTools(fetcher)!, plainFetch, new AbortController().signal, 5)).rejects.toMatchObject({
+    kind: "timeout", code: "web_tool_timeout", status: undefined, retryable: false,
+  })
+  expect(fetcher).toHaveBeenCalledTimes(1)
 })
 
+it("keeps an unreadable Gateway failure terminal when its body stalls", async () => {
+  const fetcher = vi.fn(async () => new Response(new ReadableStream(), { status: 503, headers: { "Content-Type": "application/json" } }))
+  const error = await executeCloudWebTool(currentCloudWebTools(fetcher)!, plainFetch, new AbortController().signal, 5).catch((cause: unknown) => cause)
+  expect(error).toMatchObject({ kind: "timeout" })
+  expect(error).not.toHaveProperty("code")
+  expect(fetcher).toHaveBeenCalledTimes(1)
+})
 
 it("refuses explicit cloud before any provider request when signed out or the account is not approved", () => {
   for (const invalid of [null, { ...session, user: { ...session.user, approval_status: "pending" as const } }, { ...session, device: { ...session.device, expires_at: "2000-01-01T00:00:00Z" } }]) {

@@ -1664,6 +1664,8 @@ to `actions:[{"type":"wait","milliseconds":1}]`. Redirects are rejected,
 responses are capped at 16 MiB, and model-facing results retain the Tools cap.
 HTTP 401 requests a new server sign-in, including old unbound authorizations;
 other denials retain their safe server error category. None triggers local fallback.
+An HTTP `504 fetch_timeout` becomes a sanitized tool result under the original
+call ID, and the Desktop agent continues the same model turn.
 
 Phone direct Chat/Responses declares ordinary `web_search`/`web_fetch` functions
 and executes complete tool rounds through the account's standalone
@@ -1679,8 +1681,12 @@ trigger a switch of model, retry without tools, or local tool execution.
 The client bounds eight model rounds, sixteen total calls, four calls per round,
 64 KiB arguments, 128 KiB per result and 512 KiB total tool output. Responses
 continuations use `previous_response_id` when supplied, otherwise replay the
-function-call/output items. Stop, sign-out, account or preference changes cancel
-owned cloud work; failed cloud calls remain visible rather than using local tools.
+function-call/output items. A recognized Gateway `504 fetch_timeout` becomes a
+sanitized function output under the original call ID when the permitted
+attempts finish. If the phone's tool deadline expires before HTTP headers, it
+returns a client-generated `web_tool_timeout` under that call ID. The tool is
+shown as failed and the same model continues with any available results.
+Stop, sign-out, account or preference changes cancel owned cloud work.
 Gateway model/tool 401 responses clear only the identical current account
 session. A 403 pauses new account data-plane calls with local approval unverified
 while keeping the active conversation mounted; an approved recheck restores

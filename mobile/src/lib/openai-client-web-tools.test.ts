@@ -140,6 +140,62 @@ describe("approved account cloud web execution", () => {
     expect(onDelta).toHaveBeenLastCalledWith({ text: planningText + answer, reasoning: "" })
   })
 
+  it.each(["chat", "responses"] as const)("continues %s when Fetch exceeds its own deadline before headers", async (api) => {
+    saveGatewaySession(session)
+    vi.useFakeTimers()
+    try {
+      const selected: DirectProvider = { ...provider, api, timeoutSeconds: 1, baseURL: origin + "/v1", apiKey: session.token, sourceKind: "gateway" }
+      const args = '{"url":"https://public.invalid/"}'
+      const call = { call_id: "fetch-call", name: "web_fetch", arguments: args }
+      let startFetch!: (signal: AbortSignal) => void
+      const started = new Promise<AbortSignal>((resolve) => { startFetch = resolve })
+      const requests: string[] = []
+      let continuation: Record<string, unknown> | undefined
+      const fetcher = vi.fn(async (resource: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(resource))
+        requests.push(url.pathname)
+        if (url.pathname === "/v1/web/fetch") {
+          const signal = init!.signal!
+          return new Promise<Response>((_resolve, reject) => {
+            signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true })
+            startFetch(signal)
+          })
+        }
+        const body = JSON.parse(String(init?.body))
+        if (requests.length === 1) {
+          return api === "chat"
+            ? sse({ choices: [{ delta: { tool_calls: [{ index: 0, id: call.call_id, type: "function", function: { name: call.name, arguments: args } }] }, finish_reason: "tool_calls" }] }, "[DONE]")
+            : sse({ type: "response.completed", response: { id: "plan", status: "completed", output: [{ type: "function_call", ...call }] } })
+        }
+        continuation = body
+        return api === "chat"
+          ? sse({ choices: [{ delta: { content: "Answer with limited evidence" }, finish_reason: "stop" }] }, "[DONE]")
+          : sse({ type: "response.output_text.delta", delta: "Answer with limited evidence" }, { type: "response.completed", response: { id: "final", output: [] } })
+      })
+      const onDelta = vi.fn()
+      const onTool = vi.fn()
+      const completion = streamCompletion({ provider: selected, model: "model", reasoning: "", turns: [], fetchImpl: fetcher, onDelta, onTool })
+      void completion.catch(() => undefined)
+      const toolSignal = await Promise.race([started, completion.then(() => { throw new Error("model completed before Fetch") })])
+      // Let Chat's zero-delay rendering yield finish after the 1s tool timer.
+      await vi.advanceTimersByTimeAsync(1001)
+      await completion
+      const modelPath = api === "chat" ? "/v1/chat/completions" : "/v1/responses"
+      expect(requests).toEqual([modelPath, "/v1/web/fetch", modelPath])
+      expect(toolSignal.aborted).toBe(true)
+      expect(onTool.mock.calls.map(([event]) => [event.callId, event.status])).toEqual([["fetch-call", "running"], ["fetch-call", "failed"]])
+      const output = api === "chat"
+        ? (continuation?.messages as Record<string, unknown>[]).find((item) => item.tool_call_id === call.call_id)?.content
+        : (continuation?.input as Record<string, unknown>[]).find((item) => item.call_id === call.call_id)?.output
+      expect(JSON.parse(String(output))).toEqual({
+        error: { code: "web_tool_timeout", message: "The cloud Web tool could not retrieve evidence." },
+      })
+      expect(onDelta).toHaveBeenLastCalledWith({ text: "Answer with limited evidence", reasoning: "" })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it.each(["anonymous", "off"])("keeps ordinary direct model chat for %s use", async (mode) => {
     if (mode === "off") { saveGatewaySession(session); saveWebExecution("off") }
     const fetcher = vi.fn(async (_resource: RequestInfo | URL, options?: RequestInit) => {

@@ -13,8 +13,8 @@ const maxFailureBytes = 4 << 10
 export const maxCloudToolOutputBytes = 128 << 10
 
 export class CloudWebToolFailure extends ModelCallError {
-  constructor(readonly code: string, readonly status: number, readonly retryable: boolean) {
-    super("cloud_tools_unavailable", "http")
+  constructor(readonly code: string, readonly status: number | undefined, readonly retryable: boolean) {
+    super("cloud_tools_unavailable", status === undefined ? "timeout" : "http")
   }
 }
 
@@ -95,6 +95,11 @@ export async function executeCloudWebTool(tools: CloudWebTools, call: CloudToolC
         throw retryError
       }
     }
+  } catch (error) {
+    if (signal.aborted && error instanceof CloudWebToolFailure && error.status === undefined) {
+      throw new ModelCallError("abort", "abort")
+    }
+    throw error
   } finally {
     clearTimeout(timer)
     signal.removeEventListener("abort", abort)
@@ -138,6 +143,12 @@ async function executeCloudWebToolAttempt(tools: CloudWebTools, call: CloudToolC
     if (new TextEncoder().encode(output).length > maxCloudToolOutputBytes) throw new ModelCallError("cloud_tools_output_limit", "parse")
     return output
   } catch (error) {
+    // A pending fetch has no server status. A received response still needs
+    // its own authority, journal and protocol error classification.
+    if (!response && signal.aborted && signal.reason === "timeout") {
+      assertCloudWebToolsCurrent(tools)
+      throw new CloudWebToolFailure("web_tool_timeout", undefined, false)
+    }
     if (error instanceof ModelCallError) throw error
     assertToolRequestActive(signal)
     throw new ModelCallError("cloud_tools_unavailable", "http")

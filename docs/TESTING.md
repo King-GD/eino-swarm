@@ -9589,6 +9589,18 @@ errors and one-attempt failure boundaries without a browser or external site.
 The controlled renderer verifies host context/option propagation; it does not
 accept the real Rod browser path or establish protected-site access.
 
+`TestAccountWebFetchTimeoutContinuesTheDesktopAgent` crosses the Desktop
+registry and Gateway HTTP fixture and requires a sanitized `504 fetch_timeout`
+under the original model call ID, a persisted tool trace and a completed turn.
+The phone Chat and Responses tests in `mobile/src/lib/openai-client-web-tools.test.ts`
+hold the first Fetch before headers until its own deadline and require
+`web_tool_timeout` under the original call ID, one Fetch and a final model
+answer. `mobile/src/lib/cloud-web-tools.test.ts` also exercises Stop,
+an unreadable Gateway failure and the existing retry budget and refusal paths.
+`mobile/e2e/cloud-web-tools.spec.ts` exercises both the Gateway 504 and
+the client deadline in Chromium and WebKit, with failed tool activity
+alongside the final answer and no turn error.
+
 ### Android packaged account acceptance
 
 `mobile/android/app/src/androidTest/java/com/lubyruffy/zwai/AccountLoginTest.java`
