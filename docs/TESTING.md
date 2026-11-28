@@ -740,6 +740,25 @@ receipt status as distinct from live server grants. Browser
 fixtures do not establish native iOS/Android transport or Mac WebView acceptance;
 record those separately when running the packaged clients.
 
+## Phone-direct Responses history (`F-230` / `C-013`)
+
+`make model-check` includes `models/mobile/DirectResponsesHistory.tla`. The
+model checks the first request and a follow-up with symbolic text, image and
+file parts, up to two parts per message. `RequestsUseInputTypes` catches the
+v0.1.91 `output_text` regression. `HistoryPreserved` rejects dropping the
+previous reply. Separate witnesses reach both string and multipart history in
+the follow-up. The model abstracts text joining, attachment bytes and transport.
+The documentation checks also run the current case and both seeded faults
+when Java and TLC are already installed.
+
+`mobile/src/lib/openai-wire.test.ts` checks actual serialization, including
+ordered text, empty parts and existing multipart records.
+`mobile/e2e/phone-account-mode.spec.ts` sends the first turn over the preset
+Gateway Responses route, reloads the app, reopens the saved conversation and
+checks the second HTTP body and streamed reply. The fixture rejects output-only
+parts with the same SSE error seen in production. The browser regression
+exercises the shipped web code against a fixture endpoint.
+
 ## Official server account models (`F-171`, `F-172`, `C-040`, `C-046`, `C-009`)
 
 An official profile is checked without a real model. `internal/remote/account_profile_test.go`

@@ -37,6 +37,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Phone-direct Responses conversations can send follow-up messages after a
+  previous assistant reply, including after reopening the conversation.
 - A cloud Web tool that times out before receiving HTTP headers now leaves a
   failed tool result and lets the phone's direct conversation continue.
 - Work records refresh when a conversation moves to a different graph owner,

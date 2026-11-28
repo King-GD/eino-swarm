@@ -585,6 +585,8 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-230 Direct model chat
 
+- 直连 Responses 可在重开旧会话后追问。发送时按顺序携带上一轮助手回复和当前输入，遵循 `C-013`。验证见 `mobile/e2e/phone-account-mode.spec.ts` 和 `models/mobile/DirectResponsesHistory.tla`。
+
 - 直连 Chat 的「关闭思考」随会话保存，下一请求使用该端点的关闭字段。模型仍报告思考时显示错误。关联 `C-009`；证据：`mobile/src/lib/openai-wire.test.ts`、`mobile/e2e/direct-chat-reasoning.spec.ts`。
 
 - 手机直连 Chat 分别获取登录账号已授权的第三方预置和额外网关对话目录，按来源保留不同路由。网关模式直聊独立于 PC，LOCAL 还可使用个人模型。无权限或空目录不提供该来源，撤权不退出登录。历史账号直连记录按同账号来源隔离。LOCAL 语音默认使用手机账号获准的网关模型，也可按方向引用个人 provider 覆盖，凭据不进语音偏好。证据：`mobile/src/components/gateway-account-shell.tsx`、`mobile/src/lib/local-speech.test.ts`、`mobile/e2e/gateway-account.spec.ts`；关联 C-013／C-048。

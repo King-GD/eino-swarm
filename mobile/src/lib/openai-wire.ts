@@ -133,12 +133,21 @@ function chatMessage(turn: WireTurn): Record<string, unknown> {
   return { role: turn.role, content }
 }
 
-function responsesMessage(turn: WireTurn): Record<string, unknown> {
-  const textType = turn.role === "assistant" ? "output_text" : "input_text"
-  const content: Record<string, unknown>[] = []
+type ResponsesInputPart =
+  | { type: "input_text"; text: string }
+  | { type: "input_image"; image_url: string }
+  | { type: "input_file"; filename: string; file_data: string }
+
+function responsesMessage(turn: WireTurn): { role: WireTurn["role"]; content: string | ResponsesInputPart[] } {
+  // A saved reply is a new input message, so plain assistant text uses the
+  // string form. Rich history stays in order as input parts.
+  if (turn.role === "assistant" && turn.parts.every((part) => part.kind === "text")) {
+    return { role: turn.role, content: joinText(turn.parts) }
+  }
+  const content: ResponsesInputPart[] = []
   for (const part of turn.parts) {
     if (part.kind === "text") {
-      if (part.text) content.push({ type: textType, text: part.text })
+      if (part.text) content.push({ type: "input_text", text: part.text })
     } else if (part.kind === "image") {
       content.push({ type: "input_image", image_url: part.dataUrl })
     } else {
@@ -149,7 +158,7 @@ function responsesMessage(turn: WireTurn): Record<string, unknown> {
       })
     }
   }
-  if (content.length === 0) content.push({ type: textType, text: "" })
+  if (content.length === 0) content.push({ type: "input_text", text: "" })
   return { role: turn.role, content }
 }
 

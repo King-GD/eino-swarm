@@ -1681,8 +1681,11 @@ trigger a switch of model, retry without tools, or local tool execution.
 The client bounds eight model rounds, sixteen total calls, four calls per round,
 64 KiB arguments, 128 KiB per result and 512 KiB total tool output. Responses
 continuations use `previous_response_id` when supplied, otherwise replay the
-function-call/output items. A recognized Gateway `504 fetch_timeout` becomes a
-sanitized function output under the original call ID when the permitted
+function-call/output items. Between human turns the phone rebuilds `input`
+from the transcript, including reopened conversations. Plain assistant replies
+use a string `content`. Multipart messages use `input_text`, `input_image`,
+and `input_file` in transcript order. A recognized Gateway `504 fetch_timeout`
+becomes a sanitized function output under the original call ID when the permitted
 attempts finish. If the phone's tool deadline expires before HTTP headers, it
 returns a client-generated `web_tool_timeout` under that call ID. The tool is
 shown as failed and the same model continues with any available results.

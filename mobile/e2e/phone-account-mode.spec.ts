@@ -6,10 +6,11 @@ const origin = "https://gateway.invalid"
 const user = { id: "owner", username: "Test user", avatar_url: "https://images.fofa.info/account.png", approval_status: "approved", enabled: true }
 const device = { id: "phone", expires_at: "2099-01-01T00:00:00Z" }
 const token = "agm_" + "a".repeat(64)
-function conversationCapabilities() {
+function conversationCapabilities(endpoint: "chat_completions" | "responses" = "chat_completions") {
   const grants = fixtureCapabilities()
   for (const source of Object.values(grants.sources)) {
     if (!source) continue
+    source.capabilities.conversation!.endpoints = [endpoint]
     delete source.capabilities.speech
     delete source.capabilities.transcription
   }
@@ -116,7 +117,7 @@ test("Account waits for its selected PC engine and restores the unchanged draft 
 })
 
 // A hidden catalog is a valid third-party configuration, independent of mode.
-async function hiddenGateway(page: Page, bindMockPC = false) {
+async function hiddenGateway(page: Page, bindMockPC = false, endpoint?: "responses") {
   await page.route(user.avatar_url, route => route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36"/>' }))
   await page.addInitScript(({ origin, user, device, token, bindMockPC }) => {
     localStorage.setItem("zwai.phone.gateway.origin", origin)
@@ -134,7 +135,7 @@ async function hiddenGateway(page: Page, bindMockPC = false) {
   await page.route(origin + "/**", async route => {
     const path = new URL(route.request().url()).pathname
     if (path.startsWith("/v1/")) modelRequests++
-    const data = path === "/client/api/v1/capabilities" ? conversationCapabilities() : path.endsWith("/auth/me") ? { user, device }
+    const data = path === "/client/api/v1/capabilities" ? conversationCapabilities(endpoint) : path.endsWith("/auth/me") ? { user, device }
       : path.endsWith("/bootstrap") ? { user, device, capabilities_url: origin + "/client/api/v1/capabilities", models: { source_id: "gateway:owner", source_kind: "gateway", label: "Managed", execution: "phone", api_base_url: origin + "/v1", catalog_url: origin + "/v1/models", api_access_enabled: true, configurable: false, defaults: { conversation: "conversation" } }, pairlink: { enabled: false, hub_url: origin, redeem_url: origin + "/pairlink/v1/pairings/redeem", info_url: origin + "/pairlink/v1/info", websocket_url: origin.replace("https:", "wss:") + "/pairlink/v1/ws" }, heartbeat_interval: 30, presence_ttl: 90 } : []
     await route.fulfill({ json: { data } })
   })
@@ -163,6 +164,57 @@ test("Account streams a Gateway reply from the phone while all PCs are unavailab
   await page.getByRole("button", { name: "发送", exact: true }).click()
   await expect(page.getByText("Direct Gateway reply", { exact: true })).toBeVisible()
   expect(requests).toEqual([{ model: "conversation", authorization: "Bearer " + token }])
+})
+
+test("Account Responses sends the previous reply after reopening a direct conversation", async ({ page }) => {
+  await hiddenGateway(page, false, "responses")
+  await page.route(origin + "/v1/models", route => route.fulfill({ json: { data: [
+    { id: "conversation", model_type: "chat" },
+  ] } }))
+  const requests: unknown[] = []
+  await page.route(origin + "/v1/responses", async route => {
+    const request = route.request()
+    const body = request.postDataJSON()
+    expect(request.headers().authorization).toBe("Bearer " + token)
+    expect(body.model).toBe("conversation")
+    requests.push(body.input)
+    // A real upstream rejected output_text in an assistant input message.
+    // The Gateway can report that error after committing HTTP 200.
+    const invalid = body.input.some((message: { role: string; content: unknown }) =>
+      message.role === "assistant" && typeof message.content !== "string")
+    const reply = requests.length === 1 ? "First reply" : "Follow-up reply"
+    const events = invalid
+      ? [{ type: "error", code: "server_error", message: "conversation agent execution failed" }]
+      : [
+          { type: "response.output_text.delta", delta: reply },
+          { type: "response.completed", response: { id: "reply-" + requests.length, status: "completed", output: [] } },
+        ]
+    await route.fulfill({ contentType: "text/event-stream", body: events.map(event => `data: ${JSON.stringify(event)}\n\n`).join("") })
+  })
+  await page.goto("/")
+  const chat = page.getByRole("tab", { name: "对话", exact: true })
+  const input = page.getByRole("textbox", { name: "消息", exact: true })
+  const send = page.getByRole("button", { name: "发送", exact: true })
+  await chat.click()
+  await input.fill("First request")
+  await send.click()
+  await expect(page.getByText("First reply", { exact: true })).toBeVisible()
+
+  await page.reload()
+  await chat.click()
+  await page.getByRole("button", { name: /First request/ }).click()
+  await expect(page.getByText("First reply", { exact: true })).toBeVisible()
+  await input.fill("Follow-up request")
+  await send.click()
+  await expect.poll(() => requests).toEqual([
+    [{ role: "user", content: [{ type: "input_text", text: "First request" }] }],
+    [
+      { role: "user", content: [{ type: "input_text", text: "First request" }] },
+      { role: "assistant", content: "First reply" },
+      { role: "user", content: [{ type: "input_text", text: "Follow-up request" }] },
+    ],
+  ])
+  await expect(page.getByText("Follow-up reply", { exact: true })).toBeVisible()
 })
 
 test("debug mode switch works with a hidden Gateway catalog", async ({ page }, info) => {

@@ -41,6 +41,13 @@ def family_cases(model: mc.Model) -> list[mc.Case]:
 
 
 class CaseTable(unittest.TestCase):
+    def test_direct_responses_history_remains_in_the_full_suite(self):
+        model = mc.MODELS["direct-responses-history"]
+        self.assertEqual(model.spec.name, "DirectResponsesHistory.tla")
+        cases = {c.name: c.expected() for c in cases_of(model)}
+        self.assertEqual(cases["direct-responses-history-output-text"], "RequestsUseInputTypes")
+        self.assertEqual(cases["direct-responses-history-dropped-reply"], "HistoryPreserved")
+
     def test_graph_protocol_models_remain_in_the_full_suite(self):
         # Case coverage within a module cannot detect deletion of that module
         # and all its cases together.
@@ -537,6 +544,8 @@ EventuallyDone == <>(phase = "done")
         self.addCleanup(shutil.rmtree, out)
         by_name = {c.name: c for c in mc.CASES}
         for name in ("current", "pre-d77e8d4", "pre-f341e05", "stream-current",
+                     "direct-responses-history-current", "direct-responses-history-output-text",
+                     "direct-responses-history-dropped-reply",
                      "route-current", "route-unbounded", "route-exhaustion-retries",
                      "stream-v0.1.45-lost-marker", "stream-v0.1.45-seq-reuse",
                      "schedule-current", "schedule-pre-cancel-authority",

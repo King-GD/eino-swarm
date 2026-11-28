@@ -619,6 +619,8 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 
 ## C-013 Phone model picker
 
+- 直连 Responses 每次人工发送从本地记录按原角色和顺序重建输入。纯文本助手回复的 `content` 为字符串，带附件的消息按顺序使用 `input_text`、`input_image`、`input_file`。已保存的旧会话在下次发送时使用同一规则。关联功能为 `F-230`。实现与验证见 `mobile/src/lib/openai-wire.ts`、`mobile/src/lib/openai-wire.test.ts`、`mobile/e2e/phone-account-mode.spec.ts` 和 `models/mobile/DirectResponsesHistory.tla`。
+
 - PC 对话的模型按钮仅在来源 ID 与模型 ID 同时匹配时使用目录标签；已选模型不在当前目录时显示原模型名及目录缺失提示，不借用唯一候选项的标签。证据：`mobile/src/app.test.tsx`、`mobile/e2e/model-refresh.spec.ts`。
 - PC 切到 LOCAL 后，额外目录不遮蔽独立来源中仍获准选择的对话模型；同一来源 ID 的目录、权限和执行以 LOCAL 投影为准，不能用原投影绕过拒绝。证据：`internal/remote/product_mode_test.go`、`internal/provider/account_local_test.go`。
 

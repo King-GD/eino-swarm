@@ -52,6 +52,8 @@ containers, converted byte limits and cancellation (C-048).
 models/mobile/SpeechPlayback.tla checks paired ownership across catalog refresh,
 ordered segment draining, complete playback and real authority revocation (C-048).
 Both speech models check eventual settlement under explicitly fair progress.
+models/mobile/DirectResponsesHistory.tla checks the phone's Responses input
+types and preservation of the previous reply on follow-up (C-013).
 models/lifecycle/WorkerCollectionView.tla checks that a live collection pause
 stays actionable when the transcript flag is idle, and that a decline is
 closing rather than the idle stopped sentence while the turn is still running.
@@ -178,6 +180,12 @@ MODELS = {
             ("RefreshCancelsPaired", "AdvanceBeforeDrain", "DropLastSegment", "IgnoreAuthorityLoss"),
             ("TypeOK", "PairedRefreshKeepsOwner", "NextPartWaitsForDrain", "SuccessIncludesAllAudio", "AuthorityLossStopsAudio"),
             (("Segments", 3), ("Samples", 2), ("RefreshBudget", 2)), ("PlaybackEventuallySettles",),
+        ),
+        Model(
+            "direct-responses-history", ROOT / "models" / "mobile" / "DirectResponsesHistory.tla",
+            ("ReplayOutputText", "DropAssistantHistory"),
+            ("TypeOK", "RequestsUseInputTypes", "HistoryPreserved"),
+            (),
         ),
         Model("model-mode", ROOT / "models" / "lifecycle" / "ModelModeAdmission.tla",
               ("SampleThenCommit", "DropBoundCatalog", "RewriteRecoveredModel", "RecoverBeforeDiscovery", "IgnoreRevocation"),
@@ -889,6 +897,16 @@ CASES: tuple[Case, ...] = (
         ("speech-playback-reach-local-refresh-cancel", "NeverStandaloneCatalogCancel"),
         ("speech-playback-reach-cancel-queued", "NeverCancelQueuedAudio"),
     )),
+    _case("direct-responses-history-current", "follow-up uses input types and preserves the transcript",
+          model="direct-responses-history"),
+    _case("direct-responses-history-output-text", "historical v0.1.91: the second request replays output_text as input",
+          ("ReplayOutputText",), "RequestsUseInputTypes", model="direct-responses-history"),
+    _case("direct-responses-history-dropped-reply", "seeded: avoid rejection by dropping the assistant's reply",
+          ("DropAssistantHistory",), "HistoryPreserved", model="direct-responses-history"),
+    _case("direct-responses-history-reach-text", "plain assistant history reaches the second request",
+          witness="NeverTextFollowUp", model="direct-responses-history"),
+    _case("direct-responses-history-reach-rich", "rich assistant history reaches the second request",
+          witness="NeverRichFollowUp", model="direct-responses-history"),
     _case("model-mode-current", "mode changes hold exclusive source admission", model="model-mode"),
     _case("model-mode-sampled", "seeded idle sample races a new source check",
           ("SampleThenCommit",), "SwitchIsIdle", model="model-mode"),
