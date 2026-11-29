@@ -21,9 +21,11 @@ async function send(page: Page, text: string) {
   await expect(statusBadge(page)).toContainText("Working")
   await expect(statusBadge(page)).toContainText("Idle", { timeout: 60_000 })
 
-  // Hermes-style: a write that landed is named in the transcript, not only
-  // in a panel the user may not have open.
-  await expect(page.getByTestId("memory-notice")).toBeVisible({ timeout: 60_000 })
+  // Wait for the saved-memory receipt even when the transcript also shows
+  // work graph progress.
+  const reviewNotice = page.getByTestId("transcript").getByTestId("memory-notice")
+    .filter({ hasText: /^Memory updated[:.]/ })
+  await expect(reviewNotice).toBeVisible({ timeout: 60_000 })
 }
 
 async function startInProject(page: Page, name: string) {
