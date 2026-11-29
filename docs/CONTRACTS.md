@@ -17,12 +17,12 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 - 失败语义：旧行清除失败按存储错误处理，删除事务整体失败，不伪装成功；不存在这些旧表的新数据库不受影响。
 - 实现 `internal/engine/nuwa_removed.go`、`internal/engine/resume.go`、`internal/engine/retry_failed.go`、`internal/engine/restart_parked.go`、`internal/store/legacy_rows.go`、`internal/backup/legacy.go`、`internal/backup/omit.go`、`internal/remote/project_settings.go`；验证 `internal/engine/legacy_turn_project_recovery_test.go`、`internal/backup/legacy_tables_test.go`、`internal/remote/project_settings_test.go`、`internal/config/graph_test.go`。
 
-## C-063 The phone graph frame is bounded and answers an unchanged revision briefly
+## C-063 Phone graph snapshots use bounded frames and preserve their identity
 
-- 状态：active；类型：resource / compatibility；关联功能：`F-226`、`F-131`。加密 RPC `graph` 携带手机已持有的 owner 和 revision。两者都匹配且 revision 大于零时只回一小帧 `unchanged`。否则回有界快照（主体、连线、to-do）、所有者和 revision。项目会话读项目所有者的图。
-- 边界：快照必须能装入一个配对帧；放不下时以 `graph_too_large` 明确拒绝，不裁剪成半张图，使手机不会把不完整的图当作完整结果。凭据值永不出现在该帧（`C-061`）。手机只读，不能写。PC 启动元数据只在 `swarm.graph` 开启时报告 `graph_available`。
-- 失败语义：未知会话、项目或存储错误按 RPC 错误返回；超帧不是重试可解决的故障，提示改在桌面查看。
-- 实现 `internal/remote/graph.go`、`internal/remote/rpc.go`、`internal/remote/protocol.go`、`mobile/src/components/work-records.tsx`；验证 `internal/remote/graph_test.go`、`mobile/src/components/work-records.test.tsx`、`mobile/e2e/work-records.spec.ts`。
+- 状态：active；类型：resource / compatibility；关联功能：`F-226`、`F-131`。加密 RPC `graph` 携带手机已持有的 owner 和 revision。两者都匹配且 revision 大于零时只回一小帧 `unchanged`。否则回有界快照（主体、连线、to-do）、所有者和 revision。`thread_id` 读取任务所有者，`project_id` 读取项目所有者。
+- 边界：回复携带数据代次。手机声明支持分段时，超帧快照按字节拆分，单个配对连接保留一份最大 64 MiB 的固定快照。手机验证每段的身份、范围、修订、数据代次及连续偏移，收齐后才显示。凭据值不进入快照（`C-061`）。用户经 `graph_merge` 显式合并到当前所属项目，遵循 `C-059`。PC 启动元数据在 `swarm.graph` 开启时报告 `graph_available`。
+- 失败语义：未知会话、项目或存储错误按 RPC 错误返回。旧单帧请求可返回 `graph_too_large`，分段总量超过传输上限返回 `graph_transfer_too_large`。任务切换、取消、已失效的传输或数据代次变化时，不应用未收齐的图。
+- 实现 `internal/remote/graph.go`、`internal/remote/graph_transfer.go`、`internal/remote/protocol.go`、`mobile/src/lib/remote-graph.ts`、`mobile/src/components/work-records.tsx`；验证 `internal/remote/graph_test.go`、`mobile/src/components/work-records.test.tsx`、`mobile/e2e/work-records.spec.ts`。
 
 ## C-062 The digest is bounded and replaced, and the graph never gates a turn
 
@@ -41,19 +41,19 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 
 ## C-060 Revisions are monotonic within a graph owner
 
-- 状态：active；类型：ordering / concurrency；关联功能：`F-134`、`F-311`、`F-226`。同一所有者（项目或会话）的 revision 随提交单调递增，批次内的变更在一个事务中提交。线程 `events` 流在 `graph=1` 时发送命名 SSE 帧 `graph_updated`。连接开始、图的所有者变化或采样到该所有者的新 revision 时，帧携带 `thread_id`、`owner_id` 和 `revision`，不占聊天 seq。更换所有者会重新读取图，即使新 revision 相同或更低，旧所有者的迟到响应不能覆盖新图。被拒绝的批次和工具回执重放不推进 revision。按回合提取选择清空时，已接纳的回合在同一事务删除该所有者的主体、连线、待办和旧回执，并提交更高的空 revision。忙碌或规划中的会话拒绝提取。桌面的清空确认绑定原所有者，过期确认返回 `graph_conflict`。桌面可用 `preview=1` 在无筛选、无分页的读取中取得临时进度帧，手机和普通读取只返回已提交数据。
+- 状态：active；类型：ordering / concurrency；关联功能：`F-134`、`F-311`、`F-226`。同一所有者（项目或会话）的 revision 随提交单调递增，批次内的变更在一个事务中提交。线程 `events` 流在 `graph=1` 时发送命名 SSE 帧 `graph_updated`。连接开始或采样到该任务图的新 revision 时，帧携带 `thread_id`、`owner_id` 和 `revision`，不占聊天 seq。更换所有者会重新读取图，即使新 revision 相同或更低，旧所有者的迟到响应不能覆盖新图。被拒绝的批次和工具回执重放不推进 revision。按回合提取选择清空时，已接纳的回合在同一事务删除当前任务图的主体、连线、待办和旧回执，并提交更高的空 revision。忙碌或规划中的会话拒绝提取。桌面的清空确认绑定原所有者，过期确认返回 `graph_conflict`。桌面可用 `preview=1` 在无筛选、无分页的读取中取得临时进度帧，手机和普通读取只返回已提交数据。
 - 边界：`GraphStore.tla` 检查合并和回执，`GraphRevision.tla` 检查提交、拒绝、清空、预览和同所有者的修订，`GraphDelivery.tla` 检查所有者切换与旧读取，`GraphReplay.tla` 检查提取准入与各来源回合的写入回执。SQLite、HTTP 和界面行为由下列回归检查。
 - 失败语义：提交失败 revision 不动，不发帧；revision 读取出错时本次不发帧，下次轮询重试。
 - 实现 `internal/store/graph_write.go`、`internal/store/graph_clear.go`、`internal/server/graph.go`、`frontend/src/lib/graph/events.ts`、`frontend/src/store/graph.ts`；验证 `internal/store/graph_clear_test.go`、`internal/store/graph_write_test.go`、`internal/server/graph_http_test.go`、`frontend/src/store/graph.test.ts`、`models/graph/GraphStore.tla`、`models/graph/GraphRevision.tla`、`models/graph/GraphDelivery.tla`、`models/graph/GraphReplay.tla`。
 
-## C-059 A graph belongs to the owner frozen at turn start and dies with it
+## C-059 Tasks and projects own separate graphs with explicit one-way merge
 
-- 状态：active；类型：lifecycle / ownership；关联功能：`F-131`、`F-134`、`F-226`、`F-174`。会话在项目内时图属于项目，否则属于会话；所有者在回合开始时冻结，回合中把会话移入项目不会拆分记录。项目的所有会话共享同一张图，面板与工具看到的是同一张。规划回合、已取消回合和所有者与冻结值不一致的写入都被拒绝。
-- 删除归属：删除会话或项目同时删除其图（主体、连线、to-do、回执、修订）；所有者已删除后迟到的写入（worker 或收尾回合）不得落地，也不得重建已删除的状态，在同一事务内先核对所有者。
-- 备份：图是用户的工作成果，整库和项目备份携带它，项目备份只含该项目所有者的图；对话被跳过时其图一并排除；不含图表的旧归档仍可还原。
-- 边界：写入的调用者身份（会话、回合、agent、generation、项目）由引擎从运行中的回合填写，不来自模型参数；worker 以自己的身份写同一张图。
-- 失败语义：所有者缺失或不符返回可识别的拒绝，图保持原样。
-- 实现 `internal/store/graph_write.go`、`internal/store/graph_delete.go`、`internal/engine/graph_tools.go`、`internal/backup/legacy.go`；验证 `internal/store/graph_write_test.go`、`internal/engine/graph_tools_http_test.go`、`internal/backup/graph_test.go`、`models/graph/GraphStore.tla`。
+- 状态：active；类型：lifecycle / ownership；关联功能：`F-131`、`F-134`、`F-226`、`F-311`。工具、摘要和回放归属会话的任务图，任务移动项目时仍使用原任务图。项目图独立保存，既有共享图保留项目归属。规划、已取消或不属于本任务的回合不能写入。
+- 合并：用户请求携带任务 ID 和确认的项目 ID。宿主在同一事务校验当前项目归属，读取已提交的任务快照，按规范化身份合并主体、映射关系和待办引用，并推进项目 revision。既有主体属性值和状态优先；同一任务 revision 重试不重复写入。合并保留来源图，向项目复制的记录独立保留。
+- 展示：在任务里打开工作记录默认选中任务图。合并成功后保持当前视图，用户主动选择项目图谱时才切换到项目范围。
+- 删除与备份：删除任务或项目同时删除其拥有的图；所有者删除后迟到写入必须拒绝。项目备份保留项目图及纳入备份的任务图，跳过任务时也排除该任务贡献的项目图记录。不含图表的旧归档仍可还原。
+- 失败语义：目标项目与任务当前归属不符返回 `graph_conflict`。身份歧义或存储失败回滚合并，双方图谱和修订保持原样。
+- 实现 `internal/store/graph_write.go`、`internal/store/graph_merge.go`、`internal/store/graph_delete.go`；验证 `internal/store/graph_write_test.go`、`internal/store/graph_merge_test.go`、`internal/engine/graph_tools_http_test.go`、`internal/server/graph_http_test.go`、`internal/remote/graph_test.go`、`internal/backup/graph_test.go`。
 
 ## C-058 Settled graph claims need evidence the host can check
 

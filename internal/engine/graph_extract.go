@@ -181,10 +181,10 @@ func (rt *runtime) replayGraph(ctx context.Context, turn *store.Turn) (string, e
 		if err != nil {
 			return "", err
 		}
-		caller := store.GraphCaller{ThreadID: turn.ThreadID, TurnID: turn.ID, ProjectID: turn.ProjectID}
+		caller := store.GraphCaller{ThreadID: turn.ThreadID, TurnID: turn.ID}
 		err = e.store.ClearGraph(ctx, caller)
 		if err == nil {
-			e.clearGraphPreview(caller.OwnerID())
+			e.clearGraphPreview(caller.ThreadID)
 		}
 		unlock()
 		if err != nil {

@@ -539,8 +539,10 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   a later turn reused the old sequence, and reads a page holding 32,800 distinct
   event references. `internal/store/graph_clear_test.go` fails the revision
   insert after transactional deletes and checks that the graph and previous
-  receipt survive. The same clear entry refuses a moved, planning or cancelled
-  replay turn. `internal/graph/types_test.go` covers the 32/33 evidence boundary.
+  receipt survive. The same clear entry refuses a planning or cancelled replay
+  turn. `internal/store/graph_merge_test.go` checks task-to-project copy,
+  matching identities, remapped links and to-dos, same-revision and concurrent
+  retries, legacy project rows and rollback after failed writes. `internal/graph/types_test.go` covers the 32/33 evidence boundary.
 - `go test -race ./internal/engine -run 'Test(ManagerWritesAndReads|GraphSwitchOff|GraphGuidance|DelegatedWorkerWritesTheGraph|Digest|AFinishedAnswerRecords|AnAnswerWithoutToolResults|ASecondAnswerStands|GraphRecord)'`
   drives `update_graph`/`read_graph` through the real Registry, ADK and HTTP
   adapter: the schemas offered, atomic refusals returned as repairable tool
@@ -554,16 +556,19 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   It checks reuse of a raw tool ID across rounds, exact retry and changed-body
   refusal within one round, the current digest, and zero replay requests when
   clearing would consume a human answer or overwrite a read-only planning graph.
-- `go test -race ./internal/server -run 'Test(GraphRoutes|ProjectGraphRoute|GraphUpdatedFrame|ExtractGraph)'`
-  covers `GET /api/threads/:id/graph`, `GET /api/projects/:id/graph`,
-  `POST /api/threads/:id/graph/extract`, `GET /api/graph/kinds`, credential masking and the `graph_updated` SSE frame
-  on the real listener. The owner-move case keeps the same connection open as
-  a conversation moves between two revision-1 graphs, then to an empty graph
-  and back. The extraction route refuses a clear confirmed for the former owner.
-  `go test -race ./internal/remote -run 'TestPhone(Graph|ProjectGraph)'`
-  covers the sealed phone RPC: an unchanged reply requires the same owner and
-  revision, a graph larger than a frame is refused, and a project graph reads
-  its owner.
+- `go test -race ./internal/server -run 'Test(GraphRoutes|ProjectMembership|GraphUpdatedFrame|GraphStream|ExtractGraph|ProjectMemberReplays)'`
+  covers task and project reads, merge, extraction, the kind catalog,
+  credential masking and `graph_updated` on the real listener. It checks that
+  moving the task and committing a project merge do not redirect an open task
+  stream. Replay refuses a project owner and clearing a task leaves its project
+  copy available.
+  `go test -race ./internal/remote -run 'TestPhoneGraph'` exercises the paired
+  RPC dispatcher with owner/revision matching, explicit project scope, merge
+  retries and stale destinations. A real sealed Pairlink test sends one subject
+  and six long to-do results across multiple frames. It checks frame size,
+  data generation, snapshot identity across a concurrent write, cancellation
+  and credential masking. Phone component and browser cases check that the
+  complete graph and the end of the last result reach the screen.
 - The offline acceptance runs `TestAcceptance*` in
   `internal/engine/graph_acceptance_http_test.go` script a real manager through
   the HTTP adapter while sampling the graph the way the panel does:

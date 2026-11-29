@@ -95,14 +95,11 @@ func TestGraphClearKeepsRowsAndReplayReceiptWhenRevisionWriteFails(t *testing.T)
 	}
 }
 
-func TestGraphClearRefusesAStaleOwnerPlanningOrCancelledTurn(t *testing.T) {
+func TestGraphClearRefusesPlanningOrCancelledTurn(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		prepare func(*graphFixture) error
 	}{
-		{"moved conversation", func(f *graphFixture) error {
-			return f.s.UpdateThread(f.thread.ID, map[string]any{"project_id": ""})
-		}},
 		{"planning conversation", func(f *graphFixture) error {
 			return f.s.UpdateThread(f.thread.ID, map[string]any{"plan_mode": true})
 		}},

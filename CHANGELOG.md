@@ -42,13 +42,17 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Paired phones download long work-record snapshots across bounded frames,
+  even when a small graph has long to-do results or evidence. Replies carry
+  the host data generation so the phone can verify the displayed snapshot.
+- Credential-free backups securely erase removed graph attribute values from
+  the archived SQLite pages.
 - Phone-direct Responses conversations can send follow-up messages after a
   previous assistant reply, including after reopening the conversation.
 - A cloud Web tool that times out before receiving HTTP headers now leaves a
   failed tool result and lets the phone's direct conversation continue.
-- Work records refresh when a conversation moves to a different graph owner,
-  including a graph at the same revision. A clear confirmation applies only
-  to the owner shown when it was confirmed.
+- Work records refresh when switching graph scopes, including scopes at the
+  same revision. A clear confirmation is bound to the shown task graph.
 - Graph replay preserves pending questions and planning graphs, and records
   each completed source round with its own tool receipts. If a turn's graph
   recording allowance cannot be saved, the original answer is published.
@@ -84,8 +88,7 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - A refused `update_graph` no longer leaves the first part of the batch behind.
   The in-progress to-do is a temporary picture; the official write is one
   transaction, and a refusal writes nothing.
-- The phone compares the graph owner as well as the revision, so moving a
-  conversation onto another graph at the same revision replaces the picture.
+- The phone compares the graph owner as well as the revision when polling.
   Desktop keeps newer invalidations received during a failed fetch and retries a
   missing revision once. Filtered reads and phone snapshots exclude transient
   desktop previews. Replaying an `update_graph` receipt leaves the unrecorded
@@ -95,6 +98,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Changed
 
+- Work records, graph tools and replay now use the current task's graph.
+  Desktop, Web and paired phones can explicitly merge it into the separate
+  project graph and switch between the two views. Existing shared records
+  remain available in project scope.
 - Grouped six optional AI functions under Models with one configuration drawer
   per function. Fresh installs enable automatic naming and opt in separately to
   suggestions, graph recording, translation and voice. Naming follows the

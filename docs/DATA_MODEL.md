@@ -263,13 +263,13 @@ Their restore resets the latest receipt for the replaced project.
 
 ## The work graph (`graph_*`)
 
-One graph per **owner**: the project when the conversation is in one, otherwise
-the conversation. `owner_id` holds that project or conversation ID; it is frozen
-when a turn starts (`turns.project_id`), so moving a conversation never splits
-its record. Five tables hold it. The behavior (merge, identity keys, statuses,
+Tasks and projects are independent graph owners. `owner_id` holds the
+task or project ID. Turns use their task ID, and an explicit task-to-project
+merge writes a separate snapshot to the project's graph. Five tables hold the
+graphs. The behavior (merge, identity keys, statuses,
 evidence, limits) is in [Work graph](GRAPH.md); this is the schema. Models:
 `internal/store/graph_models.go`; writes: `internal/store/graph_write.go`,
-`graph_todo.go`; reads: `graph_read.go`, `graph_digest.go`.
+`graph_todo.go`, `graph_merge.go`; reads: `graph_read.go`, `graph_digest.go`.
 
 Every row except `graph_subject_keys` records the conversation (`thread_id`),
 turn (`turn_id`), agent (`agent_id`) and worker generation that wrote it.
@@ -348,7 +348,7 @@ on (`owner_id`, `revision`).
 |---|---|---|
 | `id` | integer, PK | |
 | `owner_id`, `revision` | | see above |
-| `request_key` | text, nullable, unique | the trusted tool-call identity; absent for writes without a receipt |
+| `request_key` | text, nullable, unique | the trusted tool-call identity or merge receipt keyed by source task, source revision and destination |
 | `request_hash` | text | binds the call to its exact body; the same call id with a different body is refused, the same body returns the original receipt |
 | `payload` | text | the committed result (frozen receipt) as JSON |
 | `thread_id` | text, indexed | the conversation that committed the batch, so omitting it from a backup can drop its batches from a shared graph |
@@ -357,10 +357,12 @@ on (`owner_id`, `revision`).
 ### Lifecycle
 
 - **Atomicity.** A batch is one transaction; a refused batch writes nothing and
-  advances no revision.
+  advances no revision. A task merge validates current project membership and
+  reads the full committed task snapshot in the same transaction as the
+  project write.
 - **Delete a conversation** removes the graph that conversation owns (rows with
-  `owner_id` = its ID). Rows it wrote into its project's graph stay, with their
-  evidence reading as unavailable.
+  `owner_id` = its ID). Rows already merged into a project graph stay. Their
+  event evidence reads as unavailable when the original event is removed.
 - **Delete a project** removes the project's graph and the graphs owned by its
   conversations.
 - **Backup.** A full or project backup carries the graph tables. A backup that
@@ -627,7 +629,7 @@ The `id` is the handle the whole troubleshooting story hangs off: the UI shows i
 |---|---|
 | `id` | `tn_` + hex |
 | `thread_id` | |
-| `project_id` | project/workspace owner captured at turn creation for tagged worker restoration and as the frozen graph owner. An explicit empty string records a standalone conversation |
+| `project_id` | project/workspace owner captured at turn creation for tagged worker restoration. An explicit empty string records a standalone conversation |
 | `seq` | per-conversation turn number |
 | `status` | `running`, `done`, `error`, `cancelled` |
 | `user_text` | what was asked. On `goal_continue` / `schedule_continue` this is the protocol prompt the model saw, not a human send |

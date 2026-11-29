@@ -22,7 +22,7 @@ func seedGraph(t *testing.T, src seeded) (project, standalone string) {
 			t.Fatal(err)
 		}
 		_, _, err := src.st.ApplyGraph(context.Background(),
-			store.GraphCaller{ThreadID: th.ID, TurnID: turn.ID, AgentID: "manager", ProjectID: projectID},
+			store.GraphCaller{ThreadID: th.ID, TurnID: turn.ID, AgentID: "manager"},
 			graph.Batch{
 				Todos: []graph.TodoInput{{Title: name + " todo"}},
 				Subjects: []graph.SubjectInput{{Kind: "repo", Attrs: map[string]any{
@@ -33,6 +33,9 @@ func seedGraph(t *testing.T, src seeded) (project, standalone string) {
 		}
 	}
 	write(src.thread, src.project.ID, "member-graph")
+	if _, err := src.st.MergeTaskGraph(t.Context(), src.thread.ID, src.project.ID); err != nil {
+		t.Fatal(err)
+	}
 	write(src.standalone, "", "standalone-graph")
 	return "member-graph", "standalone-graph"
 }
@@ -122,19 +125,17 @@ func TestGraphFollowsItsOwnerThroughBackup(t *testing.T) {
 					t.Fatal("a project archive carried a credential")
 				}
 			}
-			if tc.omit || tc.omitSecrets {
-				if archiveHas(t, out, graphSecret) && (tc.omitSecrets || tc.kind == KindProject) {
-					t.Fatal("the archive still holds the credential")
-				}
+			if (tc.omitSecrets || tc.kind == KindProject) && archiveHas(t, out, graphSecret) {
+				t.Fatal("the archive still holds the credential")
 			}
 		})
 	}
 }
 
-// A skipped conversation can edit a subject another conversation created.
+// A skipped conversation can merge into a subject another task contributed.
 // Those attributes share one row, so the archive leaves the row out instead
 // of keeping the skipped edit.
-func TestSkipActiveDropsASharedRowTheSkippedConversationChanged(t *testing.T) {
+func TestSkipActiveDropsASharedRowTheSkippedConversationMerged(t *testing.T) {
 	src := seed(t)
 	writer := &store.Thread{Title: "writer", ProjectID: src.project.ID}
 	if err := src.st.CreateThread(writer); err != nil {
@@ -147,30 +148,27 @@ func TestSkipActiveDropsASharedRowTheSkippedConversationChanged(t *testing.T) {
 			t.Fatal(err)
 		}
 		res, _, err := src.st.ApplyGraph(context.Background(),
-			store.GraphCaller{ThreadID: th.ID, TurnID: turn.ID, AgentID: "manager", ProjectID: src.project.ID}, batch)
+			store.GraphCaller{ThreadID: th.ID, TurnID: turn.ID, AgentID: "manager"}, batch)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return res
 	}
-	created := write(src.thread, graph.Batch{
+	write(src.thread, graph.Batch{
 		Subjects: []graph.SubjectInput{
 			{Ref: "repo", Kind: "repo", Attrs: map[string]any{"path": "acme/shared"}},
 			{Ref: "addr", Kind: "ip", Attrs: map[string]any{"ip": "203.0.113.50"}},
 		},
 		Links: []graph.LinkInput{{From: "repo", To: "addr", Rel: "served_from"}},
 	})
-	var repoID string
-	var repoVersion int64
-	for _, subject := range created.Subjects {
-		if subject.Kind == "repo" {
-			repoID, repoVersion = subject.ID, subject.Version
+	write(writer, graph.Batch{Subjects: []graph.SubjectInput{{
+		Kind: "repo", Attrs: map[string]any{"path": "acme/shared", "credential": "writer-credential"},
+	}}})
+	for _, origin := range []*store.Thread{src.thread, writer} {
+		if _, err := src.st.MergeTaskGraph(t.Context(), origin.ID, src.project.ID); err != nil {
+			t.Fatal(err)
 		}
 	}
-	write(writer, graph.Batch{Subjects: []graph.SubjectInput{{
-		ID: repoID, Version: repoVersion, Kind: "repo",
-		Attrs: map[string]any{"path": "acme/shared", "credential": "writer-credential"},
-	}}})
 	db, err := src.st.DB().DB()
 	if err != nil {
 		t.Fatal(err)
@@ -189,11 +187,13 @@ func TestSkipActiveDropsASharedRowTheSkippedConversationChanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer restored.Close()
-	if graphRows(t, restored, "graph_subjects", "kind", "repo") != 0 {
-		t.Fatal("the shared subject the skipped conversation edited was archived")
+	project, err := restored.ReadGraph(t.Context(), src.project.ID, store.GraphQuery{All: true})
+	if err != nil || len(project.Subjects) != 1 || project.Subjects[0].Kind != "ip" || len(project.Links) != 0 {
+		t.Fatalf("omitting the contributor should remove the shared subject and its dependent link: %+v %v", project, err)
 	}
-	if graphRows(t, restored, "graph_subjects", "kind", "ip") != 1 {
-		t.Fatal("a subject the skipped conversation did not touch was dropped")
+	task, err := restored.ReadGraph(t.Context(), src.thread.ID, store.GraphQuery{All: true})
+	if err != nil || len(task.Subjects) != 2 || len(task.Links) != 1 {
+		t.Fatalf("the retained task's local findings were lost: %+v %v", task, err)
 	}
 }
 
@@ -282,16 +282,22 @@ func TestSkipActiveDropsAnEarlierEditAfterAnotherConversationWrites(t *testing.T
 		t.Fatal(err)
 	}
 	const marker = "synthetic-skipped-thread-data"
-	_, _, err := src.st.ApplyGraph(t.Context(), store.GraphCaller{ThreadID: th.ID, TurnID: turn.ID, ProjectID: src.project.ID, AgentID: "manager"}, graph.Batch{Subjects: []graph.SubjectInput{{Kind: "repo", Attrs: map[string]any{"path": "member-graph/repo", "note": marker}}}})
+	_, _, err := src.st.ApplyGraph(t.Context(), store.GraphCaller{ThreadID: th.ID, TurnID: turn.ID, AgentID: "manager"}, graph.Batch{Subjects: []graph.SubjectInput{{Kind: "repo", Attrs: map[string]any{"path": "member-graph/repo", "note": marker}}}})
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := src.st.MergeTaskGraph(t.Context(), th.ID, src.project.ID); err != nil {
 		t.Fatal(err)
 	}
 	keep := &store.Turn{ThreadID: src.thread.ID, ProjectID: src.project.ID, GraphTools: true}
 	if err := src.st.CreateTurn(keep); err != nil {
 		t.Fatal(err)
 	}
-	_, _, err = src.st.ApplyGraph(t.Context(), store.GraphCaller{ThreadID: src.thread.ID, TurnID: keep.ID, ProjectID: src.project.ID, AgentID: "manager"}, graph.Batch{Subjects: []graph.SubjectInput{{Kind: "repo", Attrs: map[string]any{"path": "member-graph/repo", "vcs": "git"}}}})
+	_, _, err = src.st.ApplyGraph(t.Context(), store.GraphCaller{ThreadID: src.thread.ID, TurnID: keep.ID, AgentID: "manager"}, graph.Batch{Subjects: []graph.SubjectInput{{Kind: "repo", Attrs: map[string]any{"path": "member-graph/repo", "vcs": "git"}}}})
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := src.st.MergeTaskGraph(t.Context(), src.thread.ID, src.project.ID); err != nil {
 		t.Fatal(err)
 	}
 	db, err := src.st.DB().DB()

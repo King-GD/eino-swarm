@@ -6,9 +6,7 @@ import (
 	"github.com/LubyRuffy/eino-swarm/internal/graph"
 )
 
-// The graph tables. A graph belongs to an owner: the project when the
-// conversation is in one, otherwise the conversation. The owner is frozen
-// when a turn starts, so moving a conversation never splits its graph.
+// The graph tables. A task and its project own independent graphs.
 //
 // Each row records the conversation, turn, agent and generation that wrote it.
 // Identity and origin stay fixed; the Updated* fields follow the last writer.
@@ -112,12 +110,4 @@ type GraphRevision struct {
 	// conversation from a backup can drop its batches from a shared graph.
 	ThreadID  string    `gorm:"size:64;index" json:"thread_id"`
 	CreatedAt time.Time `json:"created_at"`
-}
-
-// GraphOwnerID is the owner a conversation's graph belongs to.
-func GraphOwnerID(projectID, threadID string) string {
-	if projectID != "" {
-		return projectID
-	}
-	return threadID
 }

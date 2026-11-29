@@ -261,9 +261,9 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-134 Work records panel on desktop
 
-- 目的：让用户看见工作如何展开，同时不能由用户或界面改写模型的记录；面板只读。
-- 入口：PC／Web 右侧“工作记录／Work records”标签；会话属于项目时显示项目共享图，否则显示会话图。上方是图（泛化的 EASM 图组件），下方是有序 to-do。侧栏里的图以自身高度为最小值，待办再长也只让面板滚动，不把图压扁。点击 to-do 高亮其主体和结算它的那一批，点击主体把列表筛到与它有关的 to-do。没有连线的主体不画出来。其他类型的名称若含空格、冒号、等号或括号，视为说明，不写入也不绘制；已经存下的这类名称仍不绘制，只连到它的真实主体仍画出来。新主体必须是同一批里某条连线的一端，空图上的第一个主体除外。会话面板上的“按回合写入图谱”从第一轮开始，按顺序解析每一轮已经产生的响应并写入图，不把原来的调查再做一遍。图里已有记录时先询问：清空后写入，或在现有图上写入；清空发生在回合被接纳之后，项目内会话清空的是整张项目图。空图直接开始。取消则什么也不做。进行中的回合禁用，项目视图没有这一按钮。主体环的状态由 to-do 推导而不存储：没有 to-do 为未分析（虚线）；有 open 或 `doing` 但回合没有运行为待办（虚线）；回合运行中存在 `doing` 为流动虚线；全部结清为实线；`retracted` 为灰色。对已结清主体新增 to-do 会重新打开其环。减少动画偏好下流动环退化为静态虚线。
-- 输入与输出：数据来自 `F-311` 的 HTTP 快照和 `graph_updated` 事件。同一图的 revision 前进或图的所有者变化会触发刷新。`preview: true` 且 revision 不变时再读一次，用来显示尚未提交的进行中待办。清空确认携带当时显示的所有者，过期确认返回图谱冲突。主体颜色取目录槽位的 `--easm-*` 令牌。力导向图节点显式声明命中区域（`nodePointerAreaPaint`），否则节点不可点击。节点名字只画在画布上；指针悬停不再叠加库自带的提示，所以一个节点只有一个名字。长名字在画布上截断，点开主体可以看到全名。
+- 目的：查看任务的发现与待办，并显式合并到项目图。
+- 入口：PC／Web 右侧“工作记录／Work records”标签；默认显示当前任务图。项目中的任务可以切换“项目图谱”，在任务视图用“合并到项目”保留一份项目记录。上方是图（泛化的 EASM 图组件），下方是有序 to-do。侧栏里的图以自身高度为最小值，待办再长也只让面板滚动，不把图压扁。点击 to-do 高亮其主体和结算它的那一批，点击主体把列表筛到与它有关的 to-do。没有连线的主体不画出来。其他类型的名称若含空格、冒号、等号或括号，视为说明，不写入也不绘制；已经存下的这类名称仍不绘制，只连到它的真实主体仍画出来。新主体必须是同一批里某条连线的一端，空图上的第一个主体除外。会话面板上的“按回合写入图谱”从第一轮开始，按顺序解析每一轮已经产生的响应并写入图，不把原来的调查再做一遍。图里已有记录时先询问：清空后写入，或在现有图上写入；回合被接纳后清空当前任务图。空图直接开始。取消则什么也不做。进行中的回合禁用，项目视图没有这一按钮。主体环的状态由 to-do 推导而不存储：没有 to-do 为未分析（虚线）；有 open 或 `doing` 但回合没有运行为待办（虚线）；回合运行中存在 `doing` 为流动虚线；全部结清为实线；`retracted` 为灰色。对已结清主体新增 to-do 会重新打开其环。减少动画偏好下流动环退化为静态虚线。
+- 输入与输出：数据来自 `F-311` 的 HTTP 快照和 `graph_updated` 事件。任务快照随 revision 刷新，项目视图定期刷新。切换范围时读取新所有者的快照。`preview: true` 且 revision 不变时再读一次，用来显示尚未提交的进行中待办。清空确认携带当时显示的所有者，过期确认返回图谱冲突。主体颜色取目录槽位的 `--easm-*` 令牌。力导向图节点显式声明命中区域（`nodePointerAreaPaint`），否则节点不可点击。节点名字只画在画布上；指针悬停不再叠加库自带的提示，所以一个节点只有一个名字。长名字在画布上截断，点开主体可以看到全名。
 - 失败表现：`swarm.graph` 关闭时标签隐藏；快照失败保留上一张图并停止立即重试，等下一次事件、重连或用户刷新。空图显示空状态；EASM 画像插件不受影响。
 - 关联契约：`C-059`、`C-060`、`C-061`。
 - 实现证据：`frontend/src/components/app/graph/graph-panel.tsx`、`frontend/src/components/app/graph/graph-view.tsx`、`frontend/src/components/app/graph/graph-canvas.ts`、`frontend/src/components/app/graph/todo-list.tsx`、`frontend/src/components/app/graph/subject-detail.tsx`、`frontend/src/components/app/graph/kind-style.ts`。验证证据：`frontend/src/components/app/graph/graph-panel.test.tsx`、`frontend/src/components/app/graph/graph-canvas.test.ts`、`frontend/src/components/app/graph/graph-view.test.tsx`、`frontend/e2e/graph-panel.spec.ts`。
@@ -583,10 +583,10 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-226 Work records screen on the phone
 
-- 目的：在手机上只读查看配对 PC 当前会话或项目的工作图和 to-do。
-- 入口：配对手机会话顶部的“工作记录”；加密 RPC `graph`，带手机已持有的 revision。
-- 输入与输出：revision 未变时返回一帧很小的 `unchanged`；变化时返回有界快照（主体、连线、to-do），凭据值不出现。项目会话读项目所有者的图。
-- 失败表现：图超过一个配对帧时以 `graph_too_large` 明确拒绝，提示在桌面打开，不返回半张图；PC 的启动元数据未报告 `graph_available`（旧版 PC 或关闭 `swarm.graph`）时不显示入口；手机不能编辑。
+- 目的：在手机上查看配对 PC 的工作图和待办，并显式合并到项目图。
+- 入口：配对手机会话顶部的“工作记录”；加密 RPC `graph` 携带已持有的 owner 和 revision。任务属于项目时可切换项目图，也可用 `graph_merge` 合并。
+- 输入与输出：revision 未变时返回一帧很小的 `unchanged`；变化时返回有界、有数据代次的快照（主体、连线、to-do），凭据值不出现。会话默认读取任务图。超出单帧时，支持分段的手机继续请求并在收齐后显示。
+- 失败表现：旧版电脑只支持单帧回复时提示更新；超过分段总量上限时提示到电脑查看；PC 的启动元数据未报告 `graph_available`（旧版 PC 或关闭 `swarm.graph`）时不显示入口；合并失败保留当前图并提示。
 - 关联契约：`C-063`、`C-061`、`C-059`。
 - 实现证据：`internal/remote/graph.go`、`mobile/src/components/work-records.tsx`、`mobile/src/lib/mock-graph.ts`、`mobile/src/lib/rpc.ts`、`mobile/src/components/phone-app.tsx`。验证证据：`internal/remote/graph_test.go`、`mobile/src/components/work-records.test.tsx`、`mobile/e2e/work-records.spec.ts`。
 
@@ -615,10 +615,10 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-311 Graph HTTP, live event and kind catalog
 
-- 目的：给桌面面板和其他调用方稳定的只读图接口。
-- 入口：`GET /api/threads/:id/graph`、`GET /api/projects/:id/graph`、`GET /api/graph/kinds`；线程 `events` 流在 `graph=1` 时发送命名 SSE 帧 `graph_updated`。
-- 输入与输出：快照含所有者、revision、主体、连线、to-do 与 `more`，单页至多 2000 行。`graph_updated` 携带线程、所有者和 revision，在流启动、所有者变化、采样到新 revision 或临时进度变化时发送，不带重放 id，也不占用聊天 seq。目录接口返回共享 kind 目录。字段见 [API](API.md)。
-- 失败表现：未知会话为 404（经 `server.fail` 映射）；非法 `offset`／`limit` 为 400；连接丢失后客户端按 revision 重新读取快照，而不是依赖重放；读取接口不受 `swarm.graph` 开关限制，开关只决定面板入口和工具（`F-174`）。
+- 目的：为桌面面板提供图快照、增量提示和显式合并入口。
+- 入口：`GET /api/threads/:id/graph`、`GET /api/projects/:id/graph`、`POST /api/threads/:id/graph/merge`、`GET /api/graph/kinds`；线程 `events` 流在 `graph=1` 时发送命名 SSE 帧 `graph_updated`。
+- 输入与输出：快照含所有者、revision、主体、连线、to-do 与 `more`，单页至多 2000 行。`graph_updated` 携带线程、所有者和 revision，在流启动、采样到任务图的新 revision 或临时进度变化时发送，不带重放 id，也不占用聊天 seq。合并提交后返回项目所有者和 revision，重复请求返回 `changed: false`。目录接口返回共享 kind 目录。字段见 [API](API.md)。
+- 失败表现：未知会话为 404（经 `server.fail` 映射）；非法 `offset`／`limit` 为 400；连接丢失后客户端按 revision 重新读取快照，而不是依赖重放；读取接口不受 `swarm.graph` 开关限制，合并在图关闭或项目归属发生变化时拒绝。
 - 关联契约：`C-060`、`C-061`、`C-059`。
 - 实现证据：`internal/server/graph.go`、`internal/server/server.go`、`frontend/src/lib/stream.ts`、`frontend/src/lib/api.ts`。验证证据：`internal/server/graph_http_test.go`、`frontend/src/lib/stream.test.ts`。
 

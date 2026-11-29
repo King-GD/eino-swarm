@@ -2635,16 +2635,16 @@ this is the module and data flow.
 | `internal/graph` | the kind catalog (`frontend/src/graph/kinds.json`, embedded by the `frontend` package and served by `GET /api/graph/kinds`), identity normalizers, evidence shape, request validation. No storage, no engine |
 | `internal/store/graph_*.go` | the five `graph_*` tables, identity-key merge, version checks, to-do ordering, evidence resolution, revision counting and tool-call receipts. `ApplyGraph` commits one batch in one transaction |
 | `internal/engine/graph_*.go` | the `update_graph` / `read_graph` tools, the per-request digest middleware, the task-agnostic guidance block, and freezing the turn's switch |
-| `internal/server/graph.go`, `internal/remote/graph.go` | HTTP reads and the `graph_updated` SSE frame; the phone's `graph` RPC |
-| `frontend/src/components/app/graph`, `mobile/src/components/work-records.tsx` | the read-only Work records panel; one `GraphBoard` drawn from one snapshot, fetched differently on desktop and phone |
+| `internal/server/graph.go`, `internal/remote/graph.go` | HTTP reads, task-to-project merge and the `graph_updated` SSE frame; phone RPC |
+| `frontend/src/components/app/graph`, `mobile/src/components/work-records.tsx` | Work records scope selection and merge; one `GraphBoard` drawn from the selected snapshot |
 | `models/graph` | graph writes, drawing, recording, revisions, owner changes and extraction admission |
 
-A graph belongs to an owner: the project when the conversation is in one,
-otherwise the conversation. The turn freezes the owner and the `swarm.graph`
-switch when it starts (`turns.project_id`, `turns.work_ledger`,
-`turns.work_ledger_read_only`), so moving a conversation mid-turn cannot split
-its record and a restored turn recovers with the same tools. Planning mounts
-only `read_graph`.
+A graph belongs to a task or a project. Turns use their task's graph and
+freeze the tool switches (`turns.work_ledger`, `turns.work_ledger_read_only`).
+Planning mounts only `read_graph`. An explicit merge validates the selected
+project against current task membership and copies the committed task graph
+in one transaction. It reuses identity matching and additive graph writes,
+remaps references and uses a project revision as the merge receipt.
 
 Write path: the manager's tool, or a worker's through the Registry's
 `SubAgentTools`, resolves the trusted caller (thread, turn, agent, generation,
@@ -2663,11 +2663,12 @@ HTTP, phone, logs and Trace carry the attribute name, never its value, and
 backups can strip them. The digest lists identifiers, versions and counts,
 never attribute values. The desktop panel reads
 `GET /api/threads/:id/graph` or `/api/projects/:id/graph` and refetches when
-a `graph_updated` frame (owner and revision, on the thread's `events` stream with
-`graph=1`) arrives. The phone has no event stream and polls the `graph` RPC with
-the revision it holds, so an unchanged graph costs one small frame; a graph
-that does not fit one frame is refused with `graph_too_large`. A subject's
-analysis state is derived in the front end from its to-dos and the turn's
+a `graph_updated` task frame arrives (on the thread's `events` stream with
+`graph=1`). The project view polls its own graph. The phone has no event stream and polls the `graph` RPC with
+the revision it holds, so an unchanged graph costs one small frame. Oversized
+snapshots use a bounded immutable transfer on the paired link. The phone
+assembles contiguous bytes for one owner, revision and data generation before
+publishing a picture. A subject's analysis state is derived in the front end from its to-dos and the turn's
 running state, never stored.
 
 Deleting a conversation removes the graph it owns; deleting a project removes

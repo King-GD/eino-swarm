@@ -22,7 +22,6 @@ const digestNameRunes = 80
 type graphDigestHandler struct {
 	adk.BaseChatModelAgentMiddleware
 	engine   *Engine
-	owner    string
 	threadID string
 	turnID   string
 	readOnly bool
@@ -55,8 +54,7 @@ func withoutGraphDigest(transcript []adk.Message) []adk.Message {
 
 func (e *Engine) graphDigestHandler(turn *store.Turn) *graphDigestHandler {
 	return &graphDigestHandler{
-		engine: e, owner: store.GraphOwnerID(turn.ProjectID, turn.ThreadID),
-		threadID: turn.ThreadID, turnID: turn.ID, readOnly: turn.GraphReadOnly,
+		engine: e, threadID: turn.ThreadID, turnID: turn.ID, readOnly: turn.GraphReadOnly,
 	}
 }
 
@@ -68,7 +66,7 @@ func (h *graphDigestHandler) BeforeModelRewriteState(ctx context.Context, state 
 	if h.readOnly || !h.engine.cfg.SwarmSnapshot().GraphAutoRecord {
 		turnID = ""
 	}
-	digest, err := h.engine.store.ReadGraphDigest(ctx, h.owner, h.threadID, turnID)
+	digest, err := h.engine.store.ReadGraphDigest(ctx, h.threadID, h.threadID, turnID)
 	if err != nil {
 		// A digest is a convenience; a storage hiccup must not fail the turn.
 		h.engine.log.Warn("graph digest unavailable", "turn", h.turnID, "err", err)

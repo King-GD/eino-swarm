@@ -187,6 +187,7 @@ func New(opts Options) (*Server, error) {
 
 		api.GET("/threads/:id/graph", s.getThreadGraph)
 		api.POST("/threads/:id/graph/extract", s.extractThreadGraph)
+		api.POST("/threads/:id/graph/merge", s.mergeTaskGraph)
 		api.GET("/graph/kinds", s.getGraphKinds)
 		api.GET("/threads/:id/events", s.streamEvents)
 		api.GET("/threads/:id/log", s.listLog)

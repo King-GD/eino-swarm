@@ -32,7 +32,7 @@ func newGraphFixture(t *testing.T, inProject bool) *graphFixture {
 		f.project = p.ID
 	}
 	f.thread, f.turn = f.newTurn()
-	f.owner = GraphOwnerID(f.project, f.thread.ID)
+	f.owner = f.thread.ID
 	return f
 }
 
@@ -50,7 +50,7 @@ func (f *graphFixture) newTurn() (*Thread, *Turn) {
 }
 
 func (f *graphFixture) caller(th *Thread, turn *Turn, agent string) GraphCaller {
-	return GraphCaller{ThreadID: th.ID, TurnID: turn.ID, AgentID: agent, ProjectID: f.project}
+	return GraphCaller{ThreadID: th.ID, TurnID: turn.ID, AgentID: agent}
 }
 
 // event stores one durable event the graph can cite.
@@ -248,9 +248,13 @@ func TestConfirmedNeedsEvidenceAndEvidenceMustBeARealEventOfTheScope(t *testing.
 	if err := f.applyErr(graph.Batch{Subjects: []graph.SubjectInput{ip("1.1.1.1")}, Evidence: []graph.Evidence{foreign}}); !errors.Is(err, graph.ErrInvalid) {
 		t.Errorf("foreign evidence: %v", err)
 	}
-	// A peer conversation of the same project is inside it.
+	// Project membership does not grant another task's event as evidence.
 	peer, peerTurn := f.newTurn()
-	good := f.event(peer, peerTurn, "peer observation")
+	peerEvidence := f.event(peer, peerTurn, "peer observation")
+	if err := f.applyErr(graph.Batch{Subjects: []graph.SubjectInput{ip("1.1.1.1")}, Evidence: []graph.Evidence{peerEvidence}}); !errors.Is(err, graph.ErrInvalid) {
+		t.Errorf("peer task evidence: %v", err)
+	}
+	good := f.event(f.thread, f.turn, "task observation")
 	first := f.apply(graph.Batch{Subjects: []graph.SubjectInput{{Kind: "ip", Attrs: map[string]any{"ip": "1.1.1.1"}, Status: graph.StatusConfirmed}}, Evidence: []graph.Evidence{good}})
 	web := f.apply(graph.Batch{
 		Subjects: []graph.SubjectInput{{Ref: "web", Kind: "ip", Attrs: map[string]any{"ip": "1.1.1.2"}}},
@@ -684,8 +688,9 @@ func TestPlanningCancelledTurnsAndMovedConversationsCannotWrite(t *testing.T) {
 	if err := f.s.DB().Model(&Thread{}).Where("id = ?", f.thread.ID).Update("project_id", "").Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := f.applyErr(graph.Batch{Subjects: []graph.SubjectInput{ip("1.1.1.1")}}); !strings.Contains(err.Error(), "moved") {
-		t.Errorf("moved conversation: %v", err)
+	f.apply(graph.Batch{Subjects: []graph.SubjectInput{ip("1.1.1.1")}})
+	if got := f.read(GraphQuery{All: true}); len(got.Subjects) != 1 || got.OwnerID != f.thread.ID {
+		t.Fatalf("project move redirected a task write: %+v", got)
 	}
 }
 
@@ -711,6 +716,9 @@ func TestDeletedOwnerKeepsNoRowsAndRefusesLateWrites(t *testing.T) {
 func TestDeletingAProjectRemovesItsGraph(t *testing.T) {
 	f := newGraphFixture(t, true)
 	f.apply(graph.Batch{Subjects: []graph.SubjectInput{ip("1.1.1.1")}, Todos: []graph.TodoInput{{Title: "x"}}})
+	if _, err := f.s.MergeTaskGraph(t.Context(), f.thread.ID, f.project); err != nil {
+		t.Fatal(err)
+	}
 	if err := f.s.DeleteProject(f.project); err != nil {
 		t.Fatal(err)
 	}

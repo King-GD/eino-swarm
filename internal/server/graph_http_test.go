@@ -47,7 +47,7 @@ func (h *harness) writeGraph(thread, project string, batch graph.Batch) graph.Re
 		h.t.Fatal(err)
 	}
 	res, _, err := h.app.Store.ApplyGraph(context.Background(),
-		store.GraphCaller{ThreadID: thread, TurnID: turn.ID, AgentID: "manager", ProjectID: project}, batch)
+		store.GraphCaller{ThreadID: thread, TurnID: turn.ID, AgentID: "manager"}, batch)
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func (h *harness) writeGraph(thread, project string, batch graph.Batch) graph.Re
 }
 
 // The panel reads the graph over HTTP. A credential is named and never sent,
-// and a project graph is the same data under the project's owner.
+// including on filtered and by-id reads.
 func TestGraphRoutesServeTheGraphWithoutCredentials(t *testing.T) {
 	h := newHarness(t)
 	thread := h.newThread()
@@ -101,7 +101,7 @@ func TestGraphRoutesServeTheGraphWithoutCredentials(t *testing.T) {
 	}
 }
 
-func TestProjectGraphRouteReadsTheSharedGraph(t *testing.T) {
+func TestProjectMembershipDoesNotShareTaskGraphWrites(t *testing.T) {
 	h := newHarness(t)
 	p := &store.Project{Name: "shared"}
 	if err := h.app.Store.CreateProject(p); err != nil {
@@ -113,14 +113,31 @@ func TestProjectGraphRouteReadsTheSharedGraph(t *testing.T) {
 	}
 	h.writeGraph(th.ID, p.ID, graph.Batch{Subjects: []graph.SubjectInput{{Kind: "ip", Attrs: map[string]any{"ip": "203.0.113.10"}}}})
 	got := h.json(http.MethodGet, "/api/projects/"+p.ID+"/graph", nil, http.StatusOK)
-	if rows, _ := got["subjects"].([]any); len(rows) != 1 {
+	if rows, _ := got["subjects"].([]any); len(rows) != 0 {
 		t.Fatalf("project graph=%v", got)
 	}
-	// The member conversation reads the same graph under its project.
 	got = h.json(http.MethodGet, "/api/threads/"+th.ID+"/graph", nil, http.StatusOK)
-	if rows, _ := got["subjects"].([]any); len(rows) != 1 {
+	if rows, _ := got["subjects"].([]any); len(rows) != 1 || got["owner_id"] != th.ID {
 		t.Fatalf("member read=%v", got)
 	}
+	mergePath := "/api/threads/" + th.ID + "/graph/merge"
+	h.json(http.MethodPost, mergePath, map[string]string{}, http.StatusBadRequest)
+	h.json(http.MethodPost, mergePath, map[string]string{"project_id": "pj_previous"}, http.StatusConflict)
+	target := map[string]string{"project_id": p.ID}
+	merged := h.json(http.MethodPost, mergePath, target, http.StatusOK)
+	if merged["owner_id"] != p.ID || merged["changed"] != true || merged["revision"] != float64(1) {
+		t.Fatalf("merge receipt: %+v", merged)
+	}
+	if err := h.app.Config.Update(func(c *config.Config) error {
+		c.Swarm.Graph = false
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if refused := h.json(http.MethodPost, mergePath, target, http.StatusConflict); refused["code"] != "graph_disabled" {
+		t.Fatalf("graph disabled: %+v", refused)
+	}
+
 }
 
 // graph_updated is its own frame: it carries the revision, never a chat cursor,
@@ -175,23 +192,14 @@ func TestGraphUpdatedFrameFollowsEachCommit(t *testing.T) {
 	}
 }
 
-func TestGraphUpdatedFrameFollowsOwnerAtEqualAndLowerRevisions(t *testing.T) {
+func TestGraphStreamStaysWithTheTaskThroughProjectMoves(t *testing.T) {
 	h := newHarness(t)
 	thread := h.newThread()
-	h.writeGraph(thread, "", graph.Batch{Todos: []graph.TodoInput{{Title: "conversation task"}}})
-	shared := &store.Project{Name: "Shared work"}
-	empty := &store.Project{Name: "Empty work"}
-	for _, project := range []*store.Project{shared, empty} {
-		if err := h.app.Store.CreateProject(project); err != nil {
-			t.Fatal(err)
-		}
-	}
-	member := &store.Thread{Title: "Shared work member", ProjectID: shared.ID}
-	if err := h.app.Store.CreateThread(member); err != nil {
+	h.writeGraph(thread, "", graph.Batch{Todos: []graph.TodoInput{{Title: "Task finding"}}})
+	project := &store.Project{Name: "Destination"}
+	if err := h.app.Store.CreateProject(project); err != nil {
 		t.Fatal(err)
 	}
-	h.writeGraph(member.ID, shared.ID, graph.Batch{Todos: []graph.TodoInput{{Title: "shared task"}}})
-
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	path := "/api/threads/" + thread
@@ -205,56 +213,30 @@ func TestGraphUpdatedFrameFollowsOwnerAtEqualAndLowerRevisions(t *testing.T) {
 	}
 	defer resp.Body.Close()
 	scanner := bufio.NewScanner(resp.Body)
-	type graphFrame struct {
-		ThreadID string `json:"thread_id"`
-		OwnerID  string `json:"owner_id"`
-		Revision int64  `json:"revision"`
-		Preview  bool   `json:"preview"`
-	}
-	next := func() graphFrame {
+	check := func(revision int64) {
 		t.Helper()
 		for {
 			frame := nextPanelFrame(t, scanner)
 			if frame.kind != "graph_updated" {
 				continue
 			}
-			var data graphFrame
-			if err := json.Unmarshal([]byte(frame.data), &data); err != nil || frame.id != "" {
-				t.Fatalf("invalid graph frame %+v: %v", frame, err)
+			var data struct {
+				ThreadID string `json:"thread_id"`
+				OwnerID  string `json:"owner_id"`
+				Revision int64  `json:"revision"`
 			}
-			return data
+			if err := json.Unmarshal([]byte(frame.data), &data); err != nil || frame.id != "" ||
+				data.ThreadID != thread || data.OwnerID != thread || data.Revision != revision {
+				t.Fatalf("graph frame after project membership change: %+v, %v", frame, err)
+			}
+			return
 		}
 	}
-	initial := next()
-	for _, step := range []struct {
-		owner    string
-		revision int64
-		todos    int
-	}{{shared.ID, 1, 1}, {empty.ID, 0, 0}, {"", 1, 1}} {
-		h.json(http.MethodPatch, path, map[string]any{"project_id": step.owner}, http.StatusOK)
-		owner := step.owner
-		if owner == "" {
-			owner = thread
-		}
-		// No graph write occurred. The already open stream must invalidate
-		// even when both graphs have the same revision or the new one is empty.
-		if got, want := next(), (graphFrame{ThreadID: thread, OwnerID: owner, Revision: step.revision}); got != want {
-			t.Fatalf("after moving to %q: graph frame %+v, want %+v", owner, got, want)
-		}
-		res := h.do(http.MethodGet, path+"/graph", nil)
-		var view store.GraphView
-		err := json.NewDecoder(res.Body).Decode(&view)
-		res.Body.Close()
-		if err != nil || res.StatusCode != http.StatusOK || view.OwnerID != owner || view.Revision != step.revision || len(view.Todos) != step.todos {
-			t.Fatalf("after moving to %q: graph response %d %+v, err=%v", owner, res.StatusCode, view, err)
-		}
-		if owner == shared.ID && view.Todos[0].Title != "shared task" {
-			t.Fatalf("same revision returned the old owner's work: %+v", view.Todos[0])
-		}
-	}
-	if want := (graphFrame{ThreadID: thread, OwnerID: thread, Revision: 1}); initial != want {
-		t.Fatalf("initial graph frame %+v, want %+v", initial, want)
-	}
+	check(1)
+	h.json(http.MethodPatch, path, map[string]any{"project_id": project.ID}, http.StatusOK)
+	h.json(http.MethodPost, path+"/graph/merge", map[string]string{"project_id": project.ID}, http.StatusOK)
+	h.writeGraph(thread, project.ID, graph.Batch{Todos: []graph.TodoInput{{Title: "More task work"}}})
+	check(2)
 }
 
 // Trace is the one-id troubleshooting path: a turn that had the graph tools
@@ -318,32 +300,24 @@ func TestExtractGraphStartsACatchUpTurnAndRefusesWhenOff(t *testing.T) {
 	}
 }
 
-func TestExtractGraphCannotClearAnOwnerTheUserDidNotConfirm(t *testing.T) {
+func TestProjectMemberReplaysOnlyIntoItsTaskGraph(t *testing.T) {
 	h := newHarness(t)
 	thread := h.newThread()
-	h.writeGraph(thread, "", graph.Batch{Todos: []graph.TodoInput{{Title: "Old scope"}}})
 	project := &store.Project{Name: "Destination"}
 	if err := h.app.Store.CreateProject(project); err != nil {
 		t.Fatal(err)
 	}
-	member := &store.Thread{Title: "Project member", ProjectID: project.ID}
-	if err := h.app.Store.CreateThread(member); err != nil {
-		t.Fatal(err)
-	}
-	h.writeGraph(member.ID, project.ID, graph.Batch{Todos: []graph.TodoInput{{Title: "Keep this project work"}}})
 	path := "/api/threads/" + thread
-	confirmed := h.json(http.MethodGet, path+"/graph", nil, http.StatusOK)["owner_id"].(string)
 	h.json(http.MethodPatch, path, map[string]any{"project_id": project.ID}, http.StatusOK)
-	refused := h.json(http.MethodPost, path+"/graph/extract?clear=1&owner_id="+confirmed, nil, http.StatusConflict)
-	if refused["code"] != "graph_conflict" {
-		t.Fatalf("stale confirmation must return a graph conflict: %+v", refused)
-	}
-	turns, err := h.app.Store.ListTurns(thread)
-	if err != nil || len(turns) != 1 || turns[0].GraphReplay {
-		t.Fatalf("stale confirmation started a replay: %+v, err=%v", turns, err)
-	}
-	view := h.json(http.MethodGet, path+"/graph", nil, http.StatusOK)
-	if view["owner_id"] != project.ID || view["revision"] != float64(1) || len(view["todos"].([]any)) != 1 {
-		t.Fatalf("stale confirmation changed the project graph: %+v", view)
+	h.writeGraph(thread, project.ID, graph.Batch{Todos: []graph.TodoInput{{Title: "Keep this project work"}}})
+	h.json(http.MethodPost, path+"/graph/merge", map[string]string{"project_id": project.ID}, http.StatusOK)
+	h.json(http.MethodPost, path+"/graph/extract?clear=1&owner_id="+project.ID, nil, http.StatusConflict)
+	h.json(http.MethodPost, path+"/graph/extract?clear=1&owner_id="+thread, nil, http.StatusAccepted)
+	h.waitTurnDone(thread)
+	task := h.json(http.MethodGet, path+"/graph", nil, http.StatusOK)
+	shared := h.json(http.MethodGet, "/api/projects/"+project.ID+"/graph", nil, http.StatusOK)
+	if task["owner_id"] != thread || task["revision"] != float64(2) || len(task["todos"].([]any)) != 0 ||
+		shared["revision"] != float64(1) || len(shared["todos"].([]any)) != 1 {
+		t.Fatalf("replay cleared the wrong graph: task=%+v project=%+v", task, shared)
 	}
 }

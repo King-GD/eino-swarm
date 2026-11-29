@@ -7,7 +7,7 @@ import { useGraph } from "@/store/graph"
 import { GraphPanel } from "./graph-panel"
 import type { ViewNode } from "./graph-view"
 
-vi.mock("@/lib/graph/api", () => ({ graphAPI: { thread: vi.fn(), project: vi.fn() } }))
+vi.mock("@/lib/graph/api", () => ({ graphAPI: { thread: vi.fn(), project: vi.fn(), merge: vi.fn() } }))
 
 // force-graph needs a real canvas; the drawing is covered by graph-canvas tests
 // and the browser flow by Playwright. This stand-in records what the panel asks it to draw.
@@ -142,43 +142,54 @@ describe("the work-record panel", () => {
     expect(screen.queryByRole("button", { name: "Replay into the graph" })).toBeNull()
   })
 
-  it("asks before clearing a shared project graph, and skips the question when the graph is empty", async () => {
+  it("opens the task graph, merges only into its assigned project, and switches scope explicitly", async () => {
     const onExtract = vi.fn(async () => true)
-    vi.mocked(graphAPI.thread).mockResolvedValue({ ...view, owner_id: "pj" })
-    const { rerender } = render(<GraphPanel threadId="th" onExtract={onExtract} />)
-    await screen.findByTestId("graph-stub")
-    fireEvent.click(screen.getByRole("button", { name: "Replay into the graph" }))
-    const ask = await screen.findByRole("dialog")
-    expect(within(ask).getByText(/other conversations/)).toBeInTheDocument()
-    fireEvent.click(within(ask).getByRole("button", { name: "Clear, then write" }))
-    expect(onExtract).toHaveBeenCalledWith("th", true, "pj")
-
-    vi.mocked(graphAPI.thread).mockResolvedValue({
-      owner_id: "th", revision: 0, total: 0, more: false, subjects: [], links: [], todos: [],
+    vi.mocked(graphAPI.project).mockReset().mockResolvedValue({
+      ...view, owner_id: "pj", todos: [{ ...view.todos[0], title: "Shared project finding" }],
     })
-    rerender(<GraphPanel threadId="empty" onExtract={onExtract} />)
-    await screen.findByText("0 subjects · 0 links")
+    vi.mocked(graphAPI.merge).mockReset().mockRejectedValueOnce(new Error("offline")).mockResolvedValue(undefined)
+    const { unmount } = render(<GraphPanel threadId="th" projectId="pj" onExtract={onExtract} />)
+    await screen.findByText("Check the repository")
+    expect(screen.getByRole("button", { name: "Current task" })).toHaveAttribute("aria-pressed", "true")
+    expect(graphAPI.project).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole("button", { name: "Merge into project" }))
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not merge the task graph")
+    fireEvent.click(screen.getByRole("button", { name: "Merge into project" }))
+    await screen.findByText("Task graph merged into the project.")
+    expect(graphAPI.merge).toHaveBeenLastCalledWith("th", "pj")
+    expect(screen.getByRole("button", { name: "Current task" })).toHaveAttribute("aria-pressed", "true")
+    expect(graphAPI.project).not.toHaveBeenCalled()
+    expect(screen.getByText("Check the repository")).toBeInTheDocument()
+
     fireEvent.click(screen.getByRole("button", { name: "Replay into the graph" }))
-    expect(onExtract).toHaveBeenLastCalledWith("empty", false)
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancel" }))
+    fireEvent.click(screen.getByRole("button", { name: "Project graph" }))
+    await screen.findByText("Shared project finding")
     expect(screen.queryByRole("dialog")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Replay into the graph" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Merge into project" })).toBeNull()
+    expect(onExtract).not.toHaveBeenCalled()
+
+    unmount()
+    render(<GraphPanel threadId="th" projectId="pj" />)
+    await screen.findByText("Check the repository")
+    expect(screen.getByRole("button", { name: "Current task" })).toHaveAttribute("aria-pressed", "true")
   })
 
-  it("dismisses an open replay confirmation when the graph switches to a different owner", async () => {
-    const onExtract = vi.fn(async () => true)
-    render(<GraphPanel threadId="th" onExtract={onExtract} />)
-    await screen.findByTestId("graph-stub")
-    fireEvent.click(screen.getByRole("button", { name: "Replay into the graph" }))
-    const previousDialog = await screen.findByRole("dialog")
-    expect(within(previousDialog).queryByText(/other conversations/)).toBeNull()
+  it("does not show a delayed project snapshot after returning to the task", async () => {
     let finishRead!: (value: GraphView) => void
-    vi.mocked(graphAPI.thread).mockReturnValueOnce(new Promise((resolve) => { finishRead = resolve }))
-    act(() => publishGraphEvent("th", { kind: "revision", ownerId: "project", revision: view.revision }))
-    expect(screen.queryByRole("dialog")).toBeNull()
-    expect(screen.getByRole("button", { name: "Replay into the graph" })).toBeDisabled()
-    await act(async () => finishRead({ ...view, owner_id: "project" }))
-    fireEvent.click(screen.getByRole("button", { name: "Replay into the graph" }))
-    expect(within(await screen.findByRole("dialog")).getByText(/other conversations/)).toBeInTheDocument()
-    expect(onExtract).not.toHaveBeenCalled()
+    vi.mocked(graphAPI.project).mockReturnValueOnce(new Promise((resolve) => { finishRead = resolve }))
+    render(<GraphPanel threadId="th" projectId="pj" />)
+    await screen.findByText("Check the repository")
+    fireEvent.click(screen.getByRole("button", { name: "Project graph" }))
+    expect(screen.queryByText("Check the repository")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Current task" }))
+    await screen.findByText("Check the repository")
+    await act(async () => finishRead({
+      ...view, owner_id: "pj", todos: [{ ...view.todos[0], title: "Obsolete project finding" }],
+    }))
+    expect(screen.queryByText("Obsolete project finding")).toBeNull()
   })
 
   it("leaves an explanation off the graph, keeps a subject linked only to one, and opens full screen", async () => {

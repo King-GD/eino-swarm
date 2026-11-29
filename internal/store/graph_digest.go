@@ -38,17 +38,16 @@ func (d GraphDigest) Empty() bool {
 	return d.Subjects == 0 && d.OpenTodoTotal == 0 && d.Unrecorded == 0
 }
 
-// ThreadGraphOwner is the owner of the conversation's graph as of now. Turns
-// freeze their own owner when they start; this is for readers outside a turn.
+// ThreadGraphOwner verifies that the requested task still exists.
 func (s *Store) ThreadGraphOwner(ctx context.Context, threadID string) (string, error) {
 	var th Thread
-	if err := s.db.WithContext(ctx).Select("id", "project_id").Take(&th, "id = ?", threadID).Error; err != nil {
+	if err := s.db.WithContext(ctx).Select("id").Take(&th, "id = ?", threadID).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return "", ErrNotFound
 		}
 		return "", err
 	}
-	return GraphOwnerID(th.ProjectID, th.ID), nil
+	return th.ID, nil
 }
 
 // ReadGraphDigest builds the per-request digest in one snapshot.

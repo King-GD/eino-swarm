@@ -18,21 +18,16 @@ var errOwnToolReceiptUnavailable = fmt.Errorf("%w: own tool receipt unavailable"
 // results instead.
 var ErrOwnToolReceiptUnavailable = errOwnToolReceiptUnavailable
 
-// graphEvidenceEvent checks that an event exists inside the owner's reach: its
-// own conversation, or any conversation of the owning project.
+// graphEvidenceEvent verifies the citation belongs to this task.
 func graphEvidenceEvent(tx *gorm.DB, caller GraphCaller, ev graph.Evidence) (turnID string, err error) {
 	var event Event
-	query := tx.Table("events").Select("events.turn_id", "events.work_record_payload").
-		Joins("JOIN threads ON threads.id = events.thread_id").
-		Where("events.thread_id = ? AND events.seq = ?", ev.ThreadID, ev.Seq)
-	if caller.ProjectID == "" {
-		query = query.Where("threads.id = ?", caller.ThreadID)
-	} else {
-		query = query.Where("threads.project_id = ?", caller.ProjectID)
+	missing := fmt.Errorf("%w: evidence event is missing or outside this graph's scope", graph.ErrInvalid)
+	if ev.ThreadID != caller.ThreadID {
+		return "", missing
 	}
-	if err := query.First(&event).Error; err != nil {
+	if err := tx.Select("turn_id", "work_record_payload").Take(&event, "thread_id = ? AND seq = ?", ev.ThreadID, ev.Seq).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return "", fmt.Errorf("%w: evidence event is missing or outside this graph's scope", graph.ErrInvalid)
+			return "", missing
 		}
 		return "", err
 	}

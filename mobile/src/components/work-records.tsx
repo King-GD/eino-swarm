@@ -7,7 +7,8 @@ import { Button } from "./ui/button"
 import { installAndroidBack } from "@/lib/android-back"
 import { getLocale, t } from "@/lib/i18n"
 import type { RemoteLink } from "@/lib/link"
-import { OpGraph } from "@/lib/rpc"
+import { OpGraphMerge } from "@/lib/rpc"
+import { readPhoneGraph } from "@/lib/remote-graph"
 
 const translate = (key: keyof typeof graphEn, vars?: Record<string, string | number>) => {
   let text: string = (getLocale() === "zh" ? graphZh : graphEn)[key]
@@ -24,22 +25,29 @@ export const phoneGraphText: GraphTranslate = Object.defineProperty(translate, "
 export const GRAPH_POLL_RUNNING_MS = 3000
 export const GRAPH_POLL_IDLE_MS = 10000
 
-type Load = { link: RemoteLink; view?: GraphView; error?: "graph.loadFailed" | "graph.tooLarge" }
+type ReadError = "graph.loadFailed" | "graph.legacyTransfer" | "graph.transferTooLarge"
+type Load = { link: RemoteLink; ownerId: string; view?: GraphView; error?: ReadError }
 
-export function PhoneWorkRecords({ link, threadId, generation, running, covered, onBack }: {
+export function PhoneWorkRecords({ link, threadId, projectId, generation, running, covered, onBack }: {
   link: RemoteLink
   threadId: string
+  projectId?: string
   generation: number
   running: boolean
   covered: boolean
   onBack: () => void
 }) {
+  const [showProject, setShowProject] = useState(false)
+  const [merging, setMerging] = useState(false)
+  const [mergeStatus, setMergeStatus] = useState<"graph.merged" | "graph.mergeFailed">()
+  const selectedProject = showProject ? projectId : undefined
+  const ownerId = selectedProject ?? threadId
   const [load, setLoad] = useState<Load>()
   const held = useRef(0)
   const heldOwner = useRef("")
   const inFlight = useRef<AbortController | undefined>(undefined)
-  const current = load?.link === link ? load : undefined
-  const fatal = current?.error === "graph.tooLarge"
+  const current = load?.link === link && load.ownerId === ownerId ? load : undefined
+  const fatal = current?.error === "graph.legacyTransfer" || current?.error === "graph.transferTooLarge"
 
   useEffect(() => {
     if (covered) return
@@ -50,31 +58,41 @@ export function PhoneWorkRecords({ link, threadId, generation, running, covered,
     if (inFlight.current) return
     const controller = new AbortController()
     inFlight.current = controller
+    const scope = { link, ownerId }
+    const failed = (error: ReadError) => setLoad((previous) => {
+      const view = previous?.link === link && previous.ownerId === ownerId ? previous.view : undefined
+      if (view && error === "graph.loadFailed") return previous
+      return { ...scope, view, error }
+    })
     try {
-      const reply = await link.rpc({
-        op: OpGraph, thread_id: threadId, since: held.current, graph_owner: heldOwner.current || undefined,
-      }, { signal: controller.signal, dropOnTimeout: false })
+      const source = selectedProject ? { project_id: selectedProject } : { thread_id: threadId }
+      const reply = await readPhoneGraph(link, source, generation, held.current, heldOwner.current || undefined, controller.signal)
       if (controller.signal.aborted) return
       const graph = reply.graph
-      if (reply.ok && reply.data_generation === generation && graph) {
+      if (reply.ok && reply.data_generation === generation && graph && (!graph.owner || graph.owner === ownerId)) {
         if (graph.owner) heldOwner.current = graph.owner
-        if (graph.unchanged) return
+        if (graph.unchanged) {
+          setLoad((previous) => previous?.view && previous.error ? { ...previous, error: undefined } : previous)
+          return
+        }
         held.current = graph.revision
-        setLoad({ link, view: {
-          owner_id: graph.owner || threadId, revision: graph.revision, subjects: graph.subjects ?? [], links: graph.links ?? [],
+        setLoad({ ...scope, view: {
+          owner_id: ownerId, revision: graph.revision, subjects: graph.subjects ?? [], links: graph.links ?? [],
           todos: graph.todos ?? [], total: graph.total ?? 0, more: Boolean(graph.more),
         } })
         return
       }
-      if (reply.code === "graph_too_large") { setLoad({ link, error: "graph.tooLarge" }); return }
-      // A failed poll keeps the picture the phone already holds.
-      setLoad((previous) => previous?.link === link && previous.view ? previous : { link, error: "graph.loadFailed" })
+      if (reply.code === "graph_too_large" || (reply.ok && graph && reply.data_generation === undefined)) {
+        failed("graph.legacyTransfer")
+      } else {
+        failed(reply.code === "graph_transfer_too_large" ? "graph.transferTooLarge" : "graph.loadFailed")
+      }
     } catch {
-      if (!controller.signal.aborted) setLoad((previous) => previous?.link === link && previous.view ? previous : { link, error: "graph.loadFailed" })
+      if (!controller.signal.aborted) failed("graph.loadFailed")
     } finally {
       if (inFlight.current === controller) inFlight.current = undefined
     }
-  }, [link, threadId, generation])
+  }, [link, threadId, generation, selectedProject, ownerId])
 
   useEffect(() => {
     held.current = 0
@@ -87,16 +105,30 @@ export function PhoneWorkRecords({ link, threadId, generation, running, covered,
   useEffect(() => {
     if (fatal || covered) return
     const tick = () => { if (document.visibilityState !== "hidden") void read() }
-    const timer = window.setInterval(tick, running ? GRAPH_POLL_RUNNING_MS : GRAPH_POLL_IDLE_MS)
+    const timer = window.setInterval(tick, running && !selectedProject ? GRAPH_POLL_RUNNING_MS : GRAPH_POLL_IDLE_MS)
     document.addEventListener("visibilitychange", tick)
     return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", tick) }
-  }, [read, running, fatal, covered])
+  }, [read, running, selectedProject, fatal, covered])
 
   const manualRefresh = () => {
     held.current = 0
     heldOwner.current = ""
-    setLoad((previous) => previous?.view ? previous : undefined)
+    setLoad((previous) => previous?.view ? { ...previous, error: undefined } : undefined)
     void read()
+  }
+
+  const merge = async () => {
+    if (!projectId || merging) return
+    setMerging(true)
+    setMergeStatus(undefined)
+    try {
+      const reply = await link.rpc({ op: OpGraphMerge, thread_id: threadId, project_id: projectId }, { dropOnTimeout: false })
+      setMergeStatus(reply.ok ? "graph.merged" : "graph.mergeFailed")
+    } catch {
+      setMergeStatus("graph.mergeFailed")
+    } finally {
+      setMerging(false)
+    }
   }
 
   return <main inert={covered} aria-hidden={covered} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
@@ -110,10 +142,22 @@ export function PhoneWorkRecords({ link, threadId, generation, running, covered,
         <RefreshCw className="size-4" aria-hidden />
       </Button>
     </header>
+    {projectId && <div className="flex flex-wrap items-center gap-1 px-3 pt-2">
+      <Button type="button" className="px-2 text-xs" variant={selectedProject ? "ghost" : "default"} aria-pressed={!selectedProject}
+        onClick={() => setShowProject(false)}>{phoneGraphText("graph.taskScope")}</Button>
+      <Button type="button" className="px-2 text-xs" variant={selectedProject ? "default" : "ghost"} aria-pressed={Boolean(selectedProject)}
+        onClick={() => setShowProject(true)}>{phoneGraphText("graph.projectScope")}</Button>
+      {!selectedProject && <Button type="button" variant="outline" className="ml-auto px-2 text-xs"
+        disabled={merging || !(current?.view?.total || current?.view?.todos.length)} onClick={() => void merge()}>
+        {phoneGraphText(merging ? "graph.merging" : "graph.merge")}
+      </Button>}
+    </div>}
+    {mergeStatus && <p className="px-3 pt-2 text-xs text-muted-foreground"
+      role={mergeStatus === "graph.mergeFailed" ? "alert" : "status"}>{phoneGraphText(mergeStatus)}</p>}
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       {!current ? <p role="status" className="p-3 text-sm text-muted-foreground">{phoneGraphText("graph.loading")}</p> : null}
       {current?.error ? <p role="alert" className="p-3 text-sm text-destructive">{phoneGraphText(current.error)}</p> : null}
-      {current?.view ? <GraphBoard key={threadId} view={current.view} running={running} t={phoneGraphText} /> : null}
+      {current?.view ? <GraphBoard key={ownerId} view={current.view} running={!selectedProject && running} t={phoneGraphText} /> : null}
     </div>
   </main>
 }

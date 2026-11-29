@@ -17,7 +17,7 @@ func (s *Store) ClearGraph(ctx context.Context, caller GraphCaller) error {
 		if err := graphOwnerCheck(tx, caller); err != nil {
 			return err
 		}
-		return clearGraph(tx, caller.OwnerID(), caller.ThreadID)
+		return clearGraph(tx, caller.ThreadID, caller.ThreadID)
 	})
 	if err != nil {
 		return fmt.Errorf("store: clear graph: %w", err)

@@ -377,7 +377,7 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 		if th.PlanMode {
 			return nil, errGraphReplayReadOnly
 		}
-		if in.ExtractClear && in.extractOwner != "" && in.extractOwner != store.GraphOwnerID(th.ProjectID, th.ID) {
+		if in.ExtractClear && in.extractOwner != "" && in.extractOwner != th.ID {
 			return nil, errGraphReplayOwnerChanged
 		}
 	}

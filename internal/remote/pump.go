@@ -77,6 +77,9 @@ type LinkPump struct {
 	panelMu       sync.Mutex
 	panelClosed   bool
 	panelTransfer *panelTransfer
+	graphMu       sync.Mutex
+	graphClosed   bool
+	graphTransfer *graphTransfer
 }
 
 func newLinkPump(eng *engine.Engine, cfg config.RemoteConfig, l *client.Link) *LinkPump {
@@ -101,6 +104,7 @@ func newLinkPump(eng *engine.Engine, cfg config.RemoteConfig, l *client.Link) *L
 func (p *LinkPump) Close() {
 	p.stopHostUpdateCheck()
 	p.stopTaskPanels()
+	p.stopGraphTransfer()
 	p.stopSelectionTranslation()
 	p.stopAudio()
 	p.stopCatalogRefresh()
@@ -145,6 +149,8 @@ func (p *LinkPump) Dispatch(msg []byte) {
 		p.reply(p.withHostUpdateMeta(HandleWith(p.eng, p.cfg, p.stage, req, p.path, p.sessionID)))
 	case OpHostUpdateCheck, OpHostUpdateStart, OpHostUpdateStatus:
 		p.dispatchHostUpdate(req)
+	case OpGraph, OpGraphCancel:
+		p.dispatchGraph(req)
 	case OpTaskPanels, OpTaskPanelRead, OpTaskPanelCancel, OpTaskPanelClose:
 		p.dispatchTaskPanels(req)
 	case OpWatch:

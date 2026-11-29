@@ -62,6 +62,8 @@ const (
 	OpInputImageChunk     = "input_image_chunk"
 	OpGeneratedImageChunk = "generated_image_chunk"
 	OpGraph               = "graph"
+	OpGraphCancel         = "graph_cancel"
+	OpGraphMerge          = "graph_merge"
 	OpTaskPanels          = "task_panels"
 	OpTaskPanelRead       = "task_panel_read"
 	OpTaskPanelCancel     = "task_panel_cancel"
@@ -122,9 +124,10 @@ type Request struct {
 	Continue *bool `json:"continue,omitempty"`
 	Since    int64 `json:"since,omitempty"`
 	// GraphOwner is the graph owner the phone cached with since. An unchanged
-	// reply requires both, so moving a conversation onto another graph with
-	// the same revision cannot keep the old picture.
-	GraphOwner string `json:"graph_owner,omitempty"`
+	// reply requires both because different scopes can have the same revision.
+	GraphOwner      string `json:"graph_owner,omitempty"`
+	GraphChunks     bool   `json:"graph_chunks,omitempty"`
+	GraphTransferID string `json:"graph_transfer_id,omitempty"`
 	// IncludeDetail opens a conversation in the watch ready reply. Older hosts
 	// ignore it; the phone can still request open separately.
 	IncludeDetail  bool  `json:"include_detail,omitempty"`

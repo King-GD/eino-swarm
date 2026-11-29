@@ -10,10 +10,18 @@ async function read(path: string, signal?: AbortSignal): Promise<GraphView> {
   return response.json() as Promise<GraphView>
 }
 
-/** The conversation's graph is its project's when it has one. */
 export const graphAPI = {
   thread: (threadId: string, signal?: AbortSignal) => read(`/api/threads/${encodeURIComponent(threadId)}/graph?preview=1`, signal),
   project: (projectId: string, signal?: AbortSignal) => read(`/api/projects/${encodeURIComponent(projectId)}/graph?preview=1`, signal),
+  merge: async (threadId: string, projectId: string): Promise<void> => {
+    const response = await fetch(`/api/threads/${encodeURIComponent(threadId)}/graph/merge`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ project_id: projectId }),
+    })
+    if (!response.ok) {
+      const body = (await response.json().catch(() => ({}))) as { error?: string; code?: string }
+      throw new ApiError(body.error || response.statusText, response.status, body.code)
+    }
+  },
   extract: async (threadId: string, clear = false, ownerId?: string): Promise<{ id: string }> => {
     const query = new URLSearchParams()
     if (clear) {

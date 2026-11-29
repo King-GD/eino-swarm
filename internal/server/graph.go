@@ -49,6 +49,22 @@ func (s *Server) extractThreadGraph(c *gin.Context) {
 	c.JSON(http.StatusAccepted, gin.H{"turn": turn})
 }
 
+func (s *Server) mergeTaskGraph(c *gin.Context) {
+	var input struct {
+		ProjectID string `json:"project_id" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		badRequest(c, "graph merge needs project_id")
+		return
+	}
+	result, err := s.engine.MergeTaskGraph(c.Request.Context(), c.Param("id"), input.ProjectID)
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, result)
+}
+
 func (s *Server) getThreadGraph(c *gin.Context) {
 	th, ok := s.thread(c)
 	if !ok {

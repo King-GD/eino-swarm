@@ -8,6 +8,7 @@ import (
 
 	"github.com/LubyRuffy/eino-swarm/internal/config"
 	"github.com/LubyRuffy/eino-swarm/internal/engine"
+	"github.com/LubyRuffy/eino-swarm/internal/graph"
 	"github.com/LubyRuffy/eino-swarm/internal/provider"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"github.com/LubyRuffy/eino-swarm/internal/tools"
@@ -83,6 +84,8 @@ func dispatch(eng *engine.Engine, cfg config.RemoteConfig, stage *Staging, req R
 		return fail(req.ID, path, sessionID, "not_found", "task not found")
 	case OpGraph:
 		return handleGraph(eng, req, path, sessionID)
+	case OpGraphMerge:
+		return handleGraphMerge(eng, req, path, sessionID)
 	case OpTaskPanels:
 		return handleTaskPanels(eng, req, path, sessionID)
 	case OpTaskPanelRead, OpTaskPanelCancel, OpTaskPanelClose:
@@ -283,6 +286,12 @@ func mapErr(id, path, sessionID string, err error) Response {
 		return fail(id, path, sessionID, "restoring", err.Error())
 	case errors.Is(err, engine.ErrBackupBusy):
 		return fail(id, path, sessionID, "backup_busy", err.Error())
+	case errors.Is(err, engine.ErrGraphDisabled):
+		return fail(id, path, sessionID, "graph_disabled", err.Error())
+	case errors.Is(err, graph.ErrConflict):
+		return fail(id, path, sessionID, "graph_conflict", err.Error())
+	case errors.Is(err, graph.ErrInvalid):
+		return fail(id, path, sessionID, "graph_invalid", err.Error())
 	case errors.Is(err, engine.ErrImageUnavailable):
 		return fail(id, path, sessionID, "image_generation_unavailable", err.Error())
 	case errors.Is(err, engine.ErrImagePrompt):

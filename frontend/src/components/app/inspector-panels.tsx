@@ -74,7 +74,7 @@ const registrations = [
           <GraphPanel
             key={JSON.stringify([threadId, project?.id, dataGeneration])}
             threadId={threadId}
-            projectId={threadId ? undefined : project?.id}
+            projectId={project?.id}
             running={latestTurn?.status === "running"}
             visible={visible}
           />

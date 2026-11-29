@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/LubyRuffy/eino-swarm/internal/config"
 	"github.com/LubyRuffy/eino-swarm/internal/graph"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"github.com/cloudwego/eino/schema"
@@ -385,6 +386,23 @@ func TestPanelReadsRefuseUnknownOwnersAndNeverReturnCredentials(t *testing.T) {
 	if rev, err := e.ThreadGraphRevision(ctx, thread.ID); err != nil || rev != 0 {
 		t.Fatalf("a graph nothing was written to has revision 0: %d, %v", rev, err)
 	}
+	member, err := e.CreateThread("Member", "", project.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := e.MergeTaskGraph(ctx, member.ID, project.ID); err != nil || got.OwnerID != project.ID || got.Changed {
+		t.Fatalf("empty task merge: %+v %v", got, err)
+	}
+	if err := e.cfg.Update(func(c *config.Config) error {
+		c.Swarm.Graph = false
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.MergeTaskGraph(ctx, member.ID, project.ID); !errors.Is(err, ErrGraphDisabled) {
+		t.Fatalf("graph-disabled merge: %v", err)
+	}
+
 }
 
 // Stored receipts survive the upgrade: the payload boundary is the marker or

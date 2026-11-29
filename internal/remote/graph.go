@@ -3,6 +3,7 @@ package remote
 import (
 	"context"
 	"encoding/json"
+	"strings"
 
 	"github.com/LubyRuffy/eino-swarm/internal/engine"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
@@ -20,53 +21,117 @@ type GraphReply struct {
 	Todos     []store.GraphTodo    `json:"todos,omitempty"`
 	Total     int                  `json:"total,omitempty"`
 	More      bool                 `json:"more,omitempty"`
+	Chunk     *GraphChunk          `json:"chunk,omitempty"`
 }
 
-// handleGraph answers OpGraph for a conversation or a project. Since carries
-// the revision the phone already has. A graph that does not fit one frame is
-// refused with graph_too_large rather than cut, so the phone never draws half
-// of one.
-func handleGraph(eng *engine.Engine, req Request, path, sessionID string) Response {
-	if (req.ThreadID == "") == (req.ProjectID == "") || req.Since < 0 {
-		return fail(req.ID, path, sessionID, "bad_request", "graph needs exactly one of thread_id and project_id")
+// GraphChunk carries a contiguous part of one immutable graph reply.
+type GraphChunk struct {
+	ID         string `json:"id"`
+	Size       int    `json:"size"`
+	Offset     int    `json:"offset"`
+	NextOffset int    `json:"next_offset"`
+	Data       string `json:"data"`
+}
+
+func handleGraphMerge(eng *engine.Engine, req Request, path, sessionID string) Response {
+	if req.ThreadID == "" || req.ProjectID == "" {
+		return fail(req.ID, path, sessionID, "bad_request", "graph_merge needs thread_id and project_id")
 	}
-	ctx := context.Background()
-	var owner string
-	var rev int64
-	var err error
-	if req.ThreadID != "" {
-		owner, err = eng.Store().ThreadGraphOwner(ctx, req.ThreadID)
-		if err == nil {
-			rev, err = eng.Store().GraphRevisionOf(ctx, owner)
-		}
-	} else {
-		if _, err = eng.GetProject(req.ProjectID); err == nil {
-			owner = req.ProjectID
-			rev, err = eng.Store().GraphRevisionOf(ctx, owner)
-		}
-	}
-	if err != nil {
+	if _, err := eng.MergeTaskGraph(context.Background(), req.ThreadID, req.ProjectID); err != nil {
 		return mapErr(req.ID, path, sessionID, err)
 	}
-	resp := okBase(req.ID, path, sessionID)
-	if req.Since > 0 && req.Since == rev && req.GraphOwner == owner {
-		resp.Graph = &GraphReply{Owner: owner, Revision: rev, Unchanged: true}
+	return okBase(req.ID, path, sessionID)
+}
+
+// handleGraph retains the original one-frame response for older phones.
+func handleGraph(eng *engine.Engine, req Request, path, sessionID string) Response {
+	resp := readPhoneGraph(eng, req, path, sessionID)
+	if !resp.OK {
 		return resp
 	}
-	q := store.GraphQuery{Limit: -1, All: true}
-	var view store.GraphView
-	if req.ThreadID != "" {
-		view, err = eng.ReadThreadGraph(ctx, req.ThreadID, q)
-	} else {
-		view, err = eng.ReadProjectGraph(ctx, req.ProjectID, q)
+	raw, err := json.Marshal(resp)
+	switch {
+	case err != nil:
+		return fail(req.ID, path, sessionID, "read_failed", "graph cannot be encoded")
+	case len(raw) > plaintextBudget():
+		return fail(req.ID, path, sessionID, "graph_too_large", "graph details exceed the legacy phone reply size")
+	default:
+		return resp
 	}
+}
+
+func readPhoneGraph(eng *engine.Engine, req Request, path, sessionID string) Response {
+	owner := req.ThreadID + req.ProjectID
+	if (req.ThreadID == "") == (req.ProjectID == "") || req.Since < 0 || req.Offset != 0 {
+		return fail(req.ID, path, sessionID, "bad_request", "graph needs exactly one scope and a valid starting revision")
+	}
+	if err := eng.RejectIfBackup(); err != nil {
+		return mapErr(req.ID, path, sessionID, err)
+	}
+	generation, err := eng.DataGeneration()
 	if err != nil {
 		return mapErr(req.ID, path, sessionID, err)
 	}
-	resp.Graph = &GraphReply{Owner: view.OwnerID, Revision: view.Revision, Subjects: view.Subjects, Links: view.Links,
-		Todos: view.Todos, Total: view.Total, More: view.More}
-	if raw, err := json.Marshal(resp); err != nil || len(raw) > plaintextBudget() {
-		return fail(req.ID, path, sessionID, "graph_too_large", "this graph does not fit one phone frame; open it on the desktop")
+	ctx := context.Background()
+	resp := okBase(req.ID, path, sessionID)
+	resp.DataGeneration = &generation
+	if req.Since > 0 && req.GraphOwner == owner {
+		if err := requireGraphScope(ctx, eng, req); err != nil {
+			return mapErr(req.ID, path, sessionID, err)
+		}
+		revision, err := eng.Store().GraphRevisionOf(ctx, owner)
+		if err != nil {
+			return mapErr(req.ID, path, sessionID, err)
+		}
+		if req.Since == revision {
+			resp.Graph = &GraphReply{Owner: owner, Revision: revision, Unchanged: true}
+		}
+	}
+	if resp.Graph == nil {
+		query := store.GraphQuery{Limit: -1, All: true}
+		var view store.GraphView
+		if req.ThreadID != "" {
+			view, err = eng.ReadThreadGraph(ctx, req.ThreadID, query)
+		} else {
+			view, err = eng.ReadProjectGraph(ctx, req.ProjectID, query)
+		}
+		if err != nil {
+			return mapErr(req.ID, path, sessionID, err)
+		}
+		resp.Graph = &GraphReply{Owner: view.OwnerID, Revision: view.Revision, Subjects: view.Subjects,
+			Links: view.Links, Todos: view.Todos, Total: view.Total, More: view.More}
+	}
+	if err := checkGraphGeneration(eng, generation); err != nil {
+		return mapErr(req.ID, path, sessionID, err)
 	}
 	return resp
+}
+
+func requireGraphScope(ctx context.Context, eng *engine.Engine, req Request) error {
+	if req.ThreadID != "" {
+		_, err := eng.Store().ThreadGraphOwner(ctx, req.ThreadID)
+		return err
+	}
+	_, err := eng.GetProject(req.ProjectID)
+	return err
+}
+
+func checkGraphGeneration(eng *engine.Engine, expected int64) error {
+	if err := eng.RejectIfBackup(); err != nil {
+		return err
+	}
+	generation, err := eng.DataGeneration()
+	if err == nil && generation != expected {
+		return engine.ErrBackupBusy
+	}
+	return err
+}
+
+func (p *LinkPump) dispatchGraph(req Request) {
+	req.Op = strings.TrimSpace(req.Op)
+	if req.Op == OpGraph && !req.GraphChunks && req.GraphTransferID == "" {
+		p.reply(HandleWith(p.eng, p.cfg, p.stage, req, p.path, p.sessionID))
+		return
+	}
+	p.reply(p.graphTransferReply(req))
 }

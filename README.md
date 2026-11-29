@@ -7,8 +7,9 @@ back — while you watch every agent, every tool call and every file it produced
 One Go binary. The native window, the browser and the terminal are clients of the
 same engine, so uploads, downloads and the live event stream have one implementation.
 
-While agents work, the **Work records** panel shows what the work is about as a
-graph, with an ordered to-do list below it. See [Work graph](docs/GRAPH.md).
+While agents work, **Work records** shows the current task's graph and ordered
+to-dos. A project task can merge its findings into the project graph. See
+[Work graph](docs/GRAPH.md).
 Paste an image to send it with your message to the conversation model.
 With an authorized gateway image model, ask chat to draw or type `/image`
 followed by a description. Open or save the finished image from the conversation.

@@ -1518,21 +1518,33 @@ channel and add no unauthenticated HTTP or cross-origin surface.
 Conversation detail includes `project_id` for a project conversation.
 
 `graph` reads the work graph ([Work graph](GRAPH.md)) of a conversation or a
-project: send exactly one of `thread_id` and `project_id`, otherwise
+project. A request with `thread_id` always reads that task’s own graph. Send exactly
+one of `thread_id` and `project_id`, otherwise
 `bad_request`; an unknown ID is `not_found`. `since` is the revision the phone
 already holds and `graph_owner` is the owner of that picture. The reply is
 only `graph: {owner, revision, unchanged: true}` when both still match the
-current graph, so moving a conversation onto another graph with the same
-revision cannot keep the old picture. A request that omits `graph_owner`
-always receives the current picture. Otherwise `graph` is
-`{owner, revision, subjects, links, todos, total, more}` with
-the same rows as the HTTP snapshot below, at most 2000 per list; `total` and
-`more` describe the subjects. `owner` is the project or conversation that
-owns the graph the phone should send back next time. Credential attribute values are never sent, only
-their names in each subject's `credentials`. A graph that does not fit one
-reply frame is refused with `graph_too_large` instead of being cut, so the
-phone never draws half of one. `meta` carries `graph_available` while
-`swarm.graph` is on; the phone shows the Work records entry only then.
+current graph, including when a caller switches between two scopes with the same revision. A request that omits `graph_owner`
+always receives the current picture. Successful replies carry `data_generation`.
+An ordinary snapshot is `graph: {owner, revision, subjects, links, todos,
+total, more}` with the same rows as the HTTP snapshot below. Credential values
+are withheld. The phone includes `graph_chunks: true` on the initial request.
+When the encoded snapshot exceeds the sealed frame's byte budget, the host
+returns `graph: {owner, revision, chunk: {id, size, offset, next_offset, data}}`,
+where `data` is base64 and the offsets refer to the UTF-8 snapshot JSON. Each
+continuation repeats the scope and supplies `graph_transfer_id` and `offset`.
+The link retains one immutable snapshot, up to 64 MiB, until the last chunk,
+a new read, a matching `graph_cancel`, or link closure. The phone validates
+owner, revision, data generation and contiguous offsets before drawing.
+If the whole snapshot exceeds 64 MiB, the host returns
+`graph_transfer_too_large`. An older one-frame request can still receive
+`graph_too_large`. `meta` carries `graph_available` while `swarm.graph` is on.
+
+`graph_merge` copies the committed graph of `thread_id` into `project_id`.
+Both IDs are required. The project must be the task's current project. A
+successful request returns the normal OK envelope, including when that task
+revision was already merged. Graph errors use `graph_conflict`,
+`graph_invalid` or `graph_disabled`; restore and backup admission use the
+usual mutation rules.
 
 `catalog` additionally returns `memory_available`; older PCs omit it, so the
 mobile editor requests an upgrade rather than assuming an editable default.
@@ -1839,10 +1851,8 @@ to preserve the current description.
 ### `GET /api/threads/:id/graph` · `GET /api/projects/:id/graph`
 
 Read-only view of the work graph ([Work graph](GRAPH.md)): subjects, links and an
-ordered to-do list. A conversation reads the graph of its owner, which is its
-project when it is in one and otherwise the conversation itself. The project
-route reads the project's graph directly, so both give the same answer for a
-project conversation. An unknown conversation is `404` with
+ordered to-do list. A thread reads the task graph it owns. A project reads
+its independent project graph. An unknown conversation is `404` with
 `code: "thread_not_found"`, an unknown project `404`.
 
 Query parameters, all optional:
@@ -1892,10 +1902,9 @@ subjects and to-dos. Attributes the catalog marks `secret` are left out of
 conversation's completed rounds in order. Each round is the stored request and
 response; the model may only record what that round already established, and
 the original work is not run again. `clear=1` deletes that conversation's
-working graph (the project's graph when the conversation is in a project)
-before the walk and only after admission. The desktop sends the confirmed graph
-`owner_id` with `clear=1`. If the conversation now belongs to another graph,
-the server returns `409` `graph_conflict`. A busy conversation returns `409`
+task graph before the walk and only after admission. The desktop sends the
+confirmed `owner_id` with `clear=1`. A different owner returns `409`
+`graph_conflict`. A busy conversation returns `409`
 `busy`, even if it is waiting for a human answer. A planning conversation
 returns `400` `graph_invalid` because its graph is read-only. A refusal preserves the
 graph. The clear commits a
@@ -1904,8 +1913,14 @@ refetches the empty one. Without `clear`, the route writes no graph rows
 itself. The reply is `202` with the new `turn`. Work records switched off is
 `409` `graph_disabled`. An unknown conversation is `404`.
 
-No other HTTP route writes the graph: the model's `update_graph` and `read_graph`
-tools do. The shared error map returns `400` with `code: "graph_invalid"` for a
+`POST /api/threads/:id/graph/merge` takes `{"project_id":"pj_…"}` and
+atomically merges the task's committed graph into that project. It returns
+`200` with `{owner_id, revision, changed}` for the project graph. `changed` is
+false for an empty task graph or a retry of the same task revision. A stale
+destination returns `409` `graph_conflict`. Work records switched off returns
+`409` `graph_disabled`. Merge leaves the task graph intact.
+
+The shared error map returns `400` with `code: "graph_invalid"` for a
 refused graph request and `409` with `code: "graph_conflict"` for a stale
 version or a replayed tool call with a different body. A refusal inside a turn
 reaches the model as a tool result it can repair, not as a turn failure.
@@ -1920,10 +1935,9 @@ phone and the `update_graph` tool definition share.
 ### `graph_updated` frame
 
 `GET /api/threads/:id/events?graph=1` also delivers named `graph_updated` frames
-with `{"thread_id":"th_…","owner_id":"pj_…","revision":7}`. One follows the
-replay before `ready`, and another follows a change of owner or revision
-(sampled roughly every 200 ms, so intermediate revisions may be skipped).
-A new owner can have the same or a lower revision. The frame has no SSE `id:` and
+with `{"thread_id":"th_…","owner_id":"th_…","revision":7}` for the task graph.
+One follows the replay before `ready`, and another follows a revision change
+(sampled roughly every 200 ms, so intermediate revisions may be skipped). The frame has no SSE `id:` and
 never enters the replay cursor. It carries no rows: refetch
 `GET /api/threads/:id/graph?preview=1`. The same-revision frame with `preview:true`
 requests a fresh desktop picture when a temporary frame appears or clears.

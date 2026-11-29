@@ -23,9 +23,6 @@ type GraphCaller struct {
 	TurnID     string
 	AgentID    string
 	Generation int
-	// ProjectID is the turn's frozen project, empty for a standalone
-	// conversation. It decides the owner.
-	ProjectID string
 	// CurrentToolCallID and ToolReceiptScope locate this agent's own calls for
 	// own_tool_call_ids evidence.
 	CurrentToolCallID string
@@ -35,9 +32,6 @@ type GraphCaller struct {
 	ReceiptKey  string
 	ReceiptHash string
 }
-
-// OwnerID is the project when there is one, else the conversation.
-func (c GraphCaller) OwnerID() string { return GraphOwnerID(c.ProjectID, c.ThreadID) }
 
 // HashGraphBatch binds a tool-call receipt to the exact body of the batch.
 func HashGraphBatch(batch graph.Batch) (string, error) {
@@ -132,7 +126,7 @@ func applyGraph(tx *gorm.DB, cat *graph.Catalog, caller GraphCaller, batch graph
 	if err != nil {
 		return graph.Result{}, false, err
 	}
-	w := &graphWriter{tx: tx, cat: cat, caller: caller, evidence: evidence, now: time.Now().UTC(),
+	w := &graphWriter{tx: tx, cat: cat, ownerID: caller.ThreadID, caller: caller, evidence: evidence, now: time.Now().UTC(),
 		subjectRefs: map[string]string{}, todoRefs: map[string]string{}}
 	if err := w.apply(batch); err != nil {
 		return graph.Result{}, false, err
@@ -144,18 +138,17 @@ func applyGraph(tx *gorm.DB, cat *graph.Catalog, caller GraphCaller, batch graph
 	return result, false, nil
 }
 
-// graphOwnerCheck refuses a write whose conversation or turn is gone, belongs
-// to another owner than the one frozen at turn start, or is planning.
+// graphOwnerCheck requires a live task and its own non-planning, non-cancelled turn.
 func graphOwnerCheck(tx *gorm.DB, caller GraphCaller) error {
 	var thread Thread
-	if err := tx.Select("id", "project_id", "plan_mode").Take(&thread, "id = ?", caller.ThreadID).Error; err != nil {
+	if err := tx.Select("id", "plan_mode").Take(&thread, "id = ?", caller.ThreadID).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return fmt.Errorf("%w: the conversation no longer exists", graph.ErrInvalid)
 		}
 		return err
 	}
 	var turn Turn
-	if err := tx.Select("id", "project_id", "thread_id", "status", "work_ledger_read_only").
+	if err := tx.Select("id", "thread_id", "status", "work_ledger_read_only").
 		Take(&turn, "id = ?", caller.TurnID).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return fmt.Errorf("%w: the turn no longer exists", graph.ErrInvalid)
@@ -164,9 +157,6 @@ func graphOwnerCheck(tx *gorm.DB, caller GraphCaller) error {
 	}
 	if turn.ThreadID != thread.ID || turn.Status == TurnCancelled {
 		return fmt.Errorf("%w: the turn has another owner or was cancelled", graph.ErrInvalid)
-	}
-	if turn.ProjectID != caller.ProjectID || thread.ProjectID != caller.ProjectID {
-		return fmt.Errorf("%w: the conversation moved to another project during this turn", graph.ErrInvalid)
 	}
 	if thread.PlanMode || turn.GraphReadOnly {
 		return fmt.Errorf("%w: planning can read the graph but cannot write it", graph.ErrInvalid)
@@ -183,7 +173,10 @@ func replayGraphReceipt(tx *gorm.DB, caller GraphCaller) (graph.Result, bool, er
 	if err != nil {
 		return graph.Result{}, false, err
 	}
-	if row.OwnerID != caller.OwnerID() || row.RequestHash != caller.ReceiptHash {
+	if row.OwnerID != caller.ThreadID {
+		return graph.Result{}, false, fmt.Errorf("%w: this tool call was already recorded in another graph", graph.ErrConflict)
+	}
+	if row.RequestHash != caller.ReceiptHash {
 		return graph.Result{}, false, fmt.Errorf("%w: this tool call id was already used with a different body", graph.ErrConflict)
 	}
 	var frozen graph.Result
@@ -196,6 +189,7 @@ func replayGraphReceipt(tx *gorm.DB, caller GraphCaller) (graph.Result, bool, er
 type graphWriter struct {
 	tx       *gorm.DB
 	cat      *graph.Catalog
+	ownerID  string
 	caller   GraphCaller
 	evidence []graph.Evidence
 	now      time.Time
@@ -214,7 +208,7 @@ type graphWriter struct {
 	todoIdx   map[string]int // result index by todo id
 }
 
-func (w *graphWriter) owner() string { return w.caller.OwnerID() }
+func (w *graphWriter) owner() string { return w.ownerID }
 
 func (w *graphWriter) apply(batch graph.Batch) error {
 	for i, in := range batch.Subjects {
@@ -296,9 +290,8 @@ func (w *graphWriter) commit(result *graph.Result) error {
 	if err := w.savePositions(result); err != nil {
 		return err
 	}
-	var last int64
-	if err := w.tx.Model(&GraphRevision{}).Where("owner_id = ?", w.owner()).
-		Select("COALESCE(MAX(revision), 0)").Scan(&last).Error; err != nil {
+	last, err := graphRevision(w.tx, w.owner())
+	if err != nil {
 		return err
 	}
 	result.Revision = last + 1
@@ -611,11 +604,15 @@ func (w *graphWriter) link(in graph.LinkInput) (graph.LinkResult, error) {
 	if err != nil {
 		return graph.LinkResult{}, err
 	}
+	return w.writeLink(from, to, rel, attrs)
+}
+
+func (w *graphWriter) writeLink(from, to, rel string, attrs map[string]any) (graph.LinkResult, error) {
 	if from == to {
 		return graph.LinkResult{}, fmt.Errorf("%w: a link needs two different subjects", graph.ErrInvalid)
 	}
 	var row GraphLink
-	err = w.tx.Take(&row, "owner_id = ? AND from_id = ? AND to_id = ? AND rel = ?", w.owner(), from, to, rel).Error
+	err := w.tx.Take(&row, "owner_id = ? AND from_id = ? AND to_id = ? AND rel = ?", w.owner(), from, to, rel).Error
 	if err == nil {
 		merged := map[string]any{}
 		for k, v := range row.Attrs {

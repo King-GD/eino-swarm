@@ -359,7 +359,8 @@ export function ThreadScreen({
 
   if (workOpen && fileLink && workRecordsGeneration !== undefined) {
     return <>
-      <PhoneWorkRecords key={workOwner} link={fileLink} threadId={detail.id} generation={workRecordsGeneration} running={running}
+      <PhoneWorkRecords key={JSON.stringify([workOwner, detail.project_id])} link={fileLink} threadId={detail.id} projectId={detail.project_id}
+        generation={workRecordsGeneration} running={running}
         covered={taskPanels.open} onBack={closeWork} />
       <PhoneTaskPanelSheet view={taskPanels} />
     </>

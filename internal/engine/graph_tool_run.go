@@ -64,7 +64,7 @@ func (e *Engine) graphCaller(ctx context.Context, turn *store.Turn) (store.Graph
 	}
 	return store.GraphCaller{
 		ThreadID: turn.ThreadID, TurnID: turn.ID, AgentID: identity.AgentID, Generation: identity.Generation,
-		ProjectID: turn.ProjectID, CurrentToolCallID: callID, ToolReceiptScope: swarm.ToolReceiptScope(ctx),
+		CurrentToolCallID: callID, ToolReceiptScope: swarm.ToolReceiptScope(ctx),
 	}, callID, nil
 }
 
@@ -117,7 +117,7 @@ func (e *Engine) updateGraphTool(ctx context.Context, turn *store.Turn, args str
 		return "", err
 	}
 	defer unlock()
-	dropped := e.relaxGraphBatch(caller.OwnerID(), &batch)
+	dropped := e.relaxGraphBatch(caller.ThreadID, &batch)
 	if err := batch.Valid(); err != nil {
 		return "", err
 	}
@@ -137,11 +137,11 @@ func (e *Engine) updateGraphTool(ctx context.Context, turn *store.Turn, args str
 	caller.ReceiptKey, caller.ReceiptHash = fmt.Sprintf("%x", sha256.Sum256(identity)), hash
 	// The receipt hash is the batch before a repair, so a retry of the same
 	// call replays instead of conflicting with the repaired body.
-	held, err := alignGraphTodos(ctx, e.store, caller.OwnerID(), &batch)
+	held, err := alignGraphTodos(ctx, e.store, caller.ThreadID, &batch)
 	if err != nil {
 		return "", err
 	}
-	known, err := e.knownGraphSubjects(ctx, caller.OwnerID(), &batch)
+	known, err := e.knownGraphSubjects(ctx, caller.ThreadID, &batch)
 	if err != nil {
 		return "", err
 	}
@@ -158,18 +158,18 @@ func (e *Engine) updateGraphTool(ctx context.Context, turn *store.Turn, args str
 				return "", err
 			}
 		}
-		base, err := e.store.ReadGraph(ctx, caller.OwnerID(), store.GraphQuery{All: true, Limit: -1})
+		base, err := e.store.ReadGraph(ctx, caller.ThreadID, store.GraphQuery{All: true, Limit: -1})
 		if err != nil {
 			return "", err
 		}
-		e.showGraphPreview(caller.OwnerID(), previewGraph(base, batch))
-		defer e.clearGraphPreview(caller.OwnerID())
+		e.showGraphPreview(caller.ThreadID, previewGraph(base, batch))
+		defer e.clearGraphPreview(caller.ThreadID)
 		if err := waitGraphFrame(ctx); err != nil {
 			return "", err
 		}
 		// Drop the frame before the commit. A refetch of the new revision then
 		// sees the settled to-do, not the in-progress picture.
-		e.clearGraphPreview(caller.OwnerID())
+		e.clearGraphPreview(caller.ThreadID)
 	}
 	result, replayed, err := e.store.ApplyGraph(ctx, caller, batch)
 	if errors.Is(err, store.ErrOwnToolReceiptUnavailable) && batch.OwnToolCallIDs != nil {
@@ -180,7 +180,7 @@ func (e *Engine) updateGraphTool(ctx context.Context, turn *store.Turn, args str
 	if err != nil {
 		return "", err
 	}
-	e.rememberGraphRefs(caller.OwnerID(), result)
+	e.rememberGraphRefs(caller.ThreadID, result)
 	// The stored result still has every link. The model already sent them, and
 	// the next request would bill that list again. The receipt keeps the
 	// subject ids the model needs for a later change.
@@ -366,7 +366,7 @@ func (e *Engine) readGraphTool(ctx context.Context, turn *store.Turn, args strin
 	if in.Offset < 0 || in.Limit < 0 {
 		return "", fmt.Errorf("%w: offset and limit must be nonnegative", graph.ErrInvalid)
 	}
-	view, err := e.store.ReadGraph(ctx, store.GraphOwnerID(turn.ProjectID, turn.ThreadID), store.GraphQuery{
+	view, err := e.store.ReadGraph(ctx, turn.ThreadID, store.GraphQuery{
 		ID: in.ID, Todos: in.Todos, Status: in.Status, Text: in.Text, Offset: in.Offset, Limit: in.Limit,
 	})
 	if err != nil {

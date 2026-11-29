@@ -4,7 +4,8 @@ One graph kernel replaces the work-record ledger, the project knowledge base and
 the wiki builder. While it works, the model keeps a graph of what the work is
 about (**subjects** and **links**) and an ordered list of **to-dos**, through two
 tools. The host supplies the method and the storage; the task itself, and every
-to-do, is whatever the model decides. The panel is read-only.
+to-do, is whatever the model decides. The panel offers task replay and an
+explicit merge into the project.
 
 Code: `internal/graph` (catalog, normalizers, request validation),
 `internal/store/graph_*.go` (storage, merge, revisions), `internal/engine/graph_*.go`
@@ -18,13 +19,31 @@ and extraction admission and receipts in `models/graph/GraphReplay.tla`.
 
 ## Owner
 
-A graph belongs to the **project** when the conversation is in one, otherwise to
-the **conversation**. The owner is frozen when a turn starts, so moving a
-conversation into a project mid-turn cannot split its record. Every conversation
-of a project shares the project's graph; the panel and the tools show the same
-one. Deleting the owner deletes its graph. Old `nuwa_nodes`, work-record and
-knowledge-base data are not imported: they stay on disk, are not shown, and are
-removed with their conversation or project. Backups still carry the legacy tables, and leave a conversation's legacy rows out when that conversation is left out.
+A **task** (conversation) owns its graph across all its turns. The manager,
+workers, replay and panel all use that task's graph by default, including when
+the task belongs to a project or moves between projects. Each **project** owns
+a separate graph, selectable from a member task on desktop and phone. Desktop
+also exposes it from the project view.
+
+**Merge into project** copies the task's committed subjects, links, to-dos and
+evidence into its current project. The task graph stays intact and the open
+panel keeps showing it. Select **Project graph** to change the view. The destination must
+still match the project shown to the user. Subjects match by their normalized
+identity keys; links match by their project endpoints and relation. Existing
+project attributes and subject statuses take precedence, and new attributes
+and evidence are added. Copied to-dos keep their source identity and update on
+a later explicit merge if their contents changed. The project retains its
+existing order and appends new to-dos in task order. References point to the
+project copies. An ambiguous subject match aborts the whole merge. Repeating
+the same task revision is a no-op. Clearing a task, moving it, or later
+recording results changes only the task's graph. Merges run only in the
+task-to-project direction.
+
+Existing project-owned graphs remain available in project scope. They are
+shared historical records, so they are preserved under their existing owner.
+Deleting a graph's owner removes that graph. Old `nuwa_nodes`, work-record
+and knowledge-base tables stay on disk, are not displayed or imported, and
+follow the existing deletion and backup rules.
 
 ## Subjects
 
@@ -213,17 +232,20 @@ unrecorded appears in Trace.
 ## Surfaces
 
 - **HTTP** — see [API.md](API.md): `GET /api/threads/:id/graph`,
-  `GET /api/projects/:id/graph`, `POST /api/threads/:id/graph/extract`,
+  `GET /api/projects/:id/graph`, `POST /api/threads/:id/graph/merge`,
+  `POST /api/threads/:id/graph/extract`,
   `GET /api/graph/kinds`, and the `graph_updated`
   SSE frame on a thread's `events` stream with `graph=1`. The frame identifies
-  the current owner and revision. Moving a conversation refreshes the panel
-  even when the destination has the same or a lower revision. Desktop uses
+  the task owner and revision. Project views poll independently. Desktop uses
   `preview=1` on unfiltered reads to show temporary progress without changing
   the committed revision. Paged and filtered reads keep their requested scope.
 - **Phone** — encrypted RPC `graph` with the revision and graph owner the phone
-  holds. The reply is unchanged only when both still match, so two graphs at
-  the same revision are not treated as one. A graph larger than one frame is
-  refused with `graph_too_large`. See [mobile/README.md](../mobile/README.md).
+  holds. The reply is unchanged only when both still match. The paired
+  `graph_merge` RPC takes the task and its confirmed project. Larger snapshots
+  transfer in frame-sized chunks. The phone shows one complete owner and revision
+  after all chunks in its data generation arrive. Transfer size depends on
+  encoded details and relationships as well as subject count. See
+  [mobile/README.md](../mobile/README.md).
 - **Panel** — the 工作记录 / Work records tab: the graph on top (the EASM graph
   components, generalized), the ordered to-dos below. Clicking a to-do
   highlights its subject and the batch that settled it; clicking a subject
@@ -235,9 +257,8 @@ as many model rounds as the manager (`swarm.manager_max_iterations`, default
 200), so repairing a refused write does not end the round after a handful of
 calls. When the graph
   already has records, the panel asks whether to clear it first. Clearing
-  removes the whole working graph, which is the project's graph when the
-  conversation belongs to a project. The confirmation is bound to the graph
-  shown in the panel. A move before admission returns a conflict. A busy or
+  removes the task graph. The confirmation is bound to that task graph. A
+  confirmation for another graph returns a conflict. A busy or
   planning conversation refuses the request, leaving its graph and any pending
   human question intact. An empty graph starts the walk without asking. The panel says
   when that walk is running. A new subject from this pass is a lead, because

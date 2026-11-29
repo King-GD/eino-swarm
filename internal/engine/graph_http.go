@@ -26,6 +26,16 @@ func (e *Engine) ReadProjectGraph(ctx context.Context, projectID string, q store
 	return e.readGraphOwner(ctx, projectID, q)
 }
 
+// MergeTaskGraph promotes an explicitly requested snapshot to the task's project.
+func (e *Engine) MergeTaskGraph(ctx context.Context, threadID, projectID string) (store.GraphMergeResult, error) {
+	e.configUpdateMu.Lock()
+	defer e.configUpdateMu.Unlock()
+	if !e.cfg.SwarmSnapshot().Graph {
+		return store.GraphMergeResult{}, ErrGraphDisabled
+	}
+	return e.store.MergeTaskGraph(ctx, threadID, projectID)
+}
+
 func (e *Engine) readGraphOwner(ctx context.Context, owner string, q store.GraphQuery) (store.GraphView, error) {
 	view, err := e.store.ReadGraph(ctx, owner, q)
 	if err != nil {

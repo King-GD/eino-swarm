@@ -137,55 +137,67 @@ test("the work-record panel draws the graph, its rings and to-dos, and follows r
   await expect(todos.getByText("Check the address")).toHaveClass(/line-through/)
 })
 
-test("an open work-record panel follows a project move and never clears the new owner on old confirmation", async ({ page, request }) => {
+test("merging keeps the task graph selected until the user opens the project graph", async ({ page, request }) => {
   const projectResponse = await request.post("/api/projects", { data: { name: "Graph destination" } })
-  const threadResponse = await request.post("/api/threads", { data: { title: "Moving graph fixture" } })
   await expect(projectResponse).toBeOK()
-  await expect(threadResponse).toBeOK()
   const { project } = await projectResponse.json()
+  const threadResponse = await request.post("/api/threads", {
+    data: { title: "Graph scope fixture", project_id: project.id },
+  })
+  await expect(threadResponse).toBeOK()
   const { thread } = await threadResponse.json()
   const threadPath = `/api/threads/${thread.id}`
-  const owners = new Map<string, number>()
-  await page.route(`**${threadPath}/graph?preview=1`, async (route) => {
-    const response = await route.fetch()
-    if (!response.ok()) {
-      await route.fulfill({ response })
-      return
-    }
-    // Keep the live server's owner and revision. A label makes the change of
-    // owner visible on two otherwise empty graphs. The SSE frames are real.
-    const graph: GraphView = await response.json()
-    owners.set(graph.owner_id, graph.revision)
-    const title = graph.owner_id === thread.id ? "Review standalone findings" : "Review project findings"
-    await route.fulfill({ response, json: {
-      ...graph, todos: [{ id: graph.owner_id, title, status: "open", position: 0, version: 1 }],
-    } })
-  })
+  const projectPath = `/api/projects/${project.id}`
+  let projectReads = 0
+  // Supply labels over real read responses so the two empty fixture scopes are
+  // distinguishable. The merge request still reaches the actual server.
+  for (const [path, title, owner] of [
+    [threadPath, "Findings in this task", thread.id],
+    [projectPath, "Earlier project findings", project.id],
+  ]) {
+    await page.route(`**${path}/graph?preview=1`, async (route) => {
+      if (path === projectPath) projectReads++
+      const response = await route.fetch()
+      const view: GraphView = await response.json()
+      expect(view.owner_id).toBe(owner)
+      await route.fulfill({ response, json: {
+        ...view, todos: [{ id: owner, title, status: "open", position: 0, version: 1 }],
+      } })
+    })
+  }
   await page.goto("/")
-  await page.getByTestId("dest-chats").click()
-  await page.getByRole("button", { name: "Moving graph fixture", exact: true }).click()
-  await page.getByRole("tab", { name: "Work records", exact: true }).click()
+  await page.getByTestId("dest-projects").click()
+  const projectRow = page.getByRole("button", { name: "Graph destination", exact: true })
+  if ((await projectRow.getAttribute("aria-expanded")) !== "true") await projectRow.click()
+  await page.locator(`[data-testid="thread-row"][data-id="${thread.id}"]`).getByTestId("row-label").click()
+  const records = page.getByRole("tab", { name: "Work records", exact: true })
+  await records.click()
   const panel = page.getByTestId("graph-panel")
-  await expect(panel.getByText("Review standalone findings")).toBeVisible()
-  await page.getByRole("button", { name: "Replay into the graph" }).click()
-  const dialog = page.getByRole("dialog")
-  await expect(dialog).toBeVisible()
-  await page.route(`**${threadPath}/graph/extract?*`, async (route) => {
-    // Move after the click has chosen its target and before the server admits it.
-    await expect(await request.patch(threadPath, { data: { project_id: project.id } })).toBeOK()
-    await route.continue()
-  }, { times: 1 })
-  const clearResponse = page.waitForResponse((response) =>
-    response.request().method() === "POST" && new URL(response.url()).pathname === `${threadPath}/graph/extract`)
-  await dialog.getByRole("button", { name: "Clear, then write" }).click()
-  const refusal = await clearResponse
-  const clearQuery = new URL(refusal.url()).searchParams
-  expect(clearQuery.get("clear")).toBe("1")
-  expect(clearQuery.get("owner_id")).toBe(thread.id)
-  expect(refusal.status()).toBe(409)
-  expect(await refusal.json()).toMatchObject({ code: "graph_conflict" })
-  await expect(panel.getByText("Review project findings")).toBeVisible()
-  await expect(panel.getByText("Review standalone findings")).toHaveCount(0)
-  expect(owners.get(thread.id)).toBe(0)
-  expect(owners.get(project.id)).toBe(0)
+  const taskScope = page.getByRole("button", { name: "Current task", exact: true })
+  const projectScope = page.getByRole("button", { name: "Project graph", exact: true })
+  await expect(panel.getByText("Findings in this task")).toBeVisible()
+  await expect(taskScope).toHaveAttribute("aria-pressed", "true")
+
+  const response = page.waitForResponse((res) =>
+    res.request().method() === "POST" && new URL(res.url()).pathname === `${threadPath}/graph/merge`)
+  await page.getByRole("button", { name: "Merge into project" }).click()
+  const merged = await response
+  expect(merged.ok()).toBe(true)
+  expect(merged.request().postDataJSON()).toEqual({ project_id: project.id })
+  expect(await merged.json()).toMatchObject({ owner_id: project.id })
+  await expect(page.getByText("Task graph merged into the project.")).toBeVisible()
+  await expect(panel.getByText("Findings in this task")).toBeVisible()
+  await expect(taskScope).toHaveAttribute("aria-pressed", "true")
+  await expect(projectScope).toHaveAttribute("aria-pressed", "false")
+  expect(projectReads).toBe(0)
+
+  await projectScope.click()
+  await expect(panel.getByText("Earlier project findings")).toBeVisible()
+  await expect(projectScope).toHaveAttribute("aria-pressed", "true")
+  await expect(panel.getByText("Findings in this task")).toHaveCount(0)
+  await expect(page.getByRole("button", { name: "Replay into the graph" })).toHaveCount(0)
+  await page.getByRole("tab", { name: "Files", exact: true }).click()
+  await records.click()
+  await expect(taskScope).toHaveAttribute("aria-pressed", "true")
+  await expect(panel.getByText("Findings in this task")).toBeVisible()
 })

@@ -96,18 +96,22 @@ This requires a PC version supporting the project RPCs; older PCs show an update
 message. No project settings are stored in the phone's direct-model Chat scope.
 Recent desktop/mobile differences are tracked in [the parity audit](../docs/MOBILE_DESKTOP_PARITY.md).
 
-In a paired conversation, **Work records** shows what the agents found as the
-same graph the desktop panel draws, with their ordered to-dos below. Tap a to-do
-to mark what it touched, or a subject to filter the list. It is read-only. A
+In a paired conversation, **Work records** opens the current task's graph and
+ordered to-dos. Tap a to-do to mark what it touched, or a subject to filter
+the list. A task in a project can open **Project graph** or use **Merge into
+project** to copy its committed findings into that project. After merging, the
+phone stays on **Current task** until you select **Project graph**. A
 turn that used tools and has not recorded them gets one chance to write the
 graph before its answer is kept; the phone shows that wait as a short notice. The
 phone has no event stream: it polls the PC with the revision and graph owner
-it holds, every 3 seconds while the task runs and every 10 seconds otherwise.
+it holds, every 3 seconds for the running task view and every 10 seconds otherwise.
 The PC answers unchanged only when both still match, and a failed poll keeps
-the picture on screen. A
-graph too large for one frame is refused with a message; open it on the desktop.
-The entry is hidden when the PC has work records switched off or is too old to
-serve them. Credential values never reach the phone.
+the last complete picture on screen. If a graph exceeds one frame, the phone
+downloads the same snapshot in chunks and displays it when complete. A host
+with the older single-frame protocol may prompt for a PC update. A snapshot
+above the full transfer limit can be opened on the PC. The entry is hidden
+when the PC has work records switched off or is too old to serve them.
+Credential values never reach the phone.
 
 Paired PC conversations can show the same task panels as desktop. A matching
 panel opens once, and **Task panels** in the conversation header reopens it.

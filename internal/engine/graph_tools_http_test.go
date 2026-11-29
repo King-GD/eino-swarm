@@ -86,7 +86,11 @@ func TestManagerWritesAndReadsTheGraphThroughTheActualModelBoundary(t *testing.T
 			writeContextFlowReply(w, request.Stream, map[string]any{"content": "Recorded."}, "stop")
 		}
 	})
-	thread, err := e.CreateThread("Graph fixture", "", "")
+	project, err := e.CreateProject("Graph fixture project", "", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	thread, err := e.CreateThread("Graph fixture", "", project.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,6 +147,11 @@ func TestManagerWritesAndReadsTheGraphThroughTheActualModelBoundary(t *testing.T
 			t.Errorf("the transcript kept the credential: %+v", message)
 		}
 	}
+	projectView, err := e.ReadProjectGraph(t.Context(), project.ID, store.GraphQuery{All: true})
+	if err != nil || projectView.Revision != 0 || len(projectView.Subjects) != 0 {
+		t.Fatalf("model wrote outside the task scope: %+v %v", projectView, err)
+	}
+
 }
 
 // A lead linked to a confirmed subject of the same kind is stored retracted,

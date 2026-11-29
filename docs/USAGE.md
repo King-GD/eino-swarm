@@ -852,15 +852,16 @@ the graph large enough to read. Agents write it with their
 starts at the first completed round and walks each later round in order,
 recording what that round's stored response established. If the graph already
 has records, it asks first: clear everything and then write, or write on top
-of what is stored. Clearing a conversation in a project clears that project's
-graph. If the conversation moves before the clear is accepted, review the
-new graph and confirm it there. Replay uses saved responses. It is available
-from an idle, writable conversation. To correct something
-yourself, ask in the conversation. The full model is in [Work graph](GRAPH.md).
+of what is stored. Clearing removes the current task graph. Replay uses saved
+responses and is available from an idle, writable conversation. To correct a
+record, ask in the conversation.
 
-A conversation in a project shares the project's graph, so every conversation
-there sees the same record. A conversation outside a project has its own.
-Deleting the project or conversation deletes its graph.
+**Work records** opens the **Current task** by default, even inside a project.
+Use **Merge into project** from the task view to copy its recorded findings
+and to-dos to the project, where matching subjects and links merge. The panel
+stays on **Current task**. Select **Project graph** to see the merged and
+existing shared findings. See
+[Work graph](GRAPH.md) for merge behavior and evidence.
 
 Each dot in the graph is a **subject**: an address, a domain, a company, a
 repository, an account, a table, a file, a query, whatever the task is about.

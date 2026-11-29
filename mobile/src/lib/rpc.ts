@@ -49,6 +49,8 @@ export const OpGeneratedImageChunk = "generated_image_chunk"
 export const OpInputImageChunk = "input_image_chunk"
 export const OpTaskPanels = "task_panels"
 export const OpGraph = "graph"
+export const OpGraphCancel = "graph_cancel"
+export const OpGraphMerge = "graph_merge"
 export const OpTaskPanelRead = "task_panel_read"
 export const OpTaskPanelCancel = "task_panel_cancel"
 export const OpTaskPanelClose = "task_panel_close"
@@ -80,6 +82,8 @@ export type RemoteRequest = {
   completed_seq?: number
   since?: number
   graph_owner?: string
+  graph_chunks?: boolean
+  graph_transfer_id?: string
   include_detail?: boolean
   before?: number
   compact_history?: boolean
@@ -485,4 +489,13 @@ export type GraphReply = {
   todos?: import("../../../frontend/src/lib/graph/types").GraphTodo[]
   total?: number
   more?: boolean
+  chunk?: GraphChunk
+}
+
+export type GraphChunk = {
+  id: string
+  size: number
+  offset: number
+  next_offset: number
+  data: string
 }

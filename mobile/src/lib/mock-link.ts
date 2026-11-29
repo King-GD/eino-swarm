@@ -8,7 +8,7 @@ import { MockProductMode } from "./mock-product-mode"
 import { MockSpeech } from "./mock-speech"
 import { MOCK_FLAG, mockTickMs, mockPauseOpenMs, mockPauseClientsMs } from "./mock-link-timing"
 import { mockTaskPanelRPC, releaseMockTaskPanels, resetMockTaskPanels } from "./mock-task-panels"
-import { mockGraph, mockGraphMeta } from "./mock-graph"
+import { MockGraphs, mockGraphMeta } from "./mock-graph"
 export { wantsMock, mockTickMs, mockPauseOpenMs } from "./mock-link-timing"
 import { mockOutputFiles } from "./mock-files"
 import { mockFileRPC } from "./mock-file-rpc"
@@ -35,7 +35,6 @@ import {
   OpFollowupSteer,
   OpHello,
   OpMeta,
-  OpGraph,
   OpClientRead,
   OpClients,
   OpList,
@@ -85,6 +84,7 @@ type Watcher = { threadID: string; deliver: (resp: RemoteResponse) => void }
 export class MockHost {
   readonly productMode = new MockProductMode()
   readonly projects = new MockProjects()
+  readonly graphs = new MockGraphs()
   private createdAt = Date.now()
   private threads = threadSeed()
   private watchers = new Set<Watcher>()
@@ -763,6 +763,8 @@ export class MockLink {
     const thread = () => this.host.find(req.thread_id ?? "")
     const panel = mockTaskPanelRPC(this, req, Boolean(thread()))
     if (panel) return this.ok({ id, ...panel })
+    const graph = this.host.graphs.handle(req, this.host.projects, thread)
+    if (graph) return this.ok({ id, ...graph })
     if (req.op.startsWith("project_")) return this.host.projects.handle(req)
     switch (req.op) {
       case "translate_selection":
@@ -776,8 +778,6 @@ export class MockLink {
         const [completed, total] = (search.get("restore") ?? "0,0").split(",").map(Number)
         return this.ok({ id, ...mockGraphMeta(), startup: search.get("startup") === "restoring" ? "restoring" : "ready", restore: { completed, total }, web_execution_supported: true, web_execution_status: { preference: "auto", execution: "local", cloud_account: "sign_in_required" } })
       }
-      case OpGraph:
-        return this.ok({ id, ...mockGraph(thread(), req.since ?? 0, req.graph_owner) })
       case OpHello:
         return this.ok({ id })
       case OpUnwatch:
