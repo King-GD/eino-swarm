@@ -7,12 +7,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -32,8 +32,118 @@ const (
 	peerResultName    = "continuation.txt"
 	peerResultPath    = "results/" + peerResultName
 	peerResultAnswer  = "I continued the earlier work here and saved results/continuation.txt."
+	peerChildAnswer   = "The local continuation note is saved at results/continuation.txt."
+	peerDelegation    = "Check the archived Previous desk work task in the Release readiness project on B. Use its findings and original baseline file to save a continuation note on A."
 	nativePeerPrompt  = "Continue desktop B's archived task Previous desk work from its Release readiness project here on A. Use the earlier findings and the original baseline file, and save a local continuation note."
 )
+
+func TestDesktopPeerChildKeepsItsToolSurfaceOutOfTheManager(t *testing.T) {
+	const localPrompt = "What is the current local task about?"
+	const crossPrompt = "Check the prior release notes from the other computer."
+	const brief = "Find the release notes on the authorized source computer."
+	const childAnswer = "There are two prior release notes."
+	const managerAnswer = "The other computer has two prior release notes."
+	var childCalls atomic.Int32
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		request, ok := readPeerModelRequest(t, w, r)
+		if !ok {
+			return
+		}
+		if request.hasTool("desktop_peer") && !request.hasTool("spawn_agent") {
+			if err := request.checkChildSurface(brief); err != nil {
+				t.Error(err)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			childCalls.Add(1)
+			writePeerModelTurn(w, request.Stream, "child", "", nil, childAnswer)
+			return
+		}
+		if !request.hasTool("spawn_agent") {
+			writePeerModelTurn(w, request.Stream, "aux", "", nil, `{"claims":[]}`)
+			return
+		}
+		if err := request.checkManagerSurface(); err != nil {
+			t.Error(err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		switch users := request.contents("user"); {
+		case slices.Contains(users, crossPrompt):
+			results := request.contents("tool")
+			if len(results) == 0 {
+				writePeerModelTurn(w, request.Stream, "delegate", "continue_desktop_task", map[string]string{"request": brief}, "")
+				return
+			}
+			if !slices.Equal(results, []string{childAnswer}) {
+				t.Errorf("manager did not receive only the delegated child result: %q", results)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			writePeerModelTurn(w, request.Stream, "manager", "", nil, managerAnswer)
+		case slices.Contains(users, localPrompt):
+			writePeerModelTurn(w, request.Stream, "local", "", nil, "A local answer.")
+		default:
+			t.Error("manager did not receive a normal conversation turn")
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	}))
+	t.Cleanup(model.Close)
+	identity, err := crypto.Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture := peerGatewayFixture{
+		Origin: model.URL, Owner: "synthetic-owner",
+		Devices: map[string]peerFixtureDevice{"A": {
+			ID: "synthetic-device", Token: "synthetic-peer-token",
+			HostPub: crypto.PublicBase64(identity.Public()), Private: base64.RawURLEncoding.EncodeToString(identity.Private()),
+		}},
+	}
+	a := peerAcceptanceApp(t, fixture, "A", peerAppOptions{modelURL: model.URL})
+	thread := seedLocalPeerConversation(t, a)
+	run := func(prompt string) *store.Turn {
+		t.Helper()
+		turn, err := a.Engine.StartTurn(thread.ID, prompt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var saved *store.Turn
+		awaitPeer(t, func() bool {
+			saved, err = a.Store.GetTurn(turn.ID)
+			return err == nil && saved.Status != store.TurnRunning && !a.Engine.Status(thread.ID).Running
+		})
+		if saved.Status != store.TurnDone {
+			t.Fatalf("manager turn %s: %s", turn.ID, saved.Status)
+		}
+		return saved
+	}
+
+	run(localPrompt)
+	if got := childCalls.Load(); got != 0 {
+		t.Fatalf("ordinary local turn started %d cross-host agents", got)
+	}
+	cross := run(crossPrompt)
+	if got := childCalls.Load(); got != 1 {
+		t.Fatalf("cross-host turn started %d child model requests, want 1", got)
+	}
+	events, err := a.Store.ListEvents(thread.ID, 0, 120)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var answer bool
+	for _, event := range events {
+		if event.TurnID == cross.ID && event.Kind == "agent_message" {
+			if event.Text == childAnswer {
+				t.Fatal("child result leaked into the public answer")
+			}
+			answer = answer || event.Text == managerAnswer
+		}
+	}
+	if !answer {
+		t.Fatal("manager did not publish its own answer after collection")
+	}
+}
 
 func TestDesktopPeerPhoneModelThroughGateway(t *testing.T) {
 	f := os.Getenv("ZWAI_TEST_PEER_MOBILE_GATEWAY_FILE")
@@ -69,7 +179,7 @@ func TestDesktopPeerPhoneModelThroughGateway(t *testing.T) {
 	var evidence nativePeerStatus
 	awaitPeer(t, func() bool {
 		var err error
-		evidence, err = peerNativeStatus(t.Context(), a, b, local.ID, source)
+		evidence, err = peerNativeStatus(t.Context(), a, b, local.ID, source, model)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -82,6 +192,20 @@ func TestDesktopPeerPhoneModelThroughGateway(t *testing.T) {
 	}
 	if persisted, err := a.Store.GetThread(local.ID); err != nil || persisted.ProjectID != local.ProjectID {
 		t.Fatalf("the completed turn left A's original task/project: found=%v err=%v", persisted != nil, err)
+	}
+	events, err := a.Store.ListEvents(local.ID, 0, 120)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range events {
+		if event.TurnID != evidence.TurnID {
+			continue
+		}
+		for _, marker := range source.modelMarkers(fixture.Devices["B"].ID) {
+			if strings.Contains(event.Text, marker) {
+				t.Fatalf("raw peer evidence leaked into a public %s event", event.Kind)
+			}
+		}
 	}
 
 	root := phonePeerRequest(t, link, remote.Request{ID: "outputs", Op: remote.OpFiles, ThreadID: local.ID, Directory: "results"})
@@ -105,6 +229,10 @@ type peerContinuationSource struct {
 	thread  string
 	file    string
 	before  string
+}
+
+func (s peerContinuationSource) modelMarkers(device string) []string {
+	return []string{device, s.project, s.thread, s.file, peerSourceHistory, strings.TrimSpace(peerSourceBytes)}
 }
 
 func seedPeerContinuation(t *testing.T, b *App) peerContinuationSource {
@@ -198,62 +326,175 @@ func continuationNote(history, original string) string {
 	return "Previous task: " + history + "\nBaseline: " + strings.TrimSpace(original) + "\n"
 }
 
-func fixturePeerContinuationModel(t *testing.T, expectedDevice string, source peerContinuationSource) *httptest.Server {
+type peerContinuationModel struct {
+	*httptest.Server
+	verifiedSource atomic.Bool
+}
+
+type peerModelTool struct {
+	Function struct {
+		Name       string
+		Parameters struct {
+			Properties map[string]json.RawMessage
+			Required   []string
+		}
+	}
+}
+
+type peerModelRequest struct {
+	Stream   bool                             `json:"stream"`
+	Messages []struct{ Role, Content string } `json:"messages"`
+	Tools    []peerModelTool                  `json:"tools"`
+}
+
+func readPeerModelRequest(t *testing.T, w http.ResponseWriter, r *http.Request) (peerModelRequest, bool) {
 	t.Helper()
-	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var request struct {
-			Messages []struct{ Role, Content string }           `json:"messages"`
-			Tools    []struct{ Function struct{ Name string } } `json:"tools"`
+	var request peerModelRequest
+	// A loopback server can also be the synthetic account's inert origin.
+	if !strings.HasSuffix(r.URL.Path, "/chat/completions") {
+		http.NotFound(w, r)
+		return request, false
+	}
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		t.Error("invalid chat request:", err)
+		w.WriteHeader(http.StatusBadRequest)
+		return request, false
+	}
+	return request, true
+}
+
+func (r peerModelRequest) hasTool(name string) bool {
+	return slices.ContainsFunc(r.Tools, func(spec peerModelTool) bool {
+		return spec.Function.Name == name
+	})
+}
+
+func (r peerModelRequest) contents(role string) []string {
+	var result []string
+	for _, message := range r.Messages {
+		if message.Role == role {
+			result = append(result, message.Content)
 		}
-		if json.NewDecoder(r.Body).Decode(&request) != nil {
-			t.Error("invalid chat request")
-			w.WriteHeader(http.StatusBadRequest)
-			return
+	}
+	return result
+}
+
+func (r peerModelRequest) checkManagerSurface(sourceMarkers ...string) error {
+	if r.hasTool("desktop_peer") || !r.hasTool("continue_desktop_task") {
+		return fmt.Errorf("manager model did not receive only the compact cross-host entry: raw peer=%v delegated=%v", r.hasTool("desktop_peer"), r.hasTool("continue_desktop_task"))
+	}
+	for _, tool := range r.Tools {
+		def := tool.Function
+		if def.Name != "continue_desktop_task" {
+			continue
 		}
-		hasPeer := false
-		for _, spec := range request.Tools {
-			hasPeer = hasPeer || spec.Function.Name == "desktop_peer"
+		if len(def.Parameters.Properties) != 1 || def.Parameters.Properties["request"] == nil ||
+			!slices.Equal(def.Parameters.Required, []string{"request"}) {
+			return fmt.Errorf("manager delegate schema should expose only a required request")
 		}
-		if !hasPeer {
-			// Auxiliary model calls do not take part in the continuation.
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"{\"claims\":[]}"},"finish_reason":"stop"}]}`)
-			return
-		}
-		var toolResults []string
-		humanPrompt := false
-		for _, message := range request.Messages {
-			if message.Role == "tool" {
-				toolResults = append(toolResults, message.Content)
+	}
+	for _, message := range r.Messages {
+		for _, marker := range sourceMarkers {
+			if marker != "" && strings.Contains(message.Content, marker) {
+				return fmt.Errorf("remote source detail leaked into a manager %s message", message.Role)
 			}
-			humanPrompt = humanPrompt || message.Role == "user" && strings.Contains(message.Content, nativePeerPrompt)
 		}
-		if !humanPrompt {
-			t.Error("the continuation model did not receive the ordinary phone message")
-			w.WriteHeader(http.StatusBadRequest)
+	}
+	return nil
+}
+
+func (r peerModelRequest) checkChildSurface(brief string) error {
+	for _, name := range []string{"desktop_peer", "read", "write"} {
+		if !r.hasTool(name) {
+			return fmt.Errorf("the child model cannot use %q", name)
+		}
+	}
+	for _, spec := range r.Tools {
+		switch spec.Function.Name {
+		case "desktop_peer", "read", "write", "edit":
+		default:
+			return fmt.Errorf("unrelated tool %q was offered to the child model", spec.Function.Name)
+		}
+	}
+	if users := r.contents("user"); !slices.Equal(users, []string{brief}) {
+		return fmt.Errorf("the child did not get only the delegated brief, received %d user messages", len(users))
+	}
+	return nil
+}
+
+func fixturePeerContinuationModel(t *testing.T, expectedDevice string, source peerContinuationSource) *peerContinuationModel {
+	t.Helper()
+	model := &peerContinuationModel{}
+	model.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		request, ok := readPeerModelRequest(t, w, r)
+		if !ok {
 			return
 		}
-		tool, arguments, err := nextPeerContinuationCall(toolResults, expectedDevice, source)
+		var tool string
+		var args map[string]string
+		var err error
+		result := `{"claims":[]}`
+		id := "auxiliary"
+		toolResults := request.contents("tool")
+		switch {
+		case request.hasTool("spawn_agent"):
+			id = "manager"
+			result = peerResultAnswer
+			err = request.checkManagerSurface(source.modelMarkers(expectedDevice)...)
+			switch {
+			case err != nil:
+			case !slices.Contains(request.contents("user"), nativePeerPrompt):
+				err = fmt.Errorf("manager did not receive the ordinary phone message")
+			case len(toolResults) == 0:
+				tool, args = "continue_desktop_task", map[string]string{"request": peerDelegation}
+			case !slices.Equal(toolResults, []string{peerChildAnswer}):
+				err = fmt.Errorf("manager did not receive just the child completion receipt")
+			}
+		case request.hasTool("desktop_peer"):
+			id = "child"
+			result = peerChildAnswer
+			if err = request.checkChildSurface(peerDelegation); err == nil {
+				tool, args, err = nextPeerContinuationCall(toolResults, expectedDevice, source)
+			}
+			if err == nil && len(toolResults) > 0 {
+				model.verifiedSource.Store(true)
+			}
+		}
 		if err != nil {
 			t.Error(err)
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		finish := "stop"
-		delta := map[string]any{"role": "assistant", "content": peerResultAnswer}
-		if tool != "" {
-			finish = "tool_calls"
-			encoded, _ := json.Marshal(arguments)
-			delta = map[string]any{"role": "assistant", "tool_calls": []map[string]any{{
-				"index": 0, "id": fmt.Sprintf("continuation-%d", len(toolResults)), "type": "function",
-				"function": map[string]string{"name": tool, "arguments": string(encoded)},
-			}}}
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		frame, _ := json.Marshal(map[string]any{"id": "continuation-model", "object": "chat.completion.chunk",
-			"choices": []any{map[string]any{"index": 0, "delta": delta, "finish_reason": finish}}})
-		_, _ = fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", frame)
+		writePeerModelTurn(w, request.Stream, fmt.Sprintf("%s-%d", id, len(toolResults)), tool, args, result)
 	}))
+	return model
+}
+
+func writePeerModelTurn(w http.ResponseWriter, stream bool, id, tool string, args map[string]string, result string) {
+	finish := "stop"
+	message := map[string]any{"role": "assistant", "content": result}
+	if tool != "" {
+		finish = "tool_calls"
+		encoded, _ := json.Marshal(args)
+		call := map[string]any{
+			"id": id, "type": "function",
+			"function": map[string]string{"name": tool, "arguments": string(encoded)},
+		}
+		if stream {
+			call["index"] = 0
+		}
+		message = map[string]any{"role": "assistant", "tool_calls": []map[string]any{call}}
+	}
+	if !stream {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": id, "object": "chat.completion",
+			"choices": []any{map[string]any{"index": 0, "message": message, "finish_reason": finish}}})
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	frame, _ := json.Marshal(map[string]any{"id": id, "object": "chat.completion.chunk",
+		"choices": []any{map[string]any{"index": 0, "delta": message, "finish_reason": finish}}})
+	_, _ = fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", frame)
 }
 
 func nextPeerContinuationCall(results []string, expectedDevice string, source peerContinuationSource) (string, map[string]string, error) {

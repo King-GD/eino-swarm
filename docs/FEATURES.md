@@ -227,7 +227,8 @@ This is the current user-facing capability map. The code and tests named below a
 ### F-136 Continue a task from another desktop
 
 - 入口：桌面普通对话或配对手机上选中执行电脑后的普通对话。用户指定来源电脑、项目和任务。两台电脑须在线，并在支持桌面通信的同一 Gateway 上以同一账号获授权。
-- 管理 Agent 用 `desktop_peer` 精确查任务，读取可见历史，并按需把已核验的任务或项目文件保存到当前对话。归档和未归档任务均可查。重名需要在原对话里确认，来源找不到或离线时会报告原因。请求和产物由当前电脑执行和保存。
+- 主智能体判断是否需要跨主机续做，通过 `continue_desktop_task` 把任务简述交给当前电脑的专用子智能体。子智能体用 `desktop_peer` 精确查找任务、读取可见历史、按需导入已核验的文件，并使用当前电脑获准的工具继续执行。主智能体收到有长度上限的结果，远端工具及其原始结果留在子智能体上下文。
+- 归档和未归档任务均可查。重名时在原对话里确认，来源找不到或离线时报告原因。产物保存在当前电脑。
 - 关联契约 `C-065`。实现证据：`internal/app/peer_tools.go`、`internal/app/peer_source.go`、`internal/desktoppair`、`internal/peerresource`、`internal/peerfiles`。验证：`internal/app/desktop_peer_acceptance_test.go`、`internal/app/desktop_peer_phone_acceptance_test.go`、`frontend/e2e/paired-work-conversation.spec.ts`、`mobile/e2e/paired-work-conversation.spec.ts`。
 
 ### F-131 Work graph tools and per-request digest

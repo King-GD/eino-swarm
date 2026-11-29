@@ -34,6 +34,9 @@ func (e *Engine) toolOfferAllowed(name string) bool {
 	if e == nil || e.cfg == nil {
 		return true
 	}
+	if name == desktopPeerDelegateName {
+		return e.cfg.DesktopPeersAllowed()
+	}
 	snap := e.cfg.Snapshot()
 	if isTaskPanelTool(name) && !*snap.TaskPanels.WithDefaults().Enabled {
 		return false

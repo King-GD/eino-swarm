@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/cloudwego/eino/components/tool"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -24,6 +23,7 @@ import (
 	"github.com/LubyRuffy/eino-swarm/internal/provider"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"github.com/LubyRuffy/eino-swarm/internal/timing"
+	"github.com/cloudwego/eino/components/tool"
 )
 
 // Errors callers are expected to distinguish.
@@ -72,15 +72,15 @@ type Engine struct {
 	backupRunning bool
 	// sourceSwitching is the debug source write. Backup and restore wait,
 	// and it does not stop a turn or appear as backup progress.
-	sourceSwitching  bool
-	backupGen        uint64
-	backupPhase      backup.Phase
-	backupDone       int64
-	backupTotal      int64
-	restoreProgress  RestoreProgress
-	restoreMu        sync.Mutex
-	desktopPeerTools func(*store.Turn, bool) []tool.BaseTool
-	peerStartMu      sync.Mutex // admission of one initial turn per incoming peer request
+	sourceSwitching bool
+	backupGen       uint64
+	backupPhase     backup.Phase
+	backupDone      int64
+	backupTotal     int64
+	restoreProgress RestoreProgress
+	restoreMu       sync.Mutex
+	desktopPeerTool func(*store.Turn, bool) tool.BaseTool
+	peerStartMu     sync.Mutex // admission of one initial turn per incoming peer request
 
 	// recordMu keeps a stored event's sequence number and its delivery in the
 	// same order. See record. Graph ref aliases below are read and written

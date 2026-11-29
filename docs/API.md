@@ -24,8 +24,11 @@ the URL in `engine.json` (a random loopback port unless `--addr` was set).
 ## Desktop task continuation
 
 `F-136` and `C-065`. Desktop/Web and paired phones use their ordinary
-conversation send entry. The manager's private `desktop_peer` tool searches
-the authenticated source and runs the remainder of the turn locally.
+conversation send entry. For work on a task from another desktop, the manager
+invokes `continue_desktop_task` with a `request` brief and receives the
+sub-agent's bounded final result. The sub-agent searches the authenticated
+source with its private `desktop_peer` operations and carries out the work
+on the acting desktop.
 
 - `takeover` uses the exact source desktop name or device ID, project name and
   task title. It returns source identities and the first bounded page of recent

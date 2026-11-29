@@ -48,7 +48,7 @@ func TestDesktopPeerNativeFixture(t *testing.T) {
 			http.NotFound(w, r)
 			return
 		}
-		result, err := peerNativeStatus(r.Context(), a, b, source.ID, historical)
+		result, err := peerNativeStatus(r.Context(), a, b, source.ID, historical, model)
 		if err != nil {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
@@ -110,8 +110,12 @@ type nativePeerStatus struct {
 	TurnStatus      string `json:"turn_status"`
 }
 
-func peerNativeStatus(ctx context.Context, a, b *App, thread string, historical peerContinuationSource) (nativePeerStatus, error) {
+func peerNativeStatus(ctx context.Context, a, b *App, thread string, historical peerContinuationSource, model *peerContinuationModel) (nativePeerStatus, error) {
 	var result nativePeerStatus
+	// The model fixture validates the exact source project, archived task and
+	// history on the child request. The parent receives only the completion.
+	verified := model.verifiedSource.Load()
+	result.ProjectFound, result.ArchiveFound, result.HistoryRead = verified, verified, verified
 	files, err := a.Store.ListAttachments(thread)
 	if err != nil {
 		return result, err
@@ -146,15 +150,6 @@ func peerNativeStatus(ctx context.Context, a, b *App, thread string, historical 
 			result.PhoneInput = result.PhoneInput || ev.Text == nativePeerPrompt
 		case "agent_message":
 			result.AnsweredLocally = result.AnsweredLocally || ev.Text == peerResultAnswer
-		case "tool_result":
-			var found peerTakeoverReceipt
-			if json.Unmarshal([]byte(ev.Text), &found) == nil && found.DeviceName == "B" &&
-				found.Project.ID == historical.project && found.Project.Name == peerSourceProject &&
-				found.Task.ID == historical.thread && found.Task.ProjectID == historical.project {
-				result.ProjectFound = true
-				result.ArchiveFound = result.ArchiveFound || found.Task.Archived
-				result.HistoryRead = result.HistoryRead || found.History.ThreadID == historical.thread && found.originalHistory() != ""
-			}
 		}
 	}
 	after, err := peerSourceChecksum(b, historical)

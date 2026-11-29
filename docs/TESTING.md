@@ -23,8 +23,9 @@ switching PCs; a reused valid ticket intentionally avoids another connect reques
 
 ## Desktop task continuation (F-136 / C-065)
 
-Run the affected race suites in `internal/desktoppair`, `internal/peerfiles`,
-`internal/peerresource`, `internal/server`, `internal/remote` and `internal/app`.
+Run the affected race suites in `internal/engine`, `internal/desktoppair`,
+`internal/peerfiles`, `internal/peerresource`, `internal/server`,
+`internal/remote` and `internal/app`.
 `frontend/e2e/paired-work-conversation.spec.ts` and
 `mobile/e2e/paired-work-conversation.spec.ts` exercise ordinary conversation
 input with no dedicated collaboration panel.
@@ -33,10 +34,13 @@ input with no dedicated collaboration panel.
 `ZWAI_TEST_PEER_GATEWAY_FILE`. `TestDesktopPeerPhoneModelThroughGateway` uses
 `ZWAI_TEST_PEER_MOBILE_GATEWAY_FILE` with an additional approved mobile identity.
 Run them serially when sharing device identities. Both start two real engines.
-The phone test sends ordinary text over Pairlink, drives the model HTTP call
-through source discovery, reads B's task and verified file, and produces an
-output in A's current task. It checks the output through ordinary phone file
-RPC and verifies that B's task stays intact.
+The phone test sends ordinary text over Pairlink and observes the manager
+and sub-agent HTTP model requests. It checks that the manager delegates
+through `continue_desktop_task` and receives the final result, while the
+`desktop_peer` definition and original source evidence reach only the child.
+The child reads B's task and verified file and produces an output in A's
+current task. The test checks the output through ordinary phone file RPC
+and verifies that B's task stays intact.
 
 `BindFlowTests/testNativePhoneContinuesBProjectTaskLocallyOnA` in
 `mobile/e2e/ios-desktop-peer.swift` exercises the packaged iOS app. Start
