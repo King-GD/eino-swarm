@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"github.com/cloudwego/eino/schema"
 )
 
@@ -64,5 +65,32 @@ func TestMockManagerWaitsForKnownWorkersMissingFromTheLastReport(t *testing.T) {
 	got := managerScript(3, msgs)
 	if len(got.ToolCalls) != 1 || got.ToolCalls[0].Function.Name != "wait_agents" {
 		t.Fatalf("partial report prematurely finishes known workers: %+v", got)
+	}
+}
+
+// Recording and recovery prompts can arrive after the user has steered the
+// manager. The answer must still attribute the actual request to the user.
+func TestOfflineManagerKeepsRequestAfterRuntimeCue(t *testing.T) {
+	const request = "keep the confirmed change"
+	const cue = "record the tools before answering"
+	steer := schema.UserMessage("[steer] " + request)
+	runtime := schema.UserMessage(cue)
+	runtime.Extra = map[string]any{store.MessageSourceKey: store.MessageSourceRuntime}
+	msgs := []*schema.Message{
+		schema.UserMessage("initial task"),
+		schema.ToolMessage(`{"agent_id":"worker"}`, "spawn"),
+		schema.ToolMessage(`{"agents":[{"agent_id":"worker","status":"finished","result":"verified"}]}`, "wait"),
+		steer,
+		runtime,
+	}
+	answer := managerScript(3, msgs)
+	if !strings.Contains(answer.Content, "Request: "+request) || strings.Contains(answer.Content, cue) {
+		t.Fatalf("offline manager answered the runtime cue instead of the user: %s", answer.Content)
+	}
+	quoted := schema.UserMessage(cue)
+	quoted.Extra = map[string]any{store.MessageSourceKey: store.MessageSourceHuman}
+	answer = managerScript(4, append(msgs, quoted))
+	if !strings.Contains(answer.Content, "Request: "+cue) {
+		t.Fatalf("offline manager discarded the human's matching text: %s", answer.Content)
 	}
 }

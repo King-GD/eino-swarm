@@ -6585,7 +6585,11 @@ on the same path, without a sample domain baked in), a language-tagged
 same offline path. Under `go test` those last two extras are omitted:
 each extra word is another `mockChunkDelay`, and streaming them on every
 manager answer blew the engine package's 10m budget. `zwai --mock` and
-Playwright (`go run`) still emit them.
+Playwright (`go run`) still emit them. The answer's request line follows
+the latest user input, including a steer or an image caption. Runtime-tagged
+instructions such as the working graph reminder do not replace it.
+`TestOfflineManagerKeepsRequestAfterRuntimeCue` also checks that a user can
+submit the same text as a cue and still have it attributed to them.
 
 It answers as a **memory reviewer** too: the post-turn script submits a complete
 `apply_memory_review` batch derived from effective source events, with exact
