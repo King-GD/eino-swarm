@@ -102,6 +102,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   Desktop, Web and paired phones can explicitly merge it into the separate
   project graph and switch between the two views. Existing shared records
   remain available in project scope.
+- Cross-desktop task continuation runs in a dedicated sub-agent. Its final
+  result returns to the ordinary conversation while source history and file
+  inspection stay in the sub-agent context.
 - Grouped six optional AI functions under Models with one configuration drawer
   per function. Fresh installs enable automatic naming and opt in separately to
   suggestions, graph recording, translation and voice. Naming follows the

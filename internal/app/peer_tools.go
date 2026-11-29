@@ -25,11 +25,8 @@ type desktopPeerTool struct {
 }
 
 func installPeerTools(eng *engine.Engine, peers *desktoppair.Service) {
-	eng.SetDesktopPeerTools(func(turn *store.Turn, planning bool) []tool.BaseTool {
-		if !eng.Config().DesktopPeersAllowed() {
-			return nil
-		}
-		return []tool.BaseTool{&desktopPeerTool{engine: eng, peers: peers, threadID: turn.ThreadID, planning: planning}}
+	eng.SetDesktopPeerTool(func(turn *store.Turn, planning bool) tool.BaseTool {
+		return &desktopPeerTool{engine: eng, peers: peers, threadID: turn.ThreadID, planning: planning}
 	})
 }
 

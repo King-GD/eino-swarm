@@ -760,10 +760,12 @@ model's visual input path, independently of OCR availability.
 ## Desktop task continuation
 
 A request to continue another desktop's project task enters the acting
-computer's ordinary conversation. Its manager resolves the source desktop,
-project and task through `desktop_peer` and continues in its own workspace.
-The paired phone forwards the normal conversation input through its existing
-connection. No separate peer conversation or proposal is created.
+computer's ordinary conversation, including when forwarded by a paired phone.
+The manager handles local work directly and delegates cross-host work through
+`continue_desktop_task`. The synchronous Eino sub-agent receives the task brief
+and uses its own model context. Only its bounded final result returns to the
+manager. Source history, listings and fetched file contents stay in the
+sub-agent's tool context.
 
 `internal/desktoppair` owns an independent relay-only Pairlink receiver. An
 authorized desktop on the configured Gateway can join when normal startup
@@ -771,13 +773,13 @@ admits work. The Gateway binds sessions to the authorized devices and account.
 The source engine verifies that authority and accepts project, task, history and
 file reads. Project and task names resolve uniquely, with archived tasks included.
 `internal/peerresource` reads source identity and its recent visible history in
-one snapshot. Older history remains pageable. Remote content is evidence for
-the acting manager.
+one snapshot. Older history remains pageable through the sub-agent's
+`desktop_peer` operations. The sub-agent treats source content as evidence.
 
 `internal/peerfiles` stages a rooted source file during transfer. The acting
 engine verifies its size and SHA-256 before attaching the original bytes to the
-current local conversation. The acting manager uses its ordinary tools and
-model to produce results on that computer.
+current local conversation. The sub-agent uses the permitted local work
+tools to produce results on the acting computer. Planning remains read-only.
 
 ## Phone remote (pairlink)
 

@@ -7,7 +7,8 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 - 状态 active。范围为同一 Gateway 账号下已获授权的桌面。关联功能 `F-136`。桌面票据和配对手机 RPC 使用独立 relay 和协议。Gateway 绑定授权来源、目的设备及会话。已有显式关闭及旧绑定仍受约束；退出、切换授权或撤销会使不再获授权的链路失效。
 - 接手必须唯一确定来源设备、项目和项目内的任务。来源端在同一存储快照中读实际身份和最近公开历史，归档状态不影响发现。重名不替用户选择。历史只包含公开对话事件并按序分页，长文本可按事件和偏移读取。
 - 来源端只提供项目、任务、历史和受限的文件读取。文件绑定明确的任务或项目根，旧共用目录任务须走项目范围。执行端校验原始返回的大小和 SHA-256 后才把文件附到本地对话。继续执行、模型和产物均归执行端。旧的专用界面请求及远端写操作已退出产品入口。
-- 实现 `internal/app/peer_source.go`、`internal/app/peer_tools.go`、`internal/peerresource`、`internal/peerfiles`。验证 `internal/app/desktop_peer_phone_acceptance_test.go`、`internal/app/desktop_peer_acceptance_test.go`。
+- 主智能体通过 `continue_desktop_task` 递交跨主机工作的任务简述。来源操作及原始工具结果仅供专用子智能体使用，主智能体收到有长度上限的结果。子智能体沿用执行端的本地工具权限，规划模式下禁止导入及其他本地写入。
+- 实现 `internal/engine/desktop_peer_delegate.go`、`internal/app/peer_source.go`、`internal/app/peer_tools.go`、`internal/peerresource`、`internal/peerfiles`。验证 `internal/engine/desktop_peer_delegate_test.go`、`internal/app/desktop_peer_phone_acceptance_test.go`、`internal/app/desktop_peer_acceptance_test.go`。
 
 ## C-064 Legacy Nuwa, work-record and knowledge data is neither imported nor shown
 
