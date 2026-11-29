@@ -154,6 +154,93 @@ test("an Android update stays above the signed-out user center", async ({ page }
   expect(await banner.boundingBox()).not.toBeNull()
 })
 
+test("one Android download follows navigation and the manual update sheet", async ({ page }) => {
+  const next = bump(shell.version)
+  await page.addInitScript((version) => {
+    type Progress = (value: { received: number; total: number }) => void
+    const listeners = new Map<string, Progress>()
+    const installs: (() => void)[] = []
+    let nextListener = 0
+    Object.assign(window, {
+      testAppUpdate: {
+        calls: () => ({ installs: installs.length, listeners: listeners.size }),
+        progress: (received: number) => listeners.forEach((notify) => notify({ received, total: 100 })),
+        finish: () => installs.forEach((resolve) => resolve()),
+      },
+      CapacitorCustomPlatform: { name: "android" },
+      Capacitor: {
+        PluginHeaders: [
+          { name: "App", methods: [{ name: "getInfo", rtype: "promise" }] },
+          { name: "AppUpdate", methods: [
+            { name: "addListener" }, { name: "removeListener" }, { name: "install", rtype: "promise" },
+          ] },
+        ],
+        nativeCallback(plugin: string, method: string, options: { callbackId: string }, notify: Progress) {
+          if (plugin !== "AppUpdate") throw new Error("unsupported test bridge call")
+          if (method === "addListener") {
+            const id = String(++nextListener)
+            listeners.set(id, notify)
+            return id
+          }
+          if (method === "removeListener") listeners.delete(options.callbackId)
+        },
+        nativePromise(plugin: string, method: string) {
+          if (plugin === "App" && method === "getInfo") return Promise.resolve({ version })
+          if (plugin === "AppUpdate" && method === "install") return new Promise<void>((resolve) => installs.push(resolve))
+          throw new Error("unsupported test bridge call")
+        },
+      },
+    })
+  }, shell.version)
+  await page.route(RELEASES_LATEST_URL, (route) => route.fulfill({ json: release(next) }))
+  await page.goto("/?mock=1&tick=0")
+
+  const banner = page.getByTestId("app-update")
+  const update = (view: typeof banner) => view.getByRole("button", { name: "更新", exact: true })
+  await update(banner).click()
+  await expect.poll(() => page.evaluate(() => window.testAppUpdate.calls())).toEqual({ installs: 1, listeners: 1 })
+  await page.evaluate(() => window.testAppUpdate.progress(40))
+  await expect(banner.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "40")
+
+  // The inbox shares a branch with the thread, but opening User center used
+  // to mount a second banner with a fresh, actionable offer over the first.
+  await page.getByRole("button", { name: "返回" }).click()
+  await page.getByRole("button", { name: "菜单" }).click()
+  await page.getByRole("menuitem", { name: "用户中心" }).click()
+  await expect(page.getByRole("dialog", { name: "用户中心" })).toBeVisible()
+  await expect(banner).toHaveCount(1)
+  await expect(banner.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "40")
+  await expect(update(banner)).toBeDisabled()
+  await page.getByRole("dialog", { name: "用户中心" }).getByRole("button", { name: "关闭" }).click()
+
+  await page.getByTestId("new-chat").click()
+  await expect(page.getByLabel("新消息")).toBeVisible()
+  await expect(banner.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "40")
+  await page.getByRole("button", { name: "返回" }).click()
+  await page.getByRole("button", { name: "菜单" }).click()
+  await page.getByRole("menuitem", { name: "检查新版本" }).click()
+  const sheet = page.getByRole("dialog", { name: "检查新版本" })
+  await expect(sheet.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "40")
+  await expect(update(sheet)).toBeDisabled()
+  await page.evaluate(() => window.testAppUpdate.progress(75))
+  await expect(sheet.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "75")
+  await page.getByRole("button", { name: "关闭" }).click()
+  await expect(banner.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "75")
+  await page.evaluate(() => window.testAppUpdate.finish())
+  await expect.poll(() => page.evaluate(() => window.testAppUpdate.calls())).toEqual({ installs: 1, listeners: 0 })
+  await expect(banner.getByRole("progressbar")).toHaveCount(0)
+})
+
+declare global {
+  interface Window {
+    testAppUpdate: {
+      calls(): { installs: number; listeners: number }
+      progress(received: number): void
+      finish(): void
+    }
+  }
+}
+
 test("the iOS menu has no GitHub installer check", async ({ page }) => {
   await page.addInitScript((version) => {
     Object.assign(window, {

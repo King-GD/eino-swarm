@@ -5330,12 +5330,20 @@ any artefact that is not this repo's `zwai-*-android.apk` on a GitHub host.
 A menu check always requests: a fresh cache and Not now do not answer it,
 and a failed response is that response's error rather than silence. The
 quiet bar still stays silent on failure.
-`mobile/src/components/update-notice.test.tsx` is why Update starts that
-install and why Not now hides the bar. `mobile/src/components/version-check.test.tsx`
+`mobile/src/components/update-notice.test.tsx` checks starting an install
+and retaining dismissal across screen changes. `mobile/src/components/version-check.test.tsx`
 is why the menu shows fetching, the current build, the install question, and
 the feed error. The browser walkthrough does not check on its own, so
 `mobile/src/app.test.tsx` still sees no Update button.
-`mobile/e2e/version-check.spec.ts` drives that menu check against a stubbed feed.
+`mobile/e2e/version-check.spec.ts` drives the menu against a fixture feed.
+Its Android bridge fixture holds an install open while navigating through
+the inbox, User center and New chat, then opens and closes the manual
+update sheet. It requires the same byte progress on each screen, one install
+call and one progress listener that is removed after completion.
+For packaged Android verification, use a disposable offline emulator and
+a throttled fixture APK. Drive the same navigation in the WebView, verify
+that a duplicate native bridge call receives `install_in_progress`, and
+check that Android reaches the system installer once for the fixture APK.
 
 `mobile/src/lib/mock-link.test.ts` is why the walkthrough host answers the
 same ops with the same shapes, streams a turn to whoever is watching, says

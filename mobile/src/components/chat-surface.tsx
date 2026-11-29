@@ -2,7 +2,6 @@ import { usePhoneAccount } from "@/components/gateway-account-shell"
 import type { ReactNode } from "react"
 
 import { DirectChatScreen } from "@/components/direct-chat-screen"
-import { UpdateNotice } from "@/components/update-notice"
 import type { DirectProvider } from "@/lib/direct-provider"
 import type { SavedLink } from "@/lib/store"
 
@@ -47,7 +46,6 @@ export function ChatSurface({
   const account = usePhoneAccount()
   return (
     <div className="flex h-full min-w-0 flex-col overflow-hidden">
-      <UpdateNotice />
       {banner}
       <div className="min-h-0 flex-1">
         <DirectChatScreen

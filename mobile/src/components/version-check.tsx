@@ -1,36 +1,34 @@
 import { useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 
+import { installError, useAppUpdate } from "@/components/app-update-provider"
 import { Button } from "@/components/ui/button"
-import {
-  checkAppVersionNow,
-  downloadStatus,
-  installUpdate,
-  listenDownloadProgress,
-  type DownloadProgress,
-  type UpdateOffer,
-  type VersionCheckResult,
-} from "@/lib/app-update"
+import { checkAppVersionNow, downloadStatus, type VersionCheckResult } from "@/lib/app-update"
 import { t } from "@/lib/i18n"
 
 type Phase = VersionCheckResult | { status: "checking" }
 
 export function VersionCheck({ onClose }: { onClose: () => void }) {
-  const [phase, setPhase] = useState<Phase>({ status: "checking" })
-  const [busy, setBusy] = useState(false)
-  const [progress, setProgress] = useState<DownloadProgress | null>(null)
-  const [installError, setInstallError] = useState<string>()
-  const busyRef = useRef(false)
+  const { download, failure, upgrade } = useAppUpdate()
+  const [phase, setPhase] = useState<Phase>(() => download
+    ? { status: "available", offer: download.offer }
+    : { status: "checking" })
+  const checkOnOpen = useRef(!download)
+  const live = useRef(false)
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
 
   useEffect(() => {
-    let live = true
-    void checkAppVersionNow().then((result) => {
-      if (live) setPhase(result)
-    })
+    live.current = true
+    let checking = true
+    if (checkOnOpen.current) {
+      void checkAppVersionNow().then((result) => {
+        if (checking) setPhase(result)
+      })
+    }
     return () => {
-      live = false
+      checking = false
+      live.current = false
     }
   }, [])
 
@@ -49,30 +47,24 @@ export function VersionCheck({ onClose }: { onClose: () => void }) {
     }
   }, [])
 
-  const offer = phase.status === "available" ? phase.offer : null
-  const download = busy ? downloadStatus(progress) : null
-  const statusText = download
-    ? download.text
-    : phase.status === "checking"
+  const offer = download?.offer ?? (phase.status === "available" ? phase.offer : null)
+  const progress = download ? downloadStatus(download.progress) : null
+  const checking = !download && phase.status === "checking"
+  const statusText = progress
+    ? progress.text
+    : checking
       ? t("update.checking")
       : phase.status === "current"
         ? t("update.current")
         : offer
           ? t("update.ask", { version: offer.version })
           : ""
-  const failed = !download && (phase.status === "error" ? phase.message : installError)
+  const failed = !download && (phase.status === "error" ? phase.message : installError(failure, offer))
 
   const onUpgrade = () => {
-    if (!offer || busyRef.current) return
-    busyRef.current = true
-    setBusy(true)
-    setProgress(null)
-    setInstallError(undefined)
-    void runUpgrade(offer, setProgress, (message) => {
-      busyRef.current = false
-      setBusy(false)
-      if (message) setInstallError(message)
-      else onCloseRef.current()
+    if (!offer) return
+    void upgrade(offer).then((result) => {
+      if (live.current && result === "installed") onCloseRef.current()
     })
   }
 
@@ -89,7 +81,7 @@ export function VersionCheck({ onClose }: { onClose: () => void }) {
         role="dialog"
         aria-modal="true"
         aria-labelledby="version-check-title"
-        aria-busy={phase.status === "checking" || busy}
+        aria-busy={checking || Boolean(download)}
         className="relative z-10 rounded-t-2xl border border-border bg-background px-5 pb-[env(safe-area-inset-bottom)] pt-4"
       >
         <h2 id="version-check-title" className="text-lg font-semibold tracking-tight">
@@ -105,7 +97,7 @@ export function VersionCheck({ onClose }: { onClose: () => void }) {
             {failed}
           </p>
         ) : null}
-        {phase.status === "checking" || (download && download.percent == null) ? (
+        {checking || (progress && progress.percent == null) ? (
           <div
             role="progressbar"
             aria-label={statusText || t("update.checking")}
@@ -114,16 +106,16 @@ export function VersionCheck({ onClose }: { onClose: () => void }) {
             <div className="h-full w-1/3 animate-pulse bg-primary" />
           </div>
         ) : null}
-        {download?.percent != null ? (
+        {progress?.percent != null ? (
           <div
             role="progressbar"
             aria-valuemin={0}
             aria-valuemax={100}
-            aria-valuenow={download.percent}
-            aria-label={download.text}
+            aria-valuenow={progress.percent}
+            aria-label={progress.text}
             className="mt-3 h-1 overflow-hidden rounded-full bg-muted"
           >
-            <div className="h-full bg-primary" style={{ width: `${download.percent}%` }} />
+            <div className="h-full bg-primary" style={{ width: `${progress.percent}%` }} />
           </div>
         ) : null}
         <div className="mt-4 flex justify-end gap-2 pb-4">
@@ -132,7 +124,7 @@ export function VersionCheck({ onClose }: { onClose: () => void }) {
               <Button
                 type="button"
                 variant="ghost"
-                disabled={busy}
+                disabled={Boolean(download)}
                 aria-label={t("update.later")}
                 onClick={onClose}
               >
@@ -140,7 +132,7 @@ export function VersionCheck({ onClose }: { onClose: () => void }) {
               </Button>
               <Button
                 type="button"
-                disabled={busy}
+                disabled={Boolean(download)}
                 aria-label={t("update.upgrade")}
                 onClick={onUpgrade}
               >
@@ -157,20 +149,4 @@ export function VersionCheck({ onClose }: { onClose: () => void }) {
     </div>,
     document.body,
   )
-}
-
-async function runUpgrade(
-  offer: UpdateOffer,
-  onProgress: (progress: DownloadProgress) => void,
-  done: (message?: string) => void,
-) {
-  const stop = await listenDownloadProgress(onProgress)
-  try {
-    const result = await installUpdate(offer)
-    if (result === "permission") done(t("update.permission"))
-    else if (result === "failed") done(t("update.failed"))
-    else done()
-  } finally {
-    stop()
-  }
 }

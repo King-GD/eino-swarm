@@ -21,6 +21,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Downloads one release APK and hands it to the system installer.
@@ -33,6 +34,8 @@ public class AppUpdatePlugin extends Plugin {
     static final int MAX_HOPS = 5;
     static final String REPO_PREFIX = "/LubyRuffy/eino-swarm/";
     static final long PROGRESS_EVERY_NS = 200_000_000L;
+    // Every Activity and WebView in this process shares the same APK cache file.
+    private static final AtomicBoolean INSTALL_IN_PROGRESS = new AtomicBoolean();
 
     /** received/total byte counts. total is negative when the server omitted a length. */
     interface ByteProgress {
@@ -51,33 +54,54 @@ public class AppUpdatePlugin extends Plugin {
             call.reject("no_activity");
             return;
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                && !activity.getPackageManager().canRequestPackageInstalls()) {
-            Intent settings = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES);
-            settings.setData(Uri.parse("package:" + activity.getPackageName()));
-            activity.startActivity(settings);
-            call.reject("install_permission");
+        if (!INSTALL_IN_PROGRESS.compareAndSet(false, true)) {
+            call.reject("install_in_progress");
             return;
         }
-        new Thread(() -> {
-            try {
-                File apk = download(activity, url, (received, total) -> publishProgress(activity, received, total));
-                activity.runOnUiThread(() -> {
-                    if (activity.isDestroyed()) {
-                        call.reject("no_activity");
-                        return;
-                    }
-                    try {
-                        openInstaller(activity, apk);
-                        call.resolve();
-                    } catch (RuntimeException ex) {
-                        call.reject("install_failed");
-                    }
-                });
-            } catch (Exception ex) {
-                activity.runOnUiThread(() -> call.reject("download_failed"));
+        boolean started = false;
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    && !activity.getPackageManager().canRequestPackageInstalls()) {
+                Intent settings = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES);
+                settings.setData(Uri.parse("package:" + activity.getPackageName()));
+                activity.startActivity(settings);
+                call.reject("install_permission");
+                return;
             }
-        }).start();
+            new Thread(() -> downloadAndInstall(activity, url, call)).start();
+            started = true;
+        } catch (RuntimeException ex) {
+            call.reject("install_failed");
+        } finally {
+            if (!started) INSTALL_IN_PROGRESS.set(false);
+        }
+    }
+
+    private void downloadAndInstall(Activity activity, String url, PluginCall call) {
+        File apk;
+        try {
+            apk = download(activity, url, (received, total) -> publishProgress(activity, received, total));
+        } catch (Exception ex) {
+            activity.runOnUiThread(() -> {
+                INSTALL_IN_PROGRESS.set(false);
+                call.reject("download_failed");
+            });
+            return;
+        }
+        activity.runOnUiThread(() -> {
+            try {
+                if (activity.isDestroyed()) {
+                    call.reject("no_activity");
+                    return;
+                }
+                openInstaller(activity, apk);
+                call.resolve();
+            } catch (RuntimeException ex) {
+                call.reject("install_failed");
+            } finally {
+                INSTALL_IN_PROGRESS.set(false);
+            }
+        });
     }
 
     static String allowed(String raw, boolean start) {

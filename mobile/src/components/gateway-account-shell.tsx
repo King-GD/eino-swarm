@@ -123,8 +123,10 @@ export function GatewayAccountShell({ children }: { children: ReactNode }) {
         onRefresh={refresh} onOtherWays={mode === "local" ? otherWays : undefined} /> : undefined,
       pcs: account.status === "authorized" ? { hosts: account.hosts, origin: account.session?.origin, connect } : undefined,
     }}>
-      {restricted ? screen : <div key={`${mode}:${account.session?.origin ?? ""}:${account.session?.user.id ?? ""}:${account.session?.device.id ?? ""}`} className="h-full min-h-0" inert={open || undefined} aria-hidden={open || undefined}>{children}</div>}
-      {open && !restricted ? <div role="dialog" aria-modal="true" aria-label={t("account.title")} className="fixed inset-0 z-50 bg-background pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] pt-[env(safe-area-inset-top)]">{screen}</div> : null}
+      <div className="relative h-full min-h-0">
+        {restricted ? screen : <div key={`${mode}:${account.session?.origin ?? ""}:${account.session?.user.id ?? ""}:${account.session?.device.id ?? ""}`} className="h-full min-h-0" inert={open || undefined} aria-hidden={open || undefined}>{children}</div>}
+        {open && !restricted ? <div role="dialog" aria-label={t("account.title")} className="absolute inset-0 z-50 bg-background">{screen}</div> : null}
+      </div>
     </PhoneAccountContext.Provider>
   )
 }

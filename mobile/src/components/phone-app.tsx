@@ -14,7 +14,6 @@ import { LinkBanner } from "@/components/link-banner"
 import { NewChatScreen } from "@/components/new-chat-screen"
 import { ScanScreen } from "@/components/scan-screen"
 import { ThreadScreen } from "@/components/thread-screen"
-import { UpdateNotice } from "@/components/update-notice"
 import { HostUpdateNotice } from "@/components/host-update-notice"
 import {
   bindFromURI,
@@ -744,7 +743,6 @@ export function PhoneApp() {
     if (account.empty) return <>{account.empty}{sheet}{modelSheet}</>
     return (
       <div className="flex h-full min-h-0 flex-col overflow-hidden">
-        <UpdateNotice />
         <div className="min-h-0 flex-1">
           <ScanScreen
             key={locale}
@@ -775,7 +773,6 @@ export function PhoneApp() {
   if (composing && surface !== "chat") {
     return gate(
       <div className="flex h-full min-w-0 flex-col overflow-hidden">
-        <UpdateNotice />
         {link ? banner : null}
         <div className="screen-push flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           {/* Keyed on the locale only: switching PC re-picks the project,
@@ -818,7 +815,6 @@ export function PhoneApp() {
     const detail = view.detail
     return gate(
       <div className="flex h-full min-w-0 flex-col overflow-hidden">
-        <UpdateNotice />
         {banner}
         <div className="screen-push flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           <ThreadScreen
@@ -913,7 +909,6 @@ export function PhoneApp() {
 
   return gate(
     <div className="flex h-full min-w-0 flex-col overflow-hidden">
-      <UpdateNotice />
       {link ? banner : null}
       <div className="min-h-0 flex-1">
         <HomeScreen

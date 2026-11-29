@@ -728,18 +728,21 @@ If the newest Release has no matching Android APK, it searches the release
 list for the newest version with an installable APK; a desktop-only version
 does not offer a phone update.
 It does not ask the PC. The browser walkthrough (`?mock=1`) does not check,
-so a desk session never phones GitHub. On Android the offer is pinned at the
-top of User center, above the title and account content, including the
-signed-out account page, and it stays put while that page scrolls. A newer `zwai-*-android.apk` on
-Android is downloaded and handed to the system installer. While the bytes
-are moving, the banner shows the percent when the response has a length,
-otherwise how much has arrived. The sheet still
-needs a tap, and the first time Android may ask to allow installs from this
-app. iOS beta builds are installed and updated through TestFlight; the GitHub
+so a desk session never phones GitHub. Android pins one update banner above
+the app's screens, including signed-out User center. The banner and
+**Menu → Check for updates** share the active download. Switching pages or
+opening the menu check keeps the current progress and disables another
+Update until the attempt ends. Closing the menu sheet leaves the download
+running. The banner shows a percentage when the response has a length and
+the downloaded byte count otherwise. Android hands the downloaded
+`zwai-*-android.apk` to the system installer, which still needs confirmation
+and may first ask to allow installs from this app. iOS beta builds are
+installed and updated through TestFlight; the GitHub
 update check and installer are not shown there. **Not now** hides the Android
 offer until a later one is published. A failed automatic check stays quiet.
-On Android and in the browser walkthrough, **Menu → Check for updates** requests:
-it shows that it is fetching, says when this build is current, asks before
+On Android and in the browser walkthrough, **Menu → Check for updates** runs a
+fresh check when no download is active. It shows that it is fetching, says
+when this build is current, asks before
 an install, and shows the response's own error. The download only follows `github.com/LubyRuffy/eino-swarm`
 and GitHub's release-asset hosts. The Mac desktop app uses that same
 release: `zwai-<version>-darwin-<arch>.zip` (a `zwai.app`), built with

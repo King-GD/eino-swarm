@@ -22,6 +22,7 @@ import {
 } from "@/lib/app-update"
 import { setLocale, t } from "@/lib/i18n"
 
+import { AppUpdateProvider } from "./app-update-provider"
 import { UpdateNotice } from "./update-notice"
 
 const offer: UpdateOffer = {
@@ -42,7 +43,7 @@ describe("UpdateNotice", () => {
 
   it("stays out of the way when nothing is newer", async () => {
     vi.mocked(checkForAppUpdate).mockResolvedValue(null)
-    render(<UpdateNotice />)
+    render(<UpdateNotice />, { wrapper: AppUpdateProvider })
     await waitFor(() => expect(checkForAppUpdate).toHaveBeenCalled())
     expect(screen.queryByRole("button", { name: t("update.upgrade") })).not.toBeInTheDocument()
   })
@@ -50,7 +51,7 @@ describe("UpdateNotice", () => {
   it("offers the newer version and hands the install to the platform", async () => {
     vi.mocked(checkForAppUpdate).mockResolvedValue(offer)
     vi.mocked(installUpdate).mockResolvedValue("installed")
-    render(<UpdateNotice />)
+    render(<UpdateNotice />, { wrapper: AppUpdateProvider })
     expect(await screen.findByRole("status")).toHaveTextContent(
       t("update.available", { version: "2.4.0" }),
     )
@@ -61,7 +62,7 @@ describe("UpdateNotice", () => {
   it("says when Android still needs install permission", async () => {
     vi.mocked(checkForAppUpdate).mockResolvedValue(offer)
     vi.mocked(installUpdate).mockResolvedValue("permission")
-    render(<UpdateNotice />)
+    render(<UpdateNotice />, { wrapper: AppUpdateProvider })
     fireEvent.click(await screen.findByRole("button", { name: t("update.upgrade") }))
     expect(await screen.findByRole("status")).toHaveTextContent(t("update.permission"))
   })
@@ -74,7 +75,7 @@ describe("UpdateNotice", () => {
         finish = resolve
       }),
     )
-    render(<UpdateNotice />)
+    render(<UpdateNotice />, { wrapper: AppUpdateProvider })
     const button = await screen.findByRole("button", { name: t("update.upgrade") })
     fireEvent.click(button)
     fireEvent.click(button)
@@ -97,7 +98,7 @@ describe("UpdateNotice", () => {
       onProgress({ received: 40, total: 100 })
       return () => undefined
     })
-    render(<UpdateNotice />)
+    render(<UpdateNotice />, { wrapper: AppUpdateProvider })
     fireEvent.click(await screen.findByRole("button", { name: t("update.upgrade") }))
     const bar = await screen.findByRole("progressbar")
     expect(bar).toHaveAttribute("aria-valuenow", "40")
@@ -108,18 +109,18 @@ describe("UpdateNotice", () => {
 
   it("hides that version after Not now", async () => {
     vi.mocked(checkForAppUpdate).mockResolvedValue(offer)
-    render(<UpdateNotice />)
+    render(<UpdateNotice />, { wrapper: AppUpdateProvider })
     fireEvent.click(await screen.findByRole("button", { name: t("update.later") }))
     expect(dismissUpdate).toHaveBeenCalledWith("2.4.0")
     expect(screen.queryByRole("button", { name: t("update.upgrade") })).not.toBeInTheDocument()
   })
 
-  it("hides a second offer when either one is dismissed", async () => {
+  it("keeps the offer dismissed when the visible screen changes", async () => {
     vi.mocked(checkForAppUpdate).mockResolvedValue(offer)
-    render(<><UpdateNotice /><UpdateNotice /></>)
-    const later = await screen.findAllByRole("button", { name: t("update.later") })
-    expect(later).toHaveLength(2)
-    fireEvent.click(later[0])
-    await waitFor(() => expect(screen.queryByRole("button", { name: t("update.upgrade") })).not.toBeInTheDocument())
+    const { rerender } = render(<><UpdateNotice /><main key="inbox" /></>, { wrapper: AppUpdateProvider })
+    fireEvent.click(await screen.findByRole("button", { name: t("update.later") }))
+    rerender(<><UpdateNotice /><main key="conversation" /></>)
+    expect(screen.queryByTestId("app-update")).not.toBeInTheDocument()
+    expect(checkForAppUpdate).toHaveBeenCalledOnce()
   })
 })
