@@ -200,6 +200,9 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 	managerTools = append(managerTools, AskUserTool(rt.waitAsk))
 	managerTools = append(managerTools, rt.managerScheduleTools(turn)...)
 	managerTools = append(managerTools, rt.managerTaskTools(turn)...)
+	if e.desktopPeerTools != nil {
+		managerTools = append(managerTools, e.desktopPeerTools(turn, planning)...)
+	}
 	managerTools = append(managerTools, e.taskPanelTools(turn, toolset, planning)...)
 	budget := e.cfg.SwarmSnapshot().ManagerIterations()
 	if pursuingGoal(th) && !pausedStandingGoal(th) {

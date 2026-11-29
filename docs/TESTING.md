@@ -21,6 +21,31 @@ an unavailable cache may still leave a disabled Gateway snapshot. Connection tes
 wait until a dial has started before unmount and account for retained sockets when
 switching PCs; a reused valid ticket intentionally avoids another connect request.
 
+## Desktop task continuation (F-136 / C-065)
+
+Run the affected race suites in `internal/desktoppair`, `internal/peerfiles`,
+`internal/peerresource`, `internal/server`, `internal/remote` and `internal/app`.
+`frontend/e2e/paired-work-conversation.spec.ts` and
+`mobile/e2e/paired-work-conversation.spec.ts` exercise ordinary conversation
+input with no dedicated collaboration panel.
+
+`TestDesktopPeerThroughGateway` takes a private fixture path in
+`ZWAI_TEST_PEER_GATEWAY_FILE`. `TestDesktopPeerPhoneModelThroughGateway` uses
+`ZWAI_TEST_PEER_MOBILE_GATEWAY_FILE` with an additional approved mobile identity.
+Run them serially when sharing device identities. Both start two real engines.
+The phone test sends ordinary text over Pairlink, drives the model HTTP call
+through source discovery, reads B's task and verified file, and produces an
+output in A's current task. It checks the output through ordinary phone file
+RPC and verifies that B's task stays intact.
+
+`BindFlowTests/testNativePhoneContinuesBProjectTaskLocallyOnA` in
+`mobile/e2e/ios-desktop-peer.swift` exercises the packaged iOS app. Start
+`TestDesktopPeerNativeFixture` with the same private Gateway fixture and
+`ZWAI_TEST_PEER_NATIVE_RECEIPT` set to a fresh private `fixture.json`. Pass the
+prompt, result labels and proof values from the receipt to XCTest. The
+companion `fixture.json.stop` ends the owned engine fixture. Keep credentials,
+screenshots and receipts outside the checkout.
+
 ## Voice input and spoken answers (F-148 / C-048)
 
 Versioned Gateway parameters have separate parser, publication and request-boundary regressions:

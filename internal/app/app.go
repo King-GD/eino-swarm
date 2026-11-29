@@ -22,8 +22,11 @@ import (
 
 	"github.com/LubyRuffy/eino-swarm/frontend"
 	"github.com/LubyRuffy/eino-swarm/internal/config"
+	"github.com/LubyRuffy/eino-swarm/internal/desktoppair"
 	"github.com/LubyRuffy/eino-swarm/internal/engine"
 	"github.com/LubyRuffy/eino-swarm/internal/panelplugins/easm"
+	"github.com/LubyRuffy/eino-swarm/internal/peerfiles"
+	"github.com/LubyRuffy/eino-swarm/internal/peerresource"
 	"github.com/LubyRuffy/eino-swarm/internal/provider"
 	"github.com/LubyRuffy/eino-swarm/internal/remote"
 	"github.com/LubyRuffy/eino-swarm/internal/search"
@@ -68,6 +71,7 @@ type App struct {
 	Engine *engine.Engine
 	Server *server.Server
 	Remote *remote.Host
+	Peers  *desktoppair.Service
 	Search *search.Service
 	Logger *slog.Logger
 
@@ -151,16 +155,19 @@ func New(opts Options) (*App, error) {
 
 	host := remote.New(eng, cfg, logger)
 	host.SetVersion(opts.Version)
+	srv.SetRemote(host)
+	peers := desktoppair.New(cfg, desktopPeerSource(peerresource.New(eng), peerfiles.New(eng)))
+	installPeerTools(eng, peers)
 	if !opts.HostUpdateTrial {
 		host.StartBackground()
+		peers.Start()
 	}
-	srv.SetRemote(host)
 	srv.SetSearch(idx)
 	logger.Info("engine startup", "phase", "local_handlers_ready", "duration_ms", time.Since(phaseStarted).Milliseconds())
 	startupCtx, startupStop := context.WithCancel(context.Background())
 	a := &App{
 		Config: cfg, Store: st, Pool: pool, Engine: eng, Server: srv,
-		Remote: host, Search: idx, Logger: logger, addr: addr,
+		Remote: host, Peers: peers, Search: idx, Logger: logger, addr: addr,
 		startupCtx: startupCtx, startupStop: startupStop, hostListener: opts.HostListener,
 	}
 	a.hostTrial.Store(opts.HostUpdateTrial)
@@ -274,6 +281,9 @@ func (a *App) Shutdown(ctx context.Context) {
 		if err := srv.Shutdown(ctx); err != nil {
 			_ = srv.Close()
 		}
+	}
+	if a.Peers != nil {
+		a.Peers.Close()
 	}
 	if a.Remote != nil {
 		a.Remote.Stop()

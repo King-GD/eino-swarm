@@ -10,6 +10,7 @@ This is the current user-facing capability map. The code and tests named below a
     - `F-125` Unread completion attention
     - `F-130` Agent runs, tools, and live control
     - `F-135` Independent task coordination
+    - `F-136` Desktop collaboration
     - `F-131` Work graph tools and per-request digest
     - `F-132` Graph subjects: identity, merge, versions and credentials
     - `F-133` Graph to-dos and evidence rules
@@ -222,6 +223,12 @@ This is the current user-facing capability map. The code and tests named below a
 
 - 目的：让不同 PC 对话的管理 Agent 发现活跃任务、协商共享资源的处理顺序；使用者：PC 用户和配对手机用户；入口：manager 工具 `list_tasks`、`send_task_message`、`read_task_messages`，对话内的协作消息通知；输入：真实 conversation ID、消息和可选收件游标；输出：活跃任务的工作目录/请求/状态、持久化发送回执、来源可追溯的消息和明确回复；前置条件：同一 host 的未归档对话；失败表现：未知/归档目标、非法参数或数据库错误返回工具错误，不伪造送达；关联契约：`C-021`、`C-012`；实现证据：`internal/engine/task_coordination.go`、`internal/engine/task_coordination_flow_test.go`、`internal/store/event_kind.go`、`frontend/e2e/task-coordination.spec.ts`、`mobile/src/lib/task-message.test.ts`。
 - 这是通信协商能力。发现结果不是资源锁，发送成功不是接收方已同意；双方明确回复后才可依赖分工或执行顺序。消息不会代替用户授权、自动启动空闲对话、解除暂停或打断另一个任务。
+
+### F-136 Continue a task from another desktop
+
+- 入口：桌面普通对话或配对手机上选中执行电脑后的普通对话。用户指定来源电脑、项目和任务。两台电脑须在线，并在支持桌面通信的同一 Gateway 上以同一账号获授权。
+- 管理 Agent 用 `desktop_peer` 精确查任务，读取可见历史，并按需把已核验的任务或项目文件保存到当前对话。归档和未归档任务均可查。重名需要在原对话里确认，来源找不到或离线时会报告原因。请求和产物由当前电脑执行和保存。
+- 关联契约 `C-065`。实现证据：`internal/app/peer_tools.go`、`internal/app/peer_source.go`、`internal/desktoppair`、`internal/peerresource`、`internal/peerfiles`。验证：`internal/app/desktop_peer_acceptance_test.go`、`internal/app/desktop_peer_phone_acceptance_test.go`、`frontend/e2e/paired-work-conversation.spec.ts`、`mobile/e2e/paired-work-conversation.spec.ts`。
 
 ### F-131 Work graph tools and per-request digest
 

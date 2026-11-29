@@ -1068,6 +1068,19 @@ toggle the right panel · `⌘J` open a terminal in the current project or
 conversation directory · `⌘,` settings · `Esc` closes the active preview, find
 bar, or other local overlay, and never stops a turn.
 
+## Continue a task from another computer
+
+Open an ordinary conversation on the computer that should do the work. From a
+paired phone, select that computer and open its conversation. In your message,
+name the source computer, its project and the task to continue. Both computers
+need to be online and authorized under the same account on a Gateway that
+supports desktop communication.
+
+The acting computer reads the matching task's visible history, brings over the
+files it needs and saves its work in the current conversation. It can look up
+archived tasks. If the names match several sources, specify which one in the
+conversation.
+
 ## Account and a paired phone
 
 The phone defaults to **Account** mode. It opens User center and requires an
@@ -1243,6 +1256,21 @@ Conversations name themselves. The first message is a placeholder. After the
 first reply a short title replaces it. A name you type is never overwritten.
 Switch it off in Settings → Swarm, or pin a cheaper model under Settings →
 Models.
+
+## Other devices
+
+On two computers signed in to the same Gateway account, open **Other devices**
+and enable collaboration on each. Choose an online computer to browse its
+projects, current or archived tasks, conversation history, and files. Load an
+older message or transfer a file when needed. Files sent to this machine appear
+in the collaboration inbox.
+
+The manager in a conversation can use the same discovery and file operations.
+This also works when you send the instruction from a paired phone. The manager
+can save a proposed remote task in your conversation. Open **Desktop
+delegations**, review the selected computer and the full task, and confirm
+sending. The receiving computer uses its own model and workspace. The manual
+desktop delegation form also accepts selected attachments.
 
 ## Other tasks on this PC
 

@@ -1191,6 +1191,19 @@ not wipe `label`.
 | `label` | the phone-reported one-line model, clipped to 80 runes |
 | `seen_at` | last time this fingerprint opened a link |
 
+## Desktop task continuation records (`F-136` / `C-065`)
+
+Source reads use the original project, thread and event rows. The acting
+computer stores imported files as ordinary attachments of the current
+conversation and writes results to its own task workspace. File transfers
+stage temporary source snapshots under `peer-files/`.
+
+Databases created by the earlier collaboration workflow can contain
+`peer_records`, `peer_drafts` and an inbox. The stored data stays on disk,
+follows its existing task deletion and backup rules, and is not used to start
+new work. Device identity and Gateway credentials remain in private remote
+storage.
+
 ## Lifecycle and retention
 
 - **Delete a conversation** (`DELETE /api/threads/:id`): its messages, turns,

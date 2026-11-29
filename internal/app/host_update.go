@@ -24,7 +24,10 @@ func (a *App) BeginHostUpdateTrial(verify remote.HostUpdateTrial) {
 }
 
 // StartPromotedHostAccounts runs only after the stable owner commits.
-func (a *App) StartPromotedHostAccounts() { a.Remote.StartBackground() }
+func (a *App) StartPromotedHostAccounts() {
+	a.Remote.StartBackground()
+	a.Peers.Start()
+}
 
 // EndHostUpdateTrial restores normal work admission after engine recovery.
 func (a *App) EndHostUpdateTrial() {

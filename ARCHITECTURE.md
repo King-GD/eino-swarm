@@ -757,6 +757,28 @@ role's own provider and protocol and sends the selected stored image. The
 result belongs to the open preview. Conversation sends use the conversation
 model's visual input path, independently of OCR availability.
 
+## Desktop task continuation
+
+A request to continue another desktop's project task enters the acting
+computer's ordinary conversation. Its manager resolves the source desktop,
+project and task through `desktop_peer` and continues in its own workspace.
+The paired phone forwards the normal conversation input through its existing
+connection. No separate peer conversation or proposal is created.
+
+`internal/desktoppair` owns an independent relay-only Pairlink receiver. An
+authorized desktop on the configured Gateway can join when normal startup
+admits work. The Gateway binds sessions to the authorized devices and account.
+The source engine verifies that authority and accepts project, task, history and
+file reads. Project and task names resolve uniquely, with archived tasks included.
+`internal/peerresource` reads source identity and its recent visible history in
+one snapshot. Older history remains pageable. Remote content is evidence for
+the acting manager.
+
+`internal/peerfiles` stages a rooted source file during transfer. The acting
+engine verifies its size and SHA-256 before attaching the original bytes to the
+current local conversation. The acting manager uses its ordinary tools and
+model to produce results on that computer.
+
 ## Phone remote (pairlink)
 
 Mobile account admission is separate from PC RPC. `gateway-account.ts` and

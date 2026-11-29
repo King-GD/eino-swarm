@@ -28,6 +28,15 @@ var graphTables = map[string]bool{
 	"graph_revisions":    true,
 }
 
+var desktopPeerTables = map[string]bool{
+	"peer_records": true,
+	"peer_drafts":  true,
+}
+
+func optionalTable(name string) bool {
+	return legacyTables[name] || graphTables[name] || desktopPeerTables[name]
+}
+
 func tableExists(ctx context.Context, q queryer, schema, table string) (bool, error) {
 	if !identRe.MatchString(schema) || !identRe.MatchString(table) {
 		return false, invalidf("identifier")
@@ -42,7 +51,7 @@ func tableExists(ctx context.Context, q queryer, schema, table string) (bool, er
 // presentOrOptional reports whether a table-list walk should touch the table
 // in schema: required tables always, legacy ones only when they exist.
 func presentOrOptional(ctx context.Context, q queryer, schema, table string) (bool, error) {
-	if !legacyTables[table] && !graphTables[table] {
+	if !optionalTable(table) {
 		return true, nil
 	}
 	return tableExists(ctx, q, schema, table)

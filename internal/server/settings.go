@@ -394,6 +394,8 @@ func (s *Server) putSettings(c *gin.Context) {
 		}
 		if req.Remote != nil {
 			next.Remote = *req.Remote
+			next.Remote.PeersEnabled = cfg.Remote.PeersEnabled
+			next.Remote.PeerOrigin, next.Remote.PeerOwner = cfg.Remote.PeerOrigin, cfg.Remote.PeerOwner
 		}
 		if req.Search != nil {
 			next.Search = *req.Search

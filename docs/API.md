@@ -21,6 +21,22 @@ the URL in `engine.json` (a random loopback port unless `--addr` was set).
 | `429` | too many terminals are already open |
 | `501` | the shell cannot do this (`reveal` / `open` when this process is not a loopback engine or the desktop app) |
 
+## Desktop task continuation
+
+`F-136` and `C-065`. Desktop/Web and paired phones use their ordinary
+conversation send entry. The manager's private `desktop_peer` tool searches
+the authenticated source and runs the remainder of the turn locally.
+
+- `takeover` uses the exact source desktop name or device ID, project name and
+  task title. It returns source identities and the first bounded page of recent
+  visible history. It refuses ambiguity and includes archived tasks.
+- `devices`, `projects` and `tasks` help clarify the source. `tasks` takes a
+  project ID, title query, archive filter, status and continuation cursor.
+- `history` pages the source thread by sequence. A large event can be read by its
+  event identity and continuation offset.
+- `files` browses either the source task or project root. `pull` imports an exact
+  relative path into the active local conversation after verifying the bytes.
+
 ## Voice
 
 `F-148` / `C-048`. Voice is independent of chat turns and writes no audio files

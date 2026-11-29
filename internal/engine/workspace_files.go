@@ -56,7 +56,7 @@ func (view WorkspaceView) ResolvePath(rel string) (string, error) {
 	if !strings.HasPrefix(abs, rootAbs+string(os.PathSeparator)) {
 		return "", fmt.Errorf("engine: %q is outside the conversation workspace", rel)
 	}
-	root, err := view.openRoot()
+	root, err := view.OpenRoot()
 	if errors.Is(err, fs.ErrNotExist) {
 		return abs, nil
 	}
@@ -75,7 +75,7 @@ func (view WorkspaceView) RevealPath(rel string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	root, err := view.openRoot()
+	root, err := view.OpenRoot()
 	if err != nil {
 		return "", err
 	}
@@ -129,7 +129,7 @@ func (view WorkspaceView) OpenFile(rel string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	root, err := view.openRoot()
+	root, err := view.OpenRoot()
 	if err != nil {
 		return nil, fmt.Errorf("engine: workspace: %w", err)
 	}
@@ -154,7 +154,7 @@ func (e *Engine) SaveUpload(threadID, name string, read func(dst string) error) 
 	if base == "." || base == ".." || base == string(os.PathSeparator) || strings.TrimSpace(base) == "" {
 		return nil, fmt.Errorf("engine: upload has no usable file name")
 	}
-	root, err := view.openRoot()
+	root, err := view.OpenRoot()
 	if err != nil {
 		return nil, err
 	}
@@ -219,7 +219,7 @@ func (e *Engine) DeleteFileAtRoot(threadID, rel, expected string) error {
 	if view.Isolated && (name == config.TaskWork || name == config.TaskResults || name == config.TaskUploads) {
 		return ErrFileScope
 	}
-	root, err := view.openRoot()
+	root, err := view.OpenRoot()
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("engine: workspace: %w", err)
 	}

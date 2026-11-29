@@ -298,7 +298,7 @@ func (e *Engine) StartTurnInput(threadID string, in UserInput) (*store.Turn, err
 }
 
 func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, error) {
-	if !in.ContinueGoal && !in.ContinueSchedule && !in.ImplementPlan && !in.queuedFollowup {
+	if in.peerDelegation == nil && !in.ContinueGoal && !in.ContinueSchedule && !in.ImplementPlan && !in.queuedFollowup {
 		if prompt, ok := slash.Lookup(in.Text, "image"); ok {
 			return e.startImageCommand(threadID, in, prompt)
 		}
@@ -330,31 +330,33 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 	rt := e.runtimeFor(threadID)
 	// Decide from the original input: a command's argument is never another
 	// command, and a leading /plan owns any trailing /goal in its argument.
-	_, goalCommand := slash.Lookup(in.Text, "goal")
-	_, planCommand := slash.Lookup(in.Text, "plan")
-	if in.HistoryReport && (goalCommand || planCommand) {
-		return nil, fmt.Errorf("history report requests cannot execute goal or plan commands")
-	}
-	if !planCommand {
-		if turn, done, err := e.applySlashGoal(threadID, &in); err != nil {
-			return nil, err
-		} else if done {
-			return turn, nil
+	if in.peerDelegation == nil {
+		_, goalCommand := slash.Lookup(in.Text, "goal")
+		_, planCommand := slash.Lookup(in.Text, "plan")
+		if in.HistoryReport && (goalCommand || planCommand) {
+			return nil, fmt.Errorf("history report requests cannot execute goal or plan commands")
 		}
-	}
-	if planCommand || !goalCommand {
-		if turn, done, err := e.applySlashPlan(threadID, &in); err != nil {
-			return nil, err
-		} else if done {
-			return turn, nil
+		if !planCommand {
+			if turn, done, err := e.applySlashGoal(threadID, &in); err != nil {
+				return nil, err
+			} else if done {
+				return turn, nil
+			}
 		}
-	}
-	th, err = e.store.GetThread(threadID)
-	if err != nil {
-		return nil, err
+		if planCommand || !goalCommand {
+			if turn, done, err := e.applySlashPlan(threadID, &in); err != nil {
+				return nil, err
+			} else if done {
+				return turn, nil
+			}
+		}
+		th, err = e.store.GetThread(threadID)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if in.FromEventSeq == 0 {
-		if !in.HistoryReport && !in.ContinueGoal && !in.ImplementPlan && !in.ContinueSchedule && !in.ExtractGraph && rt.awaitingAnswer() {
+		if in.peerDelegation == nil && !in.HistoryReport && !in.ContinueGoal && !in.ImplementPlan && !in.ContinueSchedule && !in.ExtractGraph && rt.awaitingAnswer() {
 			if err := e.AnswerTurnText(threadID, in.Text); err != nil {
 				return nil, err
 			}
@@ -380,9 +382,15 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 		}
 	}
 	caption := strings.TrimSpace(in.Text)
-	text, files, err := e.hydrateUserInput(threadID, in, "engine: an empty message has nothing to answer")
-	if err != nil {
-		return nil, err
+	var text string
+	files := in.peerAttachments
+	if in.peerDelegation != nil {
+		text = withAttachedFiles(caption, files)
+	} else {
+		text, files, err = e.hydrateUserInput(threadID, in, "engine: an empty message has nothing to answer")
+		if err != nil {
+			return nil, err
+		}
 	}
 	if text == "" && len(in.Images) == 0 && len(keep) == 0 {
 		return nil, fmt.Errorf("engine: an empty message has nothing to answer")
@@ -463,7 +471,13 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 		GraphClear:       in.ExtractClear,
 	}
 	e.freezeGraph(turn, th.PlanMode)
-	if err := e.store.CreateTurn(turn); err != nil {
+	msg := store.Message{Role: string(schema.User), Content: text, Images: refs, Source: inputMessageSource(in)}
+	if in.peerDelegation != nil {
+		err = e.store.CreatePeerTurn(*in.peerDelegation, turn, msg, files)
+	} else {
+		err = e.store.CreateTurn(turn)
+	}
+	if err != nil {
 		return nil, err
 	}
 	e.recordAccountProfile(threadID, turn)
@@ -476,15 +490,17 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 			return nil, err
 		}
 	}
-	if err := e.bindAttachmentTurns(files, turn.ID); err != nil {
-		_ = e.store.FinishTurn(turn.ID, store.TurnError, "", err.Error())
-		e.finishScheduledRun(turn, store.TurnError, "", err.Error())
-		return nil, err
-	}
-	if err := e.store.AppendMessages(threadID, turn.ID, []store.Message{
-		{Role: string(schema.User), Content: text, Images: refs, Source: inputMessageSource(in)},
-	}); err != nil {
-		return nil, err
+	if in.peerDelegation == nil {
+		if err := e.bindAttachmentTurns(files, turn.ID); err != nil {
+			_ = e.store.FinishTurn(turn.ID, store.TurnError, "", err.Error())
+			e.finishScheduledRun(turn, store.TurnError, "", err.Error())
+			return nil, err
+		}
+		if err := e.store.AppendMessages(threadID, turn.ID, []store.Message{msg}); err != nil {
+			return nil, err
+		}
+	} else if err := e.store.IndexThread(threadID); err != nil {
+		e.logPersistFailure("could not index peer task input", err, "thread", threadID)
 	}
 	if in.HistoryReport {
 		if err := e.recordHistoryReportRequest(turn); err != nil {

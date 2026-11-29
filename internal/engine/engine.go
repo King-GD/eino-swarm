@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/cloudwego/eino/components/tool"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -71,13 +72,15 @@ type Engine struct {
 	backupRunning bool
 	// sourceSwitching is the debug source write. Backup and restore wait,
 	// and it does not stop a turn or appear as backup progress.
-	sourceSwitching bool
-	backupGen       uint64
-	backupPhase     backup.Phase
-	backupDone      int64
-	backupTotal     int64
-	restoreProgress RestoreProgress
-	restoreMu       sync.Mutex
+	sourceSwitching  bool
+	backupGen        uint64
+	backupPhase      backup.Phase
+	backupDone       int64
+	backupTotal      int64
+	restoreProgress  RestoreProgress
+	restoreMu        sync.Mutex
+	desktopPeerTools func(*store.Turn, bool) []tool.BaseTool
+	peerStartMu      sync.Mutex // admission of one initial turn per incoming peer request
 
 	// recordMu keeps a stored event's sequence number and its delivery in the
 	// same order. See record. Graph ref aliases below are read and written
@@ -272,6 +275,10 @@ func (e *Engine) Providers() *provider.Pool { return e.pool }
 
 // CreateThread opens a conversation with its own task directory.
 func (e *Engine) CreateThread(title, providerID, projectID string) (*store.Thread, error) {
+	return e.createThread(title, providerID, projectID, e.store.CreateThread)
+}
+
+func (e *Engine) createThread(title, providerID, projectID string, persist func(*store.Thread) error) (*store.Thread, error) {
 	if providerID != "" && e.pool.OfficialOnly() {
 		if err := e.pool.ValidateConversationSelection(providerID, ""); err != nil {
 			return nil, err
@@ -314,7 +321,7 @@ func (e *Engine) CreateThread(title, providerID, projectID string) (*store.Threa
 	if err := e.initTaskWorkspace(th, project); err != nil {
 		return nil, fmt.Errorf("engine: create workspace: %w", err)
 	}
-	if err := e.store.CreateThread(th); err != nil {
+	if err := persist(th); err != nil {
 		if _, lookupErr := e.store.GetThread(th.ID); errors.Is(lookupErr, store.ErrNotFound) {
 			if path, pathErr := e.validatedTaskWorkspace(th); pathErr == nil {
 				return nil, errors.Join(err, os.RemoveAll(path))

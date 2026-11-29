@@ -123,11 +123,14 @@ func (s *Store) DeleteProject(id string) error {
 				return err
 			}
 		}
+		if err := tombstonePeerRecords(tx, id, threadIDs); err != nil {
+			return err
+		}
 		if err := cancelSchedulesForProject(tx, id); err != nil {
 			return err
 		}
 		if len(threadIDs) > 0 {
-			for _, m := range []any{&Message{}, &Turn{}, &Event{}, &LLMCall{}, &Attachment{}, &Followup{}, &ThreadWakeDecision{}, &PendingScheduleAnswer{}} {
+			for _, m := range []any{&Message{}, &Turn{}, &Event{}, &LLMCall{}, &Attachment{}, &Followup{}, &ThreadWakeDecision{}, &PendingScheduleAnswer{}, &PeerDraft{}} {
 				if err := tx.Where("thread_id IN ?", threadIDs).Delete(m).Error; err != nil {
 					return err
 				}

@@ -34,6 +34,10 @@ func (c *Config) clone() *Config {
 	next := *c
 	next.Speech.GatewayParameters = audioparams.CloneOverrides(c.Speech.GatewayParameters)
 	next.mu = &sync.RWMutex{}
+	if next.Remote.PeersEnabled != nil {
+		enabled := *next.Remote.PeersEnabled
+		next.Remote.PeersEnabled = &enabled
+	}
 	next.TaskPanels = c.TaskPanels.WithDefaults()
 	next.Models.Bindings = cloneBindings(c.Models.Bindings)
 	next.Models.Providers = slices.Clone(c.Models.Providers)
@@ -131,7 +135,7 @@ func (c *Config) publish(n *Config) {
 	if c.UI != n.UI {
 		c.UI = n.UI
 	}
-	if c.Remote != n.Remote {
+	if !reflect.DeepEqual(c.Remote, n.Remote) {
 		c.Remote = n.Remote
 	}
 	if c.Search != n.Search {
