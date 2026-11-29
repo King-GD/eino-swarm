@@ -637,7 +637,7 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 - 来源身份：手机 LOCAL 可使用本机个人 provider，以及已登录账号分别授权的第三方预置和网关模型分组，以来源 ID 保存选择，PC 会话只读该 PC 的目录和权限。同名模型不合并，不因来源消失自动换服务。个人接口移除需确认且不删除已有历史；当前来源失效保留选择并报不可用。网关个人凭据不写入个人 provider；历史账号直连数据保留在原存储中，仅同账号同来源可见，执行仍要求该来源当前授权。目录 403 只移除被拒绝的来源，不清除登录，不触发无限重试。退出仅删除账号凭据和托管票据，不删除个人模型／匿名配对。证据：`mobile/src/lib/direct-provider.ts`、`mobile/src/components/gateway-account-shell.test.tsx`、`mobile/src/components/provider-sheet.test.tsx`、`mobile/e2e/gateway-account.spec.ts`；关联 F-211／F-230。
 
 - 状态：active；类型：compatibility / lifecycle；作用范围：phone composer；关联功能：`F-230`。
-- 契约内容：手机输入框的模型按钮打开应用内分组列表，列表沿用应用字号并允许长模型名换行；选择后保留服务商和模型的配对关系，关闭后发送使用新选择。返回键先关闭列表，不退出对话或应用。
+- 契约内容：手机输入框的可配置模型按钮打开应用内分组列表，列表沿用应用字号并允许长模型名换行；选择后保留服务商和模型的配对关系，关闭后发送使用新选择。受管模型显示锁，点击可查看当前名称和管理状态，面板无选择或刷新入口。返回键先关闭模型面板。受管场景证据 `mobile/e2e/composer-layout.spec.ts`、`mobile/e2e/ios-wait-layout.swift`。
 - 允许行为：点击遮罩、关闭按钮或 Escape 关闭列表；禁止行为：依赖不受应用样式控制的系统原生选项弹窗，或把不同服务商的同名模型混为一个选项；失败语义：列表关闭后保留原选择；不变量：选择只改变当前输入框的服务商和模型；边界条件：长模型名、多服务商和 Android 系统返回键。
 - 证据：实现 `mobile/src/components/model-picker.tsx`, `mobile/src/components/composer.tsx`；测试 `mobile/src/components/composer.test.tsx`, `mobile/src/components/direct-chat-screen.test.tsx`, `mobile/e2e/walkthrough.spec.ts`；变更规则：同步手机模型选择测试和使用文档；来源：GitHub Issue #34。
 
@@ -658,6 +658,8 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 - 证据：实现 `mobile/src/app.tsx`；测试 `mobile/src/app.test.tsx`, `mobile/e2e/walkthrough.spec.ts`；变更规则：同步手机导航测试和使用文档；来源：GitHub Issue #37。
 
 ## C-017 Phone composer focus preserves the viewport
+
+- 软键盘打开时，点击模型或思考按钮一次即可打开对应面板。触摸按下后即使输入框先失焦，按钮保留到点击完成；取消触摸不打开面板。证据 `mobile/e2e/composer-layout.spec.ts`、`mobile/e2e/ios-wait-layout.swift`。
 
 - 消息输入框闲置时收为一行。聚焦后显示当前模型名称和思考图标，长模型名可截断，麦克风、发送与停止留在同一操作行。思考等级在面板和辅助技术描述中可读。可配置项打开选择面板，受管选择只读。关闭面板回到输入框，保持展开、草稿和光标，结束编辑后回到紧凑布局。键盘缩小可见区域时，输入框和操作留在可见区域上方。产出物和子 Agent 入口位于输入区上方。证据 `mobile/e2e/composer-layout.spec.ts`、`mobile/e2e/ios-wait-layout.swift`。
 

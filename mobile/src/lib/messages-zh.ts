@@ -142,6 +142,8 @@ export const zh: Record<MessageKey, string> = {
   "queue.interrupt": "中断插入",
 
   "home.newMessage": "新消息",
+  "composer.managedModel": "受管模型",
+  "composer.managedModelHint": "当前模式由网关管理对话模型。",
   "composer.refreshModels": "刷新模型",
   "composer.noModels": "没有可用模型。",
   "composer.refreshFailed": "无法刷新模型列表，请重试。",

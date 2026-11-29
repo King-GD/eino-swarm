@@ -8438,6 +8438,15 @@ retention of an unsent follow-up draft. The packaged XCTest
 `IOS_LAYOUT_QUERY='/?mock=1&tick=0&history=streamed-agents&speech=local'` and
 `IOS_LAYOUT_PHONE_MODE=local`. It drives the software keyboard, both settings
 sheets, lower links and Stop with a draft.
+`testModelPickerOpensFromKeyboardAfterFailedTurn` uses
+`IOS_LAYOUT_QUERY='/?mock=1&tick=0&history=model-response-error'` in Local mode.
+It taps Model with the software keyboard open after a failed turn, chooses
+another model, and checks that typing resumes and the choice stays selected.
+Add `&pc-models=managed` to that fixture query for
+`testManagedModelDetailsOpenFromKeyboard`. It taps the lock control, verifies
+the model name and management message, and resumes typing after closing it.
+The browser test also drives editor blur between the touch press and click,
+then checks that canceled touches and outside taps dismiss the expanded editor.
 `mobile/e2e/ask-answer.spec.ts` also checks the actual Other textarea font size
 before typing and retaining a rejected answer. The Issue #104 regression first
 observed 14 CSS px against the existing 16px focus boundary. Use

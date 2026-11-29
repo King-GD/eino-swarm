@@ -42,6 +42,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- The phone composer keeps the Model and Thinking controls available through
+  a tap so their pickers open even if the editor loses focus first. Tapping
+  a managed model shows its name and who controls the selection.
 - Paired phones download long work-record snapshots across bounded frames,
   even when a small graph has long to-do results or evidence. Replies carry
   the host data generation so the phone can verify the displayed snapshot.

@@ -113,6 +113,8 @@ export const en = {
   "home.live": "live",
   "home.waiting": "Waiting",
   "home.newMessage": "New message",
+  "composer.managedModel": "Managed model",
+  "composer.managedModelHint": "This mode uses a gateway-managed conversation model.",
   "composer.refreshModels": "Refresh models",
   "composer.noModels": "No models available.",
   "composer.refreshFailed": "Could not refresh models. Try again.",

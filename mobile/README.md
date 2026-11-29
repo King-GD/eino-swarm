@@ -216,8 +216,9 @@ seconds or Sign out. A failed launch can be retried explicitly; the app does not
 automatically open another browser or claim to cancel an OS action already sent.
 
 The selected PC publishes `model_policy`. An editable gateway permits the PC's
-model picker; a managed third-party preset hides it and project planner/executor
-selectors. After a connected-PC debug switch to LOCAL, the composer exposes
+model picker. A managed third-party preset offers read-only model details in
+the composer and hides the project planner/executor selectors. After a
+connected-PC debug switch to LOCAL, the composer exposes
 **Original interface** groups, and third-party groups titled with the name the
 gateway returned, using that PC’s authorized catalogs. Identical model names retain their source IDs and routes.
 The paired PC also supplies the hosted conversation role’s display name. The
@@ -510,8 +511,9 @@ a short thread is bottom-aligned, and scrolling away from the tail raises
 (`components/composer.tsx`) that grows with the text up to a cap, Enter
 sends (Shift+Enter is a newline, and an IME candidate list is never a
 send). Tap the message field to expand it and see the selected model name
-and current thinking level. Tap a configurable setting to open its sheet.
-Managed selections appear as read-only labels. A long model name can be
+and current thinking level. One tap opens a configurable setting's sheet,
+including when the software keyboard is up.
+Managed models show a lock and open read-only details. A long model name can be
 truncated to leave room for the thinking level and message actions.
 Closing a sheet or choosing an option returns focus to the message field,
 keeping the composer expanded and preserving the draft and caret. The composer

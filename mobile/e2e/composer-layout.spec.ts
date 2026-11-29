@@ -197,6 +197,70 @@ test("composer reveals settings on focus and docks Agents and Outputs next to th
   await expect(page.getByRole("heading", { name: "产出物", exact: true })).toBeVisible()
 })
 
+test("one model tap survives editor blur before the touch click after a failed turn", async ({ page }) => {
+  await page.goto("/?mock=1&tick=0&history=model-response-error")
+  await page.getByRole("button", { name: "返回", exact: true }).tap()
+  await page.getByRole("button", { name: "打开 Sweep the unused exports", exact: true }).tap()
+  const error = page.getByTestId("transcript").locator("p.text-destructive")
+  await expect(error).toBeVisible()
+  const form = page.getByTestId("message-composer")
+  const editor = form.getByRole("textbox", { name: "消息", exact: true })
+  const model = form.getByRole("button", { name: "模型", exact: true })
+  const sheet = page.getByRole("dialog", { name: "模型", exact: true })
+  await expect(model).toHaveCount(0)
+  await editor.tap()
+  const label = model.getByText("scripted", { exact: true })
+  const touch = { pointerId: 1, pointerType: "touch", isPrimary: true }
+
+  // Put focus loss between the touch press and its compatibility click.
+  // A regular Playwright tap does not move focus during that interval.
+  await label.dispatchEvent("pointerdown", touch)
+  await editor.blur()
+  await expect(label).toBeVisible()
+  await label.dispatchEvent("pointerup", touch)
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())))
+  await label.dispatchEvent("click")
+  await expect(sheet.getByRole("radio", { name: "scripted", exact: true })).toBeVisible()
+
+  await sheet.getByRole("button", { name: "刷新模型", exact: true }).tap()
+  const replacement = sheet.getByRole("radio", { name: "scripted-next", exact: true })
+  await replacement.tap()
+  await expect(editor).toBeFocused()
+  await expect(model).toHaveAccessibleDescription("scripted-next")
+  await page.keyboard.insertText("Keep editing")
+  await expect(editor).toHaveValue("Keep editing")
+  await model.tap()
+  await expect(replacement).toHaveAttribute("aria-checked", "true")
+  await sheet.getByRole("button", { name: "关闭", exact: true }).tap()
+
+  await model.dispatchEvent("pointerdown", touch)
+  await editor.blur()
+  await model.dispatchEvent("pointercancel", touch)
+  await expect(model).toHaveCount(0)
+  await expect(sheet).toHaveCount(0)
+
+  await editor.tap()
+  await error.tap()
+  await expect(model).toHaveCount(0)
+})
+
+test("a managed model opens its details from the focused composer after a failed turn", async ({ page }) => {
+  await page.goto("/?mock=1&tick=0&history=model-response-error&pc-models=managed")
+  await page.getByRole("button", { name: "返回", exact: true }).tap()
+  await page.getByRole("button", { name: "打开 Sweep the unused exports", exact: true }).tap()
+  await expect(page.getByTestId("transcript").locator("p.text-destructive")).toBeVisible()
+  const editor = page.getByRole("textbox", { name: "消息", exact: true })
+  await editor.tap()
+  await page.getByRole("button", { name: "受管模型", exact: true }).tap({ timeout: 5000 })
+  const sheet = page.getByRole("dialog", { name: "模型", exact: true })
+  await expect(sheet.getByText("shared-model", { exact: true })).toBeVisible()
+  await expect(sheet.getByText("当前模式由网关管理对话模型。", { exact: true })).toBeVisible()
+  await expect(sheet.getByRole("radio")).toHaveCount(0)
+  await expect(sheet.getByRole("button", { name: "刷新模型" })).toHaveCount(0)
+  await sheet.getByRole("button", { name: "关闭", exact: true }).tap()
+  await expect(editor).toBeFocused()
+})
+
 test("closing a picker keeps the whole composer above the software keyboard", async ({ page }) => {
   await page.goto("/?mock=1&tick=0&history=streamed-agents")
   const form = page.getByTestId("message-composer")
@@ -350,7 +414,7 @@ test("direct chat cancels a pending model request from the primary Stop button",
 
 test("selected answer keeps Add to chat near the highlight in WebKit", async ({ page }) => {
   await page.goto("/?mock=1&tick=0")
-  await page.getByLabel("消息").fill("show result")
+  await page.getByRole("textbox", { name: "消息", exact: true }).fill("show result")
   await page.getByRole("button", { name: "跟进" }).click()
   const source = page.getByTestId("transcript").getByText("Here is what changed:")
   await expect(source).toBeVisible()
