@@ -28,9 +28,11 @@ const (
 // gateway; Settings can override it for an independent deployment. Host Tokens
 // stay in private storage and never appear in GET /api/settings.
 type RemoteConfig struct {
-	AuthMode     string `yaml:"auth_mode" json:"auth_mode"`
-	Enabled      bool   `yaml:"enabled" json:"enabled"`
-	PeersEnabled bool   `yaml:"peers_enabled,omitempty" json:"peers_enabled"`
+	AuthMode string `yaml:"auth_mode" json:"auth_mode"`
+	Enabled  bool   `yaml:"enabled" json:"enabled"`
+	// PeersEnabled is nil for automatic admission with an authorized account.
+	// An explicit false disables it. Legacy true is scoped to PeerOrigin and PeerOwner.
+	PeersEnabled *bool  `yaml:"peers_enabled,omitempty" json:"-"`
 	PeerOrigin   string `yaml:"peer_origin,omitempty" json:"-"`
 	PeerOwner    string `yaml:"peer_owner,omitempty" json:"-"`
 	HubURL       string `yaml:"hub_url" json:"hub_url"`

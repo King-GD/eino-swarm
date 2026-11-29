@@ -36,8 +36,6 @@ import {
   OpHello,
   OpMeta,
   OpGraph,
-  OpPeerApprove,
-  OpPeerDrafts,
   OpClientRead,
   OpClients,
   OpList,
@@ -132,33 +130,6 @@ export class MockHost {
     return true
   }
   private askFailures = new URLSearchParams(location.search).get("askfail") === "1" ? 1 : 0
-  private readonly peerDraftScenario = new URLSearchParams(location.search).get("peer-drafts")
-  private peerDraftRefused = false
-  private peerDraftSent = false
-
-  peerDraft(req: Omit<RemoteRequest, "v" | "id">): Partial<RemoteResponse> {
-    if (!this.peerDraftScenario) return { ok: false, code: "unknown_op" }
-    if (req.thread_id !== "t-live") return { ok: true, peer_drafts: [] }
-    const draft = {
-      id: "draft-1", thread_id: "t-live", device_id: "pc-lab", device_name: "Lab PC",
-      title: "Review a pending report", text: "Verify every figure in the report.\nReturn the mismatches.",
-      project_id: "project-reports", created_at: new Date(this.createdAt).toISOString(),
-      sent_at: this.peerDraftSent ? new Date(this.createdAt).toISOString() : undefined,
-    }
-    if (req.op === OpPeerDrafts) {
-      if (req.peer_drafts_after === "next-page") return {
-        ok: true, peer_drafts: [{ ...draft, id: "draft-2", title: "Another pending report", sent_at: undefined }],
-      }
-      return { ok: true, peer_drafts: [draft], peer_drafts_next: "next-page" }
-    }
-    if (!req.peer_confirmed || req.peer_draft_id !== draft.id) return { ok: false, error: "Confirmation is required" }
-    if (this.peerDraftScenario === "retry" && !this.peerDraftRefused) {
-      this.peerDraftRefused = true
-      return { ok: false, error: "The other desktop is offline" }
-    }
-    this.peerDraftSent = true
-    return { ok: true, peer_draft_id: draft.id, peer_receipt: { id: draft.id, status: "accepted" } }
-  }
 
   constructor(readonly tickMs = mockTickMs()) {
     const live = this.find("t-live")
@@ -516,7 +487,6 @@ export class MockHost {
       ...(new URLSearchParams(location.search).get("history") === "restore-pending" && !th.running ? { turns: [{ id: "stored-before-restart", status: "running" }] } : {}),
       id: th.id, project_id: th.projectID || undefined,
       title: th.title,
-      peer_drafts_supported: Boolean(this.peerDraftScenario),
       ...(this.legacyCompletion ? {} : { unread: (th.completedSeq ?? 0) > (th.readSeq ?? 0), completed_seq: th.completedSeq ?? 0 }),
       ...mockGoalDetail(th),
       waiting: th.waiting,
@@ -808,9 +778,6 @@ export class MockLink {
       }
       case OpGraph:
         return this.ok({ id, ...mockGraph(thread(), req.since ?? 0, req.graph_owner) })
-      case OpPeerDrafts:
-      case OpPeerApprove:
-        return this.ok({ id, ...this.host.peerDraft(req) })
       case OpHello:
         return this.ok({ id })
       case OpUnwatch:

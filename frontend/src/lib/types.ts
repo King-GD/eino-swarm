@@ -558,7 +558,7 @@ export interface Meta {
   data_dir: string
   /** Moves after a restore commits. Zero before the first restore. */
   data_generation?: number
-  capabilities: { reveal?: boolean; memory?: boolean; open_url?: boolean; peer_drafts?: boolean }
+  capabilities: { reveal?: boolean; memory?: boolean; open_url?: boolean }
   swarm: SwarmLimits
   /** Chrome language: system, en, or zh. Kept next to `ui` so older clients
    *  that only read this field still pin the dictionary. */

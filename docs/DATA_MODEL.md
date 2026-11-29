@@ -1191,24 +1191,18 @@ not wipe `label`.
 | `label` | the phone-reported one-line model, clipped to 80 runes |
 | `seen_at` | last time this fingerprint opened a link |
 
-## Desktop collaboration records (`F-136` / `C-065`)
+## Desktop task continuation records (`F-136` / `C-065`)
 
-`peer_records` uses the authenticated source device plus operation ID as its
-primary key. A message keeps the intended local task and remote source task.
-A delegation keeps the requested project, its local conversation and original
-turn, and any verified attachment receipts. Its first turn, attachment rows
-and input commit together. An exact retry returns the original identity.
-A deleted local owner leaves a tombstone with the operation identity and
-removes the message or delegation body and attachment receipts.
+Source reads use the original project, thread and event rows. The acting
+computer stores imported files as ordinary attachments of the current
+conversation and writes results to its own task workspace. File transfers
+stage temporary source snapshots under `peer-files/`.
 
-`peer_drafts` uses the local conversation plus proposal ID as its primary key.
-The draft stores the chosen device and project, full title and task, and the
-first successful send time. A draft is a local record until a user confirms it.
-Project backups follow current local task ownership for linked records.
-Omission of a task removes its draft and associated peer content from the
-backup snapshot. In-progress transfers and the separate collaboration inbox
-are held locally in `peer-files/`. A file imported into a task follows that
-task's workspace and attachment lifecycle.
+Databases created by the earlier collaboration workflow can contain
+`peer_records`, `peer_drafts` and an inbox. The stored data stays on disk,
+follows its existing task deletion and backup rules, and is not used to start
+new work. Device identity and Gateway credentials remain in private remote
+storage.
 
 ## Lifecycle and retention
 

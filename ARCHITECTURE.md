@@ -757,29 +757,27 @@ role's own provider and protocol and sends the selected stored image. The
 result belongs to the open preview. Conversation sends use the conversation
 model's visual input path, independently of OCR availability.
 
-## Desktop collaboration
+## Desktop task continuation
 
-Each engine can opt into same-account desktop collaboration independently of
-its phone relay. `internal/desktoppair` owns a separate, relay-only Pairlink
-receiver and creates authenticated desktop sessions on demand. The Gateway
-binds the desktop ticket to the authorized source, target, key and session.
-The receiver verifies the source before serving the versioned desktop protocol.
-The local server and the manager's `desktop_peer` tool are clients of this
-service. A paired phone can send ordinary instructions to its PC and approve
-that conversation's stored proposals over its existing connection.
+A request to continue another desktop's project task enters the acting
+computer's ordinary conversation. Its manager resolves the source desktop,
+project and task through `desktop_peer` and continues in its own workspace.
+The paired phone forwards the normal conversation input through its existing
+connection. No separate peer conversation or proposal is created.
 
-`internal/peerresource` projects projects, task status, archived conversations and
-visible history from the source engine. Messages and delegations are persisted
-with the authenticated device and retry ID. The executor uses its own model and
-workspace. The first turn, its literal input and its imported attachment rows
-commit with the delegation receipt. Outgoing proposals belong to the source
-conversation and only the explicit approval route can send them.
+`internal/desktoppair` owns an independent relay-only Pairlink receiver. An
+authorized desktop on the configured Gateway can join when normal startup
+admits work. The Gateway binds sessions to the authorized devices and account.
+The source engine verifies that authority and accepts project, task, history and
+file reads. Project and task names resolve uniquely, with archived tasks included.
+`internal/peerresource` reads source identity and its recent visible history in
+one snapshot. Older history remains pageable. Remote content is evidence for
+the acting manager.
 
-`internal/peerfiles` uses a rooted project/task/inbox view. It stages outgoing
-snapshots and incoming partial files on disk. A bounded batch pipelines file
-chunks. The receiver reports its persisted offset and publishes a file only
-after validating its size and SHA-256. Gateway content does not become a source
-of project or task state.
+`internal/peerfiles` stages a rooted source file during transfer. The acting
+engine verifies its size and SHA-256 before attaching the original bytes to the
+current local conversation. The acting manager uses its ordinary tools and
+model to produce results on that computer.
 
 ## Phone remote (pairlink)
 

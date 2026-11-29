@@ -14,14 +14,12 @@ import { mcpEN } from "./messages-mcp"
 import { backupEn } from "./messages-backup"
 import { graphEn } from "./messages-graph"
 import { distillEn } from "./messages-distill"
-import { desktopPeersEn } from "./messages-desktop-peers"
 
 /** English UI chrome. Keys are stable; Chinese lives in messages-zh.ts.
  *  Agent replies and protocol markers (quoted-send wrappers) stay English. */
 import { speechEn } from "./messages-speech"
 
 export const en = {
-  ...desktopPeersEn,
   ...modelPolicyEn,
   ...imageGenerationEn,
   ...modelSettingsEn,

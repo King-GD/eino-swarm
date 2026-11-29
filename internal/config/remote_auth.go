@@ -436,17 +436,35 @@ func (c *Config) CompleteRemoteTokenActivation(path, origin, publicKey string) e
 	return syncRemoteDirectory(c.RemoteDir())
 }
 
-// DesktopPeersAllowed binds an opt-in to the same Gateway account and origin.
+// DesktopPeerAuthority identifies the authorized local device at the configured Gateway.
+type DesktopPeerAuthority struct {
+	Origin, Token, HostID, OwnerID, Name string
+}
+
+// DesktopPeerAuthority resolves automatic account admission or a legacy explicit
+// opt-in against the same private receipt used by desktop account login.
+func (c *Config) DesktopPeerAuthority() (DesktopPeerAuthority, string) {
+	mu := c.mutex()
+	mu.RLock()
+	defer mu.RUnlock()
+	remote := c.Remote
+	if remote.PeersEnabled != nil && !*remote.PeersEnabled {
+		return DesktopPeerAuthority{}, "disabled"
+	}
+	origin, originErr := RemoteOrigin(remote.HubURL)
+	cred, err := c.ReadRemoteCredential()
+	if err != nil || originErr != nil || remote.AuthMode != RemoteAuthAccount || !cred.Authorized ||
+		cred.Origin != origin || cred.Token == "" || cred.HostID == "" || cred.UserID == "" {
+		return DesktopPeerAuthority{}, "sign_in_required"
+	}
+	if remote.PeersEnabled != nil && (remote.PeerOrigin != origin || remote.PeerOwner != cred.UserID) {
+		return DesktopPeerAuthority{}, "disabled"
+	}
+	return DesktopPeerAuthority{Origin: origin, Token: cred.Token, HostID: cred.HostID, OwnerID: cred.UserID, Name: remote.DisplayName}, ""
+}
+
+// DesktopPeersAllowed reports whether the local account currently admits desktop peers.
 func (c *Config) DesktopPeersAllowed() bool {
-	cfg := c.Snapshot()
-	if !cfg.Remote.PeersEnabled || cfg.Remote.AuthMode != RemoteAuthAccount {
-		return false
-	}
-	origin, err := RemoteOrigin(cfg.Remote.HubURL)
-	if err != nil || cfg.Remote.PeerOrigin != origin {
-		return false
-	}
-	cred, err := cfg.ReadRemoteCredential()
-	return err == nil && cred.Authorized && cred.Origin == origin && cred.HostID != "" &&
-		cred.UserID != "" && cred.UserID == cfg.Remote.PeerOwner
+	_, state := c.DesktopPeerAuthority()
+	return state == ""
 }

@@ -163,7 +163,6 @@ func TestConfiguredDesktopPeerRegistersOnlyAfterHostUpdatePromotion(t *testing.T
 	if err := cfg.Update(func(next *config.Config) error {
 		next.Remote.HubURL, next.Remote.AuthMode = gateway.URL, config.RemoteAuthAccount
 		next.Remote.Enabled = false
-		next.Remote.PeersEnabled, next.Remote.PeerOrigin, next.Remote.PeerOwner = true, gateway.URL, owner
 		return nil
 	}); err != nil {
 		t.Fatal(err)

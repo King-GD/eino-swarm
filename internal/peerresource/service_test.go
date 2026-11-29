@@ -158,6 +158,73 @@ type testHistoryPage struct {
 	}
 }
 
+func TestPeerTaskContextResolvesExactProjectAndIncludesArchivedHistory(t *testing.T) {
+	a, svc := openService(t, t.TempDir())
+	t.Cleanup(func() { a.Shutdown(context.Background()) })
+	for _, project := range []store.Project{
+		{ID: "chosen", Name: "开发部署", SystemPrompt: "private configuration"},
+		{ID: "other", Name: "开发部署历史"},
+	} {
+		if err := a.Store.CreateProject(&project); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, thread := range []store.Thread{
+		{ID: "source", ProjectID: "chosen", Title: "原始任务", Archived: true},
+		{ID: "similar", ProjectID: "chosen", Title: "原始任务补充"},
+		{ID: "foreign", ProjectID: "other", Title: "原始任务"},
+		{ID: "current", ProjectID: "chosen", Title: "继续处理"},
+	} {
+		if err := a.Store.CreateThread(&thread); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, event := range []store.Event{
+		{ThreadID: "source", Kind: "user_message", Text: "Exact source turn"},
+		{ThreadID: "source", Kind: "engine_restart_checkpoint", Text: "private checkpoint"},
+		{ThreadID: "foreign", Kind: "user_message", Text: "Wrong project"},
+	} {
+		if err := a.Store.AppendEvent(&event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	type taskContext struct {
+		Project struct{ ID, Name string }
+		Task    struct {
+			ID        string
+			ProjectID string `json:"project_id"`
+			Archived  bool
+		}
+		History testHistoryPage
+	}
+	params := map[string]string{"project_name": "开发部署", "task_title": "原始任务"}
+	got := request[taskContext](t, svc, "peer-a", "task_context", params)
+	if got.Project.ID != "chosen" || got.Task.ID != "source" || got.Task.ProjectID != "chosen" || !got.Task.Archived ||
+		got.History.ThreadID != "source" || len(got.History.Events) != 1 || got.History.Events[0].Text != "Exact source turn" {
+		t.Fatalf("unexpected source context: %+v", got)
+	}
+	current := request[taskContext](t, svc, "peer-a", "task_context", map[string]string{"project_name": "开发部署", "task_title": "继续处理"})
+	if current.Task.ID != "current" || current.Task.Archived || current.History.ThreadID != "current" || len(current.History.Events) != 0 {
+		t.Fatalf("active task context not found: %+v", current)
+	}
+	requireErr(t, svc, "peer-a", "task_context", `{"project_name":"开发部署","task_title":"不存在"}`, store.ErrNotFound)
+	requireErr(t, svc, "peer-a", "task_context", `{"project_name":"开发","task_title":"原始任务"}`, store.ErrNotFound)
+	requireErr(t, svc, "peer-a", "task_context", `{"project_name":"开发部署","task_title":""}`, peerresource.ErrBadRequest)
+	if err := a.Store.CreateThread(&store.Thread{ID: "duplicate", ProjectID: "chosen", Title: "原始任务"}); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(params)
+	if _, err := svc.Handle(t.Context(), "peer-a", "task_context", raw); err == nil || !strings.Contains(err.Error(), "more than one task") {
+		t.Fatalf("same-name task silently selected: %v", err)
+	}
+	if err := a.Store.CreateProject(&store.Project{ID: "another", Name: "开发部署"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Handle(t.Context(), "peer-a", "task_context", raw); err == nil || !strings.Contains(err.Error(), "more than one project") {
+		t.Fatalf("same-name project silently selected: %v", err)
+	}
+}
+
 func TestPeerHistoryReturnsVisibleArchiveTextAndPagesExactUTF8(t *testing.T) {
 	a, svc := openService(t, t.TempDir())
 	t.Cleanup(func() { a.Shutdown(context.Background()) })

@@ -9,7 +9,6 @@
    package. Scan that file so light and dark Shiki classes ship. */
 @source '../../frontend/src/lib/highlighter.tsx';
 @source '../../frontend/src/components/app/task-panel-frame.tsx';
-@source '../../frontend/src/components/app/peer-delegation-proposals.tsx';
 @source '../../frontend/src/components/app/easm';
 @source '../../frontend/src/components/app/native-task-panels.tsx';
 @source '../../frontend/src/components/app/graph';

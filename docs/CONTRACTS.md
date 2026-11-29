@@ -2,12 +2,12 @@
 
 Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user entry points and [CHANGELOG.md](../CHANGELOG.md) for history. Contract IDs are stable.
 
-## C-065 Desktop peers exchange scoped resources and explicit task requests
+## C-065 Same-account desktops provide read-only task context
 
-- 状态 active。作用范围为同一 Gateway 账号下启用协作的桌面及本机已配对的手机。关联功能 `F-136`。桌面票据与原手机 RPC 使用独立的 relay 路径和协议分发，由受信 Gateway 验证来源设备、目的设备、会话及有效期。关掉协作、退出或撤销设备会使相关链路失效。
-- 项目、任务、文件及游标绑定来源设备和本地资源。历史只投影公开对话事件。文件访问使用显式选择的任务或项目根。旧任务若共用项目目录，需要走明确的项目范围。发送后以持久偏移续传，完整文件通过大小和 SHA-256 校验才进入收件箱。每批最多八个文件，合计 256 MiB。
-- 桌面内确认采用本机用户互信，确认属于产品交互流程。消息保留认证来源及请求 ID。存储回执不代表对方接受工作，读取或留言不会开新回合。远端执行来自发送端确认，草稿留在来源会话。执行端以认证来源与委派 ID 去重，首次执行回执、用户输入及附件引用同一事务提交。同 ID 不同内容拒绝，已提交的重试返回原回执。执行端用自己的模型和工作目录工作。
-- 实现 `internal/app/desktop_peer_acceptance_test.go`、`internal/app/desktop_peer_phone_acceptance_test.go`、`internal/store/peer_drafts_test.go`、`internal/peerresource`、`internal/peerfiles`。
+- 状态 active。范围为同一 Gateway 账号下已获授权的桌面。关联功能 `F-136`。桌面票据和配对手机 RPC 使用独立 relay 和协议。Gateway 绑定授权来源、目的设备及会话。已有显式关闭及旧绑定仍受约束；退出、切换授权或撤销会使不再获授权的链路失效。
+- 接手必须唯一确定来源设备、项目和项目内的任务。来源端在同一存储快照中读实际身份和最近公开历史，归档状态不影响发现。重名不替用户选择。历史只包含公开对话事件并按序分页，长文本可按事件和偏移读取。
+- 来源端只提供项目、任务、历史和受限的文件读取。文件绑定明确的任务或项目根，旧共用目录任务须走项目范围。执行端校验原始返回的大小和 SHA-256 后才把文件附到本地对话。继续执行、模型和产物均归执行端。旧的专用界面请求及远端写操作已退出产品入口。
+- 实现 `internal/app/peer_source.go`、`internal/app/peer_tools.go`、`internal/peerresource`、`internal/peerfiles`。验证 `internal/app/desktop_peer_phone_acceptance_test.go`、`internal/app/desktop_peer_acceptance_test.go`。
 
 ## C-064 Legacy Nuwa, work-record and knowledge data is neither imported nor shown
 

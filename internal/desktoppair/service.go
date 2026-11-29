@@ -89,11 +89,8 @@ func New(cfg *config.Config, handler Handler) *Service {
 	return s
 }
 
-// Start permits the configured receiver after the engine's startup admission.
+// Start follows desktop account admission after the engine authorizes startup.
 func (s *Service) Start() {
-	if !s.cfg.Snapshot().Remote.PeersEnabled {
-		return
-	}
 	s.start.Do(func() { go s.run(s.ctx) })
 }
 
@@ -103,7 +100,7 @@ func (s *Service) Close() {
 	<-s.done
 }
 
-func (s *Service) Refresh() {
+func (s *Service) refresh() {
 	select {
 	case s.wake <- struct{}{}:
 	default:
@@ -114,28 +111,8 @@ func (s *Service) authority() (authority, string) {
 	if s.ctx.Err() != nil {
 		return authority{}, "offline"
 	}
-	cfg := s.cfg.Snapshot()
-	if !cfg.Remote.PeersEnabled {
-		return authority{}, "disabled"
-	}
-	auth, err := accountAuthority(cfg)
-	if err != nil {
-		return authority{}, Code(err)
-	}
-	if cfg.Remote.PeerOrigin != auth.origin || cfg.Remote.PeerOwner != auth.owner {
-		return authority{}, "disabled"
-	}
-	return auth, ""
-}
-
-func accountAuthority(cfg *config.Config) (authority, error) {
-	cred, err := cfg.ReadRemoteCredential()
-	origin, originErr := config.RemoteOrigin(cfg.Remote.HubURL)
-	if err != nil || originErr != nil || cfg.Remote.AuthMode != config.RemoteAuthAccount || !cred.Authorized ||
-		cred.Origin != origin || cred.Token == "" || cred.HostID == "" || cred.UserID == "" {
-		return authority{}, &Error{Kind: "sign_in_required", Message: "Sign in to a Gateway account before enabling desktop collaboration"}
-	}
-	return authority{origin: origin, token: cred.Token, id: cred.HostID, owner: cred.UserID, name: cfg.Remote.DisplayName}, nil
+	auth, state := s.cfg.DesktopPeerAuthority()
+	return authority{origin: auth.Origin, token: auth.Token, id: auth.HostID, owner: auth.OwnerID, name: auth.Name}, state
 }
 
 func (s *Service) receiver() (*receiver, string) {
@@ -165,7 +142,7 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 		Devices []Device `json:"devices"`
 	}
 	if err := s.control(ctx, r.authority, http.MethodGet, "/devices", nil, &data); err != nil {
-		s.Refresh()
+		s.refresh()
 		result.State = Code(err)
 		return result, nil
 	}
@@ -178,35 +155,6 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 		result.Devices = data.Devices
 	}
 	return result, nil
-}
-
-func (s *Service) SetEnabled(enabled bool) error {
-	if err := s.cfg.Update(func(next *config.Config) error {
-		if enabled {
-			auth, err := accountAuthority(next)
-			if err != nil {
-				return err
-			}
-			next.Remote.PeerOrigin, next.Remote.PeerOwner = auth.origin, auth.owner
-		} else {
-			next.Remote.PeerOrigin, next.Remote.PeerOwner = "", ""
-		}
-		next.Remote.PeersEnabled = enabled
-		return nil
-	}); err != nil {
-		return err
-	}
-	if enabled {
-		s.Start()
-	} else {
-		s.mu.Lock()
-		if s.active != nil {
-			s.active.cancel()
-		}
-		s.mu.Unlock()
-	}
-	s.Refresh()
-	return nil
 }
 
 func (s *Service) run(ctx context.Context) {

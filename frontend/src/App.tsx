@@ -821,7 +821,6 @@ function AppComposer({
   return (
     <Composer
       draftKey={composerDraftKey(activeId, projectId)}
-      peerDraftThreadId={meta?.capabilities?.peer_drafts ? activeId ?? undefined : undefined}
       onResolveThread={async () => activeId ?? await newThread(projectId, composerDraftKey(activeId, projectId))}
       running={running}
       compressing={compressing}

@@ -12,10 +12,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   Linux archive installed with its systemd boot service. The host verifies
   the matching release, saves unfinished tasks, and reverts to the previous
   version if the initiating phone cannot confirm the isolated trial.
-- Same-account desktop collaboration for finding projects and old tasks,
-  reading history, transferring files, exchanging task messages and confirming
-  remote work. A paired phone can direct a desktop and approve a proposal saved
-  in its conversation.
+- A desktop or paired phone conversation can direct its computer to continue a
+  named project task from another authorized desktop on the same account. The
+  acting computer reads the source history and files and carries out the work
+  in its current local task.
 
 - The work-graph picture has its own model check, separate from the write
   protocol. A phrase is not a node, and a real subject linked only to a phrase

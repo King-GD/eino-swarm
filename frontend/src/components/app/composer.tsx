@@ -17,7 +17,6 @@ import { DeliveryMenu } from "@/components/app/delivery-menu"
 import { ModelPicker } from "@/components/app/model-picker"
 import { GoalBanner } from "@/components/app/goal-banner"
 import { PlanBanner } from "@/components/app/plan-banner"
-import { PeerDelegationProposals } from "@/components/app/peer-delegation-proposals"
 import { ScheduleBanner } from "@/components/app/schedule-banner"
 import { QueueTray } from "@/components/app/queue-tray"
 import { Badge } from "@/components/ui/badge"
@@ -75,7 +74,6 @@ import { formatQuotedMessage, type Quote } from "@/lib/quote"
 import type { Attachment, Followup, ModelInfo, UsageSnapshot } from "@/lib/types"
 import { windowForSelection } from "@/lib/usage"
 import { useT } from "@/lib/use-t"
-import { api } from "@/lib/api"
 import { chromeTypeClass, contentTypeClass } from "@/lib/chrome-type"
 import { cn } from "@/lib/utils"
 import { activeWake } from "@/lib/schedule-view"
@@ -100,7 +98,6 @@ export function Composer({
   onSend,
   onResolveThread,
   draftKey,
-  peerDraftThreadId,
   onStop,
   onUpload,
   onRefreshModels,
@@ -160,7 +157,6 @@ export function Composer({
   onSend: (text: string, images?: SendImage[], opts?: DeliveryOptions & { files?: string[]; threadId?: string }) => void | boolean | Promise<boolean>
   onResolveThread?: () => Promise<string | undefined>
   draftKey?: string
-  peerDraftThreadId?: string
   onStop: () => void
   onUpload: (files: File[], threadId?: string) => Promise<Attachment[]>
   onRefreshModels?: () => Promise<void>
@@ -600,22 +596,6 @@ export function Composer({
             onResume={onResumeGoal}
           />
           <ScheduleBanner />
-          {peerDraftThreadId && <PeerDelegationProposals
-            key={peerDraftThreadId}
-            scope={peerDraftThreadId}
-            threadId={peerDraftThreadId}
-            disabled={Boolean(restoring || disabled)}
-            buttonClassName="inline-flex min-h-8 w-fit items-center gap-1.5 rounded-md border bg-card px-2.5 text-xs text-muted-foreground hover:bg-accent"
-            load={async (after, signal) => {
-              const reply = await api.desktopPeerDrafts(peerDraftThreadId, after, signal)
-              return { drafts: reply.peer_drafts ?? [], next: reply.peer_drafts_next }
-            }}
-            send={async (id, signal) => {
-              const reply = await api.approveDesktopPeerDraft(peerDraftThreadId, id, signal)
-              if (reply.peer_draft_id !== id || !reply.peer_receipt?.id) throw new Error(t("peerDrafts.failed"))
-            }}
-            t={t}
-          />}
         </div>
         <div
           data-testid="composer-drop"

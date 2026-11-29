@@ -13,6 +13,7 @@ import (
 
 	swarm "github.com/LubyRuffy/eino-swarm"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
+	"gorm.io/gorm"
 )
 
 const (
@@ -224,9 +225,13 @@ func (s *Service) history(ctx context.Context, req historyRequest) (historyPage,
 	if _, err := s.store.GetThreadContext(ctx, req.ThreadID); err != nil {
 		return historyPage{}, err
 	}
+	return readHistory(s.store.DB().WithContext(ctx), req)
+}
+
+func readHistory(db *gorm.DB, req historyRequest) (historyPage, error) {
 	// Project only visible text. Private checkpoints, tool arguments and model
 	// trace stay local even when a caller guesses their event identity.
-	q := s.store.DB().WithContext(ctx).Model(&store.Event{}).
+	q := db.Model(&store.Event{}).
 		Where("thread_id = ? AND kind IN ? AND COALESCE(agent_id, '') IN ?",
 			req.ThreadID, []string{"user_message", "steer", "agent_message"}, []string{"", swarm.DefaultManagerID})
 	const columns = "id, seq, turn_id, kind, created_at, length(CAST(text AS BLOB)) AS content_bytes, "

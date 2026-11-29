@@ -46,6 +46,12 @@ func (s *Service) Handle(ctx context.Context, sourceDevice, op string, payload j
 		return nil, badRequest("missing or invalid source device")
 	}
 	switch op {
+	case "task_context":
+		var req taskContextRequest
+		if err := read(payload, &req); err != nil {
+			return nil, err
+		}
+		return s.taskContext(ctx, req)
 	case "projects":
 		var req pageRequest
 		if err := read(payload, &req); err != nil {

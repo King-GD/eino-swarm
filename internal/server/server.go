@@ -15,11 +15,8 @@ import (
 
 	"github.com/LubyRuffy/eino-swarm/internal/backup"
 	"github.com/LubyRuffy/eino-swarm/internal/config"
-	"github.com/LubyRuffy/eino-swarm/internal/desktoppair"
 	"github.com/LubyRuffy/eino-swarm/internal/engine"
 	"github.com/LubyRuffy/eino-swarm/internal/graph"
-	"github.com/LubyRuffy/eino-swarm/internal/peerfiles"
-	"github.com/LubyRuffy/eino-swarm/internal/peerresource"
 	"github.com/LubyRuffy/eino-swarm/internal/provider"
 	"github.com/LubyRuffy/eino-swarm/internal/remote"
 	"github.com/LubyRuffy/eino-swarm/internal/search"
@@ -65,23 +62,19 @@ type Options struct {
 
 // Server owns the router.
 type Server struct {
-	opts          Options
-	engine        *engine.Engine
-	log           *slog.Logger
-	router        *gin.Engine
-	terminals     *terminal.Hub
-	remote        *remote.Host
-	peers         *desktoppair.Service
-	peerFiles     *peerfiles.Service
-	peerResources *peerresource.Service
-	peerDrafts    remote.PeerDraftHandler
-	search        *search.Service
-	presence      *presence
-	updater       update.Checker
-	sideChats     chan struct{}
-	translations  chan struct{}
-	imageOCR      chan struct{}
-	audioCalls    chan struct{}
+	opts         Options
+	engine       *engine.Engine
+	log          *slog.Logger
+	router       *gin.Engine
+	terminals    *terminal.Hub
+	remote       *remote.Host
+	search       *search.Service
+	presence     *presence
+	updater      update.Checker
+	sideChats    chan struct{}
+	translations chan struct{}
+	imageOCR     chan struct{}
+	audioCalls   chan struct{}
 }
 
 // New builds the server and its routes.
@@ -118,7 +111,6 @@ func New(opts Options) (*Server, error) {
 	api.Use(s.rejectForeignOrigin(), s.requireStartupReady())
 	{
 		s.registerTaskPanels(api)
-		s.registerPeers(api)
 		api.GET("/meta", s.getMeta)
 		api.POST("/account/capabilities/refresh", s.refreshCapabilities)
 		api.POST("/desktop/recovery", s.postDesktopRecovery)

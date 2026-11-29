@@ -120,11 +120,6 @@ func (h *Host) serveLink(owner *hostLinkGroup, peer string, active *hostLink, l 
 			active.ctx.Err() == nil && l.Path() == protocol.PathRelay
 		return h.hostUpdater, h.version, current
 	}
-	h.mu.Lock()
-	pump.peerDrafts = h.peerDrafts
-	h.mu.Unlock()
-	pump.peerContext = active.ctx
-	pump.peerSlots = make(chan struct{}, 1)
 	// A watch may already be waiting for sendMu when cancellation wins. Check
 	// after that lock too, before entering the old Link's transport. A write
 	// already in the dependency remains governed by its own write deadline.

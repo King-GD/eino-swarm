@@ -1068,6 +1068,19 @@ toggle the right panel · `⌘J` open a terminal in the current project or
 conversation directory · `⌘,` settings · `Esc` closes the active preview, find
 bar, or other local overlay, and never stops a turn.
 
+## Continue a task from another computer
+
+Open an ordinary conversation on the computer that should do the work. From a
+paired phone, select that computer and open its conversation. In your message,
+name the source computer, its project and the task to continue. Both computers
+need to be online and authorized under the same account on a Gateway that
+supports desktop communication.
+
+The acting computer reads the matching task's visible history, brings over the
+files it needs and saves its work in the current conversation. It can look up
+archived tasks. If the names match several sources, specify which one in the
+conversation.
+
 ## Account and a paired phone
 
 The phone defaults to **Account** mode. It opens User center and requires an

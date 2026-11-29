@@ -11,14 +11,28 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/LubyRuffy/eino-swarm/internal/peerfiles"
 	"github.com/LubyRuffy/eino-swarm/internal/remote"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"github.com/LubyRuffy/pairlink/client"
 	"github.com/LubyRuffy/pairlink/crypto"
+)
+
+const (
+	peerSourceProject = "Release readiness"
+	peerSourceTitle   = "Previous desk work"
+	peerSourceHistory = "The source context contains the confirmed baseline."
+	peerSourceName    = "baseline.txt"
+	peerSourceBytes   = "This report belongs to the previous desktop session.\n"
+	peerResultName    = "continuation.txt"
+	peerResultPath    = "results/" + peerResultName
+	peerResultAnswer  = "I continued the earlier work here and saved results/continuation.txt."
+	nativePeerPrompt  = "Continue desktop B's archived task Previous desk work from its Release readiness project here on A. Use the earlier findings and the original baseline file, and save a local continuation note."
 )
 
 func TestDesktopPeerPhoneModelThroughGateway(t *testing.T) {
@@ -34,173 +48,292 @@ func TestDesktopPeerPhoneModelThroughGateway(t *testing.T) {
 	if err := json.Unmarshal(raw, &fixture); err != nil {
 		t.Fatal(err)
 	}
+
 	b := peerAcceptanceApp(t, fixture, "B")
-	bThread, err := b.Engine.CreateThread("Previous desk work", "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	bTurn, err := b.Engine.StartTurn(bThread.ID, "The source context contains the confirmed baseline.")
-	if err != nil {
-		t.Fatal(err)
-	}
-	awaitPeer(t, func() bool {
-		t, err := b.Store.GetTurn(bTurn.ID)
-		return err == nil && t.Status == store.TurnDone
-	})
-	if err := b.Engine.SetThreadArchived(bThread.ID, true); err != nil {
-		t.Fatal(err)
-	}
-	content := []byte("This report belongs to the previous desktop session.\n")
-	file, err := b.Engine.SaveUpload(bThread.ID, "baseline.txt", func(dest string) error {
-		return os.WriteFile(dest, content, 0o600)
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	model := fixturePeerModel(t, fixture.Devices["B"].ID, bThread.ID, file.RelPath)
+	source := seedPeerContinuation(t, b)
+	model := fixturePeerContinuationModel(t, fixture.Devices["B"].ID, source)
 	defer model.Close()
 	a := peerAcceptanceApp(t, fixture, "A", peerAppOptions{modelURL: model.URL, phone: true})
-	aThread, err := a.Engine.CreateThread("Phone-directed work", "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	local := seedLocalPeerConversation(t, a)
 	awaitPeer(t, func() bool {
-		as, _ := a.Peers.Status(context.Background())
-		return a.Remote.Status().Online && otherDeviceOnline(as, fixture.Devices["B"].ID)
+		status, _ := a.Peers.Status(t.Context())
+		return a.Remote.Status().Online && otherDeviceOnline(status, fixture.Devices["B"].ID)
 	})
 	phone, link := dialFixturePhone(t, fixture, fixture.Devices["A"].ID)
 	defer phone.Close()
-	sent := phonePeerRequest(t, link, remote.Request{ID: "p1", Op: remote.OpSend, ThreadID: aThread.ID, Text: "Use the other computer's archived task and its report. Prepare the next remote work request."})
+
+	sent := phonePeerRequest(t, link, remote.Request{ID: "continue-local", Op: remote.OpSend, ThreadID: local.ID, Text: nativePeerPrompt})
 	if !sent.OK {
-		t.Fatalf("phone send failed: %s", sent.Code)
+		t.Fatalf("ordinary phone send failed: code=%s", sent.Code)
 	}
-	timeout := time.Now().Add(12 * time.Second)
-	for {
-		files, _ := a.Store.ListAttachments(aThread.ID)
-		drafts, _ := a.Store.ListPeerDrafts(context.Background(), aThread.ID)
-		turns, _ := a.Store.ListTurns(aThread.ID)
-		state := a.Engine.Status(aThread.ID)
-		if len(files) == 1 && len(drafts) == 1 && !state.Running {
-			break
+	var evidence nativePeerStatus
+	awaitPeer(t, func() bool {
+		var err error
+		evidence, err = peerNativeStatus(t.Context(), a, b, local.ID, source)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if time.Now().After(timeout) {
-			events, _ := a.Store.ListEvents(aThread.ID, 0, 40)
-			for _, event := range events {
-				t.Logf("%s: %.360s", event.Kind, event.Text)
-			}
-			t.Fatalf("phone turn state %+v, turns=%d, files=%d, drafts=%d", state, len(turns), len(files), len(drafts))
-		}
-		time.Sleep(30 * time.Millisecond)
+		return evidence.TurnStatus != "" && evidence.TurnStatus != store.TurnRunning && !a.Engine.Status(local.ID).Running
+	})
+	if evidence.TurnStatus != store.TurnDone || !evidence.PhoneInput || !evidence.AnsweredLocally ||
+		!evidence.ProjectFound || !evidence.ArchiveFound || !evidence.HistoryRead || !evidence.SourceUnchanged || evidence.PeerWrites != 0 ||
+		evidence.FileSHA256 != peerContentHash(peerSourceBytes) || evidence.ResultSHA256 != peerContentHash(continuationNote(peerSourceHistory, peerSourceBytes)) {
+		t.Fatalf("A did not continue the exact B task locally: %+v", evidence)
 	}
-	files, err := a.Store.ListAttachments(aThread.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	filename, err := a.Engine.ResolveWorkspacePath(aThread.ID, files[0].RelPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	found, err := os.ReadFile(filename)
-	if err != nil || !bytes.Equal(found, content) {
-		t.Fatalf("phone-directed fetch lost original file bytes: %v", err)
+	if persisted, err := a.Store.GetThread(local.ID); err != nil || persisted.ProjectID != local.ProjectID {
+		t.Fatalf("the completed turn left A's original task/project: found=%v err=%v", persisted != nil, err)
 	}
 
-	drafts := phonePeerRequest(t, link, remote.Request{ID: "p2", Op: remote.OpPeerDrafts, ThreadID: aThread.ID})
-	if !drafts.OK || len(drafts.PeerDrafts) != 1 || drafts.PeerDrafts[0].Text != "Review the previously retrieved material." {
-		t.Fatalf("phone lost the exact proposed task: code=%s draft_count=%d", drafts.Code, len(drafts.PeerDrafts))
+	root := phonePeerRequest(t, link, remote.Request{ID: "outputs", Op: remote.OpFiles, ThreadID: local.ID, Directory: "results"})
+	if !root.OK || root.FileView == nil || !slices.ContainsFunc(root.Files, func(file remote.FileView) bool { return file.Path == peerResultPath }) {
+		t.Fatalf("normal phone Outputs did not list A's continuation: %s %+v", root.Code, root.Files)
 	}
-	id := drafts.PeerDrafts[0].ID
-	denied := phonePeerRequest(t, link, remote.Request{ID: "p3", Op: remote.OpPeerApprove, ThreadID: aThread.ID, PeerDraftID: id})
-	if denied.OK || denied.Code != "confirmation_required" {
-		t.Fatalf("unconfirmed phone command succeeded: %+v", denied)
+	read := phonePeerRequest(t, link, remote.Request{
+		ID: "preview", Op: remote.OpFileChunk, ThreadID: local.ID, FilePath: peerResultPath, FileRoot: root.FileView.Root,
+	})
+	if !read.OK || read.FileChunk == nil || read.FileChunk.More {
+		t.Fatalf("phone could not read the locally completed output: %s", read.Code)
 	}
-	if records, err := b.Store.ListPeerRecords(context.Background(), 10); err != nil || len(records) != 0 {
-		t.Fatalf("an unconfirmed proposal reached B: %v, %d", err, len(records))
-	}
-
-	approved := phonePeerRequest(t, link, remote.Request{ID: "p4", Op: remote.OpPeerApprove, ThreadID: aThread.ID, PeerDraftID: id, PeerConfirmed: true})
-	if !approved.OK || approved.PeerDraftID != id || len(approved.PeerReceipt) == 0 {
-		t.Fatalf("approved phone command failed: %s", approved.Code)
-	}
-	retry := phonePeerRequest(t, link, remote.Request{ID: "p5", Op: remote.OpPeerApprove, ThreadID: aThread.ID, PeerDraftID: id, PeerConfirmed: true})
-	var first, second struct {
-		Turn string `json:"turn_id"`
-	}
-	_ = json.Unmarshal(approved.PeerReceipt, &first)
-	_ = json.Unmarshal(retry.PeerReceipt, &second)
-	if !retry.OK || first.Turn == "" || first != second {
-		t.Fatalf("a repeated phone approval did not resolve the original execution: %s", retry.Code)
+	body, err := base64.StdEncoding.DecodeString(read.FileChunk.Data)
+	if err != nil || string(body) != continuationNote(peerSourceHistory, peerSourceBytes) {
+		t.Fatalf("phone received the wrong continuation bytes: %q %v", body, err)
 	}
 }
 
-func fixturePeerModel(t *testing.T, device, thread, path string) *httptest.Server {
+type peerContinuationSource struct {
+	project string
+	thread  string
+	file    string
+	before  string
+}
+
+func seedPeerContinuation(t *testing.T, b *App) peerContinuationSource {
+	t.Helper()
+	project, err := b.Engine.CreateProject(peerSourceProject, "", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	distractor, err := b.Engine.CreateProject(peerSourceProject+" examples", "", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	distractorTask, err := b.Engine.CreateThread(peerSourceTitle, "", distractor.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Engine.SetThreadArchived(distractorTask.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	task, err := b.Engine.CreateThread(peerSourceTitle, "", project.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn, err := b.Engine.StartTurn(task.ID, peerSourceHistory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	awaitPeer(t, func() bool {
+		current, err := b.Store.GetTurn(turn.ID)
+		return err == nil && current.Status == store.TurnDone && !b.Engine.Status(task.ID).Running
+	})
+	if err := b.Engine.SetThreadArchived(task.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	file, err := b.Engine.SaveUpload(task.ID, peerSourceName, func(dest string) error {
+		return os.WriteFile(dest, []byte(peerSourceBytes), 0o600)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := peerContinuationSource{project: project.ID, thread: task.ID, file: file.RelPath}
+	source.before, err = peerSourceChecksum(b, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return source
+}
+
+func seedLocalPeerConversation(t *testing.T, a *App) *store.Thread {
+	t.Helper()
+	project, err := a.Engine.CreateProject("Local follow-up", "", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := a.Engine.CreateThread("Phone-directed work", "", project.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return task
+}
+
+type peerTakeoverReceipt struct {
+	DeviceID   string `json:"device_id"`
+	DeviceName string `json:"device_name"`
+	Project    struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	} `json:"project"`
+	Task struct {
+		ID        string `json:"id"`
+		ProjectID string `json:"project_id"`
+		Title     string `json:"title"`
+		Archived  bool   `json:"archived"`
+	} `json:"task"`
+	History struct {
+		ThreadID string                        `json:"thread_id"`
+		Events   []struct{ Kind, Text string } `json:"events"`
+	} `json:"history"`
+}
+
+func (r peerTakeoverReceipt) originalHistory() string {
+	for _, event := range r.History.Events {
+		if event.Kind == "user_message" && event.Text == peerSourceHistory {
+			return event.Text
+		}
+	}
+	return ""
+}
+
+func continuationNote(history, original string) string {
+	return "Previous task: " + history + "\nBaseline: " + strings.TrimSpace(original) + "\n"
+}
+
+func fixturePeerContinuationModel(t *testing.T, expectedDevice string, source peerContinuationSource) *httptest.Server {
 	t.Helper()
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
-			Messages []struct{ Role, Content string } `json:"messages"`
-			Tools    []json.RawMessage                `json:"tools"`
-			Stream   bool                             `json:"stream"`
+			Messages []struct{ Role, Content string }           `json:"messages"`
+			Tools    []struct{ Function struct{ Name string } } `json:"tools"`
 		}
 		if json.NewDecoder(r.Body).Decode(&request) != nil {
 			t.Error("invalid chat request")
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		var tools []string
-		for _, message := range request.Messages {
-			if message.Role == "tool" {
-				tools = append(tools, message.Content)
-			}
-		}
 		hasPeer := false
 		for _, spec := range request.Tools {
-			hasPeer = hasPeer || bytes.Contains(spec, []byte(`"desktop_peer"`))
+			hasPeer = hasPeer || spec.Function.Name == "desktop_peer"
 		}
 		if !hasPeer {
-			// Best-effort auxiliary calls do not execute desktop operations.
+			// Auxiliary model calls do not take part in the continuation.
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"{\"claims\":[]}"},"finish_reason":"stop"}]}`)
 			return
 		}
-		invoke := func(op string, args map[string]string) map[string]any {
-			inner, _ := json.Marshal(args)
-			outer, _ := json.Marshal(map[string]string{"op": op, "device_id": device, "arguments_json": string(inner)})
-			return map[string]any{"role": "assistant", "tool_calls": []map[string]any{{
-				"index": 0, "id": fmt.Sprintf("peer-%d", len(tools)), "type": "function",
-				"function": map[string]string{"name": "desktop_peer", "arguments": string(outer)},
+		var toolResults []string
+		humanPrompt := false
+		for _, message := range request.Messages {
+			if message.Role == "tool" {
+				toolResults = append(toolResults, message.Content)
+			}
+			humanPrompt = humanPrompt || message.Role == "user" && strings.Contains(message.Content, nativePeerPrompt)
+		}
+		if !humanPrompt {
+			t.Error("the continuation model did not receive the ordinary phone message")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		tool, arguments, err := nextPeerContinuationCall(toolResults, expectedDevice, source)
+		if err != nil {
+			t.Error(err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		finish := "stop"
+		delta := map[string]any{"role": "assistant", "content": peerResultAnswer}
+		if tool != "" {
+			finish = "tool_calls"
+			encoded, _ := json.Marshal(arguments)
+			delta = map[string]any{"role": "assistant", "tool_calls": []map[string]any{{
+				"index": 0, "id": fmt.Sprintf("continuation-%d", len(toolResults)), "type": "function",
+				"function": map[string]string{"name": tool, "arguments": string(encoded)},
 			}}}
 		}
-		var delta map[string]any
-		finish := "tool_calls"
-		switch len(tools) {
-		case 0:
-			delta = invoke("tasks", map[string]string{"archive": "archived", "query": "Previous desk work"})
-		case 1:
-			if !strings.Contains(tools[0], thread) || !strings.Contains(tools[0], `"archived":true`) {
-				t.Error("model did not discover the exact archived B task")
-			}
-			delta = invoke("history", map[string]string{"thread_id": thread})
-		case 2:
-			if !strings.Contains(tools[1], "The source context contains the confirmed baseline.") {
-				t.Error("model did not receive B's historical input")
-			}
-			delta = invoke("pull", map[string]string{"scope": "task", "thread_id": thread, "path": path})
-		case 3:
-			if !strings.Contains(tools[2], "baseline.txt") {
-				t.Error("model did not receive the imported attachment reference")
-			}
-			delta = invoke("draft_delegate", map[string]string{"title": "Review earlier evidence", "text": "Review the previously retrieved material."})
-		default:
-			if !strings.Contains(tools[3], "confirmation_required") {
-				t.Error("model did not receive a confirmation-required proposal")
-			}
-			delta, finish = map[string]any{"role": "assistant", "content": "The historical material is ready, and I saved a proposal for review."}, "stop"
-		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		chunk, _ := json.Marshal(map[string]any{"id": "peer-model", "object": "chat.completion.chunk",
+		frame, _ := json.Marshal(map[string]any{"id": "continuation-model", "object": "chat.completion.chunk",
 			"choices": []any{map[string]any{"index": 0, "delta": delta, "finish_reason": finish}}})
-		_, _ = fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", chunk)
+		_, _ = fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", frame)
 	}))
+}
+
+func nextPeerContinuationCall(results []string, expectedDevice string, source peerContinuationSource) (string, map[string]string, error) {
+	if len(results) == 0 {
+		return "desktop_peer", peerModelArgs("takeover", "", map[string]string{
+			"device_name": "B", "project_name": peerSourceProject, "task_title": peerSourceTitle,
+		}), nil
+	}
+	var selected peerTakeoverReceipt
+	if json.Unmarshal([]byte(results[0]), &selected) != nil || selected.DeviceID != expectedDevice || selected.DeviceName != "B" ||
+		selected.Project.ID != source.project || selected.Project.Name != peerSourceProject || selected.Task.ID != source.thread ||
+		selected.Task.ProjectID != selected.Project.ID || selected.Task.Title != peerSourceTitle || !selected.Task.Archived ||
+		selected.History.ThreadID != selected.Task.ID || selected.originalHistory() == "" {
+		return "", nil, fmt.Errorf("takeover did not resolve the exact B project, archived task and history: %.512s", results[0])
+	}
+
+	target := map[string]string{"scope": "task", "thread_id": selected.Task.ID}
+	switch len(results) {
+	case 1:
+		return "desktop_peer", peerModelArgs("files", selected.DeviceID, target), nil
+	case 2:
+		directory, err := peerModelEntry(results[1], "uploads", true)
+		if err != nil {
+			return "", nil, err
+		}
+		target["directory"] = directory.Path
+		return "desktop_peer", peerModelArgs("files", selected.DeviceID, target), nil
+	case 3:
+		file, err := peerModelEntry(results[2], peerSourceName, false)
+		if err != nil {
+			return "", nil, err
+		}
+		if file.Path != source.file {
+			return "", nil, fmt.Errorf("takeover listed a different task file: %q", file.Path)
+		}
+		target["path"] = file.Path
+		return "desktop_peer", peerModelArgs("pull", selected.DeviceID, target), nil
+	case 4:
+		var fetched struct {
+			Attachment store.Attachment `json:"attachment"`
+			SHA256     string           `json:"sha256"`
+		}
+		if json.Unmarshal([]byte(results[3]), &fetched) != nil || fetched.Attachment.Name != peerSourceName ||
+			fetched.Attachment.RelPath == "" || fetched.SHA256 != peerContentHash(peerSourceBytes) {
+			return "", nil, fmt.Errorf("pull did not stage the original file on A: %.512s", results[3])
+		}
+		return "read", map[string]string{"file_path": "../" + fetched.Attachment.RelPath}, nil
+	case 5:
+		_, original, ok := strings.Cut(results[4], "\n1|")
+		if !ok || strings.TrimSpace(original) != strings.TrimSpace(peerSourceBytes) {
+			return "", nil, fmt.Errorf("A's local read did not receive the original bytes: %.512s", results[4])
+		}
+		return "write", map[string]string{
+			"file_path": "../" + peerResultPath, "content": continuationNote(selected.originalHistory(), original),
+		}, nil
+	case 6:
+		if !strings.HasPrefix(results[5], "Updated file ") || !strings.Contains(results[5], peerResultName) {
+			return "", nil, fmt.Errorf("A's local write did not create the continuation: %.512s", results[5])
+		}
+		return "", nil, nil
+	default:
+		return "", nil, fmt.Errorf("unexpected continuation model step %d", len(results))
+	}
+}
+
+func peerModelArgs(op, device string, arguments map[string]string) map[string]string {
+	data, _ := json.Marshal(arguments)
+	return map[string]string{"op": op, "device_id": device, "arguments_json": string(data)}
+}
+
+func peerModelEntry(result, name string, directory bool) (peerfiles.Entry, error) {
+	var page peerfiles.Page
+	if json.Unmarshal([]byte(result), &page) == nil {
+		for _, file := range page.Files {
+			if file.Name == name && file.Directory == directory && file.Path != "" {
+				return file, nil
+			}
+		}
+	}
+	return peerfiles.Entry{}, fmt.Errorf("B's task files did not list %q: %.512s", name, result)
 }
 
 func dialFixturePhone(t *testing.T, fixture peerGatewayFixture, target string) (*client.Conn, *client.Link) {

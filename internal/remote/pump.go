@@ -42,15 +42,11 @@ type LinkPump struct {
 	sendMu sync.Mutex
 	send   func([]byte) error
 
-	mu          sync.Mutex
-	cancel      context.CancelFunc
-	watching    string
-	watchWG     sync.WaitGroup
-	stage       *Staging
-	peerDrafts  PeerDraftHandler
-	peerContext context.Context
-	peerSlots   chan struct{}
-	peerWG      sync.WaitGroup
+	mu       sync.Mutex
+	cancel   context.CancelFunc
+	watching string
+	watchWG  sync.WaitGroup
+	stage    *Staging
 	// allow is nil for callers that are not a product install. Production
 	// sets it from the host. work is false when a FOFA install is signed out;
 	// models is false when that install cannot change providers.
@@ -109,7 +105,6 @@ func (p *LinkPump) Close() {
 	p.stopAudio()
 	p.stopCatalogRefresh()
 	p.stopWatch()
-	p.peerWG.Wait()
 }
 
 func (p *LinkPump) reply(resp Response) {
@@ -150,8 +145,6 @@ func (p *LinkPump) Dispatch(msg []byte) {
 		p.reply(p.withHostUpdateMeta(HandleWith(p.eng, p.cfg, p.stage, req, p.path, p.sessionID)))
 	case OpHostUpdateCheck, OpHostUpdateStart, OpHostUpdateStatus:
 		p.dispatchHostUpdate(req)
-	case OpPeerDrafts, OpPeerApprove:
-		p.startPeerDraftRequest(req)
 	case OpTaskPanels, OpTaskPanelRead, OpTaskPanelCancel, OpTaskPanelClose:
 		p.dispatchTaskPanels(req)
 	case OpWatch:
@@ -194,7 +187,7 @@ func (p *LinkPump) permit(req Request) bool {
 			p.reply(fail(req.ID, p.path, p.sessionID, "custom_models_disabled", "Model settings cannot be changed in this mode."))
 			return false
 		}
-	case OpPeerApprove, OpTranslateSelection, OpStart, OpSend, OpEditInput, OpDeliver, OpSteer, OpContinue, OpRunNow, OpResumeGoal, OpPreempt, OpFollowupSteer, OpHostUpdateStart:
+	case OpTranslateSelection, OpStart, OpSend, OpEditInput, OpDeliver, OpSteer, OpContinue, OpRunNow, OpResumeGoal, OpPreempt, OpFollowupSteer, OpHostUpdateStart:
 		if !work {
 			p.reply(fail(req.ID, p.path, p.sessionID, "login_required", "Sign in before using this install."))
 			return false

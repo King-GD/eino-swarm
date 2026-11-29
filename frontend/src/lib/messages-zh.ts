@@ -14,7 +14,6 @@ import { mcpZH } from "./messages-mcp"
 import { backupZh } from "./messages-backup-zh"
 import { graphZh } from "./messages-graph"
 import { distillZh } from "./messages-distill"
-import { desktopPeersZh } from "./messages-desktop-peers"
 
 import type { en } from "./messages-en"
 
@@ -22,7 +21,6 @@ import type { en } from "./messages-en"
 import { speechZh } from "./messages-speech"
 
 export const zh: { [K in keyof typeof en]: string } = {
-  ...desktopPeersZh,
   ...modelPolicyZh,
   ...imageGenerationZh,
   ...modelSettingsZh,

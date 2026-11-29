@@ -5,11 +5,8 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
-	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -89,7 +86,7 @@ func TestDesktopPeerThroughGateway(t *testing.T) {
 		return otherDeviceOnline(aStatus, bID) && otherDeviceOnline(bStatus, aID)
 	})
 	var projects struct{ Projects []struct{ ID, Name string } }
-	peerJSON(t, a, bID, "projects", nil, false, &projects)
+	peerJSON(t, a, bID, "projects", nil, &projects)
 	if len(projects.Projects) != 1 || projects.Projects[0].ID != bProject.ID || projects.Projects[0].ID == aProject.ID {
 		t.Fatalf("expected B's project: %+v", projects.Projects)
 	}
@@ -99,12 +96,12 @@ func TestDesktopPeerThroughGateway(t *testing.T) {
 			Archived bool
 		}
 	}
-	peerJSON(t, a, bID, "tasks", map[string]any{"project_id": bProject.ID, "archive": "archived"}, false, &archive)
+	peerJSON(t, a, bID, "tasks", map[string]any{"project_id": bProject.ID, "archive": "archived"}, &archive)
 	if len(archive.Tasks) != 1 || archive.Tasks[0].ID != thread.ID || !archive.Tasks[0].Archived {
 		t.Fatalf("expected the archived B task: %+v", archive.Tasks)
 	}
 	var history struct{ Events []struct{ Text string } }
-	peerJSON(t, a, bID, "history", map[string]any{"thread_id": thread.ID}, false, &history)
+	peerJSON(t, a, bID, "history", map[string]any{"thread_id": thread.ID}, &history)
 	found := false
 	for _, row := range history.Events {
 		found = found || row.Text == "Evidence from the historical deployment"
@@ -112,68 +109,30 @@ func TestDesktopPeerThroughGateway(t *testing.T) {
 	if !found {
 		t.Fatalf("source user request missing: %+v", history)
 	}
-	query := url.Values{"scope": {"task"}, "thread_id": {thread.ID}, "path": {attachment.RelPath}}
-	fetch := httptest.NewRequest(http.MethodGet, "/api/peers/"+bID+"/file?"+query.Encode(), nil)
-	got := httptest.NewRecorder()
-	a.Server.Handler().ServeHTTP(got, fetch)
-	if got.Code != http.StatusOK || !bytes.Equal(got.Body.Bytes(), payload) {
-		t.Fatalf("download status %d, got %d bytes", got.Code, got.Body.Len())
-	}
-
-	var encoded bytes.Buffer
-	writer := multipart.NewWriter(&encoded)
-	part, err := writer.CreateFormFile("files", "supporting-evidence.bin")
+	ctx := t.Context()
+	session, err := a.Peers.Open(ctx, bID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := part.Write(payload); err != nil {
-		t.Fatal(err)
+	defer session.Close()
+	var downloaded bytes.Buffer
+	ref := peerfiles.Ref{Scope: "task", ThreadID: thread.ID, Path: attachment.RelPath}
+	if got, err := peerfiles.Fetch(ctx, session, ref, &downloaded); err != nil || got.Name != attachment.Name || !bytes.Equal(downloaded.Bytes(), payload) {
+		t.Fatalf("peer fetch failed: %v, %d bytes", err, downloaded.Len())
 	}
-	if err := writer.Close(); err != nil {
-		t.Fatal(err)
+	for _, op := range []string{"delegate", "delegation", "message", "file_offer", "file_put"} {
+		if err := session.Call(ctx, op, map[string]string{"id": "old-write"}, nil); desktoppair.Code(err) != "unsupported" {
+			t.Fatalf("%s reached B instead of being refused: %v", op, err)
+		}
 	}
-	send := httptest.NewRequest(http.MethodPost, "/api/peers/"+bID+"/file", bytes.NewReader(encoded.Bytes()))
-	send.Header.Set("Content-Type", writer.FormDataContentType())
-	got = httptest.NewRecorder()
-	a.Server.Handler().ServeHTTP(got, send)
-	var sent struct{ Files []peerfiles.Transfer }
-	if got.Code != http.StatusOK || json.Unmarshal(got.Body.Bytes(), &sent) != nil || len(sent.Files) != 1 {
-		t.Fatalf("send status %d: %s", got.Code, got.Body.String())
+	if err := session.Call(ctx, "files", peerfiles.Ref{Scope: "inbox"}, nil); desktoppair.Code(err) != "bad_request" {
+		t.Fatalf("read escaped task and project scope: %v", err)
 	}
-	task := map[string]any{"id": "acceptance-delegation", "title": "Read the supplied evidence", "text": "Summarize the attached file.",
-		"project_id": bProject.ID, "attachments": sent.Files}
-	var delegated struct{ ThreadID, TurnID string }
-	// The response uses the public snake_case fields a renderer would consume.
-	var receipt struct {
-		ThreadID string `json:"thread_id"`
-		TurnID   string `json:"turn_id"`
-		Status   string `json:"status"`
-	}
-	peerJSON(t, a, bID, "delegate", task, true, &receipt)
-	delegated.ThreadID, delegated.TurnID = receipt.ThreadID, receipt.TurnID
-	peerJSON(t, a, bID, "delegate", task, true, &receipt)
-	if delegated.TurnID == "" || delegated.ThreadID != receipt.ThreadID || delegated.TurnID != receipt.TurnID {
-		t.Fatalf("delegation retried with a different execution: %+v then %+v", delegated, receipt)
-	}
-	files, err := b.Store.ListAttachments(delegated.ThreadID)
-	if err != nil || len(files) != 1 {
-		t.Fatalf("delegation attachments: %+v, %v", files, err)
-	}
-	remotePath, err := b.Engine.ResolveWorkspacePath(delegated.ThreadID, files[0].RelPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	real, err := os.ReadFile(remotePath)
-	if err != nil || !bytes.Equal(real, payload) {
-		t.Fatalf("received attachment bytes differ: %v", err)
+	if records, err := b.Store.ListPeerRecords(ctx, 10); err != nil || len(records) != 0 {
+		t.Fatalf("read session changed B: %v, %+v", err, records)
 	}
 
-	peerJSON(t, a, bID, "message", map[string]any{"id": "acceptance-message", "thread_id": delegated.ThreadID, "text": "Please share the result."}, false, nil)
-	rows, err := b.Store.ListPeerTaskMessages(context.Background(), delegated.ThreadID, 0, 10)
-	if err != nil || len(rows) != 1 || rows[0].SourceDevice != aID {
-		t.Fatalf("authenticated message source did not persist: %+v, %v", rows, err)
-	}
-	peerJSON(t, b, aID, "projects", nil, false, &projects)
+	peerJSON(t, b, aID, "projects", nil, &projects)
 	if len(projects.Projects) != 1 || projects.Projects[0].ID != aProject.ID {
 		t.Fatalf("reverse connection did not return A's project: %+v", projects.Projects)
 	}
@@ -200,9 +159,8 @@ func peerAcceptanceApp(t *testing.T, fixture peerGatewayFixture, on string, over
 		t.Fatal(err)
 	}
 	if err := cfg.Update(func(cfg *config.Config) error {
-		cfg.Remote.HubURL, cfg.Remote.AuthMode, cfg.Remote.PeersEnabled = fixture.Origin, config.RemoteAuthAccount, true
+		cfg.Remote.HubURL, cfg.Remote.AuthMode = fixture.Origin, config.RemoteAuthAccount
 		cfg.Remote.Enabled = opts.phone
-		cfg.Remote.PeerOrigin, cfg.Remote.PeerOwner = fixture.Origin, fixture.Owner
 		if opts.modelURL != "" {
 			cfg.Product.Mode = config.ProductModeLocal
 			cfg.Models.Default = "peer-test-model"
@@ -263,23 +221,38 @@ func awaitPeer(t *testing.T, ready func() bool) {
 	t.Fatal("condition did not settle")
 }
 
-func peerJSON(t *testing.T, a *App, device, op string, payload any, confirmed bool, out any) {
+func peerJSON(t *testing.T, a *App, device, op string, payload any, out any) {
 	t.Helper()
-	body, err := json.Marshal(map[string]any{"op": op, "payload": payload, "confirmed": confirmed})
+	if payload == nil {
+		payload = struct{}{}
+	}
+	session, err := a.Peers.Open(t.Context(), device)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if payload == nil {
-		body = []byte(fmt.Sprintf(`{"op":%q,"payload":{}}`, op))
+	defer session.Close()
+	if err := session.Call(t.Context(), op, payload, out); err != nil {
+		t.Fatalf("%s: %v", op, err)
 	}
-	req := httptest.NewRequest(http.MethodPost, "/api/peers/"+device+"/command", bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	got := httptest.NewRecorder()
-	a.Server.Handler().ServeHTTP(got, req)
-	if got.Code != http.StatusOK {
-		t.Fatalf("%s: HTTP %d: %s", op, got.Code, got.Body.String())
+}
+
+func TestDesktopPeerHasNoUserFacingHTTPRoutes(t *testing.T) {
+	a, err := New(Options{DataDir: t.TempDir(), Mock: true, NoAssets: true})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if out != nil && json.Unmarshal(got.Body.Bytes(), out) != nil {
-		t.Fatalf("%s returned invalid JSON", op)
+	t.Cleanup(func() { a.Shutdown(context.Background()) })
+
+	for _, route := range []struct{ method, path string }{
+		{http.MethodGet, "/api/peers"},
+		{http.MethodPost, "/api/peers/b/command"},
+		{http.MethodPut, "/api/peers/settings"},
+		{http.MethodPost, "/api/peers/drafts/example/approve"},
+	} {
+		got := httptest.NewRecorder()
+		a.Server.Handler().ServeHTTP(got, httptest.NewRequest(route.method, route.path, nil))
+		if got.Code != http.StatusNotFound {
+			t.Errorf("%s %s is still reachable: HTTP %d", route.method, route.path, got.Code)
+		}
 	}
 }

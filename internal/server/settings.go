@@ -82,7 +82,6 @@ func (s *Server) getMeta(c *gin.Context) {
 			"open_url":        s.opts.OpenURL != nil,
 			"memory":          cfg.Memory.Enabled,
 			"restart_handoff": true,
-			"peer_drafts":     s.peers != nil && s.engine.Config().DesktopPeersAllowed(),
 		},
 		Swarm:          cfg.Swarm,
 		Locale:         cfg.UI.Locale,

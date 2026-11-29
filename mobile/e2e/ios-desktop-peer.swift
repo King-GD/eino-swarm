@@ -4,18 +4,17 @@ import XCTest
 // Browser/Pairlink controls. The evidence endpoint exposes counts and digests
 // for the isolated engines, without supplying credentials to the phone.
 final class BindFlowTests: XCTestCase {
-  func testNativePhoneAsksAForBHistoryAndConfirmsDelegation() throws {
+  func testNativePhoneContinuesBProjectTaskLocallyOnA() throws {
     continueAfterFailure = false
     let env = ProcessInfo.processInfo.environment
     let sourceConversation = env["ZWAI_PEER_A_TITLE"] ?? "Phone-directed work"
-    let question = env["ZWAI_PEER_PROMPT"] ?? "Use the other computer's archived task and its report. Prepare the next remote work request."
-    let answer = env["ZWAI_PEER_ANSWER"] ?? "The historical material is ready, and I saved a proposal for review."
+    let question = env["ZWAI_PEER_PROMPT"] ?? "Continue desktop B's archived task Previous desk work from its Release readiness project here on A. Use the earlier findings and the original baseline file, and save a local continuation note."
+    let answer = env["ZWAI_PEER_ANSWER"] ?? "I continued the earlier work here and saved results/continuation.txt."
     let originalFile = env["ZWAI_PEER_ORIGINAL_FILE"] ?? "This report belongs to the previous desktop session."
     let fileName = env["ZWAI_PEER_FILE_NAME"] ?? "baseline.txt"
-    let proposal = env["ZWAI_PEER_DELEGATION_TITLE"] ?? "Review earlier evidence"
-    let instructions = env["ZWAI_PEER_DELEGATION_TEXT"] ?? "Review the previously retrieved material."
+    let resultName = env["ZWAI_PEER_RESULT_NAME"] ?? "continuation.txt"
+    let resultText = env["ZWAI_PEER_RESULT_TEXT"] ?? "Previous task: The source context contains the confirmed baseline.\nBaseline: This report belongs to the previous desktop session."
     let deviceA = env["ZWAI_PEER_DEVICE_A"] ?? "Fixture A"
-    let deviceB = env["ZWAI_PEER_DEVICE_B"] ?? "Fixture B"
     let app = XCUIApplication()
     app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
     app.launch()
@@ -44,36 +43,25 @@ final class BindFlowTests: XCTestCase {
     tap(composer, "focus the native-accessible composer")
     composer.typeText(question)
     tap(app.buttons["Send"].firstMatch, "submit a real paired phone turn")
-    assertVisible(text(answer, in: app), "A answers after retrieving B's archived evidence", timeout: 45)
+    let resultPath = "results/\(resultName)"
+    let resultMention = try XCTUnwrap(answer.range(of: resultPath))
+    let answerText = answer[..<resultMention.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+    assertVisible(text(answerText, in: app), "A answers after continuing the archived project task locally", timeout: 45)
+    assertVisible(app.buttons[resultPath].firstMatch, "A exposes its local result as the normal file link")
     record(app, "real-paired-turn")
 
     tap(app.buttons["Outputs"].firstMatch, "browse A's materialized files")
     tap(app.buttons["Uploads"].firstMatch, "open the task uploads folder")
     tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", fileName)).firstMatch, "open the file delivered from B")
-    assertVisible(text(originalFile, in: app), "original file contents render on iOS")
+    assertVisible(text(originalFile.trimmingCharacters(in: .whitespacesAndNewlines), in: app), "original file contents render on iOS")
     record(app, "original-file-on-ios")
     tap(app.buttons["Back to list"].firstMatch, "return to A's file list")
-    tap(app.buttons["Back"].firstMatch, "return to A's conversation")
-
-    let delegations = app.buttons["Desktop delegations"].firstMatch
-    tap(delegations, "open persisted proposals from A")
-    XCTAssertFalse(app.buttons["Confirm and delegate"].exists, "the proposal must be opened first")
-    tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", proposal)).firstMatch, "review A's exact proposal")
-    assertVisible(text("Destination: \(deviceB)", in: app), "review shows the exact destination")
-    assertVisible(text(instructions, in: app), "review shows the unmodified task body")
-    try assertFixture(approved: false)
-    record(app, "proposal-before-approval")
-    tap(app.buttons["Confirm and delegate"].firstMatch, "explicitly approve A to B")
-    assertVisible(text("Delegated", in: app), "real approval returns a receipt", timeout: 25)
-    try assertFixture(approved: true)
-    record(app, "approved-on-ios")
-    tap(delegations, "close the review panel")
-    tap(delegations, "reload the proposal from A")
-    tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", proposal)).firstMatch, "reopen sent proposal")
-    assertVisible(text("Delegated", in: app), "A's sent state survives reopening")
-    XCTAssertFalse(app.buttons["Confirm and delegate"].exists)
-    try assertFixture(approved: true)
-    record(app, "approved-proposal-reopened")
+    tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", resultName)).firstMatch, "open the result written by A")
+    for line in resultText.split(whereSeparator: \.isNewline) {
+      assertVisible(text(String(line), in: app), "the result uses B's history and original file")
+    }
+    try assertFixture()
+    record(app, "continuation-result-on-ios")
   }
 
   private func text(_ value: String, in app: XCUIApplication) -> XCUIElement {
@@ -105,30 +93,34 @@ final class BindFlowTests: XCTestCase {
 
   private struct EngineEvidence: Codable {
     let file_sha256: String
+    let result_sha256: String
+    let project_found: Bool
     let history_read: Bool
     let archive_found: Bool
-    let draft_count: Int
-    let draft_sent: Bool
-    let delegation_count: Int
+    let phone_input: Bool
+    let answered_locally: Bool
+    let source_unchanged: Bool
+    let peer_writes: Int
     let turn_id: String
     let turn_status: String
   }
 
-  private func assertFixture(approved: Bool) throws {
+  private func assertFixture() throws {
     let env = ProcessInfo.processInfo.environment
     let raw = try XCTUnwrap(env["ZWAI_PEER_EVIDENCE_URL"])
-    let expectedSHA = try XCTUnwrap(env["ZWAI_PEER_EXPECTED_FILE_SHA256"])
+    let expectedSourceSHA = try XCTUnwrap(env["ZWAI_PEER_EXPECTED_FILE_SHA256"])
+    let expectedResultSHA = try XCTUnwrap(env["ZWAI_PEER_EXPECTED_RESULT_SHA256"])
     let url = try XCTUnwrap(URL(string: raw))
     let deadline = ProcessInfo.processInfo.systemUptime + 15
     var current: EngineEvidence
     repeat {
       current = try readFixture(url)
-      let importedSource = current.archive_found && current.history_read &&
-        current.file_sha256 == expectedSHA && current.draft_count == 1
-      if importedSource && current.draft_sent == approved && current.delegation_count == (approved ? 1 : 0) &&
-          (approved ? !current.turn_id.isEmpty && current.turn_status == "done" : current.turn_id.isEmpty) {
+      if current.project_found && current.archive_found && current.history_read &&
+          current.file_sha256 == expectedSourceSHA && current.result_sha256 == expectedResultSHA &&
+          current.phone_input && current.answered_locally && !current.turn_id.isEmpty && current.turn_status == "done" &&
+          current.source_unchanged && current.peer_writes == 0 {
         let evidence = XCTAttachment(data: try JSONEncoder().encode(current), uniformTypeIdentifier: "public.json")
-        evidence.name = approved ? "engines-after-approval" : "engines-before-approval"
+        evidence.name = "engine-local-continuation"
         evidence.lifetime = .keepAlways
         add(evidence)
         return
@@ -136,7 +128,7 @@ final class BindFlowTests: XCTestCase {
       RunLoop.current.run(until: Date().addingTimeInterval(0.2))
     } while ProcessInfo.processInfo.systemUptime < deadline
     let observed = String(decoding: try JSONEncoder().encode(current), as: UTF8.self)
-    XCTFail("Engine receipts did not match the reviewed stage: " + observed)
+    XCTFail("Engine receipts did not match the local continuation: " + observed)
   }
 
   private func readFixture(_ url: URL) throws -> EngineEvidence {

@@ -5,7 +5,6 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -157,19 +156,8 @@ func New(opts Options) (*App, error) {
 	host := remote.New(eng, cfg, logger)
 	host.SetVersion(opts.Version)
 	srv.SetRemote(host)
-	peerFiles, resources := peerfiles.New(eng), peerresource.New(eng)
-	resources.SetAttachmentOpener(peerFiles.OpenReceived)
-	peers := desktoppair.New(cfg, func(ctx context.Context, source, op string, payload json.RawMessage) (any, error) {
-		if value, handled, err := peerFiles.Handle(ctx, source, op, payload); handled {
-			return value, err
-		}
-		value, err := resources.Handle(ctx, source, op, payload)
-		return value, server.PublicPeerResourceError(err)
-	})
-	drafts := peerDraftHandler(eng, peers)
-	srv.SetPeers(peers, peerFiles, resources, drafts)
+	peers := desktoppair.New(cfg, desktopPeerSource(peerresource.New(eng), peerfiles.New(eng)))
 	installPeerTools(eng, peers)
-	host.SetPeerDraftHandler(drafts)
 	if !opts.HostUpdateTrial {
 		host.StartBackground()
 		peers.Start()

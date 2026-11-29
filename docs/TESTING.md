@@ -21,37 +21,30 @@ an unavailable cache may still leave a disabled Gateway snapshot. Connection tes
 wait until a dial has started before unmount and account for retained sockets when
 switching PCs; a reused valid ticket intentionally avoids another connect request.
 
-## Desktop collaboration (F-136 / C-065)
+## Desktop task continuation (F-136 / C-065)
 
-Run the focused race suites in `internal/desktoppair`, `internal/peerfiles`,
-`internal/peerresource`, `internal/store`, `internal/server`,
-`internal/remote`, and `internal/app`. The browser flows are
-`frontend/e2e/desktop-peers.spec.ts` and
-`mobile/e2e/peer-delegation.spec.ts`.
+Run the affected race suites in `internal/desktoppair`, `internal/peerfiles`,
+`internal/peerresource`, `internal/server`, `internal/remote` and `internal/app`.
+`frontend/e2e/paired-work-conversation.spec.ts` and
+`mobile/e2e/paired-work-conversation.spec.ts` exercise ordinary conversation
+input with no dedicated collaboration panel.
 
 `TestDesktopPeerThroughGateway` takes a private fixture path in
-`ZWAI_TEST_PEER_GATEWAY_FILE`. The fixture is a disposable Gateway origin,
-an approved test owner and two authorized test desktop identities. The
-phone-to-Agent flow `TestDesktopPeerPhoneModelThroughGateway` uses
-`ZWAI_TEST_PEER_MOBILE_GATEWAY_FILE` with an additional approved test mobile
-identity. Both tests run two real engine instances and the latter uses the
-ordinary phone Pairlink session and a local model HTTP fixture. Keep the
-credential fixtures outside the source tree and remove them after the run.
-Browser evidence covers the visible flow on each surface. Native phone and
-desktop acceptance uses the corresponding packaged app and isolated test
-environment.
+`ZWAI_TEST_PEER_GATEWAY_FILE`. `TestDesktopPeerPhoneModelThroughGateway` uses
+`ZWAI_TEST_PEER_MOBILE_GATEWAY_FILE` with an additional approved mobile identity.
+Run them serially when sharing device identities. Both start two real engines.
+The phone test sends ordinary text over Pairlink, drives the model HTTP call
+through source discovery, reads B's task and verified file, and produces an
+output in A's current task. It checks the output through ordinary phone file
+RPC and verifies that B's task stays intact.
 
-For the packaged iOS scenario in `mobile/e2e/ios-desktop-peer.swift`, start
+`BindFlowTests/testNativePhoneContinuesBProjectTaskLocallyOnA` in
+`mobile/e2e/ios-desktop-peer.swift` exercises the packaged iOS app. Start
 `TestDesktopPeerNativeFixture` with the same private Gateway fixture and
-`ZWAI_TEST_PEER_NATIVE_RECEIPT` pointing to a fresh `fixture.json` in a private
-directory. Pass the generated prompt, labels and status URL to the XCTest
-runner. The packaged app signs in through the actual Gateway approval page.
-Its prompt uses the ordinary phone link to A. The fixture uses real engines
-and relay, a scripted local model, and read-only proof of B's archived history,
-the original file checksum on A, and exactly one B turn after phone approval.
-Saving the companion `fixture.json.stop` ends the owned engine fixture. Keep
-the native screenshots, encoded proof and cleanup outside the checkout.
-
+`ZWAI_TEST_PEER_NATIVE_RECEIPT` set to a fresh private `fixture.json`. Pass the
+prompt, result labels and proof values from the receipt to XCTest. The
+companion `fixture.json.stop` ends the owned engine fixture. Keep credentials,
+screenshots and receipts outside the checkout.
 
 ## Voice input and spoken answers (F-148 / C-048)
 
