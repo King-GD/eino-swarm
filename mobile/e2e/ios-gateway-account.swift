@@ -254,6 +254,36 @@ final class BindFlowTests: XCTestCase {
     }
   }
 
+  func testNativeDirectChatContinuesAfterWebBalanceRefusal() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    defer { app.terminate() }
+    try control("review=approved&pc=hide&api=on&start=normal&catalog=normal&model=tools&web=balance")
+    app.launch()
+    let login = app.buttons["Sign in"].firstMatch
+    XCTAssertTrue(login.waitForExistence(timeout: 15))
+    login.tap()
+    try browserLogin(app, authorize: true)
+    let chat = app.buttons["Chat"].firstMatch
+    XCTAssertTrue(chat.waitForExistence(timeout: 15))
+    chat.tap()
+    try send(app, "Native cloud balance probe")
+    let answer = app.staticTexts["Native answer with available evidence"]
+    XCTAssertTrue(answer.waitForExistence(timeout: 20))
+    XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "The cloud Web tool could not complete.")).firstMatch.exists)
+    let work = app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", "1 tool")).firstMatch
+    XCTAssertTrue(work.waitForExistence(timeout: 5))
+    let failure = app.buttons["web_search The cloud Web tool could not run due to insufficient balance."]
+    if !failure.exists { work.tap() }
+    XCTAssertTrue(failure.waitForExistence(timeout: 5))
+    XCTAssertEqual(try count("gateway_model_calls"), 2)
+    XCTAssertEqual(try count("model_successes"), 1)
+    XCTAssertEqual(try count("web_search"), 1)
+    XCTAssertEqual(try count("web_fetch"), 0)
+    XCTAssertEqual(try count("connect"), 0)
+    record(app, "account-native-direct-chat-web-balance")
+  }
+
   // Run in its own disposable app container. All model/credential settings are
   // entered through shipping UI; the private wrapper supplies only loopback CAS.
   func testNativeIndependentWebRoutesAndPermissionRecovery() throws {

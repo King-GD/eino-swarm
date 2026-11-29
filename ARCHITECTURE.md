@@ -3062,13 +3062,21 @@ chat. Explicit cloud refuses before model dispatch without that session. Off
 omits these functions. A tool-capable Chat/Responses model is required; complete
 function rounds invoke that account's standalone Search/Fetch endpoints and
 continue under bounded round, call and byte budgets. The phone renders public
-model text as the stream arrives. A page fetch without browser actions may
+model text as the stream arrives. The selected model source fixes the Web
+route for the turn. The private Gateway source requires the authenticated
+`gateway_web_tools` capability and uses its private Search/Fetch routes.
+The preset and personal model paths use the existing standalone Web routes
+on the account's Gateway origin. A page fetch without browser actions may
 repeat one Gateway `fetch_timeout` or `proxy_unavailable` failure inside the
 same tool budget. A recognized search or page failure is returned to the same
 model as a bounded tool error, together with any successful sibling results.
 When the phone's tool deadline expires before response headers, it reports
 `web_tool_timeout` as a local tool result under the same call ID without
 another Fetch or Search attempt.
+A standalone Search or Fetch `402 insufficient_balance` is recorded on the
+failed tool. The phone returns a sanitized result under the original call ID
+and asks the same model to continue with available evidence. The tool trace
+shows the balance refusal when the conversation is reopened.
 Authentication, authorization, cancellation, unsafe input, logging admission,
 and invalid responses or budgets still stop the turn. Tool errors never change
 the model source or run locally.
