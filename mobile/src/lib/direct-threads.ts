@@ -196,6 +196,7 @@ function asToolEvent(value: unknown): CloudToolEvent | null {
     name: tool.name,
     status: tool.status === "running" ? "cancelled" : tool.status as CloudToolEvent["status"],
     args: tool.args, text: tool.text, truncated: tool.truncated === true,
+    errorCode: tool.status === "failed" && typeof tool.errorCode === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(tool.errorCode) ? tool.errorCode : undefined,
   }
 }
 

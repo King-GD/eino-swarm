@@ -24,7 +24,7 @@ import type { DirectProvider } from "./direct-provider"
 import { defaultTimeoutSeconds } from "./direct-provider"
 import { openBody, type StreamBodyPlugin } from "./stream-body"
 import { gatewayFetch } from "./gateway-fetch"
-import { assertCloudWebToolsCurrent, CloudWebToolFailure, cloudToolTraceText, currentCloudWebTools, executeCloudWebTool, validateCloudWebTool, type CloudToolEvent } from "./cloud-web-tools"
+import { assertCloudWebToolsCurrent, CloudWebToolFailure, cloudToolTraceText, currentCloudWebTools, executeCloudWebTool, validateCloudWebTool, type CloudToolEvent, type CloudWebToolScope } from "./cloud-web-tools"
 import { gatewayImageTarget, imagePromptFromArguments, imageToolName, ImageGenerationError, type GatewayImageTarget } from "./gateway-image"
 import { ToolContinuation, ToolRoundCollector } from "./openai-tool-wire"
 import { watchWebAuthority } from "./web-execution"
@@ -126,7 +126,11 @@ export async function streamCompletion(input: {
   const api = input.provider.api
   const ctrl = new AbortController()
   const authority = modelGatewayAuthority(input.provider)
-  const tools = currentCloudWebTools(input.fetchImpl)
+  let toolScope: CloudWebToolScope = "public"
+  if (authority && input.provider.gatewayScope === "gateway") {
+    toolScope = input.provider.capabilities?.gateway_web_tools === true ? "gateway" : "unavailable"
+  }
+  const tools = currentCloudWebTools(input.fetchImpl, toolScope)
   const imageTarget = input.generateImage && gatewayImageTarget(input.provider)
   const continuation = tools || imageTarget ? new ToolContinuation() : null
   let imageAttempted = false
@@ -278,6 +282,7 @@ export async function streamCompletion(input: {
         input.onTool?.({ ...event, status: "running" })
         let output: string
         let status: "completed" | "failed" = "completed"
+        let errorCode: string | undefined
         try {
           output = await executeCloudWebTool(tools, call, ctrl.signal, idleMs)
         } catch (error) {
@@ -287,7 +292,11 @@ export async function streamCompletion(input: {
             throw error
           }
           status = "failed"
-          output = JSON.stringify({ error: { code: error.code, message: "The cloud Web tool could not retrieve evidence." } })
+          errorCode = error.code
+          const message = errorCode === "insufficient_balance"
+            ? "The cloud Web tool was denied due to insufficient balance. Continue with available evidence and disclose any verification limits."
+            : "The cloud Web tool could not retrieve evidence."
+          output = JSON.stringify({ error: { code: errorCode, message } })
         }
         outputBytes += new TextEncoder().encode(output).length
         if (outputBytes > (512 << 10)) {
@@ -296,7 +305,7 @@ export async function streamCompletion(input: {
         }
         outputs.push(output)
         const preview = status === "completed" ? cloudToolTraceText(call.name, output) : ""
-        input.onTool?.({ ...event, status, text: preview.slice(0, 4096), truncated: preview.length > 4096 })
+        input.onTool?.({ ...event, status, text: preview.slice(0, 4096), truncated: preview.length > 4096, errorCode })
       }
       if (tools) assertCloudWebToolsCurrent(tools)
       continuation.append(style, completed.round, completed.piece, outputs)

@@ -3,6 +3,7 @@ import { clearGatewaySession, saveGatewaySession, type GatewaySession } from "./
 import { streamCompletion } from "./openai-client"
 import type { DirectProvider } from "./direct-provider"
 import { saveWebExecution } from "./web-execution"
+import { fixtureSourceCapabilities } from "../test/capabilities"
 
 const origin = "https://gateway.invalid"
 const session: GatewaySession = {
@@ -196,6 +197,71 @@ describe("approved account cloud web execution", () => {
     }
   })
 
+  it.each([
+    ["responses", "web_search", '{"query":"source evidence"}'],
+    ["chat", "web_fetch", '{"url":"https://public.invalid/"}'],
+  ] as const)("continues %s on the same model when %s is denied for insufficient balance", async (api, name, args) => {
+    saveGatewaySession(session)
+    const baseURL = origin + "/client/models/v1/gateway"
+    const selected: DirectProvider = {
+      ...provider, api, baseURL, apiKey: session.token, sourceKind: "gateway", gatewayScope: "gateway",
+      capabilities: { ...fixtureSourceCapabilities(), gateway_web_tools: true },
+    }
+    const modelURL = baseURL + (api === "chat" ? "/chat/completions" : "/responses")
+    const toolURL = baseURL + "/web/" + (name === "web_search" ? "search" : "fetch")
+    const call = { call_id: "call-1", name, arguments: args }
+    const bodies: Record<string, unknown>[] = []
+    const fetcher = vi.fn(async (resource: RequestInfo | URL, options?: RequestInit) => {
+      if (String(resource) === toolURL) {
+        return Response.json({ success: false, error: { code: "insufficient_balance", message: "private billing diagnostic" } }, { status: 402 })
+      }
+      expect(String(resource)).toBe(modelURL)
+      bodies.push(JSON.parse(String(options?.body)))
+      if (bodies.length === 1) return api === "chat"
+        ? sse({ choices: [{ delta: { tool_calls: [{ index: 0, id: call.call_id, type: "function", function: { name, arguments: args } }] }, finish_reason: "tool_calls" }] }, "[DONE]")
+        : sse({ type: "response.completed", response: { id: "prior", status: "completed", output: [{ type: "function_call", ...call }] } })
+      return api === "chat"
+        ? sse({ choices: [{ delta: { content: "Answer with available evidence" }, finish_reason: "stop" }] }, "[DONE]")
+        : sse({ type: "response.output_text.delta", delta: "Answer with available evidence" }, { type: "response.completed", response: { id: "final", output: [] } })
+    })
+    const onDelta = vi.fn()
+    const onTool = vi.fn()
+    await streamCompletion({ provider: selected, model: "model", reasoning: "", turns: [], fetchImpl: fetcher, onDelta, onTool })
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual([modelURL, toolURL, modelURL])
+    expect(bodies[1]).toMatchObject({ model: "model", tools: bodies[0].tools })
+    const output = api === "chat"
+      ? (bodies[1].messages as Record<string, unknown>[]).find((item) => item.tool_call_id === call.call_id)?.content
+      : (bodies[1].input as Record<string, unknown>[]).find((item) => item.call_id === call.call_id)?.output
+    if (api === "responses") expect(bodies[1].previous_response_id).toBe("prior")
+    expect(JSON.parse(String(output))).toEqual({
+      error: { code: "insufficient_balance", message: expect.stringContaining("Continue with available evidence") },
+    })
+    expect(JSON.stringify(bodies[1])).not.toContain("private billing diagnostic")
+    expect(onTool.mock.calls.map(([event]) => [event.callId, event.status, event.errorCode])).toEqual([
+      ["call-1", "running", undefined], ["call-1", "failed", "insufficient_balance"],
+    ])
+    expect(onDelta).toHaveBeenLastCalledWith({ text: "Answer with available evidence", reasoning: "" })
+  })
+
+  it.each(["auto", "cloud"] as const)("keeps an older gateway's native source off the public Web routes in %s mode", async (mode) => {
+    saveGatewaySession(session)
+    saveWebExecution(mode)
+    const baseURL = origin + "/client/models/v1/gateway"
+    const selected: DirectProvider = {
+      ...provider, baseURL, apiKey: session.token, sourceKind: "gateway", gatewayScope: "gateway",
+      capabilities: fixtureSourceCapabilities(),
+    }
+    const fetcher = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      expect(String(url)).toBe(baseURL + "/chat/completions")
+      expect(JSON.parse(String(init?.body)).tools).toBeUndefined()
+      return sse({ choices: [{ delta: { content: "Answer" }, finish_reason: "stop" }] }, "[DONE]")
+    })
+    const completion = streamCompletion({ provider: selected, model: "model", reasoning: "", turns: [], fetchImpl: fetcher, onDelta: vi.fn() })
+    if (mode === "cloud") await expect(completion).rejects.toMatchObject({ message: "cloud_tools_source_unavailable" })
+    else await completion
+    expect(fetcher).toHaveBeenCalledTimes(mode === "cloud" ? 0 : 1)
+  })
+
   it.each(["anonymous", "off"])("keeps ordinary direct model chat for %s use", async (mode) => {
     if (mode === "off") { saveGatewaySession(session); saveWebExecution("off") }
     const fetcher = vi.fn(async (_resource: RequestInfo | URL, options?: RequestInit) => {
@@ -227,6 +293,8 @@ describe("approved account cloud web execution", () => {
   it.each([
     [403, "permission_denied", "cloud_tools_denied"],
     [400, "unsafe_url", "cloud_tools_unavailable"],
+    [402, "unknown_billing_failure", "cloud_tools_unavailable"],
+    [503, "insufficient_balance", "cloud_tools_unavailable"],
     [503, "logging_unavailable", "cloud_tools_unavailable"],
   ] as const)("stops on cloud %s %s without local work or another model request", async (status, code, message) => {
     saveGatewaySession(session)

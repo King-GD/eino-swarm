@@ -42,6 +42,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Phone-direct Search and Fetch follow the selected Gateway model source when
+  switching between a third-party preset and Gateway models.
+- Phone-direct chat continues with the same model when cloud search or fetch
+  is declined for insufficient balance. The failed tool shows the reason.
 - Paired phones download long work-record snapshots across bounded frames,
   even when a small graph has long to-do results or evidence. Replies carry
   the host data generation so the phone can verify the displayed snapshot.

@@ -85,6 +85,34 @@ func TestNativeWebFixtureModelsUseTwoCloudToolsThenContinueWithoutCredentialLeak
 	}
 }
 
+func TestNativeWebFixtureBalanceRefusalRequiresTheOriginalToolOutput(t *testing.T) {
+	_, server, token := webFixture(t)
+	webRequest(t, server, "/fixture/control?web=balance", "", "", 200)
+	raw := webRequest(t, server, "/v1/web/search", token, `{"query":"current information"}`, http.StatusPaymentRequired)
+	if !strings.Contains(raw, `"code":"insufficient_balance"`) {
+		t.Fatalf("missing Gateway balance code: %s", raw)
+	}
+	const path = "/v1/chat/completions"
+	for _, callID := range []string{"wrong-id", "native-web_search"} {
+		body, _ := json.Marshal(map[string]any{
+			"model": "native-fixture-model", "stream": true,
+			"messages": []map[string]string{
+				{"role": "user", "content": "Use available sources"},
+				{"role": "tool", "tool_call_id": callID, "content": `{"error":{"code":"insufficient_balance","message":"Continue with available evidence."}}`},
+			},
+			"tools": []map[string]any{
+				{"type": "function", "function": map[string]string{"name": "web_search"}},
+				{"type": "function", "function": map[string]string{"name": "web_fetch"}},
+			},
+		})
+		if callID == "wrong-id" {
+			webRequest(t, server, path, token, string(body), http.StatusBadRequest)
+		} else if reply := webRequest(t, server, path, token, string(body), http.StatusOK); !strings.Contains(reply, "Native answer with available evidence") {
+			t.Fatalf("missing continued answer: %s", reply)
+		}
+	}
+}
+
 func TestNativeWebFixtureToolDenialAndCancellationRemainObservable(t *testing.T) {
 	f, server, token := webFixture(t)
 	webRequest(t, server, "/v1/web/search", token, `{"query":"current information"}`, 200)

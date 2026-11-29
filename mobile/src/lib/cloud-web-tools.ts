@@ -5,8 +5,9 @@ import { ModelCallError, type ApiStyle } from "./openai-wire"
 import { approvedWebSession, loadWebExecution, sameWebAuthority } from "./web-execution"
 
 export type CloudToolCall = { id: string; name: string; arguments: string }
-export type CloudToolEvent = { id: string; callId?: string; responseId?: string; name: string; status: "running" | "completed" | "failed" | "cancelled"; args: string; text: string; truncated?: boolean }
-export type CloudWebTools = { session: GatewaySession; mode: "auto" | "cloud"; fetcher: typeof fetch }
+export type CloudToolEvent = { id: string; callId?: string; responseId?: string; name: string; status: "running" | "completed" | "failed" | "cancelled"; args: string; text: string; truncated?: boolean; errorCode?: string }
+export type CloudWebToolScope = "public" | "gateway" | "unavailable"
+export type CloudWebTools = { session: GatewaySession; mode: "auto" | "cloud"; fetcher: typeof fetch; basePath: string }
 const maxArgumentsBytes = 64 << 10
 const maxResponseBytes = 1 << 20
 const maxFailureBytes = 4 << 10
@@ -42,11 +43,16 @@ export function cloudToolDefinitions(style: ApiStyle): Record<string, unknown>[]
   return definitions.map((definition) => style === "chat" ? { type: "function", function: definition } : { type: "function", ...definition })
 }
 
-export function currentCloudWebTools(fetcher?: typeof fetch): CloudWebTools | null {
+export function currentCloudWebTools(fetcher?: typeof fetch, scope: CloudWebToolScope = "public"): CloudWebTools | null {
   const session = approvedWebSession()
   const mode = loadWebExecution()
   if (!session && mode === "cloud") throw new ModelCallError("gateway_login_required", "http")
-  return !session || mode === "off" ? null : { session, mode, fetcher: fetcher ?? gatewayFetch }
+  if (!session || mode === "off") return null
+  if (scope === "unavailable") {
+    if (mode === "cloud") throw new ModelCallError("cloud_tools_source_unavailable", "http")
+    return null
+  }
+  return { session, mode, fetcher: fetcher ?? gatewayFetch, basePath: scope === "gateway" ? "/client/models/v1/gateway" : "/v1" }
 }
 
 export function assertCloudWebToolsCurrent(tools: CloudWebTools) {
@@ -112,7 +118,7 @@ async function executeCloudWebToolAttempt(tools: CloudWebTools, call: CloudToolC
   assertToolRequestActive(signal)
   let response: Response | undefined
   try {
-    response = await tools.fetcher(normalizeGatewayOrigin(tools.session.origin) + path, {
+    response = await tools.fetcher(normalizeGatewayOrigin(tools.session.origin) + tools.basePath + path, {
       method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: "Bearer " + tools.session.token },
       body: JSON.stringify(body), signal, redirect: "error", credentials: "omit", cache: "no-store",
     })
@@ -163,15 +169,19 @@ async function cloudWebToolError(tools: CloudWebTools, call: CloudToolCall, resp
   if (status === 403) return new ModelCallError("cloud_tools_denied", "http")
   const isFetch = call.name === "web_fetch"
   const contentType = response.headers.get("Content-Type")?.split(";", 1)[0].trim().toLowerCase()
-  if ((isFetch ? fetchFailureStatuses.has(status) : status === 502) && contentType === "application/json") {
+  if ((status === 402 || (isFetch ? fetchFailureStatuses.has(status) : status === 502)) && contentType === "application/json") {
     const raw = await boundedText(response, signal, maxFailureBytes)
     assertCloudWebToolsCurrent(tools)
     if (raw.includes(tools.session.token)) return new ModelCallError("cloud_tools_invalid", "parse")
     const value = record(JSON.parse(raw))
     const failure = record(value?.error)
     const code = failure?.code
-    if (value?.success === false && !("data" in value) && typeof failure?.message === "string" && typeof code === "string" &&
-        (isFetch ? fetchFailures.get(code)?.includes(status) : code === "web_search_failed")) {
+    if (value?.success !== false || "data" in value || typeof failure?.message !== "string" || typeof code !== "string") {
+      return new ModelCallError("cloud_tools_unavailable", "http")
+    }
+    const balanceRefusal = status === 402 && code === "insufficient_balance"
+    const evidenceFailure = isFetch ? fetchFailures.get(code)?.includes(status) : status === 502 && code === "web_search_failed"
+    if (balanceRefusal || evidenceFailure) {
       return new CloudWebToolFailure(code, status, code === "fetch_timeout" || code === "proxy_unavailable")
     }
   }
@@ -186,13 +196,13 @@ function toolRequest(call: CloudToolCall): { path: string; body: unknown; retryS
   if (!args) throw new ModelCallError("cloud_tools_arguments", "parse")
   if (call.name === "web_search") {
     if (Object.keys(args).some((key) => key !== "query") || typeof args.query !== "string" || !args.query.trim() || new TextEncoder().encode(args.query).length > 4096) throw new ModelCallError("cloud_tools_arguments", "parse")
-    return { path: "/v1/web/search", body: { query: args.query }, retrySafe: false }
+    return { path: "/web/search", body: { query: args.query }, retrySafe: false }
   }
   if (call.name !== "web_fetch" || Object.keys(args).some((key) => key !== "url" && key !== "render") || typeof args.url !== "string" || (args.render != null && typeof args.render !== "boolean")) throw new ModelCallError("cloud_tools_arguments", "parse")
   let url: URL
   try { url = new URL(args.url) } catch { throw new ModelCallError("cloud_tools_arguments", "parse") }
   if (!["https:", "http:"].includes(url.protocol) || url.username || url.password || args.url.length > 8192) throw new ModelCallError("cloud_tools_arguments", "parse")
-  return { path: "/v1/web/fetch", body: { url: args.url, formats: ["markdown"], ...(args.render ? { actions: [{ type: "wait", milliseconds: 1 }] } : {}) }, retrySafe: !args.render }
+  return { path: "/web/fetch", body: { url: args.url, formats: ["markdown"], ...(args.render ? { actions: [{ type: "wait", milliseconds: 1 }] } : {}) }, retrySafe: !args.render }
 }
 
 function assertToolRequestActive(signal: AbortSignal) {

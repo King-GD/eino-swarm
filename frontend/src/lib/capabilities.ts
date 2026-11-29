@@ -2,7 +2,7 @@
 export const roles = ["conversation", "title", "compact", "translation", "embedding", "ocr", "decisions", "transcription", "speech", "image"] as const
 export type CapabilityRole = typeof roles[number]
 export type RoleCapability = { audio_parameters_version?: number; supported: boolean; available: boolean; configurable: boolean; endpoints: string[]; reason?: string }
-export type SourceCapabilities = { authorized: boolean; available: boolean; configurable: boolean; capabilities: Partial<Record<CapabilityRole, RoleCapability>> }
+export type SourceCapabilities = { authorized: boolean; available: boolean; configurable: boolean; gateway_web_tools?: boolean; capabilities: Partial<Record<CapabilityRole, RoleCapability>> }
 export type ClientCapabilities = { version: 1; model_roles_version: 3; sources: { preset?: SourceCapabilities; gateway?: SourceCapabilities } }
 const endpoints: Record<CapabilityRole, string[]> = {
   conversation: ["chat_completions", "responses"], title: ["chat_completions", "responses"], compact: ["chat_completions", "responses"], translation: ["chat_completions", "responses"],
@@ -29,7 +29,10 @@ export function parseCapabilities(data: unknown): ClientCapabilities | undefined
       if (!record(c) || [c.supported, c.available, c.configurable].some(v => typeof v !== "boolean") || !Array.isArray(c.endpoints) || c.endpoints.length > 16 || c.endpoints.some(e => typeof e !== "string" || e.length > 64) || c.reason !== undefined && (typeof c.reason !== "string" || c.reason.length > 256)) return
       capabilities[role] = { ...(typeof c.audio_parameters_version === "number" ? { audio_parameters_version: c.audio_parameters_version } : {}), supported: c.supported as boolean, available: c.available as boolean, configurable: c.configurable as boolean, endpoints: c.endpoints as string[], ...(typeof c.reason === "string" ? { reason: c.reason } : {}) }
     }
-    sources[kind] = { authorized: value.authorized as boolean, available: value.available as boolean, configurable: value.configurable as boolean, capabilities }
+    sources[kind] = {
+      authorized: value.authorized as boolean, available: value.available as boolean, configurable: value.configurable as boolean, capabilities,
+      ...(kind === "gateway" && value.gateway_web_tools === true ? { gateway_web_tools: true } : {}),
+    }
   }
   return { version: 1, model_roles_version: 3, sources }
 }

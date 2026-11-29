@@ -9657,6 +9657,19 @@ an unreadable Gateway failure and the existing retry budget and refusal paths.
 `mobile/e2e/cloud-web-tools.spec.ts` exercises both the Gateway 504 and
 the client deadline in Chromium and WebKit, with failed tool activity
 alongside the final answer and no turn error.
+The same browser suite exercises a standalone Search `402 insufficient_balance`
+and reopens the conversation to verify the persisted failure reason alongside
+the answer. `openai-client-web-tools.test.ts` checks the original tool ID and
+same-model continuation for Responses Search and Chat Fetch. The packaged
+iOS case `testNativeDirectChatContinuesAfterWebBalanceRefusal` uses the account
+fixture in Account mode and asserts one failed Search, the final answer and
+zero PC connections.
+The model-source E2E switches one signed-in account from its third-party
+preset to the Gateway model and back, using identical visible model names.
+The public Search receives a simulated third-party balance refusal, while
+the Gateway source uses private Search and Fetch and passes both results to
+its selected model. Phone unit tests cover missing capability negotiation in
+automatic and explicit cloud modes.
 
 ### Android packaged account acceptance
 

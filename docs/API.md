@@ -1700,7 +1700,13 @@ call ID, and the Desktop agent continues the same model turn.
 
 Phone direct Chat/Responses declares ordinary `web_search`/`web_fetch` functions
 and executes complete tool rounds through the account's standalone
-`POST /v1/web/search` and `/v1/web/fetch`. It does not send an unsupported
+`POST /v1/web/search` and `/v1/web/fetch` for the preset or personal model.
+The private Gateway model source uses `POST /client/models/v1/gateway/web/search`
+and `/client/models/v1/gateway/web/fetch` with the negotiated
+`sources.gateway.gateway_web_tools` grant. Without that grant, automatic mode
+sends ordinary model chat and explicit cloud mode reports that Web tools are
+unavailable for the selected Gateway source before model dispatch.
+The phone does not send an unsupported
 `web_fetch` built-in selector. The account's Mobile Bearer stays on those
 Gateway requests; model sources and execution preference stay independent.
 The direct-phone preference is `auto`, `cloud`, or `off`, separate from the PC
@@ -1720,6 +1726,10 @@ becomes a sanitized function output under the original call ID when the permitte
 attempts finish. If the phone's tool deadline expires before HTTP headers, it
 returns a client-generated `web_tool_timeout` under that call ID. The tool is
 shown as failed and the same model continues with any available results.
+An exact standalone Search or Fetch `402 insufficient_balance` response also
+becomes a sanitized function output under the original call ID. The phone
+shows the balance refusal on the failed tool and continues with the selected
+model and available evidence. The client makes one attempt for that call.
 Stop, sign-out, account or preference changes cancel owned cloud work.
 Gateway model/tool 401 responses clear only the identical current account
 session. A 403 pauses new account data-plane calls with local approval unverified
