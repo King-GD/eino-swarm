@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 
 import { streamCompletion } from "@/lib/openai-client"
@@ -40,6 +40,30 @@ function harness(complete: typeof streamCompletion = async (input) => {
 }
 
 describe("DirectChatScreen", () => {
+  it("shows approved gateway activity and parameters before the answer arrives", async () => {
+    setLocale("en")
+    let finish!: () => void
+    const paused = new Promise<void>((resolve) => { finish = resolve })
+    harness(async (input) => {
+      input.onTool?.({ id: "lookup", name: "Organization lookup", status: "running", gatewayActivity: true, args: '{"organization":"Sample Industries"}', text: "Look up Sample Industries" })
+      input.onTool?.({ id: "review", name: "Account review", status: "running", gatewayActivity: true, args: "", text: "Analyzing request" })
+      await paused
+      input.onTool?.({ id: "review", name: "Account review", status: "completed", gatewayActivity: true, args: "", text: "" })
+      input.onDelta({ text: "Done", reasoning: "" })
+    })
+    try {
+      fireEvent.change(screen.getByLabelText("Message"), { target: { value: "Use the tools" } })
+      fireEvent.click(screen.getByRole("button", { name: "Send" }))
+      expect(await screen.findByText(/Organization lookup.*Look up Sample Industries/)).toBeVisible()
+      expect(screen.getByText('{"organization":"Sample Industries"}')).toBeVisible()
+      expect(screen.getByText(/Account review.*Analyzing request/)).toBeVisible()
+    } finally {
+      await act(async () => { finish() })
+    }
+    expect(await screen.findByText("Done")).toBeVisible()
+    expect(screen.getByText(/Account review.*Completed/)).toBeVisible()
+  })
+
   it("moves a new chat onto a remaining endpoint when the selected one is removed", () => {
     setLocale("en")
     const keep: DirectProvider = {

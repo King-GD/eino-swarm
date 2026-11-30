@@ -2,7 +2,7 @@ import type { HistoryWork } from "./thread-log"
 import type { ImageRef, ReviewOutcome, SwarmEvent } from "./types"
 import { imageGeneration, imageGenerationIsNewer, type ImageGeneration } from "./image-generation"
 import { applyGenerationEvent, applyInterruptedOutput, recoverLegacyGeneration, type GenerationInterruption } from "./transcript-generation"
-import { cloudToolSummary, parseCloudTool } from "./cloud-tool"
+import { cloudToolSummary, gatewayToolIdentity, parseCloudTool } from "./cloud-tool"
 import { isMCPTool } from "./mcp-progress"
 import {
   compactBriefing,
@@ -347,7 +347,16 @@ export function reduceEvent(
     const row = block(ev, "notice", cloudToolSummary(metadata))
     row.cloudTool = metadata
     row.detail = ev.text
-    append(touchAgent(next, MANAGER_ID), row)
+    const manager = touchAgent(next, MANAGER_ID)
+    const invocation = gatewayToolIdentity(metadata)
+    const existing = invocation === undefined ? -1 : manager.blocks.findIndex((entry) =>
+      entry.turnId === ev.turn_id && gatewayToolIdentity(entry.cloudTool) === invocation)
+    if (existing === -1) {
+      append(manager, row)
+    } else {
+      const prior = manager.blocks[existing]
+      manager.blocks[existing] = { ...prior, text: row.text, cloudTool: metadata, detail: ev.text }
+    }
     return sealQuietTurns(next, ev)
   }
   if (ev.kind === "task_message") {

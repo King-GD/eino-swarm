@@ -18,6 +18,39 @@ beforeEach(() => { localStorage.clear(); saveGatewaySession(session); saveWebExe
 afterEach(() => { vi.unstubAllGlobals() })
 
 describe("Gateway model authority independently of Web tools", () => {
+  it("negotiates v2 and displays only public gateway activity and opted-in parameters", async () => {
+    const responses: DirectProvider = { ...provider, api: "responses", capabilities: {
+      authorized: true, available: true, configurable: false,
+      capabilities: { conversation: { available: true, supported: true, configurable: false, endpoints: ["responses"], tool_events_version: "2" } },
+    } }
+    const event = (call_id: string, tool_name: string, body: object) =>
+      `event: aigateway.tool\ndata: ${JSON.stringify({ type: "aigateway.tool", version: "2", request_id: "fixture-request", call_id, tool_name, ...body })}\n\n`
+    const data = (schema: string, payload: object) => ({ kind: "data", status: "running", schema, ...payload })
+    const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      expect(JSON.parse(String(init?.body)).tool_events).toEqual({ version: "2" })
+      return new Response(
+        event("check", "Account review", { kind: "lifecycle", status: "started" }) +
+        event("check", "Account review", data("agent_progress.v2", { data: { stage: "analyzing" } })) +
+        event("check", "Account review", data("tool_arguments.v2", { data: { reference: "legacy-only" } })) +
+        event("check", "Account review", { kind: "lifecycle", status: "completed" }) +
+        event("lookup", "Company lookup", { kind: "lifecycle", status: "started" }) +
+        event("lookup", "Company lookup", data("tool_arguments.v2", { default_display: true, message: "Look up the organization", data: { organization: "Example Ltd" } })) +
+        event("lookup", "Company lookup", { kind: "lifecycle", status: "completed" }) +
+        'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"Finished"}\n\n' +
+        'event: response.completed\ndata: {"type":"response.completed","response":{"status":"completed"}}\n\n',
+        { headers: { "Content-Type": "text/event-stream" } },
+      )
+    })
+    const onTool = vi.fn()
+    await streamCompletion({ ...request(responses), fetchImpl: fetcher, onTool })
+    expect(onTool.mock.calls.map(([tool]) => [tool.name, tool.status])).toEqual([
+      ["Account review", "running"], ["Account review", "running"], ["Account review", "completed"],
+      ["Company lookup", "running"], ["Company lookup", "running"], ["Company lookup", "completed"],
+    ])
+    expect(onTool.mock.lastCall?.[0]).toMatchObject({ args: '{"organization":"Example Ltd"}', text: "Look up the organization" })
+    expect(JSON.stringify(onTool.mock.calls)).not.toContain("legacy-only")
+  })
+
   it.each(["models", "completion"])("a current %s 401 immediately expires only the Gateway session and retains HTTP status", async (mode) => {
     const fetcher = vi.fn(async () => denied(401))
     const result = mode === "models" ? discoverModels(provider, fetcher) : streamCompletion({ ...request(), fetchImpl: fetcher })

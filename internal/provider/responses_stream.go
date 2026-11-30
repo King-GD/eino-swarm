@@ -28,12 +28,13 @@ type responsesEvent struct {
 }
 
 type responsesStreamState struct {
-	text      string
-	reasoning string
-	calls     map[int]schema.ToolCall
-	observer  *responsesObserver
-	send      func(*schema.Message) bool
-	complete  func(responsesResponse)
+	text         string
+	reasoning    string
+	calls        map[int]schema.ToolCall
+	observer     *responsesObserver
+	gatewayTools *gatewayToolStream
+	send         func(*schema.Message) bool
+	complete     func(responsesResponse)
 }
 
 func (m *responsesModel) Stream(ctx context.Context, in []*schema.Message, opts ...model.Option) (*schema.StreamReader[*schema.Message], error) {
@@ -47,8 +48,9 @@ func (m *responsesModel) Stream(ctx context.Context, in []*schema.Message, opts 
 		defer sw.Close()
 		state := &responsesStreamState{
 			calls: map[int]schema.ToolCall{}, observer: newResponsesObserver(ctx),
-			send:     func(msg *schema.Message) bool { return sw.Send(msg, nil) },
-			complete: func(response responsesResponse) { plan.remember(ctx, response) },
+			gatewayTools: newGatewayToolStream(ctx, streamRequestID(resp.Header)),
+			send:         func(msg *schema.Message) bool { return sw.Send(msg, nil) },
+			complete:     func(response responsesResponse) { plan.remember(ctx, response) },
 		}
 		err := readResponsesStream(resp, state)
 		// Once received, an incomplete terminal result keeps its upstream cause
@@ -87,6 +89,11 @@ func readResponsesStream(resp *http.Response, state *responsesStreamState) error
 		if (line == "" || readErr != nil) && len(data) > 0 {
 			raw := strings.Join(data, "\n")
 			data = nil
+			if eventType == gatewayToolEventType {
+				state.gatewayTools.accept(raw)
+				eventType = ""
+				continue
+			}
 			if raw == "[DONE]" {
 				return io.ErrUnexpectedEOF
 			}

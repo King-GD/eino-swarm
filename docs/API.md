@@ -4336,10 +4336,22 @@ conversation event log/SSE. Its `text` is JSON with `provider_id`, `model`,
 `status`, optional `action`, and `details` containing the actual cloud output item
 (search queries/results or interpreter code/container/output when returned). Event `turn_id` and `agent_id` identify the actual
 model caller. These are cloud receipts, never local tool-dispatch instructions.
+For a negotiated `aigateway.tool` v2 stream, `builtin_tool` also carries
+Gateway-approved descriptions, stages and resolved activity messages. The
+client displays projected arguments only when the argument event includes
+`default_display: true`. The invocation row uses the request and call IDs
+through terminal status and history reload.
 Quiet scheduled checks keep these receipts in Trace Full log while hiding cloud
 activity notices from Chat. No local `tool_call` or `tool_result` is fabricated for cloud work. Receipts are
 recorded when the model request ends, including partial/failed requests; only
 provider-reported completion produces a completed status.
+
+On a Gateway Responses conversation with negotiated `tool_events_version: "2"`,
+the desktop manager requests live tool lifecycle events. These `builtin_tool`
+receipts are durable as each event arrives. The JSON has `type: "aigateway.tool"`,
+`request_id`, `id` (call ID), `tool_name` and `status`. The transcript updates
+one row per request and call. It stores the Gateway's public projection and
+the arguments explicitly marked for display.
 
 ## Mobile Gateway account wire (`F-211`, `C-006`)
 

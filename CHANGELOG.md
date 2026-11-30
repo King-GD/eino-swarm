@@ -6,6 +6,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ## Unreleased
 
+- Desktop and phone conversations display Gateway-approved tool aliases, parameter previews, and progress as each tool runs.
+
 ### Added
 
 - The official Linux Web launcher offers to enable paired phone updates. After

@@ -5,7 +5,7 @@ import { ModelCallError, type ApiStyle } from "./openai-wire"
 import { approvedWebSession, loadWebExecution, sameWebAuthority } from "./web-execution"
 
 export type CloudToolCall = { id: string; name: string; arguments: string }
-export type CloudToolEvent = { id: string; callId?: string; responseId?: string; name: string; status: "running" | "completed" | "failed" | "cancelled"; args: string; text: string; truncated?: boolean; errorCode?: string }
+export type CloudToolEvent = { id: string; callId?: string; responseId?: string; name: string; status: "running" | "completed" | "failed" | "cancelled"; args: string; text: string; truncated?: boolean; errorCode?: string; gatewayActivity?: boolean }
 export type CloudWebToolScope = "public" | "gateway" | "unavailable"
 export type CloudWebTools = { session: GatewaySession; mode: "auto" | "cloud"; fetcher: typeof fetch; basePath: string }
 const maxArgumentsBytes = 64 << 10

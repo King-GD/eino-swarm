@@ -32,6 +32,8 @@ export type BlockKind =
   | "error"
   | "turn_end"
 
+import { gatewayToolStage } from "./gateway-tool-events"
+
 export type CompactBlock = {
   id: string
   kind: BlockKind
@@ -42,6 +44,7 @@ export type CompactBlock = {
   cancelled?: boolean
   toolName?: string
   toolProgress?: string
+  gatewayActivity?: boolean
   callId?: string
   args?: string
   hasImages?: boolean
@@ -169,6 +172,22 @@ function applyEventForAgent(blocks: CompactBlock[], ev: RemoteEvent): CompactBlo
       ? settleIterationLimits(blocks, ev.turn_id, ev.kind === "max_iterations_continued") : blocks
   const next = ev.kind === "spawned" ? recoverLegacyGeneration(settled, ev).slice() : settled.slice()
   switch (ev.kind) {
+    case "builtin_tool": {
+      let event
+      try { event = JSON.parse(ev.text) } catch { return blocks }
+      if (event?.type !== "aigateway.tool" || typeof event.request_id !== "string" || typeof event.id !== "string" || typeof event.tool_name !== "string") return blocks
+      const callId = JSON.stringify([event.request_id, event.id])
+      const index = next.findIndex((block) => block.gatewayActivity && block.turnId === ev.turn_id && block.callId === callId)
+      const row: CompactBlock = {
+        id: index >= 0 ? next[index].id : blockId(ev), kind: "tool", gatewayActivity: true, callId, turnId: ev.turn_id,
+        toolName: event.tool_name, text: gatewayToolStage(event.stage) || event.message || event.description || "",
+        args: typeof event.arguments === "string" ? event.arguments : undefined,
+        pending: event.status === "started" || event.status === "running", failed: event.status === "failed", cancelled: event.status === "cancelled",
+      }
+      if (index < 0) next.push(row)
+      else next[index] = row
+      return next
+    }
     case "ask_recovered": {
       const card = parseAskRecovery(ev)
       if (!card) return next
@@ -690,6 +709,7 @@ export type PhoneTicker = {
 /** Bookkeeping the phone never paints. Skipping it keeps a thought and the
  *  next real tool in one fold. */
 export function isPhoneOmitted(block: CompactBlock): boolean {
+  if (block.gatewayActivity) return false
   if (block.kind === "spawn" || (block.kind === "finish" && !block.failed && !block.cancelled)) return true
   if (block.kind !== "tool") return false
   const name = block.toolName ?? ""
@@ -699,6 +719,7 @@ export function isPhoneOmitted(block: CompactBlock): boolean {
 
 function isAlwaysVisible(block: CompactBlock): boolean {
   return (
+    block.gatewayActivity === true ||
     block.kind === "user" ||
     block.kind === "steer" ||
     block.kind === "answer" ||

@@ -31,6 +31,8 @@ import { watchWebAuthority } from "./web-execution"
 import { loadGatewaySession, type GatewaySession } from "./gateway-account"
 import { GATEWAY_MODEL_REFRESH_EVENT } from "./gateway-models"
 import { gatewayAuthorityCurrent, notifyGatewayRefusal, sameGatewayAuthority, watchGatewayAuthority } from "./gateway-authority"
+import { gatewayToolObserver } from "./gateway-tool-events"
+import { capabilityAllows } from "../../../frontend/src/lib/capabilities"
 
 /** Discover is a button. It must not sit on the provider's five-minute idle clock. */
 const discoverCapMs = 30_000
@@ -134,6 +136,7 @@ export async function streamCompletion(input: {
   const imageTarget = input.generateImage && gatewayImageTarget(input.provider)
   const continuation = tools || imageTarget ? new ToolContinuation() : null
   let imageAttempted = false
+  let acceptedGatewayToolResponse = false
   let seenToolFrames = false
   let sawToken = false
   let previousText = ""
@@ -169,6 +172,11 @@ export async function streamCompletion(input: {
             summary: !omitSummary,
           })
         : chatRequestBody(input.model, input.turns, input.reasoning, base)
+    const conversation = input.provider.capabilities?.capabilities.conversation
+    const observe = authority && input.provider.gatewayScope !== "gateway" && style === "responses" &&
+      capabilityAllows(input.provider.capabilities, "conversation") && conversation?.endpoints.includes("responses") && conversation.tool_events_version === "2" && input.onTool
+      ? gatewayToolObserver(input.onTool) : undefined
+    if (observe) body.tool_events = { version: "2" }
     const offerImage = Boolean(imageTarget && !imageAttempted && gatewayImageTarget(input.provider)?.model === imageTarget.model)
     continuation?.request(body, style, Boolean(tools), offerImage)
     const collector = continuation ? new ToolRoundCollector(style) : undefined
@@ -200,11 +208,12 @@ export async function streamCompletion(input: {
       const message = continuation && toolUnsupported(raw, opened.status) ? "cloud_tools_model_unsupported" : redact(errorText(raw, opened.status), input.provider.apiKey)
       throw new ModelHttpError(message, opened.status)
     }
+    if (observe) acceptedGatewayToolResponse = true
     try {
       const piece = await readCompletion(iterator, (delta) => {
         onToken()
         input.onDelta({ text: previousText + delta.text, reasoning: previousReasoning + delta.reasoning })
-      }, ctrl, idleMs, normalizeReasoning(input.reasoning) === "none", collector)
+      }, ctrl, idleMs, normalizeReasoning(input.reasoning) === "none", collector, observe)
       return { piece, round: collector?.finish(), offerImage }
     } finally { seenToolFrames ||= collector?.seen ?? false }
   }
@@ -231,7 +240,7 @@ export async function streamCompletion(input: {
           if (stopped) throw err instanceof ModelCallError ? err : stopError(ctrl)
           const modelErr =
             err instanceof ModelCallError ? err : new ModelCallError("network", "http")
-          const retry = style === "responses" && !sawToken && !seenToolFrames && !(continuation?.calls) && modelErr.kind !== "abort"
+          const retry = style === "responses" && !acceptedGatewayToolResponse && !sawToken && !seenToolFrames && !(continuation?.calls) && modelErr.kind !== "abort"
           const kind = retry && modelErr.kind === "http" ? rejectedField(modelErr.message) : ""
           if (kind === "summary" && !omitSummary) {
             omitSummary = true
@@ -364,6 +373,7 @@ async function readCompletion(
   idleMs: number,
   thinkingOff: boolean,
   collector?: ToolRoundCollector,
+  observeGatewayTool?: (data: string) => void,
 ) {
   let pending = ""
   let text = ""
@@ -396,7 +406,11 @@ async function readCompletion(
     onDelta(next)
     return true
   }
-  const take = async (data: string): Promise<boolean> => {
+  const take = async (data: string, event: string): Promise<boolean> => {
+    if (event === "aigateway.tool") {
+      observeGatewayTool?.(data)
+      return false
+    }
     try {
       collector?.accept(data)
       const piece = pieceFromData(data, thinkingOff)
@@ -421,7 +435,7 @@ async function readCompletion(
     pending = taken.rest
     for (const ev of taken.events) {
       if (ctrl.signal.aborted || ended) break
-      if (await take(ev.data)) await nextFrame()
+      if (await take(ev.data, ev.event)) await nextFrame()
     }
     return !ended
   }
@@ -433,7 +447,7 @@ async function readCompletion(
   for (const ev of tail.events) {
     if (ended) break
     if (ctrl.signal.aborted) throw stopError(ctrl)
-    if (await take(ev.data)) await nextFrame()
+    if (await take(ev.data, ev.event)) await nextFrame()
   }
   if (!emitted) {
     const raw = tail.rest.trim()

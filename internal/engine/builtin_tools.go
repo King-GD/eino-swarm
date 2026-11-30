@@ -10,6 +10,18 @@ import (
 // KindBuiltinTool is a cloud execution receipt, distinct from a local tool call.
 const KindBuiltinTool = "builtin_tool"
 
+func (e *Engine) recordGatewayTool(threadID, turnID, agentID string, event provider.GatewayToolLifecycle) {
+	body, err := json.Marshal(struct {
+		provider.GatewayToolLifecycle
+		Type string `json:"type"`
+	}{event, "aigateway.tool"})
+	if err != nil {
+		e.log.Warn("could not encode a gateway tool receipt", "turn", turnID, "err", err)
+		return
+	}
+	e.record(store.Event{ThreadID: threadID, TurnID: turnID, AgentID: agentID, Kind: KindBuiltinTool, Text: string(body)})
+}
+
 func (e *Engine) recordBuiltinTools(call *store.LLMCall, events []provider.BuiltinToolEvent) {
 	for _, event := range events {
 		receipt := struct {

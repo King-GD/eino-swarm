@@ -4,6 +4,20 @@ import { MANAGER_ID, emptyTranscript, reduceEvent, reduceEvents } from "./transc
 import type { SwarmEvent } from "./types"
 
 describe("provider-executed tool events", () => {
+  it("updates each concurrent gateway invocation in place through success and failure", () => {
+    const event: SwarmEvent = { thread_id: "th-1", turn_id: "tn-1", seq: 1, kind: "builtin_tool", agent_id: MANAGER_ID, created_at: "2026-01-01T00:00:00Z" }
+    const tool = (seq: number, id: string, status: string) => ({
+      ...event, seq, text: JSON.stringify({ type: "aigateway.tool", request_id: "request-1", id, tool_name: "ICP lookup", status }),
+    })
+    const started = reduceEvents(emptyTranscript(), [tool(1, "a", "started"), tool(2, "b", "started")])
+    const ended = reduceEvents(started, [tool(3, "b", "completed"), tool(4, "a", "failed")])
+    const rows = ended.agents[MANAGER_ID].blocks
+    expect(rows.map((row) => [row.cloudTool?.id, row.cloudTool?.status])).toEqual([["a", "failed"], ["b", "completed"]])
+    expect(rows.map((row) => row.id)).toEqual(started.agents[MANAGER_ID].blocks.map((row) => row.id))
+    expect(started.agents[MANAGER_ID].blocks[0].cloudTool?.status).toBe("started")
+    expect(rows.every((row) => row.text.includes("ICP lookup") && row.tool === undefined)).toBe(true)
+  })
+
   it("retains quiet scheduled cloud receipts for Trace, including late receipts", () => {
     const event: SwarmEvent = { thread_id: "th-1", turn_id: "tn-1", seq: 1, kind: "schedule_fired", agent_id: MANAGER_ID, created_at: "2026-01-01T00:00:00Z" }
     const metadata = { provider_id: "endpoint-a", type: "file_search_call", status: "completed" }

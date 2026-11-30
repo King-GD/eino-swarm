@@ -184,10 +184,11 @@ function asImageState(value: unknown): DirectImageState | undefined {
 function asToolEvent(value: unknown): CloudToolEvent | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null
   const tool = value as Partial<CloudToolEvent>
+  const gatewayActivity = tool.gatewayActivity === true
   if (typeof tool.id !== "string" || tool.id.length > 512 ||
-      typeof tool.name !== "string" || !["web_search", "web_fetch"].includes(tool.name) ||
+      typeof tool.name !== "string" || (gatewayActivity ? tool.name.length === 0 || tool.name.length > 256 : !["web_search", "web_fetch"].includes(tool.name)) ||
       !["running", "completed", "failed", "cancelled"].includes(tool.status ?? "") ||
-      typeof tool.args !== "string" || tool.args.length > 4096 ||
+      typeof tool.args !== "string" || tool.args.length > (gatewayActivity ? 8192 : 4096) ||
       typeof tool.text !== "string" || tool.text.length > 4096) return null
   return {
     id: tool.id,
@@ -196,6 +197,7 @@ function asToolEvent(value: unknown): CloudToolEvent | null {
     name: tool.name,
     status: tool.status === "running" ? "cancelled" : tool.status as CloudToolEvent["status"],
     args: tool.args, text: tool.text, truncated: tool.truncated === true,
+    ...(gatewayActivity ? { gatewayActivity: true } : {}),
     errorCode: tool.status === "failed" && typeof tool.errorCode === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(tool.errorCode) ? tool.errorCode : undefined,
   }
 }

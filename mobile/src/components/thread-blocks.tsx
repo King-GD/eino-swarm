@@ -139,6 +139,17 @@ function ToolChip({ block }: { block: CompactBlock }) {
   const name = block.toolName || t("thread.tool")
   const summary = toolChipSummary(block)
   const body = packedBody(block)
+  if (block.gatewayActivity) {
+    const status = block.cancelled ? t("thread.gatewayToolCancelled") : block.failed ? t("thread.gatewayToolFailed") :
+      block.pending ? "" : t("thread.gatewayToolCompleted")
+    const summary = block.args && block.pending && block.text ? t("thread.gatewayToolRunning", { name: block.text }) : block.text
+    return (
+      <div role="status" className="min-w-0 break-words text-xs text-muted-foreground">
+        <span>{[name, summary, status].filter(Boolean).join(" · ")}</span>
+        {block.args ? <pre className="whitespace-pre-wrap break-all">{block.args}</pre> : null}
+      </div>
+    )
+  }
   return (
     <div className="min-w-0 max-w-full">
       <button

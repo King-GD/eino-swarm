@@ -9541,6 +9541,21 @@ retry behavior or impose a server-wide request limit.
 
 ## Provider Responses and cloud tools (`F-175` / `C-030`)
 
+`TestGatewayToolLifecycleWhileModelStreamWaits` holds open a negotiated Gateway
+Responses stream. It expects two named starts and one success before releasing
+the deadline failure. It checks the remaining tool failure, the parent model
+terminal and single-call accounting. The desktop web regression checks the
+visible lifecycle while the request is held and after the transcript reloads.
+Run it from `frontend` with separate assets and a free loopback port.
+
+```bash
+evidence_dir=$(mktemp -d)
+npm run build -- --outDir "$evidence_dir/dist"
+ZWAI_E2E_GATEWAY_TOOL_EVENTS=1 ZWAI_TOOL_EVENTS_ASSETS="$evidence_dir/dist" \
+  ZWAI_E2E_PORT=8820 npm run e2e -- gateway-tool-events.spec.ts --retries=0 \
+  --output "$evidence_dir/playwright"
+```
+
 Use keyless loopback fixtures, never a real model or network service:
 
 ```bash
