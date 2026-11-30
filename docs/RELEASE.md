@@ -590,16 +590,27 @@ different bytes under an existing asset name.
 
 ### Unattended Linux host updates
 
-The official Linux bundle can run a stable boot owner on a systemd host. Set
-it up once with local administrative access. Stop the old installation and
-keep a backup of its data. Put the extracted executable at a permanent path
-owned by the service user, with mode 0755. Leave that binary in place across
-ordinary phone updates. Use the existing data directory to retain the host's
-pairing. The data directory and its parent must be privately owned by the
-service user. Use a local ext4 or Btrfs volume with Linux `openat2` support, an
-ordinary directory on that volume and space for an independent data snapshot.
+Put the extracted executable at a permanent path owned by the user who runs
+ZWAI, with mode 0755 or tighter permissions such as 0700. Start it from a
+terminal as that user. On an eligible systemd host, `zwai web` offers to enable
+paired phone updates. Approve once
+for sudo authorization. A noninteractive startup prints the equivalent
+`zwai host-install` command. Use the existing data directory and, if the old
+launcher sets an address, pass the same fixed address with `--addr`. This keeps
+the pairing and the service endpoint. Add `--yes` to explicitly confirm setup
+when sudo is already authorized and no terminal is attached.
 
-For example, install and enable a system unit named `zwai-host.service` after
+The installer enables the generated systemd unit before contacting a running
+engine for a checkpoint. After that engine exits, it claims the data directory
+and starts the service as the data owner. A failed checkpoint leaves the
+running engine in place. An enabled unit remains registered if startup needs
+to be retried. Keep the supervisor executable at the same path across ordinary
+phone updates. The data directory and its parent must be privately owned by
+the service user. Use a local ext4 or Btrfs volume with Linux `openat2` support,
+an ordinary directory on that volume and space for an independent data snapshot.
+
+To configure a custom unit directly, first stop the old installation and back
+up its data. For example, enable a system unit named `zwai-host.service` after
 adjusting the executable, service user, data directory and listen address.
 
 ```ini

@@ -272,9 +272,15 @@ presence. An otherwise idle engine then exits after its existing idle grace;
 active turns and other clients continue. The engine child has its own session:
 this wrapper does not forward a stop signal or cancel work.
 
-Unattended updates use [`zwai host-supervise`](RELEASE.md#unattended-linux-host-updates)
-under an enabled Linux system service. That supervisor starts the engine and
-keeps the listening socket through replacement. Use the service URL for Web.
+An official Linux build offers to enable paired phone updates when starting
+Web from a terminal on an eligible systemd host. Approve once to install the
+boot service with sudo, or use `zwai host-install --data-dir DIR --addr HOST:PORT`
+to enable it later. Add `--yes` to confirm setup explicitly from a
+noninteractive caller that already has sudo access. The existing configuration
+supplies the address when `--addr` is omitted. A fixed port is required.
+The [installed supervisor](RELEASE.md#unattended-linux-host-updates) starts the
+engine and keeps the listening socket through remote replacement. Web attaches
+to the service for the same data directory on later launches.
 
 The URL is printed on startup. `Ctrl-C` stops this waiter. It does not stop
 the engine while another shell, the phone, or a turn is still using it.

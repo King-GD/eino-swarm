@@ -8,6 +8,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Added
 
+- The official Linux Web launcher offers to enable paired phone updates. After
+  local confirmation, it registers and starts the systemd service while
+  keeping the existing data directory and phone pairing.
 - Paired Android and iOS phones can check and confirm updates for an official
   Linux archive installed with its systemd boot service. The host verifies
   the matching release, saves unfinished tasks, and reverts to the previous

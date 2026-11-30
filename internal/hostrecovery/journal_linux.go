@@ -106,6 +106,24 @@ func Lock(dir string) (*os.File, error) {
 	return lock, nil
 }
 
+// AdoptStandalone publishes managed ownership once the old engine has stopped.
+// The caller has already enabled the boot service. An intervening launcher
+// either keeps its guard or is excluded while we verify the engine is gone.
+func AdoptStandalone(dataDir string, verifyIdle func() error) error {
+	lock, err := Guard(dataDir, true)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if Managed(dataDir) {
+		return nil
+	}
+	if err := verifyIdle(); err != nil {
+		return err
+	}
+	return initializeStateDir(StateDir(dataDir))
+}
+
 func initializeStateDir(dir string) error {
 	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
 		return err
@@ -161,9 +179,10 @@ func ImageAt(path, version string) (Image, error) {
 	if err != nil {
 		return Image{}, err
 	}
-	if !info.Mode().IsRegular() || info.Mode().Perm() != 0o755 ||
+	perm := info.Mode().Perm()
+	if !info.Mode().IsRegular() || perm&0o700 != 0o700 || perm & ^os.FileMode(0o755) != 0 ||
 		info.Mode()&(os.ModeSetuid|os.ModeSetgid|os.ModeSticky) != 0 || !owned(info) {
-		return Image{}, errors.New("the host image must be an owned executable (0755)")
+		return Image{}, errors.New("the host image must be an owned executable with mode 0755 or more restrictive access")
 	}
 	sum := sha256.New()
 	n, err := io.Copy(sum, io.LimitReader(file, (512<<20)+1))

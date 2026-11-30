@@ -56,6 +56,8 @@ func dispatch(args []string, stdout, stderr io.Writer) int {
 		err = runEngine(args[1:])
 	case "host-supervise":
 		err = runLinuxHostSupervisor(args[1:])
+	case "host-install", "_linux-install-host", "_linux-retire-host":
+		err = runLinuxHostInstall(args[0], args[1:], stdout, stderr)
 	case "_linux-supervised-engine":
 		err = runLinuxSupervisedEngine(args[1:])
 	case "trace":
@@ -187,5 +189,6 @@ common flags:
 		text = strings.Replace(text, "zwai [desktop] [--data-dir DIR] [--mock]\n        open the app in a native window", "zwai [web] [--data-dir DIR] [--mock]\n        serve the app in your browser (server build; no native window)", 1)
 		text = strings.Replace(text, "  zwai tui", "  zwai host-supervise --data-dir DIR --addr HOST:PORT --unit NAME.service\n        run the Linux host under its stable recovery supervisor\n\n  zwai tui", 1)
 	}
+	text = linuxHostInstallUsage(text)
 	fmt.Fprintln(w, text)
 }

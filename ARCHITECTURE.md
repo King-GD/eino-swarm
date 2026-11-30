@@ -813,6 +813,15 @@ Pairlink encrypted RPC and PC-side model execution remain unchanged.
 The PC stays the system of record. A phone never hits gin `/api`. Anonymous
 binding uses a QR; an approved account can select an owned PC without a QR.
 
+The Linux release Web launcher offers `host-install` for data without a boot
+owner. Confirming permits one sudo invocation to register and verify the
+system service. It enables boot recovery before asking the existing engine
+for its C-027 checkpoint as the data owner. After the old process exits, the
+installer claims the existing exclusive launch guard, rechecks the lease and
+records supervised ownership. The system service then starts on the same
+data path. A competing standalone launch can win before that claim and
+refuse adoption. An enabled unit remains available to retry a failed start.
+
 For an eligible Linux boot service, Pairlink `meta` advertises protected
 updates. The engine verifies the official package and checkpoints via C-027.
 The stable `host-supervise` process retains the listening socket and an

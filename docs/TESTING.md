@@ -9953,6 +9953,16 @@ real package/runtime and publisher regression evidence remains required.
 
 ### Linux NAS recovery during a paired update
 
+First-install coverage starts with an ordinary engine on a booting systemd
+guest. Save a real paired ticket and conversation, then confirm `host-install`
+from the candidate Linux build. Verify the original process exits after its
+checkpoint, the enabled unit starts as the original data owner, and the same
+ticket receives `host_update_supported` with the original conversation still
+readable. Exercise paths containing spaces, percent signs and dollar signs
+through actual systemd. A repeated install must leave the running supervisor
+in place. `LinuxHostInstall.tla` checks consent, boot registration before
+retirement, exclusion of a competing launcher and reachability after a crash.
+
 Use a disposable Linux VM with a durable disk and an enabled systemd service
 as documented in [Unattended Linux host updates](RELEASE.md#unattended-linux-host-updates).
 Build the exact candidate archive and compare both its outside and inside VM
