@@ -363,7 +363,7 @@ Client startup metadata. During recovery, clients poll it until `startup` is `re
              "max_turns": 200, "manager_max_iterations": 200,
              "progress_interval_seconds": 5, "delta_coalesce_ms": 50,
              "auto_title": true, "composer_predictions": false, "graph": true,
-             "graph_auto_record": false, "selection_translation": false,
+             "selection_translation": false,
              "title_provider": "", "title_model": "",
              "compact_provider": "", "compact_model": "",
              "context_char_budget": 80000, "compact_keep_messages": 6,
@@ -621,8 +621,8 @@ provider carries `has_api_key` and `ready` instead.
   "swarm": {"max_concurrent": 6, "agent_timeout_seconds": 3600,
             "max_turns": 200, "manager_max_iterations": 200,
             "progress_interval_seconds": 5, "delta_coalesce_ms": 50,
-            "auto_title": true, "composer_predictions": false,
-            "graph_auto_record": false, "selection_translation": false,
+            "auto_title": true, "composer_predictions": false, "graph": true,
+            "selection_translation": false,
             "title_provider": "", "title_model": "",
             "compact_provider": "", "compact_model": "",
             "context_char_budget": 80000, "compact_keep_messages": 6,
@@ -4157,10 +4157,11 @@ cancellation retain their separate behavior.
 ```
 
 When the turn had the work graph on (`turn.graph_tools`), the response adds
-`graph_unrecorded`: how many of the turn's tool results the graph has not been
-told about since its last accepted `update_graph`, the measure of how much of the
-run the graph reflects. The graph tools themselves appear as ordinary
-`tool_call` / `tool_result` events. `zwai trace` does not print this field.
+`graph_unrecorded`, the number of tool results since its last accepted graph
+write. The count is diagnostic. On-demand local replay only uses supported
+receipts from completed turns, so not every counted result can produce a
+record. `update_graph` and `read_graph` calls appear in the tool timeline.
+The CLI omits this count.
 
 Model calls record sizes, billed tokens and durations, not prompts: enough to
 explain why a turn was slow, expensive or failed, without turning the database

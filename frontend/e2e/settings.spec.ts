@@ -775,7 +775,7 @@ test("each optional AI feature owns a right-side drawer and its saved setting", 
   const panels = [
     ["Name conversations automatically", "auto_title"],
     ["Suggest a next step", "composer_predictions"],
-    ["Automatic graph recording", "graph_auto_record"],
+    ["Work graph", "graph"],
     ["Translation", "selection_translation"],
     ["Voice input", "input"],
     ["Read aloud", "output"],

@@ -24,9 +24,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 - The work-graph picture has its own model check, separate from the write
   protocol. A phrase is not a node, and a real subject linked only to a phrase
-  stays visible. The one recording pass and the committed revision each have
-  their own model check too: one withhold then the answer is kept, and a
-  commit or a clear is the only way the revision moves.
+  stays visible. Separate models check that ordinary answers are independent
+  of graph coverage and that commits and clears advance the revision.
 - Added model checks for graph owner changes, delayed panel reads, and
   admission and receipt scoping during conversation replay.
 - Paired phones can edit and resend a previous user message. Resending keeps
@@ -112,6 +111,11 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   own quote before it can bypass verification against local scheduling state.
 
 ### Changed
+
+- A graph-enabled manager can choose to save reusable findings using completed
+  tool receipts. A compact write schema and a receipt lookup support this
+  choice from the first model request. Answer delivery remains independent,
+  and Work records retains local replay and semantic enrichment.
 
 - Updated the Go engine and desktop runtime dependencies and refreshed the PC
   and phone UI stacks, including chart rendering, Markdown and the test runner.

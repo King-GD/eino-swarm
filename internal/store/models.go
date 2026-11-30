@@ -199,7 +199,8 @@ type Turn struct {
 	// as ordinary turns. Nothing sets it any more.
 	NuwaEnabled bool `json:"-"`
 	// GraphTools and GraphReadOnly freeze whether this turn had the graph
-	// tools, and whether planning limited them to reading, for later recovery.
+	// tools and whether the manager can write, for later recovery. A saved
+	// read-only turn keeps its original tool surface.
 	// The columns keep the names they had when the same flags froze the work
 	// tools, so an interrupted turn recovers with the graph tools.
 	GraphTools    bool `gorm:"column:work_ledger;not null;default:false" json:"graph_tools"`

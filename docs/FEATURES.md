@@ -236,21 +236,19 @@ This is the current user-facing capability map. The code and tests named below a
 - 归档和未归档任务均可查。重名时在原对话里确认，来源找不到或离线时报告原因。产物保存在当前电脑。
 - 关联契约 `C-065`。实现证据：`internal/app/peer_tools.go`、`internal/app/peer_source.go`、`internal/desktoppair`、`internal/peerresource`、`internal/peerfiles`。验证：`internal/app/desktop_peer_acceptance_test.go`、`internal/app/desktop_peer_phone_acceptance_test.go`、`frontend/e2e/paired-work-conversation.spec.ts`、`mobile/e2e/paired-work-conversation.spec.ts`。
 
-### F-131 Work graph tools and per-request digest
+### F-131 Model-selected graph writes, reads and on-demand extraction
 
-- 「工作图谱自动整理」控制普通回合中的自动写入，关闭后可继续读取已有图谱与工作记录。新安装默认关闭，旧配置沿用原有行为。验收：`internal/engine/graph_tools_http_test.go`、`frontend/e2e/settings.spec.ts`。
-
-- 目的：让模型在工作过程中维护“这项工作关于什么”（subjects 与 links）和有序 to-do，而不是把过程只留在对话文本里。宿主只提供方法与存储，任务内容和每个 to-do 由模型决定；说明见 [Work graph](GRAPH.md)。
-- 入口：模型工具 `update_graph`（一次原子写入 `subjects`、`links`、`todos`，附 `evidence` 或 `own_tool_call_ids`）和 `read_graph`（分页读主体、to-do，或按 `id` 读单个主体及其连线、邻接主体与相关 to-do）；规划回合只挂 `read_graph`。每个模型请求（主管和 worker）带一条被替换而不是叠加的有界摘要：revision、按 kind 和状态的计数、不含 retracted 的当前计数、至多 12 条未完成 to-do、至多 12 个最新主体，以及自上次被接受的 `update_graph` 以来未被记录的工具结果数。一次调用把 lead 连到同 kind 的 confirmed 主体时，不论连线哪一端是 lead，宿主都把该 lead 存为 retracted；已有 lead 只出现在连线一端时同样收回，不覆盖属性，也不要求模型带上 version。两条 lead 或两条 confirmed 保持调用所写的状态。
-- 输入与输出：批次写入返回逐项回执；`read_graph` 返回页面与 `more`。工具定义只在 `update_graph` 里列出 kind 目录，提示词不点名任何 kind 或任务。凭据只在按 id 读取时回到模型。
-- 失败表现：非法批次、版本冲突、多主体歧义以模型可修复的工具结果返回，整批不写入，回合不失败；存储错误才使调用失败。关闭 `swarm.graph`（`F-174`）后工具和摘要不再挂载，迟到写入被拒绝。主管给出最终回答时，若本回合还有未记录的工具结果，该回答先不发布，同回合只给一次 `update_graph` 补写；补写后回答照发，仍未记录的数量出现在 Trace（`F-161`）。规划回合、图关闭、额度已用或计数读不到时不补写。
+- 目的：复用任务的主体、连线和待办。主管可在执行时主动保存有长期价值的事实。用户也可从已完成的工作中按需提取记录。说明见 [Work graph](GRAPH.md)。
+- 入口：普通主管首个请求提供 `update_graph`，可用 `read_graph` 的来源模式查询真实工具回执，或查询类型结构。主管、worker 和规划回合可读取已有图谱和待办。凭据只在按 id 读取时交给模型。用户从工作记录面板触发本地回放或语义补全。
+- 输入与输出：本地回放读取已完成回合中支持的工具证据，无需模型。语义补全读取已存答复并生成绑定原始事件的候选事实及待办。图谱原有记录可继续读取和显式合并。
+- 失败表现：普通答复不会因图谱覆盖率而延迟。关闭 `swarm.graph`（`F-174`）后，新回合不挂载读取能力，提取写入被拒绝。旧的未记录计数见 `F-161`。
 - 关联契约：`C-057`、`C-059`、`C-062`；相关 `F-132`、`F-133`。
-- 实现证据：`internal/engine/graph_tools.go`、`internal/engine/graph_tool_run.go`、`internal/engine/graph_digest.go`、`internal/engine/graph_record.go`、`internal/engine/graph_prompt.go`、`internal/store/graph_write.go`、`internal/store/graph_read.go`、`internal/store/graph_digest.go`。验证证据：`internal/engine/graph_tools_http_test.go`（真实 Registry／HTTP 模型边界）、`internal/engine/graph_record_http_test.go`、`internal/engine/graph_record_test.go`、`internal/engine/graph_digest_test.go`、`internal/engine/graph_acceptance_http_test.go`、`internal/store/graph_digest_test.go`、`models/graph/GraphStore.tla`。
+- 实现证据：`internal/engine/graph_tools.go`、`internal/engine/graph_digest.go`、`internal/engine/graph_extract.go`。验证证据：`internal/engine/graph_tools_http_test.go`、`internal/engine/graph_record_http_test.go`、`internal/engine/graph_replay_local_http_test.go`、`models/graph/GraphRecord.tla`、`models/graph/GraphReplay.tla`。
 
 ### F-132 Graph subjects: identity, merge, versions and credentials
 
 - 目的：同一事物只记一个主体，修订有版本，凭据不外泄。主体有 `kind`、`attrs`、`status`（`lead`／`confirmed`／`retracted`）和 `version`。
-- 入口：`update_graph.subjects`；kind 目录 `frontend/src/graph/kinds.json`（16 个内置 kind 加通用 `other`，Go、桌面和手机共用，`GET /api/graph/kinds` 提供，见 `F-311`）。`account` 是登录名，主机另成主体；`table` 是一张表、一个字段或一个索引的全名；`file` 是文件或目录的路径。新增 kind 只需在目录增加条目，缺少规范化器时在 `internal/graph/normalize.go` 增加并测试。
+- 入口：回放和补全的批次主体字段，历史提取兼容 `update_graph.subjects`；kind 目录 `frontend/src/graph/kinds.json`（16 个内置 kind 加通用 `other`，Go、桌面和手机共用，`GET /api/graph/kinds` 提供，见 `F-311`）。`account` 是登录名，主机另成主体；`table` 是一张表、一个字段或一个索引的全名；`file` 是文件或目录的路径。新增 kind 只需在目录增加条目，缺少规范化器时在 `internal/graph/normalize.go` 增加并测试。
 - 输入与输出：每个 kind 声明一个或多个身份键（可组合多个属性），写入时按规范化后的键匹配；匹配到一个主体则合并，匹配到两个不同主体则拒绝并返回两个 id，由模型决定。身份键的值不可改，不同的值是另一个主体并用连线关联；修订后的 FOFA 查询因此是链接到草稿的新主体，失败草稿标为 `retracted` 并保留。不带 `id` 的写入只追加新属性、保留已有值；覆盖属性或改状态需要 `id` 和当前 `version`，过期版本返回冲突，由模型读后重试。`secret` 属性只返回给按 id 的 `read_graph`，摘要、HTTP、手机、面板、日志、Trace、已存工具事件、会话副本和备份里的工具载荷只显示属性名。
 - 失败表现：歧义、版本冲突、身份键变更、未知 kind 或属性值类型不对整批拒绝且不写入。kind 没有声明的属性名会从该主体去掉并在回执里列出，不因此重发整批。和 ref 相同的新 id、链接端点上的 `ref:` 前缀，以及本进程里早先用过的 ref，在写入前被收成真正的 ref 或已存 id。
 - 关联契约：`C-056`、`C-057`、`C-061`。
@@ -259,17 +257,17 @@ This is the current user-facing capability map. The code and tests named below a
 ### F-133 Graph to-dos and evidence rules
 
 - 目的：把“接下来做什么、做完凭什么算完”变成有序、可核对的列表，而不是图节点。状态为 `open`、`doing`、`done`、`failed`，位置即优先级，`before` 指定插在哪条前面，可用 `about` 指向一个主体。
-- 入口：`update_graph.todos`。`done` 需要证据，`failed` 需要 `result`，`confirmed` 主体的写入需要证据。证据是本会话事件（`thread_id` 加 `seq`）或 `http(s)` URL，或模型自己已完成工具调用的 `own_tool_call_ids`；两者在同一批次互斥。同一调用中写入的主体与连线记入该 to-do（`found_by_todo`），面板据此高亮它触及的内容。
-- 输入与输出：宿主只校验证据格式有效、被引用的自有工具调用确实完成，不判断含义；证据不能引用图工具本身的流量；证据所指事件之后消失（例如倒带）时显示为不可用，不被信任。当前没有进行中的 to-do 时，第一条新完成的 to-do 会短暂画成 `doing`，然后同一次调用只提交一次 `done`。进行中的画面不是一行，也不是一次 revision；拒绝的批次既不显示它，也不留下主体、待办或新 revision。
+- 入口：图谱批次的 `todos` 字段，历史提取兼容 `update_graph.todos`。`done` 需要证据，`failed` 需要 `result`，`confirmed` 主体的写入需要证据。证据是本会话事件（`thread_id` 加 `seq`）或 `http(s)` URL，或模型自己已完成工具调用的 `own_tool_call_ids`；两者在同一批次互斥。同一调用中写入的主体与连线记入该 to-do（`found_by_todo`），面板据此高亮它触及的内容。
+- 输入与输出：宿主只校验证据格式有效、被引用的自有工具调用确实完成，不判断含义；证据不能引用图工具本身的流量；证据所指事件之后消失（例如倒带）时显示为不可用，不被信任。语义补全提出的新待办保持为 `open`。拒绝的批次不留下主体、待办或新 revision。
 - 失败表现：缺少证据、引用未完成或不存在的事件／调用、同批混用两种证据均整批拒绝，返回可修复的工具结果，数据库保持拒绝前的样子。
 - 关联契约：`C-058`、`C-057`。
-- 实现证据：`internal/store/graph_todo.go`、`internal/store/graph_evidence.go`、`internal/store/graph_write.go`、`internal/graph/types.go`。验证证据：`internal/store/graph_write_test.go`、`internal/engine/graph_acceptance_http_test.go`、`models/graph/GraphStore.tla`。
+- 实现证据：`internal/store/graph_todo.go`、`internal/store/graph_evidence.go`、`internal/store/graph_write.go`、`internal/graph/types.go`。验证证据：`internal/store/graph_write_test.go`、`internal/engine/graph_extract_http_test.go`、`models/graph/GraphStore.tla`。
 
 ### F-134 Work records panel on desktop
 
 - 目的：查看任务的发现与待办，并显式合并到项目图。
 - 入口：PC／Web 右侧“工作记录／Work records”标签；默认显示当前任务图。项目中的任务可以切换“项目图谱”，在任务视图用“合并到项目”保留一份项目记录。上方是图（泛化的 EASM 图组件），下方是有序 to-do。侧栏里的图以自身高度为最小值，待办再长也只让面板滚动，不把图压扁。点击 to-do 高亮其主体和结算它的那一批，点击主体把列表筛到与它有关的 to-do。没有连线的主体不画出来。其他类型的名称若含空格、冒号、等号或括号，视为说明，不写入也不绘制；已经存下的这类名称仍不绘制，只连到它的真实主体仍画出来。新主体必须是同一批里某条连线的一端，空图上的第一个主体除外。会话面板上的“按回合写入图谱”在本地增量补录已完成回合中支持的文件和网页工具结果，引用原始回执，零模型调用。在现有图上写入保留已提交记录，显式确认清空会移除本地回放无法重建的记录。“语义补全”单独触发，使用选定的模型从历史答案中提取有原文定位的线索。摘录按原始回合顺序分批直接生成。输出无效或截断时可拆分批次，图谱校验拒绝时可单独重试对应摘录。忙碌时禁用两个入口，项目视图不提供这两个操作。主体环的状态由 to-do 推导而不存储：没有 to-do 为未分析（虚线）；有 open 或 `doing` 但回合没有运行为待办（虚线）；回合运行中存在 `doing` 为流动虚线；全部结清为实线；`retracted` 为灰色。对已结清主体新增 to-do 会重新打开其环。减少动画偏好下流动环退化为静态虚线。
-- 输入与输出：数据来自 `F-311` 的 HTTP 快照和 `graph_updated` 事件。任务快照随 revision 刷新，项目视图定期刷新。切换范围时读取新所有者的快照。`preview: true` 且 revision 不变时再读一次，用来显示尚未提交的进行中待办。清空确认携带当时显示的所有者，过期确认返回图谱冲突。主体颜色取目录槽位的 `--easm-*` 令牌。力导向图节点显式声明命中区域（`nodePointerAreaPaint`），否则节点不可点击。节点名字只画在画布上；指针悬停不再叠加库自带的提示，所以一个节点只有一个名字。长名字在画布上截断，点开主体可以看到全名。
+- 输入与输出：数据来自 `F-311` 的 HTTP 快照和 `graph_updated` 事件。任务快照随 revision 刷新，项目视图定期刷新。切换范围时读取新所有者的快照。清空确认携带当时显示的所有者，过期确认返回图谱冲突。主体颜色取目录槽位的 `--easm-*` 令牌。力导向图节点显式声明命中区域（`nodePointerAreaPaint`），否则节点不可点击。节点名字只画在画布上；指针悬停不再叠加库自带的提示，所以一个节点只有一个名字。长名字在画布上截断，点开主体可以看到全名。
 - 失败表现：`swarm.graph` 关闭时标签隐藏；快照失败保留上一张图并停止立即重试，等下一次事件、重连或用户刷新。空图显示空状态；EASM 画像插件不受影响。
 - 关联契约：`C-059`、`C-060`、`C-061`。
 - 实现证据：`frontend/src/components/app/graph/graph-panel.tsx`、`frontend/src/components/app/graph/graph-view.tsx`、`frontend/src/components/app/graph/graph-canvas.ts`、`frontend/src/components/app/graph/todo-list.tsx`、`frontend/src/components/app/graph/subject-detail.tsx`、`frontend/src/components/app/graph/kind-style.ts`。验证证据：`frontend/src/components/app/graph/graph-panel.test.tsx`、`frontend/src/components/app/graph/graph-canvas.test.ts`、`frontend/src/components/app/graph/graph-view.test.tsx`、`frontend/e2e/graph-panel.spec.ts`。
@@ -373,12 +371,12 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-161 Trace reports unrecorded graph results
 
-- 目的：让一次运行在那一次补写之后，“做了但没有记进图”的程度仍可被事后查到。补写本身见 `F-131`。
+- 目的：查看本回合有多少工具结果未进入图谱。计数仅供诊断，回放支持的证据范围见 `F-131`。
 - 入口：`GET /api/trace/:turn`（`zwai trace <id>`、Trace 标签的 Full log）；`update_graph` 与 `read_graph` 本身是该回合时间线里的普通工具事件。
-- 输入与输出：本回合开启了图时，响应多一个 `graph_unrecorded`，即自上次被接受的 `update_graph` 以来未被记录的工具结果数，与每次模型请求摘要里的数相同。
+- 输入与输出：本回合开启了图时，响应多一个 `graph_unrecorded`，即该回合最后一次被接受的图谱写入之后未被记录的工具结果数。
 - 失败表现：回合没有开启图时不带该字段；计数读取失败按 Trace 的错误处理返回，不伪造 0。
 - 关联契约：`C-062`、`C-012`。
-- 实现证据：`internal/server/settings.go`、`internal/store/graph_digest.go`。验证证据：`internal/store/graph_digest_test.go`。HTTP 字段本身尚无专门的 server 回归。
+- 实现证据：`internal/server/settings.go`、`internal/store/graph_digest.go`。验证证据：`internal/store/graph_digest_test.go`、`internal/server/graph_http_test.go`。
 
 ### F-170 Settings and providers
 
@@ -430,12 +428,12 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-174 Work graph switch in Settings
 
-- 目的：让用户整体开关工作图，不影响其他设置。
-- 入口：Settings → Swarm 的工作记录开关，对应配置键 `swarm.graph`，默认开启；旧的 `work_ledger`、`knowledge` 键被忽略。
-- 输入与输出：开启时挂载工具、摘要和面板；回合开始时冻结开关，关闭后新回合不挂载，已开始的回合的写入立即被拒绝。
-- 失败表现：设置保存请求省略 `swarm.graph` 时保留原值；关闭只隐藏入口并拒绝写入，不删除已有图数据。
+- 目的：控制图谱上下文、工作记录面板和显式提取。
+- 入口：设置 → 模型 → 可选 AI 功能 → 工作图谱，对应 `swarm.graph`，默认开启。旧的 `graph_auto_record`、`work_ledger` 和 `knowledge` 字段被忽略。
+- 输入与输出：开启时提供图谱工具、摘要及工作记录入口。关闭后新回合不挂载图谱工具或摘要，迟到写入被拒绝，已有数据保留。
+- 失败表现：设置保存请求省略 `swarm.graph` 时保留原值。
 - 关联契约：`C-062`、`C-059`。
-- 实现证据：`internal/config/config.go`、`frontend/src/components/app/settings-swarm.tsx`、`internal/server/settings.go`、`internal/engine/graph_tools.go`。验证证据：`internal/config/graph_test.go`、`frontend/src/components/app/settings-swarm.test.tsx`、`internal/engine/graph_tools_http_test.go`。
+- 实现证据：`internal/config/config.go`、`frontend/src/components/app/optional-ai-features.tsx`、`internal/server/settings.go`、`internal/engine/graph_tools.go`。验证证据：`internal/config/graph_test.go`、`frontend/e2e/settings.spec.ts`、`internal/engine/graph_tools_http_test.go`。
 
 ### F-175 Provider cloud built-in tools
 

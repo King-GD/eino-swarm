@@ -11,9 +11,10 @@ Open **Settings → Models → Optional AI features**. Each feature has one
 **Configure** button that opens its settings in a drawer on the right.
 
 Automatic naming starts enabled and uses the Gateway title model or the local
-default conversation model. Next-input suggestions, automatic graph recording,
-selection translation, Voice input and Read aloud start off on a new install.
-Turning off automatic graph recording keeps prior work records available.
+default conversation model. Next-input suggestions, selection translation,
+Voice input and Read aloud start off on a new install. The work graph starts
+enabled. The manager can save reusable findings supported by tool results. To add records from completed work,
+choose **Replay into the graph** or **Enrich from text** in Work records.
 A disabled feature keeps its saved model choice. If a selected service is
 unavailable, the feature can be configured when that service is ready.
 

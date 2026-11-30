@@ -64,7 +64,7 @@ func (e *Engine) applyReplayBatch(ctx context.Context, caller store.GraphCaller,
 		return false, err
 	}
 	caller.ReceiptHash = hash
-	unlock, err := e.lockGraphWrite(ctx, caller.TurnID, true)
+	unlock, err := e.lockGraphWrite(ctx, caller.TurnID)
 	if err != nil {
 		return false, err
 	}

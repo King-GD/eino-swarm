@@ -84,12 +84,11 @@ func TestLeadLinkedToConfirmedSameKindIsRetracted(t *testing.T) {
 // names on the link, and its attributes stay.
 func TestLeadOnEitherEndIsStoredRetractedWithoutAVersion(t *testing.T) {
 	e := newTestEngine(t)
-	e.cfg.Swarm.GraphAutoRecord = true
 	thread, err := e.CreateThread("versions", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	turn := &store.Turn{ThreadID: thread.ID, GraphTools: true}
+	turn := &store.Turn{ThreadID: thread.ID, GraphTools: true, GraphReplay: true}
 	if err := e.store.CreateTurn(turn); err != nil {
 		t.Fatal(err)
 	}
@@ -109,19 +108,25 @@ func TestLeadOnEitherEndIsStoredRetractedWithoutAVersion(t *testing.T) {
 		}
 		return reply.Result
 	}
-	call("arrow", `{
-		"evidence":[{"url":"https://records.example.test/run"}],
-		"subjects":[
-			{"ref":"keep","kind":"ip","status":"confirmed","attrs":{"ip":"203.0.113.10"}},
-			{"ref":"old","kind":"ip","attrs":{"ip":"203.0.113.11"}}
-		],
-		"links":[{"from":"keep","to":"old","rel":"replaced"}]
-	}`)
-	call("held", `{
+	// Seed a confirmed subject as it would exist in a graph from an older release.
+	seed, _, err := e.store.ApplyGraph(t.Context(), store.GraphCaller{ThreadID: thread.ID, TurnID: turn.ID}, graph.Batch{
+		Subjects: []graph.SubjectInput{
+			{Ref: "keep", Kind: "ip", Status: graph.StatusConfirmed, Attrs: map[string]any{"ip": "203.0.113.10"}},
+			{Ref: "old", Kind: "ip", Attrs: map[string]any{"ip": "203.0.113.11"}},
+		},
+		Links:    []graph.LinkInput{{From: "keep", To: "old", Rel: "replaced"}},
+		Evidence: []graph.Evidence{{URL: "https://records.example.test/run"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	keep, old := seed.Subjects[0].ID, seed.Subjects[1].ID
+	call("arrow", fmt.Sprintf(`{"links":[{"from":%q,"to":%q,"rel":"replaced"}]}`, keep, old))
+	call("held", fmt.Sprintf(`{
 		"subjects":[{"ref":"held","kind":"ip","attrs":{"ip":"203.0.113.12","country":"A"}}],
-		"links":[{"from":"held","to":"old","rel":"same_network"}]
-	}`)
-	call("named-on-the-link", `{"links":[{"from":"keep","to":"held","rel":"replaced"}]}`)
+		"links":[{"from":"held","to":%q,"rel":"same_network"}]
+	}`, old))
+	call("named-on-the-link", fmt.Sprintf(`{"links":[{"from":%q,"to":"held","rel":"replaced"}]}`, keep))
 	view, err := e.store.ReadGraph(context.Background(), thread.ID, store.GraphQuery{All: true, Limit: -1})
 	if err != nil {
 		t.Fatal(err)
@@ -294,8 +299,14 @@ func TestGraphWritesAreRefusedWithoutTrustedRuntimeProvenance(t *testing.T) {
 	if _, _, err := e.graphCaller(owned, turn); err == nil || !strings.Contains(err.Error(), "actual agent invocation") {
 		t.Errorf("no agent identity: %v", err)
 	}
-	if _, err := e.updateGraphTool(owned, &store.Turn{ID: "tn_x", ThreadID: "th_x", GraphTools: true, GraphReadOnly: true}, `{}`); err == nil {
-		t.Error("a planning turn wrote the graph")
+	trusted := context.WithValue(owned, graphReplayCallerKey{}, graphReplayCaller{turnID: turn.ID, callID: "stale"})
+	if _, err := e.updateGraphTool(trusted, turn, `{}`); err == nil || !strings.Contains(err.Error(), "actual agent invocation") {
+		t.Errorf("an ordinary write accepted synthetic replay provenance: %v", err)
+	}
+	planReplay := *turn
+	planReplay.GraphReplay, planReplay.GraphReadOnly = true, true
+	if _, err := e.updateGraphTool(trusted, &planReplay, `{}`); !errors.Is(err, graph.ErrInvalid) || !strings.Contains(err.Error(), "read-only") {
+		t.Errorf("a read-only replay was not refused: %v", err)
 	}
 	if _, err := e.readGraphTool(cancelled, turn, `{}`); err == nil {
 		t.Error("a cancelled read succeeded")
@@ -312,14 +323,25 @@ func TestGraphWritesAreRefusedWithoutTrustedRuntimeProvenance(t *testing.T) {
 	if _, err := e.readGraphTool(owned, turn, `{"colour":"red"}`); !errors.Is(err, graph.ErrInvalid) {
 		t.Errorf("unknown read field: %v", err)
 	}
+	for _, args := range []string{`{"sources":true,"limit":1}`, `{"kind_schema":"domain","id":"incompatible"}`, `{"kind_schema":"missing"}`} {
+		if _, err := e.readGraphTool(owned, turn, args); !errors.Is(err, graph.ErrInvalid) {
+			t.Errorf("invalid read_graph mode %s: %v", args, err)
+		}
+	}
+	schema, err := e.readGraphTool(owned, turn, `{"kind_schema":"domain"}`)
+	if err != nil || !strings.Contains(schema, `"id":"domain"`) || !strings.Contains(schema, `"keys"`) {
+		t.Errorf("on-demand catalog: response=%s err=%v", schema, err)
+	}
+	if _, err := e.readGraphTool(owned, turn, `{"sources":true}`); err == nil || !strings.Contains(err.Error(), "actual agent invocation") {
+		t.Errorf("receipt lookup did not require trusted agent provenance: %v", err)
+	}
 }
 
 // A late write must not recreate state for a turn that a rewind removed or a
 // settings change switched off, and must not outlive a cancellation.
 func TestGraphWriteLockRefusesDroppedTurnsDisabledGraphAndCancellation(t *testing.T) {
 	e := newTestEngine(t)
-	e.cfg.Swarm.GraphAutoRecord = true
-	unlock, err := e.lockGraphWrite(context.Background(), "tn_live", false)
+	unlock, err := e.lockGraphWrite(context.Background(), "tn_live")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -328,33 +350,25 @@ func TestGraphWriteLockRefusesDroppedTurnsDisabledGraphAndCancellation(t *testin
 	e.recordMu.Lock()
 	e.droppedTurns["tn_rewound"] = struct{}{}
 	e.recordMu.Unlock()
-	if _, err := e.lockGraphWrite(context.Background(), "tn_rewound", false); !errors.Is(err, store.ErrNotFound) {
+	if _, err := e.lockGraphWrite(context.Background(), "tn_rewound"); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("rewound turn: %v", err)
 	}
 	ctx, cancel := context.WithCancelCause(context.Background())
 	cancel(errors.New("handoff"))
-	if _, err := e.lockGraphWrite(ctx, "tn_live", false); err == nil || !strings.Contains(err.Error(), "handoff") {
+	if _, err := e.lockGraphWrite(ctx, "tn_live"); err == nil || !strings.Contains(err.Error(), "handoff") {
 		t.Errorf("cancelled: %v", err)
 	}
 	// Both locks must be free again after every refusal.
-	unlock, err = e.lockGraphWrite(context.Background(), "tn_live", false)
+	unlock, err = e.lockGraphWrite(context.Background(), "tn_live")
 	if err != nil {
 		t.Fatalf("a refusal left a lock held: %v", err)
 	}
 	unlock()
 
 	e.configUpdateMu.Lock()
-	e.cfg.Swarm.GraphAutoRecord = false
-	e.configUpdateMu.Unlock()
-	if _, err := e.lockGraphWrite(context.Background(), "tn_live", false); !errors.Is(err, ErrGraphDisabled) {
-		t.Errorf("automatic recording switched off: %v", err)
-	}
-
-	e.configUpdateMu.Lock()
-	e.cfg.Swarm.GraphAutoRecord = true
 	e.cfg.Swarm.Graph = false
 	e.configUpdateMu.Unlock()
-	if _, err := e.lockGraphWrite(context.Background(), "tn_live", false); !errors.Is(err, ErrGraphDisabled) {
+	if _, err := e.lockGraphWrite(context.Background(), "tn_live"); !errors.Is(err, ErrGraphDisabled) {
 		t.Errorf("graph switched off: %v", err)
 	}
 }

@@ -584,7 +584,6 @@ export interface SwarmLimits {
   composer_predictions?: boolean
   /** Missing means on. Off stops the graph and to-do list and hides the panel. */
   graph?: boolean
-  graph_auto_record?: boolean
   selection_translation?: boolean
   /** Empty follows this conversation's model. */
   title_provider?: string

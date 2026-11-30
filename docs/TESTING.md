@@ -517,11 +517,10 @@ write: a phrase is not a node, and a real subject that has a stored link stays
 visible when the other end is a phrase. The seeded `DropPhraseNeighbor` case is
 the old panel filter, which dropped that subject; the panel now keeps it. A stored subject with no
 link, including the single subject of an empty graph, is reachable and is not
-drawn. `models/graph/GraphRecord.tla` (`graph-record-*`) is the one recording
-pass: a writable turn with unrecorded tool results is withheld once, the next
-answer is kept even when nothing was written. A read-only or off graph, an
-unreadable allowance or count, and a failed allowance write publish the original
-answer. Restart retains a stored allowance. `models/graph/GraphRevision.tla`
+drawn. `models/graph/GraphRecord.tla` (`graph-record-*`) checks that an
+ordinary manager may elect to write with a scoped receipt and can publish an
+admissible answer with unrecorded results. Seeded faults bypass write scope
+and evidence checks or restore the answer hold. `models/graph/GraphRevision.tla`
 (`graph-revision-*`) is the committed revision: a commit and a clear of an
 existing graph each advance it, a refusal and a preview do not, and the client
 keeps a newer picture. `models/graph/GraphDelivery.tla` (`graph-delivery-*`)
@@ -553,14 +552,14 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   turn. `internal/store/graph_merge_test.go` checks task-to-project copy,
   matching identities, remapped links and to-dos, same-revision and concurrent
   retries, legacy project rows and rollback after failed writes. `internal/graph/types_test.go` covers the 32/33 evidence boundary.
-- `go test -race ./internal/engine -run 'Test(ManagerWritesAndReads|GraphSwitchOff|GraphGuidance|DelegatedWorkerWritesTheGraph|Digest|AFinishedAnswerRecords|AnAnswerWithoutToolResults|ASecondAnswerStands|GraphRecord)'`
-  drives `update_graph`/`read_graph` through the real Registry, ADK and HTTP
-  adapter: the schemas offered, atomic refusals returned as repairable tool
-  results, one recording pass before a final answer that leaves tool results
-  unrecorded (`TestAFinishedAnswerRecordsUnwrittenToolResultsOnce`), the switch frozen per turn and a late write refused after it is off,
-  a task-agnostic prompt, a delegated worker writing under its own identity, and a
-  digest that lists identifiers and never attribute values. A write failure on
-  the allowance event preserves the first answer without another model request.
+- `go test -race ./internal/engine -run 'Test(OrdinaryAnswer|VoluntaryGraph|ManagerReadsTheExistingGraph|GraphSwitchOff|GraphGuidance|DelegatedWorkerReadsTheGraph|Digest|LegacyGraphReplay|GraphWritesAreRefused)'`
+  exercises the real Registry, ADK and HTTP model boundary. It verifies that
+  the manager can choose to write with the selected source receipt, the worker
+  can read existing records, and the original chart
+  answer is delivered immediately after its ordinary tool result, and the
+  result stays available for local replay. It checks privacy of the read
+  surface, recovery of old extraction turns, and refusal of synthetic replay
+  credentials during ordinary writes.
 - `go test -race ./internal/engine -run 'Test(GraphReplay|ExtractGraph)'` uses
   the loopback model adapter with independent replays of completed source rounds.
   It checks reuse of a raw tool ID across rounds, exact retry and changed-body
@@ -614,24 +613,6 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   data generation, snapshot identity across a concurrent write, cancellation
   and credential masking. Phone component and browser cases check that the
   complete graph and the end of the last result reach the screen.
-- The offline acceptance runs `TestAcceptance*` in
-  `internal/engine/graph_acceptance_http_test.go` script a real manager through
-  the HTTP adapter while sampling the graph the way the panel does:
-
-  ```bash
-  go test -race -count=1 -run 'TestAcceptance' ./internal/engine
-  ```
-
-  `TestAcceptanceExposureAnalysisBuildsACompleteGraphWithVisibleProgress`
-  (enterprise exposure analysis) and
-  `TestAcceptanceQueryRefinementKeepsTheFailedDraftAndLinksTheCorrection`
-  (the failed draft is retracted and the correction is a new linked subject)
-  require the picture from before the commit and the committed revision, a
-  `doing` to-do seen while the run was in flight, and no `open` or `doing`
-  to-do left at the end. The in-progress frame is not its own revision. They
-  prove the progress is observable and the final graph is complete for a
-  scripted model;
-  they do not measure a real model (see [Graph evals](#graph-evals)).
 - Front-end unit tests: `cd frontend && npx vitest run src/lib/graph src/store/graph.test.ts src/components/app/graph`
   cover the ring derivation from to-dos (`analysis.test.ts`), the canvas drawing
   rules (`graph-canvas.test.ts`), the shared kind catalog and revision frames,
@@ -5116,7 +5097,7 @@ otherwise require a model endpoint or API key.
 | End-to-end | a real browser against a real server: conversation, streaming, sub-agents, files, settings (including the per-note memory cap), theme, chrome language, font and conversation width, directory rows tracking UI size, scheduled inbox / wake banner, Phone settings without a pairing QR (Bound phones paints a reported model) | `cd frontend && npm run e2e` |
 | Phone unit tests | Capacitor iOS/Android apps exist with camera permission and no native override of the configurable Gateway or QR-selected Hub; offer URI parse, Noise session, scan/paste screen, live viewfinder (frame, sweeping beam, chime on a pairlink QR), saved-ticket host chips + connecting skeleton (not the scan form), multiple tickets, computer name from `hello`/`list` `host` (not the hub hostname), slim list, resume picker (live turn / last thread / parked wait), compact transcript / watch session (goal flags + waiting), ticket-socket keepalive and reconnect banner, goal/wait banners, device model line from platform+UA (`hello`), launcher is the zwai mark not Capacitor's default; Android system back pops Add a PC, then the new-conversation screen, then a conversation, and finishes only from the inbox or the unbound scan screen; inbox search filters the roster already on the phone; a project row starts a conversation in that project; Android release Gradle reads version/signing from env (no password in git); `android-release` refuses a store upload without a keystore, skips JDK 17, copies the APK to `bin/` | `cd mobile && npm test` |
 | Phone E2E | scan screen opens a live viewfinder (frame, sweeping beam, fake-camera preview) and paste of the same `pairlink:v1` URI; a saved ticket shows host chips and Connecting, not Scan QR; Add a PC is a menu sheet; New chat and a project row open the start screen, and on a 320px-wide viewport the project row and the message box stay inside it; sub-agent header counts running workers only, finished history stays grouped and opens a separate activity log without painting worker answers as manager answers; Check for updates shows fetching, then current, an install question, or the stubbed feed error | `cd mobile && npm run e2e` |
-| Work graph | `internal/graph` and `internal/store/graph_*` (catalog, merge, evidence, to-dos), `update_graph`/`read_graph` and the `TestAcceptance*` progress runs in `internal/engine`, graph HTTP/SSE and phone RPC, the desktop and phone panels, `models/graph/GraphStore.tla`, and the graph evals | see [Work graph](#work-graph) and [Graph evals](#graph-evals) |
+| Work graph | `internal/graph` and `internal/store/graph_*` (catalog, merge, evidence, to-dos), `update_graph`/`read_graph` and the voluntary write and independent answer regressions in `internal/engine`, graph HTTP/SSE and phone RPC, the desktop and phone panels, `models/graph/GraphStore.tla`, and the graph evals | see [Work graph](#work-graph) and [Graph evals](#graph-evals) |
 | Phone simulators | packaged iOS/Android apps bind via paste of that URI, list the seed thread, New chat, Start; native iOS Menu shows the version without Android's update action | see `mobile/README.md` (not in `make check`) |
 
 PC palette verification (`F-410`): `cd frontend && npm test -- src/components/app/palette.test.tsx`

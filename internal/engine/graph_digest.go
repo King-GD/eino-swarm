@@ -21,10 +21,10 @@ const digestNameRunes = 80
 // request of a turn, for the manager and its workers alike.
 type graphDigestHandler struct {
 	adk.BaseChatModelAgentMiddleware
-	engine   *Engine
-	threadID string
-	turnID   string
-	readOnly bool
+	engine            *Engine
+	threadID          string
+	turnID            string
+	includeUnrecorded bool
 }
 
 // withoutGraphDigest returns the transcript without per-request digests. It
@@ -54,7 +54,7 @@ func withoutGraphDigest(transcript []adk.Message) []adk.Message {
 
 func (e *Engine) graphDigestHandler(turn *store.Turn) *graphDigestHandler {
 	return &graphDigestHandler{
-		engine: e, threadID: turn.ThreadID, turnID: turn.ID, readOnly: turn.GraphReadOnly,
+		engine: e, threadID: turn.ThreadID, turnID: turn.ID, includeUnrecorded: turn.GraphReplay && !turn.GraphReadOnly,
 	}
 }
 
@@ -62,9 +62,9 @@ func (h *graphDigestHandler) BeforeModelRewriteState(ctx context.Context, state 
 	if state == nil || ctx.Err() != nil {
 		return ctx, state, nil
 	}
-	turnID := h.turnID
-	if h.readOnly || !h.engine.cfg.SwarmSnapshot().GraphAutoRecord {
-		turnID = ""
+	var turnID string
+	if h.includeUnrecorded {
+		turnID = h.turnID
 	}
 	digest, err := h.engine.store.ReadGraphDigest(ctx, h.threadID, h.threadID, turnID)
 	if err != nil {

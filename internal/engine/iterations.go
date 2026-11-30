@@ -166,8 +166,13 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 		managerTools = append(managerTools, execSessions.ObservationTools()...)
 	}
 	if e.graphEnabled(turn) {
-		managerTools = append(managerTools, e.graphTools(turn, turn.GraphReadOnly)...)
-		instruction = JoinPromptSections(instruction, graphInstruction(turn.GraphReadOnly))
+		readOnly := planning || turn.GraphReadOnly
+		managerTools = append(managerTools, e.graphTools(turn, readOnly)...)
+		guidance := graphReadOnlyGuidance
+		if !readOnly {
+			guidance = graphWriteGuidance
+		}
+		instruction = JoinPromptSections(instruction, guidance)
 	}
 	if planning {
 		managerTools = dropPlanMutatingManagerTools(managerTools)
@@ -224,7 +229,6 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 	if collectionStateErr != nil {
 		return swarm.RunResult{}, collectionStateErr
 	}
-	graphContinued := e.graphRecordContinued(turn, snapshots...)
 	var res swarm.RunResult
 	var runErr error
 	var recoveryModel model.BaseChatModel
@@ -499,16 +503,6 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 						}
 						collectionContinued = true
 						messages = append(nextManagerMessages(res, messages, reg.TakePendingSteerMessages()), runtimeUserMessage(workerCollectionStateCue(reg.PendingAgents())))
-						continue
-					}
-					if e.graphRecordDue(ctx, turn, graphContinued) && rt.recordGraphRecordRetry(turn) {
-						if err := rt.rejectPendingScheduleAnswer(turn, row); err != nil {
-							return answer.reject(res), err
-						}
-						res = answer.reject(res)
-						reg.SetHistory(res.Transcript)
-						graphContinued = true
-						messages = append(nextManagerMessages(res, messages, reg.TakePendingSteerMessages()), runtimeUserMessage(graphRecordCue))
 						continue
 					}
 				}

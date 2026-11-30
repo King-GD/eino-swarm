@@ -249,7 +249,7 @@ func (e *Engine) clearGraphForReplay(ctx context.Context, turn *store.Turn) erro
 	if !turn.GraphClear {
 		return nil
 	}
-	unlock, err := e.lockGraphWrite(ctx, turn.ID, turn.GraphReplay)
+	unlock, err := e.lockGraphWrite(ctx, turn.ID)
 	if err != nil {
 		return err
 	}

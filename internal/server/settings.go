@@ -217,7 +217,6 @@ type putSwarmSettings struct {
 	AutoTitle            *bool `json:"auto_title"`
 	ComposerPredictions  *bool `json:"composer_predictions"`
 	Graph                *bool `json:"graph"`
-	GraphAutoRecord      *bool `json:"graph_auto_record"`
 	SelectionTranslation *bool `json:"selection_translation"`
 	// Omitted or null preserves the stored choice for older clients.
 	IncrementalExecution *bool `json:"incremental_execution"`
@@ -324,10 +323,6 @@ func (s *Server) putSettings(c *gin.Context) {
 			next.Swarm.AutoTitle = cfg.Swarm.AutoTitle
 			if req.Swarm.AutoTitle != nil {
 				next.Swarm.AutoTitle = *req.Swarm.AutoTitle
-			}
-			next.Swarm.GraphAutoRecord = cfg.Swarm.GraphAutoRecord
-			if req.Swarm.GraphAutoRecord != nil {
-				next.Swarm.GraphAutoRecord = *req.Swarm.GraphAutoRecord
 			}
 			next.Swarm.SelectionTranslation = cfg.Swarm.SelectionTranslation
 			if req.Swarm.SelectionTranslation != nil {

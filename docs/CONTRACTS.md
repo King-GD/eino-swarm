@@ -25,13 +25,13 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 - 失败语义：未知会话、项目或存储错误按 RPC 错误返回。旧单帧请求可返回 `graph_too_large`，分段总量超过传输上限返回 `graph_transfer_too_large`。任务切换、取消、已失效的传输或数据代次变化时，不应用未收齐的图。
 - 实现 `internal/remote/graph.go`、`internal/remote/graph_transfer.go`、`internal/remote/protocol.go`、`mobile/src/lib/remote-graph.ts`、`mobile/src/components/work-records.tsx`；验证 `internal/remote/graph_test.go`、`mobile/src/components/work-records.test.tsx`、`mobile/e2e/work-records.spec.ts`。
 
-## C-062 The digest is bounded and replaced, and the graph never gates a turn
+## C-062 Ordinary answers are independent of graph writes
 
-- 状态：active；类型：resource / lifecycle；关联功能：`F-131`、`F-161`、`F-174`。每个模型请求（主管和 worker）携带一条系统消息形式的摘要：revision、按 kind 与状态的计数、至多 12 条未完成 to-do、至多 12 个最新主体，以及自上次被接受的 `update_graph` 以来未被记录的工具结果数。摘要替换上一条而不是叠加，只列标识符和属性名，不含属性值（`C-061`），是供核对的记录而不是指令。
-- 一次补写：可写图谱的回合若仍有未记录的工具结果，宿主先持久化 `model_retry`（`reason` 为 `graph_unrecorded`），再暂缓原答复并给主管一次补写。补写不重跑那些工具，宿主也不代写主体。第二次答复照发，即使这次仍没写入。重启保留已消耗额度。读取或保存额度失败、读取未记录数失败时，原答复照发。仍未记录的数量作为 `graph_unrecorded` 出现在 `GET /api/trace/:turn`。
-- 开关：`swarm.graph` 默认开启，回合开始时冻结；关闭后新回合不挂载工具和摘要，已开始回合的写入被拒绝，已有数据保留，读取接口不受开关限制。
-- 失败语义：写入拒绝作为模型可修复的工具结果返回，不使回合失败。
-- 实现 `internal/engine/graph_digest.go`、`internal/engine/graph_record.go`、`internal/engine/graph_tools.go`、`internal/engine/graph_prompt.go`、`internal/store/graph_digest.go`、`internal/server/settings.go`；验证 `internal/engine/graph_digest_test.go`、`internal/engine/graph_record_test.go`、`internal/engine/graph_record_http_test.go`、`internal/store/graph_digest_test.go`、`internal/engine/graph_tools_http_test.go`、`internal/config/graph_test.go`、`internal/server/graph_http_test.go`（`TestTraceReportsUnrecordedToolResultsOnlyForGraphTurns`）、`models/graph/GraphRecord.tla`。
+- 状态：active；类型：resource / lifecycle；关联功能：`F-131`、`F-161`、`F-174`。启用图谱时，新普通回合的主管从首个请求即可自主调用 `update_graph`，worker、规划及已冻结为只读的回合使用 `read_graph`。答复按任务原有规则验收，图谱覆盖率不触发额外请求或延迟发布。显式提取与合并遵循 `C-057` 和 `C-059`。
+- 主动写入：宿主在事务内核对同一调用者及作用域下已完成的工具回执。省略 ID 时，只有确认存在唯一候选才自动引用。缺少证据、候选不唯一、未知 ID 或外部 URL 均返回可修正的工具反馈，不留下图谱写入。主管可用 `read_graph.sources` 取得近期回执 ID，可用 `read_graph.kind_schema` 查询所需类型的完整结构。
+- 摘要：启用图谱时，请求可携带一条有界系统消息，包含 revision、按 kind 和状态的计数、至多 12 条未完成 to-do 及 12 个最新主体。摘要替换上一条，仅列标识符和属性名。普通回合未记录的结果数只供 Trace 诊断。历史补写提示词仍按原样识别为运行时消息。
+- 开关：`swarm.graph` 默认开启，回合开始时冻结可用性。关闭后新回合不挂载图谱工具和摘要，迟到写入被拒绝，已有数据和独立快照读取接口保留。旧 `graph_auto_record` 字段不再生效。
+- 实现 `internal/engine/iterations.go`、`internal/engine/graph_tools.go`、`internal/engine/graph_digest.go`、`internal/engine/graph_tool_run.go`、`internal/engine/runtime_cues.go`；验证 `internal/engine/graph_record_http_test.go`、`internal/engine/graph_tools_http_test.go`、`internal/engine/graph_tool_run_test.go`、`internal/engine/runtime_cues_test.go`、`internal/server/graph_http_test.go`、`models/graph/GraphRecord.tla`。
 
 ## C-061 Credentials never leave through the digest, HTTP, phone, panel, logs or Trace
 
@@ -59,9 +59,9 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 ## C-058 Settled graph claims need evidence the host can check
 
 - 状态：active；类型：provenance / consistency；关联功能：`F-133`、`F-132`、`F-431`。`confirmed` 主体的写入需要证据；to-do 设为 `done` 需要证据，设为 `failed` 需要非空 `result`。证据是本会话事件（`thread_id` 加 `seq`）或 `http(s)` URL，或模型自己已完成工具调用的 `own_tool_call_ids`；同一批次两种证据互斥，数量有界（至多 32 条证据或 16 个自有调用）。证据不能引用 `update_graph`／`read_graph` 本身的流量。
-- 边界：宿主校验证据格式、事件作用域和自有工具调用的完成状态。新记录的事件引用由会话、回合和序号共同识别。倒带后旧事件若消失，即使其他回合重用序号，刷新读取也会标为不可用。每行保留最近 32 条不同的引用。批次没有格式正确的 `evidence`、也没有 `own_tool_call_ids` 时，宿主改为引用调用者本回合自己已完成的非图谱工具结果，最多 16 条。格式不正确的 `evidence` 整列丢弃后走同一引用。没有可引用的结果时，已确认主体和 `done` 待办仍整批拒绝。
+- 边界：宿主校验证据格式、事件作用域和自有工具调用的完成状态。新记录的事件引用由会话、回合和序号共同识别。倒带后旧事件若消失，即使其他回合重用序号，刷新读取也会标为不可用。每行保留最近 32 条不同的引用。新普通回合的主动写入使用 `C-062` 的工具回执规则。历史显式提取保留其重放语义。没有可引用的结果时，已确认主体和 `done` 待办仍整批拒绝。
 - 失败语义：缺证据且没有可引用的自有工具结果、未知或未完成的 `own_tool_call_ids`、混用格式正确的证据与 `own_tool_call_ids`，整批拒绝，不写入，作为可修复工具结果返回。
-- 实现 `internal/store/graph_evidence.go`、`internal/store/graph_read.go`、`internal/graph/types.go`；验证 `internal/store/graph_evidence_window_test.go`、`internal/store/graph_write_test.go`、`internal/graph/types_test.go`、`internal/engine/graph_acceptance_http_test.go`。
+- 实现 `internal/store/graph_evidence.go`、`internal/store/graph_read.go`、`internal/graph/types.go`；验证 `internal/store/graph_evidence_window_test.go`、`internal/store/graph_write_test.go`、`internal/graph/types_test.go`、`internal/engine/graph_extract_http_test.go`。
 
 ## C-057 Graph writes are versioned, atomic and replay-safe
 

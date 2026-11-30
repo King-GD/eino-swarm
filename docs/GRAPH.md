@@ -1,18 +1,17 @@
 # Work graph
 
-One graph kernel replaces the work-record ledger, the project knowledge base and
-the wiki builder. While it works, the model keeps a graph of what the work is
-about (**subjects** and **links**) and an ordered list of **to-dos**, through two
-tools. The host supplies the method and the storage; the task itself, and every
-to-do, is whatever the model decides. The panel offers task replay and an
-explicit merge into the project.
+The work graph stores subjects, links and ordered to-dos for a task or project.
+The manager can save verified reusable findings during a task. The manager
+and workers can read existing records. From Work records, the user can
+replay supported tool evidence locally, request semantic enrichment from
+saved answers, or merge committed records into a project.
 
 Code: `internal/graph` (catalog, normalizers, request validation),
 `internal/store/graph_*.go` (storage, merge, revisions), `internal/engine/graph_*.go`
 (tools, digest, prompt), `internal/server/graph.go`, `internal/remote/graph.go`,
 `frontend/src/components/app/graph` and `mobile/src/components/work-records.tsx`
 (panels). The write protocol is model-checked in `models/graph/GraphStore.tla`,
-the picture in `models/graph/GraphPicture.tla`, the recording pass in
+the picture in `models/graph/GraphPicture.tla`, ordinary answer delivery in
 `models/graph/GraphRecord.tla`, committed revisions in
 `models/graph/GraphRevision.tla`, owner changes in `models/graph/GraphDelivery.tla`,
 and extraction admission and receipts in `models/graph/GraphReplay.tla`.
@@ -165,69 +164,36 @@ all settled → solid, `retracted` → greyed. A new to-do about a settled subje
 reopens its ring without anyone writing a flag. With reduced motion the flowing
 ring is a static dashed one.
 
-## Tools
+## Reading, writing and extraction
 
-`update_graph` writes one batch of `subjects`, `links` and `todos`, with
-`evidence` or `own_tool_call_ids`. It is atomic: a refused batch writes nothing.
-Refusals (`graph: invalid request`, version conflict, ambiguous match) come back
-as tool results the model can repair, not as turn failures; storage errors are
-failures.
+With the graph enabled, a new ordinary turn offers `update_graph` to the
+manager from its first request. The model decides whether a fact or relation
+is worth keeping. The answer is admitted independently of graph coverage.
+Workers, planning turns, and resumed turns that started read-only can read
+existing records.
 
-`read_graph` reads a page of subjects (`text`, `offset`, `limit`), the to-do list
-(`todos`, `status`), or one subject in full by `id` with its links, the subjects
-they reach and the to-dos about it. Planning turns get only `read_graph`.
+Ordinary writes cite the manager's completed tool calls using
+`own_tool_call_ids`. With exactly one eligible result, the engine can supply
+that citation. For several results, `read_graph` with `sources: true` lists
+recent eligible IDs and tool names. Invalid and ambiguous citations return
+repairable tool feedback and leave the graph unchanged. The host verifies the
+source's identity and scope. `read_graph` with `kind_schema` returns the full
+schema for one kind when the compact write catalog is insufficient.
 
-The model's guidance is one task-agnostic block (`internal/engine/graph_prompt.go`):
-record the subjects, links and settled to-dos in one call rather than one
-subject per call. Each distinct
-thing is its own subject; a count, a range or one label for the set is not a
-substitute. A new id that only repeats the ref is dropped, a `ref:` prefix on
-a link end is removed, and an attribute the kind does not declare is omitted
-and named in the receipt instead of refusing the batch. A ref used earlier in
-this process still denotes that subject. When nothing is already in progress, the host draws the first newly finished
-to-do as doing for a short moment, then commits the batch once with that to-do
-done. The in-progress picture is not a revision and not a row: a refused batch
-never shows it and writes nothing. The model is not asked to spend a call on
-that flip. A later call that repeats the title of a to-do still in progress
-settles that to-do.
-Confirm only
-with evidence. An identity value that turned out wrong is a new subject linked
-to the old one, and the old one is retracted, so one current subject remains.
-A lead linked in that call to a confirmed subject of the same kind is stored
-retracted, whichever end it is on, including a stored lead named only by the
-link. The guidance also says not to hand the same check to a worker, and
-to stop when no to-do is open or doing. The kind list on the tool names
-attributes and identity fields. A successful receipt returns the subject ids
-and a link count, not every link.
-Cite tool calls instead of copying results, and do not read the graph back
-after a write that succeeded. It names no kind and no task.
-
-## Automatic recording
-
-The **Automatic graph recording** drawer in **Settings → Models → Optional AI
-features** controls graph writes in ordinary turns. When disabled, the work
-records panel and graph reads remain available. New turns freeze a read-only
-tool surface and any later automatic commit checks the live preference. The
-explicit replay action can still write while automatic recording is disabled.
+The **Work graph** setting controls graph tools and the Work records panel.
+Local replay and semantic enrichment are available from the panel after the
+task. Historical explicit extraction turns retain their replay path.
+Switching the graph off preserves stored records and refuses pending writes.
+Older automatic recording keys are ignored.
 
 ## Digest
 
-Every model request of a turn (manager and workers) carries a bounded digest as
-a system message: the revision, counts by kind and status, the current counts
-with retracted subjects left out, up to 12 open to-dos,
-up to 12 latest subjects, and how many tool results this turn have not been
-recorded since the last `update_graph` that actually committed. A read and a
-refused write do not move that mark. It replaces the previous
-digest instead of stacking. It is a record to check work against, not
-instruction. When the manager offers a final answer while this turn still has
-unrecorded tool results, that answer waits. The host asks once, in the same
-turn, for one `update_graph` covering those results, and does not run the
-tools again or invent the subjects. The answer is then kept even if that call
-writes nothing. The allowance is one `model_retry` with reason
-`graph_unrecorded`; a restart does not grant another. A planning turn, a turn
-with the graph off, or a failed read or write of the recording allowance keeps
-the original answer. A failed count read does the same. What is still
-unrecorded appears in Trace.
+Manager and worker requests with graph context enabled can carry one bounded
+digest of existing records. It includes the revision, counts by kind and
+status, up to 12 open to-dos and up to 12 recent subjects. It replaces the
+previous digest and omits attribute values. Ordinary requests skip the count
+of unrecorded results. That count remains available in Trace and never delays
+an answer.
 
 ## Surfaces
 
@@ -280,8 +246,8 @@ unrecorded appears in Trace.
   receipt tracks the source write, and the original answer remains the
   reference for checking a relationship and its conditions. Both replay
   actions are absent in project scope.
-- **Trace** — `update_graph` and `read_graph` are ordinary tool events in the
-  turn's timeline; `GET /api/trace/:turn` adds `graph_unrecorded` when the turn
+- **Trace** — `update_graph` and `read_graph` calls appear
+  in the tool timeline; `GET /api/trace/:turn` adds `graph_unrecorded` when the turn
   had the graph on. Semantic generation records the action, reason, source
   sequences and output budget in a `graph_enrichment_retry` event for each
   split, single-source repair, or budget increase.
@@ -304,9 +270,9 @@ own tool calls. Attribute `max` values are in the catalog.
 - `internal/graph`: catalog, normalizers, attribute and batch validation.
 - `internal/store`: merge, identity, replay, conflicts, revisions, deletion,
   concurrent writers, on real SQLite.
-- `internal/engine`: tools through the real Registry/HTTP adapter, digest, and
-  the offline acceptance runs `TestAcceptance*` (exposure analysis; query
-  refinement with a failed draft) that observe the progress timeline.
+- `internal/engine`: real Registry/HTTP regressions exercise evidence-backed
+  writes chosen by the manager, direct answer delivery, read-only planning,
+  digests and explicit extraction.
 - `frontend` (vitest, Playwright `graph-panel.spec.ts`) and `mobile`
   (vitest, `e2e/work-records.spec.ts`).
 - Evals: tasks `graph-exposure-analysis` and `graph-fofa-query` with the

@@ -27,6 +27,9 @@ type GraphCaller struct {
 	// own_tool_call_ids evidence.
 	CurrentToolCallID string
 	ToolReceiptScope  string
+	// ToolEvidenceOnly admits ordinary writes grounded in the caller's own
+	// tool results. Explicit extraction supplies its own verified evidence.
+	ToolEvidenceOnly bool
 	// ReceiptKey and ReceiptHash make a repeated tool call idempotent. Both or
 	// neither.
 	ReceiptKey  string

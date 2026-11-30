@@ -43,7 +43,7 @@ The explicit project file scope resolves the currently selected project's
 directory and never grants mutation. Legacy conversations retain the old
 workspace resolver.
 
-Every model request of a turn, manager and workers alike, carries a bounded
+When graph context is enabled, manager and worker requests can carry a bounded
 work-graph digest as a transient System message in a new request slice: the
 registry's per-generation `WorkerMiddlewares` factory retains the original
 turn's handler, and tagged recovery rebuilds it. ADK state, compact input, the
@@ -2649,8 +2649,8 @@ the line overflows, truncation once it is idle.
 ## Work graph
 
 One graph kernel gives agents a shared record of what the work is about: a graph
-of **subjects** and **links** plus an ordered **to-do** list, written by the
-model through two tools and read by every surface. It replaced the Nuwa project
+of **subjects** and **links** plus an ordered **to-do** list, available through
+model-selected writes, read context and explicit extraction. It replaced the Nuwa project
 mode (planner/executor split), the work-record ledger and the project knowledge
 base with its wiki build. The behavior is in [docs/GRAPH.md](docs/GRAPH.md);
 this is the module and data flow.
@@ -2659,28 +2659,26 @@ this is the module and data flow.
 |---|---|
 | `internal/graph` | the kind catalog (`frontend/src/graph/kinds.json`, embedded by the `frontend` package and served by `GET /api/graph/kinds`), identity normalizers, evidence shape, request validation. No storage, no engine |
 | `internal/store/graph_*.go` | the five `graph_*` tables, identity-key merge, version checks, to-do ordering, evidence resolution, revision counting and tool-call receipts. `ApplyGraph` commits one batch in one transaction |
-| `internal/engine/graph_*.go` | the `update_graph` / `read_graph` tools, the per-request digest middleware, the task-agnostic guidance block, and freezing the turn's switch |
+| `internal/engine/graph_*.go` | the read and write tools, bounded digest, explicit extraction and legacy replay compatibility |
 | `internal/server/graph.go`, `internal/remote/graph.go` | HTTP reads, task-to-project merge and the `graph_updated` SSE frame; phone RPC |
 | `frontend/src/components/app/graph`, `mobile/src/components/work-records.tsx` | Work records scope selection and merge; one `GraphBoard` drawn from the selected snapshot |
 | `models/graph` | graph writes, drawing, recording, revisions, owner changes and extraction admission |
 
 A graph belongs to a task or a project. Turns use their task's graph and
 freeze the tool switches (`turns.work_ledger`, `turns.work_ledger_read_only`).
-Planning mounts only `read_graph`. An explicit merge validates the selected
-project against current task membership and copies the committed task graph
-in one transaction. It reuses identity matching and additive graph writes,
-remaps references and uses a project revision as the merge receipt.
+An ordinary manager can elect to write with `update_graph` from its first
+request. Workers, planning and already read-only turns use `read_graph`.
+Answer admission is independent of graph coverage. An explicit
+merge validates the selected project against current task membership and
+copies the committed task graph in one transaction. It reuses identity
+matching and additive writes and uses a project revision as its receipt.
 
-Write path: the manager's tool, or a worker's through the Registry's
-`SubAgentTools`, resolves the trusted caller (thread, turn, agent, generation,
-tool call id) from the invocation context, never from arguments. The engine
-orders the write against settings changes and turn removal, then
-`store.ApplyGraph` checks the owner and cancellation, normalizes identity keys,
-merges or refuses, validates evidence, assigns positions, credits what a
-settling call found to its to-do, and appends a `graph_revisions` row that is
-also the replay receipt for that call id. A refusal the model can repair
-(invalid request, version conflict, ambiguous match) returns as a tool result
-and writes nothing; a storage error fails the call.
+Writes are ordered against settings changes and turn removal. Ordinary
+writes resolve completed tool receipts under the caller's scoped identity.
+`store.ApplyGraph` checks the owner and cancellation, normalizes identity
+keys, merges or refuses, validates evidence, assigns positions and appends a
+revision. Resume of a historical explicit extraction can still use
+`update_graph`, with the caller and source round taken from runtime context.
 
 History replay queries completed-turn receipts in bounded pages and commits
 local projections through the same writer. Each transaction binds the source
