@@ -28,17 +28,16 @@ export interface Palette {
 export interface DrawState {
   highlighted: Set<string>
   selected: string | null
-  labels: Map<string, CanvasNode>
+  hovered: string | null
   /** Dash offset of the flowing ring; advances only while something is being analysed. */
   phase: number
 }
 
 export const FONT_SIZE = 12
 export const NODE_RADIUS = 9
+const RING_SCALE = 1.35
 const DASH = [3, 3]
 const LABEL_CHARS = 22
-/** A small graph names every node; a large one only the ones the pointer or a to-do points at. */
-const NAME_ALL_UP_TO = 14
 
 export const truncateLabel = (label: string) => {
   const chars = Array.from(label)
@@ -64,7 +63,7 @@ export function drawNode(node: CanvasNode, ctx: CanvasRenderingContext2D, zoom: 
   ctx.lineWidth = Math.max(2, 0.5 / zoom)
   ctx.setLineDash(ringDash(node.ring))
   ctx.lineDashOffset = node.ring === "doing" ? -state.phase : 0
-  ctx.beginPath(); ctx.arc(x, y, node.radius * 1.35, 0, Math.PI * 2); ctx.stroke()
+  ctx.beginPath(); ctx.arc(x, y, node.radius * RING_SCALE, 0, Math.PI * 2); ctx.stroke()
   ctx.setLineDash([])
   ctx.fillStyle = color
   ctx.beginPath(); ctx.arc(x, y, node.radius, 0, Math.PI * 2); ctx.fill()
@@ -78,7 +77,7 @@ export function drawNode(node: CanvasNode, ctx: CanvasRenderingContext2D, zoom: 
 export function drawPointerArea(node: CanvasNode, color: string, ctx: CanvasRenderingContext2D) {
   ctx.fillStyle = color
   ctx.beginPath()
-  ctx.arc(node.x ?? 0, node.y ?? 0, node.radius * 1.35 + 2, 0, Math.PI * 2)
+  ctx.arc(node.x ?? 0, node.y ?? 0, node.radius * RING_SCALE + 2, 0, Math.PI * 2)
   ctx.fill()
 }
 
@@ -114,28 +113,57 @@ export function drawLink(link: CanvasLink, ctx: CanvasRenderingContext2D, zoom: 
   ctx.restore()
 }
 
-export function drawLabels(ctx: CanvasRenderingContext2D, zoom: number, state: DrawState, palette: Palette) {
+type Bounds = { left: number; top: number; right: number; bottom: number }
+
+function overlaps(a: Bounds, b: Bounds): boolean {
+  return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
+}
+
+/** Lay out labels in graph coordinates using the current canvas bounds and
+ * zoom. Only the focused labels may move above their node to find room. */
+export function drawLabels(ctx: CanvasRenderingContext2D, zoom: number, nodes: readonly CanvasNode[], viewport: Bounds, state: DrawState, palette: Palette) {
+  const rings: Bounds[] = []
+  const candidates = nodes.flatMap((node) => {
+    const { x, y } = node
+    if (x === undefined || y === undefined || !Number.isFinite(x) || !Number.isFinite(y)) return []
+    const radius = node.radius * RING_SCALE + Math.max(1, 0.25 / zoom)
+    const ring = { left: x - radius, top: y - radius, right: x + radius, bottom: y + radius }
+    if (!overlaps(ring, viewport)) return []
+    rings.push(ring)
+    if (x < viewport.left || x > viewport.right || y < viewport.top || y > viewport.bottom || !node.label) return []
+    const priority = node.id === state.hovered ? 3 : node.id === state.selected ? 2 : state.highlighted.has(node.id) ? 1 : 0
+    if (!priority && node.radius * zoom * 2 < FONT_SIZE / 2) return []
+    return [{ node, x, ring, priority }]
+  }).sort((a, b) => b.priority - a.priority)
+  if (!candidates.length) return
+
   ctx.save()
   ctx.textAlign = "center"
   ctx.textBaseline = "top"
   ctx.lineJoin = "round"
   const font = Math.max(FONT_SIZE, FONT_SIZE * zoom) / zoom
+  const padding = 2 / zoom
+  const gap = 4 / zoom
   ctx.font = `400 ${font}px sans-serif`
-  for (const node of state.labels.values()) {
-    const y = (node.y ?? 0) + node.radius * 1.35 + 4 / zoom
-    ctx.strokeStyle = palette.background
-    ctx.lineWidth = 3 / zoom
-    ctx.fillStyle = !state.highlighted.size || state.highlighted.has(node.id) ? palette.text : palette.muted
-    ctx.strokeText(node.label, node.x ?? 0, y)
-    ctx.fillText(node.label, node.x ?? 0, y)
+  ctx.strokeStyle = palette.background
+  ctx.lineWidth = 3 / zoom
+  const placed: Bounds[] = []
+  for (const { node, x, ring, priority } of candidates) {
+    const halfWidth = ctx.measureText(node.label).width / 2 + padding
+    if (halfWidth * 2 > viewport.right - viewport.left) continue
+    const center = Math.min(viewport.right - halfWidth, Math.max(viewport.left + halfWidth, x))
+    const below = ring.bottom + gap
+    const rows = priority ? [below, ring.top - gap - font] : [below]
+    for (const y of rows) {
+      const box = { left: center - halfWidth, top: y - padding, right: center + halfWidth, bottom: y + font + padding }
+      if (box.top < viewport.top || box.bottom > viewport.bottom ||
+          placed.some((label) => overlaps(label, box)) || rings.some((other) => overlaps(other, box))) continue
+      placed.push(box)
+      ctx.fillStyle = priority || !state.highlighted.size ? palette.text : palette.muted
+      ctx.strokeText(node.label, center, y)
+      ctx.fillText(node.label, center, y)
+      break
+    }
   }
   ctx.restore()
-}
-
-export function chooseLabels(nodes: CanvasNode[], focus: { hovered: string | null; selected: string | null; highlighted: ReadonlySet<string>; labelAll?: boolean }): Map<string, CanvasNode> {
-  const placed = nodes.filter((node) => Number.isFinite(node.x))
-  const chosen = focus.labelAll !== false && placed.length <= NAME_ALL_UP_TO
-    ? placed
-    : placed.filter((node) => node.id === focus.hovered || node.id === focus.selected || focus.highlighted.has(node.id))
-  return new Map(chosen.map((node) => [node.id, node]))
 }

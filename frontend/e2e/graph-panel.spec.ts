@@ -106,6 +106,64 @@ async function ringOf(stage: Locator, id: string) {
   return (await scene(stage)).find((node) => node.id === id)?.ring
 }
 
+test("file names stay readable on the canvas and follow zoom", async ({ page, request }) => {
+  const response = await request.post("/api/threads", { data: { title: "Graph file labels" } })
+  await expect(response).toBeOK()
+  const { thread } = await response.json()
+  const directory = "/workspace/projects/shared-prefix/records"
+  const subjects = [subject("plan", "file", `${directory}/plan.md`), subject("findings", "file", `${directory}/findings.csv`)]
+  const view: GraphView = {
+    owner_id: thread.id, revision: 1, total: subjects.length, more: false,
+    subjects, links: [{ id: "l1", from: "plan", to: "findings", rel: "produced" }], todos: [],
+  }
+  await page.route(`**/api/threads/${thread.id}/graph?preview=1`, (route) => route.fulfill({ json: view }))
+  // Read the text actually painted on each canvas in its latest frame.
+  await page.addInitScript(() => {
+    const prototype = CanvasRenderingContext2D.prototype
+    const { clearRect, fillText } = prototype
+    prototype.clearRect = function (...args) {
+      ;(this.canvas as HTMLCanvasElement & { labels?: string[] }).labels = []
+      clearRect.apply(this, args)
+    }
+    prototype.fillText = function (...args) {
+      ;(this.canvas as HTMLCanvasElement & { labels?: string[] }).labels?.push(args[0])
+      fillText.apply(this, args)
+    }
+  })
+  const labels = (stage: Locator) => stage.locator("canvas").evaluate((element) =>
+    (element as HTMLCanvasElement & { labels?: string[] }).labels ?? [])
+
+  await page.goto("/")
+  await page.getByTestId("dest-chats").click()
+  await page.getByRole("button", { name: "Graph file labels", exact: true }).click()
+  await page.getByRole("tab", { name: "Work records", exact: true }).click()
+  const panel = page.getByTestId("graph-panel")
+  await expect.poll(() => labels(panel.getByTestId("graph-stage"))).toEqual(["plan.md", "findings.csv"])
+
+  await panel.getByRole("button", { name: "Full screen" }).click()
+  const dialog = page.getByRole("dialog")
+  const stage = dialog.getByTestId("graph-stage")
+  await expect.poll(() => labels(stage)).toEqual(["plan.md", "findings.csv"])
+  const box = (await stage.boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.wheel(0, 2500)
+  await expect.poll(() => labels(stage)).toEqual([])
+  await expect.poll(async () => (await scene(stage)).length).toBe(2)
+
+  await dialog.getByRole("button", { name: "Fit graph to view" }).click()
+  await expect.poll(() => labels(stage)).toEqual(["plan.md", "findings.csv"])
+  // The dialog opening transition and the force layout can move the target.
+  const stageCanvas = stage.locator("canvas")
+  await expect.poll(async () => {
+    const plan = (await scene(stage)).find((point) => point.id === "plan")!
+    await stageCanvas.hover({ position: { x: plan.x, y: plan.y } })
+    return stage.evaluate((el) => (el as HTMLElement).style.cursor)
+  }).toBe("pointer")
+  await page.mouse.down()
+  await page.mouse.up()
+  await expect(dialog.getByRole("region", { name: subjects[0].name })).toBeVisible()
+})
+
 test("the work-record panel draws the graph, its rings and to-dos, and follows revisions", async ({ page, request }) => {
   const response = await request.post("/api/threads", { data: { title: "Graph panel fixture" } })
   await expect(response).toBeOK()

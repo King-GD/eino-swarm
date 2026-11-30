@@ -213,7 +213,11 @@ an answer.
   encoded details and relationships as well as subject count. See
   [mobile/README.md](../mobile/README.md).
 - **Panel** — the 工作记录 / Work records tab: the graph on top (the EASM graph
-  components, generalized), the ordered to-dos below. Clicking a to-do
+  components, generalized), the ordered to-dos below. File and directory labels
+  show the last component of the path, with the complete path in node details.
+  The canvas places labels according to zoom, visible space, and overlap with
+  nodes and other labels. Hovered, selected and to-do-highlighted nodes have
+  priority. Clicking a to-do
   highlights its subject and the batch that settled it; clicking a subject
   filters the list to its to-dos. The panel does not edit rows. On a
   conversation, **Replay into the graph** adds new, paired file and Web tool
