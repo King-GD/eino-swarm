@@ -804,6 +804,14 @@ describe("the progress pulse", () => {
 })
 
 describe("background decisions", () => {
+  it("keeps graph enrichment retries in Trace", () => {
+    const text = '{"action":"split_batch","reason":"output_limit","source_seqs":[5,7],"max_output_tokens":3072}'
+    const state = reduceEvent(emptyTranscript(), ev({ kind: "graph_enrichment_retry", text }))
+    expect(state.agents[MANAGER_ID].blocks).toEqual([
+      expect.objectContaining({ kind: "trace", quiet: true, traceKind: "graph_enrichment_retry", text }),
+    ])
+  })
+
   it("keeps a decisions result out of the conversation", () => {
     const state = reduceEvent(emptyTranscript(), ev({ kind: "decision", text: "proceed 0.90" }))
     const blocks = state.agents[MANAGER_ID].blocks

@@ -1954,6 +1954,7 @@ a semantic graph write receipt.
 The route returns `202` with the new `turn`. Its Trace can include
 `graph_enrichment_retry` events whose `text` is a JSON object with `action`,
 `reason`, `source_seqs` and `max_output_tokens`.
+The desktop keeps these retry diagnostics in Trace.
 
 `POST /api/threads/:id/graph/merge` takes `{"project_id":"pj_…"}` and
 atomically merges the task's committed graph into that project. It returns
