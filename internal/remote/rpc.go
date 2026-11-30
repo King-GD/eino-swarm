@@ -8,6 +8,7 @@ import (
 
 	"github.com/LubyRuffy/eino-swarm/internal/config"
 	"github.com/LubyRuffy/eino-swarm/internal/engine"
+	"github.com/LubyRuffy/eino-swarm/internal/graph"
 	"github.com/LubyRuffy/eino-swarm/internal/provider"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"github.com/LubyRuffy/eino-swarm/internal/tools"
@@ -45,9 +46,11 @@ func dispatch(eng *engine.Engine, cfg config.RemoteConfig, stage *Staging, req R
 			return mapErr(req.ID, path, sessionID, genErr)
 		}
 		resp.DataGeneration = &generation
-		resp.WorkRecordsAvailable = eng.Config().SwarmSnapshot().WorkLedger
+		swarm := eng.Config().SwarmSnapshot()
+		resp.GraphAvailable = swarm.Graph
+		resp.ComposerPredictions = &swarm.ComposerPredictions
 		resp.ProductMode = eng.Config().Snapshot().Product.Resolved()
-		policy := eng.Providers().ModelPolicy()
+		policy := eng.ModelPolicyView()
 		resp.ModelPolicy = &policy
 		resp.WebExecutionSupported = true
 		webStatus := tools.DescribeWebExecution(eng.Config())
@@ -79,10 +82,12 @@ func dispatch(eng *engine.Engine, cfg config.RemoteConfig, stage *Staging, req R
 			return fail(req.ID, path, sessionID, "bad_request", "before must be a byte offset")
 		}
 		return fail(req.ID, path, sessionID, "not_found", "task not found")
+	case OpGraph:
+		return handleGraph(eng, req, path, sessionID)
+	case OpGraphMerge:
+		return handleGraphMerge(eng, req, path, sessionID)
 	case OpTaskPanels:
 		return handleTaskPanels(eng, req, path, sessionID)
-	case OpThreadWork:
-		return handleThreadWork(eng, req, path, sessionID)
 	case OpTaskPanelRead, OpTaskPanelCancel, OpTaskPanelClose:
 		return fail(req.ID, path, sessionID, "link_required", "panel transfers require a paired link")
 	case OpFiles:
@@ -104,6 +109,8 @@ func dispatch(eng *engine.Engine, cfg config.RemoteConfig, stage *Staging, req R
 		return composeStart(eng, cfg, stage, req, path, sessionID)
 	case OpSend:
 		return composeSend(eng, stage, req, path, sessionID)
+	case OpEditInput:
+		return editInput(eng, cfg, req, path, sessionID)
 	case OpDeliver:
 		return composeDelivery(eng, stage, req, path, sessionID)
 	case OpSteer:
@@ -112,10 +119,6 @@ func dispatch(eng *engine.Engine, cfg config.RemoteConfig, stage *Staging, req R
 		return handleTimeoutSettings(eng, req, path, sessionID)
 	case OpProjectGet, OpProjectCreate, OpProjectUpdate:
 		return handleProjectSettings(eng, req, path, sessionID)
-	case OpProjectKnowledge:
-		return handleKnowledgeList(eng, req, path, sessionID)
-	case OpKnowledgePage, OpKnowledgeCancel:
-		return fail(req.ID, path, sessionID, "link_required", "knowledge page transfers require a paired link")
 	case OpCatalog:
 		return handleCatalog(eng, req, path, sessionID)
 	case OpRefreshCatalog:
@@ -283,6 +286,12 @@ func mapErr(id, path, sessionID string, err error) Response {
 		return fail(id, path, sessionID, "restoring", err.Error())
 	case errors.Is(err, engine.ErrBackupBusy):
 		return fail(id, path, sessionID, "backup_busy", err.Error())
+	case errors.Is(err, engine.ErrGraphDisabled):
+		return fail(id, path, sessionID, "graph_disabled", err.Error())
+	case errors.Is(err, graph.ErrConflict):
+		return fail(id, path, sessionID, "graph_conflict", err.Error())
+	case errors.Is(err, graph.ErrInvalid):
+		return fail(id, path, sessionID, "graph_invalid", err.Error())
 	case errors.Is(err, engine.ErrImageUnavailable):
 		return fail(id, path, sessionID, "image_generation_unavailable", err.Error())
 	case errors.Is(err, engine.ErrImagePrompt):

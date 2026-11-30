@@ -483,7 +483,9 @@ function assistantBlocks(message: DirectMessage, live: boolean): CompactBlock[] 
   }
   const toolBlocks: CompactBlock[] = (message.tools ?? []).map((tool) => ({
     id: `${message.id}:tool:${tool.id}`, kind: "tool", callId: tool.callId ?? tool.id, toolName: tool.name,
-    args: tool.args, text: tool.text + (tool.truncated ? "\n…" : ""), pending: live && tool.status === "running",
+    args: tool.args,
+    text: tool.status === "failed" && tool.errorCode === "insufficient_balance" ? t("account.webInsufficientBalance") : tool.text + (tool.truncated ? "\n…" : ""),
+    pending: live && tool.status === "running",
     failed: tool.status === "failed" || !live && tool.status === "running",
     cancelled: tool.status === "cancelled",
   }))
@@ -530,6 +532,7 @@ function explain(err: unknown, secret: string): string {
     if (err.message === "thinking_off_ignored") return t("reason.offIgnored")
     if (err.message === "cloud_tools_login") return t("account.expired")
     if (err.message === "cloud_tools_denied") return t("account.webDenied")
+    if (err.message === "cloud_tools_source_unavailable") return t("account.webGatewayUnavailable")
     if (err.message.startsWith("cloud_tools_") && err.message.endsWith("limit")) return t("account.webLimit")
     if (err.message.startsWith("cloud_tools_")) return t("account.webFailed")
     const message = redact(err.message, secret)

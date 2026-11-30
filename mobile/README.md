@@ -69,6 +69,9 @@ finishes. The speech service must provide mono signed-16 LE PCM at 24 kHz.
 Explicit PC or personal output settings retain their format and segment limits.
 Select PCM in those settings for incremental direct HTTP playback; MP3/WAV and
 the encrypted PC-local route wait for a completed segment.
+A paired PC’s explicit Voice input or Read aloud opt-out applies to that direction.
+When connected, the phone rechecks the preference before a direct Gateway call.
+Standalone phone voice follows its own settings.
 The PC snapshot declares read-aloud execution separately from dictation: an
 ordinary configurable Gateway output uses the phone's matching Mobile login
 directly, while personal PC outputs use encrypted PC RPC. Older PC snapshots
@@ -79,10 +82,8 @@ settings remain visible.
 
 After connecting to a PC, open **Menu → Manage projects**, or **Manage projects**
 from New conversation. Create or edit the PC's project name, shared instruction,
-existing PC working directory (blank uses a managed directory), project memory,
-and Nuwa collaboration mode. Nuwa's planner and executor selectors use that PC's
-ready model catalog and save the pair together. Closing Nuwa retains the pair;
-settings apply to subsequent tasks, while running workers retain their model.
+existing PC working directory (blank uses a managed directory) and project memory.
+Settings apply to subsequent tasks, while running workers retain their model.
 
 In a paired conversation, **Files** opens the task's **Results** first. Its
 working files and uploads are separate. **Project folder** is a read-only
@@ -95,11 +96,22 @@ This requires a PC version supporting the project RPCs; older PCs show an update
 message. No project settings are stored in the phone's direct-model Chat scope.
 Recent desktop/mobile differences are tracked in [the parity audit](../docs/MOBILE_DESKTOP_PARITY.md).
 
-Tap the book icon beside a project or in one of its conversations to browse
-**Knowledge** on the paired PC. Search and open Markdown pages, follow links and
-related pages, and expand verified source excerpts. Tap an available history
-source to open its original conversation. The PC hosts the library and handles
-edits and distillation.
+In a paired conversation, **Work records** opens the current task's graph and
+ordered to-dos. Tap a to-do to mark what it touched, or a subject to filter
+the list. A task in a project can open **Project graph** or use **Merge into
+project** to copy its committed findings into that project. After merging, the
+phone stays on **Current task** until you select **Project graph**. A
+turn that used tools and has not recorded them gets one chance to write the
+graph before its answer is kept; the phone shows that wait as a short notice. The
+phone has no event stream: it polls the PC with the revision and graph owner
+it holds, every 3 seconds for the running task view and every 10 seconds otherwise.
+The PC answers unchanged only when both still match, and a failed poll keeps
+the last complete picture on screen. If a graph exceeds one frame, the phone
+downloads the same snapshot in chunks and displays it when complete. A host
+with the older single-frame protocol may prompt for a PC update. A snapshot
+above the full transfer limit can be opened on the PC. The entry is hidden
+when the PC has work records switched off or is too old to serve them.
+Credential values never reach the phone.
 
 Paired PC conversations can show the same task panels as desktop. A matching
 panel opens once, and **Task panels** in the conversation header reopens it.
@@ -204,8 +216,9 @@ seconds or Sign out. A failed launch can be retried explicitly; the app does not
 automatically open another browser or claim to cancel an OS action already sent.
 
 The selected PC publishes `model_policy`. An editable gateway permits the PC's
-model picker; a managed third-party preset hides it and project planner/executor
-selectors. After a connected-PC debug switch to LOCAL, the composer exposes
+model picker. A managed third-party preset offers read-only model details in
+the composer and hides the project planner/executor selectors. After a
+connected-PC debug switch to LOCAL, the composer exposes
 **Original interface** groups, and third-party groups titled with the name the
 gateway returned, using that PC’s authorized catalogs. Identical model names retain their source IDs and routes.
 The paired PC also supplies the hosted conversation role’s display name. The
@@ -498,8 +511,9 @@ a short thread is bottom-aligned, and scrolling away from the tail raises
 (`components/composer.tsx`) that grows with the text up to a cap, Enter
 sends (Shift+Enter is a newline, and an IME candidate list is never a
 send). Tap the message field to expand it and see the selected model name
-and current thinking level. Tap a configurable setting to open its sheet.
-Managed selections appear as read-only labels. A long model name can be
+and current thinking level. One tap opens a configurable setting's sheet,
+including when the software keyboard is up.
+Managed models show a lock and open read-only details. A long model name can be
 truncated to leave room for the thinking level and message actions.
 Closing a sheet or choosing an option returns focus to the message field,
 keeping the composer expanded and preserving the draft and caret. The composer
@@ -516,6 +530,12 @@ Choosing `/plan` or `/image` places it at the start and uses the existing draft
 as its argument. The command requires an argument and a separate send action.
 `/compact` stays on the PC. Android Back closes Add first. When the slash list
 is open, Back removes only the unfinished slash token.
+In a paired PC conversation, tap the pencil below a previous message to open
+its original text. **Resend** keeps its images and quotations and runs from
+that message again. It removes the conversation after the edited message and
+clears queued follow-ups. **Cancel** discards the edit. If the phone asks for a
+PC update, update the paired PC to enable the editor.
+
 While a paired PC turn is live, the send arrow queues ordinary messages,
 including attachments. Open **Send options** beside the arrow to insert the draft
 into the next model call of this turn, or to interrupt the active manager step
@@ -704,24 +724,27 @@ the app itself only asks for the camera. User center does not edit that Gateway 
 
 ## Updates
 
-The installed app checks [GitHub Releases](https://github.com/LubyRuffy/eino-swarm/releases)
+The installed Android app checks [GitHub Releases](https://github.com/LubyRuffy/eino-swarm/releases)
 itself (`https://api.github.com/repos/LubyRuffy/eino-swarm/releases/latest`).
 If the newest Release has no matching Android APK, it searches the release
 list for the newest version with an installable APK; a desktop-only version
 does not offer a phone update.
 It does not ask the PC. The browser walkthrough (`?mock=1`) does not check,
-so a desk session never phones GitHub. On Android the offer is pinned at the
-top of User center, above the title and account content, including the
-signed-out account page, and it stays put while that page scrolls. A newer `zwai-*-android.apk` on
-Android is downloaded and handed to the system installer. While the bytes
-are moving, the banner shows the percent when the response has a length,
-otherwise how much has arrived. The sheet still
-needs a tap, and the first time Android may ask to allow installs from this
-app. iOS beta builds are installed and updated through TestFlight; the GitHub
+so a desk session never phones GitHub. Android pins one update banner above
+the app's screens, including signed-out User center. The banner and
+**Menu → Check for updates** share the active download. Switching pages or
+opening the menu check keeps the current progress and disables another
+Update until the attempt ends. Closing the menu sheet leaves the download
+running. The banner shows a percentage when the response has a length and
+the downloaded byte count otherwise. Android hands the downloaded
+`zwai-*-android.apk` to the system installer, which still needs confirmation
+and may first ask to allow installs from this app. iOS beta builds are
+installed and updated through TestFlight; the GitHub
 update check and installer are not shown there. **Not now** hides the Android
 offer until a later one is published. A failed automatic check stays quiet.
-On Android and in the browser walkthrough, **Menu → Check for updates** requests:
-it shows that it is fetching, says when this build is current, asks before
+On Android and in the browser walkthrough, **Menu → Check for updates** runs a
+fresh check when no download is active. It shows that it is fetching, says
+when this build is current, asks before
 an install, and shows the response's own error. The download only follows `github.com/LubyRuffy/eino-swarm`
 and GitHub's release-asset hosts. The Mac desktop app uses that same
 release: `zwai-<version>-darwin-<arch>.zip` (a `zwai.app`), built with
@@ -729,6 +752,17 @@ release: `zwai-<version>-darwin-<arch>.zip` (a `zwai.app`), built with
 qualified batch. A desktop-only batch uploads only the Mac zip; a mobile
 batch publishes Android and iOS under one version. See
 [release setup](../docs/RELEASE.md).
+
+### Linux host updates
+
+On Android or iOS, select a paired Linux host with the [boot service enabled](../docs/RELEASE.md#unattended-linux-host-updates).
+A newer compatible release
+appears with the host name, running version and target version. **Menu → Check
+this host for updates** refreshes that host's offer. Confirm **Update this host**
+to have the host download the package, save its running tasks and restart.
+Keep the initiating phone connected or let it reconnect during the trial.
+It verifies that exact candidate through the saved binding. If the trial
+cannot be verified, the boot service restores the previous version and data.
 
 ## Simulators
 

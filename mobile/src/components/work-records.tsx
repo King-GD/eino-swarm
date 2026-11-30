@@ -1,126 +1,163 @@
-import { useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { ChevronLeft, RefreshCw } from "lucide-react"
-import { NuwaGraph } from "../../../frontend/src/components/app/nuwa-graph"
-import { NuwaStale, NuwaStatus } from "../../../frontend/src/components/app/nuwa-status"
-import { includeNuwaProjectPrerequisites, pruneNuwaNodes } from "../../../frontend/src/lib/nuwa"
-import { workEn, workZh, type WorkTranslate } from "../../../frontend/src/lib/messages-work"
+import { GraphBoard } from "../../../frontend/src/components/app/graph/graph-board"
+import type { GraphView } from "../../../frontend/src/lib/graph/types"
+import { graphEn, graphZh, type GraphTranslate } from "../../../frontend/src/lib/messages-graph"
 import { Button } from "./ui/button"
 import { installAndroidBack } from "@/lib/android-back"
 import { getLocale, t } from "@/lib/i18n"
 import type { RemoteLink } from "@/lib/link"
-import { OpThreadWork, type RemoteResponse } from "@/lib/rpc"
+import { OpGraphMerge } from "@/lib/rpc"
+import { readPhoneGraph } from "@/lib/remote-graph"
 
-export const phoneWorkText: WorkTranslate = (key, vars) => {
-  let text: string = (getLocale() === "zh" ? workZh : workEn)[key]
+const translate = (key: keyof typeof graphEn, vars?: Record<string, string | number>) => {
+  let text: string = (getLocale() === "zh" ? graphZh : graphEn)[key]
   for (const [name, value] of Object.entries(vars ?? {})) text = text.replaceAll(`{${name}}`, String(value))
   return text
 }
+// Read at use, not at import: the locale can change while the screen is open.
+export const phoneGraphText: GraphTranslate = Object.defineProperty(translate, "locale", { get: getLocale }) as GraphTranslate
 
-type WorkLoad = { link: RemoteLink; snapshot?: RemoteResponse["work_snapshot"]; error?: keyof typeof workEn }
+/** The phone has no event stream, so it polls with the revision and graph
+ *  owner it holds. Both have to match before the PC answers unchanged: two
+ *  graphs can share a revision. A running conversation is polled faster
+ *  because its to-dos move. */
+export const GRAPH_POLL_RUNNING_MS = 3000
+export const GRAPH_POLL_IDLE_MS = 10000
 
-export function PhoneWorkRecords({ link, threadId, generation, covered, onBack }: {
+type ReadError = "graph.loadFailed" | "graph.legacyTransfer" | "graph.transferTooLarge"
+type Load = { link: RemoteLink; ownerId: string; view?: GraphView; error?: ReadError }
+
+export function PhoneWorkRecords({ link, threadId, projectId, generation, running, covered, onBack }: {
   link: RemoteLink
   threadId: string
+  projectId?: string
   generation: number
+  running: boolean
   covered: boolean
   onBack: () => void
 }) {
-  const [attempt, reload] = useState(0)
-  const [load, setLoad] = useState<WorkLoad>()
-  const [scope, setScope] = useState<"thread" | "project">("thread")
-  const [selected, select] = useState<string>()
-  const current = load?.link === link ? load : undefined
-  const snapshot = current?.snapshot
-  const conversation = scope === "thread" || !snapshot?.project_id
-  const graph = useMemo(() => {
-    const records = snapshot?.nodes.filter((record) => record.scope === (conversation ? "thread" : "project")) ?? []
-    const { shown, collapsed } = pruneNuwaNodes(records)
-    const nodes = conversation && snapshot ? includeNuwaProjectPrerequisites(shown, snapshot.nodes) : shown
-    return { nodes, collapsed }
-  }, [conversation, snapshot])
-  const detail = snapshot?.nodes.find((record) => record.id === selected)
-  const label = phoneWorkText(conversation ? "nuwa.thread" : "nuwa.project")
+  const [showProject, setShowProject] = useState(false)
+  const [merging, setMerging] = useState(false)
+  const [mergeStatus, setMergeStatus] = useState<"graph.merged" | "graph.mergeFailed">()
+  const selectedProject = showProject ? projectId : undefined
+  const ownerId = selectedProject ?? threadId
+  const [load, setLoad] = useState<Load>()
+  const held = useRef(0)
+  const heldOwner = useRef("")
+  const inFlight = useRef<AbortController | undefined>(undefined)
+  const current = load?.link === link && load.ownerId === ownerId ? load : undefined
+  const fatal = current?.error === "graph.legacyTransfer" || current?.error === "graph.transferTooLarge"
 
   useEffect(() => {
     if (covered) return
     return installAndroidBack(() => { onBack(); return true })
   }, [covered, onBack])
-  useEffect(() => {
+
+  const read = useCallback(async () => {
+    if (inFlight.current) return
     const controller = new AbortController()
-    setLoad(undefined)
-    void link.rpc({ op: OpThreadWork, thread_id: threadId }, { signal: controller.signal, dropOnTimeout: false }).then((reply) => {
+    inFlight.current = controller
+    const scope = { link, ownerId }
+    const failed = (error: ReadError) => setLoad((previous) => {
+      const view = previous?.link === link && previous.ownerId === ownerId ? previous.view : undefined
+      if (view && error === "graph.loadFailed") return previous
+      return { ...scope, view, error }
+    })
+    try {
+      const source = selectedProject ? { project_id: selectedProject } : { thread_id: threadId }
+      const reply = await readPhoneGraph(link, source, generation, held.current, heldOwner.current || undefined, controller.signal)
       if (controller.signal.aborted) return
-      if (reply.ok && reply.data_generation === generation && reply.work_snapshot?.thread_id === threadId &&
-          Array.isArray(reply.work_snapshot.nodes)) {
-        setLoad({ link, snapshot: reply.work_snapshot })
+      const graph = reply.graph
+      if (reply.ok && reply.data_generation === generation && graph && (!graph.owner || graph.owner === ownerId)) {
+        if (graph.owner) heldOwner.current = graph.owner
+        if (graph.unchanged) {
+          setLoad((previous) => previous?.view && previous.error ? { ...previous, error: undefined } : previous)
+          return
+        }
+        held.current = graph.revision
+        setLoad({ ...scope, view: {
+          owner_id: ownerId, revision: graph.revision, subjects: graph.subjects ?? [], links: graph.links ?? [],
+          todos: graph.todos ?? [], total: graph.total ?? 0, more: Boolean(graph.more),
+        } })
         return
       }
-      const error = reply.code === "work_disabled" ? "nuwa.workDisabled"
-        : reply.code === "work_too_large" ? "nuwa.workTooLarge" : "nuwa.loadFailed"
-      setLoad({ link, error })
-    }).catch(() => {
-      if (!controller.signal.aborted) setLoad({ link, error: "nuwa.loadFailed" })
-    })
-    return () => controller.abort()
-  }, [link, threadId, generation, attempt])
+      if (reply.code === "graph_too_large" || (reply.ok && graph && reply.data_generation === undefined)) {
+        failed("graph.legacyTransfer")
+      } else {
+        failed(reply.code === "graph_transfer_too_large" ? "graph.transferTooLarge" : "graph.loadFailed")
+      }
+    } catch {
+      if (!controller.signal.aborted) failed("graph.loadFailed")
+    } finally {
+      if (inFlight.current === controller) inFlight.current = undefined
+    }
+  }, [link, threadId, generation, selectedProject, ownerId])
+
+  useEffect(() => {
+    held.current = 0
+    heldOwner.current = ""
+    setLoad(undefined)
+    void read()
+    return () => { inFlight.current?.abort(); inFlight.current = undefined }
+  }, [read])
+
+  useEffect(() => {
+    if (fatal || covered) return
+    const tick = () => { if (document.visibilityState !== "hidden") void read() }
+    const timer = window.setInterval(tick, running && !selectedProject ? GRAPH_POLL_RUNNING_MS : GRAPH_POLL_IDLE_MS)
+    document.addEventListener("visibilitychange", tick)
+    return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", tick) }
+  }, [read, running, selectedProject, fatal, covered])
+
+  const manualRefresh = () => {
+    held.current = 0
+    heldOwner.current = ""
+    setLoad((previous) => previous?.view ? { ...previous, error: undefined } : undefined)
+    void read()
+  }
+
+  const merge = async () => {
+    if (!projectId || merging) return
+    setMerging(true)
+    setMergeStatus(undefined)
+    try {
+      const reply = await link.rpc({ op: OpGraphMerge, thread_id: threadId, project_id: projectId }, { dropOnTimeout: false })
+      setMergeStatus(reply.ok ? "graph.merged" : "graph.mergeFailed")
+    } catch {
+      setMergeStatus("graph.mergeFailed")
+    } finally {
+      setMerging(false)
+    }
+  }
 
   return <main inert={covered} aria-hidden={covered} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
     <header className="flex h-12 shrink-0 items-center gap-1 border-b border-border px-1">
       <Button type="button" variant="ghost" className="size-10 shrink-0 px-0" onClick={onBack} aria-label={t("thread.back")}>
         <ChevronLeft className="size-5" aria-hidden />
       </Button>
-      <h1 className="min-w-0 flex-1 truncate text-sm font-medium">{phoneWorkText("nuwa.tab")}</h1>
+      <h1 className="min-w-0 flex-1 truncate text-sm font-medium">{phoneGraphText("graph.tab")}</h1>
       <Button type="button" variant="ghost" className="size-10 shrink-0 px-0"
-        disabled={!current} onClick={() => reload((value) => value + 1)} aria-label={phoneWorkText("nuwa.refresh")}>
+        disabled={!current} onClick={manualRefresh} aria-label={phoneGraphText("graph.refresh")}>
         <RefreshCw className="size-4" aria-hidden />
       </Button>
     </header>
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 p-3">
-      {snapshot?.project_id ? (
-        <div role="group" aria-label={phoneWorkText("nuwa.scope")} className="grid shrink-0 grid-cols-2 gap-1 rounded-md bg-muted p-1">
-          {(["thread", "project"] as const).map((value) => (
-            <Button key={value} type="button" variant="ghost" className={scope === value ? "bg-background shadow-xs" : undefined}
-              aria-pressed={scope === value} onClick={() => { setScope(value); select(undefined) }}>
-              {phoneWorkText(value === "thread" ? "nuwa.thread" : "nuwa.project")}
-            </Button>
-          ))}
-        </div>
-      ) : null}
-      {!current ? <p role="status" className="text-sm text-muted-foreground">{phoneWorkText("nuwa.loading")}</p> : null}
-      {current?.error ? <p role="alert" className="text-sm text-destructive">{phoneWorkText(current.error)}</p> : null}
-      {snapshot && !graph.nodes.length && !graph.collapsed.length ? (
-        <p role="status" className="text-sm text-muted-foreground">{phoneWorkText(conversation ? "nuwa.threadEmpty" : "nuwa.empty")}</p>
-      ) : null}
-      {graph.nodes.length || graph.collapsed.length ? (
-        <NuwaGraph key={label} t={phoneWorkText} nodes={graph.nodes} collapsed={graph.collapsed} selected={selected}
-          onSelect={select} conversation={conversation} expanded />
-      ) : null}
-      {detail ? (
-        <section aria-label={phoneWorkText("nuwa.details")} className="max-h-[38%] shrink-0 space-y-2 overflow-y-auto rounded-lg border border-border p-3">
-          <h2 className="break-words text-sm font-medium">{detail.title}</h2>
-          <div className="flex flex-wrap items-center gap-2">
-            <NuwaStatus t={phoneWorkText} kind={detail.kind} status={detail.status} />
-            <NuwaStale t={phoneWorkText} node={detail} />
-          </div>
-          {detail.summary ? <p className="whitespace-pre-wrap break-words text-sm">{detail.summary}</p> : null}
-          {detail.detail ? <p className="whitespace-pre-wrap break-words text-xs text-muted-foreground">{detail.detail}</p> : null}
-          {detail.artifact_path ? <p className="break-all text-xs text-muted-foreground">{phoneWorkText("nuwa.file", { path: detail.artifact_path })}</p> : null}
-          {detail.evidence?.length ? (
-            <div>
-              <h3 className="text-xs font-medium">{phoneWorkText("nuwa.evidence")}</h3>
-              <ul className="mt-1 space-y-1 text-xs text-muted-foreground">
-                {detail.evidence.map((source) => {
-                  const missing = detail.unavailable_evidence?.some((item) => item.thread_id === source.thread_id && item.seq === source.seq)
-                  return <li key={`${source.thread_id}:${source.seq}`} className="break-words">
-                    {source.label ? `${source.label} · ` : ""}#{source.seq}
-                    {missing ? ` · ${phoneWorkText("nuwa.sourceUnavailable")}` : ""}
-                  </li>
-                })}
-              </ul>
-            </div>
-          ) : null}
-        </section>
-      ) : null}
+    {projectId && <div className="flex flex-wrap items-center gap-1 px-3 pt-2">
+      <Button type="button" className="px-2 text-xs" variant={selectedProject ? "ghost" : "default"} aria-pressed={!selectedProject}
+        onClick={() => setShowProject(false)}>{phoneGraphText("graph.taskScope")}</Button>
+      <Button type="button" className="px-2 text-xs" variant={selectedProject ? "default" : "ghost"} aria-pressed={Boolean(selectedProject)}
+        onClick={() => setShowProject(true)}>{phoneGraphText("graph.projectScope")}</Button>
+      {!selectedProject && <Button type="button" variant="outline" className="ml-auto px-2 text-xs"
+        disabled={merging || !(current?.view?.total || current?.view?.todos.length)} onClick={() => void merge()}>
+        {phoneGraphText(merging ? "graph.merging" : "graph.merge")}
+      </Button>}
+    </div>}
+    {mergeStatus && <p className="px-3 pt-2 text-xs text-muted-foreground"
+      role={mergeStatus === "graph.mergeFailed" ? "alert" : "status"}>{phoneGraphText(mergeStatus)}</p>}
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {!current ? <p role="status" className="p-3 text-sm text-muted-foreground">{phoneGraphText("graph.loading")}</p> : null}
+      {current?.error ? <p role="alert" className="p-3 text-sm text-destructive">{phoneGraphText(current.error)}</p> : null}
+      {current?.view ? <GraphBoard key={ownerId} view={current.view} running={!selectedProject && running} t={phoneGraphText} /> : null}
     </div>
   </main>
 }

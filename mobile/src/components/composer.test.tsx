@@ -21,12 +21,19 @@ describe("Composer", () => {
     expect(onSubmit).toHaveBeenCalledWith("", expect.objectContaining({ images: [image] }))
   })
 
-  it("shows the managed model name without offering a picker", () => {
+  it("opens the managed model details without offering a selection or refresh", () => {
     setLocale("en")
-    render(<Composer label="Message" sendLabel="Send" onSubmit={vi.fn()} hideModel models={[{ provider_id: "p", model: "one", default: true }]} />)
+    const onRefreshModels = vi.fn()
+    render(<Composer label="Message" sendLabel="Send" onSubmit={vi.fn()} hideModel onRefreshModels={onRefreshModels}
+      models={[{ provider_id: "p", model: "one", default: true }, { provider_id: "p", model: "two" }]} />)
     fireEvent.focus(screen.getByRole("textbox", { name: "Message" }))
-    expect(screen.queryByRole("button", { name: "Model" })).toBeNull()
-    expect(screen.getByText("one", { exact: true })).toBeVisible()
+    const model = screen.getByRole("button", { name: "Managed model" })
+    expect(model).toHaveAccessibleDescription("one")
+    fireEvent.click(model)
+    expect(screen.getByRole("dialog", { name: "Model" })).toHaveTextContent("This mode uses a gateway-managed conversation model.")
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Refresh models" })).not.toBeInTheDocument()
+    expect(onRefreshModels).not.toHaveBeenCalled()
   })
 
   it("sends the trimmed text and clears the box", () => {

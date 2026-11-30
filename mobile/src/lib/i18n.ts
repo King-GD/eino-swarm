@@ -45,14 +45,21 @@ function readStored(): Locale | undefined {
 }
 
 let current: Locale = readStored() ?? resolveLocale()
+const localeListeners = new Set<() => void>()
 
 export function setLocale(next: Locale) {
   current = next
   storageSet(LOCALE_KEY, next)
+  for (const listener of localeListeners) listener()
 }
 
 export function getLocale(): Locale {
   return current
+}
+
+export function subscribeLocale(listener: () => void) {
+  localeListeners.add(listener)
+  return () => { localeListeners.delete(listener) }
 }
 
 export function t(key: MessageKey, vars?: Record<string, string | number>): string {

@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"github.com/cloudwego/eino/components/model"
 	"github.com/cloudwego/eino/schema"
 )
@@ -701,10 +702,12 @@ func messageRunes(m *schema.Message) int {
 
 func lastUserText(msgs []*schema.Message) string {
 	for i := len(msgs) - 1; i >= 0; i-- {
-		if msgs[i] != nil && msgs[i].Role == schema.User {
-			if t := strings.TrimSpace(strings.TrimPrefix(plainUserText(msgs[i]), "[steer]")); t != "" {
-				return t
-			}
+		message := msgs[i]
+		if message == nil || message.Role != schema.User || message.Extra[store.MessageSourceKey] == store.MessageSourceRuntime {
+			continue
+		}
+		if text := strings.TrimSpace(strings.TrimPrefix(plainUserText(message), "[steer]")); text != "" {
+			return text
 		}
 	}
 	return "(no request)"

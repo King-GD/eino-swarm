@@ -23,6 +23,7 @@ import (
 	"github.com/LubyRuffy/eino-swarm/internal/provider"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"github.com/LubyRuffy/eino-swarm/internal/timing"
+	"github.com/cloudwego/eino/components/tool"
 )
 
 // Errors callers are expected to distinguish.
@@ -78,10 +79,19 @@ type Engine struct {
 	backupTotal     int64
 	restoreProgress RestoreProgress
 	restoreMu       sync.Mutex
+	desktopPeerTool func(*store.Turn, bool) tool.BaseTool
+	peerStartMu     sync.Mutex // admission of one initial turn per incoming peer request
 
 	// recordMu keeps a stored event's sequence number and its delivery in the
-	// same order. See record.
+	// same order. See record. Graph ref aliases below are read and written
+	// only while this lock is held.
 	recordMu sync.Mutex
+	// graphRefs remembers a ref the model used for a subject, so a later call
+	// in this process can link to that ref instead of only the stored id.
+	graphRefs map[string]map[string]string
+	// graphPreview is the uncommitted in-progress frame. It is not guarded by
+	// recordMu: a reader has to see it while the writer holds that lock.
+	graphPreview graphPreview
 	// goalWakeMu orders the three manager lifecycle tools. Store transactions
 	// also recheck human edits, which do not acquire this tool-only lock.
 	goalWakeMu sync.Mutex
@@ -95,8 +105,6 @@ type Engine struct {
 
 	// memory holds one store per project, shared so its lock means something.
 	memory projectMemory
-	// knowledge holds the shared file store and revision lock for each project.
-	knowledge sync.Map
 	// reviews tracks the post-turn memory reviews still running, so shutdown
 	// can wait for a write instead of killing it halfway.
 	reviews reviewPool
@@ -267,6 +275,10 @@ func (e *Engine) Providers() *provider.Pool { return e.pool }
 
 // CreateThread opens a conversation with its own task directory.
 func (e *Engine) CreateThread(title, providerID, projectID string) (*store.Thread, error) {
+	return e.createThread(title, providerID, projectID, e.store.CreateThread)
+}
+
+func (e *Engine) createThread(title, providerID, projectID string, persist func(*store.Thread) error) (*store.Thread, error) {
 	if providerID != "" && e.pool.OfficialOnly() {
 		if err := e.pool.ValidateConversationSelection(providerID, ""); err != nil {
 			return nil, err
@@ -309,7 +321,7 @@ func (e *Engine) CreateThread(title, providerID, projectID string) (*store.Threa
 	if err := e.initTaskWorkspace(th, project); err != nil {
 		return nil, fmt.Errorf("engine: create workspace: %w", err)
 	}
-	if err := e.store.CreateThread(th); err != nil {
+	if err := persist(th); err != nil {
 		if _, lookupErr := e.store.GetThread(th.ID); errors.Is(lookupErr, store.ErrNotFound) {
 			if path, pathErr := e.validatedTaskWorkspace(th); pathErr == nil {
 				return nil, errors.Join(err, os.RemoveAll(path))

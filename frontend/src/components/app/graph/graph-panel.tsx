@@ -1,0 +1,120 @@
+import { useEffect, useState } from "react"
+import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
+import { useT } from "@/lib/use-t"
+import { graphAPI } from "@/lib/graph/api"
+import type { GraphView } from "@/lib/graph/types"
+import { useApp } from "@/store/app"
+import { useGraph, type GraphOwner } from "@/store/graph"
+import { GraphBoard } from "./graph-board"
+
+type ExtractGraph = (threadId: string, clear: boolean, ownerId?: string) => Promise<boolean>
+
+/** The work-record panel: the graph of what the agents found on top, the
+ *  ordered to-dos below. The panel does not edit rows. Update starts a turn
+ *  that records what this conversation has already established. */
+export function GraphPanel({ threadId, projectId, running = false, visible = true, onExtract }: GraphOwner & {
+  running?: boolean
+  visible?: boolean
+  onExtract?: ExtractGraph
+}) {
+  const t = useT()
+  const [showProject, setShowProject] = useState(false)
+  const [merging, setMerging] = useState(false)
+  const [mergeStatus, setMergeStatus] = useState<"graph.merged" | "graph.mergeFailed">()
+  const taskScope = Boolean(threadId && (!showProject || !projectId))
+  const ownerId = taskScope ? threadId : projectId
+  const { view: loaded, loading, connected, error, connect, refresh } = useGraph()
+  const view = loaded?.owner_id === ownerId ? loaded : undefined
+  useEffect(() => {
+    if (ownerId) return connect(taskScope ? { threadId: ownerId } : { projectId: ownerId })
+  }, [ownerId, taskScope, connect])
+  const merge = async () => {
+    if (!threadId || !projectId || merging) return
+    setMerging(true)
+    setMergeStatus(undefined)
+    try {
+      await graphAPI.merge(threadId, projectId)
+      setMergeStatus("graph.merged")
+      if (useGraph.getState().owner?.projectId === projectId) void refresh()
+    } catch {
+      setMergeStatus("graph.mergeFailed")
+    } finally {
+      setMerging(false)
+    }
+  }
+  const extract = (
+    <ExtractButton key={ownerId} view={view} threadId={taskScope ? threadId : undefined} running={running}
+      label={t("graph.extract")} hint={t("graph.extractHint")}
+      onExtract={onExtract ?? ((id, clear, ownerId) => useApp.getState().extractGraph(id, clear, ownerId))} />
+  )
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex flex-wrap items-center gap-2 px-3 pt-3">
+        {threadId && projectId && <div className="mr-auto flex items-center gap-1">
+          <Button size="sm" variant={taskScope ? "secondary" : "ghost"} aria-pressed={taskScope}
+            onClick={() => setShowProject(false)}>{t("graph.taskScope")}</Button>
+          <Button size="sm" variant={taskScope ? "ghost" : "secondary"} aria-pressed={!taskScope}
+            onClick={() => setShowProject(true)}>{t("graph.projectScope")}</Button>
+        </div>}
+        {taskScope && running && <span className="mr-auto text-xs text-muted-foreground">{t("graph.extracting")}</span>}
+        {extract}
+        {taskScope && projectId && <Button variant="outline" size="sm" title={t("graph.mergeHint")}
+          disabled={merging || !(view?.total || view?.todos.length)} onClick={() => void merge()}>
+          {t(merging ? "graph.merging" : "graph.merge")}
+        </Button>}
+      </div>
+      {mergeStatus && <p className="px-3 pt-2 text-xs text-muted-foreground"
+        role={mergeStatus === "graph.mergeFailed" ? "alert" : "status"}>{t(mergeStatus)}</p>}
+      {error && <div className="flex items-center gap-2 px-3 pt-2 text-xs text-muted-foreground" role="alert">
+        <span>{t("graph.loadFailed")}</span>
+        <Button variant="outline" size="sm" onClick={() => void refresh()}>{t("graph.retry")}</Button>
+      </div>}
+      {view ? <GraphBoard key={ownerId} view={view} running={taskScope && running} visible={visible}
+        connected={connected || !taskScope} t={t} /> : !error && (
+        <p className="p-3 text-xs text-muted-foreground" role="status">{t(loading ? "graph.loading" : "graph.empty")}</p>
+      )}
+    </div>
+  )
+}
+
+function ExtractButton({ threadId, view, running, label, hint, onExtract }: {
+  threadId?: string
+  view?: GraphView
+  running: boolean
+  label: string
+  hint: string
+  onExtract: ExtractGraph
+}) {
+  const t = useT()
+  const [pending, setPending] = useState(false)
+  const [ask, setAsk] = useState(false)
+  if (!threadId) return null
+  const occupied = !!view && (view.subjects.length > 0 || view.todos.length > 0 || view.total > 0)
+  const start = (ownerId?: string) => {
+    setAsk(false)
+    setPending(true)
+    const request = ownerId ? onExtract(threadId, true, ownerId) : onExtract(threadId, false)
+    void request.finally(() => setPending(false))
+  }
+  return (
+    <>
+      <Button type="button" variant="outline" size="sm" title={hint} disabled={running || pending || !view}
+        onClick={() => { if (occupied) setAsk(true); else start() }}>
+        {label}
+      </Button>
+      <Dialog open={ask} onOpenChange={setAsk}>
+        <DialogContent>
+          <DialogTitle>{t("graph.extractAsk")}</DialogTitle>
+          <DialogDescription>{t("graph.extractAskBody")}</DialogDescription>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={() => setAsk(false)}>{t("graph.extractCancel")}</Button>
+            <Button type="button" variant="outline" size="sm" onClick={() => start()}>{t("graph.extractKeep")}</Button>
+            <Button type="button" size="sm" disabled={!view?.owner_id}
+              onClick={() => { if (view?.owner_id) start(view.owner_id) }}>{t("graph.extractClear")}</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
+  )
+}

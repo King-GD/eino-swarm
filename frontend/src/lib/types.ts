@@ -118,17 +118,6 @@ export interface Project {
   /** Where the agents actually work, so the UI never derives a path itself. */
   resolved_workdir: string
   memory_enabled: boolean
-  /** Opt-in project collaboration; absent on older hosts means standard mode. */
-  nuwa_enabled?: boolean
-  nuwa_configured?: boolean
-  /** Saved planner for later Nuwa turns. Empty means this project has not chosen a pair. */
-  nuwa_planner_provider_id?: string
-  nuwa_planner_model?: string
-  /** Saved model for a new worker role. Closing Nuwa keeps the pair. */
-  nuwa_executor_provider_id?: string
-  nuwa_executor_model?: string
-  /** Recorded shared work remains readable after collaboration is switched off. */
-  nuwa_revision?: number
   memory_dir: string
   /** Names and one-line descriptions, for the sidebar listing. Bodies stay
    *  behind `GET /skills/:name`, the same way the prompt does not inline them. */
@@ -279,8 +268,6 @@ export interface ReviewOutcome {
   notes?: Record<string, number>
   skills?: MemoryChange[]
   changes?: MemoryChange[]
-  knowledgeCount?: number
-  projectId?: string
   note?: string
   err?: string
   /** How chatty this review is in the transcript: off | on | verbose. */
@@ -593,8 +580,10 @@ export interface SwarmLimits {
   auto_title: boolean
   /** Missing means on. Off stops the extra next-step call. */
   composer_predictions?: boolean
-  work_ledger?: boolean
-  knowledge?: boolean
+  /** Missing means on. Off stops the graph and to-do list and hides the panel. */
+  graph?: boolean
+  graph_auto_record?: boolean
+  selection_translation?: boolean
   /** Empty follows this conversation's model. */
   title_provider?: string
   title_model?: string
@@ -656,7 +645,7 @@ export interface Settings {
   speech?: SpeechSettings
   server: { addr: string; open_browser: boolean }
   models: {
-	bindings?: Partial<Record<ModelRole, ModelRef>>
+	bindings?: Partial<Record<ModelRole | "composer_prediction", ModelRef>>
     default: string
     /** Whose models a new conversation starts on when both exist. */
     default_source?: ModelSource
@@ -694,14 +683,14 @@ export type SettingsPatch = Omit<Partial<Settings>, "models" | "swarm" | "ui"> &
   /** The server keeps every field a patch leaves out. */
   ui?: Partial<UISettings>
   models?: {
-    bindings?: Partial<Record<ModelRole, ModelRef>>
+    bindings?: Partial<Record<ModelRole | "composer_prediction", ModelRef>>
     default: string
     default_source?: ModelSource
     account_model?: string
     account_presentation?: "official" | "full"
     providers: ProviderSettingsWrite[]
   }
-  swarm?: Omit<SwarmLimits, "agent_timeout_seconds"> & { agent_timeout_seconds?: number }
+  swarm?: Omit<SwarmLimits, "agent_timeout_seconds" | "auto_title"> & { agent_timeout_seconds?: number; auto_title?: boolean }
   /** Writes local into the install. Omitted leaves the stored mode alone. */
   product?: { mode: "fofa" | "local" }
 }

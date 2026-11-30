@@ -24,6 +24,10 @@ func webExecutionEngine(t *testing.T) (*Engine, *atomic.Int32, *atomic.Int32) {
 }
 
 func webExecutionEngineWithGate(t *testing.T, beforeTool func(context.Context)) (*Engine, *atomic.Int32, *atomic.Int32) {
+	return webExecutionEngineFixture(t, beforeTool, false)
+}
+
+func webExecutionEngineFixture(t *testing.T, beforeTool func(context.Context), fetchTimeout bool) (*Engine, *atomic.Int32, *atomic.Int32) {
 	t.Helper()
 	var cloud, local atomic.Int32
 	const hostToken = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -44,6 +48,11 @@ func webExecutionEngineWithGate(t *testing.T, beforeTool func(context.Context)) 
 				t.Error("cloud fetch did not use the account's Host credential")
 			}
 			w.Header().Set("Content-Type", "application/json")
+			if fetchTimeout {
+				w.WriteHeader(http.StatusGatewayTimeout)
+				_, _ = io.WriteString(w, `{"success":false,"error":{"code":"fetch_timeout","message":"private upstream details"}}`)
+				return
+			}
 			_, _ = w.Write([]byte(`{"success":true,"data":{"markdown":"Cloud execution evidence."}}`))
 			return
 		case "/chat/completions":
@@ -78,6 +87,11 @@ func webExecutionEngineWithGate(t *testing.T, beforeTool func(context.Context)) 
 		w.Header().Set("Content-Type", "text/event-stream")
 		for _, message := range body.Messages {
 			if message["role"] == "tool" {
+				if fetchTimeout && (message["tool_call_id"] != "fetch-page" ||
+					!strings.Contains(fmt.Sprint(message["content"]), "HTTP 504, fetch_timeout") ||
+					strings.Contains(fmt.Sprint(message["content"]), "private upstream details")) {
+					t.Errorf("model continuation did not receive the sanitized Fetch timeout under the original call ID: %v", message)
+				}
 				_, _ = io.WriteString(w, "data: {\"id\":\"done\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Web check completed.\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
 				return
 			}
@@ -167,6 +181,32 @@ func TestAccountWebExecutionCrossesTheRealRegistryHTTPAndTrace(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAccountWebFetchTimeoutContinuesTheDesktopAgent(t *testing.T) {
+	e, cloud, local := webExecutionEngineFixture(t, nil, true)
+	thread, err := e.CreateThread("Web execution fixture", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn, err := e.StartTurn(thread.ID, "Inspect the requested page")
+	if err != nil {
+		t.Fatal(err)
+	}
+	finished := waitForTurn(t, e, turn.ID)
+	if finished.Status != store.TurnDone || cloud.Load() != 1 || local.Load() != 0 {
+		t.Fatalf("desktop turn did not finish after the cloud failure: status=%s cloud=%d local=%d", finished.Status, cloud.Load(), local.Load())
+	}
+	events, err := e.store.ListTurnEvents(turn.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range events {
+		if event.Kind == swarm.NotifyToolResult.String() && strings.Contains(event.Text, "HTTP 504, fetch_timeout") {
+			return
+		}
+	}
+	t.Fatal("the Fetch timeout was absent from the tool Trace")
 }
 
 func TestResumedTurnKeepsItsLocalExecutionSnapshotAfterConversationChanges(t *testing.T) {

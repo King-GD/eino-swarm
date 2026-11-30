@@ -7,6 +7,7 @@ import (
 	"time"
 
 	swarm "github.com/LubyRuffy/eino-swarm"
+	"github.com/LubyRuffy/eino-swarm/internal/graph"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"github.com/LubyRuffy/eino-swarm/internal/workerstate"
 	"github.com/cloudwego/eino/adk"
@@ -15,7 +16,7 @@ import (
 
 func isAuxiliaryAgent(id string) bool {
 	switch id {
-	case TitleAgentID, CompactAgentID, SessionMemoryAgentID, ComposerPredictionAgentID, workDistiller:
+	case TitleAgentID, CompactAgentID, SessionMemoryAgentID, ComposerPredictionAgentID:
 		return true
 	default:
 		return false
@@ -92,6 +93,10 @@ func (e *Engine) emit(ev store.Event) {
 // swarm returns starts with the system instruction and then replays the input
 // messages, so only the tail past them is new.
 func (e *Engine) persistTranscript(threadID, turnID string, transcript []adk.Message, inputCount int, stoppedAsks ...stoppedAskReceipt) {
+	// The graph digest is added to every model request and is not part of the
+	// input count; left in, it moves the tail one message early and stores the
+	// last input again.
+	transcript = withoutGraphDigest(transcript)
 	start := min(compactPersistStart(transcript, inputCount), len(transcript))
 	tail := e.stoppedAskTranscript(threadID, turnID, transcript[start:], stoppedAsks)
 	if len(tail) == 0 {
@@ -107,19 +112,35 @@ func (e *Engine) persistTranscript(threadID, turnID string, transcript []adk.Mes
 		if m == nil || isRuntimeMessage(m) {
 			continue
 		}
+		content := m.Content
+		if workRecordToolResult(m) {
+			content = graph.RedactToolText(content)
+		}
 		row := store.Message{
 			Role:              string(m.Role),
-			Content:           m.Content,
+			Content:           content,
 			Reasoning:         m.ReasoningContent,
 			ToolCallID:        m.ToolCallID,
 			WorkRecordPayload: workRecordToolResult(m),
 			Source:            messageSource(m),
 		}
 		if len(m.ToolCalls) > 0 {
-			for _, call := range m.ToolCalls {
+			calls := append([]schema.ToolCall(nil), m.ToolCalls...)
+			graphCall := false
+			for _, call := range calls {
+				if isWorkRecordTool(call.Function.Name) {
+					graphCall = true
+				}
 				row.WorkRecordPayload = row.WorkRecordPayload || isWorkRecordTool(call.Function.Name)
 			}
-			if raw, err := json.Marshal(m.ToolCalls); err == nil {
+			if graphCall {
+				for i := range calls {
+					if isWorkRecordTool(calls[i].Function.Name) {
+						calls[i].Function.Arguments = graph.RedactToolText(calls[i].Function.Arguments)
+					}
+				}
+			}
+			if raw, err := json.Marshal(calls); err == nil {
 				row.ToolCalls = string(raw)
 			}
 		}

@@ -11,7 +11,6 @@ import { gatewayUserDisplayName } from "@/lib/gateway-names"
 import { WebExecutionSettings } from "@/components/web-execution-settings"
 import type { PcWebSnapshot } from "@/components/pc-web-execution-status"
 import { SpeechStatus } from "@/components/speech-status"
-import { UpdateNotice } from "@/components/update-notice"
 
 export function GatewayAccountScreen({ account, providers, modelBusy, modelError, pcWeb, onClose, onConnect, onRefresh, onOtherWays, onToggleMode, modeBusy, modeError, pcRequired=false }: {
   modeBusy?: boolean
@@ -50,7 +49,6 @@ export function GatewayAccountScreen({ account, providers, modelBusy, modelError
   const waiting = gatewaySignInWaiting(signIn)
   return (
     <div className="mx-auto flex h-full max-w-lg flex-col">
-      <UpdateNotice />
       <main data-testid="gateway-account" className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-[env(safe-area-inset-bottom)]">
       <header className={pcRequired && authorized && !onClose ? "sr-only" : "flex h-12 shrink-0 items-center border-b border-border px-4"}>
         <h1 className="flex-1 text-base font-semibold">{t("account.title")}</h1>

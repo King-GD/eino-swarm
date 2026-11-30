@@ -12,6 +12,7 @@ import (
 	"time"
 
 	swarm "github.com/LubyRuffy/eino-swarm"
+	"github.com/LubyRuffy/eino-swarm/internal/graph"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"github.com/cloudwego/eino/adk"
 	"github.com/cloudwego/eino/schema"
@@ -136,6 +137,16 @@ func (e *Engine) GetRestartStatus() RestartStatus {
 // retryable from the retained snapshots, without granting another summary grace.
 func (e *Engine) PrepareRestart(ctx context.Context) (RestartStatus, error) {
 	e.mu.Lock()
+	// A phone-confirmed download can finish after a data transfer has
+	// acquired the engine. Decide who owns the data before freezing work.
+	if e.startupRestoring {
+		e.mu.Unlock()
+		return RestartStatus{}, ErrRestoring
+	}
+	if e.backupRunning || e.sourceSwitching {
+		e.mu.Unlock()
+		return RestartStatus{}, ErrBackupBusy
+	}
 	if e.restart.done == nil || e.restart.err != nil {
 		retry := e.restart.targets != nil
 		e.restart.freezing = true
@@ -389,7 +400,7 @@ func (e *Engine) writeCheckpoint(ctx context.Context, target *restartTarget) err
 	if err != nil {
 		return fmt.Errorf("marshal restart checkpoint: %w", err)
 	}
-	return e.writeRestartEvent(ctx, target, KindRestartCheckpoint, string(body))
+	return e.writeRestartEvent(ctx, target, KindRestartCheckpoint, graph.RedactToolText(string(body)))
 }
 
 func (e *Engine) writeRestartEvent(ctx context.Context, target *restartTarget, kind, text string) error {

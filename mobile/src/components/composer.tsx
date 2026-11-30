@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react"
-import { ArrowUp, Brain, Cpu, Loader2, Plus, Square, X } from "lucide-react"
+import { ArrowUp, Brain, Cpu, Loader2, LockKeyhole, Plus, Square, X } from "lucide-react"
 import type { InsertMode } from "../../../frontend/src/lib/delivery-mode"
 
 import { installAndroidBack } from "@/lib/android-back"
@@ -120,7 +120,7 @@ export function Composer({
   const modelTextId = useId()
   const thinkingTextId = useId()
   const dock = useRef<HTMLDivElement>(null)
-  const mouseDown = useRef(false)
+  const activePress = useRef<"picker" | "other" | undefined>(undefined)
   const box = useRef<HTMLTextAreaElement>(null)
   const formRef = useRef<HTMLFormElement>(null)
   const addRef = useRef<HTMLButtonElement>(null)
@@ -139,7 +139,6 @@ export function Composer({
     : hasQuotes && (command?.id === "goal" || command?.id === "plan")
   const showStop = Boolean(onStop && stopLabel)
   const showSubmit = !capturingSpeech && (!showStop || (hasDraft && !disabled && !pending))
-  const showModel = !hideModel && (models.length > 0 || Boolean(onRefreshModels))
   const showThinking = reasoningLevels.length > 0
   const expanded = !capturingSpeech && (editing || Boolean(picker))
   const followKeyboard = editing && !picker && !capturingSpeech
@@ -148,9 +147,12 @@ export function Composer({
   const lockedModel = models.length === 1 && Boolean(models[0]?.locked)
   const modelName = choiceLabel(models, pick)
   const modelText = modelName || t("composer.model")
+  const showModel = hideModel ? Boolean(modelName) : models.length > 0 || Boolean(onRefreshModels)
+  const readOnlyModel = hideModel || lockedModel
+  const ModelIcon = readOnlyModel ? LockKeyhole : Cpu
   const thinkingText = thinkingLabel(level)
   const modelIndicator = <>
-    <Cpu className="size-3.5 shrink-0" aria-hidden />
+    <ModelIcon className="size-3.5 shrink-0" aria-hidden />
     <span id={modelTextId} className="truncate">{modelText}</span>
   </>
   const thinkingIndicator = <>
@@ -184,22 +186,33 @@ export function Composer({
   useLayoutEffect(() => {
     if (!editing) return
     let frame = 0
-    const press = () => { mouseDown.current = true }
-    const release = () => {
-      mouseDown.current = false
+    const press = (event: PointerEvent) => {
+      if (!event.isPrimary) return
+      cancelAnimationFrame(frame)
+      const trigger = event.target instanceof Element ? event.target.closest('button[aria-haspopup="dialog"]') : null
+      activePress.current = trigger && dock.current?.contains(trigger) ? "picker" : "other"
+    }
+    const release = (event: PointerEvent) => {
+      if (!event.isPrimary || !activePress.current) return
+      // Touch can blur the editor before the button's compatibility click.
+      // Keep the trigger mounted on release so the click can open its picker.
+      const keepExpanded = event.type === "pointerup" && activePress.current === "picker"
       // An outside button can move when the composer shrinks. Let the
       // browser finish dispatching the click before shifting the transcript.
       frame = requestAnimationFrame(() => {
-        if (!dock.current?.contains(document.activeElement)) setEditing(false)
+        activePress.current = undefined
+        if (!keepExpanded && !dock.current?.contains(document.activeElement)) setEditing(false)
       })
     }
-    window.addEventListener("mousedown", press, true)
-    window.addEventListener("mouseup", release, true)
+    window.addEventListener("pointerdown", press, true)
+    window.addEventListener("pointerup", release, true)
+    window.addEventListener("pointercancel", release, true)
     return () => {
-      window.removeEventListener("mousedown", press, true)
-      window.removeEventListener("mouseup", release, true)
+      window.removeEventListener("pointerdown", press, true)
+      window.removeEventListener("pointerup", release, true)
+      window.removeEventListener("pointercancel", release, true)
       cancelAnimationFrame(frame)
-      mouseDown.current = false
+      activePress.current = undefined
     }
   }, [editing])
 
@@ -333,7 +346,7 @@ export function Composer({
       className="min-w-0 shrink-0 bg-background px-3 pb-2 pt-1.5"
       style={followKeyboard && keyboardInset > 0 ? { marginBottom: keyboardInset } : undefined}
       onBlur={(event) => {
-        if (!mouseDown.current && !event.currentTarget.contains(event.relatedTarget)) setEditing(false)
+        if (!activePress.current && !event.currentTarget.contains(event.relatedTarget)) setEditing(false)
       }}
       onMouseDown={(event) => {
         // Keep the toolbar in place through click. Canceling pointerdown
@@ -525,12 +538,12 @@ export function Composer({
             ) : null}
             {showModel ? <button
               type="button"
-              aria-label={t("composer.model")}
+              aria-label={t(hideModel ? "composer.managedModel" : "composer.model")}
               aria-haspopup="dialog"
               aria-describedby={modelTextId}
-              title={modelUnavailableNow && !lockedModel ? t("composer.modelUnavailable") : modelText}
-              data-unavailable={modelUnavailableNow && !lockedModel ? "true" : undefined}
-              className={cn(settingClass, settingButton)}
+              title={modelUnavailableNow && !readOnlyModel ? t("composer.modelUnavailable") : modelText}
+              data-unavailable={modelUnavailableNow && !readOnlyModel ? "true" : undefined}
+              className={cn(settingClass, settingButton, hideModel && "text-muted-foreground")}
               disabled={disabled || pending}
               onClick={() => { setPicker("model"); box.current?.blur() }}
             >
@@ -598,12 +611,12 @@ export function Composer({
           models={models}
           providerId={pick.providerId}
           model={pick.model}
-          readOnlyLabel={lockedModel ? modelText : undefined}
+          readOnlyLabel={readOnlyModel ? modelText : undefined}
           onSelect={(nextProviderId, nextModel) => {
             tune({ providerId: nextProviderId, model: nextModel, reasoning: level })
             closePicker()
           }}
-          onRefresh={lockedModel ? undefined : onRefreshModels}
+          onRefresh={readOnlyModel ? undefined : onRefreshModels}
           refreshBusy={refreshBusy}
           refreshError={refreshError}
           onClose={closePicker}

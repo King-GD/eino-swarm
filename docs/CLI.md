@@ -4,6 +4,7 @@
 zwai [desktop] [--data-dir DIR] [--mock]
 zwai web  [--addr HOST:PORT] [--no-open] [--data-dir DIR] [--mock]
 zwai engine [--addr HOST:PORT] [--data-dir DIR] [--mock]
+zwai host-supervise --data-dir DIR --addr HOST:PORT --unit NAME.service
 zwai tui  [--task "..."] [--goal "..."] [--plan "..."] [--model NAME] [--reasoning LEVEL] [--workspace DIR] [--data-dir DIR] [--mock]
 zwai trace <turn-id|conversation-id> [--full] [--data-dir DIR]
 zwai config [path|init|show] [--data-dir DIR]
@@ -271,6 +272,10 @@ presence. An otherwise idle engine then exits after its existing idle grace;
 active turns and other clients continue. The engine child has its own session:
 this wrapper does not forward a stop signal or cancel work.
 
+Unattended updates use [`zwai host-supervise`](RELEASE.md#unattended-linux-host-updates)
+under an enabled Linux system service. That supervisor starts the engine and
+keeps the listening socket through replacement. Use the service URL for Web.
+
 The URL is printed on startup. `Ctrl-C` stops this waiter. It does not stop
 the engine while another shell, the phone, or a turn is still using it.
 Unfinished turns are not marked `cancelled`. A user **Stop** in the UI is the
@@ -427,6 +432,10 @@ Generation lifecycle rows retain the original output's `message_id` and turn.
 `generation_recovered` confirms that execution resumed without declaring the
 worker successful. Use `--full` to inspect both payloads after a restart or a
 worker crossing several manager checks.
+
+A turn that had the work graph on also has `graph_unrecorded` over HTTP only: the
+count of tool results the graph was never told about. `zwai trace` shows the
+`update_graph` / `read_graph` calls as ordinary tool events but not that count.
 
 The same data is available over HTTP at `GET /api/trace/:turn`. The UI Trace
 tab shows that turn's status, error and billed tokens; **Full log** is the

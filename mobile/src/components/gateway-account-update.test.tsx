@@ -9,8 +9,8 @@ vi.mock("@/lib/app-update", async () => {
 import { checkForAppUpdate, type UpdateOffer } from "@/lib/app-update"
 import { setLocale, t } from "@/lib/i18n"
 
-import { GatewayAccountScreen } from "./gateway-account-screen"
-import type { GatewayAccountController } from "./gateway-account-shell"
+import { App } from "@/app"
+import { savePhoneMode } from "@/lib/phone-mode"
 
 const offer: UpdateOffer = {
   version: "2.4.0",
@@ -18,27 +18,16 @@ const offer: UpdateOffer = {
   apkURL: "https://github.com/LubyRuffy/eino-swarm/releases/download/v2.4.0/zwai-2.4.0-android.apk",
 }
 
-const account = {
-  status: "signed_out",
-  session: null,
-  hosts: [],
-  origin: "https://gateway.invalid",
-  error: undefined,
-  busy: false,
-  login: vi.fn(),
-  logout: vi.fn(async () => undefined),
-  refresh: vi.fn(async () => undefined),
-} as unknown as GatewayAccountController
-
 describe("user center update offer", () => {
   beforeEach(() => {
     setLocale("en")
+    savePhoneMode("account")
     vi.mocked(checkForAppUpdate).mockReset()
   })
 
   it("pins an available update above the account page", async () => {
     vi.mocked(checkForAppUpdate).mockResolvedValue(offer)
-    render(<GatewayAccountScreen account={account} providers={[]} modelBusy={false} modelError={false} onConnect={async () => undefined} onRefresh={async () => undefined} />)
+    render(<App />)
     const banner = await screen.findByTestId("app-update")
     const page = screen.getByTestId("gateway-account")
     const heading = screen.getByRole("heading", { name: "User center" })

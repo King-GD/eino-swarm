@@ -126,9 +126,6 @@ test("settings round-trip through the config file", async ({ page }) => {
   await expect(dialog.getByText(/Stored in/)).toHaveCount(0)
 
   await dialog.getByRole("tab", { name: "Swarm" }).click()
-  await expect(
-    dialog.getByLabel("Name conversations automatically"),
-  ).toBeChecked()
   const concurrency = dialog.getByLabel("Sub-agents at once")
   await concurrency.fill("3")
   await dialog.getByRole("button", { name: "Back to app" }).click()
@@ -363,7 +360,7 @@ test("personality round-trips through settings", async ({ page, request }) => {
   }
 })
 
-test("pins a title-generation model when more than one name is listed", async ({
+test("pins a suggestion model in its drawer when more than one name is listed", async ({
   page,
   request,
 }) => {
@@ -381,32 +378,36 @@ test("pins a title-generation model when more than one name is listed", async ({
           },
         ],
       },
-      swarm: { ...settings.swarm, title_provider: "", title_model: "" },
+      swarm: { ...settings.swarm, composer_predictions: false },
     },
   })
   try {
     await page.goto("/")
     await page.getByRole("button", { name: "Settings" }).click()
-    const dialog = page.getByRole("dialog")
+    const dialog = page.getByRole("dialog", { name: "Settings", exact: true })
     await dialog.getByRole("tab", { name: "Models" }).click()
-    const picker = dialog.getByRole("combobox", { name: "Conversation title Provider", exact: true })
-    await expect(picker).toContainText("Use default")
+    const entry = dialog.getByRole("button", { name: "Configure Suggest a next step", exact: true })
+    await entry.click()
+    const drawer = page.getByRole("dialog", { name: "Suggest a next step", exact: true })
+    const picker = drawer.getByRole("combobox", { name: "Model", exact: true })
+    await expect(picker).toHaveCount(0)
+    await drawer.getByRole("switch", { name: "Suggest a next step", exact: true }).setChecked(true)
+    await expect(picker).toContainText("Follow the conversation model")
     await picker.click()
     await page.getByRole("option", { name: "beta", exact: true }).click()
-    await dialog.getByLabel("Conversation title Model", { exact: true }).fill("beta")
-    await dialog.getByLabel("Conversation title Model", { exact: true }).press("Tab")
+    await expect.poll(async () => {
+      const saved = await (await request.get("/api/settings")).json()
+      return saved.settings.models.bindings?.composer_prediction
+    }).toEqual({ provider_id: provider.id, model: "beta" })
+    await drawer.getByRole("button", { name: "Close", exact: true }).click()
     await dialog.getByRole("button", { name: "Back to app" }).click()
     await expect(dialog).toBeHidden()
 
-    const saved = await (await request.get("/api/settings")).json()
-    expect(saved.settings.models.bindings.title).toEqual({ provider_id: provider.id, model: "beta" })
-
+    await page.reload()
     await page.getByRole("button", { name: "Settings" }).click()
-    await page.getByRole("dialog").getByRole("tab", { name: "Models" }).click()
-    await expect(
-      page.getByRole("dialog").getByLabel("Conversation title Model", { exact: true }),
-    ).toHaveValue("beta")
-    await page.getByRole("dialog").getByRole("button", { name: "Back to app" }).click()
+    await dialog.getByRole("tab", { name: "Models" }).click()
+    await entry.click()
+    await expect(drawer.getByLabel("Model Model", { exact: true })).toHaveValue("beta")
   } finally {
     await request.put("/api/settings", {
       data: { models: settings.models, swarm: settings.swarm },
@@ -766,5 +767,54 @@ test("directory rows track UI size, not conversation size", async ({
         },
       },
     })
+  }
+})
+
+test("each optional AI feature owns a right-side drawer and its saved setting", async ({ page, request }) => {
+  const { settings: original } = await (await request.get("/api/settings")).json()
+  const panels = [
+    ["Name conversations automatically", "auto_title"],
+    ["Suggest a next step", "composer_predictions"],
+    ["Automatic graph recording", "graph_auto_record"],
+    ["Translation", "selection_translation"],
+    ["Voice input", "input"],
+    ["Read aloud", "output"],
+  ] as const
+
+  try {
+    await page.goto("/")
+    await page.getByRole("button", { name: "Settings", exact: true }).click()
+    await page.getByRole("tab", { name: "Models", exact: true }).click()
+    await expect(page.getByRole("heading", { name: "Optional AI features" })).toBeVisible()
+    for (const [label, field] of panels) {
+      const entry = page.getByRole("button", { name: `Configure ${label}`, exact: true })
+      await expect(entry).toHaveCount(1)
+      await entry.click()
+      const drawer = page.getByRole("dialog", { name: label, exact: true })
+      const toggle = drawer.getByRole("switch", { name: label, exact: true })
+      await expect(toggle).toBeVisible()
+      await expect.poll(async () => {
+        const bounds = await drawer.boundingBox()
+        return bounds ? Math.abs(bounds.x + bounds.width - page.viewportSize()!.width) : Infinity
+      }).toBeLessThan(2)
+      if (field === "auto_title") {
+        await expect(drawer.getByText("Uses the default conversation model from local settings.")).toBeVisible()
+        await expect(drawer.getByRole("combobox")).toHaveCount(0)
+      }
+      const checked = !(await toggle.isChecked())
+      await toggle.setChecked(checked)
+      await expect.poll(async () => {
+        const { settings } = await (await request.get("/api/settings")).json()
+        return field === "input" || field === "output" ? settings.speech[field].enabled : settings.swarm[field]
+      }).toBe(checked)
+      await page.keyboard.press("Escape")
+      await expect(drawer).toBeHidden()
+      await expect(entry).toBeFocused()
+      await entry.click()
+      await expect(toggle).toHaveAttribute("aria-checked", String(checked))
+      await drawer.getByRole("button", { name: "Close", exact: true }).click()
+    }
+  } finally {
+    await request.put("/api/settings", { data: { swarm: original.swarm, speech: original.speech } })
   }
 })

@@ -128,18 +128,15 @@ const DefaultManagerID = "manager"
 // accumulators and reset on NotifyTurn. Tool deltas key on ToolCallID and
 // reset when that call's NotifyToolResult arrives.
 type Notification struct {
-	ToolReceiptScope  string        `json:"-"`
-	ConfigTag         string        `json:"config_tag,omitempty"`
-	DelegationEnabled *bool         `json:"delegation_enabled,omitempty"`
-	WorkerToolNames   *[]string     `json:"worker_tool_names,omitempty"`
-	ParentID          string        `json:"parent_id,omitempty"`
-	WorkerGeneration  int           `json:"generation,omitempty"`
-	ModelBinding      *ModelBinding `json:"model_binding,omitempty"`
-	Kind              NotifyKind
-	AgentID           string // emitting agent (DefaultManagerID for the top level)
-	Role              string
-	Text              string // accumulated text / tool summary / result
-	Err               error  // failure cause; interrupted generation causes are classified by the host
+	ToolReceiptScope string        `json:"-"`
+	ConfigTag        string        `json:"config_tag,omitempty"`
+	WorkerGeneration int           `json:"generation,omitempty"`
+	ModelBinding     *ModelBinding `json:"model_binding,omitempty"`
+	Kind             NotifyKind
+	AgentID          string // emitting agent (DefaultManagerID for the top level)
+	Role             string
+	Text             string // accumulated text / tool summary / result
+	Err              error  // failure cause; interrupted generation causes are classified by the host
 
 	// ToolCallID pairs NotifyToolCall with its NotifyToolResult. Agents issue
 	// several calls in one turn, so matching by position or name is wrong;
@@ -214,19 +211,16 @@ func (r *Registry) emitSpawned(role, agentID, instruction string) {
 	h := r.agents[agentID]
 	r.mu.Unlock()
 	tag := ""
-	var enabled *bool
-	var toolNames *[]string
 	if h != nil {
 		h.mu.Lock()
-		tag, enabled = h.configTag, h.delegationEnabled
-		toolNames = cloneWorkerToolNames(h.workerToolNames)
+		tag = h.configTag
 		h.mu.Unlock()
 	}
-	r.emit(Notification{Kind: NotifySpawned, ConfigTag: tag, DelegationEnabled: enabled, WorkerToolNames: toolNames, AgentID: agentID, Role: role, Text: instruction, ModelBinding: r.workerModelBinding(agentID), ParentID: identity.ParentID, WorkerGeneration: identity.Generation})
+	r.emit(Notification{Kind: NotifySpawned, ConfigTag: tag, AgentID: agentID, Role: role, Text: instruction, ModelBinding: r.workerModelBinding(agentID), WorkerGeneration: identity.Generation})
 }
 
 func (r *Registry) emitFinished(role, agentID, result string, err error, identity AgentIdentity) {
-	r.emit(Notification{Kind: NotifyFinished, AgentID: agentID, Role: role, Text: result, Err: err, ParentID: identity.ParentID, WorkerGeneration: identity.Generation})
+	r.emit(Notification{Kind: NotifyFinished, AgentID: agentID, Role: role, Text: result, Err: err, WorkerGeneration: identity.Generation})
 }
 
 func (r *Registry) sink() Callback {
@@ -276,7 +270,6 @@ func (r *Registry) emitComplete(role, agentID string, ev *adk.AgentEvent, owners
 	emit := func(n Notification) {
 		if len(owners) > 0 {
 			owner := owners[0]
-			n.ParentID = owner.identity.ParentID
 			n.WorkerGeneration = owner.identity.Generation
 			if n.Kind == NotifyToolCall || n.Kind == NotifyToolResult {
 				n.ToolReceiptScope = owner.receiptScope
@@ -386,7 +379,6 @@ func itoa(i int) string {
 // at every turn boundary. Both the manager loop and each worker goroutine own
 // one instance per agent for the whole run.
 type streamAcc struct {
-	parentID         string
 	workerGeneration int
 	toolReceiptScope string
 	reg              *Registry
@@ -412,13 +404,12 @@ type streamAcc struct {
 	sourceEOF           *atomic.Bool
 }
 
-// errOutputBudget is a model call that hit its output cap before any answer
-// or tool call. Recording that as a finished turn leaves a blank success
-// the UI cannot tell from a hang.
+// ErrOutputBudget identifies an incomplete model generation that reached its
+// output cap before producing a usable answer or tool batch.
 //
 // The desktop transcript matches this sentence exactly and links to
 // Settings → Swarm. Change frontend/src/lib/output-budget.ts with it.
-var errOutputBudget = errors.New("the model used its whole output budget before it produced an answer")
+var ErrOutputBudget = errors.New("the model used its whole output budget before it produced an answer")
 
 // ReasoningOutputLimit identifies a clean manager completion capped before
 // any answer or tool attempt. The generation's original error remains intact.
@@ -430,8 +421,8 @@ type ReasoningOutputLimit struct {
 	RecoveryUnavailable string            `json:"-" yaml:"-"`
 }
 
-func (*ReasoningOutputLimit) Error() string { return errOutputBudget.Error() }
-func (*ReasoningOutputLimit) Unwrap() error { return errOutputBudget }
+func (*ReasoningOutputLimit) Error() string { return ErrOutputBudget.Error() }
+func (*ReasoningOutputLimit) Unwrap() error { return ErrOutputBudget }
 
 func outputStoppedEarly(finish string) bool {
 	switch strings.ToLower(strings.TrimSpace(finish)) {
@@ -513,7 +504,7 @@ func (s *streamAcc) drain(st *schema.StreamReader[*schema.Message]) (string, []s
 	answer := s.answerText()
 	if streamErr != nil {
 		if outputStoppedEarly(finish) {
-			streamErr = errOutputBudget
+			streamErr = ErrOutputBudget
 		}
 		s.interruptGeneration(streamErr)
 		// Interrupt during generate is not a finished answer. Emitting one
@@ -521,10 +512,10 @@ func (s *streamAcc) drain(st *schema.StreamReader[*schema.Message]) (string, []s
 		return answer, nil, nil
 	}
 	if outputStoppedEarly(finish) {
-		s.interruptGeneration(errOutputBudget)
+		s.interruptGeneration(ErrOutputBudget)
 		for _, tc := range calls {
 			if !json.Valid([]byte(tc.Function.Arguments)) {
-				return answer, nil, errOutputBudget
+				return answer, nil, ErrOutputBudget
 			}
 		}
 	} else {
@@ -540,7 +531,7 @@ func (s *streamAcc) drain(st *schema.StreamReader[*schema.Message]) (string, []s
 		if s.agentID == DefaultManagerID && hasReasoning && !hasAnswer && len(chunks) == 0 {
 			return "", nil, &ReasoningOutputLimit{MessageID: s.messageID, RecoveryInput: s.recoveryInput, RecoveryUnavailable: s.recoveryUnavailable}
 		}
-		return "", nil, errOutputBudget
+		return "", nil, ErrOutputBudget
 	}
 	if len(calls) == 0 && strings.TrimSpace(answer) != "" {
 		s.emit(Notification{Kind: NotifyAgentMessage, Text: answer})
@@ -668,7 +659,7 @@ func (s *streamAcc) answerText() string {
 }
 
 func (s *streamAcc) emit(n Notification) {
-	n.ParentID, n.WorkerGeneration = s.parentID, s.workerGeneration
+	n.WorkerGeneration = s.workerGeneration
 	if n.Kind == NotifyToolCall {
 		n.ToolReceiptScope = s.toolReceiptScope
 	}
