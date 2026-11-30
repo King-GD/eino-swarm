@@ -14,19 +14,49 @@ var (
 
 // DecidePredicate uses the authorized Gateway source serving the conversation.
 // A personal provider in LOCAL mode keeps its own route.
-func (p *Pool) DecidePredicate(ctx context.Context, providerID, input, name, instructions string, rec Recorder) (probability float64, err error) {
+func (p *Pool) DecidePredicate(ctx context.Context, providerID, input, name, instructions string, rec Recorder) (float64, error) {
+	scores, err := p.decidePredicates(ctx, providerID, input, []DecisionPredicate{{Name: name, Instructions: instructions}}, true, rec)
+	return scores[name], err
+}
+
+type DecisionPredicate struct {
+	Name         string
+	Instructions string
+}
+
+// DecidePredicates scores several named predicates over one shared input with
+// a single request to the conversation's authorized decision route.
+func (p *Pool) DecidePredicates(ctx context.Context, providerID, input string, predicates []DecisionPredicate, rec Recorder) (map[string]float64, error) {
+	return p.decidePredicates(ctx, providerID, input, predicates, false, rec)
+}
+
+func (p *Pool) decidePredicates(ctx context.Context, providerID, input string, predicates []DecisionPredicate, useOfficialSource bool, rec Recorder) (scores map[string]float64, err error) {
+	questions := make([]decisionQuestion, 0, len(predicates))
+	expected := make(map[string]struct{}, len(predicates))
+	for _, predicate := range predicates {
+		if _, duplicate := expected[predicate.Name]; predicate.Name == "" || duplicate {
+			return nil, errors.New("provider: decision predicates require unique nonempty names")
+		}
+		expected[predicate.Name] = struct{}{}
+		questions = append(questions, decisionQuestion{Type: "predicate", Name: predicate.Name, Instructions: predicate.Instructions})
+	}
+	if len(questions) == 0 {
+		return nil, errors.New("provider: at least one decision predicate is required")
+	}
 	release, err := p.BeginModelUse()
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	defer release()
-	source := p.activeAccount()
-	if source == nil {
-		source = p.accountForExecution(providerID)
+	source := p.accountForExecution(providerID)
+	if useOfficialSource {
+		if active := p.activeAccount(); active != nil {
+			source = active
+		}
 	}
 	modelName := decisionModelName(source)
 	if modelName == "" {
-		return 0, ErrDecisionModelUnavailable
+		return nil, ErrDecisionModelUnavailable
 	}
 	prov := source.provider("")
 	started := time.Now()
@@ -39,12 +69,12 @@ func (p *Pool) DecidePredicate(ctx context.Context, providerID, input, name, ins
 	}
 	raw, err = requestDecision(ctx, prov, decisionRequest{
 		Model: modelName, Input: input,
-		Questions: []decisionQuestion{{Type: "predicate", Name: name, Instructions: instructions}},
+		Questions: questions,
 	})
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return parseDecisionPredicate(raw, name)
+	return parseDecisionPredicates(raw, expected)
 }
 
 func decisionModelName(source *AccountSource) string {
@@ -70,19 +100,24 @@ func decisionModelName(source *AccountSource) string {
 	return ""
 }
 
-func parseDecisionPredicate(raw []byte, name string) (float64, error) {
+func parseDecisionPredicates(raw []byte, expected map[string]struct{}) (map[string]float64, error) {
 	var response struct {
 		Answers []struct {
 			Name        string   `json:"name"`
 			Probability *float64 `json:"probability"`
 		} `json:"answers"`
 	}
-	if err := json.Unmarshal(raw, &response); err != nil || len(response.Answers) != 1 {
-		return 0, ErrInvalidDecisionResponse
+	if err := json.Unmarshal(raw, &response); err != nil || len(response.Answers) != len(expected) {
+		return nil, ErrInvalidDecisionResponse
 	}
-	answer := response.Answers[0]
-	if answer.Name != name || answer.Probability == nil || *answer.Probability < 0 || *answer.Probability > 1 {
-		return 0, ErrInvalidDecisionResponse
+	scores := make(map[string]float64, len(expected))
+	for _, answer := range response.Answers {
+		_, known := expected[answer.Name]
+		_, duplicate := scores[answer.Name]
+		if !known || duplicate || answer.Probability == nil || *answer.Probability < 0 || *answer.Probability > 1 {
+			return nil, ErrInvalidDecisionResponse
+		}
+		scores[answer.Name] = *answer.Probability
 	}
-	return *answer.Probability, nil
+	return scores, nil
 }

@@ -70,7 +70,10 @@ func requestDecision(ctx context.Context, prov config.Provider, decision decisio
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
-	resp, err := (&http.Client{Timeout: prov.Timeout()}).Do(req)
+	client := &http.Client{Timeout: prov.Timeout(), CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("provider: decisions: %w", err)
 	}
