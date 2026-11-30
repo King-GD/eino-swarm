@@ -5605,7 +5605,8 @@ before the page runs and never waits on a startup prompt. `SyncConfigPrompt`
 restores the 7.6.9 query and must reach an unanswered prompt.
 `InstallAfterNavigation` lets the script run before those flags are bound.
 `NeverReady` is a witness that a normal launch can finish. The phone test
-executes the real 7.6.9 `native-bridge.js` and the Swift registrar:
+executes the installed 7.6.11 `native-bridge.js` and the Swift registrar.
+The installed script retains the verified 7.6.9 SHA-256:
 
 ```bash
 cd mobile && npm test -- scripts/ios-bootstrap.test.ts
@@ -7255,6 +7256,9 @@ npm test          # vitest, once
 npm run test:watch
 ```
 
+The PC and phone suites use Vitest 4.1. Its Node.js ranges are 20.x, 22.x
+and 24 or later.
+
 `src/test/setup.ts` replaces `localStorage` with a Map. Node 25's global
 `localStorage` is not Web Storage and it shadows jsdom's; chrome preferences
 (theme, conversation-list width) would otherwise silently no-op in unit
@@ -8591,8 +8595,9 @@ preflight is not evidence of current installability or publication.
 
 The packaged `testNativeIOSMenuHidesAndroidUpdateCheck` scrolls the provider form
 before tapping Save: provider visibility fields may move Save below a small
-iPhone viewport. Native acceptance must reach the menu after configuring the
-endpoint, rather than tapping an offscreen control.
+iPhone viewport. For a fresh simulator, seed Local mode with the private layout
+fixture and keep the candidate's web bytes using `IOS_LAYOUT_PRESERVE_PUBLIC=1`.
+The test must reach the menu after configuring the endpoint.
 
 ## Phone fenced source highlighting (Issue #91, F-220 / F-230 / C-032)
 
