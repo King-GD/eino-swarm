@@ -45,6 +45,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Read aloud, dictation and other auxiliary model calls follow the selected
+  conversation's Gateway source. Third-party presets keep their billing
+  confirmation, and direct Gateway requests use the Gateway's own quota.
 - Phone-direct Search and Fetch follow the selected Gateway model source when
   switching between a third-party preset and Gateway models.
 - Phone-direct chat continues with the same model when cloud search or fetch

@@ -13,6 +13,12 @@ import (
 // on, the query is vectorised and fused with FTS via reciprocal rank fusion.
 // A failed embedding call falls back to keywords rather than failing the palette.
 func (s *Service) Search(ctx context.Context, q string, limit int) (Result, error) {
+	return s.SearchFromConversation(ctx, q, limit, "")
+}
+
+// SearchFromConversation uses the selected conversation's vector space when
+// invoked from that conversation. The keyword search still covers the library.
+func (s *Service) SearchFromConversation(ctx context.Context, q string, limit int, sourceID string) (Result, error) {
 	q = strings.TrimSpace(q)
 	limit = clampLimit(limit)
 	res := Result{Query: q, Hits: []Hit{}}
@@ -23,7 +29,7 @@ func (s *Service) Search(ctx context.Context, q string, limit int) (Result, erro
 	if err != nil {
 		return res, err
 	}
-	providerID, model, on := s.embeddingChoice()
+	providerID, model, on := s.threadEmbeddingChoice(sourceID)
 	if !on {
 		res.Hits = clipHits(mergeHits(fts, nil, nil), limit)
 		return res, nil
@@ -34,7 +40,7 @@ func (s *Service) Search(ctx context.Context, q string, limit int) (Result, erro
 		res.Hits = clipHits(mergeHits(fts, nil, nil), limit)
 		return res, nil
 	}
-	sem, err := s.store.SearchSimilarChunks(model, vecs[0], limit)
+	sem, err := s.store.SearchSimilarChunks(embeddingIndexKey(providerID, model), vecs[0], limit)
 	if err != nil {
 		return res, err
 	}
@@ -59,16 +65,20 @@ func clipHits(hits []Hit, limit int) []Hit {
 }
 
 func (s *Service) embedThread(ctx context.Context, id string) error {
-	providerID, model, on := s.embeddingChoice()
-	if !on {
-		return nil
-	}
 	th, err := s.store.GetThread(id)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			return nil
 		}
 		return err
+	}
+	providerID, model, on := s.threadEmbeddingChoice(th.ProviderID)
+	indexKey := embeddingIndexKey(providerID, model)
+	if !on {
+		if _, supported := s.embed.(conversationEmbedder); supported {
+			return s.store.DeleteOtherThreadSearchModels(id, "")
+		}
+		return nil
 	}
 	msgs, err := s.store.ListMessages(id)
 	if err != nil {
@@ -79,7 +89,7 @@ func (s *Service) embedThread(ctx context.Context, id string) error {
 	pending := make([]passage, 0, len(parts))
 	for _, p := range parts {
 		keep = append(keep, p.Key)
-		existing, err := s.store.SearchChunkByKey(id, p.Key, model)
+		existing, err := s.store.SearchChunkByKey(id, p.Key, indexKey)
 		if err == nil && existing.TextHash == p.Hash && len(existing.Vector) > 0 {
 			continue
 		}
@@ -101,7 +111,7 @@ func (s *Service) embedThread(ctx context.Context, id string) error {
 			if err := s.store.UpsertSearchChunk(store.SearchChunk{
 				ThreadID: id,
 				ChunkKey: p.Key,
-				Model:    model,
+				Model:    indexKey,
 				TextHash: p.Hash,
 				Dim:      len(vecs[i]),
 				Vector:   store.EncodeVector(vecs[i]),
@@ -110,5 +120,8 @@ func (s *Service) embedThread(ctx context.Context, id string) error {
 			}
 		}
 	}
-	return s.store.DeleteSearchChunksNotIn(id, model, keep)
+	if err := s.store.DeleteSearchChunksNotIn(id, indexKey, keep); err != nil {
+		return err
+	}
+	return s.store.DeleteOtherThreadSearchModels(id, indexKey)
 }

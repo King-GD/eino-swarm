@@ -36,7 +36,7 @@ import { LazyHistoryWork } from "@/components/lazy-history-work"
 import { gatewayImageCode } from "@/lib/paired-image-generation"
 import { isModelRequestBlocked, visibleModelRequestNotices } from "../../../frontend/src/lib/model-request-blocked"
 
-export function renderBlock(b: CompactBlock, imageOwner?: TranscriptImageOwner) {
+export function renderBlock(b: CompactBlock, imageOwner?: TranscriptImageOwner, providerId?: string) {
   if (b.kind === "turn_end") {
     const at = new Date(b.text)
     const valid = Number.isFinite(at.getTime())
@@ -76,7 +76,7 @@ export function renderBlock(b: CompactBlock, imageOwner?: TranscriptImageOwner) 
     return (
       <div data-quote-text="" className={cn("mr-4 min-w-0 wrap-break-word text-sm leading-snug", b.streaming && "opacity-90")}>
         <PhoneMarkdown text={text} streaming={b.streaming} />
-        {!b.streaming ? <SpeechActions id={b.id} text={text} /> : null}
+        {!b.streaming ? <SpeechActions id={b.id} text={text} providerId={providerId} /> : null}
       </div>
     )
   }
@@ -304,6 +304,7 @@ export function ThreadLog({
   continueDisabled,
   activeTurnId,
   imageOwner,
+  providerId,
   historyWork = [],
   historyAgent = "manager",
   allowInputEdit,
@@ -314,6 +315,7 @@ export function ThreadLog({
   continueDisabled?: boolean
   activeTurnId?: string
   imageOwner?: TranscriptImageOwner
+  providerId?: string
   historyWork?: HistoryWork[]
   historyAgent?: string
   allowInputEdit?: boolean
@@ -370,7 +372,7 @@ export function ThreadLog({
           : item.block.imageGeneration
           ? <PairedImageResult data={item.block.imageGeneration} link={imageOwner?.link} threadId={imageOwner?.threadId} />
           : pause ? <IterationLimitCard pause={pause}
-              onContinue={actionable ? onContinue : undefined} disabled={continueDisabled} /> : renderBlock(item.block, imageOwner)
+              onContinue={actionable ? onContinue : undefined} disabled={continueDisabled} /> : renderBlock(item.block, imageOwner, providerId)
         return [...(lazy ?? []), ...(node ? [
           <div key={item.block.id} className="min-w-0 max-w-full"
             data-phone-turn={item.block.turnId} data-phone-prompt={item.block.kind === "user" ? "" : undefined}

@@ -74,7 +74,7 @@ export async function discoverGatewayVoiceModels(bootstrap: GatewayBootstrap, re
 }
 
 /** Gateway voice is a phone capability; PC feature switches do not gate it. */
-export function gatewayVoiceSnapshot(session: GatewaySession, bootstrap: GatewayBootstrap): SpeechSnapshot {
+export function gatewayVoiceSnapshot(session: GatewaySession, bootstrap: GatewayBootstrap, sourceID?: string): SpeechSnapshot {
   const defaults = defaultSpeechSettings()
   const snapshot: SpeechSnapshot = {
     execution: "gateway", gateway_origin: session.origin, limits: { ...defaults.limits, chunk_chars: automaticSpeechChunkChars },
@@ -83,7 +83,7 @@ export function gatewayVoiceSnapshot(session: GatewaySession, bootstrap: Gateway
   }
   for (const role of roles) {
     for (const { kind, descriptor } of sources(bootstrap)) {
-      if (!descriptor || !capabilityAllows(bootstrap.capabilities?.sources[kind], role)) continue
+      if (!descriptor || (sourceID && descriptor.source_id !== sourceID) || !capabilityAllows(bootstrap.capabilities?.sources[kind], role)) continue
       const model = defaultModel(bootstrap, kind, role) ?? bootstrap.voice_models?.[descriptor.source_id]?.[role]
       if (!name(model)) continue
       const slot = role === "transcription" ? snapshot.input : snapshot.output

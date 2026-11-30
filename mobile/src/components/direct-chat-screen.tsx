@@ -345,7 +345,7 @@ export function DirectChatScreen({
             {open.messages.map((message) => (
               <div key={message.id} data-phone-turn={message.role === "user" ? message.id : undefined}
                 data-phone-prompt={message.role === "user" ? "" : undefined} className="min-w-0">
-                <MessageRow message={message} live={pending && message.id === open.messages.at(-1)?.id} />
+                <MessageRow message={message} providerId={open.providerId} live={pending && message.id === open.messages.at(-1)?.id} />
               </div>
             ))}
           </div>
@@ -431,7 +431,7 @@ export function DirectChatScreen({
   )
 }
 
-function MessageRow({ message, live }: { message: DirectMessage; live: boolean }) {
+function MessageRow({ message, live, providerId }: { message: DirectMessage; live: boolean; providerId: string }) {
   const image = message.image?.image
   const load = useCallback((signal: AbortSignal) => {
     if (!image) return Promise.reject(new ImageGenerationError("image_storage_failed"))
@@ -451,7 +451,7 @@ function MessageRow({ message, live }: { message: DirectMessage; live: boolean }
     <div className="min-w-0 max-w-full">
       <AttachmentChips items={message.attachments} />
       {message.image ? <GeneratedImageResult status={message.image.status} code={message.image.code} media={image} load={load} /> : null}
-      <ThreadLog blocks={assistantBlocks(message, live)} running={live && !message.error} />
+      <ThreadLog blocks={assistantBlocks(message, live)} running={live && !message.error} providerId={providerId} />
       {message.error ? (
         <p className="text-sm text-destructive" role="alert">
           {message.error}

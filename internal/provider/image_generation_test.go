@@ -143,6 +143,9 @@ func TestImageAuthorizationIsIndependentOfSiblingAndLegacyCapabilities(t *testin
 		t.Fatal("image capabilities leaked across LOCAL sources")
 	}
 	cfg.Models.Bindings = map[string]map[string]config.ModelRef{config.ProductModeLocal: {"image": {ProviderID: siblingID, Model: "a-image"}}}
+	if p.ImageAvailable(accountTestID) {
+		t.Fatal("an unavailable preset inherited the direct Gateway image binding")
+	}
 	if !p.ImageAvailable("personal") {
 		t.Fatal("authorized explicit binding was unavailable")
 	}

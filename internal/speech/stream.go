@@ -162,9 +162,7 @@ func (s *Service) performStream(ctx context.Context, selected selection, path, c
 		case 401:
 			status, code = 401, "speech_authentication_required"
 		case http.StatusPaymentRequired:
-			if !selected.isInput {
-				status, code = http.StatusPaymentRequired, "speech_payment_required"
-			}
+			status, code = http.StatusPaymentRequired, "speech_payment_required"
 		case 403:
 			status, code = 403, "speech_access_denied"
 		case 429:

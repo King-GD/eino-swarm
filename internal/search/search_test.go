@@ -76,6 +76,62 @@ func addThread(t *testing.T, st *store.Store, title, body string) *store.Thread 
 	return th
 }
 
+type sourceEmbed struct {
+	stubEmbed
+	sources []string
+}
+
+func (*sourceEmbed) HasConversationEmbeddings() bool { return true }
+
+func (*sourceEmbed) ConversationEmbedding(id string) (string, string, bool, bool) {
+	return id, "shared-embed", id != "gateway:revoked", true
+}
+
+func (e *sourceEmbed) Embed(ctx context.Context, id, model string, texts []string) ([][]float32, error) {
+	e.sources = append(e.sources, id)
+	return e.stubEmbed.Embed(ctx, id, model, texts)
+}
+
+func TestSearchAndIndexingKeepSameNamedGatewayEmbeddingsSeparate(t *testing.T) {
+	cfg, st := testCfg(t, false)
+	preset := addThread(t, st, "Preset thread", "preset facts")
+	direct := addThread(t, st, "Direct thread", "direct facts")
+	embed := &sourceEmbed{}
+	svc := New(st, embed, cfg, nil)
+	setSource := func(id, source string) {
+		t.Helper()
+		if err := st.UpdateThread(id, map[string]any{"provider_id": source}); err != nil {
+			t.Fatal(err)
+		}
+		if err := svc.embedThread(t.Context(), id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(source, want string) {
+		t.Helper()
+		result, err := svc.SearchFromConversation(t.Context(), "synonym only", 10, source)
+		if err != nil || len(result.Hits) != 1 || result.Hits[0].ThreadID != want {
+			t.Fatalf("search on %s: hits=%+v err=%v", source, result.Hits, err)
+		}
+	}
+	setSource(preset.ID, "gateway:preset")
+	setSource(direct.ID, "gateway:direct")
+	check("gateway:preset", preset.ID)
+	check("gateway:direct", direct.ID)
+	setSource(preset.ID, "gateway:direct")
+	old, err := st.ListSearchChunksForModel(embeddingIndexKey("gateway:preset", "shared-embed"))
+	if err != nil || len(old) != 0 {
+		t.Fatalf("old source kept stale passages: %d err=%v", len(old), err)
+	}
+	before := len(embed.sources)
+	if result, err := svc.SearchFromConversation(t.Context(), "synonym only", 10, "gateway:revoked"); err != nil || result.Embedding || len(embed.sources) != before {
+		t.Fatalf("revoked source searched another vector space: result=%+v err=%v", result, err)
+	}
+	if got := strings.Join(embed.sources, ","); got != "gateway:preset,gateway:direct,gateway:preset,gateway:direct,gateway:direct" {
+		t.Fatalf("embedding request sources=%s", got)
+	}
+}
+
 func TestSwitchOnWithoutAModelStaysKeywordOnly(t *testing.T) {
 	cfg, st := testCfg(t, true)
 	cfg.Search.EmbeddingModel = ""

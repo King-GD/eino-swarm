@@ -92,6 +92,12 @@ Unit tests cover device reconnection, fallback errors, cancellation and keeping
 Stop available when settings change during playback. Browser tests use loopback
 services and fake audio devices.
 
+For the auxiliary-source browser fixture, run `npm run build` in `frontend/`
+then `ZWAI_E2E_AUXILIARY_SOURCE=1 npm run e2e` with a dedicated port and output
+directory. The same conversation switches from preset billing refusal to
+direct Gateway playback and quota refusal, then back to the preset. The
+fixture also verifies translation and decisions across the two sources.
+
 `internal/config/speech_test.go` and `internal/speech/service_test.go` cover
 independent switches, private settings, typed model discovery, Gateway role
 resolution, exact multipart/audio bytes, request limits and real HTTP

@@ -52,6 +52,14 @@ apply. All responses are `no-store`.
 | `POST /api/audio/speech` | JSON `{ "text": "…" }`, one bounded prose segment; returns audio bytes or PCM speech SSE with their MIME. Finished answers and the PC selection menu both use this endpoint |
 | `POST /api/audio/models` | JSON `{ "kind": "input" }` or `output`; discovers the configured voice service's models by capability |
 
+For a conversation, send `thread_id` and the captured `provider_id` as query
+parameters on synthesis and transcription. The engine resolves the current
+conversation source from its own state, and stale client choices return `409`.
+Requests without the conversation context use the voice settings. A voice
+provider's `402` is returned as `speech_payment_required`; a `429` keeps its rate
+limit category. `/api/meta.speech_by_source` publishes safe readiness and limits
+by authorized account source, and carries no credential.
+
 With `speech.output.format: pcm`, `/api/audio/speech` flushes audio as it arrives
 instead of buffering the segment. The upstream request uses
 `response_format: "pcm"` and `stream_format: "sse"` for a resolved gateway
@@ -858,7 +866,7 @@ token limit: a discovered per-name value, else the provider fallback, else `0`
 (unknown — the meter then shows a count without a percentage). Offline (`--mock`)
 reports a simulated window so the ring still moves.
 
-### `GET /api/search?q=&limit=`
+### `GET /api/search?q=&limit=&thread_id=`
 
 Ranks conversations for ⌘K. `q` is required; blank returns no hits (not a
 wildcard). `limit` defaults to 20, cap 50. Keyword search is always on (FTS5
@@ -866,6 +874,10 @@ trigram, with LIKE for queries shorter than three runes so two-character CJK
 still hits). `embedding` is true only when an embedding model is configured **and**
 the query vector succeeded; a failed embed falls back to keywords and reports
 `false`.
+
+Optional `thread_id` selects the conversation's Gateway embedding source.
+Keyword search still covers the library. Vectors are matched only within the
+same source and embedding model.
 
 ```json
 {"query": "unique-body", "embedding": false,
@@ -3676,8 +3688,9 @@ the event — a title is metadata, not a chat row — but the Trace tab's Full l
 lists it.
 A later turn does not name the conversation again. A title the user typed
 (`POST /api/threads` or rename) is never overwritten. `swarm.auto_title: false`
-leaves the placeholder. The Gateway title preset or the LOCAL default conversation
-model supplies the name. The conversation’s temporary model selection is independent.
+leaves the placeholder. Gateway conversations use the title model on the
+source of the opening turn. Personal LOCAL conversations use the LOCAL default
+conversation model for naming.
 
 Compact uses the same pin: empty `compact_provider` / `compact_model` follow
 the conversation; Settings → Models has a Compact summary picker.

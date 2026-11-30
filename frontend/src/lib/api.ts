@@ -507,9 +507,10 @@ export const api = {
     )
   },
 
-  search: (q: string, limit?: number) => {
+  search: (q: string, limit?: number, threadId?: string) => {
     const params = new URLSearchParams({ q })
     if (limit && limit > 0) params.set("limit", String(limit))
+    if (threadId) params.set("thread_id", threadId)
     return request<SearchResult>(`/api/search?${params.toString()}`)
   },
 

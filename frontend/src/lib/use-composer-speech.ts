@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
-import { useApp } from "@/store/app"
 import { toastError } from "@/store/toasts"
 import { useT } from "./use-t"
 import { speechFailureMessage } from "./speech-error"
 import { speechRecordingSupported, startSpeechRecording, type SpeechRecording } from "./speech-media"
 import { insertSpeechText } from "./speech-text"
 import { transcribeSpeech } from "./speech-api"
+import { useConversationSpeech } from "./use-conversation-speech"
 
 export type VoiceInputState = "idle" | "opening" | "recording" | "transcribing" | "failed"
 
@@ -14,7 +14,8 @@ export function useComposerSpeech(input: {
   scope?: string; text: string; onText: (text: string) => void; textarea: RefObject<HTMLTextAreaElement | null>; disabled: boolean
 }) {
   const t = useT()
-  const snapshot = useApp((store) => store.meta?.speech)
+  const threadId = input.scope?.startsWith("thread:") ? input.scope.slice("thread:".length) : undefined
+  const { snapshot, conversation, providerId } = useConversationSpeech(threadId)
   const ready = Boolean(snapshot?.input.enabled && snapshot.input.ready && speechRecordingSupported())
   const signature = JSON.stringify(snapshot)
   const [state, setState] = useState<VoiceInputState>("idle")
@@ -36,7 +37,7 @@ export function useComposerSpeech(input: {
     setLevel(0)
   }, [])
 
-  useEffect(() => { cancel(); return cancel }, [input.scope, signature, ready, cancel])
+  useEffect(() => { cancel(); return cancel }, [input.scope, threadId, providerId, signature, ready, cancel])
   useEffect(() => {
     if (state === "idle") return
     const key = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); cancel() } }
@@ -51,7 +52,7 @@ export function useComposerSpeech(input: {
     retryBlob.current = blob
     setState("transcribing")
     try {
-      const spoken = await transcribeSpeech(blob, owner.signal)
+      const spoken = await transcribeSpeech(blob, owner.signal, conversation)
       if (owner.signal.aborted || controller.current !== owner) return
       const next = insertSpeechText(latest.current.text, captured.current.original, captured.current.caret, spoken)
       latest.current.onText(next.text)
@@ -65,7 +66,8 @@ export function useComposerSpeech(input: {
     } catch (error) {
       if (owner.signal.aborted || controller.current !== owner) return
       setState("failed")
-      toastError(error instanceof Error ? error.message : t("speech.failed"), { title: t("speech.input") })
+      const message = speechFailureMessage(error, t)
+      if (message) toastError(message, { title: t("speech.input") })
     }
   }
   const finish = async () => {

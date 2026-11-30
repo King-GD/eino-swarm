@@ -447,6 +447,26 @@ func (p *Pool) AccountEmbedding() (providerID, model string, enabled, configured
 	return ref.ProviderID, ref.Model, ref.Model != "", configured
 }
 
+// ConversationEmbedding resolves indexing and retrieval against the same source.
+func (p *Pool) ConversationEmbedding(sourceID string) (providerID, model string, enabled, configured bool) {
+	ref, configured := p.ConversationRoleSelection("embedding", sourceID, "", "")
+	return ref.ProviderID, ref.Model, ref.Model != "", configured
+}
+
+// HasConversationEmbeddings reports whether any selectable source can index its threads.
+func (p *Pool) HasConversationEmbeddings() bool {
+	if !p.localExecution() {
+		_, _, enabled, _ := p.AccountEmbedding()
+		return enabled
+	}
+	for _, source := range p.effectiveLocalAccountSources() {
+		if _, _, enabled, _ := p.ConversationEmbedding(source.id); enabled {
+			return true
+		}
+	}
+	return false
+}
+
 // DefaultProviderID resolves the conversation binding, the selected and
 // available account source, or the configured personal provider.
 func (p *Pool) DefaultProviderID() string {

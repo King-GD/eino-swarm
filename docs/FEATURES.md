@@ -62,6 +62,8 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-148 Voice input and spoken answers
 
+- PC/Web 和配对手机的会话朗读与听写跟随所选主模型的来源，解析该来源公布的语音模型和参数。第三方预置仍通过其付费确认，网关直供遵守网关限额。`frontend/e2e/auxiliary-model-source.spec.ts` 验证同一会话切换两种来源。
+
 - 手机在输入框内显示录音计时和音量，使用图标取消或确认。识别期间恢复可编辑草稿，状态和重试仍在输入框内。证据：`mobile/src/components/speech-flow.test.tsx`、`mobile/e2e/speech.spec.ts`。
 
 - Without a version-1 gateway audio declaration, the phone account’s automatic Gateway output uses streaming PCM/SSE so playback can begin before the segment finishes. Automatic segments are bounded at 200 characters; explicit PC or personal audio settings keep their chosen format and limits. Evidence: `mobile/src/lib/gateway-speech.test.ts`, `mobile/src/lib/phone-gateway-voice.test.tsx`.
@@ -307,7 +309,7 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-146 Next-step composer suggestions
 
-- PC「设置 → 模型 → 可选 AI 功能」提供每项独立的右侧配置抽屉。自动命名默认开启，使用网关标题模型或 LOCAL 默认对话模型。下一步建议在新安装时默认关闭，启用后可以选择独立模型。验收：`frontend/e2e/settings.spec.ts`、`internal/engine/title_test.go`、`internal/engine/composer_prediction_test.go`。
+- PC「设置 → 模型 → 可选 AI 功能」提供每项独立的右侧配置抽屉。自动命名默认开启，网关会话使用本轮来源的标题模型，个人 LOCAL 会话使用其原有默认对话模型规则。下一步建议在新安装时默认关闭，启用后可以选择独立模型。验收：`frontend/e2e/settings.spec.ts`、`internal/engine/title_test.go`、`internal/engine/composer_prediction_test.go`。
 
 - 目的：一次可见回复结束后，给空的 PC 输入框一条基于当前会话的下一步；使用者：PC 桌面和 Web 用户；入口：空输入框占位符，设置 → 集群 → 建议下一步；输入：最近的人类消息和可见回复；输出：一条不超过 240 字、可直接发送的下一步，或没有建议；前置条件：功能开启（默认开，旧配置缺键仍开），本轮正常结束、最终回复非空、不是安静完成，且会话已经空闲；失败表现：无建议、超时、模型出错、或下一次对话已经开始时不显示占位符；Tab 只填入，回车才发送；手机空输入框上方显示同一条建议，点击或 Tab 填入，关闭只影响当前页面；关联契约：`C-039`、`C-009`、`C-012`；实现证据：`internal/engine/composer_prediction.go`、`internal/engine/composer_prediction_test.go`、`frontend/src/lib/composer-prediction.ts`、`frontend/src/components/app/composer.tsx`、`frontend/e2e/composer-prediction.spec.ts`、`mobile/src/lib/composer-prediction.ts`、`mobile/e2e/composer-prediction.spec.ts`。
 - 建议是 Trace 事件，不是对话消息。下一次模型请求不会把它当成已经发送的人类输入。关闭开关后不再发起这次调用；省略该字段的设置保存保留原值。

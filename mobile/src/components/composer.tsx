@@ -569,7 +569,7 @@ export function Composer({
         ) : null}
         {expanded && !groupActions ? <span className="flex-1" aria-hidden /> : null}
         <div className={groupActions ? "ms-auto flex shrink-0 items-end" : "contents"}>
-          <SpeechCapture disabled={disabled || pending}
+          <SpeechCapture disabled={disabled || pending} providerId={pick.providerId}
             onPhaseChange={setSpeechPhase}
             onStart={() => {
               setAddOpen(false)

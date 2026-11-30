@@ -34,17 +34,18 @@ type metaView struct {
 	// AccountModels is the signed-in server account's model access. It lets
 	// the UI send a new user to sign-in first, and explain why server models
 	// are missing when they are.
-	AccountModels   remote.AccountModelsState `json:"account_models"`
-	ReasoningLevels []string                  `json:"reasoning_levels"`
-	DataDir         string                    `json:"data_dir"`
-	Capabilities    map[string]bool           `json:"capabilities"`
-	Swarm           config.SwarmConfig        `json:"swarm"`
-	Locale          string                    `json:"locale"`
-	ProductMode     string                    `json:"product_mode"`
-	UI              config.UIConfig           `json:"ui"`
-	Clients         []PresenceClient          `json:"clients"`
-	DataGeneration  int64                     `json:"data_generation"`
-	Speech          speech.SnapshotView       `json:"speech"`
+	AccountModels   remote.AccountModelsState      `json:"account_models"`
+	ReasoningLevels []string                       `json:"reasoning_levels"`
+	DataDir         string                         `json:"data_dir"`
+	Capabilities    map[string]bool                `json:"capabilities"`
+	Swarm           config.SwarmConfig             `json:"swarm"`
+	Locale          string                         `json:"locale"`
+	ProductMode     string                         `json:"product_mode"`
+	UI              config.UIConfig                `json:"ui"`
+	Clients         []PresenceClient               `json:"clients"`
+	DataGeneration  int64                          `json:"data_generation"`
+	Speech          speech.SnapshotView            `json:"speech"`
+	SpeechBySource  map[string]speech.SnapshotView `json:"speech_by_source,omitempty"`
 }
 
 func (s *Server) getMeta(c *gin.Context) {
@@ -58,6 +59,7 @@ func (s *Server) getMeta(c *gin.Context) {
 	pool := s.engine.Providers()
 	account := s.remote.AccountModels()
 	clients := s.Clients()
+	voice := s.speechService()
 	if clients == nil {
 		clients = []PresenceClient{}
 	}
@@ -89,7 +91,8 @@ func (s *Server) getMeta(c *gin.Context) {
 		UI:             cfg.UI,
 		Clients:        clients,
 		DataGeneration: generation,
-		Speech:         s.speechService().Snapshot(),
+		Speech:         voice.Snapshot(),
+		SpeechBySource: voice.AccountSnapshots(),
 	})
 }
 

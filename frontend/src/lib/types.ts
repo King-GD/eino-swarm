@@ -542,6 +542,7 @@ export interface PresenceClient {
 export interface Meta {
 	model_policy?: ModelPolicy
   speech?: SpeechSnapshot
+  speech_by_source?: Record<string, SpeechSnapshot>
   startup?: "restoring" | "ready"
   restore?: { completed: number; total: number; failed?: number }
   version: string

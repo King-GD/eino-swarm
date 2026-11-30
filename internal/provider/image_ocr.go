@@ -16,7 +16,7 @@ func (p *Pool) ImageOCRModel(ctx context.Context, conversationProviderID string)
 		return nil, err
 	}
 	defer release()
-	ref, configured := p.RoleSelection(imageOCRRole, conversationProviderID, "")
+	ref, configured := p.ConversationRoleSelection(imageOCRRole, conversationProviderID, conversationProviderID, "")
 	if !configured || ref.ProviderID == "" || ref.Model == "" || !p.FeatureAvailable(ref.ProviderID, imageOCRRole) {
 		return nil, ErrModelPolicy
 	}

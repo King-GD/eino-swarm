@@ -600,6 +600,10 @@ PC, and old phone snapshots retain their legacy route.
 The pool resolves Gateway `transcription`/`speech` roles separately from the
 conversation profile alias; local voice selects its own provider/custom model.
 PC renderers use same-origin `/api/audio/*`, keeping credentials in Go.
+Conversation voice captures the selected source for the action. The PC passes
+the conversation and expected source on each segment. A changed selection
+refuses the stale segment. The phone uses its own credential and resolves both
+the role and the endpoint on the same source. Settings previews remain separate.
 The PC and phone render editable parameters from the selected model's authorized
 audio declaration. Fixed values and gateway caps still govern requests. PC
 capture format, timeouts and client limits sit under collapsed Advanced settings.
@@ -696,6 +700,16 @@ data and do not become new model choices. Revocation, logout and credential
 replacement still stop subsequent calls on the old client. Legacy
 profile/role bootstrap responses imply managed unless the server explicitly grants
 configuration. `models.account_presentation` cannot unlock it.
+
+An auxiliary operation in a Gateway conversation resolves its role on that
+conversation's selected source. This covers speech and recognition, naming,
+compaction, translation, OCR, decisions, image generation and conversational
+embeddings. A binding from another source cannot replace that role. Preset
+requests retain third-party billing; requests to the independent Gateway source
+use its own permissions and quota. Search indexes account vectors by both
+source and model so identically named endpoints do not share vectors. Search
+opened from a conversation queries that source's vector space; keyword ranking
+still covers the library.
 
 Explicit functional bindings live under `models.bindings[scope]`. Gateway scopes
 hash origin, source and owner, independently of credential renewal. Missing entries
@@ -2236,8 +2250,8 @@ the turn, and tool results report the live write outcome. Regression coverage:
    gate; standalone conversations share the library gate and
    `POST /api/library/tidy-skills`. `Shutdown` waits for in-flight reviews.
 9. **Title** (untitled conversations and untitled waits, `swarm.auto_title`): a goroutine asks the
-   Gateway title model or LOCAL default conversation model for a short sidebar name from the opening
-   message, or a short inbox label from a wait's prompt. The first message /
+   title model on the conversation's Gateway source, or the LOCAL default
+   model for personal conversations, for a short sidebar name or inbox label. The first message /
    truncated prompt stays as a placeholder until it lands. Waiting for
    the first finish used to rename the sidebar after a long first turn. A user
    rename (or a schedule title PATCH) in between wins. The

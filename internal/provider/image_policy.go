@@ -71,11 +71,13 @@ func (p *Pool) imageTarget(conversationProviderID string) (*AccountSource, strin
 	}
 
 	if ref, ok := p.cfg.ModelsSnapshot().Bindings[scope][imageRole]; ok {
-		target := p.accountForExecution(ref.ProviderID)
-		if target.imageConfigurable() {
-			return readyImageTarget(target, ref.Model)
+		if !strings.HasPrefix(conversationProviderID, config.AccountSourcePrefix) || ref.ProviderID == conversationProviderID {
+			target := p.accountForExecution(ref.ProviderID)
+			if target.imageConfigurable() {
+				return readyImageTarget(target, ref.Model)
+			}
+			return nil, ""
 		}
-		return nil, ""
 	}
 	if strings.TrimSpace(conversationProviderID) == "" {
 		conversationProviderID = p.DefaultProviderID()
