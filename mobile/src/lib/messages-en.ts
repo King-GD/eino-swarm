@@ -270,7 +270,7 @@ export const en = {
   "thread.gatewayToolAnalyzing": "Analyzing request",
   "thread.gatewayToolUsingTools": "Using tools",
   "thread.gatewayToolReviewingResults": "Reviewing results",
-  "thread.gatewayToolRunning": "In progress: {name}",
+  "thread.gatewayToolRunning": "In progress",
   "thread.gatewayToolCompleted": "Completed",
   "thread.gatewayToolFailed": "Failed",
   "thread.gatewayToolCancelled": "Cancelled",

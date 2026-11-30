@@ -13,7 +13,7 @@ export function gatewayToolStage(stage: unknown): string {
 }
 
 export function gatewayToolObserver(emit: (tool: CloudToolEvent) => void): (data: string) => void {
-  const calls = new Map<string, CloudToolEvent | null>()
+  const calls = new Map<string, { activity: CloudToolEvent; description: string } | null>()
   let requestID = ""
   return (data) => {
     if (data.length > 16 << 10) return
@@ -22,22 +22,24 @@ export function gatewayToolObserver(emit: (tool: CloudToolEvent) => void): (data
     if (event?.type !== "aigateway.tool" || event.version !== "2" ||
         !identity(event.request_id) || (requestID && event.request_id !== requestID) ||
         !identity(event.call_id) || !identity(event.tool_name)) return
-    const call = calls.get(event.call_id)
+    const previous = calls.get(event.call_id)
     if (event.kind === "lifecycle" && event.status === "started") {
       if (calls.has(event.call_id) || calls.size >= 4096) return
       requestID = event.request_id
+      const description = publicLabel(event.description)
       const started: CloudToolEvent = {
         id: JSON.stringify([requestID, event.call_id]), callId: event.call_id, name: event.tool_name, status: "running",
-        args: "", text: publicLabel(event.description), gatewayActivity: true,
+        args: "", text: description, gatewayActivity: true,
       }
-      calls.set(event.call_id, started)
+      calls.set(event.call_id, { activity: started, description })
       emit(started)
       return
     }
-    if (!call || event.tool_name !== call.name) return
+    if (!previous || event.tool_name !== previous.activity.name) return
+    const { activity: call, description } = previous
     if (event.kind === "lifecycle" && ["failed", "cancelled", "completed"].includes(event.status)) {
       calls.set(event.call_id, null)
-      emit({ ...call, status: event.status, text: call.args ? call.text : "" })
+      emit({ ...call, status: event.status, text: call.args ? call.text : description })
       return
     }
     if (event.kind !== "data" || event.status !== "running") return
@@ -46,13 +48,13 @@ export function gatewayToolObserver(emit: (tool: CloudToolEvent) => void): (data
       const args = JSON.stringify(event.data)
       if (args.length > 8 << 10) return
       const message = publicLabel(event.message)
-      update = { ...call, args, text: message || call.text }
+      update = { ...call, args, text: message }
     } else if (event.schema === "agent_progress.v2") {
       const text = gatewayToolStage(event.data?.stage)
       if (!text) return
       update = { ...call, text }
     } else return
-    calls.set(event.call_id, update)
+    calls.set(event.call_id, { activity: update, description })
     emit(update)
   }
 }

@@ -180,7 +180,9 @@ function applyEventForAgent(blocks: CompactBlock[], ev: RemoteEvent): CompactBlo
       const index = next.findIndex((block) => block.gatewayActivity && block.turnId === ev.turn_id && block.callId === callId)
       const row: CompactBlock = {
         id: index >= 0 ? next[index].id : blockId(ev), kind: "tool", gatewayActivity: true, callId, turnId: ev.turn_id,
-        toolName: event.tool_name, text: gatewayToolStage(event.stage) || event.message || event.description || "",
+        toolName: event.tool_name, text: gatewayToolStage(event.stage) ||
+          (typeof event.message === "string" && event.message) ||
+          (typeof event.arguments !== "string" && typeof event.description === "string" ? event.description : ""),
         args: typeof event.arguments === "string" ? event.arguments : undefined,
         pending: event.status === "started" || event.status === "running", failed: event.status === "failed", cancelled: event.status === "cancelled",
       }

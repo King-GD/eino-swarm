@@ -27,7 +27,7 @@ export function cloudToolSummary(tool: Record<string, unknown>, locale: Locale =
         using_tools: "notice.gatewayToolUsingTools",
         reviewing_results: "notice.gatewayToolReviewingResults",
       } as const
-      const name = typeof tool.message === "string" && tool.message ? tool.message : tool.tool_name
+      const name = tool.tool_name
       if (status === "running" && (stage === "analyzing" || stage === "using_tools" || stage === "reviewing_results")) {
         return t(locale, stages[stage], { name })
       }

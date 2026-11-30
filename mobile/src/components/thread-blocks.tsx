@@ -35,6 +35,7 @@ import type { HistoryWork } from "@/lib/rpc"
 import { LazyHistoryWork } from "@/components/lazy-history-work"
 import { gatewayImageCode } from "@/lib/paired-image-generation"
 import { MarqueeText } from "../../../frontend/src/components/app/marquee"
+import { cloudToolArguments } from "../../../frontend/src/lib/cloud-tool-arguments"
 import { isModelRequestBlocked, visibleModelRequestNotices } from "../../../frontend/src/lib/model-request-blocked"
 
 export function renderBlock(b: CompactBlock, imageOwner?: TranscriptImageOwner, providerId?: string, thoughtPreview?: string) {
@@ -143,12 +144,12 @@ function ToolChip({ block }: { block: CompactBlock }) {
   const body = packedBody(block)
   if (block.gatewayActivity) {
     const status = block.cancelled ? t("thread.gatewayToolCancelled") : block.failed ? t("thread.gatewayToolFailed") :
-      block.pending ? "" : t("thread.gatewayToolCompleted")
-    const summary = block.args && block.pending && block.text ? t("thread.gatewayToolRunning", { name: block.text }) : block.text
+      block.pending ? t("thread.gatewayToolRunning") : t("thread.gatewayToolCompleted")
+    const detail = block.text || cloudToolArguments(block.args)
     return (
       <div role="status" className="min-w-0 break-words text-xs text-muted-foreground">
-        <span>{[name, summary, status].filter(Boolean).join(" · ")}</span>
-        {block.args ? <pre className="whitespace-pre-wrap break-all">{block.args}</pre> : null}
+        <span>{name} · {status}</span>
+        {detail ? <span className="block break-words">{detail}</span> : null}
       </div>
     )
   }

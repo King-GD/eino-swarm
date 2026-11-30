@@ -46,6 +46,7 @@ describe("DirectChatScreen", () => {
     const paused = new Promise<void>((resolve) => { finish = resolve })
     harness(async (input) => {
       input.onTool?.({ id: "lookup", name: "Organization lookup", status: "running", gatewayActivity: true, args: '{"organization":"Sample Industries"}', text: "Look up Sample Industries" })
+      input.onTool?.({ id: "lookup-fallback", name: "Secondary lookup", status: "running", gatewayActivity: true, args: '{"limit":20,"company":"Sample Industries","region":"Sample Region"}', text: "" })
       input.onTool?.({ id: "review", name: "Account review", status: "running", gatewayActivity: true, args: "", text: "Analyzing request" })
       await paused
       input.onTool?.({ id: "review", name: "Account review", status: "completed", gatewayActivity: true, args: "", text: "" })
@@ -54,9 +55,14 @@ describe("DirectChatScreen", () => {
     try {
       fireEvent.change(screen.getByLabelText("Message"), { target: { value: "Use the tools" } })
       fireEvent.click(screen.getByRole("button", { name: "Send" }))
-      expect(await screen.findByText(/Organization lookup.*Look up Sample Industries/)).toBeVisible()
-      expect(screen.getByText('{"organization":"Sample Industries"}')).toBeVisible()
-      expect(screen.getByText(/Account review.*Analyzing request/)).toBeVisible()
+      expect(await screen.findByText("Organization lookup · In progress")).toBeVisible()
+      expect(screen.getByText("Look up Sample Industries")).toBeVisible()
+      expect(screen.queryByText('{"organization":"Sample Industries"}')).toBeNull()
+      expect(screen.getByText("Secondary lookup · In progress")).toBeVisible()
+      expect(screen.getByText("company: Sample Industries · region: Sample Region")).toBeVisible()
+      expect(screen.queryByText(/limit.*20/)).toBeNull()
+      expect(screen.getByText("Account review · In progress")).toBeVisible()
+      expect(screen.getByText("Analyzing request")).toBeVisible()
     } finally {
       await act(async () => { finish() })
     }

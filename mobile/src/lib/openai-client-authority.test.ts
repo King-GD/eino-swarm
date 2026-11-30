@@ -29,7 +29,7 @@ describe("Gateway model authority independently of Web tools", () => {
     const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
       expect(JSON.parse(String(init?.body)).tool_events).toEqual({ version: "2" })
       return new Response(
-        event("check", "Account review", { kind: "lifecycle", status: "started" }) +
+        event("check", "Account review", { kind: "lifecycle", status: "started", description: "Checking the authorized record" }) +
         event("check", "Account review", data("agent_progress.v2", { data: { stage: "analyzing" } })) +
         event("check", "Account review", data("tool_arguments.v2", { data: { reference: "legacy-only" } })) +
         event("check", "Account review", { kind: "lifecycle", status: "completed" }) +
@@ -47,6 +47,7 @@ describe("Gateway model authority independently of Web tools", () => {
       ["Account review", "running"], ["Account review", "running"], ["Account review", "completed"],
       ["Company lookup", "running"], ["Company lookup", "running"], ["Company lookup", "completed"],
     ])
+    expect(onTool.mock.calls[2][0]).toMatchObject({ args: "", text: "Checking the authorized record" })
     expect(onTool.mock.lastCall?.[0]).toMatchObject({ args: '{"organization":"Example Ltd"}', text: "Look up the organization" })
     expect(JSON.stringify(onTool.mock.calls)).not.toContain("legacy-only")
   })

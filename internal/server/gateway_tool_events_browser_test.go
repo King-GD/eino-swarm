@@ -62,20 +62,26 @@ func TestGatewayToolEventsBrowserFixture(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.Header().Set("X-Request-ID", requestID)
-		send := func(callID, name, status string) {
-			fmt.Fprintf(w, "event: aigateway.tool\ndata: {\"type\":\"aigateway.tool\",\"version\":\"2\",\"request_id\":%q,\"call_id\":%q,\"tool_name\":%q,\"kind\":\"lifecycle\",\"status\":%q}\n\n", requestID, callID, name, status)
+		send := func(callID, name, status, description string) {
+			fmt.Fprintf(w, "event: aigateway.tool\ndata: {\"type\":\"aigateway.tool\",\"version\":\"2\",\"request_id\":%q,\"call_id\":%q,\"tool_name\":%q,\"kind\":\"lifecycle\",\"status\":%q,\"description\":%q}\n\n", requestID, callID, name, status, description)
 		}
-		send("icp", "mcp_icp_query", "started")
-		send("company", "mcp_company_info", "started")
-		fmt.Fprintf(w, "event: aigateway.tool\ndata: {\"type\":\"aigateway.tool\",\"version\":\"2\",\"request_id\":%q,\"call_id\":\"company\",\"tool_name\":\"mcp_company_info\",\"kind\":\"data\",\"status\":\"running\",\"schema\":\"tool_arguments.v2\",\"default_display\":true,\"message\":\"Look up Sample Industries\",\"data\":{\"organization\":\"Sample Industries\",\"limit\":9007199254740993}}\n\n", requestID)
-		send("company", "mcp_company_info", "completed")
+		send("icp", "mcp_icp_query", "started", "")
+		send("company", "mcp_company_search", "started", "")
+		send("review", "Record review", "started", "Checking the authorized record")
+		fmt.Fprintf(w, `event: aigateway.tool
+data: {"type":"aigateway.tool","version":"2","request_id":%q,"call_id":"icp","tool_name":"mcp_icp_query","kind":"data","status":"running","schema":"tool_arguments.v2","default_display":true,"data":{"company":"Sample Industries","limit":20,"region":"Sample Region"}}
+
+`, requestID)
+		fmt.Fprintf(w, "event: aigateway.tool\ndata: {\"type\":\"aigateway.tool\",\"version\":\"2\",\"request_id\":%q,\"call_id\":\"company\",\"tool_name\":\"mcp_company_search\",\"kind\":\"data\",\"status\":\"running\",\"schema\":\"tool_arguments.v2\",\"default_display\":true,\"message\":\"Look up Sample Industries\",\"data\":{\"organization\":\"Sample Industries\",\"limit\":9007199254740993}}\n\n", requestID)
+		send("company", "mcp_company_search", "completed", "")
+		send("review", "Record review", "completed", "")
 		w.(http.Flusher).Flush()
 		select {
 		case <-release:
 		case <-r.Context().Done():
 			return
 		}
-		send("icp", "mcp_icp_query", "failed")
+		send("icp", "mcp_icp_query", "failed", "")
 		fmt.Fprint(w, "event: response.incomplete\ndata: {\"type\":\"response.incomplete\",\"response\":{\"status\":\"incomplete\"}}\n\n")
 	}))
 	t.Cleanup(gateway.Close)

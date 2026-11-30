@@ -28,13 +28,13 @@ describe("provider-executed tool events", () => {
       { ...event, seq: 2, text: JSON.stringify({ ...receipt, ...argumentsUpdate, status: "running" }) },
     ])
     const [active] = state.agents[MANAGER_ID].blocks
-    expect(cloudToolSummary(active.cloudTool!, "zh")).toBe("ICP 备案查询 · 已开始")
-    expect(cloudToolSummary({ ...active.cloudTool, stage: "using_tools" }, "zh")).toBe("ICP 备案查询 · 正在使用工具")
+    expect(cloudToolSummary(active.cloudTool!, "zh")).toBe("mcp_icp_query · 已开始")
+    expect(cloudToolSummary({ ...active.cloudTool, stage: "using_tools" }, "zh")).toBe("mcp_icp_query · 正在使用工具")
     const [failure] = reduceEvent(state, {
       ...event, seq: 3, text: JSON.stringify({ ...receipt, ...argumentsUpdate, status: "failed" }),
     }).agents[MANAGER_ID].blocks
     expect(failure.id).toBe(active.id)
-    expect(cloudToolSummary(failure.cloudTool!, "zh")).toBe("ICP 备案查询 · 失败")
+    expect(cloudToolSummary(failure.cloudTool!, "zh")).toBe("mcp_icp_query · 失败")
   })
 
   it("retains quiet scheduled cloud receipts for Trace, including late receipts", () => {

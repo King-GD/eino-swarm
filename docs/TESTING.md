@@ -9583,6 +9583,11 @@ Responses stream. It expects two named starts and one success before releasing
 the deadline failure. It checks the remaining tool failure, the parent model
 terminal and single-call accounting. The desktop web regression checks the
 visible lifecycle while the request is held and after the transcript reloads.
+It verifies tool names and aliases as titles, one approved template or up to two
+core parameters in the detail line, and the fixed description of an alias-only
+tool. Phone component tests exercise the same display. The signed-in phone
+browser path is covered by the gateway tool cards case in
+`mobile/e2e/phone-account-mode.spec.ts`.
 Run it from `frontend` with separate assets and a free loopback port.
 
 ```bash

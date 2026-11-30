@@ -7,11 +7,12 @@ const origin = "https://gateway.invalid"
 const user = { id: "owner", username: "Test user", avatar_url: "https://images.fofa.info/account.png", approval_status: "approved", enabled: true }
 const device = { id: "phone", expires_at: "2099-01-01T00:00:00Z" }
 const token = "agm_" + "a".repeat(64)
-function conversationCapabilities(endpoint: "chat_completions" | "responses" = "chat_completions") {
+function conversationCapabilities(endpoint: "chat_completions" | "responses" = "chat_completions", toolEvents = false) {
   const grants = fixtureCapabilities()
   for (const source of Object.values(grants.sources)) {
     if (!source) continue
     source.capabilities.conversation!.endpoints = [endpoint]
+    if (toolEvents) source.capabilities.conversation!.tool_events_version = "2"
     delete source.capabilities.speech
     delete source.capabilities.transcription
   }
@@ -118,7 +119,7 @@ test("Account waits for its selected PC engine and restores the unchanged draft 
 })
 
 // A hidden catalog is a valid third-party configuration, independent of mode.
-async function hiddenGateway(page: Page, bindMockPC = false, endpoint?: "responses") {
+async function hiddenGateway(page: Page, bindMockPC = false, endpoint?: "responses", toolEvents = false) {
   await page.route(user.avatar_url, route => route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36"/>' }))
   await page.addInitScript(({ origin, user, device, token, bindMockPC }) => {
     localStorage.setItem("zwai.phone.gateway.origin", origin)
@@ -136,7 +137,7 @@ async function hiddenGateway(page: Page, bindMockPC = false, endpoint?: "respons
   await page.route(origin + "/**", async route => {
     const path = new URL(route.request().url()).pathname
     if (path.startsWith("/v1/")) modelRequests++
-    const data = path === "/client/api/v1/capabilities" ? conversationCapabilities(endpoint) : path.endsWith("/auth/me") ? { user, device }
+    const data = path === "/client/api/v1/capabilities" ? conversationCapabilities(endpoint, toolEvents) : path.endsWith("/auth/me") ? { user, device }
       : path.endsWith("/bootstrap") ? { user, device, capabilities_url: origin + "/client/api/v1/capabilities", models: { source_id: "gateway:owner", source_kind: "gateway", label: "Managed", execution: "phone", api_base_url: origin + "/v1", catalog_url: origin + "/v1/models", api_access_enabled: true, configurable: false, defaults: { conversation: "conversation" } }, pairlink: { enabled: false, hub_url: origin, redeem_url: origin + "/pairlink/v1/pairings/redeem", info_url: origin + "/pairlink/v1/info", websocket_url: origin.replace("https:", "wss:") + "/pairlink/v1/ws" }, heartbeat_interval: 30, presence_ttl: 90 } : []
     await route.fulfill({ json: { data } })
   })
@@ -228,6 +229,49 @@ test("Account direct chat animates live reasoning in a single collapsed row", as
   } finally {
     await fixture.cleanup()
   }
+})
+
+test("Account gateway tool cards show concise approved parameters beside an alias-only call", async ({ page }, info) => {
+  await hiddenGateway(page, false, "responses", true)
+  await page.route(origin + "/v1/models", route => route.fulfill({ json: { data: [
+    { id: "conversation", model_type: "chat" },
+  ] } }))
+  await page.route(origin + "/v1/responses", async (route) => {
+    expect(route.request().postDataJSON().tool_events).toEqual({ version: "2" })
+    const activity = (call_id: string, tool_name: string, body: object) => ({
+      type: "aigateway.tool", version: "2", request_id: "mobile-tool-fixture", call_id, tool_name, ...body,
+    })
+    const lifecycle = (status: string) => ({ kind: "lifecycle", status })
+    const events = [
+      activity("lookup", "备案查询", lifecycle("started")),
+      activity("review", "记录核验", { ...lifecycle("started"), description: "核验已授权资料" }),
+      activity("lookup", "备案查询", {
+        kind: "data", status: "running", schema: "tool_arguments.v2", default_display: true,
+        data: { company: "示例公司", limit: 20, region: "示例地区" },
+      }),
+      activity("lookup", "备案查询", lifecycle("completed")),
+      activity("review", "记录核验", lifecycle("completed")),
+      { type: "response.output_text.delta", delta: "查询完成" },
+      { type: "response.completed", response: { id: "reply-tool-fixture", status: "completed", output: [] } },
+    ]
+    await route.fulfill({ contentType: "text/event-stream", body: events.map((event) =>
+      `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join("") })
+  })
+  await page.goto("/")
+  await page.getByRole("tab", { name: "对话", exact: true }).click()
+  const input = page.getByRole("textbox", { name: "消息", exact: true })
+  await expect(input).toBeEnabled()
+  await input.fill("查找记录")
+  await page.getByRole("button", { name: "发送", exact: true }).click()
+  const transcript = page.getByTestId("transcript")
+  const lookup = transcript.getByRole("status").filter({ hasText: "备案查询 · 已完成" })
+  const review = transcript.getByRole("status").filter({ hasText: "记录核验 · 已完成" })
+  await expect(lookup.getByText("company: 示例公司 · region: 示例地区", { exact: true })).toBeVisible()
+  await expect(lookup).not.toContainText(/limit|\{/)
+  await expect(review).toContainText("核验已授权资料")
+  await expect(review).not.toContainText(/company|\{/)
+  await expect(transcript.getByText("查询完成", { exact: true })).toBeVisible()
+  await page.screenshot({ path: info.outputPath("cloud-tool-cards.png"), animations: "disabled" })
 })
 
 test("Account Responses sends the previous reply after reopening a direct conversation", async ({ page }) => {
