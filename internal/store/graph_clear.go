@@ -13,11 +13,21 @@ import (
 // refetches the empty one. An owner that has never had a graph is left
 // untouched. A later clear still advances the revision.
 func (s *Store) ClearGraph(ctx context.Context, caller GraphCaller) error {
+	return s.clearGraphForCaller(ctx, caller, "")
+}
+
+// ClearGraphForReplay records the local replay's clear in the same
+// transaction. Recovery of that turn can continue after its last write.
+func (s *Store) ClearGraphForReplay(ctx context.Context, caller GraphCaller) error {
+	return s.clearGraphForCaller(ctx, caller, "graph-local-clear:"+caller.TurnID)
+}
+
+func (s *Store) clearGraphForCaller(ctx context.Context, caller GraphCaller, receiptKey string) error {
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := graphOwnerCheck(tx, caller); err != nil {
 			return err
 		}
-		return clearGraph(tx, caller.ThreadID, caller.ThreadID)
+		return clearGraph(tx, caller.ThreadID, receiptKey)
 	})
 	if err != nil {
 		return fmt.Errorf("store: clear graph: %w", err)
@@ -25,7 +35,15 @@ func (s *Store) ClearGraph(ctx context.Context, caller GraphCaller) error {
 	return nil
 }
 
-func clearGraph(tx *gorm.DB, ownerID, threadID string) error {
+func clearGraph(tx *gorm.DB, ownerID, receiptKey string) error {
+	var receipt *string
+	if receiptKey != "" {
+		var applied int64
+		if err := tx.Model(&GraphRevision{}).Where("owner_id = ? AND request_key = ?", ownerID, receiptKey).Count(&applied).Error; err != nil || applied > 0 {
+			return err
+		}
+		receipt = &receiptKey
+	}
 	var subjects, todos int64
 	if err := tx.Model(&GraphSubject{}).Where("owner_id = ?", ownerID).Count(&subjects).Error; err != nil {
 		return err
@@ -37,7 +55,7 @@ func clearGraph(tx *gorm.DB, ownerID, threadID string) error {
 	if err != nil {
 		return err
 	}
-	if subjects == 0 && todos == 0 && rev == 0 {
+	if subjects == 0 && todos == 0 && rev == 0 && receipt == nil {
 		return nil
 	}
 	for _, table := range []any{&GraphLink{}, &GraphTodo{}, &GraphSubjectKey{}, &GraphSubject{}, &GraphRevision{}} {
@@ -46,6 +64,6 @@ func clearGraph(tx *gorm.DB, ownerID, threadID string) error {
 		}
 	}
 	return tx.Create(&GraphRevision{
-		OwnerID: ownerID, Revision: rev + 1, Payload: "{}", ThreadID: threadID, CreatedAt: time.Now().UTC(),
+		OwnerID: ownerID, Revision: rev + 1, RequestKey: receipt, Payload: "{}", ThreadID: ownerID, CreatedAt: time.Now().UTC(),
 	}).Error
 }

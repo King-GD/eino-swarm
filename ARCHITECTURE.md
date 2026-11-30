@@ -2682,6 +2682,16 @@ also the replay receipt for that call id. A refusal the model can repair
 (invalid request, version conflict, ambiguous match) returns as a tool result
 and writes nothing; a storage error fails the call.
 
+History replay queries completed-turn receipts in bounded pages and commits
+local projections through the same writer. Each transaction binds the source
+event to its revision, so a retry reads only the unapplied receipts. Semantic
+enrichment is explicitly invoked. The conversation model receives saved
+answer excerpts in their original order, up to four per request, and returns
+source-specific proposals in a JSON object. The host owns the graph writes
+and cites the original events. The engine can split invalid or truncated
+batches into smaller requests and can retry an excerpt on graph validation
+failure. Trace records the retry cause and source sequences.
+
 Read path: `read_graph` serves the model by page or by subject id. Credential
 attributes (`secret` in the catalog) reach only that by-id read; the digest,
 HTTP, phone, logs and Trace carry the attribute name, never its value, and

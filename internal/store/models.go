@@ -207,8 +207,10 @@ type Turn struct {
 	// GraphReplay walks completed rounds into the graph. Recovery runs that
 	// walk again instead of treating the caption as a new investigation.
 	GraphReplay bool `gorm:"not null;default:false" json:"graph_replay,omitempty"`
-	// GraphClear drops the working graph before that walk. Recovery clears
-	// again, then walks, so a partial picture is not left in place.
+	// Empty on historical replay turns, which retain their original model path.
+	GraphReplayMode string `gorm:"size:16;not null;default:''" json:"graph_replay_mode,omitempty"`
+	// GraphClear drops the working graph before the walk. Local replay records
+	// the clear once so recovery retains the batches already applied.
 	GraphClear bool `gorm:"not null;default:false" json:"graph_clear,omitempty"`
 	// ImageCommand belongs to an explicit /image turn and never resumes as a chat-model turn.
 	ImageCommand bool `gorm:"not null;default:false" json:"image_command,omitempty"`

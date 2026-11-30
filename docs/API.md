@@ -1923,20 +1923,37 @@ still identifies the original event. Every row also carries who wrote it (`threa
 subjects and to-dos. Attributes the catalog marks `secret` are left out of
 `attrs`; their names are listed in the subject's `credentials` (omitted when there are none).
 
-`POST /api/threads/:id/graph/extract` starts one turn that walks that
-conversation's completed rounds in order. Each round is the stored request and
-response; the model may only record what that round already established, and
-the original work is not run again. `clear=1` deletes that conversation's
-task graph before the walk and only after admission. The desktop sends the
+`POST /api/threads/:id/graph/extract` starts a local replay turn
+(`graph_replay_mode: "local"`). It adds supported, paired tool results from
+completed source turns in order, cites the original event, and skips receipts
+already applied to this task. It requires no model, network lookup or filesystem
+access to the cited files. `clear=1` explicitly deletes the task graph and its
+prior receipts before replay, after admission. The desktop sends the
 confirmed `owner_id` with `clear=1`. A different owner returns `409`
 `graph_conflict`. A busy conversation returns `409`
 `busy`, even if it is waiting for a human answer. A planning conversation
 returns `400` `graph_invalid` because its graph is read-only. A refusal preserves the
-graph. The clear commits a
-newer revision with no subjects, so a client holding the previous picture
-refetches the empty one. Without `clear`, the route writes no graph rows
-itself. The reply is `202` with the new `turn`. Work records switched off is
+graph. The clear commits a newer empty revision once for that replay turn.
+Committed batches are visible as the replay proceeds. The reply is `202` with
+the new `turn`. Work records switched off is
 `409` `graph_disabled`. An unknown conversation is `404`.
+
+`POST /api/threads/:id/graph/enrich` starts an additive semantic turn
+(`graph_replay_mode: "semantic"`) under the same admission rules. It uses the
+conversation's selected model and sends up to four saved answer excerpts
+directly to generation in their original turn order. Generation returns
+source-specific proposals in a JSON object. Invalid, truncated, or timed-out
+responses can split a batch. The host validates the response's source
+identifiers before writing proposals from that request. A proposal refused
+by graph validation can retry once for its excerpt. Proposals cite original
+answer events, create leads and open to-dos, and use the same revision
+delivery. A failed excerpt can leave an error turn with other revisions
+already committed. Trace counts generation requests, including retries.
+Repeating the request reads only completed answer excerpts that still lack
+a semantic graph write receipt.
+The route returns `202` with the new `turn`. Its Trace can include
+`graph_enrichment_retry` events whose `text` is a JSON object with `action`,
+`reason`, `source_seqs` and `max_output_tokens`.
 
 `POST /api/threads/:id/graph/merge` takes `{"project_id":"pj_…"}` and
 atomically merges the task's committed graph into that project. It returns

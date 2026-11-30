@@ -137,9 +137,13 @@ describe("the work-record panel", () => {
     expect(onExtract).toHaveBeenCalledWith("th", false)
     rerender(<GraphPanel threadId="th" running onExtract={onExtract} />)
     expect(screen.getByRole("button", { name: "Replay into the graph" })).toBeDisabled()
-    expect(screen.getByText("Replaying this conversation round by round. The graph changes when a round is recorded.")).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Enrich from text" })).toBeDisabled()
+    expect(screen.queryByText("Adding supported tool results from completed rounds…")).toBeNull()
+    rerender(<GraphPanel threadId="th" running replayMode="local" onExtract={onExtract} />)
+    expect(screen.getByText("Adding supported tool results from completed rounds…")).toBeTruthy()
     rerender(<GraphPanel projectId="pj" onExtract={onExtract} />)
     expect(screen.queryByRole("button", { name: "Replay into the graph" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Enrich from text" })).toBeNull()
   })
 
   it("opens the task graph, merges only into its assigned project, and switches scope explicitly", async () => {

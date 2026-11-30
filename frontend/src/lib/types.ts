@@ -431,6 +431,7 @@ export interface Turn {
   schedule_continue?: boolean
   schedule_run_id?: string
   retry_turn_id?: string
+  graph_replay_mode?: "local" | "semantic"
 }
 
 export type FileScope = "task" | "project"

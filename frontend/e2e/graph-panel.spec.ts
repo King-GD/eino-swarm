@@ -59,6 +59,49 @@ async function serveGraph(page: Page, thread: string) {
 
 const scene = (stage: Locator) => stage.evaluate((el) => (el as Stage).__graphScene?.() ?? [])
 
+test("local replay paints linked work from stored tool results and semantic enrichment is explicit", async ({ page, request }) => {
+  const created = await request.post("/api/threads", { data: { title: "Local graph replay flow" } })
+  await expect(created).toBeOK()
+  const { thread } = await created.json()
+  const threadPath = `/api/threads/${thread.id}`
+  const sent = await request.post(`${threadPath}/turns`, { data: { text: "Gather and write a short report." } })
+  await expect(sent).toBeOK()
+  const { turn } = await sent.json()
+  await expect.poll(async () => {
+    const response = await request.get(`${threadPath}/turns`)
+    const body = await response.json()
+    return body.turns.find((row: { id: string }) => row.id === turn.id)?.status
+  }).toBe("done")
+
+  await page.goto("/")
+  await page.getByTestId("dest-chats").click()
+  await page.getByTestId("thread-row").filter({ has: page.getByText("Local graph replay flow", { exact: true }) }).getByTestId("row-label").click()
+  await page.getByRole("tab", { name: "Work records", exact: true }).click()
+  const panel = page.getByTestId("graph-panel")
+  const local = page.getByRole("button", { name: "Replay into the graph", exact: true })
+  const semantic = page.getByRole("button", { name: "Enrich from text", exact: true })
+  await expect(local).toBeEnabled()
+  const requests: string[] = []
+  page.on("request", (req) => {
+    const pathname = new URL(req.url()).pathname
+    if (req.method() === "POST" && pathname.startsWith(`${threadPath}/graph/`)) requests.push(pathname)
+  })
+  const started = performance.now()
+  await local.click()
+  const stage = panel.getByTestId("graph-stage")
+  await expect.poll(async () => (await scene(stage)).length, { intervals: [25, 50, 100] }).toBeGreaterThan(1)
+  test.info().annotations.push({ type: "first-canvas-observation", description: `${Math.round(performance.now() - started)}ms` })
+  expect(requests).toEqual([`${threadPath}/graph/extract`])
+  const graph = await (await request.get(`${threadPath}/graph`)).json() as GraphView
+  expect(graph.links.some((link) => link.rel === "in_directory")).toBe(true)
+  expect(graph.subjects.some((subject) => subject.evidence?.length)).toBe(true)
+  await expect(semantic).toBeEnabled()
+  const admitted = page.waitForResponse((res) => new URL(res.url()).pathname === `${threadPath}/graph/enrich` && res.request().method() === "POST")
+  await semantic.click()
+  expect((await admitted).status()).toBe(202)
+  expect(requests).toEqual([`${threadPath}/graph/extract`, `${threadPath}/graph/enrich`])
+})
+
 async function ringOf(stage: Locator, id: string) {
   return (await scene(stage)).find((node) => node.id === id)?.ring
 }

@@ -277,8 +277,14 @@ func TestExtractGraphStartsACatchUpTurnAndRefusesWhenOff(t *testing.T) {
 	turn, _ := got["turn"].(map[string]any)
 	id, _ := turn["id"].(string)
 	stored, err := h.app.Store.GetTurn(id)
-	if err != nil || stored.UserText != engine.GraphExtractText() || !stored.GraphTools || !stored.GraphReplay || stored.GraphClear {
+	if err != nil || stored.UserText != engine.GraphExtractText() || !stored.GraphTools || !stored.GraphReplay || stored.GraphClear || stored.GraphReplayMode != "local" {
 		t.Fatalf("turn=%+v err=%v", stored, err)
+	}
+	h.waitTurnDone(thread)
+	semantic := h.json(http.MethodPost, "/api/threads/"+thread+"/graph/enrich", nil, http.StatusAccepted)
+	enrich, _ := semantic["turn"].(map[string]any)
+	if enrich["graph_replay_mode"] != "semantic" || enrich["graph_clear"] == true {
+		t.Fatalf("semantic action must keep the existing graph: %+v", enrich)
 	}
 	other := h.newThread()
 	cleared := h.json(http.MethodPost, "/api/threads/"+other+"/graph/extract?clear=1", nil, http.StatusAccepted)
@@ -288,6 +294,8 @@ func TestExtractGraphStartsACatchUpTurnAndRefusesWhenOff(t *testing.T) {
 	if err != nil || !stored.GraphReplay || !stored.GraphClear {
 		t.Fatalf("clear turn=%+v err=%v", stored, err)
 	}
+	h.waitTurnDone(other)
+	h.waitTurnDone(thread)
 	if err := h.app.Config.Update(func(c *config.Config) error {
 		c.Swarm.Graph = false
 		return nil
@@ -297,6 +305,10 @@ func TestExtractGraphStartsACatchUpTurnAndRefusesWhenOff(t *testing.T) {
 	refused := h.json(http.MethodPost, "/api/threads/"+thread+"/graph/extract", nil, http.StatusConflict)
 	if refused["code"] != "graph_disabled" {
 		t.Fatalf("switch off: %+v", refused)
+	}
+	refused = h.json(http.MethodPost, "/api/threads/"+thread+"/graph/enrich", nil, http.StatusConflict)
+	if refused["code"] != "graph_disabled" {
+		t.Fatalf("semantic enrichment with switch off: %+v", refused)
 	}
 }
 

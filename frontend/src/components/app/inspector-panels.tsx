@@ -22,7 +22,7 @@ interface InspectorContext {
 
 interface InspectorView {
   visible: boolean
-  latestTurn?: Pick<Turn, "id" | "status">
+  latestTurn?: Pick<Turn, "id" | "status" | "graph_replay_mode">
   openFiles: () => void
   selectAgent: (id: string) => void
 }
@@ -76,6 +76,7 @@ const registrations = [
             threadId={threadId}
             projectId={project?.id}
             running={latestTurn?.status === "running"}
+            replayMode={latestTurn?.graph_replay_mode}
             visible={visible}
           />
         ),

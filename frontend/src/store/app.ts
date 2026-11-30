@@ -165,7 +165,7 @@ export interface AppState extends ScheduleSlice {
   reorderThreads: (ids: string[]) => Promise<void>
   send: (text: string, images?: SendImage[], opts?: DeliveryOptions & { steer?: boolean; command?: "goal" | "plan"; files?: string[]; fromEventSeq?: number; threadId?: string; historyReport?: boolean }) => Promise<boolean>
   /** Starts a turn that records what this conversation has already established. */
-  extractGraph: (threadId: string, clear?: boolean, ownerId?: string) => Promise<boolean>
+  extractGraph: (threadId: string, clear?: boolean, ownerId?: string, semantic?: boolean) => Promise<boolean>
   continueFailed: (turnId: string) => Promise<boolean>
   setGoal: (text: string, threadId?: string) => Promise<boolean>
   setPlan: (text: string, threadId?: string) => Promise<boolean>
@@ -697,17 +697,19 @@ export const useApp = create<AppState>((set, get) => ({
     }
   },
 
-  extractGraph: async (threadId, clear = false, ownerId) => {
+  extractGraph: async (threadId, clear = false, ownerId, semantic = false) => {
     if (!threadId || get().meta?.startup === "restoring") return false
     try {
       set({ error: undefined })
-      const turn = await graphAPI.extract(threadId, clear, ownerId)
+      const turn = await graphAPI.extract(threadId, clear, ownerId, semantic)
       set((s) => {
-        if (s.activeId !== threadId) return { error: undefined }
+        if (s.activeId !== threadId || (!s.status.running &&
+          (s.status.turn_id === turn.id || s.transcript.turns.some((t) => t.id === turn.id && t.status !== "running")))) return {}
         return {
           error: undefined,
           status: withRunningClock(s.status, { turn_id: turn.id }),
           threads: setThreadRunning(s.threads, threadId, true),
+          turns: s.turns.some((item) => item.id === turn.id) ? s.turns : [...s.turns, turn],
         }
       })
       void get().refreshThreads()

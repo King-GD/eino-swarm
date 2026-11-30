@@ -51,6 +51,12 @@ func (rt *runtime) claimRegistry(ctx context.Context, turn *store.Turn, cancel c
 		}
 	}
 	rt.parked = nil
-	rt.occupyLocked(reg, cancel, turn.ID, idle)
+	if turn.GraphReplayMode != "" {
+		// A replay does not start or configure workers. Already running
+		// workers keep their previous model-accounting owner.
+		rt.occupyRuntimeLocked(reg, cancel, turn.ID, idle)
+	} else {
+		rt.occupyLocked(reg, cancel, turn.ID, idle)
+	}
 	return reg, reused, nil
 }

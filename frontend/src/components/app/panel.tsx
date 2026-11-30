@@ -129,6 +129,7 @@ export function RightPanel({
   }, [traceFocus.request, traceFocus.turnId])
   const [width, setWidth] = useState(352)
   const latestTurn = transcript.turns.at(-1) ?? turns.at(-1)
+  const replayMode = turns.find((turn) => turn.id === latestTurn?.id)?.graph_replay_mode
   const running = countRunning(transcript)
   const [rosterSort, setRosterSort] = useState<AgentRosterSort>(defaultAgentRosterSort)
   return (
@@ -191,7 +192,7 @@ export function RightPanel({
             >
               {panel.render({
                 visible: visibleTab === panel.id,
-                latestTurn,
+                latestTurn: latestTurn && { ...latestTurn, graph_replay_mode: replayMode },
                 openFiles: () => onTabChange("files"),
                 selectAgent: (id) => {
                   onSelectAgent(id)

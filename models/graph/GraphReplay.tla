@@ -8,7 +8,7 @@
    graph owner cannot clear another after a project move. *)
 
 CONSTANTS IgnoreSourceRound, AcceptChangedBody, ExtractAnswersAsk,
-          ClearBeforeAdmission, ClearInPlanning, IgnoreConfirmedOwner
+          ClearBeforeAdmission, ClearInPlanning, IgnoreConfirmedOwner, LocalCallsModel
 
 Sources == {"first", "second"}
 Bodies == {"x", "y"}
@@ -16,32 +16,33 @@ NoBody == "none"
 Owners == {"conversation", "project"}
 
 VARIABLES receipts, source, body, prior, outcome, phase, ask, graphPresent,
-          rejected, owner, authorized
+          rejected, owner, authorized, mode, modelCalled
 
 vars == <<receipts, source, body, prior, outcome, phase, ask, graphPresent,
-          rejected, owner, authorized>>
+          rejected, owner, authorized, mode, modelCalled>>
 
 Init ==
     /\ receipts = [s \in Sources |-> NoBody]
     /\ source = "first" /\ body = "x" /\ prior = NoBody /\ outcome = "none"
     /\ phase = "idle" /\ ask = "none" /\ graphPresent = TRUE /\ rejected = FALSE
     /\ owner = "conversation" /\ authorized = FALSE
+    /\ mode = "local" /\ modelCalled = FALSE
 
 Move ==
     /\ phase = "idle" /\ owner = "conversation" /\ owner' = "project"
     /\ UNCHANGED <<receipts, source, body, prior, outcome, phase, ask,
-                  graphPresent, rejected, authorized>>
+                  graphPresent, rejected, authorized, mode, modelCalled>>
 
 WaitForHuman ==
     /\ phase = "idle"
     /\ phase' = "busy" /\ ask' = "pending"
-    /\ UNCHANGED <<receipts, source, body, prior, outcome, graphPresent, rejected, owner, authorized>>
+    /\ UNCHANGED <<receipts, source, body, prior, outcome, graphPresent, rejected, owner, authorized, mode, modelCalled>>
 
 Plan ==
     /\ phase = "idle" /\ phase' = "planning"
-    /\ UNCHANGED <<receipts, source, body, prior, outcome, ask, graphPresent, rejected, owner, authorized>>
+    /\ UNCHANGED <<receipts, source, body, prior, outcome, ask, graphPresent, rejected, owner, authorized, mode, modelCalled>>
 
-Extract(replace, expectedOwner) ==
+Extract(replace, expectedOwner, requestedMode) ==
     /\ CASE phase = "idle" ->
              /\ IF replace /\ expectedOwner # owner /\ ~IgnoreConfirmedOwner
                 THEN /\ rejected' = TRUE /\ UNCHANGED <<phase, graphPresent, authorized>>
@@ -59,6 +60,8 @@ Extract(replace, expectedOwner) ==
              /\ UNCHANGED <<phase, ask, authorized>>
          [] OTHER -> FALSE
     /\ UNCHANGED <<receipts, source, body, prior, outcome, owner>>
+    /\ mode' = IF phase' = "extracting" THEN requestedMode ELSE mode
+    /\ UNCHANGED modelCalled
 
 Attempt(s, b) ==
     LET effective == IF IgnoreSourceRound /\ receipts[s] = NoBody
@@ -71,10 +74,18 @@ Attempt(s, b) ==
             [] effective = b \/ AcceptChangedBody ->
                  /\ UNCHANGED receipts /\ outcome' = "replayed"
             [] OTHER -> /\ UNCHANGED receipts /\ outcome' = "refused"
-       /\ UNCHANGED <<phase, ask, graphPresent, rejected, owner, authorized>>
+       /\ UNCHANGED <<phase, ask, graphPresent, rejected, owner, authorized, mode, modelCalled>>
 
-Next == Move \/ WaitForHuman \/ Plan \/ (\E replace \in BOOLEAN, expected \in Owners : Extract(replace, expected))
-        \/ (\E s \in Sources, b \in Bodies : Attempt(s, b))
+CallModel ==
+    /\ phase = "extracting" /\ (mode = "semantic" \/ LocalCallsModel)
+    /\ modelCalled' = TRUE
+    /\ UNCHANGED <<receipts, source, body, prior, outcome, phase, ask, graphPresent,
+                  rejected, owner, authorized, mode>>
+
+Next == Move \/ WaitForHuman \/ Plan
+        \/ (\E replace \in BOOLEAN, expected \in Owners, requested \in {"local", "semantic"} :
+            Extract(replace, expected, requested))
+        \/ (\E s \in Sources, b \in Bodies : Attempt(s, b)) \/ CallModel
 Spec == Init /\ [][Next]_vars
 
 TypeOK ==
@@ -85,6 +96,10 @@ TypeOK ==
     /\ ask \in {"none", "pending", "consumed-by-extraction"}
     /\ graphPresent \in BOOLEAN /\ rejected \in BOOLEAN
     /\ owner \in Owners /\ authorized \in BOOLEAN
+    /\ mode \in {"local", "semantic"} /\ modelCalled \in BOOLEAN
+
+OnlySemanticCallsModel == modelCalled => mode = "semantic"
+NeverCallsModel == ~modelCalled
 
 BusyAskSurvives == phase = "busy" => ask = "pending"
 BusyGraphSurvives == phase = "busy" => graphPresent

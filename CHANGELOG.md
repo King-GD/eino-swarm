@@ -33,15 +33,11 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - The work graph records an account, a table (one table, column or index) and
   a file or directory as their own kinds. An account is the login; a host
   glued to that login is refused, so the host stays a separate subject.
-- The work-record panel can replay a conversation into the graph, walking
-  each completed round in order and recording what that round's stored
-  response established. The panel shows while that walk is running. A new
-  subject from the walk is a lead, so a missing confirmation does not refuse
-  the whole round. When the graph already has records, the button asks whether
-  to clear it first. Clearing deletes that working graph only after the turn
-  is admitted, and commits a newer empty revision so the panel drops the old
-  picture. It does not run the original work again, and the panel
-  still does not edit the graph itself.
+- Work records replay supported file and Web tool results incrementally with
+  original evidence and zero model calls. **Enrich from text** uses the
+  selected model only when explicitly requested.
+- Text enrichment generates source-specific proposals in original turn order.
+  Trace records why it split a batch or retried an excerpt.
 
 ### Fixed
 

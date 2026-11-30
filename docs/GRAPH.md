@@ -233,7 +233,7 @@ unrecorded appears in Trace.
 
 - **HTTP** — see [API.md](API.md): `GET /api/threads/:id/graph`,
   `GET /api/projects/:id/graph`, `POST /api/threads/:id/graph/merge`,
-  `POST /api/threads/:id/graph/extract`,
+  `POST /api/threads/:id/graph/extract`, `POST /api/threads/:id/graph/enrich`,
   `GET /api/graph/kinds`, and the `graph_updated`
   SSE frame on a thread's `events` stream with `graph=1`. The frame identifies
   the task owner and revision. Project views poll independently. Desktop uses
@@ -250,25 +250,41 @@ unrecorded appears in Trace.
   components, generalized), the ordered to-dos below. Clicking a to-do
   highlights its subject and the batch that settled it; clicking a subject
   filters the list to its to-dos. The panel does not edit rows. On a
-  conversation, **Replay into the graph** walks each completed round in order
-  and records what that round's stored response established. Each round sees
-  the current graph digest and has its own tool-call receipts. Each round may use
-as many model rounds as the manager (`swarm.manager_max_iterations`, default
-200), so repairing a refused write does not end the round after a handful of
-calls. When the graph
-  already has records, the panel asks whether to clear it first. Clearing
-  removes the task graph. The confirmation is bound to that task graph. A
-  confirmation for another graph returns a conflict. A busy or
-  planning conversation refuses the request, leaving its graph and any pending
-  human question intact. An empty graph starts the walk without asking. The panel says
-  when that walk is running. A new subject from this pass is a lead, because
-  the pass has no tool result of its own to cite; a confirmation or a closed
-  to-do in the same batch would otherwise refuse the whole write. It does not
-  run the work again, and it is absent on the project-only view because that
-  view has no single conversation to read.
+  conversation, **Replay into the graph** adds new, paired file and Web tool
+  results from completed source turns. File outputs provide file-to-directory
+  links when the receipt or original call identifies an absolute location.
+  Web results provide URL-to-host links for HTTP(S) addresses without userinfo
+  or a query string. The host cites the original result event and commits each
+  supported batch locally, without a model request or repeating the original
+  tools. A source receipt already applied to this task is skipped.
+  Existing committed graph records stay available in the append path. The
+  explicit clear choice deletes them, including any records local replay
+  cannot reconstruct, and starts with a fresh set of source receipts. Its
+  confirmation is bound to the task graph and its receipt survives a restart
+  of the same replay. Busy and planning conversations refuse either action.
+- **Enrich from text** is a separate task action. It sends up to four excerpts
+  of saved answers directly to generation in their original turn order,
+  with at most 3,000 characters per excerpt. Stop cancels the active request.
+  Generation uses low reasoning effort where supported, with a 3,072-token
+  output budget and a 45-second deadline per request. It returns a JSON
+  object containing source-specific fact and open-action proposals.
+  Generation has no tools. A malformed, truncated, or timed-out response can
+  split a batch. An exhausted single excerpt can retry with twice the
+  output budget. A proposal refused by graph validation can retry once
+  for that excerpt. Earlier commits remain visible if a later excerpt fails.
+  The host binds added subjects and links to the original answer events
+  from the request. Proposed subjects stay leads and suggested to-dos stay
+  open. Running enrichment again offers completed answer excerpts that
+  still lack a graph write receipt to the model. An omitted excerpt stays
+  eligible, and an excerpt with a committed addition is skipped. The
+  receipt tracks the source write, and the original answer remains the
+  reference for checking a relationship and its conditions. Both replay
+  actions are absent in project scope.
 - **Trace** — `update_graph` and `read_graph` are ordinary tool events in the
   turn's timeline; `GET /api/trace/:turn` adds `graph_unrecorded` when the turn
-  had the graph on.
+  had the graph on. Semantic generation records the action, reason, source
+  sequences and output budget in a `graph_enrichment_retry` event for each
+  split, single-source repair, or budget increase.
 
 ## Settings
 

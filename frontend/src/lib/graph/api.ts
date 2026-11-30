@@ -1,4 +1,5 @@
 import { ApiError } from "@/lib/api"
+import type { Turn } from "@/lib/types"
 import type { GraphView } from "./types"
 
 async function read(path: string, signal?: AbortSignal): Promise<GraphView> {
@@ -22,17 +23,18 @@ export const graphAPI = {
       throw new ApiError(body.error || response.statusText, response.status, body.code)
     }
   },
-  extract: async (threadId: string, clear = false, ownerId?: string): Promise<{ id: string }> => {
+  extract: async (threadId: string, clear = false, ownerId?: string, semantic = false): Promise<Turn> => {
     const query = new URLSearchParams()
     if (clear) {
       query.set("clear", "1")
       if (ownerId) query.set("owner_id", ownerId)
     }
-    const endpoint = `/api/threads/${encodeURIComponent(threadId)}/graph/extract`
+    const endpoint = `/api/threads/${encodeURIComponent(threadId)}/graph/${semantic ? "enrich" : "extract"}`
     const params = query.toString()
     const response = await fetch(params ? `${endpoint}?${params}` : endpoint, { method: "POST" })
-    const body = (await response.json().catch(() => ({}))) as { error?: string; code?: string; turn?: { id: string } }
+    const body = (await response.json().catch(() => ({}))) as { error?: string; code?: string; turn?: Turn }
     if (!response.ok) throw new ApiError(body.error || response.statusText, response.status, body.code)
-    return { id: body.turn?.id ?? "" }
+    if (!body.turn?.id) throw new Error("Missing graph operation turn")
+    return body.turn
   },
 }

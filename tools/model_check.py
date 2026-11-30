@@ -300,9 +300,10 @@ MODELS = {
         Model(
             "graph-replay", ROOT / "models" / "graph" / "GraphReplay.tla",
             ("IgnoreSourceRound", "AcceptChangedBody", "ExtractAnswersAsk",
-             "ClearBeforeAdmission", "ClearInPlanning", "IgnoreConfirmedOwner"),
+             "ClearBeforeAdmission", "ClearInPlanning", "IgnoreConfirmedOwner", "LocalCallsModel"),
             ("TypeOK", "NewSourceGetsItsOwnReceipt", "RetryUsesOriginalBody",
-             "BusyAskSurvives", "BusyGraphSurvives", "PlanningGraphSurvives", "ClearHonorsConfirmedOwner"),
+             "BusyAskSurvives", "BusyGraphSurvives", "PlanningGraphSurvives", "ClearHonorsConfirmedOwner",
+             "OnlySemanticCallsModel"),
             (),
         ),
         Model(
@@ -662,6 +663,10 @@ CASES: tuple[Case, ...] = (
           ("discard-old-read", "NeverDiscardsOldRead"))),
     _case("graph-replay-current", "a manual extraction's source rounds have independent graph receipts",
           model="graph-replay"),
+    _case("graph-replay-fault-local-calls-model", "seeded: a local extraction invokes a model",
+          ("LocalCallsModel",), "OnlySemanticCallsModel", model="graph-replay"),
+    _case("graph-replay-reach-semantic-model", "explicit enrichment can invoke its model",
+          witness="NeverCallsModel", model="graph-replay"),
     _case("graph-replay-fault-ignore-source", "seeded: two independent model runs reuse a raw call id",
           ("IgnoreSourceRound",), "NewSourceGetsItsOwnReceipt", model="graph-replay"),
     _case("graph-replay-fault-changed-body", "seeded: a retry with changed arguments uses the saved receipt",

@@ -528,8 +528,8 @@ keeps a newer picture. `models/graph/GraphDelivery.tla` (`graph-delivery-*`)
 checks owner changes on an open stream, including equal or lower revisions and
 an old reply that finishes late. `models/graph/GraphReplay.tla` (`graph-replay-*`)
 checks independent receipts for source rounds, immutable receipts on retry,
-refusal during a pending question or planning, and rejection of a stale clear
-confirmation. Both models check that the guarded behaviors are reachable and
+refusal during a pending question or planning, rejection of a stale clear
+confirmation, and model calls only for explicit enrichment. The models check that the guarded behaviors are reachable and
 that removing the guards produces the expected counterexamples.
 The `stream-work-revision` case rejects emitting a work revision as the
 conversation's SSE cursor, and the Inspector cases cover the Work records tab's
@@ -566,6 +566,41 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   It checks reuse of a raw tool ID across rounds, exact retry and changed-body
   refusal within one round, the current digest, and zero replay requests when
   clearing would consume a human answer or overwrite a read-only planning graph.
+- `TestLocalGraphReplayOnlyAddsFreshPairedCompletedEvidence` checks the model-free
+  entry point without a configured provider, stable evidence under a second run,
+  and refusal to project failed or ambiguously paired results.
+  `TestLocalGraphReplayFindsEvidenceAfterAFullPageOfUnusableReceipts`
+  checks that an entire page with no writes cannot hide a later fetch result.
+  `TestLocalGraphReplayResumesAfterClearWithoutLosingCommittedReceipts`
+  exercises startup recovery after a clear and first commit. The store also
+  checks that a different replay can still perform a new explicit clear.
+  `TestGraphReplaySameHistoryLatencyAndEvidenceCoverage` drives the legacy,
+  local and local-plus-enrichment paths with identical transcripts. It logs
+  time to the first linked snapshot, wall time, actual loopback model request
+  counts and coverage against the fixture's six subjects and three links.
+  The loopback model has a fixed 40 ms response delay. Its answers exercise
+  validation and provenance without estimating production model quality.
+- `TestGraphSemanticReplayUsesSourceOrderWithAuthorizedDecisionModel`
+  drives both replay modes through a Gateway fixture with a decision model.
+  It checks zero model calls for local replay, no decision request during
+  semantic generation, and thirteen excerpts submitted in original order
+  with citations to their distinct answer events.
+- `TestGraphSemanticReplayResubmitsOnlyAnswersWithoutAWriteReceipt` drives
+  repeated enrichment over HTTP. It checks that previously omitted answers
+  can still contribute, retains the previously committed graph, and verifies
+  zero requests when every source has a write receipt.
+- `TestGraphSemanticReplaySplitsExhaustedBatchAndKeepsLaterSources` sends
+  truncated output over the generation HTTP adapter and checks bounded
+  retries, split and budget trace reasons, no writes from the truncated
+  attempt, and durable original citations from later excerpts. A separate
+  case refuses foreign citations.
+  `TestGraphSemanticReplayRepairsOnlyTheSourceWithAnInvalidLink` checks that
+  equal endpoint identities roll back the original proposal and trigger one
+  source-specific retry without reprocessing the other excerpts.
+  `TestGraphSemanticReplaySplitsMalformedResponseInSourceOrder` checks the
+  source order and Trace reason when the batch contains malformed JSON.
+  `TestGraphSemanticReplayStopCancelsRepairAndKeepsCommittedRecords` checks
+  provider cancellation and the committed graph while a repair is in flight.
 - `go test -race ./internal/server -run 'Test(GraphRoutes|ProjectMembership|GraphUpdatedFrame|GraphStream|ExtractGraph|ProjectMemberReplays)'`
   covers task and project reads, merge, extraction, the kind catalog,
   credential masking and `graph_updated` on the real listener. It checks that

@@ -849,12 +849,17 @@ graph is on top and the to-dos are below. A node is one thing of a catalog
 kind, and it is drawn when a stored link connects it to another subject. A plan, a phrase or an explanation is not a node; a real subject linked only to one of those stays on the graph. **Full screen** opens
 the graph large enough to read. Agents write it with their
 `update_graph` tool; the panel does not edit rows. **Replay into the graph**
-starts at the first completed round and walks each later round in order,
-recording what that round's stored response established. If the graph already
-has records, it asks first: clear everything and then write, or write on top
-of what is stored. Clearing removes the current task graph. Replay uses saved
-responses and is available from an idle, writable conversation. To correct a
-record, ask in the conversation.
+adds supported file and Web tool results from completed rounds using their
+saved receipts. It runs locally without a model and skips results already
+written by replay. If the graph has records, choose whether to keep them or
+clear the task graph first. Clearing also removes records that local replay
+cannot reconstruct.
+
+Use **Enrich from text** to ask the conversation's selected model for
+additional findings from completed answers. Additions cite the original
+answers. Running it again can pick up excerpts that have no write receipt.
+Both actions require an idle, writable conversation. To correct a record, ask
+in the conversation.
 
 **Work records** opens the **Current task** by default, even inside a project.
 Use **Merge into project** from the task view to copy its recorded findings
