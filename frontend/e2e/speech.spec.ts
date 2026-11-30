@@ -157,6 +157,44 @@ test("speech drawers hide diagnostics until enabled, then record and play", asyn
   }
 })
 
+test("read aloud points to the account when billing is declined", async ({ page, request }) => {
+  const previous = (await (await request.get("/api/settings")).json()).settings.speech
+  const upstream = createServer((req, res) => {
+    if (req.method !== "POST" || req.url !== "/v1/audio/speech") {
+      res.writeHead(404).end()
+      return
+    }
+    req.resume()
+    res.writeHead(402, { "Content-Type": "application/json" }).end(JSON.stringify({
+      error: { code: "insufficient_balance", message: "Private billing details" },
+    }))
+  })
+  await new Promise<void>(resolve => upstream.listen(0, "127.0.0.1", resolve))
+  const address = upstream.address()
+  if (!address || typeof address === "string") throw new Error("Speech fixture did not listen")
+  try {
+    const baseURL = "http://127.0.0.1:" + address.port + "/v1"
+    expect((await request.put("/api/settings", { data: { speech: {
+      output: { enabled: true, source: "custom", base_url: baseURL, model: "fixture-tts", format: "mp3" },
+    } } })).ok()).toBe(true)
+    await freshConversation(page)
+    await send(page, "Summarize the current state")
+    await waitForIdle(page)
+    const readLabel = page.getByRole("button", { name: "Read aloud", exact: true })
+    const answer = page.getByTestId("assistant-message").filter({ has: readLabel }).last()
+    const read = answer.getByRole("button", { name: "Read aloud", exact: true })
+    await answer.hover()
+    await read.click()
+    await expect(page.getByText("The voice service declined billing for this request. Check the account balance or billing permissions and try again.", { exact: true })).toBeVisible()
+    await expect(page.getByText(/check the selected voice model|private billing details/i)).toHaveCount(0)
+    await expect(read).toBeEnabled()
+  } finally {
+    await request.put("/api/settings", { data: { speech: previous } })
+    upstream.closeAllConnections()
+    await new Promise<void>(resolve => upstream.close(() => resolve()))
+  }
+})
+
 for (const recordingFormat of ["auto", "wav"] as const) {
 test(`speech ${recordingFormat} settings gate real recording, preserve edits and read a completed answer`, async ({ page, request }) => {
   const previous = (await (await request.get("/api/settings")).json()).settings.speech

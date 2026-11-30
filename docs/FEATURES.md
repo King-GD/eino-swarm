@@ -70,6 +70,7 @@ This is the current user-facing capability map. The code and tests named below a
 
 - LOCAL voice source `account` uses the signed-in account's enabled recognition or speech role for preview and playback when no functional binding overrides it. A personal binding, provider, or custom endpoint stays on that endpoint. No login or a disabled role stays not ready and is not replaced by a conversation model. Evidence: `internal/speech/failures_test.go`, `internal/provider/account_audio_test.go`.
 
+- PC/Web read-aloud billing refusals prompt users to check the speech account's balance or billing permissions. Evidence: `frontend/e2e/speech.spec.ts`.
 - Phone voice errors identify the service's HTTP status without exposing its raw error body; transport and microphone permission failures remain distinct. Evidence: `mobile/src/lib/speech-transport.test.ts`, `mobile/src/components/speech-errors.test.ts`.
 
 - Dictation inserts transcript prose without a leading ASR language/control envelope. Plain text and literal markers elsewhere are preserved; metadata-only responses show empty recognition. Evidence: `frontend/src/lib/transcription-text.test.ts`, `mobile/src/lib/phone-transcription-text.test.ts`.

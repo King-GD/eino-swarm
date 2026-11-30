@@ -105,6 +105,34 @@ func TestSpeechHTTPRefusesInvalidBodiesBeforeDispatch(t *testing.T) {
 	}
 }
 
+func TestReadAloudHTTPPreservesPaymentRequiredWithoutExposingProviderDetails(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/audio/speech" {
+			t.Errorf("unexpected upstream route %q", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusPaymentRequired)
+		_, _ = io.WriteString(w, "{\"error\":{\"code\":\"insufficient_balance\",\"message\":\"private billing details\"}}")
+	}))
+	defer upstream.Close()
+	for _, format := range []string{"mp3", "pcm"} {
+		t.Run(format, func(t *testing.T) {
+			h := newHarness(t)
+			if err := h.app.Config.Update(func(c *config.Config) error {
+				c.Speech.Output.SpeechEndpoint = config.SpeechEndpoint{Enabled: true, Source: "custom", BaseURL: upstream.URL + "/v1", Model: "tts"}
+				c.Speech.Output.Format = format
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			body := h.json("POST", "/api/audio/speech", map[string]any{"text": "answer"}, http.StatusPaymentRequired)
+			if len(body) != 2 || body["error"] != "Voice request could not be completed." || body["code"] != "speech_payment_required" {
+				t.Fatalf("unexpected billing failure response: %v", body)
+			}
+		})
+	}
+}
+
 func TestVoiceHTTPBoundsConcurrencyAndCancelsOwnedRequests(t *testing.T) {
 	entered, left := make(chan struct{}, 4), make(chan struct{}, 4)
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
