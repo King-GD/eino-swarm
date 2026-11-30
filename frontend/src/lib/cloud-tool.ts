@@ -28,9 +28,12 @@ export function cloudToolSummary(tool: Record<string, unknown>, locale: Locale =
         reviewing_results: "notice.gatewayToolReviewingResults",
       } as const
       const name = typeof tool.message === "string" && tool.message ? tool.message : tool.tool_name
-      return status === "running" && (stage === "analyzing" || stage === "using_tools" || stage === "reviewing_results")
-        ? t(locale, stages[stage], { name })
-        : t(locale, labels[status], { name })
+      if (status === "running" && (stage === "analyzing" || stage === "using_tools" || stage === "reviewing_results")) {
+        return t(locale, stages[stage], { name })
+      }
+      // A parameter event adds display details to the initial running row.
+      const label = status === "running" && typeof tool.arguments === "string" ? labels.started : labels[status]
+      return t(locale, label, { name })
     }
   }
   return t(locale, "notice.cloudTool", {

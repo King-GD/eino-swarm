@@ -4353,7 +4353,8 @@ the desktop manager requests live tool lifecycle events. These `builtin_tool`
 receipts are durable as each event arrives. The JSON has `type: "aigateway.tool"`,
 `request_id`, `id` (call ID), `tool_name` and `status`. The transcript updates
 one row per request and call. It stores the Gateway's public projection and
-the arguments explicitly marked for display.
+the arguments explicitly marked for display. An argument update without a progress
+stage keeps the Started label, even when it arrives before the row first renders.
 
 ## Mobile Gateway account wire (`F-211`, `C-006`)
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import { MANAGER_ID, emptyTranscript, reduceEvent, reduceEvents } from "./transcript"
+import { cloudToolSummary } from "./cloud-tool"
 import type { SwarmEvent } from "./types"
 
 describe("provider-executed tool events", () => {
@@ -16,6 +17,24 @@ describe("provider-executed tool events", () => {
     expect(rows.map((row) => row.id)).toEqual(started.agents[MANAGER_ID].blocks.map((row) => row.id))
     expect(started.agents[MANAGER_ID].blocks[0].cloudTool?.status).toBe("started")
     expect(rows.every((row) => row.text.includes("ICP lookup") && row.tool === undefined)).toBe(true)
+  })
+
+  it("keeps the start label when approved arguments arrive before the first render", () => {
+    const event: SwarmEvent = { thread_id: "th-1", turn_id: "tn-1", seq: 1, kind: "builtin_tool", agent_id: MANAGER_ID, created_at: "2026-01-01T00:00:00Z" }
+    const receipt = { type: "aigateway.tool", request_id: "request-1", id: "a", tool_name: "mcp_icp_query" }
+    const argumentsUpdate = { message: "ICP 备案查询", arguments: '{"value":"Example Industries"}' }
+    const state = reduceEvents(emptyTranscript(), [
+      { ...event, text: JSON.stringify({ ...receipt, status: "started" }) },
+      { ...event, seq: 2, text: JSON.stringify({ ...receipt, ...argumentsUpdate, status: "running" }) },
+    ])
+    const [active] = state.agents[MANAGER_ID].blocks
+    expect(cloudToolSummary(active.cloudTool!, "zh")).toBe("ICP 备案查询 · 已开始")
+    expect(cloudToolSummary({ ...active.cloudTool, stage: "using_tools" }, "zh")).toBe("ICP 备案查询 · 正在使用工具")
+    const [failure] = reduceEvent(state, {
+      ...event, seq: 3, text: JSON.stringify({ ...receipt, ...argumentsUpdate, status: "failed" }),
+    }).agents[MANAGER_ID].blocks
+    expect(failure.id).toBe(active.id)
+    expect(cloudToolSummary(failure.cloudTool!, "zh")).toBe("ICP 备案查询 · 失败")
   })
 
   it("retains quiet scheduled cloud receipts for Trace, including late receipts", () => {
