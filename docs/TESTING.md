@@ -2885,7 +2885,9 @@ python3 tools/native_macos_recovery_identity.py prepare --writer "$NEW_BUILD_DIR
 
 The build checks tracked and untracked desktop-package/module inputs before
 and after compilation, disables external Go overlays/workspaces and requires a
-new output outside the checkout. Its Go overlay calls actual `WriteMacApp`
+new output outside the checkout. It sets the Go subprocess's `PWD` to the same
+resolved checkout path used by the overlay, including when invoked through a
+symlink. Its Go overlay calls actual `WriteMacApp`
 with the real embedded icon; it does not copy the writer implementation or
 launch an App. Prepare on the target signing system: strict/all-architecture
 verify the frozen original, retain the writer's actual codesign argv/exit/raw
@@ -2901,8 +2903,10 @@ original `TimeoutExpired` object, partial streams and any existing cause. Second
 are retained in an `evidence_errors` exception attribute and stderr JSON with
 only artifact filename, operation, error type and errno. This works on the
 guest's Python 3.9; a broken stderr cannot replace the primary failure.
-Missing timeout streams remain missing. A successful
-command with unavailable mandatory evidence still refuses preparation. The
+Missing timeout streams remain missing. A successful command with unavailable
+mandatory evidence still refuses preparation. If the writer exits successfully
+without its result file, preparation reports the missing result and points to
+the captured writer streams. The
 recovery-identity tests exercise real child exit 7 and timeout paths while
 controlling only receipt I/O, including independent stdout/stderr/status
 failures and partial retention. A real CLI subprocess checks that safe
@@ -2927,8 +2931,9 @@ the original two-second deadline, with no new loop or fallback. Structured
 sampled reason without reading the recovery spec or its handshake token.
 `tools/test_native_macos_successor_identity.py` runs the entire real helper main
 with kernel/NS/clock seams and real temporary files. Its actual product-writer
-regression uses real signed Mach-O page-size and Info-version variants, broken
-original signatures, and code/data/signature/metadata mutations. The companion
+regression builds through a symlinked checkout and tests real signed Mach-O
+page-size and Info-version variants, broken original signatures, and
+code/data/signature/metadata mutations. The companion
 `tools/test_native_macos_recovery_identity.py` checks full-payload normalization,
 dirty/untracked build inputs, raw failures and timeout streams, deterministic
 writer/signature validation and CLI binding. Original/same-core success,

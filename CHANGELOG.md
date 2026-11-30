@@ -41,6 +41,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- The macOS recovery proof build includes its signing test when invoked
+  through a symlinked checkout path.
 - Desktop and Web show immediate feedback after Stop and catch up with the
   engine when the live stream misses the cancellation.
 - Read aloud, dictation and other auxiliary model calls follow the selected
