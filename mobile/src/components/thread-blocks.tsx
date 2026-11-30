@@ -11,6 +11,7 @@ import { parseQuotedMessage } from "@/lib/quote"
 import {
   foldPhoneItems,
   formatPhoneTicker,
+  gatewayAgentRows,
   phonePlanningTail,
   phoneWorkTicker,
   type CompactBlock,
@@ -88,6 +89,7 @@ export function renderBlock(b: CompactBlock, imageOwner?: TranscriptImageOwner, 
     return <PhoneThought text={text} preview={thoughtPreview} />
   }
   if (b.kind === "tool") {
+    if (b.gatewayAgent) return <GatewayAgentActivity block={b} providerId={providerId} />
     if (b.gatewayActivity) return <ToolChip block={b} />
     if (b.toolName === "close_agent" || (b.toolName === "generate_image" && !b.failed && !b.text.includes('"ok":false'))) return null
     const notice = scheduleToolNotice(b.toolName || "", b.args || b.text)
@@ -115,6 +117,15 @@ export function renderBlock(b: CompactBlock, imageOwner?: TranscriptImageOwner, 
     return <p className="text-[11px] text-muted-foreground">{text}</p>
   }
   return null
+}
+
+function GatewayAgentActivity({ block, providerId }: { block: CompactBlock; providerId?: string }) {
+  return (
+    <section data-testid="gateway-agent" className="my-1 flex min-w-0 flex-col gap-2 rounded-lg border border-border px-3 py-2">
+      <ToolChip block={block} />
+      {gatewayAgentRows(block).map((row) => <div key={row.id}>{renderBlock(row, undefined, providerId)}</div>)}
+    </section>
+  )
 }
 
 function QuotedPhoneText({ text }: { text: string }) {

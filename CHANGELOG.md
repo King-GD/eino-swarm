@@ -45,6 +45,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Third-party Gateway delegates display their published thoughts, tools and
+  answers in separate areas in desktop and phone conversations. Concurrent
+  calls keep their own activity, including when they share a display name.
 - The macOS recovery proof build includes its signing test when invoked
   through a symlinked checkout path.
 - Desktop and Web show immediate feedback after Stop and catch up with the

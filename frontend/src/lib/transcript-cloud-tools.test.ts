@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import { MANAGER_ID, emptyTranscript, reduceEvent, reduceEvents } from "./transcript"
 import { cloudToolSummary } from "./cloud-tool"
+import { projectGatewayDelegations } from "./gateway-delegations"
 import type { SwarmEvent } from "./types"
 
 describe("provider-executed tool events", () => {
@@ -35,6 +36,67 @@ describe("provider-executed tool events", () => {
     }).agents[MANAGER_ID].blocks
     expect(failure.id).toBe(active.id)
     expect(cloudToolSummary(failure.cloudTool!, "zh")).toBe("mcp_icp_query · 失败")
+  })
+
+  it("keeps parallel same-name delegation reasoning, tools and answers in their own ordered rows", () => {
+    const event: SwarmEvent = { thread_id: "th-1", turn_id: "tn-1", seq: 1, kind: "builtin_tool", agent_id: MANAGER_ID, created_at: "2026-01-01T00:00:00Z" }
+    const tool = (seq: number, id: string, status: string, options = {}) => ({
+      ...event, seq, text: JSON.stringify({ type: "aigateway.tool", request_id: "request-1", id, tool_name: "Review", status, ...options }),
+    })
+    const part = (seq: number, id: string, event_index: number, kind: "reasoning" | "output", text: string) =>
+      tool(seq, id, "running", { agent: true, schema: `agent_${kind}.v2`, event_index, text })
+    const events = [
+      tool(1, "a", "started", { agent: true }),
+      tool(2, "b", "started", { agent: true }),
+      part(3, "a", 1, "reasoning", "First "),
+      part(4, "b", 1, "reasoning", "Second thought"),
+      part(5, "a", 2, "reasoning", "thought"),
+      tool(6, "search", "started", { parent_call_id: "a", tool_name: "web_search" }),
+      part(7, "b", 2, "output", "**Second result**"),
+      tool(8, "fetch", "started", { parent_call_id: "search", tool_name: "web_fetch" }),
+      tool(9, "fetch", "failed", { parent_call_id: "search", tool_name: "web_fetch" }),
+      tool(10, "search", "completed", { parent_call_id: "a", tool_name: "web_search" }),
+      part(11, "a", 3, "reasoning", "Review lookup."),
+      part(12, "a", 4, "output", "**First "),
+      part(13, "a", 5, "output", "result**"),
+      part(14, "a", 5, "output", "duplicate"),
+      tool(15, "b", "completed", { agent: true }),
+      tool(16, "a", "completed", { agent: true }),
+      tool(17, "a", "completed", { agent: true, request_id: "request-2" }),
+      tool(18, "external", "completed", { tool_name: "Standalone tool" }),
+      { ...event, seq: 19, kind: "agent_message", text: "Main answer" },
+    ]
+    const completed = reduceEvents(emptyTranscript(), events)
+    const blocks = completed.agents[MANAGER_ID].blocks
+    const projected = projectGatewayDelegations(blocks)
+    expect(projected).toHaveLength(5)
+    const [first, second, sameID, standalone, main] = projected
+    const summarize = (group: typeof first) =>
+      group.gatewayChildren?.map((row) => [row.kind, row.text, row.cloudTool?.status, row.streaming])
+    expect(first.cloudTool).toMatchObject({ id: "a", status: "completed" })
+    expect(summarize(first)).toEqual([
+      ["reasoning", "First thought", undefined, undefined],
+      ["notice", "web_search · Completed", "completed", undefined],
+      ["notice", "web_fetch · Failed", "failed", undefined],
+      ["reasoning", "Review lookup.", undefined, undefined],
+      ["answer", "**First result**", undefined, undefined],
+    ])
+    expect(second.cloudTool).toMatchObject({ id: "b", status: "completed" })
+    expect(summarize(second)).toEqual([
+      ["reasoning", "Second thought", undefined, undefined],
+      ["answer", "**Second result**", undefined, undefined],
+    ])
+    expect(sameID.cloudTool).toMatchObject({ request_id: "request-2", id: "a" })
+    expect(sameID.gatewayChildren).toEqual([])
+    expect(standalone.gatewayChildren).toBeUndefined()
+    expect(main).toMatchObject({ kind: "answer", text: "Main answer" })
+    expect(completed.agentOrder).toEqual([MANAGER_ID])
+
+    // The recent page can have the fetch and the search terminal while the
+    // search start is still on an earlier page.
+    const replay = reduceEvents(emptyTranscript(), events.filter(({ seq }) => seq !== 6))
+    const [replayedFirst] = projectGatewayDelegations(replay.agents[MANAGER_ID].blocks)
+    expect(replayedFirst.gatewayChildren?.some((row) => row.cloudTool?.id === "fetch")).toBe(true)
   })
 
   it("retains quiet scheduled cloud receipts for Trace, including late receipts", () => {

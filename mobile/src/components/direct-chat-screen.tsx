@@ -551,9 +551,12 @@ function assistantBlocks(message: DirectMessage, live: boolean): CompactBlock[] 
     })
   }
   const toolBlocks: CompactBlock[] = (message.tools ?? []).map((tool) => ({
-    id: `${message.id}:tool:${tool.id}`, kind: "tool", callId: tool.callId ?? tool.id, toolName: tool.name,
+    id: `${message.id}:tool:${tool.id}`, kind: "tool", callId: tool.gatewayActivity ? tool.id : tool.callId ?? tool.id, toolName: tool.name,
     args: tool.args,
     gatewayActivity: tool.gatewayActivity,
+    gatewayAgent: tool.gatewayAgent,
+    activityOrder: tool.activityOrder,
+    parentCallId: tool.parentId,
     text: tool.status === "failed" && tool.errorCode === "insufficient_balance" ? t("account.webInsufficientBalance") : tool.text + (tool.truncated ? "\n…" : ""),
     pending: live && tool.status === "running",
     failed: tool.status === "failed" || !live && tool.status === "running",

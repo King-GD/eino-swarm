@@ -7,27 +7,41 @@ import (
 	"unicode"
 )
 
-const gatewayToolEventType = "aigateway.tool"
+const (
+	gatewayToolEventType  = "aigateway.tool"
+	gatewayAgentReasoning = "agent_reasoning.v2"
+	gatewayAgentOutput    = "agent_output.v2"
+)
 
 type gatewayToolObserverKey struct{}
 
 // GatewayToolLifecycle describes an already server-owned tool invocation.
 // It carries public identity, status and optional Gateway-approved details.
 type GatewayToolLifecycle struct {
-	RequestID   string `json:"request_id"`
-	CallID      string `json:"id"`
-	ToolName    string `json:"tool_name"`
-	Status      string `json:"status"`
-	Description string `json:"description,omitempty"`
-	Message     string `json:"message,omitempty"`
-	Stage       string `json:"stage,omitempty"`
-	Arguments   string `json:"arguments,omitempty"`
+	RequestID    string `json:"request_id"`
+	CallID       string `json:"id"`
+	ParentCallID string `json:"parent_call_id,omitempty"`
+	Agent        bool   `json:"agent,omitempty"`
+	Schema       string `json:"schema,omitempty"`
+	EventIndex   *int   `json:"event_index,omitempty"`
+	Text         string `json:"text,omitempty"`
+	ToolName     string `json:"tool_name"`
+	Status       string `json:"status"`
+	Description  string `json:"description,omitempty"`
+	Message      string `json:"message,omitempty"`
+	Stage        string `json:"stage,omitempty"`
+	Arguments    string `json:"arguments,omitempty"`
+}
+
+type gatewayToolCall struct {
+	GatewayToolLifecycle
+	lastContentIndex int
 }
 
 type gatewayToolStream struct {
 	requestID string
 	observe   func(GatewayToolLifecycle)
-	active    map[string]GatewayToolLifecycle
+	active    map[string]gatewayToolCall
 }
 
 func newGatewayToolStream(ctx context.Context, requestID string) *gatewayToolStream {
@@ -35,7 +49,7 @@ func newGatewayToolStream(ctx context.Context, requestID string) *gatewayToolStr
 	if observe == nil || requestID == "" {
 		return nil
 	}
-	return &gatewayToolStream{requestID: requestID, observe: observe, active: map[string]GatewayToolLifecycle{}}
+	return &gatewayToolStream{requestID: requestID, observe: observe, active: map[string]gatewayToolCall{}}
 }
 
 func (s *gatewayToolStream) accept(raw string) {
@@ -48,6 +62,9 @@ func (s *gatewayToolStream) accept(raw string) {
 		Kind           string          `json:"kind"`
 		RequestID      string          `json:"request_id"`
 		CallID         string          `json:"call_id"`
+		ParentCallID   string          `json:"parent_call_id"`
+		Agent          bool            `json:"agent"`
+		EventIndex     *int            `json:"event_index"`
 		ToolName       string          `json:"tool_name"`
 		Status         string          `json:"status"`
 		Description    string          `json:"description"`
@@ -61,7 +78,8 @@ func (s *gatewayToolStream) accept(raw string) {
 		return
 	}
 	call, known := s.active[event.CallID]
-	if event.Kind == "data" && event.Status == "running" && call.ToolName != "" && call.ToolName == event.ToolName {
+	matches := call.ToolName != "" && call.ToolName == event.ToolName && call.ParentCallID == event.ParentCallID
+	if event.Kind == "data" && event.Status == "running" && matches {
 		switch event.Schema {
 		case "tool_arguments.v2":
 			if !event.DefaultDisplay || len(event.Data) == 0 || len(event.Data) > 8<<10 || event.Data[0] != '{' {
@@ -77,12 +95,31 @@ func (s *gatewayToolStream) accept(raw string) {
 				return
 			}
 			call.Stage = progress.Stage
+		case gatewayAgentReasoning, gatewayAgentOutput:
+			var content struct {
+				Text string `json:"text"`
+			}
+			if event.EventIndex == nil || *event.EventIndex <= call.lastContentIndex || *event.EventIndex > 256 ||
+				json.Unmarshal(event.Data, &content) != nil || content.Text == "" ||
+				(event.Schema == gatewayAgentOutput && !call.Agent) {
+				return
+			}
+			// The earlier v2 Gateway marked reasoning by schema alone.
+			call.Agent = true
+			call.lastContentIndex = *event.EventIndex
+			s.active[event.CallID] = call
+			s.observe(GatewayToolLifecycle{
+				RequestID: call.RequestID, CallID: call.CallID, ParentCallID: call.ParentCallID,
+				Agent: true, ToolName: call.ToolName, Status: "running",
+				Schema: event.Schema, EventIndex: event.EventIndex, Text: content.Text,
+			})
+			return
 		default:
 			return
 		}
 		call.Status = "running"
 		s.active[event.CallID] = call
-		s.observe(call)
+		s.observe(call.GatewayToolLifecycle)
 		return
 	}
 	if event.Kind != "lifecycle" {
@@ -90,25 +127,35 @@ func (s *gatewayToolStream) accept(raw string) {
 	}
 	switch event.Status {
 	case "started":
-		if known || len(s.active) >= 4096 || event.CallID == "" || len(event.CallID) > 256 ||
-			strings.IndexFunc(event.CallID, unicode.IsControl) >= 0 || strings.TrimSpace(event.ToolName) == "" ||
-			len(event.ToolName) > 256 || strings.IndexFunc(event.ToolName, unicode.IsControl) >= 0 {
+		if known || len(s.active) >= 4096 || !gatewayToolIdentity(event.CallID) ||
+			!gatewayToolIdentity(event.ToolName) ||
+			(event.ParentCallID != "" && s.active[event.ParentCallID].ToolName == "") {
 			return
 		}
-		call = GatewayToolLifecycle{RequestID: s.requestID, CallID: event.CallID, ToolName: event.ToolName, Status: event.Status}
+		call = gatewayToolCall{
+			GatewayToolLifecycle: GatewayToolLifecycle{
+				RequestID: s.requestID, CallID: event.CallID, ParentCallID: event.ParentCallID,
+				Agent: event.Agent, ToolName: event.ToolName, Status: event.Status,
+			},
+			lastContentIndex: -1,
+		}
 		if len(event.Description) <= 512 {
 			call.Description = event.Description
 		}
 		s.active[event.CallID] = call
 	case "completed", "failed", "cancelled":
-		if call.ToolName == "" || call.ToolName != event.ToolName {
+		if !matches {
 			return
 		}
 		call.Status = event.Status
 		call.Stage = ""
-		s.active[event.CallID] = GatewayToolLifecycle{}
+		s.active[event.CallID] = gatewayToolCall{}
 	default:
 		return
 	}
-	s.observe(call)
+	s.observe(call.GatewayToolLifecycle)
+}
+
+func gatewayToolIdentity(value string) bool {
+	return len(value) <= 256 && strings.TrimSpace(value) != "" && strings.IndexFunc(value, unicode.IsControl) < 0
 }

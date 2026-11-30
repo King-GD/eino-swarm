@@ -160,7 +160,9 @@ func collectHistoryAskCalls(st *store.Store, tid string, rows []store.Event, ask
 
 func deferredHistoryWork(row store.Event, asks map[string]bool) bool {
 	switch row.Kind {
-	case "reasoning", "reasoning_delta", "tool_delta", "tool_call_delta", "builtin_tool":
+	case engine.KindBuiltinTool:
+		return !engine.IsGatewayDelegationReceipt(row)
+	case "reasoning", "reasoning_delta", "tool_delta", "tool_call_delta":
 		return true
 	case "tool_call":
 		name, _, _ := strings.Cut(strings.TrimSpace(row.Text), "(")
@@ -177,7 +179,9 @@ func historyEventView(row store.Event, cfg config.RemoteConfig) EventView {
 	view := eventView(row, cfg)
 	// Keep a single record representable even with a large configured clip or
 	// upstream diagnostic. Real control envelopes retain their usual clip.
-	view.Text = truncate(view.Text, config.DefaultRemoteEventChars)
+	if !engine.IsGatewayDelegationReceipt(row) {
+		view.Text = truncate(view.Text, config.DefaultRemoteEventChars)
+	}
 	view.Err = truncate(view.Err, config.DefaultRemoteEventChars)
 	return view
 }

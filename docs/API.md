@@ -4366,6 +4366,13 @@ one row per request and call. It stores the Gateway's public projection and
 the arguments explicitly marked for display. An argument update without a progress
 stage keeps the Started label, even when it arrives before the row first renders.
 
+Gateway delegation receipts carry optional `agent: true` and `parent_call_id`.
+For public delegated reasoning and output, each durable `builtin_tool` receipt
+contains `schema` (`agent_reasoning.v2` or `agent_output.v2`), `event_index`
+and `text` (the current fragment). Consumers group by `request_id` and `id`
+and use `parent_call_id` to attach observed tools to the correct invocation.
+The fields are optional for old receipts and ordinary cloud tools.
+
 ## Mobile Gateway account wire (`F-211`, `C-006`)
 
 The phone calls the configured Gateway, not the PC loopback API. These routes

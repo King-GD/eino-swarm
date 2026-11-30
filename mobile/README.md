@@ -233,6 +233,9 @@ composer reports when no conversation model is available. Sign-out removes accou
 credentials and managed tickets, retaining private providers and anonymous pairings.
 User center does not offer another server address.
 
+When the third-party Gateway publishes a child's activity, both direct and
+paired chats show its expandable thought, tools and answer under that child.
+
 Open **User center → Web tools** from the menu or the settings icon in an open
 LOCAL conversation after the account is authorized. A signed-out User center
 does not show these controls, and Account mode does not show them either. The

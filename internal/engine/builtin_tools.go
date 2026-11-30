@@ -10,6 +10,21 @@ import (
 // KindBuiltinTool is a cloud execution receipt, distinct from a local tool call.
 const KindBuiltinTool = "builtin_tool"
 
+// IsGatewayDelegationReceipt identifies a bounded public delegation event
+// whose owner, text or nested tool must survive compact transcript history.
+func IsGatewayDelegationReceipt(row store.Event) bool {
+	if row.Kind != KindBuiltinTool || len(row.Text) > 16<<10 {
+		return false
+	}
+	var receipt struct {
+		Type string `json:"type"`
+		provider.GatewayToolLifecycle
+	}
+	return json.Unmarshal([]byte(row.Text), &receipt) == nil &&
+		receipt.Type == "aigateway.tool" && receipt.RequestID != "" && receipt.CallID != "" &&
+		(receipt.Agent || receipt.ParentCallID != "")
+}
+
 func (e *Engine) recordGatewayTool(threadID, turnID, agentID string, event provider.GatewayToolLifecycle) {
 	body, err := json.Marshal(struct {
 		provider.GatewayToolLifecycle

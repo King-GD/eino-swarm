@@ -1346,6 +1346,11 @@ receipt with cloud ID/type/status/action/details, provider/model and `llm_call_i
 Event turn/agent identity remains the one-ID troubleshooting key. These rows do
 not create local tool results or worker lifecycle events (`C-030`).
 
+Managed Gateway receipts can also store `agent` and `parent_call_id`. Public
+child text is stored as one `schema`, `event_index` and `text` fragment per
+receipt. The existing thread and turn scope each receipt alongside the
+Gateway request and call IDs. Historical rows without these fields remain readable.
+
 ### Startup restoration diagnostics (`F-110`, `C-027`)
 
 The existing event table stores `engine_restore` on the original thread and turn.

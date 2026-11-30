@@ -119,7 +119,7 @@ test("Account waits for its selected PC engine and restores the unchanged draft 
 })
 
 // A hidden catalog is a valid third-party configuration, independent of mode.
-async function hiddenGateway(page: Page, bindMockPC = false, endpoint?: "responses", toolEvents = false) {
+async function hiddenGateway(page: Page, bindMockPC = false, endpoint?: "responses", toolEvents = false, thirdPartyPreset = false) {
   await page.route(user.avatar_url, route => route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36"/>' }))
   await page.addInitScript(({ origin, user, device, token, bindMockPC }) => {
     localStorage.setItem("zwai.phone.gateway.origin", origin)
@@ -134,11 +134,14 @@ async function hiddenGateway(page: Page, bindMockPC = false, endpoint?: "respons
     }
   }, { origin, user, device, token, bindMockPC })
   let modelRequests = 0
+  const models = { source_id: "gateway:owner", source_kind: "gateway", label: "Managed", execution: "phone", api_base_url: origin + "/v1",
+    catalog_url: origin + "/v1/models", api_access_enabled: true, configurable: false, defaults: { conversation: "conversation" },
+    ...(thirdPartyPreset ? { client_catalog_url: origin + "/client/models/v1/preset/models", roles: [{ id: "conversation", enabled: true, label: "Partner chat" }] } : {}) }
   await page.route(origin + "/**", async route => {
     const path = new URL(route.request().url()).pathname
     if (path.startsWith("/v1/")) modelRequests++
     const data = path === "/client/api/v1/capabilities" ? conversationCapabilities(endpoint, toolEvents) : path.endsWith("/auth/me") ? { user, device }
-      : path.endsWith("/bootstrap") ? { user, device, capabilities_url: origin + "/client/api/v1/capabilities", models: { source_id: "gateway:owner", source_kind: "gateway", label: "Managed", execution: "phone", api_base_url: origin + "/v1", catalog_url: origin + "/v1/models", api_access_enabled: true, configurable: false, defaults: { conversation: "conversation" } }, pairlink: { enabled: false, hub_url: origin, redeem_url: origin + "/pairlink/v1/pairings/redeem", info_url: origin + "/pairlink/v1/info", websocket_url: origin.replace("https:", "wss:") + "/pairlink/v1/ws" }, heartbeat_interval: 30, presence_ttl: 90 } : []
+      : path.endsWith("/bootstrap") ? { user, device, capabilities_url: origin + "/client/api/v1/capabilities", models, pairlink: { enabled: false, hub_url: origin, redeem_url: origin + "/pairlink/v1/pairings/redeem", info_url: origin + "/pairlink/v1/info", websocket_url: origin.replace("https:", "wss:") + "/pairlink/v1/ws" }, heartbeat_interval: 30, presence_ttl: 90 } : []
     await route.fulfill({ json: { data } })
   })
   return () => modelRequests
@@ -272,6 +275,91 @@ test("Account gateway tool cards show concise approved parameters beside an alia
   await expect(review).not.toContainText(/company|\{/)
   await expect(transcript.getByText("查询完成", { exact: true })).toBeVisible()
   await page.screenshot({ path: info.outputPath("cloud-tool-cards.png"), animations: "disabled" })
+})
+
+test("Account gateway separates parallel delegated thoughts, tools and answers after reopening", async ({ page }, info) => {
+  await hiddenGateway(page, false, "responses", true, true)
+  await page.route(origin + "/client/models/v1/preset/models", route => {
+    expect(route.request().headers().authorization).toBe("Bearer " + token)
+    return route.fulfill({ json: { data: [{ id: "conversation", model_type: "chat" }] } })
+  })
+  await page.route(origin + "/v1/responses", async (route) => {
+    expect(route.request().headers().authorization).toBe("Bearer " + token)
+    expect(route.request().postDataJSON().tool_events).toEqual({ version: "2" })
+    const counts = new Map<string, number>()
+    const activity = (call_id: string, tool_name: string, body: object, parent_call_id?: string) => {
+      const event_index = counts.get(call_id) ?? 0
+      counts.set(call_id, event_index + 1)
+      return { type: "aigateway.tool", version: "2", request_id: "parallel-delegation", call_id, tool_name,
+        parent_call_id, event_index, ...body }
+    }
+    const agent = (id: string, body: object) => activity(id, "资料核验", { agent: true, ...body })
+    const lifecycle = (status: string) => ({ kind: "lifecycle", status })
+    const content = (schema: string, text: string) => ({ schema, data: { text }, kind: "data", status: "running" })
+    const events = [
+      { type: "response.reasoning_text.delta", delta: "主智能体思考" },
+      agent("first", lifecycle("started")),
+      agent("second", lifecycle("started")),
+      agent("first", content("agent_reasoning.v2", "核对第一份")),
+      agent("second", content("agent_reasoning.v2", "核对第二份资料")),
+      agent("first", content("agent_reasoning.v2", "资料")),
+      agent("first", content("agent_output.v2", "*先调取原始记录*")),
+      activity("record-lookup", "查找原始记录", lifecycle("started"), "first"),
+      activity("record-compare", "比对摘要", lifecycle("started"), "second"),
+      activity("record-compare", "比对摘要", lifecycle("completed"), "second"),
+      agent("second", content("agent_output.v2", "**第二份回复**")),
+      agent("second", lifecycle("completed")),
+      activity("record-lookup", "查找原始记录", lifecycle("completed"), "first"),
+      agent("first", content("agent_reasoning.v2", "核对原始记录结果")),
+      agent("first", content("agent_output.v2", "\n\n**第一份")),
+      agent("first", content("agent_output.v2", "回复**")),
+      agent("first", lifecycle("completed")),
+      { type: "response.output_text.delta", delta: "主智能体回答" },
+      { type: "response.completed", response: { id: "reply-delegation", status: "completed", output: [] } },
+    ]
+    await route.fulfill({ contentType: "text/event-stream", body: events.map((event) =>
+      `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join("") })
+  })
+  await page.goto("/")
+  const chat = page.getByRole("tab", { name: "对话", exact: true })
+  await chat.click()
+  const input = page.getByRole("textbox", { name: "消息", exact: true })
+  await expect(input).toBeEnabled()
+  await input.fill("并行核验两份资料")
+  await page.getByRole("button", { name: "发送", exact: true }).click()
+
+  const check = async () => {
+    const transcript = page.getByTestId("transcript")
+    const delegates = transcript.getByTestId("gateway-agent")
+    await expect(delegates).toHaveCount(2)
+    const first = delegates.filter({ hasText: "查找原始记录" })
+    const second = delegates.filter({ hasText: "比对摘要" })
+    await expect(first.locator("em")).toHaveText("先调取原始记录")
+    expect(await first.evaluate((group) => Array.from(group.querySelectorAll("em, [role=status], strong"), node => node.textContent)))
+      .toEqual(["资料核验 · 已完成", "先调取原始记录", "查找原始记录 · 已完成", "第一份回复"])
+    for (const [child, answer, thought] of [[first, "第一份回复", "核对第一份资料"], [second, "第二份回复", "核对第二份资料"]] as const) {
+      await expect(child.getByRole("status").filter({ hasText: "资料核验 · 已完成" })).toBeVisible()
+      await expect(child.locator("strong")).toHaveText(answer)
+      await child.getByTestId("phone-thought-toggle").first().click()
+      await expect(child.getByTestId("phone-thought").first()).toHaveText(thought)
+      await expect(child.getByTestId("phone-thought").first()).not.toContainText(answer)
+    }
+    await first.getByTestId("phone-thought-toggle").last().click()
+    await expect(first.getByTestId("phone-thought").last()).toHaveText("核对原始记录结果")
+    await expect(first).not.toContainText(/比对摘要|第二份/)
+    await expect(second).not.toContainText(/查找原始记录|第一份/)
+    const mainThought = transcript.getByTestId("phone-thought-toggle").first()
+    await mainThought.click()
+    await expect(transcript.getByTestId("phone-thought").first()).toHaveText("主智能体思考")
+    await expect(transcript.getByText("主智能体回答", { exact: true })).toBeVisible()
+    await expect(delegates.filter({ hasText: /主智能体/ })).toHaveCount(0)
+  }
+  await check()
+  await page.reload()
+  await chat.click()
+  await page.getByRole("button", { name: /并行核验两份资料/ }).click()
+  await check()
+  await page.screenshot({ path: info.outputPath("parallel-gateway-agents.png"), animations: "disabled" })
 })
 
 test("Account Responses sends the previous reply after reopening a direct conversation", async ({ page }) => {

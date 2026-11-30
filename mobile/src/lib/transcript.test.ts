@@ -5,6 +5,7 @@ import {
   applyEvent,
   foldPhoneItems,
   formatPhoneTicker,
+  gatewayAgentRows,
   pendingAsk,
   phonePlanningTail,
   phoneWorkTicker,
@@ -24,6 +25,60 @@ function ev(partial: Partial<RemoteEvent> & Pick<RemoteEvent, "kind" | "seq">): 
 }
 
 describe("compact transcript", () => {
+  it("replays paired Gateway delegates under separate call identities, with tools and answers kept apart", () => {
+    const lifecycle = (id: string, status: string, parent_call_id?: string) => ({ id, status, parent_call_id,
+      tool_name: parent_call_id ? `${id} tool` : "Shared delegate name", agent: !parent_call_id })
+    const content = (id: string, schema: string, text: string, event_index: number) => ({
+      ...lifecycle(id, "running"), schema, text, event_index,
+    })
+    const frames = [
+      lifecycle("a", "started"), lifecycle("b", "started"),
+      content("a", "agent_reasoning.v2", "Thought ", 1),
+      content("b", "agent_reasoning.v2", "Thought B", 1),
+      content("a", "agent_reasoning.v2", "A", 2),
+      content("a", "agent_reasoning.v2", "A", 2),
+      content("a", "agent_output.v2", "Opening A", 3),
+      lifecycle("tool-a", "started", "a"), lifecycle("tool-b", "started", "b"),
+      lifecycle("fetch-b", "started", "tool-b"), lifecycle("fetch-b", "completed", "tool-b"),
+      lifecycle("tool-b", "failed", "b"),
+      content("b", "agent_output.v2", "Result B", 2), lifecycle("b", "completed"),
+      lifecycle("tool-a", "completed", "a"),
+      content("a", "agent_reasoning.v2", "Follow-up thought A", 4),
+      content("a", "agent_output.v2", "Result A", 5), lifecycle("a", "completed"),
+      { ...lifecycle("plain", "started"), agent: false, tool_name: "Ordinary tool" },
+    ]
+    const replay = (start: number, omitSearchStart = false) => frames.slice(start)
+      .filter((frame) => !omitSearchStart || frame.id !== "tool-b" || frame.status !== "started")
+      .reduce((rows, frame, index) => applyEvent(rows, ev({
+      seq: index + 1, kind: "builtin_tool", turn_id: "turn", text: JSON.stringify({
+        type: "aigateway.tool", request_id: "request", ...frame,
+      }),
+    })), [] as CompactBlock[])
+    for (const start of [0, 2]) {
+      const rows = foldPhoneItems(replay(start)).flatMap((item) => item.type === "block" ? [item.block] : [])
+      expect(rows.map((row) => row.toolName)).toEqual(["Shared delegate name", "Shared delegate name", "Ordinary tool"])
+      expect(gatewayAgentRows(rows[0])).toMatchObject([
+        { kind: "reasoning", text: "Thought A" }, { kind: "answer", text: "Opening A" },
+        { kind: "tool", toolName: "tool-a tool", pending: false },
+        { kind: "reasoning", text: "Follow-up thought A" }, { kind: "answer", text: "Result A" },
+      ])
+      expect(gatewayAgentRows(rows[1])).toMatchObject([
+        { kind: "reasoning", text: "Thought B" },
+        { kind: "tool", toolName: "tool-b tool", pending: false, failed: true },
+        { kind: "tool", toolName: "fetch-b tool", pending: false },
+        { kind: "answer", text: "Result B" },
+      ])
+    }
+    const replayed = foldPhoneItems(replay(2, true)).flatMap((item) => item.type === "block" ? [item.block] : [])
+    expect(replayed.map((row) => row.toolName)).toEqual(["Shared delegate name", "Shared delegate name", "Ordinary tool"])
+    expect(gatewayAgentRows(replayed[1])).toMatchObject([
+      { kind: "reasoning", text: "Thought B" },
+      { kind: "tool", toolName: "fetch-b tool", pending: false },
+      { kind: "tool", toolName: "tool-b tool", pending: false, failed: true },
+      { kind: "answer", text: "Result B" },
+    ])
+  })
+
   it("starts a distinct live answer after a completed nonmatching answer without tools", () => {
     let blocks: CompactBlock[] = []
     for (const text of ["First result", "Second result", "Third result"]) {

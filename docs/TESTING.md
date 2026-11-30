@@ -9597,6 +9597,11 @@ core parameters in the detail line, and the fixed description of an alias-only
 tool. Phone component tests exercise the same display. The signed-in phone
 browser path is covered by the gateway tool cards case in
 `mobile/e2e/phone-account-mode.spec.ts`.
+The parallel delegation cases in these desktop and phone specs check separate
+thoughts, child tool rows and Markdown answers for the same display name,
+including after conversation reload. The paired mobile reducer test in
+`mobile/src/lib/transcript.test.ts` replays the durable receipt shape and
+checks that a repeated fragment is ignored and a failed tool stays with its parent.
 Run it from `frontend` with separate assets and a free loopback port.
 
 ```bash

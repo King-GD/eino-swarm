@@ -2,7 +2,7 @@ import type { HistoryWork } from "./thread-log"
 import type { ImageRef, ReviewOutcome, SwarmEvent } from "./types"
 import { imageGeneration, imageGenerationIsNewer, type ImageGeneration } from "./image-generation"
 import { applyGenerationEvent, applyInterruptedOutput, recoverLegacyGeneration, type GenerationInterruption } from "./transcript-generation"
-import { cloudToolSummary, gatewayToolIdentity, parseCloudTool } from "./cloud-tool"
+import { applyCloudToolReceipt } from "./gateway-delegations"
 import { isMCPTool } from "./mcp-progress"
 import {
   compactBriefing,
@@ -114,6 +114,7 @@ export interface Block {
   review?: ReviewOutcome
   /** Provider-executed tool metadata; never a local function call. */
   cloudTool?: Record<string, unknown>
+  gatewayChildren?: Block[]
   /** One interrupted output, independent of the worker lifecycle. */
   generation?: GenerationInterruption
   /** Trace blocks only: the stored event kind the Full log names. */
@@ -343,20 +344,7 @@ export function reduceEvent(
     return next
   }
   if (ev.kind === "builtin_tool") {
-    const metadata = parseCloudTool(ev.text)
-    const row = block(ev, "notice", cloudToolSummary(metadata))
-    row.cloudTool = metadata
-    row.detail = ev.text
-    const manager = touchAgent(next, MANAGER_ID)
-    const invocation = gatewayToolIdentity(metadata)
-    const existing = invocation === undefined ? -1 : manager.blocks.findIndex((entry) =>
-      entry.turnId === ev.turn_id && gatewayToolIdentity(entry.cloudTool) === invocation)
-    if (existing === -1) {
-      append(manager, row)
-    } else {
-      const prior = manager.blocks[existing]
-      manager.blocks[existing] = { ...prior, text: row.text, cloudTool: metadata, detail: ev.text }
-    }
+    applyCloudToolReceipt(touchAgent(next, MANAGER_ID), ev)
     return sealQuietTurns(next, ev)
   }
   if (ev.kind === "task_message") {

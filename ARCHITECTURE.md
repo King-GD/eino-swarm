@@ -3162,6 +3162,9 @@ Each recorded model request carries its cloud receipts into
 provider/model/request identity and persist as `builtin_tool` events, distinct
 from locally executed `tool_call` and `tool_result`. The PC SSE reducer labels
 them as cloud activity, and Trace / `zwai trace <turn>` retain the full receipt.
+Managed Gateway delegation receipts preserve the parent call and independent
+reasoning and answer fragments. PC and paired phone project the same durable
+events. Phone-direct chat projects the Gateway frames into its local transcript.
 This provider adapter adds no database table or engine-owned execution of the
 provider's cloud calls. See `C-030`
 in [current contracts](docs/CONTRACTS.md).

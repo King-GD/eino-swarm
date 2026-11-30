@@ -1365,4 +1365,9 @@ in answers. Paired phone sessions using the PC inherit its provider
 configuration. Independent phone direct chat has its own configuration. See
 [provider cloud tools](CONFIG.md#provider-cloud-tools).
 
+When a third-party Gateway conversation delegates work, each child has its
+own section in the conversation. Expand its thought to read the published
+reasoning. The tools it used appear with their status, and its answer appears
+as regular Markdown in the same section.
+
 语音输入与朗读各有一个入口，位于「设置 → 模型 → 可选 AI 功能」。托管账号可以在抽屉中启用语音并调整网关允许的参数，模型与凭据由网关管理。
