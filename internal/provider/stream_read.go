@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	openai "github.com/meguminnnnnnnnn/go-openai"
 )
 
 // StreamReadTimeoutError is a transport timeout while reading a successful
@@ -20,7 +22,7 @@ func (e *StreamReadTimeoutError) Error() string { return "provider: model respon
 func (e *StreamReadTimeoutError) Unwrap() error { return e.Cause }
 
 type streamReadTrace struct {
-	// Set before the successful HTTP response body becomes readable.
+	// Set before the HTTP response body becomes readable.
 	requestID string
 
 	mu            sync.Mutex
@@ -63,6 +65,10 @@ func (s *streamReadTrace) observeRead(ctx context.Context, n int, err error) err
 // traceError adds HTTP evidence only to the call record. The error sent
 // to the consumer keeps its original classification and contains no receipt.
 func (s *streamCompletion) traceError(ctx context.Context, err error) error {
+	var streamAPIError *openai.APIError
+	if s.requestID != "" && (IsHostedMCPFailure(err) || s.http.Load() && errors.As(err, &streamAPIError)) {
+		return &streamTraceError{label: err.Error() + " request_id=" + s.requestID, cause: err}
+	}
 	if !s.http.Load() {
 		return err
 	}

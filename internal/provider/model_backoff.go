@@ -119,7 +119,7 @@ func (r *recordingModel) admitBackoff(ctx context.Context) (context.Context, fun
 // This sees only errors inside a model call. Tool decoder errors and context
 // overflow happen outside it or are explicit 4xx API rejections.
 func isBackoffFailure(err error) bool {
-	if err == nil || errors.Is(err, context.Canceled) {
+	if err == nil || errors.Is(err, context.Canceled) || IsHostedMCPFailure(err) {
 		return false
 	}
 	var transport net.Error
@@ -150,6 +150,26 @@ func isBackoffFailure(err error) bool {
 	return strings.Contains(s, "unexpected eof") || strings.Contains(s, "unexpected end of json") ||
 		strings.Contains(s, "invalid character") || strings.Contains(s, "mismatch type ") ||
 		strings.Contains(s, "json: cannot unmarshal")
+}
+
+// IsHostedMCPFailure recognizes an explicit Gateway MCP terminal response.
+// Prior tool rounds may already have executed and incurred charges.
+func IsHostedMCPFailure(err error) bool {
+	var api *einoopenai.APIError
+	var sdk *openai.APIError
+	var code any
+	switch {
+	case errors.As(err, &api):
+		code = api.Code
+	case errors.As(err, &sdk):
+		code = sdk.Code
+	}
+	switch code {
+	case "mcp_tool_unavailable", "mcp_tool_limit_exceeded", "mcp_tool_result_too_large":
+		return true
+	default:
+		return false
+	}
 }
 
 // HTTPStatus is the status of a rejected model request, or 0 when err did not

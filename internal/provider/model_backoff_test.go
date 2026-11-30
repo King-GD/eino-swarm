@@ -73,6 +73,33 @@ func TestBackoffFailureClassification(t *testing.T) {
 	}
 }
 
+func TestHostedMCPTerminalsDoNotMarkTheModelServiceUnavailable(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		mcp  bool
+	}{
+		{"chat remote failure", &einoopenai.APIError{HTTPStatusCode: 502, Code: "mcp_tool_unavailable"}, true},
+		{"responses round limit", &openai.APIError{Code: "mcp_tool_limit_exceeded"}, true},
+		{"responses result limit", &openai.APIError{Code: "mcp_tool_result_too_large"}, true},
+		{"catalog unavailable", &openai.APIError{HTTPStatusCode: 503, Code: "mcp_tools_unavailable"}, false},
+		{"model unavailable", &einoopenai.APIError{HTTPStatusCode: 502, Code: "invalid_upstream_response"}, false},
+		{"ordinary message mentions MCP", &openai.APIError{HTTPStatusCode: 502, Message: "mcp_tool_unavailable"}, false},
+		{"unknown numeric code", &openai.APIError{HTTPStatusCode: 502, Code: float64(23)}, false},
+		{"unknown structured code", &openai.APIError{HTTPStatusCode: 502, Code: map[string]any{"code": "mcp_tool_unavailable"}}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := &CallError{Cause: tc.err}
+			if got := IsHostedMCPFailure(err); got != tc.mcp {
+				t.Errorf("hosted MCP failure=%t, want %t", got, tc.mcp)
+			}
+			if got := isBackoffFailure(err); got == tc.mcp {
+				t.Errorf("model backoff failure=%t, want %t", got, !tc.mcp)
+			}
+		})
+	}
+}
+
 func TestBackoffKeySharesServerCapacityAndKeepsIndependentServersSeparate(t *testing.T) {
 	for raw, want := range map[string]string{
 		" HTTPS://Host.Example:8443/v1?key=private ": "https://host.example:8443",

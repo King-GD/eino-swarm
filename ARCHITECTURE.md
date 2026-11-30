@@ -1316,6 +1316,11 @@ Cancellation releases a probe without clearing the failure streak. A caller
 abandoning a stream must cancel its request context: closing the Eino reader
 alone does not interrupt the SDK's blocked receive. Stop cancels that context.
 Settings invalidate clients, not gates.
+Gateway-hosted MCP executes inside the selected account model request. The
+engine sends the manager's ordinary function declarations and reads the public
+answer or terminal error. An explicit hosted MCP failure ends the turn without
+an automatic manager resend or a new model-origin cooldown. Earlier tool
+rounds may already have executed and incurred usage.
 Account capability checks reuse the tracked request's admission and source-policy
 hold. Per-agent telemetry keeps that same gate identity, so a cancelled cooldown
 records only the wait and never an HTTP call. Capability revocation is still

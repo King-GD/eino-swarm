@@ -88,7 +88,7 @@ func isRetryableModelError(err error) bool {
 // own output. Rate limits, 5xx, a dropped socket, and silence after the
 // first byte are the model service. Empty means this error is not that retry.
 func modelFailureClass(err error) string {
-	if err == nil {
+	if err == nil || provider.IsHostedMCPFailure(err) {
 		return ""
 	}
 	// The route-refusal budget already probed this call. A 503 inside it must

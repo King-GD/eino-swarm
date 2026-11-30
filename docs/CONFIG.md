@@ -289,6 +289,8 @@ finish reason; Responses requires a valid `response.completed` event before the
 adapter emits its finish reason. A connection ending after a partial answer cannot
 reset failures. Catalog discovery and embeddings
 keep their existing request policies. See `C-029` in `docs/CONTRACTS.md`.
+An explicit Gateway-hosted MCP terminal error does not start a new model
+cooldown or automatically resend the turn.
 
 An immediate gateway route refusal has a separate recovery policy: HTTP 503
 `provider_unavailable` with the exact message `no healthy provider can serve this

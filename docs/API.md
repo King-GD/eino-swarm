@@ -3273,6 +3273,10 @@ command deadline. Zero uses the owner's lifetime. A watchdog termination
 reports `status: stalled`. An interrupted run with unknown effects requires
 workspace or external receipt verification.
 
+A Gateway error with code `mcp_tool_unavailable`,
+`mcp_tool_limit_exceeded` or `mcp_tool_result_too_large` stays on its original
+model call and ends the manager run without a `model_retry` receipt.
+
 The `model_unavailable` retry category excludes a confirmed immediate gateway
 route refusal: HTTP 503 `provider_unavailable` with exact message
 `no healthy provider can serve this model`, fully received within the provider's

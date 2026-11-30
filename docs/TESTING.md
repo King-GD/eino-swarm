@@ -9353,6 +9353,15 @@ through Responses, origin aliases/cache invalidation, and isolated policy calls
 that neither wait nor mutate origin health. A refusal fully observed before
 Stop remains outage evidence for optional post-turn admission.
 
+`internal/engine/gateway_mcp_http_test.go` runs the real desktop account model
+adapter, Registry and ADK against a Gateway wire fixture. Chat and Responses
+keep the managed preset route and standard answer format. A structured hosted
+MCP failure ends the original turn after one manager request, including a Chat
+502 that previously caused two replays. The test counts requests, correlates
+each failure with its Gateway request ID in Trace, and checks that the turn
+emits no local tool, retry or backoff events. The fixture verifies the client
+boundary. Gateway execution and settlement need independent evidence.
+
 `internal/engine/gateway_responses_continuation_test.go` drives the PC manager
 through the real Registry, ADK, and HTTP adapter with a Responses Gateway
 fixture. It checks request bytes and full-history rebuild after an expired ID,
