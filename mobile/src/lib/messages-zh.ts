@@ -364,6 +364,8 @@ export const zh: Record<MessageKey, string> = {
   "notice.modelServiceTransport": "与模型服务的连接中断。",
   "notice.modelRetryReadTimeout": "接收模型响应超时，正在重试。",
   "notice.modelServiceReadTimeout": "接收模型响应超时。",
+  "notice.modelServiceIncompleteNoReason": "模型服务返回了未完成的响应，未说明原因。",
+  "notice.hostedToolTimeout": "网关托管工具未能在时限内完成。",
 
   "notice.goalCompleted": "目标已完成。",
 

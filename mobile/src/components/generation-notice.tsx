@@ -1,7 +1,7 @@
 import { Shield } from "lucide-react"
 
 import type { CompactBlock } from "@/lib/transcript"
-import { t } from "@/lib/i18n"
+import { localizeModelFailure, t } from "@/lib/i18n"
 import { MODEL_REQUEST_BLOCKED } from "../../../frontend/src/lib/model-request-blocked"
 
 export function ModelRequestBlockedNotice() {
@@ -17,7 +17,7 @@ export function GenerationNotice({ block }: { block: CompactBlock }) {
   const generation = block.generation
   if (!generation) return null
   if (generation.reason === MODEL_REQUEST_BLOCKED) return <ModelRequestBlockedNotice />
-  const detail = generation.detail === "model response read timed out" ? t("notice.modelServiceReadTimeout") : generation.detail
+  const detail = localizeModelFailure(generation.detail)
   return (
     <p data-testid="generation-notice" role="status" className="text-[11px] text-muted-foreground">
       {t("generation.interrupted", { reason: t(`generation.reason.${generation.reason}`) })}{" "}

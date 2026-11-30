@@ -234,9 +234,23 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 	var runErr error
 	var recoveryModel model.BaseChatModel
 	completeRecoveryInput := false
+	repairFinal := false
 	pending, restoredAnswer, restoreFailure := e.restorePendingScheduleAnswer(turn)
 	if restoreFailure != nil {
 		return res, restoreFailure
+	}
+	restoredFinalRepair := false
+	if resumed {
+		events, err := e.restoreTurnEvents(turn.ID, snapshots...)
+		if err != nil {
+			return res, fmt.Errorf("read visible answer retry allowance: %w", err)
+		}
+		restoredFinalRepair = visibleFinalRepairUsed(events)
+		// A recorded repair may already have reached the provider. Admit a
+		// saved visible candidate without making another model request.
+		if restoredFinalRepair && (restoredAnswer == nil || strings.TrimSpace(restoredAnswer.Final) == "") {
+			return res, errEmptyVisibleFinal
+		}
 	}
 	if pending != nil && pending.State == "deferred" {
 		messages, budget, err = rt.continueAfterDeferredAnswer(ctx, turn, reg, swarm.RunResult{}, messages, used, budget, paused != nil && proceed)
@@ -246,12 +260,15 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 		pending = nil
 	}
 	for {
+		finalAnswerOnly := repairFinal
+		repairFinal = false
 		var modelRounds atomic.Int32
 		answer := newManagerAnswerBuffer(acc)
 		answer.historyScope = historyScopeFromTools(toolset)
 		var candidate *pendingScheduleAnswer
 		var row *store.PendingScheduleAnswer
 		if restoredAnswer != nil {
+			finalAnswerOnly = restoredFinalRepair
 			row, candidate = pending, restoredAnswer
 			pending, restoredAnswer = nil, nil
 			answer.id = candidate.AnswerID
@@ -292,13 +309,18 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 				CaptureReasoningRecoveryInput: e.cfg.SwarmSnapshot().RecoverReasoningOutputLimit,
 				RestoreWorkers:                restore, FinishedWorkers: planted, ManagerMiddlewares: middlewares,
 				ManagerForkContextFilter: withoutPendingManagerProse, OrderManagerCommentary: true,
+				FinalAnswerOnly: finalAnswerOnly,
 			}
 			if recoveryModel == nil {
 				if builder := reg.WorkerConfiguration().ModelBuilder; builder != nil {
 					runConfig.Model = builder(swarm.DefaultManagerID, swarm.DefaultManagerID)
 				}
 			}
-			runConfig.Model = provider.WithResponsesContinuation(runConfig.Model, &rt.responses)
+			if finalAnswerOnly {
+				runConfig.Model = provider.WithoutBuiltinTools(runConfig.Model)
+			} else {
+				runConfig.Model = provider.WithResponsesContinuation(runConfig.Model, &rt.responses)
+			}
 			res, runErr = reg.RunWith(answerCtx, runConfig, swarm.Callback(func(n swarm.Notification) {
 				if n.Kind == swarm.NotifyGenerationStarted && isManagerAgent(n.AgentID) {
 					modelRounds.Add(1)
@@ -412,7 +434,18 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 				continue
 			}
 		}
-		if !admitted && failure != nil && failure.Code == "classification_deferred" {
+		if finalAnswerOnly {
+			if runErr != nil {
+				return answer.reject(res), runErr
+			}
+			if strings.TrimSpace(res.Final) == "" {
+				if err := rt.rejectPendingScheduleAnswer(turn, row); err != nil {
+					return answer.reject(res), err
+				}
+				return answer.reject(res), errEmptyVisibleFinal
+			}
+		}
+		if !finalAnswerOnly && !admitted && failure != nil && failure.Code == "classification_deferred" {
 			res = answer.reject(res)
 			reg.SetHistory(res.Transcript)
 			// A report can yield before this answer's own verification. That
@@ -506,6 +539,27 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 						messages = append(nextManagerMessages(res, messages, reg.TakePendingSteerMessages()), runtimeUserMessage(workerCollectionStateCue(reg.PendingAgents())))
 						continue
 					}
+					if canRepairVisibleFinal(turn, th, res) {
+						if _, owner := rt.workerOwner(); owner == "" && hasCollectedWorkerResult(reg, turn.ID) {
+							if err := rt.rejectPendingScheduleAnswer(turn, row); err != nil {
+								return answer.reject(res), err
+							}
+							res = answer.reject(res)
+							if budget <= rounds {
+								return res, errEmptyVisibleFinal
+							}
+							if err := rt.claimVisibleFinalRepair(ctx, turn); err != nil {
+								return res, err
+							}
+							res.Transcript = res.Transcript[:len(res.Transcript)-1]
+							messages = stitchManagerToolResults(nextManagerMessages(res, messages, nil), e.managerToolResults(turn.ID))
+							messages = append(messages, runtimeUserMessage(visibleFinalCue))
+							messages = append(messages, reg.TakePendingSteerMessages()...)
+							reg.SetHistory(messages)
+							repairFinal = true
+							continue
+						}
+					}
 				}
 				var history *store.HistoryEvidence
 				if candidate.HistoryReport != nil {
@@ -532,6 +586,9 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 					)
 					messages = dropTrailingIncompleteToolCalls(messages)
 					continue
+				}
+				if finalAnswerOnly {
+					return res, failure
 				}
 				// Infrastructure/storage refusal is not a finding about the
 				// manager's claim and cannot authorize repeating its tools.

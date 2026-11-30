@@ -566,6 +566,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   "notice.modelRetryReadTimeout": "接收模型响应超时，正在重试。",
   "notice.modelServiceReadTimeout": "接收模型响应超时。",
   "notice.modelServiceIncompleteNoReason": "模型服务返回了未完成的响应，未说明原因。",
+  "notice.hostedToolTimeout": "网关托管工具未能在时限内完成。",
   "notice.modelServiceContentFiltered": "模型服务因内容过滤停止了响应。",
   "notice.modelServiceIncomplete": "模型服务返回了未完成的响应。",
   "notice.contextOverflowRetry": "上下文超过模型窗口。先压缩，再试一次。",

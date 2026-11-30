@@ -6,7 +6,7 @@ import { ChevronRight, Loader2, Pencil } from "lucide-react"
 
 import { PhoneMarkdown } from "@/components/markdown"
 import { PhoneThought } from "@/components/thought"
-import { getLocale, t } from "@/lib/i18n"
+import { getLocale, localizeModelFailure, t } from "@/lib/i18n"
 import { parseQuotedMessage } from "@/lib/quote"
 import {
   foldPhoneItems,
@@ -296,14 +296,12 @@ function localizeNotice(text: string): string {
       return t("notice.modelServiceUnavailable")
     case "the connection to the model service dropped":
       return t("notice.modelServiceTransport")
-    case "model response read timed out":
-      return t("notice.modelServiceReadTimeout")
     case "the prompt plus the requested output exceeds this model's context window; automatic compact could not free enough space. Lower Max completion tokens in Settings → Swarm, or shorten the request, then retry":
       return t("notice.contextOverflow")
     case "the prompt plus the requested output exceeds this model's context window; automatic compact could not free enough space. Lower Max completion tokens in Settings → Swarm, or shorten the request, then retry. The scheduled check is paused":
       return t("notice.contextOverflowPaused")
     default:
-      return looksPacked(text) ? "" : text
+      return looksPacked(text) ? "" : localizeModelFailure(text)
   }
 }
 

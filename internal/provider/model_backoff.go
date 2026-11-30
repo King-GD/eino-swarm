@@ -152,24 +152,36 @@ func isBackoffFailure(err error) bool {
 		strings.Contains(s, "json: cannot unmarshal")
 }
 
-// IsHostedMCPFailure recognizes an explicit Gateway MCP terminal response.
+const hostedToolTimeoutCode = "hosted_tool_timeout"
+
+// IsHostedMCPFailure recognizes an explicit Gateway hosted-tool terminal response.
 // Prior tool rounds may already have executed and incurred charges.
 func IsHostedMCPFailure(err error) bool {
-	var api *einoopenai.APIError
-	var sdk *openai.APIError
-	var code any
-	switch {
-	case errors.As(err, &api):
-		code = api.Code
-	case errors.As(err, &sdk):
-		code = sdk.Code
-	}
-	switch code {
-	case "mcp_tool_unavailable", "mcp_tool_limit_exceeded", "mcp_tool_result_too_large":
+	switch hostedToolErrorCode(err) {
+	case "mcp_tool_unavailable", "mcp_tool_limit_exceeded", "mcp_tool_result_too_large", hostedToolTimeoutCode:
 		return true
 	default:
 		return false
 	}
+}
+
+// IsHostedToolTimeout identifies a Gateway tool deadline by its public code.
+func IsHostedToolTimeout(err error) bool {
+	return hostedToolErrorCode(err) == hostedToolTimeoutCode
+}
+
+func hostedToolErrorCode(err error) string {
+	var api *einoopenai.APIError
+	var sdk *openai.APIError
+	var code any
+	switch {
+	case errors.As(err, &api) && api != nil:
+		code = api.Code
+	case errors.As(err, &sdk) && sdk != nil:
+		code = sdk.Code
+	}
+	name, _ := code.(string)
+	return name
 }
 
 // HTTPStatus is the status of a rejected model request, or 0 when err did not

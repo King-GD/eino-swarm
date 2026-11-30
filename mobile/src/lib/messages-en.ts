@@ -366,6 +366,8 @@ export const en = {
   "notice.modelServiceTransport": "the connection to the model service dropped",
   "notice.modelRetryReadTimeout": "Model response read timed out. Retrying.",
   "notice.modelServiceReadTimeout": "Model response read timed out.",
+  "notice.modelServiceIncompleteNoReason": "The model service returned an incomplete response without giving a reason.",
+  "notice.hostedToolTimeout": "A hosted tool did not finish before its deadline.",
 
   "notice.goalCompleted": "Standing objective completed.",
 

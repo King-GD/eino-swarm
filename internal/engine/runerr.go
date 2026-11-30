@@ -25,6 +25,8 @@ const publicModelReadTimeout = "model response read timed out"
 
 const publicModelResponseInvalid = "the model service returned a response that could not be decoded"
 
+const publicHostedToolTimeout = "a hosted tool did not finish before its deadline"
+
 const modelRequestBlocked = "model_request_blocked"
 
 func gatewayGuardMessage(message string) bool {
@@ -61,6 +63,9 @@ const publicContextOverflowPaused = publicContextOverflow + ". The scheduled che
 func publicTurnError(err error) string {
 	if err == nil {
 		return ""
+	}
+	if provider.IsHostedToolTimeout(err) {
+		return publicHostedToolTimeout
 	}
 	var incomplete *provider.ResponsesIncompleteError
 	if errors.As(err, &incomplete) {

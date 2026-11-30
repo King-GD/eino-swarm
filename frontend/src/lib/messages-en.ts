@@ -587,6 +587,7 @@ export const en = {
   "notice.modelRetryReadTimeout": "Model response read timed out. Retrying.",
   "notice.modelServiceReadTimeout": "Model response read timed out.",
   "notice.modelServiceIncompleteNoReason": "The model service returned an incomplete response without giving a reason.",
+  "notice.hostedToolTimeout": "A hosted tool did not finish before its deadline.",
   "notice.modelServiceContentFiltered": "The model service stopped the response because of content filtering.",
   "notice.modelServiceIncomplete": "The model service returned an incomplete response.",
   "notice.contextOverflowRetry":

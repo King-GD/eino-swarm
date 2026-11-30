@@ -66,6 +66,7 @@ const NOTICE_EXACT: Record<string, MessageKey> = {
   "the connection to the model service dropped": "notice.modelServiceTransport",
   "model response read timed out": "notice.modelServiceReadTimeout",
   "the model service returned an incomplete response without giving a reason": "notice.modelServiceIncompleteNoReason",
+  "a hosted tool did not finish before its deadline": "notice.hostedToolTimeout",
   "responses did not complete: upstream did not provide a reason": "notice.modelServiceIncompleteNoReason",
   "the model service stopped the response because of content filtering": "notice.modelServiceContentFiltered",
   "responses did not complete: content_filter": "notice.modelServiceContentFiltered",

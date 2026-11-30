@@ -32,3 +32,17 @@ it.each([
   expect(screen.getByTestId("agent-failure")).not.toHaveTextContent(/NodeRunError|node path|ChatModel/)
   expect(worker.error).toBe(raw)
 })
+
+it("localizes the hosted tool timeout in both worker error surfaces", () => {
+  useApp.setState({ locale: "zh" })
+  const detail = "a hosted tool did not finish before its deadline"
+  const event = { thread_id: "th", turn_id: "turn", agent_id: "worker", created_at: "" }
+  const state = reduceEvents(emptyTranscript(), [
+    { ...event, kind: "generation_interrupted", seq: 1, text: JSON.stringify({ reason: "model_error", detail, recovery: "none" }) },
+    { ...event, kind: "finished", seq: 2, err: detail },
+  ])
+  const worker = state.agents.worker
+  render(<><AgentFailure agent={worker} /><AgentTranscript agent={worker} /></>)
+  expect(screen.getByTestId("agent-failure-error")).toHaveTextContent("网关托管工具未能在时限内完成。")
+  expect(screen.getByTestId("generation-notice")).toHaveTextContent("网关托管工具未能在时限内完成。")
+})

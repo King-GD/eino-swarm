@@ -81,6 +81,9 @@ func TestHostedMCPTerminalsDoNotMarkTheModelServiceUnavailable(t *testing.T) {
 	}{
 		{"chat remote failure", &einoopenai.APIError{HTTPStatusCode: 502, Code: "mcp_tool_unavailable"}, true},
 		{"responses round limit", &openai.APIError{Code: "mcp_tool_limit_exceeded"}, true},
+		{"responses hosted tool deadline", &openai.APIError{Code: "hosted_tool_timeout"}, true},
+		{"hosted tool deadline on HTTP error", &einoopenai.APIError{HTTPStatusCode: 502, Code: "hosted_tool_timeout"}, true},
+		{"ordinary message mentions hosted tool deadline", &openai.APIError{HTTPStatusCode: 502, Message: "hosted_tool_timeout"}, false},
 		{"responses result limit", &openai.APIError{Code: "mcp_tool_result_too_large"}, true},
 		{"catalog unavailable", &openai.APIError{HTTPStatusCode: 503, Code: "mcp_tools_unavailable"}, false},
 		{"model unavailable", &einoopenai.APIError{HTTPStatusCode: 502, Code: "invalid_upstream_response"}, false},
