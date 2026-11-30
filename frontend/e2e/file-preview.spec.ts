@@ -146,6 +146,34 @@ test("plays workspace audio and stops it when the preview closes", async ({ page
   await expect(player).toHaveJSProperty("currentTime", 0)
 })
 
+for (const contentType of ["audio/mp4", "video/mp4"]) {
+  test(`plays an AAC M4A workspace file served as ${contentType}`, async ({ page }, info) => {
+    const name = "recording.m4a"
+    const bytes = readFileSync(new URL("./fixtures/preview-recording.m4a", import.meta.url))
+    const { tree } = await workspace(page, info.title, name, bytes, "audio/mp4")
+    await page.route((url) => url.pathname.endsWith("/download/uploads/recording.m4a"), async (route) => {
+      const response = await route.fetch()
+      expect(await response.body()).toEqual(bytes)
+      await route.fulfill({ response, headers: { ...response.headers(), "content-type": contentType } })
+    })
+    const canDecodeAAC = await page.evaluate(() =>
+      document.createElement("audio").canPlayType('audio/mp4; codecs="mp4a.40.2"') !== "",
+    )
+    await tree.getByRole("treeitem", { name, exact: true }).click()
+    const preview = page.getByTestId("file-preview")
+    if (!canDecodeAAC) {
+      await expect(preview.getByRole("alert")).toHaveText("This audio file could not be played. You can still download it.")
+      await expect(preview.getByRole("link", { name: "Download", exact: true })).toBeVisible()
+      return
+    }
+    const player = preview.locator("audio[controls]")
+    await expect(player).toBeVisible()
+    await expect.poll(() => player.evaluate((audio: HTMLAudioElement) => audio.duration)).toBeGreaterThan(3)
+    await player.click({ position: { x: 23, y: 27 } })
+    await expect.poll(() => player.evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeGreaterThan(0)
+  })
+}
+
 test("zooms a decoded workspace image, restores its fit and downloads unchanged bytes", async ({ page }, info) => {
   const { tree, threadId, path } = await workspace(page, info.title, "landscape.png", imageBytes, "image/png")
   const saved = await page.request.get(`/api/threads/${threadId}/download/${path.split("/").map(encodeURIComponent).join("/")}`)

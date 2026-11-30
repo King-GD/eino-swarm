@@ -73,6 +73,10 @@ describe("phone workspace files", () => {
     expect(previewKind("recording.WAV", "application/octet-stream", maxPhoneFileBytes)).toBe("audio")
     expect(previewKind("recording.WAV", "audio/wav", maxPhoneFileBytes + 1)).toBe("download")
     expect(previewKind("audio", "audio/mp4", 100)).toBe("audio")
+    expect(previewKind("recording.m4a", "audio/m4a", 100)).toBe("audio")
+    expect(previewKind("recording.M4A", "video/mp4", 100)).toBe("audio")
+    expect(previewKind("recording.m4a", "application/mp4", 100)).toBe("audio")
+    expect(previewKind("recording.m4a", "text/html", 100)).toBe("text")
     expect(previewKind("screen.mp4", "video/mp4", 100)).toBe("download")
   })
 

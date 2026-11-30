@@ -15,6 +15,7 @@ const audioAliases = new Map([
   ["audio/x-wav", "audio/wav"],
   ["audio/wave", "audio/wav"],
   ["audio/vnd.wave", "audio/wav"],
+  ["audio/m4a", "audio/mp4"],
   ["audio/x-m4a", "audio/mp4"],
   ["audio/x-aac", "audio/aac"],
   ["audio/opus", "audio/ogg"],
@@ -27,7 +28,10 @@ export function audioPreviewMime(name: string, contentType = ""): string | undef
   const normalized = audioAliases.get(mime)
   if (normalized) return normalized
   const dot = name.lastIndexOf(".")
-  if (dot >= 0 && (mime === "" || mime === "application/octet-stream" || mime === "application/ogg")) {
-    return audioExtensions.get(name.slice(dot).toLowerCase())
+  if (dot < 0) return
+  const extension = name.slice(dot).toLowerCase()
+  const m4aContainer = extension === ".m4a" && (mime === "application/mp4" || mime === "video/mp4")
+  if (m4aContainer || mime === "" || mime === "application/octet-stream" || mime === "application/ogg") {
+    return audioExtensions.get(extension)
   }
 }

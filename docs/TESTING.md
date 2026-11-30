@@ -9318,7 +9318,9 @@ The audio cases in `frontend/e2e/file-preview.spec.ts` and
 the file list and verify metadata, actual playback, close while playing, and
 unchanged downloaded bytes. The phone fixture spans multiple file chunks and
 returns generic binary MIME for the WAV. A malformed recording checks the
-playback error and download fallback.
+playback error and download fallback. The desktop suite also opens a real
+AAC M4A with both audio and generic MP4 container MIME labels and
+verifies decoding and playback on browsers with AAC support.
 
 The table-layout case measures actual rendered Latin and Chinese short labels
 beside long prose at two window widths, keeps long code tokens inside the
