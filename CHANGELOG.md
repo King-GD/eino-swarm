@@ -108,6 +108,11 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Changed
 
+- Updated the Go engine and desktop runtime dependencies and refreshed the PC
+  and phone UI stacks, including chart rendering, Markdown and the test runner.
+- Updated the iOS and Android Capacitor runtime to 7.6.11. The iOS startup
+  adapter still validates the same bridge-script bytes before navigation.
+
 - Work records, graph tools and replay now use the current task's graph.
   Desktop, Web and paired phones can explicitly merge it into the separate
   project graph and switch between the two views. Existing shared records

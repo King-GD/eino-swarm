@@ -395,19 +395,27 @@ describe("DeviceLink drop", () => {
 
   it("allows explicit refresh extra transport time without changing or dropping the session", async () => {
     const { link } = await livePair({ rpcTimeoutMs: 40 })
-    const disconnected = vi.fn()
-    link.onDisconnect = disconnected
-    let finished = false
-    const pending = link.rpc({ op: OpRefreshCatalog }, { dropOnTimeout: false, timeoutMs: 120 })
-    pending.catch(() => { finished = true })
-    const rejected = expect(pending).rejects.toThrow("rpc timeout")
-    await new Promise((resolve) => setTimeout(resolve, 65))
-    expect(finished).toBe(false)
-    expect(link.alive()).toBe(true)
-    await rejected
-    expect(disconnected).not.toHaveBeenCalled()
-    expect(link.alive()).toBe(true)
-    link.close()
+    vi.useFakeTimers()
+    try {
+      const disconnected = vi.fn()
+      link.onDisconnect = disconnected
+      const settled = vi.fn()
+      const pending = link.rpc({ op: OpRefreshCatalog }, { dropOnTimeout: false, timeoutMs: 120 })
+      void pending.then(settled, settled)
+
+      await vi.advanceTimersByTimeAsync(119)
+      expect(settled).not.toHaveBeenCalled()
+      expect(link.alive()).toBe(true)
+
+      const rejected = expect(pending).rejects.toThrow("rpc timeout")
+      await vi.advanceTimersByTimeAsync(1)
+      await rejected
+      expect(disconnected).not.toHaveBeenCalled()
+      expect(link.alive()).toBe(true)
+    } finally {
+      link.close()
+      vi.useRealTimers()
+    }
   })
 
   it("keeps the socket when a side rpc times out", async () => {
