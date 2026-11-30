@@ -588,6 +588,7 @@ This is the current user-facing capability map. The code and tests named below a
 ### F-225 Manage PC projects from the phone
 
 - 目的：手机直接创建和配置已配对 PC 的项目；入口：首页菜单 → 项目管理、新建会话 → 项目管理；输入：名称、项目指令、PC 已存在的工作目录、记忆开关；输出：PC 中同一项目的持久化设置，新建后可直接用于手机新会话。
+- 已打开的桌面／Web 侧栏自动显示手机新建或改名的项目，空项目也会显示。证据见 `internal/server/project_sidebar_sync_test.go` 和 `frontend/e2e/projects.spec.ts`。
 - 前置条件：PC 在线且支持项目 RPC；全局关闭记忆时禁用项目记忆开关；旧客户端仍可能发送 `nuwa_*` 字段，PC 接受并忽略它们（`C-064`）。失败表现：旧版 PC 提示升级、加载失败可重试、保存失败保留输入；恢复阶段拒绝写入。只发送编辑过的字段，切换 PC／关闭面板后忽略迟到回复，不把配置写入手机直连模型的 Chat。
 - 关联契约：`C-006`、`C-026`；实现证据：`internal/remote/project_settings.go`、`internal/remote/project_settings_test.go`、`mobile/src/components/project-manager.tsx`、`mobile/src/components/project-manager.test.tsx`、`mobile/e2e/project-management.spec.ts`。
 

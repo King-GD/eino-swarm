@@ -34,18 +34,19 @@ type metaView struct {
 	// AccountModels is the signed-in server account's model access. It lets
 	// the UI send a new user to sign-in first, and explain why server models
 	// are missing when they are.
-	AccountModels   remote.AccountModelsState      `json:"account_models"`
-	ReasoningLevels []string                       `json:"reasoning_levels"`
-	DataDir         string                         `json:"data_dir"`
-	Capabilities    map[string]bool                `json:"capabilities"`
-	Swarm           config.SwarmConfig             `json:"swarm"`
-	Locale          string                         `json:"locale"`
-	ProductMode     string                         `json:"product_mode"`
-	UI              config.UIConfig                `json:"ui"`
-	Clients         []PresenceClient               `json:"clients"`
-	DataGeneration  int64                          `json:"data_generation"`
-	Speech          speech.SnapshotView            `json:"speech"`
-	SpeechBySource  map[string]speech.SnapshotView `json:"speech_by_source,omitempty"`
+	AccountModels    remote.AccountModelsState      `json:"account_models"`
+	ReasoningLevels  []string                       `json:"reasoning_levels"`
+	DataDir          string                         `json:"data_dir"`
+	Capabilities     map[string]bool                `json:"capabilities"`
+	Swarm            config.SwarmConfig             `json:"swarm"`
+	Locale           string                         `json:"locale"`
+	ProductMode      string                         `json:"product_mode"`
+	UI               config.UIConfig                `json:"ui"`
+	Clients          []PresenceClient               `json:"clients"`
+	DataGeneration   int64                          `json:"data_generation"`
+	Speech           speech.SnapshotView            `json:"speech"`
+	SpeechBySource   map[string]speech.SnapshotView `json:"speech_by_source,omitempty"`
+	ProjectsRevision string                         `json:"projects_revision"`
 }
 
 func (s *Server) getMeta(c *gin.Context) {
@@ -85,14 +86,15 @@ func (s *Server) getMeta(c *gin.Context) {
 			"memory":          cfg.Memory.Enabled,
 			"restart_handoff": true,
 		},
-		Swarm:          cfg.Swarm,
-		Locale:         cfg.UI.Locale,
-		ProductMode:    cfg.Product.Resolved(),
-		UI:             cfg.UI,
-		Clients:        clients,
-		DataGeneration: generation,
-		Speech:         voice.Snapshot(),
-		SpeechBySource: voice.AccountSnapshots(),
+		Swarm:            cfg.Swarm,
+		Locale:           cfg.UI.Locale,
+		ProductMode:      cfg.Product.Resolved(),
+		UI:               cfg.UI,
+		Clients:          clients,
+		DataGeneration:   generation,
+		Speech:           voice.Snapshot(),
+		SpeechBySource:   voice.AccountSnapshots(),
+		ProjectsRevision: s.engine.ProjectsRevision(),
 	})
 }
 

@@ -358,6 +358,7 @@ Client startup metadata. During recovery, clients poll it until `startup` is `re
   "reasoning_levels": ["none", "low", "medium", "high"],
   "data_dir": "/Users/me/.zwai-swarm",
   "data_generation": 0,
+  "projects_revision": "95d81ad38210b46b",
   "capabilities": { "reveal": false, "open_url": false, "memory": true, "restart_handoff": true },
   "swarm": { "max_concurrent": 6, "agent_timeout_seconds": 3600,
              "max_turns": 200, "manager_max_iterations": 200,
@@ -439,6 +440,11 @@ and `restore` fields; mutating requests reject `code: "restoring"` before changi
 the first one. Desktop and web reload when it changes. A phone poll that sees
 a new value for the same host drops its loaded conversation list and reads
 page one again. The first value it sees is only a baseline.
+
+`projects_revision` is an opaque equality token for project management writes.
+It changes on engine startup and after project creation, settings changes,
+deletion or reordering through project management. Desktop and web re-read
+`GET /api/projects` when the token differs from the one they last applied.
 
 `mode` is `engine` for the shared process. Older notes that said `web` or
 `desktop` described a process that was itself the window; shells now attach

@@ -203,6 +203,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   Trace retains the final attempt's structured failure reason.
   (`F-150`, `C-009`)
 
+- Projects created or renamed from a paired phone now appear in the open
+  desktop and web sidebars without a page reload.
+
 - Force-graph nodes in the Work records panel were not clickable because the
   graph library's hit-testing needs an explicit `nodePointerAreaPaint`; the
   canvas now declares one. Found while writing the desktop end-to-end test.

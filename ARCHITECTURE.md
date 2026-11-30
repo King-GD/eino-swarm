@@ -104,6 +104,13 @@ conversation/row and ignore another conversation's late response. Missing-record
 HTTP responses carry a request ID and matching safe WARN log
 (`internal/server/missing_record.go`); they do not terminate the model turn.
 
+Phone RPC and PC HTTP share the engine's project management methods. A
+project management write invalidates the sidebar catalog through the engine's
+`projects_revision` in `GET /api/meta`. The existing foreground sidebar poll
+reads `GET /api/projects` when it sees a revision it has yet to apply. It
+keeps the current selection when that project still exists and retries an
+unsuccessful background read on the next tick.
+
 The launcher prepares the checkout frontend before discovering or handing off
 an existing engine, while that engine continues serving. A preparation failure
 or cancellation returns before replacement begins. This catches build failures

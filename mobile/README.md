@@ -84,6 +84,7 @@ After connecting to a PC, open **Menu → Manage projects**, or **Manage project
 from New conversation. Create or edit the PC's project name, shared instruction,
 existing PC working directory (blank uses a managed directory) and project memory.
 Settings apply to subsequent tasks, while running workers retain their model.
+Open desktop and web sidebars show new or renamed projects automatically.
 
 In a paired conversation, **Files** opens the task's **Results** first. Its
 working files and uploads are separate. **Project folder** is a read-only

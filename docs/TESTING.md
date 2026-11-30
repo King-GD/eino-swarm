@@ -2267,6 +2267,15 @@ and pass it as `--ax` within a fresh `native_macos_case.py` case. Assertions
 cover the actual window, same-worker recovery and absence of a false failure;
 the runner's process success by itself is insufficient.
 
+## Paired-phone project sidebar sync (`F-225`, `C-006`)
+
+`TestPhoneProjectSaveChangesDesktopSidebarRevision` runs the phone project RPC
+and the PC meta and listing endpoints against the same engine. The project
+browser spec starts with an open sidebar and checks that an empty project
+created through the shared HTTP write path appears without page navigation.
+Project store tests cover a failed fetch, an unchanged revision and both
+arrival orders for a sidebar read racing a local create.
+
 ## PC timeout settings from a phone (`F-170`, `F-220`, `C-006`, `C-009`)
 
 `internal/config/timeouts_test.go` checks the one-hour new worker default,

@@ -794,6 +794,8 @@ The sidebar lists each project's conversations under its name. A folder, and
 Conversations, shows the five conversations active in the last seven days.
 **Show more** reveals the rest. A conversation that is mid-turn keeps a
 progress mark in that column even if you are looking at another one.
+Projects created or renamed on a paired phone appear automatically in the
+desktop or web sidebar on its next refresh, including empty projects.
 
 **New project** asks for three things:
 

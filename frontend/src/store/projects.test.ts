@@ -193,6 +193,7 @@ beforeEach(() => {
   fake.foldedSkills = {}
   useProjects.setState({
     projects: [],
+    projectsRevision: undefined,
     selectedId: undefined,
     memory: undefined,
     memoryProjectId: undefined,
@@ -231,6 +232,61 @@ describe("the project list", () => {
     await useProjects.getState().refresh()
     expect(useProjects.getState().projects).toHaveLength(1)
     expect(useProjects.getState().error).toBe("server is down")
+  })
+
+  it("retries a failed sidebar refresh and skips revisions it already loaded", async () => {
+    const read = vi.spyOn(api, "projects")
+    try {
+      fake.projects = [project("current")]
+      await useProjects.getState().refresh({ revision: "before", silent: true })
+      useProjects.getState().select("pj_current")
+      await useProjects.getState().refresh({ revision: "before", silent: true })
+      expect(read).toHaveBeenCalledTimes(1)
+
+      fake.fail = true
+      await useProjects.getState().refresh({ revision: "after", silent: true })
+      expect(useProjects.getState()).toMatchObject({ projectsRevision: "before", error: undefined })
+
+      fake.fail = false
+      fake.projects = [project("incoming"), project("current")]
+      await useProjects.getState().refresh({ revision: "after", silent: true })
+      expect(useProjects.getState()).toMatchObject({
+        projectsRevision: "after", projects: fake.projects, selectedId: "pj_current",
+      })
+    } finally {
+      read.mockRestore()
+    }
+  })
+
+  it("does not duplicate a create that the sidebar listed before its acknowledgement", async () => {
+    const created = project("incoming")
+    let acknowledge!: (value: Project) => void
+    const post = vi.spyOn(api, "createProject").mockReturnValueOnce(new Promise((resolve) => { acknowledge = resolve }))
+    try {
+      const saving = useProjects.getState().create({ name: created.name })
+      fake.projects = [created]
+      await useProjects.getState().refresh({ revision: "created", silent: true })
+      acknowledge(created)
+      await saving
+      expect(useProjects.getState().projects).toEqual([created])
+    } finally {
+      post.mockRestore()
+    }
+  })
+
+  it("keeps a local create when an older sidebar read arrives late", async () => {
+    let respond!: (value: Project[]) => void
+    const read = vi.spyOn(api, "projects").mockReturnValueOnce(new Promise((resolve) => { respond = resolve }))
+    try {
+      const loading = useProjects.getState().refresh({ revision: "before", silent: true })
+      const created = await useProjects.getState().create({ name: "incoming" })
+      respond([])
+      await loading
+      expect(useProjects.getState().projects).toEqual([created])
+      expect(useProjects.getState().projectsRevision).toBeUndefined()
+    } finally {
+      read.mockRestore()
+    }
   })
 
   it("shows a new project without waiting for a reload", async () => {

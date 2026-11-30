@@ -305,7 +305,7 @@ export const useApp = create<AppState>((set, get) => ({
         api.meta().catch(() => undefined),
       ])
       if (meta && dataGenerationChanged(previousGeneration, meta.data_generation)) {
-        await useProjects.getState().refresh()
+        await useProjects.getState().refresh({ revision: meta.projects_revision })
         set((s) => {
           const still = s.activeId != null && incoming.some((row) => row.id === s.activeId)
           return {
@@ -324,6 +324,9 @@ export const useApp = create<AppState>((set, get) => ({
         threads: applyThreadListing(s.threads, incoming, s.activeId, s.status, baseline),
         ...(meta ? { meta } : {}),
       }))
+      if (meta?.projects_revision) {
+        await useProjects.getState().refresh({ revision: meta.projects_revision, silent: true })
+      }
     } catch {
       // A background tick is not a user action.
     }
