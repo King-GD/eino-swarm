@@ -23,7 +23,8 @@ async function expectContinuationNotices(page: Page, count: number) {
 
 async function readGoalHistory(page: Page, notices: number, completions: number) {
   const transcript = page.getByTestId("transcript")
-  await transcript.hover()
+  // Scroll the conversation gutter so code blocks and charts do not consume the wheel.
+  await transcript.hover({ position: { x: 12, y: 24 } })
   await expect.poll(async () => {
     const progress = {
       notices: await transcript.getByText("Continuing the standing objective.", { exact: true }).count(),
