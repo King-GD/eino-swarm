@@ -49,6 +49,12 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - Read aloud, dictation and other auxiliary model calls follow the selected
   conversation's Gateway source. Third-party presets keep their billing
   confirmation, and direct Gateway requests use the Gateway's own quota.
+- PC conversations keep a Gateway-hosted MCP failure on its original turn,
+  without automatically resending billable work.
+- Phone-direct Responses keep a Gateway error on the original request once
+  the Gateway has accepted it.
+- Phone-direct incomplete replies show an error beside any partial text,
+  including after reopening the conversation.
 - Phone-direct Search and Fetch follow the selected Gateway model source when
   switching between a third-party preset and Gateway models.
 - Phone-direct chat continues with the same model when cloud search or fetch
@@ -121,6 +127,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   and phone UI stacks, including chart rendering, Markdown and the test runner.
 - Updated the iOS and Android Capacitor runtime to 7.6.11. The iOS startup
   adapter still validates the same bridge-script bytes before navigation.
+- Worker, planning, and terminal requests now reflect the tools available to
+  those roles and modes.
 
 - Work records, graph tools and replay now use the current task's graph.
   Desktop, Web and paired phones can explicitly merge it into the separate

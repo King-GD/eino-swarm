@@ -34,9 +34,10 @@ import type { RemoteLink } from "@/lib/link"
 import type { HistoryWork } from "@/lib/rpc"
 import { LazyHistoryWork } from "@/components/lazy-history-work"
 import { gatewayImageCode } from "@/lib/paired-image-generation"
+import { MarqueeText } from "../../../frontend/src/components/app/marquee"
 import { isModelRequestBlocked, visibleModelRequestNotices } from "../../../frontend/src/lib/model-request-blocked"
 
-export function renderBlock(b: CompactBlock, imageOwner?: TranscriptImageOwner, providerId?: string) {
+export function renderBlock(b: CompactBlock, imageOwner?: TranscriptImageOwner, providerId?: string, thoughtPreview?: string) {
   if (b.kind === "turn_end") {
     const at = new Date(b.text)
     const valid = Number.isFinite(at.getTime())
@@ -83,9 +84,10 @@ export function renderBlock(b: CompactBlock, imageOwner?: TranscriptImageOwner, 
   if (b.kind === "reasoning") {
     const text = dropPackedJson(b.text)
     if (!text) return null
-    return <PhoneThought text={text} />
+    return <PhoneThought text={text} preview={thoughtPreview} />
   }
   if (b.kind === "tool") {
+    if (b.gatewayActivity) return <ToolChip block={b} />
     if (b.toolName === "close_agent" || (b.toolName === "generate_image" && !b.failed && !b.text.includes('"ok":false'))) return null
     const notice = scheduleToolNotice(b.toolName || "", b.args || b.text)
     if (notice !== undefined) {
@@ -319,6 +321,7 @@ export function ThreadLog({
   historyWork = [],
   historyAgent = "manager",
   allowInputEdit,
+  reasoningMarquee = false,
 }: {
   blocks: CompactBlock[]
   running?: boolean
@@ -330,6 +333,7 @@ export function ThreadLog({
   historyWork?: HistoryWork[]
   historyAgent?: string
   allowInputEdit?: boolean
+  reasoningMarquee?: boolean
 }) {
   const [editSeq, setEditSeq] = useState(0)
   const closeEditor = useCallback((seq: number) => setEditSeq((current) => current === seq ? 0 : current), [])
@@ -371,7 +375,8 @@ export function ThreadLog({
         const lazy = renderWorkBefore(first?.sourceSeq || Infinity)
         if (item.type === "work") {
           return [...(lazy ?? []),
-            <WorkFold key={first?.id ?? `work-${i}`} blocks={item.blocks} live={running && i === lastWork && !laterAnswer} />,
+            <WorkFold key={first?.id ?? `work-${i}`} blocks={item.blocks}
+              live={running && i === lastWork && !laterAnswer} reasoningMarquee={reasoningMarquee} />,
           ]
         }
         const pause = item.block.confirm
@@ -418,7 +423,7 @@ function PlanningTail() {
   )
 }
 
-function WorkFold({ blocks, live }: { blocks: CompactBlock[]; live: boolean }) {
+function WorkFold({ blocks, live, reasoningMarquee }: { blocks: CompactBlock[]; live: boolean; reasoningMarquee: boolean }) {
   const hasTools = blocks.some((block) => block.kind === "tool")
   const [open, setOpen] = useState(!hasTools)
   // A thought already has its own disclosure. Keep its mounted identity when
@@ -427,6 +432,10 @@ function WorkFold({ blocks, live }: { blocks: CompactBlock[]; live: boolean }) {
     if (!hasTools) setOpen(true)
   }, [hasTools])
   const frame = phoneWorkTicker(blocks, live)
+  const preview = reasoningMarquee && frame?.kind === "thinking" ? dropPackedJson(frame.detail) : ""
+  const previewBlock = preview && !hasTools ? blocks.reduce<CompactBlock | undefined>(
+    (last, block) => block.kind === "reasoning" && block.streaming ? block : last, undefined,
+  ) : undefined
   const failed = blocks.some((b) => b.failed)
   const label = frame ? formatPhoneTicker(frame) : foldLabel(blocks)
   return (
@@ -436,6 +445,7 @@ function WorkFold({ blocks, live }: { blocks: CompactBlock[]; live: boolean }) {
         data-testid="work-fold"
         className={cn(
           "flex min-w-0 max-w-full items-center gap-1 text-left text-xs text-muted-foreground",
+          preview && !open && "w-full",
           failed && "text-destructive",
         )}
         aria-expanded={open}
@@ -445,12 +455,12 @@ function WorkFold({ blocks, live }: { blocks: CompactBlock[]; live: boolean }) {
           aria-hidden
           className={cn("size-3 shrink-0 transition-transform", open && "rotate-90")}
         />
-        <span className="min-w-0 truncate">{label}</span>
+        {preview && !open ? <MarqueeText text={preview} active /> : <span className="min-w-0 truncate">{label}</span>}
       </button> : null}
       {!hasTools || open ? (
         <div className={cn("flex flex-col gap-1", hasTools && "mt-1 pl-4")}>
           {blocks.map((b) => {
-            const node = renderBlock(b)
+            const node = renderBlock(b, undefined, undefined, b === previewBlock ? preview : undefined)
             if (!node) return null
             return (
               <div key={b.id} className="min-w-0 max-w-full">

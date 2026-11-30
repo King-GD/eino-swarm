@@ -427,7 +427,7 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 
 - 匿名转账号接管（`F-211`）：只对已保存匿名 PC，按规范化完整 Hub base endpoint（保留 path 边界）、完整 `host_pub` 和严格 `owner_user_id === session.user.id` 匹配在线本人 PC；不凭名称／短指纹、其他 Hub／账号、缺字段或歧义身份合并。刷新、前台恢复、桌面后登录上线均可触发；共享同账号／Host 签发 flight，账号签发与同身份 QR 兑换互斥。Connect 成功后先原子保存受管票据，保留行序、active、名称和最后会话；仅原选中 PC 先关旧再连新，authority 包含完整公钥、Hub、ticket、session、owner／Mobile／Host。API 失败不伪造成功；本地写失败保留新票据于有界内存并暂停旧票据，刷新只重试保存，进程重启后需明确重新选择 PC；传输失败保留已保存新票据正常重连。换账号／注销／忘记或重扫使迟到回包不能恢复旧记录；旧 opening/recover 在 authority 变化及 unmount 后关闭候选，旧 finally 不清新代次状态。退出删除已接管的受管记录，不复活已退休匿名票据。证据：`mobile/src/lib/gateway-link-upgrade.test.ts`、`mobile/src/lib/use-gateway-account.test.tsx`、`mobile/src/app.test.tsx`、`mobile/e2e/gateway-account.spec.ts`。
 
-- 手机过程展示（`F-220`、`F-222`、`F-230`）：主管／子 Agent／直连聊天的纯思考组不增加一级过程聚合或活动末行预览，直接显示各自默认收起的思考控件；含工具的组保留一级聚合，展开只显示条目，每条思考正文仍由自身控件独立管理。单项与多项都须显式打开思考正文。正文保留完整原文，同一身份的实时追加和完成不改变用户的开合选择；不同思考身份不共享状态，外层关闭卸载后重新打开按默认收起。含工具的一级活动摘要可以显示既有末行预览，不能据该摘要把正文判作已展开；纯思考组加入或移除工具时，同一已挂载思考的开合选择保持；回答和工具折叠语义不变。此条只改变手机展示，不改变事件、Pairlink 或 PC 的 `C-022`。证据：`mobile/src/components/thought.tsx`、`mobile/src/components/thread-blocks.tsx`、`mobile/src/components/thread-blocks-reasoning.test.tsx`、`mobile/e2e/reasoning-fold.spec.ts`；来源：Issue #118、#129。
+- 手机过程展示（`F-220`、`F-222`、`F-230`）：主管／子 Agent／直连聊天的纯思考组直接显示各自默认收起的思考控件；含工具的组保留一级聚合，每条思考正文由自身控件独立管理。单项与多项都须显式打开思考正文。正文保留完整原文，同一身份的实时追加和完成不改变用户的开合选择；不同思考身份不共享状态，外层关闭卸载后重新打开按默认收起。含工具的一级活动摘要可以显示既有末行预览；纯思考组加入或移除工具时，同一已挂载思考的开合选择保持。手机直连的最新思考行在当前收起的控件内滚动，活动摘要优先显示进行中的工具，开启动效减少时使用静态预览；回答、停止、失败和历史回放使用常规思考折叠。证据：`mobile/src/components/thought.tsx`、`mobile/src/components/thread-blocks.tsx`、`mobile/src/components/thread-blocks-reasoning.test.tsx`、`mobile/e2e/reasoning-fold.spec.ts`、`mobile/e2e/phone-account-mode.spec.ts`；来源：Issue #118、#129。
 
 - 暂停目标的手机 send 保留 capped／blocked／idle 和连续预算，答完不启动目标下一轮；只有显式 `resume_goal` 按 `C-009` 恢复。协议操作名与载荷不变，UI 保留暂停投影和恢复操作。关联功能：`F-220`；证据：`internal/server/goal_pause_integration_test.go`、`internal/remote/rpc.go`；变更类型：Changed / Fixed。
 
@@ -637,7 +637,10 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 
 ## C-013 Phone model picker
 
+- 手机使用账号模型收到 HTTP 2xx 后，流式终态错误或响应解析失败作为当前请求的结果呈现。Chat Completions 兼容回退只可发生在该边界之前，以免重复触发网关托管工具与计费。验证见 `mobile/src/lib/openai-client-authority.test.ts`。
+- 直连 Responses 的明确 `response.incomplete` 和 `response.failed` 结束原回合并显示错误，即使没有客户端工具或诊断文本。已显示的正文保留在本地历史。错误优先使用公开诊断，没有诊断时显示本地化的通用提示。终态后不执行该轮未完成的函数调用或自动回退。证据 `mobile/src/lib/openai-wire.test.ts`、`mobile/src/lib/openai-client-authority.test.ts`、`mobile/e2e/phone-account-mode.spec.ts`。
 - 直连 Responses 每次人工发送从本地记录按原角色和顺序重建输入。纯文本助手回复的 `content` 为字符串，带附件的消息按顺序使用 `input_text`、`input_image`、`input_file`。已保存的旧会话在下次发送时使用同一规则。关联功能为 `F-230`。实现与验证见 `mobile/src/lib/openai-wire.ts`、`mobile/src/lib/openai-wire.test.ts`、`mobile/e2e/phone-account-mode.spec.ts` 和 `models/mobile/DirectResponsesHistory.tla`。
+- 直连重试限于最近一轮可恢复的模型或联网失败。沿当前会话的授权来源，用失败回复以前的历史和原用户输入重新发起请求，保留用户消息身份。安全拒绝及带生图状态的回复不提供重试。编辑重发时替换指定用户消息及之后的本地记录；原附件仍在内存时随新请求发送，附件只剩历史名称时提示重新添加。证据：`mobile/src/components/direct-chat-screen.tsx`、`mobile/src/components/direct-chat-screen.test.tsx`、`mobile/e2e/phone-account-mode.spec.ts`。
 
 - PC 对话的模型按钮仅在来源 ID 与模型 ID 同时匹配时使用目录标签；已选模型不在当前目录时显示原模型名及目录缺失提示，不借用唯一候选项的标签。证据：`mobile/src/app.test.tsx`、`mobile/e2e/model-refresh.spec.ts`。
 - PC 切到 LOCAL 后，额外目录不遮蔽独立来源中仍获准选择的对话模型；同一来源 ID 的目录、权限和执行以 LOCAL 投影为准，不能用原投影绕过拒绝。证据：`internal/remote/product_mode_test.go`、`internal/provider/account_local_test.go`。

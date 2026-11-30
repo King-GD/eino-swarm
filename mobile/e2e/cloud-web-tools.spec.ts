@@ -235,7 +235,7 @@ test("permission denial is visible; disabling phone Web persists without overrid
   await center.getByRole("button", { name: "关闭", exact: true }).click()
   await expect(denial).toContainText("云端联网工具权限当前不可用")
   await expectNoWebSettingsBanner(page)
-  await page.getByLabel("消息").fill("Ordinary conversation")
+  await page.getByRole("textbox", { name: "消息", exact: true }).fill("Ordinary conversation")
   await page.getByRole("button", { name: "发送", exact: true }).click()
   await expect(page.getByText("普通模型对话", { exact: true })).toBeVisible()
   expect(seen.calls.filter((call) => call.path === "/v1/web/search")).toHaveLength(1)

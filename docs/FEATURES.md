@@ -530,7 +530,7 @@ This is the current user-facing capability map. The code and tests named below a
 
 - 手机显示主管工具回合上限与延长轮数，提供「继续／停止」；继续延长原 turn，停止中断原 turn，不另发消息。有上限事件时说明到电脑的设置 → 集群 → 主管工具回合修改，手机不能编辑该项；已经继续后不再重复该说明，仅有 `awaiting_continue`、缺少上限事件的暂停不显示它。`classification_deferred` 显示已用轮数和仍生效的上限，不把已用轮数写成上限，也不指向这项设置。重开／重连通过 `awaiting_continue` 恢复操作，即使最新历史页不含上限事件；请求失败显示原因并保留提示，重复点击在确认期间禁用。手机和 PC 都需更新。关联 `C-006`、`C-009`；证据：`internal/remote/iteration_continue_test.go`、`mobile/src/lib/iteration-limit.test.ts`、`mobile/src/components/iteration-limit-card.test.tsx`、`mobile/e2e/iteration-limit.spec.ts`。
 
-- 手机主管／子 Agent／直连聊天的纯思考组直接显示每条默认收起的「思考」控件，一次点击可查看原文，不再额外包装活动末行摘要；包含工具时保留过程聚合，展开后每条思考仍以独立的「思考」控件默认收起；用户再次展开才挂载完整原文，显式开合选择在同一条实时追加和完成后保持，关闭外层再打开则从收起开始。回答继续可见，工具保持既有独立折叠。子 Agent 详情与直连聊天复用同一日志。关联 `F-222`、`F-230`／`C-006`；证据：`mobile/src/components/thought.tsx`、`mobile/src/components/thread-blocks-reasoning.test.tsx`、`mobile/e2e/reasoning-fold.spec.ts`；来源：Issue #118、#129。
+- 手机主管／子 Agent／直连聊天的纯思考组直接显示每条默认收起的「思考」控件，一次点击可查看原文；包含工具时保留过程聚合，展开后每条思考仍以独立的「思考」控件默认收起；用户再次展开才挂载完整原文，显式开合选择在同一条实时追加和完成后保持，关闭外层再打开则从收起开始。回答继续可见，工具保持既有独立折叠。子 Agent 详情与直连聊天复用同一日志。直连聊天的活动预览见 `F-230`。关联 `F-222`、`F-230`／`C-006`；证据：`mobile/src/components/thought.tsx`、`mobile/src/components/thread-blocks-reasoning.test.tsx`、`mobile/e2e/reasoning-fold.spec.ts`；来源：Issue #118、#129。
 
 - 首屏一次 `watch include_detail` 同时取得详情与最新事件；旧 PC 自动补读详情。摘要与轮次在 SQLite 中有界读取，跨隐藏协调记录仍能找到原有可见摘要；重连替换旧订阅，Stop／Reload 收口自有链接。关联契约：`C-006`；实现：`internal/remote/watch_snapshot.go`、`internal/remote/host_links.go`、`internal/store/phone_reads.go`、`mobile/src/lib/open-thread.ts`；验证：`internal/remote/watch_open_test.go`、`internal/remote/host_links_test.go`、`internal/remote/snapshot_reads_test.go`、`mobile/src/lib/open-thread.test.ts`、`mobile/e2e/conversation-open.spec.ts`。
 - 首次就绪后，主对话无可见项且还有历史时，自动沿 `log` 补到第一个可见项、历史耗尽或游标无法前进。最新 turn、实时序号和 seq=0 输出保持，Back、换会话／链接及新打开代次使旧回包失效。失败保留就绪对话并支持重试。关联 `C-006`；实现／验证：`mobile/src/lib/open-thread.ts`、`mobile/src/lib/open-thread.test.ts`、`mobile/src/app.test.tsx`、`mobile/e2e/conversation-open.spec.ts`；来源 Issue #121。
@@ -603,6 +603,7 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-230 Direct model chat
 
+- 直连 Responses 收到失败或未完成终态后显示错误并保留已返回的文字，重开会话后仍可见。关联 `C-013`。验证见 `mobile/e2e/phone-account-mode.spec.ts`。
 - 直连 Responses 可在重开旧会话后追问。发送时按顺序携带上一轮助手回复和当前输入，遵循 `C-013`。验证见 `mobile/e2e/phone-account-mode.spec.ts` 和 `models/mobile/DirectResponsesHistory.tla`。
 
 - 直连 Chat 的「关闭思考」随会话保存，下一请求使用该端点的关闭字段。模型仍报告思考时显示错误。关联 `C-009`；证据：`mobile/src/lib/openai-wire.test.ts`、`mobile/e2e/direct-chat-reasoning.spec.ts`。
@@ -613,6 +614,8 @@ This is the current user-facing capability map. The code and tests named below a
 - 用户与流式回答复用 `F-220` 的手机 Markdown 代码围栏渲染及原文复制，遵守 `C-032`；证据：`mobile/src/components/direct-chat-screen.tsx`, `mobile/e2e/markdown-highlight.spec.ts`。
 - 目的：手机在没有 PC 时直接连接模型，并在应用内按服务商选择模型；使用者：手机用户；入口：Models、Chat，或点开输入框后显示的当前模型名称和思考等级；输入：兼容端点、所选模型、消息及附件，Models 里可把某个自配接口从输入框列表里关掉，或经确认后移除；输出：流式回答，长模型名和长输入不挤出发送按钮，关掉的接口不出现在列表里，已经选中它的对话继续用；账号模型没有移除入口，移除只改本机自配存储，不删除已有直连对话；新对话在当前接口被移除且仍有其他接口时改用剩余接口，已打开并绑定被移除接口的对话保留原选择并显示来源不可用；前置条件：端点可访问；失败表现：连接或模型错误；关联契约：`C-002`, `C-006`, `C-009`, `C-013`, `C-015`, `C-017`；实现证据：`mobile/src/components/direct-chat-screen.tsx`, `mobile/src/components/provider-sheet.tsx`, `mobile/src/components/provider-sheet.test.tsx`, `mobile/src/components/model-picker.tsx`, `mobile/src/components/composer.test.tsx`, `mobile/e2e/composer-layout.spec.ts`, `mobile/src/lib/openai-client.ts`。
 - 直连流式回复期间输入框主按钮显示可点击停止图标，取消后保留已收到的回复并恢复发送。证据：`mobile/src/components/direct-chat-screen.tsx`, `mobile/src/components/direct-chat-screen.test.tsx`。
+- 手机直连在思考流式返回时预览最新一行。纯思考的预览位于收起的「思考」按钮内，含工具时位于收起的过程摘要内。短行使用光扫效果，超宽行横向滚动，系统开启减少动态效果时以静态文字显示。开始回答或请求结束后恢复常规折叠标题。证据：`mobile/src/components/thread-blocks.tsx`、`mobile/e2e/phone-account-mode.spec.ts`、`mobile/e2e/ios-gateway-account.swift`；关联 `C-006`。
+- 手机直连用户消息下方提供复制和编辑。编辑器读取原消息，确认重新发送后从该消息重建对话。最近一轮可恢复的失败在报错下方提供重试，沿当前授权来源重发原输入，保留原用户消息。证据：`mobile/src/components/direct-input-actions.tsx`、`mobile/src/components/direct-chat-screen.test.tsx`、`mobile/e2e/phone-account-mode.spec.ts`；关联 `C-013`。
 
 ### F-240 Phone updates
 

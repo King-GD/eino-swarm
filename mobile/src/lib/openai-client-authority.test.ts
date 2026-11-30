@@ -101,6 +101,95 @@ describe("Gateway model authority independently of Web tools", () => {
     expect(fetcher).not.toHaveBeenCalled()
   })
 
+  it.each(["hosted tool failure", "invalid body"])("does not replay an admitted Gateway Responses request with %s", async (failure) => {
+    const responses = { ...provider, api: "responses" as const }
+    const hosted = failure === "hosted tool failure"
+    const message = hosted ? "Hosted tool result not found" : "parse"
+    const frame = { type: "response.failed", response: { status: "failed", error: { code: "server_error", message } } }
+    const fetcher = vi.fn(async () => hosted
+      ? new Response(`event: response.failed\ndata: ${JSON.stringify(frame)}\n\n`, { headers: { "Content-Type": "text/event-stream" } })
+      : new Response("[invalid response body"))
+    await expect(streamCompletion({ ...request(responses), fetchImpl: fetcher })).rejects.toMatchObject({ message })
+    expect(fetcher).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    { web: "off", status: "incomplete", detail: "", partial: true, localCall: false },
+    { web: "cloud", status: "incomplete", detail: "", partial: true, localCall: false },
+    { web: "off", status: "failed", detail: "", partial: false, localCall: false },
+    { web: "cloud", status: "incomplete", detail: "The hosted lookup failed.", partial: true, localCall: false },
+    { web: "cloud", status: "incomplete", detail: "", partial: false, localCall: true },
+  ] as const)("ends the current request on a $status Responses terminal with Web $web and local call $localCall", async ({ web, status, detail, partial, localCall }) => {
+    saveWebExecution(web)
+    const responses = { ...provider, api: "responses" as const }
+    const options = request(responses)
+    const text = "The inventory returned a partial result."
+    const frames = [
+      ...(partial ? [{ type: "response.output_text.delta", delta: text }] : []),
+      ...(localCall ? [{
+        type: "response.output_item.done", output_index: 0,
+        item: { type: "function_call", name: "web_search", call_id: "call_fixture", arguments: '{"query":"fixture inventory"}' },
+      }] : []),
+      {
+        type: `response.${status}`,
+        response: { status, output: [], incomplete_details: null, error: detail ? { code: "server_error", message: detail } : null },
+      },
+    ]
+    const fetcher = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      expect(url).toBe(session.origin + "/v1/responses")
+      const body = JSON.parse(String(init?.body))
+      expect(Boolean(body.tools?.length)).toBe(web === "cloud")
+      return new Response(frames.map(frame => `event: ${frame.type}\ndata: ${JSON.stringify(frame)}\n\n`).join(""), {
+        headers: { "Content-Type": "text/event-stream" },
+      })
+    })
+    const onTool = vi.fn()
+    await expect(streamCompletion({ ...options, fetchImpl: fetcher, onTool })).rejects.toMatchObject({
+      status, message: detail || `responses_${status}`,
+    })
+    if (partial) expect(options.onDelta).toHaveBeenLastCalledWith({ text, reasoning: "" })
+    else expect(options.onDelta).not.toHaveBeenCalled()
+    expect(onTool).not.toHaveBeenCalled()
+    expect(fetcher).toHaveBeenCalledTimes(1)
+  })
+
+  it("does not treat a personal provider's Responses terminal detail as a missing endpoint", async () => {
+    const responses = { ...provider, sourceKind: "phone" as const, api: "responses" as const, baseURL: "https://model.invalid/v1", apiKey: "fixture" }
+    const message = "The requested tool result was not found."
+    const frame = { type: "response.failed", response: { status: "failed", error: { code: "server_error", message } } }
+    const fetcher = vi.fn(async () => new Response(`data: ${JSON.stringify(frame)}\n\n`, {
+      headers: { "Content-Type": "text/event-stream" },
+    }))
+    await expect(streamCompletion({ ...request(responses), fetchImpl: fetcher })).rejects.toMatchObject({ message })
+    expect(fetcher).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps the preset wire and delivers the answer after Gateway-owned tool execution", async () => {
+    const responses = { ...provider, api: "responses" as const }
+    const userTurn = { role: "user" as const, parts: [{ kind: "text" as const, text: "Count the published examples" }] }
+    const answer = "The index contains 7 matching records."
+    const frames = [
+      { type: "response.created", response: { id: "resp_example", status: "in_progress" } },
+      { type: "response.output_text.delta", delta: answer },
+      { type: "response.completed", response: { id: "resp_example", status: "completed", output: [] } },
+    ]
+    const fetcher = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      expect(url).toBe(session.origin + "/v1/responses")
+      const body = JSON.parse(String(init?.body))
+      expect(body).toMatchObject({ model: "model", input: [{ role: "user", content: [{ type: "input_text", text: userTurn.parts[0].text }] }] })
+      expect(body).not.toHaveProperty("tools")
+      return new Response(frames.map(frame => `event: ${frame.type}\ndata: ${JSON.stringify(frame)}\n\n`).join(""), {
+        headers: { "Content-Type": "text/event-stream" },
+      })
+    })
+    const onTool = vi.fn()
+    const options = request(responses)
+    await streamCompletion({ ...options, turns: [userTurn], fetchImpl: fetcher, onTool })
+    expect(options.onDelta).toHaveBeenLastCalledWith({ text: answer, reasoning: "" })
+    expect(onTool).not.toHaveBeenCalled()
+    expect(fetcher).toHaveBeenCalledTimes(1)
+  })
+
   it.each(["models", "completion"])("a %s authentication refusal invalidates authority before an unbounded error body finishes", async (mode) => {
     let finish!: () => void
     let cancelled = false

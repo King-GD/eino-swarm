@@ -35,6 +35,11 @@ export function parseQuotedMessage(text: string): QuotedPayload {
   return { quotes: [], body: raw }
 }
 
+export function displayQuotedText(text: string): string {
+  const { quotes, body } = parseQuotedMessage(text)
+  return quotes.length ? [...quotes, body].filter(Boolean).join("\n\n") : text
+}
+
 function parseTagged(text: string): QuotedPayload {
   const quotes = collectTag(text, SELECTED_TEXT_TAG)
   const requests = collectTag(text, USER_REQUEST_TAG)

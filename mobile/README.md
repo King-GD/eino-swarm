@@ -274,6 +274,9 @@ Responses terminal output must contain every streamed function call with its
 complete, consistent identity and arguments. Terminal frames seal execution.
 Repeated response/call receipts fail before another cloud request; reusing a
 call ID without a response identity is rejected as ambiguous within that turn.
+An incomplete or failed Responses terminal leaves the partial reply and an
+error together in history. The app displays the service's public diagnostic
+when available, and a localized message when the service omits one.
 
 PC execution requires a connected desktop client. Requests carry only the
 execution preference, never the Mobile credential. The PC persists the

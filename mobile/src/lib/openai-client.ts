@@ -15,6 +15,7 @@ import {
   redact,
   replyFromJSON,
   responsesRequestBody,
+  ResponsesTerminalError,
   takeSSE,
   type ApiStyle,
   type StreamPiece,
@@ -136,7 +137,7 @@ export async function streamCompletion(input: {
   const imageTarget = input.generateImage && gatewayImageTarget(input.provider)
   const continuation = tools || imageTarget ? new ToolContinuation() : null
   let imageAttempted = false
-  let acceptedGatewayToolResponse = false
+  let acceptedGatewayResponse = false
   let seenToolFrames = false
   let sawToken = false
   let previousText = ""
@@ -208,7 +209,8 @@ export async function streamCompletion(input: {
       const message = continuation && toolUnsupported(raw, opened.status) ? "cloud_tools_model_unsupported" : redact(errorText(raw, opened.status), input.provider.apiKey)
       throw new ModelHttpError(message, opened.status)
     }
-    if (observe) acceptedGatewayToolResponse = true
+    // Gateway can execute and bill hosted calls before sending any answer tokens.
+    if (authority) acceptedGatewayResponse = true
     try {
       const piece = await readCompletion(iterator, (delta) => {
         onToken()
@@ -240,7 +242,8 @@ export async function streamCompletion(input: {
           if (stopped) throw err instanceof ModelCallError ? err : stopError(ctrl)
           const modelErr =
             err instanceof ModelCallError ? err : new ModelCallError("network", "http")
-          const retry = style === "responses" && !acceptedGatewayToolResponse && !sawToken && !seenToolFrames && !(continuation?.calls) && modelErr.kind !== "abort"
+          const retry = style === "responses" && !acceptedGatewayResponse && !sawToken && !seenToolFrames &&
+            !continuation?.calls && modelErr.kind !== "abort" && !(modelErr instanceof ResponsesTerminalError)
           const kind = retry && modelErr.kind === "http" ? rejectedField(modelErr.message) : ""
           if (kind === "summary" && !omitSummary) {
             omitSummary = true
@@ -413,7 +416,7 @@ async function readCompletion(
     }
     try {
       collector?.accept(data)
-      const piece = pieceFromData(data, thinkingOff)
+      const piece = pieceFromData(data, thinkingOff, event)
       if (piece === "done") { ended = true; return false }
       if (piece) return apply(piece)
       // A stream that sends only the completed snapshot has no deltas.

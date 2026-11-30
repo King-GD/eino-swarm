@@ -1,5 +1,6 @@
 @import 'tailwindcss';
 @import '../../frontend/src/styles/easm.css';
+@import '../../frontend/src/styles/marquee.css';
 @import '../../frontend/src/styles/scroll-fade.css';
 
 /* The phone paints `.dark` from the system theme. Follow that class. */
@@ -9,6 +10,7 @@
    package. Scan that file so light and dark Shiki classes ship. */
 @source '../../frontend/src/lib/highlighter.tsx';
 @source '../../frontend/src/components/app/task-panel-frame.tsx';
+@source '../../frontend/src/components/app/marquee.tsx';
 @source '../../frontend/src/components/app/easm';
 @source '../../frontend/src/components/app/native-task-panels.tsx';
 @source '../../frontend/src/components/app/graph';

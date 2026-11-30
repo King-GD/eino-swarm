@@ -76,6 +76,10 @@ func (f *fixture) model(w http.ResponseWriter, r *http.Request, source string) {
 		f.chunkedModel(w, r)
 		return
 	}
+	if f.modelMode == "reasoning" {
+		f.reasoningModel(w, r)
+		return
+	}
 	if f.modelMode == "tools" {
 		if len(input.Tools) == 0 {
 			f.modelText(w, "Native ordinary answer")

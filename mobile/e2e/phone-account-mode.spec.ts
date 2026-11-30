@@ -1,6 +1,7 @@
 import { activateComposer } from "./composer-controls"
 import { fixtureCapabilities } from "../src/test/capabilities"
 import { test, expect, type Page } from "@playwright/test"
+import { startAccountFixture } from "./account-fixture/browser-fixture"
 
 const origin = "https://gateway.invalid"
 const user = { id: "owner", username: "Test user", avatar_url: "https://images.fofa.info/account.png", approval_status: "approved", enabled: true }
@@ -166,6 +167,69 @@ test("Account streams a Gateway reply from the phone while all PCs are unavailab
   expect(requests).toEqual([{ model: "conversation", authorization: "Bearer " + token }])
 })
 
+test("Account direct chat animates live reasoning in a single collapsed row", async ({ page }, info) => {
+  test.setTimeout(90_000)
+  const fixture = await startAccountFixture(info)
+  const control = async (query: string) => {
+    expect((await page.request.get(fixture.origin + "/fixture/control?" + query)).ok()).toBe(true)
+  }
+  try {
+    await control("review=approved&pc=hide&api=on&model=reasoning")
+    await page.addInitScript((origin) => localStorage.setItem("zwai.phone.gateway.origin", origin), fixture.origin)
+    await page.goto("/")
+    const popup = page.waitForEvent("popup")
+    await page.getByRole("button", { name: "登录", exact: true }).click()
+    const browser = await popup
+    await browser.getByRole("button", { name: "Sign in to test gateway", exact: true }).click()
+    await browser.getByRole("button", { name: "Authorize test device", exact: true }).click()
+    await expect(browser.getByRole("heading", { name: "Device authorized. Return to zwai.", exact: true })).toBeVisible()
+    await browser.close()
+    await page.getByRole("tab", { name: "对话", exact: true }).click()
+    await page.getByRole("textbox", { name: "消息", exact: true }).fill("Check the current reasoning.")
+    await page.getByRole("button", { name: "发送", exact: true }).click()
+
+    const toggle = page.getByRole("button", { name: "思考", exact: true })
+    const marquee = toggle.getByTestId("marquee")
+    const body = page.getByTestId("phone-thought")
+    await expect(toggle).toHaveAttribute("aria-expanded", "false")
+    await expect(page.getByTestId("work-fold")).toHaveCount(0)
+    await expect(body).toHaveCount(0)
+    await expect(marquee).toHaveText("Check the evidence.")
+    await expect(marquee).toHaveAttribute("data-marquee", "shimmer")
+    await expect(marquee.locator("span")).toHaveCSS("animation-name", "shimmer")
+
+    await control("reasoning_advance=1")
+    await expect(marquee).toContainText("Compare each observation")
+    await expect(marquee).not.toContainText("Check the evidence.")
+    await expect(marquee).toHaveAttribute("data-marquee", "on")
+    const track = marquee.locator(":scope > span")
+    await expect(track).toHaveCSS("animation-name", "marquee")
+    const start = await track.evaluate((node) => getComputedStyle(node).transform)
+    await expect.poll(() => track.evaluate((node) => getComputedStyle(node).transform)).not.toBe(start)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await page.screenshot({ path: info.outputPath("direct-live-reasoning.png") })
+
+    await page.emulateMedia({ reducedMotion: "reduce" })
+    await expect(track).toHaveCSS("animation-name", "none")
+    await toggle.click()
+    await expect(marquee).toHaveCount(0)
+    await expect(body).toContainText("Check the evidence.")
+    await expect(body).toContainText("Compare each observation")
+    await toggle.click()
+    await expect(marquee).toHaveAttribute("data-marquee", "off")
+
+    await control("reasoning_advance=1")
+    await expect(page.getByText("Native reasoning answer", { exact: true })).toBeVisible()
+    await expect(marquee).toHaveCount(0)
+    await expect(toggle).toHaveAttribute("aria-expanded", "false")
+    const state = await (await page.request.get(fixture.origin + "/fixture/state")).json()
+    expect(state.data.counts).toMatchObject({ gateway_model_calls: 1, reasoning_frames: 2, model_successes: 1 })
+    expect(state.data.counts.connect ?? 0).toBe(0)
+  } finally {
+    await fixture.cleanup()
+  }
+})
+
 test("Account Responses sends the previous reply after reopening a direct conversation", async ({ page }) => {
   await hiddenGateway(page, false, "responses")
   await page.route(origin + "/v1/models", route => route.fulfill({ json: { data: [
@@ -215,6 +279,138 @@ test("Account Responses sends the previous reply after reopening a direct conver
     ],
   ])
   await expect(page.getByText("Follow-up reply", { exact: true })).toBeVisible()
+})
+
+test("Account Responses shows a hosted tool failure without sending the turn again", async ({ page }) => {
+  await hiddenGateway(page, false, "responses")
+  await page.route(origin + "/v1/models", route => route.fulfill({ json: { data: [{ id: "conversation", model_type: "chat" }] } }))
+  const requests: string[] = []
+  const failure = "Hosted tool result not found"
+  await page.route(origin + "/v1/responses", async route => {
+    requests.push("responses")
+    const event = { type: "response.failed", response: { status: "failed", error: { code: "server_error", message: failure } } }
+    await route.fulfill({ contentType: "text/event-stream", body: `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n` })
+  })
+  await page.route(origin + "/v1/chat/completions", async route => {
+    requests.push("chat")
+    await route.fulfill({ json: { choices: [{ message: { content: "Replay reply" } }] } })
+  })
+  await page.goto("/")
+  await page.getByRole("tab", { name: "对话", exact: true }).click()
+  await page.getByRole("textbox", { name: "消息", exact: true }).fill("Count the published examples")
+  const send = page.getByRole("button", { name: "发送", exact: true })
+  await send.click()
+  await expect(page.getByText(failure, { exact: true })).toBeVisible()
+  expect(requests).toEqual(["responses"])
+})
+
+test("Account Responses keeps partial text and shows an incomplete reply error after reopening", async ({ page }) => {
+  await hiddenGateway(page, false, "responses")
+  await page.route(origin + "/v1/models", route => route.fulfill({ json: { data: [{ id: "conversation", model_type: "chat" }] } }))
+  const requests: string[] = []
+  const partial = "The inventory lookup had only returned one page."
+  const question = "Summarize the published inventory"
+  await page.route(origin + "/v1/responses", async route => {
+    requests.push("responses")
+    const events = [
+      { type: "response.output_text.delta", delta: partial },
+      { type: "response.incomplete", response: { status: "incomplete", output: [], incomplete_details: null, error: null } },
+    ]
+    await route.fulfill({
+      contentType: "text/event-stream",
+      body: events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""),
+    })
+  })
+  await page.route(origin + "/v1/chat/completions", async route => {
+    requests.push("chat")
+    await route.fulfill({ json: { choices: [{ message: { content: "Replay reply" } }] } })
+  })
+  await page.goto("/")
+  const chat = page.getByRole("tab", { name: "对话", exact: true })
+  const transcript = page.getByTestId("transcript")
+  const assertIncompleteReply = async () => {
+    await expect(transcript.getByRole("alert")).toContainText("模型返回的答复未完成。")
+    await expect(transcript.getByText(partial, { exact: true })).toBeVisible()
+    expect(requests).toEqual(["responses"])
+  }
+  await chat.click()
+  await page.getByRole("textbox", { name: "消息", exact: true }).fill(question)
+  await page.getByRole("button", { name: "发送", exact: true }).click()
+  await assertIncompleteReply()
+  await page.reload()
+  await chat.click()
+  await page.getByRole("button", { name: question }).click()
+  await assertIncompleteReply()
+})
+
+test("Account direct chat retries a Web tool failure and edits user history on the phone", async ({ page }, info) => {
+  await hiddenGateway(page, false, "responses")
+  await page.route(origin + "/v1/models", route => route.fulfill({ json: { data: [{ id: "conversation", model_type: "chat" }] } }))
+  const requests: unknown[] = []
+  let searches = 0
+  await page.route(origin + "/v1/web/search", async route => {
+    expect(route.request().headers().authorization).toBe("Bearer " + token)
+    searches++
+    await route.fulfill({ status: 500, json: { success: false } })
+  })
+  await page.route(origin + "/v1/responses", async route => {
+    const body = route.request().postDataJSON()
+    expect(route.request().headers().authorization).toBe("Bearer " + token)
+    expect(body.model).toBe("conversation")
+    requests.push(body.input)
+    const first = requests.length === 1
+    const output = first ? [{
+      type: "function_call", call_id: "search-failed", name: "web_search", arguments: '{"query":"example evidence"}',
+    }] : []
+    const events = [
+      ...first ? [] : [{ type: "response.output_text.delta", delta: "Gateway answer " + requests.length }],
+      { type: "response.completed", response: { id: "reply-" + requests.length, status: "completed", output } },
+    ]
+    await route.fulfill({ contentType: "text/event-stream", body: events.map(event => `data: ${JSON.stringify(event)}\n\n`).join("") })
+  })
+
+  const question = "Find supporting evidence"
+  const replacement = "Summarize the evidence"
+  await page.goto("/")
+  const chat = page.getByRole("tab", { name: "对话", exact: true })
+  await chat.click()
+  const transcript = page.getByTestId("transcript")
+  const input = page.getByRole("textbox", { name: "消息", exact: true })
+  const send = page.getByRole("button", { name: "发送", exact: true })
+  const userRow = transcript.locator("[data-phone-prompt]").first()
+  await input.fill(question)
+  await send.click()
+  await expect(transcript.getByRole("alert")).toContainText("云端联网工具未能完成")
+  await transcript.getByTestId("work-fold").click()
+  await expect(transcript.getByRole("button", { name: /web_search/ })).toBeVisible()
+  await expect(userRow.getByRole("button", { name: "复制消息" })).toBeVisible()
+  await expect(userRow.getByRole("button", { name: "编辑消息" })).toBeEnabled()
+  await page.screenshot({ path: info.outputPath("direct-web-error-actions.png") })
+
+  await transcript.getByRole("button", { name: "重试", exact: true }).click()
+  await expect(transcript.getByText("Gateway answer 2", { exact: true })).toBeVisible()
+  await expect(transcript.getByText(question, { exact: true })).toHaveCount(1)
+  await expect(transcript.getByRole("alert")).toHaveCount(0)
+  expect(requests[1]).toEqual(requests[0])
+  expect(searches).toBe(1)
+
+  await input.fill("Later question")
+  await send.click()
+  await expect(transcript.getByText("Gateway answer 3", { exact: true })).toBeVisible()
+  await userRow.getByRole("button", { name: "编辑消息" }).click()
+  const editor = userRow.getByRole("textbox", { name: "编辑消息" })
+  await expect(editor).toHaveValue(question)
+  await editor.fill(replacement)
+  await userRow.getByRole("button", { name: "重新发送" }).click()
+  await expect(transcript.getByText("Gateway answer 4", { exact: true })).toBeVisible()
+  await expect(transcript.getByText("Later question", { exact: true })).toHaveCount(0)
+  expect(requests[3]).toEqual([{ role: "user", content: [{ type: "input_text", text: replacement }] }])
+  await page.reload()
+  await chat.click()
+  await page.getByRole("button", { name: `打开 ${question}`, exact: true }).click()
+  await expect(transcript.getByText(replacement, { exact: true })).toBeVisible()
+  await expect(transcript.getByText("Gateway answer 4", { exact: true })).toBeVisible()
+  expect(requests).toHaveLength(4)
 })
 
 test("debug mode switch works with a hidden Gateway catalog", async ({ page }, info) => {

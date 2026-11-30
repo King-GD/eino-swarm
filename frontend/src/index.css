@@ -1,5 +1,6 @@
 @import 'tailwindcss';
 @import './styles/easm.css';
+@import './styles/marquee.css';
 @import './styles/scroll-fade.css';
 @import './styles/palettes.css';
 
@@ -110,8 +111,6 @@
   --animate-accordion-down: accordion-down var(--duration-base) var(--ease-out);
   --animate-accordion-up: accordion-up var(--duration-fast) var(--ease-in);
   --animate-breathe: breathe 1.6s var(--ease-in-out) infinite;
-  --animate-marquee: marquee 12s linear infinite;
-  --animate-shimmer: shimmer 2.2s var(--ease-in-out) infinite;
   --animate-swap-in: swap-in var(--duration-base) var(--ease-out) both;
   --animate-swap-out: swap-out var(--duration-base) var(--ease-in) both;
   /* Arrival for a banner, toast or floating control: a short rise, never a
@@ -144,22 +143,6 @@
     50% {
       opacity: 0.45;
       transform: scale(0.82);
-    }
-  }
-  @keyframes marquee {
-    from {
-      transform: translateX(0);
-    }
-    to {
-      transform: translateX(-50%);
-    }
-  }
-  @keyframes shimmer {
-    from {
-      background-position: 200% center;
-    }
-    to {
-      background-position: -200% center;
     }
   }
   @keyframes swap-in {
@@ -715,8 +698,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-marquee,
-  .animate-shimmer,
   .animate-ping,
   .animate-breathe,
   .animate-pulse,

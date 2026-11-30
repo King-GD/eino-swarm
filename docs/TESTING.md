@@ -798,6 +798,27 @@ record those separately when running the packaged clients.
 
 ## Phone-direct Responses history (`F-230` / `C-013`)
 
+`mobile/src/lib/openai-client-authority.test.ts` sends explicit incomplete and
+failed Responses terminals over the actual fetch transport, with and without
+client Web functions. It checks the preserved public message or generic
+failure, partial text, and one model request. The phone-account browser spec
+verifies that a reasonless incomplete reply has a localized error and retains
+its partial text after reload.
+
+`mobile/e2e/phone-account-mode.spec.ts` uses a Gateway model in Account mode
+without a PC, fails its Web call, and checks that Retry sends the same input
+once. It checks the message actions, edits an earlier user input, and reopens
+the rewound conversation. Unit cases cover saved failures, unavailable
+attachments, retained image bytes and model safety refusals.
+
+For packaged iOS use the loopback account fixture and select
+`AppUITests/BindFlowTests/testNativeDirectChatRetryEditAndCopy` from
+`mobile/e2e/ios-gateway-account.swift`. Use a private fresh simulator and the
+packaged public bytes as documented in [Native account-flow fixture](../mobile/README.md#native-account-flow-fixture).
+The case pastes into the native composer and compares it with the original
+message. Collect that screen and the reached retry and edit screens before
+deleting the simulator.
+
 `make model-check` includes `models/mobile/DirectResponsesHistory.tla`. The
 model checks the first request and a follow-up with symbolic text, image and
 file parts, up to two parts per message. `RequestsUseInputTypes` catches the
@@ -1376,6 +1397,14 @@ starts closed in live and reopened history. Groups containing tools retain the
 outer summary and independent thought controls. A live mixed-group ticker may
 contain the last reasoning line: inspect the `phone-thought` body and its button
 state, rather than asserting that no matching text exists anywhere on screen.
+
+`mobile/e2e/phone-account-mode.spec.ts` waits at two actual streamed Gateway
+reasoning frames. It checks shimmer on a short line, horizontal movement on a
+long one, reduced motion, and the single disclosure through answer completion.
+Packaged iOS uses the loopback [native account fixture](../mobile/README.md#native-account-flow-fixture)
+and selects `AppUITests/BindFlowTests/testNativeDirectChatShowsLiveReasoningMarquee`
+from `mobile/e2e/ios-gateway-account.swift`. Inspect the short, scrolling, and
+finished screenshots with the fixture counters and packaged asset hashes.
 
 Native entry points are `ReasoningFoldTest` in the Android instrumentation tree
 and `mobile/e2e/ios-reasoning-fold.swift` with `scripts/ios-layout-fixture.py`.
