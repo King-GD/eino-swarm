@@ -585,6 +585,9 @@ export const en = {
   "notice.modelServiceTransport": "the connection to the model service dropped",
   "notice.modelRetryReadTimeout": "Model response read timed out. Retrying.",
   "notice.modelServiceReadTimeout": "Model response read timed out.",
+  "notice.modelServiceIncompleteNoReason": "The model service returned an incomplete response without giving a reason.",
+  "notice.modelServiceContentFiltered": "The model service stopped the response because of content filtering.",
+  "notice.modelServiceIncomplete": "The model service returned an incomplete response.",
   "notice.contextOverflowRetry":
     "The prompt exceeds the model window. Compressing and trying once.",
   "notice.contextOverflow":

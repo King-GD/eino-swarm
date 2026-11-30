@@ -65,6 +65,14 @@ const NOTICE_EXACT: Record<string, MessageKey> = {
   "the model service is unavailable": "notice.modelServiceUnavailable",
   "the connection to the model service dropped": "notice.modelServiceTransport",
   "model response read timed out": "notice.modelServiceReadTimeout",
+  "the model service returned an incomplete response without giving a reason": "notice.modelServiceIncompleteNoReason",
+  "responses did not complete: upstream did not provide a reason": "notice.modelServiceIncompleteNoReason",
+  "the model service stopped the response because of content filtering": "notice.modelServiceContentFiltered",
+  "responses did not complete: content_filter": "notice.modelServiceContentFiltered",
+  "the model service returned an incomplete response": "notice.modelServiceIncomplete",
+  "responses did not complete: upstream provided an unrecognized reason": "notice.modelServiceIncomplete",
+  "responses did not complete: max_messages": "notice.modelServiceIncomplete",
+  "responses did not complete: steered": "notice.modelServiceIncomplete",
   "The prompt exceeds the model window. Compressing and trying once.":
     "notice.contextOverflowRetry",
   "the prompt plus the requested output exceeds this model's context window; automatic compact could not free enough space. Lower Max completion tokens in Settings → Swarm, or shorten the request, then retry":
@@ -97,6 +105,9 @@ const NOTICE_EXACT: Record<string, MessageKey> = {
 
 const REVIEW_FAIL_PREFIX = "Memory review failed: "
 const LIBRARY_PREFIX = "Saved to the skill library: "
+// Stored worker receipts include Eino's transport wrapper around known Responses errors.
+const WORKER_RESPONSES_INCOMPLETE =
+  /^(?:\[(?:NodeRunError|GraphRunError)\] )*(?:failed to receive stream chunk: )?(responses did not complete: [^\r\n]+)(?:\r?\n(?:-{2,}\r?\n)?node path: \[[^\]\r\n]*\])?$/
 const AUTO_COMPACT_RE =
   /^Context compressed \((\d+) → (\d+) tokens\)\. The transcript is unchanged\.$/
 
@@ -180,7 +191,8 @@ export function localizeNotice(text: string, locale: Locale): string {
   if (firstByteWait) return t(locale, "notice.firstByteTimeout", { duration: firstByteWait })
   const peer = /^Peer task ([^:]*): ([\s\S]*)$/.exec(text)
   if (peer) return t(locale, "notice.peerTask", { id: peer[1], text: peer[2] })
-  const key = NOTICE_EXACT[text]
+  const workerResponse = WORKER_RESPONSES_INCOMPLETE.exec(text)?.[1]
+  const key = NOTICE_EXACT[workerResponse ?? text]
   if (key) return t(locale, key)
   if (text.startsWith(REVIEW_FAIL_PREFIX)) {
     return t(locale, "notice.reviewFailed", {
