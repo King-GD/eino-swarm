@@ -2,6 +2,7 @@ import { Download, FileText, FolderOpen, Loader2, RefreshCw } from "lucide-react
 import { useMemo, useState } from "react"
 
 import { CopyButton } from "@/components/app/copy-button"
+import { FilePreviewAudio } from "@/components/app/file-preview-audio"
 import { HtmlFilePreview, PackageFilePreview, TableFilePreview } from "@/components/app/document-preview"
 import { MemoMarkdown } from "@/components/app/markdown"
 import { SOURCE_KIND_CLASS } from "@/components/app/source-code"
@@ -77,6 +78,7 @@ export function FilePreviewDialog({ threadId, path, location, canReveal, onRevea
           {error ? <p role="alert" className="wrap-break-word text-sm text-destructive">{error}</p> : null}
           {file?.kind === "download" ? <p className="text-sm text-muted-foreground">{t(file.reason === "too-large" ? "files.tooLarge" : "files.unsupported")}</p> : null}
           {file?.kind === "image" && url ? <FilePreviewImage key={url} src={url} name={name} /> : null}
+          {file?.kind === "audio" && url ? <FilePreviewAudio key={url} src={url} name={name} errorMessage={t("files.audioError")} /> : null}
           {file?.kind === "document" ? <PackageFilePreview key={`${path}:${file.bytes.byteLength}`} format={file.format} bytes={file.bytes} /> : null}
           {file?.kind === "text" ? (
             file.text === "" ? <p className="text-sm text-muted-foreground">{t("files.emptyFile")}</p> : html && mode === "preview" ? (

@@ -414,6 +414,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   "files.invalidImage": "无法显示此图片，请下载后查看原文件。",
   "files.tooLarge": "文件超过 8 MiB 预览上限，请下载后查看内容。",
   "files.unsupported": "暂不支持预览此文件类型或编码，请下载后查看内容。",
+  "files.audioError": "无法播放此音频，可下载后用其他应用打开。",
   "files.previous": "上一个",
   "files.next": "下一个",
   "files.sheets": "工作表",

@@ -1,6 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises"
 import { expect, test, type Download, type Locator, type Page } from "@playwright/test"
 import { epubPath, largeLandscapePath, mockOutputFiles } from "../src/lib/mock-files"
+import { previewAudioBytes } from "../../frontend/e2e/fixtures/preview-audio"
 
 async function openOutput(page: Page, name: string, url = "/?mock=1&tick=0") {
   await page.goto(url)
@@ -9,6 +10,29 @@ async function openOutput(page: Page, name: string, url = "/?mock=1&tick=0") {
   await page.getByRole("button", { name, exact: true }).click()
   return page.getByTestId("phone-file-preview")
 }
+
+test("plays paired audio from Outputs and preserves downloads on playback failure", async ({ page }) => {
+  const name = "recording.wav"
+  const preview = await openOutput(page, name, "/?mock=1&tick=0&file-preview=audio")
+  const player = preview.locator("audio[controls]").and(preview.getByLabel(name, { exact: true }))
+  await expect(player).toBeVisible()
+  await expect.poll(() => player.evaluate((audio: HTMLAudioElement) => audio.duration)).toBe(4)
+  await expect(player).toHaveJSProperty("paused", true)
+  const downloaded = await downloadBytes(page)
+  expect(downloaded.name).toBe(name)
+  expect(downloaded.bytes).toEqual(Buffer.from(previewAudioBytes()))
+
+  await player.tap({ position: { x: 23, y: 27 } })
+  await expect.poll(() => player.evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeGreaterThan(0)
+  const playing = await player.elementHandle()
+  await page.getByRole("button", { name: "返回列表" }).tap()
+  await expect(preview).toHaveCount(0)
+  await expect.poll(() => playing!.evaluate((audio: HTMLAudioElement) => audio.paused)).toBe(true)
+
+  await page.getByRole("button", { name: "broken.wav", exact: true }).tap()
+  await expect(preview.getByRole("alert")).toContainText("无法播放此音频")
+  expect((await downloadBytes(page)).bytes.toString()).toBe("Invalid recording")
+})
 
 test("paired file links open the current task preview directly from the transcript", async ({ page }) => {
   const url = "/?mock=1&tick=0&history=file-links&file-preview=task-workspaces"

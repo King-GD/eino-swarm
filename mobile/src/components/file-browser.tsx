@@ -11,6 +11,8 @@ import { installAndroidBack } from "@/lib/android-back"
 import { t } from "@/lib/i18n"
 import type { RemoteLink } from "@/lib/link"
 import { listWorkspaceView, previewKind, readWorkspaceFile, RemoteFileError } from "@/lib/remote-files"
+import { FilePreviewAudio } from "../../../frontend/src/components/app/file-preview-audio"
+import { audioPreviewMime } from "../../../frontend/src/lib/audio-preview"
 import { documentFormat, isHtmlPreviewPath, tableDelimiter } from "../../../frontend/src/lib/documents/kind"
 import { chooseWorkspaceFile } from "../../../frontend/src/lib/workspace-file-ref"
 import type { WorkspaceFile } from "@/lib/rpc"
@@ -161,7 +163,8 @@ export function FileBrowser({ link, threadId, onClose, status, running, covered 
     }, selected.location).then(({ bytes, mime }) => {
       if (signal.aborted) return
       const kind = previewKind(selected.name, mime, bytes.length)
-      const safeMime = kind === "image" || kind === "pdf" ? mime : "application/octet-stream"
+      const safeMime = kind === "audio" ? audioPreviewMime(selected.name, mime)
+        : kind === "image" || kind === "pdf" ? mime : "application/octet-stream"
       url = URL.createObjectURL(new Blob([bytes], { type: safeMime }))
       const text = kind === "text" ? new TextDecoder().decode(bytes) : ""
       setFile({ url, kind, text, bytes, mime })
@@ -290,6 +293,7 @@ export function FileBrowser({ link, threadId, onClose, status, running, covered 
             {file?.kind === "text" && !isHtmlPreviewPath(selected.path) && !tableDelimiter(selected.path) ? <TextFilePreview key={file.url} path={selected.path} text={file.text} /> : null}
             {file?.kind === "document" ? <PhoneRichPreview key={file.url} link={link} threadId={threadId} path={selected.path} text="" bytes={file.bytes} /> : null}
             {file?.kind === "image" ? <ImageFilePreview key={file.url} src={file.url} name={selected.name} /> : null}
+            {file?.kind === "audio" ? <FilePreviewAudio key={file.url} src={file.url} name={selected.name} errorMessage={t("files.audioError")} /> : null}
             {file?.kind === "pdf" ? <iframe src={file.url} title={selected.name} sandbox="allow-scripts" className="min-h-0 w-full flex-1 border-0" /> : null}
             {download ? <div className="shrink-0">{download}</div> : null}
           </>}

@@ -206,6 +206,7 @@ export const zh: Record<MessageKey, string> = {
   "files.progress": "{percent}% · {loaded} / {total}",
   "files.waiting": "仍在等待文件数据…",
   "files.unavailable": "无法预览此文件，可下载后用其他应用打开。",
+  "files.audioError": "无法播放此音频，可下载后用其他应用打开。",
   "files.updatePC": "当前 PC 版本尚不支持手机文件列表，请先更新 PC。",
   "files.tooLarge": "文件超过手机读取上限（32 MB）。",
   "files.download": "下载",

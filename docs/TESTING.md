@@ -9313,6 +9313,13 @@ Last-Modified time. A short-window case waits for the entrance animation to
 finish, checks that long GFM tables stay inside the preview, and captures the
 reached screen.
 
+The audio cases in `frontend/e2e/file-preview.spec.ts` and
+`mobile/e2e/file-preview-controls.spec.ts` open a four-second PCM WAV from
+the file list and verify metadata, actual playback, close while playing, and
+unchanged downloaded bytes. The phone fixture spans multiple file chunks and
+returns generic binary MIME for the WAV. A malformed recording checks the
+playback error and download fallback.
+
 The table-layout case measures actual rendered Latin and Chinese short labels
 beside long prose at two window widths, keeps long code tokens inside the
 preview, and scrolls a multi-column table to its final cell while retaining GFM

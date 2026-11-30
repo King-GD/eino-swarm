@@ -69,6 +69,13 @@ describe("phone workspace files", () => {
     expect(previewKind("report.pdf", "application/pdf", maxInlinePreviewBytes + 1)).toBe("download")
   })
 
+  it("previews audio up to the phone transfer limit without treating video as audio", () => {
+    expect(previewKind("recording.WAV", "application/octet-stream", maxPhoneFileBytes)).toBe("audio")
+    expect(previewKind("recording.WAV", "audio/wav", maxPhoneFileBytes + 1)).toBe("download")
+    expect(previewKind("audio", "audio/mp4", 100)).toBe("audio")
+    expect(previewKind("screen.mp4", "video/mp4", 100)).toBe("download")
+  })
+
   it("never renders agent HTML or SVG as same-origin markup", () => {
     expect(previewKind("index.html", "text/html", 10)).toBe("text")
     expect(previewKind("table.tsv", "application/octet-stream", 10)).toBe("text")
