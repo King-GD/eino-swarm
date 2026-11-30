@@ -59,17 +59,6 @@ func hasCollectedWorkerResult(reg *swarm.Registry, turnID string) bool {
 	return false
 }
 
-func visibleFinalRepairUsed(events []store.Event) bool {
-	for _, event := range events {
-		var retry struct{ Reason string }
-		if event.Kind == KindModelRetry && isManagerAgent(event.AgentID) &&
-			json.Unmarshal([]byte(event.Text), &retry) == nil && retry.Reason == visibleFinalRetryReason {
-			return true
-		}
-	}
-	return false
-}
-
 func (rt *runtime) claimVisibleFinalRepair(ctx context.Context, turn *store.Turn) error {
 	e := rt.engine
 	e.recordMu.Lock()
@@ -86,7 +75,7 @@ func (rt *runtime) claimVisibleFinalRepair(ctx context.Context, turn *store.Turn
 			return context.Canceled
 		}
 	}
-	if visibleFinalRepairUsed(events) {
+	if recordedManagerCompletions(events).visibleFinal {
 		return errEmptyVisibleFinal
 	}
 	event := store.Event{ThreadID: turn.ThreadID, TurnID: turn.ID, Kind: KindModelRetry, AgentID: swarm.DefaultManagerID,

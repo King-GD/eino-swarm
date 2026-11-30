@@ -226,10 +226,11 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 	if answerStateErr != nil {
 		return swarm.RunResult{}, answerStateErr
 	}
-	collectionContinued, collectionStateErr := e.workerCollectionContinued(turn, snapshots...)
-	if collectionStateErr != nil {
-		return swarm.RunResult{}, collectionStateErr
+	completionReceipts, completionStateErr := e.managerCompletionReceipts(turn, snapshots...)
+	if completionStateErr != nil {
+		return swarm.RunResult{}, completionStateErr
 	}
+	collectionContinued := completionReceipts.workerCollection
 	var res swarm.RunResult
 	var runErr error
 	var recoveryModel model.BaseChatModel
@@ -239,18 +240,11 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 	if restoreFailure != nil {
 		return res, restoreFailure
 	}
-	restoredFinalRepair := false
-	if resumed {
-		events, err := e.restoreTurnEvents(turn.ID, snapshots...)
-		if err != nil {
-			return res, fmt.Errorf("read visible answer retry allowance: %w", err)
-		}
-		restoredFinalRepair = visibleFinalRepairUsed(events)
-		// A recorded repair may already have reached the provider. Admit a
-		// saved visible candidate without making another model request.
-		if restoredFinalRepair && (restoredAnswer == nil || strings.TrimSpace(restoredAnswer.Final) == "") {
-			return res, errEmptyVisibleFinal
-		}
+	restoredFinalRepair := resumed && completionReceipts.visibleFinal
+	// A recorded repair may already have reached the provider. Admit a
+	// saved visible candidate without making another model request.
+	if restoredFinalRepair && (restoredAnswer == nil || strings.TrimSpace(restoredAnswer.Final) == "") {
+		return res, errEmptyVisibleFinal
 	}
 	if pending != nil && pending.State == "deferred" {
 		messages, budget, err = rt.continueAfterDeferredAnswer(ctx, turn, reg, swarm.RunResult{}, messages, used, budget, paused != nil && proceed)
