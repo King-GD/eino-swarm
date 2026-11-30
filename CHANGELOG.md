@@ -45,6 +45,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Desktop and Web show immediate feedback after Stop and catch up with the
+  engine when the live stream misses the cancellation.
 - Read aloud, dictation and other auxiliary model calls follow the selected
   conversation's Gateway source. Third-party presets keep their billing
   confirmation, and direct Gateway requests use the Gateway's own quota.

@@ -218,6 +218,7 @@ export const en = {
   "composer.fullAccessHint":
     "Agents can read and write files in this conversation's workspace and run commands.",
   "composer.stop": "Stop",
+  "composer.stopping": "Stopping…",
   "composer.send": "Send",
   "composer.sendHint": "Send (Enter)",
   "composer.model": "Model",

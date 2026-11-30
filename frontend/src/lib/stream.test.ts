@@ -252,10 +252,17 @@ describe("the event stream", () => {
 
   it("closes the connection when the caller unsubscribes", () => {
     const onClose = vi.fn()
-    const stop = subscribeEvents("th_1", { onEvent: vi.fn(), onClose })
+    const onEvent = vi.fn()
+    const onReady = vi.fn()
+    const stop = subscribeEvents("th_1", { onEvent, onReady, onClose })
+    const old = FakeEventSource.last
     stop()
-    expect(FakeEventSource.last.closed).toBe(true)
+    expect(old.closed).toBe(true)
     expect(onClose).toHaveBeenCalledWith("closed")
+    old.deliver("error", { kind: "error", seq: 13 })
+    old.deliver("ready", { seq: 13, status: { running: true } })
+    expect(onEvent).not.toHaveBeenCalled()
+    expect(onReady).not.toHaveBeenCalled()
   })
 
   // A connection that dropped on its own is retried by the browser; only a

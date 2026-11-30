@@ -55,6 +55,7 @@ import { isMac, readSidebarOpen, writeSidebarOpen } from "@/lib/utils"
 import { desktopShell, openLinksNatively } from "@/lib/shell"
 import { applyTheme, useApp } from "@/store/app"
 import { waitingThreadIds } from "@/store/app-schedule"
+import { stopIsPending } from "@/store/app-turn-controls"
 import { useSideChat } from "@/store/app-side-chat"
 import { useTraceFocus } from "@/store/trace-focus"
 import { useProjects } from "@/store/projects"
@@ -784,6 +785,7 @@ function AppComposer({
   const meta = useApp((s) => s.meta)
   const send = useApp((s) => s.send)
   const interrupt = useApp((s) => s.interrupt)
+  const stopping = useApp(stopIsPending)
   const followups = useApp((s) => s.followups)
   const steerFollowup = useApp((s) => s.steerFollowup)
   const activeTurnId = useApp((s) => s.status.running ? s.status.turn_id : undefined)
@@ -847,6 +849,7 @@ function AppComposer({
       }}
       onSend={(text, images, opts) => send(text, images, opts)}
       onStop={() => void interrupt()}
+      stopping={stopping}
       onUpload={upload}
       onRefreshModels={() => refreshCatalogs()}
       onEditProviders={onEditProviders}

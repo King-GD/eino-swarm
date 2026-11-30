@@ -215,6 +215,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   "composer.fullAccessHint":
     "代理可以读写这个会话工作区里的文件，并运行命令。",
   "composer.stop": "停止",
+  "composer.stopping": "正在停止…",
   "composer.send": "发送",
   "composer.sendHint": "发送 (Enter)",
   "composer.model": "模型",

@@ -135,11 +135,13 @@ export function subscribeEvents(
 
   for (const kind of KINDS) {
     source.addEventListener(kind, (e) => {
+      if (closed) return
       const parsed = parse(e as MessageEvent)
       if (parsed) handlers.onEvent(parsed)
     })
   }
   source.addEventListener("ready", (e) => {
+    if (closed) return
     try {
       handlers.onReady?.(JSON.parse((e as MessageEvent).data))
     } catch {
