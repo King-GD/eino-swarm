@@ -6794,7 +6794,10 @@ returning `store: not found`, it still replaces the open wake, while another
 conversation's id or a finished id does not arm a new one. `schedule_task` refuses a `GoalContinue` /
 `ScheduleContinue` / plan-implement turn, empty `report_schedule` findings
 are quiet, `next_in_s` rearms a delay that claim already marked `done`,
-garbage arguments come back as JSON `ok:false`. The worker's model request
+garbage arguments come back as JSON `ok:false`. The manager uses the tool
+declarations on the current request. `internal/engine/mcp_mount_test.go`
+verifies direct MCP exposure, execution and restore without duplicating its
+name in the system prompt. The worker's model request
 omits the ask and schedule tools. `internal/engine/history_worker_http_test.go`
 checks their absence on successive HTTP requests and their refusal receipts when
 the model guesses those names. The scheduler remains empty.
