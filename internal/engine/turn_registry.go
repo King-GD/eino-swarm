@@ -58,7 +58,18 @@ func (e *Engine) installLiveToolOffer(reg *swarm.Registry) {
 		if previous != nil {
 			out = append(out, previous(id)...)
 		}
-		return append(out, e.liveToolOffer())
+		offer := e.liveToolOffer()
+		offer.omitFromModel = isWorkerDenialTool
+		return append(out, offer)
 	}
 	reg.ConfigureWorkers(config)
+}
+
+func isWorkerDenialTool(name string) bool {
+	switch name {
+	case ToolAskUser, ToolScheduleWake, ToolScheduleTask, ToolCancelSchedule, ToolReportSchedule:
+		return true
+	default:
+		return false
+	}
 }

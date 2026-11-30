@@ -6756,7 +6756,13 @@ returning `store: not found`, it still replaces the open wake, while another
 conversation's id or a finished id does not arm a new one. `schedule_task` refuses a `GoalContinue` /
 `ScheduleContinue` / plan-implement turn, empty `report_schedule` findings
 are quiet, `next_in_s` rearms a delay that claim already marked `done`,
-garbage arguments come back as JSON `ok:false`, and workers get a deny stub.
+garbage arguments come back as JSON `ok:false`. The worker's model request
+omits the ask and schedule tools. `internal/engine/history_worker_http_test.go`
+checks their absence on successive HTTP requests and their refusal receipts when
+the model guesses those names. The scheduler remains empty.
+`internal/engine/project_description_http_test.go` checks that planning prompts
+and panel tools agree, and `cmd/zwai/tui_prompt_test.go` checks that the independent
+terminal prompt only offers capabilities mounted by the terminal.
 `internal/engine/schedule_tool_info_test.go` is why the tool names stay
 stable, Info text stays generic, a remaining-time estimate is biased to
 about a third, and `report_schedule` must not stretch the interval.

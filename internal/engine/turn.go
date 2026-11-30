@@ -267,7 +267,8 @@ func (e *Engine) wireWorkerSurface(reg *swarm.Registry, toolset *tools.Set, pc *
 	workers = append(workers, denyScheduleTools()...)
 	reg.SubAgentTools = workers
 	reg.WorkerPreamble = JoinPromptSections(WorkerEnvironmentPrompt(toolset.WorkspaceDir), toolset.TaskFileInstruction,
-		ExecFileSearchPrompt(toolset.Names), historyPrompt(toolset, historyForWorker), pc.workerPreambleTail())
+		ExecFileSearchPrompt(toolset.Names), historyPrompt(toolset, historyForWorker),
+		"Report questions and any need for a scheduled follow-up to the manager.", pc.workerPreambleTail())
 	reg.ToolOutputBinder = tools.BindToolOutput
 	if reg.WorkerContextValues == nil {
 		reg.WorkerContextValues = historyWorkerContextValues

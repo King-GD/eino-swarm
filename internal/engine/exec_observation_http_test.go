@@ -54,7 +54,7 @@ func TestManagerExecObservationUsesSameSessionOverHTTP(t *testing.T) {
 					var managesObservation bool
 					for _, message := range request.Messages {
 						if message.Role == schema.System &&
-							strings.Contains(message.Content, "This manager also has exec_status and wait_exec") &&
+							strings.Contains(message.Content, "Use exec_status with this turn's session ID") &&
 							strings.Contains(message.Content, "call wait_exec with that session ID") {
 							managesObservation = true
 						}
