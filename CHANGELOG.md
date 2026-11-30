@@ -7,6 +7,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 ## Unreleased
 
 - Desktop and phone conversations display Gateway-approved tool aliases, parameter previews, and progress as each tool runs.
+- Paired phone conversations display the Gateway's hosted tool timeout and retain completed tool activity in the transcript.
+- After collecting a successful worker result, the conversation host can make one tool-free attempt to finish a reasoning-only reply.
 
 ### Added
 
