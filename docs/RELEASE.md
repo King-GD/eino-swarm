@@ -606,8 +606,13 @@ and starts the service as the data owner. A failed checkpoint leaves the
 running engine in place. An enabled unit remains registered if startup needs
 to be retried. Keep the supervisor executable at the same path across ordinary
 phone updates. The data directory and its parent must be privately owned by
-the service user. Use a local ext4 or Btrfs volume with Linux `openat2` support,
-an ordinary directory on that volume and space for an independent data snapshot.
+the service user. Use a local ext4 or Btrfs volume, an ordinary directory on
+that volume and space for an independent data snapshot. The systemd service
+requires the `openat2` system call, introduced in Linux 5.6. The installer
+probes the running kernel before asking for confirmation or initializing a
+data directory. If the probe fails, it exits before sudo or contacting a
+running engine. Standalone Web and CLI use remain available on a host without
+`openat2`.
 
 To configure a custom unit directly, first stop the old installation and back
 up its data. For example, enable a system unit named `zwai-host.service` after

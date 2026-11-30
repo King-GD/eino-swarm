@@ -21,6 +21,7 @@ const (
 	dataDiscardPrefix = ".zwai-data-discard-"
 	dataTokenLength   = 64
 	maxDataTreeDepth  = 96
+	dataPathResolve   = unix.RESOLVE_BENEATH | unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_XDEV
 )
 
 // FileID identifies a data directory across atomic exchanges and reboots.
@@ -47,6 +48,22 @@ type DataPreparation struct {
 	DataDir    string `json:"data_dir"`
 	Original   FileID `json:"original"`
 	TrialToken string `json:"trial_token"`
+}
+
+// CheckDataKernelSupport probes the required path resolution before an
+// installer can create new data or request service authorization.
+func CheckDataKernelSupport() error {
+	fd, err := unix.Openat2(unix.AT_FDCWD, ".", &unix.OpenHow{
+		Flags:   unix.O_PATH | unix.O_DIRECTORY | unix.O_CLOEXEC,
+		Resolve: dataPathResolve,
+	})
+	if errors.Is(err, unix.ENOSYS) {
+		return fmt.Errorf("openat2 is unavailable; the systemd host service for paired phone updates requires Linux with openat2 support (introduced in Linux 5.6): %w", err)
+	}
+	if err != nil {
+		return fmt.Errorf("check openat2 support for the systemd host service: %w", err)
+	}
+	return unix.Close(fd)
 }
 
 // CheckDataSupport validates the current data slot and its parent without
@@ -438,7 +455,7 @@ func openDataEntry(dir *os.File, name string, flags int, mode uint32) (*os.File,
 	fd, err := unix.Openat2(int(dir.Fd()), name, &unix.OpenHow{
 		Flags:   uint64(flags | unix.O_CLOEXEC | unix.O_NOFOLLOW),
 		Mode:    uint64(mode),
-		Resolve: unix.RESOLVE_BENEATH | unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_XDEV,
+		Resolve: dataPathResolve,
 	})
 	if err != nil {
 		return nil, &os.PathError{Op: "open private data path", Path: name, Err: err}

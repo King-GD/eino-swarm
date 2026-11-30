@@ -90,6 +90,28 @@ func TestCheckDataSupportDoesNotCreateOrChangeSlots(t *testing.T) {
 	}
 }
 
+func TestHostInstallReportsMissingOpenat2(t *testing.T) {
+	// Run the same probe with a real ENOSYS on an old kernel or under a
+	// syscall filter that returns ENOSYS specifically for openat2.
+	fd, kernelErr := unix.Openat2(unix.AT_FDCWD, ".", &unix.OpenHow{
+		Flags:   unix.O_PATH | unix.O_DIRECTORY | unix.O_CLOEXEC,
+		Resolve: unix.RESOLVE_BENEATH | unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_XDEV,
+	})
+	if kernelErr == nil {
+		if err := unix.Close(fd); err != nil {
+			t.Fatal(err)
+		}
+	}
+	err := CheckDataKernelSupport()
+	if !errors.Is(err, kernelErr) {
+		t.Fatalf("kernel returned %v, preflight returned %v", kernelErr, err)
+	}
+	if errors.Is(kernelErr, unix.ENOSYS) &&
+		(!strings.Contains(err.Error(), "openat2 is unavailable") || !strings.Contains(err.Error(), "Linux 5.6")) {
+		t.Fatalf("missing actionable kernel requirement: %v", err)
+	}
+}
+
 func TestPreparedDataCanDisposeAnInterruptedCloneWithoutTouchingTheOriginal(t *testing.T) {
 	data := trialTestDataDir(t)
 	putTrialData(t, data, "still active")

@@ -77,6 +77,9 @@ func linuxHostInstallCandidate(dir string) (string, error) {
 	if _, err := os.Stat("/run/systemd/system"); err != nil {
 		return "", errors.New("paired phone installation requires a running systemd system manager")
 	}
+	if err := hostrecovery.CheckDataKernelSupport(); err != nil {
+		return "", err
+	}
 	if _, err := exec.LookPath("sudo"); err != nil {
 		return "", fmt.Errorf("find sudo for system service authorization: %w", err)
 	}
