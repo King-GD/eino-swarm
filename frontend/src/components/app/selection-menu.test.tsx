@@ -266,7 +266,7 @@ describe("SelectionMenu", () => {
     expect(onAdd).not.toHaveBeenCalled()
     expect(play).toHaveBeenCalledWith(selectionSpeechKey, "alpha beta", expect.objectContaining({ chunkChars: 1000 }))
     await play.mock.calls[0][2].synthesize("alpha beta", new AbortController().signal)
-    expect(synthesize).toHaveBeenCalledWith("alpha beta", expect.any(AbortSignal), speechReady().limits.output_bytes)
+    expect(synthesize).toHaveBeenCalledWith("alpha beta", expect.any(AbortSignal), speechReady().limits.output_bytes, undefined)
     expect(screen.getByRole("menuitem", { name: "Add to chat" })).toBeVisible()
   })
 
