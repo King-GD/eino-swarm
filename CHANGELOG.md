@@ -51,6 +51,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   third-party Gateway login. Account catalog rows keep the switch usable, an
   all-off personal list stays off across save/load, and catalog refresh no
   longer re-probes or rewrites a disabled endpoint. (#192)
+- Work graph writes use short references for completed tool results. Source
+  reads accept a result limit, and desktop and Web transcripts show both the
+  mode and limit in the collapsed tool row.
 - MCP tools whose registered names truncate a long remote spelling still accept
   a model call that restores the full middle segment with the same hash. The
   advertised wire name stays unchanged. (`F-176`, `C-041`, #183)

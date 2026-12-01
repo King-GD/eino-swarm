@@ -867,6 +867,10 @@ answers. Running it again can pick up excerpts that have no write receipt.
 Both actions require an idle, writable conversation. To correct a record, ask
 in the conversation.
 
+When inspecting a `read_graph` call in a desktop or Web conversation, the
+collapsed tool row shows the supplied fields and values. Open it to see the
+returned records or error.
+
 **Work records** opens the **Current task** by default, even inside a project.
 Use **Merge into project** from the task view to copy its recorded findings
 and to-dos to the project, where matching subjects and links merge. The panel

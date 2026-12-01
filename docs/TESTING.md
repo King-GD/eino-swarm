@@ -624,7 +624,12 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   rules (`graph-canvas.test.ts`), the shared kind catalog and revision frames,
   the store's revision/race handling and the read-only panel (to-do order,
   highlight and filter clicks, credential masks, failed read and retry).
-- Desktop browser: `frontend/e2e/graph-panel.spec.ts` draws the real force-graph
+- `TestGraphTraceSourcesCommitOnTheFirstWrite` replays the shape of a support
+  Trace through the real HTTP model adapter and Registry with offline results.
+  It verifies a source read with a limit followed by one committed graph write
+  whose two subjects cite exactly the selected durable tool results.
+- Desktop browser: `frontend/e2e/graph-panel.spec.ts` checks the collapsed
+  `read_graph` summary and its expandable receipt. It draws the real force-graph
   canvas, reads the rings through the `__graphScene` test hook, clicks to-dos and
   nodes, and reads `graph_updated` over the real SSE listener. One case holds
   the clear request while a separate HTTP request moves the conversation,

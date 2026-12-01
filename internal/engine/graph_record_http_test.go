@@ -66,8 +66,12 @@ func TestVoluntaryGraphWriteCitesTheSelectedToolResult(t *testing.T) {
 					if len(f.Function.Description) > 900 || !strings.Contains(f.Function.Description, "domain") {
 						t.Errorf("write description lost the compact identity catalog: %q", f.Function.Description)
 					}
-					if _, exists := f.Function.Parameters.Properties["evidence"]; exists {
-						t.Error("ordinary write advertises an external evidence field")
+					properties := f.Function.Parameters.Properties
+					_, hasExternal := properties["evidence"]
+					_, hasLegacy := properties["own_tool_call_ids"]
+					_, hasRefs := properties["source_refs"]
+					if hasExternal || hasLegacy || !hasRefs {
+						t.Errorf("ordinary write should advertise only source_refs for evidence: %+v", properties)
 					}
 				}
 			}
@@ -75,20 +79,20 @@ func TestVoluntaryGraphWriteCitesTheSelectedToolResult(t *testing.T) {
 		case 2:
 			panelAdmissionCall(w, request, "unrelated", "exec", `{"command":"printf unrelated-marker"}`)
 		case 3:
-			panelAdmissionCall(w, request, "source-menu", ToolReadGraph, `{"sources":true}`)
+			panelAdmissionCall(w, request, "source-menu", ToolReadGraph, `{"sources":true,"limit":1}`)
 		case 4:
 			menu := scriptedToolReceipt(request, "source-menu")
-			for _, want := range []string{"fact-source", "unrelated", "exec"} {
-				if !strings.Contains(menu, want) {
-					t.Errorf("missing %q in evidence list: %s", want, menu)
-				}
+			if strings.Count(menu, `"ref"`) != 1 || !strings.Contains(menu, `"tool":"exec"`) {
+				t.Errorf("limit should return just the newest eligible receipt: %s", menu)
 			}
-			if strings.Contains(menu, "source.example.test") || strings.Contains(menu, "unrelated-marker") {
-				t.Error("the evidence list returned tool payloads")
+			for _, private := range []string{"fact-source", "unrelated", "source.example.test", "unrelated-marker"} {
+				if strings.Contains(menu, private) {
+					t.Errorf("the evidence list exposed a provider ID or payload: %s", menu)
+				}
 			}
 			panelAdmissionCall(w, request, "unsupported-evidence", ToolUpdateGraph, claim+`,"evidence":[{"url":"https://source.example.test"}]}`)
 		case 5:
-			if receipt := scriptedToolReceipt(request, "unsupported-evidence"); !strings.Contains(receipt, `"ok":false`) || !strings.Contains(receipt, "own_tool_call_ids") {
+			if receipt := scriptedToolReceipt(request, "unsupported-evidence"); !strings.Contains(receipt, `"ok":false`) || !strings.Contains(receipt, "source_refs") {
 				t.Errorf("external address was not refused with a source hint: %s", receipt)
 			}
 			panelAdmissionCall(w, request, "ambiguous-evidence", ToolUpdateGraph, claim+`}`)
@@ -96,7 +100,7 @@ func TestVoluntaryGraphWriteCitesTheSelectedToolResult(t *testing.T) {
 			if receipt := scriptedToolReceipt(request, "ambiguous-evidence"); !strings.Contains(receipt, `"ok":false`) || !strings.Contains(receipt, "sources") {
 				t.Errorf("ambiguous implicit source was not refused: %s", receipt)
 			}
-			panelAdmissionCall(w, request, "unknown-evidence", ToolUpdateGraph, claim+`,"own_tool_call_ids":["invented"]}`)
+			panelAdmissionCall(w, request, "unknown-evidence", ToolUpdateGraph, claim+`,"own_tool_call_ids":["fact-source","invented"]}`)
 		case 7:
 			if receipt := scriptedToolReceipt(request, "unknown-evidence"); !strings.Contains(receipt, `"ok":false`) || !strings.Contains(receipt, "sources") {
 				t.Errorf("unknown receipt was not refused: %s", receipt)

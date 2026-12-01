@@ -41,8 +41,8 @@ func (e *Engine) graphTools(turn *store.Turn, readOnly bool) []tool.BaseTool {
 			"todos":  {Type: schema.Boolean, Desc: "Read the to-dos instead."},
 			"status": {Type: schema.String, Desc: "With todos: only this status."},
 			"text":   {Type: schema.String, Desc: "Only subjects containing this text."},
-			"offset": {Type: schema.Integer},
-			"limit":  {Type: schema.Integer},
+			"offset": {Type: schema.Integer, Desc: "Nonnegative page offset for subjects or to-dos."},
+			"limit":  {Type: schema.Integer, Desc: "Maximum subjects or to-dos on a page. Zero uses the default."},
 		},
 		run: func(ctx context.Context, args string) (string, error) { return e.readGraphTool(ctx, turn, args) }}
 	if readOnly {
@@ -54,10 +54,13 @@ func (e *Engine) graphTools(turn *store.Turn, readOnly bool) []tool.BaseTool {
 	if turn.GraphReplay {
 		update.description = "Record subjects, links and to-dos. Subjects merge by identity. Kinds and attributes:\n" + catalog.Describe()
 	} else {
-		read.params["sources"] = &schema.ParameterInfo{Type: schema.Boolean, Desc: "List recent eligible tool call IDs, newest first."}
-		read.params["kind_schema"] = &schema.ParameterInfo{Type: schema.String, Desc: "Get one kind's accepted attributes and identity keys."}
-		update.description = "Record verified reusable facts. Cite completed tool call IDs. Kinds (identity fields, alternatives separated by |): " + catalog.DescribeIdentities()
-		update.params["own_tool_call_ids"].Desc = "Completed calls supporting this batch. With exactly one eligible result, omission cites it. Use read_graph with sources=true to find IDs."
+		read.params["sources"] = &schema.ParameterInfo{Type: schema.Boolean, Desc: `List recent eligible tool results, newest first. For parallel results, call_seq gives the original call order. Use {"sources":true} with an optional limit and no other fields.`}
+		read.params["kind_schema"] = &schema.ParameterInfo{Type: schema.String, Desc: "Get one kind's accepted attributes and identity keys. Send this field by itself."}
+		read.params["limit"].Desc += " In sources mode limits the recent eligible results."
+		update.description = "Record verified reusable facts with their source refs. Kinds (identity fields, alternatives separated by |): " + catalog.DescribeIdentities()
+		update.params["source_refs"] = &schema.ParameterInfo{Type: schema.Array, ElemInfo: &schema.ParameterInfo{Type: schema.Integer},
+			Desc: `Copy the ref numbers of supporting results from read_graph({"sources":true}). Reuse them when correcting a batch. With exactly one eligible result, omission cites it.`}
+		delete(update.params, "own_tool_call_ids")
 		delete(update.params, "evidence")
 	}
 	return []tool.BaseTool{read, update}
@@ -71,8 +74,8 @@ func updateGraphParams() map[string]*schema.ParameterInfo {
 	return map[string]*schema.ParameterInfo{
 		"subjects": {Type: schema.Array, Desc: "Omit id to create or merge by identity; id and current version overwrite a value or change status.",
 			ElemInfo: obj(map[string]*schema.ParameterInfo{
-				"ref":     str("Name for links and to-dos in this batch."),
-				"id":      str("Existing subject id."),
+				"ref":     str("Local name to use as a link endpoint for a new subject in this batch."),
+				"id":      str("Existing subject id from read_graph. Omit for a new subject."),
 				"version": {Type: schema.Integer, Desc: "Current version."},
 				"kind":    str("Kind id."),
 				"attrs":   {Type: schema.Object, Desc: "Attributes of the kind."},

@@ -323,9 +323,14 @@ func TestGraphWritesAreRefusedWithoutTrustedRuntimeProvenance(t *testing.T) {
 	if _, err := e.readGraphTool(owned, turn, `{"colour":"red"}`); !errors.Is(err, graph.ErrInvalid) {
 		t.Errorf("unknown read field: %v", err)
 	}
-	for _, args := range []string{`{"sources":true,"limit":1}`, `{"kind_schema":"domain","id":"incompatible"}`, `{"kind_schema":"missing"}`} {
-		if _, err := e.readGraphTool(owned, turn, args); !errors.Is(err, graph.ErrInvalid) {
-			t.Errorf("invalid read_graph mode %s: %v", args, err)
+	for args, hint := range map[string]string{
+		`{"sources":true,"offset":1}`:                  "only sources and optional limit",
+		`{"sources":true,"limit":-1}`:                  "limit must be nonnegative",
+		`{"kind_schema":"domain","id":"incompatible"}`: "separate read_graph call",
+		`{"kind_schema":"missing"}`:                    "unknown graph kind",
+	} {
+		if _, err := e.readGraphTool(owned, turn, args); !errors.Is(err, graph.ErrInvalid) || !strings.Contains(err.Error(), hint) {
+			t.Errorf("invalid read_graph mode %s should explain %q: %v", args, hint, err)
 		}
 	}
 	schema, err := e.readGraphTool(owned, turn, `{"kind_schema":"domain"}`)

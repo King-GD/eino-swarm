@@ -351,9 +351,12 @@ func (e *Engine) readGraphTool(ctx context.Context, turn *store.Turn, args strin
 	if err := decodeGraphArgs(args, &in); err != nil {
 		return "", err
 	}
+	if in.Offset < 0 || in.Limit < 0 {
+		return "", fmt.Errorf("%w: offset and limit must be nonnegative", graph.ErrInvalid)
+	}
 	if in.Sources {
-		if in != (graphReadArgs{Sources: true}) {
-			return "", fmt.Errorf("%w: sources must be read on its own", graph.ErrInvalid)
+		if in != (graphReadArgs{Sources: true, Limit: in.Limit}) {
+			return "", fmt.Errorf(`%w: sources mode accepts only sources and optional limit. Use {"sources":true}`, graph.ErrInvalid)
 		}
 		caller, _, err := e.graphCaller(ctx, turn)
 		if err != nil {
@@ -363,20 +366,20 @@ func (e *Engine) readGraphTool(ctx context.Context, turn *store.Turn, args strin
 		if err != nil {
 			return "", err
 		}
+		if in.Limit > 0 && in.Limit < len(sources) {
+			sources = sources[:in.Limit]
+		}
 		return encodeGraph(map[string]any{"sources": sources})
 	}
 	if in.KindSchema != "" {
 		if in != (graphReadArgs{KindSchema: in.KindSchema}) {
-			return "", fmt.Errorf("%w: kind_schema must be read on its own", graph.ErrInvalid)
+			return "", fmt.Errorf("%w: kind_schema accepts no other fields. Send it in a separate read_graph call", graph.ErrInvalid)
 		}
 		kind := graph.MustDefault().Kind(in.KindSchema)
 		if kind == nil {
 			return "", fmt.Errorf("%w: unknown graph kind %q", graph.ErrInvalid, in.KindSchema)
 		}
 		return encodeGraph(kind)
-	}
-	if in.Offset < 0 || in.Limit < 0 {
-		return "", fmt.Errorf("%w: offset and limit must be nonnegative", graph.ErrInvalid)
 	}
 	view, err := e.store.ReadGraph(ctx, turn.ThreadID, store.GraphQuery{
 		ID: in.ID, Todos: in.Todos, Status: in.Status, Text: in.Text, Offset: in.Offset, Limit: in.Limit,

@@ -142,6 +142,8 @@ type Batch struct {
 	// OwnToolCallIDs cites this agent's own completed tool calls. nil keeps the
 	// literal Evidence; an empty list clears it.
 	OwnToolCallIDs []string `json:"own_tool_call_ids,omitempty"`
+	// SourceRefs selects completed tool results from read_graph's source list.
+	SourceRefs []int64 `json:"source_refs,omitempty"`
 	// CiteOwnResults asks the host to cite this caller's own completed tool
 	// results. The model cannot set it.
 	CiteOwnResults bool `json:"-"`
@@ -168,6 +170,12 @@ func (b Batch) Valid() error {
 	}
 	if len(b.OwnToolCallIDs) > MaxOwnToolCalls {
 		return invalid("own_tool_call_ids lists at most %d calls", MaxOwnToolCalls)
+	}
+	if len(b.SourceRefs) > 0 && (len(b.Evidence) > 0 || b.OwnToolCallIDs != nil) {
+		return invalid("use source_refs alone for evidence")
+	}
+	if len(b.SourceRefs) > MaxOwnToolCalls {
+		return invalid("source_refs lists at most %d results", MaxOwnToolCalls)
 	}
 	return nil
 }

@@ -2685,8 +2685,11 @@ merge validates the selected project against current task membership and
 copies the committed task graph in one transaction. It reuses identity
 matching and additive writes and uses a project revision as its receipt.
 
-Writes are ordered against settings changes and turn removal. Ordinary
-writes resolve completed tool receipts under the caller's scoped identity.
+Writes are ordered against settings changes and turn removal. Ordinary writes
+select short numeric refs from the source list. Each ref locates a durable tool
+result under the caller's scoped identity, and the store verifies the matching
+call and result before citing it. Legacy tool-call ID citations use the same
+receipt check.
 `store.ApplyGraph` checks the owner and cancellation, normalizes identity
 keys, merges or refuses, validates evidence, assigns positions and appends a
 revision. Resume of a historical explicit extraction can still use

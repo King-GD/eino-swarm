@@ -59,6 +59,33 @@ async function serveGraph(page: Page, thread: string) {
 
 const scene = (stage: Locator) => stage.evaluate((el) => (el as Stage).__graphScene?.() ?? [])
 
+test("graph source reads show their mode and limit in the transcript", async ({ page }) => {
+  const title = "Graph source read transcript"
+  const created = await page.request.post("/api/threads", { data: { title } })
+  await expect(created).toBeOK()
+  const { thread } = await created.json()
+  const event = {
+    thread_id: thread.id, turn_id: "graph-source-turn", agent_id: "manager",
+    created_at: "2026-01-01T00:00:00.000Z", tool_call_id: "graph-source-call",
+  }
+  const events = [
+    { ...event, seq: 1, kind: "tool_call", text: 'read_graph({"limit":30,"sources":true})' },
+    { ...event, seq: 2, kind: "tool_result", text: '{"sources":[{"ref":8,"tool":"exec","call_seq":7}]}' },
+  ]
+  await page.route(new RegExp(`/api/threads/${thread.id}/log(?:\\?|$)`), async (route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    await route.fulfill({ response, json: { ...body, events, roster: [], has_more: false } })
+  })
+  await page.goto("/")
+  await page.getByTestId("dest-chats").click()
+  await page.getByRole("button", { name: title, exact: true }).click()
+  const row = page.getByTestId("transcript").getByRole("button", { name: /read_graph.*limit=30.*sources=true/ })
+  await expect(row).toHaveAttribute("aria-expanded", "false")
+  await row.click()
+  await expect(page.getByTestId("transcript").getByTestId("tool-output")).toHaveText(events[1].text)
+})
+
 test("local replay paints linked work from stored tool results and semantic enrichment is explicit", async ({ page, request }) => {
   const created = await request.post("/api/threads", { data: { title: "Local graph replay flow" } })
   await expect(created).toBeOK()

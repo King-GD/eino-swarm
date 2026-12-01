@@ -24,7 +24,7 @@ type GraphCaller struct {
 	AgentID    string
 	Generation int
 	// CurrentToolCallID and ToolReceiptScope locate this agent's own calls for
-	// own_tool_call_ids evidence.
+	// source_refs or legacy own_tool_call_ids evidence.
 	CurrentToolCallID string
 	ToolReceiptScope  string
 	// ToolEvidenceOnly admits ordinary writes grounded in the caller's own
@@ -270,7 +270,7 @@ func (w *graphWriter) newSubjectsAreLinked() error {
 			return nil
 		}
 	}
-	return fmt.Errorf("%w: a new subject needs a link to another subject", graph.ErrInvalid)
+	return fmt.Errorf("%w: a new subject needs a link to another subject. Use its ref in links[].from or links[].to in the same call", graph.ErrInvalid)
 }
 
 // commit stamps the settlement, saves the list order and the revision.

@@ -219,6 +219,19 @@ func TestEvidenceShapeAndBatchValidation(t *testing.T) {
 	if err := b.Valid(); !errors.Is(err, ErrInvalid) {
 		t.Error("evidence together with own_tool_call_ids was accepted")
 	}
+	for name, batch := range map[string]Batch{
+		"mixed with literal evidence": {Evidence: []Evidence{good}, SourceRefs: []int64{3}},
+		"mixed with provider IDs":     {OwnToolCallIDs: []string{"c1"}, SourceRefs: []int64{3}},
+		"too many refs":               {SourceRefs: make([]int64, MaxOwnToolCalls+1)},
+		"refs only":                   {SourceRefs: []int64{3}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			batch.Subjects = b.Subjects
+			if err := batch.Valid(); (err == nil) != (name == "refs only") {
+				t.Fatalf("batch validation: %v", err)
+			}
+		})
+	}
 	amb := &AmbiguousError{IDs: []string{"a", "b"}}
 	if !errors.Is(amb, ErrInvalid) || !strings.Contains(amb.Error(), "a, b") {
 		t.Errorf("ambiguity: %v", amb)
