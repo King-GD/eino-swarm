@@ -628,6 +628,8 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   Trace through the real HTTP model adapter and Registry with offline results.
   It verifies a source read with a limit followed by one committed graph write
   whose two subjects cite exactly the selected durable tool results.
+  `TestGraphResponsesSchemaRequiresLinksInTheWriteBatch` checks that the
+  streaming Responses request marks the link array and its endpoints required.
 - Desktop browser: `frontend/e2e/graph-panel.spec.ts` checks the collapsed
   `read_graph` summary and its expandable receipt. It draws the real force-graph
   canvas, reads the rings through the `__graphScene` test hook, clicks to-dos and

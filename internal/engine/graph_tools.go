@@ -57,7 +57,10 @@ func (e *Engine) graphTools(turn *store.Turn, readOnly bool) []tool.BaseTool {
 		read.params["sources"] = &schema.ParameterInfo{Type: schema.Boolean, Desc: `List recent eligible tool results, newest first. For parallel results, call_seq gives the original call order. Use {"sources":true} with an optional limit and no other fields.`}
 		read.params["kind_schema"] = &schema.ParameterInfo{Type: schema.String, Desc: "Get one kind's accepted attributes and identity keys. Send this field by itself."}
 		read.params["limit"].Desc += " In sources mode limits the recent eligible results."
-		update.description = "Record verified reusable facts with their source refs. Kinds (identity fields, alternatives separated by |): " + catalog.DescribeIdentities()
+		update.description = "Record a verified relationship in one batch with its subjects, links, and source refs. Give each new subject a ref and connect it in links in the same call. Kinds (identity fields, alternatives separated by |): " + catalog.DescribeIdentities()
+		update.params["links"].Required = true
+		update.params["links"].Desc = "Verified relationships in this batch. Use each new subject's ref as from or to. An empty list is valid for changes that need no links or for the only subject in an empty graph."
+		update.params["subjects"].ElemInfo.SubParams["kind"].Desc = "Catalog kind ID. Use ip with attrs.ip for IP literals. Use address for physical locations such as offices."
 		update.params["source_refs"] = &schema.ParameterInfo{Type: schema.Array, ElemInfo: &schema.ParameterInfo{Type: schema.Integer},
 			Desc: `Copy the ref numbers of supporting results from read_graph({"sources":true}). Reuse them when correcting a batch. With exactly one eligible result, omission cites it.`}
 		delete(update.params, "own_tool_call_ids")

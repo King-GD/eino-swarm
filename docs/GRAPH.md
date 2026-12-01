@@ -165,6 +165,12 @@ is worth keeping. The answer is admitted independently of graph coverage.
 Workers, planning turns, and resumed turns that started read-only can read
 existing records.
 
+The ordinary write tool schema requires a `links` array. Submit a verified
+relationship's subjects, links and citations in one call. Give each new subject
+a `ref` and use it as `from` or `to`. An empty array is valid for edits that
+need no links and for the sole subject of an empty graph. The catalog uses
+`ip` with `attrs.ip` for IP literals and `address` for physical locations.
+
 When several completed results are available, `read_graph({"sources":true})`
 lists up to 16 eligible results, newest first, with their short numeric `ref`,
 tool name and original call order (`call_seq`). Copy the `ref` numbers for the

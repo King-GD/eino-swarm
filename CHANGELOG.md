@@ -54,6 +54,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - Work graph writes use short references for completed tool results. Source
   reads accept a result limit, and desktop and Web transcripts show both the
   mode and limit in the collapsed tool row.
+- The graph write tool asks the model to include links with their subjects and
+  citations in the same call. Its kind guidance distinguishes IP literals from
+  physical addresses.
 - MCP tools whose registered names truncate a long remote spelling still accept
   a model call that restores the full middle segment with the same hash. The
   advertised wire name stays unchanged. (`F-176`, `C-041`, #183)
