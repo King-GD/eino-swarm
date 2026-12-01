@@ -58,6 +58,8 @@ describe("AskCardView", () => {
 
   it("lets a digit pick the matching row", async () => {
     render(<AskCardView card={card()} />)
+    fireEvent.keyDown(screen.getByRole("radiogroup"), { key: "Tab" })
+    expect(screen.getByTestId("ask-submit")).toBeDisabled()
     fireEvent.keyDown(screen.getByRole("radiogroup"), { key: "2" })
     fireEvent.click(screen.getByTestId("ask-submit"))
     await waitFor(() =>
@@ -119,7 +121,7 @@ describe("AskCardView", () => {
     expect(screen.getByTestId("ask-card").textContent).toContain(
       "Prefer the safer path",
     )
-    expect(screen.getByTestId("ask-card").textContent).toContain("Asking question")
+    expect(screen.getByTestId("ask-card").textContent).toContain("Answered")
     expect(screen.queryByTestId("ask-mark")).toBeNull()
     expect(screen.getByTestId("ask-card")).not.toHaveClass("animate-ask-ring")
   })

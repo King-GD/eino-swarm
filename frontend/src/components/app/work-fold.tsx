@@ -31,12 +31,13 @@ export function TurnBlockList({
   renderBlock,
   mode,
   running = false,
-  activity, completedAnswer, elapsedMs, readingEarlier, finding,
+  activity, completedAnswer, completedWithoutAnswer, elapsedMs, readingEarlier, finding,
 }: {
   blocks: Block[]
   revealIds?: Set<string>
   activity?: TurnActivity
   renderBlock: (b: Block, elapsed?: ReactNode) => ReactNode
+  completedWithoutAnswer?: boolean
   completedAnswer?: string
   elapsedMs?: number
   readingEarlier?: boolean
@@ -60,10 +61,15 @@ export function TurnBlockList({
   const root = useRef<HTMLDivElement>(null)
   const wasRunning = useRef(running)
   const [open, setOpen] = useState<boolean | null>(null)
-  const end = view === "user" && completedAnswer
-    ? items.findIndex(item => item.type === "block" && item.block.id === completedAnswer)
-    : -1
-  const isProcess = (item: typeof items[number]) => item.type === "work" || item.block.kind === "answer"
+  const answeredQuestion = (item: typeof items[number]) =>
+    item.type === "block" && item.block.kind === "question" && Boolean(item.block.question?.answers)
+  let end = -1
+  if (view === "user") {
+    if (completedAnswer) end = items.findIndex(item => item.type === "block" && item.block.id === completedAnswer)
+    else if (completedWithoutAnswer && items.some(answeredQuestion)) end = items.length
+  }
+  const isProcess = (item: typeof items[number]) =>
+    item.type === "work" || item.block.kind === "answer" || answeredQuestion(item)
   const first = end > 0 ? items.findIndex(isProcess) : -1
   // Keep the live group in the DOM for the layout effect to sample the reader’s open rows.
   const completing = wasRunning.current && !running

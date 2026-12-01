@@ -1,3 +1,4 @@
+import { PendingAskDock } from "./ask-card"
 import { CapabilityNotice } from "./capability-notice"
 import { ComposerContextMeter, ComposerSlashMenu } from "./composer-widgets"
 import { VoiceInputControl } from "./voice-input-control"
@@ -596,6 +597,7 @@ export function Composer({
             onResume={onResumeGoal}
           />
           <ScheduleBanner />
+          <PendingAskDock />
         </div>
         <div
           data-testid="composer-drop"

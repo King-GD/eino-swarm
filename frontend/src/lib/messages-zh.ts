@@ -274,7 +274,9 @@ export const zh: { [K in keyof typeof en]: string } = {
   "plan.implement": "开始执行",
   "plan.leave": "退出规划",
 
-  "ask.title": "正在提问",
+  "ask.waiting": "等待你回答",
+  "ask.answered": "已回答",
+  "ask.unanswered": "未回答",
   "ask.needsYou": "需要你选择",
   "ask.hint": "选一项才能继续。",
   "ask.other": "其他",

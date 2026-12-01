@@ -8,7 +8,7 @@ test("plan command drafts then implements", async ({ page }) => {
   await composer(page).press("Enter")
   await expect(page.getByTestId("plan-banner")).toContainText("Planning")
   await expect(statusBadge(page)).toContainText("Working")
-  const ask = page.getByTestId("ask-card")
+  const ask = page.getByTestId("composer-dock").getByTestId("ask-card")
   await expect(ask).toBeVisible({ timeout: 30_000 })
   await expect(ask).toContainText("Your answer needed")
   await expect(ask.getByTestId("ask-mark")).toBeVisible()
@@ -18,15 +18,24 @@ test("plan command drafts then implements", async ({ page }) => {
   await expect(
     statusBadge(page).locator("[data-testid=ask-mark] .animate-ping"),
   ).toHaveCount(1)
-  expect(await ask.evaluate((el) => {
-    const col = el.closest(".content-column")
-    if (!(col instanceof HTMLElement)) return false
-    const cw = col.getBoundingClientRect().width
-    return cw > 512 && Math.abs(el.getBoundingClientRect().width - cw) < 2
-  })).toBe(true)
-  await page.getByTestId("ask-option-safer").click()
-  await page.getByTestId("ask-submit").click()
+  const transcript = page.getByTestId("transcript")
+  await expect(transcript.getByText("Waiting for your answer")).toBeVisible()
+  await expect(transcript.getByRole("radio")).toHaveCount(0)
+  const bounds = (await ask.boundingBox())!
+  const input = (await composer(page).boundingBox())!
+  expect(bounds.y + bounds.height).toBeLessThanOrEqual(input.y)
+  await composer(page).fill("Draft for later")
+  await page.route("**/api/threads/*/answers", route =>
+    route.fulfill({ status: 503, json: { error: "Answer temporarily unavailable" } }), { times: 1 })
+  await ask.getByTestId("ask-option-safer").click()
+  await ask.getByTestId("ask-submit").click()
+  await expect(ask.getByTestId("ask-option-safer")).toHaveAttribute("aria-checked", "true")
+  await expect(page.getByText(/Answer temporarily unavailable/).first()).toBeVisible()
+  await ask.getByTestId("ask-submit").click()
+  await expect(ask).toHaveCount(0)
+  await expect(page.getByText(/Answer temporarily unavailable/)).toHaveCount(0)
   await waitForIdle(page)
+  await expect(composer(page)).toHaveValue("Draft for later")
   await expect(page.getByTestId("plan-text")).toContainText("# Plan")
   await expect(page.getByTestId("transcript")).toContainText("Plan updated.")
   await page.getByTestId("plan-implement").click()
@@ -55,7 +64,7 @@ test("a choice without an option id survives reload and resumes the same turn", 
   const args = JSON.parse(call!.text.slice("ask_user(".length, -1)) as { questions: { options: { id?: string; label: string }[] }[] }
   expect(args.questions[0].options[1]).not.toHaveProperty("id")
   const chosenLabel = args.questions[0].options[1].label
-  const ask = page.getByTestId("ask-card")
+  const ask = page.getByTestId("composer-dock").getByTestId("ask-card")
   await page.screenshot({ path: info.outputPath("missing-option-id-live.png"), animations: "disabled" })
   await expect(ask).toBeVisible()
   await expect(ask.getByRole("radio")).toHaveCount(3)
@@ -80,9 +89,15 @@ test("a choice without an option id survives reload and resumes the same turn", 
   expect(after.turns[0]).toMatchObject({ id: turnID, status: "done" })
 
   await reloadOpenConversation(page)
-  await expect(ask).toContainText(chosenLabel)
-  await expect(ask.getByTestId("ask-submit")).toHaveCount(0)
-  await expect(ask.getByRole("radio")).toHaveCount(0)
+  await expect(ask).toHaveCount(0)
+  const transcript = page.getByTestId("transcript")
+  const process = transcript.getByTestId("turn-process")
+  await expect(process).toHaveAttribute("aria-expanded", "false")
+  await process.click()
+  const receipt = transcript.getByTestId("ask-card")
+  await expect(receipt).toContainText("Answered")
+  await expect(receipt).toContainText(chosenLabel)
+  await expect(receipt.getByRole("radio")).toHaveCount(0)
   await expect(statusBadge(page)).toContainText("Idle")
   await page.screenshot({ path: info.outputPath("missing-option-id-settled.png"), animations: "disabled" })
 })

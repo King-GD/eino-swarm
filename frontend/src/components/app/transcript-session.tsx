@@ -46,6 +46,7 @@ export function GoalSessionTurn({
         running={live}
         activity={activity}
         completedAnswer={completedAnswer}
+        completedWithoutAnswer={!completedAnswer && showFooter && turn?.status === "done"}
         elapsedMs={turn?.endedAt && turn.startedAt ? Date.parse(turn.endedAt) - Date.parse(turn.startedAt) : undefined}
         readingEarlier={readingEarlier}
         finding={finding}

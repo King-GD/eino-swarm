@@ -119,19 +119,20 @@ export function planAskActions(
     },
 
     answerAsk: async (callId, answers) => {
-      const id = get().activeId
+      const { activeId: id, status } = get()
       if (!id) return
+      set({ error: undefined })
       try {
         await api.answerTurn(id, { call_id: callId, answers })
+        // The receipt can arrive after navigation or a new ask on the same turn.
+        // In that case the newer stream state already owns the composer.
+        if (get().activeId !== id || get().status !== status) return
         set((s) => ({
-          error: undefined,
           status: { ...s.status, awaiting_answer: false },
-          threads: s.activeId
-            ? setThreadRunning(s.threads, s.activeId, true, false)
-            : s.threads,
+          threads: setThreadRunning(s.threads, id, s.status.running, false),
         }))
       } catch (e) {
-        set({ error: deps.fail(e) })
+        if (get().activeId === id && get().status.turn_id === status.turn_id) set({ error: deps.fail(e) })
       }
     },
   }

@@ -285,6 +285,7 @@ export function Transcript({
                   <BlockView
                     key={b.id}
                     block={b}
+                    questionDisplay={b.kind === "question" ? (live ? "live" : "history") : undefined}
                     elapsed={elapsed}
                     collapseProcess={collapseProcess}
                     threadId={threadId}
@@ -336,6 +337,7 @@ export function Transcript({
 
 const BlockView = memo(function TranscriptBlockView({
   block,
+  questionDisplay,
   threadId,
   reveal,
   revealIds,
@@ -353,6 +355,7 @@ const BlockView = memo(function TranscriptBlockView({
   onCancelEdit,
 }: {
   block: Block
+  questionDisplay?: "live" | "history"
   threadId?: string
   reveal?: boolean
   revealIds?: Set<string>
@@ -433,8 +436,16 @@ const BlockView = memo(function TranscriptBlockView({
       }
       return <ToolRow elapsed={elapsed} block={block} reveal={reveal} defaultCollapsed={collapseProcess} />
 
-    case "question":
-      return block.question ? <AskCardView card={block.question} /> : null
+    case "question": {
+      const card = block.question
+      if (!card) return null
+      if ((questionDisplay && card.pending) || (questionDisplay === "live" && card.answers && !reveal)) {
+        return <p className="px-2 py-1 text-(length:--chrome-font-size) text-muted-foreground">
+          {t(card.pending ? "ask.waiting" : "ask.answered")}
+        </p>
+      }
+      return <AskCardView card={card} />
+    }
 
     case "spawn":
       return <SpawnRow block={block} onSelect={onSelectAgent} />

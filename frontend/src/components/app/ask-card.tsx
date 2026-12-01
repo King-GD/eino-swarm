@@ -1,14 +1,31 @@
 import { useState } from "react"
+import { useShallow } from "zustand/react/shallow"
 
 import { AskMark } from "@/components/app/ask-mark"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
-import { ASK_OTHER_ID, type AskCard, type AskQuestion } from "@/lib/transcript-ask"
+import { ASK_OTHER_ID, completeAskAnswers, type AskCard, type AskQuestion } from "@/lib/transcript-ask"
 import { cn } from "@/lib/utils"
 import { useT } from "@/lib/use-t"
 import { useApp } from "@/store/app"
 
-/** One ask_user call, styled as a Codex-style question dialog in the transcript. */
+/** Keep the pending form next to the editor while the transcript scrolls. */
+export function PendingAskDock() {
+  const threadId = useApp(s => s.activeId)
+  const cards = useApp(useShallow(s => {
+    if (!s.activeId || !s.status.awaiting_answer) return []
+    return (s.transcript.agents.manager?.blocks ?? []).flatMap(block =>
+      block.question?.pending && (!s.status.turn_id || block.turnId === s.status.turn_id)
+        ? [block] : [])
+  }))
+  if (!cards.length) return null
+  return (
+    <div data-testid="pending-asks" className="pointer-events-auto max-h-[45dvh] overflow-y-auto overscroll-contain">
+      {cards.map(block => <AskCardView key={`${threadId}:${block.turnId}:${block.id}`} card={block.question!} />)}
+    </div>
+  )
+}
+
 export function AskCardView({ card }: { card: AskCard }) {
   const t = useT()
   const answerAsk = useApp((s) => s.answerAsk)
@@ -79,7 +96,7 @@ export function AskCardView({ card }: { card: AskCard }) {
             card.pending ? "font-medium text-ask" : "text-muted-foreground",
           )}
         >
-          {card.pending ? t("ask.needsYou") : t("ask.title")}
+          {card.pending ? t("ask.needsYou") : t(completeAskAnswers(card.questions, card.answers) ? "ask.answered" : "ask.unanswered")}
         </p>
       </div>
       {card.pending ? (
@@ -169,7 +186,7 @@ function AskQuestionBlock({
         onKeyDown={(e) => {
           if (e.target instanceof HTMLTextAreaElement) return
           const n = Number(e.key)
-          if (n < 1 || n > question.options.length) return
+          if (!Number.isInteger(n) || n < 1 || n > question.options.length) return
           e.preventDefault()
           onPick(question.options[n - 1].id)
         }}
