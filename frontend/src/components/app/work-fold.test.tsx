@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react"
+import { fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 
 import { WorkFold, TurnBlockList } from "./work-fold"
@@ -21,7 +21,7 @@ function paint(b: Block) {
 }
 
 describe("WorkFold live ticker", () => {
-  it("shows the current MCP progress while the user's work group is collapsed", () => {
+  it("opens live work by default and keeps it collapsed across progress and subsequent tool groups", () => {
     const thought = block({ kind: "reasoning", text: "Checking" })
     const mcp = block({
       kind: "tool",
@@ -29,6 +29,9 @@ describe("WorkFold live ticker", () => {
     })
     const { rerender } = render(<TurnBlockList mode="user" running blocks={[thought, mcp]} renderBlock={paint} />)
     const fold = screen.getByTestId("work-fold")
+    expect(fold).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByTestId("row-reasoning")).toBeVisible()
+    fireEvent.click(fold)
     expect(fold).toHaveAttribute("aria-expanded", "false")
     expect(fold).toHaveTextContent("Waiting for MCP progress…")
     rerender(<TurnBlockList mode="user" running blocks={[thought, {
@@ -36,6 +39,25 @@ describe("WorkFold live ticker", () => {
     }]} renderBlock={paint} />)
     expect(fold).toHaveTextContent("MCP progress · error: retrying one source")
     expect(fold).not.toHaveAttribute("aria-invalid")
+    expect(fold).toHaveAttribute("aria-expanded", "false")
+    rerender(<TurnBlockList mode="user" running blocks={[thought, mcp,
+      block({ id: "update", kind: "answer", text: "Progress" }),
+      { ...thought, id: "next-thought" }, { ...mcp, id: "next-tool" },
+    ]} renderBlock={paint} />)
+    const next = screen.getAllByTestId("work-fold")[1]
+    expect(next).toHaveAttribute("aria-expanded", "false")
+    fireEvent.click(next)
+    expect(screen.getByTestId("row-next-tool")).toBeVisible()
+  })
+
+  it("files completed work under elapsed time even if the turn produced no answer text", () => {
+    render(<TurnBlockList mode="user" completedWithoutAnswer elapsedMs={8000}
+      blocks={[block({ kind: "reasoning", text: "Checking" })]} renderBlock={paint} />)
+    const summary = screen.getByTestId("turn-process")
+    expect(summary).toHaveTextContent("Took 8s")
+    expect(screen.queryByTestId("row-reasoning")).toBeNull()
+    fireEvent.click(summary)
+    expect(screen.getByTestId("row-reasoning")).toBeVisible()
   })
 
   it("marquees the latest thinking line while a thought is streaming", () => {

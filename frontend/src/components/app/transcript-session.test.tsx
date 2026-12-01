@@ -199,7 +199,7 @@ describe("goal session answers", () => {
     expect(screen.queryByTestId("goal-session")).not.toBeInTheDocument()
   })
 
-  it.each([false, true])("folds at completion unless the reader has an open process row (%s)", (inspecting) => {
+  it.each([false, true])("folds at completion even when a reader opened a detail (%s)", (inspecting) => {
     const state = sessionState({ answer: "first result" })
     state.turns[0].endedAt = "2026-01-01T00:01:22.000Z"
     state.agents.manager.blocks = [
@@ -220,20 +220,16 @@ describe("goal session answers", () => {
     expect(screen.getByText("first result")).toBeVisible()
     expect(screen.getAllByTestId("work-fold")).toHaveLength(2)
     if (inspecting) {
-      fireEvent.click(screen.getAllByTestId("work-fold")[0])
-      fireEvent.click(screen.getByTestId("thought-toggle"))
+      fireEvent.click(screen.getAllByTestId("thought-toggle")[0])
+      expect(screen.getByText("first private reasoning")).toBeVisible()
     }
     rerender(<Transcript state={state} loaded onSelectAgent={() => {}} />)
     const process = screen.getByRole("button", { name: "Took 1m 22s" })
     expect(screen.getByTestId("turn-boundary")).not.toHaveTextContent("Worked for")
-    expect(process).toHaveAttribute("aria-expanded", String(inspecting))
+    expect(process).toHaveAttribute("aria-expanded", "false")
     expect(screen.getByText("second result")).toBeVisible()
-    if (inspecting) {
-      expect(screen.getByText("first private reasoning")).toBeVisible()
-    } else {
-      expect(screen.queryByText("first result")).toBeNull()
-      fireEvent.click(process)
-    }
+    expect(screen.queryByText("first result")).toBeNull()
+    fireEvent.click(process)
     expect(screen.queryByTestId("work-fold")).toBeNull()
     expect(screen.getAllByTestId("thought-toggle")).toHaveLength(2)
     expect(screen.getByText("first result")).toBeVisible()

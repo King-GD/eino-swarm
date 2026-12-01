@@ -13,7 +13,6 @@ export function GoalSessionTurn({
   revealIds,
   renderBlock,
   completedAnswer,
-  readingEarlier,
   finding,
   activity,
   live = false,
@@ -28,7 +27,6 @@ export function GoalSessionTurn({
    *  that never got a `done` still look "running" in the store; they must
    *  not keep Planning next moves after the conversation has moved on. */
   completedAnswer?: string
-  readingEarlier?: boolean
   finding?: boolean
   live?: boolean
   showFooter?: boolean
@@ -48,7 +46,6 @@ export function GoalSessionTurn({
         completedAnswer={completedAnswer}
         completedWithoutAnswer={!completedAnswer && showFooter && turn?.status === "done"}
         elapsedMs={turn?.endedAt && turn.startedAt ? Date.parse(turn.endedAt) - Date.parse(turn.startedAt) : undefined}
-        readingEarlier={readingEarlier}
         finding={finding}
       />
       {showFooter ? <TurnFooter turn={turn} /> : null}

@@ -142,7 +142,7 @@ describe("user transcript mode", () => {
       expect(fold).toHaveTextContent("Working for 11s")
       expect(fold.querySelectorAll(".animate-spin")).toHaveLength(1)
       expect(screen.queryByTestId("heartbeat")).toBeNull()
-      fireEvent.click(fold)
+      expect(fold).toHaveAttribute("aria-expanded", "true")
       expect(screen.getByRole("button", { name: /read/ })).toBeVisible()
     } finally {
       vi.useRealTimers()

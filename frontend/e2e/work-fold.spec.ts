@@ -140,7 +140,7 @@ test("keeps the current activity, elapsed time and disclosure on one visible lin
     expect(c.width).toBeGreaterThan(40)
     expect(Math.abs(a.y + a.height / 2 - c.y - c.height / 2)).toBeLessThan(2)
   }
-  await row.click()
+  await expect(row).toHaveAttribute("aria-expanded", "true")
   await expect(page.getByTestId("thought-toggle")).toBeVisible()
   await row.click()
   await expect(page.getByTestId("thought-toggle")).toHaveCount(0)

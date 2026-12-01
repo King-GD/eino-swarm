@@ -1,5 +1,5 @@
 import { ChevronRight, Loader2 } from "lucide-react"
-import { Fragment, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { Fragment, useMemo, useState, type ReactNode } from "react"
 
 import { Heartbeat, type TurnActivity } from "./heartbeat"
 import { SwapLine } from "@/components/app/swap-line"
@@ -31,7 +31,7 @@ export function TurnBlockList({
   renderBlock,
   mode,
   running = false,
-  activity, completedAnswer, completedWithoutAnswer, elapsedMs, readingEarlier, finding,
+  activity, completedAnswer, completedWithoutAnswer, elapsedMs, finding,
 }: {
   blocks: Block[]
   revealIds?: Set<string>
@@ -40,7 +40,6 @@ export function TurnBlockList({
   completedWithoutAnswer?: boolean
   completedAnswer?: string
   elapsedMs?: number
-  readingEarlier?: boolean
   finding?: boolean
   mode?: TranscriptModePref
   running?: boolean
@@ -58,29 +57,20 @@ export function TurnBlockList({
     (singleLive.tool?.pending && singleLive.tool.name !== "generate_image") || singleLive.kind === "spawn")
   const elapsed = activity && <Heartbeat {...activity} inline />
   const t = useT()
-  const root = useRef<HTMLDivElement>(null)
-  const wasRunning = useRef(running)
-  const [open, setOpen] = useState<boolean | null>(null)
+  // Keep the reader's choice for the turn as new text splits the tool groups.
+  const [liveOpen, setLiveOpen] = useState(true)
+  const [historyOpen, setHistoryOpen] = useState(false)
   const answeredQuestion = (item: typeof items[number]) =>
     item.type === "block" && item.block.kind === "question" && Boolean(item.block.question?.answers)
   let end = -1
   if (view === "user") {
     if (completedAnswer) end = items.findIndex(item => item.type === "block" && item.block.id === completedAnswer)
-    else if (completedWithoutAnswer && items.some(answeredQuestion)) end = items.length
+    else if (completedWithoutAnswer) end = items.length
   }
   const isProcess = (item: typeof items[number]) =>
     item.type === "work" || item.block.kind === "answer" || answeredQuestion(item)
   const first = end > 0 ? items.findIndex(isProcess) : -1
-  // Keep the live group in the DOM for the layout effect to sample the reader’s open rows.
-  const completing = wasRunning.current && !running
-  const expanded = (open ?? completing) || Boolean(finding)
-  useLayoutEffect(() => {
-    if (wasRunning.current && !running) {
-      setOpen(Boolean(readingEarlier || root.current?.querySelector('[aria-expanded="true"]:not([data-testid="turn-process"])')))
-    }
-    wasRunning.current = running
-    if (running) setOpen(null)
-  }, [running, readingEarlier])
+  const expanded = historyOpen || Boolean(finding)
   const seconds = elapsedMs !== undefined && Number.isFinite(elapsedMs) && elapsedMs >= 0
     ? Math.round(elapsedMs / 1000) : undefined
   let label = t("transcript.processDetails")
@@ -112,6 +102,8 @@ export function TurnBlockList({
         blocks={item.blocks}
         reveal={item.blocks.some((b) => revealIds.has(b.id))}
         inline={inline}
+        liveDisclosure={running && view === "user" && item.blocks.some(b => !b.historyWork)
+          ? { open: liveOpen, setOpen: setLiveOpen } : undefined}
         elapsed={i === liveAt ? elapsed : undefined}
         running={i === liveAt}
         renderBlock={renderBlock}
@@ -119,13 +111,13 @@ export function TurnBlockList({
     )
   }
   return (
-    <div ref={root} className="contents">
+    <div className="contents">
       {items.map((item, i) => {
         const fold = i < end && isProcess(item)
         return <Fragment key={item.type === "block" ? item.block.id : item.blocks[0].id}>
-          {fold && i === first && <Disclosure open={expanded} onOpenChange={setOpen} testId="turn-process"
+          {fold && i === first && <Disclosure open={expanded} onOpenChange={setHistoryOpen} testId="turn-process"
             summary={<><ChevronRight aria-hidden className={cn("size-3.5", expanded && "rotate-90")} />{label}</>} />}
-          {(!fold || expanded) && renderItem(item, i, fold && !completing)}
+          {(!fold || expanded) && renderItem(item, i, fold)}
         </Fragment>
       })}
       {planningTail && <PlanningTail elapsed={elapsed} />}
@@ -153,12 +145,14 @@ export function WorkFold({
   blocks,
   reveal,
   inline = false,
+  liveDisclosure,
   elapsed,
   running = false,
   renderBlock,
 }: {
   blocks: Block[]
   reveal?: boolean
+  liveDisclosure?: { open: boolean; setOpen: (open: boolean) => void }
   inline?: boolean
   elapsed?: ReactNode
   running?: boolean
@@ -174,8 +168,8 @@ export function WorkFold({
   )
   const frame = frames[0]
   const live = Boolean(frame)
-  const [choice, setChoice] = useState<boolean | null>(null)
-  const expanded = inline || (choice ?? false) || Boolean(reveal)
+  const [localOpen, setLocalOpen] = useState(false)
+  const expanded = inline || (liveDisclosure?.open ?? localOpen) || Boolean(reveal)
   const tickerText = frame ? formatWorkTicker(frame, t) : ""
   const { detail, retry } = useHistoryWork(threadId, ranges, expanded)
   const rows = ranges.length === 0 ? blocks : [
@@ -186,7 +180,7 @@ export function WorkFold({
   return (
     <Disclosure
       open={expanded}
-      onOpenChange={setChoice}
+      onOpenChange={liveDisclosure?.setOpen ?? setLocalOpen}
       failed={stats.failed}
       className={inline ? undefined : cn("wb-thread-work", live && "wb-live-work")}
       testId="work-fold"

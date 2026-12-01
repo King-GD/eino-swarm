@@ -278,7 +278,6 @@ export function Transcript({
                 live={live}
                 activity={live ? activity : undefined}
                 completedAnswer={finishedTurn ? clockAnswerId : undefined}
-                readingEarlier={!pinned}
                 finding={Boolean(findQuery.trim())}
                 showFooter={showFooter && !finishedTurn}
                 renderBlock={(b, elapsed) => (
