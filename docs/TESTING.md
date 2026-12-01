@@ -2351,8 +2351,21 @@ regressions after changing snapshot reads in `worker_ownership.go` or
 stale local drafts after phone edits, explicit timeout edits, failed writes and
 queued reverts. `frontend/e2e/settings-timeout-concurrency.spec.ts` changes PC
 timeouts through the real API while Settings stays open, edits an unrelated
-field and verifies both saved values survive. Catalog refresh must also omit
-unchanged timeouts after awaited discovery.
+field and verifies both saved values survive. The real HTTP regression in
+`internal/server/model_catalog_refresh_test.go` also blocks upstream discovery
+while another request saves timeouts or disables the provider, then verifies
+the final configuration.
+
+The real LOCAL account browser fixture covers disabling the only personal
+provider, model refresh with zero upstream requests while it is disabled,
+reloading the historical selection and re-enabling the provider. Use a private
+port and output directory.
+
+```bash
+make frontend
+cd frontend
+ZWAI_E2E_PROVIDER_VISIBILITY=1 ZWAI_E2E_PORT=8926 npx playwright test provider-visibility.spec.ts --output /tmp/zwai-provider-visibility
+```
 
 Phone hook/sheet tests cover loading, edited-field patches, invalid seconds,
 retry, old-host feedback and stale link/generation callbacks.
@@ -7544,8 +7557,8 @@ Several things are tested here, some as pure logic and some in jsdom:
   queue, and an idle enqueue falls
   through to starting a turn; a title event renaming the open conversation (and a failed
   namer leaving the placeholder, and a `done` `refreshThreads` whose GET
-  is still `title_auto` — or omits the field — not stomping that name — `src/lib/thread-title.ts`); `refreshCatalogs` rediscovering every
-  endpoint with a URL without rebooting the open conversation; a live
+  is still `title_auto` — or omits the field — not stomping that name — `src/lib/thread-title.ts`); `refreshCatalogs` re-reading the published
+  directory after refresh without rebooting the open conversation; a live
   `usage` event filling the composer snapshot (reload reads it from GET);
   and opening a conversation whose live-edge page is only worker tools pages
   older events until a manager row exists before painting as loaded.

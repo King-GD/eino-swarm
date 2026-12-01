@@ -56,8 +56,6 @@ import {
   type TranscriptState,
 } from "@/lib/transcript"
 import { composerRequestModel } from "@/lib/models"
-import { mergeModelContext } from "@/lib/usage"
-import { persistPayload } from "@/lib/settings-persist"
 import type {
   Attachment,
   FileEntry,
@@ -334,38 +332,11 @@ export const useApp = create<AppState>((set, get) => ({
 
   refreshCatalogs: async () => {
     try {
-      const settings = await api.settings()
-      const providers = []
-      for (const p of settings.models.providers) {
-        // GET never returns the key; do not PUT an empty one or we wipe it.
-        const rest = { ...p }
-        delete rest.api_key
-        if (!p.base_url.trim()) {
-          providers.push(rest)
-          continue
-        }
-        try {
-          const listed = await api.discoverModels({
-            provider_id: p.id,
-            base_url: p.base_url,
-          })
-          providers.push({
-            ...rest,
-            catalog: listed.models,
-            model: p.model || listed.models[0] || "",
-            model_context: mergeModelContext(
-              p.model_context,
-              listed.context_windows,
-            ),
-          })
-        } catch (e) {
-          providers.push(rest)
-          set({ error: message(e) })
-        }
-      }
-      await api.saveSettings(persistPayload({
-        ...settings, models: { default: settings.models.default, providers },
-      }, undefined, settings))
+      await api.refreshModelCatalogs()
+    } catch (e) {
+      set({ error: message(e) })
+    }
+    try {
       const listed = await api.models()
       set({ models: listed.models })
     } catch (e) {

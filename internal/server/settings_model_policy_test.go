@@ -85,6 +85,11 @@ func TestManagedSettingsHidePrivateModelsAndRejectEveryModelWrite(t *testing.T) 
 			t.Fatalf("managed mutation=%d", w.Code)
 		}
 	}
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/models/refresh", nil))
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("managed catalog refresh=%d: %s", w.Code, w.Body.String())
+	}
 	next = cfg.Snapshot()
 	next.Product.Mode = config.ProductModeLocal
 	if err := validatePresetSettings(cfg, next, pool.ModelPolicy()); err != nil {

@@ -278,6 +278,35 @@ func TestAuthorizedGatewayConversationDefaultUsesTheExactCatalogRow(t *testing.T
 	check(cfg.Models.Default, "some-model")
 }
 
+func TestDisabledPersonalDefaultStillResolvesForItsBoundConversation(t *testing.T) {
+	cfg := configFor(t, true)
+	cfg.Product.Mode = config.ProductModeLocal
+	cfg.Models.DefaultSource = config.DefaultSourceProvider
+	off := false
+	cfg.Models.Providers[0].Enabled = &off
+	id := cfg.Models.Default
+	cfg.Models.Bindings = map[string]map[string]config.ModelRef{
+		config.ProductModeLocal: {"conversation": {ProviderID: id, Model: "some-model"}},
+	}
+	pool := New(cfg)
+	if _, err := pool.Resolve(""); !errors.Is(err, ErrNoConversationModel) {
+		t.Fatalf("new conversation would get a disabled provider: %v", err)
+	}
+	if prov, err := pool.StoredConversationModel(id, "some-model"); err != nil || prov.ID != id || prov.Model != "some-model" {
+		t.Fatalf("existing selection did not resolve: %s/%s, %v", prov.ID, prov.Model, err)
+	}
+	src := accountSourceFor(t, "https://gateway.invalid/v1", "fixture", "conversation")
+	src.SetCatalogGroup("third_party")
+	src.SetCapabilities(&SourceCapabilities{Authorized: true, Available: true, Configurable: true,
+		Capabilities: map[string]RoleCapability{
+			"conversation": {Supported: true, Available: true, Configurable: true, Endpoints: []string{"chat_completions"}},
+		}})
+	pool.SetLocalAccountSources([]*AccountSource{src})
+	if got := pool.DefaultProviderID(); got != src.ID() {
+		t.Fatalf("new conversation did not select the authorized account: %q", got)
+	}
+}
+
 func TestLocalAccountDefaultPrefersTheAuthorizedOriginalGateway(t *testing.T) {
 	cfg := configFor(t, true)
 	cfg.Product.Mode = config.ProductModeLocal

@@ -140,6 +140,7 @@ func New(opts Options) (*Server, error) {
 		api.GET("/search", s.getSearch)
 		api.GET("/models", s.getModels)
 		api.POST("/models/discover", s.discoverModels)
+		api.POST("/models/refresh", s.refreshModelCatalogs)
 		api.GET("/tools", s.getTools)
 		api.GET("/mcp", s.getMCP)
 		api.POST("/mcp/import", s.importMCP)
