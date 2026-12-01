@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 import agent_eval_usage
+import agent_eval_skill as skill_eval
 
 MANAGER_ID = "manager"
 # Host-side model calls outside the manager/worker loop, keyed by the
@@ -81,11 +82,13 @@ def load_task(task_dir: Path) -> dict:
     if delegation not in DELEGATION:
         raise TaskError(f"{task_dir.name}: expect_delegation must be one of {DELEGATION}")
     for skill in spec.get("skills", []):
-        if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", skill.get("name", "")):
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}(?<!-)", skill.get("name", "")):
             raise TaskError(f"{task_dir.name}: invalid skill name {skill.get('name')!r}")
-        if not (task_dir / skill.get("file", "")).is_file():
-            raise TaskError(f"{task_dir.name}: missing skill file {skill.get('file')!r}")
-    return {
+        try:
+            skill_eval.skill_path(task_dir, skill.get("file"))
+        except ValueError as exc:
+            raise TaskError(f"{task_dir.name}: invalid skill file {skill.get('file')!r}") from exc
+    task = {
         "id": task_dir.name,
         "dir": task_dir,
         "prompt": prompt,
@@ -100,6 +103,9 @@ def load_task(task_dir: Path) -> dict:
         "purpose": spec.get("purpose", ""),
         "replay": _validated_replay(task_dir.name, spec.get("replay") or []),
     }
+    if "skill_eval" in spec:
+        task["skill_eval"] = skill_eval.validate_spec(spec["skill_eval"], [s["name"] for s in task["skills"]], checks, task_dir)
+    return task
 
 
 REPLAY_KINDS = ("steer", "answer", "turn")

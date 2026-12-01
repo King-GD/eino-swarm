@@ -12,6 +12,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Added
 
+- Skill evaluation can compare frozen catalog variants and audit recorded
+  task reads by catalog and revision. Maintenance reads leave task usage counts
+  unchanged.
+
 - Play audio directly in file previews on desktop, Web and paired phones.
   The player supports pausing and seeking, and the original file remains downloadable.
 

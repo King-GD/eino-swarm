@@ -156,6 +156,7 @@ func TestDelegatedWorkerLoadsExternalAndLearnedSkillsWithTheSameName(t *testing.
 	reg := e.newTurnRegistry(builder, set, pc)
 	t.Cleanup(reg.Close)
 	owner := mustStoredTurn(t, e, thread.ID, store.Turn{})
+	attachHostNotify(reg, newAccumulator(e, thread.ID, owner.ID, 0))
 	if err := e.store.FinishTurn(owner.ID, store.TurnDone, "Delegation retained its owner.", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -201,5 +202,24 @@ func TestDelegatedWorkerLoadsExternalAndLearnedSkillsWithTheSameName(t *testing.
 	}
 	if got, err := learned.ReadSkill(name); err != nil || got.Views != 1 {
 		t.Fatalf("only skill_view should count as learned skill use: %+v, %v", got, err)
+	}
+	events, err := e.store.ListTurnEvents(owner.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reads int
+	for _, event := range events {
+		if event.SkillRead == nil {
+			continue
+		}
+		reads++
+		want := memory.TaskSkillRead{Catalog: project.ID, Name: name, Revision: memory.SkillDigest(learnedSummary, learnedBody)}
+		if *event.SkillRead != want || event.AgentID != identity.AgentID || event.ToolCallID != learnedCall ||
+			event.WorkerGeneration <= 0 || event.ToolReceiptScope == "" || event.Role != "reviewer" {
+			t.Fatalf("worker's durable read = %+v, event = %+v", event.SkillRead, event)
+		}
+	}
+	if reads != 1 {
+		t.Fatalf("got %d durable task reads, want exactly one for the learned skill", reads)
 	}
 }

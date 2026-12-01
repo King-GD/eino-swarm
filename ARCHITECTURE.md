@@ -2027,10 +2027,15 @@ worker before closing SQLite.
    still closes the bound schedule run (`error`) so `HasRunningRun` cannot
    stick a wait that will never fire again.
 Skill usage lives beside each `SKILL.md` in `usage.json`, under the Store lock.
-Only agent `ViewSkill` updates it; API reads and copies use `ReadSkill`. The
-sidecar keeps content timestamps and digests stable. Tidy snapshots stale
-candidates before inspection and records the names in the report, streamed scan
-and original-turn memory review, without deleting by age.
+Task reads update that count. Automatic and manual review, history distillation,
+catalog tidy, API inspection, and copying read without incrementing it. The old
+counter includes maintenance reads made before this change. The sidecar keeps
+content timestamps and digests stable. A successful learned Skill read can also
+carry a catalog, name and content revision on its durable tool result. That
+observation describes the returned revision, even if a later edit changes it.
+Tidy snapshots stale candidates before inspection and records them in its report,
+streamed scan, and original-turn memory review. See the [Skill quality evaluation]
+(evals/skills/README.md) for the audit and paired pilot.
 
 Notes and skills differ by loading: notes are short declarations whose absence
 would misdirect work and are injected each turn; skills contain the methods

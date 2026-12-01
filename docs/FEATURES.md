@@ -675,6 +675,8 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-420 Configuration and project memory
 
+- 本机 Skill 质量评估可通过只读审计复核复盘节奏、历史使用口径和当前索引覆盖，通过静态体检定位一份 Skill 的适用条件、步骤、验证、失败分支和重叠线索。配对评测分别验证任务产物、Skill 发现和误触发。成功的任务读取在原 tool result 记录目录、名称和实际返回的内容修订，维护读取不计入任务用量。入口、证据与验收口径见[质量评测](../evals/skills/README.md)，关联 `C-025`。
+
 - 项目 Memory 的 Distill（提炼）：入口为项目菜单的提炼面板，范围可选最近成功回合、当前任务或当前项目。宿主在项目内合并重复请求，按历史顺序分批读取已保留的原始记录，模型每批提交一份来源绑定的笔记／Skills 提案，宿主校验引文与来源归属后保存；进度条、已处理与剩余计数和回执跨暂停、失败与重启保留，已提交批次不重跑。需要项目记忆开启；记忆关闭时请求被拒（`ErrDistillationTargets`）。关联契约：`C-054`、`C-025`；实现证据：`internal/engine/project_distill.go`、`internal/engine/project_distill_batch.go`、`internal/store/distillation.go`、`internal/server/project_distill.go`、`frontend/src/components/app/project-distill.tsx`；验证证据：`internal/engine/project_distill_test.go`、`internal/server/project_distill_test.go`、`frontend/e2e/memory-review.spec.ts`、`models/knowledge/ProjectDistillation.tla`、`models/knowledge/DistillationProgress.tla`。
 
 - 设置 → 记忆支持「核验并修正项目技能」。成功会话读过现有技能并产生完整的后续工具证据时，可自动核对其历史补丁。适用的回退进入原回合 Trace，后续会话可读取修订版。默认开启，显式关闭后保留设置。关联 `C-025`；实现证据：`internal/engine/dream.go`、`internal/engine/dream_discovery.go`；验证证据：`internal/engine/dream_http_test.go`。

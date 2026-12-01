@@ -56,12 +56,22 @@ const changeTextMax = 160
 // With a NotesDraft.Store, note callbacks describe pending draft edits; the
 // caller must wait for Commit before reporting them as persisted changes.
 func Tools(s *Store, onChange func(Change), graphEnabled ...bool) []tool.BaseTool {
+	return memoryTools(s, &skillViewTool{store: s}, onChange, len(graphEnabled) > 0 && graphEnabled[0])
+}
+
+// TaskTools binds the manager's skill_view to the catalog that actually
+// serves it, even if the conversation moves while its task is running.
+func TaskTools(s *Store, catalog string, graphEnabled bool) []tool.BaseTool {
+	return memoryTools(s, &skillViewTool{store: s, catalog: catalog}, nil, graphEnabled)
+}
+
+func memoryTools(s *Store, view *skillViewTool, onChange func(Change), graphEnabled bool) []tool.BaseTool {
 	if onChange == nil {
 		onChange = func(Change) {}
 	}
 	return []tool.BaseTool{
-		&memoryTool{store: s, onChange: onChange, graphEnabled: len(graphEnabled) > 0 && graphEnabled[0]},
-		&skillViewTool{store: s},
+		&memoryTool{store: s, onChange: onChange, graphEnabled: graphEnabled},
+		view,
 		&skillManageTool{store: s, onChange: onChange},
 	}
 }
@@ -75,6 +85,17 @@ func ViewTools(s *Store) []tool.BaseTool {
 	return []tool.BaseTool{&skillViewTool{store: s}}
 }
 
+// TaskViewTools gives a task's read-only consumers a catalog-bound tool.
+func TaskViewTools(s *Store, catalog string) []tool.BaseTool {
+	return []tool.BaseTool{&skillViewTool{store: s, catalog: catalog}}
+}
+
+// InspectTools lets a maintenance reviewer compare procedures without
+// counting its inspection as a task use.
+func InspectTools(s *Store) []tool.BaseTool {
+	return []tool.BaseTool{&skillViewTool{store: s, maintenance: true}}
+}
+
 // CatalogTools is the Memory panel's tidy set: open a skill, then merge,
 // patch or delete. Project tidy adds ReclassifyTools separately; it never
 // receives direct note writes or a source-extraction batch.
@@ -86,7 +107,7 @@ func CatalogTools(s *Store, onChange func(Change)) []tool.BaseTool {
 		onChange = func(Change) {}
 	}
 	return []tool.BaseTool{
-		&skillViewTool{store: s},
+		&skillViewTool{store: s, maintenance: true},
 		&skillManageTool{store: s, onChange: onChange},
 	}
 }
@@ -291,7 +312,11 @@ func memoryFailure(err error, contentBudget ...int) string {
 
 // ---------- skill_view ----------
 
-type skillViewTool struct{ store *Store }
+type skillViewTool struct {
+	store       *Store
+	catalog     string
+	maintenance bool
+}
 
 func (t *skillViewTool) Info(context.Context) (*schema.ToolInfo, error) {
 	return &schema.ToolInfo{
@@ -313,7 +338,11 @@ func (t *skillViewTool) InvokableRun(_ context.Context, args string, _ ...tool.O
 	if err := json.Unmarshal([]byte(args), &a); err != nil {
 		return failure("could not read the arguments: %v", err), nil
 	}
-	skill, err := t.store.ViewSkill(strings.TrimSpace(a.Name))
+	read := t.store.ViewSkill
+	if t.maintenance {
+		read = t.store.ReadSkill
+	}
+	skill, err := read(strings.TrimSpace(a.Name))
 	if err != nil {
 		if errors.Is(err, ErrNoMatch) {
 			names, _ := t.store.ListSkills()
@@ -326,6 +355,12 @@ func (t *skillViewTool) InvokableRun(_ context.Context, args string, _ ...tool.O
 			}), nil
 		}
 		return failure("%s", err.Error()), nil
+	}
+	if t.catalog != "" {
+		return marshal(taskSkillViewResult{
+			TaskRead: TaskSkillRead{Catalog: t.catalog, Name: skill.Name, Revision: skill.ContentDigest},
+			Success:  true, Name: skill.Name, Description: skill.Description, Body: skill.Body,
+		}), nil
 	}
 	return marshal(map[string]any{
 		"success":     true,

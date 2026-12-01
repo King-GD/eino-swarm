@@ -1058,9 +1058,10 @@ metadata.
 
 Each skill directory may also contain `usage.json` with `views` (int64) and
 `last_viewed_at` (UTC RFC3339 timestamp; zero time means never viewed). Only a
-successful agent `skill_view` increments it, under the Store lock with atomic
+successful task `skill_view` increments it, under the Store lock with atomic
 replacement. Missing or corrupt optional usage reads as zero; the next view
-repairs it. Listing, HTTP reading and copying do not count as views. Merges
+repairs it. Older counts can include maintenance reads. Review, distillation,
+tidy, listing, HTTP reading and copying do not count as task views. Merges
 sum usage and preserve the latest view, deletion removes the directory, and
 copies start at zero; updating a copy retains its own usage. If a source
 deletion fails, the keeper retains usage no longer held by readable sources,
@@ -1070,6 +1071,14 @@ destination directory even when it contains only an orphaned usage sidecar. A si
 restoration failure is returned with the deletion error; process interruption
 is not a cross-directory transaction. This sidecar is
 excluded from SKILL.md modification time and content-digest comparisons.
+
+The optional `events.skill_read` JSON column is carried by a durable learned
+Skill `tool_result`. `catalog` is the bound project ID or shared library ID,
+`name` is the recorded Skill name, and `revision` is the canonical
+description-and-body digest. The owning event supplies its turn, actor,
+generation, and tool-call identity. Full-document hashing in the quality
+inspector also covers front matter and byte formatting. Legacy or missing
+receipt coverage is unknown.
 
 `MEMORY.md` and `SKILL.md` are plain files, written atomically through a
 temporary file and a rename, so a crash mid-write leaves the old version rather

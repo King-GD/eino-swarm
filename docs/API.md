@@ -2090,7 +2090,8 @@ family is still on disk. Opening this endpoint does not fold them.
 Project and library memory responses include `skill_stale_days`, the configured
 advisory threshold. Each skill also includes `views` (number) and
 `last_viewed_at` (UTC timestamp; zero time means never viewed). Agent
-`skill_view` increments usage; HTTP reads, list and copy calls do not. The
+`skill_view` in a task increments usage. Review, distillation, tidy, HTTP reads,
+list and copy calls are maintenance reads. Older counters may include them. The
 prompt index omits these fields, and copies start at zero. Each skill also
 reports what it costs: `index_chars` is the length, in characters, of its line
 in the prompt's skill index and `body_chars` the length of the body a
@@ -2099,6 +2100,12 @@ in the prompt's skill index and `body_chars` the length of the body a
 index lines and `unviewed_chars` the part from skills no agent has viewed.
 Catalog tidy shows the reviewer the same index/body sizes for each stale
 candidate.
+
+A durable task `tool_result` in Trace can carry an optional `skill_read`
+object with `catalog`, `name`, and `revision`. It describes the learned
+procedure returned to the caller. It can identify that revision even when
+the stored preview of the result is clipped. Older Trace results may lack
+the observation.
 
 ### External skill packages
 

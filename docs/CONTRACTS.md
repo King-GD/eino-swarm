@@ -760,6 +760,7 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 ## C-025 Memory review evidence and commit
 
 - 状态：active；类型：lifecycle / consistency / data / compatibility；作用范围：自动复盘、notes 存储、skill 写入、复盘 Trace；关联功能：`F-420`、`F-160`；关联契约：`C-012`。
+- Skill 质量证据：本地任务的成功 `skill_view` 可在原工具结果保存 `skill_read` 的目录、名称和实际返回内容修订，复盘、整理与历史提炼用维护读路径。新复盘回执标识触发来源和目标目录，旧回执缺字段时保留未知。历史混合 usage 与新任务证据分开使用，索引可见性、读取和独立任务验收各自取证。静态体检与对照试点见[质量评测](../evals/skills/README.md)。
 - 新增、替换和技能降类的笔记内容归一化后须含至少一个 Unicode Letter 或 Number。拒绝时保留已存笔记和降类源技能。手工全量保存应用同一规则，可按归一化文本和已有次数保留历史条目，也可显式清空。读取与旧笔记的正常编辑不触发迁移。实现见 `internal/memory/store.go`、`internal/memory/reclassify.go`。回归见 `internal/memory/note_content_test.go`、`frontend/e2e/memory-boundary.spec.ts`。
 - 契约内容：memory 与 auto-review 开启时，成功回合完整复盘，不因 manager 曾写入任何一项记忆而跳过。失败项目回合只允许有效真实人类要求形成 notes，不读任务工具/助手/运行时续办/派生摘要作为新证据，不写技能或执行技能 fold；取消不自动复盘。旧版 Review now 接口和独立对话的共享 Skills 复查选择最近成功回合。项目统一提炼见 `C-054`。
 - 容量提示：80% 压力警告仅作建议，模型输入显示回合开始快照的实际剩余字符，不另设拒写阈值。总容量和单条上限仍决定实际写入；新增到非空 notes 计入两个分隔字符，替换计入净增长。不得为有效且可容纳的新增声称必须先缩短或删除旧笔记。证据：`internal/memory/prompt_test.go`、`internal/engine/memory_pressure_http_test.go`。

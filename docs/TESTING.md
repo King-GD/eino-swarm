@@ -727,6 +727,14 @@ observations; unknown usage cannot establish token savings. Fast failures do
 not become successful speedups. Mock comparisons are explicitly marked
 synthetic and do not export real token/time improvements. An arm may set
 `graph` (a real boolean) to turn the work graph on or off for that arm.
+
+The [Skill quality protocol](../evals/skills/README.md) freezes the target
+variant separately from the task and checks actual model-input visibility.
+With `ZWAI_SKILL_EVAL_TEST_BINARY` set to an identified build,
+`test_agent_eval_skill.py` exercises both catalog scopes through real engine
+HTTP and a scripted upstream. The Go race regressions in
+`internal/engine/skill_receipt_http_test.go` cover task provenance through the
+real adapter, including clipped results and maintenance reads.
 `python3 -m unittest tools.test_agent_eval tools.test_agent_eval_limits tools.test_agent_eval_compare tools.test_agent_eval_prereview tools.test_agent_eval_models tools.test_agent_eval_pair tools.test_agent_eval_proxy tools.test_agent_eval_reconcile tools.test_agent_eval_graph`
 runs the offline harness suites.
 
