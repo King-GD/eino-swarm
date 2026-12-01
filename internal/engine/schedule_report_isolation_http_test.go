@@ -23,19 +23,25 @@ func TestScheduledReportsAreAdmittedIndependentlyOfOtherClaims(t *testing.T) {
 	const falseReportB = "A new check missing-report-b is armed every 77 seconds."
 	const falseFinal = "A new check missing-final is armed every 77 seconds."
 	const safeFinal = "The current inspection is complete."
+	const armedFinal = "The current inspection is complete. I rearmed the check in this conversation every 90 seconds."
 	for _, tc := range []struct {
-		name       string
-		reports    []string
-		final      string
-		wantReport bool
-		wantStatus string
+		name                 string
+		reports              []string
+		final                string
+		wantReport           bool
+		wantStatus           string
+		finalChecks          int32
+		corrections          int
+		refuseRejectionWrite bool
 	}{
-		{"findings-survive-final-refusal", []string{finding}, falseFinal, true, store.TurnError},
-		{"unsupported-findings-stay-private", []string{falseReportA}, safeFinal, false, store.TurnDone},
-		{"findings-survive-two-report-refusals", []string{falseReportA, falseReportB, finding}, falseFinal, true, store.TurnError},
+		{name: "findings-survive-final-refusal", reports: []string{finding}, final: falseFinal, wantReport: true, wantStatus: store.TurnError, finalChecks: 2, corrections: 1},
+		{name: "unsupported-report-cannot-discard-an-independent-safe-final", reports: []string{falseReportA}, final: safeFinal, wantStatus: store.TurnDone, finalChecks: 1},
+		{name: "unsupported-report-cannot-discard-a-final-supported-by-its-committed-action", reports: []string{falseReportA}, final: armedFinal, wantStatus: store.TurnDone, finalChecks: 1},
+		{name: "findings-survive-two-report-refusals", reports: []string{falseReportA, falseReportB, finding}, final: falseFinal, wantReport: true, wantStatus: store.TurnError, finalChecks: 2, corrections: 1},
+		{name: "report-storage-failure-blocks-publication", reports: []string{falseReportA}, final: safeFinal, wantStatus: store.TurnError, refuseRejectionWrite: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var managers, policies atomic.Int32
+			var managers, policies, finalChecks atomic.Int32
 			endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				var req struct {
 					Messages []*schema.Message `json:"messages"`
@@ -73,7 +79,15 @@ func TestScheduledReportsAreAdmittedIndependentlyOfOtherClaims(t *testing.T) {
 						id = "missing-report-b"
 					case falseFinal:
 						id = "missing-final"
-					case finding, safeFinal:
+						finalChecks.Add(1)
+					case armedFinal:
+						claims = append(claims, map[string]any{"quote": "I rearmed the check in this conversation every 90 seconds.",
+							"stance": "affirmed", "temporal": "current", "attribution": "assistant", "scope": "thread",
+							"scope_quote": "in this conversation", "new": true, "every_s": 90})
+						finalChecks.Add(1)
+					case safeFinal:
+						finalChecks.Add(1)
+					case finding:
 					default:
 						t.Errorf("unrecognized private report candidate: %q", text)
 						w.WriteHeader(http.StatusBadRequest)
@@ -135,6 +149,15 @@ func TestScheduledReportsAreAdmittedIndependentlyOfOtherClaims(t *testing.T) {
 			if err := e.store.DB().Exec("CREATE TRIGGER audit_report_isolation AFTER UPDATE OF every_s ON schedules BEGIN INSERT INTO report_isolation_actions VALUES (NEW.id); END").Error; err != nil {
 				t.Fatal(err)
 			}
+			wantError := "no_matching_schedule"
+			if tc.refuseRejectionWrite {
+				wantError = "answer_storage_failed"
+				if err := e.store.DB().Exec(`CREATE TRIGGER fail_report_rejection BEFORE UPDATE OF state ON pending_schedule_answers
+					WHEN OLD.kind = 'report' AND NEW.state = 'rejected' AND NEW.payload <> ''
+					BEGIN SELECT RAISE(ABORT, 'report rejection storage unavailable'); END`).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
 			sub := e.Subscribe(th.ID)
 			defer sub.Close()
 			turn, err := e.RunScheduleNow(sch.ID)
@@ -143,11 +166,14 @@ func TestScheduledReportsAreAdmittedIndependentlyOfOtherClaims(t *testing.T) {
 			}
 			got := waitForTurn(t, e, turn.ID)
 			waitSettled(t, e, th.ID)
-			if got.Status != tc.wantStatus || tc.wantStatus == store.TurnError && (got.Final != "" || !strings.Contains(got.Error, "no_matching_schedule")) || tc.wantStatus == store.TurnDone && got.Final != safeFinal {
+			if got.Status != tc.wantStatus || tc.wantStatus == store.TurnError && (got.Final != "" || !strings.Contains(got.Error, wantError)) || tc.wantStatus == store.TurnDone && got.Final != tc.final {
 				t.Fatalf("wrong report/final admission: %+v", got)
 			}
-			if managers.Load() != int32(len(tc.reports)+2) || scheduleAnswerRetryCount(t, e, turn.ID) != 1 {
-				t.Fatalf("report refusals changed the single correction budget: managers=%d policy=%d", managers.Load(), policies.Load())
+			if managers.Load() != int32(len(tc.reports)+1+tc.corrections) || scheduleAnswerRetryCount(t, e, turn.ID) != tc.corrections {
+				t.Fatalf("a distinct report changed the final's correction budget: managers=%d policy=%d", managers.Load(), policies.Load())
+			}
+			if finalChecks.Load() != tc.finalChecks || policies.Load() != int32(len(tc.reports))+tc.finalChecks {
+				t.Fatalf("the independent final was not verified exactly when expected: final=%d all=%d", finalChecks.Load(), policies.Load())
 			}
 			row, err := e.store.GetSchedule(sch.ID)
 			if err != nil || row.Status != store.ScheduleActive || row.EveryS != 90 || row.DelayS != 0 || row.ArmedTurnID != turn.ID || row.NextRunAt.IsZero() {
@@ -177,6 +203,7 @@ func TestScheduledReportsAreAdmittedIndependentlyOfOtherClaims(t *testing.T) {
 		drained:
 			for _, observed := range [][]store.Event{events, live} {
 				published := 0
+				finals := 0
 				for _, event := range observed {
 					if event.Kind == KindScheduleReport {
 						var report struct {
@@ -186,6 +213,9 @@ func TestScheduledReportsAreAdmittedIndependentlyOfOtherClaims(t *testing.T) {
 							t.Fatalf("unsupported report reached public output: %+v", event)
 						}
 						published++
+					}
+					if event.Kind == "agent_message" && event.Text == tc.final {
+						finals++
 					}
 					if event.Kind == "agent_message" || event.Kind == "delta" || event.Kind == "done" || event.Kind == "error" {
 						for _, withheld := range []string{falseReportA, falseReportB, falseFinal} {
@@ -202,6 +232,18 @@ func TestScheduledReportsAreAdmittedIndependentlyOfOtherClaims(t *testing.T) {
 				if published != want {
 					t.Fatalf("completed findings lost or duplicated: got %d report events, want %d", published, want)
 				}
+				wantFinals := 0
+				if tc.wantStatus == store.TurnDone {
+					wantFinals = 1
+				}
+				if finals != wantFinals {
+					t.Fatalf("final delivered %d times, want %d", finals, wantFinals)
+				}
+			}
+			replay := replayDump(t, e, th.ID)
+			if strings.Contains(replay, falseReportA) || strings.Contains(replay, falseReportB) ||
+				(tc.wantStatus == store.TurnDone && !strings.Contains(replay, tc.final)) {
+				t.Fatal("independent report and final decisions changed in replay")
 			}
 			pending, err := e.store.ListPendingScheduleAnswers(turn.ID)
 			if err != nil {

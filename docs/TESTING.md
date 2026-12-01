@@ -1840,6 +1840,18 @@ tests above cover valid external items, both kinds of mixed answer, and refusal
 after one correction. `internal/store/schedule_answer_test.go` covers the
 recheck of the selected row under actual SQLite cancellation.
 
+`models/scheduling/ScheduleReportFinal.tla` checks a rejected private report
+against a separate final. It reproduces requesting a correction before
+checking a valid final and rejects publishing a final without checking it.
+The reachability cases cover a verified final after report rejection, a
+correction for an unsupported or empty final, a blocking infrastructure
+failure and Stop after checking. The model abstracts the final's
+classification and schedule evidence to its verdict.
+`TestScheduledReportsAreAdmittedIndependentlyOfOtherClaims` exercises the
+actual Registry and loopback HTTP boundary, including a final backed by the
+report's committed rearm. It checks manager and classifier requests, actual
+rearm count, live and stored output, replay and private candidate cleanup.
+
 `internal/engine/schedule_answer_identity_test.go` and
 `internal/engine/schedule_answer_identity_boundary_test.go` cover application
 scope and the real Registry/HTTP answer boundary (Issue #132). A recurring
@@ -2242,6 +2254,17 @@ including tiny text budgets that retain structured cause/recovery.
 Inspect the original turn with `zwai trace <turn>` or
 `GET /api/trace/:turn`; lifecycle rows must not become worker completion,
 spawn receipts, human input or completion attention.
+
+`TestResumedWorkerHTTPRejectionRetainsItsInvocationIdentity` completes a real
+loopback HTTP worker and resumes it under the same ID. The second provider
+request rejects before stream admission. Its stored start and interruption
+retain generation 2 alongside the provider call record, while the first
+successful output retains generation 1 and a distinct output ID.
+The Generation adapter tests cover non-streaming completion and pre-drain
+cancellation. `WorkerGenerationReceipts.tla` models both worker invocations
+and the adapter, pending and drained terminals. Its fault switches restore the
+omitted start or terminal identity. The model tracks receipt attribution within
+one admitted invocation.
 
 Opt-in reasoning-only output recovery is tested through the actual Registry,
 ADK and loopback model HTTP path. `output_recovery_run_join_http_test.go` pauses
@@ -3967,6 +3990,18 @@ go test -race -count=1 ./internal/app -run 'TestNewDoesNotWaitForRemoteRegistrat
 ```
 
 ## Scheduled-check failure and worker ownership (F-130 / F-150 / C-009 / C-027)
+
+`ScheduledCheckCorrection.tla` checks one original scheduled turn, one
+replacement and the empty-reply correction receipt. The fault switches
+restore the lost allowance at replacement and a corrective dispatch after
+storage refusal. The current model reaches a successful correction, a second
+empty reply after replacement, storage refusal, and Stop after admission.
+`TestScheduledEmptyReplyCorrectionSurvivesEngineReplacement` keeps the original
+turn and run while replacing the engine with a fresh store connection during a
+real loopback model request. `TestScheduledEmptyReplyCorrectionRequiresDurableReceipt`
+uses a SQLite insert refusal and asserts the model received only the initial
+request. The snapshot regression checks recovery uses the filtered events
+already loaded for this turn.
 
 `internal/engine/schedule_worker_ownership_test.go` runs the real Engine,
 Registry, ADK graph and OpenAI HTTP adapter against a keyless loopback SSE
@@ -9192,6 +9227,15 @@ single fresh-connection retry. `internal/provider/http_test.go` retains the
 moving-stream idle and connection recovery regressions.
 `internal/provider/responses_timeout_test.go` covers the same independent budgets
 through both Generate and Stream on the real loopback Responses adapter.
+`internal/provider/dial_recovery_test.go` holds an actual loopback DNS query
+until the Go dialer's budget elapses while the caller is live. It checks that
+two dials result in one POST, the origin reconnect admission hook is called
+once, Stop during admission prevents another dial, and isolated callers keep
+their own budget. A second failed dial preserves its typed cause. A separate
+fixture injects a later dial failure after a real HTTP connection is assigned
+and the original POST reaches its handler. The client preserves that failure.
+`models/provider/DialRecovery.tla` checks this admission boundary, one
+reconnect, cancellation and ambiguous managed header loss.
 `internal/engine/runerr_timeout_test.go` checks the configured duration through
 the public error wrapper without adding another model retry loop. Run
 `go test -race ./internal/config ./internal/provider ./internal/server ./internal/engine`.
@@ -9451,6 +9495,24 @@ same-role resume formatting. Do not infer actual model behavior or memory
 quality improvement from this deterministic payload test.
 
 ## Shared model recovery backoff (`C-029`)
+
+`TestChatStreamHeartbeatsDoNotExhaustTheDecoder` uses the real Pool, Chat
+adapter and HTTP server. The server sends a long sequence of ordinary comments,
+a comment split across internal read buffers, or empty and whitespace-only
+`data:` lines before valid output and `[DONE]`. The original request completes
+once. `TestChatHeartbeatsRetainRealStreamFailures` asserts that malformed JSON
+and missing completion still fail. The held-socket error test requires the
+structured error to arrive before the request is closed. `TestModelBackoffRecoveryReopensAfterUsefulProbeContent`
+keeps a sibling blocked after heartbeat traffic until the probe decodes model
+output. The existing body-idle test holds a heartbeat-fed sibling open while a
+silent probe times out.
+
+`models/provider/ChatHeartbeat.tla` models this separation between wire
+activity and model progress. The finite case table restores the Chat SDK's
+empty-message exhaustion and empty-data decoder errors. It also checks loss
+of an explicit error frame's separator, premature admission and seven
+reachability probes. See
+[the Chat heartbeat model scope](../models/provider/README.md#chat-completions-heartbeats).
 
 The 2026-10-26 local content-admission candidate passed the complete provider
 package with `-race -count=1` at 96.5% statement coverage. The gate, admission,

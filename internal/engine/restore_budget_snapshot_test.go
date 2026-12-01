@@ -38,6 +38,7 @@ func TestRestoreSnapshotPreservesBothCorrectionAllowances(t *testing.T) {
 				{TurnID: turn.ID, Kind: KindModelRetry, AgentID: "manager", Text: `{"reason":"schedule_claim_unverified"}`},
 				{TurnID: turn.ID, Kind: KindModelRetry, AgentID: "manager", Text: `{"reason":"workers_uncollected"}`},
 				{TurnID: turn.ID, Kind: KindModelRetry, AgentID: "manager", Text: `{"reason":"reasoning_only_final"}`},
+				{TurnID: turn.ID, Kind: KindModelRetry, AgentID: "manager", Text: `{"reason":"scheduled_no_activity"}`},
 				{TurnID: turn.ID, Kind: KindRestartCheckpoint, Text: string(cp)},
 				{TurnID: other.ID, Kind: KindMaxIterationsContinued, AgentID: "manager"},
 				{TurnID: turn.ID, Kind: KindMaxIterationsContinued, AgentID: "worker"},
@@ -71,10 +72,39 @@ func TestRestoreSnapshotPreservesBothCorrectionAllowances(t *testing.T) {
 				t.Fatalf("schedule allowance was lost: used=%v err=%v", used, err)
 			}
 			wantCollection := !tc.extend || tc.spendAgain
-			if receipts, err := e.managerCompletionReceipts(turn, snapshot); err != nil || receipts.workerCollection != wantCollection || !receipts.visibleFinal {
-				t.Fatalf("completion receipts changed: %+v, want workerCollection=%v and visibleFinal=true, err=%v", receipts, wantCollection, err)
+			if receipts, err := e.managerCompletionReceipts(turn, snapshot); err != nil ||
+				receipts.workerCollection != wantCollection || !receipts.visibleFinal || !receipts.scheduledEmpty {
+				t.Fatalf("completion receipts changed: %+v, want workerCollection=%v, visibleFinal=true and scheduledEmpty=true, err=%v", receipts, wantCollection, err)
 			}
 		})
+	}
+}
+
+func TestScheduledEmptyCorrectionReceiptBelongsToItsTurnAndManager(t *testing.T) {
+	e := newTestEngine(t)
+	th, err := e.CreateThread("", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn := plantUnfinishedTurn(t, e, th.ID, "Inspect the current state.")
+	other := mustStoredTurn(t, e, th.ID, store.Turn{})
+	for _, ev := range []store.Event{
+		{ThreadID: th.ID, TurnID: turn.ID, Kind: KindModelRetry, AgentID: "worker", Text: `{"reason":"scheduled_no_activity"}`},
+		{ThreadID: th.ID, TurnID: other.ID, Kind: KindModelRetry, AgentID: "manager", Text: `{"reason":"scheduled_no_activity"}`},
+	} {
+		if err := e.store.AppendEvent(&ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	snapshot, err := e.loadRestoreSnapshot(t.Context(), th.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, source := range [][]*restoreSnapshot{nil, {snapshot}} {
+		got, err := e.managerCompletionReceipts(turn, source...)
+		if err != nil || got.scheduledEmpty {
+			t.Fatalf("a foreign receipt spent the scheduled check's allowance: %+v, err=%v", got, err)
+		}
 	}
 }
 

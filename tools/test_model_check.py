@@ -41,9 +41,20 @@ def family_cases(model: mc.Model) -> list[mc.Case]:
 
 
 class CaseTable(unittest.TestCase):
+    def test_schedule_failure_models_remain_in_the_full_suite(self):
+        for name, filename in (("schedule-report-final", "ScheduleReportFinal.tla"),
+                               ("scheduled-check-correction", "ScheduledCheckCorrection.tla")):
+            with self.subTest(model=name):
+                self.assertEqual(mc.MODELS[name].spec.name, filename)
+
+    def test_schedule_report_model_remains_in_the_full_suite(self):
+        self.assertEqual(mc.MODELS["schedule-report-final"].spec.name, "ScheduleReportFinal.tla")
+
     def test_gateway_protocol_models_remain_in_the_full_suite(self):
         for name, filename in (("gateway-responses", "GatewayResponses.tla"),
                                ("gateway-completion", "GatewayCompletion.tla"),
+                               ("dial-recovery", "DialRecovery.tla"),
+                               ("chat-heartbeats", "ChatHeartbeat.tla"),
                                ("responses-transport", "ResponsesTransport.tla")):
             with self.subTest(model=name):
                 self.assertEqual(mc.MODELS[name].spec.name, filename)
@@ -54,6 +65,10 @@ class CaseTable(unittest.TestCase):
         cases = {c.name: c.expected() for c in cases_of(model)}
         self.assertEqual(cases["direct-responses-history-output-text"], "RequestsUseInputTypes")
         self.assertEqual(cases["direct-responses-history-dropped-reply"], "HistoryPreserved")
+
+    def test_worker_generation_receipts_remain_in_the_full_suite(self):
+        model = mc.MODELS["worker-generation-receipts"]
+        self.assertEqual(model.spec.name, "WorkerGenerationReceipts.tla")
 
     def test_graph_protocol_models_remain_in_the_full_suite(self):
         # Case coverage within a module cannot detect deletion of that module

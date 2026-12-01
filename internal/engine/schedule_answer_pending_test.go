@@ -12,6 +12,30 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
+func TestReportRefusalAllowsOnlyAnIndependentFinalToReachVerification(t *testing.T) {
+	const final = "The current inspection is complete."
+	for _, tc := range []struct {
+		name, code, final string
+		input             []string
+		capped, want      bool
+	}{
+		{name: "unsupported report", code: "no_matching_schedule", final: final, input: []string{final}, want: true},
+		{name: "stale report", code: "schedule_state_changed", final: final, input: []string{final}, want: true},
+		{name: "deferred report", code: "classification_deferred", final: final, input: []string{final}},
+		{name: "storage failure", code: "answer_storage_failed", final: final, input: []string{final}},
+		{name: "empty final", code: "no_matching_schedule", final: " ", input: []string{" "}},
+		{name: "capped generation with provisional prose", code: "no_matching_schedule", final: final, input: []string{final}, capped: true},
+		{name: "final absent from policy input", code: "no_matching_schedule", final: final, input: []string{"Unrelated text."}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			candidate := &pendingScheduleAnswer{Final: tc.final, Text: tc.input, MaxIterations: tc.capped}
+			if got := canVerifyFinalAfterReportRefusal(candidate, &scheduleAnswerError{Code: tc.code}); got != tc.want {
+				t.Fatalf("final verification after report failure = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestPendingAnswerSaveRequiresLiveOwnershipAndDurablePrivateState(t *testing.T) {
 	e := newTestEngine(t)
 	th, _ := e.CreateThread("private admission ownership", "", "")

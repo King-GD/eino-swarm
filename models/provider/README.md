@@ -113,3 +113,37 @@ delayed callback, successful completion after each of the two empty-frame
 formats and cancellation. Logical ticks model eligibility to close. The Go
 loopback tests exercise the real callback, body and parser, with the delayed
 callback injected at its entry to make the race order deterministic.
+
+## Dial recovery
+
+`DialRecovery.tla` checks one model request and its single pre-dispatch
+reconnect. The caller still owns a request whose dialer reaches its own
+deadline. A connection assignment makes dispatch uncertain. The faults
+restore losing the live caller's recovery, replay after dispatch, reconnect
+after Stop and spending a second reconnect. Witnesses cover successful
+completion, sustained timeout, isolated policy calls, cancellation before the
+replacement dial, and the negotiated Gateway header timeout.
+
+The model abstracts exact deadline duration and socket scheduling. Real Go
+loopback DNS and HTTP drive the provider adapter's dial timeout, original
+request count, shared admission hook and Stop. The after-connection case
+uses actual connection assignment and a controlled failure at the transport
+boundary.
+
+## Chat Completions heartbeats
+
+`ChatHeartbeat.tla` explores one recovery probe with body activity and
+decoded model output tracked independently. The model bounds the comment
+counter at three and uses two abstract silence ticks. Its fault switches
+restore the SDK's finite empty-message count and JSON decoding of an empty
+`data:` line. Both failed on real loopback HTTP before adaptation. Removing
+an error frame's separator also delays a real structured error until a held
+socket closes. A separate switch admits siblings after wire activity alone
+and violates the requirement for decoded content.
+
+Seven witnesses reach completion after a run of comments or after an empty data
+frame, genuine silence despite earlier heartbeats, cancellation, truncation
+and malformed payload, plus a structured failure while the socket stays open.
+Real HTTP and fragmented-reader tests exercise the
+Chat SDK, configured timeout and preserved bytes. TLC abstracts line sizes,
+the wall-clock budget and upstream provider behavior.
