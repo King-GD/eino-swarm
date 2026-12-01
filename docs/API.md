@@ -1965,11 +1965,12 @@ the new `turn`. Work records switched off is
 conversation's selected model and sends up to four saved answer excerpts
 directly to generation in their original turn order. Generation returns
 source-specific proposals in a JSON object. Invalid, truncated, or timed-out
-responses can split a batch. The host validates the response's source
-identifiers before writing proposals from that request. A proposal refused
-by graph validation can retry once for its excerpt. Proposals cite original
-answer events, create leads and open to-dos, and use the same revision
-delivery. A failed excerpt can leave an error turn with other revisions
+responses can split a batch. An extraction request for one excerpt gets one
+format-guided retry at the same output budget if it returns unparseable JSON.
+The host validates source identifiers before writing proposals from the
+response. A proposal refused by graph validation can retry once for its
+excerpt. Proposals cite original answer events, create leads and open to-dos,
+and use the same revision delivery. A failed excerpt can leave an error turn with other revisions
 already committed. Trace counts generation requests, including retries.
 Repeating the request reads only completed answer excerpts that still lack
 a semantic graph write receipt.

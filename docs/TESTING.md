@@ -602,8 +602,11 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   `TestGraphSemanticReplayRepairsOnlyTheSourceWithAnInvalidLink` checks that
   equal endpoint identities roll back the original proposal and trigger one
   source-specific retry without reprocessing the other excerpts.
-  `TestGraphSemanticReplaySplitsMalformedResponseInSourceOrder` checks the
-  source order and Trace reason when the batch contains malformed JSON.
+  `TestGraphSemanticReplayRetriesMalformedExcerptAfterBatchSplit` checks
+  source order, preserved evidence and Trace when malformed JSON persists
+  after splitting. `TestGraphSemanticReplayValidatesTheModelResponseBeforeWriting`
+  also checks that malformed JSON, output exhaustion and foreign citations
+  on retry terminate without writing.
   `TestGraphSemanticReplayStopCancelsRepairAndKeepsCommittedRecords` checks
   provider cancellation and the committed graph while a repair is in flight.
 - `go test -race ./internal/server -run 'Test(GraphRoutes|ProjectMembership|GraphUpdatedFrame|GraphStream|ExtractGraph|ProjectMemberReplays)'`

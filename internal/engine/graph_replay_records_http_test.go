@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -12,7 +13,7 @@ import (
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 )
 
-func TestGraphSemanticReplaySplitsMalformedResponseInSourceOrder(t *testing.T) {
+func TestGraphSemanticReplayRetriesMalformedExcerptAfterBatchSplit(t *testing.T) {
 	answers := []string{"First saved finding.", "Second saved finding."}
 	e, requests := newGraphReplayHTTPEngine(t, func(w http.ResponseWriter, step int, req scheduleCompletionRequest) {
 		var sources []graphSemanticSource
@@ -25,8 +26,19 @@ func TestGraphSemanticReplaySplitsMalformedResponseInSourceOrder(t *testing.T) {
 			writeContextFlowReply(w, req.Stream, map[string]any{"content": `{"proposals":[`}, "stop")
 			return
 		}
-		if step >= 2 && step <= 3 && len(sources) == 1 && sources[0].Text == answers[step-2] {
-			graphSemanticFixtureReply(w, req, []graphSemanticProposal{{Source: sources[0].Seq, Todos: []string{sources[0].Text}}})
+		if step == 2 && len(sources) == 1 && sources[0].Text == answers[0] {
+			graphSemanticFixtureReply(w, req, []graphSemanticProposal{companyGraphFixtureProposal(sources[0].Seq, "Birch Labs", "Elm Labs")})
+			return
+		}
+		if step == 3 && len(sources) == 1 && sources[0].Text == answers[1] {
+			// Splitting leaves this excerpt on its own. Give it the same format failure as the batch.
+			writeContextFlowReply(w, req.Stream, map[string]any{"content": `{"proposals":[`}, "stop")
+			return
+		}
+		if step == 4 && len(sources) == 1 && sources[0].Text == answers[1] &&
+			strings.Contains(req.Messages[0].Content, "previous response could not be parsed") &&
+			len(req.Tools) == 0 && req.MaxTokens == graphSemanticTokens {
+			graphSemanticFixtureReply(w, req, []graphSemanticProposal{companyGraphFixtureProposal(sources[0].Seq, "Cedar Labs", "Fir Labs")})
 			return
 		}
 		t.Errorf("unexpected generation step %d with %d excerpts", step, len(sources))
@@ -48,14 +60,27 @@ func TestGraphSemanticReplaySplitsMalformedResponseInSourceOrder(t *testing.T) {
 	finished := waitForTurn(t, e, job.ID)
 	waitSettled(t, e, th.ID)
 	view, err := e.ReadThreadGraph(t.Context(), th.ID, store.GraphQuery{All: true, Limit: -1})
-	if err != nil || finished.Status != store.TurnDone || len(view.Todos) != 2 || len(requests.snapshot()) != 3 {
-		t.Fatalf("malformed output did not recover in source order: status=%s error=%q todos=%d requests=%d err=%v",
-			finished.Status, finished.Error, len(view.Todos), len(requests.snapshot()), err)
+	if err != nil || finished.Status != store.TurnDone || view.Revision != 2 || len(view.Links) != 2 || len(requests.snapshot()) != 4 {
+		t.Fatalf("malformed output did not recover in source order: status=%s error=%q revision=%d links=%d requests=%d err=%v",
+			finished.Status, finished.Error, view.Revision, len(view.Links), len(requests.snapshot()), err)
+	}
+	var cited []int64
+	for _, link := range view.Links {
+		if len(link.Evidence) != 1 || link.Evidence[0].ThreadID != th.ID || link.Evidence[0].Unavailable {
+			t.Fatalf("link lacks its original evidence: %+v", link)
+		}
+		cited = append(cited, link.Evidence[0].Seq)
+	}
+	slices.Sort(cited)
+	if !slices.Equal(cited, seqs) {
+		t.Fatalf("committed evidence = %v, want %v", cited, seqs)
 	}
 	notices := graphSemanticRetryTrace(t, e, job.ID)
-	if len(notices) != 1 || notices[0].Action != "split_batch" || notices[0].Reason != "malformed_json" ||
-		!slices.Equal(notices[0].SourceSeqs, seqs) {
-		t.Fatalf("expected one malformed batch receipt for both original sources, got %+v", notices)
+	if len(notices) != 2 || notices[0].Action != "split_batch" || notices[0].Reason != "malformed_json" ||
+		!slices.Equal(notices[0].SourceSeqs, seqs) || notices[1].Action != "retry_source" ||
+		notices[1].Reason != "malformed_json" || !slices.Equal(notices[1].SourceSeqs, seqs[1:]) ||
+		notices[1].Tokens != graphSemanticTokens {
+		t.Fatalf("expected a split followed by one format retry for the failed source: %+v", notices)
 	}
 }
 
