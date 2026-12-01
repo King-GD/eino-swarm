@@ -49,6 +49,30 @@ type gatewayToolStream struct {
 	active    map[string]gatewayToolCall
 }
 
+// HostedToolStreamError preserves a failed stream's cause after the Gateway
+// confirmed dispatch. Reposting can repeat the hosted work.
+type HostedToolStreamError struct {
+	cause       error
+	Interrupted bool
+}
+
+func (e *HostedToolStreamError) Error() string {
+	if !e.Interrupted {
+		return e.cause.Error()
+	}
+	return "the gateway response was interrupted after a hosted tool started"
+}
+
+func (e *HostedToolStreamError) Unwrap() error { return e.cause }
+
+func (s *gatewayToolStream) markFailure(err error, terminal bool) error {
+	// Settled calls leave tombstones in the map. They also confirm execution.
+	if s == nil || len(s.active) == 0 {
+		return err
+	}
+	return &HostedToolStreamError{cause: err, Interrupted: !terminal}
+}
+
 func newGatewayToolStream(ctx context.Context, requestID string) *gatewayToolStream {
 	observe, _ := ctx.Value(gatewayToolObserverKey{}).(func(GatewayToolLifecycle))
 	if observe == nil || requestID == "" {

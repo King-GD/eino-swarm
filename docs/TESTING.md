@@ -9684,6 +9684,24 @@ mobile reducer test in `mobile/src/lib/transcript.test.ts` replays the durable r
 checks that a repeated fragment is ignored and a failed tool stays with its parent.
 Run it from `frontend` with separate assets and a free loopback port.
 
+`TestGatewayStreamLossDoesNotReplayObservedHostedWork` drives a negotiated
+third-party account through Registry, ADK and loopback Responses. An EOF, a
+malformed frame or a reported failure with transport-like wording after a
+matching hosted call leaves exactly one manager POST. Foreign or absent
+receipts retain a normal recovery path. Provider text that describes remote
+context or iteration limits keeps the original failure and request identity.
+The desktop browser test checks the
+completed receipt, parent interruption and request count after a page reload.
+`TestResponsesHostedFailureKeepsItsCauseWhenObserverCancels` delivers Stop
+from an observer after decoding the failure.
+
+Phone-direct Vitest covers fetch and native stream ports with Web tools off,
+ambiguous POST loss, explicit fallback refusals and successful terminal
+release. The account browser cases preserve a partial answer and a settled
+hosted-tool receipt across reopen. The `GatewayResponses` and
+`GatewayCompletion` model families document the modeled bounds and failing
+variants in [the provider model notes](../models/provider/README.md).
+
 ```bash
 evidence_dir=$(mktemp -d)
 npm run build -- --outDir "$evidence_dir/dist"
@@ -9726,6 +9744,20 @@ not expose a transport-close hook: it is observed at the next publication;
 request context cancellation or the configured silence timeout bounds a quiet
 upstream. User Stop uses context cancellation. Quiet scheduled checks hide cloud
 notices in Chat while retaining their full metadata in Trace.
+
+`internal/provider/responses_transport_test.go` exercises a Responses request
+over real HTTP. Gateway-forwarded comment, empty-data and name-only heartbeats
+allow the next response to complete. A delayed idle callback injected at its
+entry after fresh bytes cannot close the live response. A genuinely silent body
+after a completed hosted-tool receipt retains both the receipt and the typed
+idle error. When the server consumes the entire negotiated POST and withholds
+headers, the typed first-byte timeout retains its configured duration and the
+server observes exactly one request. The ordinary provider test still exercises
+the legacy one-reconnect path.
+`models/provider/ResponsesTransport.tla` covers the old callback and frame
+handling, with separate counterexamples and completion, expiry and cancellation
+witnesses in `make model-check`. `GatewayResponses.tla` checks the ambiguous
+header-timeout replay.
 
 `internal/engine/responses_budget_test.go` regresses replay without billed usage:
 ASCII/CJK/emoji hosted output and encrypted reasoning are included using the

@@ -9,6 +9,14 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 ### Fixed
 
 - The Work graph preserves the selected theme’s panel corners.
+- Gateway conversations accept empty Responses heartbeats and keep the latest
+  idle deadline. Desktop retains hosted-tool receipts and the original failure
+  after a stream interruption. Negotiated hosted requests end on a first-byte
+  timeout without posting a second copy.
+- Phone-direct Gateway chat handles a missing terminal as incomplete, releases
+  a completed stream immediately, and preserves final answer or reasoning text
+  supplied only in the completion snapshot. Protocol fallback requires an
+  explicit compatibility rejection.
 - Work graphs distinguish vulnerability nodes from IP addresses. A top-right
   legend shows the colors for the node kinds drawn in the current graph.
 - Personal model catalog refresh is transactional: any still-matching discovery

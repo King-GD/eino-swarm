@@ -100,6 +100,108 @@ func TestResponsesIncompleteTerminalKeepsItsCauseWhenObserverCancels(t *testing.
 	}
 }
 
+func TestResponsesHostedFailureKeepsItsCauseWhenObserverCancels(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `data: {"type":"response.failed","response":{"status":"failed","error":{"code":"hosted_tool_timeout","message":"hosted fixture timed out"},"output":[{"type":"web_search_call","id":"fixture","status":"completed"}]}}`+"\n\n")
+	}))
+	defer srv.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	// This observer runs only after the terminal envelope has been decoded.
+	ctx = WithBuiltinToolObserver(ctx, func(BuiltinToolEvent) { cancel() })
+	m := testResponsesModel(t, config.Provider{BaseURL: srv.URL, Model: "fixture"})
+	sr, err := m.Stream(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = responsesReadAll(t, sr)
+	if ctx.Err() == nil || !IsHostedToolTimeout(err) {
+		t.Fatalf("cancellation overwrote a decoded hosted failure: ctx=%v err=%v", ctx.Err(), err)
+	}
+}
+
+func TestResponsesCompletedAnswerSurvivesLateStop(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"web_search_call","id":"fixture","status":"completed"},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Fixture answer."}]}]}}`+"\n\n")
+	}))
+	defer srv.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	ctx = WithBuiltinToolObserver(ctx, func(BuiltinToolEvent) { cancel() })
+	m := testResponsesModel(t, config.Provider{BaseURL: srv.URL, Model: "fixture"})
+	sr, err := m.Stream(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts, err := responsesReadAll(t, sr)
+	if ctx.Err() == nil || err != nil || len(parts) != 1 || parts[0].Content != "Fixture answer." {
+		t.Fatalf("late Stop hid the completed answer: ctx=%v parts=%+v err=%v", ctx.Err(), parts, err)
+	}
+}
+
+func TestResponsesHostedStreamErrorRetainsCauseAndBackoffClass(t *testing.T) {
+	validReceipt := `event: aigateway.tool
+data: {"type":"aigateway.tool","version":"2","request_id":"0123456789abcdef0123456789abcdef","kind":"lifecycle","call_id":"fixture","tool_name":"inventory_lookup","status":"started"}
+
+`
+	for _, tc := range []struct {
+		name, receipt, terminal string
+		wantText                string
+		wantHosted, interrupted bool
+		wantBackoff             bool
+	}{
+		{name: "body loss", receipt: validReceipt, wantText: "after a hosted tool started", wantHosted: true, interrupted: true, wantBackoff: true},
+		{name: "invalid event", receipt: validReceipt, terminal: "data: {\"type\":true}\n\n", wantText: "after a hosted tool started", wantHosted: true, interrupted: true, wantBackoff: true},
+		{name: "server terminal", receipt: validReceipt, terminal: `data: {"type":"response.failed","response":{"error":{"code":"hosted_tool_timeout","message":"fixture timed out"}}}` + "\n\n", wantText: "fixture timed out", wantHosted: true},
+		{name: "foreign receipt", receipt: strings.ReplaceAll(validReceipt, "0123456789abcdef0123456789abcdef", "abcdef0123456789abcdef0123456789"), wantText: "unexpected EOF", wantBackoff: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("X-Request-ID", "0123456789abcdef0123456789abcdef")
+				fmt.Fprint(w, tc.receipt+tc.terminal)
+			}))
+			defer srv.Close()
+			ctx := context.WithValue(t.Context(), gatewayToolObserverKey{}, func(GatewayToolLifecycle) {})
+			m := testResponsesModel(t, config.Provider{BaseURL: srv.URL, Model: "fixture"})
+			var diagnostic error
+			tracked := &recordingModel{inner: m, rec: func(call CallRecord) { diagnostic = call.Err }}
+			sr, err := tracked.Stream(ctx, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = responsesReadAll(t, sr)
+			var hosted *HostedToolStreamError
+			if errors.As(err, &hosted) != tc.wantHosted || (hosted != nil && hosted.Interrupted != tc.interrupted) {
+				t.Fatalf("unexpected hosted failure: %#v from %v", hosted, err)
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.wantText) {
+				t.Fatalf("wrong diagnostic for the interrupted stream: %v", err)
+			}
+			if isBackoffFailure(err) != tc.wantBackoff {
+				t.Fatalf("unexpected transport backoff for %v", err)
+			}
+			if diagnostic == nil || !strings.Contains(diagnostic.Error(), "request_id=0123456789abcdef0123456789abcdef") {
+				t.Fatalf("original request identity lost in Trace: %v", diagnostic)
+			}
+			switch tc.name {
+			case "body loss", "foreign receipt":
+				if !errors.Is(err, io.ErrUnexpectedEOF) {
+					t.Fatalf("original EOF lost: %v", err)
+				}
+			case "invalid event":
+				var shape *json.UnmarshalTypeError
+				if !errors.As(err, &shape) || !strings.Contains(diagnostic.Error(), "cannot unmarshal") {
+					t.Fatalf("original decoder error lost: %v trace=%v", err, diagnostic)
+				}
+			case "server terminal":
+				if !IsHostedToolTimeout(err) {
+					t.Fatalf("original timeout code lost: %v", err)
+				}
+			}
+		})
+	}
+}
+
 func TestResponsesLiveTextArrivesBeforeCompletionAndCancellationReapsHTTP(t *testing.T) {
 	ended := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

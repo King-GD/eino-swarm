@@ -41,6 +41,13 @@ def family_cases(model: mc.Model) -> list[mc.Case]:
 
 
 class CaseTable(unittest.TestCase):
+    def test_gateway_protocol_models_remain_in_the_full_suite(self):
+        for name, filename in (("gateway-responses", "GatewayResponses.tla"),
+                               ("gateway-completion", "GatewayCompletion.tla"),
+                               ("responses-transport", "ResponsesTransport.tla")):
+            with self.subTest(model=name):
+                self.assertEqual(mc.MODELS[name].spec.name, filename)
+
     def test_direct_responses_history_remains_in_the_full_suite(self):
         model = mc.MODELS["direct-responses-history"]
         self.assertEqual(model.spec.name, "DirectResponsesHistory.tla")

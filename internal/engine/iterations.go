@@ -43,7 +43,7 @@ func isLimitStop(err error) bool {
 // isMaxIterations reports whether err is eino's ReAct cap, including the
 // NodeRunError wrapper the graph puts around the preprocessor failure.
 func isMaxIterations(err error) bool {
-	if err == nil {
+	if err == nil || isHostedStreamFailure(err) {
 		return false
 	}
 	if errors.Is(err, adk.ErrExceedMaxIterations) {

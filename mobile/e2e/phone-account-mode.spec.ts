@@ -442,44 +442,55 @@ test("Account Responses shows a hosted tool failure without sending the turn aga
   expect(requests).toEqual(["responses"])
 })
 
-test("Account Responses keeps partial text and shows an incomplete reply error after reopening", async ({ page }) => {
-  await hiddenGateway(page, false, "responses")
-  await page.route(origin + "/v1/models", route => route.fulfill({ json: { data: [{ id: "conversation", model_type: "chat" }] } }))
-  const requests: string[] = []
-  const partial = "The inventory lookup had only returned one page."
-  const question = "Summarize the published inventory"
-  await page.route(origin + "/v1/responses", async route => {
-    requests.push("responses")
-    const events = [
-      { type: "response.output_text.delta", delta: partial },
-      { type: "response.incomplete", response: { status: "incomplete", output: [], incomplete_details: null, error: null } },
-    ]
-    await route.fulfill({
-      contentType: "text/event-stream",
-      body: events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""),
+for (const ending of ["explicit incomplete terminal", "clean EOF without a terminal"]) {
+  test(`Account Responses keeps the incomplete reply after reopening on ${ending}`, async ({ page }) => {
+    await hiddenGateway(page, false, "responses", true)
+    await page.route(origin + "/v1/models", route => route.fulfill({ json: { data: [{ id: "conversation", model_type: "chat" }] } }))
+    const requests: string[] = []
+    const partial = "The inventory lookup had only returned one page."
+    const question = "Summarize the published inventory"
+    const activity = {
+      type: "aigateway.tool", version: "2", request_id: "published-inventory", call_id: "archive",
+      tool_name: "核验公开记录", kind: "lifecycle",
+    }
+    await page.route(origin + "/v1/responses", async route => {
+      requests.push("responses")
+      const events = [
+        { ...activity, status: "started" },
+        { ...activity, status: "completed" },
+        { type: "response.output_text.delta", delta: partial },
+        ...(ending === "explicit incomplete terminal"
+          ? [{ type: "response.incomplete", response: { status: "incomplete", output: [], incomplete_details: null, error: null } }]
+          : []),
+      ]
+      await route.fulfill({
+        contentType: "text/event-stream",
+        body: events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""),
+      })
     })
+    await page.route(origin + "/v1/chat/completions", async route => {
+      requests.push("chat")
+      await route.fulfill({ json: { choices: [{ message: { content: "Replay reply" } }] } })
+    })
+    await page.goto("/")
+    const chat = page.getByRole("tab", { name: "对话", exact: true })
+    const transcript = page.getByTestId("transcript")
+    const assertIncompleteReply = async () => {
+      await expect(transcript.getByRole("alert")).toContainText("模型返回的答复未完成。")
+      await expect(transcript.getByText(partial, { exact: true })).toBeVisible()
+      await expect(transcript.getByRole("status").filter({ hasText: "核验公开记录 · 已完成" })).toBeVisible()
+      expect(requests).toEqual(["responses"])
+    }
+    await chat.click()
+    await page.getByRole("textbox", { name: "消息", exact: true }).fill(question)
+    await page.getByRole("button", { name: "发送", exact: true }).click()
+    await assertIncompleteReply()
+    await page.reload()
+    await chat.click()
+    await page.getByRole("button", { name: question }).click()
+    await assertIncompleteReply()
   })
-  await page.route(origin + "/v1/chat/completions", async route => {
-    requests.push("chat")
-    await route.fulfill({ json: { choices: [{ message: { content: "Replay reply" } }] } })
-  })
-  await page.goto("/")
-  const chat = page.getByRole("tab", { name: "对话", exact: true })
-  const transcript = page.getByTestId("transcript")
-  const assertIncompleteReply = async () => {
-    await expect(transcript.getByRole("alert")).toContainText("模型返回的答复未完成。")
-    await expect(transcript.getByText(partial, { exact: true })).toBeVisible()
-    expect(requests).toEqual(["responses"])
-  }
-  await chat.click()
-  await page.getByRole("textbox", { name: "消息", exact: true }).fill(question)
-  await page.getByRole("button", { name: "发送", exact: true }).click()
-  await assertIncompleteReply()
-  await page.reload()
-  await chat.click()
-  await page.getByRole("button", { name: question }).click()
-  await assertIncompleteReply()
-})
+}
 
 test("Account direct chat retries a Web tool failure and edits user history on the phone", async ({ page }, info) => {
   await hiddenGateway(page, false, "responses")

@@ -54,6 +54,8 @@ ordered segment draining, complete playback and real authority revocation (C-048
 Both speech models check eventual settlement under explicitly fair progress.
 models/mobile/DirectResponsesHistory.tla checks the phone's Responses input
 types and preservation of the previous reply on follow-up (C-013).
+models/provider/ResponsesTransport.tla checks that SSE heartbeat bytes neither
+fail a model response nor leave a stale idle callback authorized to close it.
 models/lifecycle/WorkerCollectionView.tla checks that a live collection pause
 stays actionable when the transcript flag is idle, and that a decline is
 closing rather than the idle stopped sentence while the turn is still running.
@@ -187,6 +189,12 @@ MODELS = {
             ("TypeOK", "RequestsUseInputTypes", "HistoryPreserved"),
             (),
         ),
+        Model(
+            "responses-transport", ROOT / "models" / "provider" / "ResponsesTransport.tla",
+            ("CloseOnStaleCallback", "DecodeEmptyHeartbeat", "RetainEmptyFrameName"),
+            ("TypeOK", "SilenceRequired", "HeartbeatIsNotJSON", "FrameNameIsScoped"),
+            (),
+        ),
         Model("model-mode", ROOT / "models" / "lifecycle" / "ModelModeAdmission.tla",
               ("SampleThenCommit", "DropBoundCatalog", "RewriteRecoveredModel", "RecoverBeforeDiscovery", "IgnoreRevocation"),
               ("TypeOK", "SwitchIsIdle", "BoundCatalogSurvives", "RecoveryKeepsBinding", "RecoveryWaitsForDiscovery", "RevocationClosesSource"), ()),
@@ -222,6 +230,22 @@ MODELS = {
             ("UnboundedRouteRecovery", "ExhaustionStartsModelRetry"),
             ("TypeOK", "RouteRefusalStops", "NoRetryAfterExhaustion"),
             (("Cap", 3), ("MaxProbes", 9)),
+        ),
+        Model(
+            "gateway-responses", ROOT / "models" / "provider" / "GatewayResponses.tla",
+            ("ReplayAfterHostedWork", "ReplayReportedFailure", "ForgetSettledWork", "TrustForeignReceipt",
+             "EOFIsSuccess", "WaitAfterCompleted", "FallbackAfterAmbiguousPost", "ReconnectAfterHeaderTimeout",
+             "RetryAfterStop", "ReplaceTerminalWithStop"),
+            ("TypeOK", "ObservedWorkIsNotReplayed", "ForeignReceiptCannotFence",
+             "SuccessRequiresTerminal", "CompletedReleasesBody", "FallbackRequiresRejection",
+             "HeaderTimeoutDoesNotReplay", "StopPreventsDispatch", "ObservedTerminalKeepsCause"),
+            (),
+        ),
+        Model(
+            "gateway-completion", ROOT / "models" / "provider" / "GatewayCompletion.tla",
+            ("DropSnapshotAfterAnyDelta", "OverwriteConflict"),
+            ("TypeOK", "CompatibleSnapshotIsComplete", "AlreadyVisibleIsPreserved"),
+            (),
         ),
         Model(
             "renderer-recovery", ROOT / "models" / "desktop" / "RendererRecovery.tla",
@@ -901,6 +925,22 @@ CASES: tuple[Case, ...] = (
           witness="NeverTextFollowUp", model="direct-responses-history"),
     _case("direct-responses-history-reach-rich", "rich assistant history reaches the second request",
           witness="NeverRichFollowUp", model="direct-responses-history"),
+    _case("responses-transport-current", "heartbeat and body progress preserve a healthy Responses stream",
+          model="responses-transport"),
+    _case("responses-transport-stale-idle", "observed: a queued timeout closes a body after its deadline moved",
+          ("CloseOnStaleCallback",), "SilenceRequired", model="responses-transport"),
+    _case("responses-transport-empty-heartbeat", "observed: an empty data heartbeat is decoded as JSON",
+          ("DecodeEmptyHeartbeat",), "HeartbeatIsNotJSON", model="responses-transport"),
+    _case("responses-transport-leaked-event-name", "observed: a name-only frame suppresses the next completion",
+          ("RetainEmptyFrameName",), "FrameNameIsScoped", model="responses-transport"),
+    *(_case("responses-transport-reach-" + name, "witness", witness=witness, model="responses-transport")
+      for name, witness in (
+        ("idle", "NeverBecameIdle"),
+        ("late-callback", "NeverCompletedAfterStale"),
+        ("empty-heartbeat", "NeverCompletedAfterEmpty"),
+        ("named-heartbeat", "NeverCompletedAfterNamed"),
+        ("stop", "NeverCancelled"),
+    )),
     _case("model-mode-current", "mode changes hold exclusive source admission", model="model-mode"),
     _case("model-mode-sampled", "seeded idle sample races a new source check",
           ("SampleThenCommit",), "SwitchIsIdle", model="model-mode"),
@@ -1071,6 +1111,58 @@ CASES: tuple[Case, ...] = (
         ("route-reach-recovered", "NeverRecovered"),
         ("route-reach-cancelled", "NeverCancelled"),
         ("route-reach-other", "NeverOtherError"),
+    )),
+    _case("gateway-responses-current", "stream terminal and replay decisions preserve request ownership",
+          model="gateway-responses"),
+    *(_case("gateway-responses-" + name, source, (switch,), invariant, model="gateway-responses")
+      for name, source, switch, invariant in (
+        ("replay-hosted", "observed: desktop retries a transport failure after seeing hosted dispatch",
+         "ReplayAfterHostedWork", "ObservedWorkIsNotReplayed"),
+        ("replay-reported", "observed: after hosted dispatch a reported failure reads like a retryable transport error",
+         "ReplayReportedFailure", "ObservedWorkIsNotReplayed"),
+        ("forget-settled", "seeded: settling the tool clears the last evidence of hosted work",
+         "ForgetSettledWork", "ObservedWorkIsNotReplayed"),
+        ("trust-foreign", "seeded: a lifecycle frame for a different request blocks normal recovery",
+         "TrustForeignReceipt", "ForeignReceiptCannotFence"),
+        ("eof-success", "observed: phone reports a clean EOF without a Responses terminal as success",
+         "EOFIsSuccess", "SuccessRequiresTerminal"),
+        ("linger-completed", "observed: phone waits for EOF after a complete response",
+         "WaitAfterCompleted", "CompletedReleasesBody"),
+        ("ambiguous-fallback", "observed: phone posts to Chat after losing the Responses headers",
+         "FallbackAfterAmbiguousPost", "FallbackRequiresRejection"),
+        ("ambiguous-reconnect", "observed: desktop reconnect posts again after the server accepted the body but sent no headers",
+         "ReconnectAfterHeaderTimeout", "HeaderTimeoutDoesNotReplay"),
+        ("retry-after-stop", "seeded: a queued recovery dispatches after Stop",
+         "RetryAfterStop", "StopPreventsDispatch"),
+        ("late-stop", "observed: cancellation after decoding a terminal failure hides its cause",
+         "ReplaceTerminalWithStop", "ObservedTerminalKeepsCause"),
+    )),
+    *(_case("gateway-responses-reach-" + name, "witness", witness=witness, model="gateway-responses")
+      for name, witness in (
+        ("active-tool-eof", "NeverInterruptedRunning"),
+        ("settled-tool-timeout", "NeverInterruptedSettled"),
+        ("desktop-retry", "NeverOrdinaryReplay"),
+        ("foreign-then-retry", "NeverForeignAndRetry"),
+        ("explicit-failure", "NeverHostedFailure"),
+        ("phone-completed", "NeverPhoneCompleted"),
+        ("phone-fallback", "NeverPhoneFallback"),
+        ("lost-headers", "NeverLostHeaders"),
+        ("desktop-header-timeout", "NeverDesktopHeaderTimeout"),
+        ("stop-after-retry", "NeverStopAfterRetry"),
+        ("stop-before-retry", "NeverStopBeforeRetry"),
+        ("late-stop-keeps-failure", "NeverLateStopAfterFailure"),
+    )),
+    _case("gateway-completion-current", "reconcile each terminal snapshot with the corresponding deltas",
+          model="gateway-completion"),
+    _case("gateway-completion-drop-snapshot", "observed: a delta on either channel hides both terminal snapshots",
+          ("DropSnapshotAfterAnyDelta",), "CompatibleSnapshotIsComplete", model="gateway-completion"),
+    _case("gateway-completion-overwrite-conflict", "seeded: conflicting terminal text replaces streamed text",
+          ("OverwriteConflict",), "AlreadyVisibleIsPreserved", model="gateway-completion"),
+    *(_case("gateway-completion-reach-" + name, "witness", witness=witness, model="gateway-completion")
+      for name, witness in (
+        ("terminal-only-answer", "NeverTerminalOnlyAnswer"),
+        ("answer-suffix", "NeverAnswerSuffix"),
+        ("conflict-ignored", "NeverConflictIgnored"),
     )),
     _case("renderer-recovery-current",
           "a flat visible body fails paint; an unknown capture does not; one foreground reload precedes a successor",

@@ -67,6 +67,10 @@ func publicTurnError(err error) string {
 	if provider.IsHostedToolTimeout(err) {
 		return publicHostedToolTimeout
 	}
+	var hosted *provider.HostedToolStreamError
+	if errors.As(err, &hosted) && hosted.Interrupted {
+		return hosted.Error()
+	}
 	var incomplete *provider.ResponsesIncompleteError
 	if errors.As(err, &incomplete) {
 		switch {

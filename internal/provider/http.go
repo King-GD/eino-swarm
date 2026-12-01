@@ -89,15 +89,16 @@ type idleTransport struct {
 }
 
 func (t *idleTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	// A dead HTTP/2 connection sits until ResponseHeaderTimeout and then
-	// fails with "timeout awaiting response headers". The request never
-	// reached a handler, so one fresh connection is the recovery.
 	req, err := replayable(req)
 	if err != nil {
 		return nil, err
 	}
 	resp, err := t.roundTrip(req)
-	if err == nil || !headerWaitTimedOut(err) || req.GetBody == nil || req.Context().Value(isolatedRecoveryKey{}) == true {
+	// A Gateway POST can start hosted work before returning headers. Only
+	// callers outside a negotiated tool stream may use the legacy reconnect.
+	observeGateway, _ := req.Context().Value(gatewayToolObserverKey{}).(func(GatewayToolLifecycle))
+	if err == nil || !headerWaitTimedOut(err) || req.GetBody == nil ||
+		req.Context().Value(isolatedRecoveryKey{}) == true || observeGateway != nil {
 		return resp, err
 	}
 	if wait, ok := req.Context().Value(reconnectBackoffKey{}).(func() error); ok {
@@ -170,19 +171,22 @@ type idleBody struct {
 
 	mu       sync.Mutex
 	timer    *time.Timer
+	deadline time.Time
 	timedOut bool
 	closed   bool
 }
 
 func newIdleBody(inner io.ReadCloser, idle time.Duration) *idleBody {
-	b := &idleBody{inner: inner, idle: idle}
+	b := &idleBody{inner: inner, idle: idle, deadline: time.Now().Add(idle)}
 	b.timer = time.AfterFunc(idle, b.onIdle)
 	return b
 }
 
 func (b *idleBody) onIdle() {
 	b.mu.Lock()
-	if b.closed {
+	// Reset cannot recall a callback that has already been dispatched. Only
+	// the deadline from the latest successful read may close the transport.
+	if b.closed || b.timedOut || time.Now().Before(b.deadline) {
 		b.mu.Unlock()
 		return
 	}
@@ -197,6 +201,7 @@ func (b *idleBody) Read(p []byte) (int, error) {
 	b.mu.Lock()
 	timedOut := b.timedOut
 	if n > 0 && !timedOut && !b.closed {
+		b.deadline = time.Now().Add(b.idle)
 		b.timer.Reset(b.idle)
 	}
 	b.mu.Unlock()

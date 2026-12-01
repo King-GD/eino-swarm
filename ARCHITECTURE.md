@@ -3201,6 +3201,21 @@ them as cloud activity, and Trace / `zwai trace <turn>` retain the full receipt.
 Managed Gateway delegation receipts preserve the parent call and independent
 reasoning and answer fragments. PC and paired phone project the same durable
 events. Phone-direct chat projects the Gateway frames into its local transcript.
+A matching hosted lifecycle start fences an unsuccessful PC manager stream from
+automatic model replay, including when every observed tool has already settled.
+The original failure remains in Trace with its request ID, and a decoded
+terminal keeps its cause if Stop arrives during publication. A first-byte
+timeout on a request with negotiated hosted tool events also ends that attempt
+because the Gateway may already have accepted the POST. Empty SSE heartbeats
+refresh transport liveness without carrying a model event.
+
+Phone-direct Gateway Responses finishes at the validated completed response
+and releases the body at that point. A dropped stream retains the visible
+partial reply and any tool receipts with an incomplete result. The completed
+snapshot fills missing or extended answer and reasoning independently of one
+another. A protocol fallback POST requires an explicit compatible rejection of
+the Responses request. Losing the response headers leaves its outcome unknown.
+
 This provider adapter adds no database table or engine-owned execution of the
 provider's cloud calls. See `C-030`
 in [current contracts](docs/CONTRACTS.md).

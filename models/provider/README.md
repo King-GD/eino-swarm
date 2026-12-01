@@ -67,3 +67,49 @@ existing admission boundary; later revocation does not retroactively cancel an
 already admitted request. HTTP regressions and race tests remain required.
 The other provider model, `RouteRecovery.tla`, checks consecutive route-refusal
 caps and their separation from ordinary model retries.
+
+## Gateway Responses completion and replay
+
+`GatewayResponses.tla` explores one request owner and at most one automatic
+follow-up POST. It models a desktop host or a phone-direct client using the
+Gateway Responses route. The desktop can retry without an accepted hosted
+start. A matching start remains execution evidence after the tool settles
+and after a malformed, interrupted or explicitly failed model stream.
+The phone can fall back to Chat after an explicit protocol refusal. Losing
+headers leaves the original POST ambiguous, including a desktop first-byte
+timeout on the negotiated route. A completed phone stream releases its body,
+and a decoded terminal keeps its cause when Stop arrives later.
+
+The seeded cases reproduce observed behaviors and simulate guard removals.
+Reachability cases include an active or settled tool followed by a stream
+failure, an ordinary desktop retry, rejecting a foreign receipt, a standalone
+phone completion, a phone fallback after explicit rejection, and Stop before
+and after a terminal. Hosted work is represented by one accepted invocation
+with sticky evidence. Sibling tools, the production retry cap, price, wire
+parsing and backend effects are outside this model.
+
+`GatewayCompletion.tla` explores all bounded pairs of answer and reasoning
+prefixes and final snapshots. A valid snapshot can extend only its own
+channel. Incompatible snapshots leave already visible material intact. Fault
+switches restore ignoring both snapshots after any delta, or overwriting a
+conflicting streamed value. Witnesses reach a terminal-only answer following
+reasoning, an answer suffix, and a safely ignored conflict.
+
+Use `make model-check` for both families. Go HTTP, phone transport and browser
+tests exercise the actual parser and POST boundaries. The models establish
+safety within the finite bounds above.
+
+## Responses transport
+
+`ResponsesTransport.tla` explores one open HTTP body. A timer callback can
+queue at the previous deadline, and body bytes can renew the deadline before
+the callback takes the lock. `CloseOnStaleCallback` restores the premature
+close. `DecodeEmptyHeartbeat` restores the failure on empty data frames.
+`RetainEmptyFrameName` restores the leaked name that hides an unnamed
+completion after a name-only frame.
+
+Five witnesses reach a genuine idle timeout, successful completion after a
+delayed callback, successful completion after each of the two empty-frame
+formats and cancellation. Logical ticks model eligibility to close. The Go
+loopback tests exercise the real callback, body and parser, with the delayed
+callback injected at its entry to make the race order deterministic.
