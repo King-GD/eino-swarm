@@ -117,6 +117,21 @@ func TestGraphSourceRefsWaitForTheDurableResult(t *testing.T) {
 	}
 }
 
+func TestGraphSourceRefPreservesStructuredToolOutput(t *testing.T) {
+	for _, tc := range []struct{ input, want string }{
+		{` {"agent_id":"child","generation":1} `, `{"__zwai_graph_source_ref":11,"agent_id":"child","generation":1}`},
+		{`{}`, `{"__zwai_graph_source_ref":11}`},
+		{`{"__zwai_graph_source_ref":"result field"}`, `{"__zwai_graph_source_ref":"result field"}`},
+		{`[1,2]`, `[1,2]`},
+		{`"completed"`, `"completed"`},
+		{`{non-JSON tool text}`, graphSourceRefHeader + "11\n\n{non-JSON tool text}"},
+	} {
+		if got := graphSourceContent(tc.input, 11); got != tc.want {
+			t.Errorf("input=%q got=%q want=%q", tc.input, got, tc.want)
+		}
+	}
+}
+
 func TestDigestListsIdentifiersAndNeverAttributeValues(t *testing.T) {
 	d := store.GraphDigest{
 		Revision: 4, Subjects: 3, Retracted: 1, ByKind: map[string]int{"ip": 2, "repo": 1},

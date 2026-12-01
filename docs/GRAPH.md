@@ -173,9 +173,10 @@ need no links and for the sole subject of an empty graph. The catalog uses
 When an ordinary write creates an `address` subject containing an exact IP
 literal, the host files it under `ip` and keeps the local ref and citations.
 
-The model receives a `Graph source ref` header above each recent tool result
-it can cite. The header travels only in the model request. Copy the printed
-numbers for supporting results into `update_graph.source_refs`.
+The model receives a `Graph source ref` header on recent text results it can
+cite, or a `__zwai_graph_source_ref` field in a JSON object. These are present
+only in the model request. Copy the numbers for supporting results into
+`update_graph.source_refs`.
 `read_graph({"sources":true})` provides a lookup for refs missing from the request. It
 lists up to 16 eligible results, newest first, with their short numeric `ref`,
 tool name and original call order (`call_seq`). Ref numbers stay stable when

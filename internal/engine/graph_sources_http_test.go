@@ -17,6 +17,10 @@ import (
 // offline results, and require the first write itself to commit.
 func TestGraphTraceSourcesCommitOnTheFirstWrite(t *testing.T) {
 	const idPrefix = "provider-call-0123456789abcdef01234567-"
+	jsonRefPrefix := fmt.Sprintf(`{%q:`, graphSourceRefField)
+	annotated := func(result string) bool {
+		return strings.HasPrefix(result, graphSourceRefHeader) || strings.HasPrefix(result, jsonRefPrefix)
+	}
 	calls := []struct{ name, result string }{
 		{"earlier", "earlier observation"},
 		{"unrelated", "unrelated observation"},
@@ -37,7 +41,7 @@ func TestGraphTraceSourcesCommitOnTheFirstWrite(t *testing.T) {
 		case 2:
 			hinted := 0
 			for _, message := range request.Messages {
-				if message != nil && message.Role == "tool" && strings.HasPrefix(message.Content, graphSourceRefHeader) {
+				if message != nil && message.Role == "tool" && annotated(message.Content) {
 					hinted++
 				}
 			}
@@ -72,8 +76,10 @@ func TestGraphTraceSourcesCommitOnTheFirstWrite(t *testing.T) {
 			slices.SortFunc(menu.Sources, func(a, b sourceChoice) int { return cmp.Compare(a.CallSeq, b.CallSeq) })
 			for i, call := range calls {
 				result := scriptedToolReceipt(request, idPrefix+call.name)
-				if header := fmt.Sprintf("%s%d\n\n", graphSourceRefHeader, menu.Sources[i].Ref); !strings.HasPrefix(result, header) ||
-					!strings.Contains(result, call.result) {
+				ref := menu.Sources[i].Ref
+				textHeader := fmt.Sprintf("%s%d\n\n", graphSourceRefHeader, ref)
+				jsonHeader := fmt.Sprintf("%s%d,", jsonRefPrefix, ref)
+				if (!strings.HasPrefix(result, textHeader) && !strings.HasPrefix(result, jsonHeader)) || !strings.Contains(result, call.result) {
 					t.Errorf("result %q lost its exact ref or tool output", call.name)
 				}
 			}
@@ -127,7 +133,7 @@ func TestGraphTraceSourcesCommitOnTheFirstWrite(t *testing.T) {
 	receipts := make(map[string]int64)
 	for _, ev := range events {
 		if ev.Kind == "tool_result" && strings.HasPrefix(ev.ToolCallID, idPrefix) {
-			if strings.HasPrefix(ev.Text, graphSourceRefHeader) {
+			if annotated(ev.Text) {
 				t.Error("a model-only source ref leaked into a durable tool event")
 			}
 			receipts[strings.TrimPrefix(ev.ToolCallID, idPrefix)] = ev.Seq
@@ -141,7 +147,7 @@ func TestGraphTraceSourcesCommitOnTheFirstWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, message := range messages {
-		if message.Role == "tool" && strings.HasPrefix(message.Content, graphSourceRefHeader) {
+		if message.Role == "tool" && annotated(message.Content) {
 			t.Error("a model-only source ref leaked into a durable transcript")
 		}
 	}

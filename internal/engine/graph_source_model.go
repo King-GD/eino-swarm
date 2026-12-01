@@ -2,8 +2,10 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	swarm "github.com/LubyRuffy/eino-swarm"
@@ -14,6 +16,7 @@ import (
 )
 
 const graphSourceRefHeader = "Graph source ref: "
+const graphSourceRefField = "__zwai_graph_source_ref"
 
 const graphSourceReceiptWait = 100 * time.Millisecond
 
@@ -70,7 +73,7 @@ func (m *graphSourceModel) inputWithSourceRefs(ctx context.Context, input []*sch
 				out = slices.Clone(input)
 			}
 			msg := *input[i]
-			msg.Content = fmt.Sprintf("%s%d\n\n%s", graphSourceRefHeader, source.Ref, msg.Content)
+			msg.Content = graphSourceContent(msg.Content, source.Ref)
 			out[i] = &msg
 		}
 	}
@@ -78,6 +81,29 @@ func (m *graphSourceModel) inputWithSourceRefs(ctx context.Context, input []*sch
 		return out
 	}
 	return input
+}
+
+// Keep structured tool outputs parseable without changing their existing
+// fields or wrapping arrays and scalars in a different shape.
+func graphSourceContent(content string, ref int64) string {
+	text := strings.TrimSpace(content)
+	if strings.HasPrefix(text, "{") {
+		var fields map[string]json.RawMessage
+		if json.Unmarshal([]byte(text), &fields) == nil {
+			if _, exists := fields[graphSourceRefField]; exists {
+				return content
+			}
+			rest := text[1:]
+			if len(fields) > 0 {
+				rest = "," + rest
+			}
+			return fmt.Sprintf(`{%q:%d%s`, graphSourceRefField, ref, rest)
+		}
+	}
+	if json.Valid([]byte(text)) {
+		return content
+	}
+	return fmt.Sprintf("%s%d\n\n%s", graphSourceRefHeader, ref, content)
 }
 
 func (h *graphDigestHandler) modelEvidenceSources(ctx context.Context, visible func(string) bool) []store.GraphEvidenceSource {
