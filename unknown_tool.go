@@ -3,6 +3,7 @@ package swarm
 import (
 	"context"
 	"encoding/json"
+	"maps"
 
 	"github.com/cloudwego/eino/components/tool"
 	"github.com/cloudwego/eino/compose"
@@ -60,13 +61,92 @@ func copyRemoteToolRoutes(parent, detached context.Context) context.Context {
 
 // RegisteredToolsNode executes one model's tools. A name outside that list
 // becomes a tool result; it does not fail the agent or cancel the other calls
-// in the same reply.
+// in the same reply. Tools that expose NameAliases keep those spellings as
+// dispatch aliases without advertising a second schema.
 func RegisteredToolsNode(tools []tool.BaseTool, sequential bool) compose.ToolsNodeConfig {
-	return compose.ToolsNodeConfig{
+	cfg := compose.ToolsNodeConfig{
 		Tools:               tools,
 		ExecuteSequentially: sequential,
 		UnknownToolsHandler: unknownToolResult,
 	}
+	if aliases := collectToolAliases(tools); len(aliases) > 0 {
+		cfg.ToolAliases = aliases
+	}
+	return cfg
+}
+
+type toolNameAliaser interface {
+	NameAliases() []string
+}
+
+func collectToolAliases(tools []tool.BaseTool) map[string]compose.ToolAliasConfig {
+	if len(tools) == 0 {
+		return nil
+	}
+	canonical := make(map[string]struct{}, len(tools))
+	type pending struct {
+		name    string
+		aliases []string
+	}
+	var wanted []pending
+	for _, item := range tools {
+		name := toolName(item)
+		if name == "" {
+			continue
+		}
+		canonical[name] = struct{}{}
+		aliased, ok := item.(toolNameAliaser)
+		if !ok {
+			continue
+		}
+		names := uniqueAliasNames(aliased.NameAliases())
+		if len(names) == 0 {
+			continue
+		}
+		wanted = append(wanted, pending{name: name, aliases: names})
+	}
+	if len(wanted) == 0 {
+		return nil
+	}
+	claimed := maps.Clone(canonical)
+	out := make(map[string]compose.ToolAliasConfig, len(wanted))
+	for _, item := range wanted {
+		kept := make([]string, 0, len(item.aliases))
+		for _, alias := range item.aliases {
+			if _, taken := claimed[alias]; taken {
+				continue
+			}
+			claimed[alias] = struct{}{}
+			kept = append(kept, alias)
+		}
+		if len(kept) == 0 {
+			continue
+		}
+		out[item.name] = compose.ToolAliasConfig{NameAliases: kept}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func uniqueAliasNames(values []string) []string {
+	if len(values) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(values))
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		if value == "" {
+			continue
+		}
+		if _, ok := seen[value]; ok {
+			continue
+		}
+		seen[value] = struct{}{}
+		out = append(out, value)
+	}
+	return out
 }
 
 func unknownToolResult(ctx context.Context, name, _ string) (string, error) {

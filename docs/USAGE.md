@@ -1317,11 +1317,13 @@ still there for editing one connection.
 
 **Direct load (%)** defaults to 5. While the tool definitions about to be
 mounted stay within that percent of the model context window, each remote tool
-is a function the model can call. `0` always keeps catalog search. An unknown
-window uses the same token budget as automatic compaction. Listing happens
-after a turn has started, so an unavailable server does not hold up sending,
-and Stop cancels a list still in progress. A catalog already saved for that
-connection is reused without connecting.
+is a function the model can call. Long server ids and remote names are shortened
+in the registered function name and keep a hash suffix; a call that restores the
+full spelling with the same hash still reaches that tool. `0` always keeps
+catalog search. An unknown window uses the same token budget as automatic
+compaction. Listing happens after a turn has started, so an unavailable server
+does not hold up sending, and Stop cancels a list still in progress. A catalog
+already saved for that connection is reused without connecting.
 
 Above the percent, the server keeps two namespaced Agent tools, `list_tools`
 and `call_tool`. Their descriptions include the tool names. Ask `list_tools`

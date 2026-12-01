@@ -319,8 +319,14 @@ still cancels an unresponsive list before the model, a failed list keeps the
 turn on the proxies, switching one direct tool off removes it from the next
 request, and restoring a worker keeps the stored names. A missing catalog does
 not silently replace those names with the other pair.
-`internal/mcpclient/catalog_test.go` checks the mode-0600 cache, the query
-versus exact-schema list, and that a direct tool connects only when called.
+`internal/mcpclient/tool_name_test.go` locks the Issue #183 hash identity:
+the registered truncated wire name stays stable, a full-spelling alias with the
+same hash dispatches through ToolsNode to the real MCP call, a wrong hash does
+not resolve, and disabled or switched-off bindings refuse the alias.
+`unknown_tool_test.go` checks `RegisteredToolsNode` keeps those aliases without
+advertising a second schema. `internal/mcpclient/catalog_test.go` checks the
+mode-0600 cache, the query versus exact-schema list, and that a direct tool
+connects only when called.
 The two static proxy tools connect only during actual runtime calls. List
 supports query, exact-name selection and paging; an unfiltered page omits
 input schemas. Call uses the listed remote name. Connection waiters must

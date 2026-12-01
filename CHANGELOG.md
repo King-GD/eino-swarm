@@ -47,6 +47,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- MCP tools whose registered names truncate a long remote spelling still accept
+  a model call that restores the full middle segment with the same hash. The
+  advertised wire name stays unchanged. (`F-176`, `C-041`, #183)
 - Third-party Gateway delegates display their published thoughts, tools and
   answers in separate areas in desktop and phone conversations. Concurrent
   calls keep their own activity, including when they share a display name.

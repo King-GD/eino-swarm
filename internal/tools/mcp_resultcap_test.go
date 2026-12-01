@@ -20,6 +20,32 @@ func (f mcpResultFixture) InvokableRun(context.Context, string, ...tool.Option) 
 	return string(f), nil
 }
 
+type aliasMCPFixture struct {
+	mcpResultFixture
+	aliases []string
+}
+
+func (f aliasMCPFixture) NameAliases() []string { return append([]string(nil), f.aliases...) }
+
+func TestResultLimitForwardsMCPNameAliases(t *testing.T) {
+	wrapped := WithResultLimit(aliasMCPFixture{
+		mcpResultFixture: "{}",
+		aliases:          []string{"mcp_demo_get_document_metadata_8f1404a1a776"},
+	}, 1000)
+	aliased, ok := wrapped.(interface{ NameAliases() []string })
+	if !ok || len(aliased.NameAliases()) != 1 {
+		t.Fatalf("result cap dropped MCP aliases: %#v", wrapped)
+	}
+	plain := WithResultLimit(mcpResultFixture("{}"), 1000)
+	if aliased, ok := plain.(interface{ NameAliases() []string }); !ok || len(aliased.NameAliases()) != 0 {
+		t.Fatalf("plain MCP tool invented aliases: %#v", plain)
+	}
+	var absent *resultCap
+	if len(absent.NameAliases()) != 0 {
+		t.Fatal("nil result cap invented aliases")
+	}
+}
+
 func TestMCPResultLimitPreservesFailedStatusAndValidJSON(t *testing.T) {
 	for _, code := range []string{"connection_failed", "session_expired", "cancelled"} {
 		raw, _ := json.Marshal(map[string]any{"error": map[string]string{"code": code, "server_id": "external"}})

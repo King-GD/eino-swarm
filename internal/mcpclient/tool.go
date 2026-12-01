@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"sync"
 
 	"github.com/LubyRuffy/eino-swarm/internal/config"
 	"github.com/cloudwego/eino/components/tool"
+	"github.com/cloudwego/eino/compose"
 	"github.com/cloudwego/eino/schema"
 	"github.com/eino-contrib/jsonschema"
 )
@@ -25,8 +27,7 @@ func ProxyNames(serverID string) (list, call string) {
 func ProxyOffered(servers []config.MCPServer, name string) bool {
 	matched := false
 	for _, server := range servers {
-		list, call := ProxyNames(server.ID)
-		if name != list && name != call {
+		if !proxyNameMatches(server.ID, name) {
 			continue
 		}
 		matched = true
@@ -37,7 +38,29 @@ func ProxyOffered(servers []config.MCPServer, name string) bool {
 	return !matched
 }
 
-func slug(s string) string {
+func proxyNameMatches(serverID, name string) bool {
+	list, call := ProxyNames(serverID)
+	if name == list || name == call {
+		return true
+	}
+	for _, alias := range ProxyNameAliases(serverID, "list_tools") {
+		if alias == name {
+			return true
+		}
+	}
+	for _, alias := range ProxyNameAliases(serverID, "call_tool") {
+		if alias == name {
+			return true
+		}
+	}
+	return false
+}
+
+// sanitize maps a server id or remote tool name onto the wire alphabet without
+// cutting length. slug keeps the first 18 bytes for the registered function
+// name; full-spelling aliases reuse sanitize so a model that restores the
+// untruncated middle segment still shares the same hash identity.
+func sanitize(s string) string {
 	var b strings.Builder
 	for _, r := range s {
 		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-' {
@@ -45,16 +68,21 @@ func slug(s string) string {
 		} else {
 			b.WriteByte('_')
 		}
-		if b.Len() >= 18 {
-			break
-		}
 	}
 	return b.String()
 }
 
+func slug(s string) string {
+	out := sanitize(s)
+	if len(out) > 18 {
+		return out[:18]
+	}
+	return out
+}
+
 func toolName(server, name string) string {
 	hash := sha256.Sum256([]byte(server + "\x00" + name))
-	return fmt.Sprintf("mcp_%s_%s_%x", slug(server), slug(name), hash[:6])
+	return wireName(slug(server), slug(name), hash[:6])
 }
 
 // DirectToolName is the model-facing function for one remote tool. Its hash
@@ -62,7 +90,144 @@ func toolName(server, name string) string {
 // of those names does not collide with the catalog proxies.
 func DirectToolName(server, remote string) string {
 	hash := sha256.Sum256([]byte(server + "\x00direct\x00" + remote))
-	return fmt.Sprintf("mcp_%s_%s_%x", slug(server), slug(remote), hash[:6])
+	return wireName(slug(server), slug(remote), hash[:6])
+}
+
+func wireName(serverPart, namePart string, hash []byte) string {
+	return fmt.Sprintf("mcp_%s_%s_%x", serverPart, namePart, hash)
+}
+
+// DirectToolAliases lists non-canonical wire spellings that keep the same
+// direct-tool hash. The registered DirectToolName stays the advertised name.
+func DirectToolAliases(server, remote string) []string {
+	hash := sha256.Sum256([]byte(server + "\x00direct\x00" + remote))
+	return wireNameAliases(server, remote, hash[:6])
+}
+
+// ProxyNameAliases lists non-canonical spellings for one catalog proxy.
+func ProxyNameAliases(server, name string) []string {
+	hash := sha256.Sum256([]byte(server + "\x00" + name))
+	return wireNameAliases(server, name, hash[:6])
+}
+
+func wireNameAliases(server, name string, hash []byte) []string {
+	canonical := wireName(slug(server), slug(name), hash)
+	variants := [][2]string{
+		{sanitize(server), sanitize(name)},
+		{slug(server), sanitize(name)},
+		{sanitize(server), slug(name)},
+	}
+	seen := map[string]struct{}{canonical: {}}
+	out := make([]string, 0, len(variants))
+	for _, part := range variants {
+		alias := wireName(part[0], part[1], hash)
+		if _, ok := seen[alias]; ok {
+			continue
+		}
+		seen[alias] = struct{}{}
+		out = append(out, alias)
+	}
+	return out
+}
+
+// ResolveRegisteredName maps a caller name onto its registered wire name when
+// it is that name or one of its full-spelling aliases. A wrong-hash spelling
+// stays blank.
+func ResolveRegisteredName(registered string, aliases []string, called string) string {
+	if called == "" || registered == "" {
+		return ""
+	}
+	if called == registered {
+		return registered
+	}
+	for _, alias := range aliases {
+		if alias == called {
+			return registered
+		}
+	}
+	return ""
+}
+
+// NameAliases reports non-advertised MCP wire spellings that must dispatch to
+// the same mounted tool as Info.Name.
+type nameAliaser interface {
+	NameAliases() []string
+}
+
+// ToolAliasConfigs builds eino ToolAliases from mounted tools that expose
+// NameAliases. An alias that is already another tool's canonical name is
+// skipped so dispatch refuses instead of remapping onto the wrong tool.
+func ToolAliasConfigs(tools []tool.BaseTool) map[string]compose.ToolAliasConfig {
+	if len(tools) == 0 {
+		return nil
+	}
+	canonical := make(map[string]struct{}, len(tools))
+	type pending struct {
+		name    string
+		aliases []string
+	}
+	var wanted []pending
+	for _, item := range tools {
+		if item == nil {
+			continue
+		}
+		info, err := item.Info(context.Background())
+		if err != nil || info == nil || info.Name == "" {
+			continue
+		}
+		canonical[info.Name] = struct{}{}
+		aliased, ok := item.(nameAliaser)
+		if !ok {
+			continue
+		}
+		names := uniqueNonEmpty(aliased.NameAliases())
+		if len(names) == 0 {
+			continue
+		}
+		wanted = append(wanted, pending{name: info.Name, aliases: names})
+	}
+	if len(wanted) == 0 {
+		return nil
+	}
+	claimed := maps.Clone(canonical)
+	out := make(map[string]compose.ToolAliasConfig, len(wanted))
+	for _, item := range wanted {
+		kept := make([]string, 0, len(item.aliases))
+		for _, alias := range item.aliases {
+			if _, taken := claimed[alias]; taken {
+				continue
+			}
+			claimed[alias] = struct{}{}
+			kept = append(kept, alias)
+		}
+		if len(kept) == 0 {
+			continue
+		}
+		out[item.name] = compose.ToolAliasConfig{NameAliases: kept}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func uniqueNonEmpty(values []string) []string {
+	if len(values) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(values))
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		if value == "" {
+			continue
+		}
+		if _, ok := seen[value]; ok {
+			continue
+		}
+		seen[value] = struct{}{}
+		out = append(out, value)
+	}
+	return out
 }
 
 func toolInfo(d ToolDescriptor) (*schema.ToolInfo, error) {
@@ -137,12 +302,25 @@ type externalTool struct {
 
 const mcpRouteGuidance = "Before a local command or a direct API call, query this catalog for the task. The server title is not evidence that no tool matches. Prefer a matching MCP tool unless the user specifies another route. A past failure alone does not justify bypassing this server. "
 
+func (t *externalTool) proxyRemote() string {
+	if t != nil && t.list {
+		return "list_tools"
+	}
+	return "call_tool"
+}
+
+func (t *externalTool) NameAliases() []string {
+	if t == nil || t.holder == nil {
+		return nil
+	}
+	return ProxyNameAliases(t.holder.server.ID, t.proxyRemote())
+}
+
 func (t *externalTool) Info(context.Context) (*schema.ToolInfo, error) {
-	name := "call_tool"
+	name := t.proxyRemote()
 	description := "Call one tool on this configured MCP server. First use its list_tools proxy to inspect exact remote names and JSON input schemas. Copy a returned remote name into name and supply its arguments object. An expired session may be renewed once when the call was refused before execution."
 	input := map[string]any{"type": "object", "properties": map[string]any{"name": map[string]any{"type": "string", "description": "Exact remote name returned by this server's list_tools proxy."}, "arguments": map[string]any{"type": "object", "description": "Arguments conforming to the remote tool's input_schema."}}, "required": []string{"name", "arguments"}}
 	if t.list {
-		name = "list_tools"
 		description = fmt.Sprintf("Query this configured MCP server's tool catalog without executing a remote tool. A query returns matching names and descriptions. Pass name to retrieve one complete JSON input schema before using this server's call_tool proxy. Use offset/limit to page (default limit %d). If a result is truncated, narrow the query or one name; an individual schema that still exceeds the result budget requires increasing tools.result_max_chars in Settings.", config.DefaultMCPToolPageSize)
 		input = map[string]any{"type": "object", "properties": map[string]any{
 			"query":  map[string]any{"type": "string", "description": "Optional case-insensitive match against remote names and descriptions. Omit it to list the enabled catalog."},
