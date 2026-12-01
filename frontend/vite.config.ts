@@ -27,7 +27,8 @@ export default defineConfig({
     proxy: {
       "/api": {
         target: process.env.ZWAI_BACKEND ?? "http://127.0.0.1:8787",
-        changeOrigin: true,
+        // Preserve the page Host so the engine can validate the browser Origin.
+        changeOrigin: false,
       },
     },
   },
