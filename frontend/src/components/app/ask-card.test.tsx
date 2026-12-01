@@ -119,7 +119,7 @@ describe("AskCardView", () => {
     expect(screen.getByTestId("ask-card").textContent).toContain(
       "Prefer the safer path",
     )
-    expect(screen.getByTestId("ask-card").textContent).toContain("Asking question")
+    expect(screen.getByTestId("ask-card").textContent).toContain("Answered")
     expect(screen.queryByTestId("ask-mark")).toBeNull()
     expect(screen.getByTestId("ask-card")).not.toHaveClass("animate-ask-ring")
   })

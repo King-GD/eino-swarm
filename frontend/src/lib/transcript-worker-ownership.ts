@@ -66,3 +66,15 @@ export function closePendingTools(agent: AgentState, reason?: string, keepQuesti
   })
   if (changed) agent.blocks = blocks
 }
+
+/** Live output can correct a stale parked roster, but cannot undo Stop.
+ *  Cancelled workers need an explicit spawned event before output resumes. */
+export function keepWorkerLive(agent: AgentState): boolean {
+  if (agent.status === "cancelled") return false
+  if (agent.id === MANAGER_ID || agent.status === "running") return true
+  agent.status = "running"
+  agent.endedAt = undefined
+  agent.error = undefined
+  agent.errorSource = undefined
+  return true
+}

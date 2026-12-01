@@ -7678,8 +7678,10 @@ Several things are tested here, some as pure logic and some in jsdom:
   skill is named in the transcript the same way a recorded one is. Split
   from `transcript.test.ts` so neither file crosses 1000 lines.
 - **`src/lib/transcript-ask.ts`** and **`src/components/app/ask-card.tsx`**: an
-  `ask_user` tool_call becomes a question block; the host injects Other; a
-  result settles the card; a numbered choice plus Submit POSTs answers. The
+  durable `ask_ready` receipt confirms the waiter and shows the card. The host
+  replaces a model-provided reserved Other with its free-text choice. Rejected
+  calls stay out of chat during live delivery and replay. A confirmed answer
+  settles the card; a numbered choice plus Submit POSTs answers. The
   parser uses the host's normalized question ID (`test-window` → `test_window`);
   `internal/engine/ask_test.go` verifies that the PC rejects the raw key and
   accepts the normalized key;

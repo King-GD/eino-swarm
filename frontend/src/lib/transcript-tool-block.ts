@@ -1,5 +1,6 @@
-import { ASK_TOOL } from "./transcript-ask"
-import { MANAGER_ID } from "./transcript-blocks"
+import { keepWorkerLive } from "./transcript-worker-ownership"
+import { ASK_TOOL, askCardFromEvent, settleAskCard } from "./transcript-ask"
+import { MANAGER_ID, append, block, closeStreaming } from "./transcript-blocks"
 import { isMCPTool } from "./mcp-progress"
 import type { AgentState, Block, TranscriptState } from "./transcript"
 import type { SwarmEvent } from "./types"
@@ -118,6 +119,116 @@ export function toolNameOf(state: TranscriptState, callId?: string): string | un
     for (const b of state.agents[id]?.blocks ?? []) {
       if (b.kind === "question" && b.question?.callId === callId) return ASK_TOOL
       if (b.kind === "tool" && b.tool?.callId === callId) return b.tool.name
+    }
+  }
+}
+
+export function applyToolEvent(agent: AgentState, ev: SwarmEvent) {
+  switch (ev.kind) {
+    case "tool_call":
+    case "tool_call_delta": {
+      const { name, args } = splitToolCall(ev.text ?? "")
+      const mcp = findMCPToolEvent(agent, ev, name)
+      const superseded = mcp === undefined ? supersededToolDelta(agent, ev)
+        : ev.kind === "tool_call_delta" && mcp?.tool && (!mcp.tool.pending || mcp.tool.writing === undefined)
+      if (superseded || !keepWorkerLive(agent)) return
+      closeStreaming(agent, "reasoning")
+      // tool_call_delta arrives while the commentary is still streaming.
+      // Closing the answer here seals that paragraph, and the agent_message
+      // flushed when the call is issued can no longer find it, so the same
+      // text is painted again under the tools.
+      if (ev.kind !== "tool_call_delta") closeStreaming(agent, "answer")
+      const writing = ev.kind === "tool_call_delta" ? Number(args) : undefined
+      const ask = ev.kind === "tool_call" && agent.id === MANAGER_ID ? askCardFromEvent(ev, name, args) : undefined
+      const existing = mcp === undefined && ev.tool_call_id
+        ? findToolBlock(agent, ev.tool_call_id, ask ? ev.turn_id : undefined) : mcp
+      if (existing?.tool && !ask) {
+        existing.tool = {
+          ...existing.tool,
+          name: name || existing.tool.name,
+          args: ev.kind === "tool_call" ? args : existing.tool.args,
+          pending: true,
+          ...(mcp && ev.generation ? { generation: ev.generation } : {}),
+          writing: Number.isFinite(writing) ? writing : undefined,
+        }
+        Object.assign(existing, { text: name || existing.text, seq: ev.seq || existing.seq })
+        agent.activity = name || agent.activity
+        return
+      }
+      if (existing && ask) {
+        existing.kind = "question"
+        existing.tool = undefined
+        existing.question ??= existing.unmatchedResult ? settleAskCard(ask, existing.unmatchedResult) : ask
+        existing.unmatchedResult = undefined
+        existing.text = name
+        return
+      }
+      if (ask) {
+        append(agent, { ...block(ev, "question", name), question: ask })
+      } else if (name) {
+        append(agent, {
+          ...block(ev, "tool", name),
+          tool: {
+            callId: ev.tool_call_id ?? "",
+            name,
+            args: ev.kind === "tool_call" ? args : "",
+            pending: true,
+            ...(isMCPTool(name) && ev.generation ? { generation: ev.generation } : {}),
+            writing: Number.isFinite(writing) ? writing : undefined,
+          },
+        })
+      }
+      if (name) agent.activity = name
+      return
+    }
+
+    case "tool_delta": {
+      // Live tool output is the accumulated snapshot, same as a text delta.
+      // The call is still running: a later tool_result is what closes it.
+      const mcp = findMCPToolEvent(agent, ev)
+      const target = mcp === undefined
+        ? supersededToolDelta(agent, ev) ? undefined : findToolBlock(agent, ev.tool_call_id)
+        : mcp?.tool?.pending ? mcp : undefined
+      if (target?.tool) {
+        const snapshot = ev.text ?? ""
+        // MCP server text may resemble a result envelope. Preserve its
+        // provenance even if Stop closes the row before a result arrives.
+        target.tool = {
+          ...target.tool,
+          ...(isMCPTool(target.tool.name) ? { progress: snapshot } : { result: snapshot }),
+        }
+      }
+      return
+    }
+
+    case "tool_result": {
+      const mcp = findMCPToolEvent(agent, ev)
+      if (mcp === null) return
+      const target = mcp ?? findToolBlock(agent, ev.tool_call_id, ev.turn_id)
+      if (target?.question) {
+        target.question = settleAskCard(target.question, ev)
+      } else if (target?.tool) {
+        target.tool = {
+          ...target.tool,
+          result: ev.text ?? ev.err ?? "",
+          progress: undefined,
+          failed: Boolean(ev.err),
+          pending: false,
+        }
+      } else {
+        append(agent, {
+          ...block(ev, "tool", "result"),
+          unmatchedResult: ev.tool_call_id ? ev : undefined,
+          tool: {
+            callId: ev.tool_call_id ?? "",
+            name: "result",
+            args: "",
+            result: ev.text ?? "",
+            pending: false,
+          },
+        })
+      }
+      return
     }
   }
 }

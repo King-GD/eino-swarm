@@ -1,14 +1,120 @@
 package server_test
 
 import (
+	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/LubyRuffy/eino-swarm/internal/engine"
 	"github.com/LubyRuffy/eino-swarm/internal/provider"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 )
+
+func TestInvalidAskLeavesAToolErrorAndOnlyTheCorrectedQuestionWaits(t *testing.T) {
+	for _, key := range []string{"OPENAI_BASE_URL", "OPENAI_API_KEY", "OPENAI_MODEL"} {
+		t.Setenv(key, "")
+	}
+	const invalid = `{"questions":[{"id":"scope","prompt":"Which scope?","options":[{"id":"brief","label":"Brief"},{"id":"other","label":"Anything else"}]}]}`
+	const corrected = `{"questions":[{"id":"scope","prompt":"Which scope?","options":[{"id":"brief","label":"Brief"},{"id":"full","label":"Full"},{"id":"other","label":"Anything else"}]}]}`
+	var requests atomic.Int32
+	type message struct {
+		Role, Content string
+		ToolCallID    string `json:"tool_call_id"`
+	}
+	continuation := make(chan []message, 1)
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Stream   bool
+			Tools    []struct{ Function struct{ Name string } }
+			Messages []message
+		}
+		if len(req.Messages) > 0 && strings.HasPrefix(req.Messages[0].Content, "## Schedule answer claims") {
+			slashReply(w, req.Stream, map[string]any{"content": `{"claims":[]}`}, "stop")
+			return
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		for _, tool := range req.Tools {
+			if tool.Function.Name != "ask_user" {
+				continue
+			}
+			step := requests.Add(1)
+			if step <= 2 {
+				id, args := "ask-invalid", invalid
+				if step == 2 {
+					id, args = "ask-corrected", corrected
+				}
+				slashReply(w, req.Stream, map[string]any{"tool_calls": []any{map[string]any{
+					"index": 0, "id": id, "type": "function",
+					"function": map[string]any{"name": "ask_user", "arguments": args},
+				}}}, "tool_calls")
+				return
+			}
+			if step == 3 {
+				continuation <- req.Messages
+			}
+			break
+		}
+		slashReply(w, req.Stream, map[string]any{"content": "Recorded the scope."}, "stop")
+	}))
+	t.Cleanup(model.Close)
+	h, _ := newRestartAskHTTPHarness(t, t.TempDir(), model.URL)
+	thread := h.json(http.MethodPost, "/api/threads", map[string]any{"title": "Question admission"},
+		http.StatusCreated)["thread"].(map[string]any)["id"].(string)
+	started := h.json(http.MethodPost, "/api/threads/"+thread+"/turns",
+		map[string]any{"text": "Review the material."}, http.StatusAccepted)
+	turn := started["turn"].(map[string]any)["id"].(string)
+	waitHTTPRestartAsk(t, h, thread, turn)
+	events, err := h.app.Store.ListTurnEvents(turn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rejected, ready int
+	for _, event := range events {
+		if event.Kind == "tool_result" && event.ToolCallID == "ask-invalid" && strings.Contains(event.Text, "each question needs 2 to 4 options") {
+			rejected++
+		}
+		if event.Kind == "ask_ready" {
+			ready++
+			if event.ToolCallID != "ask-corrected" || strings.Contains(event.Text, "Anything else") {
+				t.Fatalf("unexpected public question: %+v", event)
+			}
+		}
+	}
+	if rejected != 1 || ready != 1 || requests.Load() != 2 {
+		t.Fatalf("rejected=%d ready=%d model requests=%d", rejected, ready, requests.Load())
+	}
+	h.json(http.MethodPost, "/api/threads/"+thread+"/answers",
+		map[string]any{"call_id": "ask-corrected", "answers": map[string]any{"scope": map[string]any{"answers": []string{"Brief"}}}}, http.StatusAccepted)
+	select {
+	case messages := <-continuation:
+		var answers int
+		for _, message := range messages {
+			if message.Role != "tool" || message.ToolCallID != "ask-corrected" {
+				continue
+			}
+			var result struct{ Answers engine.AskAnswers }
+			if err := json.Unmarshal([]byte(message.Content), &result); err != nil {
+				t.Fatal(err)
+			}
+			if got := result.Answers["scope"].Answers; len(got) != 1 || got[0] != "Brief" {
+				t.Fatalf("wrong continued answer: %v", got)
+			}
+			answers++
+		}
+		if answers != 1 {
+			t.Fatalf("the continued model request received %d confirmed answers, want one", answers)
+		}
+	case <-time.After(8 * time.Second):
+		t.Fatal("the answer never reached the model continuation")
+	}
+}
 
 func TestAnswerTurnEndpointIdleIsConflict(t *testing.T) {
 	h := newHarness(t)

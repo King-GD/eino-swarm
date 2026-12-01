@@ -587,6 +587,7 @@ describe("turns", () => {
         tool_call_id: "c-ask",
         text: 'ask_user({"questions":[{"id":"approach","prompt":"Which?","options":[{"id":"a","label":"A"},{"id":"b","label":"B"}]}]})',
       }),
+      ev({ kind: "ask_ready", tool_call_id: "c-ask", text: '{"questions":[{"id":"approach","prompt":"Which?","options":[{"id":"a","label":"A"},{"id":"b","label":"B"}]}]}' }),
       ev({ kind: "resumed", text: "the previous run was interrupted; continuing" }),
     ])
     const card = manager(state).blocks.find((b) => b.kind === "question")

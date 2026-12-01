@@ -364,6 +364,7 @@ describe("ask_user cards", () => {
         text: `ask_user({"questions":[{"id":"approach","prompt":"Which approach?","options":[{"id":"a","label":"A"},{"id":"b","label":"B"}]}]})`,
         tool_call_id: "tc_ask",
       }),
+      ev({ kind: "ask_ready", tool_call_id: "tc_ask", text: '{"questions":[{"id":"approach","prompt":"Which approach?","options":[{"id":"a","label":"A"},{"id":"b","label":"B"}]}]}' }),
     ])
     const card = manager(pending).blocks.find((b) => b.kind === "question")
     expect(card?.question?.pending).toBe(true)

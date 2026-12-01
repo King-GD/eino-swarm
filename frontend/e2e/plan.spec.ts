@@ -54,6 +54,10 @@ test("a choice without an option id survives reload and resumes the same turn", 
   expect(call?.tool_call_id).toBeTruthy()
   const args = JSON.parse(call!.text.slice("ask_user(".length, -1)) as { questions: { options: { id?: string; label: string }[] }[] }
   expect(args.questions[0].options[1]).not.toHaveProperty("id")
+  expect(args.questions[0].options[2]?.id).toBe("other")
+  const ready = events.filter((event) => event.kind === "ask_ready")
+  expect(ready).toHaveLength(1)
+  expect(ready[0].tool_call_id).toBe(call?.tool_call_id)
   const chosenLabel = args.questions[0].options[1].label
   const ask = page.getByTestId("ask-card")
   await page.screenshot({ path: info.outputPath("missing-option-id-live.png"), animations: "disabled" })

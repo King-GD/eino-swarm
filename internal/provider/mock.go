@@ -498,6 +498,7 @@ func mockAskMessage(turn int) *schema.Message {
 				"options": []map[string]any{
 					{"id": "safer", "label": "Prefer the safer path (Recommended)"},
 					{"label": "Prefer the faster path"},
+					{"id": "other", "label": "Model-provided free text"},
 				},
 			},
 		},

@@ -97,7 +97,7 @@ export function queueEvent(
       ev.kind === "schedule_skipped" || ev.kind === "schedule_report" ||
       ev.kind === "schedule_cancelled" ||
       ev.kind === "rewound" ||
-      ev.kind === "tool_call" || ev.kind === "tool_result" || ev.kind === "ask_recovered" ||
+      ev.kind === "tool_call" || ev.kind === "tool_result" || ev.kind === "ask_ready" || ev.kind === "ask_recovered" ||
       ev.kind === "steer" || ev.kind === "steer_retracted" || ev.kind === "steer_revised" || ev.kind === "steer_preempted") {
     flushQueued(set, get)
     return
@@ -178,7 +178,7 @@ function flushQueued(set: StreamSet, get: StreamGet) {
     if (collectionDeclined && ev.turn_id === status.turn_id) {
       status = { ...status, awaiting_continue: false }
     }
-    if (ev.kind === "tool_call" || ev.kind === "tool_result" || ev.kind === "ask_recovered") {
+    if (ev.kind === "tool_call" || ev.kind === "tool_result" || ev.kind === "ask_ready" || ev.kind === "ask_recovered") {
       status = askStatusFromTranscript(transcript, status)
     }
     if (ev.kind === "done" || ev.kind === "error") {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { emptyTranscript, MANAGER_ID, reduceEvent, reduceEvents } from "./transcript"
+import { foldTurnItems } from "./work-fold"
 import type { SwarmEvent } from "./types"
 
 const args = JSON.stringify({ questions: [{ id: "path", prompt: "Choose a path", options: [{ id: "one", label: "First" }, { id: "two", label: "Second" }] }] })
@@ -8,6 +9,7 @@ function event(kind: string, seq: number, extra: Partial<SwarmEvent> = {}): Swar
 }
 const call = event("tool_call", 2, { text: `ask_user(${args})` })
 const unknown = event("tool_result", 3, { text: '{"outcome":"unknown","error":"outcome_unknown"}' })
+const ready = event("ask_ready", 3, { text: args })
 const recovered = event("ask_recovered", 5, { text: args })
 const answer = event("tool_result", 6, { text: '{"answers":{"path":{"answers":["First"]}}}' })
 const card = (events: SwarmEvent[]) => reduceEvents(emptyTranscript(), events).agents.manager?.blocks.filter((b) => b.question)
@@ -54,9 +56,9 @@ describe("the original human question across engine replacement", () => {
 })
 
 it("never accepts a worker or another turn result as the manager human answer", () => {
-  const state = reduceEvents(emptyTranscript(), [call,
-    event("tool_call", 3, { agent_id: "worker", text: "exec({})" }),
-    { ...answer, seq: 4, agent_id: "worker" },
+  const state = reduceEvents(emptyTranscript(), [call, ready,
+    event("tool_call", 4, { agent_id: "worker", text: "exec({})" }),
+    { ...answer, seq: 5, agent_id: "worker" },
     { ...answer, seq: 6, turn_id: "other" },
     { ...recovered, seq: 7, agent_id: "worker" },
   ])
@@ -89,4 +91,20 @@ it("does not confirm partial, foreign-ID or error-decorated answers", () => {
     expect(question?.pending).toBe(true)
     expect(question?.answers).toBeUndefined()
   }
+})
+
+
+it("renders no card for an unconfirmed or failed ask in either arrival order", () => {
+  const failure = event("tool_result", 4, { text: '{"ok":false,"error":"invalid options"}' })
+  const otherCall = { ...call, seq: 5, tool_call_id: "next-ask" }
+  const otherReady = { ...ready, seq: 6, tool_call_id: "next-ask" }
+  const visible = (events: SwarmEvent[]) => foldTurnItems(
+    reduceEvents(emptyTranscript(), events).agents.manager.blocks, "user",
+  ).flatMap((item) => item.type === "block" && item.block.question ? [item.block.question.callId] : [])
+  expect(visible([call])).toEqual([])
+  expect(visible([call, failure])).toEqual([])
+  expect(visible([failure, call])).toEqual([])
+  expect(visible([failure, ready, call])).toEqual([])
+  expect(visible([otherReady, otherCall, call, failure])).toEqual(["next-ask"])
+  expect(visible([call, failure, otherCall, otherReady])).toEqual(["next-ask"])
 })

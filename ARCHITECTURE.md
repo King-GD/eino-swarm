@@ -3089,6 +3089,14 @@ tool results are paired or sealed; it never invents the missing tool call.
 visible phases. Recovery retains worker identities, finished results and
 human question/iteration-cap pauses. Unknown external effects must be
 verified before a tool is repeated; no generic exactly-once guarantee is made.
+The engine validates a manager question before admitting its waiter. It
+normalizes one model-supplied reserved `other` option to the host's free-text
+choice and requires two to four ordinary options. The durable `ask_ready`
+event carries the normalized questions and the original turn and call IDs.
+Desktop and paired phone render the pending form from that event, or from
+`ask_recovered` after recovery. A raw tool call can preserve an already
+answered historical question when paired with a confirmed answer. Failed
+calls remain available in Trace and leave no question card in chat.
 An unanswered human ask is not an external effect: the engine suppresses its
 own handoff placeholder and narrowly recovers legacy unknown receipts from a
 matching unaccepted checkpoint. A durable `ask_recovered` event carries only

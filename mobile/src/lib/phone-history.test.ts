@@ -13,7 +13,7 @@ describe("phone opening content", () => {
   it.each([
     block("user", "", { hasImages: true }), block("answer", "Answer"),
     block("reasoning", "Checking"), block("notice", "Paused"),
-    block("error", "Failed"), block("question", "Choose"),
+    block("error", "Failed"), block("question", "Choose", { pending: true }),
   ])("keeps visible $kind content without an older read", (content) => {
     expect(hasPhoneHistoryContent([content])).toBe(true)
   })
