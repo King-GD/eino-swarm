@@ -476,7 +476,11 @@ Office and EPUB documents. HTML artifacts render in an isolated frame. SVG stays
 source text and MDX components never execute. Unknown text stays plain. Text over
 256 Ki characters stays complete but skips document parsing and syntax colors.
 PNG, JPEG, GIF and WebP can be previewed up to the 32 MiB phone read limit.
-Other previews are limited to 8 MiB. While loading, the preview shows received
+Document previews are limited to 8 MiB. For supported audio and video files,
+including M4A and MP4, tap **Play** to stream through the paired PC connection.
+You can pause or seek while it plays. Media playback works above the 32 MiB
+phone read limit used for explicit downloads. While loading a document or an
+explicit download, the preview shows received
 bytes, total bytes and a percentage. Each new chunk gets a fresh waiting
 window. If data is delayed, the preview shows that it is still waiting.
 **Download** is available during loading. An early tap uses the active

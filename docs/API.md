@@ -1806,6 +1806,10 @@ EPUB previews are limited to 8 MiB. HTML renders in a sandboxed artifact
 without same-origin access. CSV/TSV render as tables. DOCX, XLSX, PPTX and
 EPUB render saved package content without macros, formula execution or
 external links. SVG stays source text.
+Workspace chunks may also include `modified`, the filesystem modification
+time as a decimal string in Unix nanoseconds. Phone playback checks size, MIME,
+and that value across ranges. Playback starts a bounded sequence of these
+existing RPCs at each requested byte offset, including after a seek.
 
 Progress uses validated byte offsets and the total size from `file_chunk`.
 Each subsequent request starts a fresh 15-second window. If it elapses, the
@@ -3784,6 +3788,13 @@ agent-written HTML file must not run as script in the app's own origin. The
 path is opened beneath the workspace root with symlinks resolved: a link whose
 target stays inside is followed, one that leads outside is `400`. The name is
 used exactly as sent; surrounding whitespace is part of it.
+
+`GET` and `HEAD` also accept `preview=media` with the same `scope` and
+`file_root`. This mode requires a regular file with a supported audio or video
+extension and assigns its canonical media MIME type. For example, `.m4a`
+returns `audio/mp4` and `.mp4` returns `video/mp4`. Unsupported files receive
+`415`. The attachment and nosniff headers still apply. Range requests may
+return `206` with `Content-Range`, or `416` for an unsatisfiable range.
 
 ### `GET /api/threads/:id/input-images/:image_id`
 

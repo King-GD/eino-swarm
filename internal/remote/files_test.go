@@ -56,7 +56,7 @@ func TestPhoneCanListAndPreviewConversationFiles(t *testing.T) {
 		t.Fatalf("phone cannot preview an output: %+v", preview)
 	}
 	chunk := preview.FileChunk
-	if chunk == nil || chunk.Size != int64(len("verified result")) || chunk.More || chunk.MIME != "text/plain" {
+	if chunk == nil || chunk.Size != int64(len("verified result")) || chunk.More || chunk.MIME != "text/plain" || chunk.Modified == "" {
 		t.Fatalf("bad preview metadata: %+v", chunk)
 	}
 	data, err := base64.StdEncoding.DecodeString(chunk.Data)

@@ -6,6 +6,7 @@ import UIKit
 /// runs after the bridge exists and before the webview navigates.
 @objc(BridgeViewController)
 public class BridgeViewController: CAPBridgeViewController, UIGestureRecognizerDelegate {
+    private let loopbackMediaPlugin = LoopbackMediaPlugin()
     private let fileSavePlugin = FileSavePlugin()
     private var bootstrapFailed = false
 
@@ -13,6 +14,7 @@ public class BridgeViewController: CAPBridgeViewController, UIGestureRecognizerD
         super.capacitorDidLoad()
         bridge?.registerPluginInstance(StreamBodyPlugin())
         bridge?.registerPluginInstance(fileSavePlugin)
+        bridge?.registerPluginInstance(loopbackMediaPlugin)
 
         let back = UIPanGestureRecognizer(target: self, action: #selector(edgeBack(_:)))
         back.maximumNumberOfTouches = 1
@@ -66,6 +68,7 @@ public class BridgeViewController: CAPBridgeViewController, UIGestureRecognizerD
 
     deinit {
         fileSavePlugin.cancelForDestroy()
+        loopbackMediaPlugin.invalidate()
     }
 
     public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {

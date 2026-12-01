@@ -176,6 +176,15 @@ func (s *Server) downloadFile(c *gin.Context) {
 	c.Header("Content-Disposition",
 		fmt.Sprintf("attachment; filename*=UTF-8''%s", escapePath(name)))
 	c.Header("X-Content-Type-Options", "nosniff")
+	if c.Query("preview") == "media" {
+		contentType := workspaceMediaType(name)
+		if contentType == "" || !info.Mode().IsRegular() {
+			c.JSON(http.StatusUnsupportedMediaType, gin.H{"error": "unsupported workspace media"})
+			return
+		}
+		c.Header("Content-Type", contentType)
+		c.Header("Cache-Control", "no-store")
+	}
 	http.ServeContent(c.Writer, c.Request, name, info.ModTime(), f)
 }
 

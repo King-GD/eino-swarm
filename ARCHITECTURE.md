@@ -43,6 +43,13 @@ The explicit project file scope resolves the currently selected project's
 directory and never grants mutation. Legacy conversations retain the old
 workspace resolver.
 
+Workspace audio and video preview uses the platform media decoder. PC clients
+use Range on the same-origin workspace attachment route. A paired phone serves
+the decoder from a temporary phone-local URL and translates its requested byte
+ranges into sealed file-chunk RPCs owned by that preview. The iOS and Android
+listeners bind only to loopback and use selection-specific random URLs. The
+phone browser uses a same-origin service worker and a private message port.
+
 When graph context is enabled, manager and worker requests can carry a bounded
 work-graph digest as a transient System message in a new request slice: the
 registry's per-generation `WorkerMiddlewares` factory retains the original

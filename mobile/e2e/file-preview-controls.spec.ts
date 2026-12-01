@@ -15,14 +15,15 @@ test("plays paired audio from Outputs and preserves downloads on playback failur
   const name = "recording.wav"
   const preview = await openOutput(page, name, "/?mock=1&tick=0&file-preview=audio")
   const player = preview.locator("audio[controls]").and(preview.getByLabel(name, { exact: true }))
-  await expect(player).toBeVisible()
-  await expect.poll(() => player.evaluate((audio: HTMLAudioElement) => audio.duration)).toBe(4)
-  await expect(player).toHaveJSProperty("paused", true)
-  const downloaded = await downloadBytes(page)
+  const play = preview.getByRole("button", { name: "播放", exact: true })
+  await expect(play).toBeVisible()
+  await expect(preview.locator("audio")).not.toHaveAttribute("src")
+  const downloaded = await downloadBytes(page, "button")
   expect(downloaded.name).toBe(name)
   expect(downloaded.bytes).toEqual(Buffer.from(previewAudioBytes()))
 
-  await player.tap({ position: { x: 23, y: 27 } })
+  await play.tap()
+  await expect.poll(() => player.evaluate((audio: HTMLAudioElement) => audio.duration)).toBe(4)
   await expect.poll(() => player.evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeGreaterThan(0)
   const playing = await player.elementHandle()
   await page.getByRole("button", { name: "返回列表" }).tap()
@@ -30,8 +31,35 @@ test("plays paired audio from Outputs and preserves downloads on playback failur
   await expect.poll(() => playing!.evaluate((audio: HTMLAudioElement) => audio.paused)).toBe(true)
 
   await page.getByRole("button", { name: "broken.wav", exact: true }).tap()
+  await preview.getByRole("button", { name: "播放", exact: true }).tap()
   await expect(preview.getByRole("alert")).toContainText("无法播放此音频")
-  expect((await downloadBytes(page)).bytes.toString()).toBe("Invalid recording")
+  expect((await downloadBytes(page, "button")).bytes.toString()).toBe("Invalid recording")
+})
+
+test("streams paired M4A, video, and audio above the assembly limit", async ({ page }) => {
+  const preview = await openOutput(page, "中文朗读.m4a", "/?mock=1&tick=0&file-preview=streaming")
+  const play = preview.getByRole("button", { name: "播放", exact: true })
+  const audio = preview.locator("audio")
+  await expect(play).toBeVisible()
+  await expect(audio).not.toHaveAttribute("src")
+  await play.tap()
+  await expect.poll(() => audio.evaluate((element: HTMLAudioElement) => element.duration)).toBeGreaterThan(3)
+  await expect.poll(() => audio.evaluate((element: HTMLAudioElement) => element.currentTime)).toBeGreaterThan(0)
+  await page.getByRole("button", { name: "返回列表" }).tap()
+
+  await page.getByRole("button", { name: "clip.mp4", exact: true }).tap()
+  await play.tap()
+  const video = preview.locator("video")
+  await expect(video).toHaveJSProperty("videoWidth", 160)
+  await expect.poll(() => video.evaluate((element: HTMLVideoElement) => element.currentTime)).toBeGreaterThan(0)
+  await page.getByRole("button", { name: "返回列表" }).tap()
+
+  await page.getByRole("button", { name: "long-recording.wav", exact: true }).tap()
+  await play.tap()
+  await expect(audio).toHaveJSProperty("duration", 2250)
+  await expect.poll(() => audio.evaluate((element: HTMLAudioElement) => element.currentTime)).toBeGreaterThan(0)
+  await audio.evaluate((element: HTMLAudioElement) => { element.currentTime = 2000 })
+  await expect.poll(() => audio.evaluate((element: HTMLAudioElement) => !element.seeking && element.currentTime >= 2000)).toBe(true)
 })
 
 test("paired file links open the current task preview directly from the transcript", async ({ page }) => {
@@ -83,9 +111,9 @@ test("paired Files opens task results first and switches to the read-only projec
   expect(bytes.toString()).toBe("Shared project file")
 })
 
-async function downloadBytes(page: Page) {
+async function downloadBytes(page: Page, role: "button" | "link" = "link") {
   const downloading = page.waitForEvent("download")
-  await page.getByRole("link", { name: "下载", exact: true }).click()
+  await page.getByRole(role, { name: "下载", exact: true }).click()
   const download = await downloading
   const path = await download.path()
   expect(path).not.toBeNull()

@@ -219,6 +219,7 @@ func New(opts Options) (*Server, error) {
 		api.GET("/threads/:id/files", s.listFiles)
 		api.POST("/threads/:id/files", s.uploadFiles)
 		api.GET("/threads/:id/download/*path", s.downloadFile)
+		api.HEAD("/threads/:id/download/*path", s.downloadFile)
 		api.DELETE("/threads/:id/download/*path", s.deleteFile)
 		api.GET("/threads/:id/input-images/:image_id", s.getInputImage)
 		api.POST("/threads/:id/input-images/:image_id/ocr", s.extractInputImageText)
