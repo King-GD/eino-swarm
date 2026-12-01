@@ -44,10 +44,29 @@ describe("WorkFold live ticker", () => {
       block({ id: "update", kind: "answer", text: "Progress" }),
       { ...thought, id: "next-thought" }, { ...mcp, id: "next-tool" },
     ]} renderBlock={paint} />)
-    const next = screen.getAllByTestId("work-fold")[1]
+    expect(screen.getAllByTestId("work-fold")).toHaveLength(1)
+    expect(screen.queryByTestId("row-update")).toBeNull()
+    const next = screen.getByTestId("work-fold")
     expect(next).toHaveAttribute("aria-expanded", "false")
     fireEvent.click(next)
     expect(screen.getByTestId("row-next-tool")).toBeVisible()
+  })
+
+  it("keeps pending questions, confirmations and retry errors reachable while the process is closed", () => {
+    const question = block({ kind: "question", question: { callId: "ask", questions: [], pending: true } })
+    const confirm = block({ kind: "confirm", confirm: { limit: 4, extendBy: 2, pending: true } })
+    const visible = [block({ kind: "user" }), question, confirm, block({ kind: "error" })]
+    const notice = block({ kind: "notice", text: "progress" })
+    const { rerender } = render(<TurnBlockList mode="user" running blocks={[notice, ...visible]} renderBlock={paint} />)
+    fireEvent.click(screen.getByTestId("work-fold"))
+    for (const row of visible) expect(screen.getByTestId(`row-${row.id}`)).toBeVisible()
+    expect(screen.queryByTestId("row-notice")).toBeNull()
+    rerender(<TurnBlockList mode="user" running blocks={[notice,
+      { ...question, question: { ...question.question!, pending: false } },
+      { ...confirm, confirm: { ...confirm.confirm!, pending: false, continued: true } },
+    ]} renderBlock={paint} />)
+    expect(screen.queryByTestId("row-question")).toBeNull()
+    expect(screen.queryByTestId("row-confirm")).toBeNull()
   })
 
   it("files completed work under elapsed time even if the turn produced no answer text", () => {
@@ -62,7 +81,7 @@ describe("WorkFold live ticker", () => {
 
   it("marquees the latest thinking line while a thought is streaming", () => {
     render(
-      <WorkFold
+      <TurnBlockList mode="user"
         running
         renderBlock={paint}
         blocks={[
@@ -81,7 +100,7 @@ describe("WorkFold live ticker", () => {
 
   it("falls back to Thinking when the thought has no line yet", () => {
     render(
-      <WorkFold
+      <TurnBlockList mode="user"
         running
         renderBlock={paint}
         blocks={[block({ id: "r", kind: "reasoning", text: "", streaming: true })]}
@@ -92,7 +111,7 @@ describe("WorkFold live ticker", () => {
 
   it("says Planning next moves in the gap between model turns", () => {
     render(
-      <WorkFold
+      <TurnBlockList mode="user"
         running
         renderBlock={paint}
         blocks={[
@@ -116,7 +135,7 @@ describe("WorkFold live ticker", () => {
 
   it("reads a live file tool as Editing / Reading / Exec", () => {
     const { rerender } = render(
-      <WorkFold
+      <TurnBlockList mode="user"
         running
         renderBlock={paint}
         blocks={[
@@ -136,7 +155,7 @@ describe("WorkFold live ticker", () => {
     expect(screen.getByTestId("swap-line")).toHaveTextContent("Editing appearance.ts")
 
     rerender(
-      <WorkFold
+      <TurnBlockList mode="user"
         running
         renderBlock={paint}
         blocks={[
@@ -156,7 +175,7 @@ describe("WorkFold live ticker", () => {
     expect(screen.getByTestId("swap-line")).toHaveTextContent("Reading index.css")
 
     rerender(
-      <WorkFold
+      <TurnBlockList mode="user"
         running
         renderBlock={paint}
         blocks={[
@@ -232,7 +251,7 @@ describe("TurnBlockList live ticker", () => {
     expect(screen.getByTestId("swap-line")).toBeInTheDocument()
   })
 
-  it("keeps earlier groups idle when the live tail is a single tool", () => {
+  it("labels the single turn disclosure with the current tool", () => {
     render(
       <TurnBlockList
         running
@@ -279,7 +298,7 @@ describe("TurnBlockList live ticker", () => {
     const folds = screen.getAllByTestId("work-fold")
     expect(folds).toHaveLength(1)
     expect(folds[0]).not.toHaveTextContent("Planning next moves")
-    expect(folds[0]).toHaveTextContent("Thought · 1 tool")
+    expect(folds[0]).toHaveTextContent("wait_agents")
     expect(screen.getByTestId("row-k2")).toBeInTheDocument()
   })
 
@@ -325,7 +344,7 @@ describe("TurnBlockList live ticker", () => {
     expect(screen.getByTestId("row-k2")).toBeInTheDocument()
   })
 
-  it("puts Planning under a finished answer instead of on the fold above it", () => {
+  it("keeps the latest answer visible when the turn disclosure closes in a quiet gap", () => {
     render(
       <TurnBlockList
         running
@@ -350,12 +369,10 @@ describe("TurnBlockList live ticker", () => {
     )
     const fold = screen.getByTestId("work-fold")
     const answer = screen.getByTestId("row-a1")
-    const tail = screen.getByTestId("planning-tail")
-    expect(fold).toHaveTextContent("Thought · 1 tool")
-    expect(fold).not.toHaveTextContent("Planning next moves")
-    expect(tail).toHaveTextContent("Planning next moves")
-    expect(fold.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(answer.compareDocumentPosition(tail) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(fold).toHaveTextContent("Planning next moves")
+    fireEvent.click(fold)
+    expect(answer).toBeVisible()
+    expect(screen.queryByTestId("row-k1")).toBeNull()
   })
 
   it("does not paint Planning while the answer after the fold is still streaming", () => {
@@ -370,7 +387,7 @@ describe("TurnBlockList live ticker", () => {
         ]}
       />,
     )
-    expect(screen.queryByTestId("work-fold")).toBeNull()
+    expect(screen.getByTestId("work-fold")).toHaveTextContent("Execution details")
     expect(screen.getByTestId("row-r1")).toBeInTheDocument()
     expect(screen.queryByText("Planning next moves")).toBeNull()
     expect(screen.queryByTestId("planning-tail")).toBeNull()

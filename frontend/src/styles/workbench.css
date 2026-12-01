@@ -137,6 +137,8 @@ html[data-content-width=comfortable] [data-composer-stage] { --thread-max: 760px
 .wb-user-message { color: hsl(var(--foreground)); background: hsl(var(--muted)); border-radius: 16px; }
 .wb-chat-turn [data-slot=assistant-message] .md { line-height: 1.7; }
 .wb-thread-scroll [data-slot=single-work] { --work-rail: 0px; --work-rail-pad: 0px; }
+[data-slot=process-rows] { display: grid; grid-template-rows: 1fr; overflow: clip; }
+[data-slot=process-rows][inert] { grid-template-rows: 0fr; opacity: 0; }
 .wb-thread-work > button { width: fit-content; max-width: 100%; }
 .wb-live-work [data-swap-key] { width: auto; flex: 0 1 auto; }
 .wb-thread-work > div { margin: 5px 0 8px 7px; border-inline-start: 1px solid var(--wb-seam); padding-inline-start: 12px; }

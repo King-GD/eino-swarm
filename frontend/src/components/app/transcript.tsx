@@ -70,6 +70,7 @@ import { Textarea } from "@/components/ui/textarea"
 import type { AgentState, Block, Pulse, TranscriptState, TurnState } from "@/lib/transcript"
 import { MANAGER_ID, liveWorkers, splitQueuedSteers } from "@/lib/transcript"
 import { useApp } from "@/store/app"
+import { foldTurnItems } from "@/lib/work-fold"
 import { turnSlices } from "@/lib/turn-boundary"
 import { visibleGoalNotices } from "@/lib/goal-notice"
 import { projectGatewayDelegations } from "@/lib/gateway-delegations"
@@ -132,6 +133,25 @@ export function Transcript({
     [blocks, state.running, state.steerReceipts, liveTurn],
   )
   const groups = useMemo(() => turnSlices(body, state.turns), [body, state.turns])
+  // A late review from another turn can split one execution across the log.
+  // Keep its rows in position and share the control across those slices.
+  const splitProcesses = useMemo(() => {
+    const byTurn = new Map<string, Block[][]>()
+    for (const group of groups) {
+      if (group.afterCompletion || !collapseProcess) continue
+      const slices = byTurn.get(group.turnId)
+      if (slices) slices.push(group.blocks)
+      else byTurn.set(group.turnId, [group.blocks])
+    }
+    const split = new Map<string, { items: ReturnType<typeof foldTurnItems>; answer?: string }>()
+    for (const [id, slices] of byTurn) {
+      if (slices.length < 2) continue
+      const all = slices.flat()
+      split.set(id, { items: foldTurnItems(all, "user"), answer: responseClockBlockId(all) })
+    }
+    return split
+  }, [groups, collapseProcess])
+  const [processOpen, setProcessOpen] = useState<Record<string, boolean>>({})
   const turnById = useMemo(
     () => new Map(state.turns.map((row) => [row.id, row])),
     [state.turns],
@@ -242,6 +262,7 @@ export function Transcript({
     )
   }
 
+  const renderedTurns = new Set<string>()
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1">
       <TurnNav items={navItems} scrollerRef={scrollerRef} onJump={jumpTo} pinned={pinned} />
@@ -260,24 +281,39 @@ export function Transcript({
           {historyHasMore ? (
             <div ref={sentinelRef} data-testid="history-sentinel" className="h-4" />
           ) : null}
-          {groups.map(({ turnId, blocks: turnBlocks, showFooter }, i) => {
+          {groups.map(({ turnId, blocks: turnBlocks, afterCompletion, showFooter }, i) => {
             const clockAnswerId = responseClockBlockId(turnBlocks)
             const turn = turnById.get(turnId)
             const finishedTurn = showFooter && clockAnswerId && turn?.status === "done" ? turn : undefined
-            const live = i === liveAt
-            // A memory note can carry an earlier turn id after the next turn
-            // has started, so one id is two slices. Keying only on the id
-            // leaves the previous slice's DOM at the top once older history
-            // is prepended, and the user's message is no longer first.
-            const head = turnBlocks[0]
+            const live = collapseProcess ? !afterCompletion && liveTurn === turnId : i === liveAt
+            const managed = collapseProcess && !afterCompletion && (live || (turn?.endedAt && turn.status !== "running"))
+            const split = managed ? splitProcesses.get(turnId) : undefined
+            const choice = JSON.stringify([threadId, turnId, live])
+            const shared = managed ? {
+              items: split?.items,
+              standaloneActivity: i === liveAt,
+              open: processOpen[choice] ?? live,
+              setOpen: (open: boolean) => {
+                // Opening is a reading gesture. Release the live edge before
+                // the rows mount, including historical details that load later.
+                if (open) unpin()
+                setProcessOpen((choices) => ({ ...choices, [choice]: open }))
+              },
+            } : undefined
+            // Prepending older messages must preserve the open panel and its
+            // pending detail request. Late slices still need distinct keys.
+            const sliceKey = renderedTurns.has(turnId) || afterCompletion
+              ? `${turnId}:${turnBlocks[0].id}` : turnId
+            renderedTurns.add(turnId)
             return (
               <GoalSessionTurn
-                key={head ? `${turnId}:${head.seq || head.id}` : turnId}
+                key={sliceKey}
                 blocks={turnBlocks}
                 turn={turn}
                 live={live}
+                shared={shared}
                 activity={live ? activity : undefined}
-                completedAnswer={finishedTurn ? clockAnswerId : undefined}
+                completedAnswer={managed && !live ? (split ? split.answer : clockAnswerId) : finishedTurn ? clockAnswerId : undefined}
                 finding={Boolean(findQuery.trim())}
                 showFooter={showFooter && !finishedTurn}
                 renderBlock={(b, elapsed) => (

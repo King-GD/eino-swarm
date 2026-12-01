@@ -19,6 +19,8 @@ test("plan command drafts then implements", async ({ page }) => {
     statusBadge(page).locator("[data-testid=ask-mark] .animate-ping"),
   ).toHaveCount(1)
   const transcript = page.getByTestId("transcript")
+  await transcript.getByTestId("work-fold").click()
+  await expect(ask).toBeVisible()
   await expect(transcript.getByText("Waiting for your answer")).toBeVisible()
   await expect(transcript.getByRole("radio")).toHaveCount(0)
   const bounds = (await ask.boundingBox())!
@@ -37,7 +39,8 @@ test("plan command drafts then implements", async ({ page }) => {
   await waitForIdle(page)
   await expect(composer(page)).toHaveValue("Draft for later")
   await expect(page.getByTestId("plan-text")).toContainText("# Plan")
-  await expect(page.getByTestId("transcript")).toContainText("Plan updated.")
+  await transcript.getByTestId("turn-process").click()
+  await expect(transcript).toContainText("Plan updated.")
   await page.getByTestId("plan-implement").click()
   await expect(statusBadge(page)).toContainText("Working")
   await waitForIdle(page)

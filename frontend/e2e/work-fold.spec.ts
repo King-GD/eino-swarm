@@ -26,7 +26,35 @@ test("opens adjacent thinking and tools from one completed process row", async (
   const fold = page.getByTestId("turn-process")
   await expect(fold).toBeVisible({ timeout: 15_000 })
   await expect(page.getByTestId("thought-scroll")).toBeHidden()
-  await fold.click()
+  await page.emulateMedia({ reducedMotion: "no-preference" })
+  const heights = await fold.evaluate(async (button: HTMLButtonElement) => {
+    const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+    async function sample() {
+      button.click()
+      await frame()
+      const rows = document.querySelector<HTMLElement>('[data-slot="process-rows"]')!
+      const transition = rows.getAnimations().find(a => (a.effect as KeyframeEffect).getKeyframes().some(key => key.gridTemplateRows))
+      if (!transition) throw new Error("Missing process height animation")
+      transition.pause()
+      const timing = transition.effect!.getTiming()
+      transition.currentTime = (timing.delay ?? 0) + Number(timing.duration) / 2
+      return rows.getBoundingClientRect().height
+    }
+    const opening = await sample()
+    const rows = document.querySelector<HTMLElement>('[data-slot="process-rows"]')!
+    for (const a of rows.getAnimations()) a.finish()
+    await frame()
+    const full = rows.getBoundingClientRect().height
+    const closing = await sample()
+    // Reopen before exit finishes: the pending exit must not remove live rows.
+    button.click()
+    await frame()
+    return { opening, closing, full }
+  })
+  for (const middle of [heights.opening, heights.closing]) {
+    expect(middle).toBeGreaterThan(0)
+    expect(middle).toBeLessThan(heights.full)
+  }
   await expect(page.getByTestId("work-fold")).toHaveCount(0)
   await expect(page.getByTestId("thought-toggle")).toBeVisible()
   await page.getByTestId("thought-toggle").click()
@@ -34,6 +62,12 @@ test("opens adjacent thinking and tools from one completed process row", async (
   await fold.click()
   await expect(page.getByTestId("thought-scroll")).toBeHidden()
   await expect(fold).toHaveAttribute("aria-expanded", "false")
+  await page.emulateMedia({ reducedMotion: "reduce" })
+  await fold.click()
+  await expect(page.getByTestId("thought-toggle")).toBeVisible()
+  expect(await page.locator('[data-slot="process-rows"]').evaluate(el => el.getAnimations().length)).toBe(0)
+  await fold.click()
+  await expect(page.locator('[data-slot="process-rows"]')).toHaveCount(0)
 })
 
 for (const kind of ["reasoning", "tool"] as const) {
@@ -77,6 +111,8 @@ for (const kind of ["reasoning", "tool"] as const) {
 
 test("opening completed work loads historical rows directly and lets the reader inspect a tool", async ({ page }) => {
   let detailRequests = 0
+  const toolCount = 60
+  const lastToolSeq = 2 + 2 * toolCount
   await page.route(/\/api\/threads\/[^/]+\/log(?:\?|$)/, async (route) => {
     const url = new URL(route.request().url())
     const base = { thread_id: url.pathname.split("/")[3], turn_id: "archived", agent_id: "manager", created_at: "2026-01-01T00:00:00Z" }
@@ -84,23 +120,30 @@ test("opening completed work loads historical rows directly and lets the reader 
       detailRequests++
       return route.fulfill({ json: { events: [
         { ...base, seq: 2, kind: "reasoning", text: "Stored thought" },
-        { ...base, seq: 3, kind: "tool_call", text: 'exec({"command":"printf archived"})', tool_call_id: "archived-call" },
-        { ...base, seq: 4, kind: "tool_result", text: '{"stdout":"Stored output","exit_code":0}', tool_call_id: "archived-call" },
-      ], has_more: false, seq: 4 } })
+        ...Array.from({ length: toolCount }, (_, i) => [
+          { ...base, seq: 3 + i * 2, kind: "tool_call", text: `exec({"command":"printf archived-${i}"})`, tool_call_id: `call-${i}` },
+          { ...base, seq: 4 + i * 2, kind: "tool_result", text: '{"stdout":"Stored output","exit_code":0}', tool_call_id: `call-${i}` },
+        ]).flat(),
+      ], has_more: false, seq: lastToolSeq } })
     }
     await route.fulfill({ json: { events: [
       { ...base, seq: 1, kind: "user_message", text: "Review stored work" },
-      { ...base, seq: 5, kind: "agent_message", text: "Review complete" },
-      { ...base, seq: 6, kind: "done", text: "Review complete", created_at: "2026-01-01T00:01:22Z" },
-    ], history_work: [{ ...base, from: 2, through: 4, agent_ids: ["manager"], thinking: true, tools: 1 }], has_more: false, seq: 6 } })
+      { ...base, seq: lastToolSeq + 1, kind: "agent_message", text: "Review complete" },
+      { ...base, seq: lastToolSeq + 2, kind: "done", text: "Review complete", created_at: "2026-01-01T00:01:22Z" },
+    ], history_work: [{ ...base, from: 2, through: lastToolSeq, agent_ids: ["manager"], thinking: true, tools: toolCount }], has_more: false, seq: lastToolSeq + 2 } })
   })
   await freshConversation(page)
   const process = page.getByRole("button", { name: "Took 1m 22s" })
   await expect(process).toHaveAttribute("aria-expanded", "false")
   expect(detailRequests).toBe(0)
+  const startY = (await process.boundingBox())!.y
   await process.click()
-  const tool = page.getByRole("button", { name: /exec.*printf archived/ })
-  await expect(tool).toBeVisible()
+  const tool = page.getByRole("button", { name: /exec.*printf archived-0$/ })
+  await expect(tool).toBeAttached()
+  // Let history hydration and the transcript ResizeObserver settle before measuring.
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+  expect(Math.abs((await process.boundingBox())!.y - startY)).toBeLessThan(2)
+  await expect(page.getByTestId("thought-toggle")).toBeInViewport()
   expect(detailRequests).toBe(1)
   await expect(page.getByTestId("work-fold")).toHaveCount(0)
   await expect(page.getByTestId("thought-toggle")).toBeVisible()

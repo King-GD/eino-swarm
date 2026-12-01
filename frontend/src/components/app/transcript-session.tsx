@@ -1,7 +1,7 @@
 import { CircleCheck } from "lucide-react"
 import type { ReactNode } from "react"
 import type { TurnActivity } from "./heartbeat"
-import { TurnBlockList } from "@/components/app/work-fold"
+import { TurnBlockList, type SharedTurnFold } from "@/components/app/work-fold"
 import { formatClockTime, formatDuration, formatTurnTime } from "@/lib/utils"
 import { isArmedWaitNotice, isGoalHoldNotice } from "@/lib/transcript-notices"
 import { useT } from "@/lib/use-t"
@@ -13,6 +13,7 @@ export function GoalSessionTurn({
   revealIds,
   renderBlock,
   completedAnswer,
+  shared,
   finding,
   activity,
   live = false,
@@ -26,6 +27,7 @@ export function GoalSessionTurn({
   /** Live ticker belongs on the newest running turn only. Older sessions
    *  that never got a `done` still look "running" in the store; they must
    *  not keep Planning next moves after the conversation has moved on. */
+  shared?: SharedTurnFold
   completedAnswer?: string
   finding?: boolean
   live?: boolean
@@ -41,10 +43,11 @@ export function GoalSessionTurn({
         blocks={ordered}
         revealIds={revealIds}
         renderBlock={renderBlock}
+        shared={shared}
         running={live}
         activity={activity}
         completedAnswer={completedAnswer}
-        completedWithoutAnswer={!completedAnswer && showFooter && turn?.status === "done"}
+        completedWithoutAnswer={!completedAnswer && (shared !== undefined && !live || showFooter && turn?.status === "done")}
         elapsedMs={turn?.endedAt && turn.startedAt ? Date.parse(turn.endedAt) - Date.parse(turn.startedAt) : undefined}
         finding={finding}
       />

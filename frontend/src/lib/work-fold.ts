@@ -241,7 +241,7 @@ export function liveWorkIndex(items: TurnItem[], running: boolean): number {
 
 const TAIL_BLOCKER = new Set(["question", "confirm", "error"])
 
-/** Quiet gap after a closed answer. The ticker belongs under that text.
+/** Quiet gap after a closed answer, used by the shared activity summary.
  *  A streaming answer is the activity; a question, confirm, or error is
  *  the tail instead. A pending tool is not this gap. */
 export function planningTailAfterAnswer(
