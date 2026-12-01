@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"encoding/json"
 	"errors"
 	"testing"
 
@@ -130,5 +131,22 @@ func TestVisibleFinalReceiptSurvivesHumanCollectionRenewal(t *testing.T) {
 	}
 	if !receipts.visibleFinal {
 		t.Fatal("human continuation cleared the visible-final repair receipt")
+	}
+	if err := e.runtimeFor(th.ID).claimVisibleFinalRepair(t.Context(), turn); !errors.Is(err, errEmptyVisibleFinal) {
+		t.Fatalf("human continuation reopened visible-final repair: %v", err)
+	}
+	events, err := e.store.ListTurnEvents(turn.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repairs := 0
+	for _, event := range events {
+		var body struct{ Reason string }
+		if event.Kind == KindModelRetry && json.Unmarshal([]byte(event.Text), &body) == nil && body.Reason == visibleFinalRetryReason {
+			repairs++
+		}
+	}
+	if repairs != 1 {
+		t.Fatalf("claim after Continue minted another repair receipt: count=%d", repairs)
 	}
 }
