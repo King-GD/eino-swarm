@@ -8,6 +8,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Work graphs distinguish vulnerability nodes from IP addresses. A top-right
+  legend shows the colors for the node kinds drawn in the current graph.
 - Personal model catalog refresh is transactional: any still-matching discovery
   failure refuses the whole refresh and leaves every listed catalog unchanged.
 - Graph replay accepts only `local` and `semantic` modes. The empty/legacy

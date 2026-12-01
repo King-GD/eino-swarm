@@ -226,7 +226,9 @@ an answer.
   encoded details and relationships as well as subject count. See
   [mobile/README.md](../mobile/README.md).
 - **Panel** — the 工作记录 / Work records tab: the graph on top (the EASM graph
-  components, generalized), the ordered to-dos below. File and directory labels
+  components, generalized), the ordered to-dos below. The top-right legend lists
+  the kinds drawn in the current graph, using the same type colors as the nodes.
+  IP addresses are blue and vulnerabilities are red. File and directory labels
   show the last component of the path, with the complete path in node details.
   The canvas places labels according to zoom, visible space, and overlap with
   nodes and other labels. Hovered, selected and to-do-highlighted nodes have

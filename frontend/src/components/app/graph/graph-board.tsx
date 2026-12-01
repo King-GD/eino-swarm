@@ -2,7 +2,7 @@ import { Maximize2, X } from "lucide-react"
 import { useMemo, useState } from "react"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../ui/dialog"
 import { ringStates, todoFootprint, todosForSubject } from "../../../lib/graph/analysis"
-import { kindSlot } from "../../../lib/graph/kinds"
+import { kindName, kindSlot } from "../../../lib/graph/kinds"
 import { explanationName } from "../../../lib/graph/names"
 import type { GraphSubject, GraphView as GraphData } from "../../../lib/graph/types"
 import type { GraphTranslate } from "../../../lib/messages-graph"
@@ -45,6 +45,9 @@ export function GraphBoard({ view, running, visible = true, connected = true, t 
   }, [subjects, view.links])
   const todos = useMemo(() => [...view.todos].sort((a, b) => a.position - b.position), [view.todos])
   const picture = usePicture(subjects, links, todos, running, focusedTodo)
+  const legend = [...new Set(subjects.map((subject) => subject.kind))]
+    .sort((a, b) => kindSlot(a) - kindSlot(b))
+    .map((kind) => ({ kind, label: kindName(kind, t.locale) }))
   const selectedSubject = subjects.find((subject) => subject.id === selected)
   const shownTodos = selectedSubject ? todosForSubject(selectedSubject, todos) : todos
   const select = (id: string | null) => { setSelected(id); if (id) setFocusedTodo(null) }
@@ -52,8 +55,8 @@ export function GraphBoard({ view, running, visible = true, connected = true, t 
 
   const canvas = (large: boolean) => (
     <GraphView nodes={picture.nodes} links={picture.edges} highlighted={picture.highlighted} selected={selected}
-      active={visible && (large ? expanded : !expanded)} fill={large}
-      text={{ graph: t("graph.graph"), empty: t("graph.empty"), fit: t("graph.fit"), zoomIn: t("graph.zoomIn"), zoomOut: t("graph.zoomOut") }}
+      active={visible && (large ? expanded : !expanded)} fill={large} legend={legend}
+      text={{ graph: t("graph.graph"), legend: t("graph.legend"), empty: t("graph.empty"), fit: t("graph.fit"), zoomIn: t("graph.zoomIn"), zoomOut: t("graph.zoomOut") }}
       onSelect={select} />
   )
   const details = (

@@ -154,6 +154,63 @@ async function ringOf(stage: Locator, id: string) {
   return (await scene(stage)).find((node) => node.id === id)?.ring
 }
 
+test("work graphs distinguish IPs and vulnerabilities and explain the visible node colors", async ({ page, request }) => {
+  const title = "Work graph color legend"
+  const response = await request.post("/api/threads", { data: { title } })
+  await expect(response).toBeOK()
+  const { thread } = await response.json()
+  const subjects = [
+    subject("ip", "ip", "192.0.2.1"),
+    subject("vuln-1", "vuln", "Example vulnerability A"),
+    subject("vuln-2", "vuln", "Example vulnerability B"),
+    subject("file", "file", "/tmp/unlinked.txt"),
+  ]
+  const view: GraphView = {
+    owner_id: thread.id, revision: 1, total: subjects.length, more: false, subjects, todos: [],
+    links: [
+      { id: "l1", from: "ip", to: "vuln-1", rel: "affects" },
+      { id: "l2", from: "ip", to: "vuln-2", rel: "affects" },
+    ],
+  }
+  await page.route(`**/api/threads/${thread.id}/graph?preview=1`, (route) => route.fulfill({ json: view }))
+  await page.goto("/")
+  await page.getByTestId("dest-chats").click()
+  await page.getByRole("button", { name: title, exact: true }).click()
+  await page.getByRole("tab", { name: "Work records", exact: true }).click()
+  const panel = page.getByTestId("graph-panel")
+
+  for (const scope of [panel, page.getByRole("dialog")]) {
+    const legend = scope.getByRole("list", { name: "Subject kinds" })
+    await expect(legend).toBeVisible()
+    await expect(legend.getByRole("listitem")).toHaveText(["IP", "Vulnerability"])
+    const swatches = await legend.getByRole("listitem").locator("[aria-hidden]").evaluateAll((items) =>
+      items.map((item) => getComputedStyle(item).backgroundColor))
+    expect(swatches[0]).not.toEqual(swatches[1])
+    expect(swatches).not.toContain("rgba(0, 0, 0, 0)")
+
+    const stage = scope.getByTestId("graph-stage")
+    await expect.poll(() => stage.evaluate((element, colors) => {
+      const canvas = element.querySelector("canvas")!
+      const ctx = canvas.getContext("2d")!
+      const sample = document.createElement("canvas").getContext("2d")!
+      const expected = colors.map((color) => {
+        sample.fillStyle = color
+        sample.fillRect(0, 0, 1, 1)
+        return Array.from(sample.getImageData(0, 0, 1, 1).data)
+      })
+      return ((element as Stage).__graphScene?.() ?? []).map(({ id, x, y }) => {
+        const pixel = Array.from(ctx.getImageData(
+          Math.round(x * canvas.width / canvas.clientWidth),
+          Math.round(y * canvas.height / canvas.clientHeight), 1, 1,
+        ).data)
+        return pixel.join(",") === expected[id === "ip" ? 0 : 1].join(",")
+      })
+    }, swatches)).toEqual([true, true, true])
+
+    if (scope === panel) await panel.getByRole("button", { name: "Full screen" }).click()
+  }
+})
+
 test("file names stay readable on the canvas and follow zoom", async ({ page, request }) => {
   const response = await request.post("/api/threads", { data: { title: "Graph file labels" } })
   await expect(response).toBeOK()

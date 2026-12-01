@@ -1,15 +1,27 @@
-import { kindSlot } from "../../../lib/graph/kinds"
+import { KINDS, OTHER_KIND } from "../../../lib/graph/kinds"
+import "../../../styles/work-graph.css"
 
-/** Kinds share the palette slots the EASM portrait already themes for light,
- *  dark and every palette. A kind added to the catalog gets the next slot by
- *  catalog order; colours repeat once the slots run out. */
-const SLOT_TOKENS = [
-  "--easm-root", "--easm-domain", "--easm-org", "--easm-cert", "--easm-icp", "--easm-asn",
-  "--easm-ipc", "--easm-fid", "--easm-icon-hash", "--easm-mx",
-] as const
+const KIND_TOKENS = new Map([
+  ["ip", "--easm-root"],
+  ["domain", "--easm-domain"],
+  ["url", "--easm-org"],
+  ["asset", "--easm-cert"],
+  ["app", "--easm-icp"],
+  ["cert", "--easm-asn"],
+  ["company", "--easm-ipc"],
+  ["icp", "--easm-fid"],
+  ["person", "--easm-icon-hash"],
+  ["address", "--easm-mx"],
+  ["vuln", "--graph-vuln"],
+  ["repo", "--graph-repo"],
+  ["fofa_query", "--graph-fofa-query"],
+  ["account", "--graph-account"],
+  ["table", "--graph-table"],
+  ["file", "--graph-file"],
+])
 
-export const slotToken = (slot: number) => SLOT_TOKENS[slot % SLOT_TOKENS.length]
-export const kindToken = (kind: string) => slotToken(kindSlot(kind))
+export const kindToken = (kind: string) => KIND_TOKENS.get(kind) ?? "--graph-other"
+export const slotToken = (slot: number) => kindToken(KINDS[slot]?.id ?? OTHER_KIND)
 export const kindCssColor = (kind: string) => `hsl(var(${kindToken(kind)}))`
 
 /** Resolves a token for canvas drawing, which cannot read CSS variables itself. */
