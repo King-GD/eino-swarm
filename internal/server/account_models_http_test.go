@@ -38,6 +38,11 @@ type accountHarness struct {
 
 func newAccountHarness(t *testing.T, signedIn bool) *accountHarness {
 	t.Helper()
+	return startAccountHarness(t, signedIn, false, app.Options{})
+}
+
+func startAccountHarness(t *testing.T, signedIn, local bool, opts app.Options) *accountHarness {
+	t.Helper()
 	for _, name := range []string{"OPENAI_BASE_URL", "OPENAI_API_KEY", "OPENAI_MODEL", "ZWAI_MODEL_BASE_URL", "ZWAI_MODEL_API_KEY", "ZWAI_MODEL_NAME"} {
 		t.Setenv(name, "")
 	}
@@ -50,6 +55,10 @@ func newAccountHarness(t *testing.T, signedIn bool) *accountHarness {
 				"source_id": accountSourceID, "source_kind": "gateway", "label": "Server", "execution": "desktop",
 				"api_base_url": origin + "/client/desktop/v1", "catalog_url": origin + "/client/desktop/v1/models", "api_access_enabled": true,
 				"configurable": ah.profile == nil,
+			}
+			if local {
+				models["client_catalog_url"] = origin + "/preset/models"
+				models["defaults"] = map[string]string{"conversation": "partner-chat"}
 			}
 			if ah.profile != nil {
 				models["profile"] = ah.profile
@@ -68,6 +77,10 @@ func newAccountHarness(t *testing.T, signedIn bool) *accountHarness {
 		case "/client/desktop/v1/models":
 			ah.catalogHits.Add(1)
 			_, _ = io.WriteString(w, ah.catalog)
+		case "/preset/models":
+			_, _ = io.WriteString(w, `{"data":[{"id":"partner-chat","model_type":"chat"}]}`)
+		case "/admin/api/v1/auth/desktop/logout":
+			_, _ = io.WriteString(w, `{"data":{"logged_out":true}}`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -75,7 +88,11 @@ func newAccountHarness(t *testing.T, signedIn bool) *accountHarness {
 	origin = ah.gateway.URL
 	t.Cleanup(ah.gateway.Close)
 
-	a, err := app.New(app.Options{DataDir: t.TempDir(), Mode: server.ModeWeb, Version: "test", NoAssets: true})
+	if opts.DataDir == "" {
+		opts.DataDir = t.TempDir()
+	}
+	opts.Mode, opts.Version, opts.NoAssets = server.ModeWeb, "test", opts.Assets == nil
+	a, err := app.New(opts)
 	if err != nil {
 		t.Fatalf("app.New: %v", err)
 	}
@@ -84,6 +101,9 @@ func newAccountHarness(t *testing.T, signedIn bool) *accountHarness {
 		c.Remote.AuthMode = config.RemoteAuthAccount
 		c.Remote.HubURL = origin
 		c.Product.Mode = ""
+		if local {
+			c.Product.Mode = config.ProductModeLocal
+		}
 		return nil
 	}); err != nil {
 		t.Fatal(err)

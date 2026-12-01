@@ -153,8 +153,11 @@ In local mode, **Settings → Models** also edits base URL, API key, discovery
 and the default. The switch on a provider row shows that endpoint in the composer; off hides it
 from the model list without dropping a conversation that already uses it.
 Hiding the default moves new conversations to an endpoint that is still
-listed. The last endpoint stays on. The composer picker groups models by
-provider, searches, refreshes the catalog, and jumps to Edit providers. A
+listed. You can turn off the last personal provider when your account offers
+a chat model. If you later sign out, enable a provider in Settings → Models
+to start a new conversation. The composer picker groups models by provider
+and refreshes only enabled endpoints. To check an endpoint while it is off,
+open its settings and click **Discover models**. A
 thinking-level menu applies from the next turn. **Default thinking** follows
 the configured default. **Thinking off** explicitly asks the same model to
 answer without reasoning. Low, Medium and High select a reasoning level.

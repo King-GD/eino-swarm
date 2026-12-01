@@ -162,11 +162,17 @@ func (p *Pool) IsMock() bool { return p.mock }
 // ErrUnknownProvider identifies a removed provider without parsing error prose.
 var ErrUnknownProvider = errors.New("provider: unknown provider")
 
+// ErrNoConversationModel reports that there is no default route for a new conversation.
+var ErrNoConversationModel = errors.New("no conversation model available; enable a provider or sign in to an account with chat models")
+
 // Resolve returns the provider record for id, falling back to the configured
 // default when id is empty.
 func (p *Pool) Resolve(id string) (config.Provider, error) {
 	if strings.TrimSpace(id) == "" {
 		id = p.DefaultProviderID()
+		if id == "" {
+			return config.Provider{}, ErrNoConversationModel
+		}
 	}
 	if src := p.accountForExecution(id); src != nil {
 		if src.unavailable {

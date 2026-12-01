@@ -795,7 +795,11 @@ the same way as a key you are not replacing:
 | `true` | show the endpoint in the composer. The yaml omits the key. |
 | `false` | hide it from `GET /api/models` and the paired phone catalog. |
 
-A PUT that hides the current `default` moves `default` to the first endpoint still on. A PUT that would hide every endpoint leaves the default one on.
+A PUT that hides the current `default` moves `default` to the first endpoint still on.
+When every personal provider is off, PUT keeps the stored default ID and every
+switch stays off. In LOCAL, new conversations can use an authorized account
+chat model. Without one, `GET /api/models` returns an empty `default` and
+implicit conversation creation reports that a provider needs to be enabled.
 
 `first_byte_timeout_seconds` sets this provider's wait for response headers,
 independently of `timeout_seconds` (silence after streaming starts). The default
@@ -896,11 +900,23 @@ same source and embedding model.
 Archived conversations stay out. Tool dumps are not indexed. The one-id
 troubleshooting path is still the turn: search is a palette, not a trace.
 
+### `POST /api/models/refresh`
+
+The PC/Web composer sends an empty POST. The server discovers models only for
+enabled personal providers with a base URL. It saves catalog names, reported
+context windows and a first model when the configured model is blank. It applies
+a result only while the provider is still enabled and its endpoint, key and
+catalog fields match the discovery snapshot. Other settings and saved
+conversation selections are preserved. Returns `204` on success. Discovery
+failures on still-matching providers return an error while successful updates
+to other providers can still be saved. Read `GET /api/models` for the current
+list. Account catalogs refresh through the account lifecycle.
+
 ### `POST /api/models/discover`
 
 Lists the names an OpenAI-compatible endpoint serves (`GET {base_url}/models`).
-The listing is applied to the Settings document and written the same way as
-any other edit (debounced, flushed when leaving the sheet).
+Settings can discover models for a disabled provider. The listing is applied
+to the Settings document and written the same way as any other edit (debounced, flushed when leaving the sheet).
 
 ```json
 {"provider_id": "default", "base_url": "https://endpoint/v1", "api_key": "optional"}

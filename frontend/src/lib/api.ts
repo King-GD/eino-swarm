@@ -518,6 +518,7 @@ export const api = {
     request<{ models: ModelInfo[]; default: string; mock: boolean }>(
       "/api/models",
     ),
+  refreshModelCatalogs: () => request<void>("/api/models/refresh", { method: "POST" }),
   discoverModels: (body: {
     provider_id?: string
     base_url?: string
