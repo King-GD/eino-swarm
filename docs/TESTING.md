@@ -7705,14 +7705,12 @@ Several things are tested here, some as pure logic and some in jsdom:
   longer loop, and a live `MarqueeText` is marked `data-marquee="shimmer"` while
   idle text stays `"off"`.
 - **`src/lib/work-fold.ts`**, **`src/components/app/work-fold.tsx`**, and
-  **`src/components/app/swap-line.tsx`**: user mode groups consecutive
-  thinking / tools / spawns. During a run, these groups start expanded and share the reader’s choice until completion. The completed process starts collapsed. Developer mode is a flat list.
-  Answers stay visible and split the group. `ask_user` / errors / notices split the group. A live ticker is one
-  current activity on the newest running turn's latest work row only
-  (a pending tool beats a streaming thought; a live gap with neither is
-  **Planning next moves**). An answer after that fold is the tail, so the
-  fold keeps its count; Planning renders under a closed answer and stays
-  off while the answer is still streaming. Older folds keep the thought / tool count.
+  **`src/components/app/swap-line.tsx`**: user mode has one process toggle per turn.
+  It starts open during execution and keeps a manual collapse across new tools,
+  intermediate prose, and interleaved late reviews. Pending human actions stay
+  available. On completion the elapsed-time toggle starts closed, with the
+  final answer visible. The live summary follows the latest activity, including
+  **Planning next moves** during a quiet gap. Developer mode shows the detailed log.
   Copy is **Thinking** or the latest thought line, **Editing** / **Reading** /
   **Exec** `{name}` for file and shell tools. `SwapLine` always wraps `MarqueeText` so a
   long line still scrolls left-to-right; changing the activity key slides
@@ -7764,8 +7762,7 @@ Several things are tested here, some as pure logic and some in jsdom:
   **Thinking** label sweeps (`MarqueeText`) until it collapses to **Thought**.
   Clicking the row hides it while tokens still arrive; later deltas do not
   force it back open.   User mode (`transcript.test.tsx`, `transcript-fold.test.tsx`, `work-fold.test.tsx`)
-  folds adjacent thoughts and tools behind one `WorkFold`; answers stay
-  visible and split the group. The live summary is a `SwapLine` of **Thinking**
+  folds execution rows under one turn control and keeps the final answer visible. The live summary is a `SwapLine` of **Thinking**
   / the latest thought line, **Planning next moves**, or **Editing** /
   **Reading** / **Exec**, still on `MarqueeText`.
   Developer mode is the previous every-row log. Opening an `exec` row wraps the full command with shell
@@ -9667,6 +9664,8 @@ core parameters in the detail line, and the fixed description of an alias-only
 tool. Phone component tests exercise the same display. The signed-in phone
 browser path is covered by the gateway tool cards case in
 `mobile/e2e/phone-account-mode.spec.ts`.
+The desktop case toggles both live delegation trees with one click and reopens their
+records from elapsed time after completion and reload.
 The parallel delegation cases in these desktop and phone specs check separate
 thoughts, child tool rows and Markdown answers for the same display name,
 including after conversation reload. The failure cases keep the tool's public
