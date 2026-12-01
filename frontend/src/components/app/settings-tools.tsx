@@ -4,7 +4,9 @@ import { TaskPanelSettings } from "./settings-task-panels"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { SelectItem } from "@/components/ui/select"
+import { builtinToolCopy, builtinToolGroupTitle } from "@/lib/builtin-tool-copy"
 import { chromeTypeClass } from "@/lib/chrome-type"
+import type { Locale } from "@/lib/i18n"
 import { catalogToolOn, withCatalogTool } from "@/lib/tool-toggle"
 import type { Settings, ToolDescriptor } from "@/lib/types"
 import { cn } from "@/lib/utils"
@@ -21,6 +23,14 @@ import {
   settingsMatch,
   settingsRowClass,
 } from "./settings-field"
+
+export function matchesBuiltinTool(query: string, tool: ToolDescriptor, locale: Locale) {
+  const { title, summary } = builtinToolCopy(tool, locale)
+  return settingsMatch(
+    query, tool.name, title, summary, builtinToolGroupTitle(tool.group, locale),
+    tool.title, tool.summary, tool.group,
+  )
+}
 
 export function ToolsTab({
   settings,
@@ -67,35 +77,35 @@ export function ToolsTab({
         </SettingsChoice>
       </SettingsSection>
       {groups.map((group) => (
-        <SettingsSection key={group} title={group.charAt(0).toUpperCase() + group.slice(1)}>
+        <SettingsSection key={group} title={builtinToolGroupTitle(group, tr.locale)}>
           {catalog
-            .filter((t) => t.group === group)
-            .filter((t) =>
-              settingsMatch(query, t.name, t.title, t.summary, t.group),
-            )
-            .map((t) => (
-              <label
-                key={t.name}
-                data-settings-row=""
-                className={cn(
-                  settingsRowClass,
-                  "cursor-pointer hover:bg-accent/40",
-                )}
-              >
-                <div className="min-w-0 flex-1">
-                  <p className={settingsLabelClass}>
-                    <span className="font-mono">{t.name}</span>
-                    <span className="text-muted-foreground"> — {t.title}</span>
-                  </p>
-                  <p className={settingsHintClass}>{t.summary}</p>
-                </div>
-                <Switch
-                  checked={isOn(t)}
-                  onCheckedChange={(on) => toggle(t, on)}
-                  className="mt-0.5"
-                />
-              </label>
-            ))}
+            .filter((tool) => tool.group === group && matchesBuiltinTool(query, tool, tr.locale))
+            .map((tool) => {
+              const { title, summary } = builtinToolCopy(tool, tr.locale)
+              return (
+                <label
+                  key={tool.name}
+                  data-settings-row=""
+                  className={cn(
+                    settingsRowClass,
+                    "cursor-pointer hover:bg-accent/40",
+                  )}
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className={settingsLabelClass}>
+                      <span className="font-mono">{tool.name}</span>
+                      <span className="text-muted-foreground"> — {title}</span>
+                    </p>
+                    <p className={settingsHintClass}>{summary}</p>
+                  </div>
+                  <Switch
+                    checked={isOn(tool)}
+                    onCheckedChange={(on) => toggle(tool, on)}
+                    className="mt-0.5"
+                  />
+                </label>
+              )
+            })}
         </SettingsSection>
       ))}
 
@@ -221,7 +231,7 @@ function builtinToolsMatch(query: string, settings: Settings, catalog: ToolDescr
     )
   }
   if (settingsMatch(query, ...parts)) return true
-  return catalog.some((tool) => settingsMatch(query, tool.name, tool.title, tool.summary, tool.group))
+  return catalog.some((tool) => matchesBuiltinTool(query, tool, t.locale))
 }
 
 /** Built-in tools and MCP connections stay on one settings page, on separate
