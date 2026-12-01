@@ -222,6 +222,9 @@ started is added when the next turn builds its tools. A call that still
 arrives after the switch returns `tool_switched_off` and does not run.
 
 **Tool settings** at the bottom of that menu opens **Settings → Tools**.
+In the Chinese interface, built-in tool groups, titles, and descriptions
+appear in Chinese. Settings search matches the translated text and tool IDs
+such as `read`. MCP tool names and descriptions come from their servers.
 
 After a visible reply, one likely next message can appear as the placeholder.
 Tab inserts it and Enter sends it. Enable **Suggest a next step** in its drawer

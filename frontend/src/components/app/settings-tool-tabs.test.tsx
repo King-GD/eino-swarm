@@ -89,6 +89,37 @@ describe("tool settings tabs", () => {
     expect(screen.getByRole("tab", { name: "MCP" })).toHaveAttribute("aria-selected", "true")
   })
 
+  it("displays and finds built-in tools by their Chinese copy while keeping their IDs", async () => {
+    const onChange = vi.fn()
+    const tools = [...catalog, {
+      name: "future_tool", title: "Future tool", summary: "Catalog description",
+      group: "future", network: false, default_off: false,
+    }]
+    const view = render(<ToolsSettings settings={base} catalog={tools} onChange={onChange} />)
+    await act(async () => {
+      await vi.mocked(api.mcpServers).mock.results[0]?.value
+      await vi.mocked(api.mcpPolicy).mock.results[0]?.value
+    })
+    expect(screen.getByText("Read a file")).toBeVisible()
+
+    act(() => useApp.setState({ locale: "zh" }))
+    expect(screen.getByRole("heading", { name: "文件" })).toBeVisible()
+    expect(screen.getByText(/读取文本文件/)).toBeVisible()
+    expect(screen.getByRole("heading", { name: "Future" })).toBeVisible()
+    expect(screen.getByText("Catalog description")).toBeVisible()
+
+    for (const query of ["文件", "读取文件", "分页", "read"]) {
+      view.rerender(<ToolsSettings settings={base} catalog={tools} onChange={onChange} query={query} />)
+      expect(screen.getByRole("tab", { name: "内置工具" })).toHaveAttribute("aria-selected", "true")
+      expect(screen.getByRole("switch", { name: /read.*读取文件/ })).toBeVisible()
+      expect(screen.queryByText("future_tool")).toBeNull()
+    }
+    fireEvent.click(screen.getByRole("switch", { name: /read.*读取文件/ }))
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({
+      tools: expect.objectContaining({ disabled: ["read"] }),
+    }))
+  })
+
   it("gives the JSON document the whole pane", async () => {
     const user = userEvent.setup()
     render(<ToolsSettings settings={base} catalog={catalog} onChange={vi.fn()} />)

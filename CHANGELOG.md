@@ -68,6 +68,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   model request so the model can cite them in its first write.
 - New graph subjects containing an IP literal under the physical address kind
   are stored as IP subjects.
+- Show Chinese titles and descriptions for built-in tools in desktop and Web
+  settings and the composer tools menu. Tool groups and settings search also
+  use the Chinese labels.
 - MCP tools whose registered names truncate a long remote spelling still accept
   a model call that restores the full middle segment with the same hash. The
   advertised wire name stays unchanged. (`F-176`, `C-041`, #183)
