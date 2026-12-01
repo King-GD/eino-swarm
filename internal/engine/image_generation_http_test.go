@@ -227,7 +227,7 @@ func TestManagerGeneratesOneImageEvenWithTwoToolCalls(t *testing.T) {
 		case 2:
 			var saved, limited bool
 			for _, msg := range request.Messages {
-				saved = saved || msg.Content == imageToolResult(nil)
+				saved = saved || msg.Role == "tool" && modelJSONReceiptBody(t, msg.Content) == imageToolResult(nil)
 				limited = limited || strings.Contains(msg.Content, "image_generation_already_attempted")
 				if strings.Contains(msg.Content, base64.StdEncoding.EncodeToString(pixels)) {
 					t.Error("pixels entered the model context")
@@ -501,7 +501,8 @@ func TestResumedManagerReceivesUnknownImageReceiptWithoutAnotherPost(t *testing.
 		if requests.Load() > 0 {
 			var unknown bool
 			for _, msg := range req.Messages {
-				unknown = unknown || msg.Content == swarm.HandoffUnknownToolResult
+				unknown = unknown || msg.Role == "tool" && msg.ToolCallID == "image-handoff-call" &&
+					modelJSONReceiptBody(t, msg.Content) == swarm.HandoffUnknownToolResult
 			}
 			if !unknown || requestHasTool(req, generateImageToolName) {
 				t.Errorf("resumed agent must receive its unknown receipt with the attempted operation unavailable: unknown=%v tools=%d", unknown, len(req.Tools))

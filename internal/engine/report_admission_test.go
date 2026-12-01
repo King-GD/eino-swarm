@@ -113,7 +113,7 @@ func TestReportToolsKeepFindingsPrivateUntilTheManagerBoundary(t *testing.T) {
 		if err := json.Unmarshal([]byte(msg.Content), &receipt); err != nil || !receipt.OK || receipt.Quiet || !receipt.ReportPending || strings.Contains(msg.Content, findings) {
 			t.Fatalf("report was not deferred privately: call=%s result=%s error=%v", msg.ToolCallID, msg.Content, err)
 		}
-		results[msg.ToolCallID] = msg.Content
+		results[msg.ToolCallID] = modelJSONReceiptBody(t, msg.Content)
 	}
 	if len(results) != 2 || policyCalls.Load() != 0 {
 		t.Fatalf("tools classified before the manager boundary: receipts=%v policy=%d", results, policyCalls.Load())
