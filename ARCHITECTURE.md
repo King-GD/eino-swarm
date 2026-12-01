@@ -2690,6 +2690,12 @@ select short numeric refs from the source list. Each ref locates a durable tool
 result under the caller's scoped identity, and the store verifies the matching
 call and result before citing it. Legacy tool-call ID citations use the same
 receipt check.
+The writable manager's model adapter adds those refs above the matching
+tool results in a request copy. The original messages remain available for
+transcript storage, compaction and worker context.
+When the model already has a tool result whose receipt is still being saved,
+the adapter waits briefly for publication and verifies it in storage before
+including its ref.
 `store.ApplyGraph` checks the owner and cancellation, normalizes identity
 keys, merges or refuses, validates evidence, assigns positions and appends a
 revision. Resume of a historical explicit extraction can still use

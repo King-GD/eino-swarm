@@ -62,7 +62,7 @@ func (e *Engine) graphTools(turn *store.Turn, readOnly bool) []tool.BaseTool {
 		update.params["links"].Desc = "Verified relationships in this batch. Use each new subject's ref as from or to. An empty list is valid for changes that need no links or for the only subject in an empty graph."
 		update.params["subjects"].ElemInfo.SubParams["kind"].Desc = "Catalog kind ID. Use ip with attrs.ip for IP literals. Use address for physical locations such as offices."
 		update.params["source_refs"] = &schema.ParameterInfo{Type: schema.Array, ElemInfo: &schema.ParameterInfo{Type: schema.Integer},
-			Desc: `Copy the ref numbers of supporting results from read_graph({"sources":true}). Reuse them when correcting a batch. With exactly one eligible result, omission cites it.`}
+			Desc: `Copy the numbers in the Graph source ref headers on supporting tool results. For results without a header, first call read_graph({"sources":true}) and copy its ref numbers. Reuse them when correcting a batch. With exactly one eligible result, omission cites it.`}
 		delete(update.params, "own_tool_call_ids")
 		delete(update.params, "evidence")
 	}

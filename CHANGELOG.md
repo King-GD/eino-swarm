@@ -57,6 +57,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - The graph write tool asks the model to include links with their subjects and
   citations in the same call. Its kind guidance distinguishes IP literals from
   physical addresses.
+- The graph adds short evidence references to the matching tool results in the
+  model request so the model can cite them in its first write.
 - MCP tools whose registered names truncate a long remote spelling still accept
   a model call that restores the full middle segment with the same hash. The
   advertised wire name stays unchanged. (`F-176`, `C-041`, #183)

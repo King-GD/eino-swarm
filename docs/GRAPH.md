@@ -171,10 +171,12 @@ a `ref` and use it as `from` or `to`. An empty array is valid for edits that
 need no links and for the sole subject of an empty graph. The catalog uses
 `ip` with `attrs.ip` for IP literals and `address` for physical locations.
 
-When several completed results are available, `read_graph({"sources":true})`
+The model receives a `Graph source ref` header above each recent tool result
+it can cite. The header travels only in the model request. Copy the printed
+numbers for supporting results into `update_graph.source_refs`.
+`read_graph({"sources":true})` provides a lookup for refs missing from the request. It
 lists up to 16 eligible results, newest first, with their short numeric `ref`,
-tool name and original call order (`call_seq`). Copy the `ref` numbers for the
-supporting results into `update_graph.source_refs`. The numbers stay stable when
+tool name and original call order (`call_seq`). Ref numbers stay stable when
 newer results arrive.
 The host checks the complete call and result within the caller's conversation,
 agent generation and receipt scope before storing the citation. Invalid or

@@ -35,6 +35,15 @@ func TestGraphTraceSourcesCommitOnTheFirstWrite(t *testing.T) {
 			}
 			writeContextFlowReply(w, request.Stream, map[string]any{"tool_calls": parallel}, "tool_calls")
 		case 2:
+			hinted := 0
+			for _, message := range request.Messages {
+				if message != nil && message.Role == "tool" && strings.HasPrefix(message.Content, graphSourceRefHeader) {
+					hinted++
+				}
+			}
+			if hinted != len(calls) {
+				t.Errorf("model received %d annotated results, want %d before its first graph call", hinted, len(calls))
+			}
 			panelAdmissionCall(w, request, "select-sources", ToolReadGraph, `{"limit":30,"sources":true}`)
 		case 3:
 			receipt := scriptedToolReceipt(request, "select-sources")
@@ -61,6 +70,13 @@ func TestGraphTraceSourcesCommitOnTheFirstWrite(t *testing.T) {
 			// Identify the last two exec calls by invocation order. Parallel
 			// results can finish in any order, even for identical tool names.
 			slices.SortFunc(menu.Sources, func(a, b sourceChoice) int { return cmp.Compare(a.CallSeq, b.CallSeq) })
+			for i, call := range calls {
+				result := scriptedToolReceipt(request, idPrefix+call.name)
+				if header := fmt.Sprintf("%s%d\n\n", graphSourceRefHeader, menu.Sources[i].Ref); !strings.HasPrefix(result, header) ||
+					!strings.Contains(result, call.result) {
+					t.Errorf("result %q lost its exact ref or tool output", call.name)
+				}
+			}
 			panelAdmissionCall(w, request, "first-graph-write", ToolUpdateGraph, fmt.Sprintf(`{
 				"source_refs":[%d,%d],
 				"subjects":[
@@ -106,10 +122,22 @@ func TestGraphTraceSourcesCommitOnTheFirstWrite(t *testing.T) {
 	receipts := make(map[string]int64)
 	for _, ev := range events {
 		if ev.Kind == "tool_result" && strings.HasPrefix(ev.ToolCallID, idPrefix) {
+			if strings.HasPrefix(ev.Text, graphSourceRefHeader) {
+				t.Error("a model-only source ref leaked into a durable tool event")
+			}
 			receipts[strings.TrimPrefix(ev.ToolCallID, idPrefix)] = ev.Seq
 		}
 		if ev.Kind == "tool_call" && strings.HasPrefix(ev.Text, ToolUpdateGraph+"(") {
 			writes++
+		}
+	}
+	messages, err := e.store.ListMessages(thread.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, message := range messages {
+		if message.Role == "tool" && strings.HasPrefix(message.Content, graphSourceRefHeader) {
+			t.Error("a model-only source ref leaked into a durable transcript")
 		}
 	}
 	if writes != 1 || len(receipts) != len(calls) {

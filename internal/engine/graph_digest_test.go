@@ -1,13 +1,121 @@
 package engine
 
 import (
+	"context"
+	"fmt"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"github.com/cloudwego/eino/adk"
+	"github.com/cloudwego/eino/components/model"
 	"github.com/cloudwego/eino/schema"
+	"gorm.io/gorm"
 )
+
+func TestGraphSourceRefsMatchOnlyUnambiguousToolResults(t *testing.T) {
+	e := newTestEngine(t)
+	thread, err := e.CreateThread("Graph evidence scope", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	older := mustStoredTurn(t, e, thread.ID, store.Turn{GraphTools: true})
+	turn := mustStoredTurn(t, e, thread.ID, store.Turn{GraphTools: true})
+	receipt := func(turnID, id string) int64 {
+		t.Helper()
+		var seq int64
+		for _, kind := range []string{"tool_call", "tool_result"} {
+			ev := store.Event{ThreadID: thread.ID, TurnID: turnID, Kind: kind, AgentID: "manager", ToolCallID: id, Text: "exec({})"}
+			if err := e.store.AppendEvent(&ev); err != nil {
+				t.Fatal(err)
+			}
+			seq = ev.Seq
+		}
+		return seq
+	}
+	receipt(older.ID, "other-turn")
+	receipt(turn.ID, "duplicated")
+	selected := receipt(turn.ID, "selected")
+	h := e.graphDigestHandler(turn)
+	instance := &graphSourceModel{handler: h}
+	input := []*schema.Message{
+		nil, schema.ToolMessage("without a call ID", ""), schema.UserMessage("Check the evidence."),
+		schema.ToolMessage("earlier", "other-turn"), schema.ToolMessage("duplicate", "duplicated"),
+		schema.ToolMessage("another duplicate", "duplicated"), schema.ToolMessage("selected result", "selected"),
+	}
+	readOnly := model.WithTools([]*schema.ToolInfo{{Name: ToolReadGraph}})
+	if unchanged := instance.inputWithSourceRefs(t.Context(), input, readOnly); &unchanged[0] != &input[0] {
+		t.Fatal("a model with only read_graph received evidence headers")
+	}
+	writeTools := model.WithTools([]*schema.ToolInfo{{Name: ToolUpdateGraph}})
+	out := instance.inputWithSourceRefs(t.Context(), input, writeTools)
+	last := len(input) - 1
+	for i := range input[:last] {
+		if out[i] != input[i] {
+			t.Errorf("unexpected annotation at input %d", i)
+		}
+	}
+	want := fmt.Sprintf("%s%d\n\nselected result", graphSourceRefHeader, selected)
+	if out[last].Content != want || input[last].Content != "selected result" {
+		t.Errorf("selected message=%q original=%q want=%q", out[last].Content, input[last].Content, want)
+	}
+	noMatch := input[:last]
+	if unchanged := instance.inputWithSourceRefs(t.Context(), noMatch, writeTools); &unchanged[0] != &noMatch[0] {
+		t.Error("input was copied even though no receipt matched")
+	}
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if unchanged := instance.inputWithSourceRefs(canceled, input, writeTools); &unchanged[0] != &input[0] {
+		t.Error("unavailable receipt lookup changed the input")
+	}
+}
+
+func TestGraphSourceRefsWaitForTheDurableResult(t *testing.T) {
+	e := newTestEngineAt(t, t.TempDir())
+	thread, err := e.CreateThread("Graph receipt publication", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn := mustStoredTurn(t, e, thread.ID, store.Turn{GraphTools: true})
+	event := store.Event{ThreadID: thread.ID, TurnID: turn.ID, AgentID: "manager", ToolCallID: "completed", Kind: "tool_call", Text: "exec({})"}
+	if err := e.store.AppendEvent(&event); err != nil {
+		t.Fatal(err)
+	}
+	queried := make(chan struct{})
+	var firstRead sync.Once
+	if err := e.store.DB().Callback().Query().After("gorm:query").Register("test:graph-source-receipt-read", func(tx *gorm.DB) {
+		if tx.Statement.Table == "events" {
+			firstRead.Do(func() { close(queried) })
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	instance := &graphSourceModel{handler: e.graphDigestHandler(turn)}
+	writeTools := model.WithTools([]*schema.ToolInfo{{Name: ToolUpdateGraph}})
+	out := make(chan []*schema.Message, 1)
+	go func() {
+		out <- instance.inputWithSourceRefs(ctx, []*schema.Message{schema.ToolMessage("result", event.ToolCallID)}, writeTools)
+	}()
+	select {
+	case <-queried:
+	case <-ctx.Done():
+		t.Fatal("model request did not look up the receipt")
+	}
+	event.Kind, event.Text, event.ID, event.Seq = "tool_result", "result", 0, 0
+	e.record(event)
+	select {
+	case messages := <-out:
+		if !strings.HasPrefix(messages[0].Content, graphSourceRefHeader) {
+			t.Fatalf("model request omitted the newly durable source ref: %q", messages[0].Content)
+		}
+	case <-ctx.Done():
+		t.Fatal("model did not advance after receipt publication")
+	}
+}
 
 func TestDigestListsIdentifiersAndNeverAttributeValues(t *testing.T) {
 	d := store.GraphDigest{

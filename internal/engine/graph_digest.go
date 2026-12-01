@@ -25,6 +25,7 @@ type graphDigestHandler struct {
 	threadID          string
 	turnID            string
 	includeUnrecorded bool
+	offerSourceRefs   bool
 }
 
 // withoutGraphDigest returns the transcript without per-request digests. It
@@ -55,6 +56,7 @@ func withoutGraphDigest(transcript []adk.Message) []adk.Message {
 func (e *Engine) graphDigestHandler(turn *store.Turn) *graphDigestHandler {
 	return &graphDigestHandler{
 		engine: e, threadID: turn.ThreadID, turnID: turn.ID, includeUnrecorded: turn.GraphReplay && !turn.GraphReadOnly,
+		offerSourceRefs: !turn.GraphReplay && !turn.GraphReadOnly,
 	}
 }
 

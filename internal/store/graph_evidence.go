@@ -56,7 +56,7 @@ func resolveGraphEvidence(tx *gorm.DB, caller GraphCaller, batch graph.Batch) ([
 			}
 			return evidence, err
 		}
-		sources, complete, err := graphEvidenceSources(tx, caller)
+		sources, complete, err := graphEvidenceSources(tx, caller, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -206,7 +206,7 @@ func resolveOwnToolEvidence(tx *gorm.DB, caller GraphCaller, ids []string) ([]gr
 // An empty list is not an error: a settled claim with nothing to cite is
 // still refused by the settlement check.
 func citeCallerToolResults(tx *gorm.DB, caller GraphCaller) ([]graph.Evidence, error) {
-	sources, _, err := graphEvidenceSources(tx, caller)
+	sources, _, err := graphEvidenceSources(tx, caller, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -222,17 +222,29 @@ type GraphEvidenceSource struct {
 	Ref     int64  `json:"ref"`
 	Tool    string `json:"tool,omitempty"`
 	CallSeq int64  `json:"call_seq"`
+	// ToolCallID matches the original tool message in a model request.
+	ToolCallID string `json:"-"`
 
 	evidence graph.Evidence
 }
 
 // GraphEvidenceSources lists recent receipts the current graph caller can cite.
 func (s *Store) GraphEvidenceSources(ctx context.Context, caller GraphCaller) ([]GraphEvidenceSource, error) {
-	sources, _, err := graphEvidenceSources(s.db.WithContext(ctx), caller)
+	sources, _, err := graphEvidenceSources(s.db.WithContext(ctx), caller, nil)
 	return sources, err
 }
 
-func graphEvidenceSources(tx *gorm.DB, caller GraphCaller) ([]GraphEvidenceSource, bool, error) {
+// GraphModelEvidenceSources also reports whether a call whose result is in the
+// input is still awaiting a durable receipt.
+func (s *Store) GraphModelEvidenceSources(ctx context.Context, caller GraphCaller, visible func(string) bool) ([]GraphEvidenceSource, bool, error) {
+	pending := false
+	sources, _, err := graphEvidenceSources(s.db.WithContext(ctx), caller, func(id string) {
+		pending = pending || visible(id)
+	})
+	return sources, pending, err
+}
+
+func graphEvidenceSources(tx *gorm.DB, caller GraphCaller, observePending func(string)) ([]GraphEvidenceSource, bool, error) {
 	type row struct {
 		ToolCallID        string
 		Kind              string
@@ -260,6 +272,7 @@ func graphEvidenceSources(tx *gorm.DB, caller GraphCaller) ([]GraphEvidenceSourc
 		call, result int64
 		turn         string
 		tool         string
+		callPayload  bool
 		payload      bool
 		bad          bool
 	}
@@ -281,7 +294,7 @@ func graphEvidenceSources(tx *gorm.DB, caller GraphCaller) ([]GraphEvidenceSourc
 				p.bad = true
 				continue
 			}
-			p.call = ev.Seq
+			p.call, p.callPayload = ev.Seq, ev.WorkRecordPayload
 			if name, _, ok := strings.Cut(ev.CallHead, "("); ok {
 				p.tool = name
 			}
@@ -296,11 +309,14 @@ func graphEvidenceSources(tx *gorm.DB, caller GraphCaller) ([]GraphEvidenceSourc
 	out := make([]GraphEvidenceSource, 0, graph.MaxOwnToolCalls)
 	for _, id := range order {
 		p := pairs[id]
+		if observePending != nil && !p.bad && p.call > 0 && p.result == 0 && !p.callPayload {
+			observePending(id)
+		}
 		if p.bad || p.call == 0 || p.result <= p.call || p.payload {
 			continue
 		}
 		out = append(out, GraphEvidenceSource{
-			Ref: p.result, Tool: p.tool, CallSeq: p.call,
+			Ref: p.result, Tool: p.tool, CallSeq: p.call, ToolCallID: id,
 			evidence: graph.Evidence{ThreadID: caller.ThreadID, TurnID: p.turn, Seq: p.result},
 		})
 		if len(out) == graph.MaxOwnToolCalls {

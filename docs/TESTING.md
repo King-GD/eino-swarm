@@ -627,7 +627,11 @@ availability and focus. The model checks the protocol, not Go's atomicity.
 - `TestGraphTraceSourcesCommitOnTheFirstWrite` replays the shape of a support
   Trace through the real HTTP model adapter and Registry with offline results.
   It verifies a source read with a limit followed by one committed graph write
-  whose two subjects cite exactly the selected durable tool results.
+  whose two subjects cite exactly the selected durable tool results. The model
+  receives the same refs on the original tool outputs before any graph call,
+  and durable history retains the original output text.
+  `TestGraphSourceRefsWaitForTheDurableResult` checks a model input that
+  arrives before the matching receipt is visible in storage.
   `TestGraphResponsesSchemaRequiresLinksInTheWriteBatch` checks that the
   streaming Responses request marks the link array and its endpoints required.
 - Desktop browser: `frontend/e2e/graph-panel.spec.ts` checks the collapsed
