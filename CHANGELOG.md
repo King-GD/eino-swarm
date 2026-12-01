@@ -8,6 +8,7 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- The Work graph preserves the selected theme’s panel corners.
 - Work graphs distinguish vulnerability nodes from IP addresses. A top-right
   legend shows the colors for the node kinds drawn in the current graph.
 - Personal model catalog refresh is transactional: any still-matching discovery

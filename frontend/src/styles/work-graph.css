@@ -1,11 +1,11 @@
-@layer base {
-  :root {
-    --graph-vuln: 352 76% 53%;
-    --graph-repo: 175 69% 33%;
-    --graph-fofa-query: 206 67% 40%;
-    --graph-account: 318 65% 51%;
-    --graph-table: 148 57% 32%;
-    --graph-file: 25 34% 44%;
-    --graph-other: 215 17% 52%;
-  }
+/* This stylesheet is imported by both app entry points through the graph.
+   Keep the tokens independent of the order that Tailwind declares its layers. */
+:root {
+  --graph-vuln: 352 76% 53%;
+  --graph-repo: 175 69% 33%;
+  --graph-fofa-query: 206 67% 40%;
+  --graph-account: 318 65% 51%;
+  --graph-table: 148 57% 32%;
+  --graph-file: 25 34% 44%;
+  --graph-other: 215 17% 52%;
 }
