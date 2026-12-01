@@ -907,10 +907,11 @@ enabled personal providers with a base URL. It saves catalog names, reported
 context windows and a first model when the configured model is blank. It applies
 a result only while the provider is still enabled and its endpoint, key and
 catalog fields match the discovery snapshot. Other settings and saved
-conversation selections are preserved. Returns `204` on success. Discovery
-failures on still-matching providers return an error while successful updates
-to other providers can still be saved. Read `GET /api/models` for the current
-list. Account catalogs refresh through the account lifecycle.
+conversation selections are preserved. Returns `204` on success. Discovery is
+transactional across listed providers: any still-matching discovery failure
+refuses the whole refresh and leaves every personal catalog unchanged. Read
+`GET /api/models` for the current list. Account catalogs refresh through the
+account lifecycle.
 
 ### `POST /api/models/discover`
 

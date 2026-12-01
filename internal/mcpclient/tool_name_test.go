@@ -8,10 +8,9 @@ import (
 	"sync/atomic"
 	"testing"
 
+	swarm "github.com/LubyRuffy/eino-swarm"
 	"github.com/LubyRuffy/eino-swarm/internal/config"
-	"github.com/cloudwego/eino/components/tool"
 	"github.com/cloudwego/eino/compose"
-	"github.com/cloudwego/eino/schema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -95,10 +94,12 @@ func TestFullSpellingAliasDispatchesDirectMCPCall(t *testing.T) {
 		t.Fatalf("advertised name = %v %v, want %s", info, err, registered)
 	}
 
-	node, err := compose.NewToolNode(t.Context(), &compose.ToolsNodeConfig{
-		Tools:       tools,
-		ToolAliases: ToolAliasConfigs(tools),
-	})
+	cfgNode := swarm.RegisteredToolsNode(tools, false)
+	if cfgNode.ToolAliases == nil || len(cfgNode.ToolAliases[registered].NameAliases) != 1 ||
+		cfgNode.ToolAliases[registered].NameAliases[0] != alias {
+		t.Fatalf("RegisteredToolsNode aliases = %#v", cfgNode.ToolAliases)
+	}
+	node, err := compose.NewToolNode(t.Context(), &cfgNode)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,23 +147,6 @@ func TestWrongHashAliasDoesNotResolve(t *testing.T) {
 	}
 }
 
-func TestToolAliasConfigsSkipConflictingCanonicalNames(t *testing.T) {
-	long := &directTool{
-		holder:    &sessionHolder{server: config.MCPServer{ID: "demo"}},
-		remote:    ToolDescriptor{Name: "get_document_metadata", OriginalName: "get_document_metadata"},
-		modelName: DirectToolName("demo", "get_document_metadata"),
-	}
-	conflictName := DirectToolAliases("demo", "get_document_metadata")[0]
-	conflict := &namedStub{name: conflictName}
-	aliases := ToolAliasConfigs([]tool.BaseTool{nil, long, conflict, &namedStub{}})
-	if _, ok := aliases[long.modelName]; ok {
-		t.Fatalf("conflicting alias was registered: %#v", aliases)
-	}
-	if ToolAliasConfigs(nil) != nil || ToolAliasConfigs([]tool.BaseTool{&namedStub{name: "plain"}}) != nil {
-		t.Fatal("empty aliases invented a config")
-	}
-}
-
 func TestProxyAliasesFollowServerEnablement(t *testing.T) {
 	server := config.MCPServer{ID: strings.Repeat("s", 24), Enabled: true}
 	list, call := ProxyNames(server.ID)
@@ -192,25 +176,6 @@ func TestProxyAliasesFollowServerEnablement(t *testing.T) {
 	}
 }
 
-func TestToolAliasConfigsIgnoresBrokenInfoAndEmptyAliases(t *testing.T) {
-	long := &directTool{
-		holder: &sessionHolder{server: config.MCPServer{ID: "demo"}},
-		remote: ToolDescriptor{
-			OriginalName: "get_document_metadata",
-			InputSchema:  map[string]any{"type": "object"},
-		},
-		modelName: DirectToolName("demo", "get_document_metadata"),
-	}
-	aliases := ToolAliasConfigs([]tool.BaseTool{
-		&errInfoTool{},
-		&aliasStub{namedStub: namedStub{name: "plain"}, aliases: []string{"", "plain"}},
-		long,
-	})
-	if len(aliases) != 1 || len(aliases[long.modelName].NameAliases) == 0 {
-		t.Fatalf("aliases = %#v", aliases)
-	}
-}
-
 func TestRememberDirectSkipsOccupiedAliasKeys(t *testing.T) {
 	m := NewManager()
 	t.Cleanup(m.Close)
@@ -233,9 +198,6 @@ func TestWireNameHelpersCoverEdgeCases(t *testing.T) {
 	if ResolveRegisteredName("", nil, "x") != "" || ResolveRegisteredName("a", nil, "") != "" {
 		t.Fatal("blank resolve invented a name")
 	}
-	if uniqueNonEmpty([]string{"", "a", "a", "b"})[0] != "a" || len(uniqueNonEmpty(nil)) != 0 {
-		t.Fatalf("uniqueNonEmpty = %v", uniqueNonEmpty([]string{"", "a", "a", "b"}))
-	}
 	var absent *directTool
 	if absent.remoteName() != "" || len(absent.NameAliases()) != 0 {
 		t.Fatal("nil direct tool invented identity")
@@ -248,31 +210,4 @@ func TestWireNameHelpersCoverEdgeCases(t *testing.T) {
 	if missing.proxyRemote() != "call_tool" || len(missing.NameAliases()) != 0 {
 		t.Fatal("nil proxy invented aliases")
 	}
-}
-
-type namedStub struct{ name string }
-
-func (t *namedStub) Info(context.Context) (*schema.ToolInfo, error) {
-	return &schema.ToolInfo{Name: t.name}, nil
-}
-
-func (t *namedStub) InvokableRun(context.Context, string, ...tool.Option) (string, error) {
-	return "", nil
-}
-
-type aliasStub struct {
-	namedStub
-	aliases []string
-}
-
-func (t *aliasStub) NameAliases() []string { return append([]string(nil), t.aliases...) }
-
-type errInfoTool struct{}
-
-func (errInfoTool) Info(context.Context) (*schema.ToolInfo, error) {
-	return nil, context.Canceled
-}
-
-func (errInfoTool) InvokableRun(context.Context, string, ...tool.Option) (string, error) {
-	return "", nil
 }

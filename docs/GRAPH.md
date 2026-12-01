@@ -194,10 +194,10 @@ row shows each supplied `read_graph` parameter and its value in the collapsed
 summary.
 
 The **Work graph** setting controls graph tools and the Work records panel.
-Local replay and semantic enrichment are available from the panel after the
-task. Historical explicit extraction turns retain their replay path.
-Switching the graph off preserves stored records and refuses pending writes.
-Older automatic recording keys are ignored.
+Local replay and semantic enrichment are the only replay modes. Empty or
+legacy model-walker modes are refused. Switching the graph off preserves
+stored records and refuses pending writes. Older automatic recording keys are
+ignored.
 
 ## Digest
 

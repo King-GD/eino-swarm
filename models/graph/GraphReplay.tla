@@ -1,5 +1,8 @@
 ----------------------------- MODULE GraphReplay -----------------------------
-(* Two independent model runs replay source turns under one extraction turn.
+(* Local extraction and semantic enrichment are the only replay modes.
+   Empty or legacy model-walker modes are out of the protocol: the product
+   refuses them instead of calling a model under an unnamed mode.
+   Two independent model runs replay source turns under one extraction turn.
    Both runs can emit the same raw tool call ID. This model fixes that raw ID
    and varies the source and body, so it can also exercise a retry in one run.
    Admission is shared by append and replace. A currently pending human ask

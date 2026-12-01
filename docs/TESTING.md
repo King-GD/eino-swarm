@@ -558,7 +558,7 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   turn. `internal/store/graph_merge_test.go` checks task-to-project copy,
   matching identities, remapped links and to-dos, same-revision and concurrent
   retries, legacy project rows and rollback after failed writes. `internal/graph/types_test.go` covers the 32/33 evidence boundary.
-- `go test -race ./internal/engine -run 'Test(OrdinaryAnswer|VoluntaryGraph|ManagerReadsTheExistingGraph|GraphSwitchOff|GraphGuidance|DelegatedWorkerReadsTheGraph|Digest|LegacyGraphReplay|GraphWritesAreRefused)'`
+- `go test -race ./internal/engine -run 'Test(OrdinaryAnswer|VoluntaryGraph|ManagerReadsTheExistingGraph|GraphSwitchOff|GraphGuidance|DelegatedWorkerReadsTheGraph|Digest|GraphSnapshotKeepsRepository|GraphWritesAreRefused|StartGraphReplayRefuses)'`
   exercises the real Registry, ADK and HTTP model boundary. It verifies that
   the manager can choose to write with the selected source receipt, the worker
   can read existing records, and the original chart
@@ -579,12 +579,13 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   `TestLocalGraphReplayResumesAfterClearWithoutLosingCommittedReceipts`
   exercises startup recovery after a clear and first commit. The store also
   checks that a different replay can still perform a new explicit clear.
-  `TestGraphReplaySameHistoryLatencyAndEvidenceCoverage` drives the legacy,
-  local and local-plus-enrichment paths with identical transcripts. It logs
-  time to the first linked snapshot, wall time, actual loopback model request
-  counts and coverage against the fixture's six subjects and three links.
-  The loopback model has a fixed 40 ms response delay. Its answers exercise
-  validation and provenance without estimating production model quality.
+  `TestGraphReplaySameHistoryLatencyAndEvidenceCoverage` drives the local and
+  local-plus-enrichment paths with identical transcripts. It logs time to the
+  first linked snapshot, wall time, actual loopback model request counts and
+  coverage against the fixture's subjects and links. The loopback model has a
+  fixed 40 ms response delay. Its answers exercise validation and provenance
+  without estimating production model quality. Empty/legacy replay modes are
+  refused (`TestStartGraphReplayRefusesEmptyOrUnknownMode`).
 - `TestGraphSemanticReplayUsesSourceOrderWithAuthorizedDecisionModel`
   drives both replay modes through a Gateway fixture with a decision model.
   It checks zero model calls for local replay, no decision request during
@@ -2371,7 +2372,9 @@ timeouts through the real API while Settings stays open, edits an unrelated
 field and verifies both saved values survive. The real HTTP regression in
 `internal/server/model_catalog_refresh_test.go` also blocks upstream discovery
 while another request saves timeouts or disables the provider, then verifies
-the final configuration.
+the final configuration. `TestCatalogRefreshRefusesPartialApplyOnDiscoveryFailure`
+probes two enabled providers where one returns a catalog and the other fails,
+and asserts neither catalog is written.
 
 The real LOCAL account browser fixture covers disabling the only personal
 provider, model refresh with zero upstream requests while it is disabled,

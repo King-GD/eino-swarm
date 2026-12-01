@@ -6,13 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"strings"
 	"sync"
 
 	"github.com/LubyRuffy/eino-swarm/internal/config"
 	"github.com/cloudwego/eino/components/tool"
-	"github.com/cloudwego/eino/compose"
 	"github.com/cloudwego/eino/schema"
 	"github.com/eino-contrib/jsonschema"
 )
@@ -146,88 +144,6 @@ func ResolveRegisteredName(registered string, aliases []string, called string) s
 		}
 	}
 	return ""
-}
-
-// NameAliases reports non-advertised MCP wire spellings that must dispatch to
-// the same mounted tool as Info.Name.
-type nameAliaser interface {
-	NameAliases() []string
-}
-
-// ToolAliasConfigs builds eino ToolAliases from mounted tools that expose
-// NameAliases. An alias that is already another tool's canonical name is
-// skipped so dispatch refuses instead of remapping onto the wrong tool.
-func ToolAliasConfigs(tools []tool.BaseTool) map[string]compose.ToolAliasConfig {
-	if len(tools) == 0 {
-		return nil
-	}
-	canonical := make(map[string]struct{}, len(tools))
-	type pending struct {
-		name    string
-		aliases []string
-	}
-	var wanted []pending
-	for _, item := range tools {
-		if item == nil {
-			continue
-		}
-		info, err := item.Info(context.Background())
-		if err != nil || info == nil || info.Name == "" {
-			continue
-		}
-		canonical[info.Name] = struct{}{}
-		aliased, ok := item.(nameAliaser)
-		if !ok {
-			continue
-		}
-		names := uniqueNonEmpty(aliased.NameAliases())
-		if len(names) == 0 {
-			continue
-		}
-		wanted = append(wanted, pending{name: info.Name, aliases: names})
-	}
-	if len(wanted) == 0 {
-		return nil
-	}
-	claimed := maps.Clone(canonical)
-	out := make(map[string]compose.ToolAliasConfig, len(wanted))
-	for _, item := range wanted {
-		kept := make([]string, 0, len(item.aliases))
-		for _, alias := range item.aliases {
-			if _, taken := claimed[alias]; taken {
-				continue
-			}
-			claimed[alias] = struct{}{}
-			kept = append(kept, alias)
-		}
-		if len(kept) == 0 {
-			continue
-		}
-		out[item.name] = compose.ToolAliasConfig{NameAliases: kept}
-	}
-	if len(out) == 0 {
-		return nil
-	}
-	return out
-}
-
-func uniqueNonEmpty(values []string) []string {
-	if len(values) == 0 {
-		return nil
-	}
-	seen := make(map[string]struct{}, len(values))
-	out := make([]string, 0, len(values))
-	for _, value := range values {
-		if value == "" {
-			continue
-		}
-		if _, ok := seen[value]; ok {
-			continue
-		}
-		seen[value] = struct{}{}
-		out = append(out, value)
-	}
-	return out
 }
 
 func toolInfo(d ToolDescriptor) (*schema.ToolInfo, error) {

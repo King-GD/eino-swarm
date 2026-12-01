@@ -15,22 +15,19 @@ var (
 // DecidePredicate uses the authorized Gateway source serving the conversation.
 // A personal provider in LOCAL mode keeps its own route.
 func (p *Pool) DecidePredicate(ctx context.Context, providerID, input, name, instructions string, rec Recorder) (float64, error) {
-	scores, err := p.decidePredicates(ctx, providerID, input, []DecisionPredicate{{Name: name, Instructions: instructions}}, true, rec)
+	if name == "" {
+		return 0, errors.New("provider: decision predicates require unique nonempty names")
+	}
+	scores, err := p.decidePredicates(ctx, providerID, input, []decisionPredicate{{Name: name, Instructions: instructions}}, rec)
 	return scores[name], err
 }
 
-type DecisionPredicate struct {
+type decisionPredicate struct {
 	Name         string
 	Instructions string
 }
 
-// DecidePredicates scores several named predicates over one shared input with
-// a single request to the conversation's authorized decision route.
-func (p *Pool) DecidePredicates(ctx context.Context, providerID, input string, predicates []DecisionPredicate, rec Recorder) (map[string]float64, error) {
-	return p.decidePredicates(ctx, providerID, input, predicates, false, rec)
-}
-
-func (p *Pool) decidePredicates(ctx context.Context, providerID, input string, predicates []DecisionPredicate, useOfficialSource bool, rec Recorder) (scores map[string]float64, err error) {
+func (p *Pool) decidePredicates(ctx context.Context, providerID, input string, predicates []decisionPredicate, rec Recorder) (scores map[string]float64, err error) {
 	questions := make([]decisionQuestion, 0, len(predicates))
 	expected := make(map[string]struct{}, len(predicates))
 	for _, predicate := range predicates {
@@ -49,10 +46,8 @@ func (p *Pool) decidePredicates(ctx context.Context, providerID, input string, p
 	}
 	defer release()
 	source := p.accountForExecution(providerID)
-	if useOfficialSource {
-		if active := p.activeAccount(); active != nil {
-			source = active
-		}
+	if active := p.activeAccount(); active != nil {
+		source = active
 	}
 	modelName := decisionModelName(source)
 	if modelName == "" {
