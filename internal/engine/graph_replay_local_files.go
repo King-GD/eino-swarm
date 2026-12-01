@@ -93,3 +93,29 @@ func fileGraphBatch(file string) graph.Batch {
 		Links: []graph.LinkInput{{From: "file", To: "directory", Rel: "in_directory"}},
 	}
 }
+
+// fileAncestorBatch continues in_directory above the immediate parent. The
+// direct pair stays in the original receipt. The chain stops before the
+// filesystem root, so two volumes are not glued together by "/" or "C:".
+func fileAncestorBatch(file string) graph.Batch {
+	parent := replayAbsolutePath(path.Dir(file))
+	if parent == "" || parent == file || len([]rune(file)) > graph.MaxEvidenceURL {
+		return graph.Batch{}
+	}
+	batch := graph.Batch{Subjects: []graph.SubjectInput{
+		{Ref: "file", Kind: "file", Attrs: map[string]any{"path": file}},
+		{Ref: "directory", Kind: "file", Attrs: map[string]any{"path": parent}},
+	}}
+	current, prev := parent, "directory"
+	for len(batch.Subjects) < 48 {
+		next := replayAbsolutePath(path.Dir(current))
+		if next == "" || next == current || len([]rune(next)) > graph.MaxEvidenceURL {
+			break
+		}
+		ref := "dir-" + strconv.Itoa(len(batch.Subjects))
+		batch.Subjects = append(batch.Subjects, graph.SubjectInput{Ref: ref, Kind: "file", Attrs: map[string]any{"path": next}})
+		batch.Links = append(batch.Links, graph.LinkInput{From: prev, To: ref, Rel: "in_directory"})
+		prev, current = ref, next
+	}
+	return batch
+}

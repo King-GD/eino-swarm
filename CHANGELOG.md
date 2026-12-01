@@ -66,6 +66,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   format-guided retry when the model returns unparseable JSON.
 - Work records keeps replay and text enrichment disabled while either request
   is pending or the conversation is running, even after switching tabs.
+- Replaying a task into the work graph keeps the picture in one connected
+  component. Files link up through parent directories, and each file or page
+  links to the task's replay anchor. Replay reuses the committed anchor after
+  an interruption and adds missing links to older direct pairs.
 - Final-answer recovery no longer treats an empty tool-free manager round as
   success: `RunConfig.FinalAnswerOnly` returns `ErrEmptyFinalAnswer`, and a
   human collection renewal cannot clear a recorded `reasoning_only_final`

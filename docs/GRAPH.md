@@ -235,11 +235,20 @@ an answer.
   filters the list to its to-dos. The panel does not edit rows. On a
   conversation, **Replay into the graph** adds new, paired file and Web tool
   results from completed source turns. File outputs provide file-to-directory
-  links when the receipt or original call identifies an absolute location.
-  Web results provide URL-to-host links for HTTP(S) addresses without userinfo
-  or a query string. The host cites the original result event and commits each
-  supported batch locally, without a model request or repeating the original
-  tools. A source receipt already applied to this task is skipped.
+  links when the receipt or original call identifies an absolute location, and
+  each directory links to its parent up to the first directory on that volume.
+  The filesystem root is not a subject, so two volumes stay apart until a
+  shared task link joins them. Web results provide URL-to-host links for
+  HTTP(S) addresses without userinfo or a query string. Each such receipt also
+  links its results to the task's replay anchor with `recorded_with`, meaning
+  the connected subjects were kept for the same task. The initial anchor is
+  the first subject by kind and name. Later runs reuse the destination of the
+  first committed task link, including after interruption. The host cites
+  the original result event and commits each supported batch locally, without
+  a model request or repeating the original tools. The direct pair keeps its
+  original receipt. Ancestors and `recorded_with` use a second receipt, so a
+  graph written before those links existed is repaired the next time replay
+  runs. A source whose connectivity receipt is already stored is skipped.
   Existing committed graph records stay available in the append path. The
   explicit clear choice deletes them, including any records local replay
   cannot reconstruct, and starts with a fresh set of source receipts. Its

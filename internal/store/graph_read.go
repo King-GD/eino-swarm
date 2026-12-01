@@ -247,3 +247,31 @@ func markGraphEvidence(tx *gorm.DB, view *GraphView) error {
 	}
 	return nil
 }
+
+// EarliestGraphSubjectID returns the first candidate anchor by kind and
+// name before a local replay has recorded its task link.
+func (s *Store) EarliestGraphSubjectID(ctx context.Context, ownerID string) (string, error) {
+	var row GraphSubject
+	err := s.db.WithContext(ctx).Select("id").Where("owner_id = ?", ownerID).
+		Order("kind, name, id").Limit(1).Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("store: read earliest graph subject: %w", err)
+	}
+	return row.ID, nil
+}
+
+// GraphSubjectID resolves one identity key to the subject that owns it. An
+// unknown key returns an empty id.
+func (s *Store) GraphSubjectID(ctx context.Context, ownerID, kind, key, value string) (string, error) {
+	var id string
+	err := s.db.WithContext(ctx).Model(&GraphSubjectKey{}).Select("subject_id").
+		Where("owner_id = ? AND kind = ? AND key_name = ? AND value = ?", ownerID, kind, key, value).
+		Limit(1).Scan(&id).Error
+	if err != nil {
+		return "", fmt.Errorf("store: read graph subject identity: %w", err)
+	}
+	return id, nil
+}
