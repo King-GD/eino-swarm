@@ -105,3 +105,30 @@ func TestAnExecutableOwnerMayStillParkItsUncollectedWorker(t *testing.T) {
 		t.Fatalf("last owner revocation bypassed collection: %v", ids)
 	}
 }
+
+// Human continuation renews only the worker-collection allowance. A recorded
+// visible-final repair must stay consumed across that same receipt scan.
+func TestVisibleFinalReceiptSurvivesHumanCollectionRenewal(t *testing.T) {
+	e := newTestEngine(t)
+	th, _ := e.CreateThread("visible final allowance", "", "")
+	turn := mustStoredTurn(t, e, th.ID, store.Turn{})
+	for _, ev := range []store.Event{
+		{ThreadID: th.ID, TurnID: turn.ID, Kind: KindModelRetry, AgentID: "manager", Text: `{"reason":"reasoning_only_final"}`},
+		{ThreadID: th.ID, TurnID: turn.ID, Kind: KindModelRetry, AgentID: "manager", Text: `{"reason":"workers_uncollected"}`},
+		{ThreadID: th.ID, TurnID: turn.ID, Kind: KindMaxIterationsContinued, AgentID: "manager"},
+	} {
+		if err := e.store.AppendEvent(&ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	receipts, err := e.managerCompletionReceipts(turn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if receipts.workerCollection {
+		t.Fatal("human continuation left worker collection consumed")
+	}
+	if !receipts.visibleFinal {
+		t.Fatal("human continuation cleared the visible-final repair receipt")
+	}
+}

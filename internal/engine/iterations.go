@@ -429,14 +429,17 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 			}
 		}
 		if finalAnswerOnly {
-			if runErr != nil {
-				return answer.reject(res), runErr
-			}
 			if strings.TrimSpace(res.Final) == "" {
 				if err := rt.rejectPendingScheduleAnswer(turn, row); err != nil {
 					return answer.reject(res), err
 				}
+				if runErr != nil {
+					return answer.reject(res), runErr
+				}
 				return answer.reject(res), errEmptyVisibleFinal
+			}
+			if runErr != nil {
+				return answer.reject(res), runErr
 			}
 		}
 		if !finalAnswerOnly && !admitted && failure != nil && failure.Code == "classification_deferred" {
