@@ -1,5 +1,6 @@
 import { CircleCheck } from "lucide-react"
 import type { ReactNode } from "react"
+import type { TurnActivity } from "./heartbeat"
 import { TurnBlockList } from "@/components/app/work-fold"
 import { formatClockTime, formatDuration, formatTurnTime } from "@/lib/utils"
 import { isArmedWaitNotice, isGoalHoldNotice } from "@/lib/transcript-notices"
@@ -11,16 +12,24 @@ export function GoalSessionTurn({
   turn,
   revealIds,
   renderBlock,
+  completedAnswer,
+  readingEarlier,
+  finding,
+  activity,
   live = false,
   showFooter = true,
 }: {
   blocks: Block[]
   turn?: TurnState
   revealIds?: Set<string>
-  renderBlock: (b: Block) => ReactNode
+  activity?: TurnActivity
+  renderBlock: (b: Block, elapsed?: ReactNode) => ReactNode
   /** Live ticker belongs on the newest running turn only. Older sessions
    *  that never got a `done` still look "running" in the store; they must
    *  not keep Planning next moves after the conversation has moved on. */
+  completedAnswer?: string
+  readingEarlier?: boolean
+  finding?: boolean
   live?: boolean
   showFooter?: boolean
 }) {
@@ -35,6 +44,11 @@ export function GoalSessionTurn({
         revealIds={revealIds}
         renderBlock={renderBlock}
         running={live}
+        activity={activity}
+        completedAnswer={completedAnswer}
+        elapsedMs={turn?.endedAt && turn.startedAt ? Date.parse(turn.endedAt) - Date.parse(turn.startedAt) : undefined}
+        readingEarlier={readingEarlier}
+        finding={finding}
       />
       {showFooter ? <TurnFooter turn={turn} /> : null}
     </div>
@@ -95,9 +109,9 @@ export function TurnFooter({ turn, inline = false }: { turn?: TurnState; inline?
       {turn.status === "done" ? (
         <span className="wb-finished"><CircleCheck aria-hidden="true" size={14} />{t("status.done")}</span>
       ) : null}
-      {Number.isFinite(ms) && ms >= 0 ? (
+      {turn.status !== "done" && Number.isFinite(ms) && ms >= 0 ? (
         <span>
-          {turn.status === "done" ? t("transcript.workedFor") : t("transcript.stoppedAfter")} {formatDuration(ms)}
+          {t("transcript.stoppedAfter")} {formatDuration(ms)}
         </span>
       ) : null}
       <time dateTime={turn.endedAt} title={formatTurnTime(turn.endedAt)} className="ml-auto tabular-nums">{inline ? formatClockTime(turn.endedAt) : formatTurnTime(turn.endedAt)}</time>

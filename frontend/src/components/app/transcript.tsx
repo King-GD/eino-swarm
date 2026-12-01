@@ -34,6 +34,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { ToolResultBody } from "@/components/app/tool-result"
 import { ToolRow } from "@/components/app/tool-row"
 import { Reasoning } from "@/components/app/transcript-reasoning"
+import { Heartbeat } from "./heartbeat"
 import { MarqueeText } from "@/components/app/marquee"
 import {
   GoalSessionTurn,
@@ -136,6 +137,8 @@ export function Transcript({
     [state.turns],
   )
   const liveAt = liveTurn ? groups.map((group) => group.turnId).lastIndexOf(liveTurn) : -1
+  const pulseReceivedAt = useMemo(() => Date.now(), [state.pulse])
+  const activity = state.running ? { pulse: state.pulse, workers: liveWorkers(state), receivedAt: pulseReceivedAt } : undefined
   const beginEdit = useCallback((seq: number) => setEditingSeq(seq), [])
   const cancelEdit = useCallback(() => setEditingSeq(null), [])
   const revealIds = useMemo(
@@ -273,11 +276,16 @@ export function Transcript({
                 blocks={turnBlocks}
                 turn={turn}
                 live={live}
+                activity={live ? activity : undefined}
+                completedAnswer={finishedTurn ? clockAnswerId : undefined}
+                readingEarlier={!pinned}
+                finding={Boolean(findQuery.trim())}
                 showFooter={showFooter && !finishedTurn}
-                renderBlock={(b) => (
+                renderBlock={(b, elapsed) => (
                   <BlockView
                     key={b.id}
                     block={b}
+                    elapsed={elapsed}
                     collapseProcess={collapseProcess}
                     threadId={threadId}
                     reveal={revealIds.has(b.id)}
@@ -298,7 +306,7 @@ export function Transcript({
               />
             )
           })}
-          <Heartbeat pulse={state.pulse} running={state.running} workers={liveWorkers(state)} />
+          {liveAt < 0 && activity && <Heartbeat {...activity} />}
           <QueuedSteers
             blocks={queued}
             threadId={threadId}
@@ -333,6 +341,7 @@ const BlockView = memo(function TranscriptBlockView({
   revealIds,
   showClock,
   finishedTurn,
+  elapsed,
   onReadAnswer,
   collapseProcess,
   onSelectAgent,
@@ -349,6 +358,7 @@ const BlockView = memo(function TranscriptBlockView({
   revealIds?: Set<string>
   showClock?: boolean
   finishedTurn?: TurnState
+  elapsed?: ReactNode
   onReadAnswer: () => void
   collapseProcess?: boolean
   onSelectAgent: (id: string) => void
@@ -395,7 +405,7 @@ const BlockView = memo(function TranscriptBlockView({
       )
 
     case "reasoning":
-      return <Reasoning block={block} reveal={reveal} defaultCollapsed={collapseProcess} />
+      return <Reasoning elapsed={elapsed} block={block} reveal={reveal} defaultCollapsed={collapseProcess} />
 
     case "answer":
       return <Answer block={block} showClock={showClock} finishedTurn={finishedTurn} onReadAnswer={onReadAnswer} />
@@ -406,7 +416,7 @@ const BlockView = memo(function TranscriptBlockView({
     case "tool":
       if (block.tool?.name === "generate_image") {
         const isImageError = block.tool.result?.includes('"ok":false')
-        return isImageError ? <ToolRow block={block} reveal={reveal} defaultCollapsed={collapseProcess} /> : null
+        return isImageError ? <ToolRow elapsed={elapsed} block={block} reveal={reveal} defaultCollapsed={collapseProcess} /> : null
       }
       // A spawn shows up twice — once as the call, once as the sub-agent row
       // that follows it. The row is the better of the two, so the call is
@@ -419,9 +429,9 @@ const BlockView = memo(function TranscriptBlockView({
       // it shows the sub-agents it is waiting on and what each is doing right
       // now rather than a bare "running…".
       if (block.tool?.name === "wait_agents" && (block.tool.pending || collapseProcess)) {
-        return <WaitProgress block={block} onSelect={onSelectAgent} reveal={reveal} />
+        return <WaitProgress elapsed={elapsed} block={block} onSelect={onSelectAgent} reveal={reveal} />
       }
-      return <ToolRow block={block} reveal={reveal} defaultCollapsed={collapseProcess} />
+      return <ToolRow elapsed={elapsed} block={block} reveal={reveal} defaultCollapsed={collapseProcess} />
 
     case "question":
       return block.question ? <AskCardView card={block.question} /> : null
@@ -579,6 +589,7 @@ function Answer({ block, showClock, finishedTurn, onReadAnswer }: {
 }
 
 export function WaitProgress({
+  elapsed,
   block,
   agents,
   pulse,
@@ -586,6 +597,7 @@ export function WaitProgress({
   onSelect,
 }: {
   block: Block
+  elapsed?: ReactNode
   agents?: Record<string, AgentState>
   reveal?: boolean
   pulse?: Pulse
@@ -625,6 +637,7 @@ export function WaitProgress({
         {pending && watched.length > 0 ? (
           <span className="wb-wait-count">{t("transcript.waitCompleted", { done: completed, total: ids.length })}</span>
         ) : null}
+        {elapsed}
         <ChevronRight aria-hidden className="wb-wait-chevron size-3.5 shrink-0" />
       </button>
       {pending ? <div className="wb-wait-rows" hidden={!expanded}>
@@ -719,57 +732,6 @@ function SpawnRow({
         className="text-(length:--chrome-font-size) text-muted-foreground"
       />
     </button>
-  )
-}
-
-/** The bottom-of-transcript pulse: proof the run is alive, and how long it has
- *  been going, for the stretches where nothing streams. The clock is anchored
- *  to each pulse and interpolated locally in between, so it ticks every second
- *  without drifting away from what the server said. */
-export function Heartbeat({
-  pulse,
-  running,
-  workers,
-}: {
-  pulse?: Pulse
-  running: boolean
-  /** Counted from the agent rows rather than from the pulse: a count that is a
-   *  pulse old would claim work is still running next to a row that says it
-   *  finished. */
-  workers: number
-}) {
-  const t = useT()
-  const [drift, setDrift] = useState(0)
-  useEffect(() => {
-    if (!running || !pulse) return
-    setDrift(0)
-    const anchored = Date.now()
-    const id = window.setInterval(() => setDrift(Date.now() - anchored), 1000)
-    return () => window.clearInterval(id)
-  }, [pulse?.at, running])
-
-  if (!running) return null
-  const label = !pulse
-    ? t("transcript.workingEllipsis")
-    : workers > 0
-      ? t("transcript.workingAgents", {
-          duration: formatDuration(pulse.elapsedMs + drift),
-          n: workers,
-          s: workers === 1 ? "" : "s",
-        })
-      : t("transcript.workingFor", {
-          duration: formatDuration(pulse.elapsedMs + drift),
-        })
-  return (
-    <p
-      data-testid="heartbeat"
-      data-generic={!pulse || undefined}
-      data-find-ignore=""
-      className="wb-heartbeat mt-2 flex items-center gap-2 px-2 text-xs text-muted-foreground"
-    >
-      <Loader2 className="size-3 shrink-0 animate-spin" />
-      <MarqueeText active className="text-(length:--chrome-font-size)" text={label} />
-    </p>
   )
 }
 

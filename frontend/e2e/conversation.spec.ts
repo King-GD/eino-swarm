@@ -10,7 +10,7 @@ test.afterEach(async ({ request }) => {
 test("shows response activity as soon as a turn starts", async ({ page }) => {
   await freshConversation(page)
   await send(page, "Look at this from two angles and merge the findings")
-  const response = page.getByTestId("transcript").getByTestId("heartbeat")
+  const response = page.getByTestId("heartbeat").or(liveWorkFold(page)).or(page.getByTestId("planning-tail")).last()
   await expect(response).toBeVisible()
   await expect(response.locator(".animate-spin")).toBeVisible()
   const transcriptColumn = page.getByTestId("transcript").locator(":scope > .content-column")
@@ -103,7 +103,8 @@ test("runs a swarm turn end to end and keeps it after a reload", async ({ page }
   await expect(chart.locator("svg")).toBeVisible()
   await chart.locator(".recharts-bar-rectangle").first().hover()
   await expect(chart.locator(".recharts-tooltip-wrapper .chart-tooltip-glass")).toBeVisible()
-  await expect(transcript.getByText(/Worked for/)).toBeVisible()
+  await expect(transcript.getByTestId("turn-process")).toContainText("Took")
+  await expect(answerMeta).not.toContainText("Worked for")
   const indexed = answer.locator(".wb-answer-files")
   await expect(indexed.getByRole("button")).toHaveCount(2)
   const fileLink = indexed.getByRole("button", { name: "Preview notes/researcher.md" })
@@ -177,14 +178,10 @@ test("runs a swarm turn end to end and keeps it after a reload", async ({ page }
   // one user turn is not a conversation you jump around in
   await expect(page.getByTestId("turn-nav")).toBeHidden()
 
-  // exactly one thought per thought: the streamed text and the stored record
-  // must fold into a compact row the reader can open. Answers split groups,
-  // so a finished turn can have several folds.
-  const folds = transcript.getByTestId("work-fold")
-  await expect(folds.first()).toBeVisible()
-  await folds.first().click()
-  const thoughts = await transcript.getByText("Thought", { exact: true }).count()
-  expect(thoughts).toBeGreaterThan(0)
+  const process = transcript.getByTestId("turn-process")
+  if (await process.getAttribute("aria-expanded") === "false") await process.click()
+  await expect(transcript.getByTestId("work-fold")).toHaveCount(0)
+  await expect(transcript.getByTestId("thought-toggle").first()).toBeVisible()
 
   // Worker notes are intermediate files, not automatically promoted to results.
   const files = await openFiles(page)
@@ -327,7 +324,7 @@ test("carries context across turns", async ({ page }) => {
     transcript.getByText("Second task: tighten that outline", { exact: true }),
   ).toBeVisible()
   // one footer per turn, not one for the conversation
-  await expect(transcript.getByText(/Worked for/)).toHaveCount(2)
+  await expect(transcript.getByTestId("turn-boundary")).toHaveCount(2)
 
   // two user turns is the point the left rail appears: hover lists them,
   // click jumps to the earlier one instead of making the user scroll it.

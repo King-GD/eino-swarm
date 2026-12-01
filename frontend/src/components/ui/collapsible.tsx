@@ -26,7 +26,7 @@ export function Disclosure({
 }) {
   return (
     <div className={cn("group min-w-0", className)}>
-      <button
+      {summary != null && <button
         type="button"
         data-testid={testId}
         onClick={() => onOpenChange(!open)}
@@ -41,8 +41,8 @@ export function Disclosure({
         )}
       >
         {summary}
-      </button>
-      {open && children ? <div className="mt-1 min-w-0 pl-2">{children}</div> : null}
+      </button>}
+      {open && children ? <div className={cn("min-w-0", summary != null && "mt-1 pl-2")}>{children}</div> : null}
     </div>
   )
 }

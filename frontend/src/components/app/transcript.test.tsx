@@ -1,7 +1,8 @@
 import { act, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { Heartbeat, StatusDot, Transcript, WaitProgress, waitAgentIds } from "./transcript"
+import { Heartbeat } from "./heartbeat"
+import { StatusDot, Transcript, WaitProgress, waitAgentIds } from "./transcript"
 import type { AgentState, Block, Pulse, TranscriptState } from "@/lib/transcript"
 import { emptyTranscript } from "@/lib/transcript"
 import { QUOTE_SELECTION_EVENT } from "@/lib/selection"
@@ -153,7 +154,7 @@ describe("Heartbeat", () => {
   // The user's complaint that started this: a swarm that streams nothing looks
   // dead. The pulse is the proof it is not.
   it("says how long the run has been going and how many agents are on it", () => {
-    render(<Heartbeat pulse={pulse()} running workers={2} />)
+    render(<Heartbeat pulse={pulse()} receivedAt={Date.now()} workers={2} />)
     expect(screen.getByText(/Working for 1m 5s/)).toBeInTheDocument()
     expect(screen.getByText(/2 sub-agents running/)).toBeInTheDocument()
   })
@@ -162,7 +163,7 @@ describe("Heartbeat", () => {
   // is the thing being fixed, so the clock ticks locally between pulses.
   it("keeps ticking between pulses", () => {
     vi.useFakeTimers()
-    render(<Heartbeat pulse={pulse({ elapsedMs: 5000 })} running workers={0} />)
+    render(<Heartbeat pulse={pulse({ elapsedMs: 5000 })} receivedAt={Date.now()} workers={0} />)
     expect(screen.getByText(/Working for 5s/)).toBeInTheDocument()
     act(() => void vi.advanceTimersByTime(3000))
     expect(screen.getByText(/Working for 8s/)).toBeInTheDocument()
@@ -171,27 +172,25 @@ describe("Heartbeat", () => {
   // The manager alone in one long model call has no sub-agents to count, and
   // that is exactly when the line matters most.
   it("drops the agent count when the manager is working alone", () => {
-    render(<Heartbeat pulse={pulse()} running workers={0} />)
+    render(<Heartbeat pulse={pulse()} receivedAt={Date.now()} workers={0} />)
     expect(screen.queryByText(/sub-agent/)).not.toBeInTheDocument()
-  })
-
-  it("shows nothing once the turn is over", () => {
-    const { container } = render(<Heartbeat pulse={pulse()} running={false} workers={2} />)
-    expect(container).toBeEmptyDOMElement()
   })
 
   // A local model can take seconds to load before the first server pulse.
   // The submitted turn must look alive in the response area immediately.
   it("spins while running before the first pulse arrives", () => {
-    render(<Heartbeat running workers={0} />)
+    render(<Heartbeat receivedAt={Date.now()} workers={0} />)
     expect(screen.getByTestId("heartbeat")).toBeVisible()
     expect(screen.getByText("working…")).toBeInTheDocument()
     expect(screen.getByTestId("heartbeat").querySelector(".animate-spin")).not.toBeNull()
   })
-
-  it("does not show a pending spinner for an idle turn", () => {
-    const { container } = render(<Heartbeat running={false} workers={0} />)
-    expect(container).toBeEmptyDOMElement()
+  it.each([true, false])("removes the running indicator on completion (with pulse=%s)", (hasPulse) => {
+    const live = { ...emptyTranscript(), running: true, pulse: hasPulse ? pulse() : undefined }
+    const view = render(<Transcript state={live} loaded onSelectAgent={() => {}} />)
+    expect(screen.getByTestId("heartbeat")).toBeVisible()
+    view.rerender(<Transcript state={{ ...live, running: false }} loaded onSelectAgent={() => {}} />)
+    expect(screen.queryByTestId("heartbeat")).toBeNull()
+    expect(screen.queryByTestId("live-elapsed")).toBeNull()
   })
 })
 
@@ -244,7 +243,7 @@ describe("queued steering", () => {
         onSelectAgent={() => {}}
       />,
     )
-    const heartbeat = screen.getByTestId("heartbeat")
+    const heartbeat = screen.getByTestId("live-elapsed")
     const queued = screen.getByTestId("queued-steers")
     expect(queued).toHaveTextContent("focus on the second part")
     expect(heartbeat.compareDocumentPosition(queued) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)

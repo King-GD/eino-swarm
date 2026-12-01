@@ -5,7 +5,7 @@ import {
   Loader2,
   Terminal,
 } from "lucide-react"
-import { useMemo, useState } from "react"
+import { useMemo, useState, type ReactNode } from "react"
 
 import { EditCountMarks } from "@/components/app/edit-diff"
 import { MarqueeText } from "@/components/app/marquee"
@@ -19,9 +19,10 @@ import type { Block } from "@/lib/transcript"
 import { useT } from "@/lib/use-t"
 import { cn, formatClockTime } from "@/lib/utils"
 
-export function ToolRow({ block, reveal, defaultCollapsed = false }: {
+export function ToolRow({ block, reveal, elapsed, defaultCollapsed = false }: {
   block: Block
   reveal?: boolean
+  elapsed?: ReactNode
   defaultCollapsed?: boolean
 }) {
   const t = useT()
@@ -93,6 +94,7 @@ export function ToolRow({ block, reveal, defaultCollapsed = false }: {
           {view.diff ? (
             <EditCountMarks added={view.diff.added} removed={view.diff.removed} />
           ) : null}
+          {elapsed}
           <span className="ml-auto flex shrink-0 items-center gap-1.5">
             {/* Hidden unless the palette reads the log as timestamped
                 lines (--tool-time-display). */}

@@ -1,6 +1,7 @@
 import { ChevronRight, Loader2 } from "lucide-react"
-import { useMemo, useState, type ReactNode } from "react"
+import { Fragment, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 
+import { Heartbeat, type TurnActivity } from "./heartbeat"
 import { SwapLine } from "@/components/app/swap-line"
 import { Button } from "@/components/ui/button"
 import { Disclosure } from "@/components/ui/collapsible"
@@ -30,10 +31,16 @@ export function TurnBlockList({
   renderBlock,
   mode,
   running = false,
+  activity, completedAnswer, elapsedMs, readingEarlier, finding,
 }: {
   blocks: Block[]
   revealIds?: Set<string>
-  renderBlock: (b: Block) => ReactNode
+  activity?: TurnActivity
+  renderBlock: (b: Block, elapsed?: ReactNode) => ReactNode
+  completedAnswer?: string
+  elapsedMs?: number
+  readingEarlier?: boolean
+  finding?: boolean
   mode?: TranscriptModePref
   running?: boolean
 }) {
@@ -42,41 +49,86 @@ export function TurnBlockList({
   const items = useMemo(() => foldTurnItems(blocks, view), [blocks, view])
   const liveAt = liveWorkIndex(items, running)
   const planningTail = planningTailAfterAnswer(items, running)
+  const liveItem = items[liveAt]
+  const singleLive = liveItem?.type === "work" && liveItem.blocks.length === 1 ? liveItem.blocks[0] : undefined
+  // A finished single row can still be the latest item during a quiet gap.
+  // Keep its own finished state and use the standalone running indicator then.
+  const activityInWork = liveAt >= 0 && (!singleLive || singleLive.streaming ||
+    (singleLive.tool?.pending && singleLive.tool.name !== "generate_image") || singleLive.kind === "spawn")
+  const elapsed = activity && <Heartbeat {...activity} inline />
+  const t = useT()
+  const root = useRef<HTMLDivElement>(null)
+  const wasRunning = useRef(running)
+  const [open, setOpen] = useState<boolean | null>(null)
+  const end = view === "user" && completedAnswer
+    ? items.findIndex(item => item.type === "block" && item.block.id === completedAnswer)
+    : -1
+  const isProcess = (item: typeof items[number]) => item.type === "work" || item.block.kind === "answer"
+  const first = end > 0 ? items.findIndex(isProcess) : -1
+  // Keep the live group in the DOM for the layout effect to sample the reader’s open rows.
+  const completing = wasRunning.current && !running
+  const expanded = (open ?? completing) || Boolean(finding)
+  useLayoutEffect(() => {
+    if (wasRunning.current && !running) {
+      setOpen(Boolean(readingEarlier || root.current?.querySelector('[aria-expanded="true"]:not([data-testid="turn-process"])')))
+    }
+    wasRunning.current = running
+    if (running) setOpen(null)
+  }, [running, readingEarlier])
+  const seconds = elapsedMs !== undefined && Number.isFinite(elapsedMs) && elapsedMs >= 0
+    ? Math.round(elapsedMs / 1000) : undefined
+  let label = t("transcript.processDetails")
+  if (seconds !== undefined) {
+    label = seconds < 60
+      ? t("transcript.processSeconds", { n: String(seconds) })
+      : t("transcript.processMinutesSeconds", { m: String(Math.floor(seconds / 60)), s: String(seconds % 60) })
+  }
+  const renderItem = (item: typeof items[number], i: number, inline: boolean) => {
+    if (item.type === "block") {
+      const { block } = item
+      const message = block.kind === "user" || block.kind === "answer"
+      return <div key={block.id} data-history-message={message ? block.id : undefined}>{renderBlock(block)}</div>
+    }
+    const single = item.blocks.length === 1 ? item.blocks[0] : undefined
+    // Pending registry calls have no own row; keep their activity ticker.
+    if (
+      single &&
+      (single.kind === "reasoning" ||
+        (single.kind === "tool" &&
+          single.tool?.name !== "spawn_agent" &&
+          single.tool?.name !== "close_agent"))
+    ) {
+      return <div key={single.id} data-testid="single-work" data-slot="single-work" className="relative pl-[var(--work-rail-pad,0px)] before:absolute before:inset-y-1 before:left-px before:border-l-[length:var(--work-rail,0px)] before:border-dashed before:border-border">{renderBlock(single, i === liveAt && activityInWork ? elapsed : undefined)}</div>
+    }
+    return (
+      <WorkFold
+        key={item.blocks[0]?.id ?? "work"}
+        blocks={item.blocks}
+        reveal={item.blocks.some((b) => revealIds.has(b.id))}
+        inline={inline}
+        elapsed={i === liveAt ? elapsed : undefined}
+        running={i === liveAt}
+        renderBlock={renderBlock}
+      />
+    )
+  }
   return (
-    <>
+    <div ref={root} className="contents">
       {items.map((item, i) => {
-        if (item.type === "block") {
-          const { block } = item
-          const message = block.kind === "user" || block.kind === "answer"
-          return <div key={block.id} data-history-message={message ? block.id : undefined}>{renderBlock(block)}</div>
-        }
-        const single = item.blocks.length === 1 ? item.blocks[0] : undefined
-        // Pending registry calls have no own row; keep their activity ticker.
-        if (
-          single &&
-          (single.kind === "reasoning" ||
-            (single.kind === "tool" &&
-              single.tool?.name !== "spawn_agent" &&
-              single.tool?.name !== "close_agent"))
-        ) {
-          return <div key={single.id} data-testid="single-work" data-slot="single-work" className="relative pl-[var(--work-rail-pad,0px)] before:absolute before:inset-y-1 before:left-px before:border-l-[length:var(--work-rail,0px)] before:border-dashed before:border-border">{renderBlock(single)}</div>
-        }
-        return (
-          <WorkFold
-            key={item.blocks[0]?.id ?? "work"}
-            blocks={item.blocks}
-            reveal={item.blocks.some((b) => revealIds.has(b.id))}
-            running={i === liveAt}
-            renderBlock={renderBlock}
-          />
-        )
+        const fold = i < end && isProcess(item)
+        return <Fragment key={item.type === "block" ? item.block.id : item.blocks[0].id}>
+          {fold && i === first && <Disclosure open={expanded} onOpenChange={setOpen} testId="turn-process"
+            summary={<><ChevronRight aria-hidden className={cn("size-3.5", expanded && "rotate-90")} />{label}</>} />}
+          {(!fold || expanded) && renderItem(item, i, fold && !completing)}
+        </Fragment>
       })}
-      {planningTail ? <PlanningTail /> : null}
-    </>
+      {planningTail && <PlanningTail elapsed={elapsed} />}
+      {activity && !planningTail && !activityInWork && <Heartbeat {...activity} />}
+    </div>
   )
 }
 
-function PlanningTail() {
+function PlanningTail({ elapsed }: { elapsed?: ReactNode }) {
   const t = useT()
   return (
     <div
@@ -86,6 +138,7 @@ function PlanningTail() {
     >
       <Loader2 aria-hidden className="size-3.5 shrink-0 animate-spin" />
       <SwapLine itemKey="planning:tail" text={t("transcript.planningMoves")} active />
+      {elapsed}
     </div>
   )
 }
@@ -93,11 +146,15 @@ function PlanningTail() {
 export function WorkFold({
   blocks,
   reveal,
+  inline = false,
+  elapsed,
   running = false,
   renderBlock,
 }: {
   blocks: Block[]
   reveal?: boolean
+  inline?: boolean
+  elapsed?: ReactNode
   running?: boolean
   renderBlock: (b: Block) => ReactNode
 }) {
@@ -112,7 +169,7 @@ export function WorkFold({
   const frame = frames[0]
   const live = Boolean(frame)
   const [choice, setChoice] = useState<boolean | null>(null)
-  const expanded = (choice ?? false) || Boolean(reveal)
+  const expanded = inline || (choice ?? false) || Boolean(reveal)
   const tickerText = frame ? formatWorkTicker(frame, t) : ""
   const { detail, retry } = useHistoryWork(threadId, ranges, expanded)
   const rows = ranges.length === 0 ? blocks : [
@@ -125,9 +182,9 @@ export function WorkFold({
       open={expanded}
       onOpenChange={setChoice}
       failed={stats.failed}
-      className="wb-thread-work"
+      className={inline ? undefined : cn("wb-thread-work", live && "wb-live-work")}
       testId="work-fold"
-      summary={
+      summary={inline ? null :
         <>
           {live ? (
             <Loader2
@@ -155,6 +212,7 @@ export function WorkFold({
               {foldLabel(stats, t)}
             </span>
           )}
+          {live && elapsed}
           {live ? (
             <ChevronRight
               aria-hidden

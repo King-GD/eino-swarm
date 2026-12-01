@@ -496,10 +496,14 @@ export const en = {
   "transcript.firstByteTimeoutHint":
     "If the model needs longer to respond, increase the first-byte timeout in Settings → Models for the affected provider, then retry.",
   "transcript.firstByteTimeoutSettings": "Configure first-byte timeout",
+  "transcript.durationSeconds": "{n}s",
+  "transcript.durationMinutesSeconds": "{m}m {s}s",
   "transcript.workingFor": "Working for {duration}",
   "transcript.workingAgents":
     "Working for {duration} · {n} sub-agent{s} running",
-  "transcript.workedFor": "Worked for",
+  "transcript.processSeconds": "Took {n}s",
+  "transcript.processDetails": "Execution details",
+  "transcript.processMinutesSeconds": "Took {m}m {s}s",
   "transcript.stoppedAfter": "Stopped after",
   "transcript.copy": "Copy",
   "transcript.copied": "Copied",

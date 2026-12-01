@@ -146,7 +146,7 @@ for (const mode of ["user", "developer"] as const) {
 
       // Click the latest local fold after paging, when Playwright scrolling
       // it into view cannot consume the scroll gestures under test.
-      const local = transcript.getByTestId("work-fold").filter({ hasText: "Thought · 1 tool" })
+      const local = transcript.getByTestId("turn-process")
       if (mode === "user") {
         await local.click()
         await expect(transcript.getByTestId("thought-toggle")).toBeVisible()
