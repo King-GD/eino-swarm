@@ -47,6 +47,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Final-answer recovery no longer treats an empty tool-free manager round as
+  success: `RunConfig.FinalAnswerOnly` returns `ErrEmptyFinalAnswer`, and a
+  human collection renewal cannot clear a recorded `reasoning_only_final`
+  receipt.
 - Settings can manually disable the last personal LOCAL provider after a
   third-party Gateway login. Account catalog rows keep the switch usable, an
   all-off personal list stays off across save/load, and catalog refresh no

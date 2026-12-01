@@ -148,6 +148,13 @@ carry `RecoveryInput`; opaque/cyclic values can make the snapshot unavailable.
 These input fields are excluded from JSON and YAML and must not be logged.
 This library option does not automatically retry or grant a new resource budget.
 
+`RunConfig.FinalAnswerOnly` runs one manager model round without executing
+tools: lifecycle and host tools are cleared, the request forbids tool choice,
+and `MaxIterations` is forced to 1 even when the host still passes its usual
+budget. When that round ends without visible assistant text, `RunWith` returns
+`ErrEmptyFinalAnswer` instead of a successful empty `Final`. Use it only when
+settled receipts in `Messages` are enough for a visible answer.
+
 A host choosing to continue from `RecoveryInput` must use the same Registry,
 preserve all messages and their order, and pass `Instruction: ""` for that next
 RunWith: the complete snapshot already contains the system instructions.

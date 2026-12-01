@@ -1666,6 +1666,9 @@ live、保存回答和下次模型输入中缺席；纠正后真实 `wait_agents
 `internal/engine/worker_completion_budget_test.go` 验证原 turn 的持久化纠正额度及存储失败边界。
 首次 `model_retry` reason 为 `workers_uncollected`，携带 `worker_ids`；再次
 提前 final 进入带原因的收取暂停，保持同一 running turn 和 worker 请求。
+同文件与 `final_answer_only_test.go` 还覆盖 `reasoning_only_final`：人类续额
+不清除该收据，且 `FinalAnswerOnly` 在库层对空正文返回 `ErrEmptyFinalAnswer`、
+不执行 manager 工具。
 `worker_completion_wake_test.go` 与 `settlement_wait_test.go` 覆盖绑定所有运行
 generation 完成后每 turn 至多一次自动唤醒，仍须真实 wait 收取；自动回执不
 重置纠正额度，历史 finished 未收取与普通 cap 保持人工暂停，Stop／拒绝和
