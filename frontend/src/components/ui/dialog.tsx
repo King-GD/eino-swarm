@@ -2,7 +2,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog"
 import { X } from "lucide-react"
 import * as React from "react"
 
-import { useSurface } from "@/components/ui/surface"
+import { useSurface } from "./surface"
 import { cn } from "@/lib/cn"
 
 const Dialog = DialogPrimitive.Root
