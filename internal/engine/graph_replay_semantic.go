@@ -32,6 +32,12 @@ Kinds and identity attributes:
 
 const graphSemanticRetry = " Re-extract the main claim from this one excerpt. Its previous proposal was refused. Make the object of the claim a distinct entity or condition, with its own identifier. Retain the original qualifications in detail."
 
+const graphSemanticJSONRetry = `
+The previous response could not be parsed. Re-extract from the supplied excerpt and return exactly one complete JSON object using the schema above.
+Use the supplied seq as an integer. Escape quotes, backslashes, and newlines inside strings. Omit Markdown fences and commentary.
+If the excerpt supports no proposal, return {"proposals":[]}.
+`
+
 const KindGraphEnrichmentRetry = "graph_enrichment_retry"
 
 var errGraphEnrichmentMalformedJSON = fmt.Errorf("%w: enrichment returned malformed JSON", graph.ErrInvalid)
@@ -124,6 +130,11 @@ func (e *Engine) enrichGraphGroup(ctx context.Context, turn *store.Turn, chat mo
 		return 0, ErrGraphDisabled
 	}
 	batches, err := generateGraphBatches(ctx, chat, sources, tokens, "")
+	retryJSON := len(sources) == 1 && errors.Is(err, errGraphEnrichmentMalformedJSON) && ctx.Err() == nil
+	if retryJSON {
+		e.recordGraphEnrichmentRetry(turn, sources, "retry_source", "malformed_json", tokens)
+		batches, err = generateGraphBatches(ctx, chat, sources, tokens, graphSemanticJSONRetry)
+	}
 	if cause := context.Cause(ctx); cause != nil {
 		return 0, cause
 	}
@@ -146,7 +157,7 @@ func (e *Engine) enrichGraphGroup(ctx context.Context, turn *store.Turn, chat mo
 			}
 			return left + right, errors.Join(leftErr, rightErr)
 		}
-		if errors.Is(err, swarm.ErrOutputBudget) && tokens == graphSemanticTokens {
+		if !retryJSON && errors.Is(err, swarm.ErrOutputBudget) && tokens == graphSemanticTokens {
 			e.recordGraphEnrichmentRetry(turn, sources, "raise_output_budget", reason, 2*graphSemanticTokens)
 			return e.enrichGraphGroup(ctx, turn, chat, sources, 2*graphSemanticTokens)
 		}

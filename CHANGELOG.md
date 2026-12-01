@@ -47,6 +47,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Work records text enrichment gives an individual answer excerpt one
+  format-guided retry when the model returns unparseable JSON.
 - Final-answer recovery no longer treats an empty tool-free manager round as
   success: `RunConfig.FinalAnswerOnly` returns `ErrEmptyFinalAnswer`, and a
   human collection renewal cannot clear a recorded `reasoning_only_final`

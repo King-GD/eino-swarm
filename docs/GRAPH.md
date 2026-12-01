@@ -251,9 +251,12 @@ an answer.
   output budget and a 45-second deadline per request. It returns a JSON
   object containing source-specific fact and open-action proposals.
   Generation has no tools. A malformed, truncated, or timed-out response can
-  split a batch. An exhausted single excerpt can retry with twice the
-  output budget. A proposal refused by graph validation can retry once
-  for that excerpt. Earlier commits remain visible if a later excerpt fails.
+  split a batch. A single excerpt with unparseable JSON gets one
+  format-guided retry with the same budget. If that attempt also fails,
+  the generation failure is reported for that excerpt. A single excerpt
+  that first exhausts its output budget can retry with twice the budget.
+  A proposal refused by graph validation can retry once for that excerpt.
+  Earlier commits remain visible if a later excerpt fails.
   The host binds added subjects and links to the original answer events
   from the request. Proposed subjects stay leads and suggested to-dos stay
   open. Running enrichment again offers completed answer excerpts that

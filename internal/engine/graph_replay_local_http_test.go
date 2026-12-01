@@ -317,20 +317,27 @@ func TestGraphSemanticReplayResubmitsOnlyAnswersWithoutAWriteReceipt(t *testing.
 
 func TestGraphSemanticReplayValidatesTheModelResponseBeforeWriting(t *testing.T) {
 	for _, tc := range []struct {
-		name, content, failure string
+		name, content, failure, finishReason string
+		retry                                bool
 	}{
-		{"malformed", `{"proposals":[`, "enrichment returned malformed JSON"},
-		{"missing array", `{}`, "requires a proposals array"},
-		{"duplicate source", `{"proposals":[{"source":%[1]d,"todos":["Follow up"]},{"source":%[1]d}]}`, "duplicate source"},
-		{"fenced JSON", "```json\n{\"proposals\":[{\"source\":%d,\"todos\":[\"Follow up\"]}]}\n```", ""},
-		{"unexpected tool call", "", "requires JSON text"},
+		{"malformed twice", `{"proposals":[`, "enrichment returned malformed JSON", "stop", true},
+		{"foreign citation on retry", `{"proposals":[{"source":99999,"todos":["Unsupported action"]}]}`, "outside this request", "stop", true},
+		{"output limit on retry", `{"proposals":[]}`, swarm.ErrOutputBudget.Error(), "length", true},
+		{"missing array", `{}`, "requires a proposals array", "stop", false},
+		{"duplicate source", `{"proposals":[{"source":%[1]d,"todos":["Follow up"]},{"source":%[1]d}]}`, "duplicate source", "stop", false},
+		{"fenced JSON", "```json\n{\"proposals\":[{\"source\":%d,\"todos\":[\"Follow up\"]}]}\n```", "", "stop", false},
+		{"unexpected tool call", "", "requires JSON text", "stop", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			e, requests := newGraphReplayHTTPEngine(t, func(w http.ResponseWriter, _ int, req scheduleCompletionRequest) {
+			e, requests := newGraphReplayHTTPEngine(t, func(w http.ResponseWriter, step int, req scheduleCompletionRequest) {
 				var sources []graphSemanticSource
 				if json.Unmarshal([]byte(req.Messages[1].Content), &sources) != nil || len(sources) != 1 {
 					t.Error("expected a single excerpt")
 					http.Error(w, "invalid request", http.StatusBadRequest)
+					return
+				}
+				if tc.retry && step == 1 {
+					writeContextFlowReply(w, req.Stream, map[string]any{"content": `{"proposals":[`}, "stop")
 					return
 				}
 				if tc.content == "" {
@@ -341,7 +348,7 @@ func TestGraphSemanticReplayValidatesTheModelResponseBeforeWriting(t *testing.T)
 				if strings.Contains(content, "%") {
 					content = fmt.Sprintf(content, sources[0].Seq)
 				}
-				writeContextFlowReply(w, req.Stream, map[string]any{"content": content}, "stop")
+				writeContextFlowReply(w, req.Stream, map[string]any{"content": content}, tc.finishReason)
 			})
 			th, err := e.CreateThread("Semantic proposal validation", "", "")
 			if err != nil {
@@ -356,8 +363,12 @@ func TestGraphSemanticReplayValidatesTheModelResponseBeforeWriting(t *testing.T)
 			finished := waitForTurn(t, e, job.ID)
 			waitSettled(t, e, th.ID)
 			view, err := e.ReadThreadGraph(t.Context(), th.ID, store.GraphQuery{All: true, Limit: -1})
-			if err != nil || len(requests.snapshot()) != 1 {
-				t.Fatalf("expected one generation: err=%v requests=%d", err, len(requests.snapshot()))
+			wantRequests := 1
+			if tc.retry {
+				wantRequests++
+			}
+			if err != nil || len(requests.snapshot()) != wantRequests {
+				t.Fatalf("expected %d generations: err=%v requests=%d", wantRequests, err, len(requests.snapshot()))
 			}
 			if tc.failure == "" {
 				if finished.Status != store.TurnDone || len(view.Todos) != 1 || view.Todos[0].Status != graph.TodoOpen {

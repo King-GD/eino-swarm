@@ -2709,8 +2709,10 @@ enrichment is explicitly invoked. The conversation model receives saved
 answer excerpts in their original order, up to four per request, and returns
 source-specific proposals in a JSON object. The host owns the graph writes
 and cites the original events. The engine can split invalid or truncated
-batches into smaller requests and can retry an excerpt on graph validation
-failure. Trace records the retry cause and source sequences.
+batches into smaller requests. If a lone excerpt returns unparseable JSON,
+the engine makes one format-guided request for that excerpt. It can also
+retry a proposal refused by graph validation. Trace records the retry cause
+and source sequences.
 
 Read path: `read_graph` serves the model by page or by subject id. Credential
 attributes (`secret` in the catalog) reach only that by-id read; the digest,
