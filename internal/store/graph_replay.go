@@ -28,17 +28,48 @@ type GraphReplayReceipt struct {
 }
 
 const (
-	graphLocalReceiptPrefix    = "graph-local:"
-	GraphSemanticReceiptPrefix = "graph-semantic:"
+	graphLocalReceiptPrefix     = "graph-local:"
+	graphLocalJoinReceiptPrefix = "graph-local-join:"
+	GraphSemanticReceiptPrefix  = "graph-semantic:"
 )
 
 func (r GraphReplayReceipt) Key(threadID string) string {
 	return fmt.Sprintf("%s%s:%d", graphLocalReceiptPrefix, threadID, r.ID)
 }
 
+// JoinKey is the connectivity receipt for one source result. The pair receipt
+// stays unchanged so an older direct write still replays; this key is what
+// hides the source once ancestors and the task link are stored.
+func (r GraphReplayReceipt) JoinKey(threadID string) string {
+	return fmt.Sprintf("%s%s:%d", graphLocalJoinReceiptPrefix, threadID, r.ID)
+}
+
+// GraphReplayAnchor reuses the destination of the first committed task join.
+// A partially written pair can introduce a subject that sorts before that
+// destination. Only a committed join establishes the anchor for future runs.
+func (s *Store) GraphReplayAnchor(ctx context.Context, threadID, relation string) (string, error) {
+	prefix := graphLocalJoinReceiptPrefix + threadID + ":"
+	var anchor string
+	err := s.db.WithContext(ctx).Raw(`
+		SELECT json_extract(link.value, '$.to')
+		FROM graph_revisions g, json_each(g.payload, '$.links') link
+		WHERE g.owner_id = ? AND substr(g.request_key, 1, length(?)) = ?
+		  AND json_extract(link.value, '$.rel') = ?
+		ORDER BY g.revision LIMIT 1`, threadID, prefix, prefix, relation).Scan(&anchor).Error
+	if err != nil {
+		return "", fmt.Errorf("store: read graph replay anchor: %w", err)
+	}
+	if anchor != "" {
+		return anchor, nil
+	}
+	return s.EarliestGraphSubjectID(ctx, threadID)
+}
+
 // GraphReplayReceipts only reads paired results from supported tools. Pairing
 // uses the durable receipt scope as well as the original agent and generation.
-// A provider that reused a call ID within the same scope is ambiguous.
+// A provider that reused a call ID within the same scope is ambiguous. A
+// source stays eligible until its connectivity receipt is stored, so a pair
+// written by an older replay can still gain its directory ancestors and task link.
 func (s *Store) GraphReplayReceipts(ctx context.Context, turn *Turn, after GraphReplayReceipt, names []string, limit int) ([]GraphReplayReceipt, error) {
 	var rows []GraphReplayReceipt
 	err := s.db.WithContext(ctx).Raw(`
@@ -59,7 +90,7 @@ func (s *Store) GraphReplayReceipts(ctx context.Context, turn *Turn, after Graph
 		HAVING COUNT(*) = 1 AND c.seq < r.seq
 			AND substr(c.text, 1, instr(c.text, '(')-1) IN ?
 		ORDER BY t.seq, r.seq LIMIT ?`, turn.ThreadID, turn.Seq, TurnDone, after.TurnSeq, after.Seq,
-		graphLocalReceiptPrefix+turn.ThreadID+":", names, limit).Scan(&rows).Error
+		graphLocalJoinReceiptPrefix+turn.ThreadID+":", names, limit).Scan(&rows).Error
 	if err != nil {
 		return nil, fmt.Errorf("store: read graph replay receipts: %w", err)
 	}

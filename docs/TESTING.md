@@ -586,6 +586,11 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   fixed 40 ms response delay. Its answers exercise validation and provenance
   without estimating production model quality. Empty/legacy replay modes are
   refused (`TestStartGraphReplayRefusesEmptyOrUnknownMode`).
+  Local replay also stores parent directories above the immediate parent
+  and `recorded_with` task links.
+  `TestLocalReplayKeepsEarlierComponentAfterAnInterruptedPair` persists a
+  direct URL/host pair without its task link, then replays it into the original
+  connected file graph.
 - `TestGraphSemanticReplayUsesSourceOrderWithAuthorizedDecisionModel`
   drives both replay modes through a Gateway fixture with a decision model.
   It checks zero model calls for local replay, no decision request during

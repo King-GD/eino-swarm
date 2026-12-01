@@ -863,8 +863,11 @@ kind, and it is drawn when a stored link connects it to another subject. A plan,
 the graph large enough to read. Agents write it with their
 `update_graph` tool; the panel does not edit rows. **Replay into the graph**
 adds supported file and Web tool results from completed rounds using their
-saved receipts. It runs locally without a model and skips results already
-written by replay. If the graph has records, choose whether to keep them or
+saved receipts. Files join through their parent directories, and every result
+is linked into the same task picture, so separate sites and folders are not
+left as floating pairs. It runs locally without a model. Results whose task
+link is already stored are skipped; running it again fills that link in on an
+older graph. If the graph has records, choose whether to keep them or
 clear the task graph first. Clearing also removes records that local replay
 cannot reconstruct.
 

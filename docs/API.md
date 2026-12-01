@@ -1952,8 +1952,12 @@ subjects and to-dos. Attributes the catalog marks `secret` are left out of
 
 `POST /api/threads/:id/graph/extract` starts a local replay turn
 (`graph_replay_mode: "local"`). It adds supported, paired tool results from
-completed source turns in order, cites the original event, and skips receipts
-already applied to this task. It requires no model, network lookup or filesystem
+completed source turns in order, cites the original event, and skips a source
+once its connectivity receipt is stored. A file is linked up its parent
+directories to the first directory on that volume. Each receipt links its
+results to a shared anchor with `recorded_with`. Later replays reuse the
+committed anchor to connect interrupted or older direct pairs.
+It requires no model, network lookup or filesystem
 access to the cited files. `clear=1` explicitly deletes the task graph and its
 prior receipts before replay, after admission. The desktop sends the
 confirmed `owner_id` with `clear=1`. A different owner returns `409`

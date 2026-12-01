@@ -80,16 +80,17 @@ func TestLocalGraphReplayOnlyAddsFreshPairedCompletedEvidence(t *testing.T) {
 		}
 		return view
 	}
-	view := run(2)
-	if len(view.Subjects) != 2 || len(view.Links) != 1 || len(view.Links[0].Evidence) != 1 ||
-		view.Links[0].Evidence[0].Seq != ev.Seq || view.Links[0].Evidence[0].TurnID != source.ID {
+	view := run(3)
+	host := slices.IndexFunc(view.Links, func(link store.GraphLink) bool { return link.Rel == "has_host" })
+	if len(view.Subjects) != 2 || host < 0 || len(view.Links) != 2 || len(view.Links[host].Evidence) != 1 ||
+		view.Links[host].Evidence[0].Seq != ev.Seq || view.Links[host].Evidence[0].TurnID != source.ID {
 		t.Fatalf("missing original evidence or included a rejected receipt: %+v", view)
 	}
-	run(2)
+	run(3)
 	later := saveGraphReplaySource(t, e, th.ID, "Write a result", store.TurnDone)
 	replayFixtureReceipt(t, e, later, `write({"file_path":"notes.md","content":"new"})`, "Updated file /workspace/results/notes.md (3 bytes)")
-	view = run(3)
-	if len(view.Subjects) != 4 || len(view.Links) != 2 || len(requests.snapshot()) != 0 {
+	view = run(5)
+	if len(view.Subjects) != 5 || len(view.Links) != 5 || len(requests.snapshot()) != 0 || connectedComponents(view) != 1 {
 		t.Fatalf("incremental replay changed existing records: %+v", view)
 	}
 }
@@ -140,14 +141,15 @@ func TestLocalGraphReplayFindsEvidenceAfterAFullPageOfUnusableReceipts(t *testin
 	}
 	view := measureReplayGraph(t, e, th.ID, job.ID, time.Now(), new(time.Duration))
 	waitSettled(t, e, th.ID)
-	if view.Revision != 1 || len(view.Subjects) != 2 || len(view.Links) != 1 || view.Links[0].Rel != "has_host" {
+	host := slices.IndexFunc(view.Links, func(link store.GraphLink) bool { return link.Rel == "has_host" })
+	if view.Revision != 2 || len(view.Subjects) != 2 || len(view.Links) != 2 || host < 0 {
 		t.Fatalf("later receipt did not form the only committed relationship: %+v", view)
 	}
 	names := map[string]string{}
 	for _, subject := range view.Subjects {
 		names[subject.ID] = subject.Name
 	}
-	link := view.Links[0]
+	link := view.Links[host]
 	if names[link.FromID] != "https://203.0.113.5/reference" || names[link.ToID] != "203.0.113.5" ||
 		len(link.Evidence) != 1 || link.Evidence[0].TurnID != found.ID || link.Evidence[0].Seq != want.Seq {
 		t.Fatalf("relationship did not cite its original fetch: %+v", link)
@@ -193,7 +195,8 @@ func TestLocalGraphReplayResumesAfterClearWithoutLosingCommittedReceipts(t *test
 		t.Fatalf("resume graph replay: resumed=%d err=%v", resumed, err)
 	}
 	after := measureReplayGraph(t, e, th.ID, job.ID, time.Now(), new(time.Duration))
-	if after.Revision != 3 || len(after.Links) != 2 || after.Links[0].ID != before.Links[0].ID {
+	kept := slices.ContainsFunc(after.Links, func(link store.GraphLink) bool { return link.ID == before.Links[0].ID })
+	if after.Revision != 5 || len(after.Links) != 4 || !kept || connectedComponents(after) != 1 {
 		t.Fatalf("restore rewrote the already visible batch: before=%+v after=%+v", before, after)
 	}
 }
@@ -563,7 +566,7 @@ func TestGraphReplaySameHistoryLatencyAndEvidenceCoverage(t *testing.T) {
 		name                                          string
 		modelCalls, supportedSubjects, supportedLinks int
 		totalSubjects, totalLinks                     int
-	}{{"local", 0, 4, 2, 4, 2}, {"local_then_semantic", 1, 6, 3, 6, 3}} {
+	}{{"local", 0, 5, 4, 5, 5}, {"local_then_semantic", 1, 7, 5, 7, 6}} {
 		t.Run(arm.name, func(t *testing.T) {
 			e, requests := newGraphReplayHTTPEngine(t, func(w http.ResponseWriter, step int, req scheduleCompletionRequest) {
 				time.Sleep(40 * time.Millisecond)
@@ -602,6 +605,7 @@ func TestGraphReplaySameHistoryLatencyAndEvidenceCoverage(t *testing.T) {
 				case 1:
 					ev := replayFixtureReceipt(t, e, source, `write({"file_path":"report.md"})`, "Updated file /workspace/results/report.md (24 bytes)")
 					evidenceByName["/workspace/results/report.md"], evidenceByName["/workspace/results"] = ev.Seq, ev.Seq
+					evidenceByName["/workspace"] = ev.Seq
 				case 2:
 					evidenceByName["Northwind Labs"], evidenceByName["Cedar Works"] = event.Seq, event.Seq
 				}
@@ -630,9 +634,12 @@ func TestGraphReplaySameHistoryLatencyAndEvidenceCoverage(t *testing.T) {
 			byID := map[string]int64{}
 			names := map[string]string{}
 			expectedLinks := map[[3]string]bool{
-				{"https://docs.example.test/guide", "docs.example.test", "has_host"}:   true,
-				{"/workspace/results/report.md", "/workspace/results", "in_directory"}: true,
-				{"Northwind Labs", "Cedar Works", "acquired"}:                          true,
+				{"https://docs.example.test/guide", "docs.example.test", "has_host"}:      true,
+				{"https://docs.example.test/guide", "docs.example.test", "recorded_with"}: true,
+				{"/workspace/results/report.md", "/workspace/results", "in_directory"}:    true,
+				{"/workspace/results", "/workspace", "in_directory"}:                      true,
+				{"/workspace/results/report.md", "docs.example.test", "recorded_with"}:    true,
+				{"Northwind Labs", "Cedar Works", "acquired"}:                             true,
 			}
 			subjects, links := 0, 0
 			for _, sub := range view.Subjects {
