@@ -122,6 +122,11 @@ func (e *Engine) updateGraphTool(ctx context.Context, turn *store.Turn, args str
 	if err != nil {
 		return "", err
 	}
+	if caller.ToolEvidenceOnly {
+		// Keep the original request hash so an already committed call can
+		// replay its receipt across the classification change.
+		normalizeGraphAddressLiterals(batch.Subjects)
+	}
 	callerIdentity := []any{turn.ThreadID, turn.ID, caller.AgentID, caller.Generation, callID}
 	if replay, ok := ctx.Value(graphReplayCallerKey{}).(graphReplayCaller); ok {
 		// Each source round has its own model conversation and may reuse a call ID.
@@ -183,6 +188,25 @@ func (e *Engine) updateGraphTool(ctx context.Context, turn *store.Turn, args str
 		reply["replayed"] = true
 	}
 	return encodeGraph(reply)
+}
+
+// The address kind describes physical locations. An exact IP literal under
+// that kind can be repaired without guessing what a subject represents.
+func normalizeGraphAddressLiterals(subjects []graph.SubjectInput) {
+	for i := range subjects {
+		subject := &subjects[i]
+		if subject.ID != "" || subject.Kind != "address" {
+			continue
+		}
+		value, _ := subject.Attrs["address"].(string)
+		ip, err := graph.NormalizeIP(value)
+		if err != nil {
+			continue
+		}
+		subject.Kind = "ip"
+		delete(subject.Attrs, "address")
+		subject.Attrs["ip"] = ip
+	}
 }
 
 // relaxGraphBatch repairs the mechanical mistakes that otherwise make the

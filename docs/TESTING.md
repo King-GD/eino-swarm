@@ -629,7 +629,8 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   It verifies a source read with a limit followed by one committed graph write
   whose two subjects cite exactly the selected durable tool results. The model
   receives the same refs on the original tool outputs before any graph call,
-  and durable history retains the original output text.
+  and durable history retains the original output text. The batch includes a
+  mislabeled IP literal to verify that the stored kind is `ip`.
   `TestGraphSourceRefsWaitForTheDurableResult` checks a model input that
   arrives before the matching receipt is visible in storage.
   `TestGraphResponsesSchemaRequiresLinksInTheWriteBatch` checks that the

@@ -507,3 +507,24 @@ func TestGraphBatchTreatsInventedIdsAsNewAndDeduplicatesOmissions(t *testing.T) 
 		t.Fatalf("an empty id list blocked citing the caller's results: %+v", batch)
 	}
 }
+
+func TestGraphNormalizesOnlyIPLiteralCreates(t *testing.T) {
+	subjects := []graph.SubjectInput{
+		{Ref: "host", Kind: "address", Attrs: map[string]any{"address": " ::ffff:192.0.2.5 ", "note": "observed"}},
+		{Kind: "address", Attrs: map[string]any{"address": "5 Example Road"}},
+		{ID: "sj_existing", Kind: "address", Attrs: map[string]any{"address": "192.0.2.6"}},
+		{Kind: "address", Attrs: map[string]any{"address": "[2001:db8::1]:443"}},
+		{Kind: "domain", Attrs: map[string]any{"domain": "example.test"}},
+	}
+	normalizeGraphAddressLiterals(subjects)
+	got := subjects[0]
+	if got.Ref != "host" || got.Kind != "ip" || got.Attrs["ip"] != "192.0.2.5" ||
+		got.Attrs["address"] != nil || got.Attrs["note"] != "observed" {
+		t.Fatalf("IP classification lost identity or metadata: %+v", got)
+	}
+	for i, want := range []string{"address", "address", "address", "domain"} {
+		if got := subjects[i+1]; got.Kind != want || got.Attrs["ip"] != nil {
+			t.Errorf("subject outside the repair scope changed: %+v", got)
+		}
+	}
+}

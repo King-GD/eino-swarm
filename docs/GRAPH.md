@@ -170,6 +170,8 @@ relationship's subjects, links and citations in one call. Give each new subject
 a `ref` and use it as `from` or `to`. An empty array is valid for edits that
 need no links and for the sole subject of an empty graph. The catalog uses
 `ip` with `attrs.ip` for IP literals and `address` for physical locations.
+When an ordinary write creates an `address` subject containing an exact IP
+literal, the host files it under `ip` and keeps the local ref and citations.
 
 The model receives a `Graph source ref` header above each recent tool result
 it can cite. The header travels only in the model request. Copy the printed

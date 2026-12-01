@@ -59,6 +59,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   physical addresses.
 - The graph adds short evidence references to the matching tool results in the
   model request so the model can cite them in its first write.
+- New graph subjects containing an IP literal under the physical address kind
+  are stored as IP subjects.
 - MCP tools whose registered names truncate a long remote spelling still accept
   a model call that restores the full middle segment with the same hash. The
   advertised wire name stays unchanged. (`F-176`, `C-041`, #183)

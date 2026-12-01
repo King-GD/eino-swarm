@@ -80,7 +80,7 @@ func TestGraphTraceSourcesCommitOnTheFirstWrite(t *testing.T) {
 			panelAdmissionCall(w, request, "first-graph-write", ToolUpdateGraph, fmt.Sprintf(`{
 				"source_refs":[%d,%d],
 				"subjects":[
-					{"ref":"address","kind":"ip","attrs":{"ip":"192.0.2.17"},"status":"confirmed"},
+					{"ref":"address","kind":"address","attrs":{"address":"192.0.2.17"},"status":"confirmed"},
 					{"ref":"hostname","kind":"domain","attrs":{"domain":"example.test"},"status":"confirmed"}
 				],
 				"links":[{"from":"hostname","to":"address","rel":"has-address"}]
@@ -113,6 +113,11 @@ func TestGraphTraceSourcesCommitOnTheFirstWrite(t *testing.T) {
 	view, err := e.ReadThreadGraph(t.Context(), thread.ID, store.GraphQuery{})
 	if err != nil || view.Revision != 1 || len(view.Subjects) != 2 || len(view.Links) != 1 {
 		t.Fatalf("expected one committed batch with two subjects and their link: %+v err=%v", view, err)
+	}
+	if !slices.ContainsFunc(view.Subjects, func(subject store.GraphSubject) bool {
+		return subject.Kind == "ip" && subject.Name == "192.0.2.17"
+	}) {
+		t.Errorf("the literal IP landed under the wrong subject kind: %+v", view.Subjects)
 	}
 	events, err := e.store.ListTurnEvents(turn.ID)
 	if err != nil {
