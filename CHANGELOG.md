@@ -218,6 +218,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 - The composer tools menu is only as tall as its content, up to 320px, instead of always filling that height.
 
+- Switching between the composer's model, tools and thinking menus keeps the focused frame instead of flashing back to its resting border.
+
 - The Chinese sub-agent wait count now says it counts successful finishes, matching the English.
 
 - External scheduling observations can be published despite an incorrect scope
@@ -323,7 +325,7 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 - Moved New conversation to the top of the sidebar and unified composer menu switching, placement and focus.
 
-- Refreshed the PC/Web conversation workspace with an inline home composer, a compact default conversation list, a live activity indicator and a finished-turn marker. Under the FOFA palette the home composer also takes FOFA's gradient search rim and magnifier send button over a static earth background; other palettes keep their own composer and arrow send button. The sidebar shows no shortcut hints.
+- Refreshed the PC/Web conversation workspace with an inline home composer, a compact default conversation list, a live activity indicator and a finished-turn marker. Under the FOFA palette the home composer also takes FOFA's gradient search rim and magnifier send button; other palettes keep their own composer and arrow send button. The sidebar shows no shortcut hints.
 
 - The engine compresses Responses request bodies of at least 1 KiB when the
   selected Gateway advertises gzip support and compression saves bytes. Older

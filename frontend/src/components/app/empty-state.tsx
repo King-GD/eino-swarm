@@ -50,8 +50,6 @@ export function EmptyState({ onPick }: { onPick: (text: string) => void }) {
           </button>
         ))}
       </div>
-      {/* FOFA paints its earth here as a CSS background; other palettes hide it. */}
-      <div className="wb-home-earth" aria-hidden="true" />
     </section>
   )
 }

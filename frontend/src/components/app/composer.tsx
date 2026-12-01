@@ -647,7 +647,7 @@ export function Composer({
             className={
               // A palette may swap the hairline for a gradient rim painted
               // under the padding box; the card fill stays on top of it.
-              "relative rounded-[var(--composer-radius,1rem)] border border-[var(--composer-border,hsl(var(--border)))] bg-card bg-[image:var(--composer-rim,none)] [background-clip:var(--composer-clip,border-box)] [background-origin:border-box] shadow-sm transition-shadow [--tw-shadow-color:var(--composer-shadow)] focus-within:border-[var(--composer-border,hsl(var(--ring)))] focus-within:shadow-md" +
+              "relative rounded-[var(--composer-radius,1rem)] border border-[var(--composer-border,hsl(var(--border)))] bg-card bg-[image:var(--composer-rim,none)] [background-clip:var(--composer-clip,border-box)] [background-origin:border-box] shadow-sm transition-shadow [--tw-shadow-color:var(--composer-shadow)] focus-within:border-[var(--composer-border,hsl(var(--ring)))] focus-within:shadow-md data-[menu-open]:border-[var(--composer-border,hsl(var(--ring)))] data-[menu-open]:shadow-md" +
               (armed || adding ? " min-h-36" : "")
             }
           >

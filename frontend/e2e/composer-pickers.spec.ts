@@ -99,9 +99,16 @@ test("switches directly between all composer pickers without flashing the frame 
     const rect = el.getBoundingClientRect()
     return [rect.x, rect.y, rect.width, rect.height, css.borderColor, css.outlineStyle, css.boxShadow]
   })
-  const idle = await surface()
+  // The frame may show focus, but it must not move. Menus mount outside it,
+  // so a lost focus-within would flash the resting border between menus.
+  const settled = async () => {
+    await frame.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)))
+    return surface()
+  }
+  const resting = await settled()
   await input.click()
-  expect(await surface()).toEqual(idle)
+  const idle = await settled()
+  expect(idle.slice(0, 4)).toEqual(resting.slice(0, 4))
   const pickers = {
     model: page.getByRole("button", {name: "Model", exact: true}),
     tools: page.getByTestId("composer-tools"),
@@ -123,7 +130,7 @@ test("switches directly between all composer pickers without flashing the frame 
     expect(menuBottom).toBeLessThanOrEqual(button.y)
     expect(menu!.x).toBeLessThan(draft.x + draft.width)
     expect(menu!.x + menu!.width).toBeGreaterThan(draft.x)
-    expect(await surface()).toEqual(idle)
+    expect(await settled()).toEqual(idle)
     await expect(input).toHaveValue("Keep this draft")
   }
   await page.keyboard.press("Escape")

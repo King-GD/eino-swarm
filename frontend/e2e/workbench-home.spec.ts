@@ -1,5 +1,19 @@
 import { expect, test } from "@playwright/test"
 
+test("home centers the input in the conversation pane at different window sizes", async ({ page }) => {
+  await page.goto("/")
+  const stage = page.getByTestId("composer-stage")
+  await expect(stage.locator("#welcome-title")).toBeVisible()
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 820, height: 480 }]) {
+    await page.setViewportSize(viewport)
+    const pane = (await stage.boundingBox())!
+    const input = (await stage.locator("[data-composer-box]").boundingBox())!
+    expect(Math.abs(input.y + input.height / 2 - pane.y - pane.height / 2)).toBeLessThan(2)
+    expect(Math.abs(input.x + input.width / 2 - pane.x - pane.width / 2)).toBeLessThan(2)
+    await expect(stage.locator(".wb-idea").last()).toBeInViewport({ ratio: 1 })
+  }
+})
+
 for (const theme of ["light", "dark"] as const) {
   test(`home uses FOFA surfaces and the current account name in ${theme} mode`, async ({ page }, info) => {
     await page.setViewportSize({ width: 887, height: 1176 })
@@ -24,32 +38,25 @@ for (const theme of ["light", "dark"] as const) {
     const title = page.locator("#welcome-title")
     await expect(title).toHaveText("Hello, Alex")
     await expect(page.getByTestId("thread-title")).toHaveCount(0)
-    const stage = page.getByTestId("composer-stage")
-    const earth = stage.locator(".wb-home-earth")
-    await expect(earth.locator("canvas")).toBeVisible()
-    await expect(earth.locator("img")).toHaveCount(0)
-    const bounds = await earth.boundingBox()
-    const ideas = await stage.locator(".wb-ideas").boundingBox()
-    expect(bounds!.y).toBeGreaterThanOrEqual(ideas!.y + ideas!.height - 1)
-    const main = await stage.boundingBox()
-    const greeting = await title.boundingBox()
-    const lastIdea = await stage.locator(".wb-idea").last().boundingBox()
-    const centerY = (greeting!.y + lastIdea!.y + lastIdea!.height) / 2
-    expect(Math.abs(centerY - main!.y - main!.height / 2)).toBeLessThan(2)
-    expect(Math.abs(bounds!.y + bounds!.height - main!.y - main!.height)).toBeLessThan(2)
     const corners = await page.locator(".wb-conversation-surface").evaluate(el => {
       const style = getComputedStyle(el)
       return [style.borderTopRightRadius, style.borderBottomRightRadius, style.marginRight]
     })
     expect(corners).toEqual(["0px", "0px", "0px"])
-    const first = await earth.screenshot()
-    await expect.poll(async () => (await earth.screenshot()).equals(first)).toBe(false)
-    await page.emulateMedia({ reducedMotion: "reduce" })
-    const still = await earth.screenshot()
-    expect((await earth.screenshot()).equals(still)).toBe(true)
     const box = page.locator("[data-composer-box]")
     const edge = await box.evaluate(el => getComputedStyle(el).backgroundImage)
-    expect(edge).toContain(theme === "light" ? "96deg, rgb(35, 132, 254)" : "96deg, rgb(5, 242, 242)")
+    // The rim starts on the brand token (light: from, dark: to); resolve the
+    // token here instead of pinning its rgb, which HSL rounding shifts.
+    const lead = await page.evaluate(token => {
+      const probe = document.createElement("span")
+      probe.style.color = `hsl(var(${token}))`
+      document.body.append(probe)
+      const rgb = getComputedStyle(probe).color
+      probe.remove()
+      return rgb
+    }, theme === "light" ? "--brand-from" : "--brand-to")
+    expect(lead).toMatch(/^rgb\(/)
+    expect(edge).toContain(`96deg, ${lead}`)
     const send = box.getByRole("button", { name: "Send", exact: true })
     const glyph = send.locator(".wb-submit-icon")
     const ink = theme === "light" ? "rgb(5, 181, 182)" : "rgb(5, 242, 242)"
@@ -83,9 +90,41 @@ for (const theme of ["light", "dark"] as const) {
     await page.mouse.up()
     await expect(page.getByTestId("thread-title")).toBeVisible()
     await expect(title).toHaveCount(0)
-    await expect(earth).toHaveCount(0)
   })
 }
+
+for (const theme of ["light", "dark"] as const) {
+  test(`FOFA home has no earth background in ${theme} mode`, async ({ page }, info) => {
+    const earthRequests: string[] = []
+    page.on("request", request => {
+      if (request.url().includes("fofa-earth")) earthRequests.push(request.url())
+    })
+    await page.setViewportSize({ width: 887, height: 1176 })
+    await page.addInitScript(mode => localStorage.setItem("zwai.theme", mode), theme)
+    await page.route("**/api/meta", async route => {
+      const response = await route.fetch()
+      const meta = await response.json()
+      await route.fulfill({ response, json: { ...meta, ui: { ...meta.ui, palette: "fofa" } } })
+    })
+    await page.goto("/")
+    await expect(page.locator("#welcome-title")).toBeVisible()
+    await expect(page.locator("html")).toHaveAttribute("data-palette", "fofa")
+    expect(await page.locator("html").evaluate(el => el.classList.contains("dark"))).toBe(theme === "dark")
+    const stage = page.getByTestId("composer-stage")
+    await expect(stage.locator(".wb-home-earth")).toHaveCount(0)
+    await page.screenshot({ path: info.outputPath(`home-${theme}.png`), animations: "disabled" })
+    expect(earthRequests).toEqual([])
+    await stage.locator(".wb-idea").first().click()
+    await expect(page.getByTestId("composer-input")).not.toHaveValue("")
+  })
+}
+
+test("home shows no earth outside the FOFA palette", async ({ page }) => {
+  await page.goto("/")
+  await expect(page.locator("#welcome-title")).toBeVisible()
+  await expect(page.locator("html")).not.toHaveAttribute("data-palette", "fofa")
+  await expect(page.getByTestId("composer-stage").locator(".wb-home-earth")).toHaveCount(0)
+})
 
 test("new conversation keeps the welcome surface mounted while its log loads", async ({ page }) => {
   await page.goto("/")

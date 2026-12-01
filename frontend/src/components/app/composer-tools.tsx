@@ -275,7 +275,9 @@ export function ComposerTools({
         align="start"
         collisionPadding={8}
         sideOffset={placement.sideOffset}
-        style={{ maxHeight: `min(${placement.maxHeight}px, var(--radix-dropdown-menu-content-available-height))` }}
+        // Radix sets the variable after the first measure; unset, min() is
+        // invalid, max-height drops to none and a long list flips below.
+        style={{ maxHeight: `min(${placement.maxHeight}px, var(--radix-dropdown-menu-content-available-height, ${placement.maxHeight}px))` }}
         data-testid="composer-tools-menu"
         onCloseAutoFocus={(event) => {
           if (!openingSettings.current && !switchingComposerPopup(triggerRef.current, "tools")) return
