@@ -36,8 +36,9 @@ input with no dedicated collaboration panel.
 Run them serially when sharing device identities. Both start two real engines.
 The phone test sends ordinary text over Pairlink and observes the manager
 and sub-agent HTTP model requests. It checks that the manager delegates
-through `continue_desktop_task` and receives the final result, while the
-`desktop_peer` definition and original source evidence reach only the child.
+through `continue_desktop_task` and receives the final result with an optional
+graph source reference. The `desktop_peer` definition and original source
+evidence reach only the child.
 The child reads B's task and verified file and produces an output in A's
 current task. The test checks the output through ordinary phone file RPC
 and verifies that B's task stays intact.
@@ -3927,6 +3928,10 @@ Both recovery query counters must be one (latest checkpoint and filtered event
 scan), with zero unfiltered full-event reads through the model-input boundary.
 Count unfiltered `turn_id` reads as well as `seq` scans: ignoring the former
 hid two reads of roughly 108 MB of tool history each.
+The process observer counts the resumed manager's bounded graph receipt lookups
+separately from recovery snapshots. Its regression issues both real queries while
+the observer is active and still requires a single recovery snapshot.
+
 `restore_budget_snapshot_test.go` and `internal/store/recovery_test.go` preserve
 both correction allowances, checkpoint ordering and turn/manager identity; an
 actual HTTP model request follows the new durable human Continue receipt. The
