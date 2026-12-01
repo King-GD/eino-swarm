@@ -54,7 +54,7 @@ import { toggleLocalePref, useT } from "@/lib/use-t"
 import { isMac, readSidebarOpen, writeSidebarOpen } from "@/lib/utils"
 import { WIDE_WORKSPACE_MIN, WIDE_WORKSPACE_QUERY } from "@/lib/breakpoints"
 import { useMediaQuery } from "@/lib/use-media-query"
-import { choosePanel, panelOpenFor, type PanelChoice } from "@/lib/panel-choice"
+import { choosePanel, panelOpenFor, settlePanel, type PanelChoice } from "@/lib/panel-choice"
 import { desktopShell, openLinksNatively } from "@/lib/shell"
 import { applyTheme, useApp } from "@/store/app"
 import { waitingThreadIds } from "@/store/app-schedule"
@@ -203,9 +203,16 @@ function AppShell() {
     visibleManagerBlockCount(s.transcript) > 0 || s.historyHasMore || liveWorkers(s.transcript) > 0
   )))
   const panelOpen = panelOpenFor(panelChoice, activeId, wideWorkspace && (showThreadInspector || scheduledPane))
+  // ⌘\ right after ⌘N lands before the new thread has an id; hold the pick
+  // until creation has opened that thread.
+  const creatingThread = useApp((s) => s.creatingThread)
+  useEffect(() => {
+    if (!creatingThread) setPanelChoice((choice) => settlePanel(choice, useApp.getState().activeId))
+  }, [creatingThread])
   const showInspector = useCallback((tab: PanelTab) => {
     useSideChat.getState().close()
-    setPanelChoice(choosePanel(useApp.getState().activeId, true))
+    const app = useApp.getState()
+    setPanelChoice(choosePanel(app.activeId, true, app.creatingThread))
     setPanelTab(tab)
   }, [])
   useRegisteredInspectorAutoOpen(activeId, showInspector)
@@ -220,7 +227,8 @@ function AppShell() {
   const togglePanel = useCallback(() => {
     const chat = useSideChat.getState()
     if (chat.session) chat.close()
-    setPanelChoice(choosePanel(useApp.getState().activeId, Boolean(chat.session) || !panelOpen))
+    const app = useApp.getState()
+    setPanelChoice(choosePanel(app.activeId, Boolean(chat.session) || !panelOpen, app.creatingThread))
   }, [panelOpen])
 
   const toggleSidebar = useCallback(() => {

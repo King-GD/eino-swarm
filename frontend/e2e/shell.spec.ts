@@ -250,9 +250,10 @@ test("an external link opens a new window instead of replacing the app", async (
   page,
 }) => {
   await page.goto("/")
+  // New conversation is the first sidebar action on every rail page.
   await expect(
-    page.getByRole("button", { name: "New conversation", exact: true }),
-  ).toHaveCount(0)
+    page.getByTestId("conversation-list").getByRole("button", { name: "New conversation", exact: true }),
+  ).toBeVisible()
   await expect(page.getByRole("button", { name: "New project", exact: true })).toBeVisible()
   const appURL = page.url()
   await page.evaluate(() => {
@@ -275,9 +276,10 @@ test("Projects and Conversations are separate rail lists", async ({ page }) => {
   await expect(page.getByTestId("dest-projects")).toHaveAttribute("aria-current", "page")
   await expect(page.getByTestId("project-list")).toBeVisible()
   await expect(page.getByTestId("recents-list")).toHaveCount(0)
+  // New conversation is the first sidebar action on every rail page.
   await expect(
-    page.getByRole("button", { name: "New conversation", exact: true }),
-  ).toHaveCount(0)
+    page.getByTestId("conversation-list").getByRole("button", { name: "New conversation", exact: true }),
+  ).toBeVisible()
 
   await page.getByTestId("dest-chats").click()
   await page.getByRole("button", { name: "New conversation", exact: true }).click()
@@ -347,6 +349,8 @@ test("the composer sits on the transcript without a dock hairline", async ({
   await page.goto("/")
   await page.getByTestId("dest-chats").click()
   await page.getByRole("button", { name: "New conversation", exact: true }).click()
+  await send(page, "Composer on the transcript")
+  await waitForIdle(page)
   const fade = page.getByTestId("composer-fade")
   const input = page.getByTestId("composer-input")
   const stage = page.getByTestId("composer-stage")
@@ -371,8 +375,12 @@ test("the composer sits on the transcript without a dock hairline", async ({
   expect(plate!.pinsInDock && plate!.slabOpaque).toBe(true)
   expect(Math.abs(plate!.slabH - plate!.rootH)).toBeLessThan(2)
   expect(Math.abs(plate!.fadeBottom - plate!.dockTop)).toBeLessThan(2)
-  expect(plate!.fadeH).toBeGreaterThan(80)
-  expect(plate!.fadeH).toBeLessThanOrEqual(100)
+  // The fade is as tall as the overhang the stage asks for; a transcript
+  // uses a shorter one than home, so compare against the live value.
+  const overhang = await stage.evaluate(el =>
+    parseFloat(getComputedStyle(el).getPropertyValue("--composer-fade-overhang")))
+  expect(overhang).toBeGreaterThan(0)
+  expect(Math.abs(plate!.fadeH - overhang)).toBeLessThan(1)
   // Default Textarea fill overflowed the rounded card and ate the top
   // corners. Nested composer chrome has to stay transparent.
   const bg = await input.evaluate((el) => getComputedStyle(el).backgroundColor)
@@ -415,6 +423,9 @@ test("dragging the panel border does not select text", async ({ page }) => {
   await page.goto("/")
   await page.getByTestId("dest-chats").click()
   await page.getByRole("button", { name: "New conversation", exact: true }).click()
+  // The inspector opens beside the first turn on a wide window.
+  await send(page, "Text the drag must not select")
+  await waitForIdle(page)
   const handle = page.getByRole("separator", { name: "Resize the side panel" })
   const box = await handle.boundingBox()
   expect(box).not.toBeNull()
@@ -509,9 +520,15 @@ test("switches conversation width from the app menu and fills the pane", async (
   request,
 }) => {
   // comfortable is a 48rem column; without a wide pane the two modes look
-  // the same. Collapse the right panel so the fill is visible.
-  await page.goto("/")
+  // the same. Collapse the right panel so the fill is visible. Home is the
+  // welcome surface, which ignores the width setting, so measure a
+  // conversation with a turn in it.
+  await freshConversation(page)
   try {
+    await send(page, "Measure the column against this turn")
+    await waitForIdle(page)
+    // The inspector opens beside the first turn on a wide window.
+    await expect(page.getByRole("tab", { name: "Agents" })).toBeVisible()
     await page.keyboard.press("ControlOrMeta+\\")
     await expect(page.getByRole("tab", { name: "Agents" })).toBeHidden()
 

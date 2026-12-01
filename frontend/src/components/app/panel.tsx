@@ -133,9 +133,11 @@ export function RightPanel({
   const running = countRunning(transcript)
   const [rosterSort, setRosterSort] = useState<AgentRosterSort>(defaultAgentRosterSort)
   return (
+    // No overflow clip here: the resize strip hangs 4px over the transcript,
+    // and clipping it left a drag there selecting transcript text instead.
     <aside
       data-testid="side-panel" data-slot="side-panel"
-      className="relative flex h-full min-w-0 shrink-0 flex-col overflow-hidden border-l border-border bg-card"
+      className="relative flex h-full min-w-0 shrink-0 flex-col border-l border-border bg-card"
       style={{ width }}
     >
       <ResizeHandle
@@ -153,7 +155,7 @@ export function RightPanel({
           if (v === "trace") useTraceFocus.getState().clear()
           onTabChange(v as PanelTab)
         }}
-        className="flex min-h-0 flex-1 flex-col"
+        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
       >
         <div className="thin-scrollbar overflow-x-auto border-b border-border px-2 py-1.5">
           <TabsList className="h-auto min-w-full justify-start gap-1 bg-transparent p-0">
