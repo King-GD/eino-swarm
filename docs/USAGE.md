@@ -171,8 +171,11 @@ In local mode, **Settings → Models** also edits base URL, API key, discovery
 and the default. The switch on a provider row shows that endpoint in the composer; off hides it
 from the model list without dropping a conversation that already uses it.
 Hiding the default moves new conversations to an endpoint that is still
-listed. The last endpoint stays on. The composer picker groups models by
-provider, searches, refreshes the catalog, and jumps to Edit providers. A
+listed. You can turn off the last personal provider when your account offers
+a chat model. If you later sign out, enable a provider in Settings → Models
+to start a new conversation. The composer picker groups models by provider
+and refreshes only enabled endpoints. To check an endpoint while it is off,
+open its settings and click **Discover models**. A
 thinking-level menu applies from the next turn. **Default thinking** follows
 the configured default. **Thinking off** explicitly asks the same model to
 answer without reasoning. Low, Medium and High select a reasoning level.
@@ -237,6 +240,9 @@ started is added when the next turn builds its tools. A call that still
 arrives after the switch returns `tool_switched_off` and does not run.
 
 **Tool settings** at the bottom of that menu opens **Settings → Tools**.
+In the Chinese interface, built-in tool groups, titles, and descriptions
+appear in Chinese. Settings search matches the translated text and tool IDs
+such as `read`. MCP tool names and descriptions come from their servers.
 
 After a visible reply, one likely next message can appear as the placeholder.
 Tab inserts it and Enter sends it. Enable **Suggest a next step** in its drawer
@@ -791,6 +797,10 @@ that folder's complete contents. The filter shows every match from the newest
 completed scan of that workspace. Refresh, upload, and delete start a new scan;
 a search waits for the scan instead of showing a partial result.
 
+Open a supported audio or video file and select **Play** to stream it. Use
+the playback controls to pause or seek. M4A opens in the audio player.
+**Download** saves the original file.
+
 The title-bar terminal (⌘J, and every click on the icon) starts a real shell
 in the task's `work/` directory, matching the agents. The project terminal
 still opens the project root. Changing the Files view does not change either
@@ -871,23 +881,31 @@ kind, and it is drawn when a stored link connects it to another subject. A plan,
 the graph large enough to read. Agents write it with their
 `update_graph` tool; the panel does not edit rows. **Replay into the graph**
 adds supported file and Web tool results from completed rounds using their
-saved receipts. It runs locally without a model and skips results already
-written by replay. If the graph has records, choose whether to keep them or
+saved receipts. Files join through their parent directories, and every result
+is linked into the same task picture, so separate sites and folders are not
+left as floating pairs. It runs locally without a model. Results whose task
+link is already stored are skipped; running it again fills that link in on an
+older graph. If the graph has records, choose whether to keep them or
 clear the task graph first. Clearing also removes records that local replay
 cannot reconstruct.
 
 Use **Enrich from text** to ask the conversation's selected model for
 additional findings from completed answers. Additions cite the original
 answers. Running it again can pick up excerpts that have no write receipt.
-Both actions require an idle, writable conversation. To correct a record, ask
-in the conversation.
+Both actions require an idle, writable conversation. After submitting either
+action, wait for the conversation to become idle before using the other.
+To correct a record, ask in the conversation.
 
-**Work records** opens the **Current task** by default, even inside a project.
+When inspecting a `read_graph` call in a desktop or Web conversation, the
+collapsed tool row shows the supplied fields and values. Open it to see the
+returned records or error.
+
+**Work records** opens **Current task** by default. For a task in a project,
+use the dropdown to switch between **Current task** and **Project graph**.
 Use **Merge into project** from the task view to copy its recorded findings
 and to-dos to the project, where matching subjects and links merge. The panel
-stays on **Current task**. Select **Project graph** to see the merged and
-existing shared findings. See
-[Work graph](GRAPH.md) for merge behavior and evidence.
+stays on **Current task**. Select **Project graph** in the dropdown to see the
+shared findings. [Work graph](GRAPH.md) describes merge behavior and evidence.
 
 Each dot in the graph is a **subject**: an address, a domain, a company, a
 repository, an account, a table, a file, a query, whatever the task is about.
@@ -1335,11 +1353,13 @@ still there for editing one connection.
 
 **Direct load (%)** defaults to 5. While the tool definitions about to be
 mounted stay within that percent of the model context window, each remote tool
-is a function the model can call. `0` always keeps catalog search. An unknown
-window uses the same token budget as automatic compaction. Listing happens
-after a turn has started, so an unavailable server does not hold up sending,
-and Stop cancels a list still in progress. A catalog already saved for that
-connection is reused without connecting.
+is a function the model can call. Long server ids and remote names are shortened
+in the registered function name and keep a hash suffix; a call that restores the
+full spelling with the same hash still reaches that tool. `0` always keeps
+catalog search. An unknown window uses the same token budget as automatic
+compaction. Listing happens after a turn has started, so an unavailable server
+does not hold up sending, and Stop cancels a list still in progress. A catalog
+already saved for that connection is reused without connecting.
 
 Above the percent, the server keeps two namespaced Agent tools, `list_tools`
 and `call_tool`. Their descriptions include the tool names. Ask `list_tools`

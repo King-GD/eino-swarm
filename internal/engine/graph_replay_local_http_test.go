@@ -80,16 +80,17 @@ func TestLocalGraphReplayOnlyAddsFreshPairedCompletedEvidence(t *testing.T) {
 		}
 		return view
 	}
-	view := run(2)
-	if len(view.Subjects) != 2 || len(view.Links) != 1 || len(view.Links[0].Evidence) != 1 ||
-		view.Links[0].Evidence[0].Seq != ev.Seq || view.Links[0].Evidence[0].TurnID != source.ID {
+	view := run(3)
+	host := slices.IndexFunc(view.Links, func(link store.GraphLink) bool { return link.Rel == "has_host" })
+	if len(view.Subjects) != 2 || host < 0 || len(view.Links) != 2 || len(view.Links[host].Evidence) != 1 ||
+		view.Links[host].Evidence[0].Seq != ev.Seq || view.Links[host].Evidence[0].TurnID != source.ID {
 		t.Fatalf("missing original evidence or included a rejected receipt: %+v", view)
 	}
-	run(2)
+	run(3)
 	later := saveGraphReplaySource(t, e, th.ID, "Write a result", store.TurnDone)
 	replayFixtureReceipt(t, e, later, `write({"file_path":"notes.md","content":"new"})`, "Updated file /workspace/results/notes.md (3 bytes)")
-	view = run(3)
-	if len(view.Subjects) != 4 || len(view.Links) != 2 || len(requests.snapshot()) != 0 {
+	view = run(5)
+	if len(view.Subjects) != 5 || len(view.Links) != 5 || len(requests.snapshot()) != 0 || connectedComponents(view) != 1 {
 		t.Fatalf("incremental replay changed existing records: %+v", view)
 	}
 }
@@ -140,14 +141,15 @@ func TestLocalGraphReplayFindsEvidenceAfterAFullPageOfUnusableReceipts(t *testin
 	}
 	view := measureReplayGraph(t, e, th.ID, job.ID, time.Now(), new(time.Duration))
 	waitSettled(t, e, th.ID)
-	if view.Revision != 1 || len(view.Subjects) != 2 || len(view.Links) != 1 || view.Links[0].Rel != "has_host" {
+	host := slices.IndexFunc(view.Links, func(link store.GraphLink) bool { return link.Rel == "has_host" })
+	if view.Revision != 2 || len(view.Subjects) != 2 || len(view.Links) != 2 || host < 0 {
 		t.Fatalf("later receipt did not form the only committed relationship: %+v", view)
 	}
 	names := map[string]string{}
 	for _, subject := range view.Subjects {
 		names[subject.ID] = subject.Name
 	}
-	link := view.Links[0]
+	link := view.Links[host]
 	if names[link.FromID] != "https://203.0.113.5/reference" || names[link.ToID] != "203.0.113.5" ||
 		len(link.Evidence) != 1 || link.Evidence[0].TurnID != found.ID || link.Evidence[0].Seq != want.Seq {
 		t.Fatalf("relationship did not cite its original fetch: %+v", link)
@@ -193,7 +195,8 @@ func TestLocalGraphReplayResumesAfterClearWithoutLosingCommittedReceipts(t *test
 		t.Fatalf("resume graph replay: resumed=%d err=%v", resumed, err)
 	}
 	after := measureReplayGraph(t, e, th.ID, job.ID, time.Now(), new(time.Duration))
-	if after.Revision != 3 || len(after.Links) != 2 || after.Links[0].ID != before.Links[0].ID {
+	kept := slices.ContainsFunc(after.Links, func(link store.GraphLink) bool { return link.ID == before.Links[0].ID })
+	if after.Revision != 5 || len(after.Links) != 4 || !kept || connectedComponents(after) != 1 {
 		t.Fatalf("restore rewrote the already visible batch: before=%+v after=%+v", before, after)
 	}
 }
@@ -317,20 +320,27 @@ func TestGraphSemanticReplayResubmitsOnlyAnswersWithoutAWriteReceipt(t *testing.
 
 func TestGraphSemanticReplayValidatesTheModelResponseBeforeWriting(t *testing.T) {
 	for _, tc := range []struct {
-		name, content, failure string
+		name, content, failure, finishReason string
+		retry                                bool
 	}{
-		{"malformed", `{"proposals":[`, "enrichment returned malformed JSON"},
-		{"missing array", `{}`, "requires a proposals array"},
-		{"duplicate source", `{"proposals":[{"source":%[1]d,"todos":["Follow up"]},{"source":%[1]d}]}`, "duplicate source"},
-		{"fenced JSON", "```json\n{\"proposals\":[{\"source\":%d,\"todos\":[\"Follow up\"]}]}\n```", ""},
-		{"unexpected tool call", "", "requires JSON text"},
+		{"malformed twice", `{"proposals":[`, "enrichment returned malformed JSON", "stop", true},
+		{"foreign citation on retry", `{"proposals":[{"source":99999,"todos":["Unsupported action"]}]}`, "outside this request", "stop", true},
+		{"output limit on retry", `{"proposals":[]}`, swarm.ErrOutputBudget.Error(), "length", true},
+		{"missing array", `{}`, "requires a proposals array", "stop", false},
+		{"duplicate source", `{"proposals":[{"source":%[1]d,"todos":["Follow up"]},{"source":%[1]d}]}`, "duplicate source", "stop", false},
+		{"fenced JSON", "```json\n{\"proposals\":[{\"source\":%d,\"todos\":[\"Follow up\"]}]}\n```", "", "stop", false},
+		{"unexpected tool call", "", "requires JSON text", "stop", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			e, requests := newGraphReplayHTTPEngine(t, func(w http.ResponseWriter, _ int, req scheduleCompletionRequest) {
+			e, requests := newGraphReplayHTTPEngine(t, func(w http.ResponseWriter, step int, req scheduleCompletionRequest) {
 				var sources []graphSemanticSource
 				if json.Unmarshal([]byte(req.Messages[1].Content), &sources) != nil || len(sources) != 1 {
 					t.Error("expected a single excerpt")
 					http.Error(w, "invalid request", http.StatusBadRequest)
+					return
+				}
+				if tc.retry && step == 1 {
+					writeContextFlowReply(w, req.Stream, map[string]any{"content": `{"proposals":[`}, "stop")
 					return
 				}
 				if tc.content == "" {
@@ -341,7 +351,7 @@ func TestGraphSemanticReplayValidatesTheModelResponseBeforeWriting(t *testing.T)
 				if strings.Contains(content, "%") {
 					content = fmt.Sprintf(content, sources[0].Seq)
 				}
-				writeContextFlowReply(w, req.Stream, map[string]any{"content": content}, "stop")
+				writeContextFlowReply(w, req.Stream, map[string]any{"content": content}, tc.finishReason)
 			})
 			th, err := e.CreateThread("Semantic proposal validation", "", "")
 			if err != nil {
@@ -356,8 +366,12 @@ func TestGraphSemanticReplayValidatesTheModelResponseBeforeWriting(t *testing.T)
 			finished := waitForTurn(t, e, job.ID)
 			waitSettled(t, e, th.ID)
 			view, err := e.ReadThreadGraph(t.Context(), th.ID, store.GraphQuery{All: true, Limit: -1})
-			if err != nil || len(requests.snapshot()) != 1 {
-				t.Fatalf("expected one generation: err=%v requests=%d", err, len(requests.snapshot()))
+			wantRequests := 1
+			if tc.retry {
+				wantRequests++
+			}
+			if err != nil || len(requests.snapshot()) != wantRequests {
+				t.Fatalf("expected %d generations: err=%v requests=%d", wantRequests, err, len(requests.snapshot()))
 			}
 			if tc.failure == "" {
 				if finished.Status != store.TurnDone || len(view.Todos) != 1 || view.Todos[0].Status != graph.TodoOpen {
@@ -548,14 +562,11 @@ func TestGraphReplaySameHistoryLatencyAndEvidenceCoverage(t *testing.T) {
 		fileAnswer    = "The report was written to /workspace/results/report.md."
 		companyAnswer = "Northwind Labs acquired Cedar Works."
 	)
-	const webBatch = `{"subjects":[{"ref":"u","kind":"url","attrs":{"url":"https://docs.example.test/guide"}},{"ref":"d","kind":"domain","attrs":{"domain":"docs.example.test"}}],"links":[{"from":"u","to":"d","rel":"has_host"}]}`
-	const fileBatch = `{"subjects":[{"ref":"f","kind":"file","attrs":{"path":"/workspace/results/report.md"}},{"ref":"d","kind":"file","attrs":{"path":"/workspace/results"}}],"links":[{"from":"f","to":"d","rel":"in_directory"}]}`
-	const companyBatch = `{"subjects":[{"ref":"a","kind":"company","attrs":{"name":"Northwind Labs"}},{"ref":"b","kind":"company","attrs":{"name":"Cedar Works"}}],"links":[{"from":"a","to":"b","rel":"acquired"}]}`
 	for _, arm := range []struct {
 		name                                          string
 		modelCalls, supportedSubjects, supportedLinks int
 		totalSubjects, totalLinks                     int
-	}{{"legacy", 6, 0, 0, 6, 3}, {"local", 0, 4, 2, 4, 2}, {"local_then_semantic", 1, 6, 3, 6, 3}} {
+	}{{"local", 0, 5, 4, 5, 5}, {"local_then_semantic", 1, 7, 5, 7, 6}} {
 		t.Run(arm.name, func(t *testing.T) {
 			e, requests := newGraphReplayHTTPEngine(t, func(w http.ResponseWriter, step int, req scheduleCompletionRequest) {
 				time.Sleep(40 * time.Millisecond)
@@ -573,18 +584,8 @@ func TestGraphReplaySameHistoryLatencyAndEvidenceCoverage(t *testing.T) {
 					graphSemanticFixtureReply(w, req, []graphSemanticProposal{companyGraphFixtureProposal(sources[2].Seq, "Northwind Labs", "Cedar Works")})
 					return
 				}
-				if step%2 == 0 {
-					writeContextFlowReply(w, req.Stream, map[string]any{"content": "Recorded."}, "stop")
-					return
-				}
-				batches := []string{webBatch, fileBatch, companyBatch}
-				if step > 2*len(batches) {
-					t.Errorf("unexpected model request %d", step)
-					http.Error(w, "unexpected request", http.StatusBadRequest)
-					return
-				}
-				batch := batches[(step-1)/2]
-				graphToolCall(w, req, "one", ToolUpdateGraph, batch)
+				t.Errorf("unexpected non-semantic model request %d", step)
+				http.Error(w, "unexpected request", http.StatusBadRequest)
 			})
 			th, err := e.CreateThread("Identical replay corpus", "", "")
 			if err != nil {
@@ -604,17 +605,13 @@ func TestGraphReplaySameHistoryLatencyAndEvidenceCoverage(t *testing.T) {
 				case 1:
 					ev := replayFixtureReceipt(t, e, source, `write({"file_path":"report.md"})`, "Updated file /workspace/results/report.md (24 bytes)")
 					evidenceByName["/workspace/results/report.md"], evidenceByName["/workspace/results"] = ev.Seq, ev.Seq
+					evidenceByName["/workspace"] = ev.Seq
 				case 2:
 					evidenceByName["Northwind Labs"], evidenceByName["Cedar Works"] = event.Seq, event.Seq
 				}
 			}
 			start := time.Now()
-			var turn *store.Turn
-			if arm.name == "legacy" {
-				turn, err = e.startGraphReplay(th.ID, "", false, "")
-			} else {
-				turn, err = e.ExtractGraph(th.ID, false, "")
-			}
+			turn, err := e.ExtractGraph(th.ID, false, "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -637,9 +634,12 @@ func TestGraphReplaySameHistoryLatencyAndEvidenceCoverage(t *testing.T) {
 			byID := map[string]int64{}
 			names := map[string]string{}
 			expectedLinks := map[[3]string]bool{
-				{"https://docs.example.test/guide", "docs.example.test", "has_host"}:   true,
-				{"/workspace/results/report.md", "/workspace/results", "in_directory"}: true,
-				{"Northwind Labs", "Cedar Works", "acquired"}:                          true,
+				{"https://docs.example.test/guide", "docs.example.test", "has_host"}:      true,
+				{"https://docs.example.test/guide", "docs.example.test", "recorded_with"}: true,
+				{"/workspace/results/report.md", "/workspace/results", "in_directory"}:    true,
+				{"/workspace/results", "/workspace", "in_directory"}:                      true,
+				{"/workspace/results/report.md", "docs.example.test", "recorded_with"}:    true,
+				{"Northwind Labs", "Cedar Works", "acquired"}:                             true,
 			}
 			subjects, links := 0, 0
 			for _, sub := range view.Subjects {

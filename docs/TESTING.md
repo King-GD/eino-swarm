@@ -319,8 +319,14 @@ still cancels an unresponsive list before the model, a failed list keeps the
 turn on the proxies, switching one direct tool off removes it from the next
 request, and restoring a worker keeps the stored names. A missing catalog does
 not silently replace those names with the other pair.
-`internal/mcpclient/catalog_test.go` checks the mode-0600 cache, the query
-versus exact-schema list, and that a direct tool connects only when called.
+`internal/mcpclient/tool_name_test.go` locks the Issue #183 hash identity:
+the registered truncated wire name stays stable, a full-spelling alias with the
+same hash dispatches through ToolsNode to the real MCP call, a wrong hash does
+not resolve, and disabled or switched-off bindings refuse the alias.
+`unknown_tool_test.go` checks `RegisteredToolsNode` keeps those aliases without
+advertising a second schema. `internal/mcpclient/catalog_test.go` checks the
+mode-0600 cache, the query versus exact-schema list, and that a direct tool
+connects only when called.
 The two static proxy tools connect only during actual runtime calls. List
 supports query, exact-name selection and paging; an unfiltered page omits
 input schemas. Call uses the listed remote name. Connection waiters must
@@ -552,7 +558,7 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   turn. `internal/store/graph_merge_test.go` checks task-to-project copy,
   matching identities, remapped links and to-dos, same-revision and concurrent
   retries, legacy project rows and rollback after failed writes. `internal/graph/types_test.go` covers the 32/33 evidence boundary.
-- `go test -race ./internal/engine -run 'Test(OrdinaryAnswer|VoluntaryGraph|ManagerReadsTheExistingGraph|GraphSwitchOff|GraphGuidance|DelegatedWorkerReadsTheGraph|Digest|LegacyGraphReplay|GraphWritesAreRefused)'`
+- `go test -race ./internal/engine -run 'Test(OrdinaryAnswer|VoluntaryGraph|ManagerReadsTheExistingGraph|GraphSwitchOff|GraphGuidance|DelegatedWorkerReadsTheGraph|Digest|GraphSnapshotKeepsRepository|GraphWritesAreRefused|StartGraphReplayRefuses)'`
   exercises the real Registry, ADK and HTTP model boundary. It verifies that
   the manager can choose to write with the selected source receipt, the worker
   can read existing records, and the original chart
@@ -573,12 +579,18 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   `TestLocalGraphReplayResumesAfterClearWithoutLosingCommittedReceipts`
   exercises startup recovery after a clear and first commit. The store also
   checks that a different replay can still perform a new explicit clear.
-  `TestGraphReplaySameHistoryLatencyAndEvidenceCoverage` drives the legacy,
-  local and local-plus-enrichment paths with identical transcripts. It logs
-  time to the first linked snapshot, wall time, actual loopback model request
-  counts and coverage against the fixture's six subjects and three links.
-  The loopback model has a fixed 40 ms response delay. Its answers exercise
-  validation and provenance without estimating production model quality.
+  `TestGraphReplaySameHistoryLatencyAndEvidenceCoverage` drives the local and
+  local-plus-enrichment paths with identical transcripts. It logs time to the
+  first linked snapshot, wall time, actual loopback model request counts and
+  coverage against the fixture's subjects and links. The loopback model has a
+  fixed 40 ms response delay. Its answers exercise validation and provenance
+  without estimating production model quality. Empty/legacy replay modes are
+  refused (`TestStartGraphReplayRefusesEmptyOrUnknownMode`).
+  Local replay also stores parent directories above the immediate parent
+  and `recorded_with` task links.
+  `TestLocalReplayKeepsEarlierComponentAfterAnInterruptedPair` persists a
+  direct URL/host pair without its task link, then replays it into the original
+  connected file graph.
 - `TestGraphSemanticReplayUsesSourceOrderWithAuthorizedDecisionModel`
   drives both replay modes through a Gateway fixture with a decision model.
   It checks zero model calls for local replay, no decision request during
@@ -596,8 +608,11 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   `TestGraphSemanticReplayRepairsOnlyTheSourceWithAnInvalidLink` checks that
   equal endpoint identities roll back the original proposal and trigger one
   source-specific retry without reprocessing the other excerpts.
-  `TestGraphSemanticReplaySplitsMalformedResponseInSourceOrder` checks the
-  source order and Trace reason when the batch contains malformed JSON.
+  `TestGraphSemanticReplayRetriesMalformedExcerptAfterBatchSplit` checks
+  source order, preserved evidence and Trace when malformed JSON persists
+  after splitting. `TestGraphSemanticReplayValidatesTheModelResponseBeforeWriting`
+  also checks that malformed JSON, output exhaustion and foreign citations
+  on retry terminate without writing.
   `TestGraphSemanticReplayStopCancelsRepairAndKeepsCommittedRecords` checks
   provider cancellation and the committed graph while a repair is in flight.
 - `go test -race ./internal/server -run 'Test(GraphRoutes|ProjectMembership|GraphUpdatedFrame|GraphStream|ExtractGraph|ProjectMemberReplays)'`
@@ -618,9 +633,25 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   rules (`graph-canvas.test.ts`), the shared kind catalog and revision frames,
   the store's revision/race handling and the read-only panel (to-do order,
   highlight and filter clicks, credential masks, failed read and retry).
-- Desktop browser: `frontend/e2e/graph-panel.spec.ts` draws the real force-graph
+- `TestGraphTraceSourcesCommitOnTheFirstWrite` replays the shape of a support
+  Trace through the real HTTP model adapter and Registry with offline results.
+  It verifies a source read with a limit followed by one committed graph write
+  whose two subjects cite exactly the selected durable tool results. The model
+  receives the same refs on the original tool outputs before any graph call,
+  and durable history retains the original output text. The batch includes a
+  mislabeled IP literal to verify that the stored kind is `ip`.
+  `TestGraphSourceRefsWaitForTheDurableResult` checks a model input that
+  arrives before the matching receipt is visible in storage.
+  `TestGraphResponsesSchemaRequiresLinksInTheWriteBatch` checks that the
+  streaming Responses request marks the link array and its endpoints required.
+- Desktop browser: `frontend/e2e/graph-panel.spec.ts` checks the collapsed
+  `read_graph` summary and its expandable receipt. It draws the real force-graph
   canvas, reads the rings through the `__graphScene` test hook, clicks to-dos and
-  nodes, and reads `graph_updated` over the real SSE listener. One case holds
+  nodes, and reads `graph_updated` over the real SSE listener. It holds replay
+  admission across a tab switch, confirms both actions stay disabled, then
+  runs semantic enrichment after replay completes. The HTTP regression pauses
+  an admitted replay and verifies a second action returns `busy` while the
+  original turn completes with no extra model-history input. One case holds
   the clear request while a separate HTTP request moves the conversation,
   verifies the server conflict, and observes the panel switching owners.
   Give a
@@ -706,6 +737,14 @@ observations; unknown usage cannot establish token savings. Fast failures do
 not become successful speedups. Mock comparisons are explicitly marked
 synthetic and do not export real token/time improvements. An arm may set
 `graph` (a real boolean) to turn the work graph on or off for that arm.
+
+The [Skill quality protocol](../evals/skills/README.md) freezes the target
+variant separately from the task and checks actual model-input visibility.
+With `ZWAI_SKILL_EVAL_TEST_BINARY` set to an identified build,
+`test_agent_eval_skill.py` exercises both catalog scopes through real engine
+HTTP and a scripted upstream. The Go race regressions in
+`internal/engine/skill_receipt_http_test.go` cover task provenance through the
+real adapter, including clipped results and maintenance reads.
 `python3 -m unittest tools.test_agent_eval tools.test_agent_eval_limits tools.test_agent_eval_compare tools.test_agent_eval_prereview tools.test_agent_eval_models tools.test_agent_eval_pair tools.test_agent_eval_proxy tools.test_agent_eval_reconcile tools.test_agent_eval_graph`
 runs the offline harness suites.
 
@@ -1648,6 +1687,11 @@ live、保存回答和下次模型输入中缺席；纠正后真实 `wait_agents
 `internal/engine/worker_completion_budget_test.go` 验证原 turn 的持久化纠正额度及存储失败边界。
 首次 `model_retry` reason 为 `workers_uncollected`，携带 `worker_ids`；再次
 提前 final 进入带原因的收取暂停，保持同一 running turn 和 worker 请求。
+同文件与 `final_answer_only_test.go` 还覆盖 `reasoning_only_final`：人类续额
+不清除该收据，且 `FinalAnswerOnly` 在库层对空正文返回 `ErrEmptyFinalAnswer`、
+不执行 manager 工具。`visible_final_test.go` 覆盖 Stop／重复收据／已删除 turn
+的 claim 拒绝；`visible_final_restore_test.go` 验证已保存可见候选在带
+`reasoning_only_final` 收据时恢复后只继续核对、不再请求 manager。
 `worker_completion_wake_test.go` 与 `settlement_wait_test.go` 覆盖绑定所有运行
 generation 完成后每 turn 至多一次自动唤醒，仍须真实 wait 收取；自动回执不
 重置纠正额度，历史 finished 未收取与普通 cap 保持人工暂停，Stop／拒绝和
@@ -2345,8 +2389,23 @@ regressions after changing snapshot reads in `worker_ownership.go` or
 stale local drafts after phone edits, explicit timeout edits, failed writes and
 queued reverts. `frontend/e2e/settings-timeout-concurrency.spec.ts` changes PC
 timeouts through the real API while Settings stays open, edits an unrelated
-field and verifies both saved values survive. Catalog refresh must also omit
-unchanged timeouts after awaited discovery.
+field and verifies both saved values survive. The real HTTP regression in
+`internal/server/model_catalog_refresh_test.go` also blocks upstream discovery
+while another request saves timeouts or disables the provider, then verifies
+the final configuration. `TestCatalogRefreshRefusesPartialApplyOnDiscoveryFailure`
+probes two enabled providers where one returns a catalog and the other fails,
+and asserts neither catalog is written.
+
+The real LOCAL account browser fixture covers disabling the only personal
+provider, model refresh with zero upstream requests while it is disabled,
+reloading the historical selection and re-enabling the provider. Use a private
+port and output directory.
+
+```bash
+make frontend
+cd frontend
+ZWAI_E2E_PROVIDER_VISIBILITY=1 ZWAI_E2E_PORT=8926 npx playwright test provider-visibility.spec.ts --output /tmp/zwai-provider-visibility
+```
 
 Phone hook/sheet tests cover loading, edited-field patches, invalid seconds,
 retry, old-host feedback and stale link/generation callbacks.
@@ -7538,8 +7597,8 @@ Several things are tested here, some as pure logic and some in jsdom:
   queue, and an idle enqueue falls
   through to starting a turn; a title event renaming the open conversation (and a failed
   namer leaving the placeholder, and a `done` `refreshThreads` whose GET
-  is still `title_auto` — or omits the field — not stomping that name — `src/lib/thread-title.ts`); `refreshCatalogs` rediscovering every
-  endpoint with a URL without rebooting the open conversation; a live
+  is still `title_auto` — or omits the field — not stomping that name — `src/lib/thread-title.ts`); `refreshCatalogs` re-reading the published
+  directory after refresh without rebooting the open conversation; a live
   `usage` event filling the composer snapshot (reload reads it from GET);
   and opening a conversation whose live-edge page is only worker tools pages
   older events until a manager row exists before painting as loaded.
@@ -8805,6 +8864,16 @@ then taps each attachment separately and verifies decoded dimensions and byte ha
 The packaged iOS case uses `ios-transcript-images.swift`,
 `IOS_LAYOUT_QUERY='/?mock=1&tick=0&history=input-images'`, Local mode and
 `AppUITests/BindFlowTests/testPCAttachedImagesLoadOnlyAfterTappingView`.
+
+Workspace media regressions use the real desktop HTTP download handler and
+decodable AAC M4A, H.264 MP4 and PCM WAV fixtures. The phone Range reader tests
+the two-byte probe, bounded chunks, seeks above 32 MiB, file replacement and
+cancellation. Paired browser cases open the same fixtures through Outputs and
+observe playback time and decoded video frames. The packaged mobile scenarios
+use `IOS_LAYOUT_SCENARIO=ios-wait-layout.swift` and
+`IOS_LAYOUT_QUERY='/?mock=1&tick=0&file-preview=streaming'` in Local mode for
+`AppUITests/BindFlowTests/testPhoneOutputMediaStreamsInThePackagedApp`.
+Android uses `com.lubyruffy.zwai.FilePreviewControlsTest#nativeMediaStreamsFromOutputs`.
 
 The EPUB cases in `mobile/e2e/file-preview-controls.spec.ts` open a packaged
 book through Outputs and turn pages within and across chapters using taps.

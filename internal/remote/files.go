@@ -118,7 +118,8 @@ func handleFileChunk(eng *engine.Engine, req Request, path, sessionID string) Re
 	resp.FileView = &view
 	resp.FileChunk = &FileChunkView{
 		Path: req.FilePath, Name: name, Size: info.Size(), MIME: contentType,
-		Offset: req.Before, NextOffset: next, Data: base64.StdEncoding.EncodeToString(data),
+		Modified: strconv.FormatInt(info.ModTime().UnixNano(), 10),
+		Offset:   req.Before, NextOffset: next, Data: base64.StdEncoding.EncodeToString(data),
 		More: next < info.Size(),
 	}
 	return resp

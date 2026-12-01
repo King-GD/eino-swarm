@@ -795,7 +795,11 @@ the same way as a key you are not replacing:
 | `true` | show the endpoint in the composer. The yaml omits the key. |
 | `false` | hide it from `GET /api/models` and the paired phone catalog. |
 
-A PUT that hides the current `default` moves `default` to the first endpoint still on. A PUT that would hide every endpoint leaves the default one on.
+A PUT that hides the current `default` moves `default` to the first endpoint still on.
+When every personal provider is off, PUT keeps the stored default ID and every
+switch stays off. In LOCAL, new conversations can use an authorized account
+chat model. Without one, `GET /api/models` returns an empty `default` and
+implicit conversation creation reports that a provider needs to be enabled.
 
 `first_byte_timeout_seconds` sets this provider's wait for response headers,
 independently of `timeout_seconds` (silence after streaming starts). The default
@@ -896,11 +900,24 @@ same source and embedding model.
 Archived conversations stay out. Tool dumps are not indexed. The one-id
 troubleshooting path is still the turn: search is a palette, not a trace.
 
+### `POST /api/models/refresh`
+
+The PC/Web composer sends an empty POST. The server discovers models only for
+enabled personal providers with a base URL. It saves catalog names, reported
+context windows and a first model when the configured model is blank. It applies
+a result only while the provider is still enabled and its endpoint, key and
+catalog fields match the discovery snapshot. Other settings and saved
+conversation selections are preserved. Returns `204` on success. Discovery is
+transactional across listed providers: any still-matching discovery failure
+refuses the whole refresh and leaves every personal catalog unchanged. Read
+`GET /api/models` for the current list. Account catalogs refresh through the
+account lifecycle.
+
 ### `POST /api/models/discover`
 
 Lists the names an OpenAI-compatible endpoint serves (`GET {base_url}/models`).
-The listing is applied to the Settings document and written the same way as
-any other edit (debounced, flushed when leaving the sheet).
+Settings can discover models for a disabled provider. The listing is applied
+to the Settings document and written the same way as any other edit (debounced, flushed when leaving the sheet).
 
 ```json
 {"provider_id": "default", "base_url": "https://endpoint/v1", "api_key": "optional"}
@@ -1806,6 +1823,10 @@ EPUB previews are limited to 8 MiB. HTML renders in a sandboxed artifact
 without same-origin access. CSV/TSV render as tables. DOCX, XLSX, PPTX and
 EPUB render saved package content without macros, formula execution or
 external links. SVG stays source text.
+Workspace chunks may also include `modified`, the filesystem modification
+time as a decimal string in Unix nanoseconds. Phone playback checks size, MIME,
+and that value across ranges. Playback starts a bounded sequence of these
+existing RPCs at each requested byte offset, including after a seek.
 
 Progress uses validated byte offsets and the total size from `file_chunk`.
 Each subsequent request starts a fresh 15-second window. If it elapses, the
@@ -1931,8 +1952,12 @@ subjects and to-dos. Attributes the catalog marks `secret` are left out of
 
 `POST /api/threads/:id/graph/extract` starts a local replay turn
 (`graph_replay_mode: "local"`). It adds supported, paired tool results from
-completed source turns in order, cites the original event, and skips receipts
-already applied to this task. It requires no model, network lookup or filesystem
+completed source turns in order, cites the original event, and skips a source
+once its connectivity receipt is stored. A file is linked up its parent
+directories to the first directory on that volume. Each receipt links its
+results to a shared anchor with `recorded_with`. Later replays reuse the
+committed anchor to connect interrupted or older direct pairs.
+It requires no model, network lookup or filesystem
 access to the cited files. `clear=1` explicitly deletes the task graph and its
 prior receipts before replay, after admission. The desktop sends the
 confirmed `owner_id` with `clear=1`. A different owner returns `409`
@@ -1949,11 +1974,12 @@ the new `turn`. Work records switched off is
 conversation's selected model and sends up to four saved answer excerpts
 directly to generation in their original turn order. Generation returns
 source-specific proposals in a JSON object. Invalid, truncated, or timed-out
-responses can split a batch. The host validates the response's source
-identifiers before writing proposals from that request. A proposal refused
-by graph validation can retry once for its excerpt. Proposals cite original
-answer events, create leads and open to-dos, and use the same revision
-delivery. A failed excerpt can leave an error turn with other revisions
+responses can split a batch. An extraction request for one excerpt gets one
+format-guided retry at the same output budget if it returns unparseable JSON.
+The host validates source identifiers before writing proposals from the
+response. A proposal refused by graph validation can retry once for its
+excerpt. Proposals cite original answer events, create leads and open to-dos,
+and use the same revision delivery. A failed excerpt can leave an error turn with other revisions
 already committed. Trace counts generation requests, including retries.
 Repeating the request reads only completed answer excerpts that still lack
 a semantic graph write receipt.
@@ -2073,7 +2099,8 @@ family is still on disk. Opening this endpoint does not fold them.
 Project and library memory responses include `skill_stale_days`, the configured
 advisory threshold. Each skill also includes `views` (number) and
 `last_viewed_at` (UTC timestamp; zero time means never viewed). Agent
-`skill_view` increments usage; HTTP reads, list and copy calls do not. The
+`skill_view` in a task increments usage. Review, distillation, tidy, HTTP reads,
+list and copy calls are maintenance reads. Older counters may include them. The
 prompt index omits these fields, and copies start at zero. Each skill also
 reports what it costs: `index_chars` is the length, in characters, of its line
 in the prompt's skill index and `body_chars` the length of the body a
@@ -2082,6 +2109,12 @@ in the prompt's skill index and `body_chars` the length of the body a
 index lines and `unviewed_chars` the part from skills no agent has viewed.
 Catalog tidy shows the reviewer the same index/body sizes for each stale
 candidate.
+
+A durable task `tool_result` in Trace can carry an optional `skill_read`
+object with `catalog`, `name`, and `revision`. It describes the learned
+procedure returned to the caller. It can identify that revision even when
+the stored preview of the result is clipped. Older Trace results may lack
+the observation.
 
 ### External skill packages
 
@@ -3784,6 +3817,13 @@ agent-written HTML file must not run as script in the app's own origin. The
 path is opened beneath the workspace root with symlinks resolved: a link whose
 target stays inside is followed, one that leads outside is `400`. The name is
 used exactly as sent; surrounding whitespace is part of it.
+
+`GET` and `HEAD` also accept `preview=media` with the same `scope` and
+`file_root`. This mode requires a regular file with a supported audio or video
+extension and assigns its canonical media MIME type. For example, `.m4a`
+returns `audio/mp4` and `.mp4` returns `video/mp4`. Unsupported files receive
+`415`. The attachment and nosniff headers still apply. Range requests may
+return `206` with `Content-Range`, or `416` for an unsatisfiable range.
 
 ### `GET /api/threads/:id/input-images/:image_id`
 

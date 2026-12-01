@@ -241,7 +241,9 @@ func TestRefreshCatalogDeadlineCancelsAnUnresponsiveUpstream(t *testing.T) {
 // now, including the signed-in server's models, ahead of the PC's own services.
 // The account's credential and endpoint stay on the PC.
 func TestRefreshCatalogListsAccountModelsFirstWithoutTheirCredential(t *testing.T) {
+	var probes atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		probes.Add(1)
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, `{"data":[{"id":"own-a"}]}`)
 	}))
@@ -271,6 +273,22 @@ func TestRefreshCatalogListsAccountModelsFirstWithoutTheirCredential(t *testing.
 	}
 	if !resp.Models[0].Default {
 		t.Fatalf("a new conversation starts on the account's first model: %+v", resp.Models)
+	}
+	if probes.Load() != 1 {
+		t.Fatalf("enabled personal endpoint probes = %d, want 1", probes.Load())
+	}
+	if err := e.Config().Update(func(c *config.Config) error {
+		off := false
+		c.Models.Providers[0].Enabled = &off
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range []string{OpCatalog, OpRefreshCatalog} {
+		hidden := Handle(e, config.RemoteConfig{}, Request{ID: "after-disable", Op: op}, "relay", "session")
+		if !hidden.OK || !reflect.DeepEqual(hidden.Models, resp.Models[:2]) || probes.Load() != 1 {
+			t.Fatalf("%s after disable: models=%v requests=%d error=%s", op, hidden.Models, probes.Load(), hidden.Error)
+		}
 	}
 	raw, _ := json.Marshal(resp)
 	if strings.Contains(string(raw), accountModelsToken) || strings.Contains(string(raw), "account.invalid") {

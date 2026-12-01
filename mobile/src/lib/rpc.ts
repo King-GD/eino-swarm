@@ -415,6 +415,7 @@ export type WorkspaceFile = {
 }
 
 export type FileChunk = {
+  modified?: string
   path: string
   name: string
   size: number

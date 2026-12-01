@@ -7,7 +7,7 @@ export const modelSettingsEn = {
     "Each endpoint is a row. The switch puts it in the composer. Open one to edit the URL, key, and default model.",
   "settings.models.listed": "Show {name} in the composer",
   "settings.models.listedHint":
-    "Off hides this endpoint from the model list. A conversation already using it stays on it. The last one stays on.",
+    "Off hides this endpoint from the model list. A conversation already using it stays on it. To turn off the last provider, sign in to an account with an available chat model.",
   "settings.models.add": "Add a provider",
   "settings.models.provider": "Provider",
   "settings.models.providerPlaceholder": "Name this provider",
@@ -99,7 +99,7 @@ export const modelSettingsZh: Record<keyof typeof modelSettingsEn, string> = {
     "每个接口一行。开关决定它出不出现在输入框的模型列表里。打开后可改 URL、密钥和默认模型。",
   "settings.models.listed": "在输入框里显示 {name}",
   "settings.models.listedHint":
-    "关掉后，这个接口不会出现在输入框的模型列表里。已经在用它的会话继续用。最后一个不能关。",
+    "关掉后，这个接口不会出现在输入框的模型列表里。已经在用它的会话继续用。账号有可用对话模型时，可以关掉最后一个自配服务。",
   "settings.models.add": "添加提供商",
   "settings.models.provider": "提供商",
   "settings.models.providerPlaceholder": "给这个提供商起名",

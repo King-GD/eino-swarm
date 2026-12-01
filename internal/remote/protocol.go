@@ -277,6 +277,7 @@ type FileView struct {
 
 // FileChunkView carries one bounded slice of a workspace file over pairlink.
 type FileChunkView struct {
+	Modified   string `json:"modified,omitempty"`
 	Path       string `json:"path"`
 	Name       string `json:"name"`
 	Size       int64  `json:"size"`

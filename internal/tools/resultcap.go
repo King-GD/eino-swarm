@@ -41,6 +41,18 @@ func (c *resultCap) Info(ctx context.Context) (*schema.ToolInfo, error) {
 	return c.inner.Info(ctx)
 }
 
+// NameAliases forwards MCP full-spelling aliases through the result cap so
+// ToolsNode can resolve them without advertising a second schema.
+func (c *resultCap) NameAliases() []string {
+	if c == nil {
+		return nil
+	}
+	if aliased, ok := c.inner.(interface{ NameAliases() []string }); ok {
+		return aliased.NameAliases()
+	}
+	return nil
+}
+
 func (c *resultCap) InvokableRun(ctx context.Context, args string, opts ...tool.Option) (string, error) {
 	out, err := c.inner.InvokableRun(ctx, args, opts...)
 	if c.exec {

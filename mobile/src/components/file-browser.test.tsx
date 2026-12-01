@@ -104,6 +104,36 @@ describe("phone file browser", () => {
     expect(await screen.findByText(t("files.saved"))).toBeInTheDocument()
   })
 
+  it("requires a fresh media download request after switching paired links", async () => {
+    nativeSave.enabled = true
+    const media = { ...entry, path: "recording.m4a", name: "recording.m4a" }
+    const original = link(false, [media], "old", "audio/mp4")
+    const replacement = link(false, [media], "new", "audio/mp4")
+    const list = original.rpc
+    let finish!: (result: RemoteResponse) => void
+    const read = vi.fn(() => new Promise<RemoteResponse>((resolve) => { finish = resolve }))
+    original.rpc = (req) => req.op === "files" ? list(req) : read()
+    const onClose = vi.fn()
+    const { rerender } = render(<FileBrowser link={original} threadId="t1" onClose={onClose} />)
+    fireEvent.click(await screen.findByRole("button", { name: media.name }))
+    expect(read).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: t("files.download") }))
+    expect(read).toHaveBeenCalledOnce()
+
+    rerender(<FileBrowser link={replacement} threadId="t1" onClose={onClose} />)
+    await act(async () => finish({
+      v: 1, id: "", ok: true,
+      file_chunk: { path: media.path, name: media.name, mime: "audio/mp4", size: 3,
+        offset: 0, next_offset: 3, data: btoa("old"), more: false },
+    }))
+    expect(vi.mocked(replacement.rpc).mock.calls.some(([req]) => req.op === "file_chunk")).toBe(false)
+    expect(nativeSave.saveFile).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: t("files.download") }))
+    await waitFor(() => expect(nativeSave.saveFile).toHaveBeenCalledWith({
+      name: media.name, mime: "audio/mp4", size: 3, data: btoa("new"),
+    }))
+  })
+
   it("makes a native save refusal visible and keeps the preview available for retry", async () => {
     nativeSave.enabled = true
     nativeSave.saveFile.mockRejectedValueOnce(new Error("provider_refused"))

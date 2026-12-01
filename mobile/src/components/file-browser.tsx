@@ -11,16 +11,18 @@ import { installAndroidBack } from "@/lib/android-back"
 import { t } from "@/lib/i18n"
 import type { RemoteLink } from "@/lib/link"
 import { listWorkspaceView, previewKind, readWorkspaceFile, RemoteFileError } from "@/lib/remote-files"
-import { FilePreviewAudio } from "../../../frontend/src/components/app/file-preview-audio"
-import { audioPreviewMime } from "../../../frontend/src/lib/audio-preview"
+import { FilePreviewMedia } from "../../../frontend/src/components/app/file-preview-media"
+import { PhoneMediaPreview } from "@/components/phone-media-preview"
+import { audioPreviewMime, previewMedia } from "../../../frontend/src/lib/audio-preview"
 import { documentFormat, isHtmlPreviewPath, tableDelimiter } from "../../../frontend/src/lib/documents/kind"
 import { chooseWorkspaceFile } from "../../../frontend/src/lib/workspace-file-ref"
 import type { WorkspaceFile } from "@/lib/rpc"
 import type { FileLocation, FileScope, FileView } from "../../../frontend/src/lib/types"
 
-type LoadedFile = { url: string; kind: ReturnType<typeof previewKind>; text: string; bytes: Uint8Array; mime: string }
 type FileProgress = { loaded: number; total?: number; waiting?: boolean }
 type FileSelection = Pick<WorkspaceFile, "path" | "name"> & { location: FileLocation }
+type FileReadTarget = { link: RemoteLink; threadId: string; selection: FileSelection }
+type LoadedFile = FileReadTarget & { url: string; kind: ReturnType<typeof previewKind>; text: string; bytes: Uint8Array; mime: string }
 
 function fileSize(size: number): string {
   if (size < 1024) return `${size} B`
@@ -62,7 +64,12 @@ export function FileBrowser({ link, threadId, onClose, status, running, covered 
   const loadingDirs = useRef(new Set<string>())
   const [selected, setSelected] = useState<FileSelection | null>(null)
   const [choices, setChoices] = useState<{ paths: string[]; location: FileLocation }>()
-  const [file, setFile] = useState<LoadedFile | null>(null)
+  const [downloadRequest, setDownloadRequest] = useState<FileReadTarget | null>(null)
+  const requestedDownload = downloadRequest?.selection === selected && downloadRequest.link === link && downloadRequest.threadId === threadId
+    ? downloadRequest : null
+  const media = selected ? previewMedia(selected.name) : undefined
+  const [loadedFile, setFile] = useState<LoadedFile | null>(null)
+  const file = loadedFile?.selection === selected && loadedFile.link === link && loadedFile.threadId === threadId ? loadedFile : null
   const [readRevision, setReadRevision] = useState(0)
   const [progress, setProgress] = useState<FileProgress | null>(null)
   const [fileError, setFileError] = useState("")
@@ -151,8 +158,15 @@ export function FileBrowser({ link, threadId, onClose, status, running, covered 
     const controller = new AbortController()
     const { signal } = controller
     let url = ""
-    // Pending download intent belongs to this read, including across link replacement.
-    setReadRevision((current) => current + 1)
+    const isMedia = Boolean(previewMedia(selected.name))
+    // Reset download intent when the file or paired host changes.
+    if (!requestedDownload) setReadRevision((current) => current + 1)
+    if (isMedia && !requestedDownload) {
+      setFile(null)
+      setProgress(null)
+      setFileError("")
+      return
+    }
     setFile(null)
     setProgress({ loaded: 0 })
     setFileError("")
@@ -167,7 +181,7 @@ export function FileBrowser({ link, threadId, onClose, status, running, covered 
         : kind === "image" || kind === "pdf" ? mime : "application/octet-stream"
       url = URL.createObjectURL(new Blob([bytes], { type: safeMime }))
       const text = kind === "text" ? new TextDecoder().decode(bytes) : ""
-      setFile({ url, kind, text, bytes, mime })
+      setFile({ link, threadId, selection: selected, url, kind, text, bytes, mime })
     }).catch((cause: unknown) => {
       if (!signal.aborted) setFileError(fileFailure(cause))
     }).finally(() => {
@@ -177,7 +191,7 @@ export function FileBrowser({ link, threadId, onClose, status, running, covered 
       controller.abort()
       if (url) URL.revokeObjectURL(url)
     }
-  }, [link, threadId, selected])
+  }, [link, threadId, selected, requestedDownload])
 
   const back = useCallback(() => {
     if (selected && !quickPath) setSelected(null)
@@ -264,9 +278,11 @@ export function FileBrowser({ link, threadId, onClose, status, running, covered 
       </div>
     ) : null}
     {fileError ? <p role="alert" className="text-sm text-destructive">{fileError}</p> : null}
-    {file?.kind === "download" ? <p className="text-sm text-muted-foreground">{t("files.unavailable")}</p> : null}
+    {!media && file?.kind === "download" ? <p className="text-sm text-muted-foreground">{t("files.unavailable")}</p> : null}
   </>
-  const download = selected && !fileError ? <FileDownload key={readRevision} name={selected.name} file={file} /> : null
+  const download = selected && (media || !fileError) ? <FileDownload key={JSON.stringify([selected.path, selected.location, readRevision])}
+    name={selected.name} file={file} readFailed={Boolean(fileError)}
+    onRequest={media ? () => setDownloadRequest({ link, threadId, selection: selected }) : undefined} /> : null
 
   return (
     <main data-testid="phone-file-browser" className="mx-auto flex h-full min-w-0 w-full max-w-lg flex-col overflow-hidden bg-background">
@@ -293,7 +309,10 @@ export function FileBrowser({ link, threadId, onClose, status, running, covered 
             {file?.kind === "text" && !isHtmlPreviewPath(selected.path) && !tableDelimiter(selected.path) ? <TextFilePreview key={file.url} path={selected.path} text={file.text} /> : null}
             {file?.kind === "document" ? <PhoneRichPreview key={file.url} link={link} threadId={threadId} path={selected.path} text="" bytes={file.bytes} /> : null}
             {file?.kind === "image" ? <ImageFilePreview key={file.url} src={file.url} name={selected.name} /> : null}
-            {file?.kind === "audio" ? <FilePreviewAudio key={file.url} src={file.url} name={selected.name} errorMessage={t("files.audioError")} /> : null}
+            {media ? <PhoneMediaPreview key={JSON.stringify([threadId, selected.path, selected.location])} link={link} threadId={threadId}
+              path={selected.path} name={selected.name} location={selected.location} media={media} /> : null}
+            {!media && file?.kind === "audio" ? <FilePreviewMedia key={file.url} kind="audio" src={file.url} name={selected.name}
+              playLabel={t("files.play")} errorMessage={t("files.audioError")} /> : null}
             {file?.kind === "pdf" ? <iframe src={file.url} title={selected.name} sandbox="allow-scripts" className="min-h-0 w-full flex-1 border-0" /> : null}
             {download ? <div className="shrink-0">{download}</div> : null}
           </>}

@@ -114,6 +114,17 @@ func (m *Manager) rememberDirect(name string, binding directBinding) {
 		m.direct = map[string]directBinding{}
 	}
 	m.direct[name] = binding
+	for _, alias := range DirectToolAliases(binding.ServerID, binding.Remote) {
+		if alias == "" || alias == name {
+			continue
+		}
+		// A colliding canonical name keeps its own binding; dispatch will not
+		// alias onto that name either.
+		if _, exists := m.direct[alias]; exists {
+			continue
+		}
+		m.direct[alias] = binding
+	}
 }
 
 func (m *Manager) lookupDirect(name string) (directBinding, bool) {
@@ -156,15 +167,29 @@ type directTool struct {
 	modelName string
 }
 
+func (t *directTool) remoteName() string {
+	if t == nil {
+		return ""
+	}
+	if t.remote.OriginalName != "" {
+		return t.remote.OriginalName
+	}
+	return t.remote.Name
+}
+
+func (t *directTool) NameAliases() []string {
+	if t == nil || t.holder == nil {
+		return nil
+	}
+	return DirectToolAliases(t.holder.server.ID, t.remoteName())
+}
+
 func (t *directTool) Info(context.Context) (*schema.ToolInfo, error) {
 	label := t.holder.server.Name
 	if label == "" {
 		label = t.holder.server.ID
 	}
-	remoteName := t.remote.OriginalName
-	if remoteName == "" {
-		remoteName = t.remote.Name
-	}
+	remoteName := t.remoteName()
 	described := t.remote
 	described.Name = t.modelName
 	described.Description = "MCP server " + quoteLabel(label) + " (id " + quoteLabel(t.holder.server.ID) + "), remote tool " + quoteLabel(remoteName) + ". " + t.remote.Description
@@ -184,10 +209,7 @@ func (t *directTool) InvokableRun(ctx context.Context, args string, _ ...tool.Op
 	if ctx.Err() != nil {
 		return t.failure("cancelled"), nil
 	}
-	remoteName := t.remote.OriginalName
-	if remoteName == "" {
-		remoteName = t.remote.Name
-	}
+	remoteName := t.remoteName()
 	if t.holder.manager != nil && t.holder.manager.remoteDisabled(t.holder.server.ID, remoteName) {
 		markExecutionFailed(ctx, "tool_switched_off", t.holder.server.ID)
 		return switchedOffRemoteResult(remoteName), nil

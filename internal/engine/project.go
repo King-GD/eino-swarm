@@ -404,8 +404,8 @@ func (e *Engine) projectContextFor(th *store.Thread) (*projectContext, error) {
 			e.log.Warn("could not read a project's memory", "project", p.ID, "err", err)
 		} else {
 			pc.memory = mem
-			pc.tools = memory.Tools(mem, nil, graphEnabled)
-			pc.viewTools = memory.ViewTools(mem)
+			pc.tools = memory.TaskTools(mem, p.ID, graphEnabled)
+			pc.viewTools = memory.TaskViewTools(mem, p.ID)
 			// An unreadable skills directory costs the index, not the notes.
 			if skills, err = mem.ListSkills(); err != nil {
 				e.log.Warn("could not list a project's skills", "project", p.ID, "err", err)
@@ -431,7 +431,7 @@ func (e *Engine) libraryLiveContext() *projectContext {
 		e.log.Warn("could not list the shared skill library", "err", err)
 		skills = nil
 	}
-	view := memory.ViewTools(mem)
+	view := memory.TaskViewTools(mem, memory.LibraryID)
 	return &projectContext{
 		memory:     mem,
 		library:    true,

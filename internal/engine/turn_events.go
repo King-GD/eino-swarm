@@ -47,6 +47,9 @@ func (e *Engine) record(ev store.Event) {
 			e.recordMu.Unlock()
 			return
 		}
+		// Live tool output is still useful after a storage failure. It cannot
+		// carry a structured observation advertised as durable.
+		ev.SkillRead = nil
 	}
 	// Store the manager answer before the event is visible. A client that
 	// reacts to agent_message by reading replay (or a crash right after the

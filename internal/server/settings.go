@@ -59,6 +59,7 @@ func (s *Server) getMeta(c *gin.Context) {
 	cfg := s.engine.Config().Snapshot()
 	pool := s.engine.Providers()
 	account := s.remote.AccountModels()
+	defaultProvider := pool.DefaultProviderID()
 	clients := s.Clients()
 	voice := s.speechService()
 	if clients == nil {
@@ -70,8 +71,8 @@ func (s *Server) getMeta(c *gin.Context) {
 		Version:         s.opts.Version,
 		Mode:            s.opts.Mode,
 		Mock:            pool.IsMock(),
-		Configured:      pool.IsMock() || cfg.Configured() || account.State == remote.AccountReady,
-		DefaultProvider: pool.DefaultProviderID(),
+		Configured:      pool.IsMock() || defaultProvider != "" && (cfg.Configured() || account.State == remote.AccountReady),
+		DefaultProvider: defaultProvider,
 		AccountModels:   account,
 		ReasoningLevels: config.ReasoningEfforts(),
 		DataDir:         cfg.DataDir(),
@@ -544,8 +545,12 @@ func (s *Server) getModels(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"models": []provider.Info{}, "default": "", "mock": false})
 		return
 	}
+	models := s.engine.Providers().List()
+	if models == nil {
+		models = []provider.Info{}
+	}
 	c.JSON(http.StatusOK, gin.H{
-		"models":  s.engine.Providers().List(),
+		"models":  models,
 		"default": s.engine.Providers().DefaultProviderID(),
 		"mock":    s.engine.Providers().IsMock(),
 	})

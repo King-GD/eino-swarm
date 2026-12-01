@@ -70,7 +70,7 @@ function ownServices() {
   return within(screen.getByRole("heading", { name: "Your own model services" }).closest("section")!)
 }
 
-beforeEach(() => useApp.setState({ meta: { product_mode: "local" } as Meta }))
+beforeEach(() => useApp.setState({ models: [], meta: { product_mode: "local" } as Meta }))
 
 async function clickDiscover() {
   await act(async () => {
@@ -86,6 +86,35 @@ afterEach(() => {
 })
 
 describe("ModelsTab", () => {
+  it.each([false, true])("uses selectable account rows to unlock the last local switch (ready=%s)", (ready) => {
+    useApp.setState({
+      meta: { product_mode: "local", account_models: { state: "ready", models: 1 } } as Meta,
+      models: [{
+        id: "gateway:fixture", provider_id: "gateway:fixture", label: "Account chat",
+        provider_label: "Account", model: "account-chat", ready, source: "account",
+      }],
+    })
+    const onChange = vi.fn()
+    render(<ModelsTab settings={base} onChange={onChange} />)
+    const toggle = ownServices().getByRole("switch", { name: "Show Endpoint in the composer" })
+    if (ready) {
+      expect(toggle).toBeEnabled()
+      fireEvent.click(toggle)
+      expect(onChange.mock.lastCall![0].models.providers[0].enabled).toBe(false)
+    } else {
+      expect(toggle).toBeDisabled()
+    }
+  })
+
+  it("does not display a disabled saved provider as the default", () => {
+    const settings = { ...base, models: {
+      ...base.models, providers: [{ ...base.models.providers[0], enabled: false }],
+    } }
+    render(<ModelsTab settings={settings} onChange={vi.fn()} />)
+    expect(ownServices().queryByText("default", { exact: true })).toBeNull()
+    expect(ownServices().queryByRole("button", { name: "Make default" })).toBeNull()
+  })
+
   it.each(["gateway", "local"] as const)("sets a personal default through the %s conversation binding", (mode) => {
     const provider = { ...base.models.providers[0], model: "personal-chat", ready: true }
     const gateway = "gateway:fixture"

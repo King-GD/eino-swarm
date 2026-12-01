@@ -118,15 +118,15 @@ def budget(args, task: dict) -> dict:
             "review_wait_s": args.review_wait}
 
 
-def private_write(path: Path, text: str) -> None:
+def private_write(path: Path, text: str | bytes) -> None:
     """Evidence is private without changing compiler/test subprocess umasks."""
     import os
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     try:
         os.fchmod(fd, 0o600)
-        with os.fdopen(fd, "w") as output:
-            output.write(text)
+        with os.fdopen(fd, "wb") as output:
+            output.write(text.encode() if isinstance(text, str) else text)
     except BaseException:
         try:
             os.close(fd)

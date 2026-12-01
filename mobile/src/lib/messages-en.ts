@@ -189,6 +189,8 @@ export const en = {
   "files.waiting": "Still waiting for file data…",
   "files.unavailable": "Preview unavailable. Download and open with another app.",
   "files.audioError": "This audio file could not be played. You can still download it.",
+  "files.play": "Play",
+  "files.videoError": "This video could not be played. You can still download it.",
   "files.updatePC": "This PC version does not support phone files yet. Update the PC first.",
   "files.tooLarge": "File exceeds the phone read limit (32 MB).",
   "files.download": "Download",

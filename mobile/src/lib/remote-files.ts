@@ -1,4 +1,5 @@
 import type { RemoteLink } from "./link"
+import type { RPCOptions } from "./client"
 import { OpFileChunk, OpFiles, OpGeneratedImageChunk, OpInputImageChunk, type RemoteRequest, type WorkspaceFile } from "./rpc"
 import { documentFormat } from "../../../frontend/src/lib/documents/kind"
 import { audioPreviewMime } from "../../../frontend/src/lib/audio-preview"
@@ -77,11 +78,44 @@ export async function readWorkspaceFile(
   },
   location?: FileLocation,
 ): Promise<{ bytes: Uint8Array<ArrayBuffer>; mime: string }> {
-  return readFileChunks(link, path, {
+  return readFileChunks(link, path, workspaceFileRequest(threadId, path, location), maxPhoneFileBytes, options)
+}
+
+function workspaceFileRequest(threadId: string, path: string, location?: FileLocation) {
+  return {
     op: OpFileChunk, thread_id: threadId, file_path: path,
     ...(location?.scope === "project" ? { file_scope: location.scope } : {}),
     ...(location?.root ? { file_root: location.root } : {}),
-  }, maxPhoneFileBytes, options)
+  }
+}
+
+export function readWorkspaceFileChunk(link: RemoteLink, threadId: string, path: string, offset: number,
+  location: FileLocation, signal: AbortSignal) {
+  return readValidatedChunk(link, path, workspaceFileRequest(threadId, path, location), offset, { signal })
+}
+
+async function readValidatedChunk(link: RemoteLink, id: string, request: Omit<RemoteRequest, "before" | "v" | "id">,
+  offset: number, options?: RPCOptions, maxBytes = Infinity) {
+  options?.signal?.throwIfAborted()
+  const resp = await link.rpc({ ...request, before: offset }, options)
+  options?.signal?.throwIfAborted()
+  const chunk = resp.file_chunk
+  if (!resp.ok || !chunk) throw new RemoteFileError(resp.code || "remote_error", resp.error || "file read failed")
+  if (request.file_root && resp.file_view?.root !== request.file_root) {
+    throw new RemoteFileError("file_root_changed", "File directory changed; refresh the file list")
+  }
+  if (chunk.path !== id || chunk.offset !== offset || !Number.isSafeInteger(chunk.size) || chunk.size < 0) {
+    throw new Error("file changed while reading")
+  }
+  if (chunk.size > maxBytes) throw new RemoteFileError("file_too_large", "file exceeds the phone read limit")
+  if (typeof chunk.data !== "string" || chunk.data.length > 48 * 1024 || typeof chunk.mime !== "string") {
+    throw new Error("file chunk is incomplete")
+  }
+  const bytes = base64Bytes(chunk.data)
+  if (chunk.next_offset !== offset + bytes.length || chunk.next_offset > chunk.size ||
+    chunk.more !== (chunk.next_offset < chunk.size)) throw new Error("file chunk is incomplete")
+  if (chunk.more && bytes.length === 0) throw new Error("file chunk made no progress")
+  return { ...chunk, bytes }
 }
 
 export async function readGeneratedImage(link: RemoteLink, threadId: string, imageId: string, signal: AbortSignal): Promise<Blob> {
@@ -113,27 +147,13 @@ async function readFileChunks(link: RemoteLink, id: string, request: Omit<Remote
   let offset = 0
   let mime = "application/octet-stream"
   for (;;) {
-    if (signal?.aborted) throw new DOMException("Aborted", "AbortError")
-    const resp = await link.rpc({ ...request, before: offset }, rpcOptions)
-    if (signal?.aborted) throw new DOMException("Aborted", "AbortError")
-    const chunk = resp.file_chunk
-    if (!resp.ok || !chunk) throw new RemoteFileError(resp.code || "remote_error", resp.error || "file read failed")
-    if (request.file_root && resp.file_view?.root !== request.file_root) {
-      throw new RemoteFileError("file_root_changed", "File directory changed; refresh the file list")
-    }
-    if (chunk.path !== id || chunk.offset !== offset || !Number.isSafeInteger(chunk.size) || chunk.size < 0 ||
-      (assembled && (chunk.size !== assembled.length || chunk.mime !== mime))) throw new Error("file changed while reading")
-    if (chunk.size > maxBytes) throw new RemoteFileError("file_too_large", "file exceeds the phone read limit")
-    if (typeof chunk.data !== "string" || typeof chunk.mime !== "string") throw new Error("file chunk is incomplete")
-    const bytes = base64Bytes(chunk.data)
-    if (chunk.next_offset !== offset + bytes.length || chunk.next_offset > chunk.size ||
-      chunk.more !== (chunk.next_offset < chunk.size)) throw new Error("file chunk is incomplete")
-    if (chunk.more && bytes.length === 0) throw new Error("file chunk made no progress")
+    const chunk = await readValidatedChunk(link, id, request, offset, rpcOptions, maxBytes)
+    if (assembled && (chunk.size !== assembled.length || chunk.mime !== mime)) throw new Error("file changed while reading")
     if (!assembled) {
       assembled = new Uint8Array(chunk.size)
       mime = chunk.mime
     }
-    assembled.set(bytes, offset)
+    assembled.set(chunk.bytes, offset)
     offset = chunk.next_offset
     options?.onProgress?.(offset, chunk.size)
     if (!chunk.more) return { bytes: assembled, mime }

@@ -167,12 +167,13 @@ func TestGraphLiveEvidenceInfersOnlyOneEligibleReceipt(t *testing.T) {
 	if _, _, err := f.s.ApplyGraph(ctx, caller, batch); !errors.Is(err, graph.ErrInvalid) {
 		t.Fatalf("write without any receipt: %v", err)
 	}
-	appendEvent("source", "tool_call", "exec(private-argument)", false)
+	call := appendEvent("source", "tool_call", "exec(private-argument)", false)
 	receipt := appendEvent("source", "tool_result", "private-output", false)
 	appendEvent("reader", "tool_call", "read_graph({})", true)
 	appendEvent("reader", "tool_result", "existing graph", true)
 	sources, err := f.s.GraphEvidenceSources(ctx, caller)
-	if err != nil || len(sources) != 1 || sources[0].ID != "source" || sources[0].Tool != "exec" {
+	if err != nil || len(sources) != 1 || sources[0].Ref != receipt.Seq ||
+		sources[0].CallSeq != call.Seq || sources[0].Tool != "exec" {
 		t.Fatalf("sources=%+v err=%v", sources, err)
 	}
 	accepted, replay, err := f.s.ApplyGraph(ctx, caller, batch)
@@ -188,11 +189,65 @@ func TestGraphLiveEvidenceInfersOnlyOneEligibleReceipt(t *testing.T) {
 	for i := 0; i < 200; i++ {
 		appendEvent(fmt.Sprintf("pending-%d", i), "tool_call", "read({})", false)
 	}
-	if _, _, err := f.s.ApplyGraph(ctx, caller, batch); !errors.Is(err, graph.ErrInvalid) || !strings.Contains(err.Error(), "sources=true") {
+	if _, _, err := f.s.ApplyGraph(ctx, caller, batch); !errors.Is(err, graph.ErrInvalid) || !strings.Contains(err.Error(), "source_refs") {
 		t.Fatalf("truncated source window accepted implicit evidence: %v", err)
 	}
-	batch.OwnToolCallIDs = []string{"source"}
+	batch.SourceRefs = []int64{sources[0].Ref}
 	if _, _, err := f.s.ApplyGraph(ctx, caller, batch); err != nil {
 		t.Fatalf("the explicitly selected receipt remains usable: %v", err)
+	}
+}
+
+func TestGraphSourceRefsRequireCompleteScopedReceipts(t *testing.T) {
+	f := newGraphFixture(t, false)
+	caller := f.caller(f.thread, f.turn, "manager")
+	caller.ToolEvidenceOnly, caller.CurrentToolCallID, caller.ToolReceiptScope = true, "write", "current-scope"
+	appendEvent := func(kind, id, agent, scope string, generation int, graphTraffic bool) int64 {
+		t.Helper()
+		ev := Event{ThreadID: f.thread.ID, TurnID: f.turn.ID, Kind: kind, AgentID: agent,
+			ToolCallID: id, ToolReceiptScope: scope, WorkerGeneration: generation, WorkRecordPayload: graphTraffic}
+		if err := f.s.AppendEvent(&ev); err != nil {
+			t.Fatal(err)
+		}
+		return ev.Seq
+	}
+	pair := func(id, agent, scope string, generation int, graphTraffic bool) int64 {
+		appendEvent("tool_call", id, agent, scope, generation, graphTraffic)
+		return appendEvent("tool_result", id, agent, scope, generation, graphTraffic)
+	}
+	valid := pair("valid", "manager", "current-scope", 0, false)
+	for name, refs := range map[string][]int64{
+		"mixed valid and unknown": {valid, 0},
+		"duplicate":               {valid, valid},
+		"another agent":           {pair("other-agent", "worker", "current-scope", 0, false)},
+		"another scope":           {pair("other-scope", "manager", "old-scope", 0, false)},
+		"another generation":      {pair("old-generation", "manager", "current-scope", 1, false)},
+		"graph traffic":           {pair("read-graph", "manager", "current-scope", 0, true)},
+		"this write":              {pair("write", "manager", "current-scope", 0, false)},
+		"unpaired result":         {appendEvent("tool_result", "orphan", "manager", "current-scope", 0, false)},
+		"call without result":     {appendEvent("tool_call", "pending", "manager", "current-scope", 0, false)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			batch := graph.Batch{Subjects: []graph.SubjectInput{ip("203.0.113.12")}, SourceRefs: refs}
+			_, _, err := f.s.ApplyGraph(t.Context(), caller, batch)
+			if !errors.Is(err, graph.ErrInvalid) || !strings.Contains(err.Error(), "copy the supporting ref numbers") {
+				t.Fatalf("selected refs %v: %v", refs, err)
+			}
+		})
+	}
+	if view := f.read(GraphQuery{}); view.Revision != 0 || len(view.Subjects) != 0 {
+		t.Fatalf("invalid evidence left graph rows: %+v", view)
+	}
+	sources, err := f.s.GraphEvidenceSources(t.Context(), caller)
+	if err != nil || len(sources) != 1 || sources[0].Ref != valid {
+		t.Fatalf("menu should show just the citable receipt: %v, %v", sources, err)
+	}
+	batch := graph.Batch{Subjects: []graph.SubjectInput{ip("203.0.113.12")}, SourceRefs: []int64{valid}}
+	result, _, err := f.s.ApplyGraph(t.Context(), caller, batch)
+	if err != nil || len(result.Subjects) != 1 {
+		t.Fatalf("valid selected receipt: %+v, %v", result, err)
+	}
+	if evidence := f.readSubject(result.Subjects[0].ID).Evidence; len(evidence) != 1 || evidence[0].Seq != valid {
+		t.Fatalf("expected original evidence receipt, got %+v", evidence)
 	}
 }

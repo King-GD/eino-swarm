@@ -7,6 +7,7 @@ import (
 
 	swarm "github.com/LubyRuffy/eino-swarm"
 	"github.com/LubyRuffy/eino-swarm/internal/graph"
+	"github.com/LubyRuffy/eino-swarm/internal/memory"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 )
 
@@ -78,6 +79,10 @@ func (a *accumulator) event(n swarm.Notification, kind string) store.Event {
 	}
 	if n.Err != nil {
 		ev.Err = n.Err.Error()
+	}
+	if n.Kind == swarm.NotifyToolResult && n.ToolName == memory.ToolSkillView && n.Err == nil &&
+		n.ToolCallID != "" && (n.AgentID == swarm.DefaultManagerID || n.WorkerGeneration > 0) {
+		ev.SkillRead = memory.TaskReadFromResult(n.Text)
 	}
 	return ev
 }

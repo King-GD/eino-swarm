@@ -227,12 +227,12 @@ func TestSwitchingAProviderOffHidesItFromTheComposer(t *testing.T) {
 		},
 	}, http.StatusOK)
 	kept, ok := h.app.Config.DefaultProvider()
-	if !ok || !kept.Listed() {
-		t.Fatal("the last endpoint must stay in the composer")
+	if !ok || kept.Listed() {
+		t.Fatal("the last endpoint must remain off when explicitly saved")
 	}
 	back := h.json(http.MethodGet, "/api/models", nil, http.StatusOK)
-	if len(back["models"].([]any)) == 0 {
-		t.Fatal("the composer lost its last endpoint")
+	if len(back["models"].([]any)) != 0 {
+		t.Fatal("the composer listed a disabled endpoint")
 	}
 }
 

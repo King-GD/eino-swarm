@@ -9,6 +9,7 @@ import (
 
 	"github.com/cloudwego/eino/components/model"
 	"github.com/cloudwego/eino/components/tool"
+	"github.com/cloudwego/eino/compose"
 	"github.com/cloudwego/eino/schema"
 )
 
@@ -91,6 +92,71 @@ func TestWorkerUnknownToolCallDoesNotFailTheWorker(t *testing.T) {
 	result, err, finished := handle.Result()
 	if !finished || err != nil || result != "continued" || ran.Load() != 1 {
 		t.Fatalf("worker result=%q err=%v finished=%t executed=%d", result, err, finished, ran.Load())
+	}
+}
+
+// MCP tools advertise the truncated registered name, but ToolsNode must still
+// dispatch the matching full-spelling alias without inventing a second schema.
+func TestRegisteredToolsNodeKeepsFullSpellingAliases(t *testing.T) {
+	const (
+		registered = "mcp_demo_get_document_metad_8f1404a1a776"
+		alias      = "mcp_demo_get_document_metadata_8f1404a1a776"
+	)
+	var ran atomic.Int32
+	aliased := &aliasFnTool{fnTool: fnTool{name: registered, fn: func(context.Context, string) (string, error) {
+		ran.Add(1)
+		return "ok", nil
+	}}, aliases: []string{alias}}
+	cfg := RegisteredToolsNode([]tool.BaseTool{aliased}, false)
+	if cfg.ToolAliases == nil || len(cfg.ToolAliases[registered].NameAliases) != 1 || cfg.ToolAliases[registered].NameAliases[0] != alias {
+		t.Fatalf("aliases = %#v", cfg.ToolAliases)
+	}
+	info, err := aliased.Info(context.Background())
+	if err != nil || info.Name != registered {
+		t.Fatalf("advertised name = %v %v", info, err)
+	}
+	node, err := compose.NewToolNode(context.Background(), &cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	messages, err := node.Invoke(context.Background(), schema.AssistantMessage("", []schema.ToolCall{{
+		ID: "alias-call", Type: "function", Function: schema.FunctionCall{Name: alias, Arguments: `{}`},
+	}}))
+	if err != nil || len(messages) != 1 || messages[0].Content != "ok" || ran.Load() != 1 {
+		t.Fatalf("alias dispatch messages=%v ran=%d err=%v", messages, ran.Load(), err)
+	}
+}
+
+type aliasFnTool struct {
+	fnTool
+	aliases []string
+}
+
+func (t *aliasFnTool) NameAliases() []string { return append([]string(nil), t.aliases...) }
+
+func TestCollectToolAliasesSkipsConflictsAndEmptyNames(t *testing.T) {
+	const (
+		registered = "mcp_demo_get_document_metad_8f1404a1a776"
+		alias      = "mcp_demo_get_document_metadata_8f1404a1a776"
+	)
+	cfg := RegisteredToolsNode([]tool.BaseTool{
+		nil,
+		&fnTool{name: "", fn: func(context.Context, string) (string, error) { return "", nil }},
+		&aliasFnTool{fnTool: fnTool{name: "plain", fn: func(context.Context, string) (string, error) { return "", nil }}, aliases: []string{"", "plain", "plain"}},
+		&aliasFnTool{fnTool: fnTool{name: registered, fn: func(context.Context, string) (string, error) { return "ok", nil }}, aliases: []string{alias}},
+		&fnTool{name: alias, fn: func(context.Context, string) (string, error) { return "conflict", nil }},
+	}, true)
+	if cfg.ToolAliases != nil {
+		t.Fatalf("conflicting or empty aliases leaked: %#v", cfg.ToolAliases)
+	}
+	if RegisteredToolsNode(nil, false).ToolAliases != nil {
+		t.Fatal("empty tool list invented aliases")
+	}
+	only := RegisteredToolsNode([]tool.BaseTool{
+		&aliasFnTool{fnTool: fnTool{name: registered, fn: func(context.Context, string) (string, error) { return "ok", nil }}, aliases: []string{alias, alias}},
+	}, false)
+	if len(only.ToolAliases[registered].NameAliases) != 1 || only.ToolAliases[registered].NameAliases[0] != alias {
+		t.Fatalf("deduped aliases = %#v", only.ToolAliases)
 	}
 }
 

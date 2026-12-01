@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from "react"
-import type { Project, Turn } from "@/lib/types"
+import type { Project } from "@/lib/types"
 import type { Translate } from "@/lib/use-t"
 import { useTaskPanelConnection, useTaskPanels } from "@/store/task-panels"
 import { panelText } from "@/task-panels/messages"
@@ -22,7 +22,6 @@ interface InspectorContext {
 
 interface InspectorView {
   visible: boolean
-  latestTurn?: Pick<Turn, "id" | "status" | "graph_replay_mode">
   openFiles: () => void
   selectAgent: (id: string) => void
 }
@@ -72,13 +71,11 @@ const registrations = [
         ownerId: threadId ?? project!.id,
         scope: threadId ? "thread" : "project",
         activation: threadId ? "thread_open" : "project_mode",
-        render: ({ visible, latestTurn }) => (
+        render: ({ visible }) => (
           <GraphPanel
             key={JSON.stringify([threadId, project?.id, dataGeneration])}
             threadId={threadId}
             projectId={project?.id}
-            running={latestTurn?.status === "running"}
-            replayMode={latestTurn?.graph_replay_mode}
             visible={visible}
           />
         ),

@@ -579,6 +579,25 @@ describe("Settings dialog", () => {
     expect(screen.queryByLabelText("Stream coalesce (ms)")).not.toBeInTheDocument()
   })
 
+  it("opens Tools when settings search matches a translated tool description", async () => {
+    vi.mocked(api.tools).mockResolvedValue({
+      catalog: [{ name: "read", title: "Read file", summary: "Read a file", group: "files", network: false, default_off: false }],
+      enabled: ["read"],
+    })
+    const locale = useApp.getState().locale
+    useApp.setState({ locale: "zh" })
+    const dialog = renderDialog({ locale: "zh" })
+    try {
+      await screen.findByRole("heading", { name: "通用" })
+      fireEvent.change(screen.getByLabelText("搜索设置"), { target: { value: "分页" } })
+      expect(screen.getByRole("tab", { name: "工具" })).toHaveAttribute("aria-selected", "true")
+      expect(await screen.findByRole("switch", { name: /read.*读取文件/ })).toBeVisible()
+    } finally {
+      dialog.unmount()
+      useApp.setState({ locale })
+    }
+  })
+
   it("does not reveal internal swarm timings through search", async () => {
     const user = userEvent.setup()
     renderDialog()

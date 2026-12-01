@@ -1,7 +1,7 @@
-// Four seconds of PCM audio, large enough to span multiple phone file chunks.
-export function previewAudioBytes() {
+// PCM with a tone at the start and silence for long streaming fixtures.
+export function previewAudioBytes(seconds = 4) {
   const sampleRate = 8000
-  const samples = sampleRate * 4
+  const samples = sampleRate * seconds
   const bytes = new Uint8Array(44 + samples * 2)
   const view = new DataView(bytes.buffer)
   const word = (offset: number, value: string) => bytes.set(new TextEncoder().encode(value), offset)
@@ -17,7 +17,7 @@ export function previewAudioBytes() {
   view.setUint16(34, 16, true)
   word(36, "data")
   view.setUint32(40, samples * 2, true)
-  for (let i = 0; i < samples; i++) {
+  for (let i = 0; i < Math.min(samples, sampleRate * 4); i++) {
     view.setInt16(44 + i * 2, Math.sin(2 * Math.PI * 440 * i / sampleRate) * 400, true)
   }
   return bytes

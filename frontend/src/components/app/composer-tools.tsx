@@ -12,6 +12,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { api } from "@/lib/api"
+import { builtinToolCopy } from "@/lib/builtin-tool-copy"
 import { openSettings } from "@/store/settings-sheet"
 import { composerToolsMenuPlacement, filterRemoteTools, toolHoverText, toolMenuMatches, toolMenuQuery } from "@/lib/composer-menu"
 import { chromeTypeClass } from "@/lib/chrome-type"
@@ -243,7 +244,10 @@ export function ComposerTools({
     })
   }
 
-  const builtin = catalog.filter((tool) => toolMenuMatches(query, [tool.title, tool.name]))
+  const builtin = catalog.flatMap((tool) => {
+    const { title, summary } = builtinToolCopy(tool, t.locale)
+    return toolMenuMatches(query, [title, tool.title, tool.name]) ? [{ tool, title, summary }] : []
+  })
   const enabledServers = servers.filter((server) => server.enabled)
   const waiting = enabledServers.some((server) => remote[server.id]?.status === "loading")
   const remoteGroups = enabledServers.flatMap((server) => {
@@ -335,18 +339,18 @@ export function ComposerTools({
                 open={groupOpen("builtin", true)}
                 onToggle={() => toggleGroup("builtin", true)}
               />
-              {groupOpen("builtin", true) ? builtin.map((tool) => (
+              {groupOpen("builtin", true) ? builtin.map(({ tool, title, summary }) => (
                 <DropdownMenuCheckboxItem
                   key={tool.name}
                   checked={catalogToolOn(tool, toolSettings)}
                   onCheckedChange={(on) => toggleTool(tool, on)}
                   onSelect={(event) => event.preventDefault()}
-                  aria-label={`${tool.title} (${tool.name})`}
+                  aria-label={`${title} (${tool.name})`}
                   className="w-full min-w-0 py-1 pr-3"
                 >
                   <span className="flex min-w-0 items-center gap-1">
-                    <span className="truncate">{tool.title}</span>
-                    <ToolHint label={t("composer.toolsDetail", { name: tool.title })} text={toolHoverText(tool.name, tool.summary)} />
+                    <span className="truncate">{title}</span>
+                    <ToolHint label={t("composer.toolsDetail", { name: title })} text={toolHoverText(tool.name, summary)} />
                   </span>
                 </DropdownMenuCheckboxItem>
               )) : null}

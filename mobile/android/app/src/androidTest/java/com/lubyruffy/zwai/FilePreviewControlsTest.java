@@ -682,6 +682,26 @@ public class FilePreviewControlsTest {
         return all;
     }
 
+    @Test
+    public void nativeMediaStreamsFromOutputs() throws Exception {
+        runPreviewCase("media-streaming", "&file-preview=streaming", () -> {
+            waitButton("中文朗读.m4a"); click("中文朗读.m4a");
+            waitButton("Play");
+            assertFalse(dom().getJSONObject("media").getBoolean("requested"));
+            click("Play");
+            waitState(s -> s.getJSONObject("media").optDouble("current_time", 0) > 0);
+            assertTrue(dom().getJSONObject("media").getDouble("duration") > 3);
+            capture("m4a-playing");
+            click("Back to list");
+            waitButton("clip.mp4"); click("clip.mp4");
+            waitButton("Play"); click("Play");
+            waitState(s -> s.getJSONObject("media").optInt("video_width") == 160
+                && s.getJSONObject("media").optDouble("current_time", 0) > 0);
+            capture("mp4-playing");
+            write("result.json", new JSONObject().put("passed", true).put("native_actions", actions).toString(2));
+        });
+    }
+
     private JSONObject dom() throws Exception {
         String script = "JSON.stringify((()=>{const tidy=s=>(s||'').replace(/\\s+/g,' ').trim();"
             + "const rect=e=>{const r=e?.getBoundingClientRect();return r?{x:r.x,y:r.y,viewport_width:r.width,viewport_height:r.height,scroll_width:e.scrollWidth,client_width:e.clientWidth,scroll_left:e.scrollLeft,scroll_top:e.scrollTop,scroll_height:e.scrollHeight,client_height:e.clientHeight}:{};};"
@@ -690,11 +710,12 @@ public class FilePreviewControlsTest {
             + "const readable=e=>{let out='';const walker=document.createTreeWalker(e,NodeFilter.SHOW_TEXT);for(let node;node=walker.nextNode();)if(!node.parentElement.closest('[aria-hidden=true]'))out+=node.textContent;return tidy(out);};"
             + "const button=b=>{const r=b.getBoundingClientRect(),s=getComputedStyle(b),cx=r.x+r.width/2,cy=r.y+r.height/2;return{label:b.getAttribute('aria-label')||readable(b),enabled:!b.disabled,pressed:b.getAttribute('aria-pressed')==='true',hit:r.width>0&&r.height>0&&s.visibility==='visible'&&Number(s.opacity)>0&&cx>0&&cy>0&&cx<innerWidth&&cy<innerHeight&&b.contains(document.elementFromPoint(cx,cy)),x:r.x,y:r.y,width:r.width,height:r.height};};"
             + "const preview=document.querySelector('[data-testid=phone-file-preview]'),frame=preview?.querySelector('iframe'),chapter=frame?.contentDocument;"
+            + "const m=preview?.querySelector('audio,video');const media={requested:!!m?.getAttribute('src'),current_time:m?.currentTime??0,duration:m?.duration??0,video_width:m?.videoWidth??0};"
             + "const visibleInChapter=e=>!!e&&[...e.getClientRects()].some(r=>r.right>0&&r.left<frame.clientWidth&&r.bottom>0&&r.top<frame.clientHeight);"
             + "const passages=[...chapter?.querySelectorAll('p')||[]].filter(p=>p.textContent.startsWith('Passage '));"
             + "const epub={...rect(frame),ready:!!chapter&&getComputedStyle(frame).visibility==='visible',title:frame?.title,header:document.querySelector('header h1')?.textContent,preview_height:preview?.clientHeight,repeated_filename:!!preview?.innerText.includes('reading-test.epub'),contents_visible:!!preview?.querySelector('select[aria-label=Contents]')?.getBoundingClientRect().height,font:font(chapter?.body),heading_in_view:visibleInChapter(chapter?.querySelector('h1')),last_passage_in_view:visibleInChapter(passages.find(p=>p.textContent.startsWith('Passage 35.'))),visible_passages:passages.filter(visibleInChapter).map(p=>p.textContent.split('.',1)[0])};"
             + "const v=visualViewport;const visual_viewport={width:v.width,height:v.height,scale:v.scale,page_left:v.pageLeft,page_top:v.pageTop};"
-            + "return{url:location.href,viewport:{width:innerWidth,height:innerHeight},visual_viewport,document_width:document.documentElement.scrollWidth,text:{...rect(text),font:font(text),body_font:font(body),body_line_height:line(body),heading_font:font(text?.querySelector('h1')),heading_line_height:line(text?.querySelector('h1')),code_font:font(text?.querySelector('pre code')),code_line_height:line(text?.querySelector('pre code')),table_font:font(text?.querySelector('table')),table_line_height:line(text?.querySelector('table')),content:text?.textContent||''},image,epub,buttons:[...document.querySelectorAll('button,a,select')].map(button)};})())";
+            + "return{url:location.href,viewport:{width:innerWidth,height:innerHeight},visual_viewport,document_width:document.documentElement.scrollWidth,text:{...rect(text),font:font(text),body_font:font(body),body_line_height:line(body),heading_font:font(text?.querySelector('h1')),heading_line_height:line(text?.querySelector('h1')),code_font:font(text?.querySelector('pre code')),code_line_height:line(text?.querySelector('pre code')),table_font:font(text?.querySelector('table')),table_line_height:line(text?.querySelector('table')),content:text?.textContent||''},image,epub,media,buttons:[...document.querySelectorAll('button,a,select')].map(button)};})())";
         CountDownLatch ready = new CountDownLatch(1); AtomicReference<String> value = new AtomicReference<>();
         instrumentation.runOnMainSync(() -> activity.getBridge().getWebView().evaluateJavascript(script,
             result -> { value.set(result); ready.countDown(); }));

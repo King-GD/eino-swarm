@@ -21,6 +21,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(AppUpdatePlugin.class);
         registerPlugin(StreamBodyPlugin.class);
         registerPlugin(FileSavePlugin.class);
+        registerPlugin(LoopbackMediaPlugin.class);
         super.onCreate(savedInstanceState);
         // Conversation and add-PC are React state, not WebView history.
         // Activity's default back finishes the task from those screens.
