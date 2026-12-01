@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import hashlib
 import json
 import math
 import random
@@ -23,6 +24,14 @@ from pathlib import Path
 import agent_eval as runner
 import agent_eval_grade as grade
 import agent_eval_protocol as protocol
+import agent_eval_skill as skill_eval
+
+
+def harness_digests() -> dict:
+    root = Path(__file__).resolve().parent
+    files = ("agent_eval.py", "agent_eval_grade.py", "agent_eval_pair.py", "agent_eval_protocol.py",
+             "agent_eval_proxy.py", "agent_eval_skill.py", "agent_eval_usage.py")
+    return {f"tools/{name}": protocol.file_digest(root / name) for name in files}
 
 
 def plan_schedule(tasks: list[str], arms: list[str], runs: int, seed: int, protocol_hash: str) -> list[dict]:
@@ -46,6 +55,10 @@ def _median(values):
 
 
 def _tokens(row: dict):
+    if row.get("review_expected") is False:
+        # The Skill experiment disables auxiliary review and measures every
+        # actual request, including any late request at engine shutdown.
+        return ((row.get("model_transport") or {}).get("usage") or {}).get("total_tokens")
     # The older numeric metric cannot prove that the provider reported usage.
     # A partial auxiliary request can also outlive the last captured Trace.
     if row.get("review_settled") is not True or row.get("review_cut_off"):
@@ -70,6 +83,15 @@ def paired_summary(results: list[dict], arms: list[str], measurement_kind: str =
                         "task_time_median_s": _median([r["task_s"] for r in graded if "task_s" in r]),
                         "total_tokens": sum(known) if graded and len(known) == len(graded) else None,
                         "known_token_runs": len(known)}
+        observed = [r["skill_trajectory"] for r in graded if "skill_trajectory" in r]
+        if observed:
+            wanted = [r for r in observed if r["expected_discovery"]]
+            per_arm[arm]["skill_trajectory"] = {"discovery_opportunities": len(wanted),
+                "discovered": sum(r["successful_reads"] > 0 for r in wanted),
+                "inappropriate_opportunities": sum(not r["applicable"] for r in observed),
+                "inappropriate_attempts": sum(r["observed_unnecessary_attempt"] for r in observed),
+                "incomplete_attempts": sum(r["incomplete_attempts"] for r in observed),
+                "different_revision_reads": sum(r["different_revision_reads"] for r in observed)}
     comparisons = {}
     pair_ids = sorted({key[0] for key in index})
     for arm in arms[1:]:
@@ -129,6 +151,13 @@ def render(summary: dict, complete: bool, measurement_kind: str = "real_model_ca
         lines.append(f"- {arm}: invalid={json.dumps(c['invalid_pairs'])}; "
                      f"infrastructure={json.dumps(c['infrastructure_excluded_pairs'])}; "
                      f"incomplete={json.dumps(c['incomplete_pairs'])}")
+    trajectories = [(arm, s["skill_trajectory"]) for arm, s in summary["arms"].items() if "skill_trajectory" in s]
+    if trajectories:
+        lines.extend(["", "## Skill trajectory (separate from task grade)", ""])
+        for arm, stats in trajectories:
+            lines.append(f"- {arm}: discovered {stats['discovered']}/{stats['discovery_opportunities']}, "
+                         f"inappropriate attempts {stats['inappropriate_attempts']}/{stats['inappropriate_opportunities']}, "
+                         f"incomplete receipts {stats['incomplete_attempts']}, different revision reads {stats['different_revision_reads']}.")
     return "\n".join(lines) + "\n"
 
 
@@ -137,7 +166,8 @@ def load_spec(path: Path) -> dict:
     arms = spec.get("arms", [])
     if spec.get("version") != 1 or len(arms) < 2:
         raise ValueError("protocol needs version 1 and at least two arms")
-    if spec.get("benchmark", "generic-task-eval") not in ("generic-task-eval", "generic-harness-smoke"):
+    skill_benchmark = spec.get("benchmark") == "skill-quality"
+    if spec.get("benchmark", "generic-task-eval") not in ("generic-task-eval", "generic-harness-smoke", "skill-quality"):
         raise ValueError("the generic runner cannot certify an external benchmark score")
     ids = [a.get("id", "") for a in arms]
     if len(set(ids)) != len(ids) or any(not i or not all(c.isalnum() or c in "-_" for c in i) for i in ids):
@@ -158,6 +188,15 @@ def load_spec(path: Path) -> dict:
             choice = arm.get(key)
             if choice is not None and (not isinstance(choice, dict) or not choice.get("provider_id") or not choice.get("model")):
                 raise ValueError("model choices need provider_id and model")
+        if "skill_variant" in arm and not skill_benchmark:
+            raise ValueError("skill_variant requires the skill-quality benchmark")
+    if skill_benchmark:
+        variants = [a.get("skill_variant") for a in arms]
+        if any(v not in skill_eval.VARIANTS for v in variants) or len(set(variants)) != len(variants) or variants[0] != "original":
+            raise ValueError("skill-quality arms require a reference original and unique variants")
+        for key in ("planner", "executor_preference", "reasoning_effort", "project_instruction", "graph"):
+            if any(a.get(key) != arms[0].get(key) for a in arms[1:]):
+                raise ValueError(f"skill-quality arms must share {key}")
     budget = spec.get("budget", {})
     if not isinstance(budget, dict) or set(budget) - {"max_completion_tokens", "review_wait_s", "timeout_s"}:
         raise ValueError("unknown budget fields are not silently ignored")
@@ -184,16 +223,27 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--task-root", default="")
     parser.add_argument("--dry-run", action="store_true", help="freeze schedule/config choices without starting an engine or model")
     parser.add_argument("--mock", action="store_true", help="offline harness behavior only; never model capability evidence")
+    parser.add_argument("--acceptance", type=Path, help="freeze an optional Skill study acceptance JSON alongside the task checks")
     parser.add_argument("--boot-timeout", type=float, default=240)
     args = parser.parse_args(argv)
     runner.unwind_on_termination()
     spec = load_spec(Path(args.protocol))
+    skill_benchmark = spec.get("benchmark") == "skill-quality"
+    acceptance = None
+    if args.acceptance:
+        if not skill_benchmark:
+            raise ValueError("--acceptance requires the skill-quality benchmark")
+        acceptance = args.acceptance.read_bytes()
+        if not isinstance(json.loads(acceptance), dict):
+            raise ValueError("Skill study acceptance must be a JSON object")
     task_root = Path(args.task_root or spec.get("task_root", str(runner.TASKS_DIR)))
     if not task_root.is_absolute():
         task_root = runner.REPO / task_root
     tasks = runner.load_tasks(spec.get("tasks", []), task_root)
     if not tasks:
         raise ValueError("protocol selected no tasks")
+    if skill_benchmark and any("skill_eval" not in task for task in tasks):
+        raise ValueError("every skill-quality task needs skill_eval metadata")
     binary = Path(args.zwai).resolve()
     if not args.dry_run and not binary.is_file():
         raise ValueError("build the identified candidate before running the protocol")
@@ -219,6 +269,13 @@ def main(argv: list[str]) -> int:
               "binary_sha256": protocol.file_digest(binary) if binary.is_file() else None,
               "task_hashes": {t["id"]: protocol.task_fingerprint(t) for t in tasks},
               "models": {arm: protocol.model_summary(m) if m else {"mock": True} for arm, m in models.items()}}
+    skill_variants = {(t["id"], a["id"]): skill_eval.frozen_variant(t, a["skill_variant"])
+                      for t in tasks for a in spec["arms"]} if skill_benchmark else {}
+    if skill_variants:
+        frozen["skill_seeds"] = {t["id"]: {a["id"]: skill_variants[(t["id"], a["id"])] for a in spec["arms"]} for t in tasks}
+        frozen["harness_sha256"] = harness_digests()
+    if acceptance is not None:
+        frozen["acceptance"] = {"path": "acceptance.json", "sha256": hashlib.sha256(acceptance).hexdigest()}
     frozen["protocol_sha256"] = protocol.digest(frozen)
     arm_ids = [a["id"] for a in spec["arms"]]
     schedule = plan_schedule([t["id"] for t in tasks], arm_ids, spec["runs"], int(spec.get("seed", 0)), frozen["protocol_sha256"])
@@ -226,6 +283,8 @@ def main(argv: list[str]) -> int:
     out = Path(args.out).resolve() / stamp
     if out.is_relative_to(runner.REPO.resolve()):
         raise ValueError("paired evidence must be outside the source repository")
+    if acceptance is not None:
+        protocol.private_write(out / frozen["acceptance"]["path"], acceptance)
     protocol.private_write(out / "protocol.json", json.dumps({**frozen, "schedule": schedule}, indent=2, ensure_ascii=False))
     if args.dry_run:
         print(f"protocol only (no model calls): {out / 'protocol.json'}")
@@ -240,6 +299,8 @@ def main(argv: list[str]) -> int:
     task_by_id = {t["id"]: t for t in tasks}
     results = []
     for index, item in enumerate(schedule):
+        if skill_benchmark and harness_digests() != frozen["harness_sha256"]:
+            raise ValueError("Skill evaluation harness changed after protocol freeze; no further model run started")
         if protocol.task_fingerprint(task_by_id[item["task"]]) != frozen["task_hashes"][item["task"]]:
             raise ValueError("task changed after protocol freeze; no further model run started")
         arm, model_setup = arm_by_id[item["arm"]], models[item["arm"]]
@@ -248,7 +309,7 @@ def main(argv: list[str]) -> int:
                                         project_mode=arm["project_mode"], models=model_setup, run_identity=item,
                                         project_instruction=arm.get("project_instruction", ""),
                                         reasoning_effort=arm.get("reasoning_effort"),
-                                        graph=arm.get("graph"))
+                                        graph=arm.get("graph"), skill_variant=skill_variants.get((item["task"], item["arm"])))
         provider = model_setup["providers"][0] if model_setup else None
         print(f"[{index + 1}/{len(schedule)}] {item['task']} replicate {item['replicate']} {item['arm']}", flush=True)
         result = runner.run_once(task_by_id[item["task"]], item["replicate"], run_args, provider, out / "arms" / item["arm"])

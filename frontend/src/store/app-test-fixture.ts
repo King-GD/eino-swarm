@@ -28,10 +28,8 @@ const fake = vi.hoisted(() => ({
   loadedMemory: [] as string[],
   reviewCode: undefined as string | undefined,
   onEvent: undefined as ((ev: Record<string, unknown>) => void) | undefined,
-  discovered: [] as Array<Record<string, unknown>>,
-  discoveryWait: undefined as Promise<void> | undefined,
-  phoneTimeouts: { idle: 300, first: 30 },
-  savedProviders: undefined as unknown,
+  catalogRefreshes: 0,
+  catalogRefreshError: undefined as Error | undefined,
   savedUI: undefined as
     | {
         locale?: string
@@ -111,42 +109,11 @@ vi.mock("@/lib/api", () => {
         default: "default",
         mock: true,
       }),
-      settings: async () => ({
-        models: {
-          default: "default",
-          providers: [
-            {
-              id: "default",
-              label: "Main",
-              base_url: "http://endpoint.invalid/v1",
-              model: "alpha",
-              catalog: ["alpha"],
-              timeout_seconds: 300,
-              first_byte_timeout_seconds: 30,
-              has_api_key: true,
-              ready: true,
-              api_key: "must-not-be-written-back",
-            },
-            {
-              id: "blank",
-              label: "",
-              base_url: "",
-              model: "",
-              catalog: [],
-              timeout_seconds: 300,
-              has_api_key: false,
-              ready: false,
-            },
-          ],
-        },
-      }),
-      discoverModels: async (body: Record<string, unknown>) => {
-        fake.discovered.push(body)
-        await fake.discoveryWait
-        return { models: ["alpha", "beta"], context_windows: { alpha: 128000 } }
+      refreshModelCatalogs: async () => {
+        fake.catalogRefreshes++
+        if (fake.catalogRefreshError) throw fake.catalogRefreshError
       },
       saveSettings: async (patch: {
-        models?: { providers?: unknown }
         ui?: {
           locale?: string
           font?: string
@@ -154,12 +121,6 @@ vi.mock("@/lib/api", () => {
           content_width?: string
         }
       }) => {
-        fake.savedProviders = patch.models?.providers
-        if (Array.isArray(patch.models?.providers)) {
-          const row = patch.models.providers.find((p) => p.id === "default")
-          if (typeof row?.timeout_seconds === "number") fake.phoneTimeouts.idle = row.timeout_seconds
-          if (typeof row?.first_byte_timeout_seconds === "number") fake.phoneTimeouts.first = row.first_byte_timeout_seconds
-        }
         if (patch.ui) fake.savedUI = patch.ui
         return patch
       },

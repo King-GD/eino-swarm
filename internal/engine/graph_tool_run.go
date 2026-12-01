@@ -49,14 +49,7 @@ func (e *Engine) graphCaller(ctx context.Context, turn *store.Turn) (store.Graph
 	identity, ok := swarm.ToolCaller(ctx)
 	callID := compose.GetToolCallID(ctx)
 	if !ok || identity.AgentID == "" {
-		// A graph replay is a host-driven pass over one stored round. The
-		// middleware below stamps the turn; the model cannot supply it.
-		replay, replayed := ctx.Value(graphReplayCallerKey{}).(graphReplayCaller)
-		if !turn.GraphReplay || !replayed || replay.turnID != turn.ID || replay.callID == "" {
-			return store.GraphCaller{}, "", fmt.Errorf("graph calls require an actual agent invocation")
-		}
-		identity = swarm.AgentIdentity{AgentID: swarm.DefaultManagerID, Role: "manager"}
-		callID = replay.callID
+		return store.GraphCaller{}, "", fmt.Errorf("graph calls require an actual agent invocation")
 	}
 	if callID == "" {
 		return store.GraphCaller{}, "", fmt.Errorf("graph calls require a real tool call identity")
@@ -103,12 +96,7 @@ func (e *Engine) updateGraphTool(ctx context.Context, turn *store.Turn, args str
 	if err := decodeGraphArgs(args, &batch); err != nil {
 		return "", err
 	}
-	if turn.GraphReplay {
-		softenReplayBatch(&batch)
-		prepareGraphEvidence(&batch)
-	} else {
-		caller.ToolEvidenceOnly = true
-	}
+	caller.ToolEvidenceOnly = true
 	unlock, err := e.lockGraphWrite(ctx, turn.ID)
 	if err != nil {
 		return "", err
@@ -122,11 +110,10 @@ func (e *Engine) updateGraphTool(ctx context.Context, turn *store.Turn, args str
 	if err != nil {
 		return "", err
 	}
+	// Keep the original request hash so an already committed call can
+	// replay its receipt across the classification change.
+	normalizeGraphAddressLiterals(batch.Subjects)
 	callerIdentity := []any{turn.ThreadID, turn.ID, caller.AgentID, caller.Generation, callID}
-	if replay, ok := ctx.Value(graphReplayCallerKey{}).(graphReplayCaller); ok {
-		// Each source round has its own model conversation and may reuse a call ID.
-		callerIdentity = append(callerIdentity, replay.sourceTurnID)
-	}
 	identity, err := json.Marshal(callerIdentity)
 	if err != nil {
 		return "", err
@@ -183,6 +170,25 @@ func (e *Engine) updateGraphTool(ctx context.Context, turn *store.Turn, args str
 		reply["replayed"] = true
 	}
 	return encodeGraph(reply)
+}
+
+// The address kind describes physical locations. An exact IP literal under
+// that kind can be repaired without guessing what a subject represents.
+func normalizeGraphAddressLiterals(subjects []graph.SubjectInput) {
+	for i := range subjects {
+		subject := &subjects[i]
+		if subject.ID != "" || subject.Kind != "address" {
+			continue
+		}
+		value, _ := subject.Attrs["address"].(string)
+		ip, err := graph.NormalizeIP(value)
+		if err != nil {
+			continue
+		}
+		subject.Kind = "ip"
+		delete(subject.Attrs, "address")
+		subject.Attrs["ip"] = ip
+	}
 }
 
 // relaxGraphBatch repairs the mechanical mistakes that otherwise make the
@@ -351,9 +357,12 @@ func (e *Engine) readGraphTool(ctx context.Context, turn *store.Turn, args strin
 	if err := decodeGraphArgs(args, &in); err != nil {
 		return "", err
 	}
+	if in.Offset < 0 || in.Limit < 0 {
+		return "", fmt.Errorf("%w: offset and limit must be nonnegative", graph.ErrInvalid)
+	}
 	if in.Sources {
-		if in != (graphReadArgs{Sources: true}) {
-			return "", fmt.Errorf("%w: sources must be read on its own", graph.ErrInvalid)
+		if in != (graphReadArgs{Sources: true, Limit: in.Limit}) {
+			return "", fmt.Errorf(`%w: sources mode accepts only sources and optional limit. Use {"sources":true}`, graph.ErrInvalid)
 		}
 		caller, _, err := e.graphCaller(ctx, turn)
 		if err != nil {
@@ -363,20 +372,20 @@ func (e *Engine) readGraphTool(ctx context.Context, turn *store.Turn, args strin
 		if err != nil {
 			return "", err
 		}
+		if in.Limit > 0 && in.Limit < len(sources) {
+			sources = sources[:in.Limit]
+		}
 		return encodeGraph(map[string]any{"sources": sources})
 	}
 	if in.KindSchema != "" {
 		if in != (graphReadArgs{KindSchema: in.KindSchema}) {
-			return "", fmt.Errorf("%w: kind_schema must be read on its own", graph.ErrInvalid)
+			return "", fmt.Errorf("%w: kind_schema accepts no other fields. Send it in a separate read_graph call", graph.ErrInvalid)
 		}
 		kind := graph.MustDefault().Kind(in.KindSchema)
 		if kind == nil {
 			return "", fmt.Errorf("%w: unknown graph kind %q", graph.ErrInvalid, in.KindSchema)
 		}
 		return encodeGraph(kind)
-	}
-	if in.Offset < 0 || in.Limit < 0 {
-		return "", fmt.Errorf("%w: offset and limit must be nonnegative", graph.ErrInvalid)
 	}
 	view, err := e.store.ReadGraph(ctx, turn.ThreadID, store.GraphQuery{
 		ID: in.ID, Todos: in.Todos, Status: in.Status, Text: in.Text, Offset: in.Offset, Limit: in.Limit,

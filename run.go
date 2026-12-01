@@ -48,6 +48,7 @@ type RunConfig struct {
 
 	// FinalAnswerOnly runs one manager model round without executing tools.
 	// The host can use settled receipts in Messages to request a visible answer.
+	// An empty visible answer returns ErrEmptyFinalAnswer instead of success.
 	FinalAnswerOnly bool
 
 	// ManagerMiddlewares are appended after the swarm's own manager
@@ -268,6 +269,9 @@ func (r *Registry) exec(ctx context.Context, cfg RunConfig, cb Callback) (RunRes
 	if recoveryCap != nil {
 		return RunResult{Final: final, Transcript: r.historySnapshot()}, recoveryCap
 	}
+	if cfg.FinalAnswerOnly && strings.TrimSpace(final) == "" {
+		return RunResult{Final: final, Transcript: r.historySnapshot()}, ErrEmptyFinalAnswer
+	}
 	return RunResult{Final: final, Transcript: r.historySnapshot()}, nil
 }
 
@@ -294,6 +298,11 @@ func (r *Registry) setHooks(spawn func(role, agentID, instruction string),
 	r.spawnHook, r.finishHook = spawn, finish
 	return ps, pf
 }
+
+// ErrEmptyFinalAnswer is returned when FinalAnswerOnly finishes without
+// visible assistant text. Tool calls are not executed on that path, so an
+// empty result must not look like a successful completion to the host.
+var ErrEmptyFinalAnswer = errors.New("the model finished without returning a visible answer")
 
 // Final answer recovery must forbid both implicit and explicitly bound tools
 // on the model request, even when the provider's defaults offer tools.

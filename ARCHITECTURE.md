@@ -43,6 +43,13 @@ The explicit project file scope resolves the currently selected project's
 directory and never grants mutation. Legacy conversations retain the old
 workspace resolver.
 
+Workspace audio and video preview uses the platform media decoder. PC clients
+use Range on the same-origin workspace attachment route. A paired phone serves
+the decoder from a temporary phone-local URL and translates its requested byte
+ranges into sealed file-chunk RPCs owned by that preview. The iOS and Android
+listeners bind only to loopback and use selection-specific random URLs. The
+phone browser uses a same-origin service worker and a private message port.
+
 When graph context is enabled, manager and worker requests can carry a bounded
 work-graph digest as a transient System message in a new request slice: the
 registry's per-generation `WorkerMiddlewares` factory retains the original
@@ -2027,10 +2034,15 @@ worker before closing SQLite.
    still closes the bound schedule run (`error`) so `HasRunningRun` cannot
    stick a wait that will never fire again.
 Skill usage lives beside each `SKILL.md` in `usage.json`, under the Store lock.
-Only agent `ViewSkill` updates it; API reads and copies use `ReadSkill`. The
-sidecar keeps content timestamps and digests stable. Tidy snapshots stale
-candidates before inspection and records the names in the report, streamed scan
-and original-turn memory review, without deleting by age.
+Task reads update that count. Automatic and manual review, history distillation,
+catalog tidy, API inspection, and copying read without incrementing it. The old
+counter includes maintenance reads made before this change. The sidecar keeps
+content timestamps and digests stable. A successful learned Skill read can also
+carry a catalog, name and content revision on its durable tool result. That
+observation describes the returned revision, even if a later edit changes it.
+Tidy snapshots stale candidates before inspection and records them in its report,
+streamed scan, and original-turn memory review. See the [Skill quality evaluation]
+(evals/skills/README.md) for the audit and paired pilot.
 
 Notes and skills differ by loading: notes are short declarations whose absence
 would misdirect work and are injected each turn; skills contain the methods
@@ -2685,8 +2697,18 @@ merge validates the selected project against current task membership and
 copies the committed task graph in one transaction. It reuses identity
 matching and additive writes and uses a project revision as its receipt.
 
-Writes are ordered against settings changes and turn removal. Ordinary
-writes resolve completed tool receipts under the caller's scoped identity.
+Writes are ordered against settings changes and turn removal. Ordinary writes
+select short numeric refs from the source list. Each ref locates a durable tool
+result under the caller's scoped identity, and the store verifies the matching
+call and result before citing it. Legacy tool-call ID citations use the same
+receipt check.
+The writable manager's model adapter adds those refs to matching tool results
+in a request copy. A JSON object keeps its existing fields and receives an
+additional metadata field. The original messages remain available for
+transcript storage, compaction and worker context.
+When the model already has a tool result whose receipt is still being saved,
+the adapter waits briefly for publication and verifies it in storage before
+including its ref.
 `store.ApplyGraph` checks the owner and cancellation, normalizes identity
 keys, merges or refuses, validates evidence, assigns positions and appends a
 revision. Resume of a historical explicit extraction can still use
@@ -2699,8 +2721,14 @@ enrichment is explicitly invoked. The conversation model receives saved
 answer excerpts in their original order, up to four per request, and returns
 source-specific proposals in a JSON object. The host owns the graph writes
 and cites the original events. The engine can split invalid or truncated
-batches into smaller requests and can retry an excerpt on graph validation
-failure. Trace records the retry cause and source sequences.
+batches into smaller requests. If a lone excerpt returns unparseable JSON,
+the engine makes one format-guided request for that excerpt. It can also
+retry a proposal refused by graph validation. Trace records the retry cause
+and source sequences.
+
+The Work records panel uses the active conversation's live turn status for
+both graph actions. A conversation-scoped submission flag covers the gap
+before HTTP admission and survives an inspector tab remount.
 
 Read path: `read_graph` serves the model by page or by subject id. Credential
 attributes (`secret` in the catalog) reach only that by-id read; the digest,

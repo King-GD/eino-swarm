@@ -59,6 +59,33 @@ async function serveGraph(page: Page, thread: string) {
 
 const scene = (stage: Locator) => stage.evaluate((el) => (el as Stage).__graphScene?.() ?? [])
 
+test("graph source reads show their mode and limit in the transcript", async ({ page }) => {
+  const title = "Graph source read transcript"
+  const created = await page.request.post("/api/threads", { data: { title } })
+  await expect(created).toBeOK()
+  const { thread } = await created.json()
+  const event = {
+    thread_id: thread.id, turn_id: "graph-source-turn", agent_id: "manager",
+    created_at: "2026-01-01T00:00:00.000Z", tool_call_id: "graph-source-call",
+  }
+  const events = [
+    { ...event, seq: 1, kind: "tool_call", text: 'read_graph({"limit":30,"sources":true})' },
+    { ...event, seq: 2, kind: "tool_result", text: '{"sources":[{"ref":8,"tool":"exec","call_seq":7}]}' },
+  ]
+  await page.route(new RegExp(`/api/threads/${thread.id}/log(?:\\?|$)`), async (route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    await route.fulfill({ response, json: { ...body, events, roster: [], has_more: false } })
+  })
+  await page.goto("/")
+  await page.getByTestId("dest-chats").click()
+  await page.getByRole("button", { name: title, exact: true }).click()
+  const row = page.getByTestId("transcript").getByRole("button", { name: /read_graph.*limit=30.*sources=true/ })
+  await expect(row).toHaveAttribute("aria-expanded", "false")
+  await row.click()
+  await expect(page.getByTestId("transcript").getByTestId("tool-output")).toHaveText(events[1].text)
+})
+
 test("local replay paints linked work from stored tool results and semantic enrichment is explicit", async ({ page, request }) => {
   const created = await request.post("/api/threads", { data: { title: "Local graph replay flow" } })
   await expect(created).toBeOK()
@@ -86,8 +113,29 @@ test("local replay paints linked work from stored tool results and semantic enri
     const pathname = new URL(req.url()).pathname
     if (req.method() === "POST" && pathname.startsWith(`${threadPath}/graph/`)) requests.push(pathname)
   })
+  const extractPath = `${threadPath}/graph/extract`
+  let releaseAdmission!: () => void
+  const admission = new Promise<void>((resolve) => { releaseAdmission = resolve })
+  await page.route(`**${extractPath}`, async (route) => {
+    await admission
+    await route.continue()
+  })
   const started = performance.now()
-  await local.click()
+  try {
+    const submitted = page.waitForRequest((req) => req.method() === "POST" && new URL(req.url()).pathname === extractPath)
+    await local.click()
+    await submitted
+    await page.getByRole("tab", { name: "Files", exact: true }).click()
+    await page.getByRole("tab", { name: "Work records", exact: true }).click()
+    await expect(panel).toBeVisible()
+    await expect(semantic).toBeVisible()
+    await expect(local).toBeDisabled()
+    await expect(semantic).toBeDisabled()
+    await semantic.evaluate((button: HTMLButtonElement) => button.click())
+    expect(requests).toEqual([extractPath])
+  } finally {
+    releaseAdmission()
+  }
   const stage = panel.getByTestId("graph-stage")
   await expect.poll(async () => (await scene(stage)).length, { intervals: [25, 50, 100] }).toBeGreaterThan(1)
   test.info().annotations.push({ type: "first-canvas-observation", description: `${Math.round(performance.now() - started)}ms` })
@@ -277,7 +325,8 @@ test("merging keeps the task graph selected until the user opens the project gra
   const taskScope = page.getByRole("button", { name: "Current task", exact: true })
   const projectScope = page.getByRole("button", { name: "Project graph", exact: true })
   await expect(panel.getByText("Findings in this task")).toBeVisible()
-  await expect(taskScope).toHaveAttribute("aria-pressed", "true")
+  await expect(taskScope).toHaveAttribute("aria-expanded", "false")
+  await expect(projectScope).toHaveCount(0)
 
   const response = page.waitForResponse((res) =>
     res.request().method() === "POST" && new URL(res.url()).pathname === `${threadPath}/graph/merge`)
@@ -288,17 +337,31 @@ test("merging keeps the task graph selected until the user opens the project gra
   expect(await merged.json()).toMatchObject({ owner_id: project.id })
   await expect(page.getByText("Task graph merged into the project.")).toBeVisible()
   await expect(panel.getByText("Findings in this task")).toBeVisible()
-  await expect(taskScope).toHaveAttribute("aria-pressed", "true")
-  await expect(projectScope).toHaveAttribute("aria-pressed", "false")
+  await expect(taskScope).toHaveAttribute("aria-expanded", "false")
+  await expect(projectScope).toHaveCount(0)
   expect(projectReads).toBe(0)
 
-  await projectScope.click()
+  await taskScope.click()
+  await expect(page.getByRole("menuitemradio", { name: "Current task", checked: true })).toBeVisible()
+  await page.getByRole("menuitemradio", { name: "Project graph", checked: false }).click()
   await expect(panel.getByText("Earlier project findings")).toBeVisible()
-  await expect(projectScope).toHaveAttribute("aria-pressed", "true")
+  await expect(projectScope).toHaveAttribute("aria-expanded", "false")
   await expect(panel.getByText("Findings in this task")).toHaveCount(0)
   await expect(page.getByRole("button", { name: "Replay into the graph" })).toHaveCount(0)
+
+  await projectScope.press("Enter")
+  const taskOption = page.getByRole("menuitemradio", { name: "Current task", checked: false })
+  await expect(taskOption).toBeFocused()
+  await expect(page.getByRole("menuitemradio", { name: "Project graph", checked: true })).toBeVisible()
+  await page.keyboard.press("Enter")
+  await expect(taskScope).toBeFocused()
+  await expect(panel.getByText("Findings in this task")).toBeVisible()
+
+  await taskScope.click()
+  await page.getByRole("menuitemradio", { name: "Project graph" }).click()
+  await expect(panel.getByText("Earlier project findings")).toBeVisible()
   await page.getByRole("tab", { name: "Files", exact: true }).click()
   await records.click()
-  await expect(taskScope).toHaveAttribute("aria-pressed", "true")
+  await expect(taskScope).toHaveAttribute("aria-expanded", "false")
   await expect(panel.getByText("Findings in this task")).toBeVisible()
 })

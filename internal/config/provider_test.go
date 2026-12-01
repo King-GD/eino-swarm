@@ -56,9 +56,8 @@ func TestProviderHelpers(t *testing.T) {
 }
 
 // Turning an endpoint off hides it from the composer. An older file has no
-// key, and writing enabled: true must not grow one — both mean on. Turning
-// every row off is repaired so a new conversation still has a start.
-func TestProviderListedSurvivesASaveAndAnAllOffFile(t *testing.T) {
+// key, and writing enabled: true must not grow one — both mean on.
+func TestAllPersonalProvidersDisabledPersist(t *testing.T) {
 	t.Setenv("OPENAI_BASE_URL", "")
 	t.Setenv("OPENAI_API_KEY", "")
 	t.Setenv("OPENAI_MODEL", "")
@@ -121,13 +120,17 @@ func TestProviderListedSurvivesASaveAndAnAllOffFile(t *testing.T) {
 	if err := reloaded.Save(); err != nil {
 		t.Fatal(err)
 	}
-	repaired, err := Load(dir)
+	allOff, err := Load(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	kept, ok := repaired.DefaultProvider()
-	if !ok || !kept.Listed() {
-		t.Fatal("turning every endpoint off must leave the default in the composer")
+	if allOff.Models.Default != reloaded.Models.Default {
+		t.Fatalf("lost the stored default: %q", allOff.Models.Default)
+	}
+	for _, p := range allOff.Models.Providers {
+		if p.Listed() {
+			t.Fatalf("reloaded provider %q was enabled again", p.ID)
+		}
 	}
 }
 

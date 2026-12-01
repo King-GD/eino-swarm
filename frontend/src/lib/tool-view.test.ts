@@ -19,6 +19,13 @@ describe("summariseToolCall", () => {
     expect(summariseToolCall("wait_agents", `{"timeout_s":60,"agent_ids":["a-1"]}`)).toBe("")
   })
 
+  it("shows the names and values of graph read parameters", () => {
+    expect(summariseToolCall("read_graph", '{"limit":30,"sources":true}')).toBe("limit=30 · sources=true")
+    expect(summariseToolCall("read_graph", '{"kind_schema":"domain"}')).toBe('kind_schema="domain"')
+    expect(summariseToolCall("read_graph", '{"todos":true,"status":"open","offset":0}')).toBe('todos=true · status="open" · offset=0')
+    expect(summariseToolCall("read_graph", "{}")).toBe("{}")
+  })
+
   it("falls back to flattened text when args are not JSON", () => {
     expect(summariseToolCall("exec", "echo hi")).toBe("echo hi")
   })

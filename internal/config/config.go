@@ -823,15 +823,6 @@ func (c *Config) normalize() {
 	if c.providerIndex(c.Models.Default) < 0 {
 		c.Models.Default = c.Models.Providers[0].ID
 	}
-	// A file that turns every endpoint off leaves the composer with nothing
-	// a new conversation can start on. The default row stays listed.
-	if len(c.Models.Providers) > 0 && !c.anyProviderListed() {
-		i := c.providerIndex(c.Models.Default)
-		if i < 0 {
-			i = 0
-		}
-		c.Models.Providers[i].Enabled = nil
-	}
 	// A hidden default would start new conversations on a model the picker
 	// does not offer. Point default at the first endpoint still listed.
 	if i := c.providerIndex(c.Models.Default); i >= 0 && !c.Models.Providers[i].Listed() {

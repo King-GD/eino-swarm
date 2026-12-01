@@ -1,13 +1,92 @@
 package engine
 
 import (
+	"encoding/json"
 	"net/http"
+	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/LubyRuffy/eino-swarm/internal/config"
+	"github.com/LubyRuffy/eino-swarm/internal/provider"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"github.com/cloudwego/eino/schema"
 )
+
+func TestGraphResponsesSchemaRequiresLinksInTheWriteBatch(t *testing.T) {
+	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Stream bool                  `json:"stream"`
+			Input  []answerResponsesItem `json:"input"`
+			Tools  []struct {
+				Name       string `json:"name"`
+				Parameters struct {
+					Required   []string `json:"required"`
+					Properties map[string]struct {
+						Items *struct {
+							Required []string `json:"required"`
+						} `json:"items"`
+					} `json:"properties"`
+				} `json:"parameters"`
+			} `json:"tools"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Error(err)
+			http.Error(w, "invalid request", http.StatusBadRequest)
+			return
+		}
+		if len(request.Input) > 0 && len(request.Input[0].Content) > 0 &&
+			strings.HasPrefix(request.Input[0].Content[0].Text, "## Schedule answer claims") {
+			writeAnswerResponses(w, false, []map[string]any{{
+				"type": "message", "role": "assistant", "id": "graph-schema-policy",
+				"content": []map[string]any{{"type": "output_text", "text": `{"claims":[]}`}},
+			}})
+			return
+		}
+		found := false
+		for _, f := range request.Tools {
+			if f.Name != ToolUpdateGraph {
+				continue
+			}
+			found = true
+			if !slices.Contains(f.Parameters.Required, "links") {
+				t.Errorf("model can omit the whole link list: required=%v", f.Parameters.Required)
+			}
+			items := f.Parameters.Properties["links"].Items
+			if items == nil || !slices.Contains(items.Required, "from") ||
+				!slices.Contains(items.Required, "to") || !slices.Contains(items.Required, "rel") {
+				t.Errorf("model has no complete link contract: %+v", items)
+			}
+		}
+		if r.URL.Path != "/responses" || !request.Stream || !found {
+			t.Errorf("expected the graph schema on the streaming manager request: %s, stream=%v, graph=%v", r.URL.Path, request.Stream, found)
+		}
+		writeAnswerResponses(w, request.Stream, []map[string]any{{
+			"type": "message", "role": "assistant", "id": "graph-schema-answer",
+			"content": []map[string]any{{"type": "output_text", "text": "Check complete."}},
+		}})
+	}))
+	t.Cleanup(endpoint.Close)
+	e := newTestEngine(t)
+	e.cfg.Swarm.AutoTitle = false
+	e.cfg.Memory.Enabled, e.cfg.Memory.AutoReview, e.cfg.Memory.AutoDream = false, false, false
+	e.cfg.Models.Providers = []config.Provider{{ID: "graph-schema", BaseURL: endpoint.URL, Model: "fixture", APIMode: config.APIModeResponses}}
+	e.pool = provider.New(e.cfg)
+	thread, err := e.CreateThread("Check the graph write schema", "graph-schema", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn, err := e.StartTurn(thread.ID, "Check the requested record.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := waitForTurn(t, e, turn.ID)
+	waitSettled(t, e, thread.ID)
+	if got.Status != store.TurnDone || got.Final != "Check complete." {
+		t.Fatalf("status=%s final=%q error=%s", got.Status, got.Final, got.Error)
+	}
+}
 
 func TestOrdinaryAnswerIsDeliveredWithoutRecordingToolResults(t *testing.T) {
 	const chart = "Observed values.\n\n```chart\n{\"type\":\"bar\",\"x\":\"name\",\"y\":\"value\",\"data\":[{\"name\":\"A\",\"value\":1},{\"name\":\"B\",\"value\":2}]}\n```"
@@ -66,8 +145,12 @@ func TestVoluntaryGraphWriteCitesTheSelectedToolResult(t *testing.T) {
 					if len(f.Function.Description) > 900 || !strings.Contains(f.Function.Description, "domain") {
 						t.Errorf("write description lost the compact identity catalog: %q", f.Function.Description)
 					}
-					if _, exists := f.Function.Parameters.Properties["evidence"]; exists {
-						t.Error("ordinary write advertises an external evidence field")
+					properties := f.Function.Parameters.Properties
+					_, hasExternal := properties["evidence"]
+					_, hasLegacy := properties["own_tool_call_ids"]
+					_, hasRefs := properties["source_refs"]
+					if hasExternal || hasLegacy || !hasRefs {
+						t.Errorf("ordinary write should advertise only source_refs for evidence: %+v", properties)
 					}
 				}
 			}
@@ -75,20 +158,20 @@ func TestVoluntaryGraphWriteCitesTheSelectedToolResult(t *testing.T) {
 		case 2:
 			panelAdmissionCall(w, request, "unrelated", "exec", `{"command":"printf unrelated-marker"}`)
 		case 3:
-			panelAdmissionCall(w, request, "source-menu", ToolReadGraph, `{"sources":true}`)
+			panelAdmissionCall(w, request, "source-menu", ToolReadGraph, `{"sources":true,"limit":1}`)
 		case 4:
 			menu := scriptedToolReceipt(request, "source-menu")
-			for _, want := range []string{"fact-source", "unrelated", "exec"} {
-				if !strings.Contains(menu, want) {
-					t.Errorf("missing %q in evidence list: %s", want, menu)
-				}
+			if strings.Count(menu, `"ref"`) != 1 || !strings.Contains(menu, `"tool":"exec"`) {
+				t.Errorf("limit should return just the newest eligible receipt: %s", menu)
 			}
-			if strings.Contains(menu, "source.example.test") || strings.Contains(menu, "unrelated-marker") {
-				t.Error("the evidence list returned tool payloads")
+			for _, private := range []string{"fact-source", "unrelated", "source.example.test", "unrelated-marker"} {
+				if strings.Contains(menu, private) {
+					t.Errorf("the evidence list exposed a provider ID or payload: %s", menu)
+				}
 			}
 			panelAdmissionCall(w, request, "unsupported-evidence", ToolUpdateGraph, claim+`,"evidence":[{"url":"https://source.example.test"}]}`)
 		case 5:
-			if receipt := scriptedToolReceipt(request, "unsupported-evidence"); !strings.Contains(receipt, `"ok":false`) || !strings.Contains(receipt, "own_tool_call_ids") {
+			if receipt := scriptedToolReceipt(request, "unsupported-evidence"); !strings.Contains(receipt, `"ok":false`) || !strings.Contains(receipt, "source_refs") {
 				t.Errorf("external address was not refused with a source hint: %s", receipt)
 			}
 			panelAdmissionCall(w, request, "ambiguous-evidence", ToolUpdateGraph, claim+`}`)
@@ -96,7 +179,7 @@ func TestVoluntaryGraphWriteCitesTheSelectedToolResult(t *testing.T) {
 			if receipt := scriptedToolReceipt(request, "ambiguous-evidence"); !strings.Contains(receipt, `"ok":false`) || !strings.Contains(receipt, "sources") {
 				t.Errorf("ambiguous implicit source was not refused: %s", receipt)
 			}
-			panelAdmissionCall(w, request, "unknown-evidence", ToolUpdateGraph, claim+`,"own_tool_call_ids":["invented"]}`)
+			panelAdmissionCall(w, request, "unknown-evidence", ToolUpdateGraph, claim+`,"own_tool_call_ids":["fact-source","invented"]}`)
 		case 7:
 			if receipt := scriptedToolReceipt(request, "unknown-evidence"); !strings.Contains(receipt, `"ok":false`) || !strings.Contains(receipt, "sources") {
 				t.Errorf("unknown receipt was not refused: %s", receipt)

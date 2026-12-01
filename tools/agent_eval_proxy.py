@@ -70,7 +70,7 @@ class UsageStream:
                 self.done = True
 
 
-def make_server(config: dict, address: str, port: int):
+def make_server(config: dict, address: str, port: int, *, inspect_model=None):
     lock = threading.Lock()
     log = Path(config["observations"])
     upstream = urllib.request.build_opener(NoRedirect())
@@ -114,9 +114,11 @@ def make_server(config: dict, address: str, port: int):
                 self.send_error(404); return
             if self.headers.get("Authorization") != "Bearer " + config["agent_token"]:
                 self.send_error(403); return
+            model_body = None
             if body:
                 try:
-                    model_name = json.loads(body).get("model")
+                    model_body = json.loads(body)
+                    model_name = model_body.get("model")
                 except (ValueError, AttributeError):
                     self.send_error(400); return
                 if model_name not in provider["catalog"]:
@@ -129,7 +131,9 @@ def make_server(config: dict, address: str, port: int):
             metered = self.command == "POST" and provider_id is not None
             identity = {"request_id": request_id, "provider_id": provider_id, "model": model_name}
             if metered:
-                observe({**identity, "phase": "start", "wall_ns": time.time_ns(), "monotonic_ns": time.monotonic_ns()})
+                inspection = inspect_model(model_body) if inspect_model else None
+                observe({**identity, "phase": "start", "wall_ns": time.time_ns(), "monotonic_ns": time.monotonic_ns(),
+                         **({"skill_index": inspection} if inspection is not None else {})})
             usage, status, failure = None, None, None
             stream = UsageStream()
             try:

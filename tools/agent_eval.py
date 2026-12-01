@@ -17,23 +17,28 @@ reach a network or a real model. See docs/TESTING.md.
 from __future__ import annotations
 
 import argparse
+import copy
 import datetime as dt
 import json
 import os
 import shutil
 import signal
+import secrets as secure_random
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
 import agent_eval_grade as grade
 import agent_eval_protocol as protocol
+import agent_eval_proxy as proxy
+import agent_eval_skill as skill_eval
 import agent_eval_usage as usage
 
 REPO = Path(__file__).resolve().parent.parent
@@ -184,30 +189,97 @@ def load_tasks(selected: list[str], root: Path = TASKS_DIR) -> list[dict]:
 
 
 def seed_data_dir(data_dir: Path, task: dict, provider: dict | None, max_completion_tokens: int = 0,
-                  models: dict | None = None, graph: bool | None = None) -> None:
-    if provider is not None or models is not None or graph is not None:
+                  models: dict | None = None, graph: bool | None = None, *,
+                  skill_index_max: int | None = None, seed_library: bool = True) -> None:
+    if provider is not None or models is not None or graph is not None or skill_index_max is not None:
         # Both configurations write their optional swarm cap as a section.
-        # When setting the graph explicitly, build that section once here.
-        cap = 0 if graph is not None else max_completion_tokens
+        # Build that section once when setting additional swarm options.
+        custom_swarm = graph is not None or skill_index_max is not None
+        cap = 0 if custom_swarm else max_completion_tokens
         if models is not None:
             body = protocol.render_model_config(models, cap)
         elif provider is not None:
             body = grade.render_eval_config(provider, EVAL_PROVIDER_ID, cap)
         else:
             body = ""
-        if graph is not None:
+        if custom_swarm:
             body += "swarm:\n"
             if max_completion_tokens:
                 body += f"    max_completion_tokens: {max_completion_tokens}\n"
-            body += f"    graph: {json.dumps(graph)}\n"
+            if graph is not None:
+                body += f"    graph: {json.dumps(graph)}\n"
+            if skill_index_max is not None:
+                body += "    schedule_answer_check: false\n    auto_title: false\n"
+        if skill_index_max is not None:
+            body += f"memory:\n    enabled: true\n    auto_review: false\n    skills_index_max: {skill_index_max}\n"
         cfg = data_dir / "config.yaml"
         fd = os.open(cfg, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "w") as fh:
             fh.write(body)
-    for skill in task.get("skills", []):
-        dest = data_dir / "library" / "skills" / skill["name"] / "SKILL.md"
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(task["dir"] / skill["file"], dest)
+    if seed_library:
+        seed_original_skills(data_dir / "library", task)
+
+
+def seed_original_skills(directory: Path, task: dict) -> None:
+    sources = {s["name"]: s["file"] for s in task.get("skills", [])}
+    if sources:
+        hashes = {name: skill_eval.file_sha(skill_eval.skill_path(task["dir"], relative)) for name, relative in sources.items()}
+        skill_eval.seed(directory, task, {"files": sources, "sha256": hashes})
+
+
+def project_memory_directory(project: dict, data_dir: Path) -> Path:
+    root = Path(project["memory_dir"]).resolve()
+    if not root.is_relative_to(data_dir.resolve()) or root == data_dir.resolve():
+        raise EvalError("project memory directory escapes the private eval data directory")
+    return root
+
+
+def skill_execution_workspace(base: str, thread_id: str, data_dir: Path, project_mode: bool) -> tuple[Path, Path, dict]:
+    reply = http_json(base, "GET", f"/api/threads/{thread_id}/files")
+    directory = reply.get("workspace") if isinstance(reply, dict) else None
+    if not isinstance(directory, str) or not Path(directory).is_absolute():
+        raise EvalError("engine did not report an absolute task file directory")
+    private_root = data_dir.resolve(strict=True)
+    task_root = Path(directory).resolve(strict=True)
+    if task_root == private_root or not task_root.is_relative_to(private_root) or not task_root.is_dir():
+        raise EvalError("task file directory is outside the private eval data directory")
+    isolated = False
+    identity = None
+    if "file_view" in reply:
+        view = reply["file_view"]
+        if not isinstance(view, dict) or type(view.get("isolated")) is not bool:
+            raise EvalError("engine did not identify the task file view")
+        if "has_project" in view and view["has_project"] is not project_mode:
+            raise EvalError("task file view has the wrong project scope")
+        isolated = view["isolated"]
+        identity = view.get("root")
+    workspace = task_root
+    if isolated:
+        workspace = task_root / "work"
+        if workspace.is_symlink() or not workspace.is_dir():
+            raise EvalError("isolated task did not expose its execution work directory")
+    return workspace, task_root, {"isolated": isolated, "file_view_reported": "file_view" in reply,
+                                  "file_root": str(task_root.relative_to(private_root)), "file_view_root": identity,
+                                  "working_directory": str(workspace.relative_to(private_root))}
+
+
+def verify_skill_variant(base: str, project: dict | None, directory: Path, frozen: dict) -> tuple[list[str], dict]:
+    prefix = f"/api/projects/{project['id']}" if project else "/api/library"
+    view = http_json(base, "GET", prefix + ("/memory" if project else ""))["memory"]
+    names = [skill["name"] for skill in view.get("skills") or []]
+    if (view.get("enabled") is not True or names != sorted(frozen["sha256"])
+            or view.get("skill_index", {}).get("listed") != len(frozen["visible_names"])):
+        raise EvalError("the engine did not expose the frozen Skill catalog")
+    descriptions, content_digests = {}, {}
+    for name in names:
+        detail = http_json(base, "GET", prefix + f"/skills/{name}")["skill"]
+        seeded = directory / "skills" / name / "SKILL.md"
+        if (detail.get("name") != name or not detail.get("body") or not detail.get("description")
+                or skill_eval.file_sha(seeded) != frozen["sha256"][name]):
+            raise EvalError("the engine did not return a readable frozen Skill revision")
+        descriptions[name] = detail["description"]
+        content_digests[name] = skill_eval.content_revision(detail["description"], detail["body"])
+    return [f"- {name} — {descriptions[name]}" for name in frozen["visible_names"]], content_digests
 
 
 def prepare_workspace(task: dict, workspace: Path) -> None:
@@ -338,9 +410,10 @@ def settled_outcome(outcome: dict, traces: list[dict]) -> dict:
     return outcome
 
 
-def fetch_traces(base: str, thread_id: str) -> list[dict]:
-    turns = (http_json(base, "GET", f"/api/threads/{thread_id}/turns") or {}).get("turns") or []
-    return [http_json(base, "GET", f"/api/trace/{t['id']}") for t in turns]
+def fetch_traces(base: str, thread_id: str, timeout: float | None = None) -> list[dict]:
+    options = {} if timeout is None else {"timeout": timeout}
+    turns = (http_json(base, "GET", f"/api/threads/{thread_id}/turns", **options) or {}).get("turns") or []
+    return [http_json(base, "GET", f"/api/trace/{t['id']}", **options) for t in turns]
 
 
 def wait_for_review(base: str, thread_id: str, timeout_s: float) -> list[dict]:
@@ -398,6 +471,20 @@ def run_once(task: dict, run_idx: int, args: argparse.Namespace, provider: dict 
     cleanup_error: BaseException | None = None
     control: BaseException | None = None
     evidence_errors: list[str] = []
+    skill_variant = getattr(args, "skill_variant", None)
+    skill_scope = (skill_variant or task.get("skill_eval") or {}).get("scope")
+    use_task_file_view = skill_scope in ("project", "library")
+    gateway, gateway_thread = None, None
+    expected_lines = None
+    proxy_requests = evidence / "model-requests.jsonl"
+    thread_id = ""
+    submission_attempted = False
+    trace_capture_attempted = False
+
+    def inspect_request(request):
+        if expected_lines is not None:
+            return skill_eval.model_input(request, task["prompt"], expected_lines, skill_variant["scope"])
+        return None
 
     def describe(error: BaseException) -> str:
         return grade.redact(f"{type(error).__name__}: {error}", secrets)
@@ -427,7 +514,25 @@ def run_once(task: dict, run_idx: int, args: argparse.Namespace, provider: dict 
 
     try:
         graph = getattr(args, "graph", None)
-        seed_data_dir(data_dir, task, provider, getattr(args, "max_completion_tokens", 0), models, graph)
+        project_mode = skill_scope == "project" if use_task_file_view else hasattr(args, "project_mode")
+        seed_models = models
+        if skill_variant and models:
+            token = secure_random.token_urlsafe(32)
+            secrets.append(token)
+            gateway = proxy.make_server({"observations": str(proxy_requests), "agent_token": token,
+                                         "providers": {p["id"]: p for p in models["providers"]}}, "127.0.0.1", 0,
+                                        inspect_model=inspect_request)
+            gateway_thread = threading.Thread(target=gateway.serve_forever, daemon=True)
+            gateway_thread.start()
+            seed_models = copy.deepcopy(models)
+            for p in seed_models["providers"]:
+                p["base_url"] = f"http://127.0.0.1:{gateway.server_port}/model/" + urllib.parse.quote(p["id"], safe="")
+                p["api_key"] = token
+        seed_data_dir(data_dir, task, provider, getattr(args, "max_completion_tokens", 0), seed_models, graph,
+                      skill_index_max=skill_variant["index_max"] if skill_variant else None,
+                      seed_library=not project_mode and not skill_variant)
+        if skill_variant and not project_mode:
+            skill_eval.seed(data_dir / "library", task, skill_variant)
         engine.start()
         phase("boot")
         configured_graph = None
@@ -440,7 +545,8 @@ def run_once(task: dict, run_idx: int, args: argparse.Namespace, provider: dict 
         # Untitled, as a human creates one, so automatic naming is measured too.
         thread_body = {}
         workspace = data_dir / "eval-workspace"
-        if hasattr(args, "project_mode"):
+        project = None
+        if project_mode:
             workspace.mkdir(parents=True, exist_ok=True)
             project_body = {
                 "name": task["id"] + " eval", "workdir": str(workspace),
@@ -448,11 +554,22 @@ def run_once(task: dict, run_idx: int, args: argparse.Namespace, provider: dict 
             }
             project = http_json(engine.base, "POST", "/api/projects", project_body)["project"]
             thread_body["project_id"] = project["id"]
+            if skill_variant or task.get("skills"):
+                memory_dir = project_memory_directory(project, data_dir)
+                if skill_variant:
+                    skill_eval.seed(memory_dir, task, skill_variant)
+                else:
+                    seed_original_skills(memory_dir, task)
+        if skill_variant:
+            directory = memory_dir if project else data_dir / "library"
+            expected_lines, content_digests = verify_skill_variant(engine.base, project, directory, skill_variant)
+            record["skill_seed"] = {k: v for k, v in skill_variant.items() if k != "files"}
+            record["skill_seed"]["input_observation"] = "unavailable_offline_mock" if args.mock else "pending"
         if models:
             thread_body["provider_id"] = models["planner"]["provider_id"]
         thread = http_json(engine.base, "POST", "/api/threads", thread_body)["thread"]
         thread_id = thread["id"]
-        if not hasattr(args, "project_mode"):
+        if not project_mode:
             workspace = data_dir / "workspaces" / thread_id
         selected = {k: models["planner"][k] for k in ("provider_id", "model")} if models else {}
         effort = getattr(args, "reasoning_effort", None)
@@ -463,19 +580,42 @@ def run_once(task: dict, run_idx: int, args: argparse.Namespace, provider: dict 
         record["reasoning_effort"] = thread.get("reasoning_effort")
         if any(thread.get(k) != v for k, v in selected.items()):
             raise EvalError("thread API did not acknowledge the selected planner or reasoning effort")
-        workspace.mkdir(parents=True, exist_ok=True)
-        prepare_workspace(task, workspace)
+        execution_directory = workspace
+        if use_task_file_view:
+            execution_directory, workspace, record["workspace_binding"] = skill_execution_workspace(
+                engine.base, thread_id, data_dir, project_mode)
+        prepare_workspace(task, execution_directory)
         baseline_hashes = grade.hash_tree(workspace)
         record["fixture_sha256"] = protocol.digest(baseline_hashes)
         capture_evidence("initial-files.json", lambda: protocol.private_write(
             evidence / "initial-files.json", json.dumps(baseline_hashes, sort_keys=True)), required=True)
         task_started = time.monotonic()
+        submission_attempted = True
         http_json(engine.base, "POST", f"/api/threads/{thread_id}/turns", {"text": task["prompt"]})
         outcome = drive_conversation(engine.base, thread_id, task)
         record["task_s"] = round(time.monotonic() - task_started, 6)
         phase("conversation")
-        traces = wait_for_review(engine.base, thread_id, args.review_wait)
+        traces = fetch_traces(engine.base, thread_id) if skill_variant else wait_for_review(engine.base, thread_id, args.review_wait)
+        if use_task_file_view:
+            trace_capture_attempted = True
+            capture_evidence("traces.json", lambda: protocol.private_write(
+                evidence / "traces.json", grade.redact(json.dumps(traces, indent=2, ensure_ascii=False), secrets)), required=True)
+            _, _, current_binding = skill_execution_workspace(engine.base, thread_id, data_dir, project_mode)
+            if current_binding != record["workspace_binding"]:
+                raise EvalError("task file view changed between fixture setup and artifact grading")
         record["review_settled"] = grade.review_settled(traces)
+        model_input_error = False
+        if skill_variant:
+            record["review_expected"] = False
+            expected_catalog = project["id"] if project else "library"
+            record["skill_trajectory"] = skill_eval.trajectory(traces, skill_variant, content_digests.get(skill_variant["target"]),
+                                                               expected_catalog)
+            if gateway:
+                observed = [row["skill_index"] for row in map(json.loads, proxy_requests.read_text().splitlines())
+                            if row["phase"] == "start" and "skill_index" in row] if proxy_requests.is_file() else []
+                model_input_error = not observed or observed[0].get("index_matches") is not True
+                record["skill_seed"]["input_observation"] = (("mismatched" if observed else "missing")
+                                                             if model_input_error else "verified")
         phase("review")
         outcome = settled_outcome(outcome, traces)
         answer = grade.final_answer(traces)
@@ -484,7 +624,8 @@ def run_once(task: dict, run_idx: int, args: argparse.Namespace, provider: dict 
             final_graph = http_json(engine.base, "GET", f"/api/threads/{thread_id}/graph")
         checks = grade.run_checks(grade.expand_task_dir(task["checks"], task["dir"]), workspace, answer, traces,
                                   baseline_hashes, final_graph)
-        if record.get("graph") is True:
+        graph_is_graded = not use_task_file_view or any(c["type"] == "graph_count" for c in task["checks"])
+        if record.get("graph") is True and graph_is_graded:
             samples = outcome.get("graph_timeline") or []
             # A finished to-do is drawn in progress before its commit. That
             # frame keeps the current revision; the commit is a later sample
@@ -511,15 +652,21 @@ def run_once(task: dict, run_idx: int, args: argparse.Namespace, provider: dict 
         })
         capture_evidence("answer.md", lambda: protocol.private_write(
             evidence / "answer.md", grade.redact(answer, secrets)), required=True)
-        capture_evidence("traces.json", lambda: protocol.private_write(
-            evidence / "traces.json", grade.redact(json.dumps(traces, indent=2, ensure_ascii=False), secrets)), required=True)
+        if not use_task_file_view:
+            capture_evidence("traces.json", lambda: protocol.private_write(
+                evidence / "traces.json", grade.redact(json.dumps(traces, indent=2, ensure_ascii=False), secrets)), required=True)
         capture_evidence("workspace", lambda: copy_workspace(workspace, evidence / "workspace"), required=True)
+        if model_input_error:
+            raise EvalError("could not verify the frozen index in the first task model input")
     except BaseException as exc:  # keep the first failure even when cleanup also fails
         if not isinstance(exc, Exception):
             control = exc
         if not record["harness_error"]:
             record["harness_error"] = describe(exc)
         record["passed"] = False
+        if use_task_file_view and submission_attempted and thread_id and not trace_capture_attempted:
+            capture_evidence("traces.json", lambda: protocol.private_write(evidence / "traces.json", grade.redact(
+                json.dumps(fetch_traces(engine.base, thread_id, timeout=3), indent=2, ensure_ascii=False), secrets)))
     finally:
         # This is explicitly provisional: result.json is only written after
         # cleanup has completed or failed. Receipt I/O must never skip stop.
@@ -535,6 +682,21 @@ def run_once(task: dict, run_idx: int, args: argparse.Namespace, provider: dict 
                 record["harness_error"] = record["cleanup_error"]
             if not isinstance(error, Exception) and control is None:
                 control = error
+        if gateway:
+            try:
+                gateway.shutdown()
+                gateway.server_close()
+                gateway_thread.join(timeout=2)
+                if gateway_thread.is_alive():
+                    raise EvalError("model observation gateway did not stop")
+                if proxy_requests.is_file():
+                    requests = [json.loads(line) for line in proxy_requests.read_text().splitlines()]
+                    started_ids = {r["request_id"] for r in requests if r["phase"] == "start"}
+                    ended = [r for r in requests if r["phase"] == "end"]
+                    record["model_transport"] = {"requests": len(started_ids), "completed": len(ended),
+                                                  "usage": usage.extract(ended) if started_ids == {r["request_id"] for r in ended} else None}
+            except BaseException as error:
+                evidence_failure("model observation gateway", error)
         phase("stop")
         record["wall_s"] = round(time.monotonic() - started, 1)
         try:

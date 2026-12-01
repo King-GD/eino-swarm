@@ -193,6 +193,10 @@ func TestReviewFeedbackDedupOpenSSLReplay(t *testing.T) {
 			settleReviewProtocol(t, e)
 			event := waitForReview(t, e, turn.ID)
 			outcome := decodeReview(t, event)
+			if outcome.Catalog != pc.project.ID || outcome.Trigger != "automatic" {
+				t.Fatalf("wrong review attribution: catalog=%q trigger=%q, want %q and automatic",
+					outcome.Catalog, outcome.Trigger, pc.project.ID)
+			}
 			after, err := pc.memory.Read()
 			if err != nil || !reflect.DeepEqual(after.Entries, []string{accepted}) || !outcome.Changed ||
 				outcome.StopReason != "completed" || outcome.Err != "" || outcome.AttemptCount != 6 ||
@@ -233,12 +237,15 @@ func TestReviewFeedbackDedupOpenSSLReplay(t *testing.T) {
 					t.Errorf("private repair content %q reached durable diagnostics", private)
 				}
 			}
+			// Both fixtures get their own project. Normalize only that
+			// independently checked ID and compare all other persisted bytes.
+			persisted := strings.Replace(event.Text, fmt.Sprintf(`"catalog":%q`, pc.project.ID), `"catalog":"fixture-catalog"`, 1)
 			if tc.dedup {
-				if event.Text != legacyOutcome {
+				if persisted != legacyOutcome {
 					t.Fatal("feedback option changed the persisted review outcome")
 				}
 			} else {
-				legacyOutcome = event.Text
+				legacyOutcome = persisted
 			}
 		})
 	}

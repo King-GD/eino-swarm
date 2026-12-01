@@ -24,7 +24,7 @@ import { PersonalityTab } from "@/components/app/settings-personality"
 import { BackupTab } from "@/components/app/settings-backup"
 import { RemoteTab } from "@/components/app/settings-remote"
 import { SwarmTab } from "@/components/app/settings-swarm"
-import { ToolsSettings } from "@/components/app/settings-tools"
+import { matchesBuiltinTool, ToolsSettings } from "@/components/app/settings-tools"
 import { mcpSettingsSearch } from "@/components/app/settings-mcp"
 import { SettingsPage, SettingsSection, settingsMatch } from "@/components/app/settings-field"
 import { Button } from "@/components/ui/button"
@@ -374,9 +374,10 @@ export function SettingsDialog({
   }
 
   const modelPolicy = useApp((s) => s.meta?.model_policy)
-  const visibleNav = nav.filter((s) =>
-    settingsMatch(query, s.label, s.keys),
-  )
+  const visibleNav = useMemo(() => nav.filter((s) =>
+    settingsMatch(query, s.label, s.keys)
+    || (s.id === "tools" && catalog.some((tool) => matchesBuiltinTool(query, tool, t.locale))),
+  ), [nav, query, catalog, t.locale])
   // Radix used to fire an empty value when the panes were not TabsContent.
   // An unknown id paints a blank sheet with no rail highlight.
   const page: SettingsSectionId =
@@ -402,11 +403,9 @@ export function SettingsDialog({
 
   useEffect(() => {
     if (!query.trim()) return
-    const ids = nav
-      .filter((s) => settingsMatch(query, s.label, s.keys))
-      .map((s) => s.id)
-    if (!ids.includes(section) && ids[0]) setSection(ids[0])
-  }, [query, section, nav])
+    const first = visibleNav[0]
+    if (first && !visibleNav.some((s) => s.id === section)) setSection(first.id)
+  }, [query, section, visibleNav])
 
   return (
     <Dialog

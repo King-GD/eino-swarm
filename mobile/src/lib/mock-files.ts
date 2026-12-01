@@ -86,7 +86,9 @@ const inspection = [
 ].join("\n")
 const textFile = (text: string, mime: string) => ({ bytes: new TextEncoder().encode(text), mime })
 
-const outputFiles: Record<string, { bytes: Uint8Array; mime: string }> = {
+type MockFile = { bytes: Uint8Array; mime: string; fixture?: URL }
+
+const outputFiles: Record<string, MockFile> = {
   "outputs/report.md": textFile("# Verified output\n\n> A finding\n\n- First result\n", "text/markdown"),
   "outputs/sample.go": textFile('package main\n\nconst value = "hello"\n', "text/plain"),
   "outputs/inspection.md": textFile(inspection, "text/markdown"),
@@ -115,12 +117,24 @@ function mockEpub() {
   ])
 }
 
-export function mockOutputFiles(search = location.search) {
+export function mockOutputFiles(search = location.search): Record<string, MockFile> {
   const scenario = new URLSearchParams(search).get("file-preview")
   if (scenario === "audio") return {
     ...outputFiles,
     "outputs/recording.wav": { bytes: previewAudioBytes(), mime: "application/octet-stream" },
     "outputs/broken.wav": textFile("Invalid recording", "audio/wav"),
+  }
+  if (scenario === "streaming") return {
+    ...outputFiles,
+    "outputs/中文朗读.m4a": {
+      bytes: new Uint8Array(), mime: "video/mp4",
+      fixture: new URL("../../../frontend/e2e/fixtures/preview-recording.m4a", import.meta.url),
+    },
+    "outputs/clip.mp4": {
+      bytes: new Uint8Array(), mime: "video/mp4",
+      fixture: new URL("../../../frontend/e2e/fixtures/preview-clip.mp4", import.meta.url),
+    },
+    "outputs/long-recording.wav": { bytes: previewAudioBytes(2250), mime: "audio/wav" },
   }
   if (scenario === "epub") return { ...outputFiles, [epubPath]: { bytes: mockEpub(), mime: "application/epub+zip" } }
   if (scenario === "tall-image") {
@@ -155,11 +169,12 @@ export async function mockFileChunk(
     const delay = Number(new URLSearchParams(location.search).get("file-preview-delay")) || 1500
     await new Promise((resolve) => setTimeout(resolve, delay))
   }
-  const bytes = file.bytes.subarray(offset, offset + mockFileChunkBytes)
+  const contents = file.fixture ? new Uint8Array(await (await fetch(file.fixture)).arrayBuffer()) : file.bytes
+  const bytes = contents.subarray(offset, offset + mockFileChunkBytes)
   const next = offset + bytes.length
   return {
-    path, name: path.split("/").at(-1)!, size: file.bytes.length, mime: file.mime,
-    offset, next_offset: next, data: btoa(String.fromCharCode(...bytes)), more: next < file.bytes.length,
+    path, name: path.split("/").at(-1)!, size: contents.length, mime: file.mime,
+    offset, next_offset: next, data: btoa(String.fromCharCode(...bytes)), more: next < contents.length,
   }
 }
 

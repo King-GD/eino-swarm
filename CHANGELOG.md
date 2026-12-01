@@ -6,14 +6,29 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ## Unreleased
 
+### Fixed
+
+- Personal model catalog refresh is transactional: any still-matching discovery
+  failure refuses the whole refresh and leaves every listed catalog unchanged.
+- Graph replay accepts only `local` and `semantic` modes. The empty/legacy
+  model-walker path is removed; unknown modes fail closed.
+- Removed the unused batched `DecidePredicates` API that disagreed with
+  `DecidePredicate` on official-source selection, and deleted the unused
+  MCP `ToolAliasConfigs` helper in favor of `RegisteredToolsNode`.
+
 - Desktop and phone conversations display Gateway-approved tool aliases, parameter previews, and progress as each tool runs.
 - Paired phone conversations display the Gateway's hosted tool timeout and retain completed tool activity in the transcript.
 - After collecting a successful worker result, the conversation host can make one tool-free attempt to finish a reasoning-only reply.
 
 ### Added
 
-- Play audio directly in file previews on desktop, Web and paired phones.
-  The player supports pausing and seeking, and the original file remains downloadable.
+- Skill evaluation can compare frozen catalog variants and audit recorded
+  task reads by catalog and revision. Maintenance reads leave task usage counts
+  unchanged.
+
+- Stream supported audio and video in workspace previews on desktop, Web and
+  paired phones. Play starts reading the file and seeking requests the needed
+  byte range. M4A opens in the audio player and the original file remains downloadable.
 
 - The official Linux Web launcher offers to enable paired phone updates. After
   local confirmation, it registers and starts the systemd service while
@@ -47,6 +62,35 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Work records text enrichment gives an individual answer excerpt one
+  format-guided retry when the model returns unparseable JSON.
+- Work records keeps replay and text enrichment disabled while either request
+  is pending or the conversation is running, even after switching tabs.
+- Final-answer recovery no longer treats an empty tool-free manager round as
+  success: `RunConfig.FinalAnswerOnly` returns `ErrEmptyFinalAnswer`, and a
+  human collection renewal cannot clear a recorded `reasoning_only_final`
+  receipt. Restore of a saved visible candidate with that receipt continues
+  verification without another manager round.
+- Settings can manually disable the last personal LOCAL provider after a
+  third-party Gateway login. Account catalog rows keep the switch usable, an
+  all-off personal list stays off across save/load, and catalog refresh no
+  longer re-probes or rewrites a disabled endpoint. (#192)
+- Work graph writes use short references for completed tool results. Source
+  reads accept a result limit, and desktop and Web transcripts show both the
+  mode and limit in the collapsed tool row.
+- The graph write tool asks the model to include links with their subjects and
+  citations in the same call. Its kind guidance distinguishes IP literals from
+  physical addresses.
+- The graph adds short evidence references to the matching tool results in the
+  model request so the model can cite them in its first write.
+- New graph subjects containing an IP literal under the physical address kind
+  are stored as IP subjects.
+- Show Chinese titles and descriptions for built-in tools in desktop and Web
+  settings and the composer tools menu. Tool groups and settings search also
+  use the Chinese labels.
+- MCP tools whose registered names truncate a long remote spelling still accept
+  a model call that restores the full middle segment with the same hash. The
+  advertised wire name stays unchanged. (`F-176`, `C-041`, #183)
 - Third-party Gateway delegates display their published thoughts, tools and
   answers in separate areas in desktop and phone conversations. Concurrent
   calls keep their own activity, including when they share a display name.
@@ -125,6 +169,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   own quote before it can bypass verification against local scheduling state.
 
 ### Changed
+
+- Desktop and Web Work records use one dropdown to switch between the current
+  task and project graphs.
 
 - A graph-enabled manager can choose to save reusable findings using completed
   tool receipts. A compact write schema and a receipt lookup support this

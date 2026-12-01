@@ -53,6 +53,10 @@ export function summariseToolCall(name: string, args: string): string {
     return flatten(summariseMemoryCall(name, obj, args))
   }
   if (!obj) return flatten(args)
+  if (name === "read_graph") {
+    const fields = Object.entries(obj).map(([key, value]) => `${key}=${JSON.stringify(value)}`)
+    return fields.length ? flatten(fields.join(" · ")) : "{}"
+  }
   const keys = PRIMARY[name]
   if (keys) {
     const parts = keys.map((k) => asText(obj[k])).filter(Boolean)

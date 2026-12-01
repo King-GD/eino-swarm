@@ -2,12 +2,12 @@ package engine
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"testing"
 
+	swarm "github.com/LubyRuffy/eino-swarm"
 	"github.com/LubyRuffy/eino-swarm/internal/config"
 	"github.com/LubyRuffy/eino-swarm/internal/graph"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
@@ -88,25 +88,29 @@ func TestLeadOnEitherEndIsStoredRetractedWithoutAVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	turn := &store.Turn{ThreadID: thread.ID, GraphTools: true, GraphReplay: true}
+	turn := &store.Turn{ThreadID: thread.ID, GraphTools: true}
 	if err := e.store.CreateTurn(turn); err != nil {
 		t.Fatal(err)
 	}
-	call := func(id, args string) graph.Result {
+	apply := func(callID string, batch graph.Batch) graph.Result {
 		t.Helper()
-		ctx := context.WithValue(context.Background(), historyReadOwnerKey{}, historyReadOwner{ThreadID: turn.ThreadID, TurnID: turn.ID})
-		ctx = context.WithValue(ctx, graphReplayCallerKey{}, graphReplayCaller{turnID: turn.ID, callID: id})
-		out, err := e.updateGraphTool(ctx, turn, args)
+		known, err := e.knownGraphSubjects(t.Context(), thread.ID, &batch)
 		if err != nil {
 			t.Fatal(err)
 		}
-		var reply struct {
-			Result graph.Result `json:"result"`
-		}
-		if err := json.Unmarshal([]byte(out), &reply); err != nil {
+		retractLeadsLinkedToConfirmed(&batch, known)
+		hash, err := store.HashGraphBatch(batch)
+		if err != nil {
 			t.Fatal(err)
 		}
-		return reply.Result
+		result, _, err := e.store.ApplyGraph(t.Context(), store.GraphCaller{
+			ThreadID: thread.ID, TurnID: turn.ID, AgentID: swarm.DefaultManagerID,
+			CurrentToolCallID: callID, ReceiptKey: callID, ReceiptHash: hash,
+		}, batch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
 	}
 	// Seed a confirmed subject as it would exist in a graph from an older release.
 	seed, _, err := e.store.ApplyGraph(t.Context(), store.GraphCaller{ThreadID: thread.ID, TurnID: turn.ID}, graph.Batch{
@@ -121,12 +125,13 @@ func TestLeadOnEitherEndIsStoredRetractedWithoutAVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	keep, old := seed.Subjects[0].ID, seed.Subjects[1].ID
-	call("arrow", fmt.Sprintf(`{"links":[{"from":%q,"to":%q,"rel":"replaced"}]}`, keep, old))
-	call("held", fmt.Sprintf(`{
-		"subjects":[{"ref":"held","kind":"ip","attrs":{"ip":"203.0.113.12","country":"A"}}],
-		"links":[{"from":"held","to":%q,"rel":"same_network"}]
-	}`, old))
-	call("named-on-the-link", fmt.Sprintf(`{"links":[{"from":%q,"to":"held","rel":"replaced"}]}`, keep))
+	apply("arrow", graph.Batch{Links: []graph.LinkInput{{From: keep, To: old, Rel: "replaced"}}})
+	heldResult := apply("held", graph.Batch{
+		Subjects: []graph.SubjectInput{{Ref: "held", Kind: "ip", Attrs: map[string]any{"ip": "203.0.113.12", "country": "A"}}},
+		Links:    []graph.LinkInput{{From: "held", To: old, Rel: "same_network"}},
+	})
+	heldID := heldResult.Subjects[0].ID
+	apply("named-on-the-link", graph.Batch{Links: []graph.LinkInput{{From: keep, To: heldID, Rel: "replaced"}}})
 	view, err := e.store.ReadGraph(context.Background(), thread.ID, store.GraphQuery{All: true, Limit: -1})
 	if err != nil {
 		t.Fatal(err)
@@ -299,14 +304,10 @@ func TestGraphWritesAreRefusedWithoutTrustedRuntimeProvenance(t *testing.T) {
 	if _, _, err := e.graphCaller(owned, turn); err == nil || !strings.Contains(err.Error(), "actual agent invocation") {
 		t.Errorf("no agent identity: %v", err)
 	}
-	trusted := context.WithValue(owned, graphReplayCallerKey{}, graphReplayCaller{turnID: turn.ID, callID: "stale"})
-	if _, err := e.updateGraphTool(trusted, turn, `{}`); err == nil || !strings.Contains(err.Error(), "actual agent invocation") {
-		t.Errorf("an ordinary write accepted synthetic replay provenance: %v", err)
-	}
 	planReplay := *turn
 	planReplay.GraphReplay, planReplay.GraphReadOnly = true, true
-	if _, err := e.updateGraphTool(trusted, &planReplay, `{}`); !errors.Is(err, graph.ErrInvalid) || !strings.Contains(err.Error(), "read-only") {
-		t.Errorf("a read-only replay was not refused: %v", err)
+	if _, err := e.updateGraphTool(owned, &planReplay, `{}`); err == nil || !strings.Contains(err.Error(), "actual agent invocation") {
+		t.Errorf("a read-only graph job without an agent identity was accepted: %v", err)
 	}
 	if _, err := e.readGraphTool(cancelled, turn, `{}`); err == nil {
 		t.Error("a cancelled read succeeded")
@@ -323,9 +324,14 @@ func TestGraphWritesAreRefusedWithoutTrustedRuntimeProvenance(t *testing.T) {
 	if _, err := e.readGraphTool(owned, turn, `{"colour":"red"}`); !errors.Is(err, graph.ErrInvalid) {
 		t.Errorf("unknown read field: %v", err)
 	}
-	for _, args := range []string{`{"sources":true,"limit":1}`, `{"kind_schema":"domain","id":"incompatible"}`, `{"kind_schema":"missing"}`} {
-		if _, err := e.readGraphTool(owned, turn, args); !errors.Is(err, graph.ErrInvalid) {
-			t.Errorf("invalid read_graph mode %s: %v", args, err)
+	for args, hint := range map[string]string{
+		`{"sources":true,"offset":1}`:                  "only sources and optional limit",
+		`{"sources":true,"limit":-1}`:                  "limit must be nonnegative",
+		`{"kind_schema":"domain","id":"incompatible"}`: "separate read_graph call",
+		`{"kind_schema":"missing"}`:                    "unknown graph kind",
+	} {
+		if _, err := e.readGraphTool(owned, turn, args); !errors.Is(err, graph.ErrInvalid) || !strings.Contains(err.Error(), hint) {
+			t.Errorf("invalid read_graph mode %s should explain %q: %v", args, hint, err)
 		}
 	}
 	schema, err := e.readGraphTool(owned, turn, `{"kind_schema":"domain"}`)
@@ -500,5 +506,26 @@ func TestGraphBatchTreatsInventedIdsAsNewAndDeduplicatesOmissions(t *testing.T) 
 	}
 	if batch.OwnToolCallIDs != nil || !batch.CiteOwnResults {
 		t.Fatalf("an empty id list blocked citing the caller's results: %+v", batch)
+	}
+}
+
+func TestGraphNormalizesOnlyIPLiteralCreates(t *testing.T) {
+	subjects := []graph.SubjectInput{
+		{Ref: "host", Kind: "address", Attrs: map[string]any{"address": " ::ffff:192.0.2.5 ", "note": "observed"}},
+		{Kind: "address", Attrs: map[string]any{"address": "5 Example Road"}},
+		{ID: "sj_existing", Kind: "address", Attrs: map[string]any{"address": "192.0.2.6"}},
+		{Kind: "address", Attrs: map[string]any{"address": "[2001:db8::1]:443"}},
+		{Kind: "domain", Attrs: map[string]any{"domain": "example.test"}},
+	}
+	normalizeGraphAddressLiterals(subjects)
+	got := subjects[0]
+	if got.Ref != "host" || got.Kind != "ip" || got.Attrs["ip"] != "192.0.2.5" ||
+		got.Attrs["address"] != nil || got.Attrs["note"] != "observed" {
+		t.Fatalf("IP classification lost identity or metadata: %+v", got)
+	}
+	for i, want := range []string{"address", "address", "address", "domain"} {
+		if got := subjects[i+1]; got.Kind != want || got.Attrs["ip"] != nil {
+			t.Errorf("subject outside the repair scope changed: %+v", got)
+		}
 	}
 }

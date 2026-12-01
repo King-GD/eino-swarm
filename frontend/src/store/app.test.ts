@@ -27,10 +27,8 @@ beforeEach(() => {
   fake.loadedMemory.length = 0
   fake.reviewCode = undefined
   fake.onEvent = undefined
-  fake.discovered.length = 0
-  fake.discoveryWait = undefined
-  fake.phoneTimeouts = { idle: 300, first: 30 }
-  fake.savedProviders = undefined
+  fake.catalogRefreshes = 0
+  fake.catalogRefreshError = undefined
   fake.savedUI = undefined
   fake.listedModels = []
   fake.goals.length = 0
@@ -522,45 +520,22 @@ describe("a generated conversation title", () => {
 })
 
 describe("refreshCatalogs", () => {
-  it("keeps phone timeouts changed while endpoint discovery was pending", async () => {
-    let release!: () => void
-    fake.discoveryWait = new Promise<void>((done) => { release = done })
-    const refresh = useApp.getState().refreshCatalogs()
-    await vi.waitFor(() => expect(fake.discovered).toHaveLength(1))
-    fake.phoneTimeouts = { idle: 99, first: 43 }
-    release(); await refresh
-    expect(fake.phoneTimeouts).toEqual({ idle: 99, first: 43 })
-    const rows = fake.savedProviders as Array<Record<string, unknown>>
-    expect(rows[0]).not.toHaveProperty("timeout_seconds")
-    expect(rows[0]).not.toHaveProperty("first_byte_timeout_seconds")
-    expect(rows[0].catalog).toEqual(["alpha", "beta"])
-  })
-  it("re-lists every endpoint with a URL and does not reboot the conversation", async () => {
-    fake.listedModels = [
-      {
-        id: "default\tbeta",
-        provider_id: "default",
-        provider_label: "Main",
-        label: "beta",
-        model: "beta",
-        ready: true,
-      },
-    ]
+  it.each([undefined, new Error("endpoint down")])("re-reads the published list without rebooting the conversation (%s)", async (err) => {
+    fake.catalogRefreshError = err
+    fake.listedModels = [{
+      id: "default\tbeta",
+      provider_id: "default",
+      provider_label: "Main",
+      label: "beta",
+      model: "beta",
+      ready: true,
+    }]
+    useApp.setState({ activeId: "th_old" })
     await useApp.getState().refreshCatalogs()
-    expect(fake.discovered).toEqual([
-      { provider_id: "default", base_url: "http://endpoint.invalid/v1" },
-    ])
-    const saved = fake.savedProviders as Array<{
-      id: string
-      catalog: string[]
-      api_key?: string
-    }>
-    expect(saved.map((p) => p.id)).toEqual(["default", "blank"])
-    expect(saved[0].catalog).toEqual(["alpha", "beta"])
-    expect(saved[0]).toMatchObject({ model_context: { alpha: 128000 } })
-    expect(saved[0].api_key).toBeUndefined()
+    expect(fake.catalogRefreshes).toBe(1)
     expect(useApp.getState().models).toEqual(fake.listedModels)
-    expect(useApp.getState().activeId).toBeUndefined()
+    expect(useApp.getState().activeId).toBe("th_old")
+    expect(useApp.getState().error).toBe(err?.message)
   })
 })
 

@@ -154,12 +154,3 @@ func cleanModelContext(in map[string]int) map[string]int {
 	}
 	return out
 }
-
-func (c *Config) anyProviderListed() bool {
-	for _, p := range c.Models.Providers {
-		if p.Listed() {
-			return true
-		}
-	}
-	return false
-}

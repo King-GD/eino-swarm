@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/LubyRuffy/eino-swarm/internal/audioparams"
@@ -467,26 +468,35 @@ func (p *Pool) HasConversationEmbeddings() bool {
 	return false
 }
 
-// DefaultProviderID resolves the conversation binding, the selected and
-// available account source, or the configured personal provider.
+// DefaultProviderID is the route for conversations without a stored choice.
 func (p *Pool) DefaultProviderID() string {
 	m := p.cfg.ModelsSnapshot()
 	policy := p.ModelPolicy()
-	if ref, ok := policy.Bindings["conversation"]; ok {
+	if ref, ok := policy.Bindings["conversation"]; ok && !hiddenPersonalProvider(m, ref.ProviderID) {
 		return ref.ProviderID
 	}
+	personal := m.Default
+	if hiddenPersonalProvider(m, personal) {
+		personal = ""
+	}
 	if policy.Mode == "local" {
-		if m.DefaultSource != config.DefaultSourceProvider {
+		if personal == "" || m.DefaultSource != config.DefaultSourceProvider {
 			if src := p.localConversationSource(); src != nil {
 				return src.ID()
 			}
 		}
 	} else if src := p.activeAccount(); src != nil {
-		if src.managed || m.DefaultSource != config.DefaultSourceProvider && len(src.conversationalNames()) > 0 {
+		if src.managed || (personal == "" || m.DefaultSource != config.DefaultSourceProvider) && len(src.conversationalNames()) > 0 {
 			return src.ID()
 		}
 	}
-	return m.Default
+	return personal
+}
+
+func hiddenPersonalProvider(m config.ModelsConfig, id string) bool {
+	return slices.ContainsFunc(m.Providers, func(p config.Provider) bool {
+		return p.ID == id && !p.Listed()
+	})
 }
 
 func (s *AccountSource) canStartConversation() bool {

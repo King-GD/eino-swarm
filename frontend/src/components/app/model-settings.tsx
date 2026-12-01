@@ -70,6 +70,7 @@ export function ModelsTab({
   const account = useApp((s) => s.meta?.account_models)
   const listed = useApp((s) => s.models)
   const accountReady = account?.state === "ready" && account.models > 0
+  const lockLastProvider = listedCount(settings) < 2 && accountModelRows(listed).length === 0
   const mode = useApp((s) => s.meta?.product_mode)
   const activeDefaultProvider = useApp((s) => s.meta?.default_provider)
   const currentPolicy = useApp((s) => s.meta?.model_policy) ?? settings.model_policy
@@ -228,15 +229,15 @@ export function ModelsTab({
             key={p.id}
             provider={p}
             query={query}
-            isDefault={defaultProvider === p.id}
+            isDefault={p.enabled !== false && defaultProvider === p.id}
             canRemove={settings.models.providers.length > 1}
-            lockOn={p.enabled !== false && listedCount(settings) < 2}
+            lockOn={p.enabled !== false && lockLastProvider}
             open={open.has(p.id) || Boolean(toolsErrors[p.id]) || providerFieldsMatch(query, p, t)}
             busy={busy === p.id}
             onToggle={() => toggle(p.id)}
             onUpdate={(patch) => update(i, patch)}
             onDiscover={() => void discover(i)}
-            onMakeDefault={!scopedDefault || policyConfigurable(currentPolicy, "conversation") && p.ready && p.enabled !== false && p.model.trim()
+            onMakeDefault={p.enabled !== false && (!scopedDefault || policyConfigurable(currentPolicy, "conversation") && p.ready && p.model.trim())
               ? () => makeDefault(p) : undefined}
             onRemove={() => setDoomed(p)}
             toolsDraft={toolsDrafts[p.id]}

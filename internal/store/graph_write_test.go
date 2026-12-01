@@ -427,7 +427,7 @@ func TestANewSubjectIsStoredOnlyAsAnEndOfALink(t *testing.T) {
 		{Ref: "a", Kind: "ip", Attrs: map[string]any{"ip": "203.0.113.1"}},
 		{Ref: "b", Kind: "ip", Attrs: map[string]any{"ip": "203.0.113.2"}},
 	}}
-	if err := f.applyErr(pair); !errors.Is(err, graph.ErrInvalid) {
+	if err := f.applyErr(pair); !errors.Is(err, graph.ErrInvalid) || !strings.Contains(err.Error(), "Use its ref in links[]") {
 		t.Fatalf("two subjects and no link: %v", err)
 	}
 	if view := f.read(GraphQuery{}); len(view.Subjects) != 0 {

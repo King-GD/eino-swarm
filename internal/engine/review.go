@@ -255,6 +255,8 @@ func (e *Engine) ReviewTurn(threadID string) (*store.Turn, error) {
 // reviewOutcome is the payload of the memory_review event, and what the UI
 // turns into one line saying what was learned.
 type reviewOutcome struct {
+	Trigger         string          `json:"trigger,omitempty"`
+	Catalog         string          `json:"catalog,omitempty"`
 	StaleCandidates []string        `json:"stale_candidates,omitempty"`
 	Changed         bool            `json:"changed"`
 	Notes           map[string]int  `json:"notes,omitempty"`
@@ -327,7 +329,7 @@ func collectReviewChange(outcome *reviewOutcome, c memory.Change) {
 func (e *Engine) runReview(threadID string, turn *store.Turn, pc *projectContext, transcript string) {
 	history, err := e.store.ListEvents(threadID, 0, 0)
 	if err != nil {
-		e.finishReview(threadID, turn, pc, reviewOutcome{Err: publicTurnError(err)})
+		e.finishReview(threadID, turn, pc, reviewOutcome{Trigger: "manual", Err: publicTurnError(err)})
 		return
 	}
 	sourceEvents := reviewEventsForTurn(history, turn.ID)
@@ -346,7 +348,10 @@ func (e *Engine) runReview(threadID string, turn *store.Turn, pc *projectContext
 
 func (e *Engine) runReviewInput(threadID string, turn *store.Turn, pc *projectContext, input reviewSourceInput, sourceEvents []store.Event, automatic bool) {
 	var mu sync.Mutex
-	outcome := reviewOutcome{Notes: map[string]int{}}
+	outcome := reviewOutcome{Trigger: "manual", Notes: map[string]int{}}
+	if automatic {
+		outcome.Trigger = "automatic"
+	}
 	var notes *memory.Snapshot
 	if !pc.library {
 		snapshot, err := pc.memory.Read()
@@ -368,7 +373,7 @@ func (e *Engine) runReviewInput(threadID string, turn *store.Turn, pc *projectCo
 	if notes != nil {
 		batch.notesRev = notes.Rev
 	}
-	tools := append(memory.ViewTools(pc.memory), batch)
+	tools := append(memory.InspectTools(pc.memory), batch)
 	if turn.Status == store.TurnError {
 		instruction += "\nThis turn failed. Retain only explicit durable requirements stated by the human. Do not infer preferences from the task itself, and do not record procedures or conclusions from failed work.\n"
 		tools = []tool.BaseTool{batch}
@@ -632,6 +637,7 @@ func (e *Engine) finishReview(threadID string, turn *store.Turn, pc *projectCont
 
 func (e *Engine) finishReviewWithDream(threadID string, turn *store.Turn, pc *projectContext, outcome reviewOutcome, dream *dreamReview) {
 	if pc != nil {
+		outcome.Catalog = pc.reviewKey()
 		outcome.Library = pc.library
 		if !pc.library && pc.project != nil && outcome.StopReason == "completed" && outcome.Err == "" {
 			for _, change := range outcome.Changes {
@@ -657,9 +663,10 @@ func (e *Engine) finishReviewWithDream(threadID string, turn *store.Turn, pc *pr
 }
 
 func (e *Engine) foldSkillsAfterTurn(threadID string, turn *store.Turn, pc *projectContext) {
-	outcome := reviewOutcome{}
-	if pc != nil && pc.library {
-		outcome.Library = true
+	outcome := reviewOutcome{Trigger: "automatic_fold"}
+	if pc != nil {
+		outcome.Catalog = pc.reviewKey()
+		outcome.Library = pc.library
 	}
 	e.applySkillFold(pc, &outcome)
 	if !outcome.Changed && outcome.Err == "" {

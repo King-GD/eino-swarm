@@ -178,6 +178,8 @@ func (e *Engine) foldCatalog(gateKey string, mem *memory.Store, anchor func() (s
 
 	if turnID != "" && (report.Reviewed || report.Folded() || report.Err != "") {
 		recorded := reviewOutcome{
+			Trigger:         "catalog_tidy",
+			Catalog:         gateKey,
 			StaleCandidates: staleNames,
 			Changed:         len(report.Changes) > 0,
 			Skills:          skillChanges(report.Changes),

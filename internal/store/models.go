@@ -11,6 +11,7 @@ import (
 
 	swarm "github.com/LubyRuffy/eino-swarm"
 	"github.com/LubyRuffy/eino-swarm/internal/graph"
+	"github.com/LubyRuffy/eino-swarm/internal/memory"
 )
 
 // Turn status values.
@@ -265,10 +266,13 @@ type Event struct {
 	Text               string              `json:"text"`
 	ToolCallID         string              `gorm:"size:128;index:idx_evt_tool_receipt_scope,priority:2" json:"tool_call_id,omitempty"`
 	ToolReceiptScope   string              `gorm:"size:64;index:idx_evt_tool_receipt_scope,priority:1,where:tool_receipt_scope <> ''" json:"-"`
-	MessageID          string              `gorm:"size:64" json:"message_id,omitempty"`
-	Err                string              `json:"err,omitempty"`
-	Images             []ImageRef          `gorm:"serializer:json" json:"images,omitempty"`
-	CreatedAt          time.Time           `json:"created_at"`
+	// SkillRead belongs to the durable result of a live skill_view. Older
+	// results and maintenance reads have no task provenance.
+	SkillRead *memory.TaskSkillRead `gorm:"serializer:json" json:"skill_read,omitempty"`
+	MessageID string                `gorm:"size:64" json:"message_id,omitempty"`
+	Err       string                `json:"err,omitempty"`
+	Images    []ImageRef            `gorm:"serializer:json" json:"images,omitempty"`
+	CreatedAt time.Time             `json:"created_at"`
 }
 
 // MarshalJSON also protects events stored before graph tool text was scrubbed

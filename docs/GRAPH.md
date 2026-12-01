@@ -22,7 +22,8 @@ A **task** (conversation) owns its graph across all its turns. The manager,
 workers, replay and panel all use that task's graph by default, including when
 the task belongs to a project or moves between projects. Each **project** owns
 a separate graph, selectable from a member task on desktop and phone. Desktop
-also exposes it from the project view.
+and Web show the selected scope in a single dropdown. The project view also
+opens its graph directly.
 
 **Merge into project** copies the task's committed subjects, links, to-dos and
 evidence into its current project. The task graph stays intact and the open
@@ -75,13 +76,12 @@ subject's `id` and current `version`; a stale version is a conflict the model
 repairs by reading and retrying. Replaying a tool call id with a different body
 is refused; the same body returns the original receipt.
 
-**Mechanical repair.** The host repairs what only costs the model a resend: an id
-that is not host-minted (`sj_` / `td_` prefix) or repeats the ref is a new
-subject or to-do, `null` and undeclared attributes are omitted, an empty
-`own_tool_call_ids` means "cite my own results", and a named call that does not
-resolve to this caller's completed call falls back to the same citation. Literal
-`evidence` wins over named call ids. Wrong-type values and unknown kinds still
-refuse.
+**Mechanical repair.** The host treats a supplied id without the host-issued
+prefix (`sj_` / `td_`) or a subject id that repeats its ref as an instruction
+to create or merge by identity. It drops `null` and undeclared attributes.
+Wrong-type values and unknown kinds still refuse. Each new subject uses its
+local `ref` as a link endpoint in the same batch, with the single-subject
+exception for an empty graph.
 
 **Credentials.** A kind may mark an attribute `secret`. Its value is stored and
 returned only to the model's by-id `read_graph`. The digest, HTTP, phone, panel,
@@ -141,21 +141,15 @@ may be `about` one subject. Subjects and links written in the same call that
 settles a to-do are credited to it (`found_by_todo`), which is how the panel
 highlights what a to-do touched.
 
-**Evidence** is either `evidence` (an event of this conversation by
-`thread_id` and `seq`, or an `http(s)` URL) or `own_tool_call_ids` (ids of the
-model's own completed tool calls); the two are mutually exclusive in one batch,
-and the host drops the ids when both arrive. The model-facing tool advertises only
-the URL form of `evidence`; event citations by `thread_id` and `seq` stay accepted
-over HTTP and from older callers.
-The host validates that evidence is well-formed and that cited own tool calls
-completed, never what it means. A batch that carries no well-formed evidence
-and no `own_tool_call_ids` is cited to the caller's own completed tool results
-from this turn, excluding graph-tool traffic, at most 16. Ill-formed evidence
-is dropped and that citation is used instead. Evidence whose event later
-disappears (after a rewind, for example) reads as unavailable. A later turn that
-reuses the sequence does not make the old citation available. Each row retains
-up to 32 distinct citations, including new citations that replace older entries
-once the row is full.
+**Evidence.** Ordinary graph writes use `source_refs`, which the host resolves
+to the caller's completed tool results. Stored tool calls using the legacy
+`own_tool_call_ids` field still resolve through the same receipt checks.
+Explicit extraction can cite `evidence` by conversation and event sequence or
+by HTTP(S) URL. The host checks the citation's identity and scope. It excludes
+graph-tool traffic. Evidence whose event disappears, for example after a rewind,
+reads as unavailable. A later turn that reuses the sequence does not make the
+old citation available. Each row retains up to 32 distinct citations, including
+new citations that replace older entries once the row is full.
 
 A subject's analysis state is not stored. It is derived in the front end from
 its to-dos: no to-do → unanalysed (dashed ring), open or doing but not running
@@ -172,19 +166,38 @@ is worth keeping. The answer is admitted independently of graph coverage.
 Workers, planning turns, and resumed turns that started read-only can read
 existing records.
 
-Ordinary writes cite the manager's completed tool calls using
-`own_tool_call_ids`. With exactly one eligible result, the engine can supply
-that citation. For several results, `read_graph` with `sources: true` lists
-recent eligible IDs and tool names. Invalid and ambiguous citations return
-repairable tool feedback and leave the graph unchanged. The host verifies the
-source's identity and scope. `read_graph` with `kind_schema` returns the full
-schema for one kind when the compact write catalog is insufficient.
+The ordinary write tool schema requires a `links` array. Submit a verified
+relationship's subjects, links and citations in one call. Give each new subject
+a `ref` and use it as `from` or `to`. An empty array is valid for edits that
+need no links and for the sole subject of an empty graph. The catalog uses
+`ip` with `attrs.ip` for IP literals and `address` for physical locations.
+When an ordinary write creates an `address` subject containing an exact IP
+literal, the host files it under `ip` and keeps the local ref and citations.
+
+The model receives a `Graph source ref` header on recent text results it can
+cite, or a `__zwai_graph_source_ref` field in a JSON object. These are present
+only in the model request. Copy the numbers for supporting results into
+`update_graph.source_refs`.
+`read_graph({"sources":true})` provides a lookup for refs missing from the request. It
+lists up to 16 eligible results, newest first, with their short numeric `ref`,
+tool name and original call order (`call_seq`). Ref numbers stay stable when
+newer results arrive.
+The host checks the complete call and result within the caller's conversation,
+agent generation and receipt scope before storing the citation. Invalid or
+ambiguous citations refuse the batch, and exactly one eligible result can be
+cited automatically if the field is omitted.
+
+The sources read accepts an optional nonnegative `limit`, capped at 16. Zero
+uses the default. Use a separate call for graph filters or pagination.
+`kind_schema` is a separate read mode for one kind's full schema. The PC tool
+row shows each supplied `read_graph` parameter and its value in the collapsed
+summary.
 
 The **Work graph** setting controls graph tools and the Work records panel.
-Local replay and semantic enrichment are available from the panel after the
-task. Historical explicit extraction turns retain their replay path.
-Switching the graph off preserves stored records and refuses pending writes.
-Older automatic recording keys are ignored.
+Local replay and semantic enrichment are the only replay modes. Empty or
+legacy model-walker modes are refused. Switching the graph off preserves
+stored records and refuses pending writes. Older automatic recording keys are
+ignored.
 
 ## Digest
 
@@ -231,7 +244,10 @@ an answer.
   explicit clear choice deletes them, including any records local replay
   cannot reconstruct, and starts with a fresh set of source receipts. Its
   confirmation is bound to the task graph and its receipt survives a restart
-  of the same replay. Busy and planning conversations refuse either action.
+  of the same replay. Both buttons stay disabled from submission until the
+  conversation is idle, including after switching inspector tabs. Each
+  action starts a dedicated graph turn. Busy and planning conversations
+  refuse either action.
 - **Enrich from text** is a separate task action. It sends up to four excerpts
   of saved answers directly to generation in their original turn order,
   with at most 3,000 characters per excerpt. Stop cancels the active request.
@@ -239,9 +255,12 @@ an answer.
   output budget and a 45-second deadline per request. It returns a JSON
   object containing source-specific fact and open-action proposals.
   Generation has no tools. A malformed, truncated, or timed-out response can
-  split a batch. An exhausted single excerpt can retry with twice the
-  output budget. A proposal refused by graph validation can retry once
-  for that excerpt. Earlier commits remain visible if a later excerpt fails.
+  split a batch. A single excerpt with unparseable JSON gets one
+  format-guided retry with the same budget. If that attempt also fails,
+  the generation failure is reported for that excerpt. A single excerpt
+  that first exhausts its output budget can retry with twice the budget.
+  A proposal refused by graph validation can retry once for that excerpt.
+  Earlier commits remain visible if a later excerpt fails.
   The host binds added subjects and links to the original answer events
   from the request. Proposed subjects stay leads and suggested to-dos stay
   open. Running enrichment again offers completed answer excerpts that
