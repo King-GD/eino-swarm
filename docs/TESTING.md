@@ -2456,12 +2456,13 @@ outside the cover's own bounds or erase the rest of the window. It is
 also included in `make docs-check`. Native acceptance separately checks light
 and dark themes, both palettes, modal/settings changes and recovery in the
 isolated guest; a successful JS callback alone never accepts WebView painting.
-`frontend/e2e/render-probe-cover.spec.ts` runs the actual injected script in
-Chromium against a real Radix modal and theme/settings changes, including
-background compositing while body pointer input is disabled and exact restoration
-of that pointer state after synchronous sampling. It turns off animations to
-verify next-frame notifications for both sidebar toggles, suppression when
-opening or closing same-colour Settings, and a fresh notification on theme change.
+`frontend/e2e/render-probe-cover.spec.ts` runs the actual injected script
+against a real Radix modal and theme/settings changes. It checks background
+compositing while body pointer input is disabled and exact restoration after
+sampling. With animations disabled, it verifies next-frame notifications for
+both sidebar toggles and both theme directions inside FOFA Settings. The cover
+accepts numeric `rgb()`, `rgba()` and `color(srgb …)` computed colours, and
+reports a change only when the sampled opaque RGB value changes.
 
 Native macOS acceptance runs in the UTM **ci-macOS** guest. The user's host
 desktop may already be running zwai; do not launch or focus another desktop
