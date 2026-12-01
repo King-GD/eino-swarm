@@ -113,8 +113,29 @@ test("local replay paints linked work from stored tool results and semantic enri
     const pathname = new URL(req.url()).pathname
     if (req.method() === "POST" && pathname.startsWith(`${threadPath}/graph/`)) requests.push(pathname)
   })
+  const extractPath = `${threadPath}/graph/extract`
+  let releaseAdmission!: () => void
+  const admission = new Promise<void>((resolve) => { releaseAdmission = resolve })
+  await page.route(`**${extractPath}`, async (route) => {
+    await admission
+    await route.continue()
+  })
   const started = performance.now()
-  await local.click()
+  try {
+    const submitted = page.waitForRequest((req) => req.method() === "POST" && new URL(req.url()).pathname === extractPath)
+    await local.click()
+    await submitted
+    await page.getByRole("tab", { name: "Files", exact: true }).click()
+    await page.getByRole("tab", { name: "Work records", exact: true }).click()
+    await expect(panel).toBeVisible()
+    await expect(semantic).toBeVisible()
+    await expect(local).toBeDisabled()
+    await expect(semantic).toBeDisabled()
+    await semantic.evaluate((button: HTMLButtonElement) => button.click())
+    expect(requests).toEqual([extractPath])
+  } finally {
+    releaseAdmission()
+  }
   const stage = panel.getByTestId("graph-stage")
   await expect.poll(async () => (await scene(stage)).length, { intervals: [25, 50, 100] }).toBeGreaterThan(1)
   test.info().annotations.push({ type: "first-canvas-observation", description: `${Math.round(performance.now() - started)}ms` })

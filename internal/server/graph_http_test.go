@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/LubyRuffy/eino-swarm/internal/engine"
 	"github.com/LubyRuffy/eino-swarm/internal/graph"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
+	"gorm.io/gorm"
 )
 
 const graphSecretFixture = "fake-credential-for-http-test"
@@ -310,6 +312,54 @@ func TestExtractGraphStartsACatchUpTurnAndRefusesWhenOff(t *testing.T) {
 	if refused["code"] != "graph_disabled" {
 		t.Fatalf("semantic enrichment with switch off: %+v", refused)
 	}
+}
+
+func TestEnrichGraphWhileReplayIsRunningLeavesTheReplayAndTranscriptAlone(t *testing.T) {
+	h := newHarness(t)
+	created := h.json(http.MethodPost, "/api/threads", map[string]string{"title": "Graph replay admission"}, http.StatusCreated)
+	thread := created["thread"].(map[string]any)["id"].(string)
+	path := "/api/threads/" + thread
+	started := make(chan struct{})
+	release := make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
+	// Pause after runtime admission while local replay reads the graph.
+	pause := sync.OnceFunc(func() {
+		close(started)
+		<-release
+	})
+	if err := h.app.Store.DB().Callback().Row().Before("gorm:row").Register("hold_graph_replay", func(tx *gorm.DB) {
+		if strings.Contains(tx.Statement.SQL.String(), "JOIN events r ON") {
+			pause()
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	replay := h.json(http.MethodPost, path+"/graph/extract", nil, http.StatusAccepted)
+	replayID := replay["turn"].(map[string]any)["id"].(string)
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("local replay did not reach the graph read")
+	}
+	refused := h.json(http.MethodPost, path+"/graph/enrich", nil, http.StatusConflict)
+	if refused["code"] != "busy" {
+		t.Fatalf("semantic enrichment during local replay: %+v", refused)
+	}
+	turns, err := h.app.Store.ListTurns(thread)
+	if err != nil || len(turns) != 1 || turns[0].ID != replayID || turns[0].Status != store.TurnRunning {
+		t.Fatalf("enrichment changed the active replay: %+v, %v", turns, err)
+	}
+	messages, err := h.app.Store.ListMessages(thread)
+	if err != nil || len(messages) != 0 {
+		t.Fatalf("graph actions should not enter model history: %+v, %v", messages, err)
+	}
+	unblock()
+	if turn := h.waitTurnDone(thread); turn.ID != replayID || turn.Status != store.TurnDone {
+		t.Fatalf("local replay did not finish: %+v", turn)
+	}
+	h.json(http.MethodPost, path+"/graph/enrich", nil, http.StatusAccepted)
+	h.waitTurnDone(thread)
 }
 
 func TestProjectMemberReplaysOnlyIntoItsTaskGraph(t *testing.T) {

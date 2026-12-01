@@ -244,7 +244,10 @@ an answer.
   explicit clear choice deletes them, including any records local replay
   cannot reconstruct, and starts with a fresh set of source receipts. Its
   confirmation is bound to the task graph and its receipt survives a restart
-  of the same replay. Busy and planning conversations refuse either action.
+  of the same replay. Both buttons stay disabled from submission until the
+  conversation is idle, including after switching inspector tabs. Each
+  action starts a dedicated graph turn. Busy and planning conversations
+  refuse either action.
 - **Enrich from text** is a separate task action. It sends up to four excerpts
   of saved answers directly to generation in their original turn order,
   with at most 3,000 characters per excerpt. Stop cancels the active request.

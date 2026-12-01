@@ -871,8 +871,9 @@ cannot reconstruct.
 Use **Enrich from text** to ask the conversation's selected model for
 additional findings from completed answers. Additions cite the original
 answers. Running it again can pick up excerpts that have no write receipt.
-Both actions require an idle, writable conversation. To correct a record, ask
-in the conversation.
+Both actions require an idle, writable conversation. After submitting either
+action, wait for the conversation to become idle before using the other.
+To correct a record, ask in the conversation.
 
 When inspecting a `read_graph` call in a desktop or Web conversation, the
 collapsed tool row shows the supplied fields and values. Open it to see the

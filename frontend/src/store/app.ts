@@ -104,6 +104,7 @@ export interface AppState extends ScheduleSlice {
   creatingThread: boolean
   transcript: TranscriptState
   status: ThreadStatus
+  graphRequests: ReadonlySet<string>
   pendingStop?: { turnId?: string }
   turns: Turn[]
   followups: Followup[]
@@ -225,6 +226,7 @@ export const useApp = create<AppState>((set, get) => ({
   creatingThread: false,
   transcript: emptyTranscript(),
   status: { running: false },
+  graphRequests: new Set(),
   turns: [],
   followups: [],
   ...emptyWorkspaceFiles(),
@@ -672,9 +674,11 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   extractGraph: async (threadId, clear = false, ownerId, semantic = false) => {
-    if (!threadId || get().meta?.startup === "restoring") return false
+    const { activeId, status, graphRequests, meta } = get()
+    if (!threadId || meta?.startup === "restoring" ||
+        (activeId === threadId && status.running) || graphRequests.has(threadId)) return false
+    set({ graphRequests: new Set(graphRequests).add(threadId), error: undefined })
     try {
-      set({ error: undefined })
       const turn = await graphAPI.extract(threadId, clear, ownerId, semantic)
       set((s) => {
         if (s.activeId !== threadId || (!s.status.running &&
@@ -691,6 +695,12 @@ export const useApp = create<AppState>((set, get) => ({
     } catch (e) {
       if (get().activeId === threadId) set({ error: message(e) })
       return false
+    } finally {
+      set((s) => {
+        const graphRequests = new Set(s.graphRequests)
+        graphRequests.delete(threadId)
+        return { graphRequests }
+      })
     }
   },
 

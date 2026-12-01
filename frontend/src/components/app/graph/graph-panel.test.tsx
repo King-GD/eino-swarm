@@ -1,8 +1,10 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { graphAPI } from "@/lib/graph/api"
 import { publishGraphEvent } from "@/lib/graph/events"
 import type { GraphView } from "@/lib/graph/types"
+import type { Turn } from "@/lib/types"
+import { useApp } from "@/store/app"
 import { useGraph } from "@/store/graph"
 import { GraphPanel } from "./graph-panel"
 import type { ViewNode } from "./graph-view"
@@ -45,7 +47,32 @@ beforeEach(() => {
   vi.mocked(graphAPI.thread).mockReset().mockResolvedValue(view)
 })
 
+afterEach(() => useApp.setState({ activeId: undefined, status: { running: false }, turns: [] }))
+
 describe("the work-record panel", () => {
+  it("blocks both actions from live status even before the new turn reaches the transcript", async () => {
+    useApp.setState({ activeId: "th" })
+    render(<GraphPanel threadId="th" />)
+    await screen.findByTestId("graph-stub")
+    fireEvent.click(screen.getByRole("button", { name: "Replay into the graph" }))
+    const dialog = await screen.findByRole("dialog")
+
+    act(() => useApp.setState({
+      status: { running: true, turn_id: "enrich" },
+      turns: [{ id: "enrich", graph_replay_mode: "semantic" } as Turn],
+    }))
+    expect(within(dialog).getByRole("button", { name: "Write on the current graph" })).toBeDisabled()
+    expect(within(dialog).getByRole("button", { name: "Clear, then write" })).toBeDisabled()
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
+    expect(screen.getByRole("button", { name: "Replay into the graph" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Enrich from text" })).toBeDisabled()
+    expect(screen.getByText("Reading completed answers with the selected model…")).toBeVisible()
+
+    act(() => useApp.setState({ status: { running: false, turn_id: "enrich" } }))
+    expect(screen.getByRole("button", { name: "Replay into the graph" })).toBeEnabled()
+    expect(screen.getByRole("button", { name: "Enrich from text" })).toBeEnabled()
+  })
+
   it("lists to-dos in order with done struck through and a failure's reason shown", async () => {
     render(<GraphPanel threadId="th" running />)
     const list = await screen.findByRole("list", { name: "To-dos" })

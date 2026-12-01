@@ -642,7 +642,11 @@ availability and focus. The model checks the protocol, not Go's atomicity.
 - Desktop browser: `frontend/e2e/graph-panel.spec.ts` checks the collapsed
   `read_graph` summary and its expandable receipt. It draws the real force-graph
   canvas, reads the rings through the `__graphScene` test hook, clicks to-dos and
-  nodes, and reads `graph_updated` over the real SSE listener. One case holds
+  nodes, and reads `graph_updated` over the real SSE listener. It holds replay
+  admission across a tab switch, confirms both actions stay disabled, then
+  runs semantic enrichment after replay completes. The HTTP regression pauses
+  an admitted replay and verifies a second action returns `busy` while the
+  original turn completes with no extra model-history input. One case holds
   the clear request while a separate HTTP request moves the conversation,
   verifies the server conflict, and observes the panel switching owners.
   Give a

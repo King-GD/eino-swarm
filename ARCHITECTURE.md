@@ -2726,6 +2726,10 @@ the engine makes one format-guided request for that excerpt. It can also
 retry a proposal refused by graph validation. Trace records the retry cause
 and source sequences.
 
+The Work records panel uses the active conversation's live turn status for
+both graph actions. A conversation-scoped submission flag covers the gap
+before HTTP admission and survives an inspector tab remount.
+
 Read path: `read_graph` serves the model by page or by subject id. Credential
 attributes (`secret` in the catalog) reach only that by-id read; the digest,
 HTTP, phone, logs and Trace carry the attribute name, never its value, and
