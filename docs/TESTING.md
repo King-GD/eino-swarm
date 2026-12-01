@@ -8853,6 +8853,16 @@ The packaged iOS case uses `ios-transcript-images.swift`,
 `IOS_LAYOUT_QUERY='/?mock=1&tick=0&history=input-images'`, Local mode and
 `AppUITests/BindFlowTests/testPCAttachedImagesLoadOnlyAfterTappingView`.
 
+Workspace media regressions use the real desktop HTTP download handler and
+decodable AAC M4A, H.264 MP4 and PCM WAV fixtures. The phone Range reader tests
+the two-byte probe, bounded chunks, seeks above 32 MiB, file replacement and
+cancellation. Paired browser cases open the same fixtures through Outputs and
+observe playback time and decoded video frames. The packaged mobile scenarios
+use `IOS_LAYOUT_SCENARIO=ios-wait-layout.swift` and
+`IOS_LAYOUT_QUERY='/?mock=1&tick=0&file-preview=streaming'` in Local mode for
+`AppUITests/BindFlowTests/testPhoneOutputMediaStreamsInThePackagedApp`.
+Android uses `com.lubyruffy.zwai.FilePreviewControlsTest#nativeMediaStreamsFromOutputs`.
+
 The EPUB cases in `mobile/e2e/file-preview-controls.spec.ts` open a packaged
 book through Outputs and turn pages within and across chapters using taps.
 They check that showing the controls keeps the page in place and compare the

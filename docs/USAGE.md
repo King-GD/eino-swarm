@@ -779,6 +779,10 @@ that folder's complete contents. The filter shows every match from the newest
 completed scan of that workspace. Refresh, upload, and delete start a new scan;
 a search waits for the scan instead of showing a partial result.
 
+Open a supported audio or video file and select **Play** to stream it. Use
+the playback controls to pause or seek. M4A opens in the audio player.
+**Download** saves the original file.
+
 The title-bar terminal (⌘J, and every click on the icon) starts a real shell
 in the task's `work/` directory, matching the agents. The project terminal
 still opens the project root. Changing the Files view does not change either

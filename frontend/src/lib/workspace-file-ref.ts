@@ -1,4 +1,4 @@
-import { audioPreviewMime } from "./audio-preview"
+import { previewMedia } from "./audio-preview"
 
 /** A fragment, not a custom protocol: the markdown renderer drops unknown
  * schemes before the link component can see them. */
@@ -29,7 +29,7 @@ export function workspaceFileFromHref(href: string | null | undefined): string |
 }
 
 function previewableFileName(name: string): boolean {
-  return PREVIEW_NAME.test(name) || Boolean(audioPreviewMime(name))
+  return PREVIEW_NAME.test(name) || Boolean(previewMedia(name))
 }
 
 /** A single relative workspace file, or null when the text is not one. */

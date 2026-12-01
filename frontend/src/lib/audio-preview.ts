@@ -35,3 +35,22 @@ export function audioPreviewMime(name: string, contentType = ""): string | undef
     return audioExtensions.get(extension)
   }
 }
+
+const videoExtensions = new Map([
+  [".mp4", "video/mp4"],
+  [".m4v", "video/mp4"],
+  [".mov", "video/quicktime"],
+  [".webm", "video/webm"],
+  [".ogv", "video/ogg"],
+])
+
+export type PreviewMedia = { kind: "audio" | "video"; mime: string }
+
+export function previewMedia(path: string): PreviewMedia | undefined {
+  const name = path.slice(path.lastIndexOf("/") + 1)
+  const audio = audioPreviewMime(name)
+  if (audio) return { kind: "audio", mime: audio }
+  const extension = name.slice(name.lastIndexOf(".")).toLowerCase()
+  const video = videoExtensions.get(extension)
+  if (video) return { kind: "video", mime: video }
+}

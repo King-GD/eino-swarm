@@ -775,6 +775,41 @@ final class BindFlowTests: XCTestCase {
     recordAgentPage(app, name: "transcript-file-link-return")
   }
 
+  func testPhoneOutputMediaStreamsInThePackagedApp() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    defer { app.terminate() }
+    func tap(_ name: String, timeout: TimeInterval = 10) {
+      let button = app.buttons[name].firstMatch
+      XCTAssertTrue(button.waitForExistence(timeout: timeout), app.debugDescription)
+      button.tap()
+    }
+    tap("Back", timeout: 30)
+    let thread = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Sweep the unused exports'")).firstMatch
+    XCTAssertTrue(thread.waitForExistence(timeout: 8))
+    thread.tap()
+    tap("Outputs")
+    tap("outputs")
+    tap("中文朗读.m4a")
+    XCTAssertTrue(app.buttons["Play"].firstMatch.waitForExistence(timeout: 8))
+    recordAgentPage(app, name: "phone-media-m4a-before-play")
+    tap("Play")
+    let pause = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Pause'")).firstMatch
+    let hasAudioControls = pause.waitForExistence(timeout: 8)
+    let elapsed = app.staticTexts.matching(NSPredicate(format: "label MATCHES 'Elapsed: [1-9][0-9]* seconds?'")).firstMatch
+    let audioAdvanced = elapsed.waitForExistence(timeout: 5)
+    recordAgentPage(app, name: "phone-media-m4a-playing")
+    XCTAssertTrue(hasAudioControls && audioAdvanced, app.debugDescription)
+    tap("Back to list")
+    tap("clip.mp4")
+    tap("Play")
+    let hasVideoControls = pause.waitForExistence(timeout: 8)
+    let videoAdvanced = elapsed.waitForExistence(timeout: 5)
+    recordAgentPage(app, name: "phone-media-mp4-playing")
+    XCTAssertTrue(hasVideoControls && videoAdvanced, app.debugDescription)
+  }
+
   func testPhoneOutputPreview() throws {
     continueAfterFailure = false
     let app = XCUIApplication()

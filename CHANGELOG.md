@@ -16,8 +16,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   task reads by catalog and revision. Maintenance reads leave task usage counts
   unchanged.
 
-- Play audio directly in file previews on desktop, Web and paired phones.
-  The player supports pausing and seeking, and the original file remains downloadable.
+- Stream supported audio and video in workspace previews on desktop, Web and
+  paired phones. Play starts reading the file and seeking requests the needed
+  byte range. M4A opens in the audio player and the original file remains downloadable.
 
 - The official Linux Web launcher offers to enable paired phone updates. After
   local confirmation, it registers and starts the systemd service while

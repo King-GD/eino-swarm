@@ -6,7 +6,12 @@ import { t } from "@/lib/i18n"
 
 type DownloadFile = { url: string; mime: string; bytes: Uint8Array }
 
-export function FileDownload({ name, file }: { name: string; file: DownloadFile | null }) {
+export function FileDownload({ name, file, onRequest, readFailed }: {
+  name: string
+  file: DownloadFile | null
+  onRequest?: () => void
+  readFailed?: boolean
+}) {
   const native = nativeFileSave()
   const downloadLink = useRef<HTMLAnchorElement>(null)
   const [queued, setQueued] = useState(false)
@@ -38,6 +43,10 @@ export function FileDownload({ name, file }: { name: string; file: DownloadFile 
   }, [name])
 
   useEffect(() => {
+    if (readFailed) setQueued(false)
+  }, [readFailed])
+
+  useEffect(() => {
     if (!queued || !file) return
     setQueued(false)
     if (native) void save(file)
@@ -51,7 +60,13 @@ export function FileDownload({ name, file }: { name: string; file: DownloadFile 
   return (
     <div className="mt-4 flex flex-col items-start gap-2">
       <Button type="button" variant="ghost" className="px-0 text-primary underline" disabled={saving || queued}
-        onClick={() => file ? void save(file) : setQueued(true)}>
+        onClick={() => {
+          if (file) void save(file)
+          else {
+            setQueued(true)
+            onRequest?.()
+          }
+        }}>
         {saving ? t("files.saving") : t("files.download")}
       </Button>
       {queued && !file ? <p role="status" className="text-sm text-muted-foreground">{t("files.downloadQueued")}</p> : null}

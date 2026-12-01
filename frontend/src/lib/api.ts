@@ -866,8 +866,8 @@ export const api = {
       body: form,
     }).then((r) => r.files)
   },
-  downloadURL: (id: string, path: string, location?: FileLocation) =>
-    `/api/threads/${id}/download/${path.split("/").map(encodeURIComponent).join("/")}${fileQuery(location)}`,
+  downloadURL: (id: string, path: string, location?: FileLocation, mediaPreview = false) =>
+    `/api/threads/${id}/download/${path.split("/").map(encodeURIComponent).join("/")}${fileQuery(location, mediaPreview ? new URLSearchParams({ preview: "media" }) : undefined)}`,
   generatedImageURL: (id: string, imageId: string) =>
     `/api/threads/${encodeURIComponent(id)}/generated-images/${encodeURIComponent(imageId)}`,
 
