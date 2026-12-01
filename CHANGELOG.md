@@ -148,6 +148,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Changed
 
+- Desktop and Web Work records use one dropdown to switch between the current
+  task and project graphs.
+
 - A graph-enabled manager can choose to save reusable findings using completed
   tool receipts. A compact write schema and a receipt lookup support this
   choice from the first model request. Answer delivery remains independent,

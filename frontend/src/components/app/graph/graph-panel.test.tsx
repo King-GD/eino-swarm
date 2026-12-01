@@ -49,6 +49,7 @@ describe("the work-record panel", () => {
   it("lists to-dos in order with done struck through and a failure's reason shown", async () => {
     render(<GraphPanel threadId="th" running />)
     const list = await screen.findByRole("list", { name: "To-dos" })
+    expect(screen.queryByRole("button", { name: "Current task" })).toBeNull()
     const rows = within(list).getAllByRole("button")
     expect(rows.map((row) => row.textContent)).toEqual([
       expect.stringContaining("Find the company's code"),
@@ -155,6 +156,7 @@ describe("the work-record panel", () => {
     rerender(<GraphPanel threadId="th" running replayMode="local" onExtract={onExtract} />)
     expect(screen.getByText("Adding supported tool results from completed rounds…")).toBeTruthy()
     rerender(<GraphPanel projectId="pj" onExtract={onExtract} />)
+    expect(screen.queryByRole("button", { name: "Project graph" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Replay into the graph" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Enrich from text" })).toBeNull()
   })
@@ -167,7 +169,8 @@ describe("the work-record panel", () => {
     vi.mocked(graphAPI.merge).mockReset().mockRejectedValueOnce(new Error("offline")).mockResolvedValue(undefined)
     const { unmount } = render(<GraphPanel threadId="th" projectId="pj" onExtract={onExtract} />)
     await screen.findByText("Check the repository")
-    expect(screen.getByRole("button", { name: "Current task" })).toHaveAttribute("aria-pressed", "true")
+    expect(screen.getByRole("button", { name: "Current task" })).toHaveAttribute("aria-haspopup", "menu")
+    expect(screen.queryByRole("button", { name: "Project graph" })).toBeNull()
     expect(graphAPI.project).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByRole("button", { name: "Merge into project" }))
@@ -175,14 +178,17 @@ describe("the work-record panel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Merge into project" }))
     await screen.findByText("Task graph merged into the project.")
     expect(graphAPI.merge).toHaveBeenLastCalledWith("th", "pj")
-    expect(screen.getByRole("button", { name: "Current task" })).toHaveAttribute("aria-pressed", "true")
+    expect(screen.getByRole("button", { name: "Current task" })).toHaveAttribute("aria-expanded", "false")
     expect(graphAPI.project).not.toHaveBeenCalled()
     expect(screen.getByText("Check the repository")).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: "Replay into the graph" }))
     fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancel" }))
-    fireEvent.click(screen.getByRole("button", { name: "Project graph" }))
+    fireEvent.keyDown(screen.getByRole("button", { name: "Current task" }), { key: "Enter" })
+    expect(await screen.findByRole("menuitemradio", { name: "Current task", checked: true })).toBeVisible()
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Project graph", checked: false }))
     await screen.findByText("Shared project finding")
+    expect(screen.getByRole("button", { name: "Project graph" })).toHaveAttribute("aria-expanded", "false")
     expect(screen.queryByRole("dialog")).toBeNull()
     expect(screen.queryByRole("button", { name: "Replay into the graph" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Merge into project" })).toBeNull()
@@ -191,7 +197,7 @@ describe("the work-record panel", () => {
     unmount()
     render(<GraphPanel threadId="th" projectId="pj" />)
     await screen.findByText("Check the repository")
-    expect(screen.getByRole("button", { name: "Current task" })).toHaveAttribute("aria-pressed", "true")
+    expect(screen.getByRole("button", { name: "Current task" })).toHaveAttribute("aria-expanded", "false")
   })
 
   it("does not show a delayed project snapshot after returning to the task", async () => {
@@ -199,9 +205,11 @@ describe("the work-record panel", () => {
     vi.mocked(graphAPI.project).mockReturnValueOnce(new Promise((resolve) => { finishRead = resolve }))
     render(<GraphPanel threadId="th" projectId="pj" />)
     await screen.findByText("Check the repository")
-    fireEvent.click(screen.getByRole("button", { name: "Project graph" }))
+    fireEvent.keyDown(screen.getByRole("button", { name: "Current task" }), { key: "Enter" })
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: "Project graph" }))
     expect(screen.queryByText("Check the repository")).toBeNull()
-    fireEvent.click(screen.getByRole("button", { name: "Current task" }))
+    fireEvent.keyDown(screen.getByRole("button", { name: "Project graph" }), { key: "Enter" })
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: "Current task" }))
     await screen.findByText("Check the repository")
     await act(async () => finishRead({
       ...view, owner_id: "pj", todos: [{ ...view.todos[0], title: "Obsolete project finding" }],

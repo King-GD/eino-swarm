@@ -22,7 +22,8 @@ A **task** (conversation) owns its graph across all its turns. The manager,
 workers, replay and panel all use that task's graph by default, including when
 the task belongs to a project or moves between projects. Each **project** owns
 a separate graph, selectable from a member task on desktop and phone. Desktop
-also exposes it from the project view.
+and Web show the selected scope in a single dropdown. The project view also
+opens its graph directly.
 
 **Merge into project** copies the task's committed subjects, links, to-dos and
 evidence into its current project. The task graph stays intact and the open

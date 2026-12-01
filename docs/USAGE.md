@@ -871,12 +871,12 @@ When inspecting a `read_graph` call in a desktop or Web conversation, the
 collapsed tool row shows the supplied fields and values. Open it to see the
 returned records or error.
 
-**Work records** opens the **Current task** by default, even inside a project.
+**Work records** opens **Current task** by default. For a task in a project,
+use the dropdown to switch between **Current task** and **Project graph**.
 Use **Merge into project** from the task view to copy its recorded findings
 and to-dos to the project, where matching subjects and links merge. The panel
-stays on **Current task**. Select **Project graph** to see the merged and
-existing shared findings. See
-[Work graph](GRAPH.md) for merge behavior and evidence.
+stays on **Current task**. Select **Project graph** in the dropdown to see the
+shared findings. [Work graph](GRAPH.md) describes merge behavior and evidence.
 
 Each dot in the graph is a **subject**: an address, a domain, a company, a
 repository, an account, a table, a file, a query, whatever the task is about.

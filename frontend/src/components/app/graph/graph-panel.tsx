@@ -1,6 +1,10 @@
+import { ChevronDown } from "lucide-react"
 import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { useT } from "@/lib/use-t"
 import { graphAPI } from "@/lib/graph/api"
 import type { GraphView } from "@/lib/graph/types"
@@ -53,12 +57,20 @@ export function GraphPanel({ threadId, projectId, running = false, replayMode, v
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-wrap items-center gap-2 px-3 pt-3">
-        {threadId && projectId && <div className="mr-auto flex items-center gap-1">
-          <Button size="sm" variant={taskScope ? "secondary" : "ghost"} aria-pressed={taskScope}
-            onClick={() => setShowProject(false)}>{t("graph.taskScope")}</Button>
-          <Button size="sm" variant={taskScope ? "ghost" : "secondary"} aria-pressed={!taskScope}
-            onClick={() => setShowProject(true)}>{t("graph.projectScope")}</Button>
-        </div>}
+        {threadId && projectId && <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button size="sm" variant="outline" className="mr-auto gap-1 [&_svg]:size-3.5">
+              {t(taskScope ? "graph.taskScope" : "graph.projectScope")}
+              <ChevronDown aria-hidden className="text-muted-foreground" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            <DropdownMenuRadioGroup value={taskScope ? "task" : "project"} onValueChange={(scope) => setShowProject(scope === "project")}>
+              <DropdownMenuRadioItem value="task">{t("graph.taskScope")}</DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="project">{t("graph.projectScope")}</DropdownMenuRadioItem>
+            </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>}
         {taskScope && running && replayMode && <span className="mr-auto text-xs text-muted-foreground" role="status">
           {t(replayMode === "semantic" ? "graph.enriching" : "graph.extracting")}
         </span>}
