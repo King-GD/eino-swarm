@@ -40,7 +40,8 @@ describe("compact transcript", () => {
       content("a", "agent_output.v2", "Opening A", 3),
       lifecycle("tool-a", "started", "a"), lifecycle("tool-b", "started", "b"),
       lifecycle("fetch-b", "started", "tool-b"), lifecycle("fetch-b", "completed", "tool-b"),
-      lifecycle("tool-b", "failed", "b"),
+      { ...lifecycle("tool-b", "failed", "b"), error_code: "mcp_tool_timeout",
+        error_message: "The tool service did not respond within 30 seconds.", message: "Look up the approved record" },
       content("b", "agent_output.v2", "Result B", 2), lifecycle("b", "completed"),
       lifecycle("tool-a", "completed", "a"),
       content("a", "agent_reasoning.v2", "Follow-up thought A", 4),
@@ -64,7 +65,8 @@ describe("compact transcript", () => {
       ])
       expect(gatewayAgentRows(rows[1])).toMatchObject([
         { kind: "reasoning", text: "Thought B" },
-        { kind: "tool", toolName: "tool-b tool", pending: false, failed: true },
+        { kind: "tool", toolName: "tool-b tool", pending: false, failed: true, text: "Look up the approved record",
+          errorCode: "mcp_tool_timeout", errorMessage: "The tool service did not respond within 30 seconds." },
         { kind: "tool", toolName: "fetch-b tool", pending: false },
         { kind: "answer", text: "Result B" },
       ])
@@ -74,9 +76,24 @@ describe("compact transcript", () => {
     expect(gatewayAgentRows(replayed[1])).toMatchObject([
       { kind: "reasoning", text: "Thought B" },
       { kind: "tool", toolName: "fetch-b tool", pending: false },
-      { kind: "tool", toolName: "tool-b tool", pending: false, failed: true },
+      { kind: "tool", toolName: "tool-b tool", pending: false, failed: true,
+        errorCode: "mcp_tool_timeout", errorMessage: "The tool service did not respond within 30 seconds." },
       { kind: "answer", text: "Result B" },
     ])
+  })
+
+  it.each([
+    { status: "failed", code: "mcp_tool_transport_error", message: "hidden\u202epayload", wantCode: "mcp_tool_transport_error" },
+    { status: "failed", code: "mcp_tool_transport_error", message: "错".repeat(171), wantCode: "mcp_tool_transport_error" },
+    { status: "failed", code: "invalid code", message: "unexpected text" },
+    { status: "completed", code: "mcp_tool_timeout", message: "unexpected text" },
+  ])("keeps unsafe or mismatched tool diagnostics out of paired replay ($status, $code)", ({ status, code, message, wantCode }) => {
+    const [row] = applyEvent([], ev({ seq: 1, kind: "builtin_tool", turn_id: "turn", text: JSON.stringify({
+      type: "aigateway.tool", request_id: "request", id: "lookup", tool_name: "Approved name", status,
+      error_code: code, error_message: message,
+    }) }))
+    expect(row.errorCode).toBe(wantCode)
+    expect(row.errorMessage).toBeUndefined()
   })
 
   it("starts a distinct live answer after a completed nonmatching answer without tools", () => {

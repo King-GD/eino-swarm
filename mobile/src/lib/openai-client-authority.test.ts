@@ -32,10 +32,10 @@ describe("Gateway model authority independently of Web tools", () => {
         event("check", "Account review", { kind: "lifecycle", status: "started", description: "Checking the authorized record" }) +
         event("check", "Account review", data("agent_progress.v2", { data: { stage: "analyzing" } })) +
         event("check", "Account review", data("tool_arguments.v2", { data: { reference: "legacy-only" } })) +
-        event("check", "Account review", { kind: "lifecycle", status: "completed" }) +
+        event("check", "Account review", { kind: "lifecycle", status: "completed", error_code: "mcp_tool_error", message: "Unrelated terminal text" }) +
         event("lookup", "Company lookup", { kind: "lifecycle", status: "started" }) +
         event("lookup", "Company lookup", data("tool_arguments.v2", { default_display: true, message: "Look up the organization", data: { organization: "Example Ltd" } })) +
-        event("lookup", "Company lookup", { kind: "lifecycle", status: "completed" }) +
+        event("lookup", "Company lookup", { kind: "lifecycle", status: "failed", error_code: "mcp_tool_timeout", message: "The tool service did not respond within 30 seconds." }) +
         'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"Finished"}\n\n' +
         'event: response.completed\ndata: {"type":"response.completed","response":{"status":"completed"}}\n\n',
         { headers: { "Content-Type": "text/event-stream" } },
@@ -45,10 +45,12 @@ describe("Gateway model authority independently of Web tools", () => {
     await streamCompletion({ ...request(responses), fetchImpl: fetcher, onTool })
     expect(onTool.mock.calls.map(([tool]) => [tool.name, tool.status])).toEqual([
       ["Account review", "running"], ["Account review", "running"], ["Account review", "completed"],
-      ["Company lookup", "running"], ["Company lookup", "running"], ["Company lookup", "completed"],
+      ["Company lookup", "running"], ["Company lookup", "running"], ["Company lookup", "failed"],
     ])
     expect(onTool.mock.calls[2][0]).toMatchObject({ args: "", text: "Checking the authorized record" })
-    expect(onTool.mock.lastCall?.[0]).toMatchObject({ args: '{"organization":"Example Ltd"}', text: "Look up the organization" })
+    expect(onTool.mock.calls[2][0]).not.toHaveProperty("errorMessage")
+    expect(onTool.mock.lastCall?.[0]).toMatchObject({ args: '{"organization":"Example Ltd"}', text: "Look up the organization",
+      errorCode: "mcp_tool_timeout", errorMessage: "The tool service did not respond within 30 seconds." })
     expect(JSON.stringify(onTool.mock.calls)).not.toContain("legacy-only")
   })
 

@@ -38,10 +38,12 @@ test("desktop shows named hosted tool status before the parent response ends", a
   expect((await request.post("/__fixture/release")).status()).toBe(204)
   await waitForIdle(page)
   await expect(notices.filter({ hasText: "mcp_icp_query · Failed" })).toBeVisible()
+  await expect(icp.getByText("The tool request timed out after 30 seconds.", { exact: true })).toBeVisible()
   await expect(notices).toHaveCount(3)
   await page.screenshot({ path: info.outputPath("after-icp-timeout.png"), animations: "disabled" })
   await reloadOpenConversation(page)
   await expect(notices.filter({ hasText: "mcp_icp_query · Failed" })).toBeVisible()
+  await expect(icp.getByText("The tool request timed out after 30 seconds.", { exact: true })).toBeVisible()
   await expect(completed.getByText("Look up Sample Industries", { exact: true })).toBeVisible()
   await expect(completed).not.toContainText('"organization":"Sample Industries"')
   await expect(icp).toContainText("company: Sample Industries · region: Sample Region")
@@ -62,6 +64,8 @@ test("desktop separates interleaved same-name child thoughts, tools and answers 
   const thought = (group: Locator) => group.getByTestId("thought-toggle")
   const lookup = (group: Locator, status: string) => group.getByTestId("cloud-tool-notice").filter({ hasText: `Record lookup · ${status}` })
   const answer = (group: Locator, record: string) => group.getByTestId("assistant-message").getByText(`Answer for record ${record}.`, { exact: true })
+  const mainAnswerText = "Main answer uses the available evidence."
+  const timeoutText = "The tool request timed out after 30 seconds."
 
   await expect(statusBadge(page)).toContainText("Working")
   await expect(first).toContainText("Record reviewer")
@@ -70,7 +74,7 @@ test("desktop separates interleaved same-name child thoughts, tools and answers 
   await expect(lookup(second, "Completed")).toBeVisible()
   await expect(answer(second, "B")).toBeVisible()
   await expect(answer(first, "B")).toHaveCount(0)
-  await expect(transcript.getByText("Main answer uses both records.", { exact: true })).toHaveCount(0)
+  await expect(transcript.getByText(mainAnswerText, { exact: true })).toHaveCount(0)
 
   await thought(first).click()
   await thought(second).click()
@@ -80,10 +84,12 @@ test("desktop separates interleaved same-name child thoughts, tools and answers 
 
   expect((await request.post("/__fixture/release-children")).status()).toBe(204)
   await waitForIdle(page)
+  await expect(lookup(first, "Failed").getByText(timeoutText, { exact: true })).toBeVisible()
+  await expect(second.getByText(timeoutText, { exact: true })).toHaveCount(0)
   await expect(answer(first, "A")).toBeVisible()
-  const mainAnswer = transcript.getByText("Main answer uses both records.", { exact: true })
+  const mainAnswer = transcript.getByText(mainAnswerText, { exact: true })
   await expect(mainAnswer).toBeVisible()
-  await expect(groups.getByText("Main answer uses both records.", { exact: true })).toHaveCount(0)
+  await expect(groups.getByText(mainAnswerText, { exact: true })).toHaveCount(0)
   const parentThought = transcript.locator('[data-testid="thought-toggle"]:not([data-testid="gateway-agent-activity"] *)')
   await parentThought.click()
   await expect(transcript.getByText("Main thought stays on the parent.", { exact: true })).toBeVisible()
@@ -91,7 +97,7 @@ test("desktop separates interleaved same-name child thoughts, tools and answers 
 
   await reloadOpenConversation(page)
   await expect(groups).toHaveCount(2)
-  await expect(lookup(first, "Completed")).toBeVisible()
+  await expect(lookup(first, "Failed").getByText(timeoutText, { exact: true })).toBeVisible()
   await expect(lookup(second, "Completed")).toBeVisible()
   await expect(answer(first, "A")).toBeVisible()
   await expect(answer(second, "B")).toBeVisible()

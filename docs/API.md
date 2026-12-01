@@ -4365,6 +4365,11 @@ receipts are durable as each event arrives. The JSON has `type: "aigateway.tool"
 one row per request and call. It stores the Gateway's public projection and
 the arguments explicitly marked for display. An argument update without a progress
 stage keeps the Started label, even when it arrives before the row first renders.
+On a failed lifecycle frame, a valid public `error_code` and bounded `message`
+are retained as `error_code` and `error_message` in the durable receipt. The
+failure detail appears on that invocation alongside its approved activity text
+or arguments, on the live stream and after reopening. The enclosing Responses
+terminal independently determines the turn outcome.
 
 Gateway delegation receipts carry optional `agent: true` and `parent_call_id`.
 For public delegated reasoning and output, each durable `builtin_tool` receipt

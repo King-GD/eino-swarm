@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"encoding/json"
+	"regexp"
 	"strings"
 	"unicode"
 )
@@ -14,6 +15,8 @@ const (
 )
 
 type gatewayToolObserverKey struct{}
+
+var gatewayToolErrorCode = regexp.MustCompile(`^[a-z0-9_]{1,128}$`)
 
 // GatewayToolLifecycle describes an already server-owned tool invocation.
 // It carries public identity, status and optional Gateway-approved details.
@@ -31,6 +34,8 @@ type GatewayToolLifecycle struct {
 	Message      string `json:"message,omitempty"`
 	Stage        string `json:"stage,omitempty"`
 	Arguments    string `json:"arguments,omitempty"`
+	ErrorCode    string `json:"error_code,omitempty"`
+	ErrorMessage string `json:"error_message,omitempty"`
 }
 
 type gatewayToolCall struct {
@@ -68,7 +73,8 @@ func (s *gatewayToolStream) accept(raw string) {
 		ToolName       string          `json:"tool_name"`
 		Status         string          `json:"status"`
 		Description    string          `json:"description"`
-		Message        string          `json:"message"`
+		Message        json.RawMessage `json:"message"`
+		ErrorCode      json.RawMessage `json:"error_code"`
 		Schema         string          `json:"schema"`
 		Data           json.RawMessage `json:"data"`
 		DefaultDisplay bool            `json:"default_display"`
@@ -86,8 +92,9 @@ func (s *gatewayToolStream) accept(raw string) {
 				return
 			}
 			call.Arguments = string(event.Data)
-			if len(event.Message) <= 512 {
-				call.Message = event.Message
+			var message string
+			if json.Unmarshal(event.Message, &message) == nil && len(message) <= 512 {
+				call.Message = message
 			}
 		case "agent_progress.v2":
 			var progress struct{ Stage string }
@@ -149,6 +156,16 @@ func (s *gatewayToolStream) accept(raw string) {
 		}
 		call.Status = event.Status
 		call.Stage = ""
+		var code string
+		if event.Status == "failed" && json.Unmarshal(event.ErrorCode, &code) == nil && gatewayToolErrorCode.MatchString(code) {
+			call.ErrorCode = code
+			var message string
+			if json.Unmarshal(event.Message, &message) == nil && len(message) <= 512 && strings.IndexFunc(message, func(r rune) bool {
+				return unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r)
+			}) < 0 {
+				call.ErrorMessage = message
+			}
+		}
 		s.active[event.CallID] = gatewayToolCall{}
 	default:
 		return

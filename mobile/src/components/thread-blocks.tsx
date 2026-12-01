@@ -157,10 +157,12 @@ function ToolChip({ block }: { block: CompactBlock }) {
     const status = block.cancelled ? t("thread.gatewayToolCancelled") : block.failed ? t("thread.gatewayToolFailed") :
       block.pending ? t("thread.gatewayToolRunning") : t("thread.gatewayToolCompleted")
     const detail = block.text || cloudToolArguments(block.args)
+    const failure = block.failed && (block.errorMessage || block.errorCode)
     return (
       <div role="status" className="min-w-0 break-words text-xs text-muted-foreground">
         <span>{name} · {status}</span>
         {detail ? <span className="block break-words">{detail}</span> : null}
+        {failure ? <span className="block break-words text-destructive">{failure}</span> : null}
       </div>
     )
   }

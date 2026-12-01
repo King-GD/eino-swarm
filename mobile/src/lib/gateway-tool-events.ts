@@ -22,6 +22,13 @@ export function gatewayToolCallID(requestID: unknown, callID: unknown): string |
   if (identity(requestID) && identity(callID)) return JSON.stringify([requestID, callID])
 }
 
+export function gatewayToolFailure(status: unknown, code: unknown, message: unknown): Pick<CloudToolEvent, "errorCode" | "errorMessage"> {
+  if (status !== "failed" || typeof code !== "string" || !/^[a-z0-9_]{1,128}$/.test(code)) return {}
+  const validMessage = typeof message === "string" && message.length <= 512 &&
+    new TextEncoder().encode(message).length <= 512 && !/[\p{Cc}\p{Bidi_Control}]/u.test(message)
+  return { errorCode: code, errorMessage: validMessage && message ? message : undefined }
+}
+
 export function appendGatewayAgentText(agent: GatewayAgentText | undefined, schema: unknown, text: unknown, index: unknown, order: number): GatewayAgentText | undefined {
   const kind = schema === "agent_reasoning.v2" ? "reasoning" : schema === "agent_output.v2" && agent ? "answer" : undefined
   if (!kind || typeof text !== "string" || text.length === 0 || typeof index !== "number" ||
@@ -62,7 +69,8 @@ export function gatewayToolObserver(emit: (tool: CloudToolEvent) => void): (data
     const { activity: call, description } = previous
     if (event.kind === "lifecycle" && ["failed", "cancelled", "completed"].includes(event.status)) {
       calls.set(event.call_id, null)
-      emit({ ...call, status: event.status, text: call.args ? call.text : description })
+      emit({ ...call, status: event.status, text: call.args ? call.text : description,
+        ...gatewayToolFailure(event.status, event.error_code, event.message) })
       return
     }
     if (event.kind !== "data" || event.status !== "running") return

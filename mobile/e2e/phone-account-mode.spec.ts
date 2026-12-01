@@ -305,11 +305,14 @@ test("Account gateway separates parallel delegated thoughts, tools and answers a
       agent("first", content("agent_reasoning.v2", "资料")),
       agent("first", content("agent_output.v2", "*先调取原始记录*")),
       activity("record-lookup", "查找原始记录", lifecycle("started"), "first"),
+      activity("record-lookup", "查找原始记录", { kind: "data", status: "running", schema: "tool_arguments.v2",
+        default_display: true, message: "核对已授权记录", data: { reference: "示例记录" } }, "first"),
       activity("record-compare", "比对摘要", lifecycle("started"), "second"),
       activity("record-compare", "比对摘要", lifecycle("completed"), "second"),
       agent("second", content("agent_output.v2", "**第二份回复**")),
       agent("second", lifecycle("completed")),
-      activity("record-lookup", "查找原始记录", lifecycle("completed"), "first"),
+      activity("record-lookup", "查找原始记录", { ...lifecycle("failed"), error_code: "mcp_tool_timeout",
+        message: "The tool service did not respond within 30 seconds." }, "first"),
       agent("first", content("agent_reasoning.v2", "核对原始记录结果")),
       agent("first", content("agent_output.v2", "\n\n**第一份")),
       agent("first", content("agent_output.v2", "回复**")),
@@ -335,8 +338,11 @@ test("Account gateway separates parallel delegated thoughts, tools and answers a
     const first = delegates.filter({ hasText: "查找原始记录" })
     const second = delegates.filter({ hasText: "比对摘要" })
     await expect(first.locator("em")).toHaveText("先调取原始记录")
-    expect(await first.evaluate((group) => Array.from(group.querySelectorAll("em, [role=status], strong"), node => node.textContent)))
-      .toEqual(["资料核验 · 已完成", "先调取原始记录", "查找原始记录 · 已完成", "第一份回复"])
+    expect(await first.evaluate((group) => Array.from(group.querySelectorAll("em, [role=status] > span:first-child, strong"), node => node.textContent)))
+      .toEqual(["资料核验 · 已完成", "先调取原始记录", "查找原始记录 · 失败", "第一份回复"])
+    const failedLookup = first.getByRole("status").filter({ hasText: "查找原始记录 · 失败" })
+    await expect(failedLookup.getByText("核对已授权记录", { exact: true })).toBeVisible()
+    await expect(failedLookup.getByText("The tool service did not respond within 30 seconds.", { exact: true })).toBeVisible()
     for (const [child, answer, thought] of [[first, "第一份回复", "核对第一份资料"], [second, "第二份回复", "核对第二份资料"]] as const) {
       await expect(child.getByRole("status").filter({ hasText: "资料核验 · 已完成" })).toBeVisible()
       await expect(child.locator("strong")).toHaveText(answer)

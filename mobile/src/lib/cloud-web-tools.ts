@@ -9,7 +9,7 @@ export type CloudToolCall = { id: string; name: string; arguments: string }
 export type CloudToolEvent = {
   id: string; callId?: string; responseId?: string; parentId?: string; name: string;
   status: "running" | "completed" | "failed" | "cancelled"; args: string; text: string;
-  truncated?: boolean; errorCode?: string; gatewayActivity?: boolean; gatewayAgent?: GatewayAgentText; activityOrder?: number;
+  truncated?: boolean; errorCode?: string; errorMessage?: string; gatewayActivity?: boolean; gatewayAgent?: GatewayAgentText; activityOrder?: number;
 }
 export type CloudWebToolScope = "public" | "gateway" | "unavailable"
 export type CloudWebTools = { session: GatewaySession; mode: "auto" | "cloud"; fetcher: typeof fetch; basePath: string }

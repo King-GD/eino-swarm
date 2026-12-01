@@ -103,7 +103,10 @@ data: {"type":"aigateway.tool","version":"2","request_id":%q,"call_id":"icp","to
 		case <-r.Context().Done():
 			return
 		}
-		send("icp", "mcp_icp_query", "failed", "")
+		fmt.Fprintf(w, `event: aigateway.tool
+data: {"type":"aigateway.tool","version":"2","request_id":%q,"call_id":"icp","tool_name":"mcp_icp_query","kind":"lifecycle","status":"failed","error_code":"mcp_tool_timeout","message":"The tool request timed out after 30 seconds."}
+
+`, requestID)
 		fmt.Fprint(w, "event: response.incomplete\ndata: {\"type\":\"response.incomplete\",\"response\":{\"status\":\"incomplete\"}}\n\n")
 	})
 	gateway.Start()
@@ -259,7 +262,7 @@ func streamBrowserChildActivity(w http.ResponseWriter, r *http.Request, release 
 	const agent = "Record reviewer"
 	const tool = "Record lookup"
 	const mainThought = "Main thought stays on the parent."
-	const mainAnswer = "Main answer uses both records."
+	const mainAnswer = "Main answer uses the available evidence."
 	const childA, childB = "delegate-a", "delegate-b"
 	const toolA, toolB = "lookup-a", "lookup-b"
 	w.Header().Set("X-Request-ID", requestID)
@@ -282,6 +285,8 @@ func streamBrowserChildActivity(w http.ResponseWriter, r *http.Request, release 
 		}
 		if schema != "" {
 			event["kind"], event["schema"], event["data"] = "data", schema, map[string]string{"text": text}
+		} else if status == "failed" {
+			event["error_code"], event["message"] = "mcp_tool_timeout", "The tool request timed out after 30 seconds."
 		}
 		write(event)
 	}
@@ -301,7 +306,7 @@ func streamBrowserChildActivity(w http.ResponseWriter, r *http.Request, release 
 	case <-r.Context().Done():
 		return
 	}
-	activity(toolA, tool, childA, "completed", "", "")
+	activity(toolA, tool, childA, "failed", "", "")
 	activity(childA, agent, "", "running", "agent_output.v2", "Answer for record A.")
 	activity(childA, agent, "", "completed", "", "")
 	write(map[string]any{"type": "response.output_text.delta", "delta": mainAnswer})

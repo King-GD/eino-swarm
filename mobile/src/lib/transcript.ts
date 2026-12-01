@@ -32,7 +32,7 @@ export type BlockKind =
   | "error"
   | "turn_end"
 
-import { appendGatewayAgentText, gatewayToolCallID, gatewayToolStage, type GatewayAgentText } from "./gateway-tool-events"
+import { appendGatewayAgentText, gatewayToolCallID, gatewayToolFailure, gatewayToolStage, type GatewayAgentText } from "./gateway-tool-events"
 
 export type CompactBlock = {
   id: string
@@ -46,6 +46,8 @@ export type CompactBlock = {
   toolProgress?: string
   gatewayActivity?: boolean
   gatewayAgent?: GatewayAgentText
+  errorCode?: string
+  errorMessage?: string
   activityOrder?: number
   callId?: string
   parentCallId?: string
@@ -195,6 +197,7 @@ function applyEventForAgent(blocks: CompactBlock[], ev: RemoteEvent): CompactBlo
           (typeof event.arguments !== "string" && typeof event.description === "string" ? event.description : ""),
         args: typeof event.arguments === "string" ? event.arguments : undefined,
         pending: event.status === "started" || event.status === "running", failed: event.status === "failed", cancelled: event.status === "cancelled",
+        ...gatewayToolFailure(event.status, event.error_code, event.error_message),
       }
       if (event.schema === "agent_reasoning.v2" || event.schema === "agent_output.v2") {
         // A paginated reply can start after the lifecycle event. A typed

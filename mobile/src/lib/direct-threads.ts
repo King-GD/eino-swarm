@@ -1,6 +1,6 @@
 import { mintID } from "./direct-provider"
 import type { CloudToolEvent } from "./cloud-web-tools"
-import { maxGatewayAgentText, maxGatewayToolCalls, maxGatewayToolKeyLength, type GatewayAgentPart, type GatewayAgentText } from "./gateway-tool-events"
+import { gatewayToolFailure, maxGatewayAgentText, maxGatewayToolCalls, maxGatewayToolKeyLength, type GatewayAgentPart, type GatewayAgentText } from "./gateway-tool-events"
 import { removeDirectImage, type DirectImageRef } from "./direct-images"
 import { generatedImageFilename, isGeneratedImageMIME, validGeneratedImageSize } from "./gateway-image"
 
@@ -203,8 +203,10 @@ function asToolEvent(value: unknown): CloudToolEvent | null {
       parentId: typeof tool.parentId === "string" && tool.parentId.length <= maxGatewayToolKeyLength ? tool.parentId : undefined,
       activityOrder: validActivityOrder(tool.activityOrder) ? tool.activityOrder : undefined,
       gatewayAgent: storedGatewayAgent(tool.gatewayAgent),
-    } : {}),
-    errorCode: tool.status === "failed" && typeof tool.errorCode === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(tool.errorCode) ? tool.errorCode : undefined,
+      ...gatewayToolFailure(tool.status, tool.errorCode, tool.errorMessage),
+    } : {
+      errorCode: tool.status === "failed" && typeof tool.errorCode === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(tool.errorCode) ? tool.errorCode : undefined,
+    }),
   }
 }
 

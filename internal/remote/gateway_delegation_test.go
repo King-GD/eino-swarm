@@ -10,7 +10,7 @@ import (
 )
 
 func TestGatewayDelegationReceiptsKeepStructuredTextInPairedReplay(t *testing.T) {
-	tool := store.Event{Kind: "builtin_tool", Text: `{"type":"aigateway.tool","request_id":"req","id":"lookup","parent_call_id":"agent","tool_name":"Lookup","status":"completed"}`}
+	tool := store.Event{Kind: "builtin_tool", Text: `{"type":"aigateway.tool","request_id":"req","id":"lookup","parent_call_id":"agent","tool_name":"Lookup","status":"failed","error_code":"mcp_tool_timeout","error_message":"The tool request timed out after 30 seconds."}`}
 	answerText := strings.Repeat("<", 825) + "账户"
 	answer := store.Event{Kind: "builtin_tool"}
 	raw, err := json.Marshal(map[string]any{

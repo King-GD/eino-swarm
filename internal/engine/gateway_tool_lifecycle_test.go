@@ -17,6 +17,8 @@ import (
 func TestGatewayToolLifecycleWhileModelStreamWaits(t *testing.T) {
 	const requestID = "0123456789abcdef0123456789abcdef"
 	const tool = "mcp_icp_query"
+	const failureCode = "mcp_tool_timeout"
+	const failureMessage = "The tool request timed out after 30 seconds."
 	release := make(chan struct{})
 	var releaseOnce sync.Once
 	unblock := func() { releaseOnce.Do(func() { close(release) }) }
@@ -54,7 +56,7 @@ func TestGatewayToolLifecycleWhileModelStreamWaits(t *testing.T) {
 		case <-r.Context().Done():
 			return
 		}
-		event("first", "failed")
+		fmt.Fprintf(w, "event: aigateway.tool\ndata: {\"type\":\"aigateway.tool\",\"version\":\"2\",\"request_id\":%q,\"kind\":\"lifecycle\",\"call_id\":\"first\",\"tool_name\":%q,\"status\":\"failed\",\"error_code\":%q,\"message\":%q}\n\n", requestID, tool, failureCode, failureMessage)
 		fmt.Fprint(w, "event: response.incomplete\ndata: {\"type\":\"response.incomplete\",\"response\":{\"status\":\"incomplete\"}}\n\n")
 	}))
 	t.Cleanup(remote.Close)
@@ -97,12 +99,17 @@ func TestGatewayToolLifecycleWhileModelStreamWaits(t *testing.T) {
 					continue
 				}
 				var payload struct {
-					ID       string
-					Status   string
-					ToolName string `json:"tool_name"`
+					ID           string
+					Status       string
+					ToolName     string `json:"tool_name"`
+					ErrorCode    string `json:"error_code"`
+					ErrorMessage string `json:"error_message"`
 				}
 				if err := json.Unmarshal([]byte(ev.Text), &payload); err != nil || payload.ID != id || payload.Status != status || payload.ToolName != tool || ev.Seq <= 0 {
 					t.Fatalf("wrong durable live receipt: %+v, %v", payload, err)
+				}
+				if status == "failed" && (payload.ErrorCode != failureCode || payload.ErrorMessage != failureMessage) {
+					t.Fatalf("missing public tool diagnostic: %+v", payload)
 				}
 				return
 			case <-timeout.C:
