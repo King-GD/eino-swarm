@@ -10,6 +10,9 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
+// This historical correction remains recognizable in saved conversations.
+const legacyGraphRecordCue = "Tool results from this turn are not on the working graph yet. Record each distinct thing they established with one update_graph call, then answer. Do not repeat those tools."
+
 func withMessageSource(message *schema.Message, source string) *schema.Message {
 	if message == nil || source == "" {
 		return message
@@ -55,7 +58,7 @@ func inputMessageSource(in UserInput) string {
 func legacyRuntimeCue(text string) bool {
 	switch text {
 	case GoalContinueText(), legacyGoalContinueCue, workerCollectionCorrectionCue, modelRetryCue, reasoningOutputRecoveryCue,
-		resumeCue, resumeWorkersCue, parkedWorkersCue, scheduleCompletionCue, graphRecordCue,
+		resumeCue, resumeWorkersCue, parkedWorkersCue, scheduleCompletionCue, legacyGraphRecordCue,
 		scheduleAnswerCorrectionCue, legacyScheduleAnswerCorrectionCue, goalSessionWrapSteer(), "[steer] " + goalSessionWrapSteer():
 		return true
 	}

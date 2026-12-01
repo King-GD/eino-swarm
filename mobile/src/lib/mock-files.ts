@@ -1,4 +1,5 @@
 import type { FileChunk } from "./rpc"
+import { previewAudioBytes } from "../../../frontend/e2e/fixtures/preview-audio"
 import { zipStore } from "../../../frontend/src/lib/documents/zip-store"
 
 // The same decodable 1200×800 PNG used by the desktop file-preview E2E.
@@ -116,6 +117,11 @@ function mockEpub() {
 
 export function mockOutputFiles(search = location.search) {
   const scenario = new URLSearchParams(search).get("file-preview")
+  if (scenario === "audio") return {
+    ...outputFiles,
+    "outputs/recording.wav": { bytes: previewAudioBytes(), mime: "application/octet-stream" },
+    "outputs/broken.wav": textFile("Invalid recording", "audio/wav"),
+  }
   if (scenario === "epub") return { ...outputFiles, [epubPath]: { bytes: mockEpub(), mime: "application/epub+zip" } }
   if (scenario === "tall-image") {
     const bytes = Uint8Array.from(atob(tallImageBase64), (char) => char.charCodeAt(0))

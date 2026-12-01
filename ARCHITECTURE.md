@@ -43,7 +43,7 @@ The explicit project file scope resolves the currently selected project's
 directory and never grants mutation. Legacy conversations retain the old
 workspace resolver.
 
-Every model request of a turn, manager and workers alike, carries a bounded
+When graph context is enabled, manager and worker requests can carry a bounded
 work-graph digest as a transient System message in a new request slice: the
 registry's per-generation `WorkerMiddlewares` factory retains the original
 turn's handler, and tagged recovery rebuilds it. ADK state, compact input, the
@@ -103,6 +103,13 @@ discard a concurrent edit. PC queue actions coalesce pending clicks per
 conversation/row and ignore another conversation's late response. Missing-record
 HTTP responses carry a request ID and matching safe WARN log
 (`internal/server/missing_record.go`); they do not terminate the model turn.
+
+Phone RPC and PC HTTP share the engine's project management methods. A
+project management write invalidates the sidebar catalog through the engine's
+`projects_revision` in `GET /api/meta`. The existing foreground sidebar poll
+reads `GET /api/projects` when it sees a revision it has yet to apply. It
+keeps the current selection when that project still exists and retries an
+unsuccessful background read on the next tick.
 
 The launcher prepares the checkout frontend before discovering or handing off
 an existing engine, while that engine continues serving. A preparation failure
@@ -600,6 +607,10 @@ PC, and old phone snapshots retain their legacy route.
 The pool resolves Gateway `transcription`/`speech` roles separately from the
 conversation profile alias; local voice selects its own provider/custom model.
 PC renderers use same-origin `/api/audio/*`, keeping credentials in Go.
+Conversation voice captures the selected source for the action. The PC passes
+the conversation and expected source on each segment. A changed selection
+refuses the stale segment. The phone uses its own credential and resolves both
+the role and the endpoint on the same source. Settings previews remain separate.
 The PC and phone render editable parameters from the selected model's authorized
 audio declaration. Fixed values and gateway caps still govern requests. PC
 capture format, timeouts and client limits sit under collapsed Advanced settings.
@@ -696,6 +707,16 @@ data and do not become new model choices. Revocation, logout and credential
 replacement still stop subsequent calls on the old client. Legacy
 profile/role bootstrap responses imply managed unless the server explicitly grants
 configuration. `models.account_presentation` cannot unlock it.
+
+An auxiliary operation in a Gateway conversation resolves its role on that
+conversation's selected source. This covers speech and recognition, naming,
+compaction, translation, OCR, decisions, image generation and conversational
+embeddings. A binding from another source cannot replace that role. Preset
+requests retain third-party billing; requests to the independent Gateway source
+use its own permissions and quota. Search indexes account vectors by both
+source and model so identically named endpoints do not share vectors. Search
+opened from a conversation queries that source's vector space; keyword ranking
+still covers the library.
 
 Explicit functional bindings live under `models.bindings[scope]`. Gateway scopes
 hash origin, source and owner, independently of credential renewal. Missing entries
@@ -812,6 +833,15 @@ Pairlink encrypted RPC and PC-side model execution remain unchanged.
 
 The PC stays the system of record. A phone never hits gin `/api`. Anonymous
 binding uses a QR; an approved account can select an owned PC without a QR.
+
+The Linux release Web launcher offers `host-install` for data without a boot
+owner. Confirming permits one sudo invocation to register and verify the
+system service. It enables boot recovery before asking the existing engine
+for its C-027 checkpoint as the data owner. After the old process exits, the
+installer claims the existing exclusive launch guard, rechecks the lease and
+records supervised ownership. The system service then starts on the same
+data path. A competing standalone launch can win before that claim and
+refuse adoption. An enabled unit remains available to retry a failed start.
 
 For an eligible Linux boot service, Pairlink `meta` advertises protected
 updates. The engine verifies the official package and checkpoints via C-027.
@@ -1293,6 +1323,11 @@ Cancellation releases a probe without clearing the failure streak. A caller
 abandoning a stream must cancel its request context: closing the Eino reader
 alone does not interrupt the SDK's blocked receive. Stop cancels that context.
 Settings invalidate clients, not gates.
+Gateway-hosted MCP executes inside the selected account model request. The
+engine sends the manager's ordinary function declarations and reads the public
+answer or terminal error. An explicit hosted MCP failure ends the turn without
+an automatic manager resend or a new model-origin cooldown. Earlier tool
+rounds may already have executed and incurred usage.
 Account capability checks reuse the tracked request's admission and source-policy
 hold. Per-agent telemetry keeps that same gate identity, so a cancelled cooldown
 records only the wait and never an HTTP call. Capability revocation is still
@@ -2227,8 +2262,8 @@ the turn, and tool results report the live write outcome. Regression coverage:
    gate; standalone conversations share the library gate and
    `POST /api/library/tidy-skills`. `Shutdown` waits for in-flight reviews.
 9. **Title** (untitled conversations and untitled waits, `swarm.auto_title`): a goroutine asks the
-   Gateway title model or LOCAL default conversation model for a short sidebar name from the opening
-   message, or a short inbox label from a wait's prompt. The first message /
+   title model on the conversation's Gateway source, or the LOCAL default
+   model for personal conversations, for a short sidebar name or inbox label. The first message /
    truncated prompt stays as a placeholder until it lands. Waiting for
    the first finish used to rename the sidebar after a long first turn. A user
    rename (or a schedule title PATCH) in between wins. The
@@ -2626,8 +2661,8 @@ the line overflows, truncation once it is idle.
 ## Work graph
 
 One graph kernel gives agents a shared record of what the work is about: a graph
-of **subjects** and **links** plus an ordered **to-do** list, written by the
-model through two tools and read by every surface. It replaced the Nuwa project
+of **subjects** and **links** plus an ordered **to-do** list, available through
+model-selected writes, read context and explicit extraction. It replaced the Nuwa project
 mode (planner/executor split), the work-record ledger and the project knowledge
 base with its wiki build. The behavior is in [docs/GRAPH.md](docs/GRAPH.md);
 this is the module and data flow.
@@ -2636,28 +2671,36 @@ this is the module and data flow.
 |---|---|
 | `internal/graph` | the kind catalog (`frontend/src/graph/kinds.json`, embedded by the `frontend` package and served by `GET /api/graph/kinds`), identity normalizers, evidence shape, request validation. No storage, no engine |
 | `internal/store/graph_*.go` | the five `graph_*` tables, identity-key merge, version checks, to-do ordering, evidence resolution, revision counting and tool-call receipts. `ApplyGraph` commits one batch in one transaction |
-| `internal/engine/graph_*.go` | the `update_graph` / `read_graph` tools, the per-request digest middleware, the task-agnostic guidance block, and freezing the turn's switch |
+| `internal/engine/graph_*.go` | the read and write tools, bounded digest, explicit extraction and legacy replay compatibility |
 | `internal/server/graph.go`, `internal/remote/graph.go` | HTTP reads, task-to-project merge and the `graph_updated` SSE frame; phone RPC |
 | `frontend/src/components/app/graph`, `mobile/src/components/work-records.tsx` | Work records scope selection and merge; one `GraphBoard` drawn from the selected snapshot |
 | `models/graph` | graph writes, drawing, recording, revisions, owner changes and extraction admission |
 
 A graph belongs to a task or a project. Turns use their task's graph and
 freeze the tool switches (`turns.work_ledger`, `turns.work_ledger_read_only`).
-Planning mounts only `read_graph`. An explicit merge validates the selected
-project against current task membership and copies the committed task graph
-in one transaction. It reuses identity matching and additive graph writes,
-remaps references and uses a project revision as the merge receipt.
+An ordinary manager can elect to write with `update_graph` from its first
+request. Workers, planning and already read-only turns use `read_graph`.
+Answer admission is independent of graph coverage. An explicit
+merge validates the selected project against current task membership and
+copies the committed task graph in one transaction. It reuses identity
+matching and additive writes and uses a project revision as its receipt.
 
-Write path: the manager's tool, or a worker's through the Registry's
-`SubAgentTools`, resolves the trusted caller (thread, turn, agent, generation,
-tool call id) from the invocation context, never from arguments. The engine
-orders the write against settings changes and turn removal, then
-`store.ApplyGraph` checks the owner and cancellation, normalizes identity keys,
-merges or refuses, validates evidence, assigns positions, credits what a
-settling call found to its to-do, and appends a `graph_revisions` row that is
-also the replay receipt for that call id. A refusal the model can repair
-(invalid request, version conflict, ambiguous match) returns as a tool result
-and writes nothing; a storage error fails the call.
+Writes are ordered against settings changes and turn removal. Ordinary
+writes resolve completed tool receipts under the caller's scoped identity.
+`store.ApplyGraph` checks the owner and cancellation, normalizes identity
+keys, merges or refuses, validates evidence, assigns positions and appends a
+revision. Resume of a historical explicit extraction can still use
+`update_graph`, with the caller and source round taken from runtime context.
+
+History replay queries completed-turn receipts in bounded pages and commits
+local projections through the same writer. Each transaction binds the source
+event to its revision, so a retry reads only the unapplied receipts. Semantic
+enrichment is explicitly invoked. The conversation model receives saved
+answer excerpts in their original order, up to four per request, and returns
+source-specific proposals in a JSON object. The host owns the graph writes
+and cites the original events. The engine can split invalid or truncated
+batches into smaller requests and can retry an excerpt on graph validation
+failure. Trace records the retry cause and source sequences.
 
 Read path: `read_graph` serves the model by page or by subject id. Credential
 attributes (`secret` in the catalog) reach only that by-id read; the digest,
@@ -3119,6 +3162,9 @@ Each recorded model request carries its cloud receipts into
 provider/model/request identity and persist as `builtin_tool` events, distinct
 from locally executed `tool_call` and `tool_result`. The PC SSE reducer labels
 them as cloud activity, and Trace / `zwai trace <turn>` retain the full receipt.
+Managed Gateway delegation receipts preserve the parent call and independent
+reasoning and answer fragments. PC and paired phone project the same durable
+events. Phone-direct chat projects the Gateway frames into its local transcript.
 This provider adapter adds no database table or engine-owned execution of the
 provider's cloud calls. See `C-030`
 in [current contracts](docs/CONTRACTS.md).

@@ -6,8 +6,18 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ## Unreleased
 
+- Desktop and phone conversations display Gateway-approved tool aliases, parameter previews, and progress as each tool runs.
+- Paired phone conversations display the Gateway's hosted tool timeout and retain completed tool activity in the transcript.
+- After collecting a successful worker result, the conversation host can make one tool-free attempt to finish a reasoning-only reply.
+
 ### Added
 
+- Play audio directly in file previews on desktop, Web and paired phones.
+  The player supports pausing and seeking, and the original file remains downloadable.
+
+- The official Linux Web launcher offers to enable paired phone updates. After
+  local confirmation, it registers and starts the systemd service while
+  keeping the existing data directory and phone pairing.
 - Paired Android and iOS phones can check and confirm updates for an official
   Linux archive installed with its systemd boot service. The host verifies
   the matching release, saves unfinished tasks, and reverts to the previous
@@ -19,9 +29,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 - The work-graph picture has its own model check, separate from the write
   protocol. A phrase is not a node, and a real subject linked only to a phrase
-  stays visible. The one recording pass and the committed revision each have
-  their own model check too: one withhold then the answer is kept, and a
-  commit or a clear is the only way the revision moves.
+  stays visible. Separate models check that ordinary answers are independent
+  of graph coverage and that commits and clears advance the revision.
 - Added model checks for graph owner changes, delayed panel reads, and
   admission and receipt scoping during conversation replay.
 - Paired phones can edit and resend a previous user message. Resending keeps
@@ -30,18 +39,30 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - The work graph records an account, a table (one table, column or index) and
   a file or directory as their own kinds. An account is the login; a host
   glued to that login is refused, so the host stays a separate subject.
-- The work-record panel can replay a conversation into the graph, walking
-  each completed round in order and recording what that round's stored
-  response established. The panel shows while that walk is running. A new
-  subject from the walk is a lead, so a missing confirmation does not refuse
-  the whole round. When the graph already has records, the button asks whether
-  to clear it first. Clearing deletes that working graph only after the turn
-  is admitted, and commits a newer empty revision so the panel drops the old
-  picture. It does not run the original work again, and the panel
-  still does not edit the graph itself.
+- Work records replay supported file and Web tool results incrementally with
+  original evidence and zero model calls. **Enrich from text** uses the
+  selected model only when explicitly requested.
+- Text enrichment generates source-specific proposals in original turn order.
+  Trace records why it split a batch or retried an excerpt.
 
 ### Fixed
 
+- Third-party Gateway delegates display their published thoughts, tools and
+  answers in separate areas in desktop and phone conversations. Concurrent
+  calls keep their own activity, including when they share a display name.
+- The macOS recovery proof build includes its signing test when invoked
+  through a symlinked checkout path.
+- Desktop and Web show immediate feedback after Stop and catch up with the
+  engine when the live stream misses the cancellation.
+- Read aloud, dictation and other auxiliary model calls follow the selected
+  conversation's Gateway source. Third-party presets keep their billing
+  confirmation, and direct Gateway requests use the Gateway's own quota.
+- PC conversations keep a Gateway-hosted MCP failure on its original turn,
+  without automatically resending billable work.
+- Phone-direct Responses keep a Gateway error on the original request once
+  the Gateway has accepted it.
+- Phone-direct incomplete replies show an error beside any partial text,
+  including after reopening the conversation.
 - Phone-direct Search and Fetch follow the selected Gateway model source when
   switching between a third-party preset and Gateway models.
 - Phone-direct chat continues with the same model when cloud search or fetch
@@ -104,6 +125,18 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   own quote before it can bypass verification against local scheduling state.
 
 ### Changed
+
+- A graph-enabled manager can choose to save reusable findings using completed
+  tool receipts. A compact write schema and a receipt lookup support this
+  choice from the first model request. Answer delivery remains independent,
+  and Work records retains local replay and semantic enrichment.
+
+- Updated the Go engine and desktop runtime dependencies and refreshed the PC
+  and phone UI stacks, including chart rendering, Markdown and the test runner.
+- Updated the iOS and Android Capacitor runtime to 7.6.11. The iOS startup
+  adapter still validates the same bridge-script bytes before navigation.
+- Worker, planning, and terminal requests now reflect the tools available to
+  those roles and modes.
 
 - Work records, graph tools and replay now use the current task's graph.
   Desktop, Web and paired phones can explicitly merge it into the separate
@@ -187,6 +220,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   verification responses from failed requests when deferring an answer, and
   Trace retains the final attempt's structured failure reason.
   (`F-150`, `C-009`)
+
+- Projects created or renamed from a paired phone now appear in the open
+  desktop and web sidebars without a page reload.
 
 - Force-graph nodes in the Work records panel were not clickable because the
   graph library's hit-testing needs an explicit `nodePointerAreaPaint`; the

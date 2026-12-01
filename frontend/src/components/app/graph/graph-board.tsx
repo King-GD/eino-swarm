@@ -52,7 +52,7 @@ export function GraphBoard({ view, running, visible = true, connected = true, t 
 
   const canvas = (large: boolean) => (
     <GraphView nodes={picture.nodes} links={picture.edges} highlighted={picture.highlighted} selected={selected}
-      active={visible && (large ? expanded : !expanded)} fill={large} labelAll={large}
+      active={visible && (large ? expanded : !expanded)} fill={large}
       text={{ graph: t("graph.graph"), empty: t("graph.empty"), fit: t("graph.fit"), zoomIn: t("graph.zoomIn"), zoomOut: t("graph.zoomOut") }}
       onSelect={select} />
   )
@@ -100,7 +100,9 @@ export function GraphBoard({ view, running, visible = true, connected = true, t 
 function usePicture(subjects: GraphSubject[], links: GraphData["links"], todos: GraphData["todos"], running: boolean, focusedTodo: string | null) {
   const rings = useMemo(() => ringStates(subjects, todos, running), [subjects, todos, running])
   const nodes = useMemo<ViewNode[]>(() => subjects.map((subject) => ({
-    id: subject.id, label: subject.name, slot: kindSlot(subject.kind), ring: rings.get(subject.id) ?? "unanalyzed",
+    id: subject.id,
+    label: subject.kind === "file" ? subject.name.split(/[/\\]/).filter(Boolean).pop() ?? subject.name : subject.name,
+    slot: kindSlot(subject.kind), ring: rings.get(subject.id) ?? "unanalyzed",
   })), [subjects, rings])
   const edges = useMemo<ViewLink[]>(() => {
     const retracted = new Set(subjects.filter((subject) => subject.status === "retracted").map((subject) => subject.id))

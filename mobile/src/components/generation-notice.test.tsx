@@ -1,8 +1,11 @@
 import { render, screen } from "@testing-library/react"
-import { expect, it } from "vitest"
+import { afterEach, expect, it } from "vitest"
 import { ThreadLog } from "./thread-blocks"
-import { setLocale } from "@/lib/i18n"
-import { applyEvent } from "@/lib/transcript"
+import { getLocale, setLocale } from "@/lib/i18n"
+import { applyEvent, type CompactBlock } from "@/lib/transcript"
+
+const initialLocale = getLocale()
+afterEach(() => setLocale(initialLocale))
 
 it.each(["pending", "recovered", "none"])("shows the phone generation reason and %s recovery", (recovery) => {
   setLocale("en")
@@ -10,4 +13,25 @@ it.each(["pending", "recovered", "none"])("shows the phone generation reason and
   render(<ThreadLog blocks={blocks} running />)
   expect(screen.getByTestId("generation-notice")).toHaveTextContent(/output budget/)
   expect(screen.getByTestId("generation-notice")).toHaveTextContent(recovery === "pending" ? /pending/ : recovery === "recovered" ? /resumed/ : /not scheduled/)
+})
+
+it.each([
+  ["unknown incomplete", "the model service returned an incomplete response without giving a reason", "模型服务返回了未完成的响应，未说明原因。"],
+  ["hosted tool timeout", "a hosted tool did not finish before its deadline", "网关托管工具未能在时限内完成。"],
+])("localizes a paired %s without hiding the completed tool", (_label, detail, localized) => {
+  setLocale("zh")
+  const event = { thread_id: "th", turn_id: "turn", agent_id: "manager", created_at: "2026-11-07T00:00:00Z" }
+  const tool = JSON.stringify({ type: "aigateway.tool", request_id: "request", id: "call", tool_name: "inventory_lookup", status: "completed" })
+  const blocks = [
+    { ...event, kind: "builtin_tool", seq: 1, text: tool },
+    { ...event, kind: "generation_interrupted", seq: 2, message_id: "model-output", text: JSON.stringify({ reason: "model_error", detail, recovery: "none" }) },
+    { ...event, kind: "error", seq: 3, text: "", err: detail },
+  ].reduce<CompactBlock[]>(applyEvent, [])
+  render(<ThreadLog blocks={blocks} />)
+
+  expect(screen.getByText("inventory_lookup · 已完成", { exact: true })).toBeVisible()
+  expect(screen.getByTestId("generation-notice")).toHaveTextContent("未安排自动恢复。")
+  expect(screen.getByTestId("generation-notice")).toHaveTextContent(localized)
+  expect(screen.getByText(localized, { exact: true, selector: ".text-destructive" })).toBeVisible()
+  expect(screen.queryByText(detail, { exact: true })).not.toBeInTheDocument()
 })

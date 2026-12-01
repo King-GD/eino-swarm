@@ -52,6 +52,14 @@ apply. All responses are `no-store`.
 | `POST /api/audio/speech` | JSON `{ "text": "…" }`, one bounded prose segment; returns audio bytes or PCM speech SSE with their MIME. Finished answers and the PC selection menu both use this endpoint |
 | `POST /api/audio/models` | JSON `{ "kind": "input" }` or `output`; discovers the configured voice service's models by capability |
 
+For a conversation, send `thread_id` and the captured `provider_id` as query
+parameters on synthesis and transcription. The engine resolves the current
+conversation source from its own state, and stale client choices return `409`.
+Requests without the conversation context use the voice settings. A voice
+provider's `402` is returned as `speech_payment_required`; a `429` keeps its rate
+limit category. `/api/meta.speech_by_source` publishes safe readiness and limits
+by authorized account source, and carries no credential.
+
 With `speech.output.format: pcm`, `/api/audio/speech` flushes audio as it arrives
 instead of buffering the segment. The upstream request uses
 `response_format: "pcm"` and `stream_format: "sse"` for a resolved gateway
@@ -350,12 +358,13 @@ Client startup metadata. During recovery, clients poll it until `startup` is `re
   "reasoning_levels": ["none", "low", "medium", "high"],
   "data_dir": "/Users/me/.zwai-swarm",
   "data_generation": 0,
+  "projects_revision": "95d81ad38210b46b",
   "capabilities": { "reveal": false, "open_url": false, "memory": true, "restart_handoff": true },
   "swarm": { "max_concurrent": 6, "agent_timeout_seconds": 3600,
              "max_turns": 200, "manager_max_iterations": 200,
              "progress_interval_seconds": 5, "delta_coalesce_ms": 50,
              "auto_title": true, "composer_predictions": false, "graph": true,
-             "graph_auto_record": false, "selection_translation": false,
+             "selection_translation": false,
              "title_provider": "", "title_model": "",
              "compact_provider": "", "compact_model": "",
              "context_char_budget": 80000, "compact_keep_messages": 6,
@@ -431,6 +440,11 @@ and `restore` fields; mutating requests reject `code: "restoring"` before changi
 the first one. Desktop and web reload when it changes. A phone poll that sees
 a new value for the same host drops its loaded conversation list and reads
 page one again. The first value it sees is only a baseline.
+
+`projects_revision` is an opaque equality token for project management writes.
+It changes on engine startup and after project creation, settings changes,
+deletion or reordering through project management. Desktop and web re-read
+`GET /api/projects` when the token differs from the one they last applied.
 
 `mode` is `engine` for the shared process. Older notes that said `web` or
 `desktop` described a process that was itself the window; shells now attach
@@ -613,8 +627,8 @@ provider carries `has_api_key` and `ready` instead.
   "swarm": {"max_concurrent": 6, "agent_timeout_seconds": 3600,
             "max_turns": 200, "manager_max_iterations": 200,
             "progress_interval_seconds": 5, "delta_coalesce_ms": 50,
-            "auto_title": true, "composer_predictions": false,
-            "graph_auto_record": false, "selection_translation": false,
+            "auto_title": true, "composer_predictions": false, "graph": true,
+            "selection_translation": false,
             "title_provider": "", "title_model": "",
             "compact_provider": "", "compact_model": "",
             "context_char_budget": 80000, "compact_keep_messages": 6,
@@ -858,7 +872,7 @@ token limit: a discovered per-name value, else the provider fallback, else `0`
 (unknown — the meter then shows a count without a percentage). Offline (`--mock`)
 reports a simulated window so the ring still moves.
 
-### `GET /api/search?q=&limit=`
+### `GET /api/search?q=&limit=&thread_id=`
 
 Ranks conversations for ⌘K. `q` is required; blank returns no hits (not a
 wildcard). `limit` defaults to 20, cap 50. Keyword search is always on (FTS5
@@ -866,6 +880,10 @@ trigram, with LIKE for queries shorter than three runes so two-character CJK
 still hits). `embedding` is true only when an embedding model is configured **and**
 the query vector succeeded; a failed embed falls back to keywords and reports
 `false`.
+
+Optional `thread_id` selects the conversation's Gateway embedding source.
+Keyword search still covers the library. Vectors are matched only within the
+same source and embedding model.
 
 ```json
 {"query": "unique-body", "embedding": false,
@@ -1911,20 +1929,38 @@ still identifies the original event. Every row also carries who wrote it (`threa
 subjects and to-dos. Attributes the catalog marks `secret` are left out of
 `attrs`; their names are listed in the subject's `credentials` (omitted when there are none).
 
-`POST /api/threads/:id/graph/extract` starts one turn that walks that
-conversation's completed rounds in order. Each round is the stored request and
-response; the model may only record what that round already established, and
-the original work is not run again. `clear=1` deletes that conversation's
-task graph before the walk and only after admission. The desktop sends the
+`POST /api/threads/:id/graph/extract` starts a local replay turn
+(`graph_replay_mode: "local"`). It adds supported, paired tool results from
+completed source turns in order, cites the original event, and skips receipts
+already applied to this task. It requires no model, network lookup or filesystem
+access to the cited files. `clear=1` explicitly deletes the task graph and its
+prior receipts before replay, after admission. The desktop sends the
 confirmed `owner_id` with `clear=1`. A different owner returns `409`
 `graph_conflict`. A busy conversation returns `409`
 `busy`, even if it is waiting for a human answer. A planning conversation
 returns `400` `graph_invalid` because its graph is read-only. A refusal preserves the
-graph. The clear commits a
-newer revision with no subjects, so a client holding the previous picture
-refetches the empty one. Without `clear`, the route writes no graph rows
-itself. The reply is `202` with the new `turn`. Work records switched off is
+graph. The clear commits a newer empty revision once for that replay turn.
+Committed batches are visible as the replay proceeds. The reply is `202` with
+the new `turn`. Work records switched off is
 `409` `graph_disabled`. An unknown conversation is `404`.
+
+`POST /api/threads/:id/graph/enrich` starts an additive semantic turn
+(`graph_replay_mode: "semantic"`) under the same admission rules. It uses the
+conversation's selected model and sends up to four saved answer excerpts
+directly to generation in their original turn order. Generation returns
+source-specific proposals in a JSON object. Invalid, truncated, or timed-out
+responses can split a batch. The host validates the response's source
+identifiers before writing proposals from that request. A proposal refused
+by graph validation can retry once for its excerpt. Proposals cite original
+answer events, create leads and open to-dos, and use the same revision
+delivery. A failed excerpt can leave an error turn with other revisions
+already committed. Trace counts generation requests, including retries.
+Repeating the request reads only completed answer excerpts that still lack
+a semantic graph write receipt.
+The route returns `202` with the new `turn`. Its Trace can include
+`graph_enrichment_retry` events whose `text` is a JSON object with `action`,
+`reason`, `source_seqs` and `max_output_tokens`.
+The desktop keeps these retry diagnostics in Trace.
 
 `POST /api/threads/:id/graph/merge` takes `{"project_id":"pj_…"}` and
 atomically merges the task's committed graph into that project. It returns
@@ -3243,6 +3279,10 @@ command deadline. Zero uses the owner's lifetime. A watchdog termination
 reports `status: stalled`. An interrupted run with unknown effects requires
 workspace or external receipt verification.
 
+A Gateway error with code `mcp_tool_unavailable`,
+`mcp_tool_limit_exceeded` or `mcp_tool_result_too_large` stays on its original
+model call and ends the manager run without a `model_retry` receipt.
+
 The `model_unavailable` retry category excludes a confirmed immediate gateway
 route refusal: HTTP 503 `provider_unavailable` with exact message
 `no healthy provider can serve this model`, fully received within the provider's
@@ -3676,8 +3716,9 @@ the event — a title is metadata, not a chat row — but the Trace tab's Full l
 lists it.
 A later turn does not name the conversation again. A title the user typed
 (`POST /api/threads` or rename) is never overwritten. `swarm.auto_title: false`
-leaves the placeholder. The Gateway title preset or the LOCAL default conversation
-model supplies the name. The conversation’s temporary model selection is independent.
+leaves the placeholder. Gateway conversations use the title model on the
+source of the opening turn. Personal LOCAL conversations use the LOCAL default
+conversation model for naming.
 
 Compact uses the same pin: empty `compact_provider` / `compact_model` follow
 the conversation; Settings → Models has a Compact summary picker.
@@ -4126,10 +4167,11 @@ cancellation retain their separate behavior.
 ```
 
 When the turn had the work graph on (`turn.graph_tools`), the response adds
-`graph_unrecorded`: how many of the turn's tool results the graph has not been
-told about since its last accepted `update_graph`, the measure of how much of the
-run the graph reflects. The graph tools themselves appear as ordinary
-`tool_call` / `tool_result` events. `zwai trace` does not print this field.
+`graph_unrecorded`, the number of tool results since its last accepted graph
+write. The count is diagnostic. On-demand local replay only uses supported
+receipts from completed turns, so not every counted result can produce a
+record. `update_graph` and `read_graph` calls appear in the tool timeline.
+The CLI omits this count.
 
 Model calls record sizes, billed tokens and durations, not prompts: enough to
 explain why a turn was slow, expensive or failed, without turning the database
@@ -4306,10 +4348,35 @@ conversation event log/SSE. Its `text` is JSON with `provider_id`, `model`,
 `status`, optional `action`, and `details` containing the actual cloud output item
 (search queries/results or interpreter code/container/output when returned). Event `turn_id` and `agent_id` identify the actual
 model caller. These are cloud receipts, never local tool-dispatch instructions.
+For a negotiated `aigateway.tool` v2 stream, `builtin_tool` also carries
+Gateway-approved descriptions, stages and resolved activity messages. The
+client displays projected arguments only when the argument event includes
+`default_display: true`. The invocation row uses the request and call IDs
+through terminal status and history reload.
 Quiet scheduled checks keep these receipts in Trace Full log while hiding cloud
 activity notices from Chat. No local `tool_call` or `tool_result` is fabricated for cloud work. Receipts are
 recorded when the model request ends, including partial/failed requests; only
 provider-reported completion produces a completed status.
+
+On a Gateway Responses conversation with negotiated `tool_events_version: "2"`,
+the desktop manager requests live tool lifecycle events. These `builtin_tool`
+receipts are durable as each event arrives. The JSON has `type: "aigateway.tool"`,
+`request_id`, `id` (call ID), `tool_name` and `status`. The transcript updates
+one row per request and call. It stores the Gateway's public projection and
+the arguments explicitly marked for display. An argument update without a progress
+stage keeps the Started label, even when it arrives before the row first renders.
+On a failed lifecycle frame, a valid public `error_code` and bounded `message`
+are retained as `error_code` and `error_message` in the durable receipt. The
+failure detail appears on that invocation alongside its approved activity text
+or arguments, on the live stream and after reopening. The enclosing Responses
+terminal independently determines the turn outcome.
+
+Gateway delegation receipts carry optional `agent: true` and `parent_call_id`.
+For public delegated reasoning and output, each durable `builtin_tool` receipt
+contains `schema` (`agent_reasoning.v2` or `agent_output.v2`), `event_index`
+and `text` (the current fragment). Consumers group by `request_id` and `id`
+and use `parent_call_id` to attach observed tools to the correct invocation.
+The fields are optional for old receipts and ordinary cloud tools.
 
 ## Mobile Gateway account wire (`F-211`, `C-006`)
 

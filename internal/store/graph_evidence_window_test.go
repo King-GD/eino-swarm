@@ -2,9 +2,11 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/LubyRuffy/eino-swarm/internal/graph"
@@ -142,5 +144,55 @@ func TestGraphReadKeepsAFullPageWithManyDistinctEvidenceReferences(t *testing.T)
 	}
 	if available != 1 || unavailable != subjects*graph.MaxEvidence-1 {
 		t.Fatalf("available=%d unavailable=%d", available, unavailable)
+	}
+}
+
+// When the model omits a citation, the store can bind a unique complete
+// receipt. A shorter scan window cannot prove that result is unique.
+func TestGraphLiveEvidenceInfersOnlyOneEligibleReceipt(t *testing.T) {
+	f := newGraphFixture(t, false)
+	ctx := t.Context()
+	caller := f.caller(f.thread, f.turn, "manager")
+	caller.ToolEvidenceOnly, caller.CurrentToolCallID = true, "graph-write"
+	batch := graph.Batch{Subjects: []graph.SubjectInput{ip("203.0.113.11")}}
+	appendEvent := func(id, kind, text string, graphTraffic bool) Event {
+		t.Helper()
+		ev := Event{ThreadID: f.thread.ID, TurnID: f.turn.ID, AgentID: "manager", ToolCallID: id,
+			Kind: kind, Text: text, WorkRecordPayload: graphTraffic}
+		if err := f.s.AppendEvent(&ev); err != nil {
+			t.Fatal(err)
+		}
+		return ev
+	}
+	if _, _, err := f.s.ApplyGraph(ctx, caller, batch); !errors.Is(err, graph.ErrInvalid) {
+		t.Fatalf("write without any receipt: %v", err)
+	}
+	appendEvent("source", "tool_call", "exec(private-argument)", false)
+	receipt := appendEvent("source", "tool_result", "private-output", false)
+	appendEvent("reader", "tool_call", "read_graph({})", true)
+	appendEvent("reader", "tool_result", "existing graph", true)
+	sources, err := f.s.GraphEvidenceSources(ctx, caller)
+	if err != nil || len(sources) != 1 || sources[0].ID != "source" || sources[0].Tool != "exec" {
+		t.Fatalf("sources=%+v err=%v", sources, err)
+	}
+	accepted, replay, err := f.s.ApplyGraph(ctx, caller, batch)
+	if err != nil || replay || len(accepted.Subjects) != 1 {
+		t.Fatalf("unique receipt write=%+v replay=%v err=%v", accepted, replay, err)
+	}
+	subject := f.readSubject(accepted.Subjects[0].ID)
+	want := []graph.Evidence{{ThreadID: f.thread.ID, TurnID: f.turn.ID, Seq: receipt.Seq}}
+	if !slices.Equal(subject.Evidence, want) {
+		t.Fatalf("evidence=%+v want=%+v", subject.Evidence, want)
+	}
+	batch = graph.Batch{Subjects: []graph.SubjectInput{{ID: accepted.Subjects[0].ID}}}
+	for i := 0; i < 200; i++ {
+		appendEvent(fmt.Sprintf("pending-%d", i), "tool_call", "read({})", false)
+	}
+	if _, _, err := f.s.ApplyGraph(ctx, caller, batch); !errors.Is(err, graph.ErrInvalid) || !strings.Contains(err.Error(), "sources=true") {
+		t.Fatalf("truncated source window accepted implicit evidence: %v", err)
+	}
+	batch.OwnToolCallIDs = []string{"source"}
+	if _, _, err := f.s.ApplyGraph(ctx, caller, batch); err != nil {
+		t.Fatalf("the explicitly selected receipt remains usable: %v", err)
 	}
 }

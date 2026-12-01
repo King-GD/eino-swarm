@@ -164,6 +164,17 @@ func TestManagerAdvertisesProjectDescriptionEditorOnlyInWritableProjectTurns(t *
 				for _, tool := range request.Tools {
 					hasWriter = hasWriter || tool.Function.Name == "update_project_description"
 				}
+				for _, name := range []string{"read_panel_state", "open_task_panel", "publish_panel_update", "run_panel_source"} {
+					offered := false
+					for _, tool := range request.Tools {
+						offered = offered || tool.Function.Name == name
+					}
+					mentioned := len(request.Messages) > 0 && strings.Contains(request.Messages[0].Content, name)
+					want := name == "read_panel_state" || !tc.plan
+					if offered != want || mentioned != want {
+						t.Errorf("%s: allowed=%t offered=%t prompted=%t", name, want, offered, mentioned)
+					}
+				}
 				if hasWriter != tc.writer {
 					t.Errorf("manager HTTP request offered project description editor=%t, want %t", hasWriter, tc.writer)
 				}

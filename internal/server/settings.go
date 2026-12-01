@@ -34,17 +34,19 @@ type metaView struct {
 	// AccountModels is the signed-in server account's model access. It lets
 	// the UI send a new user to sign-in first, and explain why server models
 	// are missing when they are.
-	AccountModels   remote.AccountModelsState `json:"account_models"`
-	ReasoningLevels []string                  `json:"reasoning_levels"`
-	DataDir         string                    `json:"data_dir"`
-	Capabilities    map[string]bool           `json:"capabilities"`
-	Swarm           config.SwarmConfig        `json:"swarm"`
-	Locale          string                    `json:"locale"`
-	ProductMode     string                    `json:"product_mode"`
-	UI              config.UIConfig           `json:"ui"`
-	Clients         []PresenceClient          `json:"clients"`
-	DataGeneration  int64                     `json:"data_generation"`
-	Speech          speech.SnapshotView       `json:"speech"`
+	AccountModels    remote.AccountModelsState      `json:"account_models"`
+	ReasoningLevels  []string                       `json:"reasoning_levels"`
+	DataDir          string                         `json:"data_dir"`
+	Capabilities     map[string]bool                `json:"capabilities"`
+	Swarm            config.SwarmConfig             `json:"swarm"`
+	Locale           string                         `json:"locale"`
+	ProductMode      string                         `json:"product_mode"`
+	UI               config.UIConfig                `json:"ui"`
+	Clients          []PresenceClient               `json:"clients"`
+	DataGeneration   int64                          `json:"data_generation"`
+	Speech           speech.SnapshotView            `json:"speech"`
+	SpeechBySource   map[string]speech.SnapshotView `json:"speech_by_source,omitempty"`
+	ProjectsRevision string                         `json:"projects_revision"`
 }
 
 func (s *Server) getMeta(c *gin.Context) {
@@ -58,6 +60,7 @@ func (s *Server) getMeta(c *gin.Context) {
 	pool := s.engine.Providers()
 	account := s.remote.AccountModels()
 	clients := s.Clients()
+	voice := s.speechService()
 	if clients == nil {
 		clients = []PresenceClient{}
 	}
@@ -83,13 +86,15 @@ func (s *Server) getMeta(c *gin.Context) {
 			"memory":          cfg.Memory.Enabled,
 			"restart_handoff": true,
 		},
-		Swarm:          cfg.Swarm,
-		Locale:         cfg.UI.Locale,
-		ProductMode:    cfg.Product.Resolved(),
-		UI:             cfg.UI,
-		Clients:        clients,
-		DataGeneration: generation,
-		Speech:         s.speechService().Snapshot(),
+		Swarm:            cfg.Swarm,
+		Locale:           cfg.UI.Locale,
+		ProductMode:      cfg.Product.Resolved(),
+		UI:               cfg.UI,
+		Clients:          clients,
+		DataGeneration:   generation,
+		Speech:           voice.Snapshot(),
+		SpeechBySource:   voice.AccountSnapshots(),
+		ProjectsRevision: s.engine.ProjectsRevision(),
 	})
 }
 
@@ -214,7 +219,6 @@ type putSwarmSettings struct {
 	AutoTitle            *bool `json:"auto_title"`
 	ComposerPredictions  *bool `json:"composer_predictions"`
 	Graph                *bool `json:"graph"`
-	GraphAutoRecord      *bool `json:"graph_auto_record"`
 	SelectionTranslation *bool `json:"selection_translation"`
 	// Omitted or null preserves the stored choice for older clients.
 	IncrementalExecution *bool `json:"incremental_execution"`
@@ -321,10 +325,6 @@ func (s *Server) putSettings(c *gin.Context) {
 			next.Swarm.AutoTitle = cfg.Swarm.AutoTitle
 			if req.Swarm.AutoTitle != nil {
 				next.Swarm.AutoTitle = *req.Swarm.AutoTitle
-			}
-			next.Swarm.GraphAutoRecord = cfg.Swarm.GraphAutoRecord
-			if req.Swarm.GraphAutoRecord != nil {
-				next.Swarm.GraphAutoRecord = *req.Swarm.GraphAutoRecord
 			}
 			next.Swarm.SelectionTranslation = cfg.Swarm.SelectionTranslation
 			if req.Swarm.SelectionTranslation != nil {

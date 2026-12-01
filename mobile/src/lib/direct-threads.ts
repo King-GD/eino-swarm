@@ -1,5 +1,6 @@
 import { mintID } from "./direct-provider"
 import type { CloudToolEvent } from "./cloud-web-tools"
+import { gatewayToolFailure, maxGatewayAgentText, maxGatewayToolCalls, maxGatewayToolKeyLength, type GatewayAgentPart, type GatewayAgentText } from "./gateway-tool-events"
 import { removeDirectImage, type DirectImageRef } from "./direct-images"
 import { generatedImageFilename, isGeneratedImageMIME, validGeneratedImageSize } from "./gateway-image"
 
@@ -139,7 +140,7 @@ function asMessage(value: unknown): DirectMessage | null {
     text: typeof row.text === "string" ? row.text : "",
     reasoning: typeof row.reasoning === "string" ? row.reasoning : undefined,
     error: typeof row.error === "string" ? row.error : undefined,
-    tools: Array.isArray(row.tools) ? row.tools.slice(0, 16).flatMap((tool) => {
+    tools: Array.isArray(row.tools) ? row.tools.slice(0, maxGatewayToolCalls).flatMap((tool) => {
       const parsed = asToolEvent(tool)
       return parsed ? [parsed] : []
     }) : undefined,
@@ -184,10 +185,11 @@ function asImageState(value: unknown): DirectImageState | undefined {
 function asToolEvent(value: unknown): CloudToolEvent | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null
   const tool = value as Partial<CloudToolEvent>
-  if (typeof tool.id !== "string" || tool.id.length > 512 ||
-      typeof tool.name !== "string" || !["web_search", "web_fetch"].includes(tool.name) ||
+  const gatewayActivity = tool.gatewayActivity === true
+  if (typeof tool.id !== "string" || tool.id.length > (gatewayActivity ? maxGatewayToolKeyLength : 512) ||
+      typeof tool.name !== "string" || (gatewayActivity ? tool.name.length === 0 || tool.name.length > 256 : !["web_search", "web_fetch"].includes(tool.name)) ||
       !["running", "completed", "failed", "cancelled"].includes(tool.status ?? "") ||
-      typeof tool.args !== "string" || tool.args.length > 4096 ||
+      typeof tool.args !== "string" || tool.args.length > (gatewayActivity ? 8192 : 4096) ||
       typeof tool.text !== "string" || tool.text.length > 4096) return null
   return {
     id: tool.id,
@@ -196,8 +198,33 @@ function asToolEvent(value: unknown): CloudToolEvent | null {
     name: tool.name,
     status: tool.status === "running" ? "cancelled" : tool.status as CloudToolEvent["status"],
     args: tool.args, text: tool.text, truncated: tool.truncated === true,
-    errorCode: tool.status === "failed" && typeof tool.errorCode === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(tool.errorCode) ? tool.errorCode : undefined,
+    ...(gatewayActivity ? {
+      gatewayActivity: true,
+      parentId: typeof tool.parentId === "string" && tool.parentId.length <= maxGatewayToolKeyLength ? tool.parentId : undefined,
+      activityOrder: validActivityOrder(tool.activityOrder) ? tool.activityOrder : undefined,
+      gatewayAgent: storedGatewayAgent(tool.gatewayAgent),
+      ...gatewayToolFailure(tool.status, tool.errorCode, tool.errorMessage),
+    } : {
+      errorCode: tool.status === "failed" && typeof tool.errorCode === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(tool.errorCode) ? tool.errorCode : undefined,
+    }),
   }
+}
+
+function validActivityOrder(order: unknown): order is number {
+  return typeof order === "number" && Number.isSafeInteger(order) && order > 0
+}
+
+function storedGatewayAgent(value: GatewayAgentText | undefined): GatewayAgentText | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return
+  const parts: GatewayAgentPart[] = []
+  let size = 0
+  for (const part of Array.isArray(value.parts) ? value.parts.slice(0, 256) : []) {
+    if (!part || (part.kind !== "reasoning" && part.kind !== "answer") ||
+        typeof part.text !== "string" || !validActivityOrder(part.order) || size + part.text.length > maxGatewayAgentText) continue
+    parts.push({ kind: part.kind, text: part.text, order: part.order })
+    size += part.text.length
+  }
+  return { parts }
 }
 
 function asAttachment(value: unknown): StoredAttachment | null {

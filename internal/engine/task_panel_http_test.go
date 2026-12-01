@@ -86,7 +86,7 @@ func TestTaskPanelPlanningAndDisabledSurfaces(t *testing.T) {
 	if err := e.cfg.Update(func(c *config.Config) error { off := false; c.TaskPanels.Enabled = &off; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	if e.taskPanelInstruction() != "" || e.taskPanelTools(turn, nil, false) != nil || e.toolOfferAllowed("open_task_panel") {
+	if e.taskPanelInstruction(false) != "" || e.taskPanelTools(turn, nil, false) != nil || e.toolOfferAllowed("open_task_panel") {
 		t.Fatal("disabled panel tools still offered")
 	}
 }

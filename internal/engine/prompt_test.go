@@ -294,6 +294,12 @@ func TestOpenGoalPrefersProactiveDelegation(t *testing.T) {
 	if !strings.Contains(open, "A pending wake is the next turn") {
 		t.Fatal("an open goal must not imply every ended wait-turn auto-continues immediately")
 	}
+	terminal := TerminalManagerPrompt(&tools.Set{}, GoalPrompt("keep going", false))
+	for _, unavailable := range []string{"schedule_wake", "A pending wake", "without a wake"} {
+		if strings.Contains(terminal, unavailable) {
+			t.Fatalf("terminal goal advertises scheduler capability %q", unavailable)
+		}
+	}
 	done := goalSection("keep going", true, false, "")
 	if strings.Contains(done, "Prefer sub-agents") {
 		t.Fatal("a completed goal must not keep instructing pursuit by swarm")
@@ -313,16 +319,15 @@ func TestManagerPromptOmitsToolsWhenNoneAreRegistered(t *testing.T) {
 	}
 }
 
-func TestManagerPromptSaysWorkersShareWorkspaceTools(t *testing.T) {
-	prompt := ManagerPrompt(&tools.Set{WorkspaceDir: "/tmp/ws", Names: []string{"exec"}}, "")
-	if !strings.Contains(prompt, "Your sub-agents have the same workspace tools") {
-		t.Fatalf("missing worker tool surface:\n%s", prompt)
+func TestManagerPromptUsesTheOfferedTools(t *testing.T) {
+	prompt := ManagerPrompt(&tools.Set{WorkspaceDir: "/tmp/ws", Names: []string{"exec", "fixture_tool"}}, "")
+	for _, need := range []string{"Use only tools offered on this request", "When exec is offered", "search file contents with exec"} {
+		if !strings.Contains(prompt, need) {
+			t.Fatalf("missing workspace or tool guidance %q", need)
+		}
 	}
-	if !strings.Contains(prompt, "List directories, find files, and search file contents with exec.") {
-		t.Fatal("directory listing and content search must go through exec")
-	}
-	if strings.Contains(prompt, "the same set") {
-		t.Fatal("the old wording implied workers had write tools")
+	if strings.Contains(prompt, "fixture_tool") {
+		t.Fatal("the system prompt must not repeat a tool list that can change")
 	}
 }
 
@@ -849,10 +854,8 @@ func TestManagerPromptIsGenericAndGrounded(t *testing.T) {
 	if !strings.Contains(prompt, e.WorkspaceDir(th.ID)) {
 		t.Fatal("the prompt does not tell the agent where its workspace is")
 	}
-	for _, name := range set.Names {
-		if !strings.Contains(prompt, name) {
-			t.Fatalf("the prompt does not mention the %q tool the agent actually has", name)
-		}
+	if !strings.Contains(prompt, "Use only tools offered on this request") {
+		t.Fatal("the request's actual tool list must govern the manager")
 	}
 	surface := managerSurface(t, 0)
 	for _, tool := range []string{"spawn_agent", "send_message", "wait_agents", "close_agent", "resume_agent"} {

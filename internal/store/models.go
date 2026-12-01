@@ -199,7 +199,8 @@ type Turn struct {
 	// as ordinary turns. Nothing sets it any more.
 	NuwaEnabled bool `json:"-"`
 	// GraphTools and GraphReadOnly freeze whether this turn had the graph
-	// tools, and whether planning limited them to reading, for later recovery.
+	// tools and whether the manager can write, for later recovery. A saved
+	// read-only turn keeps its original tool surface.
 	// The columns keep the names they had when the same flags froze the work
 	// tools, so an interrupted turn recovers with the graph tools.
 	GraphTools    bool `gorm:"column:work_ledger;not null;default:false" json:"graph_tools"`
@@ -207,8 +208,10 @@ type Turn struct {
 	// GraphReplay walks completed rounds into the graph. Recovery runs that
 	// walk again instead of treating the caption as a new investigation.
 	GraphReplay bool `gorm:"not null;default:false" json:"graph_replay,omitempty"`
-	// GraphClear drops the working graph before that walk. Recovery clears
-	// again, then walks, so a partial picture is not left in place.
+	// Empty on historical replay turns, which retain their original model path.
+	GraphReplayMode string `gorm:"size:16;not null;default:''" json:"graph_replay_mode,omitempty"`
+	// GraphClear drops the working graph before the walk. Local replay records
+	// the clear once so recovery retains the batches already applied.
 	GraphClear bool `gorm:"not null;default:false" json:"graph_clear,omitempty"`
 	// ImageCommand belongs to an explicit /image turn and never resumes as a chat-model turn.
 	ImageCommand bool `gorm:"not null;default:false" json:"image_command,omitempty"`

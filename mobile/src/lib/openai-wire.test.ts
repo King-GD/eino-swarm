@@ -254,4 +254,10 @@ describe("openai wire", () => {
     expect(redact("bearer secret-value refused", "secret-value")).toBe("bearer ••• refused")
     expect(redact("bearer secret-value refused", "")).toBe("bearer secret-value refused")
   })
+
+  it("rejects a named incomplete event and a failed Responses snapshot", () => {
+    const body = { response: { status: "incomplete", incomplete_details: { reason: "unspecified" } } }
+    expect(() => pieceFromData(JSON.stringify(body), false, "response.incomplete")).toThrow("responses_incomplete")
+    expect(() => replyFromJSON({ object: "response", status: "failed", output: [] })).toThrow("responses_failed")
+  })
 })

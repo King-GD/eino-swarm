@@ -9,7 +9,7 @@ import type { RemoteLink } from "./link"
 import type { SavedLink } from "./store"
 
 const pc: SavedLink = { fingerprint: "pc", hubURL: "https://gateway.test", hostPub: "host", ticket: "ticket", sessionID: "session" }
-function signIn() {
+function signIn(withNative = false) {
   saveGatewaySession({ origin: "https://gateway.test", token: "agm_"+"a".repeat(64), user: { id: "owner", username: "owner", approval_status: "approved" }, device: { id: "phone", expires_at: "2099-01-01T00:00:00Z" } })
   const role = (endpoint: string) => ({ supported:true, available:true, configurable:true, endpoints:[endpoint] })
   const session = loadGatewaySession()!
@@ -30,6 +30,19 @@ function signIn() {
       },
     },
   }
+  if (withNative) {
+    bootstrap.gateway_models = {
+      ...bootstrap.models,
+      source_id: "gateway:native",
+      api_base_url: session.origin + "/client/models/v1/gateway",
+      catalog_url: session.origin + "/client/models/v1/gateway/models",
+      defaults: { speech: "direct-voice" },
+    }
+    bootstrap.capabilities!.sources.gateway = {
+      authorized: true, available: true, configurable: true,
+      capabilities: { speech: role("audio_speech") },
+    }
+  }
   publishGatewayCapabilities(session, bootstrap)
 }
 function unconfigured(): SpeechSnapshot {
@@ -37,6 +50,33 @@ function unconfigured(): SpeechSnapshot {
   return { execution:"pc_local", input:{...settings.input, ready:false, label:""}, output:{...settings.output, ready:false, label:""}, limits:settings.limits }
 }
 afterEach(() => { act(() => { clearGatewaySession(); setPhoneSpeechSource(undefined,null) }); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers() })
+
+it("uses the paired conversation's exact source for speech and never fills a missing role from the other source", async () => {
+  signIn(true)
+  setPhoneSpeechSource(pc, null)
+  const view = renderHook(({ sourceId }) => usePhoneSpeech(sourceId), { initialProps: { sourceId: "gateway:preset" } })
+  const calls: { url: string; model: string }[] = []
+  vi.stubGlobal("fetch", vi.fn<typeof fetch>(async (url, init) => {
+    const path = String(url)
+    calls.push({ url: path, model: JSON.parse(String(init?.body)).model })
+    if (path.endsWith("/gateway/audio/speech")) {
+      return new Response(new Uint8Array([1, 2]), { headers: { "Content-Type": "audio/pcm;rate=24000;channels=1" } })
+    }
+    return Response.json({ error: { code: "insufficient_balance" } }, { status: 402 })
+  }))
+  const signal = new AbortController().signal
+  expect(view.result.current).toMatchObject({ inputReady: true, outputReady: true })
+  await expect(synthesizePhoneSpeech("Reply", signal, "gateway:preset")).rejects.toMatchObject({ httpStatus: 402 })
+  view.rerender({ sourceId: "gateway:native" })
+  expect(view.result.current).toMatchObject({ inputReady: false, outputReady: true })
+  await expect(transcribePhoneSpeech(new Blob(["recording"], { type: "audio/wav" }), signal, "gateway:native")).rejects.toMatchObject({ code: "unavailable" })
+  const audio = await synthesizePhoneSpeech("Reply", signal, "gateway:native")
+  if (!(audio instanceof Blob)) audio.cancel()
+  expect(calls).toEqual([
+    { url: "https://gateway.test/v1/audio/speech", model: "spoken-model" },
+    { url: "https://gateway.test/client/models/v1/gateway/audio/speech", model: "direct-voice" },
+  ])
+})
 
 it("exposes complete Gateway recognition and playback when the PC has no voice configuration", async () => {
   signIn()

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 
 import { streamCompletion } from "@/lib/openai-client"
@@ -40,6 +40,36 @@ function harness(complete: typeof streamCompletion = async (input) => {
 }
 
 describe("DirectChatScreen", () => {
+  it("shows approved gateway activity and parameters before the answer arrives", async () => {
+    setLocale("en")
+    let finish!: () => void
+    const paused = new Promise<void>((resolve) => { finish = resolve })
+    harness(async (input) => {
+      input.onTool?.({ id: "lookup", name: "Organization lookup", status: "running", gatewayActivity: true, args: '{"organization":"Sample Industries"}', text: "Look up Sample Industries" })
+      input.onTool?.({ id: "lookup-fallback", name: "Secondary lookup", status: "running", gatewayActivity: true, args: '{"limit":20,"company":"Sample Industries","region":"Sample Region"}', text: "" })
+      input.onTool?.({ id: "review", name: "Account review", status: "running", gatewayActivity: true, args: "", text: "Analyzing request" })
+      await paused
+      input.onTool?.({ id: "review", name: "Account review", status: "completed", gatewayActivity: true, args: "", text: "" })
+      input.onDelta({ text: "Done", reasoning: "" })
+    })
+    try {
+      fireEvent.change(screen.getByLabelText("Message"), { target: { value: "Use the tools" } })
+      fireEvent.click(screen.getByRole("button", { name: "Send" }))
+      expect(await screen.findByText("Organization lookup · In progress")).toBeVisible()
+      expect(screen.getByText("Look up Sample Industries")).toBeVisible()
+      expect(screen.queryByText('{"organization":"Sample Industries"}')).toBeNull()
+      expect(screen.getByText("Secondary lookup · In progress")).toBeVisible()
+      expect(screen.getByText("company: Sample Industries · region: Sample Region")).toBeVisible()
+      expect(screen.queryByText(/limit.*20/)).toBeNull()
+      expect(screen.getByText("Account review · In progress")).toBeVisible()
+      expect(screen.getByText("Analyzing request")).toBeVisible()
+    } finally {
+      await act(async () => { finish() })
+    }
+    expect(await screen.findByText("Done")).toBeVisible()
+    expect(screen.getByText(/Account review.*Completed/)).toBeVisible()
+  })
+
   it("moves a new chat onto a remaining endpoint when the selected one is removed", () => {
     setLocale("en")
     const keep: DirectProvider = {
@@ -326,7 +356,7 @@ describe("DirectChatScreen", () => {
         const stream = new ReadableStream({
           async start(controller) {
             controller.enqueue(
-              encoder.encode('data: {"choices":[{"delta":{"reasoning_content":"because"}}]}\n\n'),
+              encoder.encode('data: {"choices":[{"delta":{"reasoning_content":"Earlier detail.\\nbecause"}}]}\n\n'),
             )
             await gate
             controller.enqueue(
@@ -343,15 +373,18 @@ describe("DirectChatScreen", () => {
       fireEvent.change(screen.getByLabelText(t("thread.message")), { target: { value: "ping" } })
       fireEvent.click(screen.getByRole("button", { name: t("thread.send") }))
       await waitFor(() => expect(screen.getByTestId("phone-thought-toggle")).toHaveAttribute("aria-expanded", "false"))
+      expect(screen.getByTestId("marquee")).toHaveTextContent("because")
+      expect(screen.getByTestId("marquee")).not.toHaveTextContent("Earlier detail.")
       expect(screen.queryByText("pong")).not.toBeInTheDocument()
       expect(screen.queryByTestId("phone-thought")).not.toBeInTheDocument()
       release()
       await waitFor(() => expect(screen.getByText("pong")).toBeInTheDocument())
       expect(screen.queryByTestId("work-fold")).not.toBeInTheDocument()
+      expect(screen.queryByTestId("marquee")).not.toBeInTheDocument()
       expect(screen.queryByTestId("phone-thought")).not.toBeInTheDocument()
       expect(screen.getByTestId("phone-thought-toggle")).toHaveAttribute("aria-expanded", "false")
       fireEvent.click(screen.getByTestId("phone-thought-toggle"))
-      expect(screen.getByTestId("phone-thought")).toHaveTextContent("because")
+      expect(screen.getByTestId("phone-thought").textContent).toBe("Earlier detail.\nbecause")
     } finally {
       vi.unstubAllGlobals()
     }
@@ -366,5 +399,93 @@ describe("DirectChatScreen", () => {
     fireEvent.change(screen.getByLabelText(t("thread.message")), { target: { value: "ping" } })
     fireEvent.click(screen.getByRole("button", { name: t("thread.send") }))
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("nope"))
+  })
+
+  it("retries the latest saved failure with its original input and only the preceding history", async () => {
+    setLocale("en")
+    saveThreads([{
+      id: "c-failed", title: "Saved failures", providerId: provider.id, model: provider.model, reasoning: "", updatedAt: 1,
+      messages: [
+        { id: "user-1", role: "user", text: "Earlier question" },
+        { id: "failed-1", role: "assistant", text: "", error: "Earlier failure" },
+        { id: "user-2", role: "user", text: "Try again question" },
+        { id: "failed-2", role: "assistant", text: "Incomplete output", error: "Latest failure" },
+      ],
+    }])
+    const complete = vi.fn<typeof streamCompletion>(async (input) => input.onDelta({ text: "Recovered", reasoning: "" }))
+    harness(complete)
+    fireEvent.click(screen.getByRole("button", { name: t("home.open", { title: "Saved failures" }) }))
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+    await screen.findByText("Recovered")
+    expect(complete).toHaveBeenCalledTimes(1)
+    expect(complete.mock.calls[0][0].turns).toEqual([
+      { role: "user", parts: [{ kind: "text", text: "Earlier question" }] },
+      { role: "user", parts: [{ kind: "text", text: "Try again question" }] },
+    ])
+    expect(screen.getByText("Earlier failure")).toBeVisible()
+    expect(screen.queryByText("Incomplete output")).not.toBeInTheDocument()
+    expect(loadThreads()[0].messages.filter((item) => item.role === "user").map((item) => item.id)).toEqual(["user-1", "user-2"])
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument()
+  })
+
+  it("preserves image bytes when editing a direct message still in the session", async () => {
+    setLocale("en")
+    const complete = vi.fn<typeof streamCompletion>(async (input) => {
+      input.onDelta({ text: "Received image", reasoning: "" })
+    })
+    harness(complete)
+    const png = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAIAAAA2iEnWAAAAEklEQVR4nGP4bySgcOYDAwoFAF/KCVhRsx0PAAAAAElFTkSuQmCC"
+    const image = new File([Uint8Array.from(atob(png), (char) => char.charCodeAt(0))], "shot.png", { type: "image/png" })
+    fireEvent.change(screen.getByTestId("file-input"), { target: { files: [image] } })
+    fireEvent.click(screen.getByRole("button", { name: "Send" }))
+    await screen.findByText("Received image")
+    fireEvent.click(screen.getByRole("button", { name: "Edit message" }))
+    expect(within(screen.getByRole("form", { name: "Edit message" })).getByText("shot.png")).toBeVisible()
+    fireEvent.change(screen.getByRole("textbox", { name: "Edit message" }), { target: { value: "Add a caption" } })
+    fireEvent.click(screen.getByRole("button", { name: "Resend" }))
+    await waitFor(() => expect(complete).toHaveBeenCalledTimes(2))
+    expect(complete.mock.calls[1][0].turns).toEqual([{
+      role: "user", parts: [
+        { kind: "text", text: "Add a caption" },
+        { kind: "image", mediaType: "image/png", dataUrl: "data:image/png;base64," + png },
+      ],
+    }])
+    expect(loadThreads()[0].messages.map((item) => item.role)).toEqual(["user", "assistant"])
+  })
+
+  it("keeps retry and resend from silently dropping a saved message's attachments", () => {
+    setLocale("en")
+    saveThreads([{
+      id: "c-attachment", title: "Saved attachment", providerId: provider.id, model: provider.model, reasoning: "", updatedAt: 1,
+      messages: [
+        { id: "original", role: "user", text: "Read this", attachments: [{ name: "attachment.pdf", kind: "file" }] },
+        { id: "failure", role: "assistant", text: "", error: "Network failure" },
+      ],
+    }])
+    const complete = vi.fn()
+    harness(complete)
+    fireEvent.click(screen.getByRole("button", { name: t("home.open", { title: "Saved attachment" }) }))
+    expect(screen.getByRole("button", { name: "Retry" })).toBeDisabled()
+    expect(screen.getByText(t("chat.repeatAttachmentsMissing"))).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "Edit message" }))
+    expect(screen.getByRole("button", { name: "Resend" })).toBeDisabled()
+    expect(complete).not.toHaveBeenCalled()
+  })
+
+  it("renders a model safety refusal without offering to repeat it", async () => {
+    setLocale("en")
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({
+      error: { code: "prompt_attack_blocked", message: "Private guard detail" },
+    }, { status: 403 })))
+    try {
+      harness(streamCompletion)
+      fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "Original request" } })
+      fireEvent.click(screen.getByRole("button", { name: "Send" }))
+      expect(await screen.findByRole("alert")).toHaveTextContent(t("generation.requestBlocked"))
+      expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Edit message" })).toBeEnabled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

@@ -77,7 +77,8 @@ import { followupActions } from "./app-followup"
 import { scheduleActions, type ScheduleSlice } from "./app-schedule"
 import { steerInjectActions } from "./app-steer"
 import { dropQueued, withRunningClock } from "./app-stream"
-import { loadOpenedThread } from "./app-open"
+import { loadOpenedThread, type OpenThreadStream } from "./app-open"
+import { turnControlActions } from "./app-turn-controls"
 import { applyThreadListing } from "./app-thread-list"
 import {
   bumpFollowups,
@@ -105,6 +106,7 @@ export interface AppState extends ScheduleSlice {
   creatingThread: boolean
   transcript: TranscriptState
   status: ThreadStatus
+  pendingStop?: { turnId?: string }
   turns: Turn[]
   followups: Followup[]
   files: FileEntry[]
@@ -163,7 +165,7 @@ export interface AppState extends ScheduleSlice {
   reorderThreads: (ids: string[]) => Promise<void>
   send: (text: string, images?: SendImage[], opts?: DeliveryOptions & { steer?: boolean; command?: "goal" | "plan"; files?: string[]; fromEventSeq?: number; threadId?: string; historyReport?: boolean }) => Promise<boolean>
   /** Starts a turn that records what this conversation has already established. */
-  extractGraph: (threadId: string, clear?: boolean, ownerId?: string) => Promise<boolean>
+  extractGraph: (threadId: string, clear?: boolean, ownerId?: string, semantic?: boolean) => Promise<boolean>
   continueFailed: (turnId: string) => Promise<boolean>
   setGoal: (text: string, threadId?: string) => Promise<boolean>
   setPlan: (text: string, threadId?: string) => Promise<boolean>
@@ -200,7 +202,7 @@ export interface AppState extends ScheduleSlice {
   setError: (message?: string) => void
 }
 
-let unsubscribe: (() => void) | undefined
+let threadStream: OpenThreadStream | undefined
 let openGeneration = 0
 
 /** Set while a conversation is being created. Someone who clicks "New
@@ -303,7 +305,7 @@ export const useApp = create<AppState>((set, get) => ({
         api.meta().catch(() => undefined),
       ])
       if (meta && dataGenerationChanged(previousGeneration, meta.data_generation)) {
-        await useProjects.getState().refresh()
+        await useProjects.getState().refresh({ revision: meta.projects_revision })
         set((s) => {
           const still = s.activeId != null && incoming.some((row) => row.id === s.activeId)
           return {
@@ -322,6 +324,9 @@ export const useApp = create<AppState>((set, get) => ({
         threads: applyThreadListing(s.threads, incoming, s.activeId, s.status, baseline),
         ...(meta ? { meta } : {}),
       }))
+      if (meta?.projects_revision) {
+        await useProjects.getState().refresh({ revision: meta.projects_revision, silent: true })
+      }
     } catch {
       // A background tick is not a user action.
     }
@@ -413,8 +418,8 @@ export const useApp = create<AppState>((set, get) => ({
     if (get().activeId === id) return
     const generation = ++openGeneration
     dropQueued()
-    unsubscribe?.()
-    unsubscribe = undefined
+    threadStream?.close()
+    threadStream = undefined
     resetThreadHistory()
     resetWorkspaceFileLoads()
     set((s) => ({
@@ -430,6 +435,7 @@ export const useApp = create<AppState>((set, get) => ({
       selectedAgent: undefined,
       agentLogLoading: undefined,
       status: { running: false },
+      pendingStop: undefined,
       usage: undefined,
       // The header clock dies with `status`. Keep the row's progress mark
       // so switching away from a live turn does not make the folder look idle.
@@ -447,7 +453,7 @@ export const useApp = create<AppState>((set, get) => ({
     await loadOpenedThread(
       id, get, set,
       () => get().activeId === id && generation === openGeneration,
-      (stop) => { unsubscribe = stop }, message, guess, opts?.keepList,
+      (stream) => { threadStream = stream }, message, guess, opts?.keepList,
     )
   },
 
@@ -530,9 +536,9 @@ export const useApp = create<AppState>((set, get) => ({
       const remaining = get().threads.filter((t) => t.id !== id)
       set({ threads: remaining })
       if (get().activeId === id) {
-        unsubscribe?.()
-        unsubscribe = undefined
-        set({ activeId: undefined, transcript: emptyTranscript(), loaded: false, followups: [] })
+        threadStream?.close()
+        threadStream = undefined
+        set({ activeId: undefined, transcript: emptyTranscript(), loaded: false, followups: [], pendingStop: undefined })
         if (remaining.length > 0) await get().openThread(remaining[0].id)
       }
     } catch (e) {
@@ -694,17 +700,19 @@ export const useApp = create<AppState>((set, get) => ({
     }
   },
 
-  extractGraph: async (threadId, clear = false, ownerId) => {
+  extractGraph: async (threadId, clear = false, ownerId, semantic = false) => {
     if (!threadId || get().meta?.startup === "restoring") return false
     try {
       set({ error: undefined })
-      const turn = await graphAPI.extract(threadId, clear, ownerId)
+      const turn = await graphAPI.extract(threadId, clear, ownerId, semantic)
       set((s) => {
-        if (s.activeId !== threadId) return { error: undefined }
+        if (s.activeId !== threadId || (!s.status.running &&
+          (s.status.turn_id === turn.id || s.transcript.turns.some((t) => t.id === turn.id && t.status !== "running")))) return {}
         return {
           error: undefined,
           status: withRunningClock(s.status, { turn_id: turn.id }),
           threads: setThreadRunning(s.threads, threadId, true),
+          turns: s.turns.some((item) => item.id === turn.id) ? s.turns : [...s.turns, turn],
         }
       })
       void get().refreshThreads()
@@ -833,30 +841,7 @@ export const useApp = create<AppState>((set, get) => ({
 
   ...followupActions(set, get, message),
 
-  interrupt: async () => {
-    const id = get().activeId
-    if (!id) return
-    try {
-      await api.interrupt(id)
-    } catch (e) {
-      // Interrupting something that already finished is not worth an alert.
-      if (!(e instanceof ApiError && e.code === "idle")) {
-        set({ error: message(e) })
-      }
-    }
-  },
-
-  extendTurn: async (proceed) => {
-    const id = get().activeId
-    if (!id) return
-    try {
-      await api.continueTurn(id, proceed)
-    } catch (e) {
-      if (!(e instanceof ApiError && e.code === "idle")) {
-        set({ error: message(e) })
-      }
-    }
-  },
+  ...turnControlActions(set, get, () => openGeneration, () => threadStream?.reconnect(), message),
 
   upload: async (files, threadId) => {
     const target = threadId ?? (creating ? undefined : get().activeId)

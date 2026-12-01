@@ -22,6 +22,7 @@ type RoleCapability struct {
 	Endpoints                 []string `json:"endpoints"`
 	ResponsesModes            []string `json:"responses_modes,omitempty"`
 	ResponsesDeveloperHistory int      `json:"responses_developer_history,omitempty"`
+	ToolEventsVersion         string   `json:"tool_events_version,omitempty"`
 	Reason                    string   `json:"reason,omitempty"`
 }
 
@@ -155,6 +156,13 @@ func (p *Pool) guardCapability(inner model.BaseChatModel, id, role string) model
 	roleSource := guarded.roleSource
 	if roleSource == nil {
 		roleSource = func() *AccountSource { return p.accountForExecution(id) }
+	}
+	if role == "conversation" && guarded.apiMode == config.APIModeResponses {
+		guarded.gatewayToolEvents = func() bool {
+			source := roleSource()
+			return source != nil && source.negotiated && source.capabilities.Allows(role) &&
+				source.capabilities.Capabilities[role].ToolEventsVersion == "2"
+		}
 	}
 	guarded.onResult = p.capabilityResult
 	guarded.policyUse = func() (func(), error) {

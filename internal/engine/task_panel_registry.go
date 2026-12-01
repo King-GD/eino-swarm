@@ -16,7 +16,7 @@ func (e *Engine) wireTaskPanelRegistry(reg *swarm.Registry, set *tools.Set, turn
 		readOnly = thread.PlanMode
 	}
 	reg.SubAgentTools = append(reg.SubAgentTools, e.taskPanelTools(turn, set, readOnly)...)
-	reg.WorkerPreamble = JoinPromptSections(reg.WorkerPreamble, e.taskPanelInstruction())
+	reg.WorkerPreamble = JoinPromptSections(reg.WorkerPreamble, e.taskPanelInstruction(readOnly))
 }
 
 func isTaskPanelTool(name string) bool {

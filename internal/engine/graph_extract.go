@@ -24,6 +24,11 @@ func GraphExtractText() string {
 	return `Replay this conversation into the working graph, one completed round at a time. Do not investigate again.`
 }
 
+const (
+	graphReplayLocal    = "local"
+	graphReplaySemantic = "semantic"
+)
+
 const graphReplayInstruction = `Record this one completed round onto the working graph.
 The user message is that round only, in order: what was asked, then the response that was already produced.
 Record each distinct thing this round established as its own subject, with the links between them and the to-dos this round actually settled. Use update_graph. A new subject has to be one end of a link in that same call. Only one subject, with nothing else in the graph, may be stored without a link. A count, a range, a phrase or one note does not stand in for the things themselves.
@@ -40,12 +45,40 @@ var (
 // in order. Each round is recorded from the response already stored. The work
 // itself is not run again. clear drops the working graph before the walk.
 func (e *Engine) ExtractGraph(threadID string, clear bool, expectedOwner string) (*store.Turn, error) {
+	return e.startGraphReplay(threadID, graphReplayLocal, clear, expectedOwner)
+}
+
+// EnrichGraph explicitly requests semantic addition to the current task graph.
+func (e *Engine) EnrichGraph(threadID string) (*store.Turn, error) {
+	return e.startGraphReplay(threadID, graphReplaySemantic, false, "")
+}
+
+func (e *Engine) startGraphReplay(threadID, mode string, clear bool, expectedOwner string) (*store.Turn, error) {
 	if !e.cfg.SwarmSnapshot().Graph {
 		return nil, ErrGraphDisabled
 	}
+	caption := GraphExtractText()
+	if mode == graphReplaySemantic {
+		caption = "Enrich the working graph with evidence from this conversation."
+	}
 	return e.StartTurnInput(threadID, UserInput{
-		Text: GraphExtractText(), ExtractGraph: true, ExtractClear: clear, extractOwner: expectedOwner,
+		Text: caption, ExtractGraph: true, ExtractClear: clear, extractOwner: expectedOwner, graphReplayMode: mode,
 	})
+}
+
+func (e *Engine) resumeGraphReplay(restoreCtx context.Context, turn *store.Turn, snapshot *restoreSnapshot) error {
+	rt := e.runtimeFor(turn.ThreadID)
+	ctx, cancel := context.WithCancel(context.Background())
+	idle := make(chan struct{})
+	reg, _, err := rt.claimRegistry(restoreCtx, turn, cancel, idle, func() (*swarm.Registry, error) {
+		return swarm.NewRegistry(), nil
+	}, nil)
+	if err != nil {
+		cancel()
+		return err
+	}
+	go rt.run(ctx, cancel, idle, turn, reg, nil, nil, nil, 0, nil, true, snapshot)
+	return nil
 }
 
 type graphReplayRound struct {
@@ -167,6 +200,12 @@ func clipReplay(text string) string {
 }
 
 func (rt *runtime) replayGraph(ctx context.Context, turn *store.Turn) (string, error) {
+	switch turn.GraphReplayMode {
+	case graphReplayLocal:
+		return rt.replayGraphLocally(ctx, turn)
+	case graphReplaySemantic:
+		return rt.enrichGraph(ctx, turn)
+	}
 	e := rt.engine
 	turns, err := e.store.ListTurns(turn.ThreadID)
 	if err != nil {
@@ -176,20 +215,8 @@ func (rt *runtime) replayGraph(ctx context.Context, turn *store.Turn) (string, e
 	if err != nil {
 		return "", err
 	}
-	if turn.GraphClear {
-		unlock, err := e.lockGraphWrite(ctx, turn.ID, turn.GraphReplay)
-		if err != nil {
-			return "", err
-		}
-		caller := store.GraphCaller{ThreadID: turn.ThreadID, TurnID: turn.ID}
-		err = e.store.ClearGraph(ctx, caller)
-		if err == nil {
-			e.clearGraphPreview(caller.ThreadID)
-		}
-		unlock()
-		if err != nil {
-			return "", err
-		}
+	if err := e.clearGraphForReplay(ctx, turn); err != nil {
+		return "", err
 	}
 	rounds := graphReplayRounds(turn.ID, turns, messages)
 	if len(rounds) == 0 {
@@ -216,6 +243,28 @@ func (rt *runtime) replayGraph(ctx context.Context, turn *store.Turn) (string, e
 		}
 	}
 	return "Replayed " + strconv.Itoa(len(rounds)) + " rounds.", nil
+}
+
+func (e *Engine) clearGraphForReplay(ctx context.Context, turn *store.Turn) error {
+	if !turn.GraphClear {
+		return nil
+	}
+	unlock, err := e.lockGraphWrite(ctx, turn.ID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	caller := store.GraphCaller{ThreadID: turn.ThreadID, TurnID: turn.ID}
+	if turn.GraphReplayMode == graphReplayLocal {
+		err = e.store.ClearGraphForReplay(ctx, caller)
+	} else {
+		err = e.store.ClearGraph(ctx, caller)
+	}
+	if err != nil {
+		return err
+	}
+	e.clearGraphPreview(caller.ThreadID)
+	return nil
 }
 
 func (e *Engine) replayGraphRound(ctx context.Context, turn *store.Turn, builder swarm.ModelBuilder, round graphReplayRound) error {

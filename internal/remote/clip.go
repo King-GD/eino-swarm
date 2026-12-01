@@ -57,7 +57,11 @@ func eventView(ev store.Event, cfg config.RemoteConfig) EventView {
 	case "usage", "session_memory":
 		text = truncate(oneLine(ev.Text), eventChars(cfg))
 	default:
-		text = truncate(ev.Text, eventChars(cfg))
+		// The Gateway already bounded these envelopes. Cutting inside the
+		// JSON would discard their text and sometimes the owning call ID.
+		if !engine.IsGatewayDelegationReceipt(ev) {
+			text = truncate(ev.Text, eventChars(cfg))
+		}
 	}
 	var image *store.ImageRef
 	var imageIDs []string

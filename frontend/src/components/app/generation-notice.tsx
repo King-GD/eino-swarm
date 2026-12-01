@@ -1,5 +1,6 @@
 import { Shield } from "lucide-react"
 
+import { localizeNotice } from "@/lib/i18n"
 import { MODEL_REQUEST_BLOCKED } from "@/lib/model-request-blocked"
 import { generationNotice } from "@/lib/transcript-generation"
 import type { Block } from "@/lib/transcript"
@@ -21,7 +22,7 @@ export function GenerationNotice({ block }: { block: Block }) {
   const generation = block.generation
   if (!generation) return null
   if (generation.reason === MODEL_REQUEST_BLOCKED) return <ModelRequestBlockedNotice />
-  const detail = generation.detail === "model response read timed out" ? t("notice.modelServiceReadTimeout") : generation.detail
+  const detail = localizeNotice(generation.detail, t.locale)
   return (
     <p data-testid="generation-notice" role="status" className="px-2 py-1 text-xs text-muted-foreground">
       {generationNotice(generation, t.locale)}

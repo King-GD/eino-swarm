@@ -215,6 +215,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   "composer.fullAccessHint":
     "代理可以读写这个会话工作区里的文件，并运行命令。",
   "composer.stop": "停止",
+  "composer.stopping": "正在停止…",
   "composer.send": "发送",
   "composer.sendHint": "发送 (Enter)",
   "composer.model": "模型",
@@ -413,6 +414,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   "files.invalidImage": "无法显示此图片，请下载后查看原文件。",
   "files.tooLarge": "文件超过 8 MiB 预览上限，请下载后查看内容。",
   "files.unsupported": "暂不支持预览此文件类型或编码，请下载后查看内容。",
+  "files.audioError": "无法播放此音频，可下载后用其他应用打开。",
   "files.previous": "上一个",
   "files.next": "下一个",
   "files.sheets": "工作表",
@@ -563,6 +565,10 @@ export const zh: { [K in keyof typeof en]: string } = {
   "notice.modelServiceTransport": "与模型服务的连接中断。",
   "notice.modelRetryReadTimeout": "接收模型响应超时，正在重试。",
   "notice.modelServiceReadTimeout": "接收模型响应超时。",
+  "notice.modelServiceIncompleteNoReason": "模型服务返回了未完成的响应，未说明原因。",
+  "notice.hostedToolTimeout": "网关托管工具未能在时限内完成。",
+  "notice.modelServiceContentFiltered": "模型服务因内容过滤停止了响应。",
+  "notice.modelServiceIncomplete": "模型服务返回了未完成的响应。",
   "notice.contextOverflowRetry": "上下文超过模型窗口。先压缩，再试一次。",
   "notice.contextOverflow":
     "上下文超限：输入加上请求的输出超过了模型窗口。自动压缩腾不出足够空间。请到设置 → Swarm 降低最大补全 token，或缩短请求后再试。",

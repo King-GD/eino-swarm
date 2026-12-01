@@ -15,7 +15,16 @@ func (s *Server) getSearch(c *gin.Context) {
 		return
 	}
 	limit, _ := strconv.Atoi(c.Query("limit"))
-	res, err := s.search.Search(c.Request.Context(), c.Query("q"), limit)
+	var sourceID string
+	if threadID := c.Query("thread_id"); threadID != "" {
+		thread, err := s.engine.Store().GetThread(threadID)
+		if err != nil {
+			s.fail(c, err)
+			return
+		}
+		sourceID = thread.ProviderID
+	}
+	res, err := s.search.SearchFromConversation(c.Request.Context(), c.Query("q"), limit, sourceID)
 	if err != nil {
 		s.fail(c, err)
 		return

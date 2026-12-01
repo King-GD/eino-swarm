@@ -48,6 +48,32 @@ async function openMemory(page: Page) {
   await page.getByRole("tab", { name: "Memory" }).click()
 }
 
+test("an open sidebar shows a shared project created with no conversations", async ({ page, request }) => {
+  const name = `Incoming project ${Date.now()}`
+  const initialList = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/projects" && response.ok())
+  await page.goto("/")
+  await initialList
+  await expect(projectRow(page, name)).toHaveCount(0)
+  let navigations = 0
+  page.on("framenavigated", (frame) => {
+    if (frame === page.mainFrame()) navigations++
+  })
+
+  const response = await request.post("/api/projects", { data: { name } })
+  expect(response.ok()).toBe(true)
+  const { project } = await response.json() as { project: { id: string } }
+  try {
+    await expect(projectRow(page, name)).toBeVisible()
+    const renamed = `${name} renamed`
+    expect((await request.patch(`/api/projects/${project.id}`, { data: { name: renamed } })).ok()).toBe(true)
+    await expect(projectRow(page, renamed)).toBeVisible()
+    await expect(projectRow(page, name)).toHaveCount(0)
+    expect(navigations).toBe(0)
+  } finally {
+    expect((await request.delete(`/api/projects/${project.id}`)).ok()).toBe(true)
+  }
+})
+
 test("project settings load the current instruction and leave concurrent edits intact", async ({ page, request }) => {
   const name = `Shared project ${Date.now()}`
   const created = await request.post("/api/projects", { data: { name, system_prompt: "Original access instructions" } })

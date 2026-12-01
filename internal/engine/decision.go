@@ -22,13 +22,13 @@ const decisionInputLimit = 8 << 10
 // Decide asks the fixed decisions role about the current conversation and
 // records the answer in that conversation. There is nothing for the user to configure.
 func (e *Engine) Decide(ctx context.Context, threadID string) (string, error) {
-	modelName, ok := e.roleModelForThread(threadID)
-	if !ok || modelName == "" {
-		return "", ErrDecisionUnavailable
-	}
 	th, err := e.store.GetThread(threadID)
 	if err != nil {
 		return "", err
+	}
+	ref, configured := e.pool.ConversationRoleSelection("decisions", th.ProviderID, th.ProviderID, "")
+	if !configured || ref.ProviderID == "" || ref.Model == "" {
+		return "", ErrDecisionUnavailable
 	}
 	input := decisionInput(e, threadID)
 	if input == "" {
@@ -36,21 +36,12 @@ func (e *Engine) Decide(ctx context.Context, threadID string) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
-	ref, _ := e.pool.RoleSelection("decisions", th.ProviderID, modelName)
 	text, err := e.pool.Decide(ctx, ref.ProviderID, ref.Model, input)
 	if err != nil {
 		return "", err
 	}
 	e.record(store.Event{ThreadID: threadID, Kind: KindDecision, Text: text})
 	return text, nil
-}
-
-func (e *Engine) roleModelForThread(threadID string) (string, bool) {
-	th, err := e.store.GetThread(threadID)
-	if err != nil {
-		return "", false
-	}
-	return e.roleModel(th.ProviderID, "decisions")
 }
 
 func decisionInput(e *Engine, threadID string) string {

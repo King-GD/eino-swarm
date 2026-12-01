@@ -3,9 +3,14 @@ import { notifyGatewayRefusal } from "./gateway-authority"
 import { normalizeGatewayOrigin, requireCurrentGatewaySession, type GatewaySession } from "./gateway-account"
 import { ModelCallError, type ApiStyle } from "./openai-wire"
 import { approvedWebSession, loadWebExecution, sameWebAuthority } from "./web-execution"
+import type { GatewayAgentText } from "./gateway-tool-events"
 
 export type CloudToolCall = { id: string; name: string; arguments: string }
-export type CloudToolEvent = { id: string; callId?: string; responseId?: string; name: string; status: "running" | "completed" | "failed" | "cancelled"; args: string; text: string; truncated?: boolean; errorCode?: string }
+export type CloudToolEvent = {
+  id: string; callId?: string; responseId?: string; parentId?: string; name: string;
+  status: "running" | "completed" | "failed" | "cancelled"; args: string; text: string;
+  truncated?: boolean; errorCode?: string; errorMessage?: string; gatewayActivity?: boolean; gatewayAgent?: GatewayAgentText; activityOrder?: number;
+}
 export type CloudWebToolScope = "public" | "gateway" | "unavailable"
 export type CloudWebTools = { session: GatewaySession; mode: "auto" | "cloud"; fetcher: typeof fetch; basePath: string }
 const maxArgumentsBytes = 64 << 10

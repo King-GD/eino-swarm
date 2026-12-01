@@ -209,6 +209,11 @@ func (s *Store) DeleteSearchChunksNotModel(model string) error {
 	return s.db.Where("model <> ?", model).Delete(&SearchChunk{}).Error
 }
 
+// DeleteOtherThreadSearchModels drops obsolete vectors after a source or model switch.
+func (s *Store) DeleteOtherThreadSearchModels(threadID, model string) error {
+	return s.db.Where("thread_id = ? AND model <> ?", threadID, model).Delete(&SearchChunk{}).Error
+}
+
 // SearchThreads ranks conversations by keyword. FTS5 handles substring-y
 // latin and long CJK; queries shorter than three runes fall back to LIKE so
 // a two-character CJK needle still hits. Archived rows stay out.

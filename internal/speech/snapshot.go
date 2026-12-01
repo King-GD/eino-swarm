@@ -64,12 +64,31 @@ type SnapshotView struct {
 
 // Service reads the live configuration and account at each operation boundary.
 type Service struct {
-	cfg  *config.Config
-	pool *provider.Pool
+	cfg                *config.Config
+	pool               *provider.Pool
+	conversationSource string
 }
 
 // New shares configuration and provider ownership without caching credentials.
 func New(cfg *config.Config, pool *provider.Pool) *Service { return &Service{cfg: cfg, pool: pool} }
+
+// ForConversation returns a service scoped to one resolved conversation source.
+// Personal conversations continue to use their configured speech settings.
+func (s *Service) ForConversation(sourceID string) *Service {
+	return &Service{cfg: s.cfg, pool: s.pool, conversationSource: sourceID}
+}
+
+// AccountSnapshots projects safe readiness for the account sources the PC can select.
+func (s *Service) AccountSnapshots() map[string]SnapshotView {
+	views := make(map[string]SnapshotView)
+	if s.pool == nil {
+		return views
+	}
+	for id := range s.pool.ModelPolicy().AccountSources {
+		views[id] = s.ForConversation(id).Snapshot()
+	}
+	return views
+}
 
 // Snapshot returns only client parameters and authoritative configured readiness.
 func (s *Service) Snapshot() SnapshotView {
@@ -169,6 +188,14 @@ func (s *Service) endpointTarget(cfg *config.Config, isInput bool) (selection, e
 	}
 	selected := selection{settings: cfg.Speech, product: cfg.Product.Resolved(), timeout: timeout, isInput: isInput}
 	var target config.Provider
+	if s.pool != nil && strings.HasPrefix(s.conversationSource, config.AccountSourcePrefix) {
+		resolved, err := s.pool.ConversationRoleProvider(role, s.conversationSource)
+		if err != nil {
+			return selected, failure("speech_role_unavailable", 403)
+		}
+		selected.target = resolved
+		return selected, nil
+	}
 	if s.pool != nil {
 		resolved, configured, err := s.pool.RoleProvider(role)
 		if configured {

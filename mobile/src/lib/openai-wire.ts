@@ -1,3 +1,5 @@
+import { MODEL_REQUEST_BLOCKED } from "../../../frontend/src/lib/model-request-blocked"
+
 /** OpenAI-compatible request and stream shapes for a phone that calls the
  *  endpoint itself. Two wires: chat/completions and responses. An empty
  *  thinking level is omitted — a non-reasoning endpoint rejects the field. */
@@ -23,6 +25,12 @@ export class ModelCallError extends Error {
   ) {
     super(message)
     this.name = "ModelCallError"
+  }
+}
+
+export class ResponsesTerminalError extends ModelCallError {
+  constructor(readonly status: "incomplete" | "failed", readonly detail: string) {
+    super(detail || `responses_${status}`, "http")
   }
 }
 
@@ -287,7 +295,7 @@ export function looksLikeSSE(raw: string): boolean {
 
 /** Delta events append. A terminal snapshot is ignored so the same sentence
  *  is not painted twice. `[DONE]` ends the stream. */
-export function pieceFromData(data: string, thinkingOff = false): StreamPiece | "done" | null {
+export function pieceFromData(data: string, thinkingOff = false, event = ""): StreamPiece | "done" | null {
   const trimmed = data.trim()
   if (!trimmed) return null
   if (trimmed === "[DONE]") return "done"
@@ -297,7 +305,7 @@ export function pieceFromData(data: string, thinkingOff = false): StreamPiece | 
   } catch {
     return null
   }
-  assertNoError(json)
+  assertNoError(json, event)
   if (thinkingOff) checkThinkingOffUsage(json)
   return deltaPiece(json)
 }
@@ -433,8 +441,18 @@ function summaryText(summary: unknown): string {
   return summary.map((item) => stringOf(asRecord(item)?.text)).join("")
 }
 
-function assertNoError(json: unknown) {
+function assertNoError(json: unknown, event = "") {
+  const root = asRecord(json)
+  const type = stringOf(root?.type) || event
+  let status = root?.status
+  if (type === "response.incomplete") status = "incomplete"
+  else if (type === "response.failed") status = "failed"
+  else if (root?.object !== "response" && !Array.isArray(root?.output)) status = undefined
+
   const message = errorMessage(json)
+  if (status === "incomplete" || status === "failed") {
+    throw new ResponsesTerminalError(status, clip(message || errorMessage(root?.response)))
+  }
   if (!message) return
   throw new ModelCallError(clip(message), "http")
 }
@@ -443,13 +461,14 @@ function errorMessage(json: unknown): string {
   const root = asRecord(json)
   if (!root) return ""
   const type = stringOf(root.type)
+  const err = asRecord(root.error)
+  if ((err?.code ?? root.code) === "prompt_attack_blocked") return MODEL_REQUEST_BLOCKED
   if (type.includes("failed")) {
     const nested = errorMessage(root.response) || errorMessage(root.error)
     if (nested) return nested
   }
   if (root.error == null && type !== "error") return ""
   if (typeof root.error === "string") return root.error
-  const err = asRecord(root.error)
   return stringOf(err?.message) || stringOf(root.message)
 }
 

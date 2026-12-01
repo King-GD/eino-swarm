@@ -104,8 +104,6 @@ type SwarmConfig struct {
 	// Graph mounts the graph tools and the Work-record panel's graph. The
 	// older work_ledger and knowledge keys are ignored.
 	Graph bool `yaml:"graph" json:"graph"`
-	// GraphAutoRecord admits graph writes during ordinary turns.
-	GraphAutoRecord bool `yaml:"graph_auto_record" json:"graph_auto_record"`
 	// SelectionTranslation enables the on-demand translation action.
 	SelectionTranslation bool `yaml:"selection_translation" json:"selection_translation"`
 	// IncrementalExecution adds implementation-first and requirement-based
@@ -596,7 +594,6 @@ func Load(dataDir string) (*Config, error) {
 		// Existing libraries historically used these behaviors when the
 		// switches were absent. Fresh files write their explicit defaults.
 		cfg.Swarm.ComposerPredictions = true
-		cfg.Swarm.GraphAutoRecord = true
 		cfg.Swarm.SelectionTranslation = true
 		cfg.Speech.Input.GatewayDisabled = false
 		cfg.Speech.Output.GatewayDisabled = false

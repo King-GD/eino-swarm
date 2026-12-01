@@ -250,6 +250,56 @@ func TestRecoveryJournalWriteFailurePreservesTheActiveDecision(t *testing.T) {
 	}
 }
 
+func TestAdoptStandalonePublishesOnlyAfterTheDataDirectoryIsIdle(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "data")
+	competing, err := Guard(dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := AdoptStandalone(dir, func() error {
+		t.Fatal("the installer accepted a competing launch")
+		return nil
+	}); err == nil || Managed(dir) {
+		t.Fatalf("adoption changed ownership with a live standalone guard: %v", err)
+	}
+	if err := competing.Close(); err != nil {
+		t.Fatal(err)
+	}
+	verificationErr := errors.New("engine still owns its lease")
+	if err := AdoptStandalone(dir, func() error { return verificationErr }); !errors.Is(err, verificationErr) || Managed(dir) {
+		t.Fatalf("adoption ignored the idle verification: %v", err)
+	}
+	if err := AdoptStandalone(dir, func() error { return nil }); err != nil || !Managed(dir) {
+		t.Fatalf("adoption did not publish the boot owner's claim: %v", err)
+	}
+	if err := AdoptStandalone(dir, func() error {
+		t.Fatal("retry attempted to retire the managed owner")
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestHostImageAcceptsAnArchiveExtractedUnderAPrivateUmask(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "zwai")
+	if err := os.WriteFile(path, []byte("executable fixture"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	image, err := ImageAt(path, "1.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyImage(image); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o775); err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyImage(image); err == nil {
+		t.Fatal("accepted a host executable writable by other users")
+	}
+}
+
 func TestRecoverySharedAndExclusiveGuardCrossProcess(t *testing.T) {
 	data := filepath.Join(t.TempDir(), "data")
 	if err := os.Mkdir(data, 0o700); err != nil {

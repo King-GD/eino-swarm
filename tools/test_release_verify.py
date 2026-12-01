@@ -89,6 +89,8 @@ class VerificationEntryTests(unittest.TestCase):
         self.assertIn("-race", by_name["go-race"]["argv"])
         self.assertIn("./...", by_name["go-race"]["argv"])
         self.assertIn("--retries=0", by_name["pc-e2e"]["argv"])
+        for name in ("frontend-unit", "mobile-unit"):
+            self.assertEqual(by_name[name]["argv"], ["npm", "test", "--", "--maxWorkers=2"])
         self.assertEqual(plan["jobs"], 2)
 
     def test_verification_does_not_fall_through_to_publication(self):

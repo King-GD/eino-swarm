@@ -14,7 +14,7 @@ func TestOptionalAIFeatureDefaultsAndLegacyChoices(t *testing.T) {
 			t.Fatal(err)
 		}
 		if !cfg.Swarm.AutoTitle || !cfg.Swarm.Graph || cfg.Swarm.ComposerPredictions ||
-			cfg.Swarm.GraphAutoRecord || cfg.Swarm.SelectionTranslation ||
+			cfg.Swarm.SelectionTranslation ||
 			!cfg.Speech.Input.GatewayDisabled || !cfg.Speech.Output.GatewayDisabled ||
 			cfg.Speech.Input.Enabled || cfg.Speech.Output.Enabled {
 			t.Fatalf("fresh defaults swarm=%+v speech=%+v", cfg.Swarm, cfg.Speech)
@@ -25,6 +25,7 @@ func TestOptionalAIFeatureDefaultsAndLegacyChoices(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(legacyDir, FileName), []byte(`swarm:
   auto_title: false
   composer_predictions: false
+  graph_auto_record: true
 speech:
   input:
     gateway_disabled: true
@@ -35,7 +36,7 @@ speech:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if legacy.Swarm.AutoTitle || legacy.Swarm.ComposerPredictions || !legacy.Swarm.GraphAutoRecord ||
+	if legacy.Swarm.AutoTitle || legacy.Swarm.ComposerPredictions || !legacy.Swarm.Graph ||
 		!legacy.Swarm.SelectionTranslation || !legacy.Speech.Input.GatewayDisabled || legacy.Speech.Output.GatewayDisabled {
 		t.Fatalf("legacy choices swarm=%+v speech=%+v", legacy.Swarm, legacy.Speech)
 	}

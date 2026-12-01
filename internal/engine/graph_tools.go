@@ -29,9 +29,8 @@ func (e *Engine) graphEnabled(turn *store.Turn) bool {
 }
 
 func (e *Engine) freezeGraph(turn *store.Turn, planning bool) {
-	settings := e.cfg.SwarmSnapshot()
-	turn.GraphTools = settings.Graph
-	turn.GraphReadOnly = turn.GraphTools && (planning || (!turn.GraphReplay && !settings.GraphAutoRecord))
+	turn.GraphTools = e.cfg.SwarmSnapshot().Graph
+	turn.GraphReadOnly = turn.GraphTools && planning
 }
 
 func (e *Engine) graphTools(turn *store.Turn, readOnly bool) []tool.BaseTool {
@@ -49,11 +48,18 @@ func (e *Engine) graphTools(turn *store.Turn, readOnly bool) []tool.BaseTool {
 	if readOnly {
 		return []tool.BaseTool{read}
 	}
-	update := &graphTool{name: ToolUpdateGraph,
-		description: "Record what the work found in one batch: subjects, links and to-dos. A subject that already exists is merged. Kinds and attributes:\n" +
-			graph.MustDefault().Describe(),
-		params: updateGraphParams(),
-		run:    func(ctx context.Context, args string) (string, error) { return e.updateGraphTool(ctx, turn, args) }}
+	catalog := graph.MustDefault()
+	update := &graphTool{name: ToolUpdateGraph, params: updateGraphParams(),
+		run: func(ctx context.Context, args string) (string, error) { return e.updateGraphTool(ctx, turn, args) }}
+	if turn.GraphReplay {
+		update.description = "Record subjects, links and to-dos. Subjects merge by identity. Kinds and attributes:\n" + catalog.Describe()
+	} else {
+		read.params["sources"] = &schema.ParameterInfo{Type: schema.Boolean, Desc: "List recent eligible tool call IDs, newest first."}
+		read.params["kind_schema"] = &schema.ParameterInfo{Type: schema.String, Desc: "Get one kind's accepted attributes and identity keys."}
+		update.description = "Record verified reusable facts. Cite completed tool call IDs. Kinds (identity fields, alternatives separated by |): " + catalog.DescribeIdentities()
+		update.params["own_tool_call_ids"].Desc = "Completed calls supporting this batch. With exactly one eligible result, omission cites it. Use read_graph with sources=true to find IDs."
+		delete(update.params, "evidence")
+	}
 	return []tool.BaseTool{read, update}
 }
 
@@ -134,6 +140,6 @@ func (e *Engine) wireGraphRegistry(reg *swarm.Registry, turn *store.Turn) {
 	if !e.graphEnabled(turn) {
 		return
 	}
-	reg.SubAgentTools = append(reg.SubAgentTools, e.graphTools(turn, turn.GraphReadOnly)...)
-	reg.WorkerPreamble = JoinPromptSections(reg.WorkerPreamble, graphInstruction(turn.GraphReadOnly))
+	reg.SubAgentTools = append(reg.SubAgentTools, e.graphTools(turn, true)...)
+	reg.WorkerPreamble = JoinPromptSections(reg.WorkerPreamble, graphReadOnlyGuidance)
 }

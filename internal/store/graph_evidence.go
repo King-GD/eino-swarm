@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -12,11 +13,6 @@ import (
 var errGraphToolPayloadEvidence = fmt.Errorf("%w: evidence cannot reference graph tool traffic; cite the original event", graph.ErrInvalid)
 
 var errOwnToolReceiptUnavailable = fmt.Errorf("%w: own tool receipt unavailable", graph.ErrInvalid)
-
-// ErrOwnToolReceiptUnavailable is returned when a named tool call id does not
-// resolve to this caller's own completed call, so a caller can cite its real
-// results instead.
-var ErrOwnToolReceiptUnavailable = errOwnToolReceiptUnavailable
 
 // graphEvidenceEvent verifies the citation belongs to this task.
 func graphEvidenceEvent(tx *gorm.DB, caller GraphCaller, ev graph.Evidence) (turnID string, err error) {
@@ -44,6 +40,29 @@ func graphEvidenceEvent(tx *gorm.DB, caller GraphCaller, ev graph.Evidence) (tur
 // Literal evidence is checked event by event; own_tool_call_ids is resolved
 // to this agent's own completed tool results.
 func resolveGraphEvidence(tx *gorm.DB, caller GraphCaller, batch graph.Batch) ([]graph.Evidence, error) {
+	if caller.ToolEvidenceOnly {
+		if len(batch.Evidence) > 0 {
+			return nil, fmt.Errorf("%w: cite completed own_tool_call_ids; use read_graph with sources=true to find them", graph.ErrInvalid)
+		}
+		if len(batch.OwnToolCallIDs) > 0 {
+			evidence, err := resolveOwnToolEvidence(tx, caller, batch.OwnToolCallIDs)
+			if errors.Is(err, errOwnToolReceiptUnavailable) {
+				return nil, fmt.Errorf("%w: use read_graph with sources=true to select completed own_tool_call_ids", err)
+			}
+			return evidence, err
+		}
+		sources, complete, err := graphEvidenceSources(tx, caller)
+		if err != nil {
+			return nil, err
+		}
+		if !complete {
+			return nil, fmt.Errorf("%w: select a source from read_graph with sources=true and cite own_tool_call_ids", graph.ErrInvalid)
+		}
+		if len(sources) != 1 {
+			return nil, fmt.Errorf("%w: found %d recent eligible results; use read_graph with sources=true and cite own_tool_call_ids", graph.ErrInvalid, len(sources))
+		}
+		return []graph.Evidence{sources[0].evidence}, nil
+	}
 	if batch.OwnToolCallIDs != nil {
 		return resolveOwnToolEvidence(tx, caller, batch.OwnToolCallIDs)
 	}
@@ -148,15 +167,43 @@ func resolveOwnToolEvidence(tx *gorm.DB, caller GraphCaller, ids []string) ([]gr
 // An empty list is not an error: a settled claim with nothing to cite is
 // still refused by the settlement check.
 func citeCallerToolResults(tx *gorm.DB, caller GraphCaller) ([]graph.Evidence, error) {
+	sources, _, err := graphEvidenceSources(tx, caller)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]graph.Evidence, 0, len(sources))
+	for _, source := range sources {
+		out = append(out, source.evidence)
+	}
+	return out, nil
+}
+
+// GraphEvidenceSource identifies a completed tool result without exposing its payload.
+type GraphEvidenceSource struct {
+	ID   string `json:"id"`
+	Tool string `json:"tool,omitempty"`
+
+	evidence graph.Evidence
+}
+
+// GraphEvidenceSources lists recent receipts the current graph caller can cite.
+func (s *Store) GraphEvidenceSources(ctx context.Context, caller GraphCaller) ([]GraphEvidenceSource, error) {
+	sources, _, err := graphEvidenceSources(s.db.WithContext(ctx), caller)
+	return sources, err
+}
+
+func graphEvidenceSources(tx *gorm.DB, caller GraphCaller) ([]GraphEvidenceSource, bool, error) {
 	type row struct {
 		ToolCallID        string
 		Kind              string
 		Seq               int64
 		TurnID            string
 		WorkRecordPayload bool
+		CallHead          string
 	}
 	var events []row
-	query := tx.Model(&Event{}).Select("tool_call_id", "kind", "seq", "turn_id", "work_record_payload").
+	query := tx.Model(&Event{}).
+		Select("tool_call_id, kind, seq, turn_id, work_record_payload, CASE WHEN kind = 'tool_call' THEN substr(text, 1, 128) ELSE '' END AS call_head").
 		Where("thread_id = ? AND kind IN ? AND agent_id = ? AND worker_generation = ? AND tool_call_id <> ''",
 			caller.ThreadID, []string{"tool_call", "tool_result"}, caller.AgentID, caller.Generation)
 	if caller.CurrentToolCallID != "" {
@@ -167,12 +214,18 @@ func citeCallerToolResults(tx *gorm.DB, caller GraphCaller) ([]graph.Evidence, e
 	} else {
 		query = query.Where("tool_receipt_scope <> '' AND tool_receipt_scope = ?", caller.ToolReceiptScope)
 	}
-	if err := query.Order("seq DESC").Limit(200).Find(&events).Error; err != nil {
-		return nil, fmt.Errorf("cite own tool results: %w", err)
+	const eventLimit = 200
+	if err := query.Order("seq DESC").Limit(eventLimit + 1).Find(&events).Error; err != nil {
+		return nil, false, fmt.Errorf("cite own tool results: %w", err)
+	}
+	complete := len(events) <= eventLimit
+	if !complete {
+		events = events[:eventLimit]
 	}
 	type pair struct {
 		call, result int64
 		turn         string
+		tool         string
 		payload      bool
 		bad          bool
 	}
@@ -195,6 +248,9 @@ func citeCallerToolResults(tx *gorm.DB, caller GraphCaller) ([]graph.Evidence, e
 				continue
 			}
 			p.call = ev.Seq
+			if name, _, ok := strings.Cut(ev.CallHead, "("); ok {
+				p.tool = name
+			}
 		} else {
 			if p.result != 0 {
 				p.bad = true
@@ -203,18 +259,20 @@ func citeCallerToolResults(tx *gorm.DB, caller GraphCaller) ([]graph.Evidence, e
 			p.result, p.turn, p.payload = ev.Seq, ev.TurnID, ev.WorkRecordPayload
 		}
 	}
-	out := make([]graph.Evidence, 0, graph.MaxOwnToolCalls)
+	out := make([]GraphEvidenceSource, 0, graph.MaxOwnToolCalls)
 	for _, id := range order {
 		p := pairs[id]
 		if p.bad || p.call == 0 || p.result <= p.call || p.payload {
 			continue
 		}
-		out = append(out, graph.Evidence{ThreadID: caller.ThreadID, TurnID: p.turn, Seq: p.result})
+		out = append(out, GraphEvidenceSource{
+			ID: id, Tool: p.tool, evidence: graph.Evidence{ThreadID: caller.ThreadID, TurnID: p.turn, Seq: p.result},
+		})
 		if len(out) == graph.MaxOwnToolCalls {
 			break
 		}
 	}
-	return out, nil
+	return out, complete, nil
 }
 
 // unionEvidence appends new receipts, keeping the newest MaxEvidence entries.

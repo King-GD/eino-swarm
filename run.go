@@ -46,6 +46,10 @@ type RunConfig struct {
 	// lifecycle tools (spawn/send/wait/close/resume).
 	ManagerTools []tool.BaseTool
 
+	// FinalAnswerOnly runs one manager model round without executing tools.
+	// The host can use settled receipts in Messages to request a visible answer.
+	FinalAnswerOnly bool
+
 	// ManagerMiddlewares are appended after the swarm's own manager
 	// middleware (history recorder + steering injector).
 	ManagerMiddlewares []adk.ChatModelAgentMiddleware
@@ -175,9 +179,16 @@ func (r *Registry) exec(ctx context.Context, cfg RunConfig, cb Callback) (RunRes
 	}
 
 	acc := &streamAcc{reg: r, agentID: DefaultManagerID, role: DefaultManagerID}
+	if cfg.FinalAnswerOnly {
+		managerModel = finalAnswerModel{managerModel}
+		opts = append(opts, WithMaxIterations(1))
+	}
 	managerModel = &generationModel{BaseChatModel: managerModel, acc: acc, captureRecoveryInput: cfg.CaptureReasoningRecoveryInput}
-	mgr, err := adk.NewChatModelAgent(ctx, r.ManagerConfig(
-		DefaultManagerID, "swarm manager", managerModel, opts...))
+	manager := r.ManagerConfig(DefaultManagerID, "swarm manager", managerModel, opts...)
+	if cfg.FinalAnswerOnly {
+		manager.ToolsConfig = adk.ToolsConfig{}
+	}
+	mgr, err := adk.NewChatModelAgent(ctx, manager)
 	if err != nil {
 		return RunResult{}, err
 	}
@@ -282,4 +293,16 @@ func (r *Registry) setHooks(spawn func(role, agentID, instruction string),
 	}
 	r.spawnHook, r.finishHook = spawn, finish
 	return ps, pf
+}
+
+// Final answer recovery must forbid both implicit and explicitly bound tools
+// on the model request, even when the provider's defaults offer tools.
+type finalAnswerModel struct{ model.BaseChatModel }
+
+func (m finalAnswerModel) Generate(ctx context.Context, messages []*schema.Message, opts ...model.Option) (*schema.Message, error) {
+	return m.BaseChatModel.Generate(ctx, messages, append(opts, model.WithTools(nil), model.WithToolChoice(schema.ToolChoiceForbidden))...)
+}
+
+func (m finalAnswerModel) Stream(ctx context.Context, messages []*schema.Message, opts ...model.Option) (*schema.StreamReader[*schema.Message], error) {
+	return m.BaseChatModel.Stream(ctx, messages, append(opts, model.WithTools(nil), model.WithToolChoice(schema.ToolChoiceForbidden))...)
 }

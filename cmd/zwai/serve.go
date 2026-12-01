@@ -118,6 +118,9 @@ func serveWeb(args []string, stop <-chan os.Signal, ready func(url string)) erro
 		return err
 	}
 
+	if offerLinuxHostInstall(*dataDir, *addr, *mock, stop) {
+		return nil
+	}
 	record, managed, err := discoverSupervisedEngine(*dataDir, *mock)
 	if err != nil {
 		return err

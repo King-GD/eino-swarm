@@ -27,7 +27,7 @@ func (s *Server) reorderProjects(c *gin.Context) {
 		badRequest(c, "could not read the request body: %v", err)
 		return
 	}
-	if err := s.engine.Store().ReorderProjects(req.IDs); err != nil {
+	if err := s.engine.ReorderProjects(req.IDs); err != nil {
 		s.fail(c, err)
 		return
 	}

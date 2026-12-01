@@ -9,173 +9,170 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
-// A final answer does not keep tool results off the graph. The host withholds
-// that answer once, asks for one update_graph, and then keeps whatever follows.
-func TestAFinishedAnswerRecordsUnwrittenToolResultsOnce(t *testing.T) {
+func TestOrdinaryAnswerIsDeliveredWithoutRecordingToolResults(t *testing.T) {
+	const chart = "Observed values.\n\n```chart\n{\"type\":\"bar\",\"x\":\"name\",\"y\":\"value\",\"data\":[{\"name\":\"A\",\"value\":1},{\"name\":\"B\",\"value\":2}]}\n```"
+	e, requests := newScheduleCompletionHTTPEngine(t, func(w http.ResponseWriter, _ *http.Request, step int, request scheduleCompletionRequest) {
+		if !requestHasTool(request, ToolUpdateGraph) || !requestHasTool(request, ToolReadGraph) {
+			t.Errorf("ordinary tool surface: %s", requestToolNames(request))
+		}
+		if strings.Contains(requestText(request), legacyGraphRecordCue) {
+			t.Error("the ordinary answer was withheld to request a graph write")
+		}
+		switch step {
+		case 1:
+			panelAdmissionCall(w, request, "look", "exec", `{"command":"printf 203.0.113.10"}`)
+		case 2:
+			if !strings.Contains(scriptedToolReceipt(request, "look"), "203.0.113.10") {
+				t.Error("the answer did not receive the real tool result")
+			}
+			writeContextFlowReply(w, request.Stream, map[string]any{"content": chart}, "stop")
+		default:
+			t.Errorf("model called after the answer was ready: step %d", step)
+			writeContextFlowReply(w, request.Stream, map[string]any{"content": "Unexpected continuation."}, "stop")
+		}
+	})
+	e.cfg.Memory.Enabled, e.cfg.Memory.AutoReview = false, false
+	thread, err := e.CreateThread("Graph record", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn, err := e.StartTurn(thread.ID, "Check the values and show a chart.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := waitForTurn(t, e, turn.ID)
+	waitSettled(t, e, thread.ID)
+	if got.Status != store.TurnDone || got.Final != chart || got.GraphReadOnly || len(requests.snapshot()) != 2 {
+		t.Fatalf("turn=%+v requests=%d", got, len(requests.snapshot()))
+	}
+	view, err := e.ReadThreadGraph(t.Context(), thread.ID, store.GraphQuery{Limit: -1})
+	if err != nil || view.Revision != 0 || len(view.Subjects) != 0 {
+		t.Fatalf("view=%+v err=%v", view, err)
+	}
+	if n, err := e.store.GraphUnrecorded(t.Context(), thread.ID, turn.ID); err != nil || n != 1 {
+		t.Fatalf("durable evidence for later extraction: count=%d err=%v", n, err)
+	}
+}
+
+// A real HTTP model can select a specific earlier receipt even when a newer
+// result exists. An address alone and an invented id must not commit graph rows.
+func TestVoluntaryGraphWriteCitesTheSelectedToolResult(t *testing.T) {
+	const claim = `{"subjects":[{"kind":"domain","attrs":{"domain":"source.example.test"},"status":"confirmed"}]`
 	e, requests := newScheduleCompletionHTTPEngine(t, func(w http.ResponseWriter, _ *http.Request, step int, request scheduleCompletionRequest) {
 		switch step {
 		case 1:
-			if !requestHasTool(request, "exec") || !requestHasTool(request, ToolUpdateGraph) {
-				t.Fatalf("tools: %s", requestToolNames(request))
+			for _, f := range request.Tools {
+				if f.Function.Name == ToolUpdateGraph {
+					if len(f.Function.Description) > 900 || !strings.Contains(f.Function.Description, "domain") {
+						t.Errorf("write description lost the compact identity catalog: %q", f.Function.Description)
+					}
+					if _, exists := f.Function.Parameters.Properties["evidence"]; exists {
+						t.Error("ordinary write advertises an external evidence field")
+					}
+				}
 			}
-			panelAdmissionCall(w, request, "look", "exec", `{"command":"printf noted"}`)
+			panelAdmissionCall(w, request, "fact-source", "exec", `{"command":"printf source.example.test"}`)
 		case 2:
-			if strings.Contains(requestText(request), graphRecordCue) {
-				t.Fatal("the recording pass ran before an answer was offered")
-			}
-			writeContextFlowReply(w, request.Stream, map[string]any{"content": "The result is ready."}, "stop")
+			panelAdmissionCall(w, request, "unrelated", "exec", `{"command":"printf unrelated-marker"}`)
 		case 3:
-			if !strings.Contains(requestText(request), graphRecordCue) {
-				t.Fatal("the withheld answer was kept without a recording pass")
-			}
-			panelAdmissionCall(w, request, "record", ToolUpdateGraph, `{"subjects":[{"ref":"h","kind":"ip","attrs":{"ip":"203.0.113.10"}}]}`)
+			panelAdmissionCall(w, request, "source-menu", ToolReadGraph, `{"sources":true}`)
 		case 4:
-			writeContextFlowReply(w, request.Stream, map[string]any{"content": "Recorded."}, "stop")
+			menu := scriptedToolReceipt(request, "source-menu")
+			for _, want := range []string{"fact-source", "unrelated", "exec"} {
+				if !strings.Contains(menu, want) {
+					t.Errorf("missing %q in evidence list: %s", want, menu)
+				}
+			}
+			if strings.Contains(menu, "source.example.test") || strings.Contains(menu, "unrelated-marker") {
+				t.Error("the evidence list returned tool payloads")
+			}
+			panelAdmissionCall(w, request, "unsupported-evidence", ToolUpdateGraph, claim+`,"evidence":[{"url":"https://source.example.test"}]}`)
+		case 5:
+			if receipt := scriptedToolReceipt(request, "unsupported-evidence"); !strings.Contains(receipt, `"ok":false`) || !strings.Contains(receipt, "own_tool_call_ids") {
+				t.Errorf("external address was not refused with a source hint: %s", receipt)
+			}
+			panelAdmissionCall(w, request, "ambiguous-evidence", ToolUpdateGraph, claim+`}`)
+		case 6:
+			if receipt := scriptedToolReceipt(request, "ambiguous-evidence"); !strings.Contains(receipt, `"ok":false`) || !strings.Contains(receipt, "sources") {
+				t.Errorf("ambiguous implicit source was not refused: %s", receipt)
+			}
+			panelAdmissionCall(w, request, "unknown-evidence", ToolUpdateGraph, claim+`,"own_tool_call_ids":["invented"]}`)
+		case 7:
+			if receipt := scriptedToolReceipt(request, "unknown-evidence"); !strings.Contains(receipt, `"ok":false`) || !strings.Contains(receipt, "sources") {
+				t.Errorf("unknown receipt was not refused: %s", receipt)
+			}
+			panelAdmissionCall(w, request, "record", ToolUpdateGraph, claim+`,"own_tool_call_ids":["fact-source"]}`)
+		case 8:
+			if receipt := scriptedToolReceipt(request, "record"); !strings.Contains(receipt, `"ok":true`) {
+				t.Errorf("the selected receipt should commit: %s", receipt)
+			}
+			writeContextFlowReply(w, request.Stream, map[string]any{"content": "Verified."}, "stop")
 		default:
-			t.Errorf("recording pass was not one call: step %d", step)
-			writeContextFlowReply(w, request.Stream, map[string]any{"content": "Recorded."}, "stop")
+			t.Errorf("unexpected extra model request: %d", step)
+			writeContextFlowReply(w, request.Stream, map[string]any{"content": "Verified."}, "stop")
 		}
 	})
 	e.cfg.Memory.Enabled, e.cfg.Memory.AutoReview = false, false
-	e.cfg.Swarm.GraphAutoRecord = true
-	thread, err := e.CreateThread("Graph record", "", "")
+	thread, err := e.CreateThread("Cited observation", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	turn, err := e.StartTurn(thread.ID, "Look and keep what is found.")
+	turn, err := e.StartTurn(thread.ID, "Check a value that is useful in later work.")
 	if err != nil {
 		t.Fatal(err)
 	}
 	got := waitForTurn(t, e, turn.ID)
 	waitSettled(t, e, thread.ID)
-	if got.Status != store.TurnDone {
-		t.Fatalf("turn=%+v", got)
+	if got.Status != store.TurnDone || got.Final != "Verified." || len(requests.snapshot()) != 8 {
+		t.Fatalf("status=%s final=%q requests=%d err=%s", got.Status, got.Final, len(requests.snapshot()), got.Error)
 	}
-	if len(requests.snapshot()) != 4 {
-		t.Fatalf("manager requests=%d", len(requests.snapshot()))
+	view, err := e.ReadThreadGraph(t.Context(), thread.ID, store.GraphQuery{})
+	if err != nil || view.Revision != 1 || len(view.Subjects) != 1 {
+		t.Fatalf("graph=%+v err=%v", view, err)
 	}
-	view, err := e.ReadThreadGraph(t.Context(), thread.ID, store.GraphQuery{Limit: -1})
-	if err != nil || len(view.Subjects) != 1 || view.Subjects[0].Kind != "ip" {
-		t.Fatalf("view=%+v err=%v", view, err)
+	subject := view.Subjects[0]
+	if subject.Status != "confirmed" || len(subject.Evidence) != 1 {
+		t.Fatalf("subject=%+v", subject)
 	}
 	events, err := e.store.ListTurnEvents(turn.ID)
-	if err != nil || !graphRecordUsed(events) {
-		t.Fatalf("allowance missing: %v", err)
-	}
-}
-
-func TestAnAnswerWithoutToolResultsIsNotSentBackToTheGraph(t *testing.T) {
-	e, requests := newScheduleCompletionHTTPEngine(t, func(w http.ResponseWriter, _ *http.Request, step int, request scheduleCompletionRequest) {
-		if step != 1 {
-			t.Errorf("a text answer was sent back: step %d", step)
-		}
-		writeContextFlowReply(w, request.Stream, map[string]any{"content": "Nothing to record."}, "stop")
-	})
-	e.cfg.Memory.Enabled, e.cfg.Memory.AutoReview = false, false
-	e.cfg.Swarm.GraphAutoRecord = true
-	thread, err := e.CreateThread("Graph record", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	turn, err := e.StartTurn(thread.ID, "Answer without looking anything up.")
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := waitForTurn(t, e, turn.ID)
-	waitSettled(t, e, thread.ID)
-	if got.Status != store.TurnDone || len(requests.snapshot()) != 1 {
-		t.Fatalf("status=%s requests=%d", got.Status, len(requests.snapshot()))
-	}
-	view, err := e.ReadThreadGraph(t.Context(), thread.ID, store.GraphQuery{Limit: -1})
-	if err != nil || len(view.Subjects) != 0 {
-		t.Fatalf("view=%+v err=%v", view, err)
-	}
-}
-
-func TestASecondAnswerStandsWhenTheRecordingPassWritesNothing(t *testing.T) {
-	e, requests := newScheduleCompletionHTTPEngine(t, func(w http.ResponseWriter, _ *http.Request, step int, request scheduleCompletionRequest) {
-		switch step {
-		case 1:
-			panelAdmissionCall(w, request, "look", "exec", `{"command":"printf noted"}`)
-		case 2, 3:
-			writeContextFlowReply(w, request.Stream, map[string]any{"content": "The result is ready."}, "stop")
-		default:
-			t.Errorf("the pass was repeated: step %d", step)
-			writeContextFlowReply(w, request.Stream, map[string]any{"content": "The result is ready."}, "stop")
-		}
-	})
-	e.cfg.Memory.Enabled, e.cfg.Memory.AutoReview = false, false
-	e.cfg.Swarm.GraphAutoRecord = true
-	thread, err := e.CreateThread("Graph record", "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	turn, err := e.StartTurn(thread.ID, "Look and keep what is found.")
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := waitForTurn(t, e, turn.ID)
-	waitSettled(t, e, thread.ID)
-	if got.Status != store.TurnDone || len(requests.snapshot()) != 3 {
-		t.Fatalf("status=%s requests=%d err=%s", got.Status, len(requests.snapshot()), got.Error)
-	}
-	if !strings.Contains(requestText(requests.snapshot()[2]), graphRecordCue) {
-		t.Fatal("the second answer did not follow the recording pass")
-	}
-	view, err := e.ReadThreadGraph(t.Context(), thread.ID, store.GraphQuery{Limit: -1})
-	if err != nil || len(view.Subjects) != 0 {
-		t.Fatalf("view=%+v err=%v", view, err)
-	}
-}
-
-// The extra model call is optional. Losing the receipt that spends its
-// allowance must leave the original answer eligible to publish.
-func TestGraphRecordPublishesTheOriginalAnswerWhenItsAllowanceCannotBeSaved(t *testing.T) {
-	const original = "The first answer is ready."
-	e, requests := newScheduleCompletionHTTPEngine(t, func(w http.ResponseWriter, _ *http.Request, step int, request scheduleCompletionRequest) {
-		switch step {
-		case 1:
-			panelAdmissionCall(w, request, "look", "exec", `{"command":"printf noted"}`)
-		case 2:
-			writeContextFlowReply(w, request.Stream, map[string]any{"content": original}, "stop")
-		default:
-			t.Errorf("an unrecorded allowance authorized another model request: step %d", step)
-			writeContextFlowReply(w, request.Stream, map[string]any{"content": "Unexpected replacement answer."}, "stop")
-		}
-	})
-	e.cfg.Memory.Enabled, e.cfg.Memory.AutoReview = false, false
-	if err := e.store.DB().Exec(`CREATE TRIGGER reject_graph_record_allowance BEFORE INSERT ON events
-		WHEN NEW.kind = 'model_retry' AND instr(NEW.text, '"graph_unrecorded"') > 0
-		BEGIN SELECT RAISE(ABORT, 'graph record allowance unavailable'); END`).Error; err != nil {
-		t.Fatal(err)
-	}
-	e.cfg.Swarm.GraphAutoRecord = true
-	thread, err := e.CreateThread("Graph record storage fixture", "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	turn, err := e.StartTurn(thread.ID, "Look and report what was found.")
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := waitForTurn(t, e, turn.ID)
-	waitSettled(t, e, thread.ID)
-	if got.Status != store.TurnDone || got.Final != original || len(requests.snapshot()) != 2 {
-		t.Errorf("status=%s final=%q requests=%d err=%s", got.Status, got.Final, len(requests.snapshot()), got.Error)
-	}
-	if n, err := e.store.GraphUnrecorded(t.Context(), thread.ID, turn.ID); n != 1 || err != nil {
-		t.Errorf("unrecorded results=%d, err=%v", n, err)
-	}
-	events, err := e.store.ListTurnEvents(turn.ID)
-	if err != nil || graphRecordUsed(events) {
-		t.Fatalf("failed allowance appeared in the durable event log: %v", err)
-	}
-	for _, event := range events {
-		if event.Kind == "agent_message" && isManagerAgent(event.AgentID) && event.Text == original {
+	for _, ev := range events {
+		if ev.Kind == "tool_result" && ev.ToolCallID == "fact-source" &&
+			subject.Evidence[0].TurnID == turn.ID && subject.Evidence[0].Seq == ev.Seq {
 			return
 		}
 	}
-	t.Fatal("the original manager answer did not reach the published event log")
+	t.Fatalf("stored evidence did not cite the selected result: %+v", subject.Evidence)
+}
+
+// Planning may consult task records, including after write support has been
+// enabled for ordinary turns.
+func TestPlanningKeepsGraphToolsReadOnly(t *testing.T) {
+	e, requests := newScheduleCompletionHTTPEngine(t, func(w http.ResponseWriter, _ *http.Request, _ int, request scheduleCompletionRequest) {
+		if requestHasTool(request, ToolUpdateGraph) || !requestHasTool(request, ToolReadGraph) {
+			t.Errorf("planning tools: %s", requestToolNames(request))
+		}
+		writeContextFlowReply(w, request.Stream, map[string]any{"content": "Plan ready."}, "stop")
+	})
+	e.cfg.Memory.Enabled, e.cfg.Memory.AutoReview = false, false
+	thread, err := e.CreateThread("Plan changes", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.SetPlanMode(thread.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	turn, err := e.StartTurn(thread.ID, "Propose a plan.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := waitForTurn(t, e, turn.ID)
+	waitSettled(t, e, thread.ID)
+	if got.Status != store.TurnDone || !got.GraphTools || !got.GraphReadOnly || len(requests.snapshot()) != 1 {
+		t.Fatalf("status=%s tools=%v read-only=%v requests=%d", got.Status, got.GraphTools, got.GraphReadOnly, len(requests.snapshot()))
+	}
 }
 
 func requestText(request scheduleCompletionRequest) string {

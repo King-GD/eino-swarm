@@ -14,7 +14,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts"
-import type { TooltipProps } from "recharts"
+import type { TooltipContentProps } from "recharts"
 
 import { ChartAreaGradient } from "@/components/shared/chart-area-gradient"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -125,7 +125,7 @@ function renderMark(spec: ChartSpec, animate: boolean, fillPrefix: string): Reac
             <Cell key={i} fill={CHART_SERIES_PAINT[i % CHART_SERIES_PAINT.length]} />
           ))}
         </Pie>
-        <Tooltip content={<ChartTooltip unit={spec.unit} />} />
+        <Tooltip content={(props) => <ChartTooltip {...props} unit={spec.unit} />} />
         <Legend wrapperStyle={{ fontSize: 12 }} />
       </PieChart>
     )
@@ -218,7 +218,7 @@ function cartesianEls(spec: ChartSpec): ReactElement[] {
     <Tooltip
       key="tip"
       cursor={bar ? CURSOR_BAND : CURSOR_LINE}
-      content={<ChartTooltip unit={spec.unit} />}
+      content={(props) => <ChartTooltip {...props} unit={spec.unit} />}
     />,
   ]
   if (spec.y.length > 1) {
@@ -232,7 +232,7 @@ function ChartTooltip({
   payload,
   label,
   unit,
-}: TooltipProps<number, string> & { unit?: string }) {
+}: TooltipContentProps & { unit?: string }) {
   if (!active || !payload?.length) return null
   return (
     <div className={cn("min-w-40 rounded-[var(--radius-surface,var(--radius-lg))] px-3 py-2 text-xs", chartTooltipSurface)}>

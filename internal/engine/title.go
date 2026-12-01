@@ -158,7 +158,7 @@ func (e *Engine) runTitle(threadID string, turn *store.Turn, userText, final str
 	if !e.cfg.SwarmSnapshot().AutoTitle {
 		return
 	}
-	raw, err := e.generateAutomaticTitle(threadID, turn.ID, titlePrompt(), titleInput(userText, final))
+	raw, err := e.generateAutomaticTitle(threadID, turn.ID, turn.ProviderID, titlePrompt(), titleInput(userText, final))
 	if !e.cfg.SwarmSnapshot().AutoTitle {
 		return
 	}
@@ -186,11 +186,16 @@ func (e *Engine) runTitle(threadID string, turn *store.Turn, userText, final str
 	e.recordTitle(threadID, turn.ID, title, "")
 }
 
-func (e *Engine) generateAutomaticTitle(threadID, turnID, system, input string) (string, error) {
+func (e *Engine) generateAutomaticTitle(threadID, turnID, sourceID, system, input string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), titleCallTimeout)
 	defer cancel()
 	ctx = provider.WithoutRouteRecovery(ctx)
-	ref, role, fixed, err := e.pool.AutomaticTitleModel()
+	if sourceID == "" && threadID != "" {
+		if thread, err := e.store.GetThread(threadID); err == nil {
+			sourceID = thread.ProviderID
+		}
+	}
+	ref, role, fixed, err := e.pool.ConversationTitleModel(sourceID)
 	if err != nil {
 		return "", err
 	}

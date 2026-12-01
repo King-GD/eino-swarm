@@ -59,9 +59,110 @@ async function serveGraph(page: Page, thread: string) {
 
 const scene = (stage: Locator) => stage.evaluate((el) => (el as Stage).__graphScene?.() ?? [])
 
+test("local replay paints linked work from stored tool results and semantic enrichment is explicit", async ({ page, request }) => {
+  const created = await request.post("/api/threads", { data: { title: "Local graph replay flow" } })
+  await expect(created).toBeOK()
+  const { thread } = await created.json()
+  const threadPath = `/api/threads/${thread.id}`
+  const sent = await request.post(`${threadPath}/turns`, { data: { text: "Gather and write a short report." } })
+  await expect(sent).toBeOK()
+  const { turn } = await sent.json()
+  await expect.poll(async () => {
+    const response = await request.get(`${threadPath}/turns`)
+    const body = await response.json()
+    return body.turns.find((row: { id: string }) => row.id === turn.id)?.status
+  }).toBe("done")
+
+  await page.goto("/")
+  await page.getByTestId("dest-chats").click()
+  await page.getByTestId("thread-row").filter({ has: page.getByText("Local graph replay flow", { exact: true }) }).getByTestId("row-label").click()
+  await page.getByRole("tab", { name: "Work records", exact: true }).click()
+  const panel = page.getByTestId("graph-panel")
+  const local = page.getByRole("button", { name: "Replay into the graph", exact: true })
+  const semantic = page.getByRole("button", { name: "Enrich from text", exact: true })
+  await expect(local).toBeEnabled()
+  const requests: string[] = []
+  page.on("request", (req) => {
+    const pathname = new URL(req.url()).pathname
+    if (req.method() === "POST" && pathname.startsWith(`${threadPath}/graph/`)) requests.push(pathname)
+  })
+  const started = performance.now()
+  await local.click()
+  const stage = panel.getByTestId("graph-stage")
+  await expect.poll(async () => (await scene(stage)).length, { intervals: [25, 50, 100] }).toBeGreaterThan(1)
+  test.info().annotations.push({ type: "first-canvas-observation", description: `${Math.round(performance.now() - started)}ms` })
+  expect(requests).toEqual([`${threadPath}/graph/extract`])
+  const graph = await (await request.get(`${threadPath}/graph`)).json() as GraphView
+  expect(graph.links.some((link) => link.rel === "in_directory")).toBe(true)
+  expect(graph.subjects.some((subject) => subject.evidence?.length)).toBe(true)
+  await expect(semantic).toBeEnabled()
+  const admitted = page.waitForResponse((res) => new URL(res.url()).pathname === `${threadPath}/graph/enrich` && res.request().method() === "POST")
+  await semantic.click()
+  expect((await admitted).status()).toBe(202)
+  expect(requests).toEqual([`${threadPath}/graph/extract`, `${threadPath}/graph/enrich`])
+})
+
 async function ringOf(stage: Locator, id: string) {
   return (await scene(stage)).find((node) => node.id === id)?.ring
 }
+
+test("file names stay readable on the canvas and follow zoom", async ({ page, request }) => {
+  const response = await request.post("/api/threads", { data: { title: "Graph file labels" } })
+  await expect(response).toBeOK()
+  const { thread } = await response.json()
+  const directory = "/workspace/projects/shared-prefix/records"
+  const subjects = [subject("plan", "file", `${directory}/plan.md`), subject("findings", "file", `${directory}/findings.csv`)]
+  const view: GraphView = {
+    owner_id: thread.id, revision: 1, total: subjects.length, more: false,
+    subjects, links: [{ id: "l1", from: "plan", to: "findings", rel: "produced" }], todos: [],
+  }
+  await page.route(`**/api/threads/${thread.id}/graph?preview=1`, (route) => route.fulfill({ json: view }))
+  // Read the text actually painted on each canvas in its latest frame.
+  await page.addInitScript(() => {
+    const prototype = CanvasRenderingContext2D.prototype
+    const { clearRect, fillText } = prototype
+    prototype.clearRect = function (...args) {
+      ;(this.canvas as HTMLCanvasElement & { labels?: string[] }).labels = []
+      clearRect.apply(this, args)
+    }
+    prototype.fillText = function (...args) {
+      ;(this.canvas as HTMLCanvasElement & { labels?: string[] }).labels?.push(args[0])
+      fillText.apply(this, args)
+    }
+  })
+  const labels = (stage: Locator) => stage.locator("canvas").evaluate((element) =>
+    (element as HTMLCanvasElement & { labels?: string[] }).labels ?? [])
+
+  await page.goto("/")
+  await page.getByTestId("dest-chats").click()
+  await page.getByRole("button", { name: "Graph file labels", exact: true }).click()
+  await page.getByRole("tab", { name: "Work records", exact: true }).click()
+  const panel = page.getByTestId("graph-panel")
+  await expect.poll(() => labels(panel.getByTestId("graph-stage"))).toEqual(["plan.md", "findings.csv"])
+
+  await panel.getByRole("button", { name: "Full screen" }).click()
+  const dialog = page.getByRole("dialog")
+  const stage = dialog.getByTestId("graph-stage")
+  await expect.poll(() => labels(stage)).toEqual(["plan.md", "findings.csv"])
+  const box = (await stage.boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.wheel(0, 2500)
+  await expect.poll(() => labels(stage)).toEqual([])
+  await expect.poll(async () => (await scene(stage)).length).toBe(2)
+
+  await dialog.getByRole("button", { name: "Fit graph to view" }).click()
+  await expect.poll(() => labels(stage)).toEqual(["plan.md", "findings.csv"])
+  // The dialog opening transition and the force layout can move the target.
+  const stageCanvas = stage.locator("canvas")
+  await expect.poll(async () => {
+    const plan = (await scene(stage)).find((point) => point.id === "plan")!
+    await stageCanvas.hover({ position: { x: plan.x, y: plan.y } })
+    return stage.evaluate((el) => (el as HTMLElement).style.cursor)
+  }).toBe("pointer")
+  await page.mouse.down()
+  await page.mouse.up()
+  await expect(dialog.getByRole("region", { name: subjects[0].name })).toBeVisible()
+})
 
 test("the work-record panel draws the graph, its rings and to-dos, and follows revisions", async ({ page, request }) => {
   const response = await request.post("/api/threads", { data: { title: "Graph panel fixture" } })

@@ -162,6 +162,9 @@ func (e *Engine) resumeTurn(restoreCtx context.Context, turn *store.Turn, snapsh
 	if err := rejectRemovedNuwa(turn); err != nil {
 		return err
 	}
+	if turn.GraphReplayMode != "" {
+		return e.resumeGraphReplay(restoreCtx, turn, snapshot)
+	}
 	if turn.ScheduleContinue && strings.TrimSpace(th.Goal) != "" {
 		if err := e.bindScheduledTurn(turn); err != nil {
 			return err

@@ -55,27 +55,44 @@ func (rt *runtime) uncollectedWorkers(reg *swarm.Registry) []swarm.PendingAgent 
 	return pending
 }
 
-// This allowance belongs to the durable turn, not one RunWith invocation or
-// process. A human extension is the only way to renew a consumed allowance.
-func (e *Engine) workerCollectionContinued(turn *store.Turn, snapshots ...*restoreSnapshot) (bool, error) {
+type managerCompletionReceipts struct {
+	workerCollection bool
+	visibleFinal     bool
+}
+
+// Both receipts belong to the durable turn and use the same restore snapshot
+// or fresh event read. A human extension renews only worker collection.
+func (e *Engine) managerCompletionReceipts(turn *store.Turn, snapshots ...*restoreSnapshot) (managerCompletionReceipts, error) {
 	events, err := e.restoreTurnEvents(turn.ID, snapshots...)
 	if err != nil {
-		return false, fmt.Errorf("read worker collection correction allowance: %w", err)
+		return managerCompletionReceipts{}, fmt.Errorf("read manager completion receipts: %w", err)
 	}
-	used := false
+	return recordedManagerCompletions(events), nil
+}
+
+func recordedManagerCompletions(events []store.Event) managerCompletionReceipts {
+	var receipts managerCompletionReceipts
 	for _, ev := range events {
 		if !isManagerAgent(ev.AgentID) {
 			continue
 		}
-		if ev.Kind == KindMaxIterationsContinued {
-			used = false
-		}
-		var body struct{ Reason string }
-		if ev.Kind == KindModelRetry && json.Unmarshal([]byte(ev.Text), &body) == nil && body.Reason == "workers_uncollected" {
-			used = true
+		switch ev.Kind {
+		case KindMaxIterationsContinued:
+			receipts.workerCollection = false
+		case KindModelRetry:
+			var body struct{ Reason string }
+			if json.Unmarshal([]byte(ev.Text), &body) != nil {
+				continue
+			}
+			switch body.Reason {
+			case "workers_uncollected":
+				receipts.workerCollection = true
+			case visibleFinalRetryReason:
+				receipts.visibleFinal = true
+			}
 		}
 	}
-	return used, nil
+	return receipts
 }
 
 func (rt *runtime) recordWorkerCollectionRetry(turn *store.Turn, ids []string) error {

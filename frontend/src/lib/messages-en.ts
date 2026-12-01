@@ -218,6 +218,7 @@ export const en = {
   "composer.fullAccessHint":
     "Agents can read and write files in this conversation's workspace and run commands.",
   "composer.stop": "Stop",
+  "composer.stopping": "Stopping…",
   "composer.send": "Send",
   "composer.sendHint": "Send (Enter)",
   "composer.model": "Model",
@@ -421,6 +422,7 @@ export const en = {
   "files.invalidImage": "This image could not be displayed. Download it to view the original file.",
   "files.tooLarge": "This file exceeds the 8 MiB preview limit. Download it to view the content.",
   "files.unsupported": "Preview is unavailable for this file type or encoding. Download it to view the content.",
+  "files.audioError": "This audio file could not be played. You can still download it.",
   "files.previous": "Previous",
   "files.next": "Next",
   "files.sheets": "Sheets",
@@ -584,6 +586,10 @@ export const en = {
   "notice.modelServiceTransport": "the connection to the model service dropped",
   "notice.modelRetryReadTimeout": "Model response read timed out. Retrying.",
   "notice.modelServiceReadTimeout": "Model response read timed out.",
+  "notice.modelServiceIncompleteNoReason": "The model service returned an incomplete response without giving a reason.",
+  "notice.hostedToolTimeout": "A hosted tool did not finish before its deadline.",
+  "notice.modelServiceContentFiltered": "The model service stopped the response because of content filtering.",
+  "notice.modelServiceIncomplete": "The model service returned an incomplete response.",
   "notice.contextOverflowRetry":
     "The prompt exceeds the model window. Compressing and trying once.",
   "notice.contextOverflow":

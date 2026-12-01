@@ -431,6 +431,7 @@ export interface Turn {
   schedule_continue?: boolean
   schedule_run_id?: string
   retry_turn_id?: string
+  graph_replay_mode?: "local" | "semantic"
 }
 
 export type FileScope = "task" | "project"
@@ -542,6 +543,7 @@ export interface PresenceClient {
 export interface Meta {
 	model_policy?: ModelPolicy
   speech?: SpeechSnapshot
+  speech_by_source?: Record<string, SpeechSnapshot>
   startup?: "restoring" | "ready"
   restore?: { completed: number; total: number; failed?: number }
   version: string
@@ -558,6 +560,7 @@ export interface Meta {
   data_dir: string
   /** Moves after a restore commits. Zero before the first restore. */
   data_generation?: number
+  projects_revision?: string
   capabilities: { reveal?: boolean; memory?: boolean; open_url?: boolean }
   swarm: SwarmLimits
   /** Chrome language: system, en, or zh. Kept next to `ui` so older clients
@@ -582,7 +585,6 @@ export interface SwarmLimits {
   composer_predictions?: boolean
   /** Missing means on. Off stops the graph and to-do list and hides the panel. */
   graph?: boolean
-  graph_auto_record?: boolean
   selection_translation?: boolean
   /** Empty follows this conversation's model. */
   title_provider?: string

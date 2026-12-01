@@ -301,3 +301,28 @@ func historyMessages(page testMessageHistory) []int64 {
 func hasHistorySeq(rows []store.Event, seq int64) bool {
 	return slices.ContainsFunc(rows, func(row store.Event) bool { return row.Seq == seq })
 }
+
+func TestMessageHistoryPreservesGatewayDelegationWithinOlderPages(t *testing.T) {
+	h := newHarness(t)
+	id := h.newThread()
+	add := func(kind, text string) int64 {
+		return historyEvent(t, h, store.Event{ThreadID: id, TurnID: "older", Kind: kind, AgentID: "manager", Text: text})
+	}
+	add("user_message", "Investigate the example")
+	ordinary := add("builtin_tool", `{"type":"aigateway.tool","request_id":"req","id":"other","tool_name":"Standalone tool","status":"completed"}`)
+	started := add("builtin_tool", `{"type":"aigateway.tool","request_id":"req","id":"agent","agent":true,"tool_name":"Review","status":"started"}`)
+	thought := add("builtin_tool", `{"type":"aigateway.tool","request_id":"req","id":"agent","agent":true,"tool_name":"Review","status":"running","schema":"agent_reasoning.v2","text":"Review the source","event_index":1}`)
+	nested := add("builtin_tool", `{"type":"aigateway.tool","request_id":"req","id":"lookup","parent_call_id":"agent","tool_name":"Lookup","status":"failed","error_code":"mcp_tool_timeout","error_message":"The tool request timed out after 30 seconds."}`)
+	childAnswer := add("builtin_tool", `{"type":"aigateway.tool","request_id":"req","id":"agent","agent":true,"tool_name":"Review","status":"running","schema":"agent_output.v2","text":"Child result","event_index":2}`)
+	terminal := add("builtin_tool", `{"type":"aigateway.tool","request_id":"req","id":"agent","agent":true,"tool_name":"Review","status":"completed"}`)
+	before := add("agent_message", "Parent result")
+	page := historyResponse(t, h, fmt.Sprintf("/api/threads/%s/log?view=messages&before=%d&limit=1", id, before))
+	for _, want := range []int64{started, thought, nested, childAnswer, terminal} {
+		if !hasHistorySeq(page.Events, want) {
+			t.Fatalf("older message history deferred the child observation at seq %d: %+v", want, page)
+		}
+	}
+	if hasHistorySeq(page.Events, ordinary) || len(page.HistoryWork) != 1 || page.HistoryWork[0].From != ordinary || page.HistoryWork[0].Through != ordinary {
+		t.Fatalf("ordinary hosted tool should retain its existing history fold: %+v", page)
+	}
+}

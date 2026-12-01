@@ -3,6 +3,7 @@ import { join } from "node:path"
 import { expect, test, type Page } from "@playwright/test"
 
 import { zipStore } from "../src/lib/documents/zip-store"
+import { previewAudioBytes } from "./fixtures/preview-audio"
 
 const imageBytes = readFileSync(new URL("./fixtures/preview-landscape.png", import.meta.url))
 
@@ -108,6 +109,70 @@ test("renders a DOCX heading", async ({ page }, info) => {
   await tree.getByRole("treeitem", { name: "note.docx", exact: true }).click()
   await expect(page.getByTestId("file-preview").getByRole("heading", { name: "Preview title", exact: true })).toBeVisible()
 })
+
+test("plays workspace audio and stops it when the preview closes", async ({ page }, info) => {
+  const name = "recording.wav"
+  const bytes = Buffer.from(previewAudioBytes())
+  const { tree } = await workspace(page, info.title, name, bytes, "audio/wav")
+  const row = tree.getByRole("treeitem", { name, exact: true })
+  await row.click()
+  const preview = page.getByTestId("file-preview")
+  const player = preview.locator("audio[controls]").and(preview.getByLabel(name, { exact: true }))
+  await expect(player).toBeVisible()
+  await expect.poll(() => player.evaluate((audio: HTMLAudioElement) => audio.duration)).toBe(4)
+  await expect(player).toHaveJSProperty("paused", true)
+  const downloading = page.waitForEvent("download")
+  await preview.getByRole("link", { name: "Download", exact: true }).click()
+  const download = await downloading
+  expect(download.suggestedFilename()).toBe(name)
+  expect(readFileSync((await download.path())!)).toEqual(bytes)
+
+  await player.click({ position: { x: 23, y: 27 } })
+  await expect.poll(() => player.evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeGreaterThan(0)
+  await player.click({ position: { x: 23, y: 27 } })
+  await expect(player).toHaveJSProperty("paused", true)
+  await player.evaluate((audio: HTMLAudioElement) => { audio.currentTime = 2 })
+  await expect(player).toHaveJSProperty("currentTime", 2)
+  await player.click({ position: { x: 23, y: 27 } })
+  await expect(player).toHaveJSProperty("paused", false)
+  const playing = await player.elementHandle()
+  // Native media controls handle their own keyboard events while focused.
+  await preview.getByRole("button", { name: "Close", exact: true }).click()
+  await expect(preview).toHaveCount(0)
+  await expect(tree).toBeFocused()
+  await expect.poll(() => playing!.evaluate((audio: HTMLAudioElement) => [audio.paused, audio.ended])).toEqual([true, false])
+  await tree.press("Enter")
+  await expect(player).toHaveJSProperty("paused", true)
+  await expect(player).toHaveJSProperty("currentTime", 0)
+})
+
+for (const contentType of ["audio/mp4", "video/mp4"]) {
+  test(`plays an AAC M4A workspace file served as ${contentType}`, async ({ page }, info) => {
+    const name = "recording.m4a"
+    const bytes = readFileSync(new URL("./fixtures/preview-recording.m4a", import.meta.url))
+    const { tree } = await workspace(page, info.title, name, bytes, "audio/mp4")
+    await page.route((url) => url.pathname.endsWith("/download/uploads/recording.m4a"), async (route) => {
+      const response = await route.fetch()
+      expect(await response.body()).toEqual(bytes)
+      await route.fulfill({ response, headers: { ...response.headers(), "content-type": contentType } })
+    })
+    const canDecodeAAC = await page.evaluate(() =>
+      document.createElement("audio").canPlayType('audio/mp4; codecs="mp4a.40.2"') !== "",
+    )
+    await tree.getByRole("treeitem", { name, exact: true }).click()
+    const preview = page.getByTestId("file-preview")
+    if (!canDecodeAAC) {
+      await expect(preview.getByRole("alert")).toHaveText("This audio file could not be played. You can still download it.")
+      await expect(preview.getByRole("link", { name: "Download", exact: true })).toBeVisible()
+      return
+    }
+    const player = preview.locator("audio[controls]")
+    await expect(player).toBeVisible()
+    await expect.poll(() => player.evaluate((audio: HTMLAudioElement) => audio.duration)).toBeGreaterThan(3)
+    await player.click({ position: { x: 23, y: 27 } })
+    await expect.poll(() => player.evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeGreaterThan(0)
+  })
+}
 
 test("zooms a decoded workspace image, restores its fit and downloads unchanged bytes", async ({ page }, info) => {
   const { tree, threadId, path } = await workspace(page, info.title, "landscape.png", imageBytes, "image/png")

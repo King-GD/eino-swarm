@@ -11,9 +11,10 @@ Open **Settings → Models → Optional AI features**. Each feature has one
 **Configure** button that opens its settings in a drawer on the right.
 
 Automatic naming starts enabled and uses the Gateway title model or the local
-default conversation model. Next-input suggestions, automatic graph recording,
-selection translation, Voice input and Read aloud start off on a new install.
-Turning off automatic graph recording keeps prior work records available.
+default conversation model. Next-input suggestions, selection translation,
+Voice input and Read aloud start off on a new install. The work graph starts
+enabled. The manager can save reusable findings supported by tool results. To add records from completed work,
+choose **Replay into the graph** or **Enrich from text** in Work records.
 A disabled feature keeps its saved model choice. If a selected service is
 unavailable, the feature can be configured when that service is ready.
 
@@ -811,6 +812,8 @@ The sidebar lists each project's conversations under its name. A folder, and
 Conversations, shows the five conversations active in the last seven days.
 **Show more** reveals the rest. A conversation that is mid-turn keeps a
 progress mark in that column even if you are looking at another one.
+Projects created or renamed on a paired phone appear automatically in the
+desktop or web sidebar on its next refresh, including empty projects.
 
 **New project** asks for three things:
 
@@ -867,12 +870,17 @@ graph is on top and the to-dos are below. A node is one thing of a catalog
 kind, and it is drawn when a stored link connects it to another subject. A plan, a phrase or an explanation is not a node; a real subject linked only to one of those stays on the graph. **Full screen** opens
 the graph large enough to read. Agents write it with their
 `update_graph` tool; the panel does not edit rows. **Replay into the graph**
-starts at the first completed round and walks each later round in order,
-recording what that round's stored response established. If the graph already
-has records, it asks first: clear everything and then write, or write on top
-of what is stored. Clearing removes the current task graph. Replay uses saved
-responses and is available from an idle, writable conversation. To correct a
-record, ask in the conversation.
+adds supported file and Web tool results from completed rounds using their
+saved receipts. It runs locally without a model and skips results already
+written by replay. If the graph has records, choose whether to keep them or
+clear the task graph first. Clearing also removes records that local replay
+cannot reconstruct.
+
+Use **Enrich from text** to ask the conversation's selected model for
+additional findings from completed answers. Additions cite the original
+answers. Running it again can pick up excerpts that have no write receipt.
+Both actions require an idle, writable conversation. To correct a record, ask
+in the conversation.
 
 **Work records** opens the **Current task** by default, even inside a project.
 Use **Merge into project** from the task view to copy its recorded findings
@@ -1374,5 +1382,10 @@ functions, and appear in the same turn's Trace. Web sources remain clickable
 in answers. Paired phone sessions using the PC inherit its provider
 configuration. Independent phone direct chat has its own configuration. See
 [provider cloud tools](CONFIG.md#provider-cloud-tools).
+
+When a third-party Gateway conversation delegates work, each child has its
+own section in the conversation. Expand its thought to read the published
+reasoning. The tools it used appear with their status, and its answer appears
+as regular Markdown in the same section.
 
 语音输入与朗读各有一个入口，位于「设置 → 模型 → 可选 AI 功能」。托管账号可以在抽屉中启用语音并调整网关允许的参数，模型与凭据由网关管理。

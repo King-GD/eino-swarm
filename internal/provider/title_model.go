@@ -1,9 +1,12 @@
 package provider
 
-import "github.com/LubyRuffy/eino-swarm/internal/config"
+import (
+	"strings"
 
-// AutomaticTitleModel follows the product's default source. A conversation's
-// temporary choice and historical title overrides do not select the namer.
+	"github.com/LubyRuffy/eino-swarm/internal/config"
+)
+
+// AutomaticTitleModel resolves the default namer for work without a conversation.
 func (p *Pool) AutomaticTitleModel() (ref config.ModelRef, role string, fixed bool, err error) {
 	if p.localExecution() || p.mock && p.activeAccount() == nil {
 		prov, err := p.ResolveModel("", "")
@@ -20,6 +23,22 @@ func (p *Pool) AutomaticTitleModel() (ref config.ModelRef, role string, fixed bo
 		return config.ModelRef{ProviderID: src.id, Model: "title"}, "title", true, nil
 	}
 	return config.ModelRef{ProviderID: src.id, Model: src.titleModelName()}, "title", src.negotiated, nil
+}
+
+// ConversationTitleModel uses the title role on the conversation's account source.
+func (p *Pool) ConversationTitleModel(sourceID string) (config.ModelRef, string, bool, error) {
+	if !strings.HasPrefix(sourceID, config.AccountSourcePrefix) {
+		return p.AutomaticTitleModel()
+	}
+	src := p.accountForExecution(sourceID)
+	ref, _ := p.ConversationRoleSelection("title", sourceID, "", "")
+	if src == nil || ref.Model == "" {
+		return config.ModelRef{}, "", false, ErrModelPolicy
+	}
+	if src.negotiated || ref.Model == "title" {
+		return ref, "title", true, nil
+	}
+	return ref, "conversation", false, nil
 }
 
 func (s *AccountSource) titleModelName() string {

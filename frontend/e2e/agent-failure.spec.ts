@@ -7,7 +7,7 @@ const timeoutError = `swarm: agent ${workerID} exceeded timeout 2m0s (1 consecut
 
 // Replay fixtures isolate the presentation contract; worker-timeout.spec.ts
 // separately obtains the same error from the real offline worker watchdog.
-async function failureHistory(page: Page, error: string, parent = false) {
+async function failureHistory(page: Page, error: string, parent = false, interruptionDetail?: string) {
   await page.route(/\/api\/threads\/[^/]+\/log(?:\?|$)/, async (route) => {
     const response = await route.fetch()
     const body = await response.json()
@@ -22,6 +22,10 @@ async function failureHistory(page: Page, error: string, parent = false) {
         kind: "agent_message", agent_id: workerID,
         text: `Verification progress ${index + 1}. Checked the assigned inputs and recorded the findings.`,
       })),
+      ...(interruptionDetail ? [{
+        kind: "generation_interrupted", agent_id: workerID,
+        text: JSON.stringify({ reason: "model_error", detail: interruptionDetail, recovery: "none" }),
+      }] : []),
       ...(parent
         ? [{ kind: "error", err: error }]
         : [{ kind: "finished", agent_id: workerID, err: error }, { kind: "done" }]),
@@ -81,6 +85,21 @@ test("an ambiguous provider deadline shows the cause without a watchdog repair l
   const failure = await openFailure(page)
   await expect(failure).toContainText("provider request: context deadline exceeded")
   await expect(failure.getByRole("button")).toHaveCount(0)
+})
+
+test("shows the same Responses failure in the worker card and generation notice after reload", async ({ page }) => {
+  const raw = "[NodeRunError] responses did not complete: upstream did not provide a reason\n----------------\nnode path: [node_1, ChatModel]"
+  const detail = "the model service returned an incomplete response without giving a reason"
+  const reason = "The model service returned an incomplete response without giving a reason."
+  await failureHistory(page, raw, false, detail)
+  await freshConversation(page)
+  for (let replay = 0; replay < 2; replay++) {
+    const card = await openFailure(page)
+    await expect(card).toContainText(reason)
+    await expect(card).not.toContainText(/NodeRunError|node path|ChatModel/)
+    await expect(page.getByTestId("generation-notice")).toContainText(reason)
+    if (replay === 0) await reloadOpenConversation(page)
+  }
 })
 
 test("workers stopped by a failed turn retain the parent cause after reload", async ({ page }) => {

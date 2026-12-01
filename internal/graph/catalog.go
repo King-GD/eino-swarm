@@ -285,6 +285,20 @@ func (c *Catalog) Describe() string {
 	return strings.TrimRight(b.String(), "\n")
 }
 
+// DescribeIdentities keeps the write surface small. The reader can retrieve
+// the full definition when the model needs more than a kind's identity.
+func (c *Catalog) DescribeIdentities() string {
+	kinds := make([]string, 0, len(c.Kinds))
+	for _, k := range c.Kinds {
+		keys := make([]string, 0, len(k.Keys))
+		for _, key := range k.Keys {
+			keys = append(keys, strings.Join(key.Parts, "+"))
+		}
+		kinds = append(kinds, k.ID+"("+strings.Join(keys, "|")+")")
+	}
+	return strings.Join(kinds, ", ")
+}
+
 func displayFields(rule string) []string {
 	if !strings.Contains(rule, "{") {
 		return []string{rule}

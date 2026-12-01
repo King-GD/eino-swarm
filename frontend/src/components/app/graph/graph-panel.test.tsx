@@ -68,6 +68,19 @@ describe("the work-record panel", () => {
     await waitFor(() => expect(drawn.nodes.find((node) => node.id === "s2")?.ring).toBe("pending"))
   })
 
+  it("labels files by their leaf names while keeping the original paths in their details", async () => {
+    const paths = ["/shared/workspaces/analysis/report.md", "C:\\workspaces\\analysis\\资料\\", "notes.txt", "/"]
+    const files = paths.map((name, i) => ({ ...view.subjects[0], id: `file-${i}`, kind: "file", name, attrs: { path: name } }))
+    vi.mocked(graphAPI.thread).mockResolvedValueOnce({
+      ...view, subjects: [...view.subjects, ...files], links: [...view.links, ...files.map((file) => ({ id: file.id, from: "s1", to: file.id, rel: "uses" }))],
+    })
+    render(<GraphPanel threadId="th" />)
+    await screen.findByTestId("graph-stub")
+    expect(drawn.nodes.map(({ label }) => label)).toEqual(["Acme", "acme/app", "203.0.113.9", "report.md", "资料", "notes.txt", "/"])
+    act(() => drawn.select(files[0].id))
+    expect(await screen.findByRole("region", { name: paths[0] })).toBeVisible()
+  })
+
   it("shows and clears in-progress rings at the same committed revision", async () => {
     const stable: GraphView = {
       ...view, todos: view.todos.map((todo) => todo.status === "doing" ? { ...todo, status: "open" } : todo),
@@ -137,9 +150,13 @@ describe("the work-record panel", () => {
     expect(onExtract).toHaveBeenCalledWith("th", false)
     rerender(<GraphPanel threadId="th" running onExtract={onExtract} />)
     expect(screen.getByRole("button", { name: "Replay into the graph" })).toBeDisabled()
-    expect(screen.getByText("Replaying this conversation round by round. The graph changes when a round is recorded.")).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Enrich from text" })).toBeDisabled()
+    expect(screen.queryByText("Adding supported tool results from completed rounds…")).toBeNull()
+    rerender(<GraphPanel threadId="th" running replayMode="local" onExtract={onExtract} />)
+    expect(screen.getByText("Adding supported tool results from completed rounds…")).toBeTruthy()
     rerender(<GraphPanel projectId="pj" onExtract={onExtract} />)
     expect(screen.queryByRole("button", { name: "Replay into the graph" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Enrich from text" })).toBeNull()
   })
 
   it("opens the task graph, merges only into its assigned project, and switches scope explicitly", async () => {

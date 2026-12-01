@@ -72,6 +72,20 @@ export function t(key: MessageKey, vars?: Record<string, string | number>): stri
   return s
 }
 
+export function localizeModelFailure(text: string): string {
+  switch (text) {
+    case "model response read timed out":
+      return t("notice.modelServiceReadTimeout")
+    case "the model service returned an incomplete response without giving a reason":
+    case "responses did not complete: upstream did not provide a reason":
+      return t("notice.modelServiceIncompleteNoReason")
+    case "a hosted tool did not finish before its deadline":
+      return t("notice.hostedToolTimeout")
+    default:
+      return text
+  }
+}
+
 export function toggleLocale(): Locale {
   const next: Locale = current === "zh" ? "en" : "zh"
   setLocale(next)

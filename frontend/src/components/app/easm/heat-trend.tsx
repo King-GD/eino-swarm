@@ -1,7 +1,7 @@
 import { Loader2 } from "lucide-react"
 import { useId } from "react"
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
-import type { TooltipProps } from "recharts"
+import type { TooltipContentProps } from "recharts"
 import { ChartAreaGradient } from "../../shared/chart-area-gradient"
 import { chartTooltipSurface } from "../../../lib/glass"
 import { useEasmText } from "../../../lib/easm/messages"
@@ -11,7 +11,7 @@ const LINE = "hsl(var(--chart-1))"
 
 /** Only the date is named: the curve carries the trend, and a daily figure
  *  would be read as an exact number the source does not vouch for. */
-function HeatTooltip({ active, payload, label }: TooltipProps<number, string>) {
+function HeatTooltip({ active, payload, label }: TooltipContentProps) {
   if (!active || !payload?.length) return null
   return (
     <div className={`rounded-[var(--radius-surface,var(--radius-lg))] px-3 py-2 text-xs ${chartTooltipSurface}`}>{label}</div>
@@ -41,7 +41,7 @@ export function HeatTrend({ heat, loading, className }: {
                   crosshair and a token-ringed point, not Recharts' gray. */}
               <Tooltip
                 cursor={{ stroke: "hsl(var(--muted-foreground))", strokeOpacity: 0.35, strokeWidth: 1 }}
-                content={<HeatTooltip />}
+                content={HeatTooltip}
               />
               <Area type="monotone" dataKey="value" isAnimationActive={false} stroke={LINE} strokeWidth={2} fill={`url(#${fillId})`} fillOpacity={1}
                 dot={{ r: 3, stroke: LINE, strokeWidth: 1.5, fill: "hsl(var(--card))" }}

@@ -73,7 +73,7 @@ func (e *Engine) TranslateSelection(ctx context.Context, threadID, text string) 
 	if !e.pool.FeatureAvailable(providerID, "translation") {
 		return "", provider.ErrModelPolicy
 	}
-	if ref, configured := e.pool.RoleSelection("translation", providerID, modelName); configured {
+	if ref, configured := e.pool.ConversationRoleSelection("translation", providerID, providerID, modelName); configured {
 		if ref.ProviderID == "" || ref.Model == "" {
 			return "", provider.ErrModelPolicy
 		}
@@ -81,9 +81,9 @@ func (e *Engine) TranslateSelection(ctx context.Context, threadID, text string) 
 	}
 	ctx, cancel := context.WithTimeout(ctx, selectionTranslationTimeout)
 	defer cancel()
-	if id, _, ok := e.enabledAccountRole("translation"); ok && id == providerID {
+	if e.pool.UsesFixedChatRole(providerID, "translation", modelName) {
 		limit := min(selectionTranslationMaxTokens, e.cfg.SwarmSnapshot().CompletionTokenLimit())
-		translated, err := e.pool.CompleteFixedChat(ctx, id, "translation", selectionTranslationPrompt(), text, limit)
+		translated, err := e.pool.CompleteFixedChat(ctx, providerID, "translation", selectionTranslationPrompt(), text, limit)
 		if ctx.Err() != nil {
 			return "", context.Cause(ctx)
 		}

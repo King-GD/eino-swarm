@@ -59,6 +59,8 @@ type Engine struct {
 	log            *slog.Logger
 	mcp            *mcpclient.Manager
 
+	projectsRevision atomic.Pointer[string]
+
 	mu               sync.Mutex
 	runtimes         map[string]*runtime
 	subs             map[string]map[int]*subscriber
@@ -186,6 +188,7 @@ func NewWithAnswerRecoveryClock(cfg *config.Config, st *store.Store, pool *provi
 	if cfg != nil {
 		e.mcp.SetCatalogDir(cfg.DataDir())
 	}
+	e.markProjectsChanged()
 	e.mcp.UseRemoteSwitches(func() []config.MCPServer {
 		if e.cfg == nil {
 			return nil
@@ -431,10 +434,14 @@ func (e *Engine) SetThreadProvider(id, providerID, model string) error {
 	if err != nil {
 		return err
 	}
-	return e.store.UpdateThread(id, map[string]any{
+	if err := e.store.UpdateThread(id, map[string]any{
 		"provider_id": prov.ID,
 		"model":       strings.TrimSpace(model),
-	})
+	}); err != nil {
+		return err
+	}
+	e.reindex(id)
+	return nil
 }
 
 // SetThreadReasoning switches a conversation's thinking level from its next

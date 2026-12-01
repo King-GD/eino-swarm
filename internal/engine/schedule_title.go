@@ -47,7 +47,7 @@ func (e *Engine) runScheduleTitle(id, origin, prompt string) {
 	if origin != "" {
 		turnID = e.lastTurnID(origin)
 	}
-	raw, err := e.generateAutomaticTitle(origin, turnID, scheduleTitlePrompt(), titleInput(prompt, ""))
+	raw, err := e.generateAutomaticTitle(origin, turnID, "", scheduleTitlePrompt(), titleInput(prompt, ""))
 	if !e.cfg.SwarmSnapshot().AutoTitle {
 		return
 	}

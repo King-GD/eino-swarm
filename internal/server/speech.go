@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/LubyRuffy/eino-swarm/internal/speech"
+	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"github.com/gin-gonic/gin"
 )
 
@@ -15,6 +16,40 @@ const speechHTTPConcurrency = 4
 
 func (s *Server) speechService() *speech.Service {
 	return speech.New(s.engine.Config(), s.engine.Providers())
+}
+
+// conversationSpeech checks the UI's captured choice before accepting each
+// segment. Settings tests and older clients send neither query parameter.
+func (s *Server) conversationSpeech(c *gin.Context) *speech.Service {
+	service := s.speechService()
+	threadID := c.Query("thread_id")
+	expected, scoped := c.GetQuery("provider_id")
+	if threadID == "" {
+		if scoped {
+			s.failSpeech(c, &speech.Error{Code: "speech_configuration_changed", Status: http.StatusConflict})
+			return nil
+		}
+		return service
+	}
+	thread, err := s.engine.Store().GetThread(threadID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			s.missingRecord(c, "thread_not_found", "This conversation no longer exists. Refresh the conversation list.", gin.H{"thread_id": threadID})
+		} else {
+			s.fail(c, err)
+		}
+		return nil
+	}
+	if scoped && expected != thread.ProviderID {
+		s.failSpeech(c, &speech.Error{Code: "speech_configuration_changed", Status: http.StatusConflict})
+		return nil
+	}
+	target, err := s.engine.Providers().StoredConversationModel(thread.ProviderID, thread.Model)
+	if err != nil {
+		s.failSpeech(c, &speech.Error{Code: "speech_role_unavailable", Status: http.StatusForbidden})
+		return nil
+	}
+	return service.ForConversation(target.ID)
 }
 
 func (s *Server) admitSpeech(c *gin.Context) bool {
@@ -33,7 +68,10 @@ func (s *Server) transcribeAudio(c *gin.Context) {
 		return
 	}
 	defer func() { <-s.audioCalls }()
-	service := s.speechService()
+	service := s.conversationSpeech(c)
+	if service == nil {
+		return
+	}
 	view := service.Snapshot()
 	if !view.Input.Ready {
 		s.failSpeech(c, &speech.Error{Code: view.Input.Reason, Status: http.StatusForbidden})
@@ -100,9 +138,13 @@ func (s *Server) synthesizeAudio(c *gin.Context) {
 		return
 	}
 	defer func() { <-s.audioCalls }()
-	service := s.speechService()
+	service := s.conversationSpeech(c)
+	if service == nil {
+		return
+	}
+	view := service.Snapshot()
 	// JSON escaping can expand one four-byte rune into twelve ASCII bytes.
-	limit := int64(service.Snapshot().Limits.ChunkChars)*12 + 1024
+	limit := int64(view.Limits.ChunkChars)*12 + 1024
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, limit)
 	defer c.Request.Body.Close()
 	var input struct {
@@ -112,7 +154,7 @@ func (s *Server) synthesizeAudio(c *gin.Context) {
 		s.failSpeech(c, &speech.Error{Code: "speech_invalid_text", Status: 400})
 		return
 	}
-	if service.Snapshot().Output.Format == "pcm" {
+	if view.Output.Format == "pcm" {
 		s.streamSynthesizedAudio(c, service, input.Text)
 		return
 	}

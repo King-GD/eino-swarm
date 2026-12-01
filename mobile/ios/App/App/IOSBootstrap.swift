@@ -10,8 +10,8 @@ import WebKit
     }
 
     private static let marker = "// zwai-ios-static-config-bootstrap\n"
-    // These identify the pinned 7.6.9 SwiftPM framework resource and the same
-    // body with only the two static config checks changed. Review on SDK upgrades.
+    // Capacitor 7.6.11 retains the 7.6.9 bridge bytes. The adapted digest covers
+    // the same script with only the two static config checks changed.
     private static let legacyDigest = "48b589d954751db7ebad3f5ef6983b523f96bab4c2db0b0f85b8a311b0123a5e"
     private static let adaptedDigest = "d262ee981cb06f7242f6b0b38b700fc70105b02ced7431c1e9d0c910095d3503"
 

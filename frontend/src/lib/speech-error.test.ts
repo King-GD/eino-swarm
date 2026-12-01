@@ -4,6 +4,12 @@ import { t } from "./i18n"
 import { speechFailureMessage } from "./speech-error"
 
 describe("speech failure text", () => {
+  it("points read-aloud billing failures to the account in both interface languages", () => {
+    const denied = new ApiError("Voice request could not be completed.", 402, "speech_payment_required")
+    expect(speechFailureMessage(denied, (key) => t("zh", key))).toBe("语音服务拒绝了本次计费请求。请检查所用账号的余额或付费权限后重试。")
+    expect(speechFailureMessage(denied, (key) => t("en", key))).toBe("The voice service declined billing for this request. Check the account balance or billing permissions and try again.")
+  })
+
   it("uses the interface language instead of the generic English voice sentence", () => {
     const missing = new ApiError("Voice request could not be completed.", 400, "speech_not_configured")
     const rejected = new ApiError("Voice request could not be completed.", 502, "speech_upstream_error")

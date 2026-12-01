@@ -10,6 +10,7 @@ describe("workspace file paths in an answer", () => {
     expect(workspaceFilePath("报告/清单.md")).toBe("报告/清单.md")
     expect(workspaceFilePath("shot.png")).toBe("shot.png")
     expect(workspaceFilePath("book.docx")).toBe("book.docx")
+    expect(workspaceFilePath("results/recording.MP3")).toBe("results/recording.MP3")
   })
 
   it("rejects urls, directories, traversal and names the preview cannot open", () => {

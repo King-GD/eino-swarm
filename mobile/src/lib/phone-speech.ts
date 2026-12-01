@@ -44,23 +44,40 @@ let executionKey = ""
 let pcOwner: RemoteLink | null | undefined
 let gatewayOwner = ""
 
-function publish(forceCancel: boolean) {
+function voiceSelection(sourceID?: string) {
+  const scoped = sourceID?.startsWith("gateway:") ? sourceID : undefined
   const session = loadGatewaySession()
   const authorized = Boolean(session && gatewayAuthorityCurrent(session))
   const connected = Boolean(source?.link?.alive())
-  const preferred = standalone ? localSpeechSnapshot() : source?.cached?.snapshot
-  const gateway = session && authorized ? currentGatewayVoice(session) : undefined
+  const pairedAccountMatches = !source || !session || (
+    (!source.pc.gatewayOrigin || source.pc.gatewayOrigin === session.origin) &&
+    (!source.pc.gatewayOwnerID || source.pc.gatewayOwnerID === session.user.id) &&
+    (!source.pc.gatewayMobileID || source.pc.gatewayMobileID === session.device.id)
+  )
+  const configured = standalone ? localSpeechSnapshot() : source?.cached?.snapshot
+  // A PC override can supply preferences only on the requested source. Keep a
+  // paired PC's explicit opt-out even when its configured source is different.
+  const preferred = !scoped || !configured ? configured : {
+    ...configured,
+    input: speechRoute(configured, "input")?.source_id === scoped ? configured.input : { ...configured.input, enabled: false, ready: false },
+    output: speechRoute(configured, "output")?.source_id === scoped ? configured.output : { ...configured.output, enabled: false, ready: false },
+  }
+  const gateway = session && authorized && (!scoped || pairedAccountMatches) ? currentGatewayVoice(session, scoped) : undefined
   const gatewayAllowed = (kind: "input" | "output") => {
     const route = preferred && speechRoute(preferred, kind)
     return Boolean(route?.execution === "gateway" && session && authorized && route.gateway_origin === session.origin &&
       gatewayCapabilityAllows(session, route.source_id, kind === "input" ? "transcription" : "speech") &&
-      (!source?.pc.gatewayOrigin || source.pc.gatewayOrigin === session.origin) &&
-      (!source?.pc.gatewayOwnerID || source.pc.gatewayOwnerID === session.user.id) &&
-      (!source?.pc.gatewayMobileID || source.pc.gatewayMobileID === session.device.id))
+      pairedAccountMatches)
   }
-  const chosen = selectPhoneSpeech(gateway, preferred, standalone, connected, gatewayAllowed)
-  owners = chosen.owners
+  const chosen = selectPhoneSpeech(gateway, preferred, standalone && !scoped, connected, gatewayAllowed)
   const speech = session && chosen.snapshot ? authoritativeGatewayAudio(session,chosen.snapshot) ?? chosen.snapshot : chosen.snapshot
+  return { speech, owners: chosen.owners, session, connected }
+}
+
+function publish(forceCancel: boolean) {
+  const selection = voiceSelection()
+  const { speech, session, connected } = selection
+  owners = selection.owners
   const key = speechExecutionKey(speech, owners)
   const usesPC = Object.values(owners).includes("pc")
   const usesGateway = Object.values(owners).includes("gateway")
@@ -178,15 +195,25 @@ export function usePhoneSpeechSync(link: RemoteLink | null, pc: SavedLink | unde
   }, [link, binding])
 }
 
-export function usePhoneSpeech(): PhoneSpeechState { return useSyncExternalStore(subscribe, snapshot, snapshot) }
+export function usePhoneSpeech(sourceID?: string): PhoneSpeechState {
+  const current = useSyncExternalStore(subscribe, snapshot, snapshot)
+  if (!sourceID?.startsWith("gateway:")) return current
+  const { speech } = voiceSelection(sourceID)
+  return { ...current, snapshot: speech,
+    inputReady: Boolean(speech?.input.enabled && speech.input.ready),
+    outputReady: Boolean(speech?.output.enabled && speech.output.ready) }
+}
 
-async function call(operation: "transcribe" | "speak", input: Blob | string, signal: AbortSignal): Promise<string | SpeechAudio> {
+async function call(operation: "transcribe" | "speak", input: Blob | string, signal: AbortSignal, sourceID?: string): Promise<string | SpeechAudio> {
   const target = source
-  const speech = state.snapshot
+  const scoped = sourceID?.startsWith("gateway:") ? voiceSelection(sourceID) : undefined
+  const speech = scoped ? scoped.speech : state.snapshot
   const kind = operation === "transcribe" ? "input" : "output"
-  const owner = owners[kind]
+  const owner = (scoped?.owners ?? owners)[kind]
   const epoch = state.epoch
-  if (!speech || !owner || !(kind === "input" ? state.inputReady : state.outputReady)) throw new SpeechCallError("unavailable")
+  if (!speech || !owner || !speech[kind].enabled || !speech[kind].ready) throw new SpeechCallError("unavailable")
+  const scopedKey = scoped && speechExecutionKey(speech, scoped.owners)
+  let checkedState = state
   const controller = new AbortController()
   const abort = () => controller.abort()
   requests.add(controller)
@@ -195,6 +222,11 @@ async function call(operation: "transcribe" | "speak", input: Blob | string, sig
   const release = () => { signal.removeEventListener("abort", abort); requests.delete(controller); abort() }
   const check = () => {
     if (controller.signal.aborted || state.epoch !== epoch || (owner === "pc" && (source?.link !== target?.link || !target?.link?.alive()))) throw new DOMException("Aborted", "AbortError")
+    if (scoped && checkedState !== state) {
+      const latest = voiceSelection(sourceID)
+      if (speechExecutionKey(latest.speech, latest.owners) !== scopedKey) throw new DOMException("Aborted", "AbortError")
+      checkedState = state
+    }
   }
   try {
     let result: string | SpeechAudio
@@ -225,9 +257,11 @@ async function call(operation: "transcribe" | "speak", input: Blob | string, sig
   } finally { if (!retained) release() }
 }
 
-export async function transcribePhoneSpeech(blob: Blob, signal: AbortSignal): Promise<string> {
-  const text = transcriptionText(await call("transcribe", blob, signal) as string)
+export async function transcribePhoneSpeech(blob: Blob, signal: AbortSignal, sourceID?: string): Promise<string> {
+  const text = transcriptionText(await call("transcribe", blob, signal, sourceID) as string)
   if (!text.trim()) throw new SpeechCallError("empty")
   return text
 }
-export async function synthesizePhoneSpeech(text: string, signal: AbortSignal): Promise<SpeechAudio> { return await call("speak", text, signal) as SpeechAudio }
+export async function synthesizePhoneSpeech(text: string, signal: AbortSignal, sourceID?: string): Promise<SpeechAudio> {
+  return await call("speak", text, signal, sourceID) as SpeechAudio
+}

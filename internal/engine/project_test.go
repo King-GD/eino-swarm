@@ -13,6 +13,46 @@ import (
 	"github.com/cloudwego/eino/components/tool"
 )
 
+func TestProjectManagementWritesInvalidateOpenSidebars(t *testing.T) {
+	e := newTestEngine(t)
+	previous := e.ProjectsRevision()
+	if previous == "" {
+		t.Fatal("engine has no initial project revision")
+	}
+	changed := func() {
+		t.Helper()
+		if next := e.ProjectsRevision(); next == previous || next == "" {
+			t.Fatalf("project revision did not advance from %q", previous)
+		} else {
+			previous = next
+		}
+	}
+	p, err := e.CreateProject("Project", "", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed()
+	name := "Updated"
+	if _, err := e.UpdateProject(p.ID, &name, nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	changed()
+	if err := e.ReorderProjects([]string{p.ID}); err != nil {
+		t.Fatal(err)
+	}
+	changed()
+	if err := e.ReorderProjects([]string{"missing"}); err == nil {
+		t.Fatal("reordered a missing project")
+	}
+	if err := e.ReorderProjects(nil); err != nil || e.ProjectsRevision() != previous {
+		t.Fatalf("refused or empty reorder invalidated the sidebar: %v", err)
+	}
+	if err := e.DeleteProject(p.ID); err != nil {
+		t.Fatal(err)
+	}
+	changed()
+}
+
 func TestCreatingAProjectPreparesItsDirectories(t *testing.T) {
 	e := newTestEngine(t)
 	p, err := e.CreateProject("Work", "the project's own instruction", "", true)

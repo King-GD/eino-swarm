@@ -13,8 +13,9 @@ type ExtractGraph = (threadId: string, clear: boolean, ownerId?: string) => Prom
 /** The work-record panel: the graph of what the agents found on top, the
  *  ordered to-dos below. The panel does not edit rows. Update starts a turn
  *  that records what this conversation has already established. */
-export function GraphPanel({ threadId, projectId, running = false, visible = true, onExtract }: GraphOwner & {
+export function GraphPanel({ threadId, projectId, running = false, replayMode, visible = true, onExtract }: GraphOwner & {
   running?: boolean
+  replayMode?: "local" | "semantic"
   visible?: boolean
   onExtract?: ExtractGraph
 }) {
@@ -46,7 +47,8 @@ export function GraphPanel({ threadId, projectId, running = false, visible = tru
   const extract = (
     <ExtractButton key={ownerId} view={view} threadId={taskScope ? threadId : undefined} running={running}
       label={t("graph.extract")} hint={t("graph.extractHint")}
-      onExtract={onExtract ?? ((id, clear, ownerId) => useApp.getState().extractGraph(id, clear, ownerId))} />
+      onExtract={onExtract ?? ((id, clear, ownerId) => useApp.getState().extractGraph(id, clear, ownerId))}
+      onEnrich={(id) => useApp.getState().extractGraph(id, false, undefined, true)} />
   )
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -57,7 +59,9 @@ export function GraphPanel({ threadId, projectId, running = false, visible = tru
           <Button size="sm" variant={taskScope ? "ghost" : "secondary"} aria-pressed={!taskScope}
             onClick={() => setShowProject(true)}>{t("graph.projectScope")}</Button>
         </div>}
-        {taskScope && running && <span className="mr-auto text-xs text-muted-foreground">{t("graph.extracting")}</span>}
+        {taskScope && running && replayMode && <span className="mr-auto text-xs text-muted-foreground" role="status">
+          {t(replayMode === "semantic" ? "graph.enriching" : "graph.extracting")}
+        </span>}
         {extract}
         {taskScope && projectId && <Button variant="outline" size="sm" title={t("graph.mergeHint")}
           disabled={merging || !(view?.total || view?.todos.length)} onClick={() => void merge()}>
@@ -78,23 +82,24 @@ export function GraphPanel({ threadId, projectId, running = false, visible = tru
   )
 }
 
-function ExtractButton({ threadId, view, running, label, hint, onExtract }: {
+function ExtractButton({ threadId, view, running, label, hint, onExtract, onEnrich }: {
   threadId?: string
   view?: GraphView
   running: boolean
   label: string
   hint: string
   onExtract: ExtractGraph
+  onEnrich: (threadId: string) => Promise<boolean>
 }) {
   const t = useT()
   const [pending, setPending] = useState(false)
   const [ask, setAsk] = useState(false)
   if (!threadId) return null
   const occupied = !!view && (view.subjects.length > 0 || view.todos.length > 0 || view.total > 0)
-  const start = (ownerId?: string) => {
+  const start = (ownerId?: string, semantic = false) => {
     setAsk(false)
     setPending(true)
-    const request = ownerId ? onExtract(threadId, true, ownerId) : onExtract(threadId, false)
+    const request = semantic ? onEnrich(threadId) : ownerId ? onExtract(threadId, true, ownerId) : onExtract(threadId, false)
     void request.finally(() => setPending(false))
   }
   return (
@@ -103,14 +108,18 @@ function ExtractButton({ threadId, view, running, label, hint, onExtract }: {
         onClick={() => { if (occupied) setAsk(true); else start() }}>
         {label}
       </Button>
+      <Button type="button" variant="outline" size="sm" title={t("graph.enrichHint")} disabled={running || pending || !view}
+        onClick={() => start(undefined, true)}>
+        {t("graph.enrich")}
+      </Button>
       <Dialog open={ask} onOpenChange={setAsk}>
         <DialogContent>
           <DialogTitle>{t("graph.extractAsk")}</DialogTitle>
           <DialogDescription>{t("graph.extractAskBody")}</DialogDescription>
           <div className="flex flex-wrap justify-end gap-2">
             <Button type="button" variant="outline" size="sm" onClick={() => setAsk(false)}>{t("graph.extractCancel")}</Button>
-            <Button type="button" variant="outline" size="sm" onClick={() => start()}>{t("graph.extractKeep")}</Button>
-            <Button type="button" size="sm" disabled={!view?.owner_id}
+            <Button type="button" size="sm" onClick={() => start()}>{t("graph.extractKeep")}</Button>
+            <Button type="button" variant="outline" size="sm" disabled={!view?.owner_id}
               onClick={() => { if (view?.owner_id) start(view.owner_id) }}>{t("graph.extractClear")}</Button>
           </div>
         </DialogContent>

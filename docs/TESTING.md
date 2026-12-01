@@ -92,6 +92,12 @@ Unit tests cover device reconnection, fallback errors, cancellation and keeping
 Stop available when settings change during playback. Browser tests use loopback
 services and fake audio devices.
 
+For the auxiliary-source browser fixture, run `npm run build` in `frontend/`
+then `ZWAI_E2E_AUXILIARY_SOURCE=1 npm run e2e` with a dedicated port and output
+directory. The same conversation switches from preset billing refusal to
+direct Gateway playback and quota refusal, then back to the preset. The
+fixture also verifies translation and decisions across the two sources.
+
 `internal/config/speech_test.go` and `internal/speech/service_test.go` cover
 independent switches, private settings, typed model discovery, Gateway role
 resolution, exact multipart/audio bytes, request limits and real HTTP
@@ -511,19 +517,18 @@ write: a phrase is not a node, and a real subject that has a stored link stays
 visible when the other end is a phrase. The seeded `DropPhraseNeighbor` case is
 the old panel filter, which dropped that subject; the panel now keeps it. A stored subject with no
 link, including the single subject of an empty graph, is reachable and is not
-drawn. `models/graph/GraphRecord.tla` (`graph-record-*`) is the one recording
-pass: a writable turn with unrecorded tool results is withheld once, the next
-answer is kept even when nothing was written. A read-only or off graph, an
-unreadable allowance or count, and a failed allowance write publish the original
-answer. Restart retains a stored allowance. `models/graph/GraphRevision.tla`
+drawn. `models/graph/GraphRecord.tla` (`graph-record-*`) checks that an
+ordinary manager may elect to write with a scoped receipt and can publish an
+admissible answer with unrecorded results. Seeded faults bypass write scope
+and evidence checks or restore the answer hold. `models/graph/GraphRevision.tla`
 (`graph-revision-*`) is the committed revision: a commit and a clear of an
 existing graph each advance it, a refusal and a preview do not, and the client
 keeps a newer picture. `models/graph/GraphDelivery.tla` (`graph-delivery-*`)
 checks owner changes on an open stream, including equal or lower revisions and
 an old reply that finishes late. `models/graph/GraphReplay.tla` (`graph-replay-*`)
 checks independent receipts for source rounds, immutable receipts on retry,
-refusal during a pending question or planning, and rejection of a stale clear
-confirmation. Both models check that the guarded behaviors are reachable and
+refusal during a pending question or planning, rejection of a stale clear
+confirmation, and model calls only for explicit enrichment. The models check that the guarded behaviors are reachable and
 that removing the guards produces the expected counterexamples.
 The `stream-work-revision` case rejects emitting a work revision as the
 conversation's SSE cursor, and the Inspector cases cover the Work records tab's
@@ -547,19 +552,54 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   turn. `internal/store/graph_merge_test.go` checks task-to-project copy,
   matching identities, remapped links and to-dos, same-revision and concurrent
   retries, legacy project rows and rollback after failed writes. `internal/graph/types_test.go` covers the 32/33 evidence boundary.
-- `go test -race ./internal/engine -run 'Test(ManagerWritesAndReads|GraphSwitchOff|GraphGuidance|DelegatedWorkerWritesTheGraph|Digest|AFinishedAnswerRecords|AnAnswerWithoutToolResults|ASecondAnswerStands|GraphRecord)'`
-  drives `update_graph`/`read_graph` through the real Registry, ADK and HTTP
-  adapter: the schemas offered, atomic refusals returned as repairable tool
-  results, one recording pass before a final answer that leaves tool results
-  unrecorded (`TestAFinishedAnswerRecordsUnwrittenToolResultsOnce`), the switch frozen per turn and a late write refused after it is off,
-  a task-agnostic prompt, a delegated worker writing under its own identity, and a
-  digest that lists identifiers and never attribute values. A write failure on
-  the allowance event preserves the first answer without another model request.
+- `go test -race ./internal/engine -run 'Test(OrdinaryAnswer|VoluntaryGraph|ManagerReadsTheExistingGraph|GraphSwitchOff|GraphGuidance|DelegatedWorkerReadsTheGraph|Digest|LegacyGraphReplay|GraphWritesAreRefused)'`
+  exercises the real Registry, ADK and HTTP model boundary. It verifies that
+  the manager can choose to write with the selected source receipt, the worker
+  can read existing records, and the original chart
+  answer is delivered immediately after its ordinary tool result, and the
+  result stays available for local replay. It checks privacy of the read
+  surface, recovery of old extraction turns, and refusal of synthetic replay
+  credentials during ordinary writes.
 - `go test -race ./internal/engine -run 'Test(GraphReplay|ExtractGraph)'` uses
   the loopback model adapter with independent replays of completed source rounds.
   It checks reuse of a raw tool ID across rounds, exact retry and changed-body
   refusal within one round, the current digest, and zero replay requests when
   clearing would consume a human answer or overwrite a read-only planning graph.
+- `TestLocalGraphReplayOnlyAddsFreshPairedCompletedEvidence` checks the model-free
+  entry point without a configured provider, stable evidence under a second run,
+  and refusal to project failed or ambiguously paired results.
+  `TestLocalGraphReplayFindsEvidenceAfterAFullPageOfUnusableReceipts`
+  checks that an entire page with no writes cannot hide a later fetch result.
+  `TestLocalGraphReplayResumesAfterClearWithoutLosingCommittedReceipts`
+  exercises startup recovery after a clear and first commit. The store also
+  checks that a different replay can still perform a new explicit clear.
+  `TestGraphReplaySameHistoryLatencyAndEvidenceCoverage` drives the legacy,
+  local and local-plus-enrichment paths with identical transcripts. It logs
+  time to the first linked snapshot, wall time, actual loopback model request
+  counts and coverage against the fixture's six subjects and three links.
+  The loopback model has a fixed 40 ms response delay. Its answers exercise
+  validation and provenance without estimating production model quality.
+- `TestGraphSemanticReplayUsesSourceOrderWithAuthorizedDecisionModel`
+  drives both replay modes through a Gateway fixture with a decision model.
+  It checks zero model calls for local replay, no decision request during
+  semantic generation, and thirteen excerpts submitted in original order
+  with citations to their distinct answer events.
+- `TestGraphSemanticReplayResubmitsOnlyAnswersWithoutAWriteReceipt` drives
+  repeated enrichment over HTTP. It checks that previously omitted answers
+  can still contribute, retains the previously committed graph, and verifies
+  zero requests when every source has a write receipt.
+- `TestGraphSemanticReplaySplitsExhaustedBatchAndKeepsLaterSources` sends
+  truncated output over the generation HTTP adapter and checks bounded
+  retries, split and budget trace reasons, no writes from the truncated
+  attempt, and durable original citations from later excerpts. A separate
+  case refuses foreign citations.
+  `TestGraphSemanticReplayRepairsOnlyTheSourceWithAnInvalidLink` checks that
+  equal endpoint identities roll back the original proposal and trigger one
+  source-specific retry without reprocessing the other excerpts.
+  `TestGraphSemanticReplaySplitsMalformedResponseInSourceOrder` checks the
+  source order and Trace reason when the batch contains malformed JSON.
+  `TestGraphSemanticReplayStopCancelsRepairAndKeepsCommittedRecords` checks
+  provider cancellation and the committed graph while a repair is in flight.
 - `go test -race ./internal/server -run 'Test(GraphRoutes|ProjectMembership|GraphUpdatedFrame|GraphStream|ExtractGraph|ProjectMemberReplays)'`
   covers task and project reads, merge, extraction, the kind catalog,
   credential masking and `graph_updated` on the real listener. It checks that
@@ -573,24 +613,6 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   data generation, snapshot identity across a concurrent write, cancellation
   and credential masking. Phone component and browser cases check that the
   complete graph and the end of the last result reach the screen.
-- The offline acceptance runs `TestAcceptance*` in
-  `internal/engine/graph_acceptance_http_test.go` script a real manager through
-  the HTTP adapter while sampling the graph the way the panel does:
-
-  ```bash
-  go test -race -count=1 -run 'TestAcceptance' ./internal/engine
-  ```
-
-  `TestAcceptanceExposureAnalysisBuildsACompleteGraphWithVisibleProgress`
-  (enterprise exposure analysis) and
-  `TestAcceptanceQueryRefinementKeepsTheFailedDraftAndLinksTheCorrection`
-  (the failed draft is retracted and the correction is a new linked subject)
-  require the picture from before the commit and the committed revision, a
-  `doing` to-do seen while the run was in flight, and no `open` or `doing`
-  to-do left at the end. The in-progress frame is not its own revision. They
-  prove the progress is observable and the final graph is complete for a
-  scripted model;
-  they do not measure a real model (see [Graph evals](#graph-evals)).
 - Front-end unit tests: `cd frontend && npx vitest run src/lib/graph src/store/graph.test.ts src/components/app/graph`
   cover the ring derivation from to-dos (`analysis.test.ts`), the canvas drawing
   rules (`graph-canvas.test.ts`), the shared kind catalog and revision frames,
@@ -775,6 +797,27 @@ fixtures do not establish native iOS/Android transport or Mac WebView acceptance
 record those separately when running the packaged clients.
 
 ## Phone-direct Responses history (`F-230` / `C-013`)
+
+`mobile/src/lib/openai-client-authority.test.ts` sends explicit incomplete and
+failed Responses terminals over the actual fetch transport, with and without
+client Web functions. It checks the preserved public message or generic
+failure, partial text, and one model request. The phone-account browser spec
+verifies that a reasonless incomplete reply has a localized error and retains
+its partial text after reload.
+
+`mobile/e2e/phone-account-mode.spec.ts` uses a Gateway model in Account mode
+without a PC, fails its Web call, and checks that Retry sends the same input
+once. It checks the message actions, edits an earlier user input, and reopens
+the rewound conversation. Unit cases cover saved failures, unavailable
+attachments, retained image bytes and model safety refusals.
+
+For packaged iOS use the loopback account fixture and select
+`AppUITests/BindFlowTests/testNativeDirectChatRetryEditAndCopy` from
+`mobile/e2e/ios-gateway-account.swift`. Use a private fresh simulator and the
+packaged public bytes as documented in [Native account-flow fixture](../mobile/README.md#native-account-flow-fixture).
+The case pastes into the native composer and compares it with the original
+message. Collect that screen and the reached retry and edit screens before
+deleting the simulator.
 
 `make model-check` includes `models/mobile/DirectResponsesHistory.tla`. The
 model checks the first request and a follow-up with symbolic text, image and
@@ -1354,6 +1397,14 @@ starts closed in live and reopened history. Groups containing tools retain the
 outer summary and independent thought controls. A live mixed-group ticker may
 contain the last reasoning line: inspect the `phone-thought` body and its button
 state, rather than asserting that no matching text exists anywhere on screen.
+
+`mobile/e2e/phone-account-mode.spec.ts` waits at two actual streamed Gateway
+reasoning frames. It checks shimmer on a short line, horizontal movement on a
+long one, reduced motion, and the single disclosure through answer completion.
+Packaged iOS uses the loopback [native account fixture](../mobile/README.md#native-account-flow-fixture)
+and selects `AppUITests/BindFlowTests/testNativeDirectChatShowsLiveReasoningMarquee`
+from `mobile/e2e/ios-gateway-account.swift`. Inspect the short, scrolling, and
+finished screenshots with the fixture counters and packaged asset hashes.
 
 Native entry points are `ReasoningFoldTest` in the Android instrumentation tree
 and `mobile/e2e/ios-reasoning-fold.swift` with `scripts/ios-layout-fixture.py`.
@@ -2245,6 +2296,15 @@ and pass it as `--ax` within a fresh `native_macos_case.py` case. Assertions
 cover the actual window, same-worker recovery and absence of a false failure;
 the runner's process success by itself is insufficient.
 
+## Paired-phone project sidebar sync (`F-225`, `C-006`)
+
+`TestPhoneProjectSaveChangesDesktopSidebarRevision` runs the phone project RPC
+and the PC meta and listing endpoints against the same engine. The project
+browser spec starts with an open sidebar and checks that an empty project
+created through the shared HTTP write path appears without page navigation.
+Project store tests cover a failed fetch, an unchanged revision and both
+arrival orders for a sidebar read racing a local create.
+
 ## PC timeout settings from a phone (`F-170`, `F-220`, `C-006`, `C-009`)
 
 `internal/config/timeouts_test.go` checks the one-hour new worker default,
@@ -2844,7 +2904,9 @@ python3 tools/native_macos_recovery_identity.py prepare --writer "$NEW_BUILD_DIR
 
 The build checks tracked and untracked desktop-package/module inputs before
 and after compilation, disables external Go overlays/workspaces and requires a
-new output outside the checkout. Its Go overlay calls actual `WriteMacApp`
+new output outside the checkout. It sets the Go subprocess's `PWD` to the same
+resolved checkout path used by the overlay, including when invoked through a
+symlink. Its Go overlay calls actual `WriteMacApp`
 with the real embedded icon; it does not copy the writer implementation or
 launch an App. Prepare on the target signing system: strict/all-architecture
 verify the frozen original, retain the writer's actual codesign argv/exit/raw
@@ -2860,8 +2922,10 @@ original `TimeoutExpired` object, partial streams and any existing cause. Second
 are retained in an `evidence_errors` exception attribute and stderr JSON with
 only artifact filename, operation, error type and errno. This works on the
 guest's Python 3.9; a broken stderr cannot replace the primary failure.
-Missing timeout streams remain missing. A successful
-command with unavailable mandatory evidence still refuses preparation. The
+Missing timeout streams remain missing. A successful command with unavailable
+mandatory evidence still refuses preparation. If the writer exits successfully
+without its result file, preparation reports the missing result and points to
+the captured writer streams. The
 recovery-identity tests exercise real child exit 7 and timeout paths while
 controlling only receipt I/O, including independent stdout/stderr/status
 failures and partial retention. A real CLI subprocess checks that safe
@@ -2886,8 +2950,9 @@ the original two-second deadline, with no new loop or fallback. Structured
 sampled reason without reading the recovery spec or its handshake token.
 `tools/test_native_macos_successor_identity.py` runs the entire real helper main
 with kernel/NS/clock seams and real temporary files. Its actual product-writer
-regression uses real signed Mach-O page-size and Info-version variants, broken
-original signatures, and code/data/signature/metadata mutations. The companion
+regression builds through a symlinked checkout and tests real signed Mach-O
+page-size and Info-version variants, broken original signatures, and
+code/data/signature/metadata mutations. The companion
 `tools/test_native_macos_recovery_identity.py` checks full-payload normalization,
 dirty/untracked build inputs, raw failures and timeout streams, deterministic
 writer/signature validation and CLI binding. Original/same-core success,
@@ -5070,7 +5135,7 @@ otherwise require a model endpoint or API key.
 | End-to-end | a real browser against a real server: conversation, streaming, sub-agents, files, settings (including the per-note memory cap), theme, chrome language, font and conversation width, directory rows tracking UI size, scheduled inbox / wake banner, Phone settings without a pairing QR (Bound phones paints a reported model) | `cd frontend && npm run e2e` |
 | Phone unit tests | Capacitor iOS/Android apps exist with camera permission and no native override of the configurable Gateway or QR-selected Hub; offer URI parse, Noise session, scan/paste screen, live viewfinder (frame, sweeping beam, chime on a pairlink QR), saved-ticket host chips + connecting skeleton (not the scan form), multiple tickets, computer name from `hello`/`list` `host` (not the hub hostname), slim list, resume picker (live turn / last thread / parked wait), compact transcript / watch session (goal flags + waiting), ticket-socket keepalive and reconnect banner, goal/wait banners, device model line from platform+UA (`hello`), launcher is the zwai mark not Capacitor's default; Android system back pops Add a PC, then the new-conversation screen, then a conversation, and finishes only from the inbox or the unbound scan screen; inbox search filters the roster already on the phone; a project row starts a conversation in that project; Android release Gradle reads version/signing from env (no password in git); `android-release` refuses a store upload without a keystore, skips JDK 17, copies the APK to `bin/` | `cd mobile && npm test` |
 | Phone E2E | scan screen opens a live viewfinder (frame, sweeping beam, fake-camera preview) and paste of the same `pairlink:v1` URI; a saved ticket shows host chips and Connecting, not Scan QR; Add a PC is a menu sheet; New chat and a project row open the start screen, and on a 320px-wide viewport the project row and the message box stay inside it; sub-agent header counts running workers only, finished history stays grouped and opens a separate activity log without painting worker answers as manager answers; Check for updates shows fetching, then current, an install question, or the stubbed feed error | `cd mobile && npm run e2e` |
-| Work graph | `internal/graph` and `internal/store/graph_*` (catalog, merge, evidence, to-dos), `update_graph`/`read_graph` and the `TestAcceptance*` progress runs in `internal/engine`, graph HTTP/SSE and phone RPC, the desktop and phone panels, `models/graph/GraphStore.tla`, and the graph evals | see [Work graph](#work-graph) and [Graph evals](#graph-evals) |
+| Work graph | `internal/graph` and `internal/store/graph_*` (catalog, merge, evidence, to-dos), `update_graph`/`read_graph` and the voluntary write and independent answer regressions in `internal/engine`, graph HTTP/SSE and phone RPC, the desktop and phone panels, `models/graph/GraphStore.tla`, and the graph evals | see [Work graph](#work-graph) and [Graph evals](#graph-evals) |
 | Phone simulators | packaged iOS/Android apps bind via paste of that URI, list the seed thread, New chat, Start; native iOS Menu shows the version without Android's update action | see `mobile/README.md` (not in `make check`) |
 
 PC palette verification (`F-410`): `cd frontend && npm test -- src/components/app/palette.test.tsx`
@@ -5605,7 +5670,8 @@ before the page runs and never waits on a startup prompt. `SyncConfigPrompt`
 restores the 7.6.9 query and must reach an unanswered prompt.
 `InstallAfterNavigation` lets the script run before those flags are bound.
 `NeverReady` is a witness that a normal launch can finish. The phone test
-executes the real 7.6.9 `native-bridge.js` and the Swift registrar:
+executes the installed 7.6.11 `native-bridge.js` and the Swift registrar.
+The installed script retains the verified 7.6.9 SHA-256:
 
 ```bash
 cd mobile && npm test -- scripts/ios-bootstrap.test.ts
@@ -6728,7 +6794,16 @@ returning `store: not found`, it still replaces the open wake, while another
 conversation's id or a finished id does not arm a new one. `schedule_task` refuses a `GoalContinue` /
 `ScheduleContinue` / plan-implement turn, empty `report_schedule` findings
 are quiet, `next_in_s` rearms a delay that claim already marked `done`,
-garbage arguments come back as JSON `ok:false`, and workers get a deny stub.
+garbage arguments come back as JSON `ok:false`. The manager uses the tool
+declarations on the current request. `internal/engine/mcp_mount_test.go`
+verifies direct MCP exposure, execution and restore without duplicating its
+name in the system prompt. The worker's model request
+omits the ask and schedule tools. `internal/engine/history_worker_http_test.go`
+checks their absence on successive HTTP requests and their refusal receipts when
+the model guesses those names. The scheduler remains empty.
+`internal/engine/project_description_http_test.go` checks that planning prompts
+and panel tools agree, and `cmd/zwai/tui_prompt_test.go` checks that the independent
+terminal prompt only offers capabilities mounted by the terminal.
 `internal/engine/schedule_tool_info_test.go` is why the tool names stay
 stable, Info text stays generic, a remaining-time estimate is biased to
 about a third, and `report_schedule` must not stretch the interval.
@@ -7254,6 +7329,9 @@ cd frontend
 npm test          # vitest, once
 npm run test:watch
 ```
+
+The PC and phone suites use Vitest 4.1. Its Node.js ranges are 20.x, 22.x
+and 24 or later.
 
 `src/test/setup.ts` replaces `localStorage` with a Map. Node 25's global
 `localStorage` is not Web Storage and it shadows jsdom's; chrome preferences
@@ -8591,8 +8669,9 @@ preflight is not evidence of current installability or publication.
 
 The packaged `testNativeIOSMenuHidesAndroidUpdateCheck` scrolls the provider form
 before tapping Save: provider visibility fields may move Save below a small
-iPhone viewport. Native acceptance must reach the menu after configuring the
-endpoint, rather than tapping an offscreen control.
+iPhone viewport. For a fresh simulator, seed Local mode with the private layout
+fixture and keep the candidate's web bytes using `IOS_LAYOUT_PRESERVE_PUBLIC=1`.
+The test must reach the menu after configuring the endpoint.
 
 ## Phone fenced source highlighting (Issue #91, F-220 / F-230 / C-032)
 
@@ -9234,6 +9313,15 @@ Last-Modified time. A short-window case waits for the entrance animation to
 finish, checks that long GFM tables stay inside the preview, and captures the
 reached screen.
 
+The audio cases in `frontend/e2e/file-preview.spec.ts` and
+`mobile/e2e/file-preview-controls.spec.ts` open a four-second PCM WAV from
+the file list and verify metadata, actual playback, close while playing, and
+unchanged downloaded bytes. The phone fixture spans multiple file chunks and
+returns generic binary MIME for the WAV. A malformed recording checks the
+playback error and download fallback. The desktop suite also opens a real
+AAC M4A with both audio and generic MP4 container MIME labels and
+verifies decoding and playback on browsers with AAC support.
+
 The table-layout case measures actual rendered Latin and Chinese short labels
 beside long prose at two window widths, keeps long code tokens inside the
 preview, and scrolls a multi-column table to its final cell while retaining GFM
@@ -9320,6 +9408,15 @@ and a successful probe response is consumed without another send.
 through Responses, origin aliases/cache invalidation, and isolated policy calls
 that neither wait nor mutate origin health. A refusal fully observed before
 Stop remains outage evidence for optional post-turn admission.
+
+`internal/engine/gateway_mcp_http_test.go` runs the real desktop account model
+adapter, Registry and ADK against a Gateway wire fixture. Chat and Responses
+keep the managed preset route and standard answer format. A structured hosted
+MCP failure ends the original turn after one manager request, including a Chat
+502 that previously caused two replays. The test counts requests, correlates
+each failure with its Gateway request ID in Trace, and checks that the turn
+emits no local tool, retry or backoff events. The fixture verifies the client
+boundary. Gateway execution and settlement need independent evidence.
 
 `internal/engine/gateway_responses_continuation_test.go` drives the PC manager
 through the real Registry, ADK, and HTTP adapter with a Responses Gateway
@@ -9489,6 +9586,32 @@ no real model or external service is used. It does not certify another client's
 retry behavior or impose a server-wide request limit.
 
 ## Provider Responses and cloud tools (`F-175` / `C-030`)
+
+`TestGatewayToolLifecycleWhileModelStreamWaits` holds open a negotiated Gateway
+Responses stream. It expects two named starts and one success before releasing
+the deadline failure. It checks the remaining tool failure, the parent model
+terminal and single-call accounting. The desktop web regression checks the
+visible lifecycle while the request is held and after the transcript reloads.
+It verifies tool names and aliases as titles, one approved template or up to two
+core parameters in the detail line, and the fixed description of an alias-only
+tool. Phone component tests exercise the same display. The signed-in phone
+browser path is covered by the gateway tool cards case in
+`mobile/e2e/phone-account-mode.spec.ts`.
+The parallel delegation cases in these desktop and phone specs check separate
+thoughts, child tool rows and Markdown answers for the same display name,
+including after conversation reload. The failure cases keep the tool's public
+error detail on its own row while the sibling and parent finish. The paired
+mobile reducer test in `mobile/src/lib/transcript.test.ts` replays the durable receipt shape and
+checks that a repeated fragment is ignored and a failed tool stays with its parent.
+Run it from `frontend` with separate assets and a free loopback port.
+
+```bash
+evidence_dir=$(mktemp -d)
+npm run build -- --outDir "$evidence_dir/dist"
+ZWAI_E2E_GATEWAY_TOOL_EVENTS=1 ZWAI_TOOL_EVENTS_ASSETS="$evidence_dir/dist" \
+  ZWAI_E2E_PORT=8820 npm run e2e -- gateway-tool-events.spec.ts --retries=0 \
+  --output "$evidence_dir/playwright"
+```
 
 Use keyless loopback fixtures, never a real model or network service:
 
@@ -9952,6 +10075,16 @@ ELF parsing, Go/Python filesystem atomicity, real execution or GitHub behavior;
 real package/runtime and publisher regression evidence remains required.
 
 ### Linux NAS recovery during a paired update
+
+First-install coverage starts with an ordinary engine on a booting systemd
+guest. Save a real paired ticket and conversation, then confirm `host-install`
+from the candidate Linux build. Verify the original process exits after its
+checkpoint, the enabled unit starts as the original data owner, and the same
+ticket receives `host_update_supported` with the original conversation still
+readable. Exercise paths containing spaces, percent signs and dollar signs
+through actual systemd. A repeated install must leave the running supervisor
+in place. `LinuxHostInstall.tla` checks consent, boot registration before
+retirement, exclusion of a competing launcher and reachability after a crash.
 
 Use a disposable Linux VM with a durable disk and an enabled systemd service
 as documented in [Unattended Linux host updates](RELEASE.md#unattended-linux-host-updates).

@@ -57,6 +57,7 @@ func (e *Engine) CreateProject(name, systemPrompt, workdir string, memoryEnabled
 		_ = e.store.DeleteProject(p.ID)
 		return nil, err
 	}
+	e.markProjectsChanged()
 	return p, nil
 }
 
@@ -95,6 +96,9 @@ func (e *Engine) UpdateProject(id string, name, systemPrompt, workdir *string, m
 	e.generations.Unlock()
 	if err != nil {
 		return nil, err
+	}
+	if len(fields) > 0 {
+		e.markProjectsChanged()
 	}
 	updated, err := e.store.GetProject(id)
 	if err != nil {
@@ -142,6 +146,7 @@ func (e *Engine) DeleteProject(id string) error {
 	}
 	e.generations.threads = nil
 	e.generations.Unlock()
+	e.markProjectsChanged()
 	for _, th := range threads {
 		e.dropSubscribers(th.ID)
 		e.removeManagedTaskWorkspace(th)
@@ -156,6 +161,26 @@ func (e *Engine) DeleteProject(id string) error {
 
 // ListProjects returns every project for the sidebar.
 func (e *Engine) ListProjects() ([]store.Project, error) { return e.store.ListProjects() }
+
+// ProjectsRevision invalidates open sidebars after project management writes.
+// Each engine starts with a fresh token so a replacement also triggers a read.
+func (e *Engine) ProjectsRevision() string { return *e.projectsRevision.Load() }
+
+func (e *Engine) markProjectsChanged() {
+	revision := store.NewID("")
+	e.projectsRevision.Store(&revision)
+}
+
+// ReorderProjects saves the order seen by every sidebar.
+func (e *Engine) ReorderProjects(ids []string) error {
+	if err := e.store.ReorderProjects(ids); err != nil {
+		return err
+	}
+	if len(ids) > 0 {
+		e.markProjectsChanged()
+	}
+	return nil
+}
 
 // GetProject loads one project.
 func (e *Engine) GetProject(id string) (*store.Project, error) { return e.store.GetProject(id) }

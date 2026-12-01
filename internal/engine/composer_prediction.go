@@ -160,13 +160,14 @@ func (e *Engine) runComposerPrediction(threadID, turnID, providerID, modelName, 
 		e.finishPrediction(threadID, turnID, gen, "", err.Error())
 		return
 	}
-	if ref, selected := e.pool.ModelPolicy().Bindings[config.ComposerPredictionRole]; selected {
+	accountSource := strings.HasPrefix(providerID, config.AccountSourcePrefix)
+	if ref, selected := e.pool.ModelPolicy().Bindings[config.ComposerPredictionRole]; selected && (!accountSource || ref.ProviderID == providerID) {
 		providerID, modelName = ref.ProviderID, ref.Model
 		if err := e.pool.ValidateConversationSelection(providerID, modelName); err != nil && !e.pool.AllowsPersonalFeatureModel(providerID, "conversation") {
 			e.finishPrediction(threadID, turnID, gen, "", err.Error())
 			return
 		}
-	} else if accountID := e.pool.AccountSourceID(); e.cfg.ProductSnapshot().FOFA() && accountID != "" {
+	} else if accountID := e.pool.AccountSourceID(); !accountSource && e.cfg.ProductSnapshot().FOFA() && accountID != "" {
 		providerID, modelName = accountID, ""
 	}
 	builder, err := e.pool.ModelBuilder(ctx, providerID, modelName, "", e.callRecorder(threadID, turnID))

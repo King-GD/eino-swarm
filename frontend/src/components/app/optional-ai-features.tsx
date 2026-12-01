@@ -29,7 +29,7 @@ export function OptionalAIFeatures({ settings, onChange, onFlush, query }: Props
   const update = (patch: Partial<Settings["swarm"]>) => onChange({ ...settings, swarm: { ...swarm, ...patch } })
   const title = swarm.auto_title !== false
   const prediction = swarm.composer_predictions !== false
-  const graph = swarm.graph !== false && swarm.graph_auto_record !== false
+  const graph = swarm.graph !== false
   const translation = swarm.selection_translation !== false
   const switchFor = (label: string, checked: boolean, set: (checked: boolean) => void) =>
     <Field label={t("aiFeatures.enabled")}>
@@ -47,8 +47,7 @@ export function OptionalAIFeatures({ settings, onChange, onFlush, query }: Props
       {prediction ? <FunctionalModelField role="conversation" prediction settings={settings} onChange={onChange} /> : null}
     </FeatureDrawer>
     <FeatureDrawer query={query} label={t("aiFeatures.graph")} description={t("aiFeatures.graphHint")} enabled={graph}>
-      {switchFor(t("aiFeatures.graph"), graph, graph_auto_record =>
-        update(graph_auto_record ? { graph: true, graph_auto_record } : { graph_auto_record }))}
+      {switchFor(t("aiFeatures.graph"), graph, graph => update({ graph }))}
     </FeatureDrawer>
     <FeatureDrawer query={query} label={t("modelPolicy.translation")} description={t("aiFeatures.translationHint")}
       enabled={translation} ready={configured !== false && policyAllows(policy, "translation")}>

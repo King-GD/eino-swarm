@@ -1,3 +1,5 @@
+import { audioPreviewMime } from "./audio-preview"
+
 /** A fragment, not a custom protocol: the markdown renderer drops unknown
  * schemes before the link component can see them. */
 const FILE_HREF = "#zwai-file:"
@@ -27,7 +29,7 @@ export function workspaceFileFromHref(href: string | null | undefined): string |
 }
 
 function previewableFileName(name: string): boolean {
-  return PREVIEW_NAME.test(name.slice(name.lastIndexOf("/") + 1))
+  return PREVIEW_NAME.test(name) || Boolean(audioPreviewMime(name))
 }
 
 /** A single relative workspace file, or null when the text is not one. */

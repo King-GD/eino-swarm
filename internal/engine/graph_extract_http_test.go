@@ -28,7 +28,9 @@ func newGraphReplayHTTPEngine(t *testing.T, reply func(http.ResponseWriter, int,
 		requests.requests = append(requests.requests, request)
 		step := len(requests.requests)
 		requests.mu.Unlock()
-		if len(request.Tools) != 2 || !requestHasTool(request, ToolReadGraph) || !requestHasTool(request, ToolUpdateGraph) {
+		semantic := isGraphSemanticFixtureRequest(request)
+		legacy := len(request.Tools) == 2 && requestHasTool(request, ToolReadGraph) && requestHasTool(request, ToolUpdateGraph)
+		if !semantic && !legacy {
 			t.Errorf("replay exposed tools outside the graph: %s", requestToolNames(request))
 		}
 		reply(w, step, request)
@@ -41,6 +43,28 @@ func newGraphReplayHTTPEngine(t *testing.T, reply func(http.ResponseWriter, int,
 	e.cfg.Models.Providers[0].Model = "offline-graph-replay"
 	e.pool = provider.New(e.cfg)
 	return e, requests
+}
+
+func isGraphSemanticFixtureRequest(req scheduleCompletionRequest) bool {
+	return len(req.Messages) == 2 && len(req.Tools) == 0 && req.ToolChoice == "none" &&
+		strings.HasPrefix(req.Messages[0].Content, graphSemanticPrompt)
+}
+
+func graphSemanticFixtureReply(w http.ResponseWriter, req scheduleCompletionRequest, proposals []graphSemanticProposal) {
+	body, err := json.Marshal(map[string]any{"proposals": proposals})
+	if err != nil {
+		http.Error(w, "could not encode fixture", http.StatusInternalServerError)
+		return
+	}
+	writeContextFlowReply(w, req.Stream, map[string]any{"content": string(body)}, "stop")
+}
+
+func companyGraphFixtureProposal(seq int64, from, to string) graphSemanticProposal {
+	return graphSemanticProposal{Source: seq, Facts: []graphSemanticFact{{
+		From: graphSemanticEntity{Kind: "company", Attrs: map[string]any{"name": from}},
+		To:   graphSemanticEntity{Kind: "company", Attrs: map[string]any{"name": to}},
+		Rel:  "acquired",
+	}}}
 }
 
 func saveGraphReplaySource(t *testing.T, e *Engine, threadID, userText, status string, messages ...store.Message) *store.Turn {
@@ -111,7 +135,7 @@ func TestGraphReplayKeepsIndependentReceiptsForEachSourceRound(t *testing.T) {
 	}
 	saveGraphReplaySource(t, e, thread.ID, "Read the initial report", store.TurnDone, store.Message{Role: string(schema.Assistant), Content: "First stored result"})
 	saveGraphReplaySource(t, e, thread.ID, "Read the revised report", store.TurnDone, store.Message{Role: string(schema.Assistant), Content: "Second stored result"})
-	turn, err := e.ExtractGraph(thread.ID, false, "")
+	turn, err := e.startGraphReplay(thread.ID, "", false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +170,7 @@ func TestGraphReplayUsesOnlyCompletedConversationRounds(t *testing.T) {
 	for _, status := range []string{store.TurnError, store.TurnCancelled, store.TurnRunning} {
 		saveGraphReplaySource(t, e, thread.ID, "Investigate again", status, store.Message{Role: string(schema.Assistant), Content: "An incomplete assertion from " + status})
 	}
-	turn, err := e.ExtractGraph(thread.ID, false, "")
+	turn, err := e.startGraphReplay(thread.ID, "", false, "")
 	if err != nil {
 		t.Fatal(err)
 	}

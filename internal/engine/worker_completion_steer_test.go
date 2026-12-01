@@ -81,8 +81,8 @@ func TestQueuedHumanSteerAdmitsOneDurableCollectionAttempt(t *testing.T) {
 			if continued != wantContinue || retries != wantRetries {
 				t.Fatalf("queued decision lost atomic consumption: continued=%d retries=%d", continued, retries)
 			}
-			if used, err := e.workerCollectionContinued(turn); err != nil || !used {
-				t.Fatalf("queued decision renewed an unconsumed allowance: %v %v", used, err)
+			if receipts, err := e.managerCompletionReceipts(turn); err != nil || !receipts.workerCollection {
+				t.Fatalf("queued decision renewed an unconsumed allowance: %v %v", receipts.workerCollection, err)
 			}
 		})
 	}

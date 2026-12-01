@@ -534,6 +534,7 @@ export function ThreadScreen({
                   allowInputEdit={agentPage === "chat"}
                   historyWork={historyWork}
                   historyAgent={selectedAgent?.id}
+                  providerId={detail.provider_id}
                   imageOwner={fileLink ? { link: fileLink, threadId: detail.id } : undefined}
                   running={selectedAgent ? selectedAgent.status === "running" : running}
                   onContinue={agentPage === "chat" && detail.running?.awaiting_continue !== false ? onContinue : undefined}

@@ -50,8 +50,13 @@ func TestSmallCatalogMountsRemoteToolsAndRestoreKeepsThoseNames(t *testing.T) {
 					mounted = offered.Function.Name
 				}
 			}
-			if mounted == "" || !strings.Contains(request.Messages[0].Content, mounted) {
-				t.Fatalf("manager prompt did not list the remote tool %q", mounted)
+			if mounted == "" {
+				t.Error("the model request did not offer the direct MCP tool")
+				writeContextFlowReply(w, request.Stream, map[string]any{"content": "Tool unavailable."}, "stop")
+				return
+			}
+			if strings.Contains(request.Messages[0].Content, mounted) {
+				t.Errorf("the manager prompt duplicated the active tool declaration %q", mounted)
 			}
 			writeScheduleCompletionTool(w, request, mounted, `{"key":"record"}`)
 		default:

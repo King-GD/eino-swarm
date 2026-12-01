@@ -29,19 +29,19 @@
     "clsx": "^2.1.1",
     "cmdk": "^1.0.4",
     "d3": "^7.9.2",
-    "force-graph": "1.49.6",
-    "katex": "^0.18.7",
-    "lucide-react": "^0.469.0",
+    "force-graph": "1.52.1",
+    "katex": "^0.19.1",
+    "lucide-react": "^1.84.0",
     "mdast-util-from-markdown": "^2.0.3",
     "mermaid": "^11.17.2",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "react-markdown": "^9.0.3",
-    "recharts": "^2.15.4",
+    "react-markdown": "^10.1.0",
+    "recharts": "^3.11.3",
     "remark-gfm": "^4.0.0",
     "remark-math": "^6.0.0",
     "shiki": "^4.6.0",
-    "sonner": "^1.7.1",
+    "sonner": "^2.0.8",
     "tailwind-merge": "^3.7.0",
     "zustand": "^5.0.2"
   },
@@ -63,7 +63,7 @@
     "tailwindcss-animate": "^1.0.7",
     "typescript": "^5.7.2",
     "vite": "^6.0.7",
-    "vitest": "^2.1.8"
+    "vitest": "^4.1.12"
   },
   "overrides": {
     "mermaid": {

@@ -30,113 +30,74 @@ func graphToolCall(w http.ResponseWriter, request scheduleCompletionRequest, id,
 	panelAdmissionCall(w, request, id, name, args)
 }
 
-// A manager writes through the real tool graph over HTTP, sees the digest on its
-// next request, and only the by-id read ever returns the credential. The digest
-// and the list read name the credential and hold its value back.
-func TestManagerWritesAndReadsTheGraphThroughTheActualModelBoundary(t *testing.T) {
-	var updateResult struct {
-		Result graph.Result `json:"result"`
-	}
+// The model can retrieve existing graph evidence through its read tool. A list
+// and the digest conceal credentials even though a scoped by-ID read can use them.
+func TestManagerReadsTheExistingGraphThroughTheActualModelBoundary(t *testing.T) {
+	var repoID string
 	e, _ := newScheduleCompletionHTTPEngine(t, func(w http.ResponseWriter, _ *http.Request, step int, request scheduleCompletionRequest) {
+		if !requestHasTool(request, ToolUpdateGraph) || !requestHasTool(request, ToolReadGraph) {
+			t.Errorf("ordinary graph tool surface: %s", requestToolNames(request))
+		}
+		if digest := graphDigestOf(request); !strings.Contains(digest, "look at the source") || strings.Contains(digest, fakeGraphCredential) {
+			t.Errorf("missing digest context or leaked credential: %q", digest)
+		}
 		switch step {
 		case 1:
-			if !requestHasTool(request, ToolUpdateGraph) || !requestHasTool(request, ToolReadGraph) {
-				t.Errorf("graph tools were not offered: %s", requestToolNames(request))
-			}
-			if graphDigestOf(request) != "" {
-				t.Errorf("an empty graph produced a digest")
-			}
-			graphToolCall(w, request, "graph-write", ToolUpdateGraph, `{
-				"todos":[{"ref":"t","title":"look at the source","status":"doing"}],
-				"subjects":[{"ref":"r","kind":"repo","attrs":{"path":"acme/app","credential":"`+fakeGraphCredential+`"}},
-				            {"ref":"h","kind":"ip","attrs":{"ip":"203.0.113.7"}}],
-				"links":[{"from":"r","to":"h","rel":"deployed_on"}]}`)
-		case 2:
-			receipt := scriptedToolReceipt(request, "graph-write")
-			if err := json.Unmarshal([]byte(receipt), &updateResult); err != nil || len(updateResult.Result.Subjects) != 2 {
-				t.Errorf("write receipt %q: %v", receipt, err)
-			}
-			digest := graphDigestOf(request)
-			if !strings.Contains(digest, "203.0.113.7") || !strings.Contains(digest, "look at the source") || !strings.Contains(digest, "doing") {
-				t.Errorf("digest does not describe the graph: %q", digest)
-			}
-			if strings.Contains(digest, fakeGraphCredential) {
-				t.Errorf("the digest leaked the credential")
-			}
 			graphToolCall(w, request, "graph-list", ToolReadGraph, `{"text":"acme"}`)
-		case 3:
+		case 2:
 			list := scriptedToolReceipt(request, "graph-list")
 			if strings.Contains(list, fakeGraphCredential) || !strings.Contains(list, `"credentials":["credential"]`) {
 				t.Errorf("a list read must name the credential and hold its value back: %s", list)
 			}
-			repo := ""
-			for _, s := range updateResult.Result.Subjects {
-				if s.Kind == "repo" {
-					repo = s.ID
-				}
+			graphToolCall(w, request, "graph-one", ToolReadGraph, `{"id":"`+repoID+`"}`)
+		case 3:
+			if !strings.Contains(scriptedToolReceipt(request, "graph-one"), fakeGraphCredential) {
+				t.Error("the scoped credential was unavailable to the by-ID read")
 			}
-			graphToolCall(w, request, "graph-one", ToolReadGraph, `{"id":"`+repo+`"}`)
-		case 4:
-			one := scriptedToolReceipt(request, "graph-one")
-			if !strings.Contains(one, fakeGraphCredential) {
-				t.Errorf("the by-id read is the one place the model sees a credential: %s", one)
-			}
-			writeContextFlowReply(w, request.Stream, map[string]any{"content": "Recorded."}, "stop")
+			writeContextFlowReply(w, request.Stream, map[string]any{"content": "Read."}, "stop")
 		default:
-			writeContextFlowReply(w, request.Stream, map[string]any{"content": "Recorded."}, "stop")
+			t.Errorf("unexpected request %d", step)
+			writeContextFlowReply(w, request.Stream, map[string]any{"content": "Read."}, "stop")
 		}
 	})
-	project, err := e.CreateProject("Graph fixture project", "", "", false)
+	e.cfg.Memory.Enabled = false
+	thread, err := e.CreateThread("Graph fixture", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	thread, err := e.CreateThread("Graph fixture", "", project.ID)
-	if err != nil {
-		t.Fatal(err)
+	source := saveGraphReplaySource(t, e, thread.ID, "Read the source", store.TurnDone)
+	seed, _, err := e.store.ApplyGraph(t.Context(), store.GraphCaller{ThreadID: thread.ID, TurnID: source.ID}, graph.Batch{
+		Todos:    []graph.TodoInput{{Title: "look at the source", Status: graph.TodoDoing}},
+		Subjects: []graph.SubjectInput{{Kind: "repo", Attrs: map[string]any{"path": "acme/app", "credential": fakeGraphCredential}}},
+	})
+	if err != nil || len(seed.Subjects) != 1 {
+		t.Fatalf("seed=%+v err=%v", seed, err)
 	}
-	e.cfg.Swarm.GraphAutoRecord = true
-	turn, err := e.StartTurn(thread.ID, "Keep track of what is found.")
+	repoID = seed.Subjects[0].ID
+	turn, err := e.StartTurn(thread.ID, "Read the records.")
 	if err != nil {
 		t.Fatal(err)
 	}
 	got := waitForTurn(t, e, turn.ID)
 	waitSettled(t, e, thread.ID)
-	if got.Status != store.TurnDone || !got.GraphTools {
+	if got.Status != store.TurnDone || got.GraphReadOnly {
 		t.Fatalf("turn=%+v", got)
 	}
-	view, err := e.ReadThreadGraph(t.Context(), thread.ID, store.GraphQuery{Limit: -1})
-	if err != nil || len(view.Subjects) != 2 || len(view.Links) != 1 {
-		t.Fatalf("view=%+v err=%v", view, err)
-	}
-	todos, err := e.ReadThreadGraph(t.Context(), thread.ID, store.GraphQuery{Todos: true})
-	if err != nil || len(todos.Todos) != 1 || todos.Todos[0].Status != graph.TodoDoing {
-		t.Fatalf("todos=%+v err=%v", todos, err)
-	}
-	for _, s := range view.Subjects {
-		if _, ok := s.Attrs["credential"]; ok {
-			t.Fatalf("the panel's read leaked a credential: %+v", s)
-		}
-	}
-	// Graph tool traffic is a stored copy of the graph, so it is tagged and
-	// kept out of compaction and review.
 	events, err := e.store.ListTurnEvents(turn.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tagged, writes := 0, 0
+	tagged := 0
 	for _, ev := range events {
-		if strings.Contains(ev.Text, fakeGraphCredential) {
-			t.Errorf("a stored event kept the credential: %s %s", ev.Kind, ev.Text)
+		if strings.Contains(ev.Text, fakeGraphCredential) || ev.GraphWrite {
+			t.Errorf("unexpected event payload or write: kind=%s call=%s", ev.Kind, ev.ToolCallID)
 		}
 		if ev.Kind == "tool_result" && ev.WorkRecordPayload {
 			tagged++
 		}
-		if ev.GraphWrite {
-			writes++
-		}
 	}
-	if tagged != 3 || writes != 1 {
-		t.Fatalf("%d graph tool results were tagged and %d committed, want 3 and 1", tagged, writes)
+	if tagged != 2 {
+		t.Fatalf("tagged graph read results=%d, want 2", tagged)
 	}
 	messages, err := e.store.ListMessages(thread.ID)
 	if err != nil {
@@ -144,94 +105,13 @@ func TestManagerWritesAndReadsTheGraphThroughTheActualModelBoundary(t *testing.T
 	}
 	for _, message := range messages {
 		if strings.Contains(message.Content, fakeGraphCredential) || strings.Contains(message.ToolCalls, fakeGraphCredential) {
-			t.Errorf("the transcript kept the credential: %+v", message)
+			t.Errorf("stored message %d leaked the credential", message.Seq)
 		}
 	}
-	projectView, err := e.ReadProjectGraph(t.Context(), project.ID, store.GraphQuery{All: true})
-	if err != nil || projectView.Revision != 0 || len(projectView.Subjects) != 0 {
-		t.Fatalf("model wrote outside the task scope: %+v %v", projectView, err)
-	}
-
 }
 
-// A lead linked to a confirmed subject of the same kind is stored retracted,
-// including a later call that only names the confirmed subject by id. Two
-// leads linked to each other stay leads.
-func TestLeadLinkedToAConfirmedSubjectIsStoredRetracted(t *testing.T) {
-	e, _ := newScheduleCompletionHTTPEngine(t, func(w http.ResponseWriter, _ *http.Request, step int, request scheduleCompletionRequest) {
-		switch step {
-		case 1:
-			graphToolCall(w, request, "graph-versions", ToolUpdateGraph, `{
-				"evidence":[{"url":"https://records.example.test/run","label":"run"}],
-				"subjects":[
-					{"ref":"keep","kind":"ip","status":"confirmed","attrs":{"ip":"203.0.113.10"}},
-					{"ref":"old","kind":"ip","status":"lead","attrs":{"ip":"203.0.113.11"}},
-					{"ref":"peer","kind":"ip","attrs":{"ip":"203.0.113.12"}},
-					{"ref":"other","kind":"ip","attrs":{"ip":"203.0.113.13"}}
-				],
-				"links":[
-					{"from":"old","to":"keep","rel":"earlier"},
-					{"from":"peer","to":"other","rel":"same_network"}
-				]}`)
-		case 2:
-			receipt := scriptedToolReceipt(request, "graph-versions")
-			var written struct {
-				Result graph.Result `json:"result"`
-			}
-			if err := json.Unmarshal([]byte(receipt), &written); err != nil {
-				t.Errorf("receipt: %v", err)
-			}
-			keep := ""
-			for _, subject := range written.Result.Subjects {
-				if subject.Name == "203.0.113.10" {
-					keep = subject.ID
-				}
-			}
-			if keep == "" {
-				t.Errorf("confirmed subject missing from %s", receipt)
-			}
-			graphToolCall(w, request, "graph-later", ToolUpdateGraph, `{
-				"subjects":[{"ref":"next","kind":"ip","attrs":{"ip":"203.0.113.14"}}],
-				"links":[{"from":"next","to":"`+keep+`","rel":"earlier"}]}`)
-		default:
-			writeContextFlowReply(w, request.Stream, map[string]any{"content": "Recorded."}, "stop")
-		}
-	})
-	thread, err := e.CreateThread("Graph versions", "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	e.cfg.Swarm.GraphAutoRecord = true
-	turn, err := e.StartTurn(thread.ID, "Keep one current address.")
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := waitForTurn(t, e, turn.ID)
-	waitSettled(t, e, thread.ID)
-	if got.Status != store.TurnDone {
-		t.Fatalf("turn=%+v", got)
-	}
-	view, err := e.ReadThreadGraph(t.Context(), thread.ID, store.GraphQuery{Limit: -1, All: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	byIP := map[string]string{}
-	for _, subject := range view.Subjects {
-		byIP[fmtAttr(subject, "ip")] = subject.Status
-	}
-	if byIP["203.0.113.10"] != graph.StatusConfirmed || byIP["203.0.113.11"] != graph.StatusRetracted || byIP["203.0.113.14"] != graph.StatusRetracted || byIP["203.0.113.12"] != graph.StatusLead || byIP["203.0.113.13"] != graph.StatusLead {
-		t.Fatalf("statuses=%v", byIP)
-	}
-}
-
-func fmtAttr(subject store.GraphSubject, key string) string {
-	value, _ := subject.Attrs[key].(string)
-	return value
-}
-
-// The setting is frozen into the turn: switching it off hides the tools from
-// the next turn and refuses a write from one already running.
-func TestGraphSwitchOffRemovesTheToolsAndRefusesALateWrite(t *testing.T) {
+// The settings switch controls whether new turns can read graph context.
+func TestGraphSwitchOffRemovesTheReadTool(t *testing.T) {
 	var offered bool
 	e, _ := newScheduleCompletionHTTPEngine(t, func(w http.ResponseWriter, _ *http.Request, step int, request scheduleCompletionRequest) {
 		offered = offered || requestHasTool(request, ToolUpdateGraph) || requestHasTool(request, ToolReadGraph)
@@ -258,32 +138,26 @@ func TestGraphSwitchOffRemovesTheToolsAndRefusesALateWrite(t *testing.T) {
 // The methodology names no kind and no sample task: kinds live in the tool
 // definition and the work is whatever the human asked for.
 func TestGraphGuidanceIsGeneric(t *testing.T) {
-	for _, readOnly := range []bool{false, true} {
-		text := strings.ToLower(graphInstruction(readOnly))
-		for _, kind := range graph.MustDefault().IDs() {
-			if kind == "other" {
-				continue
-			}
-			for _, word := range strings.FieldsFunc(text, func(r rune) bool { return !(r >= 'a' && r <= 'z' || r == '_') }) {
-				if word == kind {
-					t.Errorf("guidance names the kind %q", kind)
-				}
-			}
+	text := strings.ToLower(graphReadOnlyGuidance)
+	for _, kind := range graph.MustDefault().IDs() {
+		if kind == "other" {
+			continue
 		}
-		for _, leak := range []string{"fofa", "news", "enterprise", "company", "exposure", "query", "vulnerab"} {
-			if strings.Contains(text, leak) {
-				t.Errorf("guidance leaks %q", leak)
+		for _, word := range strings.FieldsFunc(text, func(r rune) bool { return !(r >= 'a' && r <= 'z' || r == '_') }) {
+			if word == kind {
+				t.Errorf("guidance names the kind %q", kind)
 			}
 		}
 	}
-	if strings.Contains(graphInstruction(true), "update_graph") {
-		t.Error("the planning guidance offers a write tool")
+	for _, leak := range []string{"fofa", "news", "enterprise", "company", "exposure", "query", "vulnerab", ToolUpdateGraph} {
+		if strings.Contains(text, leak) {
+			t.Errorf("guidance leaks %q", leak)
+		}
 	}
 }
 
-// A delegated worker gets the graph tools through real registry construction,
-// and what it writes is attributed to that worker's identity, not the manager's.
-func TestDelegatedWorkerWritesTheGraphUnderItsOwnIdentity(t *testing.T) {
+// Workers get the same read-only surface as the manager through the real registry.
+func TestDelegatedWorkerReadsTheGraphWithoutWritePermission(t *testing.T) {
 	e := newTestEngine(t)
 	var managers, workers atomic.Int32
 	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -303,7 +177,7 @@ func TestDelegatedWorkerWritesTheGraphUnderItsOwnIdentity(t *testing.T) {
 		if requestHasTool(request, "spawn_agent") {
 			switch managers.Add(1) {
 			case 1:
-				graphToolCall(w, request, "graph-spawn", "spawn_agent", `{"role":"scout","task":"Record one subject in the graph."}`)
+				graphToolCall(w, request, "graph-spawn", "spawn_agent", `{"role":"scout","task":"Read the graph."}`)
 			case 2:
 				var spawned toolScopeWorkerID
 				if err := json.Unmarshal([]byte(scriptedToolReceipt(request, "graph-spawn")), &spawned); err != nil || spawned.AgentID == "" {
@@ -316,15 +190,15 @@ func TestDelegatedWorkerWritesTheGraphUnderItsOwnIdentity(t *testing.T) {
 			}
 			return
 		}
-		if !requestHasTool(request, ToolUpdateGraph) || !requestHasTool(request, ToolReadGraph) {
+		if requestHasTool(request, ToolUpdateGraph) || !requestHasTool(request, ToolReadGraph) {
 			t.Errorf("worker lacks the graph tools: %s", requestToolNames(request))
 		}
 		switch workers.Add(1) {
 		case 1:
-			graphToolCall(w, request, "worker-graph-write", ToolUpdateGraph, `{"subjects":[{"kind":"domain","attrs":{"domain":"example.test"}}]}`)
+			graphToolCall(w, request, "worker-graph-read", ToolReadGraph, `{}`)
 		default:
-			if !strings.Contains(scriptedToolReceipt(request, "worker-graph-write"), `"ok":true`) {
-				t.Errorf("worker write receipt: %s", scriptedToolReceipt(request, "worker-graph-write"))
+			if !strings.Contains(scriptedToolReceipt(request, "worker-graph-read"), `"revision":0`) {
+				t.Errorf("worker read receipt: %s", scriptedToolReceipt(request, "worker-graph-read"))
 			}
 			writeContextFlowReply(w, request.Stream, map[string]any{"content": "Recorded."}, "stop")
 		}
@@ -340,8 +214,7 @@ func TestDelegatedWorkerWritesTheGraphUnderItsOwnIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.cfg.Swarm.GraphAutoRecord = true
-	turn, err := e.StartTurn(thread.ID, "Delegate recording one subject.")
+	turn, err := e.StartTurn(thread.ID, "Delegate reading the existing records.")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -350,40 +223,11 @@ func TestDelegatedWorkerWritesTheGraphUnderItsOwnIdentity(t *testing.T) {
 	if got.Status != store.TurnDone {
 		t.Fatalf("turn=%+v", got)
 	}
+	if workers.Load() != 2 {
+		t.Fatalf("worker requests=%d, want a read and a reply", workers.Load())
+	}
 	view, err := e.ReadThreadGraph(t.Context(), thread.ID, store.GraphQuery{})
-	if err != nil || len(view.Subjects) != 1 {
+	if err != nil || view.Revision != 0 || len(view.Subjects) != 0 {
 		t.Fatalf("view=%+v err=%v", view, err)
-	}
-	if s := view.Subjects[0]; s.AgentID == "manager" || s.AgentID == "" || s.Generation != 1 || s.TurnID != turn.ID {
-		t.Fatalf("worker provenance: agent=%q generation=%d turn=%q", s.AgentID, s.Generation, s.TurnID)
-	}
-}
-
-func TestTurningOffAutomaticGraphRecordingKeepsGraphReadsOn(t *testing.T) {
-	offered := make(chan [2]bool, 2)
-	e, _ := newScheduleCompletionHTTPEngine(t, func(w http.ResponseWriter, _ *http.Request, _ int, request scheduleCompletionRequest) {
-		offered <- [2]bool{requestHasTool(request, ToolReadGraph), requestHasTool(request, ToolUpdateGraph)}
-		writeContextFlowReply(w, request.Stream, map[string]any{"content": "Done."}, "stop")
-	})
-	thread, err := e.CreateThread("Browse work records", "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	turn, err := e.StartTurn(thread.ID, "Summarize the existing records.")
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := waitForTurn(t, e, turn.ID)
-	waitSettled(t, e, thread.ID)
-	select {
-	case tools := <-offered:
-		if !tools[0] || tools[1] || !got.GraphTools || !got.GraphReadOnly {
-			t.Fatalf("tools=%v graph=%v read-only=%v", tools, got.GraphTools, got.GraphReadOnly)
-		}
-	default:
-		t.Fatal("the conversation did not reach the model")
-	}
-	if _, err := e.ReadThreadGraph(t.Context(), thread.ID, store.GraphQuery{}); err != nil {
-		t.Fatalf("existing graph became unreadable: %v", err)
 	}
 }

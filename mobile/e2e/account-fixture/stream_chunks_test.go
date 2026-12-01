@@ -53,6 +53,45 @@ func TestNativeAccountStreamFlushesShortAndSplitUTF8ChunksBeforeCompletion(t *te
 	}
 }
 
+func TestAccountReasoningWaitsForObservedStages(t *testing.T) {
+	f, server, token := webFixture(t)
+	webRequest(t, server, "/fixture/control?model=reasoning", "", "", http.StatusOK)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	body := "{\"model\":\"native-fixture-model\",\"stream\":true,\"messages\":[{\"role\":\"user\",\"content\":\"Reasoning test\"}]}"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, server.URL+"/v1/chat/completions", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	response, err := server.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	reader := bufio.NewReader(response.Body)
+	for stage, want := range []string{"Check the evidence.", "Compare each observation"} {
+		line, readErr := reader.ReadString('\n')
+		if readErr != nil || !strings.Contains(line, want) {
+			t.Fatalf("reasoning frame %d: %q, %v", stage+1, line, readErr)
+		}
+		if separator, readErr := reader.ReadString('\n'); readErr != nil || separator != "\n" {
+			t.Fatalf("missing SSE separator: %q, %v", separator, readErr)
+		}
+		f.mu.Lock()
+		frames, success := f.counts["reasoning_frames"], f.counts["model_successes"]
+		f.mu.Unlock()
+		if frames != stage+1 || success != 0 {
+			t.Fatalf("fixture ran ahead of its observer: frames=%d success=%d", frames, success)
+		}
+		webRequest(t, server, "/fixture/control?reasoning_advance=1", "", "", http.StatusOK)
+	}
+	rest, err := io.ReadAll(reader)
+	if err != nil || !bytes.Contains(rest, []byte("Native reasoning answer")) || !bytes.HasSuffix(rest, []byte("data: [DONE]\n\n")) {
+		t.Fatalf("terminal reasoning fixture response: %q, %v", rest, err)
+	}
+}
+
 // Every Flush records its exact body boundary. A text-only or whole-response
 // fixture cannot regress Foundation Data's advanced startIndex between callbacks.
 type streamChunkWriter struct {

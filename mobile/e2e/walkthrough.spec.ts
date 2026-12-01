@@ -95,7 +95,7 @@ test("a waiting phone stays within its viewport when the message field is focuse
   await page.goto(WALKTHROUGH)
   await page.getByRole("button", { name: "返回" }).click()
   await page.getByRole("button", { name: /^打开 Watch the nightly export$/ }).first().click()
-  const message = page.getByLabel("消息")
+  const message = page.getByRole("textbox", { name: "消息", exact: true })
   // iOS zooms a focused text field below 16px, moving the header beneath the
   // status bar and clipping the right edge even after the keyboard closes.
   expect(await message.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16)
@@ -217,7 +217,7 @@ test("phone send defaults to queue and the selected row can interrupt this turn"
 
 test("selected answer text becomes a removable quote in the next phone message", async ({ page }) => {
   await page.goto(WALKTHROUGH)
-  await page.getByLabel("消息").fill("show result")
+  await page.getByRole("textbox", { name: "消息", exact: true }).fill("show result")
   await page.getByRole("button", { name: "跟进" }).click()
   const source = page.getByTestId("transcript").getByText("Here is what changed:")
   await expect(source).toBeVisible()
@@ -233,7 +233,7 @@ test("selected answer text becomes a removable quote in the next phone message",
   expect(await page.getByTestId("quote-draft").evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16)
   await page.getByTestId("quote-draft").fill("")
   await page.getByTestId("quote-draft").pressSequentially("Here is the corrected source:")
-  await page.getByLabel("消息").fill("解释这一句")
+  await page.getByRole("textbox", { name: "消息", exact: true }).fill("解释这一句")
   await page.getByRole("button", { name: /^(跟进|发送)$/ }).click()
   await expect(page.getByTestId("quoted-message").last()).toContainText("Here is the corrected source:")
   await expect(page.getByTestId("quoted-message").last()).toContainText("解释这一句")
@@ -243,7 +243,7 @@ test("selected answer text becomes a removable quote in the next phone message",
 test("Add to chat stays beside a phone selection below the native text menu", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 })
   await page.goto(WALKTHROUGH)
-  await page.getByLabel("消息").fill("show result")
+  await page.getByRole("textbox", { name: "消息", exact: true }).fill("show result")
   await page.getByRole("button", { name: "跟进" }).click()
   const source = page.getByTestId("transcript").getByText("Here is what changed:")
   await source.scrollIntoViewIfNeeded()
@@ -349,7 +349,7 @@ test("a turn plays into the transcript and folds its work behind the answer", as
   page,
 }) => {
   await page.goto(WALKTHROUGH)
-  const box = page.getByLabel("消息")
+  const box = page.getByRole("textbox", { name: "消息", exact: true })
   await expect(box).toBeVisible()
 
   await box.fill("walk the transcript")
@@ -510,7 +510,7 @@ test("the composer grows with the text and an empty live draft offers Stop", asy
   page,
 }) => {
   await page.goto(WALKTHROUGH)
-  const box = page.getByLabel("消息")
+  const box = page.getByRole("textbox", { name: "消息", exact: true })
   const send = page.getByRole("button", { name: /^(跟进|发送)$/ })
   await expect(page.locator("form").getByRole("button", { name: "停止" })).toBeEnabled()
 

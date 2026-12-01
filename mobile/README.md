@@ -84,6 +84,7 @@ After connecting to a PC, open **Menu → Manage projects**, or **Manage project
 from New conversation. Create or edit the PC's project name, shared instruction,
 existing PC working directory (blank uses a managed directory) and project memory.
 Settings apply to subsequent tasks, while running workers retain their model.
+Open desktop and web sidebars show new or renamed projects automatically.
 
 In a paired conversation, **Files** opens the task's **Results** first. Its
 working files and uploads are separate. **Project folder** is a read-only
@@ -232,6 +233,9 @@ composer reports when no conversation model is available. Sign-out removes accou
 credentials and managed tickets, retaining private providers and anonymous pairings.
 User center does not offer another server address.
 
+When the third-party Gateway publishes a child's activity, both direct and
+paired chats show its expandable thought, tools and answer under that child.
+
 Open **User center → Web tools** from the menu or the settings icon in an open
 LOCAL conversation after the account is authorized. A signed-out User center
 does not show these controls, and Account mode does not show them either. The
@@ -273,6 +277,9 @@ Responses terminal output must contain every streamed function call with its
 complete, consistent identity and arguments. Terminal frames seal execution.
 Repeated response/call receipts fail before another cloud request; reusing a
 call ID without a response identity is rejected as ambiguous within that turn.
+An incomplete or failed Responses terminal leaves the partial reply and an
+error together in history. The app displays the service's public diagnostic
+when available, and a localized message when the service omits one.
 
 PC execution requires a connected desktop client. Requests carry only the
 execution preference, never the Mobile credential. The PC persists the

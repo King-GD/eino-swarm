@@ -60,7 +60,8 @@ type UserInput struct {
 	ContinueGoal bool
 	// ExtractGraph walks the conversation's completed rounds in order and
 	// records each round's response. It does not re-run that work.
-	ExtractGraph bool
+	ExtractGraph    bool
+	graphReplayMode string
 	// ExtractClear drops the working graph before the walk.
 	ExtractClear bool
 	// extractOwner binds a clear to the graph shown when the user confirmed it.

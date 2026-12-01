@@ -16,6 +16,7 @@ import { englishSelection } from "@/lib/selection-language"
 import { speechPlayback } from "@/lib/speech-media"
 import { synthesizeSpeech } from "@/lib/speech-api"
 import { speechFailureMessage } from "@/lib/speech-error"
+import { useConversationSpeech } from "@/lib/use-conversation-speech"
 import { speechText } from "@/lib/speech-text"
 import { useT } from "@/lib/use-t"
 import { TERMINAL_SELECTION_EVENT, type TerminalSelection } from "@/lib/terminal"
@@ -39,7 +40,7 @@ export function SelectionMenu({
   onAsk?: (text: string) => void
 }) {
   const t = useT()
-  const speech = useApp((store) => store.meta?.speech)
+  const { snapshot: speech, conversation, providerId } = useConversationSpeech(threadId)
   const playback = useSyncExternalStore(speechPlayback.subscribe, speechPlayback.getSnapshot)
   const [active, setActive] = useState<PageSelection | null>(null)
   const [clearSelection, setClearSelection] = useState<(() => void) | null>(null)
@@ -169,7 +170,7 @@ export function SelectionMenu({
 
   useEffect(() => {
     setTranslation(null)
-  }, [selectionText])
+  }, [selectionText, providerId])
 
   useEffect(() => {
     if (translationAllowed) return
@@ -180,7 +181,7 @@ export function SelectionMenu({
   useEffect(() => () => {
     translateAbort.current?.abort()
     if (speechPlayback.getSnapshot().key === selectionSpeechKey) speechPlayback.stop()
-  }, [selectionText])
+  }, [selectionText, providerId])
 
   useEffect(() => {
     const hidden = () => {
@@ -219,7 +220,7 @@ export function SelectionMenu({
     }
     void speechPlayback.play(selectionSpeechKey, active.text, {
       chunkChars: speech.limits.chunk_chars,
-      synthesize: (part, signal) => synthesizeSpeech(part, signal, speech.limits.output_bytes),
+      synthesize: (part, signal) => synthesizeSpeech(part, signal, speech.limits.output_bytes, conversation),
     }).catch((error: unknown) => {
       const message = speechFailureMessage(error, t)
       if (message) toastError(message, { title: t("speech.output") })

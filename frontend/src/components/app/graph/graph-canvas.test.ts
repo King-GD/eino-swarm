@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from "vitest"
 import {
-  chooseLabels, drawLink, drawNode, drawPointerArea, ringDash, truncateLabel,
+  drawLabels, drawLink, drawNode, drawPointerArea, ringDash, truncateLabel,
   type CanvasLink, type CanvasNode, type DrawState, type Palette,
 } from "./graph-canvas"
 
 const palette: Palette = { text: "t", muted: "m", background: "b", edge: "e", highlight: "h", slot: () => "k" }
-const state = (patch: Partial<DrawState> = {}): DrawState => ({ highlighted: new Set(), selected: null, labels: new Map(), phase: 0, ...patch })
+const state = (patch: Partial<DrawState> = {}): DrawState => ({ highlighted: new Set(), selected: null, hovered: null, phase: 0, ...patch })
 const node = (patch: Partial<CanvasNode> = {}): CanvasNode => ({ id: "a", label: "a", slot: 0, ring: "settled", radius: 9, x: 0, y: 0, ...patch })
 
 function recorder() {
@@ -65,17 +65,48 @@ describe("links", () => {
 })
 
 describe("labels", () => {
-  const many = Array.from({ length: 20 }, (_, i) => node({ id: `n${i}`, x: i, y: 0 }))
+  const viewport = { left: 0, top: 0, right: 600, bottom: 280 }
+  const named = (label: string, x: number, y: number, radius = 9) => node({ id: label, label, x, y, radius })
+  const paint = (nodes: CanvasNode[], focus = state(), bounds = viewport, zoom = 1) => {
+    const fillText = vi.fn<(label: string, x: number, y: number) => void>()
+    const ctx = {
+      save: vi.fn(), restore: vi.fn(), strokeText: vi.fn(), fillText,
+      measureText: (text: string) => ({ width: text.length * 8 }),
+    } as unknown as CanvasRenderingContext2D
+    drawLabels(ctx, zoom, nodes, bounds, focus, palette)
+    return fillText.mock.calls
+  }
+  const names = (calls: ReturnType<typeof paint>) => calls.map(([label]) => label)
 
-  it("names everything in a small graph and only the focus in a large one", () => {
-    const focus = { hovered: null, selected: null, highlighted: new Set<string>() }
-    expect(chooseLabels(many.slice(0, 5), focus).size).toBe(5)
-    expect(chooseLabels(many, focus).size).toBe(0)
-    expect([...chooseLabels(many, { hovered: "n3", selected: "n4", highlighted: new Set(["n5"]) }).keys()].sort()).toEqual(["n3", "n4", "n5"])
+  it("keeps more than 14 names when they fit and recomputes after the canvas narrows", () => {
+    const spread = Array.from({ length: 20 }, (_, i) => named(`n${i}`, 24 + i % 10 * 57, 30 + Math.floor(i / 10) * 70))
+    expect(names(paint(spread))).toEqual(spread.map((n) => n.label))
+    expect(names(paint(spread, state(), { ...viewport, right: 90 }))).toEqual(["n0", "n1", "n10", "n11"])
   })
 
-  it("skips nodes the layout has not placed yet", () => {
-    expect(chooseLabels([node({ x: undefined })], { hovered: null, selected: null, highlighted: new Set() }).size).toBe(0)
+  it("leaves node rings clear and gives the available space to the focused label", () => {
+    const crowded = [named("ordinary", 120, 100), named("highlighted", 170, 100), named("selected", 160, 100), named("hovered", 190, 100)]
+    expect(names(paint(crowded.slice(0, 2)))).toEqual(["ordinary"])
+    expect(names(paint(crowded, state({ hovered: "hovered", selected: "selected", highlighted: new Set(["highlighted"]) })))[0]).toBe("hovered")
+    expect(names(paint(crowded, state({ selected: "selected", highlighted: new Set(["highlighted"]) })))[0]).toBe("selected")
+    expect(names(paint(crowded, state({ highlighted: new Set(["highlighted"]) })))[0]).toBe("highlighted")
+    expect(paint([named("blocked", 120, 100), named("ring", 120, 125)]).find(([label]) => label === "blocked")).toBeUndefined()
+  })
+
+  it("hides labels on tiny nodes when zoomed out and keeps them available on focus", () => {
+    const small = named("report.md", 200, 100)
+    expect(names(paint([small], state(), viewport, 0.2))).toEqual([])
+    expect(names(paint([small], state({ selected: small.id }), viewport, 0.2))).toEqual([small.label])
+    expect(names(paint([small], state(), viewport, 0.6))).toEqual([small.label])
+  })
+
+  it("keeps labels on the canvas and skips unplaced nodes", () => {
+    const edge = named("report.md", 1, 273)
+    const calls = paint([edge, node({ x: undefined }), node({ y: Number.NaN })], state({ hovered: edge.id }))
+    expect(calls).toEqual([[edge.label, expect.any(Number), expect.any(Number)]])
+    expect(calls[0][1]).toBeGreaterThan(36)
+    expect(calls[0][2]).toBeLessThan(edge.y! - edge.radius)
+    expect(paint([edge], state({ hovered: edge.id }), { ...viewport, right: 30 })).toEqual([])
   })
 
   it("shortens a long name by characters, not bytes", () => {

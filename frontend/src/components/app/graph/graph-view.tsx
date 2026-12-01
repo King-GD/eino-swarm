@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import type { Ring } from "../../../lib/graph/analysis"
 import { cn } from "../../../lib/cn"
 import {
-  chooseLabels, drawLabels, drawLink, drawNode, drawPointerArea, NODE_RADIUS, truncateLabel,
+  drawLabels, drawLink, drawNode, drawPointerArea, NODE_RADIUS, truncateLabel,
   type CanvasLink, type CanvasNode, type DrawState, type Palette,
 } from "./graph-canvas"
 import { slotToken, tokenColor } from "./kind-style"
@@ -51,7 +51,7 @@ export interface GraphStageElement extends HTMLDivElement {
 
 const toolButton = "grid size-7 place-items-center rounded-md border bg-card/95 text-muted-foreground shadow-sm hover:border-primary hover:text-primary"
 
-export function GraphView({ nodes, links, highlighted, selected, active = true, height = 280, fill = false, labelAll = true, text, onSelect, onExpand }: {
+export function GraphView({ nodes, links, highlighted, selected, active = true, height = 280, fill = false, text, onSelect, onExpand }: {
   nodes: readonly ViewNode[]
   links: readonly ViewLink[]
   highlighted: ReadonlySet<string>
@@ -60,8 +60,6 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
   height?: number
   /** Fill the parent instead of using a fixed height. The enlarged dialog uses this. */
   fill?: boolean
-  /** The side panel names a node when it is pointed at. The enlarged graph names every node. */
-  labelAll?: boolean
   text: { graph: string; empty: string; fit: string; zoomIn: string; zoomOut: string; expand?: string }
   onSelect: (id: string | null) => void
   onExpand?: () => void
@@ -72,8 +70,7 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
   const graphRef = useRef<InstanceType<typeof ForceGraph<CanvasNode, CanvasLink>> | null>(null)
   const nodesRef = useRef<CanvasNode[]>([])
   const paletteRef = useRef<Palette | null>(null)
-  const drawState = useRef<DrawState>({ highlighted: new Set(), selected: null, labels: new Map(), phase: 0 })
-  const hovered = useRef<string | null>(null)
+  const drawState = useRef<DrawState>({ highlighted: new Set(), selected: null, hovered: null, phase: 0 })
   const userMoved = useRef(false)
   const fitOnStop = useRef(false)
   const fitOnFirstTick = useRef(false)
@@ -81,8 +78,6 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
   activeRef.current = active
   const onSelectRef = useRef(onSelect)
   onSelectRef.current = onSelect
-  const labelAllRef = useRef(labelAll)
-  labelAllRef.current = labelAll
   const flowing = !reducedMotion && nodes.some((node) => node.ring === "doing")
 
   const repaint = useCallback(() => {
@@ -90,21 +85,13 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
     if (graph) graph.nodeCanvasObject(graph.nodeCanvasObject())
   }, [])
 
-  const updateLabels = useCallback(() => {
-    drawState.current.labels = chooseLabels(nodesRef.current, {
-      hovered: hovered.current, selected: drawState.current.selected, highlighted: drawState.current.highlighted,
-      labelAll: labelAllRef.current,
-    })
-    repaint()
-  }, [repaint])
-
   const fit = useCallback(() => {
     const graph = graphRef.current
     if (!graph || !nodesRef.current.length || !Number.isFinite(nodesRef.current[0].x)) return
     graph.zoomToFit(0, 36)
     if (graph.zoom() > 1) graph.zoom(1)
-    updateLabels()
-  }, [updateLabels])
+    repaint()
+  }, [repaint])
 
   // One graph instance per mount; data changes swap its contents.
   useEffect(() => {
@@ -126,10 +113,17 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
       .linkCanvasObject((l, ctx, zoom) => drawLink(l, ctx, zoom, drawState.current, palette()))
       .nodePointerAreaPaint(drawPointerArea)
       .linkPointerAreaPaint(() => {})
-      .onRenderFramePost((ctx, zoom) => drawLabels(ctx, zoom, drawState.current, palette()))
+      .onRenderFramePost((ctx) => {
+        const zoom = graph.zoom()
+        const origin = graph.screen2GraphCoords(0, 0)
+        drawLabels(ctx, zoom, nodesRef.current, {
+          left: origin.x, top: origin.y,
+          right: origin.x + graph.width() / zoom, bottom: origin.y + graph.height() / zoom,
+        }, drawState.current, palette())
+      })
       .onNodeClick((n) => onSelectRef.current(n.id))
       .onBackgroundClick(() => onSelectRef.current(null))
-      .onNodeHover((n) => { hovered.current = n?.id ?? null; stage.style.cursor = n ? "pointer" : "grab"; updateLabels() })
+      .onNodeHover((n) => { drawState.current.hovered = n?.id ?? null; stage.style.cursor = n ? "pointer" : "grab"; repaint() })
       // The layout takes seconds to settle; framing it only then leaves the
       // first seconds showing an empty corner.
       .onEngineTick(() => {
@@ -140,7 +134,6 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
       .onEngineStop(() => {
         if (fitOnStop.current && !userMoved.current) fit()
         fitOnStop.current = false
-        updateLabels()
       })
     graph.d3Force("charge")?.strength(-220)
     graph.d3Force("link")?.distance(70)
@@ -171,7 +164,7 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
       graph._destructor()
       graphRef.current = null
     }
-  }, [fit, repaint, updateLabels])
+  }, [fit, repaint])
 
   useEffect(() => {
     const graph = graphRef.current
@@ -216,14 +209,14 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
     } else {
       before.links.forEach((link, i) => { link.retracted = edges[i].retracted })
     }
-    updateLabels()
-  }, [nodes, links, updateLabels])
+    repaint()
+  }, [nodes, links, repaint])
 
   useEffect(() => {
     drawState.current.highlighted = new Set(highlighted)
     drawState.current.selected = selected
-    updateLabels()
-  }, [highlighted, selected, updateLabels])
+    repaint()
+  }, [highlighted, selected, repaint])
 
   // force-graph stops painting when its layout settles, so the flow is driven
   // here and only while a subject is actually being analysed.

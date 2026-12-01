@@ -396,7 +396,8 @@ test("direct chat cancels a pending model request from the primary Stop button",
   })
   try {
     await page.goto("/")
-    await page.getByLabel("消息").fill("start a reply")
+    const message = page.getByRole("textbox", { name: "消息", exact: true })
+    await message.fill("start a reply")
     await page.locator("form").getByRole("button", { name: "发送", exact: true }).click()
     await expect.poll(() => requested).toBe(true)
     const form = page.locator("form")
@@ -404,7 +405,7 @@ test("direct chat cancels a pending model request from the primary Stop button",
     await expect(stop).toBeEnabled()
     await stop.click()
     await expect(page.getByRole("button", { name: "停止", exact: true })).toHaveCount(0)
-    await expect(page.getByLabel("消息")).toBeEnabled()
+    await expect(message).toBeEnabled()
     await expect(form.getByRole("button", { name: "发送", exact: true })).toBeDisabled()
     await expect(page.getByRole("alert")).toHaveCount(0)
   } finally {

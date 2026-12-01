@@ -126,7 +126,7 @@ func (s *Service) Index(threadID string) {
 	if err := s.store.IndexThread(threadID); err != nil {
 		s.log.Warn("could not index a conversation", "thread", threadID, "err", err)
 	}
-	if s.semantic() {
+	if s.semantic() || s.hasConversationEmbeddings() {
 		s.enqueue(threadID)
 	}
 }
@@ -152,7 +152,7 @@ func (s *Service) Reload() {
 	default:
 	}
 	_, model, enabled := s.embeddingChoice()
-	if !enabled {
+	if !enabled && !s.hasConversationEmbeddings() {
 		s.mu.Lock()
 		s.pin = ""
 		s.mu.Unlock()
@@ -162,7 +162,7 @@ func (s *Service) Reload() {
 	changed := s.pin != model
 	s.pin = model
 	s.mu.Unlock()
-	if changed {
+	if changed && !s.hasConversationEmbeddings() {
 		if err := s.store.DeleteSearchChunksNotModel(model); err != nil {
 			s.log.Warn("could not drop stale embedding vectors", "err", err)
 		}
@@ -180,6 +180,32 @@ func (s *Service) Reload() {
 func (s *Service) semantic() bool {
 	_, _, on := s.embeddingChoice()
 	return on
+}
+
+type conversationEmbedder interface {
+	ConversationEmbedding(string) (string, string, bool, bool)
+}
+
+func (s *Service) hasConversationEmbeddings() bool {
+	chooser, supported := s.embed.(interface{ HasConversationEmbeddings() bool })
+	return supported && chooser.HasConversationEmbeddings()
+}
+
+func (s *Service) threadEmbeddingChoice(sourceID string) (string, string, bool) {
+	if chooser, ok := s.embed.(conversationEmbedder); ok && strings.HasPrefix(sourceID, config.AccountSourcePrefix) {
+		id, name, enabled, _ := chooser.ConversationEmbedding(sourceID)
+		return id, name, enabled && id != "" && name != ""
+	}
+	return s.embeddingChoice()
+}
+
+// Source and model together identify the vector space. Two published sources
+// can have the same model name while serving different embeddings.
+func embeddingIndexKey(providerID, model string) string {
+	if strings.HasPrefix(providerID, config.AccountSourcePrefix) {
+		return providerID + "/" + model
+	}
+	return model
 }
 
 // embeddingChoice is the endpoint semantic search may call. A FOFA install

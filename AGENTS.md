@@ -32,7 +32,8 @@ go run ./mobile/scripts/genicons.go  # paint appicon.png into iOS/Android launch
 ```
 
 iOS document-start must not use a synchronous WKWebView prompt for the static
-CapacitorCookies or CapacitorHttp flags. Capacitor 7.6.9's bridge does. After
+CapacitorCookies or CapacitorHttp flags. Capacitor 7.6.11 still ships the same
+bridge script as 7.6.9. After
 the process is killed, that prompt can stay unanswered and the shell stays
 blank. `IOSBootstrap` rewrites the registered script before navigation; a hash
 mismatch fails closed. Do not put those two startup prompts back.

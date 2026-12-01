@@ -6,11 +6,12 @@ import { ChevronRight, Loader2, Pencil } from "lucide-react"
 
 import { PhoneMarkdown } from "@/components/markdown"
 import { PhoneThought } from "@/components/thought"
-import { getLocale, t } from "@/lib/i18n"
+import { getLocale, localizeModelFailure, t } from "@/lib/i18n"
 import { parseQuotedMessage } from "@/lib/quote"
 import {
   foldPhoneItems,
   formatPhoneTicker,
+  gatewayAgentRows,
   phonePlanningTail,
   phoneWorkTicker,
   type CompactBlock,
@@ -34,9 +35,11 @@ import type { RemoteLink } from "@/lib/link"
 import type { HistoryWork } from "@/lib/rpc"
 import { LazyHistoryWork } from "@/components/lazy-history-work"
 import { gatewayImageCode } from "@/lib/paired-image-generation"
+import { MarqueeText } from "../../../frontend/src/components/app/marquee"
+import { cloudToolArguments } from "../../../frontend/src/lib/cloud-tool-arguments"
 import { isModelRequestBlocked, visibleModelRequestNotices } from "../../../frontend/src/lib/model-request-blocked"
 
-export function renderBlock(b: CompactBlock, imageOwner?: TranscriptImageOwner) {
+export function renderBlock(b: CompactBlock, imageOwner?: TranscriptImageOwner, providerId?: string, thoughtPreview?: string) {
   if (b.kind === "turn_end") {
     const at = new Date(b.text)
     const valid = Number.isFinite(at.getTime())
@@ -76,16 +79,18 @@ export function renderBlock(b: CompactBlock, imageOwner?: TranscriptImageOwner) 
     return (
       <div data-quote-text="" className={cn("mr-4 min-w-0 wrap-break-word text-sm leading-snug", b.streaming && "opacity-90")}>
         <PhoneMarkdown text={text} streaming={b.streaming} />
-        {!b.streaming ? <SpeechActions id={b.id} text={text} /> : null}
+        {!b.streaming ? <SpeechActions id={b.id} text={text} providerId={providerId} /> : null}
       </div>
     )
   }
   if (b.kind === "reasoning") {
     const text = dropPackedJson(b.text)
     if (!text) return null
-    return <PhoneThought text={text} />
+    return <PhoneThought text={text} preview={thoughtPreview} />
   }
   if (b.kind === "tool") {
+    if (b.gatewayAgent) return <GatewayAgentActivity block={b} providerId={providerId} />
+    if (b.gatewayActivity) return <ToolChip block={b} />
     if (b.toolName === "close_agent" || (b.toolName === "generate_image" && !b.failed && !b.text.includes('"ok":false'))) return null
     const notice = scheduleToolNotice(b.toolName || "", b.args || b.text)
     if (notice !== undefined) {
@@ -114,6 +119,15 @@ export function renderBlock(b: CompactBlock, imageOwner?: TranscriptImageOwner) 
   return null
 }
 
+function GatewayAgentActivity({ block, providerId }: { block: CompactBlock; providerId?: string }) {
+  return (
+    <section data-testid="gateway-agent" className="my-1 flex min-w-0 flex-col gap-2 rounded-lg border border-border px-3 py-2">
+      <ToolChip block={block} />
+      {gatewayAgentRows(block).map((row) => <div key={row.id}>{renderBlock(row, undefined, providerId)}</div>)}
+    </section>
+  )
+}
+
 function QuotedPhoneText({ text }: { text: string }) {
   const parsed = parseQuotedMessage(text)
   if (parsed.quotes.length === 0) {
@@ -139,6 +153,19 @@ function ToolChip({ block }: { block: CompactBlock }) {
   const name = block.toolName || t("thread.tool")
   const summary = toolChipSummary(block)
   const body = packedBody(block)
+  if (block.gatewayActivity) {
+    const status = block.cancelled ? t("thread.gatewayToolCancelled") : block.failed ? t("thread.gatewayToolFailed") :
+      block.pending ? t("thread.gatewayToolRunning") : t("thread.gatewayToolCompleted")
+    const detail = block.text || cloudToolArguments(block.args)
+    const failure = block.failed && (block.errorMessage || block.errorCode)
+    return (
+      <div role="status" className="min-w-0 break-words text-xs text-muted-foreground">
+        <span>{name} · {status}</span>
+        {detail ? <span className="block break-words">{detail}</span> : null}
+        {failure ? <span className="block break-words text-destructive">{failure}</span> : null}
+      </div>
+    )
+  }
   return (
     <div className="min-w-0 max-w-full">
       <button
@@ -271,14 +298,12 @@ function localizeNotice(text: string): string {
       return t("notice.modelServiceUnavailable")
     case "the connection to the model service dropped":
       return t("notice.modelServiceTransport")
-    case "model response read timed out":
-      return t("notice.modelServiceReadTimeout")
     case "the prompt plus the requested output exceeds this model's context window; automatic compact could not free enough space. Lower Max completion tokens in Settings → Swarm, or shorten the request, then retry":
       return t("notice.contextOverflow")
     case "the prompt plus the requested output exceeds this model's context window; automatic compact could not free enough space. Lower Max completion tokens in Settings → Swarm, or shorten the request, then retry. The scheduled check is paused":
       return t("notice.contextOverflowPaused")
     default:
-      return looksPacked(text) ? "" : text
+      return looksPacked(text) ? "" : localizeModelFailure(text)
   }
 }
 
@@ -304,9 +329,11 @@ export function ThreadLog({
   continueDisabled,
   activeTurnId,
   imageOwner,
+  providerId,
   historyWork = [],
   historyAgent = "manager",
   allowInputEdit,
+  reasoningMarquee = false,
 }: {
   blocks: CompactBlock[]
   running?: boolean
@@ -314,9 +341,11 @@ export function ThreadLog({
   continueDisabled?: boolean
   activeTurnId?: string
   imageOwner?: TranscriptImageOwner
+  providerId?: string
   historyWork?: HistoryWork[]
   historyAgent?: string
   allowInputEdit?: boolean
+  reasoningMarquee?: boolean
 }) {
   const [editSeq, setEditSeq] = useState(0)
   const closeEditor = useCallback((seq: number) => setEditSeq((current) => current === seq ? 0 : current), [])
@@ -358,7 +387,8 @@ export function ThreadLog({
         const lazy = renderWorkBefore(first?.sourceSeq || Infinity)
         if (item.type === "work") {
           return [...(lazy ?? []),
-            <WorkFold key={first?.id ?? `work-${i}`} blocks={item.blocks} live={running && i === lastWork && !laterAnswer} />,
+            <WorkFold key={first?.id ?? `work-${i}`} blocks={item.blocks}
+              live={running && i === lastWork && !laterAnswer} reasoningMarquee={reasoningMarquee} />,
           ]
         }
         const pause = item.block.confirm
@@ -370,7 +400,7 @@ export function ThreadLog({
           : item.block.imageGeneration
           ? <PairedImageResult data={item.block.imageGeneration} link={imageOwner?.link} threadId={imageOwner?.threadId} />
           : pause ? <IterationLimitCard pause={pause}
-              onContinue={actionable ? onContinue : undefined} disabled={continueDisabled} /> : renderBlock(item.block, imageOwner)
+              onContinue={actionable ? onContinue : undefined} disabled={continueDisabled} /> : renderBlock(item.block, imageOwner, providerId)
         return [...(lazy ?? []), ...(node ? [
           <div key={item.block.id} className="min-w-0 max-w-full"
             data-phone-turn={item.block.turnId} data-phone-prompt={item.block.kind === "user" ? "" : undefined}
@@ -405,7 +435,7 @@ function PlanningTail() {
   )
 }
 
-function WorkFold({ blocks, live }: { blocks: CompactBlock[]; live: boolean }) {
+function WorkFold({ blocks, live, reasoningMarquee }: { blocks: CompactBlock[]; live: boolean; reasoningMarquee: boolean }) {
   const hasTools = blocks.some((block) => block.kind === "tool")
   const [open, setOpen] = useState(!hasTools)
   // A thought already has its own disclosure. Keep its mounted identity when
@@ -414,6 +444,10 @@ function WorkFold({ blocks, live }: { blocks: CompactBlock[]; live: boolean }) {
     if (!hasTools) setOpen(true)
   }, [hasTools])
   const frame = phoneWorkTicker(blocks, live)
+  const preview = reasoningMarquee && frame?.kind === "thinking" ? dropPackedJson(frame.detail) : ""
+  const previewBlock = preview && !hasTools ? blocks.reduce<CompactBlock | undefined>(
+    (last, block) => block.kind === "reasoning" && block.streaming ? block : last, undefined,
+  ) : undefined
   const failed = blocks.some((b) => b.failed)
   const label = frame ? formatPhoneTicker(frame) : foldLabel(blocks)
   return (
@@ -423,6 +457,7 @@ function WorkFold({ blocks, live }: { blocks: CompactBlock[]; live: boolean }) {
         data-testid="work-fold"
         className={cn(
           "flex min-w-0 max-w-full items-center gap-1 text-left text-xs text-muted-foreground",
+          preview && !open && "w-full",
           failed && "text-destructive",
         )}
         aria-expanded={open}
@@ -432,12 +467,12 @@ function WorkFold({ blocks, live }: { blocks: CompactBlock[]; live: boolean }) {
           aria-hidden
           className={cn("size-3 shrink-0 transition-transform", open && "rotate-90")}
         />
-        <span className="min-w-0 truncate">{label}</span>
+        {preview && !open ? <MarqueeText text={preview} active /> : <span className="min-w-0 truncate">{label}</span>}
       </button> : null}
       {!hasTools || open ? (
         <div className={cn("flex flex-col gap-1", hasTools && "mt-1 pl-4")}>
           {blocks.map((b) => {
-            const node = renderBlock(b)
+            const node = renderBlock(b, undefined, undefined, b === previewBlock ? preview : undefined)
             if (!node) return null
             return (
               <div key={b.id} className="min-w-0 max-w-full">

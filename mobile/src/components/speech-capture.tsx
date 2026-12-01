@@ -28,13 +28,14 @@ const actionClass = "flex size-11 shrink-0 items-center justify-center rounded-f
 
 /** The composer hosts the recording controls. The result is
  * always a draft edit, never a send or a turn-start operation. */
-export function SpeechCapture({ disabled, onStart, onText, onPhaseChange }: {
+export function SpeechCapture({ disabled, providerId, onStart, onText, onPhaseChange }: {
   disabled?: boolean
+  providerId?: string
   onStart: () => void
   onText: (text: string) => void
   onPhaseChange: (phase: SpeechCapturePhase) => void
 }) {
-  const speech = usePhoneSpeech()
+  const speech = usePhoneSpeech(providerId)
   const [phase, setPhase] = useState<SpeechCapturePhase>("idle")
   const [seconds, setSeconds] = useState(0)
   const [levels, setLevels] = useState(emptyLevels)
@@ -68,7 +69,7 @@ export function SpeechCapture({ disabled, onStart, onText, onPhaseChange }: {
     window.addEventListener("zwai.phone.speech.cancel", cancelled)
     return () => { window.removeEventListener("zwai.phone.speech.cancel", cancelled); cancelRef.current() }
   }, [])
-  useEffect(() => { cancelRef.current() }, [speech.epoch])
+  useEffect(() => { cancelRef.current() }, [speech.epoch, providerId])
   const open = phase !== "idle"
   useEffect(() => {
     if (!open) return
@@ -80,7 +81,7 @@ export function SpeechCapture({ disabled, onStart, onText, onPhaseChange }: {
     recorded.current = blob
     changePhase("transcribing")
     try {
-      const text = await transcribePhoneSpeech(blob, owner.signal)
+      const text = await transcribePhoneSpeech(blob, owner.signal, providerId)
       if (controller.current !== owner || owner.signal.aborted) return
       handlers.current.onText(text)
       recorded.current = undefined; controller.current = undefined; changePhase("idle")

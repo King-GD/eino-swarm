@@ -17,7 +17,7 @@ import (
 )
 
 func TestVoiceReportsSafeFailureCategoriesWithoutProviderBodies(t *testing.T) {
-	for _, status := range []int{302, 400, 401, 403, 415, 422, 429, 500} {
+	for _, status := range []int{302, 400, 401, 402, 403, 415, 422, 429, 500} {
 		t.Run(fmt.Sprint(status), func(t *testing.T) {
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Location", "http://redirect.invalid/private-key")
@@ -37,6 +37,11 @@ func TestVoiceReportsSafeFailureCategoriesWithoutProviderBodies(t *testing.T) {
 				want = 400
 			case 401:
 				want = 401
+			case http.StatusPaymentRequired:
+				want = http.StatusPaymentRequired
+				if code != "speech_payment_required" {
+					t.Errorf("billing rejection mapped to %q", code)
+				}
 			case 403:
 				want = 403
 			case 429:

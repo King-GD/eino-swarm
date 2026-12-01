@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -53,7 +52,7 @@ func (e *Engine) graphCaller(ctx context.Context, turn *store.Turn) (store.Graph
 		// A graph replay is a host-driven pass over one stored round. The
 		// middleware below stamps the turn; the model cannot supply it.
 		replay, replayed := ctx.Value(graphReplayCallerKey{}).(graphReplayCaller)
-		if !replayed || replay.turnID != turn.ID || replay.callID == "" {
+		if !turn.GraphReplay || !replayed || replay.turnID != turn.ID || replay.callID == "" {
 			return store.GraphCaller{}, "", fmt.Errorf("graph calls require an actual agent invocation")
 		}
 		identity = swarm.AgentIdentity{AgentID: swarm.DefaultManagerID, Role: "manager"}
@@ -70,9 +69,9 @@ func (e *Engine) graphCaller(ctx context.Context, turn *store.Turn) (store.Graph
 
 // lockGraphWrite orders a write against settings changes and turn removal the
 // way other durable model writes are ordered.
-func (e *Engine) lockGraphWrite(ctx context.Context, turnID string, replay bool) (func(), error) {
+func (e *Engine) lockGraphWrite(ctx context.Context, turnID string) (func(), error) {
 	e.configUpdateMu.Lock()
-	if settings := e.cfg.SwarmSnapshot(); !settings.Graph || (!replay && !settings.GraphAutoRecord) {
+	if !e.cfg.SwarmSnapshot().Graph {
 		e.configUpdateMu.Unlock()
 		return nil, ErrGraphDisabled
 	}
@@ -97,22 +96,20 @@ func (e *Engine) updateGraphTool(ctx context.Context, turn *store.Turn, args str
 	if err != nil {
 		return "", err
 	}
-	if turn.GraphReadOnly {
+	if turn.GraphReadOnly || (!turn.GraphReplay && caller.AgentID != swarm.DefaultManagerID) {
 		return "", fmt.Errorf("%w: this turn is read-only", graph.ErrInvalid)
 	}
 	var batch graph.Batch
 	if err := decodeGraphArgs(args, &batch); err != nil {
 		return "", err
 	}
-	// A replay has no tool results of its own. Confirming or closing a to-do
-	// would refuse the whole batch, and the round would leave the graph unchanged.
 	if turn.GraphReplay {
 		softenReplayBatch(&batch)
+		prepareGraphEvidence(&batch)
+	} else {
+		caller.ToolEvidenceOnly = true
 	}
-	// Ill-formed evidence would refuse the whole batch and make the model
-	// resend it. Drop it and cite the caller's own completed tool results.
-	prepareGraphEvidence(&batch)
-	unlock, err := e.lockGraphWrite(ctx, turn.ID, turn.GraphReplay)
+	unlock, err := e.lockGraphWrite(ctx, turn.ID)
 	if err != nil {
 		return "", err
 	}
@@ -126,7 +123,7 @@ func (e *Engine) updateGraphTool(ctx context.Context, turn *store.Turn, args str
 		return "", err
 	}
 	callerIdentity := []any{turn.ThreadID, turn.ID, caller.AgentID, caller.Generation, callID}
-	if replay, ok := ctx.Value(graphReplayCallerKey{}).(graphReplayCaller); turn.GraphReplay && ok {
+	if replay, ok := ctx.Value(graphReplayCallerKey{}).(graphReplayCaller); ok {
 		// Each source round has its own model conversation and may reuse a call ID.
 		callerIdentity = append(callerIdentity, replay.sourceTurnID)
 	}
@@ -150,13 +147,7 @@ func (e *Engine) updateGraphTool(ctx context.Context, turn *store.Turn, args str
 		// Validate the final batch before showing progress. A refusal must not
 		// leave the in-progress frame, or the rows behind it, in the database.
 		if err := e.store.ProbeGraph(ctx, caller, batch); err != nil {
-			if errors.Is(err, store.ErrOwnToolReceiptUnavailable) && batch.OwnToolCallIDs != nil {
-				batch.OwnToolCallIDs, batch.CiteOwnResults = nil, true
-				err = e.store.ProbeGraph(ctx, caller, batch)
-			}
-			if err != nil {
-				return "", err
-			}
+			return "", err
 		}
 		base, err := e.store.ReadGraph(ctx, caller.ThreadID, store.GraphQuery{All: true, Limit: -1})
 		if err != nil {
@@ -172,11 +163,6 @@ func (e *Engine) updateGraphTool(ctx context.Context, turn *store.Turn, args str
 		e.clearGraphPreview(caller.ThreadID)
 	}
 	result, replayed, err := e.store.ApplyGraph(ctx, caller, batch)
-	if errors.Is(err, store.ErrOwnToolReceiptUnavailable) && batch.OwnToolCallIDs != nil {
-		// A call id the model made up is not evidence. Cite its real results.
-		batch.OwnToolCallIDs, batch.CiteOwnResults = nil, true
-		result, replayed, err = e.store.ApplyGraph(ctx, caller, batch)
-	}
 	if err != nil {
 		return "", err
 	}
@@ -300,12 +286,14 @@ func encodeGraph(v any) (string, error) {
 }
 
 type graphReadArgs struct {
-	ID     string `json:"id"`
-	Todos  bool   `json:"todos"`
-	Status string `json:"status"`
-	Text   string `json:"text"`
-	Offset int    `json:"offset"`
-	Limit  int    `json:"limit"`
+	Sources    bool   `json:"sources"`
+	KindSchema string `json:"kind_schema"`
+	ID         string `json:"id"`
+	Todos      bool   `json:"todos"`
+	Status     string `json:"status"`
+	Text       string `json:"text"`
+	Offset     int    `json:"offset"`
+	Limit      int    `json:"limit"`
 }
 
 // graphReadSubject is what the model sees of a subject: no bookkeeping columns.
@@ -362,6 +350,30 @@ func (e *Engine) readGraphTool(ctx context.Context, turn *store.Turn, args strin
 	var in graphReadArgs
 	if err := decodeGraphArgs(args, &in); err != nil {
 		return "", err
+	}
+	if in.Sources {
+		if in != (graphReadArgs{Sources: true}) {
+			return "", fmt.Errorf("%w: sources must be read on its own", graph.ErrInvalid)
+		}
+		caller, _, err := e.graphCaller(ctx, turn)
+		if err != nil {
+			return "", err
+		}
+		sources, err := e.store.GraphEvidenceSources(ctx, caller)
+		if err != nil {
+			return "", err
+		}
+		return encodeGraph(map[string]any{"sources": sources})
+	}
+	if in.KindSchema != "" {
+		if in != (graphReadArgs{KindSchema: in.KindSchema}) {
+			return "", fmt.Errorf("%w: kind_schema must be read on its own", graph.ErrInvalid)
+		}
+		kind := graph.MustDefault().Kind(in.KindSchema)
+		if kind == nil {
+			return "", fmt.Errorf("%w: unknown graph kind %q", graph.ErrInvalid, in.KindSchema)
+		}
+		return encodeGraph(kind)
 	}
 	if in.Offset < 0 || in.Limit < 0 {
 		return "", fmt.Errorf("%w: offset and limit must be nonnegative", graph.ErrInvalid)
