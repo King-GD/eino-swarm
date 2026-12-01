@@ -76,16 +76,19 @@ func TestDecisionPredicatesRequireOneScorePerRequestedName(t *testing.T) {
 		}
 	}
 	pool := New(configFor(t, true))
-	for _, predicates := range [][]DecisionPredicate{
+	if _, err := pool.DecidePredicate(t.Context(), "", "bounded input", "", "Decide", nil); err == nil || errors.Is(err, ErrDecisionModelUnavailable) {
+		t.Fatalf("empty predicate name reached model selection: %v", err)
+	}
+	for _, predicates := range [][]decisionPredicate{
 		nil, {{Name: ""}}, {{Name: "duplicate"}, {Name: "duplicate"}},
 	} {
-		if got, err := pool.DecidePredicates(t.Context(), "", "bounded input", predicates, nil); got != nil || err == nil || errors.Is(err, ErrDecisionModelUnavailable) {
+		if got, err := pool.decidePredicates(t.Context(), "", "bounded input", predicates, nil); got != nil || err == nil || errors.Is(err, ErrDecisionModelUnavailable) {
 			t.Fatalf("invalid questions reached model selection: %v %v", got, err)
 		}
 	}
 }
 
-func TestDecisionPredicatesDoNotSendInputToRedirectedOrigin(t *testing.T) {
+func TestDecisionPredicateDoesNotSendInputToRedirectedOrigin(t *testing.T) {
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Error("decision input reached a redirected endpoint")
 		http.NotFound(w, r)
@@ -101,26 +104,8 @@ func TestDecisionPredicatesDoNotSendInputToRedirectedOrigin(t *testing.T) {
 	account := accountSourceFor(t, source.URL, "fixture-key", "decisions")
 	account.SetRoles([]AccountRole{{ID: "decisions", Enabled: true}})
 	pool.SetLocalAccountSources([]*AccountSource{account})
-	if got, err := pool.DecidePredicates(t.Context(), account.ID(), "private source", []DecisionPredicate{{Name: "evidence"}}, nil); got != nil ||
-		err == nil || !strings.Contains(err.Error(), "307") {
-		t.Fatalf("redirect did not return its status: %v %v", got, err)
-	}
-}
-
-func TestDecisionPredicatesDoNotUseAnUnboundOfficialSource(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Error("decision input reached an account source other than its bound source")
-		http.NotFound(w, r)
-	}))
-	defer server.Close()
-	cfg := configFor(t, true)
-	cfg.Product.Mode = config.ProductModeFOFA
-	pool := New(cfg)
-	source := accountSourceFor(t, server.URL, "fixture-key", "decisions")
-	source.SetRoles([]AccountRole{{ID: "decisions", Enabled: true}})
-	pool.SetAccountSource(source)
-	if _, err := pool.DecidePredicates(t.Context(), config.AccountSourcePrefix+"different", "source excerpt", []DecisionPredicate{{Name: "evidence"}}, nil); !errors.Is(err, ErrDecisionModelUnavailable) {
-		t.Fatalf("unbound decision role: %v", err)
+	if _, err := pool.DecidePredicate(t.Context(), account.ID(), "private source", "evidence", "Decide", nil); err == nil || !strings.Contains(err.Error(), "307") {
+		t.Fatalf("redirect did not return its status: %v", err)
 	}
 }
 

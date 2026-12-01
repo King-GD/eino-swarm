@@ -6,6 +6,16 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ## Unreleased
 
+### Fixed
+
+- Personal model catalog refresh is transactional: any still-matching discovery
+  failure refuses the whole refresh and leaves every listed catalog unchanged.
+- Graph replay accepts only `local` and `semantic` modes. The empty/legacy
+  model-walker path is removed; unknown modes fail closed.
+- Removed the unused batched `DecidePredicates` API that disagreed with
+  `DecidePredicate` on official-source selection, and deleted the unused
+  MCP `ToolAliasConfigs` helper in favor of `RegisteredToolsNode`.
+
 - Desktop and phone conversations display Gateway-approved tool aliases, parameter previews, and progress as each tool runs.
 - Paired phone conversations display the Gateway's hosted tool timeout and retain completed tool activity in the transcript.
 - After collecting a successful worker result, the conversation host can make one tool-free attempt to finish a reasoning-only reply.

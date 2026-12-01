@@ -559,14 +559,11 @@ func TestGraphReplaySameHistoryLatencyAndEvidenceCoverage(t *testing.T) {
 		fileAnswer    = "The report was written to /workspace/results/report.md."
 		companyAnswer = "Northwind Labs acquired Cedar Works."
 	)
-	const webBatch = `{"subjects":[{"ref":"u","kind":"url","attrs":{"url":"https://docs.example.test/guide"}},{"ref":"d","kind":"domain","attrs":{"domain":"docs.example.test"}}],"links":[{"from":"u","to":"d","rel":"has_host"}]}`
-	const fileBatch = `{"subjects":[{"ref":"f","kind":"file","attrs":{"path":"/workspace/results/report.md"}},{"ref":"d","kind":"file","attrs":{"path":"/workspace/results"}}],"links":[{"from":"f","to":"d","rel":"in_directory"}]}`
-	const companyBatch = `{"subjects":[{"ref":"a","kind":"company","attrs":{"name":"Northwind Labs"}},{"ref":"b","kind":"company","attrs":{"name":"Cedar Works"}}],"links":[{"from":"a","to":"b","rel":"acquired"}]}`
 	for _, arm := range []struct {
 		name                                          string
 		modelCalls, supportedSubjects, supportedLinks int
 		totalSubjects, totalLinks                     int
-	}{{"legacy", 6, 0, 0, 6, 3}, {"local", 0, 4, 2, 4, 2}, {"local_then_semantic", 1, 6, 3, 6, 3}} {
+	}{{"local", 0, 4, 2, 4, 2}, {"local_then_semantic", 1, 6, 3, 6, 3}} {
 		t.Run(arm.name, func(t *testing.T) {
 			e, requests := newGraphReplayHTTPEngine(t, func(w http.ResponseWriter, step int, req scheduleCompletionRequest) {
 				time.Sleep(40 * time.Millisecond)
@@ -584,18 +581,8 @@ func TestGraphReplaySameHistoryLatencyAndEvidenceCoverage(t *testing.T) {
 					graphSemanticFixtureReply(w, req, []graphSemanticProposal{companyGraphFixtureProposal(sources[2].Seq, "Northwind Labs", "Cedar Works")})
 					return
 				}
-				if step%2 == 0 {
-					writeContextFlowReply(w, req.Stream, map[string]any{"content": "Recorded."}, "stop")
-					return
-				}
-				batches := []string{webBatch, fileBatch, companyBatch}
-				if step > 2*len(batches) {
-					t.Errorf("unexpected model request %d", step)
-					http.Error(w, "unexpected request", http.StatusBadRequest)
-					return
-				}
-				batch := batches[(step-1)/2]
-				graphToolCall(w, req, "one", ToolUpdateGraph, batch)
+				t.Errorf("unexpected non-semantic model request %d", step)
+				http.Error(w, "unexpected request", http.StatusBadRequest)
 			})
 			th, err := e.CreateThread("Identical replay corpus", "", "")
 			if err != nil {
@@ -620,12 +607,7 @@ func TestGraphReplaySameHistoryLatencyAndEvidenceCoverage(t *testing.T) {
 				}
 			}
 			start := time.Now()
-			var turn *store.Turn
-			if arm.name == "legacy" {
-				turn, err = e.startGraphReplay(th.ID, "", false, "")
-			} else {
-				turn, err = e.ExtractGraph(th.ID, false, "")
-			}
+			turn, err := e.ExtractGraph(th.ID, false, "")
 			if err != nil {
 				t.Fatal(err)
 			}

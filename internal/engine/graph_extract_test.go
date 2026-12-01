@@ -14,8 +14,8 @@ import (
 // The catch-up request is a standing instruction. A sample from one
 // conversation, or a kind id, must not become part of it.
 func TestGraphExtractTextIsGeneric(t *testing.T) {
-	text := GraphExtractText() + "\n" + graphReplayInstruction
-	if !strings.Contains(graphReplayInstruction, "update_graph") || !strings.Contains(GraphExtractText(), "one completed round") {
+	text := GraphExtractText()
+	if !strings.Contains(text, "one completed round") {
 		t.Fatalf("the replay does not say it walks rounds: %s", text)
 	}
 	catalog := graph.MustDefault()
@@ -28,51 +28,6 @@ func TestGraphExtractTextIsGeneric(t *testing.T) {
 		if strings.Contains(strings.ToLower(text), leak) {
 			t.Errorf("%q leaked into the replay request", leak)
 		}
-	}
-}
-
-func TestReplayKeepsAConfirmedSubjectAsALead(t *testing.T) {
-	batch := graph.Batch{
-		Subjects: []graph.SubjectInput{{Kind: "ip", Status: graph.StatusConfirmed, Attrs: map[string]any{"ip": "203.0.113.10"}}},
-		Todos:    []graph.TodoInput{{Title: "check", Status: graph.TodoDone, Result: "done"}},
-		Evidence: []graph.Evidence{{URL: "https://example.test"}},
-	}
-	softenReplayBatch(&batch)
-	if batch.Subjects[0].Status != graph.StatusLead || batch.Todos[0].Status != graph.TodoOpen || batch.Todos[0].Result != "" || len(batch.Evidence) != 0 {
-		t.Fatalf("batch=%+v", batch)
-	}
-}
-
-func TestGraphReplayWalksCompletedRoundsInOrder(t *testing.T) {
-	turns := []store.Turn{
-		{ID: "tn_1", Seq: 1, Status: store.TurnDone, UserText: "first request"},
-		{ID: "tn_2", Seq: 2, Status: store.TurnDone, UserText: "second request"},
-		{ID: "tn_replay", Seq: 3, Status: store.TurnDone, UserText: GraphExtractText(), GraphReplay: true},
-	}
-	messages := []store.Message{
-		{TurnID: "tn_2", Role: "assistant", Content: "second response"},
-		{TurnID: "tn_1", Role: "tool", Content: "first response"},
-		{TurnID: "tn_replay", Role: "assistant", Content: "must not be a round"},
-		{TurnID: "tn_empty", Role: "user", Content: "no response"},
-	}
-	rounds := graphReplayRounds("tn_replay", turns, messages)
-	if len(rounds) != 2 || rounds[0].Seq != 1 || rounds[0].TurnID != "tn_1" || rounds[1].Seq != 2 || rounds[1].TurnID != "tn_2" {
-		t.Fatalf("rounds=%+v", rounds)
-	}
-	if !strings.Contains(rounds[0].Body, "first request") || !strings.Contains(rounds[0].Body, "first response") {
-		t.Fatalf("first round=%s", rounds[0].Body)
-	}
-	if !strings.Contains(rounds[1].Body, "second response") || strings.Contains(rounds[1].Body, "must not") {
-		t.Fatalf("second round=%s", rounds[1].Body)
-	}
-}
-
-func TestGraphReplayUsesTheManagerIterationCap(t *testing.T) {
-	if graphReplayIterations(config.SwarmConfig{}) != config.DefaultManagerIterations {
-		t.Fatalf("default cap = %d", graphReplayIterations(config.SwarmConfig{}))
-	}
-	if got := graphReplayIterations(config.SwarmConfig{ManagerMaxIterations: 40}); got != 40 {
-		t.Fatalf("configured cap = %d", got)
 	}
 }
 
@@ -93,6 +48,23 @@ func TestExtractGraphRefusesWhenTheSwitchIsOff(t *testing.T) {
 	}
 }
 
+func TestStartGraphReplayRefusesEmptyOrUnknownMode(t *testing.T) {
+	e := newTestEngine(t)
+	th, err := e.CreateThread("extract", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"", "legacy", "model"} {
+		if _, err := e.startGraphReplay(th.ID, mode, false, ""); !errors.Is(err, errGraphReplayModeUnknown) {
+			t.Fatalf("mode %q: %v", mode, err)
+		}
+	}
+	text, err := (&runtime{engine: e}).replayGraph(context.Background(), &store.Turn{GraphReplayMode: ""})
+	if text != "" || !errors.Is(err, errGraphReplayModeUnknown) {
+		t.Fatalf("empty mode walker survived: %q %v", text, err)
+	}
+}
+
 // Clearing is part of the walk, after the turn has been admitted. A busy
 // conversation therefore never loses its graph, and the next revision is
 // higher so the panel replaces the picture it already has.
@@ -102,7 +74,7 @@ func TestReplayClearsTheWorkingGraphBeforeTheWalk(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	turn := &store.Turn{ThreadID: th.ID, GraphTools: true, GraphReplay: true, GraphClear: true}
+	turn := &store.Turn{ThreadID: th.ID, GraphTools: true, GraphReplay: true, GraphClear: true, GraphReplayMode: graphReplayLocal}
 	if err := e.store.CreateTurn(turn); err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +83,7 @@ func TestReplayClearsTheWorkingGraphBeforeTheWalk(t *testing.T) {
 		t.Fatal(err)
 	}
 	text, err := (&runtime{engine: e}).replayGraph(context.Background(), turn)
-	if err != nil || text != "No completed round to replay." {
+	if err != nil || text != "Recorded 0 new evidence batches." {
 		t.Fatalf("%q %v", text, err)
 	}
 	view, err := e.store.ReadGraph(context.Background(), th.ID, store.GraphQuery{All: true, Limit: -1})

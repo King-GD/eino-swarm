@@ -3,6 +3,7 @@ package server_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -272,6 +273,53 @@ func TestCatalogRefreshMergesOnlyWhileTargetStillMatches(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// One discovery failure refuses the whole refresh. A sibling that already
+// returned a fresh catalog must not be written while the client sees an error.
+func TestCatalogRefreshRefusesPartialApplyOnDiscoveryFailure(t *testing.T) {
+	var hits atomic.Int32
+	okUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" {
+			http.NotFound(w, r)
+			return
+		}
+		hits.Add(1)
+		_, _ = io.WriteString(w, `{"data":[{"id":"fresh-a","context_length":16000}]}`)
+	}))
+	t.Cleanup(okUpstream.Close)
+	failUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" {
+			http.NotFound(w, r)
+			return
+		}
+		hits.Add(1)
+		http.Error(w, "offline", http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(failUpstream.Close)
+
+	h := startAccountHarness(t, false, true, app.Options{}).harness
+	h.json("PUT", "/api/settings", map[string]any{"models": map[string]any{
+		"default": "alpha",
+		"providers": []map[string]any{
+			{"id": "alpha", "base_url": okUpstream.URL + "/v1", "api_key": "fixture-key",
+				"model": "cached-a", "catalog": []string{"cached-a"}, "model_context": map[string]int{"cached-a": 8000}},
+			{"id": "beta", "base_url": failUpstream.URL + "/v1", "api_key": "fixture-key",
+				"model": "cached-b", "catalog": []string{"cached-b"}, "model_context": map[string]int{"cached-b": 8000}},
+		},
+	}}, http.StatusOK)
+
+	resp := h.json("POST", catalogRefreshPath, nil, http.StatusBadRequest)
+	if !strings.Contains(fmt.Sprint(resp["error"]), "503") && !strings.Contains(fmt.Sprint(resp), "503") {
+		t.Fatalf("expected discovery failure: %v", resp)
+	}
+	alpha, okA := h.app.Config.Provider("alpha")
+	beta, okB := h.app.Config.Provider("beta")
+	if hits.Load() < 2 || !okA || !okB ||
+		!slices.Equal(alpha.Catalog, []string{"cached-a"}) || alpha.Model != "cached-a" ||
+		!slices.Equal(beta.Catalog, []string{"cached-b"}) || beta.Model != "cached-b" {
+		t.Fatalf("partial catalog apply after failure: alpha=%+v beta=%+v hits=%d", alpha, beta, hits.Load())
 	}
 }
 

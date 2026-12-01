@@ -49,14 +49,7 @@ func (e *Engine) graphCaller(ctx context.Context, turn *store.Turn) (store.Graph
 	identity, ok := swarm.ToolCaller(ctx)
 	callID := compose.GetToolCallID(ctx)
 	if !ok || identity.AgentID == "" {
-		// A graph replay is a host-driven pass over one stored round. The
-		// middleware below stamps the turn; the model cannot supply it.
-		replay, replayed := ctx.Value(graphReplayCallerKey{}).(graphReplayCaller)
-		if !turn.GraphReplay || !replayed || replay.turnID != turn.ID || replay.callID == "" {
-			return store.GraphCaller{}, "", fmt.Errorf("graph calls require an actual agent invocation")
-		}
-		identity = swarm.AgentIdentity{AgentID: swarm.DefaultManagerID, Role: "manager"}
-		callID = replay.callID
+		return store.GraphCaller{}, "", fmt.Errorf("graph calls require an actual agent invocation")
 	}
 	if callID == "" {
 		return store.GraphCaller{}, "", fmt.Errorf("graph calls require a real tool call identity")
@@ -103,12 +96,7 @@ func (e *Engine) updateGraphTool(ctx context.Context, turn *store.Turn, args str
 	if err := decodeGraphArgs(args, &batch); err != nil {
 		return "", err
 	}
-	if turn.GraphReplay {
-		softenReplayBatch(&batch)
-		prepareGraphEvidence(&batch)
-	} else {
-		caller.ToolEvidenceOnly = true
-	}
+	caller.ToolEvidenceOnly = true
 	unlock, err := e.lockGraphWrite(ctx, turn.ID)
 	if err != nil {
 		return "", err
@@ -122,16 +110,10 @@ func (e *Engine) updateGraphTool(ctx context.Context, turn *store.Turn, args str
 	if err != nil {
 		return "", err
 	}
-	if caller.ToolEvidenceOnly {
-		// Keep the original request hash so an already committed call can
-		// replay its receipt across the classification change.
-		normalizeGraphAddressLiterals(batch.Subjects)
-	}
+	// Keep the original request hash so an already committed call can
+	// replay its receipt across the classification change.
+	normalizeGraphAddressLiterals(batch.Subjects)
 	callerIdentity := []any{turn.ThreadID, turn.ID, caller.AgentID, caller.Generation, callID}
-	if replay, ok := ctx.Value(graphReplayCallerKey{}).(graphReplayCaller); ok {
-		// Each source round has its own model conversation and may reuse a call ID.
-		callerIdentity = append(callerIdentity, replay.sourceTurnID)
-	}
 	identity, err := json.Marshal(callerIdentity)
 	if err != nil {
 		return "", err

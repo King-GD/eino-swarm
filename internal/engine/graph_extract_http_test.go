@@ -28,10 +28,8 @@ func newGraphReplayHTTPEngine(t *testing.T, reply func(http.ResponseWriter, int,
 		requests.requests = append(requests.requests, request)
 		step := len(requests.requests)
 		requests.mu.Unlock()
-		semantic := isGraphSemanticFixtureRequest(request)
-		legacy := len(request.Tools) == 2 && requestHasTool(request, ToolReadGraph) && requestHasTool(request, ToolUpdateGraph)
-		if !semantic && !legacy {
-			t.Errorf("replay exposed tools outside the graph: %s", requestToolNames(request))
+		if !isGraphSemanticFixtureRequest(request) {
+			t.Errorf("replay exposed a non-semantic model request: tools=%s", requestToolNames(request))
 		}
 		reply(w, step, request)
 	}))
@@ -84,105 +82,6 @@ func saveGraphReplaySource(t *testing.T, e *Engine, threadID, userText, status s
 	return turn
 }
 
-// Each stored round starts a fresh model conversation. A provider may reuse a
-// tool call ID there, so both rounds must get their own graph write receipt.
-func TestGraphReplayKeepsIndependentReceiptsForEachSourceRound(t *testing.T) {
-	const repeatedID = "first-call"
-	const initialBatch = `{"todos":[{"title":"Review initial report","status":"done","result":"Verified"}],"evidence":[{"url":"https://reports.example.test/first"}]}`
-	const revisedBatch = `{"todos":[{"title":"Review revised report"}]}`
-	e, requests := newGraphReplayHTTPEngine(t, func(w http.ResponseWriter, step int, request scheduleCompletionRequest) {
-		switch step {
-		case 1:
-			if text := requestText(request); !strings.Contains(text, "First stored result") || strings.Contains(text, "Second stored result") {
-				t.Errorf("first source round: %q", text)
-			}
-			graphToolCall(w, request, repeatedID, ToolUpdateGraph, initialBatch)
-		case 2, 6:
-			if receipt := scriptedToolReceipt(request, repeatedID); !strings.Contains(receipt, `"ok":true`) || strings.Contains(receipt, `"replayed":true`) {
-				t.Errorf("step %d did not get an independent receipt: %s", step, receipt)
-			}
-			if step == 2 {
-				graphToolCall(w, request, repeatedID, ToolUpdateGraph, initialBatch)
-				return
-			}
-			writeContextFlowReply(w, request.Stream, map[string]any{"content": "Recorded."}, "stop")
-		case 3:
-			if receipt := scriptedToolReceipt(request, repeatedID); !strings.Contains(receipt, `"ok":true`) || !strings.Contains(receipt, `"replayed":true`) {
-				t.Errorf("the same call in one source round did not get its frozen receipt: %s", receipt)
-			}
-			graphToolCall(w, request, repeatedID, ToolUpdateGraph, revisedBatch)
-		case 4:
-			if receipt := scriptedToolReceipt(request, repeatedID); !strings.Contains(receipt, `"ok":false`) || !strings.Contains(receipt, "different body") {
-				t.Errorf("the same call in one source round accepted a changed body: %s", receipt)
-			}
-			writeContextFlowReply(w, request.Stream, map[string]any{"content": "Recorded."}, "stop")
-		case 5:
-			if text := requestText(request); !strings.Contains(text, "Second stored result") || strings.Contains(text, "First stored result") {
-				t.Errorf("second source round: %q", text)
-			}
-			if digest := graphDigestOf(request); !strings.Contains(digest, "revision 1") || !strings.Contains(digest, "Review initial report") {
-				t.Errorf("fresh round did not receive the committed graph digest: %q", digest)
-			}
-			graphToolCall(w, request, repeatedID, ToolUpdateGraph, revisedBatch)
-		default:
-			t.Errorf("unexpected replay request %d", step)
-			writeContextFlowReply(w, request.Stream, map[string]any{"content": "Recorded."}, "stop")
-		}
-	})
-	thread, err := e.CreateThread("Replay fixture", "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	saveGraphReplaySource(t, e, thread.ID, "Read the initial report", store.TurnDone, store.Message{Role: string(schema.Assistant), Content: "First stored result"})
-	saveGraphReplaySource(t, e, thread.ID, "Read the revised report", store.TurnDone, store.Message{Role: string(schema.Assistant), Content: "Second stored result"})
-	turn, err := e.startGraphReplay(thread.ID, "", false, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := waitForTurn(t, e, turn.ID)
-	waitSettled(t, e, thread.ID)
-	if got.Status != store.TurnDone || len(requests.snapshot()) != 6 {
-		t.Fatalf("replay status=%s error=%s requests=%d", got.Status, got.Error, len(requests.snapshot()))
-	}
-	view, err := e.ReadThreadGraph(t.Context(), thread.ID, store.GraphQuery{All: true, Limit: -1})
-	if err != nil || view.Revision != 2 || len(view.Todos) != 2 {
-		t.Fatalf("both rounds must be visible: revision=%d todos=%+v err=%v", view.Revision, view.Todos, err)
-	}
-	if view.Todos[0].Title != "Review initial report" || view.Todos[0].Status != graph.TodoOpen || view.Todos[0].Result != "" || view.Todos[1].Title != "Review revised report" {
-		t.Fatalf("replay changed source order or claimed an unverified result: %+v", view.Todos)
-	}
-}
-
-// A response can already be in the transcript when a turn fails, pauses or is
-// cancelled. Its partial output cannot become a completed source round.
-func TestGraphReplayUsesOnlyCompletedConversationRounds(t *testing.T) {
-	e, requests := newGraphReplayHTTPEngine(t, func(w http.ResponseWriter, step int, request scheduleCompletionRequest) {
-		if text := requestText(request); step != 1 || !strings.Contains(text, "Completed report was available") {
-			t.Errorf("unexpected replay source at step %d: %q", step, text)
-		}
-		writeContextFlowReply(w, request.Stream, map[string]any{"content": "Nothing to add."}, "stop")
-	})
-	thread, err := e.CreateThread("Replay source fixture", "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	saveGraphReplaySource(t, e, thread.ID, "Verify the first report", store.TurnDone, store.Message{Role: string(schema.Assistant), Content: "Completed report was available"})
-	for _, status := range []string{store.TurnError, store.TurnCancelled, store.TurnRunning} {
-		saveGraphReplaySource(t, e, thread.ID, "Investigate again", status, store.Message{Role: string(schema.Assistant), Content: "An incomplete assertion from " + status})
-	}
-	turn, err := e.startGraphReplay(thread.ID, "", false, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := waitForTurn(t, e, turn.ID)
-	waitSettled(t, e, thread.ID)
-	if got.Status != store.TurnDone || len(requests.snapshot()) != 1 {
-		t.Fatalf("replay status=%s error=%s final=%q requests=%d", got.Status, got.Error, got.Final, len(requests.snapshot()))
-	}
-}
-
-// The replay caption is generated by the host. It must never be delivered as a
-// person's answer to a different, already running turn.
 func TestExtractGraphWhileWaitingForHumanLeavesTheQuestionAndGraphIntact(t *testing.T) {
 	const callID = "human-question"
 	const questionID = "decision"

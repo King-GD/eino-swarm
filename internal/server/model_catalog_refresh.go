@@ -46,7 +46,8 @@ func (s *Server) refreshModelCatalogs(c *gin.Context) {
 	if s.rejectCustomModels(c) {
 		return
 	}
-	var discoveryErr error
+	// Discovery failures refuse the whole refresh. Successful snapshots stay
+	// unapplied so a client never sees a partially updated personal catalog.
 	err := s.engine.UpdateConfig(func(latest *config.Config) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -62,8 +63,7 @@ func (s *Server) refreshModelCatalogs(c *gin.Context) {
 				continue
 			}
 			if result.err != nil {
-				discoveryErr = result.err
-				continue
+				return result.err
 			}
 			changed = result.apply(row) || changed
 		}
@@ -74,10 +74,6 @@ func (s *Server) refreshModelCatalogs(c *gin.Context) {
 	})
 	if err != nil && !errors.Is(err, errCatalogUnchanged) {
 		s.fail(c, err)
-		return
-	}
-	if discoveryErr != nil {
-		s.fail(c, discoveryErr)
 		return
 	}
 	c.Status(http.StatusNoContent)
