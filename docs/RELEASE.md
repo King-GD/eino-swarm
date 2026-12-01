@@ -131,7 +131,7 @@ The 25–35 minute healthy-environment target remains unmeasured for this entry.
 required platforms in macOS → Android → Windows → Linux → iOS order. Windows is required only when the workset lists
 it; older ledger rows without a windows field do not gain one. The Windows
 build cross-compiles both architectures with CGO disabled and does not run a
-Windows desktop session. The in-app updater still installs only the Mac zip.
+Windows desktop session. Windows releases are installed manually.
 The machine that runs `zwai.exe` needs the WebView2 runtime for the desktop
 window.
 
@@ -582,17 +582,90 @@ Previous frozen batches retain their original source and pending deliveries.
 
 A batch that explicitly lists `linux` publishes through
 `python3 tools/release.py --version x.y.z --platform linux`. Old issue rows
-without `linux` gain no delivery obligation. The in-app updater does not
-install this archive. Cross-compilation and ELF validation prove packaging;
+without `linux` gain no delivery obligation. Cross-compilation and ELF validation prove packaging;
 record execution and offline Web behavior separately for each architecture,
 identifying native execution versus emulation. Failed
 builds leave an existing archive untouched; publication never overwrites
 different bytes under an existing asset name.
 
+### Unattended Linux host updates
+
+Put the extracted executable at a permanent path owned by the user who runs
+ZWAI, with mode 0755 or tighter permissions such as 0700. Start it from a
+terminal as that user. On an eligible systemd host, `zwai web` offers to enable
+paired phone updates. Approve once
+for sudo authorization. A noninteractive startup prints the equivalent
+`zwai host-install` command. Use the existing data directory and, if the old
+launcher sets an address, pass the same fixed address with `--addr`. This keeps
+the pairing and the service endpoint. Add `--yes` to explicitly confirm setup
+when sudo is already authorized and no terminal is attached.
+
+The installer enables the generated systemd unit before contacting a running
+engine for a checkpoint. After that engine exits, it claims the data directory
+and starts the service as the data owner. A failed checkpoint leaves the
+running engine in place. An enabled unit remains registered if startup needs
+to be retried. Keep the supervisor executable at the same path across ordinary
+phone updates. The data directory and its parent must be privately owned by
+the service user. Use a local ext4 or Btrfs volume, an ordinary directory on
+that volume and space for an independent data snapshot. The systemd service
+requires the `openat2` system call, introduced in Linux 5.6. The installer
+probes the running kernel before asking for confirmation or initializing a
+data directory. If the probe fails, it exits before sudo or contacting a
+running engine. Standalone Web and CLI use remain available on a host without
+`openat2`.
+
+To configure a custom unit directly, first stop the old installation and back
+up its data. For example, enable a system unit named `zwai-host.service` after
+adjusting the executable, service user, data directory and listen address.
+
+```ini
+[Unit]
+Description=ZWAI Linux host
+After=network.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+User=zwai
+ExecStart=/opt/zwai/zwai host-supervise --unit zwai-host.service --data-dir /var/lib/zwai/data --addr 127.0.0.1:8787
+Restart=always
+RestartSec=2s
+KillMode=control-group
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Run these commands after placing the unit under `/etc/systemd/system/`.
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now zwai-host.service
+systemctl is-enabled zwai-host.service
+systemctl is-active zwai-host.service
+```
+
+Confirm the existing phone connects before relying on unattended operation.
+A plain `zwai web` launch cannot accept remote installation. Install a phone
+build that can answer the paired trial challenge. The host rolls back a trial
+if that round trip fails or the system restarts before promotion. After durable
+promotion, a restart runs the accepted version and its current data. The prior
+copy remains available for controlled recovery. The supervisor records who
+owns the private snapshot before copying starts. If copying is interrupted,
+the previous engine can serve first and the supervisor removes only the
+recorded, verified snapshot. A cleanup it cannot verify or finish pauses new
+attempts while the previous engine remains available. Phone access depends on a
+working network and Hub. The boot service cannot repair a failed disk, an
+unavailable OS or a port already occupied at boot.
+
 Before publishing a new Linux batch, build and runtime-test both archives.
 `release_linux_validation` binds top-level `status: passed`, `version` and
 `source_sha`, with an `assets` object keyed by `amd64` and `arm64`. Each entry
 requires `status: passed`, matching `arch`, `asset_name` and `asset_sha256`.
+Its `host_recovery` object must record `passed` for `preparation_power_loss`, `trial_power_loss`,
+`committed_power_loss`, `supervisor_failure`, `pairing_refusal` and
+`listener_ownership`. Record these scenarios against the exact archive on
+a booting Linux VM or equivalent target machine for that architecture.
 Publication requires this receipt for each new upload and never rebuilds the
 accepted archives. Missing/mismatched receipts, files or ELF identity fail before
 upload. An already public asset is instead verified against its remote digest;

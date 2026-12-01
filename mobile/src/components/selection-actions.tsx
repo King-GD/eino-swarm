@@ -21,7 +21,7 @@ export function SelectionActions({ text, threadId, link, providerID, onAdd, onDi
   onDismiss: () => void
   onExpand: () => void
 }) {
-  const speech = usePhoneSpeech()
+  const speech = usePhoneSpeech(providerID)
   useEffect(() => { window.dispatchEvent(new Event(GATEWAY_CAPABILITY_REFRESH_EVENT)) }, [])
   const playback = useSyncExternalStore(speechPlayback.subscribe, speechPlayback.getSnapshot, speechPlayback.getSnapshot)
   const speechKey = `phone-selection:${threadId}`
@@ -50,7 +50,7 @@ export function SelectionActions({ text, threadId, link, providerID, onAdd, onDi
     }
     // Parent keys this component by thread and selected text.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [speechKey, link])
+  }, [speechKey, link, providerID])
 
   useEffect(() => {
     if (!canRead && speechPlayback.getSnapshot().key === speechKey) speechPlayback.stop()
@@ -62,12 +62,18 @@ export function SelectionActions({ text, threadId, link, providerID, onAdd, onDi
     if (!canRead || !speech.snapshot) return
     cancelPhoneSpeech()
     void speechPlayback.play(speechKey, text, {
-      chunkChars: speech.snapshot.limits.chunk_chars, synthesize: synthesizePhoneSpeech,
+      chunkChars: speech.snapshot.limits.chunk_chars, synthesize: (part, signal) => synthesizePhoneSpeech(part, signal, providerID),
     }).catch((error) => { if (alive.current) setReadError(speechFailureMessage(error)) })
   }
 
+  useEffect(() => {
+    if (translationAllowed) return
+    request.current?.abort()
+    setTranslation(null)
+  }, [translationAllowed])
+
   const translate = () => {
-    if (!link?.alive() || translation?.status === "loading") return
+    if (!canTranslate || !link?.alive() || translation?.status === "loading") return
     request.current?.abort()
     const controller = new AbortController()
     request.current = controller

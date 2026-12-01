@@ -8,16 +8,17 @@ import { speechText } from "@/lib/speech-text"
 import { synthesizeSpeech } from "@/lib/speech-api"
 import { speechFailureMessage } from "@/lib/speech-error"
 import { useT } from "@/lib/use-t"
+import { useConversationSpeech } from "@/lib/use-conversation-speech"
 
 export function SpeechReadButton({ id, text }: { id: string; text: string }) {
   const t = useT()
-  const speech = useApp((store) => store.meta?.speech)
   const activeId = useApp((store) => store.activeId)
+  const { snapshot: speech, conversation, providerId } = useConversationSpeech(activeId)
   const playback = useSyncExternalStore(speechPlayback.subscribe, speechPlayback.getSnapshot)
   const current = playback.key === id && playback.state !== "idle"
   const signature = JSON.stringify(speech)
   const hasProse = useMemo(() => Boolean(speechText(text)), [text])
-  useEffect(() => () => { if (speechPlayback.getSnapshot().key === id) speechPlayback.stop() }, [id, signature, activeId])
+  useEffect(() => () => { if (speechPlayback.getSnapshot().key === id) speechPlayback.stop() }, [id, signature, activeId, providerId])
   useEffect(() => {
     const hidden = () => { if (document.hidden && speechPlayback.getSnapshot().key === id) speechPlayback.stop() }
     document.addEventListener("visibilitychange", hidden)
@@ -29,7 +30,7 @@ export function SpeechReadButton({ id, text }: { id: string; text: string }) {
     onClick={() => {
       if (current) { speechPlayback.stop(); return }
       void speechPlayback.play(id, text, { chunkChars: speech.limits.chunk_chars,
-        synthesize: (part, signal) => synthesizeSpeech(part, signal, speech.limits.output_bytes),
+        synthesize: (part, signal) => synthesizeSpeech(part, signal, speech.limits.output_bytes, conversation),
       }).catch((error) => {
         const message = speechFailureMessage(error, t)
         if (message) toastError(message, { title: t("speech.output") })

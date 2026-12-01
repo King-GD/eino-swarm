@@ -54,7 +54,10 @@ export function ModelPicker({
       </button>
     ) : null}>
       {readOnlyLabel ? (
-        <p className="px-4 py-3 text-sm wrap-anywhere">{readOnlyLabel}</p>
+        <div className="min-h-0 overflow-y-auto px-4 py-3 text-sm">
+          <p className="wrap-anywhere">{readOnlyLabel}</p>
+          <p className="mt-1 text-muted-foreground">{t("composer.managedModelHint")}</p>
+        </div>
       ) : <>
           {refreshError ? <p role="alert" className="px-3 py-2 text-sm text-destructive">{refreshError}</p> : null}
           {models.length === 0 ? <p className="px-3 py-3 text-sm text-muted-foreground">{t("composer.noModels")}</p> : null}

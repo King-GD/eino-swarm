@@ -94,6 +94,7 @@ test("a plan arriving after another turn starts keeps its draft and never answer
     const response = await refused
     expect(response.status()).toBe(409)
     expect(response.request().postDataJSON()).toEqual(payload)
+    const rejection = await response.json()
     await expect(composer(page)).toHaveValue(command)
     await expect.poll(async () => (await (await request.get(draftPath(id))).json()).draft.state).toBe("uncertain")
     const draft = (await (await request.get(draftPath(id))).json()).draft
@@ -105,7 +106,7 @@ test("a plan arriving after another turn starts keeps its draft and never answer
     await expect(composer(page)).toHaveValue(command)
     await expect(page.getByTestId("ask-card")).toBeVisible()
     await page.screenshot({ path: info.outputPath("plan-race-draft-retained.png"), animations: "disabled" })
-    await retainEvidence(info, { id, command, observed, original, draft, after, rejection: await response.json() })
+    await retainEvidence(info, { id, command, observed, original, draft, after, rejection })
   } finally {
     await cleanupQuestion(cleanup, id, info)
   }

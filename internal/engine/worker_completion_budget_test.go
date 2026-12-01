@@ -26,27 +26,27 @@ func TestWorkerCollectionCorrectionRequiresItsExactDurableBudget(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if used, err := e.workerCollectionContinued(turn); err != nil || used {
-		t.Fatalf("unrelated receipt consumed allowance: %v %v", used, err)
+	if receipts, err := e.managerCompletionReceipts(turn); err != nil || receipts.workerCollection {
+		t.Fatalf("unrelated receipt consumed allowance: %v %v", receipts.workerCollection, err)
 	}
 	rt := e.runtimeFor(th.ID)
 	if err := rt.recordWorkerCollectionRetry(turn, []string{"worker-2"}); err != nil {
 		t.Fatal(err)
 	}
-	if used, err := e.workerCollectionContinued(turn); err != nil || !used {
-		t.Fatalf("durable correction missing: %v %v", used, err)
+	if receipts, err := e.managerCompletionReceipts(turn); err != nil || !receipts.workerCollection {
+		t.Fatalf("durable correction missing: %v %v", receipts.workerCollection, err)
 	}
 	if err := e.store.AppendEvent(&store.Event{ThreadID: th.ID, TurnID: turn.ID, Kind: KindMaxIterationsContinued, AgentID: "worker"}); err != nil {
 		t.Fatal(err)
 	}
-	if used, _ := e.workerCollectionContinued(turn); !used {
+	if receipts, _ := e.managerCompletionReceipts(turn); !receipts.workerCollection {
 		t.Fatal("a worker granted manager continuation")
 	}
 	if err := e.store.AppendEvent(&store.Event{ThreadID: th.ID, TurnID: turn.ID, Kind: KindMaxIterationsContinued, AgentID: "manager"}); err != nil {
 		t.Fatal(err)
 	}
-	if used, err := e.workerCollectionContinued(turn); err != nil || used {
-		t.Fatalf("human continuation did not renew allowance: %v %v", used, err)
+	if receipts, err := e.managerCompletionReceipts(turn); err != nil || receipts.workerCollection {
+		t.Fatalf("human continuation did not renew allowance: %v %v", receipts.workerCollection, err)
 	}
 	e.recordMu.Lock()
 	e.droppedTurns[other.ID] = struct{}{}
@@ -69,8 +69,8 @@ func TestWorkerCollectionBudgetStorageFailureCannotGrantARequest(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if used, err := e.workerCollectionContinued(turn); used || !errors.Is(err, cause) {
-		t.Fatalf("lost read cause or granted allowance: %v %v", used, err)
+	if receipts, err := e.managerCompletionReceipts(turn); receipts.workerCollection || !errors.Is(err, cause) {
+		t.Fatalf("lost read cause or granted allowance: %v %v", receipts.workerCollection, err)
 	}
 	if err := e.store.DB().Callback().Query().Remove(name); err != nil {
 		t.Fatal(err)
@@ -81,8 +81,8 @@ func TestWorkerCollectionBudgetStorageFailureCannotGrantARequest(t *testing.T) {
 	if err := e.runtimeFor(th.ID).recordWorkerCollectionRetry(turn, []string{"worker-2"}); err == nil {
 		t.Fatal("failed write granted a correction")
 	}
-	if used, err := e.workerCollectionContinued(turn); err != nil || used {
-		t.Fatalf("failed receipt consumed budget: %v %v", used, err)
+	if receipts, err := e.managerCompletionReceipts(turn); err != nil || receipts.workerCollection {
+		t.Fatalf("failed receipt consumed budget: %v %v", receipts.workerCollection, err)
 	}
 }
 

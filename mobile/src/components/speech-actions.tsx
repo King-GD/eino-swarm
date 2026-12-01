@@ -7,21 +7,23 @@ import { t } from "@/lib/i18n"
 import { cancelPhoneSpeech, synthesizePhoneSpeech, usePhoneSpeech } from "@/lib/phone-speech"
 import { speechFailureMessage } from "./speech-capture"
 
-export function SpeechActions({ id, text }: { id: string; text: string }) {
-  const speech = usePhoneSpeech()
+export function SpeechActions({ id, text, providerId }: { id: string; text: string; providerId?: string }) {
+  const speech = usePhoneSpeech(providerId)
   const playback = useSyncExternalStore(speechPlayback.subscribe, speechPlayback.getSnapshot, speechPlayback.getSnapshot)
   const active = playback.key === id && playback.state !== "idle"
   const hasProse = useMemo(() => Boolean(speechText(text)), [text])
   const [copied, setCopied] = useState(false)
   const [error, setError] = useState("")
-  useEffect(() => () => { if (speechPlayback.getSnapshot().key === id) speechPlayback.stop() }, [id])
+  useEffect(() => () => { if (speechPlayback.getSnapshot().key === id) speechPlayback.stop() }, [id, providerId])
   useEffect(() => { if (!copied) return; const timer = setTimeout(() => setCopied(false), 1600); return () => clearTimeout(timer) }, [copied])
   const read = () => {
     setError("")
     if (active) { speechPlayback.stop(); return }
     if (!speech.outputReady || !speech.snapshot || !hasProse) return
     cancelPhoneSpeech()
-    void speechPlayback.play(id, text, { chunkChars: speech.snapshot.limits.chunk_chars, synthesize: synthesizePhoneSpeech }).catch((failure) => setError(speechFailureMessage(failure)))
+    void speechPlayback.play(id, text, { chunkChars: speech.snapshot.limits.chunk_chars,
+      synthesize: (part, signal) => synthesizePhoneSpeech(part, signal, providerId),
+    }).catch((failure) => { if (!(failure instanceof DOMException && failure.name === "AbortError")) setError(speechFailureMessage(failure)) })
   }
   return <div className="mt-2 flex flex-wrap items-center gap-1 text-muted-foreground" data-testid="response-actions">
     <button type="button" aria-label={t(copied ? "speech.copied" : "speech.copy")} className="flex size-9 items-center justify-center rounded-full active:bg-accent" onClick={() => { void copyText(text).then((ok) => { setCopied(ok); if (!ok) setError(t("speech.copyFailed")) }) }}>

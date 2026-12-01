@@ -18,6 +18,7 @@ import (
 	openaimodel "github.com/cloudwego/eino-ext/components/model/openai"
 	"github.com/cloudwego/eino/components/model"
 	"github.com/cloudwego/eino/schema"
+	openai "github.com/meguminnnnnnnnn/go-openai"
 )
 
 func TestStreamReadTimeoutDuringAnIncompleteResponsesFrame(t *testing.T) {
@@ -69,6 +70,39 @@ func TestStreamReadTraceWithoutBodyBytes(t *testing.T) {
 		if err != cause || completion.traceError(ctx, err) != cause {
 			t.Fatalf("context error became a body read failure: %v", err)
 		}
+	}
+}
+
+func TestStructuredAPIFailureTraceCorrelatesOnlyWithAValidRequestID(t *testing.T) {
+	const (
+		id      = "98e138fe30b7402494e7c85604ccdcbe"
+		message = "The Gateway could not complete the request."
+	)
+	for _, tc := range []struct {
+		name, code, header string
+		status             int
+		correlates         bool
+	}{
+		{"hosted MCP HTTP failure", "mcp_tool_unavailable", id, http.StatusBadGateway, true},
+		{"streamed API error", "server_error", id, http.StatusOK, true},
+		{"invalid header", "server_error", "Bearer fixture-secret", http.StatusOK, false},
+		{"other HTTP rejection", "insufficient_balance", id, http.StatusPaymentRequired, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			headers := http.Header{}
+			headers.Set("X-Request-ID", tc.header)
+			completion := &streamCompletion{streamReadTrace: streamReadTrace{requestID: streamRequestID(headers)}}
+			completion.http.Store(tc.status == http.StatusOK)
+			cause := &openai.APIError{Code: tc.code, Message: message}
+			trace := completion.traceError(context.Background(), cause)
+			want := message
+			if tc.correlates {
+				want += " request_id=" + id
+			}
+			if !errors.Is(trace, cause) || trace.Error() != want {
+				t.Fatalf("trace=%v, want %q with the original cause", trace, want)
+			}
+		})
 	}
 }
 

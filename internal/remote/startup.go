@@ -1,13 +1,14 @@
 package remote
 
 import (
-	"github.com/LubyRuffy/eino-swarm/internal/engine"
 	"strings"
+
+	"github.com/LubyRuffy/eino-swarm/internal/engine"
 )
 
 func requireStartupReady(eng *engine.Engine, op string) error {
 	switch strings.TrimSpace(op) {
-	case OpTaskPanelClose, OpSetProductMode, OpTranslateSelection, OpProjectCreate, OpProjectUpdate, OpStart, OpSend, OpDeliver, OpSteer, OpPreempt, OpAnswer, OpContinue, OpRunNow, OpCancelWait, OpResumeGoal, OpFollowupSteer, OpTune, OpSetTimeouts:
+	case OpGraphMerge, OpTaskPanelClose, OpSetProductMode, OpTranslateSelection, OpProjectCreate, OpProjectUpdate, OpStart, OpSend, OpEditInput, OpDeliver, OpSteer, OpPreempt, OpAnswer, OpContinue, OpRunNow, OpCancelWait, OpResumeGoal, OpFollowupSteer, OpTune, OpSetTimeouts, OpHostUpdateStart:
 		if err := eng.RequireReady(); err != nil {
 			return err
 		}

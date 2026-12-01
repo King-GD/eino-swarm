@@ -22,11 +22,22 @@ async function speechResponse(path: string, init: RequestInit): Promise<Response
   throw new ApiError(message, response.status, code)
 }
 
-export async function transcribeSpeech(blob: Blob, signal: AbortSignal): Promise<string> {
+export interface SpeechConversation {
+  threadId: string
+  providerId: string
+}
+
+function speechPath(path: string, conversation?: SpeechConversation): string {
+  if (!conversation) return path
+  const query = new URLSearchParams({ thread_id: conversation.threadId, provider_id: conversation.providerId })
+  return path + "?" + query
+}
+
+export async function transcribeSpeech(blob: Blob, signal: AbortSignal, conversation?: SpeechConversation): Promise<string> {
   const form = new FormData()
   const extension = blob.type.includes("wav") ? "wav" : blob.type.includes("mp4") ? "m4a" : blob.type.includes("ogg") ? "ogg" : "webm"
   form.append("file", blob, `recording.${extension}`)
-  const response = await speechResponse("/api/audio/transcriptions", { method: "POST", body: form, signal })
+  const response = await speechResponse(speechPath("/api/audio/transcriptions", conversation), { method: "POST", body: form, signal })
   const body: unknown = await response.json()
   const text = body && typeof body === "object" && "text" in body && typeof body.text === "string" ? transcriptionText(body.text) : ""
   if (!text.trim()) {
@@ -35,8 +46,8 @@ export async function transcribeSpeech(blob: Blob, signal: AbortSignal): Promise
   return text
 }
 
-export async function synthesizeSpeech(text: string, signal: AbortSignal, maxBytes: number): Promise<SpeechAudio> {
-  const response = await speechResponse("/api/audio/speech", {
+export async function synthesizeSpeech(text: string, signal: AbortSignal, maxBytes: number, conversation?: SpeechConversation): Promise<SpeechAudio> {
+  const response = await speechResponse(speechPath("/api/audio/speech", conversation), {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }), signal,
   })
   return speechAudioResponse(response, signal, maxBytes)

@@ -45,14 +45,21 @@ function readStored(): Locale | undefined {
 }
 
 let current: Locale = readStored() ?? resolveLocale()
+const localeListeners = new Set<() => void>()
 
 export function setLocale(next: Locale) {
   current = next
   storageSet(LOCALE_KEY, next)
+  for (const listener of localeListeners) listener()
 }
 
 export function getLocale(): Locale {
   return current
+}
+
+export function subscribeLocale(listener: () => void) {
+  localeListeners.add(listener)
+  return () => { localeListeners.delete(listener) }
 }
 
 export function t(key: MessageKey, vars?: Record<string, string | number>): string {
@@ -63,6 +70,20 @@ export function t(key: MessageKey, vars?: Record<string, string | number>): stri
     }
   }
   return s
+}
+
+export function localizeModelFailure(text: string): string {
+  switch (text) {
+    case "model response read timed out":
+      return t("notice.modelServiceReadTimeout")
+    case "the model service returned an incomplete response without giving a reason":
+    case "responses did not complete: upstream did not provide a reason":
+      return t("notice.modelServiceIncompleteNoReason")
+    case "a hosted tool did not finish before its deadline":
+      return t("notice.hostedToolTimeout")
+    default:
+      return text
+  }
 }
 
 export function toggleLocale(): Locale {

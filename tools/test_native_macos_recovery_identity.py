@@ -273,6 +273,26 @@ with mock.patch.object(Path, 'write_bytes', write):
         path = self.root / "binding.json"; path.write_text(json.dumps(binding))
         return writer, original, path, binding
 
+    def test_prepare_reports_a_successful_writer_without_a_result(self):
+        writer, original, binding_path, _ = self.prepared_fixture()
+        destination = self.root / "missing-result"
+        real_run = identity.run
+
+        def run_without_result(argv, directory, label, **kwargs):
+            if label == "original-strict-signature":
+                return b""
+            self.assertEqual(label, "actual-writer")
+            return real_run([sys.executable, "-c", "print('PASS')"], directory, label, **kwargs)
+
+        with mock.patch.object(identity, "run", side_effect=run_without_result), \
+                self.assertRaisesRegex(RuntimeError, "actual writer exited successfully without a result") as caught:
+            identity.prepare(writer, binding_path, original, "1.2.3", "a"*40, destination,
+                             original_sha256=identity.sha(original.read_bytes()))
+        self.assertIsInstance(caught.exception.__cause__, FileNotFoundError)
+        self.assertEqual((destination / "actual-writer.stdout").read_text(), "PASS\n")
+        self.assertEqual(json.loads((destination / "actual-writer.execution.json").read_text())["exit_code"], 0)
+        self.assertFalse((destination / "recovery-identity.json").exists())
+
     def test_preparation_refuses_each_failed_writer_or_payload_before_issuing_a_proof(self):
         writer, original, binding_path, binding = self.prepared_fixture()
         mode = None

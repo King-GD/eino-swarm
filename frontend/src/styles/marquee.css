@@ -1,0 +1,20 @@
+@theme {
+  --animate-marquee: marquee 12s linear infinite;
+  --animate-shimmer: shimmer 2.2s var(--ease-in-out) infinite;
+
+  @keyframes marquee {
+    from { transform: translateX(0); }
+    to { transform: translateX(-50%); }
+  }
+  @keyframes shimmer {
+    from { background-position: 200% center; }
+    to { background-position: -200% center; }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-marquee,
+  .animate-shimmer {
+    animation: none !important;
+  }
+}

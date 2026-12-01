@@ -1,6 +1,7 @@
 import type { RemoteLink } from "./link"
 import { OpFileChunk, OpFiles, OpGeneratedImageChunk, OpInputImageChunk, type RemoteRequest, type WorkspaceFile } from "./rpc"
 import { documentFormat } from "../../../frontend/src/lib/documents/kind"
+import { audioPreviewMime } from "../../../frontend/src/lib/audio-preview"
 import type { FileLocation, FileView } from "../../../frontend/src/lib/types"
 
 // One response is one directory or one search. A long path may leave room for
@@ -146,11 +147,12 @@ function base64Bytes(data: string): Uint8Array {
   return out
 }
 
-export type PreviewKind = "text" | "image" | "pdf" | "download" | "document"
+export type PreviewKind = "text" | "image" | "audio" | "pdf" | "download" | "document"
 
 export function previewKind(name: string, mime: string, size: number): PreviewKind {
   if (documentFormat(name)) return size <= maxInlinePreviewBytes ? "document" : "download"
   const kind = mime.toLowerCase()
+  if (audioPreviewMime(name, kind)) return size <= maxPhoneFileBytes ? "audio" : "download"
   if (["image/png", "image/jpeg", "image/gif", "image/webp"].includes(kind)) {
     return size <= maxPhoneFileBytes ? "image" : "download"
   }

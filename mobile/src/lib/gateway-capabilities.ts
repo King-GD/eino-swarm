@@ -46,9 +46,9 @@ export function gatewayCapabilityTarget(session: GatewaySession, sourceID: strin
 function bootstrapFor(session: GatewaySession): GatewayBootstrap | undefined {
   if (current?.session.token === session.token && current.session.origin === session.origin && current.session.user.id === session.user.id && current.session.device.id === session.device.id) return current.bootstrap
 }
-export function currentGatewayVoice(session: GatewaySession) {
+export function currentGatewayVoice(session: GatewaySession, sourceID?: string) {
   const bootstrap = bootstrapFor(session)
-  return bootstrap && applyGatewayAudio(gatewayVoiceSnapshot(session, bootstrap), session, bootstrap)
+  return bootstrap && applyGatewayAudio(gatewayVoiceSnapshot(session, bootstrap, sourceID), session, bootstrap)
 }
 export function knownGatewayVoiceModels(session: GatewaySession): GatewayVoiceModels | undefined {
   return bootstrapFor(session)?.voice_models

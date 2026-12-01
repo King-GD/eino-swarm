@@ -9,13 +9,12 @@ import { AddHostSheet } from "@/components/add-host-sheet"
 import type { ComposerExtra } from "@/components/composer"
 import { ChatSurface } from "@/components/chat-surface"
 import { HomeScreen } from "@/components/home-screen"
-import { KnowledgeScreen } from "@/components/knowledge-screen"
 import { ProviderSheet } from "@/components/provider-sheet"
 import { LinkBanner } from "@/components/link-banner"
 import { NewChatScreen } from "@/components/new-chat-screen"
 import { ScanScreen } from "@/components/scan-screen"
 import { ThreadScreen } from "@/components/thread-screen"
-import { UpdateNotice } from "@/components/update-notice"
+import { HostUpdateNotice } from "@/components/host-update-notice"
 import {
   bindFromURI,
   bindError,
@@ -70,6 +69,7 @@ import {
   loadLastThreadId,
   loadSavedLink,
   loadSavedLinks,
+  linkLabel,
   removeLink,
   saveActiveFingerprint,
   saveHostLabel,
@@ -87,6 +87,7 @@ import { phonePrediction } from "@/lib/composer-prediction"
 import { useModelCatalog } from "@/lib/use-model-catalog"
 import { usePhoneSpeechSync } from "@/lib/phone-speech"
 import { usePcModeSwitch } from "@/lib/use-pc-mode-switch"
+import { useHostUpdate } from "@/lib/use-host-update"
 import { orderSavedPCs } from "@/lib/phone-pcs"
 
 export function PhoneApp() {
@@ -125,12 +126,6 @@ export function PhoneApp() {
   const [loadingGroup, setLoadingGroup] = useState("")
   const [loadingMore, setLoadingMore] = useState(false)
   const startup = useEngineStartup(link)
-  const [knowledgeSelection, setKnowledgeSelection] = useState<{ project: string; link: RemoteLink; generation?: number }>()
-  const knowledgeOpen = Boolean(knowledgeSelection && knowledgeSelection.link === link &&
-    knowledgeSelection.generation === startup?.data_generation && surface !== "chat")
-  useEffect(() => {
-    if (!knowledgeOpen) setKnowledgeSelection(undefined)
-  }, [knowledgeOpen])
   const { policy: catalogPolicy, models, levels, catalogBusy, refreshModels, refreshBusy, refreshError, webExecutionStatus, predictionsEnabled } = useModelCatalog(link, `${startup?.product_mode ?? ""}:${startup?.model_policy?.scope ?? ""}`)
   const speechHost = surface === "chat" && account.officialOnly ? undefined : hosts.find((host) => host.fingerprint === activeFp)
   usePhoneSpeechSync(speechHost && startup?.startup === "ready" ? link : null, speechHost, hosts, surface === "chat" && !account.officialOnly, providers)
@@ -151,6 +146,9 @@ export function PhoneApp() {
   const olderBusy = useRef(false)
   const loadGen = useRef(0)
   const authorityRef = useRef<SavedLink | null>(null)
+  const updateHost = surface === "hosts" ? hosts.find(host => host.fingerprint === activeFp) : undefined
+  const hostUpdate = useHostUpdate(updateHost, sameLinkAuthority(updateHost, authorityRef.current) ? link : null, startup,
+    (host, target) => target === linkRef.current && sameLinkAuthority(host, authorityRef.current) && sameLinkAuthority(host, loadSavedLink()))
   const unlinkingRef = useRef(false)
   const bindGen = useRef(0)
   const activeFpRef = useRef(activeFp)
@@ -175,7 +173,7 @@ export function PhoneApp() {
 
   const completionRead = useCompletionRead({
     link: linkRef, view: viewRef, contentVisible: managerVisible,
-    visible: Boolean(view.detail) && !knowledgeOpen && !adding && !composing && !modelsOpen && surface !== "chat"
+    visible: Boolean(view.detail) && !adding && !composing && !modelsOpen && surface !== "chat"
       && (account.mode !== "account" || Boolean(link?.alive() && startup?.startup === "ready")),
     onError: setError,
     onRead: (detail, baseline) => {
@@ -719,10 +717,6 @@ export function PhoneApp() {
     />
   ) : null
 
-  const openKnowledge = (project: string) => {
-    if (link?.alive()) setKnowledgeSelection({ project, link, generation: startup?.data_generation })
-  }
-  const closeKnowledge = () => setKnowledgeSelection(undefined)
   const sheet = <>{adding ? (
     <AddHostSheet
       onURI={(uri) => void onURI(uri)}
@@ -734,24 +728,21 @@ export function PhoneApp() {
       }}
     />
   ) : null}
-    {knowledgeOpen && knowledgeSelection ? <KnowledgeScreen
-      key={knowledgeSelection.project}
-      link={knowledgeSelection.link} projectId={knowledgeSelection.project}
-      projectName={projects.find((project) => project.id === knowledgeSelection.project)?.name}
-      onClose={closeKnowledge}
-      onSource={(id) => { closeKnowledge(); void openThread(id) }}
-    /> : null}
   </>
 
-  const gate = (children: ReactNode) => <PcConnectionGate hosts={hosts} activeFingerprint={activeFp} connecting={busy || reconnecting}
-    connected={Boolean(link?.alive())} ready={startup?.startup === "ready"} error={error} onRetry={() => void recover(true)}
-    onSelectHost={selectHost} onOpenChat={openChat}>{children}</PcConnectionGate>
+  const gate = (children: ReactNode) => <div className="flex h-full min-h-0 flex-col">
+    {updateHost ? <HostUpdateNotice host={linkLabel(updateHost, hosts)} control={hostUpdate} /> : null}
+    <div className="min-h-0 flex-1">
+      <PcConnectionGate hosts={hosts} activeFingerprint={activeFp} connecting={busy || reconnecting}
+        connected={Boolean(link?.alive())} ready={startup?.startup === "ready"} error={error} onRetry={() => void recover(true)}
+        onSelectHost={selectHost} onOpenChat={openChat}>{children}</PcConnectionGate>
+    </div>
+  </div>
 
   if (account.mode !== "account" && phoneShell(hosts.length, providers.length) === "scan" && !(surface === "chat" && account.gatewaySourceID)) {
     if (account.empty) return <>{account.empty}{sheet}{modelSheet}</>
     return (
       <div className="flex h-full min-h-0 flex-col overflow-hidden">
-        <UpdateNotice />
         <div className="min-h-0 flex-1">
           <ScanScreen
             key={locale}
@@ -782,7 +773,6 @@ export function PhoneApp() {
   if (composing && surface !== "chat") {
     return gate(
       <div className="flex h-full min-w-0 flex-col overflow-hidden">
-        <UpdateNotice />
         {link ? banner : null}
         <div className="screen-push flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           {/* Keyed on the locale only: switching PC re-picks the project,
@@ -825,18 +815,16 @@ export function PhoneApp() {
     const detail = view.detail
     return gate(
       <div className="flex h-full min-w-0 flex-col overflow-hidden">
-        <UpdateNotice />
         {banner}
         <div className="screen-push flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           <ThreadScreen
             key={locale + detail.id}
             detail={detail}
-            onOpenKnowledge={detail.project_id && link?.alive() ? () => openKnowledge(detail.project_id!) : undefined}
-            prediction={phonePrediction(view.events, detail, predictionsEnabled && !catalogBusy)}
+            prediction={phonePrediction(view.events, detail, (startup?.composer_predictions ?? predictionsEnabled) && !catalogBusy)}
             onReadVisibility={(visible) => { managerVisible.current = visible }}
             fileLink={link ?? undefined}
             panelOwnerKey={activeFp ? `${activeFp}:${startup?.data_generation ?? 0}` : ""}
-            workRecordsGeneration={startup?.startup === "ready" && startup.work_records_available ? startup.data_generation : undefined}
+            workRecordsGeneration={startup?.startup === "ready" && startup.graph_available ? startup.data_generation : undefined}
             blocks={view.blocks}
             followups={view.followups}
             onSteerFollowup={(id, mode, turnId) => mode && turnId
@@ -921,11 +909,11 @@ export function PhoneApp() {
 
   return gate(
     <div className="flex h-full min-w-0 flex-col overflow-hidden">
-      <UpdateNotice />
       {link ? banner : null}
       <div className="min-h-0 flex-1">
         <HomeScreen
           pcLink={link}
+          onCheckHostUpdate={updateHost && link?.alive() ? hostUpdate.checkNow : undefined}
           key={locale}
           hosts={hosts}
           activeFingerprint={activeFp}
@@ -943,7 +931,6 @@ export function PhoneApp() {
           connecting={busy || reconnecting}
           error={!link ? error : undefined}
           onOpen={(id) => void openThread(id)}
-          onOpenKnowledge={link?.alive() ? openKnowledge : undefined}
           onNewChat={(projectId) => {
             setComposeProject(projectId)
             setComposing(true)

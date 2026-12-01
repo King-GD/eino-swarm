@@ -30,7 +30,12 @@ const (
 type RemoteConfig struct {
 	AuthMode string `yaml:"auth_mode" json:"auth_mode"`
 	Enabled  bool   `yaml:"enabled" json:"enabled"`
-	HubURL   string `yaml:"hub_url" json:"hub_url"`
+	// PeersEnabled is nil for automatic admission with an authorized account.
+	// An explicit false disables it. Legacy true is scoped to PeerOrigin and PeerOwner.
+	PeersEnabled *bool  `yaml:"peers_enabled,omitempty" json:"-"`
+	PeerOrigin   string `yaml:"peer_origin,omitempty" json:"-"`
+	PeerOwner    string `yaml:"peer_owner,omitempty" json:"-"`
+	HubURL       string `yaml:"hub_url" json:"hub_url"`
 	// DisplayName is what a bound phone paints on its host chip.
 	// Blank seeds the machine hostname; it is not a compiled label.
 	DisplayName string `yaml:"display_name" json:"display_name"`

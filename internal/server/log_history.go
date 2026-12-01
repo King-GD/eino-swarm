@@ -262,6 +262,11 @@ func (p *historyProjection) add(page *messageHistory, row store.Event, local, ac
 	if p.work.From != 0 && row.TurnID != p.work.TurnID {
 		p.flush(page)
 	}
+	if engine.IsGatewayDelegationReceipt(row) {
+		p.flush(page)
+		page.Events = append(page.Events, row)
+		return nil
+	}
 	if slices.Contains(historyWorkKinds, row.Kind) {
 		if active || (local && manager) {
 			page.Events = append(page.Events, row)

@@ -15,7 +15,8 @@ export async function freshConversation(page: Page) {
 /** Cold history opens at the latest message. Read upward to an older row. */
 export async function readEarlierTranscript(page: Page, target: Locator) {
   if (await target.count()) return
-  await page.getByTestId("transcript").hover()
+  // Use the transcript gutter instead of a nested Markdown scroller.
+  await page.getByTestId("transcript").hover({ position: { x: 12, y: 24 } })
   await expect.poll(async () => {
     const count = await target.count()
     if (!count) await page.mouse.wheel(0, -10_000)

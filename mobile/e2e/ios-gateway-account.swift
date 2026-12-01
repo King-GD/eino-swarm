@@ -88,6 +88,117 @@ final class BindFlowTests: XCTestCase {
     record(app, "account-connected-to-owned-ready-computer")
   }
 
+  func testNativeDirectChatRetryEditAndCopy() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    defer { app.terminate() }
+    try control("review=approved&pc=hide&api=on")
+    app.launch()
+    let login = app.buttons["Sign in"].firstMatch
+    XCTAssertTrue(login.waitForExistence(timeout: 15))
+    login.tap()
+    try browserLogin(app, authorize: true)
+    let chat = app.buttons["Chat"].firstMatch
+    XCTAssertTrue(chat.waitForExistence(timeout: 15))
+    chat.tap()
+
+    try control("model=redirect")
+    let original = "Find supporting evidence"
+    try send(app, original)
+    let retry = app.buttons["Retry"]
+    try waitForEnabled(retry)
+    let copy = app.buttons["Copy message"]
+    let edit = app.buttons["Edit message"]
+    XCTAssertTrue(copy.isHittable)
+    XCTAssertTrue(edit.isHittable)
+    XCTAssertEqual(try count("model_calls"), 1)
+    record(app, "direct-failure-actions")
+
+    copy.tap()
+    XCTAssertTrue(app.buttons["Message copied"].waitForExistence(timeout: 5))
+    let composer = app.textViews["Message"]
+    try waitForEnabled(composer)
+    composer.tap()
+    composer.press(forDuration: 1.2)
+    let paste = app.menuItems["Paste"].firstMatch
+    XCTAssertTrue(paste.waitForExistence(timeout: 5))
+    paste.tap()
+    let allowPaste = app.buttons["Allow Paste"].firstMatch
+    if allowPaste.waitForExistence(timeout: 1) { allowPaste.tap() }
+    XCTAssertEqual(composer.value as? String, original)
+    record(app, "direct-copied-into-composer")
+    composer.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: original.count))
+    try dismissKeyboard(app)
+
+    try control("model=normal")
+    retry.tap()
+    let answer = app.staticTexts["Native account answer"]
+    XCTAssertTrue(answer.waitForExistence(timeout: 15))
+    XCTAssertFalse(retry.exists)
+    XCTAssertEqual(try count("model_calls"), 2)
+    XCTAssertEqual(app.buttons.matching(identifier: "Edit message").count, 1)
+    record(app, "direct-retried")
+
+    edit.tap()
+    let draft = app.textViews["Edit message"]
+    XCTAssertTrue(draft.waitForExistence(timeout: 8))
+    XCTAssertEqual(draft.value as? String, original)
+    draft.tap()
+    draft.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.20)).tap()
+    draft.typeText(" today")
+    let replacement = original + " today"
+    XCTAssertEqual(draft.value as? String, replacement)
+    try dismissKeyboard(app)
+    let resend = app.buttons["Resend"]
+    XCTAssertTrue(resend.isHittable)
+    resend.tap()
+    XCTAssertTrue(app.staticTexts[replacement].waitForExistence(timeout: 8))
+    XCTAssertTrue(answer.waitForExistence(timeout: 15))
+    XCTAssertEqual(try count("model_calls"), 3)
+    XCTAssertEqual(try count("redirect_target"), 0)
+    XCTAssertEqual(try count("connect"), 0)
+    record(app, "direct-edited")
+  }
+
+  func testNativeDirectChatShowsLiveReasoningMarquee() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    defer { app.terminate() }
+    try control("review=approved&pc=hide&api=on&model=reasoning")
+    app.launch()
+    let login = app.buttons["Sign in"].firstMatch
+    XCTAssertTrue(login.waitForExistence(timeout: 15))
+    login.tap()
+    try browserLogin(app, authorize: true)
+    let chat = app.buttons["Chat"].firstMatch
+    XCTAssertTrue(chat.waitForExistence(timeout: 15))
+    chat.tap()
+    try send(app, "Check the current reasoning.")
+
+    let toggle = app.buttons["Thought"]
+    XCTAssertTrue(toggle.waitForExistence(timeout: 8))
+    try waitForCount("reasoning_frames", atLeast: 1, timeout: 8)
+    record(app, "direct-reasoning-short")
+    try control("reasoning_advance=1")
+    try waitForCount("reasoning_frames", atLeast: 2, timeout: 8)
+    toggle.tap()
+    let body = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Compare each observation")).firstMatch
+    XCTAssertTrue(body.waitForExistence(timeout: 8))
+    XCTAssertTrue(body.label.contains("Check the evidence."))
+    toggle.tap()
+    XCTAssertTrue(body.waitForNonExistence(timeout: 5))
+    record(app, "direct-reasoning-scroll")
+
+    try control("reasoning_advance=1")
+    XCTAssertTrue(app.staticTexts["Native reasoning answer"].waitForExistence(timeout: 12))
+    XCTAssertTrue(toggle.exists)
+    XCTAssertFalse(body.exists)
+    XCTAssertEqual(try count("gateway_model_calls"), 1)
+    XCTAssertEqual(try count("reasoning_frames"), 2)
+    XCTAssertEqual(try count("connect"), 0)
+    record(app, "direct-reasoning-finished")
+  }
+
   func testNativeAccountReviewModelAndOwnedPCFlow() throws {
     continueAfterFailure = false
     let app = XCUIApplication()
@@ -252,6 +363,36 @@ final class BindFlowTests: XCTestCase {
       XCTAssertEqual(try count("connect"), 0, "The phone model call must not require a paired PC")
       record(app, "account-native-split-utf8-answer-\(call)")
     }
+  }
+
+  func testNativeDirectChatContinuesAfterWebBalanceRefusal() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    defer { app.terminate() }
+    try control("review=approved&pc=hide&api=on&start=normal&catalog=normal&model=tools&web=balance")
+    app.launch()
+    let login = app.buttons["Sign in"].firstMatch
+    XCTAssertTrue(login.waitForExistence(timeout: 15))
+    login.tap()
+    try browserLogin(app, authorize: true)
+    let chat = app.buttons["Chat"].firstMatch
+    XCTAssertTrue(chat.waitForExistence(timeout: 15))
+    chat.tap()
+    try send(app, "Native cloud balance probe")
+    let answer = app.staticTexts["Native answer with available evidence"]
+    XCTAssertTrue(answer.waitForExistence(timeout: 20))
+    XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "The cloud Web tool could not complete.")).firstMatch.exists)
+    let work = app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", "1 tool")).firstMatch
+    XCTAssertTrue(work.waitForExistence(timeout: 5))
+    let failure = app.buttons["web_search The cloud Web tool could not run due to insufficient balance."]
+    if !failure.exists { work.tap() }
+    XCTAssertTrue(failure.waitForExistence(timeout: 5))
+    XCTAssertEqual(try count("gateway_model_calls"), 2)
+    XCTAssertEqual(try count("model_successes"), 1)
+    XCTAssertEqual(try count("web_search"), 1)
+    XCTAssertEqual(try count("web_fetch"), 0)
+    XCTAssertEqual(try count("connect"), 0)
+    record(app, "account-native-direct-chat-web-balance")
   }
 
   // Run in its own disposable app container. All model/credential settings are

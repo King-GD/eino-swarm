@@ -15,11 +15,30 @@ the URL in `engine.json` (a random loopback port unless `--addr` was set).
 
 | status | meaning |
 |---|---|
-| `400` | malformed body, bad path, or a rejected value; `code: "workdir"` — a project's working directory is not an absolute path to an existing directory |
+| `400` | malformed body, bad path, or a rejected value; `code: "workdir"` — a project's working directory is not an absolute path to an existing directory; `code: "graph_invalid"` a graph request was refused as malformed |
 | `404` | no such conversation / turn / file / project / skill / unread steer / schedule / schedule run |
-| `409` | `code: "restoring"` startup recovery has not finished;  `code: "update_busy"` a desktop update is installing or restarting; `code: "busy"` a turn is already running; `code: "idle"` nothing is waiting; `code: "no_steer"` Interrupt was asked with no unread steering; `code: "ask_mismatch"` that `ask_user` call is not the open questionnaire; `code: "nothing_to_compact"` compact had nothing to fold; `code: "conflict"` a stale memory write; `code: "skipped_busy"` Run now skipped because the target conversation is already running or a fire is already claimed; `code: "remote_offline"` phone pairing is off or the hub is unreachable; `code: "exists"` copying a skill onto a name the destination already has; `code: "local"` or `"diverged"` pulling a skill would replace local edits |
+| `409` | `code: "restoring"` startup recovery has not finished;  `code: "update_busy"` a desktop update is installing or restarting; `code: "busy"` a turn is already running; `code: "idle"` nothing is waiting; `code: "no_steer"` Interrupt was asked with no unread steering; `code: "ask_mismatch"` that `ask_user` call is not the open questionnaire; `code: "nothing_to_compact"` compact had nothing to fold; `code: "conflict"` a stale memory write; `code: "graph_conflict"` a graph write carried a stale version; `code: "skipped_busy"` Run now skipped because the target conversation is already running or a fire is already claimed; `code: "remote_offline"` phone pairing is off or the hub is unreachable; `code: "exists"` copying a skill onto a name the destination already has; `code: "local"` or `"diverged"` pulling a skill would replace local edits |
 | `429` | too many terminals are already open |
 | `501` | the shell cannot do this (`reveal` / `open` when this process is not a loopback engine or the desktop app) |
+
+## Desktop task continuation
+
+`F-136` and `C-065`. Desktop/Web and paired phones use their ordinary
+conversation send entry. For work on a task from another desktop, the manager
+invokes `continue_desktop_task` with a `request` brief and receives the
+sub-agent's bounded final result. The sub-agent searches the authenticated
+source with its private `desktop_peer` operations and carries out the work
+on the acting desktop.
+
+- `takeover` uses the exact source desktop name or device ID, project name and
+  task title. It returns source identities and the first bounded page of recent
+  visible history. It refuses ambiguity and includes archived tasks.
+- `devices`, `projects` and `tasks` help clarify the source. `tasks` takes a
+  project ID, title query, archive filter, status and continuation cursor.
+- `history` pages the source thread by sequence. A large event can be read by its
+  event identity and continuation offset.
+- `files` browses either the source task or project root. `pull` imports an exact
+  relative path into the active local conversation after verifying the bytes.
 
 ## Voice
 
@@ -32,6 +51,14 @@ apply. All responses are `no-store`.
 | `POST /api/audio/transcriptions` | multipart `file`; returns `{ "text": "…" }` for insertion into an editable draft |
 | `POST /api/audio/speech` | JSON `{ "text": "…" }`, one bounded prose segment; returns audio bytes or PCM speech SSE with their MIME. Finished answers and the PC selection menu both use this endpoint |
 | `POST /api/audio/models` | JSON `{ "kind": "input" }` or `output`; discovers the configured voice service's models by capability |
+
+For a conversation, send `thread_id` and the captured `provider_id` as query
+parameters on synthesis and transcription. The engine resolves the current
+conversation source from its own state, and stale client choices return `409`.
+Requests without the conversation context use the voice settings. A voice
+provider's `402` is returned as `speech_payment_required`; a `429` keeps its rate
+limit category. `/api/meta.speech_by_source` publishes safe readiness and limits
+by authorized account source, and carries no credential.
 
 With `speech.output.format: pcm`, `/api/audio/speech` flushes audio as it arrives
 instead of buffering the segment. The upstream request uses
@@ -49,7 +76,7 @@ complete-segment semantics.
 `speech.output` and `speech.limits`. Each direction has `enabled`, `source`
 (`account`, `provider`, `custom`), `provider_id`, `base_url`, `model` and
 direction-specific parameters. `enabled` controls LOCAL and personal services.
-For a resolved account model in Gateway mode, `gateway_disabled: true`
+Fresh voice directions are off. For a resolved account model in Gateway mode, `gateway_disabled: true`
 disables that direction. `false` follows model availability, and omitting the
 field on PUT preserves its stored value. `speech.input.device_id` is optional; empty
 uses the system microphone, and a non-empty value is that browser's audio
@@ -59,7 +86,7 @@ Functional bindings resolve each direction's model. Managed gateways supply
 their enabled roles; editable accounts and LOCAL can select personal providers.
 The request cannot supply a replacement upstream URL, key or model.
 
-PC metadata and phone `speech_config`/catalog replies publish only a safe voice
+PC metadata and phone `speech_config`/catalog replies may report per-direction `user_disabled` to keep a paired phone from falling back to direct Gateway voice after a PC opt-out. They publish only a safe voice
 snapshot: `execution` (`gateway`/`pc_local`), verified `gateway_origin` when
 applicable, effective input/output `enabled`, `ready`, reason, model/label, parameters and
 limits. Both `input` and `output` additionally publish their own `execution`
@@ -288,6 +315,30 @@ A POST failure leaves its confirmed version
 available for direct installation retry. A process without a progress reporter
 returns `200` with `stage: "idle"` and zero byte counts; it does not start a check.
 
+### Paired Linux host updates
+
+These are encrypted Pairlink operations for the current relay binding. Paired
+metadata advertises `host_version` and `host_update_supported`. Installation
+requires a verified Linux boot supervisor.
+
+| Operation | Request fields | Response |
+|---|---|---|
+| `host_update_check` | Optional `fresh` to bypass the host cache | `host_update_offer` with `status`, current version and candidate version if available |
+| `host_update_start` | Confirmed `version`, a UUID `operation_id`, and `host_update_verify: true` | A durable `host_update` receipt or an actionable refusal |
+| `host_update_status` | `operation_id`, optionally echo `host_update_challenge` | The attempt's receipt, version and startup state. A quarantined trial challenges the initiating phone |
+
+The receipt includes the operation ID, version, stage and measured download
+bytes. Stages are `checking`, `downloading`, `installing`, `saving`,
+`restarting`, `restoring`, `completed`, `failed` and `pending`.
+The same operation ID and version replay the original attempt. A competing
+installation can return `update_busy`. `not_found` means no receipt exists
+for that ID. The initiating phone echoes the challenge only for its confirmed
+operation and target version. The supervisor uses that round trip to decide
+whether to promote the trial. Losing the phone or missing the deadline
+leaves the previous version active. Reconnecting never schedules another install.
+Success requires `completed`, the target `host_version` and `startup: "ready"`
+on the same binding. The host obtains the official URL and digest itself.
+
 ## Meta
 
 ### `GET /api/meta`
@@ -307,16 +358,18 @@ Client startup metadata. During recovery, clients poll it until `startup` is `re
   "reasoning_levels": ["none", "low", "medium", "high"],
   "data_dir": "/Users/me/.zwai-swarm",
   "data_generation": 0,
+  "projects_revision": "95d81ad38210b46b",
   "capabilities": { "reveal": false, "open_url": false, "memory": true, "restart_handoff": true },
   "swarm": { "max_concurrent": 6, "agent_timeout_seconds": 3600,
              "max_turns": 200, "manager_max_iterations": 200,
              "progress_interval_seconds": 5, "delta_coalesce_ms": 50,
-             "auto_title": true, "composer_predictions": true,
+             "auto_title": true, "composer_predictions": false, "graph": true,
+             "selection_translation": false,
              "title_provider": "", "title_model": "",
              "compact_provider": "", "compact_model": "",
              "context_char_budget": 80000, "compact_keep_messages": 6,
              "auto_compact_tokens": 80000, "compact_output_reserve": 8192,
-             "max_completion_tokens": 16384,
+             "max_completion_tokens": 64000,
              "goal_max_auto_turns": 12,
              "goal_session_max_iterations": 40, "goal_auto_compact_percent": 80,
              "schedule_min_interval_seconds": 30, "schedule_tick_ms": 1000,
@@ -381,12 +434,17 @@ available. Other state changes return `409` with `code: "restoring"`; clients ke
 unsent input and do not automatically retry a send. The schedule-create form
 also closes only after a successful acknowledgement and retains inputs on refusal. Recovery finishes before the
 scheduler starts. The paired-phone read-only `meta` RPC returns the same `startup`
-and `restore` fields; work mutations reject `code: "restoring"` before changing state.
+and `restore` fields; mutating requests reject `code: "restoring"` before changing state.
 
 `data_generation` is a monotonic count of committed restores. It is `0` before
 the first one. Desktop and web reload when it changes. A phone poll that sees
 a new value for the same host drops its loaded conversation list and reads
 page one again. The first value it sees is only a baseline.
+
+`projects_revision` is an opaque equality token for project management writes.
+It changes on engine startup and after project creation, settings changes,
+deletion or reordering through project management. Desktop and web re-read
+`GET /api/projects` when the token differs from the one they last applied.
 
 `mode` is `engine` for the shared process. Older notes that said `web` or
 `desktop` described a process that was itself the window; shells now attach
@@ -521,7 +579,7 @@ JSON `{ "path": "/Users/me/zwai.zwai-backup" }`, or a raw
 ```json
 {
   "manifest": { "format": 1, "kind": "project", "includes_secrets": false,
-                "counts": { "projects": 1, "threads": 2, "messages": 0, "turns": 0, "schedules": 0, "nuwa_nodes": 0 },
+                "counts": { "projects": 1, "threads": 2, "messages": 0, "turns": 0, "schedules": 0 },
                 "external_workdirs": [{ "project_id": "pj_ab12", "path": "/work" }] },
   "conflicts": [],
   "action": "add-project"
@@ -569,12 +627,13 @@ provider carries `has_api_key` and `ready` instead.
   "swarm": {"max_concurrent": 6, "agent_timeout_seconds": 3600,
             "max_turns": 200, "manager_max_iterations": 200,
             "progress_interval_seconds": 5, "delta_coalesce_ms": 50,
-            "auto_title": true, "composer_predictions": true,
+            "auto_title": true, "composer_predictions": false, "graph": true,
+            "selection_translation": false,
             "title_provider": "", "title_model": "",
             "compact_provider": "", "compact_model": "",
             "context_char_budget": 80000, "compact_keep_messages": 6,
             "auto_compact_tokens": 80000, "compact_output_reserve": 8192,
-            "max_completion_tokens": 16384,
+            "max_completion_tokens": 64000,
             "goal_max_auto_turns": 12,
             "goal_session_max_iterations": 40, "goal_auto_compact_percent": 80,
             "schedule_min_interval_seconds": 30, "schedule_tick_ms": 1000,
@@ -813,7 +872,7 @@ token limit: a discovered per-name value, else the provider fallback, else `0`
 (unknown — the meter then shows a count without a percentage). Offline (`--mock`)
 reports a simulated window so the ring still moves.
 
-### `GET /api/search?q=&limit=`
+### `GET /api/search?q=&limit=&thread_id=`
 
 Ranks conversations for ⌘K. `q` is required; blank returns no hits (not a
 wildcard). `limit` defaults to 20, cap 50. Keyword search is always on (FTS5
@@ -821,6 +880,10 @@ trigram, with LIKE for queries shorter than three runes so two-character CJK
 still hits). `embedding` is true only when an embedding model is configured **and**
 the query vector succeeded; a failed embed falls back to keywords and reports
 `false`.
+
+Optional `thread_id` selects the conversation's Gateway embedding source.
+Keyword search still covers the library. Vectors are matched only within the
+same source and embedding model.
 
 ```json
 {"query": "unique-body", "embedding": false,
@@ -1274,7 +1337,7 @@ The slim RPC the phone sends over pairlink is not an HTTP API. Request ops:
 `followup_drop` / `followup_steer` / `preempt` /
 `answer` / `continue` / `watch` / `unwatch` / `log` / `run_now` / `cancel_wait` /
 `resume_goal` / `project_get` / `project_create` / `project_update` / `catalog` / `refresh_catalog` / `get_timeouts` / `set_timeouts` / `set_product_mode` /
-`project_knowledge` / `project_knowledge_page` / `project_knowledge_cancel` /
+`graph` /
 `tune` / `put` / `clients` / `files` /
 `file_chunk` / `input_image_chunk`. `hello` `{text}` is the phone's one-line model; the host
 keys it by the pairlink fingerprint, not a client-supplied id.
@@ -1443,11 +1506,20 @@ bodies are stripped; `tool_delta` is one line; other text is capped by
 `event_chars` (default 4000). A frame over 64KiB is dropped rather than
 tearing the link.
 
+`edit_input {thread_id, from_event_seq}` reads one stored `user_message` into
+`event` with its full `text` and `has_images`. The sequence must be positive.
+An input exceeding the sealed reply budget returns `too_large`. Add a
+`replacement` string to use the same rewind and start path as
+`POST /api/threads/:id/turns`, retaining the original images. An empty
+`replacement` is valid for an image-only prompt. A missing or already replaced
+sequence returns `not_found`, a non-user event returns `bad_request`, and a
+goal, plan, or image command returns `edit_input_command`. On success the
+normal watch delivers the stored `rewound` marker and the new turn. Older PCs
+return `unknown_op`, and the phone asks for an update.
+
 `project_get` takes `project_id` and returns one `project` with name,
-`system_prompt`, `workdir`, `resolved_workdir`, `memory_enabled`, `nuwa_enabled`
-and optional `nuwa_planner_provider_id` / `nuwa_planner_model` /
-`nuwa_executor_provider_id` / `nuwa_executor_model`. It also returns the PC's
-`memory_available` global setting. An oversized explicit read is `too_large`;
+`system_prompt`, `workdir`, `resolved_workdir` and `memory_enabled`. It also
+returns the PC's `memory_available` global setting. An oversized explicit read is `too_large`;
 ordinary inbox lists remain name/ID only.
 
 `project_create` and `project_update` take `project_patch` with those editable
@@ -1456,29 +1528,44 @@ Omitted fields remain unchanged. Unknown fields, empty/null patches and patches
 over half the reply frame budget are `bad_request`. Create requires a name;
 omitted memory uses the PC default. Workdir is an existing path on the PC,
 retains its exact selected identity, and an unusable path returns `workdir`.
-All four Nuwa model fields must be supplied together and name ready models.
-Enabling without a saved pair selects the same catalog defaults as desktop;
-disabling preserves the pair. Model resolution precedes project writes.
-Successful mutations return a single ID/name in `projects`, without repeating
+An older phone may still send the removed Nuwa project fields (`nuwa_enabled`,
+`nuwa_planner_provider_id`, `nuwa_planner_model`, `nuwa_executor_provider_id`,
+`nuwa_executor_model`). They are accepted, ignored and never stored or returned,
+so such a save is not refused as an unknown field; a patch that carries only
+those fields changes no stored setting. Successful mutations return a single ID/name in `projects`, without repeating
 potentially large instructions. Both mutations refuse with `restoring` during
 engine restoration. These operations use the existing paired, encrypted RPC
 channel and add no unauthenticated HTTP or cross-origin surface.
+Conversation detail includes `project_id` for a project conversation.
 
-Paired phones browse an existing knowledge base using read-only RPCs.
-`project_knowledge` takes `project_id`, optional search `text` (up to 512 bytes)
-and `offset`. The `knowledge` reply includes the project ID, `enabled`, up to
-32 page references and `next_offset` if another page exists. Conversation
-detail includes `project_id` for a project conversation.
-`project_knowledge_page` takes `project_id` and the `knowledge_page_id` slug.
-It reads one immutable JSON page detail with the same content and source
-resolution as the HTTP page route. Continue using both IDs, the returned
-`knowledge_transfer_id` (first chunk's `id`) and `next_offset` as `offset`.
-`knowledge_chunk` includes both scope IDs, transfer ID, total size, SHA-256,
-offsets, Base64 data and `more`. Raw chunks are at most 36 KiB and encoded page
-JSON at most 16 MiB. `project_knowledge_cancel` releases an unfinished transfer
-using the same IDs and token. A completed or cancelled token cannot be reused.
-Global disable returns `knowledge_disabled`, a missing page returns
-`knowledge_page_not_found` and an oversized page returns `too_large`.
+`graph` reads the work graph ([Work graph](GRAPH.md)) of a conversation or a
+project. A request with `thread_id` always reads that task’s own graph. Send exactly
+one of `thread_id` and `project_id`, otherwise
+`bad_request`; an unknown ID is `not_found`. `since` is the revision the phone
+already holds and `graph_owner` is the owner of that picture. The reply is
+only `graph: {owner, revision, unchanged: true}` when both still match the
+current graph, including when a caller switches between two scopes with the same revision. A request that omits `graph_owner`
+always receives the current picture. Successful replies carry `data_generation`.
+An ordinary snapshot is `graph: {owner, revision, subjects, links, todos,
+total, more}` with the same rows as the HTTP snapshot below. Credential values
+are withheld. The phone includes `graph_chunks: true` on the initial request.
+When the encoded snapshot exceeds the sealed frame's byte budget, the host
+returns `graph: {owner, revision, chunk: {id, size, offset, next_offset, data}}`,
+where `data` is base64 and the offsets refer to the UTF-8 snapshot JSON. Each
+continuation repeats the scope and supplies `graph_transfer_id` and `offset`.
+The link retains one immutable snapshot, up to 64 MiB, until the last chunk,
+a new read, a matching `graph_cancel`, or link closure. The phone validates
+owner, revision, data generation and contiguous offsets before drawing.
+If the whole snapshot exceeds 64 MiB, the host returns
+`graph_transfer_too_large`. An older one-frame request can still receive
+`graph_too_large`. `meta` carries `graph_available` while `swarm.graph` is on.
+
+`graph_merge` copies the committed graph of `thread_id` into `project_id`.
+Both IDs are required. The project must be the task's current project. A
+successful request returns the normal OK envelope, including when that task
+revision was already merged. Graph errors use `graph_conflict`,
+`graph_invalid` or `graph_disabled`; restore and backup admission use the
+usual mutation rules.
 
 `catalog` additionally returns `memory_available`; older PCs omit it, so the
 mobile editor requests an upgrade rather than assuming an editable default.
@@ -1504,7 +1591,7 @@ in `catalog`.
 Rows for other providers can still mark the default used by a conversation
 that already selected that provider.
 
-`catalog` and `refresh_catalog` report `composer_predictions`; an explicit
+`meta`, `catalog` and `refresh_catalog` report `composer_predictions`; an explicit
 `false` hides paired-PC suggestions. The phone uses only the latest completed
 turn’s `composer_prediction` event and never sends it without a human submit.
 
@@ -1572,7 +1659,7 @@ output at most 12000, and the escaped response must fit one sealed frame. The
 model call has a 60-second budget. `cancel_translation` `{call_id}` cancels only
 the original RPC id; closing the link cancels and joins its request. Translation
 uses normal work/startup/backup admission. Errors include `bad_request`,
-`not_found`, `selection_translation_too_long`, `selection_translation_busy`,
+`not_found`, `selection_translation_disabled`, `selection_translation_too_long`, `selection_translation_busy`,
 `selection_translation_timeout`, `selection_translation_cancelled`, and
 `selection_translation_unavailable`, without upstream bodies or credentials.
 Older hosts return `unknown_op` and the phone requests a PC update.
@@ -1626,10 +1713,18 @@ to `actions:[{"type":"wait","milliseconds":1}]`. Redirects are rejected,
 responses are capped at 16 MiB, and model-facing results retain the Tools cap.
 HTTP 401 requests a new server sign-in, including old unbound authorizations;
 other denials retain their safe server error category. None triggers local fallback.
+An HTTP `504 fetch_timeout` becomes a sanitized tool result under the original
+call ID, and the Desktop agent continues the same model turn.
 
 Phone direct Chat/Responses declares ordinary `web_search`/`web_fetch` functions
 and executes complete tool rounds through the account's standalone
-`POST /v1/web/search` and `/v1/web/fetch`. It does not send an unsupported
+`POST /v1/web/search` and `/v1/web/fetch` for the preset or personal model.
+The private Gateway model source uses `POST /client/models/v1/gateway/web/search`
+and `/client/models/v1/gateway/web/fetch` with the negotiated
+`sources.gateway.gateway_web_tools` grant. Without that grant, automatic mode
+sends ordinary model chat and explicit cloud mode reports that Web tools are
+unavailable for the selected Gateway source before model dispatch.
+The phone does not send an unsupported
 `web_fetch` built-in selector. The account's Mobile Bearer stays on those
 Gateway requests; model sources and execution preference stay independent.
 The direct-phone preference is `auto`, `cloud`, or `off`, separate from the PC
@@ -1641,8 +1736,19 @@ trigger a switch of model, retry without tools, or local tool execution.
 The client bounds eight model rounds, sixteen total calls, four calls per round,
 64 KiB arguments, 128 KiB per result and 512 KiB total tool output. Responses
 continuations use `previous_response_id` when supplied, otherwise replay the
-function-call/output items. Stop, sign-out, account or preference changes cancel
-owned cloud work; failed cloud calls remain visible rather than using local tools.
+function-call/output items. Between human turns the phone rebuilds `input`
+from the transcript, including reopened conversations. Plain assistant replies
+use a string `content`. Multipart messages use `input_text`, `input_image`,
+and `input_file` in transcript order. A recognized Gateway `504 fetch_timeout`
+becomes a sanitized function output under the original call ID when the permitted
+attempts finish. If the phone's tool deadline expires before HTTP headers, it
+returns a client-generated `web_tool_timeout` under that call ID. The tool is
+shown as failed and the same model continues with any available results.
+An exact standalone Search or Fetch `402 insufficient_balance` response also
+becomes a sanitized function output under the original call ID. The phone
+shows the balance refusal on the failed tool and continues with the selected
+model and available evidence. The client makes one attempt for that call.
+Stop, sign-out, account or preference changes cancel owned cloud work.
 Gateway model/tool 401 responses clear only the identical current account
 session. A 403 pauses new account data-plane calls with local approval unverified
 while keeping the active conversation mounted; an approved recheck restores
@@ -1726,9 +1832,6 @@ A non-empty `workdir` is a literal absolute path: leading/trailing whitespace is
                "system_prompt": "…", "workdir": "/Users/me/work/report",
                "resolved_workdir": "/Users/me/work/report",
                "memory_enabled": true,
-               "nuwa_enabled": false, "nuwa_revision": 0,
-               "nuwa_planner_provider_id": "", "nuwa_planner_model": "",
-               "nuwa_executor_provider_id": "", "nuwa_executor_model": "",
                "memory_dir": "/Users/me/.zwai-swarm/projects/pj_ab12…/memory",
                "skills": [{"name": "weekly-rollup", "description": "…", "updated_at": "…"}],
                "sort_rank": 0, "created_at": "…", "updated_at": "…"}]}
@@ -1751,13 +1854,7 @@ positive rank and pins relative order.
 ### `POST /api/projects` → `201`
 
 Body `{"name": "…", "system_prompt": "optional", "workdir": "optional",
-"memory_enabled": true, "nuwa_enabled": false}`. Enabling Nuwa without a model
-pair stores the ready-catalog default: the planner is the first ready default,
-otherwise the first ready row, and the executor is the first other ready row,
-or the same row when only one is ready. Send all four of
-`nuwa_planner_provider_id`, `nuwa_planner_model`, `nuwa_executor_provider_id`
-and `nuwa_executor_model` to choose both. A half pair or a name that is not
-ready is `400` with `code: "nuwa_model"`, and the new project is not kept.
+"memory_enabled": true}`. Unknown fields, including the removed `nuwa_*` ones, are ignored.
 A name is required (`400`). `workdir` must be an
 absolute path to an existing directory — anything else is `400` with
 `code: "workdir"`, which the project dialog shows against that field. Left
@@ -1767,13 +1864,14 @@ memory off.
 
 ### `GET /api/projects/:id` · `PATCH /api/projects/:id`
 
-`PATCH` accepts `name`, `system_prompt`, `workdir`, `memory_enabled`, `nuwa_enabled`
-and the four Nuwa model fields. The four model fields are replaced together;
-omitting all four leaves a saved pair in place. Enabling Nuwa when none is
-saved fills the same ready-catalog default as create. Closing Nuwa keeps the
-pair. A half pair or a model that is not ready is `400` with `code: "nuwa_model"`
-and does not change the project. Any other omitted field is left alone. Both
-respond `{"project": {…}}`.
+`PATCH` accepts `name`, `system_prompt`, `workdir` and `memory_enabled`; any
+omitted field is left alone. Both respond `{"project": {…}}`.
+
+A turn that was started in the removed Nuwa mode before the upgrade cannot be
+restored or retried: both are refused with `the Nuwa mode was removed; this turn
+cannot be continued or retried`, and startup restoration ends such a turn with
+that error. The mode's old records stay on disk, are neither imported nor shown,
+are deleted with their conversation or project, and are omitted from backups.
 
 `system_prompt` is also the global description saved by the manager's
 project-bound `update_project_description` tool. A successful tool result
@@ -1781,87 +1879,123 @@ contains the saved description. Subsequent GET requests and
 turns read the saved value. When editing another field, omit `system_prompt`
 to preserve the current description.
 
-Nuwa defaults off when omitted on create. Changing it applies to subsequent
-turns; running/parked workers retain their original mode and concrete model
-binding. Disabling does not delete shared records. Actual mode changes atomically
-advance `nuwa_revision`, retaining the view before a pending first result;
-identical settings and unrelated edits do not. See [Nuwa](NUWA.md).
+### `GET /api/threads/:id/graph` · `GET /api/projects/:id/graph`
 
-### `GET /api/projects/:id/nuwa`
+Read-only view of the work graph ([Work graph](GRAPH.md)): subjects, links and an
+ordered to-do list. A thread reads the task graph it owns. A project reads
+its independent project graph. An unknown conversation is `404` with
+`code: "thread_not_found"`, an unknown project `404`.
 
-Returns `{"project_id":"pj_…","revision":4,"nodes":[…],"workers":[…]}`.
-Nodes are project-scoped task/fact/artifact records with version, dependencies,
-source-version stamps, evidence references and original/correction provenance.
-`missing_dependencies`, `stale_dependencies` and `unavailable_evidence` retain
-unavailable or changed inputs. Worker rows contain actual `agent_id`, `role`,
-`status`, source `thread_id`/`turn_id`, `generation`, optional `parent_id` and
-`model_binding`. They are reconstructed from durable lifecycle receipts rather
-than node prose. Missing projects return `404`; snapshot database failures
-return `500` with an error rather than an assumed complete snapshot. Existing
-records can be read after the mode is off.
+Query parameters, all optional:
 
-### `GET /api/projects/:id/nuwa/events`
+| parameter | meaning |
+|---|---|
+| `id` | one subject in full: the subject, up to 2000 of its links, the subjects they reach, and the to-dos about it. An unknown subject is `404`. Takes precedence over `todos` |
+| `todos=1` | the ordered to-do list instead of subjects |
+| `preview=1` | opt in to the desktop's temporary progress frame on an unfiltered, unpaged read |
+| `status` | with `todos=1`, only to-dos in this status (`open`, `doing`, `done`, `failed`) |
+| `text` | only subjects whose name or an identity key contains this text, case-insensitively |
+| `offset`, `limit` | page subjects, or to-dos with `todos=1`. A missing `limit` returns everything up to 2000 rows; `0` returns the default page of 50. A non-numeric value or a negative `offset` is `400` |
 
-Project-level `text/event-stream`, separate from conversation SSE. The named
-`nuwa_updated` event carries `{"project_id":"pj_…","revision":4}` and uses the
-revision as its SSE id. An initial current revision is sent on connect, then
-committed revision changes invalidate the snapshot; heartbeat events retain the
-connection. Clients refetch GET rather than applying event payloads as node
-patches. Reconnect reads current state, not a chat-sequence replay. Revisions may
-skip intermediate updates and must never be used as conversation `seq` values.
+Without `id` or `todos`, the reply is the snapshot the panel draws: a page of
+subjects (newest update first), the links between the returned subjects, and
+the first page of to-dos (`limit` applies, `offset` and `status` do not).
 
-The node `scope` is `project` in this snapshot. The work-record tools
-and the conversation endpoints below provide the two read scopes. See
-[Work records](WORK.md) and `C-055`.
+```json
+{"owner_id": "pj_ab12…", "revision": 7,
+ "subjects": [{"id": "sj_…", "kind": "domain", "name": "example.com",
+               "attrs": {"domain": "example.com"}, "status": "lead",
+               "evidence": [], "found_by_todo": "td_…",
+               "version": 2, "thread_id": "th_…", "turn_id": "tn_…",
+               "agent_id": "manager", "created_at": "…", "updated_at": "…"}],
+ "links": [{"id": "lk_…", "from": "sj_…", "to": "sj_…", "rel": "resolves_to",
+            "evidence": [], "created_at": "…"}],
+ "todos": [{"id": "td_…", "title": "…", "about": "sj_…", "status": "done",
+            "result": "", "evidence": [], "position": 0, "version": 3,
+            "settled_at": "…"}],
+ "total": 1, "more": false}
+```
 
-### `GET /api/threads/:id/work`
+`revision` counts committed batches for the owner and is `0` for an empty graph;
+clients compare it to learn whether anything changed. `total` is the number of
+rows the query matched before paging (subjects, or to-dos with `todos=1`), and
+`more` is true when rows remain after this page. `status` is `lead`,
+`confirmed` or `retracted` on a subject. An `evidence` entry is
+`{thread_id, turn_id, seq}` for an event of a conversation or `{url}`, with an
+optional `label`, and `unavailable: true` when its original event no longer exists.
+If a different turn reuses its sequence after a rewind, the saved `turn_id`
+still identifies the original event. Every row also carries who wrote it (`thread_id`,
+`turn_id`, `agent_id`, `generation`) and the `updated_*` counterparts on
+subjects and to-dos. Attributes the catalog marks `secret` are left out of
+`attrs`; their names are listed in the subject's `credentials` (omitted when there are none).
 
-Returns `thread_id`, `project_id`, `thread_revision`, `project_revision`,
-`data_generation`, `nodes`, and `workers`. `has_own_work` is true when the conversation has already created any work records, including promoted records. A standalone thread has an empty project ID and zero
-project revision. The snapshot includes the thread's own private records and
-its current project's shared records. Workers are limited to this thread and
-come from durable lifecycle records. The response ETag identifies this snapshot
-and is the precondition for promotion and manual extraction.
+`POST /api/threads/:id/graph/extract` starts a local replay turn
+(`graph_replay_mode: "local"`). It adds supported, paired tool results from
+completed source turns in order, cites the original event, and skips receipts
+already applied to this task. It requires no model, network lookup or filesystem
+access to the cited files. `clear=1` explicitly deletes the task graph and its
+prior receipts before replay, after admission. The desktop sends the
+confirmed `owner_id` with `clear=1`. A different owner returns `409`
+`graph_conflict`. A busy conversation returns `409`
+`busy`, even if it is waiting for a human answer. A planning conversation
+returns `400` `graph_invalid` because its graph is read-only. A refusal preserves the
+graph. The clear commits a newer empty revision once for that replay turn.
+Committed batches are visible as the replay proceeds. The reply is `202` with
+the new `turn`. Work records switched off is
+`409` `graph_disabled`. An unknown conversation is `404`.
 
-Both work snapshot endpoints set `incomplete_basis` on a reported artifact
-whose visible prerequisite chain lacks an active task or a reported fact.
-New writes of reported artifacts require both prerequisites.
+`POST /api/threads/:id/graph/enrich` starts an additive semantic turn
+(`graph_replay_mode: "semantic"`) under the same admission rules. It uses the
+conversation's selected model and sends up to four saved answer excerpts
+directly to generation in their original turn order. Generation returns
+source-specific proposals in a JSON object. Invalid, truncated, or timed-out
+responses can split a batch. The host validates the response's source
+identifiers before writing proposals from that request. A proposal refused
+by graph validation can retry once for its excerpt. Proposals cite original
+answer events, create leads and open to-dos, and use the same revision
+delivery. A failed excerpt can leave an error turn with other revisions
+already committed. Trace counts generation requests, including retries.
+Repeating the request reads only completed answer excerpts that still lack
+a semantic graph write receipt.
+The route returns `202` with the new `turn`. Its Trace can include
+`graph_enrichment_retry` events whose `text` is a JSON object with `action`,
+`reason`, `source_seqs` and `max_output_tokens`.
+The desktop keeps these retry diagnostics in Trace.
 
-Paired phones use the encrypted `thread_work` RPC with `thread_id`.
-The reply includes `work_snapshot` and `data_generation`. Only the
-conversation's private records and its current project's shared records
-are eligible. A compatible PC with work records enabled advertises
-`work_records_available` in `meta`. The RPC returns `work_disabled` when
-disabled and `work_too_large` when the full graph exceeds the frame budget.
+`POST /api/threads/:id/graph/merge` takes `{"project_id":"pj_…"}` and
+atomically merges the task's committed graph into that project. It returns
+`200` with `{owner_id, revision, changed}` for the project graph. `changed` is
+false for an empty task graph or a retry of the same task revision. A stale
+destination returns `409` `graph_conflict`. Work records switched off returns
+`409` `graph_disabled`. Merge leaves the task graph intact.
 
-### `GET /api/threads/:id/work/events`
+The shared error map returns `400` with `code: "graph_invalid"` for a
+refused graph request and `409` with `code: "graph_conflict"` for a stale
+version or a replayed tool call with a different body. A refusal inside a turn
+reaches the model as a tool result it can repair, not as a turn failure.
 
-Sends a named `nuwa_updated` frame for the current thread, project, revision pair
-and data generation on connect and when that identity changes. Refetch the snapshot
-on notification. Clients may receive the same named frames over
-`GET /api/threads/:id/events?work=1`. Work frames use no SSE id and do not affect
-the conversation replay cursor.
+### `GET /api/graph/kinds`
 
-### `POST /api/threads/:id/work/promote`
+The catalog of subject kinds (`frontend/src/graph/kinds.json`) as
+`application/json`: each kind's `id`, localized `name`, `description`, `attrs`,
+identity `keys` and `display` attributes. It is the one file the panel, the
+phone and the `update_graph` tool definition share.
 
-Body `{"ids":["nw_…"]}`, with the current work snapshot's ETag in `If-Match`.
-Moves the requested private records and their private prerequisites to the
-current project in one transaction. Returns `200` with the committed `thread_id`, `project_id`, revision pair, `data_generation`, promoted `nodes` and a new ETag. A changed snapshot or membership returns `409`. Invalid
-input or a standalone destination returns `400`.
+### `graph_updated` frame
 
-### `POST /api/threads/:id/work/distill`
-
-Extracts private work records from the saved history of a conversation that
-has no records of its own. Send its work snapshot ETag in `If-Match`. The
-request returns `200` with `{"created":n}`; zero means there was nothing to
-keep. Concurrent extraction, changed ownership or history, and records created
-during the request return `409 work_conflict`. The global Work records switch
-rejects extraction with `409 work_disabled`. The model can cite only offered
-source events, and records are published in one storage transaction.
+`GET /api/threads/:id/events?graph=1` also delivers named `graph_updated` frames
+with `{"thread_id":"th_…","owner_id":"th_…","revision":7}` for the task graph.
+One follows the replay before `ready`, and another follows a revision change
+(sampled roughly every 200 ms, so intermediate revisions may be skipped). The frame has no SSE `id:` and
+never enters the replay cursor. It carries no rows: refetch
+`GET /api/threads/:id/graph?preview=1`. The same-revision frame with `preview:true`
+requests a fresh desktop picture when a temporary frame appears or clears.
+Ordinary graph reads and paired RPC return committed data. Without `graph=1`
+the stream sends no such frame.
 
 ### `DELETE /api/projects/:id` → `204`
 
-Deletes the project, **its conversations, memory and knowledge files**. A
+Deletes the project, **its conversations, its memory and its graph**. A
 `workdir` the user supplied is never touched; a directory zwai created for the
 project is removed with it.
 
@@ -1876,8 +2010,7 @@ Body `{"ids": ["pj_a", "pj_b"]}`. Pins that order in the sidebar. Unknown ids ar
 Start one background review of retained project history. The JSON request
 contains `scope: "latest_turn" | "thread" | "project"`. Supply `thread_id`
 for the first two scopes. The conversation must currently belong to the
-project. Supply `enable_knowledge: true` to explicitly initialize Knowledge
-if needed. For `thread` or `project`, supply `full_text: true` to review the
+project. For `thread` or `project`, supply `full_text: true` to review the
 full text of eligible records in bounded segments. Omit it to use excerpts.
 Both panels use the same project endpoint. For an existing batch
 job, send only `{"pause_review_id":"…"}` to request a pause or
@@ -1887,44 +2020,18 @@ the reviewer is stopping. An unknown
 review ID returns `404`. Starting a different review while a previous batch
 job still has pending records returns `409 distillation_pending`.
 
-Use `wiki_graph: true` on POST to start a graph build with `thread` or
-`project` scope, or to pause or resume that graph build with its review ID.
-With the global Knowledge setting enabled, the build initializes the project
-wiki if needed and uses an independent checkpoint. New builds default to
-local scanning followed by document publication, with zero model requests.
-Supply `wiki_review: true` to include model review. Only a new graph build
-accepts this option. Pause and resume preserve the original choice.
-Use `GET /api/projects/:id/distill?wiki_graph=true` for status. New receipts
-include the selected `wiki_review` boolean. Older receipts with the field
-absent retain their original review behavior. `wiki_phase` is `scan`,
-`graph` (model review), or `documents`.
-`wiki_scan_processed` counts frozen records accounted for locally, including
-`wiki_scan_skipped` for unavailable or ineligible records and `wiki_scan_deferred`
-for records above the 8 MiB local parsing limit. A reviewed build can still
-read the latter in segments. `wiki_scan_complete` follows local publication.
-For local builds, `progress` counts the scan and includes both types of skips.
-For builds with model review, it counts semantic review, including previously
-accepted immutable records and skips. `wiki_documents` and `wiki_documented`
-track pages and written documents, including batches during semantic review.
-A generated page exposes `wiki.kind`, `wiki.category` and
-`wiki.document_pending`. Its optional `wiki_observations` array holds
-`{source, quote}` excerpts confirmed against still-available source records.
-Each retained excerpt has the original conversation, event or message
-sequence, and turn when available.
-
 An admitted request returns `202` with `review_id`, `state: "running"`,
 `scope` and, while the original anchor is available, `thread_id` and
 `turn_id`. A duplicate request returns the current run. A scope with no
 evidence returns `200` with `state: "no_work"`. Invalid scope arguments,
-foreign conversations and all destinations disabled return `400`, `404`
+foreign conversations and Memory switched off return `400`, `404`
 and `409 distillation_disabled`, respectively.
 
 GET returns the latest durable receipt, or `state: "idle"`. It reports
 `pausing` while an acknowledged pause is still waiting on the reviewer.
 Settled states are `paused`, `completed`, `partial`, `failed` and
 `interrupted`. Optional fields
-include `changes` for committed notes and Skills, `knowledge` for committed
-pages or schema revisions, `error`, `history_omitted` and `uncertain` for
+include `changes` for committed notes and Skills, `error`, `history_omitted` and `uncertain` for
 possible unconfirmed writes following interruption, plus `full_text: true`
 for a job started in full-text mode. For `thread` and
 `project`, `progress` has `total`, `processed`, `remaining`, `skipped` and
@@ -1938,73 +2045,6 @@ full-text record stays in `remaining` and exposes `progress.segment_bytes` and
 `progress.segment_total_bytes` until its final segment commits.
 A job reaches `completed` when its remaining count reaches zero. Partial
 success retains its committed items. Both panels poll this endpoint.
-
-### `GET /api/projects/:id/knowledge` · `POST /api/projects/:id/knowledge`
-
-Both return a status object with `enabled`, `page_count` and
-`pending_count`. The page count includes stored pages flagged for review.
-An enabled project also returns `schema` and its content
-`revision`. POST needs no body. It publishes a neutral starting schema
-only when absent. GET for an existing project with no schema returns
-`{"enabled":false,"page_count":0,"pending_count":0}`. An unknown project
-returns `404`.
-
-### `GET /api/projects/:id/knowledge/tree?view=type`
-
-Use `type` for the type tree (the default), `pending` for lint items, or a
-view ID defined in the project schema. The response contains `view`,
-`nodes` and, when present, `issues`. A node has `id`, `label`, `kind`
-(`type`, `relation`, `page`), and optional `type`, `aliases`, `children`
-and `cycle`. A bounded graph view can set `truncated`. Lint can report
-`broken_link`, `stale`, `missing_relation`, `invalid_page` and
-`wiki_non_subject`. The last code flags a generated workflow or editorial
-label. Those pages are available by ID and appear in the pending view. An unknown
-view is `400`; a disabled knowledge base is `404` with `knowledge_disabled`.
-
-### `GET /api/projects/:id/knowledge/graph`
-
-Return the project's read-only relationship graph. `nodes` contains one
-entry per browsable page, including unlinked pages, with its stable `id`, display
-`title`, `type` and optional `aliases`. Each `edges` entry connects one pair
-of pages. The `source` and `target` fields give the endpoint IDs in lexical
-order. The optional `relations` and `wikilink` flag combine the evidence
-from both pages. Missing targets and pages flagged as `wiki_non_subject`
-remain in the pending view. A disabled
-knowledge base returns `404 knowledge_disabled`.
-
-### `GET /api/projects/:id/knowledge/pages/:page`
-
-The page ID uses lowercase ASCII letters, digits and single hyphens between
-components, up to 100 bytes. Windows device names, colon and path separators
-are refused. The response includes page metadata, `body` (Markdown),
-`revision`, `outgoing`, `incoming`, `mentions`, `unresolved` and
-`sources`. Relationship entries carry `relation`, `label`, `target`,
-`resolved` and a `page` reference when resolved. Historical sources carry
-`kind`, `thread_id`, `seq`, their original `timestamp` and
-`classification`, current `available` and, when available, `turn_id`.
-An external URI has classification `external`. `updated_thread` and
-`updated_turn` together link to the original update when it is still
-available in the project. Missing pages return `404` with
-`knowledge_page_not_found`. The HTTP surface reads pages and schema. The
-project's `record_knowledge` agent tool handles writes. An un-stamped locator
-inserted by direct file editing resolves against current history. Tool-created
-citations carry the original record identity across project backup and restore.
-An editable steer message includes its caption's content fingerprint in that
-identity, so changing its text makes a citation of the former text unavailable.
-
-The agent reads with `read_knowledge` actions `schema`, `search`, `page`
-and `lint`. `record_knowledge` accepts `write_page`, `delete_page` or
-`append_schema`. A page write supplies its ID, type, title, Markdown body
-and optional fields, aliases, links, as-of date and sources. Existing page or
-schema mutations require the revision returned by a read. Source arguments
-are either `{uri}` or `{kind, thread_id, seq}`; a full page update preserves
-source references when it omits `sources` and clears them with an empty array.
-
-### `POST /api/projects/:id/knowledge/reveal`
-
-On a desktop with the reveal capability, open the enabled knowledge folder
-in the file manager and return `{"revealed":"<directory>"}`. The route
-takes no body. Without the desktop capability it returns `501`.
 
 ### `GET /api/projects/:id/memory`
 
@@ -2321,8 +2361,7 @@ A normal model PATCH does not grant this recovery authority.
 Requires an idle conversation without a parked Registry (`409 busy` otherwise).
 Only missing provider bindings are replaced; healthy bindings and historical
 turn selections remain unchanged. All source-turn overlays commit atomically
-under their conversation/project ownership. Frozen Nuwa executor selection and
-actual Restore/Resume apply the same explicit overlay. Completed results keep
+under their conversation/project ownership. Actual Restore/Resume apply the same explicit overlay. Completed results keep
 the model that produced them. No task or tool starts on save: the user then
 Continues or Retries. Invalid choices/no missing retained binding return `400`,
 a missing conversation `404`, and storage failures retain all prior bindings.
@@ -2474,9 +2513,10 @@ Responds like `GET`.
 The same fold also runs **during a turn**, before a manager model call, when
 billed or estimated prompt tokens exceed the compact trigger. A confirmed
 context window triggers at `goal_auto_compact_percent` of that window (default
-80), and at least `max(compact_output_reserve, max_completion_tokens)` (defaults 8192 and 16384) under the
-ceiling. The completion cap counts: the request sends it as
-`max_tokens`, and the endpoint rejects `input + max_tokens` over the window.
+80), with `max(compact_output_reserve, max_completion_tokens)` (defaults 8192
+and 64000) reserved when the window exceeds that amount. The completion cap
+counts toward the window. Chat Completions sends it as `max_tokens` and
+Responses sends it as `max_output_tokens`.
 An unknown window (`0`) uses `swarm.auto_compact_tokens` (default
 80000). A context-length rejection lowers that model's stored window to the
 stated maximum, or to the rejected prompt size when the error has no number,
@@ -2564,7 +2604,9 @@ run at once.
 The text is trimmed. Blank text is `400 selection_translation_invalid`. More
 than 8000 Unicode characters is `400 selection_translation_too_long`. A body
 over 96 KiB is `413 selection_translation_too_long`. A missing conversation is
-`404`. A signed-out FOFA install is `403 login_required`. A third concurrent
+`404`. A signed-out FOFA install is `403 login_required`. A disabled feature returns
+`403 selection_translation_disabled` before requesting a model. `model_policy.selection_translation`
+reports the saved preference in PC metadata and phone model-policy replies. A third concurrent
 call is `429 selection_translation_busy`. An empty or tool-shaped model answer
 is `502 selection_translation_unavailable`. A timeout is `504
 selection_translation_timeout`. Those errors use a fixed message and do not
@@ -3090,6 +3132,10 @@ Generation interruption `reason` is `engine_restart`, `process_exit`,
 or `unknown`. `detail` contains the recorded cause when available. A process
 exit alone does not prove its trigger. A gateway safety refusal has empty
 `detail`, with the original HTTP failure available in Trace model calls.
+An incomplete Responses result uses `output_limit` when the upstream reason
+is `max_output_tokens`. Other incomplete results use `model_error`. The model
+call in Trace retains the recognized reason and the Gateway request ID when
+available on the stream.
 `recovery` is `pending` (recovery is arranged), `recovered` (execution resumed)
 or `none` (no recovery is arranged). Lifecycle events retain the output's
 original turn for Trace even if its worker outlives that manager check.
@@ -3122,7 +3168,7 @@ shortening only the bounded detail text.
 | `ask_recovered` | the existing unanswered human wait is restored, not executed again; original `tool_call_id`, `text` is original `{"questions":[...]}`. A confirmed answer wins over duplicate recovery or unknown-result replay; private checkpoint history is excluded |
 | `tool_delta` | live tool output while a call still runs, paired by `tool_call_id`. For `exec`, `text` is the current `{stdout,stderr}` JSON snapshot. For MCP calls, it is the latest bounded plain-text progress reported by the server. `seq` is 0 and the event is not stored. The model still receives one `tool_result` when the call finishes |
 | `tool_call_delta` | the model is still writing a tool call. `text` is `name(N)` where `N` is the argument size in runes so far, paired by `tool_call_id`. `seq` is 0, not stored. The call has not run; `tool_call` arrives when the stream ends and replaces this row |
-| `spawned` | a sub-agent started; `text` is its system prompt, `role` is its role, `agent_id` is its id. A slash-shaped role is stored as the job word (`-2`, `-3` when that word is taken), not the path. Older rows stored the role in `text` too. A later `spawn_agent` for that role reuses the same id: steering while running, a second `spawned` after it finished. A Nuwa verify or fix that exceeds this turn's one-each allowance for that shared record returns `{error}` and does not emit `spawned` |
+| `spawned` | a sub-agent started; `text` is its system prompt, `role` is its role, `agent_id` is its id. A slash-shaped role is stored as the job word (`-2`, `-3` when that word is taken), not the path. Older rows stored the role in `text` too. A later `spawn_agent` for that role reuses the same id: steering while running, a second `spawned` after it finished. |
 | `finished` | a sub-agent finished; `err` set when it failed |
 | `turn` | an agent started a model turn (`turn N`) |
 | `steer` | human guidance was accepted. `images` as on `user_message` when the steer carried a paste. The `/goal` session wrap-up cue is **not** this event — it is delivered to the in-flight manager only. Retracting unread steering does not delete this row |
@@ -3232,6 +3278,10 @@ turn. The terminal JSON's `timeout_ms` is the requested hard
 command deadline. Zero uses the owner's lifetime. A watchdog termination
 reports `status: stalled`. An interrupted run with unknown effects requires
 workspace or external receipt verification.
+
+A Gateway error with code `mcp_tool_unavailable`,
+`mcp_tool_limit_exceeded` or `mcp_tool_result_too_large` stays on its original
+model call and ends the manager run without a `model_retry` receipt.
 
 The `model_unavailable` retry category excludes a confirmed immediate gateway
 route refusal: HTTP 503 `provider_unavailable` with exact message
@@ -3362,17 +3412,23 @@ retain their prior recovery meaning. A restored candidate already at any limit
 is deferred before another model request.
 
 Candidate `model_backoff` records have `agent_id:"schedule-answer-policy"` and
-text JSON `{scope:"schedule_answer",attempt,wait_ms,code,candidate_id,detail?}`.
+text JSON `{scope:"schedule_answer",attempt,wait_ms,code,candidate_id,detail?,last_failure?}`.
 Normal retries use `classification_unavailable` or `classification_invalid`;
 the durable cap uses `classification_deferred` with `wait_ms:0`. Invalid retry
 `detail` is limited to `missing_message`, `json`, `trailing`, `claim_list`,
 `claim_meaning`, `claim_shape`, `unspecified_scope_quote`, `scope_quote`,
 `schedule_id`, `quote_not_in_candidate`, `next_run_at` or `decision_response`. The deferred receipt
 instead identifies the exhausted limit with `detail:"unavailable"`, `"invalid"`
-or `"attempts"`. No raw Cause/error string, model response, quote, scope quote
-or candidate prose enters `detail`. Markdown fences, extra fields and approximate
-quotes remain invalid. Desktop and phone localize these reasons in retry details;
-older events without `detail` keep the generic invalid-response message.
+or `"attempts"`. The same receipt carries the final attempt's
+`last_failure: {code, detail?}`. Its code is `classification_unavailable`
+or `classification_invalid`, and the latter uses the same closed detail
+values as an invalid retry. The field may be absent on older receipts or when
+recovery has no durable evidence of the final attempt. Diagnostics carry
+neither raw errors nor model response text, quotes, or candidate prose. Markdown fences, extra fields and approximate
+quotes remain invalid. Desktop and phone identify invalid responses and failed requests in the
+deferral notice and show the limit and any specific response error in Retry
+details. Legacy deferrals with neither a failure code nor a single-kind cap
+use a neutral deferral notice.
 Deferral still means the retained answer is unpublished, with no promise to
 retry it. Chat distinguishes candidate recovery from service cooldowns.
 HTTP 200 with invalid classifier JSON remains diagnosable
@@ -3515,17 +3571,14 @@ the context used.
 ### Memory reviews
 
 With memory and auto-review enabled, a successful turn receives a full review
-regardless of manager writes. When Knowledge is already enabled for that
-project, the same automatic proposal can include wiki updates. A failed project turn can retain explicit human
+regardless of manager writes. A failed project turn can retain explicit human
 requirements as notes only, excluding task-tool output, assistant/derived text,
 skill edits and skill folding. Cancellation starts no automatic review.
 After a transient Gateway discovery outage, review can wait for one fresh
 authorization check. If access remains unavailable, the original turn records
 a review error with zero proposals and no reviewer model request.
 `memory_review` is stored under the original turn id, with model calls attributed
-to `memory-reviewer`. A receipt with wiki writes includes `project_id` and a
-`knowledge` array of committed actions. A page action includes `id`, `title`
-and `revision`; a schema append includes its new `revision`.
+to `memory-reviewer`.
 `text` is JSON:
 
 ```json
@@ -3663,17 +3716,17 @@ the event — a title is metadata, not a chat row — but the Trace tab's Full l
 lists it.
 A later turn does not name the conversation again. A title the user typed
 (`POST /api/threads` or rename) is never overwritten. `swarm.auto_title: false`
-leaves the placeholder. Empty `title_provider` / `title_model` follow the
-conversation's model; pin another name in Settings → Models when an endpoint
-lists more than one.
+leaves the placeholder. Gateway conversations use the title model on the
+source of the opening turn. Personal LOCAL conversations use the LOCAL default
+conversation model for naming.
 
 Compact uses the same pin: empty `compact_provider` / `compact_model` follow
 the conversation; Settings → Models has a Compact summary picker.
 
 ### Next-step suggestion
 
-After a visible reply, when the conversation is idle, the engine may ask that
-conversation's model for one next message (`swarm.composer_predictions`, on by
+After a visible reply, when the conversation is idle, the engine may ask the
+configured suggestion model for one next message (`swarm.composer_predictions`, off by
 default). The result is a `composer_prediction` event on the same turn
 (`agent_id: "composer-prediction"`). The PC composer shows `text` as the empty
 input's placeholder. Tab inserts it; Enter sends it. The event is Trace
@@ -4113,6 +4166,13 @@ cancellation retain their separate behavior.
                 "cached_tokens": 20, "reasoning_tokens": 0}]}
 ```
 
+When the turn had the work graph on (`turn.graph_tools`), the response adds
+`graph_unrecorded`, the number of tool results since its last accepted graph
+write. The count is diagnostic. On-demand local replay only uses supported
+receipts from completed turns, so not every counted result can produce a
+record. `update_graph` and `read_graph` calls appear in the tool timeline.
+The CLI omits this count.
+
 Model calls record sizes, billed tokens and durations, not prompts: enough to
 explain why a turn was slow, expensive or failed, without turning the database
 into a transcript archive. Token fields are `0` when the endpoint did not say.
@@ -4123,7 +4183,7 @@ the request. It is a positive worker generation, separate from the model-output
 failure and resumption of the same worker. Manager and auxiliary calls omit it.
 Legacy or otherwise unknown `0` values are also omitted and are not backfilled
 from timestamps, event order or the worker's latest roster entry. This metadata
-is recorded in ordinary mode as well as Nuwa; it does not establish completion
+is recorded for every worker; it does not establish completion
 or collection without the matching lifecycle and tool receipts.
 
 ## Static assets
@@ -4288,10 +4348,35 @@ conversation event log/SSE. Its `text` is JSON with `provider_id`, `model`,
 `status`, optional `action`, and `details` containing the actual cloud output item
 (search queries/results or interpreter code/container/output when returned). Event `turn_id` and `agent_id` identify the actual
 model caller. These are cloud receipts, never local tool-dispatch instructions.
+For a negotiated `aigateway.tool` v2 stream, `builtin_tool` also carries
+Gateway-approved descriptions, stages and resolved activity messages. The
+client displays projected arguments only when the argument event includes
+`default_display: true`. The invocation row uses the request and call IDs
+through terminal status and history reload.
 Quiet scheduled checks keep these receipts in Trace Full log while hiding cloud
 activity notices from Chat. No local `tool_call` or `tool_result` is fabricated for cloud work. Receipts are
 recorded when the model request ends, including partial/failed requests; only
 provider-reported completion produces a completed status.
+
+On a Gateway Responses conversation with negotiated `tool_events_version: "2"`,
+the desktop manager requests live tool lifecycle events. These `builtin_tool`
+receipts are durable as each event arrives. The JSON has `type: "aigateway.tool"`,
+`request_id`, `id` (call ID), `tool_name` and `status`. The transcript updates
+one row per request and call. It stores the Gateway's public projection and
+the arguments explicitly marked for display. An argument update without a progress
+stage keeps the Started label, even when it arrives before the row first renders.
+On a failed lifecycle frame, a valid public `error_code` and bounded `message`
+are retained as `error_code` and `error_message` in the durable receipt. The
+failure detail appears on that invocation alongside its approved activity text
+or arguments, on the live stream and after reopening. The enclosing Responses
+terminal independently determines the turn outcome.
+
+Gateway delegation receipts carry optional `agent: true` and `parent_call_id`.
+For public delegated reasoning and output, each durable `builtin_tool` receipt
+contains `schema` (`agent_reasoning.v2` or `agent_output.v2`), `event_index`
+and `text` (the current fragment). Consumers group by `request_id` and `id`
+and use `parent_call_id` to attach observed tools to the correct invocation.
+The fields are optional for old receipts and ordinary cloud tools.
 
 ## Mobile Gateway account wire (`F-211`, `C-006`)
 
@@ -4378,6 +4463,8 @@ browser streams reject redirects too. Personal provider compatibility is unchang
 `GET /api/task-panels/catalog` returns `{plugins}`. `GET/PUT /api/task-panels/settings` reads and merges task-panel settings independently of other settings. Invalid settings and unknown or null top-level fields return 400. The `easm` object contains `server_id`, `tools`, `max_domains`, `max_components`, `max_clouds` and `max_services`. Both cloud limits default to 5. `max_clouds` allows 1–5 hosting provider rows. GET returns the effective value, and PUT rejects values outside that range. `max_services` allows 1–10 services per provider. Omitting either limit in a PUT preserves its current value.
 
 A catalog definition may set `renderer:"native"` with an empty `entry`; such panels are drawn by a bundled app component and have no plugin document. `GET /api/threads/:id/panels` returns `{panels,cursor}`; `GET /api/threads/:id/panels/:panel` returns one visible owned instance, or404. Both reads admit instances with a running source or a committed observation. `DELETE /api/threads/:id/panels/:panel` persistently closes that instance, emits a deletion, and interrupts its running source. A successful close or retry returns 204; a missing or foreign instance returns 404. `GET /api/threads/:id/panels/events` emits an atomic `ready` snapshot and committed `panel_update` snapshot/patch/deleted records on its own cursor. Reconnect does not execute work. There are no renderer-facing data-write or source-start endpoints. Agent tool and iframe contracts are documented in [Task panels](TASK_PANELS.md).
+
+The work graph's `graph_updated` frame, requested with `graph=1`, is described under [Projects](#get-apithreadsidgraph--get-apiprojectsidgraph).
 
 Browser task panels negotiate `panels=1` on the existing conversation events URL. Named `panel_ready`, `panel_update`, `panel_error` frames have no SSE id and carry only their own body cursor. They never enter transcript replay or consume another persistent browser connection. Legacy subscriptions without the query retain their original frames.
 

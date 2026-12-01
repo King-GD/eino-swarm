@@ -32,6 +32,8 @@ export type BlockKind =
   | "error"
   | "turn_end"
 
+import { appendGatewayAgentText, gatewayToolCallID, gatewayToolFailure, gatewayToolStage, type GatewayAgentText } from "./gateway-tool-events"
+
 export type CompactBlock = {
   id: string
   kind: BlockKind
@@ -42,7 +44,14 @@ export type CompactBlock = {
   cancelled?: boolean
   toolName?: string
   toolProgress?: string
+  gatewayActivity?: boolean
+  gatewayAgent?: GatewayAgentText
+  errorCode?: string
+  errorMessage?: string
+  activityOrder?: number
   callId?: string
+  parentCallId?: string
+  childTools?: CompactBlock[]
   args?: string
   hasImages?: boolean
   imageIDs?: string[]
@@ -169,6 +178,39 @@ function applyEventForAgent(blocks: CompactBlock[], ev: RemoteEvent): CompactBlo
       ? settleIterationLimits(blocks, ev.turn_id, ev.kind === "max_iterations_continued") : blocks
   const next = ev.kind === "spawned" ? recoverLegacyGeneration(settled, ev).slice() : settled.slice()
   switch (ev.kind) {
+    case "builtin_tool": {
+      let event
+      try { event = JSON.parse(ev.text) } catch { return blocks }
+      if (event?.type !== "aigateway.tool" || typeof event.tool_name !== "string") return blocks
+      const callId = gatewayToolCallID(event.request_id, event.id)
+      if (!callId) return blocks
+      const index = next.findIndex((block) => block.gatewayActivity && block.turnId === ev.turn_id && block.callId === callId)
+      const existing = next[index]
+      const parentCallId = gatewayToolCallID(event.request_id, event.parent_call_id)
+      if (existing && (existing.parentCallId !== parentCallId || existing.toolName !== event.tool_name)) return blocks
+      const gatewayAgent = existing?.gatewayAgent ?? (event.agent === true ? {} : undefined)
+      let row: CompactBlock = {
+        id: existing?.id ?? blockId(ev), kind: "tool", gatewayActivity: true, gatewayAgent, callId, parentCallId, turnId: ev.turn_id,
+        activityOrder: existing?.activityOrder ?? ev.seq,
+        toolName: event.tool_name, text: gatewayToolStage(event.stage) ||
+          (typeof event.message === "string" && event.message) ||
+          (typeof event.arguments !== "string" && typeof event.description === "string" ? event.description : ""),
+        args: typeof event.arguments === "string" ? event.arguments : undefined,
+        pending: event.status === "started" || event.status === "running", failed: event.status === "failed", cancelled: event.status === "cancelled",
+        ...gatewayToolFailure(event.status, event.error_code, event.error_message),
+      }
+      if (event.schema === "agent_reasoning.v2" || event.schema === "agent_output.v2") {
+        // A paginated reply can start after the lifecycle event. A typed
+        // receipt carries enough identity to reconstruct that invocation.
+        if (existing ? !existing.pending : event.agent !== true) return blocks
+        const update = appendGatewayAgentText(gatewayAgent, event.schema, event.text, event.event_index, ev.seq)
+        if (!update) return blocks
+        row = { ...(existing ?? row), gatewayAgent: update }
+      }
+      if (index < 0) next.push(row)
+      else next[index] = row
+      return next
+    }
     case "ask_recovered": {
       const card = parseAskRecovery(ev)
       if (!card) return next
@@ -588,6 +630,8 @@ function modelRetryNotice(text: string): string {
         return "Checking the schedule before reporting it as arranged."
       case "workers_uncollected":
         return "Collecting delegated work before completing this turn."
+      case "graph_unrecorded":
+        return "Recording this turn's results on the working graph."
       case "context_overflow":
         return "The prompt exceeds the model window. Compressing and trying once."
       case "invalid_tool_json":
@@ -688,6 +732,7 @@ export type PhoneTicker = {
 /** Bookkeeping the phone never paints. Skipping it keeps a thought and the
  *  next real tool in one fold. */
 export function isPhoneOmitted(block: CompactBlock): boolean {
+  if (block.gatewayActivity) return false
   if (block.kind === "spawn" || (block.kind === "finish" && !block.failed && !block.cancelled)) return true
   if (block.kind !== "tool") return false
   const name = block.toolName ?? ""
@@ -697,6 +742,7 @@ export function isPhoneOmitted(block: CompactBlock): boolean {
 
 function isAlwaysVisible(block: CompactBlock): boolean {
   return (
+    block.gatewayActivity === true ||
     block.kind === "user" ||
     block.kind === "steer" ||
     block.kind === "answer" ||
@@ -718,7 +764,7 @@ export function foldPhoneItems(blocks: CompactBlock[]): PhoneItem[] {
     items.push({ type: "work", blocks: group })
     group = []
   }
-  for (const block of blocks) {
+  for (const block of groupGatewayAgents(blocks)) {
     if (isPhoneOmitted(block)) continue
     if (isAlwaysVisible(block)) {
       flush()
@@ -734,6 +780,53 @@ export function foldPhoneItems(blocks: CompactBlock[]): PhoneItem[] {
   }
   flush()
   return items
+}
+
+function groupGatewayAgents(blocks: CompactBlock[]): CompactBlock[] {
+  if (!blocks.some((block) => block.gatewayAgent)) return blocks
+  const callById = new Map<string, CompactBlock>()
+  const children = new Map<CompactBlock, CompactBlock[]>()
+  const root: CompactBlock[] = []
+  const invocation = (block: CompactBlock, id: string) => JSON.stringify([block.turnId, id])
+  for (const block of blocks) {
+    if (block.gatewayActivity && block.callId) callById.set(invocation(block, block.callId), block)
+  }
+  for (const block of blocks) {
+    if (block.gatewayActivity && !block.gatewayAgent && block.parentCallId) {
+      // A replay page can contain a fetch before the only retained receipt
+      // for its parent search. Resolve ancestry from the whole page.
+      const seen = new Set([block])
+      let delegate = callById.get(invocation(block, block.parentCallId))
+      while (delegate && !delegate.gatewayAgent && delegate.parentCallId && !seen.has(delegate)) {
+        seen.add(delegate)
+        delegate = callById.get(invocation(block, delegate.parentCallId))
+      }
+      if (delegate?.gatewayAgent) {
+        const tools = children.get(delegate) ?? []
+        tools.push(block)
+        children.set(delegate, tools)
+        continue
+      }
+    }
+    root.push(block)
+  }
+  return root.map((block) => children.has(block) ? { ...block, childTools: children.get(block) } : block)
+}
+
+export function gatewayAgentRows(block: CompactBlock): CompactBlock[] {
+  const parts: CompactBlock[] = (block.gatewayAgent?.parts ?? []).map(({ kind, text, order }) => ({
+    id: `${block.id}:${kind}:${order}`, kind, text, activityOrder: order,
+  }))
+  const sorted = parts.concat(block.childTools ?? []).sort((a, b) => (a.activityOrder ?? 0) - (b.activityOrder ?? 0))
+  const rows: CompactBlock[] = []
+  for (const row of sorted) {
+    const prior = rows.at(-1)
+    if (row.kind !== "tool" && prior?.kind === row.kind) prior.text += row.text
+    else rows.push(row)
+  }
+  const last = rows.at(-1)
+  if (last?.kind === "answer" && block.pending) last.streaming = true
+  return rows
 }
 
 const PHONE_TAIL_BLOCKER = new Set(["question", "error"])

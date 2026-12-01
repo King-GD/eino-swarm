@@ -22,6 +22,8 @@ type liveToolOffer struct {
 	known    []*schema.ToolInfo
 	deferred []*schema.ToolInfo
 	allow    func(string) bool
+	// Omitted tools can still return their normal refusal for a guessed or replayed call.
+	omitFromModel func(string) bool
 }
 
 func (e *Engine) liveToolOffer() *liveToolOffer {
@@ -33,6 +35,9 @@ var _ adk.ChatModelAgentMiddleware = (*liveToolOffer)(nil)
 func (e *Engine) toolOfferAllowed(name string) bool {
 	if e == nil || e.cfg == nil {
 		return true
+	}
+	if name == desktopPeerDelegateName {
+		return e.cfg.DesktopPeersAllowed()
 	}
 	snap := e.cfg.Snapshot()
 	if isTaskPanelTool(name) && !*snap.TaskPanels.WithDefaults().Enabled {
@@ -48,8 +53,11 @@ func (o *liveToolOffer) BeforeModelRewriteState(ctx context.Context, state *adk.
 	if o == nil || state == nil {
 		return ctx, state, nil
 	}
-	state.ToolInfos = selectOfferedTools(state.ToolInfos, &o.known, o.allow)
-	state.DeferredToolInfos = selectOfferedTools(state.DeferredToolInfos, &o.deferred, o.allow)
+	offered := func(name string) bool {
+		return (o.omitFromModel == nil || !o.omitFromModel(name)) && (o.allow == nil || o.allow(name))
+	}
+	state.ToolInfos = selectOfferedTools(state.ToolInfos, &o.known, offered)
+	state.DeferredToolInfos = selectOfferedTools(state.DeferredToolInfos, &o.deferred, offered)
 	return ctx, state, nil
 }
 

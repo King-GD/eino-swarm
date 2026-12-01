@@ -29,11 +29,15 @@ func TestTUIManagerMatchesTheApp(t *testing.T) {
 		"save time or improve quality",
 		"Reassess delegation as the task develops",
 		"A single worker can improve quality",
-		"web_search",
 		"## Environment",
 	} {
 		if !strings.Contains(inst, need) {
 			t.Fatalf("missing %q in instruction:\n%s", need, inst)
+		}
+	}
+	for _, name := range []string{"schedule_wake", "schedule_task", "report_schedule", "cancel_schedule"} {
+		if strings.Contains(inst, name) || containsTool(t, setup.session.ManagerTools, name) {
+			t.Fatalf("the CLI advertised %s without a scheduler", name)
 		}
 	}
 	if !containsTool(t, setup.session.ManagerTools, "web_search") {

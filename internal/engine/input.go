@@ -58,6 +58,14 @@ type UserInput struct {
 	// standing objective. The transcript records goal_continued, not a
 	// human user_message.
 	ContinueGoal bool
+	// ExtractGraph walks the conversation's completed rounds in order and
+	// records each round's response. It does not re-run that work.
+	ExtractGraph    bool
+	graphReplayMode string
+	// ExtractClear drops the working graph before the walk.
+	ExtractClear bool
+	// extractOwner binds a clear to the graph shown when the user confirmed it.
+	extractOwner string
 	// ContinueSchedule is an engine-started turn because a wait fired.
 	// The transcript records schedule_fired, not a human user_message.
 	// The ticker (later) is what sets this; tools still read the flag on
@@ -80,10 +88,12 @@ type UserInput struct {
 	ComposerModel string
 	// ImplementPlan is an engine-started turn that executes an accepted plan.
 	// The transcript records plan_implemented, not a human user_message.
-	ImplementPlan  bool
-	retryWorkers   bool // only the explicit human goal-resume path may reset watchdog recovery
-	queuedFollowup bool // previously queued text never becomes an image command automatically
-	storedImages   []store.ImageRef
+	ImplementPlan   bool
+	retryWorkers    bool // only the explicit human goal-resume path may reset watchdog recovery
+	queuedFollowup  bool // previously queued text never becomes an image command automatically
+	storedImages    []store.ImageRef
+	peerDelegation  *store.PeerRecord
+	peerAttachments []store.Attachment
 }
 
 // DecodeImages turns the wire payload into pixels. It refuses anything that

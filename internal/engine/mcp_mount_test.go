@@ -50,8 +50,13 @@ func TestSmallCatalogMountsRemoteToolsAndRestoreKeepsThoseNames(t *testing.T) {
 					mounted = offered.Function.Name
 				}
 			}
-			if mounted == "" || !strings.Contains(request.Messages[0].Content, mounted) {
-				t.Fatalf("manager prompt did not list the remote tool %q", mounted)
+			if mounted == "" {
+				t.Error("the model request did not offer the direct MCP tool")
+				writeContextFlowReply(w, request.Stream, map[string]any{"content": "Tool unavailable."}, "stop")
+				return
+			}
+			if strings.Contains(request.Messages[0].Content, mounted) {
+				t.Errorf("the manager prompt duplicated the active tool declaration %q", mounted)
 			}
 			writeScheduleCompletionTool(w, request, mounted, `{"key":"record"}`)
 		default:
@@ -310,43 +315,6 @@ func TestFailedCatalogListKeepsTheTurnOnTheProxy(t *testing.T) {
 		return
 	}
 	t.Fatal("missing catalog failure")
-}
-
-func TestNuwaManagerSeesDirectMCPNamesOnlyOnTheWorker(t *testing.T) {
-	server, _ := engineMCPFixture(t)
-	e, _ := newScheduleCompletionHTTPEngine(t, func(w http.ResponseWriter, _ *http.Request, step int, request scheduleCompletionRequest) {
-		for _, offered := range request.Tools {
-			if strings.HasPrefix(offered.Function.Name, "mcp_") {
-				t.Errorf("Nuwa manager received an MCP tool: %s", offered.Function.Name)
-			}
-		}
-		if step == 1 {
-			writeScheduleCompletionTool(w, request, "list_worker_tools", "{}")
-			return
-		}
-		raw, _ := json.Marshal(request.Messages)
-		text := string(raw)
-		if !strings.Contains(text, "inspect_record") || strings.Contains(text, "_list_tools_") || strings.Contains(text, "_call_tool_") {
-			t.Errorf("worker catalog did not list the direct tool: %s", text)
-		}
-		writeContextFlowReply(w, request.Stream, map[string]any{"content": "The worker tools were listed."}, "stop")
-	})
-	e.cfg.MCP.Servers = []config.MCPServer{server}
-	project, err := e.CreateProject("Direct worker tools", "", "", false, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	thread, err := e.CreateThread("Nuwa direct tools", "", project.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	turn, err := e.StartTurn(thread.ID, "List the worker tools.")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if finished := waitForTurn(t, e, turn.ID); finished.Status != store.TurnDone {
-		t.Fatalf("status=%s err=%q", finished.Status, finished.Error)
-	}
 }
 
 func TestMCPMountFileKeepsTheDecisionAndRejectsABadTurnID(t *testing.T) {

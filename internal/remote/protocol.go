@@ -10,6 +10,7 @@ import (
 	"github.com/LubyRuffy/eino-swarm/internal/speech"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"github.com/LubyRuffy/eino-swarm/internal/tools"
+	"github.com/LubyRuffy/eino-swarm/internal/update"
 )
 
 const (
@@ -17,12 +18,16 @@ const (
 	ProtocolV        = 1
 
 	OpMeta                = "meta"
+	OpHostUpdateCheck     = "host_update_check"
+	OpHostUpdateStart     = "host_update_start"
+	OpHostUpdateStatus    = "host_update_status"
 	OpList                = "list"
 	OpMore                = "more"
 	OpOpen                = "open"
 	OpRead                = "read"
 	OpStart               = "start"
 	OpSend                = "send"
+	OpEditInput           = "edit_input"
 	OpDeliver             = "deliver"
 	OpSteer               = "steer"
 	OpStop                = "stop"
@@ -41,9 +46,6 @@ const (
 	OpProjectGet          = "project_get"
 	OpProjectCreate       = "project_create"
 	OpProjectUpdate       = "project_update"
-	OpProjectKnowledge    = "project_knowledge"
-	OpKnowledgePage       = "project_knowledge_page"
-	OpKnowledgeCancel     = "project_knowledge_cancel"
 	OpCatalog             = "catalog"
 	OpRefreshCatalog      = "refresh_catalog"
 	OpGetTimeouts         = "get_timeouts"
@@ -59,7 +61,9 @@ const (
 	OpFileChunk           = "file_chunk"
 	OpInputImageChunk     = "input_image_chunk"
 	OpGeneratedImageChunk = "generated_image_chunk"
-	OpThreadWork          = "thread_work"
+	OpGraph               = "graph"
+	OpGraphCancel         = "graph_cancel"
+	OpGraphMerge          = "graph_merge"
 	OpTaskPanels          = "task_panels"
 	OpTaskPanelRead       = "task_panel_read"
 	OpTaskPanelCancel     = "task_panel_cancel"
@@ -95,15 +99,23 @@ func plaintextBudget() int {
 
 // Request is the slim RPC the phone sends over a sealed pairlink frame.
 type Request struct {
+	OperationID         string `json:"operation_id,omitempty"`
+	Version             string `json:"version,omitempty"`
+	Fresh               bool   `json:"fresh,omitempty"`
+	HostUpdateVerify    bool   `json:"host_update_verify,omitempty"`
+	HostUpdateChallenge string `json:"host_update_challenge,omitempty"`
 	// ProductMode is explicit install-wide debug intent, never phone credentials.
-	ProductMode  string          `json:"product_mode,omitempty"`
-	V            int             `json:"v"`
-	ID           string          `json:"id"`
-	Op           string          `json:"op"`
-	Cursor       string          `json:"cursor,omitempty"`
-	ThreadID     string          `json:"thread_id,omitempty"`
-	ProjectID    string          `json:"project_id,omitempty"`
-	Text         string          `json:"text,omitempty"`
+	ProductMode  string `json:"product_mode,omitempty"`
+	V            int    `json:"v"`
+	ID           string `json:"id"`
+	Op           string `json:"op"`
+	Cursor       string `json:"cursor,omitempty"`
+	ThreadID     string `json:"thread_id,omitempty"`
+	ProjectID    string `json:"project_id,omitempty"`
+	Text         string `json:"text,omitempty"`
+	FromEventSeq int64  `json:"from_event_seq,omitempty"`
+	// Replacement is nil when the phone is opening the editor for a saved input.
+	Replacement  *string         `json:"replacement,omitempty"`
 	DeliveryMode string          `json:"mode,omitempty"`
 	ExpectedTurn string          `json:"expected_turn_id,omitempty"`
 	CallID       string          `json:"call_id,omitempty"`
@@ -111,6 +123,11 @@ type Request struct {
 	// Continue is explicit so a missing decision cannot decline a paused turn.
 	Continue *bool `json:"continue,omitempty"`
 	Since    int64 `json:"since,omitempty"`
+	// GraphOwner is the graph owner the phone cached with since. An unchanged
+	// reply requires both because different scopes can have the same revision.
+	GraphOwner      string `json:"graph_owner,omitempty"`
+	GraphChunks     bool   `json:"graph_chunks,omitempty"`
+	GraphTransferID string `json:"graph_transfer_id,omitempty"`
 	// IncludeDetail opens a conversation in the watch ready reply. Older hosts
 	// ignore it; the phone can still request open separately.
 	IncludeDetail  bool  `json:"include_detail,omitempty"`
@@ -158,12 +175,10 @@ type Request struct {
 	FileScope string `json:"file_scope,omitempty"`
 	FileRoot  string `json:"file_root,omitempty"`
 
-	PanelID             string `json:"panel_id,omitempty"`
-	EASMPanelVersion    string `json:"easm_panel_version,omitempty"`
-	PanelBaseRevision   *int64 `json:"base_revision,omitempty"`
-	PanelTransferID     string `json:"transfer_id,omitempty"`
-	KnowledgePageID     string `json:"knowledge_page_id,omitempty"`
-	KnowledgeTransferID string `json:"knowledge_transfer_id,omitempty"`
+	PanelID           string `json:"panel_id,omitempty"`
+	EASMPanelVersion  string `json:"easm_panel_version,omitempty"`
+	PanelBaseRevision *int64 `json:"base_revision,omitempty"`
+	PanelTransferID   string `json:"transfer_id,omitempty"`
 
 	ProjectPatch    json.RawMessage `json:"project_patch,omitempty"`
 	TimeoutSettings json.RawMessage `json:"timeout_settings,omitempty"`
@@ -173,6 +188,12 @@ type Request struct {
 // Response is what the PC replies. Path and SessionID are pairlink
 // metadata so zwai trace can join the remote hop.
 type Response struct {
+	HostVersion         string             `json:"host_version,omitempty"`
+	HostUpdateSupported bool               `json:"host_update_supported,omitempty"`
+	HostUpdateOffer     *hostUpdateOffer   `json:"host_update_offer,omitempty"`
+	HostUpdate          *update.HostUpdate `json:"host_update,omitempty"`
+	HostUpdateChallenge string             `json:"host_update_challenge,omitempty"`
+
 	Translation     string                  `json:"translation,omitempty"`
 	ModelPolicy     *provider.ModelPolicy   `json:"model_policy,omitempty"`
 	Speech          *speech.SnapshotView    `json:"speech,omitempty"`
@@ -216,7 +237,7 @@ type Response struct {
 	Models                []ModelView                `json:"models,omitempty"`
 	ReasoningLevels       []string                   `json:"reasoning_levels,omitempty"`
 	WebExecutionSupported bool                       `json:"web_execution_supported,omitempty"`
-	WorkRecordsAvailable  bool                       `json:"work_records_available,omitempty"`
+	GraphAvailable        bool                       `json:"graph_available,omitempty"`
 	Put                   *PutView                   `json:"put,omitempty"`
 	Groups                []ThreadGroup              `json:"groups,omitempty"`
 	Followups             *[]FollowupView            `json:"followups,omitempty"`
@@ -226,10 +247,8 @@ type Response struct {
 	FileView              *engine.WorkspaceView      `json:"file_view,omitempty"`
 	FileChunk             *FileChunkView             `json:"file_chunk,omitempty"`
 	TaskPanels            *[]store.TaskPanelManifest `json:"task_panels,omitempty"`
-	WorkSnapshot          *store.WorkSnapshot        `json:"work_snapshot,omitempty"`
 	PanelTransfer         *PanelTransferView         `json:"panel_transfer,omitempty"`
-	Knowledge             *KnowledgeListView         `json:"knowledge,omitempty"`
-	KnowledgeChunk        *KnowledgeChunkView        `json:"knowledge_chunk,omitempty"`
+	Graph                 *GraphReply                `json:"graph,omitempty"`
 
 	Project             *ProjectSettings          `json:"project,omitempty"`
 	ComposerPredictions *bool                     `json:"composer_predictions,omitempty"`

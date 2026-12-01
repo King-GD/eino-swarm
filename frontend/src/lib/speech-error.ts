@@ -14,6 +14,9 @@ export function speechFailureMessage(error: unknown, translate: Translate): stri
     if (error.name === "NotFoundError" || error.name === "OverconstrainedError") return translate("speech.deviceUnavailable")
   }
   if (error instanceof ApiError && error.code && notReady.has(error.code)) return translate("speech.notReady")
+  if (error instanceof ApiError && error.code === "speech_payment_required") return translate("speech.paymentRequired")
+  if (error instanceof ApiError && error.code === "speech_rate_limited") return translate("speech.rateLimited")
+  if (error instanceof ApiError && error.code === "speech_configuration_changed") return translate("speech.configurationChanged")
   if (error instanceof ApiError && error.code?.startsWith("speech_")) return translate("speech.requestFailed")
   if (error instanceof Error && error.message && error.message !== "Voice request could not be completed.") return error.message
   return translate("speech.failed")

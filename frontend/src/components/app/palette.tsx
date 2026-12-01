@@ -19,6 +19,7 @@ import {
 import type { SearchHit, Thread } from "@/lib/types"
 import { relativeDay } from "@/lib/utils"
 import { useT } from "@/lib/use-t"
+import { useApp } from "@/store/app"
 
 /** ⌘K: jump to a conversation, or run the two or three things worth a
  *  keystroke. Search lives here rather than in the sidebar so the sidebar can
@@ -53,6 +54,8 @@ export function Palette({
   onOpenTerminal: () => void
 }) {
   const t = useT()
+  const activeThread = useApp((state) => state.activeId)
+  const activeProvider = useApp((state) => state.threads.find((thread) => thread.id === state.activeId)?.provider_id)
   const [query, setQuery] = useState("")
   const [hits, setHits] = useState<SearchHit[] | null>(null)
   const [hitsFor, setHitsFor] = useState("")
@@ -83,7 +86,7 @@ export function Palette({
     let cancelled = false
     const handle = window.setTimeout(() => {
       void api
-        .search(q)
+        .search(q, undefined, activeThread)
         .then((res) => {
           if (cancelled) return
           setHits(res.hits ?? [])
@@ -101,7 +104,7 @@ export function Palette({
       cancelled = true
       window.clearTimeout(handle)
     }
-  }, [open, query])
+  }, [open, query, activeThread, activeProvider])
 
   const searching = shouldQuerySearch(query)
   const q = query.trim()

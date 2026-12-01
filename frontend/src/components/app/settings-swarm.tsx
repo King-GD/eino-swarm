@@ -75,51 +75,6 @@ export function SwarmTab({
       title={t("settings.swarm.title")}
       description={t("settings.swarm.desc")}
     >
-      <SettingsSection title={t("settings.swarm.conversations")}>
-        <Field
-          query={query}
-          label={t("settings.swarm.autoTitle")}
-          hint={t("settings.swarm.autoTitleHint")}
-        >
-          <Switch
-            checked={settings.swarm.auto_title !== false}
-            onCheckedChange={(auto_title) => update({ auto_title })}
-          />
-        </Field>
-        <Field
-          query={query}
-          label={t("settings.swarm.predictions")}
-          hint={t("settings.swarm.predictionsHint")}
-        >
-          <Switch
-            checked={settings.swarm.composer_predictions !== false}
-            onCheckedChange={(composer_predictions) => update({ composer_predictions })}
-            aria-label={t("settings.swarm.predictions")}
-          />
-        </Field>
-        <Field
-          query={query}
-          label={t("settings.swarm.workLedger")}
-          hint={t("settings.swarm.workLedgerHint")}
-        >
-          <Switch
-            checked={settings.swarm.work_ledger !== false}
-            onCheckedChange={(work_ledger) => update({ work_ledger })}
-            aria-label={t("settings.swarm.workLedger")}
-          />
-        </Field>
-        <Field
-          query={query}
-          label={t("settings.swarm.knowledge")}
-          hint={t("settings.swarm.knowledgeHint")}
-        >
-          <Switch
-            checked={settings.swarm.knowledge !== false}
-            onCheckedChange={(knowledge) => update({ knowledge })}
-            aria-label={t("settings.swarm.knowledge")}
-          />
-        </Field>
-      </SettingsSection>
 
       <SettingsSection title={t("settings.swarm.subagents")}>
         <Field

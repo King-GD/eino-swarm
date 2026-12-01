@@ -22,6 +22,7 @@ type RoleCapability struct {
 	Endpoints                 []string `json:"endpoints"`
 	ResponsesModes            []string `json:"responses_modes,omitempty"`
 	ResponsesDeveloperHistory int      `json:"responses_developer_history,omitempty"`
+	ToolEventsVersion         string   `json:"tool_events_version,omitempty"`
 	Reason                    string   `json:"reason,omitempty"`
 }
 
@@ -156,6 +157,13 @@ func (p *Pool) guardCapability(inner model.BaseChatModel, id, role string) model
 	if roleSource == nil {
 		roleSource = func() *AccountSource { return p.accountForExecution(id) }
 	}
+	if role == "conversation" && guarded.apiMode == config.APIModeResponses {
+		guarded.gatewayToolEvents = func() bool {
+			source := roleSource()
+			return source != nil && source.negotiated && source.capabilities.Allows(role) &&
+				source.capabilities.Capabilities[role].ToolEventsVersion == "2"
+		}
+	}
 	guarded.onResult = p.capabilityResult
 	guarded.policyUse = func() (func(), error) {
 		acquire := policyUse
@@ -284,12 +292,27 @@ func (p *Pool) FeatureAvailable(id, role string) bool {
 	return !strings.HasPrefix(id, config.AccountSourcePrefix) && p.localExecution()
 }
 
+// AllowsPersonalFeatureModel admits an explicitly configured personal model
+// under an editable account's grant for this capability.
+func (p *Pool) AllowsPersonalFeatureModel(id, role string) bool {
+	if id == "" || strings.HasPrefix(id, config.AccountSourcePrefix) {
+		return false
+	}
+	src := p.activeAccount()
+	if src == nil || src.managed || !src.allowsRole(role) ||
+		src.negotiated && (!src.capabilities.Configurable || !src.capabilities.Capabilities[role].Configurable) {
+		return false
+	}
+	row, ok := p.cfg.Provider(id)
+	return ok && row.Listed()
+}
+
 type capabilityRoleKey struct{}
 
 // RoleModelBuilder selects the role's declared public wire adapter. Conversation
 // workers retain ModelBuilder and cannot borrow another role's endpoint grant.
 func (p *Pool) RoleModelBuilder(ctx context.Context, id, name, effort string, rec Recorder, role string) (func(string, string) model.BaseChatModel, error) {
-	if !p.mock && !p.FeatureAvailable(id, role) {
+	if !p.mock && !p.FeatureAvailable(id, role) && (role != "translation" || !p.AllowsPersonalFeatureModel(id, role)) {
 		return nil, ErrModelPolicy
 	}
 	factory, err := p.ModelBuilder(context.WithValue(ctx, capabilityRoleKey{}, role), id, name, effort, rec)

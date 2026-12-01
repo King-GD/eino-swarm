@@ -139,14 +139,15 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 		audience = historyForManagerReport
 	}
 	executionGuidance := ""
-	if e.cfg.SwarmSnapshot().IncrementalExecution && !turn.NuwaEnabled && (th == nil || !th.PlanMode) {
+	if e.cfg.SwarmSnapshot().IncrementalExecution && (th == nil || !th.PlanMode) {
 		executionGuidance = incrementalExecutionInstruction
 	}
 	managedExecIndex := rt.managedExecToolIndex(turn, th, toolset, resumed)
-	knowledgeReadOnly := turn.NuwaReadOnly || (th != nil && th.PlanMode)
-	tail := applyAccountInstruction(managerExtra(e.cfg, th, pc, e.scheduleLines(rt.threadID), turn.NuwaEnabled), e.pool.AccountInstruction(turn.ProviderID))
+	planning := th != nil && th.PlanMode
+	tail := applyAccountInstruction(managerExtra(e.cfg, th, pc, e.scheduleLines(rt.threadID)), e.pool.AccountInstruction(turn.ProviderID))
 	instruction := managerPrompt(toolset, JoinPromptSections(historyPrompt(toolset, audience), taskCoordinationPrompt, executionGuidance,
-		tail, pc.knowledgePrompt(knowledgeReadOnly), humanReply, rt.finalGoalWorkerSection(th), e.taskPanelInstruction(), toolset.TaskFileInstruction), turn.NuwaEnabled, managedExecIndex >= 0)
+		tail, humanReply, rt.finalGoalWorkerSection(th), e.taskPanelInstruction(planning), toolset.TaskFileInstruction),
+		managerPromptOptions{scheduledWait: true, managedExec: managedExecIndex >= 0})
 	// Fresh slice: pc.managerTools may return the workspace toolset's
 	// backing array, and appending complete_goal / block_goal in place
 	// would hand them to every sub-agent.
@@ -165,24 +166,16 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 		managerTools[managedExecIndex] = tools.ManagedExec(managerTools[managedExecIndex], execSessions)
 		managerTools = append(managerTools, execSessions.ObservationTools()...)
 	}
-	if turn.NuwaEnabled {
-		managerTools = nuwaPlannerTools(toolset, pc)
-		instruction = JoinPromptSections(instruction, nuwaInstruction)
-		if reg.WorkerConfiguration().SelectableToolNames != nil {
-			instruction = JoinPromptSections(instruction, nuwaWorkerToolHint)
+	if e.graphEnabled(turn) {
+		readOnly := planning || turn.GraphReadOnly
+		managerTools = append(managerTools, e.graphTools(turn, readOnly)...)
+		guidance := graphReadOnlyGuidance
+		if !readOnly {
+			guidance = graphWriteGuidance
 		}
-		managerTools = append(managerTools, e.nuwaModelTool(turn))
+		instruction = JoinPromptSections(instruction, guidance)
 	}
-	if e.workLedgerEnabled(turn) {
-		readOnly := workLedgerReadOnly(turn)
-		managerTools = append(managerTools, e.nuwaWorkTools(toolset.WorkspaceDir, turn, readOnly)...)
-		instruction = JoinPromptSections(instruction, workLedgerInstruction(readOnly))
-		if turn.NuwaEnabled && !readOnly {
-			instruction = JoinPromptSections(instruction, nuwaWorkVerification)
-		}
-	}
-	managerTools = append(managerTools, e.knowledgeTools(pc, turn, knowledgeReadOnly)...)
-	if knowledgeReadOnly {
+	if planning {
 		managerTools = dropPlanMutatingManagerTools(managerTools)
 		tid := rt.threadID
 		managerTools = append(managerTools, ProposePlanTool(func(markdown string) (string, error) {
@@ -196,7 +189,7 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 	if imageTool := rt.imageTool(ctx, th, turn, audience); imageTool != nil {
 		managerTools = append(managerTools, imageTool)
 	}
-	if pursuingGoal(th) && !turn.NuwaReadOnly && (th == nil || !th.PlanMode) {
+	if pursuingGoal(th) && !planning {
 		tid := rt.threadID
 		managerTools = append(managerTools,
 			CompleteGoalTool(func(summary string) (string, error) {
@@ -213,7 +206,10 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 	managerTools = append(managerTools, AskUserTool(rt.waitAsk))
 	managerTools = append(managerTools, rt.managerScheduleTools(turn)...)
 	managerTools = append(managerTools, rt.managerTaskTools(turn)...)
-	managerTools = append(managerTools, e.taskPanelTools(turn, toolset, turn.NuwaReadOnly || (th != nil && th.PlanMode), turn.NuwaEnabled)...)
+	if delegate := e.desktopPeerDelegate(turn, planning, reg, toolset); delegate != nil {
+		managerTools = append(managerTools, delegate)
+	}
+	managerTools = append(managerTools, e.taskPanelTools(turn, toolset, planning)...)
 	budget := e.cfg.SwarmSnapshot().ManagerIterations()
 	if pursuingGoal(th) && !pausedStandingGoal(th) {
 		budget = e.cfg.SwarmSnapshot().GoalSessionIterations()
@@ -230,17 +226,25 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 	if answerStateErr != nil {
 		return swarm.RunResult{}, answerStateErr
 	}
-	collectionContinued, collectionStateErr := e.workerCollectionContinued(turn, snapshots...)
-	if collectionStateErr != nil {
-		return swarm.RunResult{}, collectionStateErr
+	completionReceipts, completionStateErr := e.managerCompletionReceipts(turn, snapshots...)
+	if completionStateErr != nil {
+		return swarm.RunResult{}, completionStateErr
 	}
+	collectionContinued := completionReceipts.workerCollection
 	var res swarm.RunResult
 	var runErr error
 	var recoveryModel model.BaseChatModel
 	completeRecoveryInput := false
+	repairFinal := false
 	pending, restoredAnswer, restoreFailure := e.restorePendingScheduleAnswer(turn)
 	if restoreFailure != nil {
 		return res, restoreFailure
+	}
+	restoredFinalRepair := resumed && completionReceipts.visibleFinal
+	// A recorded repair may already have reached the provider. Admit a
+	// saved visible candidate without making another model request.
+	if restoredFinalRepair && (restoredAnswer == nil || strings.TrimSpace(restoredAnswer.Final) == "") {
+		return res, errEmptyVisibleFinal
 	}
 	if pending != nil && pending.State == "deferred" {
 		messages, budget, err = rt.continueAfterDeferredAnswer(ctx, turn, reg, swarm.RunResult{}, messages, used, budget, paused != nil && proceed)
@@ -250,12 +254,15 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 		pending = nil
 	}
 	for {
+		finalAnswerOnly := repairFinal
+		repairFinal = false
 		var modelRounds atomic.Int32
 		answer := newManagerAnswerBuffer(acc)
 		answer.historyScope = historyScopeFromTools(toolset)
 		var candidate *pendingScheduleAnswer
 		var row *store.PendingScheduleAnswer
 		if restoredAnswer != nil {
+			finalAnswerOnly = restoredFinalRepair
 			row, candidate = pending, restoredAnswer
 			pending, restoredAnswer = nil, nil
 			answer.id = candidate.AnswerID
@@ -276,7 +283,7 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 				return e.admitManagerCommentary(policyCtx, turn, acc.event(note, note.Kind.String()), prefix)
 			}
 			middlewares := append(e.autoCompactHandlers(rt.threadID, turn.ID, th, forceCompact), answer)
-			middlewares = append(middlewares, e.nuwaContextHandlers(turn)...)
+			middlewares = append(middlewares, e.graphContextHandlers(turn)...)
 			if execSessions != nil {
 				middlewares = append(middlewares,
 					&managedExecDelivery{sessions: execSessions, adaptive: adaptiveExecObservation, reg: reg, acc: acc},
@@ -296,17 +303,18 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 				CaptureReasoningRecoveryInput: e.cfg.SwarmSnapshot().RecoverReasoningOutputLimit,
 				RestoreWorkers:                restore, FinishedWorkers: planted, ManagerMiddlewares: middlewares,
 				ManagerForkContextFilter: withoutPendingManagerProse, OrderManagerCommentary: true,
+				FinalAnswerOnly: finalAnswerOnly,
 			}
 			if recoveryModel == nil {
 				if builder := reg.WorkerConfiguration().ModelBuilder; builder != nil {
 					runConfig.Model = builder(swarm.DefaultManagerID, swarm.DefaultManagerID)
-					if turn.NuwaEnabled {
-						// Hosted tools execute upstream. Restrict only this planner.
-						runConfig.Model = provider.WithoutBuiltinTools(runConfig.Model)
-					}
 				}
 			}
-			runConfig.Model = provider.WithResponsesContinuation(runConfig.Model, &rt.responses)
+			if finalAnswerOnly {
+				runConfig.Model = provider.WithoutBuiltinTools(runConfig.Model)
+			} else {
+				runConfig.Model = provider.WithResponsesContinuation(runConfig.Model, &rt.responses)
+			}
 			res, runErr = reg.RunWith(answerCtx, runConfig, swarm.Callback(func(n swarm.Notification) {
 				if n.Kind == swarm.NotifyGenerationStarted && isManagerAgent(n.AgentID) {
 					modelRounds.Add(1)
@@ -420,7 +428,18 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 				continue
 			}
 		}
-		if !admitted && failure != nil && failure.Code == "classification_deferred" {
+		if finalAnswerOnly {
+			if runErr != nil {
+				return answer.reject(res), runErr
+			}
+			if strings.TrimSpace(res.Final) == "" {
+				if err := rt.rejectPendingScheduleAnswer(turn, row); err != nil {
+					return answer.reject(res), err
+				}
+				return answer.reject(res), errEmptyVisibleFinal
+			}
+		}
+		if !finalAnswerOnly && !admitted && failure != nil && failure.Code == "classification_deferred" {
 			res = answer.reject(res)
 			reg.SetHistory(res.Transcript)
 			// A report can yield before this answer's own verification. That
@@ -514,6 +533,27 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 						messages = append(nextManagerMessages(res, messages, reg.TakePendingSteerMessages()), runtimeUserMessage(workerCollectionStateCue(reg.PendingAgents())))
 						continue
 					}
+					if canRepairVisibleFinal(turn, th, res) {
+						if _, owner := rt.workerOwner(); owner == "" && hasCollectedWorkerResult(reg, turn.ID) {
+							if err := rt.rejectPendingScheduleAnswer(turn, row); err != nil {
+								return answer.reject(res), err
+							}
+							res = answer.reject(res)
+							if budget <= rounds {
+								return res, errEmptyVisibleFinal
+							}
+							if err := rt.claimVisibleFinalRepair(ctx, turn); err != nil {
+								return res, err
+							}
+							res.Transcript = res.Transcript[:len(res.Transcript)-1]
+							messages = stitchManagerToolResults(nextManagerMessages(res, messages, nil), e.managerToolResults(turn.ID))
+							messages = append(messages, runtimeUserMessage(visibleFinalCue))
+							messages = append(messages, reg.TakePendingSteerMessages()...)
+							reg.SetHistory(messages)
+							repairFinal = true
+							continue
+						}
+					}
 				}
 				var history *store.HistoryEvidence
 				if candidate.HistoryReport != nil {
@@ -540,6 +580,9 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 					)
 					messages = dropTrailingIncompleteToolCalls(messages)
 					continue
+				}
+				if finalAnswerOnly {
+					return res, failure
 				}
 				// Infrastructure/storage refusal is not a finding about the
 				// manager's claim and cannot authorize repeating its tools.

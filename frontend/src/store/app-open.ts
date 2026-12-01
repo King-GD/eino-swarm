@@ -2,7 +2,7 @@ import { api } from "@/lib/api"
 import { askStatusFromTranscript } from "@/lib/transcript-ask"
 import { deskDest, listDestForThread, setDeskDest } from "@/lib/desk-nav"
 import { LIBRARY_ID } from "@/lib/library"
-import { subscribeEvents } from "@/lib/stream"
+import { subscribeEvents, type StreamHandlers } from "@/lib/stream"
 import type { TranscriptState } from "@/lib/transcript"
 import { setThreadRunning, upsertThread } from "@/lib/thread-title"
 import { logPageSize, type ThreadLog } from "@/lib/thread-log"
@@ -15,6 +15,7 @@ import type { AppState } from "./app"
 import { beginTurnsRead, isCurrentTurnsRead } from "./turns-sync"
 
 type SetApp = (patch: Partial<AppState> | ((state: AppState) => Partial<AppState>)) => void
+export type OpenThreadStream = { close: () => void; reconnect: () => void }
 
 /** A decline owns only its matching waiting flag, never the snapshot's running
  *  state. A newer wait or ready watermark can describe different work. */
@@ -47,7 +48,7 @@ export async function loadOpenedThread(
   get: () => AppState,
   set: SetApp,
   current: () => boolean,
-  attach: (unsubscribe: () => void) => void,
+  attach: (stream: OpenThreadStream) => void,
   fail: (error: unknown) => string,
   guess: string,
   keepList?: boolean,
@@ -110,7 +111,7 @@ export async function loadOpenedThread(
     }
     void useProjects.getState().restoreReview(id, log?.events ?? [])
     void get().refreshSchedules()
-    attach(subscribeEvents(id, {
+    const handlers: StreamHandlers = {
       onEvent: (ev) => {
         if (!current()) return
         if (ev.seq === 0 || ev.seq > since) {
@@ -139,7 +140,15 @@ export async function loadOpenedThread(
       onClose: (reason) => {
         if (current()) set({ connected: reason !== "error" })
       },
-    }, since))
+    }
+    let stop = subscribeEvents(id, handlers, since)
+    attach({
+      close: () => stop(),
+      reconnect: () => {
+        stop()
+        stop = subscribeEvents(id, handlers, historyNewestSeq())
+      },
+    })
     // Worker/tool-only tails still page toward the latest visible manager row,
     // after rendering and subscribing so neither UI nor live events wait.
     if (log?.has_more && current()) await loadUntilVisibleHistory(get)

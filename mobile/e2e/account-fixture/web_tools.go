@@ -40,7 +40,9 @@ func (f *fixture) model(w http.ResponseWriter, r *http.Request, source string) {
 		Model    string `json:"model"`
 		Stream   bool   `json:"stream"`
 		Messages []struct {
-			Role string `json:"role"`
+			Role       string          `json:"role"`
+			ToolCallID string          `json:"tool_call_id"`
+			Content    json.RawMessage `json:"content"`
 		} `json:"messages"`
 		Tools []struct {
 			Type     string `json:"type"`
@@ -74,6 +76,10 @@ func (f *fixture) model(w http.ResponseWriter, r *http.Request, source string) {
 		f.chunkedModel(w, r)
 		return
 	}
+	if f.modelMode == "reasoning" {
+		f.reasoningModel(w, r)
+		return
+	}
 	if f.modelMode == "tools" {
 		if len(input.Tools) == 0 {
 			f.modelText(w, "Native ordinary answer")
@@ -85,12 +91,33 @@ func (f *fixture) model(w http.ResponseWriter, r *http.Request, source string) {
 			return
 		}
 		outputs := 0
+		var toolCallID string
+		var toolContent json.RawMessage
 		for _, message := range input.Messages {
 			if message.Role == "user" {
 				outputs = 0
 			} else if message.Role == "tool" {
 				outputs++
+				toolCallID, toolContent = message.ToolCallID, message.Content
 			}
+		}
+		if f.webMode == "balance" && outputs > 0 {
+			var content string
+			var result struct {
+				Error struct {
+					Code    string `json:"code"`
+					Message string `json:"message"`
+				} `json:"error"`
+			}
+			if outputs != 1 || toolCallID != "native-web_search" || json.Unmarshal(toolContent, &content) != nil ||
+				json.Unmarshal([]byte(content), &result) != nil || result.Error.Code != "insufficient_balance" ||
+				strings.Contains(result.Error.Message, "private billing diagnostic") {
+				f.counts["invalid_model_contract"]++
+				http.Error(w, "invalid native balance continuation", http.StatusBadRequest)
+				return
+			}
+			f.modelText(w, "Native answer with available evidence")
+			return
 		}
 		if outputs >= 2 {
 			f.modelText(w, "Native cloud evidence answer")
@@ -173,6 +200,13 @@ func (f *fixture) webTool(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
+	if f.webMode == "balance" {
+		w.WriteHeader(http.StatusPaymentRequired)
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "error": map[string]string{
+			"code": "insufficient_balance", "message": "private billing diagnostic",
+		}})
+		return
+	}
 	if f.webMode == "stall" && !f.waitCancellation(w, r, "web") {
 		return
 	}

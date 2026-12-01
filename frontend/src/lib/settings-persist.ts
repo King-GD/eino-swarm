@@ -28,16 +28,21 @@ export function persistPayload(
   }
   if (!same(next.ui, normalizeUISettings(baseline.ui))) patch.ui = next.ui
   if (!same(next.swarm, baseline.swarm)) {
-    const { agent_timeout_seconds, work_ledger, knowledge, schedule_answer_check, schedule_answer_model, ...rest } = next.swarm
+    const { agent_timeout_seconds, auto_title, composer_predictions, graph, selection_translation,
+      schedule_answer_check, schedule_answer_model, ...rest } = next.swarm
     patch.swarm = { ...rest }
     if (agent_timeout_seconds !== baseline.swarm.agent_timeout_seconds) {
       patch.swarm.agent_timeout_seconds = agent_timeout_seconds
     }
-    if (work_ledger !== undefined && work_ledger !== baseline.swarm.work_ledger) {
-      patch.swarm.work_ledger = work_ledger
+    if (auto_title !== baseline.swarm.auto_title) patch.swarm.auto_title = auto_title
+    if (composer_predictions !== undefined && composer_predictions !== baseline.swarm.composer_predictions) {
+      patch.swarm.composer_predictions = composer_predictions
     }
-    if (knowledge !== undefined && knowledge !== baseline.swarm.knowledge) {
-      patch.swarm.knowledge = knowledge
+    if (selection_translation !== undefined && selection_translation !== baseline.swarm.selection_translation) {
+      patch.swarm.selection_translation = selection_translation
+    }
+    if (graph !== undefined && graph !== baseline.swarm.graph) {
+      patch.swarm.graph = graph
     }
     if (schedule_answer_check !== undefined && schedule_answer_check !== baseline.swarm.schedule_answer_check) {
       patch.swarm.schedule_answer_check = schedule_answer_check

@@ -1,9 +1,53 @@
 package main
 
 import (
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"time"
 )
+
+// The observer advances the real stream after checking each reached screen.
+// The caller owns f.mu before and after this method.
+func (f *fixture) reasoningModel(w http.ResponseWriter, r *http.Request) {
+	if f.reasoningAdvance != nil {
+		http.Error(w, "reasoning stream already active", http.StatusConflict)
+		return
+	}
+	for _, part := range []string{
+		"Check the evidence.",
+		"\nCompare each observation against its source and keep the unresolved details visible until the final answer is ready.",
+	} {
+		frame, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]string{"reasoning_content": part}}}})
+		if _, err := fmt.Fprintf(w, "data: %s\n\n", frame); err != nil {
+			return
+		}
+		if err := http.NewResponseController(w).Flush(); err != nil {
+			return
+		}
+		f.counts["reasoning_frames"]++
+		advance := make(chan struct{})
+		f.reasoningAdvance = advance
+		f.mu.Unlock()
+		timer := time.NewTimer(30 * time.Second)
+		next := false
+		select {
+		case <-advance:
+			next = true
+		case <-r.Context().Done():
+		case <-timer.C:
+		}
+		timer.Stop()
+		f.mu.Lock()
+		if f.reasoningAdvance == advance {
+			f.reasoningAdvance = nil
+		}
+		if !next || r.Context().Err() != nil {
+			return
+		}
+	}
+	f.modelText(w, "Native reasoning answer")
+}
 
 // Deliberately separate native URLSession callbacks: the first complete frame
 // advances Foundation Data's startIndex; the short second packet and incomplete

@@ -8,6 +8,7 @@ export const OpOpen = "open"
 export const OpRead = "read"
 export const OpStart = "start"
 export const OpSend = "send"
+export const OpEditInput = "edit_input"
 export const OpDeliver = "deliver"
 export const OpSteer = "steer"
 export const OpStop = "stop"
@@ -24,13 +25,13 @@ export const OpCancelWait = "cancel_wait"
 export const OpResumeGoal = "resume_goal"
 export const OpHello = "hello"
 export const OpMeta = "meta"
+export const OpHostUpdateCheck = "host_update_check"
+export const OpHostUpdateStart = "host_update_start"
+export const OpHostUpdateStatus = "host_update_status"
 export const OpSetProductMode = "set_product_mode"
 export const OpProjectGet = "project_get"
 export const OpProjectCreate = "project_create"
 export const OpProjectUpdate = "project_update"
-export const OpProjectKnowledge = "project_knowledge"
-export const OpKnowledgePage = "project_knowledge_page"
-export const OpKnowledgeCancel = "project_knowledge_cancel"
 export const OpCatalog = "catalog"
 export const OpRefreshCatalog = "refresh_catalog"
 export const OpGetTimeouts = "get_timeouts"
@@ -47,7 +48,9 @@ export const OpFileChunk = "file_chunk"
 export const OpGeneratedImageChunk = "generated_image_chunk"
 export const OpInputImageChunk = "input_image_chunk"
 export const OpTaskPanels = "task_panels"
-export const OpThreadWork = "thread_work"
+export const OpGraph = "graph"
+export const OpGraphCancel = "graph_cancel"
+export const OpGraphMerge = "graph_merge"
 export const OpTaskPanelRead = "task_panel_read"
 export const OpTaskPanelCancel = "task_panel_cancel"
 export const OpTaskPanelClose = "task_panel_close"
@@ -68,9 +71,9 @@ export type RemoteRequest = {
   cursor?: string
   thread_id?: string
   project_id?: string
-  knowledge_page_id?: string
-  knowledge_transfer_id?: string
   text?: string
+  from_event_seq?: number
+  replacement?: string
   mode?: import("../../../frontend/src/lib/delivery-mode").DeliveryMode
   expected_turn_id?: string
   call_id?: string
@@ -78,6 +81,9 @@ export type RemoteRequest = {
   continue?: boolean
   completed_seq?: number
   since?: number
+  graph_owner?: string
+  graph_chunks?: boolean
+  graph_transfer_id?: string
   include_detail?: boolean
   before?: number
   compact_history?: boolean
@@ -112,6 +118,11 @@ export type RemoteRequest = {
   directory?: string
   project_patch?: ProjectPatch
   timeout_settings?: TimeoutSettingsPatch
+  fresh?: boolean
+  version?: string
+  operation_id?: string
+  host_update_verify?: boolean
+  host_update_challenge?: string
 }
 
 export type TimeoutSettings = {
@@ -168,11 +179,6 @@ export type ProjectSettings = {
   workdir: string
   resolved_workdir?: string
   memory_enabled: boolean
-  nuwa_enabled: boolean
-  nuwa_planner_provider_id?: string
-  nuwa_planner_model?: string
-  nuwa_executor_provider_id?: string
-  nuwa_executor_model?: string
 }
 export type ProjectPatch = Partial<Omit<ProjectSettings, "id" | "resolved_workdir">>
 
@@ -287,9 +293,28 @@ export type EngineStartup = {
   startup?: "restoring" | "ready"
   restore?: { completed: number; total: number; failed?: number }
   data_generation?: number
-  work_records_available?: boolean
+  graph_available?: boolean
+  composer_predictions?: boolean
   model_policy?: ModelPolicy
   product_mode?: "fofa" | "local"
+  host_update_supported?: boolean
+  host_version?: string
+}
+
+export type HostUpdateOffer = {
+  status: "available" | "current" | "unsupported" | "error"
+  current?: string
+  offer?: { version: string }
+  message?: string
+}
+
+export type HostUpdateProgress = {
+  operation_id: string
+  version: string
+  stage: "checking" | "downloading" | "installing" | "saving" | "restarting" | "restoring" | "completed" | "failed" | "pending"
+  downloaded_bytes?: number
+  total_bytes?: number
+  error?: string
 }
 
 export type PcWebExecutionStatus = {
@@ -310,7 +335,6 @@ export type RemoteResponse = EngineStartup & {
   host?: string
   project?: ProjectSettings
   memory_available?: boolean
-  composer_predictions?: boolean
   projects?: ProjectView[]
   threads?: ThreadView[]
   attention?: ThreadView[]
@@ -342,13 +366,14 @@ export type RemoteResponse = EngineStartup & {
   clients?: ClientCatalog
   client_view?: ClientView
   timeout_settings?: TimeoutSettings
+  host_update_offer?: HostUpdateOffer
+  host_update?: HostUpdateProgress
+  host_update_challenge?: string
   files?: WorkspaceFile[]
   file_view?: import("../../../frontend/src/lib/types").FileView
   file_chunk?: FileChunk
   task_panels?: TaskPanelManifest[]
-  work_snapshot?: Pick<import("../../../frontend/src/lib/nuwa").ThreadWorkSnapshot, "thread_id" | "project_id" | "nodes">
-  knowledge?: KnowledgeList
-  knowledge_chunk?: KnowledgeChunk
+  graph?: GraphReply
   panel_transfer?: TaskPanelTransfer
   translation?: string
   speech?: import("../../../frontend/src/lib/speech-types").SpeechSnapshot
@@ -454,21 +479,23 @@ export function slimListBytes(resp: RemoteResponse): number {
   return new TextEncoder().encode(JSON.stringify(resp)).length
 }
 
-export type KnowledgeList = {
-  project_id: string
-  enabled: boolean
-  pages: import("../../../frontend/src/lib/knowledge").KnowledgePageRef[]
-  next_offset?: number
+/** A phone that sends the revision and owner it holds gets unchanged and no rows. */
+export type GraphReply = {
+  owner?: string
+  revision: number
+  unchanged?: boolean
+  subjects?: import("../../../frontend/src/lib/graph/types").GraphSubject[]
+  links?: import("../../../frontend/src/lib/graph/types").GraphLink[]
+  todos?: import("../../../frontend/src/lib/graph/types").GraphTodo[]
+  total?: number
+  more?: boolean
+  chunk?: GraphChunk
 }
 
-export type KnowledgeChunk = {
+export type GraphChunk = {
   id: string
-  project_id: string
-  page_id: string
-  sha256: string
   size: number
   offset: number
   next_offset: number
   data: string
-  more: boolean
 }

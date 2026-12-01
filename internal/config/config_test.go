@@ -29,6 +29,9 @@ func TestLoadCreatesDefaultsOnFirstRun(t *testing.T) {
 	if cfg.Server.Addr != DefaultAddr {
 		t.Fatalf("addr=%q", cfg.Server.Addr)
 	}
+	if got := cfg.Swarm.CompletionTokenLimit(); got != 64_000 {
+		t.Fatalf("first-run completion cap=%d, want 64000", got)
+	}
 	if cfg.Configured() {
 		t.Fatal("a blank provider must not count as configured")
 	}
@@ -55,6 +58,29 @@ func TestLoadCreatesDefaultsOnFirstRun(t *testing.T) {
 	}
 }
 
+func TestLoadPreservesAnExistingCompletionTokenLimit(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, FileName)
+	const existing = "swarm:\n  max_completion_tokens: 16384\n"
+	if err := os.WriteFile(path, []byte(existing), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.Swarm.CompletionTokenLimit(); got != 16_384 {
+		t.Fatalf("saved completion cap=%d, want 16384", got)
+	}
+	saved, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(saved) != existing {
+		t.Fatalf("loading the existing cap rewrote %s", FileName)
+	}
+}
+
 // A project's memory must land under the data directory, not inside the
 // working directory the user pointed at: the agents rewrite it after most
 // turns, and a store inside a repository would pollute every `git status`.
@@ -67,7 +93,6 @@ func TestProjectPathsStayUnderTheDataDirectory(t *testing.T) {
 		"project":   cfg.ProjectDir("pj_1"),
 		"workspace": cfg.ProjectWorkspaceDir("pj_1"),
 		"memory":    cfg.ProjectMemoryDir("pj_1"),
-		"knowledge": cfg.ProjectKnowledgeDir("pj_1"),
 	} {
 		if !strings.HasPrefix(got, cfg.ProjectsDir()+string(filepath.Separator)) {
 			t.Fatalf("%s dir %q escaped %q", name, got, cfg.ProjectsDir())
@@ -535,6 +560,7 @@ func TestSaveAndReplaceRoundTrip(t *testing.T) {
 	next.Server.OpenBrowser = false
 	next.Swarm.MaxConcurrent = 3
 	next.Swarm.AutoTitle = false
+	next.Swarm.ComposerPredictions = true
 	next.Swarm.TitleProvider = "local"
 	next.Swarm.TitleModel = "tiny"
 	next.Swarm.AutoCompactTokens = 12_000

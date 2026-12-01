@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react"
 
-import { marqueeDuration, measureOverflow } from "@/lib/marquee"
-import { cn } from "@/lib/utils"
+import { cn } from "../../lib/cn"
+import { marqueeDuration, measureOverflow } from "../../lib/marquee"
 
 /** A live status line. While work is happening the letters get a sweep so
  *  the row does not look frozen; if the line does not fit, it scrolls instead

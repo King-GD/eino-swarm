@@ -255,7 +255,8 @@ func (e *Engine) FileWorkspace(threadID, scope, expected string) (WorkspaceView,
 	return view, nil
 }
 
-func (view WorkspaceView) openRoot() (*os.Root, error) {
+// OpenRoot opens and verifies the same filesystem root resolved for this view.
+func (view WorkspaceView) OpenRoot() (*os.Root, error) {
 	root, err := os.OpenRoot(view.Path)
 	if err != nil {
 		return nil, err

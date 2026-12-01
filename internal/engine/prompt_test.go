@@ -294,6 +294,12 @@ func TestOpenGoalPrefersProactiveDelegation(t *testing.T) {
 	if !strings.Contains(open, "A pending wake is the next turn") {
 		t.Fatal("an open goal must not imply every ended wait-turn auto-continues immediately")
 	}
+	terminal := TerminalManagerPrompt(&tools.Set{}, GoalPrompt("keep going", false))
+	for _, unavailable := range []string{"schedule_wake", "A pending wake", "without a wake"} {
+		if strings.Contains(terminal, unavailable) {
+			t.Fatalf("terminal goal advertises scheduler capability %q", unavailable)
+		}
+	}
 	done := goalSection("keep going", true, false, "")
 	if strings.Contains(done, "Prefer sub-agents") {
 		t.Fatal("a completed goal must not keep instructing pursuit by swarm")
@@ -313,16 +319,15 @@ func TestManagerPromptOmitsToolsWhenNoneAreRegistered(t *testing.T) {
 	}
 }
 
-func TestManagerPromptSaysWorkersShareWorkspaceTools(t *testing.T) {
-	prompt := ManagerPrompt(&tools.Set{WorkspaceDir: "/tmp/ws", Names: []string{"exec"}}, "")
-	if !strings.Contains(prompt, "Your sub-agents have the same workspace tools") {
-		t.Fatalf("missing worker tool surface:\n%s", prompt)
+func TestManagerPromptUsesTheOfferedTools(t *testing.T) {
+	prompt := ManagerPrompt(&tools.Set{WorkspaceDir: "/tmp/ws", Names: []string{"exec", "fixture_tool"}}, "")
+	for _, need := range []string{"Use only tools offered on this request", "When exec is offered", "search file contents with exec"} {
+		if !strings.Contains(prompt, need) {
+			t.Fatalf("missing workspace or tool guidance %q", need)
+		}
 	}
-	if !strings.Contains(prompt, "List directories, find files, and search file contents with exec.") {
-		t.Fatal("directory listing and content search must go through exec")
-	}
-	if strings.Contains(prompt, "the same set") {
-		t.Fatal("the old wording implied workers had write tools")
+	if strings.Contains(prompt, "fixture_tool") {
+		t.Fatal("the system prompt must not repeat a tool list that can change")
 	}
 }
 
@@ -582,7 +587,7 @@ func TestPromptHeadIsOneLineAndTruncates(t *testing.T) {
 }
 
 func TestManagerExtraKeepsScheduleLinesWithoutAThread(t *testing.T) {
-	extra := managerExtra(&config.Config{}, nil, nil, "## Scheduled\n\n- id=sch_x\n", false)
+	extra := managerExtra(&config.Config{}, nil, nil, "## Scheduled\n\n- id=sch_x\n")
 	if !strings.Contains(extra, "## Scheduled") || !strings.Contains(extra, "sch_x") {
 		t.Fatalf("schedule lines dropped:\n%s", extra)
 	}
@@ -641,7 +646,7 @@ func TestEmptyPersonalityAddsNothingToTheManagerPrompt(t *testing.T) {
 	if got := PersonalityPrompt("  \n\t"); got != "" {
 		t.Fatalf("blank personality must omit the section, got %q", got)
 	}
-	extra := managerExtra(&config.Config{}, nil, nil, "", false)
+	extra := managerExtra(&config.Config{}, nil, nil, "")
 	if extra != "" {
 		t.Fatalf("empty config must add nothing, got %q", extra)
 	}
@@ -657,7 +662,7 @@ func TestPersonalityLandsBeforeTheProjectInstruction(t *testing.T) {
 	cfg := &config.Config{Personality: config.PersonalityConfig{Instructions: persona}}
 	pc := &projectContext{sections: "## This project\n\n" + project + "\n"}
 	th := &store.Thread{CompactSummary: "briefing", Goal: "keep going"}
-	extra := managerExtra(cfg, th, pc, "", false)
+	extra := managerExtra(cfg, th, pc, "")
 	prompt := ManagerPrompt(&tools.Set{WorkspaceDir: "/tmp/ws"}, extra)
 
 	if !strings.Contains(prompt, persona) {
@@ -849,10 +854,8 @@ func TestManagerPromptIsGenericAndGrounded(t *testing.T) {
 	if !strings.Contains(prompt, e.WorkspaceDir(th.ID)) {
 		t.Fatal("the prompt does not tell the agent where its workspace is")
 	}
-	for _, name := range set.Names {
-		if !strings.Contains(prompt, name) {
-			t.Fatalf("the prompt does not mention the %q tool the agent actually has", name)
-		}
+	if !strings.Contains(prompt, "Use only tools offered on this request") {
+		t.Fatal("the request's actual tool list must govern the manager")
 	}
 	surface := managerSurface(t, 0)
 	for _, tool := range []string{"spawn_agent", "send_message", "wait_agents", "close_agent", "resume_agent"} {

@@ -2,7 +2,7 @@ import { CapabilityNotice } from "./capability-notice"
 import { ComposerContextMeter, ComposerSlashMenu } from "./composer-widgets"
 import { VoiceInputControl } from "./voice-input-control"
 import { useComposerSpeech } from "@/lib/use-composer-speech"
-import { Paperclip, ShieldCheck, Square } from "lucide-react"
+import { LoaderCircle, Paperclip, ShieldCheck, Square } from "lucide-react"
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type SetStateAction } from "react"
 import { ComposerDraftStatus } from "@/components/app/composer-draft-status"
 import { useComposerDraft } from "@/lib/use-composer-draft"
@@ -94,6 +94,7 @@ export function Composer({
   onResolveThread,
   draftKey,
   onStop,
+  stopping,
   onUpload,
   onRefreshModels,
   onEditProviders,
@@ -154,6 +155,7 @@ export function Composer({
   onResolveThread?: () => Promise<string | undefined>
   draftKey?: string
   onStop: () => void
+  stopping?: boolean
   onUpload: (files: File[], threadId?: string) => Promise<Attachment[]>
   onRefreshModels?: () => Promise<void>
   onEditProviders?: () => void
@@ -687,13 +689,15 @@ export function Composer({
             aria-expanded={slashOpen}
             aria-controls={slashOpen ? "slash-menu" : undefined}
             placeholder={
-              readOnly
-                ? t("sidebar.clientReadOnly")
-                : awaitingAnswer
-                  ? t("composer.placeholderAsk")
-                  : running
-                    ? t("composer.placeholderRunning")
-                    : suggestion || t("composer.placeholder")
+              stopping
+                ? t("composer.stopping")
+                : readOnly
+                  ? t("sidebar.clientReadOnly")
+                  : awaitingAnswer
+                    ? t("composer.placeholderAsk")
+                    : running
+                      ? t("composer.placeholderRunning")
+                      : suggestion || t("composer.placeholder")
             }
             className={cn(
               contentTypeClass,
@@ -895,11 +899,14 @@ export function Composer({
                   size="icon"
                   variant="secondary"
                   className={cn("size-8 rounded-full", restoreStop && "pointer-events-auto")}
+                  disabled={stopping}
                   onClick={onStop}
-                  aria-label={t("composer.stop")}
-                  title={t("composer.stop")}
+                  aria-label={t(stopping ? "composer.stopping" : "composer.stop")}
+                  title={t(stopping ? "composer.stopping" : "composer.stop")}
                 >
-                  <Square className="size-3.5 fill-current" />
+                  {stopping ? (
+                    <LoaderCircle className="size-3.5 motion-safe:animate-spin" />
+                  ) : <Square className="size-3.5 fill-current" />}
                 </Button>
               ) : null}
               <VoiceInputControl control={speechInput} />

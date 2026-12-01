@@ -11,6 +11,7 @@ const ENGINE_RECEIPT_KINDS = new Set([
   "mcp_catalog",
   "mcp_execution_blocked",
   "account_profile",
+  "graph_enrichment_retry",
 ])
 
 /** Rows that live on the manager as quiet blocks so the Trace tab's Full log

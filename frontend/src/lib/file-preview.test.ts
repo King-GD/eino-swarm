@@ -63,10 +63,29 @@ describe("workspace file preview", () => {
   })
 
   it.each([
+    ["recording", "AUDIO/X-WAV; codec=1", "audio/wav"],
+    ["clip.M4A", "application/octet-stream", "audio/mp4"],
+    ["clip.M4A", "video/mp4", "audio/mp4"],
+    ["clip.m4a", "application/mp4", "audio/mp4"],
+    ["recording", "audio/m4a", "audio/mp4"],
+    ["voice.opus", "application/ogg", "audio/ogg"],
+  ])("uses a safe audio MIME for %s (%s)", async (path, mime, type) => {
+    serve(new Uint8Array([0, 1, 2]), { "content-type": mime })
+    expect(await read(path)).toMatchObject({ kind: "audio", blob: { type, size: 3 } })
+  })
+
+  it.each(["page.mp3", "page.M4A"])("keeps HTML inert when named %s", async (name) => {
+    const html = "<script>alert(1)</script>"
+    serve(html, { "content-type": "text/html" })
+    expect(await read(name)).toEqual({ kind: "text", text: html })
+  })
+
+  it.each([
     ["binary.md", "text/plain", new Uint8Array([65, 0, 66])],
     ["invalid.txt", "text/plain", new Uint8Array([0xc3, 0x28])],
     ["control.txt", "text/plain", new Uint8Array([65, 1, 66])],
     ["archive.zip", "application/zip", new Uint8Array([65, 66])],
+    ["screen.mp4", "video/mp4", new Uint8Array([65, 66])],
     ["drawing", "image/svg+xml", new Uint8Array([65, 66])],
   ])("keeps %s downloadable when it cannot safely render", async (path, mime, bytes) => {
     serve(bytes, { "content-type": mime })

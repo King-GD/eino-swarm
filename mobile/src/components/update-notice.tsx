@@ -1,90 +1,18 @@
-import { App } from "@capacitor/app"
-import { Capacitor } from "@capacitor/core"
-import { useEffect, useRef, useState } from "react"
+import { useSyncExternalStore } from "react"
 
+import { installError, useAppUpdate } from "@/components/app-update-provider"
 import { Button } from "@/components/ui/button"
-import {
-  checkForAppUpdate,
-  dismissUpdate,
-  downloadStatus,
-  installUpdate,
-  listenDownloadProgress,
-  watchUpdateDismissal,
-  type DownloadProgress,
-  type UpdateOffer,
-} from "@/lib/app-update"
-import { t } from "@/lib/i18n"
+import { downloadStatus } from "@/lib/app-update"
+import { getLocale, subscribeLocale, t } from "@/lib/i18n"
 
 export function UpdateNotice() {
-  const [offer, setOffer] = useState<UpdateOffer | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [progress, setProgress] = useState<DownloadProgress | null>(null)
-  const [error, setError] = useState<string>()
-  const seen = useRef(0)
-  const busyRef = useRef(false)
-
-  useEffect(() => {
-    let live = true
-    const run = () => {
-      const id = ++seen.current
-      void checkForAppUpdate().then((next) => {
-        if (!live || id !== seen.current) return
-        setOffer(next)
-        setError(undefined)
-      })
-    }
-    run()
-    const stopDismissal = watchUpdateDismissal(() => {
-      seen.current += 1
-      setOffer(null)
-      setError(undefined)
-    })
-    if (Capacitor.getPlatform() === "web") {
-      return () => {
-        live = false
-        stopDismissal()
-      }
-    }
-    const handle = App.addListener("appStateChange", (state) => {
-      if (state.isActive) run()
-    })
-    return () => {
-      live = false
-      stopDismissal()
-      void handle.then((h) => h.remove())
-    }
-  }, [])
-
+  useSyncExternalStore(subscribeLocale, getLocale)
+  const { automaticOffer, download, failure, dismiss, upgrade } = useAppUpdate()
+  const offer = download?.offer ?? automaticOffer
   if (!offer) return null
 
-  const status = busy ? downloadStatus(progress) : null
-
-  const onUpgrade = () => {
-    if (busyRef.current) return
-    busyRef.current = true
-    setBusy(true)
-    setProgress(null)
-    setError(undefined)
-    void (async () => {
-      const stop = await listenDownloadProgress(setProgress)
-      try {
-        const result = await installUpdate(offer)
-        if (result === "permission") setError(t("update.permission"))
-        else if (result === "failed") setError(t("update.failed"))
-      } finally {
-        stop()
-        busyRef.current = false
-        setBusy(false)
-      }
-    })()
-  }
-
-  const onLater = () => {
-    seen.current += 1
-    dismissUpdate(offer.version)
-    setOffer(null)
-    setError(undefined)
-  }
+  const status = download ? downloadStatus(download.progress) : null
+  const error = installError(failure, offer)
 
   return (
     <div data-testid="app-update" className="flex shrink-0 flex-col gap-2 border-b border-border bg-card px-4 py-2">
@@ -101,8 +29,8 @@ export function UpdateNotice() {
           variant="ghost"
           className="h-8 shrink-0 px-3"
           aria-label={t("update.later")}
-          disabled={busy}
-          onClick={onLater}
+          disabled={Boolean(download)}
+          onClick={() => dismiss(offer)}
         >
           {t("update.later")}
         </Button>
@@ -110,8 +38,8 @@ export function UpdateNotice() {
           type="button"
           className="h-8 shrink-0 px-3"
           aria-label={t("update.upgrade")}
-          disabled={busy}
-          onClick={onUpgrade}
+          disabled={Boolean(download)}
+          onClick={() => void upgrade(offer)}
         >
           {t("update.upgrade")}
         </Button>

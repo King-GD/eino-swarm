@@ -1,4 +1,4 @@
-import { selectedFeatureAllows } from "@/lib/model-policy"
+import { selectionTranslationAvailable } from "@/lib/model-policy"
 import { refreshCapabilities } from "@/lib/refresh-capabilities"
 import { Languages, Loader2, MessageSquare, MessageSquarePlus, Square, Volume2 } from "lucide-react"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
@@ -16,6 +16,7 @@ import { englishSelection } from "@/lib/selection-language"
 import { speechPlayback } from "@/lib/speech-media"
 import { synthesizeSpeech } from "@/lib/speech-api"
 import { speechFailureMessage } from "@/lib/speech-error"
+import { useConversationSpeech } from "@/lib/use-conversation-speech"
 import { speechText } from "@/lib/speech-text"
 import { useT } from "@/lib/use-t"
 import { TERMINAL_SELECTION_EVENT, type TerminalSelection } from "@/lib/terminal"
@@ -39,7 +40,7 @@ export function SelectionMenu({
   onAsk?: (text: string) => void
 }) {
   const t = useT()
-  const speech = useApp((store) => store.meta?.speech)
+  const { snapshot: speech, conversation, providerId } = useConversationSpeech(threadId)
   const playback = useSyncExternalStore(speechPlayback.subscribe, speechPlayback.getSnapshot)
   const [active, setActive] = useState<PageSelection | null>(null)
   const [clearSelection, setClearSelection] = useState<(() => void) | null>(null)
@@ -50,7 +51,7 @@ export function SelectionMenu({
   const selectionText = active?.text ?? ""
   const prose = useMemo(() => speechText(selectionText), [selectionText])
   const canRead = Boolean(speech?.output.enabled && speech.output.ready && prose)
-  const translationAllowed = useApp(s => selectedFeatureAllows(s.meta?.model_policy, s.threads.find(th => th.id === threadId)?.provider_id || s.meta?.default_provider, "translation"))
+  const translationAllowed = useApp(s => selectionTranslationAvailable(s.meta?.model_policy, s.threads.find(th => th.id === threadId)?.provider_id || s.meta?.default_provider))
   useEffect(() => { if (active) void refreshCapabilities().catch(() => undefined) }, [Boolean(active)])
   const showTranslate = translationAllowed && t.locale === "zh" && Boolean(threadId) && englishSelection(selectionText)
   const reading = playback.key === selectionSpeechKey && playback.state !== "idle"
@@ -169,12 +170,18 @@ export function SelectionMenu({
 
   useEffect(() => {
     setTranslation(null)
-  }, [selectionText])
+  }, [selectionText, providerId])
+
+  useEffect(() => {
+    if (translationAllowed) return
+    translateAbort.current?.abort()
+    setTranslation(null)
+  }, [translationAllowed])
 
   useEffect(() => () => {
     translateAbort.current?.abort()
     if (speechPlayback.getSnapshot().key === selectionSpeechKey) speechPlayback.stop()
-  }, [selectionText])
+  }, [selectionText, providerId])
 
   useEffect(() => {
     const hidden = () => {
@@ -213,7 +220,7 @@ export function SelectionMenu({
     }
     void speechPlayback.play(selectionSpeechKey, active.text, {
       chunkChars: speech.limits.chunk_chars,
-      synthesize: (part, signal) => synthesizeSpeech(part, signal, speech.limits.output_bytes),
+      synthesize: (part, signal) => synthesizeSpeech(part, signal, speech.limits.output_bytes, conversation),
     }).catch((error: unknown) => {
       const message = speechFailureMessage(error, t)
       if (message) toastError(message, { title: t("speech.output") })

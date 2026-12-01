@@ -16,17 +16,18 @@ var ErrModelPolicy = errors.New("model_selection_disabled: model is outside the 
 
 // ModelPolicy is the safe, account-scoped projection consumed by PC and phone.
 type ModelPolicy struct {
-	AccountSources     map[string]*SourceCapabilities `json:"account_sources,omitempty"`
-	Capabilities       *SourceCapabilities            `json:"capabilities,omitempty"`
-	CapabilityStatus   string                         `json:"capability_status,omitempty"`
-	Mode               string                         `json:"mode"`
-	Configurable       bool                           `json:"configurable"`
-	Ready              bool                           `json:"ready"`
-	Scope              string                         `json:"scope"`
-	Defaults           map[string]config.ModelRef     `json:"defaults,omitempty"`
-	Bindings           map[string]config.ModelRef     `json:"bindings,omitempty"`
-	Roles              []AccountRole                  `json:"roles,omitempty"`
-	FunctionalCatalogs []FunctionalCatalog            `json:"functional_catalogs,omitempty"`
+	AccountSources       map[string]*SourceCapabilities `json:"account_sources,omitempty"`
+	Capabilities         *SourceCapabilities            `json:"capabilities,omitempty"`
+	CapabilityStatus     string                         `json:"capability_status,omitempty"`
+	SelectionTranslation *bool                          `json:"selection_translation,omitempty"`
+	Mode                 string                         `json:"mode"`
+	Configurable         bool                           `json:"configurable"`
+	Ready                bool                           `json:"ready"`
+	Scope                string                         `json:"scope"`
+	Defaults             map[string]config.ModelRef     `json:"defaults,omitempty"`
+	Bindings             map[string]config.ModelRef     `json:"bindings,omitempty"`
+	Roles                []AccountRole                  `json:"roles,omitempty"`
+	FunctionalCatalogs   []FunctionalCatalog            `json:"functional_catalogs,omitempty"`
 }
 
 // FunctionalCatalog is one signed-in catalog's non-conversation names.
@@ -234,6 +235,69 @@ func (p *Pool) RoleSelection(role, fallbackProvider, fallbackModel string) (conf
 	return config.ModelRef{ProviderID: fallbackProvider, Model: fallbackModel}, false
 }
 
+// ConversationRoleSelection keeps an auxiliary request on the selected account
+// source. Settings and operations without a conversation use RoleSelection.
+func (p *Pool) ConversationRoleSelection(role, sourceID, fallbackProvider, fallbackModel string) (config.ModelRef, bool) {
+	if !strings.HasPrefix(sourceID, config.AccountSourcePrefix) {
+		return p.RoleSelection(role, fallbackProvider, fallbackModel)
+	}
+	src := p.accountForExecution(sourceID)
+	if src == nil || src.unavailable || !src.allowsRole(role) {
+		return config.ModelRef{}, true
+	}
+	configurable := !src.managed && (!src.negotiated || src.capabilities.Capabilities[role].Configurable)
+	if configurable && role != "title" {
+		scope := src.bindingScope()
+		if p.localExecution() {
+			scope = config.ProductModeLocal
+		}
+		if ref, ok := p.cfg.ModelsSnapshot().Bindings[scope][role]; ok {
+			if ref.ProviderID == src.id || (role == "embedding" && ref.ProviderID == "" && ref.Model == "") {
+				return ref, true
+			}
+		}
+	}
+	if enabled, declared := src.Role(role); declared && !enabled {
+		if !src.negotiated && (role == "title" || role == "compact" || role == "translation") {
+			return config.ModelRef{ProviderID: src.id, Model: src.provider("").Model}, true
+		}
+		return config.ModelRef{}, true
+	}
+	name := src.defaults[role]
+	if name == "" {
+		if enabled, declared := src.Role(role); enabled && declared && !configurable {
+			name = role
+		}
+	}
+	if name == "" {
+		// A typed catalog can advertise a functional model without a default.
+		// Chat roles such as translation still need an explicit role default.
+		for _, candidate := range src.names {
+			if src.types[candidate] == role {
+				name = candidate
+				break
+			}
+		}
+	}
+	if name == "" && !src.negotiated {
+		if enabled, _ := src.Role(role); enabled {
+			name = role
+		} else if role == "title" || role == "compact" {
+			name = src.provider("").Model
+		}
+	}
+	return config.ModelRef{ProviderID: src.id, Model: name}, true
+}
+
+// ConversationRoleProvider resolves the selected source's functional endpoint.
+func (p *Pool) ConversationRoleProvider(role, sourceID string) (config.Provider, error) {
+	ref, _ := p.ConversationRoleSelection(role, sourceID, "", "")
+	if ref.ProviderID == "" || ref.Model == "" {
+		return config.Provider{}, ErrModelPolicy
+	}
+	return p.resolveRoleProvider(role, ref)
+}
+
 func (s *AccountSource) permits(name string) bool {
 	for _, n := range s.names {
 		if name == n {
@@ -263,14 +327,19 @@ func (p *Pool) RoleProvider(role string) (config.Provider, bool, error) {
 	if ref.ProviderID == "" || ref.Model == "" {
 		return config.Provider{}, true, ErrModelPolicy
 	}
+	prov, err := p.resolveRoleProvider(role, ref)
+	return prov, true, err
+}
+
+func (p *Pool) resolveRoleProvider(role string, ref config.ModelRef) (config.Provider, error) {
 	if err := p.validateModelSelection(ref.ProviderID, ref.Model); err != nil {
-		return config.Provider{}, true, err
+		return config.Provider{}, err
 	}
 	prov, err := p.Resolve(ref.ProviderID)
 	prov.Model = ref.Model
 	if src := p.accountForExecution(ref.ProviderID); src != nil && src.negotiated {
 		if !src.allowsRole(role) {
-			return config.Provider{}, true, ErrModelPolicy
+			return config.Provider{}, ErrModelPolicy
 		}
 		prov.APIMode = src.chatAPI(role)
 	}
@@ -281,7 +350,7 @@ func (p *Pool) RoleProvider(role string) (config.Provider, bool, error) {
 			}
 		}
 	}
-	return prov, true, err
+	return prov, err
 }
 
 func (p *Pool) validateModelSelection(id, name string) error {

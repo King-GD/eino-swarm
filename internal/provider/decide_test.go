@@ -45,17 +45,82 @@ func TestDecidePostsTheFixedQuestionAndFormatsTheAnswer(t *testing.T) {
 }
 
 func TestDecisionPredicateRequiresAValidNamedProbability(t *testing.T) {
+	expected := map[string]struct{}{"gate": {}}
 	for _, raw := range []string{
 		`{`, `{"answers":[]}`, `{"answers":[{"name":"gate"}]}`, `{"answers":[{"name":"other","probability":0}]}`,
 		`{"answers":[{"name":"gate","probability":-1}]}`, `{"answers":[{"name":"gate","probability":1.1}]}`,
 		`{"answers":[{"name":"gate","probability":0},{"name":"gate","probability":0}]}`,
 	} {
-		if _, err := parseDecisionPredicate([]byte(raw), "gate"); !errors.Is(err, ErrInvalidDecisionResponse) {
+		if _, err := parseDecisionPredicates([]byte(raw), expected); !errors.Is(err, ErrInvalidDecisionResponse) {
 			t.Errorf("accepted invalid probability %s: %v", raw, err)
 		}
 	}
-	if got, err := parseDecisionPredicate([]byte(`{"answers":[{"name":"gate","probability":0}]}`), "gate"); err != nil || got != 0 {
-		t.Fatalf("valid zero probability: got %g, %v", got, err)
+	if got, err := parseDecisionPredicates([]byte(`{"answers":[{"name":"gate","probability":0}]}`), expected); err != nil || got["gate"] != 0 {
+		t.Fatalf("valid zero probability: got %v, %v", got, err)
+	}
+}
+
+func TestDecisionPredicatesRequireOneScorePerRequestedName(t *testing.T) {
+	expected := map[string]struct{}{"first": {}, "second": {}}
+	got, err := parseDecisionPredicates([]byte(`{"answers":[{"name":"second","probability":0.1},{"name":"first","probability":0.9}]}`), expected)
+	if err != nil || got["first"] != 0.9 || got["second"] != 0.1 {
+		t.Fatalf("wrong result for reordered scores: %v %v", got, err)
+	}
+	for _, raw := range []string{
+		`{"answers":[{"name":"first","probability":0.9}]}`,
+		`{"answers":[{"name":"first","probability":0.9},{"name":"first","probability":0.1}]}`,
+		`{"answers":[{"name":"first","probability":0.9},{"name":"unknown","probability":0.1}]}`,
+	} {
+		if got, err := parseDecisionPredicates([]byte(raw), expected); got != nil || !errors.Is(err, ErrInvalidDecisionResponse) {
+			t.Fatalf("invalid set returned a usable score map: %v %v", got, err)
+		}
+	}
+	pool := New(configFor(t, true))
+	for _, predicates := range [][]DecisionPredicate{
+		nil, {{Name: ""}}, {{Name: "duplicate"}, {Name: "duplicate"}},
+	} {
+		if got, err := pool.DecidePredicates(t.Context(), "", "bounded input", predicates, nil); got != nil || err == nil || errors.Is(err, ErrDecisionModelUnavailable) {
+			t.Fatalf("invalid questions reached model selection: %v %v", got, err)
+		}
+	}
+}
+
+func TestDecisionPredicatesDoNotSendInputToRedirectedOrigin(t *testing.T) {
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("decision input reached a redirected endpoint")
+		http.NotFound(w, r)
+	}))
+	defer target.Close()
+	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL, http.StatusTemporaryRedirect)
+	}))
+	defer source.Close()
+	cfg := configFor(t, true)
+	cfg.Product.Mode = config.ProductModeLocal
+	pool := New(cfg)
+	account := accountSourceFor(t, source.URL, "fixture-key", "decisions")
+	account.SetRoles([]AccountRole{{ID: "decisions", Enabled: true}})
+	pool.SetLocalAccountSources([]*AccountSource{account})
+	if got, err := pool.DecidePredicates(t.Context(), account.ID(), "private source", []DecisionPredicate{{Name: "evidence"}}, nil); got != nil ||
+		err == nil || !strings.Contains(err.Error(), "307") {
+		t.Fatalf("redirect did not return its status: %v %v", got, err)
+	}
+}
+
+func TestDecisionPredicatesDoNotUseAnUnboundOfficialSource(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("decision input reached an account source other than its bound source")
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+	cfg := configFor(t, true)
+	cfg.Product.Mode = config.ProductModeFOFA
+	pool := New(cfg)
+	source := accountSourceFor(t, server.URL, "fixture-key", "decisions")
+	source.SetRoles([]AccountRole{{ID: "decisions", Enabled: true}})
+	pool.SetAccountSource(source)
+	if _, err := pool.DecidePredicates(t.Context(), config.AccountSourcePrefix+"different", "source excerpt", []DecisionPredicate{{Name: "evidence"}}, nil); !errors.Is(err, ErrDecisionModelUnavailable) {
+		t.Fatalf("unbound decision role: %v", err)
 	}
 }
 

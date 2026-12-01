@@ -35,14 +35,27 @@ class LocalSmokeTests(unittest.TestCase):
 import json,os,pathlib,time
 p=pathlib.Path(os.environ['ZWAI_NATIVE_DATA'])/'config.yaml'
 row={'config':p.read_text() if p.exists() else '', 'mode':p.stat().st_mode & 0o777 if p.exists() else None}
-with os.fdopen(os.open(pathlib.Path(os.environ['ZWAI_NATIVE_EVIDENCE'])/'launch.json',os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),'w') as out:json.dump(row,out)
+evidence=pathlib.Path(os.environ['ZWAI_NATIVE_EVIDENCE'])
+receipt=evidence/'launch.json'
+pending=evidence/'launch.pending'
+with os.fdopen(os.open(pending,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),'w') as out:
+ end=time.monotonic()+3
+ while not (evidence/'reader-ready').exists() and time.monotonic()<end:time.sleep(.01)
+ assert (evidence/'reader-ready').exists()
+ json.dump(row,out)
+os.replace(pending,receipt)
 while True:time.sleep(.1)
 ''')
             exe.chmod(0o755)
             scenario = root / 'scenario.py'
             scenario.write_text('''import json,os,pathlib,time
-p=pathlib.Path(os.environ['ZWAI_NATIVE_EVIDENCE'])/'launch.json'
+evidence=pathlib.Path(os.environ['ZWAI_NATIVE_EVIDENCE'])
+p=evidence/'launch.json'
+pending=evidence/'launch.pending'
 end=time.monotonic()+3
+while not pending.exists() and time.monotonic()<end:time.sleep(.01)
+assert pending.exists() and not p.exists(), 'the reader must not observe a partial launch receipt'
+(evidence/'reader-ready').touch(mode=0o600,exist_ok=False)
 while not p.exists() and time.monotonic()<end:time.sleep(.01)
 r=json.loads(p.read_text())
 assert r['config']=='product:\\n  mode: local\\n',r
@@ -56,7 +69,7 @@ assert r['mode']==0o600,r
                 code = smoke.main(['--case', '--ax', str(root/'helper'), '--app', str(app),
                                    '--evidence', str(evidence), '--timeout', '6', '--budget', '12'])
             cleanup = json.loads((evidence/'cleanup.json').read_text())
-            self.assertEqual(code, 0, cleanup)
+            self.assertEqual(code, 0, (evidence / 'scenario.stderr.log').read_text() + str(cleanup))
             self.assertEqual(cleanup['fixture_product_mode'], 'local')
             self.assertTrue(cleanup['cleanup_complete'], cleanup)
             self.assertTrue(cleanup['data_removed'], cleanup)

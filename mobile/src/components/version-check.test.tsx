@@ -1,10 +1,11 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("@/lib/app-update", async () => {
   const actual = await vi.importActual<typeof import("@/lib/app-update")>("@/lib/app-update")
   return {
     ...actual,
+    checkForAppUpdate: vi.fn(),
     checkAppVersionNow: vi.fn(),
     installUpdate: vi.fn(),
     dismissUpdate: vi.fn(),
@@ -13,6 +14,7 @@ vi.mock("@/lib/app-update", async () => {
 })
 
 import {
+  checkForAppUpdate,
   checkAppVersionNow,
   dismissUpdate,
   installUpdate,
@@ -24,7 +26,9 @@ import {
 import { setLocale, t } from "@/lib/i18n"
 import type { SavedLink } from "@/lib/store"
 
+import { AppUpdateProvider } from "./app-update-provider"
 import { HostChrome } from "./host-chrome"
+import { UpdateNotice } from "./update-notice"
 import { VersionCheck } from "./version-check"
 
 const offer: UpdateOffer = {
@@ -55,6 +59,7 @@ function deferred<T>() {
 describe("VersionCheck", () => {
   beforeEach(() => {
     setLocale("en")
+    vi.mocked(checkForAppUpdate).mockReset().mockResolvedValue(null)
     vi.mocked(checkAppVersionNow).mockReset()
     vi.mocked(installUpdate).mockReset()
     vi.mocked(dismissUpdate).mockReset()
@@ -66,7 +71,7 @@ describe("VersionCheck", () => {
   it("shows that a check is in progress, then that this build is current", async () => {
     const pending = deferred<VersionCheckResult>()
     vi.mocked(checkAppVersionNow).mockReturnValue(pending.promise)
-    render(<VersionCheck onClose={vi.fn()} />)
+    render(<VersionCheck onClose={vi.fn()} />, { wrapper: AppUpdateProvider })
     expect(screen.getByRole("status")).toHaveTextContent(t("update.checking"))
     const bar = screen.getByRole("progressbar")
     expect(bar).not.toHaveAttribute("aria-valuenow")
@@ -79,7 +84,7 @@ describe("VersionCheck", () => {
   it("asks before upgrading and does not hide the version the way Not now does", async () => {
     vi.mocked(checkAppVersionNow).mockResolvedValue({ status: "available", offer })
     const onClose = vi.fn()
-    render(<VersionCheck onClose={onClose} />)
+    render(<VersionCheck onClose={onClose} />, { wrapper: AppUpdateProvider })
     expect(await screen.findByRole("status")).toHaveTextContent(t("update.ask", { version: "2.4.0" }))
     fireEvent.click(screen.getByRole("button", { name: t("update.later") }))
     expect(onClose).toHaveBeenCalledOnce()
@@ -91,7 +96,7 @@ describe("VersionCheck", () => {
       status: "error",
       message: "feed refused the check",
     })
-    render(<VersionCheck onClose={vi.fn()} />)
+    render(<VersionCheck onClose={vi.fn()} />, { wrapper: AppUpdateProvider })
     expect(await screen.findByRole("alert")).toHaveTextContent("feed refused the check")
     expect(screen.queryByRole("button", { name: t("update.upgrade") })).not.toBeInTheDocument()
   })
@@ -110,7 +115,7 @@ describe("VersionCheck", () => {
       return () => undefined
     })
     const onClose = vi.fn()
-    render(<VersionCheck onClose={onClose} />)
+    render(<VersionCheck onClose={onClose} />, { wrapper: AppUpdateProvider })
     const button = await screen.findByRole("button", { name: t("update.upgrade") })
     fireEvent.click(button)
     fireEvent.click(button)
@@ -126,7 +131,7 @@ describe("VersionCheck", () => {
     vi.mocked(checkAppVersionNow).mockResolvedValue({ status: "available", offer })
     vi.mocked(installUpdate).mockResolvedValue("permission")
     const onClose = vi.fn()
-    render(<VersionCheck onClose={onClose} />)
+    render(<VersionCheck onClose={onClose} />, { wrapper: AppUpdateProvider })
     fireEvent.click(await screen.findByRole("button", { name: t("update.upgrade") }))
     expect(await screen.findByRole("alert")).toHaveTextContent(t("update.permission"))
     expect(onClose).not.toHaveBeenCalled()
@@ -138,12 +143,38 @@ describe("VersionCheck", () => {
     expect(onClose).not.toHaveBeenCalled()
   })
 
+  it("keeps a menu-started download and its error after the sheet closes", async () => {
+    const pending = deferred<"failed">()
+    vi.mocked(checkForAppUpdate).mockResolvedValueOnce(offer)
+    vi.mocked(checkAppVersionNow).mockResolvedValue({ status: "available", offer })
+    vi.mocked(installUpdate).mockReturnValue(pending.promise)
+    const stop = vi.fn()
+    vi.mocked(listenDownloadProgress).mockImplementation(async (notify) => {
+      notify({ received: 55, total: 100 })
+      return stop
+    })
+    const { rerender } = render(<><UpdateNotice /><VersionCheck onClose={vi.fn()} /></>, { wrapper: AppUpdateProvider })
+    const sheet = within(screen.getByRole("dialog"))
+    fireEvent.click(await sheet.findByRole("button", { name: t("update.upgrade") }))
+    expect(await sheet.findByRole("progressbar")).toHaveAttribute("aria-valuenow", "55")
+    rerender(<><UpdateNotice /></>)
+    const banner = within(screen.getByTestId("app-update"))
+    expect(banner.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "55")
+    expect(banner.getByRole("button", { name: t("update.upgrade") })).toBeDisabled()
+    expect(installUpdate).toHaveBeenCalledOnce()
+    expect(stop).not.toHaveBeenCalled()
+    await act(async () => pending.resolve("failed"))
+    expect(banner.getByRole("status")).toHaveTextContent(t("update.failed"))
+    expect(banner.getByRole("button", { name: t("update.upgrade") })).toBeEnabled()
+    expect(stop).toHaveBeenCalledOnce()
+  })
+
   it("closes on the Android back hook and puts the previous hook back", async () => {
     vi.mocked(checkAppVersionNow).mockResolvedValue({ status: "current" })
     const prev = vi.fn(() => false)
     window.__zwaiAndroidBack = prev
     const onClose = vi.fn()
-    const view = render(<VersionCheck onClose={onClose} />)
+    const view = render(<VersionCheck onClose={onClose} />, { wrapper: AppUpdateProvider })
     await waitFor(() => expect(window.__zwaiAndroidBack).not.toBe(prev))
     expect(window.__zwaiAndroidBack?.()).toBe(true)
     expect(onClose).toHaveBeenCalledOnce()
@@ -164,6 +195,7 @@ describe("VersionCheck", () => {
         onAdd={vi.fn()}
         onUnlink={vi.fn()}
       />,
+      { wrapper: AppUpdateProvider },
     )
     fireEvent.click(screen.getByRole("button", { name: t("home.menu") }))
     fireEvent.click(screen.getByRole("menuitem", { name: t("update.check") }))

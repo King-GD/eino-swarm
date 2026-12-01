@@ -71,6 +71,7 @@ import { MANAGER_ID, liveWorkers, splitQueuedSteers } from "@/lib/transcript"
 import { useApp } from "@/store/app"
 import { turnSlices } from "@/lib/turn-boundary"
 import { visibleGoalNotices } from "@/lib/goal-notice"
+import { projectGatewayDelegations } from "@/lib/gateway-delegations"
 import { visibleModelRequestNotices } from "@/lib/model-request-blocked"
 
 export { Reasoning } from "@/components/app/transcript-reasoning"
@@ -114,7 +115,10 @@ export function Transcript({
   const manager = state.agents[MANAGER_ID]
   const endRef = useRef<HTMLDivElement>(null)
   const scrollerRef = useRef<HTMLDivElement>(null)
-  const blocks = useMemo(() => visibleModelRequestNotices(visibleGoalNotices(manager?.blocks ?? EMPTY_BLOCKS)), [manager?.blocks])
+  const blocks = useMemo(
+    () => projectGatewayDelegations(visibleModelRequestNotices(visibleGoalNotices(manager?.blocks ?? EMPTY_BLOCKS))),
+    [manager?.blocks],
+  )
   const apiTurns = useApp((s) => s.turns)
   const collapseProcess = useApp((s) => s.transcriptMode === "user")
   const navItems = useMemo(
@@ -279,6 +283,7 @@ export function Transcript({
                     reveal={revealIds.has(b.id)}
                     onReadAnswer={unpin}
                     finishedTurn={b.id === clockAnswerId ? finishedTurn : undefined}
+                    revealIds={b.gatewayChildren?.length ? revealIds : undefined}
                     showClock={b.kind === "user" || b.id === clockAnswerId}
                     onSelectAgent={onSelectAgent}
                     onResendUser={onResendUser}
@@ -321,10 +326,11 @@ export function Transcript({
   )
 }
 
-const BlockView = memo(function BlockView({
+const BlockView = memo(function TranscriptBlockView({
   block,
   threadId,
   reveal,
+  revealIds,
   showClock,
   finishedTurn,
   onReadAnswer,
@@ -340,6 +346,7 @@ const BlockView = memo(function BlockView({
   block: Block
   threadId?: string
   reveal?: boolean
+  revealIds?: Set<string>
   showClock?: boolean
   finishedTurn?: TurnState
   onReadAnswer: () => void
@@ -440,6 +447,26 @@ const BlockView = memo(function BlockView({
     case "notice":
       if (block.backoff) return <BackoffNotice block={block} />
       if (block.generation) return <GenerationNotice block={block} />
+      if (block.gatewayChildren) {
+        const lastAnswer = responseClockBlockId(block.gatewayChildren)
+        return (
+          <div data-testid="gateway-agent-activity" className="my-2 min-w-0 border-l-2 border-border pl-3">
+            <CloudToolNotice block={block} />
+            {block.gatewayChildren.map((row) => (
+              <BlockView
+                key={row.id}
+                block={row}
+                reveal={revealIds?.has(row.id)}
+                revealIds={row.gatewayChildren?.length ? revealIds : undefined}
+                collapseProcess={collapseProcess}
+                onSelectAgent={onSelectAgent}
+                onReadAnswer={onReadAnswer}
+                showClock={row.id === lastAnswer}
+              />
+            ))}
+          </div>
+        )
+      }
       if (block.cloudTool) return <CloudToolNotice block={block} />
       return isScheduleNotice(block) ? <ScheduleNotice block={block} /> : <CompactNotice block={block} />
 

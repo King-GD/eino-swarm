@@ -34,17 +34,19 @@ type metaView struct {
 	// AccountModels is the signed-in server account's model access. It lets
 	// the UI send a new user to sign-in first, and explain why server models
 	// are missing when they are.
-	AccountModels   remote.AccountModelsState `json:"account_models"`
-	ReasoningLevels []string                  `json:"reasoning_levels"`
-	DataDir         string                    `json:"data_dir"`
-	Capabilities    map[string]bool           `json:"capabilities"`
-	Swarm           config.SwarmConfig        `json:"swarm"`
-	Locale          string                    `json:"locale"`
-	ProductMode     string                    `json:"product_mode"`
-	UI              config.UIConfig           `json:"ui"`
-	Clients         []PresenceClient          `json:"clients"`
-	DataGeneration  int64                     `json:"data_generation"`
-	Speech          speech.SnapshotView       `json:"speech"`
+	AccountModels    remote.AccountModelsState      `json:"account_models"`
+	ReasoningLevels  []string                       `json:"reasoning_levels"`
+	DataDir          string                         `json:"data_dir"`
+	Capabilities     map[string]bool                `json:"capabilities"`
+	Swarm            config.SwarmConfig             `json:"swarm"`
+	Locale           string                         `json:"locale"`
+	ProductMode      string                         `json:"product_mode"`
+	UI               config.UIConfig                `json:"ui"`
+	Clients          []PresenceClient               `json:"clients"`
+	DataGeneration   int64                          `json:"data_generation"`
+	Speech           speech.SnapshotView            `json:"speech"`
+	SpeechBySource   map[string]speech.SnapshotView `json:"speech_by_source,omitempty"`
+	ProjectsRevision string                         `json:"projects_revision"`
 }
 
 func (s *Server) getMeta(c *gin.Context) {
@@ -58,11 +60,12 @@ func (s *Server) getMeta(c *gin.Context) {
 	pool := s.engine.Providers()
 	account := s.remote.AccountModels()
 	clients := s.Clients()
+	voice := s.speechService()
 	if clients == nil {
 		clients = []PresenceClient{}
 	}
 	c.JSON(http.StatusOK, metaView{
-		ModelPolicy: pool.ModelPolicy(),
+		ModelPolicy: s.engine.ModelPolicyView(),
 		Startup:     startup, Restore: progress,
 		Version:         s.opts.Version,
 		Mode:            s.opts.Mode,
@@ -83,13 +86,15 @@ func (s *Server) getMeta(c *gin.Context) {
 			"memory":          cfg.Memory.Enabled,
 			"restart_handoff": true,
 		},
-		Swarm:          cfg.Swarm,
-		Locale:         cfg.UI.Locale,
-		ProductMode:    cfg.Product.Resolved(),
-		UI:             cfg.UI,
-		Clients:        clients,
-		DataGeneration: generation,
-		Speech:         s.speechService().Snapshot(),
+		Swarm:            cfg.Swarm,
+		Locale:           cfg.UI.Locale,
+		ProductMode:      cfg.Product.Resolved(),
+		UI:               cfg.UI,
+		Clients:          clients,
+		DataGeneration:   generation,
+		Speech:           voice.Snapshot(),
+		SpeechBySource:   voice.AccountSnapshots(),
+		ProjectsRevision: s.engine.ProjectsRevision(),
 	})
 }
 
@@ -211,9 +216,10 @@ type putSwarmSettings struct {
 	AgentTimeoutSeconds *int `json:"agent_timeout_seconds"`
 	// Absent keeps the stored choice. A missing bool would otherwise
 	// unmarshal as false and turn the next-step call off.
-	ComposerPredictions *bool `json:"composer_predictions"`
-	WorkLedger          *bool `json:"work_ledger"`
-	Knowledge           *bool `json:"knowledge"`
+	AutoTitle            *bool `json:"auto_title"`
+	ComposerPredictions  *bool `json:"composer_predictions"`
+	Graph                *bool `json:"graph"`
+	SelectionTranslation *bool `json:"selection_translation"`
 	// Omitted or null preserves the stored choice for older clients.
 	IncrementalExecution *bool `json:"incremental_execution"`
 	// Omitted or null preserves the choice. An explicit empty string clears it.
@@ -316,17 +322,21 @@ func (s *Server) putSettings(c *gin.Context) {
 			if req.Swarm.AgentTimeoutSeconds != nil {
 				next.Swarm.AgentTimeoutSeconds = *req.Swarm.AgentTimeoutSeconds
 			}
+			next.Swarm.AutoTitle = cfg.Swarm.AutoTitle
+			if req.Swarm.AutoTitle != nil {
+				next.Swarm.AutoTitle = *req.Swarm.AutoTitle
+			}
+			next.Swarm.SelectionTranslation = cfg.Swarm.SelectionTranslation
+			if req.Swarm.SelectionTranslation != nil {
+				next.Swarm.SelectionTranslation = *req.Swarm.SelectionTranslation
+			}
 			next.Swarm.ComposerPredictions = cfg.Swarm.ComposerPredictions
 			if req.Swarm.ComposerPredictions != nil {
 				next.Swarm.ComposerPredictions = *req.Swarm.ComposerPredictions
 			}
-			next.Swarm.WorkLedger = cfg.Swarm.WorkLedger
-			if req.Swarm.WorkLedger != nil {
-				next.Swarm.WorkLedger = *req.Swarm.WorkLedger
-			}
-			next.Swarm.Knowledge = cfg.Swarm.Knowledge
-			if req.Swarm.Knowledge != nil {
-				next.Swarm.Knowledge = *req.Swarm.Knowledge
+			next.Swarm.Graph = cfg.Swarm.Graph
+			if req.Swarm.Graph != nil {
+				next.Swarm.Graph = *req.Swarm.Graph
 			}
 			next.Swarm.IncrementalExecution = cfg.Swarm.IncrementalExecution
 			if req.Swarm.IncrementalExecution != nil {
@@ -384,6 +394,8 @@ func (s *Server) putSettings(c *gin.Context) {
 		}
 		if req.Remote != nil {
 			next.Remote = *req.Remote
+			next.Remote.PeersEnabled = cfg.Remote.PeersEnabled
+			next.Remote.PeerOrigin, next.Remote.PeerOwner = cfg.Remote.PeerOrigin, cfg.Remote.PeerOwner
 		}
 		if req.Search != nil {
 			next.Search = *req.Search
@@ -492,8 +504,9 @@ func (s *Server) putSettings(c *gin.Context) {
 					next.Models.Bindings = map[string]map[string]config.ModelRef{}
 				}
 				next.Models.Bindings[scope] = *req.Models.Bindings
-				if next.Product.FOFA() && policy.Configurable {
-					// Functional selections replace legacy global gateway pins.
+				if next.Product.FOFA() && policy.Configurable &&
+					cfg.Models.Bindings[scope]["conversation"] != next.Models.Bindings[scope]["conversation"] {
+					// An explicit conversation selection replaces the legacy global pin.
 					next.Models.AccountModel = ""
 					next.Models.DefaultSource = config.DefaultSourceAccount
 				}
@@ -612,5 +625,16 @@ func (s *Server) getTrace(c *gin.Context) {
 		s.fail(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"turn": turn, "events": events, "llm_calls": calls})
+	body := gin.H{"turn": turn, "events": events, "llm_calls": calls}
+	if turn.GraphTools {
+		// Tool results the graph was never told about: the measure of how much
+		// of the run the graph actually reflects.
+		unrecorded, err := s.engine.Store().GraphUnrecorded(c.Request.Context(), turn.ThreadID, turnID)
+		if err != nil {
+			s.fail(c, err)
+			return
+		}
+		body["graph_unrecorded"] = unrecorded
+	}
+	c.JSON(http.StatusOK, body)
 }

@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parent
@@ -285,7 +286,11 @@ class NativeSuccessorIdentityTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("recovery_identity", ROOT / "native_macos_recovery_identity.py")
         recovery = importlib.util.module_from_spec(spec); spec.loader.exec_module(recovery)
         source = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT.parent, text=True).strip()
-        writer, _ = recovery.build_writer(ROOT.parent, self.root / "writer", source)
+        # A shell can spell the checkout through a symlink, such as /var on macOS.
+        checkout_alias = self.root / "checkout-alias"
+        checkout_alias.symlink_to(ROOT.parent, target_is_directory=True)
+        with mock.patch.dict(os.environ, {"PWD": str(checkout_alias)}):
+            writer, _ = recovery.build_writer(checkout_alias, self.root / "writer", source)
         fixture = self.root / "fixture.c"
         fixture.write_text("int main(void) { return 0; }\n")
         subprocess.run(["xcrun", "clang", str(fixture), "-o", str(self.core(self.original))], check=True, capture_output=True)

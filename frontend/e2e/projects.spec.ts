@@ -21,9 +21,11 @@ async function send(page: Page, text: string) {
   await expect(statusBadge(page)).toContainText("Working")
   await expect(statusBadge(page)).toContainText("Idle", { timeout: 60_000 })
 
-  // Hermes-style: a write that landed is named in the transcript, not only
-  // in a panel the user may not have open.
-  await expect(page.getByTestId("memory-notice")).toBeVisible({ timeout: 60_000 })
+  // Wait for the saved-memory receipt even when the transcript also shows
+  // work graph progress.
+  const reviewNotice = page.getByTestId("transcript").getByTestId("memory-notice")
+    .filter({ hasText: /^Memory updated[:.]/ })
+  await expect(reviewNotice).toBeVisible({ timeout: 60_000 })
 }
 
 async function startInProject(page: Page, name: string) {
@@ -45,6 +47,32 @@ const projectRow = (page: Page, name: string) =>
 async function openMemory(page: Page) {
   await page.getByRole("tab", { name: "Memory" }).click()
 }
+
+test("an open sidebar shows a shared project created with no conversations", async ({ page, request }) => {
+  const name = `Incoming project ${Date.now()}`
+  const initialList = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/projects" && response.ok())
+  await page.goto("/")
+  await initialList
+  await expect(projectRow(page, name)).toHaveCount(0)
+  let navigations = 0
+  page.on("framenavigated", (frame) => {
+    if (frame === page.mainFrame()) navigations++
+  })
+
+  const response = await request.post("/api/projects", { data: { name } })
+  expect(response.ok()).toBe(true)
+  const { project } = await response.json() as { project: { id: string } }
+  try {
+    await expect(projectRow(page, name)).toBeVisible()
+    const renamed = `${name} renamed`
+    expect((await request.patch(`/api/projects/${project.id}`, { data: { name: renamed } })).ok()).toBe(true)
+    await expect(projectRow(page, renamed)).toBeVisible()
+    await expect(projectRow(page, name)).toHaveCount(0)
+    expect(navigations).toBe(0)
+  } finally {
+    expect((await request.delete(`/api/projects/${project.id}`)).ok()).toBe(true)
+  }
+})
 
 test("project settings load the current instruction and leave concurrent edits intact", async ({ page, request }) => {
   const name = `Shared project ${Date.now()}`
@@ -257,7 +285,7 @@ test("Project distillation says when there is no retained evidence", async ({ pa
   await createProject(page, project)
   await startInProject(page, project)
   await openMemory(page)
-  await page.getByTestId("knowledge-distill").click()
+  await page.getByTestId("project-distill").click()
   await page.getByRole("menuitem", { name: "Latest turn", exact: true }).click()
   await expect(page.getByTestId("project-distill-status")).toContainText("No retained evidence to distill.")
 })

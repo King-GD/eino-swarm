@@ -6,7 +6,205 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ## Unreleased
 
+- Desktop and phone conversations display Gateway-approved tool aliases, parameter previews, and progress as each tool runs.
+- Paired phone conversations display the Gateway's hosted tool timeout and retain completed tool activity in the transcript.
+- After collecting a successful worker result, the conversation host can make one tool-free attempt to finish a reasoning-only reply.
+
+### Added
+
+- Play audio directly in file previews on desktop, Web and paired phones.
+  The player supports pausing and seeking, and the original file remains downloadable.
+
+- The official Linux Web launcher offers to enable paired phone updates. After
+  local confirmation, it registers and starts the systemd service while
+  keeping the existing data directory and phone pairing.
+- Paired Android and iOS phones can check and confirm updates for an official
+  Linux archive installed with its systemd boot service. The host verifies
+  the matching release, saves unfinished tasks, and reverts to the previous
+  version if the initiating phone cannot confirm the isolated trial.
+- A desktop or paired phone conversation can direct its computer to continue a
+  named project task from another authorized desktop on the same account. The
+  acting computer reads the source history and files and carries out the work
+  in its current local task.
+
+- The work-graph picture has its own model check, separate from the write
+  protocol. A phrase is not a node, and a real subject linked only to a phrase
+  stays visible. Separate models check that ordinary answers are independent
+  of graph coverage and that commits and clears advance the revision.
+- Added model checks for graph owner changes, delayed panel reads, and
+  admission and receipt scoping during conversation replay.
+- Paired phones can edit and resend a previous user message. Resending keeps
+  its original images and quotations, replaces the following conversation,
+  and starts a new response from that point.
+- The work graph records an account, a table (one table, column or index) and
+  a file or directory as their own kinds. An account is the login; a host
+  glued to that login is refused, so the host stays a separate subject.
+- Work records replay supported file and Web tool results incrementally with
+  original evidence and zero model calls. **Enrich from text** uses the
+  selected model only when explicitly requested.
+- Text enrichment generates source-specific proposals in original turn order.
+  Trace records why it split a batch or retried an excerpt.
+
+### Fixed
+
+- Third-party Gateway delegates display their published thoughts, tools and
+  answers in separate areas in desktop and phone conversations. Concurrent
+  calls keep their own activity, including when they share a display name.
+- The macOS recovery proof build includes its signing test when invoked
+  through a symlinked checkout path.
+- Desktop and Web show immediate feedback after Stop and catch up with the
+  engine when the live stream misses the cancellation.
+- Read aloud, dictation and other auxiliary model calls follow the selected
+  conversation's Gateway source. Third-party presets keep their billing
+  confirmation, and direct Gateway requests use the Gateway's own quota.
+- PC conversations keep a Gateway-hosted MCP failure on its original turn,
+  without automatically resending billable work.
+- Phone-direct Responses keep a Gateway error on the original request once
+  the Gateway has accepted it.
+- Phone-direct incomplete replies show an error beside any partial text,
+  including after reopening the conversation.
+- Phone-direct Search and Fetch follow the selected Gateway model source when
+  switching between a third-party preset and Gateway models.
+- Phone-direct chat continues with the same model when cloud search or fetch
+  is declined for insufficient balance. The failed tool shows the reason.
+- The phone composer keeps the Model and Thinking controls available through
+  a tap so their pickers open even if the editor loses focus first. Tapping
+  a managed model shows its name and who controls the selection.
+- Paired phones download long work-record snapshots across bounded frames,
+  even when a small graph has long to-do results or evidence. Replies carry
+  the host data generation so the phone can verify the displayed snapshot.
+- Credential-free backups securely erase removed graph attribute values from
+  the archived SQLite pages.
+- Phone-direct Responses conversations can send follow-up messages after a
+  previous assistant reply, including after reopening the conversation.
+- A cloud Web tool that times out before receiving HTTP headers now leaves a
+  failed tool result and lets the phone's direct conversation continue.
+- Work records refresh when switching graph scopes, including scopes at the
+  same revision. A clear confirmation is bound to the shown task graph.
+- Graph replay preserves pending questions and planning graphs, and records
+  each completed source round with its own tool receipts. If a turn's graph
+  recording allowance cannot be saved, the original answer is published.
+- Capped evidence histories retain fresh citations. Graph reads handle large
+  sets of citations and keep an old citation unavailable when a later turn
+  reuses the event sequence. The exposure eval checks actual connectivity.
+- A same-kind lead linked to a confirmed subject stayed current when the link
+  was written the other way, or when that lead was only named on the link. The
+  host now retracts it without a version and without replacing its attributes.
+- A stored subject whose only link ended at a phrase disappeared with that
+  phrase. The phrase stays off the graph and the subject stays on it.
+- Pointing at a work-record node showed its name twice: once on the canvas
+  and again in the graph library's hover tooltip. The canvas name is the
+  only one.
+- The work-record graph in the side panel keeps a minimum height, so a long
+  to-do list scrolls instead of squeezing the picture away.
+- A turn that used tools and then answered without writing the graph now waits
+  once, in that same turn, for one `update_graph`. The answer is kept if that
+  call writes nothing. The host still does not invent the subjects.
+- Replaying a conversation into the graph gave each round only four model
+  calls, so the round stopped with "exceeds max iterations" while it was still
+  recording. A round now uses the manager's iteration cap.
+- The work graph no longer draws a plan, a phrase or an explanation as a node,
+  and it refuses to store one under `other`. A name with a space is a phrase. A new subject is stored only as an end of
+  a link, apart from the single subject of an empty graph, and a subject with
+  no link is not drawn. The panel can open the graph full screen;
+  the side panel names a node when it is pointed at.
+- Graph tool calls and results no longer keep credential values in stored
+  events, the transcript or backups. The model still receives a value from its
+  by-id read. Redaction covers repository URL userinfo, edits that supply only a
+  subject ID, and recovery checkpoints. A backup that skips a conversation drops
+  shared rows it touched, including rows another conversation later changed.
+- A refused `update_graph` no longer leaves the first part of the batch behind.
+  The in-progress to-do is a temporary picture; the official write is one
+  transaction, and a refusal writes nothing.
+- The phone compares the graph owner as well as the revision when polling.
+  Desktop keeps newer invalidations received during a failed fetch and retries a
+  missing revision once. Filtered reads and phone snapshots exclude transient
+  desktop previews. Replaying an `update_graph` receipt leaves the unrecorded
+  result count unchanged.
+- An external schedule observation needs a verbatim operator witness in its
+  own quote before it can bypass verification against local scheduling state.
+
 ### Changed
+
+- A graph-enabled manager can choose to save reusable findings using completed
+  tool receipts. A compact write schema and a receipt lookup support this
+  choice from the first model request. Answer delivery remains independent,
+  and Work records retains local replay and semantic enrichment.
+
+- Updated the Go engine and desktop runtime dependencies and refreshed the PC
+  and phone UI stacks, including chart rendering, Markdown and the test runner.
+- Updated the iOS and Android Capacitor runtime to 7.6.11. The iOS startup
+  adapter still validates the same bridge-script bytes before navigation.
+- Worker, planning, and terminal requests now reflect the tools available to
+  those roles and modes.
+
+- Work records, graph tools and replay now use the current task's graph.
+  Desktop, Web and paired phones can explicitly merge it into the separate
+  project graph and switch between the two views. Existing shared records
+  remain available in project scope.
+- Cross-desktop task continuation runs in a dedicated sub-agent. Its final
+  result returns to the ordinary conversation while source history and file
+  inspection stay in the sub-agent context.
+- Grouped six optional AI functions under Models with one configuration drawer
+  per function. Fresh installs enable automatic naming and opt in separately to
+  suggestions, graph recording, translation and voice. Naming follows the
+  Gateway title model or LOCAL default conversation model. Graph history stays
+  readable with automatic recording off.
+
+- The default single-request output cap is 64,000 tokens. Saved positive
+  values still apply after an upgrade.
+- A successful graph write returns the subject ids and a link count instead of
+  every link, and the kind list on the tool no longer repeats each kind's
+  prose, so each later model call carries less.
+- A graph write no longer refuses a batch because a new subject repeats its ref
+  as an id, a link end is prefixed with `ref:`, or a subject carries an
+  attribute its kind does not declare. Those are repaired or omitted, and a ref
+  from an earlier write in this process still resolves. A subject or to-do id
+  that the host did not mint (no `sj_` / `td_` prefix) is treated as a new one,
+  an empty `own_tool_call_ids` is the same as omitting it, and a named tool call
+  that never happened falls back to citing the caller's real results. The
+  omitted-attribute list is deduplicated. The `app` kind is named "Product or
+  app" so a product is not filed as `other`.
+- The graph tool definitions and guidance are shorter (parameter prose, the
+  read tool, link/evidence extras), which cuts the per-call cost of keeping the
+  graph on. Evidence given by hand is an external address; the model cites its
+  own tool calls with `own_tool_call_ids`. The exposure and query evaluation
+  prompts say the input files are in the workspace root, and the exposure prompt
+  names the task `results` directory for its answer.
+- A newly finished to-do is shown in progress and then marked done by the host
+  in the same graph write, so the model does not spend another call only to
+  flip that status. Guidance also says each distinct thing is its own subject.
+- A graph write that links a lead to a confirmed subject of the same kind stores
+  that lead as retracted. Two leads, or two confirmed subjects, stay as written.
+  The digest lists current subjects separately from retracted ones, and the
+  guidance tells the model not to hand the same check to a second worker.
+- The exposure and query acceptance tasks allow 20 minutes. A finished graph was
+  being cut off at 15 minutes while the model was still checking the deliverable.
+- A graph write with no usable evidence cites the caller's own completed tool
+  results instead of refusing the batch. A later call that repeats the title of
+  a to-do still in progress settles that to-do. The query-extraction task asks
+  for one current statement and retracted earlier ones.
+- The working-graph guidance records to-dos first and the findings in one later
+  call, and a corrected identity is a new subject linked to the retracted one.
+  The digest no longer asks for a graph write per tool result. Eval checks for
+  the exposure and query tasks read the task `results/` deliverable.
+- Work records and the project Knowledge base are replaced by one work graph.
+  The model records what the work is about (subjects and links) and keeps an
+  ordered to-do list; the host stores it and never decides what a to-do is.
+  The turn is not blocked at its end for an incomplete graph; the number of
+  unrecorded tool results appears in Trace instead. Memory distillation now
+  covers project Memory only. See [Work graph](GRAPH.md).
+  (`F-131`, `F-132`, `F-133`, `F-141`, `C-037`, `C-054`, `C-056`, `C-062`)
+- Compatibility: legacy Nuwa, work-record and Knowledge/Wiki tables stay on
+  disk, are not imported, shown or sent to the model, are still deleted with
+  their conversation or project, and are still carried and filtered by backups.
+  The phone project RPC still accepts and ignores the `nuwa_*` fields. The older
+  `work_ledger` and `knowledge` settings keys are ignored. A turn that started
+  in Nuwa mode before the upgrade ends with "the Nuwa mode was removed" when
+  continued, retried or recovered after a restart. (`C-064`)
+- Worker model binding and the explicit stale-model recovery stay; the
+  contract that also covered Nuwa orchestration now covers only those.
+  (`F-141`, `C-037`)
 
 - The FOFA palette now restyles components through tokens the components read, instead of global overrides outside the cascade layers. A class passed by a caller (for example a round voice button) keeps working under FOFA. Palette tokens moved to `frontend/src/styles/palettes.css`. zwai keeps its colors; its tooltips take the translucent glass described below.
 
@@ -22,13 +220,60 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 - The Chinese sub-agent wait count now says it counts successful finishes, matching the English.
 
+- External scheduling observations can be published despite an incorrect scope
+  quote. Application schedule claims still require exact quotations and
+  current persisted evidence. Desktop/Web and phone now distinguish invalid
+  verification responses from failed requests when deferring an answer, and
+  Trace retains the final attempt's structured failure reason.
+  (`F-150`, `C-009`)
+
+- Projects created or renamed from a paired phone now appear in the open
+  desktop and web sidebars without a page reload.
+
+- Force-graph nodes in the Work records panel were not clickable because the
+  graph library's hit-testing needs an explicit `nodePointerAreaPaint`; the
+  canvas now declares one. Found while writing the desktop end-to-end test.
+  (`F-134`)
+
 - The native window-corner cover test expects the colour actually painted at the sampled corner, which is the title bar rail when the sidebar is open.
 
 ### Removed
 
+- The Nuwa project mode (planner/executor model split, `nuwa_*` project
+  fields, verify and fix budgets), the work-record ledger (`record_work`,
+  `read_work`, `/api/threads/:id/work*`, phone `thread_work`) and the project
+  Knowledge base with the Wiki graph build (`/knowledge*` routes,
+  `read_knowledge`, `record_knowledge`, phone `project_knowledge*`, the `wiki_*`
+  distillation fields and the Knowledge global setting) are gone, along with
+  the swarm-library capabilities only Nuwa used (recursive delegation,
+  verification admission and the worker tool scope). Their features and
+  contracts (`F-136`, `F-138`, `F-139`, `C-053`, `C-055`) leave the current
+  lists and are not reused. Legacy data is kept as described under Changed.
+  (`C-064`)
+
 - PC and Web no longer scan or show local Claude, Codex or Cursor tasks, even with old enabled settings. Paired phones receive no local task data and hide the entry when connected to older hosts. This retires `F-223`, `C-014` and `C-018`. (`F-220`, `C-006`)
 
 ### Added
+
+- Work graph: the tools `update_graph` and `read_graph`, a bounded digest on
+  every model request, `GET /api/threads/:id/graph`,
+  `GET /api/projects/:id/graph`, `GET /api/graph/kinds`, the `graph_updated`
+  stream event, the phone RPC `graph` (bounded by `graph_too_large`, with a
+  short reply when the revision is unchanged), `graph_unrecorded` in Trace and
+  the `swarm.graph` setting (default on). Subjects merge by declared identity
+  keys, an ambiguous write is refused, identity values never change, credentials
+  never leave the model's by-id read, and confirming or finishing needs
+  evidence. (`F-131`, `F-132`, `F-133`, `F-161`, `F-174`, `F-311`,
+  `C-056`, `C-057`, `C-058`, `C-059`, `C-060`, `C-061`, `C-062`, `C-063`)
+- The Work records panel on desktop and Web shows the graph above the ordered
+  to-dos, read-only, with 13 built-in subject kinds and a generic one. A ring
+  is dashed while unanalysed or pending, flowing while a to-do is being done,
+  solid when settled, and grey when retracted. Paired phones show the same
+  records. The EASM portrait plugin is unchanged. (`F-134`, `F-226`)
+- The model-checked write protocol `models/graph/GraphStore.tla` runs in
+  `make model-check`. (`C-057`, `C-059`, `C-060`)
+- Evaluation tasks `graph-exposure-analysis` and `graph-fofa-query`, and the
+  `graph_count` check that grades the stored graph. (`F-431`, `C-058`)
 
 - Paired phones open task files directly from conversation messages and worker
   logs. When several files share a name, choose the path before opening the

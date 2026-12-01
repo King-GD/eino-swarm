@@ -105,6 +105,9 @@ func (m *responsesModel) requestOnce(ctx context.Context, in []*schema.Message, 
 		return nil, responsesRequest{}, err
 	}
 	body := map[string]any{"model": strings.TrimSpace(m.provider.Model)}
+	if observe, _ := ctx.Value(gatewayToolObserverKey{}).(func(GatewayToolLifecycle)); stream && observe != nil {
+		body["tool_events"] = map[string]string{"version": "2"}
+	}
 	if o.Model != nil {
 		body["model"] = *o.Model
 	}

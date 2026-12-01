@@ -935,6 +935,23 @@ final class BindFlowTests: XCTestCase {
     message.tap()
   }
 
+  private func tapPickerAboveKeyboard(_ app: XCUIApplication, _ control: XCUIElement) {
+    let keyboard = app.keyboards.firstMatch
+    var rect = CGRect.zero
+    let visiblyAboveKeyboard = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+      guard keyboard.exists, control.isHittable else { return false }
+      rect = control.frame
+      return rect.width > 0 && rect.maxY < keyboard.frame.minY
+    }, object: nil)
+    XCTAssertEqual(XCTWaiter.wait(for: [visiblyAboveKeyboard], timeout: 8), .completed)
+    let bounds = app.frame
+    // Accessibility taps can scroll the WebView to its pre-keyboard position.
+    app.coordinate(withNormalizedOffset: CGVector(
+      dx: (rect.midX - bounds.minX) / bounds.width,
+      dy: (rect.midY - bounds.minY) / bounds.height
+    )).tap()
+  }
+
   private func assertComposerAboveKeyboard(_ app: XCUIApplication) {
     let message = app.textViews["Message"].firstMatch
     let stop = app.buttons["Stop"].firstMatch
@@ -959,22 +976,6 @@ final class BindFlowTests: XCTestCase {
     let thinking = composerPickerControl(app, label: "Thinking level")
     let stop = app.buttons["Stop"].firstMatch
     let mic = app.buttons["Start voice input"].firstMatch
-    let keyboard = app.keyboards.firstMatch
-    func tapPickerAboveKeyboard(_ control: XCUIElement) {
-      var rect = CGRect.zero
-      let visiblyAboveKeyboard = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-        guard keyboard.exists, control.isHittable else { return false }
-        rect = control.frame
-        return rect.width > 0 && rect.maxY < keyboard.frame.minY
-      }, object: nil)
-      XCTAssertEqual(XCTWaiter.wait(for: [visiblyAboveKeyboard], timeout: 8), .completed)
-      let bounds = app.frame
-      // Accessibility taps can scroll the WebView to its pre-keyboard position.
-      app.coordinate(withNormalizedOffset: CGVector(
-        dx: (rect.midX - bounds.minX) / bounds.width,
-        dy: (rect.midY - bounds.minY) / bounds.height
-      )).tap()
-    }
     XCTAssertTrue(agents.waitForExistence(timeout: 15))
     XCTAssertTrue(mic.waitForExistence(timeout: 8))
     XCTAssertFalse(model.exists)
@@ -992,7 +993,7 @@ final class BindFlowTests: XCTestCase {
     XCTAssertTrue(model.isHittable)
     recordAgentPage(app, name: "composer-focused")
 
-    tapPickerAboveKeyboard(model)
+    tapPickerAboveKeyboard(app, model)
     XCTAssertTrue(app.otherElements["scripted"].firstMatch.waitForExistence(timeout: 5))
     recordAgentPage(app, name: "composer-model-picker")
     let closePicker = app.buttons["Close"].firstMatch
@@ -1022,6 +1023,65 @@ final class BindFlowTests: XCTestCase {
     XCTAssertEqual(message.value as? String, "Keep this draft")
     XCTAssertTrue(app.buttons["Send"].firstMatch.isEnabled)
     recordAgentPage(app, name: "composer-stop-retains-draft")
+  }
+
+  func testModelPickerOpensFromKeyboardAfterFailedTurn() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    let back = app.buttons["Back"].firstMatch
+    XCTAssertTrue(back.waitForExistence(timeout: 12))
+    back.tap()
+    let thread = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Sweep the unused exports'")).firstMatch
+    XCTAssertTrue(thread.waitForExistence(timeout: 8))
+    thread.tap()
+    XCTAssertTrue(app.staticTexts["the model service returned a response that could not be decoded"].waitForExistence(timeout: 8))
+    XCTAssertFalse(app.buttons["Send"].firstMatch.isEnabled)
+
+    let model = composerPickerControl(app, label: "Model")
+    XCTAssertFalse(model.exists)
+    focusMessage(app)
+    tapPickerAboveKeyboard(app, model)
+    XCTAssertTrue(app.otherElements["scripted"].firstMatch.waitForExistence(timeout: 5), "one tap must open the model list with the keyboard up")
+    app.buttons["Refresh models"].firstMatch.tap()
+    let replacement = app.otherElements["scripted-next"].firstMatch
+    XCTAssertTrue(replacement.waitForExistence(timeout: 8))
+    recordAgentPage(app, name: "failed-turn-model-picker")
+    replacement.tap()
+
+    XCTAssertTrue(app.buttons["Close"].firstMatch.waitForNonExistence(timeout: 5))
+    XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+    app.typeText("Keep editing")
+    XCTAssertEqual(app.textViews["Message"].firstMatch.value as? String, "Keep editing")
+    tapPickerAboveKeyboard(app, model)
+    XCTAssertTrue(replacement.waitForExistence(timeout: 5))
+    XCTAssertEqual(replacement.value as? String, "1", "the chosen model must remain selected")
+    recordAgentPage(app, name: "failed-turn-model-selected")
+  }
+
+  func testManagedModelDetailsOpenFromKeyboard() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    let back = app.buttons["Back"].firstMatch
+    XCTAssertTrue(back.waitForExistence(timeout: 12))
+    back.tap()
+    let thread = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Sweep the unused exports'")).firstMatch
+    XCTAssertTrue(thread.waitForExistence(timeout: 8))
+    thread.tap()
+    XCTAssertTrue(app.staticTexts["the model service returned a response that could not be decoded"].waitForExistence(timeout: 8))
+
+    let model = composerPickerControl(app, label: "Managed model")
+    focusMessage(app)
+    tapPickerAboveKeyboard(app, model)
+    XCTAssertTrue(app.staticTexts["This mode uses a gateway-managed conversation model."].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["shared-model"].exists)
+    XCTAssertFalse(app.buttons["Refresh models"].exists)
+    recordAgentPage(app, name: "failed-turn-managed-model")
+    app.buttons["Close"].firstMatch.tap()
+    XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+    app.typeText("Keep editing")
+    XCTAssertEqual(app.textViews["Message"].firstMatch.value as? String, "Keep editing")
   }
 
   func testThinkingPickerReturnsToEditing() throws {

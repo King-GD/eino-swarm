@@ -10,7 +10,8 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
-const messageSourceKey = "zwai_message_source"
+// This historical correction remains recognizable in saved conversations.
+const legacyGraphRecordCue = "Tool results from this turn are not on the working graph yet. Record each distinct thing they established with one update_graph call, then answer. Do not repeat those tools."
 
 func withMessageSource(message *schema.Message, source string) *schema.Message {
 	if message == nil || source == "" {
@@ -19,7 +20,7 @@ func withMessageSource(message *schema.Message, source string) *schema.Message {
 	if message.Extra == nil {
 		message.Extra = map[string]any{}
 	}
-	message.Extra[messageSourceKey] = source
+	message.Extra[store.MessageSourceKey] = source
 	return message
 }
 
@@ -31,7 +32,7 @@ func messageSource(message *schema.Message) string {
 	if message == nil {
 		return ""
 	}
-	source, _ := message.Extra[messageSourceKey].(string)
+	source, _ := message.Extra[store.MessageSourceKey].(string)
 	return source
 }
 
@@ -57,7 +58,7 @@ func inputMessageSource(in UserInput) string {
 func legacyRuntimeCue(text string) bool {
 	switch text {
 	case GoalContinueText(), legacyGoalContinueCue, workerCollectionCorrectionCue, modelRetryCue, reasoningOutputRecoveryCue,
-		resumeCue, resumeWorkersCue, parkedWorkersCue, scheduleCompletionCue,
+		resumeCue, resumeWorkersCue, parkedWorkersCue, scheduleCompletionCue, legacyGraphRecordCue,
 		scheduleAnswerCorrectionCue, legacyScheduleAnswerCorrectionCue, goalSessionWrapSteer(), "[steer] " + goalSessionWrapSteer():
 		return true
 	}

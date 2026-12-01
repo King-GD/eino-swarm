@@ -170,6 +170,10 @@ export function revealBlockIds(blocks: Block[], query: string): string[] {
   if (needle.length < FIND_REVEAL_MIN) return []
   for (const block of blocks) {
     if (countMatches(hiddenSearchText(block), needle) > 0) return [block.id]
+    if (block.gatewayChildren) {
+      const nested = revealBlockIds(block.gatewayChildren, query)
+      if (nested.length) return nested
+    }
   }
   return []
 }

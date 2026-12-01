@@ -23,9 +23,10 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
-// CallRecord is one model request or a Backoff wait, as the trace reports it.
+// CallRecord is a model request or a separate live observation for its trace.
 type CallRecord struct {
 	Backoff          *BackoffRecord
+	GatewayTool      *GatewayToolLifecycle
 	AgentID          string
 	WorkerGeneration int
 	ProviderID       string
@@ -43,7 +44,7 @@ type CallRecord struct {
 	BuiltinTools     []BuiltinToolEvent
 }
 
-// Recorder receives completed model requests and separate Backoff observations.
+// Recorder receives completed model requests and separate live observations.
 // Implementations must be safe for concurrent use: a swarm calls several models
 // at once. A Backoff observation must not be counted as a request or billed usage.
 type Recorder func(CallRecord)
@@ -520,6 +521,7 @@ func wrap(m model.BaseChatModel, agentID string, p config.Provider, effort strin
 		// gate again would count a cancelled wait as a completed model call.
 		r.inner, r.gate, r.policyUse = shared.inner, shared.gate, shared.policyUse
 		r.onResult, r.roleSource, r.refreshPolicy = shared.onResult, shared.roleSource, shared.refreshPolicy
+		r.gatewayToolEvents = shared.gatewayToolEvents
 	}
 	return r
 }
@@ -530,16 +532,17 @@ func wrap(m model.BaseChatModel, agentID string, p config.Provider, effort strin
 // conversation's reasoning effort as a per-call option, which keeps the shared
 // client cached instead of one instance per thinking level.
 type recordingModel struct {
-	policyUse  func() (func(), error)
-	roleSource func() *AccountSource
-	onResult   func(error)
-	inner      model.BaseChatModel
-	gate       *backoffGate
-	agentID    string
-	providerID string
-	model      string
-	baseURL    string
-	reasoning  string
+	policyUse         func() (func(), error)
+	roleSource        func() *AccountSource
+	gatewayToolEvents func() bool
+	onResult          func(error)
+	inner             model.BaseChatModel
+	gate              *backoffGate
+	agentID           string
+	providerID        string
+	model             string
+	baseURL           string
+	reasoning         string
 
 	// Account chat can refresh a suspended grant before this request.
 	refreshPolicy func(context.Context) error
@@ -637,6 +640,11 @@ func (r *recordingModel) streamOnce(ctx context.Context, in []*schema.Message, o
 	ctx, builtin := observeBuiltinTools(ctx, recorder != nil)
 	ctx, route := observeRouteRejection(ctx)
 	progress, _ := ctx.Value(backoffProgressKey{}).(func())
+	if recorder != nil && r.agentID == swarm.DefaultManagerID && r.gatewayToolEvents != nil && r.gatewayToolEvents() {
+		ctx = context.WithValue(ctx, gatewayToolObserverKey{}, func(event GatewayToolLifecycle) {
+			recorder(CallRecord{AgentID: r.agentID, GatewayTool: &event})
+		})
+	}
 	start := time.Now()
 	opts, thinkingOff := r.firstRequestOptions(opts)
 	stream, err := r.inner.Stream(ctx, in, opts...)

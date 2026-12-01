@@ -5,7 +5,7 @@ import type { FileLocation } from "@/lib/types"
 
 type PreviewState = { key: string; file?: FilePreview; url?: string; error?: string }
 
-/** Each selection owns its request and image URL. Closing or changing the
+/** Each selection owns its request and Blob URL. Closing or changing the
  * conversation must not let a late file replace the currently visible one. */
 export function useFilePreview(threadId: string, path: string, location?: FileLocation) {
   const [revision, refresh] = useReducer((n: number) => n + 1, 0)
@@ -21,7 +21,7 @@ export function useFilePreview(threadId: string, path: string, location?: FileLo
       : readFilePreview(threadId, path, controller.signal)
     void load.then((file) => {
       if (controller.signal.aborted) return
-      if (file.kind === "image") url = URL.createObjectURL(file.blob)
+      if (file.kind === "image" || file.kind === "audio") url = URL.createObjectURL(file.blob)
       setState({ key, file, url })
     }).catch((cause: unknown) => {
       if (!controller.signal.aborted) {

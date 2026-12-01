@@ -90,7 +90,20 @@ func buildFull(ctx context.Context, conn *sql.Conn, dataDir string, omit bool, s
 		cleanup()
 		return Manifest{}, nil, nil, err
 	}
+	// Enable secure deletion before redacting any graph payloads in the snapshot.
 	if err := stripWikiScanCache(ctx, conn, "snap"); err != nil {
+		detach(context.Background(), conn, "snap")
+		cleanup()
+		return Manifest{}, nil, nil, err
+	}
+	if omit {
+		if err := stripGraphSecrets(ctx, conn, "snap"); err != nil {
+			detach(context.Background(), conn, "snap")
+			cleanup()
+			return Manifest{}, nil, nil, err
+		}
+	}
+	if err := scrubGraphToolPayloads(ctx, conn, "snap"); err != nil {
 		detach(context.Background(), conn, "snap")
 		cleanup()
 		return Manifest{}, nil, nil, err
@@ -167,7 +180,14 @@ func buildProject(ctx context.Context, conn *sql.Conn, dataDir, projectID string
 	if err := omitThreads(ctx, conn, "dst", omittedIDs(skipped)); err != nil {
 		return fail(err)
 	}
+	// Enable secure deletion before redacting any graph payloads in the snapshot.
 	if err := stripWikiScanCache(ctx, conn, "dst"); err != nil {
+		return fail(err)
+	}
+	if err := stripGraphSecrets(ctx, conn, "dst"); err != nil {
+		return fail(err)
+	}
+	if err := scrubGraphToolPayloads(ctx, conn, "dst"); err != nil {
 		return fail(err)
 	}
 	if err := stripStartupRecoveryIndex(ctx, conn, "dst"); err != nil {

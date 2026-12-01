@@ -14,6 +14,7 @@ import { normalizeTidyReport } from "@/lib/skill-tidy"
  *  conversation store does, many times a second. */
 interface ProjectsState {
   projects: Project[]
+  projectsRevision?: string
   /** The sidebar's filter, and the project a new conversation lands in. */
   selectedId?: string
   /** Whose memory `memory` belongs to, so a stale panel is never shown next
@@ -37,7 +38,7 @@ interface ProjectsState {
   pendingReviewAfter?: number
   error?: string
 
-  refresh: () => Promise<void>
+  refresh: (options?: { revision?: string; silent?: boolean }) => Promise<void>
   select: (id?: string) => void
   beginReview: (threadId?: string, projectId?: string, afterSeq?: number) => void
   awaitReview: (turnId: string, threadId?: string) => void
@@ -140,18 +141,23 @@ export const useProjects = create<ProjectsState>((set, get) => ({
     }
   },
 
-  refresh: async () => {
+  refresh: async ({ revision, silent } = {}) => {
+    const baseline = get().projects
+    if (silent && revision === get().projectsRevision) return
     try {
       const projects = await api.projects()
+      // A sidebar read can overlap a local save or a newer listing.
+      if (get().projects !== baseline) return
       set((s) => ({
         projects,
+        projectsRevision: revision,
         // A project deleted in another window must not stay selected.
         selectedId: projects.some((p) => p.id === s.selectedId)
           ? s.selectedId
           : undefined,
       }))
     } catch (e) {
-      set({ error: message(e) })
+      if (!silent) set({ error: message(e) })
     }
   },
 
@@ -159,7 +165,9 @@ export const useProjects = create<ProjectsState>((set, get) => ({
 
   create: async (patch) => {
     const project = await api.createProject(patch)
-    set((s) => ({ projects: [project, ...s.projects] }))
+    set((s) => s.projects.some((p) => p.id === project.id)
+      ? s
+      : { projects: [project, ...s.projects] })
     return project
   },
 

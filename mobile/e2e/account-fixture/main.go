@@ -62,6 +62,7 @@ type fixture struct {
 	review                            string
 	api, showPC                       bool
 	startMode, catalogMode, modelMode string
+	reasoningAdvance                  chan struct{}
 	webMode                           string
 	pcThreadID                        string
 	flow                              *flow
@@ -206,6 +207,10 @@ func (f *fixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				if mode := r.URL.Query().Get(key); mode != "" {
 					*target = mode
 				}
+			}
+			if r.URL.Query().Get("reasoning_advance") == "1" && f.reasoningAdvance != nil {
+				close(f.reasoningAdvance)
+				f.reasoningAdvance = nil
 			}
 			if review := r.URL.Query().Get("review"); review != "" {
 				if review != "pending" && review != "approved" && review != "rejected" {

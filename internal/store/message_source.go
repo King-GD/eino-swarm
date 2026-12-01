@@ -8,6 +8,7 @@ import (
 )
 
 const (
+	MessageSourceKey     = "zwai_message_source"
 	MessageSourceHuman   = "human"
 	MessageSourceRuntime = "runtime"
 )

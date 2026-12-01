@@ -39,6 +39,10 @@ export function turnsFromMessages(messages: DirectMessage[]): WireTurn[] {
   return turns
 }
 
+export function missingAttachmentData(message: DirectMessage): boolean {
+  return message.attachments?.some((item) => !item.dataUrl && !(item.kind === "file" && item.text !== undefined)) ?? false
+}
+
 export function partsFromMessage(message: DirectMessage): WirePart[] {
   const parts: WirePart[] = []
   if (message.text) parts.push({ kind: "text", text: message.text })
@@ -53,7 +57,7 @@ export function partsFromMessage(message: DirectMessage): WirePart[] {
         mediaType: item.mediaType || "image/png",
         dataUrl: item.dataUrl,
       })
-    } else if (item.text) {
+    } else if (item.text !== undefined) {
       parts.push({ kind: "text", text: item.name + "\n" + item.text })
     } else if (item.dataUrl) {
       parts.push({

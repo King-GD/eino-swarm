@@ -37,6 +37,7 @@ func TestRestoreSnapshotPreservesBothCorrectionAllowances(t *testing.T) {
 			events := []store.Event{
 				{TurnID: turn.ID, Kind: KindModelRetry, AgentID: "manager", Text: `{"reason":"schedule_claim_unverified"}`},
 				{TurnID: turn.ID, Kind: KindModelRetry, AgentID: "manager", Text: `{"reason":"workers_uncollected"}`},
+				{TurnID: turn.ID, Kind: KindModelRetry, AgentID: "manager", Text: `{"reason":"reasoning_only_final"}`},
 				{TurnID: turn.ID, Kind: KindRestartCheckpoint, Text: string(cp)},
 				{TurnID: other.ID, Kind: KindMaxIterationsContinued, AgentID: "manager"},
 				{TurnID: turn.ID, Kind: KindMaxIterationsContinued, AgentID: "worker"},
@@ -70,8 +71,8 @@ func TestRestoreSnapshotPreservesBothCorrectionAllowances(t *testing.T) {
 				t.Fatalf("schedule allowance was lost: used=%v err=%v", used, err)
 			}
 			wantCollection := !tc.extend || tc.spendAgain
-			if used, err := e.workerCollectionContinued(turn, snapshot); err != nil || used != wantCollection {
-				t.Fatalf("collection allowance changed: used=%v want=%v err=%v", used, wantCollection, err)
+			if receipts, err := e.managerCompletionReceipts(turn, snapshot); err != nil || receipts.workerCollection != wantCollection || !receipts.visibleFinal {
+				t.Fatalf("completion receipts changed: %+v, want workerCollection=%v and visibleFinal=true, err=%v", receipts, wantCollection, err)
 			}
 		})
 	}

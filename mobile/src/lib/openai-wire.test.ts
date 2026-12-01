@@ -107,7 +107,7 @@ describe("openai wire", () => {
     expect(pieceFromData(JSON.stringify({ usage: { output_tokens_details: { reasoning_tokens: 0 } } }), true)).toBeNull()
   })
 
-  it("uses input_text for the user and output_text for the assistant", () => {
+  it("puts a plain assistant reply back into Responses as a string", () => {
     const body = responsesRequestBody(
       "m",
       [
@@ -120,14 +120,43 @@ describe("openai wire", () => {
       "medium",
     )
     expect(body.reasoning).toEqual({ effort: "medium", summary: "auto" })
-    const input = body.input as { role: string; content: { type: string }[] }[]
-    expect(input[0].content[0].type).toBe("input_text")
-    expect(input[1].content[0].type).toBe("output_text")
-    expect(input[2].content[0].type).toBe("input_image")
+    expect(body.input).toEqual([
+      { role: "user", content: [{ type: "input_text", text: "hello" }] },
+      { role: "assistant", content: "hi" },
+      { role: "user", content: [{ type: "input_image", image_url: "data:image/png;base64,aa" }] },
+    ])
     expect(responsesRequestBody("m", turns, "")).not.toHaveProperty("reasoning")
     expect(responsesRequestBody("m", turns, "high", { summary: false }).reasoning).toEqual({
       effort: "high",
     })
+  })
+
+  it("retains text order and legacy rich assistant parts as Responses input", () => {
+    const image = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAIAAAA2iEnWAAAAEklEQVR4nGP4bySgcOYDAwoFAF/KCVhRsx0PAAAAAElFTkSuQmCC"
+    const file = "data:text/plain;base64,YQ=="
+    expect(responsesRequestBody("m", [
+      { role: "assistant", parts: [
+        { kind: "text", text: "line one\n " },
+        { kind: "text", text: "" },
+        { kind: "text", text: "line two" },
+      ] },
+      { role: "assistant", parts: [
+        { kind: "text", text: "before" },
+        { kind: "image", mediaType: "image/png", dataUrl: image },
+        { kind: "text", text: "after" },
+        { kind: "file", mediaType: "text/plain", dataUrl: file, name: "a.txt" },
+      ] },
+      { role: "assistant", parts: [] },
+    ], "").input).toEqual([
+      { role: "assistant", content: "line one\n \n\nline two" },
+      { role: "assistant", content: [
+        { type: "input_text", text: "before" },
+        { type: "input_image", image_url: image },
+        { type: "input_text", text: "after" },
+        { type: "input_file", filename: "a.txt", file_data: file },
+      ] },
+      { role: "assistant", content: "" },
+    ])
   })
 
   it("reads model ids and ignores a duplicate", () => {
@@ -224,5 +253,11 @@ describe("openai wire", () => {
     expect(errorText("plain failure", 500)).toBe("plain failure")
     expect(redact("bearer secret-value refused", "secret-value")).toBe("bearer ••• refused")
     expect(redact("bearer secret-value refused", "")).toBe("bearer secret-value refused")
+  })
+
+  it("rejects a named incomplete event and a failed Responses snapshot", () => {
+    const body = { response: { status: "incomplete", incomplete_details: { reason: "unspecified" } } }
+    expect(() => pieceFromData(JSON.stringify(body), false, "response.incomplete")).toThrow("responses_incomplete")
+    expect(() => replyFromJSON({ object: "response", status: "failed", output: [] })).toThrow("responses_failed")
   })
 })

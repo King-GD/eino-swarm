@@ -51,6 +51,10 @@ func TestDelegatedWorkerQueriesOriginalProjectHistoryAtItsHTTPBoundary(t *testin
 		available := false
 		for _, tl := range request.Tools {
 			available = available || tl.Function.Name == ToolQueryHistory
+			switch tl.Function.Name {
+			case ToolAskUser, ToolScheduleWake, ToolScheduleTask, ToolCancelSchedule, ToolReportSchedule:
+				t.Errorf("worker HTTP request advertised %s, which can only refuse", tl.Function.Name)
+			}
 		}
 		if !available || len(request.Messages) == 0 || !strings.Contains(request.Messages[0].Content, project.ID) || !strings.Contains(request.Messages[0].Content, current.ID) {
 			t.Error("worker model input lost the mounted history tool or current identity")
@@ -71,6 +75,27 @@ func TestDelegatedWorkerQueriesOriginalProjectHistoryAtItsHTTPBoundary(t *testin
 		}
 		if !found {
 			t.Error("worker's SQL result did not reach its actual next model request")
+		}
+		if step == 2 {
+			// A guessed tool name can still reach the executor. It must refuse
+			// without arming a wait or blocking on a human answer.
+			writeContextFlowReply(w, request.Stream, map[string]any{"tool_calls": []any{
+				map[string]any{"index": 0, "id": "worker-ask", "type": "function",
+					"function": map[string]any{"name": ToolAskUser, "arguments": `{"questions":[{"id":"q","prompt":"Which option?","options":[{"id":"a","label":"A"},{"id":"b","label":"B"}]}]}`}},
+				map[string]any{"index": 1, "id": "worker-wake", "type": "function",
+					"function": map[string]any{"name": ToolScheduleWake, "arguments": `{"delay_s":60,"prompt":"Check the result again."}`}},
+			}}, "tool_calls")
+			return
+		}
+		refusals := map[string]string{}
+		for _, message := range request.Messages {
+			if message.Role == "tool" {
+				refusals[message.ToolCallID] = message.Content
+			}
+		}
+		if !strings.Contains(refusals["worker-ask"], "workers cannot ask") ||
+			!strings.Contains(refusals["worker-wake"], "workers cannot schedule") {
+			t.Error("guessed names did not return their original worker denial receipts")
 		}
 		writeContextFlowReply(w, request.Stream, map[string]any{"content": "Original source read: " + peer.ID}, "stop")
 	}))
@@ -131,9 +156,12 @@ func TestDelegatedWorkerQueriesOriginalProjectHistoryAtItsHTTPBoundary(t *testin
 	if err != nil || !strings.Contains(result, peer.ID) || !strings.Contains(result, `"status":"done"`) {
 		t.Fatalf("worker collection=%s %v", result, err)
 	}
+	if schedules, err := e.store.ListSchedules(); err != nil || len(schedules) != 0 {
+		t.Fatalf("a refused worker call affected the scheduler: rows=%d err=%v", len(schedules), err)
+	}
 	mu.Lock()
 	defer mu.Unlock()
-	if steps != 2 {
-		t.Fatalf("worker requests=%d want query then original-source result", steps)
+	if steps != 3 {
+		t.Fatalf("worker requests=%d want query, original-source result, and refusals", steps)
 	}
 }

@@ -129,7 +129,9 @@ def build_writer(checkout, destination, source):
     overlay = destination / "overlay.json"
     save(overlay, {"Replace": {str(checkout / "internal/desktop/zz_recovery_identity_test.go"): str(template)}})
     binary = destination / "recovery-identity-writer.test"
-    environment = dict(os.environ, GOENV="off", GOWORK="off", GOFLAGS="-mod=readonly", GOTOOLCHAIN="local")
+    # Go can use a symlinked PWD for package paths. Match the resolved overlay key.
+    environment = dict(os.environ, GOENV="off", GOWORK="off", GOFLAGS="-mod=readonly", GOTOOLCHAIN="local",
+                       PWD=str(checkout))
     run(["go", "test", "-c", "-overlay", overlay, "-o", binary, "./internal/desktop"], destination, "compile", cwd=checkout, env=environment)
     if inputs != writer_inputs(checkout, destination, source, "after") or template_hash != sha(template.read_bytes()):
         raise ValueError("writer inputs changed during compilation")
@@ -178,7 +180,11 @@ def prepare(writer, writer_binding, original, version, source, destination, *, o
     run([writer, "-test.run", "^TestNativeRecoveryIdentityWriter$", "-test.v", "-test.timeout", "30s"],
         destination, "actual-writer", env=environment, timeout=35)
     actual = destination / "actual-writer"
-    result = json.loads((actual / "actual-Q-WriteMacApp-result.json").read_text())
+    try:
+        result = json.loads((actual / "actual-Q-WriteMacApp-result.json").read_text())
+    except FileNotFoundError as error:
+        raise RuntimeError("actual writer exited successfully without a result. "
+                           "See actual-writer.stdout and actual-writer.stderr") from error
     if result.get("original_sha256") != sha(before) or result.get("original_unchanged") is not True or len(result.get("rows", [])) != 2:
         raise ValueError("actual writer did not retain the original")
     expected_payload = payload_fingerprint(before)

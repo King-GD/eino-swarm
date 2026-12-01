@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 
+	swarm "github.com/LubyRuffy/eino-swarm"
 	"github.com/LubyRuffy/eino-swarm/internal/config"
 	"github.com/LubyRuffy/eino-swarm/internal/mcpclient"
 	"github.com/LubyRuffy/eino-swarm/internal/provider"
@@ -23,6 +24,8 @@ const publicModelTransport = "the connection to the model service dropped"
 const publicModelReadTimeout = "model response read timed out"
 
 const publicModelResponseInvalid = "the model service returned a response that could not be decoded"
+
+const publicHostedToolTimeout = "a hosted tool did not finish before its deadline"
 
 const modelRequestBlocked = "model_request_blocked"
 
@@ -60,6 +63,22 @@ const publicContextOverflowPaused = publicContextOverflow + ". The scheduled che
 func publicTurnError(err error) string {
 	if err == nil {
 		return ""
+	}
+	if provider.IsHostedToolTimeout(err) {
+		return publicHostedToolTimeout
+	}
+	var incomplete *provider.ResponsesIncompleteError
+	if errors.As(err, &incomplete) {
+		switch {
+		case errors.Is(incomplete, swarm.ErrOutputBudget):
+			return swarm.ErrOutputBudget.Error()
+		case incomplete.Reason == "":
+			return "the model service returned an incomplete response without giving a reason"
+		case incomplete.Reason == provider.ResponsesContentFilter:
+			return "the model service stopped the response because of content filtering"
+		default:
+			return "the model service returned an incomplete response"
+		}
 	}
 	var mcpFailure *mcpclient.ExecutionError
 	if errors.As(err, &mcpFailure) {

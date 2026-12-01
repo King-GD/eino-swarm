@@ -45,6 +45,7 @@ func newHarness(t *testing.T) *harness {
 	if err != nil {
 		t.Fatalf("app.New: %v", err)
 	}
+	t.Cleanup(func() { a.Shutdown(context.Background()) })
 	if err := a.Config.Update(func(c *config.Config) error {
 		c.Product.Mode = config.ProductModeLocal
 		return nil
@@ -53,14 +54,7 @@ func newHarness(t *testing.T) *harness {
 	}
 	a.Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	ts := httptest.NewServer(a.Server.Handler())
-	t.Cleanup(func() {
-		ts.Close()
-		if a.Search != nil {
-			a.Search.Stop()
-		}
-		a.Engine.Shutdown()
-		_ = a.Store.Close()
-	})
+	t.Cleanup(ts.Close)
 	return &harness{t: t, app: a, srv: ts}
 }
 

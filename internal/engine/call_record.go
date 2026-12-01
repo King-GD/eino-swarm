@@ -13,6 +13,10 @@ func (e *Engine) callRecorder(threadID, turnID string) provider.Recorder {
 			e.recordModelBackoff(threadID, turnID, r)
 			return
 		}
+		if r.GatewayTool != nil {
+			e.recordGatewayTool(threadID, turnID, r.AgentID, *r.GatewayTool)
+			return
+		}
 		rec := &store.LLMCall{
 			ThreadID: threadID, TurnID: turnID, AgentID: r.AgentID,
 			WorkerGeneration: r.WorkerGeneration,

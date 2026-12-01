@@ -22,6 +22,14 @@ describe("negotiated gateway controls", () => {
     source.capabilities.image.endpoints = ["chat_completions"]
     expect(capabilityAllows(source, "image")).toBe(false)
   })
+  it.each([true, false, "true", undefined])("only enables native Web routes for a literal gateway capability of %s", (flag) => {
+    const manifest = parseCapabilities({
+      version: 1, model_roles_version: 3,
+      sources: { preset: { ...voice(), gateway_web_tools: true }, gateway: { ...voice(), gateway_web_tools: flag } },
+    })
+    expect(manifest?.sources.gateway?.gateway_web_tools).toBe(flag === true ? true : undefined)
+    expect(manifest?.sources.preset?.gateway_web_tools).toBeUndefined()
+  })
   it("refuses unknown versions and malformed permissions while retaining independent LOCAL", () => {
     for (const version of [undefined, 2, "1"]) expect(parseCapabilities({ version, model_roles_version: 3, sources: {} })).toBeUndefined()
     expect(parseCapabilities({ version: 1, model_roles_version: 3, sources: { preset: { ...voice(), authorized: "true" }, gateway: voice() } })).toBeUndefined()

@@ -35,8 +35,8 @@ type fixedChatRequest struct {
 // desktop translation or naming route. title uses /naming. The role id is the model. The response
 // body stays out of the error.
 func (p *Pool) CompleteFixedChat(ctx context.Context, providerID, role, system, user string, maxTokens int) (string, error) {
-	if source := p.accountForExecution(providerID); source != nil && source.negotiated {
-		prov, _, err := p.RoleProvider(role)
+	if source := p.accountForExecution(providerID); source != nil && source.negotiated && !p.UsesFixedChatRole(providerID, role, role) {
+		prov, err := p.ConversationRoleProvider(role, source.id)
 		if err != nil {
 			return "", err
 		}
@@ -117,6 +117,19 @@ func (p *Pool) CompleteFixedChat(ctx context.Context, providerID, role, system, 
 		return "", fmt.Errorf("provider: fixed chat role failed (%s)", resp.Status)
 	}
 	return fixedChatContent(raw)
+}
+
+// UsesFixedChatRole identifies a Desktop preset's exclusive functional alias.
+func (p *Pool) UsesFixedChatRole(sourceID, role, modelName string) bool {
+	if modelName != role {
+		return false
+	}
+	source := p.accountForExecution(sourceID)
+	if source == nil || !source.allowsRole(role) {
+		return false
+	}
+	on, _ := source.Role(role)
+	return on && (!source.negotiated || !source.capabilities.Capabilities[role].Configurable)
 }
 
 func fixedChatPath(role string) (string, bool) {

@@ -96,14 +96,16 @@ type SwarmConfig struct {
 	// a title. Off leaves the truncated first message / prompt. A name the
 	// user typed is never overwritten either way.
 	AutoTitle bool `yaml:"auto_title" json:"auto_title"`
-	// ComposerPredictions asks the conversation's own model for one next
+	// ComposerPredictions asks for one next
 	// message after a visible reply, and the PC composer shows it as the
 	// empty input's placeholder. Tab inserts it; Enter sends it. Off stops
 	// the extra call. An older file without the key stays on.
 	ComposerPredictions bool `yaml:"composer_predictions" json:"composer_predictions"`
-	// WorkLedger and Knowledge enable the corresponding tools and inspector panels.
-	WorkLedger bool `yaml:"work_ledger" json:"work_ledger"`
-	Knowledge  bool `yaml:"knowledge" json:"knowledge"`
+	// Graph mounts the graph tools and the Work-record panel's graph. The
+	// older work_ledger and knowledge keys are ignored.
+	Graph bool `yaml:"graph" json:"graph"`
+	// SelectionTranslation enables the on-demand translation action.
+	SelectionTranslation bool `yaml:"selection_translation" json:"selection_translation"`
 	// IncrementalExecution adds implementation-first and requirement-based
 	// verification guidance to ordinary manager turns. It is opt-in.
 	IncrementalExecution bool `yaml:"incremental_execution" json:"incremental_execution"`
@@ -155,7 +157,8 @@ type SwarmConfig struct {
 	// Zero or negative is repaired to the default. A window smaller than
 	// that headroom uses the percent alone.
 	CompactOutputReserveTokens int `yaml:"compact_output_reserve" json:"compact_output_reserve"`
-	// MaxCompletionTokens is max_tokens on every chat request. Omitting it
+	// MaxCompletionTokens is max_tokens on Chat Completions requests and
+	// max_output_tokens on Responses requests. Omitting it
 	// lets the endpoint pick a small default, and a thinking model can
 	// spend that entire default before it emits an answer or a tool call.
 	// Zero or negative is repaired to the default.
@@ -419,7 +422,7 @@ const (
 	DefaultCompactOutputReserveTokens = 8_192
 	// Room for a thinking trace and the tool call or answer after it.
 	// A 2k default is what a thinking model burns before it says anything.
-	DefaultMaxCompletionTokens = 16_384
+	DefaultMaxCompletionTokens = 64_000
 	// Enough consecutive auto-turns to finish a real objective; not enough
 	// to burn a weekend if the manager never calls complete_goal.
 	DefaultGoalMaxAutoTurns         = 12
@@ -483,9 +486,7 @@ func Default() *Config {
 			ProgressIntervalSeconds:    DefaultProgressIntervalSeconds,
 			DeltaCoalesceMS:            DefaultDeltaCoalesceMS,
 			AutoTitle:                  true,
-			ComposerPredictions:        true,
-			WorkLedger:                 true,
-			Knowledge:                  true,
+			Graph:                      true,
 			ContextCharBudget:          DefaultContextCharBudget,
 			CompactKeepMessages:        DefaultCompactKeepMessages,
 			AutoCompactTokens:          DefaultAutoCompactTokens,
@@ -590,6 +591,12 @@ func Load(dataDir string) (*Config, error) {
 	raw, err := os.ReadFile(filepath.Join(abs, FileName))
 	switch {
 	case err == nil:
+		// Existing libraries historically used these behaviors when the
+		// switches were absent. Fresh files write their explicit defaults.
+		cfg.Swarm.ComposerPredictions = true
+		cfg.Swarm.SelectionTranslation = true
+		cfg.Speech.Input.GatewayDisabled = false
+		cfg.Speech.Output.GatewayDisabled = false
 		if err := yaml.Unmarshal(raw, cfg); err != nil {
 			return nil, fmt.Errorf("config: parse %s: %w", filepath.Join(abs, FileName), err)
 		}
