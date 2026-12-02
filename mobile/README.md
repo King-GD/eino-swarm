@@ -98,7 +98,8 @@ message. No project settings are stored in the phone's direct-model Chat scope.
 Recent desktop/mobile differences are tracked in [the parity audit](../docs/MOBILE_DESKTOP_PARITY.md).
 
 In a paired conversation, **Work records** opens the current task's graph and
-ordered to-dos. Tap a to-do to mark what it touched, or a subject to filter
+ordered to-dos. The legend in the upper-right lists the node colors and kinds
+in the current graph. Tap a to-do to mark what it touched, or a subject to filter
 the list. A task in a project can open **Project graph** or use **Merge into
 project** to copy its committed findings into that project. After merging, the
 phone stays on **Current task** until you select **Project graph**. A
@@ -277,9 +278,15 @@ Responses terminal output must contain every streamed function call with its
 complete, consistent identity and arguments. Terminal frames seal execution.
 Repeated response/call receipts fail before another cloud request; reusing a
 call ID without a response identity is rejected as ambiguous within that turn.
-An incomplete or failed Responses terminal leaves the partial reply and an
-error together in history. The app displays the service's public diagnostic
-when available, and a localized message when the service omits one.
+For direct Gateway chat, a complete Responses terminal finishes the reply
+even if the socket stays open. Its snapshot can fill an answer that arrived
+after the streamed reasoning. An incomplete or failed terminal, or a stream
+that ends before its terminal, leaves the partial reply and an error together
+in history. The app displays the service's public diagnostic when available,
+and a localized message when the service omits one. A decoded terminal keeps
+its final answer through a late Stop. Starting another tool round still
+requires an active turn. Connection loss before the Gateway returns headers
+leaves the turn available for explicit Retry.
 
 PC execution requires a connected desktop client. Requests carry only the
 execution preference, never the Mobile credential. The PC persists the

@@ -75,10 +75,21 @@ func TestDesktopPeerChildKeepsItsToolSurfaceOutOfTheManager(t *testing.T) {
 				writePeerModelTurn(w, request.Stream, "delegate", "continue_desktop_task", map[string]string{"request": brief}, "")
 				return
 			}
-			if !slices.Equal(results, []string{childAnswer}) {
-				t.Errorf("manager did not receive only the delegated child result: %q", results)
+			// Graph citations can annotate this result at the model boundary.
+			// Require exactly the child answer and, when present, one valid ref.
+			if len(results) != 1 {
+				t.Errorf("manager did not receive exactly one delegated result: %q", results)
 				w.WriteHeader(http.StatusBadRequest)
 				return
+			}
+			var ref int64
+			if results[0] != childAnswer {
+				_, err := fmt.Sscanf(results[0], "Graph source ref: %d", &ref)
+				if err != nil || ref <= 0 || results[0] != fmt.Sprintf("Graph source ref: %d\n\n%s", ref, childAnswer) {
+					t.Errorf("manager did not receive only the delegated child result: %q", results)
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
 			}
 			writePeerModelTurn(w, request.Stream, "manager", "", nil, managerAnswer)
 		case slices.Contains(users, localPrompt):

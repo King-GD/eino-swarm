@@ -18,7 +18,7 @@ var contextLimitPatterns = []*regexp.Regexp{
 }
 
 func isContextOverflow(err error) bool {
-	if err == nil {
+	if err == nil || isHostedStreamFailure(err) {
 		return false
 	}
 	s := strings.ToLower(err.Error())

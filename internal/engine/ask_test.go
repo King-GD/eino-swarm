@@ -72,17 +72,74 @@ func TestAskAnswerUsesNormalizedModelQuestionID(t *testing.T) {
 	}
 }
 
-func TestNormalizeAskQuestionsRejectsAModelOther(t *testing.T) {
-	_, err := NormalizeAskQuestions([]AskQuestion{{
-		ID:     "approach",
-		Prompt: "Which approach?",
-		Options: []AskOption{
-			{ID: "safer", Label: "Safer"},
-			{ID: "other", Label: "Something else"},
-		},
-	}})
-	if err == nil || !strings.Contains(err.Error(), "free-form") {
-		t.Fatalf("err=%v", err)
+func TestAskModelOtherUsesTheHostsFreeTextOption(t *testing.T) {
+	other := AskOption{ID: " Other ", Label: "Model label", Description: "Model description"}
+	a, b := AskOption{ID: "a", Label: "A"}, AskOption{ID: "b", Label: "B"}
+	c, d := AskOption{ID: "c", Label: "C"}, AskOption{ID: "d", Label: "D"}
+	for _, tc := range []struct {
+		name    string
+		options []AskOption
+		count   int
+	}{
+		{"two real options", []AskOption{a, other, b}, 3},
+		{"four real options", []AskOption{a, b, c, d, other}, 5},
+		{"too few real options", []AskOption{a, other}, 0},
+		{"too many real options", []AskOption{a, b, c, d, {ID: "e", Label: "E"}}, 0},
+		{"duplicate reserved ID", []AskOption{a, other, b, other}, 0},
+		{"duplicate real ID", []AskOption{a, other, a}, 0},
+		{"missing ID and label", []AskOption{a, {}, b}, 0},
+		{"missing ordinary label", []AskOption{a, {ID: "bare"}, b}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := NormalizeAskQuestions([]AskQuestion{{ID: "approach", Prompt: "Which?", Options: tc.options}})
+			if tc.count == 0 {
+				if err == nil {
+					t.Fatal("invalid options were accepted")
+				}
+				return
+			}
+			if err != nil || len(got[0].Options) != tc.count || got[0].Options[tc.count-1] != (AskOption{ID: askOtherID, Label: askOtherLabel}) {
+				t.Fatalf("questions=%+v err=%v", got, err)
+			}
+		})
+	}
+}
+
+func TestAskReadyStorageFailureDoesNotExposeAWait(t *testing.T) {
+	provider.SetMockAskUser(true)
+	t.Cleanup(func() { provider.SetMockAskUser(false) })
+	e := newTestEngineAt(t, t.TempDir())
+	th, err := e.CreateThread("Question storage", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Store().DB().Exec(`CREATE TRIGGER refuse_ask_ready BEFORE INSERT ON events
+		WHEN NEW.kind='ask_ready' BEGIN SELECT RAISE(ABORT, 'question storage unavailable'); END`).Error; err != nil {
+		t.Fatal(err)
+	}
+	sub := e.Subscribe(th.ID)
+	defer sub.Close()
+	turn, err := e.StartTurn(th.ID, "Review the material.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.After(10 * time.Second)
+	for {
+		select {
+		case ev := <-sub.C:
+			if ev.Kind == KindAskReady {
+				t.Fatal("a failed waiter publication reached the subscriber")
+			}
+			if ev.Kind == swarm.NotifyToolResult.String() && strings.Contains(ev.Text, "question storage unavailable") {
+				if e.Status(th.ID).AwaitingAnswer {
+					t.Fatal("failed publication left the turn waiting for an answer")
+				}
+				waitForTurn(t, e, turn.ID)
+				return
+			}
+		case <-deadline:
+			t.Fatal("the failed waiter publication did not return a tool error")
+		}
 	}
 }
 
@@ -148,7 +205,26 @@ func TestAskUserPausesThisTurnUntilAnswered(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	call := waitAskToolCall(t, sub, 15*time.Second)
+	var call, ready store.Event
+	deadline := time.After(15 * time.Second)
+	for call.Seq == 0 || ready.Seq == 0 {
+		select {
+		case event := <-sub.C:
+			if event.Kind == KindAskReady {
+				ready = event
+			}
+			if event.Kind == swarm.NotifyToolCall.String() && isAskUserToolText(event.Text) {
+				call = event
+			}
+		case <-deadline:
+			t.Fatalf("expected a raw call and waiter confirmation, got call=%+v ready=%+v", call, ready)
+		}
+	}
+	questions, parseErr := ParseAskArguments(ready.Text)
+	if ready.ToolCallID != call.ToolCallID || ready.TurnID != turn.ID || parseErr != nil ||
+		len(questions[0].Options) != 3 || questions[0].Options[2] != (AskOption{ID: askOtherID, Label: askOtherLabel}) {
+		t.Fatalf("expected the normalized question for the original call, got %+v, err=%v", ready, parseErr)
+	}
 	waitAskArmed(t, e, th.ID)
 	if ids := e.AwaitingAnswer(); len(ids) != 1 || ids[0] != th.ID {
 		t.Fatalf("AwaitingAnswer=%v want [%s]", ids, th.ID)

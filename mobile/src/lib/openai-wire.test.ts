@@ -5,6 +5,7 @@ import {
   catalogNames,
   chatRequestBody,
   completionURL,
+  decodeCompletionData,
   errorText,
   httpBaseURL,
   ModelCallError,
@@ -12,13 +13,14 @@ import {
   normalizeApiStyle,
   normalizeReasoning,
   peelThought,
-  pieceFromData,
   redact,
   replyFromJSON,
   responsesRequestBody,
   takeSSE,
   type WireTurn,
 } from "./openai-wire"
+
+const pieceFromData = (...args: Parameters<typeof decodeCompletionData>) => decodeCompletionData(...args).piece
 
 const turns: WireTurn[] = [
   { role: "user", parts: [{ kind: "text", text: "hello" }] },

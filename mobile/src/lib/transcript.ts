@@ -4,7 +4,7 @@ import {
   parseAskToolArgs,
   completeAskAnswers,
   confirmedAskAnswers,
-  parseAskRecovery,
+  parseAskWait,
   splitToolCall,
   type AskQuestion,
 } from "./ask"
@@ -58,7 +58,8 @@ export type CompactBlock = {
   imageGeneration?: ImageGeneration
   questions?: AskQuestion[]
   answers?: Record<string, string>
-  recoveredSeq?: number
+  waitSeq?: number
+  askResultSeq?: number
   turnId?: string
   agentId?: string
   messageId?: string
@@ -211,14 +212,15 @@ function applyEventForAgent(blocks: CompactBlock[], ev: RemoteEvent): CompactBlo
       else next[index] = row
       return next
     }
+    case "ask_ready":
     case "ask_recovered": {
-      const card = parseAskRecovery(ev)
+      const card = parseAskWait(ev)
       if (!card) return next
       const i = lastIndex(next, (b) => b.kind === "question" && b.turnId === card.turnId && b.callId === card.callId)
       if (i >= 0) {
         if (completeAskAnswers(next[i].questions ?? [], next[i].answers) ||
-            (next[i].recoveredSeq ?? 0) >= ev.seq) return next
-        next[i] = { ...next[i], pending: true, recoveredSeq: ev.seq }
+            (next[i].waitSeq ?? 0) >= ev.seq || (next[i].askResultSeq ?? 0) >= ev.seq) return next
+        next[i] = { ...next[i], ...card, pending: true }
       } else next.push({ id: blockId(ev), kind: "question", text: "", pending: true, ...card })
       return next
     }
@@ -337,7 +339,10 @@ function applyEventForAgent(blocks: CompactBlock[], ev: RemoteEvent): CompactBlo
       const parsed = splitToolCall(ev.text)
       const composing = ev.kind === "tool_call_delta"
       const mcp = parsed.name.startsWith("mcp_")
-      if (!composing && parsed.name === ASK_TOOL) {
+      if (parsed.name === ASK_TOOL && composing) return next
+      if (parsed.name === ASK_TOOL && (!ev.agent_id || ev.agent_id === "manager") && ev.tool_call_id) {
+        const questions = parseAskToolArgs(parsed.args)
+        if (!questions) return next
         const i = lastIndex(next, (b) => b.turnId === ev.turn_id && Boolean(b.callId) && b.callId === ev.tool_call_id)
         if (i >= 0) {
           if (next[i].kind === "question") return next
@@ -345,10 +350,10 @@ function applyEventForAgent(blocks: CompactBlock[], ev: RemoteEvent): CompactBlo
             ...next[i],
             kind: "question",
             text: "",
-            pending: true,
+            pending: false,
             callId: ev.tool_call_id,
             turnId: ev.turn_id,
-            questions: parseAskToolArgs(parsed.args) ?? [],
+            questions,
           }
           return next
         }
@@ -356,10 +361,10 @@ function applyEventForAgent(blocks: CompactBlock[], ev: RemoteEvent): CompactBlo
           id: blockId(ev),
           kind: "question",
           text: "",
-          pending: true,
+          pending: false,
           callId: ev.tool_call_id,
           turnId: ev.turn_id,
-          questions: parseAskToolArgs(parsed.args) ?? [],
+          questions,
         })
         return next
       }
@@ -417,8 +422,8 @@ function applyEventForAgent(blocks: CompactBlock[], ev: RemoteEvent): CompactBlo
         if (next[i].kind === "question") {
           if (completeAskAnswers(next[i].questions ?? [], next[i].answers)) return next
           const answers = confirmedAskAnswers(next[i].questions ?? [], ev.text, ev.err)
-          if (!answers && ev.seq > 0 && ev.seq < (next[i].recoveredSeq ?? 0)) return next
-          next[i] = { ...next[i], pending: false, failed: Boolean(ev.err), answers }
+          if (!answers && ev.seq > 0 && ev.seq < Math.max(next[i].waitSeq ?? 0, next[i].askResultSeq ?? 0)) return next
+          next[i] = { ...next[i], pending: false, answers, askResultSeq: ev.seq }
           return next
         }
         next[i] = {
@@ -710,7 +715,7 @@ function answerContinues(prev: string, next: string): boolean {
   return next === prev || next.startsWith(prev)
 }
 
-const OMITTED_TOOLS = new Set(["spawn_agent", "close_agent"])
+const OMITTED_TOOLS = new Set(["spawn_agent", "close_agent", ASK_TOOL])
 
 export type PhoneItem =
   | { type: "block"; block: CompactBlock }
@@ -733,6 +738,9 @@ export type PhoneTicker = {
  *  next real tool in one fold. */
 export function isPhoneOmitted(block: CompactBlock): boolean {
   if (block.gatewayActivity) return false
+  if (block.kind === "question") {
+    return !block.pending && !completeAskAnswers(block.questions ?? [], block.answers)
+  }
   if (block.kind === "spawn" || (block.kind === "finish" && !block.failed && !block.cancelled)) return true
   if (block.kind !== "tool") return false
   const name = block.toolName ?? ""

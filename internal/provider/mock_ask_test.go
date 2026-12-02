@@ -7,7 +7,7 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
-func TestMockAskExercisesAnOptionWithoutAnID(t *testing.T) {
+func TestMockAskExercisesLabelDerivedAndReservedOptionIDs(t *testing.T) {
 	msg := mockAskMessage(1)
 	if len(msg.ToolCalls) != 1 || msg.ToolCalls[0].Function.Name != askUserToolName {
 		t.Fatalf("want one ask_user call, got %+v", msg)
@@ -20,8 +20,8 @@ func TestMockAskExercisesAnOptionWithoutAnID(t *testing.T) {
 	if err := json.Unmarshal([]byte(msg.ToolCalls[0].Function.Arguments), &args); err != nil {
 		t.Fatal(err)
 	}
-	if len(args.Questions) != 1 || len(args.Questions[0].Options) != 2 {
-		t.Fatalf("want two choices, got %+v", args)
+	if len(args.Questions) != 1 || len(args.Questions[0].Options) != 3 {
+		t.Fatalf("want two choices and a model-provided Other, got %+v", args)
 	}
 	options := args.Questions[0].Options
 	if string(options[0]["id"]) != `"safer"` {
@@ -32,6 +32,9 @@ func TestMockAskExercisesAnOptionWithoutAnID(t *testing.T) {
 	}
 	if string(options[1]["label"]) != `"Prefer the faster path"` {
 		t.Fatalf("the label-derived choice changed: %s", options[1]["label"])
+	}
+	if string(options[2]["id"]) != `"other"` {
+		t.Fatal("the offline flow must exercise the model-provided reserved ID")
 	}
 }
 

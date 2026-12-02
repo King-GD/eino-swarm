@@ -125,7 +125,7 @@ func TestGenerationModelReportsFailureBeforeStreamAndNormalGenerate(t *testing.T
 			rec := &recorder{}
 			reg := NewRegistry()
 			reg.SetHostNotify(rec.cb())
-			acc := &streamAcc{reg: reg, agentID: "reader"}
+			acc := &streamAcc{reg: reg, agentID: "reader", workerGeneration: 3}
 			m := &generationModel{BaseChatModel: &generationTestModel{out: tc.out, err: tc.err}, acc: acc}
 			if tc.stream {
 				_, _ = m.Stream(context.Background(), nil)
@@ -133,16 +133,18 @@ func TestGenerationModelReportsFailureBeforeStreamAndNormalGenerate(t *testing.T
 				_, _ = m.Generate(context.Background(), nil)
 			}
 			started := rec.ofKind(NotifyGenerationStarted)
-			if len(started) != 1 || started[0].MessageID == "" {
-				t.Fatalf("request never started: %+v", rec.all())
+			if len(started) != 1 || started[0].MessageID == "" || started[0].WorkerGeneration != 3 {
+				t.Fatalf("start receipt lost output or worker identity: %+v", rec.all())
 			}
 			if tc.reason == "" {
-				if len(rec.ofKind(NotifyGenerationCompleted)) != 1 || len(rec.ofKind(NotifyGenerationInterrupted)) != 0 {
+				completed := rec.ofKind(NotifyGenerationCompleted)
+				if len(completed) != 1 || completed[0].WorkerGeneration != 3 || len(rec.ofKind(NotifyGenerationInterrupted)) != 0 {
 					t.Fatalf("normal generate lost completion: %+v", rec.all())
 				}
 			} else {
 				interrupted := rec.ofKind(NotifyGenerationInterrupted)
-				if len(interrupted) != 1 || interrupted[0].MessageID != started[0].MessageID || !strings.Contains(interrupted[0].Text, `"reason":"`+tc.reason+`"`) {
+				if len(interrupted) != 1 || interrupted[0].MessageID != started[0].MessageID || interrupted[0].WorkerGeneration != 3 ||
+					!strings.Contains(interrupted[0].Text, `"reason":"`+tc.reason+`"`) {
 					t.Fatalf("early failure lost cause: %+v", rec.all())
 				}
 			}
@@ -201,7 +203,7 @@ func TestGenerationModelQueuesActualOutputIdentitiesAndAbortedPendingRequests(t 
 	rec := &recorder{}
 	reg := NewRegistry()
 	reg.SetHostNotify(rec.cb())
-	acc := &streamAcc{reg: reg, agentID: "worker"}
+	acc := &streamAcc{reg: reg, agentID: "worker", workerGeneration: 7}
 	m := &generationModel{BaseChatModel: &chunkedModel{turns: []turnScript{{content: []string{"verified"}}}}, acc: acc}
 	r, err := m.Stream(context.Background(), nil)
 	if err != nil {
@@ -222,7 +224,7 @@ func TestGenerationModelQueuesActualOutputIdentitiesAndAbortedPendingRequests(t 
 	acc.interruptPending(context.Canceled)
 	acc.interruptPending(context.Canceled)
 	n := rec.ofKind(NotifyGenerationInterrupted)
-	if len(n) != 1 || n[0].MessageID != rec.ofKind(NotifyGenerationStarted)[1].MessageID {
+	if len(n) != 1 || n[0].MessageID != rec.ofKind(NotifyGenerationStarted)[1].MessageID || n[0].WorkerGeneration != 7 {
 		t.Fatalf("undrained output lost interruption: %+v", rec.all())
 	}
 }

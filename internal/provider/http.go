@@ -1,14 +1,17 @@
 package provider
 
 import (
+	"bufio"
 	"bytes"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/LubyRuffy/eino-swarm/internal/config"
@@ -89,23 +92,33 @@ type idleTransport struct {
 }
 
 func (t *idleTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	// A dead HTTP/2 connection sits until ResponseHeaderTimeout and then
-	// fails with "timeout awaiting response headers". The request never
-	// reached a handler, so one fresh connection is the recovery.
 	req, err := replayable(req)
 	if err != nil {
 		return nil, err
 	}
-	resp, err := t.roundTrip(req)
-	if err == nil || !headerWaitTimedOut(err) || req.GetBody == nil || req.Context().Value(isolatedRecoveryKey{}) == true {
+	ctx := req.Context()
+	var connected atomic.Bool
+	trace := &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }}
+	resp, err := t.roundTrip(req.WithContext(httptrace.WithClientTrace(ctx, trace)))
+	if err == nil || req.GetBody == nil || ctx.Err() != nil || ctx.Value(isolatedRecoveryKey{}) == true {
 		return resp, err
 	}
-	if wait, ok := req.Context().Value(reconnectBackoffKey{}).(func() error); ok {
+	// A Gateway POST can start hosted work before returning headers. Only
+	// callers outside a negotiated tool stream may use the legacy header reconnect.
+	observeGateway, _ := ctx.Value(gatewayToolObserverKey{}).(func(GatewayToolLifecycle))
+	retryHeaders := observeGateway == nil && headerWaitTimedOut(err)
+	if !retryHeaders && !preDispatchDialTimedOut(err, connected.Load()) {
+		return resp, err
+	}
+	if wait, ok := ctx.Value(reconnectBackoffKey{}).(func() error); ok {
 		if waitErr := wait(); waitErr != nil {
 			return nil, waitErr
 		}
 	}
-	next := req.Clone(req.Context())
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	next := req.Clone(ctx)
 	next.Close = true
 	body, berr := req.GetBody()
 	if berr != nil {
@@ -114,6 +127,13 @@ func (t *idleTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	next.Body = body
 	next.GetBody = req.GetBody
 	return t.roundTrip(next)
+}
+
+func preDispatchDialTimedOut(err error, connected bool) bool {
+	// A dialer's own deadline can satisfy errors.Is(context.DeadlineExceeded).
+	// Once even one connection was assigned, earlier writes are uncertain.
+	var dial *net.OpError
+	return !connected && errors.As(err, &dial) && dial.Op == "dial" && dial.Timeout()
 }
 
 func (t *idleTransport) roundTrip(req *http.Request) (*http.Response, error) {
@@ -133,6 +153,9 @@ func (t *idleTransport) roundTrip(req *http.Request) (*http.Response, error) {
 				completion.http.Store(true)
 				resp.Body = &streamCompletionBody{ReadCloser: resp.Body, completion: completion, ctx: req.Context()}
 			}
+		}
+		if resp.StatusCode >= 200 && resp.StatusCode < 300 && req.Context().Value(chatStreamKey{}) == true {
+			resp.Body = &chatHeartbeatBody{ReadCloser: resp.Body, reader: bufio.NewReader(resp.Body)}
 		}
 	}
 	if resp != nil {
@@ -170,19 +193,22 @@ type idleBody struct {
 
 	mu       sync.Mutex
 	timer    *time.Timer
+	deadline time.Time
 	timedOut bool
 	closed   bool
 }
 
 func newIdleBody(inner io.ReadCloser, idle time.Duration) *idleBody {
-	b := &idleBody{inner: inner, idle: idle}
+	b := &idleBody{inner: inner, idle: idle, deadline: time.Now().Add(idle)}
 	b.timer = time.AfterFunc(idle, b.onIdle)
 	return b
 }
 
 func (b *idleBody) onIdle() {
 	b.mu.Lock()
-	if b.closed {
+	// Reset cannot recall a callback that has already been dispatched. Only
+	// the deadline from the latest successful read may close the transport.
+	if b.closed || b.timedOut || time.Now().Before(b.deadline) {
 		b.mu.Unlock()
 		return
 	}
@@ -197,6 +223,7 @@ func (b *idleBody) Read(p []byte) (int, error) {
 	b.mu.Lock()
 	timedOut := b.timedOut
 	if n > 0 && !timedOut && !b.closed {
+		b.deadline = time.Now().Add(b.idle)
 		b.timer.Reset(b.idle)
 	}
 	b.mu.Unlock()

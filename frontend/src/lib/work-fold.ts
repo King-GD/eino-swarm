@@ -4,6 +4,7 @@ import { formatMCPProgress, isMCPTool } from "./mcp-progress"
 import { execCommand, summariseToolCall, toolRowSummary, viewTool } from "./tool-view"
 import type { Block } from "./transcript"
 import type { TranscriptModePref } from "./appearance"
+import { ASK_TOOL, visibleAskCard } from "./transcript-ask"
 
 const CHROME_TOOLS = new Set(["spawn_agent", "close_agent"])
 
@@ -39,6 +40,8 @@ export type WorkFoldStats = {
 /** Bookkeeping rows that BlockView already drops. Folding them would open
  *  an empty group for a spawn_agent the chat never showed. */
 export function isOmittedBlock(block: Block): boolean {
+  if (block.kind === "question") return !visibleAskCard(block.question)
+  if (block.kind === "tool" && block.tool?.name === ASK_TOOL) return true
   // Omit blank answers before their wrappers add padding and flex gaps.
   if (block.kind === "answer" && !block.text.trim()) return true
   if (block.kind === "title" || block.kind === "session_memory" || block.kind === "trace") return true

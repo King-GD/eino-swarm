@@ -3,15 +3,16 @@ import {
   catalogNames,
   chatRequestBody,
   completionURL,
+  decodeCompletionData,
   errorText,
   httpBaseURL,
+  isCompletedResponsesJSON,
   looksLikeSSE,
   ModelCallError,
   modelsURL,
   normalizeNewlines,
   normalizeReasoning,
   peelThought,
-  pieceFromData,
   redact,
   replyFromJSON,
   responsesRequestBody,
@@ -143,16 +144,21 @@ export async function streamCompletion(input: {
   let previousText = ""
   let previousReasoning = ""
   let outputBytes = 0
+  let authorityInvalidated = false
   const stop = () => {
     if (!ctrl.signal.aborted) ctrl.abort(input.signal?.reason ?? "stop")
+  }
+  const invalidate = () => {
+    authorityInvalidated = true
+    ctrl.abort("stop")
   }
   input.signal?.addEventListener("abort", stop)
   if (input.signal?.aborted) stop()
   const unwatch = tools ? watchWebAuthority(() => {
-    try { assertCloudWebToolsCurrent(tools) } catch { ctrl.abort("stop") }
+    try { assertCloudWebToolsCurrent(tools) } catch { invalidate() }
   }) : () => undefined
   const accountAuthority = authority ?? tools?.session
-  const unwatchAccount = accountAuthority ? watchGatewayAuthority(accountAuthority, () => ctrl.abort("stop")) : () => undefined
+  const unwatchAccount = accountAuthority ? watchGatewayAuthority(accountAuthority, invalidate) : () => undefined
   const seconds =
     input.provider.timeoutSeconds > 0 ? input.provider.timeoutSeconds : defaultTimeoutSeconds
   const idleMs = Math.max(1, Math.round(seconds * 1000))
@@ -211,11 +217,12 @@ export async function streamCompletion(input: {
     }
     // Gateway can execute and bill hosted calls before sending any answer tokens.
     if (authority) acceptedGatewayResponse = true
+    const gatewayCanFinish = authority && style === "responses" ? () => !authorityInvalidated : undefined
     try {
       const piece = await readCompletion(iterator, (delta) => {
         onToken()
         input.onDelta({ text: previousText + delta.text, reasoning: previousReasoning + delta.reasoning })
-      }, ctrl, idleMs, normalizeReasoning(input.reasoning) === "none", collector, observe)
+      }, ctrl, idleMs, normalizeReasoning(input.reasoning) === "none", gatewayCanFinish, collector, observe)
       return { piece, round: collector?.finish(), offerImage }
     } finally { seenToolFrames ||= collector?.seen ?? false }
   }
@@ -244,12 +251,14 @@ export async function streamCompletion(input: {
             err instanceof ModelCallError ? err : new ModelCallError("network", "http")
           const retry = style === "responses" && !acceptedGatewayResponse && !sawToken && !seenToolFrames &&
             !continuation?.calls && modelErr.kind !== "abort" && !(modelErr instanceof ResponsesTerminalError)
-          const kind = retry && modelErr.kind === "http" ? rejectedField(modelErr.message) : ""
+          const fieldRefusal = modelErr.kind === "http" &&
+            (!authority || modelErr instanceof ModelHttpError && [400, 422].includes(modelErr.status))
+          const kind = retry && fieldRefusal ? rejectedField(modelErr.message) : ""
           if (kind === "summary" && !omitSummary) {
             omitSummary = true
             continue
           }
-          if (kind === "part" || (retry && fallbackToChat(modelErr))) {
+          if (kind === "part" || (retry && fallbackToChat(modelErr, Boolean(authority)))) {
             style = "chat"
             continue
           }
@@ -259,6 +268,7 @@ export async function streamCompletion(input: {
       if (!completed) throw new ModelCallError("parse", "parse")
       const calls = completed.round?.calls ?? []
       if (!continuation || !completed.round || !calls.length) break
+      if (ctrl.signal.aborted) throw stopError(ctrl)
       if (roundIndex === 7 || continuation.calls + calls.length > 16) throw new ModelCallError("cloud_tools_limit", "parse")
       continuation.assertFresh(style, completed.round)
       const prompts = calls.map(call => {
@@ -272,8 +282,8 @@ export async function streamCompletion(input: {
       })
       const outputs: string[] = []
       for (const [index, call] of calls.entries()) {
+        if (ctrl.signal.aborted) throw stopError(ctrl)
         if (call.name === imageToolName && imageTarget && input.generateImage) {
-          if (ctrl.signal.aborted) throw stopError(ctrl)
           if (imageAttempted) {
             outputs.push(JSON.stringify({ error: { code: "image_limit" } }))
             continue
@@ -352,9 +362,10 @@ function toolUnsupported(raw: string, status: number): boolean {
   } catch { return false }
 }
 
-function fallbackToChat(err: ModelCallError): boolean {
-  // A responses URL that never speaks is retried as chat completions.
-  // A model error from an endpoint that accepted the body is not sent twice.
+function fallbackToChat(err: ModelCallError, gateway: boolean): boolean {
+  // A disconnected Gateway POST may already have started billable work.
+  if (gateway) return err instanceof ModelHttpError && [404, 405, 501].includes(err.status)
+  // Personal endpoints retain compatibility with legacy Responses bindings.
   if (err.kind === "parse" || err.message === "network") return true
   if (err.kind !== "http") return false
   const text = err.message.toLowerCase()
@@ -375,15 +386,21 @@ async function readCompletion(
   ctrl: AbortController,
   idleMs: number,
   thinkingOff: boolean,
+  gatewayCanFinish?: () => boolean,
   collector?: ToolRoundCollector,
   observeGatewayTool?: (data: string) => void,
 ) {
+  const requireResponsesTerminal = Boolean(gatewayCanFinish)
   let pending = ""
   let text = ""
   let reasoning = ""
   let shown: StreamPiece = { text: "", reasoning: "" }
   let emitted = false
   let ended = false
+  let responsesCompleted = false
+  let sawSSE = false
+  let trailingCR = false
+  const completionStopped = () => ctrl.signal.aborted && (!responsesCompleted || !gatewayCanFinish?.())
   const apply = async (piece: StreamPiece): Promise<boolean> => {
     const nextText = absorbChunk(text, piece.text)
     const nextReason = absorbChunk(reasoning, piece.reasoning)
@@ -400,7 +417,7 @@ async function readCompletion(
     if (startedAnswer) {
       onDelta({ text: "", reasoning: next.reasoning })
       await nextFrame()
-      if (ctrl.signal.aborted) {
+      if (completionStopped()) {
         shown = { text: "", reasoning: next.reasoning }
         return true
       }
@@ -414,28 +431,31 @@ async function readCompletion(
       observeGatewayTool?.(data)
       return false
     }
-    try {
-      collector?.accept(data)
-      const piece = pieceFromData(data, thinkingOff, event)
-      if (piece === "done") { ended = true; return false }
-      if (piece) return apply(piece)
-      // A stream that sends only the completed snapshot has no deltas.
-      // Once tokens have arrived, that snapshot would paint them twice.
-      if (emitted) return false
-      let json: unknown
-      try {
-        json = JSON.parse(data)
-      } catch {
-        return false
-      }
-      const full = replyFromJSON(json, thinkingOff)
-      if (!full.text && !full.reasoning) return false
-      return apply(full)
-    } finally { if (collector?.ended) ended = true }
+    const { piece, json, responseCompleted } = decodeCompletionData(data, thinkingOff, event)
+    if (requireResponsesTerminal && responseCompleted === false) throw new ResponsesTerminalError("incomplete", "")
+    collector?.accept(data)
+    responsesCompleted ||= requireResponsesTerminal && responseCompleted === true
+    ended = piece === "done" || (requireResponsesTerminal ? responsesCompleted : Boolean(collector?.ended))
+    if (piece === "done") return false
+    if (piece) return apply(piece)
+    const terminalSnapshot = requireResponsesTerminal && responseCompleted
+    if (json === undefined || (emitted && !terminalSnapshot)) return false
+    const full = replyFromJSON(json, thinkingOff)
+    if (!emitted) return apply(full)
+    // A completed snapshot can fill a missing channel or suffix. Keep the
+    // displayed prefix if the same channel has already been streamed.
+    return apply({
+      text: full.text.length > text.length && full.text.startsWith(text) ? full.text : "",
+      reasoning: full.reasoning.length > reasoning.length && full.reasoning.startsWith(reasoning) ? full.reasoning : "",
+    })
   }
   const consume = async (chunk: string) => {
+    // CR is already a newline, so swallow its LF when the pair is split.
+    if (trailingCR && chunk.startsWith("\n")) chunk = chunk.slice(1)
+    trailingCR = chunk.endsWith("\r")
     const taken = takeSSE(pending + normalizeNewlines(chunk))
     pending = taken.rest
+    sawSSE ||= taken.events.length > 0
     for (const ev of taken.events) {
       if (ctrl.signal.aborted || ended) break
       if (await take(ev.data, ev.event)) await nextFrame()
@@ -443,10 +463,16 @@ async function readCompletion(
     return !ended
   }
   await readBody(iterator, consume, ctrl, idleMs)
+  // Stop can race with the last paint. A decoded terminal retains its result,
+  // while an authority change still fences pending publication.
+  if (completionStopped()) throw stopError(ctrl)
   // A JSON body is not an SSE event. Forcing a blank line onto it would
   // treat the first colon as a field name. "data:" inside the answer is
   // the same trap.
-  const tail = ended ? { events: [], rest: "" } : looksLikeSSE(pending) ? takeSSE(pending + "\n\n") : { events: [], rest: pending }
+  const sseTail = looksLikeSSE(pending)
+  const tail = ended || requireResponsesTerminal && (sawSSE || sseTail)
+    ? { events: [], rest: "" }
+    : sseTail ? takeSSE(pending + "\n\n") : { events: [], rest: pending }
   for (const ev of tail.events) {
     if (ended) break
     if (ctrl.signal.aborted) throw stopError(ctrl)
@@ -463,6 +489,7 @@ async function readCompletion(
         throw new ModelCallError("parse", "parse")
       }
       const full = replyFromJSON(json, thinkingOff)
+      responsesCompleted ||= requireResponsesTerminal && isCompletedResponsesJSON(json)
       if (full.text || full.reasoning) await apply(full)
     }
   }
@@ -472,6 +499,8 @@ async function readCompletion(
     onDelta(flushed)
     await nextFrame()
   }
+  if (completionStopped()) throw stopError(ctrl)
+  if (requireResponsesTerminal && !responsesCompleted) throw new ResponsesTerminalError("incomplete", "")
   return shown
 }
 
@@ -523,7 +552,7 @@ async function readBody(
       )
       const next = await Promise.race([reading, idle]).finally(() => clearTimeout(timer))
       if (next.done) break
-      if (next.value && await onChunk(next.value) === false) break
+      if (next.value && await onChunk(next.value) === false) return
     }
     if (ctrl.signal.aborted) throw stopError(ctrl)
   } finally {

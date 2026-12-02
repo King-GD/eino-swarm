@@ -193,6 +193,211 @@ describe("Gateway model authority independently of Web tools", () => {
     expect(fetcher).toHaveBeenCalledTimes(1)
   })
 
+  const responses = { ...provider, api: "responses" as const }
+  const frame = (type: string, data: object) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`
+  const partial = frame("response.output_text.delta", { delta: "Partial reply" })
+  const terminal = frame("response.completed", { response: { id: "reply", status: "completed", output: [] } })
+
+  it.each(["", "data: [DONE]\n\n", terminal.trimEnd(), frame("response.completed", { response: { status: "in_progress" } })])(
+    "requires the Gateway Responses terminal before accepting a partial reply followed by %j",
+    async (suffix) => {
+      const options = request(responses)
+      const fetchImpl = vi.fn(async () => new Response(partial + suffix, { headers: { "Content-Type": "text/event-stream" } }))
+      await expect(streamCompletion({ ...options, fetchImpl })).rejects.toMatchObject({ message: "responses_incomplete" })
+      expect(options.onDelta).toHaveBeenLastCalledWith({ text: "Partial reply", reasoning: "" })
+      expect(fetchImpl).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it.each(["\n", "\r\n", "\r"])("releases the Gateway fetch reader after a complete terminal with %j line endings", async (lineBreak) => {
+    const cancel = vi.fn()
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const wire = (partial + terminal).replaceAll("\n", lineBreak)
+        // Split every frame and CRLF pair to exercise transport boundaries.
+        const encoder = new TextEncoder()
+        for (const char of wire) controller.enqueue(encoder.encode(char))
+      },
+      cancel,
+    })
+    const options = request({ ...responses, timeoutSeconds: 0.1 })
+    const fetchImpl = vi.fn(async () => new Response(body, { headers: { "Content-Type": "text/event-stream" } }))
+    await streamCompletion({ ...options, fetchImpl })
+    expect(options.onDelta).toHaveBeenLastCalledWith({ text: "Partial reply", reasoning: "" })
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+    expect(cancel).toHaveBeenCalledTimes(1)
+  })
+
+  it("completes a Gateway Responses turn and releases the native request before it closes", async () => {
+    const listeners: Partial<Record<"status" | "chunk", (event: { id?: string; status?: number; text?: string }) => void>> = {}
+    const remove = vi.fn(async () => {})
+    let finish!: (result: { status: number; aborted: boolean }) => void
+    const nativeStream: StreamBodyPlugin = {
+      addListener: async (event, callback) => { listeners[event] = callback; return { remove } },
+      open: vi.fn<StreamBodyPlugin["open"]>(({ id }) => new Promise((resolve) => {
+        finish = resolve
+        listeners.status?.({ id, status: 200 })
+        listeners.chunk?.({ id, text: partial + terminal })
+      })),
+      cancel: vi.fn(async () => { finish({ status: 200, aborted: true }) }),
+    }
+    const options = request({ ...responses, timeoutSeconds: 0.1 })
+    await streamCompletion({ ...options, nativeStream })
+    expect(options.onDelta).toHaveBeenLastCalledWith({ text: "Partial reply", reasoning: "" })
+    expect(nativeStream.open).toHaveBeenCalledTimes(1)
+    expect(nativeStream.cancel).toHaveBeenCalledTimes(1)
+    expect(remove).toHaveBeenCalledTimes(2)
+  })
+
+  it.each(["completed", "in_progress"])("requires completion evidence on a standalone Gateway Responses JSON body (%s)", async (status) => {
+    const options = request(responses)
+    const fetchImpl = vi.fn(async () => Response.json({
+      id: "reply", object: "response", status,
+      output: [{ type: "message", content: [{ type: "output_text", text: "Snapshot reply" }] }],
+    }))
+    const completion = streamCompletion({ ...options, fetchImpl })
+    if (status === "completed") await completion
+    else await expect(completion).rejects.toMatchObject({ message: "responses_incomplete" })
+    expect(options.onDelta).toHaveBeenLastCalledWith({ text: "Snapshot reply", reasoning: "" })
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ["", "Answer", "Answer"],
+    ["An", "Answer", "Answer"],
+    ["OK", "OK", "OK"],
+    ["Visible prefix", "Conflicting snapshot", "Visible prefix"],
+  ])("fills an answer from the Gateway completion snapshot after streaming %j", async (delta, snapshot, want) => {
+    const options = request(responses)
+    const activity = frame("response.reasoning_text.delta", { delta: "Plan" })
+    const answer = delta ? frame("response.output_text.delta", { delta }) : ""
+    const completed = frame("response.completed", { response: { id: "reply", status: "completed", output: [
+      { type: "reasoning", summary: [{ type: "summary_text", text: "Plan" }] },
+      { type: "message", content: [{ type: "output_text", text: snapshot }] },
+    ] } })
+    const fetchImpl = vi.fn(async () => new Response(activity + answer + completed))
+    await streamCompletion({ ...options, fetchImpl })
+    expect(options.onDelta).toHaveBeenLastCalledWith({ text: want, reasoning: "Plan" })
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps the Gateway Responses turn on its original route when the connection drops before headers", async () => {
+    const fetchImpl = vi.fn(async (url: RequestInfo | URL) => {
+      if (String(url).endsWith("/responses")) throw new TypeError("connection closed after sending the request")
+      return denied(500)
+    })
+    await expect(streamCompletion({ ...request(responses), fetchImpl })).rejects.toMatchObject({ message: "network" })
+    expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual([session.origin + "/v1/responses"])
+  })
+
+  it.each([404, 405, 501, 429, 500])("uses the HTTP status before falling back from a Gateway Responses refusal (%s)", async (status) => {
+    const fetchImpl = vi.fn(async (url: RequestInfo | URL) => String(url).endsWith("/responses")
+      ? new Response(JSON.stringify({ error: { message: "A dependency was not found" } }), { status })
+      : new Response('data: {"choices":[{"delta":{"content":"Compatible reply"}}]}\n\ndata: [DONE]\n\n'))
+    const options = request(responses)
+    const result = streamCompletion({ ...options, fetchImpl })
+    if (status === 429 || status === 500) {
+      await expect(result).rejects.toMatchObject({ status, message: "A dependency was not found" })
+      expect(fetchImpl).toHaveBeenCalledTimes(1)
+    } else {
+      await result
+      expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual([session.origin + "/v1/responses", session.origin + "/v1/chat/completions"])
+      expect(options.onDelta).toHaveBeenLastCalledWith({ text: "Compatible reply", reasoning: "" })
+    }
+  })
+
+  it.each([400, 422, 500])("renegotiates a rejected reasoning summary only on a Gateway request validation response (%s)", async (status) => {
+    const requests: unknown[] = []
+    const fetchImpl = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      requests.push(JSON.parse(String(init?.body)).reasoning)
+      if (requests.length === 1) return Response.json({ error: { message: "reasoning summary has no Chat Completions equivalent" } }, { status })
+      return new Response(partial + terminal)
+    })
+    const options = request(responses)
+    const completion = streamCompletion({ ...options, reasoning: "low", fetchImpl })
+    const initial = { effort: "low", summary: "auto" }
+    if (status === 500) {
+      await expect(completion).rejects.toMatchObject({ status })
+      expect(requests).toEqual([initial])
+    } else {
+      await completion
+      expect(requests).toEqual([initial, { effort: "low" }])
+    }
+  })
+
+  it("preserves Stop intent when an unfinished Gateway body closes during cancellation", async () => {
+    const stop = new AbortController()
+    const cancel = vi.fn()
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(new TextEncoder().encode(partial + terminal)) },
+      cancel,
+    })
+    const fetchImpl = vi.fn(async () => new Response(body))
+    const onDelta = vi.fn(() => stop.abort("stop"))
+    await expect(streamCompletion({ ...request(responses), signal: stop.signal, fetchImpl, onDelta })).rejects.toMatchObject({ kind: "abort" })
+    expect(onDelta).toHaveBeenLastCalledWith({ text: "Partial reply", reasoning: "" })
+    expect(cancel).toHaveBeenCalledTimes(1)
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(["answer callback", "reasoning paint"])("keeps a decoded Gateway terminal when Stop follows its %s", async (stage) => {
+    const stop = new AbortController()
+    const output = [
+      ...(stage === "reasoning paint" ? [{ type: "reasoning", summary: [{ type: "summary_text", text: "Plan" }] }] : []),
+      { type: "message", content: [{ type: "output_text", text: "Finished reply" }] },
+    ]
+    const snapshot = frame("response.completed", { response: { id: "reply", status: "completed", output } })
+    const cancel = vi.fn()
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(new TextEncoder().encode(snapshot)) },
+      cancel,
+    })
+    const fetchImpl = vi.fn(async () => new Response(body))
+    const onDelta = vi.fn(({ text }: { text: string }) => {
+      if (stage === "answer callback") stop.abort("stop")
+      else if (!text) queueMicrotask(() => stop.abort("stop"))
+    })
+    await streamCompletion({ ...request(responses), signal: stop.signal, fetchImpl, onDelta })
+    expect(stop.signal.aborted).toBe(true)
+    expect(onDelta).toHaveBeenLastCalledWith({ text: "Finished reply", reasoning: stage === "reasoning paint" ? "Plan" : "" })
+    expect(cancel).toHaveBeenCalledTimes(1)
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+  })
+
+  it("does not admit another tool or model request when Stop follows a completed intermediate round", async () => {
+    saveWebExecution("cloud")
+    const stop = new AbortController()
+    const snapshot = frame("response.completed", {
+      response: { id: "plan", status: "completed", output: [
+        { type: "message", content: [{ type: "output_text", text: "Checking the available records" }] },
+        { type: "function_call", call_id: "lookup", name: "web_search", arguments: '{"query":"fixture records"}' },
+      ] },
+    })
+    const fetchImpl = vi.fn(async () => new Response(snapshot))
+    const onDelta = vi.fn(() => stop.abort("stop"))
+    const onTool = vi.fn()
+    await expect(streamCompletion({ ...request(responses), signal: stop.signal, fetchImpl, onDelta, onTool })).rejects.toMatchObject({ kind: "abort" })
+    expect(onDelta).toHaveBeenCalledTimes(1)
+    expect(onTool).not.toHaveBeenCalled()
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([false, true])("does not paint the decoded Gateway answer after its account is revoked (prior Stop: %s)", async (priorStop) => {
+    const stop = new AbortController()
+    const snapshot = frame("response.completed", { response: { id: "reply", status: "completed", output: [
+      { type: "reasoning", summary: [{ type: "summary_text", text: "Plan" }] },
+      { type: "message", content: [{ type: "output_text", text: "Finished reply" }] },
+    ] } })
+    const fetchImpl = vi.fn(async () => new Response(snapshot))
+    const onDelta = vi.fn(() => {
+      if (priorStop) stop.abort("stop")
+      clearGatewaySession()
+    })
+    await expect(streamCompletion({ ...request(responses), signal: stop.signal, fetchImpl, onDelta })).rejects.toMatchObject({ kind: "abort" })
+    expect(onDelta.mock.calls).toEqual([[{ text: "", reasoning: "Plan" }]])
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+  })
+
   it.each(["models", "completion"])("a %s authentication refusal invalidates authority before an unbounded error body finishes", async (mode) => {
     let finish!: () => void
     let cancelled = false

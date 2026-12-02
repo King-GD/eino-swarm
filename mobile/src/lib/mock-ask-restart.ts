@@ -11,3 +11,14 @@ export function restartAskHistory(): Step[] {
     { ...owner, kind: "ask_recovered", text: args },
   ]
 }
+
+export function askHistory(): Step[] {
+  const owner = { agentID: "manager", turnID: "ask-fixture-turn" }
+  const args = '{"questions":[{"id":"test-window","prompt":"When should this run?","options":[{"id":"now","label":"Now"},{"id":"later","label":"Later"}]}]}'
+  return [
+    { ...owner, kind: "tool_call", callID: "rejected-ask", text: `ask_user(${args})` },
+    { ...owner, kind: "tool_result", callID: "rejected-ask", text: '{"ok":false,"error":"invalid options"}' },
+    { ...owner, kind: "tool_call", callID: "ask-fixture", text: `ask_user(${args})` },
+    { ...owner, kind: "ask_ready", callID: "ask-fixture", text: args },
+  ]
+}

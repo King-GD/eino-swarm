@@ -14,6 +14,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -26,6 +27,7 @@ import (
 )
 
 const browserChildActivityPrompt = "Compare the two fixture records in parallel"
+const browserInterruptedActivityPrompt = "Summarize the interrupted fixture"
 const browserActivitySource = "gateway:123456789abcdef0123456789abcdef0"
 const browserActivityModel = "conversation"
 
@@ -50,6 +52,7 @@ func TestGatewayToolEventsBrowserFixture(t *testing.T) {
 	childRelease := make(chan struct{})
 	var once sync.Once
 	var childOnce sync.Once
+	var interruptedRequests atomic.Int32
 	unblock := func() { once.Do(func() { close(release) }) }
 	unblockChild := func() { childOnce.Do(func() { close(childRelease) }) }
 	gateway := httptest.NewUnstartedServer(nil)
@@ -86,6 +89,14 @@ func TestGatewayToolEventsBrowserFixture(t *testing.T) {
 		w.Header().Set("X-Request-ID", requestID)
 		send := func(callID, name, status, description string) {
 			fmt.Fprintf(w, "event: aigateway.tool\ndata: {\"type\":\"aigateway.tool\",\"version\":\"2\",\"request_id\":%q,\"call_id\":%q,\"tool_name\":%q,\"kind\":\"lifecycle\",\"status\":%q,\"description\":%q}\n\n", requestID, callID, name, status, description)
+		}
+		if strings.Contains(string(body.Input), browserInterruptedActivityPrompt) {
+			interruptedRequests.Add(1)
+			fmt.Fprint(w, "data: {\"type\":\"response.reasoning_summary_text.delta\",\"delta\":\"Reviewing the fixture.\"}\n\n")
+			send("inventory", "Inventory lookup", "started", "")
+			send("inventory", "Inventory lookup", "completed", "")
+			w.(http.Flusher).Flush()
+			return
 		}
 		send("icp", "mcp_icp_query", "started", "")
 		send("company", "mcp_company_search", "started", "")
@@ -149,6 +160,9 @@ data: {"type":"aigateway.tool","version":"2","request_id":%q,"call_id":"icp","to
 	mux.HandleFunc("POST /__fixture/release-children", func(w http.ResponseWriter, _ *http.Request) {
 		unblockChild()
 		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("GET /__fixture/interrupted-requests", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, interruptedRequests.Load())
 	})
 	listener, err := net.Listen("tcp", address)
 	if err != nil {

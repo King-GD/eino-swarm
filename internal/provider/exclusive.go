@@ -24,6 +24,7 @@ func (m *exclusiveContentModel) Generate(ctx context.Context, in []*schema.Messa
 }
 
 func (m *exclusiveContentModel) Stream(ctx context.Context, in []*schema.Message, opts ...model.Option) (*schema.StreamReader[*schema.Message], error) {
+	ctx = context.WithValue(ctx, chatStreamKey{}, true)
 	out, err := m.inner.Stream(ctx, exclusiveContent(in), opts...)
 	if retry, ok := systemOrderRetry(ctx, err, in); ok {
 		return m.inner.Stream(ctx, exclusiveContent(retry), opts...)

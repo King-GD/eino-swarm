@@ -100,11 +100,11 @@ export function parseAskResult(text: string): Record<string, string> {
   } catch { return {} }
 }
 
-export function parseAskRecovery(ev: RemoteEvent) {
-  if (ev.kind !== "ask_recovered" || ev.agent_id !== "manager" || !ev.thread_id ||
+export function parseAskWait(ev: RemoteEvent) {
+  if ((ev.kind !== "ask_ready" && ev.kind !== "ask_recovered") || ev.agent_id !== "manager" || !ev.thread_id ||
       !ev.turn_id || !ev.tool_call_id || !Number.isSafeInteger(ev.seq) || ev.seq <= 0) return null
   const questions = parseAskToolArgs(ev.text)
-  return questions ? { callId: ev.tool_call_id, turnId: ev.turn_id, questions, recoveredSeq: ev.seq } : null
+  return questions ? { callId: ev.tool_call_id, turnId: ev.turn_id, questions, waitSeq: ev.seq } : null
 }
 
 export function structuredAnswers(

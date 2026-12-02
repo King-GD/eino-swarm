@@ -13,7 +13,7 @@ export { wantsMock, mockTickMs, mockPauseOpenMs } from "./mock-link-timing"
 import { mockOutputFiles } from "./mock-files"
 import { mockFileRPC } from "./mock-file-rpc"
 import { iterationLimitHistory, iterationSnapshotOnly, mockAwaitingContinue, mockContinueIteration } from "./mock-iteration-limit"
-import { restartAskHistory } from "./mock-ask-restart"
+import { askHistory, restartAskHistory } from "./mock-ask-restart"
 import { generationHistory, modelFailureHistory } from "./mock-generation"
 import { backoffHistory } from "./mock-backoff"
 import { longAgentRosterHistory } from "./mock-agent-roster"
@@ -176,11 +176,7 @@ export class MockHost {
         live.waiting = waiting
       } else if (new URLSearchParams(location.search).get("ask") === "1") {
         live.askUser = true
-        this.seed(live, [{
-          kind: "tool_call",
-          callID: "ask-fixture",
-          text: `ask_user({"questions":[{"id":"test-window","prompt":"When should this run?","options":[{"id":"now","label":"Now"},{"id":"later","label":"Later"}]}]})`,
-        }], true)
+        this.seed(live, askHistory(), true)
       } else {
         this.seed(live, scriptedTurn(live.title).slice(0, 4), true)
       }

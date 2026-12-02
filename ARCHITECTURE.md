@@ -368,6 +368,13 @@ The old candidate is not retried or published. Stop cancels a request or wait;
 a human steer supersedes the unpublished candidate and continues with actual
 receipts. The limits are internal config policy constants, not new settings.
 
+An otherwise empty scheduled check can request one correction in its original
+turn. The manager saves the `scheduled_no_activity` receipt before sending the
+corrective model request. Replacement reads the same receipt from the existing
+restore snapshot. A failed receipt write ends the check with the storage error,
+and a restored empty reply with a spent allowance retains the original run's
+error and unread state.
+
 A confirmed unsupported scheduling claim still gets one correction in the
 same turn. Its durable `model_retry` receipt preserves that allowance across
 restart; another unsupported claim fails explicitly. Removing the claim lets
@@ -409,6 +416,12 @@ Verified findings publish even when another report or the later final answer
 contains an unsupported concrete schedule claim. Findings containing such a
 claim remain private. A committed rearm remains effective in either case,
 and the turn still has only one manager correction.
+A definitive report mismatch leaves a separate complete final eligible for
+its own verification. The final must appear in the classifier input. Its
+valid findings, including a claim supported by the committed rearm, can
+publish without another manager round. An unsupported or missing final still
+uses the existing correction allowance. Report storage or verification
+infrastructure failures retain their blocking or deferral policy.
 Restoring that saved receipt settles the original call without executing
 its scheduling action again. The action and private save are separate commits:
 if saving fails after a change, the tool returns `answer_storage_failed` with
@@ -1324,6 +1337,12 @@ admission point. Chat Completions HTTP streams must have an SSE
 `[DONE]` line or explicit response finish reason; an EOF without either is
 `io.ErrUnexpectedEOF`. A constant-space body observer checks the fixed terminator
 without retaining response content, and the relay preserves usage and errors.
+Before the Chat Completions SDK sees a successful stream body, the adapter
+removes comments and empty data while preserving the first blank separator
+of each substantive frame. The wire bytes still renew the
+transport idle deadline and count in Trace. Only decoded model output admits
+sibling recovery requests. Diagnostic lines, payloads and read errors reach
+the original decoder.
 The Responses adapter instead requires a valid `response.completed` event before
 projecting an explicit finish reason; a raw `[DONE]` is not a Responses completion.
 Cancellation releases a probe without clearing the failure streak. A caller
@@ -3027,7 +3046,11 @@ metadata without changing worker admission, event ordering or lifecycle state.
 A streamed model output has its own identity and lifecycle, independent of
 its manager turn and worker lifetime. Durable generation start/completion
 records let recovery distinguish an interrupted stream from a completed
-output. Interruption and recovery events retain the original output identity
+output. The adapter's start, early terminal and pending-stream interruption
+receipts use the fixed worker invocation generation from the same accumulator
+as the drained stream. This lets Trace attribute a rejection before body
+admission even after the worker resumed under its existing ID.
+Interruption and recovery events retain the original output identity
 and turn for Trace; clients close that old thinking stream and retain the
 reason/recovery notice through replay. Resuming the same worker starts a new
 output, without fabricating a worker failure or completion receipt.
@@ -3089,6 +3112,14 @@ tool results are paired or sealed; it never invents the missing tool call.
 visible phases. Recovery retains worker identities, finished results and
 human question/iteration-cap pauses. Unknown external effects must be
 verified before a tool is repeated; no generic exactly-once guarantee is made.
+The engine validates a manager question before admitting its waiter. It
+normalizes one model-supplied reserved `other` option to the host's free-text
+choice and requires two to four ordinary options. The durable `ask_ready`
+event carries the normalized questions and the original turn and call IDs.
+Desktop and paired phone render the pending form from that event, or from
+`ask_recovered` after recovery. A raw tool call can preserve an already
+answered historical question when paired with a confirmed answer. Failed
+calls remain available in Trace and leave no question card in chat.
 An unanswered human ask is not an external effect: the engine suppresses its
 own handoff placeholder and narrowly recovers legacy unknown receipts from a
 matching unaccepted checkpoint. A durable `ask_recovered` event carries only
@@ -3193,6 +3224,26 @@ them as cloud activity, and Trace / `zwai trace <turn>` retain the full receipt.
 Managed Gateway delegation receipts preserve the parent call and independent
 reasoning and answer fragments. PC and paired phone project the same durable
 events. Phone-direct chat projects the Gateway frames into its local transcript.
+A matching hosted lifecycle start fences an unsuccessful PC manager stream from
+automatic model replay, including when every observed tool has already settled.
+The original failure remains in Trace with its request ID, and a decoded
+terminal keeps its cause if Stop arrives during publication. A first-byte
+timeout on a request with negotiated hosted tool events also ends that attempt
+because the Gateway may already have accepted the POST. Empty SSE heartbeats
+refresh transport liveness without carrying a model event.
+An actual dial timeout before the HTTP transport assigns any connection can
+use one reconnect through the same origin cooldown while the request context
+is live. An isolated policy caller owns its own retry budget. The adapter
+keeps the final dial failure after that reconnect and preserves the caller's
+cancellation during cooldown.
+
+Phone-direct Gateway Responses finishes at the validated completed response
+and releases the body at that point. A dropped stream retains the visible
+partial reply and any tool receipts with an incomplete result. The completed
+snapshot fills missing or extended answer and reasoning independently of one
+another. A protocol fallback POST requires an explicit compatible rejection of
+the Responses request. Losing the response headers leaves its outcome unknown.
+
 This provider adapter adds no database table or engine-owned execution of the
 provider's cloud calls. See `C-030`
 in [current contracts](docs/CONTRACTS.md).

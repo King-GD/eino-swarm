@@ -8,6 +8,21 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Keep the empty scheduled-check correction allowance across engine
+  replacement. Its receipt commits before a corrective model request starts.
+- Keep the worker invocation number on model start, early failure and
+  interruption receipts after resuming the same worker.
+- The Work graph preserves the selected theme’s panel corners.
+- Gateway conversations accept empty Responses heartbeats and keep the latest
+  idle deadline. Desktop retains hosted-tool receipts and the original failure
+  after a stream interruption. Negotiated hosted requests end on a first-byte
+  timeout without posting a second copy.
+- Phone-direct Gateway chat handles a missing terminal as incomplete, releases
+  a completed stream immediately, and preserves final answer or reasoning text
+  supplied only in the completion snapshot. Protocol fallback requires an
+  explicit compatibility rejection.
+- Work graphs distinguish vulnerability nodes from IP addresses. A top-right
+  legend shows the colors for the node kinds drawn in the current graph.
 - Personal model catalog refresh is transactional: any still-matching discovery
   failure refuses the whole refresh and leaves every listed catalog unchanged.
 - Graph replay accepts only `local` and `semantic` modes. The empty/legacy
@@ -19,6 +34,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - Desktop and phone conversations display Gateway-approved tool aliases, parameter previews, and progress as each tool runs.
 - Paired phone conversations display the Gateway's hosted tool timeout and retain completed tool activity in the transcript.
 - After collecting a successful worker result, the conversation host can make one tool-free attempt to finish a reasoning-only reply.
+- Scheduled checks keep an independently verified final answer when an earlier
+  private report has an unsupported scheduling claim.
+- A model dial timeout before the transport obtains a connection can recover
+  with one bounded reconnect in the same request.
 
 ### Added
 

@@ -87,7 +87,7 @@ func TestNuwaColdRestoreCannotExposeFinishedFormerProjectWorker(t *testing.T) {
 					t.Fatalf("expected two actual manager requests, got %d", len(requests)-before)
 				}
 				callID := waitID(before + 1)
-				reply := scriptedToolReceipt(requests[before+1], callID)
+				reply := modelJSONReceiptBody(t, scriptedToolReceipt(requests[before+1], callID))
 				receipt, err := awaitToolResult(t.Context(), e.store, callID)
 				if err != nil || receipt.TurnID != next.ID || receipt.Text != reply {
 					t.Fatalf("actual manager wait was not durably observed: %+v, %v", receipt, err)

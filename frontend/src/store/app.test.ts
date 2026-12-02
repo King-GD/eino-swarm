@@ -190,15 +190,11 @@ describe("send", () => {
     await useApp.getState().boot()
     await useApp.getState().openThread("th_old")
     useApp.setState({ activeId: "th_old", status: { running: true }, followups: [] })
-    fake.onEvent?.({
-      kind: "tool_call",
-      seq: 3,
-      thread_id: "th_old",
-      turn_id: "tn_1",
-      agent_id: "manager",
-      tool_call_id: "c-ask",
-      text: 'ask_user({"questions":[{"id":"approach","prompt":"Which?","options":[{"id":"a","label":"A"},{"id":"b","label":"B"}]}]})',
-    })
+    const base = { thread_id: "th_old", turn_id: "tn_1", agent_id: "manager", tool_call_id: "c-ask" }
+    const args = '{"questions":[{"id":"approach","prompt":"Which?","options":[{"id":"a","label":"A"},{"id":"b","label":"B"}]}]}'
+    fake.onEvent?.({ ...base, kind: "tool_call", seq: 3, text: `ask_user(${args})` })
+    expect(useApp.getState().status.awaiting_answer).toBe(false)
+    fake.onEvent?.({ ...base, kind: "ask_ready", seq: 4, text: args })
     expect(useApp.getState().status.awaiting_answer).toBe(true)
     expect(
       useApp.getState().threads.find((t) => t.id === "th_old")?.awaiting_answer,
