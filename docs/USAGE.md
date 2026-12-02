@@ -231,8 +231,10 @@ appear in Chinese. Settings search matches the translated text and tool IDs
 such as `read`. MCP tool names and descriptions come from their servers.
 
 After a visible reply, one likely next message can appear as the placeholder.
-Tab inserts it and Enter sends it. Enable **Suggest a next step** in its drawer
-under **Settings → Models → Optional AI features**.
+The input grows to show wrapped suggestions, up to the same height limit as a
+typed draft. Tab inserts the suggestion into the draft. Enter sends the draft.
+Enable **Suggest a next step** in its drawer under **Settings → Models →
+Optional AI features**.
 
 Paste a screenshot into the box. It lands as a thumbnail you can remove before
 sending. The conversation model receives the original image and caption as

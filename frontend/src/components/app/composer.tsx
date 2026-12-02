@@ -4,7 +4,7 @@ import { ComposerContextMeter, ComposerSlashMenu } from "./composer-widgets"
 import { VoiceInputControl } from "./voice-input-control"
 import { useComposerSpeech } from "@/lib/use-composer-speech"
 import { LoaderCircle, Paperclip, ShieldCheck, Square } from "lucide-react"
-import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type SetStateAction } from "react"
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type SetStateAction } from "react"
 import { ComposerDraftStatus } from "@/components/app/composer-draft-status"
 import { useComposerDraft } from "@/lib/use-composer-draft"
 import { composerDraftSession } from "@/lib/composer-draft"
@@ -76,6 +76,8 @@ import { activeWake } from "@/lib/schedule-view"
 import { predictionToInsert, predictionsEnabled } from "@/lib/composer-prediction"
 import { useApp } from "@/store/app"
 import type { DeliveryMode, DeliveryOptions, InsertMode } from "@/lib/delivery-mode"
+
+const composerTextLayout = `${contentTypeClass} px-4 py-3`
 
 /** The composer. Enter while a turn is running queues a follow-up for after
  *  it finishes. ⌘Enter (or Steer on a queued row) injects into this turn. */
@@ -237,6 +239,12 @@ export function Composer({
   const submittingRef = useRef(false)
   const draftNeedsAttention = Boolean(durable.snapshot && (durable.snapshot.error || durable.snapshot.conflict || durable.snapshot.draft.state === "uncertain"))
   const disabled = readOnly || creatingThread || restoring || submitting || Boolean(durable.snapshot && (!durable.snapshot.loaded || durable.snapshot.busy || durable.snapshot.conflict || durable.snapshot.draft.state !== "editing"))
+  const suggestion =
+    predictionsOn && !running && !awaitingAnswer && !disabled && text.trim() === "" &&
+    prediction && prediction.turnId !== dismissedPredictionTurn
+      ? prediction.text
+      : ""
+  const visibleSuggestion = !stopping && text === "" ? suggestion : ""
   const [uploading, setUploading] = useState(false)
   const [armed, setArmed] = useState(false)
   const [adding, setAdding] = useState(false)
@@ -247,6 +255,7 @@ export function Composer({
   const [slashIndex, setSlashIndex] = useState(0)
   const [draftOverflows, setDraftOverflows] = useState(false)
   const areaRef = useRef<HTMLTextAreaElement>(null)
+  const suggestionMeasureRef = useRef<HTMLDivElement>(null)
   const speechInput = useComposerSpeech({ scope: draftKey, text, onText: setText, textarea: areaRef, disabled: Boolean(disabled) })
   const pinCaret = useRef<number | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -310,11 +319,21 @@ export function Composer({
   // Grow with the text, but stop before the composer eats the conversation.
   // IME preedit fires onChange; measuring with height:auto there jumps the
   // candidate window and feels like a stuck key.
-  useEffect(() => {
-    const capped = resizeComposerArea(areaRef.current, { composing: composingRef.current })
-    if (capped == null) return
-    setDraftOverflows(capped)
-  }, [text])
+  const resizeArea = useCallback(() => {
+    const capped = resizeComposerArea(areaRef.current, {
+      composing: composingRef.current,
+      suggestionHeight: suggestionMeasureRef.current?.getBoundingClientRect().height,
+    })
+    if (capped != null) setDraftOverflows(capped)
+  }, [])
+  useLayoutEffect(() => {
+    resizeArea()
+    const measure = suggestionMeasureRef.current
+    if (!measure || typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver(resizeArea)
+    observer.observe(measure)
+    return () => observer.disconnect()
+  }, [text, visibleSuggestion, resizeArea])
 
   // Menu click blurs the textarea. Pin the caret after `/goal ` lands so
   // the pick is a completion, not a vanished slash.
@@ -534,12 +553,6 @@ export function Composer({
     }
   }
 
-  const suggestion =
-    predictionsOn && !running && !awaitingAnswer && !disabled && text.trim() === "" &&
-    prediction && prediction.turnId !== dismissedPredictionTurn
-      ? prediction.text
-      : ""
-
   return (
     <div
       data-testid="composer" data-slot="composer"
@@ -676,6 +689,15 @@ export function Composer({
                 : t(awaitingArg === "image" ? "composer.placeholderImage" : "composer.placeholderPlan")}
             </p>
           ) : null}
+          {visibleSuggestion && (
+            <div
+              ref={suggestionMeasureRef}
+              aria-hidden="true"
+              className={cn(composerTextLayout, "invisible pointer-events-none absolute inset-x-0 bottom-0 whitespace-pre-wrap wrap-break-word")}
+            >
+              {visibleSuggestion}
+            </div>
+          )}
           <Textarea
             ref={areaRef}
             value={text}
@@ -702,8 +724,8 @@ export function Composer({
                       : suggestion || t("composer.placeholder")
             }
             className={cn(
-              contentTypeClass,
-              "max-h-[200px] min-h-[44px] overflow-y-auto rounded-none border-0 bg-transparent px-4 py-3 shadow-none focus-visible:ring-0",
+              composerTextLayout,
+              "max-h-[200px] min-h-[44px] overflow-y-auto rounded-none border-0 bg-transparent shadow-none focus-visible:ring-0",
               // Creating the thread takes one round trip; dimming the draft for
               // it reads as a flash. Every other disabled state stays visible.
               creatingThread && "disabled:opacity-100 disabled:cursor-progress",
@@ -759,8 +781,7 @@ export function Composer({
               cancelImeSettle.current = afterImeSettles(() => {
                 composingRef.current = false
                 cancelImeSettle.current = null
-                const capped = resizeComposerArea(areaRef.current)
-                if (capped != null) setDraftOverflows(capped)
+                resizeArea()
               })
             }}
             onKeyDown={(e) => {

@@ -103,6 +103,17 @@ describe("resizeComposerArea", () => {
     expect(el.style.overflowY).toBe("auto")
   })
 
+  it("fits a wrapped suggestion even when the empty textarea reports less height", () => {
+    const el = document.createElement("textarea")
+    Object.defineProperty(el, "scrollHeight", { value: 44 })
+    expect(resizeComposerArea(el, { suggestionHeight: 58.5 })).toBe(false)
+    expect(el.style.height).toBe("59px")
+    expect(resizeComposerArea(el, { suggestionHeight: 205 })).toBe(true)
+    expect(el.style.height).toBe("200px")
+    expect(resizeComposerArea(el)).toBe(false)
+    expect(el.style.height).toBe("44px")
+  })
+
   // overflow:hidden on an empty box is what made WKWebView drop paste until
   // the field already had text. The thumb is hidden by the caller, not by
   // clipping the editing host.
