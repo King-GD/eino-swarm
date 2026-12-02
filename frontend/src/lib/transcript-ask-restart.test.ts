@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { emptyTranscript, MANAGER_ID, reduceEvent, reduceEvents } from "./transcript"
+import { askStatusFromTranscript } from "./transcript-ask"
 import { foldTurnItems } from "./work-fold"
 import type { SwarmEvent } from "./types"
 
@@ -8,11 +9,44 @@ function event(kind: string, seq: number, extra: Partial<SwarmEvent> = {}): Swar
   return { kind, seq, thread_id: "thread", turn_id: "turn", agent_id: MANAGER_ID, tool_call_id: "ask-original", created_at: "2026-10-23T12:00:00Z", text: "", ...extra }
 }
 const call = event("tool_call", 2, { text: `ask_user(${args})` })
+const preview = event("tool_call_delta", 0, { text: "ask_user(35)" })
 const unknown = event("tool_result", 3, { text: '{"outcome":"unknown","error":"outcome_unknown"}' })
 const ready = event("ask_ready", 3, { text: args })
 const recovered = event("ask_recovered", 5, { text: args })
 const answer = event("tool_result", 6, { text: '{"answers":{"path":{"answers":["First"]}}}' })
 const card = (events: SwarmEvent[]) => reduceEvents(emptyTranscript(), events).agents.manager?.blocks.filter((b) => b.question)
+
+describe("live manager question previews", () => {
+  const published = { ...call, seq: 4 }
+  it.each([
+    ["before readiness", [preview, ready, published]],
+    ["between readiness and the formal call", [ready, preview, published]],
+    ["after the formal call", [ready, published, preview]],
+  ] as const)("keeps one pending form when a preview arrives %s", (_timing, events) => {
+    const status = { running: true, turn_id: "turn" }
+    const waiting = reduceEvents(emptyTranscript(), [...events])
+    expect(waiting.agents.manager.blocks).toHaveLength(1)
+    expect(askStatusFromTranscript(waiting, status).awaiting_answer).toBe(true)
+
+    const answered = reduceEvent(waiting, answer)
+    expect(answered.agents.manager.blocks).toHaveLength(1)
+    expect(answered.agents.manager.blocks[0].question).toMatchObject({
+      pending: false, answers: { path: "First" },
+    })
+    expect(askStatusFromTranscript(answered, status).awaiting_answer).toBe(false)
+
+    const next = reduceEvent(answered, { ...ready, seq: 7, tool_call_id: "ask-next" })
+    expect(next.agents.manager.blocks).toHaveLength(2)
+    expect(next.agents.manager.blocks[1].question).toMatchObject({ callId: "ask-next", pending: true })
+    expect(askStatusFromTranscript(next, status).awaiting_answer).toBe(true)
+  })
+
+  it("preserves an accepted answer delivered before the question", () => {
+    const questions = card([preview, answer, ready, call])
+    expect(questions).toHaveLength(1)
+    expect(questions?.[0].question).toMatchObject({ pending: false, answers: { path: "First" } })
+  })
+})
 
 describe("the original human question across engine replacement", () => {
   it.each([false, true])("rearms only the explicit durable recovery with checkpoint first=%s", (checkpointFirst) => {

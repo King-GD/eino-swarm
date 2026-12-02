@@ -3117,8 +3117,10 @@ normalizes one model-supplied reserved `other` option to the host's free-text
 choice and requires two to four ordinary options. The durable `ask_ready`
 event carries the normalized questions and the original turn and call IDs.
 Desktop and paired phone render the pending form from that event, or from
-`ask_recovered` after recovery. A raw tool call can preserve an already
-answered historical question when paired with a confirmed answer. Failed
+`ask_recovered` after recovery. The desktop transcript keeps one question
+per turn and call ID even when a live parameter preview arrives after
+readiness. A raw tool call can preserve an already answered historical
+question when paired with a confirmed answer. Failed
 calls remain available in Trace and leave no question card in chat.
 An unanswered human ask is not an external effect: the engine suppresses its
 own handoff placeholder and narrowly recovers legacy unknown receipts from a

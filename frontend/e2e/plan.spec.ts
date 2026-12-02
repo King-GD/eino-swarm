@@ -50,6 +50,68 @@ test("plan command drafts then implements", async ({ page }) => {
   )
 })
 
+test("a late question preview leaves one answered card and closes its form", async ({ page }) => {
+  await page.addInitScript(() => {
+    const listen = EventSource.prototype.addEventListener
+    let released = false
+    let forwardDone: (() => void) | undefined
+    window.addEventListener("release-held-ask-done", () => {
+      released = true
+      forwardDone?.()
+    }, { once: true })
+    EventSource.prototype.addEventListener = function (
+      this: EventSource,
+      kind: string,
+      listener: EventListenerOrEventListenerObject,
+      options?: boolean | AddEventListenerOptions,
+    ) {
+      // Observe the answer while the UI still considers this turn active.
+      // The terminal event also closes pending cards.
+      if (kind === "done" && typeof listener === "function") {
+        listen.call(this, kind, (event: Event) => {
+          if (released) listener.call(this, event)
+          else forwardDone = () => listener.call(this, event)
+        }, options)
+        return
+      }
+      if (kind !== "ask_ready" || typeof listener !== "function") {
+        listen.call(this, kind, listener, options)
+        return
+      }
+      listen.call(this, kind, (event: Event) => {
+        listener.call(this, event)
+        const ready = JSON.parse((event as MessageEvent).data)
+        // Keep the real waiter and answer endpoint. Deliver one late preview
+        // after readiness, using the engine's original turn and call identity.
+        this.dispatchEvent(new MessageEvent("tool_call_delta", {
+          data: JSON.stringify({ ...ready, seq: 0, kind: "tool_call_delta", text: "ask_user(35)" }),
+        }))
+      }, options)
+    } as typeof listen
+  })
+  await freshConversation(page)
+  await composer(page).fill("/plan review the draft")
+  await composer(page).press("Enter")
+  const ask = page.getByTestId("composer-dock").getByTestId("ask-card")
+  const transcript = page.getByTestId("transcript")
+  await expect(ask.getByTestId("ask-submit")).toBeVisible()
+  await ask.getByTestId("ask-option-safer").click()
+  const accepted = page.waitForResponse(response =>
+    response.request().method() === "POST" && new URL(response.url()).pathname.endsWith("/answers"))
+  await ask.getByTestId("ask-submit").click()
+  expect((await accepted).ok()).toBe(true)
+  await expect(ask).toHaveCount(0, { timeout: 7000 })
+  await expect(transcript.getByText("Waiting for your answer", { exact: true })).toHaveCount(0)
+  await expect(statusBadge(page)).not.toContainText("Your turn")
+
+  await page.evaluate(() => window.dispatchEvent(new Event("release-held-ask-done")))
+  await waitForIdle(page)
+  await transcript.getByTestId("turn-process").click()
+  const receipt = transcript.getByTestId("ask-card")
+  await expect(receipt).toHaveCount(1)
+  await expect(receipt).toContainText(/prefer the safer path/i)
+})
+
 test("a choice without an option id survives reload and resumes the same turn", async ({ page, request }, info) => {
   await freshConversation(page)
   const threadID = await page.locator('[data-testid="thread-row"][aria-current="true"]').getAttribute("data-id")
