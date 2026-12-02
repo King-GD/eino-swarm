@@ -185,6 +185,8 @@ export const en = {
   "composer.placeholder":
     "Describe what you want done. It will delegate as needed.",
   "composer.predictionHint": "Press Tab to insert. Enter sends it.",
+  "composer.suggestionsLabel": "Suggested next steps",
+  "composer.suggestionsLoading": "Suggesting next steps…",
   "composer.placeholderRunning": "Working… Enter queues, ⌘Enter steers",
   "composer.placeholderGoal": "Standing objective for this conversation",
   "composer.placeholderPlan": "What should we plan?",

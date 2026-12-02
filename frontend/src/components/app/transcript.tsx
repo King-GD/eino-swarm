@@ -48,6 +48,7 @@ import { CopyButton } from "@/components/app/copy-button"
 import { TranscriptError } from "@/components/app/transcript-error"
 import { InputThumbs } from "@/components/app/input-thumbs"
 import { GeneratedImageCard } from "@/components/app/generated-image-card"
+import { NextStepChips } from "@/components/app/next-step-chips"
 import { imageGenerationErrorKey } from "@/lib/messages-image-generation"
 import { FIND_REPAINT_MS, revealBlockIds } from "@/lib/find"
 import {
@@ -630,6 +631,7 @@ function Answer({ block, showClock, finishedTurn, onReadAnswer }: {
           {finishedTurn?.endedAt ? <TurnFooter turn={finishedTurn} inline /> : null}
         </MessageMeta>
       ) : null}
+      {finishedTurn ? <NextStepChips turnId={finishedTurn.id} /> : null}
     </div>
   )
 }

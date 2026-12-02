@@ -43,6 +43,11 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Added
 
+- Up to three next-step suggestions after each PC reply, shown as chips under
+  that answer. Only the latest turn's chips stay clickable, and a click sends
+  that message; the empty input's placeholder still offers the first one for
+  Tab. A skeleton holds the row while they are generated, and the phone keeps
+  offering its single draft.
 - Skill evaluation can compare frozen catalog variants and audit recorded
   task reads by catalog and revision. Maintenance reads leave task usage counts
   unchanged.

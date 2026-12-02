@@ -230,9 +230,14 @@ In the Chinese interface, built-in tool groups, titles, and descriptions
 appear in Chinese. Settings search matches the translated text and tool IDs
 such as `read`. MCP tool names and descriptions come from their servers.
 
-After a visible reply, one likely next message can appear as the placeholder.
-The input grows to show wrapped suggestions, up to the same height limit as a
-typed draft. Tab inserts the suggestion into the draft. Enter sends the draft.
+After a visible reply, up to three suggested next messages appear as chips
+under that answer. Click one to send it. Only the latest answer's chips stay
+clickable, so an older exchange never takes a message into the wrong turn,
+and the row disappears once you carry on without picking one. A skeleton
+holds the place while the suggestions are being generated. The first
+suggestion also becomes the placeholder of an empty input: the input grows to
+show a wrapped suggestion, up to the same height limit as a typed draft. Tab
+inserts it into the draft. Enter sends the draft.
 Enable **Suggest a next step** in its drawer under **Settings → Models →
 Optional AI features**.
 

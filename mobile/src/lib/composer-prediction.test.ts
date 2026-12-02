@@ -5,7 +5,7 @@ const detail: ThreadDetail={id:"thread",title:"Task",turns:[{id:"turn",status:"d
 const event=(kind:string,seq:number, extra:Partial<RemoteEvent>={}):RemoteEvent=>({thread_id:"thread",turn_id:"turn",kind,seq,text:"",created_at:"",...extra})
 it("uses the latest completed primary turn and ignores another turn's late suggestion",()=>{
  const events=[event("user_message",1),event("done",2),event("composer_prediction",3,{text:"Next action"}),event("composer_prediction",4,{turn_id:"older",text:"Wrong"})]
- expect(phonePrediction(events,detail)).toEqual({turnId:"turn",text:"Next action"})
+ expect(phonePrediction(events,detail)).toEqual({turnId:"turn",text:"Next action",items:["Next action"]})
  expect(phonePrediction(events,{...detail,running:{thread_id:"thread",title:"Task"}})).toBeUndefined()
  expect(phonePrediction(events,{...detail,waiting:true})).toBeUndefined()
  expect(phonePrediction(events,detail,false)).toBeUndefined()
@@ -17,7 +17,7 @@ it("new input, a decline and errors remove the old suggestion",()=>{
 })
 it("a fresh live turn replaces the old snapshot and history order remains stable",()=>{
  const events=[event("done",2),event("turn",3,{turn_id:"next"}),event("done",4,{turn_id:"next"}),event("composer_prediction",5,{turn_id:"next",text:"Next output"})]
- expect(phonePrediction([...events].reverse(),detail)).toEqual({turnId:"next",text:"Next output"})
+ expect(phonePrediction([...events].reverse(),detail)).toEqual({turnId:"next",text:"Next output",items:["Next output"]})
  expect(phonePrediction([...events,event("composer_prediction",6,{thread_id:"another",text:"Crossed"})],detail)?.text).toBe("Next output")
 })
 

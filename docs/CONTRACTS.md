@@ -229,7 +229,7 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 - 状态：active；类型：lifecycle / compatibility；作用范围：PC 和配对手机输入框、设置和可见回复结束后的一次辅助模型调用；关联功能：`F-146`。
 - 触发：一轮可见回复以完成结束，最终文本非空，不是安静的计划完成，且目标续跑、排队跟进或未读插话都没有立刻开始下一轮。使用该会话自己的模型，不带工具，限时 30 秒。默认开启。配置或设置里缺这个字段时保持开启；显式 false 才关闭。设置保存若省略该字段，保留已存储的选择，不能把缺字段当成关闭。
 - 展示：建议只作为空输入框的占位符。Tab 把它写入可编辑正文，不发送；回车才发送。输入框已有正文时不覆盖。Escape 只在本次页面里隐藏这一条。关闭开关后占位符消失，并且不再发起新的调用。
-- 身份：建议记录为 `composer_prediction`，归在产生它的 turn 上，进入 Trace，不进入消息历史，也不出现在下一轮模型输入里。无建议或调用失败只留下 Trace 错误，不把该 turn 改成失败，也不显示占位符。新一轮开始后，尚未落地的旧建议作废。手机只在空输入框上方显示已完成最新轮次的一条建议，点击／Tab 插入草稿，关闭或 Escape 隐藏；不显示聊天行，不覆盖正文、引用或附件，不自动发送。`catalog`／`refresh_catalog` 携带当前 PC 的 `composer_predictions`；显式 false 隐藏建议。历史分页和其他轮次的迟到建议不得取代当前轮次。
+- 身份：建议记录为 `composer_prediction`，归在产生它的 turn 上，进入 Trace，不进入消息历史，也不出现在下一轮模型输入里；`text` 是 1–3 条建议的 JSON 数组，旧记录为纯文本并按单条读取。无建议或调用失败只留下 Trace 错误，不把该 turn 改成失败，也不显示占位符。新一轮开始后，尚未落地的旧建议作废。PC 在该条回复下方显示最多三条建议标签，只有最新一轮可点击，点击即直接发送；生成期间显示骨架占位，继续对话后整行消失。手机只在空输入框上方显示已完成最新轮次的第一条建议，点击／Tab 插入草稿，关闭或 Escape 隐藏；不显示聊天行，不覆盖正文、引用或附件，不自动发送。`catalog`／`refresh_catalog` 携带当前 PC 的 `composer_predictions`；显式 false 隐藏建议。历史分页和其他轮次的迟到建议不得取代当前轮次。
 - 实现 `internal/engine/composer_prediction.go`。证据：`internal/engine/composer_prediction_test.go`、`internal/config/config.go`、`internal/server/settings.go`、`internal/server/composer_prediction_settings_test.go`、`frontend/src/lib/composer-prediction.ts`、`frontend/src/lib/transcript-trace.ts`、`frontend/src/components/app/composer.tsx`、`frontend/e2e/composer-prediction.spec.ts`、`mobile/src/lib/transcript.ts`、`mobile/src/lib/composer-prediction.test.ts`、`mobile/e2e/composer-prediction.spec.ts`。
 
 ## C-038 Agent edits to the current project description
