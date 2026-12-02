@@ -152,6 +152,15 @@ export function PhoneApp() {
     (host, target) => target === linkRef.current && sameLinkAuthority(host, authorityRef.current) && sameLinkAuthority(host, loadSavedLink()))
   const unlinkingRef = useRef(false)
   const bindGen = useRef(0)
+  // The metadata poll takes another round trip after an otherwise identical
+  // reconnect. Keep the last generation until that PC reports it again.
+  const sideChatScope = useRef({ binding: "", generation: 0 })
+  const sideChatBinding = `${activeFp}:${bindGen.current}`
+  if (sideChatScope.current.binding !== sideChatBinding) {
+    sideChatScope.current = { binding: sideChatBinding, generation: startup?.data_generation ?? 0 }
+  } else if (startup?.data_generation !== undefined) {
+    sideChatScope.current.generation = startup.data_generation
+  }
   const activeFpRef = useRef(activeFp)
   activeFpRef.current = activeFp
   const modelsRef = useRef(false)
@@ -826,6 +835,8 @@ export function PhoneApp() {
             onReadVisibility={(visible) => { managerVisible.current = visible }}
             fileLink={link ?? undefined}
             panelOwnerKey={activeFp ? `${activeFp}:${startup?.data_generation ?? 0}` : ""}
+            sideChatOwnerKey={`${sideChatBinding}:${sideChatScope.current.generation}`}
+            sideChatTransportReady={startup?.startup === "ready"}
             workRecordsGeneration={startup?.startup === "ready" && startup.graph_available ? startup.data_generation : undefined}
             graphReplay={graphReplay}
             blocks={view.blocks}

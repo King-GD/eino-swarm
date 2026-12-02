@@ -1,6 +1,7 @@
 import { parseSlashSubmit } from "../../../frontend/src/lib/slash-core"
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
-import { ArrowDown, ChevronLeft, ChevronRight, FileText, GitBranch, Loader2, UsersRound } from "lucide-react"
+import * as Dialog from "@radix-ui/react-dialog"
+import { ArrowDown, ChevronLeft, ChevronRight, FileText, GitBranch, Loader2, MessageCircleMore, UsersRound } from "lucide-react"
 
 import type { ComposerPrediction } from "../../../frontend/src/lib/composer-prediction"
 import type { InsertMode } from "../../../frontend/src/lib/delivery-mode"
@@ -11,6 +12,7 @@ import { Composer, type ComposerExtra } from "@/components/composer"
 import { DeliveryMenu } from "@/components/delivery-menu"
 import { FileBrowser } from "@/components/file-browser"
 import { PhoneFileLinkContext } from "@/components/markdown"
+import { PhoneSideChat } from "@/components/phone-side-chat"
 import { GoalBanner, ScheduleBanner } from "@/components/status-banners"
 import { SelectionActions } from "@/components/selection-actions"
 import { ThreadLog } from "@/components/thread-blocks"
@@ -30,6 +32,7 @@ import { managerBlocks, pendingAsk, phoneAgents } from "@/lib/transcript"
 import { hasPhoneHistoryContent, hasPhoneTurnStart } from "@/lib/phone-history"
 import { useOlderTurnPreviews } from "@/lib/turn-previews"
 import type { PhoneGraphReplay } from "@/lib/use-phone-graph-replay"
+import { useSideChat } from "@/lib/use-side-chat"
 import type { FollowupView, HistoryWork, ModelChoice, ThreadDetail } from "@/lib/rpc"
 import { cn } from "@/lib/cn"
 import type { RemoteLink } from "@/lib/link"
@@ -40,6 +43,8 @@ export function ThreadScreen({
   onReadVisibility,
   fileLink,
   panelOwnerKey = "",
+  sideChatOwnerKey = panelOwnerKey,
+  sideChatTransportReady,
   workRecordsGeneration,
   graphReplay,
   blocks,
@@ -79,6 +84,8 @@ export function ThreadScreen({
   onReadVisibility?: (visible: boolean) => void
   fileLink?: RemoteLink
   panelOwnerKey?: string
+  sideChatOwnerKey?: string
+  sideChatTransportReady?: boolean
   workRecordsGeneration?: number
   graphReplay?: PhoneGraphReplay
   blocks: CompactBlock[]
@@ -133,6 +140,9 @@ export function ThreadScreen({
     ? linkedFile.path : undefined
   const showingRoster = agentPage === "agents"
   const taskPanels = usePhoneTaskPanelView(fileLink, detail.id, panelOwnerKey, Boolean(detail.running))
+  const sideChat = useSideChat(fileLink, detail.id, sideChatOwnerKey)
+  const sideChatOpen = Boolean(sideChat.session)
+  const sideChatReady = sideChatTransportReady !== false && Boolean(sideChatOwnerKey && fileLink?.alive() && !restoring)
   const [workView, setWorkView] = useState<{ owner: string; link: RemoteLink }>()
   const workOwner = panelOwnerKey && workRecordsGeneration !== undefined ? `${panelOwnerKey}\0${detail.id}` : ""
   const workOpen = Boolean(fileLink && workOwner && workView?.owner === workOwner && workView.link === fileLink)
@@ -146,13 +156,13 @@ export function ThreadScreen({
     detail.id, historyBefore, destinations.filter((turn) => !suppliedPreviews.has(turn.id)),
   )
   useLayoutEffect(() => {
-    onReadVisibility?.(agentPage === "chat" && !taskPanels.open && !workOpen && !quickPath)
-  }, [agentPage, onReadVisibility, taskPanels.open, workOpen, quickPath])
+    onReadVisibility?.(agentPage === "chat" && !taskPanels.open && !sideChatOpen && !workOpen && !quickPath)
+  }, [agentPage, onReadVisibility, taskPanels.open, sideChatOpen, workOpen, quickPath])
   const selectedAgent = agents.find((agent) => agent.id === agentPage)
   const ask = pendingAsk(manager)
   const opening = !caughtUp && blocks.length === 0
   const asking = Boolean(detail.running?.ask_user || ask?.pending)
-  const canSelectTranscript = !asking && !quickPath && (agentPage === "chat" || Boolean(selectedAgent))
+  const canSelectTranscript = !asking && !quickPath && !sideChatOpen && (agentPage === "chat" || Boolean(selectedAgent))
   const running = Boolean(detail.running)
   const iterationLimit = pendingIterationLimit(manager, detail.running?.turn_id)
   const waiting = Boolean(detail.waiting && !running)
@@ -205,13 +215,13 @@ export function ThreadScreen({
   }
 
   useEffect(() => {
-    // The task panel sheet handles Back for its own dialogs before closing.
-    if (taskPanels.open || quickPath || agentPage === "chat" || agentPage === "files") return
+    // The open sheet handles Back before the thread or roster.
+    if (taskPanels.open || sideChatOpen || quickPath || agentPage === "chat" || agentPage === "files") return
     return installAndroidBack(() => {
       changePage(agentPage === "agents" ? "chat" : "agents")
       return true
     })
-  }, [agentPage, taskPanels.open, quickPath])
+  }, [agentPage, taskPanels.open, sideChatOpen, quickPath])
 
   useEffect(() => {
     if (!canSelectTranscript) return
@@ -377,8 +387,13 @@ export function ThreadScreen({
   }
 
   return (
-    <><div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-    <main inert={taskPanels.open || Boolean(quickPath)} aria-hidden={taskPanels.open || Boolean(quickPath)}
+    // The reconnect banner stays interactive while the underlying task is inert.
+    <Dialog.Root modal={false} open={sideChatOpen} onOpenChange={(open) => {
+      if (open && sideChatReady) sideChat.open()
+      else if (!open) sideChat.close()
+    }}>
+    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+    <main inert={taskPanels.open || sideChatOpen || Boolean(quickPath)} aria-hidden={taskPanels.open || sideChatOpen || Boolean(quickPath)}
       className={cn("mx-auto flex h-full min-w-0 w-full max-w-lg flex-col justify-end overflow-hidden bg-background", quickPath && "invisible")}>
       <header className="flex h-12 shrink-0 items-center gap-1 border-b border-border px-1">
         <Button
@@ -408,6 +423,12 @@ export function ThreadScreen({
             </span>
           ) : null}
         </div>
+        {!showingRoster && sideChatOwnerKey && fileLink ? <Dialog.Trigger asChild>
+          <Button type="button" variant="ghost" className="size-11 shrink-0 px-0" disabled={!sideChatReady}
+            aria-label={t("sideChat.title")} title={t("sideChat.title")}>
+            <MessageCircleMore className="size-5" aria-hidden />
+          </Button>
+        </Dialog.Trigger> : null}
         <PhoneTaskPanelButton view={taskPanels} />
         {agentPage === "chat" && workOwner && fileLink ? (
           <Button type="button" variant="ghost" className="size-10 shrink-0 px-0"
@@ -572,6 +593,11 @@ export function ThreadScreen({
             }}
           >
             <SelectionActions key={`${detail.id}:${selectedText}`} text={selectedText} threadId={detail.id} link={fileLink} providerID={detail.provider_id}
+              onSideChat={sideChatReady ? () => {
+                resetSelectionAction()
+                window.getSelection()?.removeAllRanges()
+                sideChat.open(selectedText)
+              } : undefined}
               onExpand={() => { setQuoteActionDocked(true); setQuoteActionPosition(null) }}
               onDismiss={() => { resetSelectionAction(); window.getSelection()?.removeAllRanges() }}
               onAdd={() => {
@@ -657,7 +683,10 @@ export function ThreadScreen({
     {quickPath && fileLink ? <div className="absolute inset-0" inert={taskPanels.open} aria-hidden={taskPanels.open}>
       <FileBrowser key={quickPath} link={fileLink} threadId={detail.id} quickPath={quickPath} onClose={closeLinkedFile} covered={taskPanels.open} />
     </div> : null}
-    </div><PhoneTaskPanelSheet view={taskPanels} /></>
+    {sideChatOpen ? <PhoneSideChat chat={sideChat} ready={sideChatReady} /> : null}
+    </div>
+    {sideChatOpen ? null : <PhoneTaskPanelSheet view={taskPanels} />}
+    </Dialog.Root>
   )
 }
 

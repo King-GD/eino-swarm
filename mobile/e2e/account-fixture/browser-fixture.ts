@@ -23,7 +23,7 @@ async function stop(child: ChildProcess) {
 
 /** Existing real relay/Noise/Eino fixture; only CAS is synthetic. All owned
  * processes stop before removing their private data, on both success and error. */
-export async function startAccountFixture(info: TestInfo) {
+export async function startAccountFixture(info: TestInfo, fixtureArgs: string[] = []) {
   const directory = mkdtempSync(path.join(tmpdir(), "zwai-account-upgrade-"))
   const binary = path.join(directory, process.platform === "win32" ? "account-fixture.exe" : "account-fixture")
   const ready = path.join(directory, "ready.json")
@@ -52,7 +52,7 @@ export async function startAccountFixture(info: TestInfo) {
   try {
     const build = launch("go", ["build", "-o", binary, "./mobile/e2e/account-fixture"])
     if (!await exited(build, 120_000) || build.exitCode !== 0) throw new Error("account fixture build failed; inspect its preserved stderr")
-    const child = launch(binary, ["--data-dir", path.join(directory, "data"), "--ready-file", ready, "--max-duration", "2m"])
+    const child = launch(binary, ["--data-dir", path.join(directory, "data"), "--ready-file", ready, "--max-duration", "2m", ...fixtureArgs])
     const deadline = Date.now() + 15_000
     while (Date.now() < deadline && child.exitCode === null && child.signalCode === null) {
       try {

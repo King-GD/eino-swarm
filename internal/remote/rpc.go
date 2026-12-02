@@ -57,6 +57,8 @@ func dispatch(eng *engine.Engine, cfg config.RemoteConfig, stage *Staging, req R
 		resp.WebExecutionStatus = &webStatus
 		resp.Speech = speechSnapshot(eng)
 		return boundSpeechResponse(resp, false)
+	case OpSideChat, OpSideChatCancel:
+		return fail(req.ID, path, sessionID, "link_required", "side chat requires a paired link")
 	case OpTranslateSelection:
 		return handleSelectionTranslation(context.Background(), eng, req, path, sessionID)
 	case OpRefreshCapabilities:

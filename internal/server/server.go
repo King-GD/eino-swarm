@@ -71,7 +71,6 @@ type Server struct {
 	search       *search.Service
 	presence     *presence
 	updater      update.Checker
-	sideChats    chan struct{}
 	translations chan struct{}
 	imageOCR     chan struct{}
 	audioCalls   chan struct{}
@@ -95,7 +94,6 @@ func New(opts Options) (*Server, error) {
 		terminals:    terminal.NewHub(terminal.MaxSessions),
 		presence:     newPresence(),
 		updater:      opts.Updater,
-		sideChats:    make(chan struct{}, sideChatConcurrency),
 		translations: make(chan struct{}, selectionTranslationConcurrency),
 		imageOCR:     make(chan struct{}, imageOCRConcurrency),
 		audioCalls:   make(chan struct{}, speechHTTPConcurrency),

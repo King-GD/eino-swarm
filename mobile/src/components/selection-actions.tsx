@@ -1,7 +1,7 @@
 import { GATEWAY_CAPABILITY_REFRESH_EVENT } from "@/lib/gateway-capabilities"
 import { usePairedFeature } from "@/lib/paired-capabilities"
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
-import { Languages, Loader2, MessageSquarePlus, Square, Volume2, X } from "lucide-react"
+import { Languages, Loader2, MessageCircleMore, MessageSquarePlus, Square, Volume2, X } from "lucide-react"
 import { englishSelection } from "../../../frontend/src/lib/selection-language"
 import { speechPlayback } from "../../../frontend/src/lib/speech-media"
 import { speechText } from "../../../frontend/src/lib/speech-text"
@@ -12,12 +12,15 @@ import { cancelPhoneSpeech, synthesizePhoneSpeech, usePhoneSpeech } from "@/lib/
 import { nextRPCId, OpCancelTranslation, OpTranslateSelection } from "@/lib/rpc"
 import { speechFailureMessage } from "./speech-capture"
 
-export function SelectionActions({ text, threadId, link, providerID, onAdd, onDismiss, onExpand }: {
+const actionClass = "h-11 flex-1 gap-1 whitespace-nowrap rounded-lg px-1 text-xs"
+
+export function SelectionActions({ text, threadId, link, providerID, onAdd, onDismiss, onExpand, onSideChat }: {
   text: string
   threadId: string
   providerID?: string
   link?: RemoteLink
   onAdd: () => void
+  onSideChat?: () => void
   onDismiss: () => void
   onExpand: () => void
 }) {
@@ -103,18 +106,22 @@ export function SelectionActions({ text, threadId, link, providerID, onAdd, onDi
   }
 
   return <>
-    <div role="toolbar" aria-label={t("selection.actions")} className="flex select-none items-center gap-1 p-1">
-      <Button className="h-11 flex-1 gap-1 whitespace-nowrap rounded-lg px-1.5 text-xs" onClick={onAdd}>
+    <div role="toolbar" aria-label={t("selection.actions")} className="flex select-none items-center gap-0.5 p-1">
+      <Button className={actionClass} onClick={onAdd}>
         <MessageSquarePlus aria-hidden className="size-4 shrink-0" />{t("quote.add")}
       </Button>
-      {canRead ? <Button variant="ghost" className="h-11 flex-1 gap-1 whitespace-nowrap rounded-lg px-1.5 text-xs" onClick={read}
-        data-playback-state={reading ? playback.state : "idle"}>
+      {canRead ? <Button variant="ghost" className={actionClass} onClick={read}
+        aria-label={t(reading ? "speech.stop" : "speech.read")} data-playback-state={reading ? playback.state : "idle"}>
         {reading && playback.state === "loading" ? <Loader2 aria-hidden className="size-4 animate-spin motion-reduce:animate-none" /> : reading ? <Square aria-hidden className="size-4" /> : <Volume2 aria-hidden className="size-4" />}
-        {t(reading ? "speech.stop" : "speech.read")}
+        {t(reading ? "thread.stop" : "speech.read")}
       </Button> : null}
-      {canTranslate ? <Button variant="ghost" className="h-11 flex-1 gap-1 whitespace-nowrap rounded-lg px-1.5 text-xs" onClick={translate} disabled={translation?.status === "loading"}>
+      {canTranslate ? <Button variant="ghost" className={actionClass} onClick={translate} disabled={translation?.status === "loading"}>
         {translation?.status === "loading" ? <Loader2 aria-hidden className="size-4 animate-spin motion-reduce:animate-none" /> : <Languages aria-hidden className="size-4" />}
         {t("selection.translate")}
+      </Button> : null}
+      {onSideChat ? <Button type="button" variant="ghost" className="size-11 shrink-0 rounded-lg px-0"
+        aria-label={t("sideChat.quote")} title={t("sideChat.quote")} onClick={onSideChat}>
+        <MessageCircleMore className="size-4" aria-hidden />
       </Button> : null}
       <Button variant="ghost" className="size-11 shrink-0 rounded-lg px-0" aria-label={t("selection.close")} onClick={onDismiss}><X aria-hidden className="size-4" /></Button>
     </div>

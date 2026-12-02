@@ -52,12 +52,18 @@ type LinkPump struct {
 	// models is false when that install cannot change providers.
 	allow func() (work bool, models bool)
 
-	hostUpdateContext context.Context
-	hostUpdateAccess  func() (*update.HostService, string, bool)
-	hostUpdateTrial   func() HostUpdateTrial
-	hostCheckCancel   context.CancelFunc
-	hostCheckClosed   bool
-	hostCheckWG       sync.WaitGroup
+	linkContext context.Context
+
+	hostUpdateAccess func() (*update.HostService, string, bool)
+	hostUpdateTrial  func() HostUpdateTrial
+	hostCheckCancel  context.CancelFunc
+	hostCheckClosed  bool
+	hostCheckWG      sync.WaitGroup
+
+	sideChatMu     sync.Mutex
+	sideChat       *sideChatJob
+	sideChatClosed bool
+	sideChatWG     sync.WaitGroup
 
 	translationMu     sync.Mutex
 	translationID     string
@@ -102,6 +108,7 @@ func newLinkPump(eng *engine.Engine, cfg config.RemoteConfig, l *client.Link) *L
 }
 
 func (p *LinkPump) Close() {
+	p.stopSideChat()
 	p.stopHostUpdateCheck()
 	p.stopTaskPanels()
 	p.stopGraphTransfer()
@@ -112,18 +119,22 @@ func (p *LinkPump) Close() {
 }
 
 func (p *LinkPump) reply(resp Response) {
+	_ = p.writeReply(resp)
+}
+
+func (p *LinkPump) writeReply(resp Response) error {
 	resp = withHost(resp, p.cfg)
 	raw, err := json.Marshal(resp)
 	if err != nil {
-		return
+		return err
 	}
-	p.sendRaw(raw)
+	return p.sendRaw(raw)
 }
 
-func (p *LinkPump) sendRaw(raw []byte) {
+func (p *LinkPump) sendRaw(raw []byte) error {
 	p.sendMu.Lock()
 	defer p.sendMu.Unlock()
-	_ = p.send(raw)
+	return p.send(raw)
 }
 
 // Dispatch handles one inbound pairlink payload.
@@ -135,7 +146,7 @@ func (p *LinkPump) Dispatch(msg []byte) {
 	}
 	if p.hostUpdateTrial != nil && p.hostUpdateTrial() != nil {
 		switch strings.TrimSpace(req.Op) {
-		case OpHello, OpMeta, OpHostUpdateStatus:
+		case OpHello, OpMeta, OpHostUpdateStatus, OpSideChatCancel:
 		default:
 			p.reply(fail(req.ID, p.path, p.sessionID, "restoring", "host update verification is in progress"))
 			return
@@ -161,6 +172,8 @@ func (p *LinkPump) Dispatch(msg []byte) {
 	case OpHello:
 		p.touchDevice(req.Text)
 		p.reply(okBase(req.ID, p.path, p.sessionID))
+	case OpSideChat, OpSideChatCancel:
+		p.dispatchSideChat(req, len(msg))
 	case OpTranslateSelection:
 		p.startSelectionTranslation(req)
 	case OpCancelTranslation:
@@ -193,7 +206,7 @@ func (p *LinkPump) permit(req Request) bool {
 			p.reply(fail(req.ID, p.path, p.sessionID, "custom_models_disabled", "Model settings cannot be changed in this mode."))
 			return false
 		}
-	case OpGraphExtract, OpGraphEnrich, OpTranslateSelection, OpStart, OpSend, OpEditInput, OpDeliver, OpSteer, OpContinue, OpRunNow, OpResumeGoal, OpPreempt, OpFollowupSteer, OpHostUpdateStart:
+	case OpGraphExtract, OpGraphEnrich, OpTranslateSelection, OpSideChat, OpStart, OpSend, OpEditInput, OpDeliver, OpSteer, OpContinue, OpRunNow, OpResumeGoal, OpPreempt, OpFollowupSteer, OpHostUpdateStart:
 		if !work {
 			p.reply(fail(req.ID, p.path, p.sessionID, "login_required", "Sign in before using this install."))
 			return false
@@ -425,7 +438,7 @@ func (p *LinkPump) pushEvent(threadID string, ev store.Event) bool {
 	if !ok {
 		return ev.Seq > 0
 	}
-	p.sendRaw(raw)
+	_ = p.sendRaw(raw)
 	return true
 }
 

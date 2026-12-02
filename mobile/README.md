@@ -428,6 +428,15 @@ In a paired conversation, each attachment image has a **View image / 查看图�
 button, including in older messages. Tap it to load the selected image. If a
 read fails, tap **Retry / 重试**.
 
+Open **Task side chat / 任务侧聊** from a paired conversation's header, or
+select transcript text and tap **Quote in side chat / 引用到侧聊**. Ask follow-up
+questions in the panel using the task's model and its available records. The
+side reply streams independently of the task. **Cancel side reply / 取消侧聊回复**
+stops that reply and keeps the side question editable. If the connection drops,
+the draft and completed exchanges remain available when the same task reconnects
+on the same PC. Send the interrupted question again when ready. Closing the
+panel, leaving the task or reloading clears the temporary exchanges.
+
 A conversation with sub-agents offers **Agents / 子 Agent** above the message
 box. Its number counts running workers. That entry and count are visible as
 soon as the conversation opens while any worker is still running, including

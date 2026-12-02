@@ -70,6 +70,9 @@ const (
 	OpTaskPanelRead       = "task_panel_read"
 	OpTaskPanelCancel     = "task_panel_cancel"
 	OpTaskPanelClose      = "task_panel_close"
+	OpSideChat            = "side_chat"
+	OpSideChatDelta       = "side_chat_delta"
+	OpSideChatCancel      = "side_chat_cancel"
 	OpTranslateSelection  = "translate_selection"
 	OpCancelTranslation   = "cancel_translation"
 	OpRefreshCapabilities = "refresh_capabilities"
@@ -91,12 +94,13 @@ const GroupAttention = "attention"
 // so a JSON body packed to this size never leaves the PC.
 const MaxPushPayload = 64 << 10
 
+const sealedPlaintextLimit = MaxPushPayload - (8 + 16)
+
 // plaintextBudget is the JSON a frame can carry and still seal.
 // 40 runes of display name are at most 160 bytes plus the host key.
 func plaintextBudget() int {
-	const sealOverhead = 8 + 16
 	const hostSlack = 256
-	return MaxPushPayload - sealOverhead - hostSlack
+	return sealedPlaintextLimit - hostSlack
 }
 
 // Request is the slim RPC the phone sends over a sealed pairlink frame.
@@ -122,6 +126,8 @@ type Request struct {
 	ExpectedTurn string          `json:"expected_turn_id,omitempty"`
 	CallID       string          `json:"call_id,omitempty"`
 	Answers      json.RawMessage `json:"answers,omitempty"`
+	// Side chat carries its own temporary prompt and never changes composer input.
+	SideChat *engine.SideChatInput `json:"side_chat,omitempty"`
 	// Continue is explicit so a missing decision cannot decline a paused turn.
 	Continue *bool `json:"continue,omitempty"`
 	Since    int64 `json:"since,omitempty"`
@@ -198,6 +204,8 @@ type Response struct {
 	HostUpdate          *update.HostUpdate `json:"host_update,omitempty"`
 	HostUpdateChallenge string             `json:"host_update_challenge,omitempty"`
 
+	SideChatDelta   string                  `json:"side_chat_delta,omitempty"`
+	SideChatAnswer  string                  `json:"side_chat_answer,omitempty"`
 	Translation     string                  `json:"translation,omitempty"`
 	ModelPolicy     *provider.ModelPolicy   `json:"model_policy,omitempty"`
 	Speech          *speech.SnapshotView    `json:"speech,omitempty"`

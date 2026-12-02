@@ -266,6 +266,32 @@ go test -race -count=1 ./internal/server -run '^TestSideChat'
 make model-check
 ```
 
+The paired-phone regression uses the real relay, Noise and model HTTP
+boundary in `internal/remote/side_chat_test.go`. It checks delta correlation,
+read-only tool scope, pending human input, authorization, request budgets,
+owned cancellation, and clearing the old pump on reconnect. The phone unit
+tests exercise pending-RPC delivery, UTF-8 and frame limits, late frames,
+metadata readiness, and temporary history. `mobile/e2e/side-chat.spec.ts`
+uses a disposable loopback host and a gated SSE model fixture. Chromium and
+WebKit drive transcript selection, side cancellation and real socket
+replacement, verify the next model request's quote and history, and check
+that the main draft and transcript are preserved. The browser outcomes cover
+the phone web bundle. Native packaged UI and physical-device acceptance use
+their separate runs.
+
+```bash
+go test -race -count=1 ./internal/remote -run '^TestPhone(SideChat|AndPCShare)'
+(cd mobile && npm test -- side-chat client.test.ts)
+(cd mobile && ZWAI_MOBILE_E2E_PORT="$OWNED_MOBILE_PORT" npm run e2e -- side-chat.spec.ts selection-actions.spec.ts --output "$UNIQUE_MOBILE_E2E_OUTPUT")
+python3 tools/model_check.py --out "$PRIVATE_TLC_OUTPUT" $(python3 tools/model_check.py --list | awk '$1 ~ /^(mobile-side-chat|side-chat)-/ {print $1}')
+```
+
+`models/sidechat/MobileSideChat.tla` checks phone request and link ownership,
+completed-history admission, reconnect without replay, data-generation
+boundaries, and authorization. Seeded guard removals and reachability cases
+exercise stale frames, cancellation, silent loss and retry. The existing
+desktop model checks task lifecycle isolation.
+
 ## External MCP tools (`F-176`, `C-041`)
 
 `internal/config/mcp_test.go` checks valid transports, private map validation,

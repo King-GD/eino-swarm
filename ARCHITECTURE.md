@@ -70,17 +70,25 @@ queued prose. Goals use the existing steer endpoint; plan entry uses start-turn
 admission so a newly busy target refuses it. Busy goal updates and bare planning
 keep their existing metadata operations.
 
-PC side chat uses a separate HTTP request and a browser-memory panel owned by
-the selected conversation. The server reads a bounded textual snapshot of
+Task side chat uses a separate HTTP request on PC and a correlated sealed
+Pairlink RPC on paired phones. Each panel keeps exchanges in memory for the
+selected conversation. The engine reads a bounded textual snapshot of
 that conversation, including recent task evidence, project notes and the
 skill index, and makes an independently cancelable model call. That call may
 only search the same task record and read one recorded skill.
-The panel can override the model for its own request and receives answer
-deltas over that request, with a final answer before committing local history.
+The PC panel can override the model for its own request. The phone panel uses
+the task's model. Both receive answer deltas over the side request and commit
+local history on the final answer. The engine shares a four-request admission
+limit across both transports. A LinkPump admits one side question at a time.
 There is no side-chat write path into the turn runtime, durable transcript,
 event bus, follow-up queue or schedule controls. Isolated provider recovery
 keeps the side call out of the main task's service-health state. A panel
 cancellation or selection change invalidates its in-flight response locally.
+Reconnecting the same paired phone cancels the superseded pump's call. A
+silent peer loss can leave the PC call alive until its model deadline. The
+phone drops the partial reply and waits for fresh PC metadata before allowing
+explicit resend. The same pair, task and data generation retain completed
+exchanges while the panel stays open.
 
 PC and paired phone use the same composer delivery rules. An ordinary send
 during an active turn queues the message with its uploaded files and image
