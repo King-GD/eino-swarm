@@ -8,6 +8,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- The cloud tool notice keeps its icon vertically centred when the detail
+  wraps to a second line.
 - Keep the empty scheduled-check correction allowance across engine
   replacement. Its receipt commits before a corrective model request starts.
 - Keep the worker invocation number on model start, early failure and
