@@ -29,6 +29,7 @@ import type { CompactBlock } from "@/lib/transcript"
 import { managerBlocks, pendingAsk, phoneAgents } from "@/lib/transcript"
 import { hasPhoneHistoryContent, hasPhoneTurnStart } from "@/lib/phone-history"
 import { useOlderTurnPreviews } from "@/lib/turn-previews"
+import type { PhoneGraphReplay } from "@/lib/use-phone-graph-replay"
 import type { FollowupView, HistoryWork, ModelChoice, ThreadDetail } from "@/lib/rpc"
 import { cn } from "@/lib/cn"
 import type { RemoteLink } from "@/lib/link"
@@ -40,6 +41,7 @@ export function ThreadScreen({
   fileLink,
   panelOwnerKey = "",
   workRecordsGeneration,
+  graphReplay,
   blocks,
   historyWork,
   historyBefore,
@@ -78,6 +80,7 @@ export function ThreadScreen({
   fileLink?: RemoteLink
   panelOwnerKey?: string
   workRecordsGeneration?: number
+  graphReplay?: PhoneGraphReplay
   blocks: CompactBlock[]
   historyWork?: HistoryWork[]
   historyBefore?: number
@@ -360,7 +363,7 @@ export function ThreadScreen({
   if (workOpen && fileLink && workRecordsGeneration !== undefined) {
     return <>
       <PhoneWorkRecords key={JSON.stringify([workOwner, detail.project_id])} link={fileLink} threadId={detail.id} projectId={detail.project_id}
-        generation={workRecordsGeneration} running={running}
+        generation={workRecordsGeneration} running={running} replayMode={detail.running?.graph_replay_mode} replay={graphReplay}
         covered={taskPanels.open} onBack={closeWork} />
       <PhoneTaskPanelSheet view={taskPanels} />
     </>

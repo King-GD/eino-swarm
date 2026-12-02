@@ -2746,8 +2746,11 @@ retry a proposal refused by graph validation. Trace records the retry cause
 and source sequences.
 
 The Work records panel uses the active conversation's live turn status for
-both graph actions. A conversation-scoped submission flag covers the gap
-before HTTP admission and survives an inspector tab remount.
+both graph actions. Desktop HTTP and paired phone RPC call the same engine
+admission and bind an explicit clear to the selected task graph owner. A
+conversation-scoped submission flag covers the pending request across panel
+remounts. The paired phone follows the admitted turn identity and replay mode
+through its existing conversation watch.
 
 Read path: `read_graph` serves the model by page or by subject id. Credential
 attributes (`secret` in the catalog) reach only that by-id read; the digest,
@@ -2756,8 +2759,8 @@ backups can strip them. The digest lists identifiers, versions and counts,
 never attribute values. The desktop panel reads
 `GET /api/threads/:id/graph` or `/api/projects/:id/graph` and refetches when
 a `graph_updated` task frame arrives (on the thread's `events` stream with
-`graph=1`). The project view polls its own graph. The phone has no event stream and polls the `graph` RPC with
-the revision it holds, so an unchanged graph costs one small frame. Oversized
+`graph=1`). The project view polls its own graph. The phone polls the `graph`
+RPC with the revision it holds, so an unchanged graph costs one small frame. Oversized
 snapshots use a bounded immutable transfer on the paired link. The phone
 assembles contiguous bytes for one owner, revision and data generation before
 publishing a picture. A subject's analysis state is derived in the front end from its to-dos and the turn's

@@ -5,6 +5,8 @@ import { speechZh } from "./messages-speech"
 import type { MessageKey } from "./messages-en"
 
 export const zh: Record<MessageKey, string> = {
+  "workRecords.scope": "图谱范围",
+  "workRecords.updatePC": "更新配对电脑后即可按回合写入图谱或使用语义补全。",
   ...pcWaitZh,
   ...speechZh,
   "account.capabilitiesUnknown": "暂时无法确认网关可用功能，已保留设置，请点击下方重试。",

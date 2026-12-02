@@ -82,6 +82,7 @@ import { usePhoneVisibility } from "@/lib/phone-visibility"
 import { openPhoneThread } from "@/lib/open-thread"
 import { readOlderHistory } from "@/lib/read-older-history"
 import { answerPhoneQuestion, continuePhoneTurn, deliverPhoneFollowup, sendPhoneQueue, sendPhoneTurn } from "@/lib/phone-turn"
+import { usePhoneGraphReplay } from "@/lib/use-phone-graph-replay"
 import { sendComposed } from "@/lib/turn-send"
 import { phonePrediction } from "@/lib/composer-prediction"
 import { useModelCatalog } from "@/lib/use-model-catalog"
@@ -442,6 +443,7 @@ export function PhoneApp() {
     setError,
     setPending: setComposerPending,
   }
+  const graphReplay = usePhoneGraphReplay(turnDeps, link, view.threadId)
   const queueFollowup = (op: string, threadId: string, followupId?: string) =>
     sendPhoneQueue(turnDeps, op, threadId, followupId)
   const postTurn = (op: string, threadId: string, text: string, extra?: ComposerExtra) =>
@@ -825,6 +827,7 @@ export function PhoneApp() {
             fileLink={link ?? undefined}
             panelOwnerKey={activeFp ? `${activeFp}:${startup?.data_generation ?? 0}` : ""}
             workRecordsGeneration={startup?.startup === "ready" && startup.graph_available ? startup.data_generation : undefined}
+            graphReplay={graphReplay}
             blocks={view.blocks}
             followups={view.followups}
             onSteerFollowup={(id, mode, turnId) => mode && turnId

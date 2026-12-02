@@ -193,7 +193,7 @@ func (p *LinkPump) permit(req Request) bool {
 			p.reply(fail(req.ID, p.path, p.sessionID, "custom_models_disabled", "Model settings cannot be changed in this mode."))
 			return false
 		}
-	case OpTranslateSelection, OpStart, OpSend, OpEditInput, OpDeliver, OpSteer, OpContinue, OpRunNow, OpResumeGoal, OpPreempt, OpFollowupSteer, OpHostUpdateStart:
+	case OpGraphExtract, OpGraphEnrich, OpTranslateSelection, OpStart, OpSend, OpEditInput, OpDeliver, OpSteer, OpContinue, OpRunNow, OpResumeGoal, OpPreempt, OpFollowupSteer, OpHostUpdateStart:
 		if !work {
 			p.reply(fail(req.ID, p.path, p.sessionID, "login_required", "Sign in before using this install."))
 			return false
@@ -415,6 +415,11 @@ func (p *LinkPump) pushEvent(threadID string, ev store.Event) bool {
 	var st *WatchStatus
 	if carriesWatchStatus(ev.Kind) {
 		st = watchStatus(p.eng, threadID, p.cfg)
+	} else if ev.Kind == engine.KindUser || ev.Kind == engine.KindResumed || ev.Kind == engine.KindRestartResumed {
+		// A graph replay begins with its caption rather than a manager turn.
+		if mode := p.eng.ActiveGraphReplayMode(threadID, ev.TurnID); mode != "" {
+			st = &WatchStatus{Running: true, TurnID: ev.TurnID, GraphReplayMode: mode}
+		}
 	}
 	raw, ok := encodeEventPushStatus(p.path, p.sessionID, threadID, ev, p.cfg, st)
 	if !ok {

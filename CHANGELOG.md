@@ -8,6 +8,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Paired phones offer both task graph actions and a single dropdown for
+  switching between the current task and project graph.
 - Keep the empty scheduled-check correction allowance across engine
   replacement. Its receipt commits before a corrective model request starts.
 - Keep the worker invocation number on model start, early failure and

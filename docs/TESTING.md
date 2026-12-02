@@ -668,24 +668,30 @@ availability and focus. The model checks the protocol, not Go's atomicity.
     npx playwright test e2e/graph-panel.spec.ts --output=/absolute/private/new-graph-results
   ```
 
-- Phone: `cd mobile && npx vitest run src/components/work-records.test.tsx`
+- Phone: `cd mobile && npm test -- src/components/work-records.test.tsx src/lib/use-phone-graph-replay.test.ts`
   checks hiding after the PC setting turns off, polling with the held revision,
   keeping the picture when a poll fails, accepting a new owner at the same
-  revision, and the too-large refusal.
-  `cd mobile && ZWAI_MOBILE_E2E_PORT=4180 npx playwright test e2e/work-records.spec.ts`
-  runs the MockLink cases `?mock=1&tick=0&graph=on|large|off` (graph and to-dos
-  on the real canvas, the over-frame message, the setting turned off). The
-  preview server owns its built `dist`; never rebuild it during a case.
+  revision, refusing a too-large snapshot and serializing both action requests.
+  A terminal event received ahead of its admission reply keeps the display idle.
+  Run `cd mobile && ZWAI_MOBILE_E2E_PORT=4180 npx playwright test e2e/work-records.spec.ts --output=/absolute/private/phone-graph-results`
+  for the real canvas, scope dropdown, replay confirmation, semantic enrichment,
+  split transfers and graph setting using MockLink. The preview server owns
+  its built `dist`; never rebuild it during a case.
+- Packaged iOS layout: run `BindFlowTests/testWorkRecordsScopeAndActions` in a
+  private simulator using `mobile/scripts/ios-layout-fixture.py`.
+  Set `IOS_LAYOUT_SCENARIO=ios-work-records.swift`, `IOS_LAYOUT_PHONE_MODE=local`,
+  `IOS_LAYOUT_QUERY='/?mock=1&tick=0&graph=on'` and
+  `IOS_LAYOUT_PRESERVE_PUBLIC=1` with `IOS_LAYOUT_PUBLIC` pointing to the frozen
+  phone bundle. The test checks the WKWebView dropdown, replay confirmation and
+  visible graph results from both action buttons.
 - Backup and legacy data: old `nuwa_nodes`, work-record and knowledge rows are
   neither imported nor shown. The backup tests keep omitting them as before, and
   `TestRestartEndsAnOrphanedNuwaTurnWithAClearCause` ends a turn that the upgrade
   finds still running in the removed Nuwa mode with an explicit cause instead of
   continuing it as an ordinary turn.
 
-No native macOS or phone-device case covers the graph panel yet:
-`tools/native_work_records.py` was removed with the work-record panel, and a new
-case has not been written or accepted in `ci-macOS`. Browser and unit passes are
-not native acceptance.
+Native macOS and physical phone validation remain separate. The original
+`tools/native_work_records.py` was removed with the earlier work-record panel.
 
 ## Project ownership and worker recovery (`C-037`)
 

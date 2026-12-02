@@ -54,7 +54,7 @@ func (rt *runtime) claimRegistry(ctx context.Context, turn *store.Turn, cancel c
 	if turn.GraphReplayMode != "" {
 		// A replay does not start or configure workers. Already running
 		// workers keep their previous model-accounting owner.
-		rt.occupyRuntimeLocked(reg, cancel, turn.ID, idle)
+		rt.occupyRuntimeLocked(reg, cancel, turn.ID, idle, turn.GraphReplayMode)
 	} else {
 		rt.occupyLocked(reg, cancel, turn.ID, idle)
 	}

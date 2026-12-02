@@ -31,14 +31,15 @@ type runtime struct {
 
 	// Move and explicit goal resume must agree on ownership across the
 	// preflight, durable resume receipt and successor admission.
-	projectMoveMu sync.Mutex
-	mu            sync.Mutex
-	reg           *swarm.Registry
-	cancel        context.CancelFunc
-	turnID        string
-	startedAt     time.Time
-	running       bool
-	idle          chan struct{} // closed when the current turn finishes
+	projectMoveMu   sync.Mutex
+	mu              sync.Mutex
+	reg             *swarm.Registry
+	cancel          context.CancelFunc
+	turnID          string
+	graphReplayMode string
+	startedAt       time.Time
+	running         bool
+	idle            chan struct{} // closed when the current turn finishes
 
 	wakePolicyCheck wakePolicyCheck
 	// Nonempty only during read-only admission, so a new steer can supersede
@@ -140,6 +141,7 @@ func (rt *runtime) status() Status {
 		st.Workers = liveWorkers(reg.Progress())
 	}
 	if rt.running {
+		st.GraphReplayMode = rt.graphReplayMode
 		st.ElapsedMS = time.Since(rt.startedAt).Milliseconds()
 		st.AwaitingContinue = rt.continueCh != nil
 		st.AwaitingAnswer = rt.ask != nil
@@ -207,11 +209,12 @@ func (rt *runtime) occupy(reg *swarm.Registry, cancel context.CancelFunc, turnID
 // occupyLocked publishes one already-admitted Registry while rt.mu is held.
 func (rt *runtime) occupyLocked(reg *swarm.Registry, cancel context.CancelFunc, turnID string, idle chan struct{}) {
 	rt.bindWorkerAccountingLocked(reg, turnID)
-	rt.occupyRuntimeLocked(reg, cancel, turnID, idle)
+	rt.occupyRuntimeLocked(reg, cancel, turnID, idle, "")
 }
 
-func (rt *runtime) occupyRuntimeLocked(reg *swarm.Registry, cancel context.CancelFunc, turnID string, idle chan struct{}) {
+func (rt *runtime) occupyRuntimeLocked(reg *swarm.Registry, cancel context.CancelFunc, turnID string, idle chan struct{}, graphReplayMode string) {
 	rt.reg, rt.cancel, rt.turnID, rt.startedAt, rt.running, rt.idle = reg, cancel, turnID, time.Now(), true, idle
+	rt.graphReplayMode = graphReplayMode
 	rt.abandoned = false
 	rt.restore, rt.planted = nil, nil
 	rt.ask, rt.askStash, rt.askStashCallID, rt.askCompletedCallID = nil, nil, "", ""

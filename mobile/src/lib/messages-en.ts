@@ -3,6 +3,8 @@ import { pcWaitEn } from "./messages-pc-wait"
 import { generationEn } from "./messages-generation"
 import { speechEn } from "./messages-speech"
 export const en = {
+  "workRecords.scope": "Graph scope",
+  "workRecords.updatePC": "Update the paired PC to replay or enrich the graph.",
   ...pcWaitEn,
   ...speechEn,
   "account.capabilitiesUnknown": "Gateway capabilities could not be verified. Your saved settings are retained; retry below.",

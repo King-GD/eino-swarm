@@ -1584,6 +1584,17 @@ revision was already merged. Graph errors use `graph_conflict`,
 `graph_invalid` or `graph_disabled`; restore and backup admission use the
 usual mutation rules.
 
+`graph_extract {thread_id}` replays completed work into the task graph on the
+PC without a model call. It preserves existing rows by default. A confirmed
+rebuild sends `graph_clear: true` with `graph_owner` from the displayed task
+snapshot. A missing confirmation is `bad_request` and an owner mismatch is
+`graph_conflict`. `graph_enrich {thread_id}` runs semantic enrichment and
+preserves existing rows. Both use the same turn admission as desktop, require a
+task scope, and can return `busy`, `restoring`, `backup_busy`, `login_required`,
+`graph_disabled` or another engine error. An accepted reply supplies `turn_id`.
+Live watch status reports `graph_replay_mode` as `local` or `semantic` while
+that replay is running. Older hosts return `unknown_op` for the two mutations.
+
 `catalog` additionally returns `memory_available`; older PCs omit it, so the
 mobile editor requests an upgrade rather than assuming an editable default.
 

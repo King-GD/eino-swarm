@@ -64,6 +64,8 @@ const (
 	OpGraph               = "graph"
 	OpGraphCancel         = "graph_cancel"
 	OpGraphMerge          = "graph_merge"
+	OpGraphExtract        = "graph_extract"
+	OpGraphEnrich         = "graph_enrich"
 	OpTaskPanels          = "task_panels"
 	OpTaskPanelRead       = "task_panel_read"
 	OpTaskPanelCancel     = "task_panel_cancel"
@@ -125,7 +127,9 @@ type Request struct {
 	Since    int64 `json:"since,omitempty"`
 	// GraphOwner is the graph owner the phone cached with since. An unchanged
 	// reply requires both because different scopes can have the same revision.
+	// A clear replay also requires the graph owner explicitly confirmed by the phone.
 	GraphOwner      string `json:"graph_owner,omitempty"`
+	GraphClear      bool   `json:"graph_clear,omitempty"`
 	GraphChunks     bool   `json:"graph_chunks,omitempty"`
 	GraphTransferID string `json:"graph_transfer_id,omitempty"`
 	// IncludeDetail opens a conversation in the watch ready reply. Older hosts
@@ -222,6 +226,7 @@ type Response struct {
 	Detail          *ThreadDetail           `json:"detail,omitempty"`
 	Op              string                  `json:"op,omitempty"`
 	ThreadID        string                  `json:"thread_id,omitempty"`
+	TurnID          string                  `json:"turn_id,omitempty"`
 	Seq             int64                   `json:"seq,omitempty"`
 	Event           *EventView              `json:"event,omitempty"`
 	Events          []EventView             `json:"events,omitempty"`
@@ -346,6 +351,7 @@ type PutView struct {
 type WatchStatus struct {
 	Running          bool            `json:"running,omitempty"`
 	TurnID           string          `json:"turn_id,omitempty"`
+	GraphReplayMode  string          `json:"graph_replay_mode,omitempty"`
 	AwaitingAnswer   bool            `json:"awaiting_answer,omitempty"`
 	AwaitingContinue bool            `json:"awaiting_continue"`
 	Waiting          bool            `json:"waiting,omitempty"`
@@ -402,10 +408,11 @@ type ThreadView struct {
 }
 
 type RunningView struct {
-	ScheduleSource *store.ScheduleSource `json:"schedule_source,omitempty"`
-	ThreadID       string                `json:"thread_id"`
-	Title          string                `json:"title"`
-	TurnID         string                `json:"turn_id,omitempty"`
+	ScheduleSource  *store.ScheduleSource `json:"schedule_source,omitempty"`
+	ThreadID        string                `json:"thread_id"`
+	Title           string                `json:"title"`
+	TurnID          string                `json:"turn_id,omitempty"`
+	GraphReplayMode string                `json:"graph_replay_mode,omitempty"`
 	// Action is a one-line human preview of the live turn: assistant
 	// prose or a tool payload field (findings, command, path). Raw
 	// tool_call envelopes stay off the wire. Empty when the latest

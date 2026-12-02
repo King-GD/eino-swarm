@@ -24,6 +24,7 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 - 边界：回复携带数据代次。手机声明支持分段时，超帧快照按字节拆分，单个配对连接保留一份最大 64 MiB 的固定快照。手机验证每段的身份、范围、修订、数据代次及连续偏移，收齐后才显示。凭据值不进入快照（`C-061`）。用户经 `graph_merge` 显式合并到当前所属项目，遵循 `C-059`。PC 启动元数据在 `swarm.graph` 开启时报告 `graph_available`。
 - 失败语义：未知会话、项目或存储错误按 RPC 错误返回。旧单帧请求可返回 `graph_too_large`，分段总量超过传输上限返回 `graph_transfer_too_large`。任务切换、取消、已失效的传输或数据代次变化时，不应用未收齐的图。
 - 实现 `internal/remote/graph.go`、`internal/remote/graph_transfer.go`、`internal/remote/protocol.go`、`mobile/src/lib/remote-graph.ts`、`mobile/src/components/work-records.tsx`；验证 `internal/remote/graph_test.go`、`mobile/src/components/work-records.test.tsx`、`mobile/e2e/work-records.spec.ts`。
+- 手机显式补录：`graph_extract` 与 `graph_enrich` 使用任务范围，与桌面共享引擎准入。清空后重放必须携带已确认的任务图谱 owner。接受请求后返回回合身份，已连接的会话 watch 提供运行状态。验证见 `internal/remote/graph_replay_test.go`。
 
 ## C-062 Ordinary answers are independent of graph writes
 

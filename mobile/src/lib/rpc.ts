@@ -51,6 +51,8 @@ export const OpTaskPanels = "task_panels"
 export const OpGraph = "graph"
 export const OpGraphCancel = "graph_cancel"
 export const OpGraphMerge = "graph_merge"
+export const OpGraphExtract = "graph_extract"
+export const OpGraphEnrich = "graph_enrich"
 export const OpTaskPanelRead = "task_panel_read"
 export const OpTaskPanelCancel = "task_panel_cancel"
 export const OpTaskPanelClose = "task_panel_close"
@@ -82,6 +84,7 @@ export type RemoteRequest = {
   completed_seq?: number
   since?: number
   graph_owner?: string
+  graph_clear?: boolean
   graph_chunks?: boolean
   graph_transfer_id?: string
   include_detail?: boolean
@@ -210,6 +213,7 @@ export type RunningView = {
   thread_id: string
   title: string
   turn_id?: string
+  graph_replay_mode?: "local" | "semantic"
   action?: string
   ask_user?: boolean
   awaiting_continue?: boolean
@@ -231,6 +235,7 @@ export type TurnView = {
 export type WatchStatus = {
   running?: boolean
   turn_id?: string
+  graph_replay_mode?: "local" | "semantic"
   awaiting_answer?: boolean
   awaiting_continue?: boolean
   waiting?: boolean
@@ -346,6 +351,7 @@ export type RemoteResponse = EngineStartup & {
   detail?: ThreadDetail
   op?: string
   thread_id?: string
+  turn_id?: string
   seq?: number
   event?: RemoteEvent
   events?: RemoteEvent[]
