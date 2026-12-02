@@ -15,7 +15,7 @@ import type { DisplayKind, EasmNode, EasmResult } from "../../../lib/easm/types"
 import { cn } from "@/lib/cn"
 import { badgeCenter, BADGE_HIT_RADIUS, chooseLabels, drawLabels, drawLink, drawNode, drawRelations, FONT_SIZE, MAX_LABEL_WIDTH, type DrawState, type GraphLink, type GraphNode, type Palette } from "./graph-canvas"
 import { KIND_ICONS, KIND_TOKENS, tokenColor } from "./kind-style"
-import { KindLegend, MergeAllButton } from "./kind-legend"
+import { KindLegend, MergeAllButton, ResetKindsButton } from "./kind-legend"
 import { NodeCard } from "./node-card"
 
 /** Tests and the dialog read a node's on-canvas point to click it. */
@@ -188,8 +188,6 @@ export function AssetGraph({ result, index, source, loading = false, expanded = 
   const stats = summaryStats(result.summary, text)
   const graphKinds = new Set(view.nodes.map(displayKind))
   const legend = kinds ?? index.legend.filter((kind) => kind !== "root" && graphKinds.has(kind))
-  const hiddenKinds = legend.filter((kind) => kindMode(modes, kind) === "hide").length
-  const mergedKinds = legend.filter((kind) => kindMode(modes, kind) === "group").length
 
   useEffect(() => {
     setSelected(currentSelection)
@@ -287,9 +285,9 @@ export function AssetGraph({ result, index, source, loading = false, expanded = 
     }
     const stage = stageRef.current
     if (stage) {
-      stage.dataset.pathLines = String(drawState.current.pathLinks.length)
       stage.dataset.highlightedNodes = String(new Set([...drawState.current.highlighted, ...drawState.current.relationEnds]).size)
       stage.dataset.relationLines = String(drawState.current.relationLinks.length)
+      stage.dataset.pathLines = String(drawState.current.pathLinks.length)
       stage.dataset.hoveredId = hovered ?? ""
     }
   }, [])
@@ -349,8 +347,12 @@ export function AssetGraph({ result, index, source, loading = false, expanded = 
   const toggleCollapse = useCallback((id: string) => {
     const next = new Set(collapsedRef.current)
     if (next.has(id)) next.delete(id)
-    else if ((index.descendants.get(id) ?? 0) > 0) next.add(id)
-    else return
+    else {
+      if (!index.descendants.get(id)) return
+      next.add(id)
+      // Folding ends this hover preview. A fresh node entry may reveal ties again.
+      setAnchor(null)
+    }
     onCollapseRef.current?.(next)
   }, [index.descendants])
   const toggleCollapseRef = useRef(toggleCollapse)
@@ -378,10 +380,10 @@ export function AssetGraph({ result, index, source, loading = false, expanded = 
     stage.addEventListener("pointerdown", moved)
     // The graph only reports hover while the pointer moves over the canvas, so
     // leaving the stage straight from a node would keep its branch lit and its
-      window.clearTimeout(revealTimer.current)
-      setAnchor(null)
     // badge showing.
     const left = () => {
+      window.clearTimeout(revealTimer.current)
+      setAnchor(null)
       if (!hoveredRef.current) return
       hoveredRef.current = null
       drawState.current.hoveredId = null
@@ -438,7 +440,7 @@ export function AssetGraph({ result, index, source, loading = false, expanded = 
         const id = n?.id ?? null
         window.clearTimeout(revealTimer.current)
         if (id === null) revealTimer.current = window.setTimeout(() => setAnchor(null), REVEAL_LINGER_MS)
-        else if (id !== anchorRef.current && !revealedRef.current?.has(id)) setAnchor(id)
+        else if (id !== hoveredRef.current && id !== anchorRef.current && !revealedRef.current?.has(id)) setAnchor(id)
         hoveredRef.current = id
         drawState.current.hoveredId = hoveredRef.current
         stage.style.cursor = n ? "pointer" : "grab"
@@ -511,9 +513,9 @@ export function AssetGraph({ result, index, source, loading = false, expanded = 
       stage.removeEventListener("pointerdown", moved)
       stage.removeEventListener("pointerleave", left)
       resize.disconnect()
-      window.clearTimeout(revealTimer.current)
       theme.disconnect()
       window.clearTimeout(labelTimer.current)
+      window.clearTimeout(revealTimer.current)
       graph._destructor()
       graphRef.current = null
       delete stage.__easmNodePoint
@@ -609,6 +611,8 @@ export function AssetGraph({ result, index, source, loading = false, expanded = 
     if (!graph) return
     graph.nodeVisibility(graph.nodeVisibility()).linkVisibility(graph.linkVisibility())
     queueLabels()
+  }, [visible, queueLabels])
+
   // Runs after visibleRef has the revealed nodes, so their lines can be drawn.
   useEffect(() => {
     applyHighlight()
@@ -619,8 +623,6 @@ export function AssetGraph({ result, index, source, loading = false, expanded = 
     }
     queueLabels()
   }, [anchor, revealed, visible, applyHighlight, queueLabels])
-
-  }, [visible, queueLabels])
 
   useEffect(() => {
     drawState.current.collapsed = collapsed
@@ -718,7 +720,7 @@ export function AssetGraph({ result, index, source, loading = false, expanded = 
         </p>
       ) : null}
       <section ref={sectionRef} aria-label={text.graph} className={cn("relative flex min-h-0 flex-col overflow-hidden rounded-xl border bg-card", expanded ? "flex-1" : "")}>
-        {stats.length || hiddenKinds || mergedKinds ? (
+        {stats.length ? (
           <p className="m-0 flex flex-wrap items-center gap-x-1 border-b px-3 py-2.5 text-[11px] text-muted-foreground">
             {stats.map(([count, label], i) => (
               <span key={label} className="whitespace-nowrap">
@@ -726,16 +728,6 @@ export function AssetGraph({ result, index, source, loading = false, expanded = 
                 <b className="text-xs font-semibold text-foreground tabular-nums">{count}</b> {label}
               </span>
             ))}
-            {/* Never leave the user wondering where nodes went: name what the
-                type choice took away and offer the way back. */}
-            {hiddenKinds || mergedKinds ? (
-              <span data-testid="easm-kind-status" className="ml-auto flex items-center gap-1.5 whitespace-nowrap">
-                {hiddenKinds ? <span>{text.hiddenKinds(hiddenKinds)}</span> : null}
-                {hiddenKinds && mergedKinds ? <span aria-hidden>·</span> : null}
-                {mergedKinds ? <span>{text.mergedKinds(mergedKinds)}</span> : null}
-                <button type="button" className="text-primary underline-offset-2 hover:underline" onClick={() => onModesChange?.(SHOW_ALL_KINDS)}>{text.resetKinds}</button>
-              </span>
-            ) : null}
           </p>
         ) : null}
         <div className={cn("relative", expanded ? "min-h-0 flex-1" : "h-[460px]")}>
@@ -757,7 +749,12 @@ export function AssetGraph({ result, index, source, loading = false, expanded = 
                 <button type="button" className={toolButton} aria-label={text.zoomOutGraph} title={text.zoomOut} onClick={() => zoomBy(-0.3)}><MaskIcon src={shrinkIcon} /></button>
               </> : null}
               <button type="button" className={toolButton} aria-label={text.fit} title={text.fit} onClick={fit}><MaskIcon src={fitIcon} /></button>
-              {onModesChange && legend.length ? <MergeAllButton kinds={legend} modes={modes} onChange={onModesChange} className={toolButton} /> : null}
+              {onModesChange && legend.length ? <>
+                <MergeAllButton kinds={legend} modes={modes} onChange={onModesChange} className={toolButton} />
+                {/* Never leave the user wondering where nodes went: while a type
+                    is hidden or merged, the toolbar offers the way back. */}
+                <ResetKindsButton kinds={legend} modes={modes} onChange={onModesChange} className={toolButton} />
+              </> : null}
             </div>
             {legend.length ? <KindLegend kinds={legend} counts={counts} modes={modes} onChange={onModesChange} /> : null}
           </div>

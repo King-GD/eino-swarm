@@ -57,6 +57,16 @@ async function foldBadge(stage: Locator, id: string) {
   await stage.click({ position: point! })
 }
 
+/** Park the pointer on empty canvas, clear of every node. The graph reports a
+ *  hover again only after the pointer moves on the canvas, so a test that
+ *  leaves the stage and jumps straight back would wait on a hover the first
+ *  move never reports. */
+async function leaveNodes(stage: Locator) {
+  const box = await stage.boundingBox()
+  expect(box).toBeTruthy()
+  await stage.hover({ position: { x: 4, y: box!.height - 4 } })
+}
+
 const portrait: EasmResult = {
   schema_version: 1, title: "Fixture Org", query: 'org="Fixture Org"',
   collection: { status: "running", steps: [{ id: "organizations", status: "done" }, { id: "summary", status: "done" }, { id: "heat", status: "running" }, { id: "components", status: "pending" }] },
@@ -173,7 +183,8 @@ test("EASM keeps the enterprise logo in the details card", async ({ page }) => {
 })
 
 // Folding is the user's way to tame a large portrait. It must hide the whole
-// branch, keep their zoom, and never make a search hit unreachable.
+// branch, keep their zoom, and never make a search hit unreachable. Only the
+// tie under the pointer stays shown while the pointer rests on the node.
 test("EASM collapses a branch from the canvas badge and a search reopens it", async ({ page }) => {
   const title = `EASM collapse ${Date.now()}`
   const response = await page.request.post("/api/threads", { data: { title } })
@@ -222,21 +233,30 @@ test("EASM collapses a branch from the canvas badge and a search reopens it", as
   await page.mouse.move(0, 0)
   await expect(stage).toHaveAttribute("data-hovered-id", "")
 
-  // The badge appears under the pointer and, once the branch folds, stays to
-  // quote what it hides. It must not open the details card on the way.
+  // A click must hide the branch even while the pointer remains on its badge.
   await foldBadge(stage, "company:fold")
   await expect(stage).toHaveAttribute("data-collapsed-nodes", "1")
+  await expect(stage).toHaveAttribute("data-revealed-nodes", "0", { timeout: 3000 })
   await expect(stage).toHaveAttribute("data-visible-nodes", "2")
   await expect(panel.getByRole("dialog")).toHaveCount(0)
   await expect(stage).toHaveAttribute("data-zoom", zoom!)
   await expect(stage).toHaveAttribute("data-layout-moving", "false", { timeout: 20_000 })
+  await leaveNodes(stage)
+  await expect(stage).toHaveAttribute("data-hovered-id", "")
+  await expect(stage).toHaveAttribute("data-revealed-nodes", "0")
+  await expect(stage).toHaveAttribute("data-visible-nodes", "2")
 
+  await stage.hover({ position: await nodePoint(stage, "company:fold") })
+  await expect(stage).toHaveAttribute("data-revealed-nodes", "1")
+  await expect(stage).toHaveAttribute("data-collapsed-nodes", "1")
   await foldBadge(stage, "company:fold")
   await expect(stage).toHaveAttribute("data-collapsed-nodes", "0")
   await expect(stage).toHaveAttribute("data-visible-nodes", "5")
   await expect(stage).toHaveAttribute("data-layout-moving", "false", { timeout: 20_000 })
 
   await foldBadge(stage, "company:fold")
+  await expect(stage).toHaveAttribute("data-collapsed-nodes", "1")
+  await leaveNodes(stage)
   await expect(stage).toHaveAttribute("data-visible-nodes", "2")
   const search = panel.getByRole("searchbox", { name: "Search assets or features" })
   await search.fill("leaf-b")
@@ -247,8 +267,9 @@ test("EASM collapses a branch from the canvas badge and a search reopens it", as
 })
 
 // A cross-branch relation stays off the canvas until one of its ends is
-// hovered; then the far end lights and one line is drawn. Hiding that end by
-// folding its branch takes the line away again.
+// hovered; then the far end lights and one line is drawn. Folding the far
+// end's branch takes the line away until the pointer ties back to it; a node
+// with no tie into the fold cannot bring it back.
 test("EASM draws a hovered node's cross-branch relation only while it is hovered", async ({ page }) => {
   const title = `EASM relations ${Date.now()}`
   const response = await page.request.post("/api/threads", { data: { title } })
@@ -298,14 +319,25 @@ test("EASM draws a hovered node's cross-branch relation only while it is hovered
   await page.mouse.move(0, 0)
   await expect(stage).toHaveAttribute("data-relation-lines", "0")
 
-  // A folded far end is not drawn, so its relation is not either.
+  // A folded far end stays off the canvas, so its relation is not drawn.
   await foldBadge(stage, "company:left")
+  await expect(stage).toHaveAttribute("data-collapsed-nodes", "1")
+  await leaveNodes(stage)
   await expect(stage).toHaveAttribute("data-visible-nodes", "4")
   await expect(stage).toHaveAttribute("data-layout-moving", "false", { timeout: 20_000 })
+  await expect(stage).toHaveAttribute("data-relation-lines", "0")
+  // The other end still ties to it, so pointing there brings the folded node
+  // back on its own and the relation returns with it.
   await stage.hover({ position: await nodePoint(stage, "domain:right.test") })
   await expect(stage).toHaveAttribute("data-hovered-id", "domain:right.test")
+  await expect(stage).toHaveAttribute("data-revealed-nodes", "1")
+  await expect(stage).toHaveAttribute("data-visible-nodes", "5")
+  await expect(stage).toHaveAttribute("data-relation-lines", "1")
+  await expect(stage).toHaveAttribute("data-highlighted-nodes", "4")
+  // The target has no tie into that fold, so the branch folds again.
+  await stage.hover({ position: await nodePoint(stage, "root") })
+  await expect(stage).toHaveAttribute("data-revealed-nodes", "0")
   await expect(stage).toHaveAttribute("data-relation-lines", "0")
-  await expect(stage).toHaveAttribute("data-highlighted-nodes", "3")
 })
 
 // Same-type folding hangs the clues under one group per kind. Folding the
@@ -392,6 +424,19 @@ test("EASM hides or merges a single node type", async ({ page }) => {
   await expect(stage).toHaveAttribute("data-visible-nodes", "2")
   await expect(panel.getByTestId("easm-kind-status")).toContainText("1 type hidden")
   await expect(domains).toHaveAttribute("data-kind-mode", "hide")
+  // The way back is one more toolbar button, not a label floating over the
+  // graph: it sits in the graph actions, in line with and the size of Fit view,
+  // and its name says what changed.
+  const actions = panel.getByRole("group", { name: "Graph actions" })
+  const reset = actions.getByRole("button", { name: "1 type hidden · select to reset", exact: true })
+  await expect(reset).toBeVisible()
+  await expect(panel.getByTestId("easm-kind-status").getByRole("status")).toHaveText("1 type hidden")
+  const fitBox = await actions.getByRole("button", { name: "Fit view", exact: true }).boundingBox()
+  const resetBox = await reset.boundingBox()
+  expect(fitBox && resetBox).toBeTruthy()
+  expect(Math.abs(resetBox!.y - fitBox!.y)).toBeLessThan(1)
+  expect(Math.abs(resetBox!.height - fitBox!.height)).toBeLessThan(1)
+  expect(resetBox!.x).toBeGreaterThan(fitBox!.x)
 
   const search = panel.getByRole("searchbox", { name: "Search assets or features" })
   await search.fill("leaf-b")
@@ -413,7 +458,20 @@ test("EASM hides or merges a single node type", async ({ page }) => {
   await choose("Show")
   await expect(stage).toHaveAttribute("data-visible-nodes", "3")
   await expect(domains).toHaveAttribute("data-kind-mode", "group")
-  await panel.getByTestId("easm-kind-status").getByRole("button", { name: "Reset" }).click()
+  await panel.getByRole("button", { name: "1 type merged · select to reset", exact: true }).click()
+  await expect(panel.getByTestId("easm-kind-status")).toHaveCount(0)
+  await expect(stage).toHaveAttribute("data-visible-nodes", "5")
+
+  // Merge all undoes itself, so a second way back beside it would only make the
+  // user choose between two buttons that do the same thing. Its slot stays
+  // reserved, so the legend keeps its place while Reset comes and goes.
+  const legend = panel.getByRole("group", { name: "Node types" })
+  const before = await legend.boundingBox()
+  await panel.getByTestId("easm-merge-all").click()
+  await expect(panel.getByTestId("easm-merge-all")).toHaveAttribute("aria-pressed", "true")
+  await expect(panel.getByTestId("easm-kind-status")).toHaveCount(0)
+  expect(await legend.boundingBox()).toEqual(before)
+  await panel.getByTestId("easm-merge-all").click()
   await expect(stage).toHaveAttribute("data-visible-nodes", "5")
 })
 

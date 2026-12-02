@@ -376,14 +376,38 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   opens. Hovering a node highlights its whole line from the target to its leaves
   and dims the rest.
 
+- Hovering an EASM node brings back the ties a folded branch or a merged group
+  hides: the nodes tied to it appear on their own at the positions they kept,
+  while the rest of the branch stays folded. Leaving the node folds them away
+  again, so a fold still tames the portrait, and a type-hidden node stays hidden.
+
 - As in FOFA AI, the EASM graph draws the target and related organizations as a blue
   building and keeps the yellow icon for certificate organizations. The target keeps
   its glow, and its logo appears in the node details.
 
-- The EASM graph has one "Fold same-type nodes" icon button on its own row below the
-  type icons, off by default and named by its tooltip. Turning it on hangs every node of one type under a single group node tied
-  to the target, folded with a `+N` count; each group expands and folds like any
-  other branch. Turning it off returns the original graph.
+- Each EASM node type can be hidden or merged on its own. Selecting a type icon
+  opens a two-item menu: **Hide** / **Show**, and **Merge** / **Unmerge**, which is unavailable while the type is hidden. A
+  hidden type's icon is dimmed and a merged one carries a small Layers mark; the
+  menu header names the type and its node count; the icons have no hover tooltip,
+  so none lingers over the graph after a menu closes. The Layers button beside
+  Fit view toggles **Merge all types** and replaces the former "Fold same-type
+  nodes" switch: every merged type hangs under one group node tied to the target,
+  folded with a `+N` count, and hidden types stay hidden. Showing a type that was
+  merged when hidden merges it again. Hiding or merging a type no longer takes the
+  clues found through it: a shown node whose parent was hidden or merged hangs from
+  its nearest shown ancestor. A **Reset** button joins the graph toolbar while a
+  type is hidden or only some types are merged (Merge all undoes itself), with a
+  tooltip naming the hidden and merged counts and a reserved slot so the legend
+  does not rewrap; the summary line above the graph keeps only the counts. A search hit in a hidden type says so and offers
+  **Show**, which shows it and selects the hit. Changing one type keeps
+  the branches the user collapsed elsewhere. The type icons are smaller so the row
+  fits the side panel.
+
+- EASM panels can carry cross-branch relations between existing nodes (definition
+  v4). The graph does not draw them by default and they do not move the layout.
+  Hovering one end lights the other end and draws an arrowed line between them,
+  solid when the relation is confirmed and dashed when it is not. Phones keep the
+  v3 portrait without relations.
 
 - The EASM graph can show vulnerability, URL, person, address and other nodes, each
   with its own icon and colour. A published mailbox is contact detail of the node it

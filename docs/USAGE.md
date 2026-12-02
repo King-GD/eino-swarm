@@ -108,6 +108,21 @@ card offers the same Collapse (N) / Expand (N) button, which is how the phone
 collapses a branch. Collapsing keeps the layout and zoom, carries over to the
 expanded view, and a search hit inside a collapsed branch opens it.
 
+Each node type in the EASM graph can be hidden or merged. Select a type icon to
+open its menu: **Hide** (or **Show**) and **Merge**
+(or **Unmerge**); a hidden type cannot be merged. The menu header names the
+type and its node count. A hidden type's icon is dimmed. A merged type
+hangs under one group node beside the target, folded with `+N`; expand and fold
+it like any other branch, and its icon shows a small Layers mark. The Layers
+button beside Fit view merges every shown type at once and, selected again,
+undoes it; hidden types stay hidden. A type that was merged when you hid it comes
+back merged. Hiding or merging a type keeps the clues found through it: they hang
+from the nearest node still shown. While a type is hidden, or only some types are merged, a **Reset** button (a
+counter-clockwise arrow) appears in the graph toolbar after Merge all; its tooltip
+says how many are hidden or merged. After Merge all, select Merge all again to undo it. A search hit in a hidden type is reported under the search box
+with **Show**, which shows the type and selects the hit. The choice is
+shared with the expanded view.
+
 In the EASM side panel and expanded view, heat trend, supply-chain and cloud
 provider cards appear when they have data or are waiting for results. An empty
 card is hidden once it stops loading. The expanded graph uses the available

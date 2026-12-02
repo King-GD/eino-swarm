@@ -1,7 +1,7 @@
-import { Layers } from "lucide-react"
+import { Layers, RotateCcw } from "lucide-react"
 import { cn } from "@/lib/cn"
 import {
-  allKindsMerged, kindLabel, kindMode, mergeAllKinds, toggleKindHidden, toggleKindMerged, unmergeAllKinds, type KindModes,
+  allKindsMerged, kindLabel, kindMode, mergeAllKinds, SHOW_ALL_KINDS, toggleKindHidden, toggleKindMerged, unmergeAllKinds, type KindModes,
 } from "../../../lib/easm/model"
 import { formatCount, useEasmText } from "../../../lib/easm/messages"
 import type { DisplayKind } from "../../../lib/easm/types"
@@ -89,5 +89,35 @@ export function MergeAllButton({ kinds, modes, onChange, className }: {
       className={cn(className, "aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground")}>
       <Layers className="size-4" aria-hidden />
     </button>
+  )
+}
+
+/** The way back from any type choice, beside Merge all in the toolbar. It is
+ *  offered only when Merge all cannot undo the change itself: a type is hidden,
+ *  or only some shown types are merged. Its name and tooltip say what changed,
+ *  so nodes never vanish unexplained; the legend icons already show which
+ *  types, so it carries no count badge. Its slot stays reserved while it is not
+ *  offered, so the right-aligned legend never rewraps when it comes and goes. */
+export function ResetKindsButton({ kinds, modes, onChange, className }: {
+  kinds: DisplayKind[]
+  modes: KindModes
+  onChange: (next: KindModes) => void
+  className?: string
+}) {
+  const text = useEasmText()
+  const hidden = kinds.filter((kind) => kindMode(modes, kind) === "hide").length
+  const merged = kinds.filter((kind) => kindMode(modes, kind) === "group").length
+  const offered = hidden > 0 || (merged > 0 && !allKindsMerged(modes, kinds))
+  const status = [hidden ? text.hiddenKinds(hidden) : undefined, merged ? text.mergedKinds(merged) : undefined].filter(Boolean).join(" · ")
+  const name = text.resetKindsTitle(status)
+  return (
+    <span data-testid={offered ? "easm-kind-status" : undefined} className="pointer-events-auto">
+      {/* Mounted throughout so a screen reader hears the change as it happens. */}
+      <span role="status" className="sr-only">{status}</span>
+      <button type="button" aria-label={name} title={name} onClick={() => onChange(SHOW_ALL_KINDS)}
+        disabled={!offered} className={cn(className, !offered && "invisible")}>
+        <RotateCcw className="size-4" aria-hidden />
+      </button>
+    </span>
   )
 }

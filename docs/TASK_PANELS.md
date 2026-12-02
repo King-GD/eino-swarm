@@ -105,6 +105,8 @@ EASM v2 adds the hosting provider table. Startup and full or project backup impo
 
 EASM v3 adds `detail.emails[]` for contact mailboxes that belong to a node. Startup upgrades v1 and v2 instances straight to v3 and keeps the original definition for a retried operation. A paired phone reads the contract it names: a v2 bundle receives the portrait without the mailboxes and a v1 bundle without the cloud table as well, so an older renderer never receives a field it cannot draw.
 
+EASM v4 adds `relations[] = {source, target, type, confirmed, basis?}`: links between two existing nodes beside the first-source tree, for example a filing that also covers a domain found on another branch. `type` is one of 18 enumerated relation types; the schema does not tie a type to particular node kinds. The backend and the model find these links; the renderer never infers one. A new collection carries the saved relations forward. Startup upgrades older instances to v4. Phones still request v3 and receive the portrait without `relations`.
+
 `run_panel_source` takes one batch of that work:
 
 ```text
@@ -185,10 +187,27 @@ while that node's details card is open. The badge is the desktop fold control,
 and the desktop details card does not repeat it; a phone has no hover, so its
 details card carries the Collapse/Expand button instead. The badge sits outside
 the node's outer ring and its hit circle only touches the ring, so it never takes
-the node's clicks. Hovering a node highlights its first-reach path to the target
+the node's clicks. Clicking the minus badge dismisses the current hover preview
+and immediately hides the branch. Leaving and hovering again previews its ties.
+Hovering a node highlights its first-reach path to the target
 and its whole subtree and fades every other node and link; the target itself
-lights only its direct children. Leaving the node restores the click highlight. The stage exposes `data-hovered-id` and
-`data-highlighted-nodes` for end-to-end checks.
+lights only its direct children. A node also brings back, on its own, the nodes
+that a folded branch or a merged group hides and that are tied to it: its line
+back to the target, its own clues and its cross-branch relations, at the
+positions they kept. The rest stays folded, and a node brought back this way
+answers for the node that brought it, so the pointer can rest on it without
+taking the hover over. Leaving every node restores the click highlight and folds
+them away again; a type-hidden node is not brought back. The stage exposes
+`data-hovered-id`, `data-revealed-nodes` and `data-highlighted-nodes` for
+end-to-end checks.
+Relations stay off the canvas and out of the layout. Hovering either end of a
+relation lights the far end and draws one line between them, with an arrow from
+`source` to `target`: solid when `confirmed`, dashed otherwise. Several types
+between one pair draw as one line, solid if any is confirmed. Nothing is drawn
+for the target, for a pair that is already a tree edge, or while the far end is
+type-hidden. A folded far end is brought back by the hover that ties to it, and
+the line is drawn then. Only the far end lights, not its own branch. The
+stage exposes `data-relation-lines` for end-to-end checks.
 Collapsed nodes keep their layout positions, the side panel and expanded dialog
 share the state, a new subject clears it, and a search hit inside a collapsed
 branch expands its ancestors. The stage exposes `data-collapsed-nodes` and
@@ -198,16 +217,43 @@ Feature nodes may be `org`, `cert`, `mx`, `asn`, `icp`, `icon_hash`, `ipc`,
 `fid`, `vuln`, `url`, `person`, `address` or `other`; each has its own glyph and
 colour token in `kind-style.ts` and `easm.css`. An address is its own node type.
 
-At the end of the type icon row, a single "Fold same-type nodes" icon button
-(off by default, not persisted, named only by its tooltip and accessible name,
-highlighted and `aria-pressed` while on) re-renders the graph through `foldByKind`: every node of one
-type hangs under one `group:<kind>` node tied to the target, wherever it sat
-before, and a type with one node is a group of one. Groups start collapsed and
-show their member count as the usual `+N`. Expanding, folding, search and hover
-then work exactly as for any branch. The button only decides whether to fold.
-Which groups are open is view state, and turning it off restores the
-original graph and clears all collapse state. Like collapsing, folding never
-changes saved clues.
+Each node type has one view mode, `show`, `group` (merge) or `hide`, held as
+`KindModes`: a fallback plus per-type entries, so **Merge all types** also covers
+a type that arrives in a later batch, and `mergedWhenHidden`, the hidden types
+that were merged when hidden. The target is always shown. The side panel and the
+expanded dialog share it; it is not persisted. `KindLegend` draws one icon per
+type with its mode in `data-kind-mode` and its name, node count and state in the
+accessible name and tooltip; a hidden type is dimmed and a merged one carries a
+small Layers mark. Selecting an icon opens a two-item menu: **Hide** /
+**Show** (`toggleKindHidden`) and **Merge** / **Unmerge** (`toggleKindMerged`, disabled while hidden). Showing a type that was merged
+when hidden merges it again. The Layers button beside Fit view (`easm-merge-all`,
+`aria-pressed` while every shown type is merged) toggles `mergeAllKinds` /
+`unmergeAllKinds`; both keep hidden types hidden, and a type hidden before
+**Merge all types** comes back merged.
+
+`applyKindModes` builds the drawn graph. A hidden type is left out. A merged type
+hangs under one `group:<kind>` node tied to the target, and its members keep only
+that group edge; a type with one node is a group of one. A shown node whose first
+parent was hidden or merged hangs from its nearest shown ancestor (the target at
+worst), keeping that edge's `confirmed` flag, so taking a type away never takes
+the clues found through it and folding a group leaves them drawn. With every type
+shown it returns the original result unchanged. Groups start collapsed and show
+their member count as the usual `+N`; expanding, folding, search and hover then
+work as for any branch. A type that stops being merged forgets that its group was
+open; collapse state elsewhere is kept.
+
+While a type is hidden, or only some shown types are merged, the graph toolbar
+shows a **Reset** button (`easm-kind-status`) after Merge all, in the same square
+style. When every shown type is merged and none is hidden, Merge all is the one
+way back and Reset is not offered. Reset has no count badge: its name and tooltip
+give the hidden and merged counts, which a visually hidden `role="status"` also
+announces, and the legend icons show which types changed. Its slot stays
+reserved while it is not offered, so the legend does not rewrap. No other label
+is drawn over the graph, and the summary line keeps only the clue and asset
+counts. Read-only graphs have no Reset. A search that only matches a hidden type shows
+`easm-hidden-hit` under the search box with **Show**, which shows the
+type, opens any collapsed ancestors and selects the hit. Like collapsing, view
+modes never change saved clues.
 
 ## Validation
 
