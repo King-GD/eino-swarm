@@ -83,8 +83,8 @@ export function NextStepChips({ turnId }: { turnId: string }) {
             })
           }}
           className={cn(
-            "group/chip inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border border-border bg-card px-3 py-1 text-left text-(length:--chrome-font-size) text-foreground transition-colors",
-            "hover:border-ring/60 hover:bg-accent hover:text-accent-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
+            "group/chip inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border border-transparent bg-muted/60 px-2.5 py-1 text-left text-(length:--chrome-font-size) text-muted-foreground transition-colors",
+            "hover:border-border hover:bg-accent hover:text-accent-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
             "disabled:pointer-events-none disabled:opacity-60",
           )}
         >
