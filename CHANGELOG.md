@@ -915,6 +915,9 @@ only after its own acceptance; older mobile deliveries retain their frozen batch
 
 ## [Unreleased]
 
+- Engine restart keeps the original tool receipts when it resumes a task. The next
+  answer can complete after an interrupted draft or an answered question.
+
 ### Changed
 
 - Phone conversations show turn navigation from three turns. Earlier jumps to

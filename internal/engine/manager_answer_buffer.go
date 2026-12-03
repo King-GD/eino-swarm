@@ -275,6 +275,19 @@ func withoutPendingManagerProse(messages []*schema.Message) []*schema.Message {
 	return out
 }
 
+// A new generation inherits tool and reasoning context from the previous
+// attempt. The private answer row still owns that attempt's identity.
+func supersededManagerHistory(messages []adk.Message) []adk.Message {
+	history := withoutPendingManagerProse(messages)
+	for _, message := range history {
+		if message != nil && message.Extra[pendingScheduleAnswerKey] != nil {
+			// The filter copied every marked message before removing prose.
+			delete(message.Extra, pendingScheduleAnswerKey)
+		}
+	}
+	return history
+}
+
 func (e *Engine) admitScheduleAnswer(threadID, turnID string, expected []store.Schedule, events []store.Event, candidates ...string) *scheduleAnswerError {
 	return e.admitScheduleAnswerWithHistory(threadID, turnID, expected, events, nil, candidates...)
 }

@@ -394,7 +394,7 @@ func (e *Engine) restartTargets(ctx context.Context) ([]*restartTarget, error) {
 
 func (e *Engine) writeCheckpoint(ctx context.Context, target *restartTarget) error {
 	checkpoint := target.checkpoint
-	checkpoint.ManagerHistory = withoutPendingManagerProse(checkpoint.ManagerHistory)
+	checkpoint.ManagerHistory = supersededManagerHistory(checkpoint.ManagerHistory)
 	markBackgroundExecUnknown(checkpoint.ManagerHistory)
 	body, err := json.Marshal(checkpoint)
 	if err != nil {

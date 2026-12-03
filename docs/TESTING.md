@@ -4295,6 +4295,12 @@ without another human wait. `internal/engine/restart_answered_ask_test.go` also
 checks earlier invalid, unknown and cancelled calls, missing/conflicting current
 identities and invalid accepted answers. The existing ambiguous legacy-wait
 tests still refuse recovery when the pending question cannot be identified.
+
+`TestHTTPRestartContinuesAnsweredAskAfterAnEarlierInvalidQuestion` covers a
+real replacement server with an answered tool call. Checkpoint tool calls and
+reasoning survive, while a prior draft’s private answer marker is cleared from
+the next generation input. The original private answer receipt keeps its identity.
+
 `TestRestartStorageFailureKeepsDiagnosticsAndCanRetry` registers its private
 checkpoint-write failure callback before starting any runtime or HTTP goroutine.
 The actual offline worker reaches checkpointing; failed storage returns a
