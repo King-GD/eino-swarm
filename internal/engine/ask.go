@@ -27,6 +27,8 @@ const KindAskReady = "ask_ready"
 // question. Distinct from ErrIdle so the UI can keep the card up.
 var ErrAskMismatch = errors.New("engine: that question is not waiting")
 
+var errAskBatch = errors.New("ask_user: send one questionnaire per response, with up to three questions in that call")
+
 const (
 	askMinQuestions = 1
 	askMaxQuestions = 3
@@ -59,6 +61,15 @@ type AskAnswer struct {
 
 // AskAnswers maps question id → selected labels or free text.
 type AskAnswers map[string]AskAnswer
+
+// AskInput identifies the displayed turn and call when the client knows them.
+// A nil Answers uses Text as Other for each question.
+type AskInput struct {
+	ExpectedTurnID string
+	CallID         string
+	Answers        AskAnswers
+	Text           string
+}
 
 type askReply struct {
 	answers AskAnswers
@@ -270,7 +281,29 @@ func (rt *runtime) currentTurnID() string {
 // waitAsk identifies a new live tool call. A reply that arrives before its
 // waiter is armed remains in the call-attributed stash.
 func (rt *runtime) waitAsk(ctx context.Context, questions []AskQuestion) (AskAnswers, error) {
-	return rt.waitAskCall(ctx, questions, compose.GetToolCallID(ctx), KindAskReady)
+	callID := compose.GetToolCallID(ctx)
+	rt.mu.Lock()
+	reg := rt.reg
+	rt.mu.Unlock()
+	if reg != nil && callID != "" && !firstValidAskInBatch(callID, reg.ManagerToolBatch(callID)) {
+		return nil, errAskBatch
+	}
+	return rt.waitAskCall(ctx, questions, callID, KindAskReady)
+}
+
+func firstValidAskInBatch(callID string, batch []schema.ToolCall) bool {
+	for _, call := range batch {
+		if call.Function.Name != ToolAskUser || call.ID == "" {
+			continue
+		}
+		if call.ID == callID {
+			return true
+		}
+		if _, err := ParseAskArguments(call.Function.Arguments); err == nil {
+			return false
+		}
+	}
+	return true
 }
 
 // Recovery already validated this identity against its shared snapshot.
@@ -298,6 +331,10 @@ func (rt *runtime) waitAskCall(ctx context.Context, questions []AskQuestion, cal
 		rt.mu.Unlock()
 		return nil, err
 	}
+	if rt.ask != nil || rt.askStash != nil && rt.askStashCallID != "" && callID != "" && rt.askStashCallID != callID {
+		rt.mu.Unlock()
+		return nil, errAskBatch
+	}
 	if rt.askStash != nil && (rt.askStashCallID == "" || callID == "" || rt.askStashCallID == callID) {
 		reply := *rt.askStash
 		rt.askStash = nil
@@ -310,6 +347,9 @@ func (rt *runtime) waitAskCall(ctx context.Context, questions []AskQuestion, cal
 		// Readers of status and answers take this same lock. Once the event
 		// is visible, they can only observe the armed waiter or its outcome.
 		if err := rt.engine.recordAskWait(ctx, rt.threadID, rt.turnID, callID, publication, questions); err != nil {
+			// The raw call can remain visible before its failure result is
+			// written. A reply can no longer reach this rejected waiter.
+			rt.askCompletedCallID = callID
 			rt.mu.Unlock()
 			return nil, err
 		}
@@ -372,59 +412,39 @@ func (rt *runtime) peekAskCallID() string {
 	return rt.askCallIDOnTurn(rt.currentTurnID())
 }
 
-func (rt *runtime) signalAsk(callID string, reply askReply) error {
-	for {
-		rt.mu.Lock()
-		if !rt.running || rt.userStopped {
-			rt.mu.Unlock()
-			return ErrIdle
-		}
-		if rt.ask != nil && rt.ask.ch != nil {
-			expected := rt.ask.callID
-			ch := rt.ask.ch
-			if expected != "" && callID != "" && expected != callID {
-				rt.mu.Unlock()
-				return ErrAskMismatch
-			}
-			select {
-			case ch <- reply:
-				if reply.err == nil {
-					rt.acceptedAsk = &restartAskAnswer{CallID: expected, Answers: reply.answers}
-				}
-				rt.mu.Unlock()
-				return nil
-			default:
-				rt.mu.Unlock()
-				return ErrAskMismatch
-			}
-		}
-		finished := rt.askCompletedCallID
-		tid := rt.turnID
-		rt.mu.Unlock()
-
-		openID := rt.askCallIDOnTurn(tid)
-		if finished != "" && (openID == "" || openID == finished) {
+func (rt *runtime) acceptAsk(turnID, callID string, answers AskAnswers) error {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	if !rt.running || rt.userStopped {
+		return ErrIdle
+	}
+	if rt.turnID != turnID || callID == "" || rt.askCompletedCallID == callID ||
+		(rt.acceptedAsk != nil && rt.acceptedAsk.CallID == callID) {
+		return ErrAskMismatch
+	}
+	reply := askReply{answers: answers}
+	if rt.ask != nil && rt.ask.ch != nil {
+		if rt.ask.callID != "" && rt.ask.callID != callID {
 			return ErrAskMismatch
 		}
-
-		rt.mu.Lock()
-		if !rt.running || rt.userStopped || rt.turnID != tid {
-			rt.mu.Unlock()
-			return ErrIdle
+		select {
+		case rt.ask.ch <- reply:
+			rt.ask.callID = callID
+		default:
+			return ErrAskMismatch
 		}
-		if rt.ask != nil && rt.ask.ch != nil {
-			rt.mu.Unlock()
-			continue
+	} else {
+		// The stored tool_call can precede InvokableRun arming the waiter.
+		if rt.askStash != nil {
+			return ErrAskMismatch
 		}
-		// tool_call is recorded before InvokableRun arms the channel.
 		rt.askStash = &reply
 		rt.askStashCallID = callID
-		if reply.err == nil {
-			rt.acceptedAsk = &restartAskAnswer{CallID: openID, Answers: reply.answers}
-		}
-		rt.mu.Unlock()
-		return nil
 	}
+	// A reader can empty the channel before its cleanup takes this lock.
+	// Keep the claimed identity until the original tool result is settled.
+	rt.acceptedAsk = &restartAskAnswer{CallID: callID, Answers: answers}
+	return nil
 }
 
 func (rt *runtime) askCallIDOnTurn(tid string) string {
@@ -444,39 +464,19 @@ func (rt *runtime) askCallIDOnTurn(tid string) string {
 
 // AnswerTurn delivers structured choices for the in-flight ask_user call.
 func (e *Engine) AnswerTurn(threadID, callID string, raw AskAnswers) error {
-	done, err := e.beginAdmission()
-	if err != nil {
-		return err
+	if raw == nil {
+		raw = AskAnswers{}
 	}
-	defer done()
-	if _, err := e.store.GetThread(threadID); err != nil {
-		return err
-	}
-	e.mu.Lock()
-	rt := e.runtimes[threadID]
-	e.mu.Unlock()
-	if rt == nil {
-		return ErrIdle
-	}
-	if !rt.status().Running {
-		return ErrIdle
-	}
-	questions := rt.pendingAskQuestions(callID)
-	if questions == nil {
-		questions = rt.questionsFromOpenCall(callID)
-	}
-	if questions == nil {
-		return ErrAskMismatch
-	}
-	answers, err := resolveAskAnswers(questions, raw)
-	if err != nil {
-		return err
-	}
-	return rt.signalAsk(callID, askReply{answers: answers})
+	return e.AnswerTurnInput(threadID, AskInput{CallID: callID, Answers: raw})
 }
 
 // AnswerTurnText answers every pending question with the typed line as Other.
 func (e *Engine) AnswerTurnText(threadID, text string) error {
+	return e.AnswerTurnInput(threadID, AskInput{Text: text})
+}
+
+// AnswerTurnInput validates an answer against the same turn and call it claims.
+func (e *Engine) AnswerTurnInput(threadID string, in AskInput) error {
 	done, err := e.beginAdmission()
 	if err != nil {
 		return err
@@ -491,65 +491,62 @@ func (e *Engine) AnswerTurnText(threadID, text string) error {
 	if rt == nil {
 		return ErrIdle
 	}
-	if !rt.status().Running {
-		return ErrIdle
-	}
-	questions := rt.pendingAskQuestions("")
-	if questions == nil {
-		questions = rt.questionsFromOpenCall("")
+	turnID, callID, questions, err := rt.askForAnswer(in.ExpectedTurnID, in.CallID)
+	if err != nil {
+		return err
 	}
 	if questions == nil {
 		return ErrAskMismatch
 	}
-	return rt.signalAsk("", askReply{answers: FreeTextAnswers(questions, text)})
+	if in.Answers == nil {
+		in.Answers = FreeTextAnswers(questions, in.Text)
+	}
+	answers, err := resolveAskAnswers(questions, in.Answers)
+	if err != nil {
+		return err
+	}
+	return rt.acceptAsk(turnID, callID, answers)
 }
 
-func (rt *runtime) questionsFromOpenCall(callID string) []AskQuestion {
-	if rt == nil || rt.engine == nil {
-		return nil
+func (rt *runtime) askForAnswer(expectedTurnID, expectedCallID string) (string, string, []AskQuestion, error) {
+	rt.mu.Lock()
+	tid := rt.turnID
+	if !rt.running || rt.userStopped || tid == "" {
+		rt.mu.Unlock()
+		return "", "", nil, ErrIdle
 	}
-	tid := rt.currentTurnID()
-	if tid == "" {
-		return nil
+	if expectedTurnID != "" && expectedTurnID != tid {
+		rt.mu.Unlock()
+		return "", "", nil, ErrAskMismatch
 	}
+	if pending := rt.ask; pending != nil && pending.callID != "" {
+		id, questions := pending.callID, pending.questions
+		rt.mu.Unlock()
+		if expectedCallID != "" && expectedCallID != id {
+			return "", "", nil, ErrAskMismatch
+		}
+		return tid, id, questions, nil
+	}
+	reg := rt.reg
+	rt.mu.Unlock()
+	// Use this turn's published call if the waiter has not bound its identity yet.
 	events, err := rt.engine.store.ListTurnEvents(tid)
 	if err != nil {
-		return nil
+		return "", "", nil, ErrAskMismatch
 	}
 	open := orphanedAskCall(events)
-	if open == nil {
-		return nil
+	if open == nil || (expectedCallID != "" && open.ToolCallID != expectedCallID) {
+		return "", "", nil, ErrAskMismatch
 	}
-	if callID != "" && open.ToolCallID != "" && open.ToolCallID != callID {
-		return nil
+	if reg != nil && !firstValidAskInBatch(open.ToolCallID, reg.ManagerToolBatch(open.ToolCallID)) {
+		return "", "", nil, ErrAskMismatch
 	}
 	_, args := splitToolCallText(open.Text)
 	qs, err := ParseAskArguments(args)
 	if err != nil {
-		return nil
+		return "", "", nil, ErrAskMismatch
 	}
-	return qs
-}
-
-func (rt *runtime) pendingAskQuestions(callID string) []AskQuestion {
-	rt.mu.Lock()
-	defer rt.mu.Unlock()
-	if rt.ask == nil {
-		return nil
-	}
-	if callID == "" {
-		return rt.ask.questions
-	}
-	expected := rt.ask.callID
-	if expected == "" {
-		// waitAsk armed before the tool_call row was visible; do not
-		// accept a random id — AnswerTurn will match against the event.
-		return nil
-	}
-	if expected != callID {
-		return nil
-	}
-	return rt.ask.questions
+	return tid, open.ToolCallID, qs, nil
 }
 
 func orphanedAskCall(events []store.Event) *orphanedToolCall {

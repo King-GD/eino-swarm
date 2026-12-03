@@ -248,6 +248,7 @@ export type RunningView = {
 
 export type TurnView = {
   id: string
+  seq?: number
   status: string
   text?: string
   user_text?: string
@@ -282,6 +283,10 @@ export type RemoteEvent = {
   turn_id?: string
   seq: number
   kind: string
+  rewind_turns?: string[]
+  rewind_from_turn?: string
+  rewind_from_turn_seq?: number
+  rewind_through_turn_seq?: number
   agent_id?: string
   role?: string
   text: string

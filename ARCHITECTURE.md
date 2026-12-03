@@ -112,9 +112,13 @@ keeps its failed turn/run and future wake; no queue means no new error-triggered
 turn. Stop, cancellation and restart do not auto-drain the queue. Terminal writes
 and finalization release their ownership before the next turn starts.
 
-Queued-message consumption is claimed by successful row removal: concurrent
-automatic dequeue and manual steering cannot both deliver the same row or
-discard a concurrent edit. PC queue actions coalesce pending clicks per
+Queue delivery claims the selected row revision in the transaction that stores
+the successor turn, its input and attachment ownership. Live insertion claims
+that revision with its steer receipt. A failed write leaves the row available.
+An automatic drain belongs to the completed turn and cannot consume the queue
+after a different turn took ownership, even if that successor was stopped.
+An explicit queue request crossing a new question stays queued for later.
+PC queue actions coalesce pending clicks per
 conversation/row and ignore another conversation's late response. Missing-record
 HTTP responses carry a request ID and matching safe WARN log
 (`internal/server/missing_record.go`); they do not terminate the model turn.
@@ -1580,8 +1584,13 @@ worker before closing SQLite.
    One turn per conversation
    at a time; a second request while one runs returns `409` — except
    a live `/goal`, which steers this turn, and
-   `from_event_seq`, which interrupts, truncates from that `user_message`,
-   and starts again at that position. Ordinary Enter while running **queues a
+   `from_event_seq`, which prepares the replacement, interrupts the active
+   turn if needed, and commits the cut, its replay marker and the new input
+   together. A history report commits its request marker with the admitted
+   turn and input. Plan implementation commits its marker with the accepted
+   draft and execution mode so recovery preserves the original implementation
+   identity. A rejected edit preserves the original timeline. The PC editor
+   reopens with the submitted text after a refusal. Ordinary Enter while running **queues a
    follow-up** with its attachments (`POST /api/threads/:id/deliver`, mode
    `queue`). The queued message starts as the next turn after completion or
    failure. Stop, cancellation and restart keep it queued.
@@ -1623,13 +1632,20 @@ worker before closing SQLite.
    for a legacy conversation. The registry's `ToolOutputBinder` is
    `tools.BindExecOutput`: live `exec` chunks become `tool_delta` events; other
    tools are left alone. The model still receives one JSON `tool_result`.
-   `/plan` on an idle conversation sets
-   `plan_mode` (a live turn is `409 busy`: the tool table is already built).
+   `/plan` on an idle conversation sets `plan_mode`. A live turn returns
+   `409 busy`. A prepared start with a superseded tool set or plan revision
+   returns `409 plan_changed`. Implementation changes the mode together with
+   the admitted turn and the accepted plan revision. Saving a plan and
+   committing its implementation share a short lock.
    While planning, write/edit/exec and similar are unmounted; `ask_user` and
    `propose_plan` stay. Entering plan pauses an open `/goal`. `ask_user` is a
    manager-only tool that blocks the same ReAct turn (`awaiting_answer`) until
    `POST /api/threads/:id/answers`. Composer Enter while waiting is Other, not
-   a follow-up. Workers cannot ask. `propose_plan` writes
+   a follow-up. Answers bind to the shown turn and call when the client has
+   those identities. The first valid answer owns the receipt through waiter
+   pickup and handoff. During parallel tool execution, one admitted question
+   owns that slot and sibling calls receive a tool error. Workers cannot ask.
+   `propose_plan` writes
    `$ZWAI_HOME/plans/<thread>/PLAN.md` and emits `plan_updated`. Implement
    clears the flag, remounts those tools, and starts an execute turn with a
    generic cue (it does not resume a paused `/goal`).
@@ -3172,6 +3188,16 @@ Deferred ranges enter the view at their sequence positions. Expanding one
 reads bounded detail pages with an exclusive cursor and folds them into the
 existing thought and tool components. These reads do not enter the live
 event reducer or advance the conversation cursor.
+
+Rewind markers carry the cut sequence, the deleted turn sequence range and
+the owners of any deleted rows before the event cut. Live views and
+concurrent history pages drop those owners while preserving earlier rows
+from other turns. The turn rail uses the deleted range even when its first
+turn falls outside the loaded page. SSE and Pairlink discard
+buffered transient notifications belonging to retired turns. On reconnect,
+the phone resumes after its stored cursor, replaces stale local rows when the
+server falls back to a bounded tail, and then applies pushes received during
+the handshake in order with each push's own turn status.
 
 ## Automatic restart handoff
 

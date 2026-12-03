@@ -50,7 +50,7 @@ func (e *Engine) DeliverComposerInput(threadID string, mode DeliveryMode, expect
 	}
 	_, goal := slash.Lookup(in.Text, "goal")
 	_, plan := slash.Lookup(in.Text, "plan")
-	if in.HistoryReport || goal || plan || IsImageCommand(in.Text) {
+	if in.HistoryReport || in.FromEventSeq != 0 || goal || plan || IsImageCommand(in.Text) {
 		return DeliveryReceipt{}, ErrInvalidDelivery
 	}
 	done, err := e.beginAdmission()
@@ -65,6 +65,9 @@ func (e *Engine) DeliverComposerInput(threadID string, mode DeliveryMode, expect
 	if !errors.Is(err, ErrIdle) {
 		return DeliveryReceipt{Followup: item}, err
 	}
+	// Another turn may open a question before the idle fallback starts.
+	// Keep the explicit queue intent so that question cannot consume this input.
+	in.queuedFollowup = true
 	turn, err := e.startTurnInput(threadID, in)
 	if errors.Is(err, ErrBusy) {
 		item, err = e.enqueueFollowupInput(threadID, in)
@@ -91,13 +94,13 @@ func (e *Engine) followupInput(item *store.Followup) (UserInput, error) {
 	return in, nil
 }
 
-func (e *Engine) removeFollowupImages(threadID string, refs []store.ImageRef) {
+func (e *Engine) discardInputImageRefs(threadID string, refs []store.ImageRef) {
 	for _, ref := range refs {
 		if !safeImageID(ref.ID) {
 			continue
 		}
 		if err := os.Remove(filepath.Join(e.cfg.ThreadInputsDir(threadID), ref.ID)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			e.log.Warn("could not remove a queued image", "thread", threadID, "image", ref.ID, "err", err)
+			e.log.Warn("could not remove an input image", "thread", threadID, "image", ref.ID, "err", err)
 		}
 	}
 }
@@ -153,7 +156,7 @@ func (e *Engine) deliverSteer(threadID, expectedTurn, followupID string, in User
 	e.recordMu.Unlock()
 	if err != nil {
 		if queued == nil {
-			e.removeFollowupImages(threadID, refs)
+			e.discardInputImageRefs(threadID, refs)
 		}
 		return DeliveryReceipt{}, err
 	}

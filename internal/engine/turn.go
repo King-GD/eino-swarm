@@ -10,7 +10,6 @@ import (
 	"time"
 
 	swarm "github.com/LubyRuffy/eino-swarm"
-	"github.com/LubyRuffy/eino-swarm/internal/config"
 	"github.com/LubyRuffy/eino-swarm/internal/mcpclient"
 	"github.com/LubyRuffy/eino-swarm/internal/provider"
 	"github.com/LubyRuffy/eino-swarm/internal/slash"
@@ -32,6 +31,8 @@ type runtime struct {
 	// Move and explicit goal resume must agree on ownership across the
 	// preflight, durable resume receipt and successor admission.
 	projectMoveMu   sync.Mutex
+	editAdmission   sync.RWMutex // edits exclude fresh starts until the replacement is occupied
+	planStateMu     sync.Mutex   // plan file edits, mode switches and implementation claims
 	mu              sync.Mutex
 	reg             *swarm.Registry
 	cancel          context.CancelFunc
@@ -288,331 +289,6 @@ func attachHostNotify(reg *swarm.Registry, acc *accumulator) {
 	reg.SetHostNotify(acc.onNotify)
 }
 
-// ---------- public turn API ----------
-
-// StartTurn begins a new turn on a conversation. It returns as soon as the
-// turn is recorded and running: the answer arrives through the event stream,
-// because a turn routinely outlives any HTTP request.
-func (e *Engine) StartTurn(threadID, text string) (*store.Turn, error) {
-	return e.StartTurnInput(threadID, UserInput{Text: text})
-}
-
-func (e *Engine) StartTurnInput(threadID string, in UserInput) (*store.Turn, error) {
-	done, err := e.beginAdmission()
-	if err != nil {
-		return nil, err
-	}
-	defer done()
-	return e.startTurnInput(threadID, in)
-}
-
-func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, error) {
-	if in.peerDelegation == nil && !in.ContinueGoal && !in.ContinueSchedule && !in.ImplementPlan && !in.queuedFollowup {
-		if prompt, ok := slash.Lookup(in.Text, "image"); ok {
-			return e.startImageCommand(threadID, in, prompt)
-		}
-	}
-	th, err := e.store.GetThread(threadID)
-	if err != nil {
-		return nil, err
-	}
-
-	var keep []store.ImageRef
-	if in.FromEventSeq > 0 {
-		if in.ContinueGoal {
-			return nil, fmt.Errorf("engine: a standing-objective continuation cannot replace a message")
-		}
-		if in.ContinueSchedule {
-			return nil, fmt.Errorf("engine: a scheduled check cannot replace a message")
-		}
-		keep, err = e.peekRewind(threadID, in.FromEventSeq)
-		if err != nil {
-			return nil, err
-		}
-		requested, readErr := e.historyReportRequestAt(threadID, in.FromEventSeq)
-		if readErr != nil {
-			return nil, readErr
-		}
-		in.HistoryReport = in.HistoryReport || requested
-	}
-
-	rt := e.runtimeFor(threadID)
-	// Decide from the original input: a command's argument is never another
-	// command, and a leading /plan owns any trailing /goal in its argument.
-	if in.peerDelegation == nil {
-		_, goalCommand := slash.Lookup(in.Text, "goal")
-		_, planCommand := slash.Lookup(in.Text, "plan")
-		if in.HistoryReport && (goalCommand || planCommand) {
-			return nil, fmt.Errorf("history report requests cannot execute goal or plan commands")
-		}
-		if !planCommand {
-			if turn, done, err := e.applySlashGoal(threadID, &in); err != nil {
-				return nil, err
-			} else if done {
-				return turn, nil
-			}
-		}
-		if planCommand || !goalCommand {
-			if turn, done, err := e.applySlashPlan(threadID, &in); err != nil {
-				return nil, err
-			} else if done {
-				return turn, nil
-			}
-		}
-		th, err = e.store.GetThread(threadID)
-		if err != nil {
-			return nil, err
-		}
-	}
-	if in.FromEventSeq == 0 {
-		if in.peerDelegation == nil && !in.HistoryReport && !in.ContinueGoal && !in.ImplementPlan && !in.ContinueSchedule && !in.ExtractGraph && rt.awaitingAnswer() {
-			if err := e.AnswerTurnText(threadID, in.Text); err != nil {
-				return nil, err
-			}
-			id := rt.currentTurnID()
-			if id == "" {
-				return nil, ErrIdle
-			}
-			return e.store.GetTurn(id)
-		}
-		rt.mu.Lock()
-		busy := rt.running
-		rt.mu.Unlock()
-		if busy {
-			return nil, ErrBusy
-		}
-	}
-	if in.ExtractGraph {
-		if th.PlanMode {
-			return nil, errGraphReplayReadOnly
-		}
-		if in.ExtractClear && in.extractOwner != "" && in.extractOwner != th.ID {
-			return nil, errGraphReplayOwnerChanged
-		}
-	}
-	graphJob := in.ExtractGraph && in.graphReplayMode != ""
-	caption := strings.TrimSpace(in.Text)
-	var text string
-	files := in.peerAttachments
-	if in.peerDelegation != nil {
-		text = withAttachedFiles(caption, files)
-	} else {
-		text, files, err = e.hydrateUserInput(threadID, in, "engine: an empty message has nothing to answer")
-		if err != nil {
-			return nil, err
-		}
-	}
-	if text == "" && len(in.Images) == 0 && len(keep) == 0 {
-		return nil, fmt.Errorf("engine: an empty message has nothing to answer")
-	}
-	if in.FromEventSeq > 0 {
-		if err := e.applyRewind(threadID, in.FromEventSeq); err != nil {
-			return nil, err
-		}
-	}
-	if !in.ContinueGoal && !in.ImplementPlan && !in.ContinueSchedule && !in.ExtractGraph && hasOpenGoal(th) {
-		resetGoalBudget(e, th)
-	}
-	if err := e.rememberShownModel(th, in.ComposerModel); err != nil {
-		return nil, err
-	}
-
-	providerID, model, effort := th.ProviderID, th.Model, th.ReasoningEffort
-	if row := in.standaloneSchedule; row != nil {
-		if th.PlanMode {
-			return nil, ErrBusy
-		}
-		if th.ProjectID != row.ProjectID {
-			return nil, fmt.Errorf("engine: the scheduled result conversation changed project")
-		}
-		providerID = row.ProviderID
-		if providerID == "" {
-			providerID = e.scheduleDefaultProvider()
-		}
-		model, effort = row.Model, row.ReasoningEffort
-	}
-	prov := config.Provider{}
-	if in.graphReplayMode != graphReplayLocal {
-		prov, err = e.pool.StoredConversationModel(providerID, model)
-		if err != nil {
-			return nil, err
-		}
-	} else {
-		effort = ""
-	}
-	var history []adk.Message
-	var pc *projectContext
-	var toolset *tools.Set
-	var webExecution string
-	if !graphJob {
-		history, err = e.replayHistory(threadID)
-		if err != nil {
-			return nil, err
-		}
-		pc, err = e.projectContextFor(th)
-		if err != nil {
-			return nil, err
-		}
-		webExecution = e.turnWebExecution(th, nil)
-		toolset, err = e.conversationToolsForExecution(context.Background(), th, webExecution)
-		if err != nil {
-			return nil, err
-		}
-		if th.PlanMode {
-			toolset = tools.ExploreOnly(toolset)
-		}
-	}
-	modelImages := in.Images
-	if len(modelImages) == 0 && len(keep) > 0 {
-		modelImages = e.loadImageInputs(threadID, keep)
-	}
-	refs := in.storedImages
-	if len(refs) == 0 {
-		refs, err = e.saveInputImages(threadID, in.Images)
-		if err != nil {
-			return nil, err
-		}
-	}
-	if len(refs) == 0 {
-		refs = keep
-	}
-
-	turn := &store.Turn{
-		ProjectID:        th.ProjectID,
-		ThreadID:         threadID,
-		UserText:         text,
-		ProviderID:       prov.ID,
-		Model:            prov.Model,
-		ReasoningEffort:  effort,
-		WebExecution:     webExecution,
-		GoalContinue:     in.ContinueGoal,
-		ScheduleContinue: in.ContinueSchedule,
-		ScheduleRunID:    in.ScheduleRunID,
-		GraphReplay:      in.ExtractGraph,
-		GraphClear:       in.ExtractClear,
-		GraphReplayMode:  in.graphReplayMode,
-	}
-	e.freezeGraph(turn, th.PlanMode)
-	msg := store.Message{Role: string(schema.User), Content: text, Images: refs, Source: inputMessageSource(in)}
-	if in.peerDelegation != nil {
-		err = e.store.CreatePeerTurn(*in.peerDelegation, turn, msg, files)
-	} else if turn.ScheduleContinue {
-		err = e.createScheduledTurn(turn, in.scheduleRunNow)
-	} else {
-		err = e.store.CreateTurn(turn)
-	}
-	if err != nil {
-		return nil, err
-	}
-	e.recordAccountProfile(threadID, turn)
-	if in.ContinueSchedule && in.ScheduleRunID != "" {
-		if err := e.bindScheduledTurn(turn); err != nil {
-			_ = e.store.FinishTurn(turn.ID, store.TurnError, "", err.Error())
-			if !errors.Is(err, store.ErrScheduleRunConflict) {
-				e.finishScheduledRun(turn, store.TurnError, "", err.Error())
-			}
-			return nil, err
-		}
-	}
-	if in.peerDelegation == nil {
-		if err := e.bindAttachmentTurns(files, turn.ID); err != nil {
-			_ = e.store.FinishTurn(turn.ID, store.TurnError, "", err.Error())
-			e.finishScheduledRun(turn, store.TurnError, "", err.Error())
-			return nil, err
-		}
-		if !graphJob {
-			if err := e.store.AppendMessages(threadID, turn.ID, []store.Message{msg}); err != nil {
-				return nil, err
-			}
-		}
-	} else if err := e.store.IndexThread(threadID); err != nil {
-		e.logPersistFailure("could not index peer task input", err, "thread", threadID)
-	}
-	if in.HistoryReport {
-		if err := e.recordHistoryReportRequest(turn); err != nil {
-			_ = e.store.FinishTurn(turn.ID, store.TurnError, "", err.Error())
-			e.finishScheduledRun(turn, store.TurnError, "", err.Error())
-			return nil, err
-		}
-	}
-
-	var builder swarm.ModelBuilder
-	if !graphJob {
-		builder, err = e.pool.ModelBuilder(context.Background(), prov.ID, prov.Model, effort, e.callRecorder(threadID, turn.ID))
-		if err != nil {
-			_ = e.store.FinishTurn(turn.ID, store.TurnError, "", err.Error())
-			e.finishScheduledRun(turn, store.TurnError, "", err.Error())
-			return nil, err
-		}
-	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	idle := make(chan struct{})
-	var workerPlan *leftoverWorkerPlan
-	reg, reused, err := rt.claimRegistry(ctx, turn, cancel, idle, func() (*swarm.Registry, error) {
-		if graphJob {
-			return swarm.NewRegistry(), nil
-		}
-		var prepareErr error
-		workerPlan, prepareErr = rt.prepareLeftoverWorkers(ctx, turn)
-		if prepareErr != nil {
-			return nil, prepareErr
-		}
-		return e.newTurnRegistry(builder, toolset, pc, turn), nil
-	}, func(reg *swarm.Registry) {
-		if graphJob {
-			return
-		}
-		e.bindSwarmLimits(reg)
-		// Build an unshared surface, then publish it atomically. Existing
-		// workers retain their own immutable configuration and host tag.
-		candidate := e.newTurnRegistry(builder, toolset, pc, turn)
-		reg.ConfigureWorkers(candidate.WorkerConfiguration())
-	})
-	if err != nil {
-		cancel()
-		status := store.TurnError
-		if errors.Is(err, ErrBusy) {
-			status = store.TurnCancelled
-		}
-		_ = e.store.FinishTurn(turn.ID, status, "", err.Error())
-		e.finishScheduledRun(turn, status, "", err.Error())
-		return nil, err
-	}
-	if in.ImplementPlan {
-		rt.mu.Lock()
-		rt.planImplement = true
-		rt.mu.Unlock()
-	}
-
-	if in.standaloneSchedule == nil {
-		_ = e.store.TouchThread(threadID)
-	}
-	if !in.ContinueGoal && !in.ImplementPlan && !in.ContinueSchedule && !in.ExtractGraph {
-		seed := titleFromInput(caption, modelImages, files)
-		if e.autoTitle(th, seed) {
-			e.scheduleTitle(th.ID, turn, seed, "")
-		}
-	}
-
-	if graphJob {
-		go rt.run(ctx, cancel, idle, turn, reg, nil, nil, nil, 0, nil, false)
-		return turn, nil
-	}
-	messages := history
-	messages = rt.applyLeftoverWorkers(workerPlan, reused, reused || in.ContinueGoal || in.ContinueSchedule, liveWorkers(reg.Progress()), messages)
-	if in.retryWorkers || (!in.ContinueGoal && !in.ContinueSchedule && !in.ImplementPlan) {
-		reg.ResetWorkerTimeouts()
-		rt.resetRestoredWorkerTimeouts()
-	}
-	messages = append(messages, withMessageSource(BuildUserMessage(text, modelImages), inputMessageSource(in)))
-	// After the request, so a schedule prompt that still says the workers
-	// are writing does not outrank the roster of ids the process stopped.
-	messages = e.appendInterruptedWorkerCue(threadID, messages)
-	go rt.run(ctx, cancel, idle, turn, reg, toolset, pc, messages, len(messages), refs, false)
-	return turn, nil
-}
-
 // Steer delivers guidance to a running turn. The swarm applies it at the
 // manager's next turn boundary rather than interrupting a tool mid-call.
 // When nothing is running it is not an error to ask — the caller gets ErrIdle
@@ -770,7 +446,7 @@ func (rt *runtime) run(ctx context.Context, cancel context.CancelFunc, idle chan
 		e.record(store.Event{ThreadID: rt.threadID, TurnID: turn.ID,
 			Kind: KindFailureContinued, AgentID: swarm.DefaultManagerID, Text: failureContinuedNotice})
 	} else if resumed {
-		if !e.turnHasKind(turn.ID, KindUser, snapshots...) && !e.turnHasKind(turn.ID, KindGoalContinued, snapshots...) &&
+		if !rt.recordingPlanImplement() && !e.turnHasKind(turn.ID, KindUser, snapshots...) && !e.turnHasKind(turn.ID, KindGoalContinued, snapshots...) &&
 			!e.turnHasKind(turn.ID, KindScheduleFired, snapshots...) {
 			if turn.GoalContinue {
 				e.record(store.Event{ThreadID: rt.threadID, TurnID: turn.ID,
@@ -800,10 +476,7 @@ func (rt *runtime) run(ctx context.Context, cancel context.CancelFunc, idle chan
 	} else if turn.ScheduleContinue {
 		e.record(store.Event{ThreadID: rt.threadID, TurnID: turn.ID,
 			Kind: KindScheduleFired, AgentID: swarm.DefaultManagerID, Text: scheduleFiredNotice})
-	} else if rt.recordingPlanImplement() {
-		e.record(store.Event{ThreadID: rt.threadID, TurnID: turn.ID,
-			Kind: KindPlanImplemented, AgentID: swarm.DefaultManagerID, Text: planImplementedNotice})
-	} else {
+	} else if !rt.recordingPlanImplement() && !turn.UserEventStored {
 		e.record(store.Event{ThreadID: rt.threadID, TurnID: turn.ID,
 			Kind: KindUser, AgentID: swarm.DefaultManagerID, Text: turn.UserText, Images: images})
 	}
@@ -958,7 +631,7 @@ func (rt *runtime) run(ctx context.Context, cancel context.CancelFunc, idle chan
 	// separate request to run a queued message next. Automatic goal retries
 	// and unread late steers retain their existing eligibility above.
 	if !started && (pursue || status == store.TurnError) {
-		started = rt.flushFollowup(status)
+		started = rt.flushFollowup(status, turn.ID)
 	}
 	if !started && pursue {
 		rt.continueGoal(store.TurnDone)

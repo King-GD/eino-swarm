@@ -8,6 +8,23 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Editing and resending commits the history cut and the replacement input
+  together. A refused write keeps the previous conversation, and desktop and
+  Web reopen the editor with the unsent text.
+- Paired phones resume watch from the last stored event and keep newer live
+  updates when the initial snapshot arrives late. Desktop, Web and phone
+  rewind remove deleted turns from live and paged history.
+- Queued messages survive a refused turn start and stay queued when a new
+  turn is already awaiting an answer. A delayed automatic drain leaves a
+  stopped successor's queue available.
+- A history report rejected during turn admission leaves no visible turn or
+  report marker in the conversation.
+- Human questions accept one answer for the current turn and call. Parallel
+  `ask_user` calls cannot replace an active question, and delayed acknowledgements
+  keep later questions available.
+- A planning mode change prevents an in-flight turn from starting with an
+  older tool set. Implementation uses the saved plan it accepted and retains
+  its identity after restart. A failed admission leaves newer planning edits intact.
 - After an invalid scheduling classification, the retry can cite numbered
   source passages from the same answer. The engine retrieves the original
   text before checking the persisted plan. (`C-009`)

@@ -83,15 +83,12 @@ func (e *Engine) ContinueTurn(threadID string, proceed bool) error {
 	if rt == nil {
 		return ErrIdle
 	}
-	if !rt.status().Running {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	if !rt.running || rt.continueCh == nil || rt.acceptedContinue != nil || rt.userStopped || rt.abandoned {
 		return ErrIdle
 	}
-	rt.mu.Lock()
 	if pause := rt.collectionPause; pause != nil {
-		if rt.continueCh == nil || rt.acceptedContinue != nil || rt.userStopped || rt.abandoned {
-			rt.mu.Unlock()
-			return ErrIdle
-		}
 		turn := &store.Turn{ThreadID: rt.threadID, ID: rt.turnID}
 		var decisionErr error
 		if proceed {
@@ -102,19 +99,11 @@ func (e *Engine) ContinueTurn(threadID string, proceed bool) error {
 		if decisionErr != nil {
 			pause.failure, pause.AutomaticResume = decisionErr, false
 			rt.signalContinueLocked(false)
-			rt.mu.Unlock()
 			return decisionErr
 		}
 		pause.Decision = &proceed
-		accepted := rt.signalContinueLocked(proceed)
-		rt.mu.Unlock()
-		if !accepted {
-			return ErrIdle
-		}
-		return nil
 	}
-	rt.mu.Unlock()
-	if !rt.signalContinue(proceed) {
+	if !rt.signalContinueLocked(proceed) {
 		return ErrIdle
 	}
 	return nil
@@ -128,7 +117,9 @@ func (rt *runtime) signalContinue(proceed bool) bool {
 
 func (rt *runtime) signalContinueLocked(proceed bool) bool {
 	ch := rt.continueCh
-	if ch == nil {
+	// The waiter can consume the channel while its continuation receipt is
+	// still being recorded. Only the first decision owns that pause.
+	if ch == nil || rt.acceptedContinue != nil || rt.userStopped || rt.abandoned {
 		return false
 	}
 	select {

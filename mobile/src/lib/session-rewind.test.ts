@@ -80,4 +80,39 @@ describe("phone rewind", () => {
     view = prependOlder(view, [ev(1, "user_message", "kept"), ev(6, "rewound", "3")], false)
     expect(texts(view)).toEqual(["kept", "replacement"])
   })
+
+  it.each([false, true])("keeps pre-input work of retained turns only (marker from ready: %s)", (viaReady) => {
+    const removed = ev(2, "reasoning", "Discarded preparation", { turn_id: "removed" })
+    const kept = ev(3, "reasoning", "Retained worker update", { turn_id: "keep" })
+    const original = ev(4, "user_message", "Replaced input", { turn_id: "removed" })
+    const marker = ev(6, "rewound", "4", { rewind_turns: ["removed"] })
+    const replacement = ev(7, "user_message", "Replacement", { turn_id: "replacement" })
+    const before = opened([removed, kept, original], true)
+    let view: PhoneView = { ...before, detail: { ...before.detail!, turns: [
+      { id: "keep", status: "done" }, { id: "removed", status: "done" },
+    ] }, historyWork: [
+      { from: 3, through: 3, agent_ids: ["manager"] },
+      { from: 4, through: 5, agent_ids: ["manager"] },
+    ] }
+    view = viaReady ? applyPush(view, ready([marker, replacement])) : applyPush(applyPush(view, push(marker)), push(replacement))
+    expect(texts(view)).toEqual(["Retained worker update", "Replacement"])
+    expect(view.detail?.turns?.map(({ id }) => id)).toEqual(["keep"])
+    expect(view.historyWork.map(({ from }) => from)).toEqual([3])
+    expect(applyPush(view, push(removed))).toBe(view)
+    view = prependOlder(view, [removed, ev(1, "user_message", "Earlier", { turn_id: "keep" })], false)
+    expect(texts(view)).toEqual(["Earlier", "Retained worker update", "Replacement"])
+  })
+
+  it.each([false, true])("drops sparse old previews while keeping an already loaded replacement (marker from ready: %s)", (viaReady) => {
+    const item = (id: string, seq: number) => ({ id, seq, status: "done" })
+    const detail = { id: "t1", title: "one", turns: [item("kept", 1), item("removed-later", 3), item("replacement", 4)] }
+    const replacement = ev(7, "user_message", "Replacement", { turn_id: "replacement" })
+    const before = applyPush(openView(detail), ready([replacement]))
+    const marker = ev(6, "rewound", "4", {
+      rewind_from_turn: "removed-first", rewind_from_turn_seq: 2, rewind_through_turn_seq: 3,
+    })
+    const after = viaReady ? applyPush(before, ready([marker, replacement])) : applyPush(before, push(marker))
+    expect(texts(after)).toEqual(["Replacement"])
+    expect(after.detail?.turns?.map(({ id }) => id)).toEqual(["kept", "replacement"])
+  })
 })

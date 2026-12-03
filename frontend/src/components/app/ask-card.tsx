@@ -9,7 +9,7 @@ import { useT } from "@/lib/use-t"
 import { useApp } from "@/store/app"
 
 /** One ask_user call, styled as a Codex-style question dialog in the transcript. */
-export function AskCardView({ card }: { card: AskCard }) {
+export function AskCardView({ card, turnId }: { card: AskCard; turnId?: string }) {
   const t = useT()
   const answerAsk = useApp((s) => s.answerAsk)
   const [picks, setPicks] = useState<Record<string, string>>({})
@@ -24,7 +24,7 @@ export function AskCardView({ card }: { card: AskCard }) {
       for (const [id, text] of Object.entries(answers)) {
         body[id] = { answers: [text] }
       }
-      await answerAsk(card.callId, body)
+      await answerAsk(card.callId, body, turnId)
     } finally {
       setBusy(false)
     }

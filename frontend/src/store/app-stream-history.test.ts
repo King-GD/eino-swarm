@@ -307,6 +307,23 @@ describe("stored rewind markers", () => {
     emit(manager(10, "user_message", "replacement", "tn_3"))
     expect(managerSeqs()).toEqual([1, 10])
   })
+
+  it("drops pre-input work owned by the replaced turn and keeps adjacent retained work", () => {
+    const removed = event(2, "reasoning", "Discarded turn diagnostic", { turn_id: "removed" })
+    const kept = event(3, "reasoning", "Retained worker update", { turn_id: "kept" })
+    const original = manager(4, "user_message", "Replaced input", "removed")
+    const marker = { ...manager(6, "rewound", "4", ""), rewind_turns: ["removed"] }
+    state.transcript = applyTail("th_1", [removed, kept, original])
+    state.turns = [{ id: "removed" }, { id: "kept" }] as typeof state.turns
+    emit(marker)
+    expect(state.turns?.map((turn) => turn.id)).toEqual(["kept"])
+    expect(workerThoughts().map((b) => b.text)).toEqual(["Retained worker update"])
+    state.transcript = applyAgentLog("th_1", [removed], state.transcript)!
+    emit(removed)
+    expect(workerThoughts().map((b) => b.text)).toEqual(["Retained worker update"])
+    emit(manager(7, "user_message", "Replacement input", "new"))
+    expect(managerSeqs()).toEqual([7])
+  })
 })
 
 describe("live output during a history request", () => {

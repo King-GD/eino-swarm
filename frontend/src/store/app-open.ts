@@ -11,7 +11,7 @@ import type { SwarmEvent, Thread, ThreadStatus } from "@/lib/types"
 import { queueEvent } from "./app-stream"
 import { bumpFollowups, isFollowupGeneration } from "./followup-sync"
 import { useProjects } from "./projects"
-import { applyTail, historyNewestSeq, loadUntilVisibleHistory } from "./thread-history"
+import { applyTail, historyNewestSeq, loadUntilVisibleHistory, reconcileTurnRail } from "./thread-history"
 import type { AppState } from "./app"
 import { useSettingsSheet } from "./settings-sheet"
 import { beginTurnsRead, isCurrentTurnsRead } from "./turns-sync"
@@ -90,7 +90,7 @@ export async function loadOpenedThread(
   }).catch(failed)
   const turnsToken = beginTurnsRead()
   const turns = api.turns(id).then((rows) => {
-    if (current() && isCurrentTurnsRead(turnsToken) && get().transcript.rewindCut === baseline.transcript.rewindCut && get().turns === baseline.turns) set({ turns: rows })
+    if (current() && isCurrentTurnsRead(turnsToken) && get().transcript.rewindCut === baseline.transcript.rewindCut && get().turns === baseline.turns) set({ turns: reconcileTurnRail(rows) })
   }).catch(failed)
   const followups = api.followups(id).then((rows) => {
     if (current() && isFollowupGeneration(followupToken) && get().followups === baseline.followups) set({ followups: rows })
@@ -110,7 +110,7 @@ export async function loadOpenedThread(
       const transcript = applyTail(id, log.events ?? [], log.roster ?? [], log)
       if (get().status.running) transcript.running = true
       since = historyNewestSeq()
-      set({ connected: true, transcript, loaded: true, historyHasMore: Boolean(log.has_more) })
+      set((s) => ({ connected: true, transcript, loaded: true, historyHasMore: Boolean(log.has_more), turns: reconcileTurnRail(s.turns) }))
     }
     void useProjects.getState().restoreReview(id, log?.events ?? [])
     void get().refreshSchedules()

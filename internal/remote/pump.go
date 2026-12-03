@@ -446,6 +446,9 @@ func (p *LinkPump) pushEvent(threadID string, ev store.Event) bool {
 	if !shouldPush(ev.Kind) {
 		return ev.Seq > 0
 	}
+	if p.eng.RewoundLiveEvent(ev) {
+		return false
+	}
 	var st *WatchStatus
 	if carriesWatchStatus(ev.Kind) {
 		st = watchStatus(p.eng, threadID, p.cfg)

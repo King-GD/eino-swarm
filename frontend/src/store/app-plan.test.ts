@@ -20,6 +20,7 @@ const fake = vi.hoisted(() => ({
   startFailure: undefined as Error | undefined,
   patchFailure: undefined as Error | undefined,
   acknowledgement: undefined as Promise<Turn> | undefined,
+  answerGate: undefined as Promise<void> | undefined,
   threadGate: undefined as Promise<void> | undefined,
   probedThreads: [] as string[],
   threadStatuses: [] as Array<{ running: boolean; awaiting_answer?: boolean }>,
@@ -94,6 +95,7 @@ vi.mock("@/lib/api", () => {
       },
       answerTurn: async (id: string, body: Record<string, unknown>) => {
         fake.answers.push({ id, ...body })
+        await fake.answerGate
         return { answered: true }
       },
       implementPlan: async (id: string) => {
@@ -146,6 +148,7 @@ beforeEach(() => {
   fake.startFailure = undefined
   fake.patchFailure = undefined
   fake.acknowledgement = undefined
+  fake.answerGate = undefined
   fake.threadGate = undefined
   fake.probedThreads.length = 0
   fake.threadStatuses.length = 0
@@ -361,6 +364,28 @@ describe("plan and ask store", () => {
       },
     ])
   })
+
+  it.each(["another conversation", "the next question", "a stopped turn"])(
+    "leaves %s in place when an earlier answer response arrives",
+    async (next) => {
+      await useApp.getState().boot()
+      await useApp.getState().openThread("th_old")
+      useApp.setState({ status: { running: true, awaiting_answer: true, turn_id: "answered" } })
+      let respond!: () => void
+      fake.answerGate = new Promise<void>((resolve) => { respond = resolve })
+      const pending = useApp.getState().answerAsk("original", { decision: { answers: ["first"] } })
+      const activeId = next === "another conversation" ? "th_next" : "th_old"
+      const status = next === "a stopped turn"
+        ? { running: false, turn_id: "answered" }
+        : { running: true, awaiting_answer: true, turn_id: "subsequent" }
+      useApp.setState({ activeId, status })
+      const threads = useApp.getState().threads
+      respond()
+      await pending
+      expect(useApp.getState().status).toEqual(status)
+      expect(useApp.getState().threads).toBe(threads)
+    },
+  )
 
   it("treats composer text as Other while a question is waiting", async () => {
     await useApp.getState().boot()

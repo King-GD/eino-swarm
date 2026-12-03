@@ -391,6 +391,8 @@ func (s *Server) fail(c *gin.Context, err error) {
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "no_steer"})
 	case errors.Is(err, engine.ErrAskMismatch):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "ask_mismatch"})
+	case errors.Is(err, store.ErrPlanChanged):
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "plan_changed"})
 	case errors.Is(err, engine.ErrNothingToCompact):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "nothing_to_compact"})
 	case errors.Is(err, engine.ErrInvalidWorkdir):

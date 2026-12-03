@@ -102,6 +102,7 @@ export interface AppState extends ScheduleSlice {
   models: ModelInfo[]
   threads: Thread[]
   activeId?: string
+  rejectedEdit?: { threadId: string; seq: number; text: string }
   creatingThread: boolean
   transcript: TranscriptState
   status: ThreadStatus
@@ -175,6 +176,7 @@ export interface AppState extends ScheduleSlice {
   answerAsk: (
     callId: string,
     answers: Record<string, { answers: string[] }>,
+    expectedTurnId?: string,
   ) => Promise<void>
   editGoal: (text: string) => Promise<boolean>
   resumeGoal: () => Promise<void>
@@ -554,6 +556,7 @@ export const useApp = create<AppState>((set, get, store) => ({
           cut?.images,
         ),
         followups: [],
+        rejectedEdit: undefined,
         status: withRunningClock(s.status),
         threads: s.activeId ? setThreadRunning(s.threads, s.activeId, true) : s.threads,
         error: undefined,
@@ -571,7 +574,10 @@ export const useApp = create<AppState>((set, get, store) => ({
         const recovery = get().openThread(id)
         const recoveryGeneration = openGeneration
         await recovery
-        if (get().activeId === id && openGeneration === recoveryGeneration) set({ error: message(e) })
+        if (get().activeId === id && openGeneration === recoveryGeneration) {
+          set({ error: message(e), rejectedEdit: { threadId: id, seq: from, text } })
+          if (cut?.turnId) await get().loadUntilTurn(cut.turnId)
+        }
         return false
       }
     }
@@ -595,7 +601,12 @@ export const useApp = create<AppState>((set, get, store) => ({
           set({ error: "Attachments cannot be sent as an answer to a pending question. Answer the question with text first; the draft was kept." })
           return false
         }
-        await api.answerTurn(id, { text })
+        const turn = status.turn_id
+        const call = id === get().activeId
+          ? get().transcript.agents.manager?.blocks.filter((block) =>
+            block.turnId === turn && block.question?.pending).at(-1)?.question?.callId
+          : undefined
+        await api.answerTurn(id, { text, ...(turn ? { expected_turn_id: turn } : {}), ...(call ? { call_id: call } : {}) })
         set({ error: undefined })
         return true
       }

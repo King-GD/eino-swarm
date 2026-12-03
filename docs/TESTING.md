@@ -5331,6 +5331,12 @@ otherwise require a model endpoint or API key.
   full suite's 25-minute Go package timeout for that workflow. A timed-out run
   remains incomplete. Base a retry on the failing test, timing evidence or
   a confirmed environment change, and report which checks passed.
+- On macOS ARM64, an old Go 1.26 patch release can crash or stall its race
+  child before the requested shell starts. Preserve the first tool receipt,
+  the child identity and its crash or sample stack. For the confirmed Go
+  fork regression, keep `-race` and select a patched Go 1.26 toolchain for the
+  retry, for example `GOTOOLCHAIN=go1.26.10 make test`.
+  [Go 1.26 backport](https://github.com/golang/go/issues/79806)
 
 ## Layers
 
@@ -5986,11 +5992,13 @@ it already issued, since a seq is the reader's dedupe key and resume cursor
 
 | case | source | breaks |
 |---|---|---|
-| `stream-current` | every switch off | nothing (2190 distinct states) |
+| `stream-current` | every switch off | no safety violation |
 | `stream-v0.1.45-lost-marker` | shipped through v0.1.45: the rewind marker was broadcast with seq 0 after the record lock and never stored | `ConvergedView` |
 | `stream-v0.1.45-seq-reuse` | the same shipped code across a restart | `SeqIdentity` |
 | `stream-marker-unstored`, `stream-marker-unstored-reuse` | an unstored marker alone | `ConvergedView`, `SeqIdentity` |
 | `stream-marker-after-unlock` | a stored marker broadcast after the lock | `ConvergedView` |
+| `stream-marker-write-failure` | the cut commits before storage rejects its marker | `ConvergedView` |
+| `stream-skipped-insert` | a zero-row insert publishes a sequence the database cannot replay | `ConvergedView` |
 | `stream-broadcast-after-unlock` | `Engine.record` broadcasting after `recordMu` | `ConvergedView` |
 | `stream-drop-when-slow` | a full subscriber dropping a stored row without the lag flag | `ConvergedView` |
 
@@ -6001,15 +6009,35 @@ real engine (`internal/engine/rewind_marker_test.go`, red on the v0.1.45 code):
 reader kept the removed rows; a reopened store numbered the next row 3 while a
 reader's cursor was 4, so its `since` skipped the replacement turn; and the
 marker reached a subscriber after rows recorded later. The fix stores the
-marker under `recordMu` in the same critical section as the truncation.
-Two witnesses (`stream-reach-*`) show that catch-up across a stored rewind
-and a record after restart are reachable.
+marker in the same transaction as the truncation. `recordMu` keeps
+publication ordered. The `stream-reach-*` witnesses cover catch-up across a
+stored rewind, recording after restart and reconnecting after marker refusal.
 
 What this does not show: one reader, one rewind, one restart and one
 disconnect; the reader's own cut bookkeeping is a set, not the desktop's
 `cutFrom` / `cutThrough` range. That range is covered by the history replay
 property below, which found the one fault the model could not: a replayed
 copy of an older stored marker cut again after a newer rewind moved the range.
+
+## Conversation admission and replay models
+
+`make model-check` includes these bounded protocols. The case table exercises
+the design, an expected counterexample for each removed guard and successful
+paths reached through storage refusal, restart or crossing delivery orders.
+
+| Model | Failure cases covered | Runtime regression boundary |
+|---|---|---|
+| `RewriteAdmission` | Configuration or input-write refusal leaves a destructive edit without its replacement. A command submitted as an edit changes task settings. | Engine start and SQLite rollback, cold recovery replay, browser edit and retry with a refused marker insert. |
+| `RewindProjection` | A cut misses rows owned by a removed turn before the user message, restores them from a late page, or removes unrelated interleaved history. A buffered transient frame or sparse turn rail restores a deleted turn. | SQLite marker ownership and turn range, PC and phone reducers, real SSE and sealed Pairlink watch during actual model output. |
+| `RewindParkedOwnership` | A failed cut drops a parked registry, a committed cut keeps a removed owner, or a project move crosses replacement admission. | Engine edit admission, retained worker registry and project ownership. |
+| `PhoneWatchReplay` | A ready snapshot overwrites newer status. Reconnecting from the tail or merging a truncated page preserves deleted rows. Moving transient fragments behind a rewind revives the removed turn. | Phone watch controller and projection, Relay resume after a rewind outside the live edge, mobile browser flow. |
+| `FollowupDelivery`, `QueuedTurnAdmission` | An explicit queue request answers a successor question. A split dequeue loses the request or creates an empty recoverable turn. A delayed drain consumes the queue after a successor stops. Report admission can leave a visible rejected draft or separate the request marker from its input. | Registry model requests, Queue/Steer delivery, successor admission, concurrent report sends and refused SQLite writes. |
+| `AskAnswerAdmission`, `AskBatchAdmission` | Duplicate answers overwrite a pending receipt, a reused call ID accepts a stale turn's answer, or a delayed acknowledgement clears a newer question. A parallel sibling takes the waiter slot. | HTTP and sealed Pairlink answer requests, parallel Registry tools, actual handoff and PC/phone question views. |
+| `ContinuePauseAdmission` | A second decision after waiter pickup changes the decision held by the checkpoint. | HTTP Continue with the original continuation write delayed. |
+| `PlanModeAdmission` | A stale tool surface starts after a plan mode change. Implementation clears planning eagerly, rolls an obsolete draft back over a newer one, or loses its acceptance marker on restart. | Concurrent HTTP changes and planned implementation with task panels observed at the real worker model boundary, refused marker writes, and engine restoration immediately after admission. |
+
+The TLA+ state spaces abstract attachment bytes, SQL execution and UI rendering.
+The Go race tests and browser flows exercise those boundaries separately.
 
 ## Scheduling authorization protocol model (opt-in, `F-150` / `C-009` / `C-012`)
 

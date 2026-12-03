@@ -2,7 +2,7 @@ import { t } from "@/lib/i18n"
 import type { RemoteLink } from "@/lib/link"
 import { linkError, remoteError } from "@/lib/client"
 import { OpLog, OpOpen, OpReady, OpWatch } from "@/lib/rpc"
-import { applyOpenDetail, applyPendingOpenDetail, applyPush, emptyView, prependOlder, type PhoneView } from "@/lib/session"
+import { applyOpenDetail, applyPendingOpenDetail, applyPush, emptyView, prependOlder, releaseWatchQueue, type PhoneView } from "@/lib/session"
 import { clearLastThreadId, loadLastThreadId, saveLastThreadId } from "@/lib/store"
 import { hasPhoneHistoryContent } from "@/lib/phone-history"
 import { quietScheduleTurns } from "@/lib/schedule"
@@ -25,24 +25,48 @@ export async function openPhoneThread(opts: {
   clearOlder: () => void
 }): Promise<boolean> {
   const { target, id, view, setView, commitView, setError, bumpLoad, clearOlder } = opts
-  const staying = view().threadId === id && Boolean(view().detail)
+  const initial = view()
+  const staying = initial.threadId === id && Boolean(initial.detail)
+  // A superseded opening can already be buffering pushes. Its durable
+  // cursor still belongs to the conversation until a replacement succeeds.
+  const since = staying ? initial.lastSeq : 0
   const request = {}
   openings.set(target, request)
   const still = () => openings.get(target) === request && view().threadId === id
+  const restoreAfterFailure = () => {
+    if (!staying) setView(emptyView())
+    else if ((initial.caughtUp || since > 0) && !view().caughtUp) commitView(releaseWatchQueue(view()))
+  }
+  if (staying && initial.caughtUp) commitView({ ...initial, caughtUp: false, queued: [] })
   try {
-    const w = await target.rpc({ op: OpWatch, thread_id: id, include_detail: true, compact_history: true })
+    const watch = { op: OpWatch, thread_id: id, include_detail: true, compact_history: true }
+    let w = await target.rpc(since > 0 ? { ...watch, since } : watch)
+    if (!still()) return false
+    // A resume reply has no earlier pages. More means packing clipped its
+    // prefix, which can contain a rewind. Replace with an authoritative tail
+    // and let Earlier recover the retained history through its normal cursor.
+    const replaceHistory = w.ok && since > 0 && (w.more || (w.seq ?? 0) < since)
+    if (replaceHistory) {
+      commitView({ ...view(), queued: [] })
+      w = await target.rpc(watch)
+    }
     if (!still()) return false
     if (!w.ok) {
       setError(w.error || w.code ? remoteError(w.error || w.code || "") : t("err.watch"))
-      if (!staying) setView(emptyView())
+      restoreAfterFailure()
       return false
+    }
+    const watchBase = () => {
+      const current = view()
+      return replaceHistory ? { ...emptyView(), threadId: id, detail: current.detail,
+        queued: current.queued.filter(({ event }) => event.seq <= 0 || event.seq > (w.seq ?? 0)) } : current
     }
     // Older hosts ignore include_detail. Reuse their established watch and
     // apply its snapshot before awaiting the header so later live updates
     // cannot be overwritten by an older ready or lose seq=0 stream fragments.
     let baseline: PhoneView | null = null
     if (!w.detail) {
-      commitView(applyPush(view(), { ...w, op: w.op || OpReady }))
+      commitView(applyPush(watchBase(), { ...w, op: w.op || OpReady }))
       baseline = view()
     }
     const r = w.detail ? w : await target.rpc({ op: OpOpen, thread_id: id })
@@ -50,13 +74,13 @@ export async function openPhoneThread(opts: {
     if (!r.detail || r.detail.id !== id) {
       setError(r.error ? remoteError(r.error) : t("err.open"))
       if (id === loadLastThreadId()) clearLastThreadId()
-      if (!staying) setView(emptyView())
+      restoreAfterFailure()
       return false
     }
     saveLastThreadId(id)
     bumpLoad()
     clearOlder()
-    const current = view()
+    const current = baseline ? view() : watchBase()
     const next = baseline ? applyPendingOpenDetail(current, r.detail, baseline) : applyOpenDetail(current, r.detail)
     commitView(w.detail ? applyPush(next, { ...w, op: w.op || OpReady }) : next)
     opts.onWatchReady?.(w.watch_id)
@@ -90,7 +114,7 @@ export async function openPhoneThread(opts: {
   } catch (e) {
     if (!still()) return false
     setError(linkError(e))
-    if (!staying) setView(emptyView())
+    restoreAfterFailure()
     return false
   }
 }

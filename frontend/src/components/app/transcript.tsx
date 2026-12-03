@@ -131,14 +131,21 @@ export function Transcript({
     [state.turns],
   )
   const liveAt = liveTurn ? groups.map((group) => group.turnId).lastIndexOf(liveTurn) : -1
-  const beginEdit = useCallback((seq: number) => setEditingSeq(seq), [])
-  const cancelEdit = useCallback(() => setEditingSeq(null), [])
+  const threadId = useApp((s) => s.activeId)
+  const rejectedEdit = useApp((s) => s.rejectedEdit?.threadId === s.activeId ? s.rejectedEdit : undefined)
+  const cancelEdit = useCallback(() => {
+    setEditingSeq(null)
+    if (threadId && useApp.getState().rejectedEdit?.threadId === threadId) useApp.setState({ rejectedEdit: undefined })
+  }, [threadId])
+  const beginEdit = useCallback((seq: number) => {
+    cancelEdit()
+    setEditingSeq(seq)
+  }, [cancelEdit])
   const revealIds = useMemo(
     () => new Set(revealBlockIds(blocks, findQuery)),
     [blocks, findQuery],
   )
   const scrolledFind = useRef("")
-  const threadId = useApp((s) => s.activeId)
   const blockCount = manager?.blocks.length ?? 0
   const lastText = manager?.blocks.at(-1)?.text.length ?? 0
   const lastUserId = useMemo(() => {
@@ -281,7 +288,8 @@ export function Transcript({
                     onResendUser={onResendUser}
                     onRetry={b.kind === "error" && canRetryInput(b.turnId) ? () => void retryInput(b.turnId) : undefined}
                     retrying={retryingTurn === b.turnId}
-                    editing={editingSeq === b.seq && !rewindHidesEdit(state.rewindCut, b.seq)}
+                    editing={(editingSeq === b.seq || rejectedEdit?.seq === b.seq) && !rewindHidesEdit(state.rewindCut, b.seq)}
+                    editText={rejectedEdit?.seq === b.seq ? rejectedEdit.text : undefined}
                     onBeginEdit={beginEdit}
                     onCancelEdit={cancelEdit}
                   />
@@ -330,6 +338,7 @@ const BlockView = memo(function TranscriptBlockView({
   onRetry,
   retrying,
   editing,
+  editText,
   onBeginEdit,
   onCancelEdit,
 }: {
@@ -344,6 +353,7 @@ const BlockView = memo(function TranscriptBlockView({
   onRetry?: () => void
   retrying?: boolean
   editing?: boolean
+  editText?: string
   onBeginEdit?: (seq: number) => void
   onCancelEdit?: () => void
 }) {
@@ -355,6 +365,7 @@ const BlockView = memo(function TranscriptBlockView({
           block={block}
           threadId={threadId}
           editing={editing}
+          editText={editText}
           onBeginEdit={
             onResendUser && onBeginEdit ? () => onBeginEdit(block.seq) : undefined
           }
@@ -412,7 +423,7 @@ const BlockView = memo(function TranscriptBlockView({
       return <ToolRow block={block} reveal={reveal} defaultCollapsed={collapseProcess} />
 
     case "question":
-      return block.question ? <AskCardView card={block.question} /> : null
+      return block.question ? <AskCardView card={block.question} turnId={block.turnId} /> : null
 
     case "spawn":
       return <SpawnRow block={block} onSelect={onSelectAgent} />
@@ -752,6 +763,7 @@ function UserMessage({
   block,
   threadId,
   editing,
+  editText,
   onBeginEdit,
   onCancelEdit,
   onResend,
@@ -759,6 +771,7 @@ function UserMessage({
   block: Block
   threadId?: string
   editing?: boolean
+  editText?: string
   onBeginEdit?: () => void
   onCancelEdit?: () => void
   onResend?: (text: string, seq: number) => void
@@ -772,9 +785,10 @@ function UserMessage({
   const cancelIme = useRef<(() => void) | null>(null)
   useEffect(() => {
     if (!editing) return
-    const next = parseQuotedMessage(block.text)
-    setDraft(next.quotes.length > 0 ? next.body : block.text)
-  }, [editing, block.text])
+    const text = editText ?? block.text
+    const next = parseQuotedMessage(text)
+    setDraft(next.quotes.length > 0 ? next.body : text)
+  }, [editing, editText, block.text])
   useEffect(() => () => cancelIme.current?.(), [])
 
   const submit = () => {

@@ -117,10 +117,11 @@ export function ThreadScreen({
   hideModel?: boolean
   onTune?: (next: { providerId: string; model: string; reasoning: string }) => void
   onStop: () => void
-  onAnswer: (text: string) => void | Promise<void>
+  onAnswer: (text: string, turnId?: string, callId?: string) => void | Promise<void>
   onAnswerStructured: (
     callId: string,
     answers: Record<string, { answers: string[] }>,
+    turnId?: string,
   ) => void | Promise<void>
   onContinue?: (proceed: boolean) => Promise<void>
   onRunNow?: () => void
@@ -581,10 +582,10 @@ export function ThreadScreen({
             ) : null}
             {agentPage === "chat" && ask?.pending && (ask.questions?.length ?? 0) > 0 ? (
               <AskCard
-                key={ask.callId}
+                key={`${ask.turnId}:${ask.callId}:${ask.waitSeq}`}
                 questions={ask.questions!}
                 disabled={composerPending || restoring}
-                onSubmit={(answers) => onAnswerStructured(ask.callId || "", answers)}
+                onSubmit={(answers) => onAnswerStructured(ask.callId || "", answers, ask.turnId)}
               />
             ) : null}
           </div>
@@ -691,7 +692,7 @@ export function ThreadScreen({
         slashCommands={asking ? undefined : pairedSlashCommands}
         onTune={onTune}
         onSubmit={asking ? (text, extra) => {
-          if (parseSlashSubmit(text)?.id !== "image") return onAnswer(text)
+          if (parseSlashSubmit(text)?.id !== "image") return onAnswer(text, ask?.turnId ?? turnId, ask?.callId)
           return extra ? onSend(text, extra) : onSend(text)
         } : onSend}
       /> : null}

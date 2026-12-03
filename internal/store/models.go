@@ -176,16 +176,18 @@ type Turn struct {
 	// ProjectID freezes the workspace/evidence owner used by tagged workers.
 	// Keep the SQL column nullable and without a default so legacy writers
 	// omitting it can be distinguished from turns recording no project.
-	ProjectID  string `gorm:"size:64" json:"project_id,omitempty"`
-	ID         string `gorm:"primaryKey;size:64" json:"id"`
-	ThreadID   string `gorm:"index;index:idx_turn_thread_seq,priority:1;size:64" json:"thread_id"`
-	Seq        int64  `gorm:"index:idx_turn_thread_seq,priority:2" json:"seq"`
-	Status     string `gorm:"size:32" json:"status"`
-	UserText   string `json:"user_text"`
-	Final      string `json:"final"`
-	Error      string `json:"error,omitempty"`
-	ProviderID string `gorm:"size:64" json:"provider_id"`
-	Model      string `gorm:"size:128" json:"model"`
+	ProjectID string `gorm:"size:64" json:"project_id,omitempty"`
+	ID        string `gorm:"primaryKey;size:64" json:"id"`
+	ThreadID  string `gorm:"index;index:idx_turn_thread_seq,priority:1;size:64" json:"thread_id"`
+	Seq       int64  `gorm:"index:idx_turn_thread_seq,priority:2" json:"seq"`
+	Status    string `gorm:"size:32" json:"status"`
+	UserText  string `json:"user_text"`
+	Final     string `json:"final"`
+	Error     string `json:"error,omitempty"`
+	// The edit transaction may have already written the user event of this run.
+	UserEventStored bool   `gorm:"-" json:"-"`
+	ProviderID      string `gorm:"size:64" json:"provider_id"`
+	Model           string `gorm:"size:128" json:"model"`
 	// WorkerModelRecovery is a human-authorized provider replacement for retained
 	// workers. It never overwrites the historical model selection or credentials.
 	WorkerModelRecovery map[string]swarm.ModelBinding `gorm:"serializer:json" json:"worker_model_recovery,omitempty"`
@@ -238,9 +240,8 @@ type Turn struct {
 	DurationMS       int64      `json:"duration_ms"`
 }
 
-// Event is one entry of the UI timeline. Seq is per-thread and gap-free, so a
-// reconnecting client asks for everything after the last seq it saw and misses
-// nothing.
+// Event is one entry of the UI timeline. Seq increases per thread, so a
+// reconnecting client asks for everything after the last seq it saw.
 type Event struct {
 	// WorkRecordPayload carries host-tagged work tool arguments or results.
 	WorkRecordPayload bool `gorm:"not null;default:false" json:"-"`
@@ -274,6 +275,12 @@ type Event struct {
 	Err       string                `json:"err,omitempty"`
 	Images    []ImageRef            `gorm:"serializer:json" json:"images,omitempty"`
 	CreatedAt time.Time             `json:"created_at"`
+	// RewindTurns identifies removed turns with events before the rewind cut.
+	RewindTurns []string `gorm:"serializer:json" json:"rewind_turns,omitempty"`
+	// The navigation list has turn ordinals even when its user rows are unloaded.
+	RewindFromTurn       string `json:"rewind_from_turn,omitempty"`
+	RewindFromTurnSeq    int64  `json:"rewind_from_turn_seq,omitempty"`
+	RewindThroughTurnSeq int64  `json:"rewind_through_turn_seq,omitempty"`
 
 	// ScheduleQuiet is the Chat disposition of a successful scheduled terminal.
 	// Nil means that this terminal has no explicit disposition (including legacy events).

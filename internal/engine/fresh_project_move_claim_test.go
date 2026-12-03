@@ -48,8 +48,13 @@ func TestNuwaMoveBeforeFreshClaimRefusesStaleProjectSnapshot(t *testing.T) {
 	var once sync.Once
 	unblock := func() { once.Do(func() { close(release) }) }
 	t.Cleanup(unblock)
-	if err := e.store.DB().Callback().Create().Before("gorm:create").Register("fresh-move-before-claim", func(tx *gorm.DB) {
-		if turn, ok := tx.Statement.Dest.(*store.Turn); ok && turn.ThreadID == th.ID && turn.ProjectID == old.ID {
+	// Pause after the real preparation reads the original project's row.
+	// The query has returned its SQLite connection and the Registry claim
+	// has yet to lock the runtime or begin its admission transaction.
+	var captured atomic.Bool
+	if err := e.store.DB().Callback().Query().After("gorm:query").Register("fresh-move-before-claim", func(tx *gorm.DB) {
+		if project, ok := tx.Statement.Dest.(*store.Project); ok && tx.Error == nil &&
+			project.ID == old.ID && captured.CompareAndSwap(false, true) {
 			close(prepared)
 			<-release
 		}
@@ -71,9 +76,15 @@ func TestNuwaMoveBeforeFreshClaimRefusesStaleProjectSnapshot(t *testing.T) {
 		unblock()
 		t.Fatal("real turn did not capture old project before occupation")
 	}
-	if err := e.MoveThread(th.ID, destination.ID); err != nil {
-		unblock()
-		t.Fatal(err)
+	moved := make(chan error, 1)
+	go func() { moved <- e.MoveThread(th.ID, destination.ID) }()
+	select {
+	case err := <-moved:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Move could not publish while fresh preparation was paused")
 	}
 	unblock()
 	var observed outcome
@@ -94,5 +105,11 @@ func TestNuwaMoveBeforeFreshClaimRefusesStaleProjectSnapshot(t *testing.T) {
 	if observed.turn != nil || !errors.Is(observed.err, errTurnProjectOwnerChanged) || requests.Load() != 0 {
 		t.Fatalf("stale fresh claim: admitted=%v err=%v actual_model_requests=%d",
 			observed.turn != nil, observed.err, requests.Load())
+	}
+	if turns, err := e.store.ListTurns(th.ID); err != nil || len(turns) != 0 {
+		t.Fatalf("the refused project snapshot left a turn: %+v, %v", turns, err)
+	}
+	if messages, err := e.store.ListMessages(th.ID); err != nil || len(messages) != 0 {
+		t.Fatalf("the refused project snapshot left a model input: %+v, %v", messages, err)
 	}
 }

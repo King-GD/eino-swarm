@@ -393,24 +393,28 @@ type WakeView struct {
 // EventView is one conversation event on pairlink. Same kind/seq as the
 // desktop SSE payload; text may be clipped so a frame stays under MaxPushPayload.
 type EventView struct {
-	SourceThreadID string          `json:"source_thread_id,omitempty"`
-	SourceTurnID   string          `json:"source_turn_id,omitempty"`
-	ThreadID       string          `json:"thread_id"`
-	TurnID         string          `json:"turn_id,omitempty"`
-	Seq            int64           `json:"seq"`
-	Kind           string          `json:"kind"`
-	AgentID        string          `json:"agent_id,omitempty"`
-	Role           string          `json:"role,omitempty"`
-	Text           string          `json:"text"`
-	ToolCallID     string          `json:"tool_call_id,omitempty"`
-	MessageID      string          `json:"message_id,omitempty"`
-	Err            string          `json:"err,omitempty"`
-	HasImages      bool            `json:"has_images,omitempty"`
-	ImageIDs       []string        `json:"image_ids,omitempty"`
-	GeneratedImage *store.ImageRef `json:"generated_image,omitempty"`
-	GraphSource    bool            `json:"graph_source,omitempty"`
-	ScheduleQuiet  *bool           `json:"schedule_quiet,omitempty"`
-	CreatedAt      time.Time       `json:"created_at"`
+	SourceThreadID       string          `json:"source_thread_id,omitempty"`
+	SourceTurnID         string          `json:"source_turn_id,omitempty"`
+	ThreadID             string          `json:"thread_id"`
+	TurnID               string          `json:"turn_id,omitempty"`
+	Seq                  int64           `json:"seq"`
+	Kind                 string          `json:"kind"`
+	AgentID              string          `json:"agent_id,omitempty"`
+	Role                 string          `json:"role,omitempty"`
+	Text                 string          `json:"text"`
+	ToolCallID           string          `json:"tool_call_id,omitempty"`
+	MessageID            string          `json:"message_id,omitempty"`
+	Err                  string          `json:"err,omitempty"`
+	HasImages            bool            `json:"has_images,omitempty"`
+	ImageIDs             []string        `json:"image_ids,omitempty"`
+	GeneratedImage       *store.ImageRef `json:"generated_image,omitempty"`
+	GraphSource          bool            `json:"graph_source,omitempty"`
+	ScheduleQuiet        *bool           `json:"schedule_quiet,omitempty"`
+	RewindTurns          []string        `json:"rewind_turns,omitempty"`
+	RewindFromTurn       string          `json:"rewind_from_turn,omitempty"`
+	RewindFromTurnSeq    int64           `json:"rewind_from_turn_seq,omitempty"`
+	RewindThroughTurnSeq int64           `json:"rewind_through_turn_seq,omitempty"`
+	CreatedAt            time.Time       `json:"created_at"`
 }
 
 type ProjectView struct {
@@ -487,6 +491,7 @@ type ThreadDetail struct {
 
 type TurnView struct {
 	ID           string `json:"id"`
+	Seq          int64  `json:"seq,omitempty"`
 	Status       string `json:"status"`
 	Text         string `json:"text,omitempty"`
 	UserText     string `json:"user_text,omitempty"`

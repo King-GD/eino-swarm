@@ -214,6 +214,7 @@ func (e *Engine) resumeTurn(restoreCtx context.Context, turn *store.Turn, snapsh
 	reg := e.newTurnRegistry(builder, toolset, pc, turn)
 	unread := e.unreadSteerMessages(turn, snapshot)
 	messages = dropSteerMessages(messages, unread)
+	planImplement := e.turnHasKind(turn.ID, KindPlanImplemented, snapshot)
 
 	rt := e.runtimeFor(turn.ThreadID)
 	rt.mu.Lock()
@@ -231,6 +232,7 @@ func (e *Engine) resumeTurn(restoreCtx context.Context, turn *store.Turn, snapsh
 	ctx, cancel := context.WithCancel(context.Background())
 	idle := make(chan struct{})
 	rt.occupyLocked(reg, cancel, turn.ID, idle)
+	rt.planImplement = planImplement
 	rt.mu.Unlock()
 	for _, m := range unread {
 		_ = reg.SteerManagerMessage(m)

@@ -237,14 +237,13 @@ func handleOpen(eng *engine.Engine, cfg config.RemoteConfig, req Request, path, 
 }
 
 func handleAnswer(eng *engine.Engine, req Request, path, sessionID string) Response {
+	in := engine.AskInput{ExpectedTurnID: req.ExpectedTurn, CallID: req.CallID, Text: req.Text}
 	if len(req.Answers) > 0 && string(req.Answers) != "null" {
-		var answers engine.AskAnswers
-		if err := json.Unmarshal(req.Answers, &answers); err != nil {
+		if err := json.Unmarshal(req.Answers, &in.Answers); err != nil {
 			return fail(req.ID, path, sessionID, "bad_request", "could not read answers")
 		}
-		return opErr(req.ID, path, sessionID, eng.AnswerTurn(req.ThreadID, req.CallID, answers))
 	}
-	return opErr(req.ID, path, sessionID, eng.AnswerTurnText(req.ThreadID, req.Text))
+	return opErr(req.ID, path, sessionID, eng.AnswerTurnInput(req.ThreadID, in))
 }
 
 func handleRunNow(eng *engine.Engine, req Request, path, sessionID string) Response {
@@ -314,6 +313,10 @@ func mapErr(id, path, sessionID string, err error) Response {
 		return fail(id, path, sessionID, "busy", err.Error())
 	case errors.Is(err, engine.ErrIdle):
 		return fail(id, path, sessionID, "idle", err.Error())
+	case errors.Is(err, engine.ErrAskMismatch):
+		return fail(id, path, sessionID, "ask_mismatch", err.Error())
+	case errors.Is(err, store.ErrPlanChanged):
+		return fail(id, path, sessionID, "plan_changed", err.Error())
 	case errors.Is(err, engine.ErrDeliveryTurnChanged):
 		return fail(id, path, sessionID, "delivery_turn_changed", err.Error())
 	case errors.Is(err, engine.ErrInvalidDelivery):

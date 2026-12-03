@@ -418,9 +418,8 @@ func (e *Engine) requireHumanOriginatedTurn(threadID, turnID string) error {
 	if turn.ScheduleContinue {
 		return fmt.Errorf("engine: a scheduled check cannot arm an independent job")
 	}
-	// occupy() on resume wipes the in-memory flag. KindPlanImplemented is
-	// what survived the crash; do not also require currentTurnID or a
-	// leftover planImplement bit.
+	// The durable marker identifies an implementation even without its
+	// original runtime.
 	if e.runtimeFor(threadID).recordingPlanImplement() || e.turnHasKind(turnID, KindPlanImplemented) {
 		return fmt.Errorf("engine: an accepted-plan execute turn cannot arm an independent job")
 	}

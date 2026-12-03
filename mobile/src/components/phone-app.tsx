@@ -885,10 +885,11 @@ export function PhoneApp() {
                 fail(e)
               }
             }}
-            onAnswer={(text) => answerPhoneQuestion(turnDeps, detail.id, { text })}
+            onAnswer={(text, turnId, callId) =>
+              answerPhoneQuestion(turnDeps, detail.id, { text, expected_turn_id: turnId, call_id: callId })}
             onContinue={(proceed) => continuePhoneTurn(link, detail.id, proceed)}
-            onAnswerStructured={(callId, answers) =>
-              answerPhoneQuestion(turnDeps, detail.id, { call_id: callId, answers })}
+            onAnswerStructured={(callId, answers, turnId) =>
+              answerPhoneQuestion(turnDeps, detail.id, { call_id: callId, answers, expected_turn_id: turnId })}
             onRunNow={() => void runPhoneAction(turnDeps, OpRunNow, detail.id)}
             onCancelWait={() => void runPhoneAction(turnDeps, OpCancelWait, detail.id)}
             onResumeGoal={() => void runPhoneAction(turnDeps, OpResumeGoal, detail.id)}

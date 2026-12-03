@@ -119,9 +119,9 @@ func (s *Server) streamEvents(c *gin.Context) {
 				return
 			}
 			// Persisted events carry a sequence number; anything at or below
-			// what the replay already delivered is a duplicate. Deltas have no
-			// sequence number and are always new.
-			if ev.Seq > 0 && ev.Seq <= highest {
+			// what the replay already delivered is a duplicate. Unstored frames
+			// must still belong to a turn that survived the cut.
+			if ev.Seq > 0 && ev.Seq <= highest || s.engine.RewoundLiveEvent(ev) {
 				w.Flush()
 				continue
 			}

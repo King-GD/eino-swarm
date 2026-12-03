@@ -15,13 +15,17 @@ func primaryTerminal(e *Event) bool {
 }
 
 func (s *Store) nextEventSeq(threadID string) (int64, error) {
+	return s.nextEventSeqOn(s.db, threadID)
+}
+
+func (s *Store) nextEventSeqOn(db *gorm.DB, threadID string) (int64, error) {
 	s.mu.Lock()
 	cur, ok := s.evtSeq[threadID]
 	s.mu.Unlock()
 	if !ok {
 		// The durable floor includes quiet/cancelled terminal observations, so
 		// neither a rewind nor a restart can give their old ACK a new identity.
-		if err := s.db.Raw(`SELECT MAX(
+		if err := db.Raw(`SELECT MAX(
 			COALESCE((SELECT MAX(seq) FROM events WHERE thread_id = ?), 0),
 			COALESCE((SELECT terminal_seq_high_water FROM threads WHERE id = ?), 0))`,
 			threadID, threadID).Scan(&cur).Error; err != nil {
@@ -43,7 +47,7 @@ func (s *Store) nextEventSeq(threadID string) (int64, error) {
 func (s *Store) appendCompletionEvent(db *gorm.DB, e *Event) error {
 	e.Completion = false
 	if !primaryTerminal(e) {
-		return db.Create(e).Error
+		return insertTimelineEvent(db, e)
 	}
 	return db.Transaction(func(tx *gorm.DB) error {
 		if !e.SuppressCompletion && e.TurnID != "" {
@@ -54,7 +58,7 @@ func (s *Store) appendCompletionEvent(db *gorm.DB, e *Event) error {
 			}
 			e.Completion = err == nil && !turn.Quiet && turn.Status != TurnCancelled
 		}
-		if err := tx.Create(e).Error; err != nil {
+		if err := insertTimelineEvent(tx, e); err != nil {
 			return err
 		}
 		fields := map[string]any{"terminal_seq_high_water": gorm.Expr("MAX(terminal_seq_high_water, ?)", e.Seq)}
@@ -63,6 +67,17 @@ func (s *Store) appendCompletionEvent(db *gorm.DB, e *Event) error {
 		}
 		return tx.Model(&Thread{}).Where("id = ?", e.ThreadID).Updates(fields).Error
 	})
+}
+
+func insertTimelineEvent(db *gorm.DB, e *Event) error {
+	res := db.Create(e)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected != 1 {
+		return fmt.Errorf("store: expected one event insert, got %d", res.RowsAffected)
+	}
+	return nil
 }
 
 // MarkThreadRead confirms one observed terminal event, never the latest answer

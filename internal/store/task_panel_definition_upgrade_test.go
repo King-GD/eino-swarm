@@ -171,7 +171,7 @@ func TestTaskPanelRewindRetainsUpgradedDefinitionAndOriginalReceipt(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.s.TruncateFromEventSeq(f.thread.ID, cut.Seq); err != nil {
+	if _, _, err := f.s.TruncateFromEventSeq(f.thread.ID, cut.Seq); err != nil {
 		t.Fatal(err)
 	}
 	rewound, err := f.s.TaskPanel(ctx, f.thread.ID, p.ID)

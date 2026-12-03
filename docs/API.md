@@ -2791,13 +2791,22 @@ retarget a conversation by itself.
 Optional `history_report:true` explicitly requests a source-bound history
 report for this turn. The project menu creates an explicitly titled thread in
 the selected project and sends this flag without transferring or clearing the
-existing composer draft. The flag is durably recorded before model execution;
-if that write fails, no model request starts. It cannot become an ask answer,
+existing composer draft. The request marker commits with the turn and input
+before model execution. A busy or storage-refused request leaves no report
+turn or marker. This request cannot become an ask answer,
 a follow-up, steering, or a goal/plan command. A busy target returns `409 busy`
 unless an explicit `from_event_seq` edit is being admitted. A report edit
 inherits the original turn's explicit choice even if the client omits the flag
 or sends false.
 `POST …/steer` rejects `history_report:true` with `400`.
+
+`from_event_seq` is an edit of the identified chat input. The cut, replay
+marker and replacement are committed together. Composer commands are refused
+in an edit. If execution fails after the commit, the response still identifies
+the accepted replacement and its failure appears on that turn.
+
+`409 plan_changed` means planning mode changed while the turn was being
+prepared. The caller can keep the draft and send again with the current mode.
 
 In this mode, the manager must query original history and submit the strict
 versioned source-report protocol. Only this flag (or a Registry the turn
@@ -3037,7 +3046,9 @@ follow-up.
 Pulls that waiting message into the running turn (same injection as
 `POST …/steer`). The row leaves the queue. If the turn has already ended, the
 same click starts that text as the next turn (`steered: false` plus `turn`).
-A start that loses the slot puts the row back (`409 busy`, or another error).
+The queue row is removed only when the matching revision commits with a
+steer receipt or a successor turn and its input. A refused start leaves the
+waiting row available.
 
 A missing waiting row is `404 followup_unavailable` with `thread_id`,
 `followup_id`, `request_id`, `method` and `route`. It may already have been
@@ -3045,8 +3056,8 @@ sent or removed; the response is not a successful injection and never resends
 its old text. An unknown conversation remains `404 thread_not_found`. The PC
 client coalesces concurrent Steer clicks on the same conversation/row and
 refreshes its queue after a stale-row response, reporting whether refresh
-succeeded. Automatic dequeue grants delivery only to the consumer that
-actually removed that row; a lost claim reselects the oldest remaining row.
+succeeded. Automatic delivery claims the oldest eligible row while its own
+predecessor still owns the idle slot.
 
 ```json
 {"steered": true}
@@ -3076,7 +3087,8 @@ with a short "stopped after N tool rounds" rather than eino's graph error.
 The same endpoint also answers `reason:classification_deferred`: `limit` is
 rounds already used and `extend_by` is the configured next slice. That pause
 is an answer-verification deferral, not the round cap.
-Steering while paused also continues. `409 idle` when the turn is not waiting.
+Steering while paused also continues. Each pause accepts one decision.
+`409 idle` means there is no unanswered pause at the time of admission.
 
 普通回合因未收取 worker 而重复提前结束时，也使用同一 `max_iterations`
 收取暂停，`reason:workers_uncollected`，保留同一 running turn 与原 worker 请求。
@@ -3092,16 +3104,21 @@ steer 再授予一次纠正，`false`／Stop 取消。重启保留等待身份�
 
 ### `POST /api/threads/:id/answers` → `202`
 
-Body `{call_id, answers}` or `{text}`. Answers an in-flight `ask_user` on this
-turn. `answers` is `{ "<question_id>": { "answers": ["label or free text"] } }`.
+Body `{expected_turn_id?, call_id?, answers}` or
+`{expected_turn_id?, call_id?, text}`. Clients send the turn and call they are
+displaying. Legacy clients can omit the identities to address the current
+question. `answers` is `{ "<question_id>": { "answers": ["label or free text"] } }`.
 Question IDs are the host-normalized IDs (`test-window` becomes `test_window`),
 not necessarily the spelling in the model's raw `ask_user` tool call.
 Option IDs use the same normalization; an omitted or unusable ID falls back to
 the normalized label. PC and phone apply this existing host rule to both live
 and replayed tool calls. Display labels and submitted labels remain unchanged.
 `text` is Other for every unanswered question (composer Enter while waiting).
-`409 idle` when nothing is waiting; `409 ask_mismatch` when `call_id` is not
-the open questionnaire. The same ReAct turn continues after the tool result.
+Blank text leaves the question unanswered. `409 idle` means there is no
+question waiting. `409 ask_mismatch` means the identity changed or the answer
+was already accepted. The same ReAct turn continues after the tool result.
+In a parallel tool batch, one valid `ask_user` call can hold the human answer
+slot. A refused sibling keeps its own call ID on the tool result.
 
 An engine handoff retains an unanswered questionnaire under the original turn
 and `call_id`. A synthetic interrupted-tool `outcome_unknown` is not an answer.
@@ -3116,8 +3133,12 @@ receipt/checkpoint order. Repeated answers do not create another model call.
 ### `POST /api/threads/:id/plan/implement` → `202`
 
 Leaves planning, remounts implementation tools, and starts an execute turn
-with a generic cue. The current `PLAN.md` is injected in the manager extra.
-Does not resume a paused `/goal`. `400` when there is no plan body.
+with a generic cue and the accepted `PLAN.md` in the manager extra. The
+transition to execution, accepted draft and implementation marker commit with
+turn creation. Recovery uses the marker to retain implementation identity.
+`409 plan_changed` means
+a newer save won before implementation was admitted. `400` means there is no
+plan body. A paused `/goal` stays paused.
 
 ```json
 {"turn": {"id": "tn_cd34…", "status": "running", "…": "…"}}

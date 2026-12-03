@@ -7,12 +7,14 @@ import (
 )
 
 // Workers keep their original panel tool owner across subsequent manager checks.
-func (e *Engine) wireTaskPanelRegistry(reg *swarm.Registry, set *tools.Set, turn *store.Turn) {
+func (e *Engine) wireTaskPanelRegistry(reg *swarm.Registry, set *tools.Set, turn *store.Turn, preparedPlanMode *bool) {
 	if reg == nil || set == nil || turn == nil {
 		return
 	}
 	readOnly := false
-	if thread, err := e.store.GetThread(turn.ThreadID); err == nil {
+	if preparedPlanMode != nil {
+		readOnly = *preparedPlanMode
+	} else if thread, err := e.store.GetThread(turn.ThreadID); err == nil {
 		readOnly = thread.PlanMode
 	}
 	reg.SubAgentTools = append(reg.SubAgentTools, e.taskPanelTools(turn, set, readOnly)...)

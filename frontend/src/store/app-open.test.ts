@@ -461,6 +461,30 @@ it("does not paint a stale tail over a local rewind while the tail request is pe
   await sending
 })
 
+it.each([false, true])("drops a removed preview even when its input is outside the open tail (turns first: %s)", async (turnsFirst) => {
+  const turns = deferred<Awaited<ReturnType<typeof api.turns>>>()
+  const tail = deferred<Awaited<ReturnType<typeof api.threadLog>>>()
+  vi.mocked(api.turns).mockReturnValueOnce(turns.promise)
+  vi.mocked(api.threadLog).mockReturnValueOnce(tail.promise)
+  const opening = useApp.getState().openThread("a")
+  const previews = [{ id: "retained", seq: 1 }, { id: "removed-later", seq: 3 }, { id: "replacement", seq: 4 }] as Awaited<ReturnType<typeof api.turns>>
+  const log = { events: [
+    { ...event("a", 10, "rewound", "4"), rewind_from_turn: "removed-first", rewind_from_turn_seq: 2, rewind_through_turn_seq: 3 },
+    { ...event("a", 11), turn_id: "replacement" },
+  ], has_more: false }
+  if (turnsFirst) {
+    turns.resolve(previews)
+    await tick()
+    tail.resolve(log)
+  } else {
+    tail.resolve(log)
+    await tick()
+    turns.resolve(previews)
+  }
+  await opening
+  expect(useApp.getState().turns.map((turn) => turn.id)).toEqual(["retained", "replacement"])
+})
+
 it("replaces an opening running stamp with the newer idle SSE ready status", async () => {
   vi.mocked(api.thread).mockResolvedValueOnce({ thread: thread("a"), status: { running: true } })
   await useApp.getState().openThread("a")

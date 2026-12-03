@@ -87,6 +87,10 @@ export interface SwarmEvent {
    *  and therefore cannot be resumed from. */
   seq: number
   kind: EventKind | string
+  rewind_turns?: string[]
+  rewind_from_turn?: string
+  rewind_from_turn_seq?: number
+  rewind_through_turn_seq?: number
   agent_id: string
   role?: string
   /** Worker execution identity, independent of the manager turn carrying the event. */
