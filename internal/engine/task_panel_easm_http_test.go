@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -169,6 +170,82 @@ func TestEASMSourceMergesPushedBatchesThroughActualManagerHTTP(t *testing.T) {
 	}
 	if json.Unmarshal([]byte(receipt), &result) != nil || !result.OK {
 		t.Fatalf("receipt = %s", receipt)
+	}
+}
+
+// An empty legacy portrait may contain a dangling relation from before
+// endpoint validation. Its unchanged source claim must let collection start.
+func TestEASMSourceRecoversEmptyLegacyPortraitWithDanglingRelation(t *testing.T) {
+	const legacy = `{"schema_version":1,"title":"EASM","collection":{"status":"idle","steps":[]},"nodes":[],"edges":[],"relations":[{"source":"legacy:a","target":"legacy:b","type":"org_is","confirmed":true}],"heat":[],"components":[]}`
+	const runID = "collect-legacy-portrait"
+	var panelID string
+	e, fixture := newScheduleCompletionHTTPEngine(t, func(w http.ResponseWriter, _ *http.Request, step int, request scheduleCompletionRequest) {
+		if step == 1 {
+			const input = `{"panel_id":%q,"input":{"subject":"Subject","domains":[{"domain":"collected.test","confirmed":true,"source":"registry"}]}}`
+			easmToolCall(w, request, runID, "run_panel_source", fmt.Sprintf(input, panelID))
+			return
+		}
+		writeContextFlowReply(w, request.Stream, map[string]any{"content": "The collection returned."}, "stop")
+	})
+	thread, err := e.CreateThread("Legacy portrait source fixture", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prior := store.Turn{ThreadID: thread.ID, Status: store.TurnDone}
+	if err := e.store.CreateTurn(&prior); err != nil {
+		t.Fatal(err)
+	}
+	source := taskpanel.Source{ThreadID: thread.ID, TurnID: prior.ID, AgentID: "manager", ToolCallID: "legacy-observation"}
+	_, definition, err := easm.PanelDefinitions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	opened, err := e.store.OpenTaskPanel(t.Context(), definition, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Seed the prior release's schema-only write, then exercise the real source.
+	seed := taskpanel.Update{ProtocolVersion: 1, PanelID: opened.ID, BaseRevision: opened.Revision,
+		OperationID: "legacy-observation", Kind: "snapshot", State: json.RawMessage(legacy)}
+	original, err := e.store.PublishTaskPanel(t.Context(), source, seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	panelID = original.ID
+	turn, err := e.StartTurn(thread.ID, "Collect the confirmed subject's observations.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	finished := waitForTurn(t, e, turn.ID)
+	waitSettled(t, e, thread.ID)
+	requests := fixture.snapshot()
+	if finished.Status != store.TurnDone || len(requests) != 2 {
+		t.Fatalf("turn status = %s, model requests = %d", finished.Status, len(requests))
+	}
+	var result struct {
+		OK bool `json:"ok"`
+	}
+	receipt := scriptedToolReceipt(requests[1], runID)
+	if err := json.Unmarshal([]byte(receipt), &result); err != nil || !result.OK {
+		t.Fatalf("source failed to collect: receipt=%s err=%v", receipt, err)
+	}
+	final, err := e.store.TaskPanel(t.Context(), thread.ID, panelID)
+	if err != nil || final.SourceStatus != "finished" || final.Source.ToolCallID != runID || final.Revision <= original.Revision+1 {
+		t.Fatalf("expected a finished source and new observation: panel=%+v err=%v", final, err)
+	}
+	var state easm.State
+	wantEdge := easm.Edge{Source: easm.RootID, Target: easm.DomainID("collected.test"), Confirmed: true}
+	if err := json.Unmarshal(final.State, &state); err != nil || state.Title != "Subject" || len(state.Relations) != 0 ||
+		!slices.Equal(state.Edges, []easm.Edge{wantEdge}) {
+		t.Fatalf("new portrait did not replace the empty legacy state: state=%s err=%v", final.State, err)
+	}
+	// Read the persisted claim through normal operation replay. The claim
+	// changes ownership while retaining the exact bytes before collection.
+	claim := taskpanel.Update{ProtocolVersion: 1, PanelID: panelID, BaseRevision: original.Revision,
+		OperationID: runID + ":start", Kind: "patch", Operations: json.RawMessage(`[]`)}
+	atClaim, err := e.store.PublishTaskPanel(t.Context(), final.Source, claim)
+	if err != nil || atClaim.Revision != original.Revision+1 || atClaim.Source != final.Source || !bytes.Equal(atClaim.State, original.State) {
+		t.Fatalf("source claim did not retain original bytes: claim=%+v err=%v", atClaim, err)
 	}
 }
 

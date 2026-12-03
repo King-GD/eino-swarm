@@ -136,7 +136,12 @@ func ValidateGraphUpdate(previous, state json.RawMessage) error {
 		if len(before.Edges) != 0 {
 			return fmt.Errorf("panel state with saved sources requires a subject root")
 		}
-		return validateRelationEndpoints(nil, after.Relations, nil, nil)
+		var legacy []Relation
+		if len(before.Nodes) == 0 {
+			// Source claims can carry unchanged relations from an older empty portrait.
+			legacy = before.Relations
+		}
+		return validateRelationEndpoints(legacy, after.Relations, nil, nil)
 	}
 	graph, err := loadGraph(after)
 	if err != nil {

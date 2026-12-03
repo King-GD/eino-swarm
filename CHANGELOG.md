@@ -8,6 +8,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- EASM collection can start from a saved empty portrait that still carries
+  legacy dangling relations.
 - EASM rejects newly dangling cross-branch relations before saving and shows
   the direction of confirmed evidence on hover. Search and detail links reveal
   their targets while unrelated branches keep their folds. Large portraits

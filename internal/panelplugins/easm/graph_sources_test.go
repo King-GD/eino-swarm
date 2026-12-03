@@ -40,6 +40,11 @@ func TestGraphUpdateChecksRelationEndpointsWithoutBlockingLegacyObservations(t *
 		{"add an endpoint missing from a legacy record", makeState(legacy), repaired, false},
 		{"relate existing detached nodes", makeState(), makeState(valid), false},
 		{"publish a relation without any nodes", State{}, State{Relations: []Relation{legacy}}, true},
+		{"keep an unchanged relation in a saved empty portrait", State{Relations: []Relation{legacy}}, State{Relations: []Relation{legacy}}, false},
+		{"edit a legacy relation in a saved empty portrait", State{Relations: []Relation{legacy}}, State{Relations: []Relation{edited}}, true},
+		{"duplicate a legacy relation in a saved empty portrait", State{Relations: []Relation{legacy}}, State{Relations: []Relation{legacy, legacy}}, true},
+		{"drop a legacy relation from a saved empty portrait", State{Relations: []Relation{legacy}}, State{}, false},
+		{"clear a populated portrait while carrying a dangling relation", makeState(legacy), State{Relations: []Relation{legacy}}, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			err := ValidateGraphUpdate(stateJSON(t, test.before), stateJSON(t, test.after))

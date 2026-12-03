@@ -10424,7 +10424,9 @@ after a manifest version change.
 
 The real model publication tests check dangling cross-branch endpoints before
 the store advances the revision, including an endpoint supplied in the same
-update. Graph model tests check hover evidence and direction for reverse
+update. A source startup regression seeds a saved empty portrait with a legacy
+relation and verifies that the actual model tool can claim the source and
+publish its first valid graph. Graph model tests check hover evidence and direction for reverse
 records in both arrival orders, and bound index work on a deep chain. Browser
 tests cover an already restored search hit, edits to an unrelated fold while
 another branch is filtered, and following a detail link into a folded branch.
