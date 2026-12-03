@@ -30,6 +30,16 @@ const graphSemanticTailRunes = 500
 // When an empty completion follows an earlier manager answer, its sequence
 // bounds primary evidence while the answer remains the source receipt anchor.
 func (s *Store) GraphSemanticRounds(ctx context.Context, turn *Turn, manager string, after int64, page, excerpt int) ([]GraphSemanticRound, error) {
+	return s.graphSemanticRounds(ctx, turn, manager, after, page, excerpt, false)
+}
+
+// GraphSemanticBasicRounds skips only rounds whose basic relationships already
+// have a completion receipt. Advanced and local replay keep their own receipts.
+func (s *Store) GraphSemanticBasicRounds(ctx context.Context, turn *Turn, manager string, after int64, page, excerpt int) ([]GraphSemanticRound, error) {
+	return s.graphSemanticRounds(ctx, turn, manager, after, page, excerpt, true)
+}
+
+func (s *Store) graphSemanticRounds(ctx context.Context, turn *Turn, manager string, after int64, page, excerpt int, basic bool) ([]GraphSemanticRound, error) {
 	var rows []GraphSemanticRound
 	err := s.db.WithContext(ctx).Raw(`
 		SELECT t.id AS turn_id, t.seq AS turn_seq, t.status, source.id, source.seq, source.kind,
@@ -49,11 +59,16 @@ func (s *Store) GraphSemanticRounds(ctx context.Context, turn *Turn, manager str
 			ORDER BY (e.kind = 'done' AND e.text <> '') DESC, e.kind = 'agent_message' DESC, e.seq DESC LIMIT 1
 		)
 		WHERE t.thread_id = ? AND t.seq > ? AND t.seq < ? AND NOT t.graph_replay
+			AND (NOT ? OR (t.status = ? AND source.text <> ''))
 			AND NOT EXISTS (
-				SELECT 1 FROM graph_revisions g WHERE g.request_key IN (? || source.id, ? || source.id)
+				SELECT 1 FROM graph_revisions g WHERE
+					(? AND g.request_key = ? || source.id || ?) OR
+					(NOT ? AND g.request_key IN (? || source.id, ? || source.id))
 			)
 		ORDER BY t.seq LIMIT ?`, manager, excerpt, excerpt+1, graphSemanticTailRunes, manager, TurnDone, TurnError, TurnCancelled,
-		turn.ThreadID, after, turn.Seq, GraphSemanticReceiptPrefix+turn.ThreadID+":",
+		turn.ThreadID, after, turn.Seq, basic, TurnDone,
+		basic, graphSemanticStageReceiptPrefix+turn.ThreadID+":", ":"+string(GraphSemanticRelationships),
+		basic, GraphSemanticReceiptPrefix+turn.ThreadID+":",
 		GraphSemanticTimelineReceiptPrefix+turn.ThreadID+":", page).Scan(&rows).Error
 	if err != nil {
 		return nil, fmt.Errorf("store: read graph semantic rounds: %w", err)

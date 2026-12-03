@@ -2,6 +2,7 @@
  *  backend shows up here as a type error rather than as a blank panel. */
 import type { SpeechSettings, SpeechSnapshot } from "./speech-types"
 import type { ModelPolicy, ModelRef, ModelRole } from "./model-policy"
+import type { GraphReplayMode } from "./graph/types"
 
 export type EventKind =
   | "user_message"
@@ -432,7 +433,7 @@ export interface Turn {
   schedule_continue?: boolean
   schedule_run_id?: string
   retry_turn_id?: string
-  graph_replay_mode?: "local" | "semantic"
+  graph_replay_mode?: GraphReplayMode
 }
 
 export type FileScope = "task" | "project"

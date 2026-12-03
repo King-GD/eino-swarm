@@ -353,10 +353,12 @@ MODELS = {
         Model(
             "graph-replay", ROOT / "models" / "graph" / "GraphReplay.tla",
             ("IgnoreSourceRound", "AcceptChangedBody", "ExtractAnswersAsk",
-             "ClearBeforeAdmission", "ClearInPlanning", "IgnoreConfirmedOwner", "LocalCallsModel"),
+             "ClearBeforeAdmission", "ClearInPlanning", "IgnoreConfirmedOwner", "LocalCallsModel",
+             "DelayBasicSubjects", "ShareBasicStageReceipt", "BasicRelationsBeforeSubjects", "ShareBasicWithAdvanced"),
             ("TypeOK", "NewSourceGetsItsOwnReceipt", "RetryUsesOriginalBody",
              "BusyAskSurvives", "BusyGraphSurvives", "PlanningGraphSurvives", "ClearHonorsConfirmedOwner",
-             "OnlySemanticCallsModel"),
+             "OnlySemanticCallsModel", "BasicSubjectsAreVisible", "BasicRelationsFollowSubjects",
+             "BasicRelationCompletionHasReceipt"),
             (),
         ),
         Model(
@@ -745,6 +747,26 @@ CASES: tuple[Case, ...] = (
           ("ClearInPlanning",), "PlanningGraphSurvives", model="graph-replay"),
     _case("graph-replay-fault-clear-other-owner", "seeded: a stale confirmation clears the new project after a move",
           ("IgnoreConfirmedOwner",), "ClearHonorsConfirmedOwner", model="graph-replay"),
+    *(_case("graph-replay-basic-fault-" + name, source, (switch,), invariant, model="graph-replay")
+      for name, source, switch, invariant in (
+          ("delay-subjects", "seeded: publishing subjects waits for relationship completion",
+           "DelayBasicSubjects", "BasicSubjectsAreVisible"),
+          ("shared-stage-receipt", "seeded: the relationship phase treats the subject checkpoint as its own receipt",
+           "ShareBasicStageReceipt", "BasicRelationCompletionHasReceipt"),
+          ("relations-before-subjects", "seeded: a relationship receipt commits before its source's subjects",
+           "BasicRelationsBeforeSubjects", "BasicRelationsFollowSubjects"),
+          ("shared-advanced-receipt", "seeded: advanced enrichment treats a basic receipt as its own",
+           "ShareBasicWithAdvanced", "NewSourceGetsItsOwnReceipt"))),
+    *(_case("graph-replay-basic-reach-" + name, source, witness=witness, model="graph-replay")
+      for name, source, witness in (
+          ("subjects-visible", "accepted subjects are visible while the relationship phase is pending",
+           "NeverPublishesBasicSubjectsFirst"),
+          ("empty", "an empty subject result can complete with an empty relationship receipt",
+           "NeverCompletesEmptyBasicSource"),
+          ("failure-resume", "a failed relationship phase resumes with its already published subjects",
+           "NeverResumesFailedBasicSource"),
+          ("advanced-after-basic", "advanced enrichment can record the same source after basic enrichment",
+           "NeverCompletesBasicThenAdvanced"))),
     *(_case("graph-replay-reach-" + name, "extraction receipt reachability", witness=witness,
             model="graph-replay")
       for name, witness in (

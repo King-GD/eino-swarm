@@ -86,6 +86,7 @@ test("a paired phone can replay and enrich the selected task graph", async ({ pa
   await expect(panel).toContainText("3 subjects")
   await expect(replay).toBeDisabled()
   await expect(enrich).toBeDisabled()
+  await expect(page.getByRole("button", { name: "Subjects and relationships", exact: true })).toHaveCount(0)
   await back.click()
   await back.click()
   await page.getByRole("button", { name: "Open Sweep the unused exports", exact: true }).click()
@@ -112,6 +113,23 @@ test("a paired phone can replay and enrich the selected task graph", async ({ pa
   await confirm.getByRole("button", { name: "Clear, then write" }).click()
   await expect(panel.getByText("Rebuild completed", { exact: true })).toBeVisible()
   await expect(original).toHaveCount(0)
+})
+
+test("a capable paired host offers subjects and relationships beside semantic enrichment", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("zwai.phone.locale", "en"))
+  await page.goto("/?mock=1&tick=0&graph=basic")
+  await page.getByRole("button", { name: "Back", exact: true }).click()
+  await page.getByRole("button", { name: "Open Sweep the unused exports", exact: true }).click()
+  await page.getByRole("button", { name: "Work records", exact: true }).click()
+  const panel = page.getByTestId("graph-panel")
+  const main = page.getByRole("button", { name: "Enrich from text", exact: true })
+  const subjects = page.getByRole("button", { name: "Subjects and relationships", exact: true })
+  await expect(panel).toContainText("3 subjects · 2 links")
+  await main.click()
+  await expect(panel.getByText("Semantic enrichment completed", { exact: true })).toBeVisible()
+  await expect(panel).toContainText("3 subjects · 2 links")
+  await subjects.click()
+  await expect(panel).toContainText("3 subjects · 3 links")
 })
 
 test("a paired phone connects disconnected findings using the selected scope", async ({ page }) => {

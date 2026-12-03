@@ -1,5 +1,6 @@
 import type { ModelPolicy } from "../../../frontend/src/lib/model-policy"
 import type { GraphCorrectionRequest, GraphCorrectionResult } from "../../../frontend/src/lib/graph/corrections"
+import type { GraphEnrichmentMode, GraphReplayMode } from "../../../frontend/src/lib/graph/types"
 
 export const PROTOCOL_V = 1
 
@@ -93,6 +94,7 @@ export type RemoteRequest = {
   graph_owner?: string
   data_generation?: number
   graph_correction?: GraphCorrectionRequest
+  graph_enrichment_mode?: GraphEnrichmentMode
   graph_clear?: boolean
   graph_chunks?: boolean
   graph_transfer_id?: string
@@ -230,7 +232,7 @@ export type RunningView = {
   thread_id: string
   title: string
   turn_id?: string
-  graph_replay_mode?: "local" | "semantic"
+  graph_replay_mode?: GraphReplayMode
   action?: string
   ask_user?: boolean
   awaiting_continue?: boolean
@@ -253,7 +255,7 @@ export type TurnView = {
 export type WatchStatus = {
   running?: boolean
   turn_id?: string
-  graph_replay_mode?: "local" | "semantic"
+  graph_replay_mode?: GraphReplayMode
   awaiting_answer?: boolean
   awaiting_continue?: boolean
   waiting?: boolean
@@ -320,6 +322,7 @@ export type EngineStartup = {
   data_generation?: number
   graph_available?: boolean
   graph_correction_available?: boolean
+  graph_subjects_and_links_available?: boolean
   composer_predictions?: boolean
   model_policy?: ModelPolicy
   product_mode?: "fofa" | "local"

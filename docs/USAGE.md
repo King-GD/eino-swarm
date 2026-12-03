@@ -885,11 +885,12 @@ older graph. If the graph has records, choose whether to keep them or
 clear the task graph first. Clearing also removes records that local replay
 cannot reconstruct.
 
-Use **Enrich from text** to ask the conversation's selected model for
-additional findings from completed answers. Additions cite the original
-answers. Running it again can pick up excerpts that have no write receipt.
-Both actions require an idle, writable conversation. After submitting either
-action, wait for the conversation to become idle before using the other.
+Use **Subjects and relationships** to find named subjects and explicit relationships in
+the task's saved messages. Subjects appear first. If relationship extraction
+fails, the saved subjects stay visible. **Enrich from text** also handles
+changes to existing relationships and to-dos. The two enrichment actions use
+the conversation's selected model and cite the original messages. Replay and
+enrichment require an idle, writable conversation.
 
 To add a missing relationship, select text in one saved conversation message
 and choose **Update work records**. The draft carries the original words.

@@ -2,6 +2,9 @@
 
 export type SubjectStatus = "lead" | "confirmed" | "retracted"
 export type TodoStatus = "open" | "doing" | "done" | "failed" | "superseded"
+export type GraphReplayMode = "local" | "semantic" | "semantic_basic"
+export const graphSubjectsAndLinks = "subjects_and_links"
+export type GraphEnrichmentMode = typeof graphSubjectsAndLinks
 
 export interface GraphEvidence {
   thread_id?: string

@@ -8,7 +8,7 @@ import {
 import { useT } from "@/lib/use-t"
 import { graphAPI } from "@/lib/graph/api"
 import type { GraphCorrectionDraft } from "@/lib/graph/corrections"
-import type { GraphView } from "@/lib/graph/types"
+import { graphSubjectsAndLinks, type GraphEnrichmentMode, type GraphReplayMode, type GraphView } from "@/lib/graph/types"
 import { useApp } from "@/store/app"
 import { useGraph, type GraphOwner } from "@/store/graph"
 import { canCorrectWorkRecords, useGraphCorrections } from "@/store/graph-corrections"
@@ -20,7 +20,7 @@ type ExtractGraph = (threadId: string, clear: boolean, ownerId?: string) => Prom
 /** The work-record panel keeps human task corrections beside recorded findings. */
 export function GraphPanel({ threadId, projectId, running: runningOverride, replayMode: replayModeOverride, visible = true, onExtract }: GraphOwner & {
   running?: boolean
-  replayMode?: "local" | "semantic"
+  replayMode?: GraphReplayMode
   visible?: boolean
   onExtract?: ExtractGraph
 }) {
@@ -74,7 +74,7 @@ export function GraphPanel({ threadId, projectId, running: runningOverride, repl
     <ExtractButton key={ownerId} view={view} threadId={taskScope ? threadId : undefined} busy={running || submitting}
       label={t("graph.extract")} hint={t("graph.extractHint")}
       onExtract={onExtract ?? ((id, clear, ownerId) => useApp.getState().extractGraph(id, clear, ownerId))}
-      onEnrich={(id) => useApp.getState().extractGraph(id, false, undefined, true)} />
+      onEnrich={(id, mode) => useApp.getState().extractGraph(id, false, undefined, mode ?? true)} />
   )
   const undo = async () => {
     if (!receipt || receipt.undone || undoPending || !canCorrect) return
@@ -109,7 +109,7 @@ export function GraphPanel({ threadId, projectId, running: runningOverride, repl
           </DropdownMenuContent>
         </DropdownMenu>}
         {taskScope && running && replayMode && <span className="mr-auto text-xs text-muted-foreground" role="status">
-          {t(replayMode === "semantic" ? "graph.enriching" : "graph.extracting")}
+          {t(replayMode === "local" ? "graph.extracting" : "graph.enriching")}
         </span>}
         {extract}
         {taskScope ? <Button type="button" variant="outline" size="sm" disabled={!canCorrect}
@@ -147,17 +147,17 @@ function ExtractButton({ threadId, view, busy, label, hint, onExtract, onEnrich 
   label: string
   hint: string
   onExtract: ExtractGraph
-  onEnrich: (threadId: string) => Promise<boolean>
+  onEnrich: (threadId: string, mode?: GraphEnrichmentMode) => Promise<boolean>
 }) {
   const t = useT()
   const [ask, setAsk] = useState(false)
   if (!threadId) return null
   const disabled = busy || !view
   const occupied = !!view && (view.subjects.length > 0 || view.todos.length > 0 || view.total > 0)
-  const start = (ownerId?: string, semantic = false) => {
+  const start = (ownerId?: string) => {
     if (disabled) return
     setAsk(false)
-    void (semantic ? onEnrich(threadId) : ownerId ? onExtract(threadId, true, ownerId) : onExtract(threadId, false))
+    void (ownerId ? onExtract(threadId, true, ownerId) : onExtract(threadId, false))
   }
   return (
     <>
@@ -166,8 +166,12 @@ function ExtractButton({ threadId, view, busy, label, hint, onExtract, onEnrich 
         {label}
       </Button>
       <Button type="button" variant="outline" size="sm" title={t("graph.enrichHint")} disabled={disabled}
-        onClick={() => start(undefined, true)}>
+        onClick={() => void onEnrich(threadId)}>
         {t("graph.enrich")}
+      </Button>
+      <Button type="button" variant="ghost" size="sm" title={t("graph.subjectsAndLinksHint")} disabled={disabled}
+        onClick={() => void onEnrich(threadId, graphSubjectsAndLinks)}>
+        {t("graph.subjectsAndLinks")}
       </Button>
       <Dialog open={ask} onOpenChange={setAsk}>
         <DialogContent>

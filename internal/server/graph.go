@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	"github.com/LubyRuffy/eino-swarm/frontend"
+	"github.com/LubyRuffy/eino-swarm/internal/graph"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"github.com/gin-gonic/gin"
 )
@@ -54,7 +55,17 @@ func (s *Server) enrichThreadGraph(c *gin.Context) {
 	if !ok || s.rejectSignedOut(c) {
 		return
 	}
-	turn, err := s.engine.EnrichGraph(th.ID)
+	var turn *store.Turn
+	var err error
+	switch c.Query("mode") {
+	case "":
+		turn, err = s.engine.EnrichGraph(th.ID)
+	case graph.EnrichmentModeSubjectsAndLinks:
+		turn, err = s.engine.EnrichGraphBasic(th.ID)
+	default:
+		badRequest(c, "unknown graph enrichment mode")
+		return
+	}
 	if err != nil {
 		s.fail(c, err)
 		return

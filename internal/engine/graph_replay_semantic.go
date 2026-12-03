@@ -57,17 +57,11 @@ func (rt *runtime) enrichGraph(ctx context.Context, turn *store.Turn) (string, e
 	var incomplete error
 	run := func(group []graphSemanticSource) error {
 		if chat == nil {
-			effort := config.NormalizeReasoning(turn.ReasoningEffort)
-			build := e.pool.ModelBuilder
-			if effort == config.ReasoningDefault {
-				effort = config.DefaultAuxiliaryReasoning
-				build = e.pool.AuxiliaryModelBuilder
-			}
-			builder, err := build(ctx, turn.ProviderID, turn.Model, effort, e.callRecorder(turn.ThreadID, turn.ID))
+			var err error
+			chat, err = e.graphEnrichmentModel(ctx, turn)
 			if err != nil {
 				return err
 			}
-			chat = builder(swarm.DefaultManagerID, swarm.DefaultManagerID)
 		}
 		count, err := e.enrichGraphGroup(ctx, turn, chat, group, graphSemanticOutputBudget(group))
 		writes, reviewed = writes+count, reviewed+len(group)
@@ -117,6 +111,20 @@ func (rt *runtime) enrichGraph(ctx context.Context, turn *store.Turn) (string, e
 		return "No historical rounds need semantic enrichment.", nil
 	}
 	return fmt.Sprintf("Recorded semantic changes from %d of %d historical rounds.", writes, reviewed), incomplete
+}
+
+func (e *Engine) graphEnrichmentModel(ctx context.Context, turn *store.Turn) (model.BaseChatModel, error) {
+	effort := config.NormalizeReasoning(turn.ReasoningEffort)
+	build := e.pool.ModelBuilder
+	if effort == config.ReasoningDefault {
+		effort = config.DefaultAuxiliaryReasoning
+		build = e.pool.AuxiliaryModelBuilder
+	}
+	builder, err := build(ctx, turn.ProviderID, turn.Model, effort, e.callRecorder(turn.ThreadID, turn.ID))
+	if err != nil {
+		return nil, err
+	}
+	return builder(swarm.DefaultManagerID, swarm.DefaultManagerID), nil
 }
 
 // Group by the same byte representation that reaches extraction, without

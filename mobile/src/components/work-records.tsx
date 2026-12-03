@@ -4,7 +4,7 @@ import { GraphBoard } from "../../../frontend/src/components/app/graph/graph-boa
 import { GraphCorrectionDialog } from "../../../frontend/src/components/app/graph/graph-correction-dialog"
 import type { GraphCorrectionDraft, GraphCorrectionRequest, GraphCorrectionResult, GraphCorrectionSourceDraft } from "../../../frontend/src/lib/graph/corrections"
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "../../../frontend/src/components/ui/dialog"
-import type { GraphView } from "../../../frontend/src/lib/graph/types"
+import type { GraphReplayMode, GraphView } from "../../../frontend/src/lib/graph/types"
 import { graphEn, graphZh, type GraphTranslate } from "../../../frontend/src/lib/messages-graph"
 import { Button } from "./ui/button"
 import { installAndroidBack } from "@/lib/android-back"
@@ -13,7 +13,7 @@ import type { RemoteLink } from "@/lib/link"
 import { OpGraphMerge } from "@/lib/rpc"
 import { readPhoneGraph } from "@/lib/remote-graph"
 import { savePhoneGraphCorrection } from "@/lib/remote-graph-correction"
-import type { GraphReplayMode, PhoneGraphReplay } from "@/lib/use-phone-graph-replay"
+import type { PhoneGraphReplay } from "@/lib/use-phone-graph-replay"
 
 const translate = (key: keyof typeof graphEn, vars?: Record<string, string | number>) => {
   let text: string = (getLocale() === "zh" ? graphZh : graphEn)[key]
@@ -292,6 +292,10 @@ export function PhoneWorkRecords({ link, threadId, projectId, generation, runnin
           title={phoneGraphText("graph.enrichHint")} onClick={() => void startReplay("semantic")}>
           {phoneGraphText("graph.enrich")}
         </Button>
+        {replay.basicAvailable && <Button type="button" variant="ghost" className="px-2 text-xs" disabled={replayDisabled}
+          title={phoneGraphText("graph.subjectsAndLinksHint")} onClick={() => void startReplay("semantic_basic")}>
+          {phoneGraphText("graph.subjectsAndLinks")}
+        </Button>}
       </>}
       {projectId && !selectedProject && <Button type="button" variant="outline" className="px-2 text-xs"
         disabled={merging || !(view?.total || view?.todos.length)} onClick={() => void merge()}>
@@ -299,7 +303,7 @@ export function PhoneWorkRecords({ link, threadId, projectId, generation, runnin
       </Button>}
     </div>}
     {!selectedProject && status && <p className="px-3 pt-2 text-xs text-muted-foreground" role="status">
-      {phoneGraphText(status === "semantic" ? "graph.enriching" : "graph.extracting")}
+      {phoneGraphText(status === "local" ? "graph.extracting" : "graph.enriching")}
     </p>}
     {!selectedProject && replayError && <p className="px-3 pt-2 text-xs text-destructive" role="alert">{replayError}</p>}
     {mergeStatus && <p className="px-3 pt-2 text-xs text-muted-foreground"

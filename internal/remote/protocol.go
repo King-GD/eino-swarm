@@ -136,12 +136,13 @@ type Request struct {
 	// GraphOwner is the graph owner the phone cached with since. An unchanged
 	// reply requires both because different scopes can have the same revision.
 	// A clear replay also requires the graph owner explicitly confirmed by the phone.
-	GraphOwner      string            `json:"graph_owner,omitempty"`
-	GraphClear      bool              `json:"graph_clear,omitempty"`
-	GraphChunks     bool              `json:"graph_chunks,omitempty"`
-	GraphTransferID string            `json:"graph_transfer_id,omitempty"`
-	DataGeneration  *int64            `json:"data_generation,omitempty"`
-	GraphCorrection *graph.Correction `json:"graph_correction,omitempty"`
+	GraphOwner          string            `json:"graph_owner,omitempty"`
+	GraphClear          bool              `json:"graph_clear,omitempty"`
+	GraphChunks         bool              `json:"graph_chunks,omitempty"`
+	GraphTransferID     string            `json:"graph_transfer_id,omitempty"`
+	DataGeneration      *int64            `json:"data_generation,omitempty"`
+	GraphCorrection     *graph.Correction `json:"graph_correction,omitempty"`
+	GraphEnrichmentMode string            `json:"graph_enrichment_mode,omitempty"`
 	// IncludeDetail opens a conversation in the watch ready reply. Older hosts
 	// ignore it; the phone can still request open separately.
 	IncludeDetail  bool  `json:"include_detail,omitempty"`
@@ -258,6 +259,7 @@ type Response struct {
 	WebExecutionSupported    bool                       `json:"web_execution_supported,omitempty"`
 	GraphAvailable           bool                       `json:"graph_available,omitempty"`
 	GraphCorrectionAvailable bool                       `json:"graph_correction_available,omitempty"`
+	GraphBasicAvailable      bool                       `json:"graph_subjects_and_links_available,omitempty"`
 	GraphCorrection          *graph.CorrectionResult    `json:"graph_correction,omitempty"`
 	Put                      *PutView                   `json:"put,omitempty"`
 	Groups                   []ThreadGroup              `json:"groups,omitempty"`

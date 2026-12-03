@@ -20,6 +20,7 @@ import {
 } from "@/lib/appearance"
 import { ApiError, api } from "@/lib/api"
 import { graphAPI } from "@/lib/graph/api"
+import type { GraphEnrichmentMode } from "@/lib/graph/types"
 import type { DeliveryOptions, InsertMode } from "@/lib/delivery-mode"
 import { parseSlashSubmit } from "@/lib/slash-core"
 import { imageGenerationErrorKey } from "@/lib/messages-image-generation"
@@ -164,7 +165,7 @@ export interface AppState extends ScheduleSlice {
   reorderThreads: (ids: string[]) => Promise<void>
   send: (text: string, images?: SendImage[], opts?: DeliveryOptions & { steer?: boolean; command?: "goal" | "plan"; files?: string[]; fromEventSeq?: number; threadId?: string; historyReport?: boolean }) => Promise<boolean>
   /** Starts a turn that records what this conversation has already established. */
-  extractGraph: (threadId: string, clear?: boolean, ownerId?: string, semantic?: boolean) => Promise<boolean>
+  extractGraph: (threadId: string, clear?: boolean, ownerId?: string, semantic?: boolean | GraphEnrichmentMode) => Promise<boolean>
   continueFailed: (turnId: string) => Promise<boolean>
   setGoal: (text: string, threadId?: string) => Promise<boolean>
   setPlan: (text: string, threadId?: string) => Promise<boolean>

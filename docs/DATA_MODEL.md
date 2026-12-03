@@ -387,8 +387,9 @@ on (`owner_id`, `revision`).
 - **Turn flags.** `turns.work_ledger` and `turns.work_ledger_read_only` are the
   frozen switches (see [`turns`](#turns--one-request-and-everything-done-to-answer-it)).
   `turns.graph_replay` marks a turn that walks completed rounds into the graph
-  from stored evidence. `turns.graph_replay_mode` distinguishes local replay
-  and explicit semantic enrichment. Local writes use the source tool-result
+  from stored evidence. `turns.graph_replay_mode` distinguishes local replay,
+  basic enrichment and detailed enrichment. Basic enrichment records separate
+  subject and relationship receipts for an original source event. Local writes use the source tool-result
   event as the receipt identity. A local clear records its replay-turn identity
   with the new empty revision so recovery can keep already committed batches.
 
@@ -653,7 +654,7 @@ The `id` is the handle the whole troubleshooting story hangs off: the UI shows i
 | `nuwa_enabled` | legacy: set only by turns the removed Nuwa mode started. Nothing writes it now; recovery reads it to end such a turn with "the Nuwa mode was removed" instead of resuming it |
 | `work_ledger`, `work_ledger_read_only` | whether this turn had the graph tools (`swarm.graph` on when it started) and whether planning or disabled automatic recording limited them to reading, frozen for recovery. The columns keep the names they had when the same flags froze the removed work tools; the Go fields are `GraphTools` / `GraphReadOnly` and the JSON is `graph_tools` / `graph_read_only`. An interrupted turn with the flag recovers with the graph tools |
 | `graph_replay` | this turn records findings from the conversation's completed rounds |
-| `graph_replay_mode` | `local` uses persisted tool results, `semantic` uses selected answer excerpts. An empty mode keeps the historical recovery path |
+| `graph_replay_mode` | `local` uses persisted tool results, `semantic_basic` writes subjects and then relationships, and `semantic` runs detailed enrichment |
 | `graph_clear` | explicitly clear the task graph before replay. A local clear's receipt prevents a second clear after restart of the same turn |
 | `goal_continue` | true when the runtime started this turn to keep pursuing an open `/goal`. The timeline records `goal_continued`, not `user_message` |
 | `schedule_run_id` | set when this turn is a scheduled fire; empty for every other origin. Trace joins the run through it |

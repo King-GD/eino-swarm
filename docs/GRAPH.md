@@ -306,7 +306,15 @@ an answer.
   conversation is idle, including after switching inspector tabs. Each
   action starts a dedicated graph turn. Busy and planning conversations
   refuse either action.
-- **Enrich from text** is a separate task action. It processes bounded windows
+- **Subjects and relationships** works in two steps. It reads bounded source excerpts,
+  saves the named subjects they support, and makes those subjects visible.
+  It then uses their stored identities to add explicit relationships from the
+  same sources. A source can produce subjects without a relationship. A
+  failed relationship request leaves the saved subjects available. Repeating
+  the action can finish an incomplete stage without duplicating its writes.
+  The process is the same for every supported conversation model.
+- **Enrich from text** is available from the same task view for updates to
+  existing relationships and to-dos. It processes bounded windows
   from terminal turns in chronological order, with relevant earlier turns and
   current graph state. The model can cite human input, paired tool outcomes and
   assistant excerpts. A citation can select an offered passage by ID or give

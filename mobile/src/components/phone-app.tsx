@@ -452,7 +452,7 @@ export function PhoneApp() {
     setError,
     setPending: setComposerPending,
   }
-  const graphReplay = usePhoneGraphReplay(turnDeps, link, view.threadId)
+  const graphReplay = usePhoneGraphReplay(turnDeps, link, view.threadId, startup?.graph_subjects_and_links_available === true)
   const queueFollowup = (op: string, threadId: string, followupId?: string) =>
     sendPhoneQueue(turnDeps, op, threadId, followupId)
   const postTurn = (op: string, threadId: string, text: string, extra?: ComposerExtra) =>

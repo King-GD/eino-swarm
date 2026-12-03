@@ -200,8 +200,18 @@ test("local replay paints linked work from stored tool results and semantic enri
   await expect.poll(async () => (await scene(stage)).map(({ id }) => id).sort()).toEqual(graph.subjects.map(({ id }) => id).sort())
   const admitted = page.waitForResponse((res) => new URL(res.url()).pathname === `${threadPath}/graph/enrich` && res.request().method() === "POST")
   await semantic.click()
-  expect((await admitted).status()).toBe(202)
+  const enrichment = await admitted
+  expect(enrichment.status()).toBe(202)
+  expect(new URL(enrichment.url()).searchParams.has("mode")).toBe(false)
   expect(requests).toEqual([`${threadPath}/graph/extract`, `${threadPath}/graph/enrich`])
+
+  const subjects = page.getByRole("button", { name: "Subjects and relationships", exact: true })
+  await expect(subjects).toBeEnabled()
+  const subjectsAdmission = page.waitForResponse((res) => new URL(res.url()).pathname === `${threadPath}/graph/enrich` && res.request().method() === "POST")
+  await subjects.click()
+  const focused = await subjectsAdmission
+  expect(focused.status()).toBe(202)
+  expect(new URL(focused.url()).searchParams.get("mode")).toBe("subjects_and_links")
 })
 
 test("archived task recovery reopens the original work records and its project scope", async ({ page, request }, info) => {

@@ -1,6 +1,6 @@
 import { ApiError } from "@/lib/api"
 import type { Turn } from "@/lib/types"
-import type { GraphView } from "./types"
+import { graphSubjectsAndLinks, type GraphEnrichmentMode, type GraphView } from "./types"
 import type { GraphCorrectionRequest, GraphCorrectionResult } from "./corrections"
 
 async function read(path: string, signal?: AbortSignal): Promise<GraphView> {
@@ -34,12 +34,13 @@ export const graphAPI = {
       throw new ApiError(body.error || response.statusText, response.status, body.code)
     }
   },
-  extract: async (threadId: string, clear = false, ownerId?: string, semantic = false): Promise<Turn> => {
+  extract: async (threadId: string, clear = false, ownerId?: string, semantic: boolean | GraphEnrichmentMode = false): Promise<Turn> => {
     const query = new URLSearchParams()
     if (clear) {
       query.set("clear", "1")
       if (ownerId) query.set("owner_id", ownerId)
     }
+    if (semantic === graphSubjectsAndLinks) query.set("mode", semantic)
     const endpoint = `/api/threads/${encodeURIComponent(threadId)}/graph/${semantic ? "enrich" : "extract"}`
     const params = query.toString()
     const response = await fetch(params ? `${endpoint}?${params}` : endpoint, { method: "POST" })

@@ -1607,12 +1607,15 @@ usual mutation rules.
 PC without a model call. It preserves existing rows by default. A confirmed
 rebuild sends `graph_clear: true` with `graph_owner` from the displayed task
 snapshot. A missing confirmation is `bad_request` and an owner mismatch is
-`graph_conflict`. `graph_enrich {thread_id}` runs semantic enrichment and
-preserves existing rows. Both use the same turn admission as desktop, require a
+`graph_conflict`. `graph_enrich {thread_id}` runs detailed enrichment and
+preserves existing rows. A PC that reports `graph_subjects_and_links_available`
+in `meta` accepts `graph_enrichment_mode: "subjects_and_links"` to write named
+subjects before adding explicit relationships. Both use the same turn admission as desktop, require a
 task scope, and can return `busy`, `restoring`, `backup_busy`, `login_required`,
 `graph_disabled` or another engine error. An accepted reply supplies `turn_id`.
-Live watch status reports `graph_replay_mode` as `local` or `semantic` while
-that replay is running. Older hosts return `unknown_op` for the two mutations.
+Live watch status reports `graph_replay_mode` as `local`, `semantic`, or
+`semantic_basic` while that replay is running. Older hosts return `unknown_op`
+for the two mutations.
 
 `catalog` additionally returns `memory_available`; older PCs omit it, so the
 mobile editor requests an upgrade rather than assuming an editable default.
@@ -2033,7 +2036,15 @@ Committed batches are visible as the replay proceeds. The reply is `202` with
 the new `turn`. Work records switched off is
 `409` `graph_disabled`. An unknown conversation is `404`.
 
-`POST /api/threads/:id/graph/enrich` starts an additive semantic turn
+`POST /api/threads/:id/graph/enrich?mode=subjects_and_links` starts an additive
+task turn with `graph_replay_mode: "semantic_basic"`. It first writes named
+subjects from original source excerpts and then adds explicit relationships
+between stored subjects. Both stages cite the original event. An interrupted
+relationship stage leaves completed subject writes visible and can resume
+on a later run. It uses the same admission rules and response as detailed
+enrichment.
+
+`POST /api/threads/:id/graph/enrich` without a mode starts a detailed additive semantic turn
 (`graph_replay_mode: "semantic"`) under the same admission rules. It uses the
 conversation's selected model and explicit thinking level. The auxiliary
 default applies when the conversation has no explicit level. It sends bounded

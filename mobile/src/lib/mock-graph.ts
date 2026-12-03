@@ -1,4 +1,4 @@
-import type { GraphLink, GraphSubject, GraphTodo } from "../../../frontend/src/lib/graph/types"
+import { graphSubjectsAndLinks, type GraphLink, type GraphSubject, type GraphTodo } from "../../../frontend/src/lib/graph/types"
 import { OpGraph, OpGraphCancel, OpGraphCorrect, OpGraphEnrich, OpGraphExtract, OpGraphMerge, type EngineStartup, type RemoteRequest, type RemoteResponse } from "./rpc"
 import type { MockHost } from "./mock-link"
 import type { MockProjects } from "./mock-projects"
@@ -15,6 +15,7 @@ export function mockGraphMeta(): EngineStartup {
     const generation = new URLSearchParams(location.search).get("graph_generation")
     return { graph_available: true, graph_correction_available: true, data_generation: generation === "2" ? 2 : 1 }
   }
+  if (value === "basic") return { graph_available: true, graph_subjects_and_links_available: true, data_generation: 1 }
   return value === "on" || value === "split" || value === "large" || value === "chunked" ? { graph_available: true, data_generation: 1 } : {}
 }
 
@@ -149,23 +150,34 @@ export class MockGraphs {
     if (!thread) return { ok: false, code: "not_found" }
     if (thread.running) return { ok: false, code: "busy" }
     const semantic = req.op === OpGraphEnrich
+    const basic = semantic && req.graph_enrichment_mode === graphSubjectsAndLinks
+    if (req.graph_enrichment_mode && (!basic || !mockGraphMeta().graph_subjects_and_links_available)) {
+      return { ok: false, code: "bad_request" }
+    }
     if (req.graph_clear && (semantic || !req.graph_owner)) return { ok: false, code: "bad_request" }
     if (req.graph_clear && req.graph_owner !== thread.id) return { ok: false, code: "graph_conflict" }
     const turnID = `${thread.id}-graph-${++this.nextTurn}`
     const script = thread.script = (thread.script ?? 0) + 1
     thread.running = true
-    thread.graphReplayMode = semantic ? "semantic" : "local"
+    thread.graphReplayMode = basic ? "semantic_basic" : semantic ? "semantic" : "local"
     host.push(thread, { kind: "user_message", turnID, text: semantic ? "Enrich the working graph" : "Replay this conversation into the working graph" })
     this.later(() => {
       if (thread.script !== script) return
       const previous = this.pictures.get(thread.id)
-      const title = semantic ? "Semantic enrichment completed" : req.graph_clear ? "Rebuild completed" : "Replay completed"
-      const retained = req.graph_clear ? [] : (previous?.todos ?? []).filter((todo) => todo.title !== title)
-      this.pictures.set(thread.id, {
-        revision: (previous?.revision ?? initialRevision) + 1,
-        rebuilt: Boolean(req.graph_clear || previous?.rebuilt),
-        todos: [...retained, { id: turnID, title, status: "done", position: 3 + retained.length, version: 1 }],
-      })
+      const revision = (previous?.revision ?? initialRevision) + 1
+      if (basic) {
+        const graph = mockGraph(thread.id, 0, "", false, previous).graph
+        const links = graph?.links ?? []
+        this.pictures.set(thread.id, { revision, rebuilt: Boolean(previous?.rebuilt), todos: previous?.todos ?? [],
+          links: graph?.subjects?.length && !links.some((link) => link.id === "basic-record")
+            ? [...links, { id: "basic-record", from: "s1", to: "s2", rel: "documented" }] : links })
+      } else {
+        const title = semantic ? "Semantic enrichment completed" : req.graph_clear ? "Rebuild completed" : "Replay completed"
+        const retained = req.graph_clear ? [] : (previous?.todos ?? []).filter((todo) => todo.title !== title)
+        this.pictures.set(thread.id, { revision, rebuilt: Boolean(req.graph_clear || previous?.rebuilt),
+          todos: [...retained, { id: turnID, title, status: "done", position: 3 + retained.length, version: 1 }],
+          links: req.graph_clear ? undefined : previous?.links })
+      }
       host.settle(thread)
       host.push(thread, { kind: "done", turnID })
     }, host.tickMs)

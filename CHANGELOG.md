@@ -55,8 +55,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   legend shows the colors for the node kinds drawn in the current graph.
 - Personal model catalog refresh is transactional: any still-matching discovery
   failure refuses the whole refresh and leaves every listed catalog unchanged.
-- Graph replay accepts only `local` and `semantic` modes. The empty/legacy
-  model-walker path is removed; unknown modes fail closed.
+- Graph replay supports local replay, basic text enrichment and detailed
+  enrichment. Unrecognized modes are rejected.
 - Removed the unused batched `DecidePredicates` API that disagreed with
   `DecidePredicate` on official-source selection, and deleted the unused
   MCP `ToolAliasConfigs` helper in favor of `RegisteredToolsNode`.
@@ -77,6 +77,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - Select saved conversation text to add or correct a task relationship on
   desktop, Web or a paired phone. Work records also offers editing, withdrawal
   and undo without a model call.
+- Work records offers **Subjects and relationships**, which displays named
+  subjects before looking for explicit relationships. **Enrich from text** remains available for corrections
+  to existing relationships and to-dos.
 
 - Skill evaluation can compare frozen catalog variants and audit recorded
   task reads by catalog and revision. Maintenance reads leave task usage counts

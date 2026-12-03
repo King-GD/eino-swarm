@@ -108,10 +108,11 @@ the list. Use the **Graph scope** dropdown in a project task to switch between
 findings from the current task into the project and keeps the task graph open.
 **Replay into the graph** adds supported results from completed rounds on the
 paired computer without using a model. If the graph already has records, choose
-whether to keep them or clear the graph before replay. **Enrich from text**
-uses the task's selected model to read completed answers. Both actions are
-available in the task view while the conversation is idle. Update the paired
-PC if it supports graph reads but cannot start either action.
+whether to keep them or clear the graph before replay. **Subjects and relationships**
+uses the task's selected model to save named subjects, then adds explicit
+relationships. **Enrich from text** also handles changes to existing
+relationships and to-dos. These actions are available in the task view while
+the conversation is idle. An older paired PC can still offer **Enrich from text**.
 
 Select words in a saved message and tap **Fix graph** to bring those words into a
 relationship draft. Confirm the two subjects and the relationship, then save

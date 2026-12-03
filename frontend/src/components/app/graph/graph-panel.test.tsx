@@ -67,11 +67,13 @@ describe("the work-record panel", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
     expect(screen.getByRole("button", { name: "Replay into the graph" })).toBeDisabled()
     expect(screen.getByRole("button", { name: "Enrich from text" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Subjects and relationships" })).toBeDisabled()
     expect(screen.getByText("Reading completed answers with the selected model…")).toBeVisible()
 
     act(() => useApp.setState({ status: { running: false, turn_id: "enrich" } }))
     expect(screen.getByRole("button", { name: "Replay into the graph" })).toBeEnabled()
     expect(screen.getByRole("button", { name: "Enrich from text" })).toBeEnabled()
+    expect(screen.getByRole("button", { name: "Subjects and relationships" })).toBeEnabled()
   })
 
   it("lists to-dos in order with done struck through and a failure's reason shown", async () => {

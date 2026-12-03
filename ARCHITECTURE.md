@@ -2769,6 +2769,12 @@ the write and the store validates the original byte selection, relationship
 versions and request identity before committing a revision. The existing
 graph update path refreshes clients. The write does not start a model turn.
 
+Basic enrichment commits supported subjects before requesting explicit
+relationships for those stored identities and their original source. Its
+receipts distinguish subject and relationship stages so a later replay can
+resume incomplete work. Detailed enrichment uses its existing receipts for
+facts, revisions and to-dos. Both modes use the conversation's selected model.
+
 Writes are ordered against settings changes and turn removal. Ordinary writes
 cite an exact source excerpt on each subject, link or to-do. Each numeric
 ref locates a durable tool result under the caller's scoped identity. The
