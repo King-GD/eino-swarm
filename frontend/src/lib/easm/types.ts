@@ -63,7 +63,7 @@ export interface EasmEdge {
   confirmed?: boolean
 }
 
-/** Enumerated cross-branch relation types (definition v4). */
+/** Enumerated cross-branch relation types (definition v3). */
 export type RelationType =
   | "same_entity" | "invests_in" | "branch_of" | "officer_of" | "located_at" | "contact_of"
   | "filing_subject" | "icp_covers" | "cert_covers" | "cert_subject" | "org_is" | "mail_service"
@@ -135,7 +135,7 @@ export interface EasmResult {
   collection: EasmCollection
   nodes: EasmNode[]
   edges: EasmEdge[]
-  /** Absent before definition v4 and on a portrait without cross-branch links. */
+  /** Absent before definition v3 and on a portrait without cross-branch links. */
   relations?: EasmRelation[]
   summary?: { clues?: number; fofa_assets?: number; fofa_ips?: number }
   heat: { date: string; value: number }[]

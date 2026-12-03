@@ -219,7 +219,13 @@ type Observation struct {
 	IsExpired *bool  `json:"is_expired,omitempty"`
 }
 
+type ContactEmail struct {
+	Address string `json:"address"`
+	Label   string `json:"label,omitempty"`
+}
+
 type Detail struct {
+	Emails         []ContactEmail `json:"emails,omitempty"`
 	Description    string         `json:"description,omitempty"`
 	Logo           string         `json:"logo,omitempty"`
 	Website        string         `json:"website,omitempty"`

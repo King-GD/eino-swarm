@@ -320,12 +320,7 @@
               "icp",
               "icon_hash",
               "ipc",
-              "fid",
-              "vuln",
-              "url",
-              "person",
-              "address",
-              "other"
+              "fid"
             ]
           },
           "label": {
@@ -433,11 +428,6 @@
                         "icon_hash",
                         "ipc",
                         "fid",
-                        "vuln",
-                        "url",
-                        "person",
-                        "address",
-                        "other",
                         "domain"
                       ]
                     },

@@ -425,10 +425,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   fits the side panel.
 
 - EASM panels can carry cross-branch relations between existing nodes (definition
-  v4). The graph does not draw them by default and they do not move the layout.
+  v3). The graph does not draw them by default and they do not move the layout.
   Hovering one end lights the other end and draws an arrowed line between them,
-  solid when the relation is confirmed and dashed when it is not. Phones keep the
-  v3 portrait without relations.
+  solid when the relation is confirmed and dashed when it is not. Paired phones receive the fields supported by their bundled panel version.
 
 - The EASM graph can show vulnerability, URL, person, address and other nodes, each
   with its own icon and colour. A published mailbox is contact detail of the node it

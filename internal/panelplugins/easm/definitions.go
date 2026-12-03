@@ -3,7 +3,7 @@ package easm
 import (
 	"encoding/json"
 	"fmt"
-	"strconv"
+	"slices"
 
 	"github.com/LubyRuffy/eino-swarm/frontend"
 	"github.com/LubyRuffy/eino-swarm/internal/taskpanel"
@@ -13,14 +13,13 @@ const (
 	PanelID              = "easm-asset-portrait"
 	LegacyPanelVersion   = "1"
 	PreviousPanelVersion = "2"
-	MailboxPanelVersion  = "3"
-	PanelVersion         = "4"
+	PanelVersion         = "3"
 )
 
 // PanelVersions lists every published EASM contract, oldest first. The first
 // entry is what a client that names no version receives.
 func PanelVersions() ([]taskpanel.Definition, error) {
-	return decodePanelDefinitions(frontend.EASMV1Definition(), frontend.EASMV2Definition(), frontend.EASMV3Definition(), frontend.TaskPanelCatalog())
+	return decodePanelDefinitions(frontend.EASMV1Definition(), frontend.EASMV2Definition(), frontend.TaskPanelCatalog())
 }
 
 // PanelDefinitions returns the first published contract and the current one
@@ -33,12 +32,12 @@ func PanelDefinitions() (legacy, current taskpanel.Definition, err error) {
 	return published[0], published[len(published)-1], nil
 }
 
-func decodePanelDefinitions(v1JSON, v2JSON, v3JSON, catalogJSON []byte) ([]taskpanel.Definition, error) {
+func decodePanelDefinitions(v1JSON, v2JSON, catalogJSON []byte) ([]taskpanel.Definition, error) {
 	var published []taskpanel.Definition
 	for _, legacy := range []struct {
 		name, version string
 		body          []byte
-	}{{"v1", LegacyPanelVersion, v1JSON}, {"v2", PreviousPanelVersion, v2JSON}, {"v3", MailboxPanelVersion, v3JSON}} {
+	}{{"v1", LegacyPanelVersion, v1JSON}, {"v2", PreviousPanelVersion, v2JSON}} {
 		var definition taskpanel.Definition
 		if err := json.Unmarshal(legacy.body, &definition); err != nil {
 			return nil, fmt.Errorf("decode EASM %s panel definition: %w", legacy.name, err)
@@ -60,26 +59,17 @@ func decodePanelDefinitions(v1JSON, v2JSON, v3JSON, catalogJSON []byte) ([]taskp
 	return nil, fmt.Errorf("EASM v%s panel definition is missing from the catalog", PanelVersion)
 }
 
-// ClientVersion names the contract a paired client that asked for requested
-// gets for a panel stored at storedVersion. An unmatched request is not
-// negotiated here; panelRequestValid refuses it first. An empty request is an
-// older phone and receives the oldest published contract.
+// ClientVersion selects the newest published contract both sides can read.
+// An empty request comes from a v1 phone. Unknown versions have no projection.
 func ClientVersion(storedVersion, requestedVersion string) string {
-	stored, ok := panelVersionNumber(storedVersion)
-	if !ok {
+	published := []string{LegacyPanelVersion, PreviousPanelVersion, PanelVersion}
+	if requestedVersion == "" {
+		requestedVersion = LegacyPanelVersion
+	}
+	stored := slices.Index(published, storedVersion)
+	requested := slices.Index(published, requestedVersion)
+	if stored < 0 || requested < 0 {
 		return ""
 	}
-	if requestedVersion == "" {
-		return LegacyPanelVersion
-	}
-	requested, ok := panelVersionNumber(requestedVersion)
-	if !ok || requested >= stored {
-		return storedVersion
-	}
-	return requestedVersion
-}
-
-func panelVersionNumber(version string) (int, bool) {
-	number, err := strconv.Atoi(version)
-	return number, err == nil && number > 0
+	return published[min(stored, requested)]
 }

@@ -117,7 +117,7 @@ func TestStartupUpgradesASavedV2EASMPanel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	previous, current := published[len(published)-2], published[len(published)-1]
+	previous, current := published[1], published[len(published)-1]
 	db, err := store.Open(cfg.DBPath())
 	if err != nil {
 		t.Fatal(err)
@@ -156,7 +156,7 @@ func TestStartupUpgradesASavedV2EASMPanel(t *testing.T) {
 		t.Fatalf("v2 startup upgrade = plugin %q, revision %d, state %s, error %v",
 			upgraded.PluginVersion, upgraded.Revision, upgraded.State, err)
 	}
-	if previous.Version == current.Version {
-		t.Fatal("fixture needs two distinct published contracts")
+	if previous.Version != "2" || current.Version != "3" {
+		t.Fatal("fixture must exercise the v2 to v3 upgrade")
 	}
 }

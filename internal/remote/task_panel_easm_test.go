@@ -18,7 +18,7 @@ func TestPhoneReadsTheNegotiatedEASMDefinitionOverTheSealedLink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Run("old and new phones on a host with a v2 panel", func(t *testing.T) {
+	t.Run("old and new phones on a host with a current panel", func(t *testing.T) {
 		e, _, source := phonePanelFixture(t)
 		panel, err := e.Store().OpenTaskPanel(t.Context(), current, source)
 		if err != nil {
@@ -66,11 +66,11 @@ func TestPhoneReadsTheNegotiatedEASMDefinitionOverTheSealedLink(t *testing.T) {
 		}
 		body = readEASMPhoneBody(t, relay, panel, current.Version, nil, false)
 		if body.Panel == nil || body.Panel.PluginVersion != newManifest || !taskpanel.DefinitionsMatch(body.Panel.Definition, current) || !bytes.Equal(body.Panel.State, panel.State) {
-			t.Fatal("new phone did not get the committed v2 snapshot")
+			t.Fatal("new phone did not get the committed current snapshot")
 		}
 		body = readEASMPhoneBody(t, relay, panel, current.Version, &base, false)
 		if body.Panel != nil || body.Change == nil || body.Change.BaseRevision != base || !bytes.Contains(body.Change.Operations, []byte(`/clouds/0/services/0/count`)) {
-			t.Fatal("new phone did not receive its eligible v2 patch")
+			t.Fatal("new phone did not receive its eligible current patch")
 		}
 		stored, err := e.Store().TaskPanel(t.Context(), panel.ThreadID, panel.ID)
 		if err != nil || !bytes.Equal(stored.State, panel.State) || !taskpanel.DefinitionsMatch(stored.Definition, current) {
@@ -174,7 +174,7 @@ func TestEASMLegacyTransferRefusesMalformedStoredState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, state := range []string{`[]`, `{"collection":[]}`, `{"collection":{"steps":{}}}`, `{"collection":{"steps":null}}`, `{"collection":{"steps":[42]}}`, `{"collection":{"steps":[]}}`} {
+	for _, state := range []string{`{`, `[]`, `{"collection":[]}`, `{"collection":{"steps":{}}}`, `{"collection":{"steps":null}}`, `{"collection":{"steps":[42]}}`, `{"collection":{"steps":[]}}`} {
 		if _, _, err := projectEASMPanel(taskpanel.Panel{PluginVersion: current.Version, Definition: current, State: json.RawMessage(state)}, nil, ""); err == nil {
 			t.Fatalf("legacy projection accepted corrupt state: %s", state)
 		}
@@ -188,9 +188,9 @@ func TestEASMPhonesReceiveTheContractTheirBundleNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v1, v2, v3, v4 := published[0], published[1], published[2], published[3]
+	v1, v2, v3 := published[0], published[1], published[2]
 	e, _, source := phonePanelFixture(t)
-	panel, err := e.Store().OpenTaskPanel(t.Context(), v4, source)
+	panel, err := e.Store().OpenTaskPanel(t.Context(), v3, source)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,11 +201,13 @@ func TestEASMPhonesReceiveTheContractTheirBundleNames(t *testing.T) {
 		}},
 		"nodes": []any{
 			map[string]any{"id": "root", "kind": "root", "label": "Subject",
-				"detail": map[string]any{"emails": []any{map[string]any{"address": "contact@example.test", "label": "Contact"}}}},
+				"detail": map[string]any{"emails": []any{map[string]any{"address": "contact@example.test", "label": "Contact"}},
+					"features": []any{map[string]any{"kind": "url", "value": "site", "node_id": "v3-link"}, map[string]any{"kind": "domain", "value": "example.test", "node_id": "domain"}}}},
 			map[string]any{"id": "domain", "kind": "domain", "label": "example.test"},
 			map[string]any{"id": "filing", "kind": "feature", "featureKind": "icp", "label": "Filing"},
+			map[string]any{"id": "v3-link", "kind": "feature", "featureKind": "url", "label": "Site"},
 		},
-		"edges":     []any{map[string]any{"source": "root", "target": "domain"}, map[string]any{"source": "root", "target": "filing"}},
+		"edges":     []any{map[string]any{"source": "root", "target": "domain"}, map[string]any{"source": "root", "target": "filing"}, map[string]any{"source": "root", "target": "v3-link"}},
 		"relations": []any{map[string]any{"source": "filing", "target": "domain", "type": "icp_covers", "confirmed": true}},
 		"heat":      []any{}, "components": []any{},
 		"clouds": []map[string]any{{"name": "Provider", "category": "mail", "assets": 1, "ips": 1,
@@ -221,8 +223,7 @@ func TestEASMPhonesReceiveTheContractTheirBundleNames(t *testing.T) {
 	}{
 		{v2.Version, v2, false, true, false},
 		{v1.Version, v1, false, false, false},
-		{v3.Version, v3, true, true, false},
-		{v4.Version, v4, true, true, true},
+		{v3.Version, v3, true, true, true},
 	} {
 		body := readEASMPhoneBody(t, relay, panel, want.version, nil, false)
 		if body.Panel == nil || body.Panel.PluginVersion != want.version ||
@@ -238,8 +239,28 @@ func TestEASMPhonesReceiveTheContractTheirBundleNames(t *testing.T) {
 		if got := bytes.Contains(body.Panel.State, []byte(`"clouds"`)); got != want.clouds {
 			t.Fatalf("phone v%s clouds = %t", want.version, got)
 		}
+		if bytes.Contains(body.Panel.State, []byte("v3-link")) != want.relations || !bytes.Contains(body.Panel.State, []byte("example.test")) {
+			t.Fatalf("phone v%s feature projection", want.version)
+		}
 		if got := bytes.Contains(body.Panel.State, []byte(`"relations"`)); got != want.relations {
 			t.Fatalf("phone v%s relations = %t", want.version, got)
 		}
+	}
+}
+
+func TestEASMTransferRefusesAnUnpublishedVersion(t *testing.T) {
+	legacy, current, err := easm.PanelDefinitions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	panel := taskpanel.Panel{PluginVersion: current.Version, Definition: current, State: current.InitialState}
+	for _, requested := range []string{"4", "unknown"} {
+		if _, _, err := projectEASMPanel(panel, nil, requested); err == nil {
+			t.Fatal("accepted unknown phone capability", requested)
+		}
+	}
+	panel.PluginVersion = "4"
+	if _, _, err := projectEASMPanel(panel, nil, legacy.Version); err == nil {
+		t.Fatal("relabeled an unknown saved panel")
 	}
 }

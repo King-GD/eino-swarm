@@ -1,8 +1,10 @@
 package remote
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/LubyRuffy/eino-swarm/internal/panelplugins/easm"
 	"github.com/LubyRuffy/eino-swarm/internal/taskpanel"
@@ -16,25 +18,19 @@ func projectEASMPanel(panel taskpanel.Panel, change *taskpanel.Change, version s
 	if err != nil {
 		return taskpanel.Panel{}, nil, err
 	}
-	known := false
-	for _, definition := range published {
-		if panel.PluginVersion == definition.Version && taskpanel.DefinitionsMatch(panel.Definition, definition) {
-			known = true
-			break
-		}
-	}
-	if !known {
+	stored, ok := publishedVersion(published, panel.PluginVersion)
+	if !ok || !taskpanel.DefinitionsMatch(panel.Definition, stored) {
 		return taskpanel.Panel{}, nil, fmt.Errorf("unknown EASM panel definition")
 	}
 	target := easm.ClientVersion(panel.PluginVersion, version)
-	if target == "" || target == panel.PluginVersion {
+	if target == panel.PluginVersion {
 		return panel, change, nil
 	}
 	definition, ok := publishedVersion(published, target)
 	if !ok {
 		return taskpanel.Panel{}, nil, fmt.Errorf("unknown EASM panel definition")
 	}
-	state, err := projectEASMState(panel.State, definition)
+	state, err := projectEASMState(panel, definition)
 	if err != nil {
 		return taskpanel.Panel{}, nil, err
 	}
@@ -52,112 +48,75 @@ func publishedVersion(published []taskpanel.Definition, version string) (taskpan
 	return taskpanel.Definition{}, false
 }
 
-func projectEASMState(raw json.RawMessage, target taskpanel.Definition) (json.RawMessage, error) {
-	state := raw
-	var err error
-	if target.Version != easm.PanelVersion {
-		if state, err = withoutEASMRelations(state); err != nil {
-			return nil, err
-		}
+// A downgrade is a read-only projection. Validate the pinned source shape
+// before walking it, and retain number literals when re-encoding old fields.
+func projectEASMState(panel taskpanel.Panel, target taskpanel.Definition) (json.RawMessage, error) {
+
+	var state map[string]any
+	decoder := json.NewDecoder(bytes.NewReader(panel.State))
+	decoder.UseNumber()
+	if err := decoder.Decode(&state); err != nil {
+		return nil, err
 	}
-	if target.Version != easm.PanelVersion && target.Version != easm.MailboxPanelVersion {
-		if state, err = withoutEASMEmails(state); err != nil {
-			return nil, err
-		}
+	if err := taskpanel.ValidateState(panel.Definition, panel.State); err != nil {
+		return nil, err
+	}
+	if panel.PluginVersion == easm.PanelVersion {
+		delete(state, "relations")
+		projectEarlierClues(state)
 	}
 	if target.Version == easm.LegacyPanelVersion {
-		if state, err = legacyEASMState(state); err != nil {
-			return nil, err
-		}
+		delete(state, "clouds")
+		collection := state["collection"].(map[string]any)
+		collection["steps"] = slices.DeleteFunc(collection["steps"].([]any), func(item any) bool {
+			return item.(map[string]any)["id"] == string(easm.StepClouds)
+		})
 	}
-	if err := taskpanel.ValidateState(target, state); err != nil {
+	raw, err := json.Marshal(state)
+	if err != nil {
 		return nil, err
 	}
-	return state, nil
+	if err := taskpanel.ValidateState(target, raw); err != nil {
+		return nil, err
+	}
+	return raw, nil
 }
 
-// withoutEASMRelations drops the cross-branch relations v4 added beside the tree.
-func withoutEASMRelations(raw json.RawMessage) (json.RawMessage, error) {
-	var state map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &state); err != nil {
-		return nil, err
-	}
-	if _, ok := state["relations"]; !ok {
-		return raw, nil
-	}
-	delete(state, "relations")
-	return json.Marshal(state)
-}
-
-// withoutEASMEmails drops the contact mailboxes v3 added to node details.
-func withoutEASMEmails(raw json.RawMessage) (json.RawMessage, error) {
-	var state map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &state); err != nil {
-		return nil, err
-	}
-	var nodes []map[string]json.RawMessage
-	if err := json.Unmarshal(state["nodes"], &nodes); err != nil {
-		return nil, err
-	}
-	for _, node := range nodes {
-		var detail map[string]json.RawMessage
-		if err := json.Unmarshal(node["detail"], &detail); err != nil {
-			continue
+// The v1 and v2 enums cannot represent these clues. Only remove a link
+// when its own feature or one of its referenced nodes is omitted.
+func projectEarlierClues(state map[string]any) {
+	removed := make(map[string]bool)
+	nodes := slices.DeleteFunc(state["nodes"].([]any), func(item any) bool {
+		node := item.(map[string]any)
+		if v3Feature(node["featureKind"]) {
+			removed[node["id"].(string)] = true
+			return true
 		}
-		if _, ok := detail["emails"]; !ok {
-			continue
-		}
+		return false
+	})
+	state["nodes"] = nodes
+	for _, item := range nodes {
+		detail, _ := item.(map[string]any)["detail"].(map[string]any)
 		delete(detail, "emails")
-		encoded, err := json.Marshal(detail)
-		if err != nil {
-			return nil, err
+		if features, ok := detail["features"].([]any); ok {
+			detail["features"] = slices.DeleteFunc(features, func(item any) bool {
+				feature := item.(map[string]any)
+				id, _ := feature["node_id"].(string)
+				return v3Feature(feature["kind"]) || removed[id]
+			})
 		}
-		node["detail"] = encoded
 	}
-	encoded, err := json.Marshal(nodes)
-	if err != nil {
-		return nil, err
-	}
-	state["nodes"] = encoded
-	return json.Marshal(state)
+	state["edges"] = slices.DeleteFunc(state["edges"].([]any), func(item any) bool {
+		edge := item.(map[string]any)
+		return removed[edge["source"].(string)] || removed[edge["target"].(string)]
+	})
 }
 
-func legacyEASMState(raw json.RawMessage) (json.RawMessage, error) {
-	var state, collection map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &state); err != nil {
-		return nil, err
+func v3Feature(kind any) bool {
+	switch kind {
+	case "vuln", "url", "person", "address", "other":
+		return true
+	default:
+		return false
 	}
-	if err := json.Unmarshal(state["collection"], &collection); err != nil {
-		return nil, err
-	}
-	var steps []json.RawMessage
-	if err := json.Unmarshal(collection["steps"], &steps); err != nil {
-		return nil, err
-	}
-	if steps == nil {
-		return nil, fmt.Errorf("EASM collection steps must be an array")
-	}
-	retained := make([]json.RawMessage, 0, len(steps))
-	for _, rawStep := range steps {
-		var step struct {
-			ID string `json:"id"`
-		}
-		if err := json.Unmarshal(rawStep, &step); err != nil {
-			return nil, err
-		}
-		if step.ID != string(easm.StepClouds) {
-			retained = append(retained, rawStep)
-		}
-	}
-	var err error
-	collection["steps"], err = json.Marshal(retained)
-	if err != nil {
-		return nil, err
-	}
-	state["collection"], err = json.Marshal(collection)
-	if err != nil {
-		return nil, err
-	}
-	delete(state, "clouds")
-	return json.Marshal(state)
 }

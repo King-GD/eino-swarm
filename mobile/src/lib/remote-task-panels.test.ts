@@ -82,3 +82,16 @@ it("keeps an unknown older host separate from an empty manifest", async () => {
   await expect(listTaskPanels(link, "t")).rejects.toMatchObject({ code: "unknown_op" })
   await expect(listTaskPanels(link, "t")).rejects.toThrow("manifest")
 })
+
+it("opens the released v2 PC's portrait after version negotiation", async () => {
+  const rpc = vi.fn(async (request: Omit<RemoteRequest, "v" | "id">) => {
+    if (request.easm_panel_version === "3") return { ...base, ok: false, code: "bad_request", error: "invalid panel request identity" }
+    if (request.op === OpTaskPanels) return { ...base, task_panels: [] }
+    return { ...base, panel_transfer: transfer({ panel }, request) }
+  })
+  const link = { rpc, alive: () => true } as unknown as RemoteLink
+  await listTaskPanels(link, "t")
+  expect(await readTaskPanel(link, "t", "p")).toEqual({ panel })
+  expect(rpc.mock.calls.slice(0, 3).map(([r]) => r.easm_panel_version)).toEqual(["3", "2", "2"])
+  expect(rpc.mock.calls.slice(3).every(([r]) => r.transfer_id && !r.easm_panel_version)).toBe(true)
+})

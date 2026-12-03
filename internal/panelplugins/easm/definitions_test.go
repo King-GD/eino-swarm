@@ -8,15 +8,32 @@ import (
 	"github.com/LubyRuffy/eino-swarm/internal/taskpanel"
 )
 
+// Release v0.2.2 shipped these definitions. Comparing the whole pinned
+// contract catches a later enum edit that would strand its saved panels.
+func TestLegacyEASMDefinitionsMatchTheRelease(t *testing.T) {
+	for _, tc := range []struct {
+		raw    []byte
+		digest string
+	}{
+		{frontend.EASMV1Definition(), "58751c4e954cd9b160c20aeb1cb558669cf7c1fb24d2e842d5d2086bc6a61bcb"},
+		{frontend.EASMV2Definition(), "d0d980b4874bf2232d54d89fd56ad728a1d6147b147b398dba409be2911d50bb"},
+	} {
+		got, err := taskpanel.Digest(json.RawMessage(tc.raw))
+		if err != nil || got != tc.digest {
+			t.Fatalf("published definition digest = %s, err = %v", got, err)
+		}
+	}
+}
+
 func TestPublishedEASMDefinitionsPreserveEarlierStates(t *testing.T) {
 	published, err := PanelVersions()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(published) != 4 {
+	if len(published) != 3 {
 		t.Fatalf("published contracts = %d", len(published))
 	}
-	for i, want := range []string{"1", "2", "3", "4"} {
+	for i, want := range []string{"1", "2", "3"} {
 		if published[i].ID != PanelID || published[i].Version != want {
 			t.Fatalf("definition %d identity = %s v%s", i, published[i].ID, published[i].Version)
 		}
@@ -49,8 +66,7 @@ func TestPublishedEASMDefinitionsPreserveEarlierStates(t *testing.T) {
 	if err := taskpanel.ValidateState(current, withEmails); err != nil {
 		t.Fatal(err)
 	}
-	// v4 adds cross-branch relations beside the tree; v3 must still refuse them
-	// so a v3 phone is never handed a field its renderer does not know.
+	// The same v3 contract introduces both mailboxes and cross-branch relations.
 	portrait["nodes"] = []any{
 		map[string]any{"id": "root", "kind": "root", "label": "Subject"},
 		map[string]any{"id": "a", "kind": "domain", "label": "a.test"},
@@ -62,8 +78,8 @@ func TestPublishedEASMDefinitionsPreserveEarlierStates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := taskpanel.ValidateState(published[2], withRelations); err == nil {
-		t.Fatal("v3 accepted relations introduced in v4")
+	if err := taskpanel.ValidateState(published[1], withRelations); err == nil {
+		t.Fatal("v2 accepted relations introduced in v3")
 	}
 	if err := taskpanel.ValidateState(current, withRelations); err != nil {
 		t.Fatal(err)
@@ -72,7 +88,7 @@ func TestPublishedEASMDefinitionsPreserveEarlierStates(t *testing.T) {
 	portrait["relations"] = []any{map[string]any{"source": "b", "target": "a", "type": "anything", "confirmed": true}}
 	freeText, _ := json.Marshal(portrait)
 	if err := taskpanel.ValidateState(current, freeText); err == nil {
-		t.Fatal("v4 accepted a relation type outside the enumeration")
+		t.Fatal("v3 accepted a relation type outside the enumeration")
 	}
 }
 
@@ -80,19 +96,16 @@ func TestEASMDefinitionsRefuseMissingOrInvalidEmbeddedContracts(t *testing.T) {
 	validLegacy := frontend.EASMV1Definition()
 	validCatalog := frontend.TaskPanelCatalog()
 	validPrevious := frontend.EASMV2Definition()
-	validMailbox := frontend.EASMV3Definition()
 	wrong := []byte(`{"id":"easm-asset-portrait","version":"99"}`)
-	for _, input := range []struct{ legacy, previous, mailbox, catalog []byte }{
-		{nil, validPrevious, validMailbox, validCatalog},
-		{validLegacy, nil, validMailbox, validCatalog},
-		{validLegacy, validPrevious, nil, validCatalog},
-		{validLegacy, wrong, validMailbox, validCatalog},
-		{validLegacy, validPrevious, wrong, validCatalog},
-		{wrong, validPrevious, validMailbox, validCatalog},
-		{validLegacy, validPrevious, validMailbox, nil},
-		{validLegacy, validPrevious, validMailbox, []byte("[]")},
+	for _, input := range []struct{ legacy, previous, catalog []byte }{
+		{nil, validPrevious, validCatalog},
+		{validLegacy, nil, validCatalog},
+		{validLegacy, wrong, validCatalog},
+		{wrong, validPrevious, validCatalog},
+		{validLegacy, validPrevious, nil},
+		{validLegacy, validPrevious, []byte("[]")},
 	} {
-		if _, err := decodePanelDefinitions(input.legacy, input.previous, input.mailbox, input.catalog); err == nil {
+		if _, err := decodePanelDefinitions(input.legacy, input.previous, input.catalog); err == nil {
 			t.Fatal("invalid catalog data was accepted")
 		}
 	}
@@ -102,17 +115,14 @@ func TestEASMDefinitionsRefuseMissingOrInvalidEmbeddedContracts(t *testing.T) {
 // gets the oldest still-readable one, never the current schema.
 func TestClientVersionNamesTheContractAPhoneReceives(t *testing.T) {
 	for _, tc := range []struct{ stored, requested, want string }{
-		{"4", "", "1"},
-		{"4", "3", "3"},
-		{"4", "4", "4"},
-		{"3", "4", "3"},
 		{"3", "", "1"},
 		{"3", "1", "1"},
 		{"3", "2", "2"},
 		{"3", "3", "3"},
 		{"2", "3", "2"},
 		{"2", "", "1"},
-		{"3", "9", "3"},
+		{"3", "9", ""},
+		{"4", "3", ""},
 		{"custom", "3", ""},
 	} {
 		if got := ClientVersion(tc.stored, tc.requested); got != tc.want {
