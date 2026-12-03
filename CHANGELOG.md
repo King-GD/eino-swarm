@@ -16,6 +16,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 - Ordinary turns deliver a same-turn answer after repeated invalid scheduling
   verification responses. Desktop and phone keep format diagnostics in Trace.
+- An ordinary turn restored from a legacy schedule-verification pause can
+  publish its replacement answer even when the checkpoint carries the previous
+  candidate's markers on reasoning or tool messages.
 - Paired phones offer both task graph actions and a single dropdown for
   switching between the current task and project graph.
 - Keep the empty scheduled-check correction allowance across engine

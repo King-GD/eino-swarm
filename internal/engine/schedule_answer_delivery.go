@@ -25,7 +25,16 @@ const scheduleAnswerFallbackEN = "I don’t have enough verified information to 
 const scheduleAnswerFallbackZH = "目前能确认的信息不足以给出完整答复。"
 
 func (rt *runtime) rewriteScheduleInput(turn *store.Turn, res swarm.RunResult, messages []adk.Message) []adk.Message {
-	input := stitchManagerToolResults(nextManagerMessages(res, messages, nil), rt.engine.managerToolResults(turn.ID))
+	input := withoutPendingManagerProse(nextManagerMessages(res, messages, nil))
+	// Older checkpoints preserve the superseded identity on reasoning and tool
+	// messages. The prose filter copied those messages, so detach their marker
+	// before the next generation assigns its own private answer identity.
+	for _, message := range input {
+		if message != nil && message.Extra[pendingScheduleAnswerKey] != nil {
+			delete(message.Extra, pendingScheduleAnswerKey)
+		}
+	}
+	input = stitchManagerToolResults(input, rt.engine.managerToolResults(turn.ID))
 	input = withoutScheduleAnswerRewriteCue(dropTrailingIncompleteToolCalls(input))
 	return append(input, runtimeUserMessage(scheduleAnswerRewriteCue))
 }
