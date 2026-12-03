@@ -51,6 +51,14 @@ export function persistPayload(
       patch.swarm.schedule_answer_model = schedule_answer_model
     }
   }
+  if (next.model_timeouts) {
+    for (const field of ["first_byte_timeout_seconds", "stream_idle_timeout_seconds"] as const) {
+      if (next.model_timeouts[field] !== baseline.model_timeouts?.[field]) {
+        patch.model_timeouts ??= {}
+        patch.model_timeouts[field] = next.model_timeouts[field]
+      }
+    }
+  }
   if (!same(next.models, baseline.models)) {
     patch.models = {
       default: next.models.default,

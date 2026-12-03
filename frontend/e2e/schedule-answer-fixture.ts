@@ -2,6 +2,8 @@ import { createServer, type ServerResponse } from "node:http"
 import { setTimeout as delay } from "node:timers/promises"
 
 export const unsupportedScheduleAnswer = "A new future check is already armed every 90 seconds."
+export const originalScopeQuoteAnswer = "The inspection is complete. This conversation already has a check set for every 90 seconds."
+export const safeScopeQuoteAnswer = "The inspection is complete. No follow-up was arranged."
 const externalObservation = "The archive service polls its queue every 45 seconds."
 const confirmedCheck = "A recurring check is confirmed for every 90 seconds."
 export const verifiedScheduleAnswer = externalObservation + " " + confirmedCheck
@@ -43,8 +45,19 @@ export async function startScheduleAnswerFixture({ secondPolicyDelayMS = 0, seco
           if (input.stream || input.tools?.length || input.tool_choice !== "none" || input.messages.length !== 2 || input.messages[0].role !== "system" || input.messages[1].role !== "user") throw new Error("Claim policy must remain a separate read-only request")
           checks += 1
           if (invalid) {
-            res.writeHead(200, { "Content-Type": "application/json" })
-            res.end(JSON.stringify({ choices: [{ index: 0, message: { role: "assistant", content: "{private-format-error" }, finish_reason: "stop" }] }))
+            const request = JSON.parse(input.messages[1].content ?? "") as { messages?: string[] }
+            const candidate = request.messages?.length === 1 && request.messages[0]
+            if (candidate === originalScopeQuoteAnswer) {
+              policy(res, { claims: [{
+                quote: "This conversation already has a check set for every 90 seconds.",
+                scope: "thread", scope_quote: "private-format-error", new: true, every_s: 90,
+                stance: "affirmed", temporal: "current", attribution: "assistant",
+              }] })
+            } else if (candidate === safeScopeQuoteAnswer) {
+              policy(res, { claims: [] })
+            } else {
+              throw new Error("Unexpected candidate for invalid scope quote test")
+            }
             return
           }
           const failureStatus = unavailable ? 503 : checks > 1 ? secondPolicyFailures[checks - 2] : undefined
@@ -70,6 +83,12 @@ export async function startScheduleAnswerFixture({ secondPolicyDelayMS = 0, seco
           return
         }
         managerRequests += 1
+        if (invalid) {
+          if (managerRequests > 2) throw new Error(`Unbounded manager requests after invalid classification: ${managerRequests}`)
+          if (managerRequests === 2 && input.tools?.length) throw new Error("The safe rewrite cannot call tools")
+          response(res, { role: "assistant", content: managerRequests === 1 ? originalScopeQuoteAnswer : safeScopeQuoteAnswer })
+          return
+        }
         if (uncorrected) {
           if (managerRequests > 6) throw new Error(`Unbounded goal correction: ${managerRequests}`)
           if (managerRequests === 2) await arm

@@ -46,12 +46,12 @@ describe("agent failure details", () => {
     expect(useSettingsSheet.getState()).toMatchObject({ open: true, section: "swarm", focus: "max_turns" })
   })
 
-  it("opens Models for a provider stream-idle timeout without guessing the provider field", () => {
+  it("focuses the local model stream idle timeout", () => {
     render(<AgentFailure agent={worker("provider: stream idle timeout after 2m0s")} />)
     expect(screen.getByRole("alert")).toHaveTextContent("The model service stopped sending data for 2m0s.")
-    expect(screen.getByRole("alert")).toHaveTextContent("the provider used by this task")
+    expect(screen.getByRole("alert")).toHaveTextContent("this computer’s stream idle timeout")
     fireEvent.click(screen.getByRole("button", { name: "Model timeout settings" }))
-    expect(useSettingsSheet.getState()).toMatchObject({ open: true, section: "models", focus: "" })
+    expect(useSettingsSheet.getState()).toMatchObject({ open: true, section: "swarm", focus: "model_timeouts:stream_idle_timeout_seconds" })
   })
 
   it("identifies a parent turn failure without attributing its setting to the worker", () => {

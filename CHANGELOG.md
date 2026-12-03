@@ -20,6 +20,18 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   if its earlier failure details were opened. The final answer stays visible.
 - The cloud tool notice keeps its icon vertically centred when the detail
   wraps to a second line.
+- Desktop and Web expose first-byte and stream idle limits under Settings →
+  Swarm. Both timeout messages link to the corresponding local Agent setting.
+  A retry uses the saved limits when it opens a new model client. A paired
+  phone's PC timeouts sheet displays any active local Agent overrides.
+- The last automatic goal continuation keeps waiting for a still-running
+  delegated generation instead of asking for another click after the ordinary
+  collection wake has been used. An already-open card for that same generation
+  settles on recovery. Finished or mixed results still pause for a person.
+  (`F-150`, `C-019`)
+
+- Ordinary turns deliver a same-turn answer after repeated invalid scheduling
+  verification responses. Desktop and phone keep format diagnostics in Trace.
 - Paired phones offer both task graph actions and a single dropdown for
   switching between the current task and project graph.
 - Keep the empty scheduled-check correction allowance across engine

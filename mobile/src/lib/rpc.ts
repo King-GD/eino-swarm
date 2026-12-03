@@ -136,6 +136,11 @@ export type SideChatExchange = { question: string; answer: string }
 
 export type TimeoutSettings = {
   agent_timeout_seconds: number
+  /** Active PC-level overrides. Zero follows the corresponding provider setting. */
+  model_timeouts?: {
+    first_byte_timeout_seconds: number
+    stream_idle_timeout_seconds: number
+  }
   providers: {
     id: string
     label: string

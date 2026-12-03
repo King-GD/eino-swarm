@@ -268,14 +268,21 @@ func TestExternalScopeWithoutAWitnessCannotPublishALocalClaim(t *testing.T) {
 			return
 		}
 		if len(req.Messages) > 0 && req.Messages[0].Content == scheduleAnswerPrompt {
+			var input struct{ Messages []string }
+			if req.Stream || req.ToolChoice != "none" || len(req.Tools) != 0 || len(req.Messages) != 2 ||
+				json.Unmarshal([]byte(req.Messages[1].Content), &input) != nil || len(input.Messages) != 1 || input.Messages[0] != claim {
+				t.Error("unexpected candidate or policy request")
+				http.Error(w, "invalid classifier request", http.StatusBadRequest)
+				return
+			}
 			writeContextFlowReply(w, false, map[string]any{"content": `{"claims":[{"quote":"` + claim + `","scope":"external","scope_quote":"","stance":"affirmed","temporal":"current","attribution":"assistant","every_s":90}]}`}, "stop")
 			return
 		}
 		writeContextFlowReply(w, req.Stream, map[string]any{"content": claim}, "stop")
 	}))
-	defer endpoint.Close()
+	t.Cleanup(endpoint.Close)
 	e := newTestEngine(t)
-	e.cfg.Swarm.AutoTitle = false
+	e.cfg.Swarm.AutoTitle, e.cfg.Memory.AutoReview = false, false
 	e.cfg.Models.Providers[0].BaseURL = endpoint.URL
 	e.cfg.Models.Providers[0].Model = "offline-audit-external"
 	e.pool = provider.New(e.cfg)
@@ -288,7 +295,15 @@ func TestExternalScopeWithoutAWitnessCannotPublishALocalClaim(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer func() { _ = e.Interrupt(th.ID) }()
 	waitRestartState(t, func() bool { return !e.Status(th.ID).Running || e.Status(th.ID).AwaitingContinue })
+	if e.Status(th.ID).AwaitingContinue {
+		t.Fatal("a missing external scope witness asked the user to continue")
+	}
+	got := waitForTurn(t, e, turn.ID)
+	if got.Status != store.TurnDone || strings.TrimSpace(got.Final) == "" || strings.Contains(got.Final, claim) || scheduleAnswerRetryCount(t, e, turn.ID) != 0 {
+		t.Fatalf("a missing external scope witness failed to deliver a safe reply: %+v", got)
+	}
 	events, err := e.store.ListTurnEvents(turn.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -302,7 +317,7 @@ func TestExternalScopeWithoutAWitnessCannotPublishALocalClaim(t *testing.T) {
 			t.Fatal("unarmed local success claim reached the public timeline")
 		}
 	}
-	if !e.Status(th.ID).AwaitingContinue || !invalidWitness {
-		t.Fatal("the ungrounded external classification did not exhaust its validation budget and pause")
+	if !invalidWitness {
+		t.Fatal("the ungrounded external classification lost its scope_quote diagnosis")
 	}
 }

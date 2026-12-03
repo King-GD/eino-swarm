@@ -484,8 +484,11 @@ export const en = {
   "transcript.outputBudgetRetry": "Retry",
   "notice.firstByteTimeout": "The model sent no first byte within {duration}.",
   "transcript.firstByteTimeoutHint":
-    "If the model needs longer to respond, increase the first-byte timeout in Settings → Models for the affected provider, then retry.",
+    "If the model needs longer to respond, increase the first-byte timeout in Settings → Swarm, then retry.",
   "transcript.firstByteTimeoutSettings": "Configure first-byte timeout",
+  "notice.streamIdleTimeout": "The model sent no data for {duration}.",
+  "transcript.streamIdleTimeoutHint": "If the model needs longer between chunks, increase the stream idle timeout in Settings → Swarm, then retry.",
+  "transcript.streamIdleTimeoutSettings": "Configure stream idle timeout",
   "transcript.durationSeconds": "{n}s",
   "transcript.durationMinutesSeconds": "{m}m {s}s",
   "transcript.workingFor": "Working for {duration}",
@@ -794,6 +797,12 @@ export const en = {
   "settings.general.mock": " · offline scripted provider",
 
   "settings.swarm.title": "Swarm",
+  "settings.swarm.modelTimeouts": "Model request timeouts",
+  "settings.swarm.modelTimeoutsHint": "These limits apply to model requests from this computer, including requests from sub-agents. Enter 0 to use the provider setting or its default.",
+  "settings.swarm.firstByteTimeout": "First-byte timeout (seconds)",
+  "settings.swarm.firstByteTimeoutHint": "How long to wait for the model to start its response.",
+  "settings.swarm.streamIdleTimeout": "Stream idle timeout (seconds)",
+  "settings.swarm.streamIdleTimeoutHint": "How long a started response may go without sending data.",
   "settings.swarm.desc":
     "How many workers run at once, and when the manager stops waiting.",
   "settings.swarm.conversations": "Conversations",

@@ -39,6 +39,8 @@ type Config struct {
 	Speech      SpeechConfig      `yaml:"speech" json:"speech"`
 	TaskPanels  TaskPanelConfig   `yaml:"task_panels" json:"task_panels"`
 	Clients     ClientsConfig     `yaml:"clients" json:"clients"`
+	// ModelTimeouts holds installation-wide chat transport preferences.
+	ModelTimeouts ModelTimeoutConfig `yaml:"model_timeouts,omitempty" json:"model_timeouts"`
 	// Product is omitted while the install stays on the default FOFA behavior.
 	Product ProductConfig `yaml:"product,omitempty" json:"product,omitempty"`
 
@@ -615,6 +617,9 @@ func Load(dataDir string) (*Config, error) {
 	if err := cfg.validateProviders(); err != nil {
 		return nil, err
 	}
+	if err := cfg.ModelTimeouts.validate(); err != nil {
+		return nil, err
+	}
 	if err := cfg.validateDefaultSource(); err != nil {
 		return nil, err
 	}
@@ -908,6 +913,9 @@ func (c *Config) save() error {
 		return err
 	}
 	if err := c.validateProviders(); err != nil {
+		return err
+	}
+	if err := c.ModelTimeouts.validate(); err != nil {
 		return err
 	}
 	if err := c.validateDefaultSource(); err != nil {

@@ -64,6 +64,9 @@ func decodeRestoredScheduleAnswer(turn *store.Turn, row *store.PendingScheduleAn
 	if payload.Version != 1 || payload.AnswerID == "" || payload.AnswerID != row.ID {
 		return invalid(fmt.Errorf("unsupported private answer version or identity"))
 	}
+	if !validScheduleAnswerDelivery(&payload, row.Kind) {
+		return invalid(fmt.Errorf("invalid private answer delivery"))
+	}
 	for _, message := range payload.Transcript {
 		if message != nil && message.Extra[pendingScheduleAnswerKey] != nil && message.Extra[pendingScheduleAnswerKey] != row.ID {
 			return invalid(fmt.Errorf("private answer transcript identity mismatch"))

@@ -643,7 +643,13 @@ export interface ProviderSettings {
   api_key?: string
 }
 
+export interface ModelTimeoutSettings {
+  first_byte_timeout_seconds: number
+  stream_idle_timeout_seconds: number
+}
+
 export interface Settings {
+  model_timeouts?: ModelTimeoutSettings
 	model_policy?: ModelPolicy
   speech?: SpeechSettings
   server: { addr: string; open_browser: boolean }
@@ -682,7 +688,8 @@ export interface Settings {
 export type ProviderSettingsWrite = Omit<ProviderSettings, "timeout_seconds"> & {
   timeout_seconds?: number
 }
-export type SettingsPatch = Omit<Partial<Settings>, "models" | "swarm" | "ui"> & {
+export type SettingsPatch = Omit<Partial<Settings>, "model_timeouts" | "models" | "swarm" | "ui"> & {
+  model_timeouts?: Partial<ModelTimeoutSettings>
   /** The server keeps every field a patch leaves out. */
   ui?: Partial<UISettings>
   models?: {

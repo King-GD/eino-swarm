@@ -8,7 +8,7 @@ export const agentFailureEn = {
   "agentFailure.maxTurns": "Sub-agent tool-round limit reached.",
   "agentFailure.providerIdle": "The model service stopped sending data for {duration}.",
   "agentFailure.modelSettings": "Model timeout settings",
-  "agentFailure.providerHint": "In Models, check the stream idle timeout of the provider used by this task. Adjust it if needed, then start the task again.",
+  "agentFailure.providerHint": "In Swarm settings, check this computer’s stream idle timeout. Adjust it if needed, then start the task again.",
   "agentFailure.timeoutSettings": "Sub-agent timeout",
   "agentFailure.limitHint": "If this task needs a higher limit, adjust it for future runs. Changing the limit does not resume a stopped agent.",
 } as const

@@ -1,16 +1,23 @@
-export interface ModelBackoffNotice {
-  text: string
-  cooldownId?: string
-}
+type ModelBackoffNotice =
+  | { text: string; cooldownId?: string }
+  | { traceOnly: true; candidateId?: string; waitMs?: number }
 
 /** Classifier recovery and service cooldowns have separate owners and clocks. */
 export function modelBackoffNotice(text?: string): ModelBackoffNotice | undefined {
   try {
     const body = JSON.parse(text ?? "") as { wait_ms?: unknown; scope?: unknown; code?: unknown; candidate_id?: unknown; cooldown_id?: unknown; detail?: unknown; last_failure?: { code?: unknown } } | null
     if (body?.scope === "schedule_answer" || typeof body?.candidate_id === "string") {
+      if (body.code === "classification_invalid" ||
+          body.code === "classification_deferred" && (body.detail === "invalid" || body.detail == null && body.last_failure?.code === "classification_invalid")) {
+        return {
+          traceOnly: true,
+          candidateId: typeof body.candidate_id === "string" ? body.candidate_id : undefined,
+          waitMs: typeof body.wait_ms === "number" && Number.isFinite(body.wait_ms) ? body.wait_ms : undefined,
+        }
+      }
       if (body?.code === "classification_deferred") {
         const failure = classificationFailureCode(body.last_failure?.code)
-          ?? (body.detail === "invalid" ? "classification_invalid" : body.detail === "unavailable" ? "classification_unavailable" : undefined)
+          ?? (body.detail === "unavailable" ? "classification_unavailable" : undefined)
         if (failure === "classification_invalid") {
           return { text: "The verification response was invalid. The unpublished answer is retained." }
         }

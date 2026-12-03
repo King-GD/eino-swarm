@@ -107,6 +107,9 @@ func hasPhoneContent(events []store.Event) bool {
 		if ev.Kind == "model_retry" && !phoneRetryNoticeVisible(ev.Text) {
 			continue
 		}
+		if ev.Kind == "model_backoff" && phoneAnswerBackoffTraceOnly(ev.Text) {
+			continue
+		}
 		if ev.Kind == "max_iterations" || ev.Kind == "max_iterations_continued" || ev.Kind == "compacted" {
 			if ev.Kind == "max_iterations" {
 				var pause map[string]any
@@ -137,6 +140,29 @@ func hasPhoneContent(events []store.Event) bool {
 		return true
 	}
 	return false
+}
+
+// Keep Earlier from stopping on a page of format diagnostics. Live watch still
+// advances through these sequences, and Trace keeps the durable event.
+func phoneAnswerBackoffTraceOnly(text string) bool {
+	var body map[string]any
+	if json.Unmarshal([]byte(text), &body) != nil {
+		return false
+	}
+	_, hasCandidate := body["candidate_id"].(string)
+	if body["scope"] != "schedule_answer" && !hasCandidate {
+		return false
+	}
+	switch body["code"] {
+	case "classification_invalid":
+		return true
+	case "classification_deferred":
+		last, _ := body["last_failure"].(map[string]any)
+		detail := body["detail"]
+		return detail == "invalid" || detail == nil && last["code"] == "classification_invalid"
+	default:
+		return false
+	}
 }
 
 // Keep this protocol enum aligned with mobile's modelRetryNotice. Unknown

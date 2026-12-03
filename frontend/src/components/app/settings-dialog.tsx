@@ -83,7 +83,7 @@ function sections(t: Translate) {
       id: "swarm",
       label: t("settings.nav.swarm"),
       icon: Workflow,
-      keys: "sub-agent timeout rounds manager compact context goal title concurrent max completion tokens output 集群 输出 上限",
+      keys: `sub-agent timeout rounds manager compact context goal title concurrent max completion tokens output 集群 输出 上限 ${t("settings.swarm.firstByteTimeout")} ${t("settings.swarm.streamIdleTimeout")} ${t("settings.swarm.agentTimeout")}`,
     },
     {
       id: "tools",

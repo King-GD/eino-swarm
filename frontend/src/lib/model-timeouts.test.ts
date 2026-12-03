@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { firstByteTimeoutDuration, firstByteTimeoutSettingsKey } from "./first-byte-timeout"
+import { firstByteTimeoutDuration, firstByteTimeoutSettingsKey, streamIdleTimeoutDuration } from "./model-timeouts"
 
 describe("first-byte timeout guidance", () => {
   it.each(["30s", "2m0s", "1h2m3.5s", "250ms", "1µs"])("keeps the actual Go duration %s", (duration) => {
@@ -15,6 +15,14 @@ describe("first-byte timeout guidance", () => {
     "the model service is unavailable",
   ])("does not mistake another failure for a first-byte timeout: %s", (text) => {
     expect(firstByteTimeoutDuration(text)).toBeUndefined()
+  })
+
+  it.each([
+    "the model sent no data for 2m0s",
+    "the model sent no data for 2m0s; raise the provider request timeout in Settings, or lower thinking",
+  ])("recognizes current and stored stream idle errors: %s", (text) => {
+    expect(streamIdleTimeoutDuration(text)).toBe("2m0s")
+    expect(streamIdleTimeoutDuration("the model sent no first byte within 2m0s")).toBeUndefined()
   })
 
   it("scopes the settings anchor by provider and leaves an unknown provider unselected", () => {

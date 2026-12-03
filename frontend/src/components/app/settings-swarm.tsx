@@ -6,7 +6,8 @@ import { Switch } from "@/components/ui/switch"
 import { MANAGER_ROUNDS_SETTINGS_KEY } from "@/lib/manager-rounds"
 import { MAX_COMPLETION_SETTINGS_KEY } from "@/lib/output-budget"
 import { AGENT_MAX_TURNS_SETTINGS_KEY, AGENT_TIMEOUT_SETTINGS_KEY } from "@/lib/agent-failure"
-import type { Settings } from "@/lib/types"
+import { FIRST_BYTE_TIMEOUT_SETTINGS_KEY, STREAM_IDLE_TIMEOUT_SETTINGS_KEY } from "@/lib/model-timeouts"
+import type { ModelTimeoutSettings, Settings } from "@/lib/types"
 import { useT } from "@/lib/use-t"
 
 import { Field, SettingsChoice, SettingsPage, SettingsSection } from "./settings-field"
@@ -70,11 +71,53 @@ export function SwarmTab({
         ...patch,
       },
     })
+  const modelTimeouts = settings.model_timeouts
+  const updateModelTimeout = (field: keyof ModelTimeoutSettings, input: HTMLInputElement) => {
+    if (!modelTimeouts || !input.validity.valid) return
+    onChange({
+      ...settings,
+      model_timeouts: { ...modelTimeouts, [field]: Number(input.value) },
+    })
+  }
   return (
     <SettingsPage
       title={t("settings.swarm.title")}
       description={t("settings.swarm.desc")}
     >
+
+      {modelTimeouts && (
+        <SettingsSection
+          title={t("settings.swarm.modelTimeouts")}
+          description={t("settings.swarm.modelTimeoutsHint")}
+        >
+          <Field
+            query={query}
+            label={t("settings.swarm.firstByteTimeout")}
+            hint={t("settings.swarm.firstByteTimeoutHint")}
+            anchor={FIRST_BYTE_TIMEOUT_SETTINGS_KEY}
+          >
+            <Input
+              type="number"
+              min={0}
+              value={modelTimeouts.first_byte_timeout_seconds}
+              onChange={(event) => updateModelTimeout("first_byte_timeout_seconds", event.currentTarget)}
+            />
+          </Field>
+          <Field
+            query={query}
+            label={t("settings.swarm.streamIdleTimeout")}
+            hint={t("settings.swarm.streamIdleTimeoutHint")}
+            anchor={STREAM_IDLE_TIMEOUT_SETTINGS_KEY}
+          >
+            <Input
+              type="number"
+              min={0}
+              value={modelTimeouts.stream_idle_timeout_seconds}
+              onChange={(event) => updateModelTimeout("stream_idle_timeout_seconds", event.currentTarget)}
+            />
+          </Field>
+        </SettingsSection>
+      )}
 
       <SettingsSection title={t("settings.swarm.subagents")}>
         <Field

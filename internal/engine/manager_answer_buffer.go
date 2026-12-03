@@ -32,6 +32,7 @@ type managerAnswerBuffer struct {
 	reportFailure   *scheduleAnswerError
 	historyReport   *pendingHistoryReport
 	historyScope    *string
+	delivery        scheduleAnswerDelivery
 }
 
 type scheduleAnswerBufferContextKey struct{}
@@ -375,6 +376,7 @@ func (b *managerAnswerBuffer) reject(res swarm.RunResult) swarm.RunResult {
 	for _, m := range res.Transcript {
 		if m != nil && m.Extra[pendingScheduleAnswerKey] == b.id {
 			cp := withoutScheduleAnswerProse(m)
+			delete(cp.Extra, pendingScheduleAnswerKey)
 			if len(cp.ToolCalls) == 0 && cp.ReasoningContent == "" && cp.Extra["responses_output"] == nil {
 				continue
 			}

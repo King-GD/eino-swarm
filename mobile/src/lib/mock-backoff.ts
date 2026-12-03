@@ -21,3 +21,19 @@ export function backoffHistory(): Step[] {
     candidate("classification_deferred", 0, "unavailable", { code: "classification_unavailable" }),
   ]
 }
+
+export function invalidAnswerHistory(): Step[] {
+  const turnID = "completed-inspection"
+  const candidate = { scope: "schedule_answer", candidate_id: "private-answer" }
+  const failure = { code: "classification_invalid", detail: "scope_quote" }
+  const receipt = (body: object): Step => ({
+    kind: "model_backoff", turnID, agentID: "schedule-answer-policy", text: JSON.stringify({ ...candidate, ...body }),
+  })
+  return [
+    { kind: "user_message", turnID, text: "Inspect the task state." },
+    ...[5_000, 10_000, 0].map((wait_ms, index) => receipt({ ...failure, attempt: index + 1, wait_ms })),
+    receipt({ code: "classification_deferred", detail: "invalid", attempt: 3, wait_ms: 0, last_failure: failure }),
+    { kind: "agent_message", turnID, agentID: "manager", text: "The inspection is complete." },
+    { kind: "done", turnID },
+  ]
+}
