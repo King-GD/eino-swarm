@@ -374,7 +374,10 @@ The same turn, Registry and workers keep their identities. An executable goal
 or active same-thread wake permits the next manager work slice with real tool
 receipts. An ordinary turn whose final candidate exhausted consecutive invalid
 responses uses its actual tool receipts for a tool-free rewrite in the same
-turn. The replacement goes through ordinary answer admission. If verification
+turn. The rewrite drops superseded private prose and answer markers from its
+input, including legacy checkpoint history. It retains reasoning, Responses
+replay items and tool receipts. The replacement goes through ordinary answer
+admission under its own candidate identity. If verification
 still cannot complete, the host can publish its own fixed answer without a
 scheduling claim. An exhausted request-failure or mixed-attempt budget retains
 its existing Continue/Stop pause. A reached manager cap uses the ordinary cap

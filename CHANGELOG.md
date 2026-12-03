@@ -17,8 +17,12 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   collection wake has been used. An already-open card for that same generation
   settles on recovery. Finished or mixed results still pause for a person.
   (`F-150`, `C-019`)
+
 - Ordinary turns deliver a same-turn answer after repeated invalid scheduling
   verification responses. Desktop and phone keep format diagnostics in Trace.
+- An ordinary turn restored from a legacy schedule-verification pause can
+  publish its replacement answer even when the checkpoint carries the previous
+  candidate's markers on reasoning or tool messages.
 - EASM collection can start from a saved empty portrait that still carries
   legacy dangling relations.
 - EASM rejects newly dangling cross-branch relations before saving and shows

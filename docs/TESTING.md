@@ -2076,6 +2076,21 @@ receipts and defers on the third failure, once, with the matching closed limit
 No manager replay, extra claim correction or private-prose publication is
 permitted. These are headless engine acceptance cases, separate from a native
 desktop-window case.
+`TestUpgradeDeferredScheduleAnswerPublishesItsFirstReplacement` in
+`cmd/zwai/schedule_answer_upgrade_process_test.go` uses two real engine
+processes and a loopback Responses endpoint. It takes the original pause from
+a pre-rewrite build (`bb153596`), after three invalid scope quotes, and verifies
+that handoff records its old candidate marker alongside reasoning and raw
+Responses output. The replacement must run once without tools, retain that
+reasoning, and publish its verified answer once on the original turn.
+Run with the absolute paths of the two built engine binaries:
+
+```sh
+ZWAI_DEFERRED_SCHEDULE_OLD_BINARY=/absolute/historical-zwai \
+ZWAI_DEFERRED_SCHEDULE_NEW_BINARY=/absolute/candidate-zwai \
+go test -race -timeout 2m ./cmd/zwai -run '^TestUpgradeDeferredScheduleAnswerPublishesItsFirstReplacement$' -count=1
+```
+
 `internal/engine/report_admission_test.go` checks actual manager tools retain
 their original receipt/candidate IDs, defer findings verification until the
 manager boundary and avoid repeating committed rearms. A blocked model request
