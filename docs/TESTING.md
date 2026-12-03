@@ -2122,8 +2122,9 @@ and Chinese display without exposing internal JSON or claiming a wait exists.
 expand/collapse control, language switching, immutable caller aggregation,
 zero-duration callers on an existing notice, cold replay and rewind. Unknown
 and private payloads stay out of the explanation. `frontend/e2e/api-error.spec.ts`
-expands the live and reloaded real HTTP cooldown notices with keyboard input
-and verifies manager attribution without inferring all waiting steps failed.
+opens live real HTTP cooldown details with the keyboard and verifies manager
+attribution live and after reload. After a turn ends, the API error and
+schedule-answer cases open the elapsed-time row before checking earlier waits.
 
 `frontend/src/lib/transcript-backoff.test.ts` and
 `mobile/src/lib/transcript-backoff.test.tsx` check one origin notice across roles

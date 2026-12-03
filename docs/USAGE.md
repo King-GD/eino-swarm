@@ -527,7 +527,8 @@ spending the turn's two model-error retries. Three consecutive refusals fail
 the turn. Trace records `model_backoff` waits separately from actual calls.
 PC and phone chat show one timed explanation per conversation and cooldown
 generation. On desktop and Web, expand **Retry details** for the waiting steps
-and Agent identities.
+and Agent identities. After a turn ends, open its elapsed-time row to read
+the earlier wait notices, including schedule-answer verification waits.
 
 Model API errors retain their HTTP status and concrete rejection or decoding
 cause. An empty 502 response does not imply invalid tool arguments.
