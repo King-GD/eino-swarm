@@ -141,19 +141,16 @@ func (e *ToolError) Error() string { return "easm tool failed: " + e.Code }
 // State is the panel document. Its JSON shape is validated by the catalog
 // schema and rendered by frontend/src/components/app/easm.
 type State struct {
-	SchemaVersion int        `json:"schema_version"`
-	Title         string     `json:"title"`
-	Query         string     `json:"query,omitempty"`
-	Collection    Collection `json:"collection"`
-	Nodes         []Node     `json:"nodes"`
-	Edges         []Edge     `json:"edges"`
-	// Relations are cross-branch links beside the tree; the producer keeps
-	// them as stored and does not derive any.
-	Relations  []Relation  `json:"relations,omitempty"`
-	Summary    *Summary    `json:"summary,omitempty"`
-	Heat       []HeatPoint `json:"heat"`
-	Components []Component `json:"components"`
-	Clouds     []Cloud     `json:"clouds"`
+	SchemaVersion int         `json:"schema_version"`
+	Title         string      `json:"title"`
+	Query         string      `json:"query,omitempty"`
+	Collection    Collection  `json:"collection"`
+	Nodes         []Node      `json:"nodes"`
+	Edges         []Edge      `json:"edges"`
+	Summary       *Summary    `json:"summary,omitempty"`
+	Heat          []HeatPoint `json:"heat"`
+	Components    []Component `json:"components"`
+	Clouds        []Cloud     `json:"clouds"`
 }
 
 // Collection reports pipeline progress. A step's status is what the renderer
@@ -219,13 +216,7 @@ type Observation struct {
 	IsExpired *bool  `json:"is_expired,omitempty"`
 }
 
-type ContactEmail struct {
-	Address string `json:"address"`
-	Label   string `json:"label,omitempty"`
-}
-
 type Detail struct {
-	Emails         []ContactEmail `json:"emails,omitempty"`
 	Description    string         `json:"description,omitempty"`
 	Logo           string         `json:"logo,omitempty"`
 	Website        string         `json:"website,omitempty"`
@@ -255,16 +246,6 @@ type Edge struct {
 	Source    string `json:"source"`
 	Target    string `json:"target"`
 	Confirmed bool   `json:"confirmed"`
-}
-
-// Relation links two nodes outside the first-source tree. Type is one of the
-// catalog's enumerated relation types; Confirmed draws it solid.
-type Relation struct {
-	Source    string  `json:"source"`
-	Target    string  `json:"target"`
-	Type      string  `json:"type"`
-	Confirmed bool    `json:"confirmed"`
-	Basis     []Basis `json:"basis,omitempty"`
 }
 
 type Summary struct {

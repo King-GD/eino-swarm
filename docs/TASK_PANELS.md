@@ -2,7 +2,7 @@
 
 Task panels are bundled HTML/JS applications. Each panel owns its layout and may use D3, Canvas or another bundled library. The host supplies conversation identity, versioned data and appearance; it does not interpret business fields. Desktop and Web use the same implementation. This is the local Task Panel Protocol v1, not a claim of MCP Apps compatibility.
 
-The paired mobile app bundles the same plugin HTML/JS and iframe host. Every conversation on a PC that supports panels has a Knowledge graph button; it shows an empty state until a panel exists and opens the first available panel once. The phone uses a full-screen sheet with touch interaction and multiple-panel selection. Returning to the conversation preserves the frame and zoom. **Close panel instance** removes the selected instance persistently on every client and interrupts its own running source while the PC task continues. A replacement connection to the same PC/thread/database generation retains the last validated projection data while fencing old RPC replies; the source is not restarted. A conversation without a panel keeps the entry and shows the empty state. PC selection, conversation selection and database-generation changes invalidate old reads. A phone-only direct-model chat does not run the PC's registered sources.
+The paired mobile app bundles the same plugin HTML/JS and iframe host. A PC conversation with a visible instance gains a Task panels button and opens the first available panel once. The phone uses a full-screen sheet with touch interaction and multiple-panel selection. Returning to the conversation preserves the frame and zoom. **Close panel instance** removes the selected instance persistently on every client and interrupts its own running source while the PC task continues. A replacement connection to the same PC/thread/database generation retains the last validated projection data while fencing old RPC replies; the source is not restarted. A conversation without a panel has no panel entry. PC selection, conversation selection and database-generation changes invalidate old reads. A phone-only direct-model chat does not run the PC's registered sources.
 
 ## Using the example
 
@@ -29,9 +29,9 @@ During collection the display reports discovered and processed counts. A fixed c
 | 注册项 | `scope` | `activation` | `renderer` |
 | --- | --- | --- | --- |
 | `graph` | 当前会话，未打开会话时绑定项目 | 会话打开即显示（`swarm.graph` 关闭时隐藏）；没有活动会话时由所选项目提供；保留当前焦点 | `react`：选中时挂载工作记录组件（[工作图](GRAPH.md)），会话通知复用聊天 SSE 的 `graph_updated` |
-| `task-panels` | `thread` | `agent_open`：每个打开的会话都显示入口，首次发现新实例时自动打开 | `iframe`：同一标签内可切换多个实例，其他标签选中时保留 iframe |
+| `task-panels` | `thread` | `agent_open`：当前会话有实例才显示入口，首次发现新实例时自动打开 | `iframe`：同一标签内可切换多个实例，其他标签选中时保留 iframe |
 
-解析注册项时会绑定具体的项目或会话 ID。当前标签因归属变化而不可用时，右侧栏暂时显示 Agents，不覆盖原选项。知识图谱标签（`task-panels`）对每个打开的会话固定存在，移除实例只会让它显示空状态。工作记录默认显示当前任务图，项目中的任务可以切换到项目图；没有打开会话时使用侧栏所选项目。任务面板实例归会话，采集执行归启动它的任务，两者有各自的生命周期。
+解析注册项时会绑定具体的项目或会话 ID。当前标签因归属变化或实例移除而不可用时，右侧栏暂时显示 Agents，不覆盖原选项。工作记录的图归属于会话所在项目，不在项目中的会话则归会话自身；只在没有活动会话时使用侧栏所选项目。任务面板实例归会话，采集执行归启动它的任务，两者有各自的生命周期。
 
 按下文编写 HTML/JS 插件后，把定义加到 [catalog.json](../frontend/src/task-panels/catalog.json) 即可共用 `task-panels` 入口，无须改宿主注册表。新增宿主面板类型时，在宿主注册表中声明归属、激活、渲染和挂载规则，并验证切换作用域时不会带入旧面板。`catalog.json` 是构建和 Agent 共用的插件目录；工作记录的宿主注册项不进入该目录，也不出现在 Agent 提示词的可用任务面板列表中，不能用 `open_task_panel` 打开。配对手机的工作记录不经过任务面板：它通过加密 RPC `graph` 读取同一张图，任务面板继续使用会话级的现有入口。
 
@@ -81,7 +81,7 @@ Read endpoints: `GET /api/task-panels/catalog`, `GET /api/threads/:id/panels`, `
 
 Mobile data uses the existing sealed Pairlink connection, never the PC's Gin HTTP origin. It polls a small `task_panels {thread_id}` manifest containing instance identity, plugin version, revision and source status. A changed visible instance uses `task_panel_read {thread_id,panel_id,base_revision?}`. The PC freezes one JSON body: `{panel}` for a full snapshot, or `{change}` for the latest patch when its exact base and instance incarnation match. A missing base or gap produces a snapshot. Newer manifests do not cancel a transfer already in progress.
 
-Paired phones request EASM v3 for the manifest and initial read. A v3 host projects snapshots for v2 and v1 phones using their published definitions. A missing capability selects v1. Changing the projected version requires a full snapshot; continuation and cancellation use the frozen transfer token.
+New phones send `easm_panel_version: "2"` in both manifest and first read requests. A PC serving v2 returns a v1 manifest entry and a complete v1 snapshot to phones that omit this field. That snapshot omits the cloud provider data and collection step introduced in v2. This projection leaves the stored panel intact. A phone that declares v2 can receive the normal v2 snapshot or patch. Older PCs ignore the field and return their v1 definition. The phone requests a fresh snapshot when the manifest's plugin version changes. Continuations and cancellation use the frozen transfer token.
 
 The reply's `panel_transfer` contains `{id,thread_id,panel_id,revision,size,sha256,offset,next_offset,data,more}`. Each `data` is base64 of at most 36KiB, within the 64KiB sealed frame. The complete JSON envelope is limited to 64MiB, including its definition. Continuations use `task_panel_read {thread_id,panel_id,transfer_id,offset}`. All chunks retain the same identity, revision, size and SHA-256. The phone checks ordering and the complete hash/JSON/identity before applying data. It never renders a partial body, changes chat seq, loads HTML from the PC, or invokes a producer.
 
@@ -101,9 +101,7 @@ Stop preserves an HTTP observation already returned to the source reducer, but d
 
 `easm-asset-portrait` is a native panel with a registered source. The agent confirms the subject (asking the user when it is ambiguous), opens the panel, does the discovery lookups with its own MCP tools and pushes what it found. The producer never discovers anything itself.
 
-EASM v2 introduced hosting provider data. The current v3 definition adds node contact mailboxes (`detail.emails[]`), additional feature kinds and cross-branch links (`relations[] = {source, target, type, confirmed, basis?}`). Each link connects existing nodes, with a type from the 18 published relation types. The renderer shows supplied links on hover. Collection preserves previously supplied links.
-
-Startup and backup import upgrade matching published v1 and v2 instances transactionally. IDs, observations and historical receipts are retained. Older phones receive a projection that omits v3-only nodes, references, mailboxes and cross-branch links. V1 also omits the cloud table and its collection step. The stored graph keeps the complete observation.
+EASM v2 adds the hosting provider table. Startup and full or project backup import upgrade saved instances with the original v1 definition in a transaction. The panel keeps its ID, query, existing observations and replay history. Reconnecting clients read its full definition at the new revision. A saved portrait without cloud results shows “Cloud providers not yet collected” when idle. Running the same query adds cloud data while retaining completed totals, trend and components.
 
 `run_panel_source` takes one batch of that work:
 
@@ -120,7 +118,7 @@ Startup and backup import upgrade matching published v1 and v2 instances transac
 
 Batches are cumulative for the confirmed subject. Use its full name for every batch. A unique confirmed company row for that subject can bind its registry ID to the root. The same registry identity can continue a portrait, while a conflicting registry ID or different unverified subject starts a new portrait. A company row that matches the subject's identity enriches the root. Name-only ownership requires a unique eligible candidate. Unresolved or ambiguous parent names are counted in `unresolved_parents` and kept as unconfirmed clues. Domains are bounded by `max_domains` across the whole portrait; entries over it are counted in `refused_domains`.
 
-Each clue retains its first source edge. A later observation can enrich the clue and upgrade confirmation for a relationship reachable from the subject. Both the registered source and direct updates check new relationships for reachability from the single subject root. Older graph records and detached clues stay in stored state, and their detached sources are skipped on follow-up batches. Desktop and phone render only the portion reachable from the subject. Domains use one IDNA normalization. Node evidence is structured as `detail.basis[] = {source, via?, date?}`; the renderer words it in the user's language and shows unrecognized tool names as stored. A published mailbox is node detail (`detail.emails[] = {address, label?}`), shown in the owning node's details; it does not become a node of its own.
+Each clue retains its first source edge. A later observation can enrich the clue and upgrade confirmation for a relationship reachable from the subject. Both the registered source and direct updates check new relationships for reachability from the single subject root. Older graph records and detached clues stay in stored state, and their detached sources are skipped on follow-up batches. Desktop and phone render only the portion reachable from the subject. Domains use one IDNA normalization. Node evidence is structured as `detail.basis[] = {source, via?, date?}`; the renderer words it in the user's language and shows unrecognized tool names as stored.
 
 Updates to the same subject must preserve saved first-source edges, their
 target clues and any recorded confirmation. Ordinary snapshot and patch
@@ -155,103 +153,7 @@ the bindings admitted for their turn.
 
 The receipt returns counts, step outcomes and what could not be placed (`nodes`, `edges`, `components`, `steps`, `unresolved_parents`, `refused_domains`). Bulk data stays in the panel. Collection receipts carry `next`, asking the agent to summarize the panel and end the turn. If a step failed or was unavailable, the receipt identifies it. A refused direct update leaves the last committed revision available.
 
-The renderer uses the same rules for the attention trend, component table and
-hosting provider table in the side panel and expanded view. Each card displays
-available data, including heat points with a value of zero and cloud provider
-rows confirmed before a service lookup failed. A card without results shows a
-spinner while its step is collecting or the owning task can still supply a
-batch with a query. When a card has no data and is no longer loading, it is
-hidden. A saved portrait without a cloud step keeps its cloud card hidden
-until the producer reports that step or cloud rows. The host's
-`source_status` distinguishes live collection from a saved step that
-still says `running` after engine restart or Stop. The expanded graph uses the
-available width when all three cards are hidden. The renderer keeps its copy
-in `frontend/src/lib/easm/messages.ts`.
-
-The graph receives whole batches and waits while the source is collecting or
-the owning task can still supply a batch. It displays its own empty state when
-no graph data arrives. As in FOFA AI, the target and related organizations
-share the blue building icon, with a glow around the target, and certificate
-organizations keep their own yellow icon. The target's logo appears in the node
-details when available. Component trending days and KEV/CVE tags have no configured
-source yet and stay empty.
-
-The canvas treats the first edge that reached each node as its parent when it
-collapses a branch. Collapsing is a renderer-only view state and never changes
-saved clues. A
-node with children shows `+N` while collapsed and `−` only on hover, so the
-selected target is not badged when the graph first opens; the badge stays hidden
-while that node's details card is open. The badge is the desktop fold control,
-and the desktop details card does not repeat it; a phone has no hover, so its
-details card carries the Collapse/Expand button instead. The badge sits outside
-the node's outer ring and its hit circle only touches the ring, so it never takes
-the node's clicks. Clicking the minus badge dismisses the current hover preview
-and immediately hides the branch. Leaving and hovering again previews its ties.
-Hovering a node highlights its first-reach path to the target
-and its whole subtree and fades every other node and link; the target itself
-lights only its direct children. A node also brings back, on its own, the nodes
-that a folded branch or a merged group hides and that are tied to it: its line
-back to the target, its own clues and its cross-branch relations, at the
-positions they kept. The rest stays folded, and a node brought back this way
-answers for the node that brought it, so the pointer can rest on it without
-taking the hover over. Leaving every node restores the click highlight and folds
-them away again; a type-hidden node is not brought back. The stage exposes
-`data-hovered-id`, `data-revealed-nodes` and `data-highlighted-nodes` for
-end-to-end checks.
-Relations stay off the canvas and out of the layout. Hovering either end of a
-relation lights the far end and draws one line between them, with an arrow from
-`source` to `target`: solid when `confirmed`, dashed otherwise. Several types
-between one pair draw as one line, solid if any is confirmed. Nothing is drawn
-for the target, for a pair that is already a tree edge, or while the far end is
-type-hidden. A folded far end is brought back by the hover that ties to it, and
-the line is drawn then. Only the far end lights, not its own branch. The
-stage exposes `data-relation-lines` for end-to-end checks.
-Collapsed nodes keep their layout positions, the side panel and expanded dialog
-share the state, a new subject clears it, and a search hit inside a collapsed
-branch expands its ancestors. The stage exposes `data-collapsed-nodes` and
-`data-visible-nodes` for end-to-end checks.
-
-Feature nodes may be `org`, `cert`, `mx`, `asn`, `icp`, `icon_hash`, `ipc`,
-`fid`, `vuln`, `url`, `person`, `address` or `other`; each has its own glyph and
-colour token in `kind-style.ts` and `easm.css`. An address is its own node type.
-
-Each node type has one view mode, `show`, `group` (merge) or `hide`, held as
-`KindModes`: a fallback plus per-type entries, so **Merge all types** also covers
-a type that arrives in a later batch, and `mergedWhenHidden`, the hidden types
-that were merged when hidden. The target is always shown. The side panel and the
-expanded dialog share it; it is not persisted. `KindLegend` draws one icon per
-type with its mode in `data-kind-mode` and its name, node count and state in the
-accessible name and tooltip; a hidden type is dimmed and a merged one carries a
-small Layers mark. Selecting an icon opens a two-item menu: **Hide** /
-**Show** (`toggleKindHidden`) and **Merge** / **Unmerge** (`toggleKindMerged`, disabled while hidden). Showing a type that was merged
-when hidden merges it again. The Layers button beside Fit view (`easm-merge-all`,
-`aria-pressed` while every shown type is merged) toggles `mergeAllKinds` /
-`unmergeAllKinds`; both keep hidden types hidden, and a type hidden before
-**Merge all types** comes back merged.
-
-`applyKindModes` builds the drawn graph. A hidden type is left out. A merged type
-hangs under one `group:<kind>` node tied to the target, and its members keep only
-that group edge; a type with one node is a group of one. A shown node whose first
-parent was hidden or merged hangs from its nearest shown ancestor (the target at
-worst), keeping that edge's `confirmed` flag, so taking a type away never takes
-the clues found through it and folding a group leaves them drawn. With every type
-shown it returns the original result unchanged. Groups start collapsed and show
-their member count as the usual `+N`; expanding, folding, search and hover then
-work as for any branch. A type that stops being merged forgets that its group was
-open; collapse state elsewhere is kept.
-
-While a type is hidden, or only some shown types are merged, the graph toolbar
-shows a **Reset** button (`easm-kind-status`) after Merge all, in the same square
-style. When every shown type is merged and none is hidden, Merge all is the one
-way back and Reset is not offered. Reset has no count badge: its name and tooltip
-give the hidden and merged counts, which a visually hidden `role="status"` also
-announces, and the legend icons show which types changed. Its slot stays
-reserved while it is not offered, so the legend does not rewrap. No other label
-is drawn over the graph, and the summary line keeps only the clue and asset
-counts. Read-only graphs have no Reset. A search that only matches a hidden type shows
-`easm-hidden-hit` under the search box with **Show**, which shows the
-type, opens any collapsed ancestors and selects the hit. Like collapsing, view
-modes never change saved clues.
+The renderer shows the graph, attention trend, component table and hosting provider table and keeps all copy in `frontend/src/lib/easm/messages.ts`. Each section with data always shows it. Without data it shows the same spinner while the host reports the source `running` and its step is pending or running, or while the owning conversation is still running and the step has not finished (a first batch may be followed by one with a query). The host's `source_status` decides whether a producer is collecting now: a stored step that still says `running` after an engine restart or Stop proves nothing on its own. The graph is filled by whole batches, so no step owns it: it waits while a source call is collecting or the owning task can still push another batch. "No data" appears only once nothing more can arrive. The side panel and expanded graph share this loading behavior. Component trending days and KEV/CVE tags have no configured source yet and stay empty.
 
 ## Validation
 

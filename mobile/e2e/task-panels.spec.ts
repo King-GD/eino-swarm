@@ -22,7 +22,7 @@ test("paired EASM shows the first certificate source and hides detached clues af
   await page.goto("/?mock=1&tick=0&panels=easm")
   await expect(page.getByTestId("transcript")).toBeVisible()
   await control(page, "snapshot", "mobile-easm", savedEasmGraph)
-  const sheet = page.getByRole("dialog", { name: "Knowledge graph" })
+  const sheet = page.getByRole("dialog", { name: "Task panels" })
   const panel = sheet.getByTestId("easm-task-panel")
   const stage = panel.getByTestId("easm-graph")
   const card = panel.getByTestId("easm-node-card")
@@ -60,38 +60,9 @@ test("paired EASM shows the first certificate source and hides detached clues af
 
   await sheet.getByRole("button", { name: "Close", exact: true }).click()
   await expect(sheet).toHaveCount(0)
-  await page.getByRole("button", { name: "Knowledge graph", exact: true }).click()
+  await page.getByRole("button", { name: "Task panels", exact: true }).click()
   await expect(panel).toHaveAttribute("data-revision", "2")
   await expectRootedGraph(true)
-})
-
-test("paired EASM keeps collected rows and hides empty cards after collection stops", async ({ page }) => {
-  await page.goto("/?mock=1&tick=0&panels=easm")
-  await expect(page.getByTestId("transcript")).toBeVisible()
-  await control(page, "snapshot", "mobile-easm", {
-    ...savedEasmGraph,
-    collection: { status: "done", steps: [{ id: "heat", status: "done" }, { id: "components", status: "done" }] },
-  })
-  const panel = page.getByRole("dialog", { name: "Knowledge graph" }).getByTestId("easm-task-panel")
-  const heatRegion = { name: "Asset attention trend", exact: true }
-  const supplyRegion = { name: "Supply chain / third-party components", exact: true }
-  await expect(panel).toHaveAttribute("data-revision", "1")
-  await expect(panel.getByText("Asset attention trend", { exact: false })).toHaveCount(0)
-  await expect(panel.getByText("Supply chain / third-party components", { exact: false })).toHaveCount(0)
-  await expect(panel.getByText(/cloud provider/i)).toHaveCount(0)
-
-  await control(page, "snapshot", "mobile-easm", {
-    ...savedEasmGraph,
-    collection: { status: "done", steps: [{ id: "heat", status: "failed" }, { id: "components", status: "done" }, { id: "clouds", status: "unavailable" }] },
-    components: [{ name: "Fixture component", count: 3 }],
-    clouds: [],
-  })
-  await expect(panel).toHaveAttribute("data-revision", "2")
-  await expect(panel.getByRole("region", heatRegion)).toHaveCount(0)
-  await expect(panel.getByText("Asset attention trend · Collection failed", { exact: true })).toHaveCount(0)
-  await expect(panel.getByRole("region", supplyRegion).getByText("Fixture component", { exact: true })).toBeVisible()
-  await expect(panel.getByRole("heading", { name: "Cloud providers", exact: true })).toHaveCount(0)
-  await expect(panel.getByText("Cloud providers · Source unavailable", { exact: true })).toHaveCount(0)
 })
 
 test("a paired task opens its local map once and preserves touch zoom through patch, hidden snapshot and rotation", async ({ page }, info) => {
@@ -99,9 +70,9 @@ test("a paired task opens its local map once and preserves touch zoom through pa
   page.on("request", (request) => { if (request.url().includes("/task-panels/")) htmlRequests.push(request.url()) })
   await page.goto("/?mock=1&tick=0&panels=delayed")
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
-  await expect(page.getByRole("button", { name: "Knowledge graph", exact: true })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Task panels", exact: true })).toHaveCount(0)
   await control(page, "show")
-  const sheet = page.getByRole("dialog", { name: "Knowledge graph" })
+  const sheet = page.getByRole("dialog", { name: "Task panels" })
   await expect(sheet).toBeVisible()
   const iframe = sheet.getByTestId("task-panel-frame")
   const frame = page.frameLocator('[data-testid="phone-task-panels"] iframe')
@@ -132,8 +103,8 @@ test("a paired task opens its local map once and preserves touch zoom through pa
   await control(page, "snapshot")
   // Cross the hidden-manifest poll; it must neither reopen nor render a queue.
   await page.waitForTimeout(1_700)
-  await expect(page.getByRole("dialog", { name: "Knowledge graph" })).toHaveCount(0)
-  await page.getByRole("button", { name: "Knowledge graph", exact: true }).click()
+  await expect(page.getByRole("dialog", { name: "Task panels" })).toHaveCount(0)
+  await page.getByRole("button", { name: "Task panels", exact: true }).click()
   await expect(frame.locator("body")).toHaveAttribute("data-revision", "3")
   await expect(frame.locator(".points circle")).toHaveCount(3)
   await expect(frame.locator("#progress-label")).toContainText("3 / 3")
@@ -150,7 +121,7 @@ test("a paired task opens its local map once and preserves touch zoom through pa
 
 test("multiple panels retain their frames and Back returns to the conversation", async ({ page }, info) => {
   await page.goto("/?mock=1&tick=0&panels=multi")
-  const sheet = page.getByRole("dialog", { name: "Knowledge graph" })
+  const sheet = page.getByRole("dialog", { name: "Task panels" })
   await expect(sheet.getByRole("combobox")).toBeVisible()
   await expect(sheet.locator("iframe")).toHaveCount(2)
   await sheet.getByRole("combobox").selectOption("mobile-map-second")
@@ -161,7 +132,7 @@ test("multiple panels retain their frames and Back returns to the conversation",
   await sheet.getByRole("button", { name: "Back", exact: true }).click()
   await expect(sheet).toHaveCount(0)
   await expect(page.getByTestId("transcript")).toBeVisible()
-  await page.getByRole("button", { name: "Knowledge graph", exact: true }).click()
+  await page.getByRole("button", { name: "Task panels", exact: true }).click()
   await expect(sheet.getByRole("combobox")).toHaveValue("mobile-map-second")
   await expect(sheet.locator("iframe")).toHaveCount(2)
 })
@@ -170,7 +141,7 @@ test("a bundled version mismatch reports a local failure without loading plugin 
   const htmlRequests: string[] = []
   page.on("request", (request) => { if (request.url().includes("/task-panels/")) htmlRequests.push(request.url()) })
   await page.goto("/?mock=1&tick=0&panels=incompatible")
-  const sheet = page.getByRole("dialog", { name: "Knowledge graph" })
+  const sheet = page.getByRole("dialog", { name: "Task panels" })
   await expect(sheet.getByRole("alert")).toContainText("incompatible")
   await expect(sheet.locator("iframe")).toHaveCount(0)
   expect(htmlRequests).toHaveLength(0)
@@ -179,8 +150,8 @@ test("a bundled version mismatch reports a local failure without loading plugin 
 
 test("a failed initial body retains an entry and Retry can display the panel", async ({ page }) => {
   await page.goto("/?mock=1&tick=0&panels=failed")
-  const entry = page.getByRole("button", { name: "Knowledge graph", exact: true })
-  const sheet = page.getByRole("dialog", { name: "Knowledge graph" })
+  const entry = page.getByRole("button", { name: "Task panels", exact: true })
+  const sheet = page.getByRole("dialog", { name: "Task panels" })
   await expect(entry).toBeVisible()
   // The next manifest may recover and auto-open the sheet before this click.
   await Promise.any([entry.click({ timeout: 5_000 }), sheet.waitFor()])
@@ -200,16 +171,14 @@ test("the phone closes the selected instance while keeping its paired conversati
   await page.goto("/?mock=1&tick=0&panels=delayed")
   await expect(page.getByTestId("transcript")).toBeVisible()
   await control(page, "show")
-  const sheet = page.getByRole("dialog", { name: "Knowledge graph" })
-  const entry = page.getByRole("button", { name: "Knowledge graph", exact: true })
+  const sheet = page.getByRole("dialog", { name: "Task panels" })
+  const entry = page.getByRole("button", { name: "Task panels", exact: true })
   await expect(sheet).toBeVisible()
   await sheet.getByRole("button", { name: "Close", exact: true }).click()
   await expect(entry).toBeVisible()
   await entry.click()
   await sheet.getByRole("button", { name: "Close panel instance", exact: true }).click()
-  await expect(sheet.getByText("No knowledge graph data yet", { exact: true })).toBeVisible()
-  await sheet.getByRole("button", { name: "Close", exact: true }).click()
   await expect(sheet).toHaveCount(0)
-  await expect(entry).toBeVisible()
+  await expect(entry).toHaveCount(0)
   await expect(page.getByTestId("transcript")).toBeVisible()
 })

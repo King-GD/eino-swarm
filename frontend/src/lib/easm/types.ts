@@ -1,7 +1,7 @@
 /** The EASM result shape from the task-panel catalog. */
 
 export type NodeKind = "root" | "company" | "domain" | "feature"
-export type FeatureKind = "org" | "cert" | "mx" | "asn" | "icp" | "icon_hash" | "ipc" | "fid" | "vuln" | "url" | "person" | "address" | "other"
+export type FeatureKind = "org" | "cert" | "mx" | "asn" | "icp" | "icon_hash" | "ipc" | "fid"
 /** Legend / colour / icon key: a feature uses its featureKind. */
 export type DisplayKind = Exclude<NodeKind, "feature"> | FeatureKind
 
@@ -38,8 +38,6 @@ export interface EasmDetail {
   }[]
   names?: string[]
   subject_name?: string
-  /** Contact mailboxes the source published for this node. */
-  emails?: { address: string; label?: string }[]
 }
 
 export interface EasmBasis {
@@ -61,22 +59,6 @@ export interface EasmEdge {
   source: string
   target: string
   confirmed?: boolean
-}
-
-/** Enumerated cross-branch relation types (definition v3). */
-export type RelationType =
-  | "same_entity" | "invests_in" | "branch_of" | "officer_of" | "located_at" | "contact_of"
-  | "filing_subject" | "icp_covers" | "cert_covers" | "cert_subject" | "org_is" | "mail_service"
-  | "hosted_in" | "announced_by" | "fingerprint_on" | "affects" | "url_of" | "published_on"
-
-/** A link beside the first-source tree. The backend finds it; the graph only
- *  draws it while one of its ends is hovered. */
-export interface EasmRelation {
-  source: string
-  target: string
-  type: RelationType
-  confirmed: boolean
-  basis?: EasmBasis[]
 }
 
 export interface EasmTagEvidence {
@@ -135,8 +117,6 @@ export interface EasmResult {
   collection: EasmCollection
   nodes: EasmNode[]
   edges: EasmEdge[]
-  /** Absent before definition v3 and on a portrait without cross-branch links. */
-  relations?: EasmRelation[]
   summary?: { clues?: number; fofa_assets?: number; fofa_ips?: number }
   heat: { date: string; value: number }[]
   components: EasmComponent[]

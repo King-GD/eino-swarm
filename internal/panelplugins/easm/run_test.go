@@ -183,24 +183,6 @@ func TestFirstBatchWithoutAQueryStaysIdle(t *testing.T) {
 	}
 }
 
-func TestContinuationKeepsPublishedContactAndRelation(t *testing.T) {
-	state, _, err := push(t, nil, Input{Subject: "Subject Co", Domains: []DomainInput{{Domain: "child.test", Source: "a"}}}, onlyRoles(), &fakeCaller{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	email := ContactEmail{Address: "contact@example.test", Label: "Contact"}
-	state.Nodes[0].Detail = &Detail{Emails: []ContactEmail{email}}
-	state.Relations = []Relation{{Source: state.Nodes[0].ID, Target: state.Nodes[1].ID, Type: "same_entity", Confirmed: true}}
-	next, _, err := push(t, stateJSON(t, state), Input{Subject: "Subject Co"}, onlyRoles(), &fakeCaller{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if next.Nodes[0].Detail == nil || len(next.Nodes[0].Detail.Emails) != 1 || next.Nodes[0].Detail.Emails[0] != email ||
-		len(next.Relations) != 1 || next.Relations[0].Target != state.Nodes[1].ID {
-		t.Fatal("continuing the portrait lost published contacts or relations")
-	}
-}
-
 // Every finished batch arrives as its own call, so the portrait must accumulate
 // instead of replacing the nodes the user already sees.
 func TestBatchesAccumulateAcrossCalls(t *testing.T) {

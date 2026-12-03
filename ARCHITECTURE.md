@@ -3292,7 +3292,7 @@ The engine captures EASM role bindings with the turn's MCP tool surface. The mou
 
 The EASM cloud distribution supplies asset counts and per-bucket distinct IP counts. A provider that combines multiple buckets takes its distinct IP count from the filtered service response or, if needed, from a dedicated IP lookup on the same filter. The source validates that count independently of the service buckets before publishing the cloud step.
 
-EASM panel v2 adds the optional hosting provider data and collection step. Before serving a database at startup or importing a backup, the host upgrades the published v1 and v2 definitions to v3 transactionally, preserving panel identity, collected state and history. V3 supports contact emails, additional feature kinds and cross-branch relations. The new projection revision makes a reconnect take the full upgraded definition. Retrying a pre-upgrade operation returns its original pinned receipt. Rewind restores the retained observations under the current definition.
+EASM panel v2 adds the optional hosting provider data and collection step. Before serving a database at startup or importing a backup, the host upgrades known v1 definitions transactionally, preserving panel identity, collected state and history. The new projection revision makes a reconnect take the full upgraded definition. Retrying a pre-upgrade operation returns its original pinned receipt. Rewind restores the retained observations under the current definition.
 
 The paired phone bundles the same plugin documents and `TaskPanelFrame` host.
 `mobile/src/lib/use-task-panels.ts` polls small manifests over the existing

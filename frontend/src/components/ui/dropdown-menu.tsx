@@ -2,8 +2,8 @@ import * as DropdownMenuPrimitive from "@radix-ui/react-dropdown-menu"
 import { Check } from "lucide-react"
 import * as React from "react"
 
-import { Switch } from "./switch"
-import { cn } from "../../lib/cn"
+import { Switch } from "@/components/ui/switch"
+import { cn } from "@/lib/utils"
 
 const DropdownMenu = DropdownMenuPrimitive.Root
 const DropdownMenuTrigger = DropdownMenuPrimitive.Trigger

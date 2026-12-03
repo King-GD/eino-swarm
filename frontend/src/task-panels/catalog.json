@@ -218,7 +218,7 @@
   },
   {
     "id": "easm-asset-portrait",
-    "version": "3",
+    "version": "2",
     "name": "EASM",
     "description": "Show an enterprise asset portrait: the confirmed organization, its related companies, domains and certificates as a graph, with asset totals, attention trend, component distribution and hosting providers. Confirm the task subject first and ask the user when it is ambiguous. Open this panel and use the same full subject for every batch unless the task explicitly changes subject. Run the source per finished batch of the agent's own lookups. Include the subject's exact registry row as a confirmed company when available. Pass the findings with their first source and confirm ownership only when the evidence identifies the parent. Include the final asset query on the last batch. The panel collects the totals, trend, components and hosting providers for that query.",
     "entry": "",
@@ -327,73 +327,6 @@
               },
               "confirmed": {
                 "type": "boolean"
-              }
-            },
-            "additionalProperties": false
-          }
-        },
-        "relations": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "required": [
-              "source",
-              "target",
-              "type",
-              "confirmed"
-            ],
-            "properties": {
-              "source": {
-                "$ref": "#/$defs/nonempty"
-              },
-              "target": {
-                "$ref": "#/$defs/nonempty"
-              },
-              "type": {
-                "enum": [
-                  "same_entity",
-                  "invests_in",
-                  "branch_of",
-                  "officer_of",
-                  "located_at",
-                  "contact_of",
-                  "filing_subject",
-                  "icp_covers",
-                  "cert_covers",
-                  "cert_subject",
-                  "org_is",
-                  "mail_service",
-                  "hosted_in",
-                  "announced_by",
-                  "fingerprint_on",
-                  "affects",
-                  "url_of",
-                  "published_on"
-                ]
-              },
-              "confirmed": {
-                "type": "boolean"
-              },
-              "basis": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "required": [
-                    "source"
-                  ],
-                  "properties": {
-                    "source": {
-                      "$ref": "#/$defs/nonempty"
-                    },
-                    "via": {
-                      "type": "string"
-                    },
-                    "date": {
-                      "type": "string"
-                    }
-                  },
-                  "additionalProperties": false
-                }
               }
             },
             "additionalProperties": false
@@ -605,12 +538,7 @@
                 "icp",
                 "icon_hash",
                 "ipc",
-                "fid",
-                "vuln",
-                "url",
-                "person",
-                "address",
-                "other"
+                "fid"
               ]
             },
             "label": {
@@ -718,11 +646,6 @@
                           "icon_hash",
                           "ipc",
                           "fid",
-                          "vuln",
-                          "url",
-                          "person",
-                          "address",
-                          "other",
                           "domain"
                         ]
                       },
@@ -792,24 +715,6 @@
                 },
                 "subject_name": {
                   "type": "string"
-                },
-                "emails": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "required": [
-                      "address"
-                    ],
-                    "properties": {
-                      "address": {
-                        "$ref": "#/$defs/nonempty"
-                      },
-                      "label": {
-                        "type": "string"
-                      }
-                    },
-                    "additionalProperties": false
-                  }
                 }
               },
               "additionalProperties": false
