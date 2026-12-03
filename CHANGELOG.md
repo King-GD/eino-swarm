@@ -11,10 +11,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - Voice settings drawers keep their width limit in the redesigned Settings.
 - Scheduled findings keep their source notice visible when the execution
   process is folded.
-- Desktop and Web find question titles, text, and submitted answers during and
-  after the turn.
+- Desktop and Web find question titles and text in pending forms and find
+  submitted answers in the conversation.
 - Desktop and Web keep an accepted question closed while unrelated worker
-  events arrive, and show a new question when it starts.
+  events arrive, and show a new question or a restored unanswered wait.
 - Desktop and Web find matches in loaded conversation details while keeping
   deferred history on demand. Completed turns show elapsed time in their
   completion row when there is no elapsed-time disclosure.

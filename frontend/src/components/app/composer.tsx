@@ -582,6 +582,7 @@ export function Composer({
       >
         <div
           data-testid="composer-pins"
+          data-find-ask-host=""
           className="relative z-10 mb-1.5 flex flex-col gap-1 empty:hidden"
         >
           <PlanBanner

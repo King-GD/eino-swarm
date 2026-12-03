@@ -76,26 +76,26 @@ describe("findMatchWindow", () => {
     expect(paintWindow(0, 200, 10)).toEqual({ start: 0, end: 10 })
     expect(paintWindow(199, 200, 10)).toEqual({ start: 190, end: 200 })
     expect(paintWindow(100, 200, 10)).toEqual({ start: 95, end: 105 })
-    const first = findMatchWindow(hay, "x", 0, 10)
+    const first = findMatchWindow([hay], "x", 0, 10)
     expect(first.total).toBe(200)
-    expect(first.matches).toHaveLength(10)
+    expect(first.matches[0]).toHaveLength(10)
     expect(first.current).toBe(0)
-    expect(first.matches[0]).toEqual({ start: 0, end: 1 })
-    const last = findMatchWindow(hay, "x", 199, 10)
-    expect(last.matches).toHaveLength(10)
+    expect(first.matches[0][0]).toEqual({ start: 0, end: 1 })
+    const last = findMatchWindow([hay], "x", 199, 10)
+    expect(last.matches[0]).toHaveLength(10)
     expect(last.current).toBe(9)
-    expect(last.matches[9]).toEqual({ start: 199, end: 200 })
+    expect(last.matches[0][9]).toEqual({ start: 199, end: 200 })
   })
 
   it("paints everything when the list fits in the cap", () => {
-    const all = findMatchWindow("aaa", "a", 1, FIND_PAINT_CAP)
+    const all = findMatchWindow(["aaa"], "a", 1, FIND_PAINT_CAP)
     expect(all).toEqual({
       total: 3,
-      matches: [
+      matches: [[
         { start: 0, end: 1 },
         { start: 1, end: 2 },
         { start: 2, end: 3 },
-      ],
+      ]],
       current: 1,
     })
   })

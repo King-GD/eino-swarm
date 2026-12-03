@@ -70,17 +70,25 @@ export function paintWindow(
   return { start, end: start + width }
 }
 
+/** Scope boundaries never supply text to a neighbouring scope's matches. */
 export function findMatchWindow(
-  haystack: string,
+  haystacks: readonly string[],
   query: string,
   index: number,
   cap = FIND_PAINT_CAP,
-): { total: number; matches: FindMatch[]; current: number } {
-  const total = countMatches(haystack, query)
+): { total: number; matches: FindMatch[][]; current: number } {
+  const counts = haystacks.map(text => countMatches(text, query))
+  const total = counts.reduce((sum, count) => sum + count, 0)
   if (total === 0) return { total: 0, matches: [], current: -1 }
   const at = clampMatch(index, total)
   const { start, end } = paintWindow(at, total, cap)
-  return { total, matches: collectWindow(haystack, query, start, end), current: at - start }
+  let offset = 0
+  const matches = haystacks.map((text, i) => {
+    const found = collectWindow(text, query, Math.max(0, start - offset), Math.min(counts[i], end - offset))
+    offset += counts[i]
+    return found
+  })
+  return { total, matches, current: at - start }
 }
 
 function collectWindow(

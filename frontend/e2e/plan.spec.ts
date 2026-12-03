@@ -101,7 +101,16 @@ test("a late question preview leaves one answered card and closes its form", asy
   const find = page.getByRole("textbox", { name: "Find in conversation" })
   const findCount = page.getByTestId("conversation-find-count")
   await find.fill(question)
-  await expect(findCount).toHaveText("No results")
+  await expect(findCount).toHaveText("1 / 1 results")
+  await expect(find).toBeFocused()
+  await expect.poll(() => page.evaluate(() => {
+    const registry = CSS.highlights as unknown as ReadonlyMap<string, ReadonlySet<Range>>
+    const highlight = registry.get("zwai-find-current")
+    const range = highlight && Array.from(highlight)[0]
+    return range?.startContainer.parentElement?.closest('[data-testid="pending-asks"]')
+      ? range.toString()
+      : null
+  })).toBe(question)
 
   await ask.getByTestId("ask-option-safer").click()
   const accepted = page.waitForResponse(response =>

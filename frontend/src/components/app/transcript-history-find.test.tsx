@@ -2,15 +2,18 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, expect, it, vi } from "vitest"
 
 import { api } from "@/lib/api"
+import * as findDom from "@/lib/find-dom"
 import { emptyTranscript, reduceEvents, type Block, type TranscriptState } from "@/lib/transcript"
 import { ASK_OTHER_ID, ASK_OTHER_LABEL } from "@/lib/transcript-ask"
 import { useApp } from "@/store/app"
+import { PendingAskDock } from "./ask-card"
 import { Transcript } from "./transcript"
 
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
-  useApp.setState({ activeId: undefined })
+  vi.unstubAllGlobals()
+  useApp.setState({ activeId: undefined, transcript: emptyTranscript(), status: { running: false } })
 })
 
 it("finds loaded process text without fetching folded history", async () => {
@@ -78,6 +81,106 @@ it("finds loaded process text without fetching folded history", async () => {
 const startedAt = "2026-01-01T00:00:00Z"
 const completedAt = "2026-01-01T00:00:02Z"
 const event = { thread_id: "thread", turn_id: "turn", agent_id: "manager", created_at: startedAt }
+
+it("adds the visible pending title and prompt to find without matching the rest of the form", async () => {
+  const highlights = new Map<string, Set<Range>>()
+  class Highlight extends Set<Range> {
+    constructor(range: Range) { super([range]) }
+  }
+  vi.stubGlobal("Highlight", Highlight)
+  vi.stubGlobal("CSS", { highlights })
+  const state = reduceEvents(emptyTranscript(), [
+    { ...event, seq: 1, kind: "user_message", text: "Amber request" },
+    {
+      ...event, seq: 2, kind: "ask_ready", tool_call_id: "ask",
+      text: JSON.stringify({ questions: [
+        { id: "routing", header: "Amber threshold", prompt: "Amber routing context?", options: [
+          { id: "low", label: "Only a possible option" }, { id: "high", label: "High" },
+        ] },
+      ] }),
+    },
+  ])
+  useApp.setState({
+    activeId: "thread", transcriptMode: "user", transcript: state,
+    status: { running: true, turn_id: "turn" },
+  })
+  const onFindCount = vi.fn()
+  const conversation = (findQuery: string, findIndex: number) => (
+    <div data-composer-stage="">
+      <Transcript {...{ state, findQuery, findIndex, onFindCount }} loaded onSelectAgent={() => {}} />
+      <div data-find-ask-host=""><PendingAskDock /></div>
+      <input aria-label="Query" />
+    </div>
+  )
+  const selectedText = () => highlights.get("zwai-find-current")?.values().next().value?.startContainer.parentElement?.textContent
+  const view = render(conversation("Amber", 0))
+  expect(onFindCount).toHaveBeenLastCalledWith(1)
+  expect(selectedText()).toBe("Amber request")
+  const input = screen.getByRole("textbox", { name: "Query" })
+  input.focus()
+
+  act(() => useApp.setState({ status: { running: true, turn_id: "turn", awaiting_answer: true } }))
+  const form = screen.getByTestId("ask-submit")
+  await waitFor(() => expect(onFindCount).toHaveBeenLastCalledWith(3))
+  expect(screen.getAllByTestId("ask-submit")).toHaveLength(1)
+  for (const [index, expected] of [[1, "Amber threshold"], [2, "Amber routing context?"], [0, "Amber request"]] as const) {
+    view.rerender(conversation("Amber", index))
+    expect(selectedText()).toBe(expected)
+    expect(input).toHaveFocus()
+    expect(screen.getByTestId("ask-submit")).toBe(form)
+  }
+
+  for (const query of ["Only a possible option", "Submit", "requestAmber", "thresholdAmber"]) {
+    view.rerender(conversation(query, 0))
+    expect(onFindCount).toHaveBeenLastCalledWith(0)
+  }
+  view.rerender(conversation("Amber", 0))
+  expect(onFindCount).toHaveBeenLastCalledWith(3)
+  act(() => useApp.setState({ status: { running: true, turn_id: "turn" } }))
+  await waitFor(() => expect(onFindCount).toHaveBeenLastCalledWith(1))
+  expect(screen.queryByTestId("ask-submit")).toBeNull()
+})
+
+it("scrolls the replacement dock hit even when the query and result index stay the same", async () => {
+  const scroll = vi.spyOn(findDom, "scrollRangeIntoView").mockImplementation(() => {})
+  const wait = (seq: number, header: string, prompt: string) => ({
+    ...event, seq, kind: "ask_ready" as const, tool_call_id: "ask",
+    text: JSON.stringify({ questions: [{
+      id: "routing", header, prompt, options: [{ id: "low", label: "Low" }, { id: "high", label: "High" }],
+    }] }),
+  })
+  const user = { ...event, seq: 1, kind: "user_message" as const, text: "Review the routing policy" }
+  const first = wait(2, "Threshold title", "Which route?")
+  const state = reduceEvents(emptyTranscript(), [user, first])
+  useApp.setState({
+    activeId: "thread", transcriptMode: "user", transcript: state,
+    status: { running: true, turn_id: "turn", awaiting_answer: true },
+  })
+  const conversation = (dockKey: number) => (
+    <div data-composer-stage="">
+      <Transcript state={state} loaded findQuery="threshold" findIndex={0} onSelectAgent={() => {}} />
+      <div data-find-ask-host=""><PendingAskDock key={dockKey} /></div>
+    </div>
+  )
+  const view = render(conversation(1))
+  const dock = screen.getByTestId("pending-asks")
+  expect(scroll).toHaveBeenCalledOnce()
+  expect(scroll.mock.lastCall?.[0]).toBe(dock)
+  expect(scroll.mock.lastCall?.[1].startContainer.parentElement).toHaveTextContent("Threshold title")
+
+  const second = wait(3, "Routing choice", "Which threshold should apply?")
+  act(() => useApp.setState({ transcript: reduceEvents(emptyTranscript(), [user, first, second]) }))
+  expect(screen.getByTestId("pending-asks")).toBe(dock)
+  await waitFor(() => expect(scroll).toHaveBeenCalledTimes(2))
+  expect(scroll.mock.lastCall?.[0]).toBe(dock)
+  expect(scroll.mock.lastCall?.[1].startContainer.parentElement).toHaveTextContent("Which threshold should apply?")
+
+  view.rerender(conversation(2))
+  const replacement = screen.getByTestId("pending-asks")
+  expect(replacement).not.toBe(dock)
+  await waitFor(() => expect(scroll).toHaveBeenCalledTimes(3))
+  expect(scroll.mock.lastCall?.[0]).toBe(replacement)
+})
 
 it("finds a tool label without opening its result and updates on manual disclosure", async () => {
   const state = reduceEvents(emptyTranscript(), [

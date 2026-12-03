@@ -478,6 +478,75 @@ describe("plan and ask store", () => {
     expect(useApp.getState().transcript.agents.manager.blocks.find((b) => b.question)?.question?.answers).toEqual({ path: "First" })
   })
 
+  it.each([
+    ["ask_ready", "ack-first"], ["ask_ready", "wait-first"],
+    ["ask_recovered", "ack-first"], ["ask_recovered", "wait-first"],
+  ])("keeps a newer %s independently answerable with %s delivery", async (kind, order) => {
+    const ask = await openAsk()
+    let release!: () => void
+    fake.answerGate = new Promise<void>(resolve => { release = resolve })
+    render(createElement(PendingAskDock))
+    fireEvent.click(screen.getByTestId("ask-option-first"))
+    fireEvent.click(screen.getByTestId("ask-submit"))
+    const resolveOldRequest = () => act(async () => release())
+    if (order === "ack-first") {
+      await resolveOldRequest()
+      expect(screen.queryByTestId("pending-asks")).toBeNull()
+    }
+
+    const unknown = { ...ask, kind: "tool_result", seq: 3, text: '{"code":"outcome_unknown"}' }
+    act(() => {
+      fake.onEvent?.({ ...ask, kind: "resumed", seq: 2 })
+      if (kind === "ask_recovered" && order === "ack-first") fake.onEvent?.(unknown)
+      fake.onEvent?.({ ...ask, kind, seq: 4 })
+      if (kind === "ask_recovered" && order === "wait-first") fake.onEvent?.(unknown)
+    })
+    expect(useApp.getState().status.awaiting_answer).toBe(true)
+    expect(screen.getByTestId("ask-option-first")).toHaveAttribute("aria-checked", "false")
+    fireEvent.click(screen.getByTestId("ask-option-second"))
+    expect(screen.getByTestId("ask-submit")).toBeEnabled()
+    if (order === "wait-first") await resolveOldRequest()
+    expect(screen.getByTestId("ask-option-second")).toHaveAttribute("aria-checked", "true")
+    fireEvent.click(screen.getByTestId("ask-submit"))
+    await waitFor(() => expect(screen.queryByTestId("pending-asks")).toBeNull())
+    expect(fake.answers).toEqual([
+      { id: "th_old", call_id: "question-a", answers: firstAnswer },
+      { id: "th_old", call_id: "question-a", answers: { path: { answers: ["Second"] } } },
+    ])
+  })
+
+  it("keeps a renewed wait pending when history is rebuilt with an older receipt", async () => {
+    const ask = await openAsk()
+    await useApp.getState().answerAsk("question-a", firstAnswer)
+    expect(useApp.getState().status.awaiting_answer).toBe(false)
+    await useApp.getState().openThread("th_new")
+
+    fake.askHistory = [ask, { ...ask, kind: "tool_result", seq: 2, text: '{"code":"outcome_unknown"}' },
+      { ...ask, kind: "ask_recovered", seq: 3 }]
+    const waiting = { running: true, turn_id: "ask-turn", awaiting_answer: true }
+    fake.threadStatuses.push(waiting)
+    fake.readyStatus = waiting
+    await useApp.getState().openThread("th_old")
+    render(createElement(PendingAskDock))
+    expect(useApp.getState().status.awaiting_answer).toBe(true)
+    expect(screen.getByTestId("pending-asks")).toBeVisible()
+    expect(useApp.getState().transcript.agents.manager.blocks.find((b) => b.question)?.question)
+      .toMatchObject({ callId: "question-a", waitSeq: 3, pending: true })
+  })
+
+  it.each(["result-first", "wait-first"])("trusts the stored answer with %s recovery delivery", async (order) => {
+    const ask = await openAsk()
+    await useApp.getState().answerAsk("question-a", firstAnswer)
+    const result = { ...ask, kind: "tool_result", seq: 2, text: '{"answers":{"path":{"answers":["Second"]}}}' }
+    const renewed = { ...ask, kind: "ask_recovered", seq: 3 }
+    for (const event of order === "result-first" ? [result, renewed] : [renewed, result]) {
+      fake.onEvent?.(event)
+    }
+    expect(useApp.getState().status.awaiting_answer).toBe(false)
+    expect(useApp.getState().transcript.agents.manager.blocks.find((b) => b.question)?.question)
+      .toMatchObject({ pending: false, result, answers: { path: "Second" } })
+  })
+
   it.each(["before", "after"])("does not apply an acknowledgement that arrives %s a rewind to the replacement question", async (order) => {
     const ask = await openAsk()
     let release!: () => void

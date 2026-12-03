@@ -76,28 +76,30 @@ function keepAskSubmissions(id: string, remaining?: AskSubmission[]) {
   else askSubmissions.delete(id)
 }
 
-/** A local HTTP receipt covers the gap before its stored tool result. Apply it
- * to every reconstruction of the matching question without inventing a stored event. */
+/** A local HTTP receipt covers the gap before its stored tool result.
+ * A newer wait for the same call expires that receipt and any in-flight response. */
 export function applyAcceptedAsks(id: string, state: TranscriptState): TranscriptState {
   const receipts = askSubmissions.get(id)
   const manager = state.agents[MANAGER_ID]
   if (!receipts || !manager) return state
-  const settled = new Set<AskSubmission>()
+  const retired = new Set<AskSubmission>()
   let changed = false
   const blocks = manager.blocks.map((row) => {
     const question = row.question
     if (!question) return row
     const receipt = receipts.find((r) => r.turnId === row.turnId && r.callId === question.callId)
     if (!receipt) return row
-    if (completeAskAnswers(question.questions, question.answers)) {
-      if (question.result) settled.add(receipt)
+    const complete = completeAskAnswers(question.questions, question.answers)
+    if ((question.waitSeq ?? 0) > receipt.waitSeq || (complete && question.result)) {
+      retired.add(receipt)
       return row
     }
-    if (!receipt.accepted || !completeAskAnswers(question.questions, receipt.answers)) return row
+    if (question.waitSeq !== receipt.waitSeq || complete || !receipt.accepted ||
+      !completeAskAnswers(question.questions, receipt.answers)) return row
     changed = true
     return { ...row, question: { ...question, pending: false, answers: receipt.answers, result: undefined } }
   })
-  if (settled.size) keepAskSubmissions(id, receipts.filter((r) => !settled.has(r)))
+  if (retired.size) keepAskSubmissions(id, receipts.filter((r) => !retired.has(r)))
   return changed ? { ...state, agents: { ...state.agents, [MANAGER_ID]: { ...manager, blocks } } } : state
 }
 

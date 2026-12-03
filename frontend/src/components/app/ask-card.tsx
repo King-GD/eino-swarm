@@ -20,8 +20,8 @@ export function PendingAskDock() {
   }))
   if (!cards.length) return null
   return (
-    <div data-testid="pending-asks" className="pointer-events-auto max-h-[45dvh] overflow-y-auto overscroll-contain">
-      {cards.map(block => <AskCardView key={`${threadId}:${block.turnId}:${block.id}`} card={block.question!} />)}
+    <div data-testid="pending-asks" data-find-ask-dock="" className="pointer-events-auto max-h-[45dvh] overflow-y-auto overscroll-contain">
+      {cards.map(block => <AskCardView key={`${threadId}:${block.turnId}:${block.id}:${block.question!.waitSeq ?? 0}`} card={block.question!} />)}
     </div>
   )
 }
@@ -174,9 +174,9 @@ function AskQuestionBlock({
   return (
     <div className="rounded-xl border bg-background px-2 py-3">
       {question.header ? (
-        <p className="mb-1 px-2 text-xs text-muted-foreground">{question.header}</p>
+        <p data-find-ask-text="" className="mb-1 px-2 text-xs text-muted-foreground">{question.header}</p>
       ) : null}
-      <p id={promptId} className="px-2 text-(length:--chrome-font-size) font-medium leading-snug">
+      <p id={promptId} data-find-ask-text="" className="px-2 text-(length:--chrome-font-size) font-medium leading-snug">
         {question.prompt}
       </p>
       <div

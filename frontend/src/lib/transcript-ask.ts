@@ -130,13 +130,14 @@ export function applyAskWait(agent: AgentState, ev: SwarmEvent, card: AskCard) {
   if (ev.kind === "ask_recovered" && !agent.blocks.some((b) => b.askRecovery?.thread_id === ev.thread_id && b.askRecovery.seq === ev.seq)) {
     append(agent, { ...block(ev, "notice", "ask_recovered"), quiet: true, askRecovery: ev })
   }
-  // Accepted answers win even when a delayed recovery or old unknown arrives later.
   if (!existing) {
     append(agent, { ...block(ev, "question", ASK_TOOL), question: card })
     return
   }
   const prior = existing.question
-  if (prior && (completeAskAnswers(prior.questions, prior.answers) || (prior.waitSeq ?? 0) >= ev.seq)) return
+  // Only a stored answer can override a newer wait for the same call.
+  if (prior && ((prior.waitSeq ?? 0) >= ev.seq ||
+    (prior.result && completeAskAnswers(prior.questions, prior.answers)))) return
   const result = prior?.result ?? existing.unmatchedResult
   agent.blocks = agent.blocks.map((b) => b === existing
     ? { ...b, kind: "question", text: ASK_TOOL, tool: undefined, unmatchedResult: undefined,

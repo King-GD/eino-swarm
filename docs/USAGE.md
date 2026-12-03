@@ -84,10 +84,11 @@ stays visible. This also applies when you inspect a failed turn and continue
 it to completion. If a successful turn has no elapsed-time toggle, its
 completion row shows the duration. Developer view also shows it there.
 The latest message's work is already available when you expand it. Find in
-conversation can reveal loaded tool names, thinking text, and the title, text,
-and submitted answer of an answered question during or after the turn. Open an
-older fold to fetch its deferred details, including in developer view. Find
-can then match the loaded details.
+conversation can reveal loaded tool names and thinking text. It also finds
+question titles and text in the form above the composer while you are waiting
+to answer, then in the conversation along with the submitted answer. Open an
+older fold to fetch its deferred details, including in developer view. Find can
+then match the loaded details.
 Click a worker in Agents to read its own log. A late memory-review notice stays
 at its event position. The final answer keeps its file list and, for a long
 answer, the control to return to its start.
@@ -370,7 +371,8 @@ turn continues after the answer. Workers cannot ask. While a card is waiting,
 Enter in the composer is Other, not a follow-up. On a paired phone, a rejected
 submission shows the PC error and keeps the selected option or Other text.
 Options whose IDs are omitted still appear, including after you reopen the
-conversation.
+conversation. If the engine restores a question that still needs an answer,
+the form reopens for that wait. A saved answer still appears as answered.
 
 **Side chat** is separate from the turn. Open it from the conversation header,
 enter `/side` or `/side <question>`, or select text and choose **Ask in side

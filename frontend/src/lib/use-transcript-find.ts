@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from "react"
 
+import { COMPOSER_STAGE_ATTR } from "./composer-chrome"
 import { FIND_IGNORE_ATTR, FIND_REPAINT_MS } from "./find"
 import { applyFindHighlights, clearFindHighlights, scrollRangeIntoView } from "./find-dom"
+
+function pendingAskHost(transcript: HTMLElement) {
+  return transcript.closest(`[${COMPOSER_STAGE_ATTR}]`)?.querySelector("[data-find-ask-host]")
+}
 
 export function useTranscriptFind({
   scrollerRef,
@@ -20,28 +25,32 @@ export function useTranscriptFind({
   onCount?: (total: number) => void
   unpin: () => void
 }) {
-  const scrolled = useRef("")
+  const scrolled = useRef<{ key: string; scroller: HTMLElement; root: HTMLElement } | null>(null)
   const paint = useCallback(() => {
     const root = scrollerRef.current
     if (!root || !query.trim()) {
       clearFindHighlights()
       onCount?.(0)
-      scrolled.current = ""
+      scrolled.current = null
       return
     }
 
-    const painted = applyFindHighlights(root, query, index)
-    onCount?.(painted.total)
-    if (!painted.current) {
-      scrolled.current = ""
+    const dock = pendingAskHost(root)?.querySelector<HTMLElement>("[data-find-ask-dock]")
+    const questions = dock
+      ? Array.from(dock.querySelectorAll<HTMLElement>("[data-find-ask-text]"), (text) => ({ root: text, scroller: dock }))
+      : []
+    const { current, total } = applyFindHighlights(root, query, index, questions)
+    onCount?.(total)
+    if (!current) {
+      scrolled.current = null
       return
     }
 
     const key = `${threadId}\0${query}\0${index}`
-    if (scrolled.current !== key) {
-      scrolled.current = key
-      unpin()
-      scrollRangeIntoView(root, painted.current)
+    if (scrolled.current?.key !== key || scrolled.current.scroller !== current.scroller || scrolled.current.root !== current.root) {
+      scrolled.current = { key, scroller: current.scroller, root: current.root }
+      if (current.scroller === root) unpin()
+      scrollRangeIntoView(current.scroller, current.range)
     }
   }, [scrollerRef, threadId, query, index, onCount, unpin])
 
@@ -64,12 +73,16 @@ export function useTranscriptFind({
         paint()
       }, FIND_REPAINT_MS)
     })
-    observer.observe(root, {
+    const options = {
       subtree: true,
       childList: true,
       characterData: true,
       attributeFilter: [FIND_IGNORE_ATTR, "aria-hidden"],
-    })
+    }
+    observer.observe(root, options)
+    // Observe the stable pins container so ask arrivals and removals update Find.
+    const host = pendingAskHost(root)
+    if (host) observer.observe(host, options)
     return () => {
       observer.disconnect()
       window.clearTimeout(timer)
