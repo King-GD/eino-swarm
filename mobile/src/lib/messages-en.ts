@@ -418,6 +418,7 @@ export const en = {
     "Auto-continue paused: the last continuation made no progress. Press Start to keep going.",
 
   "schedule.waiting": "Waiting",
+  "schedule.lastCheck": "Last check {time}",
   "schedule.nextCheck": "Next check {time}",
   "schedule.runNow": "Run now",
   "schedule.cancel": "Cancel wait",

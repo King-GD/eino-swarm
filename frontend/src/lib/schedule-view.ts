@@ -1,6 +1,11 @@
 import { destinationPatch } from "@/lib/schedule-dest"
 import type { Schedule, ScheduleCreate, SchedulePatch, ScheduleRun } from "@/lib/types"
 
+export function formatScheduleTimestamp(iso: string): string {
+  const at = new Date(iso)
+  return Number.isNaN(at.getTime()) ? iso : at.toLocaleString()
+}
+
 export function scheduleHeadline(row: Pick<Schedule, "title" | "prompt">): string {
   const title = (row.title ?? "").trim()
   if (title) return title
@@ -298,6 +303,7 @@ export function applyArmedSchedule(
     // The arm event is a snapshot. Replaying it after GET advanced
     // next_run_at used to freeze the banner on the first due slot.
     next_run_at: laterScheduleDue(existing?.next_run_at, payload.next_run_at),
+    last_run_at: existing?.last_run_at,
     run_count: existing?.run_count ?? 0,
     max_runs: existing?.max_runs ?? 0,
     created_by: existing?.created_by || "manager",

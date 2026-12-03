@@ -1446,8 +1446,10 @@ quiet scheduled checks and the protocol wrapper (`This turn is a scheduled
 check.`) are skipped rather than painted as the Recents subtitle.
 `open.detail` carries the standing objective flags (`goal_on`, complete /
 blocked / capped / idle, `goal_started_at`) and the parked `wake`
-(`id`, clipped title/prompt, `next_run_at`), plus `provider_id`, `model`,
-and `reasoning` so the composer can show this conversation's selection.
+(`id`, clipped title/prompt, `next_run_at`, optional `last_run_at`), plus
+`provider_id`, `model`, and `reasoning` so the composer can show this
+conversation's selection. A completed turn preview can carry `quiet: true`
+so the phone can hide that turn from chat even before it loads the report.
 The phone client opens a live turn (or the last thread it used) after the
 first `list`; a parked wait counts as live. `open` is that resume, not a new
 protocol.
@@ -1461,10 +1463,10 @@ live edge (at most 24 stored events from the last turn's end, even when
 turn pages with `log`, the same pull-up as older turns. That snapshot is the `watch` RPC reply: one `ready`
 `{seq, status, more, events}` so the phone can paint the tail without
 waiting on a later push. `status` is the same live header as desktop:
-`running` / `turn_id` / `awaiting_answer` / `waiting`, plus `wake` while a
-thread wait is parked. Goal, schedule, `turn`, `done` and `error` event
-frames carry that `status` too so a parked `/goal` does not look idle after
-`done`.
+`running` / `turn_id` / `awaiting_answer` / `waiting`, plus the same `wake`
+while a thread wait is parked. Wake timestamps use UTC RFC 3339. The host omits
+`last_run_at` until the first claimed check. Goal, schedule, `turn`, `done`
+and `error` event frames also carry that `status`.
 The same live-edge `ready` also carries `roster`. It is every `spawned`
 identity for a worker the phone would still show as running, whose seq is
 not already in `events`. `text` is empty, so the launch instruction stays
@@ -3481,6 +3483,13 @@ consecutive counters and reset each other's streak. Local storage/configuration
 errors use distinct `answer_storage_failed` /
 `classification_configuration_unavailable` codes and do not consume either budget.
 These retries neither repeat manager/tools nor consume schedule-claim correction.
+After invalid output, chat extraction on the same candidate can receive `sources`
+along with `messages` and `now`. Each source has an `id`, a one-based `message`
+number and exact `text`. The classifier can return an inclusive `quote_ref`
+range and an enclosed `scope_ref` for an explicit local destination. The host
+resolves both against the original candidate before applying the normal plan
+matching rules. If a complete index would exceed its size limits, the request
+uses the literal-quote protocol. Source text and references are private.
 
 Three consecutive request failures, three consecutive invalid responses, or
 six total attempts atomically defer that candidate and retain its unpublished
@@ -3489,8 +3498,9 @@ old candidate stays private. An executable goal or active same-thread wake
 continues the next user-work slice within the same turn and Registry. In an
 ordinary turn, consecutive invalid responses for the final candidate lead to a
 tool-free rewrite from actual receipts. The replacement uses ordinary answer
-admission. If verification still cannot complete, the host can publish a
-fixed answer that contains no scheduling claim. A real manager cap still uses
+admission. If verification still cannot complete, the host can publish a fixed
+message explaining that the scheduling check prevented publication of the final
+answer. A real manager cap still uses
 the ordinary cap pause. Request-failure and mixed-attempt budgets retain their
 existing Continue/Stop pause. Only a confirmed mismatch uses the claim
 correction allowance. Already committed `schedule_task`
@@ -4041,6 +4051,7 @@ not the filtered subset.
   {"id": "sch_ab12…", "kind": "thread", "thread_id": "th_ab12…",
    "origin_thread_id": "th_ab12…", "title": "wake", "prompt": "…",
    "every_s": 60, "status": "active", "next_run_at": "2026-09-19T02:00:00.000Z",
+   "last_run_at": "2026-09-19T01:59:00.000Z",
    "created_by": "human", "…": "…"}
 ], "unread": 2}
 ```
@@ -4050,7 +4061,9 @@ independent results conversation). `status` is `active`, `paused`, `done`, or
 `cancelled`. A standalone fire reuses the earliest surviving conversation
 with findings for that schedule in the selected project. Each fire keeps
 distinct run and turn IDs. Quiet fires do not add unread results or bump
-that conversation's recency.
+that conversation's recency. `last_run_at` is the time of the latest claimed
+check, including Run now. It is omitted before the first claim. A busy tick
+that skips execution can advance `next_run_at` without a new `last_run_at`.
 
 `GET /api/threads` and `GET /api/threads/:id` can return
 `schedule_source: {schedule_id, origin_thread_id?, origin_title?, origin_available?}`.

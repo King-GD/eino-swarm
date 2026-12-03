@@ -21,11 +21,23 @@ const (
 
 const scheduleAnswerRewriteCue = scheduleAnswerDeferredCue + " Give the user the final answer now using the results you can substantiate. Omit all assertions about an already armed check or future follow-up in this application. Keep relevant completed findings and do not ask the user to continue."
 
-const scheduleAnswerFallbackEN = "I don’t have enough verified information to give a complete answer."
-const scheduleAnswerFallbackZH = "目前能确认的信息不足以给出完整答复。"
+const scheduleAnswerFallbackEN = "The system couldn’t publish the final answer after its scheduling check failed."
+const scheduleAnswerFallbackZH = "调度声明校验未能完成，本轮最终答复未发布。"
+
+const legacyScheduleAnswerFallbackEN = "I don’t have enough verified information to give a complete answer."
+const legacyScheduleAnswerFallbackZH = "目前能确认的信息不足以给出完整答复。"
 
 func (rt *runtime) rewriteScheduleInput(turn *store.Turn, res swarm.RunResult, messages []adk.Message) []adk.Message {
-	input := stitchManagerToolResults(nextManagerMessages(res, messages, nil), rt.engine.managerToolResults(turn.ID))
+	input := withoutPendingManagerProse(nextManagerMessages(res, messages, nil))
+	// Older checkpoints preserve the superseded identity on reasoning and tool
+	// messages. The prose filter copied those messages, so detach their marker
+	// before the next generation assigns its own private answer identity.
+	for _, message := range input {
+		if message != nil && message.Extra[pendingScheduleAnswerKey] != nil {
+			delete(message.Extra, pendingScheduleAnswerKey)
+		}
+	}
+	input = stitchManagerToolResults(input, rt.engine.managerToolResults(turn.ID))
 	input = withoutScheduleAnswerRewriteCue(dropTrailingIncompleteToolCalls(input))
 	return append(input, runtimeUserMessage(scheduleAnswerRewriteCue))
 }
@@ -92,7 +104,12 @@ func validScheduleAnswerDelivery(candidate *pendingScheduleAnswer, kind string) 
 		if report := candidate.HistoryReport; report != nil {
 			return len(report.Request.Sources) == 0 && len(report.Request.Proposals) == 0 && len(report.Request.Questions) == 0
 		}
-		return candidate.Final == scheduleAnswerFallbackEN || candidate.Final == scheduleAnswerFallbackZH
+		switch candidate.Final {
+		case scheduleAnswerFallbackEN, scheduleAnswerFallbackZH, legacyScheduleAnswerFallbackEN, legacyScheduleAnswerFallbackZH:
+			return true
+		default:
+			return false
+		}
 	default:
 		return false
 	}

@@ -16,6 +16,7 @@ import { imageGenerationLabel } from "./image-generation-labels"
 import { iterationConfirmationText, parseIterationConfirmation, settleIterationLimits, type IterationConfirmation } from "./iteration-limit"
 import { flatten, jsonPreview, looksPacked } from "./tool-preview"
 import { scheduleToolNotice } from "./inbox-preview"
+import { quietScheduleTurns, scheduleReportOutcome } from "./schedule"
 import { modelBackoffNotice, scheduleAnswerBackoff, type ScheduleAnswerBackoff } from "../../../frontend/src/lib/transcript-backoff"
 
 export type BlockKind =
@@ -66,6 +67,7 @@ export type CompactBlock = {
   writing?: boolean
   sourceSeq?: number
   cooldownId?: string
+  scheduleCheck?: "fired" | "quiet" | "findings"
   generation?: GenerationInterruption
   backoff?: ScheduleAnswerBackoff
   confirm?: IterationConfirmation
@@ -541,11 +543,18 @@ function applyEventForAgent(blocks: CompactBlock[], ev: RemoteEvent): CompactBlo
         id: blockId(ev),
         kind: "notice",
         text: !text || looksPacked(text) ? "Scheduled check." : text,
+        scheduleCheck: "fired",
       })
       return next
     }
+    case "schedule_report": {
+      const outcome = scheduleReportOutcome(ev.text)
+      if (ev.turn_id && outcome) {
+        next.push({ id: blockId(ev), kind: "notice", text: "", scheduleCheck: outcome })
+      }
+      return next
+    }
     case "schedule_skipped":
-    case "schedule_report":
       return next
     case "schedule_cancelled":
       next.push({ id: blockId(ev), kind: "notice", text: "A wait was cancelled." })
@@ -585,8 +594,13 @@ export type PhoneAgent = {
   activity: string
 }
 
-export function managerBlocks(blocks: CompactBlock[]): CompactBlock[] {
-  return blocks.filter((b) => !b.agentId)
+const quietScheduleChatKinds = new Set<BlockKind>(["user", "answer", "reasoning", "tool", "notice", "turn_end"])
+
+export function managerBlocks(blocks: CompactBlock[], quiet = quietScheduleTurns(blocks)): CompactBlock[] {
+  return blocks.filter((block) => {
+    if (block.agentId || block.scheduleCheck === "quiet" || block.scheduleCheck === "findings") return false
+    return !block.turnId || !quiet.has(block.turnId) || !quietScheduleChatKinds.has(block.kind)
+  })
 }
 
 export function phoneAgents(blocks: CompactBlock[]): PhoneAgent[] {

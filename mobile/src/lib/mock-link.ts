@@ -13,6 +13,7 @@ export { wantsMock, mockTickMs, mockPauseOpenMs } from "./mock-link-timing"
 import { mockOutputFiles } from "./mock-files"
 import { mockPCTimeouts } from "./mock-pc-timeouts"
 import { mockFileRPC } from "./mock-file-rpc"
+import { mockWake, quietCheckSteps, quietWaitHistory, runQuietCheck } from "./mock-quiet-wait"
 import { iterationLimitHistory, iterationSnapshotOnly, mockAwaitingContinue, mockContinueIteration } from "./mock-iteration-limit"
 import { askHistory, restartAskHistory } from "./mock-ask-restart"
 import { generationHistory, modelFailureHistory } from "./mock-generation"
@@ -131,8 +132,9 @@ export class MockHost {
     return true
   }
   private askFailures = new URLSearchParams(location.search).get("askfail") === "1" ? 1 : 0
-
   constructor(readonly tickMs = mockTickMs()) {
+    const parked = this.find("t-wait")
+    if (parked && quietWaitHistory()) this.seed(parked, quietCheckSteps("findings", "Earlier finding."), false)
     const live = this.find("t-live")
     if (live) {
       const goalFixture = mockGoalFixture(new URLSearchParams(location.search).get("history"))
@@ -489,9 +491,7 @@ export class MockHost {
       ...(this.legacyCompletion ? {} : { unread: (th.completedSeq ?? 0) > (th.readSeq ?? 0), completed_seq: th.completedSeq ?? 0 }),
       ...mockGoalDetail(th),
       waiting: th.waiting,
-      wake: th.waiting
-        ? { id: "w-" + th.id, next_run_at: new Date(Date.now() + 9 * 60_000).toISOString() }
-        : undefined,
+      wake: mockWake(th),
       running: th.running
         ? { thread_id: th.id, title: th.title, action: th.action, awaiting_continue: mockAwaitingContinue(th), turn_id: mockTurnID(th), graph_replay_mode: th.graphReplayMode }
         : undefined,
@@ -510,7 +510,7 @@ export class MockHost {
       events: compact?.events ?? (iterationSnapshotOnly(th) ? [] : hiddenHistory ? th.events.slice(-2) : streamedAgents ? th.events.slice(1).filter((event) => event.seq > 0) : th.events),
       seq: th.events[th.events.length - 1]?.seq ?? 0,
       history_before: compact?.seq,
-      status: { running: th.running, graph_replay_mode: th.graphReplayMode, waiting: th.waiting, followups: th.followups, awaiting_continue: mockAwaitingContinue(th), turn_id: mockTurnID(th) },
+      status: { running: th.running, graph_replay_mode: th.graphReplayMode, waiting: th.waiting, wake: mockWake(th), followups: th.followups, awaiting_continue: mockAwaitingContinue(th), turn_id: mockTurnID(th) },
     }
   }
 
@@ -651,7 +651,7 @@ export class MockHost {
         op: OpEvent,
         thread_id: th.id,
         event: ev,
-        status: { running: th.running, graph_replay_mode: th.graphReplayMode, waiting: th.waiting, followups: th.followups, awaiting_continue: mockAwaitingContinue(th), turn_id: mockTurnID(th) },
+        status: { running: th.running, graph_replay_mode: th.graphReplayMode, waiting: th.waiting, wake: mockWake(th), followups: th.followups, awaiting_continue: mockAwaitingContinue(th), turn_id: mockTurnID(th) },
       })
     }
   }
@@ -934,7 +934,7 @@ export class MockLink {
           const error = this.host.answer(th, req)
           return error ? { v: PROTOCOL_V, id, ok: false, error } : this.ok({ id })
         }
-        this.host.run(th, req.text ?? th.title)
+        if (req.op !== OpRunNow || !runQuietCheck(this.host, th)) this.host.run(th, req.text ?? th.title)
         return this.ok({ id })
       }
       case OpSteer: {

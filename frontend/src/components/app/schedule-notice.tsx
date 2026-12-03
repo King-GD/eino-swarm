@@ -3,7 +3,7 @@ import { Clock } from "lucide-react"
 import { ScheduleWaitActions } from "@/components/app/schedule-wait-actions"
 import { WaitMark } from "@/components/app/wait-mark"
 import { localizeNotice } from "@/lib/i18n"
-import { scheduleHeadline } from "@/lib/schedule-view"
+import { formatScheduleTimestamp, scheduleHeadline } from "@/lib/schedule-view"
 import type { Block } from "@/lib/transcript"
 import { useT } from "@/lib/use-t"
 import { useApp } from "@/store/app"
@@ -20,12 +20,6 @@ export function isScheduleNotice(block: Block): boolean {
     block.text === "A wait was cancelled." ||
     block.text === "Scheduled check."
   )
-}
-
-function formatWhen(iso: string): string {
-  const at = new Date(iso)
-  if (Number.isNaN(at.getTime())) return iso
-  return at.toLocaleString()
 }
 
 export function ScheduleNotice({
@@ -49,7 +43,8 @@ export function ScheduleNotice({
   const armed = block.text === "A wait is armed." && Boolean(id)
   const live = armed && (!row || row.status === "active")
   const headline = row ? scheduleHeadline(row) : ""
-  const when = row?.next_run_at ? formatWhen(row.next_run_at) : ""
+  const when = row?.next_run_at ? formatScheduleTimestamp(row.next_run_at) : ""
+  const last = row?.last_run_at
   return (
     <div
       data-testid="schedule-notice"
@@ -68,6 +63,11 @@ export function ScheduleNotice({
           <p data-testid="schedule-next" className="mt-0.5 text-(length:--chrome-font-size)">
             {t("schedule.nextCheck", { time: when })}
           </p>
+        ) : null}
+        {live && last ? (
+          <time data-testid="schedule-last" dateTime={last} className="mt-0.5 block">
+            {t("schedule.lastCheck", { time: formatScheduleTimestamp(last) })}
+          </time>
         ) : null}
         {live && headline ? (
           <p data-testid="schedule-prompt" className="mt-0.5 truncate text-(length:--chrome-font-size)">

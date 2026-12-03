@@ -59,17 +59,16 @@ func TestScheduleAnswerMeaningExcludesNonCurrentOrReportedAssertions(t *testing.
 
 func TestNonClaimMeaningPublishesThroughRegistryAndHTTPWithoutGoalBlock(t *testing.T) {
 	for _, tc := range []struct {
-		name, text, stance, temporal, attribution string
-		externalScopeQuote                        string
-		mixed                                     bool
+		name, text      string
+		external, mixed bool
 	}{
-		{name: "denial", text: "No automatic check was arranged.", stance: "negated", temporal: "current", attribution: "assistant"},
+		{name: "denial", text: "No automatic check was arranged."},
 		{name: "status", text: "The operation remains in progress."},
-		{name: "human-policy", text: "The human forbids parking the conversation for an automatic check.", stance: "affirmed", temporal: "current", attribution: "reported"},
-		{name: "ended", text: "The earlier automatic check finished.", stance: "affirmed", temporal: "historical", attribution: "assistant"},
-		{name: "cancelled", text: "The earlier automatic check was cancelled.", stance: "affirmed", temporal: "historical", attribution: "assistant"},
-		{name: "external-process", text: "观察到备份服务每 45 秒检查一次队列。", stance: "affirmed", temporal: "current", attribution: "assistant", externalScopeQuote: "备份服务"},
-		{name: "external-and-local", text: "The backup service checks its queue every 45 seconds.", stance: "affirmed", temporal: "current", attribution: "assistant", externalScopeQuote: "backup service", mixed: true},
+		{name: "human-policy", text: "The human forbids parking the conversation for an automatic check."},
+		{name: "ended", text: "The earlier automatic check finished."},
+		{name: "cancelled", text: "The earlier automatic check was cancelled."},
+		{name: "external-process", text: "观察到备份服务每 45 秒检查一次队列。", external: true},
+		{name: "external-and-local", text: "The backup service checks its queue every 45 seconds.", external: true, mixed: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var managers, policies atomic.Int32
@@ -88,6 +87,11 @@ func TestNonClaimMeaningPublishesThroughRegistryAndHTTPWithoutGoalBlock(t *testi
 					if req.Stream || len(req.Tools) != 0 || len(req.Messages) != 2 {
 						t.Errorf("policy escaped read-only boundary: %+v", req)
 					}
+					// Do not ask for extra external quotes that can fail structural
+					// verification and suppress valid findings from the same answer.
+					if tc.external && !strings.Contains(req.Messages[0].Content, "Omit observations about activity operated by an explicitly identified external") {
+						t.Error("the classifier was not told to omit external findings from its claims")
+					}
 					expected := tc.text
 					if tc.mixed && managers.Load() == 1 {
 						expected += " " + fixtureScheduleClaim
@@ -99,15 +103,6 @@ func TestNonClaimMeaningPublishesThroughRegistryAndHTTPWithoutGoalBlock(t *testi
 						t.Error("classifier lost full candidate context")
 					}
 					claims := []any{}
-					if tc.stance != "" {
-						claim := map[string]any{"quote": tc.text, "scope": "unspecified", "new": true,
-							"stance": tc.stance, "temporal": tc.temporal, "attribution": tc.attribution}
-						if tc.externalScopeQuote != "" {
-							claim["scope"], claim["scope_quote"], claim["every_s"] = "external", tc.externalScopeQuote, 45
-							delete(claim, "new")
-						}
-						claims = append(claims, claim)
-					}
 					if tc.mixed && managers.Load() == 1 {
 						claims = append(claims, map[string]any{"quote": fixtureScheduleClaim, "scope": "unspecified", "new": true, "every_s": 90,
 							"stance": "affirmed", "temporal": "current", "attribution": "assistant"})
@@ -152,7 +147,7 @@ func TestNonClaimMeaningPublishesThroughRegistryAndHTTPWithoutGoalBlock(t *testi
 				t.Fatal(err)
 			}
 			defer func() { _ = e.Interrupt(th.ID) }()
-			if tc.externalScopeQuote != "" {
+			if tc.external {
 				waitRestartState(t, func() bool {
 					return !e.Status(th.ID).Running || policies.Load() > 2
 				})
@@ -176,7 +171,7 @@ func TestNonClaimMeaningPublishesThroughRegistryAndHTTPWithoutGoalBlock(t *testi
 			if scheduleAnswerRetryCount(t, e, turn.ID) != int(want-1) {
 				t.Fatal("correction was not limited to the unsupported local claim")
 			}
-			if tc.externalScopeQuote != "" {
+			if tc.external {
 				if replay := replayDump(t, e, th.ID); !strings.Contains(replay, tc.text) || strings.Contains(replay, fixtureScheduleClaim) {
 					t.Fatal("replay lost the external finding or admitted an unverified local claim")
 				}

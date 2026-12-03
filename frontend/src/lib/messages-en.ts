@@ -694,6 +694,7 @@ export const en = {
   "schedule.project": "Project",
   "schedule.projectNone": "No project",
   "schedule.nextCheck": "Next check {time}",
+  "schedule.lastCheck": "Last check {time}",
   "schedule.kindThread": "Conversation",
   "schedule.kindStandalone": "Standalone",
   "schedule.statusActive": "Active",

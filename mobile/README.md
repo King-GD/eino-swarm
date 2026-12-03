@@ -462,11 +462,10 @@ layer, dismissing an open model picker first; root screens stay open.
 The middle swipe leaves horizontally scrollable content and text editing alone.
 Cancelled, vertical, short or incomplete swipes do not return, and swiping
 left does not go forward. The gesture does not use browser history.
-The `schedule` event is still **A wait is armed.** in the transcript; the live
-wait is the banner (next check, **Run now**, **Cancel wait**).
-Each finished PC turn leaves a divider stamped with its host completion time,
-including scheduled checks whose automatic input is hidden on the phone.
-`schedule_report` stays on the `report_schedule` chip.
+The `schedule` event appears as **A wait is armed.** in the transcript. The
+wait banner shows the next check, **Run now**, **Cancel wait** and, after a
+check has run, **Last check**. A quiet check updates the banner. Checks with
+findings stay in the transcript with their host completion time.
 An unfinished `/goal` shows an explicit **Goal mode** strip with its objective
 and Pursuing / Auto-run paused status. The strip stays visible in the chat,
 Agents, worker log and Outputs pages. Resume controls stay in the main chat; paused or blocked

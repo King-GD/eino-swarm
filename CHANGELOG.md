@@ -20,6 +20,15 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   if its earlier failure details were opened. The final answer stays visible.
 - The cloud tool notice keeps its icon vertically centred when the detail
   wraps to a second line.
+- After an invalid scheduling classification, the retry can cite numbered
+  source passages from the same answer. The engine retrieves the original
+  text before checking the persisted plan. (`C-009`)
+- The final-answer classifier extracts concrete schedules claimed for this app.
+  Observations about external automation can stay in the answer without extra
+  quote extraction. When the checker still fails, the final message explains
+  that the answer could not be published. (`C-009`)
+- Desktop, Web and paired phones show the last check time for a recurring
+  wait after a quiet check, including Run now. Quiet checks stay out of chat.
 - Desktop and Web expose first-byte and stream idle limits under Settings →
   Swarm. Both timeout messages link to the corresponding local Agent setting.
   A retry uses the saved limits when it opens a new model client. A paired
@@ -32,6 +41,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 - Ordinary turns deliver a same-turn answer after repeated invalid scheduling
   verification responses. Desktop and phone keep format diagnostics in Trace.
+- An ordinary turn restored from a legacy schedule-verification pause can
+  publish its replacement answer even when the checkpoint carries the previous
+  candidate's markers on reasoning or tool messages.
 - Paired phones offer both task graph actions and a single dropdown for
   switching between the current task and project graph.
 - Keep the empty scheduled-check correction allowance across engine

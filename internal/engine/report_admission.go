@@ -47,7 +47,7 @@ func (e *Engine) reportScheduleContextJSON(ctx context.Context, threadID, turnID
 	var evidence []store.Schedule
 	var failure *scheduleAnswerError
 	if report.findings != "" {
-		evidence, failure = e.verifyScheduleAnswer(ctx, report.turn, []string{report.findings}, report.committedRearm...)
+		evidence, failure = e.verifyScheduleAnswer(ctx, report.turn, []string{report.findings}, false, report.committedRearm...)
 	}
 	if failure == nil {
 		var history *store.HistoryEvidence

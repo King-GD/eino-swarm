@@ -353,12 +353,14 @@ function applyWatchStatus(detail: ThreadDetail, st: WatchStatus, snapshot: boole
   if (snapshot || st.waiting) {
     next.waiting = Boolean(st.waiting)
     if (st.waiting) {
+      const existing = detail.wake?.id === st.wake?.id ? detail.wake : undefined
       next.wake = st.wake
         ? {
             id: st.wake.id,
-            title: st.wake.title ?? detail.wake?.title,
-            prompt: st.wake.prompt ?? detail.wake?.prompt,
-            next_run_at: laterScheduleDue(detail.wake?.next_run_at, st.wake.next_run_at),
+            title: st.wake.title ?? existing?.title,
+            prompt: st.wake.prompt ?? existing?.prompt,
+            last_run_at: st.wake.last_run_at ?? existing?.last_run_at,
+            next_run_at: laterScheduleDue(existing?.next_run_at, st.wake.next_run_at),
           }
         : detail.wake
     } else if (snapshot) {

@@ -1835,11 +1835,15 @@ rearm returns `cadence_type:every` and the persisted timestamp.
 guidance, exact Scheduled facts and automatic-turn tool restrictions. It also
 preserves the previous runtime continuation cue's provenance compatibility.
 `internal/engine/schedule_answer_meaning_test.go` exercises nonclaim publication
-through Registry/HTTP and decoder filtering/invalid fields. No external model
-is used in regression tests. Structured classification
-requires stance, time and attribution; nonaffirmative, noncurrent and reported
-items cannot require a matching armed plan. These offline fixtures prove the
-protocol and runtime boundary, not an external model's semantic accuracy.
+through Registry/HTTP, including the app-only extraction request, a mixed
+answer requiring app-schedule verification and strict decoding of external
+items from a classifier that still emits them. Structured classification
+requires stance, time and attribution. Nonaffirmative, noncurrent and reported
+items cannot require a matching armed plan. In the PC schedule-answer spec,
+repeated malformed quotes on both candidates leave a single tool result and
+six Trace diagnostics. The fixed publication-failure message appears live and
+after reload. The fixtures exercise the protocol and runtime boundary with an
+offline provider.
 
 `internal/engine/schedule_answer_model_http_test.go` exercises actual chat
 and Gateway Decisions requests for all three Settings choices, disabled
@@ -1903,8 +1907,15 @@ existing single correction. The actual next manager input must ask for an
 existing ID or removal of the assertion and forbid scheduling to justify it.
 Counterexamples retain unknown IDs, another
 conversation's objects, inactive rows, mismatched cadence/time and missing
-current-turn receipts as refusals. Policy input remains `messages` plus `now`;
-private `quote` and `scope_quote` never enter public Trace or correction text.
+current-turn receipts as refusals. The initial policy input and Decisions
+screening use `messages` plus `now`. `schedule_answer_references_http_test.go`
+checks that the next chat extraction after an invalid witness indexes the same
+private candidate and resolves references against the original mixed-language
+Markdown. The real scheduled receipt must still match. The process fixtures
+exercise persisted retry counters across replacement. `schedule_answer_references_test.go`
+checks exact text, index limits, cross-message and out-of-range refusals and
+legacy responses. Private quotes and source references stay out of public Trace
+and correction text.
 `internal/engine/goal_schedule_claim_test.go` checks the real Registry/HTTP
 path for failed and corrected scheduling claims, automatic goal continuation
 and a durable three-failure cap. It keeps `goal_blocked` false, the original
@@ -2076,6 +2087,23 @@ receipts and defers on the third failure, once, with the matching closed limit
 No manager replay, extra claim correction or private-prose publication is
 permitted. These are headless engine acceptance cases, separate from a native
 desktop-window case.
+`TestUpgradeDeferredScheduleAnswerPublishesItsFirstReplacement` in
+`cmd/zwai/schedule_answer_upgrade_process_test.go` uses two real engine
+processes and a loopback Responses endpoint. It takes the original pause from
+a pre-rewrite build (`bb153596`), after three invalid scope quotes, and verifies
+that handoff records its old candidate marker alongside reasoning and raw
+Responses output. The replacement must run once without tools, retain that
+reasoning, and publish its verified answer once on the original turn.
+For this API-only case, `go build -trimpath` keeps the historical binary from
+discovering its checkout and rebuilding its frontend. Run with the absolute
+paths of the two built engine binaries:
+
+```sh
+ZWAI_DEFERRED_SCHEDULE_OLD_BINARY=/absolute/historical-zwai \
+ZWAI_DEFERRED_SCHEDULE_NEW_BINARY=/absolute/candidate-zwai \
+go test -race -timeout 2m ./cmd/zwai -run '^TestUpgradeDeferredScheduleAnswerPublishesItsFirstReplacement$' -count=1
+```
+
 `internal/engine/report_admission_test.go` checks actual manager tools retain
 their original receipt/candidate IDs, defer findings verification until the
 manager boundary and avoid repeating committed rearms. A blocked model request
@@ -3400,7 +3428,8 @@ Schedule-answer admission calls the same thread model separately from the
 manager and worker streams. The fixture recognizes the exact System protocol
 from `internal/engine/schedule_answer.go`, with two System/User string messages,
 non-streaming Generate, no tools and `tool_choice: "none"`. Its User JSON must
-contain only nonempty `messages` and RFC3339 `now`. Only the fixture's three
+contain nonempty `messages` and RFC3339 `now`, with an optional `sources` index
+bound exactly to those known messages. Only the fixture's three
 fixed manager answers (checkpoint complete, independently owned operation
 active, existing operation complete) receive `{"claims":[]}`. Unknown or mixed
 candidates and malformed protocol requests return HTTP 400. Human text and
@@ -7102,6 +7131,19 @@ without tools or retry; these knobs only affect the offline scheduled provider.
 Use separate ports, data and output directories for concurrent runs. The
 worker-ownership E2E failure fixture returns a genuinely empty response so it
 continues testing failed-check retention without rejecting valid text.
+`ZWAI_MOCK_SCHEDULE_QUIET=1` selects empty reports for the quiet-check case in
+that spec. It checks the banner, armed notice and Scheduled row against the
+stored timestamps after an automatic fire and **Run now**, and verifies that
+both archived turns stay out of chat. Run with a dedicated port, data directory
+and Playwright output directory. `internal/remote/schedule_snapshot_test.go`
+exercises both triggers through the encrypted phone link and reopen.
+`mobile/e2e/unread-completion.spec.ts` checks the phone's live and reopened
+wait alongside an earlier finding in Chromium and iPhone WebKit. The phone
+action regression checks a terminal watch frame arriving before the Run now
+reply. For the packaged iOS path, use `IOS_LAYOUT_SCENARIO=ios-quiet-wait.swift`
+and `IOS_LAYOUT_QUERY='/?mock=1&tick=0&history=quiet-wait'` with the private
+layout fixture below and run `BindFlowTests/testQuietCheckUpdatesWaitAndKeepsEarlierFinding`.
+
 `TestCreateScheduleUsesFrozenCapWhenTickerIsLive` is why inbox create
 (and resume/patch, and a standalone claim's default provider) reads the
 same snapshot the ticker froze, not a later `e.cfg.Swarm` write;

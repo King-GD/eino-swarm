@@ -672,6 +672,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   "schedule.project": "项目",
   "schedule.projectNone": "不指定项目",
   "schedule.nextCheck": "下次检查 {time}",
+  "schedule.lastCheck": "上次检查 {time}",
   "schedule.kindThread": "会话",
   "schedule.kindStandalone": "独立",
   "schedule.statusActive": "进行中",

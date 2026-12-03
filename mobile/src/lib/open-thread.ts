@@ -5,6 +5,7 @@ import { OpLog, OpOpen, OpReady, OpWatch } from "@/lib/rpc"
 import { applyOpenDetail, applyPendingOpenDetail, applyPush, emptyView, prependOlder, type PhoneView } from "@/lib/session"
 import { clearLastThreadId, loadLastThreadId, saveLastThreadId } from "@/lib/store"
 import { hasPhoneHistoryContent } from "@/lib/phone-history"
+import { quietScheduleTurns } from "@/lib/schedule"
 
 // A second open of the same thread invalidates the first request as well.
 const openings = new WeakMap<RemoteLink, object>()
@@ -59,8 +60,9 @@ export async function openPhoneThread(opts: {
     commitView(w.detail ? applyPush(next, { ...w, op: w.op || OpReady }) : next)
     // The live-edge page is bounded by raw events, so a worker-only tail can
     // leave the main transcript empty even while older conversation exists.
-    while (still() && view().hasMore && !hasPhoneHistoryContent(view().blocks)) {
+    while (still() && view().hasMore) {
       const current = view()
+      if (hasPhoneHistoryContent(current.blocks, quietScheduleTurns(current.blocks, current.detail?.turns))) break
       const before = current.oldestSeq > 0 ? current.oldestSeq : current.lastSeq
       try {
         const older = await target.rpc({ op: OpLog, thread_id: id, before, compact_history: true })

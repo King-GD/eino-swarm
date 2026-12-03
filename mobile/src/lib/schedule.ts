@@ -1,4 +1,5 @@
-import type { ThreadDetail, WakeView } from "./rpc"
+import type { HistoryWork, ThreadDetail, TurnView, WakeView } from "./rpc"
+import type { CompactBlock } from "./transcript"
 
 export type ArmedSchedulePayload = {
   id?: string
@@ -55,11 +56,12 @@ export function applyWakeDetail(
     if (!isLiveThreadWake(payload) || !payload?.id) return detail
     const target = (payload.thread_id ?? "").trim() || detail.id
     if (target && target !== detail.id) return detail
-    const existing = detail.wake
+    const existing = detail.wake?.id === payload.id ? detail.wake : undefined
     const wake: WakeView = {
       id: payload.id,
       title: payload.title ?? existing?.title ?? "",
       prompt: payload.prompt ?? existing?.prompt ?? "",
+      last_run_at: existing?.last_run_at,
       next_run_at: laterScheduleDue(existing?.next_run_at, payload.next_run_at),
     }
     return { ...detail, waiting: true, wake }
@@ -73,4 +75,41 @@ export function applyWakeDetail(
     return { ...detail, waiting: false, wake: undefined }
   }
   return detail
+}
+
+export function scheduleReportOutcome(text: string): "quiet" | "findings" | undefined {
+  try {
+    const body = JSON.parse(text) as { quiet?: unknown; findings?: unknown } | null
+    if (body?.quiet === true) return "quiet"
+    if (typeof body?.findings === "string") return body.findings.trim() ? "findings" : "quiet"
+  } catch {
+    return undefined
+  }
+}
+
+export function quietScheduleTurns(blocks: CompactBlock[], turns: TurnView[] = []): Set<string> {
+  const quiet = new Set<string>()
+  for (const block of blocks) {
+    if (!block.turnId || block.agentId) continue
+    if (block.scheduleCheck === "quiet") quiet.add(block.turnId)
+    if (block.scheduleCheck === "findings") quiet.delete(block.turnId)
+  }
+  for (const turn of turns) if (turn.quiet) quiet.add(turn.id)
+  return quiet
+}
+
+/** Omit deferred work when both its bounds lie within the observed quiet
+ *  check. Agent logs keep the original ranges. */
+export function scheduleHistoryWork(ranges: HistoryWork[] | undefined, blocks: CompactBlock[], quiet: Set<string>) {
+  if (!ranges?.length || !quiet.size) return ranges
+  const bounds = new Map<string, { fired?: number; end?: number }>()
+  for (const block of blocks) {
+    if (!block.turnId || !block.sourceSeq || block.agentId || !quiet.has(block.turnId)) continue
+    const bound = bounds.get(block.turnId) ?? {}
+    if (block.scheduleCheck === "fired") bound.fired = block.sourceSeq
+    if (block.scheduleCheck === "quiet" || block.kind === "turn_end") bound.end = block.sourceSeq
+    bounds.set(block.turnId, bound)
+  }
+  const enclosing = [...bounds.values()]
+  return ranges.filter(({ from, through }) => !enclosing.some(({ fired, end }) => fired && end && fired < from && through < end))
 }

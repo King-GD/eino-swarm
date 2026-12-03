@@ -730,8 +730,10 @@ sit on the armed-wait notice. Cancelling a thread wake also prevents the
 manager from arming another wait in that conversation until you explicitly
 allow waiting again. Sending “continue” resumes work and keeps that
 restriction. Cancelling an active or paused wait while idle continues a
-standing `/goal`. Run now fires the check without waiting for the timer. The
-next-check time comes from the live schedule row.
+standing `/goal`. Run now fires the check ahead of its scheduled time. The
+banner, armed-wait notice and Scheduled list show **Last check** once the wait
+has run. Both scheduled and manual quiet checks update that time when the wait
+returns. The next-check time follows the wait's cadence.
 
 A scheduled check can return its result directly as text. Tools remain
 optional. `report_schedule` can also report the result. Explicit empty

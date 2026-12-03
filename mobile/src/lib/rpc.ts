@@ -241,6 +241,7 @@ export type TurnView = {
   text?: string
   user_text?: string
   web_execution?: "auto" | "local" | "cloud"
+  quiet?: boolean
 }
 
 export type WatchStatus = {
@@ -258,6 +259,7 @@ export type WakeView = {
   id: string
   title?: string
   prompt?: string
+  last_run_at?: string
   next_run_at?: string
 }
 

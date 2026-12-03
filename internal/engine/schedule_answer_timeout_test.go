@@ -160,7 +160,7 @@ func TestScheduleAnswerRetainsConfiguredFirstByteTimeoutAndItsTrace(t *testing.T
 	turn := mustStoredTurn(t, e, th.ID, store.Turn{})
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	_, failure := e.verifyScheduleAnswer(ctx, turn, []string{timingFixtureAnswer})
+	_, failure := e.verifyScheduleAnswer(ctx, turn, []string{timingFixtureAnswer}, false)
 	var timeout provider.FirstByteTimeoutError
 	if failure == nil || failure.Code != "classification_unavailable" || !errors.As(failure, &timeout) || timeout.Wait != time.Second {
 		t.Fatalf("configured provider timeout was lost: failure=%+v timeout=%+v", failure, timeout)
@@ -191,7 +191,7 @@ func TestScheduleAnswerRetainsConfiguredBodyIdleTimeoutAndItsTrace(t *testing.T)
 	turn := mustStoredTurn(t, e, th.ID, store.Turn{})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_, failure := e.verifyScheduleAnswer(ctx, turn, []string{timingFixtureAnswer})
+	_, failure := e.verifyScheduleAnswer(ctx, turn, []string{timingFixtureAnswer}, false)
 	var timeout provider.IdleTimeoutError
 	if failure == nil || failure.Code != "classification_unavailable" || !errors.As(failure, &timeout) || timeout.Idle != time.Second {
 		t.Fatalf("configured provider body timeout was lost: failure=%+v timeout=%+v", failure, timeout)
@@ -212,8 +212,12 @@ func TestScheduleAnswerTimingFixtureRefusesUnknownAndMalformedPolicyInput(t *tes
 	e, managers, checks := newScheduleAnswerTimingFixture(t, 1, 1, func(w http.ResponseWriter, _ *http.Request, _ int32) {
 		writeContextFlowReply(w, false, map[string]any{"content": `{"claims":[]}`}, "stop")
 	})
-	valid := func() map[string]any {
-		body, err := json.Marshal(map[string]any{"messages": []string{timingFixtureAnswer}, "now": time.Now().Format(time.RFC3339)})
+	requestFor := func(sources json.RawMessage) map[string]any {
+		data := map[string]any{"messages": []string{timingFixtureAnswer}, "now": time.Now().Format(time.RFC3339)}
+		if sources != nil {
+			data["sources"] = sources
+		}
+		body, err := json.Marshal(data)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -237,7 +241,7 @@ func TestScheduleAnswerTimingFixtureRefusesUnknownAndMalformedPolicyInput(t *tes
 		{"tool-choice", func(req map[string]any) { req["tool_choice"] = "auto" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			req := valid()
+			req := requestFor(nil)
 			tc.mutate(req)
 			body, err := json.Marshal(req)
 			if err != nil {
@@ -255,6 +259,37 @@ func TestScheduleAnswerTimingFixtureRefusesUnknownAndMalformedPolicyInput(t *tes
 	}
 	if managers.Load() != 0 || checks.Load() != 0 {
 		t.Fatalf("refused input reached a model fixture: manager=%d policy=%d", managers.Load(), checks.Load())
+	}
+	for _, tc := range []struct {
+		name    string
+		sources json.RawMessage
+		status  int
+	}{
+		{"null", json.RawMessage(`null`), http.StatusBadRequest},
+		{"empty", json.RawMessage(`[]`), http.StatusBadRequest},
+		{"different-text", json.RawMessage(`[{"id":1,"message":1,"text":"Unrecognized output."}]`), http.StatusBadRequest},
+		{"wrong-message", json.RawMessage(`[{"id":1,"message":2,"text":"` + timingFixtureAnswer + `"}]`), http.StatusBadRequest},
+		{"wrong-id", json.RawMessage(`[{"id":2,"message":1,"text":"` + timingFixtureAnswer + `"}]`), http.StatusBadRequest},
+		{"extra-field", json.RawMessage(`[{"id":1,"message":1,"text":"` + timingFixtureAnswer + `","extra":true}]`), http.StatusBadRequest},
+		{"exact-source", json.RawMessage(`[{"id":1,"message":1,"text":"` + timingFixtureAnswer + `"}]`), http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body, err := json.Marshal(requestFor(tc.sources))
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp, err := http.Post(e.cfg.Models.Providers[0].BaseURL, "application/json", strings.NewReader(string(body)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			if resp.StatusCode != tc.status {
+				t.Fatalf("indexed policy request status=%d, want %d", resp.StatusCode, tc.status)
+			}
+		})
+	}
+	if managers.Load() != 0 || checks.Load() != 1 {
+		t.Fatalf("only the exact source should reach the classifier: manager=%d policy=%d", managers.Load(), checks.Load())
 	}
 }
 
@@ -282,8 +317,9 @@ func newScheduleAnswerTimingFixture(t *testing.T, firstByteSeconds, idleSeconds 
 				return
 			}
 			var candidate struct {
-				Messages []string `json:"messages"`
-				Now      string   `json:"now"`
+				Messages []string        `json:"messages"`
+				Now      string          `json:"now"`
+				Sources  json.RawMessage `json:"sources"`
 			}
 			dec := json.NewDecoder(strings.NewReader(req.Messages[1].Content))
 			dec.DisallowUnknownFields()
@@ -294,6 +330,19 @@ func newScheduleAnswerTimingFixture(t *testing.T, firstByteSeconds, idleSeconds 
 			if _, err := time.Parse(time.RFC3339, candidate.Now); err != nil {
 				http.Error(w, "invalid classifier time", http.StatusBadRequest)
 				return
+			}
+			if len(candidate.Sources) != 0 {
+				var sources []struct {
+					ID      int    `json:"id"`
+					Message int    `json:"message"`
+					Text    string `json:"text"`
+				}
+				dec := json.NewDecoder(strings.NewReader(string(candidate.Sources)))
+				dec.DisallowUnknownFields()
+				if err := dec.Decode(&sources); err != nil || len(sources) != 1 || sources[0].ID != 1 || sources[0].Message != 1 || sources[0].Text != timingFixtureAnswer {
+					http.Error(w, "invalid classifier sources for the known candidate", http.StatusBadRequest)
+					return
+				}
 			}
 			policy(w, r, checks.Add(1))
 			return

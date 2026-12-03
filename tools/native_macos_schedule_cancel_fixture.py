@@ -129,13 +129,25 @@ class Fixture:
                 message = dict(role="assistant", content=json.dumps(answer))
             elif first == dict(role="system", content=self.answer_prompt):
                 candidate = self._policy(request, messages, force_none=True)
-                if (not isinstance(candidate, dict) or set(candidate) != {"messages", "now"}
+                if (not isinstance(candidate, dict) or set(candidate) - {"sources"} != {"messages", "now"}
                         or not isinstance(candidate["messages"], list) or not candidate["messages"]
                         or any(text not in (ARMED_TEXT, REFUSED_TEXT) for text in candidate["messages"])
                         or not isinstance(candidate["now"], str)):
                     raise ValueError("unknown schedule-answer candidate")
-                claims = [dict(stance="affirmed", temporal="current", attribution="assistant", quote=ARMED_TEXT,
-                               scope="unspecified", new=True)] if ARMED_TEXT in candidate["messages"] else []
+                if "sources" in candidate:
+                    expected = [dict(id=index, message=index, text=text) for index, text in enumerate(candidate["messages"], 1)]
+                    if json.dumps(candidate["sources"], sort_keys=True) != json.dumps(expected, sort_keys=True):
+                        raise ValueError("schedule-answer sources do not match the known candidate data")
+                claims = []
+                if ARMED_TEXT in candidate["messages"]:
+                    claim = dict(stance="affirmed", temporal="current", attribution="assistant",
+                                 scope="unspecified", new=True)
+                    if "sources" in candidate:
+                        source_id = candidate["messages"].index(ARMED_TEXT) + 1
+                        claim["quote_ref"] = [source_id, source_id]
+                    else:
+                        claim["quote"] = ARMED_TEXT
+                    claims.append(claim)
                 message = dict(role="assistant", content=json.dumps(dict(claims=claims)))
             else:
                 if any(isinstance(row.get("content"), str) and row["content"].startswith(("## Thread wake authorization classification", "## Schedule answer claims")) for row in messages if row.get("role") == "system"):

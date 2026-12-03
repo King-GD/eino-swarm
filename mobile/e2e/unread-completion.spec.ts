@@ -1,5 +1,39 @@
 import { expect, test } from "@playwright/test"
 
+test("a quiet check updates the phone wait and preserves the previous finding", async ({ page }, info) => {
+  await page.addInitScript(() => localStorage.setItem("zwai.phone.locale", "en"))
+  await page.goto("/?mock=1&tick=0&history=quiet-wait")
+  const back = page.getByRole("button", { name: "Back", exact: true })
+  const openWait = page.getByTestId("project-stack").getByRole("button", { name: "Open Watch the nightly export", exact: true })
+  await back.click()
+  await openWait.click()
+
+  const banner = page.getByTestId("schedule-banner")
+  const transcript = page.getByTestId("transcript")
+  const next = banner.getByText(/^Next check/)
+  const last = banner.getByText(/^Last check/)
+  await expect(next).toBeVisible()
+  await expect(last).toHaveCount(0)
+  await expect(transcript).toContainText("Earlier finding.")
+  await expect(transcript.getByTestId("turn-boundary")).toHaveCount(1)
+  const previousChat = await transcript.innerText()
+
+  await banner.getByRole("button", { name: "Run now" }).click()
+  await expect(last).toBeVisible()
+  await expect(next).toBeVisible()
+  const checked = await last.getAttribute("datetime")
+  expect(Date.parse((await next.getAttribute("datetime"))!) - Date.parse(checked!)).toBe(9 * 60_000)
+  await expect(transcript).toHaveText(previousChat, { useInnerText: true })
+  await expect(transcript.getByTestId("turn-boundary")).toHaveCount(1)
+  await page.screenshot({ path: info.outputPath("quiet-check-phone.png"), animations: "disabled" })
+
+  await back.click()
+  await openWait.click()
+  await expect(last).toHaveAttribute("datetime", checked!)
+  await expect(transcript).toHaveText(previousChat, { useInnerText: true })
+  await expect(transcript.getByTestId("turn-boundary")).toHaveCount(1)
+})
+
 for (const host of ["legacy", "modern"]) {
   test(`scheduled checks stay usable with a ${host} completion host`, async ({ page }, info) => {
     await page.addInitScript(() => localStorage.setItem("zwai.phone.locale", "en"))
