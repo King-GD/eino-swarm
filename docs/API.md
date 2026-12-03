@@ -49,7 +49,7 @@ apply. All responses are `no-store`.
 | endpoint | behavior |
 |---|---|
 | `POST /api/audio/transcriptions` | multipart `file`; returns `{ "text": "…" }` for insertion into an editable draft |
-| `POST /api/audio/speech` | JSON `{ "text": "…" }`, one bounded prose segment; returns audio bytes or PCM speech SSE with their MIME. Finished answers and the PC selection menu both use this endpoint |
+| `POST /api/audio/speech` | JSON `{ "text": "…", "language": "zh" }`, one bounded prose segment. Optional `language` accepts `zh` or `en`. An omitted or empty value uses the default voice. Returns audio bytes or PCM speech SSE with their MIME |
 | `POST /api/audio/models` | JSON `{ "kind": "input" }` or `output`; discovers the configured voice service's models by capability |
 
 For a conversation, send `thread_id` and the captured `provider_id` as query
@@ -85,6 +85,10 @@ key, an explicit empty string clears it; reads report `has_api_key`.
 Functional bindings resolve each direction's model. Managed gateways supply
 their enabled roles; editable accounts and LOCAL can select personal providers.
 The request cannot supply a replacement upstream URL, key or model.
+Personal output accepts `voice_zh` and `voice_en`. Empty clears the language
+override and omitted fields preserve the saved value. For a Gateway model,
+language voices live in `speech.gateway_parameters` under the existing model
+scope. The upstream request receives the resolved `voice` field when applicable.
 
 PC metadata and phone `speech_config`/catalog replies may report per-direction `user_disabled` to keep a paired phone from falling back to direct Gateway voice after a PC opt-out. They publish only a safe voice
 snapshot: `execution` (`gateway`/`pc_local`), verified `gateway_origin` when
@@ -96,7 +100,9 @@ and spoken audio directly to that Gateway with the phone's own session; personal
 PC bindings explicitly publish `pc_local` without an origin. Each direction in
 an older snapshot without its own routing fields inherits the legacy global
 route. Source identity, rather than equal model names or endpoint URLs, decides
-the route. No endpoint path, API key or Host token is included.
+the route. Personal output may expose `voice_zh` and `voice_en`. Gateway output
+publishes scoped preferences in `output.audio.overrides`. No endpoint path,
+API key or Host token is included.
 If a valid parameter set expands beyond the sealed-frame budget, `speech_config`
 returns `audio_config_limit`; ordinary metadata/catalog remain available with
 `speech_error` and no voice snapshot. A live refusal or invalid new snapshot
@@ -104,7 +110,7 @@ revokes the previous executable phone cache rather than reusing stale settings.
 
 For local execution only, the sealed phone link supports `put` with
 `purpose:"audio"`, `audio_transcribe {audio_id,put_id}`,
-`audio_speech {audio_id,text}`, `audio_chunk {audio_id,offset}` and
+`audio_speech {audio_id,text,language?}`, `audio_chunk {audio_id,offset}` and
 `audio_cancel {audio_id}`. Upload and operation IDs match. Model operations
 reply asynchronously in `audio`; chunks carry `audio_id,mime,size,offset,next,
 data,more`, with base64 data and decoded-byte offsets. Zero offsets and the final

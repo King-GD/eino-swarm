@@ -62,6 +62,8 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-148 Voice input and spoken answers
 
+- Read aloud settings offer a default voice and separate Chinese and English voices when the model supports voice selection. Playback uses one detected language across all segments of a selection. Unset language choices use the default voice. The same choices apply to answer playback and settings previews.
+
 - PC/Web 和配对手机的会话朗读与听写跟随所选主模型的来源，解析该来源公布的语音模型和参数。第三方预置仍通过其付费确认，网关直供遵守网关限额。`frontend/e2e/auxiliary-model-source.spec.ts` 验证同一会话切换两种来源。
 
 - 手机在输入框内显示录音计时和音量，使用图标取消或确认。识别期间恢复可编辑草稿，状态和重试仍在输入框内。证据：`mobile/src/components/speech-flow.test.tsx`、`mobile/e2e/speech.spec.ts`。

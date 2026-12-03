@@ -33,4 +33,15 @@ describe("speech HTTP transport", () => {
       await pending.catch(() => undefined)
     }
   })
+
+  it("sends only the selected language hint alongside the segment", async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => new Response(new Uint8Array([1]), { headers: { "Content-Type": "audio/mpeg" } }))
+    vi.stubGlobal("fetch", fetcher)
+    const signal = new AbortController().signal
+    await synthesizeSpeech("OK.", signal, 1024, { threadId: "thread", providerId: "provider" }, "zh")
+    await synthesizeSpeech("123", signal, 1024)
+    expect(fetcher.mock.calls[0][0]).toBe("/api/audio/speech?thread_id=thread&provider_id=provider")
+    expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toEqual({ text: "OK.", language: "zh" })
+    expect(JSON.parse(String(fetcher.mock.calls[1][1]?.body))).toEqual({ text: "123" })
+  })
 })

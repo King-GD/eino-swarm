@@ -25,6 +25,7 @@ export function speechFeatureEnabled(value: Connection, gatewayMode: boolean, sn
 }
 
 export const speechSettingsSearch = "speech voice microphone audio asr tts transcription read aloud 语音 麦克风 录音 识别 朗读 音色"
+export const speechVoiceLabels = ["speech.voice", "speech.voiceZh", "speech.voiceEn"] as const
 
 export function SpeechSettings({ settings, onChange, onFlush, query: searchQuery = "", kind, modelPicker }: {
   settings: Settings; onChange: (settings: Settings) => void; onFlush: () => Promise<void>; query?: string; kind?: Kind; modelPicker?: ReactNode
@@ -124,7 +125,7 @@ export function SpeechSettings({ settings, onChange, onFlush, query: searchQuery
     const view = snapshot?.[kind].audio
     return <GatewayAudioSettings query={query} view={view} role={kind === "input" ? "transcription" : "speech"} value={view ? speech.gateway_parameters?.[view.scope] ?? {} : {}} onChange={value => {
       if (view) onChange({ ...settings, speech: { ...speech, gateway_parameters: { ...speech.gateway_parameters, [view.scope]: value } } })
-    }} labels={{ voice: t("speech.voice"), response_format: t("speech.outputFormat"), stream_format: t("speech.streamFormat"), language: t("speech.language"), speed: t("speech.speed"), instructions: t("speech.instructions"), prompt: t("speech.prompt"), follow: t("speech.audioFollow"), invalid: t("speech.audioInvalid"), unavailable: t("speech.audioUnavailable") }} />
+    }} labels={{ voice: t("speech.voice"), voice_zh: t("speech.voiceZh"), voice_en: t("speech.voiceEn"), followVoice: t("speech.followVoice"), response_format: t("speech.outputFormat"), stream_format: t("speech.streamFormat"), language: t("speech.language"), speed: t("speech.speed"), instructions: t("speech.instructions"), prompt: t("speech.prompt"), follow: t("speech.audioFollow"), invalid: t("speech.audioInvalid"), unavailable: t("speech.audioUnavailable") }} />
   }
   return <>
     {inputAllowed ? <SettingsSection title={kind ? undefined : t("speech.input")} description={kind ? undefined : t("speech.description")}>
@@ -144,6 +145,8 @@ export function SpeechSettings({ settings, onChange, onFlush, query: searchQuery
         {settings.model_policy && modelPicker ? modelPicker : connection("output", speech.output)}
         {gateway("output") ? parameters("output") : <>
           <Field label={t("speech.voice")} query={query}><Input value={speech.output.voice} placeholder={t("speech.modelDefault")} onChange={(event) => update("output", { voice: event.target.value })} /></Field>
+          <Field label={t("speech.voiceZh")} query={query}><Input value={speech.output.voice_zh ?? ""} placeholder={speech.output.voice || t("speech.followVoice")} onChange={(event) => update("output", { voice_zh: event.target.value })} /></Field>
+          <Field label={t("speech.voiceEn")} query={query}><Input value={speech.output.voice_en ?? ""} placeholder={speech.output.voice || t("speech.followVoice")} onChange={(event) => update("output", { voice_en: event.target.value })} /></Field>
           <Field label={t("speech.speed")} query={query}><Input type="number" min={0.25} max={4} value={speech.output.speed} onChange={(event) => update("output", { speed: Number(event.target.value) })} /></Field>
           <SettingsChoice label={t("speech.outputFormat")} query={query} value={speech.output.format} onValueChange={(format) => update("output", { format: format as SpeechOutputSettings["format"] })}>
             <SelectItem value="mp3">MP3</SelectItem><SelectItem value="wav">WAV</SelectItem><SelectItem value="pcm">PCM</SelectItem>
@@ -279,8 +282,8 @@ function SpeechSettingsTest({ kind, speech, inputEnabled, outputEnabled, onFlush
     <SettingsRow label={t("speech.testReading")} hint={outputHint}>
       <Button type="button" variant="outline" size="sm" aria-description={outputHint} disabled={Boolean(outputHint)} onClick={() => {
         if (playback.key === "settings:speech") { speechPlayback.stop(); return }
-        void speechPlayback.play("settings:speech", text, { chunkChars: speech.limits.chunk_chars, synthesize: async (part, signal) => {
-          await onFlush(); return synthesizeSpeech(part, signal, speech.limits.output_bytes)
+        void speechPlayback.play("settings:speech", text, { chunkChars: speech.limits.chunk_chars, synthesize: async (part, signal, language) => {
+          await onFlush(); return synthesizeSpeech(part, signal, speech.limits.output_bytes, undefined, language)
         } }).catch((error) => {
           const message = speechFailureMessage(error, t)
           if (message) toastError(message)

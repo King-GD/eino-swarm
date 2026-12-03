@@ -220,7 +220,7 @@ export function SelectionMenu({
     }
     void speechPlayback.play(selectionSpeechKey, active.text, {
       chunkChars: speech.limits.chunk_chars,
-      synthesize: (part, signal) => synthesizeSpeech(part, signal, speech.limits.output_bytes, conversation),
+      synthesize: (part, signal, language) => synthesizeSpeech(part, signal, speech.limits.output_bytes, conversation, language),
     }).catch((error: unknown) => {
       const message = speechFailureMessage(error, t)
       if (message) toastError(message, { title: t("speech.output") })

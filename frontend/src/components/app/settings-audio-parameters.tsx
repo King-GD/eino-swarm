@@ -38,17 +38,21 @@ export function GatewayAudioSettings({ view, role, value, onChange, labels, quer
     if (nextValue === undefined) delete next[key]
     onChange(next)
   }
+  const choiceKeys = role === "speech" ? ["voice", "voice_zh", "voice_en", "response_format", "stream_format", "language"] as const
+    : ["voice", "response_format", "stream_format", "language"] as const
   return <>
     {!valid ? <div role="alert" data-settings-row="" className={`${chromeTypeClass} px-4 py-3 text-destructive`}>{labels.invalid}</div> : null}
-    {(["voice", "response_format", "stream_format", "language"] as const).map((key) => {
-      const option = parameters[key]
+    {choiceKeys.map((key) => {
+      const languageVoice = key === "voice_zh" || key === "voice_en"
+      const option = parameters[languageVoice ? "voice" : key]
       if (!option?.configurable) return null
       const values = option.values.filter(v => key !== "response_format" || (role === "speech" ? ["mp3", "wav", "pcm"] : ["json", "verbose_json"]).includes(v))
       const invalid = value[key] !== undefined && !values.includes(value[key]!)
+      const fallback = languageVoice ? value.voice ?? option.default : option.default
       return <SettingsChoice key={key} label={labels[key]} query={query}
         value={value[key] === undefined ? "default:" : `value:${value[key]}`}
         onValueChange={v => change(key, v === "default:" ? undefined : v.slice(6))}>
-        <SelectItem value="default:">{labels.follow}{option.default !== undefined ? ` (${option.default})` : ""}</SelectItem>
+        <SelectItem value="default:">{languageVoice ? labels.followVoice : labels.follow}{fallback !== undefined ? ` (${fallback})` : ""}</SelectItem>
         {invalid ? <SelectItem value={`value:${value[key]}`}>{value[key]} · {labels.invalid}</SelectItem> : null}
         {values.map(v => <SelectItem key={v} value={`value:${v}`}>{v}</SelectItem>)}
       </SettingsChoice>

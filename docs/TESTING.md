@@ -66,6 +66,15 @@ retain only explicit preferences from the PC; the phone's own declaration author
 These are protocol/UI fixture checks, not proof that the online gateway deployed the
 new declaration or that a physical device played audio.
 
+The localized-voice regression in `frontend/e2e/speech.spec.ts` saves both
+voices in model settings, selects text and plays the fixture's WAV response.
+The fixture checks the received voice for Chinese, English and default fallback,
+including a mainly Chinese selection whose first request is English by itself.
+`internal/server/speech_language_http_test.go` and
+`internal/remote/speech_language_rpc_test.go` check the `language` hint at their
+request boundaries. `mobile/e2e/selection-actions.spec.ts` checks the resulting
+Gateway `voice` field after changing the phone's own language preferences.
+
 `frontend/src/components/app/settings-audio-parameters.test.tsx` and
 `frontend/e2e/gateway-speech-settings.spec.ts` cover the managed-account Speech
 page. They check centered content, fixed-value hiding, collapsed recording settings,

@@ -71,7 +71,8 @@ go run ./cmd/zwai desktop
 `OPENAI_*` only fills blank fields on first run. Settings, themes, search and
 the rest of the keys are in [docs/CONFIG.md](docs/CONFIG.md). Configure optional AI
 actions from **Settings → Models**, including automatic naming, the work graph,
-translation and voice.
+translation and voice. Open **Optional AI features → Read aloud** to set the
+Chinese and English voices, then select text and click **Read aloud** to try them.
 
 ### Linux installation without a build toolchain
 

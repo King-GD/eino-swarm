@@ -56,6 +56,13 @@ converts other containers. The input byte limit applies after conversion too.
 Before draft insertion, a complete leading ASR `language …<asr_text>` envelope
 is separated from the transcript. Plain text and literal tags elsewhere are kept.
 
+For personal services, `speech.output.voice_zh` and `speech.output.voice_en`
+select the Chinese and English voice IDs. Empty choices inherit
+`speech.output.voice`, which can itself be empty to follow the model. For a
+Gateway model with an editable voice declaration, the same choices are stored
+as scoped `voice_zh` and `voice_en` preferences in `speech.gateway_parameters`.
+They use the model's authorized list of voice IDs.
+
 `speech.output.format` accepts `mp3` (the existing default), `wav` and `pcm`.
 Select **PCM (streaming playback)** to play a response while it is generated.
 The service must return mono 24 kHz signed 16-bit little-endian PCM, either as
@@ -1108,6 +1115,8 @@ This signing configuration is managed outside the application Settings; see
 旧版 LOCAL 设置没有 `model_policy` 时，明确的本地产品模式仍允许编辑原有语音配置；网关模式缺少已验证的能力清单时不推断语音权限，也不显示语音控制。
 
 语音页面只显示网关声明可编辑的音色、识别语言、音频格式、流式格式、朗读语速等参数。网关固定值和上限继续用于请求和校验。已失效的个人参数仍有警告和恢复网关默认值入口。录音格式、最长录音、超时和客户端资源限制位于默认折叠的「高级设置」。
+
+个人模型在「语音朗读」设置中可填写中文、英文和默认音色 ID。语言音色留空时使用默认音色。网关模型声明音色可编辑时，中文和英文音色可从该模型的音色列表分别选择。
 
 试录和试听使用已保存的配置，需先开启对应的语音输入或语音朗读；试听还需填写文字。按钮不可用时，设置行说明对应开关关闭、录音环境不支持、服务未就绪或文字为空。已有播放期间保留“停止朗读”操作，即使开关关闭或试听文字清空。
 

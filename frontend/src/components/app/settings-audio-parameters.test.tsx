@@ -4,7 +4,8 @@ import type { AudioParameterView } from "@/lib/audio-parameters"
 import { GatewayAudioSettings } from "./settings-audio-parameters"
 
 const labels = {
-  voice: "Voice", response_format: "Format", stream_format: "Stream", language: "Language",
+  voice: "Voice", voice_zh: "Chinese voice", voice_en: "English voice", followVoice: "Use default voice",
+  response_format: "Format", stream_format: "Stream", language: "Language",
   speed: "Speed", instructions: "Instructions", prompt: "Prompt",
   follow: "Follow gateway", invalid: "Invalid saved choice", unavailable: "Parameters unavailable",
   max_input_characters: "Characters", max_file_bytes: "MiB",
@@ -71,6 +72,29 @@ it("clears only a saved value that no longer has a control", () => {
   render(<GatewayAudioSettings view={{ ...view, parameters }} role="speech" value={{ voice: "bright", speed: 1.2 }} labels={labels} query="" onChange={onChange} />)
   fireEvent.click(screen.getByRole("button", { name: "Follow gateway" }))
   expect(onChange).toHaveBeenCalledWith({ voice: "bright" })
+})
+
+it("uses the model’s choices for both languages and follows the currently selected default voice", () => {
+  const onChange = vi.fn()
+  const props = { view, role: "speech" as const, labels, query: "", onChange }
+  const { rerender } = render(<GatewayAudioSettings {...props} value={{ voice: "bright", voice_en: "calm" }} />)
+  const chinese = screen.getByRole("combobox", { name: "Chinese voice" })
+  const english = screen.getByRole("combobox", { name: "English voice" })
+  expect(chinese).toHaveTextContent("Use default voice (bright)")
+  expect(english).toHaveTextContent("calm")
+  fireEvent.click(chinese)
+  fireEvent.click(screen.getByRole("option", { name: "calm" }))
+  expect(onChange).toHaveBeenLastCalledWith({ voice: "bright", voice_zh: "calm", voice_en: "calm" })
+  fireEvent.click(english)
+  fireEvent.click(screen.getByRole("option", { name: "Use default voice (bright)" }))
+  expect(onChange).toHaveBeenLastCalledWith({ voice: "bright" })
+
+  const parameters = { ...view.parameters, voice: { values: ["calm"], default: "calm", configurable: false } }
+  rerender(<GatewayAudioSettings {...props} view={{ ...view, parameters }} value={{ voice_en: "calm" }} />)
+  expect(screen.queryByRole("combobox", { name: "Chinese voice" })).toBeNull()
+  expect(screen.queryByRole("combobox", { name: "English voice" })).toBeNull()
+  fireEvent.click(screen.getByRole("button", { name: "Follow gateway" }))
+  expect(onChange).toHaveBeenLastCalledWith({})
 })
 
 it("hides gateway-fixed parameters and limits while permitting recovery from a stale override", () => {

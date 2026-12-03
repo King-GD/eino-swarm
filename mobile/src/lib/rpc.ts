@@ -104,6 +104,7 @@ export type RemoteRequest = {
   put_id?: string
   purpose?: "audio"
   audio_id?: string
+  language?: import("../../../frontend/src/lib/speech-types").SpeechLanguage
   offset?: number
   name?: string
   mime?: string

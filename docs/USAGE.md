@@ -24,6 +24,11 @@ Open the Voice input or Read aloud drawer on the PC to enable that direction.
 Each drawer shows the model's editable audio choices. Open **Advanced settings**
 for recording format, timeouts or client limits.
 
+In **Read aloud**, set the Chinese and English voices independently. A personal
+service accepts its voice IDs, and an editable Gateway model shows its list of
+available voices. Use the test text field to hear either choice. A language with
+no saved choice uses the default voice.
+
 In LOCAL mode, choose a signed-in account role, personal service or custom
 OpenAI-compatible endpoint and turn on the direction you want. Try recording
 or playback in Settings to check the selected service.
@@ -272,7 +277,8 @@ is where the shell started, not a claim about its directory after `cd` or
 `ssh`. Quotes are saved with the draft.
 
 When spoken output is enabled and ready, the same menu offers **Read aloud**.
-It reads the selection and leaves the quote actions in place. Closing the
+It chooses a voice from the main language of the whole selection, regardless
+of the interface language, and leaves the quote actions in place. Closing the
 menu, changing the selection, leaving the conversation, or hiding the page
 stops that reading.
 
@@ -1400,3 +1406,5 @@ reasoning. The tools it used appear with their status, and its answer appears
 as regular Markdown in the same section.
 
 语音输入与朗读各有一个入口，位于「设置 → 模型 → 可选 AI 功能」。托管账号可以在抽屉中启用语音并调整网关允许的参数，模型与凭据由网关管理。
+
+在「语音朗读」中可分别设置中文和英文音色。选中文字后点「朗读」，会根据整段选区的主要语言选择音色。留空的语言音色跟随默认音色。

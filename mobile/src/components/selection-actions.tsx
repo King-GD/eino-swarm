@@ -65,7 +65,8 @@ export function SelectionActions({ text, threadId, link, providerID, onAdd, onDi
     if (!canRead || !speech.snapshot) return
     cancelPhoneSpeech()
     void speechPlayback.play(speechKey, text, {
-      chunkChars: speech.snapshot.limits.chunk_chars, synthesize: (part, signal) => synthesizePhoneSpeech(part, signal, providerID),
+      chunkChars: speech.snapshot.limits.chunk_chars,
+      synthesize: (part, signal, language) => synthesizePhoneSpeech(part, signal, providerID, language),
     }).catch((error) => { if (alive.current) setReadError(speechFailureMessage(error)) })
   }
 

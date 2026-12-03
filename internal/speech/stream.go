@@ -11,7 +11,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/LubyRuffy/eino-swarm/internal/config"
 )
@@ -26,6 +25,11 @@ type AudioStream struct {
 // SynthesizeStream exposes audio as it arrives, without buffering a segment.
 // SSE is retained for compatible services that return speech.audio.* events.
 func (s *Service) SynthesizeStream(ctx context.Context, text string) (*AudioStream, error) {
+	return s.SynthesizeStreamWithLanguage(ctx, text, "")
+}
+
+// SynthesizeStreamWithLanguage uses the caller's playback language for an audio stream.
+func (s *Service) SynthesizeStreamWithLanguage(ctx context.Context, text string, language VoiceLanguage) (*AudioStream, error) {
 	release, err := s.pool.BeginModelUse()
 	if err != nil {
 		return nil, failure("speech_busy", 409)
@@ -40,14 +44,10 @@ func (s *Service) SynthesizeStream(ctx context.Context, text string) (*AudioStre
 	if err != nil {
 		return nil, err
 	}
-	if !utf8.ValidString(text) || strings.TrimSpace(text) == "" || utf8.RuneCountInString(text) > selected.settings.Limits.ChunkChars {
-		return nil, failure("speech_invalid_text", 400)
-	}
 	output := selected.settings.Output
-	body := speechBody(selected, text, true)
-	raw, err := json.Marshal(body)
+	raw, err := synthesisBody(selected, text, language, true)
 	if err != nil {
-		return nil, failure("speech_invalid_input", 400)
+		return nil, err
 	}
 	// performStream owns release on every return path from this point.
 	owned = true

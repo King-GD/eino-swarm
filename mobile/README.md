@@ -50,10 +50,13 @@ draft is visible and editable again, with recognition status in the composer.
 
 An enabled personal PC voice configuration overrides its direction while that
 PC is live and ready. LOCAL phone personal voice settings can also override each
-direction. Private PC credentials never enter the phone. Unknown Gateway grants
-keep its voice controls unavailable with **User center → Retry**; saved personal
-choices remain intact. Ordinary PC metadata polling and PC disconnection do not
-interrupt unchanged phone-owned Gateway speech.
+direction. In LOCAL mode, open **Models → Speech** to set the default, Chinese
+and English voice IDs for a personal phone model. In the account's **Speech**
+settings, a Gateway model with editable voices shows the same three choices
+from its authorized voice list. Private PC credentials never enter the phone.
+When Gateway permissions cannot be verified, **User center → Retry** checks
+them again and keeps saved personal choices. Ordinary PC metadata polling and
+PC disconnection do not interrupt unchanged phone-owned Gateway speech.
 
 Each account-managed PC connects with its own Pairlink ticket and WebSocket.
 The Gateway's online badge reflects PC presence. The mobile connection becomes
@@ -143,9 +146,12 @@ high-contrast action panel, with 44px touch targets and a close button.
 On a child agent page, **Add to chat** returns to the parent conversation with
 the quote in the draft; it does not send the message. Read aloud is available when the
 selected PC’s speech output is enabled and ready, using the same phone speech
-route and player as completed answers. In a Chinese UI, English selections
-also offer Translate; the PC uses its translation role or current conversation
-model. The translation stays in a bounded panel and creates no turn or quote.
+route and player as completed answers. The main language of the selected text
+chooses the Chinese or English voice for the whole selection. An unset language
+voice or a selection without a clear language match uses the default voice.
+In a Chinese UI, English selections also offer Translate through the PC's
+translation role or current conversation model. The translation stays in a
+bounded panel and creates no turn or quote.
 Older PCs show an update message. Closing the panel, changing selection or
 conversation, leaving the screen or backgrounding cancels owned work. Tapping
 outside the panel dismisses it without replacing the system text menu.

@@ -1,4 +1,7 @@
 import type { AudioOverrides, AudioParameterView } from "./audio-parameters"
+
+export type SpeechLanguage = "zh" | "en"
+
 /** Persisted on the PC; credentials never enter the phone snapshot. */
 export interface SpeechConnectionSettings {
   enabled: boolean
@@ -23,6 +26,8 @@ export interface SpeechInputSettings extends SpeechConnectionSettings {
 
 export interface SpeechOutputSettings extends SpeechConnectionSettings {
   voice: string
+  voice_zh?: string
+  voice_en?: string
   speed: number
   format: "mp3" | "wav" | "pcm"
   instructions: string
@@ -55,7 +60,7 @@ export interface SpeechSnapshot extends SpeechRoute {
     user_disabled?: boolean
     ready: boolean; reason?: string; model: string; label: string; audio?: AudioParameterView
   } & Partial<SpeechRoute>
-  output: Pick<SpeechOutputSettings, "enabled" | "voice" | "speed" | "format" | "instructions" | "timeout_seconds"> & {
+  output: Pick<SpeechOutputSettings, "enabled" | "voice" | "voice_zh" | "voice_en" | "speed" | "format" | "instructions" | "timeout_seconds"> & {
     user_disabled?: boolean
     ready: boolean; reason?: string; model: string; label: string; audio?: AudioParameterView
   } & Partial<SpeechRoute>

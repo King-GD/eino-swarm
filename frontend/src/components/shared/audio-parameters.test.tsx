@@ -3,7 +3,10 @@ import { expect, it, vi } from "vitest"
 import { AudioParameterControls } from "./audio-parameters"
 import type { AudioParameterView } from "../../lib/audio-parameters"
 const view:AudioParameterView={scope:"one",version:1,revision:"r1",status:"configured",overrides:{},parameters:{voice:{values:["calm","bright"],default:"calm",configurable:true},speed:{min:0.1,max:10,default:2,configurable:true},response_format:{values:["pcm"],default:"pcm",configurable:false}}}
-const labels={voice:"Voice",speed:"Speed",response_format:"Format",follow:"Follow gateway",invalid:"Choose a valid value",unavailable:"Unavailable"}
+const labels = {
+ voice: "Voice", voice_zh: "Chinese voice", voice_en: "English voice", followVoice: "Use default voice",
+ speed: "Speed", response_format: "Format", follow: "Follow gateway", invalid: "Choose a valid value", unavailable: "Unavailable",
+}
 it("permits parameter selection independently of a fixed model and preserves an invalid saved voice",()=>{
  const change=vi.fn()
  const {container,rerender}=render(<AudioParameterControls title="Reading" view={view} role="speech" value={{voice:"gone"}} labels={labels} onChange={change} />)
@@ -39,4 +42,22 @@ it("omits the phone disclosure when the model only exposes fixed settings", () =
  const parameters = { response_format: view.parameters!.response_format, speed: { min: 1, max: 1, default: 1, configurable: false } }
  const { container } = render(<AudioParameterControls title="Reading" view={{ ...view, parameters }} role="speech" value={{}} labels={labels} onChange={vi.fn()} />)
  expect(container).toBeEmptyDOMElement()
+})
+
+it("limits localized phone choices to the model's declared voices", () => {
+ const change = vi.fn()
+ const { container, rerender } = render(<AudioParameterControls title="Reading" view={view} role="speech"
+   value={{ voice: "calm", voice_en: "bright" }} labels={labels} onChange={change} />)
+ container.querySelector("details")!.open = true
+ const chinese = screen.getByRole("combobox", { name: "Chinese voice" })
+ expect(screen.getByRole("combobox", { name: "English voice" })).toHaveValue("value:bright")
+ expect(chinese).toHaveTextContent("Use default voice (calm)")
+ expect(Array.from((chinese as HTMLSelectElement).options).map(option => option.value)).toEqual(["default:", "value:calm", "value:bright"])
+ fireEvent.change(chinese, { target: { value: "value:bright" } })
+ expect(change).toHaveBeenLastCalledWith({ voice: "calm", voice_zh: "bright", voice_en: "bright" })
+ const fixed = { ...view, parameters: { voice: { values: ["calm"], default: "calm", configurable: false } } }
+ rerender(<AudioParameterControls title="Reading" view={fixed} role="speech" value={{ voice_en: "bright" }} labels={labels} onChange={change} />)
+ expect(screen.queryByRole("combobox", { name: "Chinese voice" })).toBeNull()
+ fireEvent.click(screen.getByRole("button", { name: "Follow gateway" }))
+ expect(change).toHaveBeenLastCalledWith({})
 })

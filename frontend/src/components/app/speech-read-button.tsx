@@ -30,7 +30,7 @@ export function SpeechReadButton({ id, text }: { id: string; text: string }) {
     onClick={() => {
       if (current) { speechPlayback.stop(); return }
       void speechPlayback.play(id, text, { chunkChars: speech.limits.chunk_chars,
-        synthesize: (part, signal) => synthesizeSpeech(part, signal, speech.limits.output_bytes, conversation),
+        synthesize: (part, signal, language) => synthesizeSpeech(part, signal, speech.limits.output_bytes, conversation, language),
       }).catch((error) => {
         const message = speechFailureMessage(error, t)
         if (message) toastError(message, { title: t("speech.output") })

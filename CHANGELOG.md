@@ -67,6 +67,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Added
 
+- Configure separate Chinese and English voices in the Read aloud model
+  settings. A selection uses the detected language for all its segments and
+  falls back to the default voice when a language choice is unset.
+
 - Skill evaluation can compare frozen catalog variants and audit recorded
   task reads by catalog and revision. Maintenance reads leave task usage counts
   unchanged.

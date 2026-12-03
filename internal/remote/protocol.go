@@ -168,6 +168,8 @@ type Request struct {
 	Part    int    `json:"part,omitempty"`
 	Parts   int    `json:"parts,omitempty"`
 	Data    string `json:"data,omitempty"`
+	// Language selects the voice for OpAudioSpeech only.
+	Language speech.VoiceLanguage `json:"language,omitempty"`
 	// Group pages one inbox section. "recent" is conversations with no
 	// project. A project id pages that folder. Empty is the global idle page.
 	Group string `json:"group,omitempty"`

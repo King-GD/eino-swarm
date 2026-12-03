@@ -1,4 +1,5 @@
-import { speechSegments, speechText } from "./speech-text"
+import { speechLanguage, speechSegments, speechText } from "./speech-text"
+import type { SpeechLanguage } from "./speech-types"
 import type { SpeechAudio, SpeechAudioStream } from "./speech-stream"
 
 let audioOwner: (() => void) | undefined
@@ -225,7 +226,7 @@ async function recordingWAV(blob: Blob): Promise<Blob> {
 }
 
 export interface SpeechPlaybackSnapshot { key?: string; state: "idle" | "loading" | "playing" }
-export interface SpeechPlaybackOptions { chunkChars: number; synthesize: (text: string, signal: AbortSignal) => Promise<SpeechAudio> }
+export interface SpeechPlaybackOptions { chunkChars: number; synthesize: (text: string, signal: AbortSignal, language?: SpeechLanguage) => Promise<SpeechAudio> }
 
 interface QueuedSource { source: AudioBufferSourceNode; ended: Promise<void>; finish(): void }
 interface PlaybackOwner {
@@ -321,8 +322,10 @@ class SpeechPlayback {
   /** Resume audio synchronously from the click, before waiting for synthesis. */
   play = async (key: string, markdown: string, options: SpeechPlaybackOptions): Promise<void> => {
     this.stop()
-    const parts = speechSegments(speechText(markdown), options.chunkChars)
+    const text = speechText(markdown)
+    const parts = speechSegments(text, options.chunkChars)
     if (!parts.length) return
+    const language = speechLanguage(text)
     if (!globalThis.AudioContext) throw new Error("Audio playback is not available in this browser.")
     const context = new AudioContext()
     const resume = context.resume()
@@ -336,7 +339,7 @@ class SpeechPlayback {
       for (const part of parts) {
         if (signal.aborted) return
         this.publish({ key, state: "loading" })
-        const result = await options.synthesize(part, signal)
+        const result = await options.synthesize(part, signal, language)
         if (signal.aborted) { if ("chunks" in result) result.cancel(); return }
         if ("chunks" in result) { await this.playPCM(current, result); continue }
         const blob = result

@@ -44,6 +44,35 @@ it("persists the selected streaming PCM format without saving the provider crede
   expect(localStorage.getItem("zwai.phone.localSpeech")).not.toContain("own-key")
 })
 
+it("sends the selected language voice from the saved personal phone model", async () => {
+  const settings = defaultSpeechSettings()
+  settings.output = {
+    ...settings.output, enabled: true, provider_id: "own", model: "voice",
+    voice: "default-speaker", voice_zh: "zh-speaker", voice_en: "en-speaker",
+  }
+  saveLocalSpeech(settings)
+  expect(loadLocalSpeech().output).toMatchObject({
+    voice: "default-speaker", voice_zh: "zh-speaker", voice_en: "en-speaker",
+  })
+  const fetcher = vi.fn<typeof fetch>(async () => new Response(new Uint8Array([0, 1]), {
+    headers: { "Content-Type": "audio/mpeg" },
+  }))
+  vi.stubGlobal("fetch", fetcher)
+  const signal = new AbortController().signal
+  await localPhoneSpeechCall("speak", "保留两台主机。", signal, "zh")
+  await localPhoneSpeechCall("speak", "Keep two hosts.", signal, "en")
+  await localPhoneSpeechCall("speak", "123", signal)
+  settings.output.voice_en = ""
+  saveLocalSpeech(settings)
+  await localPhoneSpeechCall("speak", "Check both hosts.", signal, "en")
+  settings.output.voice = ""
+  saveLocalSpeech(settings)
+  await localPhoneSpeechCall("speak", "Check again.", signal, "en")
+  const bodies = fetcher.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))
+  expect(bodies.map(body => body.voice)).toEqual(["zh-speaker", "en-speaker", "default-speaker", "default-speaker", undefined])
+  expect(bodies.every(body => !("language" in body))).toBe(true)
+})
+
 it("keeps personal PCM audio mode with a Gateway-shaped URL and speech model", async () => {
   const settings = defaultSpeechSettings()
   settings.output = { ...settings.output, enabled: true, provider_id: "own", model: "speech", format: "pcm" }

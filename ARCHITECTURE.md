@@ -694,7 +694,11 @@ The fallback keeps the saved preference for a later recording. PC dictation
 updates the existing durable draft, and phone dictation edits its composer.
 Playback extracts Markdown prose,
 skips fenced code, and sequences bounded speech segments through one cancelable
-player. Selecting PCM enables incremental 24 kHz mono S16LE playback for PC/Web
+player. The renderer chooses the read-aloud language once from the whole prose
+and carries that choice through HTTP or Pairlink for every segment. The active
+speech model resolves the selected language to one configured `voice`. Phones
+calling a Gateway directly resolve it against their own authorized declaration.
+Selecting PCM enables incremental 24 kHz mono S16LE playback for PC/Web
 and direct phone HTTP calls. The Go service retains model ownership and
 configuration/timeout cancellation through the response reader's lifetime and
 flushes each chunk. The shared renderer consumes raw PCM or OpenAI speech SSE,
