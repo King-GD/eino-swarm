@@ -59,9 +59,19 @@ export function projectEasmResult(result: EasmResult): EasmResult {
   }
 }
 
-/** Group node id for a folded kind. Real ids carry a kind prefix such as
- *  `domain:` or `feature:`, so `group:` never collides with one. */
-export const groupId = (kind: DisplayKind) => `group:${kind}`
+const GROUP_NODE = Symbol("EASM group node")
+
+/** A saved ID can use any prefix. Group identity belongs to the drawn graph. */
+export function groupKind(node: EasmNode): DisplayKind | undefined {
+  return GROUP_NODE in node ? displayKind(node) : undefined
+}
+
+export function groupId(kind: DisplayKind, savedNodeIds?: ReadonlySet<string>): string {
+  const base = `group:${kind}`
+  let id = base
+  for (let suffix = 1; savedNodeIds?.has(id); suffix++) id = `${base}:${suffix}`
+  return id
+}
 
 /** How one node type is drawn: as itself, merged into a group node, or not at all. */
 export type KindMode = "show" | "group" | "hide"
@@ -147,7 +157,7 @@ export function kindCounts(nodes: EasmNode[]): Map<DisplayKind, number> {
  *  first parent was merged or hidden hangs from its nearest shown ancestor
  *  instead, so taking a type away never takes the clues found through it, and
  *  folding a group leaves them drawn. */
-export function applyKindModes(result: EasmResult, modes: KindModes, label: (kind: DisplayKind) => string): EasmResult {
+export function applyKindModes(result: EasmResult, modes: KindModes, label: (kind: DisplayKind) => string, savedNodeIds?: ReadonlySet<string>): EasmResult {
   const root = result.nodes.find((node) => node.kind === "root")
   if (!root || (modes.fallback === "show" && [...modes.byKind.values()].every((mode) => mode === "show"))) return result
   const modeOf = (node: EasmNode) => node.id === root.id ? "show" : kindMode(modes, displayKind(node))
@@ -188,9 +198,11 @@ export function applyKindModes(result: EasmResult, modes: KindModes, label: (kin
     list.push(node)
     members.set(kind, list)
   }
+  const reservedIds = savedNodeIds ?? new Set(result.nodes.map((node) => node.id))
   for (const [kind, list] of members) {
-    const id = groupId(kind)
-    nodes.push({ id, kind: list[0].kind, featureKind: list[0].featureKind, label: label(kind) })
+    const id = groupId(kind, reservedIds)
+    const group = { id, kind: list[0].kind, featureKind: list[0].featureKind, label: label(kind), [GROUP_NODE]: true }
+    nodes.push(group)
     edges.push({ source: root.id, target: id, confirmed: true })
     for (const member of list) {
       nodes.push(member)
@@ -333,9 +345,11 @@ export interface RelatedLink { source: string; target: string; confirmed: boolea
 /** What one node is tied to in the unmerged graph: its first-reach path to the
  *  target, every node it shares an edge with, and its cross-branch relations.
  *  Merging a type only regroups its nodes, so these ties must outlive the view.
+ *  Hover also lights descendants that are already drawn. Omit drawn nodes
+ *  when deciding which direct ties to reveal through a fold.
  *  Null for the target and for nodes the unmerged graph lacks (group nodes):
  *  the view's own tree answers for those. */
-export function relatedTo(source: EasmIndex, edges: readonly EasmEdge[], id: string | null): { ids: Set<string>; links: RelatedLink[] } | null {
+export function relatedTo(source: EasmIndex, edges: readonly EasmEdge[], id: string | null, drawn?: ReadonlySet<string>): { ids: Set<string>; links: RelatedLink[] } | null {
   if (!id || id === source.rootId || !source.byId.has(id)) return null
   const ids = new Set([id])
   const links: RelatedLink[] = []
@@ -359,6 +373,16 @@ export function relatedTo(source: EasmIndex, edges: readonly EasmEdge[], id: str
     if (source.byId.has(edge.source) && source.byId.has(edge.target)) add(edge.source, edge.target, edge.confirmed === true, false)
   }
   for (const link of source.relations.get(id) ?? []) add(link.source, link.target, link.confirmed, true)
+  if (drawn) {
+    for (const descendant of branchIds(source.tree, id)) {
+      if (!drawn.has(descendant)) continue
+      ids.add(descendant)
+      const parent = source.tree.parent.get(descendant)
+      if (parent !== undefined && drawn.has(parent)) {
+        add(parent, descendant, source.confirmedLinks.get(parent)?.has(descendant) === true, false)
+      }
+    }
+  }
   return { ids, links }
 }
 
@@ -488,7 +512,7 @@ export function nodeRadius(ipCount?: number) {
 /** Short canvas label. Certificates and ICP numbers are long identifiers, so
  *  the graph shows their tail and the card shows them in full. */
 export function graphLabel(node: EasmNode, text: EasmText) {
-  if (node.id.startsWith("group:")) return node.label
+  if (groupKind(node)) return node.label
   if (node.featureKind === "cert") return text.certificateLabel((node.detail?.serial || node.label).slice(-6))
   if (node.featureKind === "icp") return `ICP · …${node.label.slice(-7)}`
   return node.label

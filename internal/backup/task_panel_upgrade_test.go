@@ -21,16 +21,23 @@ func TestRestoreUpgradesLegacyEASMPanelAndKeepsItsHistory(t *testing.T) {
 	}
 	v1, v2, current := published[0], published[1], published[len(published)-1]
 	for _, tc := range []struct {
-		legacy taskpanel.Definition
-		kind   Kind
+		legacy   taskpanel.Definition
+		kind     Kind
+		upgraded bool
 	}{
-		{v1, KindFull},
-		{v1, KindProject},
-		{v2, KindFull},
-		{v2, KindProject},
+		{v1, KindFull, false},
+		{v1, KindProject, false},
+		{v2, KindFull, false},
+		{v2, KindProject, false},
+		{v1, KindFull, true},
+		{v1, KindProject, true},
 	} {
 		legacy, kind := tc.legacy, tc.kind
-		t.Run("v"+legacy.Version+"/"+string(kind), func(t *testing.T) {
+		name := "v" + legacy.Version
+		if tc.upgraded {
+			name += "-to-v2"
+		}
+		t.Run(name+"/"+string(kind), func(t *testing.T) {
 			ctx := t.Context()
 			dir := t.TempDir()
 			cfg, err := config.Load(dir)
@@ -75,6 +82,21 @@ func TestRestoreUpgradesLegacyEASMPanelAndKeepsItsHistory(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			var v1Update taskpanel.Update
+			var v1Receipt taskpanel.Panel
+			if tc.upgraded {
+				v1Update, v1Receipt = archivedUpdate, archived
+				if err := st.UpgradeTaskPanelDefinition(ctx, v1, v2); err != nil {
+					t.Fatal(err)
+				}
+				legacy = v2
+				archivedUpdate = taskpanel.Update{ProtocolVersion: taskpanel.ProtocolVersion, PanelID: panel.ID, OperationID: "archived-v2", BaseRevision: v1Receipt.Revision + 1, Kind: "patch",
+					Operations: json.RawMessage(`[{"op":"add","path":"/clouds","value":[]}]`)}
+				archived, err = st.PublishTaskPanel(ctx, source, archivedUpdate)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
 			path := filepath.Join(t.TempDir(), "legacy.zwai-backup")
 			if _, err := Create(ctx, Options{DataDir: dir, DB: db, Kind: kind, ProjectID: project.ID, OmitSecrets: true, Output: path}); err != nil {
 				t.Fatal(err)
@@ -113,6 +135,13 @@ func TestRestoreUpgradesLegacyEASMPanelAndKeepsItsHistory(t *testing.T) {
 			receipt, err := st.PublishTaskPanel(ctx, source, archivedUpdate)
 			if err != nil || receipt.ID != archived.ID || receipt.PluginVersion != legacy.Version || receipt.Revision != archived.Revision || receipt.Source != archived.Source || !bytes.Equal(receipt.State, archived.State) || !taskpanel.DefinitionsMatch(receipt.Definition, legacy) {
 				t.Fatalf("restored historical receipt changed: id=%s revision=%d version=%s err=%v", receipt.ID, receipt.Revision, receipt.PluginVersion, err)
+			}
+			if tc.upgraded {
+				old, err := st.PublishTaskPanel(ctx, source, v1Update)
+				if err != nil || old.ID != v1Receipt.ID || old.Revision != v1Receipt.Revision || old.Source != v1Receipt.Source ||
+					!bytes.Equal(old.State, v1Receipt.State) || !taskpanel.DefinitionsMatch(old.Definition, v1) {
+					t.Fatalf("restored v1 receipt changed after two upgrades: id=%s revision=%d version=%s err=%v", old.ID, old.Revision, old.PluginVersion, err)
+				}
 			}
 			collect := taskpanel.Update{ProtocolVersion: taskpanel.ProtocolVersion, PanelID: panel.ID, OperationID: "collect-clouds", BaseRevision: restored.Revision, Kind: "patch", Operations: json.RawMessage(`[{"op":"add","path":"/clouds","value":[]}]`)}
 			collected, err := st.PublishTaskPanel(ctx, source, collect)

@@ -80,6 +80,28 @@ test("the paired knowledge graph type menu responds to touch within its sheet", 
   }
 })
 
+test("Android Back closes the graph type menu before closing the knowledge graph", async ({ page }) => {
+  await page.goto("/?mock=1&tick=0&panels=easm")
+  await expect(page.getByTestId("transcript")).toBeVisible()
+  await control(page, "snapshot", "mobile-easm", savedEasmGraph)
+
+  const sheet = page.getByRole("dialog", { name: "Knowledge graph" })
+  const kind = sheet.getByRole("button", { name: /^Primary domain/ })
+  await kind.tap()
+  await expect(sheet.getByRole("menu")).toBeVisible()
+
+  const back = () => page.evaluate(() => (window as Window & { __zwaiAndroidBack?: () => boolean }).__zwaiAndroidBack?.())
+  expect(await back()).toBe(true)
+  await expect(sheet.getByRole("menu")).toBeHidden()
+  await expect(sheet).toBeVisible()
+  await expect(kind).toHaveAttribute("aria-expanded", "false")
+  await expect(kind).toBeFocused()
+
+  expect(await back()).toBe(true)
+  await expect(sheet).toBeHidden()
+  await expect(page.getByTestId("transcript")).toBeVisible()
+})
+
 test("paired EASM keeps collected rows and hides empty cards after collection stops", async ({ page }) => {
   await page.goto("/?mock=1&tick=0&panels=easm")
   await expect(page.getByTestId("transcript")).toBeVisible()

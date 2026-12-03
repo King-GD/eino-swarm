@@ -22,6 +22,7 @@ type TaskPanelRow struct {
 	DefinitionJSON         []byte
 	PreviousDefinitionJSON []byte
 	DefinitionRevision     int64
+	DefinitionHistoryJSON  []byte
 	State                  []byte
 	SourceJSON             []byte
 	Hidden                 bool
@@ -128,6 +129,7 @@ func (s *Store) OpenTaskPanel(ctx context.Context, d taskpanel.Definition, src t
 		row.DefinitionJSON, _ = json.Marshal(d)
 		row.PreviousDefinitionJSON = nil
 		row.DefinitionRevision = 0
+		row.DefinitionHistoryJSON = nil
 		row.SourceJSON, _ = json.Marshal(src)
 		row.State = bytes.Clone(d.InitialState)
 		if len(row.State) == 0 {

@@ -182,6 +182,54 @@ test("EASM keeps the enterprise logo in the details card", async ({ page }) => {
   await expect(panel.getByRole("dialog").getByRole("button", { name: /Collapse|Expand/ })).toHaveCount(0)
 })
 
+test("EASM details keep only saved company evidence when the type is merged", async ({ page }) => {
+  const title = `EASM company evidence ${Date.now()}`
+  const response = await page.request.post("/api/threads", { data: { title } })
+  await expect(response).toBeOK()
+  const { thread } = await response.json()
+  const root = { id: "root", kind: "root", label: "Evidence Enterprise" } as const
+  const pending = { id: "company:pending", kind: "company", label: "Pending company" } as const
+  const confirmed = { id: "company:confirmed", kind: "company", label: "Confirmed company" } as const
+  await servePanel(page, thread.id, {
+    schema_version: 1, title: root.label, collection: { status: "done", steps: [] }, heat: [], components: [],
+    nodes: [root, pending, confirmed], edges: [
+      { source: root.id, target: pending.id, confirmed: false },
+      { source: root.id, target: confirmed.id, confirmed: true },
+    ],
+  }, "finished")
+  await page.goto("/")
+  await page.getByTestId("dest-chats").click()
+  await page.getByRole("button", { name: title, exact: true }).click()
+
+  const panel = page.getByTestId("easm-task-panel")
+  const stage = panel.getByTestId("easm-graph")
+  await expect(stage).toHaveAttribute("data-ready", "true")
+  await panel.getByRole("button", { name: "Related organization" }).click()
+  await page.getByRole("menuitem", { name: "Merge", exact: true }).click()
+  await expect(stage).toHaveAttribute("data-collapsed-nodes", "1")
+  await foldBadge(stage, "group:company")
+  await expect(stage).toHaveAttribute("data-visible-nodes", "4")
+  await expect(stage).toHaveAttribute("data-layout-moving", "false", { timeout: 20_000 })
+
+  async function openCompany(company: typeof pending | typeof confirmed) {
+    await expect.poll(async () => {
+      await stage.hover({ position: await nodePoint(stage, company.id) })
+      return await stage.getAttribute("data-hovered-id")
+    }).toBe(company.id)
+    await stage.click({ position: await nodePoint(stage, company.id) })
+    const card = panel.getByRole("dialog", { name: company.label })
+    await expect(card).toBeVisible()
+    return card
+  }
+  const pendingCard = await openCompany(pending)
+  await expect(pendingCard.getByText(/is confirmed to relate to/)).toHaveCount(0)
+  await expect(pendingCard.getByText("No saved judgment yet", { exact: true })).toBeVisible()
+  await pendingCard.getByRole("button", { name: "Close node card" }).click()
+
+  const confirmedCard = await openCompany(confirmed)
+  await expect(confirmedCard.getByText(`${confirmed.label} is confirmed to relate to Target organization ${root.label}.`)).toBeVisible()
+})
+
 // Folding is the user's way to tame a large portrait. It must hide the whole
 // branch, keep their zoom, and never make a search hit unreachable. Only the
 // tie under the pointer stays shown while the pointer rests on the node.
@@ -194,7 +242,7 @@ test("EASM collapses a branch from the canvas badge and a search reopens it", as
     { id: "root", kind: "root", label: "Fold Enterprise" },
     { id: "company:fold", kind: "company", label: "Fold subsidiary" },
     { id: "domain:fold.test", kind: "domain", label: "fold.test" },
-    { id: "domain:leaf-a.test", kind: "domain", label: "leaf-a.test" },
+    { id: "feature:cert:leaf-a", kind: "feature", featureKind: "cert", label: "Leaf certificate" },
     { id: "domain:leaf-b.test", kind: "domain", label: "leaf-b.test" },
   ]
   await servePanel(page, created.thread.id, {
@@ -203,7 +251,7 @@ test("EASM collapses a branch from the canvas badge and a search reopens it", as
     edges: [
       { source: "root", target: "company:fold", confirmed: true },
       { source: "company:fold", target: "domain:fold.test", confirmed: true },
-      { source: "domain:fold.test", target: "domain:leaf-a.test" },
+      { source: "domain:fold.test", target: "feature:cert:leaf-a" },
       { source: "domain:fold.test", target: "domain:leaf-b.test" },
     ],
   }, "finished")
@@ -219,11 +267,12 @@ test("EASM collapses a branch from the canvas badge and a search reopens it", as
   const zoom = await stage.getAttribute("data-zoom")
 
   // Hovering a leaf lights its path to the target and dims the sibling leaf.
-  await stage.hover({ position: await nodePoint(stage, "domain:leaf-a.test") })
-  await expect(stage).toHaveAttribute("data-hovered-id", "domain:leaf-a.test")
+  await stage.hover({ position: await nodePoint(stage, "feature:cert:leaf-a") })
+  await expect(stage).toHaveAttribute("data-hovered-id", "feature:cert:leaf-a")
   await expect(stage).toHaveAttribute("data-highlighted-nodes", "4")
-  // Hovering a branch lights it down to its leaves as well.
-  await stage.hover({ position: await nodePoint(stage, "domain:fold.test") })
+  // The company must light its domain and the domain's certificate and domain child.
+  await stage.hover({ position: await nodePoint(stage, "company:fold") })
+  await expect(stage).toHaveAttribute("data-hovered-id", "company:fold")
   await expect(stage).toHaveAttribute("data-highlighted-nodes", "5")
   // The target lights one level only: its whole tree lit says no more than the
   // graph already shows.
@@ -248,6 +297,7 @@ test("EASM collapses a branch from the canvas badge and a search reopens it", as
 
   await stage.hover({ position: await nodePoint(stage, "company:fold") })
   await expect(stage).toHaveAttribute("data-revealed-nodes", "1")
+  await expect(stage).toHaveAttribute("data-highlighted-nodes", "3")
   await expect(stage).toHaveAttribute("data-collapsed-nodes", "1")
   await foldBadge(stage, "company:fold")
   await expect(stage).toHaveAttribute("data-collapsed-nodes", "0")
@@ -473,6 +523,53 @@ test("EASM hides or merges a single node type", async ({ page }) => {
   expect(await legend.boundingBox()).toEqual(before)
   await panel.getByTestId("easm-merge-all").click()
   await expect(stage).toHaveAttribute("data-visible-nodes", "5")
+})
+
+test("EASM keeps a saved domain distinct from its type group across batches", async ({ page }) => {
+  const title = `EASM group identity ${Date.now()}`
+  const response = await page.request.post("/api/threads", { data: { title } })
+  await expect(response).toBeOK()
+  const { thread } = await response.json()
+  const domain = { id: "group:domain", kind: "domain", label: "saved-member.test" } as const
+  const root = { id: "root", kind: "root", label: "Group identity fixture" } as const
+  const state: EasmResult = {
+    schema_version: 1, title: root.label, collection: { status: "done", steps: [] }, heat: [], components: [],
+    nodes: [root, domain, { id: "cert", kind: "feature", featureKind: "cert", label: "Certificate" }],
+    edges: [{ source: root.id, target: domain.id }, { source: domain.id, target: "cert" }],
+  }
+  const saved = await servePanel(page, thread.id, state, "finished")
+  await page.goto("/")
+  await page.getByTestId("dest-chats").click()
+  await page.getByRole("button", { name: title, exact: true }).click()
+
+  const panel = page.getByTestId("easm-task-panel")
+  const stage = panel.getByTestId("easm-graph")
+  await expect(stage).toHaveAttribute("data-ready", "true")
+  await expect(stage).toHaveAttribute("data-collapsed-nodes", "0")
+  await expect(stage).toHaveAttribute("data-visible-nodes", "3")
+
+  await panel.getByRole("button", { name: "Primary domain" }).click()
+  await page.getByRole("menuitem", { name: "Merge", exact: true }).click()
+  await expect(stage).toHaveAttribute("data-collapsed-nodes", "1")
+  await foldBadge(stage, "group:domain:1")
+  await expect(stage).toHaveAttribute("data-visible-nodes", "4")
+
+  // A later member takes the open group's drawing ID. The type stays open.
+  const nextDomain = { id: "group:domain:1", kind: "domain", label: "new-member.test" } as const
+  const nextState = { ...state, nodes: [...state.nodes, nextDomain], edges: [...state.edges, { source: root.id, target: nextDomain.id }] }
+  await emit(page, {
+    cursor: 2, thread_id: saved.thread_id, panel_id: saved.id, revision: 2,
+    base_revision: 1, kind: "snapshot", state: nextState,
+  })
+  await expect(panel).toHaveAttribute("data-revision", "2")
+  await expect(stage).toHaveAttribute("data-collapsed-nodes", "0")
+  await expect(stage).toHaveAttribute("data-visible-nodes", "5")
+  const search = panel.getByRole("searchbox", { name: "Search assets or features" })
+  for (const member of [domain, nextDomain]) {
+    await search.fill(member.label)
+    await search.press("Enter")
+    await expect(stage).toHaveAttribute("data-selected-id", member.id)
+  }
 })
 
 test("EASM shows the first certificate source and hides detached clues after reopening", async ({ page }) => {
@@ -774,4 +871,52 @@ test("EASM stops spinning when the host reports the source interrupted mid-colle
   await expect(panel.getByRole("region", { name: "Asset attention trend", exact: true })).toHaveCount(0)
   await expect(panel.getByRole("region", { name: "Supply chain / third-party components", exact: true })).toHaveCount(0)
   await expect(panel.getByRole("heading", { name: "Cloud providers", exact: true })).toHaveCount(0)
+})
+
+test("EASM clears a folded root when the subject changes within the same panel", async ({ page }) => {
+  const title = `EASM subject change ${Date.now()}`
+  const response = await page.request.post("/api/threads", { data: { title } })
+  await expect(response).toBeOK()
+  const { thread } = await response.json()
+  function portrait(subject: string, domain: string, registry?: string): EasmResult {
+    return {
+      schema_version: 1, title: subject, collection: { status: "done", steps: [] }, heat: [], components: [],
+      nodes: [
+        { id: "root", kind: "root", label: subject, detail: registry ? { registry_id: registry } : undefined },
+        { id: domain, kind: "domain", label: domain },
+      ],
+      edges: [{ source: "root", target: domain, confirmed: true }],
+    }
+  }
+  const saved = await servePanel(page, thread.id, portrait("First subject", "first.test"), "finished")
+  async function publish(state: EasmResult) {
+    saved.revision++
+    saved.state = state
+    await emit(page, {
+      cursor: saved.revision, thread_id: saved.thread_id, panel_id: saved.id, revision: saved.revision,
+      base_revision: saved.revision - 1, kind: "snapshot", state,
+    })
+  }
+
+  await page.goto("/")
+  await page.getByTestId("dest-chats").click()
+  await page.getByRole("button", { name: title, exact: true }).click()
+
+  const panel = page.getByTestId("easm-task-panel")
+  const stage = panel.getByTestId("easm-graph")
+  await expect(stage).toHaveAttribute("data-ready", "true")
+  await expect(stage).toHaveAttribute("data-visible-nodes", "2")
+  await foldBadge(stage, "root")
+  await expect(stage).toHaveAttribute("data-visible-nodes", "1")
+
+  // A later batch can add a registry identity and clues to the same subject.
+  await publish(portrait("First subject", "first-later.test", "registry-a"))
+  await expect(panel).toHaveAttribute("data-revision", "2")
+  await expect(stage).toHaveAttribute("data-collapsed-nodes", "1")
+  await expect(stage).toHaveAttribute("data-visible-nodes", "1")
+
+  await publish(portrait("Second subject", "second.test", "registry-b"))
+  await expect(panel.getByTestId("easm-panel-header")).toHaveText("Second subject")
+  await expect(stage).toHaveAttribute("data-collapsed-nodes", "0")
+  await expect(stage).toHaveAttribute("data-visible-nodes", "2")
 })

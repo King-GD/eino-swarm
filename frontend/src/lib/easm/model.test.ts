@@ -316,6 +316,37 @@ describe("per-type show, merge and hide", () => {
     expect(ids(view)).not.toContain(groupId("company"))
   })
 
+  it("keeps group IDs distinct from saved nodes, including hidden and detached clues", () => {
+    const member = node("group:domain", "domain")
+    const hidden = node("group:domain:1", "company")
+    const detached = node("group:domain:2", "domain")
+    const saved: EasmResult = {
+      ...result,
+      nodes: [result.nodes[0], member, hidden, detached],
+      edges: [{ source: "r", target: member.id }, { source: "r", target: hidden.id }],
+    }
+    const savedIds = new Set(ids(saved))
+    const projected = projectEasmResult(saved)
+    const merged = applyKindModes(projected, only("domain", "group"), label, savedIds)
+    const combined = applyKindModes(projected, withKindMode(only("domain", "group"), "company", "hide"), label, savedIds)
+
+    const group = merged.nodes.find((item) => !savedIds.has(item.id))!
+    expect(new Set(ids(merged)).size).toBe(merged.nodes.length)
+    expect(group).toBeDefined()
+    expect(combined.nodes.find((item) => item.id === group.id)).toEqual(group)
+    expect(merged.nodes.find((item) => item.id === member.id)).toBe(member)
+    expect(merged.edges).toEqual([
+      { source: "r", target: hidden.id },
+      { source: "r", target: group.id, confirmed: true },
+      { source: group.id, target: member.id, confirmed: true },
+    ])
+  })
+
+  it("uses the usual certificate label for a saved node with a group-like ID", () => {
+    const certificate = node("group:cert", "feature", { featureKind: "cert", detail: { serial: "serial-123456" } })
+    expect(graphLabel(certificate, zh)).toBe(zh.certificateLabel("123456"))
+  })
+
   it("merges every type, including one that arrives later, through the fallback", () => {
     const modes: KindModes = { fallback: "group", byKind: new Map() }
     expect(applyKindModes(result, modes, label)).toEqual(foldByKind(result, label))

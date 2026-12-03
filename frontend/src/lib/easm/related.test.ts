@@ -46,6 +46,25 @@ it("names the related nodes a collapsed group hides, leaving the rest folded", (
   expect([...fromDomain.ids].filter((id) => hidden.has(id))).toEqual(["p1"])
 })
 
+it("lights a visible grandchild and its saved link without revealing the folded grandchild", () => {
+  const deeper: EasmResult = {
+    ...portrait,
+    nodes: [...portrait.nodes, { id: "cert", kind: "feature", featureKind: "cert", label: "Certificate" }],
+    edges: [...portrait.edges, { source: "p1", target: "cert", confirmed: true }],
+  }
+  const source = indexResult(deeper)
+  const direct = relatedTo(source, deeper.edges, "c")!
+  expect(direct.ids.has("cert")).toBe(false)
+  const drawn = new Set(deeper.nodes.map((node) => node.id))
+  const highlight = relatedTo(source, deeper.edges, "c", drawn)!
+  const link = { source: "p1", target: "cert", confirmed: true, relation: false }
+  expect(highlight.ids.has("cert")).toBe(true)
+  expect(highlight.ids.has("d")).toBe(false)
+  expect(highlight.links).toContainEqual(link)
+  drawn.delete("cert")
+  expect(relatedTo(source, deeper.edges, "c", drawn)).toEqual(direct)
+})
+
 it("leaves the target, group nodes and missing ids to the view's own tree", () => {
   const source = indexResult(portrait)
   expect(relatedTo(source, portrait.edges, "r")).toBeNull()

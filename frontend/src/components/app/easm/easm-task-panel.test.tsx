@@ -47,6 +47,21 @@ it("keeps cloud collection hidden while an older host is working", () => {
   expect(seen).toHaveBeenLastCalledWith(expect.objectContaining({ heatStatus: "loading", cloudsStatus: undefined }))
 })
 
+it("reserves saved node IDs even when the graph projection hides them", () => {
+  const definition = catalog.find((item) => item.id === "easm-asset-portrait")!
+  const root = { id: "root", kind: "root", label: "Subject" } as const
+  const state: EasmResult = {
+    schema_version: 1, title: root.label, nodes: [root, { id: "group:domain", kind: "domain", label: "detached.test" }],
+    edges: [], collection: { status: "done", steps: [] }, heat: [], components: [],
+  }
+  const panel = { id: "p", thread_id: "t", plugin_id: definition.id, plugin_version: definition.version, revision: 1, definition, state } as TaskPanel
+  render(<EasmTaskPanel panel={panel} visible locale="en" />)
+  expect(seen).toHaveBeenLastCalledWith(expect.objectContaining({
+    result: { ...state, nodes: [root] },
+    savedNodeIds: new Set(["root", "group:domain"]),
+  }))
+})
+
 // The panel's subject row carries the host's close control, so no second
 // control band sits above the panel. A stored definition can outlive this
 // bundle; the control must survive that, or the panel cannot be closed.

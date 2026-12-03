@@ -17,7 +17,13 @@ export function EasmTaskPanel({ panel, visible, locale, sheet, active = false, h
     () => panelDefinitionCompatible(panel),
     [panel.definition, panel.plugin_id, panel.plugin_version],
   )
-  const result = useMemo(() => isEasmResult(panel.state) ? projectEasmResult(panel.state) : undefined, [panel.state])
+  const graph = useMemo(() => {
+    if (!isEasmResult(panel.state)) return undefined
+    return {
+      result: projectEasmResult(panel.state),
+      savedNodeIds: new Set(panel.state.nodes.map((node) => node.id)),
+    }
+  }, [panel.state])
   // A stored definition can outlive this bundle; the host's controls must
   // survive that, or the panel cannot be closed at all.
   const failure = (message: string) => <div className="flex min-h-0 flex-1 flex-col" data-testid="easm-task-panel" data-revision={panel.revision}>
@@ -25,7 +31,8 @@ export function EasmTaskPanel({ panel, visible, locale, sheet, active = false, h
     <p role="alert" className="p-3 text-sm">{message}</p>
   </div>
   if (!compatible) return failure(`${panelText(locale, "incompatible")} ${panelText(locale, "regenerateEasm")}`)
-  if (!result) return failure(`${panelText(locale, "invalidEasm")} ${panelText(locale, "regenerateEasm")}`)
+  if (!graph) return failure(`${panelText(locale, "invalidEasm")} ${panelText(locale, "regenerateEasm")}`)
+  const { result, savedNodeIds } = graph
   const cloudsStatus = result.collection.steps.some((step) => step.id === "clouds")
     ? sectionStatus(result, "clouds", active, panel.source_status)
     : undefined
@@ -33,6 +40,7 @@ export function EasmTaskPanel({ panel, visible, locale, sheet, active = false, h
     <EasmTextContext value={easmText(locale)}>
       <EasmPanel
         result={result}
+        savedNodeIds={savedNodeIds}
         graphLoading={graphSectionLoading(active, panel.source_status)}
         heatStatus={sectionStatus(result, "heat", active, panel.source_status)}
         componentsStatus={sectionStatus(result, "components", active, panel.source_status)}

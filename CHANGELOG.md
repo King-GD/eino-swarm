@@ -8,6 +8,14 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- EASM graph details retain collected relationship evidence when node types
+  are merged. Groups avoid saved node IDs, changing the subject clears old folds,
+  and hovering a branch highlights all its visible descendants. On Android,
+  Back closes the type menu before closing the graph.
+- EASM operation retries retain the definition pinned to the original revision
+  after consecutive upgrades and backup restore.
+- Older paired phones keep supported graph nodes reachable through unconfirmed
+  connectors when the host omits a newer node type.
 - Paired phones offer both task graph actions and a single dropdown for
   switching between the current task and project graph.
 - Keep the empty scheduled-check correction allowance across engine

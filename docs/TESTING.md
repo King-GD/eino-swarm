@@ -10411,7 +10411,16 @@ Protocol and source tests use versioned state plus actual Registry/model HTTP, C
 
 EASM producer fixtures feed one published state back into `Run` for the next batch. They cover subject changes, same-name ownership ambiguity, source relationships, detached historical clues and certificate serial deduplication. Aggregation fixtures verify concurrent progress, same-query heat-only retries with zero statistics calls, exact zero counts, partial replies, legacy incomplete summaries and query changes. Cloud fixtures cover merged asset counts and a shared IP address across alias buckets. They check the distinct count and services from one filtered request, the IP fallback on the same filter, and retention of confirmed counts when the product aggregation is missing. Missing and null service aggregations leave the step retryable on the same query. An explicit empty product array is a valid service response. Configuration and settings API tests refuse provider limits above 5. Cloud fixtures verify that only the five largest providers are queried, the panel-wide four-request budget shared with the other aggregations, one retry of a rate-limited request, Stop during lookups, the service request floor and a panel stored before the `clouds` step, whose same-query retry runs only that step. The catalog tests validate current, previous and resumed snapshots against the bundled schema.
 
-EASM upgrade regressions start with the released v1 definition and cover app startup, full and project backup restore, transaction rollback, historical operation receipts and rewind. The browser store test verifies that reconnecting replaces the definition on the same instance. The sealed Pairlink tests exercise the original v1 snapshot for an older phone and v2 transfer for a newer phone. The phone tests verify a fresh snapshot read after a manifest version change.
+EASM upgrade regressions start with the released v1 definition and cover app
+startup, full and project backup restore, transaction rollback, historical
+operation receipts and rewind. The consecutive v1, v2 and v3 scenario repeats
+the original publications and checks each receipt against its own definition
+and state. The browser store test verifies that reconnecting replaces the
+definition on the same instance. The sealed Pairlink tests read v1 and v2
+snapshots from a v3 host and check that supported descendants remain reachable
+when newer features are omitted. They also check unchanged direct evidence and
+unconfirmed replacement edges. The phone tests verify a fresh snapshot read
+after a manifest version change.
 
 `models/panels/PanelMCPAdmission.tla` and `EASMCollection.tla` add the EASM
 admission and collection refinements to `make model-check`. Both use normal,

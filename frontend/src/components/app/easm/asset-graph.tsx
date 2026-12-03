@@ -93,7 +93,7 @@ const REVEAL_LINGER_MS = 0
 export function AssetGraph({ result, index, source, loading = false, expanded = false, sheet, visible: active = true, collapsed = NO_COLLAPSED, onCollapseChange, kinds, counts, allNodes, modes = SHOW_ALL_KINDS, onModesChange }: {
   result: EasmResult
   index: EasmIndex
-  /** The graph before merging: hover reads a node's real ties from it. */
+  /** The graph before merging: hover and cards read saved clues from it. */
   source?: { result: EasmResult; index: EasmIndex }
   loading?: boolean
   expanded?: boolean
@@ -260,7 +260,7 @@ export function AssetGraph({ result, index, source, loading = false, expanded = 
     // A node the anchor revealed answers for the anchor, not for itself.
     const held = hovered !== null && (hovered === anchorRef.current || revealedRef.current?.has(hovered) === true)
     const target = held ? anchorRef.current : hovered ?? anchorRef.current
-    const related = current ? relatedTo(current.index, current.result.edges, target) : null
+    const related = current ? relatedTo(current.index, current.result.edges, target, drawn) : null
     if (related) {
       const highlighted = new Set<string>()
       for (const id of related.ids) {
@@ -275,7 +275,9 @@ export function AssetGraph({ result, index, source, loading = false, expanded = 
       drawState.current.relationLinks = toLinks(onView.filter((link) => link.relation))
       drawState.current.relationEnds = new Set()
     } else {
-      drawState.current.highlighted = hovered ? hoverIds(treeRef.current, hovered, drawState.current.rootId) : focusHighlightRef.current
+      drawState.current.highlighted = hovered
+        ? new Set([...hoverIds(treeRef.current, hovered, drawState.current.rootId)].filter((id) => drawn.has(id)))
+        : focusHighlightRef.current
       // The hovered node's own cross-branch links light their far end and draw
       // a line to it; nothing is drawn for them otherwise.
       const links = hoverRelations(indexRef.current, hovered, drawn)
@@ -763,7 +765,7 @@ export function AssetGraph({ result, index, source, loading = false, expanded = 
         {cardNode ? (
           <NodeCard key={cardNode.id} ref={mobile ? undefined : cardRef}
             className={mobile ? "bottom-3 left-3 max-h-[400px]" : undefined}
-            node={cardNode} index={index}
+            node={cardNode} index={index} sourceIndex={source?.index}
             // Touch has no hover for the canvas badge, so the phone's card keeps
             // the fold control; on the desktop the badge is the one affordance.
             collapse={mobile && (index.descendants.get(cardNode.id) ?? 0) > 0 ? {

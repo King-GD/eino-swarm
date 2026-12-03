@@ -102,6 +102,11 @@ func TestTaskPanelDefinitionUpgradeRollsBackPartialWrites(t *testing.T) {
 	if err := s.UpgradeTaskPanelDefinition(ctx, f.def, invalid); !errors.Is(err, taskpanel.ErrInvalid) {
 		t.Fatalf("invalid definition upgrade error = %v", err)
 	}
+	if err := s.UpgradeTaskPanelDefinition(ctx, f.def, current); err != nil {
+		t.Fatal(err)
+	}
+	next := current
+	next.Version = "3"
 	storageFailure := errors.New("cannot update definition")
 	writes := 0
 	if err := s.db.Callback().Update().Before("gorm:update").Register("fail_second_definition_upgrade", func(tx *gorm.DB) {
@@ -112,18 +117,22 @@ func TestTaskPanelDefinitionUpgradeRollsBackPartialWrites(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.UpgradeTaskPanelDefinition(ctx, f.def, current); !errors.Is(err, storageFailure) || writes != 2 {
+	if err := s.UpgradeTaskPanelDefinition(ctx, current, next); !errors.Is(err, storageFailure) || writes != 2 {
 		t.Fatalf("update failure = %v, writes = %d", err, writes)
 	}
 	for _, panel := range []taskpanel.Panel{first, second} {
 		got, err := s.TaskPanel(ctx, panel.ThreadID, panel.ID)
-		if err != nil || got.Revision != panel.Revision || !taskpanel.DefinitionsMatch(got.Definition, f.def) {
+		if err != nil || got.Revision != panel.Revision+1 || !taskpanel.DefinitionsMatch(got.Definition, current) {
 			t.Fatalf("rollback version = %q, revision = %d, error = %v", got.PluginVersion, got.Revision, err)
+		}
+		var row TaskPanelRow
+		if err := s.db.Take(&row, "id = ?", panel.ID).Error; err != nil || len(row.DefinitionHistoryJSON) != 0 {
+			t.Fatalf("rollback left partial definition history: %s, error = %v", row.DefinitionHistoryJSON, err)
 		}
 	}
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
-	if err := s.UpgradeTaskPanelDefinition(cancelled, f.def, current); !errors.Is(err, context.Canceled) {
+	if err := s.UpgradeTaskPanelDefinition(cancelled, current, next); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled upgrade error = %v", err)
 	}
 	readFailure := errors.New("cannot read panel state")
@@ -134,8 +143,50 @@ func TestTaskPanelDefinitionUpgradeRollsBackPartialWrites(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.UpgradeTaskPanelDefinition(ctx, f.def, current); !errors.Is(err, readFailure) {
+	if err := s.UpgradeTaskPanelDefinition(ctx, current, next); !errors.Is(err, readFailure) {
 		t.Fatalf("state read error = %v", err)
+	}
+}
+
+func TestTaskPanelDefinitionUpgradeDoesNotReplaceUnreadableHistory(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		column string
+		value  string
+	}{
+		{"malformed archived history", "definition_history_json", `[`},
+		{"malformed previous definition", "previous_definition_json", `{`},
+		{"missing archived boundary", "definition_history_json", `[{"definition":{"id":"chart","version":"1"}}]`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := newPanelFixture(t)
+			p := f.open(t)
+			ctx := t.Context()
+			update := f.update(p, "old", 1)
+			receipt, err := f.s.PublishTaskPanel(ctx, f.src, update)
+			if err != nil {
+				t.Fatal(err)
+			}
+			current := updatedPanelDefinition(f.def)
+			if err := f.s.UpgradeTaskPanelDefinition(ctx, f.def, current); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.s.db.Model(&TaskPanelRow{}).Where("id = ?", p.ID).UpdateColumn(test.column, []byte(test.value)).Error; err != nil {
+				t.Fatal(err)
+			}
+			next := current
+			next.Version = "3"
+			if err := f.s.UpgradeTaskPanelDefinition(ctx, current, next); err == nil {
+				t.Fatal("upgrade accepted unreadable history")
+			}
+			if _, err := f.s.PublishTaskPanel(ctx, f.src, update); err == nil {
+				t.Fatal("retry fabricated a receipt from unreadable history")
+			}
+			got, err := f.s.TaskPanel(ctx, f.thread.ID, p.ID)
+			if err != nil || got.Revision != receipt.Revision+1 || !taskpanel.DefinitionsMatch(got.Definition, current) {
+				t.Fatalf("refused upgrade changed current projection: version %q, revision %d, error %v", got.PluginVersion, got.Revision, err)
+			}
+		})
 	}
 }
 
@@ -144,11 +195,29 @@ func TestTaskPanelRewindRetainsUpgradedDefinitionAndOriginalReceipt(t *testing.T
 	ctx := t.Context()
 	p := f.open(t)
 	oldUpdate := f.update(p, "old", 1)
+	oldUpdate.Operations = json.RawMessage(`[{"op":"add","path":"/old_field","value":true}]`)
 	first, err := f.s.PublishTaskPanel(ctx, f.src, oldUpdate)
 	if err != nil {
 		t.Fatal(err)
 	}
+	cleanup := Turn{ThreadID: f.thread.ID}
+	if err := f.s.CreateTurn(&cleanup); err != nil {
+		t.Fatal(err)
+	}
+	cleanupCut := Event{ThreadID: f.thread.ID, TurnID: cleanup.ID, Kind: "user_message", Text: "remove old field"}
+	if err := f.s.AppendEvent(&cleanupCut); err != nil {
+		t.Fatal(err)
+	}
+	cleanupSource := f.src
+	cleanupSource.TurnID = cleanup.ID
+	remove := f.update(first, "remove", 0)
+	remove.Operations = json.RawMessage(`[{"op":"remove","path":"/old_field"}]`)
+	lastOld, err := f.s.PublishTaskPanel(ctx, cleanupSource, remove)
+	if err != nil {
+		t.Fatal(err)
+	}
 	current := updatedPanelDefinition(f.def)
+	current.Schema = json.RawMessage(`{"type":"object","properties":{"count":{"type":"integer"}},"additionalProperties":false}`)
 	if err := f.s.UpgradeTaskPanelDefinition(ctx, f.def, current); err != nil {
 		t.Fatal(err)
 	}
@@ -167,16 +236,29 @@ func TestTaskPanelRewindRetainsUpgradedDefinitionAndOriginalReceipt(t *testing.T
 	source := f.src
 	source.TurnID = next.ID
 	source.ToolCallID = "new-source"
-	postUpgrade, err := f.s.PublishTaskPanel(ctx, source, f.update(upgraded, "new", 2))
+	newUpdate := f.update(upgraded, "new", 2)
+	postUpgrade, err := f.s.PublishTaskPanel(ctx, source, newUpdate)
 	if err != nil {
 		t.Fatal(err)
+	}
+	again, err := f.s.PublishTaskPanel(ctx, source, newUpdate)
+	if err != nil || again.Revision != postUpgrade.Revision || !bytes.Equal(again.State, postUpgrade.State) ||
+		!taskpanel.DefinitionsMatch(again.Definition, current) {
+		t.Fatalf("new receipt could not replay old mutations under their original schema: version %q, error %v", again.PluginVersion, err)
+	}
+	if err := f.s.TruncateFromEventSeq(f.thread.ID, cleanupCut.Seq); !errors.Is(err, taskpanel.ErrInvalid) {
+		t.Fatalf("rewind exposing incompatible old state = %v", err)
+	}
+	stillCurrent, err := f.s.TaskPanel(ctx, f.thread.ID, p.ID)
+	if err != nil || stillCurrent.Revision != postUpgrade.Revision || !bytes.Equal(stillCurrent.State, postUpgrade.State) {
+		t.Fatalf("refused rewind changed current projection: revision %d, error %v", stillCurrent.Revision, err)
 	}
 	if err := f.s.TruncateFromEventSeq(f.thread.ID, cut.Seq); err != nil {
 		t.Fatal(err)
 	}
 	rewound, err := f.s.TaskPanel(ctx, f.thread.ID, p.ID)
-	if err != nil || rewound.Revision <= postUpgrade.Revision || !bytes.Equal(rewound.State, first.State) ||
-		!taskpanel.DefinitionsMatch(rewound.Definition, current) || rewound.Source != first.Source {
+	if err != nil || rewound.Revision <= postUpgrade.Revision || !bytes.Equal(rewound.State, lastOld.State) ||
+		!taskpanel.DefinitionsMatch(rewound.Definition, current) || rewound.Source != lastOld.Source {
 		t.Fatalf("rewound version %q, revision = %d, state = %s, error = %v", rewound.PluginVersion, rewound.Revision, rewound.State, err)
 	}
 	duplicate, err := f.s.PublishTaskPanel(ctx, f.src, oldUpdate)

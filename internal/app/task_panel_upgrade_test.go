@@ -58,8 +58,8 @@ func TestStartupUpgradesSavedEASMPanelAndKeepsItsHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The released database predates both definition history columns.
-	for _, column := range []string{"previous_definition_json", "definition_revision"} {
+	// This database predates definition history.
+	for _, column := range []string{"previous_definition_json", "definition_revision", "definition_history_json"} {
 		if err := db.DB().Exec("ALTER TABLE task_panel_rows DROP COLUMN " + column).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -158,5 +158,89 @@ func TestStartupUpgradesASavedV2EASMPanel(t *testing.T) {
 	}
 	if previous.Version != "2" || current.Version != "3" {
 		t.Fatal("fixture must exercise the v2 to v3 upgrade")
+	}
+}
+
+func TestStartupKeepsOriginalReceiptsAfterSequentialEASMUpgrades(t *testing.T) {
+	ctx := t.Context()
+	dataDir := t.TempDir()
+	cfg, err := config.Load(dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	published, err := easm.PanelVersions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	v1, v2, v3 := published[0], published[1], published[len(published)-1]
+	db, err := store.Open(cfg.DBPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	thread := store.Thread{Title: "saved portrait across two upgrades"}
+	if err := db.CreateThread(&thread); err != nil {
+		t.Fatal(err)
+	}
+	turn := store.Turn{ThreadID: thread.ID, Status: store.TurnDone}
+	if err := db.CreateTurn(&turn); err != nil {
+		t.Fatal(err)
+	}
+	source := taskpanel.Source{ThreadID: thread.ID, TurnID: turn.ID, AgentID: "manager", ToolCallID: "collection"}
+	panel, err := db.OpenTaskPanel(ctx, v1, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := taskpanel.Update{ProtocolVersion: taskpanel.ProtocolVersion, PanelID: panel.ID, OperationID: "query", BaseRevision: panel.Revision, Kind: "patch",
+		Operations: json.RawMessage(`[{"op":"add","path":"/query","value":"saved-query"}]`)}
+	first, err := db.PublishTaskPanel(ctx, source, query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// This is the upgrade performed before the v2 host exposes its database.
+	if err := db.UpgradeTaskPanelDefinition(ctx, v1, v2); err != nil {
+		t.Fatal(err)
+	}
+	clouds := taskpanel.Update{ProtocolVersion: taskpanel.ProtocolVersion, PanelID: panel.ID, OperationID: "clouds", BaseRevision: first.Revision + 1, Kind: "patch",
+		Operations: json.RawMessage(`[{"op":"add","path":"/clouds","value":[]}]`)}
+	second, err := db.PublishTaskPanel(ctx, source, clouds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The v2 database only knows the previous definition slot.
+	if err := db.DB().Exec("ALTER TABLE task_panel_rows DROP COLUMN definition_history_json").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	a, err := New(Options{DataDir: dataDir, Mock: true, NoAssets: true, DeferRestore: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { a.Shutdown(ctx) })
+	upgraded, err := a.Store.TaskPanel(ctx, thread.ID, panel.ID)
+	if err != nil || !taskpanel.DefinitionsMatch(upgraded.Definition, v3) ||
+		upgraded.Revision != second.Revision+1 || !bytes.Equal(upgraded.State, second.State) {
+		t.Fatalf("current version = %q, revision = %d, state = %s, error = %v", upgraded.PluginVersion, upgraded.Revision, upgraded.State, err)
+	}
+	relations := taskpanel.Update{ProtocolVersion: taskpanel.ProtocolVersion, PanelID: panel.ID, OperationID: "relations", BaseRevision: upgraded.Revision, Kind: "patch",
+		Operations: json.RawMessage(`[{"op":"add","path":"/relations","value":[]}]`)}
+	third, err := a.Store.PublishTaskPanel(ctx, source, relations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, replay := range []struct {
+		update  taskpanel.Update
+		receipt taskpanel.Panel
+	}{{query, first}, {clouds, second}, {relations, third}} {
+		got, err := a.Store.PublishTaskPanel(ctx, source, replay.update)
+		want := replay.receipt
+		if err != nil || got.Revision != want.Revision || got.Source != want.Source || !bytes.Equal(got.State, want.State) ||
+			!taskpanel.DefinitionsMatch(got.Definition, want.Definition) {
+			t.Fatalf("retry %q returned version %q, want %q, revision %d, state %s, error %v",
+				replay.update.OperationID, got.PluginVersion, want.PluginVersion, got.Revision, got.State, err)
+		}
 	}
 }

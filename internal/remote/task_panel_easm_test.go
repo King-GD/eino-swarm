@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -245,6 +247,87 @@ func TestEASMPhonesReceiveTheContractTheirBundleNames(t *testing.T) {
 		if got := bytes.Contains(body.Panel.State, []byte(`"relations"`)); got != want.relations {
 			t.Fatalf("phone v%s relations = %t", want.version, got)
 		}
+	}
+}
+
+// An old phone renders only the nodes it can reach from the subject. Keep
+// supported descendants visible without claiming the skipped path is direct evidence.
+func TestOldPhonesKeepCluesBehindUnsupportedGraphNodes(t *testing.T) {
+	published, err := easm.PanelVersions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy, current := published[:2], published[2]
+	e, _, source := phonePanelFixture(t)
+	panel, err := e.Store().OpenTaskPanel(t.Context(), current, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := easm.Node{ID: "root", Kind: "root", Label: "Subject"}
+	company := easm.Node{ID: "company", Kind: "company", Label: "Subsidiary"}
+	domain := easm.Node{ID: "domain", Kind: "domain", Label: "example.test",
+		Detail: &easm.Detail{Basis: []easm.Basis{{Source: "website", Via: "public inventory"}}}}
+	nestedDomain := easm.Node{ID: "nested-domain", Kind: "domain", Label: "nested.test"}
+	certificate := easm.Node{ID: "certificate", Kind: "feature", FeatureKind: "cert", Label: "Certificate"}
+	detached := easm.Node{ID: "detached-domain", Kind: "domain", Label: "detached.test"}
+	state := easm.State{
+		SchemaVersion: 1, Title: root.Label,
+		Collection: easm.Collection{Status: "done", Steps: []easm.StepStatus{}},
+		Nodes: []easm.Node{
+			root, company,
+			{ID: "url", Kind: "feature", FeatureKind: "url", Label: "Website"},
+			domain,
+			{ID: "person", Kind: "feature", FeatureKind: "person", Label: "Contact"},
+			{ID: "address", Kind: "feature", FeatureKind: "address", Label: "Address"},
+			nestedDomain, certificate,
+			{ID: "old-url", Kind: "feature", FeatureKind: "url", Label: "Detached website"},
+			{ID: "old-person", Kind: "feature", FeatureKind: "person", Label: "Detached contact"},
+			detached,
+		},
+		// Existing snapshots need not put a parent's edge ahead of its children.
+		Edges: []easm.Edge{
+			{Source: "url", Target: domain.ID, Confirmed: true},
+			{Source: root.ID, Target: "url", Confirmed: true},
+			{Source: "address", Target: nestedDomain.ID, Confirmed: true},
+			{Source: "person", Target: "address", Confirmed: true},
+			{Source: company.ID, Target: "person", Confirmed: true},
+			{Source: root.ID, Target: company.ID, Confirmed: true},
+			{Source: nestedDomain.ID, Target: certificate.ID, Confirmed: true},
+			{Source: "old-url", Target: "old-person"},
+			{Source: "old-person", Target: "old-url"},
+			{Source: "old-url", Target: detached.ID, Confirmed: true},
+		},
+		Heat: []easm.HeatPoint{}, Components: []easm.Component{}, Clouds: []easm.Cloud{},
+	}
+	panel = phonePanelPublish(t, e, panel, source, "legacy-graph-reachability", state)
+	relay := newFollowupRelay(t, e)
+	wantEdges := []easm.Edge{
+		{Source: root.ID, Target: domain.ID},
+		{Source: company.ID, Target: nestedDomain.ID},
+		{Source: root.ID, Target: company.ID, Confirmed: true},
+		{Source: nestedDomain.ID, Target: certificate.ID, Confirmed: true},
+	}
+	for _, definition := range legacy {
+		t.Run("v"+definition.Version, func(t *testing.T) {
+			body := readEASMPhoneBody(t, relay, panel, definition.Version, nil, false)
+			if body.Panel == nil || body.Panel.PluginVersion != definition.Version {
+				t.Fatal("phone did not receive the requested legacy snapshot")
+			}
+			var actual easm.State
+			if err := json.Unmarshal(body.Panel.State, &actual); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(actual.Edges, wantEdges) {
+				t.Fatalf("legacy links lost a reachable clue or changed its evidence: got %+v; want %+v", actual.Edges, wantEdges)
+			}
+			if want := []easm.Node{root, company, domain, nestedDomain, certificate, detached}; !reflect.DeepEqual(actual.Nodes, want) {
+				t.Fatalf("legacy nodes or their saved evidence changed: got %+v; want %+v", actual.Nodes, want)
+			}
+		})
+	}
+	body := readEASMPhoneBody(t, relay, panel, current.Version, nil, false)
+	if body.Panel == nil || !bytes.Equal(body.Panel.State, panel.State) {
+		t.Fatal("legacy reads changed the stored v3 snapshot")
 	}
 }
 

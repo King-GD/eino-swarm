@@ -75,6 +75,11 @@ classifies existing receipts from their update envelopes. Opening mutations
 have an empty operation ID. Empty patches, including legacy source claims, do
 not count as observations.
 
+Task panel definition history travels with the row in full and project backups.
+`definition_revision` marks when the current definition took effect. The
+previous definition and older entries in `definition_history_json` preserve the
+revision boundaries used to replay accepted operations under their pinned schemas.
+
 Phone preview and live-edge reads use `idx_turn_thread_seq` on
 `turns(thread_id, seq)`, `idx_evt_thread_turn_seq` on
 `events(thread_id, turn_id, seq)` and `idx_evt_thread_turn_kind_seq` on

@@ -82,17 +82,21 @@ func projectEASMState(panel taskpanel.Panel, target taskpanel.Definition) (json.
 	return raw, nil
 }
 
-// The v1 and v2 enums cannot represent these clues. Only remove a link
-// when its own feature or one of its referenced nodes is omitted.
+// The v1 and v2 enums cannot represent these clues. Keep the supported part
+// of each rooted path even when its original source is omitted.
 func projectEarlierClues(state map[string]any) {
-	removed := make(map[string]bool)
-	nodes := slices.DeleteFunc(state["nodes"].([]any), func(item any) bool {
+	omitted := make(map[string]bool)
+	var root string
+	saved := state["nodes"].([]any)
+	nodes := slices.DeleteFunc(saved, func(item any) bool {
 		node := item.(map[string]any)
-		if v3Feature(node["featureKind"]) {
-			removed[node["id"].(string)] = true
-			return true
+		id := node["id"].(string)
+		omit := v3Feature(node["featureKind"])
+		omitted[id] = omit
+		if node["kind"] == "root" && !omit {
+			root = id
 		}
-		return false
+		return omit
 	})
 	state["nodes"] = nodes
 	for _, item := range nodes {
@@ -102,14 +106,57 @@ func projectEarlierClues(state map[string]any) {
 			detail["features"] = slices.DeleteFunc(features, func(item any) bool {
 				feature := item.(map[string]any)
 				id, _ := feature["node_id"].(string)
-				return v3Feature(feature["kind"]) || removed[id]
+				return v3Feature(feature["kind"]) || omitted[id]
 			})
 		}
 	}
-	state["edges"] = slices.DeleteFunc(state["edges"].([]any), func(item any) bool {
+	if len(nodes) != len(saved) {
+		state["edges"] = projectEarlierEdges(state["edges"].([]any), omitted, root)
+	}
+}
+
+func projectEarlierEdges(edges []any, omitted map[string]bool, root string) []any {
+	children := make(map[string][]int)
+	for i, item := range edges {
 		edge := item.(map[string]any)
-		return removed[edge["source"].(string)] || removed[edge["target"].(string)]
-	})
+		source := edge["source"].(string)
+		children[source] = append(children[source], i)
+	}
+	// Walk only the original rooted graph. Historical detached edges cannot
+	// establish a new path to the subject during a downgrade.
+	bridges := make(map[int]string)
+	if root != "" {
+		nearest := map[string]string{root: root}
+		for pending := []string{root}; len(pending) > 0; {
+			source := pending[len(pending)-1]
+			pending = pending[:len(pending)-1]
+			for _, i := range children[source] {
+				target := edges[i].(map[string]any)["target"].(string)
+				omit, known := omitted[target]
+				if !known || nearest[target] != "" {
+					continue
+				}
+				nearest[target] = target
+				if omit {
+					nearest[target] = nearest[source]
+				} else if omitted[source] {
+					bridges[i] = nearest[source]
+				}
+				pending = append(pending, target)
+			}
+		}
+	}
+	projected := edges[:0]
+	for i, item := range edges {
+		edge := item.(map[string]any)
+		if source := bridges[i]; source != "" {
+			// A path through an omitted node is not direct confirmation.
+			projected = append(projected, map[string]any{"source": source, "target": edge["target"]})
+		} else if !omitted[edge["source"].(string)] && !omitted[edge["target"].(string)] {
+			projected = append(projected, item)
+		}
+	}
+	return projected
 }
 
 func v3Feature(kind any) bool {

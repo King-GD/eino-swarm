@@ -62,7 +62,7 @@ The Vite task-panel builder bundles scripts/styles/data into one HTML document. 
 
 The agent tools are `open_task_panel`, `read_panel_state`, `publish_panel_update` and `run_panel_source`. Open and write receipts carry identity and version rather than bulk state. Complete reads respect the ordinary tool-result budget; excessive data remains accessible in the panel rather than silently clipped into a malformed tool result.
 
-A publication has `protocol_version:1`, `panel_id`, `operation_id`, `base_revision`, and either `kind:"snapshot", state:{...}` or `kind:"patch", operations:[...]`. State is a JSON object validated against the pinned Schema. The runtime supplies thread/turn/agent/generation/tool-call provenance. A transaction compares revision, validates the resulting state and atomically saves state, operation receipt and delivery record. Accepted identical retries return their original receipt, even after later updates; a changed operation body conflicts. Resource limits apply to new mutations. There is no automatic retry of an external source.
+A publication has `protocol_version:1`, `panel_id`, `operation_id`, `base_revision`, and either `kind:"snapshot", state:{...}` or `kind:"patch", operations:[...]`. State is a JSON object validated against the pinned Schema. The runtime supplies thread/turn/agent/generation/tool-call provenance. A transaction compares revision, validates the resulting state and atomically saves state, operation receipt and delivery record. Accepted identical retries return their original receipt and pinned definition, including after consecutive upgrades. Each accepted update replays under the definition active at its revision. A changed operation body conflicts. Resource limits apply to new mutations. There is no automatic retry of an external source.
 
 A running registered source exclusively owns new writes to its panel using its complete runtime identity. Another publisher receives a conflict until that source finishes or is interrupted; reading a previously accepted identical receipt does not transfer ownership. A claim displaced before the source starts refuses before any external work.
 
@@ -81,7 +81,7 @@ Read endpoints: `GET /api/task-panels/catalog`, `GET /api/threads/:id/panels`, `
 
 Mobile data uses the existing sealed Pairlink connection, never the PC's Gin HTTP origin. It polls a small `task_panels {thread_id}` manifest containing instance identity, plugin version, revision and source status. A changed visible instance uses `task_panel_read {thread_id,panel_id,base_revision?}`. The PC freezes one JSON body: `{panel}` for a full snapshot, or `{change}` for the latest patch when its exact base and instance incarnation match. A missing base or gap produces a snapshot. Newer manifests do not cancel a transfer already in progress.
 
-Paired phones request EASM v3 for the manifest and initial read. A v3 host projects snapshots for v2 and v1 phones using their published definitions. A missing capability selects v1. Changing the projected version requires a full snapshot; continuation and cancellation use the frozen transfer token.
+Paired phones request EASM v3 for the manifest and initial read. A v3 host projects snapshots for v2 and v1 phones using their published definitions. When an unsupported feature lies on the first-source path, its supported descendants stay reachable through their nearest retained ancestor. Replacement edges carry no confirmation and existing direct edges keep their original confirmation. A missing capability selects v1. Changing the projected version requires a full snapshot; continuation and cancellation use the frozen transfer token.
 
 The reply's `panel_transfer` contains `{id,thread_id,panel_id,revision,size,sha256,offset,next_offset,data,more}`. Each `data` is base64 of at most 36KiB, within the 64KiB sealed frame. The complete JSON envelope is limited to 64MiB, including its definition. Continuations use `task_panel_read {thread_id,panel_id,transfer_id,offset}`. All chunks retain the same identity, revision, size and SHA-256. The phone checks ordering and the complete hash/JSON/identity before applying data. It never renders a partial body, changes chat seq, loads HTML from the PC, or invokes a producer.
 
@@ -173,8 +173,9 @@ the owning task can still supply a batch. It displays its own empty state when
 no graph data arrives. As in FOFA AI, the target and related organizations
 share the blue building icon, with a glow around the target, and certificate
 organizations keep their own yellow icon. The target's logo appears in the node
-details when available. Component trending days and KEV/CVE tags have no configured
-source yet and stay empty.
+details when available. Details on saved nodes use the relationships and features
+from the collected portrait. A group card lists its members. Component trending
+days and KEV/CVE tags have no configured source yet and stay empty.
 
 The canvas treats the first edge that reached each node as its parent when it
 collapses a branch. Collapsing is a renderer-only view state and never changes
@@ -187,9 +188,9 @@ details card carries the Collapse/Expand button instead. The badge sits outside
 the node's outer ring and its hit circle only touches the ring, so it never takes
 the node's clicks. Clicking the minus badge dismisses the current hover preview
 and immediately hides the branch. Leaving and hovering again previews its ties.
-Hovering a node highlights its first-reach path to the target
-and its whole subtree and fades every other node and link; the target itself
-lights only its direct children. A node also brings back, on its own, the nodes
+Hovering a node highlights its first-reach path to the target and every visible
+descendant and saved link in its subtree. Other nodes and links fade. The target
+itself lights only its direct children. A node also brings back, on its own, the nodes
 that a folded branch or a merged group hides and that are tied to it: its line
 back to the target, its own clues and its cross-branch relations, at the
 positions they kept. The rest stays folded, and a node brought back this way
@@ -223,22 +224,28 @@ expanded dialog share it; it is not persisted. `KindLegend` draws one icon per
 type with its mode in `data-kind-mode` and its name, node count and state in the
 accessible name and tooltip; a hidden type is dimmed and a merged one carries a
 small Layers mark. Selecting an icon opens a two-item menu: **Hide** /
-**Show** (`toggleKindHidden`) and **Merge** / **Unmerge** (`toggleKindMerged`, disabled while hidden). On a paired phone, tap the icon to open the menu inside the active sheet. Showing a type that was merged
-when hidden merges it again. The Layers button beside Fit view (`easm-merge-all`,
+**Show** (`toggleKindHidden`) and **Merge** / **Unmerge** (`toggleKindMerged`,
+disabled while hidden). On a paired phone, tap the icon to open the menu inside
+the active sheet. Android Back closes the open menu and returns focus to its
+type icon. The next Back closes the sheet. Showing a type that was merged when
+hidden merges it again. The Layers button beside Fit view (`easm-merge-all`,
 `aria-pressed` while every shown type is merged) toggles `mergeAllKinds` /
 `unmergeAllKinds`; both keep hidden types hidden, and a type hidden before
 **Merge all types** comes back merged.
 
 `applyKindModes` builds the drawn graph. A hidden type is left out. A merged type
-hangs under one `group:<kind>` node tied to the target, and its members keep only
-that group edge; a type with one node is a group of one. A shown node whose first
+hangs under one synthetic group tied to the target, and its members keep only
+that group edge. A type with one node is a group of one. Synthetic groups use
+IDs that avoid every saved node ID, including those of hidden or detached clues.
+Saved nodes with a `group:` prefix behave like any other saved node. A shown node whose first
 parent was hidden or merged hangs from its nearest shown ancestor (the target at
 worst), keeping that edge's `confirmed` flag, so taking a type away never takes
 the clues found through it and folding a group leaves them drawn. With every type
 shown it returns the original result unchanged. Groups start collapsed and show
 their member count as the usual `+N`; expanding, folding, search and hover then
-work as for any branch. A type that stops being merged forgets that its group was
-open; collapse state elsewhere is kept.
+work as for any branch. An open group stays open across batches for the same subject.
+When a type stops being merged, its group closes and other branches keep their
+collapse state.
 
 While a type is hidden, or only some shown types are merged, the graph toolbar
 shows a **Reset** button (`easm-kind-status`) after Merge all, in the same square

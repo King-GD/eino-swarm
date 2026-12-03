@@ -60,8 +60,10 @@ export function PhoneTaskPanelSheet({ view }: { view: PanelView }) {
     if (!view.open || !dialog || !backButton) return
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
     backButton.focus({ preventScroll: true })
-    // A panel dialog open inside the sheet owns the first Back press.
     const back = installAndroidBack(() => {
+      const menu = dialog.querySelector('[role="menu"][data-state="open"]')
+      // Let the menu handle Escape and restore focus without reaching the sheet's Escape listener.
+      if (menu && !menu.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }))) return true
       const inner = dialog.querySelector<HTMLButtonElement>('[role="dialog"] [data-dialog-close]')
       if (inner) inner.click()
       else close.current()

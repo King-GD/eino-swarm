@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { basisText, indexResult } from "../../../lib/easm/model"
+import { applyKindModes, basisText, indexResult } from "../../../lib/easm/model"
 import { easmText, EasmTextContext } from "../../../lib/easm/messages"
 
 const zhText = easmText("zh")
@@ -30,6 +30,32 @@ function Card({ graph, start }: { graph: EasmResult; start: string }) {
 }
 
 describe("EASM node details", () => {
+  it("keeps saved clues in the card when their type is hidden and groups still list their members", () => {
+    const graph = result([company, domain], [
+      { source: "root", target: company.id, confirmed: false },
+      { source: company.id, target: domain.id, confirmed: true },
+    ])
+    const sourceIndex = indexResult(graph)
+    const view = applyKindModes(graph, { fallback: "show", byKind: new Map([["company", "group"], ["domain", "hide"]]) }, () => "Company group")
+    const index = indexResult(view)
+    const synthetic = view.nodes.find((node) => !sourceIndex.byId.has(node.id))!
+    const onSelect = vi.fn()
+    const card = (node: EasmNode) => (
+      <EasmTextContext value={zhText}>
+        <NodeCard node={node} index={index} sourceIndex={sourceIndex} onSelect={onSelect} onClose={vi.fn()} />
+      </EasmTextContext>
+    )
+    const { rerender } = render(card(company))
+    expect(screen.getByText(zhText.confirmedLink(company.label, zhText.kinds.domain, domain.label))).toBeVisible()
+    expect(screen.getByText(domain.label, { exact: true })).toBeVisible()
+    expect(screen.queryByRole("button", { name: domain.label })).toBeNull()
+
+    rerender(card(synthetic))
+    expect(screen.queryByRole("heading", { name: zhText.judgment })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: company.label }))
+    expect(onSelect).toHaveBeenCalledWith(company.id)
+  })
+
   it("shows the saved company logo once in the root header and keeps its introduction", () => {
     const root: EasmNode = {
       id: "root", kind: "root", label: "Fixture company",

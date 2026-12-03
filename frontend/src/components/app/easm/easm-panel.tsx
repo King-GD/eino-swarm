@@ -1,12 +1,12 @@
 import { Maximize2 } from "lucide-react"
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { cn } from "../../../lib/cn"
 import type { EasmSectionStatus } from "../../../lib/easm/data"
 import { Button } from "../../ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../ui/dialog"
-import { applyKindModes, groupId, indexResult, kindCounts, kindLabel, kindMode, resultKinds, SHOW_ALL_KINDS, type KindModes } from "../../../lib/easm/model"
+import { applyKindModes, groupKind, indexResult, kindCounts, kindLabel, kindMode, resultKinds, SHOW_ALL_KINDS, type KindModes } from "../../../lib/easm/model"
 import { useEasmText } from "../../../lib/easm/messages"
-import type { EasmResult } from "../../../lib/easm/types"
+import type { DisplayKind, EasmResult } from "../../../lib/easm/types"
 import { AssetGraph } from "./asset-graph"
 import { CloudTable } from "./cloud-table"
 import { HeatTrend } from "./heat-trend"
@@ -14,8 +14,9 @@ import { SupplyTable } from "./supply-table"
 
 /** The EASM graph and collection results, stacked in the side panel and side
  *  by side in the enlarged dialog. */
-export function EasmPanel({ result, graphLoading, heatStatus, componentsStatus, cloudsStatus, visible = true, sheet, headerActions }: {
+export function EasmPanel({ result, savedNodeIds, graphLoading, heatStatus, componentsStatus, cloudsStatus, visible = true, sheet, headerActions }: {
   result: EasmResult
+  savedNodeIds: ReadonlySet<string>
   graphLoading?: boolean
   heatStatus?: EasmSectionStatus
   componentsStatus?: EasmSectionStatus
@@ -33,37 +34,58 @@ export function EasmPanel({ result, graphLoading, heatStatus, componentsStatus, 
   const [modes, setModes] = useState<KindModes>(SHOW_ALL_KINDS)
   const kinds = useMemo(() => resultKinds(result.nodes), [result.nodes])
   const counts = useMemo(() => kindCounts(result.nodes), [result.nodes])
-  const shown = useMemo(() => applyKindModes(result, modes, (kind) => kindLabel(kind, text)), [modes, result, text])
+  const shown = useMemo(() => applyKindModes(result, modes, (kind) => kindLabel(kind, text), savedNodeIds), [modes, result, savedNodeIds, text])
   const index = useMemo(() => indexResult(shown), [shown])
   // Hover reads real ties from the graph before merging.
   const sourceIndex = useMemo(() => indexResult(result), [result])
   const source = useMemo(() => ({ result, index: sourceIndex }), [result, sourceIndex])
-  const groups = useMemo(() => new Set(shown.nodes.filter((node) => node.id.startsWith("group:")).map((node) => node.id)), [shown])
+  const root = sourceIndex.rootId ? sourceIndex.byId.get(sourceIndex.rootId) : undefined
+  const subject = root?.label || result.title
+  const registryId = root?.detail?.registry_id ?? ""
+  const previousSubject = useRef({ subject, registryId })
+  const groups = useMemo(() => {
+    const byId = new Map<string, DisplayKind>()
+    for (const node of shown.nodes) {
+      const kind = groupKind(node)
+      if (kind) byId.set(node.id, kind)
+    }
+    return byId
+  }, [shown])
   const [open, setOpen] = useState(false)
   // One collapse state for the side panel and the dialog: enlarging the graph
   // must not unfold what the user folded. A new subject is a new tree.
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set())
   // Groups start folded, so a kind that arrives later is folded too; only the
   // groups the user opened are remembered.
-  const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(() => new Set())
-  useEffect(() => { setCollapsed(new Set()); setOpenGroups(new Set()) }, [index.rootId])
+  const [openGroups, setOpenGroups] = useState<ReadonlySet<DisplayKind>>(() => new Set())
+  useEffect(() => {
+    // Every portrait uses the same root ID. A later batch can identify the
+    // same subject by registry or add a registry ID to its existing name.
+    const previous = previousSubject.current
+    const changed = registryId && previous.registryId
+      ? registryId !== previous.registryId
+      : subject !== previous.subject
+    previousSubject.current = { subject, registryId: registryId || (changed ? "" : previous.registryId) }
+    if (!changed) return
+    setCollapsed(new Set())
+    setOpenGroups(new Set())
+  }, [subject, registryId])
   const activeCollapsed = useMemo(() => {
     const all = new Set(collapsed)
-    for (const id of groups) if (!openGroups.has(id)) all.add(id)
+    for (const [id, kind] of groups) if (!openGroups.has(kind)) all.add(id)
     for (const id of all) if ((index.descendants.get(id) ?? 0) === 0) all.delete(id)
     return all
   }, [collapsed, groups, openGroups, index.descendants])
   const changeCollapsed = useCallback((next: Set<string>) => {
-    setOpenGroups(new Set([...groups].filter((id) => !next.has(id))))
+    setOpenGroups(new Set([...groups].filter(([id]) => !next.has(id)).map(([, kind]) => kind)))
     setCollapsed(new Set([...next].filter((id) => !groups.has(id))))
   }, [groups])
   // A type that stops being merged forgets that its group was open, so merging
   // it again starts folded. Branches the user collapsed elsewhere stay as they are.
   const changeModes = useCallback((next: KindModes) => {
     setModes(next)
-    setOpenGroups((open) => new Set([...open].filter((id) => kinds.some((kind) => groupId(kind) === id && kindMode(next, kind) === "group"))))
-  }, [kinds])
-  const subject = (index.rootId && index.byId.get(index.rootId)?.label) || result.title
+    setOpenGroups((open) => new Set([...open].filter((kind) => kindMode(next, kind) === "group")))
+  }, [])
   const expand = sheet === undefined ? () => setOpen(true) : undefined
   const heatLoading = heatStatus === "loading"
   const componentsLoading = componentsStatus === "loading"

@@ -117,14 +117,19 @@ func replayTaskPanel(tx *gorm.DB, row TaskPanelRow, through int64) (taskpanel.Pa
 	if err := tx.Where("panel_id = ? AND revision <= ?", row.ID, through).Order("revision").Find(&mutations).Error; err != nil {
 		return taskpanel.Panel{}, err
 	}
-	// A retry of a pre-upgrade operation returns the original pinned contract.
-	if through < row.DefinitionRevision {
-		row.DefinitionJSON = row.PreviousDefinitionJSON
+	history, err := row.definitionHistory()
+	if err != nil {
+		return taskpanel.Panel{}, err
 	}
 	panel, err := panelValue(row)
 	if err != nil {
 		return panel, err
 	}
+	current := panel.Definition
+	// A retry returns the original contract, and earlier operations can belong
+	// to different contracts within the same replay.
+	panel.Definition = taskPanelDefinitionAt(current, history, through)
+	panel.PluginVersion = panel.Definition.Version
 	state := []byte(`{}`)
 	for _, m := range mutations {
 		var u taskpanel.Update
@@ -134,7 +139,8 @@ func replayTaskPanel(tx *gorm.DB, row TaskPanelRow, through int64) (taskpanel.Pa
 		if m.OperationID == "" {
 			state = bytes.Clone(u.State)
 		} else {
-			state, err = taskpanel.Apply(panel.Definition, state, u)
+			definition := taskPanelDefinitionAt(current, history, m.Revision)
+			state, err = taskpanel.Apply(definition, state, u)
 			if err != nil {
 				return panel, err
 			}
@@ -188,6 +194,9 @@ func rewindTaskPanels(tx *gorm.DB, threadID string, fromSeq int64, turnIDs []str
 		} else {
 			replay, err := replayTaskPanel(tx, row, row.Revision)
 			if err != nil {
+				return err
+			}
+			if err := taskpanel.ValidateState(replay.Definition, replay.State); err != nil {
 				return err
 			}
 			row.State = replay.State
