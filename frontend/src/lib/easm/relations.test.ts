@@ -1,6 +1,6 @@
 import { expect, it } from "vitest"
-import { hoverRelations, indexResult } from "./model"
-import type { EasmResult } from "./types"
+import { hoverRelations, indexResult, relatedTo } from "./model"
+import type { EasmRelation, EasmResult } from "./types"
 
 // A target with two branches; the relation links a leaf of one to a node of
 // the other. Structure only: the words in labels carry no meaning.
@@ -42,10 +42,44 @@ it("keeps pending relations dashed and merges duplicate pairs toward confirmed",
   expect(hoverRelations(twice, "a1", all)).toEqual([{ source: "a1", target: "b1", confirmed: true }])
 })
 
+it("draws one arrow using the first confirmed direction from either hovered end", () => {
+  const forward: EasmRelation = { source: "a1", target: "b1", type: "published_on", confirmed: false }
+  const reverse: EasmRelation = { source: "b1", target: "a1", type: "cert_covers", confirmed: true }
+  const confirmedForward = { ...forward, confirmed: true }
+  const cases = [
+    { relations: [forward, reverse], winner: reverse },
+    { relations: [reverse, forward], winner: reverse },
+    { relations: [reverse, confirmedForward], winner: reverse },
+    { relations: [confirmedForward, reverse], winner: confirmedForward },
+  ]
+  for (const { relations, winner } of cases) {
+    const saved = portrait(relations)
+    const index = indexResult(saved)
+    const expected = { source: winner.source, target: winner.target, confirmed: true }
+    for (const id of [forward.source, forward.target]) {
+      expect(relatedTo(index, saved.edges, id, all)?.links.filter((link) => link.relation)).toEqual([{ ...expected, relation: true }])
+      expect(hoverRelations(index, id, all)).toEqual([expected])
+    }
+  }
+})
+
+it("keeps a cross-branch relation distinct from a tree edge with similar IDs", () => {
+  const relation: EasmRelation = { source: "a\nb", target: "c", type: "same_entity", confirmed: true }
+  const saved = portrait([relation])
+  saved.nodes.push(...[relation.source, relation.target, "b\nc"].map((id) => ({ id, kind: "company" as const, label: id })))
+  saved.edges.push({ source: "r", target: relation.source }, { source: "r", target: relation.target }, { source: "a", target: "b\nc" })
+  const index = indexResult(saved)
+  const drawn = new Set(saved.nodes.map(({ id }) => id))
+  const expected = { source: relation.source, target: relation.target, confirmed: true }
+  expect(hoverRelations(index, relation.source, drawn)).toEqual([expected])
+  expect(relatedTo(index, saved.edges, relation.source, drawn)?.links.filter((link) => link.relation)).toEqual([{ ...expected, relation: true }])
+})
+
 it("never draws a relation for the target, a tree edge, a missing node or a hidden end", () => {
   const index = indexResult(portrait([
     { source: "r", target: "b1", type: "same_entity", confirmed: true },
     { source: "a", target: "a1", type: "icp_covers", confirmed: true },
+    { source: "a1", target: "a", type: "same_entity", confirmed: true },
     { source: "b1", target: "a", type: "cert_covers", confirmed: true },
     { source: "a1", target: "gone", type: "icp_covers", confirmed: true },
   ]))

@@ -1,5 +1,6 @@
 import { easmText } from "./messages"
 import { describe, expect, it } from "vitest"
+import { isEasmResult } from "./data"
 import {
   applyKindModes, basisText, branchIds, collapsedHidden, descendantCounts, displayKind, foldByKind, graphLabel, groupId, highlightIds, hotDays, hoverIds, indexResult, isSafeLink,
   allKindsMerged, kindCounts, kindLabel, kindMode, mergeAllKinds, resultKinds, SHOW_ALL_KINDS, toggleKindHidden, toggleKindMerged,
@@ -228,6 +229,39 @@ describe("EASM collapse tree", () => {
     const tree = primaryTree([{ source: "a", target: "b" }, { source: "b", target: "a" }])
     expect(collapsedHidden(tree, new Set(["a"]))).toEqual(new Set(["b"]))
     expect(descendantCounts(tree).get("a")).toBe(1)
+  })
+
+  it("counts a deep saved graph with work proportional to its first-source edges", () => {
+    const size = 6_400
+    const nodes = [node("r", "root"), ...Array.from({ length: size }, (_, index) => node(`c${index}`, "company"))]
+    const edges = nodes.slice(1).map((target, index) => ({ source: nodes[index].id, target: target.id }))
+    const saved = { ...branch, nodes, edges }
+    expect(isEasmResult(saved)).toBe(true)
+
+    const tree = primaryTree(edges)
+    let reads = 0
+    const countReads = <T>(map: Map<string, T>) => {
+      const get = map.get.bind(map)
+      map.get = (id) => { reads++; return get(id) }
+    }
+    countReads(tree.parent)
+    countReads(tree.children)
+    const counts = descendantCounts(tree)
+    expect(reads).toBeLessThanOrEqual(2 * edges.length)
+    expect(counts.get("r")).toBe(size)
+    expect(counts.get("c1000")).toBe(size - 1001)
+    expect(counts.get(`c${size - 2}`)).toBe(1)
+    expect(counts.has(`c${size - 1}`)).toBe(false)
+    expect(indexResult(saved).descendants).toEqual(counts)
+  })
+
+  it("counts the branches of a detached cycle once from each member", () => {
+    const tree = primaryTree([
+      { source: "root", target: "leaf" }, { source: "a", target: "b" }, { source: "b", target: "a" },
+      { source: "a", target: "c" }, { source: "c", target: "d" }, { source: "b", target: "e" },
+      { source: "x", target: "y" }, { source: "y", target: "x" },
+    ])
+    expect(descendantCounts(tree)).toEqual(new Map([["root", 1], ["a", 4], ["b", 4], ["c", 1], ["x", 1], ["y", 1]]))
   })
 })
 

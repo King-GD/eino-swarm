@@ -2,8 +2,54 @@ package easm
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
+
+// Historical dangling observations must not prevent unrelated updates. A
+// successful publication must never introduce new missing relation endpoints.
+func TestGraphUpdateChecksRelationEndpointsWithoutBlockingLegacyObservations(t *testing.T) {
+	legacy := Relation{Source: "saved", Target: "missing", Type: "org_is",
+		Basis: []Basis{{Source: "registry", Via: "first observation"}}}
+	valid := Relation{Source: "saved", Target: "detached", Type: "org_is", Confirmed: true}
+	edited := legacy
+	edited.Basis = []Basis{{Source: "registry", Via: "changed observation"}}
+	makeState := func(relations ...Relation) State {
+		return State{Title: "Subject", Nodes: []Node{
+			{ID: RootID, Kind: "root", Label: "Subject"},
+			{ID: "saved", Kind: "company", Label: "Saved company"},
+			{ID: "detached", Kind: "company", Label: "Historical detached company"},
+		}, Relations: relations}
+	}
+	switched := makeState(legacy)
+	switched.Nodes[0].Label = "Other subject"
+	lostEndpoint := makeState(legacy)
+	lostEndpoint.Nodes = lostEndpoint.Nodes[:1]
+	repaired := makeState(legacy)
+	repaired.Nodes = append(repaired.Nodes, Node{ID: "missing", Kind: "company", Label: "Located company"})
+	for _, test := range []struct {
+		name          string
+		before, after State
+		wantError     bool
+	}{
+		{"carry an unchanged legacy record", makeState(legacy), makeState(legacy), false},
+		{"append a second copy of a legacy record", makeState(legacy), makeState(legacy, legacy), true},
+		{"alter a legacy record", makeState(legacy), makeState(edited), true},
+		{"switch subjects with a dangling relation", makeState(legacy), switched, true},
+		{"keep a legacy record after losing another endpoint", makeState(legacy), lostEndpoint, true},
+		{"add an endpoint missing from a legacy record", makeState(legacy), repaired, false},
+		{"relate existing detached nodes", makeState(), makeState(valid), false},
+		{"publish a relation without any nodes", State{}, State{Relations: []Relation{legacy}}, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			err := ValidateGraphUpdate(stateJSON(t, test.before), stateJSON(t, test.after))
+			if test.wantError && (err == nil || !strings.Contains(err.Error(), "missing endpoint")) ||
+				!test.wantError && err != nil {
+				t.Fatalf("ValidateGraphUpdate error = %v, want missing endpoint error = %t", err, test.wantError)
+			}
+		})
+	}
+}
 
 // An older detached cycle stays available as raw evidence, but its nodes
 // cannot become parents of new findings or place a certificate in the graph.

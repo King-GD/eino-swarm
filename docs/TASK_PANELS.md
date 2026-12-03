@@ -101,7 +101,7 @@ Stop preserves an HTTP observation already returned to the source reducer, but d
 
 `easm-asset-portrait` is a native panel with a registered source. The agent confirms the subject (asking the user when it is ambiguous), opens the panel, does the discovery lookups with its own MCP tools and pushes what it found. The producer never discovers anything itself.
 
-EASM v2 introduced hosting provider data. The current v3 definition adds node contact mailboxes (`detail.emails[]`), additional feature kinds and cross-branch links (`relations[] = {source, target, type, confirmed, basis?}`). Each link connects existing nodes, with a type from the 18 published relation types. The renderer shows supplied links on hover. Collection preserves previously supplied links.
+EASM v2 introduced hosting provider data. The current v3 definition adds node contact mailboxes (`detail.emails[]`), additional feature kinds and cross-branch links (`relations[] = {source, target, type, confirmed, basis?}`). A new or edited link requires both endpoints in the resulting published node list, including nodes published in the same update. A saved detached node is a valid endpoint. A dangling link already saved for the same subject can stay only as recorded. A publication cannot leave a previously present endpoint missing from a retained link. The renderer shows supplied links on hover. Collection preserves previously supplied links.
 
 Startup and backup import upgrade matching published v1 and v2 instances transactionally. IDs, observations and historical receipts are retained. Older phones receive a projection that omits v3-only nodes, references, mailboxes and cross-branch links. V1 also omits the cloud table and its collection step. The stored graph keeps the complete observation.
 
@@ -120,7 +120,7 @@ Startup and backup import upgrade matching published v1 and v2 instances transac
 
 Batches are cumulative for the confirmed subject. Use its full name for every batch. A unique confirmed company row for that subject can bind its registry ID to the root. The same registry identity can continue a portrait, while a conflicting registry ID or different unverified subject starts a new portrait. A company row that matches the subject's identity enriches the root. Name-only ownership requires a unique eligible candidate. Unresolved or ambiguous parent names are counted in `unresolved_parents` and kept as unconfirmed clues. Domains are bounded by `max_domains` across the whole portrait; entries over it are counted in `refused_domains`.
 
-Each clue retains its first source edge. A later observation can enrich the clue and upgrade confirmation for a relationship reachable from the subject. Both the registered source and direct updates check new relationships for reachability from the single subject root. Older graph records and detached clues stay in stored state, and their detached sources are skipped on follow-up batches. Desktop and phone render only the portion reachable from the subject. Domains use one IDNA normalization. Node evidence is structured as `detail.basis[] = {source, via?, date?}`; the renderer words it in the user's language and shows unrecognized tool names as stored. A published mailbox is node detail (`detail.emails[] = {address, label?}`), shown in the owning node's details; it does not become a node of its own.
+Each clue retains its first source edge. A later observation can enrich the clue and upgrade confirmation for a relationship reachable from the subject. Both the registered source and direct updates check new first-source edges for reachability from the single subject root. Older graph records and detached clues stay in stored state, and their detached sources are skipped on follow-up batches. Desktop and phone render only the portion reachable from the subject. Domains use one IDNA normalization. Node evidence is structured as `detail.basis[] = {source, via?, date?}`; the renderer words it in the user's language and shows unrecognized tool names as stored. A published mailbox is node detail (`detail.emails[] = {address, label?}`), shown in the owning node's details; it does not become a node of its own.
 
 Updates to the same subject must preserve saved first-source edges, their
 target clues and any recorded confirmation. Ordinary snapshot and patch
@@ -202,14 +202,17 @@ end-to-end checks.
 Relations stay off the canvas and out of the layout. Hovering either end of a
 relation lights the far end and draws one line between them, with an arrow from
 `source` to `target`: solid when `confirmed`, dashed otherwise. Several types
-between one pair draw as one line, solid if any is confirmed. Nothing is drawn
+between one pair draw as one line. It uses the direction of the first
+confirmed record, or the first recorded direction when every record is pending.
+Nothing is drawn
 for the target, for a pair that is already a tree edge, or while the far end is
 type-hidden. A folded far end is brought back by the hover that ties to it, and
 the line is drawn then. Only the far end lights, not its own branch. The
 stage exposes `data-relation-lines` for end-to-end checks.
 Collapsed nodes keep their layout positions, the side panel and expanded dialog
-share the state, a new subject clears it, and a search hit inside a collapsed
-branch expands its ancestors. The stage exposes `data-collapsed-nodes` and
+share the state, and a new subject clears it. Type filtering preserves folds
+while their descendants are hidden. Searching or following a detail link to a
+folded node expands its ancestors before selecting and locating it. The stage exposes `data-collapsed-nodes` and
 `data-visible-nodes` for end-to-end checks.
 
 Feature nodes may be `org`, `cert`, `mx`, `asn`, `icp`, `icon_hash`, `ipc`,
@@ -257,8 +260,9 @@ reserved while it is not offered, so the legend does not rewrap. No other label
 is drawn over the graph, and the summary line keeps only the clue and asset
 counts. Read-only graphs have no Reset. A search that only matches a hidden type shows
 `easm-hidden-hit` under the search box with **Show**, which shows the
-type, opens any collapsed ancestors and selects the hit. Like collapsing, view
-modes never change saved clues.
+type, opens any collapsed ancestors and selects the hit. Show keeps the
+type visible if it was restored through the legend before the action. Like
+collapsing, view modes never change saved clues.
 
 ## Validation
 

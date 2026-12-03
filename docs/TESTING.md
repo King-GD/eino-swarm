@@ -10422,6 +10422,13 @@ when newer features are omitted. They also check unchanged direct evidence and
 unconfirmed replacement edges. The phone tests verify a fresh snapshot read
 after a manifest version change.
 
+The real model publication tests check dangling cross-branch endpoints before
+the store advances the revision, including an endpoint supplied in the same
+update. Graph model tests check hover evidence and direction for reverse
+records in both arrival orders, and bound index work on a deep chain. Browser
+tests cover an already restored search hit, edits to an unrelated fold while
+another branch is filtered, and following a detail link into a folded branch.
+
 `models/panels/PanelMCPAdmission.tla` and `EASMCollection.tla` add the EASM
 admission and collection refinements to `make model-check`. Both use normal,
 named-fault and `Never*` reachability cases; the collection's two bounded input

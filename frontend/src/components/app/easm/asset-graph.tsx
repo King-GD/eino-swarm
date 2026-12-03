@@ -25,6 +25,7 @@ export interface GraphElement extends HTMLDivElement {
 }
 
 type Focus = { id: string; mode: "path" | "node" } | null
+type LocateTarget = { id: string; openCard: boolean }
 
 const MIN_ZOOM = 0.01
 const MAX_ZOOM = 1.5
@@ -117,6 +118,8 @@ export function AssetGraph({ result, index, source, loading = false, expanded = 
   const textRef = useRef(text)
   textRef.current = text
   const [hiddenHit, setHiddenHit] = useState<{ id: string; kind: DisplayKind } | null>(null)
+  const hiddenMatch = hiddenHit && kindMode(modes, hiddenHit.kind) === "hide" &&
+    allNodes?.some((node) => node.id === hiddenHit.id && displayKind(node) === hiddenHit.kind) ? hiddenHit : null
   const [selected, setSelected] = useState<string | null>(index.rootId ?? result.nodes[0]?.id ?? null)
   const [focus, setFocus] = useState<Focus>(null)
   const [cardId, setCardId] = useState<string | null>(null)
@@ -325,10 +328,8 @@ export function AssetGraph({ result, index, source, loading = false, expanded = 
   }, [])
 
   const select = useCallback((id: string, open: boolean, locate: boolean, mode: "path" | "node" = "path") => {
-    if (!index.byId.has(id)) return
-    if (open) setCardId(id)
     if (!visible.has(id)) return
-    if (!open) setCardId(null)
+    setCardId(open ? id : null)
     setSelected(id)
     setFocus({ id, mode })
     const graph = graphRef.current
@@ -338,7 +339,7 @@ export function AssetGraph({ result, index, source, loading = false, expanded = 
       userMoved.current = true
       graph.centerAt(node.x, node.y, 1000).zoom(MAX_ZOOM, 1000)
     }
-  }, [index.byId, visible])
+  }, [visible])
   const selectRef = useRef(select)
   selectRef.current = select
 
@@ -361,9 +362,21 @@ export function AssetGraph({ result, index, source, loading = false, expanded = 
   const toggleCollapseRef = useRef(toggleCollapse)
   toggleCollapseRef.current = toggleCollapse
 
-  // A search hit inside a collapsed branch opens its path first; the selection
-  // waits here until the next render draws that node.
-  const pendingSelect = useRef<string | null>(null)
+  // Search and card links open a folded path before locating the target.
+  const pendingLocate = useRef<LocateTarget | null>(null)
+  const locate = useCallback((target: LocateTarget) => {
+    pendingLocate.current = null
+    if (!index.byId.has(target.id)) return
+    const blocked = ancestorsOf(index.tree, target.id).filter((id) => collapsedRef.current.has(id))
+    if (blocked.length && onCollapseRef.current) {
+      const next = new Set(collapsedRef.current)
+      for (const id of blocked) next.delete(id)
+      pendingLocate.current = target
+      onCollapseRef.current(next)
+      return
+    }
+    select(target.id, target.openCard, true, target.openCard ? "path" : "node")
+  }, [index.byId, index.tree, select])
 
   // One graph instance per mount; view changes swap its data.
   useEffect(() => {
@@ -651,7 +664,12 @@ export function AssetGraph({ result, index, source, loading = false, expanded = 
 
   useEffect(() => { if (cardId) requestAnimationFrame(repositionCard) }, [cardId, repositionCard])
 
+  useEffect(() => {
+    if (hiddenHit && !hiddenMatch) setHiddenHit(null)
+  }, [hiddenHit, hiddenMatch])
+
   const search = () => {
+    pendingLocate.current = null
     setHiddenHit(null)
     // Search reads every node, not just the drawn ones: a hit inside a
     // collapsed branch must still be reachable from the search box.
@@ -663,40 +681,20 @@ export function AssetGraph({ result, index, source, loading = false, expanded = 
       if (hidden && kindMode(modes, displayKind(hidden)) === "hide") setHiddenHit({ id: hidden.id, kind: displayKind(hidden) })
       return
     }
-    const blocked = ancestorsOf(index.tree, first.id).filter((id) => collapsedRef.current.has(id))
-    if (blocked.length) {
-      const next = new Set(collapsedRef.current)
-      for (const id of blocked) next.delete(id)
-      pendingSelect.current = first.id
-      onCollapseRef.current?.(next)
-      return
-    }
-    select(first.id, false, true, "node")
+    locate({ id: first.id, openCard: false })
   }
 
-  // A hit whose type was just shown can land under a branch the user
-  // collapsed; open that path too before selecting it.
+  // Newly shown types and reopened branches reach the canvas on the next render.
   useEffect(() => {
-    const id = pendingSelect.current
-    if (!id || !index.byId.has(id)) return
-    if (!visible.has(id)) {
-      const blocked = ancestorsOf(index.tree, id).filter((up) => collapsedRef.current.has(up))
-      if (!blocked.length) return
-      const next = new Set(collapsedRef.current)
-      for (const up of blocked) next.delete(up)
-      onCollapseRef.current?.(next)
-      return
-    }
-    pendingSelect.current = null
-    select(id, false, true, "node")
-  }, [visible, select, index.byId, index.tree])
+    if (pendingLocate.current) locate(pendingLocate.current)
+  }, [locate])
 
   const showHiddenHit = () => {
-    if (!hiddenHit) return
-    pendingSelect.current = hiddenHit.id
+    if (!hiddenMatch || !onModesChange) return
+    pendingLocate.current = { id: hiddenMatch.id, openCard: false }
     // A type merged before it was hidden comes back merged; the pending
     // selection then opens the hit's group like any collapsed branch.
-    onModesChange?.(toggleKindHidden(modes, hiddenHit.kind))
+    onModesChange(toggleKindHidden(modes, hiddenMatch.kind))
     setHiddenHit(null)
   }
 
@@ -716,9 +714,9 @@ export function AssetGraph({ result, index, source, loading = false, expanded = 
         <Input type="search" aria-label={text.search} placeholder={text.searchPlaceholder} value={query} className="h-8 pl-8 text-xs"
           onChange={(e) => { setQuery(e.target.value); setHiddenHit(null) }} onKeyDown={(e) => { if (e.key === "Enter") search() }} />
       </div>
-      {hiddenHit ? (
+      {hiddenMatch ? (
         <p role="status" data-testid="easm-hidden-hit" className="m-0 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          {text.hiddenMatch(kindLabel(hiddenHit.kind, text))}
+          {text.hiddenMatch(kindLabel(hiddenMatch.kind, text))}
           <Button size="sm" variant="outline" className="h-6 px-2 text-xs" onClick={showHiddenHit}>{text.showKind}</Button>
         </p>
       ) : null}
@@ -773,7 +771,7 @@ export function AssetGraph({ result, index, source, loading = false, expanded = 
               count: index.descendants.get(cardNode.id) ?? 0,
               onToggle: () => toggleCollapse(cardNode.id),
             } : undefined}
-            onSelect={(id) => select(id, true, true)} onClose={() => { setCardId(null); setFocus(null) }} />
+            onSelect={(id) => locate({ id, openCard: true })} onClose={() => { setCardId(null); setFocus(null) }} />
         ) : null}
       </section>
     </div>

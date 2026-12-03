@@ -77,8 +77,8 @@ func TestEASMDirectPublishRefusesNewCycleAtomically(t *testing.T) {
 
 // Read the panel back through the model's tools after one attempted publication.
 // A rejected edit must leave saved relationships, mutations and delivery intact.
-func TestEASMDirectPublishPreservesSavedFirstSources(t *testing.T) {
-	const original = `{"schema_version":1,"title":"Subject","collection":{"status":"idle","steps":[]},"nodes":[{"id":"root","kind":"root","label":"Subject"},{"id":"domain:observed.test","kind":"domain","label":"observed.test"},{"id":"domain:unlinked.test","kind":"domain","label":"unlinked.test"}],"edges":[{"source":"root","target":"domain:observed.test","confirmed":false}],"heat":[],"components":[]}`
+func TestEASMDirectPublishPreservesFirstSourcesAndRelationEndpoints(t *testing.T) {
+	const original = `{"schema_version":1,"title":"Subject","collection":{"status":"idle","steps":[]},"nodes":[{"id":"root","kind":"root","label":"Subject"},{"id":"domain:observed.test","kind":"domain","label":"observed.test"},{"id":"domain:unlinked.test","kind":"domain","label":"unlinked.test"}],"edges":[{"source":"root","target":"domain:observed.test","confirmed":false}],"relations":[{"source":"domain:observed.test","target":"domain:unlinked.test","type":"org_is","confirmed":true}],"heat":[],"components":[]}`
 	for _, tc := range []struct {
 		name             string
 		update           taskpanel.Update
@@ -108,6 +108,20 @@ func TestEASMDirectPublishPreservesSavedFirstSources(t *testing.T) {
 			{"op":"add","path":"/nodes/1/detail","value":{"description":"Registry observation"}},
 			{"op":"add","path":"/edges/-","value":{"source":"root","target":"domain:unlinked.test","confirmed":true}}
 		]`)}, "", true},
+		{"publish_relation_with_missing_source", taskpanel.Update{Kind: "patch", Operations: json.RawMessage(`[
+			{"op":"add","path":"/relations/-","value":{"source":"domain:absent.test","target":"domain:observed.test","type":"org_is","confirmed":true}}
+		]`)}, "missing endpoint", false},
+		{"replace_relation_with_missing_target", taskpanel.Update{Kind: "patch", Operations: json.RawMessage(`[
+			{"op":"replace","path":"/relations/0/target","value":"domain:absent.test"}
+		]`)}, "missing endpoint", false},
+		{"remove_retained_relation_endpoint", taskpanel.Update{Kind: "patch", Operations: json.RawMessage(`[
+			{"op":"remove","path":"/nodes/2"}
+		]`)}, "missing endpoint", false},
+		{"publish_relation_and_new_endpoint_in_the_same_batch", taskpanel.Update{Kind: "patch", Operations: json.RawMessage(`[
+			{"op":"add","path":"/relations/-","value":{"source":"domain:observed.test","target":"domain:new.test","type":"org_is","confirmed":true}},
+			{"op":"add","path":"/nodes/-","value":{"id":"domain:new.test","kind":"domain","label":"new.test"}},
+			{"op":"add","path":"/edges/-","value":{"source":"root","target":"domain:new.test","confirmed":true}}
+		]`)}, "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			initial := original
@@ -184,7 +198,7 @@ func TestEASMDirectPublishPreservesSavedFirstSources(t *testing.T) {
 			}
 			if tc.refusal != "" {
 				if !strings.Contains(receipt.Error, tc.refusal) {
-					t.Errorf("first publication should be refused: %s", result)
+					t.Errorf("candidate publication should be refused: %s", result)
 				}
 				wantState, wantRevision, wantSource = json.RawMessage(initial), 2, "publish-original"
 			} else if receipt.Error != "" || receipt.Revision != wantRevision {

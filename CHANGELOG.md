@@ -8,6 +8,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- EASM rejects newly dangling cross-branch relations before saving and shows
+  the direction of confirmed evidence on hover. Search and detail links reveal
+  their targets while unrelated branches keep their folds. Large portraits
+  compute fold counts in one pass and reuse the source index in the default view.
 - EASM graph details retain collected relationship evidence when node types
   are merged. Groups avoid saved node IDs, changing the subject clears old folds,
   and hovering a branch highlights all its visible descendants. On Android,

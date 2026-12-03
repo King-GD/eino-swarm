@@ -35,9 +35,9 @@ export function EasmPanel({ result, savedNodeIds, graphLoading, heatStatus, comp
   const kinds = useMemo(() => resultKinds(result.nodes), [result.nodes])
   const counts = useMemo(() => kindCounts(result.nodes), [result.nodes])
   const shown = useMemo(() => applyKindModes(result, modes, (kind) => kindLabel(kind, text), savedNodeIds), [modes, result, savedNodeIds, text])
-  const index = useMemo(() => indexResult(shown), [shown])
   // Hover reads real ties from the graph before merging.
   const sourceIndex = useMemo(() => indexResult(result), [result])
+  const index = useMemo(() => shown === result ? sourceIndex : indexResult(shown), [result, shown, sourceIndex])
   const source = useMemo(() => ({ result, index: sourceIndex }), [result, sourceIndex])
   const root = sourceIndex.rootId ? sourceIndex.byId.get(sourceIndex.rootId) : undefined
   const subject = root?.label || result.title
@@ -77,9 +77,22 @@ export function EasmPanel({ result, savedNodeIds, graphLoading, heatStatus, comp
     return all
   }, [collapsed, groups, openGroups, index.descendants])
   const changeCollapsed = useCallback((next: Set<string>) => {
-    setOpenGroups(new Set([...groups].filter(([id]) => !next.has(id)).map(([, kind]) => kind)))
-    setCollapsed(new Set([...next].filter((id) => !groups.has(id))))
-  }, [groups])
+    setOpenGroups((previous) => {
+      const open = new Set(previous)
+      for (const [id, kind] of groups) {
+        if (!index.descendants.get(id)) continue
+        if (next.has(id)) open.delete(kind)
+        else open.add(kind)
+      }
+      return open
+    })
+    setCollapsed((previous) => {
+      // A type filter can temporarily remove a branch or its last child.
+      const folded = new Set([...previous].filter((id) => !index.descendants.get(id)))
+      for (const id of next) if (!groups.has(id)) folded.add(id)
+      return folded
+    })
+  }, [groups, index.descendants])
   // A type that stops being merged forgets that its group was open, so merging
   // it again starts folded. Branches the user collapsed elsewhere stay as they are.
   const changeModes = useCallback((next: KindModes) => {

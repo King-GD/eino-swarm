@@ -284,7 +284,39 @@ export function hoverIds(tree: EasmTree, id: string | null, rootId: string | nul
 /** Node id → how many nodes its badge quotes. Cycles cannot inflate a count. */
 export function descendantCounts(tree: EasmTree): Map<string, number> {
   const counts = new Map<string, number>()
-  for (const id of tree.children.keys()) counts.set(id, collapsedHidden(tree, new Set([id])).size)
+  const remaining = new Map<string, number>()
+  for (const [id, children] of tree.children) {
+    counts.set(id, 0)
+    if (children.length) remaining.set(id, children.length)
+  }
+
+  // Each node has one first-source parent. Once its children are counted, pass
+  // the size of its subtree up exactly once, starting with the leaves.
+  const ready = [...tree.parent.keys()].filter((id) => !remaining.has(id))
+  while (ready.length) {
+    const id = ready.pop()!
+    const parent = tree.parent.get(id)
+    if (parent === undefined) continue
+    counts.set(parent, counts.get(parent)! + (counts.get(id) ?? 0) + 1)
+    const left = remaining.get(parent)! - 1
+    if (left) remaining.set(parent, left)
+    else {
+      remaining.delete(parent)
+      ready.push(parent)
+    }
+  }
+
+  // Only cycles remain. Each member can reach the other members and all the
+  // branches already counted for them, but its own badge excludes itself.
+  for (const start of remaining.keys()) {
+    const cycle: string[] = []
+    let size = 0
+    for (let id: string | undefined = start; id !== undefined && remaining.delete(id); id = tree.parent.get(id)) {
+      cycle.push(id)
+      size += counts.get(id)! + 1
+    }
+    for (const id of cycle) counts.set(id, size - 1)
+  }
   return counts
 }
 
@@ -308,24 +340,31 @@ export interface EasmIndex {
   relations: Map<string, RelationLink[]>
 }
 
+// Saved IDs can contain separators, so encode a tuple rather than joining IDs.
+const undirectedPair = (a: string, b: string) => JSON.stringify(a < b ? [a, b] : [b, a])
+
 /** Relations the graph can draw: both ends on this view, neither the target
- *  (everything already hangs from it), and not repeating a drawn edge. */
+ *  (everything already hangs from it), and not repeating a drawn edge.
+ *  Keep the first confirmed direction for a pair, or the first pending one. */
 export function relationLinks(result: EasmResult, byId: ReadonlyMap<string, EasmNode>, rootId: string | null): Map<string, RelationLink[]> {
-  const pair = (a: string, b: string) => `${a}\n${b}`
-  const drawn = new Set(result.edges.flatMap((edge) => [pair(edge.source, edge.target), pair(edge.target, edge.source)]))
+  const byNode = new Map<string, RelationLink[]>()
+  if (!result.relations?.length) return byNode
+  const drawn = new Set(result.edges.map((edge) => undirectedPair(edge.source, edge.target)))
   const links = new Map<string, RelationLink>()
-  for (const relation of result.relations ?? []) {
+  for (const relation of result.relations) {
     const { source, target } = relation ?? {}
     if (typeof source !== "string" || typeof target !== "string" || source === target || !byId.has(source) || !byId.has(target)) continue
-    if (source === rootId || target === rootId || drawn.has(pair(source, target))) continue
-    const key = pair(source, target)
+    const key = undirectedPair(source, target)
+    if (source === rootId || target === rootId || drawn.has(key)) continue
     const known = links.get(key)
-    if (known) known.confirmed ||= relation.confirmed === true
-    else links.set(key, { source, target, confirmed: relation.confirmed === true })
+    if (!known || (!known.confirmed && relation.confirmed === true)) links.set(key, { source, target, confirmed: relation.confirmed === true })
   }
-  const byNode = new Map<string, RelationLink[]>()
   for (const link of links.values()) {
-    for (const id of [link.source, link.target]) byNode.set(id, [...(byNode.get(id) ?? []), link])
+    for (const id of [link.source, link.target]) {
+      const adjacent = byNode.get(id) ?? []
+      adjacent.push(link)
+      byNode.set(id, adjacent)
+    }
   }
   return byNode
 }
@@ -355,8 +394,9 @@ export function relatedTo(source: EasmIndex, edges: readonly EasmEdge[], id: str
   const links: RelatedLink[] = []
   const seen = new Set<string>()
   const add = (from: string, to: string, confirmed: boolean, relation: boolean) => {
-    if (seen.has(`${from}\n${to}`) || seen.has(`${to}\n${from}`)) return
-    seen.add(`${from}\n${to}`)
+    const pair = undirectedPair(from, to)
+    if (seen.has(pair)) return
+    seen.add(pair)
     ids.add(from)
     ids.add(to)
     links.push({ source: from, target: to, confirmed, relation })

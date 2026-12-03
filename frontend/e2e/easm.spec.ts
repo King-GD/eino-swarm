@@ -429,6 +429,23 @@ test("EASM folds every branch of the target in same-type mode", async ({ page })
   await foldBadge(stage, "root")
   await expect(stage).toHaveAttribute("data-visible-nodes", "1")
   await expect(stage).toHaveAttribute("data-collapsed-nodes", "3")
+
+  await foldBadge(stage, "root")
+  await expect(stage).toHaveAttribute("data-collapsed-nodes", "2")
+  await expect.poll(async () => {
+    await stage.hover({ position: await nodePoint(stage, "group:company") })
+    return await stage.getAttribute("data-hovered-id")
+  }).toBe("group:company")
+  await stage.click({ position: await nodePoint(stage, "group:company") })
+  const groupCard = panel.getByRole("dialog", { name: "Related organization", exact: true })
+  await groupCard.getByRole("button", { name: nodes[1].label }).click()
+  await expect(stage).toHaveAttribute("data-selected-id", nodes[1].id)
+  await expect(stage).toHaveAttribute("data-collapsed-nodes", "1")
+  await expect(panel.getByRole("dialog", { name: nodes[1].label })).toBeVisible()
+  await expect.poll(() => stage.evaluate((element, id) => {
+    const point = (element as GraphStage).__easmNodePoint?.(id)
+    return point ? Math.hypot(point.x - element.clientWidth / 2, point.y - element.clientHeight / 2) : Infinity
+  }, nodes[1].id)).toBeLessThan(8)
 })
 
 // Each type is shown, merged or hidden on its own. Hiding a type must say so
@@ -497,6 +514,13 @@ test("EASM hides or merges a single node type", async ({ page }) => {
   await expect(stage).toHaveAttribute("data-selected-id", "domain:leaf-b.test")
   await expect(panel.getByTestId("easm-kind-status")).toHaveCount(0)
 
+  await choose("Hide")
+  await search.press("Enter")
+  await expect(panel.getByTestId("easm-hidden-hit")).toBeVisible()
+  await choose("Show")
+  await expect(domains).toHaveAttribute("data-kind-mode", "show")
+  await expect(panel.getByTestId("easm-hidden-hit")).toHaveCount(0)
+
   await choose("Merge")
   // Root, the company and one folded domain group; the company keeps its place.
   await expect(stage).toHaveAttribute("data-visible-nodes", "3")
@@ -523,6 +547,46 @@ test("EASM hides or merges a single node type", async ({ page }) => {
   expect(await legend.boundingBox()).toEqual(before)
   await panel.getByTestId("easm-merge-all").click()
   await expect(stage).toHaveAttribute("data-visible-nodes", "5")
+})
+
+test("EASM remembers a fold while its child type is hidden and another branch folds", async ({ page }) => {
+  const title = `EASM retains branch folds ${Date.now()}`
+  const response = await page.request.post("/api/threads", { data: { title } })
+  await expect(response).toBeOK()
+  const { thread } = await response.json()
+  await servePanel(page, thread.id, {
+    schema_version: 1, title, collection: { status: "done", steps: [] }, heat: [], components: [],
+    nodes: [
+      { id: "root", kind: "root", label: "Enterprise" },
+      { id: "company:a", kind: "company", label: "Company A" },
+      { id: "company:b", kind: "company", label: "Company B" },
+      { id: "domain:a.test", kind: "domain", label: "a.test" },
+      { id: "feature:cert:b", kind: "feature", featureKind: "cert", label: "Certificate B" },
+    ],
+    edges: [
+      { source: "root", target: "company:a" }, { source: "root", target: "company:b" },
+      { source: "company:a", target: "domain:a.test" }, { source: "company:b", target: "feature:cert:b" },
+    ],
+  }, "finished")
+  await page.goto("/")
+  await page.getByTestId("dest-chats").click()
+  await page.getByRole("button", { name: title, exact: true }).click()
+
+  const panel = page.getByTestId("easm-task-panel")
+  const stage = panel.getByTestId("easm-graph")
+  const domains = panel.getByRole("button", { name: "Primary domain" })
+  await expect(stage).toHaveAttribute("data-ready", "true")
+  await foldBadge(stage, "company:a")
+  await expect(stage).toHaveAttribute("data-collapsed-nodes", "1")
+  await domains.click()
+  await page.getByRole("menuitem", { name: "Hide", exact: true }).click()
+  await expect(stage).toHaveAttribute("data-collapsed-nodes", "0")
+  await foldBadge(stage, "company:b")
+  await expect(stage).toHaveAttribute("data-collapsed-nodes", "1")
+  await domains.click()
+  await page.getByRole("menuitem", { name: "Show", exact: true }).click()
+  await expect(stage).toHaveAttribute("data-collapsed-nodes", "2")
+  await expect(stage).toHaveAttribute("data-visible-nodes", "3")
 })
 
 test("EASM keeps a saved domain distinct from its type group across batches", async ({ page }) => {

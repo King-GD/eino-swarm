@@ -136,7 +136,7 @@ func ValidateGraphUpdate(previous, state json.RawMessage) error {
 		if len(before.Edges) != 0 {
 			return fmt.Errorf("panel state with saved sources requires a subject root")
 		}
-		return nil
+		return validateRelationEndpoints(nil, after.Relations, nil, nil)
 	}
 	graph, err := loadGraph(after)
 	if err != nil {
@@ -175,8 +175,44 @@ func ValidateGraphUpdate(previous, state json.RawMessage) error {
 		}
 	} else {
 		before.Nodes = nil
+		before.Relations = nil
+	}
+	if err := validateRelationEndpoints(before.Relations, after.Relations, previousNodes, graph.byID); err != nil {
+		return err
 	}
 	return validateCertificateSources(before.Nodes, after.Nodes)
+}
+
+func validateRelationEndpoints(previous, current []Relation, previousNodes map[string]bool, nodes map[string]*Node) error {
+	if len(current) == 0 {
+		return nil
+	}
+	// An unchanged historical dangling record can survive an update of the
+	// same portrait. Its count and evidence are part of what was saved.
+	legacy := make(map[string]int)
+	for _, relation := range previous {
+		if !previousNodes[relation.Source] || !previousNodes[relation.Target] {
+			encoded, _ := json.Marshal(relation) // Relation has only JSON-compatible fields.
+			legacy[string(encoded)]++
+		}
+	}
+	for _, relation := range current {
+		sourceMissing, targetMissing := nodes[relation.Source] == nil, nodes[relation.Target] == nil
+		if !sourceMissing && !targetMissing {
+			continue
+		}
+		lostEndpoint := sourceMissing && previousNodes[relation.Source] || targetMissing && previousNodes[relation.Target]
+		if !lostEndpoint && len(legacy) != 0 {
+			encoded, _ := json.Marshal(relation)
+			key := string(encoded)
+			if legacy[key] > 0 {
+				legacy[key]--
+				continue
+			}
+		}
+		return fmt.Errorf("panel state has a relation with a missing endpoint: %q -> %q", relation.Source, relation.Target)
+	}
+	return nil
 }
 
 func validateCertificateSources(before, after []Node) error {
