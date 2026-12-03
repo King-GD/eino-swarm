@@ -41,6 +41,7 @@ import {
   TurnFooter,
   responseClockBlockId,
 } from "@/components/app/transcript-session"
+import { hasTurnProcess } from "@/components/app/work-fold"
 import { QueuedSteers } from "@/components/app/queued-steers"
 import { QuotedMessageBody, QuoteSnippet } from "@/components/app/quoted-message"
 import { TurnNav } from "@/components/app/turn-nav"
@@ -67,7 +68,7 @@ import { agentRosterLabel, agentRosterText } from "@/lib/agent-label"
 import { useRetryInput } from "@/lib/use-retry-input"
 import { useT } from "@/lib/use-t"
 import { Textarea } from "@/components/ui/textarea"
-import type { AgentState, Block, Pulse, TranscriptState, TurnState } from "@/lib/transcript"
+import type { AgentState, Block, Pulse, TranscriptState } from "@/lib/transcript"
 import { MANAGER_ID, liveWorkers, splitQueuedSteers } from "@/lib/transcript"
 import { useApp } from "@/store/app"
 import { foldTurnItems } from "@/lib/work-fold"
@@ -143,11 +144,12 @@ export function Transcript({
       if (slices) slices.push(group.blocks)
       else byTurn.set(group.turnId, [group.blocks])
     }
-    const split = new Map<string, { items: ReturnType<typeof foldTurnItems>; answer?: string }>()
+    const split = new Map<string, { items: ReturnType<typeof foldTurnItems>; answer?: string; hasProcess: boolean }>()
     for (const [id, slices] of byTurn) {
       if (slices.length < 2) continue
       const all = slices.flat()
-      split.set(id, { items: foldTurnItems(all, "user"), answer: responseClockBlockId(all) })
+      const answer = responseClockBlockId(all)
+      split.set(id, { items: foldTurnItems(all, "user"), answer, hasProcess: hasTurnProcess(all, answer) })
     }
     return split
   }, [groups, collapseProcess])
@@ -284,10 +286,17 @@ export function Transcript({
           {groups.map(({ turnId, blocks: turnBlocks, afterCompletion, showFooter }, i) => {
             const clockAnswerId = responseClockBlockId(turnBlocks)
             const turn = turnById.get(turnId)
-            const finishedTurn = showFooter && clockAnswerId && turn?.status === "done" ? turn : undefined
+            const inlineCompletion = showFooter && clockAnswerId !== undefined && turn?.status === "done"
             const live = collapseProcess ? !afterCompletion && liveTurn === turnId : i === liveAt
             const managed = collapseProcess && !afterCompletion && (live || (turn?.endedAt && turn.status !== "running"))
             const split = managed ? splitProcesses.get(turnId) : undefined
+            const completedAnswer = split ? split.answer : clockAnswerId
+            const durationInProcess = Boolean(
+              managed && !live && turn?.status === "done" && (split?.hasProcess ?? hasTurnProcess(turnBlocks, completedAnswer)),
+            )
+            const completion = showFooter
+              ? <TurnFooter turn={turn} inline={inlineCompletion} durationInProcess={durationInProcess} />
+              : undefined
             // Continuing a failed turn keeps its ID. Each new terminal event
             // starts collapsed even if the reader inspected the earlier failure.
             const choice = JSON.stringify([threadId, turnId, live ? "live" : turn?.completedSeq || turn?.endedAt])
@@ -315,9 +324,9 @@ export function Transcript({
                 live={live}
                 shared={shared}
                 activity={live ? activity : undefined}
-                completedAnswer={managed && !live ? (split ? split.answer : clockAnswerId) : finishedTurn ? clockAnswerId : undefined}
-                finding={Boolean(findQuery.trim())}
-                showFooter={showFooter && !finishedTurn}
+                completedAnswer={managed && !live ? completedAnswer : inlineCompletion ? clockAnswerId : undefined}
+                findQuery={findQuery}
+                footer={inlineCompletion ? undefined : completion}
                 renderBlock={(b, elapsed) => (
                   <BlockView
                     key={b.id}
@@ -328,7 +337,7 @@ export function Transcript({
                     threadId={threadId}
                     reveal={revealIds.has(b.id)}
                     onReadAnswer={unpin}
-                    finishedTurn={b.id === clockAnswerId ? finishedTurn : undefined}
+                    completion={inlineCompletion && b.id === clockAnswerId ? completion : undefined}
                     revealIds={b.gatewayChildren?.length ? revealIds : undefined}
                     showClock={b.kind === "user" || b.id === clockAnswerId}
                     onSelectAgent={onSelectAgent}
@@ -379,7 +388,7 @@ const BlockView = memo(function TranscriptBlockView({
   reveal,
   revealIds,
   showClock,
-  finishedTurn,
+  completion,
   elapsed,
   onReadAnswer,
   collapseProcess,
@@ -397,7 +406,7 @@ const BlockView = memo(function TranscriptBlockView({
   reveal?: boolean
   revealIds?: Set<string>
   showClock?: boolean
-  finishedTurn?: TurnState
+  completion?: ReactNode
   elapsed?: ReactNode
   onReadAnswer: () => void
   collapseProcess?: boolean
@@ -448,7 +457,7 @@ const BlockView = memo(function TranscriptBlockView({
       return <Reasoning elapsed={elapsed} block={block} reveal={reveal} defaultCollapsed={collapseProcess} />
 
     case "answer":
-      return <Answer block={block} showClock={showClock} finishedTurn={finishedTurn} onReadAnswer={onReadAnswer} />
+      return <Answer block={block} showClock={showClock} completion={completion} onReadAnswer={onReadAnswer} />
 
     case "image_generation":
       return block.imageGeneration && threadId ? <GeneratedImageCard data={block.imageGeneration} threadId={threadId} /> : null
@@ -587,10 +596,10 @@ function MessageMeta({
   )
 }
 
-function Answer({ block, showClock, finishedTurn, onReadAnswer }: {
-  block: Block; showClock?: boolean; finishedTurn?: TurnState; onReadAnswer: () => void
+function Answer({ block, showClock, completion, onReadAnswer }: {
+  block: Block; showClock?: boolean; completion?: ReactNode; onReadAnswer: () => void
 }) {
-  const finalAnswer = Boolean(finishedTurn)
+  const finalAnswer = Boolean(completion)
   const t = useT()
   const answerRef = useRef<HTMLDivElement>(null)
   const [longAnswer, setLongAnswer] = useState(false)
@@ -629,7 +638,7 @@ function Answer({ block, showClock, finishedTurn, onReadAnswer }: {
               <ArrowUpToLine aria-hidden />{t("transcript.answerStart")}
             </Button>
           ) : null}
-          {finishedTurn?.endedAt ? <TurnFooter turn={finishedTurn} inline /> : null}
+          {completion}
         </MessageMeta>
       ) : null}
     </div>

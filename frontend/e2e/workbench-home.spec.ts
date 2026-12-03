@@ -37,6 +37,7 @@ for (const theme of ["light", "dark"] as const) {
     await page.goto("/")
     const title = page.locator("#welcome-title")
     await expect(title).toHaveText("Hello, Alex")
+    await expect(page.locator("html")).toHaveAttribute("data-palette", "fofa")
     await expect(page.getByTestId("thread-title")).toHaveCount(0)
     const corners = await page.locator(".wb-conversation-surface").evaluate(el => {
       const style = getComputedStyle(el)
@@ -45,22 +46,21 @@ for (const theme of ["light", "dark"] as const) {
     expect(corners).toEqual(["0px", "0px", "0px"])
     const box = page.locator("[data-composer-box]")
     const edge = await box.evaluate(el => getComputedStyle(el).backgroundImage)
-    // The rim starts on the brand token (light: from, dark: to); resolve the
-    // token here instead of pinning its rgb, which HSL rounding shifts.
-    const lead = await page.evaluate(token => {
+    // Read both theme tokens through the browser's own color serialization.
+    const [lead, ink] = await page.evaluate(tokens => {
       const probe = document.createElement("span")
-      probe.style.color = `hsl(var(${token}))`
       document.body.append(probe)
-      const rgb = getComputedStyle(probe).color
+      const colors = tokens.map(token => {
+        probe.style.color = `hsl(var(${token}))`
+        return getComputedStyle(probe).color
+      })
       probe.remove()
-      return rgb
-    }, theme === "light" ? "--brand-from" : "--brand-to")
+      return colors
+    }, [theme === "light" ? "--brand-from" : "--brand-to", "--primary"])
     expect(lead).toMatch(/^rgb\(/)
     expect(edge).toContain(`96deg, ${lead}`)
     const send = box.getByRole("button", { name: "Send", exact: true })
     const glyph = send.locator(".wb-submit-icon")
-    const ink = theme === "light" ? "rgb(5, 181, 182)" : "rgb(5, 242, 242)"
-    await expect(page.locator("html")).toHaveAttribute("data-palette", "fofa")
     for (const width of [1524, 1525]) {
       await page.setViewportSize({ width, height: 1212 })
       await expect.poll(async () => {
@@ -72,7 +72,13 @@ for (const theme of ["light", "dark"] as const) {
     await expect(send).toBeDisabled()
     await expect(send).toHaveCSS("opacity", "1")
     await expect(glyph).toHaveCSS("color", ink)
-    await expect(box).toHaveCSS("box-shadow", "none")
+    await expect.poll(async () => {
+      const shadow = await box.evaluate(element => getComputedStyle(element).boxShadow)
+      if (shadow === "none") return []
+      // Chromium serializes transparent Tailwind shadow layers as rgba().
+      const layers = shadow.split(/,(?![^()]*\))/)
+      return layers.filter(layer => !/rgba\([^)]*,\s*0\)/.test(layer))
+    }, { message: "FOFA input should have no visible shadow layers" }).toEqual([])
     const frame = (await box.boundingBox())!
     const button = (await send.boundingBox())!
     expect([button.width, button.height]).toEqual([28, 28])

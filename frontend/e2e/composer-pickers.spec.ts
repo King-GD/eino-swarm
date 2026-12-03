@@ -121,15 +121,21 @@ test("switches directly between all composer pickers without flashing the frame 
     await expect(panel).toBeVisible()
     await expect(page.locator("[data-composer-popup]")).toHaveCount(1)
     if (name === "model") await expect(panel.getByRole("combobox")).toBeFocused()
-    if (name === "tools") await expect(panel.getByRole("textbox")).toBeFocused()
-    const menu = await panel.boundingBox()
-    const draft = (await input.boundingBox())!
-    const button = (await pickers[name].boundingBox())!
-    const menuBottom = menu!.y + menu!.height
-    expect(menuBottom).toBeGreaterThan(draft.y + draft.height / 2)
-    expect(menuBottom).toBeLessThanOrEqual(button.y)
-    expect(menu!.x).toBeLessThan(draft.x + draft.width)
-    expect(menu!.x + menu!.width).toBeGreaterThan(draft.x)
+    if (name === "tools") {
+      await expect(panel.getByRole("textbox")).toBeFocused()
+      await expect(panel.getByRole("group", { name: "Built-in" })).toBeVisible()
+    }
+    // Loaded tool rows resize the menu before Radix updates its position.
+    await expect(async () => {
+      const menu = (await panel.boundingBox())!
+      const draft = (await input.boundingBox())!
+      const button = (await pickers[name].boundingBox())!
+      const menuBottom = menu.y + menu.height
+      expect(menuBottom).toBeGreaterThan(draft.y + draft.height / 2)
+      expect(menuBottom).toBeLessThanOrEqual(button.y)
+      expect(menu.x).toBeLessThan(draft.x + draft.width)
+      expect(menu.x + menu.width).toBeGreaterThan(draft.x)
+    }).toPass({ timeout: 4000 })
     expect(await settled()).toEqual(idle)
     await expect(input).toHaveValue("Keep this draft")
   }

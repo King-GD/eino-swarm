@@ -19,9 +19,9 @@ test("plan command drafts then implements", async ({ page }) => {
     statusBadge(page).locator("[data-testid=ask-mark] .animate-ping"),
   ).toHaveCount(1)
   const transcript = page.getByTestId("transcript")
-  await transcript.getByTestId("work-fold").click()
-  await expect(ask).toBeVisible()
   await expect(transcript.getByText("Waiting for your answer")).toBeVisible()
+  // This fixture asks before emitting thought or tool rows to fold.
+  await expect(transcript.getByTestId("work-fold")).toHaveCount(0)
   await expect(transcript.getByRole("radio")).toHaveCount(0)
   const bounds = (await ask.boundingBox())!
   const input = (await composer(page).boundingBox())!

@@ -1,3 +1,4 @@
+import { welcomeEn } from "./messages-welcome"
 import { imageGenerationEn } from "./messages-image-generation"
 import { modelSettingsEn } from "./messages-model-settings"
 import { backoffEn } from "./messages-backoff"
@@ -157,22 +158,7 @@ export const en = {
   "palette.conversations": "Conversations",
   "palette.untitled": "Untitled",
 
-  "empty.title": "Hello, what would you like to work on?",
-  "empty.greeting": "Hello, {name}",
-  "empty.research.title": "Research something broad",
-  "empty.research.hint":
-    "Compare sources and build a brief.",
-  "empty.research.text":
-    "Research a topic from several angles and give me one merged brief with sources.",
-  "empty.files.title": "Work through files",
-  "empty.files.hint":
-    "Read workspace files and extract key points.",
-  "empty.files.text":
-    "Go through the files in the workspace and summarise what each one contains.",
-  "empty.split.title": "Split a big task",
-  "empty.split.hint": "Delegate subtasks and combine the results.",
-  "empty.split.text":
-    "Break this goal into parallel pieces, work them in parallel, then combine the results.",
+  ...welcomeEn,
 
   "banner.unconfigured":
     "No models yet. Sign in to use the server's models, phone connection and cloud web tools, or set up your own model service.",
@@ -508,6 +494,7 @@ export const en = {
   "transcript.processSeconds": "Took {n}s",
   "transcript.processDetails": "Execution details",
   "transcript.processMinutesSeconds": "Took {m}m {s}s",
+  "transcript.workedFor": "Worked for",
   "transcript.stoppedAfter": "Stopped after",
   "transcript.copy": "Copy",
   "transcript.copied": "Copied",

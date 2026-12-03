@@ -1,3 +1,4 @@
+import { welcomeZh } from "./messages-welcome"
 import { imageGenerationZh } from "./messages-image-generation"
 import { modelSettingsZh } from "./messages-model-settings"
 import { backoffZh } from "./messages-backoff"
@@ -158,19 +159,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   "palette.conversations": "会话",
   "palette.untitled": "未命名",
 
-  "empty.title": "你好，今天想做点什么？",
-  "empty.greeting": "你好，{name}",
-  "empty.research.title": "从多角度调研",
-  "empty.research.hint": "对比不同来源，整理成简报",
-  "empty.research.text":
-    "从几个角度调研一个主题，合并成一份带来源的简报。",
-  "empty.files.title": "过一遍文件",
-  "empty.files.hint":
-    "阅读工作区文件，提取要点",
-  "empty.files.text": "过一遍工作区里的文件，总结每个文件里有什么。",
-  "empty.split.title": "拆开大任务",
-  "empty.split.hint": "并行处理子任务，汇总结果",
-  "empty.split.text": "把这个目标拆成可并行的部分，并行处理，再合并结果。",
+  ...welcomeZh,
 
   "banner.unconfigured":
     "还没有可用的模型。登录后可使用服务器模型、手机连接和云端联网工具，也可以配置自己的模型服务。",
@@ -495,6 +484,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   "transcript.processSeconds": "用时 {n} 秒",
   "transcript.processDetails": "执行过程",
   "transcript.processMinutesSeconds": "用时 {m} 分 {s} 秒",
+  "transcript.workedFor": "工作了",
   "transcript.stoppedAfter": "停止于",
   "transcript.copy": "复制",
   "transcript.copied": "已复制",

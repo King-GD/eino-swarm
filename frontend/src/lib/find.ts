@@ -1,3 +1,4 @@
+import { speechText } from "./speech-text"
 import type { Block } from "./transcript"
 
 /** CSS Custom Highlight names. The stylesheet keys off these; renaming one
@@ -176,4 +177,23 @@ export function revealBlockIds(blocks: Block[], query: string): string[] {
     }
   }
   return []
+}
+
+const answerFindText = new WeakMap<Block, string>()
+
+/** Find can reveal loaded process text. Deferred detail has no searchable body. */
+export function matchesProcessFind(block: Block, needle: string, revealIds: Set<string>): boolean {
+  if (block.historyWork) return false
+  if (block.kind === "reasoning" || block.kind === "tool") return revealIds.has(block.id)
+  if (block.text.toLowerCase().includes(needle)) return true
+  if (block.kind === "answer") {
+    // The DOM can match through inline Markdown, such as "Progress **report**".
+    let plain = answerFindText.get(block)
+    if (plain === undefined) {
+      plain = speechText(block.text).toLowerCase()
+      answerFindText.set(block, plain)
+    }
+    return plain.includes(needle)
+  }
+  return block.gatewayChildren?.some((child) => matchesProcessFind(child, needle, revealIds)) ?? false
 }

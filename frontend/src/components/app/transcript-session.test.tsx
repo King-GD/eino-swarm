@@ -5,6 +5,7 @@ import { Transcript } from "./transcript"
 import { splitSessionBlocks, responseClockBlockId } from "./transcript-session"
 import type { AgentState, Block, TranscriptState } from "@/lib/transcript"
 import { emptyTranscript } from "@/lib/transcript"
+import { useApp } from "@/store/app"
 
 function block(partial: Partial<Block> & { kind: Block["kind"]; text: string }): Block {
   return {
@@ -169,6 +170,25 @@ describe("goal session answers", () => {
     render(<Transcript state={sessionState()} loaded onSelectAgent={() => {}} />)
     expect(screen.queryByTestId("goal-session")).not.toBeInTheDocument()
     expect(screen.getByText("progress so far")).toBeVisible()
+    expect(screen.queryByTestId("turn-process")).toBeNull()
+    expect(screen.getByTestId("turn-boundary")).toHaveTextContent("Worked for 9s")
+  })
+
+  it("keeps the successful duration beside the final answer in developer view", () => {
+    useApp.setState({ transcriptMode: "developer" })
+    const state = sessionState()
+    state.agents.manager.blocks.unshift(block({ kind: "reasoning", text: "checking" }))
+    render(<Transcript state={state} loaded onSelectAgent={() => {}} />)
+    expect(screen.getByTestId("thought-toggle")).toBeVisible()
+    expect(screen.queryByTestId("turn-process")).toBeNull()
+    expect(screen.getByTestId("turn-boundary")).toHaveTextContent("Worked for 9s")
+  })
+
+  it("does not invent a duration for historical turns without a start time", () => {
+    const state = sessionState()
+    state.turns[0].startedAt = undefined
+    render(<Transcript state={state} loaded onSelectAgent={() => {}} />)
+    expect(screen.getByTestId("turn-boundary").querySelector("time")).toHaveAttribute("dateTime", state.turns[0].endedAt)
     expect(screen.getByTestId("turn-boundary")).not.toHaveTextContent("Worked for")
   })
 

@@ -148,6 +148,14 @@ for (const mode of ["user", "developer"] as const) {
         await local.click()
         await expect(transcript.getByTestId("thought-toggle")).toBeVisible()
         await local.click()
+
+        await page.keyboard.press("ControlOrMeta+f")
+        const find = page.getByRole("textbox", { name: "Find in conversation" })
+        await find.fill("no-match-in-this-transcript")
+        await expect(page.getByTestId("conversation-find-count")).toHaveText("No results")
+        await expect(summary).toHaveAttribute("aria-expanded", "false")
+        expect(expansionRequests).toBe(0)
+        await find.press("Escape")
       } else {
         await expect(histories).toHaveCount(0)
         await expect(legacy).toHaveCount(1)

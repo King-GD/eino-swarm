@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Disclosure } from "@/components/ui/collapsible"
 import type { TranscriptModePref } from "@/lib/appearance"
 import { chromeTypeClass } from "@/lib/chrome-type"
+import { matchesProcessFind } from "@/lib/find"
 import type { Block } from "@/lib/transcript"
 import { isArmedWaitNotice, isGoalHoldNotice } from "@/lib/transcript-notices"
 import { cn } from "@/lib/utils"
@@ -40,7 +41,7 @@ export function TurnBlockList({
   renderBlock,
   mode,
   running = false,
-  activity, completedAnswer, completedWithoutAnswer, elapsedMs, finding, shared,
+  activity, completedAnswer, completedWithoutAnswer, elapsedMs, findQuery, shared,
 }: {
   blocks: Block[]
   shared?: SharedTurnFold
@@ -50,7 +51,7 @@ export function TurnBlockList({
   completedWithoutAnswer?: boolean
   completedAnswer?: string
   elapsedMs?: number
-  finding?: boolean
+  findQuery?: string
   mode?: TranscriptModePref
   running?: boolean
 }) {
@@ -74,7 +75,13 @@ export function TurnBlockList({
     item.type === "work" || !keepOutsideProcess(item.block, visibleAnswer)
   const first = turnFold ? processItems.find(isProcess) : undefined
   const anchor = first?.type === "work" ? first.blocks[0].id : first?.block.id
-  const expanded = (shared?.open ?? (running ? liveOpen : historyOpen)) || Boolean(finding)
+  const opened = shared?.open ?? (running ? liveOpen : historyOpen)
+  const needle = findQuery?.trim().toLowerCase()
+  const found = turnFold && Boolean(needle && processItems.some((item) => isProcess(item) &&
+    (item.type === "work"
+      ? item.blocks.some((block) => matchesProcessFind(block, needle, revealIds))
+      : matchesProcessFind(item.block, needle, revealIds))))
+  const expanded = opened || found
   const setOpen = shared?.setOpen ?? (running ? setLiveOpen : setHistoryOpen)
   const frame = liveItem?.type === "work" ? workTickerFrames(liveItem.blocks, running)[0] : undefined
   const seconds = elapsedMs !== undefined && Number.isFinite(elapsedMs) && elapsedMs >= 0
@@ -108,6 +115,7 @@ export function TurnBlockList({
         blocks={item.blocks}
         reveal={item.blocks.some((b) => revealIds.has(b.id))}
         inline={inline}
+        searchOnly={inline && !opened}
         renderBlock={renderBlock}
       />
     )
@@ -142,6 +150,10 @@ export function TurnBlockList({
 
 // Only conversation content and controls that need the reader stay outside.
 // A gateway delegation and all of its children are one execution record.
+export function hasTurnProcess(blocks: Block[], visibleAnswer?: string): boolean {
+  return blocks.some((block) => !isOmittedBlock(block) && !keepOutsideProcess(block, visibleAnswer))
+}
+
 function keepOutsideProcess(block: Block, visibleAnswer?: string) {
   switch (block.kind) {
     case "user":
@@ -161,11 +173,13 @@ export function WorkFold({
   blocks,
   reveal,
   inline = false,
+  searchOnly = false,
   renderBlock,
 }: {
   blocks: Block[]
   reveal?: boolean
   inline?: boolean
+  searchOnly?: boolean
   renderBlock: (b: Block) => ReactNode
 }) {
   const t = useT()
@@ -174,7 +188,8 @@ export function WorkFold({
   const stats = workFoldStats(blocks)
   const [localOpen, setLocalOpen] = useState(false)
   const expanded = inline || localOpen || Boolean(reveal)
-  const { detail, retry } = useHistoryWork(threadId, ranges, expanded)
+  const loadHistory = localOpen || (inline && !searchOnly)
+  const { detail, retry } = useHistoryWork(threadId, ranges, loadHistory)
   const rows = ranges.length === 0 ? blocks : [
     ...blocks.filter((b) => !b.historyWork),
     ...(detail && "blocks" in detail ? detail.blocks.filter((b) => !isOmittedBlock(b)) : []),
@@ -196,7 +211,7 @@ export function WorkFold({
     >
       {expanded ? (
         <div className="flex flex-col gap-1">
-          {ranges.length > 0 && !detail ? (
+          {loadHistory && ranges.length > 0 && !detail ? (
             <p role="status" className="px-2 text-muted-foreground">{t("transcript.historyWorkLoading")}</p>
           ) : null}
           {detail && "error" in detail ? (

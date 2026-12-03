@@ -77,13 +77,15 @@ lands at its latest message. Each request while scrolling up reaches the
 previous user input or manager answer, including another answer in the same
 turn. New tokens while you are reading light a jump-to-latest control.
 
-Each visible finished turn has one duration and local completion time after
-its last pre-completion content. In user view, each time a turn ends, its
-reasoning, tool calls and intermediate replies collapse under the elapsed-time
-row. The final answer stays visible. This also applies when you inspect a
-failed turn and continue it to completion. The latest message's work is
-already available when you expand it. Older folds fetch details when expanded,
-including in developer view.
+Finished turns show their elapsed duration and local completion time when
+recorded. In user view, each time a turn ends, its reasoning, tool calls and
+intermediate replies collapse under the elapsed-time row. The final answer
+stays visible. This also applies when you inspect a failed turn and continue
+it to completion. If a successful turn has no elapsed-time toggle, its
+completion row shows the duration. Developer view also shows it there.
+The latest message's work is already available when you expand it. Find in
+conversation can reveal matches in loaded content. Open an older fold to
+fetch its deferred details, including in developer view.
 Click a worker in Agents to read its own log. A late memory-review notice stays at its event position and does not repeat
 that end marker.
 

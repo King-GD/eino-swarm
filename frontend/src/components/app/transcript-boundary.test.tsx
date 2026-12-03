@@ -133,9 +133,24 @@ describe("late post-turn events", () => {
     view.rerender(transcript([...events, event(9, "next", "agent_message", "final result"), event(10, "next", "done", "final result")]))
     const finished = screen.getByTestId("turn-process")
     expect(finished).toHaveAttribute("aria-expanded", "false")
+    expect(finished).toHaveTextContent("Took 5s")
     expect(screen.getByText("final result")).toBeVisible()
     fireEvent.click(finished)
     expect(screen.getAllByTestId("single-work")).toHaveLength(2)
+  })
+
+  it("keeps one successful duration if the last process record follows a late review", () => {
+    const events = history().filter((row) => row.seq <= 5)
+    events.push(event(6, "next", "agent_message", "latest answer"),
+      event(7, "first", "memory_review", JSON.stringify({ changed: false, err: "late review" })),
+      event(8, "next", "reasoning", "checking the result"),
+      event(9, "next", "done"))
+    render(transcript(events))
+    expect(screen.getByText("latest answer")).toBeVisible()
+    expect(screen.getByTestId("turn-process")).toHaveTextContent("Took 4s")
+    const footers = screen.getAllByTestId("turn-boundary")
+    expect(footers).toHaveLength(2)
+    expect(footers[1]).not.toHaveTextContent("Worked for")
   })
 
   it("keeps the running turn's progress visible when an older review arrives", () => {
