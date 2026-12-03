@@ -51,12 +51,24 @@ export async function startScheduleAnswerFixture({ secondPolicyDelayMS = 0, seco
           if (input.stream || input.tools?.length || input.tool_choice !== "none" || input.messages.length !== 2 || input.messages[0].role !== "system" || input.messages[1].role !== "user") throw new Error("Claim policy must remain a separate read-only request")
           checks += 1
           if (invalid) {
-            const request = JSON.parse(input.messages[1].content ?? "") as { messages?: string[] }
+            const request = JSON.parse(input.messages[1].content ?? "") as {
+              messages?: string[]
+              sources?: { id: number; message: number; text: string }[]
+            }
             const candidate = request.messages?.length === 1 && request.messages[0]
+            const attempt = candidate === originalScopeQuoteAnswer ? checks : checks - 3
+            if (attempt === 1 && request.sources !== undefined) throw new Error("The new candidate already had retry sources")
             if (candidate === originalScopeQuoteAnswer || (candidate === safeScopeQuoteAnswer && invalid === "both")) {
+              let evidence: object = { quote: candidate, scope_quote: "private-format-error" }
+              if (attempt > 1) {
+                const sources = request.sources
+                if (!sources?.length || !sources.every((source, index) => source.id === index + 1 && source.message === 1) ||
+                    sources.map((source) => source.text).join("") !== candidate) throw new Error("The retry did not index the original candidate")
+                const end = sources.length
+                evidence = { quote_ref: [1, end], scope_ref: [end + 1, end + 1] }
+              }
               policy(res, { claims: [{
-                quote: candidate,
-                scope: "thread", scope_quote: "private-format-error", new: true, every_s: 90,
+                ...evidence, scope: "thread", new: true, every_s: 90,
                 stance: "affirmed", temporal: "current", attribution: "assistant",
               }] })
             } else if (candidate === safeScopeQuoteAnswer) {

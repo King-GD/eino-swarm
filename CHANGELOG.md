@@ -8,6 +8,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- After an invalid scheduling classification, the retry can cite numbered
+  source passages from the same answer. The engine retrieves the original
+  text before checking the persisted plan. (`C-009`)
 - The final-answer classifier extracts concrete schedules claimed for this app.
   Observations about external automation can stay in the answer without extra
   quote extraction. When the checker still fails, the final message explains

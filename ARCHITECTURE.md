@@ -305,8 +305,9 @@ denials, status-only reports, relayed human prohibitions and ended/cancelled
 historical waits do not assert an armed wait. The classifier is asked to return
 only concrete app claims. It omits observations about explicitly identified
 external operators, including from a mixed passage whose app claim still needs
-verification. Quotes copy contiguous candidate text verbatim. An explicit
-destination witness is copied from within that quote. Missing or invalid
+verification. A literal quote copies contiguous candidate text verbatim. An
+indexed quote reconstructs the same text from the original message. An explicit
+destination requires a witness inside that quote. Missing or invalid
 classification fields retry the original candidate as malformed output.
 After that structural validation, an item without any schedule ID, delay,
 interval, cron or next-run time does not enter matching and cannot reject the
@@ -318,9 +319,13 @@ needs an exact `scope_quote` from the claim's passage, and a claimed schedule
 ID must occur in that passage. If a classifier still returns an external item,
 the decoder requires its exact candidate quote, the external operator's
 verbatim `scope_quote` inside it, and the absence of an app schedule ID.
-The policy request remains limited to candidate `messages` and
-`now`, without injecting a schedule inventory. Code checks an explicit ID against
-the persisted object together with any explicitly stated scope. Without an
+The policy request carries candidate `messages` and `now`. After a persisted
+invalid result, the next chat extraction can also carry a complete bounded index
+of the candidate's sentences in `sources`. References select an inclusive range
+within one original message. The destination range must be inside the quoted
+range. The request never carries a schedule inventory. Decisions screening and
+candidates beyond the index limits use the original two fields. Code checks an
+explicit ID against the persisted object together with any explicitly stated scope. Without an
 ID or explicit scope, a concrete claim must have exactly one object satisfying all
 state, cadence, time and ownership requirements. Multiple matches refuse with
 `no_matching_schedule` and `unmatched.mismatched:["ambiguous_identity"]` through
@@ -350,8 +355,9 @@ without an extra total deadline. Request failures (`classification_unavailable`)
 and malformed output (`classification_invalid`) retry only the original
 candidate with persistent 5/10/20/30-second capped delay. The private row keeps
 separate consecutive request-failure and invalid-output counters; each kind
-resets the other counter. Local storage/configuration failures have distinct
-codes and do not consume either classifier budget.
+resets the other counter. The index is rebuilt from the same private candidate
+when an invalid retry resumes after restart. Local storage/configuration
+failures have distinct codes and do not consume either classifier budget.
 Both this classifier and the wake-permission classifier think at
 `swarm.policy_reasoning_effort`, independent of the conversation's level; an
 empty setting sends the background default `low` through

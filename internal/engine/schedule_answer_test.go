@@ -292,7 +292,7 @@ func TestScheduleAnswerUnknownAuthorityFailsClosed(t *testing.T) {
 					want = "schedule_receipt_unavailable"
 				}
 			}
-			_, failure := e.verifyScheduleAnswer(context.Background(), turn, []string{fixtureScheduleClaim})
+			_, failure := e.verifyScheduleAnswer(context.Background(), turn, []string{fixtureScheduleClaim}, false)
 			if failure == nil || failure.Code != want || failure.Hash == "" {
 				t.Fatalf("missing authority treated as truth: %+v want=%s", failure, want)
 			}

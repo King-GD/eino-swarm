@@ -1907,8 +1907,15 @@ existing single correction. The actual next manager input must ask for an
 existing ID or removal of the assertion and forbid scheduling to justify it.
 Counterexamples retain unknown IDs, another
 conversation's objects, inactive rows, mismatched cadence/time and missing
-current-turn receipts as refusals. Policy input remains `messages` plus `now`;
-private `quote` and `scope_quote` never enter public Trace or correction text.
+current-turn receipts as refusals. The initial policy input and Decisions
+screening use `messages` plus `now`. `schedule_answer_references_http_test.go`
+checks that the next chat extraction after an invalid witness indexes the same
+private candidate and resolves references against the original mixed-language
+Markdown. The real scheduled receipt must still match. The process fixtures
+exercise persisted retry counters across replacement. `schedule_answer_references_test.go`
+checks exact text, index limits, cross-message and out-of-range refusals and
+legacy responses. Private quotes and source references stay out of public Trace
+and correction text.
 `internal/engine/goal_schedule_claim_test.go` checks the real Registry/HTTP
 path for failed and corrected scheduling claims, automatic goal continuation
 and a durable three-failure cap. It keeps `goal_blocked` false, the original
@@ -2087,7 +2094,9 @@ a pre-rewrite build (`bb153596`), after three invalid scope quotes, and verifies
 that handoff records its old candidate marker alongside reasoning and raw
 Responses output. The replacement must run once without tools, retain that
 reasoning, and publish its verified answer once on the original turn.
-Run with the absolute paths of the two built engine binaries:
+For this API-only case, `go build -trimpath` keeps the historical binary from
+discovering its checkout and rebuilding its frontend. Run with the absolute
+paths of the two built engine binaries:
 
 ```sh
 ZWAI_DEFERRED_SCHEDULE_OLD_BINARY=/absolute/historical-zwai \
@@ -3417,7 +3426,8 @@ Schedule-answer admission calls the same thread model separately from the
 manager and worker streams. The fixture recognizes the exact System protocol
 from `internal/engine/schedule_answer.go`, with two System/User string messages,
 non-streaming Generate, no tools and `tool_choice: "none"`. Its User JSON must
-contain only nonempty `messages` and RFC3339 `now`. Only the fixture's three
+contain nonempty `messages` and RFC3339 `now`, with an optional `sources` index
+bound exactly to those known messages. Only the fixture's three
 fixed manager answers (checkpoint complete, independently owned operation
 active, existing operation complete) receive `{"claims":[]}`. Unknown or mixed
 candidates and malformed protocol requests return HTTP 400. Human text and

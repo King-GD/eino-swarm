@@ -75,6 +75,29 @@ class ScheduleAnswerFixtureTests(unittest.TestCase):
             with self.subTest(omitted=omitted):
                 self.assertEqual(self.claims(body), {"claims": []})
 
+    def test_sources_must_index_each_known_candidate_in_order(self):
+        candidates = ["The offline checkpoint completed.", "The existing operation completed."]
+        base = self.policy(candidates)
+        data = json.loads(base["messages"][1]["content"])
+        sources = [dict(id=1, message=1, text=candidates[0]), dict(id=2, message=2, text=candidates[1])]
+        data["sources"] = sources
+        base["messages"][1]["content"] = json.dumps(data)
+        self.assertEqual(self.claims(base), {"claims": []})
+        for malformed in (
+            None, [], sources[:1], sources[::-1],
+            [dict(sources[0], id=True), sources[1]],
+            [dict(sources[0], message=1.0), sources[1]],
+            [sources[0], dict(sources[1], text=candidates[0])],
+            [sources[0], dict(sources[1], extra="unexpected")],
+        ):
+            with self.subTest(sources=malformed):
+                base["messages"][1]["content"] = json.dumps(dict(data, sources=malformed))
+                self.refused(base)
+        unknown = dict(data, messages=[candidates[0], "Unknown output."])
+        unknown["sources"] = [sources[0], dict(sources[1], text="Unknown output.")]
+        base["messages"][1]["content"] = json.dumps(unknown)
+        self.refused(base)
+
     def test_unknown_mixed_empty_and_malformed_candidate_data_fail_closed(self):
         invalid = [dict(messages=["A future check is armed."], now="2026-10-24T05:06:07+08:00"),
             dict(messages=["The offline checkpoint completed.", "Unknown operation."], now="2026-10-24T05:06:07+08:00"),

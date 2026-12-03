@@ -114,16 +114,32 @@ func restartClassificationMatches(input restartModelInput, prompt, answer string
 		return false
 	}
 	var candidate struct {
-		Messages []string `json:"messages"`
-		Now      string   `json:"now"`
+		Messages []string        `json:"messages"`
+		Now      string          `json:"now"`
+		Sources  json.RawMessage `json:"sources"`
 	}
 	decoder := json.NewDecoder(strings.NewReader(input.Messages[1].Content))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&candidate) != nil || decoder.Decode(new(any)) != io.EOF || len(candidate.Messages) != 1 || candidate.Messages[0] != answer {
+	if decoder.Decode(&candidate) != nil || decoder.Decode(new(any)) != io.EOF || len(candidate.Messages) != 1 || candidate.Messages[0] != answer || !restartClassificationSourcesMatch(candidate.Sources, answer) {
 		return false
 	}
 	_, err := time.Parse(time.RFC3339, candidate.Now)
 	return err == nil
+}
+
+func restartClassificationSourcesMatch(raw json.RawMessage, answer string) bool {
+	if len(raw) == 0 {
+		return true
+	}
+	var sources []struct {
+		ID      int    `json:"id"`
+		Message int    `json:"message"`
+		Text    string `json:"text"`
+	}
+	decoder := json.NewDecoder(strings.NewReader(string(raw)))
+	decoder.DisallowUnknownFields()
+	return decoder.Decode(&sources) == nil && len(sources) == 1 &&
+		sources[0].ID == 1 && sources[0].Message == 1 && sources[0].Text == answer
 }
 
 func assertUpgradePrivateTable(t *testing.T, dbPath string, want bool) {
