@@ -166,6 +166,7 @@ func (r *run) begin(current json.RawMessage) error {
 	r.state.Heat = orEmptyHeat(previous.Heat)
 	r.state.Components = orEmptyComponents(previous.Components)
 	r.state.Clouds = orEmptyClouds(previous.Clouds)
+	r.state.Relations = previous.Relations
 	// Steps are rebuilt from the current pipeline, so a panel stored before a
 	// step retired keeps only the statuses this producer still reports.
 	for i, step := range Steps {

@@ -1,14 +1,14 @@
 import { sha256 } from "@noble/hashes/sha2.js"
 import { bytesToHex } from "./bytes"
 import type { RemoteLink } from "./link"
-import { OpTaskPanelCancel, OpTaskPanelClose, OpTaskPanelRead, OpTaskPanels, type TaskPanelManifest, type TaskPanelTransfer } from "./rpc"
+import { OpTaskPanelCancel, OpTaskPanelClose, OpTaskPanelRead, OpTaskPanels, type RemoteRequest, type TaskPanelManifest, type TaskPanelTransfer } from "./rpc"
 import type { PanelChange, TaskPanel } from "../../../frontend/src/task-panels/types"
 
 // Match the protocol ceiling, including the pinned definition and envelope.
 // The PC still enforces its configured, potentially smaller state budget.
 export const maxTaskPanelTransferBytes = 64 << 20
 const chunkBytes = 36 << 10
-const easmPanelVersion = "2"
+const easmPanelVersion = "3"
 
 export class TaskPanelReadError extends Error {
   constructor(readonly code: string, message: string) { super(message) }
@@ -32,8 +32,23 @@ export function validatePanelManifest(value: unknown, threadId: string): TaskPan
   return value as TaskPanelManifest[]
 }
 
+// The released v2 PC rejects an unfamiliar version before reading the manifest.
+const v2Links = new WeakSet<RemoteLink>()
+async function panelRead(link: RemoteLink, request: Omit<RemoteRequest, "v" | "id">, signal?: AbortSignal) {
+  const options = { signal, dropOnTimeout: false }
+  if (request.transfer_id) return link.rpc(request, options)
+  const version = v2Links.has(link) ? "2" : easmPanelVersion
+  const response = await link.rpc({ ...request, easm_panel_version: version }, options)
+  if (version === "3" && !signal?.aborted && !response.ok && response.code === "bad_request" && response.error === "invalid panel request identity") {
+    const fallback = await link.rpc({ ...request, easm_panel_version: "2" }, options)
+    if (fallback.ok) v2Links.add(link)
+    return fallback
+  }
+  return response
+}
+
 export async function listTaskPanels(link: RemoteLink, threadId: string, signal?: AbortSignal): Promise<TaskPanelManifest[]> {
-  const result = await link.rpc({ op: OpTaskPanels, thread_id: threadId, easm_panel_version: easmPanelVersion }, { signal, dropOnTimeout: false })
+  const result = await panelRead(link, { op: OpTaskPanels, thread_id: threadId }, signal)
   if (signal?.aborted) throw new DOMException("Aborted", "AbortError")
   if (!result.ok) throw new TaskPanelReadError(result.code ?? "panel_read_failed", result.error ?? "Could not load task panels")
   return validatePanelManifest(result.task_panels, threadId)
@@ -90,9 +105,9 @@ export async function readTaskPanel(link: RemoteLink, threadId: string, panelId:
   try {
     for (;;) {
       if (signal?.aborted) throw new DOMException("Aborted", "AbortError")
-      const response = await link.rpc({ op: OpTaskPanelRead, thread_id: threadId, panel_id: panelId,
-        ...(first ? { transfer_id: first.id, offset } : { easm_panel_version: easmPanelVersion, base_revision: baseRevision }),
-      }, { signal, dropOnTimeout: false })
+      const response = await panelRead(link, { op: OpTaskPanelRead, thread_id: threadId, panel_id: panelId,
+        ...(first ? { transfer_id: first.id, offset } : { base_revision: baseRevision }),
+      }, signal)
       if (signal?.aborted) throw new DOMException("Aborted", "AbortError")
       if (!response.ok) throw new TaskPanelReadError(response.code ?? "panel_read_failed", response.error ?? "Panel read failed")
       const chunk = response.panel_transfer

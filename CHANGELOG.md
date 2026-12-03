@@ -278,6 +278,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   contract that also covered Nuwa orchestration now covers only those.
   (`F-141`, `C-037`)
 
+- The inspector's Task panels tab is now **Knowledge graph** on PC, Web and paired phones. It is always there for an open conversation and shows an empty state until a panel arrives; an EASM run fills it with the graph and its heat trend, supply-chain and cloud provider cards. The expanded EASM view is titled "· Knowledge graph".
+
 - The FOFA palette now restyles components through tokens the components read, instead of global overrides outside the cascade layers. A class passed by a caller (for example a round voice button) keeps working under FOFA. Palette tokens moved to `frontend/src/styles/palettes.css`. zwai keeps its colors; its tooltips take the translucent glass described below.
 
 - Under FOFA, the context-usage hover card uses the ordinary dark tooltip instead of a bordered solid panel, its ring icon has no hover slab, and a card waiting on your answer keeps a neutral border with the orange heading.
@@ -381,6 +383,65 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - PC and Web voice settings can choose a preferred microphone or follow the operating-system input. Phones use their own microphone. (`F-148`, `C-048`)
 
 ### Changed
+
+- Folding the EASM root now hides every branch, including groups that are already
+  folded, and hovering the root lights only its direct children. Any other node
+  still lights its whole line.
+
+- Any EASM graph node with children can be collapsed and expanded from its canvas
+  badge; a phone, which has no hover, folds from the node card instead, and the
+  desktop details card no longer repeats the control.
+  Folding keeps the layout and zoom, survives the expanded view, and a search hit
+  inside a folded branch opens its path. The badge sits beside the node instead of
+  over it and shows `−` only on hover, so the target is not badged when the graph
+  opens. Hovering a node highlights its whole line from the target to its leaves
+  and dims the rest.
+
+- Hovering an EASM node brings back the ties a folded branch or a merged group
+  hides: the nodes tied to it appear on their own at the positions they kept,
+  while the rest of the branch stays folded. Leaving the node folds them away
+  again, so a fold still tames the portrait, and a type-hidden node stays hidden.
+
+- As in FOFA AI, the EASM graph draws the target and related organizations as a blue
+  building and keeps the yellow icon for certificate organizations. The target keeps
+  its glow, and its logo appears in the node details.
+
+- Each EASM node type can be hidden or merged on its own. Selecting a type icon
+  opens a two-item menu: **Hide** / **Show**, and **Merge** / **Unmerge**, which is unavailable while the type is hidden. A
+  hidden type's icon is dimmed and a merged one carries a small Layers mark; the
+  menu header names the type and its node count; the icons have no hover tooltip,
+  so none lingers over the graph after a menu closes. The Layers button beside
+  Fit view toggles **Merge all types** and replaces the former "Fold same-type
+  nodes" switch: every merged type hangs under one group node tied to the target,
+  folded with a `+N` count, and hidden types stay hidden. Showing a type that was
+  merged when hidden merges it again. Hiding or merging a type no longer takes the
+  clues found through it: a shown node whose parent was hidden or merged hangs from
+  its nearest shown ancestor. A **Reset** button joins the graph toolbar while a
+  type is hidden or only some types are merged (Merge all undoes itself), with a
+  tooltip naming the hidden and merged counts and a reserved slot so the legend
+  does not rewrap; the summary line above the graph keeps only the counts. A search hit in a hidden type says so and offers
+  **Show**, which shows it and selects the hit. Changing one type keeps
+  the branches the user collapsed elsewhere. The type icons are smaller so the row
+  fits the side panel.
+
+- EASM panels can carry cross-branch relations between existing nodes (definition
+  v3). The graph does not draw them by default and they do not move the layout.
+  Hovering one end lights the other end and draws an arrowed line between them,
+  solid when the relation is confirmed and dashed when it is not. Paired phones receive the fields supported by their bundled panel version.
+
+- The EASM graph can show vulnerability, URL, person, address and other nodes, each
+  with its own icon and colour. A published mailbox is contact detail of the node it
+  belongs to (`detail.emails[] = {address, label?}`) and appears in that node's
+  details, not as a person node of its own. The EASM panel definition is now v3;
+  saved v1 and v2 portraits upgrade at startup and a paired phone receives the
+  contract its bundle names.
+
+- The EASM panel hides empty heat trend, supply-chain and hosting provider cards
+  after collection. Collection failures remain available in the task's tool results.
+
+- The EASM graph search placeholder lists organizations, domains and certificates.
+
+- The EASM panel has one expand button beside its title.
 
 - The EASM hosting provider table defaults to showing up to five services per provider.
   New collections query services for at most five providers.
