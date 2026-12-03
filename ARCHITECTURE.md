@@ -302,9 +302,12 @@ Manager prose admission for scheduled-work claims lives in
 policy call classifies candidate assertions by stance, time and attribution.
 Only affirmed, current, assistant-owned assertions enter schedule verification;
 denials, status-only reports, relayed human prohibitions and ended/cancelled
-historical waits do not assert an armed wait. Quotes retain their contiguous
-semantic context rather than isolating an affirmative fragment. Missing or
-invalid classification fields retry the original candidate as malformed output.
+historical waits do not assert an armed wait. The classifier is asked to return
+only concrete app claims. It omits observations about explicitly identified
+external operators, including from a mixed passage whose app claim still needs
+verification. Quotes copy contiguous candidate text verbatim. An explicit
+destination witness is copied from within that quote. Missing or invalid
+classification fields retry the original candidate as malformed output.
 After that structural validation, an item without any schedule ID, delay,
 interval, cron or next-run time does not enter matching and cannot reject the
 answer by itself. Concrete claims still require persisted evidence.
@@ -312,10 +315,10 @@ Scope can be `thread`, `independent`, `unspecified` or `external`. For an
 application claim with no stated destination, the classifier uses
 `unspecified`. Cadence alone does not identify a destination. A `thread` or `independent` scope
 needs an exact `scope_quote` from the claim's passage, and a claimed schedule
-ID must occur in that passage. External observations keep their exact
-candidate `quote`, cite the external operator with a contiguous `scope_quote`
-inside it, and carry no app schedule ID. The host verifies any separate
-application claims in the same candidate. The policy request remains limited to candidate `messages` and
+ID must occur in that passage. If a classifier still returns an external item,
+the decoder requires its exact candidate quote, the external operator's
+verbatim `scope_quote` inside it, and the absence of an app schedule ID.
+The policy request remains limited to candidate `messages` and
 `now`, without injecting a schedule inventory. Code checks an explicit ID against
 the persisted object together with any explicitly stated scope. Without an
 ID or explicit scope, a concrete claim must have exactly one object satisfying all
@@ -377,11 +380,11 @@ responses uses its actual tool receipts for a tool-free rewrite in the same
 turn. The rewrite drops superseded private prose and answer markers from its
 input, including legacy checkpoint history. It retains reasoning, Responses
 replay items and tool receipts. The replacement goes through ordinary answer
-admission under its own candidate identity. If verification
-still cannot complete, the host can publish its own fixed answer without a
-scheduling claim. An exhausted request-failure or mixed-attempt budget retains
-its existing Continue/Stop pause. A reached manager cap uses the ordinary cap
-path. Stop cancels a request or wait. A human steer supersedes the private
+admission under its own candidate identity. If verification still cannot
+complete, the host can publish a fixed message that reports the scheduling
+check failure and the unpublished final. An exhausted request-failure or
+mixed-attempt budget retains its existing Continue/Stop pause. A reached manager
+cap uses the ordinary cap path. Stop cancels a request or wait. A human steer supersedes the private
 candidate and continues with actual receipts.
 
 An otherwise empty scheduled check can request one correction in its original

@@ -1835,11 +1835,15 @@ rearm returns `cadence_type:every` and the persisted timestamp.
 guidance, exact Scheduled facts and automatic-turn tool restrictions. It also
 preserves the previous runtime continuation cue's provenance compatibility.
 `internal/engine/schedule_answer_meaning_test.go` exercises nonclaim publication
-through Registry/HTTP and decoder filtering/invalid fields. No external model
-is used in regression tests. Structured classification
-requires stance, time and attribution; nonaffirmative, noncurrent and reported
-items cannot require a matching armed plan. These offline fixtures prove the
-protocol and runtime boundary, not an external model's semantic accuracy.
+through Registry/HTTP, including the app-only extraction request, a mixed
+answer requiring app-schedule verification and strict decoding of external
+items from a classifier that still emits them. Structured classification
+requires stance, time and attribution. Nonaffirmative, noncurrent and reported
+items cannot require a matching armed plan. In the PC schedule-answer spec,
+repeated malformed quotes on both candidates leave a single tool result and
+six Trace diagnostics. The fixed publication-failure message appears live and
+after reload. The fixtures exercise the protocol and runtime boundary with an
+offline provider.
 
 `internal/engine/schedule_answer_model_http_test.go` exercises actual chat
 and Gateway Decisions requests for all three Settings choices, disabled

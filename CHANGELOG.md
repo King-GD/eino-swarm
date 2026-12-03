@@ -8,6 +8,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- The final-answer classifier extracts concrete schedules claimed for this app.
+  Observations about external automation can stay in the answer without extra
+  quote extraction. When the checker still fails, the final message explains
+  that the answer could not be published. (`C-009`)
 - Desktop, Web and paired phones show the last check time for a recurring
   wait after a quiet check, including Run now. Quiet checks stay out of chat.
 - Desktop and Web expose first-byte and stream idle limits under Settings →

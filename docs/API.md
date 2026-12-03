@@ -3491,8 +3491,9 @@ old candidate stays private. An executable goal or active same-thread wake
 continues the next user-work slice within the same turn and Registry. In an
 ordinary turn, consecutive invalid responses for the final candidate lead to a
 tool-free rewrite from actual receipts. The replacement uses ordinary answer
-admission. If verification still cannot complete, the host can publish a
-fixed answer that contains no scheduling claim. A real manager cap still uses
+admission. If verification still cannot complete, the host can publish a fixed
+message explaining that the scheduling check prevented publication of the final
+answer. A real manager cap still uses
 the ordinary cap pause. Request-failure and mixed-attempt budgets retain their
 existing Continue/Stop pause. Only a confirmed mismatch uses the claim
 correction allowance. Already committed `schedule_task`
