@@ -188,3 +188,20 @@ test("keeps the current activity, elapsed time and disclosure on one visible lin
   await row.click()
   await expect(page.getByTestId("thought-toggle")).toHaveCount(0)
 })
+
+test("a completed wait shows a compact status in the transcript", async ({ page }) => {
+  await page.route(/\/api\/threads\/[^/]+\/log(?:\?|$)/, async route => {
+    const response = await route.fetch()
+    const base = { thread_id: new URL(route.request().url()).pathname.split("/")[3], turn_id: "wait-outcome", agent_id: "manager", created_at: new Date().toISOString() }
+    const call = { tool_call_id: "wait-status" }
+    await route.fulfill({ response, json: { ...await response.json(), events: [
+      { ...base, ...call, seq: 1, kind: "tool_call", text: 'wait_agents({"agent_ids":["a","b"]})' },
+      { ...base, ...call, seq: 2, kind: "tool_result", text: '{"agents":[{"agent_id":"a","status":"done"},{"agent_id":"b","status":"running"}],"timed_out":false}' },
+      { ...base, seq: 3, kind: "agent_message", text: "Wait snapshot" },
+      { ...base, seq: 4, kind: "done", text: "Wait snapshot" },
+    ] } })
+  })
+  await freshConversation(page)
+  await page.getByTestId("turn-process").click()
+  await expect(page.getByText("Completed", { exact: true })).toBeVisible()
+})
