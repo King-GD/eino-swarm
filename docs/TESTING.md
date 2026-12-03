@@ -1940,14 +1940,26 @@ reported live conversation, its credentials or its successful schedule.
 
 `internal/engine/schedule_answer_invalid_budget_http_test.go` drives the real
 Registry, HTTP adapter and persistent store. Three malformed HTTP 200 responses
-defer once with `detail:"invalid"`; alternating unavailable/invalid responses
-stop at the sixth attempt with `detail:"attempts"`. A legal third response after
+defer once with `detail:"invalid"` and lead to a bounded same-turn rewrite;
+alternating unavailable/invalid responses still stop at the sixth attempt with
+`detail:"attempts"`. A legal third response after
 two invalid ones publishes the original answer once. Both switch directions
 reset only the opposite consecutive count. The tests retain the original
 manager/tool invocation counts, unchanged committed schedule row and untouched
 claim-correction allowance, and check public events, broadcasts, Trace and replay
 for withheld prose or decoder fragments. Every invalid structural category is
 also exercised through a real HTTP response, rather than only the decoder.
+
+`internal/engine/schedule_answer_scope_recovery_http_test.go` returns a
+valid JSON claim with an invalid external scope witness three times after a
+real tool call. It checks the unpublished candidate and nested final reason,
+the three individual Trace attempts, the tool-free reply's actual receipt,
+one live and durable publication, and the original correction allowance.
+Stop and steer cancel the live retry timer. The genuine manager cap keeps its
+own reason through handoff. `schedule_answer_delivery_test.go` reopens
+exhausted ordinary and already-rewritten candidates from the durable store.
+It also checks the fixed fallback and refuses model prose marked as a trusted
+fallback. This test scope leaves the original quote and scope validation intact.
 
 `internal/provider/isolated_recovery_test.go` crosses the real HTTP adapter:
 classification header timeouts use one full request budget with no implicit
@@ -1992,13 +2004,15 @@ an executable owner: Continue, an already approved pause, queued human steer,
 decline and Stop retain their existing semantics without duplicate continuation
 or losing an input arriving before pause installation.
 Desktop `frontend/src/components/app/backoff-notice.test.tsx` and phone
-`mobile/src/lib/transcript-backoff.test.tsx` exercise all eleven invalid-response
-`detail` values and all three deferral-limit values through the displayed retry
-explanation. Missing, unknown, wrong-code and non-string details retain the old
-generic invalid-response message, with no raw model fragment displayed. Deferral
-copy states that verification was deferred, without promising another retry or
-claiming that the private candidate was false. The event kind and text-JSON
-payload remain compatible with old events.
+`mobile/src/lib/transcript-backoff.test.tsx` cover suppression of invalid waits
+and invalid-budget deferral in chat and replay. Request-failure and total-attempt
+notices remain visible. The event kind and text JSON remain compatible with old
+events. `frontend/e2e/schedule-answer.spec.ts` runs the real engine through
+three invalid witnesses, checks the delivered reply after reopening history,
+and compares the four expanded desktop Trace rows with the Trace API.
+The iOS `testCompletedAnswerKeepsInvalidScopeQuoteRetriesOutOfChat` and Android
+`completedAnswerKeepsInvalidScopeQuoteRetriesOutOfChat` packaged fixture cases
+repeat the mobile transcript check on initial open and reopen.
 `internal/engine/schedule_answer_deferred_restore_test.go` crosses real engine
 and HTTP boundaries: a restored ordinary pause needs only one human Continue,
 and a deferred report retains its actual tool receipt while rejecting an

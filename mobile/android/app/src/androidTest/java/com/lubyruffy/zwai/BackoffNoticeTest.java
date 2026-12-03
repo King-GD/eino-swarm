@@ -95,6 +95,40 @@ public class BackoffNoticeTest {
         }
     }
 
+    @Test
+    public void completedAnswerKeepsInvalidScopeQuoteRetriesOutOfChat() throws Exception {
+        Intent intent = instrumentation.getTargetContext().getPackageManager()
+            .getLaunchIntentForPackage(instrumentation.getTargetContext().getPackageName());
+        assertNotNull(intent);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        Activity activity = instrumentation.startActivitySync(intent);
+        assertTrue(activity instanceof MainActivity);
+        try {
+            selectOfflineInput((MainActivity) activity, "zh", "invalid-answer-complete");
+            click(waitFor("返回", true));
+            for (String phase : new String[] { "invalid-answer-first-open", "invalid-answer-reopened" }) {
+                click(waitFor("打开 Sweep the unused exports", true));
+                waitFor("The inspection is complete.", false);
+                for (AccessibilityNodeInfo node : nodes(ui.getRootInActiveWindow())) {
+                    if (!node.isVisibleToUser()) continue;
+                    String text = String.valueOf(node.getText()) + " " + node.getContentDescription();
+                    for (String forbidden : new String[] {
+                        "重试未发布答复的核对", "核对响应无效", "scope_quote", "private-answer", "核对暂缓后",
+                    }) assertFalse("Verification details stay out of chat: " + forbidden, text.contains(forbidden));
+                    assertFalse("A completed answer has no pause controls", named(node, "继续") || named(node, "停止"));
+                }
+                saveEvidence("zh", phase);
+                click(waitFor("返回", true));
+            }
+        } catch (Exception | AssertionError failure) {
+            try { saveEvidence("zh", "invalid-answer-failure"); }
+            catch (Exception evidenceFailure) { failure.addSuppressed(evidenceFailure); }
+            throw failure;
+        } finally {
+            instrumentation.runOnMainSync(activity::finish);
+        }
+    }
+
     /** The public old APK is a control for runtime failures before new-notice assertions. */
     @Test
     public void legacyModelErrorControlKeepsItsStatusWhenReopened() throws Exception {

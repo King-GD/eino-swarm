@@ -313,9 +313,9 @@ application claim with no stated destination, the classifier uses
 `unspecified`. Cadence alone does not identify a destination. A `thread` or `independent` scope
 needs an exact `scope_quote` from the claim's passage, and a claimed schedule
 ID must occur in that passage. External observations keep their exact
-candidate `quote` and carry no app schedule ID. The host ignores their
-`scope_quote` and verifies any separate application claims in the same
-candidate. The policy request remains limited to candidate `messages` and
+candidate `quote`, cite the external operator with a contiguous `scope_quote`
+inside it, and carry no app schedule ID. The host verifies any separate
+application claims in the same candidate. The policy request remains limited to candidate `messages` and
 `now`, without injecting a schedule inventory. Code checks an explicit ID against
 the persisted object together with any explicitly stated scope. Without an
 ID or explicit scope, a concrete claim must have exactly one object satisfying all
@@ -364,17 +364,22 @@ invalid responses, or six total attempts on the same candidate, it becomes
 `deferred` durably and its unpublished text remains private. The retry time,
 both counters and decision save atomically; `model_backoff` records `wait_ms:0`
 and a closed `detail` of `unavailable`, `invalid` or `attempts` for the limit.
-Invalid retry receipts carry only a closed validation-reason `detail`, never
-raw decode errors, model output, quotes or candidate prose. Desktop and phone
-localize that reason; older receipts without it retain the generic message.
+The final invalid attempt has its own zero-wait receipt before deferral.
+Invalid attempts carry only a closed validation-reason `detail`, with raw
+decode errors, model output and quotes kept private. Desktop and phone retain
+invalid attempts and the invalid-budget deferral in Trace, outside the chat.
 This decision does not establish a false schedule claim or consume its
 correction allowance.
-The same turn, Registry and workers keep their identities: an executable goal
+The same turn, Registry and workers keep their identities. An executable goal
 or active same-thread wake permits the next manager work slice with real tool
-receipts, while an ordinary turn uses the existing human Continue/Stop pause.
-The old candidate is not retried or published. Stop cancels a request or wait;
-a human steer supersedes the unpublished candidate and continues with actual
-receipts. The limits are internal config policy constants, not new settings.
+receipts. An ordinary turn whose final candidate exhausted consecutive invalid
+responses uses its actual tool receipts for a tool-free rewrite in the same
+turn. The replacement goes through ordinary answer admission. If verification
+still cannot complete, the host can publish its own fixed answer without a
+scheduling claim. An exhausted request-failure or mixed-attempt budget retains
+its existing Continue/Stop pause. A reached manager cap uses the ordinary cap
+path. Stop cancels a request or wait. A human steer supersedes the private
+candidate and continues with actual receipts.
 
 An otherwise empty scheduled check can request one correction in its original
 turn. The manager saves the `scheduled_no_activity` receipt before sending the
@@ -1420,8 +1425,9 @@ Desktop/Web notice details aggregate callers from those receipts, including
 zero-duration waits attached to an existing notice, without creating workers.
 Rewind removes caller observations at or after its cut. The explanation does
 not infer a failure of every waiting caller or identify the cooldown trigger.
-Classification recovery instead uses `scope: "schedule_answer"`, candidate ID
-and a failure/deferred code, with separate readable notices. Its isolated
+Classification recovery uses `scope: "schedule_answer"`, the candidate ID and a
+failure or deferred code. Chat displays transport recovery; invalid-response
+attempts and invalid-budget deferral stay in Trace. The isolated
 requests cannot start, recover or wait on this origin gate. Discovery and
 embeddings retain their separate clients; no cross-process or server-wide rate
 limit is implied. See `C-029` and

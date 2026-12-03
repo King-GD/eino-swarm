@@ -39,7 +39,12 @@ export function backoffBlocks(blocks: Block[], ev: SwarmEvent, role?: string): B
   }
   const notice = modelBackoffNotice(ev.text)
   if (!notice) return blocks
-  const row = { ...block(ev, "notice", notice.text), cooldownId: notice.cooldownId, backoff: context }
+  const row = "traceOnly" in notice
+    ? { ...block(ev, "trace", context.code ?? ""), quiet: true, traceKind: ev.kind, detail: JSON.stringify({
+      scope: "schedule_answer", candidate_id: notice.candidateId, attempt: context.attempt,
+      code: context.code, detail: context.detail, wait_ms: notice.waitMs, last_failure: context.lastFailure,
+    }, null, 2) }
+    : { ...block(ev, "notice", notice.text), cooldownId: notice.cooldownId, backoff: context }
   return blocks.some((old) => old.id === row.id) ? blocks : [...blocks, row]
 }
 

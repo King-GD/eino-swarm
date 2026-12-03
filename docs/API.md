@@ -3472,10 +3472,15 @@ These retries neither repeat manager/tools nor consume schedule-claim correction
 Three consecutive request failures, three consecutive invalid responses, or
 six total attempts atomically defer that candidate and retain its unpublished
 bytes. These limits are internal config constants, not Settings fields. The
-old candidate is not retried. An executable goal or active same-thread wake
-continues the next user-work slice within the same turn and Registry; without such an owner, the existing human Continue/Stop pause
-controls further work. Deferral does not prove the schedule claim false, publish
-its prose or grant another claim correction. Already committed `schedule_task`
+old candidate stays private. An executable goal or active same-thread wake
+continues the next user-work slice within the same turn and Registry. In an
+ordinary turn, consecutive invalid responses for the final candidate lead to a
+tool-free rewrite from actual receipts. The replacement uses ordinary answer
+admission. If verification still cannot complete, the host can publish a
+fixed answer that contains no scheduling claim. A real manager cap still uses
+the ordinary cap pause. Request-failure and mixed-attempt budgets retain their
+existing Continue/Stop pause. Only a confirmed mismatch uses the claim
+correction allowance. Already committed `schedule_task`
 and `schedule_wake` rows remain unchanged. Attempts, next retry time, both
 consecutive counts and deferral survive restart. A deferred candidate cannot
 reclaim the critical path or overwrite a newer checkpoint with its old transcript.
@@ -3487,8 +3492,10 @@ is deferred before another model request.
 
 Candidate `model_backoff` records have `agent_id:"schedule-answer-policy"` and
 text JSON `{scope:"schedule_answer",attempt,wait_ms,code,candidate_id,detail?,last_failure?}`.
-Normal retries use `classification_unavailable` or `classification_invalid`;
-the durable cap uses `classification_deferred` with `wait_ms:0`. Invalid retry
+Normal retries use `classification_unavailable` or `classification_invalid`.
+A budget-ending invalid attempt has its own `classification_invalid` receipt
+with `wait_ms:0`, immediately before `classification_deferred` with `wait_ms:0`.
+Invalid retry
 `detail` is limited to `missing_message`, `json`, `trailing`, `claim_list`,
 `claim_meaning`, `claim_shape`, `unspecified_scope_quote`, `scope_quote`,
 `schedule_id`, `quote_not_in_candidate`, `next_run_at` or `decision_response`. The deferred receipt
@@ -3499,12 +3506,10 @@ or `classification_invalid`, and the latter uses the same closed detail
 values as an invalid retry. The field may be absent on older receipts or when
 recovery has no durable evidence of the final attempt. Diagnostics carry
 neither raw errors nor model response text, quotes, or candidate prose. Markdown fences, extra fields and approximate
-quotes remain invalid. Desktop and phone identify invalid responses and failed requests in the
-deferral notice and show the limit and any specific response error in Retry
-details. Legacy deferrals with neither a failure code nor a single-kind cap
-use a neutral deferral notice.
-Deferral still means the retained answer is unpublished, with no promise to
-retry it. Chat distinguishes candidate recovery from service cooldowns.
+quotes remain invalid. Desktop and phone omit invalid attempts and invalid-budget
+deferrals from live chat and history playback. Phone history paging skips pages
+with only hidden diagnostics. The original receipts remain in Trace. Other
+deferral notices identify the relevant request failure or total-attempt budget.
 HTTP 200 with invalid classifier JSON remains diagnosable
 even if its LLM-call transport error is empty. Classification call records,
 transport errors and safe structural diagnostics remain in the original Trace;

@@ -14,6 +14,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   settles on recovery. Finished or mixed results still pause for a person.
   (`F-150`, `C-019`)
 
+- Ordinary turns deliver a same-turn answer after repeated invalid scheduling
+  verification responses. Desktop and phone keep format diagnostics in Trace.
 - Paired phones offer both task graph actions and a single dropdown for
   switching between the current task and project graph.
 - Keep the empty scheduled-check correction allowance across engine
