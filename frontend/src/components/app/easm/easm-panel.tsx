@@ -82,7 +82,7 @@ export function EasmPanel({ result, graphLoading, heatStatus, componentsStatus, 
         </div>
       </div>
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-2">
-        <AssetGraph result={shown} index={index} source={source} loading={graphLoading} visible={visible && !open} mobile={sheet !== undefined} collapsed={activeCollapsed} onCollapseChange={changeCollapsed} kinds={kinds} counts={counts} allNodes={result.nodes} modes={modes} onModesChange={changeModes} />
+        <AssetGraph result={shown} index={index} source={source} loading={graphLoading} visible={visible && !open} sheet={sheet} collapsed={activeCollapsed} onCollapseChange={changeCollapsed} kinds={kinds} counts={counts} allNodes={result.nodes} modes={modes} onModesChange={changeModes} />
         {showHeat && <HeatTrend heat={result.heat} loading={heatLoading} className="flex h-[260px] flex-col rounded-xl border bg-card p-3" />}
         {showComponents && <SupplyTable components={result.components} loading={componentsLoading} className="h-[360px]" sheet={sheet} visible={visible && !open} />}
         {showClouds && <CloudTable clouds={result.clouds} loading={cloudsLoading} className="h-[300px]" />}

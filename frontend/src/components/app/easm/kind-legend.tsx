@@ -16,11 +16,13 @@ const legendButton ="pointer-events-auto relative grid size-6 shrink-0 place-ite
 /** The type icons. Each one opens a two-item menu: hide or show the type, and
  *  merge or unmerge it (only while it is shown). The icon carries the state: a
  *  hidden type is dimmed, a merged one has a small Layers mark. */
-export function KindLegend({ kinds, counts, modes, onChange }: {
+export function KindLegend({ kinds, counts, modes, onChange, container }: {
   kinds: DisplayKind[]
   counts?: ReadonlyMap<DisplayKind, number>
   modes: KindModes
   onChange?: (next: KindModes) => void
+  /** Keeps menu focus inside the paired-phone sheet. */
+  container?: HTMLElement | null
 }) {
   const text = useEasmText()
   return (
@@ -50,7 +52,7 @@ export function KindLegend({ kinds, counts, modes, onChange }: {
                 listens for outside presses. Pressing its icon again in that
                 moment reopens the menu, and the same press would count as
                 outside and close it at once. The icon is never outside. */}
-            <DropdownMenuContent align="end" className="min-w-36"
+            <DropdownMenuContent container={container} align="end" className="min-w-36"
               onPointerDownOutside={(event) => { if (isOwnTrigger(event.detail.originalEvent.target, kind)) event.preventDefault() }}
               onFocusOutside={(event) => { if (isOwnTrigger(event.detail.originalEvent.target, kind)) event.preventDefault() }}>
               <DropdownMenuLabel className="flex items-center gap-2">

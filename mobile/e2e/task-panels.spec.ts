@@ -65,6 +65,21 @@ test("paired EASM shows the first certificate source and hides detached clues af
   await expectRootedGraph(true)
 })
 
+test("the paired knowledge graph type menu responds to touch within its sheet", async ({ page }) => {
+  await page.goto("/?mock=1&tick=0&panels=easm")
+  await expect(page.getByTestId("transcript")).toBeVisible()
+  await control(page, "snapshot", "mobile-easm", savedEasmGraph)
+
+  const sheet = page.getByRole("dialog", { name: "Knowledge graph" })
+  const kind = sheet.locator('[data-kind-trigger="domain"]')
+  await expect(kind).toHaveAttribute("data-kind-mode", "show")
+  for (const [label, mode] of [["Hide", "hide"], ["Show", "show"], ["Merge", "group"], ["Unmerge", "show"]]) {
+    await kind.tap()
+    await sheet.getByRole("menuitem", { name: label, exact: true }).tap()
+    await expect(kind).toHaveAttribute("data-kind-mode", mode)
+  }
+})
+
 test("paired EASM keeps collected rows and hides empty cards after collection stops", async ({ page }) => {
   await page.goto("/?mock=1&tick=0&panels=easm")
   await expect(page.getByTestId("transcript")).toBeVisible()

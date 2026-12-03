@@ -223,7 +223,7 @@ expanded dialog share it; it is not persisted. `KindLegend` draws one icon per
 type with its mode in `data-kind-mode` and its name, node count and state in the
 accessible name and tooltip; a hidden type is dimmed and a merged one carries a
 small Layers mark. Selecting an icon opens a two-item menu: **Hide** /
-**Show** (`toggleKindHidden`) and **Merge** / **Unmerge** (`toggleKindMerged`, disabled while hidden). Showing a type that was merged
+**Show** (`toggleKindHidden`) and **Merge** / **Unmerge** (`toggleKindMerged`, disabled while hidden). On a paired phone, tap the icon to open the menu inside the active sheet. Showing a type that was merged
 when hidden merges it again. The Layers button beside Fit view (`easm-merge-all`,
 `aria-pressed` while every shown type is merged) toggles `mergeAllKinds` /
 `unmergeAllKinds`; both keep hidden types hidden, and a type hidden before

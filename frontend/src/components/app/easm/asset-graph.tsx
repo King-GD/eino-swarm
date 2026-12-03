@@ -90,14 +90,14 @@ const pairKey = (a: string, b: string) => `${a}\n${b}`
 /** How long revealed nodes stay after the pointer leaves every node. */
 const REVEAL_LINGER_MS = 0
 
-export function AssetGraph({ result, index, source, loading = false, expanded = false, mobile = false, visible: active = true, collapsed = NO_COLLAPSED, onCollapseChange, kinds, counts, allNodes, modes = SHOW_ALL_KINDS, onModesChange }: {
+export function AssetGraph({ result, index, source, loading = false, expanded = false, sheet, visible: active = true, collapsed = NO_COLLAPSED, onCollapseChange, kinds, counts, allNodes, modes = SHOW_ALL_KINDS, onModesChange }: {
   result: EasmResult
   index: EasmIndex
   /** The graph before merging: hover reads a node's real ties from it. */
   source?: { result: EasmResult; index: EasmIndex }
   loading?: boolean
   expanded?: boolean
-  mobile?: boolean
+  sheet?: HTMLElement | null
   visible?: boolean
   /** Collapsed branches. The panel owns them so the side panel and the dialog
    *  show the same tree. */
@@ -112,6 +112,7 @@ export function AssetGraph({ result, index, source, loading = false, expanded = 
   modes?: KindModes
   onModesChange?: (next: KindModes) => void
 }) {
+  const mobile = sheet !== undefined
   const text = useEasmText()
   const textRef = useRef(text)
   textRef.current = text
@@ -756,7 +757,7 @@ export function AssetGraph({ result, index, source, loading = false, expanded = 
                 <ResetKindsButton kinds={legend} modes={modes} onChange={onModesChange} className={toolButton} />
               </> : null}
             </div>
-            {legend.length ? <KindLegend kinds={legend} counts={counts} modes={modes} onChange={onModesChange} /> : null}
+            {legend.length ? <KindLegend kinds={legend} counts={counts} modes={modes} onChange={onModesChange} container={sheet} /> : null}
           </div>
         </div>
         {cardNode ? (
