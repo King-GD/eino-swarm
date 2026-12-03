@@ -185,6 +185,14 @@ const answerFindText = new WeakMap<Block, string>()
 export function matchesProcessFind(block: Block, needle: string, revealIds: Set<string>): boolean {
   if (block.historyWork) return false
   if (block.kind === "reasoning" || block.kind === "tool") return revealIds.has(block.id)
+  if (block.kind === "question" && block.question) {
+    const { questions, answers } = block.question
+    return questions.some(({ id, header, prompt }) =>
+      header?.toLowerCase().includes(needle) ||
+      prompt.toLowerCase().includes(needle) ||
+      answers?.[id]?.toLowerCase().includes(needle),
+    )
+  }
   if (block.text.toLowerCase().includes(needle)) return true
   if (block.kind === "answer") {
     // The DOM can match through inline Markdown, such as "Progress **report**".

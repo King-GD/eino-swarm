@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from "vitest"
 
 import { api } from "@/lib/api"
 import { emptyTranscript, type Block, type TranscriptState } from "@/lib/transcript"
+import { ASK_OTHER_ID, ASK_OTHER_LABEL } from "@/lib/transcript-ask"
 import { useApp } from "@/store/app"
 import { Transcript } from "./transcript"
 
@@ -73,3 +74,60 @@ it("finds loaded process text without fetching folded history", async () => {
   await waitFor(() => expect(read).toHaveBeenCalledOnce())
   expect(read).toHaveBeenCalledWith("thread", 2, 3, 1, expect.any(AbortSignal))
 })
+
+it.each(["deployment region", "which cluster", "northern cluster", "wait for the canary"])(
+  "finds %s in an answered question without opening the process by hand",
+  async (query) => {
+    const at = "2026-01-01T00:00:00Z"
+    const turnId = "turn-1"
+    const common = { agentId: "manager", turnId, at }
+    const selected = { id: "north", label: "Northern cluster" }
+    const other = { id: ASK_OTHER_ID, label: ASK_OTHER_LABEL }
+    const blocks: Block[] = [
+      { ...common, id: "user", seq: 1, kind: "user", text: "Deploy the service" },
+      {
+        ...common, id: "ask", seq: 2, kind: "question", text: "ask_user",
+        question: {
+          callId: "call-1",
+          pending: false,
+          questions: [
+            {
+              id: "region", header: "Deployment region", prompt: "Which cluster should receive traffic?",
+              options: [selected, { id: "south", label: "Southern cluster" }, other],
+            },
+            {
+              id: "timing", prompt: "When should traffic move?",
+              options: [{ id: "now", label: "Immediately" }, { id: "later", label: "Tomorrow" }, other],
+            },
+          ],
+          answers: { region: selected.label, timing: "Wait for the canary" },
+        },
+      },
+      { ...common, id: "answer", seq: 4, kind: "answer", text: "Deployment complete" },
+    ]
+    const state: TranscriptState = {
+      ...emptyTranscript(),
+      agentOrder: ["manager"],
+      agents: { manager: { id: "manager", role: "manager", status: "done", activity: "", blocks } },
+      turns: [{ id: turnId, status: "done", userText: blocks[0].text, agentIds: [], startedAt: at, endedAt: at, completedSeq: 5 }],
+    }
+
+    useApp.setState({ activeId: "thread", transcriptMode: "user" })
+    const onFindCount = vi.fn()
+    const transcript = (findQuery: string) => (
+      <Transcript state={state} loaded findQuery={findQuery} onFindCount={onFindCount} onSelectAgent={() => {}} />
+    )
+    const view = render(transcript(""))
+    const fold = screen.getByTestId("turn-process")
+    expect(fold).toHaveAttribute("aria-expanded", "false")
+
+    view.rerender(transcript(query))
+    expect(fold).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByTestId("ask-card")).toBeVisible()
+    await waitFor(() => expect(onFindCount).toHaveBeenLastCalledWith(1))
+
+    view.rerender(transcript("southern cluster"))
+    expect(fold).toHaveAttribute("aria-expanded", "false")
+    expect(onFindCount).toHaveBeenLastCalledWith(0)
+  },
+)

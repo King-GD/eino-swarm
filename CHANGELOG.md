@@ -8,6 +8,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Desktop and Web find question titles, text, and submitted answers in folded
+  conversation details.
 - Desktop and Web find matches in loaded conversation details while keeping
   deferred history on demand. Completed turns show elapsed time in their
   completion row when there is no elapsed-time disclosure.
