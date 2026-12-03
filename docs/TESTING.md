@@ -7113,6 +7113,19 @@ without tools or retry; these knobs only affect the offline scheduled provider.
 Use separate ports, data and output directories for concurrent runs. The
 worker-ownership E2E failure fixture returns a genuinely empty response so it
 continues testing failed-check retention without rejecting valid text.
+`ZWAI_MOCK_SCHEDULE_QUIET=1` selects empty reports for the quiet-check case in
+that spec. It checks the banner, armed notice and Scheduled row against the
+stored timestamps after an automatic fire and **Run now**, and verifies that
+both archived turns stay out of chat. Run with a dedicated port, data directory
+and Playwright output directory. `internal/remote/schedule_snapshot_test.go`
+exercises both triggers through the encrypted phone link and reopen.
+`mobile/e2e/unread-completion.spec.ts` checks the phone's live and reopened
+wait alongside an earlier finding in Chromium and iPhone WebKit. The phone
+action regression checks a terminal watch frame arriving before the Run now
+reply. For the packaged iOS path, use `IOS_LAYOUT_SCENARIO=ios-quiet-wait.swift`
+and `IOS_LAYOUT_QUERY='/?mock=1&tick=0&history=quiet-wait'` with the private
+layout fixture below and run `BindFlowTests/testQuietCheckUpdatesWaitAndKeepsEarlierFinding`.
+
 `TestCreateScheduleUsesFrozenCapWhenTickerIsLive` is why inbox create
 (and resume/patch, and a standalone claim's default provider) reads the
 same snapshot the ticker froze, not a later `e.cfg.Swarm` write;

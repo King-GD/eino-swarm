@@ -236,6 +236,65 @@ test("a thread wake banner can run now instead of waiting", async ({
   }
 })
 
+test("automatic and manual quiet checks update the wait without adding chat bubbles", async ({ page, request }, info) => {
+  test.skip(process.env.ZWAI_MOCK_SCHEDULE_QUIET !== "1", "requires the offline quiet report")
+  await freshConversation(page)
+  const threadId = await page.locator('[data-testid="thread-row"][aria-current="true"]').getAttribute("data-id")
+  expect(threadId).toBeTruthy()
+  const everySeconds = 30
+  const created = await request.post("/api/schedules", {
+    data: { kind: "thread", thread_id: threadId, title: "Recurring check", prompt: "Inspect the current state.", every_s: everySeconds },
+  })
+  expect(created.status()).toBe(201)
+  const { schedule } = await created.json()
+  const schedulePath = `/api/schedules/${schedule.id}`
+  const banner = page.getByTestId("schedule-banner")
+  const transcript = page.getByTestId("transcript")
+  const armed = transcript.getByTestId("schedule-notice").filter({ hasText: "A wait is armed." })
+  const waitForQuiet = async (count: number) => {
+    await expect.poll(async () => {
+      const { runs } = await (await request.get(schedulePath)).json()
+      return runs.map((run: { status: string }) => run.status)
+    }, { timeout: 45_000 }).toEqual(Array(count).fill("quiet"))
+    const { schedule: current, runs } = await (await request.get(schedulePath)).json()
+    const trace = await (await request.get(`/api/trace/${runs[count - 1].turn_id}`)).json()
+    expect(trace.turn).toMatchObject({ status: "done", quiet: true })
+    const report = trace.events.find((event: { kind: string }) => event.kind === "schedule_report")
+    expect(JSON.parse(report.text)).toMatchObject({ quiet: true })
+    expect(Date.parse(current.next_run_at) - Date.parse(current.last_run_at)).toBe(everySeconds * 1000)
+    return current as { last_run_at: string; next_run_at: string }
+  }
+
+  try {
+    await expect(banner.getByTestId("schedule-next")).toBeVisible()
+    await expect(banner.getByTestId("schedule-last")).toHaveCount(0)
+    await expect(armed).toBeVisible()
+    await expect(armed.getByTestId("schedule-last")).toHaveCount(0)
+
+    const automatic = await waitForQuiet(1)
+    await expect(banner.getByTestId("schedule-last")).toHaveAttribute("datetime", automatic.last_run_at)
+    await expect(armed.getByTestId("schedule-last")).toHaveAttribute("datetime", automatic.last_run_at)
+    await expect(banner.getByTestId("schedule-next")).toHaveAttribute("datetime", automatic.next_run_at)
+
+    await banner.getByRole("button", { name: "Run now" }).click()
+    const manual = await waitForQuiet(2)
+    expect(Date.parse(manual.last_run_at)).toBeGreaterThan(Date.parse(automatic.last_run_at))
+    await expect(banner.getByTestId("schedule-last")).toHaveAttribute("datetime", manual.last_run_at)
+    await expect(banner.getByTestId("schedule-next")).toHaveAttribute("datetime", manual.next_run_at)
+    await expect(armed.getByTestId("schedule-last")).toHaveAttribute("datetime", manual.last_run_at)
+    await expect(transcript.getByTestId("schedule-notice")).toHaveCount(1)
+    await expect(transcript.getByTestId("turn-boundary")).toHaveCount(0)
+    await expect(banner.getByTestId("schedule-last")).toContainText("Last check")
+    await page.screenshot({ path: info.outputPath("quiet-check-wait.png"), animations: "disabled" })
+
+    await openInbox(page)
+    const row = page.getByTestId("schedule-row").filter({ hasText: "Recurring check" })
+    await expect(row.getByTestId("schedule-last")).toHaveAttribute("datetime", manual.last_run_at)
+  } finally {
+    expect((await request.delete(schedulePath)).ok()).toBe(true)
+  }
+})
+
 test("create drawer expand fills the scheduled page", async ({ page }) => {
   await freshConversation(page)
   await openInbox(page)

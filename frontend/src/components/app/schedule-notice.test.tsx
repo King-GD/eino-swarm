@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 
 import { ScheduleNotice } from "./schedule-notice"
@@ -68,6 +68,7 @@ describe("ScheduleNotice", () => {
           every_s: 60,
           cron: "",
           status: "done",
+          last_run_at: "2026-09-19T11:59:00.000Z",
           next_run_at: "2026-09-19T12:00:00.000Z",
           run_count: 1,
           max_runs: 0,
@@ -80,9 +81,10 @@ describe("ScheduleNotice", () => {
     render(<ScheduleNotice block={notice()} />)
     expect(screen.queryByRole("button", { name: "Run now" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Cancel wait" })).toBeNull()
+    expect(screen.queryByTestId("schedule-last")).not.toBeInTheDocument()
   })
 
-  it("shows the stored prompt and next check on an armed chip", () => {
+  it("shows the stored prompt and refreshes the check times on an armed chip", () => {
     useApp.setState({
       schedules: [
         {
@@ -110,7 +112,30 @@ describe("ScheduleNotice", () => {
     })
     render(<ScheduleNotice block={notice()} />)
     expect(screen.getByTestId("schedule-prompt")).toHaveTextContent("Continue the wait.")
-    expect(screen.getByTestId("schedule-next").textContent?.length).toBeGreaterThan(0)
+    expect(screen.getByTestId("schedule-next")).toHaveTextContent(
+      `Next check ${new Date("2026-09-19T12:00:00.000Z").toLocaleString()}`,
+    )
+    expect(screen.queryByTestId("schedule-last")).not.toBeInTheDocument()
+
+    const last = "2026-09-19T12:00:04.000Z"
+    const next = "2026-09-19T12:01:04.000Z"
+    act(() => {
+      useApp.setState(({ schedules }) => ({
+        schedules: schedules.map((row) => ({
+          ...row,
+          last_run_at: last,
+          next_run_at: next,
+          run_count: 1,
+        })),
+      }))
+    })
+    expect(screen.getByTestId("schedule-last")).toHaveAttribute("datetime", last)
+    expect(screen.getByTestId("schedule-last")).toHaveTextContent(
+      `Last check ${new Date(last).toLocaleString()}`,
+    )
+    expect(screen.getByTestId("schedule-next")).toHaveTextContent(
+      `Next check ${new Date(next).toLocaleString()}`,
+    )
   })
 
   it("matches a padded schedule id to the stored wait", () => {

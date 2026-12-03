@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest"
+import { render, screen } from "@testing-library/react"
+import { describe, expect, it, vi } from "vitest"
 
 import { t, type MessageKey, type Vars } from "@/lib/i18n"
 import type { Schedule } from "@/lib/types"
-import { scheduleMetaLine } from "./schedule-inbox-row"
+import { ScheduleInboxRow, scheduleMetaLine } from "./schedule-inbox-row"
 
 function wait(partial: Partial<Schedule> = {}): Schedule {
   return {
@@ -32,6 +33,28 @@ function wait(partial: Partial<Schedule> = {}): Schedule {
 function tr(key: MessageKey, vars?: Vars) {
   return t("en", key, vars)
 }
+
+describe("ScheduleInboxRow", () => {
+  it("shows the last check alongside the next run and cadence once the wait has run", () => {
+    const actions = { onSelect: vi.fn(), onOpenFindings: vi.fn() }
+    const row = wait({ next_run_at: "2099-09-21T06:00:00.000Z", run_count: 0 })
+    const nextTime = new Date(row.next_run_at).toLocaleTimeString(undefined, {
+      hour: "numeric",
+      minute: "2-digit",
+    })
+    const { rerender } = render(<ScheduleInboxRow row={row} runs={[]} {...actions} />)
+    expect(screen.queryByTestId("schedule-last")).not.toBeInTheDocument()
+    expect(screen.getByText(/Every 1 minute/)).toHaveTextContent(nextTime)
+
+    const last = "2099-09-21T05:00:17.000Z"
+    rerender(<ScheduleInboxRow row={{ ...row, last_run_at: last, run_count: 1 }} runs={[]} {...actions} />)
+    expect(screen.getByTestId("schedule-last")).toHaveAttribute("datetime", last)
+    expect(screen.getByTestId("schedule-last")).toHaveTextContent(
+      `Last check ${new Date(last).toLocaleString()}`,
+    )
+    expect(screen.getByText(/Every 1 minute/)).toHaveTextContent(nextTime)
+  })
+})
 
 describe("scheduleMetaLine", () => {
   const now = Date.parse("2026-09-21T05:00:00.000Z")

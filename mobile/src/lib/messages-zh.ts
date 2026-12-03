@@ -413,6 +413,7 @@ export const zh: Record<MessageKey, string> = {
   "goal.idleHint": "上一轮续跑没有实质进展。点「开始目标」继续。",
 
   "schedule.waiting": "等待中",
+  "schedule.lastCheck": "上次检查 {time}",
   "schedule.nextCheck": "下次检查 {time}",
   "schedule.runNow": "立即运行",
   "schedule.cancel": "取消等待",

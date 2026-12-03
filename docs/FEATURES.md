@@ -327,6 +327,8 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-150 Goals and scheduled waits
 
+- 定时检查：桌面/Web 的等待条、已设等待通知、定时列表和配对手机等待条显示「上次检查」。自动检查和立即运行都更新时间。首次检查前只显示下次时间。静默轮次保留在 Trace，有发现的结果保留在对话。关联契约：`C-009`；验证：`frontend/e2e/schedules.spec.ts`、`internal/remote/schedule_snapshot_test.go`、`mobile/e2e/unread-completion.spec.ts`。
+
 - 独立任务的发现复用本任务在所选项目中已有的结果会话。桌面、Web 和配对手机标出「定时结果」、任务 ID 和来源会话。桌面和 Web 可打开 Scheduled 里的任务，三端都能打开仍存在的来源会话。Scheduled 的 Open findings、每次运行的 Trace 和历史未读继续可用。关联 `C-009`；实现／验证：`internal/store/schedule_findings.go`、`frontend/e2e/schedules.spec.ts`、`mobile/e2e/schedule-findings-source.spec.ts`。
 
 - 手机目标模式：未完成目标条明确标注“目标模式”，在主对话、子 Agent 列表、worker 日志与产出物页面保持可见；恢复目标按钮仍仅在主对话提供。完成或清除目标后收起。关联契约：`C-009`；证据：`mobile/src/components/status-banners.tsx`、`mobile/src/components/thread-screen.tsx`、`mobile/src/components/goal-mode.test.tsx`、`mobile/e2e/goal-mode.spec.ts`。

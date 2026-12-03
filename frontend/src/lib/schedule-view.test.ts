@@ -172,10 +172,12 @@ describe("schedule-view", () => {
     expect(isScheduleDue("not-a-time", now)).toBe(false)
   })
 
-  it("does not rewind next_run_at when a replayed arm chip is older", () => {
+  it("keeps stored check times when a replayed arm chip is older", () => {
+    const last = "2026-09-19T03:59:00.000Z"
     const live = wait({
       id: "sch_new",
       status: "active",
+      last_run_at: last,
       next_run_at: "2026-09-19T04:00:00.000Z",
     })
     const payload = parseArmedSchedule(
@@ -188,6 +190,7 @@ describe("schedule-view", () => {
       }),
     )
     const rows = applyArmedSchedule([live], payload, "th_1")
+    expect(rows.find((row) => row.id === "sch_new")?.last_run_at).toBe(last)
     expect(rows.find((row) => row.id === "sch_new")?.next_run_at).toBe(
       "2026-09-19T04:00:00.000Z",
     )

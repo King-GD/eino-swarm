@@ -30,6 +30,7 @@ import { normalizeSelectedText } from "@/lib/quote"
 import type { CompactBlock } from "@/lib/transcript"
 import { managerBlocks, pendingAsk, phoneAgents } from "@/lib/transcript"
 import { hasPhoneHistoryContent, hasPhoneTurnStart } from "@/lib/phone-history"
+import { quietScheduleTurns, scheduleHistoryWork } from "@/lib/schedule"
 import { useOlderTurnPreviews } from "@/lib/turn-previews"
 import type { PhoneGraphReplay } from "@/lib/use-phone-graph-replay"
 import { useSideChat } from "@/lib/use-side-chat"
@@ -123,7 +124,8 @@ export function ThreadScreen({
   onCancelWait?: () => void
   onResumeGoal?: () => void
 }) {
-  const manager = managerBlocks(blocks)
+  const quietChecks = quietScheduleTurns(blocks, detail.turns)
+  const manager = managerBlocks(blocks, quietChecks)
   const agents = phoneAgents(blocks)
   const activeAgents = agents.filter((agent) => agent.status === "running")
   const finishedAgents = agents.filter((agent) => agent.status === "done" || agent.status === "failed")
@@ -149,7 +151,7 @@ export function ThreadScreen({
   const closeWork = useCallback(() => setWorkView(undefined), [])
   useEffect(() => { if (!workOpen) closeWork() }, [closeWork, workOpen])
   const turnId = detail.running?.turn_id
-  const destinations = pairedTurnDestinations(detail.turns ?? [], manager, turnId)
+  const destinations = pairedTurnDestinations(detail.turns?.filter((turn) => !quietChecks.has(turn.id)) ?? [], manager, turnId)
   const suppliedPreviews = new Set(detail.turns?.filter((turn) => turn.user_text).map((turn) => turn.id))
   const olderPreviews = useOlderTurnPreviews(
     caughtUp && hasMore && destinations.length >= 3 ? fileLink : undefined,
@@ -556,7 +558,7 @@ export function ThreadScreen({
                 <PhoneFileLinkContext.Provider value={fileLink ? openLinkedFile : undefined}>
                 <ThreadLog key={`${panelOwnerKey}:${agentPage}`} blocks={selectedAgent ? selectedAgent.blocks : manager}
                   allowInputEdit={agentPage === "chat"}
-                  historyWork={historyWork}
+                  historyWork={selectedAgent ? historyWork : scheduleHistoryWork(historyWork, blocks, quietChecks)}
                   historyAgent={selectedAgent?.id}
                   providerId={detail.provider_id}
                   imageOwner={fileLink ? { link: fileLink, threadId: detail.id } : undefined}

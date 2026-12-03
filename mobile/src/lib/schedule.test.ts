@@ -6,7 +6,18 @@ import {
   laterScheduleDue,
   parseArmedSchedule,
   scheduleHeadline,
+  scheduleReportOutcome,
 } from "./schedule"
+
+describe("scheduleReportOutcome", () => {
+  it("distinguishes quiet, findings, and an unavailable report outcome", () => {
+    expect(scheduleReportOutcome('{"quiet":true}')).toBe("quiet")
+    expect(scheduleReportOutcome('{"findings":"  "}')).toBe("quiet")
+    expect(scheduleReportOutcome('{"findings":"New result","quiet":false}')).toBe("findings")
+    expect(scheduleReportOutcome('{"findings":')).toBeUndefined()
+    expect(scheduleReportOutcome("null")).toBeUndefined()
+  })
+})
 
 describe("parseArmedSchedule", () => {
   it("reads the chip payload and ignores junk", () => {

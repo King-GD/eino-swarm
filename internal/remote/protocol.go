@@ -373,6 +373,7 @@ type WakeView struct {
 	Title     string `json:"title,omitempty"`
 	Prompt    string `json:"prompt,omitempty"`
 	NextRunAt string `json:"next_run_at,omitempty"`
+	LastRunAt string `json:"last_run_at,omitempty"`
 }
 
 // EventView is one conversation event on pairlink. Same kind/seq as the
@@ -474,4 +475,5 @@ type TurnView struct {
 	Text         string `json:"text,omitempty"`
 	UserText     string `json:"user_text,omitempty"`
 	WebExecution string `json:"web_execution,omitempty"`
+	Quiet        bool   `json:"quiet,omitempty"`
 }
