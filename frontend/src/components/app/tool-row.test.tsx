@@ -146,7 +146,7 @@ describe("ToolRow", () => {
     useApp.setState({ locale })
     const rendered = render(<ToolRow block={toolBlock({ name: "query_history", args: "{}", result: '{"ok":true,"tables":[]}' })} />)
     try {
-      expect(screen.getByRole("button", { name: new RegExp(`query_history.*${label}`) })).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: new RegExp(`${locale === "zh" ? "查询历史记录" : "query_history"}.*${label}`) })).toBeInTheDocument()
     } finally {
       rendered.unmount()
       useApp.setState({ locale: previous })

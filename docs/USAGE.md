@@ -1398,6 +1398,8 @@ in answers. Paired phone sessions using the PC inherit its provider
 configuration. Independent phone direct chat has its own configuration. See
 [provider cloud tools](CONFIG.md#provider-cloud-tools).
 
+Desktop chat tool rows and the live activity summary use the interface language for known tool names. External tool names retain their published labels. Trace keeps the tool IDs.
+
 Gateway tool cards show a status-colored cloud icon and label for started, in progress, completed,
 failed and cancelled calls. Failed calls also show the public diagnostic when
 available. Cards show the query or another recognized subject as plain text when provided. The published receipt remains available in Trace.

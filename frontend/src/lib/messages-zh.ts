@@ -1,3 +1,4 @@
+import { toolNamesZh } from "./messages-tool-names"
 import { imageGenerationZh } from "./messages-image-generation"
 import { modelSettingsZh } from "./messages-model-settings"
 import { backoffZh } from "./messages-backoff"
@@ -24,6 +25,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   ...modelPolicyZh,
   ...imageGenerationZh,
   ...modelSettingsZh,
+  ...toolNamesZh,
   ...speechZh,
   ...backupZh,
   ...graphZh,

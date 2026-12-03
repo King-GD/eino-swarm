@@ -1,3 +1,4 @@
+import { toolNamesEn } from "./messages-tool-names"
 import { imageGenerationEn } from "./messages-image-generation"
 import { modelSettingsEn } from "./messages-model-settings"
 import { backoffEn } from "./messages-backoff"
@@ -23,6 +24,7 @@ export const en = {
   ...modelPolicyEn,
   ...imageGenerationEn,
   ...modelSettingsEn,
+  ...toolNamesEn,
   ...speechEn,
   ...backupEn,
   ...graphEn,

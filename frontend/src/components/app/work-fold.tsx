@@ -76,7 +76,7 @@ export function TurnBlockList({
   const anchor = first?.type === "work" ? first.blocks[0].id : first?.block.id
   const expanded = (shared?.open ?? (running ? liveOpen : historyOpen)) || Boolean(finding)
   const setOpen = shared?.setOpen ?? (running ? setLiveOpen : setHistoryOpen)
-  const frame = liveItem?.type === "work" ? workTickerFrames(liveItem.blocks, running)[0] : undefined
+  const frame = liveItem?.type === "work" ? workTickerFrames(liveItem.blocks, running, t.locale)[0] : undefined
   const seconds = elapsedMs !== undefined && Number.isFinite(elapsedMs) && elapsedMs >= 0
     ? Math.round(elapsedMs / 1000) : undefined
   let label = t("transcript.processDetails")

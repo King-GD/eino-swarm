@@ -1,3 +1,4 @@
+import { toolDisplayName } from "@/lib/i18n"
 import { SpeechReadButton } from "./speech-read-button"
 import { IterationLimitCard } from "./iteration-limit-card"
 import { BackoffNotice } from "./backoff-notice"
@@ -705,7 +706,7 @@ export function WaitProgress({
               <MarqueeText
                 text={
                   a.status === "running"
-                    ? a.activity || t("transcript.workingEllipsis")
+                    ? toolDisplayName(a.activity, t.locale) || t("transcript.workingEllipsis")
                     : a.status === "done"
                       ? t("status.done")
                       : a.status === "failed"
@@ -775,7 +776,7 @@ function SpawnRow({
       </span>
       <StatusDot status={live?.status ?? "running"} />
       <MarqueeText
-        text={live?.activity ?? ""}
+        text={toolDisplayName(live?.activity ?? "", t.locale)}
         active={live?.status === "running"}
         className="text-(length:--chrome-font-size) text-muted-foreground"
       />

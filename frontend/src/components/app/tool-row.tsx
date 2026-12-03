@@ -14,6 +14,7 @@ import { ToolResultBody } from "@/components/app/tool-result"
 import { Disclosure } from "@/components/ui/collapsible"
 import { applyCarriageReturns, lastLine } from "@/lib/carriage"
 import { formatMCPProgress, isMCPTool } from "@/lib/mcp-progress"
+import { toolDisplayName } from "@/lib/i18n"
 import { execCommand, toolRowSummary, viewTool } from "@/lib/tool-view"
 import type { Block } from "@/lib/transcript"
 import { useT } from "@/lib/use-t"
@@ -74,7 +75,7 @@ export function ToolRow({ block, reveal, elapsed, defaultCollapsed = false }: {
           <span className={cn(
             "shrink-0 font-mono text-(length:--chrome-font-size) text-foreground",
             mcpProgress !== undefined && "max-w-1/2 truncate",
-          )}>{tool.name}</span>
+          )} title={tool.name}>{toolDisplayName(tool.name, t.locale)}</span>
           {tool.pending ? (
             <MarqueeText
               text={pendingSummary}
