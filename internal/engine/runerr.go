@@ -94,7 +94,7 @@ func publicTurnError(err error) string {
 	}
 	var idle provider.IdleTimeoutError
 	if errors.As(err, &idle) {
-		return fmt.Sprintf("the model sent no data for %s; raise the provider request timeout in Settings, or lower thinking", idle.Idle)
+		return fmt.Sprintf("the model sent no data for %s", idle.Idle)
 	}
 	if isContextOverflow(err) {
 		return publicContextOverflow

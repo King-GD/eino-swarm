@@ -223,6 +223,7 @@ test("a gateway safety refusal shows one notice and cannot be retried live or af
 
 test("a first-byte timeout guides configuration and a longer wait reaches the model response", async ({ page, request }, info) => {
   test.skip(process.env.ZWAI_E2E_MODEL_API_ERROR !== "1", "requires the opt-in keyless loopback model endpoint")
+  const { settings } = await (await request.get("/api/settings")).json()
   let attempts = 0
   let policyRequests = 0
   const fixtureErrors: string[] = []
@@ -259,12 +260,12 @@ test("a first-byte timeout guides configuration and a longer wait reaches the mo
   try {
     const address = endpoint.address()
     if (!address || typeof address === "string") throw new Error("offline endpoint did not listen")
-    const { settings } = await (await request.get("/api/settings")).json()
     expect((await request.put("/api/settings", { data: {
       models: { default: "slow-start", providers: [{
         id: "slow-start", label: "Offline slow start", base_url: `http://127.0.0.1:${address.port}`,
         model: "offline", api_key: "", timeout_seconds: 1, first_byte_timeout_seconds: 1,
       }] },
+      model_timeouts: { first_byte_timeout_seconds: 0, stream_idle_timeout_seconds: 0 },
       swarm: { ...settings.swarm, auto_title: false, composer_predictions: false },
       memory: { ...settings.memory, auto_review: false },
     } })).ok()).toBe(true)
@@ -293,14 +294,18 @@ test("a first-byte timeout guides configuration and a longer wait reaches the mo
     await page.screenshot({ path: info.outputPath("first-byte-guidance.png"), animations: "disabled" })
     await failure.getByRole("button", { name: "Configure first-byte timeout" }).click()
     const dialog = page.getByRole("dialog")
-    const wait = dialog.getByLabel("First-byte timeout (seconds)")
+    const wait = dialog.getByLabel("First-byte timeout (seconds)", { exact: true })
+    await expect(dialog.getByRole("tab", { name: "Swarm", exact: true })).toHaveAttribute("aria-selected", "true")
+    await expect(dialog.getByText("Model request timeouts", { exact: true })).toBeVisible()
     await expect(wait).toBeFocused()
-    await expect(wait).toHaveValue("1")
+    await expect(wait).toHaveValue("0")
+    await expect(dialog.getByLabel("Stream idle timeout (seconds)", { exact: true })).toHaveValue("0")
     await wait.fill("3")
     await dialog.getByRole("button", { name: "Back to app" }).click()
     await expect(dialog).toBeHidden()
     const saved = await (await request.get("/api/settings")).json()
-    expect(saved.settings.models.providers[0]).toMatchObject({ first_byte_timeout_seconds: 3, timeout_seconds: 1 })
+    expect(saved.settings.model_timeouts).toMatchObject({ first_byte_timeout_seconds: 3, stream_idle_timeout_seconds: 0 })
+    expect(saved.settings.models.providers[0]).toMatchObject({ first_byte_timeout_seconds: 1, timeout_seconds: 1 })
     await failure.getByRole("button", { name: "Configure first-byte timeout" }).click()
     await expect(dialog.getByLabel("First-byte timeout (seconds)")).toHaveValue("3")
     await page.screenshot({ path: info.outputPath("first-byte-setting.png"), animations: "disabled" })
@@ -320,6 +325,7 @@ test("a first-byte timeout guides configuration and a longer wait reaches the mo
       endpoint.close(() => resolve())
       endpoint.closeAllConnections()
     })
+    expect((await request.put("/api/settings", { data: { model_timeouts: settings.model_timeouts } })).ok()).toBe(true)
   }
 })
 

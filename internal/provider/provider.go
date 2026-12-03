@@ -129,6 +129,7 @@ func New(cfg *config.Config) *Pool {
 func NewWithBackoffClock(cfg *config.Config, clock timing.Clock) *Pool {
 	p := &Pool{cfg: cfg, cache: map[string]model.BaseChatModel{}, backoffClock: timing.OrReal(clock)}
 	p.build = func(ctx context.Context, prov config.Provider) (model.BaseChatModel, error) {
+		prov = p.cfg.ModelTimeoutsSnapshot().Apply(prov)
 		return buildOpenAIWithRequestBudget(ctx, prov, p.requestBudgetLocked(prov))
 	}
 	return p

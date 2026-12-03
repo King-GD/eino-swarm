@@ -126,6 +126,7 @@ type settingsView struct {
 	Product     struct {
 		Mode string `json:"mode"`
 	} `json:"product"`
+	ModelTimeouts config.ModelTimeoutConfig `json:"model_timeouts"`
 }
 
 type providerView struct {
@@ -149,6 +150,7 @@ func toSettingsView(cfg *config.Config) settingsView {
 	var v settingsView
 	v.Server = cfg.Server
 	v.Swarm = cfg.Swarm
+	v.ModelTimeouts = cfg.ModelTimeouts
 	v.Tools = cfg.Tools
 	v.Memory = cfg.Memory
 	v.Personality = cfg.Personality
@@ -265,6 +267,10 @@ type putSettingsRequest struct {
 			Enabled *bool `json:"enabled"`
 		} `json:"providers"`
 	} `json:"models"`
+	ModelTimeouts *struct {
+		FirstByteTimeoutSeconds  *int `json:"first_byte_timeout_seconds"`
+		StreamIdleTimeoutSeconds *int `json:"stream_idle_timeout_seconds"`
+	} `json:"model_timeouts"`
 	Swarm       *putSwarmSettings         `json:"swarm"`
 	Tools       *putToolsSettings         `json:"tools"`
 	Memory      *putMemorySettings        `json:"memory"`
@@ -310,6 +316,14 @@ func (s *Server) putSettings(c *gin.Context) {
 		next := *cfg
 		if req.Server != nil {
 			next.Server = *req.Server
+		}
+		if limits := req.ModelTimeouts; limits != nil {
+			if limits.FirstByteTimeoutSeconds != nil {
+				next.ModelTimeouts.FirstByteTimeoutSeconds = *limits.FirstByteTimeoutSeconds
+			}
+			if limits.StreamIdleTimeoutSeconds != nil {
+				next.ModelTimeouts.StreamIdleTimeoutSeconds = *limits.StreamIdleTimeoutSeconds
+			}
 		}
 		if req.Swarm != nil {
 			next.Swarm = req.Swarm.SwarmConfig

@@ -34,7 +34,7 @@ export const memoryZh: { [K in keyof typeof memoryEn]: string } = {
   "memory.tidyProgress": "整理进度",
   "memory.tidyStream": "模型输出",
   "memory.tidyWaiting": "正在等模型响应…",
-  "memory.tidyHeaderTimeout": "模型未在配置的首字节等待时间内响应。请到设置 → 模型调大首字节等待时间后重试。",
+  "memory.tidyHeaderTimeout": "模型未在配置的首字节等待时间内响应。请到设置 → 集群调大首字节等待时间后重试。",
   "memory.tidySummary": "删除 {deleted}，新增 {created}，合并 {merged}，更新 {patched}。",
   "memory.tidyActMerge": "合并 {name}",
   "memory.tidyActDelete": "删除 {name}",

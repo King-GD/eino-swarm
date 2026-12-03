@@ -86,7 +86,7 @@ export function applyEvent(blocks: CompactBlock[], ev: RemoteEvent): CompactBloc
   }
   if (ev.kind === "model_backoff") {
     const notice = modelBackoffNotice(ev.text)
-    if (!notice || notice.cooldownId && blocks.some((block) => block.cooldownId === notice.cooldownId)) return blocks
+    if (!notice || "traceOnly" in notice || notice.cooldownId && blocks.some((block) => block.cooldownId === notice.cooldownId)) return blocks
     const id = blockId(ev)
     if (blocks.some((block) => block.id === id)) return blocks
     return blocks.concat({ id, kind: "notice", text: notice.text, cooldownId: notice.cooldownId, backoff: scheduleAnswerBackoff(ev.text) })

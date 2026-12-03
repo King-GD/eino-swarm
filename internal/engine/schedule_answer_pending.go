@@ -18,17 +18,18 @@ import (
 // This payload lives only in the private admission table. It is never an
 // assistant message, public event, compaction input or planned-handoff receipt.
 type pendingScheduleAnswer struct {
-	Version        int                   `json:"version"`
-	AnswerID       string                `json:"answer_id"`
-	Text           []string              `json:"text,omitempty"`
-	Events         []store.Event         `json:"events,omitempty"`
-	Final          string                `json:"final,omitempty"`
-	Transcript     []*schema.Message     `json:"transcript,omitempty"`
-	MaxIterations  bool                  `json:"max_iterations,omitempty"`
-	CommittedRearm []string              `json:"committed_rearm,omitempty"`
-	ToolCallID     string                `json:"tool_call_id,omitempty"`
-	ToolResult     string                `json:"tool_result,omitempty"`
-	HistoryReport  *pendingHistoryReport `json:"history_report,omitempty"`
+	Version        int                    `json:"version"`
+	AnswerID       string                 `json:"answer_id"`
+	Text           []string               `json:"text,omitempty"`
+	Events         []store.Event          `json:"events,omitempty"`
+	Final          string                 `json:"final,omitempty"`
+	Transcript     []*schema.Message      `json:"transcript,omitempty"`
+	MaxIterations  bool                   `json:"max_iterations,omitempty"`
+	Delivery       scheduleAnswerDelivery `json:"delivery,omitempty"`
+	CommittedRearm []string               `json:"committed_rearm,omitempty"`
+	ToolCallID     string                 `json:"tool_call_id,omitempty"`
+	ToolResult     string                 `json:"tool_result,omitempty"`
+	HistoryReport  *pendingHistoryReport  `json:"history_report,omitempty"`
 }
 
 const scheduleAnswerDeferredCue = "The runtime deferred read-only verification of an unpublished answer after its verification budget was exhausted. That candidate remains private and is not a delivered answer or evidence. Continue the authorized task in this same turn from actual tool receipts and existing workers. Do not rerun completed tools, recreate workers, or repeat scheduling changes to reconstruct the withheld answer. This is not a finding that its claims were false."
@@ -59,7 +60,7 @@ func (e *Engine) savePendingScheduleAnswer(turn *store.Turn, kind, id string, pa
 
 func (b *managerAnswerBuffer) prepare(turn *store.Turn, res swarm.RunResult, runErr error) (*store.PendingScheduleAnswer, *scheduleAnswerError) {
 	b.mu.Lock()
-	payload := pendingScheduleAnswer{AnswerID: b.id, Text: b.textLocked(), Final: res.Final, Transcript: res.Transcript, MaxIterations: isMaxIterations(runErr), HistoryReport: b.historyReport}
+	payload := pendingScheduleAnswer{AnswerID: b.id, Text: b.textLocked(), Final: res.Final, Transcript: res.Transcript, MaxIterations: isMaxIterations(runErr), Delivery: b.delivery, HistoryReport: b.historyReport}
 	for _, note := range b.complete {
 		payload.Events = append(payload.Events, b.acc.event(note, swarm.NotifyAgentMessage.String()))
 	}
@@ -136,6 +137,9 @@ func (rt *runtime) verifyPendingScheduleAnswer(ctx context.Context, turn *store.
 		if deferred {
 			row.State, code, waitMS = "deferred", "classification_deferred", 0
 			lastFailure = scheduleAnswerBackoffFailure(failure.Code, failure.Detail)
+			if failure.Code == "classification_invalid" {
+				e.recordScheduleAnswerBackoff(turn, row, failure.Code, failure.Detail, 0, nil)
+			}
 		} else {
 			detail = failure.Detail
 		}
@@ -185,6 +189,11 @@ func (rt *runtime) rejectPendingScheduleAnswer(turn *store.Turn, row *store.Pend
 }
 
 func (rt *runtime) verifyPendingScheduleFinal(ctx context.Context, turn *store.Turn, row *store.PendingScheduleAnswer, candidate *pendingScheduleAnswer) ([]store.Schedule, *scheduleAnswerError) {
+	if candidate.Delivery == scheduleDeliveryFallback {
+		// Only the host's fixed answer reaches this branch. The normal history
+		// checks and atomic publication still bind it to the current turn.
+		return nil, nil
+	}
 	if failure := rt.admitPendingScheduleReports(ctx, turn); failure != nil && !canVerifyFinalAfterReportRefusal(candidate, failure) {
 		return nil, failure
 	}

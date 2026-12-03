@@ -16,7 +16,7 @@ import { api } from "@/lib/api"
 import { accountChoiceLabel, accountModelRows, officialModelLock, serverStartsConversations } from "@/lib/account-models"
 import { chromeTypeClass } from "@/lib/chrome-type"
 import { policyConfigurable } from "@/lib/model-policy"
-import { firstByteTimeoutSettingsKey } from "@/lib/first-byte-timeout"
+import { firstByteTimeoutSettingsKey } from "@/lib/model-timeouts"
 import { formatTokens, mergeModelContext } from "@/lib/usage"
 import type { ModelInfo, Settings } from "@/lib/types"
 import type { MessageKey } from "@/lib/i18n"
@@ -228,6 +228,7 @@ export function ModelsTab({
           <ProviderRow
             key={p.id}
             provider={p}
+            modelTimeouts={settings.model_timeouts}
             query={query}
             isDefault={p.enabled !== false && defaultProvider === p.id}
             canRemove={settings.models.providers.length > 1}
@@ -409,6 +410,7 @@ function ServerDefaultRow({
 
 function ProviderRow({
   provider: p,
+  modelTimeouts,
   query,
   isDefault,
   canRemove,
@@ -425,6 +427,7 @@ function ProviderRow({
   onToolsDraftChange,
 }: {
   provider: ProviderConfig
+  modelTimeouts?: Settings["model_timeouts"]
   query: string
   isDefault: boolean
   canRemove: boolean
@@ -620,7 +623,11 @@ function ProviderRow({
             provider={p}
             onUpdate={onUpdate}
           />
-          <Field query={query} label={t("settings.models.timeout")} hint={t("settings.models.timeoutHint")}>
+          <Field
+            query={query}
+            label={t("settings.models.timeout")}
+            hint={modelTimeouts?.stream_idle_timeout_seconds ? t("settings.models.localTimeoutOverride") : t("settings.models.timeoutHint")}
+          >
             <Input
               type="number"
               min={10}
@@ -631,7 +638,7 @@ function ProviderRow({
           <Field
             query={query}
             label={t("settings.models.firstByteTimeout")}
-            hint={t("settings.models.firstByteTimeoutHint")}
+            hint={modelTimeouts?.first_byte_timeout_seconds ? t("settings.models.localTimeoutOverride") : t("settings.models.firstByteTimeoutHint")}
             anchor={firstByteTimeoutSettingsKey(p.id)}
           >
             <Input

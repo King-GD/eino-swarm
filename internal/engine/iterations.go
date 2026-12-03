@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -77,6 +76,18 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 	paused := rt.restartCap
 	rt.restartCap = nil
 	rt.mu.Unlock()
+	pending, restoredAnswer, restoreFailure := e.restorePendingScheduleAnswer(turn)
+	if restoreFailure != nil {
+		return swarm.RunResult{}, restoreFailure
+	}
+	delivery, deferredAtCap := invalidScheduleAnswerDelivery(pending)
+	if delivery != scheduleDeliveryNormal {
+		if _, owner := rt.workerOwner(); owner != "" {
+			delivery = scheduleDeliveryNormal
+		} else if paused != nil && paused.CapReason == "classification_deferred" && (paused.CapDecision == nil || *paused.CapDecision) {
+			paused = nil
+		}
+	}
 	proceed := true
 	collectionPause, _, stateErr := e.workerCollectionWaitState(turn, snapshots...)
 	if stateErr != nil {
@@ -92,10 +103,19 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 		if err := rt.restorePendingScheduleWorkers(ctx, reg); err != nil {
 			return swarm.RunResult{}, err
 		}
+		// A stored human card for this same running generation does not watch
+		// completion. Clear that card only, then wait; the ordinary wake stays spent.
+		var settled bool
 		var err error
-		proceed, _, err = rt.waitForWorkerCollection(ctx, turn, reg, collectionPause)
+		messages, settled, err = rt.settleOpenFinalGoalPause(ctx, turn, reg, collectionPause, messages)
 		if err != nil {
 			return swarm.RunResult{}, err
+		}
+		if !settled {
+			proceed, _, err = rt.waitForWorkerCollection(ctx, turn, reg, collectionPause)
+			if err != nil {
+				return swarm.RunResult{}, err
+			}
 		}
 		snapshots = nil
 	} else if paused != nil {
@@ -236,33 +256,58 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 	var recoveryModel model.BaseChatModel
 	completeRecoveryInput := false
 	repairFinal := false
-	pending, restoredAnswer, restoreFailure := e.restorePendingScheduleAnswer(turn)
-	if restoreFailure != nil {
-		return res, restoreFailure
-	}
 	restoredFinalRepair := resumed && completionReceipts.visibleFinal
 	// A recorded repair may already have reached the provider. Admit a
 	// saved visible candidate without making another model request.
-	if restoredFinalRepair && (restoredAnswer == nil || strings.TrimSpace(restoredAnswer.Final) == "") {
+	if restoredFinalRepair && delivery == scheduleDeliveryNormal && (restoredAnswer == nil || strings.TrimSpace(restoredAnswer.Final) == "") {
 		return res, errEmptyVisibleFinal
 	}
 	if pending != nil && pending.State == "deferred" {
-		messages, budget, err = rt.continueAfterDeferredAnswer(ctx, turn, reg, swarm.RunResult{}, messages, used, budget, paused != nil && proceed)
-		if err != nil {
-			return res, err
+		if delivery == scheduleDeliveryNormal {
+			messages, budget, err = rt.continueAfterDeferredAnswer(ctx, turn, reg, swarm.RunResult{}, messages, used, budget, paused != nil && proceed)
+			if err != nil {
+				return res, err
+			}
+		} else if deferredAtCap {
+			if paused != nil {
+				used, budget = paused.CapUsed, paused.CapExtend
+			} else if !rt.waitToExtend(ctx, turn, budget, budget, reg) {
+				if ctx.Err() != nil {
+					return res, ctx.Err()
+				}
+				return res, limitStopError{Used: budget}
+			} else {
+				used = budget
+			}
+			if err := rt.rejectPendingScheduleAnswer(turn, pending); err != nil {
+				return res, err
+			}
+			delivery = scheduleDeliveryNormal
+		} else {
+			if err := rt.restorePendingScheduleWorkers(ctx, reg); err != nil {
+				return res, err
+			}
+			messages = rt.rewriteScheduleInput(turn, res, messages)
 		}
 		pending = nil
 	}
 	for {
-		finalAnswerOnly := repairFinal
+		if delivery != scheduleDeliveryNormal && reg.HasPendingSteers() {
+			messages = append(withoutScheduleAnswerRewriteCue(messages), reg.TakePendingSteerMessages()...)
+			delivery = scheduleDeliveryNormal
+		}
+		if restoredAnswer != nil {
+			delivery = restoredAnswer.Delivery
+		}
+		finalAnswerOnly := repairFinal || restoredAnswer != nil && restoredFinalRepair || delivery == scheduleDeliveryRewrite
 		repairFinal = false
 		var modelRounds atomic.Int32
 		answer := newManagerAnswerBuffer(acc)
 		answer.historyScope = historyScopeFromTools(toolset)
+		answer.delivery = delivery
 		var candidate *pendingScheduleAnswer
 		var row *store.PendingScheduleAnswer
 		if restoredAnswer != nil {
-			finalAnswerOnly = restoredFinalRepair
 			row, candidate = pending, restoredAnswer
 			pending, restoredAnswer = nil, nil
 			answer.id = candidate.AnswerID
@@ -275,6 +320,8 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 			if candidate.MaxIterations {
 				runErr = adk.ErrExceedMaxIterations
 			}
+		} else if delivery == scheduleDeliveryFallback {
+			res, runErr = answer.scheduleFallback(turn, messages, audience == historyForManagerReport), nil
 		} else {
 			restore, planted := rt.takeWorkerRestore()
 			answer.admitCommentary = func(note swarm.Notification, prefix []string) bool {
@@ -315,6 +362,10 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 			} else {
 				runConfig.Model = provider.WithResponsesContinuation(runConfig.Model, &rt.responses)
 			}
+			endRewrite := func() {}
+			if delivery == scheduleDeliveryRewrite {
+				answerCtx, endRewrite = rt.scheduleAnswerContext(answerCtx, reg)
+			}
 			res, runErr = reg.RunWith(answerCtx, runConfig, swarm.Callback(func(n swarm.Notification) {
 				if n.Kind == swarm.NotifyGenerationStarted && isManagerAgent(n.AgentID) {
 					modelRounds.Add(1)
@@ -326,6 +377,7 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 				}
 				answer.onNotify(n)
 			}))
+			endRewrite()
 		}
 		recoveryModel = nil
 		completeRecoveryInput = false
@@ -387,10 +439,7 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 						row, failure = answer.prepare(turn, res, runErr)
 					}
 					if failure == nil {
-						candidate = &pendingScheduleAnswer{}
-						if err := json.Unmarshal([]byte(row.Payload), candidate); err != nil {
-							failure = &scheduleAnswerError{Code: "answer_state_invalid", Cause: err}
-						}
+						candidate, failure = decodeRestoredScheduleAnswer(turn, row)
 					}
 				}
 				if failure == nil {
@@ -410,7 +459,12 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 		// generate can die with context.Canceled while the turn is still live;
 		// stitch unread steering and keep going. Stop still hits ctx above.
 		preempted := reg.TakePreempt()
-		if !admitted && (preempted || failure != nil && failure.Code == "answer_superseded") && (runErr == nil || isPreemptRunError(runErr)) {
+		invalidExhausted := row != nil && row.State == "deferred" && scheduleAnswerDeferralDetail(row) == "invalid"
+		superseded := failure != nil && failure.Code == "answer_superseded"
+		if (invalidExhausted || delivery != scheduleDeliveryNormal) && reg.HasPendingSteers() {
+			superseded = true
+		}
+		if !admitted && (preempted || superseded) && (runErr == nil || isPreemptRunError(runErr)) {
 			if runErr != nil || reg.HasPendingSteers() {
 				if err := rt.rejectPendingScheduleAnswer(turn, row); err != nil {
 					return answer.reject(res), err
@@ -422,8 +476,17 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 					rt.engine.managerToolResults(turn.ID),
 				)
 				messages = dropTrailingIncompleteToolCalls(messages)
+				if delivery != scheduleDeliveryNormal {
+					messages = withoutScheduleAnswerRewriteCue(messages)
+				}
+				delivery = scheduleDeliveryNormal
 				continue
 			}
+		}
+		if delivery == scheduleDeliveryRewrite && runErr != nil {
+			messages = rt.rewriteScheduleInput(turn, answer.reject(res), messages)
+			delivery = scheduleDeliveryFallback
+			continue
 		}
 		if finalAnswerOnly {
 			if strings.TrimSpace(res.Final) == "" {
@@ -439,7 +502,8 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 				return answer.reject(res), runErr
 			}
 		}
-		if !finalAnswerOnly && !admitted && failure != nil && failure.Code == "classification_deferred" {
+		discardedAtCap := false
+		if !admitted && failure != nil && failure.Code == "classification_deferred" && (!finalAnswerOnly || delivery == scheduleDeliveryRewrite || invalidExhausted) {
 			res = answer.reject(res)
 			reg.SetHistory(res.Transcript)
 			// A report can yield before this answer's own verification. That
@@ -449,11 +513,38 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 					return res, err
 				}
 			}
-			messages, budget, err = rt.continueAfterDeferredAnswer(ctx, turn, reg, res, messages, used, budget, false)
-			if err != nil {
-				return res, err
+			_, owner := rt.workerOwner()
+			switch {
+			case delivery == scheduleDeliveryRewrite:
+				messages = rt.rewriteScheduleInput(turn, res, messages)
+				delivery = scheduleDeliveryFallback
+				continue
+			case invalidExhausted && owner == "":
+				discardedAtCap = isMaxIterations(runErr)
+				if !discardedAtCap {
+					messages = rt.rewriteScheduleInput(turn, res, messages)
+					budget -= rounds
+					delivery = scheduleDeliveryRewrite
+					if budget <= 0 {
+						delivery = scheduleDeliveryFallback
+					}
+					if workers := rt.uncollectedWorkers(reg); len(workers) != 0 {
+						delivery = scheduleDeliveryNormal
+						messages = append(messages, runtimeUserMessage(workerCollectionStateCue(reg.PendingAgents())))
+						discardedAtCap = budget <= 0
+					}
+					if !discardedAtCap {
+						continue
+					}
+					runErr = adk.ErrExceedMaxIterations
+				}
+			default:
+				messages, budget, err = rt.continueAfterDeferredAnswer(ctx, turn, reg, res, messages, used, budget, false)
+				if err != nil {
+					return res, err
+				}
+				continue
 			}
-			continue
 		}
 		// Existing completion eligibility precedes answer admission. A failed
 		// scheduled check is not an ordinary successful final with worker debt.
@@ -482,7 +573,7 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 				continue
 			}
 		}
-		if runErr == nil || isMaxIterations(runErr) {
+		if !discardedAtCap && (runErr == nil || isMaxIterations(runErr)) {
 			if failure == nil && !admitted {
 				if ctx.Err() != nil {
 					return answer.reject(res), ctx.Err()
@@ -495,6 +586,7 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 				}
 				if runErr == nil {
 					if workers := rt.uncollectedWorkers(reg); len(workers) > 0 {
+						delivery = scheduleDeliveryNormal
 						ids := make([]string, 0, len(workers))
 						for _, worker := range workers {
 							ids = append(ids, worker.AgentID)
@@ -504,6 +596,16 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 						}
 						res = answer.reject(res)
 						reg.SetHistory(res.Transcript)
+						// There is no later automatic turn to park this running
+						// generation, and one ordinary wake cannot cover the
+						// generation created by the next resume.
+						if rt.finalGoalContinuation(th) && allKnownRunning(workers) {
+							if err := waitForFinalGoalWorkers(ctx, reg, workers); err != nil {
+								return res, err
+							}
+							messages = append(nextManagerMessages(res, messages, reg.TakePendingSteerMessages()), runtimeUserMessage(workerCollectionStateCue(reg.PendingAgents())))
+							continue
+						}
 						if collectionContinued {
 							extend := e.cfg.SwarmSnapshot().ManagerIterations()
 							pause, err := rt.newWorkerCollectionPause(turn, workers, used, extend)
@@ -579,9 +681,13 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 						e.managerToolResults(turn.ID),
 					)
 					messages = dropTrailingIncompleteToolCalls(messages)
+					if delivery != scheduleDeliveryNormal {
+						messages = withoutScheduleAnswerRewriteCue(messages)
+					}
+					delivery = scheduleDeliveryNormal
 					continue
 				}
-				if finalAnswerOnly {
+				if finalAnswerOnly && delivery != scheduleDeliveryRewrite {
 					return res, failure
 				}
 				// Infrastructure/storage refusal is not a finding about the
@@ -590,6 +696,11 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 					return res, failure
 				}
 				if answerContinued {
+					if delivery == scheduleDeliveryRewrite {
+						messages = rt.rewriteScheduleInput(turn, res, messages)
+						delivery = scheduleDeliveryFallback
+						continue
+					}
 					return res, failure
 				}
 				answerContinued = true
@@ -603,6 +714,12 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 					cue = failure.correctionCue()
 				}
 				messages = append(nextManagerMessages(res, messages, reg.TakePendingSteerMessages()), runtimeUserMessage(cue))
+				if delivery == scheduleDeliveryRewrite {
+					budget -= rounds
+					if budget <= 0 {
+						delivery = scheduleDeliveryFallback
+					}
+				}
 				continue
 			}
 			res = answer.accept(res)
@@ -673,146 +790,19 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 			return res, nil
 		}
 		extend := e.cfg.SwarmSnapshot().ManagerIterations()
-		if !rt.waitToExtend(ctx, turn, used, extend) {
+		if !rt.waitToExtend(ctx, turn, used, extend, reg) {
 			if ctx.Err() != nil {
 				return res, runErr
 			}
 			return res, limitStopError{Used: used}
 		}
+		if discardedAtCap {
+			if err := rt.rejectPendingScheduleAnswer(turn, row); err != nil {
+				return res, err
+			}
+		}
 		messages = nextManagerMessages(res, messages, reg.TakePendingSteerMessages())
 		budget = extend
-	}
-}
-
-// pauseReason keeps a deferred answer check from being replayed as the
-// manager round cap. Anything else stays the real cap.
-func pauseReason(reason string) string {
-	if reason == "classification_deferred" {
-		return reason
-	}
-	return "iterations"
-}
-
-// waitToExtend pauses the turn at the tool-round cap until the human
-// extends it, declines, or interrupts. The channel is installed before the
-// event is recorded so a client that reacts to the event cannot land on
-// ContinueTurn before anyone is listening.
-func (rt *runtime) waitToExtend(ctx context.Context, turn *store.Turn, used, extend int, steered ...*swarm.Registry) bool {
-	return rt.waitToExtendReason(ctx, turn, used, extend, "iterations", steered...)
-}
-
-func (rt *runtime) waitToExtendReason(ctx context.Context, turn *store.Turn, used, extend int, reason string, steered ...*swarm.Registry) bool {
-	ch := make(chan bool, 1)
-	rt.mu.Lock()
-	rt.continueCh = ch
-	rt.acceptedContinue = nil
-	// Steering holds the same runtime lock. Check after installing the
-	// waiter so guidance queued as policy verification ends cannot be lost.
-	if len(steered) > 0 && steered[0].HasPendingSteers() {
-		rt.signalContinueLocked(true)
-	}
-	rt.mu.Unlock()
-	defer func() {
-		rt.mu.Lock()
-		rt.continueCh = nil
-		rt.mu.Unlock()
-	}()
-
-	// Two ints: fmt keeps this branch-free. encoding/json cannot fail here
-	// and a failure would stall the turn with no event for the UI to answer.
-	body := fmt.Sprintf(`{"limit":%d,"extend_by":%d,"reason":"%s"}`, used, extend, pauseReason(reason))
-	rt.engine.record(store.Event{
-		ThreadID: rt.threadID, TurnID: turn.ID,
-		Kind: KindMaxIterations, AgentID: swarm.DefaultManagerID,
-		Text: body,
-	})
-
-	select {
-	case proceed := <-ch:
-		if proceed {
-			rt.engine.record(store.Event{
-				ThreadID: rt.threadID, TurnID: turn.ID,
-				Kind: KindMaxIterationsContinued, AgentID: swarm.DefaultManagerID,
-				Text: fmt.Sprintf("continuing for another %d tool rounds", extend),
-			})
-		}
-		return proceed
-	case <-ctx.Done():
-		return false
-	}
-}
-
-// ContinueTurn answers a pause at the manager's tool-round cap. proceed
-// extends the current turn by another configured slice; false ends it.
-func (e *Engine) ContinueTurn(threadID string, proceed bool) error {
-	done, err := e.beginAdmission()
-	if err != nil {
-		return err
-	}
-	defer done()
-	if _, err := e.store.GetThread(threadID); err != nil {
-		return err
-	}
-	e.mu.Lock()
-	rt := e.runtimes[threadID]
-	e.mu.Unlock()
-	if rt == nil {
-		return ErrIdle
-	}
-	if !rt.status().Running {
-		return ErrIdle
-	}
-	rt.mu.Lock()
-	if pause := rt.collectionPause; pause != nil {
-		if rt.continueCh == nil || rt.acceptedContinue != nil || rt.userStopped || rt.abandoned {
-			rt.mu.Unlock()
-			return ErrIdle
-		}
-		turn := &store.Turn{ThreadID: rt.threadID, ID: rt.turnID}
-		var decisionErr error
-		if proceed {
-			decisionErr = rt.saveWorkerCollectionContinue(turn, pause)
-		} else {
-			decisionErr = rt.saveWorkerPauseEvent(turn, KindWorkersCollectionDeclined, workerCollectionReceipt{pause.WaitID, pause.WorkerIDs, pause.Workers})
-		}
-		if decisionErr != nil {
-			pause.failure, pause.AutomaticResume = decisionErr, false
-			rt.signalContinueLocked(false)
-			rt.mu.Unlock()
-			return decisionErr
-		}
-		pause.Decision = &proceed
-		accepted := rt.signalContinueLocked(proceed)
-		rt.mu.Unlock()
-		if !accepted {
-			return ErrIdle
-		}
-		return nil
-	}
-	rt.mu.Unlock()
-	if !rt.signalContinue(proceed) {
-		return ErrIdle
-	}
-	return nil
-}
-
-func (rt *runtime) signalContinue(proceed bool) bool {
-	rt.mu.Lock()
-	defer rt.mu.Unlock()
-	return rt.signalContinueLocked(proceed)
-}
-
-func (rt *runtime) signalContinueLocked(proceed bool) bool {
-	ch := rt.continueCh
-	if ch == nil {
-		return false
-	}
-	select {
-	case ch <- proceed:
-		rt.acceptedContinue = &proceed
-		return true
-	default:
-		return false
 	}
 }
 

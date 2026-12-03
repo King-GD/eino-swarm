@@ -616,6 +616,7 @@ provider carries `has_api_key` and `ready` instead.
 ```json
 {"settings": {
   "server": {"addr": "127.0.0.1:8787", "open_browser": true},
+  "model_timeouts": {"first_byte_timeout_seconds": 0, "stream_idle_timeout_seconds": 0},
   "models": {"default": "default", "default_source": "provider", "providers": [
     {"id": "default", "label": "", "base_url": "https://endpoint/v1",
      "model": "some-model", "catalog": ["some-model", "other-model"],
@@ -809,8 +810,18 @@ do not reset it. A new provider or an older configuration file without the field
 uses 30 seconds. Saving invalidates the model pool, and the next turn uses the
 new wait without an engine restart. If both header waits fail, the turn error
 preserves the actual duration as `the model sent no first byte within <duration>`.
-Desktop/Web adds guidance and a button to the failed turn's
-provider in Settings → Models. The provider's one fresh-connection retry remains bounded.
+Desktop and Web link to the local Agent's timeout fields in Settings → Swarm.
+The provider's one fresh-connection retry remains bounded.
+
+`model_timeouts` is a separate local Agent settings section. Its fields
+`first_byte_timeout_seconds` and `stream_idle_timeout_seconds` accept
+nonnegative whole seconds. A positive value takes precedence over the matching
+provider setting for new chat clients. Zero inherits the provider's value or
+default. The settings view returns both configured values. A narrow PUT such
+as `{"model_timeouts":{"first_byte_timeout_seconds":90}}` preserves the other
+timeout and all settings outside this section. An omitted or null value
+preserves that field. Accounts with a managed model selection can save this
+section. A retry opening a client for the saved turn uses the new limits.
 
 ### `GET /api/models`
 
@@ -1635,10 +1646,12 @@ windows. A catalog that would not fit a pairlink frame is `too_large`.
 Only provider IDs/labels and timeout values leave the PC; no keys, URLs or model
 catalogs are included. A missing or nonpositive first-byte setting resolves to
 30 seconds. First-byte and stream-idle budgets are independent, and first-byte
-waiting may exceed stream idle. `effective_first_byte_timeout_seconds` is a
-read-only compatibility field equal to the resolved `first_byte_timeout_seconds`;
-it does not take the minimum with idle. The worker example is the new default,
-not a migration of an explicit saved value.
+waiting may exceed stream idle. The read-only field
+`effective_first_byte_timeout_seconds` reports the active local first-byte
+override when positive, or the resolved provider value otherwise. The
+read-only `model_timeouts` object appears when at least one local override is
+active. Its values follow the same rules as desktop settings. The worker
+example is the default for new configurations.
 
 `set_timeouts` takes a partial `timeout_settings` with only edited fields:
 
@@ -3256,8 +3269,8 @@ shortening only the bounded detail text.
 | `progress` | a pulse while the turn runs (see below); `seq` is 0, not stored |
 | `usage` | a live token snapshot after each model call (see below); `seq` is 0, not stored |
 | `memory_review` | the post-turn review of a project's memory finished (see below) |
-| `max_iterations` | manager pause, turn still running. `reason:"iterations"` identifies the ordinary cap; `reason:"workers_uncollected"` adds `wait_id`, `worker_ids`, exact `workers` generations and `automatic_resume`. The latter is collection waiting, not evidence that the displayed iteration allowance was exhausted; `automatic_resume_refusal` may explain changed identities. Old payloads without reason retain cap semantics |
-| `max_iterations_continued` | the human extended the turn; `text` names how many extra rounds |
+| `max_iterations` | manager pause, turn still running. `reason:"iterations"` identifies the ordinary cap; `reason:"workers_uncollected"` adds `wait_id`, `worker_ids`, exact `workers` generations and `automatic_resume`. The latter is collection waiting, not evidence that the displayed iteration allowance was exhausted; `automatic_resume_refusal` may explain changed identities. Old payloads without reason retain cap semantics. The last automatic goal continuation does not emit this pause while every pending worker is a known running generation |
+| `max_iterations_continued` | the human extended the turn; `text` names how many extra rounds. Recovery of an already-open human collection pause for that same running goal generation appends only this event, with text `continuing to collect delegated results`, and does not pair a `model_retry` |
 | `workers_collection_resumed` | one generation-bound automatic completion wake for this turn; JSON contains the original `wait_id`, `worker_ids` and terminal `workers`. It only resumes collection, is not a wait-result receipt, and does not renew correction or automatic-wake allowances |
 | `workers_collection_declined` | internal durable refusal of this exact worker-collection wait before acknowledging a human decline; contains `wait_id`, `worker_ids` and `workers`. Refused and not stored once `workers_collection_resumed` for that wait exists. Cold recovery cannot turn the old automatic wait back on. Not a completion or model-call receipt |
 | `model_backoff` | a wait observation or private-candidate deferral, not a sent request or new retry allowance. Origin JSON is `{scope:"origin",cooldown_id,attempt,wait_ms}` on the actual caller/turn: cooldown_id is an opaque process-local service-generation identity shared across roles, with no endpoint; positive wait_ms is observed remaining cooldown (sub-millisecond waits use 1), and 0 means an active probe has not yet yielded valid content and its remaining wait is unknown. Only one recovery probe is admitted after cooldown; its first decoded nonempty body, reasoning or tool-call delta admits other requests while the stream stays open. Headers, role-only/empty/usage-only deltas and error frames do not admit them. Only the probe's final result resets or advances failures; concurrent results during that probe cannot change the streak or a later generation. A failed probe renews cooldown without cancelling already admitted requests; non-streaming Generate waits for its complete result. PC/phone chat and history show one timed row per conversation/generation and omit zero-delay probe rows; Trace keeps each caller observation. Candidate JSON instead uses `{scope:"schedule_answer",attempt,wait_ms,code,candidate_id}` as described below. Legacy rows may omit the added fields. |
@@ -3472,10 +3485,15 @@ These retries neither repeat manager/tools nor consume schedule-claim correction
 Three consecutive request failures, three consecutive invalid responses, or
 six total attempts atomically defer that candidate and retain its unpublished
 bytes. These limits are internal config constants, not Settings fields. The
-old candidate is not retried. An executable goal or active same-thread wake
-continues the next user-work slice within the same turn and Registry; without such an owner, the existing human Continue/Stop pause
-controls further work. Deferral does not prove the schedule claim false, publish
-its prose or grant another claim correction. Already committed `schedule_task`
+old candidate stays private. An executable goal or active same-thread wake
+continues the next user-work slice within the same turn and Registry. In an
+ordinary turn, consecutive invalid responses for the final candidate lead to a
+tool-free rewrite from actual receipts. The replacement uses ordinary answer
+admission. If verification still cannot complete, the host can publish a
+fixed answer that contains no scheduling claim. A real manager cap still uses
+the ordinary cap pause. Request-failure and mixed-attempt budgets retain their
+existing Continue/Stop pause. Only a confirmed mismatch uses the claim
+correction allowance. Already committed `schedule_task`
 and `schedule_wake` rows remain unchanged. Attempts, next retry time, both
 consecutive counts and deferral survive restart. A deferred candidate cannot
 reclaim the critical path or overwrite a newer checkpoint with its old transcript.
@@ -3487,8 +3505,10 @@ is deferred before another model request.
 
 Candidate `model_backoff` records have `agent_id:"schedule-answer-policy"` and
 text JSON `{scope:"schedule_answer",attempt,wait_ms,code,candidate_id,detail?,last_failure?}`.
-Normal retries use `classification_unavailable` or `classification_invalid`;
-the durable cap uses `classification_deferred` with `wait_ms:0`. Invalid retry
+Normal retries use `classification_unavailable` or `classification_invalid`.
+A budget-ending invalid attempt has its own `classification_invalid` receipt
+with `wait_ms:0`, immediately before `classification_deferred` with `wait_ms:0`.
+Invalid retry
 `detail` is limited to `missing_message`, `json`, `trailing`, `claim_list`,
 `claim_meaning`, `claim_shape`, `unspecified_scope_quote`, `scope_quote`,
 `schedule_id`, `quote_not_in_candidate`, `next_run_at` or `decision_response`. The deferred receipt
@@ -3499,12 +3519,10 @@ or `classification_invalid`, and the latter uses the same closed detail
 values as an invalid retry. The field may be absent on older receipts or when
 recovery has no durable evidence of the final attempt. Diagnostics carry
 neither raw errors nor model response text, quotes, or candidate prose. Markdown fences, extra fields and approximate
-quotes remain invalid. Desktop and phone identify invalid responses and failed requests in the
-deferral notice and show the limit and any specific response error in Retry
-details. Legacy deferrals with neither a failure code nor a single-kind cap
-use a neutral deferral notice.
-Deferral still means the retained answer is unpublished, with no promise to
-retry it. Chat distinguishes candidate recovery from service cooldowns.
+quotes remain invalid. Desktop and phone omit invalid attempts and invalid-budget
+deferrals from live chat and history playback. Phone history paging skips pages
+with only hidden diagnostics. The original receipts remain in Trace. Other
+deferral notices identify the relevant request failure or total-attempt budget.
 HTTP 200 with invalid classifier JSON remains diagnosable
 even if its LLM-call transport error is empty. Classification call records,
 transport errors and safe structural diagnostics remain in the original Trace;
@@ -3574,6 +3592,7 @@ reason, and skips unknown or malformed envelopes that paint no phone block.
 错误。`text` 为 `{attempt:1,cap:1,reason:"workers_uncollected",worker_ids:[...]}`，
 归属原 turn，PC 与手机显示正在收取子任务结果。一次自动纠正后仍提前结束，
 进入上述 Continue／Stop 暂停，不能发布 done 或为成功收尾取消这些 worker。
+最后一轮自动目标续跑且没有活动同对话 wake 时，已知运行代的重复等待不写这条 `model_retry`，也不写收取暂停；已结束或混合的未收取结果仍使用它。
 有当前有效 goal／同对话 wake 的工作继续遵守既有停泊契约。
 
 生命周期 `tool_result.text` 的新成功回执附带 worker 执行 `generation`：

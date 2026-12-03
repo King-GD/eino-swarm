@@ -34,8 +34,8 @@ describe("actionable agent failures", () => {
     "provider: stream idle timeout after 2m0s",
     "[NodeRunError] provider: stream idle timeout after 2m0s\n------------------------\nnode path: [ChatModel]",
     "[NodeRunError] failed to receive stream chunk: provider: stream idle timeout after 1s\n------------------------\nnode path: [node_1, ChatModel]",
-  ])("opens Models for an identified provider stream-idle timeout: %s", (error) => {
-    expect(agentFailure(error, "writer-1")).toEqual({ kind: "provider_idle", duration: error.includes("2m0s") ? "2m0s" : "1s", section: "models", settingsKey: "" })
+  ])("opens the local limit for an identified model stream-idle timeout: %s", (error) => {
+    expect(agentFailure(error, "writer-1")).toEqual({ kind: "provider_idle", duration: error.includes("2m0s") ? "2m0s" : "1s", section: "swarm", settingsKey: "model_timeouts:stream_idle_timeout_seconds" })
   })
 
   // A provider's idle deadline and a parent turn failing do not identify a

@@ -36,7 +36,7 @@ export const memoryEn = {
   "memory.tidyStream": "Model output",
   "memory.tidyWaiting": "Waiting for the model…",
   "memory.tidyHeaderTimeout":
-    "No first byte arrived before the configured timeout. Increase First-byte timeout in Settings → Models, then retry.",
+    "No first byte arrived before the configured timeout. Increase First-byte timeout in Settings → Swarm, then retry.",
   "memory.tidySummary":
     "Deleted {deleted}, created {created}, merged {merged}, updated {patched}.",
   "memory.tidyActMerge": "Merged {name}",

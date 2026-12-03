@@ -38,8 +38,8 @@ test("phone localizes an interrupted model response and its retries after reload
 })
 
 for (const language of [
-  { locale: "en", service: "Waiting 5s before retrying the model request.", next: "Waiting 10s before retrying the model request.", candidate: "Waiting 5s before checking the unpublished answer again.", deferred: "The verification response was invalid. The unpublished answer is retained.", failed: "The verification request failed. The unpublished answer is retained.", lastFailure: "A claim has a missing or ungrounded destination quote.", unknown: "Waiting before retrying the model request.", details: "Retry details", invalid: "Waiting 10s before checking the unpublished answer again.", invalidReason: "The verification response is not valid JSON in the required format.", deferredReason: "This candidate reached the total verification attempt limit. Verification was deferred." },
-  { locale: "zh", service: "等待 5 秒后重试模型请求。", next: "等待 10 秒后重试模型请求。", candidate: "等待 5 秒后重试未发布答复的核对。", deferred: "核对响应无效，未发布候选已保留。", failed: "核对请求失败，未发布候选已保留。", lastFailure: "声明的范围引文缺失或没有原文依据。", unknown: "等待后重试模型请求。", details: "重试说明", invalid: "等待 10 秒后重试未发布答复的核对。", invalidReason: "核对响应不是符合要求的 JSON。", deferredReason: "这份候选答复的核对总尝试次数达到上限，已暂缓。" },
+  { locale: "en", service: "Waiting 5s before retrying the model request.", next: "Waiting 10s before retrying the model request.", candidate: "Waiting 5s before checking the unpublished answer again.", deferred: "The verification response was invalid. The unpublished answer is retained.", failed: "The verification request failed. The unpublished answer is retained.", lastFailure: "A claim has a missing or ungrounded destination quote.", unknown: "Waiting before retrying the model request.", details: "Retry details", invalid: "Waiting 10s before checking the unpublished answer again.", deferredReason: "This candidate reached the total verification attempt limit. Verification was deferred." },
+  { locale: "zh", service: "等待 5 秒后重试模型请求。", next: "等待 10 秒后重试模型请求。", candidate: "等待 5 秒后重试未发布答复的核对。", deferred: "核对响应无效，未发布候选已保留。", failed: "核对请求失败，未发布候选已保留。", lastFailure: "声明的范围引文缺失或没有原文依据。", unknown: "等待后重试模型请求。", details: "重试说明", invalid: "等待 10 秒后重试未发布答复的核对。", deferredReason: "这份候选答复的核对总尝试次数达到上限，已暂缓。" },
 ]) {
   test(`phone separates answer checks from one service notice per cooldown (${language.locale})`, async ({ page }, info) => {
     const errors: string[] = []
@@ -58,18 +58,40 @@ for (const language of [
       await expect(page.getByTestId("agent-roster")).toHaveCount(0)
       await expect(transcript).not.toContainText("private-answer")
       await expect(transcript).not.toContainText("wait_ms")
-      for (const [notice, reason] of [[language.invalid, language.invalidReason], [language.deferred, language.deferredReason]]) {
-        const row = transcript.getByTestId("backoff-notice").filter({ hasText: notice })
-        await row.getByRole("button", { name: language.details, exact: true }).click()
-        await expect(row.getByText(reason, { exact: true })).toBeVisible()
-      }
-      await expect(transcript.getByTestId("backoff-notice").filter({ hasText: language.deferred }).getByText(language.lastFailure, { exact: true })).toBeVisible()
+      await expect(transcript.getByText(language.invalid, { exact: true })).toHaveCount(0)
+      const deferred = transcript.getByTestId("backoff-notice").filter({ hasText: language.deferred })
+      await deferred.getByRole("button", { name: language.details, exact: true }).click()
+      await expect(deferred.getByText(language.deferredReason, { exact: true })).toBeVisible()
+      await expect(deferred.getByText(language.lastFailure, { exact: true })).toBeVisible()
       await writeFile(info.outputPath(`answer-backoff-${language.locale}-${phase}.png`), await page.screenshot({ animations: "disabled" }), { mode: 0o600 })
       if (phase === "first-open") await page.reload()
     }
     expect(errors).toEqual([])
   })
 }
+
+test("phone shows a completed reply without classifier waits or pause controls", async ({ page }, info) => {
+  await page.addInitScript(() => localStorage.setItem("zwai.phone.locale", "zh"))
+  await page.goto("/?mock=1&tick=0&history=invalid-answer-complete")
+  const back = page.getByRole("button", { name: "返回", exact: true })
+  const open = page.getByRole("button", { name: "打开 Sweep the unused exports", exact: true })
+  await back.click()
+  await open.click()
+  for (const phase of ["first-open", "replayed"]) {
+    const transcript = page.getByTestId("transcript")
+    await expect(transcript.getByText("The inspection is complete.", { exact: true })).toBeVisible()
+    await expect(transcript.getByTestId("backoff-notice")).toHaveCount(0)
+    await expect(transcript).not.toContainText(/重试未发布答复的核对|核对响应无效|scope_quote|private-answer/)
+    await expect(page.getByRole("button", { name: /核对暂缓后|^继续$|^停止$/ })).toHaveCount(0)
+    await writeFile(info.outputPath(`invalid-answer-${phase}.png`), await page.screenshot({ animations: "disabled" }), { mode: 0o600 })
+    if (phase === "first-open") {
+      await page.reload()
+      // Reopen from the inbox so this also exercises the cold history route.
+      await back.click()
+      await open.click()
+    }
+  }
+})
 
 for (const language of [
   { locale: "en", back: "Back", open: "Open Sweep the unused exports", stop: "Stop", send: "Send", retry: "The model service returned a response that could not be decoded. Retrying.", error: "the model service returned a response that could not be decoded", blame: "tool call" },
