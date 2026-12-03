@@ -220,7 +220,7 @@ function inflightKey(id: string | undefined, text: string) {
 
 const THEME_KEY = "zwai.theme"
 
-export const useApp = create<AppState>((set, get) => ({
+export const useApp = create<AppState>((set, get, store) => ({
   models: [],
   threads: [],
   creatingThread: false,
@@ -426,7 +426,7 @@ export const useApp = create<AppState>((set, get) => ({
     await loadOpenedThread(
       id, get, set,
       () => get().activeId === id && generation === openGeneration,
-      (stream) => { threadStream = stream }, message, guess, opts?.keepList,
+      (stream) => { threadStream = stream }, message, guess, store.subscribe, opts?.keepList,
     )
   },
 

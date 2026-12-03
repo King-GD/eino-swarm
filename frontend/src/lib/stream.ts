@@ -104,11 +104,13 @@ export function subscribeEvents(
   threadId: string,
   handlers: StreamHandlers,
   since = 0,
+  viewing = false,
 ): () => void {
   const query = new URLSearchParams()
   if (since > 0) query.set("since", String(since))
   query.set("panels", "1")
   query.set("graph", "1")
+  if (viewing) query.set("viewing", "1")
   const url = `/api/threads/${threadId}/events?${query}`
   const source = new EventSource(url)
   let closed = false

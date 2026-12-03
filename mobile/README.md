@@ -470,8 +470,11 @@ Cancelled, vertical, short or incomplete swipes do not return, and swiping
 left does not go forward. The gesture does not use browser history.
 The `schedule` event appears as **A wait is armed.** in the transcript. The
 wait banner shows the next check, **Run now**, **Cancel wait** and, after a
-check has run, **Last check**. A quiet check updates the banner. Checks with
-findings stay in the transcript with their host completion time.
+check has run, **Last check**. **Run now** and checks watched in the open
+conversation keep their work and result in the transcript after completion,
+including when the report has no findings. An unwatched routine check with
+an empty report updates the banner quietly. Checks with findings stay in the
+transcript with their host completion time.
 An unfinished `/goal` shows an explicit **Goal mode** strip with its objective
 and Pursuing / Auto-run paused status. The strip stays visible in the chat,
 Agents, worker log and Outputs pages. Resume controls stay in the main chat; paused or blocked

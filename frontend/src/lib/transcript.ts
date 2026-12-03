@@ -185,9 +185,9 @@ export interface TurnState {
   agentIds: string[]
   /** True when this turn is a /goal work session (auto-continue or a forced yield). */
   session?: boolean
-  /** quiet: omitted scheduled check. scheduledFindings: keep the chip on empty done. */
+  /** Quiet hides this completed check. The report alone is provisional. */
   quiet?: boolean
-  scheduledFindings?: boolean
+  scheduleReport?: "quiet" | "findings"
   /** Durable proof that named workers survived this manager check's failure. */
   workerRetention?: WorkerRetention
 }
@@ -341,7 +341,7 @@ export function reduceEvent(
       row.review = outcome
       append(touchAgent(next, MANAGER_ID), row)
     }
-    return next
+    return sealQuietTurns(next, ev)
   }
   if (ev.kind === "builtin_tool") {
     applyCloudToolReceipt(touchAgent(next, MANAGER_ID), ev)

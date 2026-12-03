@@ -89,6 +89,7 @@ func eventView(ev store.Event, cfg config.RemoteConfig) EventView {
 		HasImages:      len(ev.Images) > 0,
 		ImageIDs:       imageIDs,
 		GeneratedImage: image,
+		ScheduleQuiet:  ev.ScheduleQuiet,
 		CreatedAt:      ev.CreatedAt,
 	}
 }

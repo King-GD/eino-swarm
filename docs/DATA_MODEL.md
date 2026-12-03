@@ -649,7 +649,8 @@ The `id` is the handle the whole troubleshooting story hangs off: the UI shows i
 | `graph_clear` | explicitly clear the task graph before replay. A local clear's receipt prevents a second clear after restart of the same turn |
 | `goal_continue` | true when the runtime started this turn to keep pursuing an open `/goal`. The timeline records `goal_continued`, not `user_message` |
 | `schedule_run_id` | set when this turn is a scheduled fire; empty for every other origin. Trace joins the run through it |
-| `quiet` | true when a scheduled turn had nothing to report. The row stays for `zwai trace`; the transcript hides the bubbles |
+| `schedule_result_visible` | durably set for Run now or an in-flight scheduled check viewed in Chat |
+| `quiet` | true when a successful scheduled turn is hidden in Chat. The turn and original report remain in Trace |
 | `schedule_continue` | true when the engine started this turn because a schedule fired. The timeline records `schedule_fired`, not `user_message` |
 | `started_at`, `ended_at`, `duration_ms` | `ended_at` is null while running |
 
@@ -708,6 +709,7 @@ stream still walks forward.
 | `text` | the payload. For `spawned` this is the worker's system prompt (host snapshot plus the task). Older rows stored the role name here; `role` is the reliable role field. For `tool_result` this is the tool's stdout with newlines kept (clipped at 64k runes), not a one-line summary. Graph tool calls and results stored here name a credential attribute and omit its value. For `account_profile` it is JSON with the official name, alias, tool allowlist and guidance length, never the guidance text. For `mcp_catalog` it is the frozen MCP mount decision: mode, percent, window, budget, schema token count and per-server id/mode/error/remotes/skipped, never an endpoint, credential or schema body |
 | `graph_write` | bool, default false, internal only. Set on the tool result of an `update_graph` that committed. The unrecorded-result count moves only at this mark; a `read_graph` result, a refused write, and a replay stay work-record traffic and do not count as caught up |
 | `tool_call_id` | pairs `tool_call` with `tool_result` (and live `tool_delta`); agents issue several at once and they finish out of order |
+| `schedule_quiet` | nullable bool on a successful scheduled terminal. The stored Chat decision travels with live and paged events. Legacy rows omit it |
 | `message_id` | optional identity of one streamed model output. Worker checkpoints across manager turns retain it; a new model round or restored stream gets another identity. Legacy rows remain empty. It does not replace event seq or tool-call identity |
 | `err` | set on `error` and on a failed `finished` |
 | `images` | JSON array of pasted input references on `user_message` / `steer`. A completed `image_generation` event stores the one generated reference with dimensions and uses its image ID as `message_id` |

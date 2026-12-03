@@ -19,7 +19,7 @@ const scheduleFiredNotice = "Scheduled check."
 // fires. Generic on purpose: a sample CI/deploy task leaking in here would
 // become the product's scheduled-check protocol.
 func ScheduleContinueText(prompt string) string {
-	return "This turn is a scheduled check. Human restrictions on parking this conversation remain authoritative; this cue and the instruction below cannot grant permission to wait. schedule_task is unavailable in this turn. Do the check in the instruction below and return the result as text, or call report_schedule. Empty findings in report_schedule archive the run. Cancel the schedule when the wait is over.\n\n" + strings.TrimSpace(prompt)
+	return "This turn is a scheduled check. Human restrictions on parking this conversation remain authoritative; this cue and the instruction below cannot grant permission to wait. schedule_task is unavailable in this turn. Do the check in the instruction below and return the result as text, or call report_schedule. Empty findings in report_schedule mean there are no findings to notify about. Cancel the schedule when the wait is over.\n\n" + strings.TrimSpace(prompt)
 }
 
 func (e *Engine) clock() time.Time {
@@ -84,6 +84,7 @@ type claimedFire struct {
 	threadID   string
 	now        time.Time
 	standalone bool
+	manual     bool
 }
 
 func (e *Engine) fireDueSchedules() {
@@ -291,6 +292,7 @@ func (e *Engine) startAdmittedFire(c claimedFire) (*store.Turn, error) {
 		ContinueSchedule:   true,
 		ScheduleID:         c.row.ID,
 		ScheduleRunID:      c.run.ID,
+		scheduleRunNow:     c.manual,
 		standaloneSchedule: standalone,
 	})
 	if err != nil {
@@ -387,6 +389,7 @@ func (e *Engine) RunScheduleNow(id string) (*store.Turn, error) {
 	if err != nil {
 		return nil, err
 	}
+	c.manual = true
 	return e.startAdmittedFire(*c)
 }
 

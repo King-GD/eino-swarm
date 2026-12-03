@@ -69,7 +69,7 @@ func CancelScheduleTool(run func(args string) (string, error)) tool.BaseTool {
 }
 
 // ReportScheduleTool records findings for a scheduled turn. Empty findings
-// are quiet; the finish path (later) is what archives them.
+// produce a no-findings receipt. The terminal decides Chat visibility.
 func ReportScheduleTool(run func(args string) (string, error)) tool.BaseTool {
 	return newScheduleTool(ToolReportSchedule, reportSchedDesc, map[string]*schema.ParameterInfo{
 		"findings":  {Type: schema.String, Desc: "what changed; empty means nothing to surface"},

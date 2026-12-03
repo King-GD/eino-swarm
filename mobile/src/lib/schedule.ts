@@ -1,4 +1,4 @@
-import type { HistoryWork, ThreadDetail, TurnView, WakeView } from "./rpc"
+import type { HistoryWork, RemoteEvent, ThreadDetail, TurnView, WakeView } from "./rpc"
 import type { CompactBlock } from "./transcript"
 
 export type ArmedSchedulePayload = {
@@ -87,14 +87,27 @@ export function scheduleReportOutcome(text: string): "quiet" | "findings" | unde
   }
 }
 
+export function scheduleCompletionQuiet(blocks: CompactBlock[], event: RemoteEvent): boolean | undefined {
+  if (event.kind !== "done" || !event.turn_id || (event.role && event.role !== "manager")) return undefined
+  if (typeof event.schedule_quiet === "boolean") return event.schedule_quiet
+  // Older hosts only published the report. It can explain a successful
+  // completion after the terminal arrives, and carries no live disposition.
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const block = blocks[i]
+    if (block.turnId !== event.turn_id) continue
+    if (block.scheduleCheck === "quiet") return true
+    if (block.scheduleCheck === "findings") return false
+    if (block.scheduleCheck === "fired") return !event.text.trim()
+  }
+}
+
 export function quietScheduleTurns(blocks: CompactBlock[], turns: TurnView[] = []): Set<string> {
-  const quiet = new Set<string>()
+  const quiet = new Set(turns.filter((turn) => turn.quiet && turn.status === "done").map((turn) => turn.id))
   for (const block of blocks) {
     if (!block.turnId || block.agentId) continue
-    if (block.scheduleCheck === "quiet") quiet.add(block.turnId)
-    if (block.scheduleCheck === "findings") quiet.delete(block.turnId)
+    if (block.scheduleQuiet === true) quiet.add(block.turnId)
+    if (block.scheduleQuiet === false) quiet.delete(block.turnId)
   }
-  for (const turn of turns) if (turn.quiet) quiet.add(turn.id)
   return quiet
 }
 
@@ -107,7 +120,7 @@ export function scheduleHistoryWork(ranges: HistoryWork[] | undefined, blocks: C
     if (!block.turnId || !block.sourceSeq || block.agentId || !quiet.has(block.turnId)) continue
     const bound = bounds.get(block.turnId) ?? {}
     if (block.scheduleCheck === "fired") bound.fired = block.sourceSeq
-    if (block.scheduleCheck === "quiet" || block.kind === "turn_end") bound.end = block.sourceSeq
+    if (block.kind === "turn_end") bound.end = block.sourceSeq
     bounds.set(block.turnId, bound)
   }
   const enclosing = [...bounds.values()]

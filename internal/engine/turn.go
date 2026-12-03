@@ -496,6 +496,8 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 	msg := store.Message{Role: string(schema.User), Content: text, Images: refs, Source: inputMessageSource(in)}
 	if in.peerDelegation != nil {
 		err = e.store.CreatePeerTurn(*in.peerDelegation, turn, msg, files)
+	} else if turn.ScheduleContinue {
+		err = e.createScheduledTurn(turn, in.scheduleRunNow)
 	} else {
 		err = e.store.CreateTurn(turn)
 	}
@@ -904,16 +906,13 @@ func (rt *runtime) run(ctx context.Context, cancel context.CancelFunc, idle chan
 	final := store.Event{ThreadID: rt.threadID, TurnID: turn.ID,
 		AgentID: swarm.DefaultManagerID, Text: res.Final}
 	final.SuppressCompletion = status == store.TurnCancelled
-	if status == store.TurnDone && turn.ScheduleContinue {
-		final.SuppressCompletion, _ = e.scheduledRunOutcome(turn.ID, res.Final)
-	}
 	if status == store.TurnDone {
 		final.Kind = swarm.NotifyDone.String()
 	} else {
 		final.Kind = swarm.NotifyError.String()
 		final.Err = errText
 	}
-	e.record(final)
+	e.recordTurnTerminal(turn, &final)
 
 	if err := e.store.FinishTurn(turn.ID, status, res.Final, errText); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
@@ -926,7 +925,7 @@ func (rt *runtime) run(ctx context.Context, cancel context.CancelFunc, idle chan
 	}
 	// Close the claimed fire even when FinishTurn missed (deleted thread):
 	// leaving status=running sticks HasRunningRun and a CountRunningRuns slot.
-	scheduleHandledActivity := e.finishScheduledRun(turn, status, res.Final, errText)
+	scheduleHandledActivity := e.settleScheduledRun(turn, status, res.Final, errText, final.ScheduleQuiet)
 	allowGoalRetry := true
 	if !turn.GraphReplay && status == store.TurnError && !isolatedScheduledFailure(turn, status, runErr) && !isRetryableModelError(runErr) {
 		if isScheduleClaimMismatch(runErr) {

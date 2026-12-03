@@ -1,4 +1,4 @@
-import type { AgentState, Block, BlockKind, TranscriptState } from "./transcript"
+import type { AgentState, Block, BlockKind, TranscriptState, TurnState } from "./transcript"
 import type { SwarmEvent } from "./types"
 
 const MANAGER_ID = "manager"
@@ -53,12 +53,7 @@ export function applyScheduleEvent(state: TranscriptState, ev: SwarmEvent): bool
       return true
     }
     case "schedule_report": {
-      if (isQuietReport(ev.text)) {
-        markQuiet(state, ev.turn_id)
-        dropQuietChat(state, ev.turn_id)
-      } else {
-        upsertTurn(state, ev.turn_id, { scheduledFindings: true })
-      }
+      upsertTurn(state, ev.turn_id, { scheduleReport: isQuietReport(ev.text) ? "quiet" : "findings" })
       return true
     }
     default:
@@ -66,25 +61,24 @@ export function applyScheduleEvent(state: TranscriptState, ev: SwarmEvent): bool
   }
 }
 
-/** Later deltas / answers for a quiet turn_id must not grow the bubbles back.
- *  Pass the current event: an empty `done` after `schedule_fired` with no
- *  findings report is the omitted-report quiet path. An armed wait, another
- *  notice, or a findings `schedule_report` plus empty `done` stays visible. */
-export function sealQuietTurns(state: TranscriptState, ev?: SwarmEvent): TranscriptState {
-  if (ev && isOmittedQuietDone(state, ev)) {
-    markQuiet(state, ev.turn_id)
-    dropQuietChat(state, ev.turn_id)
-  }
+/** Reports describe findings. Only a successful terminal decides whether
+ *  the conversation hides the check, including any late review notice. */
+export function sealQuietTurns(state: TranscriptState, ev: SwarmEvent): TranscriptState {
+  if (isQuietDone(state, ev)) markQuiet(state, ev.turn_id)
   for (const id of state.quietTurns ?? []) dropQuietChat(state, id)
   hideScheduledCheckUser(state)
   return state
 }
 
-function isOmittedQuietDone(state: TranscriptState, ev: SwarmEvent): boolean {
-  if (ev.kind !== "done" || (ev.text?.trim() ?? "") !== "") return false
-  if (!ev.turn_id) return false
-  if (!(state.scheduledFiredTurns ?? []).includes(ev.turn_id)) return false
-  return state.turns.find((t) => t.id === ev.turn_id)?.scheduledFindings !== true
+function isQuietDone(state: TranscriptState, ev: SwarmEvent): boolean {
+  if (ev.kind !== "done" || !ev.turn_id || (ev.agent_id && ev.agent_id !== MANAGER_ID) ||
+    (ev.role && ev.role !== MANAGER_ID)) return false
+  if (typeof ev.schedule_quiet === "boolean") return ev.schedule_quiet
+  // A legacy history page can contain the report and terminal while
+  // the earlier fire event is still outside the loaded window.
+  const report = state.turns.find((t) => t.id === ev.turn_id)?.scheduleReport
+  if (report) return report === "quiet"
+  return !ev.text?.trim() && (state.scheduledFiredTurns ?? []).includes(ev.turn_id)
 }
 
 function isQuietReport(text?: string): boolean {
@@ -144,9 +138,8 @@ function dropQuietChat(state: TranscriptState, turnId: string) {
     let changed = false
     const blocks = agent.blocks.flatMap((row) => {
       if (row.turnId !== turnId || !QUIET_DROP.has(row.kind)) return [row]
-      // Cloud receipts remain inspectable in Full log even when the check
-      // has no findings worth interrupting the conversation with.
-      if (row.cloudTool) {
+      // Keep diagnostic rows available to their respective panels.
+      if (row.cloudTool || row.review) {
         if (row.quiet) return [row]
         changed = true
         return [{ ...row, quiet: true }]
@@ -197,16 +190,7 @@ function touchAgent(state: TranscriptState, id: string, role?: string): AgentSta
   return created
 }
 
-function upsertTurn(
-  state: TranscriptState,
-  turnId: string,
-  patch: {
-    status?: "running" | "done" | "error" | "cancelled"
-    startedAt?: string
-    quiet?: boolean
-    scheduledFindings?: boolean
-  },
-) {
+function upsertTurn(state: TranscriptState, turnId: string, patch: Partial<TurnState>) {
   const i = state.turns.findIndex((t) => t.id === turnId)
   if (i === -1) {
     state.turns = [

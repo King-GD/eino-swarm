@@ -590,7 +590,7 @@ func (e *Engine) convergeTerminalTurn(turn *store.Turn, snapshots ...*restoreSna
 		if err := e.store.FinishTurn(turn.ID, status, ev.Text, ev.Err); err != nil {
 			return true, err
 		}
-		e.finishScheduledRun(turn, status, ev.Text, ev.Err)
+		e.settleScheduledRun(turn, status, ev.Text, ev.Err, ev.ScheduleQuiet)
 		if turn.ImageCommand {
 			return true, nil
 		}

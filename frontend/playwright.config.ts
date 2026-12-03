@@ -16,6 +16,7 @@ const scheduledAck = process.env.ZWAI_MOCK_SCHEDULE_QUIET === "1"
 const modelAPIError = process.env.ZWAI_E2E_MODEL_API_ERROR === "1"
 const workerRoster = process.env.ZWAI_E2E_WORKER_ROSTER === "1"
 const scheduleAnswer = process.env.ZWAI_E2E_SCHEDULE_ANSWER === "1"
+const quietScheduleTranscript = process.env.ZWAI_E2E_SCHEDULE_QUIET_TRANSCRIPT === "1"
 const workerCompletion = process.env.ZWAI_E2E_WORKER_COMPLETION === "1"
 const goalSchedule = process.env.ZWAI_E2E_GOAL_SCHEDULE === "1"
 const goalPause = process.env.ZWAI_E2E_GOAL_PAUSE === "1"
@@ -27,13 +28,13 @@ const generationInterruption = process.env.ZWAI_E2E_GENERATION_INTERRUPTION === 
 const projectHistory = process.env.ZWAI_E2E_PROJECT_HISTORY === "1"
 const mcpProgress = process.env.ZWAI_E2E_MCP_PROGRESS === "1"
 const fofaMode = process.env.ZWAI_E2E_FOFA === "1"
-const loopbackModel = reasoningFields || workerCompletion || scheduleAnswer || modelAPIError || workerRoster || goalSchedule || goalPause || humanWakePolicy || memoryReview || builtinTools || workerOwnership || generationInterruption || projectHistory || mcpProgress
+const loopbackModel = reasoningFields || workerCompletion || scheduleAnswer || quietScheduleTranscript || modelAPIError || workerRoster || goalSchedule || goalPause || humanWakePolicy || memoryReview || builtinTools || workerOwnership || generationInterruption || projectHistory || mcpProgress
 const seedLocal = fofaMode ? "" : `printf '%s\\n' 'product:' '  mode: local' > ${dataDir}/config.yaml && `
 
 export default defineConfig({
   testDir: "./e2e",
   globalSetup: "./e2e/engine-presence.ts",
-  testMatch: providerVisibility ? "provider-visibility.spec.ts" : auxiliarySource ? "auxiliary-model-source.spec.ts" : gatewayToolEvents ? "gateway-tool-events.spec.ts" : imageFixture ? "generated-image.spec.ts" : fofaMode ? "product-mode.spec.ts" : mcpProgress ? "mcp-progress.spec.ts" : reasoningFields ? "reasoning-fields.spec.ts" : workerCompletion ? "worker-completion.spec.ts" : scheduleAnswer ? "schedule-answer.spec.ts" : generationInterruption ? "generation-interruption.spec.ts" : workerOwnership ? "schedule-worker-ownership.spec.ts" : builtinTools ? "builtin-tools.spec.ts" : memoryReview ? "memory-review.spec.ts" : modelAPIError ? ["api-error.spec.ts", "route-recovery.spec.ts", "transcript-error-retry.spec.ts"] : workerRoster ? "worker-roster-history.spec.ts" : goalPause ? "goal-pause.spec.ts" : goalSchedule ? "goal-schedule.spec.ts" : humanWakePolicy ? "human-wake-policy.spec.ts" : projectHistory ? "project-history.spec.ts" : undefined,
+  testMatch: quietScheduleTranscript ? "schedule-quiet-transcript.spec.ts" : providerVisibility ? "provider-visibility.spec.ts" : auxiliarySource ? "auxiliary-model-source.spec.ts" : gatewayToolEvents ? "gateway-tool-events.spec.ts" : imageFixture ? "generated-image.spec.ts" : fofaMode ? "product-mode.spec.ts" : mcpProgress ? "mcp-progress.spec.ts" : reasoningFields ? "reasoning-fields.spec.ts" : workerCompletion ? "worker-completion.spec.ts" : scheduleAnswer ? "schedule-answer.spec.ts" : generationInterruption ? "generation-interruption.spec.ts" : workerOwnership ? "schedule-worker-ownership.spec.ts" : builtinTools ? "builtin-tools.spec.ts" : memoryReview ? "memory-review.spec.ts" : modelAPIError ? ["api-error.spec.ts", "route-recovery.spec.ts", "transcript-error-retry.spec.ts"] : workerRoster ? "worker-roster-history.spec.ts" : goalPause ? "goal-pause.spec.ts" : goalSchedule ? "goal-schedule.spec.ts" : humanWakePolicy ? "human-wake-policy.spec.ts" : projectHistory ? "project-history.spec.ts" : undefined,
   timeout: 90_000,
   expect: { timeout: 20_000 },
   fullyParallel: false,

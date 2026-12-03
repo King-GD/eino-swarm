@@ -77,6 +77,7 @@ type UserInput struct {
 	// ScheduleRunID is the claimed fire bound onto the stored turn so
 	// report_schedule can finish the right row.
 	ScheduleRunID      string
+	scheduleRunNow     bool
 	standaloneSchedule *store.Schedule // claimed settings for an independent check
 	// FromEventSeq, when set, truncates the conversation at that user_message
 	// and starts again from there. It is a rewind, not a new turn on top.

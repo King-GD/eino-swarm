@@ -16,7 +16,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   quote extraction. When the checker still fails, the final message explains
   that the answer could not be published. (`C-009`)
 - Desktop, Web and paired phones show the last check time for a recurring
-  wait after a quiet check, including Run now. Quiet checks stay out of chat.
+  wait after it runs. Manual and watched checks keep their conversation
+  output when the report has no findings. Unattended empty checks stay quiet
+  after successful completion.
 - Desktop and Web expose first-byte and stream idle limits under Settings →
   Swarm. Both timeout messages link to the corresponding local Agent setting.
   A retry uses the saved limits when it opens a new model client. A paired

@@ -20,6 +20,7 @@ export async function openPhoneThread(opts: {
   setView: (next: PhoneView) => void
   commitView: (next: PhoneView) => void
   setError: (message: string) => void
+  onWatchReady?: (watchId?: string) => void
   bumpLoad: () => void
   clearOlder: () => void
 }): Promise<boolean> {
@@ -58,6 +59,7 @@ export async function openPhoneThread(opts: {
     const current = view()
     const next = baseline ? applyPendingOpenDetail(current, r.detail, baseline) : applyOpenDetail(current, r.detail)
     commitView(w.detail ? applyPush(next, { ...w, op: w.op || OpReady }) : next)
+    opts.onWatchReady?.(w.watch_id)
     // The live-edge page is bounded by raw events, so a worker-only tail can
     // leave the main transcript empty even while older conversation exists.
     while (still() && view().hasMore) {

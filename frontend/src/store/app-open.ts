@@ -1,3 +1,4 @@
+import { showLoginGate } from "@/lib/account-models"
 import { api } from "@/lib/api"
 import { askStatusFromTranscript } from "@/lib/transcript-ask"
 import { deskDest, listDestForThread, setDeskDest } from "@/lib/desk-nav"
@@ -12,6 +13,7 @@ import { bumpFollowups, isFollowupGeneration } from "./followup-sync"
 import { useProjects } from "./projects"
 import { applyTail, historyNewestSeq, loadUntilVisibleHistory } from "./thread-history"
 import type { AppState } from "./app"
+import { useSettingsSheet } from "./settings-sheet"
 import { beginTurnsRead, isCurrentTurnsRead } from "./turns-sync"
 
 type SetApp = (patch: Partial<AppState> | ((state: AppState) => Partial<AppState>)) => void
@@ -51,6 +53,7 @@ export async function loadOpenedThread(
   attach: (stream: OpenThreadStream) => void,
   fail: (error: unknown) => string,
   guess: string,
+  subscribe: (listener: () => void) => () => void,
   keepList?: boolean,
 ): Promise<void> {
   const baseline = get()
@@ -141,13 +144,29 @@ export async function loadOpenedThread(
         if (current()) set({ connected: reason !== "error" })
       },
     }
-    let stop = subscribeEvents(id, handlers, since)
+    const isViewing = () => !get().scheduleInboxOpen && !useSettingsSheet.getState().open &&
+      !showLoginGate(get().meta) && document.visibilityState !== "hidden"
+    let viewing = isViewing()
+    let stop = subscribeEvents(id, handlers, since, viewing)
+    const reconnect = () => {
+      viewing = isViewing()
+      stop()
+      stop = subscribeEvents(id, handlers, historyNewestSeq(), viewing)
+    }
+    const visibilityChanged = () => {
+      if (current() && viewing !== isViewing()) reconnect()
+    }
+    const unsubscribe = subscribe(visibilityChanged)
+    const unsubscribeSettings = useSettingsSheet.subscribe(visibilityChanged)
+    document.addEventListener("visibilitychange", visibilityChanged)
     attach({
-      close: () => stop(),
-      reconnect: () => {
+      close: () => {
+        unsubscribe()
+        unsubscribeSettings()
+        document.removeEventListener("visibilitychange", visibilityChanged)
         stop()
-        stop = subscribeEvents(id, handlers, historyNewestSeq())
       },
+      reconnect,
     })
     // Worker/tool-only tails still page toward the latest visible manager row,
     // after rendering and subscribing so neither UI nor live events wait.

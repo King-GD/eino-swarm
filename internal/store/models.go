@@ -226,9 +226,10 @@ type Turn struct {
 	// RetryTurnID is historical lineage from an older retry client. New turns
 	// leave it empty, and failure Retry does not follow it.
 	RetryTurnID string `gorm:"->;size:64" json:"retry_turn_id,omitempty"`
-	// Quiet is true when a scheduled turn had nothing to report: the
-	// transcript hides the bubbles, the row still exists for `zwai trace`.
+	// Quiet marks a completed scheduled turn hidden from Chat. Trace retains it.
 	Quiet bool `json:"quiet,omitempty"`
+	// Preserve a manually started or observed check across disconnects and restart.
+	ScheduleResultVisible bool `gorm:"not null;default:false" json:"-"`
 	// ScheduleContinue is true when the engine started this turn because a
 	// schedule fired. The transcript records schedule_fired, not user_message.
 	ScheduleContinue bool       `json:"schedule_continue,omitempty"`
@@ -273,6 +274,10 @@ type Event struct {
 	Err       string                `json:"err,omitempty"`
 	Images    []ImageRef            `gorm:"serializer:json" json:"images,omitempty"`
 	CreatedAt time.Time             `json:"created_at"`
+
+	// ScheduleQuiet is the Chat disposition of a successful scheduled terminal.
+	// Nil means that this terminal has no explicit disposition (including legacy events).
+	ScheduleQuiet *bool `json:"schedule_quiet,omitempty"`
 }
 
 // MarshalJSON also protects events stored before graph tool text was scrubbed

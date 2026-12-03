@@ -34,6 +34,7 @@ const (
 	OpContinue            = "continue"
 	OpAnswer              = "answer"
 	OpWatch               = "watch"
+	OpWatchVisibility     = "watch_visibility"
 	OpUnwatch             = "unwatch"
 	OpLog                 = "log"
 	OpEvent               = "event"
@@ -140,12 +141,14 @@ type Request struct {
 	GraphTransferID string `json:"graph_transfer_id,omitempty"`
 	// IncludeDetail opens a conversation in the watch ready reply. Older hosts
 	// ignore it; the phone can still request open separately.
-	IncludeDetail  bool  `json:"include_detail,omitempty"`
-	CompletedSeq   int64 `json:"completed_seq,omitempty"`
-	Before         int64 `json:"before,omitempty"`
-	CompactHistory bool  `json:"compact_history,omitempty"`
-	WorkFrom       int64 `json:"work_from,omitempty"`
-	WorkThrough    int64 `json:"work_through,omitempty"`
+	IncludeDetail  bool   `json:"include_detail,omitempty"`
+	WatchID        string `json:"watch_id,omitempty"`
+	Viewing        *bool  `json:"viewing,omitempty"`
+	CompletedSeq   int64  `json:"completed_seq,omitempty"`
+	Before         int64  `json:"before,omitempty"`
+	CompactHistory bool   `json:"compact_history,omitempty"`
+	WorkFrom       int64  `json:"work_from,omitempty"`
+	WorkThrough    int64  `json:"work_through,omitempty"`
 	// ProviderID and Model switch the conversation's endpoint. Empty leaves it.
 	ProviderID string `json:"provider_id,omitempty"`
 	Model      string `json:"model,omitempty"`
@@ -236,6 +239,7 @@ type Response struct {
 	Detail          *ThreadDetail           `json:"detail,omitempty"`
 	Op              string                  `json:"op,omitempty"`
 	ThreadID        string                  `json:"thread_id,omitempty"`
+	WatchID         string                  `json:"watch_id,omitempty"`
 	TurnID          string                  `json:"turn_id,omitempty"`
 	Seq             int64                   `json:"seq,omitempty"`
 	Event           *EventView              `json:"event,omitempty"`
@@ -396,6 +400,7 @@ type EventView struct {
 	HasImages      bool            `json:"has_images,omitempty"`
 	ImageIDs       []string        `json:"image_ids,omitempty"`
 	GeneratedImage *store.ImageRef `json:"generated_image,omitempty"`
+	ScheduleQuiet  *bool           `json:"schedule_quiet,omitempty"`
 	CreatedAt      time.Time       `json:"created_at"`
 }
 

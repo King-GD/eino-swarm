@@ -102,6 +102,9 @@ type Engine struct {
 	// chip write. schedule_wake and report_schedule next_in_s both arm,
 	// and they run as parallel tool calls.
 	armChipMu sync.Mutex
+	// scheduleViews orders transcript observation with scheduled turn creation
+	// and terminal disposition, independently of the event subscription lock.
+	scheduleViews scheduleTranscriptViews
 	// droppedTurns are turn ids removed by a rewind. Late title/review
 	// events for those ids must not land after the cut. Guarded by recordMu.
 	droppedTurns map[string]struct{}

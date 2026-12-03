@@ -15,6 +15,7 @@ export const OpStop = "stop"
 export const OpAnswer = "answer"
 export const OpContinue = "continue"
 export const OpWatch = "watch"
+export const OpWatchVisibility = "watch_visibility"
 export const OpUnwatch = "unwatch"
 export const OpLog = "log"
 export const OpEvent = "event"
@@ -92,6 +93,8 @@ export type RemoteRequest = {
   graph_chunks?: boolean
   graph_transfer_id?: string
   include_detail?: boolean
+  watch_id?: string
+  viewing?: boolean
   before?: number
   compact_history?: boolean
   work_from?: number
@@ -280,6 +283,7 @@ export type RemoteEvent = {
   has_images?: boolean
   image_ids?: string[]
   generated_image?: import("../../../frontend/src/lib/types").ImageRef
+  schedule_quiet?: boolean
   created_at: string
 }
 
@@ -365,6 +369,7 @@ export type RemoteResponse = EngineStartup & {
   detail?: ThreadDetail
   op?: string
   thread_id?: string
+  watch_id?: string
   turn_id?: string
   seq?: number
   event?: RemoteEvent

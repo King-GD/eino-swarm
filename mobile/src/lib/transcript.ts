@@ -16,7 +16,7 @@ import { imageGenerationLabel } from "./image-generation-labels"
 import { iterationConfirmationText, parseIterationConfirmation, settleIterationLimits, type IterationConfirmation } from "./iteration-limit"
 import { flatten, jsonPreview, looksPacked } from "./tool-preview"
 import { scheduleToolNotice } from "./inbox-preview"
-import { quietScheduleTurns, scheduleReportOutcome } from "./schedule"
+import { quietScheduleTurns, scheduleCompletionQuiet, scheduleReportOutcome } from "./schedule"
 import { modelBackoffNotice, scheduleAnswerBackoff, type ScheduleAnswerBackoff } from "../../../frontend/src/lib/transcript-backoff"
 
 export type BlockKind =
@@ -68,6 +68,7 @@ export type CompactBlock = {
   sourceSeq?: number
   cooldownId?: string
   scheduleCheck?: "fired" | "quiet" | "findings"
+  scheduleQuiet?: boolean
   generation?: GenerationInterruption
   backoff?: ScheduleAnswerBackoff
   confirm?: IterationConfirmation
@@ -466,7 +467,11 @@ function applyEventForAgent(blocks: CompactBlock[], ev: RemoteEvent): CompactBlo
     case "done": {
       const cancelled = ev.err === "interrupted" || ev.err === "stopped before collecting worker results"
       const pendingStatus = cancelled ? "cancelled" : "unknown"
-      const ended = { id: ev.kind === "done" ? blockId(ev) : `${blockId(ev)}:end`, kind: "turn_end" as const, text: ev.created_at }
+      const ended: CompactBlock = {
+        id: ev.kind === "done" ? blockId(ev) : `${blockId(ev)}:end`, kind: "turn_end", text: ev.created_at,
+      }
+      const quiet = scheduleCompletionQuiet(next, ev)
+      if (quiet !== undefined) ended.scheduleQuiet = quiet
       const settled = next.map((block): CompactBlock => {
         const current = ev.kind === "done" && block.streaming ? { ...block, streaming: false } : block
         if (current.turnId === ev.turn_id && current.imageGeneration?.status === "running") {

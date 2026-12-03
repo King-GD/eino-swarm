@@ -30,15 +30,22 @@ export function quietCheckSteps(turnID: string, findings: string): Step[] {
 export function runQuietCheck(host: MockHost, thread: MockThread): boolean {
   if (!quietWaitHistory() || !thread.waiting) return false
   const lastCheck = Date.now()
-  const steps = quietCheckSteps(`quiet-${lastCheck}`, "")
+  const turnID = `manual-${lastCheck}`
+  const [fired, ...steps] = quietCheckSteps(turnID, "")
+  const terminal = steps.pop()!
   const completed = thread.completedSeq
   thread.waiting = false
   thread.running = true
-  for (const step of steps.slice(0, -1)) host.push(thread, step)
-  thread.lastCheckAt = lastCheck
-  thread.waiting = true
-  thread.running = false
-  host.push(thread, steps[steps.length - 1])
-  thread.completedSeq = completed
+  host.push(thread, fired)
+  host.push(thread, { kind: "reasoning", turnID, text: "Comparing the two recorded runs." })
+  host.push(thread, { kind: "agent_message", turnID, text: "The latest check completed successfully." })
+  for (const step of steps) host.push(thread, step)
+  host.later(() => {
+    thread.lastCheckAt = lastCheck
+    thread.waiting = true
+    thread.running = false
+    host.push(thread, { ...terminal, scheduleQuiet: false })
+    thread.completedSeq = completed
+  }, 1200)
   return true
 }
