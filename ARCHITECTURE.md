@@ -497,7 +497,16 @@ the engine may wait for that exact set to finish and durably consume one automat
 wake per turn. It then continues collection without renewing the correction
 allowance; actual wait/close receipts are still required. Finished uncollected
 entries, changed/unknown identities or an already consumed wake require human
-Continue/Stop. Ordinary iteration pauses remain human-only. Continue allows one
+Continue/Stop. The last automatic goal continuation, with no active same-thread
+wake, is the exception for known running generations: `goal_worker_wait.go`
+waits for that exact set and re-enters the manager after each resume. The wait
+writes no `max_iterations`, `workers_collection_resumed` or human card, and it
+does not consume the ordinary wake. Finished or mixed debt on that turn still
+uses the one correction and human pause. Recovery of an already-open human
+pause for the same running generation appends only `max_iterations_continued`
+before waiting; that receipt does not renew the ordinary wake.
+`models/lifecycle/GoalFinalWorkerWait.tla` checks the decision.
+Ordinary iteration pauses remain human-only. Continue allows one
 further attempt but does not renew the automatic wake; Stop or declining cancels.
 Checkpoints and event
 replay retain collection state, the allowance and an existing human pause across

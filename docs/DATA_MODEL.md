@@ -508,6 +508,7 @@ state below; they do not consume that correction (`C-009`, `C-012`).
 `automatic_resume`。仅全为已知运行代、且本 turn 未消费自动唤醒时，等全部真实
 终态后先写 `workers_collection_resumed` 再继续收取，每 turn 至多一次；该回执
 不证明结果已收取、不重置纠正额度。身份变化或不可验证时保留人工等待。
+最后一轮自动目标续跑对已知运行代的重复等待不写这些收取事件。恢复时结清同一运行代上已经打开的人工暂停，只追加 plain `max_iterations_continued`，不写配对的 `model_retry` 或 `workers_collection_resumed`，因此不续发普通自动唤醒。
 重启 checkpoint 的 `pause:worker_collection` 保留原等待；恢复查询保留暂停与
 自动唤醒回执，不能因进程更换重复授予。 人工拒绝在 ACK 前写入
 `workers_collection_declined` 的精确等待身份；自动唤醒回执写入后先撤回内存等待入口，再释放 runtime 锁，此后的拒绝不再追加第二条回执。Stop 的持久意图优先于自动许可，

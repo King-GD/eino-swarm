@@ -8,6 +8,12 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- The last automatic goal continuation keeps waiting for a still-running
+  delegated generation instead of asking for another click after the ordinary
+  collection wake has been used. An already-open card for that same generation
+  settles on recovery. Finished or mixed results still pause for a person.
+  (`F-150`, `C-019`)
+
 - Paired phones offer both task graph actions and a single dropdown for
   switching between the current task and project graph.
 - Keep the empty scheduled-check correction allowance across engine

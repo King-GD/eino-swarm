@@ -9660,6 +9660,17 @@ without reading the stored resume and must break `NoDeclineAfterResume`.
 reach witnesses keep a committed resume, a decline that wins first, a refused
 late decline, and a Stop that blocks the resume. The model does not check
 worker execution time.
+`models/lifecycle/GoalFinalWorkerWait.tla` checks the last automatic goal
+continuation separately from that one ordinary wake. A known running generation
+may be waited again after resume, without a human card, and finishing during
+that wait does not stick. An ordinary turn still gets one automatic wait; its
+next running yield is a human pause. `goal-final-wait-freeze-human` spends the
+goal wait on the first completion and must break `RunningGoalDoesNotAskHuman`.
+`goal-final-wait-freeze-stuck` must break `GoalFinishDoesNotStick`. The reach
+witnesses keep two goal waits, the ordinary human pause, a stop before
+collection, and a collected goal reachable. The model does not check worker
+execution time or the Go registry's generation identity.
+
 
 `models/provider/RouteRecovery.tla` (`make model-check`) checks one logical
 call: three confirmed refusals end it, a success or Stop or a different error

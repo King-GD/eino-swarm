@@ -92,10 +92,19 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 		if err := rt.restorePendingScheduleWorkers(ctx, reg); err != nil {
 			return swarm.RunResult{}, err
 		}
+		// A stored human card for this same running generation does not watch
+		// completion. Clear that card only, then wait; the ordinary wake stays spent.
+		var settled bool
 		var err error
-		proceed, _, err = rt.waitForWorkerCollection(ctx, turn, reg, collectionPause)
+		messages, settled, err = rt.settleOpenFinalGoalPause(ctx, turn, reg, collectionPause, messages)
 		if err != nil {
 			return swarm.RunResult{}, err
+		}
+		if !settled {
+			proceed, _, err = rt.waitForWorkerCollection(ctx, turn, reg, collectionPause)
+			if err != nil {
+				return swarm.RunResult{}, err
+			}
 		}
 		snapshots = nil
 	} else if paused != nil {
@@ -504,6 +513,16 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 						}
 						res = answer.reject(res)
 						reg.SetHistory(res.Transcript)
+						// There is no later automatic turn to park this running
+						// generation, and one ordinary wake cannot cover the
+						// generation created by the next resume.
+						if rt.finalGoalContinuation(th) && allKnownRunning(workers) {
+							if err := waitForFinalGoalWorkers(ctx, reg, workers); err != nil {
+								return res, err
+							}
+							messages = append(nextManagerMessages(res, messages, reg.TakePendingSteerMessages()), runtimeUserMessage(workerCollectionStateCue(reg.PendingAgents())))
+							continue
+						}
 						if collectionContinued {
 							extend := e.cfg.SwarmSnapshot().ManagerIterations()
 							pause, err := rt.newWorkerCollectionPause(turn, workers, used, extend)
