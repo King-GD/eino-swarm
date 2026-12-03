@@ -15,6 +15,7 @@ const fake = vi.hoisted(() => ({
   starts: [] as Array<{ id: string; text: string }>,
   deletedFollowups: [] as string[],
   queued: [] as string[],
+  answerGate: undefined as Promise<void> | undefined,
   planMode: false,
   planMarkdown: "",
   startFailure: undefined as Error | undefined,
@@ -94,6 +95,7 @@ vi.mock("@/lib/api", () => {
       },
       answerTurn: async (id: string, body: Record<string, unknown>) => {
         fake.answers.push({ id, ...body })
+        await fake.answerGate
         return { answered: true }
       },
       implementPlan: async (id: string) => {
@@ -360,6 +362,22 @@ describe("plan and ask store", () => {
         answers: { approach: { answers: ["Prefer the safer path"] } },
       },
     ])
+  })
+
+  it("keeps the next question open when a previous answer is acknowledged late", async () => {
+    await useApp.getState().boot()
+    await useApp.getState().openThread("th_old")
+    const waiting = { running: true, turn_id: "same-turn", awaiting_answer: true }
+    useApp.setState({ status: waiting, error: "Previous answer failed" })
+    let release!: () => void
+    fake.answerGate = new Promise<void>(resolve => { release = resolve })
+    const first = useApp.getState().answerAsk("first", { pick: { answers: ["One"] } })
+    useApp.setState({ status: { ...waiting } })
+    release()
+    await first
+    fake.answerGate = undefined
+    expect(useApp.getState().status.awaiting_answer).toBe(true)
+    expect(useApp.getState().error).toBeUndefined()
   })
 
   it("treats composer text as Other while a question is waiting", async () => {

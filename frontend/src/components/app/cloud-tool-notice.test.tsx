@@ -42,4 +42,28 @@ describe("CloudToolNotice", () => {
     expect(screen.getByTestId("cloud-tool-notice")).toHaveTextContent("endpoint-a")
     expect(screen.queryByRole("button", { name: "Open briefing" })).toBeNull()
   })
+  it("centers the cloud icon vertically even when details wrap to a second line", () => {
+    const block: Block = {
+      id: "cloud-centered",
+      kind: "notice",
+      agentId: "manager",
+      text: "",
+      turnId: "tn-1",
+      seq: 1,
+      at: "2026-01-01T00:00:00Z",
+      cloudTool: {
+        type: "aigateway.tool",
+        tool_name: "mcp_icp_query",
+        status: "completed",
+        message: "Query ICP filing details",
+      },
+    }
+    const { container } = render(<CloudToolNotice block={block} />)
+    const notice = screen.getByTestId("cloud-tool-notice")
+    expect(notice).toHaveClass("items-center")
+    expect(notice).not.toHaveClass("items-start")
+    const icon = container.querySelector("svg")
+    expect(icon).not.toBeNull()
+    expect(icon).not.toHaveClass("mt-0.5")
+  })
 })

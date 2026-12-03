@@ -65,6 +65,10 @@ folders. Conversations is the list of threads that belong to no project.
 Launch and reload show the home page and select no conversation. Restart
 leaves the rail where you left it.
 
+New conversation is the first sidebar action, also available in the collapsed rail. The composer’s model, tools and thinking menus open over the draft next to the toolbar button, one at a time. Select a model or thinking level to close the menu. Tool switches stay open for additional changes. Press Escape to dismiss.
+
+On the home screen, choose a suggested task to fill the composer, or type your own. The FOFA home composer has a gradient search rim and a magnifier send button. Other palettes keep their own composer and arrow send button. The inspector starts folded on home. It stays folded in a newly created empty conversation and opens beside the first turn on wide windows. Opening or closing it by hand takes precedence in that conversation; another conversation follows these rules again. On compact windows, the title-bar control opens it over the conversation. Its title-bar toggle still works in either view. During a turn the live activity sits beside the conversation, and a completed turn ends with a check mark and its local completion time.
+
 The transcript is the middle. Once you have sent two messages, a tick cluster
 on its left edge lists your own turns; click one to pin that send at the top.
 A long conversation packs the ticks into a minimap. Auto-follow unpins so a
@@ -74,9 +78,12 @@ previous user input or manager answer, including another answer in the same
 turn. New tokens while you are reading light a jump-to-latest control.
 
 Each visible finished turn has one duration and local completion time after
-its last pre-completion content. In user view, reasoning and tools start
-collapsed. The latest message's work is already available when you expand
-it. Older folds fetch details when expanded, including in developer view.
+its last pre-completion content. In user view, each time a turn ends, its
+reasoning, tool calls and intermediate replies collapse under the elapsed-time
+row. The final answer stays visible. This also applies when you inspect a
+failed turn and continue it to completion. The latest message's work is
+already available when you expand it. Older folds fetch details when expanded,
+including in developer view.
 Click a worker in Agents to read its own log. A late memory-review notice stays at its event position and does not repeat
 that end marker.
 
@@ -227,8 +234,10 @@ appear in Chinese. Settings search matches the translated text and tool IDs
 such as `read`. MCP tool names and descriptions come from their servers.
 
 After a visible reply, one likely next message can appear as the placeholder.
-Tab inserts it and Enter sends it. Enable **Suggest a next step** in its drawer
-under **Settings → Models → Optional AI features**.
+The input grows to show wrapped suggestions, up to the same height limit as a
+typed draft. Tab inserts the suggestion into the draft. Enter sends the draft.
+Enable **Suggest a next step** in its drawer under **Settings → Models →
+Optional AI features**.
 
 Paste a screenshot into the box. It lands as a thumbnail you can remove before
 sending. The conversation model receives the original image and caption as
@@ -433,9 +442,10 @@ follows new tokens. Click the row to hide it while it is still running. After
 it finishes it collapses to **Thought**. Chat Completions accepts both
 `reasoning_content` and newer `reasoning` fields. No field-name setting is
 needed. **User view** (the default) shows a lone thought or tool call with its
-own disclosure. Multiple adjacent work rows fold into one live ticker. Answers
-stay on screen and split the fold. Settings → General, the app menu, or ⌘K
-switches to developer view.
+own disclosure. Multiple adjacent work rows fold into one live ticker. While
+the turn runs, prose can appear between work rows. Once it finishes, you can
+expand the elapsed-time row to read those intermediate replies. Settings →
+General, the app menu, or ⌘K switches to developer view.
 
 A background worker can keep generating while the manager ends a scheduled
 check. Its growing thought or answer updates the same row, including after

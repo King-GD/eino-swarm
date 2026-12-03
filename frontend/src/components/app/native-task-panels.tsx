@@ -1,8 +1,9 @@
-import { lazy, Suspense, type ComponentType } from "react"
+import { lazy, Suspense, type ReactNode, type ComponentType } from "react"
 import { panelText } from "../../task-panels/messages"
 import type { TaskPanel } from "../../task-panels/types"
 
 export interface NativeTaskPanelProps {
+  headerAction?: ReactNode
   panel: TaskPanel
   visible: boolean
   locale: string
@@ -31,6 +32,6 @@ export function isNativeTaskPanel(panel: TaskPanel) {
  *  instead of falling back to an iframe with no entry. */
 export function NativeTaskPanel(props: NativeTaskPanelProps) {
   const Renderer = NATIVE_TASK_PANELS[props.panel.plugin_id]
-  if (!Renderer) return <p role="alert" className="p-3 text-sm">{panelText(props.locale, "incompatible")}</p>
-  return <Suspense fallback={null}><Renderer {...props} /></Suspense>
+  if (!Renderer) return <>{props.headerAction && <div className="flex justify-end">{props.headerAction}</div>}<p role="alert" className="p-3 text-sm">{panelText(props.locale, "incompatible")}</p></>
+  return <Suspense fallback={<div className="flex justify-end">{props.headerAction}</div>}><Renderer {...props} /></Suspense>
 }

@@ -2,7 +2,7 @@
  *  box's height here so the transcript can pad its last lines out from under it. */
 export const COMPOSER_STAGE_ATTR = "data-composer-stage"
 
-/** Inner draft card. The composer reads --composer-rim to paint the rim. */
+/** Inner draft card. The composer paints the theme gradient on its border. */
 export const COMPOSER_BOX_ATTR = "data-composer-box"
 
 export const COMPOSER_PAD_VAR = "--composer-pad"
@@ -59,12 +59,14 @@ export const COMPOSER_AREA_MAX_PX = 200
 
 export function resizeComposerArea(
   el: HTMLTextAreaElement | null,
-  opts?: { composing?: boolean; maxPx?: number },
+  opts?: { composing?: boolean; maxPx?: number; suggestionHeight?: number },
 ): boolean | null {
   if (!el || opts?.composing) return null
   const maxPx = opts?.maxPx ?? COMPOSER_AREA_MAX_PX
   el.style.height = "auto"
-  const needed = el.scrollHeight
+  // An empty textarea may omit part of the placeholder from scrollHeight.
+  // The same-width text layer measures the complete wrapped suggestion.
+  const needed = Math.max(el.scrollHeight, Math.ceil(opts?.suggestionHeight ?? 0))
   const capped = needed > maxPx
   el.style.height = `${Math.min(needed, maxPx)}px`
   el.style.overflowY = "auto"

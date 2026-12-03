@@ -3,7 +3,11 @@ import { IterationLimitCard } from "./iteration-limit-card"
 import { BackoffNotice } from "./backoff-notice"
 import { GenerationNotice } from "./generation-notice"
 import {
+  ArrowUpToLine,
   ChevronDown,
+  CircleCheck,
+  CircleAlert,
+  ChevronRight,
   Loader2,
   Pencil,
   Users,
@@ -27,11 +31,14 @@ import { MemoMarkdown } from "@/components/app/markdown"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { ToolResultBody } from "@/components/app/tool-result"
 import { ToolRow } from "@/components/app/tool-row"
 import { Reasoning } from "@/components/app/transcript-reasoning"
+import { Heartbeat } from "./heartbeat"
 import { MarqueeText } from "@/components/app/marquee"
 import {
   GoalSessionTurn,
+  TurnFooter,
   responseClockBlockId,
 } from "@/components/app/transcript-session"
 import { QueuedSteers } from "@/components/app/queued-steers"
@@ -60,9 +67,10 @@ import { agentRosterLabel, agentRosterText } from "@/lib/agent-label"
 import { useRetryInput } from "@/lib/use-retry-input"
 import { useT } from "@/lib/use-t"
 import { Textarea } from "@/components/ui/textarea"
-import type { AgentState, Block, Pulse, TranscriptState } from "@/lib/transcript"
+import type { AgentState, Block, Pulse, TranscriptState, TurnState } from "@/lib/transcript"
 import { MANAGER_ID, liveWorkers, splitQueuedSteers } from "@/lib/transcript"
 import { useApp } from "@/store/app"
+import { foldTurnItems } from "@/lib/work-fold"
 import { turnSlices } from "@/lib/turn-boundary"
 import { visibleGoalNotices } from "@/lib/goal-notice"
 import { projectGatewayDelegations } from "@/lib/gateway-delegations"
@@ -125,11 +133,32 @@ export function Transcript({
     [blocks, state.running, state.steerReceipts, liveTurn],
   )
   const groups = useMemo(() => turnSlices(body, state.turns), [body, state.turns])
+  // A late review from another turn can split one execution across the log.
+  // Keep its rows in position and share the control across those slices.
+  const splitProcesses = useMemo(() => {
+    const byTurn = new Map<string, Block[][]>()
+    for (const group of groups) {
+      if (group.afterCompletion || !collapseProcess) continue
+      const slices = byTurn.get(group.turnId)
+      if (slices) slices.push(group.blocks)
+      else byTurn.set(group.turnId, [group.blocks])
+    }
+    const split = new Map<string, { items: ReturnType<typeof foldTurnItems>; answer?: string }>()
+    for (const [id, slices] of byTurn) {
+      if (slices.length < 2) continue
+      const all = slices.flat()
+      split.set(id, { items: foldTurnItems(all, "user"), answer: responseClockBlockId(all) })
+    }
+    return split
+  }, [groups, collapseProcess])
+  const [processOpen, setProcessOpen] = useState<Record<string, boolean>>({})
   const turnById = useMemo(
     () => new Map(state.turns.map((row) => [row.id, row])),
     [state.turns],
   )
   const liveAt = liveTurn ? groups.map((group) => group.turnId).lastIndexOf(liveTurn) : -1
+  const pulseReceivedAt = useMemo(() => Date.now(), [state.pulse])
+  const activity = state.running ? { pulse: state.pulse, workers: liveWorkers(state), receivedAt: pulseReceivedAt } : undefined
   const beginEdit = useCallback((seq: number) => setEditingSeq(seq), [])
   const cancelEdit = useCallback(() => setEditingSeq(null), [])
   const revealIds = useMemo(
@@ -233,6 +262,7 @@ export function Transcript({
     )
   }
 
+  const renderedTurns = new Set<string>()
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1">
       <TurnNav items={navItems} scrollerRef={scrollerRef} onJump={jumpTo} pinned={pinned} />
@@ -243,37 +273,62 @@ export function Transcript({
         className={cn(
           // Hidden X: a GFM table's min-content used to stretch this flex
           // item under the side panel. Tables scroll inside .md-table.
-          "thin-scrollbar content-gutter min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto [overflow-anchor:none] pt-6 pb-composer",
-          navItems.length >= TURN_NAV_MIN && "pl-10 sm:pl-12",
+          "wb-thread-scroll content-gutter thin-scrollbar min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto [overflow-anchor:none] pt-6 pb-composer",
+          navItems.length >= TURN_NAV_MIN && "wb-turn-rail",
         )}
       >
         <div className="content-column flex min-w-0 flex-col gap-1">
           {historyHasMore ? (
             <div ref={sentinelRef} data-testid="history-sentinel" className="h-4" />
           ) : null}
-          {groups.map(({ turnId, blocks: turnBlocks, showFooter }, i) => {
+          {groups.map(({ turnId, blocks: turnBlocks, afterCompletion, showFooter }, i) => {
             const clockAnswerId = responseClockBlockId(turnBlocks)
             const turn = turnById.get(turnId)
-            const live = i === liveAt
-            // A memory note can carry an earlier turn id after the next turn
-            // has started, so one id is two slices. Keying only on the id
-            // leaves the previous slice's DOM at the top once older history
-            // is prepended, and the user's message is no longer first.
-            const head = turnBlocks[0]
+            const finishedTurn = showFooter && clockAnswerId && turn?.status === "done" ? turn : undefined
+            const live = collapseProcess ? !afterCompletion && liveTurn === turnId : i === liveAt
+            const managed = collapseProcess && !afterCompletion && (live || (turn?.endedAt && turn.status !== "running"))
+            const split = managed ? splitProcesses.get(turnId) : undefined
+            // Continuing a failed turn keeps its ID. Each new terminal event
+            // starts collapsed even if the reader inspected the earlier failure.
+            const choice = JSON.stringify([threadId, turnId, live ? "live" : turn?.completedSeq || turn?.endedAt])
+            const shared = managed ? {
+              items: split?.items,
+              standaloneActivity: i === liveAt,
+              open: processOpen[choice] ?? live,
+              setOpen: (open: boolean) => {
+                // Opening is a reading gesture. Release the live edge before
+                // the rows mount, including historical details that load later.
+                if (open) unpin()
+                setProcessOpen((choices) => ({ ...choices, [choice]: open }))
+              },
+            } : undefined
+            // Prepending older messages must preserve the open panel and its
+            // pending detail request. Late slices still need distinct keys.
+            const sliceKey = renderedTurns.has(turnId) || afterCompletion
+              ? `${turnId}:${turnBlocks[0].id}` : turnId
+            renderedTurns.add(turnId)
             return (
               <GoalSessionTurn
-                key={head ? `${turnId}:${head.seq || head.id}` : turnId}
+                key={sliceKey}
                 blocks={turnBlocks}
                 turn={turn}
                 live={live}
-                showFooter={showFooter}
-                renderBlock={(b) => (
+                shared={shared}
+                activity={live ? activity : undefined}
+                completedAnswer={managed && !live ? (split ? split.answer : clockAnswerId) : finishedTurn ? clockAnswerId : undefined}
+                finding={Boolean(findQuery.trim())}
+                showFooter={showFooter && !finishedTurn}
+                renderBlock={(b, elapsed) => (
                   <BlockView
                     key={b.id}
                     block={b}
+                    questionDisplay={b.kind === "question" ? (live ? "live" : "history") : undefined}
+                    elapsed={elapsed}
                     collapseProcess={collapseProcess}
                     threadId={threadId}
                     reveal={revealIds.has(b.id)}
+                    onReadAnswer={unpin}
+                    finishedTurn={b.id === clockAnswerId ? finishedTurn : undefined}
                     revealIds={b.gatewayChildren?.length ? revealIds : undefined}
                     showClock={b.kind === "user" || b.id === clockAnswerId}
                     onSelectAgent={onSelectAgent}
@@ -289,7 +344,7 @@ export function Transcript({
               />
             )
           })}
-          <Heartbeat pulse={state.pulse} running={state.running} workers={liveWorkers(state)} />
+          {liveAt < 0 && activity && <Heartbeat {...activity} />}
           <QueuedSteers
             blocks={queued}
             threadId={threadId}
@@ -307,7 +362,7 @@ export function Transcript({
           size="icon"
           data-testid="jump-to-latest"
           aria-label={t("transcript.jumpLatest")}
-          className="absolute right-4 z-20 rounded-full bg-background shadow-md motion-safe:animate-pop-in bottom-[calc(var(--composer-pad)+0.75rem)]"
+          className="absolute left-1/2 -translate-x-1/2 z-20 rounded-full bg-background shadow-sm motion-safe:animate-pop-in bottom-[calc(var(--composer-pad)+0.75rem)]"
           onClick={jumpToLatest}
         >
           <ChevronDown />
@@ -319,10 +374,14 @@ export function Transcript({
 
 const BlockView = memo(function TranscriptBlockView({
   block,
+  questionDisplay,
   threadId,
   reveal,
   revealIds,
   showClock,
+  finishedTurn,
+  elapsed,
+  onReadAnswer,
   collapseProcess,
   onSelectAgent,
   onResendUser,
@@ -333,10 +392,14 @@ const BlockView = memo(function TranscriptBlockView({
   onCancelEdit,
 }: {
   block: Block
+  questionDisplay?: "live" | "history"
   threadId?: string
   reveal?: boolean
   revealIds?: Set<string>
   showClock?: boolean
+  finishedTurn?: TurnState
+  elapsed?: ReactNode
+  onReadAnswer: () => void
   collapseProcess?: boolean
   onSelectAgent: (id: string) => void
   onResendUser?: (text: string, seq: number) => void
@@ -382,10 +445,10 @@ const BlockView = memo(function TranscriptBlockView({
       )
 
     case "reasoning":
-      return <Reasoning block={block} reveal={reveal} defaultCollapsed={collapseProcess} />
+      return <Reasoning elapsed={elapsed} block={block} reveal={reveal} defaultCollapsed={collapseProcess} />
 
     case "answer":
-      return <Answer block={block} showClock={showClock} />
+      return <Answer block={block} showClock={showClock} finishedTurn={finishedTurn} onReadAnswer={onReadAnswer} />
 
     case "image_generation":
       return block.imageGeneration && threadId ? <GeneratedImageCard data={block.imageGeneration} threadId={threadId} /> : null
@@ -393,7 +456,7 @@ const BlockView = memo(function TranscriptBlockView({
     case "tool":
       if (block.tool?.name === "generate_image") {
         const isImageError = block.tool.result?.includes('"ok":false')
-        return isImageError ? <ToolRow block={block} reveal={reveal} defaultCollapsed={collapseProcess} /> : null
+        return isImageError ? <ToolRow elapsed={elapsed} block={block} reveal={reveal} defaultCollapsed={collapseProcess} /> : null
       }
       // A spawn shows up twice — once as the call, once as the sub-agent row
       // that follows it. The row is the better of the two, so the call is
@@ -405,13 +468,21 @@ const BlockView = memo(function TranscriptBlockView({
       // A pending wait is the moment a swarm looks frozen from the outside, so
       // it shows the sub-agents it is waiting on and what each is doing right
       // now rather than a bare "running…".
-      if (block.tool?.name === "wait_agents" && block.tool.pending) {
-        return <WaitProgress block={block} onSelect={onSelectAgent} />
+      if (block.tool?.name === "wait_agents" && (block.tool.pending || collapseProcess)) {
+        return <WaitProgress elapsed={elapsed} block={block} onSelect={onSelectAgent} reveal={reveal} />
       }
-      return <ToolRow block={block} reveal={reveal} defaultCollapsed={collapseProcess} />
+      return <ToolRow elapsed={elapsed} block={block} reveal={reveal} defaultCollapsed={collapseProcess} />
 
-    case "question":
-      return block.question ? <AskCardView card={block.question} /> : null
+    case "question": {
+      const card = block.question
+      if (!card) return null
+      if ((questionDisplay && card.pending) || (questionDisplay === "live" && card.answers && !reveal)) {
+        return <p className="px-2 py-1 text-(length:--chrome-font-size) text-muted-foreground">
+          {t(card.pending ? "ask.waiting" : "ask.answered")}
+        </p>
+      }
+      return <AskCardView card={card} />
+    }
 
     case "spawn":
       return <SpawnRow block={block} onSelect={onSelectAgent} />
@@ -447,6 +518,7 @@ const BlockView = memo(function TranscriptBlockView({
                 revealIds={row.gatewayChildren?.length ? revealIds : undefined}
                 collapseProcess={collapseProcess}
                 onSelectAgent={onSelectAgent}
+                onReadAnswer={onReadAnswer}
                 showClock={row.id === lastAnswer}
               />
             ))}
@@ -494,7 +566,7 @@ function MessageMeta({
   const stamped = formatMessageTime(at)
   const stamp = stamped ? (
     <time
-      data-testid={timeTestId}
+      data-testid={timeTestId} data-slot="message-time"
       dateTime={at}
       title={at}
       className="px-0.5 tabular-nums"
@@ -507,7 +579,7 @@ function MessageMeta({
   const hasActions = Children.toArray(children).length > 0
   if (!stamp && !hasActions) return null
   return (
-    <div data-testid="message-meta" data-find-ignore="" className={MESSAGE_META_CLASS}>
+    <div data-testid="message-meta" data-slot="message-meta" data-find-ignore="" className={MESSAGE_META_CLASS}>
       {timeFirst ? stamp : null}
       {children}
       {timeFirst ? null : stamp}
@@ -515,20 +587,49 @@ function MessageMeta({
   )
 }
 
-function Answer({ block, showClock }: { block: Block; showClock?: boolean }) {
+function Answer({ block, showClock, finishedTurn, onReadAnswer }: {
+  block: Block; showClock?: boolean; finishedTurn?: TurnState; onReadAnswer: () => void
+}) {
+  const finalAnswer = Boolean(finishedTurn)
+  const t = useT()
+  const answerRef = useRef<HTMLDivElement>(null)
+  const [longAnswer, setLongAnswer] = useState(false)
+  useEffect(() => {
+    const answer = answerRef.current
+    const pane = answer?.closest<HTMLElement>(".wb-thread-scroll")
+    if (!finalAnswer || !answer || !pane || typeof ResizeObserver === "undefined") return
+    const measure = () => {
+      const viewport = pane.clientHeight - parseFloat(getComputedStyle(pane).paddingBottom || "0")
+      setLongAnswer(viewport > 0 && answer.offsetHeight > viewport)
+    }
+    const observer = new ResizeObserver(measure)
+    observer.observe(answer)
+    observer.observe(pane)
+    return () => observer.disconnect()
+  }, [finalAnswer])
   const copy =
     showClock && !block.streaming && block.text.length > 0 ? (
       <CopyButton text={block.text} size="icon-2xs" className="text-muted-foreground" />
     ) : null
   return (
-    <div className="group/msg relative min-w-0 py-2" data-testid="assistant-message">
+    <div ref={answerRef} tabIndex={finalAnswer ? -1 : undefined} className="group/msg relative min-w-0 py-2" data-testid="assistant-message" data-slot="assistant-message" data-final-answer={finalAnswer || undefined}>
       <div className="md">
-        <MemoMarkdown text={block.text} streaming={block.streaming} />
+        <MemoMarkdown text={block.text} streaming={block.streaming} indexFiles={finalAnswer} />
       </div>
       {showClock ? (
         <MessageMeta at={block.at} timeTestId="assistant-message-time">
           {copy}
           {copy ? <SpeechReadButton id={block.id} text={block.text} /> : null}
+          {finalAnswer && longAnswer ? (
+            <Button type="button" variant="ghost" size="sm" onClick={() => {
+              onReadAnswer()
+              answerRef.current?.focus({ preventScroll: true })
+              answerRef.current?.scrollIntoView({ block: "start" })
+            }}>
+              <ArrowUpToLine aria-hidden />{t("transcript.answerStart")}
+            </Button>
+          ) : null}
+          {finishedTurn?.endedAt ? <TurnFooter turn={finishedTurn} inline /> : null}
         </MessageMeta>
       ) : null}
     </div>
@@ -536,33 +637,44 @@ function Answer({ block, showClock }: { block: Block; showClock?: boolean }) {
 }
 
 export function WaitProgress({
+  elapsed,
   block,
   agents,
   pulse,
+  reveal,
   onSelect,
 }: {
   block: Block
+  elapsed?: ReactNode
   agents?: Record<string, AgentState>
+  reveal?: boolean
   pulse?: Pulse
   onSelect: (id: string) => void
 }) {
   const t = useT()
+  const [opened, setOpened] = useState(false)
+  const expanded = opened || Boolean(reveal)
+  const tool = block.tool
+  const pending = Boolean(tool?.pending)
   const storedAgents = useApp((s) => s.transcript.agents)
   const storedPulse = useApp((s) => s.transcript.pulse)
   const liveAgents = agents ?? storedAgents
   const livePulse = pulse ?? storedPulse
-  const ids = waitAgentIds(block.tool?.args ?? "")
+  const ids = [...new Set(waitAgentIds(block.tool?.args ?? ""))]
   const watched = ids.map((id) => liveAgents[id]).filter(Boolean) as AgentState[]
+  const completed = watched.filter((a) => a.status === "done").length
   const waiting = watched.filter((a) => a.status === "running").length
   const ages = new Map(livePulse?.agents.map((a) => [a.agentId, a.elapsedMs]))
   return (
-    <div className="my-1 rounded-lg border border-border bg-muted/40 px-3 py-2">
-      <div className="flex items-center gap-2 text-(length:--chrome-font-size) text-muted-foreground">
-        <Loader2 className="size-3.5 shrink-0 animate-spin" />
+    <div className="wb-wait-progress" data-pending={pending} data-failed={tool?.failed || undefined}>
+      <button type="button" className="wb-wait-toggle" aria-expanded={expanded} onClick={() => setOpened(!expanded)}>
+        {pending ? <Loader2 aria-hidden className="wb-wait-glyph motion-safe:animate-spin" />
+          : tool?.failed ? <CircleAlert aria-hidden className="wb-wait-glyph" />
+          : <CircleCheck aria-hidden className="wb-wait-glyph" />}
         <MarqueeText
-          active
+          active={false}
           text={
-            waiting > 0
+            !pending ? t(tool?.failed ? "transcript.waitFailed" : "transcript.waitEnded") : waiting > 0
               ? t("transcript.waitingFor", {
                   n: waiting,
                   s: waiting === 1 ? "" : "s",
@@ -570,8 +682,13 @@ export function WaitProgress({
               : t("transcript.collectingWait")
           }
         />
-      </div>
-      <div className="mt-1.5 flex flex-col gap-0.5">
+        {pending && watched.length > 0 ? (
+          <span className="wb-wait-count">{t("transcript.waitCompleted", { done: completed, total: ids.length })}</span>
+        ) : null}
+        {elapsed}
+        <ChevronRight aria-hidden className="wb-wait-chevron size-3.5 shrink-0" />
+      </button>
+      {pending ? <div className="wb-wait-rows" hidden={!expanded}>
         {watched.map((a) => {
           const label = agentRosterLabel(a.role, a.id)
           return (
@@ -579,13 +696,12 @@ export function WaitProgress({
               key={a.id}
               type="button"
               onClick={() => onSelect(a.id)}
-              className="flex items-center gap-2 rounded-md px-1.5 py-1 text-left text-[13px] transition-colors hover:bg-accent/60"
+              className="wb-wait-row"
             >
               <StatusDot status={a.status} />
-              <span className="shrink-0 font-medium">{label.name}</span>
-              {label.tag ? (
-                <span className="shrink-0 text-muted-foreground">{label.tag}</span>
-              ) : null}
+              <span className="wb-wait-name" title={a.id}>
+                {label.name}{label.tag ? <small> {label.tag}</small> : null}
+              </span>
               <MarqueeText
                 text={
                   a.status === "running"
@@ -603,15 +719,16 @@ export function WaitProgress({
               />
               {/* The age is the honest part of a silent row: it says the work is
                   still being done, and how long it has been going. */}
-              {ages.has(a.id) ? (
-                <span className="ml-auto shrink-0 tabular-nums text-muted-foreground">
-                  {formatDuration(ages.get(a.id) ?? 0)}
-                </span>
-              ) : null}
+              <span className="wb-wait-age">
+                {ages.has(a.id) ? formatDuration(ages.get(a.id) ?? 0) : null}
+              </span>
+              <ChevronRight aria-hidden className="wb-worker-open size-3.5 shrink-0" />
             </button>
           )
         })}
-      </div>
+      </div> : expanded && tool ? (
+        <ToolResultBody name={tool.name} args={tool.args} result={tool.result} failed={tool.failed} />
+      ) : null}
     </div>
   )
 }
@@ -663,56 +780,6 @@ function SpawnRow({
         className="text-(length:--chrome-font-size) text-muted-foreground"
       />
     </button>
-  )
-}
-
-/** The bottom-of-transcript pulse: proof the run is alive, and how long it has
- *  been going, for the stretches where nothing streams. The clock is anchored
- *  to each pulse and interpolated locally in between, so it ticks every second
- *  without drifting away from what the server said. */
-export function Heartbeat({
-  pulse,
-  running,
-  workers,
-}: {
-  pulse?: Pulse
-  running: boolean
-  /** Counted from the agent rows rather than from the pulse: a count that is a
-   *  pulse old would claim work is still running next to a row that says it
-   *  finished. */
-  workers: number
-}) {
-  const t = useT()
-  const [drift, setDrift] = useState(0)
-  useEffect(() => {
-    if (!running || !pulse) return
-    setDrift(0)
-    const anchored = Date.now()
-    const id = window.setInterval(() => setDrift(Date.now() - anchored), 1000)
-    return () => window.clearInterval(id)
-  }, [pulse?.at, running])
-
-  if (!running) return null
-  const label = !pulse
-    ? t("transcript.workingEllipsis")
-    : workers > 0
-      ? t("transcript.workingAgents", {
-          duration: formatDuration(pulse.elapsedMs + drift),
-          n: workers,
-          s: workers === 1 ? "" : "s",
-        })
-      : t("transcript.workingFor", {
-          duration: formatDuration(pulse.elapsedMs + drift),
-        })
-  return (
-    <p
-      data-testid="heartbeat"
-      data-find-ignore=""
-      className="mt-2 flex items-center gap-2 px-2 text-xs text-muted-foreground"
-    >
-      <Loader2 className="size-3 shrink-0 animate-spin" />
-      <MarqueeText active className="text-(length:--chrome-font-size)" text={label} />
-    </p>
   )
 }
 
@@ -858,7 +925,7 @@ function UserMessage({
               data-testid="user-message"
               className={cn(
                 contentTypeClass,
-                "min-w-0 max-w-full rounded-2xl rounded-br-md bg-secondary px-4 py-2.5 text-secondary-foreground",
+                "wb-user-message min-w-0 max-w-full rounded-2xl rounded-br-md bg-secondary px-4 py-2.5 text-secondary-foreground",
               )}
             >
               <InputThumbs

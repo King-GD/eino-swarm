@@ -1,5 +1,5 @@
 import { Maximize2 } from "lucide-react"
-import { useMemo, useState } from "react"
+import { useMemo, useState, type ReactNode } from "react"
 import { Button } from "../../ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../ui/dialog"
 import { indexResult } from "../../../lib/easm/model"
@@ -13,7 +13,8 @@ import { SupplyTable } from "./supply-table"
 /** The EASM tab: relationship graph, heat trend, supply chain and hosting
  *  providers for one result, stacked in the side panel and side by side in the
  *  enlarged dialog. */
-export function EasmPanel({ result, graphLoading, cloudsLoading, heatLoading, componentsLoading, visible = true, sheet }: {
+export function EasmPanel({ result, graphLoading, cloudsLoading, heatLoading, componentsLoading, visible = true, sheet, headerAction }: {
+  headerAction?: ReactNode
   result: EasmResult; graphLoading?: boolean; cloudsLoading?: boolean; heatLoading?: boolean; componentsLoading?: boolean; visible?: boolean; sheet?: HTMLElement | null
 }) {
   const text = useEasmText()
@@ -25,8 +26,11 @@ export function EasmPanel({ result, graphLoading, cloudsLoading, heatLoading, co
   return (
     <section aria-label="EASM" className="flex h-full min-h-0 flex-col">
       <div className="flex items-center justify-between border-b px-3 py-2">
-        <span className="truncate font-medium">{subject}</span>
-        {expand ? <Button size="icon" variant="ghost" aria-label={text.expand} title={text.expandGraph} onClick={expand}><Maximize2 className="size-4" /></Button> : null}
+        <span className="mr-auto min-w-0 truncate font-medium">{subject}</span>
+        <div className="flex shrink-0 items-center">
+          {expand ? <Button size="icon" variant="ghost" aria-label={text.expand} title={text.expandGraph} onClick={expand}><Maximize2 className="size-4" /></Button> : null}
+          {headerAction}
+        </div>
       </div>
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-2">
         <AssetGraph result={result} index={index} loading={graphLoading} visible={visible && !open} onExpand={expand} mobile={sheet !== undefined} />

@@ -2574,12 +2574,13 @@ outside the cover's own bounds or erase the rest of the window. It is
 also included in `make docs-check`. Native acceptance separately checks light
 and dark themes, both palettes, modal/settings changes and recovery in the
 isolated guest; a successful JS callback alone never accepts WebView painting.
-`frontend/e2e/render-probe-cover.spec.ts` runs the actual injected script in
-Chromium against a real Radix modal and theme/settings changes, including
-background compositing while body pointer input is disabled and exact restoration
-of that pointer state after synchronous sampling. It turns off animations to
-verify next-frame notifications for both sidebar toggles, suppression when
-opening or closing same-colour Settings, and a fresh notification on theme change.
+`frontend/e2e/render-probe-cover.spec.ts` runs the actual injected script
+against a real Radix modal and theme/settings changes. It checks background
+compositing while body pointer input is disabled and exact restoration after
+sampling. With animations disabled, it verifies next-frame notifications for
+both sidebar toggles and both theme directions inside FOFA Settings. The cover
+accepts numeric `rgb()`, `rgba()` and `color(srgb …)` computed colours, and
+reports a change only when the sampled opaque RGB value changes.
 
 Native macOS acceptance runs in the UTM **ci-macOS** guest. The user's host
 desktop may already be running zwai; do not launch or focus another desktop
@@ -5012,7 +5013,9 @@ failed tools retain their error state, Find reveals a lone thought, and work
 still aggregates when another row arrives. `work-fold.test.tsx` keeps pending
 hidden registry activity visible. `frontend/e2e/work-fold.spec.ts` walks the
 single-thought and single-exec controls through replayed log events and the
-multi-row fold through replayed events. The offline-provider conversation
+multi-row fold through replayed events. `transcript-boundary.test.tsx` opens a
+failed turn's process, continues the same turn, and checks that completion
+folds it again while leaving the final answer visible. The offline-provider conversation
 suite also verifies the live chrome on directly rendered work rows.
 `frontend/e2e/schedules.spec.ts` opens the lone `report_schedule` row directly
 when checking completion evidence, without expecting a one-tool aggregate.
@@ -7781,14 +7784,12 @@ Several things are tested here, some as pure logic and some in jsdom:
   longer loop, and a live `MarqueeText` is marked `data-marquee="shimmer"` while
   idle text stays `"off"`.
 - **`src/lib/work-fold.ts`**, **`src/components/app/work-fold.tsx`**, and
-  **`src/components/app/swap-line.tsx`**: user mode groups consecutive
-  thinking / tools / spawns; developer mode is a flat list.
-  Answers stay visible and split the group. `ask_user` / errors / notices split the group. A live ticker is one
-  current activity on the newest running turn's latest work row only
-  (a pending tool beats a streaming thought; a live gap with neither is
-  **Planning next moves**). An answer after that fold is the tail, so the
-  fold keeps its count; Planning renders under a closed answer and stays
-  off while the answer is still streaming. Older folds keep the thought / tool count.
+  **`src/components/app/swap-line.tsx`**: user mode has one process toggle per turn.
+  It starts open during execution and keeps a manual collapse across new tools,
+  intermediate prose, and interleaved late reviews. Pending human actions stay
+  available. On completion the elapsed-time toggle starts closed, with the
+  final answer visible. The live summary follows the latest activity, including
+  **Planning next moves** during a quiet gap. Developer mode shows the detailed log.
   Copy is **Thinking** or the latest thought line, **Editing** / **Reading** /
   **Exec** `{name}` for file and shell tools. `SwapLine` always wraps `MarqueeText` so a
   long line still scrolls left-to-right; changing the activity key slides
@@ -7840,8 +7841,7 @@ Several things are tested here, some as pure logic and some in jsdom:
   **Thinking** label sweeps (`MarqueeText`) until it collapses to **Thought**.
   Clicking the row hides it while tokens still arrive; later deltas do not
   force it back open.   User mode (`transcript.test.tsx`, `transcript-fold.test.tsx`, `work-fold.test.tsx`)
-  folds adjacent thoughts and tools behind one `WorkFold`; answers stay
-  visible and split the group. The live summary is a `SwapLine` of **Thinking**
+  folds execution rows under one turn control and keeps the final answer visible. The live summary is a `SwapLine` of **Thinking**
   / the latest thought line, **Planning next moves**, or **Editing** /
   **Reading** / **Exec**, still on `MarqueeText`.
   Developer mode is the previous every-row log. Opening an `exec` row wraps the full command with shell
@@ -8447,8 +8447,8 @@ long enough for Steer; unit tests leave it unset.
 | `e2e/agent-failure.spec.ts` | replayed failure details remain visible outside a long worker log; the exact watchdog setting receives focus, saves and survives reload; an ambiguous provider deadline has no guessed repair link, and a parent-turn failure keeps its origin and cause after replay |
 | `e2e/agent-roster.spec.ts` | Agents opens on last update, newest first; Name flips between Z to A and A to Z and the rows follow the label; Created flips between oldest and newest |
 | `e2e/worker-roster-history.spec.ts` | opt-in loopback model adapter: a later turn queries an existing finished worker, emits no new spawn call/event, survives reload and exposes its Trace |
-| `e2e/work-fold.spec.ts` | user-mode work folded behind one live ticker (`work-fold` with the spinner, not every finished fold); click expands the thought box and click again collapses it |
-| `e2e/conversation.spec.ts` | a full swarm turn, user-mode work folded behind one live ticker (`work-fold` + `swap-line` + `MarqueeText` shimmer or left-to-right scroll), a live status line marked as sweeping while the turn runs, opening a sub-agent (back control beside the scroller, not sticky on it; system prompt from the chrome; log at the live edge; a collapsed `write` opens to the file body, not `Updated file`), a generated sidebar title from the opening message (not the raw request, not a transcript row), a chart in the scripted answer with Chart/Table tabs (reload returns to the home page with nothing selected; reopening the row replays the chart), scrolling up mid-stream leaving the viewport put and a jump-to-latest control returning to the live edge (developer view, so spawn rows exist to overflow), switching conversations landing at the latest turn rather than the top of the history (latest jump-rail tick current), context carried across turns, jumping to an earlier user message from the left rail (latest tick current while idle at the live edge), Enter while `wait_agents` is pending queuing a follow-up until the turn finishes, the corner button swapping from Stop to Send once that draft is typed and the click queueing without leaving Working, **Steer** on that queued row injecting and emptying the tray, **Steer** after Stop starting that leftover row as the next user turn, pulling a queued row into the composer and Enter queueing that edit at the back of the FIFO, a pencil on unread steering doing the same, **Steer** (⌘Enter while `wait_agents` is pending) pinning unread steering under the working line with Interrupt and Delete, retracting an unread steer so the turn stays Working, Interrupt aborting the current tool without cancelling the turn, **Stop** while a tool is in flight leaving no spinner next to the interrupted banner, hovering a user request or the last finished answer fading in the reserved event clock without a layout jump, copying or editing a sent message in place so Send restarts from that bubble and clears everything below, file upload appearing in the Files panel with the user bubble naming `uploads/brief.txt`, collapsing a workspace directory in Files and filtering to a nested file, dropping a file and an image onto the composer (overlay, then a workspace chip vs a vision thumb), the turn id on the Trace summary with the event log folded until Full log, an IME-confirming Enter leaving the draft in the box, the manager tool-round cap pausing for Continue/Stop instead of dumping eino's iteration error, and that pause opening Settings → Swarm focused on Manager tool rounds, and switching the catalog model from a grouped searchable picker (Refresh models / Edit providers) so a reload still sends that name, and the composer context ring plus Trace usage after a turn (reload keeps the ring; the snapshot never lands as a transcript row), `/` listing goal, plan and compact without a 0% hint on an empty chat, pinning a standing objective, starting it from the banner without a human message, editing it in place, compacting without rewriting user bubbles (a labelled disclosure expands the briefing inline), auto-compacting at a low token budget with a secondary compressed status and the same briefing control, a scripted run hiding its completed goal strip while preserving the completion notice, and a one-round ReAct slice leaving a standing objective running until completion instead of pausing it as two Worked-for sessions, `/plan` (`e2e/plan.spec.ts`) showing a Planning banner and an `ask_user` dialog that spans the conversation column (**Your answer needed**, still `border-ask`, no ring or ping on the card; **Your turn** on the title bar with a pinging `ask-mark`; a numbered choice then Submit continues the same turn), then Implement remounting work and leaving planning |
+| `e2e/work-fold.spec.ts` | live work starts expanded under its activity and elapsed time; click collapses the list. Completed process details open from the elapsed-time row |
+| `e2e/conversation.spec.ts` | a full swarm turn, user-mode work folded behind one live ticker (`work-fold` + `swap-line` + `MarqueeText` shimmer or left-to-right scroll), a live status line marked as sweeping while the turn runs, opening a sub-agent (back control beside the scroller, not sticky on it; system prompt from the chrome; log at the live edge; a collapsed `write` opens to the file body, not `Updated file`), a generated sidebar title from the opening message (not the raw request, not a transcript row), a chart in the scripted answer with Chart/Table tabs (reload returns to the home page with nothing selected; reopening the row replays the chart), scrolling up mid-stream leaving the viewport put and a jump-to-latest control returning to the live edge (developer view, so spawn rows exist to overflow), switching conversations landing at the latest turn rather than the top of the history (latest jump-rail tick current), context carried across turns, jumping to an earlier user message from the left rail (latest tick current while idle at the live edge), Enter while `wait_agents` is pending queuing a follow-up until the turn finishes, the corner button swapping from Stop to Send once that draft is typed and the click queueing without leaving Working, **Steer** on that queued row injecting and emptying the tray, **Steer** after Stop starting that leftover row as the next user turn, pulling a queued row into the composer and Enter queueing that edit at the back of the FIFO, a pencil on unread steering doing the same, **Steer** (⌘Enter while `wait_agents` is pending) pinning unread steering under the working line with Interrupt and Delete, retracting an unread steer so the turn stays Working, Interrupt aborting the current tool without cancelling the turn, **Stop** while a tool is in flight leaving no spinner next to the interrupted banner, hovering a user request or the last finished answer fading in the reserved event clock without a layout jump, copying or editing a sent message in place so Send restarts from that bubble and clears everything below, file upload appearing in the Files panel with the user bubble naming `uploads/brief.txt`, collapsing a workspace directory in Files and filtering to a nested file, dropping a file and an image onto the composer (overlay, then a workspace chip vs a vision thumb), the turn id on the Trace summary with the event log folded until Full log, an IME-confirming Enter leaving the draft in the box, the manager tool-round cap pausing for Continue/Stop instead of dumping eino's iteration error, and that pause opening Settings → Swarm focused on Manager tool rounds, and switching the catalog model from a grouped searchable picker (Refresh models / Edit providers) so a reload still sends that name, and the composer context ring plus Trace usage after a turn (reload keeps the ring; the snapshot never lands as a transcript row), `/` listing goal, plan and compact without a 0% hint on an empty chat, pinning a standing objective, starting it from the banner without a human message, editing it in place, compacting without rewriting user bubbles (a labelled disclosure expands the briefing inline), auto-compacting at a low token budget with a secondary compressed status and the same briefing control, a scripted run hiding its completed goal strip while preserving the completion notice, and a one-round ReAct slice leaving a standing objective running until completion instead of pausing it as two Worked-for sessions, `/plan` (`e2e/plan.spec.ts`) showing a Planning banner and an `ask_user` form above the composer, with retry and draft preservation, then an answered record inside the completed process disclosure (**Your answer needed**, still `border-ask`, no ring or ping on the card; **Your turn** on the title bar with a pinging `ask-mark`; a numbered choice then Submit continues the same turn), then Implement remounting work and leaving planning |
 | `e2e/quotes.spec.ts` | quoting selected transcript text into the next send as an editable composer annotation (count chip at rest, hover for the snippet, not `<selected_text>` tags in the bubble), and Add to chat still landing while a turn is streaming (user-mode work fold, not the inner thought box) |
 | `e2e/terminal-quotes.spec.ts` | selecting real integrated-terminal text, using the shared Add to chat action, preserving its source context in the current composer draft across refresh, and submitting that reference separately from the user request |
 | `e2e/skill-copy.spec.ts` | a skill copied from one project into another stays on its own file: the copy names where it came from, **Update** brings a later source change across, **Cancel** keeps a local edit when both sides changed, **Replace with source** then takes the source text, and the source file does not gain the local edit |
@@ -9770,6 +9770,8 @@ core parameters in the detail line, and the fixed description of an alias-only
 tool. Phone component tests exercise the same display. The signed-in phone
 browser path is covered by the gateway tool cards case in
 `mobile/e2e/phone-account-mode.spec.ts`.
+The desktop case toggles both live delegation trees with one click and reopens their
+records from elapsed time after completion and reload.
 The parallel delegation cases in these desktop and phone specs check separate
 thoughts, child tool rows and Markdown answers for the same display name,
 including after conversation reload. The failure cases keep the tool's public

@@ -1,6 +1,8 @@
+import { CircleCheck } from "lucide-react"
 import type { ReactNode } from "react"
-import { TurnBlockList } from "@/components/app/work-fold"
-import { formatDuration, formatTurnTime } from "@/lib/utils"
+import type { TurnActivity } from "./heartbeat"
+import { TurnBlockList, type SharedTurnFold } from "@/components/app/work-fold"
+import { formatClockTime, formatDuration, formatTurnTime } from "@/lib/utils"
 import { isArmedWaitNotice, isGoalHoldNotice } from "@/lib/transcript-notices"
 import { useT } from "@/lib/use-t"
 import type { Block, TurnState } from "@/lib/transcript"
@@ -10,16 +12,24 @@ export function GoalSessionTurn({
   turn,
   revealIds,
   renderBlock,
+  completedAnswer,
+  shared,
+  finding,
+  activity,
   live = false,
   showFooter = true,
 }: {
   blocks: Block[]
   turn?: TurnState
   revealIds?: Set<string>
-  renderBlock: (b: Block) => ReactNode
+  activity?: TurnActivity
+  renderBlock: (b: Block, elapsed?: ReactNode) => ReactNode
   /** Live ticker belongs on the newest running turn only. Older sessions
    *  that never got a `done` still look "running" in the store; they must
    *  not keep Planning next moves after the conversation has moved on. */
+  shared?: SharedTurnFold
+  completedAnswer?: string
+  finding?: boolean
   live?: boolean
   showFooter?: boolean
 }) {
@@ -28,12 +38,18 @@ export function GoalSessionTurn({
   const split = turn?.status && turn.status !== "running" ? splitSessionBlocks(blocks) : null
   const ordered = split ? [...split.leading, ...split.work, ...split.trailing] : blocks
   return (
-    <div className="flex min-w-0 flex-col gap-1">
+    <div data-live={live || undefined} className="wb-chat-turn flex min-w-0 flex-col gap-1">
       <TurnBlockList
         blocks={ordered}
         revealIds={revealIds}
         renderBlock={renderBlock}
+        shared={shared}
         running={live}
+        activity={activity}
+        completedAnswer={completedAnswer}
+        completedWithoutAnswer={!completedAnswer && (shared !== undefined && !live || showFooter && turn?.status === "done")}
+        elapsedMs={turn?.endedAt && turn.startedAt ? Date.parse(turn.endedAt) - Date.parse(turn.startedAt) : undefined}
+        finding={finding}
       />
       {showFooter ? <TurnFooter turn={turn} /> : null}
     </div>
@@ -79,7 +95,7 @@ export function responseClockBlockId(blocks: Block[]): string | undefined {
   return last.id
 }
 
-function TurnFooter({ turn }: { turn?: TurnState }) {
+export function TurnFooter({ turn, inline = false }: { turn?: TurnState; inline?: boolean }) {
   const t = useT()
   if (!turn || turn.status === "running" || !turn.endedAt) return null
   const ms = turn.startedAt ? new Date(turn.endedAt).getTime() - new Date(turn.startedAt).getTime() : NaN
@@ -87,14 +103,19 @@ function TurnFooter({ turn }: { turn?: TurnState }) {
     <p
       data-find-ignore=""
       data-testid="turn-boundary"
+      data-outcome={turn.status}
+      data-inline={inline || undefined}
       className="mt-3 flex items-center gap-2 border-t border-border px-2 pt-2 text-xs text-muted-foreground"
     >
-      {Number.isFinite(ms) && ms >= 0 ? (
+      {turn.status === "done" ? (
+        <span className="wb-finished"><CircleCheck aria-hidden="true" size={14} />{t("status.done")}</span>
+      ) : null}
+      {turn.status !== "done" && Number.isFinite(ms) && ms >= 0 ? (
         <span>
-          {turn.status === "done" ? t("transcript.workedFor") : t("transcript.stoppedAfter")} {formatDuration(ms)}
+          {t("transcript.stoppedAfter")} {formatDuration(ms)}
         </span>
       ) : null}
-      <time dateTime={turn.endedAt} className="ml-auto tabular-nums">{formatTurnTime(turn.endedAt)}</time>
+      <time dateTime={turn.endedAt} title={formatTurnTime(turn.endedAt)} className="ml-auto tabular-nums">{inline ? formatClockTime(turn.endedAt) : formatTurnTime(turn.endedAt)}</time>
     </p>
   )
 }

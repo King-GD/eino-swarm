@@ -1,5 +1,5 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react"
-import { afterEach, describe, expect, it } from "vitest"
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { Transcript } from "./transcript"
 import type { TranscriptState } from "@/lib/transcript"
@@ -121,11 +121,38 @@ describe("user transcript mode", () => {
     expect(screen.getByText("here is the result")).toBeInTheDocument()
   })
 
+  it("keeps one running indicator and one clock when a thought switches to a tool group", () => {
+    vi.useFakeTimers()
+    try {
+      const state = reasoningState("first thought", true)
+      state.pulse = { at: new Date().toISOString(), elapsedMs: 9000, agents: [] }
+      const view = render(<Transcript state={state} loaded onSelectAgent={() => {}} />)
+      expect(screen.getByTestId("work-fold")).toHaveTextContent("Working for 9s")
+      expect(screen.queryByTestId("heartbeat")).toBeNull()
+      act(() => vi.advanceTimersByTime(2000))
+      const manager = state.agents.manager
+      const tool = mixedWorkState().agents.manager.blocks[1]!
+      const next = { ...state, agents: { manager: { ...manager, blocks: [
+        { ...manager.blocks[0]!, streaming: false }, { ...tool, tool: { ...tool.tool!, pending: true } },
+      ] } } }
+      view.rerender(<Transcript state={next} loaded onSelectAgent={() => {}} />)
+      const fold = screen.getByTestId("work-fold")
+      expect(fold).toHaveTextContent("notes.md")
+      expect(fold).toHaveTextContent("Working for 11s")
+      expect(fold.querySelectorAll(".animate-spin")).toHaveLength(1)
+      expect(screen.queryByTestId("heartbeat")).toBeNull()
+      expect(fold).toHaveAttribute("aria-expanded", "true")
+      expect(screen.getByRole("button", { name: /read/ })).toBeVisible()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("keeps a single live thought folded until the reader opens it", () => {
     const view = render(
       <Transcript state={reasoningState("first pass\nthen a closer look", true)} loaded onSelectAgent={() => {}} />,
     )
-    expect(screen.queryByTestId("work-fold")).toBeNull()
+    expect(screen.getByTestId("work-fold")).toHaveAttribute("aria-expanded", "true")
     expect(screen.queryByTestId("thought-scroll")).toBeNull()
     expect(screen.getByTestId("thought-toggle")).toHaveAttribute("aria-expanded", "false")
     fireEvent.click(screen.getByTestId("thought-toggle"))

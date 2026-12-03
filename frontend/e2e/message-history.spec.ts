@@ -118,7 +118,14 @@ for (const mode of ["user", "developer"] as const) {
       await expect(transcript.getByText("Second answer in the same turn", { exact: true })).toHaveCount(0)
       await up("Second answer in the same turn", 3)
       await expect(transcript.getByText("Earlier answer", { exact: true })).toHaveCount(0)
-      await up("Earlier answer", 4)
+      if (mode === "developer") {
+        await up("Earlier answer", 4)
+      } else {
+        await page.mouse.wheel(0, -10000)
+        await expect.poll(() => pages.length).toBe(4)
+        await expect(transcript.getByTestId("turn-process").first()).toBeInViewport()
+        await expect(transcript.getByText("Earlier answer", { exact: true })).toHaveCount(0)
+      }
       await expect(transcript.getByText("Earliest prompt", { exact: true })).toHaveCount(0)
       const older = pages[3].body
       expect(older).toContain("history_work")
@@ -129,37 +136,40 @@ for (const mode of ["user", "developer"] as const) {
       await expect(worker).toBeVisible()
       expect(workerRequests).toBe(0)
 
-      const summary = transcript.getByTestId("work-fold").filter({ hasText: /Thought.*104 tools/ })
+      const legacy = transcript.getByTestId("work-fold").filter({ hasText: /Thought.*104 tools/ })
+      const histories = transcript.getByTestId("turn-process")
+      const summary = mode === "user" ? histories.first() : legacy
       const compact = transcript.getByText(/Context compressed.*78000.*23000/)
-      await expect(summary).toHaveCount(1)
+      if (mode === "user") {
+        await expect(histories).toHaveCount(2)
+        await expect(compact).toHaveCount(0)
+        await expect(transcript.getByText("Recorded historical error")).toBeAttached()
+        const local = histories.last()
+        await local.click()
+        await expect(transcript.getByTestId("thought-toggle")).toBeVisible()
+        await local.click()
+      } else {
+        await expect(histories).toHaveCount(0)
+        await expect(legacy).toHaveCount(1)
+        await expect(transcript.getByTestId("thought-toggle")).toHaveCount(1)
+      }
+      expect(expansionRequests).toBe(0)
+      await summary.click()
+      await expect(transcript.getByText("Earlier answer", { exact: true })).toBeAttached()
       await expect(compact).toBeAttached()
       await expect(transcript.getByText("Plan updated.")).toBeAttached()
       await expect(transcript.getByTestId("ask-card").getByText("Which format?")).toBeAttached()
       await expect(transcript.getByText("Recorded historical error")).toBeAttached()
       const order = await transcript.evaluate((el) => {
         const text = el.textContent ?? ""
-        return ["Earlier answer", "Thought · 104 tools", "Context compressed", "Plan updated.",
+        return ["Earlier answer", "Context compressed", "Plan updated.",
           "Which format?", "Second answer in the same turn", "Recorded historical error"].map((label) => text.indexOf(label))
       })
       expect(order[0]).toBeGreaterThanOrEqual(0)
       expect(order.slice(1).every((at, i) => at > order[i])).toBe(true)
 
-      // Click the latest local fold after paging, when Playwright scrolling
-      // it into view cannot consume the scroll gestures under test.
-      const local = transcript.getByTestId("work-fold").filter({ hasText: "Thought · 1 tool" })
-      if (mode === "user") {
-        await local.click()
-        await expect(transcript.getByTestId("thought-toggle")).toBeVisible()
-        await local.click()
-      } else {
-        await expect(local).toHaveCount(0)
-        await expect(transcript.getByTestId("thought-toggle")).toHaveCount(1)
-      }
-      expect(expansionRequests).toBe(0)
-
       // A failed expansion can retry the same range and render the existing
       // thought and tool rows when the detail arrives.
-      await summary.click()
       await expect(transcript.getByRole("alert").filter({ hasText: "Could not load work details." })).toBeVisible()
       await transcript.getByRole("button", { name: "Retry", exact: true }).click()
       const tool = transcript.getByRole("button", { name: /exec.*archived-102/ })

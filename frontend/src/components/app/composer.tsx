@@ -1,9 +1,10 @@
+import { PendingAskDock } from "./ask-card"
 import { CapabilityNotice } from "./capability-notice"
-import { ComposerContextMeter, ComposerSlashMenu, thinkingLabel } from "./composer-widgets"
+import { ComposerContextMeter, ComposerSlashMenu } from "./composer-widgets"
 import { VoiceInputControl } from "./voice-input-control"
 import { useComposerSpeech } from "@/lib/use-composer-speech"
-import { ArrowUp, Brain, LoaderCircle, Paperclip, ShieldCheck, Square } from "lucide-react"
-import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type SetStateAction } from "react"
+import { LoaderCircle, Paperclip, ShieldCheck, Square } from "lucide-react"
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type SetStateAction } from "react"
 import { ComposerDraftStatus } from "@/components/app/composer-draft-status"
 import { useComposerDraft } from "@/lib/use-composer-draft"
 import { composerDraftSession } from "@/lib/composer-draft"
@@ -21,13 +22,8 @@ import { ScheduleBanner } from "@/components/app/schedule-banner"
 import { QueueTray } from "@/components/app/queue-tray"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
+import { ThinkingPicker } from "./thinking-picker"
+import { ComposerSendButton } from "./composer-send"
 import { Textarea } from "@/components/ui/textarea"
 import {
   Tooltip,
@@ -81,6 +77,8 @@ import { predictionToInsert, predictionsEnabled } from "@/lib/composer-predictio
 import { useApp } from "@/store/app"
 import type { DeliveryMode, DeliveryOptions, InsertMode } from "@/lib/delivery-mode"
 
+const composerTextLayout = `${contentTypeClass} px-4 py-3`
+
 /** The composer. Enter while a turn is running queues a follow-up for after
  *  it finishes. ⌘Enter (or Steer on a queued row) injects into this turn. */
 export function Composer({
@@ -104,6 +102,7 @@ export function Composer({
   onRefreshModels,
   onEditProviders,
   disabled: readOnly,
+  creatingThread,
   restoring,
   canStopWhileRestoring,
   prefill,
@@ -164,6 +163,7 @@ export function Composer({
   onRefreshModels?: () => Promise<void>
   onEditProviders?: () => void
   disabled?: boolean
+  creatingThread?: boolean
   restoring?: boolean
   canStopWhileRestoring?: boolean
   /** Bumped by the empty state (or a shortcut) to drop text into the box
@@ -238,17 +238,24 @@ export function Composer({
   const [slashRejected, setSlashRejected] = useState<"attachments" | "side">()
   const submittingRef = useRef(false)
   const draftNeedsAttention = Boolean(durable.snapshot && (durable.snapshot.error || durable.snapshot.conflict || durable.snapshot.draft.state === "uncertain"))
-  const disabled = readOnly || restoring || submitting || Boolean(durable.snapshot && (!durable.snapshot.loaded || durable.snapshot.busy || durable.snapshot.conflict || durable.snapshot.draft.state !== "editing"))
+  const disabled = readOnly || creatingThread || restoring || submitting || Boolean(durable.snapshot && (!durable.snapshot.loaded || durable.snapshot.busy || durable.snapshot.conflict || durable.snapshot.draft.state !== "editing"))
+  const suggestion =
+    predictionsOn && !running && !awaitingAnswer && !disabled && text.trim() === "" &&
+    prediction && prediction.turnId !== dismissedPredictionTurn
+      ? prediction.text
+      : ""
+  const visibleSuggestion = !stopping && text === "" ? suggestion : ""
   const [uploading, setUploading] = useState(false)
   const [armed, setArmed] = useState(false)
   const [adding, setAdding] = useState(false)
-  const [composerMenu, setComposerMenu] = useState<null | "tools" | "thinking">(null)
-  const showComposerMenu = (which: "tools" | "thinking", next: boolean) => {
+  const [composerMenu, setComposerMenu] = useState<null | "model" | "tools" | "thinking">(null)
+  const showComposerMenu = (which: "model" | "tools" | "thinking", next: boolean) => {
     setComposerMenu((current) => (next ? which : current === which ? null : current))
   }
   const [slashIndex, setSlashIndex] = useState(0)
   const [draftOverflows, setDraftOverflows] = useState(false)
   const areaRef = useRef<HTMLTextAreaElement>(null)
+  const suggestionMeasureRef = useRef<HTMLDivElement>(null)
   const speechInput = useComposerSpeech({ scope: draftKey, text, onText: setText, textarea: areaRef, disabled: Boolean(disabled) })
   const pinCaret = useRef<number | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -312,11 +319,21 @@ export function Composer({
   // Grow with the text, but stop before the composer eats the conversation.
   // IME preedit fires onChange; measuring with height:auto there jumps the
   // candidate window and feels like a stuck key.
-  useEffect(() => {
-    const capped = resizeComposerArea(areaRef.current, { composing: composingRef.current })
-    if (capped == null) return
-    setDraftOverflows(capped)
-  }, [text])
+  const resizeArea = useCallback(() => {
+    const capped = resizeComposerArea(areaRef.current, {
+      composing: composingRef.current,
+      suggestionHeight: suggestionMeasureRef.current?.getBoundingClientRect().height,
+    })
+    if (capped != null) setDraftOverflows(capped)
+  }, [])
+  useLayoutEffect(() => {
+    resizeArea()
+    const measure = suggestionMeasureRef.current
+    if (!measure || typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver(resizeArea)
+    observer.observe(measure)
+    return () => observer.disconnect()
+  }, [text, visibleSuggestion, resizeArea])
 
   // Menu click blurs the textarea. Pin the caret after `/goal ` lands so
   // the pick is a completion, not a vanished slash.
@@ -365,7 +382,8 @@ export function Composer({
     slashReady: sendReady,
     awaitingArgument,
   })
-  const sendDisabled = Boolean(disabled) || speechInput.busy || uploading || !submittable
+  const sendUnavailable = Boolean(disabled) || speechInput.busy || uploading
+  const sendDisabled = sendUnavailable || !submittable
   const restoreStop = Boolean(restoring && canStopWhileRestoring)
   const corner = restoreStop ? { stop: true, send: true } : composerCornerActions({
     running,
@@ -535,15 +553,9 @@ export function Composer({
     }
   }
 
-  const suggestion =
-    predictionsOn && !running && !awaitingAnswer && !disabled && text.trim() === "" &&
-    prediction && prediction.turnId !== dismissedPredictionTurn
-      ? prediction.text
-      : ""
-
   return (
     <div
-      data-testid="composer"
+      data-testid="composer" data-slot="composer"
       className="pointer-events-none absolute inset-x-0 bottom-0 z-10"
     >
       {/* Codex-style: pins + box are one plate on the transcript. A
@@ -561,7 +573,7 @@ export function Composer({
       />
       <div
         ref={dockRef}
-        data-testid="composer-dock"
+        data-testid="composer-dock" data-slot="composer-dock"
         aria-disabled={(disabled && !restoreStop && (readOnly || !draftNeedsAttention)) || undefined}
         className={cn(
           "relative z-10 content-column content-gutter pb-3",
@@ -598,6 +610,7 @@ export function Composer({
             onResume={onResumeGoal}
           />
           <ScheduleBanner />
+          <PendingAskDock />
         </div>
         <div
           data-testid="composer-drop"
@@ -645,15 +658,16 @@ export function Composer({
             ) : null}
           <div
             data-composer-box=""
+            data-menu-open={composerMenu ?? undefined}
             className={
               // A palette may swap the hairline for a gradient rim painted
               // under the padding box; the card fill stays on top of it.
-              "relative rounded-[var(--composer-radius,1rem)] border border-[var(--composer-border,hsl(var(--border)))] bg-card bg-[image:var(--composer-rim,none)] [background-clip:var(--composer-clip,border-box)] [background-origin:border-box] shadow-sm transition-shadow [--tw-shadow-color:var(--composer-shadow)] focus-within:border-[var(--composer-border,hsl(var(--ring)))] focus-within:shadow-md" +
+              "relative rounded-[var(--composer-radius,1rem)] border border-[var(--composer-border,hsl(var(--border)))] bg-card bg-[image:var(--composer-rim,none)] [background-clip:var(--composer-clip,border-box)] [background-origin:border-box] shadow-sm transition-shadow [--tw-shadow-color:var(--composer-shadow)] focus-within:border-[var(--composer-border,hsl(var(--ring)))] focus-within:shadow-md data-[menu-open]:border-[var(--composer-border,hsl(var(--ring)))] data-[menu-open]:shadow-md" +
               (armed || adding ? " min-h-36" : "")
             }
           >
           {armed || adding ? <ComposerDropOverlay busy={adding} /> : null}
-          {durable.session && durable.snapshot ? <ComposerDraftStatus session={durable.session} snapshot={durable.snapshot} disabled={readOnly} /> : null}
+          {durable.session && durable.snapshot ? <ComposerDraftStatus session={durable.session} snapshot={durable.snapshot} disabled={readOnly || creatingThread} /> : null}
           {slashRejected ? (
             <p role="alert" className="pointer-events-auto px-4 py-1 text-(length:--chrome-font-size) text-destructive">
               {t(slashRejected === "side" ? "sideChat.openUnavailable" : "draft.slashTextOnly")}
@@ -675,12 +689,22 @@ export function Composer({
                 : t(awaitingArg === "image" ? "composer.placeholderImage" : "composer.placeholderPlan")}
             </p>
           ) : null}
+          {visibleSuggestion && (
+            <div
+              ref={suggestionMeasureRef}
+              aria-hidden="true"
+              className={cn(composerTextLayout, "invisible pointer-events-none absolute inset-x-0 bottom-0 whitespace-pre-wrap wrap-break-word")}
+            >
+              {visibleSuggestion}
+            </div>
+          )}
           <Textarea
             ref={areaRef}
             value={text}
             rows={1}
             disabled={disabled}
-            data-testid="composer-input"
+            aria-busy={creatingThread || undefined}
+            data-testid="composer-input" data-slot="composer-input"
             data-prediction={suggestion ? "true" : undefined}
             title={suggestion ? t("composer.predictionHint") : undefined}
             data-slash-open={slashOpen ? "true" : undefined}
@@ -691,7 +715,7 @@ export function Composer({
             placeholder={
               stopping
                 ? t("composer.stopping")
-                : disabled
+                : readOnly
                   ? t("sidebar.clientReadOnly")
                   : awaitingAnswer
                     ? t("composer.placeholderAsk")
@@ -700,8 +724,11 @@ export function Composer({
                       : suggestion || t("composer.placeholder")
             }
             className={cn(
-              contentTypeClass,
-              "max-h-[200px] min-h-[44px] overflow-y-auto rounded-none border-0 bg-transparent px-4 py-3 shadow-none focus-visible:ring-0",
+              composerTextLayout,
+              "max-h-[200px] min-h-[44px] overflow-y-auto rounded-none border-0 bg-transparent shadow-none focus-visible:ring-0",
+              // Creating the thread takes one round trip; dimming the draft for
+              // it reads as a flash. Every other disabled state stays visible.
+              creatingThread && "disabled:opacity-100 disabled:cursor-progress",
               draftOverflows ? "thin-scrollbar" : "composer-scroll-fit",
             )}
             onChange={(e) => {
@@ -754,8 +781,7 @@ export function Composer({
               cancelImeSettle.current = afterImeSettles(() => {
                 composingRef.current = false
                 cancelImeSettle.current = null
-                const capped = resizeComposerArea(areaRef.current)
-                if (capped != null) setDraftOverflows(capped)
+                resizeArea()
               })
             }}
             onKeyDown={(e) => {
@@ -816,7 +842,7 @@ export function Composer({
             }}
           />
 
-          <div className="flex items-center gap-1.5 px-2 pb-2">
+          <div className="composer-toolbar flex flex-wrap items-center gap-1 px-2 pb-2">
             <input
               ref={fileRef}
               type="file"
@@ -844,49 +870,15 @@ export function Composer({
               <TooltipContent>{t("composer.attachHint")}</TooltipContent>
             </Tooltip>
 
-            {hideModels ? null : (
-              <ModelPicker
-                models={models}
-                providerId={provider}
-                model={model}
-                onChange={onModelChange}
-                onRefresh={onRefreshModels}
-                onEdit={onEditProviders}
-              />
-            )}
-
             <ComposerTools
-              disabled={readOnly}
+              disabled={readOnly || creatingThread}
               open={composerMenu === "tools"}
               onOpenChange={(next) => showComposerMenu("tools", next)}
             />
 
             {reasoningLevels.length > 0 ? (
-              <Select
-                open={composerMenu === "thinking"}
-                onOpenChange={(next) => showComposerMenu("thinking", next)}
-                value={reasoning ? reasoning : "default"}
-                onValueChange={(v) => onReasoningChange(v === "default" ? "" : v)}
-              >
-                <SelectTrigger
-                  aria-label={t("composer.thinking")}
-                  className={cn(
-                    chromeTypeClass,
-                    "h-7 w-auto gap-1.5 border-none bg-transparent px-2 shadow-none hover:bg-accent",
-                  )}
-                >
-                  <Brain className="size-3.5 text-muted-foreground" />
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="default">{t("composer.thinkingDefault")}</SelectItem>
-                  {reasoningLevels.map((l) => (
-                    <SelectItem key={l} value={l}>
-                      {thinkingLabel(l, t)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <ThinkingPicker levels={reasoningLevels} value={reasoning ?? ""} onChange={onReasoningChange}
+                open={composerMenu === "thinking"} onOpenChange={(next) => showComposerMenu("thinking", next)} />
             ) : null}
 
             <Tooltip>
@@ -907,7 +899,19 @@ export function Composer({
               </TooltipContent>
             </Tooltip>
 
-            <div className="ml-auto flex items-center gap-1">
+            <div className="wb-composer-actions ml-auto flex items-center gap-1">
+            {hideModels ? null : (
+              <ModelPicker
+                open={composerMenu === "model"}
+                onOpenChange={(next) => showComposerMenu("model", next)}
+                models={models}
+                providerId={provider}
+                model={model}
+                onChange={onModelChange}
+                onRefresh={onRefreshModels}
+                onEdit={onEditProviders}
+              />
+            )}
               <ComposerContextMeter
                 usage={usage}
                 window={meterWindow}
@@ -933,16 +937,11 @@ export function Composer({
                 <DeliveryMenu disabled={sendDisabled} onSelect={(mode) => void submit(mode)} />
               ) : null}
               {corner.send ? (
-                <Button
-                  size="icon"
-                  className="size-8 rounded-[var(--send-radius,9999px)] motion-safe:animate-pop-in"
+                <ComposerSendButton
                   disabled={sendDisabled}
-                  onClick={() => void submit()}
-                  aria-label={t("composer.send")}
-                  title={t("composer.sendHint")}
-                >
-                  <ArrowUp />
-                </Button>
+                  emptyDraft={!sendUnavailable && !text.trim() && !submittable}
+                  onSend={() => void submit()}
+                />
               ) : null}
             </div>
           </div>

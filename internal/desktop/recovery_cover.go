@@ -36,12 +36,13 @@ const read=()=>{
     for(let i=common;i<path.length;i++)groups.push({...path[i],rgb:[0,0,0],alpha:0});
     if(groups.some(group=>group.opacity===0||group.alpha===1))continue;
     const s=style(node);if(s.backgroundImage!=="none")return null;
-    const match=s.backgroundColor.match(/^rgba?\(([^)]+)\)$/);if(!match)return null;
+    const rgb=s.backgroundColor.match(/^rgba?\(([^)]+)\)$/);
+    const match=rgb||s.backgroundColor.match(/^color\(srgb\s+([^)]+)\)$/);if(!match)return null;
     const values=match[1].trim().split(/[\s,/]+/).map(Number);if(values.length!==3&&values.length!==4)return null;
     if(values.some(v=>!Number.isFinite(v)))return null;
-    const alpha=values.length===4?values[3]:1;
-    if(alpha<0||alpha>1||values.slice(0,3).some(v=>v<0||v>255))return null;
-    append(groups[groups.length-1],values.slice(0,3).map(v=>v*alpha),alpha);
+    const alpha=values.length===4?values[3]:1,limit=rgb?255:1;
+    if(alpha<0||alpha>1||values.slice(0,3).some(v=>v<0||v>limit))return null;
+    append(groups[groups.length-1],values.slice(0,3).map(v=>v*(255/limit)*alpha),alpha);
   }
   while(groups.length>1)close();
   return groups[0].alpha===1?groups[0].rgb.map(Math.round):null;

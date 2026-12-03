@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react"
+import { fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 
 import { emptyTranscript, reduceEvents } from "@/lib/transcript"
@@ -78,6 +78,66 @@ describe("late post-turn events", () => {
     expect(screen.getByText("original answer")).toBeVisible()
   })
 
+  it("keeps the expanded process mounted when its earlier user message is paged in", () => {
+    const work = [event(2, "turn", "reasoning", "checking"), event(3, "turn", "agent_message", "answer"),
+      event(4, "turn", "done", "answer")]
+    const view = render(transcript(work))
+    fireEvent.click(screen.getByTestId("turn-process"))
+    const thought = screen.getByTestId("thought-toggle")
+    view.rerender(transcript([event(1, "turn", "user_message", "request"), ...work]))
+    expect(screen.getByTestId("thought-toggle")).toBe(thought)
+  })
+
+  it("collapses inspected failure details when the continued turn finishes", () => {
+    const events = [
+      event(1, "turn", "user_message", "request"),
+      event(2, "turn", "reasoning", "checking"),
+      { ...event(3, "turn", "error"), err: "request failed" },
+    ]
+    const view = render(transcript(events))
+    fireEvent.click(screen.getByTestId("turn-process"))
+    expect(screen.getByTestId("thought-toggle")).toBeVisible()
+
+    events.push(event(4, "turn", "failure_continued"),
+      event(5, "turn", "agent_message", "progress report"),
+      { ...event(6, "turn", "tool_call", 'read({"file_path":"notes.txt"})'), tool_call_id: "read" })
+    view.rerender(transcript(events))
+    expect(screen.getByText("progress report")).toBeVisible()
+
+    events.push({ ...event(7, "turn", "tool_result", "notes"), tool_call_id: "read" },
+      event(8, "turn", "agent_message", "final report"), event(9, "turn", "done", "final report"))
+    view.rerender(transcript(events))
+    const process = screen.getByTestId("turn-process")
+    expect(process).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByTestId("thought-toggle")).toBeNull()
+    expect(screen.queryByText("progress report")).toBeNull()
+    expect(screen.getByText("final report")).toBeVisible()
+
+    fireEvent.click(process)
+    view.rerender(transcript([...events, event(10, "turn", "composer_prediction", '["next"]')]))
+    expect(process).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByText("progress report")).toBeVisible()
+  })
+
+  it("keeps one manual choice when another turn's review separates live work", () => {
+    const events = history().filter((row) => row.seq <= 5)
+    events.push({ ...event(6, "next", "tool_call", 'read({"file_path":"first.txt"})'), tool_call_id: "one" })
+    const view = render(transcript(events))
+    fireEvent.click(screen.getByTestId("work-fold"))
+    events.push(event(7, "first", "memory_review", JSON.stringify({ changed: false, err: "late review" })),
+      { ...event(8, "next", "tool_call", 'read({"file_path":"second.txt"})'), tool_call_id: "two" })
+    view.rerender(transcript(events))
+    expect(screen.getByTestId("work-fold")).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryAllByTestId("single-work")).toHaveLength(0)
+    expect(screen.getByText(/Memory review failed/)).toBeVisible()
+    view.rerender(transcript([...events, event(9, "next", "agent_message", "final result"), event(10, "next", "done", "final result")]))
+    const finished = screen.getByTestId("turn-process")
+    expect(finished).toHaveAttribute("aria-expanded", "false")
+    expect(screen.getByText("final result")).toBeVisible()
+    fireEvent.click(finished)
+    expect(screen.getAllByTestId("single-work")).toHaveLength(2)
+  })
+
   it("keeps the running turn's progress visible when an older review arrives", () => {
     const events = history().filter((row) => row.seq <= 5)
     events.push(
@@ -86,11 +146,11 @@ describe("late post-turn events", () => {
       event(8, "next", "agent_message", "current progress"),
     )
     const view = render(transcript(events))
-    expect(screen.getByTestId("planning-tail")).toBeVisible()
+    expect(screen.getByTestId("work-fold")).toHaveTextContent("Planning next moves")
     view.rerender(transcript([...events,
       event(9, "first", "memory_review", JSON.stringify({ changed: false, err: "review failed" })),
     ]))
-    expect(screen.getByTestId("planning-tail")).toBeVisible()
+    expect(screen.getByTestId("work-fold")).toHaveTextContent("Planning next moves")
     expect(screen.getAllByTestId("turn-boundary")).toHaveLength(1)
     expect(screen.getByText(/Memory review failed/)).toBeVisible()
   })

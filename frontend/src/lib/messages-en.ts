@@ -65,7 +65,6 @@ export const en = {
   "header.waiting": "Waiting",
   "header.yourTurn": "Your turn",
   "header.compressing": "Compressing",
-  "header.newConversation": "New conversation",
   "header.hideConversations": "Hide conversations",
   "header.showConversations": "Show conversations",
   "header.switchTheme": "Switch theme",
@@ -91,8 +90,9 @@ export const en = {
   "surface.web": "Browser",
   "surface.tui": "Terminal",
 
+  "app.name": "zwai",
   "sidebar.newConversation": "New conversation",
-  "sidebar.search": "Search conversations (⌘K)",
+  "sidebar.searchLabel": "Search conversations",
   "sidebar.settings": "Settings",
   "sidebar.appMenu": "App menu",
   "sidebar.closeMenu": "Close menu",
@@ -157,21 +157,20 @@ export const en = {
   "palette.conversations": "Conversations",
   "palette.untitled": "Untitled",
 
-  "empty.title": "What should we work on?",
-  "empty.lead":
-    "Describe the outcome you want. It delegates to sub-agents when the work is worth splitting up. Enter while it runs queues a follow-up; Steer injects into the current turn.",
+  "empty.title": "Hello, what would you like to work on?",
+  "empty.greeting": "Hello, {name}",
   "empty.research.title": "Research something broad",
   "empty.research.hint":
-    "Several sub-agents look into different angles at once.",
+    "Compare sources and build a brief.",
   "empty.research.text":
     "Research a topic from several angles and give me one merged brief with sources.",
   "empty.files.title": "Work through files",
   "empty.files.hint":
-    "Attach files with the paperclip or drop them on the box. Paste or drop a screenshot to send it as visual input.",
+    "Read workspace files and extract key points.",
   "empty.files.text":
     "Go through the files in the workspace and summarise what each one contains.",
   "empty.split.title": "Split a big task",
-  "empty.split.hint": "Say the goal; it decides how many workers it needs.",
+  "empty.split.hint": "Delegate subtasks and combine the results.",
   "empty.split.text":
     "Break this goal into parallel pieces, work them in parallel, then combine the results.",
 
@@ -281,7 +280,9 @@ export const en = {
   "plan.implement": "Implement plan",
   "plan.leave": "Leave planning",
 
-  "ask.title": "Answered",
+  "ask.waiting": "Waiting for your answer",
+  "ask.answered": "Answered",
+  "ask.unanswered": "Unanswered",
   "ask.needsYou": "Your answer needed",
   "ask.hint": "Pick an option to continue.",
   "ask.other": "Other",
@@ -499,10 +500,14 @@ export const en = {
   "transcript.firstByteTimeoutHint":
     "If the model needs longer to respond, increase the first-byte timeout in Settings → Models for the affected provider, then retry.",
   "transcript.firstByteTimeoutSettings": "Configure first-byte timeout",
+  "transcript.durationSeconds": "{n}s",
+  "transcript.durationMinutesSeconds": "{m}m {s}s",
   "transcript.workingFor": "Working for {duration}",
   "transcript.workingAgents":
     "Working for {duration} · {n} sub-agent{s} running",
-  "transcript.workedFor": "Worked for",
+  "transcript.processSeconds": "Took {n}s",
+  "transcript.processDetails": "Execution details",
+  "transcript.processMinutesSeconds": "Took {m}m {s}s",
   "transcript.stoppedAfter": "Stopped after",
   "transcript.copy": "Copy",
   "transcript.copied": "Copied",
@@ -519,6 +524,11 @@ export const en = {
   "transcript.agentEmpty": "This agent has not produced anything yet.",
   "transcript.agentLoading": "Loading this agent's log…",
   "transcript.waitingFor": "Waiting for {n} sub-agent{s}",
+  "transcript.waitEnded": "Wait finished",
+  "transcript.waitFailed": "Wait failed",
+  "transcript.waitCompleted": "{done}/{total} finished successfully",
+  "transcript.answerStart": "Start of answer",
+  "transcript.answerFiles": "Files mentioned in this answer",
   "transcript.collectingWait": "Collecting sub-agent results",
   "transcript.workingEllipsis": "working…",
   "transcript.started": "Started {role}",
