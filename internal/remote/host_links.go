@@ -105,7 +105,7 @@ func (h *Host) serveLink(owner *hostLinkGroup, peer string, active *hostLink, l 
 	h.log.Info("remote device linked", "path", l.Path(), "session", l.SessionID())
 	pump := newLinkPump(h.eng, cfg, l)
 	pump.allow = h.phoneAllows
-	pump.hostUpdateContext = active.ctx
+	pump.linkContext = active.ctx
 	pump.hostUpdateTrial = func() HostUpdateTrial {
 		h.mu.Lock()
 		defer h.mu.Unlock()

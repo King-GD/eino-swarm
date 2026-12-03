@@ -64,10 +64,15 @@ const (
 	OpGraph               = "graph"
 	OpGraphCancel         = "graph_cancel"
 	OpGraphMerge          = "graph_merge"
+	OpGraphExtract        = "graph_extract"
+	OpGraphEnrich         = "graph_enrich"
 	OpTaskPanels          = "task_panels"
 	OpTaskPanelRead       = "task_panel_read"
 	OpTaskPanelCancel     = "task_panel_cancel"
 	OpTaskPanelClose      = "task_panel_close"
+	OpSideChat            = "side_chat"
+	OpSideChatDelta       = "side_chat_delta"
+	OpSideChatCancel      = "side_chat_cancel"
 	OpTranslateSelection  = "translate_selection"
 	OpCancelTranslation   = "cancel_translation"
 	OpRefreshCapabilities = "refresh_capabilities"
@@ -89,12 +94,13 @@ const GroupAttention = "attention"
 // so a JSON body packed to this size never leaves the PC.
 const MaxPushPayload = 64 << 10
 
+const sealedPlaintextLimit = MaxPushPayload - (8 + 16)
+
 // plaintextBudget is the JSON a frame can carry and still seal.
 // 40 runes of display name are at most 160 bytes plus the host key.
 func plaintextBudget() int {
-	const sealOverhead = 8 + 16
 	const hostSlack = 256
-	return MaxPushPayload - sealOverhead - hostSlack
+	return sealedPlaintextLimit - hostSlack
 }
 
 // Request is the slim RPC the phone sends over a sealed pairlink frame.
@@ -120,12 +126,16 @@ type Request struct {
 	ExpectedTurn string          `json:"expected_turn_id,omitempty"`
 	CallID       string          `json:"call_id,omitempty"`
 	Answers      json.RawMessage `json:"answers,omitempty"`
+	// Side chat carries its own temporary prompt and never changes composer input.
+	SideChat *engine.SideChatInput `json:"side_chat,omitempty"`
 	// Continue is explicit so a missing decision cannot decline a paused turn.
 	Continue *bool `json:"continue,omitempty"`
 	Since    int64 `json:"since,omitempty"`
 	// GraphOwner is the graph owner the phone cached with since. An unchanged
 	// reply requires both because different scopes can have the same revision.
+	// A clear replay also requires the graph owner explicitly confirmed by the phone.
 	GraphOwner      string `json:"graph_owner,omitempty"`
+	GraphClear      bool   `json:"graph_clear,omitempty"`
 	GraphChunks     bool   `json:"graph_chunks,omitempty"`
 	GraphTransferID string `json:"graph_transfer_id,omitempty"`
 	// IncludeDetail opens a conversation in the watch ready reply. Older hosts
@@ -194,6 +204,8 @@ type Response struct {
 	HostUpdate          *update.HostUpdate `json:"host_update,omitempty"`
 	HostUpdateChallenge string             `json:"host_update_challenge,omitempty"`
 
+	SideChatDelta   string                  `json:"side_chat_delta,omitempty"`
+	SideChatAnswer  string                  `json:"side_chat_answer,omitempty"`
 	Translation     string                  `json:"translation,omitempty"`
 	ModelPolicy     *provider.ModelPolicy   `json:"model_policy,omitempty"`
 	Speech          *speech.SnapshotView    `json:"speech,omitempty"`
@@ -222,6 +234,7 @@ type Response struct {
 	Detail          *ThreadDetail           `json:"detail,omitempty"`
 	Op              string                  `json:"op,omitempty"`
 	ThreadID        string                  `json:"thread_id,omitempty"`
+	TurnID          string                  `json:"turn_id,omitempty"`
 	Seq             int64                   `json:"seq,omitempty"`
 	Event           *EventView              `json:"event,omitempty"`
 	Events          []EventView             `json:"events,omitempty"`
@@ -346,6 +359,7 @@ type PutView struct {
 type WatchStatus struct {
 	Running          bool            `json:"running,omitempty"`
 	TurnID           string          `json:"turn_id,omitempty"`
+	GraphReplayMode  string          `json:"graph_replay_mode,omitempty"`
 	AwaitingAnswer   bool            `json:"awaiting_answer,omitempty"`
 	AwaitingContinue bool            `json:"awaiting_continue"`
 	Waiting          bool            `json:"waiting,omitempty"`
@@ -402,10 +416,11 @@ type ThreadView struct {
 }
 
 type RunningView struct {
-	ScheduleSource *store.ScheduleSource `json:"schedule_source,omitempty"`
-	ThreadID       string                `json:"thread_id"`
-	Title          string                `json:"title"`
-	TurnID         string                `json:"turn_id,omitempty"`
+	ScheduleSource  *store.ScheduleSource `json:"schedule_source,omitempty"`
+	ThreadID        string                `json:"thread_id"`
+	Title           string                `json:"title"`
+	TurnID          string                `json:"turn_id,omitempty"`
+	GraphReplayMode string                `json:"graph_replay_mode,omitempty"`
 	// Action is a one-line human preview of the live turn: assistant
 	// prose or a tool payload field (findings, command, path). Raw
 	// tool_call envelopes stay off the wire. Empty when the latest

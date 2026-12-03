@@ -57,6 +57,8 @@ func dispatch(eng *engine.Engine, cfg config.RemoteConfig, stage *Staging, req R
 		resp.WebExecutionStatus = &webStatus
 		resp.Speech = speechSnapshot(eng)
 		return boundSpeechResponse(resp, false)
+	case OpSideChat, OpSideChatCancel:
+		return fail(req.ID, path, sessionID, "link_required", "side chat requires a paired link")
 	case OpTranslateSelection:
 		return handleSelectionTranslation(context.Background(), eng, req, path, sessionID)
 	case OpRefreshCapabilities:
@@ -86,6 +88,10 @@ func dispatch(eng *engine.Engine, cfg config.RemoteConfig, stage *Staging, req R
 		return handleGraph(eng, req, path, sessionID)
 	case OpGraphMerge:
 		return handleGraphMerge(eng, req, path, sessionID)
+	case OpGraphExtract:
+		return handleGraphReplay(eng, req, false, path, sessionID)
+	case OpGraphEnrich:
+		return handleGraphReplay(eng, req, true, path, sessionID)
 	case OpTaskPanels:
 		return handleTaskPanels(eng, req, path, sessionID)
 	case OpTaskPanelRead, OpTaskPanelCancel, OpTaskPanelClose:

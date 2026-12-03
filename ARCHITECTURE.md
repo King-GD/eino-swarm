@@ -70,17 +70,25 @@ queued prose. Goals use the existing steer endpoint; plan entry uses start-turn
 admission so a newly busy target refuses it. Busy goal updates and bare planning
 keep their existing metadata operations.
 
-PC side chat uses a separate HTTP request and a browser-memory panel owned by
-the selected conversation. The server reads a bounded textual snapshot of
+Task side chat uses a separate HTTP request on PC and a correlated sealed
+Pairlink RPC on paired phones. Each panel keeps exchanges in memory for the
+selected conversation. The engine reads a bounded textual snapshot of
 that conversation, including recent task evidence, project notes and the
 skill index, and makes an independently cancelable model call. That call may
 only search the same task record and read one recorded skill.
-The panel can override the model for its own request and receives answer
-deltas over that request, with a final answer before committing local history.
+The PC panel can override the model for its own request. The phone panel uses
+the task's model. Both receive answer deltas over the side request and commit
+local history on the final answer. The engine shares a four-request admission
+limit across both transports. A LinkPump admits one side question at a time.
 There is no side-chat write path into the turn runtime, durable transcript,
 event bus, follow-up queue or schedule controls. Isolated provider recovery
 keeps the side call out of the main task's service-health state. A panel
 cancellation or selection change invalidates its in-flight response locally.
+Reconnecting the same paired phone cancels the superseded pump's call. A
+silent peer loss can leave the PC call alive until its model deadline. The
+phone drops the partial reply and waits for fresh PC metadata before allowing
+explicit resend. The same pair, task and data generation retain completed
+exchanges while the panel stays open.
 
 PC and paired phone use the same composer delivery rules. An ordinary send
 during an active turn queues the message with its uploaded files and image
@@ -2746,8 +2754,11 @@ retry a proposal refused by graph validation. Trace records the retry cause
 and source sequences.
 
 The Work records panel uses the active conversation's live turn status for
-both graph actions. A conversation-scoped submission flag covers the gap
-before HTTP admission and survives an inspector tab remount.
+both graph actions. Desktop HTTP and paired phone RPC call the same engine
+admission and bind an explicit clear to the selected task graph owner. A
+conversation-scoped submission flag covers the pending request across panel
+remounts. The paired phone follows the admitted turn identity and replay mode
+through its existing conversation watch.
 
 Read path: `read_graph` serves the model by page or by subject id. Credential
 attributes (`secret` in the catalog) reach only that by-id read; the digest,
@@ -2756,8 +2767,8 @@ backups can strip them. The digest lists identifiers, versions and counts,
 never attribute values. The desktop panel reads
 `GET /api/threads/:id/graph` or `/api/projects/:id/graph` and refetches when
 a `graph_updated` task frame arrives (on the thread's `events` stream with
-`graph=1`). The project view polls its own graph. The phone has no event stream and polls the `graph` RPC with
-the revision it holds, so an unchanged graph costs one small frame. Oversized
+`graph=1`). The project view polls its own graph. The phone polls the `graph`
+RPC with the revision it holds, so an unchanged graph costs one small frame. Oversized
 snapshots use a bounded immutable transfer on the paired link. The phone
 assembles contiguous bytes for one owner, revision and data generation before
 publishing a picture. A subject's analysis state is derived in the front end from its to-dos and the turn's

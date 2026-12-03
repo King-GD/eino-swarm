@@ -169,3 +169,41 @@ func TestFreshRegistryIsOccupiedOnlyAfterItsRestorePreparationSucceeds(t *testin
 		t.Fatalf("fresh claim failed: reg=%p reused=%v err=%v", got, reused, err)
 	}
 }
+
+func TestOnlyTheActiveGraphReplayReportsItsMode(t *testing.T) {
+	e := newTestEngine(t)
+	th, err := e.CreateThread("Replay status", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.ActiveGraphReplayMode(th.ID, "absent") != "" {
+		t.Fatal("an unoccupied conversation reported a replay")
+	}
+	rt := e.runtimeFor(th.ID)
+	for _, mode := range []string{graphReplayLocal, graphReplaySemantic, ""} {
+		turn := &store.Turn{ThreadID: th.ID, GraphReplayMode: mode}
+		if err := e.store.CreateTurn(turn); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		idle := make(chan struct{})
+		reg, _, err := rt.claimRegistry(ctx, turn, cancel, idle, func() (*swarm.Registry, error) {
+			return swarm.NewRegistry(), nil
+		}, nil)
+		if err != nil {
+			cancel()
+			t.Fatal(err)
+		}
+		status := e.Status(th.ID)
+		current := e.ActiveGraphReplayMode(th.ID, turn.ID)
+		previous := e.ActiveGraphReplayMode(th.ID, "another-turn")
+		rt.release(cancel, idle, turn.ID)
+		reg.Close()
+		if !status.Running || status.GraphReplayMode != mode || current != mode || previous != "" {
+			t.Fatalf("running %q: status=%+v current=%q previous=%q", mode, status, current, previous)
+		}
+		if e.ActiveGraphReplayMode(th.ID, turn.ID) != "" || e.Status(th.ID).GraphReplayMode != "" {
+			t.Fatalf("stopped replay %q still looked active", mode)
+		}
+	}
+}

@@ -3,6 +3,8 @@ import { pcWaitEn } from "./messages-pc-wait"
 import { generationEn } from "./messages-generation"
 import { speechEn } from "./messages-speech"
 export const en = {
+  "workRecords.scope": "Graph scope",
+  "workRecords.updatePC": "Update the paired PC to replay or enrich the graph.",
   ...pcWaitEn,
   ...speechEn,
   "account.capabilitiesUnknown": "Gateway capabilities could not be verified. Your saved settings are retained; retry below.",
@@ -14,6 +16,26 @@ export const en = {
   "selection.failed": "Translation failed. Try again.",
   "selection.tooLong": "The selected text is too long to translate.",
   "selection.updatePC": "Update the PC app to translate selected text.",
+
+  "sideChat.title": "Task side chat",
+  "sideChat.question": "Side question",
+  "sideChat.send": "Send side question",
+  "sideChat.cancel": "Cancel side reply",
+  "sideChat.close": "Close side chat",
+  "sideChat.messages": "Side chat messages",
+  "sideChat.quote": "Quote in side chat",
+  "sideChat.you": "You",
+  "sideChat.removeQuote": "Remove side chat quote",
+  "sideChat.tooLong": "Shorten the side question before sending.",
+  "sideChat.thinking": "Waiting for a side reply…",
+  "sideChat.streaming": "Receiving the side reply…",
+  "sideChat.interrupted": "The connection was interrupted. Send the side question again when the PC reconnects.",
+  "sideChat.upgrade": "Update the paired PC to use task side chat.",
+  "sideChat.loginRequired": "Sign in on the paired PC to use task side chat.",
+  "sideChat.failed": "Could not get a side reply. Try again.",
+  "sideChat.busy": "The PC is still answering a side question. Try again shortly.",
+  "sideChat.timeout": "The side question timed out. Try again.",
+  "sideChat.waitingForPC": "Waiting for the paired PC…",
 
   ...accountEn,
   "startup.failed": "{failed} conversations could not be restored. Check Trace or logs.",

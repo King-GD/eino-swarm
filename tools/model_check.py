@@ -40,6 +40,8 @@ models/skills/InstalledSkills.tla checks project-scoped skill publication,
 lookup, removal and separation from learned memory.
 models/sidechat/SideChat.tla checks that temporary replies stay within their
 request owner and never write to or take control of the main task.
+models/sidechat/MobileSideChat.tla checks sealed link ownership, cancel and
+reconnect fencing, and publication of completed exchanges on the phone.
 models/backup/DataBackup.tla checks that a restore waits until the data
 directory is idle, a backup may proceed only by omitting work that stays
 running, a failed full restore rolls back, and a project restore cannot take
@@ -370,6 +372,14 @@ MODELS = {
             ("UseMainSend", "RebindContext", "SkipReplyOwner", "EnableSideTools", "HoldMainDuringModel"),
             ("TypeOK", "SideLeavesMainUntouched", "ModelReadsBoundThread",
              "ReplyMatchesActiveOwner", "SideHasNoTools", "MainCanAdvanceWhileSideWaits"),
+            (),
+        ),
+        Model(
+            "mobile-side-chat", ROOT / "models" / "sidechat" / "MobileSideChat.tla",
+            ("SkipAdmission", "AllowOverlapping", "IgnoreCancelOwner", "KeepRetiredJob", "ApplyStaleFrame", "IgnoreFrameLink", "CommitDelta", "CommitError", "ReplayOnReconnect",
+             "SkipFreshMeta", "KeepOldLibraryHistory"),
+            ("TypeOK", "AuthorizedStart", "OneJobPerLink", "CancelMatchesLinkAndThread", "RetiredLinkHasNoJob",
+             "CurrentRequestOwnsFrames", "HistoryRequiresTerminal", "NoReconnectReplay", "HistoryStaysInLibrary"),
             (),
         ),
         Model(
@@ -1124,6 +1134,31 @@ CASES: tuple[Case, ...] = (
         ("side-chat-reach-follow-up", "NeverTwoSideAnswers"),
         ("side-chat-reach-late-reply", "NeverLateReplyWithNewRequest"),
         ("side-chat-reach-error-recovery", "NeverRecoverAfterSideFailure"),
+    )),
+    _case("mobile-side-chat-current", "admitted link owns side chat, and only a terminal reply enters history",
+          model="mobile-side-chat"),
+    *(_case("mobile-side-chat-" + name, description, (switch,), invariant, model="mobile-side-chat")
+      for name, description, switch, invariant in (
+        ("unauthorized", "seeded: a side request bypasses work admission", "SkipAdmission", "AuthorizedStart"),
+        ("overlap", "seeded: local cancellation admits a second model before host settlement", "AllowOverlapping", "OneJobPerLink"),
+        ("foreign-cancel", "seeded: a cancel can stop a different request, thread or link", "IgnoreCancelOwner", "CancelMatchesLinkAndThread"),
+        ("keep-retired", "seeded: host retirement leaves the old link side model running", "KeepRetiredJob", "RetiredLinkHasNoJob"),
+        ("stale-frame", "seeded: a delayed frame bypasses pending request ownership", "ApplyStaleFrame", "CurrentRequestOwnsFrames"),
+        ("same-id-old-link", "seeded: an old link frame matches the same wire ID on the new link", "IgnoreFrameLink", "CurrentRequestOwnsFrames"),
+        ("commit-delta", "seeded: a partial delta enters completed history", "CommitDelta", "HistoryRequiresTerminal"),
+        ("commit-error", "seeded: a terminal model error enters completed history", "CommitError", "HistoryRequiresTerminal"),
+        ("replay", "seeded: reconnect resubmits an interrupted request", "ReplayOnReconnect", "NoReconnectReplay"),
+        ("unverified-library", "seeded: reconnect reuses history before verifying the PC data generation", "SkipFreshMeta", "HistoryStaysInLibrary"),
+        ("restored-library", "seeded: a new data generation retains the old temporary history", "KeepOldLibraryHistory", "HistoryStaysInLibrary"),
+    )),
+    *(_case("mobile-side-chat-reach-" + name, "witness", witness=witness, model="mobile-side-chat")
+      for name, witness in (
+        ("delta", "NeverShowDelta"),
+        ("history", "NeverRetainHistoryAcrossReconnect"),
+        ("silent-deadline", "NeverReachSilentDeadline"),
+        ("follow-up", "NeverFollowUpAfterReconnect"),
+        ("late-frame", "NeverDropLateFrameOnNewLink"),
+        ("error-retry", "NeverCompleteAfterError"),
     )),
     _case("collection-view-current",
           "a live collection pause stays actionable, and a decline closes until the turn is idle",

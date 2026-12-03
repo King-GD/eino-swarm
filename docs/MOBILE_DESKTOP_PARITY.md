@@ -1,6 +1,6 @@
 # 手机与 desktop 近期功能核对
 
-核对范围：2026-11-01 至 2026-11-10，当前基线 `0007c4c3`。
+原始核对范围为 2026-11-01 至 2026-11-10，基线 `0007c4c3`。任务侧聊条目按基于 `f6bdb3d7` 的手机补丁更新。
 本表区分已经可达的手机功能与待补齐的入口，不表示全部同步完成。
 
 | 能力 | 手机状态 | 实现依据／缺口 |
@@ -11,9 +11,9 @@
 | Markdown 代码高亮 | 已有 | `mobile/src/components/markdown.tsx` 复用 `frontend/src/lib/highlighted-lines.tsx` |
 | 文件上传、下载、HTML／表格／文档预览 | 已有 | `mobile/src/lib/stage-files.ts`、`mobile/src/components/document-preview.tsx`、`mobile/e2e/file-preview-controls.spec.ts`；手机不使用桌面本地文件选择器 |
 | 官方账号、电脑选择、可读设备名 | 已有 | `mobile/src/components/gateway-account-shell.tsx`、`mobile/src/components/host-chrome.tsx`、`mobile/e2e/gateway-account.spec.ts` |
-| 独立任务侧聊 | 待同步 | PC 有 `internal/engine/side_chat.go`；手机缺独立请求／取消／临时历史入口，不能借主对话 Send 代替 |
+| 独立任务侧聊 | 已同步（配对 PC 任务） | 标题栏和选区引用入口，流式回复、独立取消与临时历史。与 PC 复用 `internal/engine/side_chat.go`，手机沿用任务模型。重连同一任务后可手动重发中断问题。见 [API](API.md#paired-task-side-chat) |
 | 被移除服务的工作者模型显式恢复 | 待同步 | PC 有 `internal/engine/worker_model_recovery.go`；手机缺专用 RPC 和人工确认入口，普通模型切换不能替代恢复 |
-| 工作记录（任务与项目图谱） | 已有 | 手机默认读取任务图谱，通过加密 RPC `graph` 轮询选中的范围，`graph_merge` 将任务图谱单向合并到项目；`mobile/src/components/work-records.tsx`、`internal/remote/graph.go`、`mobile/e2e/work-records.spec.ts`。图谱超过一帧时分段传输，手机收齐同一版本再显示，见 [工作图](GRAPH.md) |
+| 工作记录（任务与项目图谱） | 已有 | 手机默认读取任务图谱，通过下拉菜单切换项目图谱。任务视图可按回合写入、语义补全，或单向合并到项目。加密 RPC `graph` 轮询选中的范围，超过一帧的快照分段传输，手机收齐同一版本再显示。见 [工作图](GRAPH.md) |
 | 外部 Skills 包管理 | 待同步 | PC 已有独立包安装／加载接口；手机缺包目录与安装管理入口，不能与项目学习技能混为一体 |
 | PC MCP 服务配置和工具检查 | 待同步 | 手机已有工具进度展示，缺配置与检查入口 |
 | Mermaid 图预览、缩放 | 本次实现 | 配对对话与直连 Chat 复用 desktop 严格渲染；触控适应、缩放、原始尺寸和可复制源码 |

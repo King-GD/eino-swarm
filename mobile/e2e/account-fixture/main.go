@@ -28,6 +28,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/LubyRuffy/eino-swarm/internal/backup"
 	"github.com/LubyRuffy/eino-swarm/internal/config"
 	"github.com/LubyRuffy/eino-swarm/internal/engine"
 	"github.com/LubyRuffy/eino-swarm/internal/provider"
@@ -55,6 +56,7 @@ type flow struct {
 }
 
 type fixture struct {
+	sideChat                          *sideChatFixture
 	speech                            speechFixture
 	speechStreaming                   bool
 	mu                                sync.Mutex
@@ -127,6 +129,9 @@ func (f *fixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Access-Control-Allow-Methods", "GET,POST,OPTIONS")
 	if r.Method == http.MethodOptions {
 		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if f.sideChat != nil && f.sideChat.serve(w, r) {
 		return
 	}
 	if f.speechRoute(w, r) {
@@ -536,6 +541,7 @@ func loopbackListener(address string) (net.Listener, error) {
 
 func main() {
 	speechStream := flag.Bool("speech-stream", false, "real loopback model pool for native streaming speech acceptance")
+	sideChat := flag.Bool("side-chat", false, "real loopback model pool for paired browser side chat")
 	listen := flag.String("listen", "127.0.0.1:0", "literal loopback listen address")
 	directory := flag.String("data-dir", "", "private disposable fixture directory")
 	ready := flag.String("ready-file", "", "private JSON readiness receipt")
@@ -559,6 +565,14 @@ func main() {
 	}
 	defer anonymous.Close()
 	f := &fixture{origin: "http://" + listener.Addr().String(), anonymous: "http://" + anonymous.Addr().String(), review: "pending", api: true, counts: map[string]int{}, bindings: newFixtureBindings(), speechStreaming: *speechStream}
+	if *sideChat {
+		// The reconnect test must retain history when metadata briefly goes
+		// missing on a replacement socket after a previous library restore.
+		if _, err := backup.AdvanceGeneration(cfg.DataDir()); err != nil {
+			panic(err)
+		}
+		f.sideChat = newSideChatFixture(cfg, f.origin)
+	}
 	hub := relay.New(f.bindings)
 	f.relay = hub
 	f.hub = hub.Handler()
@@ -582,7 +596,7 @@ func main() {
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	pool := provider.NewMock(cfg)
-	if *speechStream {
+	if *speechStream || *sideChat {
 		pool = provider.New(cfg)
 	}
 	eng := engine.New(cfg, db, pool, logger)

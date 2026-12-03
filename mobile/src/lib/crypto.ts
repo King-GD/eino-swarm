@@ -6,6 +6,7 @@ import { concatBytes, getU64BE, putU64BE, randomBytes, utf8 } from "./bytes"
 
 export const KEY_SIZE = 32
 const NONCE_SIZE = 12
+export const SEALED_OVERHEAD = 8 + 16 // Counter and Poly1305 tag.
 
 export type Identity = {
   priv: Uint8Array
@@ -126,7 +127,7 @@ export class Session {
   }
 
   open(msg: Uint8Array): Uint8Array {
-    if (msg.length < 8 + 16) throw new Error("short message")
+    if (msg.length < SEALED_OVERHEAD) throw new Error("short message")
     const n = getU64BE(msg, 0)
     const nonce = new Uint8Array(NONCE_SIZE)
     putU64BE(nonce, 4, n)

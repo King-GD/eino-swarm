@@ -84,7 +84,7 @@ type Watcher = { threadID: string; deliver: (resp: RemoteResponse) => void }
 export class MockHost {
   readonly productMode = new MockProductMode()
   readonly projects = new MockProjects()
-  readonly graphs = new MockGraphs()
+  readonly graphs = new MockGraphs((fn, delay) => this.later(fn, delay))
   private createdAt = Date.now()
   private threads = threadSeed()
   private watchers = new Set<Watcher>()
@@ -490,7 +490,7 @@ export class MockHost {
         ? { id: "w-" + th.id, next_run_at: new Date(Date.now() + 9 * 60_000).toISOString() }
         : undefined,
       running: th.running
-        ? { thread_id: th.id, title: th.title, action: th.action, awaiting_continue: mockAwaitingContinue(th), turn_id: mockTurnID(th) }
+        ? { thread_id: th.id, title: th.title, action: th.action, awaiting_continue: mockAwaitingContinue(th), turn_id: mockTurnID(th), graph_replay_mode: th.graphReplayMode }
         : undefined,
       provider_id: th.providerID,
       model: th.model,
@@ -507,7 +507,7 @@ export class MockHost {
       events: compact?.events ?? (iterationSnapshotOnly(th) ? [] : hiddenHistory ? th.events.slice(-2) : streamedAgents ? th.events.slice(1).filter((event) => event.seq > 0) : th.events),
       seq: th.events[th.events.length - 1]?.seq ?? 0,
       history_before: compact?.seq,
-      status: { running: th.running, waiting: th.waiting, followups: th.followups, awaiting_continue: mockAwaitingContinue(th), turn_id: mockTurnID(th) },
+      status: { running: th.running, graph_replay_mode: th.graphReplayMode, waiting: th.waiting, followups: th.followups, awaiting_continue: mockAwaitingContinue(th), turn_id: mockTurnID(th) },
     }
   }
 
@@ -596,6 +596,7 @@ export class MockHost {
 
   settle(th: MockThread) {
     th.running = false
+    th.graphReplayMode = undefined
     th.action = ""
     const last = [...th.events].reverse().find((ev) => ev.kind === "agent_message")
     if (last) th.summary = last.text.split("\n")[0]
@@ -647,7 +648,7 @@ export class MockHost {
         op: OpEvent,
         thread_id: th.id,
         event: ev,
-        status: { running: th.running, waiting: th.waiting, followups: th.followups, awaiting_continue: mockAwaitingContinue(th), turn_id: mockTurnID(th) },
+        status: { running: th.running, graph_replay_mode: th.graphReplayMode, waiting: th.waiting, followups: th.followups, awaiting_continue: mockAwaitingContinue(th), turn_id: mockTurnID(th) },
       })
     }
   }
@@ -759,7 +760,7 @@ export class MockLink {
     const thread = () => this.host.find(req.thread_id ?? "")
     const panel = mockTaskPanelRPC(this, req, Boolean(thread()))
     if (panel) return this.ok({ id, ...panel })
-    const graph = this.host.graphs.handle(req, this.host.projects, thread)
+    const graph = this.host.graphs.handle(req, this.host.projects, thread, this.host)
     if (graph) return this.ok({ id, ...graph })
     if (req.op.startsWith("project_")) return this.host.projects.handle(req)
     switch (req.op) {

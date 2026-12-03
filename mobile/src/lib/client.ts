@@ -21,6 +21,7 @@ import {
   encodeRequest,
   nextRPCId,
   OpHello,
+  OpSideChatDelta,
   PROTOCOL_V,
   type RemoteRequest,
   type RemoteResponse,
@@ -129,12 +130,14 @@ export type PendingWait = {
   resolve: (r: RemoteResponse) => void
   reject: (e: Error) => void
   timer: number
+  onSideChatDelta?: (resp: RemoteResponse) => void
 }
 
 export type RPCOptions = {
   dropOnTimeout?: boolean
   timeoutMs?: number
   signal?: AbortSignal
+  onSideChatDelta?: PendingWait["onSideChatDelta"]
   /** Treat timeout as inactivity and keep listening for the original reply. */
   onSlow?: () => void
 }
@@ -393,7 +396,7 @@ export class DeviceLink {
         // not tear the PC down when the walk is slow.
         if (opts?.dropOnTimeout !== false) this.drop(err)
       }, opts?.timeoutMs ?? this.rpcTimeoutMs)
-      this.pending.set(req.id, { resolve, reject, timer })
+      this.pending.set(req.id, { resolve, reject, timer, onSideChatDelta: opts?.onSideChatDelta })
     })
     signal?.addEventListener("abort", abort, { once: true })
     try {
@@ -496,13 +499,17 @@ export class DeviceLink {
   }
 }
 
-/** Watch pushes have an empty id. A matching id is an RPC reply. */
+/** Side-chat deltas belong to the pending call. Only its terminal reply settles it. */
 export function deliverResponse(
   pending: Map<string, PendingWait>,
   resp: RemoteResponse,
   onPush?: (r: RemoteResponse) => void,
 ) {
   const wait = resp.id ? pending.get(resp.id) : undefined
+  if (resp.op === OpSideChatDelta) {
+    wait?.onSideChatDelta?.(resp)
+    return
+  }
   if (wait) {
     pending.delete(resp.id)
     window.clearTimeout(wait.timer)

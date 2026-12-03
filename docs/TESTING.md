@@ -266,6 +266,32 @@ go test -race -count=1 ./internal/server -run '^TestSideChat'
 make model-check
 ```
 
+The paired-phone regression uses the real relay, Noise and model HTTP
+boundary in `internal/remote/side_chat_test.go`. It checks delta correlation,
+read-only tool scope, pending human input, authorization, request budgets,
+owned cancellation, and clearing the old pump on reconnect. The phone unit
+tests exercise pending-RPC delivery, UTF-8 and frame limits, late frames,
+metadata readiness, and temporary history. `mobile/e2e/side-chat.spec.ts`
+uses a disposable loopback host and a gated SSE model fixture. Chromium and
+WebKit drive transcript selection, side cancellation and real socket
+replacement, verify the next model request's quote and history, and check
+that the main draft and transcript are preserved. The browser outcomes cover
+the phone web bundle. Native packaged UI and physical-device acceptance use
+their separate runs.
+
+```bash
+go test -race -count=1 ./internal/remote -run '^TestPhone(SideChat|AndPCShare)'
+(cd mobile && npm test -- side-chat client.test.ts)
+(cd mobile && ZWAI_MOBILE_E2E_PORT="$OWNED_MOBILE_PORT" npm run e2e -- side-chat.spec.ts selection-actions.spec.ts --output "$UNIQUE_MOBILE_E2E_OUTPUT")
+python3 tools/model_check.py --out "$PRIVATE_TLC_OUTPUT" $(python3 tools/model_check.py --list | awk '$1 ~ /^(mobile-side-chat|side-chat)-/ {print $1}')
+```
+
+`models/sidechat/MobileSideChat.tla` checks phone request and link ownership,
+completed-history admission, reconnect without replay, data-generation
+boundaries, and authorization. Seeded guard removals and reachability cases
+exercise stale frames, cancellation, silent loss and retry. The existing
+desktop model checks task lifecycle isolation.
+
 ## External MCP tools (`F-176`, `C-041`)
 
 `internal/config/mcp_test.go` checks valid transports, private map validation,
@@ -668,24 +694,30 @@ availability and focus. The model checks the protocol, not Go's atomicity.
     npx playwright test e2e/graph-panel.spec.ts --output=/absolute/private/new-graph-results
   ```
 
-- Phone: `cd mobile && npx vitest run src/components/work-records.test.tsx`
+- Phone: `cd mobile && npm test -- src/components/work-records.test.tsx src/lib/use-phone-graph-replay.test.ts`
   checks hiding after the PC setting turns off, polling with the held revision,
   keeping the picture when a poll fails, accepting a new owner at the same
-  revision, and the too-large refusal.
-  `cd mobile && ZWAI_MOBILE_E2E_PORT=4180 npx playwright test e2e/work-records.spec.ts`
-  runs the MockLink cases `?mock=1&tick=0&graph=on|large|off` (graph and to-dos
-  on the real canvas, the over-frame message, the setting turned off). The
-  preview server owns its built `dist`; never rebuild it during a case.
+  revision, refusing a too-large snapshot and serializing both action requests.
+  A terminal event received ahead of its admission reply keeps the display idle.
+  Run `cd mobile && ZWAI_MOBILE_E2E_PORT=4180 npx playwright test e2e/work-records.spec.ts --output=/absolute/private/phone-graph-results`
+  for the real canvas, scope dropdown, replay confirmation, semantic enrichment,
+  split transfers and graph setting using MockLink. The preview server owns
+  its built `dist`; never rebuild it during a case.
+- Packaged iOS layout: run `BindFlowTests/testWorkRecordsScopeAndActions` in a
+  private simulator using `mobile/scripts/ios-layout-fixture.py`.
+  Set `IOS_LAYOUT_SCENARIO=ios-work-records.swift`, `IOS_LAYOUT_PHONE_MODE=local`,
+  `IOS_LAYOUT_QUERY='/?mock=1&tick=0&graph=on'` and
+  `IOS_LAYOUT_PRESERVE_PUBLIC=1` with `IOS_LAYOUT_PUBLIC` pointing to the frozen
+  phone bundle. The test checks the WKWebView dropdown, replay confirmation and
+  visible graph results from both action buttons.
 - Backup and legacy data: old `nuwa_nodes`, work-record and knowledge rows are
   neither imported nor shown. The backup tests keep omitting them as before, and
   `TestRestartEndsAnOrphanedNuwaTurnWithAClearCause` ends a turn that the upgrade
   finds still running in the removed Nuwa mode with an explicit cause instead of
   continuing it as an ordinary turn.
 
-No native macOS or phone-device case covers the graph panel yet:
-`tools/native_work_records.py` was removed with the work-record panel, and a new
-case has not been written or accepted in `ci-macOS`. Browser and unit passes are
-not native acceptance.
+Native macOS and physical phone validation remain separate. The original
+`tools/native_work_records.py` was removed with the earlier work-record panel.
 
 ## Project ownership and worker recovery (`C-037`)
 

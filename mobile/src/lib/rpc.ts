@@ -51,11 +51,16 @@ export const OpTaskPanels = "task_panels"
 export const OpGraph = "graph"
 export const OpGraphCancel = "graph_cancel"
 export const OpGraphMerge = "graph_merge"
+export const OpGraphExtract = "graph_extract"
+export const OpGraphEnrich = "graph_enrich"
 export const OpTaskPanelRead = "task_panel_read"
 export const OpTaskPanelCancel = "task_panel_cancel"
 export const OpTaskPanelClose = "task_panel_close"
 export const OpTranslateSelection = "translate_selection"
 export const OpCancelTranslation = "cancel_translation"
+export const OpSideChat = "side_chat"
+export const OpSideChatDelta = "side_chat_delta"
+export const OpSideChatCancel = "side_chat_cancel"
 export const OpSpeechConfig = "speech_config"
 export const OpAudioTranscribe = "audio_transcribe"
 export const OpAudioSpeech = "audio_speech"
@@ -77,11 +82,13 @@ export type RemoteRequest = {
   mode?: import("../../../frontend/src/lib/delivery-mode").DeliveryMode
   expected_turn_id?: string
   call_id?: string
+  side_chat?: { question: string; quote?: string; history?: SideChatExchange[] }
   answers?: unknown
   continue?: boolean
   completed_seq?: number
   since?: number
   graph_owner?: string
+  graph_clear?: boolean
   graph_chunks?: boolean
   graph_transfer_id?: string
   include_detail?: boolean
@@ -124,6 +131,8 @@ export type RemoteRequest = {
   host_update_verify?: boolean
   host_update_challenge?: string
 }
+
+export type SideChatExchange = { question: string; answer: string }
 
 export type TimeoutSettings = {
   agent_timeout_seconds: number
@@ -210,6 +219,7 @@ export type RunningView = {
   thread_id: string
   title: string
   turn_id?: string
+  graph_replay_mode?: "local" | "semantic"
   action?: string
   ask_user?: boolean
   awaiting_continue?: boolean
@@ -231,6 +241,7 @@ export type TurnView = {
 export type WatchStatus = {
   running?: boolean
   turn_id?: string
+  graph_replay_mode?: "local" | "semantic"
   awaiting_answer?: boolean
   awaiting_continue?: boolean
   waiting?: boolean
@@ -346,6 +357,7 @@ export type RemoteResponse = EngineStartup & {
   detail?: ThreadDetail
   op?: string
   thread_id?: string
+  turn_id?: string
   seq?: number
   event?: RemoteEvent
   events?: RemoteEvent[]
@@ -376,6 +388,8 @@ export type RemoteResponse = EngineStartup & {
   graph?: GraphReply
   panel_transfer?: TaskPanelTransfer
   translation?: string
+  side_chat_delta?: string
+  side_chat_answer?: string
   speech?: import("../../../frontend/src/lib/speech-types").SpeechSnapshot
   audio?: { audio_id: string; text?: string; mime?: string; size?: number; offset?: number; next?: number; data?: string; more?: boolean }
 }

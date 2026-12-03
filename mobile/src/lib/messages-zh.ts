@@ -5,6 +5,8 @@ import { speechZh } from "./messages-speech"
 import type { MessageKey } from "./messages-en"
 
 export const zh: Record<MessageKey, string> = {
+  "workRecords.scope": "图谱范围",
+  "workRecords.updatePC": "更新配对电脑后即可按回合写入图谱或使用语义补全。",
   ...pcWaitZh,
   ...speechZh,
   "account.capabilitiesUnknown": "暂时无法确认网关可用功能，已保留设置，请点击下方重试。",
@@ -16,6 +18,26 @@ export const zh: Record<MessageKey, string> = {
   "selection.failed": "翻译失败，请重试。",
   "selection.tooLong": "选中文字过长，请缩短后重试。",
   "selection.updatePC": "请更新电脑端以使用选区翻译。",
+
+  "sideChat.title": "任务侧聊",
+  "sideChat.question": "侧聊问题",
+  "sideChat.send": "发送侧聊问题",
+  "sideChat.cancel": "取消侧聊回复",
+  "sideChat.close": "关闭侧聊",
+  "sideChat.messages": "侧聊消息",
+  "sideChat.quote": "引用到侧聊",
+  "sideChat.you": "你",
+  "sideChat.removeQuote": "移除侧聊引用",
+  "sideChat.tooLong": "侧聊问题过长，请缩短后发送。",
+  "sideChat.thinking": "等待侧聊回复…",
+  "sideChat.streaming": "正在接收侧聊回复…",
+  "sideChat.interrupted": "连接已中断。电脑重新连接后，可重新发送侧聊问题。",
+  "sideChat.upgrade": "请更新配对的电脑端以使用任务侧聊。",
+  "sideChat.loginRequired": "请先在配对的电脑端登录，再使用任务侧聊。",
+  "sideChat.failed": "未能收到侧聊回复，请重试。",
+  "sideChat.busy": "电脑端仍在处理侧聊问题，请稍后重试。",
+  "sideChat.timeout": "侧聊问题已超时，请重试。",
+  "sideChat.waitingForPC": "正在等待配对的电脑…",
 
   ...accountZh,
   "startup.failed": "有 {failed} 个会话恢复失败，请查看 Trace 或日志。",

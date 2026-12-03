@@ -1584,6 +1584,17 @@ revision was already merged. Graph errors use `graph_conflict`,
 `graph_invalid` or `graph_disabled`; restore and backup admission use the
 usual mutation rules.
 
+`graph_extract {thread_id}` replays completed work into the task graph on the
+PC without a model call. It preserves existing rows by default. A confirmed
+rebuild sends `graph_clear: true` with `graph_owner` from the displayed task
+snapshot. A missing confirmation is `bad_request` and an owner mismatch is
+`graph_conflict`. `graph_enrich {thread_id}` runs semantic enrichment and
+preserves existing rows. Both use the same turn admission as desktop, require a
+task scope, and can return `busy`, `restoring`, `backup_busy`, `login_required`,
+`graph_disabled` or another engine error. An accepted reply supplies `turn_id`.
+Live watch status reports `graph_replay_mode` as `local` or `semantic` while
+that replay is running. Older hosts return `unknown_op` for the two mutations.
+
 `catalog` additionally returns `memory_available`; older PCs omit it, so the
 mobile editor requests an upgrade rather than assuming an editable default.
 
@@ -1680,6 +1691,34 @@ uses normal work/startup/backup admission. Errors include `bad_request`,
 `selection_translation_timeout`, `selection_translation_cancelled`, and
 `selection_translation_unavailable`, without upstream bodies or credentials.
 Older hosts return `unknown_op` and the phone requests a PC update.
+
+#### Paired task side chat
+
+`side_chat` takes `{thread_id,side_chat:{question,quote?,history?}}` on a
+live sealed link. The engine accepts the same inputs, optional `provider_id`
+and `model` pair, and byte limits as [the PC route](#post-apithreadsid-side-chat--200).
+The phone sends the newest complete exchanges that fit inside a 64 KiB sealed
+frame. The PC applies normal work, model policy, startup and backup admission.
+It accepts one active question per link and four across the engine, including
+PC HTTP side questions.
+
+Every `side_chat_delta` frame has the original RPC `id`, `thread_id` and
+`side_chat_delta` text. The terminal `side_chat` reply carries the complete
+`side_chat_answer` on success. Errors include `invalid_side_chat`, `not_found`,
+`login_required`, `custom_models_disabled`, `side_chat_busy`,
+`side_chat_cancelled`, `side_chat_timeout` and `side_chat_unavailable`. An older
+PC returns `unknown_op`. These replies have no task event sequence and carry
+no provider response body.
+
+`side_chat_cancel` takes `{thread_id,call_id}` with its own unique RPC ID.
+It acknowledges cancellation idempotently and only affects the original
+request on the same live link and conversation. A superseded or closed host
+pump cancels and joins its model request. If the relay silently loses the
+phone, the model request may run until the engine's 90-second deadline.
+On reconnect, the phone discards the partial reply and waits for the user to
+send again. Completed exchanges and the unanswered draft remain in phone memory
+across a same-task, same-binding reconnect to the same data generation while
+the panel stays open. Only terminal success adds an exchange.
 
 `tune` `{thread_id, provider_id, model, reasoning, web_execution}` sets that conversation.
 Omitting `reasoning` leaves the level; `""` is the model's default. An
@@ -2614,8 +2653,9 @@ The client owns the temporary exchange and can cancel the request by closing it.
 
 Invalid input returns `400 invalid_side_chat`, an oversized body returns
 `413 invalid_side_chat`, and an unknown thread returns `404`. During startup
-restoration the standard `409 restoring` applies. The server admits at most
-four simultaneous side requests and returns `429 side_chat_busy` for excess.
+restoration the standard `409 restoring` applies. The engine admits at most
+four simultaneous side requests across HTTP and Pairlink. Excess HTTP requests
+return `429 side_chat_busy`.
 An unavailable answer returns `502 side_chat_unavailable`. A timed-out
 request returns `504 side_chat_timeout`; the side call has a 90-second budget
 and can also end sooner at the provider boundary.
