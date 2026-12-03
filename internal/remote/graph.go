@@ -43,6 +43,28 @@ func handleGraphMerge(eng *engine.Engine, req Request, path, sessionID string) R
 	return okBase(req.ID, path, sessionID)
 }
 
+func handleGraphReplay(eng *engine.Engine, req Request, enrich bool, path, sessionID string) Response {
+	if req.ThreadID == "" || req.ProjectID != "" {
+		return fail(req.ID, path, sessionID, "bad_request", "graph replay needs a task scope")
+	}
+	if req.GraphClear && (enrich || req.GraphOwner == "") {
+		return fail(req.ID, path, sessionID, "bad_request", "clearing a graph requires a local replay and a confirmed graph owner")
+	}
+	var turn *store.Turn
+	var err error
+	if enrich {
+		turn, err = eng.EnrichGraph(req.ThreadID)
+	} else {
+		turn, err = eng.ExtractGraph(req.ThreadID, req.GraphClear, req.GraphOwner)
+	}
+	if err != nil {
+		return mapErr(req.ID, path, sessionID, err)
+	}
+	resp := okBase(req.ID, path, sessionID)
+	resp.TurnID = turn.ID
+	return resp
+}
+
 // handleGraph retains the original one-frame response for older phones.
 func handleGraph(eng *engine.Engine, req Request, path, sessionID string) Response {
 	resp := readPhoneGraph(eng, req, path, sessionID)

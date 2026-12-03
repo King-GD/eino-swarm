@@ -35,6 +35,7 @@ type responsesStreamState struct {
 	gatewayTools *gatewayToolStream
 	send         func(*schema.Message) bool
 	complete     func(responsesResponse)
+	terminal     bool
 }
 
 func (m *responsesModel) Stream(ctx context.Context, in []*schema.Message, opts ...model.Option) (*schema.StreamReader[*schema.Message], error) {
@@ -53,11 +54,11 @@ func (m *responsesModel) Stream(ctx context.Context, in []*schema.Message, opts 
 			complete:     func(response responsesResponse) { plan.remember(ctx, response) },
 		}
 		err := readResponsesStream(resp, state)
-		// Once received, an incomplete terminal result keeps its upstream cause
-		// even if the caller cancels while the event is being processed.
-		var incomplete *ResponsesIncompleteError
-		if cancelErr := ctx.Err(); cancelErr != nil && !errors.As(err, &incomplete) {
+		// A terminal frame already decoded by this request wins a late Stop.
+		if cancelErr := ctx.Err(); cancelErr != nil && !state.terminal {
 			err = cancelErr
+		} else if err != nil && !errors.Is(err, errResponsesReaderClosed) {
+			err = state.gatewayTools.markFailure(err, state.terminal)
 		}
 		if err != nil && !errors.Is(err, errResponsesReaderClosed) {
 			sw.Send(nil, err)
@@ -86,14 +87,18 @@ func readResponsesStream(resp *http.Response, state *responsesStreamState) error
 		if strings.HasPrefix(line, "event:") {
 			eventType = strings.TrimSpace(strings.TrimPrefix(line, "event:"))
 		}
-		if (line == "" || readErr != nil) && len(data) > 0 {
-			raw := strings.Join(data, "\n")
-			data = nil
-			if eventType == gatewayToolEventType {
-				state.gatewayTools.accept(raw)
-				eventType = ""
-				continue
-			}
+		if line != "" && readErr == nil {
+			continue
+		}
+		raw, frameType := strings.Join(data, "\n"), eventType
+		data, eventType = nil, ""
+		switch {
+		case strings.TrimSpace(raw) == "":
+			// The Gateway can forward empty-data heartbeats from its source.
+			// Empty frames carry no model event or event name into the next frame.
+		case frameType == gatewayToolEventType:
+			state.gatewayTools.accept(raw)
+		default:
 			if raw == "[DONE]" {
 				return io.ErrUnexpectedEOF
 			}
@@ -102,9 +107,8 @@ func readResponsesStream(resp *http.Response, state *responsesStreamState) error
 				return &openai.RequestError{HTTPStatusCode: resp.StatusCode, HTTPStatus: resp.Status, Err: err}
 			}
 			if event.Type == "" {
-				event.Type = eventType
+				event.Type = frameType
 			}
-			eventType = ""
 			done, err := state.event(event)
 			if err != nil || done {
 				return err
@@ -155,6 +159,10 @@ func (s *responsesStreamState) event(e responsesEvent) (bool, error) {
 	case "response.completed":
 		out, err := e.Response.message()
 		if err != nil {
+			// The nested result can still report an explicit failed or
+			// incomplete terminal even under a contradictory event name.
+			s.terminal = e.Response.Error != nil || e.Response.Status == "failed" ||
+				e.Response.Status == "incomplete" || e.Response.Status == "cancelled"
 			return true, err
 		}
 		for i, item := range e.Response.Output {
@@ -174,17 +182,20 @@ func (s *responsesStreamState) event(e responsesEvent) (bool, error) {
 		if err != nil {
 			return true, err
 		}
+		s.terminal = true
 		if s.complete != nil {
 			s.complete(e.Response)
 		}
 		return true, s.emit(out)
 	case "response.failed", "response.incomplete", "response.cancelled":
+		s.terminal = true
 		for _, item := range e.Response.Output {
 			s.observer.item(item)
 		}
 		e.Response.Status = strings.TrimPrefix(e.Type, "response.")
 		return true, e.Response.failure()
 	case "error":
+		s.terminal = true
 		if e.Error != nil {
 			return true, e.Error
 		}

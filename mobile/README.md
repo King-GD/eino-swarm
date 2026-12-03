@@ -98,13 +98,21 @@ message. No project settings are stored in the phone's direct-model Chat scope.
 Recent desktop/mobile differences are tracked in [the parity audit](../docs/MOBILE_DESKTOP_PARITY.md).
 
 In a paired conversation, **Work records** opens the current task's graph and
-ordered to-dos. Tap a to-do to mark what it touched, or a subject to filter
-the list. A task in a project can open **Project graph** or use **Merge into
-project** to copy its committed findings into that project. After merging, the
-phone stays on **Current task** until you select **Project graph**. A
-turn that used tools and has not recorded them gets one chance to write the
-graph before its answer is kept; the phone shows that wait as a short notice. The
-phone has no event stream: it polls the PC with the revision and graph owner
+ordered to-dos. The legend in the upper-right lists the node colors and kinds
+in the current graph. Tap a to-do to mark what it touched, or a subject to filter
+the list. Use the **Graph scope** dropdown in a project task to switch between
+**Current task** and **Project graph**. **Merge into project** copies committed
+findings from the current task into the project and keeps the task graph open.
+**Replay into the graph** adds supported results from completed rounds on the
+paired computer without using a model. If the graph already has records, choose
+whether to keep them or clear the graph before replay. **Enrich from text**
+uses the task's selected model to read completed answers. Both actions are
+available in the task view while the conversation is idle. Update the paired
+PC if it supports graph reads but cannot start either action.
+
+A turn that used tools and has not recorded them gets one chance to write the
+graph before its answer is kept; the phone shows that wait as a short notice.
+The phone polls the PC for graph snapshots with the revision and graph owner
 it holds, every 3 seconds for the running task view and every 10 seconds otherwise.
 The PC answers unchanged only when both still match, and a failed poll keeps
 the last complete picture on screen. If a graph exceeds one frame, the phone
@@ -277,9 +285,15 @@ Responses terminal output must contain every streamed function call with its
 complete, consistent identity and arguments. Terminal frames seal execution.
 Repeated response/call receipts fail before another cloud request; reusing a
 call ID without a response identity is rejected as ambiguous within that turn.
-An incomplete or failed Responses terminal leaves the partial reply and an
-error together in history. The app displays the service's public diagnostic
-when available, and a localized message when the service omits one.
+For direct Gateway chat, a complete Responses terminal finishes the reply
+even if the socket stays open. Its snapshot can fill an answer that arrived
+after the streamed reasoning. An incomplete or failed terminal, or a stream
+that ends before its terminal, leaves the partial reply and an error together
+in history. The app displays the service's public diagnostic when available,
+and a localized message when the service omits one. A decoded terminal keeps
+its final answer through a late Stop. Starting another tool round still
+requires an active turn. Connection loss before the Gateway returns headers
+leaves the turn available for explicit Retry.
 
 PC execution requires a connected desktop client. Requests carry only the
 execution preference, never the Mobile credential. The PC persists the
@@ -413,6 +427,15 @@ row. `wait_agents` is a status count, not the `elapsed_ms` roster.
 In a paired conversation, each attachment image has a **View image / 查看图片**
 button, including in older messages. Tap it to load the selected image. If a
 read fails, tap **Retry / 重试**.
+
+Open **Task side chat / 任务侧聊** from a paired conversation's header, or
+select transcript text and tap **Quote in side chat / 引用到侧聊**. Ask follow-up
+questions in the panel using the task's model and its available records. The
+side reply streams independently of the task. **Cancel side reply / 取消侧聊回复**
+stops that reply and keeps the side question editable. If the connection drops,
+the draft and completed exchanges remain available when the same task reconnects
+on the same PC. Send the interrupted question again when ready. Closing the
+panel, leaving the task or reloading clears the temporary exchanges.
 
 A conversation with sub-agents offers **Agents / 子 Agent** above the message
 box. Its number counts running workers. That entry and count are visible as

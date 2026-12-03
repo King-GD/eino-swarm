@@ -20,6 +20,9 @@ import (
 // protocol change.
 const ToolAskUser = "ask_user"
 
+// KindAskReady confirms that the manager's validated question has a waiter.
+const KindAskReady = "ask_ready"
+
 // ErrAskMismatch means the conversation is running but not waiting for that
 // question. Distinct from ErrIdle so the UI can keep the card up.
 var ErrAskMismatch = errors.New("engine: that question is not waiting")
@@ -120,7 +123,7 @@ func NormalizeAskQuestions(in []AskQuestion) ([]AskQuestion, error) {
 }
 
 func normalizeAskOptions(in []AskOption) ([]AskOption, error) {
-	if len(in) < askMinOptions || len(in) > askMaxOptions {
+	if len(in) < askMinOptions || len(in) > askMaxOptions+1 {
 		return nil, fmt.Errorf("ask_user: each question needs %d to %d options", askMinOptions, askMaxOptions)
 	}
 	seen := map[string]bool{}
@@ -133,13 +136,13 @@ func normalizeAskOptions(in []AskOption) ([]AskOption, error) {
 		if id == "" {
 			return nil, fmt.Errorf("ask_user: each option needs an id")
 		}
-		if id == askOtherID {
-			return nil, fmt.Errorf("ask_user: do not include a free-form option; the host adds it")
-		}
 		if seen[id] {
 			return nil, fmt.Errorf("ask_user: duplicate option id %q", id)
 		}
 		seen[id] = true
+		if id == askOtherID {
+			continue
+		}
 		label := strings.TrimSpace(o.Label)
 		if label == "" {
 			return nil, fmt.Errorf("ask_user: each option needs a label")
@@ -149,6 +152,9 @@ func normalizeAskOptions(in []AskOption) ([]AskOption, error) {
 			Label:       label,
 			Description: strings.TrimSpace(o.Description),
 		})
+	}
+	if len(out) < askMinOptions || len(out) > askMaxOptions {
+		return nil, fmt.Errorf("ask_user: each question needs %d to %d options", askMinOptions, askMaxOptions)
 	}
 	out = append(out, AskOption{ID: askOtherID, Label: askOtherLabel})
 	return out, nil
@@ -264,12 +270,12 @@ func (rt *runtime) currentTurnID() string {
 // waitAsk identifies a new live tool call. A reply that arrives before its
 // waiter is armed remains in the call-attributed stash.
 func (rt *runtime) waitAsk(ctx context.Context, questions []AskQuestion) (AskAnswers, error) {
-	return rt.waitAskCall(ctx, questions, compose.GetToolCallID(ctx))
+	return rt.waitAskCall(ctx, questions, compose.GetToolCallID(ctx), KindAskReady)
 }
 
 // Recovery already validated this identity against its shared snapshot.
 // Carry it into the same waiter instead of rereading checkpoint bodies.
-func (rt *runtime) waitAskCall(ctx context.Context, questions []AskQuestion, callID string) (AskAnswers, error) {
+func (rt *runtime) waitAskCall(ctx context.Context, questions []AskQuestion, callID, publication string) (AskAnswers, error) {
 	ch := make(chan askReply, 1)
 	if callID == "" {
 		callID = rt.peekAskCallID()
@@ -300,6 +306,14 @@ func (rt *runtime) waitAskCall(ctx context.Context, questions []AskQuestion, cal
 		return reply.answers, reply.err
 	}
 	pending := &pendingAsk{callID: callID, questions: questions, ch: ch}
+	if publication != "" && callID != "" {
+		// Readers of status and answers take this same lock. Once the event
+		// is visible, they can only observe the armed waiter or its outcome.
+		if err := rt.engine.recordAskWait(ctx, rt.threadID, rt.turnID, callID, publication, questions); err != nil {
+			rt.mu.Unlock()
+			return nil, err
+		}
+	}
 	rt.ask = pending
 	if rt.acceptedAsk != nil && rt.acceptedAsk.CallID != callID {
 		rt.acceptedAsk = nil
@@ -594,12 +608,14 @@ func (rt *runtime) resolveOrphanedAsk(ctx context.Context, turn *store.Turn, mes
 	if checkpoint != nil && checkpoint.Answer != nil && checkpoint.Answer.CallID == open.ToolCallID {
 		answers = checkpoint.Answer.Answers
 	} else {
+		publication := KindAskReady
 		if recovered := checkpointAskCall(events); recovered != nil && recovered.ToolCallID == open.ToolCallID {
 			if err := rt.engine.recordRecoveredAsk(turn, open); err != nil {
 				return messages, err
 			}
+			publication = ""
 		}
-		answers, werr = rt.waitAskCall(waitCtx, questions, open.ToolCallID)
+		answers, werr = rt.waitAskCall(waitCtx, questions, open.ToolCallID, publication)
 	}
 	body := FormatAskResult(answers)
 	if werr != nil {

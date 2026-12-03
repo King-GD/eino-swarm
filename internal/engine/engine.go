@@ -60,6 +60,7 @@ type Engine struct {
 	mcp            *mcpclient.Manager
 
 	projectsRevision atomic.Pointer[string]
+	sideChats        chan struct{}
 
 	mu               sync.Mutex
 	runtimes         map[string]*runtime
@@ -184,6 +185,7 @@ func NewWithAnswerRecoveryClock(cfg *config.Config, st *store.Store, pool *provi
 		sessions:            newSessionMemoryPool(),
 		predictions:         newPredictionPool(),
 		answerRecoveryClock: timing.OrReal(clock),
+		sideChats:           make(chan struct{}, sideChatConcurrency),
 	}
 	if cfg != nil {
 		e.mcp.SetCatalogDir(cfg.DataDir())
@@ -501,9 +503,10 @@ func (e *Engine) threadDirectory(threadID string, working bool) string {
 // Status is what the UI needs to render a conversation's header: whether it is
 // working, on which turn, and for how long.
 type Status struct {
-	ThreadID string `json:"thread_id"`
-	Running  bool   `json:"running"`
-	TurnID   string `json:"turn_id,omitempty"`
+	ThreadID        string `json:"thread_id"`
+	Running         bool   `json:"running"`
+	TurnID          string `json:"turn_id,omitempty"`
+	GraphReplayMode string `json:"-"`
 	// A pointer because omitempty does nothing for a time.Time: a conversation
 	// that has never run would otherwise report the year 1, and a client that
 	// believes it computes an elapsed time two thousand years long.

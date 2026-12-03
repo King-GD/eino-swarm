@@ -1,7 +1,11 @@
 package engine
 
 import (
+	"encoding/json"
 	"net/http"
+	"strconv"
+	"strings"
+	"testing"
 )
 
 // scriptedToolReply makes the offline model answer with one tool call.
@@ -19,4 +23,25 @@ func scriptedToolReceipt(request scheduleCompletionRequest, id string) string {
 		}
 	}
 	return ""
+}
+
+// modelJSONReceiptBody removes only the graph metadata added to a cloned model
+// input. Compare the remaining bytes against the original durable receipt.
+func modelJSONReceiptBody(t *testing.T, content string) string {
+	t.Helper()
+	fields, annotated := strings.CutPrefix(content, `{"`+graphSourceRefField+`":`)
+	if !annotated {
+		return content
+	}
+	refText, remaining, hasPayload := strings.Cut(fields, ",")
+	if !hasPayload {
+		refText = strings.TrimSuffix(refText, "}")
+		remaining = "}"
+	}
+	ref, err := strconv.ParseInt(refText, 10, 64)
+	if !json.Valid([]byte(content)) || err != nil || ref <= 0 {
+		t.Errorf("invalid graph source reference in model receipt: %q", content)
+		return content
+	}
+	return "{" + remaining
 }

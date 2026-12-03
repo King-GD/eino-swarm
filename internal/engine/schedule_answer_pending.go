@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
+	"strings"
 	"time"
 
 	swarm "github.com/LubyRuffy/eino-swarm"
@@ -180,6 +182,25 @@ func (rt *runtime) rejectPendingScheduleAnswer(turn *store.Turn, row *store.Pend
 		return &scheduleAnswerError{Code: "answer_storage_failed", Cause: err}
 	}
 	return nil
+}
+
+func (rt *runtime) verifyPendingScheduleFinal(ctx context.Context, turn *store.Turn, row *store.PendingScheduleAnswer, candidate *pendingScheduleAnswer) ([]store.Schedule, *scheduleAnswerError) {
+	if failure := rt.admitPendingScheduleReports(ctx, turn); failure != nil && !canVerifyFinalAfterReportRefusal(candidate, failure) {
+		return nil, failure
+	}
+	return rt.verifyPendingScheduleAnswer(ctx, turn, row, candidate)
+}
+
+// A refused report has its own durable decision. It cannot require rewriting a
+// different, complete answer that can still be verified against its own text.
+func canVerifyFinalAfterReportRefusal(candidate *pendingScheduleAnswer, failure *scheduleAnswerError) bool {
+	if failure.Code != "no_matching_schedule" && failure.Code != "schedule_state_changed" {
+		return false
+	}
+	final := strings.TrimSpace(candidate.Final)
+	return !candidate.MaxIterations && final != "" && slices.ContainsFunc(candidate.Text, func(text string) bool {
+		return strings.TrimSpace(text) == final
+	})
 }
 
 func (rt *runtime) admitPendingScheduleReports(ctx context.Context, turn *store.Turn) *scheduleAnswerError {

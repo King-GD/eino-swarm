@@ -1,6 +1,6 @@
 import type { MockGoalFields } from "./mock-goal"
 import type { Step } from "./mock-turn"
-import type { FollowupView, RemoteEvent, ThreadView } from "./rpc"
+import type { FollowupView, RemoteEvent, ThreadView, WatchStatus } from "./rpc"
 
 export type MockThread = MockGoalFields & {
   id: string
@@ -9,6 +9,7 @@ export type MockThread = MockGoalFields & {
   scheduleSource?: ThreadView["schedule_source"]
   summary: string
   running: boolean
+  graphReplayMode?: WatchStatus["graph_replay_mode"]
   waiting: boolean
   action: string
   askUser: boolean

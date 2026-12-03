@@ -58,9 +58,10 @@ func (rt *runtime) uncollectedWorkers(reg *swarm.Registry) []swarm.PendingAgent 
 type managerCompletionReceipts struct {
 	workerCollection bool
 	visibleFinal     bool
+	scheduledEmpty   bool
 }
 
-// Both receipts belong to the durable turn and use the same restore snapshot
+// Receipts belong to the durable turn and use the same restore snapshot
 // or fresh event read. A human extension renews only worker collection.
 func (e *Engine) managerCompletionReceipts(turn *store.Turn, snapshots ...*restoreSnapshot) (managerCompletionReceipts, error) {
 	events, err := e.restoreTurnEvents(turn.ID, snapshots...)
@@ -89,6 +90,8 @@ func recordedManagerCompletions(events []store.Event) managerCompletionReceipts 
 				receipts.workerCollection = true
 			case visibleFinalRetryReason:
 				receipts.visibleFinal = true
+			case scheduledNoActivityReason:
+				receipts.scheduledEmpty = true
 			}
 		}
 	}

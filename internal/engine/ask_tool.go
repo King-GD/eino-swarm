@@ -28,12 +28,12 @@ type askUserTool struct {
 func (t *askUserTool) Info(context.Context) (*schema.ToolInfo, error) {
 	return &schema.ToolInfo{
 		Name: ToolAskUser,
-		Desc: "Ask the human one to three mutually exclusive multiple-choice questions when a material preference or tradeoff would waste work if guessed. Explore first. Do not include a free-form option; the host adds it. Do not use this to confirm an obvious next step, to wait in chat, or to pause a standing objective. Workers cannot ask.",
+		Desc: "Ask the human one to three mutually exclusive multiple-choice questions when a material preference or tradeoff would waste work if guessed. Explore first. Omit option ID other; the host adds the free-form option. Do not use this to confirm an obvious next step, to wait in chat, or to pause a standing objective. Workers cannot ask.",
 		ParamsOneOf: schema.NewParamsOneOfByParams(map[string]*schema.ParameterInfo{
 			"questions": {
 				Type:     schema.Array,
 				Required: true,
-				Desc:     "1-3 questions. Each is {id, prompt, header?, options:[{id,label,description?}]} with 2-4 mutually exclusive options. Do not add a free-form option.",
+				Desc:     "1-3 questions. Each is {id, prompt, header?, options:[{id,label,description?}]} with 2-4 mutually exclusive options. The host reserves the option id other.",
 				ElemInfo: &schema.ParameterInfo{
 					Type: schema.Object,
 					SubParams: map[string]*schema.ParameterInfo{

@@ -327,7 +327,7 @@ func (p *LinkPump) replyAudioLocked(req Request, resp Response) {
 		p.reply(p.audioFailure(req, "audio_result_limit"))
 		return
 	}
-	p.sendRaw(raw)
+	_ = p.sendRaw(raw)
 }
 
 func (p *LinkPump) cancelAudio(req Request, id string) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { pieceFromData, replyFromJSON } from "./openai-wire"
+import { decodeCompletionData, replyFromJSON } from "./openai-wire"
 
 const thought = "检查当前证据 before answering."
 const cases = [
@@ -23,7 +23,7 @@ const cases = [
 describe("chat reasoning field compatibility", () => {
   it.each(cases)("reads a streamed $name without duplicating the thought", ({ fields, want }) => {
     const raw = JSON.stringify({ choices: [{ delta: { content: "Verified answer.", ...fields } }] })
-    expect(pieceFromData(raw)).toEqual({ text: "Verified answer.", reasoning: want })
+    expect(decodeCompletionData(raw).piece).toEqual({ text: "Verified answer.", reasoning: want })
   })
 
   it.each(cases)("reads a JSON $name without duplicating the thought", ({ fields, want }) => {

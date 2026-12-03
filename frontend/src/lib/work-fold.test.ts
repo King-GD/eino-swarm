@@ -188,7 +188,7 @@ describe("foldTurnItems", () => {
   })
 
   it("splits the fold around a question the human has to answer", () => {
-    const ask = block({ id: "q", kind: "question", text: "pick", seq: 3 })
+    const ask = block({ id: "q", kind: "question", text: "pick", seq: 3, question: { callId: "q", questions: [], pending: true } })
     const items = foldTurnItems([user, thought, ask, tool, answer], "user")
     expect(items.map((i) => i.type)).toEqual([
       "block",
@@ -369,7 +369,7 @@ describe("workTickerFrames", () => {
         thought,
         tool,
         answer,
-        block({ id: "q", kind: "question", text: "which one", seq: 5 }),
+        block({ id: "q", kind: "question", text: "which one", seq: 5, question: { callId: "q", questions: [], pending: true } }),
       ],
       "user",
     )

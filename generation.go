@@ -81,9 +81,16 @@ type generationAttempt struct {
 }
 
 func (m *generationModel) start(ctx context.Context) *streamAcc {
-	attempt := &streamAcc{reg: m.acc.reg, agentID: m.acc.agentID, role: m.acc.role, handle: m.acc.handle, messageID: rand.Text(), ctx: ctx, active: true}
+	attempt := m.acc.receiptAccumulator(ctx, rand.Text())
 	attempt.emit(Notification{Kind: NotifyGenerationStarted})
 	return attempt
+}
+
+func (s *streamAcc) receiptAccumulator(ctx context.Context, messageID string) *streamAcc {
+	return &streamAcc{
+		reg: s.reg, agentID: s.agentID, role: s.role, handle: s.handle,
+		workerGeneration: s.workerGeneration, messageID: messageID, ctx: ctx, active: true,
+	}
 }
 
 func (m *generationModel) Generate(ctx context.Context, in []*schema.Message, opts ...model.Option) (*schema.Message, error) {
@@ -145,8 +152,7 @@ func (s *streamAcc) interruptPending(err error) {
 	s.pending = nil
 	s.mu.Unlock()
 	for _, attempt := range pending {
-		acc := &streamAcc{reg: s.reg, agentID: s.agentID, role: s.role, handle: s.handle, messageID: attempt.id, ctx: attempt.ctx, active: true}
-		acc.interruptGeneration(err)
+		s.receiptAccumulator(attempt.ctx, attempt.id).interruptGeneration(err)
 	}
 }
 

@@ -495,7 +495,7 @@ func TestManagerManagedExecReapsBeforeStopSteerOrHandoff(t *testing.T) {
 				case "handoff":
 					var unknown bool
 					for _, message := range request.Messages {
-						unknown = unknown || message.Role == schema.Tool && message.ToolCallID == managedExecHTTPCall && message.Content == swarm.HandoffUnknownToolResult
+						unknown = unknown || message.Role == schema.Tool && message.ToolCallID == managedExecHTTPCall && modelJSONReceiptBody(t, message.Content) == swarm.HandoffUnknownToolResult
 						unknown = unknown || message.Role == schema.User && strings.Contains(message.Content, "This tool has an unknown outcome after restart")
 					}
 					if !unknown {
@@ -589,7 +589,7 @@ func TestManagerBackgroundExecSurvivesSteerAndReapsOnStopOrHandoff(t *testing.T)
 					for _, m := range request.Messages {
 						unknown = unknown || m.Role == schema.User && strings.Contains(m.Content, "This tool has an unknown outcome after restart")
 						if m.Role == schema.Tool && m.ToolCallID == managedExecHTTPCall {
-							unknown = unknown || m.Content == swarm.HandoffUnknownToolResult
+							unknown = unknown || modelJSONReceiptBody(t, m.Content) == swarm.HandoffUnknownToolResult
 							if strings.Contains(m.Content, `"status":"running"`) {
 								t.Error("handoff sent the old running process as if it were still owned")
 							}

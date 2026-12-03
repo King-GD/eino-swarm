@@ -54,6 +54,23 @@ func (e *Engine) startGraphReplay(threadID, mode string, clear bool, expectedOwn
 	})
 }
 
+// ActiveGraphReplayMode identifies the current replay for a start or resume
+// event. It skips the database and ignores events from a replaced turn.
+func (e *Engine) ActiveGraphReplayMode(threadID, turnID string) string {
+	e.mu.Lock()
+	rt := e.runtimes[threadID]
+	e.mu.Unlock()
+	if rt == nil {
+		return ""
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	if !rt.running || rt.turnID != turnID {
+		return ""
+	}
+	return rt.graphReplayMode
+}
+
 func (e *Engine) resumeGraphReplay(restoreCtx context.Context, turn *store.Turn, snapshot *restoreSnapshot) error {
 	rt := e.runtimeFor(turn.ThreadID)
 	ctx, cancel := context.WithCancel(context.Background())

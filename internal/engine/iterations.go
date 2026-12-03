@@ -43,7 +43,7 @@ func isLimitStop(err error) bool {
 // isMaxIterations reports whether err is eino's ReAct cap, including the
 // NodeRunError wrapper the graph puts around the preprocessor failure.
 func isMaxIterations(err error) bool {
-	if err == nil {
+	if err == nil || isHostedStreamFailure(err) {
 		return false
 	}
 	if errors.Is(err, adk.ErrExceedMaxIterations) {
@@ -221,7 +221,6 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 	modelRetries := 0
 	overflowRetries := 0
 	forceCompact := false
-	scheduleContinued := false
 	answerContinued, answerStateErr := e.scheduleAnswerContinued(turn, snapshots...)
 	if answerStateErr != nil {
 		return swarm.RunResult{}, answerStateErr
@@ -231,6 +230,7 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 		return swarm.RunResult{}, completionStateErr
 	}
 	collectionContinued := completionReceipts.workerCollection
+	scheduleContinued := completionReceipts.scheduledEmpty
 	var res swarm.RunResult
 	var runErr error
 	var recoveryModel model.BaseChatModel
@@ -397,10 +397,7 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 					policyCtx, endPolicy := rt.scheduleAnswerContext(ctx, reg)
 					failure = e.verifyPendingHistoryAnswer(policyCtx, turn, candidate)
 					if failure == nil {
-						failure = rt.admitPendingScheduleReports(policyCtx, turn)
-					}
-					if failure == nil {
-						evidence, failure = rt.verifyPendingScheduleAnswer(policyCtx, turn, row, candidate)
+						evidence, failure = rt.verifyPendingScheduleFinal(policyCtx, turn, row, candidate)
 					}
 					endPolicy()
 				}
@@ -476,10 +473,10 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 				if scheduleContinued {
 					return res, errors.New("scheduled check ended without returning text, executing a tool or reporting its result")
 				}
+				if err := rt.recordScheduledEmptyCorrection(ctx, turn); err != nil {
+					return res, err
+				}
 				scheduleContinued = true
-				e.record(store.Event{ThreadID: turn.ThreadID, TurnID: turn.ID,
-					Kind: KindModelRetry, AgentID: swarm.DefaultManagerID,
-					Text: `{"attempt":1,"cap":1,"reason":"scheduled_no_activity"}`})
 				messages = append(nextManagerMessages(res, messages, reg.TakePendingSteerMessages()),
 					runtimeUserMessage(scheduleCompletionCue))
 				continue

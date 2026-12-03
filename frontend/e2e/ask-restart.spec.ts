@@ -49,8 +49,8 @@ test("the named recovery event restores the original ask before any history refr
   await page.getByTestId("dest-chats").click()
   await page.getByRole("button", { name: title, exact: true }).click()
   const card = page.getByTestId("ask-card")
-  await expect(card).toBeVisible()
-  await expect(card.getByTestId("ask-submit")).toHaveCount(0)
+  await expect(page.getByText("Inspect the workspace", { exact: true })).toBeVisible()
+  await expect(card).toHaveCount(0)
   const readsBeforeLive = logReads
   events.push(recovered)
   release()

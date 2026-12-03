@@ -82,11 +82,11 @@ func TestInterruptFinalizesAPublishedAskBeforeDispatch(t *testing.T) {
 					t.Fatal(err)
 				}
 				old := withHistoryReadOwner(ctx, thread.ID, "earlier-turn")
-				if _, err := rt.waitAskCall(old, questions, callID); !errors.Is(err, context.Canceled) {
+				if _, err := rt.waitAskCall(old, questions, callID, ""); !errors.Is(err, context.Canceled) {
 					t.Fatalf("another turn acquired this answer: %v", err)
 				}
 				owner := withHistoryReadOwner(ctx, thread.ID, turn.ID)
-				if got, err := rt.waitAskCall(owner, questions, callID); err != nil || FormatAskResult(got) != want {
+				if got, err := rt.waitAskCall(owner, questions, callID, ""); err != nil || FormatAskResult(got) != want {
 					t.Fatalf("original waiter lost its accepted answer: %v, %v", got, err)
 				}
 			}

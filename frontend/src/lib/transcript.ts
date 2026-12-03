@@ -3,7 +3,6 @@ import type { ImageRef, ReviewOutcome, SwarmEvent } from "./types"
 import { imageGeneration, imageGenerationIsNewer, type ImageGeneration } from "./image-generation"
 import { applyGenerationEvent, applyInterruptedOutput, recoverLegacyGeneration, type GenerationInterruption } from "./transcript-generation"
 import { applyCloudToolReceipt } from "./gateway-delegations"
-import { isMCPTool } from "./mcp-progress"
 import {
   compactBriefing,
   compactNotice,
@@ -19,7 +18,7 @@ import { backoffBlocks, rewindBackoff, type BackoffContext } from "./transcript-
 import { recordRecovery, type RecoveryEvent } from "./transcript-recovery"
 import { applyComposerPredictionEvent, type ComposerPrediction } from "./composer-prediction"
 import { traceOnlyBlock } from "./transcript-trace"
-import { askCardFromEvent, askRecoveryCard, applyAskRecovery, settleAskCard, type AskCard } from "./transcript-ask"
+import { askWaitCard, applyAskWait, type AskCard } from "./transcript-ask"
 import { isPlanEvent, planNotice } from "./transcript-plan"
 import { applyWorkerCollectionDecline, parseIterationLimit, parsePulse, settleWorkerCollectionPause, updateWorkerCollectionPause, type ManagerPause } from "./transcript-pulse"
 import {
@@ -32,8 +31,8 @@ import {
   steerRevisionsBefore,
 } from "./transcript-steer"
 import { applyScheduleEvent, sealQuietTurns } from "./transcript-schedule"
-import { findMCPToolEvent, findToolBlock, splitToolCall, summarise, supersededToolDelta } from "./transcript-tool-block"
-import { closePendingTools, parseWorkerRetention, settleFailedWorkers, type WorkerRetention } from "./transcript-worker-ownership"
+import { applyToolEvent, splitToolCall, summarise } from "./transcript-tool-block"
+import { keepWorkerLive, closePendingTools, parseWorkerRetention, settleFailedWorkers, type WorkerRetention } from "./transcript-worker-ownership"
 import {
   MANAGER_ID,
   append,
@@ -138,6 +137,7 @@ export interface Block {
   /** ask_user cards. */
   question?: AskCard
   askRecovery?: SwarmEvent
+  unmatchedResult?: SwarmEvent
   /** Spawn blocks only: which sub-agent was started. */
   spawn?: { agentId: string; role: string }
   /** A manager pause, with worker collection distinct from iteration limits. */
@@ -301,9 +301,9 @@ export function reduceEvent(
   // Recovery state is trace evidence, not a chat message or a new agent.
   if (ev.kind === "engine_restart_checkpoint") return next
   if (applyWorkerCollectionDecline(next, ev)) return next
-  if (ev.kind === "ask_recovered") {
-    const card = askRecoveryCard(ev)
-    if (card) applyAskRecovery(touchAgent(next, MANAGER_ID), ev, card)
+  if (ev.kind === "ask_ready" || ev.kind === "ask_recovered") {
+    const card = askWaitCard(ev)
+    if (card) applyAskWait(touchAgent(next, MANAGER_ID), ev, card)
     return next
   }
   if (ev.kind === "restart_preparing" || ev.kind === "restart_ready" || ev.kind === "user_stop_requested") {
@@ -527,108 +527,11 @@ export function reduceEvent(
       break
 
     case "tool_call":
-    case "tool_call_delta": {
-      const { name, args } = splitToolCall(ev.text ?? "")
-      const mcp = findMCPToolEvent(agent, ev, name)
-      const superseded = mcp === undefined ? supersededToolDelta(agent, ev)
-        : ev.kind === "tool_call_delta" && mcp?.tool && (!mcp.tool.pending || mcp.tool.writing === undefined)
-      if (superseded || !keepWorkerLive(agent)) break
-      closeStreaming(agent, "reasoning")
-      // tool_call_delta arrives while the commentary is still streaming.
-      // Closing the answer here seals that paragraph, and the agent_message
-      // flushed when the call is issued can no longer find it, so the same
-      // text is painted again under the tools.
-      if (ev.kind !== "tool_call_delta") closeStreaming(agent, "answer")
-      const writing = ev.kind === "tool_call_delta" ? Number(args) : undefined
-      const ask = ev.kind === "tool_call" ? askCardFromEvent(ev, name, args) : undefined
-      const existing = mcp === undefined && ev.tool_call_id
-        ? findToolBlock(agent, ev.tool_call_id, ask ? ev.turn_id : undefined) : mcp
-      if (existing?.tool && !ask) {
-        existing.tool = {
-          ...existing.tool,
-          name: name || existing.tool.name,
-          args: ev.kind === "tool_call" ? args : existing.tool.args,
-          pending: true,
-          ...(mcp && ev.generation ? { generation: ev.generation } : {}),
-          writing: Number.isFinite(writing) ? writing : undefined,
-        }
-        Object.assign(existing, { text: name || existing.text, seq: ev.seq || existing.seq })
-        agent.activity = name || agent.activity
-        break
-      }
-      if (existing && ask) {
-        existing.kind = "question"
-        existing.tool = undefined
-        existing.question ??= ask
-        existing.text = name
-        break
-      }
-      if (ask) {
-        append(agent, { ...block(ev, "question", name), question: ask })
-      } else if (name) {
-        append(agent, {
-          ...block(ev, "tool", name),
-          tool: {
-            callId: ev.tool_call_id ?? "",
-            name,
-            args: ev.kind === "tool_call" ? args : "",
-            pending: true,
-            ...(isMCPTool(name) && ev.generation ? { generation: ev.generation } : {}),
-            writing: Number.isFinite(writing) ? writing : undefined,
-          },
-        })
-      }
-      if (name) agent.activity = name
+    case "tool_call_delta":
+    case "tool_delta":
+    case "tool_result":
+      applyToolEvent(agent, ev)
       break
-    }
-
-    case "tool_delta": {
-      // Live tool output is the accumulated snapshot, same as a text delta.
-      // The call is still running: a later tool_result is what closes it.
-      const mcp = findMCPToolEvent(agent, ev)
-      const target = mcp === undefined
-        ? supersededToolDelta(agent, ev) ? undefined : findToolBlock(agent, ev.tool_call_id)
-        : mcp?.tool?.pending ? mcp : undefined
-      if (target?.tool) {
-        const snapshot = ev.text ?? ""
-        // MCP server text may resemble a result envelope. Preserve its
-        // provenance even if Stop closes the row before a result arrives.
-        target.tool = {
-          ...target.tool,
-          ...(isMCPTool(target.tool.name) ? { progress: snapshot } : { result: snapshot }),
-        }
-      }
-      break
-    }
-
-    case "tool_result": {
-      const mcp = findMCPToolEvent(agent, ev)
-      if (mcp === null) break
-      const target = mcp ?? findToolBlock(agent, ev.tool_call_id, ev.turn_id)
-      if (target?.question) {
-        target.question = settleAskCard(target.question, ev)
-      } else if (target?.tool) {
-        target.tool = {
-          ...target.tool,
-          result: ev.text ?? ev.err ?? "",
-          progress: undefined,
-          failed: Boolean(ev.err),
-          pending: false,
-        }
-      } else {
-        append(agent, {
-          ...block(ev, "tool", "result"),
-          tool: {
-            callId: ev.tool_call_id ?? "",
-            name: "result",
-            args: "",
-            result: ev.text ?? "",
-            pending: false,
-          },
-        })
-      }
-      break
-    }
 
     case "spawned": {
       const existed = Boolean(next.agents[ev.agent_id])
@@ -957,18 +860,6 @@ export function placePendingEdit(
     at: "",
   })
   return next
-}
-
-/** Live output can correct a stale parked roster, but cannot undo Stop.
- *  Cancelled workers need an explicit spawned event before output resumes. */
-function keepWorkerLive(agent: AgentState): boolean {
-  if (agent.status === "cancelled") return false
-  if (agent.id === MANAGER_ID || agent.status === "running") return true
-  agent.status = "running"
-  agent.endedAt = undefined
-  agent.error = undefined
-  agent.errorSource = undefined
-  return true
 }
 
 /** Older spawned events stored the role in `text`. The instruction only

@@ -141,7 +141,7 @@ func (p *LinkPump) startHostUpdateCheck(req Request, service *update.HostService
 		p.reply(hostUpdateFailure(req, p.path, p.sessionID, update.ErrBusy))
 		return
 	}
-	ctx, cancel := context.WithCancel(p.hostUpdateContext)
+	ctx, cancel := context.WithCancel(p.linkContext)
 	p.hostCheckCancel = cancel
 	p.hostCheckWG.Add(1)
 	p.mu.Unlock()

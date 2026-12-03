@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { applyEvent, pendingAsk, type CompactBlock } from "./transcript"
+import { applyEvent, foldPhoneItems, pendingAsk, type CompactBlock } from "./transcript"
 import { applyPush, openView, prependOlder } from "./session"
 import { OpEvent, OpReady, type RemoteEvent, type ThreadDetail } from "./rpc"
 
@@ -71,9 +71,9 @@ describe("phone restart preserves the original human question", () => {
 })
 
 it("keeps manager asking independent of worker call-ID collisions and another turn's result", () => {
-  let view = ready([call])
-  for (const ev of [event("tool_call", 3, { agent_id: "worker", text: "exec({})" }),
-    { ...answer, seq: 4, agent_id: "worker" }, { ...answer, seq: 6, turn_id: "other" },
+  let view = ready([call, event("ask_ready", 3, { text: args })])
+  for (const ev of [event("tool_call", 4, { agent_id: "worker", text: "exec({})" }),
+    { ...answer, seq: 5, agent_id: "worker" }, { ...answer, seq: 6, turn_id: "other" },
     { ...recovered, seq: 7, agent_id: "worker" }]) view = applyPush(view, push(ev))
   expect(pendingAsk(view.blocks)?.callId).toBe("ask-original")
   expect(view.detail?.running?.ask_user).toBe(true)
@@ -112,4 +112,21 @@ it("does not confirm partial, foreign-ID or error-decorated answers", () => {
     expect(pendingAsk(blocks)).toMatchObject({ callId: "ask-original" })
     expect(pendingAsk(blocks)?.answers).toBeUndefined()
   }
+})
+
+
+it("keeps failed and unconfirmed asks off the phone transcript, including late replay", () => {
+  const failure = event("tool_result", 4, { text: '{"ok":false,"error":"invalid options"}' })
+  const wait = event("ask_ready", 6, { tool_call_id: "next-ask", text: args })
+  const visible = (blocks: CompactBlock[]) => foldPhoneItems(blocks).flatMap((item) =>
+    item.type === "block" && item.block.kind === "question" ? [item.block.callId] : [])
+  let view = ready([call])
+  expect(visible(view.blocks)).toEqual([])
+  view = applyPush(view, push(failure))
+  expect(visible(view.blocks)).toEqual([])
+  view = applyPush(view, push(event("ask_ready", 3, { text: args })))
+  expect(visible(view.blocks)).toEqual([])
+  view = applyPush(view, push(wait))
+  expect(visible(view.blocks)).toEqual(["next-ask"])
+  expect(visible(ready(view.events).blocks)).toEqual(["next-ask"])
 })

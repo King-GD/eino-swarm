@@ -34,10 +34,10 @@ describe("approved account cloud web execution", () => {
       modelCalls++
       if (modelCalls > 1) return api === "chat"
         ? sse({ choices: [{ delta: { content: "Answer from evidence" }, finish_reason: "stop" }] }, "[DONE]")
-        : sse({ type: "response.output_text.delta", delta: "Answer from evidence" }, { type: "response.completed", response: { id: "response-2", output: [] } })
+        : sse({ type: "response.output_text.delta", delta: "Answer from evidence" }, { type: "response.completed", response: { id: "response-2", status: "completed", output: [] } })
       return api === "chat"
         ? sse({ choices: [{ delta: { tool_calls: [{ index: 0, id: "call-1", type: "function", function: { name: "web_search", arguments: '{"query":"current information"}' } }] }, finish_reason: "tool_calls" }] }, "[DONE]")
-        : sse({ type: "response.output_item.added", output_index: 0, item: { type: "function_call", id: "item-1", call_id: "call-1", name: "web_search", arguments: "" } }, { type: "response.function_call_arguments.delta", item_id: "item-1", output_index: 0, delta: '{"query":"current information"}' }, { type: "response.completed", response: { id: "response-1", output: [{ type: "function_call", id: "item-1", call_id: "call-1", name: "web_search", arguments: '{"query":"current information"}' }] } })
+        : sse({ type: "response.output_item.added", output_index: 0, item: { type: "function_call", id: "item-1", call_id: "call-1", name: "web_search", arguments: "" } }, { type: "response.function_call_arguments.delta", item_id: "item-1", output_index: 0, delta: '{"query":"current information"}' }, { type: "response.completed", response: { id: "response-1", status: "completed", output: [{ type: "function_call", id: "item-1", call_id: "call-1", name: "web_search", arguments: '{"query":"current information"}' }] } })
     })
     const onDelta = vi.fn()
     await streamCompletion({ provider: selected, model: "model", reasoning: "", turns: [{ role: "user", parts: [{ kind: "text", text: "Use current information" }] }], fetchImpl: transport, onDelta })
@@ -91,7 +91,7 @@ describe("approved account cloud web execution", () => {
       continuation = body
       return api === "chat"
         ? sse({ choices: [{ delta: { content: answer }, finish_reason: "stop" }] }, "[DONE]")
-        : sse({ type: "response.output_text.delta", delta: answer }, { type: "response.completed", response: { id: "final", output: [] } })
+        : sse({ type: "response.output_text.delta", delta: answer }, { type: "response.completed", response: { id: "final", status: "completed", output: [] } })
     })
     const onDelta = vi.fn()
     const onTool = vi.fn()
@@ -171,7 +171,7 @@ describe("approved account cloud web execution", () => {
         continuation = body
         return api === "chat"
           ? sse({ choices: [{ delta: { content: "Answer with limited evidence" }, finish_reason: "stop" }] }, "[DONE]")
-          : sse({ type: "response.output_text.delta", delta: "Answer with limited evidence" }, { type: "response.completed", response: { id: "final", output: [] } })
+          : sse({ type: "response.output_text.delta", delta: "Answer with limited evidence" }, { type: "response.completed", response: { id: "final", status: "completed", output: [] } })
       })
       const onDelta = vi.fn()
       const onTool = vi.fn()
@@ -222,7 +222,7 @@ describe("approved account cloud web execution", () => {
         : sse({ type: "response.completed", response: { id: "prior", status: "completed", output: [{ type: "function_call", ...call }] } })
       return api === "chat"
         ? sse({ choices: [{ delta: { content: "Answer with available evidence" }, finish_reason: "stop" }] }, "[DONE]")
-        : sse({ type: "response.output_text.delta", delta: "Answer with available evidence" }, { type: "response.completed", response: { id: "final", output: [] } })
+        : sse({ type: "response.output_text.delta", delta: "Answer with available evidence" }, { type: "response.completed", response: { id: "final", status: "completed", output: [] } })
     })
     const onDelta = vi.fn()
     const onTool = vi.fn()

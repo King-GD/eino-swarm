@@ -25,7 +25,8 @@ export interface AskCard {
   questions: AskQuestion[]
   pending: boolean
   answers?: Record<string, string>
-  recoveredSeq?: number
+  waitSeq?: number
+  result?: SwarmEvent
 }
 
 export function parseAskToolArgs(args: string): AskQuestion[] | null {
@@ -113,37 +114,48 @@ export function askCardFromEvent(
   if (name !== ASK_TOOL) return null
   const questions = parseAskToolArgs(args)
   if (!questions) return null
-  return { callId: ev.tool_call_id ?? "", questions, pending: true }
+  return { callId: ev.tool_call_id ?? "", questions, pending: false }
 }
 
-/** Only the engine's durable, checkpoint-verified receipt can reopen a human wait. */
-export function askRecoveryCard(ev: SwarmEvent): AskCard | null {
-  if (ev.kind !== "ask_recovered" || ev.agent_id !== "manager" || !ev.thread_id ||
+export function askWaitCard(ev: SwarmEvent): AskCard | null {
+  if ((ev.kind !== "ask_ready" && ev.kind !== "ask_recovered") || ev.agent_id !== "manager" || !ev.thread_id ||
       !ev.turn_id || !ev.tool_call_id || !Number.isSafeInteger(ev.seq) || ev.seq <= 0) return null
   const questions = parseAskToolArgs(ev.text ?? "")
-  return questions ? { callId: ev.tool_call_id, questions, pending: true, recoveredSeq: ev.seq } : null
+  return questions ? { callId: ev.tool_call_id, questions, pending: true, waitSeq: ev.seq } : null
 }
 
-export function applyAskRecovery(agent: AgentState, ev: SwarmEvent, card: AskCard) {
-  const existing = agent.blocks.find((b) => b.turnId === ev.turn_id && b.question?.callId === card.callId)
-  if (!agent.blocks.some((b) => b.askRecovery?.thread_id === ev.thread_id && b.askRecovery.seq === ev.seq)) {
+export function applyAskWait(agent: AgentState, ev: SwarmEvent, card: AskCard) {
+  const existing = agent.blocks.find((b) => b.turnId === ev.turn_id &&
+    (b.question?.callId === card.callId || b.unmatchedResult?.tool_call_id === card.callId))
+  if (ev.kind === "ask_recovered" && !agent.blocks.some((b) => b.askRecovery?.thread_id === ev.thread_id && b.askRecovery.seq === ev.seq)) {
     append(agent, { ...block(ev, "notice", "ask_recovered"), quiet: true, askRecovery: ev })
   }
   // Accepted answers win even when a delayed recovery or old unknown arrives later.
-  if (existing?.question) {
-    if (completeAskAnswers(existing.question.questions, existing.question.answers) || (existing.question.recoveredSeq ?? 0) >= ev.seq) return
-    agent.blocks = agent.blocks.map((b) => b === existing
-      ? { ...b, question: { ...b.question!, pending: true, recoveredSeq: ev.seq } } : b)
-  } else append(agent, { ...block(ev, "question", ASK_TOOL), question: card })
+  if (!existing) {
+    append(agent, { ...block(ev, "question", ASK_TOOL), question: card })
+    return
+  }
+  const prior = existing.question
+  if (prior && (completeAskAnswers(prior.questions, prior.answers) || (prior.waitSeq ?? 0) >= ev.seq)) return
+  const result = prior?.result ?? existing.unmatchedResult
+  agent.blocks = agent.blocks.map((b) => b === existing
+    ? { ...b, kind: "question", text: ASK_TOOL, tool: undefined, unmatchedResult: undefined,
+        question: result ? settleAskCard(card, result) : card }
+    : b)
 }
 
 export function settleAskCard(card: AskCard, ev: SwarmEvent): AskCard {
   if (completeAskAnswers(card.questions, card.answers)) return card
   const answers = confirmedAskAnswers(card.questions, ev.text ?? "", ev.err)
-  if (answers) return { ...card, pending: false, answers }
+  if (answers) return { ...card, pending: false, answers, result: ev }
   // Stored results preceding this recovery may arrive after it over live catch-up.
-  if (ev.seq > 0 && ev.seq < (card.recoveredSeq ?? 0)) return card
-  return { ...card, pending: false, answers: undefined }
+  if (ev.seq > 0 && ev.seq < (card.waitSeq ?? 0)) return card
+  if (card.result && ev.seq > 0 && card.result.seq > ev.seq) return card
+  return { ...card, pending: false, answers: undefined, result: ev }
+}
+
+export function visibleAskCard(card?: AskCard): boolean {
+  return Boolean(card && (card.pending || completeAskAnswers(card.questions, card.answers)))
 }
 
 export function askStatusFromTranscript(state: TranscriptState, status: ThreadStatus): ThreadStatus {

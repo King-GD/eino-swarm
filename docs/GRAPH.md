@@ -21,8 +21,8 @@ and extraction admission and receipts in `models/graph/GraphReplay.tla`.
 A **task** (conversation) owns its graph across all its turns. The manager,
 workers, replay and panel all use that task's graph by default, including when
 the task belongs to a project or moves between projects. Each **project** owns
-a separate graph, selectable from a member task on desktop and phone. Desktop
-and Web show the selected scope in a single dropdown. The project view also
+a separate graph, selectable from a member task. Desktop, Web and paired
+phones show the selected scope in a single dropdown. The project view also
 opens its graph directly.
 
 **Merge into project** copies the task's committed subjects, links, to-dos and
@@ -220,13 +220,19 @@ an answer.
   the committed revision. Paged and filtered reads keep their requested scope.
 - **Phone** — encrypted RPC `graph` with the revision and graph owner the phone
   holds. The reply is unchanged only when both still match. The paired
-  `graph_merge` RPC takes the task and its confirmed project. Larger snapshots
+  `graph_merge` RPC takes the task and its confirmed project. The scope dropdown
+  switches between the current task and project graph. Task replay and
+  enrichment use `graph_extract` and `graph_enrich`, which share desktop's
+  admission and execution. A clear requires explicit confirmation for the
+  current task graph. Larger snapshots
   transfer in frame-sized chunks. The phone shows one complete owner and revision
   after all chunks in its data generation arrive. Transfer size depends on
   encoded details and relationships as well as subject count. See
   [mobile/README.md](../mobile/README.md).
 - **Panel** — the 工作记录 / Work records tab: the graph on top (the EASM graph
-  components, generalized), the ordered to-dos below. File and directory labels
+  components, generalized), the ordered to-dos below. The top-right legend lists
+  the kinds drawn in the current graph, using the same type colors as the nodes.
+  IP addresses are blue and vulnerabilities are red. File and directory labels
   show the last component of the path, with the complete path in node details.
   The canvas places labels according to zoom, visible space, and overlap with
   nodes and other labels. Hovered, selected and to-do-highlighted nodes have

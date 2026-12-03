@@ -102,10 +102,11 @@ it("keeps revisions scoped to the selected graph and merges from the task view",
   expect(rpc.mock.calls.find(([request]) => request.op === OpGraphMerge)?.[0]).toMatchObject({
     thread_id: "thread", project_id: "project",
   })
-  expect(screen.getByRole("button", { name: "Current task" })).toHaveAttribute("aria-pressed", "true")
+  const scope = screen.getByRole("combobox", { name: "Graph scope" })
+  expect(scope).toHaveValue("task")
   expect(rpc.mock.calls.some(([request]) => request.op === OpGraph && request.project_id === "project")).toBe(false)
 
-  fireEvent.click(screen.getByRole("button", { name: "Project graph" }))
+  fireEvent.change(scope, { target: { value: "project" } })
   await act(async () => { await vi.advanceTimersByTimeAsync(0) })
   expect(screen.queryByText("Review current task findings")).toBeNull()
   expect(screen.getByText("Review project findings")).toBeVisible()

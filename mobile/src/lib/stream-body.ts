@@ -87,10 +87,11 @@ async function* fetchChunks(res: Response, signal: AbortSignal, activeReader: (r
   }
   signal.addEventListener("abort", onAbort)
   const dec = new TextDecoder()
+  let drained = false
   try {
     for (;;) {
       const next = await reader.read()
-      if (next.done) break
+      if (next.done) { drained = true; break }
       const text = dec.decode(next.value, { stream: true })
       if (text) yield text
     }
@@ -98,6 +99,7 @@ async function* fetchChunks(res: Response, signal: AbortSignal, activeReader: (r
     if (rest) yield rest
   } finally {
     signal.removeEventListener("abort", onAbort)
+    if (!drained && !signal.aborted) await reader.cancel().catch(() => undefined)
     reader.releaseLock()
     activeReader(undefined)
   }

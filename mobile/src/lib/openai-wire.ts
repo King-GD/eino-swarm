@@ -293,21 +293,38 @@ export function looksLikeSSE(raw: string): boolean {
   return line.startsWith("data:") || line.startsWith("event:")
 }
 
-/** Delta events append. A terminal snapshot is ignored so the same sentence
- *  is not painted twice. `[DONE]` ends the stream. */
-export function pieceFromData(data: string, thinkingOff = false, event = ""): StreamPiece | "done" | null {
+type CompletionData = {
+  piece: StreamPiece | "done" | null
+  json?: unknown
+  /** Undefined unless the frame claims to be a Responses completion. */
+  responseCompleted?: boolean
+}
+
+/** Decode the stream frame before accepting either its delta or terminal. */
+export function decodeCompletionData(data: string, thinkingOff = false, event = ""): CompletionData {
   const trimmed = data.trim()
-  if (!trimmed) return null
-  if (trimmed === "[DONE]") return "done"
+  if (!trimmed) return { piece: null }
+  if (trimmed === "[DONE]") return { piece: "done" }
   let json: unknown
   try {
     json = JSON.parse(trimmed)
   } catch {
-    return null
+    return { piece: null }
   }
   assertNoError(json, event)
   if (thinkingOff) checkThinkingOffUsage(json)
-  return deltaPiece(json)
+  const root = asRecord(json)
+  const kind = stringOf(root?.type)
+  const responseCompleted = kind === "response.completed" || event === "response.completed"
+    ? (!kind || kind === "response.completed") && (!event || event === "response.completed") &&
+      asRecord(root?.response)?.status === "completed"
+    : undefined
+  return { piece: deltaPiece(json), json, responseCompleted }
+}
+
+export function isCompletedResponsesJSON(json: unknown): boolean {
+  const root = asRecord(json)
+  return root?.object === "response" && root.status === "completed"
 }
 
 export function replyFromJSON(json: unknown, thinkingOff = false): StreamPiece {

@@ -7,7 +7,7 @@ import {
   drawLabels, drawLink, drawNode, drawPointerArea, NODE_RADIUS, truncateLabel,
   type CanvasLink, type CanvasNode, type DrawState, type Palette,
 } from "./graph-canvas"
-import { slotToken, tokenColor } from "./kind-style"
+import { kindCssColor, slotToken, tokenColor } from "./kind-style"
 
 export interface ViewNode { id: string; label: string; slot: number; ring: Ring }
 export interface ViewLink { id: string; from: string; to: string; retracted: boolean }
@@ -51,7 +51,7 @@ export interface GraphStageElement extends HTMLDivElement {
 
 const toolButton = "grid size-7 place-items-center rounded-md border bg-card/95 text-muted-foreground shadow-sm hover:border-primary hover:text-primary"
 
-export function GraphView({ nodes, links, highlighted, selected, active = true, height = 280, fill = false, text, onSelect, onExpand }: {
+export function GraphView({ nodes, links, highlighted, selected, active = true, height = 280, fill = false, legend, text, onSelect, onExpand }: {
   nodes: readonly ViewNode[]
   links: readonly ViewLink[]
   highlighted: ReadonlySet<string>
@@ -60,7 +60,8 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
   height?: number
   /** Fill the parent instead of using a fixed height. The enlarged dialog uses this. */
   fill?: boolean
-  text: { graph: string; empty: string; fit: string; zoomIn: string; zoomOut: string; expand?: string }
+  legend: readonly { kind: string; label: string }[]
+  text: { graph: string; legend: string; empty: string; fit: string; zoomIn: string; zoomOut: string; expand?: string }
   onSelect: (id: string | null) => void
   onExpand?: () => void
 }) {
@@ -247,11 +248,23 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
         <div ref={mountRef} className="absolute inset-0" />
       </div>
       {!nodes.length ? <p className="pointer-events-none absolute inset-0 m-0 grid place-items-center px-6 text-center text-xs text-muted-foreground">{text.empty}</p> : null}
-      <div className={cn("absolute top-2 left-2 z-10 flex items-start gap-1.5")}>
-        <button type="button" className={toolButton} aria-label={text.zoomIn} title={text.zoomIn} onClick={() => zoomBy(0.3)}><Plus className="size-4" aria-hidden /></button>
-        <button type="button" className={toolButton} aria-label={text.zoomOut} title={text.zoomOut} onClick={() => zoomBy(-0.3)}><Minus className="size-4" aria-hidden /></button>
-        <button type="button" className={toolButton} aria-label={text.fit} title={text.fit} onClick={() => { userMoved.current = false; fit() }}><Maximize className="size-4" aria-hidden /></button>
-        {onExpand && text.expand ? <button type="button" className={toolButton} aria-label={text.expand} title={text.expand} onClick={onExpand}><Maximize2 className="size-4" aria-hidden /></button> : null}
+      <div className="pointer-events-none absolute inset-x-2 top-2 z-10 flex items-start justify-between gap-2">
+        <div className="flex shrink-0 gap-1.5 [&>button]:pointer-events-auto">
+          <button type="button" className={toolButton} aria-label={text.zoomIn} title={text.zoomIn} onClick={() => zoomBy(0.3)}><Plus className="size-4" aria-hidden /></button>
+          <button type="button" className={toolButton} aria-label={text.zoomOut} title={text.zoomOut} onClick={() => zoomBy(-0.3)}><Minus className="size-4" aria-hidden /></button>
+          <button type="button" className={toolButton} aria-label={text.fit} title={text.fit} onClick={() => { userMoved.current = false; fit() }}><Maximize className="size-4" aria-hidden /></button>
+          {onExpand && text.expand ? <button type="button" className={toolButton} aria-label={text.expand} title={text.expand} onClick={onExpand}><Maximize2 className="size-4" aria-hidden /></button> : null}
+        </div>
+        {legend.length > 0 && (
+          <ul role="list" aria-label={text.legend} className="m-0 flex min-w-0 list-none flex-wrap justify-end gap-x-3 gap-y-1 rounded-md border bg-card/95 px-2 py-1 text-xs text-card-foreground">
+            {legend.map(({ kind, label }) => (
+              <li key={kind} className="flex min-w-0 items-center gap-1.5">
+                <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: kindCssColor(kind) }} />
+                <span className="wrap-anywhere">{label}</span>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </div>
   )

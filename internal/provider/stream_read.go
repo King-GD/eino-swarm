@@ -72,9 +72,15 @@ func (s *streamCompletion) traceError(ctx context.Context, err error) error {
 	if !s.http.Load() {
 		return err
 	}
+	cause := err
+	var hosted *HostedToolStreamError
+	interrupted := errors.As(err, &hosted) && hosted.Interrupted
+	if interrupted {
+		cause = hosted.Unwrap()
+	}
 	var incomplete *ResponsesIncompleteError
 	terminal := errors.As(err, &incomplete)
-	if !terminal && (ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
+	if !terminal && !interrupted && (ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
 		return err
 	}
 	s.mu.Lock()
@@ -85,16 +91,22 @@ func (s *streamCompletion) traceError(ctx context.Context, err error) error {
 	switch {
 	case terminal:
 		label = incomplete.Error()
-	case errors.As(err, &timeout):
+	case errors.As(cause, &timeout):
 		label = timeout.Error()
-	case errors.As(err, &idle):
+	case errors.As(cause, &idle):
 		label = idle.Error()
-	case errors.Is(err, io.ErrUnexpectedEOF):
+	case errors.Is(cause, io.ErrUnexpectedEOF):
 		label = io.ErrUnexpectedEOF.Error()
-	case s.readErr != nil && errors.Is(err, s.readErr):
+	case s.readErr != nil && errors.Is(cause, s.readErr):
 		label = "provider: model response body read failed"
 	default:
-		return err
+		if !interrupted {
+			return err
+		}
+		label = cause.Error()
+	}
+	if interrupted {
+		label = hosted.Error() + ": " + label
 	}
 	if s.requestID != "" {
 		label += " request_id=" + s.requestID

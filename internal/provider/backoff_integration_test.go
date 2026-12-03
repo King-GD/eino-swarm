@@ -198,6 +198,7 @@ func TestModelBackoffRecoveryReopensAfterUsefulProbeContent(t *testing.T) {
 		{"headers", "", `{"content":"ready"}`},
 		{"role", `data: {"choices":[{"index":0,"delta":{"role":"assistant"}}]}` + "\n\n", `{"content":"ready"}`},
 		{"empty", `data: {"choices":[{"index":0,"delta":{}}]}` + "\n\n", `{"content":"ready"}`},
+		{"heartbeat", ": active\r\n\r\ndata: \t\r\n\r\n", `{"content":"ready"}`},
 		{"usage", `data: {"choices":[],"usage":{"prompt_tokens":3,"completion_tokens":2,"total_tokens":5}}` + "\n\n", `{"content":"ready"}`},
 		{"empty_tool", `data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"type":"function"}]}}]}` + "\n\n", `{"content":"ready"}`},
 		{"reasoning", "", `{"reasoning_content":"working"}`},

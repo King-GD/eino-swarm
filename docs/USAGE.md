@@ -891,8 +891,10 @@ and [table semantics](DATA_MODEL.md#read-only-history-sql).
 
 While agents work, they can keep a graph of what the work is about and an
 ordered to-do list. Open **Work records** in the right inspector to read it. The
-graph is on top and the to-dos are below. A node is one thing of a catalog
-kind, and it is drawn when a stored link connects it to another subject. A plan, a phrase or an explanation is not a node; a real subject linked only to one of those stays on the graph. **Full screen** opens
+graph is on top and the to-dos are below. The legend in the graph's upper-right
+corner lists the kinds currently drawn, with a color swatch for each. A node is
+one thing of a catalog kind, and it is drawn when a stored link connects it to
+another subject. A plan, a phrase or an explanation is not a node; a real subject linked only to one of those stays on the graph. **Full screen** opens
 the graph large enough to read. Agents write it with their
 `update_graph` tool; the panel does not edit rows. **Replay into the graph**
 adds supported file and Web tool results from completed rounds using their

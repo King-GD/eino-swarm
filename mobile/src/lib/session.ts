@@ -7,6 +7,7 @@ import {
   type FollowupView,
   type HistoryWork,
   type RemoteResponse,
+  type RunningView,
   type ThreadDetail,
   type WatchStatus,
 } from "./rpc"
@@ -81,13 +82,13 @@ export function applyPendingOpenDetail(view: PhoneView, detail: ThreadDetail, be
   return applyOpenDetail(view, merged)
 }
 
-export function markRunning(view: PhoneView): PhoneView {
+export function markRunning(view: PhoneView, turn?: Pick<RunningView, "turn_id" | "graph_replay_mode">): PhoneView {
   if (!view.detail || view.detail.running) return view
   return {
     ...view,
     detail: {
       ...view.detail,
-      running: { thread_id: view.detail.id, title: view.detail.title },
+      running: { thread_id: view.detail.id, title: view.detail.title, ...turn },
     },
   }
 }
@@ -342,6 +343,7 @@ function applyWatchStatus(detail: ThreadDetail, st: WatchStatus, snapshot: boole
           thread_id: detail.id,
           title: detail.title,
           turn_id: st.turn_id,
+          graph_replay_mode: st.graph_replay_mode,
           ask_user: st.awaiting_answer || Boolean(detail.running?.ask_user),
           awaiting_continue: st.awaiting_continue,
           waiting: st.waiting,

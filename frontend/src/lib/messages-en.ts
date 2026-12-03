@@ -281,7 +281,7 @@ export const en = {
   "plan.implement": "Implement plan",
   "plan.leave": "Leave planning",
 
-  "ask.title": "Asking question",
+  "ask.title": "Answered",
   "ask.needsYou": "Your answer needed",
   "ask.hint": "Pick an option to continue.",
   "ask.other": "Other",

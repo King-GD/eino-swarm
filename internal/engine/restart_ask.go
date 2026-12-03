@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -210,16 +211,25 @@ func (e *Engine) recordRecoveredAsk(turn *store.Turn, call *orphanedToolCall) er
 	if _, err := NormalizeAskQuestions(public.Questions); err != nil {
 		return fmt.Errorf("validate recovered human question: %w", err)
 	}
-	body, _ := json.Marshal(public)
-	ev := store.Event{ThreadID: turn.ThreadID, TurnID: turn.ID, AgentID: swarm.DefaultManagerID,
-		Role: "manager", Kind: KindAskRecovered, ToolCallID: call.ToolCallID, Text: string(body)}
+	if err := e.recordAskWait(context.Background(), turn.ThreadID, turn.ID, call.ToolCallID, KindAskRecovered, public.Questions); err != nil {
+		return fmt.Errorf("persist recovered human question: %w", err)
+	}
+	return nil
+}
+
+func (e *Engine) recordAskWait(ctx context.Context, threadID, turnID, callID, kind string, questions []AskQuestion) error {
+	body, _ := json.Marshal(struct {
+		Questions []AskQuestion `json:"questions"`
+	}{Questions: questions})
+	ev := store.Event{ThreadID: threadID, TurnID: turnID, AgentID: swarm.DefaultManagerID,
+		Role: "manager", Kind: kind, ToolCallID: callID, Text: string(body)}
 	e.recordMu.Lock()
 	defer e.recordMu.Unlock()
-	if _, dropped := e.droppedTurns[turn.ID]; dropped {
-		return fmt.Errorf("persist recovered human question: turn was removed")
+	if _, dropped := e.droppedTurns[turnID]; dropped {
+		return fmt.Errorf("persist human question: turn was removed")
 	}
-	if err := e.store.AppendEvent(&ev); err != nil {
-		return fmt.Errorf("persist recovered human question: %w", err)
+	if err := e.store.AppendEventContext(ctx, &ev); err != nil {
+		return fmt.Errorf("persist human question: %w", err)
 	}
 	e.broadcast(ev)
 	return nil

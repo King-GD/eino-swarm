@@ -17,11 +17,13 @@ import (
 )
 
 var (
+	ErrSideChatBusy        = errors.New("engine: too many side chats are running")
 	ErrInvalidSideChat     = errors.New("engine: invalid side chat input")
 	ErrSideChatUnavailable = errors.New("engine: side chat returned no answer")
 )
 
 const (
+	sideChatConcurrency  = 4
 	sideChatAgentID      = "side-chat"
 	sideChatMaxQuestion  = 4096
 	sideChatMaxAnswer    = 8192
@@ -73,6 +75,13 @@ func (e *Engine) StreamSideChat(ctx context.Context, threadID string, input Side
 func (e *Engine) askSideChat(ctx context.Context, threadID string, input SideChatInput, onDelta func(string)) (string, error) {
 	if !validSideChatInput(input) {
 		return "", ErrInvalidSideChat
+	}
+	// Desktop HTTP and paired phones share the same independent model budget.
+	select {
+	case e.sideChats <- struct{}{}:
+		defer func() { <-e.sideChats }()
+	default:
+		return "", ErrSideChatBusy
 	}
 	ctx, cancel := context.WithTimeout(ctx, sideChatTimeout)
 	defer cancel()

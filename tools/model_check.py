@@ -40,6 +40,8 @@ models/skills/InstalledSkills.tla checks project-scoped skill publication,
 lookup, removal and separation from learned memory.
 models/sidechat/SideChat.tla checks that temporary replies stay within their
 request owner and never write to or take control of the main task.
+models/sidechat/MobileSideChat.tla checks sealed link ownership, cancel and
+reconnect fencing, and publication of completed exchanges on the phone.
 models/backup/DataBackup.tla checks that a restore waits until the data
 directory is idle, a backup may proceed only by omitting work that stays
 running, a failed full restore rolls back, and a project restore cannot take
@@ -54,6 +56,10 @@ ordered segment draining, complete playback and real authority revocation (C-048
 Both speech models check eventual settlement under explicitly fair progress.
 models/mobile/DirectResponsesHistory.tla checks the phone's Responses input
 types and preservation of the previous reply on follow-up (C-013).
+models/provider/ResponsesTransport.tla checks that SSE heartbeat bytes neither
+fail a model response nor leave a stale idle callback authorized to close it.
+models/provider/ChatHeartbeat.tla checks the Chat SDK's heartbeat admission
+boundary and distinguishes transport activity from decoded model progress.
 models/lifecycle/WorkerCollectionView.tla checks that a live collection pause
 stays actionable when the transcript flag is idle, and that a decline is
 closing rather than the idle stopped sentence while the turn is still running.
@@ -187,6 +193,24 @@ MODELS = {
             ("TypeOK", "RequestsUseInputTypes", "HistoryPreserved"),
             (),
         ),
+        Model(
+            "responses-transport", ROOT / "models" / "provider" / "ResponsesTransport.tla",
+            ("CloseOnStaleCallback", "DecodeEmptyHeartbeat", "RetainEmptyFrameName"),
+            ("TypeOK", "SilenceRequired", "HeartbeatIsNotJSON", "FrameNameIsScoped"),
+            (),
+        ),
+        Model(
+            "dial-recovery", ROOT / "models" / "provider" / "DialRecovery.tla",
+            ("LoseLiveDialTimeout", "RetryAfterConnection", "RetryAfterStop", "RepeatRecovery"),
+            ("TypeOK", "LiveFirstDialCanRecover", "NoReplayAfterDispatch", "NoReconnectAfterStop", "OneReconnect"),
+            (),
+        ),
+        Model(
+            "chat-heartbeats", ROOT / "models" / "provider" / "ChatHeartbeat.tla",
+            ("SpendHeartbeatBudget", "DecodeEmptyHeartbeat", "HeartbeatAsProgress", "DropErrorBoundary"),
+            ("TypeOK", "HeartbeatDoesNotFail", "AdmissionNeedsModelContent", "ErrorFrameSettlesWithoutClose"),
+            (),
+        ),
         Model("model-mode", ROOT / "models" / "lifecycle" / "ModelModeAdmission.tla",
               ("SampleThenCommit", "DropBoundCatalog", "RewriteRecoveredModel", "RecoverBeforeDiscovery", "IgnoreRevocation"),
               ("TypeOK", "SwitchIsIdle", "BoundCatalogSurvives", "RecoveryKeepsBinding", "RecoveryWaitsForDiscovery", "RevocationClosesSource"), ()),
@@ -218,10 +242,37 @@ MODELS = {
             (("MaxRequests", 3), ("InitialRequestsSpent", 2)),
         ),
         Model(
+            "worker-generation-receipts", ROOT / "models" / "generation" / "WorkerGenerationReceipts.tla",
+            ("LoseStartGeneration", "LoseAdapterTerminalGeneration", "LosePendingGeneration"),
+            ("TypeOK", "StartBelongsToWorker", "TerminalBelongsToWorker"), (),
+        ),
+        Model(
             "route", ROOT / "models" / "provider" / "RouteRecovery.tla",
             ("UnboundedRouteRecovery", "ExhaustionStartsModelRetry"),
             ("TypeOK", "RouteRefusalStops", "NoRetryAfterExhaustion"),
             (("Cap", 3), ("MaxProbes", 9)),
+        ),
+        Model(
+            "scheduled-check-correction", ROOT / "models" / "scheduling" / "ScheduledCheckCorrection.tla",
+            ("ForgetSpentOnRestart", "DispatchOnWriteFailure"),
+            ("TypeOK", "OneCorrectionPerTurn", "CorrectionRequiresReceipt"),
+            (),
+        ),
+        Model(
+            "gateway-responses", ROOT / "models" / "provider" / "GatewayResponses.tla",
+            ("ReplayAfterHostedWork", "ReplayReportedFailure", "ForgetSettledWork", "TrustForeignReceipt",
+             "EOFIsSuccess", "WaitAfterCompleted", "FallbackAfterAmbiguousPost", "ReconnectAfterHeaderTimeout",
+             "RetryAfterStop", "ReplaceTerminalWithStop"),
+            ("TypeOK", "ObservedWorkIsNotReplayed", "ForeignReceiptCannotFence",
+             "SuccessRequiresTerminal", "CompletedReleasesBody", "FallbackRequiresRejection",
+             "HeaderTimeoutDoesNotReplay", "StopPreventsDispatch", "ObservedTerminalKeepsCause"),
+            (),
+        ),
+        Model(
+            "gateway-completion", ROOT / "models" / "provider" / "GatewayCompletion.tla",
+            ("DropSnapshotAfterAnyDelta", "OverwriteConflict"),
+            ("TypeOK", "CompatibleSnapshotIsComplete", "AlreadyVisibleIsPreserved"),
+            (),
         ),
         Model(
             "renderer-recovery", ROOT / "models" / "desktop" / "RendererRecovery.tla",
@@ -321,6 +372,14 @@ MODELS = {
             ("UseMainSend", "RebindContext", "SkipReplyOwner", "EnableSideTools", "HoldMainDuringModel"),
             ("TypeOK", "SideLeavesMainUntouched", "ModelReadsBoundThread",
              "ReplyMatchesActiveOwner", "SideHasNoTools", "MainCanAdvanceWhileSideWaits"),
+            (),
+        ),
+        Model(
+            "mobile-side-chat", ROOT / "models" / "sidechat" / "MobileSideChat.tla",
+            ("SkipAdmission", "AllowOverlapping", "IgnoreCancelOwner", "KeepRetiredJob", "ApplyStaleFrame", "IgnoreFrameLink", "CommitDelta", "CommitError", "ReplayOnReconnect",
+             "SkipFreshMeta", "KeepOldLibraryHistory"),
+            ("TypeOK", "AuthorizedStart", "OneJobPerLink", "CancelMatchesLinkAndThread", "RetiredLinkHasNoJob",
+             "CurrentRequestOwnsFrames", "HistoryRequiresTerminal", "NoReconnectReplay", "HistoryStaysInLibrary"),
             (),
         ),
         Model(
@@ -433,6 +492,12 @@ MODELS = {
              "LocalPublicationRequiresEvidence", "MalformedExternalStaysPrivate", "PublishedLocalUsesCurrentRow",
              "ExternalDoesNotRequireNew", "MissingLocalNewStaysPrivate"),
             (), ("ExternalOnlyEventuallyPublishes",),
+        ),
+        Model(
+            "schedule-report-final", ROOT / "models" / "scheduling" / "ScheduleReportFinal.tla",
+            ("ReportRefusalHidesFinal", "ReportRefusalTrustsFinal"),
+            ("TypeOK", "VerifiedFinalNeedsNoCorrection", "FinalPublicationRequiresCheck"),
+            (),
         ),
         Model(
             "consent", ROOT / "models" / "scheduling" / "WakeConsentTimeline.tla",
@@ -901,6 +966,59 @@ CASES: tuple[Case, ...] = (
           witness="NeverTextFollowUp", model="direct-responses-history"),
     _case("direct-responses-history-reach-rich", "rich assistant history reaches the second request",
           witness="NeverRichFollowUp", model="direct-responses-history"),
+    _case("responses-transport-current", "heartbeat and body progress preserve a healthy Responses stream",
+          model="responses-transport"),
+    _case("responses-transport-stale-idle", "observed: a queued timeout closes a body after its deadline moved",
+          ("CloseOnStaleCallback",), "SilenceRequired", model="responses-transport"),
+    _case("responses-transport-empty-heartbeat", "observed: an empty data heartbeat is decoded as JSON",
+          ("DecodeEmptyHeartbeat",), "HeartbeatIsNotJSON", model="responses-transport"),
+    _case("responses-transport-leaked-event-name", "observed: a name-only frame suppresses the next completion",
+          ("RetainEmptyFrameName",), "FrameNameIsScoped", model="responses-transport"),
+    *(_case("responses-transport-reach-" + name, "witness", witness=witness, model="responses-transport")
+      for name, witness in (
+        ("idle", "NeverBecameIdle"),
+        ("late-callback", "NeverCompletedAfterStale"),
+        ("empty-heartbeat", "NeverCompletedAfterEmpty"),
+        ("named-heartbeat", "NeverCompletedAfterNamed"),
+        ("stop", "NeverCancelled"),
+    )),
+    _case("dial-recovery-current", "one bounded reconnect on certain pre-dispatch dial timeout", model="dial-recovery"),
+    _case("dial-recovery-aliases-caller-deadline", "observed: the live dialer's deadline alias suppresses recovery",
+          ("LoseLiveDialTimeout",), "LiveFirstDialCanRecover", model="dial-recovery"),
+    _case("dial-recovery-ambiguous-replay", "seeded: reconnecting after a managed POST may repeat accepted work",
+          ("RetryAfterConnection",), "NoReplayAfterDispatch", model="dial-recovery"),
+    _case("dial-recovery-reconnect-after-stop", "seeded: Stop does not withdraw the pending replacement dial",
+          ("RetryAfterStop",), "NoReconnectAfterStop", model="dial-recovery"),
+    _case("dial-recovery-unbounded", "seeded: the replacement dial can itself start another replacement",
+          ("RepeatRecovery",), "OneReconnect", model="dial-recovery"),
+    *(_case("dial-recovery-reach-" + name, "witness", witness=witness, model="dial-recovery")
+      for name, witness in (
+          ("success", "NeverRecoverBeforeDispatch"),
+          ("exhausted", "NeverExhaustDialBudget"),
+          ("stop", "NeverStopPendingReconnect"),
+          ("header-loss", "NeverRefuseManagedHeaderReplay"),
+          ("isolated", "NeverKeepIsolatedCallSingle"),
+    )),
+    _case("chat-heartbeats-current", "empty wire frames keep Chat transport alive without model progress",
+          model="chat-heartbeats"),
+    _case("chat-heartbeats-sdk-budget", "observed: the SDK counts legitimate comments toward its empty-message limit",
+          ("SpendHeartbeatBudget",), "HeartbeatDoesNotFail", model="chat-heartbeats"),
+    _case("chat-heartbeats-empty-data", "observed: the SDK tries to decode an empty data payload",
+          ("DecodeEmptyHeartbeat",), "HeartbeatDoesNotFail", model="chat-heartbeats"),
+    _case("chat-heartbeats-false-progress", "seeded: transport activity prematurely admits siblings",
+          ("HeartbeatAsProgress",), "AdmissionNeedsModelContent", model="chat-heartbeats"),
+    _case("chat-heartbeats-drop-error-boundary", "observed: removing the separator of a valid error delays it until EOF",
+          ("DropErrorBoundary",), "ErrorFrameSettlesWithoutClose", model="chat-heartbeats"),
+    *(_case("chat-heartbeats-reach-" + name, "witness", witness=witness, model="chat-heartbeats")
+      for name, witness in (
+        ("many-comments", "NeverCompletedAfterComments"),
+        ("empty-data", "NeverCompletedAfterEmptyData"),
+        ("idle", "NeverIdleAfterHeartbeat"),
+        ("cancelled", "NeverCancelledAfterHeartbeat"),
+        ("truncated", "NeverTruncatedAfterHeartbeat"),
+        ("invalid", "NeverInvalidAfterHeartbeat"),
+        ("held-error", "NeverServerErrorAfterHeartbeat"),
+    )),
     _case("model-mode-current", "mode changes hold exclusive source admission", model="model-mode"),
     _case("model-mode-sampled", "seeded idle sample races a new source check",
           ("SampleThenCommit",), "SwitchIsIdle", model="model-mode"),
@@ -1017,6 +1135,31 @@ CASES: tuple[Case, ...] = (
         ("side-chat-reach-late-reply", "NeverLateReplyWithNewRequest"),
         ("side-chat-reach-error-recovery", "NeverRecoverAfterSideFailure"),
     )),
+    _case("mobile-side-chat-current", "admitted link owns side chat, and only a terminal reply enters history",
+          model="mobile-side-chat"),
+    *(_case("mobile-side-chat-" + name, description, (switch,), invariant, model="mobile-side-chat")
+      for name, description, switch, invariant in (
+        ("unauthorized", "seeded: a side request bypasses work admission", "SkipAdmission", "AuthorizedStart"),
+        ("overlap", "seeded: local cancellation admits a second model before host settlement", "AllowOverlapping", "OneJobPerLink"),
+        ("foreign-cancel", "seeded: a cancel can stop a different request, thread or link", "IgnoreCancelOwner", "CancelMatchesLinkAndThread"),
+        ("keep-retired", "seeded: host retirement leaves the old link side model running", "KeepRetiredJob", "RetiredLinkHasNoJob"),
+        ("stale-frame", "seeded: a delayed frame bypasses pending request ownership", "ApplyStaleFrame", "CurrentRequestOwnsFrames"),
+        ("same-id-old-link", "seeded: an old link frame matches the same wire ID on the new link", "IgnoreFrameLink", "CurrentRequestOwnsFrames"),
+        ("commit-delta", "seeded: a partial delta enters completed history", "CommitDelta", "HistoryRequiresTerminal"),
+        ("commit-error", "seeded: a terminal model error enters completed history", "CommitError", "HistoryRequiresTerminal"),
+        ("replay", "seeded: reconnect resubmits an interrupted request", "ReplayOnReconnect", "NoReconnectReplay"),
+        ("unverified-library", "seeded: reconnect reuses history before verifying the PC data generation", "SkipFreshMeta", "HistoryStaysInLibrary"),
+        ("restored-library", "seeded: a new data generation retains the old temporary history", "KeepOldLibraryHistory", "HistoryStaysInLibrary"),
+    )),
+    *(_case("mobile-side-chat-reach-" + name, "witness", witness=witness, model="mobile-side-chat")
+      for name, witness in (
+        ("delta", "NeverShowDelta"),
+        ("history", "NeverRetainHistoryAcrossReconnect"),
+        ("silent-deadline", "NeverReachSilentDeadline"),
+        ("follow-up", "NeverFollowUpAfterReconnect"),
+        ("late-frame", "NeverDropLateFrameOnNewLink"),
+        ("error-retry", "NeverCompleteAfterError"),
+    )),
     _case("collection-view-current",
           "a live collection pause stays actionable, and a decline closes until the turn is idle",
           model="collection-view"),
@@ -1062,6 +1205,20 @@ CASES: tuple[Case, ...] = (
     )),
     _case("route-current", "three confirmed route refusals fail the call without a model retry",
           model="route"),
+    _case("scheduled-check-correction-current", "the original turn owns one durable empty-reply correction",
+          model="scheduled-check-correction"),
+    _case("scheduled-check-correction-forget", "observed: restoring a turn resets its in-memory empty-reply correction",
+          ("ForgetSpentOnRestart",), "OneCorrectionPerTurn", model="scheduled-check-correction"),
+    _case("scheduled-check-correction-write", "observed: recording failure still dispatches a corrective request",
+          ("DispatchOnWriteFailure",), "CorrectionRequiresReceipt", model="scheduled-check-correction"),
+    *(_case("scheduled-check-correction-reach-" + name, "witness", witness=witness,
+            model="scheduled-check-correction")
+      for name, witness in (
+        ("corrected", "NeverCorrected"),
+        ("empty-after-replacement", "NeverEmptyAfterReplacement"),
+        ("write-refused", "NeverWriteRefused"),
+        ("stopped-after-admission", "NeverStoppedAfterAdmission"),
+    )),
     _case("route-unbounded", "historical, shipped through v0.1.69: a confirmed route refusal kept the same call waiting",
           ("UnboundedRouteRecovery",), "RouteRefusalStops", model="route"),
     _case("route-exhaustion-retries", "seeded: a capped route refusal is classified as another model retry",
@@ -1071,6 +1228,58 @@ CASES: tuple[Case, ...] = (
         ("route-reach-recovered", "NeverRecovered"),
         ("route-reach-cancelled", "NeverCancelled"),
         ("route-reach-other", "NeverOtherError"),
+    )),
+    _case("gateway-responses-current", "stream terminal and replay decisions preserve request ownership",
+          model="gateway-responses"),
+    *(_case("gateway-responses-" + name, source, (switch,), invariant, model="gateway-responses")
+      for name, source, switch, invariant in (
+        ("replay-hosted", "observed: desktop retries a transport failure after seeing hosted dispatch",
+         "ReplayAfterHostedWork", "ObservedWorkIsNotReplayed"),
+        ("replay-reported", "observed: after hosted dispatch a reported failure reads like a retryable transport error",
+         "ReplayReportedFailure", "ObservedWorkIsNotReplayed"),
+        ("forget-settled", "seeded: settling the tool clears the last evidence of hosted work",
+         "ForgetSettledWork", "ObservedWorkIsNotReplayed"),
+        ("trust-foreign", "seeded: a lifecycle frame for a different request blocks normal recovery",
+         "TrustForeignReceipt", "ForeignReceiptCannotFence"),
+        ("eof-success", "observed: phone reports a clean EOF without a Responses terminal as success",
+         "EOFIsSuccess", "SuccessRequiresTerminal"),
+        ("linger-completed", "observed: phone waits for EOF after a complete response",
+         "WaitAfterCompleted", "CompletedReleasesBody"),
+        ("ambiguous-fallback", "observed: phone posts to Chat after losing the Responses headers",
+         "FallbackAfterAmbiguousPost", "FallbackRequiresRejection"),
+        ("ambiguous-reconnect", "observed: desktop reconnect posts again after the server accepted the body but sent no headers",
+         "ReconnectAfterHeaderTimeout", "HeaderTimeoutDoesNotReplay"),
+        ("retry-after-stop", "seeded: a queued recovery dispatches after Stop",
+         "RetryAfterStop", "StopPreventsDispatch"),
+        ("late-stop", "observed: cancellation after decoding a terminal failure hides its cause",
+         "ReplaceTerminalWithStop", "ObservedTerminalKeepsCause"),
+    )),
+    *(_case("gateway-responses-reach-" + name, "witness", witness=witness, model="gateway-responses")
+      for name, witness in (
+        ("active-tool-eof", "NeverInterruptedRunning"),
+        ("settled-tool-timeout", "NeverInterruptedSettled"),
+        ("desktop-retry", "NeverOrdinaryReplay"),
+        ("foreign-then-retry", "NeverForeignAndRetry"),
+        ("explicit-failure", "NeverHostedFailure"),
+        ("phone-completed", "NeverPhoneCompleted"),
+        ("phone-fallback", "NeverPhoneFallback"),
+        ("lost-headers", "NeverLostHeaders"),
+        ("desktop-header-timeout", "NeverDesktopHeaderTimeout"),
+        ("stop-after-retry", "NeverStopAfterRetry"),
+        ("stop-before-retry", "NeverStopBeforeRetry"),
+        ("late-stop-keeps-failure", "NeverLateStopAfterFailure"),
+    )),
+    _case("gateway-completion-current", "reconcile each terminal snapshot with the corresponding deltas",
+          model="gateway-completion"),
+    _case("gateway-completion-drop-snapshot", "observed: a delta on either channel hides both terminal snapshots",
+          ("DropSnapshotAfterAnyDelta",), "CompatibleSnapshotIsComplete", model="gateway-completion"),
+    _case("gateway-completion-overwrite-conflict", "seeded: conflicting terminal text replaces streamed text",
+          ("OverwriteConflict",), "AlreadyVisibleIsPreserved", model="gateway-completion"),
+    *(_case("gateway-completion-reach-" + name, "witness", witness=witness, model="gateway-completion")
+      for name, witness in (
+        ("terminal-only-answer", "NeverTerminalOnlyAnswer"),
+        ("answer-suffix", "NeverAnswerSuffix"),
+        ("conflict-ignored", "NeverConflictIgnored"),
     )),
     _case("renderer-recovery-current",
           "a flat visible body fails paint; an unknown capture does not; one foreground reload precedes a successor",
@@ -1259,6 +1468,20 @@ CASES: tuple[Case, ...] = (
           ("stale-refused", "NeverStaleLocalRefused"),
           ("mixed-refused-twice", "NeverRepeatedMixedFailed"),
     )),
+    _case("schedule-report-final-current", "the independent final still needs its own check after report refusal",
+          model="schedule-report-final"),
+    _case("schedule-report-final-hides-final", "observed: a private report refusal spends a rewrite on an unchecked final",
+          ("ReportRefusalHidesFinal",), "VerifiedFinalNeedsNoCorrection", model="schedule-report-final"),
+    _case("schedule-report-final-trusts-final", "seeded: proceeding after a report refusal bypasses final verification",
+          ("ReportRefusalTrustsFinal",), "FinalPublicationRequiresCheck", model="schedule-report-final"),
+    *(_case("schedule-report-final-reach-" + name, "witness", witness=witness, model="schedule-report-final")
+      for name, witness in (
+          ("verified", "NeverVerifiedFinalAfterRefusal"),
+          ("unsupported", "NeverUnverifiedFinalRefused"),
+          ("empty", "NeverEmptyFinalRequiresCorrection"),
+          ("unavailable", "NeverUnavailableReportBlocksFinal"),
+          ("stop", "NeverStopAfterFinalCheck"),
+    )),
     # Real UI-ID callback scheduling witness; target remains a pre-code model gate.
     _askpub("askpub-knownfault-publication", "observed clean EOF lost after actual checkpoint/cancel",
             ("LateConsumerCancelMasksEOF", "WaiterUsesStoreIdentityOnly"), "ExecutedCleanCallPublishedWhenUIDone"),
@@ -1290,6 +1513,24 @@ CASES: tuple[Case, ...] = (
     _case("generation-recovery-reach-recovery", "witness", witness="NeverRecovery", model="generation-recovery"),
     _case("generation-recovery-reach-cancel-after-claim", "witness", witness="NeverCancelledAfterClaim", model="generation-recovery"),
     _case("generation-recovery-reach-second-cap", "witness", witness="NeverSecondCap", model="generation-recovery"),
+    _case("worker-generation-receipts-current", "lifecycle receipts retain the admitted worker invocation",
+          model="worker-generation-receipts"),
+    *(_case("worker-generation-receipts-" + name, source, (switch,), invariant, model="worker-generation-receipts")
+      for name, source, switch, invariant in (
+          ("start-omits-owner", "observed: adapter start drops the prepared stream's worker generation",
+           "LoseStartGeneration", "StartBelongsToWorker"),
+          ("adapter-terminal-omits-owner", "observed: an early adapter terminal also loses the worker generation",
+           "LoseAdapterTerminalGeneration", "TerminalBelongsToWorker"),
+          ("pending-terminal-omits-owner", "observed: pending cancellation reconstructs an ownerless accumulator",
+           "LosePendingGeneration", "TerminalBelongsToWorker"),
+    )),
+    *(_case("worker-generation-receipts-reach-" + name, "witness", witness=witness, model="worker-generation-receipts")
+      for name, witness in (
+          ("resumed-rejection", "NeverResumedRejection"),
+          ("pending-cancellation", "NeverPendingCancellation"),
+          ("generate-success", "NeverGenerateSuccess"),
+          ("stream-success", "NeverStreamSuccess"),
+    )),
     _case("headless-web-unheld", "pre-170: serveWeb reports ready but never holds presence",
           ("HeadlessWaiterUnheld",), "WindowHasEngine"),
     _case("idle-ignores-host-update", "a confirmed download loses its engine after the phone disconnects",

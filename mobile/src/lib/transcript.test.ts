@@ -244,17 +244,21 @@ describe("compact transcript", () => {
       ev({
         seq: 5,
         kind: "tool_call",
+        turn_id: "turn",
+        agent_id: "manager",
         tool_call_id: "c1",
         text: `ask_user(${args})`,
       }),
     )
+    expect(pendingAsk(blocks)).toBeUndefined()
+    blocks = applyEvent(blocks, ev({ seq: 6, kind: "ask_ready", turn_id: "turn", agent_id: "manager", tool_call_id: "c1", text: args }))
     const card = pendingAsk(blocks)
     expect(card?.pending).toBe(true)
     expect(card?.questions).toHaveLength(1)
     expect(card?.questions?.[0].options.some((o) => o.id === "other")).toBe(true)
     blocks = applyEvent(
       blocks,
-      ev({ seq: 6, kind: "tool_result", tool_call_id: "c1", text: "{}" }),
+      ev({ seq: 7, kind: "tool_result", turn_id: "turn", agent_id: "manager", tool_call_id: "c1", text: "{}" }),
     )
     expect(pendingAsk(blocks)).toBeUndefined()
   })
@@ -623,7 +627,7 @@ describe("foldPhoneItems", () => {
           row({ id: "r5", kind: "reasoning", text: "first pass" }),
           idle,
           row({ id: "a3", kind: "answer", text: "landed" }),
-          row({ id: "q", kind: "question", text: "which one" }),
+          row({ id: "q", kind: "question", text: "which one", pending: true }),
         ]),
         true,
       ),

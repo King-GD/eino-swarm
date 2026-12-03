@@ -101,7 +101,7 @@ describe("askCardFromEvent", () => {
       `{"questions":[{"id":"approach","prompt":"Which approach?","options":[{"id":"a","label":"A"},{"id":"b","label":"B"}]}]}`,
     )
     expect(card?.callId).toBe("tc_1")
-    expect(card?.pending).toBe(true)
+    expect(card?.pending).toBe(false)
     expect(card?.questions).toHaveLength(1)
   })
 })

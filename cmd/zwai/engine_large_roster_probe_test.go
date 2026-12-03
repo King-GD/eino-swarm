@@ -19,6 +19,7 @@ import (
 
 type largeRestoreReads struct {
 	CheckpointReads   int                    `json:"checkpoint_reads"`
+	GraphReceiptReads int                    `json:"graph_receipt_reads"`
 	FilteredReads     int                    `json:"filtered_reads"`
 	FullReads         int                    `json:"full_reads"`
 	ThreadBodyReads   int                    `json:"thread_body_reads"`
@@ -167,7 +168,6 @@ func (p *largeRestoreProbe) read(ctx context.Context, db *gorm.DB) {
 		}
 	}
 	checkpoint = checkpoint && strings.Contains(sql, "kind =") && strings.Contains(sql, "ORDER BY seq desc")
-	filtered := strings.Contains(sql, "AND (kind IN")
 	_, events := db.Statement.Dest.(*[]store.Event)
 	allFields := len(db.Statement.Selects) == 0
 	for _, selection := range db.Statement.Selects {
@@ -177,8 +177,14 @@ func (p *largeRestoreProbe) read(ctx context.Context, db *gorm.DB) {
 	if offset := strings.Index(sql, " WHERE "); offset >= 0 {
 		where = sql[offset:]
 	}
+	// Keep counting filtered recovery reads while identifying the bounded
+	// graph receipt projection made by the resumed manager separately.
+	graphReceipts := !allFields &&
+		strings.Contains(sql, "CASE WHEN kind = 'tool_call' THEN substr(text, 1, 128) ELSE '' END AS call_head FROM") &&
+		strings.Contains(sql, " LIMIT ")
+	filtered := !graphReceipts && strings.Contains(where, "AND (kind IN")
 	full := events && allFields && !checkpoint && !filtered && !strings.Contains(where, "kind")
-	if !checkpoint && !filtered && !full {
+	if !checkpoint && !filtered && !full && !graphReceipts {
 		return
 	}
 	p.mu.Lock()
@@ -205,6 +211,9 @@ func (p *largeRestoreProbe) read(ctx context.Context, db *gorm.DB) {
 	row := p.receipt.Threads[threadID]
 	if checkpoint {
 		row.CheckpointReads++
+	}
+	if graphReceipts {
+		row.GraphReceiptReads++
 	}
 	if filtered {
 		row.FilteredReads++

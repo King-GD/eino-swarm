@@ -323,6 +323,7 @@ This is the current user-facing capability map. The code and tests named below a
 - 入口：桌面／Web 会话标题栏的侧聊按钮、在主输入框提交 `/side [问题]`，或在对话记录中选中文字后点击「在侧聊中提问」。带问题的命令预填侧聊输入框，由用户单独发送。
 - 输入与输出：拖动面板左边界可调整宽度，聚焦边界后也可用左右键调整。侧聊读取当前任务的近期记录、项目笔记和已记录技能，并可继续搜索该任务的工具结果与 worker 正文、打开一条技能。问题依赖这些来源时，提示要求先查找，而不是让用户补交已有记录。回答流式显示，支持连续问答。模型默认跟随任务，也可单独切换。面板关闭、切换会话或重新加载后清除临时记录。发送失败可在面板内重试，取消等待不会停止主任务。
 - 前置条件：需要已有会话和可用的模型。关联契约 `C-042`。实现证据： `frontend/e2e/side-chat.spec.ts`，HTTP 流式交付与隔离见 `internal/server/side_chat_http_test.go`。
+- 配对手机可从任务标题栏打开「任务侧聊」，也可选中文字后点「引用到侧聊」。侧面板沿用任务模型，主输入框保留当时的草稿。点「取消侧聊回复」保留可编辑的问题。断线后同一任务内已经完成的问答继续显示，未完成的回复由用户在重连后手动重发。验证见 `internal/remote/side_chat_test.go` 和 `mobile/e2e/side-chat.spec.ts`。
 
 ### F-150 Goals and scheduled waits
 
@@ -598,10 +599,10 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-226 Work records screen on the phone
 
-- 目的：在手机上查看配对 PC 的工作图和待办，并显式合并到项目图。
-- 入口：配对手机会话顶部的“工作记录”；加密 RPC `graph` 携带已持有的 owner 和 revision。任务属于项目时可切换项目图，也可用 `graph_merge` 合并。
+- 目的：在手机上查看配对 PC 的工作图和待办，按需补录任务图谱，并显式合并到项目图。
+- 入口：配对手机会话顶部的“工作记录”。项目中的任务用范围下拉菜单切换图谱，任务视图提供“按回合写入图谱”“语义补全”和“合并到项目”。前两项分别通过 `graph_extract` 和 `graph_enrich` 调用 PC 上相同的任务操作，会话忙碌时禁用。
 - 输入与输出：revision 未变时返回一帧很小的 `unchanged`；变化时返回有界、有数据代次的快照（主体、连线、to-do），凭据值不出现。会话默认读取任务图。超出单帧时，支持分段的手机继续请求并在收齐后显示。
-- 失败表现：旧版电脑只支持单帧回复时提示更新；超过分段总量上限时提示到电脑查看；PC 的启动元数据未报告 `graph_available`（旧版 PC 或关闭 `swarm.graph`）时不显示入口；合并失败保留当前图并提示。
+- 失败表现：旧版电脑缺少分段传输或图谱操作时提示更新。超过分段总量上限时提示到电脑查看。PC 的启动元数据未报告 `graph_available`（旧版 PC 或关闭 `swarm.graph`）时不显示入口。合并失败保留当前图并提示。
 - 关联契约：`C-063`、`C-061`、`C-059`。
 - 实现证据：`internal/remote/graph.go`、`mobile/src/components/work-records.tsx`、`mobile/src/lib/mock-graph.ts`、`mobile/src/lib/rpc.ts`、`mobile/src/components/phone-app.tsx`。验证证据：`internal/remote/graph_test.go`、`mobile/src/components/work-records.test.tsx`、`mobile/e2e/work-records.spec.ts`。
 

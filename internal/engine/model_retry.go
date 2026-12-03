@@ -63,6 +63,11 @@ func modelRetryNotice(string) string {
 	return modelRetryNoticeText
 }
 
+func isHostedStreamFailure(err error) bool {
+	var hosted *provider.HostedToolStreamError
+	return errors.As(err, &hosted)
+}
+
 func isRetryableModelError(err error) bool {
 	if err == nil || isLimitStop(err) || isMaxIterations(err) {
 		return false
@@ -88,7 +93,7 @@ func isRetryableModelError(err error) bool {
 // own output. Rate limits, 5xx, a dropped socket, and silence after the
 // first byte are the model service. Empty means this error is not that retry.
 func modelFailureClass(err error) string {
-	if err == nil || provider.IsHostedMCPFailure(err) {
+	if err == nil || provider.IsHostedMCPFailure(err) || isHostedStreamFailure(err) {
 		return ""
 	}
 	// The route-refusal budget already probed this call. A 503 inside it must

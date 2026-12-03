@@ -108,3 +108,20 @@ test("desktop separates interleaved same-name child thoughts, tools and answers 
   await expect(second.getByTestId("thought-scroll")).toHaveText("Thought for record B.")
   await page.screenshot({ path: info.outputPath("parallel-children-reloaded.png"), animations: "disabled" })
 })
+
+test("desktop keeps the completed hosted receipt when the parent stream drops", async ({ page, request }) => {
+  await freshConversation(page)
+  await composer(page).fill("Summarize the interrupted fixture")
+  await composer(page).press("Enter")
+
+  const transcript = page.getByTestId("transcript")
+  const completed = transcript.getByTestId("cloud-tool-notice").filter({ hasText: "Inventory lookup · Completed" })
+  const interrupted = transcript.getByText("the gateway response was interrupted after a hosted tool started", { exact: false }).first()
+  await expect(completed).toBeVisible()
+  await expect(interrupted).toBeVisible()
+  await waitForIdle(page)
+  await reloadOpenConversation(page)
+  await expect(completed).toBeVisible()
+  await expect(interrupted).toBeVisible()
+  expect(await (await request.get("/__fixture/interrupted-requests")).text()).toBe("1")
+})
