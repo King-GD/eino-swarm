@@ -288,7 +288,9 @@ export function Transcript({
             const live = collapseProcess ? !afterCompletion && liveTurn === turnId : i === liveAt
             const managed = collapseProcess && !afterCompletion && (live || (turn?.endedAt && turn.status !== "running"))
             const split = managed ? splitProcesses.get(turnId) : undefined
-            const choice = JSON.stringify([threadId, turnId, live])
+            // Continuing a failed turn keeps its ID. Each new terminal event
+            // starts collapsed even if the reader inspected the earlier failure.
+            const choice = JSON.stringify([threadId, turnId, live ? "live" : turn?.completedSeq || turn?.endedAt])
             const shared = managed ? {
               items: split?.items,
               standaloneActivity: i === liveAt,

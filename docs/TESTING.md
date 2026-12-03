@@ -4981,7 +4981,9 @@ failed tools retain their error state, Find reveals a lone thought, and work
 still aggregates when another row arrives. `work-fold.test.tsx` keeps pending
 hidden registry activity visible. `frontend/e2e/work-fold.spec.ts` walks the
 single-thought and single-exec controls through replayed log events and the
-multi-row fold through replayed events. The offline-provider conversation
+multi-row fold through replayed events. `transcript-boundary.test.tsx` opens a
+failed turn's process, continues the same turn, and checks that completion
+folds it again while leaving the final answer visible. The offline-provider conversation
 suite also verifies the live chrome on directly rendered work rows.
 `frontend/e2e/schedules.spec.ts` opens the lone `report_schedule` row directly
 when checking completion evidence, without expecting a one-tool aggregate.

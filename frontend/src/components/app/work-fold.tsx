@@ -122,7 +122,7 @@ export function TurnBlockList({
     const id = item.type === "block" ? item.block.id : item.blocks[0].id
     if (id === anchor) {
       rows.push(<Disclosure key="process-heading" open={expanded} onOpenChange={setOpen}
-        testId={running ? "work-fold" : "turn-process"} className={running ? "wb-thread-work wb-live-work" : undefined}
+        testId={running ? "work-fold" : "turn-process"} className={running ? "wb-thread-work wb-live-work" : "wb-thread-work"}
         summary={running ? <>
           <Loader2 aria-hidden className="size-3.5 shrink-0 animate-spin" />
           <SwapLine itemKey={frame?.id ?? "process"} text={frame ? formatWorkTicker(frame, t) : t(planningTail ? "transcript.planningMoves" : "transcript.processDetails")} active />
