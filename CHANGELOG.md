@@ -8,6 +8,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Voice settings drawers keep their width limit in the redesigned Settings.
+- Scheduled findings keep their source notice visible when the execution
+  process is folded.
 - Desktop and Web find question titles, text, and submitted answers during and
   after the turn.
 - Desktop and Web find matches in loaded conversation details while keeping

@@ -743,8 +743,9 @@ Conversation lists mark these rows **Scheduled result** and show the schedule
 ID and source conversation when one exists. On desktop and Web, the schedule
 ID opens the task. The source opens the original conversation on desktop, Web,
 and paired phones. Earlier result conversations keep their own history.
-**Open findings** in Scheduled still opens the corresponding result, with a
-count when several fires are unread. Workers cannot schedule.
+**Open findings** in Scheduled opens the corresponding result, with a count
+when several fires are unread. Its **Scheduled check.** notice stays visible
+when the execution process is folded. Workers cannot schedule.
 
 A conversation whose next turn is a parked wait keeps a clock in the list, so
 it does not look Idle. The title bar says **Waiting**. That banner is not a

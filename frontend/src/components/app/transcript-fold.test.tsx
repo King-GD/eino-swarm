@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { Transcript } from "./transcript"
 import type { TranscriptState } from "@/lib/transcript"
-import { emptyTranscript } from "@/lib/transcript"
+import { emptyTranscript, reduceEvents } from "@/lib/transcript"
 import { useApp } from "@/store/app"
 
 function mixedWorkState(): TranscriptState {
@@ -119,6 +119,29 @@ describe("user transcript mode", () => {
     expect(screen.queryByTestId("thought-toggle")).toBeNull()
     expect(screen.queryByText("read")).toBeNull()
     expect(screen.getByText("here is the result")).toBeInTheDocument()
+  })
+
+  it.each(["", "Scheduled inventory check."])("keeps the result source visible with event text %j", (text) => {
+    const event = { thread_id: "thread", turn_id: "turn", agent_id: "manager", created_at: "2026-01-01T00:00:00Z" }
+    const findings = "One listing changed."
+    const state = reduceEvents(emptyTranscript(), [
+      { ...event, seq: 1, kind: "schedule_fired", text },
+      { ...event, seq: 2, kind: "reasoning", text: "Comparing listings" },
+      { ...event, seq: 3, kind: "schedule_report", text: JSON.stringify({ findings }) },
+      { ...event, seq: 4, kind: "agent_message", text: findings },
+      { ...event, seq: 5, kind: "done", text: findings, created_at: "2026-01-01T00:00:02Z" },
+    ])
+
+    render(<Transcript state={state} loaded onSelectAgent={() => {}} />)
+    const process = screen.getByTestId("turn-process")
+    expect(process).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByTestId("thought-toggle")).toBeNull()
+    expect(screen.getByTestId("schedule-notice")).toHaveTextContent(text || "Scheduled check.")
+    expect(screen.getByText(findings)).toBeVisible()
+
+    fireEvent.click(process)
+    expect(screen.getByTestId("thought-toggle")).toBeVisible()
+    expect(screen.getAllByTestId("schedule-notice")).toHaveLength(1)
   })
 
   it("keeps one running indicator and one clock when a thought switches to a tool group", () => {

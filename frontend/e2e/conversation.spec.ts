@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test"
 
 import { liveWorkFold, showDeveloperLog, userMessageGap } from "./composer-plate"
-import { composer, filterFiles, freshConversation, openFiles, reloadOpenConversation, send, statusBadge, waitForIdle } from "./session"
+import { composer, expandTurnProcess, filterFiles, freshConversation, openFiles, reloadOpenConversation, send, statusBadge, waitForIdle } from "./session"
 
 test.afterEach(async ({ request }) => {
   await request.put("/api/settings", { data: { ui: { transcript_mode: "user" } } })
@@ -872,12 +872,11 @@ test("auto-compacts when prompt tokens pass the configured budget", async ({
     await waitForIdle(page)
     const before = await page.getByTestId("user-message").count()
     await send(page, "the second request")
-    await expect(page.getByTestId("transcript")).toContainText(
-      "Context compressed",
-      { timeout: 60_000 },
-    )
     await waitForIdle(page)
-    await expect(page.getByTestId("transcript")).toContainText("tokens")
+    const transcript = page.getByTestId("transcript")
+    await expandTurnProcess(transcript.getByTestId("turn-process").last())
+    await expect(transcript).toContainText("Context compressed")
+    await expect(transcript).toContainText("tokens")
     await expect(page.getByTestId("user-message")).toHaveCount(before + 1)
     await page.getByTestId("compact-briefing-open").last().click()
     const briefing = page.getByTestId("compact-briefing")

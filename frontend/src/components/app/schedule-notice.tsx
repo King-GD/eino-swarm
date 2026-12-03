@@ -14,7 +14,7 @@ export function isScheduleId(detail?: string): boolean {
 
 /** Armed / cancelled / fired chips. CompactNotice would treat sch_… as a briefing. */
 export function isScheduleNotice(block: Block): boolean {
-  if (isScheduleId(block.detail)) return true
+  if (block.scheduleFired || isScheduleId(block.detail)) return true
   return (
     block.text === "A wait is armed." ||
     block.text === "A wait was cancelled." ||

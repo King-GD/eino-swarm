@@ -75,7 +75,10 @@
 /* Radix portals these beside the sheet; SurfaceProvider marks the ones Settings opened. */
 [data-surface=settings]:is([role=listbox],[role=menu],[role=dialog]) {
   border-radius: var(--wb-menu-radius); border-color: var(--wb-seam); background: hsl(var(--popover));
-  box-shadow: var(--wb-overlay-shadow); max-width: calc(100vw - 24px);
+  box-shadow: var(--wb-overlay-shadow);
+}
+[data-surface=settings]:is([role=listbox],[role=menu],[role=dialog]:not([data-side=right])) {
+  max-width: calc(100vw - 24px);
 }
 [data-surface=settings] :is([role=option],[role=menuitem]) {
   min-height: var(--wb-control); border-radius: var(--wb-control-radius);

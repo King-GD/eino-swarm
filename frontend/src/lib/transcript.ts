@@ -93,6 +93,8 @@ export interface Block {
   text: string
   /** Source goal event for chat projection; the original receipt stays in Trace. */
   goalNoticeKind?: "goal_resumed" | "goal_continued"
+  /** The firing receipt identifies a scheduled result outside its folded process. */
+  scheduleFired?: boolean
   /** Only successful/in-flight compaction receives secondary status styling. */
   compacted?: boolean
   /** Shared service cooldown identity, independent of the waiting role/turn. */

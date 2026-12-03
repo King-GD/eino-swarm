@@ -164,7 +164,8 @@ function keepOutsideProcess(block: Block, visibleAnswer?: string) {
     case "answer": return block.id === visibleAnswer
     case "question": return Boolean(block.question?.pending)
     case "confirm": return Boolean(block.confirm?.pending || !block.confirm?.continued)
-    case "notice": return Boolean(block.generation || block.goalNoticeKind) || isArmedWaitNotice(block.text) || isGoalHoldNotice(block.text) || block.text === "Standing objective completed."
+    case "notice": return Boolean(block.generation || block.goalNoticeKind || block.scheduleFired) ||
+      isArmedWaitNotice(block.text) || isGoalHoldNotice(block.text) || block.text === "Standing objective completed."
     default: return false
   }
 }

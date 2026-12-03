@@ -118,13 +118,14 @@ test("managed Gateway speech keeps independent controls and editable parameters"
     await settings.getByRole("tab", { name: "Models", exact: true }).click()
     await openOutput()
     await expect(voice).toHaveText("bright")
-    for (const width of [1024, 1920]) {
+    for (const width of [390, 1024, 1920]) {
       await page.setViewportSize({ width, height: 1100 })
       await expect.poll(async () => {
         const bounds = await output.boundingBox()
         return bounds ? Math.abs(bounds.x + bounds.width - width) : Infinity
       }).toBeLessThan(2)
-      expect((await output.boundingBox())!.width).toBeLessThanOrEqual(512)
+      const layoutWidth = await output.evaluate((drawer) => (drawer as HTMLElement).offsetWidth)
+      expect(layoutWidth).toBeLessThanOrEqual(Math.min(width, 512))
       await page.screenshot({ path: testInfo.outputPath(`gateway-speech-${width}.png`) })
     }
     await page.keyboard.press("Escape")
