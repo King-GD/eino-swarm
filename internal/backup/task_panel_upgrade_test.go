@@ -15,12 +15,22 @@ import (
 
 func TestRestoreUpgradesLegacyEASMPanelAndKeepsItsHistory(t *testing.T) {
 	clearEnv(t)
-	legacy, current, err := easm.PanelDefinitions()
+	published, err := easm.PanelVersions()
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, kind := range []Kind{KindFull, KindProject} {
-		t.Run(string(kind), func(t *testing.T) {
+	v1, v2, current := published[0], published[1], published[len(published)-1]
+	for _, tc := range []struct {
+		legacy taskpanel.Definition
+		kind   Kind
+	}{
+		{v1, KindFull},
+		{v1, KindProject},
+		{v2, KindFull},
+		{v2, KindProject},
+	} {
+		legacy, kind := tc.legacy, tc.kind
+		t.Run("v"+legacy.Version+"/"+string(kind), func(t *testing.T) {
 			ctx := t.Context()
 			dir := t.TempDir()
 			cfg, err := config.Load(dir)
@@ -53,7 +63,14 @@ func TestRestoreUpgradesLegacyEASMPanelAndKeepsItsHistory(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			archivedUpdate := taskpanel.Update{ProtocolVersion: taskpanel.ProtocolVersion, PanelID: panel.ID, OperationID: "archived", BaseRevision: panel.Revision, Kind: "patch", Operations: json.RawMessage(`[{"op":"add","path":"/query","value":"saved"}]`)}
+			observations := json.RawMessage(`[{"op":"add","path":"/query","value":"saved"}]`)
+			if legacy.Version == easm.PreviousPanelVersion {
+				observations = json.RawMessage(`[
+					{"op":"add","path":"/query","value":"saved"},
+					{"op":"add","path":"/clouds","value":[{"name":"fixture cloud","category":"cloud","assets":3,"ips":2,"services":[]}]}
+				]`)
+			}
+			archivedUpdate := taskpanel.Update{ProtocolVersion: taskpanel.ProtocolVersion, PanelID: panel.ID, OperationID: "archived", BaseRevision: panel.Revision, Kind: "patch", Operations: observations}
 			archived, err := st.PublishTaskPanel(ctx, source, archivedUpdate)
 			if err != nil {
 				t.Fatal(err)
@@ -68,8 +85,8 @@ func TestRestoreUpgradesLegacyEASMPanelAndKeepsItsHistory(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			// A failed import rolls back to the exact local v1 binding, even
-			// when its temporarily committed replacement used v2.
+			// A failed file swap must restore the exact local binding even
+			// after the replacement database had advanced its panel definition.
 			opt := RestoreOptions{DataDir: dir, DB: db, Path: path, Confirm: true, Replace: kind == KindFull, ReplaceProject: kind == KindProject}
 			failure := errors.New("cannot swap backup files")
 			beforeFileSwap = func() error { return failure }
@@ -80,7 +97,7 @@ func TestRestoreUpgradesLegacyEASMPanelAndKeepsItsHistory(t *testing.T) {
 			}
 			rolledBack, err := st.VisibleTaskPanel(ctx, thread.ID, panel.ID)
 			if err != nil || rolledBack.ID != local.ID || rolledBack.Revision != local.Revision || rolledBack.Source != local.Source || !bytes.Equal(rolledBack.State, local.State) || !taskpanel.DefinitionsMatch(rolledBack.Definition, legacy) {
-				t.Fatalf("rollback lost the local v1 panel: id=%s revision=%d version=%s err=%v", rolledBack.ID, rolledBack.Revision, rolledBack.PluginVersion, err)
+				t.Fatalf("rollback lost the local panel: id=%s revision=%d version=%s err=%v", rolledBack.ID, rolledBack.Revision, rolledBack.PluginVersion, err)
 			}
 
 			if _, err := Restore(ctx, opt); err != nil {
@@ -95,12 +112,12 @@ func TestRestoreUpgradesLegacyEASMPanelAndKeepsItsHistory(t *testing.T) {
 			}
 			receipt, err := st.PublishTaskPanel(ctx, source, archivedUpdate)
 			if err != nil || receipt.ID != archived.ID || receipt.PluginVersion != legacy.Version || receipt.Revision != archived.Revision || receipt.Source != archived.Source || !bytes.Equal(receipt.State, archived.State) || !taskpanel.DefinitionsMatch(receipt.Definition, legacy) {
-				t.Fatalf("restored historical v1 receipt changed: id=%s revision=%d version=%s err=%v", receipt.ID, receipt.Revision, receipt.PluginVersion, err)
+				t.Fatalf("restored historical receipt changed: id=%s revision=%d version=%s err=%v", receipt.ID, receipt.Revision, receipt.PluginVersion, err)
 			}
 			collect := taskpanel.Update{ProtocolVersion: taskpanel.ProtocolVersion, PanelID: panel.ID, OperationID: "collect-clouds", BaseRevision: restored.Revision, Kind: "patch", Operations: json.RawMessage(`[{"op":"add","path":"/clouds","value":[]}]`)}
 			collected, err := st.PublishTaskPanel(ctx, source, collect)
 			if err != nil || collected.Revision != restored.Revision+1 || !bytes.Contains(collected.State, []byte(`"clouds":[]`)) {
-				t.Fatalf("restored panel could not publish v2 cloud results: revision=%d err=%v", collected.Revision, err)
+				t.Fatalf("restored panel could not publish cloud results: revision=%d err=%v", collected.Revision, err)
 			}
 		})
 	}
