@@ -34,6 +34,23 @@ test("bound PC changes persist on reopen with a independent first-byte preview a
   await page.screenshot({ path: info.outputPath("saved-PC-timeouts.png") })
 })
 
+test("PC-wide waits stay effective while a provider fallback is edited and reopened", async ({ page }) => {
+  await start(page, "override")
+  await expect(first(page)).toHaveValue("30")
+  await expect(idle(page)).toHaveValue("300")
+  await expect(sheet(page).getByText("此电脑统一等待首包 30 秒。")).toBeVisible()
+  await expect(sheet(page).getByText("此电脑统一允许流空闲 120 秒。")).toBeVisible()
+  await first(page).fill("90")
+  await expect(sheet(page).getByText("此电脑统一等待首包 30 秒。")).toBeVisible()
+  await expect(sheet(page).getByText("保存后的首包等待：90 秒。")).toHaveCount(0)
+  await save(page).click()
+  await expect(sheet(page).getByText("电脑超时已保存。")).toBeVisible()
+  await close(page)
+  await open(page)
+  await expect(first(page)).toHaveValue("90")
+  await expect(sheet(page).getByText("此电脑统一等待首包 30 秒。")).toBeVisible()
+})
+
 test("legacy PC feedback remains local without invented editable defaults", async ({ page }, info) => {
   await start(page, "legacy")
   await expect(sheet(page).getByRole("alert")).toHaveText("请更新电脑端以编辑超时。")

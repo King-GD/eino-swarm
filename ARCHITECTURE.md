@@ -730,10 +730,10 @@ PC and paired-phone model choices: the server's explicit conversation default,
 or the `conversation` alias when no default is given. Other functional bindings
 remain available to their own callers, even when their transport type is `chat`.
 Original gateway catalogs retain their ordinary model-type filtering.
-The projection exists only in
-memory: `internal/config` rejects the reserved prefix in `models.providers`, and
-`models.default_source` (`account`/`provider`, migrated from the old
-default-provider rule) picks which one a new conversation starts on.
+The projection exists only in memory. `internal/config` rejects the reserved
+prefix in `models.providers`. `models.default_source` (`account`/`provider`,
+migrated from the old default-provider rule) picks which one a new conversation
+starts on.
 The client has LOCAL and gateway execution sources. The persisted default name
 `fofa` remains compatible. `provider.ModelPolicy` projects the active source,
 server edit permission and functional defaults. LOCAL preserves signed-in catalogs beside personal providers without applying a managed selection lock. Editable gateways combine their preset with scoped explicit overrides;
@@ -1118,8 +1118,9 @@ is created by refreshing the directory.
 
 Phone **Menu → PC timeouts** uses the separate `get_timeouts` /
 `set_timeouts` Pairlink operations. The host sends a narrow DTO with worker
-lifetime, provider IDs/labels and independent first-byte/stream-idle seconds;
-it does not send endpoint URLs, credentials or the full settings document.
+lifetime, provider IDs and labels, independent first-byte and stream-idle
+seconds, and active local Agent overrides for readback. Endpoint URLs,
+credentials and the full settings document stay on the PC.
 `internal/config/update.go` serializes saves against the latest configuration,
 clones a detached candidate, persists it atomically, then publishes it. Readers
 use snapshots; `internal/engine/config_update.go` invalidates provider caches
@@ -1342,6 +1343,13 @@ instructions; model-selected calls still have the same external-effect boundary
 as other configured tools.
 
 ## Model service recovery
+
+The provider pool applies `model_timeouts` at chat client construction. These
+local Agent preferences apply to both account and personal providers. A
+positive value overrides the corresponding provider budget, and zero inherits
+it. An active client keeps its response-header and stream-idle limits. New
+clients, including those opened for a stored turn's Retry, read the saved
+preferences. The separate worker watchdog uses `swarm.agent_timeout_seconds`.
 
 Chat requests obtained from `provider.Pool` share an in-process recovery gate
 by URL origin, across provider IDs, models, roles and turns. Healthy calls stay

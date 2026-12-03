@@ -6,7 +6,12 @@ import { AlertTriangle, RotateCcw } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { localizeNotice } from "@/lib/i18n"
 import { isModelRequestBlocked } from "@/lib/model-request-blocked"
-import { firstByteTimeoutDuration, firstByteTimeoutSettingsKey } from "@/lib/first-byte-timeout"
+import {
+  FIRST_BYTE_TIMEOUT_SETTINGS_KEY,
+  STREAM_IDLE_TIMEOUT_SETTINGS_KEY,
+  firstByteTimeoutDuration,
+  streamIdleTimeoutDuration,
+} from "@/lib/model-timeouts"
 import {
   isOutputBudgetError,
   MAX_COMPLETION_SETTINGS_KEY,
@@ -30,7 +35,7 @@ export function TranscriptError({
   const t = useT()
   const budget = isOutputBudgetError(text)
   const firstByte = firstByteTimeoutDuration(text)
-  const providerId = useApp((s) => s.turns.find((turn) => turn.id === turnId)?.provider_id)
+  const idle = streamIdleTimeoutDuration(text)
   const running = useApp((s) => s.status.running || s.transcript.running)
   const latest = useApp((s) => s.transcript.turns.at(-1))
   const unavailable = useApp((s) => !s.loaded || !s.activeId || s.status.awaiting_answer || s.meta?.startup === "restoring")
@@ -40,21 +45,21 @@ export function TranscriptError({
   return (
     <div
       className="my-2 flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-(length:--chrome-font-size) text-destructive"
-      data-testid={budget ? "output-budget-error" : firstByte ? "first-byte-timeout-error" : undefined}
+      data-testid={budget ? "output-budget-error" : firstByte ? "first-byte-timeout-error" : idle ? "stream-idle-timeout-error" : undefined}
     >
       <AlertTriangle className="mt-0.5 size-4 shrink-0" />
       <div className="min-w-0">
         <p className="stream-text">{localizeNotice(text, t.locale)}</p>
-        {firstByte ? (
+        {firstByte || idle ? (
           <div className="mt-1">
-            <p>{t("transcript.firstByteTimeoutHint")}</p>
+            <p>{t(firstByte ? "transcript.firstByteTimeoutHint" : "transcript.streamIdleTimeoutHint")}</p>
             <Button
               type="button"
               variant="link"
               className="h-auto px-0 py-0 text-(length:--chrome-font-size) text-destructive underline underline-offset-4"
-              onClick={() => openSettings("models", firstByteTimeoutSettingsKey(providerId ?? ""))}
+              onClick={() => openSettings("swarm", firstByte ? FIRST_BYTE_TIMEOUT_SETTINGS_KEY : STREAM_IDLE_TIMEOUT_SETTINGS_KEY)}
             >
-              {t("transcript.firstByteTimeoutSettings")}
+              {t(firstByte ? "transcript.firstByteTimeoutSettings" : "transcript.streamIdleTimeoutSettings")}
             </Button>
           </div>
         ) : null}

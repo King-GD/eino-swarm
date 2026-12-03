@@ -1,3 +1,4 @@
+import { STREAM_IDLE_TIMEOUT_SETTINGS_KEY } from "./model-timeouts"
 import { isOutputBudgetError, MAX_COMPLETION_SETTINGS_KEY } from "./output-budget"
 
 export const AGENT_TIMEOUT_SETTINGS_KEY = "agent_timeout_seconds"
@@ -7,7 +8,7 @@ type AgentFailure =
   | { kind: "timeout"; duration: string; section: "swarm"; settingsKey: typeof AGENT_TIMEOUT_SETTINGS_KEY }
   | { kind: "max_turns"; section: "swarm"; settingsKey: typeof AGENT_MAX_TURNS_SETTINGS_KEY }
   | { kind: "output_budget"; section: "swarm"; settingsKey: typeof MAX_COMPLETION_SETTINGS_KEY }
-  | { kind: "provider_idle"; duration: string; section: "models"; settingsKey: "" }
+  | { kind: "provider_idle"; duration: string; section: "swarm"; settingsKey: typeof STREAM_IDLE_TIMEOUT_SETTINGS_KEY }
   | { kind: "unknown" }
 
 /** Only error formats emitted by this worker identify a setting. A provider
@@ -25,7 +26,7 @@ export function agentFailure(error: string | undefined, agentId: string): AgentF
   }
   const idle = /^(?:failed to receive stream chunk: )?provider: stream idle timeout after (\S+)$/.exec(modelError ?? "")
   if (idle && duration.test(idle[1])) {
-    return { kind: "provider_idle", duration: idle[1], section: "models", settingsKey: "" }
+    return { kind: "provider_idle", duration: idle[1], section: "swarm", settingsKey: STREAM_IDLE_TIMEOUT_SETTINGS_KEY }
   }
   if (isOutputBudgetError(text)) {
     return { kind: "output_budget", section: "swarm", settingsKey: MAX_COMPLETION_SETTINGS_KEY }

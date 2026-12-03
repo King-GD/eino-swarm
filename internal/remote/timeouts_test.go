@@ -139,16 +139,29 @@ func TestTimeoutSettingsRoundTripOverEncryptedPairlinkKeepsConnectionUsable(t *t
 	}
 	r := newFollowupRelay(t, e)
 	first := r.rpc(t, Request{ID: "read", Op: OpGetTimeouts})
-	if !first.OK || first.TimeoutSettings.AgentTimeoutSeconds != 600 || first.TimeoutSettings.Providers[0].FirstByteTimeoutSeconds != 30 {
+	if !first.OK || first.TimeoutSettings.AgentTimeoutSeconds != 600 || first.TimeoutSettings.Providers[0].FirstByteTimeoutSeconds != 30 ||
+		first.TimeoutSettings.ModelTimeouts != nil {
 		t.Fatalf("wire read=%+v", first)
+	}
+
+	// A concurrent desktop override remains in force when an already-paired
+	// phone edits the provider's underlying configured value.
+	overrides := config.ModelTimeoutConfig{FirstByteTimeoutSeconds: 90, StreamIdleTimeoutSeconds: 11}
+	if err := e.UpdateConfig(func(c *config.Config) error { c.ModelTimeouts = overrides; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	refused := r.rpc(t, Request{ID: "override", Op: OpSetTimeouts, TimeoutSettings: json.RawMessage(`{"model_timeouts":{"first_byte_timeout_seconds":40}}`)})
+	if refused.OK || refused.Code != "bad_request" {
+		t.Fatalf("phone can edit the host overrides: %+v", refused)
 	}
 	saved := r.rpc(t, Request{ID: "save", Op: OpSetTimeouts, TimeoutSettings: json.RawMessage(`{"agent_timeout_seconds":3600,"providers":[{"id":"p","first_byte_timeout_seconds":45}]}`)})
 	if !saved.OK || saved.TimeoutSettings.AgentTimeoutSeconds != 3600 || saved.TimeoutSettings.Providers[0].FirstByteTimeoutSeconds != 45 {
 		t.Fatalf("wire save=%+v", saved)
 	}
 	readback := r.rpc(t, Request{ID: "readback", Op: OpGetTimeouts})
-	if !readback.OK || readback.TimeoutSettings.Providers[0].EffectiveFirstByteTimeoutSeconds != 45 {
-		t.Fatal("wire readback")
+	if !readback.OK || readback.TimeoutSettings.Providers[0].EffectiveFirstByteTimeoutSeconds != 90 ||
+		readback.TimeoutSettings.ModelTimeouts == nil || *readback.TimeoutSettings.ModelTimeouts != overrides {
+		t.Fatalf("wire readback=%+v", readback)
 	}
 	if list := r.rpc(t, Request{ID: "still-connected", Op: OpList}); !list.OK {
 		t.Fatal("settings dropped encrypted link")
@@ -160,7 +173,8 @@ func TestTimeoutSettingsRoundTripOverEncryptedPairlinkKeepsConnectionUsable(t *t
 		}
 	}
 	disk, err := config.Load(e.Config().DataDir())
-	if err != nil || disk.Swarm.AgentTimeoutSeconds != 3600 || disk.Models.Providers[0].FirstByteTimeoutSeconds != 45 {
+	if err != nil || disk.Swarm.AgentTimeoutSeconds != 3600 || disk.Models.Providers[0].FirstByteTimeoutSeconds != 45 ||
+		disk.ModelTimeoutsSnapshot() != overrides {
 		t.Fatal("wire save not persisted")
 	}
 }

@@ -46,6 +46,8 @@ export function PCTimeoutSheet({ link, hostLabel, onClose }: { link: RemoteLink;
     return () => { removeBack(); window.removeEventListener("keydown", escape); if (previous?.isConnected) previous.focus() }
   }, [])
   const busy = state.loading || state.saving
+  const firstByteOverride = state.settings?.model_timeouts?.first_byte_timeout_seconds ?? 0
+  const streamIdleOverride = state.settings?.model_timeouts?.stream_idle_timeout_seconds ?? 0
   return createPortal(
     <div className="fixed inset-0 z-50 flex flex-col justify-end">
       <button type="button" aria-label={t("home.close")} className="absolute inset-0 bg-foreground/40" onClick={onClose} />
@@ -58,6 +60,13 @@ export function PCTimeoutSheet({ link, hostLabel, onClose }: { link: RemoteLink;
           <p className="text-sm text-muted-foreground">{t("pcTimeouts.scope")}</p>
           {state.loading ? <p role="status">{t("pcTimeouts.loading")}</p> : null}
           {state.draft ? <>
+            {firstByteOverride > 0 || streamIdleOverride > 0 ? (
+              <div className="space-y-1 text-sm text-muted-foreground">
+                {firstByteOverride > 0 ? <p>{t("pcTimeouts.hostFirst", { seconds: String(firstByteOverride) })}</p> : null}
+                {streamIdleOverride > 0 ? <p>{t("pcTimeouts.hostIdle", { seconds: String(streamIdleOverride) })}</p> : null}
+                <p>{t("pcTimeouts.hostOverrideHint")}</p>
+              </div>
+            ) : null}
             <SecondsField caption={t("pcTimeouts.agent")} value={state.draft.agent}
               disabled={busy || state.unsupported} onChange={state.editAgent} />
             {state.draft.providers.length === 0 ? <p className="text-sm text-muted-foreground">{t("pcTimeouts.empty")}</p> : null}
@@ -66,7 +75,7 @@ export function PCTimeoutSheet({ link, hostLabel, onClose }: { link: RemoteLink;
               const label = provider.label || provider.id
               const first = positiveSeconds(row.first), idle = positiveSeconds(row.idle)
               const edited = Number(row.first) !== provider.first_byte_timeout_seconds || Number(row.idle) !== provider.timeout_seconds
-              const effective = first && idle ? first : null
+              const effective = first && idle ? (edited ? first : provider.effective_first_byte_timeout_seconds) : null
               return <fieldset key={row.id} className="flex min-w-0 flex-col gap-3 rounded-xl border border-border p-3">
                 <legend className="max-w-full wrap-break-word px-1 text-sm font-medium">{label}</legend>
                 <SecondsField caption={t("pcTimeouts.first")} label={t("pcTimeouts.first") + " · " + label}
@@ -75,7 +84,9 @@ export function PCTimeoutSheet({ link, hostLabel, onClose }: { link: RemoteLink;
                 <SecondsField caption={t("pcTimeouts.idle")} label={t("pcTimeouts.idle") + " · " + label}
                   value={row.idle} disabled={busy || state.unsupported}
                   onChange={(value) => state.editProvider(row.id, "idle", value)} />
-                <p className="text-xs text-muted-foreground">{effective === null ? t("pcTimeouts.previewInvalid") : t(edited ? "pcTimeouts.preview" : "pcTimeouts.effective", { seconds: String(effective) })}</p>
+                {firstByteOverride === 0 ? (
+                  <p className="text-xs text-muted-foreground">{effective === null ? t("pcTimeouts.previewInvalid") : t(edited ? "pcTimeouts.preview" : "pcTimeouts.effective", { seconds: String(effective) })}</p>
+                ) : null}
               </fieldset>
             })}
           </> : null}

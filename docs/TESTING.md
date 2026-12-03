@@ -9286,31 +9286,36 @@ reconnect, cancellation and ambiguous managed header loss.
 the public error wrapper without adding another model retry loop. Run
 `go test -race ./internal/config ./internal/provider ./internal/server ./internal/engine`.
 
-`frontend/src/components/app/transcript-error.test.tsx` checks that the error
-opens the failed turn's provider, focuses the first-byte field and saves a longer
-wait while leaving the other provider alone. It also checks localized durations,
-an unavailable turn, and the absence of first-byte advice for an idle timeout.
-`frontend/src/lib/first-byte-timeout.test.ts` checks Go duration parsing and
-provider-specific settings anchors; `frontend/src/components/app/model-settings.test.tsx`
-covers editing the independent field. Run
-`cd frontend && npm test -- transcript-error.test.tsx model-settings.test.tsx first-byte-timeout.test.ts`.
-`frontend/src/components/app/skill-tidy-card.test.tsx` checks that catalog-tidy
-header failures also give configuration guidance without inventing a fixed wait.
+`internal/config/model_timeouts_test.go` and
+`internal/server/model_timeouts_settings_test.go` check defaults, independent
+patches, input validation and persistence. `internal/provider/model_timeouts_http_test.go`
+uses real loopback Chat Completions and managed Responses endpoints to separate
+header waits from idle waits and verify client construction after a save.
 
-`frontend/e2e/api-error.spec.ts` includes the real loopback adapter recovery:
-one-second first-byte and idle values fail against a 1.2-second header delay
-after exactly two HTTP attempts. The error survives reload and its button opens
-the focused provider field. Changing only the first-byte wait to three seconds
-persists through Settings reopen, and resending succeeds with the same idle
-value. Failed and successful turns retain their own Trace, screenshots and
-`first-byte-traces.json`. Run
-`cd frontend && ZWAI_E2E_MODEL_API_ERROR=1 npm run e2e -- api-error.spec.ts`.
+`frontend/src/components/app/transcript-error.test.tsx` checks that each timeout
+error opens the matching local field in Swarm settings regardless of model
+source. It covers a missing historical turn, older idle error text and the
+narrow autosave payload. `frontend/src/lib/model-timeouts.test.ts` checks
+duration parsing. `frontend/src/components/app/model-settings.test.tsx` checks
+editing the provider fallback.
 
-Native macOS acceptance uses the same loopback endpoint in `ci-macOS` and the
-isolated case lifecycle above: send in the actual desktop window, follow the timeout button, verify
-the provider field receives focus, increase one to three seconds, close Settings
-and resend. Inspect the successful response and Idle state in that window, and
-read Settings and both turn rows back to verify persistence and terminal status.
+`frontend/e2e/api-error.spec.ts` sends real loopback Chat Completions requests.
+A one-second provider wait fails against a delayed response. The error survives
+reload and opens the local first-byte field. A three-second local override
+survives reopening, while readback keeps the provider's original fields and
+the next request succeeds. Run it with `ZWAI_E2E_MODEL_API_ERROR=1`.
+`frontend/e2e/gateway-tool-events.spec.ts` checks the same Swarm controls on
+a managed account. One Responses case delays headers and another sends headers
+before going silent. Each error focuses its own setting, and after a save,
+Retry succeeds on the original turn. Build the frontend and run this spec with
+`ZWAI_E2E_GATEWAY_TOOL_EVENTS=1` and `ZWAI_TOOL_EVENTS_ASSETS` set to its built
+`dist` directory. Use a private port and Playwright output directory.
+
+Native macOS acceptance for the timeout flow uses the same loopback endpoint
+in `ci-macOS` and the isolated case lifecycle above. Send in the desktop window,
+trigger the timeout, follow the button to the local field, increase the wait
+and submit another request. Observe the result and Idle state in that window.
+Read settings and turn rows back to verify persistence and terminal status.
 
 ## Issue #74 complete-main release review regressions
 

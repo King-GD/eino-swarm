@@ -165,10 +165,15 @@ If the endpoint rejects the setting or still returns reasoning, the turn
 reports an error. GLM-5.3 and GLM-5.3-Flash require thinking. A thought that is
 still streaming is not cut off by the request timeout.
 
-If the model sends no first byte, open its provider and raise **First-byte
-timeout (seconds)** (default 30). The error's **Configure first-byte timeout**
-button opens that field. **Request timeout (seconds)** is silence after the
-stream starts. On macOS desktop, a LAN endpoint needs Local Network permission.
+Open **Settings → Swarm → Model request timeouts** to adjust how long this
+computer waits for a model. **First-byte timeout** controls the wait for the
+response to start. **Stream idle timeout** controls how long an open response
+may go without sending data. Zero uses the provider setting or the default
+of 30 seconds for first byte and 300 seconds for stream idle. The **Sub-agent
+timeout** below sets a separate total lifetime. Each timeout error opens its
+matching field. After editing, return to the conversation and click **Retry**.
+
+On macOS desktop, a LAN endpoint needs Local Network permission.
 The window is not Terminal; `curl` working does not mean zwai can dial.
 
 Conversation search is always keyword (FTS5). **Settings → Models → Semantic

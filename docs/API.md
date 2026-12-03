@@ -616,6 +616,7 @@ provider carries `has_api_key` and `ready` instead.
 ```json
 {"settings": {
   "server": {"addr": "127.0.0.1:8787", "open_browser": true},
+  "model_timeouts": {"first_byte_timeout_seconds": 0, "stream_idle_timeout_seconds": 0},
   "models": {"default": "default", "default_source": "provider", "providers": [
     {"id": "default", "label": "", "base_url": "https://endpoint/v1",
      "model": "some-model", "catalog": ["some-model", "other-model"],
@@ -809,8 +810,18 @@ do not reset it. A new provider or an older configuration file without the field
 uses 30 seconds. Saving invalidates the model pool, and the next turn uses the
 new wait without an engine restart. If both header waits fail, the turn error
 preserves the actual duration as `the model sent no first byte within <duration>`.
-Desktop/Web adds guidance and a button to the failed turn's
-provider in Settings → Models. The provider's one fresh-connection retry remains bounded.
+Desktop and Web link to the local Agent's timeout fields in Settings → Swarm.
+The provider's one fresh-connection retry remains bounded.
+
+`model_timeouts` is a separate local Agent settings section. Its fields
+`first_byte_timeout_seconds` and `stream_idle_timeout_seconds` accept
+nonnegative whole seconds. A positive value takes precedence over the matching
+provider setting for new chat clients. Zero inherits the provider's value or
+default. The settings view returns both configured values. A narrow PUT such
+as `{"model_timeouts":{"first_byte_timeout_seconds":90}}` preserves the other
+timeout and all settings outside this section. An omitted or null value
+preserves that field. Accounts with a managed model selection can save this
+section. A retry opening a client for the saved turn uses the new limits.
 
 ### `GET /api/models`
 
@@ -1635,10 +1646,12 @@ windows. A catalog that would not fit a pairlink frame is `too_large`.
 Only provider IDs/labels and timeout values leave the PC; no keys, URLs or model
 catalogs are included. A missing or nonpositive first-byte setting resolves to
 30 seconds. First-byte and stream-idle budgets are independent, and first-byte
-waiting may exceed stream idle. `effective_first_byte_timeout_seconds` is a
-read-only compatibility field equal to the resolved `first_byte_timeout_seconds`;
-it does not take the minimum with idle. The worker example is the new default,
-not a migration of an explicit saved value.
+waiting may exceed stream idle. The read-only field
+`effective_first_byte_timeout_seconds` reports the active local first-byte
+override when positive, or the resolved provider value otherwise. The
+read-only `model_timeouts` object appears when at least one local override is
+active. Its values follow the same rules as desktop settings. The worker
+example is the default for new configurations.
 
 `set_timeouts` takes a partial `timeout_settings` with only edited fields:
 

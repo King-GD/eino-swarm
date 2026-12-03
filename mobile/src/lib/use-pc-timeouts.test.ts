@@ -61,6 +61,18 @@ describe("bound PC timeout ownership", () => {
     await act(() => result.current.save()); expect(rpc).toHaveBeenCalledTimes(2)
   })
 
+  it.each([
+    null,
+    { first_byte_timeout_seconds: -1, stream_idle_timeout_seconds: 120 },
+    { first_byte_timeout_seconds: 30, stream_idle_timeout_seconds: 9_223_372_037 },
+  ])("rejects a malformed PC-wide timeout reply without showing an effective wait: %j", async (model_timeouts) => {
+    const target = link(vi.fn(async () => ok({ ...settings, model_timeouts } as TimeoutSettings)))
+    const { result } = renderHook(() => usePCTimeouts(target))
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(result.current.error).toBe("Could not load PC timeouts. Try again.")
+    expect(result.current.draft).toBeNull()
+  })
+
   it("loads an empty provider list and can still change only worker lifetime", async () => {
     const target = link(vi.fn(async () => ok({ ...settings, providers: [] })))
     const { result } = renderHook(() => usePCTimeouts(target))
