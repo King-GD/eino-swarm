@@ -96,6 +96,9 @@ test("late review failure keeps its original details reachable through paged his
     expect(failureBox!.y).toBeGreaterThan(boundaryBox!.y)
 
     await expect(transcript.locator(".md").getByText(firstAnswer, { exact: true })).toBeVisible()
+    const processFold = transcript.getByTestId("turn-process")
+    await expect(processFold).toHaveAttribute("aria-expanded", "false")
+    await processFold.click()
     const tool = transcript.getByRole("button", { name: /exec.*printf prior-check/ })
     await expect(tool).toHaveAttribute("aria-expanded", "false")
     await expect(transcript.getByText(toolDetail, { exact: true })).toBeHidden()

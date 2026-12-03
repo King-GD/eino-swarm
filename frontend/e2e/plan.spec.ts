@@ -95,6 +95,14 @@ test("a late question preview leaves one answered card and closes its form", asy
   const ask = page.getByTestId("composer-dock").getByTestId("ask-card")
   const transcript = page.getByTestId("transcript")
   await expect(ask.getByTestId("ask-submit")).toBeVisible()
+
+  const question = "Which approach should this work take?"
+  await page.keyboard.press("ControlOrMeta+f")
+  const find = page.getByRole("textbox", { name: "Find in conversation" })
+  const findCount = page.getByTestId("conversation-find-count")
+  await find.fill(question)
+  await expect(findCount).toHaveText("No results")
+
   await ask.getByTestId("ask-option-safer").click()
   const accepted = page.waitForResponse(response =>
     response.request().method() === "POST" && new URL(response.url()).pathname.endsWith("/answers"))
@@ -104,10 +112,19 @@ test("a late question preview leaves one answered card and closes its form", asy
   await expect(transcript.getByText("Waiting for your answer", { exact: true })).toHaveCount(0)
   await expect(statusBadge(page)).not.toContainText("Your turn")
 
+  const receipt = transcript.getByTestId("ask-card")
+  await expect(findCount).toHaveText("1 / 1 results")
+  await expect(receipt.getByText(question, { exact: true })).toBeVisible()
+  const answer = "Prefer the safer path (Recommended)"
+  await find.fill(answer)
+  await expect(findCount).toHaveText("1 / 1 results")
+  await expect(receipt.getByText(answer, { exact: true })).toBeVisible()
+  await find.press("Escape")
+  await expect(receipt).toHaveCount(0)
+
   await page.evaluate(() => window.dispatchEvent(new Event("release-held-ask-done")))
   await waitForIdle(page)
   await transcript.getByTestId("turn-process").click()
-  const receipt = transcript.getByTestId("ask-card")
   await expect(receipt).toHaveCount(1)
   await expect(receipt).toContainText(/prefer the safer path/i)
 })

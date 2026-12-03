@@ -75,9 +75,13 @@ it("finds loaded process text without fetching folded history", async () => {
   expect(read).toHaveBeenCalledWith("thread", 2, 3, 1, expect.any(AbortSignal))
 })
 
-it.each(["deployment region", "which cluster", "northern cluster", "wait for the canary"])(
-  "finds %s in an answered question without opening the process by hand",
-  async (query) => {
+const questionQueries = ["deployment region", "which cluster", "northern cluster", "wait for the canary"]
+
+it.each(
+  (["running", "done"] as const).flatMap((status) => questionQueries.map((query) => ({ status, query }))),
+)(
+  "finds $query in an answered question when the turn is $status",
+  async ({ status, query }) => {
     const at = "2026-01-01T00:00:00Z"
     const turnId = "turn-1"
     const common = { agentId: "manager", turnId, at }
@@ -105,11 +109,16 @@ it.each(["deployment region", "which cluster", "northern cluster", "wait for the
       },
       { ...common, id: "answer", seq: 4, kind: "answer", text: "Deployment complete" },
     ]
+    const running = status === "running"
     const state: TranscriptState = {
       ...emptyTranscript(),
+      running,
       agentOrder: ["manager"],
-      agents: { manager: { id: "manager", role: "manager", status: "done", activity: "", blocks } },
-      turns: [{ id: turnId, status: "done", userText: blocks[0].text, agentIds: [], startedAt: at, endedAt: at, completedSeq: 5 }],
+      agents: { manager: { id: "manager", role: "manager", status, activity: "", blocks } },
+      turns: [{
+        id: turnId, status, userText: blocks[0].text, agentIds: [], startedAt: at,
+        ...(running ? {} : { endedAt: at, completedSeq: 5 }),
+      }],
     }
 
     useApp.setState({ activeId: "thread", transcriptMode: "user" })
@@ -118,7 +127,12 @@ it.each(["deployment region", "which cluster", "northern cluster", "wait for the
       <Transcript state={state} loaded findQuery={findQuery} onFindCount={onFindCount} onSelectAgent={() => {}} />
     )
     const view = render(transcript(""))
-    const fold = screen.getByTestId("turn-process")
+    const fold = screen.getByTestId(running ? "work-fold" : "turn-process")
+    if (running) {
+      expect(fold).toHaveAttribute("aria-expanded", "true")
+      expect(screen.queryByTestId("ask-card")).not.toBeInTheDocument()
+      fireEvent.click(fold)
+    }
     expect(fold).toHaveAttribute("aria-expanded", "false")
 
     view.rerender(transcript(query))

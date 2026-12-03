@@ -50,7 +50,7 @@ import { TranscriptError } from "@/components/app/transcript-error"
 import { InputThumbs } from "@/components/app/input-thumbs"
 import { GeneratedImageCard } from "@/components/app/generated-image-card"
 import { imageGenerationErrorKey } from "@/lib/messages-image-generation"
-import { FIND_REPAINT_MS, revealBlockIds } from "@/lib/find"
+import { FIND_REPAINT_MS, matchesProcessFind, revealBlockIds } from "@/lib/find"
 import {
   applyFindHighlights,
   clearFindHighlights,
@@ -163,6 +163,7 @@ export function Transcript({
   const activity = state.running ? { pulse: state.pulse, workers: liveWorkers(state), receivedAt: pulseReceivedAt } : undefined
   const beginEdit = useCallback((seq: number) => setEditingSeq(seq), [])
   const cancelEdit = useCallback(() => setEditingSeq(null), [])
+  const findNeedle = findQuery.trim().toLowerCase()
   const revealIds = useMemo(
     () => new Set(revealBlockIds(blocks, findQuery)),
     [blocks, findQuery],
@@ -335,7 +336,10 @@ export function Transcript({
                     elapsed={elapsed}
                     collapseProcess={collapseProcess}
                     threadId={threadId}
-                    reveal={revealIds.has(b.id)}
+                    reveal={revealIds.has(b.id) || (
+                      live && b.kind === "question" && b.question?.answers !== undefined &&
+                      findNeedle !== "" && matchesProcessFind(b, findNeedle, revealIds)
+                    )}
                     onReadAnswer={unpin}
                     completion={inlineCompletion && b.id === clockAnswerId ? completion : undefined}
                     revealIds={b.gatewayChildren?.length ? revealIds : undefined}
