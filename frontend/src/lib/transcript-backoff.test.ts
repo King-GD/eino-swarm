@@ -114,4 +114,22 @@ describe("model request backoff", () => {
     expect(JSON.stringify(state.agents)).not.toContain("answer-a")
     expect(state.agentOrder).toEqual([MANAGER_ID])
   })
+
+  it("keeps invalid classifier receipts off the chat without dropping their stored sequences", () => {
+    const candidate = { scope: "schedule_answer", candidate_id: "answer-a", code: "classification_invalid", detail: "scope_quote" }
+    const events = [
+      ...[5_000, 10_000, 0].map((wait_ms, index) => backoff(JSON.stringify({ ...candidate, attempt: index + 1, wait_ms }), "schedule-answer-policy", index + 1)),
+      backoff(JSON.stringify({ ...candidate, code: "classification_deferred", detail: "invalid", attempt: 3, wait_ms: 0, last_failure: candidate }), "schedule-answer-policy", 4),
+    ]
+    const pending = events.reduce((state, event) => reduceEvent(state, event), emptyTranscript())
+    expect(pending.agentOrder).toEqual([MANAGER_ID])
+    const diagnostics = pending.agents[MANAGER_ID].blocks
+    expect(diagnostics).toHaveLength(4)
+    for (const [index, diagnostic] of diagnostics.entries()) {
+      expect(diagnostic).toMatchObject({ kind: "trace", quiet: true, traceKind: "model_backoff" })
+      expect(JSON.parse(diagnostic.detail ?? "")).toMatchObject({ scope: "schedule_answer", candidate_id: "answer-a", attempt: Math.min(index + 1, 3) })
+    }
+    expect(pending.lastSeq).toBe(4)
+    expect(reduceEvents(emptyTranscript(), events)).toEqual(pending)
+  })
 })

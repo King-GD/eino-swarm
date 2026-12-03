@@ -15,9 +15,13 @@ function draftOf(value: TimeoutSettings): Draft {
 }
 function validSettings(value: TimeoutSettings | undefined): value is TimeoutSettings {
   const positive = (n: number) => Number.isSafeInteger(n) && n > 0 && n <= MAX_TIMEOUT_SECONDS
-  return Boolean(value && positive(value.agent_timeout_seconds) && Array.isArray(value.providers) && value.providers.every((p) =>
+  if (!value || !positive(value.agent_timeout_seconds) || !Array.isArray(value.providers)) return false
+  const overrides = value.model_timeouts
+  if (overrides !== undefined && (!overrides || ![overrides.first_byte_timeout_seconds, overrides.stream_idle_timeout_seconds]
+    .every((seconds) => seconds === 0 || positive(seconds)))) return false
+  return value.providers.every((p) =>
     typeof p.id === "string" && p.id && typeof p.label === "string" && positive(p.timeout_seconds) && positive(p.first_byte_timeout_seconds) && positive(p.effective_first_byte_timeout_seconds),
-  ) && new Set(value.providers.map((p) => p.id)).size === value.providers.length)
+  ) && new Set(value.providers.map((p) => p.id)).size === value.providers.length
 }
 function changedPatch(value: TimeoutSettings, draft: Draft): TimeoutSettingsPatch {
   const patch: TimeoutSettingsPatch = {}

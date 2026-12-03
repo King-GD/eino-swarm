@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-import { defaultAppearance } from "@/lib/appearance"
+import { defaultAppearance, normalizeUISettings } from "@/lib/appearance"
 import { OUTPUT_BUDGET_ERROR } from "@/lib/output-budget"
 import { emptyTranscript } from "@/lib/transcript"
 import type { Meta, Settings, Turn } from "@/lib/types"
@@ -207,56 +207,53 @@ describe("output budget error", () => {
     expect(useSettingsSheet.getState().open).toBe(false)
   })
 
-  it("opens the failed turn's provider first-byte setting and saves a longer wait", async () => {
-    const provider = (id: string) => ({
-      id, label: id, base_url: "http://offline.invalid/v1", model: "offline",
-      timeout_seconds: 300, first_byte_timeout_seconds: 30,
-      has_api_key: false, ready: true,
-    })
+  it.each([
+    ["local", "local-provider"],
+    ["fofa", "gateway:fixture"],
+  ] as const)("opens the same host wait in %s mode and saves it independently", async (mode, providerId) => {
     vi.mocked(api.settings).mockResolvedValue({
       ...settings,
-      models: { default: "current", providers: [provider("current"), provider("failed")] },
+      model_timeouts: { first_byte_timeout_seconds: 30, stream_idle_timeout_seconds: 300 },
+      ui: normalizeUISettings({ locale: "en" }),
     })
     useApp.setState({
-      meta: { product_mode: "local" } as Meta,
-      turns: [{ id: "failed-turn", provider_id: "failed" } as Turn],
+      meta: { product_mode: mode } as Meta,
+      turns: [{ id: "failed-turn", provider_id: providerId } as Turn],
     })
     const user = userEvent.setup()
     render(<Harness text="the model sent no first byte within 30s" turnId="failed-turn" />)
-    expect(screen.getByText(/increase the first-byte timeout/i)).toBeVisible()
     await user.click(screen.getByRole("button", { name: "Configure first-byte timeout" }))
     const field = await screen.findByLabelText("First-byte timeout (seconds)")
     await waitFor(() => expect(field).toHaveFocus())
     expect(field).toHaveValue(30)
-    expect(screen.getByRole("button", { name: "failed details" })).toHaveAttribute("aria-expanded", "true")
-    expect(screen.getByRole("button", { name: "current details" })).toHaveAttribute("aria-expanded", "false")
-    fireEvent.change(field, { target: { value: "900" } })
+    expect(screen.getByLabelText("Stream idle timeout (seconds)")).toHaveValue(300)
+    expect(screen.getByLabelText("Sub-agent timeout (seconds)")).toBeVisible()
+    fireEvent.change(field, { target: { value: "90" } })
     await user.click(screen.getByRole("button", { name: "Back to app" }))
-    expect(api.saveSettings).toHaveBeenLastCalledWith(expect.objectContaining({
-      models: expect.objectContaining({ providers: [
-        expect.objectContaining({ id: "current" }),
-        expect.objectContaining({ id: "failed", first_byte_timeout_seconds: 900 }),
-      ] }),
-    }))
-    const providers = vi.mocked(api.saveSettings).mock.calls.at(-1)![0].models!.providers
-    expect(providers[0]).not.toHaveProperty("first_byte_timeout_seconds")
-    for (const provider of providers) expect(provider).not.toHaveProperty("timeout_seconds")
+    expect(api.saveSettings).toHaveBeenLastCalledWith({
+      model_timeouts: { first_byte_timeout_seconds: 90 },
+    })
   })
 
-  it("localizes the actual first-byte wait and never recommends it for an idle timeout", () => {
+  it("localizes an older idle error and links to the local stream idle wait", async () => {
+    vi.mocked(api.settings).mockResolvedValue({
+      ...settings,
+      model_timeouts: { first_byte_timeout_seconds: 30, stream_idle_timeout_seconds: 300 },
+    })
     useApp.getState().setLocale("zh", { persist: false })
-    const { unmount } = render(<Harness text="the model sent no first byte within 2m0s" />)
-    expect(screen.getByText("模型在 2m0s 内未返回首字节。" )).toBeVisible()
-    expect(screen.getByRole("button", { name: "配置首字节等待时间" })).toBeVisible()
-    unmount()
-    render(<Harness text="the model stopped sending data" />)
+    const user = userEvent.setup()
+    render(<Harness text="the model sent no data for 2m0s; raise the provider request timeout in Settings, or lower thinking" />)
+    expect(screen.getByText("模型连续 2m0s 未发送数据。")).toBeVisible()
     expect(screen.queryByRole("button", { name: "配置首字节等待时间" })).not.toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "配置流式空闲超时" }))
+    const field = await screen.findByLabelText("流式空闲超时（秒）")
+    await waitFor(() => expect(field).toHaveFocus())
   })
 
-  it("opens Models without guessing a provider when the failed turn is unavailable", async () => {
+  it("opens the first-byte wait even when the failed turn is unavailable", async () => {
     const user = userEvent.setup()
     render(<Harness text="the model sent no first byte within 30s" turnId="missing" />)
     await user.click(screen.getByRole("button", { name: "Configure first-byte timeout" }))
-    expect(useSettingsSheet.getState()).toMatchObject({ section: "models", focus: "" })
+    expect(useSettingsSheet.getState()).toMatchObject({ section: "swarm", focus: "model_timeouts:first_byte_timeout_seconds" })
   })
 })

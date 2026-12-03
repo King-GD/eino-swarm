@@ -11,11 +11,12 @@ import { mockTaskPanelRPC, releaseMockTaskPanels, resetMockTaskPanels } from "./
 import { MockGraphs, mockGraphMeta } from "./mock-graph"
 export { wantsMock, mockTickMs, mockPauseOpenMs } from "./mock-link-timing"
 import { mockOutputFiles } from "./mock-files"
+import { mockPCTimeouts } from "./mock-pc-timeouts"
 import { mockFileRPC } from "./mock-file-rpc"
 import { iterationLimitHistory, iterationSnapshotOnly, mockAwaitingContinue, mockContinueIteration } from "./mock-iteration-limit"
 import { askHistory, restartAskHistory } from "./mock-ask-restart"
 import { generationHistory, modelFailureHistory } from "./mock-generation"
-import { backoffHistory } from "./mock-backoff"
+import { backoffHistory, invalidAnswerHistory } from "./mock-backoff"
 import { longAgentRosterHistory } from "./mock-agent-roster"
 import { workerCollectionHistory, workerCollectionStopHistory, workerCollectionPaged } from "./mock-worker-collection"
 import { predictionTurn, reasoningOnlyTurn, scriptedTurn, type Step } from "./mock-turn"
@@ -107,7 +108,7 @@ export class MockHost {
   readonly timeoutScenario = new URLSearchParams(location.search).get("timeouts") || ""
   private timeoutLoadFailures = this.timeoutScenario === "load-fail" ? 1 : 0
   private timeoutSaveFailures = this.timeoutScenario === "save-fail" ? 1 : 0
-  private timeoutSettings: TimeoutSettings = { agent_timeout_seconds: 600, providers: this.timeoutScenario === "empty" ? [] : [{ id: "walkthrough", label: "Walkthrough", timeout_seconds: 300, first_byte_timeout_seconds: 30, effective_first_byte_timeout_seconds: 30 }] }
+  private timeoutSettings = mockPCTimeouts(this.timeoutScenario)
   takeTimeoutFailure(saving: boolean) {
     if (saving ? this.timeoutSaveFailures <= 0 : this.timeoutLoadFailures <= 0) return false
     if (saving) this.timeoutSaveFailures--; else this.timeoutLoadFailures--
@@ -125,7 +126,7 @@ export class MockHost {
       const old = this.timeoutSettings.providers.find((row) => row.id === p.id)!
       if (p.timeout_seconds !== undefined) old.timeout_seconds = p.timeout_seconds
       if (p.first_byte_timeout_seconds !== undefined) old.first_byte_timeout_seconds = p.first_byte_timeout_seconds
-      old.effective_first_byte_timeout_seconds = old.first_byte_timeout_seconds
+      old.effective_first_byte_timeout_seconds = this.timeoutSettings.model_timeouts?.first_byte_timeout_seconds || old.first_byte_timeout_seconds
     }
     return true
   }
@@ -196,6 +197,8 @@ export class MockHost {
         this.seed(done, mockTranscriptImageHistory(), false)
       } else if (history === "model-response-error" || history === "model-read-timeout") {
         this.seed(done, modelFailureHistory(history === "model-read-timeout"), false)
+      } else if (history === "invalid-answer-complete") {
+        this.seed(done, invalidAnswerHistory(), false)
       } else if (history === "model-request-blocked" || history === "legacy-model-request-blocked") {
         const legacy = history === "legacy-model-request-blocked"
         const turnID = "blocked-turn"

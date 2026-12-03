@@ -86,7 +86,7 @@ func compactPhoneHistory(st *store.Store, cfg config.RemoteConfig, id, tid, path
 					agents[agent] = true
 				}
 				work.From = row.Seq
-			} else if phoneHistoryEvent(row.Kind) {
+			} else if phoneHistoryEvent(row.Kind) && (row.Kind != "model_backoff" || !phoneAnswerBackoffTraceOnly(row.Text)) {
 				view := historyEventView(row, cfg)
 				size := historyItemBytes(view)
 				if size > budget {

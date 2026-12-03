@@ -313,9 +313,9 @@ application claim with no stated destination, the classifier uses
 `unspecified`. Cadence alone does not identify a destination. A `thread` or `independent` scope
 needs an exact `scope_quote` from the claim's passage, and a claimed schedule
 ID must occur in that passage. External observations keep their exact
-candidate `quote` and carry no app schedule ID. The host ignores their
-`scope_quote` and verifies any separate application claims in the same
-candidate. The policy request remains limited to candidate `messages` and
+candidate `quote`, cite the external operator with a contiguous `scope_quote`
+inside it, and carry no app schedule ID. The host verifies any separate
+application claims in the same candidate. The policy request remains limited to candidate `messages` and
 `now`, without injecting a schedule inventory. Code checks an explicit ID against
 the persisted object together with any explicitly stated scope. Without an
 ID or explicit scope, a concrete claim must have exactly one object satisfying all
@@ -364,17 +364,25 @@ invalid responses, or six total attempts on the same candidate, it becomes
 `deferred` durably and its unpublished text remains private. The retry time,
 both counters and decision save atomically; `model_backoff` records `wait_ms:0`
 and a closed `detail` of `unavailable`, `invalid` or `attempts` for the limit.
-Invalid retry receipts carry only a closed validation-reason `detail`, never
-raw decode errors, model output, quotes or candidate prose. Desktop and phone
-localize that reason; older receipts without it retain the generic message.
+The final invalid attempt has its own zero-wait receipt before deferral.
+Invalid attempts carry only a closed validation-reason `detail`, with raw
+decode errors, model output and quotes kept private. Desktop and phone retain
+invalid attempts and the invalid-budget deferral in Trace, outside the chat.
 This decision does not establish a false schedule claim or consume its
 correction allowance.
-The same turn, Registry and workers keep their identities: an executable goal
+The same turn, Registry and workers keep their identities. An executable goal
 or active same-thread wake permits the next manager work slice with real tool
-receipts, while an ordinary turn uses the existing human Continue/Stop pause.
-The old candidate is not retried or published. Stop cancels a request or wait;
-a human steer supersedes the unpublished candidate and continues with actual
-receipts. The limits are internal config policy constants, not new settings.
+receipts. An ordinary turn whose final candidate exhausted consecutive invalid
+responses uses its actual tool receipts for a tool-free rewrite in the same
+turn. The rewrite drops superseded private prose and answer markers from its
+input, including legacy checkpoint history. It retains reasoning, Responses
+replay items and tool receipts. The replacement goes through ordinary answer
+admission under its own candidate identity. If verification
+still cannot complete, the host can publish its own fixed answer without a
+scheduling claim. An exhausted request-failure or mixed-attempt budget retains
+its existing Continue/Stop pause. A reached manager cap uses the ordinary cap
+path. Stop cancels a request or wait. A human steer supersedes the private
+candidate and continues with actual receipts.
 
 An otherwise empty scheduled check can request one correction in its original
 turn. The manager saves the `scheduled_no_activity` receipt before sending the
@@ -497,7 +505,16 @@ the engine may wait for that exact set to finish and durably consume one automat
 wake per turn. It then continues collection without renewing the correction
 allowance; actual wait/close receipts are still required. Finished uncollected
 entries, changed/unknown identities or an already consumed wake require human
-Continue/Stop. Ordinary iteration pauses remain human-only. Continue allows one
+Continue/Stop. The last automatic goal continuation, with no active same-thread
+wake, is the exception for known running generations: `goal_worker_wait.go`
+waits for that exact set and re-enters the manager after each resume. The wait
+writes no `max_iterations`, `workers_collection_resumed` or human card, and it
+does not consume the ordinary wake. Finished or mixed debt on that turn still
+uses the one correction and human pause. Recovery of an already-open human
+pause for the same running generation appends only `max_iterations_continued`
+before waiting; that receipt does not renew the ordinary wake.
+`models/lifecycle/GoalFinalWorkerWait.tla` checks the decision.
+Ordinary iteration pauses remain human-only. Continue allows one
 further attempt but does not renew the automatic wake; Stop or declining cancels.
 Checkpoints and event
 replay retain collection state, the allowance and an existing human pause across
@@ -716,10 +733,10 @@ PC and paired-phone model choices: the server's explicit conversation default,
 or the `conversation` alias when no default is given. Other functional bindings
 remain available to their own callers, even when their transport type is `chat`.
 Original gateway catalogs retain their ordinary model-type filtering.
-The projection exists only in
-memory: `internal/config` rejects the reserved prefix in `models.providers`, and
-`models.default_source` (`account`/`provider`, migrated from the old
-default-provider rule) picks which one a new conversation starts on.
+The projection exists only in memory. `internal/config` rejects the reserved
+prefix in `models.providers`. `models.default_source` (`account`/`provider`,
+migrated from the old default-provider rule) picks which one a new conversation
+starts on.
 The client has LOCAL and gateway execution sources. The persisted default name
 `fofa` remains compatible. `provider.ModelPolicy` projects the active source,
 server edit permission and functional defaults. LOCAL preserves signed-in catalogs beside personal providers without applying a managed selection lock. Editable gateways combine their preset with scoped explicit overrides;
@@ -1104,8 +1121,9 @@ is created by refreshing the directory.
 
 Phone **Menu → PC timeouts** uses the separate `get_timeouts` /
 `set_timeouts` Pairlink operations. The host sends a narrow DTO with worker
-lifetime, provider IDs/labels and independent first-byte/stream-idle seconds;
-it does not send endpoint URLs, credentials or the full settings document.
+lifetime, provider IDs and labels, independent first-byte and stream-idle
+seconds, and active local Agent overrides for readback. Endpoint URLs,
+credentials and the full settings document stay on the PC.
 `internal/config/update.go` serializes saves against the latest configuration,
 clones a detached candidate, persists it atomically, then publishes it. Readers
 use snapshots; `internal/engine/config_update.go` invalidates provider caches
@@ -1329,6 +1347,13 @@ as other configured tools.
 
 ## Model service recovery
 
+The provider pool applies `model_timeouts` at chat client construction. These
+local Agent preferences apply to both account and personal providers. A
+positive value overrides the corresponding provider budget, and zero inherits
+it. An active client keeps its response-header and stream-idle limits. New
+clients, including those opened for a stored turn's Retry, read the saved
+preferences. The separate worker watchdog uses `swarm.agent_timeout_seconds`.
+
 Chat requests obtained from `provider.Pool` share an in-process recovery gate
 by URL origin, across provider IDs, models, roles and turns. Healthy calls stay
 concurrent. A transient service/transport failure starts a 5/10/20/30-second
@@ -1411,8 +1436,9 @@ Desktop/Web notice details aggregate callers from those receipts, including
 zero-duration waits attached to an existing notice, without creating workers.
 Rewind removes caller observations at or after its cut. The explanation does
 not infer a failure of every waiting caller or identify the cooldown trigger.
-Classification recovery instead uses `scope: "schedule_answer"`, candidate ID
-and a failure/deferred code, with separate readable notices. Its isolated
+Classification recovery uses `scope: "schedule_answer"`, the candidate ID and a
+failure or deferred code. Chat displays transport recovery; invalid-response
+attempts and invalid-budget deferral stay in Trace. The isolated
 requests cannot start, recover or wait on this origin gate. Discovery and
 embeddings retain their separate clients; no cross-process or server-wide rate
 limit is implied. See `C-029` and

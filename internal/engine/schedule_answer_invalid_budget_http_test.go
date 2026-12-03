@@ -15,16 +15,10 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
-// HTTP 200 is not a successful verification when the classifier body cannot be
-// decoded. Its finite budget must yield to the existing human continuation.
-func TestMalformedScheduleClassificationYieldsAfterThreeSuccessfulHTTPRequests(t *testing.T) {
-	fourth := make(chan struct{}, 1)
-	e, managers, checks := newScheduleAnswerTimingFixture(t, 40, 1, func(w http.ResponseWriter, r *http.Request, n int32) {
-		if n > 3 {
-			fourth <- struct{}{}
-			<-r.Context().Done()
-			return
-		}
+// Even the replacement can receive only malformed HTTP 200 policy responses.
+// The engine still owes the user a safe terminal response and a finite budget.
+func TestMalformedScheduleClassificationFinishesWhenRewriteCannotBeVerified(t *testing.T) {
+	e, managers, checks := newScheduleAnswerTimingFixture(t, 40, 1, func(w http.ResponseWriter, _ *http.Request, _ int32) {
 		writeContextFlowReply(w, false, map[string]any{"content": `{`}, "stop")
 	})
 	useEngineBackoffClock(t, e)
@@ -37,20 +31,20 @@ func TestMalformedScheduleClassificationYieldsAfterThreeSuccessfulHTTPRequests(t
 		t.Fatal(err)
 	}
 	defer func() { _ = e.Interrupt(th.ID) }()
-	deadline := time.Now().Add(5 * time.Second)
-	for !e.Status(th.ID).AwaitingContinue && time.Now().Before(deadline) {
-		select {
-		case <-fourth:
-			t.Fatal("three malformed HTTP 200 classifications requested the same candidate a fourth time")
-		default:
-		}
-		time.Sleep(time.Millisecond)
+	waitRestartState(t, func() bool {
+		status := e.Status(th.ID)
+		return !status.Running || status.AwaitingContinue || checks.Load() > 6
+	})
+	if status := e.Status(th.ID); status.Running || status.AwaitingContinue {
+		t.Fatalf("persistent invalid classification left the turn running or awaiting the user: %+v", status)
 	}
-	if !e.Status(th.ID).AwaitingContinue || managers.Load() != 1 || checks.Load() != 3 {
-		t.Fatalf("invalid classification did not yield without replay: status=%+v manager=%d checks=%d", e.Status(th.ID), managers.Load(), checks.Load())
+	got := waitForTurn(t, e, turn.ID)
+	if got.Status != store.TurnDone || strings.TrimSpace(got.Final) == "" || strings.Contains(got.Final, timingFixtureAnswer) || managers.Load() != 2 || checks.Load() < 4 || checks.Load() > 6 {
+		t.Fatalf("persistent invalid classification failed to deliver a safe answer with one rewrite: turn=%+v manager=%d checks=%d", got, managers.Load(), checks.Load())
 	}
 	rows, err := e.store.ListPendingScheduleAnswers(turn.ID)
-	if err != nil || len(rows) != 1 || rows[0].State != "deferred" || rows[0].Attempts != 3 || rows[0].ClassificationFailures != 0 {
+	if err != nil || len(rows) != 3 || rows[0].State != "rejected" || rows[0].Attempts != 3 || rows[0].ClassificationFailures != 0 ||
+		rows[1].State != "rejected" || rows[1].Attempts != int(checks.Load())-3 || rows[2].State != "accepted" {
 		t.Fatalf("malformed candidate was not durably deferred: rows=%+v err=%v", rows, err)
 	}
 }
@@ -61,15 +55,15 @@ const invalidBudgetCandidate = "The independent inspection has been arranged; it
 // replay of its side effect or publication of the withheld manager prose.
 func TestMalformedClassifierBudgetsPreserveCommittedSchedulingAndPrivateProse(t *testing.T) {
 	for _, tc := range []struct {
-		name, detail string
-		outcomes     []string
+		name, detail, rewrite string
+		outcomes              []string
 	}{
-		{"consecutive-invalid", "invalid", []string{"invalid", "invalid", "invalid"}},
-		{"alternating-invalid-first", "attempts", []string{"invalid", "unavailable", "invalid", "unavailable", "invalid", "unavailable"}},
-		{"alternating-unavailable-first", "attempts", []string{"unavailable", "invalid", "unavailable", "invalid", "unavailable", "invalid"}},
+		{"consecutive-invalid", "invalid", "The inspection request was processed.", []string{"invalid", "invalid", "invalid"}},
+		{"alternating-invalid-first", "attempts", "", []string{"invalid", "unavailable", "invalid", "unavailable", "invalid", "unavailable"}},
+		{"alternating-unavailable-first", "attempts", "", []string{"unavailable", "invalid", "unavailable", "invalid", "unavailable", "invalid"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			e, managers, checks, snapshot := newScheduleAnswerInvalidBudgetFixture(t, tc.outcomes)
+			e, managers, checks, snapshot := newScheduleAnswerInvalidBudgetFixture(t, tc.outcomes, tc.rewrite)
 			th, err := e.CreateThread("bounded task verification", "", "")
 			if err != nil {
 				t.Fatal(err)
@@ -81,13 +75,31 @@ func TestMalformedClassifierBudgetsPreserveCommittedSchedulingAndPrivateProse(t 
 				t.Fatal(err)
 			}
 			defer func() { _ = e.Interrupt(th.ID) }()
-			waitRestartState(t, func() bool { return e.Status(th.ID).AwaitingContinue || checks.Load() > int32(len(tc.outcomes)) })
-			if !e.Status(th.ID).AwaitingContinue || managers.Load() != 2 || checks.Load() != int32(len(tc.outcomes)) {
-				t.Fatalf("classification exceeded finite budget or replayed manager/tools: status=%+v manager=%d checks=%d", e.Status(th.ID), managers.Load(), checks.Load())
+			waitRestartState(t, func() bool {
+				status := e.Status(th.ID)
+				return !status.Running || status.AwaitingContinue
+			})
+			if tc.rewrite != "" {
+				got := e.Status(th.ID)
+				if got.AwaitingContinue || got.Running {
+					t.Fatalf("malformed classification needed human input: %+v", got)
+				}
+				if got := waitForTurn(t, e, turn.ID); got.Status != store.TurnDone || got.Final != tc.rewrite || managers.Load() != 3 || checks.Load() != int32(len(tc.outcomes)+1) {
+					t.Fatalf("verified rewrite was not delivered in the original turn: turn=%+v manager=%d checks=%d", got, managers.Load(), checks.Load())
+				}
+			} else if !e.Status(th.ID).AwaitingContinue || managers.Load() != 2 || checks.Load() != int32(len(tc.outcomes)) {
+				t.Fatalf("mixed failures exceeded their budget or replayed tools: status=%+v manager=%d checks=%d", e.Status(th.ID), managers.Load(), checks.Load())
 			}
 			rows, err := e.store.ListPendingScheduleAnswers(turn.ID)
-			if err != nil || len(rows) != 1 || rows[0].State != "deferred" || rows[0].Attempts != len(tc.outcomes) || !strings.Contains(rows[0].Payload, invalidBudgetCandidate) {
+			if err != nil || len(rows) == 0 || rows[0].Attempts != len(tc.outcomes) {
 				t.Fatalf("original private candidate not retained: %+v error=%v", rows, err)
+			}
+			if tc.rewrite != "" {
+				if len(rows) != 2 || rows[0].State != "rejected" || rows[1].State != "accepted" {
+					t.Fatalf("old deferred text remained eligible after verified replacement: %+v", rows)
+				}
+			} else if len(rows) != 1 || rows[0].State != "deferred" || !strings.Contains(rows[0].Payload, invalidBudgetCandidate) {
+				t.Fatalf("original private candidate not retained during mixed failure pause: %+v", rows)
 			}
 			before := <-snapshot
 			after, err := e.store.ListSchedules()
@@ -161,7 +173,7 @@ func TestMalformedClassifierBudgetsPreserveCommittedSchedulingAndPrivateProse(t 
 }
 
 func TestTwoInvalidClassificationsCanPublishTheOriginalAnswerOnTheThirdRequest(t *testing.T) {
-	e, managers, checks, snapshot := newScheduleAnswerInvalidBudgetFixture(t, []string{"invalid", "invalid", "valid"})
+	e, managers, checks, snapshot := newScheduleAnswerInvalidBudgetFixture(t, []string{"invalid", "invalid", "valid"}, "")
 	th, err := e.CreateThread("recovered invalid classification", "", "")
 	if err != nil {
 		t.Fatal(err)
@@ -201,7 +213,7 @@ func TestTwoInvalidClassificationsCanPublishTheOriginalAnswerOnTheThirdRequest(t
 func TestClassifierFailureKindsKeepSeparateDurableConsecutiveBudgets(t *testing.T) {
 	for _, outcomes := range [][]string{{"unavailable", "invalid"}, {"invalid", "unavailable"}} {
 		t.Run(strings.Join(outcomes, "-then-"), func(t *testing.T) {
-			e, managers, checks, _ := newScheduleAnswerInvalidBudgetFixture(t, outcomes)
+			e, managers, checks, _ := newScheduleAnswerInvalidBudgetFixture(t, outcomes, "")
 			th, err := e.CreateThread("distinct classifier budgets", "", "")
 			if err != nil {
 				t.Fatal(err)
@@ -320,7 +332,7 @@ func TestInvalidScheduleClassificationDetailsCrossTheActualHTTPBoundary(t *testi
 	}
 }
 
-func newScheduleAnswerInvalidBudgetFixture(t *testing.T, outcomes []string) (*Engine, *atomic.Int32, *atomic.Int32, <-chan store.Schedule) {
+func newScheduleAnswerInvalidBudgetFixture(t *testing.T, outcomes []string, rewrite string) (*Engine, *atomic.Int32, *atomic.Int32, <-chan store.Schedule) {
 	t.Helper()
 	managers, checks := &atomic.Int32{}, &atomic.Int32{}
 	snapshot := make(chan store.Schedule, 1)
@@ -339,8 +351,18 @@ func newScheduleAnswerInvalidBudgetFixture(t *testing.T, outcomes []string) (*En
 			var candidate struct {
 				Messages []string `json:"messages"`
 			}
-			if req.Stream || len(req.Tools) != 0 || len(req.Messages) != 2 || json.Unmarshal([]byte(req.Messages[1].Content), &candidate) != nil || len(candidate.Messages) != 1 || candidate.Messages[0] != invalidBudgetCandidate {
+			if req.Stream || len(req.Tools) != 0 || len(req.Messages) != 2 || json.Unmarshal([]byte(req.Messages[1].Content), &candidate) != nil || len(candidate.Messages) != 1 {
 				http.Error(w, "wrong candidate or classifier protocol", http.StatusBadRequest)
+				return
+			}
+			if rewrite != "" && candidate.Messages[0] == rewrite {
+				checks.Add(1)
+				writeContextFlowReply(w, false, map[string]any{"content": `{"claims":[]}`}, "stop")
+				return
+			}
+			if candidate.Messages[0] != invalidBudgetCandidate {
+				t.Error("classifier received an unknown candidate")
+				http.Error(w, "unknown candidate", http.StatusBadRequest)
 				return
 			}
 			n := int(checks.Add(1))
@@ -380,6 +402,12 @@ func newScheduleAnswerInvalidBudgetFixture(t *testing.T, outcomes []string) (*En
 			}
 			snapshot <- rows[0]
 			writeContextFlowReply(w, req.Stream, map[string]any{"content": invalidBudgetCandidate}, "stop")
+		case 3:
+			if rewrite != "" && req.Stream && len(req.Tools) == 0 {
+				writeContextFlowReply(w, true, map[string]any{"content": rewrite}, "stop")
+				return
+			}
+			fallthrough
 		default:
 			t.Error("classifier retry replayed the manager")
 			w.WriteHeader(http.StatusBadRequest)

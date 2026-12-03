@@ -350,8 +350,10 @@ worker lifetime and each provider's first-byte and stream-idle limits, in
 seconds. Save sends only edited fields. The first-byte limit defaults to 30
 seconds and is independent of the provider's stream-idle limit. Increase
 first-byte waiting for a slow initial response; stream-idle waiting starts
-after the response begins.
-New worker settings default to one hour; existing explicit values remain.
+after the response begins. If the PC has a model timeout override, this sheet
+shows its effective value. Edit the override on the PC under **Settings → Swarm**.
+The PC uses the saved provider value when the corresponding override is zero.
+New worker settings default to one hour. Existing explicit values remain.
 Changes affect subsequent model calls and worker lifetimes, without extending
 an active worker or restarting a task stopped by three watchdog failures.
 Loading or saving failures remain in this sheet with retry; an older PC asks

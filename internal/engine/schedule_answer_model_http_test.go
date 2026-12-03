@@ -90,22 +90,44 @@ func TestScheduleAnswerDecisionErrorsUseTheExistingRetryBudget(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer func() { _ = e.Interrupt(th.ID) }()
-			waitRestartState(t, func() bool { return e.Status(th.ID).AwaitingContinue })
+			invalid := tc.code == "classification_invalid"
+			waitRestartState(t, func() bool {
+				status := e.Status(th.ID)
+				return !status.Running || status.AwaitingContinue || decisions.Load() > 6
+			})
+			if status := e.Status(th.ID); invalid {
+				if status.Running || status.AwaitingContinue {
+					t.Fatalf("invalid decision needed human continuation: %+v", status)
+				}
+				if got := waitForTurn(t, e, turn.ID); got.Status != store.TurnDone || strings.TrimSpace(got.Final) == "" || strings.Contains(got.Final, timingFixtureAnswer) {
+					t.Fatalf("invalid decision published unverified prose or failed to answer: %+v", got)
+				}
+			} else if !status.AwaitingContinue {
+				t.Fatalf("unavailable transport did not use its existing continuation: %+v", status)
+			}
 			events, err := e.store.ListTurnEvents(turn.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
 			var retries, deferrals int
+			var originalID string
 			for _, event := range events {
 				if event.Kind != KindModelBackoff || event.AgentID != scheduleAnswerAgentID {
 					continue
 				}
 				var body struct {
 					Code, Detail string
+					CandidateID  string                         `json:"candidate_id"`
 					LastFailure  *struct{ Code, Detail string } `json:"last_failure"`
 				}
 				if err := json.Unmarshal([]byte(event.Text), &body); err != nil {
 					t.Fatal(err)
+				}
+				if originalID == "" {
+					originalID = body.CandidateID
+				}
+				if body.CandidateID != originalID {
+					continue
 				}
 				switch body.Code {
 				case tc.code:
@@ -120,7 +142,12 @@ func TestScheduleAnswerDecisionErrorsUseTheExistingRetryBudget(t *testing.T) {
 					deferrals++
 				}
 			}
-			if decisions.Load() != 3 || extractions.Load() != 0 || retries != 2 || deferrals != 1 || strings.Contains(replayDump(t, e, th.ID), timingFixtureAnswer) {
+			minDecisions, maxDecisions, wantRetries := int32(3), int32(3), 2
+			if invalid {
+				minDecisions, maxDecisions, wantRetries = 4, 6, 3
+			}
+			if decisions.Load() < minDecisions || decisions.Load() > maxDecisions || extractions.Load() != 0 || retries != wantRetries || deferrals != 1 ||
+				originalID == "" || strings.Contains(replayDump(t, e, th.ID), timingFixtureAnswer) || scheduleAnswerRetryCount(t, e, turn.ID) != 0 {
 				t.Fatalf("bad decision response changed recovery or published the answer: decisions=%d extractions=%d retries=%d deferrals=%d", decisions.Load(), extractions.Load(), retries, deferrals)
 			}
 		})

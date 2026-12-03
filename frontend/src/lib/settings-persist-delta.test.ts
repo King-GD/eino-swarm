@@ -92,6 +92,18 @@ describe("desktop saves preserve separately changed PC timeouts", () => {
     expect(patch.models?.providers[0]).toMatchObject({ timeout_seconds: 91, first_byte_timeout_seconds: 19 })
     expect(patch.models?.providers[1]).toMatchObject({ id: "new", timeout_seconds: 91, first_byte_timeout_seconds: 19 })
   })
+  it("submits only changed local model budgets, including an explicit reset", () => {
+    const before = copy()
+    before.model_timeouts = { first_byte_timeout_seconds: 60, stream_idle_timeout_seconds: 300 }
+    const draft = structuredClone(before)
+    draft.log.level = "debug"
+    expect(persistPayload(draft, undefined, before)).toEqual({ log: { level: "debug" } })
+    draft.model_timeouts!.first_byte_timeout_seconds = 0
+    expect(persistPayload(draft, undefined, before)).toEqual({
+      log: { level: "debug" },
+      model_timeouts: { first_byte_timeout_seconds: 0 },
+    })
+  })
   it("computes queued B-to-A reversion after the successful B write", async () => {
     const hold = pending(); const write = vi.fn().mockReturnValueOnce(hold.promise).mockResolvedValue(undefined)
     const persist = new SettingsPersist(write, 400, base)

@@ -227,6 +227,21 @@ edit is read on the next load.
 Binding to anything but loopback exposes an unauthenticated API to agents with
 full machine access. Do that only on a network you control.
 
+## `model_timeouts`
+
+These computer-wide limits appear in **Settings → Swarm → Model request
+timeouts**. Positive values override the corresponding provider waits for chat
+clients opened by the local Agent, including clients used by sub-agents and
+same-turn Retry. Zero inherits the provider setting or the transport default.
+
+| key | default | meaning |
+|---|---|---|
+| `first_byte_timeout_seconds` | `0` | Time to wait for model response headers. Inherited transport default is 30 seconds. |
+| `stream_idle_timeout_seconds` | `0` | Maximum silence after response headers arrive. Inherited transport default is 300 seconds. |
+
+The sub-agent's total lifetime is independently controlled by
+`swarm.agent_timeout_seconds`. For the provider fallbacks, see [models](#models).
+
 ## `models`
 
 `providers` is a list of OpenAI-compatible endpoints; `default` names the one new
@@ -234,7 +249,8 @@ conversations use. Each conversation remembers its own provider **and** model, s
 you can switch names in the composer without adding an endpoint per model.
 Settings → Models shows that list collapsed: open a row to edit URL, key,
 default model, first-byte wait, and stream idle timeout. **Add a provider** sits under the list and opens
-the new row.
+the new row. Each provider's waits apply when the corresponding local
+Agent limit in [model_timeouts](#model_timeouts) is zero.
 
 Chat Completions reads both `message.reasoning_content` / `delta.reasoning_content`
 and the newer vLLM `message.reasoning` / `delta.reasoning` automatically. A nonempty
@@ -255,8 +271,8 @@ Responses API uses its separate reasoning events and output items. See
 | `model` | the default model name new conversations start on. Switch per conversation in the composer. |
 | `enabled` | whether this endpoint appears in the composer model list (and the paired phone's catalog, and a phone's own direct-chat list). Omitted or `true` means on, so an older file stays visible; a save of `true` omits the key. `false` hides it. A conversation already on that endpoint keeps using it. If the hidden one was `models.default`, default moves to the first endpoint still listed. If all personal providers are off, the stored default ID is retained. New conversations use an authorized account chat model when available. With no such model, enable a provider in Settings → Models. |
 | `catalog` | names this endpoint listed the last time you clicked **Discover models**. The composer offers every name here; you do not add a provider row per model. Empty until you discover (or type a default). |
-| `first_byte_timeout_seconds` | how long this provider may take to return response headers, shown as **First-byte timeout (seconds)** in Settings → Models. Default `30`; missing, zero, and negative values use that default. Raise this field when a model needs more time before its response starts. It is independent of `timeout_seconds` and may be longer. A first-byte failure is retried once on a new connection, then reports the actual wait; desktop/Web directs the user to this setting. Changes save automatically and apply from the next turn without restarting the engine. |
-| `timeout_seconds` | how long a stream may stay silent after it has started. Default `300`. A thinking model that is still producing tokens is not killed. This does not change the first-byte wait. Compact (`/compact` and auto-compact) and the memory review (post-turn and catalog tidy) use this same idle clock — there is no separate swarm compact timeout. The review streams, so its first-byte wait concerns the start of that stream, not the finished JSON body. An identified provider stream-idle timeout in a PC sub-agent failure opens Settings → Models; the error does not identify a provider, so this entry does not select one or focus an endpoint field. |
+| `first_byte_timeout_seconds` | how long this provider may take to return response headers, shown as **First-byte timeout (seconds)** in Settings → Models. Default `30`; missing, zero, and negative values use that default. Raise this field when a model needs more time before its response starts. It is independent of `timeout_seconds` and may be longer. A first-byte failure reports the actual wait. Desktop and Web link to the local Agent setting in the Swarm page. Changes save automatically and apply from the next turn without restarting the engine. |
+| `timeout_seconds` | how long a stream may stay silent after it has started. Default `300`. A thinking model that is still producing tokens is not killed. This does not change the first-byte wait. Compact (`/compact` and auto-compact) and the memory review (post-turn and catalog tidy) use this same idle clock — there is no separate swarm compact timeout. The review streams, so its first-byte wait concerns the start of that stream, not the finished JSON body. An identified stream-idle timeout in a PC sub-agent failure opens the matching local Agent control in Settings → Swarm. |
 | `context_window` | fallback token limit for **names that have no row of their own**. `0` means unknown: the composer ring then shows a count (not a fake 0%) and a saturating arc scaled by `swarm.context_char_budget`. Never invented from a model name. Do not put one model's limit here — that would pin every other name on the endpoint to the same number. |
 | `model_context` | per-name windows. Settings lists one field per catalog name; **Discover models** fills a value when the listing included `context_length` / `max_model_len` / `context_window` / `max_context_length` / `max_input_tokens` / `n_ctx` / `max_seq_len`, including one nesting under `top_provider` / `meta` / `limits` / `parameters`. Empty for endpoints that only return names. Output caps are not copied. |
 
@@ -265,11 +281,10 @@ Existing configuration files need no migration: an omitted first-byte wait uses
 first-byte wait; these budgets are now independent. Set
 `first_byte_timeout_seconds` explicitly to retain that shorter wait.
 
-The desktop/Web error's **Configure first-byte timeout** button opens the failed
-turn's provider, scrolls to this field and focuses it. If that provider is
-unknown or was deleted, the button opens Models without selecting a different
-provider. Raise the wait, let the change save, close Settings and resend the
-request when ready.
+The desktop and Web error buttons **Configure first-byte timeout** and
+**Configure stream idle timeout** focus the corresponding local Agent field
+in **Settings → Swarm**. After the edit saves, return to the conversation
+and click **Retry** to continue the failed turn using the new limit.
 Chat recovery uses a shared origin-level cooldown: 5 → 10 → 20 → 30 seconds,
 then 30 seconds until the recovery probe completes successfully. These policy defaults live
 in `internal/config/backoff.go`; they are not new YAML fields or retry counts.

@@ -66,6 +66,10 @@ closing rather than the idle stopped sentence while the turn is still running.
 models/lifecycle/WorkerCollectionAdmission.tla checks that an automatic resume
 withdraws its waiter before releasing the runtime lock, a later decline is not
 stored, and a durable Stop still blocks that resume.
+models/lifecycle/GoalFinalWorkerWait.tla checks that the last automatic goal
+continuation can wait for another running generation without asking the human
+or sticking when that generation finishes. An ordinary turn still has one
+automatic wait. FreezeAfterOneWake restores spending that wait on the goal.
 models/swarm/ConcurrencyCap.tla checks that one task's running sub-agents stay
 within the live cap when lowered, and invalid Settings saves are refused (C-009).
 models/mobile/PhoneRoster.tla checks that a watchdog finish leaves that run
@@ -427,6 +431,12 @@ MODELS = {
             "collection-admission", ROOT / "models" / "lifecycle" / "WorkerCollectionAdmission.tla",
             ("ReleaseAdmissionLater", "DeclineSkipsLog", "StopIgnored"),
             ("TypeOK", "AdmissionClosedAfterResume", "NoDeclineAfterResume", "StopPrecedesResume"),
+            (),
+        ),
+        Model(
+            "goal-final-wait", ROOT / "models" / "lifecycle" / "GoalFinalWorkerWait.tla",
+            ("FreezeAfterOneWake",),
+            ("TypeOK", "RunningGoalDoesNotAskHuman", "GoalFinishDoesNotStick"),
             (),
         ),
         Model(
@@ -1202,6 +1212,21 @@ CASES: tuple[Case, ...] = (
         ("collection-admission-reach-decline", "NeverDeclineWins"),
         ("collection-admission-reach-late-decline", "NeverLateDeclineRefused"),
         ("collection-admission-reach-stop", "NeverStopBlocksResume"),
+    )),
+    _case("goal-final-wait-current",
+          "a final goal waits again for the next running generation; an ordinary turn does not",
+          model="goal-final-wait"),
+    _case("goal-final-wait-freeze-human",
+          "seeded: the one ordinary wake also freezes the next running goal generation behind a human card",
+          ("FreezeAfterOneWake",), "RunningGoalDoesNotAskHuman", model="goal-final-wait"),
+    _case("goal-final-wait-freeze-stuck",
+          "seeded: that human card stays after the running goal generation finishes",
+          ("FreezeAfterOneWake",), "GoalFinishDoesNotStick", model="goal-final-wait"),
+    *(_case(name, "witness", witness=witness, model="goal-final-wait") for name, witness in (
+        ("goal-final-wait-reach-two", "NeverTwoGoalWaits"),
+        ("goal-final-wait-reach-ordinary-human", "NeverOrdinaryRunningHuman"),
+        ("goal-final-wait-reach-stop", "NeverStopBeforeCollection"),
+        ("goal-final-wait-reach-collected", "NeverGoalCollected"),
     )),
     _case("route-current", "three confirmed route refusals fail the call without a model retry",
           model="route"),
