@@ -1398,6 +1398,10 @@ in answers. Paired phone sessions using the PC inherit its provider
 configuration. Independent phone direct chat has its own configuration. See
 [provider cloud tools](CONFIG.md#provider-cloud-tools).
 
+Gateway tool cards show a status-colored cloud icon and label for started, in progress, completed,
+failed and cancelled calls. Failed calls also show the public diagnostic when
+available. Cards show the query or another recognized subject as plain text when provided. The published receipt remains available in Trace.
+
 When a third-party Gateway conversation delegates work, each child has its
 own section in the conversation. Expand its thought to read the published
 reasoning. The tools it used appear with their status, and its answer appears

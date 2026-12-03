@@ -31,9 +31,7 @@ export function cloudToolSummary(tool: Record<string, unknown>, locale: Locale =
       if (status === "running" && (stage === "analyzing" || stage === "using_tools" || stage === "reviewing_results")) {
         return t(locale, stages[stage], { name })
       }
-      // A parameter event adds display details to the initial running row.
-      const label = status === "running" && typeof tool.arguments === "string" ? labels.started : labels[status]
-      return t(locale, label, { name })
+      return t(locale, labels[status], { name })
     }
   }
   return t(locale, "notice.cloudTool", {

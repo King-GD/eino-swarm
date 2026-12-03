@@ -112,7 +112,7 @@ export const modelSettingsZh: Record<keyof typeof modelSettingsEn, string> = {
   "settings.models.apiMode": "API 模式",
   "notice.cloudTool": "云端工具：{type} · {status}",
   "notice.gatewayToolStarted": "{name} · 已开始",
-  "notice.gatewayToolRunning": "正在{name}",
+  "notice.gatewayToolRunning": "{name} · 进行中",
   "notice.gatewayToolAnalyzing": "{name} · 正在分析请求",
   "notice.gatewayToolUsingTools": "{name} · 正在使用工具",
   "notice.gatewayToolReviewingResults": "{name} · 正在整理结果",

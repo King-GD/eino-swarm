@@ -18,22 +18,37 @@ describe("CloudToolNotice", () => {
     render(<CloudToolNotice block={block} />)
     expect(screen.getByText("Company lookup · Completed")).toBeVisible()
     expect(screen.getByText("Look up Sample Industries")).toBeVisible()
+    expect(screen.getByText("Sample Industries")).toBeVisible()
     expect(screen.getByRole("status")).not.toHaveTextContent("limit")
+    expect(screen.getByRole("status").querySelector("details")).toBeNull()
   })
-  it("summarizes up to two approved parameters and keeps alias-only descriptions", () => {
+  it("summarizes the approved subject and keeps alias-only descriptions", () => {
     const block: Block = { id: "activity", kind: "notice", agentId: "manager", text: "", turnId: "tn-1", seq: 1, at: "2026-01-01T00:00:00Z", cloudTool: {
       type: "aigateway.tool", tool_name: "Company lookup", status: "completed",
       arguments: '{"limit":20,"company":"Sample Industries","region":"Sample Region","nested":{"value":"ignored"}}',
     } }
     const { rerender } = render(<CloudToolNotice block={block} />)
-    expect(screen.getByText("company: Sample Industries · region: Sample Region")).toBeVisible()
-    expect(screen.getByRole("status")).not.toHaveTextContent(/limit|nested|\{/)
+    expect(screen.getByText("Sample Industries")).toBeVisible()
+    expect(screen.getByText("Sample Industries")).not.toHaveTextContent(/limit|nested|\{/)
     rerender(<CloudToolNotice block={{ ...block, cloudTool: {
       type: "aigateway.tool", tool_name: "Record review", status: "completed", description: "Checking the record",
     } }} />)
     expect(screen.getByText("Record review · Completed")).toBeVisible()
+    expect(screen.getByRole("status").querySelector("details")).toBeNull()
+    expect(screen.getByRole("status")).not.toHaveTextContent("No input provided")
     expect(screen.getByText("Checking the record")).toBeVisible()
     expect(screen.getByRole("status")).not.toHaveTextContent("Sample Industries")
+  })
+  it("keeps the query visible without pagination on failure", () => {
+    const block: Block = { id: "lookup", kind: "notice", agentId: "manager", text: "", turnId: "t", seq: 1, at: "",
+      cloudTool: { type: "aigateway.tool", status: "failed", tool_name: "Lookup", arguments: '{"size":"50","query":"asset filter"}' } }
+    const { container, rerender } = render(<CloudToolNotice block={block} />)
+    expect(screen.getByText("asset filter")).toBeVisible()
+    expect(container).not.toHaveTextContent(/size|50/)
+    expect(container.querySelector("svg")).toHaveClass("lucide-cloud", "text-failed")
+    rerender(<CloudToolNotice block={{ ...block, cloudTool: { ...block.cloudTool, arguments: '{"size":50}' } }} />)
+    expect(container.querySelector("details")).toBeNull()
+    expect(container).not.toHaveTextContent(/Input|size|50|asset filter/)
   })
   it("labels the tool as cloud execution with provider provenance", () => {
     const block: Block = { id: "cloud-1", kind: "notice", agentId: "manager", text: "", turnId: "tn-1", seq: 1, at: "2026-01-01T00:00:00Z", cloudTool: { provider_id: "endpoint-a", type: "file_search_call", status: "completed" } }
@@ -63,7 +78,7 @@ describe("CloudToolNotice", () => {
     expect(notice).toHaveClass("items-center")
     expect(notice).not.toHaveClass("items-start")
     const icon = container.querySelector("svg")
-    expect(icon).not.toBeNull()
+    expect(icon).toHaveClass("lucide-cloud", "text-done")
     expect(icon).not.toHaveClass("mt-0.5")
   })
 })

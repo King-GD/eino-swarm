@@ -20,7 +20,7 @@ describe("provider-executed tool events", () => {
     expect(rows.every((row) => row.text.includes("ICP lookup") && row.tool === undefined)).toBe(true)
   })
 
-  it("keeps the start label when approved arguments arrive before the first render", () => {
+  it("shows the running state when approved arguments arrive before the first render", () => {
     const event: SwarmEvent = { thread_id: "th-1", turn_id: "tn-1", seq: 1, kind: "builtin_tool", agent_id: MANAGER_ID, created_at: "2026-01-01T00:00:00Z" }
     const receipt = { type: "aigateway.tool", request_id: "request-1", id: "a", tool_name: "mcp_icp_query" }
     const argumentsUpdate = { message: "ICP 备案查询", arguments: '{"value":"Example Industries"}' }
@@ -29,7 +29,7 @@ describe("provider-executed tool events", () => {
       { ...event, seq: 2, text: JSON.stringify({ ...receipt, ...argumentsUpdate, status: "running" }) },
     ])
     const [active] = state.agents[MANAGER_ID].blocks
-    expect(cloudToolSummary(active.cloudTool!, "zh")).toBe("mcp_icp_query · 已开始")
+    expect(cloudToolSummary(active.cloudTool!, "zh")).toBe("mcp_icp_query · 进行中")
     expect(cloudToolSummary({ ...active.cloudTool, stage: "using_tools" }, "zh")).toBe("mcp_icp_query · 正在使用工具")
     const [failure] = reduceEvent(state, {
       ...event, seq: 3, text: JSON.stringify({ ...receipt, ...argumentsUpdate, status: "failed" }),
