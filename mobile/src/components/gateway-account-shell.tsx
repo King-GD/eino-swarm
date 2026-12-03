@@ -23,6 +23,7 @@ type PhoneAccount = {
   user?: { name: string; avatar?: string }
   providers: DirectProvider[]
   openAccount?: (pcWeb?: PcWebSnapshot) => void
+  accountDialogOpen?: boolean
   welcomeSignIn?: GatewaySignInState
   gatewaySourceID?: string
   gatewaySourceIDs?: string[]
@@ -116,6 +117,7 @@ export function GatewayAccountShell({ children }: { children: ReactNode }) {
       gatewaySourceIDs: account.status === "authorized" ? [account.bootstrap?.models.source_id, account.bootstrap?.gateway_models?.source_id].filter((id): id is string => Boolean(id)) : [],
       refreshModels: refresh, modelsBusy: modelBusy, modelsError: modelError,
       openAccount: (pcWeb) => setDialog({ pcWeb }),
+      accountDialogOpen: open,
       welcomeSignIn: gatewaySignInState(account),
       empty: account.status === "authorized" ? <GatewayAccountScreen account={account} onToggleMode={toggleMode}
         modeBusy={modeBusy} modeError={modeError}

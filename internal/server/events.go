@@ -32,6 +32,9 @@ func (s *Server) streamEvents(c *gin.Context) {
 	}
 	since := parseSince(c)
 
+	if c.Query("viewing") == "1" {
+		defer s.engine.ObserveTranscript(th.ID)()
+	}
 	sub := s.engine.Subscribe(th.ID)
 	defer sub.Close()
 

@@ -724,20 +724,23 @@ allow waiting again. Sending “continue” resumes work and keeps that
 restriction. Cancelling an active or paused wait while idle continues a
 standing `/goal`. Run now fires the check ahead of its scheduled time. The
 banner, armed-wait notice and Scheduled list show **Last check** once the wait
-has run. Both scheduled and manual quiet checks update that time when the wait
+has run. Both scheduled and manual checks update that time when the wait
 returns. The next-check time follows the wait's cadence.
 
 A scheduled check can return its result directly as text. Tools remain
-optional. `report_schedule` can also report the result. Explicit empty
-findings stay quiet. Only a blank response with no tool result or report
+optional. `report_schedule` can also report the result. Run now and checks
+you watch keep their thinking and answer in the conversation, including
+after reopening it. An unattended automatic check with no findings stays
+quiet once it finishes successfully. Only a blank response with no tool result or report
 continues once in the same turn. A second empty response visibly fails. This
 also applies to **Run now**.
 
 An independent job keeps discoveries in its own conversation. Future checks
 use its earliest surviving findings conversation in the selected project.
 Each check has its own turn, Trace, and inbox read state. A quiet check keeps
-its run in history without adding a result or moving earlier findings up in
-Recents. A quiet conversation with no findings is archived.
+its run in history without adding unread findings. An unattended quiet check
+keeps earlier findings in place in Recents and archives a results conversation
+that has never had findings. A manually run empty check remains accessible.
 
 Conversation lists mark these rows **Scheduled result** and show the schedule
 ID and source conversation when one exists. On desktop and Web, the schedule

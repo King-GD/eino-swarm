@@ -231,18 +231,13 @@ func TestScheduledExplicitQuietReportRemainsSuccessfulWithAutoTools(t *testing.T
 			_, turn := startScheduleCompletionTurn(t, e, trigger)
 			waitForTurn(t, e, turn.ID)
 			run := waitForScheduleRun(t, e, turn.ScheduleRunID)
-			// Quiet is stamped after FinishTurn/FinishRun. Wait for that
-			// persisted field rather than treating an idle runtime as the write.
-			deadline := time.Now().Add(5 * time.Second)
+			// Only an unattended automatic check should disappear from chat.
+			// Run now keeps its result without raising a findings notification.
 			got, err := e.Store().GetTurn(turn.ID)
-			for err == nil && !got.Quiet && time.Now().Before(deadline) {
-				time.Sleep(10 * time.Millisecond)
-				got, err = e.Store().GetTurn(turn.ID)
-			}
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got.Status != store.TurnDone || !got.Quiet || run.Status != store.ScheduleRunQuiet || run.Unread {
+			if got.Status != store.TurnDone || got.Quiet != (trigger == "automatic") || run.Status != store.ScheduleRunQuiet || run.Unread {
 				t.Fatalf("explicit quiet report was retried or rejected: turn=%+v run=%+v", got, run)
 			}
 			requests := fixture.snapshot()
@@ -257,6 +252,9 @@ func TestScheduledExplicitQuietReportRemainsSuccessfulWithAutoTools(t *testing.T
 			for _, event := range events {
 				if event.Kind == KindModelRetry {
 					t.Fatalf("explicit quiet report retried: %+v", event)
+				}
+				if event.Kind == swarm.NotifyDone.String() && (event.ScheduleQuiet == nil || *event.ScheduleQuiet != got.Quiet || event.Completion) {
+					t.Fatalf("terminal changed Chat visibility or created attention: %+v", event)
 				}
 			}
 		})

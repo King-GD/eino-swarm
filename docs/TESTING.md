@@ -7153,16 +7153,25 @@ worker-ownership E2E failure fixture returns a genuinely empty response so it
 continues testing failed-check retention without rejecting valid text.
 `ZWAI_MOCK_SCHEDULE_QUIET=1` selects empty reports for the quiet-check case in
 that spec. It checks the banner, armed notice and Scheduled row against the
-stored timestamps after an automatic fire and **Run now**, and verifies that
-both archived turns stay out of chat. Run with a dedicated port, data directory
-and Playwright output directory. `internal/remote/schedule_snapshot_test.go`
+stored timestamps, keeps an unattended automatic check quiet after switching
+back, and keeps the manual check's answer after switching and reloading.
+`ZWAI_E2E_SCHEDULE_QUIET_TRANSCRIPT=1` runs
+`frontend/e2e/schedule-quiet-transcript.spec.ts`, which holds actual
+final-answer verification after the empty report is broadcast. It checks that
+the thought, answer and Working status survive the report and a round trip to
+another conversation, then checks the answer and thought after completion and
+reload. Use a dedicated port, data directory and Playwright output directory.
+`internal/remote/schedule_snapshot_test.go`
 exercises both triggers through the encrypted phone link and reopen.
+`internal/remote/watch_visibility_test.go` covers expiry, renewal and
+watch teardown. `mobile/src/lib/use-transcript-visibility.test.tsx`
+checks that a hidden app releases its view and stops renewing it.
 `mobile/e2e/unread-completion.spec.ts` checks the phone's live and reopened
 wait alongside an earlier finding in Chromium and iPhone WebKit. The phone
 action regression checks a terminal watch frame arriving before the Run now
 reply. For the packaged iOS path, use `IOS_LAYOUT_SCENARIO=ios-quiet-wait.swift`
 and `IOS_LAYOUT_QUERY='/?mock=1&tick=0&history=quiet-wait'` with the private
-layout fixture below and run `BindFlowTests/testQuietCheckUpdatesWaitAndKeepsEarlierFinding`.
+layout fixture below and run `BindFlowTests/testManualQuietReportKeepsResultAfterReopen`.
 
 `TestCreateScheduleUsesFrozenCapWhenTickerIsLive` is why inbox create
 (and resume/patch, and a standalone claim's default provider) reads the
@@ -7614,12 +7623,12 @@ Several things are tested here, some as pure logic and some in jsdom:
   instead of the payload. Scheduled-task kinds live in `transcript-schedule.test.ts`:
   `schedule` / `schedule_fired` / `schedule_cancelled` are manager notices (not
   `user`, not the JSON payload or raw id), `schedule_skipped` is a no-op,
-  a quiet `schedule_report` drops that turn's chat bubbles and later events
-  cannot grow them back, an omitted report whose `done` text is empty (or
-  whitespace) after `schedule_fired` is the same quiet drop, a findings `done`
-  or `schedule_report` keeps the fired chip then the answer (including when
-  empty `done` follows a findings report), an armed `schedule` plus empty
-  `done` keeps the wait notice, and an ordinary empty `done` stays
+  an empty `schedule_report` leaves the active transcript visible. A successful
+  terminal carrying `schedule_quiet: true` hides the matching turn, including
+  a late memory review. An explicit false retains the answer across replay.
+  Legacy terminals fall back to the report or the empty final of a fired
+  check. A failed or stopped check, a findings report followed by an empty
+  final, an armed `schedule` plus empty `done`, and an ordinary empty `done` stay
   visible. `compact-notice.test.tsx` clicks that icon.   `schedule-notice.test.tsx` clicks Run now and Cancel wait on an armed wait when `detail` is a `sch_` id (including a padded id matching the store row) and does not treat a
   cancelled notice as a briefing.   `schedule-view.test.ts` is why the inbox
   matches All / Active / Paused / Completed (`inboxFilteredSchedules`; Active
@@ -9824,7 +9833,7 @@ that waiting creates no LLM call or usage pulse, while actual and auxiliary call
 retain their accounting and storage failures cannot emit usage.
 `frontend/src/lib/transcript-backoff.test.ts`
 checks SSE subscription, replay, localized human text and no invented workers.
-Late waits after a quiet scheduled report remain hidden from Chat while their
+Late waits after a scheduled check finishes quietly remain hidden from Chat while their
 raw Trace events are retained. `internal/provider/backoff_responses_test.go`
 exercises the actual Pool/Responses boundary, including reasoning, output caps,
 cloud-tool receipts and cancelled admission producing no invented model call.

@@ -495,7 +495,9 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 
 - 单次输出上限 `swarm.max_completion_tokens` 默认 64000，新建配置或缺失／非正数的值采用默认值。升级保留已保存的正数。Chat Completions 和 Responses 分别通过 `max_tokens` 与 `max_output_tokens` 请求该额度。已知上下文窗口大于预留时，自动压缩同时预留此额度与 `compact_output_reserve` 中较大者。关联 `F-170`；验证见 `internal/config/config_test.go`、`internal/config/compact_trigger_test.go`、`internal/provider/completion_limit_test.go`。
 
-- 独立定时任务以准确 schedule ID 和认领时 run kind 标识结果。在所选项目内复用最早仍存在的 findings 会话，保留每次检查自己的 turn、run、Trace 和 unread 以及历史重复会话。查找失败不创建替代会话。无发现时固定为 quiet，未产生过发现的会话继续归档，已有发现的会话保留原归档状态、完成水位和最近活动时间。PC HTTP 与配对手机列表按持久 run 提供来源，已删除来源保留 ID 并取消入口。同项目 wake 及来源会话继续使用原执行边界。关联 `F-150`；证据：`internal/engine/schedule_findings_thread_test.go`、`internal/store/schedule_findings_test.go`、`frontend/e2e/schedules.spec.ts`、`mobile/e2e/schedule-findings-source.spec.ts`。
+- 独立定时任务以准确 schedule ID 和认领时 run kind 标识结果。在所选项目内复用最早仍存在的 findings 会话，保留每次检查自己的 turn、run、Trace 和 unread 以及历史重复会话。查找失败不创建替代会话。无发现的 run 保持 quiet。无人观看的自动空检查才触发静默归档规则，已有发现的会话保留原归档状态、完成水位和最近活动时间。PC HTTP 与配对手机列表按持久 run 提供来源，已删除来源保留 ID 并取消入口。同项目 wake 及来源会话继续使用原执行边界。关联 `F-150`；证据：`internal/engine/schedule_findings_thread_test.go`、`internal/store/schedule_findings_test.go`、`frontend/e2e/schedules.spec.ts`、`mobile/e2e/schedule-findings-source.spec.ts`。
+
+- 定时检查的聊天可见性随成功终态持久化。手动运行和执行期间打开过前台主管对话的自动检查保留思考、工具和回答，切换或重开后照常重放。后台自动空报告在成功终态后静默，晚到的复盘通知遵循该轮可见性。空报告保留其原始回执和 Trace，运行中不清场，错误或停止仍可见。聊天可见性独立于调度 findings 和未读。证据：`internal/engine/schedule_transcript.go`、`frontend/src/lib/transcript-schedule.test.ts`、`frontend/e2e/schedule-quiet-transcript.spec.ts`。
 
 - 显式关闭思考使用 `reasoning_effort: none`，空值仍继承默认档位。Chat Completions 通用端点发送 `reasoning_effort: "none"`，智谱直连用 `thinking.type: "disabled"`，DashScope 用 `enable_thinking: false`，OpenRouter 用 `reasoning.enabled: false`。Responses 发送 `reasoning.effort: "none"`，省略 summary。端点拒绝或仍报告思考内容／非零推理 token 时，调用报告失败，保留模型及选择。关联 `F-130`、`F-170`、`F-220`、`F-230`；验证见 `internal/config/thinking_off_test.go`、`internal/provider/default_reasoning_test.go`、`internal/provider/thinking_off_test.go`、`mobile/src/lib/openai-wire.test.ts`。
 

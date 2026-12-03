@@ -90,6 +90,7 @@ func eventView(ev store.Event, cfg config.RemoteConfig) EventView {
 		ImageIDs:       imageIDs,
 		GeneratedImage: image,
 		GraphSource:    exactPhoneCorrectionSource(ev, text),
+		ScheduleQuiet:  ev.ScheduleQuiet,
 		CreatedAt:      ev.CreatedAt,
 	}
 }

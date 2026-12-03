@@ -95,6 +95,8 @@ export interface SwarmEvent {
   /** Identity of one model output, retained by cumulative checkpoints across manager turns. */
   message_id?: string
   tool_call_id?: string
+  /** Chat disposition on a scheduled turn's successful terminal event. */
+  schedule_quiet?: boolean
   err?: string
   /** Pasted vision inputs. Handles, not pixels — the bytes live under GET
    *  /input-images/:image_id. */

@@ -696,12 +696,12 @@ export class MockHost {
         ["user_message", "steer", "agent_message"].includes(step.kind) || undefined,
       has_images: step.imageIDs?.length ? true : undefined,
       image_ids: step.imageIDs,
-      err: step.err,
+      err: step.err, schedule_quiet: step.scheduleQuiet,
       created_at: step.at ?? new Date().toISOString(),
     }
   }
 
-  private later(fn: () => void, delay: number) {
+  later(fn: () => void, delay: number) {
     const id = window.setTimeout(() => {
       this.timers.delete(id)
       fn()

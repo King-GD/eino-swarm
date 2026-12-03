@@ -5,14 +5,14 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { openSaved, type DeviceLink } from "@/lib/client"
 import { saveLastThreadId, saveLink } from "@/lib/store"
-import type { RemoteRequest, RemoteResponse } from "@/lib/rpc"
+import { OpWatchVisibility, type RemoteRequest, type RemoteResponse } from "@/lib/rpc"
 
 vi.mock("@/lib/client", async (original) => ({
   ...await original<typeof import("@/lib/client")>(), openSaved: vi.fn(),
 }))
 import { App } from "./app"
 
-function fixture(opts: { last?: boolean; openFails?: boolean; watchFails?: boolean; readFails?: boolean; readFailsOnce?: boolean; emptyAttentionPage?: boolean; moreFails?: boolean } = {}) {
+function fixture(opts: { last?: boolean; openFails?: boolean; watchFails?: boolean; watchId?: string; readFails?: boolean; readFailsOnce?: boolean; emptyAttentionPage?: boolean; moreFails?: boolean } = {}) {
   saveLink({ hubURL: "http://127.0.0.1:9", ticket: "t", hostPub: "p", sessionID: "s", fingerprint: "fp" })
   if (opts.last) saveLastThreadId("done-thread")
   let unread = true
@@ -33,6 +33,7 @@ function fixture(opts: { last?: boolean; openFails?: boolean; watchFails?: boole
         : response({ attention: unread ? [row()] : [], attention_more: false, attention_cursor: "" })
       if (request.op === "open") return opts.openFails ? response({ ok: false, error: "could not open" }) : response({ detail: { ...row(), running: undefined } })
       if (request.op === "watch") return opts.watchFails ? response({ ok: false, error: "watch unavailable" }) : response({ op: "ready", thread_id: "done-thread", seq: 12,
+        watch_id: opts.watchId,
         events: [{ thread_id: "done-thread", seq: 12, kind: "done", text: "", created_at: "2026-01-01T00:00:00Z" }] })
       if (request.op === "read") {
         if (opts.readFails || readFailures-- > 0) return response({ ok: false, error: "read unavailable" })
@@ -73,6 +74,19 @@ describe("loaded completion window refresh", () => {
 })
 
 describe("completed task attention", () => {
+  it("releases the visible watch when User center covers the transcript and reacquires it on Close", async () => {
+    const host = fixture({ last: true, watchId: "current-watch" })
+    const viewing = () => host.calls.filter((r) => r.op === OpWatchVisibility).map((r) => [r.watch_id, r.viewing])
+    render(<App />)
+    await screen.findByTestId("transcript")
+    await waitFor(() => expect(viewing()).toEqual([["current-watch", true]]))
+    fireEvent.click(screen.getByRole("button", { name: "User center" }))
+    const overlay = await screen.findByRole("dialog", { name: "User center" })
+    await waitFor(() => expect(viewing()).toEqual([["current-watch", true], ["current-watch", false]]))
+    fireEvent.click(within(overlay).getByRole("button", { name: "Close" }))
+    await waitFor(() => expect(viewing()).toEqual([["current-watch", true], ["current-watch", false], ["current-watch", true]]))
+  })
+
   it("keeps completed unread tasks at the top with a static state distinct from running", async () => {
     fixture()
     render(<App />)

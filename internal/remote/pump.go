@@ -3,6 +3,7 @@ package remote
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -42,11 +43,15 @@ type LinkPump struct {
 	sendMu sync.Mutex
 	send   func([]byte) error
 
-	mu       sync.Mutex
-	cancel   context.CancelFunc
-	watching string
-	watchWG  sync.WaitGroup
-	stage    *Staging
+	mu              sync.Mutex
+	cancel          context.CancelFunc
+	watching        string
+	watchID         string
+	watchGeneration uint64
+	watchView       *watchViewLease
+	watchViewTTL    time.Duration
+	watchWG         sync.WaitGroup
+	stage           *Staging
 	// allow is nil for callers that are not a product install. Production
 	// sets it from the host. work is false when a FOFA install is signed out;
 	// models is false when that install cannot change providers.
@@ -90,13 +95,14 @@ type LinkPump struct {
 
 func newLinkPump(eng *engine.Engine, cfg config.RemoteConfig, l *client.Link) *LinkPump {
 	p := &LinkPump{
-		eng:       eng,
-		cfg:       cfg,
-		path:      l.Path(),
-		sessionID: l.SessionID(),
-		deviceFP:  crypto.Fingerprint(l.PeerPub),
-		send:      l.Send,
-		stage:     NewStaging(),
+		eng:          eng,
+		cfg:          cfg,
+		path:         l.Path(),
+		sessionID:    l.SessionID(),
+		deviceFP:     crypto.Fingerprint(l.PeerPub),
+		send:         l.Send,
+		stage:        NewStaging(),
+		watchViewTTL: phoneWatchViewTTL,
 	}
 	if eng != nil {
 		p.devices = eng.Store()
@@ -166,6 +172,8 @@ func (p *LinkPump) Dispatch(msg []byte) {
 		p.dispatchTaskPanels(req)
 	case OpWatch:
 		p.reply(p.startWatch(req))
+	case OpWatchVisibility:
+		p.reply(p.updateWatchVisibility(req))
 	case OpUnwatch:
 		p.stopWatch()
 		p.reply(okBase(req.ID, p.path, p.sessionID))
@@ -243,6 +251,9 @@ func (p *LinkPump) startWatch(req Request) Response {
 	p.mu.Lock()
 	p.cancel = cancel
 	p.watching = tid
+	p.watchGeneration++
+	watchID := strconv.FormatUint(p.watchGeneration, 10)
+	p.watchID = watchID
 	p.mu.Unlock()
 	accepted := false
 	defer func() {
@@ -251,12 +262,7 @@ func (p *LinkPump) startWatch(req Request) Response {
 		}
 		cancel()
 		sub.Close()
-		p.mu.Lock()
-		if p.watching == tid {
-			p.cancel = nil
-			p.watching = ""
-		}
-		p.mu.Unlock()
+		p.finishWatch(watchID)
 	}()
 	history, hasMore, err := readWatchHistory(p, tid, req.Since)
 	if err != nil {
@@ -264,6 +270,7 @@ func (p *LinkPump) startWatch(req Request) Response {
 	}
 	highest := watchHighest(req.Since, history, hasMore, p.eng.Store(), tid)
 	resp := p.readySnapshot(req.ID, tid, history, hasMore, highest)
+	resp.WatchID = watchID
 	if detail != nil {
 		resp = packWatchDetail(resp, detail)
 		if !resp.OK {
@@ -279,6 +286,7 @@ func (p *LinkPump) startWatch(req Request) Response {
 	p.watchWG.Add(1)
 	go func() {
 		defer p.watchWG.Done()
+		defer p.finishWatch(watchID)
 		defer sub.Close()
 		p.watchLoop(ctx, sub, tid, highest)
 	}()
@@ -288,14 +296,27 @@ func (p *LinkPump) startWatch(req Request) Response {
 
 func (p *LinkPump) stopWatch() {
 	p.mu.Lock()
-	cancel := p.cancel
+	p.clearWatchLocked()
+	p.mu.Unlock()
+	p.watchWG.Wait()
+}
+
+func (p *LinkPump) finishWatch(watchID string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.watchID == watchID {
+		p.clearWatchLocked()
+	}
+}
+
+func (p *LinkPump) clearWatchLocked() {
+	if p.cancel != nil {
+		p.cancel()
+	}
 	p.cancel = nil
 	p.watching = ""
-	p.mu.Unlock()
-	if cancel != nil {
-		cancel()
-	}
-	p.watchWG.Wait()
+	p.watchID = ""
+	p.releaseTranscriptView()
 }
 
 func (p *LinkPump) runWatch(ctx context.Context, sub *engine.Subscription, threadID string, since int64) {

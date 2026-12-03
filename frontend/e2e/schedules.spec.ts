@@ -236,11 +236,16 @@ test("a thread wake banner can run now instead of waiting", async ({
   }
 })
 
-test("automatic and manual quiet checks update the wait without adding chat bubbles", async ({ page, request }, info) => {
+test("unattended quiet checks update the wait and Run now keeps its answer", async ({ page, request }, info) => {
   test.skip(process.env.ZWAI_MOCK_SCHEDULE_QUIET !== "1", "requires the offline quiet report")
   await freshConversation(page)
   const threadId = await page.locator('[data-testid="thread-row"][aria-current="true"]').getAttribute("data-id")
   expect(threadId).toBeTruthy()
+  const other = await request.post("/api/threads", { data: { title: "Another conversation" } })
+  expect(other.status()).toBe(201)
+  const otherID = (await other.json()).thread.id as string
+  await (await revealThread(page, otherID)).getByTestId("row-label").click()
+  await expect(page.getByTestId("thread-title")).toHaveText("Another conversation")
   const everySeconds = 30
   const created = await request.post("/api/schedules", {
     data: { kind: "thread", thread_id: threadId, title: "Recurring check", prompt: "Inspect the current state.", every_s: everySeconds },
@@ -251,45 +256,61 @@ test("automatic and manual quiet checks update the wait without adding chat bubb
   const banner = page.getByTestId("schedule-banner")
   const transcript = page.getByTestId("transcript")
   const armed = transcript.getByTestId("schedule-notice").filter({ hasText: "A wait is armed." })
-  const waitForQuiet = async (count: number) => {
+  const waitForReport = async (count: number) => {
     await expect.poll(async () => {
       const { runs } = await (await request.get(schedulePath)).json()
-      return runs.map((run: { status: string }) => run.status)
-    }, { timeout: 45_000 }).toEqual(Array(count).fill("quiet"))
+      return runs.filter((run: { status: string }) => run.status !== "running").length
+    }, { timeout: 45_000 }).toBe(count)
     const { schedule: current, runs } = await (await request.get(schedulePath)).json()
     const trace = await (await request.get(`/api/trace/${runs[count - 1].turn_id}`)).json()
-    expect(trace.turn).toMatchObject({ status: "done", quiet: true })
+    expect(trace.turn).toMatchObject({ status: "done" })
     const report = trace.events.find((event: { kind: string }) => event.kind === "schedule_report")
-    expect(JSON.parse(report.text)).toMatchObject({ quiet: true })
+    expect(JSON.parse(report.text)).toMatchObject({ findings: "", quiet: true })
     expect(Date.parse(current.next_run_at) - Date.parse(current.last_run_at)).toBe(everySeconds * 1000)
-    return current as { last_run_at: string; next_run_at: string }
+    return {
+      current: current as { last_run_at: string; next_run_at: string },
+      runStatus: runs[count - 1].status as string,
+      answer: (trace.turn.final as string).trim(),
+    }
   }
 
   try {
+    const automatic = await waitForReport(1)
+    expect(automatic.runStatus).toBe("quiet")
+    expect(automatic.answer).toBeTruthy()
+    await (await revealThread(page, threadId!)).getByTestId("row-label").click()
     await expect(banner.getByTestId("schedule-next")).toBeVisible()
-    await expect(banner.getByTestId("schedule-last")).toHaveCount(0)
     await expect(armed).toBeVisible()
-    await expect(armed.getByTestId("schedule-last")).toHaveCount(0)
-
-    const automatic = await waitForQuiet(1)
-    await expect(banner.getByTestId("schedule-last")).toHaveAttribute("datetime", automatic.last_run_at)
-    await expect(armed.getByTestId("schedule-last")).toHaveAttribute("datetime", automatic.last_run_at)
-    await expect(banner.getByTestId("schedule-next")).toHaveAttribute("datetime", automatic.next_run_at)
+    await expect(banner.getByTestId("schedule-last")).toHaveAttribute("datetime", automatic.current.last_run_at)
+    await expect(armed.getByTestId("schedule-last")).toHaveAttribute("datetime", automatic.current.last_run_at)
+    await expect(banner.getByTestId("schedule-next")).toHaveAttribute("datetime", automatic.current.next_run_at)
+    await expect(transcript.getByText(automatic.answer, { exact: true })).toHaveCount(0)
+    await expect(transcript.getByTestId("turn-boundary")).toHaveCount(0)
 
     await banner.getByRole("button", { name: "Run now" }).click()
-    const manual = await waitForQuiet(2)
-    expect(Date.parse(manual.last_run_at)).toBeGreaterThan(Date.parse(automatic.last_run_at))
-    await expect(banner.getByTestId("schedule-last")).toHaveAttribute("datetime", manual.last_run_at)
-    await expect(banner.getByTestId("schedule-next")).toHaveAttribute("datetime", manual.next_run_at)
-    await expect(armed.getByTestId("schedule-last")).toHaveAttribute("datetime", manual.last_run_at)
-    await expect(transcript.getByTestId("schedule-notice")).toHaveCount(1)
-    await expect(transcript.getByTestId("turn-boundary")).toHaveCount(0)
+    const manual = await waitForReport(2)
+    expect(manual.answer).toBeTruthy()
+    const answer = transcript.getByText(manual.answer, { exact: true })
+    expect(Date.parse(manual.current.last_run_at)).toBeGreaterThan(Date.parse(automatic.current.last_run_at))
+    await expect(banner.getByTestId("schedule-last")).toHaveAttribute("datetime", manual.current.last_run_at)
+    await expect(banner.getByTestId("schedule-next")).toHaveAttribute("datetime", manual.current.next_run_at)
+    await expect(armed.getByTestId("schedule-last")).toHaveAttribute("datetime", manual.current.last_run_at)
+    await expect(answer).toBeVisible()
+    await expect(transcript.getByTestId("turn-boundary")).toHaveCount(1)
+
+    await (await revealThread(page, otherID)).getByTestId("row-label").click()
+    await expect(page.getByTestId("thread-title")).toHaveText("Another conversation")
+    await (await revealThread(page, threadId!)).getByTestId("row-label").click()
+    await expect(answer).toBeVisible()
+    await reloadOpenConversation(page)
+    await expect(answer).toBeVisible()
+    await expect(transcript.getByTestId("turn-boundary")).toHaveCount(1)
     await expect(banner.getByTestId("schedule-last")).toContainText("Last check")
     await page.screenshot({ path: info.outputPath("quiet-check-wait.png"), animations: "disabled" })
 
     await openInbox(page)
     const row = page.getByTestId("schedule-row").filter({ hasText: "Recurring check" })
-    await expect(row.getByTestId("schedule-last")).toHaveAttribute("datetime", manual.last_run_at)
+    await expect(row.getByTestId("schedule-last")).toHaveAttribute("datetime", manual.current.last_run_at)
   } finally {
     expect((await request.delete(schedulePath)).ok()).toBe(true)
   }

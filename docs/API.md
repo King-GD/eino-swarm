@@ -1455,7 +1455,7 @@ blocked / capped / idle, `goal_started_at`) and the parked `wake`
 (`id`, clipped title/prompt, `next_run_at`, optional `last_run_at`), plus
 `provider_id`, `model`, and `reasoning` so the composer can show this
 conversation's selection. A completed turn preview can carry `quiet: true`
-so the phone can hide that turn from chat even before it loads the report.
+so the phone can hide that turn before its terminal event is loaded.
 The phone client opens a live turn (or the last thread it used) after the
 first `list`; a parked wait counts as live. `open` is that resume, not a new
 protocol.
@@ -1473,6 +1473,14 @@ waiting on a later push. `status` is the same live header as desktop:
 while a thread wait is parked. Wake timestamps use UTC RFC 3339. The host omits
 `last_run_at` until the first claimed check. Goal, schedule, `turn`, `done`
 and `error` event frames also carry that `status`.
+Hosts supporting transcript observation return a link-local `watch_id`
+on `ready`. `watch_visibility` takes `{thread_id, watch_id, viewing}`
+and only updates that exact watch. The phone sets it when the manager
+conversation is foregrounded and clears it when covered or backgrounded.
+It renews a foreground view every 15 seconds. The host expires the
+observation after 45 seconds without renewal and releases it when the
+watch ends or is replaced. Older hosts omit `watch_id` and the phone
+skips these updates.
 The same live-edge `ready` also carries `roster`. It is every `spawned`
 identity for a worker the phone would still show as running, whose seq is
 not already in `events`. `text` is empty, so the launch instruction stays
@@ -3244,6 +3252,9 @@ without walking the rest of the log.
 then streams live. Prefer the standard `Last-Event-ID` header — a browser
 `EventSource` sends it automatically on reconnect, so resuming needs no client
 bookkeeping. `since` is the fallback for a first connection at a known position.
+The visible conversation can opt into scheduled-check observation with
+`viewing=1`. The view is held until that connection closes. A historical
+read or a connection without the opt-in never latches a scheduled check.
 
 ```
 id: 41
@@ -3356,9 +3367,9 @@ shortening only the bounded detail text.
 | `schedule` | a wait was armed. `text` is JSON `{id,kind,title,prompt,thread_id,origin_thread_id,status,next_run_at}`. Older rows omit the extra keys. The transcript shows a short chip; the id lives in `detail` so cancel can target it. The client also merges this payload into the inbox list immediately so the composer banner does not wait on `GET /api/schedules`. `next_run_at` on that chip is a snapshot of the first due slot — a later GET or fire must not be rewound if the event is replayed |
 | `schedule_fired` | the runtime started this turn because a wait fired. Not a `user_message`. `text` is the short chip (`Scheduled check.`). Same Working-clock rule as `goal_continued` |
 | `schedule_skipped` | a due tick could not start (busy). Trace-only; the transcript adds no row. The client refreshes the schedule list so the banner shows the advanced `next_run_at` |
-| `schedule_report` | the scheduled check reported. `text` is JSON `{findings,quiet}`. Empty findings / `quiet:true` hide that turn's chat bubbles; the events stay in the log. When this event is omitted after `schedule_fired` and `done` is empty, the client treats the turn the same way. A findings report plus empty `done` keeps the fired chip |
+| `schedule_report` | the scheduled check reported. `text` is JSON `{findings,quiet}`. Empty findings mean the run can finish without an unread schedule result. Report receipts leave the running transcript visible |
 | `schedule_cancelled` | a wait was cancelled. `text` is the schedule id. `role: "human"` on the wake target records an explicit human cancellation and denies further manager waits until later human permission. The transcript shows a short chip, not the raw id |
-| `done` | the turn finished; `text` is the final answer. Empty / whitespace `text` hides chat bubbles only after `schedule_fired` when that turn did not already report findings. An armed `schedule`, `goal_continued`, compact, or other notice plus empty `done` stays visible. Non-empty `text` after a fire is findings and keeps the fired chip |
+| `done` | the turn finished. `text` is the final answer. Scheduled checks carry a stored boolean `schedule_quiet`. True hides a successful unattended check with no findings. False keeps it visible, including manual and watched checks with an empty report. Legacy terminals without the field use the recorded schedule report or an empty final as the fallback |
 | `error` | the turn failed; `err` explains. A gateway safety refusal on the manager call uses `model_request_blocked` here and in `turn.error` |
 | `ready` | replay is complete (no `seq`, not stored) |
 
@@ -4118,8 +4129,9 @@ not the filtered subset.
 independent results conversation). `status` is `active`, `paused`, `done`, or
 `cancelled`. A standalone fire reuses the earliest surviving conversation
 with findings for that schedule in the selected project. Each fire keeps
-distinct run and turn IDs. Quiet fires do not add unread results or bump
-that conversation's recency. `last_run_at` is the time of the latest claimed
+distinct run and turn IDs. Empty reports do not add unread results. Unattended
+successful empty checks preserve the earlier findings conversation's recency.
+`last_run_at` is the time of the latest claimed
 check, including Run now. It is omitted before the first claim. A busy tick
 that skips execution can advance `next_run_at` without a new `last_run_at`.
 

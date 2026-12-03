@@ -10,12 +10,18 @@ import (
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 )
 
-// The phone needs evidence that a quiet check ran both on the live wait and
-// after reopening the conversation, since a quiet run has no findings to show.
+// A quiet report updates the wait on both live and reopened watches. Transcript
+// retention follows the manual trigger or the phone's current visible watch.
 func TestPhoneWaitShowsTheLastQuietCheck(t *testing.T) {
 	const everyS = 300
-	for _, trigger := range []string{"automatic", "run_now"} {
-		t.Run(trigger, func(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		wantQuiet bool
+	}{
+		{"automatic", true}, {"viewing", false}, {"backgrounded", true},
+		{"lost_background_update", true}, {"replaced_watch", true}, {"run_now", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("ZWAI_MOCK_SCHEDULE_QUIET", "1")
 			e := testEngine(t)
 			th, err := e.CreateThread("waiting", "", "")
@@ -54,12 +60,58 @@ func TestPhoneWaitShowsTheLastQuietCheck(t *testing.T) {
 
 			phone := newFollowupRelay(t, e)
 			ready := phone.rpc(t, Request{ID: "watch", Op: OpWatch, ThreadID: th.ID})
-			if !ready.OK || ready.Status == nil || !ready.Status.Waiting {
+			if !ready.OK || ready.Status == nil || !ready.Status.Waiting || ready.WatchID == "" {
 				t.Fatalf("phone never saw the initial wait: %+v", ready)
 			}
 			assertWake(ready.Status.Wake, wake.NextRunAt.UTC().Format(time.RFC3339), "")
+			setViewing := func(id, watchID string, viewing bool) Response {
+				t.Helper()
+				return phone.rpc(t, Request{ID: id, Op: OpWatchVisibility, ThreadID: th.ID, WatchID: watchID, Viewing: &viewing})
+			}
+			var pump *LinkPump
+			if tc.name == "lost_background_update" {
+				pump = (<-phone.handlerReady).pump
+				pump.mu.Lock()
+				pump.watchViewTTL = 150 * time.Millisecond
+				pump.mu.Unlock()
+			}
+			if tc.name == "viewing" || tc.name == "backgrounded" || tc.name == "replaced_watch" || pump != nil {
+				if invalid := phone.rpc(t, Request{ID: "invalid-view", Op: OpWatchVisibility, ThreadID: th.ID, WatchID: ready.WatchID}); invalid.OK {
+					t.Fatal("a visibility update needs an explicit state")
+				}
+				for _, id := range []string{"visible", "visible-again"} {
+					if reply := setViewing(id, ready.WatchID, true); !reply.OK {
+						t.Fatalf("visible watch refused: %+v", reply)
+					}
+				}
+			}
+			if pump != nil {
+				// The relay link remains online when the phone cannot send hidden.
+				// An automatic check after expiry must still stay quiet.
+				waitFor(t, func() bool {
+					pump.mu.Lock()
+					defer pump.mu.Unlock()
+					return pump.watchID == ready.WatchID && pump.watchView == nil
+				}, "expired view on the still-connected phone watch")
+			}
+			if tc.name == "backgrounded" {
+				for _, id := range []string{"hidden", "hidden-again"} {
+					if reply := setViewing(id, ready.WatchID, false); !reply.OK {
+						t.Fatalf("hidden watch refused: %+v", reply)
+					}
+				}
+			}
+			if tc.name == "replaced_watch" {
+				newWatch := phone.rpc(t, Request{ID: "replacement", Op: OpWatch, ThreadID: th.ID})
+				if !newWatch.OK || newWatch.WatchID == "" || newWatch.WatchID == ready.WatchID {
+					t.Fatalf("same-thread replacement reused the old visibility owner: %+v", newWatch)
+				}
+				if stale := setViewing("stale-view", ready.WatchID, true); stale.OK {
+					t.Fatal("a stale same-thread view affected its replacement")
+				}
+			}
 
-			if trigger == "automatic" {
+			if tc.name != "run_now" {
 				if err := e.Store().UpdateSchedule(wake.ID, map[string]any{"next_run_at": time.Now().UTC().Add(-time.Minute)}); err != nil {
 					t.Fatal(err)
 				}
@@ -81,6 +133,9 @@ func TestPhoneWaitShowsTheLastQuietCheck(t *testing.T) {
 			if terminal.Event.Kind != "done" || terminal.Status == nil || !terminal.Status.Waiting || terminal.Status.Running {
 				t.Fatalf("phone never saw the check return to waiting: %+v", terminal)
 			}
+			if terminal.Event.ScheduleQuiet == nil || *terminal.Event.ScheduleQuiet != tc.wantQuiet {
+				t.Fatalf("live phone quiet disposition = %v, want %t", terminal.Event.ScheduleQuiet, tc.wantQuiet)
+			}
 
 			waitFor(t, func() bool {
 				runs, err := e.Store().ListRuns(wake.ID)
@@ -90,8 +145,8 @@ func TestPhoneWaitShowsTheLastQuietCheck(t *testing.T) {
 				return len(runs) == 1 && runs[0].TurnID == terminal.Event.TurnID && runs[0].Status == store.ScheduleRunQuiet && !runs[0].Unread
 			}, "the durable quiet check")
 			turn, err := e.Store().GetTurn(terminal.Event.TurnID)
-			if err != nil || !turn.Quiet {
-				t.Fatalf("scheduled turn was not marked quiet: %+v, err=%v", turn, err)
+			if err != nil || turn.Quiet != tc.wantQuiet {
+				t.Fatalf("stored turn = %+v, want quiet=%t, err=%v", turn, tc.wantQuiet, err)
 			}
 			row, err := e.Store().GetSchedule(wake.ID)
 			if err != nil {
@@ -117,9 +172,16 @@ func TestPhoneWaitShowsTheLastQuietCheck(t *testing.T) {
 				t.Fatalf("an ordinary result gained a quiet field: %s, err=%v", visibleJSON, err)
 			}
 			quietJSON, err := json.Marshal(previews[1])
-			if err != nil || !bytes.Contains(quietJSON, []byte(`"quiet":true`)) {
-				t.Fatalf("a quiet check without its live events could be mistaken for a visible result: %s, err=%v", quietJSON, err)
+			if err != nil || bytes.Contains(quietJSON, []byte(`"quiet":true`)) != tc.wantQuiet {
+				t.Fatalf("reopened preview = %s, want quiet=%t, err=%v", quietJSON, tc.wantQuiet, err)
 			}
+			reopened := phone.rpc(t, Request{ID: "reopen", Op: OpWatch, ThreadID: th.ID, IncludeDetail: true, CompactHistory: true})
+			for _, event := range reopened.Events {
+				if event.Seq == terminal.Event.Seq && event.ScheduleQuiet != nil && *event.ScheduleQuiet == tc.wantQuiet {
+					return
+				}
+			}
+			t.Fatalf("reopened watch lost the stored quiet disposition for %d: %+v", terminal.Event.Seq, reopened)
 		})
 	}
 }
