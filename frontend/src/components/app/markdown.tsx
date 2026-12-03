@@ -20,7 +20,7 @@ import { ChartPending } from "@/components/app/chart-pending"
 import { MarkdownCodeBlock, readFence } from "@/components/app/markdown-code"
 import { useWorkspaceFileOpen, WorkspaceFileLink } from "@/components/app/workspace-file-open"
 import { classifyHref } from "@/lib/external-links"
-import { remarkAnswerFiles, remarkWorkspaceFiles, workspaceFileFromHref } from "@/lib/workspace-file-ref"
+import { rehypeAnswerFiles, remarkWorkspaceFiles, workspaceFileFromHref } from "@/lib/workspace-file-ref"
 import { isMathFence } from "@/lib/math-fence"
 import { chartSpecsEqual, parseChartSpec, type ChartSpec } from "@/lib/chart-spec"
 import { closeIncompleteMarkdown } from "@/lib/stream-markdown"
@@ -45,7 +45,7 @@ const MarkdownMermaid = lazy(async () => {
  *  invalidated by a new array on every parent render. */
 const PLUGINS = [remarkGfm, remarkMath, remarkWorkspaceFiles]
 
-const RESULT_PLUGINS = [...PLUGINS, remarkAnswerFiles]
+const ANSWER_PLUGINS = [rehypeAnswerFiles]
 
 const MarkdownStreaming = createContext(false)
 const MarkdownSource = createContext("")
@@ -63,12 +63,12 @@ export const MemoMarkdown = memo(function MemoMarkdown({
   streaming?: boolean
   indexFiles?: boolean
 }) {
-  const plugins = indexFiles && !streaming ? RESULT_PLUGINS : PLUGINS
+  const answerPlugins = indexFiles && !streaming ? ANSWER_PLUGINS : undefined
   const source = streaming ? closeIncompleteMarkdown(text) : text
   return (
     <MarkdownStreaming.Provider value={streaming}>
       <MarkdownSource.Provider value={source}>
-        <Markdown remarkPlugins={plugins} components={COMPONENTS}>
+        <Markdown remarkPlugins={PLUGINS} rehypePlugins={answerPlugins} components={COMPONENTS}>
           {source}
         </Markdown>
         {streaming ? (

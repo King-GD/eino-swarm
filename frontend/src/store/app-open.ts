@@ -107,7 +107,16 @@ export async function loadOpenedThread(
       const transcript = applyTail(id, log.events ?? [], log.roster ?? [], log)
       if (get().status.running) transcript.running = true
       since = historyNewestSeq()
-      set({ connected: true, transcript, loaded: true, historyHasMore: Boolean(log.has_more) })
+      set((s) => {
+        const status = askStatusFromTranscript(transcript, s.status)
+        return {
+          connected: true, transcript, loaded: true, historyHasMore: Boolean(log.has_more),
+          ...(status.awaiting_answer !== s.status.awaiting_answer ? {
+            status,
+            threads: setThreadRunning(s.threads, id, status.running, Boolean(status.awaiting_answer)),
+          } : {}),
+        }
+      })
     }
     void useProjects.getState().restoreReview(id, log?.events ?? [])
     void get().refreshSchedules()

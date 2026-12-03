@@ -1,3 +1,5 @@
+import type { Root, RootContent } from "hast"
+
 import { previewMedia } from "./audio-preview"
 
 /** A fragment, not a custom protocol: the markdown renderer drops unknown
@@ -9,7 +11,6 @@ const PREVIEW_NAME = /\.(md|markdown|mdx|txt|log|csv|tsv|json|jsonl|ndjson|ya?ml
 type MdNode = {
   type: string
   value?: string
-  data?: { hName: string }
   url?: string
   children?: MdNode[]
 }
@@ -137,24 +138,29 @@ export function remarkWorkspaceFiles() {
   }
 }
 
-/** Index the workspace links already recognized in this completed answer. */
-export function remarkAnswerFiles() {
-  return (tree: MdNode) => {
+/** Index rendered links after Markdown references have been resolved. */
+export function rehypeAnswerFiles() {
+  return (tree: Root) => {
     const paths = new Set<string>()
-    function collect(node: MdNode) {
-      if (node.type === "link" && node.url?.startsWith(FILE_HREF)) {
-        const path = workspaceFileFromHref(node.url)
+    function collect(node: Root | RootContent) {
+      if (node.type === "element" && node.tagName === "a") {
+        const href = node.properties.href
+        const path = typeof href === "string" && href.startsWith(FILE_HREF) ? workspaceFileFromHref(href) : null
         if (path) paths.add(path)
       }
-      node.children?.forEach(collect)
+      if ("children" in node) node.children.forEach(collect)
     }
     collect(tree)
     if (!paths.size) return
-    tree.children?.push({
-      type: "paragraph",
-      data: { hName: "aside" },
+    tree.children.push({
+      type: "element",
+      tagName: "aside",
+      properties: {},
       children: Array.from(paths, (path) => ({
-        type: "link", url: workspaceFileHref(path), children: [{ type: "text", value: path }],
+        type: "element",
+        tagName: "a",
+        properties: { href: workspaceFileHref(path) },
+        children: [{ type: "text", value: path }],
       })),
     })
   }

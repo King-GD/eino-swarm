@@ -145,8 +145,9 @@ export function applyAskWait(agent: AgentState, ev: SwarmEvent, card: AskCard) {
 }
 
 export function settleAskCard(card: AskCard, ev: SwarmEvent): AskCard {
-  if (completeAskAnswers(card.questions, card.answers)) return card
   const answers = confirmedAskAnswers(card.questions, ev.text ?? "", ev.err)
+  // The server result can replace provisional answers from a local HTTP receipt.
+  if (completeAskAnswers(card.questions, card.answers) && (card.result || !answers)) return card
   if (answers) return { ...card, pending: false, answers, result: ev }
   // Stored results preceding this recovery may arrive after it over live catch-up.
   if (ev.seq > 0 && ev.seq < (card.waitSeq ?? 0)) return card

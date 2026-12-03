@@ -17,7 +17,6 @@ import {
   memo,
   useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -50,13 +49,9 @@ import { TranscriptError } from "@/components/app/transcript-error"
 import { InputThumbs } from "@/components/app/input-thumbs"
 import { GeneratedImageCard } from "@/components/app/generated-image-card"
 import { imageGenerationErrorKey } from "@/lib/messages-image-generation"
-import { FIND_REPAINT_MS, matchesProcessFind, revealBlockIds } from "@/lib/find"
-import {
-  applyFindHighlights,
-  clearFindHighlights,
-  scrollRangeIntoView,
-} from "@/lib/find-dom"
+import { matchesProcessFind, revealBlockIds } from "@/lib/find"
 import { useTranscriptFollow } from "@/lib/follow-scroll"
+import { useTranscriptFind } from "@/lib/use-transcript-find"
 import { useHistoryWindow } from "@/lib/use-history-window"
 import { TURN_NAV_MIN, resolveTurnNavItems } from "@/lib/turn-nav"
 import { useTurnJump } from "@/lib/use-turn-jump"
@@ -134,22 +129,24 @@ export function Transcript({
     [blocks, state.running, state.steerReceipts, liveTurn],
   )
   const groups = useMemo(() => turnSlices(body, state.turns), [body, state.turns])
-  // A late review from another turn can split one execution across the log.
-  // Keep its rows in position and share the control across those slices.
-  const splitProcesses = useMemo(() => {
+  // Keep interleaved events in order while sharing the answer and process
+  // across slices of the same turn.
+  const splitTurns = useMemo(() => {
     const byTurn = new Map<string, Block[][]>()
     for (const group of groups) {
-      if (group.afterCompletion || !collapseProcess) continue
+      if (group.afterCompletion) continue
       const slices = byTurn.get(group.turnId)
       if (slices) slices.push(group.blocks)
       else byTurn.set(group.turnId, [group.blocks])
     }
-    const split = new Map<string, { items: ReturnType<typeof foldTurnItems>; answer?: string; hasProcess: boolean }>()
+    const split = new Map<string, { answer?: string; items?: ReturnType<typeof foldTurnItems>; hasProcess?: boolean }>()
     for (const [id, slices] of byTurn) {
       if (slices.length < 2) continue
       const all = slices.flat()
       const answer = responseClockBlockId(all)
-      split.set(id, { items: foldTurnItems(all, "user"), answer, hasProcess: hasTurnProcess(all, answer) })
+      split.set(id, collapseProcess
+        ? { answer, items: foldTurnItems(all, "user"), hasProcess: hasTurnProcess(all, answer) }
+        : { answer })
     }
     return split
   }, [groups, collapseProcess])
@@ -168,7 +165,6 @@ export function Transcript({
     () => new Set(revealBlockIds(blocks, findQuery)),
     [blocks, findQuery],
   )
-  const scrolledFind = useRef("")
   const threadId = useApp((s) => s.activeId)
   const blockCount = manager?.blocks.length ?? 0
   const lastText = manager?.blocks.at(-1)?.text.length ?? 0
@@ -218,42 +214,7 @@ export function Transcript({
     continueFailed: async (turnId) => (await onContinueFailed?.(turnId)) !== false,
   })
 
-  const paintFind = useCallback(
-    (scroll: boolean) => {
-      const root = scrollerRef.current
-      if (!root || !findQuery.trim()) {
-        clearFindHighlights()
-        onFindCount?.(0)
-        scrolledFind.current = ""
-        return
-      }
-      const painted = applyFindHighlights(root, findQuery, findIndex)
-      onFindCount?.(painted.total)
-      const key = `${findQuery}\0${findIndex}`
-      const moved = scrolledFind.current !== key
-      scrolledFind.current = key
-      if (scroll && moved && painted.current) {
-        unpin()
-        scrollRangeIntoView(root, painted.current)
-      }
-    },
-    [findQuery, findIndex, onFindCount, unpin],
-  )
-
-  // Query / index / a newly revealed row: paint before the browser samples
-  // layout so the current hit is already on screen.
-  useLayoutEffect(() => {
-    paintFind(true)
-    return () => clearFindHighlights()
-  }, [paintFind, revealIds])
-
-  // Streamed tokens replace text nodes. Doing that work on every delta with
-  // find open is what froze a 25-minute turn; coalesce until the stream pauses.
-  useEffect(() => {
-    if (!findQuery.trim()) return
-    const id = window.setTimeout(() => paintFind(false), FIND_REPAINT_MS)
-    return () => window.clearTimeout(id)
-  }, [blockCount, lastText, findQuery, paintFind])
+  useTranscriptFind({ scrollerRef, loaded, threadId, query: findQuery, index: findIndex, onCount: onFindCount, unpin })
 
   if (!loaded) {
     return (
@@ -287,11 +248,13 @@ export function Transcript({
           {groups.map(({ turnId, blocks: turnBlocks, afterCompletion, showFooter }, i) => {
             const clockAnswerId = responseClockBlockId(turnBlocks)
             const turn = turnById.get(turnId)
-            const inlineCompletion = showFooter && clockAnswerId !== undefined && turn?.status === "done"
+            const split = afterCompletion ? undefined : splitTurns.get(turnId)
+            const completedAnswer = split ? split.answer : clockAnswerId
+            const finalAnswerId = !afterCompletion && turn?.status === "done" && turn.endedAt && !turn.quiet
+              ? completedAnswer : undefined
+            const inlineCompletion = showFooter && finalAnswerId !== undefined && clockAnswerId === finalAnswerId
             const live = collapseProcess ? !afterCompletion && liveTurn === turnId : i === liveAt
             const managed = collapseProcess && !afterCompletion && (live || (turn?.endedAt && turn.status !== "running"))
-            const split = managed ? splitProcesses.get(turnId) : undefined
-            const completedAnswer = split ? split.answer : clockAnswerId
             const durationInProcess = Boolean(
               managed && !live && turn?.status === "done" && (split?.hasProcess ?? hasTurnProcess(turnBlocks, completedAnswer)),
             )
@@ -328,7 +291,7 @@ export function Transcript({
                 completedAnswer={managed && !live ? completedAnswer : inlineCompletion ? clockAnswerId : undefined}
                 findQuery={findQuery}
                 footer={inlineCompletion ? undefined : completion}
-                renderBlock={(b, elapsed) => (
+                renderBlock={(b, elapsed, revealHistory) => (
                   <BlockView
                     key={b.id}
                     block={b}
@@ -336,12 +299,13 @@ export function Transcript({
                     elapsed={elapsed}
                     collapseProcess={collapseProcess}
                     threadId={threadId}
-                    reveal={revealIds.has(b.id) || (
+                    reveal={revealHistory || revealIds.has(b.id) || (
                       live && b.kind === "question" && b.question?.answers !== undefined &&
                       findNeedle !== "" && matchesProcessFind(b, findNeedle, revealIds)
                     )}
                     onReadAnswer={unpin}
-                    completion={inlineCompletion && b.id === clockAnswerId ? completion : undefined}
+                    finalAnswer={b.id === finalAnswerId}
+                    completion={inlineCompletion && b.id === finalAnswerId ? completion : undefined}
                     revealIds={b.gatewayChildren?.length ? revealIds : undefined}
                     showClock={b.kind === "user" || b.id === clockAnswerId}
                     onSelectAgent={onSelectAgent}
@@ -392,6 +356,7 @@ const BlockView = memo(function TranscriptBlockView({
   reveal,
   revealIds,
   showClock,
+  finalAnswer,
   completion,
   elapsed,
   onReadAnswer,
@@ -410,6 +375,7 @@ const BlockView = memo(function TranscriptBlockView({
   reveal?: boolean
   revealIds?: Set<string>
   showClock?: boolean
+  finalAnswer?: boolean
   completion?: ReactNode
   elapsed?: ReactNode
   onReadAnswer: () => void
@@ -461,7 +427,7 @@ const BlockView = memo(function TranscriptBlockView({
       return <Reasoning elapsed={elapsed} block={block} reveal={reveal} defaultCollapsed={collapseProcess} />
 
     case "answer":
-      return <Answer block={block} showClock={showClock} completion={completion} onReadAnswer={onReadAnswer} />
+      return <Answer block={block} showClock={showClock} finalAnswer={finalAnswer} completion={completion} onReadAnswer={onReadAnswer} />
 
     case "image_generation":
       return block.imageGeneration && threadId ? <GeneratedImageCard data={block.imageGeneration} threadId={threadId} /> : null
@@ -600,10 +566,9 @@ function MessageMeta({
   )
 }
 
-function Answer({ block, showClock, completion, onReadAnswer }: {
-  block: Block; showClock?: boolean; completion?: ReactNode; onReadAnswer: () => void
+function Answer({ block, showClock, finalAnswer, completion, onReadAnswer }: {
+  block: Block; showClock?: boolean; finalAnswer?: boolean; completion?: ReactNode; onReadAnswer: () => void
 }) {
-  const finalAnswer = Boolean(completion)
   const t = useT()
   const answerRef = useRef<HTMLDivElement>(null)
   const [longAnswer, setLongAnswer] = useState(false)

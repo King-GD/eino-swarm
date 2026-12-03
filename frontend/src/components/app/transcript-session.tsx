@@ -23,7 +23,7 @@ export function GoalSessionTurn({
   turn?: TurnState
   revealIds?: Set<string>
   activity?: TurnActivity
-  renderBlock: (b: Block, elapsed?: ReactNode) => ReactNode
+  renderBlock: (b: Block, elapsed?: ReactNode, revealHistory?: boolean) => ReactNode
   /** Live ticker belongs on the newest running turn only. Older sessions
    *  that never got a `done` still look "running" in the store; they must
    *  not keep Planning next moves after the conversation has moved on. */

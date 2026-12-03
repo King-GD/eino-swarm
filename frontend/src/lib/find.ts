@@ -19,8 +19,7 @@ export const FIND_REVEAL_MIN = 2
  *  one. */
 export const FIND_PAINT_CAP = 96
 
-/** Streamed tokens replace text nodes. Re-painting find on every delta is a
- *  layout storm; wait until the stream pauses. */
+/** Coalesce visible content changes so streaming does not repaint per token. */
 export const FIND_REPAINT_MS = 120
 
 export interface FindMatch {
@@ -184,7 +183,12 @@ const answerFindText = new WeakMap<Block, string>()
 /** Find can reveal loaded process text. Deferred detail has no searchable body. */
 export function matchesProcessFind(block: Block, needle: string, revealIds: Set<string>): boolean {
   if (block.historyWork) return false
-  if (block.kind === "reasoning" || block.kind === "tool") return revealIds.has(block.id)
+  if (block.kind === "reasoning") return revealIds.has(block.id)
+  if (block.kind === "tool") {
+    return revealIds.has(block.id) || (
+      needle.length >= FIND_REVEAL_MIN && Boolean(block.tool?.name.toLowerCase().includes(needle))
+    )
+  }
   if (block.kind === "question" && block.question) {
     const { questions, answers } = block.question
     return questions.some(({ id, header, prompt }) =>

@@ -24,7 +24,7 @@ import { setThreadRunning } from "@/lib/thread-title"
 import { applyGoalThreadFlags } from "./goal-events"
 import { applyPlanThreadFlags } from "./plan-events"
 import { useProjects } from "./projects"
-import { rememberStored, rewindStoredTranscript } from "./thread-history"
+import { applyAcceptedAsks, rememberStored, rewindStoredTranscript } from "./thread-history"
 import { bumpFollowups, dropMatchingFollowups } from "./followup-sync"
 import { beginTurnsRead, isCurrentTurnsRead } from "./turns-sync"
 import {
@@ -179,6 +179,7 @@ function flushQueued(set: StreamSet, get: StreamGet) {
       status = { ...status, awaiting_continue: false }
     }
     if (ev.kind === "tool_call" || ev.kind === "tool_result" || ev.kind === "ask_ready" || ev.kind === "ask_recovered") {
+      transcript = applyAcceptedAsks(threadId, transcript)
       status = askStatusFromTranscript(transcript, status)
     }
     if (ev.kind === "done" || ev.kind === "error") {
@@ -278,7 +279,7 @@ function flushQueued(set: StreamSet, get: StreamGet) {
     transcript:
       s.transcript === base
         ? transcript
-        : applied.reduce(foldLiveEvent, s.transcript),
+        : applyAcceptedAsks(threadId, applied.reduce(foldLiveEvent, s.transcript)),
     status,
     threads,
     usage,

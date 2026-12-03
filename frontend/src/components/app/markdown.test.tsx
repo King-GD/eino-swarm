@@ -261,6 +261,27 @@ describe("MemoMarkdown", () => {
     expect(open).toHaveBeenCalledWith("notes/out.md", { returnFocus: links[0] })
   })
 
+  it("lists files opened by reference links and ignores unused definitions", () => {
+    const open = vi.fn().mockResolvedValue(undefined)
+    const text = [
+      "[First](#zwai-file:notes%2Ffirst.md) and [Report][report].",
+      "See [the same report][REPORT] again.",
+      "",
+      "[report]: #zwai-file:notes%2Fout.md",
+      "[unused]: #zwai-file:notes%2Funused.md",
+    ].join("\n")
+    const { container } = render(
+      <WorkspaceFileOpenProvider open={open}>
+        <MemoMarkdown text={text} indexFiles />
+      </WorkspaceFileOpenProvider>,
+    )
+    const bodyLink = screen.getByText("Report").closest("button")!
+    fireEvent.click(bodyLink)
+    expect(open).toHaveBeenCalledWith("notes/out.md", { returnFocus: bodyLink })
+    const listed = container.querySelectorAll<HTMLButtonElement>(".wb-answer-files button")
+    expect(Array.from(listed, (button) => button.dataset.path)).toEqual(["notes/first.md", "notes/out.md"])
+  })
+
   it("turns workspace paths in an answer into preview buttons", () => {
     const open = vi.fn().mockResolvedValue(undefined)
     const text = [

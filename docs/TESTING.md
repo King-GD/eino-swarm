@@ -7845,8 +7845,12 @@ Several things are tested here, some as pure logic and some in jsdom:
   It starts open during execution and keeps a manual collapse across new tools,
   intermediate prose, and interleaved late reviews. Pending human actions stay
   available. On completion the elapsed-time toggle starts closed, with the
-  final answer visible. The live summary follows the latest activity, including
-  **Planning next moves** during a quiet gap. Developer mode shows the detailed log.
+  final answer visible. Transcript boundary tests keep its file list and
+  start control when an earlier review interleaves with the completed turn.
+  The work-fold browser cases cover tool-name find and searching fetched
+  historical thoughts without another read. The live summary follows the latest
+  activity, including **Planning next moves** during a quiet gap. Developer mode
+  shows the detailed log.
   Copy is **Thinking** or the latest thought line, **Editing** / **Reading** /
   **Exec** `{name}` for file and shell tools. `SwapLine` always wraps `MarqueeText` so a
   long line still scrolls left-to-right; changing the activity key slides

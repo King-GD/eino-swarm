@@ -1,9 +1,11 @@
-import { fireEvent, render, screen } from "@testing-library/react"
-import { describe, expect, it } from "vitest"
+import { act, fireEvent, render, screen, within } from "@testing-library/react"
+import { describe, expect, it, vi } from "vitest"
 
 import { emptyTranscript, reduceEvents } from "@/lib/transcript"
 import type { SwarmEvent } from "@/lib/types"
+import { useApp } from "@/store/app"
 import { Transcript } from "./transcript"
+import { WorkspaceFileOpenProvider } from "./workspace-file-open"
 
 function event(seq: number, turn: string, kind: string, text = ""): SwarmEvent {
   return {
@@ -151,6 +153,46 @@ describe("late post-turn events", () => {
     const footers = screen.getAllByTestId("turn-boundary")
     expect(footers).toHaveLength(2)
     expect(footers[1]).not.toHaveTextContent("Worked for")
+  })
+
+  it.each(["user", "developer"] as const)("retains final answer controls across earlier review feedback (%s)", (mode) => {
+    useApp.setState({ transcriptMode: mode })
+    const answer = "The final report is ready.\n\nOpen `notes/out.md`."
+    const events = [
+      ...history().filter((row) => row.seq <= 5),
+      event(6, "next", "agent_message", answer),
+      event(7, "first", "memory_review", JSON.stringify({ changed: false, err: "late review" })),
+      event(8, "next", "reasoning", "checking the result"),
+      event(9, "next", "done", answer),
+    ]
+    const measure: Array<() => void> = []
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: () => void) { measure.push(callback) }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    })
+    try {
+      render(<WorkspaceFileOpenProvider open={vi.fn().mockResolvedValue(undefined)}>{transcript(events)}</WorkspaceFileOpenProvider>)
+      const answerRow = screen.getByText("The final report is ready.").closest<HTMLElement>("[data-testid=assistant-message]")!
+      const failure = screen.getByText(/Memory review failed/)
+      const footers = screen.getAllByTestId("turn-boundary")
+      expect(footers).toHaveLength(2)
+      expect(footers[1].querySelector("time")).toHaveAttribute("datetime", events.at(-1)?.created_at)
+      expect(answerRow.compareDocumentPosition(failure) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(failure.compareDocumentPosition(footers[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      if (mode === "user") expect(screen.getByTestId("turn-process")).toHaveAttribute("aria-expanded", "false")
+
+      Object.defineProperty(screen.getByTestId("transcript"), "clientHeight", { value: 350 })
+      Object.defineProperty(answerRow, "offsetHeight", { value: 900 })
+      act(() => measure.forEach((callback) => callback()))
+      expect({
+        file: answerRow.querySelector(".wb-answer-files button")?.getAttribute("data-path"),
+        canReturn: Boolean(within(answerRow).queryByRole("button", { name: "Start of answer" })),
+      }).toEqual({ file: "notes/out.md", canReturn: true })
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it("keeps the running turn's progress visible when an older review arrives", () => {

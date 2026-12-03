@@ -86,6 +86,7 @@ import {
 import { explicitComposerRecovery } from "@/lib/composer-recovery"
 import { composerDraftSession } from "@/lib/composer-draft"
 import {
+  clearAskSubmissions,
   loadAgentHistory,
   loadOlderHistory,
   loadUntilTurnHistory,
@@ -307,6 +308,7 @@ export const useApp = create<AppState>((set, get) => ({
       ])
       if (meta && dataGenerationChanged(previousGeneration, meta.data_generation)) {
         await useProjects.getState().refresh({ revision: meta.projects_revision })
+        clearAskSubmissions()
         set((s) => {
           const still = s.activeId != null && incoming.some((row) => row.id === s.activeId)
           return {
@@ -508,6 +510,7 @@ export const useApp = create<AppState>((set, get) => ({
   deleteThread: async (id) => {
     try {
       await api.deleteThread(id)
+      clearAskSubmissions(id)
       const remaining = get().threads.filter((t) => t.id !== id)
       set({ threads: remaining })
       if (get().activeId === id) {

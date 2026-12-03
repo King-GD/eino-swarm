@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Disclosure } from "@/components/ui/collapsible"
 import type { TranscriptModePref } from "@/lib/appearance"
 import { chromeTypeClass } from "@/lib/chrome-type"
-import { matchesProcessFind } from "@/lib/find"
+import { matchesProcessFind, revealBlockIds } from "@/lib/find"
 import type { Block } from "@/lib/transcript"
 import { isArmedWaitNotice, isGoalHoldNotice } from "@/lib/transcript-notices"
 import { cn } from "@/lib/utils"
@@ -47,7 +47,7 @@ export function TurnBlockList({
   shared?: SharedTurnFold
   revealIds?: Set<string>
   activity?: TurnActivity
-  renderBlock: (b: Block, elapsed?: ReactNode) => ReactNode
+  renderBlock: (b: Block, elapsed?: ReactNode, revealHistory?: boolean) => ReactNode
   completedWithoutAnswer?: boolean
   completedAnswer?: string
   elapsedMs?: number
@@ -116,6 +116,7 @@ export function TurnBlockList({
         reveal={item.blocks.some((b) => revealIds.has(b.id))}
         inline={inline}
         searchOnly={inline && !opened}
+        findQuery={findQuery}
         renderBlock={renderBlock}
       />
     )
@@ -175,13 +176,15 @@ export function WorkFold({
   reveal,
   inline = false,
   searchOnly = false,
+  findQuery = "",
   renderBlock,
 }: {
   blocks: Block[]
   reveal?: boolean
   inline?: boolean
   searchOnly?: boolean
-  renderBlock: (b: Block) => ReactNode
+  findQuery?: string
+  renderBlock: (b: Block, elapsed?: ReactNode, revealHistory?: boolean) => ReactNode
 }) {
   const t = useT()
   const threadId = useApp((s) => s.activeId)
@@ -191,9 +194,14 @@ export function WorkFold({
   const expanded = inline || localOpen || Boolean(reveal)
   const loadHistory = localOpen || (inline && !searchOnly)
   const { detail, retry } = useHistoryWork(threadId, ranges, loadHistory)
+  const detailBlocks = useMemo(
+    () => detail && "blocks" in detail ? detail.blocks.filter((b) => !isOmittedBlock(b)) : [],
+    [detail],
+  )
+  const historyMatch = useMemo(() => revealBlockIds(detailBlocks, findQuery)[0], [detailBlocks, findQuery])
   const rows = ranges.length === 0 ? blocks : [
     ...blocks.filter((b) => !b.historyWork),
-    ...(detail && "blocks" in detail ? detail.blocks.filter((b) => !isOmittedBlock(b)) : []),
+    ...detailBlocks,
   ].sort((a, b) => a.seq - b.seq)
 
   return (
@@ -222,7 +230,7 @@ export function WorkFold({
             </div>
           ) : null}
           {rows.map((b) => (
-            <div key={b.id}>{renderBlock(b)}</div>
+            <div key={b.id}>{renderBlock(b, undefined, b.id === historyMatch)}</div>
           ))}
         </div>
       ) : null}

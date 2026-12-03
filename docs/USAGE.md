@@ -84,11 +84,13 @@ stays visible. This also applies when you inspect a failed turn and continue
 it to completion. If a successful turn has no elapsed-time toggle, its
 completion row shows the duration. Developer view also shows it there.
 The latest message's work is already available when you expand it. Find in
-conversation can reveal matches in loaded content, including the title, text,
+conversation can reveal loaded tool names, thinking text, and the title, text,
 and submitted answer of an answered question during or after the turn. Open an
-older fold to fetch its deferred details, including in developer view.
-Click a worker in Agents to read its own log. A late memory-review notice stays at its event position and does not repeat
-that end marker.
+older fold to fetch its deferred details, including in developer view. Find
+can then match the loaded details.
+Click a worker in Agents to read its own log. A late memory-review notice stays
+at its event position. The final answer keeps its file list and, for a long
+answer, the control to return to its start.
 
 A ring on the composer shows how full the last manager prompt is. Hover it
 for the compact count against this model's window, plus this-turn billed

@@ -13,9 +13,14 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   process is folded.
 - Desktop and Web find question titles, text, and submitted answers during and
   after the turn.
+- Desktop and Web keep an accepted question closed while unrelated worker
+  events arrive, and show a new question when it starts.
 - Desktop and Web find matches in loaded conversation details while keeping
   deferred history on demand. Completed turns show elapsed time in their
   completion row when there is no elapsed-time disclosure.
+- Find reveals matching tool names and loaded historical thoughts. Final
+  answers retain their file list and start control across interleaved reviews,
+  and the file list includes Markdown reference links.
 - Desktop and Web collapse the process when a continued turn finishes, even
   if its earlier failure details were opened. The final answer stays visible.
 - The cloud tool notice keeps its icon vertically centred when the detail
