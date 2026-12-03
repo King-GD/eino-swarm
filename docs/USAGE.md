@@ -873,14 +873,13 @@ While agents work, they can keep a graph of what the work is about and an
 ordered to-do list. Open **Work records** in the right inspector to read it. The
 graph is on top and the to-dos are below. The legend in the graph's upper-right
 corner lists the kinds currently drawn, with a color swatch for each. A node is
-one thing of a catalog kind, and it is drawn when a stored link connects it to
-another subject. A plan, a phrase or an explanation is not a node; a real subject linked only to one of those stays on the graph. **Full screen** opens
-the graph large enough to read. Agents write it with their
-`update_graph` tool; the panel does not edit rows. **Replay into the graph**
-adds supported file and Web tool results from completed rounds using their
-saved receipts. Files join through their parent directories, and every result
-is linked into the same task picture, so separate sites and folders are not
-left as floating pairs. It runs locally without a model. Results whose task
+one thing of a catalog kind. A real subject is still drawn when it has no
+supported relationship. Dashed task lines keep separate groups reachable in
+the same picture. **Full screen** opens the graph large enough to read.
+Agents write findings with `update_graph`. **Replay into the graph** adds
+supported file and Web tool results from completed rounds using their saved
+receipts. A file node displays its name and keeps the full path in its details.
+It runs locally without a model. Results whose task
 link is already stored are skipped; running it again fills that link in on an
 older graph. If the graph has records, choose whether to keep them or
 clear the task graph first. Clearing also removes records that local replay
@@ -891,7 +890,14 @@ additional findings from completed answers. Additions cite the original
 answers. Running it again can pick up excerpts that have no write receipt.
 Both actions require an idle, writable conversation. After submitting either
 action, wait for the conversation to become idle before using the other.
-To correct a record, ask in the conversation.
+
+To add a missing relationship, select text in one saved conversation message
+and choose **Update work records**. The draft carries the original words.
+Choose or add the two subjects, enter the relationship and save. To change an
+existing relationship, open it in a node's details and edit, replace or
+withdraw it. **Undo** in Work records reverses the latest correction as long
+as the affected relationship has not changed since. Corrections apply to the
+task view. The project view changes when you explicitly merge the task.
 
 When inspecting a `read_graph` call in a desktop or Web conversation, the
 collapsed tool row shows the supplied fields and values. Open it to see the
@@ -906,10 +912,9 @@ shared findings. [Work graph](GRAPH.md) describes merge behavior and evidence.
 
 Each dot in the graph is a **subject**: an address, a domain, a company, a
 repository, an account, a table, a file, a query, whatever the task is about.
-When a turn used tools and has not recorded what they found, the answer waits
-for one graph write. If that write does not happen, the answer is still delivered. Its colour is its kind, its
-name is read from its attributes, and a line between two subjects records how
-one led to another. A subject is a **lead** until the agents show it is right,
+The node's color identifies its kind, and its name comes from its attributes.
+The relationship label describes the connection between two subjects. A
+subject is a **lead** until the agents show it is right,
 then **confirmed** with evidence, or **retracted** when they show it is wrong.
 A retracted subject stays, greyed, so a dead end is not repeated.
 

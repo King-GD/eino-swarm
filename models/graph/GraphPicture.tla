@@ -1,75 +1,68 @@
 --------------------------- MODULE GraphPicture ---------------------------
-(* What one stored graph is allowed to draw.
+EXTENDS Naturals, FiniteSets
 
-   GraphStore checks a write. It does not say which stored subjects become
-   nodes. A phrase is not a node. A subject with no stored link is not drawn,
-   including the single subject an empty graph accepts. A real subject that
-   has a stored link stays drawn when the other end is a phrase: hiding the
-   phrase must not hide its neighbor.
+(* The picture receives one bounded snapshot. Its stored links can connect
+   through a phrase or a subject outside the page. Only the links between
+   suitable subjects in the page become factual edges. The scope node joins
+   the components of those edges, without asserting any new fact. *)
+CONSTANTS DropPhraseNeighbor, DrawPhrase, SkipScope, InventFact
 
-   DropPhraseNeighbor is the panel filter that used to require both ends to
-   survive. It drops a real subject linked only to a phrase. DrawPhrase paints
-   the phrase itself. *)
-CONSTANTS DropPhraseNeighbor, DrawPhrase
+Reals == {"a", "b", "c", "d"}
+Phrase == "phrase"
+Scope == "scope"
+Subjects == Reals \cup {Phrase}
+CandidateLinks == {{"a", "b"}, {"b", "c"}, {"c", "d"},
+                   {"a", Phrase}, {"b", Phrase}, {"c", Phrase}}
 
-Subjects == {"a", "b", "p"}
-Reals == {"a", "b"}
-Phrase == "p"
+VARIABLES loaded, page, links
 
-VARIABLES stored, links
-
-vars == <<stored, links>>
-
-LinkId(x, y) ==
-    IF (x = "a" /\ y = "b") \/ (x = "b" /\ y = "a") THEN "ab"
-    ELSE IF (x = "a" /\ y = "p") \/ (x = "p" /\ y = "a") THEN "ap"
-    ELSE "bp"
-
-Init == stored = {} /\ links = {}
-
-Neighbor(s) == {t \in stored : t # s /\ LinkId(s, t) \in links}
-RealNeighbor(s) == {t \in Neighbor(s) : t # Phrase}
-
-Drawn(s) ==
-    /\ s \in stored
-    /\ IF s = Phrase THEN DrawPhrase
-       ELSE IF DropPhraseNeighbor THEN RealNeighbor(s) # {}
-       ELSE Neighbor(s) # {}
-
-StoreSole ==
-    /\ stored = {}
-    /\ \E s \in Reals : stored' = {s}
-    /\ UNCHANGED links
-
-StoreRealLink ==
-    /\ stored = {}
-    /\ stored' = {"a", "b"}
-    /\ links' = {"ab"}
-
-StorePhraseLink ==
-    /\ stored = {}
-    /\ stored' = {"a", "p"}
-    /\ links' = {"ap"}
-
-StoreBoth ==
-    /\ stored = {}
-    /\ stored' = {"a", "b", "p"}
-    /\ links' = {"ab", "ap"}
-
-Next == StoreSole \/ StoreRealLink \/ StorePhraseLink \/ StoreBoth
-
+vars == <<loaded, page, links>>
+Init == loaded = FALSE /\ page = {} /\ links = {}
+Next ==
+    /\ ~loaded
+    /\ loaded' = TRUE
+    /\ page' \in SUBSET Subjects
+    /\ links' \in SUBSET CandidateLinks
 Spec == Init /\ [][Next]_vars
 
+Neighbors(s, edges) == UNION {e \in edges : s \in e} \ {s}
+RealNodes == {s \in page \cap Reals :
+    ~(DropPhraseNeighbor /\ Phrase \in Neighbors(s, links) /\
+      Neighbors(s, links) \cap page \cap Reals = {})}
+Nodes == RealNodes \cup (IF DrawPhrase THEN page \cap {Phrase} ELSE {})
+StoredEdges == {e \in links : e \subseteq Nodes}
+Facts == StoredEdges \cup
+    (IF InventFact THEN {e \in CandidateLinks : e \subseteq Nodes} ELSE {})
+
+RECURSIVE Reach(_, _, _)
+Reach(s, edges, steps) ==
+    IF steps = 0 THEN {s}
+    ELSE LET previous == Reach(s, edges, steps - 1)
+         IN previous \cup UNION {Neighbors(t, edges) : t \in previous}
+
+Components == {Reach(s, Facts, Cardinality(Nodes)) : s \in Nodes}
+ScopeEdges ==
+    IF SkipScope \/ Cardinality(Components) <= 1 THEN {}
+    ELSE {{Scope, CHOOSE s \in component : TRUE} : component \in Components}
+Drawn == Nodes \cup IF ScopeEdges = {} THEN {} ELSE {Scope}
+
 TypeOK ==
-    /\ stored \subseteq Subjects
-    /\ links \subseteq {"ab", "ap", "bp"}
+    /\ loaded \in BOOLEAN
+    /\ page \subseteq Subjects
+    /\ links \subseteq CandidateLinks
+PhraseHidden == Phrase \notin Drawn
+RealSubjectsVisible == page \cap Reals \subseteq Drawn
+FactsAreStored == Facts = StoredEdges
+Connected == \A s \in Drawn :
+    Reach(s, Facts \cup ScopeEdges, Cardinality(Drawn)) = Drawn
 
-PhraseHidden == ~Drawn(Phrase)
-LinkedRealStaysVisible ==
-    \A s \in Reals : (s \in stored /\ Neighbor(s) # {}) => Drawn(s)
-
-NeverHidesSole == \A s \in Reals : ~(stored = {s} /\ links = {} /\ ~Drawn(s))
-NeverDrawsPhraseNeighbor ==
-    ~(stored = {"a", "p"} /\ links = {"ap"} /\ Drawn("a"))
+NeverDrawsSole == ~(page = {"a"} /\ links = {} /\ Drawn = {"a"})
+NeverDrawsPhraseNeighbor == ~(page = {"a", Phrase} /\ links = {{"a", Phrase}} /\ "a" \in Drawn)
+NeverJoinsPhraseBridge == ~(page = {"a", "b", Phrase} /\
+    links = {{"a", Phrase}, {"b", Phrase}} /\ Facts = {} /\ Cardinality(ScopeEdges) = 2)
+NeverJoinsCappedBridge == ~(page = {"a", "c"} /\
+    links = {{"a", "b"}, {"b", "c"}} /\ Facts = {} /\ Cardinality(ScopeEdges) = 2)
+NeverJoinsSeparatePairs == ~(page = Reals /\
+    links = {{"a", "b"}, {"c", "d"}} /\ Facts = links /\ Cardinality(ScopeEdges) = 2)
 
 =============================================================================

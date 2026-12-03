@@ -48,6 +48,7 @@ func dispatch(eng *engine.Engine, cfg config.RemoteConfig, stage *Staging, req R
 		resp.DataGeneration = &generation
 		swarm := eng.Config().SwarmSnapshot()
 		resp.GraphAvailable = swarm.Graph
+		resp.GraphCorrectionAvailable = swarm.Graph
 		resp.ComposerPredictions = &swarm.ComposerPredictions
 		resp.ProductMode = eng.Config().Snapshot().Product.Resolved()
 		policy := eng.ModelPolicyView()
@@ -92,6 +93,8 @@ func dispatch(eng *engine.Engine, cfg config.RemoteConfig, stage *Staging, req R
 		return handleGraphReplay(eng, req, false, path, sessionID)
 	case OpGraphEnrich:
 		return handleGraphReplay(eng, req, true, path, sessionID)
+	case OpGraphCorrect:
+		return handleGraphCorrection(eng, req, path, sessionID)
 	case OpTaskPanels:
 		return handleTaskPanels(eng, req, path, sessionID)
 	case OpTaskPanelRead, OpTaskPanelCancel, OpTaskPanelClose:

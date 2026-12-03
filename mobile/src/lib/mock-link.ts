@@ -692,6 +692,8 @@ export class MockHost {
       text: step.text ?? "",
       tool_call_id: callID,
       generated_image: step.generatedImage,
+      graph_source: mockGraphMeta().graph_correction_available && Boolean(step.turnID && step.text && !step.err) &&
+        ["user_message", "steer", "agent_message"].includes(step.kind) || undefined,
       has_images: step.imageIDs?.length ? true : undefined,
       image_ids: step.imageIDs,
       err: step.err,

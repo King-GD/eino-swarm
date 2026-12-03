@@ -7,16 +7,17 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { useT } from "@/lib/use-t"
 import { graphAPI } from "@/lib/graph/api"
+import type { GraphCorrectionDraft } from "@/lib/graph/corrections"
 import type { GraphView } from "@/lib/graph/types"
 import { useApp } from "@/store/app"
 import { useGraph, type GraphOwner } from "@/store/graph"
+import { canCorrectWorkRecords, useGraphCorrections } from "@/store/graph-corrections"
 import { GraphBoard } from "./graph-board"
+import { graphCorrectionError } from "./graph-correction-dialog"
 
 type ExtractGraph = (threadId: string, clear: boolean, ownerId?: string) => Promise<boolean>
 
-/** The work-record panel: the graph of what the agents found on top, the
- *  ordered to-dos below. The panel does not edit rows. Update starts a turn
- *  that records what this conversation has already established. */
+/** The work-record panel keeps human task corrections beside recorded findings. */
 export function GraphPanel({ threadId, projectId, running: runningOverride, replayMode: replayModeOverride, visible = true, onExtract }: GraphOwner & {
   running?: boolean
   replayMode?: "local" | "semantic"
@@ -29,6 +30,12 @@ export function GraphPanel({ threadId, projectId, running: runningOverride, repl
     ? s.turns.find((turn) => turn.id === s.status.turn_id)?.graph_replay_mode
     : undefined)
   const submitting = useApp((s) => Boolean(threadId && s.graphRequests.has(threadId)))
+  const generation = useApp((s) => s.meta?.data_generation ?? 0)
+  const available = useApp((s) => canCorrectWorkRecords(s.meta))
+  const receipt = useGraphCorrections((s) =>
+    s.receipt?.threadId === threadId && s.receipt?.generation === generation ? s.receipt : undefined)
+  const [undoPending, setUndoPending] = useState(false)
+  const [undoError, setUndoError] = useState<string>()
   const running = runningOverride ?? liveRunning
   const replayMode = replayModeOverride ?? liveReplayMode
   const [showProject, setShowProject] = useState(false)
@@ -38,6 +45,14 @@ export function GraphPanel({ threadId, projectId, running: runningOverride, repl
   const ownerId = taskScope ? threadId : projectId
   const { view: loaded, loading, connected, error, connect, refresh } = useGraph()
   const view = loaded?.owner_id === ownerId ? loaded : undefined
+  const canCorrect = taskScope && !!threadId && available && !running && !submitting
+  const openCorrection = (draft: GraphCorrectionDraft) => {
+    if (threadId && canCorrect) useGraphCorrections.getState().open(threadId, generation, draft)
+  }
+  useEffect(() => {
+    if (receipt) setShowProject(false)
+    setUndoError(undefined)
+  }, [receipt])
   useEffect(() => {
     if (ownerId) return connect(taskScope ? { threadId: ownerId } : { projectId: ownerId })
   }, [ownerId, taskScope, connect])
@@ -61,6 +76,21 @@ export function GraphPanel({ threadId, projectId, running: runningOverride, repl
       onExtract={onExtract ?? ((id, clear, ownerId) => useApp.getState().extractGraph(id, clear, ownerId))}
       onEnrich={(id) => useApp.getState().extractGraph(id, false, undefined, true)} />
   )
+  const undo = async () => {
+    if (!receipt || receipt.undone || undoPending || !canCorrect) return
+    setUndoPending(true)
+    setUndoError(undefined)
+    try {
+      await graphAPI.correct(receipt.threadId, { action: "undo", undo_revision: receipt.result.revision,
+        request_id: receipt.undoRequestId, data_generation: receipt.generation })
+      useGraphCorrections.getState().undone(receipt.undoRequestId)
+      if (useGraph.getState().owner?.threadId === receipt.threadId) void refresh()
+    } catch (err) {
+      setUndoError(graphCorrectionError(err, t))
+    } finally {
+      setUndoPending(false)
+    }
+  }
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-wrap items-center gap-2 px-3 pt-3">
@@ -82,6 +112,8 @@ export function GraphPanel({ threadId, projectId, running: runningOverride, repl
           {t(replayMode === "semantic" ? "graph.enriching" : "graph.extracting")}
         </span>}
         {extract}
+        {taskScope ? <Button type="button" variant="outline" size="sm" disabled={!canCorrect}
+          onClick={() => openCorrection({ action: "add" })}>{t("graph.correctionAdd")}</Button> : null}
         {taskScope && projectId && <Button variant="outline" size="sm" title={t("graph.mergeHint")}
           disabled={merging || !(view?.total || view?.todos.length)} onClick={() => void merge()}>
           {t(merging ? "graph.merging" : "graph.merge")}
@@ -89,12 +121,19 @@ export function GraphPanel({ threadId, projectId, running: runningOverride, repl
       </div>
       {mergeStatus && <p className="px-3 pt-2 text-xs text-muted-foreground"
         role={mergeStatus === "graph.mergeFailed" ? "alert" : "status"}>{t(mergeStatus)}</p>}
+      {taskScope && receipt ? <div className="flex flex-wrap items-center gap-2 px-3 pt-2 text-sm">
+        <span role="status">{t(receipt.undone ? "graph.correctionUndone" : "graph.correctionSaved")}</span>
+        {!receipt.undone ? <Button type="button" variant="ghost" size="sm" disabled={!canCorrect || undoPending}
+          onClick={() => void undo()}>{t("graph.correctionUndo")}</Button> : null}
+        {undoError ? <span role="alert" className="text-destructive">{undoError}</span> : null}
+      </div> : null}
       {error && <div className="flex items-center gap-2 px-3 pt-2 text-xs text-muted-foreground" role="alert">
         <span>{t("graph.loadFailed")}</span>
         <Button variant="outline" size="sm" onClick={() => void refresh()}>{t("graph.retry")}</Button>
       </div>}
-      {view ? <GraphBoard key={ownerId} view={view} running={taskScope && running} visible={visible}
-        connected={connected || !taskScope} t={t} /> : !error && (
+      {view ? <GraphBoard key={ownerId} view={view} scope={taskScope ? "task" : "project"} running={taskScope && running} visible={visible}
+        connected={connected || !taskScope} t={t} onCorrect={canCorrect ? openCorrection : undefined}
+        highlightedLinkId={taskScope && !receipt?.undone ? receipt?.result.link_id : undefined} /> : !error && (
         <p className="p-3 text-xs text-muted-foreground" role="status">{t(loading ? "graph.loading" : "graph.empty")}</p>
       )}
     </div>

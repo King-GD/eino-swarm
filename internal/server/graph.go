@@ -15,7 +15,7 @@ func graphQuery(c *gin.Context) (store.GraphQuery, bool) {
 	q := store.GraphQuery{
 		ID: c.Query("id"), Status: c.Query("status"), Text: c.Query("text"),
 		Todos: c.Query("todos") == "1", Limit: -1,
-		Preview: c.Query("preview") == "1",
+		Preview: c.Query("preview") == "1", IncludeHistory: c.Query("include_history") == "1",
 	}
 	q.All = q.ID == "" && !q.Todos
 	for name, dst := range map[string]*int{"offset": &q.Offset, "limit": &q.Limit} {

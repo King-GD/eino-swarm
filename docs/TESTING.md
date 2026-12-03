@@ -554,12 +554,12 @@ id with a changed body, a silent merge of two subjects, confirmation without
 evidence, a rewritten identity key, a write after owner deletion, and an
 additive write that replaces another worker's attributes) and reachability
 cases for confirmation, replay, stale refusal, merge refusal and owner deletion.
-`models/graph/GraphPicture.tla` (`graph-picture-*`) is the picture, not the
-write: a phrase is not a node, and a real subject that has a stored link stays
-visible when the other end is a phrase. The seeded `DropPhraseNeighbor` case is
-the old panel filter, which dropped that subject; the panel now keeps it. A stored subject with no
-link, including the single subject of an empty graph, is reachable and is not
-drawn. `models/graph/GraphRecord.tla` (`graph-record-*`) checks that an
+`models/graph/GraphPicture.tla` (`graph-picture-*`) checks the rendered picture.
+An eligible subject stays visible when it stands alone or its neighbor is
+omitted. A scope marker joins the remaining components. The seeded faults
+drop visible subjects, draw a prose node or skip the scope marker. The
+reachability cases exercise a singleton, a hidden bridge and a paged graph.
+`models/graph/GraphRecord.tla` (`graph-record-*`) checks that an
 ordinary manager may elect to write with a scoped receipt and can publish an
 admissible answer with unrecorded results. Seeded faults bypass write scope
 and evidence checks or restore the answer hold. `models/graph/GraphRevision.tla`
@@ -594,6 +594,12 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   turn. `internal/store/graph_merge_test.go` checks task-to-project copy,
   matching identities, remapped links and to-dos, same-revision and concurrent
   retries, legacy project rows and rollback after failed writes. `internal/graph/types_test.go` covers the 32/33 evidence boundary.
+- `internal/store/graph_curation_test.go` creates paired replay receipts and
+  archived rows in SQLite. It checks that uncorroborated search lists and
+  generated directories stay out of paged reads, digests and project merges.
+  Independent evidence and to-dos preserve findings. A legacy IP alias keeps
+  its incident links and the panel retains subjects formerly linked only to
+  explanatory phrases.
 - `go test -race ./internal/engine -run 'Test(OrdinaryAnswer|VoluntaryGraph|ManagerReadsTheExistingGraph|GraphSwitchOff|GraphGuidance|DelegatedWorkerReadsTheGraph|Digest|GraphSnapshotKeepsRepository|GraphWritesAreRefused|StartGraphReplayRefuses)'`
   exercises the real Registry, ADK and HTTP model boundary. It verifies that
   the manager can choose to write with the selected source receipt, the worker
@@ -622,8 +628,11 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   fixed 40 ms response delay. Its answers exercise validation and provenance
   without estimating production model quality. Empty/legacy replay modes are
   refused (`TestStartGraphReplayRefusesEmptyOrUnknownMode`).
-  Local replay also stores parent directories above the immediate parent
-  and `recorded_with` task links.
+  The quality regression checks that new replay keeps the observed file and
+  its full path in one row, retains task links, and skips search hit lists.
+  Recovery tests exercise legacy URL-host and file-directory pair receipts,
+  and whether a first standalone file remains the anchor after an interrupted
+  web pair.
   `TestLocalReplayKeepsEarlierComponentAfterAnInterruptedPair` persists a
   direct URL/host pair without its task link, then replays it into the original
   connected file graph.
@@ -693,14 +702,19 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   original turn completes with no extra model-history input. One case holds
   the clear request while a separate HTTP request moves the conversation,
   verifies the server conflict, and observes the panel switching owners.
-  Give a
-  concurrent run its own port, data and output directories (the launcher
-  removes the data directory), and do not rebuild a served `dist`:
+  `frontend/e2e/graph-correction.spec.ts` selects the second occurrence of
+  a saved excerpt, checks the exact UTF-8 source range on the saved
+  relationship and the updated canvas, then undoes it. It delays a save across
+  a real project restore and checks draft closure and server rejection against
+  the restored data generation.
+  Give a concurrent run its own port, data and output directories (the launcher
+  removes the data directory), and keep the served `dist` stable for the run:
 
   ```bash
   cd frontend
   ZWAI_E2E_PORT=18868 ZWAI_E2E_DATA_DIR=/absolute/private/new-graph-case \
-    npx playwright test e2e/graph-panel.spec.ts --output=/absolute/private/new-graph-results
+    npx playwright test e2e/graph-panel.spec.ts e2e/graph-correction.spec.ts \
+      --output=/absolute/private/new-graph-results
   ```
 
 - Phone: `cd mobile && npm test -- src/components/work-records.test.tsx src/lib/use-phone-graph-replay.test.ts`
@@ -724,6 +738,7 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   `TestRestartEndsAnOrphanedNuwaTurnWithAClearCause` ends a turn that the upgrade
   finds still running in the removed Nuwa mode with an explicit cause instead of
   continuing it as an ordinary turn.
+
 
 Native macOS and physical phone validation remain separate. The original
 `tools/native_work_records.py` was removed with the earlier work-record panel.

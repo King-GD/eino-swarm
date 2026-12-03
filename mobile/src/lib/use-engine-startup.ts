@@ -27,6 +27,7 @@ export function useEngineStartup(link: RemoteLink | null): EngineStartup | undef
             restore: r.restore,
             data_generation: typeof r.data_generation === "number" ? r.data_generation : undefined,
             graph_available: r.graph_available === true || undefined,
+            graph_correction_available: r.graph_correction_available === true || undefined,
             composer_predictions: r.composer_predictions,
             host_update_supported: r.host_update_supported === true || undefined,
             host_version: typeof r.host_version === "string" ? r.host_version : undefined,

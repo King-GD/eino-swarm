@@ -1,8 +1,14 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
+import { execFileSync } from "node:child_process"
+import { mkdir, realpath, writeFile } from "node:fs/promises"
+import { join, sep } from "node:path"
 import type { GraphSubject, GraphView } from "../src/lib/graph/types"
 
 type Scene = { id: string; ring: string; x: number; y: number }
-type Stage = HTMLDivElement & { __graphScene?: () => Scene[] }
+type Stage = HTMLDivElement & {
+  __graphScene?: () => Scene[]
+  __graphLinks?: () => { from: string; to: string; scope: boolean; unverifiedLegacyReplay?: true }[]
+}
 
 const subject = (id: string, kind: string, name: string, extra: Partial<GraphSubject> = {}): GraphSubject =>
   ({ id, kind, name, attrs: {}, status: "confirmed", version: 1, updated_at: "2026-01-01T00:00:00Z", ...extra })
@@ -86,6 +92,51 @@ test("graph source reads show their mode and limit in the transcript", async ({ 
   await expect(page.getByTestId("transcript").getByTestId("tool-output")).toHaveText(events[1].text)
 })
 
+test("stored graph enrichment diagnostics appear only in Trace", async ({ page, request }) => {
+  const title = "Graph enrichment Trace history"
+  const created = await request.post("/api/threads", { data: { title } })
+  await expect(created).toBeOK()
+  const { thread } = await created.json()
+  const diagnosticRows = [
+    { kind: "graph_enrichment_retry", text: '{"action":"retry_source"}' },
+    { kind: "graph_enrichment_review", text: '{"status":"completed"}' },
+    { kind: "graph_enrichment_call", text: '{"phase":"review"}' },
+    { kind: "graph_enrichment_parse", text: '{"reason":"wrong_field_type"}' },
+  ]
+  const rows = [
+    { kind: "user_message", text: "Record the inspection" },
+    ...diagnosticRows,
+    { kind: "agent_message", text: "Inspection recorded" },
+    { kind: "done", text: "Inspection recorded" },
+  ]
+  // Use the fixture thread and the real paged history endpoint. The worker's
+  // Playwright data directory is private, and no provider owns these events.
+  const database = join(process.env.ZWAI_E2E_DATA_DIR ?? ".e2e-data", "zwai.db")
+  execFileSync("python3", ["-c", `
+import json, sqlite3, sys
+with sqlite3.connect(sys.argv[1]) as db:
+    db.executemany("""
+        INSERT INTO events (thread_id, seq, turn_id, agent_id, kind, text, created_at)
+        VALUES (?, ?, 'graph-trace-turn', 'manager', ?, ?, '2026-01-01T00:00:00Z')
+    """, [(sys.argv[2], i, row["kind"], row["text"]) for i, row in enumerate(json.load(sys.stdin), 1)])
+`, database, thread.id], { input: JSON.stringify(rows) })
+  await page.goto("/")
+  await page.getByTestId("dest-chats").click()
+  await page.getByRole("button", { name: title, exact: true }).click()
+  const chat = page.getByTestId("transcript")
+  await expect(chat.getByText("Inspection recorded", { exact: true })).toBeVisible()
+  for (const { text } of diagnosticRows) await expect(chat.getByText(text, { exact: true })).toHaveCount(0)
+
+  await page.getByRole("tab", { name: "Trace", exact: true }).click()
+  await page.getByTestId("trace-log-toggle").click()
+  const log = page.getByTestId("trace-log")
+  for (const { kind, text } of diagnosticRows) {
+    const row = log.getByRole("listitem").filter({ has: page.getByText(kind, { exact: true }) })
+    await expect(row).toHaveCount(1)
+    await expect(row).toContainText(text)
+  }
+})
+
 test("local replay paints linked work from stored tool results and semantic enrichment is explicit", async ({ page, request }) => {
   const created = await request.post("/api/threads", { data: { title: "Local graph replay flow" } })
   await expect(created).toBeOK()
@@ -137,17 +188,127 @@ test("local replay paints linked work from stored tool results and semantic enri
     releaseAdmission()
   }
   const stage = panel.getByTestId("graph-stage")
-  await expect.poll(async () => (await scene(stage)).length, { intervals: [25, 50, 100] }).toBeGreaterThan(1)
+  await expect.poll(async () => (await scene(stage)).length, { intervals: [25, 50, 100] }).toBeGreaterThan(0)
   test.info().annotations.push({ type: "first-canvas-observation", description: `${Math.round(performance.now() - started)}ms` })
   expect(requests).toEqual([`${threadPath}/graph/extract`])
-  const graph = await (await request.get(`${threadPath}/graph`)).json() as GraphView
-  expect(graph.links.some((link) => link.rel === "in_directory")).toBe(true)
-  expect(graph.subjects.some((subject) => subject.evidence?.length)).toBe(true)
   await expect(semantic).toBeEnabled()
+  const graph = await (await request.get(`${threadPath}/graph`)).json() as GraphView
+  const files = graph.subjects.filter((subject) => subject.kind === "file")
+  expect(files.length).toBeGreaterThan(0)
+  expect(files.every((file) => file.name.endsWith(".md") && file.attrs.path === file.name && file.evidence?.length)).toBe(true)
+  expect(graph.links.some((link) => link.rel === "in_directory")).toBe(false)
+  await expect.poll(async () => (await scene(stage)).map(({ id }) => id).sort()).toEqual(graph.subjects.map(({ id }) => id).sort())
   const admitted = page.waitForResponse((res) => new URL(res.url()).pathname === `${threadPath}/graph/enrich` && res.request().method() === "POST")
   await semantic.click()
   expect((await admitted).status()).toBe(202)
   expect(requests).toEqual([`${threadPath}/graph/extract`, `${threadPath}/graph/enrich`])
+})
+
+test("archived task recovery reopens the original work records and its project scope", async ({ page, request }, info) => {
+  const share = info.outputPath("project-share")
+  await mkdir(share, { recursive: true, mode: 0o700 })
+  const projectResponse = await request.post("/api/projects", { data: { name: "Recovery graph project", workdir: share } })
+  await expect(projectResponse).toBeOK()
+  const { project } = await projectResponse.json()
+  const created = await request.post("/api/threads", {
+    data: { title: "Recovery graph conversation", project_id: project.id },
+  })
+  await expect(created).toBeOK()
+  const { thread } = await created.json()
+  const threadPath = `/api/threads/${thread.id}`
+  const projectPath = `/api/projects/${project.id}`
+  const waitForTurn = async (turnID: string) => {
+    await expect.poll(async () => {
+      const response = await request.get(`${threadPath}/turns`)
+      const { turns } = await response.json()
+      return turns.find(({ id }: { id: string }) => id === turnID)?.status
+    }).toBe("done")
+    await expect.poll(async () => (await (await request.get(threadPath)).json()).status.running).toBe(false)
+  }
+  const sent = await request.post(`${threadPath}/turns`, { data: { text: "Gather and write a short report." } })
+  await expect(sent).toBeOK()
+  await waitForTurn((await sent.json()).turn.id)
+  const replayed = await request.post(`${threadPath}/graph/extract`)
+  await expect(replayed).toBeOK()
+  await waitForTurn((await replayed.json()).turn.id)
+
+  const graphOf = async (ownerPath: string): Promise<GraphView> => {
+    const result = await request.get(`${ownerPath}/graph`)
+    await expect(result).toBeOK()
+    return result.json()
+  }
+  const task = await graphOf(threadPath)
+  expect(task.owner_id).toBe(thread.id)
+  expect(task.subjects.length).toBeGreaterThan(1)
+  expect(task.links.length).toBeGreaterThan(0)
+  expect(task.links.some(({ rel }) => rel === "in_directory")).toBe(false)
+  const projectRoot = await realpath(share)
+  const files = task.subjects.filter(({ kind }) => kind === "file")
+  expect(files.length).toBeGreaterThan(1)
+  for (const file of files) {
+    expect((await realpath(String(file.attrs.path))).startsWith(projectRoot + sep)).toBe(true)
+  }
+
+  const readByPanel = (ownerPath: string) => page.waitForResponse((res) => {
+    const url = new URL(res.url())
+    return res.request().method() === "GET" && url.pathname === `${ownerPath}/graph` && url.searchParams.get("preview") === "1"
+  })
+  const records = page.getByRole("tab", { name: "Work records", exact: true })
+  const panel = page.getByTestId("graph-panel")
+  const stage = panel.getByTestId("graph-stage")
+  const verifyPicture = async (expected: GraphView) => {
+    await expect(panel).toContainText(`${expected.subjects.length} subjects · ${expected.links.length} links`)
+    await expect.poll(async () => (await scene(stage)).map(({ id }) => id).sort())
+      .toEqual(expected.subjects.map(({ id }) => id).sort())
+    await expect.poll(() => stage.evaluate((el) => (el as Stage).__graphLinks?.())).toEqual(
+      expected.links.map(({ from, to, rel }) => ({ from, to, scope: rel === "recorded_with" })),
+    )
+  }
+
+  await page.goto("/")
+  await page.getByTestId("dest-projects").click()
+  const projectRow = page.getByRole("button", { name: "Recovery graph project", exact: true })
+  if ((await projectRow.getAttribute("aria-expanded")) !== "true") await projectRow.click()
+  await page.locator(`[data-testid="thread-row"][data-id="${thread.id}"]`).getByTestId("row-label").click()
+  const activeRead = readByPanel(threadPath)
+  await records.click()
+  expect((await activeRead).ok()).toBe(true)
+  await verifyPicture(task)
+  await page.getByRole("button", { name: "Merge into project", exact: true }).click()
+  await expect(page.getByText("Task graph merged into the project.")).toBeVisible()
+  const mergedProject = await graphOf(projectPath)
+  expect(mergedProject.owner_id).toBe(project.id)
+  expect(mergedProject.subjects.length).toBe(task.subjects.length)
+  expect(mergedProject.links.length).toBe(task.links.length)
+
+  const archived = await request.patch(threadPath, { data: { archived: true } })
+  await expect(archived).toBeOK()
+  const roster = await request.get("/api/threads")
+  await expect(roster).toBeOK()
+  expect((await roster.json()).threads.some(({ id }: { id: string }) => id === thread.id)).toBe(false)
+
+  // The recovery URL uses the existing desktop bootstrap reopen entry point.
+  const reopened = page.waitForResponse((res) => res.request().method() === "GET" && new URL(res.url()).pathname === threadPath)
+  await page.goto(`/?shell=desktop&recovery_thread=${encodeURIComponent(thread.id)}`)
+  const archivedDetail = await reopened
+  expect(archivedDetail.ok()).toBe(true)
+  expect((await archivedDetail.json()).thread).toMatchObject({ id: thread.id, project_id: project.id, archived: true })
+  const archivedTaskRead = readByPanel(threadPath)
+  await records.click()
+  const archivedTaskResponse = await archivedTaskRead
+  expect(archivedTaskResponse.ok()).toBe(true)
+  expect(await archivedTaskResponse.json()).toEqual(task)
+  await verifyPicture(task)
+  await writeFile(info.outputPath("archived-task-work-records.png"), await panel.screenshot(), { mode: 0o600 })
+
+  const archivedProjectRead = readByPanel(projectPath)
+  await page.getByRole("button", { name: "Current task", exact: true }).click()
+  await page.getByRole("menuitemradio", { name: "Project graph", exact: true }).click()
+  const archivedProjectResponse = await archivedProjectRead
+  expect(archivedProjectResponse.ok()).toBe(true)
+  expect(await archivedProjectResponse.json()).toEqual(mergedProject)
+  await verifyPicture(mergedProject)
+  await writeFile(info.outputPath("archived-task-project-work-records.png"), await panel.screenshot(), { mode: 0o600 })
 })
 
 async function ringOf(stage: Locator, id: string) {
@@ -163,7 +324,7 @@ test("work graphs distinguish IPs and vulnerabilities and explain the visible no
     subject("ip", "ip", "192.0.2.1"),
     subject("vuln-1", "vuln", "Example vulnerability A"),
     subject("vuln-2", "vuln", "Example vulnerability B"),
-    subject("file", "file", "/tmp/unlinked.txt"),
+    subject("phrase", "other", "Notes: initial findings"),
   ]
   const view: GraphView = {
     owner_id: thread.id, revision: 1, total: subjects.length, more: false, subjects, todos: [],
@@ -208,6 +369,102 @@ test("work graphs distinguish IPs and vulnerabilities and explain the visible no
     }, swatches)).toEqual([true, true, true])
 
     if (scope === panel) await panel.getByRole("button", { name: "Full screen" }).click()
+  }
+})
+
+test("the compact and full-screen graphs connect records through their task when a legacy phrase split the canvas", async ({ page, request }) => {
+  const title = "Graph connectivity through task scope"
+  const response = await request.post("/api/threads", { data: { title } })
+  await expect(response).toBeOK()
+  const { thread } = await response.json()
+  const view: GraphView = {
+    owner_id: thread.id, revision: 1, more: true, total: 2500, todos: [],
+    subjects: [
+      subject("company", "company", "Example Org"), subject("host", "domain", "host.example.test"),
+      subject("file", "file", "/work/findings.csv"), subject("phrase", "other", "Notes: initial findings"),
+      subject("repo", "repo", "example/app"), subject("url", "url", "https://site.example.test"),
+    ],
+    links: [
+      { id: "1", from: "company", to: "host", rel: "owns" },
+      { id: "2", from: "host", to: "phrase", rel: "notes" },
+      { id: "3", from: "phrase", to: "file", rel: "notes" },
+      { id: "4", from: "repo", to: "url", rel: "homepage" },
+    ],
+  }
+  await page.route(`**/api/threads/${thread.id}/graph?preview=1`, (route) => route.fulfill({ json: view }))
+  await page.goto("/")
+  await page.getByTestId("dest-chats").click()
+  await page.getByRole("button", { name: title, exact: true }).click()
+  await page.getByRole("tab", { name: "Work records", exact: true }).click()
+
+  const panel = page.getByTestId("graph-panel")
+  await expect(panel).toContainText("5 subjects · 2 links · Showing 5 of 2500 subjects.")
+  for (const area of [panel, page.getByRole("dialog")]) {
+    await expect(area.getByText("Dashed lines without arrows group records within the same task or project.")).toBeVisible()
+    const stage = area.getByTestId("graph-stage")
+    const scope = "work-graph-scope"
+    await expect.poll(async () => (await scene(stage)).map(({ id }) => id)).toEqual(["company", "host", "file", "repo", "url", scope])
+    await expect.poll(() => stage.evaluate((el) => (el as Stage).__graphLinks?.())).toEqual([
+      { from: "company", to: "host", scope: false }, { from: "repo", to: "url", scope: false },
+      ...["company", "file", "repo"].map((to) => ({ from: scope, to, scope: true })),
+    ])
+    if (area === panel) await panel.getByRole("button", { name: "Full screen" }).click()
+  }
+})
+
+test("an unverified replay arrow stays visible while scope joins the connected components", async ({ page, request }) => {
+  const title = "Unverified graph history"
+  const response = await request.post("/api/threads", { data: { title } })
+  await expect(response).toBeOK()
+  const { thread } = await response.json()
+  const view: GraphView = {
+    owner_id: thread.id, revision: 1, more: false, total: 3, todos: [],
+    subjects: [
+      subject("desk", "company", "Booking Desk"),
+      subject("room", "other", "AlderRoom"),
+      subject("archive", "file", "/work/booking-log.md"),
+    ],
+    links: [
+      { id: "confirmed", from: "desk", to: "room", rel: "confirmed_booking_at" },
+      { id: "legacy", from: "room", to: "archive", rel: "listed_in", unverified_legacy_replay: true },
+    ],
+  }
+  await page.route(`**/api/threads/${thread.id}/graph?preview=1`, (route) => route.fulfill({ json: view }))
+  await page.addInitScript(() => {
+    const strokes = new WeakMap<HTMLCanvasElement, Set<string>>()
+    const nativeStroke = CanvasRenderingContext2D.prototype.stroke
+    CanvasRenderingContext2D.prototype.stroke = function (this: CanvasRenderingContext2D, path?: Path2D) {
+      const dash = this.getLineDash()
+      if (dash.length === 2 && dash[1] > 0) {
+        const recorded = strokes.get(this.canvas) ?? new Set<string>()
+        recorded.add(`${(dash[0] / dash[1]).toFixed(2)}:${this.globalAlpha.toFixed(2)}`)
+        strokes.set(this.canvas, recorded)
+      }
+      return Reflect.apply(nativeStroke, this, path ? [path] : [])
+    }
+    Object.assign(window, { graphStrokes: (canvas: HTMLCanvasElement) => Array.from(strokes.get(canvas) ?? []) })
+  })
+  await page.goto("/")
+  await page.getByTestId("dest-chats").click()
+  await page.getByRole("button", { name: title, exact: true }).click()
+  await page.getByRole("tab", { name: "Work records", exact: true }).click()
+  const panel = page.getByTestId("graph-panel")
+  const scope = "work-graph-scope"
+  for (const area of [panel, page.getByRole("dialog")]) {
+    const legend = area.getByRole("list", { name: "Link types" })
+    await expect(legend.getByRole("listitem")).toHaveText(["Same task or project", "Unverified history"])
+    const stage = area.getByTestId("graph-stage")
+    await expect.poll(() => stage.evaluate((element) => (element as Stage).__graphLinks?.())).toEqual([
+      { from: "desk", to: "room", scope: false },
+      { from: "room", to: "archive", scope: false, unverifiedLegacyReplay: true },
+      { from: scope, to: "archive", scope: true },
+      { from: scope, to: "desk", scope: true },
+    ])
+    await expect.poll(() => stage.locator("canvas").first().evaluate((canvas: HTMLCanvasElement) =>
+      (window as unknown as { graphStrokes: (canvas: HTMLCanvasElement) => string[] }).graphStrokes(canvas))).toEqual(
+      expect.arrayContaining(["0.50:0.65", "1.33:1.00"]),
+    )
+    if (area === panel) await panel.getByRole("button", { name: "Full screen" }).click()
   }
 })
 

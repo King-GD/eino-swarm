@@ -838,6 +838,7 @@ export function PhoneApp() {
             sideChatOwnerKey={`${sideChatBinding}:${sideChatScope.current.generation}`}
             sideChatTransportReady={startup?.startup === "ready"}
             workRecordsGeneration={startup?.startup === "ready" && startup.graph_available ? startup.data_generation : undefined}
+            graphCorrectionAvailable={startup?.startup === "ready" && startup.graph_correction_available === true}
             graphReplay={graphReplay}
             blocks={view.blocks}
             followups={view.followups}

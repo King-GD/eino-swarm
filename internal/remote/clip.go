@@ -89,6 +89,7 @@ func eventView(ev store.Event, cfg config.RemoteConfig) EventView {
 		HasImages:      len(ev.Images) > 0,
 		ImageIDs:       imageIDs,
 		GeneratedImage: image,
+		GraphSource:    exactPhoneCorrectionSource(ev, text),
 		CreatedAt:      ev.CreatedAt,
 	}
 }
@@ -117,6 +118,7 @@ func encodeEventPushStatus(path, sessionID, threadID string, ev store.Event, cfg
 		if len(raw) <= plaintextBudget() {
 			return raw, true
 		}
+		view.GraphSource = false
 		if view.Text == "" || view.Text == "…" {
 			if len(view.ImageIDs) != 0 {
 				view.ImageIDs = nil

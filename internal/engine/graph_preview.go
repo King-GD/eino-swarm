@@ -48,7 +48,7 @@ func (e *Engine) graphPreviewToken(owner string) uint64 {
 }
 
 func (e *Engine) overlayGraphPreview(owner string, view *store.GraphView, q store.GraphQuery) {
-	if !q.Preview || q.ID != "" || q.Text != "" || q.Status != "" || q.Offset != 0 || q.Limit >= 0 {
+	if !q.Preview || q.IncludeHistory || q.ID != "" || q.Text != "" || q.Status != "" || q.Offset != 0 || q.Limit >= 0 {
 		return
 	}
 	e.graphPreview.mu.Lock()
@@ -83,6 +83,65 @@ func previewGraph(base store.GraphView, batch graph.Batch) store.GraphView {
 	view.Subjects = append([]store.GraphSubject(nil), base.Subjects...)
 	view.Links = append([]store.GraphLink(nil), base.Links...)
 	view.Todos = append([]store.GraphTodo(nil), base.Todos...)
+	visible := make(map[string]bool, len(view.Subjects)+len(batch.Subjects))
+	for _, subject := range view.Subjects {
+		visible[subject.ID] = true
+	}
+	refs := map[string]string{}
+	for i, subject := range batch.Subjects {
+		if subject.Ref != "" {
+			// A batch ref shadows a stored ID, even if this subject is off-page.
+			refs[subject.Ref] = ""
+		}
+		if subject.HostRetract && subject.ID != "" {
+			for j := range view.Subjects {
+				if view.Subjects[j].ID == subject.ID && view.Subjects[j].Status == graph.StatusLead {
+					view.Subjects[j].Status = graph.StatusRetracted
+				}
+			}
+		}
+		if subject.ID != "" {
+			if visible[subject.ID] && subject.Ref != "" {
+				refs[subject.Ref] = subject.ID
+			}
+			continue
+		}
+		if len(view.Subjects) == store.GraphMaxRows {
+			view.More = true
+			continue
+		}
+		kind := catalog.Kind(subject.Kind)
+		if kind == nil {
+			continue
+		}
+		cleaned, err := kind.Clean(subject.Attrs)
+		if err != nil {
+			continue
+		}
+		attrs, credentials := catalog.Redact(subject.Kind, cleaned)
+		status := subject.Status
+		if status == "" {
+			status = graph.StatusLead
+		}
+		id := "preview-subject-" + strconv.Itoa(i)
+		visible[id] = true
+		if subject.Ref != "" {
+			refs[subject.Ref] = id
+		}
+		view.Subjects = append(view.Subjects, store.GraphSubject{
+			ID: id, OwnerID: base.OwnerID, Kind: subject.Kind, Name: kind.DisplayName(attrs), Status: status, Attrs: attrs, Credentials: credentials,
+		})
+		view.Total++
+	}
+	resolve := func(id string) string {
+		if mapped, ok := refs[id]; ok {
+			return mapped
+		}
+		if visible[id] {
+			return id
+		}
+		return ""
+	}
 	held := false
 	for i, todo := range batch.Todos {
 		if todo.ID != "" {
@@ -101,58 +160,18 @@ func previewGraph(base store.GraphView, batch graph.Batch) store.GraphView {
 			held = true
 		}
 		view.Todos = append(view.Todos, store.GraphTodo{
-			ID: previewID("", todo.Ref, "todo", i), Title: todo.Title, Status: status, Result: todo.Result, Position: len(view.Todos),
+			ID: "preview-todo-" + strconv.Itoa(i), About: resolve(todo.About), Title: todo.Title, Status: status, Result: todo.Result, Position: len(view.Todos),
 		})
 	}
-	for i, subject := range batch.Subjects {
-		if subject.HostRetract && subject.ID != "" {
-			for j := range view.Subjects {
-				if view.Subjects[j].ID == subject.ID && view.Subjects[j].Status == graph.StatusLead {
-					view.Subjects[j].Status = graph.StatusRetracted
-				}
-			}
-		}
-		if subject.ID != "" {
+	for i, link := range batch.Links {
+		if link.ID != "" {
 			continue
 		}
-		if len(view.Subjects) == store.GraphMaxRows {
-			view.More = true
-			break
-		}
-		kind := catalog.Kind(subject.Kind)
-		if kind == nil {
+		from, to := resolve(link.From), resolve(link.To)
+		if from == "" || to == "" || from == to {
 			continue
 		}
-		cleaned, err := kind.Clean(subject.Attrs)
-		if err != nil {
-			continue
-		}
-		attrs, credentials := catalog.Redact(subject.Kind, cleaned)
-		status := subject.Status
-		if status == "" {
-			status = graph.StatusLead
-		}
-		view.Subjects = append(view.Subjects, store.GraphSubject{
-			ID: previewID("", subject.Ref, "subject", i), OwnerID: base.OwnerID, Kind: subject.Kind,
-			Name: kind.DisplayName(attrs), Status: status, Attrs: attrs, Credentials: credentials,
-		})
-		view.Total++
-	}
-	for _, link := range batch.Links {
-		if link.From == "" && link.To == "" {
-			continue
-		}
-		view.Links = append(view.Links, store.GraphLink{FromID: link.From, ToID: link.To, Rel: link.Rel})
+		view.Links = append(view.Links, store.GraphLink{ID: "preview-link-" + strconv.Itoa(i), FromID: from, ToID: to, Rel: link.Rel})
 	}
 	return view
-}
-
-func previewID(id, ref, kind string, i int) string {
-	if id != "" {
-		return id
-	}
-	if ref != "" {
-		return ref
-	}
-	return "preview-" + kind + "-" + strconv.Itoa(i)
 }

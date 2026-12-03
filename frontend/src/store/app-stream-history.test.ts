@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { emptyTranscript, placePendingEdit, rewindTranscript } from "@/lib/transcript"
 import type { SwarmEvent } from "@/lib/types"
+import { visibleManagerBlockCount } from "@/lib/welcome"
 import { dropQueued, queueEvent, type StreamSnapshot } from "./app-stream"
 import {
   applyAgentLog,
@@ -57,6 +58,33 @@ beforeEach(() => {
 })
 
 afterEach(() => { dropQueued(); vi.unstubAllGlobals() })
+
+it("retains quiet graph diagnostics once through the live store and both history pages", () => {
+  const managerRow = { agent_id: "manager" }
+  const user = event(1, "user_message", "Record the check", managerRow)
+  const review = event(2, "graph_enrichment_review", '{"status":"completed"}', managerRow)
+  const parse = event(3, "graph_enrichment_parse", '{"reason":"wrong_field_type"}', managerRow)
+  const call = event(4, "graph_enrichment_call", '{"phase":"review"}', managerRow)
+  const retry = event(5, "graph_enrichment_retry", '{"action":"retry_source"}', managerRow)
+  const answer = event(6, "agent_message", "Check recorded", managerRow)
+
+  state.transcript = applyTail("th_1", [call, retry, answer])
+  // Overlapping stored and live copies share their original sequence identity.
+  emit(call)
+  emit(retry)
+  emit(review)
+  expect(visibleManagerBlockCount(state.transcript)).toBe(1)
+  state.transcript = prependOlder("th_1", [user, review, parse], state.transcript)!
+  emit(parse)
+  emit(review)
+  const blocks = state.transcript.agents.manager.blocks
+  expect(blocks.filter((row) => !row.quiet).map((row) => row.text)).toEqual([user.text, answer.text])
+  expect(blocks.filter((row) => row.kind === "trace").sort((a, b) => a.seq - b.seq)).toMatchObject(
+    [review, parse, call, retry].map((row) => ({ seq: row.seq, turnId: row.turn_id, traceKind: row.kind, text: row.text, quiet: true })),
+  )
+  expect(state.refreshFiles).not.toHaveBeenCalled()
+  expect(state.refreshThreads).not.toHaveBeenCalled()
+})
 
 describe("history and live event overlap", () => {
   for (const historyFirst of [true, false]) {

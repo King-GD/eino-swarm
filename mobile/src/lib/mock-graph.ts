@@ -1,41 +1,50 @@
-import type { GraphSubject, GraphTodo } from "../../../frontend/src/lib/graph/types"
-import { OpGraph, OpGraphCancel, OpGraphEnrich, OpGraphExtract, OpGraphMerge, type EngineStartup, type RemoteRequest, type RemoteResponse } from "./rpc"
+import type { GraphLink, GraphSubject, GraphTodo } from "../../../frontend/src/lib/graph/types"
+import { OpGraph, OpGraphCancel, OpGraphCorrect, OpGraphEnrich, OpGraphExtract, OpGraphMerge, type EngineStartup, type RemoteRequest, type RemoteResponse } from "./rpc"
 import type { MockHost } from "./mock-link"
 import type { MockProjects } from "./mock-projects"
 import type { MockThread } from "./mock-threads"
 
-/** Small, split-transfer and old-host fixtures for paired work records. */
+/** Small, disconnected, split-transfer and old-host fixtures for paired work records. */
 function mode() {
   return new URLSearchParams(location.search).get("graph")
 }
 
 export function mockGraphMeta(): EngineStartup {
   const value = mode()
-  return value === "on" || value === "large" || value === "chunked" ? { graph_available: true, data_generation: 1 } : {}
+  if (value === "correction") {
+    const generation = new URLSearchParams(location.search).get("graph_generation")
+    return { graph_available: true, graph_correction_available: true, data_generation: generation === "2" ? 2 : 1 }
+  }
+  return value === "on" || value === "split" || value === "large" || value === "chunked" ? { graph_available: true, data_generation: 1 } : {}
 }
 
-type MockGraphPicture = { revision: number; rebuilt: boolean; todos: GraphTodo[] }
+type MockGraphPicture = { revision: number; rebuilt: boolean; todos: GraphTodo[]; links?: GraphLink[] }
 
 const initialRevision = 3
 
 function mockGraph(id: string | undefined, since: number, owner = "", empty = false, picture?: MockGraphPicture): Partial<RemoteResponse> {
   const value = mode()
-  if (value !== "on" && value !== "large" && value !== "chunked") return { ok: false, code: "unknown_op" }
+  const { data_generation } = mockGraphMeta()
+  if (data_generation === undefined) return { ok: false, code: "unknown_op" }
   if (!id) return { ok: false, code: "not_found" }
   if (value === "large") return { ok: false, code: "graph_too_large" }
-  if (empty) return { data_generation: 1, graph: { owner: id, revision: 0, total: 0 } }
+  if (empty) return { data_generation, graph: { owner: id, revision: 0, total: 0 } }
   const revision = picture?.revision ?? initialRevision
-  if (since === revision && owner === id) return { data_generation: 1, graph: { owner: id, revision, unchanged: true } }
+  if (since === revision && owner === id) return { data_generation, graph: { owner: id, revision, unchanged: true } }
   const updated_at = "2026-11-24T00:00:00Z"
   const subject = (id: string, kind: string, name: string, status: GraphSubject["status"] = "confirmed"): GraphSubject =>
     ({ id, kind, name, attrs: {}, status, version: 1, updated_at })
   const todo = (id: string, title: string, status: GraphTodo["status"], position: number, about?: string): GraphTodo =>
     ({ id, title, status, position, about, version: 1 })
-  const subjects = picture?.rebuilt ? [] : [subject("s1", "org", "Example Org"), subject("s2", "domain", "example.test"), subject("s3", "domain", "old.example.test", "retracted")]
-  const links = picture?.rebuilt ? [] : [{ id: "l1", from: "s1", to: "s2", rel: "owns" }, { id: "l2", from: "s1", to: "s3", rel: "was" }]
+  const split = value === "split"
+  const subjects = picture?.rebuilt ? [] : [subject("s1", "org", "Example Org"), subject("s2", "domain", "example.test"), subject("s3", "domain", "old.example.test", "retracted"),
+    ...(split ? [subject("s4", "file", "/work/findings.csv"), subject("s5", "other", "Notes: initial findings")] : [])]
+  const seedLinks = [{ id: "l1", from: "s1", to: "s2", rel: "owns" }, { id: "l2", from: "s1", to: "s3", rel: "was" },
+    ...(split ? [{ id: "l3", from: "s2", to: "s5", rel: "notes" }, { id: "l4", from: "s5", to: "s4", rel: "notes" }] : [])]
+  const links = picture?.links ?? (picture?.rebuilt ? [] : seedLinks)
   const todos = picture?.rebuilt ? [] : [todo("t1", "Identify the organisation", "done", 1, "s1"), todo("t2", "List its domains", "open", 2, "s1")]
   return {
-    data_generation: 1,
+    data_generation,
     graph: { owner: id, revision, total: subjects.length, subjects, links, todos: [...todos, ...(picture?.todos ?? [])] },
   }
 }
@@ -81,6 +90,8 @@ export class MockGraphs {
       }
       case OpGraphCancel:
         return {}
+      case OpGraphCorrect:
+        return this.correct(req, thread())
       case OpGraphMerge:
         if (!req.project_id || thread()?.projectID !== req.project_id) return { ok: false, code: "graph_conflict" }
         this.merged.set(req.project_id, this.pictures.get(req.thread_id ?? ""))
@@ -89,6 +100,46 @@ export class MockGraphs {
       case OpGraphEnrich:
         return this.replay(req, thread(), host)
     }
+  }
+
+  // Exercise real phone graph refresh after saving and undoing an original excerpt.
+  // The encrypted RPC tests cover durable evidence and version enforcement.
+  private correct(req: Omit<RemoteRequest, "v" | "id">, task?: MockThread): Partial<RemoteResponse> {
+    const meta = mockGraphMeta()
+    if (!meta.graph_correction_available) return { ok: false, code: "unknown_op" }
+    if (!task || req.project_id || req.graph_owner !== task.id || req.data_generation !== meta.data_generation) {
+      return { ok: false, code: "graph_conflict" }
+    }
+    const correction = req.graph_correction
+    if (!correction?.request_id) return { ok: false, code: "graph_invalid" }
+    const previous = this.pictures.get(task.id)
+    const graph = mockGraph(task.id, -1, "", false, previous).graph
+    if (!graph) return { ok: false, code: "graph_invalid" }
+    const revision = graph.revision + 1
+    if (correction.action === "undo") {
+      const link = graph.links?.find((candidate) => candidate.id === `saved-${correction.undo_revision}` && candidate.human_recorded)
+      if (!link || correction.undo_revision !== graph.revision) return { ok: false, code: "graph_conflict" }
+      this.pictures.set(task.id, { revision, rebuilt: false, todos: previous?.todos ?? [],
+        links: graph.links?.filter((candidate) => candidate.id !== link.id) })
+      return { thread_id: task.id, data_generation: meta.data_generation,
+        graph_correction: { revision, link_id: link.id, link_version: (link.version ?? 1) + 1 } }
+    }
+    const source = correction.source
+    const selected = task.events.find((event) => event.graph_source && event.seq === source?.seq && event.turn_id === source.turn_id)
+    const bytes = selected ? new TextEncoder().encode(selected.text) : undefined
+    if (correction.action !== "add" || !correction.rel || !source || !bytes ||
+        source.start_byte === undefined || source.end_byte === undefined ||
+        new TextDecoder().decode(bytes.slice(source.start_byte, source.end_byte)) !== source.quote) {
+      return { ok: false, code: "graph_invalid", error: "Choose one exact original message excerpt." }
+    }
+    const from = correction.from?.id, to = correction.to?.id
+    if (!from || !to || ![from, to].every((id) => graph.subjects?.some((subject) => subject.id === id))) {
+      return { ok: false, code: "graph_invalid" }
+    }
+    const link = { id: `saved-${revision}`, from, to, rel: correction.rel, version: 1, human_recorded: true }
+    this.pictures.set(task.id, { revision, rebuilt: false, todos: previous?.todos ?? [], links: [...(graph.links ?? []), link] })
+    return { thread_id: task.id, data_generation: meta.data_generation,
+      graph_correction: { revision, link_id: link.id, link_version: link.version } }
   }
 
   private replay(req: Omit<RemoteRequest, "v" | "id">, thread: MockThread | undefined,

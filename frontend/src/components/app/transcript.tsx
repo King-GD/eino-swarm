@@ -24,6 +24,7 @@ import { CompactNotice } from "@/components/app/compact-notice"
 import { CloudToolNotice } from "@/components/app/cloud-tool-notice"
 import { isScheduleNotice, ScheduleNotice } from "@/components/app/schedule-notice"
 import { MemoMarkdown } from "@/components/app/markdown"
+import { bindGraphTextSource } from "@/lib/graph/corrections"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -385,7 +386,7 @@ const BlockView = memo(function TranscriptBlockView({
       return <Reasoning block={block} reveal={reveal} defaultCollapsed={collapseProcess} />
 
     case "answer":
-      return <Answer block={block} showClock={showClock} />
+      return <Answer block={block} threadId={threadId} showClock={showClock} />
 
     case "image_generation":
       return block.imageGeneration && threadId ? <GeneratedImageCard data={block.imageGeneration} threadId={threadId} /> : null
@@ -515,14 +516,20 @@ function MessageMeta({
   )
 }
 
-function Answer({ block, showClock }: { block: Block; showClock?: boolean }) {
+function graphEvidenceBody(node: Element | null, threadId: string | undefined, block: Block) {
+  bindGraphTextSource(node, threadId && block.turnId && !block.streaming && !block.quiet
+    ? { threadId, turnId: block.turnId, seq: block.seq, rawText: block.text }
+    : undefined)
+}
+
+function Answer({ block, threadId, showClock }: { block: Block; threadId?: string; showClock?: boolean }) {
   const copy =
     showClock && !block.streaming && block.text.length > 0 ? (
       <CopyButton text={block.text} size="icon-2xs" className="text-muted-foreground" />
     ) : null
   return (
     <div className="group/msg relative min-w-0 py-2" data-testid="assistant-message">
-      <div className="md">
+      <div className="md" ref={(node) => graphEvidenceBody(node, threadId, block)}>
         <MemoMarkdown text={block.text} streaming={block.streaming} />
       </div>
       {showClock ? (
@@ -866,7 +873,7 @@ function UserMessage({
                 images={block.images}
                 className={block.text ? "mb-2" : undefined}
               />
-              {block.text ? <QuotedMessageBody text={block.text} /> : null}
+              {block.text ? <div ref={(node) => graphEvidenceBody(node, threadId, block)}><QuotedMessageBody text={block.text} /></div> : null}
             </div>
             <MessageMeta at={block.at} timeTestId="user-message-time" timeFirst>
               {block.text ? (

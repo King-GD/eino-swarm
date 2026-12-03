@@ -1,4 +1,4 @@
-import { Check, Circle, Loader2, X } from "lucide-react"
+import { Check, Circle, Loader2, Minus, X } from "lucide-react"
 import type { GraphTodo, TodoStatus } from "../../../lib/graph/types"
 import type { GraphTranslate } from "../../../lib/messages-graph"
 import { cn } from "../../../lib/cn"
@@ -8,12 +8,14 @@ const STATUS_KEY = {
   doing: "graph.todoDoing",
   done: "graph.todoDone",
   failed: "graph.todoFailed",
+  superseded: "graph.todoSuperseded",
 } as const satisfies Record<TodoStatus, string>
 
 function StatusIcon({ status, running }: { status: TodoStatus; running: boolean }) {
   const common = "mt-0.5 size-4 shrink-0"
   if (status === "done") return <Check className={cn(common, "text-primary")} aria-hidden />
   if (status === "failed") return <X className={cn(common, "text-destructive")} aria-hidden />
+  if (status === "superseded") return <Minus className={cn(common, "text-muted-foreground")} aria-hidden />
   // A `doing` to-do whose turn is gone is waiting, not working.
   if (status === "doing" && running) return <Loader2 className={cn(common, "text-primary motion-safe:animate-spin")} aria-hidden />
   return <Circle className={cn(common, "text-muted-foreground")} aria-hidden />
@@ -48,6 +50,7 @@ export function TodoList({ todos, subjectNames, focused, running, t, onFocus }: 
               <span className="min-w-0 flex-1">
                 <span className={cn("block break-words", todo.status === "done" && "text-muted-foreground line-through")}>{todo.title}</span>
                 <span className="sr-only">{t(STATUS_KEY[todo.status])}</span>
+                {todo.status === "superseded" ? <span aria-hidden="true" className="text-[11px] text-muted-foreground">{t("graph.todoSuperseded")}</span> : null}
                 {about ? <span className="block truncate text-[11px] text-muted-foreground">{t("graph.todoAbout", { name: about })}</span> : null}
                 {todo.status === "failed" && todo.result ? <span className="block break-words text-[11px] text-destructive">{todo.result}</span> : null}
               </span>

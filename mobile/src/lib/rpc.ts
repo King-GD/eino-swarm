@@ -1,4 +1,6 @@
 import type { ModelPolicy } from "../../../frontend/src/lib/model-policy"
+import type { GraphCorrectionRequest, GraphCorrectionResult } from "../../../frontend/src/lib/graph/corrections"
+
 export const PROTOCOL_V = 1
 
 export const OpList = "list"
@@ -53,6 +55,7 @@ export const OpGraphCancel = "graph_cancel"
 export const OpGraphMerge = "graph_merge"
 export const OpGraphExtract = "graph_extract"
 export const OpGraphEnrich = "graph_enrich"
+export const OpGraphCorrect = "graph_correct"
 export const OpTaskPanelRead = "task_panel_read"
 export const OpTaskPanelCancel = "task_panel_cancel"
 export const OpTaskPanelClose = "task_panel_close"
@@ -88,6 +91,8 @@ export type RemoteRequest = {
   completed_seq?: number
   since?: number
   graph_owner?: string
+  data_generation?: number
+  graph_correction?: GraphCorrectionRequest
   graph_clear?: boolean
   graph_chunks?: boolean
   graph_transfer_id?: string
@@ -280,6 +285,7 @@ export type RemoteEvent = {
   has_images?: boolean
   image_ids?: string[]
   generated_image?: import("../../../frontend/src/lib/types").ImageRef
+  graph_source?: boolean
   created_at: string
 }
 
@@ -313,6 +319,7 @@ export type EngineStartup = {
   restore?: { completed: number; total: number; failed?: number }
   data_generation?: number
   graph_available?: boolean
+  graph_correction_available?: boolean
   composer_predictions?: boolean
   model_policy?: ModelPolicy
   product_mode?: "fofa" | "local"
@@ -394,6 +401,7 @@ export type RemoteResponse = EngineStartup & {
   file_chunk?: FileChunk
   task_panels?: TaskPanelManifest[]
   graph?: GraphReply
+  graph_correction?: GraphCorrectionResult
   panel_transfer?: TaskPanelTransfer
   translation?: string
   side_chat_delta?: string

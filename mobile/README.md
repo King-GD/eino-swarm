@@ -113,8 +113,11 @@ uses the task's selected model to read completed answers. Both actions are
 available in the task view while the conversation is idle. Update the paired
 PC if it supports graph reads but cannot start either action.
 
-A turn that used tools and has not recorded them gets one chance to write the
-graph before its answer is kept; the phone shows that wait as a short notice.
+Select words in a saved message and tap **Fix graph** to bring those words into a
+relationship draft. Confirm the two subjects and the relationship, then save
+it to the current task. Open a relationship in a node's details to change
+it, or use **Undo** in Work records to reverse the latest correction.
+
 The phone polls the PC for graph snapshots with the revision and graph owner
 it holds, every 3 seconds for the running task view and every 10 seconds otherwise.
 The PC answers unchanged only when both still match, and a failed poll keeps

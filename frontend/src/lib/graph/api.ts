@@ -1,6 +1,7 @@
 import { ApiError } from "@/lib/api"
 import type { Turn } from "@/lib/types"
 import type { GraphView } from "./types"
+import type { GraphCorrectionRequest, GraphCorrectionResult } from "./corrections"
 
 async function read(path: string, signal?: AbortSignal): Promise<GraphView> {
   const response = await fetch(path, { signal, cache: "no-store" })
@@ -13,7 +14,17 @@ async function read(path: string, signal?: AbortSignal): Promise<GraphView> {
 
 export const graphAPI = {
   thread: (threadId: string, signal?: AbortSignal) => read(`/api/threads/${encodeURIComponent(threadId)}/graph?preview=1`, signal),
+  taskRecords: (threadId: string, signal?: AbortSignal) => read(`/api/threads/${encodeURIComponent(threadId)}/graph`, signal),
   project: (projectId: string, signal?: AbortSignal) => read(`/api/projects/${encodeURIComponent(projectId)}/graph?preview=1`, signal),
+  correct: async (threadId: string, request: GraphCorrectionRequest): Promise<GraphCorrectionResult> => {
+    const response = await fetch(`/api/threads/${encodeURIComponent(threadId)}/graph/corrections`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(request),
+    })
+    const body = await response.json().catch(() => ({})) as Partial<GraphCorrectionResult> & { error?: string; code?: string }
+    if (!response.ok) throw new ApiError(body.error || response.statusText, response.status, body.code)
+    if (typeof body.revision !== "number") throw new Error("Missing work record revision")
+    return { revision: body.revision, link_id: body.link_id, link_version: body.link_version, replayed: body.replayed }
+  },
   merge: async (threadId: string, projectId: string): Promise<void> => {
     const response = await fetch(`/api/threads/${encodeURIComponent(threadId)}/graph/merge`, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ project_id: projectId }),

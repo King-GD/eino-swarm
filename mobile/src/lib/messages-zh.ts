@@ -6,6 +6,8 @@ import type { MessageKey } from "./messages-en"
 
 export const zh: Record<MessageKey, string> = {
   "workRecords.scope": "图谱范围",
+  "workRecords.correctSelection": "修正图谱",
+  "workRecords.correctionUnavailable": "配对电脑暂时无法保存这次纠正。",
   "workRecords.updatePC": "更新配对电脑后即可按回合写入图谱或使用语义补全。",
   ...pcWaitZh,
   ...speechZh,

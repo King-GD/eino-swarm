@@ -1974,13 +1974,16 @@ Query parameters, all optional:
 | `id` | one subject in full: the subject, up to 2000 of its links, the subjects they reach, and the to-dos about it. An unknown subject is `404`. Takes precedence over `todos` |
 | `todos=1` | the ordered to-do list instead of subjects |
 | `preview=1` | opt in to the desktop's temporary progress frame on an unfiltered, unpaged read |
-| `status` | with `todos=1`, only to-dos in this status (`open`, `doing`, `done`, `failed`) |
+| `include_history=1` | include superseded relationships and earlier link versions in the requested scope |
+| `status` | with `todos=1`, only to-dos in this status (`open`, `doing`, `done`, `failed`, `superseded`) |
 | `text` | only subjects whose name or an identity key contains this text, case-insensitively |
 | `offset`, `limit` | page subjects, or to-dos with `todos=1`. A missing `limit` returns everything up to 2000 rows; `0` returns the default page of 50. A non-numeric value or a negative `offset` is `400` |
 
 Without `id` or `todos`, the reply is the snapshot the panel draws: a page of
 subjects (newest update first), the links between the returned subjects, and
 the first page of to-dos (`limit` applies, `offset` and `status` do not).
+The page and total count reflect the effective graph after legacy-record
+curation. Canvas-only task and project scope markers are built by the client.
 
 ```json
 {"owner_id": "pj_ab12…", "revision": 7,
@@ -2003,9 +2006,11 @@ rows the query matched before paging (subjects, or to-dos with `todos=1`), and
 `more` is true when rows remain after this page. `status` is `lead`,
 `confirmed` or `retracted` on a subject. An `evidence` entry is
 `{thread_id, turn_id, seq}` for an event of a conversation or `{url}`, with an
-optional `label`, and `unavailable: true` when its original event no longer exists.
-If a different turn reuses its sequence after a rewind, the saved `turn_id`
-still identifies the original event. Every row also carries who wrote it (`thread_id`,
+optional `label`. Precise evidence includes `span` with UTF-8 byte offsets and
+SHA-256 hashes of the excerpt and the original event. `unavailable: true` means
+that the original event is missing or no longer matches. To-dos can include
+separate `origin_evidence`. Links have a stable ID and version and can include
+prior versions with `include_history=1`. Every row also carries who wrote it (`thread_id`,
 `turn_id`, `agent_id`, `generation`) and the `updated_*` counterparts on
 subjects and to-dos. Attributes the catalog marks `secret` are left out of
 `attrs`; their names are listed in the subject's `credentials` (omitted when there are none).
@@ -2013,9 +2018,8 @@ subjects and to-dos. Attributes the catalog marks `secret` are left out of
 `POST /api/threads/:id/graph/extract` starts a local replay turn
 (`graph_replay_mode: "local"`). It adds supported, paired tool results from
 completed source turns in order, cites the original event, and skips a source
-once its connectivity receipt is stored. A file is linked up its parent
-directories to the first directory on that volume. Each receipt links its
-results to a shared anchor with `recorded_with`. Later replays reuse the
+once its connectivity receipt is stored. Each file keeps its full path and
+each receipt can link results to a shared anchor with `recorded_with`. Later replays reuse the
 committed anchor to connect interrupted or older direct pairs.
 It requires no model, network lookup or filesystem
 access to the cited files. `clear=1` explicitly deletes the task graph and its
@@ -2031,22 +2035,59 @@ the new `turn`. Work records switched off is
 
 `POST /api/threads/:id/graph/enrich` starts an additive semantic turn
 (`graph_replay_mode: "semantic"`) under the same admission rules. It uses the
-conversation's selected model and sends up to four saved answer excerpts
-directly to generation in their original turn order. Generation returns
-source-specific proposals in a JSON object. Invalid, truncated, or timed-out
-responses can split a batch. An extraction request for one excerpt gets one
-format-guided retry at the same output budget if it returns unparseable JSON.
-The host validates source identifiers before writing proposals from the
-response. A proposal refused by graph validation can retry once for its
-excerpt. Proposals cite original answer events, create leads and open to-dos,
-and use the same revision delivery. A failed excerpt can leave an error turn with other revisions
-already committed. Trace counts generation requests, including retries.
-Repeating the request reads only completed answer excerpts that still lack
-a semantic graph write receipt.
+conversation's selected model and explicit thinking level. The auxiliary
+default applies when the conversation has no explicit level. It sends bounded
+source windows in terminal turn order. The response can propose new facts or cite newer evidence for a
+versioned correction. The host checks every item's excerpt and source scope,
+including whether original evidence supports confirmation or settlement. A
+bounded review request to the selected model checks proposed relationship
+directions, predicates and qualifiers against their quoted evidence. For a
+recap-only new relationship, the review may select exact current-round
+primary passages offered by the engine. This changes only the citations.
+On Responses routes the engine requests a JSON schema for each stage. An
+explicit format rejection retries with JSON text under the same call deadline
+and keeps that format for the rest of the enrichment turn. The host validates
+source ownership, exact proof and each review decision in either format.
+Extraction packets are planned by evidence size. Invalid or truncated
+responses may split or retry. Each non-streaming model call uses the stage
+deadline for response headers and does not reconnect by submitting the same
+request again. A timed-out packet stays incomplete. A failed source may leave other
+revisions committed. Trace counts generation requests,
+including retries. Repeating the request skips sources with existing semantic
+write receipts, including legacy receipts.
 The route returns `202` with the new `turn`. Its Trace can include
 `graph_enrichment_retry` events whose `text` is a JSON object with `action`,
 `reason`, `source_seqs` and `max_output_tokens`.
-The desktop keeps these retry diagnostics in Trace.
+The `graph_enrichment_review` event records review status and each item's
+source, section, index, operation and verdict. These events omit quoted text.
+A `graph_enrichment_parse` event records the parse stage, format, byte count
+and failure reason. The record contains no generated text.
+The `graph_enrichment_call` event records each logical model invocation's
+`phase` (`extract`, `format_retry`, `draft_repair`, `review` or `write_repair`),
+`outcome`, elapsed time and request sizes. It includes the output ceiling,
+available token counts and recognized finish reason when supplied. Provider
+attempts are still recorded separately. The phase event contains no prompt or
+generated content.
+
+`POST /api/threads/:id/graph/corrections` commits a confirmed manual edit in
+the current task graph. Send `request_id`, the current `data_generation`,
+and one `action` of `add`, `edit`, `replace`, `withdraw`, or `undo`.
+Add and replace use `from`, `rel`, `to`, and optional `detail`.
+Each endpoint uses an existing `id` or a catalog `kind` with `attrs`.
+Edit, replace, and withdraw require the current `link_id` and
+`link_version`. Withdraw also requires a `reason`. Undo takes the
+`undo_revision` of a correction and checks that its affected links still
+match the saved versions.
+
+A source uses `turn_id`, `seq`, and the exact `quote` of one saved
+message in the task. An explicit `start_byte` and `end_byte` identify
+an occurrence when the quote repeats. `event_sha256` can pin the full
+source text. A source-free correction records the human decision
+without attaching a quote. An accepted reply gives the new revision,
+link ID and link version. Retrying the same body and request ID returns
+the original receipt. An edit to stale data or a stale link version
+returns `graph_conflict`. The task graph's existing `graph_updated`
+stream reports the new revision. The action does not start a turn.
 
 `POST /api/threads/:id/graph/merge` takes `{"project_id":"pj_…"}` and
 atomically merges the task's committed graph into that project. It returns

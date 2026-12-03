@@ -10,17 +10,23 @@ import (
 	"testing"
 	"time"
 
+	"github.com/LubyRuffy/eino-swarm/internal/graph"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 )
 
 func TestGraphSemanticReplayRetriesMalformedExcerptAfterBatchSplit(t *testing.T) {
 	answers := []string{"First saved finding.", "Second saved finding."}
-	e, requests := newGraphReplayHTTPEngine(t, func(w http.ResponseWriter, step int, req scheduleCompletionRequest) {
+	var reviewCount atomic.Int32
+	e, requests := newGraphReplayHTTPReviewEngine(t, func(w http.ResponseWriter, step int, req scheduleCompletionRequest) {
 		var sources []graphSemanticSource
 		if !isGraphSemanticFixtureRequest(req) || json.Unmarshal([]byte(req.Messages[1].Content), &sources) != nil {
 			t.Error("expected semantic generation")
 			http.Error(w, "invalid request", http.StatusBadRequest)
 			return
+		}
+		if !strings.Contains(req.Messages[0].Content, "verified full path") ||
+			!strings.Contains(req.Messages[0].Content, "only when the evidence is about the directory") {
+			t.Error("semantic generation did not receive the file and directory graph guidance")
 		}
 		if step == 1 && len(sources) == 2 && sources[0].Text == answers[0] && sources[1].Text == answers[1] {
 			writeContextFlowReply(w, req.Stream, map[string]any{"content": `{"proposals":[`}, "stop")
@@ -43,6 +49,9 @@ func TestGraphSemanticReplayRetriesMalformedExcerptAfterBatchSplit(t *testing.T)
 		}
 		t.Errorf("unexpected generation step %d with %d excerpts", step, len(sources))
 		http.Error(w, "unexpected request", http.StatusForbidden)
+	}, func(w http.ResponseWriter, req scheduleCompletionRequest) {
+		reviewCount.Add(1)
+		acceptGraphReviewFixture(t, w, req)
 	})
 	th, err := e.CreateThread("Malformed graph response", "", "")
 	if err != nil {
@@ -60,9 +69,9 @@ func TestGraphSemanticReplayRetriesMalformedExcerptAfterBatchSplit(t *testing.T)
 	finished := waitForTurn(t, e, job.ID)
 	waitSettled(t, e, th.ID)
 	view, err := e.ReadThreadGraph(t.Context(), th.ID, store.GraphQuery{All: true, Limit: -1})
-	if err != nil || finished.Status != store.TurnDone || view.Revision != 2 || len(view.Links) != 2 || len(requests.snapshot()) != 4 {
-		t.Fatalf("malformed output did not recover in source order: status=%s error=%q revision=%d links=%d requests=%d err=%v",
-			finished.Status, finished.Error, view.Revision, len(view.Links), len(requests.snapshot()), err)
+	if err != nil || finished.Status != store.TurnDone || view.Revision != 2 || len(view.Links) != 2 || len(requests.snapshot()) != 4 || reviewCount.Load() != 1 {
+		t.Fatalf("malformed output did not recover with one review of both halves: status=%s error=%q revision=%d links=%d requests=%d reviews=%d err=%v",
+			finished.Status, finished.Error, view.Revision, len(view.Links), len(requests.snapshot()), reviewCount.Load(), err)
 	}
 	var cited []int64
 	for _, link := range view.Links {
@@ -90,8 +99,15 @@ func TestGraphSemanticReplayStopCancelsRepairAndKeepsCommittedRecords(t *testing
 	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req scheduleCompletionRequest
 		var sources []graphSemanticSource
-		if json.NewDecoder(r.Body).Decode(&req) != nil || !isGraphSemanticFixtureRequest(req) ||
-			json.Unmarshal([]byte(req.Messages[1].Content), &sources) != nil {
+		if json.NewDecoder(r.Body).Decode(&req) != nil {
+			http.Error(w, "invalid request", http.StatusBadRequest)
+			return
+		}
+		if isGraphReviewFixtureRequest(req) {
+			acceptGraphReviewFixture(t, w, req)
+			return
+		}
+		if !isGraphSemanticFixtureRequest(req) || json.Unmarshal([]byte(req.Messages[1].Content), &sources) != nil {
 			t.Error("expected a tool-free generation request")
 			http.Error(w, "invalid request", http.StatusBadRequest)
 			return
@@ -100,7 +116,10 @@ func TestGraphSemanticReplayStopCancelsRepairAndKeepsCommittedRecords(t *testing
 		case step == 1 && len(sources) == 3:
 			graphSemanticFixtureReply(w, req, []graphSemanticProposal{
 				companyGraphFixtureProposal(sources[0].Seq, "Pine Labs", "Fir Labs"),
-				companyGraphFixtureProposal(sources[1].Seq, "Spruce Labs", "spruce labs"),
+				{Source: sources[1].Seq, Todos: []graphSemanticTodo{{TodoInput: graph.TodoInput{
+					Title: "Review the delivery", Status: graph.TodoOpen, Before: "missing-action",
+					Citations: semanticQuote(sources[1].Seq, sources[1].Text),
+				}}}},
 				companyGraphFixtureProposal(sources[2].Seq, "Birch Labs", "Oak Labs"),
 			})
 		case step == 2 && len(sources) == 1 && sources[0].Text == "A review is pending.":

@@ -66,6 +66,7 @@ export type CompactBlock = {
   messageId?: string
   writing?: boolean
   sourceSeq?: number
+  graphSource?: { threadId: string; turnId: string; seq: number; rawText: string }
   cooldownId?: string
   scheduleCheck?: "fired" | "quiet" | "findings"
   generation?: GenerationInterruption
@@ -131,6 +132,15 @@ export function applyEvent(blocks: CompactBlock[], ev: RemoteEvent): CompactBloc
     const added = positions[i] === undefined
     let block = worker ? { ...reduced[i], agentId: worker, id: own.some((b) => b.id === reduced[i].id) ? reduced[i].id : `${worker}:${reduced[i].id}` } : reduced[i]
     if (added) block = { ...block, sourceSeq: ev.seq, turnId: block.turnId ?? ev.turn_id }
+    // The legacy answer reducer can finish an existing streaming block in
+    // place. Use the terminal event as the source, leaving its display row ID
+    // and history ordering alone.
+    if (reduced[i] !== own[i] && ev.graph_source && ev.turn_id && ev.seq > 0 &&
+      ev.text === block.text && (block.kind === "user" || block.kind === "steer" || block.kind === "answer")) {
+      block = { ...block, graphSource: { threadId: ev.thread_id, turnId: ev.turn_id, seq: ev.seq, rawText: ev.text } }
+    } else if (block.graphSource && block.graphSource.rawText !== block.text) {
+      block = { ...block, graphSource: undefined }
+    }
     if (added) {
       // Unstored deltas all have sequence zero. Their rendered identities
       // must outlive the stream without colliding with a later model call.

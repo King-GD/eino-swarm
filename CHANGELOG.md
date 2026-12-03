@@ -21,6 +21,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   Swarm. Both timeout messages link to the corresponding local Agent setting.
   A retry uses the saved limits when it opens a new model client. A paired
   phone's PC timeouts sheet displays any active local Agent overrides.
+- Work records connect each visible group through the task on the canvas and
+  keep the complete file path in node details. Old generated directory chains
+  are filtered on read. Historical links without verified sources are marked
+  separately on the canvas.
 - The last automatic goal continuation keeps waiting for a still-running
   delegated generation instead of asking for another click after the ordinary
   collection wake has been used. An already-open card for that same generation
@@ -70,6 +74,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - Configure separate Chinese and English voices in the Read aloud model
   settings. A selection uses the detected language for all its segments and
   falls back to the default voice when a language choice is unset.
+- Select saved conversation text to add or correct a task relationship on
+  desktop, Web or a paired phone. Work records also offers editing, withdrawal
+  and undo without a model call.
 
 - Skill evaluation can compare frozen catalog variants and audit recorded
   task reads by catalog and revision. Maintenance reads leave task usage counts

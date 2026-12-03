@@ -170,7 +170,7 @@ func TestReplayAnchorIdentityFollowsTheStoredSubject(t *testing.T) {
 	if _, err = e.sameReplayAnchor(cancelled, job.ThreadID, id, page); err == nil {
 		t.Fatal("cancelled identity lookup succeeded")
 	}
-	if _, err = e.localJoinBatch(cancelled, job.ThreadID, receipt, id); err == nil {
+	if _, err = e.localJoinBatch(cancelled, job.ThreadID, localGraphBatch(receipt), id); err == nil {
 		t.Fatal("cancelled join lookup succeeded")
 	}
 }

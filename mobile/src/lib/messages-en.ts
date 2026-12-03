@@ -4,6 +4,8 @@ import { generationEn } from "./messages-generation"
 import { speechEn } from "./messages-speech"
 export const en = {
   "workRecords.scope": "Graph scope",
+  "workRecords.correctSelection": "Fix graph",
+  "workRecords.correctionUnavailable": "The paired PC cannot save this correction right now.",
   "workRecords.updatePC": "Update the paired PC to replay or enrich the graph.",
   ...pcWaitEn,
   ...speechEn,

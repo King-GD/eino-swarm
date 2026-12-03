@@ -2749,9 +2749,9 @@ this is the module and data flow.
 |---|---|
 | `internal/graph` | the kind catalog (`frontend/src/graph/kinds.json`, embedded by the `frontend` package and served by `GET /api/graph/kinds`), identity normalizers, evidence shape, request validation. No storage, no engine |
 | `internal/store/graph_*.go` | the five `graph_*` tables, identity-key merge, version checks, to-do ordering, evidence resolution, revision counting and tool-call receipts. `ApplyGraph` commits one batch in one transaction |
-| `internal/engine/graph_*.go` | the read and write tools, bounded digest, explicit extraction and legacy replay compatibility |
-| `internal/server/graph.go`, `internal/remote/graph.go` | HTTP reads, task-to-project merge and the `graph_updated` SSE frame; phone RPC |
-| `frontend/src/components/app/graph`, `mobile/src/components/work-records.tsx` | Work records scope selection and merge; one `GraphBoard` drawn from the selected snapshot |
+| `internal/engine/graph_*.go` | the read and write tools, bounded digest, explicit extraction and legacy replay compatibility; admission for manual task corrections |
+| `internal/server/graph*.go`, `internal/remote/graph*.go` | HTTP reads, task-to-project merge, manual corrections and the `graph_updated` SSE frame; paired phone RPC |
+| `frontend/src/components/app/graph`, `mobile/src/components/work-records.tsx` | Work records scope selection, merge and manual corrections; one `GraphBoard` drawn from the selected snapshot |
 | `models/graph` | graph writes, drawing, recording, revisions, owner changes and extraction admission |
 
 A graph belongs to a task or a project. Turns use their task's graph and
@@ -2763,11 +2763,20 @@ merge validates the selected project against current task membership and
 copies the committed task graph in one transaction. It reuses identity
 matching and additive writes and uses a project revision as its receipt.
 
+A selected-text correction starts from one durable transcript event. Desktop,
+Web and paired phone submit a task and data generation. The engine admits
+the write and the store validates the original byte selection, relationship
+versions and request identity before committing a revision. The existing
+graph update path refreshes clients. The write does not start a model turn.
+
 Writes are ordered against settings changes and turn removal. Ordinary writes
-select short numeric refs from the source list. Each ref locates a durable tool
-result under the caller's scoped identity, and the store verifies the matching
-call and result before citing it. Legacy tool-call ID citations use the same
-receipt check.
+cite an exact source excerpt on each subject, link or to-do. Each numeric
+ref locates a durable tool result under the caller's scoped identity. The
+store verifies the paired call, the original result and the unique matching
+text span. An optional offered passage limits the uniqueness check to a
+verified byte range. The stored locator includes byte offsets and hashes.
+Versioned link edits and new edges can commit together. Committed legacy call
+identities can still replay their original receipt.
 The writable manager's model adapter adds those refs to matching tool results
 in a request copy. A JSON object keeps its existing fields and receives an
 additional metadata field. The original messages remain available for
@@ -2782,15 +2791,27 @@ revision. Resume of a historical explicit extraction can still use
 
 History replay queries completed-turn receipts in bounded pages and commits
 local projections through the same writer. Each transaction binds the source
-event to its revision, so a retry reads only the unapplied receipts. Semantic
-enrichment is explicitly invoked. The conversation model receives saved
-answer excerpts in their original order, up to four per request, and returns
-source-specific proposals in a JSON object. The host owns the graph writes
-and cites the original events. The engine can split invalid or truncated
-batches into smaller requests. If a lone excerpt returns unparseable JSON,
-the engine makes one format-guided request for that excerpt. It can also
-retry a proposal refused by graph validation. Trace records the retry cause
-and source sequences.
+event to its revision, so a retry reads only the unapplied receipts. Local
+replay keeps paired successful fetches and resolvable file operations. Each
+observed file keeps its full path and commits with its optional task link in
+one transaction. Semantic enrichment is explicitly invoked. The conversation
+model receives bounded chronological windows of terminal turn evidence. The
+host includes qualifying context from recent turns and current graph rows.
+Each record cites a precise span and at least one source belonging to the
+change's terminal turn. Versioned relationship corrections preserve earlier
+assertions. A to-do preserves its original proposal evidence separately from
+settlement. The same bounded review request checks relationships and terminal
+to-do changes against their own exact current excerpts. Completion needs a
+qualifying paired result or explicit current human confirmation of the same
+action. Failed and superseded actions need evidence of their specific outcome.
+Semantic settlement updates a tracked action by its saved identity or earlier
+committed slot. An action opened earlier in the same group needs an exact
+original human request, retained as origin evidence, and separate later
+settlement evidence. Findings can still produce their supported relationships.
+An untracked terminal proposal yields a redacted Trace abstention and leaves
+its slot empty, so later proposals can resolve only the exact slot that
+committed. Generation can split or retry invalid output within bounded
+attempts. Trace records the reason and source sequences.
 
 The Work records panel uses the active conversation's live turn status for
 both graph actions. Desktop HTTP and paired phone RPC call the same engine
@@ -2812,6 +2833,14 @@ snapshots use a bounded immutable transfer on the paired link. The phone
 assembles contiguous bytes for one owner, revision and data generation before
 publishing a picture. A subject's analysis state is derived in the front end from its to-dos and the turn's
 running state, never stored.
+
+The store applies the same legacy-record curation to snapshots, digests and
+project merges. It resolves duplicate IP identities and uses paired tool and
+write receipts to identify uncorroborated search results and directories
+generated solely from file paths. The shared
+graph canvas computes weak connectivity from its effective page. When it finds
+more than one component, a scope marker connects the components with dashed
+membership links. Those links exist only in the render data.
 
 Deleting a conversation removes the graph it owns; deleting a project removes
 the project's graph and its conversations' graphs. A backup carries the tables
