@@ -284,16 +284,21 @@ func assertScheduleSourceReferenceEvents(t *testing.T, events []store.Event, tur
 				results++
 			}
 		case KindModelBackoff:
-			waits++
 			var detail struct {
 				Code        string `json:"code"`
 				Detail      string `json:"detail"`
 				CandidateID string `json:"candidate_id"`
 				Attempt     int    `json:"attempt"`
 			}
-			if json.Unmarshal([]byte(event.Text), &detail) != nil || detail.Code != "classification_invalid" ||
-				detail.Detail != "scope_quote" || detail.CandidateID != candidateID || detail.Attempt != 1 ||
+			if json.Unmarshal([]byte(event.Text), &detail) != nil || detail.CandidateID != candidateID || detail.Attempt != 1 ||
 				strings.Contains(event.Text, originalCadence) {
+				t.Fatalf("wrong classification receipt: %s", event.Text)
+			}
+			if detail.Code == "classification_recovered" {
+				continue
+			}
+			waits++
+			if detail.Code != "classification_invalid" || detail.Detail != "scope_quote" {
 				t.Fatalf("wrong classification retry receipt: %s", event.Text)
 			}
 		case KindModelRetry:

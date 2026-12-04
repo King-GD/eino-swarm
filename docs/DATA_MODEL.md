@@ -736,8 +736,10 @@ caller record. This event grants no retry allowance and is not an LLM request.
 
 Candidate recovery remains text JSON containing
 `{scope:"schedule_answer",attempt,wait_ms,code,candidate_id,detail?,last_failure?}`. Codes are
-`classification_unavailable`, `classification_invalid` and
-`classification_deferred` (with `wait_ms:0` at any cap). Invalid retry `detail`
+`classification_unavailable`, `classification_invalid`,
+`classification_deferred` and `classification_recovered`. Deferral and
+successful recovery both use `wait_ms:0`. A recovery receipt identifies the
+same candidate as its earlier waits and does not carry candidate prose. Invalid retry `detail`
 is one of `missing_message`, `json`, `trailing`, `claim_list`, `claim_meaning`,
 `claim_shape`, `unspecified_scope_quote`, `scope_quote`, `schedule_id`,
 `quote_not_in_candidate`, `next_run_at` or `decision_response`. Deferred

@@ -58,13 +58,16 @@ func (e *Engine) savePendingScheduleAnswer(turn *store.Turn, kind, id string, pa
 	return row, nil
 }
 
-func (b *managerAnswerBuffer) prepare(turn *store.Turn, res swarm.RunResult, runErr error) (*store.PendingScheduleAnswer, *scheduleAnswerError) {
+func (b *managerAnswerBuffer) prepare(turn *store.Turn, res swarm.RunResult, runErr error, progress ...store.Event) (*store.PendingScheduleAnswer, *scheduleAnswerError) {
 	b.mu.Lock()
 	payload := pendingScheduleAnswer{AnswerID: b.id, Text: b.textLocked(), Final: res.Final, Transcript: res.Transcript, MaxIterations: isMaxIterations(runErr), Delivery: b.delivery, HistoryReport: b.historyReport}
 	for _, note := range b.complete {
 		payload.Events = append(payload.Events, b.acc.event(note, swarm.NotifyAgentMessage.String()))
 	}
 	b.mu.Unlock()
+	if len(payload.Events) > 0 {
+		payload.Events = append(payload.Events, progress...)
+	}
 	return b.acc.engine.savePendingScheduleAnswer(turn, "answer", b.id, payload)
 }
 
@@ -113,6 +116,9 @@ func (rt *runtime) verifyPendingScheduleAnswer(ctx context.Context, turn *store.
 		evidence, failure := e.verifyScheduleAnswer(ctx, turn, candidate.Text, row.ClassificationInvalids > 0, candidate.CommittedRearm...)
 		if ctx.Err() != nil {
 			return nil, interruptedScheduleAnswer(ctx)
+		}
+		if failure == nil && row.Attempts > 0 {
+			e.recordScheduleAnswerBackoff(turn, row, "classification_recovered", "", 0, nil)
 		}
 		if failure == nil || (failure.Code != "classification_unavailable" && failure.Code != "classification_invalid") {
 			return evidence, failure

@@ -1743,6 +1743,14 @@ the terminal status and real worker lifecycle events remain authoritative.
 HTTP worker and encrypted phone watcher, then checks ready/log replay and
 cursor progress across receipt-only pages without dropping mixed visible pages.
 
+普通回合的续派进度由 `worker_progress_http_test.go` 经真实 Registry、ADK
+和 loopback HTTP 验证。上一代真实收取后续派，进度发布时同一回合与下一代
+仍在运行。测试覆盖实际收取、Stop、人工插话和重启后同 ID 同代恢复。
+`ZWAI_E2E_WORKER_COMPLETION=1` 的 PC 用例禁用历史回填并观察具名
+`worker_progress` SSE，确认核对等待出现后消失，随后恢复历史并重开。
+手机浏览器用 `api-error.spec.ts` 回放相同候选的等待和成功回执。
+`models/lifecycle/WorkerProgress.tla` 检查进度发布与终态收取的边界。
+
 `internal/engine/ordinary_worker_completion_test.go` 使用真实 Registry／ADK／
 loopback HTTP：原 worker 请求保持运行，主管提前给出 final，候选正文必须在
 live、保存回答和下次模型输入中缺席；纠正后真实 `wait_agents` 收到同一 worker

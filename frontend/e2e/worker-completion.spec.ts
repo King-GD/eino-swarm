@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test"
 import { writeFile } from "node:fs/promises"
 import { composer, freshConversation, reloadOpenConversation } from "./session"
-import { startWorkerCompletionFixture, prematureWorkerAnswer, collectedWorkerAnswer, workerCompletionResult } from "./worker-completion-fixture"
+import { startWorkerCompletionFixture, prematureWorkerAnswer, collectedWorkerAnswer, workerCompletionResult, workerProgressAnswer } from "./worker-completion-fixture"
 
 type CompletionEvent = {
   thread_id: string; turn_id: string; seq: number; kind: string; agent_id: string; text: string
@@ -275,3 +275,63 @@ for (const delivery of ["Reload", "cold paginated history"] as const) {
     }
   })
 }
+
+test("ordinary worker progress clears a successful answer retry and keeps the successor running", async ({ page, request }) => {
+  test.skip(process.env.ZWAI_E2E_WORKER_COMPLETION !== "1", "requires the real HTTP worker completion fixture")
+  const fixture = await startWorkerCompletionFixture({ progress: true })
+  let threadID = ""
+  const history = /\/api\/threads\/[^/]+\/log(?:\?|$)/
+  try {
+    const { settings } = await (await request.get("/api/settings")).json()
+    expect((await request.put("/api/settings", { data: {
+      models: { default: "collection-fixture", providers: [{ id: "collection-fixture", label: "Offline worker completion", base_url: fixture.url, model: "fixture-model", api_key: "", context_window: 128000 }] },
+      swarm: { ...settings.swarm, auto_title: false, composer_predictions: false, schedule_answer_check: true, schedule_answer_model: "chat" },
+      memory: { ...settings.memory, auto_review: false },
+    } })).ok()).toBe(true)
+    await page.addInitScript(() => {
+      const prototype = window.EventSource.prototype
+      const add = prototype.addEventListener
+      const observed: CompletionEvent[] = []
+      ;(window as Window & { __progressReceipts?: CompletionEvent[] }).__progressReceipts = observed
+      Object.defineProperty(prototype, "addEventListener", {
+        value(this: EventSource, type: string, listener: EventListenerOrEventListenerObject, options?: AddEventListenerOptions | boolean) {
+          if (type === "worker_progress") {
+            Reflect.apply(add, this, [type, (event: MessageEvent<string>) => observed.push(JSON.parse(event.data)), options])
+          }
+          Reflect.apply(add, this, [type, listener, options])
+        },
+      })
+    })
+    await freshConversation(page)
+    threadID = (await page.locator('[data-testid="thread-row"][aria-current="true"]').getAttribute("data-id")) ?? ""
+    await page.route(history, (route) => route.fulfill({ json: { events: [], has_more: false } }))
+    await composer(page).fill("Inspect the assigned inputs and keep me updated.")
+    await composer(page).press("Enter")
+    const transcript = page.getByTestId("transcript")
+    const waiting = transcript.getByText("Waiting 5s before checking the unpublished answer again.", { exact: true })
+    await expect(waiting).toBeVisible()
+    for (const phase of ["live", "replayed"]) {
+      await expect(transcript.getByText(workerProgressAnswer, { exact: true })).toHaveCount(1)
+      await expect(waiting).toHaveCount(0)
+      await expect(transcript.getByTestId("iteration-limit")).toHaveCount(0)
+      await expect(page.getByTestId("status-badge")).toContainText("Working")
+      expect(fixture.state()).toMatchObject({ managerRequests: 4, workerRequests: 2, cancelled: false })
+      if (phase === "live") {
+        const progressReceipts = () => page.evaluate(() => (window as Window & { __progressReceipts?: CompletionEvent[] }).__progressReceipts ?? [])
+        await expect.poll(async () => (await progressReceipts()).length).toBe(1)
+        const receipts = await progressReceipts()
+        expect(receipts?.[0]).toMatchObject({ thread_id: threadID, kind: "worker_progress" })
+        expect(JSON.parse(receipts?.[0].text ?? "[]")).toEqual([expect.objectContaining({ agent_id: fixture.state().workerID, generation: 2, running: true })])
+        await page.unroute(history)
+        await reloadOpenConversation(page)
+      }
+    }
+    expect((await request.post(`/api/threads/${threadID}/interrupt`)).ok()).toBe(true)
+    await expect.poll(() => fixture.state().cancelled).toBe(true)
+    expect(fixture.errors).toEqual([])
+  } finally {
+    await page.unroute(history)
+    if (threadID) await request.post(`/api/threads/${threadID}/interrupt`, { timeout: 5000 }).catch(() => undefined)
+    await fixture.close()
+  }
+})

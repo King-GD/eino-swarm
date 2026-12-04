@@ -18,6 +18,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Ordinary turns publish verified progress after collecting a worker's result
+  and explicitly resuming its next generation. The successor keeps running
+  in the same turn. Desktop, Web and phone clear a candidate's waiting notice
+  when its answer check succeeds on retry.
 - Voice settings drawers keep their width limit in the redesigned Settings.
 - Scheduled findings keep their source notice visible when the execution
   process is folded.

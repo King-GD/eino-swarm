@@ -37,3 +37,19 @@ export function invalidAnswerHistory(): Step[] {
     { kind: "done", turnID },
   ]
 }
+
+
+export function recoveredAnswerHistory(): Step[] {
+  const turnID = "recovered-verification"
+  const receipt = (code: string, wait_ms: number): Step => ({
+    kind: "model_backoff", turnID, agentID: "schedule-answer-policy",
+    text: JSON.stringify({ scope: "schedule_answer", candidate_id: "private-answer", code, wait_ms, attempt: 1 }),
+  })
+  return [
+    { kind: "user_message", turnID, text: "Inspect the task state." },
+    receipt("classification_unavailable", 5000),
+    receipt("classification_recovered", 0),
+    { kind: "agent_message", turnID, agentID: "manager", text: "The inspection is complete." },
+    { kind: "done", turnID },
+  ]
+}

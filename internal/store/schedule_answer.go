@@ -29,7 +29,7 @@ func (s *Store) admitScheduleAnswer(threadID, turnID string, expected []Schedule
 	msgs := make([]Message, 0, len(events))
 	now := time.Now().UTC()
 	for i := range events {
-		if (events[i].Kind != "agent_message" && events[i].Kind != "schedule_report") || (events[i].AgentID != "" && events[i].AgentID != "manager") {
+		if (events[i].Kind != "agent_message" && events[i].Kind != "schedule_report" && events[i].Kind != "worker_progress") || (events[i].AgentID != "" && events[i].AgentID != "manager") {
 			return fmt.Errorf("store: invalid schedule answer event")
 		}
 		seq, err := s.nextEventSeq(threadID)

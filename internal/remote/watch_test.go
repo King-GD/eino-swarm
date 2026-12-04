@@ -288,6 +288,19 @@ func TestSpawnedInstructionNeverLeavesTheHost(t *testing.T) {
 	}
 }
 
+func TestWorkerProgressReceiptDoesNotCountAsPhoneHistoryContent(t *testing.T) {
+	receipt := store.Event{Kind: "worker_progress", Text: `[{"agent_id":"worker","generation":2,"running":true}]`}
+	if !shouldPush(receipt.Kind) {
+		t.Fatal("the receipt cannot advance a live watcher")
+	}
+	if phoneHistoryEvent(receipt.Kind) || hasPhoneContent([]store.Event{receipt}) {
+		t.Fatal("a worker progress receipt alone qualified as visible history")
+	}
+	if !hasPhoneContent([]store.Event{receipt, {Kind: "agent_message", Text: "Inspection is underway."}}) {
+		t.Fatal("the control receipt obscured the associated progress answer")
+	}
+}
+
 func TestPushKindsMatchDesktopStream(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "frontend", "src", "lib", "stream.ts"))
 	if err != nil {

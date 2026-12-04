@@ -508,6 +508,18 @@ Human preemption and existing scheduled-check completion eligibility precede
 collection admission. An empty failed check keeps its original error/ownership
 semantics and cannot be converted into a worker-collection pause.
 
+In an ordinary interactive turn, a verified manager update can be published
+while a successor is running if real, paired manager tool receipts first show
+a terminal `wait_agents` result and then a successful explicit `resume_agent`
+for the next generation of every pending worker. The answer and its
+`worker_progress` receipt commit together. Each successor can authorize one
+update and remains pending in the original running turn. The manager wakes on
+completion or human steering, then still owes a real collection or explicit
+close before finishing. Stop cancels the original registry. A restored accepted
+progress row cannot supply a terminal answer. A successful candidate check
+after a retry records `classification_recovered`; PC and phone retire the
+earlier waiting notices for that candidate while Trace retains the receipts.
+
 Without a currently executable goal or active same-thread wake, an early final
 is withheld and receives one same-turn correction with the original worker IDs.
 `model_retry` reason `workers_uncollected` durably records the consumed allowance

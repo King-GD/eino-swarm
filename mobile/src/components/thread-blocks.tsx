@@ -112,6 +112,7 @@ export function renderBlock(b: CompactBlock, imageOwner?: TranscriptImageOwner, 
     return <p className="text-[11px] text-muted-foreground">{b.text || t("thread.agent.cancelled")}</p>
   }
   if (b.kind === "notice") {
+    if (b.backoff?.recovered || b.backoff?.resolvedAt) return null
     if (b.generation) return <GenerationNotice block={b} />
     if (b.backoff) return <BackoffNotice block={b} text={localizeNotice(b.text)} />
     const text = localizeNotice(b.text)

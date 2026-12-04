@@ -50,6 +50,8 @@ Engines == {"old", "new"}
 EngineStates == {"absent", "booting", "restoring", "serving", "frozen", "exited"}
 Live == {"booting", "restoring", "serving", "frozen"}
 Watched == {"restoring", "serving", "frozen"}   \* the idle watcher runs once the lease is published
+(* WorkerProgress refines a publication within "running". It cannot enter
+   finishing or park the registry while the successor generation is pending. *)
 WorkStates == {"none", "running", "finishing", "parked"}
 LauncherStates == {"start", "handoff", "acked", "spawned", "reserved",
                    "opened", "closed", "failed", "cancelled", "relaunch"}
