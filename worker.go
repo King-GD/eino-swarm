@@ -98,69 +98,94 @@ func (r *Registry) startWorker(ctx context.Context, h *Handle, task, message, in
 			workerGeneration: identity.Generation, toolReceiptScope: receiptScope}
 		inj := &Injector{handle: h, histCap: r.historyCap(), reg: r, caller: caller,
 			config: config, configured: true, toolReceiptScope: receiptScope}
-		handlers := []adk.ChatModelAgentMiddleware{inj}
+		modelInput := &workerModelInput{}
+		handlers := []adk.ChatModelAgentMiddleware{inj, modelInput}
 		if config.WorkerMiddlewares != nil {
 			handlers = append(handlers, config.WorkerMiddlewares(identity)...)
 		}
-		agent, err := adk.NewChatModelAgent(watchCtx, &adk.ChatModelAgentConfig{
+		model := &generationModel{BaseChatModel: modelOpt(role, id), acc: acc}
+		agentConfig := adk.ChatModelAgentConfig{
 			Name:        id,
 			Description: "spawned sub-agent " + role,
 			Instruction: instruction,
-			Model:       &generationModel{BaseChatModel: modelOpt(role, id), acc: acc},
+			Model:       model,
 			ToolsConfig: adk.ToolsConfig{
 				ToolsNodeConfig: RegisteredToolsNode(extraTools, false),
 			},
 			MaxIterations: r.turnsLimit(),
 			Handlers:      handlers,
-		})
-		if err != nil {
-			h.completeWorker("", fmt.Errorf("swarm: spawn %s: %w", id, err), timeout, watchCtx.Err(), runCtx.Err())
-			return
 		}
-		runner := adk.NewRunner(watchCtx, adk.RunnerConfig{Agent: agent, EnableStreaming: true})
-		iter := runner.Run(watchCtx, initial)
-		final := ""
-		for {
-			ev, ok := iter.Next()
-			if !ok {
-				break
-			}
-			if ev == nil {
-				continue
-			}
-			if ev.Err != nil {
-				acc.interruptPending(ev.Err)
-				h.completeWorker("", ev.Err, timeout, watchCtx.Err(), runCtx.Err())
-				return
-			}
-			// Single reader of the worker stream: activity for wait_agents,
-			// notifications, and the answer if this turn had no tool calls.
-			o := ev.Output
-			if o != nil && o.MessageOutput != nil &&
-				o.MessageOutput.IsStreaming && o.MessageOutput.MessageStream != nil {
-				answer, calls, drainErr := acc.drain(o.MessageOutput.MessageStream)
-				if drainErr != nil {
-					h.completeWorker("", drainErr, timeout, watchCtx.Err(), runCtx.Err())
-					return
-				}
-				if len(calls) == 0 && strings.TrimSpace(answer) != "" {
-					final = answer
-				}
-				continue
-			}
-			if r.OnEvent != nil {
-				r.OnEvent(role, id, ev)
-			}
-			r.emitComplete(role, id, ev, workerNotificationOwner{identity: identity, receiptScope: receiptScope})
-			if o != nil && o.MessageOutput != nil && !o.MessageOutput.IsStreaming &&
-				o.MessageOutput.Message != nil && o.MessageOutput.Message.Role == schema.Assistant &&
-				len(o.MessageOutput.Message.ToolCalls) == 0 {
-				final = o.MessageOutput.Message.Content
-			}
+		owner := workerNotificationOwner{identity: identity, receiptScope: receiptScope}
+		final, err := r.runWorkerModel(watchCtx, initial, &agentConfig, acc, owner)
+		var retryInput []*schema.Message
+		var reset *workerModelReset
+		if errors.As(err, &reset) {
+			retryInput, reset.input = reset.input, nil
 		}
-		if watchCtx.Err() != nil {
-			acc.interruptPending(watchCtx.Err())
+		remaining := agentConfig.MaxIterations - int(modelInput.rounds.Load())
+		if remaining > 0 && len(retryInput) > 0 && watchCtx.Err() == nil {
+			retryModel := &generationModel{BaseChatModel: model.BaseChatModel, acc: acc}
+			retryModel.deferRecoveryReceipt.Store(true)
+			agentConfig.Model = retryModel
+			agentConfig.MaxIterations = remaining
+			// Retain the same injector and host handlers; remove only the
+			// snapshot handler so a second reset cannot grant another retry.
+			agentConfig.Handlers = append([]adk.ChatModelAgentMiddleware{inj}, handlers[2:]...)
+			input := workerReplayHistory(retryInput, instruction)
+			final, err = r.runWorkerModel(watchCtx, input, &agentConfig, acc, owner)
 		}
-		h.completeWorker(final, nil, timeout, watchCtx.Err(), runCtx.Err())
+		h.completeWorker(final, err, timeout, watchCtx.Err(), runCtx.Err())
 	}()
+}
+
+func (r *Registry) runWorkerModel(ctx context.Context, input []*schema.Message, config *adk.ChatModelAgentConfig, acc *streamAcc, owner workerNotificationOwner) (final string, runErr error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	agent, err := adk.NewChatModelAgent(ctx, config)
+	if err != nil {
+		return "", fmt.Errorf("swarm: spawn %s: %w", config.Name, err)
+	}
+	runner := adk.NewRunner(ctx, adk.RunnerConfig{Agent: agent, EnableStreaming: true})
+	iter := runner.Run(ctx, input)
+	defer func() {
+		var reset *workerModelReset
+		if errors.As(runErr, &reset) {
+			cancel()
+			joinWorkerModelRun(iter)
+		}
+	}()
+	for ev, ok := iter.Next(); ok; ev, ok = iter.Next() {
+		if ev == nil {
+			continue
+		}
+		if ev.Err != nil {
+			acc.interruptPending(ev.Err)
+			return "", ev.Err
+		}
+		output := ev.Output
+		if output != nil && output.MessageOutput != nil && output.MessageOutput.IsStreaming && output.MessageOutput.MessageStream != nil {
+			answer, calls, err := acc.drain(output.MessageOutput.MessageStream)
+			if err != nil {
+				return "", err
+			}
+			if len(calls) == 0 && strings.TrimSpace(answer) != "" {
+				final = answer
+			}
+			continue
+		}
+		if r.OnEvent != nil {
+			r.OnEvent(owner.identity.Role, owner.identity.AgentID, ev)
+		}
+		r.emitComplete(owner.identity.Role, owner.identity.AgentID, ev, owner)
+		if output != nil && output.MessageOutput != nil && !output.MessageOutput.IsStreaming {
+			msg := output.MessageOutput.Message
+			if msg != nil && msg.Role == schema.Assistant && len(msg.ToolCalls) == 0 {
+				final = msg.Content
+			}
+		}
+	}
+	if ctx.Err() != nil {
+		acc.interruptPending(ctx.Err())
+	}
+	return final, nil
 }

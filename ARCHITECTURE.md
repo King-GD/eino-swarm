@@ -1407,6 +1407,18 @@ sibling recovery requests. Diagnostic lines, payloads and read errors reach
 the original decoder.
 The Responses adapter instead requires a valid `response.completed` event before
 projecting an explicit finish reason; a raw `[DONE]` is not a Responses completion.
+A peer `INTERNAL_ERROR` read from an actual HTTP/2 response participates in
+the same origin cooldown. For a worker using an ordinary function-only model
+adapter or the independently authorized direct Gateway catalog, a reset
+before a terminal frame or tool-call fragment grants one retry of that
+model round. The worker closes and joins the failed ADK runner, then starts
+the replacement with the pre-model state, completed tool receipts, the same
+worker identity, and the remaining rounds and watchdog deadline. API error
+prose, hosted execution, and caller cancellation cannot grant this retry.
+The interrupted output keeps its original message ID and transport cause.
+A replacement must acquire its response stream before it can mark the old
+output recovered. Trace records each HTTP attempt and the original reset.
+
 Cancellation releases a probe without clearing the failure streak. A caller
 abandoning a stream must cancel its request context: closing the Eino reader
 alone does not interrupt the SDK's blocked receive. Stop cancels that context.

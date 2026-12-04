@@ -142,7 +142,7 @@ func isBackoffFailure(err error) bool {
 	}
 	var syntax *json.SyntaxError
 	var shape *json.UnmarshalTypeError
-	if errors.Is(err, ErrIdleTimeout) ||
+	if IsPeerHTTP2InternalReset(err) || errors.Is(err, ErrIdleTimeout) ||
 		errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.As(err, &syntax) || errors.As(err, &shape) {
 		return true
 	}

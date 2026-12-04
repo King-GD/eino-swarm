@@ -625,6 +625,7 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 
 ## C-012 One-ID troubleshooting
 
+- Worker HTTP/2 对端断流：实际成功响应体读取确认对端 `INTERNAL_ERROR` 时进入同源冷却。在普通函数调用模型路由或已授权的 Gateway 原始直连目录，若本次生成没有结束帧或工具调用片段，原 worker 可在该次执行内重试一次模型轮。重试先等待失败的 ADK runner 退出，再用失败请求前的状态和已完成工具回执继续，保留 worker ID、执行 generation、剩余轮数和 watchdog 截止时间。已知或可能托管工具的路由、已有工具输出与人工 Stop 不授予这次重试。原中断保留 message ID 和原因，替换响应流打开后才结清其恢复状态；再次断流按实际失败结束并保留两次调用的 Trace。真实 TLS/HTTP/2 验证见 `internal/engine/worker_stream_recovery_http_test.go` 和 `internal/provider/stream_reset_http_test.go`。
 - 流式读失败或缺少结束事件的 EOF，在已取得成功响应头时，将响应体累计字节、最后一次正长度读取的 UTC 时间（若已收到数据）、单个合法 Gateway `X-Request-ID`（若存在）记录到同一次模型调用的 `llm_calls.err`。保留原错因的内部链，诊断文本不记录提示词、响应片段、凭据或套接字地址。正常完成与调用者取消不写入这类失败诊断。证据：`internal/provider/stream_read.go`、`internal/provider/stream_read_test.go`、`internal/engine/api_error_integration_test.go`。
 
 - 跨轮 worker 账单：保留的 Registry 在成功占用新 turn 后更新 worker 归属；每条被记录的模型请求在共享退避准入完成、调用底层模型前冻结当时 turn_id，流结束、错误、取消及 SDK 内部重连均沿用它，不按完成时刻迁移。可选推理档位拒绝后的显式 fallback 保持既有独立请求计数，辅助模型的这些请求仍归原轮。停泊空窗仍归最近关联轮；退避观察按实际发生时的归属记录，不能增加 llm_calls。manager、后台 session-memory／memory-reviewer 等辅助调用仍绑定原轮。历史账单不静默重写。证据：`internal/engine/worker_accounting.go`、`internal/provider/call_recording.go`、`internal/engine/worker_accounting_test.go`；关联 `F-130`、`F-150`；变更类型：Fixed。

@@ -9154,6 +9154,17 @@ sign, upload or accept a future formal release package.
 - `TestStandaloneManagerDoesNotAdvertiseHostInboxTools` keeps unmounted host tools out of the standalone manager prompt. `TestExistingConversationMigrationCreatesAWorkingInboxCursor` checks upgrade from the old schema. `TestRewindThenRestartDoesNotHideNewPeerMessages` proves the durable inbox remains readable after explicit history rewriting and restart; reading alone must not change conversation activity.
 - Phone native provenance uses `IOS_LAYOUT_QUERY='/?mock=1&tick=0&history=peers'` with the disposable iOS fixture and `AppUITests/BindFlowTests/testIndependentTaskMessageHasPeerProvenance`. It checks the visible source notice and absence of Stop in the idle conversation. The matching phone E2E uses the same fixture; Android packages it into an isolated debug app and inspects the reached screen. These are behavior checks, separate from signing/upload and the desktop native window gate. The opt-in offline manager scenario is in `internal/provider/mock_task_coordination.go`; the existing manager control flow lives in `internal/provider/mock_manager.go` to keep production files below 1000 lines.
 
+## Worker recovery after an HTTP/2 peer reset
+
+`internal/engine/worker_stream_recovery_http_test.go` runs the real model pool,
+Registry and ADK against a TLS loopback server that aborts HTTP/2 after sending
+partial output. The previous tool executes once. Its call and result remain in
+the replacement input, while the partial output keeps its own interrupted
+identity and the replacement generates a new one under the same worker
+generation. A second reset ends the worker. The provider tests cover the wire
+error and hosted-route exclusions. `WorkerStreamRecovery.tla` checks the
+boundary for joining, settled tools and the recovery event.
+
 ## Bounded worker watchdog recovery
 
 Issue #65 first reproduced a fourth start after three real short watchdog

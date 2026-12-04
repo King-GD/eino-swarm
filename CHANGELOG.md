@@ -18,6 +18,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Workers on eligible model routes retry one confirmed HTTP/2 peer reset from
+  the interrupted model round, retaining finished tool results and the original
+  interruption in Trace.
 - Ordinary turns publish verified progress after collecting a worker's result
   and explicitly resuming its next generation. The successor keeps running
   in the same turn. Desktop, Web and phone clear a candidate's waiting notice

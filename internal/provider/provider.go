@@ -645,7 +645,6 @@ func (r *recordingModel) streamOnce(ctx context.Context, in []*schema.Message, o
 		return nil, modelCallError(err)
 	}
 	recorder := r.requestRecorder(ctx)
-	ctx, builtin := observeBuiltinTools(ctx, recorder != nil)
 	ctx, route := observeRouteRejection(ctx)
 	progress, _ := ctx.Value(backoffProgressKey{}).(func())
 	if recorder != nil && r.agentID == swarm.DefaultManagerID && r.gatewayToolEvents != nil && r.gatewayToolEvents() {
@@ -653,6 +652,8 @@ func (r *recordingModel) streamOnce(ctx context.Context, in []*schema.Message, o
 			recorder(CallRecord{AgentID: r.agentID, GatewayTool: &event})
 		})
 	}
+	retryWorker := r.canRetryWorkerStream(ctx)
+	ctx, builtin := observeBuiltinTools(ctx, recorder != nil || retryWorker)
 	start := time.Now()
 	opts, thinkingOff := r.firstRequestOptions(opts)
 	stream, err := r.inner.Stream(ctx, in, opts...)
@@ -660,7 +661,7 @@ func (r *recordingModel) streamOnce(ctx context.Context, in []*schema.Message, o
 	if err != nil {
 		finish(err)
 	}
-	if recorder == nil && ((!thinkingOff && r.gate == nil && r.policyUse == nil) || err != nil) {
+	if recorder == nil && ((!retryWorker && !thinkingOff && r.gate == nil && r.policyUse == nil) || err != nil) {
 		return stream, modelCallError(err)
 	}
 	if err != nil {
@@ -711,6 +712,9 @@ func (r *recordingModel) streamOnce(ctx context.Context, in []*schema.Message, o
 					recorder(rec)
 				}
 				if rec.Err != nil {
+					if retryWorker && ctx.Err() == nil && !finished && !completion.done.Load() && len(rec.BuiltinTools) == 0 {
+						recvErr = grantWorkerStreamReset(recvErr)
+					}
 					sw.Send(nil, modelCallError(recvErr))
 				}
 				return
