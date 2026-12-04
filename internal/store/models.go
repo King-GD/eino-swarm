@@ -208,6 +208,9 @@ type Turn struct {
 	// tools, so an interrupted turn recovers with the graph tools.
 	GraphTools    bool `gorm:"column:work_ledger;not null;default:false" json:"graph_tools"`
 	GraphReadOnly bool `gorm:"column:work_ledger_read_only;not null;default:false" json:"graph_read_only"`
+	// GraphLocalPending is set only at admission. A successful terminal turn
+	// can finish projecting its durable tool receipts after an engine restart.
+	GraphLocalPending bool `gorm:"not null;default:false;index:idx_graph_local_pending,where:graph_local_pending = 1 AND status = 'done'" json:"-"`
 	// GraphReplay walks completed rounds into the graph. Recovery runs that
 	// walk again instead of treating the caption as a new investigation.
 	GraphReplay bool `gorm:"not null;default:false" json:"graph_replay,omitempty"`

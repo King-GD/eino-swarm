@@ -113,7 +113,9 @@ html[data-palette=fofa] [data-composer-box] > .composer-toolbar {
   padding-right: 18px;
   padding-bottom: 10px;
 }
-.wb-composer-actions > .relative:has(> .composer-picker) { display: flex; align-items: center; }
+.wb-composer-actions > .relative:has(> .composer-picker) {
+  display: flex; align-items: center; max-width: min(100%, 14rem);
+}
 html[data-palette=fofa][data-font-size=ui][data-ui-font-size=medium] [data-composer-stage]:has(.wb-welcome) [data-slot=composer-input] {
   font-size: 16px;
   line-height: 22px;
@@ -137,7 +139,9 @@ html[data-content-width=comfortable] [data-composer-stage] { --thread-max: 760px
 .wb-user-message { color: hsl(var(--foreground)); background: hsl(var(--muted)); border-radius: 16px; }
 .wb-chat-turn [data-slot=assistant-message] .md { line-height: 1.7; }
 .wb-thread-scroll [data-slot=single-work] { --work-rail: 0px; --work-rail-pad: 0px; }
-[data-slot=process-rows] { display: grid; grid-template-rows: 1fr; overflow: clip; }
+/* The default auto column sizes to the longest unwrapped shell line.
+   overflow:clip then cuts the prose at the reading-column edge. */
+[data-slot=process-rows] { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr; overflow: clip; }
 [data-slot=process-rows][inert] { grid-template-rows: 0fr; opacity: 0; }
 .wb-thread-work > button { width: fit-content; max-width: 100%; }
 .wb-live-work [data-swap-key] { width: auto; flex: 0 1 auto; }

@@ -242,7 +242,7 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-131 Model-selected graph writes, reads and on-demand extraction
 
-- 目的：复用任务的主体、连线和待办。主管可在执行时主动保存有长期价值的事实。用户也可从已完成的工作中按需提取记录。说明见 [Work graph](GRAPH.md)。
+- 目的：复用任务的主体、连线和待办。主管在执行时记录事实和待办结果，新回合完成后自动补记已持久化的文件和网页工具回执。用户也可从已完成的工作中按需提取记录。说明见 [Work graph](GRAPH.md)。
 - 入口：普通主管首个请求提供 `update_graph`，可用 `read_graph` 的来源模式查询真实工具回执，或查询类型结构。主管、worker 和规划回合可读取已有图谱和待办。凭据只在按 id 读取时交给模型。用户从工作记录面板触发本地回放或语义补全。
 - 输入与输出：本地回放读取已完成回合中支持的工具证据，无需模型。语义补全读取已存答复并生成绑定原始事件的候选事实及待办。图谱原有记录可继续读取和显式合并。
 - 失败表现：普通答复不会因图谱覆盖率而延迟。关闭 `swarm.graph`（`F-174`）后，新回合不挂载读取能力，提取写入被拒绝。旧的未记录计数见 `F-161`。
@@ -256,6 +256,7 @@ This is the current user-facing capability map. The code and tests named below a
 - 输入与输出：每个 kind 声明一个或多个身份键（可组合多个属性），写入时按规范化后的键匹配；匹配到一个主体则合并，匹配到两个不同主体则拒绝并返回两个 id，由模型决定。身份键的值不可改，不同的值是另一个主体并用连线关联；修订后的 FOFA 查询因此是链接到草稿的新主体，失败草稿标为 `retracted` 并保留。不带 `id` 的写入只追加新属性、保留已有值；覆盖属性或改状态需要 `id` 和当前 `version`，过期版本返回冲突，由模型读后重试。`secret` 属性只返回给按 id 的 `read_graph`，摘要、HTTP、手机、面板、日志、Trace、已存工具事件、会话副本和备份里的工具载荷只显示属性名。
 - 失败表现：歧义、版本冲突、身份键变更、未知 kind 或属性值类型不对整批拒绝且不写入。kind 没有声明的属性名会从该主体去掉并在回执里列出，不因此重发整批。和 ref 相同的新 id、链接端点上的 `ref:` 前缀，以及本进程里早先用过的 ref，在写入前被收成真正的 ref 或已存 id。
 - 关联契约：`C-056`、`C-057`、`C-061`。
+- GitHub 仓库根地址和已支持的克隆地址在新写入时归入代码仓库。仓库子页保留 URL 类型，存量节点保留原分类。
 - 实现证据：`internal/graph/catalog.go`、`internal/graph/normalize.go`、`internal/graph/attrs.go`、`frontend/src/graph/kinds.json`、`internal/store/graph_write.go`、`internal/store/graph_models.go`。验证证据：`internal/store/graph_write_test.go`、`internal/graph/catalog_test.go`、`internal/graph/normalize_test.go`、`internal/graph/crosscheck_test.go`、`models/graph/GraphStore.tla`。
 
 ### F-133 Graph to-dos and evidence rules
@@ -274,6 +275,7 @@ This is the current user-facing capability map. The code and tests named below a
 - 输入与输出：数据来自 `F-311` 的 HTTP 快照和 `graph_updated` 事件。任务快照随 revision 刷新，项目视图定期刷新。切换范围时读取新所有者的快照。清空确认携带当时显示的所有者，过期确认返回图谱冲突。主体颜色取目录槽位的 `--easm-*` 令牌。力导向图节点显式声明命中区域（`nodePointerAreaPaint`），否则节点不可点击。节点名字只画在画布上；指针悬停不再叠加库自带的提示，所以一个节点只有一个名字。长名字在画布上截断，点开主体可以看到全名。
 - 失败表现：`swarm.graph` 关闭时标签隐藏；快照失败保留上一张图并停止立即重试，等下一次事件、重连或用户刷新。空图显示空状态；EASM 画像插件不受影响。
 - 文件和目录节点在画布上显示路径末段，点开详情可查看完整路径。侧栏、全屏和手机都根据节点缩放后的尺寸、画布可见空间和重叠情况决定显示哪些标签，优先显示悬停、选中和待办高亮的节点名称。
+- 桌面、Web 和配对手机显示关系名、方向及待办状态文字。选中节点可读取完整关系。待办的启动回合或最近更新回合与当前活跃回合一致时，进行中才会显示活动动画。
 - 人工补正：选中已保存消息中的文字可打开带原文来源的工作记录草稿，检查关系的两端、类型和备注后保存。也可在工作记录里新增一条关系，或从节点详情修改、替换、撤回，再按需撤销。保存只写当前任务图。
 - 关联契约：`C-059`、`C-060`、`C-061`。
 - 实现证据：`frontend/src/components/app/graph/graph-panel.tsx`、`frontend/src/components/app/graph/graph-view.tsx`、`frontend/src/components/app/graph/graph-canvas.ts`、`frontend/src/components/app/graph/todo-list.tsx`、`frontend/src/components/app/graph/subject-detail.tsx`、`frontend/src/components/app/graph/kind-style.ts`。验证证据：`frontend/src/components/app/graph/graph-panel.test.tsx`、`frontend/src/components/app/graph/graph-canvas.test.ts`、`frontend/src/components/app/graph/graph-view.test.tsx`、`frontend/e2e/graph-panel.spec.ts`。

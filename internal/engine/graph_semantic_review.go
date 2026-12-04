@@ -131,6 +131,7 @@ func (s graphSemanticSource) reviewNewFact(owner string, fact graphSemanticFact)
 		return nil, fmt.Errorf("%w: a new fact needs a predicate and a current status", graph.ErrInvalid)
 	}
 	from, to := s.semanticEndpoints(fact)
+	from, to = from.classifyRepository(), to.classifyRepository()
 	var keys [][]graph.KeyValue
 	for _, endpoint := range []graphSemanticEntity{from, to} {
 		kind := graph.MustDefault().Kind(endpoint.Kind)
@@ -658,7 +659,7 @@ func (e *Engine) reviewGraphRelationships(ctx context.Context, turn *store.Turn,
 
 func (s graphSemanticSource) reviewEndpointsMatch(fact graphSemanticFact, claim *graphReviewClaim) bool {
 	from, to := s.semanticEndpoints(fact)
-	return reflect.DeepEqual(from, claim.From) && reflect.DeepEqual(to, claim.To)
+	return reflect.DeepEqual(from.classifyRepository(), claim.From) && reflect.DeepEqual(to.classifyRepository(), claim.To)
 }
 
 func generateGraphRelationshipReviews(ctx context.Context, chat model.BaseChatModel, candidates []graphReviewCandidate) (map[int]graphReviewVerdict, error) {

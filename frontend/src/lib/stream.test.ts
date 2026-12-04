@@ -76,6 +76,7 @@ const wireKinds: EventKind[] = [
   "max_iterations",
   "max_iterations_continued",
   "workers_collection_resumed",
+  "worker_progress",
   "workers_collection_declined",
   "model_retry",
   "model_backoff",

@@ -436,7 +436,17 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 					res, failure = answer.prepareHistoryAnswer(ctx, turn, toolset, res, runErr)
 					if failure == nil {
 						reg.SetHistory(res.Transcript)
-						row, failure = answer.prepare(turn, res, runErr)
+						var progress []store.Event
+						if runErr == nil {
+							var event *store.Event
+							event, failure = rt.workerProgressEvent(turn, reg, res.Final)
+							if event != nil {
+								progress = append(progress, *event)
+							}
+						}
+						if failure == nil {
+							row, failure = answer.prepare(turn, res, runErr, progress...)
+						}
 					}
 					if failure == nil {
 						candidate, failure = decodeRestoredScheduleAnswer(turn, row)
@@ -573,6 +583,10 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 				continue
 			}
 		}
+		var progress []swarm.PendingAgent
+		if candidate != nil {
+			progress = progressWorkers(candidate.Events)
+		}
 		if !discardedAtCap && (runErr == nil || isMaxIterations(runErr)) {
 			if failure == nil && !admitted {
 				if ctx.Err() != nil {
@@ -585,7 +599,7 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 					th = got
 				}
 				if runErr == nil {
-					if workers := rt.uncollectedWorkers(reg); len(workers) > 0 {
+					if workers := rt.uncollectedWorkers(reg); len(workers) > 0 && !sameWorkerProgress(progress, workers) {
 						delivery = scheduleDeliveryNormal
 						ids := make([]string, 0, len(workers))
 						for _, worker := range workers {
@@ -724,6 +738,25 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 			}
 			res = answer.accept(res)
 			reg.SetHistory(res.Transcript)
+			if len(progress) > 0 {
+				if err := rt.waitAfterWorkerProgress(ctx, reg, progress); err != nil {
+					return res, err
+				}
+				budget -= rounds
+				if budget <= 0 {
+					extend := e.cfg.SwarmSnapshot().ManagerIterations()
+					if !rt.waitToExtend(ctx, turn, used, extend, reg) {
+						if ctx.Err() != nil {
+							return res, ctx.Err()
+						}
+						return res, limitStopError{Used: used}
+					}
+					budget = extend
+				}
+				messages = append(nextManagerMessages(res, messages, nil), runtimeUserMessage(workerProgressCue))
+				messages = append(messages, reg.TakePendingSteerMessages()...)
+				continue
+			}
 		}
 		if !isMaxIterations(runErr) {
 			if budget > rounds && rt.claimReasoningOutputRecovery(ctx, turn, th, runErr) {

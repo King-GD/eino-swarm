@@ -33,11 +33,11 @@ const view: GraphView = {
     { id: "s3", kind: "ip", name: "203.0.113.9", attrs: {}, status: "retracted", version: 1, updated_at: "" },
   ],
   links: [
-    { id: "l1", from: "s1", to: "s2", rel: "owns", found_by_todo: "t1" },
+    { id: "l1", from: "s1", to: "s2", rel: "owns", attrs: { detail: "The company published the repository." }, found_by_todo: "t1" },
     { id: "l2", from: "s2", to: "s3", rel: "uses" },
   ],
   todos: [
-    { id: "t2", title: "Check the repository", about: "s2", status: "doing", position: 1, version: 1 },
+    { id: "t2", title: "Check the repository", about: "s2", status: "doing", updated_turn_id: "active", position: 1, version: 1 },
     { id: "t1", title: "Find the company's code", about: "s1", status: "done", position: 0, version: 1 },
     { id: "t3", title: "Verify the address", about: "s3", status: "failed", result: "host unreachable", position: 2, version: 1 },
   ],
@@ -77,6 +77,9 @@ describe("the work-record panel", () => {
   })
 
   it("lists to-dos in order with done struck through and a failure's reason shown", async () => {
+    vi.mocked(graphAPI.thread).mockResolvedValueOnce({ ...view, todos: [...view.todos,
+      { id: "t4", title: "Old search plan", status: "superseded", position: 3, version: 2 },
+    ] })
     render(<GraphPanel threadId="th" running />)
     const list = await screen.findByRole("list", { name: "To-dos" })
     expect(screen.queryByRole("button", { name: "Current task" })).toBeNull()
@@ -85,18 +88,27 @@ describe("the work-record panel", () => {
       expect.stringContaining("Find the company's code"),
       expect.stringContaining("Check the repository"),
       expect.stringContaining("Verify the address"),
+      expect.stringContaining("Old search plan"),
     ])
     expect(within(list).getByText("Find the company's code")).toHaveClass("line-through")
     expect(within(list).getByText("Check the repository")).not.toHaveClass("line-through")
+    expect(within(list).getByText("Done")).toBeVisible()
+    expect(within(list).getByText("Open")).toBeVisible()
+    expect(within(list).getByText("Failed")).toBeVisible()
+    expect(within(list).getByText("Superseded")).toBeVisible()
     expect(within(list).getByText("host unreachable")).toBeInTheDocument()
   })
 
-  it("draws each subject's ring from its to-dos and the turn's running state", async () => {
-    const { rerender } = render(<GraphPanel threadId="th" running />)
+  it("shows progress only when the active turn owns the work", async () => {
+    useApp.setState({ activeId: "th", status: { running: true, turn_id: "active" } })
+    render(<GraphPanel threadId="th" />)
     await screen.findByTestId("graph-stub")
     expect(Object.fromEntries(drawn.nodes.map((node) => [node.id, node.ring]))).toEqual({ s1: "settled", s2: "doing", s3: "retracted" })
-    rerender(<GraphPanel threadId="th" running={false} />)
+    expect(screen.getByText("In progress")).toBeVisible()
+    act(() => useApp.setState({ status: { running: true, turn_id: "later" } }))
     await waitFor(() => expect(drawn.nodes.find((node) => node.id === "s2")?.ring).toBe("pending"))
+    expect(screen.queryByText("In progress")).toBeNull()
+    expect(screen.getByText("Open")).toBeVisible()
   })
 
   it("labels files by their leaf names while keeping the original paths in their details", async () => {
@@ -117,7 +129,8 @@ describe("the work-record panel", () => {
       ...view, todos: view.todos.map((todo) => todo.status === "doing" ? { ...todo, status: "open" } : todo),
     }
     vi.mocked(graphAPI.thread).mockResolvedValue(stable)
-    render(<GraphPanel threadId="th" running />)
+    useApp.setState({ activeId: "th", status: { running: true, turn_id: "active" } })
+    render(<GraphPanel threadId="th" />)
     await screen.findByTestId("graph-stub")
     const subjectRing = () => drawn.nodes.find((node) => node.id === "s2")?.ring
     const preview = () => publishGraphEvent("th", { kind: "preview", ownerId: "th", revision: view.revision })
@@ -147,6 +160,10 @@ describe("the work-record panel", () => {
     drawn.select("s2")
     const detail = await screen.findByRole("region", { name: "acme/app" })
     expect(within(detail).getByText(/Lead/)).toBeInTheDocument()
+    const relations = screen.getByRole("region", { name: "Relationships" })
+    expect(relations).toHaveTextContent("Acme → owns → acme/app")
+    expect(within(relations).getByText("The company published the repository.")).toBeVisible()
+    expect(within(relations).queryByRole("button")).toBeNull()
     const list = screen.getByRole("list", { name: "To-dos" })
     // Subject s2 was found by t1 and has its own to-do t2.
     expect(within(list).getAllByRole("button").map((row) => row.textContent)).toEqual([

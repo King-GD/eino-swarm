@@ -150,3 +150,18 @@ test("phone preserves a failed model API status and cause when replaying an idle
   await expect(page.getByRole("button", { name: "停止", exact: true })).toHaveCount(0)
   await page.screenshot({ path: info.outputPath("api-error-replayed.png"), animations: "disabled" })
 })
+
+
+test("phone replay clears a successfully retried answer check", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("zwai.phone.locale", "zh"))
+  await page.goto("/?mock=1&tick=0&history=recovered-answer-complete")
+  for (const phase of ["initial", "reloaded"]) {
+    await page.getByRole("button", { name: "返回", exact: true }).click()
+    await page.getByRole("button", { name: "打开 Sweep the unused exports", exact: true }).click()
+    const transcript = page.getByTestId("transcript")
+    await expect(transcript.getByText("The inspection is complete.", { exact: true })).toBeVisible()
+    await expect(transcript.getByTestId("backoff-notice")).toHaveCount(0)
+    await expect(transcript).not.toContainText("等待 5 秒后重试未发布答复的核对。")
+    if (phase === "initial") await page.reload()
+  }
+})

@@ -15,6 +15,7 @@ const ENGINE_RECEIPT_KINDS = new Set([
   "history_read_started",
   "history_report_requested",
   "history_registry_inherited",
+  "worker_progress",
   "mcp_catalog",
   "mcp_execution_blocked",
   "account_profile",

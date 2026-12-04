@@ -1,4 +1,5 @@
 import { Check, Circle, Loader2, Minus, X } from "lucide-react"
+import { visibleTodoStatus } from "../../../lib/graph/analysis"
 import type { GraphTodo, TodoStatus } from "../../../lib/graph/types"
 import type { GraphTranslate } from "../../../lib/messages-graph"
 import { cn } from "../../../lib/cn"
@@ -11,23 +12,22 @@ const STATUS_KEY = {
   superseded: "graph.todoSuperseded",
 } as const satisfies Record<TodoStatus, string>
 
-function StatusIcon({ status, running }: { status: TodoStatus; running: boolean }) {
+function StatusIcon({ status }: { status: TodoStatus }) {
   const common = "mt-0.5 size-4 shrink-0"
   if (status === "done") return <Check className={cn(common, "text-primary")} aria-hidden />
   if (status === "failed") return <X className={cn(common, "text-destructive")} aria-hidden />
   if (status === "superseded") return <Minus className={cn(common, "text-muted-foreground")} aria-hidden />
-  // A `doing` to-do whose turn is gone is waiting, not working.
-  if (status === "doing" && running) return <Loader2 className={cn(common, "text-primary motion-safe:animate-spin")} aria-hidden />
+  if (status === "doing") return <Loader2 className={cn(common, "text-primary motion-safe:animate-spin")} aria-hidden />
   return <Circle className={cn(common, "text-muted-foreground")} aria-hidden />
 }
 
 /** Ordered to-dos. Clicking one marks what it touched in the graph; done is a
  *  tick and a strikethrough, failed shows why. */
-export function TodoList({ todos, subjectNames, focused, running, t, onFocus }: {
+export function TodoList({ todos, subjectNames, focused, runningTurnId, t, onFocus }: {
   todos: readonly GraphTodo[]
   subjectNames: ReadonlyMap<string, string>
   focused: string | null
-  running: boolean
+  runningTurnId?: string
   t: GraphTranslate
   onFocus: (id: string | null) => void
 }) {
@@ -37,22 +37,23 @@ export function TodoList({ todos, subjectNames, focused, running, t, onFocus }: 
       {todos.map((todo) => {
         const about = todo.about ? subjectNames.get(todo.about) : undefined
         const pressed = focused === todo.id
+        const status = visibleTodoStatus(todo, runningTurnId)
         return (
           <li key={todo.id}>
             <button type="button" aria-pressed={pressed} title={t("graph.todoFocus")}
-              data-status={todo.status}
+              data-status={status}
               onClick={() => onFocus(pressed ? null : todo.id)}
               className={cn(
                 "flex w-full items-start gap-2 rounded-md border border-transparent px-2 py-1.5 text-left text-xs hover:bg-muted/60",
                 pressed && "border-primary bg-muted/60",
               )}>
-              <StatusIcon status={todo.status} running={running} />
+              <StatusIcon status={status} />
               <span className="min-w-0 flex-1">
-                <span className={cn("block break-words", todo.status === "done" && "text-muted-foreground line-through")}>{todo.title}</span>
-                <span className="sr-only">{t(STATUS_KEY[todo.status])}</span>
-                {todo.status === "superseded" ? <span aria-hidden="true" className="text-[11px] text-muted-foreground">{t("graph.todoSuperseded")}</span> : null}
+                <span className={cn("block break-words", status === "done" && "text-muted-foreground line-through")}>{todo.title}</span>
+                <span className={cn("text-[11px] font-medium text-muted-foreground", status === "failed" && "text-destructive",
+                  (status === "done" || status === "doing") && "text-primary")}>{t(STATUS_KEY[status])}</span>
                 {about ? <span className="block truncate text-[11px] text-muted-foreground">{t("graph.todoAbout", { name: about })}</span> : null}
-                {todo.status === "failed" && todo.result ? <span className="block break-words text-[11px] text-destructive">{todo.result}</span> : null}
+                {status === "failed" && todo.result ? <span className="block break-words text-[11px] text-destructive">{todo.result}</span> : null}
               </span>
             </button>
           </li>

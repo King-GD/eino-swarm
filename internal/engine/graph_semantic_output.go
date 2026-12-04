@@ -235,6 +235,11 @@ func (s graphSemanticSource) semanticEndpoints(fact graphSemanticFact) (graphSem
 	return canonical(fact.From), canonical(fact.To)
 }
 
+func (endpoint graphSemanticEntity) classifyRepository() graphSemanticEntity {
+	subject := graph.ClassifyRepositorySubject(graph.SubjectInput{Kind: endpoint.Kind, Attrs: endpoint.Attrs})
+	return graphSemanticEntity{Kind: subject.Kind, Attrs: subject.Attrs}
+}
+
 // Accept a relative alias only when a cited paired receipt supplies both
 // that exact argument and the file actually observed by the tool. The
 // current workspace or a matching basename are not evidence for identity.

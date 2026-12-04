@@ -87,6 +87,41 @@ func TestGraphItemCitationsSeparateClaimsAndDetectChangedEvents(t *testing.T) {
 	}
 }
 
+func TestGraphTodoCompletionRejectsAcknowledgementsAndUnfinishedResults(t *testing.T) {
+	f := newGraphFixture(t, false)
+	caller := GraphCaller{ThreadID: f.owner, TurnID: f.turn.ID, AgentID: "manager", CurrentToolCallID: "update", ToolEvidenceOnly: true, RequireItemCitations: true}
+	const title = "Verify the archive"
+	initial := f.toolCitation("action", title, title)
+	item := f.citedApply(caller, graph.Batch{Todos: []graph.TodoInput{{Title: title, Citations: initial}}}, nil).Todos[0]
+	for _, tc := range []struct{ name, body, quote string }{
+		{"bare verb", "done", "done"},
+		{"quoted JSON string", `"success"`, `"success"`},
+		{"JSON acknowledgement", `{"ok":true,"exit_code":0,"stdout":"done"}`, `{"ok":true,"exit_code":0,"stdout":"done"}`},
+		{"JSON acknowledgement field", `{"ok":true,"stdout":"ok"}`, `"stdout":"ok"`},
+		{"operation still underway", `{"status":"in-progress","message":"Archive verification accepted"}`, `Archive verification accepted`},
+		{"partial operation", `{"status":"partial","stdout":"Verified one file"}`, "Verified one file"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			citations := f.toolCitation(tc.name, tc.body, tc.quote)
+			f.citedApply(caller, graph.Batch{Todos: []graph.TodoInput{{ID: item.ID, Version: item.Version, Status: graph.TodoDone, Citations: citations}}}, graph.ErrInvalid)
+			if current := f.read(GraphQuery{Todos: true}); current.Revision != 1 || current.Todos[0].Status != graph.TodoOpen {
+				t.Fatalf("unfinished result changed the action: %+v", current)
+			}
+		})
+	}
+
+	const outcome = "Archive checksum and all 8 entries verified"
+	proof := f.toolCitation("outcome", `{"ok":true,"stdout":"`+outcome+`"}`, `"stdout":"`+outcome+`"`)
+	duplicate := graph.Batch{Todos: []graph.TodoInput{{Title: title, Status: graph.TodoDone, Citations: proof}}}
+	f.citedApply(caller, duplicate, graph.ErrConflict)
+	f.citedApply(caller, graph.Batch{Todos: []graph.TodoInput{{Title: title, Citations: initial}}}, nil)
+	f.citedApply(caller, duplicate, graph.ErrConflict)
+	settled := f.citedApply(caller, graph.Batch{Todos: []graph.TodoInput{{ID: item.ID, Version: item.Version, Status: graph.TodoDone, Citations: proof}}}, nil)
+	if settled.Todos[0].ID != item.ID || settled.Todos[0].Status != graph.TodoDone {
+		t.Fatalf("the verified action could not settle in place: %+v", settled)
+	}
+}
+
 func assertGraphPassage(t *testing.T, evidence []graph.Evidence, seq int64, body, quote string) {
 	t.Helper()
 	if len(evidence) != 1 || evidence[0].Seq != seq || evidence[0].Span == nil || evidence[0].Unavailable {
@@ -133,6 +168,9 @@ func TestGraphCorrectionsRequireNewEvidenceAndPreserveHistoryOnRetry(t *testing.
 	}
 	if live := f.read(GraphQuery{All: true}); len(live.Links)+len(live.Todos) != 0 || live.Revision != updated.Revision {
 		t.Fatalf("old findings were current or version advanced for a retry: %+v", live)
+	}
+	if panel := f.read(GraphQuery{All: true, IncludeSupersededTodos: true}); len(panel.Links) != 0 || len(panel.Todos) != 1 || panel.Todos[0].Status != graph.TodoSuperseded {
+		t.Fatalf("panel should show the superseded action without its superseded relationship: %+v", panel)
 	}
 	view := f.read(GraphQuery{All: true, IncludeHistory: true})
 	if len(view.Links) != 1 || len(view.Links[0].History) != 1 || view.Links[0].History[0].Attrs["detail"] != "May" ||

@@ -312,9 +312,8 @@ def drive_conversation(base: str, thread_id: str, task: dict, now: Callable[[], 
     deadline = start + task["timeout_s"]
     wait_deadline = None
     outcome = {"state": "done", "asked": False, "iteration_cap": False, "waited": False}
-    # A graph task is watched while it runs. A finished to-do is drawn in
-    # progress before its one commit, so a later check can see that frame and
-    # then a higher revision.
+    # Observe committed progress. Short actions can settle directly and a
+    # polling observer can miss an intermediate revision.
     watch_graph = any(c.get("type") == "graph_count" for c in task.get("checks") or [])
     timeline: list[dict] = []
 
@@ -322,7 +321,7 @@ def drive_conversation(base: str, thread_id: str, task: dict, now: Callable[[], 
         if not watch_graph:
             return
         try:
-            view = http_json(base, "GET", f"/api/threads/{thread_id}/graph?todos=1&preview=1") or {}
+            view = http_json(base, "GET", f"/api/threads/{thread_id}/graph?todos=1") or {}
         except Exception:
             return
         doing = any((t.get("status") == "doing") for t in (view.get("todos") or []))
@@ -622,25 +621,9 @@ def run_once(task: dict, run_idx: int, args: argparse.Namespace, provider: dict 
         final_graph = None
         if any(c["type"] == "graph_count" for c in task["checks"]):
             final_graph = http_json(engine.base, "GET", f"/api/threads/{thread_id}/graph")
+            write_evidence("graph.json", final_graph)
         checks = grade.run_checks(grade.expand_task_dir(task["checks"], task["dir"]), workspace, answer, traces,
                                   baseline_hashes, final_graph)
-        graph_is_graded = not use_task_file_view or any(c["type"] == "graph_count" for c in task["checks"])
-        if record.get("graph") is True and graph_is_graded:
-            samples = outcome.get("graph_timeline") or []
-            # A finished to-do is drawn in progress before its commit. That
-            # frame keeps the current revision; the commit is a later sample
-            # with a higher one. Two committed revisions are not required.
-            doing_at = None
-            settled = False
-            for sample in samples:
-                rev = sample.get("revision") or 0
-                if sample.get("doing") and doing_at is None:
-                    doing_at = rev
-                if doing_at is not None and rev > doing_at:
-                    settled = True
-            ok = settled
-            checks = [*checks, {"name": "progress was visible", "type": "graph_progress", "ok": ok,
-                                "detail": "" if ok else f"doing at {doing_at}, later higher revision {settled}"}]
         record.update({
             "outcome": outcome,
             "checks": checks,

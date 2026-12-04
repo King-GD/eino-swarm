@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -47,20 +48,33 @@ func TestScheduleAnswerServiceRecoveryRetriesOnlyTheOriginalCandidate(t *testing
 			if err != nil {
 				t.Fatal(err)
 			}
-			answers, waits := 0, 0
+			answers := 0
+			var wait, recovered string
+			var waitSeq, recoveredSeq int64
 			for _, ev := range events {
 				if ev.Kind == "agent_message" && ev.Text == timingFixtureAnswer {
 					answers++
 				}
 				if ev.Kind == KindModelBackoff && ev.AgentID == scheduleAnswerAgentID {
-					waits++
+					var body struct {
+						Code        string `json:"code"`
+						CandidateID string `json:"candidate_id"`
+					}
+					if err := json.Unmarshal([]byte(ev.Text), &body); err != nil {
+						t.Fatal(err)
+					}
+					if body.Code == "classification_recovered" {
+						recovered, recoveredSeq = body.CandidateID, ev.Seq
+					} else {
+						wait, waitSeq = body.CandidateID, ev.Seq
+					}
 				}
 				if ev.Kind == KindModelRetry {
 					t.Fatalf("service outage consumed a manager correction: %+v", ev)
 				}
 			}
-			if answers != 1 || waits == 0 {
-				t.Fatalf("answer/wait receipts: answers=%d waits=%d", answers, waits)
+			if answers != 1 || wait == "" || recovered != wait || recoveredSeq <= waitSeq {
+				t.Fatalf("answer/wait receipts: answers=%d wait=%s/%d recovery=%s/%d", answers, wait, waitSeq, recovered, recoveredSeq)
 			}
 			calls, err := e.store.ListLLMCalls(turn.ID)
 			if err != nil {

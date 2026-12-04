@@ -572,6 +572,13 @@ checks independent receipts for source rounds, immutable receipts on retry,
 refusal during a pending question or planning, rejection of a stale clear
 confirmation, and model calls only for explicit enrichment. The models check that the guarded behaviors are reachable and
 that removing the guards produces the expected counterexamples.
+`models/graph/GraphLocalProjection.tla` models the automatic local pass over
+newly completed rounds. Its seeded failures admit old or ambiguous receipts,
+resurrect cleared data, apply one receipt twice, or hold the answer. Its
+reachability check exercises resumed recording after replacement.
+`TestOrdinaryWorkRecordsSettleOnlyTheVerifiedAction` exercises the actual
+Registry and HTTP provider path through opening, starting and settling an
+action, with incomplete proof, stale version and duplicate-row counterexamples.
 The `stream-work-revision` case rejects emitting a work revision as the
 conversation's SSE cursor, and the Inspector cases cover the Work records tab's
 availability and focus. The model checks the protocol, not Go's atomicity.
@@ -1736,6 +1743,14 @@ the terminal status and real worker lifecycle events remain authoritative.
 HTTP worker and encrypted phone watcher, then checks ready/log replay and
 cursor progress across receipt-only pages without dropping mixed visible pages.
 
+普通回合的续派进度由 `worker_progress_http_test.go` 经真实 Registry、ADK
+和 loopback HTTP 验证。上一代真实收取后续派，进度发布时同一回合与下一代
+仍在运行。测试覆盖实际收取、Stop、人工插话和重启后同 ID 同代恢复。
+`ZWAI_E2E_WORKER_COMPLETION=1` 的 PC 用例禁用历史回填并观察具名
+`worker_progress` SSE，确认核对等待出现后消失，随后恢复历史并重开。
+手机浏览器用 `api-error.spec.ts` 回放相同候选的等待和成功回执。
+`models/lifecycle/WorkerProgress.tla` 检查进度发布与终态收取的边界。
+
 `internal/engine/ordinary_worker_completion_test.go` 使用真实 Registry／ADK／
 loopback HTTP：原 worker 请求保持运行，主管提前给出 final，候选正文必须在
 live、保存回答和下次模型输入中缺席；纠正后真实 `wait_agents` 收到同一 worker
@@ -1767,7 +1782,9 @@ manager／辅助记录实际落库，再经 `GET /api/trace/:turn` 断言正代�
 字段省略，且最新 roster 代次不能回填旧请求；同时覆盖 ordinary 轮次与带旧 `nuwa_enabled` 标记的历史轮次。
 该 HTTP 契约测试不替代 provider／engine 对真实请求身份来源、退避准入和
 流结束归属的验证，也不接受按时间推断缺失代次。
-PC `worker-completion.spec.ts` 验证真实 SSE 完成唤醒、候选正文被扣留及刷新重放；
+PC `worker-completion.spec.ts` 验证真实 SSE 完成唤醒、候选正文被扣留及刷新重放。
+刷新已完成回合后，展开过程可看到自动继续的记录，且不会恢复等待操作。
+冷启动分页用例在真实 Stop 收据之后放置一组可见消息，再向上读取，核对收据出现在旧页。
 手机 `worker-collection.spec.ts` 验证 EN／ZH 等待、暂停、恢复、停止收取的文案及
 重开／Reload；`history=worker-collection` 的 `collection=paused`／`stopped` 只扩展
 既有历史夹具，不模拟 live push 或新增手机 Continue 操作。停止使用真实终态形状
@@ -6847,6 +6864,10 @@ snapshot, including isolated subjects. The exposure fixture requires exactly
 one component and rejects two disconnected groups even when they contain more
 than 30 links in total.
 
+Graph runs save the inspected snapshot as `graph.json`. Their progress samples
+show committed states and are observational. A verified action can settle
+directly and polling can miss intervening revisions.
+
 ```bash
 python3 -m unittest tools.test_agent_eval_graph   # offline: the check type and both tasks' fixtures
 make eval EVAL_PROVIDER=<id> EVAL_RUNS=3 EVAL_TASKS=graph-exposure-analysis,graph-fofa-query
@@ -9134,6 +9155,17 @@ sign, upload or accept a future formal release package.
 - A send receipt proves storage only. Native packaged-window / paired-phone inspection remains required before recording UI acceptance; browser E2E is not native acceptance.
 - `TestStandaloneManagerDoesNotAdvertiseHostInboxTools` keeps unmounted host tools out of the standalone manager prompt. `TestExistingConversationMigrationCreatesAWorkingInboxCursor` checks upgrade from the old schema. `TestRewindThenRestartDoesNotHideNewPeerMessages` proves the durable inbox remains readable after explicit history rewriting and restart; reading alone must not change conversation activity.
 - Phone native provenance uses `IOS_LAYOUT_QUERY='/?mock=1&tick=0&history=peers'` with the disposable iOS fixture and `AppUITests/BindFlowTests/testIndependentTaskMessageHasPeerProvenance`. It checks the visible source notice and absence of Stop in the idle conversation. The matching phone E2E uses the same fixture; Android packages it into an isolated debug app and inspects the reached screen. These are behavior checks, separate from signing/upload and the desktop native window gate. The opt-in offline manager scenario is in `internal/provider/mock_task_coordination.go`; the existing manager control flow lives in `internal/provider/mock_manager.go` to keep production files below 1000 lines.
+
+## Worker recovery after an HTTP/2 peer reset
+
+`internal/engine/worker_stream_recovery_http_test.go` runs the real model pool,
+Registry and ADK against a TLS loopback server that aborts HTTP/2 after sending
+partial output. The previous tool executes once. Its call and result remain in
+the replacement input, while the partial output keeps its own interrupted
+identity and the replacement generates a new one under the same worker
+generation. A second reset ends the worker. The provider tests cover the wire
+error and hosted-route exclusions. `WorkerStreamRecovery.tla` checks the
+boundary for joining, settled tools and the recovery event.
 
 ## Bounded worker watchdog recovery
 

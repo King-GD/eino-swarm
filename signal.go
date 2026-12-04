@@ -138,6 +138,10 @@ type Notification struct {
 	Text             string // accumulated text / tool summary / result
 	Err              error  // failure cause; interrupted generation causes are classified by the host
 
+	// A worker recovery attempt does not settle the earlier output while it
+	// is still waiting for an upstream response. NotifyTurn settles it.
+	DeferGenerationRecovery bool `json:"-"`
+
 	// ToolCallID pairs NotifyToolCall with its NotifyToolResult. Agents issue
 	// several calls in one turn, so matching by position or name is wrong;
 	// match on this instead.

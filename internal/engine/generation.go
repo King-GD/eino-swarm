@@ -87,6 +87,9 @@ func (a *accumulator) generation(n swarm.Notification) {
 	}
 	switch n.Kind {
 	case swarm.NotifyGenerationStarted, swarm.NotifyTurn:
+		if n.DeferGenerationRecovery {
+			break
+		}
 		for _, old := range log.pending {
 			if old.AgentID != n.AgentID || old.MessageID == n.MessageID {
 				continue

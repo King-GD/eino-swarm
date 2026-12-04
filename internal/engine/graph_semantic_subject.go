@@ -30,7 +30,7 @@ func (s graphSemanticSource) reviewNewStandaloneSubject(owner string, subject gr
 		return err
 	}
 	subject.Citations = s.expandPassageCitations(subject.Citations)
-	subject = s.canonicalSemanticSubject(subject)
+	subject = graph.ClassifyRepositorySubject(s.canonicalSemanticSubject(subject))
 	kind := graph.MustDefault().Kind(subject.Kind)
 	if kind == nil {
 		return fmt.Errorf("%w: unknown subject kind %q", graph.ErrInvalid, subject.Kind)
@@ -59,8 +59,8 @@ func (s graphSemanticSource) mergeStandaloneSubjectRepair(proposal, reply graphS
 	}
 	before.Citations = s.expandPassageCitations(before.Citations)
 	after.Citations = s.expandPassageCitations(after.Citations)
-	previous := s.canonicalSemanticSubject(before)
-	repaired := s.canonicalSemanticSubject(after)
+	previous := graph.ClassifyRepositorySubject(s.canonicalSemanticSubject(before))
+	repaired := graph.ClassifyRepositorySubject(s.canonicalSemanticSubject(after))
 	name := standaloneRepairName(repaired)
 	if name == "" || len(after.Citations) == 0 || !sameStandaloneRepairIdentity(previous, repaired, name) {
 		return proposal, false
