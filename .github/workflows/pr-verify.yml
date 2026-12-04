@@ -106,7 +106,7 @@ jobs:
           # canary test uses a temporary control branch, never a production
           # override: this constant is what the canary pull request changes.
           CONTROL_REPO: King-GD/eino-swarm-ci
-          CONTROL_BRANCH: main
+          CONTROL_BRANCH: codex/sync-failure-canary
           UPSTREAM_REPO: LubyRuffy/eino-swarm
         run: |
           python3 - <<'PY'
