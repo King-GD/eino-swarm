@@ -1,3 +1,4 @@
+import { Timer, Users, Network, Layers, CalendarClock } from "lucide-react"
 import { useId, useState } from "react"
 
 import { Input } from "@/components/ui/input"
@@ -86,7 +87,7 @@ export function SwarmTab({
     >
 
       {modelTimeouts && (
-        <SettingsSection
+        <SettingsSection icon={<Timer aria-hidden="true" />}
           title={t("settings.swarm.modelTimeouts")}
           description={t("settings.swarm.modelTimeoutsHint")}
         >
@@ -119,7 +120,7 @@ export function SwarmTab({
         </SettingsSection>
       )}
 
-      <SettingsSection title={t("settings.swarm.subagents")}>
+      <SettingsSection icon={<Users aria-hidden="true" />} title={t("settings.swarm.subagents")}>
         <Field
           query={query}
           label={t("settings.swarm.maxConcurrent")}
@@ -160,7 +161,7 @@ export function SwarmTab({
         </Field>
       </SettingsSection>
 
-      <SettingsSection title={t("settings.swarm.manager")}>
+      <SettingsSection icon={<Network aria-hidden="true" />} title={t("settings.swarm.manager")}>
         <Field
           query={query}
           label={t("settings.swarm.managerRounds")}
@@ -178,7 +179,7 @@ export function SwarmTab({
         </Field>
       </SettingsSection>
 
-      <SettingsSection title={t("settings.swarm.context")}>
+      <SettingsSection icon={<Layers aria-hidden="true" />} title={t("settings.swarm.context")}>
         <Field
           query={query}
           label={t("settings.swarm.keep")}
@@ -252,7 +253,7 @@ export function SwarmTab({
         </Field>
       </SettingsSection>
 
-      <SettingsSection title={t("settings.swarm.schedules")}>
+      <SettingsSection icon={<CalendarClock aria-hidden="true" />} title={t("settings.swarm.schedules")}>
         <Field
           query={query}
           label={t("settings.swarm.scheduleMin")}

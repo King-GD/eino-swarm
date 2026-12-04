@@ -230,3 +230,21 @@ describe("SettingsPersist", () => {
     expect(write).toHaveBeenCalledTimes(2)
   })
 })
+
+it("reports only the latest draft, including failure and recovery", async () => {
+  const write = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("offline")).mockResolvedValue(undefined)
+  const persist = new SettingsPersist(write, 1000, base)
+  const states: string[] = []
+  persist.onStatus = state => states.push(state)
+  const draft = (n: number) => ({ ...base, swarm: { ...base.swarm, max_concurrent: n } })
+  persist.schedule(draft(2))
+  const first = persist.flush()
+  persist.schedule(draft(3))
+  await first
+  expect(states).toEqual(["saving", "saving"])
+  await expect(persist.flush()).rejects.toThrow("offline")
+  expect(states.at(-1)).toBe("failed")
+  persist.schedule(draft(3))
+  await persist.flush()
+  expect(states.at(-1)).toBe("saved")
+})

@@ -1,4 +1,5 @@
-import { ChevronRight, Loader2, Plus, RefreshCw, Trash2 } from "lucide-react"
+import { displayedModel } from "@/lib/models"
+import { Server, ChevronRight, Loader2, Plus, RefreshCw, Trash2 } from "lucide-react"
 import { useEffect, useState } from "react"
 
 import { Badge } from "@/components/ui/badge"
@@ -75,6 +76,10 @@ export function ModelsTab({
   const activeDefaultProvider = useApp((s) => s.meta?.default_provider)
   const currentPolicy = useApp((s) => s.meta?.model_policy) ?? settings.model_policy
   const officialOnly = mode === undefined || (currentPolicy ? officialModelLock(account, currentPolicy) : mode !== "local")
+  const thread = useApp(s => s.threads.find(row => row.id === s.activeId))
+  const current = thread && !officialOnly && currentPolicy?.configurable !== false
+    ? displayedModel(listed, thread.provider_id || activeDefaultProvider, thread.model)
+    : undefined
   const serverStarts = serverStartsConversations(settings.models.default_source, accountReady) && !officialOnly
   const scopedDefault = Boolean(currentPolicy?.scope && (currentPolicy.mode === "local" || currentPolicy.capability_status))
   const conversationBinding = settings.models.bindings?.conversation
@@ -195,12 +200,18 @@ export function ModelsTab({
       title={t("settings.models.title")}
       description={t("settings.models.desc")}
     >
+      {current && !query.trim() ? (
+        <div className="settings-current-model">
+          <span>{t("settings.currentConversationModel")}</span>
+          <strong>{current.model}</strong>
+        </div>
+      ) : null}
       <AccountModelsCard settings={settings} onChange={onChange} query={query} />
       {officialOnly ? null : settings.model_policy ? <FunctionalModels settings={settings} onChange={onChange} query={query} /> : <AuxiliaryModels settings={settings} onChange={onChange} query={query} />}
       <OptionalAIFeatures settings={settings} onChange={onChange} onFlush={onFlush} query={query} />
       {officialOnly || settings.model_policy ? null : <SearchSettingsPanel settings={settings} onChange={onChange} query={query} />}
 
-      {officialOnly ? null : <SettingsSection
+      {officialOnly ? null : <SettingsSection icon={<Server aria-hidden="true" />}
         title={t("accountModels.ownTitle")}
         description={noOwnProvider(settings) ? t("accountModels.ownEmpty") : t("accountModels.ownDesc")}
       >

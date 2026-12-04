@@ -109,7 +109,7 @@ export const zh: Record<MessageKey, string> = {
   "scan.connectingHint": "正在打开到这台 PC 的连接。",
   "scan.hostOffline": "这台 PC 没挂在中转上。等桌面重新上线后再试。",
 
-  "home.app": "zwai",
+  "home.app": "FOFA One",
   "home.menu": "菜单",
   "home.version": "版本 {version}",
   "home.hosts": "电脑",

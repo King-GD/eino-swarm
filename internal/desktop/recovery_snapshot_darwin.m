@@ -72,7 +72,17 @@ static BOOL zwaiSetRenderCover(WKWebView *view, id value) {
     return YES;
 }
 
+// Use the last colour actually painted by this WebView for the next native window.
+static NSString *const launchColourKey = @"fofaOneLastWindowRGB";
+unsigned int zwaiLaunchRGB(void) {
+    NSNumber *saved = [[NSUserDefaults standardUserDefaults] objectForKey:launchColourKey];
+    return saved ? saved.unsignedIntValue : 0xffffff;
+}
+
 void zwaiRecoveryCover(void *native, unsigned char red, unsigned char green, unsigned char blue) {
+    unsigned int rgb = ((unsigned int)red << 16) | ((unsigned int)green << 8) | blue;
+    if (native && rgb != zwaiLaunchRGB())
+        [[NSUserDefaults standardUserDefaults] setInteger:rgb forKey:launchColourKey];
     if (native == NULL) return;
     WKWebView *view = zwaiFindWebView(((NSWindow *)native).contentView);
     if (view != nil) zwaiSetRenderCover(view, @[@(red), @(green), @(blue)]);

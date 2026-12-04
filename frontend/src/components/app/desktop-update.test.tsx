@@ -41,8 +41,8 @@ describe("DesktopUpdateBanner", () => {
     })
     installDesktopUpdate.mockResolvedValue({ status: "restarting" })
     render(<DesktopUpdateBanner />)
-    expect(await screen.findByRole("status")).toHaveTextContent("Version 1.2.4 is available. Update?")
-    fireEvent.click(screen.getByRole("button", { name: "Update" }))
+    expect(await screen.findByRole("status")).toHaveTextContent("Official version 1.2.4 is available. Installing it will replace your FOFA workbench.")
+    fireEvent.click(screen.getByRole("button", { name: "Switch to official version" }))
     await waitFor(() => expect(installDesktopUpdate).toHaveBeenCalledWith("1.2.4"))
     expect(await screen.findByRole("status")).toHaveTextContent("Installing the update")
   })
@@ -59,7 +59,7 @@ describe("DesktopUpdateBanner", () => {
     await act(async () => {
       requestDesktopUpdateCheck()
     })
-    expect(await screen.findByRole("status")).toHaveTextContent("Version 1.2.4 is available. Update?")
+    expect(await screen.findByRole("status")).toHaveTextContent("Official version 1.2.4 is available. Installing it will replace your FOFA workbench.")
   })
 
   it("keeps a failed background network request quiet", async () => {
@@ -108,7 +108,7 @@ describe("DesktopUpdateBanner", () => {
     installDesktopUpdate.mockRejectedValueOnce(new Error("download timed out"))
       .mockReturnValueOnce(new Promise(() => {}))
     render(<DesktopUpdateBanner />)
-    fireEvent.click(await screen.findByRole("button", { name: "Update" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Switch to official version" }))
     expect(await screen.findByRole("alert")).toHaveTextContent("download timed out")
     expect(screen.getByTestId("desktop-update")).toHaveClass("text-destructive")
     fireEvent.click(screen.getByRole("button", { name: "Retry update installation" }))
@@ -124,7 +124,7 @@ describe("DesktopUpdateBanner", () => {
       stage: "downloading", version: "1.2.4", downloaded_bytes: 512, total_bytes: total,
     })
     render(<DesktopUpdateBanner />)
-    fireEvent.click(await screen.findByRole("button", { name: "Update" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Switch to official version" }))
     const bar = await screen.findByRole("progressbar", { name: "Update download progress" })
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("512 B"))
     if (total) {

@@ -19,10 +19,11 @@ test("legacy LOCAL voice settings save while policy fields are absent", async ({
     await page.getByRole("button", { name: "Settings", exact: true }).click()
     const dialog = page.getByRole("dialog", { name: "Settings" })
     await dialog.getByRole("tab", { name: "Models", exact: true }).click()
-    await dialog.getByRole("button", { name: "Configure Voice input", exact: true }).click()
-    const input = page.getByRole("dialog", { name: "Voice input", exact: true })
+
+    const input = page.getByRole("group", { name: "Voice input", exact: true })
     const enabled = input.getByRole("switch", { name: "Voice input", exact: true })
     if (original.settings.speech.input.enabled) {
+      await dialog.getByRole("button", { name: "Configure Voice input", exact: true }).click()
       await expect(input.getByLabel("API base URL", { exact: true })).toBeVisible()
     }
     await enabled.setChecked(!original.settings.speech.input.enabled)
@@ -34,7 +35,7 @@ test("legacy LOCAL voice settings save while policy fields are absent", async ({
     await page.reload()
     await page.getByRole("button", { name: "Settings", exact: true }).click()
     await page.getByRole("dialog").getByRole("tab", { name: "Models", exact: true }).click()
-    await page.getByRole("button", { name: "Configure Voice input", exact: true }).click()
+
     await expect(enabled)
       .toHaveAttribute("aria-checked", String(!original.settings.speech.input.enabled))
   } finally {

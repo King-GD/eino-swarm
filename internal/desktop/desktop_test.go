@@ -50,8 +50,8 @@ func TestAppOptionsGiveWailsTheDockIcon(t *testing.T) {
 	// desktop.Run opens a window, so this is the seam that proves the
 	// icon actually reaches Wails instead of sitting in the embed unused.
 	got := appOptions(Options{})
-	if got.Name != "zwai" {
-		t.Fatalf("blank title should become zwai, got %q", got.Name)
+	if got.Name != DisplayName {
+		t.Fatalf("blank title should become FOFA One, got %q", got.Name)
 	}
 	if !bytes.Equal(got.Icon, dockIcon()) {
 		t.Fatal("Wails never receives the dock icon")
@@ -63,8 +63,8 @@ func TestAppOptionsGiveWailsTheDockIcon(t *testing.T) {
 
 func TestWindowOptionsCarryTheIconAndHiddenTitleBar(t *testing.T) {
 	got := windowOptions(Options{URL: "http://127.0.0.1:9"})
-	if got.Title != "zwai" {
-		t.Fatalf("blank title should become zwai, got %q", got.Title)
+	if got.Title != DisplayName {
+		t.Fatalf("blank title should become FOFA One, got %q", got.Title)
 	}
 	if got.URL != "http://127.0.0.1:9" {
 		t.Fatalf("window url %q", got.URL)

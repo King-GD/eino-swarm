@@ -420,3 +420,25 @@ describe("goal session answers", () => {
     expect(screen.getByText("Collecting sub-agent results")).toBeInTheDocument()
   })
 })
+
+it("shows 23 live updates, folds all of them on success and keeps them available after reopening", ({ onTestFinished }) => {
+  const previous = useApp.getState().palette
+  onTestFinished(() => useApp.setState({ palette: previous }))
+  useApp.setState({ palette: "fofa" })
+  const state = sessionState({ user: "request", answer: "finished report" })
+  const updates = Array.from({ length: 23 }, (_, i) =>
+    block({ id: `step-${i}`, kind: "answer", text: `Progress update ${i + 1}`, seq: i + 2 }))
+  state.agents.manager.blocks.splice(1, 0, ...updates)
+  const live = { ...state, running: true, turns: [{ ...state.turns[0], status: "running" as const, endedAt: undefined }] }
+  const view = render(<Transcript state={live} loaded onSelectAgent={() => {}} />)
+  expect(screen.getAllByText(/^Progress update /)).toHaveLength(23)
+  view.rerender(<Transcript state={state} loaded onSelectAgent={() => {}} />)
+  expect(screen.queryAllByText(/^Progress update /)).toHaveLength(0)
+  expect(screen.getByText("finished report")).toBeVisible()
+  fireEvent.click(screen.getByTestId("turn-process"))
+  expect(screen.getAllByText(/^Progress update /)).toHaveLength(23)
+  view.unmount()
+  render(<Transcript state={state} loaded onSelectAgent={() => {}} />)
+  expect(screen.queryAllByText(/^Progress update /)).toHaveLength(0)
+  expect(screen.getByText("finished report")).toBeVisible()
+})

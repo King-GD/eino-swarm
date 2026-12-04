@@ -1,4 +1,4 @@
-import { Loader2, UserRound } from "lucide-react"
+import { Loader2, LogIn, LogOut, RefreshCw, Settings2, UserRound } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
@@ -79,6 +79,8 @@ export function DesktopAccountMenu() {
   const { status, unavailable, busy } = connection
   const [open, setOpen] = useState(false)
   const [dialog, setDialog] = useState(false)
+  const [pendingMode, setPendingMode] = useState<"local" | "fofa">()
+  useEffect(() => { if (!dialog) setPendingMode(undefined) }, [dialog])
   const [failed, setFailed] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   const handoff = useRef(false)
@@ -127,7 +129,12 @@ export function DesktopAccountMenu() {
     clicks.current = 0
     window.clearTimeout(clickTimer.current)
     if (unlocking.current) return
-    const mode = useApp.getState().meta?.product_mode === "local" ? "fofa" : "local"
+    setPendingMode(useApp.getState().meta?.product_mode === "local" ? "fofa" : "local")
+  }
+  const confirmMode = () => {
+    if (!pendingMode || unlocking.current) return
+    const mode = pendingMode
+    setPendingMode(undefined)
     unlocking.current = true
     void api.saveSettings({ product: { mode } })
       .then(() => refreshMetaAndModels())
@@ -183,19 +190,19 @@ export function DesktopAccountMenu() {
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
           {login && login.state !== "signed_out" && login.state !== "cancelled" ? (
-            <DropdownMenuItem onSelect={showDialog}>{t("desktopAccount.details")}</DropdownMenuItem>
+            <DropdownMenuItem onSelect={showDialog}><UserRound aria-hidden="true" className="size-4" />{t("desktopAccount.details")}</DropdownMenuItem>
           ) : (
             <DropdownMenuItem disabled={!ready} onSelect={() => { showDialog(); start(false) }}>
-              {t("settings.remote.login.start")}
+              <LogIn aria-hidden="true" className="size-4" />{t("settings.remote.login.start")}
             </DropdownMenuItem>
           )}
           <DropdownMenuItem disabled={busy} onSelect={() => { void connection.refresh() }}>
-            {t("desktopAccount.refresh")}
+            <RefreshCw aria-hidden="true" className="size-4" />{t("desktopAccount.refresh")}
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={settings}>{t("desktopAccount.settings")}</DropdownMenuItem>
+          <DropdownMenuItem onSelect={settings}><Settings2 aria-hidden="true" className="size-4" />{t("desktopAccount.settings")}</DropdownMenuItem>
           {canLogout ? (
             <DropdownMenuItem data-tone="danger" disabled={busy || signingOut} onSelect={() => { showDialog(); logout() }}>
-              {t("desktopAccount.signOut")}
+              <LogOut aria-hidden="true" className="size-4" />{t("desktopAccount.signOut")}
             </DropdownMenuItem>
           ) : null}
         </DropdownMenuContent> : null}
@@ -213,15 +220,15 @@ export function DesktopAccountMenu() {
           >
             <DialogHeader>
               <DialogTitle>{t("desktopAccount.title")}</DialogTitle>
-              <DialogDescription>{t("desktopAccount.description")}</DialogDescription>
+              <DialogDescription className={authorized ? "sr-only" : undefined}>{t("desktopAccount.description")}</DialogDescription>
             </DialogHeader>
-            <div className="flex justify-center">
+            <div className="wb-account-identity">
               <button
                 type="button"
                 data-testid="account-portrait"
                 aria-label={accountName || undefined}
                 tabIndex={-1}
-                className="flex size-16 items-center justify-center overflow-hidden rounded-full bg-muted text-foreground"
+                className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted text-foreground"
                 onClick={onPortraitClick}
               >
                 {picture && !pictureFailed ? (
@@ -230,9 +237,23 @@ export function DesktopAccountMenu() {
                   <span className="text-xl font-medium">{initial}</span>
                 ) : <UserRound className="size-7" />}
               </button>
+              <div className="min-w-0">
+                {accountName ? <p className="truncate font-semibold" title={accountName}>{accountName}</p> : null}
+                <p className="text-sm text-muted-foreground">{summary}</p>
+              </div>
             </div>
+            {pendingMode ? (
+              <div className="rounded-lg border p-3" role="group" aria-label={t("account.confirmMode")}>
+                <p className="font-medium">{t(pendingMode === "local" ? "account.toLocal" : "account.toFofa")}</p>
+                <p className="mt-1 text-sm text-muted-foreground">{t("account.modeHint")}</p>
+                <div className="mt-3 flex justify-end gap-2">
+                  <Button type="button" variant="outline" onClick={() => setPendingMode(undefined)}>{t("account.cancelMode")}</Button>
+                  <Button type="button" onClick={confirmMode}>{t("account.confirmMode")}</Button>
+                </div>
+              </div>
+            ) : null}
             {fofa && models?.roles && models.roles.length > 0 ? (
-              <div className="grid gap-2" data-testid="account-model-roles">
+              <div className="wb-account-roles" data-testid="account-model-roles">
                 <p className="text-(length:--chrome-font-size) font-medium">{t("accountModels.roles")}</p>
                 {models.roles.map((role) => (
                   <label key={role.id} className="flex items-center justify-between gap-3 text-(length:--chrome-font-size)">
@@ -257,16 +278,16 @@ export function DesktopAccountMenu() {
               onCancel={() => run(api.cancelRemoteLogin)}
               onConnectionChange={setConnection}
             />
-            <div className="flex flex-wrap gap-2">
+            <div className="wb-account-actions flex flex-wrap gap-2">
               <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => { void connection.refresh() }}>
-                {t("desktopAccount.refresh")}
+                <RefreshCw aria-hidden="true" className="size-4" />{t("desktopAccount.refresh")}
               </Button>
               <Button type="button" variant="ghost" size="sm" onClick={settings}>
-                {t("desktopAccount.settings")}
+                <Settings2 aria-hidden="true" className="size-4" />{t("desktopAccount.settings")}
               </Button>
               {canLogout ? (
                 <Button type="button" variant="outline" size="sm" data-tone="danger" disabled={busy || signingOut} onClick={logout}>
-                  {t("desktopAccount.signOut")}
+                  <LogOut aria-hidden="true" className="size-4" />{t("desktopAccount.signOut")}
                 </Button>
               ) : null}
             </div>

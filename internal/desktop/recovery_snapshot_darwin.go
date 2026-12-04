@@ -37,6 +37,11 @@ var requestRecoverySnapshot = func(ctx context.Context, window application.Windo
 	})
 }
 
+func launchBackground() application.RGBA {
+	rgb := uint32(C.zwaiLaunchRGB())
+	return application.NewRGB(byte(rgb>>16), byte(rgb>>8), byte(rgb))
+}
+
 func rendererRecoveryAvailable() bool { return true }
 
 func updateRecoveryCover(window application.Window, colour [3]byte) {

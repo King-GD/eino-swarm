@@ -1,3 +1,4 @@
+import { KeyRound } from "lucide-react"
 import { useState } from "react"
 
 import { Button } from "@/components/ui/button"
@@ -83,7 +84,7 @@ export function RemoteLoginSection({
   const accountName = remoteAccountName(details)
   const failure = details?.error_code ? loginErrorMessage[details.error_code] : undefined
   return (
-    <SettingsSection title={t("settings.remote.login.title")} description={t("settings.remote.login.hint")}>
+    <SettingsSection icon={<KeyRound aria-hidden="true" />} title={t("settings.remote.login.title")} description={t("settings.remote.login.hint")}>
       {onConnectionChange ? (
         <Field
           query={query}

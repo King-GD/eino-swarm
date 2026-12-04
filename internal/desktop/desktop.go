@@ -45,10 +45,13 @@ type Options struct {
 	StartupLocale string
 }
 
+// DisplayName is the product name shown by the native shell.
+const DisplayName = "FOFA One"
+
 // Run opens the window and blocks until the user quits.
 func Run(opts Options) error {
 	if opts.Title == "" {
-		opts.Title = "zwai"
+		opts.Title = DisplayName
 	}
 	log := opts.Logger
 	if log == nil {
@@ -86,7 +89,7 @@ func Run(opts Options) error {
 // tests can see the Dock icon is wired without opening a native window.
 func appOptions(opts Options) application.Options {
 	if opts.Title == "" {
-		opts.Title = "zwai"
+		opts.Title = DisplayName
 	}
 	log := opts.Logger
 	if log == nil {
@@ -125,7 +128,7 @@ func appOptions(opts Options) application.Options {
 // taskbar icon and the hidden title bar are testable without a display.
 func windowOptions(opts Options) application.WebviewWindowOptions {
 	if opts.Title == "" {
-		opts.Title = "zwai"
+		opts.Title = DisplayName
 	}
 	return application.WebviewWindowOptions{
 		Name:   "main",
@@ -140,7 +143,7 @@ func windowOptions(opts Options) application.WebviewWindowOptions {
 		// The front end paints its own background; leaving this transparent
 		// would flash white on a dark theme while the page loads.
 		BackgroundType:   application.BackgroundTypeSolid,
-		BackgroundColour: application.NewRGB(10, 10, 10),
+		BackgroundColour: launchBackground(),
 		Mac: application.MacWindow{
 			// Hidden title bar, no NSToolbar: we place the traffic lights
 			// ourselves so they share the HTML header's baseline. HiddenInset

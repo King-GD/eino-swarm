@@ -53,7 +53,7 @@
 }
 .wb-menu [role^=menuitem] { min-height: var(--wb-control); border-radius: var(--wb-control-radius); }
 .wb-account-panel {
-  width: min(32rem, calc(100vw - 24px)); border-color: var(--wb-seam); border-radius: var(--wb-menu-radius);
+  width: calc(100vw - 24px); max-width: max(540px, 40rem); border-color: var(--wb-seam); border-radius: var(--wb-menu-radius);
   box-shadow: var(--wb-overlay-shadow);
 }
 .wb-account-panel [data-button-variant] { min-height: var(--wb-control); border-radius: var(--wb-control-radius); }

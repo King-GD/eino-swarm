@@ -72,6 +72,7 @@ for (const theme of ["light", "dark"] as const) {
     await expect(send).toBeDisabled()
     await expect(send).toHaveCSS("opacity", "1")
     await expect(glyph).toHaveCSS("color", ink)
+    await page.getByTestId("composer-input").focus()
     await expect.poll(async () => {
       const shadow = await box.evaluate(element => getComputedStyle(element).boxShadow)
       if (shadow === "none") return []
@@ -100,7 +101,7 @@ for (const theme of ["light", "dark"] as const) {
 }
 
 for (const theme of ["light", "dark"] as const) {
-  test(`FOFA home has no earth background in ${theme} mode`, async ({ page }, info) => {
+  test(`FOFA home keeps the earth below the suggestions in ${theme} mode`, async ({ page }, info) => {
     const earthRequests: string[] = []
     page.on("request", request => {
       if (request.url().includes("fofa-earth")) earthRequests.push(request.url())
@@ -117,9 +118,12 @@ for (const theme of ["light", "dark"] as const) {
     await expect(page.locator("html")).toHaveAttribute("data-palette", "fofa")
     expect(await page.locator("html").evaluate(el => el.classList.contains("dark"))).toBe(theme === "dark")
     const stage = page.getByTestId("composer-stage")
-    await expect(stage.locator(".wb-home-earth")).toHaveCount(0)
+    await expect(stage.locator(".wb-home-earth")).toBeVisible()
+    const earth = await stage.locator(".wb-home-earth").boundingBox()
+    const ideas = await stage.locator(".wb-ideas").boundingBox()
+    expect(earth!.y).toBeGreaterThanOrEqual(ideas!.y + ideas!.height)
     await page.screenshot({ path: info.outputPath(`home-${theme}.png`), animations: "disabled" })
-    expect(earthRequests).toEqual([])
+    expect(earthRequests.length).toBeGreaterThan(0)
     await stage.locator(".wb-idea").first().click()
     await expect(page.getByTestId("composer-input")).not.toHaveValue("")
   })
@@ -184,4 +188,95 @@ test("sidebar width reverses in place and respects reduced motion", async ({ pag
   await expect(toggle).toHaveAttribute("aria-expanded", "false")
   expect(await list.evaluate(el => el.getAnimations().length)).toBe(0)
   await expect(toggle).toBeFocused()
+})
+
+for (const theme of ["light", "dark"] as const) {
+  test(`FOFA launch and sidebar artwork follow the ${theme} theme`, async ({ page }) => {
+    await page.addInitScript(mode => localStorage.setItem("zwai.theme", mode), theme)
+    await page.route("**/api/update*", route => route.fulfill({ json: { status: "current" } }))
+    const launch = page.waitForResponse(response =>
+      response.url().endsWith(`/fofa-one-launch-${theme}.svg`) && response.ok(),
+    )
+    await page.goto("/?shell=desktop")
+    await launch
+    await expect(page.locator(".fofa-launch-lockup .fofa-alpha")).toHaveText("Alpha")
+    await expect(page.locator(".fofa-one-launch")).toHaveCount(0)
+    const logo = page.locator(".wb-brand img:visible")
+    const toggle = page.locator("[data-sidebar-toggle]")
+    async function expectArtwork(shape: "logo" | "mark") {
+      const badge = page.getByRole("img", { name: "FOFA One Alpha" }).getByText("Alpha")
+      await expect(badge).toBeVisible()
+      await expect(logo).toHaveClass(`wb-${shape}-${theme}`)
+      await logo.evaluate((image: HTMLImageElement) => image.decode())
+    }
+    await expectArtwork("logo")
+    await toggle.click()
+    await expectArtwork("mark")
+    await toggle.click()
+    await expectArtwork("logo")
+  })
+}
+
+test("FOFA keeps live progress below the header and folds it on completion and reload", async ({ page, request }) => {
+  const { freshConversation, send, waitForIdle, reloadOpenConversation } = await import("./session")
+  const original = (await (await request.get("/api/settings")).json()).settings.ui
+  try {
+    await expect(await request.put("/api/settings", { data: { ui: { ...original, palette: "fofa", transcript_mode: "user" } } })).toBeOK()
+    await freshConversation(page)
+    await send(page, "Look at this from two angles and merge the findings")
+    const transcript = page.getByTestId("transcript")
+    const answers = transcript.getByTestId("assistant-message")
+    await expect(answers.first()).toBeVisible()
+    const live = transcript.getByTestId("heartbeat")
+    await expect(live).toBeVisible()
+    expect((await live.boundingBox())!.y).toBeLessThan((await answers.first().boundingBox())!.y)
+    await expect(transcript.getByTestId("thought-toggle")).toHaveCount(0)
+    await waitForIdle(page)
+    const fold = transcript.getByTestId("turn-process")
+    await expect(fold).toHaveAttribute("aria-expanded", "false")
+    await expect(answers).toHaveCount(1)
+    await expect(answers).toContainText("Two sub-agents ran in parallel")
+    await fold.click()
+    await expect(answers.nth(1)).toBeVisible()
+    await reloadOpenConversation(page)
+    await expect(fold).toHaveAttribute("aria-expanded", "false")
+    await expect(answers).toHaveCount(1)
+  } finally {
+    await request.put("/api/settings", { data: { ui: original } })
+  }
+})
+
+test("shrinking folds the inspector then the list and restores desktop choices", async ({ page }) => {
+  const { freshConversation, send, waitForIdle } = await import("./session")
+  const resize = (width: number) => page.setViewportSize({ width, height: 800 })
+  const list = page.locator("[data-sidebar-toggle]")
+  const panel = page.getByTestId("side-panel")
+  const toggle = page.getByRole("button", { name: "Toggle side panel" })
+  await resize(1255)
+  await freshConversation(page)
+  await send(page, "Check the responsive conversation layout")
+  await waitForIdle(page)
+  await expect(panel).toBeVisible()
+  await toggle.click()
+  await toggle.click()
+  await resize(1080)
+  await expect(panel).toBeHidden()
+  await expect(list).toHaveAttribute("aria-expanded", "true")
+  await resize(980)
+  await expect(list).toHaveAttribute("aria-expanded", "false")
+  await list.click()
+  await expect(list).toHaveAttribute("aria-expanded", "true")
+  await list.click()
+  await toggle.click()
+  await expect(panel).toBeVisible()
+  await resize(1255)
+  await expect(list).toHaveAttribute("aria-expanded", "true")
+  await expect(panel).toBeVisible()
+  await toggle.click()
+  await list.click()
+  await resize(980)
+  await expect(panel).toBeHidden()
+  await resize(1255)
+  await expect(panel).toBeHidden()
+  await expect(list).toHaveAttribute("aria-expanded", "false")
 })

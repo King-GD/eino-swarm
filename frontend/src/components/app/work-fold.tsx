@@ -1,6 +1,7 @@
 import { ChevronRight, Loader2 } from "lucide-react"
 import { useMemo, useState, type ReactNode } from "react"
 
+import { Activity } from "./fofa-activity"
 import { ProcessRows } from "./process-rows"
 import { Heartbeat, type TurnActivity } from "./heartbeat"
 import { SwapLine } from "@/components/app/swap-line"
@@ -9,7 +10,7 @@ import { Disclosure } from "@/components/ui/collapsible"
 import type { TranscriptModePref } from "@/lib/appearance"
 import { chromeTypeClass } from "@/lib/chrome-type"
 import { matchesProcessFind, revealBlockIds } from "@/lib/find"
-import type { Block } from "@/lib/transcript"
+import type { Block, TurnState } from "@/lib/transcript"
 import { isArmedWaitNotice, isGoalHoldNotice } from "@/lib/transcript-notices"
 import { cn } from "@/lib/utils"
 import { useT, type Translate } from "@/lib/use-t"
@@ -29,6 +30,8 @@ import {
 const EMPTY_REVEAL = new Set<string>()
 
 export interface SharedTurnFold {
+  compactActivity?: boolean
+  turn?: TurnState
   items?: ReturnType<typeof foldTurnItems>
   standaloneActivity?: boolean
   open: boolean
@@ -120,6 +123,38 @@ export function TurnBlockList({
         renderBlock={renderBlock}
       />
     )
+  }
+  // Share main's turn grouping, search and history loading. FOFA keeps live
+  // progress visible while the technical rows stay behind the top disclosure.
+  if (turnFold && shared?.compactActivity) {
+    const detail = (item: typeof items[number]) =>
+      isProcess(item) && !(running && item.type === "block" && item.block.kind === "answer")
+    const hasDetail = processItems.some(detail)
+    const last = tail?.type === "work" ? tail.blocks.at(-1) : tail?.block
+    const heading = <Activity running={running} turn={shared.turn} last={last} />
+    const header = hasDetail ? (
+      <Disclosure key="process-heading" open={expanded} onOpenChange={setOpen}
+        testId={running ? "work-fold" : "turn-process"} className="wb-thread-work" summaryClassName="min-h-7 pl-0"
+        summary={<>{heading}<ChevronRight aria-hidden className={cn("size-3.5 motion-safe:transition-transform", expanded && "rotate-90")} /></>} />
+    ) : running ? <div key="process-heading" role="status" className="flex min-h-7 items-center">{heading}</div> : null
+    const leading = processItems.find(item => item.type === "work" || !["user", "steer"].includes(item.block.kind))
+    const keyOf = (item: typeof items[number]) => item.type === "work" ? item.blocks[0].id : item.block.id
+    const rows: ReactNode[] = []
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i]
+      if (leading && keyOf(item) === keyOf(leading)) rows.push(header)
+      if (!detail(item)) {
+        rows.push(renderItem(item, false))
+        continue
+      }
+      const start = i
+      while (i + 1 < items.length && detail(items[i + 1])) i++
+      rows.push(<ProcessRows key={keyOf(item)} open={expanded}>
+        {items.slice(start, i + 1).map(row => renderItem(row, true))}
+      </ProcessRows>)
+    }
+    if (!leading && shared.standaloneActivity) rows.push(header)
+    return <>{rows}</>
   }
   const rows: ReactNode[] = []
   for (let i = 0; i < items.length; i++) {

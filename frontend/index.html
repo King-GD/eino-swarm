@@ -1,13 +1,24 @@
 <!doctype html>
-<html lang="en" class="dark" data-palette="zwai">
+<html lang="en" data-palette="zwai">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
-    <title>zwai</title>
+    <script>
+      (() => {
+        let pref = "system"
+        try { pref = localStorage.getItem("zwai.theme") || pref } catch {}
+        const dark = pref === "dark" || (pref !== "light" && matchMedia("(prefers-color-scheme: dark)").matches)
+        document.documentElement.classList.toggle("dark", dark)
+      })()
+    </script>
+    <style>html { background: #fff; color-scheme: light } html.dark { background: #101e2d; color-scheme: dark }</style>
+    <title>FOFA One</title>
+    <link rel="icon" href="/fofa-one-icon.svg" type="image/svg+xml" />
   </head>
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
+    <link rel="stylesheet" href="/visual-preview.css" />
   </body>
 </html>

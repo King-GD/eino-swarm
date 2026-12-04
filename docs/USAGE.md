@@ -7,8 +7,8 @@ behavior boundaries in [FEATURES](FEATURES.md) and [CONTRACTS](CONTRACTS.md).
 
 ## Optional AI features
 
-Open **Settings → Models → Optional AI features**. Each feature has one
-**Configure** button that opens its settings in a drawer on the right.
+Open **Settings → Models → Optional AI features**. Use the switch beside each feature.
+When a feature offers a model choice, select it below the switch.
 
 Automatic naming starts enabled and uses the Gateway title model or the local
 default conversation model. Next-input suggestions, selection translation,
@@ -21,8 +21,9 @@ unavailable, the feature can be configured when that service is ready.
 
 ## Voice input and read aloud
 
-Open the Voice input or Read aloud drawer on the PC to enable that direction.
-Each drawer shows the model's editable audio choices. Open **Advanced settings**
+In **Settings → Models**, turn on **Voice input** or **Read aloud**. The audio
+settings expand in place. You can collapse them without turning the feature off.
+Use **Configure** to reopen them. Open **Advanced settings**
 for recording format, timeouts or client limits.
 
 In **Read aloud**, set the Chinese and English voices independently. A personal
@@ -152,7 +153,7 @@ A new install requires gateway sign-in. An ordinary gateway account shows model
 settings and permits personal providers; a managed third-party account hides all
 model selection and uses its gateway preset. There is no normal mode switch.
 The existing triple-click on the account portrait is a debug entry to LOCAL and
-back. In LOCAL, the model menu on the right side of the composer changes
+back. Confirm the change before the app switches modes. In LOCAL, the model menu on the right side of the composer changes
 the model for the next turn. A running conversation keeps its current model.
 Switching waits for a model request that has already started, and for backup,
 restore or restart.
@@ -255,7 +256,7 @@ such as `read`. MCP tool names and descriptions come from their servers.
 After a visible reply, one likely next message can appear as the placeholder.
 The input grows to show wrapped suggestions, up to the same height limit as a
 typed draft. Tab inserts the suggestion into the draft. Enter sends the draft.
-Enable **Suggest a next step** in its drawer under **Settings → Models →
+Enable **Suggest a next step** under **Settings → Models →
 Optional AI features**.
 
 Paste a screenshot into the box. It lands as a thumbnail you can remove before

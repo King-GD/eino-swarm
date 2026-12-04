@@ -1,0 +1,13 @@
+/* Lucian UX/UI Prompt #028 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#028 */
+/* Lucian UX/UI Prompt #454 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#454 */
+/* Lucian UX/UI Prompt #004 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#004 */
+.wb-chat-turn .wb-user-message { border-radius: 17px 17px 6px 17px; }
+.wb-thread-work > button, .wb-wait-toggle { border-radius: 8px; }
+.wb-thread-work > button:hover, .wb-wait-toggle:hover { background-color: var(--wb-wash); }
+.wb-thread-work > div { border-inline-start-color: color-mix(in srgb, var(--wb-ink) 42%, var(--wb-seam)); }
+.wb-answer-files [data-path] {
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px var(--wb-seam);
+  background-color: var(--wb-wash);
+}
+.wb-answer-files [data-path]:focus-visible { outline: 2px solid var(--wb-ink); outline-offset: 2px; }

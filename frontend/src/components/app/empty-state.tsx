@@ -1,3 +1,5 @@
+import { useApp } from "@/store/app"
+import { HomeEarth } from "./home-earth"
 import { FileText, Layers, Search } from "lucide-react"
 
 import { chromeTypeClass } from "@/lib/chrome-type"
@@ -10,6 +12,7 @@ import { useT } from "@/lib/use-t"
  *  so the examples describe shapes of work rather than a canned prompt. */
 export function EmptyState({ onPick }: { onPick: (text: string) => void }) {
   const t = useT()
+  const fofa = useApp(s => s.palette === "fofa")
   const { status, unavailable } = useDesktopAccount()
   const login = status?.auth_mode === "account" ? status.login : undefined
   const name = !unavailable && login?.state === "authorized" ? remoteAccountName(login) : ""
@@ -50,6 +53,7 @@ export function EmptyState({ onPick }: { onPick: (text: string) => void }) {
           </button>
         ))}
       </div>
+      {fofa && <HomeEarth />}
     </section>
   )
 }

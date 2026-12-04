@@ -15,3 +15,5 @@ func executeRecoveryProbe(window application.Window, script string) { window.Exe
 func captureRecoveryPixels(context.Context, application.Window) ([]byte, error) {
 	return nil, errors.New("native renderer snapshot is unavailable on this platform")
 }
+
+func launchBackground() application.RGBA { return application.NewRGB(10, 10, 10) }

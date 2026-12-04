@@ -100,6 +100,8 @@ export class SettingsPersist {
   private pendingLocale: string | undefined
   private chain: Promise<void> = Promise.resolve()
   private baseline: Settings | undefined
+  private revision = 0
+  onStatus?: (state: "saving" | "saved" | "failed") => void
 
   constructor(
     private readonly write: (patch: SettingsPatch) => Promise<unknown>,
@@ -122,6 +124,8 @@ export class SettingsPersist {
   }
 
   schedule(settings: Settings, locale?: string) {
+    this.revision++
+    this.onStatus?.("saving")
     this.pendingSettings = settings
     if (locale !== undefined) this.pendingLocale = locale
     if (this.timer !== undefined) clearTimeout(this.timer)
@@ -157,11 +161,19 @@ export class SettingsPersist {
       // Compare later edits with what this local draft actually submitted.
       this.baseline = submitted
     }
+    const revision = this.revision
     this.chain = this.chain.then(send, send)
+    if (this.onStatus) {
+      const report = (state: "saved" | "failed") => {
+        if (revision === this.revision) this.onStatus?.(state)
+      }
+      void this.chain.then(() => report("saved"), () => report("failed"))
+    }
     return this.chain
   }
 
   dispose() {
+    this.revision++
     if (this.timer !== undefined) clearTimeout(this.timer)
     this.timer = undefined
     this.pendingSettings = undefined

@@ -109,7 +109,7 @@ export const en = {
   "scan.hostOffline":
     "This PC is not on the hub. Wait until the desktop is online, then try again.",
 
-  "home.app": "zwai",
+  "home.app": "FOFA One",
   "home.menu": "Menu",
   "home.version": "Version {version}",
   "home.hosts": "Computers",

@@ -119,6 +119,7 @@ export function Transcript({
     [manager?.blocks],
   )
   const apiTurns = useApp((s) => s.turns)
+  const compactActivity = useApp(s => s.palette === "fofa")
   const collapseProcess = useApp((s) => s.transcriptMode === "user")
   const navItems = useMemo(
     () => resolveTurnNavItems(blocks, apiTurns),
@@ -275,7 +276,8 @@ export function Transcript({
             const shared = managed ? {
               items: split?.items,
               standaloneActivity: i === liveAt,
-              open: processOpen[choice] ?? live,
+              compactActivity, turn,
+              open: processOpen[choice] ?? (live && !compactActivity),
               setOpen: (open: boolean) => {
                 // Opening is a reading gesture. Release the live edge before
                 // the rows mount, including historical details that load later.
