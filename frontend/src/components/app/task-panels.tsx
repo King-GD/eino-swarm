@@ -1,7 +1,6 @@
 import { useState } from "react"
 import { X } from "lucide-react"
 import { useT } from "@/lib/use-t"
-import { useApp } from "@/store/app"
 import { useTaskPanels } from "@/store/task-panels"
 import { Button } from "@/components/ui/button"
 import { panelText } from "@/task-panels/messages"
@@ -13,7 +12,6 @@ export function TaskPanels({ threadId, visible }: { threadId: string; visible: b
   const panels = owner === threadId ? storedPanels.filter((panel) => panel.thread_id === threadId) : []
   const [selected, select] = useState<string>()
   const t = useT()
-  const active = useApp((state) => state.activeId === threadId && state.status.running)
   const current = panels.find((panel) => panel.id === selected) ?? panels.at(0)
   const closeButton = current && <Button type="button" variant="ghost" size="icon" disabled={Boolean(closingPanelId)}
     onClick={() => void closePanel(current.id)} aria-label={panelText(t.locale, "closeInstance")} title={panelText(t.locale, "closeInstance")}><X aria-hidden /></Button>
@@ -28,7 +26,7 @@ export function TaskPanels({ threadId, visible }: { threadId: string; visible: b
     {owner === threadId && error ? <p role="alert" className="p-2 text-xs text-destructive">{error}</p> : null}
     {panels.map((panel) => <div key={panel.id} className={panel.id === current?.id ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
       {isNativeTaskPanel(panel)
-        ? <NativeTaskPanel panel={panel} visible={visible && current?.id === panel.id} locale={t.locale} active={active} headerAction={current?.id === panel.id ? closeButton : undefined} />
+        ? <NativeTaskPanel panel={panel} visible={visible && current?.id === panel.id} locale={t.locale} headerAction={current?.id === panel.id ? closeButton : undefined} />
         : <TaskPanelFrame panel={panel} change={changes[panel.id]} visible={visible && current?.id === panel.id} locale={t.locale} />}
     </div>)}
   </section>

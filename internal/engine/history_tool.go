@@ -69,7 +69,7 @@ func (e *Engine) conversationToolsForExecution(ctx context.Context, th *store.Th
 	set.TaskFileInstruction = e.taskWorkspaceInstruction(th)
 	if e.turnMountsMCP(th) {
 		cfg := e.cfg.Snapshot()
-		set.MCPAdmission = &tools.MCPAdmission{Config: cfg.MCP, Panel: cfg.TaskPanels.EASM}
+		set.MCPAdmission = &tools.MCPAdmission{Config: cfg.MCP}
 		external, err := e.mcp.Tools(ctx, cfg.MCP.Servers, set.WorkspaceDir, cfg.Tools.ToolResultLimit())
 		if err != nil {
 			return nil, err
