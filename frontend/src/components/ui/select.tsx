@@ -2,6 +2,7 @@ import * as SelectPrimitive from "@radix-ui/react-select"
 import { Check, ChevronDown } from "lucide-react"
 import * as React from "react"
 
+import { useSurface } from "@/components/ui/surface"
 import { cn } from "@/lib/utils"
 
 const Select = SelectPrimitive.Root
@@ -42,10 +43,13 @@ SelectTrigger.displayName = SelectPrimitive.Trigger.displayName
 const SelectContent = React.forwardRef<
   React.ElementRef<typeof SelectPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof SelectPrimitive.Content>
->(({ className, children, position = "popper", ...props }, ref) => (
+>(({ className, children, position = "popper", ...props }, ref) => {
+  const surface = useSurface()
+  return (
   <SelectPrimitive.Portal>
     <SelectPrimitive.Content
       ref={ref}
+      data-surface={surface}
       className={cn(
         // Dialog overlay is z-50; the list has to sit above it or Settings'
         // default-model menu is an invisible, unclickable ghost.
@@ -59,7 +63,8 @@ const SelectContent = React.forwardRef<
       <SelectPrimitive.Viewport className="p-1">{children}</SelectPrimitive.Viewport>
     </SelectPrimitive.Content>
   </SelectPrimitive.Portal>
-))
+  )
+})
 SelectContent.displayName = SelectPrimitive.Content.displayName
 
 const SelectItem = React.forwardRef<

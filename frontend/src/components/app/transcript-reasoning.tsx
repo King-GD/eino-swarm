@@ -1,5 +1,5 @@
 import { Brain, ChevronDown, ChevronRight, Loader2 } from "lucide-react"
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 
 import { MarqueeText } from "@/components/app/marquee"
 import { Disclosure } from "@/components/ui/collapsible"
@@ -11,9 +11,10 @@ import {
 import type { Block } from "@/lib/transcript"
 import { useT } from "@/lib/use-t"
 
-export function Reasoning({ block, reveal, defaultCollapsed = false }: {
+export function Reasoning({ block, reveal, elapsed, defaultCollapsed = false }: {
   block: Block
   reveal?: boolean
+  elapsed?: ReactNode
   defaultCollapsed?: boolean
 }) {
   const t = useT()
@@ -38,6 +39,7 @@ export function Reasoning({ block, reveal, defaultCollapsed = false }: {
           ) : (
             <span className="text-(length:--chrome-font-size)">{t("transcript.thought")}</span>
           )}
+          {elapsed}
           {expanded ? (
             <ChevronDown className="size-3.5 opacity-60" />
           ) : (

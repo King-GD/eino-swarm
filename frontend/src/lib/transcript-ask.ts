@@ -130,13 +130,14 @@ export function applyAskWait(agent: AgentState, ev: SwarmEvent, card: AskCard) {
   if (ev.kind === "ask_recovered" && !agent.blocks.some((b) => b.askRecovery?.thread_id === ev.thread_id && b.askRecovery.seq === ev.seq)) {
     append(agent, { ...block(ev, "notice", "ask_recovered"), quiet: true, askRecovery: ev })
   }
-  // Accepted answers win even when a delayed recovery or old unknown arrives later.
   if (!existing) {
     append(agent, { ...block(ev, "question", ASK_TOOL), question: card })
     return
   }
   const prior = existing.question
-  if (prior && (completeAskAnswers(prior.questions, prior.answers) || (prior.waitSeq ?? 0) >= ev.seq)) return
+  // Only a stored answer can override a newer wait for the same call.
+  if (prior && ((prior.waitSeq ?? 0) >= ev.seq ||
+    (prior.result && completeAskAnswers(prior.questions, prior.answers)))) return
   const result = prior?.result ?? existing.unmatchedResult
   agent.blocks = agent.blocks.map((b) => b === existing
     ? { ...b, kind: "question", text: ASK_TOOL, tool: undefined, unmatchedResult: undefined,
@@ -145,8 +146,9 @@ export function applyAskWait(agent: AgentState, ev: SwarmEvent, card: AskCard) {
 }
 
 export function settleAskCard(card: AskCard, ev: SwarmEvent): AskCard {
-  if (completeAskAnswers(card.questions, card.answers)) return card
   const answers = confirmedAskAnswers(card.questions, ev.text ?? "", ev.err)
+  // The server result can replace provisional answers from a local HTTP receipt.
+  if (completeAskAnswers(card.questions, card.answers) && (card.result || !answers)) return card
   if (answers) return { ...card, pending: false, answers, result: ev }
   // Stored results preceding this recovery may arrive after it over live catch-up.
   if (ev.seq > 0 && ev.seq < (card.waitSeq ?? 0)) return card

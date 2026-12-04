@@ -23,7 +23,12 @@ export interface VisibleText {
 export interface FindPaint {
   total: number
   painted: number
-  current?: Range
+  current?: FindRegion & { range: Range }
+}
+
+interface FindRegion {
+  root: HTMLElement
+  scroller: HTMLElement
 }
 
 /** Concatenate visible text nodes so a match can span a markdown tag without
@@ -136,24 +141,31 @@ export function applyFindHighlights(
   root: HTMLElement,
   query: string,
   index: number,
+  additionalRegions: readonly FindRegion[] = [],
   win: Window = window,
 ): FindPaint {
   clearFindHighlights(win)
   const needle = query.trim()
   if (!needle) return { total: 0, painted: 0 }
-  const { haystack, slices } = collectVisibleText(root)
-  const windowed = findMatchWindow(haystack, needle, index)
+  const regions = [{ root, scroller: root }, ...additionalRegions].map(region => ({
+    ...collectVisibleText(region.root),
+    ...region,
+  }))
+  const windowed = findMatchWindow(regions.map(region => region.haystack), needle, index)
   if (windowed.total === 0) return { total: 0, painted: 0 }
-  const ranges = rangesForMatches(slices, windowed.matches)
+  const ranges = windowed.matches.flatMap((matches, i) => {
+    const { root, scroller, slices } = regions[i]
+    return rangesForMatches(slices, matches).map(range => ({ range, root, scroller }))
+  })
   if (ranges.length === 0) return { total: windowed.total, painted: 0 }
   const currentAt = Math.min(Math.max(0, windowed.current), ranges.length - 1)
   const current = ranges[currentAt]
-  const rest = ranges.filter((_, i) => i !== currentAt)
+  const rest = ranges.filter((_, i) => i !== currentAt).map(match => match.range)
   const store = highlightStore(win)
   const HighlightClass = highlightCtor(win)
   if (store && HighlightClass) {
     setHighlight(store, HighlightClass, FIND_HIGHLIGHT, rest)
-    setHighlight(store, HighlightClass, FIND_HIGHLIGHT_CURRENT, [current])
+    setHighlight(store, HighlightClass, FIND_HIGHLIGHT_CURRENT, [current.range])
   }
   return { total: windowed.total, painted: ranges.length, current }
 }

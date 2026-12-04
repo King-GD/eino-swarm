@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test"
 
-import { reloadOpenConversation } from "./session"
+import { openSidePanel, reloadOpenConversation } from "./session"
 
 /** The whole point of a project: two conversations, one directory, one
  *  instruction, and what the first one learned available to the second. */
@@ -29,7 +29,13 @@ async function send(page: Page, text: string) {
 }
 
 async function startInProject(page: Page, name: string) {
+  const created = page.waitForResponse((response) => response.request().method() === "POST"
+    && new URL(response.url()).pathname === "/api/threads")
   await page.getByRole("button", { name: `New conversation in ${name}` }).click()
+  const response = await created
+  expect(response.ok()).toBe(true)
+  const { thread } = await response.json() as { thread: { id: string } }
+  await expect(page.locator(`[data-testid="thread-row"][data-id="${thread.id}"]`)).toHaveAttribute("aria-current", "true")
 }
 
 async function createProject(page: Page, name: string) {
@@ -45,7 +51,8 @@ const projectRow = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true })
 
 async function openMemory(page: Page) {
-  await page.getByRole("tab", { name: "Memory" }).click()
+  const panel = await openSidePanel(page)
+  await panel.getByRole("tab", { name: "Memory" }).click()
 }
 
 test("an open sidebar shows a shared project created with no conversations", async ({ page, request }) => {
@@ -116,6 +123,14 @@ test("a project carries what one conversation learned into the next", async ({
   // says so: which directory the tools are pointed at is otherwise invisible.
   await startInProject(page, project)
   await expect(page.getByTestId("thread-project")).toHaveText(project)
+  await expect(page.getByTestId("thread-title")).toHaveCount(0)
+
+  const first = `Trace the ${Date.now()} material and summarise it`
+  const threadID = await page.locator('[data-testid="thread-row"][aria-current="true"]').getAttribute("data-id")
+  expect(threadID).toBeTruthy()
+  const accepted = page.waitForResponse((response) => response.request().method() === "POST"
+    && new URL(response.url()).pathname === `/api/threads/${threadID}/deliver`)
+  await send(page, first)
   // Project name prefixes the title on one line. Stacking them in the 48px
   // bar made the chrome look cramped; a second copy of the model name used to
   // sit on the right of the same row.
@@ -126,12 +141,6 @@ test("a project carries what one conversation learned into the next", async ({
   expect(projectBox!.x).toBeLessThan(titleBox!.x)
   expect(Math.abs(projectBox!.y - titleBox!.y)).toBeLessThan(4)
 
-  const first = `Trace the ${Date.now()} material and summarise it`
-  const threadID = await page.locator('[data-testid="thread-row"][aria-current="true"]').getAttribute("data-id")
-  expect(threadID).toBeTruthy()
-  const accepted = page.waitForResponse((response) => response.request().method() === "POST"
-    && new URL(response.url()).pathname === `/api/threads/${threadID}/deliver`)
-  await send(page, first)
   const started = await accepted
   expect(started.status()).toBe(202)
   const { turn } = await started.json() as { turn: { id: string } }
@@ -320,7 +329,7 @@ test("a conversation outside a project shows the shared skill library", async ({
   await page.getByTestId("dest-chats").click()
   await page.getByRole("button", { name: "New conversation", exact: true }).click()
   await expect(page.getByTestId("thread-project")).toBeHidden()
-  await page.getByRole("tab", { name: "Memory" }).click()
+  await openMemory(page)
   await expect(page.getByText("Shared skills")).toBeVisible()
   await expect(page.getByRole("heading", { name: "Notes" })).toBeHidden()
 })

@@ -8,7 +8,7 @@ test("plan command drafts then implements", async ({ page }) => {
   await composer(page).press("Enter")
   await expect(page.getByTestId("plan-banner")).toContainText("Planning")
   await expect(statusBadge(page)).toContainText("Working")
-  const ask = page.getByTestId("ask-card")
+  const ask = page.getByTestId("composer-dock").getByTestId("ask-card")
   await expect(ask).toBeVisible({ timeout: 30_000 })
   await expect(ask).toContainText("Your answer needed")
   await expect(ask.getByTestId("ask-mark")).toBeVisible()
@@ -18,17 +18,29 @@ test("plan command drafts then implements", async ({ page }) => {
   await expect(
     statusBadge(page).locator("[data-testid=ask-mark] .animate-ping"),
   ).toHaveCount(1)
-  expect(await ask.evaluate((el) => {
-    const col = el.closest(".content-column")
-    if (!(col instanceof HTMLElement)) return false
-    const cw = col.getBoundingClientRect().width
-    return cw > 512 && Math.abs(el.getBoundingClientRect().width - cw) < 2
-  })).toBe(true)
-  await page.getByTestId("ask-option-safer").click()
-  await page.getByTestId("ask-submit").click()
+  const transcript = page.getByTestId("transcript")
+  await expect(transcript.getByText("Waiting for your answer")).toBeVisible()
+  // This fixture asks before emitting thought or tool rows to fold.
+  await expect(transcript.getByTestId("work-fold")).toHaveCount(0)
+  await expect(transcript.getByRole("radio")).toHaveCount(0)
+  const bounds = (await ask.boundingBox())!
+  const input = (await composer(page).boundingBox())!
+  expect(bounds.y + bounds.height).toBeLessThanOrEqual(input.y)
+  await composer(page).fill("Draft for later")
+  await page.route("**/api/threads/*/answers", route =>
+    route.fulfill({ status: 503, json: { error: "Answer temporarily unavailable" } }), { times: 1 })
+  await ask.getByTestId("ask-option-safer").click()
+  await ask.getByTestId("ask-submit").click()
+  await expect(ask.getByTestId("ask-option-safer")).toHaveAttribute("aria-checked", "true")
+  await expect(page.getByText(/Answer temporarily unavailable/).first()).toBeVisible()
+  await ask.getByTestId("ask-submit").click()
+  await expect(ask).toHaveCount(0)
+  await expect(page.getByText(/Answer temporarily unavailable/)).toHaveCount(0)
   await waitForIdle(page)
+  await expect(composer(page)).toHaveValue("Draft for later")
   await expect(page.getByTestId("plan-text")).toContainText("# Plan")
-  await expect(page.getByTestId("transcript")).toContainText("Plan updated.")
+  await transcript.getByTestId("turn-process").click()
+  await expect(transcript).toContainText("Plan updated.")
   await page.getByTestId("plan-implement").click()
   await expect(statusBadge(page)).toContainText("Working")
   await waitForIdle(page)
@@ -36,6 +48,94 @@ test("plan command drafts then implements", async ({ page }) => {
   await expect(page.getByTestId("transcript")).toContainText(
     "The human accepted the plan. Execute it.",
   )
+})
+
+test("a late question preview leaves one answered card and closes its form", async ({ page }) => {
+  await page.addInitScript(() => {
+    const listen = EventSource.prototype.addEventListener
+    let released = false
+    let forwardDone: (() => void) | undefined
+    window.addEventListener("release-held-ask-done", () => {
+      released = true
+      forwardDone?.()
+    }, { once: true })
+    EventSource.prototype.addEventListener = function (
+      this: EventSource,
+      kind: string,
+      listener: EventListenerOrEventListenerObject,
+      options?: boolean | AddEventListenerOptions,
+    ) {
+      // Observe the answer while the UI still considers this turn active.
+      // The terminal event also closes pending cards.
+      if (kind === "done" && typeof listener === "function") {
+        listen.call(this, kind, (event: Event) => {
+          if (released) listener.call(this, event)
+          else forwardDone = () => listener.call(this, event)
+        }, options)
+        return
+      }
+      if (kind !== "ask_ready" || typeof listener !== "function") {
+        listen.call(this, kind, listener, options)
+        return
+      }
+      listen.call(this, kind, (event: Event) => {
+        listener.call(this, event)
+        const ready = JSON.parse((event as MessageEvent).data)
+        // Keep the real waiter and answer endpoint. Deliver one late preview
+        // after readiness, using the engine's original turn and call identity.
+        this.dispatchEvent(new MessageEvent("tool_call_delta", {
+          data: JSON.stringify({ ...ready, seq: 0, kind: "tool_call_delta", text: "ask_user(35)" }),
+        }))
+      }, options)
+    } as typeof listen
+  })
+  await freshConversation(page)
+  await composer(page).fill("/plan review the draft")
+  await composer(page).press("Enter")
+  const ask = page.getByTestId("composer-dock").getByTestId("ask-card")
+  const transcript = page.getByTestId("transcript")
+  await expect(ask.getByTestId("ask-submit")).toBeVisible()
+
+  const question = "Which approach should this work take?"
+  await page.keyboard.press("ControlOrMeta+f")
+  const find = page.getByRole("textbox", { name: "Find in conversation" })
+  const findCount = page.getByTestId("conversation-find-count")
+  await find.fill(question)
+  await expect(findCount).toHaveText("1 / 1 results")
+  await expect(find).toBeFocused()
+  await expect.poll(() => page.evaluate(() => {
+    const registry = CSS.highlights as unknown as ReadonlyMap<string, ReadonlySet<Range>>
+    const highlight = registry.get("zwai-find-current")
+    const range = highlight && Array.from(highlight)[0]
+    return range?.startContainer.parentElement?.closest('[data-testid="pending-asks"]')
+      ? range.toString()
+      : null
+  })).toBe(question)
+
+  await ask.getByTestId("ask-option-safer").click()
+  const accepted = page.waitForResponse(response =>
+    response.request().method() === "POST" && new URL(response.url()).pathname.endsWith("/answers"))
+  await ask.getByTestId("ask-submit").click()
+  expect((await accepted).ok()).toBe(true)
+  await expect(ask).toHaveCount(0, { timeout: 7000 })
+  await expect(transcript.getByText("Waiting for your answer", { exact: true })).toHaveCount(0)
+  await expect(statusBadge(page)).not.toContainText("Your turn")
+
+  const receipt = transcript.getByTestId("ask-card")
+  await expect(findCount).toHaveText("1 / 1 results")
+  await expect(receipt.getByText(question, { exact: true })).toBeVisible()
+  const answer = "Prefer the safer path (Recommended)"
+  await find.fill(answer)
+  await expect(findCount).toHaveText("1 / 1 results")
+  await expect(receipt.getByText(answer, { exact: true })).toBeVisible()
+  await find.press("Escape")
+  await expect(receipt).toHaveCount(0)
+
+  await page.evaluate(() => window.dispatchEvent(new Event("release-held-ask-done")))
+  await waitForIdle(page)
+  await transcript.getByTestId("turn-process").click()
+  await expect(receipt).toHaveCount(1)
+  await expect(receipt).toContainText(/prefer the safer path/i)
 })
 
 test("a choice without an option id survives reload and resumes the same turn", async ({ page, request }, info) => {
@@ -59,7 +159,7 @@ test("a choice without an option id survives reload and resumes the same turn", 
   expect(ready).toHaveLength(1)
   expect(ready[0].tool_call_id).toBe(call?.tool_call_id)
   const chosenLabel = args.questions[0].options[1].label
-  const ask = page.getByTestId("ask-card")
+  const ask = page.getByTestId("composer-dock").getByTestId("ask-card")
   await page.screenshot({ path: info.outputPath("missing-option-id-live.png"), animations: "disabled" })
   await expect(ask).toBeVisible()
   await expect(ask.getByRole("radio")).toHaveCount(3)
@@ -84,9 +184,15 @@ test("a choice without an option id survives reload and resumes the same turn", 
   expect(after.turns[0]).toMatchObject({ id: turnID, status: "done" })
 
   await reloadOpenConversation(page)
-  await expect(ask).toContainText(chosenLabel)
-  await expect(ask.getByTestId("ask-submit")).toHaveCount(0)
-  await expect(ask.getByRole("radio")).toHaveCount(0)
+  await expect(ask).toHaveCount(0)
+  const transcript = page.getByTestId("transcript")
+  const process = transcript.getByTestId("turn-process")
+  await expect(process).toHaveAttribute("aria-expanded", "false")
+  await process.click()
+  const receipt = transcript.getByTestId("ask-card")
+  await expect(receipt).toContainText("Answered")
+  await expect(receipt).toContainText(chosenLabel)
+  await expect(receipt.getByRole("radio")).toHaveCount(0)
   await expect(statusBadge(page)).toContainText("Idle")
   await page.screenshot({ path: info.outputPath("missing-option-id-settled.png"), animations: "disabled" })
 })

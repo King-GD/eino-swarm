@@ -1,14 +1,34 @@
 import { useState } from "react"
+import { useShallow } from "zustand/react/shallow"
 
 import { AskMark } from "@/components/app/ask-mark"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
-import { ASK_OTHER_ID, type AskCard, type AskQuestion } from "@/lib/transcript-ask"
+import { ASK_OTHER_ID, completeAskAnswers, type AskCard, type AskQuestion } from "@/lib/transcript-ask"
 import { cn } from "@/lib/utils"
 import { useT } from "@/lib/use-t"
 import { useApp } from "@/store/app"
 
-/** One ask_user call, styled as a Codex-style question dialog in the transcript. */
+/** Keep the pending form next to the editor while the transcript scrolls. */
+export function PendingAskDock() {
+  const threadId = useApp(s => s.activeId)
+  const cards = useApp(useShallow(s => {
+    if (!s.activeId || !s.status.awaiting_answer) return []
+    return (s.transcript.agents.manager?.blocks ?? []).flatMap(block =>
+      block.question?.pending && (!s.status.turn_id || block.turnId === s.status.turn_id)
+        ? [block] : [])
+  }))
+  if (!cards.length) return null
+  return (
+    <div data-testid="pending-asks" data-find-ask-dock="" className="pointer-events-auto max-h-[45dvh] overflow-y-auto overscroll-contain">
+      {cards.map(block => (
+        <AskCardView key={`${threadId}:${block.turnId}:${block.id}:${block.question!.waitSeq ?? 0}`}
+          card={block.question!} turnId={block.turnId} />
+      ))}
+    </div>
+  )
+}
+
 export function AskCardView({ card, turnId }: { card: AskCard; turnId?: string }) {
   const t = useT()
   const answerAsk = useApp((s) => s.answerAsk)
@@ -79,7 +99,7 @@ export function AskCardView({ card, turnId }: { card: AskCard; turnId?: string }
             card.pending ? "font-medium text-ask" : "text-muted-foreground",
           )}
         >
-          {card.pending ? t("ask.needsYou") : t("ask.title")}
+          {card.pending ? t("ask.needsYou") : t(completeAskAnswers(card.questions, card.answers) ? "ask.answered" : "ask.unanswered")}
         </p>
       </div>
       {card.pending ? (
@@ -157,9 +177,9 @@ function AskQuestionBlock({
   return (
     <div className="rounded-xl border bg-background px-2 py-3">
       {question.header ? (
-        <p className="mb-1 px-2 text-xs text-muted-foreground">{question.header}</p>
+        <p data-find-ask-text="" className="mb-1 px-2 text-xs text-muted-foreground">{question.header}</p>
       ) : null}
-      <p id={promptId} className="px-2 text-(length:--chrome-font-size) font-medium leading-snug">
+      <p id={promptId} data-find-ask-text="" className="px-2 text-(length:--chrome-font-size) font-medium leading-snug">
         {question.prompt}
       </p>
       <div
@@ -169,7 +189,7 @@ function AskQuestionBlock({
         onKeyDown={(e) => {
           if (e.target instanceof HTMLTextAreaElement) return
           const n = Number(e.key)
-          if (n < 1 || n > question.options.length) return
+          if (!Number.isInteger(n) || n < 1 || n > question.options.length) return
           e.preventDefault()
           onPick(question.options[n - 1].id)
         }}

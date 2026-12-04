@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises"
 import { expect, test, type Page } from "@playwright/test"
 
-import { reloadOpenConversation } from "./session"
+import { expandTurnProcess, reloadOpenConversation } from "./session"
 
 type MemoryArgs = { action: "add" | "replace" | "remove"; content?: string; old_text?: string }
 type MemoryResult = {
@@ -76,6 +76,7 @@ for (const live of [false, true]) {
     }
     for (let round = 0; round < 2; round++) {
       const transcript = page.getByTestId("transcript")
+      await expandTurnProcess(transcript.getByTestId("turn-process"))
       const toggle = transcript.getByRole("button", { name: /^memory.*replace/ })
       await expect(toggle).toHaveAttribute("aria-expanded", "false")
       await expect(toggle.getByTestId("edit-counts")).toContainText("+2")
@@ -113,6 +114,7 @@ for (const action of ["add", "remove"] as const) {
       success: true, changed: true, before: action === "remove" ? entry : "", after: action === "add" ? entry : "",
     })
     const transcript = page.getByTestId("transcript")
+    await expandTurnProcess(transcript.getByTestId("turn-process"))
     const toggle = transcript.getByRole("button", { name: new RegExp(`^memory.*${action}`) })
     await expect(toggle).toHaveAttribute("aria-expanded", "false")
     await expect(toggle.getByTestId("edit-counts")).toHaveText(action === "add" ? "+2" : "−2")
@@ -132,6 +134,7 @@ test("a legacy memory replacement labels its matching-text preview", async ({ pa
     action: "replace", old_text: "old matching text", content: "replacement preference",
   }, { success: true, changed: true })
   const transcript = page.getByTestId("transcript")
+  await expandTurnProcess(transcript.getByTestId("turn-process"))
   await transcript.getByRole("button", { name: /^memory.*replace/ }).click()
   await expect(transcript.getByText("Request preview; the complete previous entry was not recorded.", { exact: true })).toBeVisible()
   const diff = transcript.getByTestId("file-diff")
@@ -147,6 +150,7 @@ test("a refused memory replacement retains its error above the requested change"
     action: "replace", old_text: "missing preference", content: "replacement preference",
   }, { success: false, error, current_entries: [unrelated] })
   const transcript = page.getByTestId("transcript")
+  await expandTurnProcess(transcript.getByTestId("turn-process"))
   const toggle = transcript.getByRole("button", { name: /^memory.*replace/ })
   await expect(toggle).toHaveAttribute("aria-invalid", "true")
   await expect(toggle).toContainText(error)
@@ -165,6 +169,7 @@ test("adding a duplicate memory does not invent another addition", async ({ page
     action: "add", content: "existing preference",
   }, { success: true, changed: false })
   const transcript = page.getByTestId("transcript")
+  await expandTurnProcess(transcript.getByTestId("turn-process"))
   const toggle = transcript.getByRole("button", { name: /^memory.*add/ })
   await expect(toggle).toHaveAttribute("aria-expanded", "false")
   await expect(toggle.getByTestId("edit-counts")).toHaveCount(0)

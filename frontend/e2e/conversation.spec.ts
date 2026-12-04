@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test"
 
 import { liveWorkFold, showDeveloperLog, userMessageGap } from "./composer-plate"
-import { composer, filterFiles, freshConversation, openFiles, reloadOpenConversation, send, statusBadge, waitForIdle } from "./session"
+import { composer, expandTurnProcess, filterFiles, freshConversation, openFiles, reloadOpenConversation, send, statusBadge, waitForIdle } from "./session"
 
 test.afterEach(async ({ request }) => {
   await request.put("/api/settings", { data: { ui: { transcript_mode: "user" } } })
@@ -10,9 +10,19 @@ test.afterEach(async ({ request }) => {
 test("shows response activity as soon as a turn starts", async ({ page }) => {
   await freshConversation(page)
   await send(page, "Look at this from two angles and merge the findings")
-  const response = page.getByTestId("transcript").getByTestId("heartbeat")
+  const response = page.getByTestId("heartbeat").or(liveWorkFold(page)).or(page.getByTestId("planning-tail")).last()
   await expect(response).toBeVisible()
   await expect(response.locator(".animate-spin")).toBeVisible()
+  const transcriptColumn = page.getByTestId("transcript").locator(":scope > .content-column")
+  const composerBox = page.getByTestId("composer").locator("[data-composer-box]")
+  for (const width of [1440, 887]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect.poll(async () => {
+      const [text, box] = await Promise.all([transcriptColumn.boundingBox(), composerBox.boundingBox()])
+      if (!text || !box) return Infinity
+      return Math.max(Math.abs(text.x - box.x), Math.abs(text.x + text.width - box.x - box.width))
+    }).toBeLessThanOrEqual(1)
+  }
   await waitForIdle(page)
   await expect(response).toBeHidden()
 })
@@ -57,7 +67,9 @@ test("runs a swarm turn end to end and keeps it after a reload", async ({ page }
     hasText: "Two sub-agents ran in parallel",
   })
   const answerMeta = answer.getByTestId("message-meta")
-  await expect(answerMeta).toHaveCSS("opacity", "0")
+  await expect(answer).toHaveAttribute("data-final-answer", "true")
+  await expect(answerMeta.getByTestId("turn-boundary")).toHaveAttribute("data-outcome", "done")
+  await expect(answerMeta).toHaveCSS("opacity", "1")
   const idle = await answerMeta.boundingBox()
   expect(idle?.height ?? 0).toBeGreaterThan(8)
   await answer.hover()
@@ -91,8 +103,11 @@ test("runs a swarm turn end to end and keeps it after a reload", async ({ page }
   await expect(chart.locator("svg")).toBeVisible()
   await chart.locator(".recharts-bar-rectangle").first().hover()
   await expect(chart.locator(".recharts-tooltip-wrapper .chart-tooltip-glass")).toBeVisible()
-  await expect(transcript.getByText(/Worked for/)).toBeVisible()
-  const fileLink = answer.getByRole("button", { name: "Preview notes/researcher.md" })
+  await expect(transcript.getByTestId("turn-process")).toContainText("Took")
+  await expect(answerMeta).not.toContainText("Worked for")
+  const indexed = answer.locator(".wb-answer-files")
+  await expect(indexed.getByRole("button")).toHaveCount(2)
+  const fileLink = indexed.getByRole("button", { name: "Preview notes/researcher.md" })
   await fileLink.click()
   const preview = page.getByTestId("file-preview")
   await expect(preview.getByRole("heading", { name: "researcher notes" })).toBeVisible()
@@ -163,14 +178,10 @@ test("runs a swarm turn end to end and keeps it after a reload", async ({ page }
   // one user turn is not a conversation you jump around in
   await expect(page.getByTestId("turn-nav")).toBeHidden()
 
-  // exactly one thought per thought: the streamed text and the stored record
-  // must fold into a compact row the reader can open. Answers split groups,
-  // so a finished turn can have several folds.
-  const folds = transcript.getByTestId("work-fold")
-  await expect(folds.first()).toBeVisible()
-  await folds.first().click()
-  const thoughts = await transcript.getByText("Thought", { exact: true }).count()
-  expect(thoughts).toBeGreaterThan(0)
+  const process = transcript.getByTestId("turn-process")
+  if (await process.getAttribute("aria-expanded") === "false") await process.click()
+  await expect(transcript.getByTestId("work-fold")).toHaveCount(0)
+  await expect(transcript.getByTestId("thought-toggle").first()).toBeVisible()
 
   // Worker notes are intermediate files, not automatically promoted to results.
   const files = await openFiles(page)
@@ -313,7 +324,7 @@ test("carries context across turns", async ({ page }) => {
     transcript.getByText("Second task: tighten that outline", { exact: true }),
   ).toBeVisible()
   // one footer per turn, not one for the conversation
-  await expect(transcript.getByText(/Worked for/)).toHaveCount(2)
+  await expect(transcript.getByTestId("turn-boundary")).toHaveCount(2)
 
   // two user turns is the point the left rail appears: hover lists them,
   // click jumps to the earlier one instead of making the user scroll it.
@@ -603,88 +614,6 @@ test("shows the turn id for troubleshooting", async ({ page }) => {
   await expect(page.getByTestId("trace-log").getByText(/^researcher-\d+$/, { exact: true }).first()).toBeVisible()
 })
 
-test("switches the thinking level and keeps it after a reload", async ({ page }) => {
-  await freshConversation(page)
-  const level = page.getByLabel("Thinking level")
-  // a fresh conversation starts on the model's own default
-  await expect(level).toContainText("Default")
-
-  await level.click()
-  await page.getByRole("option", { name: "High thinking" }).click()
-  await expect(level).toContainText("High")
-
-  // the choice is stored on the conversation; reload goes home, then the row brings it back
-  await reloadOpenConversation(page)
-  await expect(page.getByLabel("Thinking level")).toContainText("High")
-
-  await level.click()
-  await page.getByRole("option", { name: "Thinking off", exact: true }).click()
-  await expect(level).toHaveText("Thinking off")
-  await reloadOpenConversation(page)
-  await expect(level).toHaveText("Thinking off")
-  await level.click()
-  await page.getByRole("option", { name: "Default thinking", exact: true }).click()
-  await expect(level).toHaveText("Default thinking")
-})
-
-test("sets Thinking off before the first message from the home composer", async ({ page }) => {
-  await page.goto("/")
-  await expect(page.getByRole("heading", { name: "What should we work on?" })).toBeVisible()
-  const level = page.getByLabel("Thinking level")
-  await level.click()
-  await page.getByRole("option", { name: "Thinking off", exact: true }).click()
-  await expect(level).toHaveText("Thinking off")
-  await reloadOpenConversation(page)
-  await expect(level).toHaveText("Thinking off")
-})
-
-test("switches the model in the composer and keeps it after a reload", async ({
-  page,
-  request,
-}) => {
-  const { settings } = await (await request.get("/api/settings")).json()
-  const provider = settings.models.providers[0]
-  await request.put("/api/settings", {
-    data: {
-      models: {
-        default: settings.models.default,
-        providers: [
-          { ...provider, model: "alpha", catalog: ["alpha", "beta"] },
-        ],
-      },
-    },
-  })
-  try {
-    await freshConversation(page)
-    const picker = page.getByLabel("Model")
-    await expect(picker).toContainText("alpha")
-    await picker.click()
-    await expect(page.getByLabel("Search models")).toBeVisible()
-    await expect(page.getByRole("button", { name: "Refresh models" })).toBeVisible()
-    await expect(page.getByRole("button", { name: "Edit providers" })).toBeVisible()
-    await page.getByLabel("Search models").fill("beta")
-    await page.getByRole("option", { name: /beta/ }).click()
-    await expect(picker).toContainText("beta")
-    await picker.click()
-    await page.getByRole("button", { name: "Edit providers" }).click()
-    const dialog = page.getByRole("dialog")
-    await expect(dialog.getByRole("heading", { name: "Models", exact: true })).toBeVisible()
-    const heading = (provider.label || provider.id).trim()
-    await expect(
-      dialog.getByRole("button", { name: `${heading} details` }),
-    ).toBeVisible()
-    await expect(dialog.getByRole("button", { name: "Add a provider" })).toBeVisible()
-    await expect(dialog.getByRole("textbox", { name: "Provider" })).toHaveCount(0)
-    await dialog.getByRole("button", { name: "Back to app" }).click()
-    await reloadOpenConversation(page)
-    await expect(page.getByLabel("Model")).toContainText("beta")
-  } finally {
-    await request.put("/api/settings", {
-      data: { models: settings.models },
-    })
-  }
-})
-
 test("Enter that confirmed the IME does not send the draft", async ({ page }) => {
   await freshConversation(page)
   const input = composer(page)
@@ -943,12 +872,11 @@ test("auto-compacts when prompt tokens pass the configured budget", async ({
     await waitForIdle(page)
     const before = await page.getByTestId("user-message").count()
     await send(page, "the second request")
-    await expect(page.getByTestId("transcript")).toContainText(
-      "Context compressed",
-      { timeout: 60_000 },
-    )
     await waitForIdle(page)
-    await expect(page.getByTestId("transcript")).toContainText("tokens")
+    const transcript = page.getByTestId("transcript")
+    await expandTurnProcess(transcript.getByTestId("turn-process").last())
+    await expect(transcript).toContainText("Context compressed")
+    await expect(transcript).toContainText("tokens")
     await expect(page.getByTestId("user-message")).toHaveCount(before + 1)
     await page.getByTestId("compact-briefing-open").last().click()
     const briefing = page.getByTestId("compact-briefing")

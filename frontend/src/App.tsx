@@ -54,6 +54,9 @@ import { askingThreadIds } from "@/lib/thread-title"
 import { useSideChatScope } from "@/lib/use-side-chat"
 import { toggleLocalePref, useT } from "@/lib/use-t"
 import { isMac, readSidebarOpen, writeSidebarOpen } from "@/lib/utils"
+import { WIDE_WORKSPACE_MIN, WIDE_WORKSPACE_QUERY } from "@/lib/breakpoints"
+import { useMediaQuery } from "@/lib/use-media-query"
+import { choosePanel, panelOpenFor, settlePanel, type PanelChoice } from "@/lib/panel-choice"
 import { desktopShell, openLinksNatively } from "@/lib/shell"
 import { applyTheme, useApp } from "@/store/app"
 import { waitingThreadIds } from "@/store/app-schedule"
@@ -114,7 +117,7 @@ function ShellColumns({ children }: { children: ReactNode }) {
   const scheduled = useApp((s) => s.scheduleInboxOpen)
   return (
     <div
-      className="flex min-h-0 min-w-0 flex-1 overflow-hidden"
+      className="wb-columns relative flex min-h-0 min-w-0 flex-1 overflow-hidden"
       data-testid={scheduled ? "schedule-page" : undefined}
       aria-labelledby={scheduled ? "schedule-page-title" : undefined}
     >
@@ -136,7 +139,7 @@ function TaskBody({ chat }: { chat: ReactNode }) {
 function AppShell() {
   const t = useT()
   const loginWall = useApp((s) => showLoginGate(s.meta))
-  const [panelOpen, setPanelOpen] = useState(true)
+  const [panelChoice, setPanelChoice] = useState<PanelChoice>(null)
   const [sidebarOpen, setSidebarOpen] = useState(readSidebarOpen)
   const [panelTab, setPanelTab] = useState<PanelTab>("agents")
   const [paletteOpen, setPaletteOpen] = useState(false)
@@ -203,9 +206,23 @@ function AppShell() {
       useGraphCorrections.getState().open(activeId, meta?.data_generation ?? 0, { action: "add", source })
     }
   }, [activeId])
+  const scheduledPane = useApp((s) => s.scheduleInboxOpen)
+  const wideWorkspace = useMediaQuery(WIDE_WORKSPACE_QUERY, () => window.innerWidth >= WIDE_WORKSPACE_MIN)
+  const showThreadInspector = useApp((s) => Boolean(s.activeId && (
+    s.activeId !== s.freshThreadId || s.status.running || s.transcript.running ||
+    visibleManagerBlockCount(s.transcript) > 0 || s.historyHasMore || liveWorkers(s.transcript) > 0
+  )))
+  const panelOpen = panelOpenFor(panelChoice, activeId, wideWorkspace && (showThreadInspector || scheduledPane))
+  // ⌘\ right after ⌘N lands before the new thread has an id; hold the pick
+  // until creation has opened that thread.
+  const creatingThread = useApp((s) => s.creatingThread)
+  useEffect(() => {
+    if (!creatingThread) setPanelChoice((choice) => settlePanel(choice, useApp.getState().activeId))
+  }, [creatingThread])
   const showInspector = useCallback((tab: PanelTab) => {
     useSideChat.getState().close()
-    setPanelOpen(true)
+    const app = useApp.getState()
+    setPanelChoice(choosePanel(app.activeId, true, app.creatingThread))
     setPanelTab(tab)
   }, [])
   useRegisteredInspectorAutoOpen(activeId, showInspector)
@@ -220,8 +237,9 @@ function AppShell() {
   const togglePanel = useCallback(() => {
     const chat = useSideChat.getState()
     if (chat.session) chat.close()
-    setPanelOpen((open) => Boolean(chat.session) || !open)
-  }, [])
+    const app = useApp.getState()
+    setPanelChoice(choosePanel(app.activeId, Boolean(chat.session) || !panelOpen, app.creatingThread))
+  }, [panelOpen])
 
   const toggleSidebar = useCallback(() => {
     setSidebarOpen((open) => {
@@ -418,13 +436,12 @@ function AppShell() {
         onTogglePanel={togglePanel}
         onToggleSidebar={toggleSidebar}
         onOpenTerminal={spawnTerminal}
-        onNew={() => void startThread()}
-        onSearch={() => setPaletteOpen(true)}
         sideChat={side.toggle}
       />
       <ShellColumns>
         <AppSidebar
             listOpen={sidebarOpen}
+            onSearch={() => setPaletteOpen(true)}
             onNew={() => void startThread()}
             onSettings={openSettings}
             onToggleTheme={toggleTheme}
@@ -457,7 +474,7 @@ function AppShell() {
           />
 
         <div className="flex min-w-0 flex-1">
-        <main className="relative flex min-w-0 flex-1 flex-col">
+        <main className="wb-conversation-surface relative flex min-w-0 flex-1 flex-col">
           <EngineStartupBanner />
           <DesktopUpdateBanner />
           <ConfiguredBanner onConfigure={() => openSettings("models")} />
@@ -629,6 +646,7 @@ function AppProjectDialog({
 function AppSidebar({
   listOpen,
   onNew,
+  onSearch,
   onSettings,
   onToggleTheme,
   onToggleLocale,
@@ -642,6 +660,7 @@ function AppSidebar({
 }: {
   listOpen: boolean
   onNew: () => void
+  onSearch: () => void
   onSettings: () => void
   onToggleTheme: () => void
   onToggleLocale: () => void
@@ -685,6 +704,7 @@ function AppSidebar({
       waitingIds={waitingIds}
       askingIds={askingIds}
       onNew={onNew}
+      onSearch={onSearch}
       onOpen={(id) => {
         void openThread(id)
       }}
@@ -727,6 +747,7 @@ function TranscriptPane({
 }) {
   const activeId = useApp((s) => s.activeId)
   const loaded = useApp((s) => s.loaded)
+  const fresh = useApp((s) => Boolean(s.activeId && s.activeId === s.freshThreadId))
   const transcript = useCoveredTranscript()
   const running = useApp((s) => s.status.running || s.transcript.running)
   const historyHasMore = useApp((s) => s.historyHasMore)
@@ -740,7 +761,7 @@ function TranscriptPane({
   )
   const showEmptyState = isWelcomePane({
     activeId,
-    loaded,
+    loaded: loaded || fresh,
     visibleManagerBlocks: visibleManagerBlockCount(transcript),
     running,
     workerCount: liveWorkers(transcript),
@@ -868,7 +889,7 @@ function AppComposer({
       onOpenSideChat={onOpenSideChat}
       restoring={meta?.startup === "restoring"}
       canStopWhileRestoring={Boolean(activeId)}
-      disabled={creatingThread}
+      creatingThread={creatingThread}
       prefill={prefill}
       prefillToken={prefillToken}
       focusSignal={focusSignal}

@@ -8,6 +8,25 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Voice settings drawers keep their width limit in the redesigned Settings.
+- Scheduled findings keep their source notice visible when the execution
+  process is folded.
+- Desktop and Web find question titles and text in pending forms and find
+  submitted answers in the conversation.
+- Desktop and Web keep an accepted question closed while unrelated worker
+  events arrive, and show a new question or a restored unanswered wait.
+- Desktop and Web find matches in loaded conversation details while keeping
+  deferred history on demand. Completed turns show elapsed time in their
+  completion row when there is no elapsed-time disclosure.
+- Find reveals matching tool names and loaded historical thoughts. Final
+  answers retain their file list and start control across interleaved reviews,
+  and the file list includes Markdown reference links.
+- Work-record corrections retain exact selections from final answers that
+  display a referenced-files list.
+- Desktop and Web collapse the process when a continued turn finishes, even
+  if its earlier failure details were opened. The final answer stays visible.
+- The cloud tool notice keeps its icon vertically centred when the detail
+  wraps to a second line.
 - Editing and resending commits the history cut and the replacement input
   together. A refused write keeps the previous conversation, and desktop and
   Web reopen the editor with the unsent text.
@@ -341,6 +360,16 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Opening or closing the side panel by hand applies to that conversation only; switching conversations returns to the automatic open/close instead of keeping the panel pinned everywhere.
+
+- Settings no longer restyles every menu and dialog in the app while it is open; only the menus and dialogs Settings itself opens take its style.
+
+- The composer tools menu is only as tall as its content, up to 320px, instead of always filling that height.
+
+- Switching between the composer's model, tools and thinking menus keeps the focused frame instead of flashing back to its resting border.
+
+- The Chinese sub-agent wait count now says it counts successful finishes, matching the English.
+
 - External scheduling observations can be published despite an incorrect scope
   quote. Application schedule claims still require exact quotations and
   current persisted evidence. Desktop/Web and phone now distinguish invalid
@@ -442,6 +471,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - The EASM hosting provider table defaults to showing up to five services per provider.
   New collections query services for at most five providers.
 
+- Moved New conversation to the top of the sidebar and unified composer menu switching, placement and focus.
+
+- Refreshed the PC/Web conversation workspace with an inline home composer, a compact default conversation list, a live activity indicator and a finished-turn marker. Under the FOFA palette the home composer also takes FOFA's gradient search rim and magnifier send button; other palettes keep their own composer and arrow send button. The sidebar shows no shortcut hints.
+
 - The engine compresses Responses request bodies of at least 1 KiB when the
   selected Gateway advertises gzip support and compression saves bytes. Older
   gateways and personal providers receive plain JSON. (`F-171`, `C-040`)
@@ -458,7 +491,7 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 - Desktop, Web and phone share one set of motion tokens (90 ms press, 140 ms fast, 200 ms base, 280 ms slow; one set of easing curves). Popovers, banners, docked notices, progress bars, copy feedback and chart hovers animate only `transform` and `opacity` at that shared pace, and switching theme or color scheme no longer fades half the screen. With "reduce motion" on, those animations and smooth scrolling stop, and the final state stays fully visible.
 
-- Desktop and Web use a full-width title bar. New conversation and search collapse to icons, the conversation title starts after the sidebar divider, window controls sit at the far right, and tabs such as Agents and Files move into the right-hand panel. The macOS title bar matches the native drag region at 46px, with the traffic lights centered on the webview title bar. The Web and Windows title bar height follows the interface font size.
+- Desktop and Web use a full-width title bar. New conversation and search sit beneath the sidebar brand, the conversation title starts after the sidebar divider, window controls sit at the far right, and tabs such as Agents and Files move into the right-hand panel. The macOS title bar matches the native drag region at 46px, with the traffic lights centered on the webview title bar. The Web and Windows title bar height follows the interface font size.
 
 - Chart and control tooltips use FOFA's translucent glass: the `--popover` tint at reduced opacity over a blurred backdrop with a hairline border, instead of a solid chip. Chart tooltips also get more padding and a larger radius.
 

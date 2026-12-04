@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react"
+import { fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import { emptyTranscript, reduceEvents } from "@/lib/transcript"
 import { collectionEvent, stoppedCollectionEvents } from "@/test/worker-collection-events"
@@ -12,6 +12,7 @@ describe("stopped worker collection transcript", () => {
     const before = view.container.textContent
     view.rerender(<Transcript state={reduceEvents(emptyTranscript(), events)} loaded onSelectAgent={() => {}} />)
     expect(view.container.textContent).toBe(before)
+    fireEvent.click(screen.getByTestId("turn-process"))
     expect(view.container.textContent).not.toContain('"wait_id"')
     expect(view.container.textContent).not.toContain('"worker_ids"')
     expect(view.container.textContent).not.toContain('"running":true')

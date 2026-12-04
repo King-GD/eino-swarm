@@ -212,7 +212,7 @@ function ClientLine({ entry }: { entry: ClientEntry }) {
     )
   }
   return (
-    <div data-testid="assistant-message" className={contentTypeClass}>
+    <div data-testid="assistant-message" data-slot="assistant-message" className={contentTypeClass}>
       <MemoMarkdown text={entry.text} />
     </div>
   )

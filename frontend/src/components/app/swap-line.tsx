@@ -66,7 +66,7 @@ export function SwapLine({
       ) : null}
       <span
         className={cn(
-          "absolute inset-0 flex min-w-0 items-center overflow-hidden",
+          "relative flex h-full min-w-0 items-center overflow-hidden",
           outgoing && !reduce && "animate-swap-in",
         )}
       >

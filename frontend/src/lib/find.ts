@@ -1,3 +1,4 @@
+import { speechText } from "./speech-text"
 import type { Block } from "./transcript"
 
 /** CSS Custom Highlight names. The stylesheet keys off these; renaming one
@@ -18,8 +19,7 @@ export const FIND_REVEAL_MIN = 2
  *  one. */
 export const FIND_PAINT_CAP = 96
 
-/** Streamed tokens replace text nodes. Re-painting find on every delta is a
- *  layout storm; wait until the stream pauses. */
+/** Coalesce visible content changes so streaming does not repaint per token. */
 export const FIND_REPAINT_MS = 120
 
 export interface FindMatch {
@@ -70,17 +70,25 @@ export function paintWindow(
   return { start, end: start + width }
 }
 
+/** Scope boundaries never supply text to a neighbouring scope's matches. */
 export function findMatchWindow(
-  haystack: string,
+  haystacks: readonly string[],
   query: string,
   index: number,
   cap = FIND_PAINT_CAP,
-): { total: number; matches: FindMatch[]; current: number } {
-  const total = countMatches(haystack, query)
+): { total: number; matches: FindMatch[][]; current: number } {
+  const counts = haystacks.map(text => countMatches(text, query))
+  const total = counts.reduce((sum, count) => sum + count, 0)
   if (total === 0) return { total: 0, matches: [], current: -1 }
   const at = clampMatch(index, total)
   const { start, end } = paintWindow(at, total, cap)
-  return { total, matches: collectWindow(haystack, query, start, end), current: at - start }
+  let offset = 0
+  const matches = haystacks.map((text, i) => {
+    const found = collectWindow(text, query, Math.max(0, start - offset), Math.min(counts[i], end - offset))
+    offset += counts[i]
+    return found
+  })
+  return { total, matches, current: at - start }
 }
 
 function collectWindow(
@@ -176,4 +184,36 @@ export function revealBlockIds(blocks: Block[], query: string): string[] {
     }
   }
   return []
+}
+
+const answerFindText = new WeakMap<Block, string>()
+
+/** Find can reveal loaded process text. Deferred detail has no searchable body. */
+export function matchesProcessFind(block: Block, needle: string, revealIds: Set<string>): boolean {
+  if (block.historyWork) return false
+  if (block.kind === "reasoning") return revealIds.has(block.id)
+  if (block.kind === "tool") {
+    return revealIds.has(block.id) || (
+      needle.length >= FIND_REVEAL_MIN && Boolean(block.tool?.name.toLowerCase().includes(needle))
+    )
+  }
+  if (block.kind === "question" && block.question) {
+    const { questions, answers } = block.question
+    return questions.some(({ id, header, prompt }) =>
+      header?.toLowerCase().includes(needle) ||
+      prompt.toLowerCase().includes(needle) ||
+      answers?.[id]?.toLowerCase().includes(needle),
+    )
+  }
+  if (block.text.toLowerCase().includes(needle)) return true
+  if (block.kind === "answer") {
+    // The DOM can match through inline Markdown, such as "Progress **report**".
+    let plain = answerFindText.get(block)
+    if (plain === undefined) {
+      plain = speechText(block.text).toLowerCase()
+      answerFindText.set(block, plain)
+    }
+    return plain.includes(needle)
+  }
+  return block.gatewayChildren?.some((child) => matchesProcessFind(child, needle, revealIds)) ?? false
 }

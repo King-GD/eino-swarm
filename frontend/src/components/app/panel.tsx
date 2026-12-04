@@ -1,5 +1,5 @@
 import { useTaskPanels } from "@/store/task-panels"
-import { ArrowDownNarrowWide, ArrowLeft, ArrowUpNarrowWide, ChevronDown } from "lucide-react"
+import { Bot, ArrowDownNarrowWide, ArrowLeft, ArrowUpNarrowWide, ChevronDown } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 
 import { AgentPromptButton } from "@/components/app/agent-prompt"
@@ -131,9 +131,11 @@ export function RightPanel({
   const running = countRunning(transcript)
   const [rosterSort, setRosterSort] = useState<AgentRosterSort>(defaultAgentRosterSort)
   return (
+    // No overflow clip here: the resize strip hangs 4px over the transcript,
+    // and clipping it left a drag there selecting transcript text instead.
     <aside
-      data-testid="side-panel"
-      className="relative flex h-full min-w-0 shrink-0 flex-col overflow-hidden border-l border-border bg-card"
+      data-testid="side-panel" data-slot="side-panel"
+      className="relative flex h-full min-w-0 shrink-0 flex-col border-l border-border bg-card"
       style={{ width }}
     >
       <ResizeHandle
@@ -151,7 +153,7 @@ export function RightPanel({
           if (v === "trace") useTraceFocus.getState().clear()
           onTabChange(v as PanelTab)
         }}
-        className="flex min-h-0 flex-1 flex-col"
+        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
       >
         <div className="thin-scrollbar overflow-x-auto border-b border-border px-2 py-1.5">
           <TabsList className="h-auto min-w-full justify-start gap-1 bg-transparent p-0">
@@ -337,7 +339,7 @@ function AgentsTab({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <RosterSort sort={sort} onChange={onSortChange} />
-      <div data-testid="agent-roster" className="thin-scrollbar min-h-0 flex-1 overflow-y-auto p-2">
+      <div data-testid="agent-roster" data-slot="agent-roster" className="thin-scrollbar min-h-0 flex-1 overflow-y-auto p-2">
         {active.length > 0 ? (
           <Section title={t("panel.active", { n: active.length })}>
             {active.map((id) => (
@@ -485,13 +487,13 @@ function AgentRow({
       onClick={() => onSelect(agent.id)}
       className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent/60"
     >
-      <StatusDot status={agent.status} />
-      <AgentName agent={agent} />
+      <span className="wb-agent-icon"><Bot size={17} aria-hidden="true" /><StatusDot status={agent.status} /></span>
+      <span className="wb-agent-copy"><span className="wb-agent-name"><AgentName agent={agent} /></span>
       <MarqueeText
         text={agent.status === "cancelled" ? t("status.cancelled") : agent.status === "failed" ? t("agentFailure.viewReason") : agent.activity}
         active={agent.status === "running"}
         className="text-xs text-muted-foreground"
-      />
+      /></span>
     </button>
   )
 }

@@ -87,6 +87,7 @@ import {
 import { explicitComposerRecovery } from "@/lib/composer-recovery"
 import { composerDraftSession } from "@/lib/composer-draft"
 import {
+  clearAskSubmissions,
   loadAgentHistory,
   loadOlderHistory,
   loadUntilTurnHistory,
@@ -102,6 +103,7 @@ export interface AppState extends ScheduleSlice {
   models: ModelInfo[]
   threads: Thread[]
   activeId?: string
+  freshThreadId?: string
   rejectedEdit?: { threadId: string; seq: number; text: string }
   creatingThread: boolean
   transcript: TranscriptState
@@ -150,7 +152,7 @@ export interface AppState extends ScheduleSlice {
   /** Re-lists every endpoint and writes the catalogs. Does not reboot the
    *  conversation — boot() would yank the open thread. */
   refreshCatalogs: () => Promise<void>
-  openThread: (id: string, opts?: { keepList?: boolean }) => Promise<void>
+  openThread: (id: string, opts?: { keepList?: boolean; freshlyCreated?: boolean }) => Promise<void>
   /** Fetch an older page of the event log. Sized from the scroller height. */
   loadOlder: (clientHeight?: number) => Promise<void>
   /** Keep paging until this turn's user row is in the transcript. */
@@ -309,6 +311,7 @@ export const useApp = create<AppState>((set, get, store) => ({
       ])
       if (meta && dataGenerationChanged(previousGeneration, meta.data_generation)) {
         await useProjects.getState().refresh({ revision: meta.projects_revision })
+        clearAskSubmissions()
         set((s) => {
           const still = s.activeId != null && incoming.some((row) => row.id === s.activeId)
           return {
@@ -400,6 +403,7 @@ export const useApp = create<AppState>((set, get, store) => ({
     resetWorkspaceFileLoads()
     set((s) => ({
       activeId: id,
+      freshThreadId: opts?.freshlyCreated ? id : undefined,
       error: undefined,
       transcript: emptyTranscript(),
       turns: [],
@@ -469,7 +473,7 @@ export const useApp = create<AppState>((set, get, store) => ({
             ],
           }
         })
-        await get().openThread(thread.id)
+        await get().openThread(thread.id, { freshlyCreated: true })
         return thread.id
       } catch (e) {
         set({ error: message(e) })
@@ -509,6 +513,7 @@ export const useApp = create<AppState>((set, get, store) => ({
   deleteThread: async (id) => {
     try {
       await api.deleteThread(id)
+      clearAskSubmissions(id)
       const remaining = get().threads.filter((t) => t.id !== id)
       set({ threads: remaining })
       if (get().activeId === id) {

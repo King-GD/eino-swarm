@@ -183,6 +183,7 @@ Run it on tasks and machines where that is acceptable. There is no approval flow
 | document | for |
 |---|---|
 | [docs/USAGE.md](docs/USAGE.md) | using the app: composer, turns, goals, projects, memory |
+| [docs/WORKBENCH_UI.md](docs/WORKBENCH_UI.md) | PC/Web workbench component spec: sizes, states, palette scope and style hooks |
 | [mobile/README.md](mobile/README.md) | the iOS and Android apps |
 | [docs/CLI.md](docs/CLI.md) | every subcommand and flag |
 | [docs/CONFIG.md](docs/CONFIG.md) | every configuration key |
