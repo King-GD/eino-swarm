@@ -1,3 +1,4 @@
+import { Search } from "lucide-react"
 import { policyAllows, policyConfigurable } from "@/lib/model-policy"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -64,7 +65,7 @@ export function SearchSettingsPanel({
   )
 
   return (
-    <SettingsSection
+    <SettingsSection icon={<Search aria-hidden="true" />}
       title={t("settings.searchEmbed.title")}
       description={t("settings.searchEmbed.desc")}
     >

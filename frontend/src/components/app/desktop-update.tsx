@@ -70,11 +70,11 @@ export function DesktopUpdateBanner() {
       </div>
       {phase.kind === "available" ? (
         <>
-          <Button type="button" variant="ghost" className="h-8 shrink-0 px-3"
+          <Button type="button" className="h-8 shrink-0 px-3"
             aria-label={t("update.later")} onClick={() => controller.current?.dismiss()}>
             {t("update.later")}
           </Button>
-          <Button type="button" className="h-8 shrink-0 px-3"
+          <Button type="button" variant="outline" className="h-8 shrink-0 px-3"
             aria-label={t("update.upgrade")} onClick={() => controller.current?.install()}>
             {t("update.upgrade")}
           </Button>

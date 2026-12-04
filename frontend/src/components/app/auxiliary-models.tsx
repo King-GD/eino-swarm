@@ -1,3 +1,4 @@
+import { Workflow } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import {
   Select,
@@ -47,7 +48,7 @@ export function AuxiliaryModels({
   )
 
   return (
-    <SettingsSection
+    <SettingsSection icon={<Workflow aria-hidden="true" />}
       title={t("settings.aux.title")}
       description={t("settings.aux.desc")}
     >

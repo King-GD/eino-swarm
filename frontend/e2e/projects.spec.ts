@@ -123,6 +123,7 @@ test("a project carries what one conversation learned into the next", async ({
   // says so: which directory the tools are pointed at is otherwise invisible.
   await startInProject(page, project)
   await expect(page.getByTestId("thread-project")).toHaveText(project)
+  await expect(page.locator(".wb-welcome")).not.toContainText(project)
   await expect(page.getByTestId("thread-title")).toHaveCount(0)
 
   const first = `Trace the ${Date.now()} material and summarise it`
@@ -131,14 +132,14 @@ test("a project carries what one conversation learned into the next", async ({
   const accepted = page.waitForResponse((response) => response.request().method() === "POST"
     && new URL(response.url()).pathname === `/api/threads/${threadID}/deliver`)
   await send(page, first)
-  // Project name prefixes the title on one line. Stacking them in the 48px
+  // Project name follows the title on one line. Stacking them in the 48px
   // bar made the chrome look cramped; a second copy of the model name used to
   // sit on the right of the same row.
   const projectBox = await page.getByTestId("thread-project").boundingBox()
   const titleBox = await page.getByTestId("thread-title").boundingBox()
   expect(projectBox).not.toBeNull()
   expect(titleBox).not.toBeNull()
-  expect(projectBox!.x).toBeLessThan(titleBox!.x)
+  expect(titleBox!.x).toBeLessThan(projectBox!.x)
   expect(Math.abs(projectBox!.y - titleBox!.y)).toBeLessThan(4)
 
   const started = await accepted

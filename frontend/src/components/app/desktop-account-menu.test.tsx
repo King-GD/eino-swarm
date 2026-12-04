@@ -377,6 +377,8 @@ describe("desktop account entry", () => {
     fireEvent.click(portrait)
     expect(fake.saveSettings).not.toHaveBeenCalled()
     fireEvent.click(portrait)
+    expect(fake.saveSettings).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Switch mode" }))
     await waitFor(() => expect(fake.saveSettings).toHaveBeenCalledWith({ product: { mode: "local" } }))
     expect(fake.saveSettings).toHaveBeenCalledTimes(1)
   })
@@ -392,6 +394,8 @@ describe("desktop account entry", () => {
     fireEvent.click(portrait)
     fireEvent.click(portrait)
     fireEvent.click(portrait)
+    expect(fake.saveSettings).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Switch mode" }))
     await waitFor(() => expect(useToasts.getState().toasts.map((toast) => toast.message)).toEqual([
       "Open work is still running. Switching mode waits until it finishes.",
     ]))
@@ -413,6 +417,8 @@ describe("desktop account entry", () => {
     fireEvent.click(portrait)
     fireEvent.click(portrait)
     fireEvent.click(portrait)
+    expect(fake.saveSettings).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Switch mode" }))
     await waitFor(() => expect(useToasts.getState().toasts.map((toast) => toast.message)).toEqual([
       "2 conversations are still running. Switching mode waits until they finish.",
     ]))
@@ -427,6 +433,8 @@ describe("desktop account entry", () => {
     fireEvent.click(portrait)
     fireEvent.click(portrait)
     fireEvent.click(portrait)
+    expect(fake.saveSettings).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Switch mode" }))
     await waitFor(() => expect(useToasts.getState().toasts.map((toast) => toast.message)).toEqual([
       "A backup, recovery, or model request is still active. Switching mode waits until it finishes.",
     ]))
@@ -439,6 +447,8 @@ describe("desktop account entry", () => {
     fireEvent.click(portrait)
     fireEvent.click(portrait)
     fireEvent.click(portrait)
+    expect(fake.saveSettings).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Switch mode" }))
     await waitFor(() => expect(useToasts.getState().toasts.map((toast) => toast.message)).toEqual([
       "settings file could not be written",
     ]))
@@ -452,6 +462,8 @@ describe("desktop account entry", () => {
     fireEvent.click(portrait)
     expect(fake.saveSettings).not.toHaveBeenCalled()
     fireEvent.click(portrait)
+    expect(fake.saveSettings).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Switch mode" }))
     await waitFor(() => expect(fake.saveSettings).toHaveBeenCalledWith({ product: { mode: "fofa" } }))
     expect(fake.saveSettings).toHaveBeenCalledTimes(1)
   })

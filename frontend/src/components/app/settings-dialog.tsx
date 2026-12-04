@@ -206,6 +206,12 @@ export function SettingsDialog({
   // this sheet; focusing again would yank the caret back to the deep link.
   const landedFocus = useRef("")
 
+  const [saveState, setSaveState] = useState<"saving" | "saved" | "failed">()
+  useEffect(() => {
+    if (saveState !== "saved") return
+    const timer = window.setTimeout(() => setSaveState(undefined), 2500)
+    return () => window.clearTimeout(timer)
+  }, [saveState])
   const onSavedRef = useRef(onSaved)
   onSavedRef.current = onSaved
   const localeRef = useRef(locale)
@@ -226,12 +232,14 @@ export function SettingsDialog({
         throw e
       }
     })
+    persistRef.current.onStatus = setSaveState
   }
 
   useEffect(() => {
     if (!open) return
     useToasts.getState().dismiss("settings:save")
     useToasts.getState().dismiss("settings:load")
+    setSaveState(undefined)
     setQuery("")
     setSection(initialSection === "speech" ? "models" : initialSection)
     setSettings(undefined)
@@ -285,8 +293,10 @@ export function SettingsDialog({
     setSettings(resolved.settings)
     publishComposerPredictions(resolved.settings)
     useToasts.getState().dismiss("settings:save")
-    if (Object.keys(resolved.errors).length) persistRef.current?.dispose()
-    else persistRef.current?.schedule(resolved.settings, localeRef.current)
+    if (Object.keys(resolved.errors).length) {
+      persistRef.current?.dispose()
+      setSaveState("failed")
+    } else persistRef.current?.schedule(resolved.settings, localeRef.current)
   }
 
   const adoptAccountRemote = (remote: RemoteSettings, epoch: number) => {
@@ -533,6 +543,9 @@ export function SettingsDialog({
                     </button>
                   )
                 })}
+              </div>
+              <div className="settings-save-status" aria-live="polite" data-state={saveState}>
+                {saveState === "saving" ? t("settings.savingNow") : saveState === "saved" ? t("settings.savedNow") : saveState === "failed" ? t("settings.unsavedNow") : null}
               </div>
             </aside>
 

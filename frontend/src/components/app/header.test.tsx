@@ -102,24 +102,36 @@ describe("Header project chip", () => {
     updated_at: "",
   }
 
-  it("prefixes the title with the project name on one line", () => {
+  it("shows the conversation title before its project on one line", () => {
     renderHeader({ project, thread: { id: "th_1", title: "Saved chat", project_id: project.id, provider_id: "", reasoning_effort: "", archived: false, created_at: "", last_active_at: "", running: false } })
     const name = screen.getByTestId("thread-project")
     const title = screen.getByTestId("thread-title")
     expect(name).toHaveTextContent("Anchored")
     expect(title).toHaveTextContent("Saved chat")
-    expect(name.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(title.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(title.parentElement).toContainElement(name)
     expect(title).toHaveClass("truncate")
     expect(title).toHaveClass("text-(length:--chrome-font-size)", "font-medium")
     expect(title.parentElement).toHaveClass("items-center")
   })
 
-  it("shows nothing for a conversation with no project", () => {
+  it("labels a direct chat even before the first message", () => {
     renderHeader()
+    expect(screen.getByText("Direct chat")).toBeVisible()
     expect(screen.queryByTestId("thread-project")).not.toBeInTheDocument()
     expect(screen.queryByTestId("thread-title")).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Toggle side panel" })).toBeInTheDocument()
+  })
+
+  it("keeps a project draft distinct from a direct chat", () => {
+    renderHeader({ project })
+    expect(screen.getByTestId("thread-project")).toHaveTextContent(project.name)
+    expect(screen.queryByText("Direct chat")).not.toBeInTheDocument()
+  })
+
+  it("does not label a loading conversation as direct", () => {
+    renderHeader({ scopePending: true })
+    expect(screen.queryByText("Direct chat")).not.toBeInTheDocument()
   })
 
   it("names the title bar Scheduled while that page is open", () => {

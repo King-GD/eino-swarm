@@ -74,7 +74,7 @@ func startDesktopServer(args []string) (desktop.Options, error) {
 	u.RawQuery = query.Encode()
 	return desktop.Options{
 		URL:            u.String(),
-		Title:          "zwai",
+		Title:          desktop.DisplayName,
 		Version:        version,
 		OnShutdown:     held.release,
 		Fatal:          held.fatal,

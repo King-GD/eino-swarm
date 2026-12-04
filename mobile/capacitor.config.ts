@@ -2,7 +2,7 @@ import type { CapacitorConfig } from "@capacitor/cli"
 
 const config: CapacitorConfig = {
   appId: "com.lubyruffy.zwai",
-  appName: "zwai",
+  appName: "FOFA One",
   webDir: "dist",
   // Account mode uses the configurable default Gateway; anonymous QR offers
   // carry their Hub URL. Cleartext keeps independent LAN hubs usable.

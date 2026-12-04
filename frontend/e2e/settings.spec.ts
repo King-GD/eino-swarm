@@ -360,7 +360,7 @@ test("personality round-trips through settings", async ({ page, request }) => {
   }
 })
 
-test("pins a suggestion model in its drawer when more than one name is listed", async ({
+test("pins a suggestion model inline when more than one name is listed", async ({
   page,
   request,
 }) => {
@@ -386,12 +386,10 @@ test("pins a suggestion model in its drawer when more than one name is listed", 
     await page.getByRole("button", { name: "Settings" }).click()
     const dialog = page.getByRole("dialog", { name: "Settings", exact: true })
     await dialog.getByRole("tab", { name: "Models" }).click()
-    const entry = dialog.getByRole("button", { name: "Configure Suggest a next step", exact: true })
-    await entry.click()
-    const drawer = page.getByRole("dialog", { name: "Suggest a next step", exact: true })
-    const picker = drawer.getByRole("combobox", { name: "Model", exact: true })
+    const feature = dialog.getByRole("group", { name: "Suggest a next step", exact: true })
+    const picker = feature.getByRole("combobox", { name: "Model", exact: true })
     await expect(picker).toHaveCount(0)
-    await drawer.getByRole("switch", { name: "Suggest a next step", exact: true }).setChecked(true)
+    await feature.getByRole("switch", { name: "Suggest a next step", exact: true }).setChecked(true)
     await expect(picker).toContainText("Follow the conversation model")
     await picker.click()
     await page.getByRole("option", { name: "beta", exact: true }).click()
@@ -399,15 +397,13 @@ test("pins a suggestion model in its drawer when more than one name is listed", 
       const saved = await (await request.get("/api/settings")).json()
       return saved.settings.models.bindings?.composer_prediction
     }).toEqual({ provider_id: provider.id, model: "beta" })
-    await drawer.getByRole("button", { name: "Close", exact: true }).click()
     await dialog.getByRole("button", { name: "Back to app" }).click()
     await expect(dialog).toBeHidden()
 
     await page.reload()
     await page.getByRole("button", { name: "Settings" }).click()
     await dialog.getByRole("tab", { name: "Models" }).click()
-    await entry.click()
-    await expect(drawer.getByLabel("Model Model", { exact: true })).toHaveValue("beta")
+    await expect(feature.getByLabel("Model Model", { exact: true })).toHaveValue("beta")
   } finally {
     await request.put("/api/settings", {
       data: { models: settings.models, swarm: settings.swarm },
@@ -567,7 +563,7 @@ test("switches color palette and remembers it", async ({ page, request }, info) 
     await dialog.getByRole("tab", { name: "General" }).click()
     await expect(dialog.getByRole("radio", { name: "Light" })).toBeVisible()
     await dialog.getByRole("combobox", { name: "Color theme" }).click()
-    await page.getByRole("option", { name: "FOFA" }).click()
+    await page.getByRole("option", { name: "FOFA", exact: true }).click()
     await dialog.getByRole("button", { name: "Back to app" }).click()
     await expect(dialog).toBeHidden()
 
@@ -770,6 +766,22 @@ test("directory rows track UI size, not conversation size", async ({
   }
 })
 
+test("every settings category uses the shared layout and fits a narrow window", async ({ page }) => {
+  await page.goto("/")
+  await page.getByRole("button", { name: "Settings", exact: true }).click()
+  const tabs = page.locator("[data-settings-rail]").getByRole("tab")
+  await expect(tabs.first()).toBeVisible()
+  const desktop = page.viewportSize()!
+  for (const tab of await tabs.all()) {
+    await tab.click()
+    const content = page.locator("[data-settings-page]").first()
+    await expect(content).toBeVisible()
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect.poll(() => content.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+    await page.setViewportSize(desktop)
+  }
+})
+
 test("settings categories stay accessible when the window narrows", async ({ page }) => {
   await page.goto("/")
   await page.getByRole("button", { name: "Settings", exact: true }).click()
@@ -791,7 +803,7 @@ test("settings categories stay accessible when the window narrows", async ({ pag
   expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
 })
 
-test("each optional AI feature owns a right-side drawer and its saved setting", async ({ page, request }) => {
+test("simple AI features save inline and speech keeps its detailed controls", async ({ page, request }) => {
   const { settings: original } = await (await request.get("/api/settings")).json()
   const panels = [
     ["Name conversations automatically", "auto_title"],
@@ -809,31 +821,30 @@ test("each optional AI feature owns a right-side drawer and its saved setting", 
     await expect(page.getByRole("heading", { name: "Optional AI features" })).toBeVisible()
     for (const [label, field] of panels) {
       const entry = page.getByRole("button", { name: `Configure ${label}`, exact: true })
-      await expect(entry).toHaveCount(1)
-      await entry.click()
-      const drawer = page.getByRole("dialog", { name: label, exact: true })
-      const toggle = drawer.getByRole("switch", { name: label, exact: true })
-      await expect(toggle).toBeVisible()
-      await expect.poll(async () => {
-        const bounds = await drawer.boundingBox()
-        return bounds ? Math.abs(bounds.x + bounds.width - page.viewportSize()!.width) : Infinity
-      }).toBeLessThan(2)
-      if (field === "auto_title") {
-        await expect(drawer.getByText("Uses the default conversation model from local settings.")).toBeVisible()
-        await expect(drawer.getByRole("combobox")).toHaveCount(0)
+      if (field !== "input" && field !== "output") {
+        await expect(entry).toHaveCount(0)
+        const group = page.getByRole("group", { name: label, exact: true })
+        const toggle = group.getByRole("switch", { name: label, exact: true })
+        const checked = !(await toggle.isChecked())
+        await toggle.setChecked(checked)
+        await expect.poll(async () => (await (await request.get("/api/settings")).json()).settings.swarm[field]).toBe(checked)
+        await expect(page.getByText("Saved", { exact: true })).toBeVisible()
+        await expect(toggle).toHaveAttribute("aria-checked", String(checked))
+        continue
       }
-      const checked = !(await toggle.isChecked())
-      await toggle.setChecked(checked)
-      await expect.poll(async () => {
-        const { settings } = await (await request.get("/api/settings")).json()
-        return field === "input" || field === "output" ? settings.speech[field].enabled : settings.swarm[field]
-      }).toBe(checked)
-      await page.keyboard.press("Escape")
-      await expect(drawer).toBeHidden()
-      await expect(entry).toBeFocused()
+      const group = page.getByRole("group", { name: label, exact: true })
+      const toggle = group.getByRole("switch", { name: label, exact: true })
+      await toggle.setChecked(false)
+      await toggle.setChecked(true)
+      await expect(entry).toHaveAttribute("aria-expanded", "true")
+      await expect(page.getByRole("dialog")).toHaveCount(1)
+      await expect(group.getByText("Advanced settings", { exact: true })).toBeVisible()
       await entry.click()
-      await expect(toggle).toHaveAttribute("aria-checked", String(checked))
-      await drawer.getByRole("button", { name: "Close", exact: true }).click()
+      await expect(entry).toHaveAttribute("aria-expanded", "false")
+      await expect(toggle).toBeChecked()
+      await entry.click()
+      await expect(group.getByText("Advanced settings", { exact: true })).toBeVisible()
+      await expect.poll(async () => (await (await request.get("/api/settings")).json()).settings.speech[field].enabled).toBe(true)
     }
   } finally {
     await request.put("/api/settings", { data: { swarm: original.swarm, speech: original.speech } })

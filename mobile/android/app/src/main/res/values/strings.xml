@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">zwai</string>
-    <string name="title_activity_main">zwai</string>
+    <string name="app_name">FOFA One</string>
+    <string name="title_activity_main">FOFA One</string>
     <string name="package_name">com.lubyruffy.zwai</string>
     <string name="custom_url_scheme">com.lubyruffy.zwai</string>
 </resources>

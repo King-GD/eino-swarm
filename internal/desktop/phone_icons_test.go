@@ -343,8 +343,12 @@ func TestWritePhoneIconsPaintsTheEmbeddedMark(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !markOnWhite(img) {
-		t.Fatal("WritePhoneIcons must paint the embedded zwai mark")
+	mark, err := loadAppMark()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !imagesEqual(img, renderPhoneIcon(mark, iconSlots()[0])) {
+		t.Fatal("launcher does not match the embedded app icon")
 	}
 }
 

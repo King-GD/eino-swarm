@@ -260,11 +260,13 @@ export function SettingsTwinChoice({
 }
 
 export function SettingsSection({
+  icon,
   title,
   description,
   action,
   children,
 }: {
+  icon?: ReactNode
   title?: string
   description?: string
   action?: ReactNode
@@ -279,7 +281,7 @@ export function SettingsSection({
           <div className="min-w-0">
             {title ? (
               <h3 className={cn(chromeTypeClass, "font-semibold text-foreground")}>
-                {title}
+                {icon}{title}
               </h3>
             ) : null}
             {description ? (

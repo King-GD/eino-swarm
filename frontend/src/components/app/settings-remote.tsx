@@ -1,3 +1,4 @@
+import { Smartphone, SlidersHorizontal } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
@@ -128,7 +129,7 @@ function RemoteTabBody({
       />
 
       {remote.enabled || bindings.length > 0 ? (
-      <SettingsSection title={t("settings.remote.devices")}>
+      <SettingsSection icon={<Smartphone aria-hidden="true" />} title={t("settings.remote.devices")}>
         {bindings.length === 0 ? (
           <p
             className={cn(chromeTypeClass, "px-4 py-2.5 text-muted-foreground")}
@@ -178,7 +179,7 @@ function RemoteTabBody({
       ) : null}
 
       {remote.enabled ? (
-        <SettingsSection title={t("settings.remote.other")}>
+        <SettingsSection icon={<SlidersHorizontal aria-hidden="true" />} title={t("settings.remote.other")}>
           <Field
             query={query}
             label={t("settings.remote.keepAwake")}

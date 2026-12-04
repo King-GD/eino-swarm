@@ -53,10 +53,10 @@ const SIDEBAR_KEY = "zwai.sidebar"
 
 /** Conversation list visibility. Missing or unreadable storage means open —
  *  hiding the list on first launch would look like the app forgot its chrome. */
-export function readSidebarOpen(): boolean {
+export function readSidebarOpen(defaultOpen?: boolean): boolean {
   try {
     const saved = localStorage.getItem(SIDEBAR_KEY)
-    return saved === null ? window.innerWidth > NARROW_SIDEBAR_MAX : saved !== "0"
+    return saved === null ? (defaultOpen ?? window.innerWidth > NARROW_SIDEBAR_MAX) : saved !== "0"
   } catch {
     return true
   }

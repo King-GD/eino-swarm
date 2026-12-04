@@ -65,10 +65,13 @@ export function AppHeader({
   const selectedId = useProjects((s) => s.selectedId)
   const terminalOpen = useTerminal((s) => s.open)
   const thread = threads.find((t) => t.id === activeId)
+  const scopeId = activeId ? thread?.project_id : selectedId
+  const project = projectOf(projects, scopeId)
   return (
     <Header
       thread={thread}
-      project={projectOf(projects, thread?.project_id)}
+      project={project}
+      scopePending={Boolean(activeId && !thread) || Boolean(scopeId && !project)}
       status={status}
       waiting={Boolean(status.waiting) || Boolean(activeWake(schedules, activeId))}
       connected={connected || !activeId}

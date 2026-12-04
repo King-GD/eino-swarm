@@ -735,10 +735,10 @@ test("desktop shell shows the build and asks before installing a release", async
   await settingsDialog.getByRole("button", { name: "Back to app" }).click()
   const notice = page.getByTestId("desktop-update")
   await expect(notice.getByRole("status")).toHaveText(
-    "Version 9.9.9 is available. Update?",
+    "Official version 9.9.9 is available. Installing it will replace your FOFA workbench.",
   )
-  await notice.getByRole("button", { name: "Update" }).click()
+  await notice.getByRole("button", { name: "Switch to official version" }).click()
   await expect(notice.getByRole("status")).toHaveText(
-    "Installing the update. zwai will reopen.",
+    "Installing the update. FOFA One will reopen.",
   )
 })
