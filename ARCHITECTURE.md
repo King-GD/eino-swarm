@@ -3262,6 +3262,8 @@ timeout leaves ownership unchanged and returns a retryable failure.
 
 The versioned `engine_restart_checkpoint` event is durable recovery data on
 the same turn's Trace. It is not rendered as a chat message or a new worker.
+Conversation log, live catch-up and phone watch read that row with an empty
+body, so opening a long turn does not load the recovery payload.
 Worker observations after a structured checkpoint replay through that history
 once, rather than also entering its flattened seed. Separate handoff summaries,
 unknown-operation warnings and unread inbox messages remain available. Legacy

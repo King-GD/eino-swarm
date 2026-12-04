@@ -34,7 +34,7 @@ func lastTurnWindow(st *store.Store, threadID string, cap int) ([]store.Event, b
 		return nil, len(any) > 0, err
 	}
 	tail := page[len(page)-1].Seq
-	extra, err := st.ListEvents(threadID, tail, cap)
+	extra, err := st.ListClientEvents(threadID, tail, cap)
 	if err != nil {
 		return nil, false, err
 	}

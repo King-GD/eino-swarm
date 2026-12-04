@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/LubyRuffy/eino-swarm/internal/engine"
+	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"github.com/gin-gonic/gin"
 )
 
@@ -54,7 +56,7 @@ func (s *Server) streamEvents(c *gin.Context) {
 	// a burst outran the subscription, which is what keeps a stored event from
 	// being lost to a slow client.
 	catchUp := func() bool {
-		history, err := s.engine.Replay(th.ID, highest)
+		history, err := s.engine.Store().ListClientEvents(th.ID, highest, 0)
 		if err != nil {
 			writeSSE(c, "error", gin.H{"error": err.Error()}, 0)
 			return false
@@ -153,6 +155,12 @@ func parseSince(c *gin.Context) int64 {
 // because it is what a reconnect resumes from and a delta cannot be resumed
 // from — it was never stored.
 func writeSSE(c *gin.Context, kind string, payload any, seq int64) {
+	if ev, ok := payload.(store.Event); ok && ev.Kind == engine.KindRestartCheckpoint {
+		// The live copy was just saved with its recovery body. The open
+		// stream keeps the sequence and does not redact or send that body.
+		ev.Text = ""
+		payload = ev
+	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return

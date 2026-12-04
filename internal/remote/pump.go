@@ -439,7 +439,7 @@ func (p *LinkPump) catchUp(ctx context.Context, threadID string, highest *int64)
 // on a phone that cannot scroll the rest in time. Pull-up uses log.
 func (p *LinkPump) watchHistory(threadID string, since int64) ([]store.Event, bool, error) {
 	if since > 0 {
-		events, err := p.eng.Replay(threadID, since)
+		events, err := p.eng.Store().ListClientEvents(threadID, since, 0)
 		return events, false, err
 	}
 	return lastTurnWindow(p.eng.Store(), threadID, watchOpenEvents(p.cfg))

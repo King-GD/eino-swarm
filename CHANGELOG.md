@@ -25,6 +25,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   guarded path access is available. Older Btrfs volumes recover interrupted
   data-directory moves. Without pidfd, stop the old launcher before the first
   installation.
+- Opening a conversation no longer reads restart-checkpoint payloads. Desktop,
+  Web, phone and the live stream keep the checkpoint sequence with an empty
+  body. Trace and recovery still use the stored text. The message-history
+  roster uses the same identity rows as the raw log.
 - Desktop and Web wrap an intermediate answer inside an open execution
   process. A long shell line no longer widens that grid and clips the prose.
 - The Desktop and Web composer keeps the model picker available after switching

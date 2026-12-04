@@ -294,7 +294,9 @@ type Event struct {
 // at the producer. The stored event remains available to internal recovery.
 func (e Event) MarshalJSON() ([]byte, error) {
 	type eventWire Event
-	if e.WorkRecordPayload || e.Kind == "engine_restart_checkpoint" {
+	// An empty checkpoint is the conversation projection. Redacting it would
+	// replace that empty body with an omitted-payload marker.
+	if e.WorkRecordPayload || (e.Kind == "engine_restart_checkpoint" && e.Text != "") {
 		e.Text = graph.RedactToolText(e.Text)
 	}
 	return json.Marshal(eventWire(e))

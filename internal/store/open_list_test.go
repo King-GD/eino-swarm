@@ -102,4 +102,54 @@ func TestOpeningReadsReportAClosedStore(t *testing.T) {
 	if _, err := s.ListTurnOpenings("thread"); err == nil || !strings.Contains(err.Error(), "list turn openings") {
 		t.Fatalf("turns err=%v", err)
 	}
+	if _, err := s.ListClientEvents("thread", 0, 0); err == nil || !strings.Contains(err.Error(), "list client events") {
+		t.Fatalf("client events err=%v", err)
+	}
+}
+
+func TestConversationReadsLeaveRestartCheckpointBodiesUnread(t *testing.T) {
+	s := open(t)
+	th := &Thread{}
+	if err := s.CreateThread(th); err != nil {
+		t.Fatal(err)
+	}
+	body := "checkpoint-" + strings.Repeat("c", 4096)
+	visible := "visible tool result"
+	rows := []Event{
+		{ThreadID: th.ID, Kind: "engine_restart_checkpoint", AgentID: "manager", Text: body},
+		{ThreadID: th.ID, Kind: "tool_result", AgentID: "manager", Text: visible},
+	}
+	for i := range rows {
+		if err := s.AppendEvent(&rows[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var queries []string
+	if err := s.db.Callback().Query().After("gorm:query").Register("test:client_event_sql", func(tx *gorm.DB) {
+		if tx.Statement.Table == "events" || strings.Contains(tx.Statement.Table, "events") {
+			queries = append(queries, tx.Statement.SQL.String())
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	tail, more, err := s.ListTailEvents(th.ID, 0, 10)
+	if err != nil || more || len(tail) != 2 {
+		t.Fatalf("tail=%+v more=%v err=%v", tail, more, err)
+	}
+	client, err := s.ListClientEvents(th.ID, 0, 0)
+	if err != nil || len(client) != 2 {
+		t.Fatalf("client=%+v err=%v", client, err)
+	}
+	if len(queries) != 2 || !strings.Contains(queries[0], "CASE WHEN kind = 'engine_restart_checkpoint'") || !strings.Contains(queries[1], "CASE WHEN kind = 'engine_restart_checkpoint'") {
+		t.Fatalf("client queries=%v", queries)
+	}
+	for _, page := range [][]Event{tail, client} {
+		if page[0].Kind != "engine_restart_checkpoint" || page[0].Text != "" || page[0].AgentID != "manager" || page[1].Text != visible {
+			t.Fatalf("projection=%+v", page)
+		}
+	}
+	stored, err := s.ListEvents(th.ID, 0, 0)
+	if err != nil || len(stored) != 2 || stored[0].Text != body || stored[1].Text != visible {
+		t.Fatalf("stored checkpoint changed: %+v err=%v", stored, err)
+	}
 }

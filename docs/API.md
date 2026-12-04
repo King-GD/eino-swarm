@@ -3245,7 +3245,11 @@ A page with `before` set reaches one preceding user input or nonblank
 manager answer. Multiple answers in one turn are separate stops. Synthetic
 scheduled-check inputs do not count. An active turn opens with the bounded
 raw event tail for live controls. Ask cards, errors, plans and compaction notices
-retain their event positions.
+retain their event positions. `engine_restart_checkpoint` stays in that tail
+and in older message pages so sequence identity is unchanged, but `text` is
+empty: the query does not read the recovery payload. Trace and restart still
+read the stored body. The initial roster is the same identity sidecar as the
+raw log, so worker prompts and results stay out of it.
 
 The response adds `before` (the oldest scanned seq, exclusive on the next
 request) and `seq` (the newest scanned seq, used as the initial SSE `since`).
@@ -4498,7 +4502,9 @@ The same turn's event/Trace stream contains `restart_preparing`,
 `engine_restart_checkpoint`, `restart_ready`, `restart_resumed`, `engine_restore` and `user_stop_requested`.
 `engine_restart_checkpoint` is versioned recovery data, hidden from ordinary
 conversation rendering; it is not a completed answer, tool result or worker
-creation. Unknown interrupted tools require verification of external effects.
+creation. Desktop, Web, phone and the live event stream keep its sequence
+with an empty body. Trace and recovery still read the stored payload.
+Unknown interrupted tools require verification of external effects.
 
 The named SSE / phone event `ask_recovered` restores one original unanswered
 questionnaire. Its `thread_id`, `turn_id`, manager identity and `tool_call_id`

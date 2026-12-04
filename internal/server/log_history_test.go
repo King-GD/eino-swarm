@@ -182,6 +182,67 @@ func TestMessageHistoryJumpsAcrossWorkAndKeepsOnlyTheNewestDetailsLocal(t *testi
 	}
 }
 
+func TestOpeningARunningTurnLeavesRestartCheckpointBodiesUnread(t *testing.T) {
+	h := newHarness(t)
+	id := h.newThread()
+	turn := store.Turn{ThreadID: id}
+	if err := h.app.Store.CreateTurn(&turn); err != nil {
+		t.Fatal(err)
+	}
+	prompt := "worker instruction " + strings.Repeat("p", 128)
+	spawn := historyEvent(t, h, store.Event{ThreadID: id, TurnID: turn.ID, AgentID: "worker-1", Kind: "spawned", Text: prompt})
+	historyEvent(t, h, store.Event{ThreadID: id, TurnID: turn.ID, AgentID: "manager", Kind: "user_message", Text: "Active prompt"})
+	body := "private-checkpoint-" + strings.Repeat("c", 2048)
+	checkpoint := historyEvent(t, h, store.Event{ThreadID: id, TurnID: turn.ID, AgentID: "manager", Kind: "engine_restart_checkpoint", Text: body})
+	visible := historyEvent(t, h, store.Event{ThreadID: id, TurnID: turn.ID, AgentID: "manager", Kind: "tool_result", Text: "visible tool output"})
+	page := historyResponse(t, h, "/api/threads/"+id+"/log?view=messages&limit=2")
+	if len(page.Events) != 2 || page.Events[0].Seq != checkpoint || page.Events[0].Text != "" || page.Events[1].Seq != visible || page.Events[1].Text != "visible tool output" {
+		t.Fatalf("active tail = %+v", page.Events)
+	}
+	found := false
+	for _, row := range page.Roster {
+		if row.Seq != spawn {
+			continue
+		}
+		found = true
+		if row.Text != "" {
+			t.Fatalf("open roster included the worker prompt: %q", row.Text)
+		}
+	}
+	if !found {
+		t.Fatal("the worker outside the tail disappeared from the roster")
+	}
+	stored, err := h.app.Store.ListEvents(id, checkpoint-1, 1)
+	if err != nil || len(stored) != 1 || stored[0].Text != body {
+		t.Fatalf("stored checkpoint changed: %+v err=%v", stored, err)
+	}
+}
+
+func TestMessageHistoryLeavesRestartCheckpointBodiesUnread(t *testing.T) {
+	h := newHarness(t)
+	id := h.newThread()
+	body := "private-checkpoint-" + strings.Repeat("c", 1024)
+	historyEvent(t, h, store.Event{ThreadID: id, Kind: "user_message", AgentID: "manager", Text: "Earlier prompt"})
+	checkpoint := historyEvent(t, h, store.Event{ThreadID: id, Kind: "engine_restart_checkpoint", AgentID: "manager", Text: body})
+	answer := historyEvent(t, h, store.Event{ThreadID: id, Kind: "agent_message", AgentID: "manager", Text: "Visible answer"})
+	page := historyResponse(t, h, "/api/threads/"+id+"/log?view=messages")
+	if !hasHistorySeq(page.Events, answer) || !hasHistorySeq(page.Events, checkpoint) {
+		t.Fatalf("history lost the checkpoint identity: %+v", page.Events)
+	}
+	for _, row := range page.Events {
+		if row.Seq == checkpoint && (row.Text != "" || strings.Contains(row.Text, "private-checkpoint-")) {
+			t.Fatalf("older page sent the checkpoint body: %+v", row)
+		}
+		if row.Seq == answer && row.Text != "Visible answer" {
+			t.Fatalf("answer changed: %+v", row)
+		}
+	}
+	stored, err := h.app.Store.ListEvents(id, checkpoint-1, 1)
+	if err != nil || len(stored) != 1 || stored[0].Text != body {
+		t.Fatalf("stored checkpoint changed: %+v err=%v", stored, err)
+	}
+}
+
 func TestMessageHistoryRetainsTheActiveTurnReceiptsBeforeTheLatestAnswer(t *testing.T) {
 	h := newHarness(t)
 	id := h.newThread()
