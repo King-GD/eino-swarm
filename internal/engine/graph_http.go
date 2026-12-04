@@ -37,6 +37,7 @@ func (e *Engine) MergeTaskGraph(ctx context.Context, threadID, projectID string)
 }
 
 func (e *Engine) readGraphOwner(ctx context.Context, owner string, q store.GraphQuery) (store.GraphView, error) {
+	q.IncludeSupersededTodos = q.All
 	view, err := e.store.ReadGraph(ctx, owner, q)
 	if err != nil {
 		return store.GraphView{}, err

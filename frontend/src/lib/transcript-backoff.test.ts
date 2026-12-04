@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import { localizeNotice } from "./i18n"
 import { KINDS } from "./stream"
-import { MANAGER_ID, emptyTranscript, reduceEvent, reduceEvents } from "./transcript"
+import { MANAGER_ID, emptyTranscript, reduceEvent, reduceEvents, rewindTranscript } from "./transcript"
 import type { SwarmEvent } from "./types"
 
 function backoff(text: string, agentId = "manager", seq = 2): SwarmEvent {
@@ -133,4 +133,20 @@ describe("model request backoff", () => {
     expect(pending.lastSeq).toBe(4)
     expect(reduceEvents(emptyTranscript(), events)).toEqual(pending)
   })
+})
+
+it("retires only the recovered candidate's wait in either arrival order and restores it on rewind", () => {
+  const receipt = (candidate_id: string, seq: number, code = "classification_unavailable") =>
+    backoff(JSON.stringify({ scope: "schedule_answer", candidate_id, code, wait_ms: code === "classification_recovered" ? 0 : 5000 }), "schedule-answer-policy", seq)
+  const waiting = receipt("candidate-a", 1)
+  const other = receipt("candidate-b", 2)
+  const recovered = receipt("candidate-a", 3, "classification_recovered")
+  for (const events of [[waiting, other, recovered], [recovered, other, waiting]]) {
+    const state = reduceEvents(emptyTranscript(), events)
+    const rows = state.agents.manager.blocks
+    expect(rows.find((row) => row.seq === 1)?.backoff?.resolvedAt).toBe(3)
+    expect(rows.find((row) => row.seq === 2)?.backoff?.resolvedAt).toBeUndefined()
+    const rewound = rewindTranscript(state, 3).agents.manager.blocks
+    expect(rewound.find((row) => row.seq === 1)?.backoff?.resolvedAt).toBeUndefined()
+  }
 })

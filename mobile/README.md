@@ -101,7 +101,9 @@ message. No project settings are stored in the phone's direct-model Chat scope.
 Recent desktop/mobile differences are tracked in [the parity audit](../docs/MOBILE_DESKTOP_PARITY.md).
 
 In a paired conversation, **Work records** opens the current task's graph and
-ordered to-dos. The legend in the upper-right lists the node colors and kinds
+ordered to-dos. The graph and status labels update as new findings and outcomes
+are saved on the paired computer. Arrows show the relationship and direction.
+The legend in the upper-right lists the node colors and kinds
 in the current graph. Tap a to-do to mark what it touched, or a subject to filter
 the list. Use the **Graph scope** dropdown in a project task to switch between
 **Current task** and **Project graph**. **Merge into project** copies committed

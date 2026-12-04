@@ -17,7 +17,7 @@ import { iterationConfirmationText, parseIterationConfirmation, settleIterationL
 import { flatten, jsonPreview, looksPacked } from "./tool-preview"
 import { scheduleToolNotice } from "./inbox-preview"
 import { quietScheduleTurns, scheduleCompletionQuiet, scheduleReportOutcome } from "./schedule"
-import { modelBackoffNotice, scheduleAnswerBackoff, type ScheduleAnswerBackoff } from "../../../frontend/src/lib/transcript-backoff"
+import { applyAnswerBackoff, modelBackoffNotice, scheduleAnswerBackoff, type ScheduleAnswerBackoff } from "../../../frontend/src/lib/transcript-backoff"
 
 export type BlockKind =
   | "user"
@@ -76,7 +76,7 @@ export type CompactBlock = {
 }
 
 export function applyEvent(blocks: CompactBlock[], ev: RemoteEvent): CompactBlock[] {
-  if (ev.kind === "engine_restore") return blocks
+  if (ev.kind === "engine_restore" || ev.kind === "worker_progress") return blocks
   if (ev.kind === "image_generation") {
     const next = imageGeneration(ev, ev.generated_image)
     if (!next) return blocks
@@ -90,10 +90,14 @@ export function applyEvent(blocks: CompactBlock[], ev: RemoteEvent): CompactBloc
   }
   if (ev.kind === "model_backoff") {
     const notice = modelBackoffNotice(ev.text)
-    if (!notice || "traceOnly" in notice || notice.cooldownId && blocks.some((block) => block.cooldownId === notice.cooldownId)) return blocks
+    const backoff = scheduleAnswerBackoff(ev.text)
+    if (!backoff?.recovered && (!notice || "traceOnly" in notice || notice.cooldownId && blocks.some((block) => block.cooldownId === notice.cooldownId))) return blocks
     const id = blockId(ev)
     if (blocks.some((block) => block.id === id)) return blocks
-    return blocks.concat({ id, kind: "notice", text: notice.text, cooldownId: notice.cooldownId, backoff: scheduleAnswerBackoff(ev.text) })
+    const visible = notice && "text" in notice ? notice : undefined
+    return applyAnswerBackoff(blocks, {
+      id, kind: "notice", text: visible?.text ?? "", cooldownId: visible?.cooldownId, backoff, turnId: ev.turn_id, sourceSeq: ev.seq,
+    }, ev.seq, (block) => block.sourceSeq ?? 0)
   }
   if (ev.kind === "resumed" || ev.kind === "restart_resumed") {
     const owners = [...new Set(blocks.map((b) => b.agentId))]

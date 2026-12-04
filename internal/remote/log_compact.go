@@ -125,7 +125,7 @@ func compactPhoneHistory(st *store.Store, cfg config.RemoteConfig, id, tid, path
 
 func phoneHistoryEvent(kind string) bool {
 	switch kind {
-	case "generation_started", "generation_completed", "usage", "desktop_recovery", "engine_restart_checkpoint":
+	case "generation_started", "generation_completed", "usage", "desktop_recovery", "engine_restart_checkpoint", "worker_progress":
 		return false
 	default:
 		return shouldPush(kind)

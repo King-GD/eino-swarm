@@ -51,6 +51,8 @@ export interface GraphTodo {
   title: string
   about?: string
   status: TodoStatus
+  turn_id?: string
+  updated_turn_id?: string
   result?: string
   evidence?: GraphEvidence[]
   origin_evidence?: GraphEvidence[]

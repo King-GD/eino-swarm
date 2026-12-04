@@ -17,7 +17,7 @@ import { mockWake, quietCheckSteps, quietWaitHistory, runQuietCheck } from "./mo
 import { iterationLimitHistory, iterationSnapshotOnly, mockAwaitingContinue, mockContinueIteration } from "./mock-iteration-limit"
 import { askHistory, restartAskHistory } from "./mock-ask-restart"
 import { generationHistory, modelFailureHistory } from "./mock-generation"
-import { backoffHistory, invalidAnswerHistory } from "./mock-backoff"
+import { backoffHistory, invalidAnswerHistory, recoveredAnswerHistory } from "./mock-backoff"
 import { longAgentRosterHistory } from "./mock-agent-roster"
 import { workerCollectionHistory, workerCollectionStopHistory, workerCollectionPaged } from "./mock-worker-collection"
 import { predictionTurn, reasoningOnlyTurn, scriptedTurn, type Step } from "./mock-turn"
@@ -199,6 +199,8 @@ export class MockHost {
         this.seed(done, mockTranscriptImageHistory(), false)
       } else if (history === "model-response-error" || history === "model-read-timeout") {
         this.seed(done, modelFailureHistory(history === "model-read-timeout"), false)
+      } else if (history === "recovered-answer-complete") {
+        this.seed(done, recoveredAnswerHistory(), false)
       } else if (history === "invalid-answer-complete") {
         this.seed(done, invalidAnswerHistory(), false)
       } else if (history === "model-request-blocked" || history === "legacy-model-request-blocked") {

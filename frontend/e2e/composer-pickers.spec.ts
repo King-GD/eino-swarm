@@ -42,20 +42,35 @@ test("switches the model in the composer and keeps it after a reload", async ({
 }) => {
   const { settings } = await (await request.get("/api/settings")).json()
   const provider = settings.models.providers[0]
+  const initialModel = "model-with-a-long-catalog-name-".repeat(8)
   await request.put("/api/settings", {
     data: {
       models: {
         default: settings.models.default,
         providers: [
-          { ...provider, model: "alpha", catalog: ["alpha", "beta"] },
+          { ...provider, model: initialModel, catalog: [initialModel, "beta"] },
         ],
       },
     },
   })
   try {
     await freshConversation(page)
-    const picker = page.getByLabel("Model")
-    await expect(picker).toContainText("alpha")
+    const toolbar = page.locator(".composer-toolbar")
+    const actions = toolbar.locator(".wb-composer-actions")
+    const picker = actions.getByRole("button", { name: "Model", exact: true })
+    await expect(picker).toHaveText(initialModel)
+    // A long catalog name must leave both the model trigger and Send inside
+    // the composer, even when the left-hand controls have to wrap.
+    const send = actions.getByRole("button", { name: "Send", exact: true })
+    for (const width of [1440, 1000]) {
+      await page.setViewportSize({ width, height: 900 })
+      const bounds = (await toolbar.boundingBox())!
+      for (const control of [picker, send]) {
+        const rect = (await control.boundingBox())!
+        expect(rect.x).toBeGreaterThanOrEqual(bounds.x)
+        expect(rect.x + rect.width).toBeLessThanOrEqual(bounds.x + bounds.width)
+      }
+    }
     await picker.click()
     await expect(page.getByLabel("Search models")).toBeVisible()
     await expect(page.getByRole("button", { name: "Refresh models" })).toBeVisible()

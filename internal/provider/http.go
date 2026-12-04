@@ -186,7 +186,7 @@ func (t *idleTransport) roundTrip(req *http.Request) (*http.Response, error) {
 			completion.requestID = streamRequestID(resp.Header)
 			if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 				completion.http.Store(true)
-				resp.Body = &streamCompletionBody{ReadCloser: resp.Body, completion: completion, ctx: req.Context()}
+				resp.Body = &streamCompletionBody{ReadCloser: resp.Body, completion: completion, ctx: req.Context(), http2: resp.ProtoMajor == 2}
 			}
 		}
 		if resp.StatusCode >= 200 && resp.StatusCode < 300 && req.Context().Value(chatStreamKey{}) == true {

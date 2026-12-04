@@ -88,3 +88,16 @@ it.each([
 it.each([undefined, "scope_quote", "private-fragment", { message: "private-fragment" }])("keeps invalid phone receipts off the chat for detail %j", (detail) => {
   expect(applyEvent([], event({ scope: "schedule_answer", code: "classification_invalid", detail, wait_ms: 5000 }, 1))).toEqual([])
 })
+
+it("removes a recovered candidate's waiting notice and leaves other waits visible", () => {
+  const scope = "schedule_answer"
+  const recovered = event({ scope, candidate_id: "candidate-a", code: "classification_recovered", wait_ms: 0 }, 3)
+  const waiting = event({ scope, candidate_id: "candidate-a", code: "classification_unavailable", wait_ms: 5000 }, 1)
+  const other = event({ scope, candidate_id: "candidate-b", code: "classification_unavailable", wait_ms: 10000 }, 2)
+  const blocks = [recovered, other, waiting].reduce(applyEvent, [])
+  setLocale("zh")
+  render(<>{blocks.map((block) => <div key={block.id}>{renderBlock(block)}</div>)}</>)
+  expect(screen.queryByText("等待 5 秒后重试未发布答复的核对。")).not.toBeInTheDocument()
+  expect(screen.getByText("等待 10 秒后重试未发布答复的核对。")).toBeVisible()
+  expect(applyEvent(blocks, { ...recovered, seq: 4, kind: "worker_progress", text: "[]" })).toBe(blocks)
+})

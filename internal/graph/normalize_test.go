@@ -7,7 +7,7 @@ func TestNormalizersCollapseSpellingsOfOneThing(t *testing.T) {
 		"ip":         {{"::ffff:10.0.0.1", "10.0.0.1"}, {"2001:DB8::1", "2001:db8::1"}},
 		"domain":     {{"Example.COM.", "example.com"}, {"bücher.example", "xn--bcher-kva.example"}},
 		"url":        {{"HTTPS://A.test:443/x#frag", "https://a.test/x"}, {"http://a.test", "http://a.test:80/"}, {"https://u:p@a.test/x", "https://a.test/x"}},
-		"repo":       {{"git@github.com:acme/tool.git", "https://github.com/acme/tool"}, {"ssh://git@GitHub.com/acme/tool/", "https://github.com/acme/tool.git"}},
+		"repo":       {{"git@github.com:Acme/Tool.git", "https://github.com/acme/tool"}, {"ssh://git@GitHub.com/Acme/Tool/", "https://github.com/acme/tool.git"}},
 		"repo_path":  {{"/acme/tool.git/", "acme/tool"}},
 		"email":      {{" A@B.Test ", "a@b.test"}},
 		"identifier": {{"cve-2024 0001", "CVE-20240001"}},
@@ -31,7 +31,7 @@ func TestNormalizersCollapseSpellingsOfOneThing(t *testing.T) {
 
 func TestNormalizersKeepDifferentThingsApart(t *testing.T) {
 	apart := map[string][2]string{
-		"repo":      {"https://github.com/Acme/Tool", "https://github.com/acme/tool"},
+		"repo":      {"https://forge.example/Acme/Tool", "https://forge.example/acme/tool"},
 		"repo_path": {"Acme/Tool", "acme/tool"},
 		"url":       {"https://a.test/x", "https://a.test/y"},
 		"text":      {"acme", "acme inc"},

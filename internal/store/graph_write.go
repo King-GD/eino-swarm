@@ -39,6 +39,8 @@ type GraphCaller struct {
 	// SemanticSettlementTurnID is the host-selected round under semantic review.
 	// Its verified human events can independently confirm an action outcome.
 	SemanticSettlementTurnID string
+	// AutomaticLocal is the host's pending projection of this exact finished turn.
+	AutomaticLocal bool
 	// ReceiptKey and ReceiptHash make a repeated tool call idempotent. Both or
 	// neither.
 	ReceiptKey  string
@@ -168,7 +170,7 @@ func graphOwnerCheck(tx *gorm.DB, caller GraphCaller) error {
 		return err
 	}
 	var turn Turn
-	if err := tx.Select("id", "thread_id", "status", "work_ledger_read_only").
+	if err := tx.Select("id", "thread_id", "status", "work_ledger", "work_ledger_read_only", "graph_replay", "graph_local_pending").
 		Take(&turn, "id = ?", caller.TurnID).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return fmt.Errorf("%w: the turn no longer exists", graph.ErrInvalid)
@@ -177,6 +179,9 @@ func graphOwnerCheck(tx *gorm.DB, caller GraphCaller) error {
 	}
 	if turn.ThreadID != thread.ID || turn.Status == TurnCancelled {
 		return fmt.Errorf("%w: the turn has another owner or was cancelled", graph.ErrInvalid)
+	}
+	if caller.AutomaticLocal && (!turn.GraphLocalPending || !turn.GraphTools || turn.GraphReplay || turn.Status != TurnDone || thread.PlanMode || turn.GraphReadOnly) {
+		return ErrGraphLocalProjectionClosed
 	}
 	if thread.PlanMode || turn.GraphReadOnly {
 		return fmt.Errorf("%w: planning can read the graph but cannot write it", graph.ErrInvalid)
@@ -241,7 +246,7 @@ func (w *graphWriter) apply(batch graph.Batch) error {
 		if err := w.selectItemEvidence(in.Citations); err != nil {
 			return fmt.Errorf("subjects[%d]: %w", i, err)
 		}
-		res, err := w.subject(in)
+		res, err := w.subject(graph.ClassifyRepositorySubject(in))
 		if err != nil {
 			return fmt.Errorf("subjects[%d]: %w", i, err)
 		}
@@ -444,8 +449,7 @@ func (w *graphWriter) matchKeys(kind string, keys []graph.KeyValue) ([]string, e
 	var ids []string
 	for _, key := range keys {
 		var found []string
-		if err := w.tx.Model(&GraphSubjectKey{}).
-			Where("owner_id = ? AND kind = ? AND key_name = ? AND value = ?", w.owner(), kind, key.Name, key.Value).
+		if err := graphSubjectKeyMatch(w.tx, w.owner(), kind, key.Name, key.Value).
 			Pluck("subject_id", &found).Error; err != nil {
 			return nil, err
 		}
@@ -457,6 +461,18 @@ func (w *graphWriter) matchKeys(kind string, keys []graph.KeyValue) ([]string, e
 	}
 	slices.Sort(ids)
 	return ids, nil
+}
+
+func graphSubjectKeyMatch(tx *gorm.DB, owner, kind, name, value string) *gorm.DB {
+	query := tx.Model(&GraphSubjectKey{}).Where("owner_id = ? AND kind = ? AND key_name = ?", owner, kind, name)
+	if kind == "repo" && name == "url" {
+		if _, ok := graph.CanonicalGitHubRepositoryKey(value); ok {
+			// SQLite's built-in ASCII fold matches the GitHub locator grammar.
+			// Old rows stay intact, and competing rows still report ambiguity.
+			return query.Where("value = ? COLLATE NOCASE", value)
+		}
+	}
+	return query.Where("value = ?", value)
 }
 
 func (w *graphWriter) requireEvidence(status string) error {

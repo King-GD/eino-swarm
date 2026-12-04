@@ -87,7 +87,7 @@ func (w *graphWriter) selectItemEvidence(citations []graph.Citation) error {
 		}
 		start := strings.Index(windowText, citation.Quote)
 		if start < 0 || strings.Contains(windowText[start+1:], citation.Quote) {
-			return fmt.Errorf("%w: a quote must occur exactly once in its selected source window", graph.ErrInvalid)
+			return fmt.Errorf("%w: a quote must occur exactly once in source ref %d's selected window; read_graph with sources=true and source_ref=%d offers passages for selecting a unique exact quote", graph.ErrInvalid, citation.SourceRef, citation.SourceRef)
 		}
 		start += windowStart
 		w.evidence = append(w.evidence, graph.Evidence{
@@ -112,14 +112,45 @@ func GraphSemanticSubstantiveToolText(text string) bool {
 	return substantiveGraphResult(text) && !graphResultStatusCannotSettle(text) && !graphResultCannotSettle(text)
 }
 
-// Bare acknowledgements describe the call, not the work being recorded.
+// Bare acknowledgements describe the call, including when a tool wraps them
+// in JSON or the cited excerpt quotes only one of the result fields.
 func substantiveGraphResult(quote string) bool {
-	text := strings.ToLower(strings.Trim(strings.TrimSpace(quote), ".!。！"))
+	text := strings.TrimSpace(quote)
+	if strings.HasPrefix(text, `"`) {
+		var value string
+		if json.Unmarshal([]byte(text), &value) == nil {
+			return substantiveGraphText(value)
+		}
+		text = "{" + text + "}"
+	}
+	if strings.HasPrefix(text, "{") {
+		var fields map[string]json.RawMessage
+		if json.Unmarshal([]byte(text), &fields) == nil {
+			for name, raw := range fields {
+				switch name {
+				case "ok", "success", "status", "exit_code", "exit_status", "done", "completed", "failed", "isError", "error":
+					continue
+				case "stdout", "stderr", "message", "text", "output", "result":
+					var value string
+					if json.Unmarshal(raw, &value) == nil && !substantiveGraphText(value) {
+						continue
+					}
+				}
+				return true
+			}
+			return false
+		}
+	}
+	return substantiveGraphText(quote)
+}
+
+func substantiveGraphText(text string) bool {
+	text = strings.ToLower(strings.Trim(strings.TrimSpace(text), ".!。！"))
 	switch text {
 	case "", "ok", "success", "done", "completed", "passed", "exit code 0", "exit status 0", "成功", "完成", "已完成":
 		return false
 	}
-	return true
+	return !graphResultStatusCannotSettle(text)
 }
 
 func (w *graphWriter) verifyCitationSource(ref int64) (verifiedGraphSource, error) {
@@ -225,8 +256,11 @@ func graphResultCannotSettle(body string) bool {
 }
 
 func graphResultStatusCannotSettle(status string) bool {
-	switch strings.ToLower(strings.TrimSpace(status)) {
-	case "error", "failed", "cancelled", "canceled", "pending", "running", "unknown", "timed_out", "stalled", "cleanup_failed":
+	status = strings.ToLower(strings.TrimSpace(status))
+	status = strings.ReplaceAll(strings.ReplaceAll(status, "-", "_"), " ", "_")
+	switch status {
+	case "error", "failed", "cancelled", "canceled", "pending", "running", "unknown", "timed_out", "stalled", "cleanup_failed",
+		"in_progress", "partial", "incomplete", "started", "queued", "blocked", "aborted", "timeout":
 		return true
 	default:
 		return false

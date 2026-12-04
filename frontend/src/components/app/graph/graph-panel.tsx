@@ -26,6 +26,7 @@ export function GraphPanel({ threadId, projectId, running: runningOverride, repl
 }) {
   const t = useT()
   const liveRunning = useApp((s) => s.activeId === threadId && s.status.running)
+  const runningTurnId = useApp((s) => s.activeId === threadId && s.status.running ? s.status.turn_id : undefined)
   const liveReplayMode = useApp((s) => s.activeId === threadId && s.status.running
     ? s.turns.find((turn) => turn.id === s.status.turn_id)?.graph_replay_mode
     : undefined)
@@ -131,7 +132,8 @@ export function GraphPanel({ threadId, projectId, running: runningOverride, repl
         <span>{t("graph.loadFailed")}</span>
         <Button variant="outline" size="sm" onClick={() => void refresh()}>{t("graph.retry")}</Button>
       </div>}
-      {view ? <GraphBoard key={ownerId} view={view} scope={taskScope ? "task" : "project"} running={taskScope && running} visible={visible}
+      {view ? <GraphBoard key={ownerId} view={view} scope={taskScope ? "task" : "project"}
+        runningTurnId={taskScope && running ? runningTurnId : undefined} visible={visible}
         connected={connected || !taskScope} t={t} onCorrect={canCorrect ? openCorrection : undefined}
         highlightedLinkId={taskScope && !receipt?.undone ? receipt?.result.link_id : undefined} /> : !error && (
         <p className="p-3 text-xs text-muted-foreground" role="status">{t(loading ? "graph.loading" : "graph.empty")}</p>

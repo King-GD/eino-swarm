@@ -653,6 +653,7 @@ The `id` is the handle the whole troubleshooting story hangs off: the UI shows i
 | `web_execution` | captured Web-tool preference at turn start; restoration and parked workers use it before later conversation/global settings. Old rows remain empty and use the current inherited policy |
 | `nuwa_enabled` | legacy: set only by turns the removed Nuwa mode started. Nothing writes it now; recovery reads it to end such a turn with "the Nuwa mode was removed" instead of resuming it |
 | `work_ledger`, `work_ledger_read_only` | whether this turn had the graph tools (`swarm.graph` on when it started) and whether planning or disabled automatic recording limited them to reading, frozen for recovery. The columns keep the names they had when the same flags froze the removed work tools; the Go fields are `GraphTools` / `GraphReadOnly` and the JSON is `graph_tools` / `graph_read_only`. An interrupted turn with the flag recovers with the graph tools |
+| `graph_local_pending` | new writable turns start with this internal flag. A successful durable completion makes its paired local tool receipts eligible. The automatic pass clears the flag after processing, and a graph clear retires pending work for that task. Older rows default to false |
 | `graph_replay` | this turn records findings from the conversation's completed rounds |
 | `graph_replay_mode` | `local` uses persisted tool results, `semantic_basic` writes subjects and then relationships, and `semantic` runs detailed enrichment |
 | `graph_clear` | explicitly clear the task graph before replay. A local clear's receipt prevents a second clear after restart of the same turn |
@@ -735,8 +736,10 @@ caller record. This event grants no retry allowance and is not an LLM request.
 
 Candidate recovery remains text JSON containing
 `{scope:"schedule_answer",attempt,wait_ms,code,candidate_id,detail?,last_failure?}`. Codes are
-`classification_unavailable`, `classification_invalid` and
-`classification_deferred` (with `wait_ms:0` at any cap). Invalid retry `detail`
+`classification_unavailable`, `classification_invalid`,
+`classification_deferred` and `classification_recovered`. Deferral and
+successful recovery both use `wait_ms:0`. A recovery receipt identifies the
+same candidate as its earlier waits and does not carry candidate prose. Invalid retry `detail`
 is one of `missing_message`, `json`, `trailing`, `claim_list`, `claim_meaning`,
 `claim_shape`, `unspecified_scope_quote`, `scope_quote`, `schedule_id`,
 `quote_not_in_candidate`, `next_run_at` or `decision_response`. Deferred

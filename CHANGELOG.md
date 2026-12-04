@@ -6,10 +6,31 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ## Unreleased
 
+### Added
+
+- Work records automatically capture supported file and Web receipts from new
+  turns and show the status of evidence-backed to-dos.
+
+### Changed
+
+- The Chinese Work records graph labels tables, columns and indexes “数据结构”.
+- Work records show directed relationship names on the canvas and in node details.
+
 ### Fixed
 
-- Desktop and Web wrap conversation process notes and expanded tool output
-  within the reading column even when a command preview is long.
+- Desktop and Web wrap an intermediate answer inside an open execution
+  process. A long shell line no longer widens that grid and clips the prose.
+- The Desktop and Web composer keeps the model picker available after switching
+  to Local. Long model names truncate within the toolbar.
+- Workers on eligible model routes retry one confirmed HTTP/2 peer reset from
+  the interrupted model round, retaining finished tool results and the original
+  interruption in Trace.
+- Ordinary turns publish verified progress after collecting a worker's result
+  and explicitly resuming its next generation. The successor keeps running
+  in the same turn. Desktop, Web and phone clear a candidate's waiting notice
+  when its answer check succeeds on retry.
+- The desktop worker-completion regression opens the folded process after
+  reload to verify that automatic collection stays resolved.
 - Voice settings drawers keep their width limit in the redesigned Settings.
 - Scheduled findings keep their source notice visible when the execution
   process is folded.
@@ -29,6 +50,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   if its earlier failure details were opened. The final answer stays visible.
 - The cloud tool notice keeps its icon vertically centred when the detail
   wraps to a second line.
+- New GitHub repository roots and clone addresses share a code repository node.
+  GitHub issue and file pages keep their URL type.
 - Editing and resending commits the history cut and the replacement input
   together. A refused write keeps the previous conversation, and desktop and
   Web reopen the editor with the unsent text.

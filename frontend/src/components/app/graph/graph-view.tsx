@@ -4,13 +4,13 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import type { Ring } from "../../../lib/graph/analysis"
 import { cn } from "../../../lib/cn"
 import {
-  drawLabels, drawLink, drawNode, drawPointerArea, NODE_RADIUS, truncateLabel,
+  drawLabels, drawLink, drawNode, drawPointerArea, NODE_RADIUS, parallelLinkBends, truncateLabel,
   type CanvasLink, type CanvasNode, type DrawState, type Palette,
 } from "./graph-canvas"
 import { kindCssColor, slotToken, tokenColor } from "./kind-style"
 
 export interface ViewNode { id: string; label: string; slot: number; ring: Ring; scope?: true }
-export interface ViewLink { id: string; from: string; to: string; retracted: boolean; scope?: true; unverifiedLegacyReplay?: boolean }
+export interface ViewLink { id: string; from: string; to: string; label?: string; retracted: boolean; scope?: true; unverifiedLegacyReplay?: boolean }
 
 const MIN_ZOOM = 0.05
 const MAX_ZOOM = 1.5
@@ -123,7 +123,7 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
         drawLabels(ctx, zoom, nodesRef.current, {
           left: origin.x, top: origin.y,
           right: origin.x + graph.width() / zoom, bottom: origin.y + graph.height() / zoom,
-        }, drawState.current, palette())
+        }, drawState.current, palette(), graph.graphData().links)
       })
       .onNodeClick((n) => onSelectRef.current(n.id))
       .onBackgroundClick(() => onSelectRef.current(null))
@@ -190,10 +190,12 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
       id: node.id, label: truncateLabel(node.label), slot: node.slot, ring: node.ring, radius: NODE_RADIUS, scope: node.scope,
     }))
     const byId = new Map(next.map((node) => [node.id, node] as const))
+    const bends = parallelLinkBends(links)
     const edges = links.flatMap((link) => {
       const source = byId.get(link.from)
       const target = byId.get(link.to)
-      return source && target ? [{ source, target, retracted: link.retracted, scope: link.scope, unverifiedLegacyReplay: link.unverifiedLegacyReplay }] : []
+      return source && target ? [{ source, target, label: link.label, bend: bends.get(link.id), retracted: link.retracted,
+        scope: link.scope, unverifiedLegacyReplay: link.unverifiedLegacyReplay }] : []
     })
     if (previous.size) {
       for (const node of next) {
@@ -217,6 +219,8 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
       graph.warmupTicks(before.nodes.length ? 0 : 120).graphData({ nodes: next, links: edges })
     } else {
       before.links.forEach((link, i) => {
+        link.label = edges[i].label
+        link.bend = edges[i].bend
         link.retracted = edges[i].retracted
         link.scope = edges[i].scope
         link.unverifiedLegacyReplay = edges[i].unverifiedLegacyReplay

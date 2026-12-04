@@ -495,6 +495,7 @@ const BlockView = memo(function TranscriptBlockView({
       return <IterationLimitCard block={block} />
 
     case "notice":
+      if (block.backoff?.resolvedAt) return null
       if (block.backoff) return <BackoffNotice block={block} />
       if (block.generation) return <GenerationNotice block={block} />
       if (block.gatewayChildren) {

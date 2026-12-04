@@ -92,6 +92,7 @@ func TestGraphSemanticTimelineUsesCurrentEvidenceAndPreservesReplacedFindings(t 
 	}
 	current, err := e.ReadThreadGraph(t.Context(), thread.ID, store.GraphQuery{All: true, Limit: -1})
 	if err != nil || current.Revision != 4 || len(current.Links) != 1 || current.Links[0].ID != firstID ||
+		len(current.Todos) != 1 || current.Todos[0].Status != graph.TodoSuperseded ||
 		current.Links[0].Attrs["detail"] != "Published dashboard covers the second quarter" {
 		t.Fatalf("effective graph did not retain the latest supported version: %+v, err=%v", current, err)
 	}

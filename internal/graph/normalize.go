@@ -112,7 +112,7 @@ func canonicalOrigin(u *url.URL) string {
 func NormalizeURL(value string) (string, error) {
 	u, err := url.Parse(strings.TrimSpace(value))
 	if err != nil || u.Hostname() == "" || u.Scheme == "" || strings.ContainsAny(u.Host, "\\\r\n\t ") {
-		return "", invalid("%q is not a URL with a scheme and host", value)
+		return "", invalid("a URL requires a valid scheme and host")
 	}
 	u.Scheme = strings.ToLower(u.Scheme)
 	out := canonicalOrigin(u)
@@ -157,14 +157,19 @@ func trimRepoPath(path string) string {
 
 // NormalizeRepo turns a repository address into host/path. SSH and HTTPS
 // spellings of one repository, with or without .git, give the same value.
-// The path keeps its case because not every host ignores it.
+// Recognized GitHub roots fold case. Other hosts retain their path spelling.
 func NormalizeRepo(value string) (string, error) {
+	if path, _ := gitHubLocatorPath(value); path != "" {
+		if root := gitHubRepositoryPath(path); root != "" {
+			return gitHubLocatorHost + "/" + strings.ToLower(root), nil
+		}
+	}
 	host, path, ok := splitRepoAddress(value)
 	if !ok {
-		return "", invalid("%q is not a repository address with a host", value)
+		return "", invalid("a repository address requires a valid host")
 	}
 	if path = trimRepoPath(path); path == "" {
-		return "", invalid("%q has no repository path", value)
+		return "", invalid("a repository address requires a path")
 	}
 	return host + "/" + path, nil
 }

@@ -587,13 +587,14 @@ func (rt *runtime) run(ctx context.Context, cancel context.CancelFunc, idle chan
 	}
 	e.recordTurnTerminal(turn, &final)
 
-	if err := e.store.FinishTurn(turn.ID, status, res.Final, errText); err != nil {
-		if errors.Is(err, store.ErrNotFound) {
+	finishErr := e.store.FinishTurn(turn.ID, status, res.Final, errText)
+	if finishErr != nil {
+		if errors.Is(finishErr, store.ErrNotFound) {
 			// The conversation was deleted while its last turn was winding
 			// down. Nothing to close, and nothing worth warning about.
 			e.log.Debug("turn vanished before it could be closed", "turn", turn.ID)
 		} else {
-			e.log.Warn("could not close turn", "turn", turn.ID, "err", err)
+			e.log.Warn("could not close turn", "turn", turn.ID, "err", finishErr)
 		}
 	}
 	// Close the claimed fire even when FinishTurn missed (deleted thread):
@@ -615,6 +616,9 @@ func (rt *runtime) run(ctx context.Context, cancel context.CancelFunc, idle chan
 	}
 	finishUnlock()
 	finishUnlock = nil
+	if turn.GraphLocalPending && status == store.TurnDone && finishErr == nil {
+		e.scheduleGraphLocalProjection()
+	}
 	// Briefing and review run after the terminal event, in the background:
 	// the composer already looks idle, and a queued follow-up must start
 	// rather than sit there looking stuck. Compact still waits on the

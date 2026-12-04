@@ -13,8 +13,9 @@ Open **Settings → Models → Optional AI features**. Each feature has one
 Automatic naming starts enabled and uses the Gateway title model or the local
 default conversation model. Next-input suggestions, selection translation,
 Voice input and Read aloud start off on a new install. The work graph starts
-enabled. The manager can save reusable findings supported by tool results. To add records from completed work,
-choose **Replay into the graph** or **Enrich from text** in Work records.
+enabled. The manager records findings and to-do updates during normal work.
+Supported file and Web receipts from new turns are also added automatically.
+For explicit backfill, choose **Replay into the graph** or **Enrich from text**.
 A disabled feature keeps its saved model choice. If a selected service is
 unavailable, the feature can be configured when that service is ready.
 
@@ -151,8 +152,10 @@ A new install requires gateway sign-in. An ordinary gateway account shows model
 settings and permits personal providers; a managed third-party account hides all
 model selection and uses its gateway preset. There is no normal mode switch.
 The existing triple-click on the account portrait is a debug entry to LOCAL and
-back. A running conversation keeps the model it already opened. Switching waits
-for a model request that has already started, and for backup, restore or restart.
+back. In LOCAL, the model menu on the right side of the composer changes
+the model for the next turn. A running conversation keeps its current model.
+Switching waits for a model request that has already started, and for backup,
+restore or restart.
 It preserves login and personal settings. A refusal says to wait and does not
 stop the conversation.
 See [Configuration](CONFIG.md).
@@ -898,7 +901,13 @@ corner lists the kinds currently drawn, with a color swatch for each. A node is
 one thing of a catalog kind. A real subject is still drawn when it has no
 supported relationship. Dashed task lines keep separate groups reachable in
 the same picture. **Full screen** opens the graph large enough to read.
-Agents write findings with `update_graph`. **Replay into the graph** adds
+Arrows show the recorded direction and relationship. Open a node to see its
+full relationships. Each to-do shows its state in text, and completion needs
+evidence of that specific action. New GitHub repository roots appear as code
+repositories. GitHub issue and file pages appear as URLs.
+
+Agents write findings with `update_graph`. New completed turns also add their
+supported tool receipts automatically. **Replay into the graph** adds
 supported file and Web tool results from completed rounds using their saved
 receipts. A file node displays its name and keeps the full path in its details.
 It runs locally without a model. Results whose task

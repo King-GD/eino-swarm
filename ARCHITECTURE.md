@@ -508,6 +508,18 @@ Human preemption and existing scheduled-check completion eligibility precede
 collection admission. An empty failed check keeps its original error/ownership
 semantics and cannot be converted into a worker-collection pause.
 
+In an ordinary interactive turn, a verified manager update can be published
+while a successor is running if real, paired manager tool receipts first show
+a terminal `wait_agents` result and then a successful explicit `resume_agent`
+for the next generation of every pending worker. The answer and its
+`worker_progress` receipt commit together. Each successor can authorize one
+update and remains pending in the original running turn. The manager wakes on
+completion or human steering, then still owes a real collection or explicit
+close before finishing. Stop cancels the original registry. A restored accepted
+progress row cannot supply a terminal answer. A successful candidate check
+after a retry records `classification_recovered`; PC and phone retire the
+earlier waiting notices for that candidate while Trace retains the receipts.
+
 Without a currently executable goal or active same-thread wake, an early final
 is withheld and receives one same-turn correction with the original worker IDs.
 `model_retry` reason `workers_uncollected` durably records the consumed allowance
@@ -789,6 +801,8 @@ the guidance text stays out of meta/settings and is traced only as a length.
 
 Debug mode switching persists while turns and workers keep the model client they
 already opened. The write lock excludes new source admission during the save.
+The PC refreshes model policy and choices together after the switch. An in-flight
+sidebar poll can still update its listing while keeping the newer mode.
 Chat rechecks policy after a cooldown and releases its read hold before HTTP.
 An admitted reply can finish on its bound source while new work picks up the
 saved mode. Embeddings hold admission only while resolving a source. Audio,
@@ -1395,6 +1409,18 @@ sibling recovery requests. Diagnostic lines, payloads and read errors reach
 the original decoder.
 The Responses adapter instead requires a valid `response.completed` event before
 projecting an explicit finish reason; a raw `[DONE]` is not a Responses completion.
+A peer `INTERNAL_ERROR` read from an actual HTTP/2 response participates in
+the same origin cooldown. For a worker using an ordinary function-only model
+adapter or the independently authorized direct Gateway catalog, a reset
+before a terminal frame or tool-call fragment grants one retry of that
+model round. The worker closes and joins the failed ADK runner, then starts
+the replacement with the pre-model state, completed tool receipts, the same
+worker identity, and the remaining rounds and watchdog deadline. API error
+prose, hosted execution, and caller cancellation cannot grant this retry.
+The interrupted output keeps its original message ID and transport cause.
+A replacement must acquire its response stream before it can mark the old
+output recovered. Trace records each HTTP attempt and the original reset.
+
 Cancellation releases a probe without clearing the failure streak. A caller
 abandoning a stream must cancel its request context: closing the Eino reader
 alone does not interrupt the SDK's blocked receive. Stop cancels that context.
@@ -2778,9 +2804,14 @@ this is the module and data flow.
 
 A graph belongs to a task or a project. Turns use their task's graph and
 freeze the tool switches (`turns.work_ledger`, `turns.work_ledger_read_only`).
-An ordinary manager can elect to write with `update_graph` from its first
-request. Workers, planning and already read-only turns use `read_graph`.
-Answer admission is independent of graph coverage. An explicit
+An ordinary manager uses `update_graph` during normal execution to record
+supported findings and reconcile open to-dos by ID and version. Workers,
+planning and already read-only turns use `read_graph`. Answer admission is
+independent of graph coverage. A successful newly admitted turn can leave
+pending local projection work. One engine-owned worker applies supported
+paired file and web receipts for that source turn with the existing replay
+keys. Restore can continue pending work and clear retires it. The worker has
+no model or tool execution path. An explicit
 merge validates the selected project against current task membership and
 copies the committed task graph in one transaction. It reuses identity
 matching and additive writes and uses a project revision as its receipt.
@@ -2812,7 +2843,8 @@ transcript storage, compaction and worker context.
 When the model already has a tool result whose receipt is still being saved,
 the adapter waits briefly for publication and verifies it in storage before
 including its ref.
-`store.ApplyGraph` checks the owner and cancellation, normalizes identity
+`store.ApplyGraph` checks the owner and cancellation, classifies new GitHub
+repository locators and normalizes identity
 keys, merges or refuses, validates evidence, assigns positions and appends a
 revision. Resume of a historical explicit extraction can still use
 `update_graph`, with the caller and source round taken from runtime context.

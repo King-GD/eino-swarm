@@ -33,68 +33,29 @@ func (rt *runtime) replayGraphLocally(ctx context.Context, turn *store.Turn) (st
 	return rt.replayLocalReceipts(ctx, turn, anchor)
 }
 
+var graphLocalTools = []string{webfetch.ToolName, read.ToolName, write.ToolName, edit.ToolName}
+
 func (rt *runtime) replayLocalReceipts(ctx context.Context, turn *store.Turn, anchor string) (string, error) {
 	e := rt.engine
 	const pageSize = 32
-	tools := []string{webfetch.ToolName, read.ToolName, write.ToolName, edit.ToolName}
 	var cursor store.GraphReplayReceipt
 	writes := 0
+	caller := store.GraphCaller{ThreadID: turn.ThreadID, TurnID: turn.ID}
 	for {
 		if err := context.Cause(ctx); err != nil {
 			return "", err
 		}
-		receipts, err := e.store.GraphReplayReceipts(ctx, turn, cursor, tools, pageSize)
+		receipts, err := e.store.GraphReplayReceipts(ctx, turn, cursor, graphLocalTools, pageSize)
 		if err != nil {
 			return "", err
 		}
 		for _, receipt := range receipts {
-			base := localGraphBatch(receipt)
-			if base.Empty() {
-				continue
-			}
-			commit := func(key string, batch graph.Batch) error {
-				batch.Evidence = []graph.Evidence{{ThreadID: turn.ThreadID, TurnID: receipt.TurnID, Seq: receipt.Seq}}
-				changed, err := e.applyReplayBatch(ctx, store.GraphCaller{
-					ThreadID: turn.ThreadID, TurnID: turn.ID, ReceiptKey: key,
-				}, batch)
-				if changed {
-					writes++
-				}
-				return err
-			}
-			fileOnly := base.Subjects[0].Kind == "file"
-			if !fileOnly {
-				if err := commit(receipt.Key(turn.ThreadID), base); err != nil {
-					return "", err
-				}
-				if anchor == "" {
-					anchor, err = e.store.EarliestGraphSubjectID(ctx, turn.ThreadID)
-					if err != nil {
-						return "", err
-					}
-				}
-			}
-			join, err := e.localJoinBatch(ctx, turn.ThreadID, base, anchor)
+			var written int
+			anchor, written, err = e.applyLocalGraphReceipt(ctx, caller, anchor, receipt)
 			if err != nil {
 				return "", err
 			}
-			// File-only replay uses the completion receipt once. A legacy
-			// direct pair can retain its exact body and original receipt.
-			if fileOnly && join.Empty() {
-				join = base
-			}
-			if join.Empty() {
-				continue
-			}
-			if err := commit(receipt.JoinKey(turn.ThreadID), join); err != nil {
-				return "", err
-			}
-			if anchor == "" {
-				anchor, err = e.store.EarliestGraphSubjectID(ctx, turn.ThreadID)
-				if err != nil {
-					return "", err
-				}
-			}
+			writes += written
 		}
 		if len(receipts) < pageSize {
 			break
@@ -108,19 +69,80 @@ func (rt *runtime) replayLocalReceipts(ctx context.Context, turn *store.Turn, an
 	return fmt.Sprintf("Recorded %d new evidence batches.", writes), nil
 }
 
-func (e *Engine) applyReplayBatch(ctx context.Context, caller store.GraphCaller, batch graph.Batch) (bool, error) {
+func (e *Engine) applyLocalGraphReceipt(ctx context.Context, caller store.GraphCaller, anchor string, receipt store.GraphReplayReceipt) (string, int, error) {
+	if caller.AutomaticLocal && !store.GraphSemanticSubstantiveToolText(receipt.Text) {
+		return anchor, 0, nil
+	}
+	base := localGraphBatch(receipt)
+	if base.Empty() {
+		return anchor, 0, nil
+	}
+	writes := 0
+	commit := func(key string, batch graph.Batch) (graph.Result, error) {
+		caller.ReceiptKey = key
+		batch.Evidence = []graph.Evidence{{ThreadID: caller.ThreadID, TurnID: receipt.TurnID, Seq: receipt.Seq}}
+		result, changed, err := e.applyReplayBatch(ctx, caller, batch)
+		if changed {
+			writes++
+		}
+		if err == nil && anchor == "" {
+			anchor, err = e.store.EarliestGraphSubjectID(ctx, caller.ThreadID)
+		}
+		return result, err
+	}
+	fileOnly := base.Subjects[0].Kind == "file"
+	if !fileOnly {
+		result, err := commit(receipt.Key(caller.ThreadID), base)
+		if err != nil {
+			return anchor, writes, err
+		}
+		// A completed old direct receipt pins its prior identity. Completing its
+		// optional join must not create a newly classified repository for it.
+		for i, subject := range base.Subjects {
+			classified := graph.ClassifyRepositorySubject(subject)
+			if classified.Kind == subject.Kind {
+				continue
+			}
+			if i >= len(result.Subjects) || result.Subjects[i].Ref != subject.Ref || result.Subjects[i].ID == "" {
+				return anchor, writes, fmt.Errorf("%w: saved local receipt has no matching subject identity", graph.ErrInvalid)
+			}
+			if stored := result.Subjects[i]; stored.Kind == subject.Kind {
+				base.Subjects[i] = graph.SubjectInput{Ref: subject.Ref, ID: stored.ID}
+			}
+		}
+	}
+	join, err := e.localJoinBatch(ctx, caller.ThreadID, base, anchor)
+	if err != nil {
+		return anchor, writes, err
+	}
+	// File-only replay uses the completion receipt once. A legacy
+	// direct pair can retain its exact body and original receipt.
+	if fileOnly && join.Empty() {
+		join = base
+	}
+	if !join.Empty() {
+		_, err = commit(receipt.JoinKey(caller.ThreadID), join)
+	}
+	return anchor, writes, err
+}
+
+func (e *Engine) applyReplayBatch(ctx context.Context, caller store.GraphCaller, batch graph.Batch) (graph.Result, bool, error) {
 	hash, err := store.HashGraphBatch(batch)
 	if err != nil {
-		return false, err
+		return graph.Result{}, false, err
 	}
 	caller.ReceiptHash = hash
-	unlock, err := e.lockGraphWrite(ctx, caller.TurnID)
+	lock := e.lockGraphWrite
+	if caller.AutomaticLocal {
+		lock = e.lockGraphLocalWrite
+	}
+	unlock, err := lock(ctx, caller.TurnID)
 	if err != nil {
-		return false, err
+		return graph.Result{}, false, err
 	}
 	defer unlock()
-	_, replayed, err := e.store.ApplyGraph(ctx, caller, batch)
-	return err == nil && !replayed, err
+	result, replayed, err := e.store.ApplyGraph(ctx, caller, batch)
+	return result, err == nil && !replayed, err
 }
 
 // The relation is a property of the fetched URL. Search hits remain in the
@@ -193,6 +215,9 @@ func (e *Engine) sameReplayAnchor(ctx context.Context, owner, anchor string, sub
 	if anchor == "" {
 		return false, nil
 	}
+	if subject.ID != "" {
+		return subject.ID == anchor, nil
+	}
 	key, value := replayIdentity(subject)
 	if key == "" || value == "" {
 		return false, nil
@@ -205,7 +230,12 @@ func (e *Engine) sameReplayAnchor(ctx context.Context, owner, anchor string, sub
 }
 
 func replayIdentity(subject graph.SubjectInput) (key, value string) {
+	subject = graph.ClassifyRepositorySubject(subject)
 	switch subject.Kind {
+	case "repo":
+		address, _ := subject.Attrs["url"].(string)
+		value, _ = graph.NormalizeRepo(address)
+		return "url", value
 	case "file":
 		value, _ = subject.Attrs["path"].(string)
 		return "path", value

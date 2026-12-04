@@ -45,7 +45,7 @@ type goalWaitFixture struct {
 func newGoalWaitFixture(t *testing.T, mode string) *goalWaitFixture {
 	t.Helper()
 	slots := 1
-	if mode == "generations" {
+	if mode == "generations" || mode == "ordinary-progress" {
 		slots = 2
 	}
 	f := &goalWaitFixture{mode: mode, resumed: make(chan struct{}), entered: make([]chan struct{}, slots), release: make([]chan struct{}, slots), cancelled: make([]chan struct{}, slots), released: make([]atomic.Bool, slots), relOnce: make([]sync.Once, slots)}
@@ -92,6 +92,11 @@ func newGoalWaitFixture(t *testing.T, mode string) *goalWaitFixture {
 			call("goal-spawn", "spawn_agent", map[string]any{"role": "verifier", "task": "Inspect the assigned inputs and report the verified result."})
 		case 2:
 			f.waitEntered(t, r, 0)
+			if mode == "ordinary-progress" {
+				f.releaseWorker(0)
+				call("progress-collect", "wait_agents", map[string]any{"agent_ids": []string{f.workerID()}, "timeout_s": 30})
+				return
+			}
 			if mode == "finished" {
 				f.releaseWorker(0)
 				f.waitFinished(t)
@@ -118,6 +123,11 @@ func newGoalWaitFixture(t *testing.T, mode string) *goalWaitFixture {
 				writeContextFlowReply(w, true, map[string]any{"content": goalWaitCollected}, "stop")
 				return
 			}
+			if mode == "ordinary-progress" {
+				f.waitEntered(t, r, 1)
+				writeContextFlowReply(w, true, map[string]any{"content": ordinaryProgressText}, "stop")
+				return
+			}
 			if mode != "generations" {
 				t.Errorf("unexpected manager request %d in %s", step, mode)
 				f.writePremature(w)
@@ -126,7 +136,7 @@ func newGoalWaitFixture(t *testing.T, mode string) *goalWaitFixture {
 			f.waitEntered(t, r, 1)
 			f.writePremature(w)
 		case 5:
-			if mode != "generations" {
+			if mode != "generations" && mode != "ordinary-progress" {
 				t.Errorf("unexpected manager request %d in %s", step, mode)
 				f.writePremature(w)
 				return
@@ -168,6 +178,10 @@ func (f *goalWaitFixture) serveWorker(t *testing.T, w http.ResponseWriter, r *ht
 	i := int(f.workers.Add(1)) - 1
 	if f.mode == "restart" && i == 1 {
 		f.blockWorker(w, r, 0, f.resumed, f.result(0))
+		return
+	}
+	if f.mode == "ordinary-progress" && i == 2 {
+		f.blockWorker(w, r, 1, f.resumed, f.result(1))
 		return
 	}
 	slots := len(f.entered)
