@@ -14,7 +14,7 @@ describe("thread blocks", () => {
       { id: "past", turnId: "past", kind: "error", text: "Earlier failure" },
       { id: "current", turnId: "current", kind: "error", text: "Current failure" },
     ]} failureRetry={{ turnId: "current", submit }} />)
-    const retry = screen.getByRole("button", { name: "Retry", exact: true })
+    const retry = screen.getByRole("button", { name: "Retry" })
     fireEvent.click(retry)
     fireEvent.click(retry)
     expect(submit).toHaveBeenCalledExactlyOnceWith("current")
