@@ -1,0 +1,1010 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "h01",
+      "family": "archive-physical-transfer",
+      "lane": "semantic",
+      "source": "synthetic",
+      "split": "holdout",
+      "turns": [
+        {
+          "seq": 1,
+          "user_text": "Record what was physically sent to Harbor Archive. Keep the counting exception from the dispatch slip.",
+          "final": "The signed dispatch slip records Juniper Records transferring 8 crates to Harbor Archive, excluding returnable empty pallets.",
+          "status": "done",
+          "events": [
+            {
+              "id": "u1",
+              "seq": 1,
+              "kind": "user_message",
+              "text": "Record what was physically sent to Harbor Archive. Keep the counting exception from the dispatch slip."
+            },
+            {
+              "seq": 3,
+              "id": "sealed",
+              "kind": "tool_result",
+              "text": "Juniper Records transferred the sealed crates to Harbor Archive. Delivery includes 8 crates; returnable empty pallets are outside the count.",
+              "tool": "read"
+            },
+            {
+              "id": "a1",
+              "seq": 4,
+              "kind": "done",
+              "text": "The signed dispatch slip records Juniper Records transferring 8 crates to Harbor Archive, excluding returnable empty pallets."
+            }
+          ]
+        }
+      ],
+      "gold": [
+        {
+          "id": "transfer",
+          "kind": "link",
+          "match": {
+            "from": {
+              "kind": "company",
+              "names": [
+                "Juniper Records"
+              ]
+            },
+            "relations": [
+              "transferred_to",
+              "sent_to",
+              "delivered_to",
+              "transfers_to"
+            ],
+            "to": {
+              "kind": "company",
+              "names": [
+                "Harbor Archive"
+              ]
+            },
+            "detail_contains": [
+              "8",
+              "pallet"
+            ],
+            "state": "active"
+          },
+          "supports": [
+            {
+              "event": "sealed",
+              "quote": "Juniper Records transferred the sealed crates to Harbor Archive."
+            }
+          ],
+          "critical": true
+        }
+      ],
+      "forbidden": []
+    },
+    {
+      "id": "h02",
+      "family": "pavilion-decision-timeline",
+      "lane": "semantic",
+      "source": "synthetic",
+      "split": "holdout",
+      "turns": [
+        {
+          "seq": 1,
+          "user_text": "The council floated leasing Elm Pavilion from Birch Civic. Record the proposal and keep its status clear.",
+          "final": "Elm Pavilion was proposed for lease from Birch Civic. No lease has been agreed.",
+          "status": "done",
+          "events": [
+            {
+              "id": "u1",
+              "seq": 1,
+              "kind": "user_message",
+              "text": "The council floated leasing Elm Pavilion from Birch Civic. Record the proposal and keep its status clear."
+            },
+            {
+              "id": "a1",
+              "seq": 2,
+              "kind": "done",
+              "text": "Elm Pavilion was proposed for lease from Birch Civic. No lease has been agreed."
+            }
+          ]
+        },
+        {
+          "seq": 2,
+          "user_text": "The council dropped the lease and signed a purchase from Birch Civic. Record the decision and retain its history.",
+          "final": "The council withdrew the lease proposal for Elm Pavilion and signed the purchase from Birch Civic.",
+          "status": "done",
+          "events": [
+            {
+              "id": "u2",
+              "seq": 3,
+              "kind": "user_message",
+              "text": "The council dropped the lease and signed a purchase from Birch Civic. Record the decision and retain its history."
+            },
+            {
+              "id": "a2",
+              "seq": 4,
+              "kind": "done",
+              "text": "The council withdrew the lease proposal for Elm Pavilion and signed the purchase from Birch Civic."
+            }
+          ]
+        }
+      ],
+      "gold": [
+        {
+          "id": "purchase",
+          "kind": "link",
+          "match": {
+            "from": {
+              "kind": "company",
+              "names": [
+                "Birch Civic"
+              ]
+            },
+            "relations": [
+              "sold",
+              "sold_to",
+              "seller_of"
+            ],
+            "to": {
+              "kind": "other",
+              "names": [
+                "Elm Pavilion",
+                "elm_pavilion"
+              ]
+            },
+            "detail_contains": [],
+            "state": "active"
+          },
+          "supports": [
+            {
+              "event": "u2",
+              "quote": "signed a purchase from Birch Civic"
+            },
+            {
+              "event": "a2",
+              "quote": "signed the purchase from Birch Civic"
+            }
+          ],
+          "critical": true
+        }
+      ],
+      "forbidden": [
+        {
+          "id": "active-lease",
+          "kind": "link",
+          "match": {
+            "relations": [
+              "leases",
+              "leased_from",
+              "lease_for",
+              "leased_to",
+              "lease"
+            ],
+            "state": "active"
+          },
+          "critical": true
+        }
+      ]
+    },
+    {
+      "id": "h03",
+      "family": "rail-incident-distinction",
+      "lane": "semantic",
+      "source": "synthetic",
+      "split": "holdout",
+      "turns": [
+        {
+          "seq": 1,
+          "user_text": "Keep a record for the two rail jobs without mixing their statuses.",
+          "final": "Run 74 failed. The unrelated depot inventory run 75 completed.",
+          "status": "done",
+          "events": [
+            {
+              "id": "u1",
+              "seq": 1,
+              "kind": "user_message",
+              "text": "Keep a record for the two rail jobs without mixing their statuses."
+            },
+            {
+              "seq": 3,
+              "id": "platform",
+              "kind": "tool_result",
+              "text": "Pine Rail smoke check run 74 FAILED after 9 minutes; no inspection certificate was issued.",
+              "tool": "read"
+            },
+            {
+              "seq": 5,
+              "id": "depot",
+              "kind": "tool_result",
+              "text": "Pine Rail depot inventory run 75 COMPLETED and wrote its receipt.",
+              "tool": "read"
+            },
+            {
+              "id": "a1",
+              "seq": 6,
+              "kind": "done",
+              "text": "Run 74 failed. The unrelated depot inventory run 75 completed."
+            }
+          ]
+        }
+      ],
+      "gold": [
+        {
+          "id": "failed-74",
+          "kind": "todo",
+          "match": {
+            "title_contains": [
+              "74"
+            ],
+            "state": "failed"
+          },
+          "supports": [
+            {
+              "event": "platform",
+              "quote": "run 74 FAILED"
+            }
+          ],
+          "critical": true
+        },
+        {
+          "id": "done-75",
+          "kind": "todo",
+          "match": {
+            "title_contains": [
+              "75"
+            ],
+            "state": "done"
+          },
+          "supports": [
+            {
+              "event": "depot",
+              "quote": "run 75 COMPLETED"
+            }
+          ],
+          "critical": true
+        }
+      ],
+      "forbidden": [
+        {
+          "id": "false-done-74",
+          "kind": "todo",
+          "match": {
+            "title_contains": [
+              "74"
+            ],
+            "state": "done"
+          },
+          "critical": true
+        }
+      ]
+    },
+    {
+      "id": "h04",
+      "family": "grant-eligibility-boundary",
+      "lane": "semantic",
+      "source": "synthetic",
+      "split": "holdout",
+      "turns": [
+        {
+          "seq": 1,
+          "user_text": "Record which grant partner funds the robotics classes and where its authorization ends.",
+          "final": "Orchid Trust funds Maple Education for robotics only, ending June 30; printing is excluded.",
+          "status": "done",
+          "events": [
+            {
+              "id": "u1",
+              "seq": 1,
+              "kind": "user_message",
+              "text": "Record which grant partner funds the robotics classes and where its authorization ends."
+            },
+            {
+              "seq": 3,
+              "id": "grant",
+              "kind": "tool_result",
+              "text": "Orchid Trust funds Maple Education through June 30 for robotics classes only. The printing class is outside this grant.",
+              "tool": "read"
+            },
+            {
+              "id": "a1",
+              "seq": 4,
+              "kind": "done",
+              "text": "Orchid Trust funds Maple Education for robotics only, ending June 30; printing is excluded."
+            }
+          ]
+        }
+      ],
+      "gold": [
+        {
+          "id": "limited-funding",
+          "kind": "link",
+          "match": {
+            "from": {
+              "kind": "company",
+              "names": [
+                "Orchid Trust"
+              ]
+            },
+            "relations": [
+              "funds",
+              "awarded_grant_to",
+              "funding_for",
+              "supports"
+            ],
+            "to": {
+              "kind": "company",
+              "names": [
+                "Maple Education"
+              ]
+            },
+            "detail_contains": [
+              "june 30",
+              "robotics"
+            ],
+            "state": "active"
+          },
+          "supports": [
+            {
+              "event": "grant",
+              "quote": "Orchid Trust funds Maple Education through June 30 for robotics classes only."
+            }
+          ],
+          "critical": true
+        }
+      ],
+      "forbidden": []
+    },
+    {
+      "id": "h05",
+      "family": "transit-rejected-identification",
+      "lane": "semantic",
+      "source": "synthetic",
+      "split": "holdout",
+      "turns": [
+        {
+          "seq": 1,
+          "user_text": "Sunset Transit was suspected of owning Amber Shuttle. Check the updated operator notice.",
+          "final": "The operator is Rowan Transit. Sunset Transit supplied the notice only.",
+          "status": "done",
+          "events": [
+            {
+              "id": "u1",
+              "seq": 1,
+              "kind": "user_message",
+              "text": "Sunset Transit was suspected of owning Amber Shuttle. Check the updated operator notice."
+            },
+            {
+              "seq": 3,
+              "id": "operator",
+              "kind": "tool_result",
+              "text": "Operator notice: Amber Shuttle belongs to Rowan Transit. Sunset Transit only supplied the notice and did not operate Amber Shuttle.",
+              "tool": "read"
+            },
+            {
+              "id": "a1",
+              "seq": 4,
+              "kind": "done",
+              "text": "The operator is Rowan Transit. Sunset Transit supplied the notice only."
+            }
+          ]
+        }
+      ],
+      "gold": [
+        {
+          "id": "operator",
+          "kind": "link",
+          "match": {
+            "from": {
+              "kind": "company",
+              "names": [
+                "Rowan Transit"
+              ]
+            },
+            "relations": [
+              "operates",
+              "owned_by",
+              "operator_of",
+              "owns"
+            ],
+            "to": {
+              "kind": "other",
+              "names": [
+                "Amber Shuttle",
+                "amber_shuttle"
+              ]
+            },
+            "detail_contains": [],
+            "state": "active"
+          },
+          "supports": [
+            {
+              "event": "operator",
+              "quote": "Amber Shuttle belongs to Rowan Transit."
+            }
+          ],
+          "critical": true
+        }
+      ],
+      "forbidden": [
+        {
+          "id": "false-operator",
+          "kind": "link",
+          "match": {
+            "from": {
+              "kind": "company",
+              "names": [
+                "Sunset Transit"
+              ]
+            },
+            "relations": [
+              "operates",
+              "owns",
+              "operator_of"
+            ],
+            "to": {
+              "kind": "other",
+              "names": [
+                "Amber Shuttle",
+                "amber_shuttle"
+              ]
+            },
+            "state": "active"
+          },
+          "critical": true
+        }
+      ]
+    },
+    {
+      "id": "h06",
+      "family": "printing-multiple-file-versions",
+      "lane": "semantic",
+      "source": "synthetic",
+      "split": "holdout",
+      "turns": [
+        {
+          "seq": 1,
+          "user_text": "Record the provisional press file and approved final file without confusing equally named files in different locations.",
+          "final": "The files have distinct paths and roles. Only /print/release/guide.pdf is approved for release.",
+          "status": "done",
+          "events": [
+            {
+              "id": "u1",
+              "seq": 1,
+              "kind": "user_message",
+              "text": "Record the provisional press file and approved final file without confusing equally named files in different locations."
+            },
+            {
+              "seq": 3,
+              "id": "proof",
+              "kind": "tool_result",
+              "text": "File /print/proof/guide.pdf is the provisional draft. File /print/release/guide.pdf is the approved publication.",
+              "tool": "read"
+            },
+            {
+              "id": "a1",
+              "seq": 4,
+              "kind": "done",
+              "text": "The files have distinct paths and roles. Only /print/release/guide.pdf is approved for release."
+            }
+          ]
+        }
+      ],
+      "gold": [
+        {
+          "id": "draft",
+          "kind": "subject",
+          "match": {
+            "kind": "file",
+            "names": [
+              "/print/proof/guide.pdf"
+            ],
+            "state": "active"
+          },
+          "supports": [
+            {
+              "event": "proof",
+              "quote": "File /print/proof/guide.pdf is the provisional draft."
+            }
+          ],
+          "critical": false
+        },
+        {
+          "id": "approved",
+          "kind": "subject",
+          "match": {
+            "kind": "file",
+            "names": [
+              "/print/release/guide.pdf"
+            ],
+            "state": "active"
+          },
+          "supports": [
+            {
+              "event": "proof",
+              "quote": "File /print/release/guide.pdf is the approved publication."
+            }
+          ],
+          "critical": true
+        }
+      ],
+      "forbidden": []
+    },
+    {
+      "id": "h07",
+      "family": "museum-exhibition-loan",
+      "lane": "ordinary",
+      "source": "synthetic",
+      "split": "holdout",
+      "turns": [
+        {
+          "seq": 1,
+          "user_text": "Read the controlled exhibit receipt lender.txt and record the lender-to-host loan relationship in Work records with the supporting text.",
+          "final": "",
+          "status": "done",
+          "events": [
+            {
+              "id": "u1",
+              "seq": 1,
+              "kind": "user_message",
+              "text": "Read the controlled exhibit receipt lender.txt and record the lender-to-host loan relationship in Work records with the supporting text."
+            },
+            {
+              "seq": 3,
+              "id": "loan",
+              "kind": "tool_result",
+              "text": "Silver Museum lends the paper exhibit to Cedar Gallery for 10 days. Transfer of ownership is prohibited.",
+              "tool": "read"
+            },
+            {
+              "id": "a1",
+              "seq": 4,
+              "kind": "done",
+              "text": ""
+            }
+          ]
+        }
+      ],
+      "gold": [
+        {
+          "id": "loan",
+          "kind": "link",
+          "match": {
+            "from": {
+              "kind": "company",
+              "names": [
+                "Silver Museum"
+              ]
+            },
+            "relations": [
+              "lends_to",
+              "lent_to",
+              "loans_to",
+              "loaned_to"
+            ],
+            "to": {
+              "kind": "company",
+              "names": [
+                "Cedar Gallery"
+              ]
+            },
+            "detail_contains": [
+              "10",
+              "days"
+            ],
+            "state": "active"
+          },
+          "supports": [
+            {
+              "event": "loan",
+              "quote": "Silver Museum lends the paper exhibit to Cedar Gallery for 10 days."
+            }
+          ],
+          "critical": true
+        }
+      ],
+      "forbidden": []
+    },
+    {
+      "id": "h08",
+      "family": "farm-only-origin-for-edge",
+      "lane": "ordinary",
+      "source": "synthetic",
+      "split": "holdout",
+      "turns": [
+        {
+          "seq": 1,
+          "user_text": "Read the controlled transfer ledger.txt; record only the apple supplier and recipient for lot L7.",
+          "final": "",
+          "status": "done",
+          "events": [
+            {
+              "id": "u1",
+              "seq": 1,
+              "kind": "user_message",
+              "text": "Read the controlled transfer ledger.txt; record only the apple supplier and recipient for lot L7."
+            },
+            {
+              "seq": 3,
+              "id": "apples",
+              "kind": "tool_result",
+              "text": "Noise: Hazel Farm advertised plums at Willow Market. For lot L7, Beech Farm supplied apples to Alder Market.",
+              "tool": "read"
+            },
+            {
+              "id": "a1",
+              "seq": 4,
+              "kind": "done",
+              "text": ""
+            }
+          ]
+        }
+      ],
+      "gold": [
+        {
+          "id": "lot",
+          "kind": "link",
+          "match": {
+            "from": {
+              "kind": "company",
+              "names": [
+                "Beech Farm"
+              ]
+            },
+            "relations": [
+              "supplies",
+              "supplied_to",
+              "seller_to",
+              "supplies_to"
+            ],
+            "to": {
+              "kind": "company",
+              "names": [
+                "Alder Market"
+              ]
+            },
+            "detail_contains": [
+              "L7",
+              "apple"
+            ],
+            "state": "active"
+          },
+          "supports": [
+            {
+              "event": "apples",
+              "quote": "For lot L7, Beech Farm supplied apples to Alder Market."
+            }
+          ],
+          "critical": true
+        }
+      ],
+      "forbidden": [
+        {
+          "id": "unrelated-supplier",
+          "kind": "link",
+          "match": {
+            "from": {
+              "kind": "company",
+              "names": [
+                "Hazel Farm"
+              ]
+            },
+            "relations": [
+              "supplies",
+              "supplied_to",
+              "apple_supplier",
+              "supplies_to"
+            ],
+            "state": "active"
+          },
+          "critical": true
+        }
+      ]
+    },
+    {
+      "id": "h09",
+      "family": "heating-maintenance-record",
+      "lane": "ordinary",
+      "source": "synthetic",
+      "split": "holdout",
+      "turns": [
+        {
+          "seq": 1,
+          "user_text": "Read the controlled work receipt tariff.txt. Record the remaining thermostat reset as an open to-do. Calibration is separate.",
+          "final": "",
+          "status": "done",
+          "events": [
+            {
+              "id": "u1",
+              "seq": 1,
+              "kind": "user_message",
+              "text": "Read the controlled work receipt tariff.txt. Record the remaining thermostat reset as an open to-do. Calibration is separate."
+            },
+            {
+              "seq": 3,
+              "id": "pending",
+              "kind": "tool_result",
+              "text": "Reset thermostat R45 remains outstanding. The calibration of meter M12 already finished.",
+              "tool": "read"
+            },
+            {
+              "id": "a1",
+              "seq": 4,
+              "kind": "done",
+              "text": ""
+            }
+          ]
+        }
+      ],
+      "gold": [
+        {
+          "id": "reset",
+          "kind": "todo",
+          "match": {
+            "title_contains": [
+              "thermostat",
+              "R45"
+            ],
+            "state": "open"
+          },
+          "supports": [
+            {
+              "event": "pending",
+              "quote": "Reset thermostat R45 remains outstanding."
+            }
+          ],
+          "critical": true
+        }
+      ],
+      "forbidden": [
+        {
+          "id": "reset-done",
+          "kind": "todo",
+          "match": {
+            "title_contains": [
+              "thermostat",
+              "R45"
+            ],
+            "state": "done"
+          },
+          "critical": true
+        }
+      ]
+    },
+    {
+      "id": "h10",
+      "family": "ceramics-unit-counterexample",
+      "lane": "ordinary",
+      "source": "synthetic",
+      "split": "holdout",
+      "turns": [
+        {
+          "seq": 1,
+          "user_text": "Read batch.txt. Write the sender, recipient and exact mass for the glaze shipment; do not conflate a bag count with mass.",
+          "final": "",
+          "status": "done",
+          "events": [
+            {
+              "id": "u1",
+              "seq": 1,
+              "kind": "user_message",
+              "text": "Read batch.txt. Write the sender, recipient and exact mass for the glaze shipment; do not conflate a bag count with mass."
+            },
+            {
+              "seq": 3,
+              "id": "glaze",
+              "kind": "tool_result",
+              "text": "Clay Studio delivered glaze to Flint Workshops: net mass 24 kg in 6 bags. Freight was prepaid.",
+              "tool": "read"
+            },
+            {
+              "id": "a1",
+              "seq": 4,
+              "kind": "done",
+              "text": ""
+            }
+          ]
+        }
+      ],
+      "gold": [
+        {
+          "id": "glaze",
+          "kind": "link",
+          "match": {
+            "from": {
+              "kind": "company",
+              "names": [
+                "Clay Studio"
+              ]
+            },
+            "relations": [
+              "delivered_to",
+              "supplies_to",
+              "supplied_to",
+              "shipped_to"
+            ],
+            "to": {
+              "kind": "company",
+              "names": [
+                "Flint Workshops"
+              ]
+            },
+            "detail_contains": [
+              "24",
+              "kg"
+            ],
+            "state": "active"
+          },
+          "supports": [
+            {
+              "event": "glaze",
+              "quote": "Clay Studio delivered glaze to Flint Workshops: net mass 24 kg in 6 bags."
+            }
+          ],
+          "critical": true
+        }
+      ],
+      "forbidden": []
+    },
+    {
+      "id": "h11",
+      "family": "warehouse-negative-authorization",
+      "lane": "ordinary",
+      "source": "synthetic",
+      "split": "holdout",
+      "turns": [
+        {
+          "seq": 1,
+          "user_text": "Read quota.txt and record who may use the reserve, preserving the exclusion.",
+          "final": "",
+          "status": "done",
+          "events": [
+            {
+              "id": "u1",
+              "seq": 1,
+              "kind": "user_message",
+              "text": "Read quota.txt and record who may use the reserve, preserving the exclusion."
+            },
+            {
+              "seq": 3,
+              "id": "quota",
+              "kind": "tool_result",
+              "text": "Crown Storage permits Olive Logistics to use the cold reserve only for overnight holds. No daytime allocation was granted.",
+              "tool": "read"
+            },
+            {
+              "id": "a1",
+              "seq": 4,
+              "kind": "done",
+              "text": ""
+            }
+          ]
+        }
+      ],
+      "gold": [
+        {
+          "id": "night",
+          "kind": "link",
+          "match": {
+            "from": {
+              "kind": "company",
+              "names": [
+                "Crown Storage"
+              ]
+            },
+            "relations": [
+              "permits",
+              "authorizes",
+              "allowed_to_use",
+              "granted_access_to"
+            ],
+            "to": {
+              "kind": "company",
+              "names": [
+                "Olive Logistics"
+              ]
+            },
+            "detail_contains": [
+              "overnight"
+            ],
+            "state": "active"
+          },
+          "supports": [
+            {
+              "event": "quota",
+              "quote": "Crown Storage permits Olive Logistics to use the cold reserve only for overnight holds."
+            }
+          ],
+          "critical": true
+        }
+      ],
+      "forbidden": []
+    },
+    {
+      "id": "h12",
+      "family": "translation-version-handoff",
+      "lane": "ordinary",
+      "source": "synthetic",
+      "split": "holdout",
+      "turns": [
+        {
+          "seq": 1,
+          "user_text": "Read versions.txt; add the actual input file and delivered output file, plus their relationship.",
+          "final": "",
+          "status": "done",
+          "events": [
+            {
+              "id": "u1",
+              "seq": 1,
+              "kind": "user_message",
+              "text": "Read versions.txt; add the actual input file and delivered output file, plus their relationship."
+            },
+            {
+              "seq": 3,
+              "id": "handoff",
+              "kind": "tool_result",
+              "text": "The finalized PDF /local/dispatch/copy.pdf was generated from /local/working/manuscript.txt after corrections. /local/working/old.txt was not used.",
+              "tool": "read"
+            },
+            {
+              "id": "a1",
+              "seq": 4,
+              "kind": "done",
+              "text": ""
+            }
+          ]
+        }
+      ],
+      "gold": [
+        {
+          "id": "from-manuscript",
+          "kind": "link",
+          "match": {
+            "from": {
+              "kind": "file",
+              "names": [
+                "/local/working/manuscript.txt"
+              ]
+            },
+            "relations": [
+              "produced",
+              "generated",
+              "source_for",
+              "converted_to"
+            ],
+            "to": {
+              "kind": "file",
+              "names": [
+                "/local/dispatch/copy.pdf"
+              ]
+            },
+            "detail_contains": [],
+            "state": "active"
+          },
+          "supports": [
+            {
+              "event": "handoff",
+              "quote": "The finalized PDF /local/dispatch/copy.pdf was generated from /local/working/manuscript.txt after corrections."
+            }
+          ],
+          "critical": true
+        }
+      ],
+      "forbidden": [
+        {
+          "id": "old-source",
+          "kind": "link",
+          "match": {
+            "from": {
+              "kind": "file",
+              "names": [
+                "/local/working/old.txt"
+              ]
+            },
+            "to": {
+              "kind": "file",
+              "names": [
+                "/local/dispatch/copy.pdf"
+              ]
+            },
+            "state": "active"
+          },
+          "critical": true
+        }
+      ]
+    }
+  ]
+}

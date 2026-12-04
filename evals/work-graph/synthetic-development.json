@@ -1,0 +1,289 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "d01",
+      "family": "school-bus-route-revision",
+      "lane": "semantic",
+      "source": "synthetic",
+      "split": "development",
+      "turns": [
+        {
+          "seq": 1,
+          "user_text": "Log the proposal to add a loop on bus route 6.",
+          "final": "The loop was proposed for route 6 and awaits review.",
+          "status": "done",
+          "events": [
+            {
+              "id": "u1",
+              "seq": 1,
+              "kind": "user_message",
+              "text": "Log the proposal to add a loop on bus route 6."
+            },
+            {
+              "id": "a1",
+              "seq": 2,
+              "kind": "done",
+              "text": "The loop was proposed for route 6 and awaits review."
+            }
+          ]
+        },
+        {
+          "seq": 2,
+          "user_text": "The council withdrew the loop and approved a stop instead.",
+          "final": "Route 6 will add a stop; the loop was withdrawn.",
+          "status": "done",
+          "events": [
+            {
+              "id": "u2",
+              "seq": 3,
+              "kind": "user_message",
+              "text": "The council withdrew the loop and approved a stop instead."
+            },
+            {
+              "id": "a2",
+              "seq": 4,
+              "kind": "done",
+              "text": "Route 6 will add a stop; the loop was withdrawn."
+            }
+          ]
+        }
+      ],
+      "gold": [
+        {
+          "id": "stop",
+          "kind": "subject",
+          "match": {
+            "kind": "other",
+            "names": [
+              "route_6_stop",
+              "Route 6 stop"
+            ],
+            "state": "active"
+          },
+          "supports": [
+            {
+              "event": "a2",
+              "quote": "Route 6 will add a stop"
+            }
+          ],
+          "critical": false
+        }
+      ],
+      "forbidden": []
+    },
+    {
+      "id": "d02",
+      "family": "sports-registration-check",
+      "lane": "ordinary",
+      "source": "synthetic",
+      "split": "development",
+      "turns": [
+        {
+          "seq": 1,
+          "user_text": "Read registration.txt and record whether registration 19 completed.",
+          "final": "",
+          "status": "done",
+          "events": [
+            {
+              "id": "u1",
+              "seq": 1,
+              "kind": "user_message",
+              "text": "Read registration.txt and record whether registration 19 completed."
+            },
+            {
+              "seq": 3,
+              "id": "registered",
+              "kind": "tool_result",
+              "text": "Registration 19 was received but not accepted. Review is pending.",
+              "tool": "read"
+            },
+            {
+              "id": "a1",
+              "seq": 4,
+              "kind": "done",
+              "text": ""
+            }
+          ]
+        }
+      ],
+      "gold": [
+        {
+          "id": "pending",
+          "kind": "todo",
+          "match": {
+            "title_contains": [
+              "registration",
+              "19"
+            ],
+            "state": "open"
+          },
+          "supports": [
+            {
+              "event": "registered",
+              "quote": "Review is pending."
+            }
+          ],
+          "critical": false
+        }
+      ],
+      "forbidden": []
+    },
+    {
+      "id": "d03",
+      "family": "book-binder-result-handoff",
+      "lane": "ordinary",
+      "source": "synthetic",
+      "split": "development",
+      "turns": [
+        {
+          "seq": 1,
+          "user_text": "Read binder.txt and record who supplied the signed order.",
+          "final": "",
+          "status": "done",
+          "events": [
+            {
+              "id": "u1",
+              "seq": 1,
+              "kind": "user_message",
+              "text": "Read binder.txt and record who supplied the signed order."
+            },
+            {
+              "seq": 3,
+              "id": "supplier",
+              "kind": "tool_result",
+              "text": "Tamarind Press supplied the signed order to Yew Bindery.",
+              "tool": "read"
+            },
+            {
+              "id": "a1",
+              "seq": 4,
+              "kind": "done",
+              "text": ""
+            }
+          ]
+        }
+      ],
+      "gold": [
+        {
+          "id": "supplier",
+          "kind": "link",
+          "match": {
+            "from": {
+              "kind": "company",
+              "names": [
+                "Tamarind Press"
+              ]
+            },
+            "relations": [
+              "supplies",
+              "supplied_to",
+              "delivered_to"
+            ],
+            "to": {
+              "kind": "company",
+              "names": [
+                "Yew Bindery"
+              ]
+            },
+            "detail_contains": [],
+            "state": "active"
+          },
+          "supports": [
+            {
+              "event": "supplier",
+              "quote": "Tamarind Press supplied the signed order to Yew Bindery."
+            }
+          ],
+          "critical": false
+        }
+      ],
+      "forbidden": []
+    },
+    {
+      "id": "d04",
+      "family": "forecast-planning-vs-observation",
+      "lane": "semantic",
+      "source": "synthetic",
+      "split": "development",
+      "turns": [
+        {
+          "seq": 1,
+          "user_text": "Record the planned occupancy reading separately from the later actual reading.",
+          "final": "Forty attendees was the planning estimate for North Hall.",
+          "status": "done",
+          "events": [
+            {
+              "id": "u1",
+              "seq": 1,
+              "kind": "user_message",
+              "text": "Record the planned occupancy reading separately from the later actual reading."
+            },
+            {
+              "seq": 3,
+              "id": "planned",
+              "kind": "tool_result",
+              "text": "Occupancy estimate for North Hall: 40 attendees. No measurement yet.",
+              "tool": "read"
+            },
+            {
+              "id": "a1",
+              "seq": 4,
+              "kind": "done",
+              "text": "Forty attendees was the planning estimate for North Hall."
+            }
+          ]
+        },
+        {
+          "seq": 2,
+          "user_text": "Summarize the final measurement.",
+          "final": "North Hall final count was 37.",
+          "status": "done",
+          "events": [
+            {
+              "id": "u2",
+              "seq": 5,
+              "kind": "user_message",
+              "text": "Summarize the final measurement."
+            },
+            {
+              "seq": 7,
+              "id": "actual",
+              "kind": "tool_result",
+              "text": "Final measured occupancy at North Hall was 37 attendees.",
+              "tool": "read"
+            },
+            {
+              "id": "a2",
+              "seq": 8,
+              "kind": "done",
+              "text": "North Hall final count was 37."
+            }
+          ]
+        }
+      ],
+      "gold": [
+        {
+          "id": "hall",
+          "kind": "subject",
+          "match": {
+            "kind": "other",
+            "names": [
+              "north_hall",
+              "North Hall"
+            ],
+            "state": "active"
+          },
+          "supports": [
+            {
+              "event": "actual",
+              "quote": "Final measured occupancy at North Hall was 37 attendees."
+            }
+          ],
+          "critical": false
+        }
+      ],
+      "forbidden": []
+    }
+  ]
+}
