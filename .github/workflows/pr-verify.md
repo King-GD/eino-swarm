@@ -46,13 +46,15 @@ The fork `main` must be a verified mirror of upstream. The gate:
    or unsuccessful job rejects.
 4. Confirms the live fork `main` equals the receipt's origin SHA, and the live
    upstream `main` (`LubyRuffy/eino-swarm`) equals the receipt's upstream SHA.
-   A stale or moved reference rejects. It then re-reads the control workflow
-   and requires the same run ID and attempt to still be the newest; a
-   superseding run — even a failed one — invalidates the receipt and rejects.
+   A stale or moved reference rejects.
 5. Fetches `refs/pull/N/merge` anonymously into a bare scratch repository,
    requires the fetched commit to be the live merge SHA, and requires its two
    parents to be `[live base main, head]` in that order. The pull request
    object's cached base SHA is not trusted; the live branch reference is.
+   After the merge commit is verified, and immediately before the result is
+   published, it re-reads the control workflow and requires the same run ID
+   and attempt to still be the newest completed success; a superseding run or
+   attempt — even a failed one — invalidates the receipt and rejects.
 
 The gate uses the job's read-only token for this repository and falls back to
 anonymous public reads for the control and upstream repositories; a scoped
@@ -88,12 +90,14 @@ workflow code from the pushed `main` commit, never checks out candidate code,
 and never runs a template expression from a pull request. With its own
 `actions: write` token it:
 
-1. Lists open pull requests with `base=main` and re-reads each one until GitHub
-   has recomputed its merge on the current `main` (bounded five-second retries;
-   a null merge SHA or a stale base SHA is a pending state, not a final
-   answer). A candidate whose base SHA is not the live `main` read at start is
-   never dispatched, and a pull request that still cannot be dispatched is
-   reported with a `::warning` and left to the next push or pull-request event.
+1. Lists open pull requests with `base=main` and re-reads each one until its
+   test merge is built on the live `main` read at start: the merge SHA must
+   exist and `GET /git/commits/{merge}` must report parents exactly
+   `[live_main, head]` (bounded five-second retries). The pull object's
+   `base.sha` is not admission; it can lag a base push. A known conflict
+   (`mergeable: false`) is reported and skipped, and a missing or noncurrent
+   candidate is retried, then reported with a `::warning` and left to the next
+   push or pull-request event.
 2. Reads this workflow's queued/in-progress runs and skips a pull request whose
    exact merge candidate already has an active run (the run name is
    `PR #<number> <merge>`).
