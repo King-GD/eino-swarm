@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/LubyRuffy/eino-swarm/internal/store"
 )
 
 // scriptedToolReply makes the offline model answer with one tool call.
@@ -43,5 +45,43 @@ func modelJSONReceiptBody(t *testing.T, content string) string {
 		t.Errorf("invalid graph source reference in model receipt: %q", content)
 		return content
 	}
+	if passages, ok := strings.CutPrefix(remaining, `"`+graphSourcePassagesField+`":`); ok && strings.HasPrefix(passages, "[") {
+		decoder := json.NewDecoder(strings.NewReader(passages))
+		var excerpts []store.GraphCitationPassage
+		if err := decoder.Decode(&excerpts); err != nil || len(excerpts) == 0 {
+			t.Errorf("invalid graph passages in model receipt: %q", content)
+			return content
+		}
+		remaining = strings.TrimPrefix(passages[decoder.InputOffset():], ",")
+	}
 	return "{" + remaining
+}
+
+func TestModelJSONReceiptBodyPreservesOriginalToolBytes(t *testing.T) {
+	body := `{"status":"done", "output":"line 1, [line 2]"}`
+	passages := store.GraphCitationPassages(store.GraphCitationSource{
+		ThreadID: "thread", TurnID: "turn", Seq: 11, Text: body,
+	}, 11)
+	withPassages := graphSourceContent(body, 11, passages...)
+	if !strings.Contains(withPassages, graphSourcePassagesField) {
+		t.Fatal("test receipt did not get passage metadata")
+	}
+	withToolField := `{"__zwai_graph_passages":"tool value","status":"done"}`
+	for _, test := range []struct {
+		name    string
+		content string
+		want    string
+	}{
+		{"original", body, body},
+		{"source ref only", graphSourceContent(body, 11), body},
+		{"source ref and passages", withPassages, body},
+		{"empty result", graphSourceContent("{}", 11), "{}"},
+		{"tool field", graphSourceContent(withToolField, 11), withToolField},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := modelJSONReceiptBody(t, test.content); got != test.want {
+				t.Fatalf("receipt body changed: got %q, want %q", got, test.want)
+			}
+		})
+	}
 }
