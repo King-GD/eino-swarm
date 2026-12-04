@@ -50,10 +50,13 @@ draft is visible and editable again, with recognition status in the composer.
 
 An enabled personal PC voice configuration overrides its direction while that
 PC is live and ready. LOCAL phone personal voice settings can also override each
-direction. Private PC credentials never enter the phone. Unknown Gateway grants
-keep its voice controls unavailable with **User center → Retry**; saved personal
-choices remain intact. Ordinary PC metadata polling and PC disconnection do not
-interrupt unchanged phone-owned Gateway speech.
+direction. In LOCAL mode, open **Models → Speech** to set the default, Chinese
+and English voice IDs for a personal phone model. In the account's **Speech**
+settings, a Gateway model with editable voices shows the same three choices
+from its authorized voice list. Private PC credentials never enter the phone.
+When Gateway permissions cannot be verified, **User center → Retry** checks
+them again and keeps saved personal choices. Ordinary PC metadata polling and
+PC disconnection do not interrupt unchanged phone-owned Gateway speech.
 
 Each account-managed PC connects with its own Pairlink ticket and WebSocket.
 The Gateway's online badge reflects PC presence. The mobile connection becomes
@@ -105,13 +108,17 @@ the list. Use the **Graph scope** dropdown in a project task to switch between
 findings from the current task into the project and keeps the task graph open.
 **Replay into the graph** adds supported results from completed rounds on the
 paired computer without using a model. If the graph already has records, choose
-whether to keep them or clear the graph before replay. **Enrich from text**
-uses the task's selected model to read completed answers. Both actions are
-available in the task view while the conversation is idle. Update the paired
-PC if it supports graph reads but cannot start either action.
+whether to keep them or clear the graph before replay. **Subjects and relationships**
+uses the task's selected model to save named subjects, then adds explicit
+relationships. **Enrich from text** also handles changes to existing
+relationships and to-dos. These actions are available in the task view while
+the conversation is idle. An older paired PC can still offer **Enrich from text**.
 
-A turn that used tools and has not recorded them gets one chance to write the
-graph before its answer is kept; the phone shows that wait as a short notice.
+Select words in a saved message and tap **Fix graph** to bring those words into a
+relationship draft. Confirm the two subjects and the relationship, then save
+it to the current task. Open a relationship in a node's details to change
+it, or use **Undo** in Work records to reverse the latest correction.
+
 The phone polls the PC for graph snapshots with the revision and graph owner
 it holds, every 3 seconds for the running task view and every 10 seconds otherwise.
 The PC answers unchanged only when both still match, and a failed poll keeps
@@ -143,9 +150,12 @@ high-contrast action panel, with 44px touch targets and a close button.
 On a child agent page, **Add to chat** returns to the parent conversation with
 the quote in the draft; it does not send the message. Read aloud is available when the
 selected PC’s speech output is enabled and ready, using the same phone speech
-route and player as completed answers. In a Chinese UI, English selections
-also offer Translate; the PC uses its translation role or current conversation
-model. The translation stays in a bounded panel and creates no turn or quote.
+route and player as completed answers. The main language of the selected text
+chooses the Chinese or English voice for the whole selection. An unset language
+voice or a selection without a clear language match uses the default voice.
+In a Chinese UI, English selections also offer Translate through the PC's
+translation role or current conversation model. The translation stays in a
+bounded panel and creates no turn or quote.
 Older PCs show an update message. Closing the panel, changing selection or
 conversation, leaving the screen or backgrounding cancels owned work. Tapping
 outside the panel dismisses it without replacing the system text menu.
@@ -464,8 +474,11 @@ Cancelled, vertical, short or incomplete swipes do not return, and swiping
 left does not go forward. The gesture does not use browser history.
 The `schedule` event appears as **A wait is armed.** in the transcript. The
 wait banner shows the next check, **Run now**, **Cancel wait** and, after a
-check has run, **Last check**. A quiet check updates the banner. Checks with
-findings stay in the transcript with their host completion time.
+check has run, **Last check**. **Run now** and checks watched in the open
+conversation keep their work and result in the transcript after completion,
+including when the report has no findings. An unwatched routine check with
+an empty report updates the banner quietly. Checks with findings stay in the
+transcript with their host completion time.
 An unfinished `/goal` shows an explicit **Goal mode** strip with its objective
 and Pursuing / Auto-run paused status. The strip stays visible in the chat,
 Agents, worker log and Outputs pages. Resume controls stay in the main chat; paused or blocked

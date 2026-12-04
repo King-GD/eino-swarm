@@ -234,6 +234,7 @@ func openDetail(eng *engine.Engine, threadID string, cfg config.RemoteConfig) (*
 		}
 		d.Turns = append(d.Turns, TurnView{
 			ID:           t.ID,
+			Seq:          t.Seq,
 			Status:       t.Status,
 			Text:         truncate(oneLine(text), cfg.SummaryChars),
 			UserText:     truncate(oneLine(t.UserText), cfg.SummaryChars),

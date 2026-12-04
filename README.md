@@ -8,7 +8,9 @@ One Go binary. The native window, the browser and the terminal are clients of th
 same engine, so uploads, downloads and the live event stream have one implementation.
 
 While agents work, **Work records** shows the current task's graph and ordered
-to-dos. A project task can merge its findings into the project graph. See
+to-dos. Select text in a saved message and choose **Update work records** to
+use it as the source for a relationship. A project task can merge its
+findings into the project graph. See
 [Work graph](docs/GRAPH.md).
 Paste an image to send it with your message to the conversation model.
 With an authorized gateway image model, ask chat to draw or type `/image`
@@ -71,7 +73,8 @@ go run ./cmd/zwai desktop
 `OPENAI_*` only fills blank fields on first run. Settings, themes, search and
 the rest of the keys are in [docs/CONFIG.md](docs/CONFIG.md). Configure optional AI
 actions from **Settings → Models**, including automatic naming, the work graph,
-translation and voice.
+translation and voice. Open **Optional AI features → Read aloud** to set the
+Chinese and English voices, then select text and click **Read aloud** to try them.
 
 ### Linux installation without a build toolchain
 

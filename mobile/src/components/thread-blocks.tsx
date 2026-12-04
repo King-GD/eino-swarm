@@ -36,10 +36,12 @@ import type { HistoryWork } from "@/lib/rpc"
 import { LazyHistoryWork } from "@/components/lazy-history-work"
 import { gatewayImageCode } from "@/lib/paired-image-generation"
 import { MarqueeText } from "../../../frontend/src/components/app/marquee"
+import { bindGraphTextSource } from "../../../frontend/src/lib/graph/corrections"
 import { cloudToolArguments } from "../../../frontend/src/lib/cloud-tool-arguments"
 import { isModelRequestBlocked, visibleModelRequestNotices } from "../../../frontend/src/lib/model-request-blocked"
 
 export function renderBlock(b: CompactBlock, imageOwner?: TranscriptImageOwner, providerId?: string, thoughtPreview?: string) {
+  const graphSource = b.streaming || b.graphSource?.rawText !== b.text ? undefined : b.graphSource
   if (b.kind === "turn_end") {
     const at = new Date(b.text)
     const valid = Number.isFinite(at.getTime())
@@ -59,7 +61,7 @@ export function renderBlock(b: CompactBlock, imageOwner?: TranscriptImageOwner, 
     return (
       // A bubble as wide as the screen for three words reads as a banner.
       // What you said hugs its own text and sits on the side you typed from.
-      <div data-quote-text="" className={cn("ml-auto w-fit min-w-0 max-w-[85%] wrap-break-word rounded-2xl px-3 py-2 text-sm",
+      <div data-quote-text="" ref={(node) => bindGraphTextSource(node, graphSource)} className={cn("ml-auto w-fit min-w-0 max-w-[85%] wrap-break-word rounded-2xl px-3 py-2 text-sm",
         steer ? "bg-accent" : "bg-secondary text-secondary-foreground")}>
         {imageOwner && images?.length ? (
           <div className={cn("flex flex-col gap-2", text && "mb-2")}>
@@ -77,7 +79,7 @@ export function renderBlock(b: CompactBlock, imageOwner?: TranscriptImageOwner, 
     const text = dropPackedJson(b.text)
     if (!text) return null
     return (
-      <div data-quote-text="" className={cn("mr-4 min-w-0 wrap-break-word text-sm leading-snug", b.streaming && "opacity-90")}>
+      <div data-quote-text="" ref={(node) => bindGraphTextSource(node, graphSource)} className={cn("mr-4 min-w-0 wrap-break-word text-sm leading-snug", b.streaming && "opacity-90")}>
         <PhoneMarkdown text={text} streaming={b.streaming} />
         {!b.streaming ? <SpeechActions id={b.id} text={text} providerId={providerId} /> : null}
       </div>

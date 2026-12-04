@@ -16,7 +16,7 @@ import { imageGenerationLabel } from "./image-generation-labels"
 import { iterationConfirmationText, parseIterationConfirmation, settleIterationLimits, type IterationConfirmation } from "./iteration-limit"
 import { flatten, jsonPreview, looksPacked } from "./tool-preview"
 import { scheduleToolNotice } from "./inbox-preview"
-import { quietScheduleTurns, scheduleReportOutcome } from "./schedule"
+import { quietScheduleTurns, scheduleCompletionQuiet, scheduleReportOutcome } from "./schedule"
 import { modelBackoffNotice, scheduleAnswerBackoff, type ScheduleAnswerBackoff } from "../../../frontend/src/lib/transcript-backoff"
 
 export type BlockKind =
@@ -66,8 +66,10 @@ export type CompactBlock = {
   messageId?: string
   writing?: boolean
   sourceSeq?: number
+  graphSource?: { threadId: string; turnId: string; seq: number; rawText: string }
   cooldownId?: string
   scheduleCheck?: "fired" | "quiet" | "findings"
+  scheduleQuiet?: boolean
   generation?: GenerationInterruption
   backoff?: ScheduleAnswerBackoff
   confirm?: IterationConfirmation
@@ -131,6 +133,15 @@ export function applyEvent(blocks: CompactBlock[], ev: RemoteEvent): CompactBloc
     const added = positions[i] === undefined
     let block = worker ? { ...reduced[i], agentId: worker, id: own.some((b) => b.id === reduced[i].id) ? reduced[i].id : `${worker}:${reduced[i].id}` } : reduced[i]
     if (added) block = { ...block, sourceSeq: ev.seq, turnId: block.turnId ?? ev.turn_id }
+    // The legacy answer reducer can finish an existing streaming block in
+    // place. Use the terminal event as the source, leaving its display row ID
+    // and history ordering alone.
+    if (reduced[i] !== own[i] && ev.graph_source && ev.turn_id && ev.seq > 0 &&
+      ev.text === block.text && (block.kind === "user" || block.kind === "steer" || block.kind === "answer")) {
+      block = { ...block, graphSource: { threadId: ev.thread_id, turnId: ev.turn_id, seq: ev.seq, rawText: ev.text } }
+    } else if (block.graphSource && block.graphSource.rawText !== block.text) {
+      block = { ...block, graphSource: undefined }
+    }
     if (added) {
       // Unstored deltas all have sequence zero. Their rendered identities
       // must outlive the stream without colliding with a later model call.
@@ -466,7 +477,11 @@ function applyEventForAgent(blocks: CompactBlock[], ev: RemoteEvent): CompactBlo
     case "done": {
       const cancelled = ev.err === "interrupted" || ev.err === "stopped before collecting worker results"
       const pendingStatus = cancelled ? "cancelled" : "unknown"
-      const ended = { id: ev.kind === "done" ? blockId(ev) : `${blockId(ev)}:end`, kind: "turn_end" as const, text: ev.created_at }
+      const ended: CompactBlock = {
+        id: ev.kind === "done" ? blockId(ev) : `${blockId(ev)}:end`, kind: "turn_end", text: ev.created_at,
+      }
+      const quiet = scheduleCompletionQuiet(next, ev)
+      if (quiet !== undefined) ended.scheduleQuiet = quiet
       const settled = next.map((block): CompactBlock => {
         const current = ev.kind === "done" && block.streaming ? { ...block, streaming: false } : block
         if (current.turnId === ev.turn_id && current.imageGeneration?.status === "running") {

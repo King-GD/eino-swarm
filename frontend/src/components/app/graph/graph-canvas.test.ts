@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
+import { graphPicture } from "@/lib/graph/picture"
+import type { GraphSubject } from "@/lib/graph/types"
 import {
   drawLabels, drawLink, drawNode, drawPointerArea, ringDash, truncateLabel,
   type CanvasLink, type CanvasNode, type DrawState, type Palette,
@@ -51,16 +53,43 @@ describe("the ring around a subject", () => {
     drawNode(node(), marked.ctx, 1, state({ highlighted: new Set(["a"]) }), palette)
     expect(marked.calls.alpha).toEqual([])
   })
+
+  it("draws the scope as a diamond with no analysis ring or hit area", () => {
+    const { ctx, calls } = recorder()
+    const scope = node({ scope: true })
+    drawNode(scope, ctx, 1, state(), palette)
+    expect(ctx.moveTo).toHaveBeenCalledTimes(1)
+    expect(ctx.lineTo).toHaveBeenCalledTimes(3)
+    expect(ctx.arc).not.toHaveBeenCalled()
+    expect(calls.offsets).toEqual([])
+    drawPointerArea(scope, "red", ctx)
+    expect(ctx.fill).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe("links", () => {
-  it("are always solid, because a dashed line already means something on a node", () => {
+  it("keeps the subjects connected through scope after their old relationship is superseded", () => {
+    const subjects: GraphSubject[] = ["a", "b"].map(id => ({
+      id, kind: "other", name: id, attrs: {}, status: "lead", version: 1, updated_at: "",
+    }))
+    const picture = graphPicture({
+      subjects,
+      links: [{ id: "old", from: "a", to: "b", rel: "contains", status: "superseded" }],
+    })
+    expect(picture.subjects).toEqual(subjects)
+    expect(picture.links).toEqual([])
+    expect(picture.scope?.representatives).toEqual(["a", "b"])
+  })
+
+  it("draws recorded relationships as solid arrows and membership as dashed lines", () => {
     const { ctx, calls } = recorder()
     const link: CanvasLink = { source: node({ id: "a", x: 0 }), target: node({ id: "b", x: 100 }), retracted: false }
     drawLink(link, ctx, 1, state(), palette)
     drawLink({ ...link, retracted: true }, ctx, 1, state(), palette)
-    expect(calls.dash).toEqual([[], []])
+    drawLink({ ...link, scope: true }, ctx, 1, state(), palette)
+    expect(calls.dash).toEqual([[], [], [4, 3]])
     expect(calls.alpha).toEqual([0.4])
+    expect(ctx.fill).toHaveBeenCalledTimes(2)
   })
 })
 
@@ -98,6 +127,7 @@ describe("labels", () => {
     expect(names(paint([small], state(), viewport, 0.2))).toEqual([])
     expect(names(paint([small], state({ selected: small.id }), viewport, 0.2))).toEqual([small.label])
     expect(names(paint([small], state(), viewport, 0.6))).toEqual([small.label])
+    expect(names(paint([{ ...small, label: "Current task", scope: true }], state(), viewport, 0.2))).toEqual(["Current task"])
   })
 
   it("keeps labels on the canvas and skips unplaced nodes", () => {

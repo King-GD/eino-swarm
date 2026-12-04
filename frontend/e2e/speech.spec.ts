@@ -157,6 +157,93 @@ test("speech drawers hide diagnostics until enabled, then record and play", asyn
   }
 })
 
+test("selected text plays the saved Chinese or English voice across all of its segments", async ({ page, request }) => {
+  const savedSpeech = async () => (await (await request.get("/api/settings")).json()).settings.speech
+  const previous = await savedSpeech()
+  const upstreamRequests: unknown[] = []
+  const appRequests: unknown[] = []
+  const upstream = createServer((req, res) => {
+    if (req.method !== "POST" || req.url !== "/v1/audio/speech") {
+      res.writeHead(404).end()
+      return
+    }
+    void (async () => {
+      const chunks: Buffer[] = []
+      for await (const chunk of req) chunks.push(Buffer.from(chunk))
+      const { input, voice, language } = JSON.parse(Buffer.concat(chunks).toString())
+      upstreamRequests.push({ input, voice, ...(language === undefined ? {} : { language }) })
+      res.writeHead(200, { "Content-Type": "audio/wav" }).end(wave())
+    })().catch(() => { res.destroy() })
+  })
+  await new Promise<void>(resolve => upstream.listen(0, "127.0.0.1", resolve))
+  const address = upstream.address()
+  if (!address || typeof address === "string") throw new Error("Speech fixture did not listen")
+  try {
+    expect((await request.put("/api/settings", { data: { speech: {
+      output: { enabled: true, source: "custom", base_url: `http://127.0.0.1:${address.port}/v1`, model: "fixture-tts", format: "wav", voice: "fixture-default" },
+      limits: { ...previous.limits, chunk_chars: 8 },
+    } } })).ok()).toBe(true)
+    await page.addInitScript(() => {
+      const start = AudioBufferSourceNode.prototype.start
+      AudioBufferSourceNode.prototype.start = function (...args) {
+        if (this.buffer?.length) {
+          const observed = window as Window & { playedSpeechSegments?: number }
+          observed.playedSpeechSegments = (observed.playedSpeechSegments ?? 0) + 1
+        }
+        return Reflect.apply(start, this, args)
+      }
+    })
+    page.on("request", outgoing => {
+      if (outgoing.method() === "POST" && new URL(outgoing.url()).pathname === "/api/audio/speech") {
+        appRequests.push(outgoing.postDataJSON())
+      }
+    })
+    await freshConversation(page)
+    await page.getByRole("button", { name: "Settings", exact: true }).click()
+    const settings = page.getByRole("dialog", { name: "Settings", exact: true })
+    await settings.getByRole("tab", { name: "Models", exact: true }).click()
+    await settings.getByRole("button", { name: "Configure Read aloud", exact: true }).click()
+    const output = page.getByRole("dialog", { name: "Read aloud", exact: true })
+    await expect(output.getByLabel("Default voice ID", { exact: true })).toHaveValue("fixture-default")
+    await output.getByLabel("Chinese voice ID", { exact: true }).fill("fixture-chinese")
+    await output.getByLabel("English voice ID", { exact: true }).fill("fixture-english")
+    await expect.poll(async () => (await savedSpeech()).output).toMatchObject({
+      voice: "fixture-default", voice_zh: "fixture-chinese", voice_en: "fixture-english",
+    })
+    await output.getByRole("button", { name: "Close", exact: true }).click()
+    await settings.getByRole("button", { name: "Back to app", exact: true }).click()
+
+    const readSelection = async (text: string, lastSegmentCount: number) => {
+      await send(page, text)
+      await waitForIdle(page)
+      await page.getByTestId("user-message").getByText(text, { exact: true }).selectText()
+      const read = page.getByRole("menuitem", { name: "Read aloud", exact: true })
+      await read.click()
+      await expect.poll(() => page.evaluate(() => (window as Window & { playedSpeechSegments?: number }).playedSpeechSegments ?? 0)).toBe(lastSegmentCount)
+      await expect(read).toBeVisible()
+    }
+    // The first request is English by itself. The entire selection controls its voice.
+    await readSelection("OpenAI. 这段话应该用中文朗读。", 3)
+    await readSelection("Hello.", 4)
+    await readSelection("12345", 5)
+    expect(appRequests).toEqual([
+      { text: "OpenAI.", language: "zh" }, { text: "这段话应该用中", language: "zh" }, { text: "文朗读。", language: "zh" },
+      { text: "Hello.", language: "en" }, { text: "12345" },
+    ])
+    expect(upstreamRequests).toEqual([
+      { input: "OpenAI.", voice: "fixture-chinese" },
+      { input: "这段话应该用中", voice: "fixture-chinese" },
+      { input: "文朗读。", voice: "fixture-chinese" },
+      { input: "Hello.", voice: "fixture-english" },
+      { input: "12345", voice: "fixture-default" },
+    ])
+  } finally {
+    upstream.closeAllConnections()
+    await new Promise<void>(resolve => upstream.close(() => resolve()))
+    await request.put("/api/settings", { data: { speech: previous } })
+  }
+})
+
 test("read aloud points to the account when billing is declined", async ({ page, request }) => {
   const previous = (await (await request.get("/api/settings")).json()).settings.speech
   const upstream = createServer((req, res) => {

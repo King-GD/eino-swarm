@@ -807,7 +807,7 @@ export const api = {
     }),
   answerTurn: (
     id: string,
-    body: { call_id?: string; text?: string; answers?: Record<string, { answers: string[] }> },
+    body: { expected_turn_id?: string; call_id?: string; text?: string; answers?: Record<string, { answers: string[] }> },
   ) =>
     request<{ answered: boolean }>(`/api/threads/${id}/answers`, {
       method: "POST",

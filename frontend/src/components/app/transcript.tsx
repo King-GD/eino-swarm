@@ -27,6 +27,7 @@ import { CompactNotice } from "@/components/app/compact-notice"
 import { CloudToolNotice } from "@/components/app/cloud-tool-notice"
 import { isScheduleNotice, ScheduleNotice } from "@/components/app/schedule-notice"
 import { MemoMarkdown } from "@/components/app/markdown"
+import { bindGraphTextSource } from "@/lib/graph/corrections"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -158,14 +159,21 @@ export function Transcript({
   const liveAt = liveTurn ? groups.map((group) => group.turnId).lastIndexOf(liveTurn) : -1
   const pulseReceivedAt = useMemo(() => Date.now(), [state.pulse])
   const activity = state.running ? { pulse: state.pulse, workers: liveWorkers(state), receivedAt: pulseReceivedAt } : undefined
-  const beginEdit = useCallback((seq: number) => setEditingSeq(seq), [])
-  const cancelEdit = useCallback(() => setEditingSeq(null), [])
   const findNeedle = findQuery.trim().toLowerCase()
+  const threadId = useApp((s) => s.activeId)
+  const rejectedEdit = useApp((s) => s.rejectedEdit?.threadId === s.activeId ? s.rejectedEdit : undefined)
+  const cancelEdit = useCallback(() => {
+    setEditingSeq(null)
+    if (threadId && useApp.getState().rejectedEdit?.threadId === threadId) useApp.setState({ rejectedEdit: undefined })
+  }, [threadId])
+  const beginEdit = useCallback((seq: number) => {
+    cancelEdit()
+    setEditingSeq(seq)
+  }, [cancelEdit])
   const revealIds = useMemo(
     () => new Set(revealBlockIds(blocks, findQuery)),
     [blocks, findQuery],
   )
-  const threadId = useApp((s) => s.activeId)
   const blockCount = manager?.blocks.length ?? 0
   const lastText = manager?.blocks.at(-1)?.text.length ?? 0
   const lastUserId = useMemo(() => {
@@ -312,7 +320,8 @@ export function Transcript({
                     onResendUser={onResendUser}
                     onRetry={b.kind === "error" && canRetryInput(b.turnId) ? () => void retryInput(b.turnId) : undefined}
                     retrying={retryingTurn === b.turnId}
-                    editing={editingSeq === b.seq && !rewindHidesEdit(state.rewindCut, b.seq)}
+                    editing={(editingSeq === b.seq || rejectedEdit?.seq === b.seq) && !rewindHidesEdit(state.rewindCut, b.seq)}
+                    editText={rejectedEdit?.seq === b.seq ? rejectedEdit.text : undefined}
                     onBeginEdit={beginEdit}
                     onCancelEdit={cancelEdit}
                   />
@@ -366,6 +375,7 @@ const BlockView = memo(function TranscriptBlockView({
   onRetry,
   retrying,
   editing,
+  editText,
   onBeginEdit,
   onCancelEdit,
 }: {
@@ -385,6 +395,7 @@ const BlockView = memo(function TranscriptBlockView({
   onRetry?: () => void
   retrying?: boolean
   editing?: boolean
+  editText?: string
   onBeginEdit?: (seq: number) => void
   onCancelEdit?: () => void
 }) {
@@ -396,6 +407,7 @@ const BlockView = memo(function TranscriptBlockView({
           block={block}
           threadId={threadId}
           editing={editing}
+          editText={editText}
           onBeginEdit={
             onResendUser && onBeginEdit ? () => onBeginEdit(block.seq) : undefined
           }
@@ -427,7 +439,8 @@ const BlockView = memo(function TranscriptBlockView({
       return <Reasoning elapsed={elapsed} block={block} reveal={reveal} defaultCollapsed={collapseProcess} />
 
     case "answer":
-      return <Answer block={block} showClock={showClock} finalAnswer={finalAnswer} completion={completion} onReadAnswer={onReadAnswer} />
+      return <Answer block={block} threadId={threadId} showClock={showClock}
+        finalAnswer={finalAnswer} completion={completion} onReadAnswer={onReadAnswer} />
 
     case "image_generation":
       return block.imageGeneration && threadId ? <GeneratedImageCard data={block.imageGeneration} threadId={threadId} /> : null
@@ -460,7 +473,7 @@ const BlockView = memo(function TranscriptBlockView({
           {t(card.pending ? "ask.waiting" : "ask.answered")}
         </p>
       }
-      return <AskCardView card={card} />
+      return <AskCardView card={card} turnId={block.turnId} />
     }
 
     case "spawn":
@@ -566,8 +579,14 @@ function MessageMeta({
   )
 }
 
-function Answer({ block, showClock, finalAnswer, completion, onReadAnswer }: {
-  block: Block; showClock?: boolean; finalAnswer?: boolean; completion?: ReactNode; onReadAnswer: () => void
+function graphEvidenceBody(node: Element | null, threadId: string | undefined, block: Block) {
+  bindGraphTextSource(node, threadId && block.turnId && !block.streaming && !block.quiet
+    ? { threadId, turnId: block.turnId, seq: block.seq, rawText: block.text }
+    : undefined)
+}
+
+function Answer({ block, threadId, showClock, finalAnswer, completion, onReadAnswer }: {
+  block: Block; threadId?: string; showClock?: boolean; finalAnswer?: boolean; completion?: ReactNode; onReadAnswer: () => void
 }) {
   const t = useT()
   const answerRef = useRef<HTMLDivElement>(null)
@@ -591,7 +610,7 @@ function Answer({ block, showClock, finalAnswer, completion, onReadAnswer }: {
     ) : null
   return (
     <div ref={answerRef} tabIndex={finalAnswer ? -1 : undefined} className="group/msg relative min-w-0 py-2" data-testid="assistant-message" data-slot="assistant-message" data-final-answer={finalAnswer || undefined}>
-      <div className="md">
+      <div className="md" ref={(node) => graphEvidenceBody(node, threadId, block)}>
         <MemoMarkdown text={block.text} streaming={block.streaming} indexFiles={finalAnswer} />
       </div>
       {showClock ? (
@@ -790,6 +809,7 @@ function UserMessage({
   block,
   threadId,
   editing,
+  editText,
   onBeginEdit,
   onCancelEdit,
   onResend,
@@ -797,6 +817,7 @@ function UserMessage({
   block: Block
   threadId?: string
   editing?: boolean
+  editText?: string
   onBeginEdit?: () => void
   onCancelEdit?: () => void
   onResend?: (text: string, seq: number) => void
@@ -810,9 +831,10 @@ function UserMessage({
   const cancelIme = useRef<(() => void) | null>(null)
   useEffect(() => {
     if (!editing) return
-    const next = parseQuotedMessage(block.text)
-    setDraft(next.quotes.length > 0 ? next.body : block.text)
-  }, [editing, block.text])
+    const text = editText ?? block.text
+    const next = parseQuotedMessage(text)
+    setDraft(next.quotes.length > 0 ? next.body : text)
+  }, [editing, editText, block.text])
   useEffect(() => () => cancelIme.current?.(), [])
 
   const submit = () => {
@@ -911,7 +933,7 @@ function UserMessage({
                 images={block.images}
                 className={block.text ? "mb-2" : undefined}
               />
-              {block.text ? <QuotedMessageBody text={block.text} /> : null}
+              {block.text ? <div ref={(node) => graphEvidenceBody(node, threadId, block)}><QuotedMessageBody text={block.text} /></div> : null}
             </div>
             <MessageMeta at={block.at} timeTestId="user-message-time" timeFirst>
               {block.text ? (

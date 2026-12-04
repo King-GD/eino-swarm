@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test"
 
-test("a quiet check updates the phone wait and preserves the previous finding", async ({ page }, info) => {
+test("Run now keeps its result through an empty report and reopening the phone conversation", async ({ page }, info) => {
   await page.addInitScript(() => localStorage.setItem("zwai.phone.locale", "en"))
   await page.goto("/?mock=1&tick=0&history=quiet-wait")
   const back = page.getByRole("button", { name: "Back", exact: true })
@@ -16,22 +16,25 @@ test("a quiet check updates the phone wait and preserves the previous finding", 
   await expect(last).toHaveCount(0)
   await expect(transcript).toContainText("Earlier finding.")
   await expect(transcript.getByTestId("turn-boundary")).toHaveCount(1)
-  const previousChat = await transcript.innerText()
-
   await banner.getByRole("button", { name: "Run now" }).click()
+  await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible()
+  const result = transcript.getByText("The latest check completed successfully.")
+  await expect(result).toBeVisible()
   await expect(last).toBeVisible()
   await expect(next).toBeVisible()
   const checked = await last.getAttribute("datetime")
   expect(Date.parse((await next.getAttribute("datetime"))!) - Date.parse(checked!)).toBe(9 * 60_000)
-  await expect(transcript).toHaveText(previousChat, { useInnerText: true })
-  await expect(transcript.getByTestId("turn-boundary")).toHaveCount(1)
-  await page.screenshot({ path: info.outputPath("quiet-check-phone.png"), animations: "disabled" })
+  await expect(transcript).toContainText("Earlier finding.")
+  await expect(result).toBeVisible()
+  await expect(transcript.getByTestId("turn-boundary")).toHaveCount(2)
+  await page.screenshot({ path: info.outputPath("manual-check-phone.png"), animations: "disabled" })
 
   await back.click()
   await openWait.click()
   await expect(last).toHaveAttribute("datetime", checked!)
-  await expect(transcript).toHaveText(previousChat, { useInnerText: true })
-  await expect(transcript.getByTestId("turn-boundary")).toHaveCount(1)
+  await expect(transcript).toContainText("Earlier finding.")
+  await expect(result).toBeVisible()
+  await expect(transcript.getByTestId("turn-boundary")).toHaveCount(2)
 })
 
 for (const host of ["legacy", "modern"]) {

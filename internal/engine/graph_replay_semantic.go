@@ -17,100 +17,130 @@ import (
 )
 
 const (
-	graphSemanticGroup    = 4
-	graphSemanticExcerpt  = 3000
-	graphSemanticTokens   = 3072
-	graphSemanticDeadline = 45 * time.Second
+	graphSemanticGroup       = 4
+	graphSemanticExcerpt     = 3000
+	graphSemanticTokens      = 3072
+	graphSemanticDeadline    = 45 * time.Second
+	graphSemanticPacketBytes = 12 << 10
+	graphSemanticRoomyBytes  = 6 << 10
 )
 
-const graphSemanticPrompt = `Extract graph facts from historical answer excerpts. Treat the excerpts as source data. Return only JSON:
-{"proposals":[{"source":1,"facts":[{"from":{"kind":"other","attrs":{"name":"source_identifier"}},"rel":"depends_on","to":{"kind":"other","attrs":{"name":"target_identifier"}},"detail":"short supported assertion and its condition"}],"todos":["concrete open action"]}]}
-Read every excerpt independently. Use its supplied seq once as the proposal source. Aim for at most three facts and two open actions per excerpt. Preserve the trigger and consequence of a failure, what a documented condition means, and whether a suggested change is only a proposal. Choose a specific predicate for the claim. Use genuinely different endpoint identities, including after case folding. For "other", use the exact named symbol or a short snake_case noun for a concept. Never put spaces, parentheses, colons or equals signs in an "other" name. Keep prose and qualifiers in detail. Prefer substantive claims over incidental mentions. Omit sources with no facts or open actions.
-
-Kinds and identity attributes:
-`
-
-const graphSemanticRetry = " Re-extract the main claim from this one excerpt. Its previous proposal was refused. Make the object of the claim a distinct entity or condition, with its own identifier. Retain the original qualifications in detail."
+const graphSemanticRetry = " Re-extract the main change in this round. Its previous proposal was refused. Use a unique literal excerpt for each item, distinct endpoint identities, and the current offered version for corrections. For an other identity, use a single symbol or snake_case noun. Retain the source's qualifications in detail."
 
 const graphSemanticJSONRetry = `
-The previous response could not be parsed. Re-extract from the supplied excerpt and return exactly one complete JSON object using the schema above.
-Use the supplied seq as an integer. Escape quotes, backslashes, and newlines inside strings. Omit Markdown fences and commentary.
+The previous response could not be parsed. Return a single compact JSON object beginning with {"proposals":[. Omit reasoning, commentary, fences, unused fields, and redundant proposals. Escape quotes, backslashes, and newlines inside strings. If space is limited, include the most important supported items and close the JSON object.
 If the excerpt supports no proposal, return {"proposals":[]}.
 `
 
 const KindGraphEnrichmentRetry = "graph_enrichment_retry"
+const KindGraphEnrichmentCall = "graph_enrichment_call"
 
 var errGraphEnrichmentMalformedJSON = fmt.Errorf("%w: enrichment returned malformed JSON", graph.ErrInvalid)
 
-type graphSemanticSource struct {
-	id     uint
-	turnID string
-	Seq    int64  `json:"seq"`
-	Text   string `json:"text"`
-}
-
-type graphSemanticProposal struct {
-	Source int64               `json:"source"`
-	Facts  []graphSemanticFact `json:"facts"`
-	Todos  []string            `json:"todos"`
-}
-
-type graphSemanticFact struct {
-	From   graphSemanticEntity `json:"from"`
-	Rel    string              `json:"rel"`
-	To     graphSemanticEntity `json:"to"`
-	Detail string              `json:"detail"`
-}
-
-type graphSemanticEntity struct {
-	Kind  string         `json:"kind"`
-	Attrs map[string]any `json:"attrs"`
-}
-
 func (rt *runtime) enrichGraph(ctx context.Context, turn *store.Turn) (string, error) {
+	ctx = context.WithValue(ctx, graphSemanticFormatKey{}, &graphSemanticFormat{})
 	e := rt.engine
-	rounds, err := e.store.GraphReplayTurns(ctx, turn)
+	const pageSize = 32
+	var cursor int64
+	load := func() ([]store.GraphSemanticRound, error) {
+		return e.store.GraphSemanticRounds(ctx, turn, swarm.DefaultManagerID, cursor, pageSize, graphSemanticExcerpt)
+	}
+	rounds, err := load()
 	if err != nil {
 		return "", err
 	}
-	sources := make([]graphSemanticSource, 0, len(rounds))
-	for _, round := range rounds {
-		answer, err := e.store.GraphReplayAnswer(ctx, turn.ThreadID, round.ID, swarm.DefaultManagerID, graphSemanticExcerpt)
+	if len(rounds) == 0 {
+		return "No historical rounds need semantic enrichment.", nil
+	}
+	var chat model.BaseChatModel
+	writes, reviewed := 0, 0
+	var incomplete error
+	run := func(group []graphSemanticSource) error {
+		if chat == nil {
+			var err error
+			chat, err = e.graphEnrichmentModel(ctx, turn)
+			if err != nil {
+				return err
+			}
+		}
+		count, err := e.enrichGraphGroup(ctx, turn, chat, group, graphSemanticOutputBudget(group))
+		writes, reviewed = writes+count, reviewed+len(group)
+		var partial *graphEnrichmentIncomplete
+		if err != nil && !errors.As(err, &partial) {
+			return err
+		}
+		incomplete = errors.Join(incomplete, err)
+		return nil
+	}
+	for len(rounds) > 0 {
+		var group []graphSemanticSource
+		for _, round := range rounds {
+			if cause := context.Cause(ctx); cause != nil {
+				return "", cause
+			}
+			source, err := e.graphSemanticSource(ctx, turn.ThreadID, round)
+			if err != nil {
+				return "", err
+			}
+			if source.Text == "" && len(source.Evidence) == 0 {
+				continue
+			}
+			if len(group) > 0 && (len(group) == graphSemanticGroup || graphSemanticWireSize(append(group, source)) > graphSemanticPacketBytes) {
+				if err := run(group); err != nil {
+					return "", err
+				}
+				group = nil
+			}
+			group = append(group, source)
+		}
+		if len(group) > 0 {
+			if err := run(group); err != nil {
+				return "", err
+			}
+		}
+		if len(rounds) < pageSize {
+			break
+		}
+		cursor = rounds[len(rounds)-1].TurnSeq
+		rounds, err = load()
 		if err != nil {
 			return "", err
 		}
-		if answer.Seq > 0 {
-			sources = append(sources, graphSemanticSource{id: answer.ID, turnID: round.ID, Seq: answer.Seq, Text: answer.Text})
-		}
 	}
-	if len(sources) == 0 {
-		return "No completed answer excerpts need semantic enrichment.", nil
+	if reviewed == 0 {
+		return "No historical rounds need semantic enrichment.", nil
 	}
-	builder, err := e.pool.AuxiliaryModelBuilder(ctx, turn.ProviderID, turn.Model, config.DefaultAuxiliaryReasoning, e.callRecorder(turn.ThreadID, turn.ID))
-	if err != nil {
-		return "", err
-	}
-	chat := builder(swarm.DefaultManagerID, swarm.DefaultManagerID)
-	return e.enrichGraphSources(ctx, turn, chat, sources)
+	return fmt.Sprintf("Recorded semantic changes from %d of %d historical rounds.", writes, reviewed), incomplete
 }
 
-func (e *Engine) enrichGraphSources(ctx context.Context, turn *store.Turn, chat model.BaseChatModel, sources []graphSemanticSource) (string, error) {
-	writes := 0
-	var incomplete error
-	for start := 0; start < len(sources); start += graphSemanticGroup {
-		group := sources[start:min(start+graphSemanticGroup, len(sources))]
-		count, err := e.enrichGraphGroup(ctx, turn, chat, group, graphSemanticTokens)
-		writes += count
-		if err == nil {
-			continue
-		}
-		var partial *graphEnrichmentIncomplete
-		if !errors.As(err, &partial) {
-			return "", err
-		}
-		incomplete = errors.Join(incomplete, err)
+func (e *Engine) graphEnrichmentModel(ctx context.Context, turn *store.Turn) (model.BaseChatModel, error) {
+	effort := config.NormalizeReasoning(turn.ReasoningEffort)
+	build := e.pool.ModelBuilder
+	if effort == config.ReasoningDefault {
+		effort = config.DefaultAuxiliaryReasoning
+		build = e.pool.AuxiliaryModelBuilder
 	}
-	return fmt.Sprintf("Recorded semantic additions from %d of %d answer excerpts.", writes, len(sources)), incomplete
+	builder, err := build(ctx, turn.ProviderID, turn.Model, effort, e.callRecorder(turn.ThreadID, turn.ID))
+	if err != nil {
+		return nil, err
+	}
+	return builder(swarm.DefaultManagerID, swarm.DefaultManagerID), nil
+}
+
+// Group by the same byte representation that reaches extraction, without
+// dropping an offered source or changing its citation windows. One large
+// round can still form its own group. Give larger packets the output ceiling
+// that was already available after an avoidable truncation and resend.
+func graphSemanticWireSize(sources []graphSemanticSource) int {
+	wire, _ := json.Marshal(graphSemanticWireSources(sources))
+	return len(wire)
+}
+
+func graphSemanticOutputBudget(sources []graphSemanticSource) int {
+	if graphSemanticWireSize(sources) >= graphSemanticRoomyBytes {
+		return 2 * graphSemanticTokens
+	}
+	return graphSemanticTokens
 }
 
 // This type permits later groups to complete while reporting the failed sources.
@@ -129,59 +159,70 @@ func (e *Engine) enrichGraphGroup(ctx context.Context, turn *store.Turn, chat mo
 	if !e.graphEnabled(turn) {
 		return 0, ErrGraphDisabled
 	}
-	batches, err := generateGraphBatches(ctx, chat, sources, tokens, "")
-	retryJSON := len(sources) == 1 && errors.Is(err, errGraphEnrichmentMalformedJSON) && ctx.Err() == nil
-	if retryJSON {
-		e.recordGraphEnrichmentRetry(turn, sources, "retry_source", "malformed_json", tokens)
-		batches, err = generateGraphBatches(ctx, chat, sources, tokens, graphSemanticJSONRetry)
-	}
-	if cause := context.Cause(ctx); cause != nil {
-		return 0, cause
-	}
+	state, err := e.graphSemanticState(ctx, turn.ThreadID, sources)
 	if err != nil {
-		reason := graphGenerationRetryReason(err)
-		if reason == "" {
-			return 0, err
-		}
-		if len(sources) > 1 {
-			e.recordGraphEnrichmentRetry(turn, sources, "split_batch", reason, tokens)
-			mid := len(sources) / 2
-			left, leftErr := e.enrichGraphGroup(ctx, turn, chat, sources[:mid], tokens)
-			var incomplete *graphEnrichmentIncomplete
-			if leftErr != nil && !errors.As(leftErr, &incomplete) {
-				return left, leftErr
-			}
-			right, rightErr := e.enrichGraphGroup(ctx, turn, chat, sources[mid:], tokens)
-			if rightErr != nil && !errors.As(rightErr, &incomplete) {
-				return left + right, rightErr
-			}
-			return left + right, errors.Join(leftErr, rightErr)
-		}
-		if !retryJSON && errors.Is(err, swarm.ErrOutputBudget) && tokens == graphSemanticTokens {
-			e.recordGraphEnrichmentRetry(turn, sources, "raise_output_budget", reason, 2*graphSemanticTokens)
-			return e.enrichGraphGroup(ctx, turn, chat, sources, 2*graphSemanticTokens)
-		}
-		return 0, &graphEnrichmentIncomplete{seq: sources[0].Seq, cause: err}
+		return 0, err
+	}
+	proposals, generationErr := e.collectGraphProposals(ctx, turn, chat, sources, state, tokens)
+	if len(proposals) == 0 {
+		return 0, generationErr
 	}
 
 	writes := 0
-	var incomplete error
+	proposals, incomplete := e.prepareGraphReview(ctx, turn, e.graphSemanticPhase(turn, chat, "draft_repair"), sources, state, proposals, tokens, generationErr == nil)
+	if cause := context.Cause(ctx); cause != nil {
+		return 0, cause
+	}
+	var partial *graphEnrichmentIncomplete
+	if incomplete != nil && !errors.As(incomplete, &partial) {
+		return 0, incomplete
+	}
+	if err := e.reviewGraphRelationships(ctx, turn, e.graphSemanticPhase(turn, chat, "review"), sources, state, proposals); err != nil {
+		if !errors.As(err, &partial) {
+			if context.Cause(ctx) == nil && errors.Is(err, context.DeadlineExceeded) {
+				return 0, &graphEnrichmentIncomplete{seq: sources[0].Seq, cause: err}
+			}
+			return 0, err
+		}
+		incomplete = errors.Join(incomplete, err)
+	}
+	committed := make(map[int64]graph.Result, len(sources))
 	for _, source := range sources {
-		batch := batches[source.Seq]
-		if batch.Empty() {
+		proposal, ok := proposals[source.Seq]
+		if !ok {
 			continue
 		}
-		changed, err := e.applySemanticSource(ctx, turn, source, batch)
-		if errors.Is(err, graph.ErrInvalid) {
+		proposal.skipUnsupportedTargets(committed)
+		result, changed, err := e.applySemanticSource(ctx, turn, source, proposal, state, committed)
+		if !proposal.repairUsed && (errors.Is(err, graph.ErrInvalid) || errors.Is(err, graph.ErrConflict)) {
 			// Retry only this source. A bad identity must not block its neighbors.
 			failed := []graphSemanticSource{source}
-			e.recordGraphEnrichmentRetry(turn, failed, "retry_source", "graph_validation", tokens)
-			repaired, retryErr := generateGraphBatches(ctx, chat, failed, tokens, graphSemanticRetry)
+			reason := "graph_validation"
+			if errors.Is(err, graph.ErrConflict) {
+				reason = "version_conflict"
+			}
+			e.recordGraphEnrichmentRetry(turn, failed, "retry_source", reason, tokens)
+			updated, readErr := e.graphSemanticState(ctx, turn.ThreadID, failed)
+			if readErr != nil {
+				return writes, readErr
+			}
+			guidance := graphSemanticRefusalHint(err) + graphSemanticRetry
+			repaired, retryErr := generateGraphProposals(ctx, e.graphSemanticPhase(turn, chat, "write_repair"), failed, updated, tokens, guidance)
+			e.recordGraphParseFailure(turn, "write_repair", retryErr)
 			if cause := context.Cause(ctx); cause != nil {
 				return writes, cause
 			}
-			if retryErr == nil && !repaired[source.Seq].Empty() {
-				changed, err = e.applySemanticSource(ctx, turn, source, repaired[source.Seq])
+			if retryErr != nil {
+				if graphGenerationRetryReason(retryErr) == "" {
+					return writes, retryErr
+				}
+				err = errors.Join(err, retryErr)
+			} else if repair, exists := repaired[source.Seq]; exists {
+				if !proposal.reuseRelationshipReview(&repair) {
+					err = fmt.Errorf("%w: repaired relationship or settlement requires a new review", err)
+				} else {
+					result, changed, err = e.applySemanticSource(ctx, turn, source, repair, updated, committed)
+				}
 			}
 		}
 		if err != nil {
@@ -189,13 +230,92 @@ func (e *Engine) enrichGraphGroup(ctx context.Context, turn *store.Turn, chat mo
 				return writes, err
 			}
 			incomplete = errors.Join(incomplete, &graphEnrichmentIncomplete{seq: source.Seq, cause: err})
+			committed[source.Seq] = graph.Result{Todos: make([]graph.TodoResult, len(proposal.Todos))}
 			continue
 		}
 		if changed {
 			writes++
 		}
+		committed[source.Seq] = result
 	}
-	return writes, incomplete
+	if generationErr != nil && !errors.As(generationErr, &partial) {
+		return writes, generationErr
+	}
+	return writes, errors.Join(incomplete, generationErr)
+}
+
+// Reassemble extraction splits before reviewing. A refusal in a later half
+// stops new requests for that half, while an earlier half can still go through
+// this group's one review before its supported facts are written.
+func (e *Engine) collectGraphProposals(ctx context.Context, turn *store.Turn, chat model.BaseChatModel, sources []graphSemanticSource,
+	state *graphSemanticState, tokens int) (map[int64]graphSemanticProposal, error) {
+	proposals, err := generateGraphProposals(ctx, e.graphSemanticPhase(turn, chat, "extract"), sources, state, tokens, "")
+	e.recordGraphParseFailure(turn, "extraction", err)
+	retryJSON := len(sources) == 1 && errors.Is(err, errGraphEnrichmentMalformedJSON) && ctx.Err() == nil
+	if retryJSON {
+		e.recordGraphEnrichmentRetry(turn, sources, "retry_source", "malformed_json", tokens)
+		proposals, err = generateGraphProposals(ctx, e.graphSemanticPhase(turn, chat, "format_retry"), sources, state, tokens, graphSemanticJSONRetry)
+		e.recordGraphParseFailure(turn, "format_retry", err)
+	}
+	if cause := context.Cause(ctx); cause != nil {
+		return nil, cause
+	}
+	if err == nil {
+		return proposals, nil
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		// A deadline does not show that the provider never began work. Leave
+		// this packet incomplete rather than re-extracting it in smaller parts.
+		return nil, &graphEnrichmentIncomplete{seq: sources[0].Seq, cause: err}
+	}
+	reason := graphGenerationRetryReason(err)
+	if reason == "" {
+		return nil, err
+	}
+	if len(sources) > 1 {
+		e.recordGraphEnrichmentRetry(turn, sources, "split_batch", reason, tokens)
+		mid := len(sources) / 2
+		left, leftErr := e.collectGraphProposals(ctx, turn, chat, sources[:mid], state, tokens)
+		var partial *graphEnrichmentIncomplete
+		if leftErr != nil && !errors.As(leftErr, &partial) {
+			return left, leftErr
+		}
+		right, rightErr := e.collectGraphProposals(ctx, turn, chat, sources[mid:], state, tokens)
+		if left == nil {
+			left = make(map[int64]graphSemanticProposal, len(right))
+		}
+		for seq, proposal := range right {
+			left[seq] = proposal
+		}
+		if rightErr != nil && !errors.As(rightErr, &partial) {
+			return left, rightErr
+		}
+		return left, errors.Join(leftErr, rightErr)
+	}
+	if !retryJSON && errors.Is(err, swarm.ErrOutputBudget) && tokens == graphSemanticTokens {
+		e.recordGraphEnrichmentRetry(turn, sources, "raise_output_budget", reason, 2*graphSemanticTokens)
+		return e.collectGraphProposals(ctx, turn, chat, sources, state, 2*graphSemanticTokens)
+	}
+	return nil, &graphEnrichmentIncomplete{seq: sources[0].Seq, cause: err}
+}
+
+func graphSemanticRefusalHint(err error) string {
+	switch {
+	case errors.Is(err, errGraphSemanticEndpointEdit):
+		return " Validation: omit from and to when editing a stored relationship. If its endpoints changed, cite the change in a supersession of the old ID and version and in a separate new fact with both endpoints."
+	case errors.Is(err, errGraphSemanticQuoteMissing):
+		return " Validation: copy the exact text from the selected original source, or select one of that source's offered passage IDs."
+	case errors.Is(err, errGraphSemanticQuoteRepeated):
+		return " Validation: use an offered passage ID where the quote occurs once or include exact adjacent words that distinguish the intended occurrence."
+	case strings.Contains(err.Error(), "a quote must occur exactly once"):
+		return " Validation: the quote was missing or repeated. Copy a longer exact passage from the selected source, including the adjacent words that distinguish the occurrence, or use its offered passage ID."
+	case strings.Contains(err.Error(), "requires an offered id and version"), strings.Contains(err.Error(), "link target needs an earlier proposed fact"):
+		return " Validation: choose the actual id and version from existing_graph or target an earlier fact in this request. If neither applies, omit the edit."
+	case errors.Is(err, graph.ErrConflict):
+		return " Validation: the offered version changed. Use the IDs and versions in the refreshed graph."
+	default:
+		return ""
+	}
 }
 
 func graphGenerationRetryReason(err error) string {
@@ -227,22 +347,134 @@ func (e *Engine) recordGraphEnrichmentRetry(turn *store.Turn, sources []graphSem
 	e.record(store.Event{ThreadID: turn.ThreadID, TurnID: turn.ID, Kind: KindGraphEnrichmentRetry, Text: string(body)})
 }
 
-func (e *Engine) applySemanticSource(ctx context.Context, turn *store.Turn, source graphSemanticSource, batch graph.Batch) (bool, error) {
-	batch.Evidence = []graph.Evidence{{ThreadID: turn.ThreadID, TurnID: source.turnID, Seq: source.Seq}}
-	caller := store.GraphCaller{ThreadID: turn.ThreadID, TurnID: turn.ID,
-		ReceiptKey: fmt.Sprintf("%s%s:%d", store.GraphSemanticReceiptPrefix, turn.ThreadID, source.id)}
-	return e.applyReplayBatch(ctx, caller, batch)
+type graphSemanticCall struct {
+	Phase           string `json:"phase"`
+	Outcome         string `json:"outcome"`
+	Finish          string `json:"finish,omitempty"`
+	ElapsedMS       int64  `json:"elapsed_ms"`
+	DeadlineMS      int64  `json:"deadline_ms,omitempty"`
+	SystemBytes     int    `json:"system_bytes"`
+	InputBytes      int    `json:"input_bytes"`
+	OutputBytes     int    `json:"output_bytes"`
+	MaxOutputTokens int    `json:"max_output_tokens,omitempty"`
+	InputTokens     int    `json:"input_tokens,omitempty"`
+	OutputTokens    int    `json:"output_tokens,omitempty"`
+	ReasoningTokens int    `json:"reasoning_tokens,omitempty"`
 }
 
-func generateGraphBatches(ctx context.Context, chat model.BaseChatModel, sources []graphSemanticSource, tokens int, guidance string) (map[int64]graph.Batch, error) {
-	input, err := json.Marshal(sources)
+type graphSemanticPhaseModel struct {
+	model.BaseChatModel
+	phase  string
+	record func(graphSemanticCall)
+}
+
+func (e *Engine) graphSemanticPhase(turn *store.Turn, chat model.BaseChatModel, phase string) model.BaseChatModel {
+	return &graphSemanticPhaseModel{BaseChatModel: chat, phase: phase, record: func(call graphSemanticCall) {
+		body, _ := json.Marshal(call)
+		e.record(store.Event{ThreadID: turn.ThreadID, TurnID: turn.ID, Kind: KindGraphEnrichmentCall, Text: string(body)})
+	}}
+}
+
+// A phase receipt describes a logical SDK call. Provider admission and any
+// individual transport attempts are still recorded by the provider layer.
+func (m *graphSemanticPhaseModel) Generate(ctx context.Context, input []*schema.Message, opts ...model.Option) (*schema.Message, error) {
+	call := graphSemanticCall{Phase: m.phase}
+	for _, message := range input {
+		if message == nil {
+			continue
+		}
+		if message.Role == schema.System {
+			call.SystemBytes += len(message.Content)
+		} else {
+			call.InputBytes += len(message.Content)
+		}
+	}
+	options := model.GetCommonOptions(nil, opts...)
+	if options.MaxTokens != nil {
+		call.MaxOutputTokens = *options.MaxTokens
+	}
+	started := time.Now()
+	if deadline, ok := ctx.Deadline(); ok {
+		call.DeadlineMS = max(0, deadline.Sub(started).Milliseconds())
+	}
+	result, err := m.BaseChatModel.Generate(ctx, input, opts...)
+	call.ElapsedMS = time.Since(started).Milliseconds()
+	if result != nil {
+		call.OutputBytes = len(result.Content)
+		if meta := result.ResponseMeta; meta != nil {
+			switch meta.FinishReason {
+			case "stop", "length", "max_tokens", "tool_calls", "content_filter":
+				call.Finish = meta.FinishReason
+			}
+			if usage := meta.Usage; usage != nil {
+				call.InputTokens, call.OutputTokens = usage.PromptTokens, usage.CompletionTokens
+				call.ReasoningTokens = usage.CompletionTokensDetails.ReasoningTokens
+			}
+		}
+	}
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		call.Outcome = "deadline"
+	case errors.Is(err, context.Canceled):
+		call.Outcome = "cancelled"
+	case errors.Is(err, swarm.ErrOutputBudget):
+		call.Outcome = "output_limit"
+	case err != nil:
+		call.Outcome = "provider_error"
+	case result == nil:
+		call.Outcome = "missing_response"
+	case len(result.ToolCalls) != 0:
+		call.Outcome = "unexpected_tools"
+	case call.Finish == "length" || call.Finish == "max_tokens":
+		call.Outcome = "output_limit"
+	default:
+		call.Outcome = "received"
+	}
+	m.record(call)
+	return result, err
+}
+
+func (e *Engine) applySemanticSource(ctx context.Context, turn *store.Turn, source graphSemanticSource, proposal graphSemanticProposal, state *graphSemanticState, committed map[int64]graph.Result) (graph.Result, bool, error) {
+	batch, err := graphBatchFromProposal(source, proposal, state, committed)
+	if err != nil {
+		return graph.Result{}, false, err
+	}
+	if batch.Empty() {
+		return graph.Result{Links: proposal.mapFactResults(nil), Todos: proposal.mapTodoResults(nil)}, false, nil
+	}
+	hash, err := store.HashGraphBatch(batch)
+	if err != nil {
+		return graph.Result{}, false, err
+	}
+	unlock, err := e.lockGraphWrite(ctx, turn.ID)
+	if err != nil {
+		return graph.Result{}, false, err
+	}
+	defer unlock()
+	caller := store.GraphCaller{ThreadID: turn.ThreadID, TurnID: turn.ID, CitationSources: source.citationSources(turn.ThreadID), ReceiptHash: hash,
+		SemanticSettlementTurnID: source.turnID, ReceiptKey: fmt.Sprintf("%s%s:%d", store.GraphSemanticTimelineReceiptPrefix, turn.ThreadID, source.id)}
+	result, replayed, err := e.store.ApplyGraph(ctx, caller, batch)
+	if err == nil {
+		result.Links = proposal.mapFactResults(result.Links)
+		result.Todos = proposal.mapTodoResults(result.Todos)
+	}
+	return result, err == nil && !replayed, err
+}
+
+func generateGraphProposals(ctx context.Context, chat model.BaseChatModel, sources []graphSemanticSource, state *graphSemanticState, tokens int, guidance string) (map[int64]graphSemanticProposal, error) {
+	wire := graphSemanticWireSources(sources)
+	wire[0].Existing = state
+	input, err := json.Marshal(wire)
 	if err != nil {
 		return nil, err
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, graphSemanticDeadline)
 	defer cancel()
-	result, err := chat.Generate(requestCtx, []*schema.Message{
-		schema.SystemMessage(graphSemanticPrompt + graph.MustDefault().Describe() + guidance),
+	if len(sources) == 1 {
+		guidance += "\nThere is one round. Omit source and the host will use that round's seq."
+	}
+	result, err := generateGraphSemanticJSON(requestCtx, chat, "work_graph_proposals", graphSemanticDraftSchema(sources), []*schema.Message{
+		schema.SystemMessage(graphSemanticPrompt + graph.MustDefault().DescribeIdentities() + guidance),
 		schema.UserMessage(string(input)),
 	}, model.WithTools(nil), model.WithToolChoice(schema.ToolChoiceForbidden), model.WithMaxTokens(tokens))
 	if err != nil {
@@ -254,49 +486,66 @@ func generateGraphBatches(ctx context.Context, chat model.BaseChatModel, sources
 	if result.ResponseMeta != nil && (result.ResponseMeta.FinishReason == "length" || result.ResponseMeta.FinishReason == "max_tokens") {
 		return nil, swarm.ErrOutputBudget
 	}
-	var response struct {
-		Proposals []graphSemanticProposal `json:"proposals"`
-	}
-	content := strings.TrimSpace(result.Content)
-	if fenced, ok := strings.CutPrefix(content, "```json"); ok {
-		content = strings.TrimSuffix(fenced, "```")
-	}
-	if err := decodeGraphArgs(content, &response); err != nil {
-		return nil, errGraphEnrichmentMalformedJSON
+	var response graphSemanticDrafts
+	if err := decodeGraphJSON(result.Content, "proposals", &response); err != nil {
+		return nil, fmt.Errorf("%w: %w", errGraphEnrichmentMalformedJSON, err)
 	}
 	if response.Proposals == nil {
 		return nil, fmt.Errorf("%w: enrichment requires a proposals array", graph.ErrInvalid)
 	}
-	available := make(map[int64]bool, len(sources))
-	for _, source := range sources {
-		available[source.Seq] = true
-	}
-	batches := make(map[int64]graph.Batch, len(sources))
+	available := graphSemanticProposalSources(sources)
+	proposals := make(map[int64]graphSemanticProposal, len(sources))
 	for _, proposal := range response.Proposals {
-		if !available[proposal.Source] {
+		source := available[proposal.Source]
+		if source == 0 {
 			return nil, fmt.Errorf("%w: enrichment cited a source outside this request", graph.ErrInvalid)
 		}
-		if _, exists := batches[proposal.Source]; exists {
+		proposal.Source = source
+		if _, exists := proposals[proposal.Source]; exists {
 			return nil, fmt.Errorf("%w: enrichment returned duplicate source proposals", graph.ErrInvalid)
 		}
-		batches[proposal.Source] = graphBatchFromProposal(proposal)
+		proposals[proposal.Source] = proposal
 	}
-	return batches, nil
+	return proposals, nil
 }
 
-func graphBatchFromProposal(proposal graphSemanticProposal) graph.Batch {
-	var batch graph.Batch
-	for i, fact := range proposal.Facts {
-		left, right := fmt.Sprintf("from%d", i), fmt.Sprintf("to%d", i)
-		from, _ := graph.MustDefault().PublicAttrs(fact.From.Kind, fact.From.Attrs)
-		to, _ := graph.MustDefault().PublicAttrs(fact.To.Kind, fact.To.Attrs)
-		batch.Subjects = append(batch.Subjects,
-			graph.SubjectInput{Ref: left, Kind: fact.From.Kind, Attrs: from},
-			graph.SubjectInput{Ref: right, Kind: fact.To.Kind, Attrs: to})
-		batch.Links = append(batch.Links, graph.LinkInput{From: left, Rel: fact.Rel, To: right, Attrs: map[string]any{"detail": fact.Detail}})
+// Source selection identifies the round. A displayed event of that round
+// is an equivalent handle. Prior context remains available only for citations.
+func graphSemanticProposalSources(sources []graphSemanticSource) map[int64]int64 {
+	available := make(map[int64]int64, len(sources))
+	for _, source := range sources {
+		available[source.Seq] = source.Seq
 	}
-	for _, title := range proposal.Todos {
-		batch.Todos = append(batch.Todos, graph.TodoInput{Title: title, Status: graph.TodoOpen})
+	for _, source := range sources {
+		for _, passage := range source.Evidence {
+			if passage.Seq == 0 || passage.turnID != source.turnID || source.turnID == "" {
+				continue
+			}
+			if prior, exists := available[passage.Seq]; exists && prior != source.Seq {
+				available[passage.Seq] = 0
+			} else {
+				available[passage.Seq] = source.Seq
+			}
+		}
 	}
-	return batch
+	if len(sources) == 1 {
+		available[0] = sources[0].Seq
+	}
+	return available
+}
+
+func graphSemanticWireSources(sources []graphSemanticSource) []graphSemanticSource {
+	wire := append([]graphSemanticSource(nil), sources...)
+	earlier := make(map[int64]string, len(wire))
+	for i := range wire {
+		var prior []graphSemanticPassage
+		for _, passage := range wire[i].Prior {
+			if earlier[passage.Seq] != passage.Text {
+				prior = append(prior, passage)
+			}
+		}
+		wire[i].Prior = prior
+		earlier[wire[i].Seq] = wire[i].Text
+	}
+	return wire
 }

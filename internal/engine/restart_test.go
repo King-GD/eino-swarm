@@ -49,7 +49,7 @@ func TestPrepareRestartFreezesNewTurnsAndIsIdempotent(t *testing.T) {
 	}
 	e.fireDueSchedules()
 	e.runtimeFor(th.ID).continueGoal(store.TurnDone)
-	if e.runtimeFor(th.ID).flushFollowup(store.TurnDone) {
+	if e.runtimeFor(th.ID).flushFollowup(store.TurnDone, "") {
 		t.Fatal("followup continued during restart")
 	}
 	if _, err := e.startClaimedFire(claimedFire{}); !errors.Is(err, ErrRestarting) {

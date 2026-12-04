@@ -133,7 +133,7 @@ func TestModelCallUnderARewoundTurnIsRefused(t *testing.T) {
 	if err != nil || len(events) != 1 {
 		t.Fatalf("events=%v err=%v", events, err)
 	}
-	if err := s.TruncateFromEventSeq(th.ID, events[0].Seq); err != nil {
+	if _, _, err := s.TruncateFromEventSeq(th.ID, events[0].Seq); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.AppendLLMCall(&LLMCall{ThreadID: th.ID, TurnID: removed.ID, AgentID: "memory-reviewer"}); !errors.Is(err, ErrNotFound) {

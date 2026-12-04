@@ -433,7 +433,7 @@ func (e *Engine) republishWorkerSurface(reg *swarm.Registry, toolset *tools.Set,
 	e.wireWorkerSurface(reg, toolset, pc, turn)
 	e.wireWorkerModelRecovery(reg, turn)
 	e.wireGraphRegistry(reg, turn)
-	e.wireTaskPanelRegistry(reg, toolset, turn)
+	e.wireTaskPanelRegistry(reg, toolset, turn, nil)
 	config := reg.WorkerConfiguration()
 	config.SubAgentTools = append([]tool.BaseTool(nil), reg.SubAgentTools...)
 	config.WorkerPreamble = reg.WorkerPreamble

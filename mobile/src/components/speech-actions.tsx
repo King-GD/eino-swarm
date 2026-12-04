@@ -22,7 +22,7 @@ export function SpeechActions({ id, text, providerId }: { id: string; text: stri
     if (!speech.outputReady || !speech.snapshot || !hasProse) return
     cancelPhoneSpeech()
     void speechPlayback.play(id, text, { chunkChars: speech.snapshot.limits.chunk_chars,
-      synthesize: (part, signal) => synthesizePhoneSpeech(part, signal, providerId),
+      synthesize: (part, signal, language) => synthesizePhoneSpeech(part, signal, providerId, language),
     }).catch((failure) => { if (!(failure instanceof DOMException && failure.name === "AbortError")) setError(speechFailureMessage(failure)) })
   }
   return <div className="mt-2 flex flex-wrap items-center gap-1 text-muted-foreground" data-testid="response-actions">

@@ -20,8 +20,10 @@ func TestPublicTurnErrorRewritesASilentStream(t *testing.T) {
 			t.Fatalf("the graph dump leaked: %s", got)
 		}
 	}
-	if !strings.Contains(got, "Settings") || !strings.Contains(got, "thinking") {
-		t.Fatalf("must say how to continue: %s", got)
+	// The Web client provides the settings action for this failure. Both
+	// the transcript and the persisted turn keep the actual idle budget.
+	if got != "the model sent no data for 5m0s" {
+		t.Fatalf("the public error lost the applied idle budget: %q", got)
 	}
 }
 

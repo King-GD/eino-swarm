@@ -135,6 +135,10 @@ func (p *LinkPump) dispatchAudio(req Request) {
 		p.cancelAudio(req, id)
 		return
 	}
+	if req.Op == OpAudioSpeech && !req.Language.Valid() {
+		p.refuseAudio(req, "bad_request")
+		return
+	}
 	input := req.Op == OpPut || req.Op == OpAudioTranscribe
 	view, code := p.audioAdmission(input)
 	if code != "" {
@@ -287,7 +291,7 @@ func (p *LinkPump) runAudio(ctx context.Context, req Request, j *audioJob, input
 	if input != nil {
 		text, err = service.Transcribe(ctx, *input)
 	} else {
-		audio, err = service.Synthesize(ctx, req.Text)
+		audio, err = service.SynthesizeWithLanguage(ctx, req.Text, req.Language)
 	}
 	j.cancel()
 	<-watchDone

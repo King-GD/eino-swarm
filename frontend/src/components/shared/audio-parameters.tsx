@@ -28,13 +28,17 @@ export function AudioParameterControls({ title, view, role, value, onChange, lab
   }
   return details(<div className="flex flex-col gap-3" data-testid={`audio-parameters-${role}`}>
     {!valid ? <p role="alert" className="text-sm text-destructive">{labels.invalid}</p> : null}
-    {(["voice", "response_format", "stream_format", "language"] as const).map(key => {
-      const option = p[key]; if (!option?.configurable) return null
+    {(["voice", "voice_zh", "voice_en", "response_format", "stream_format", "language"] as const).map(key => {
+      const localizedVoice = key === "voice_zh" || key === "voice_en"
+      if (localizedVoice && role !== "speech") return null
+      const option = localizedVoice ? p.voice : p[key]
+      if (!option?.configurable) return null
       const values = option.values.filter(v => key !== "response_format" || (role === "speech" ? ["mp3", "wav", "pcm"] : ["json", "verbose_json"]).includes(v))
       const invalid = value[key] !== undefined && !values.includes(value[key]!)
+      const fallback = localizedVoice ? value.voice ?? option.default : option.default
       return <label key={key} htmlFor={`${id}-${key}`} className="flex flex-col gap-1 text-sm">{labels[key]}
         <select id={`${id}-${key}`} className="rounded-md border border-input bg-background p-2" value={value[key] === undefined ? "default:" : `value:${value[key]}`} onChange={e => change(key, e.target.value === "default:" ? undefined : e.target.value.slice(6))}>
-          <option value="default:">{labels.follow}{option.default !== undefined ? ` (${option.default})` : ""}</option>
+          <option value="default:">{localizedVoice ? labels.followVoice : labels.follow}{fallback !== undefined ? ` (${fallback})` : ""}</option>
           {invalid ? <option value={`value:${value[key]}`}>{value[key]} · {labels.invalid}</option> : null}
           {values.map(v => <option key={v} value={`value:${v}`}>{v}</option>)}
         </select>

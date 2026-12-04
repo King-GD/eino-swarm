@@ -45,12 +45,12 @@ describe("phone live-turn primary action", () => {
   })
 
   it("keeps both Answer and Stop available for an active question, with no Stop for a parked wait", () => {
-    const ask: CompactBlock = { id: "q1", kind: "question", text: "Which?", pending: true, callId: "call-1", questions: [] }
+    const ask: CompactBlock = { id: "q1", kind: "question", text: "Which?", pending: true, callId: "call-1", turnId: "ask-turn", questions: [] }
     const view = harness({ id: "t1", title: "question", running: { thread_id: "t1", title: "question" } }, [ask])
     expect(view.form.getByRole("button", { name: "Stop" })).toBeEnabled()
     fireEvent.change(view.input, { target: { value: "answer" } })
     fireEvent.click(view.form.getByRole("button", { name: "Answer" }))
-    expect(view.onAnswer).toHaveBeenCalledWith("answer")
+    expect(view.onAnswer).toHaveBeenCalledWith("answer", "ask-turn", "call-1")
     expect(view.onStop).not.toHaveBeenCalled()
     view.rerender(<ThreadScreen detail={{ id: "t1", title: "wait", waiting: true }} blocks={[]}
       onBack={view.onBack} onSend={view.onSend} onInsert={view.onInsert} onStop={view.onStop}

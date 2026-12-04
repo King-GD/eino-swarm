@@ -16,12 +16,23 @@ import (
 
 func newGraphReplayHTTPEngine(t *testing.T, reply func(http.ResponseWriter, int, scheduleCompletionRequest)) (*Engine, *scheduleCompletionHTTP) {
 	t.Helper()
+	return newGraphReplayHTTPReviewEngine(t, reply, func(w http.ResponseWriter, request scheduleCompletionRequest) {
+		acceptGraphReviewFixture(t, w, request)
+	})
+}
+
+func newGraphReplayHTTPReviewEngine(t *testing.T, reply func(http.ResponseWriter, int, scheduleCompletionRequest), review func(http.ResponseWriter, scheduleCompletionRequest)) (*Engine, *scheduleCompletionHTTP) {
+	t.Helper()
 	requests := &scheduleCompletionHTTP{}
 	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var request scheduleCompletionRequest
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 			t.Errorf("decode offline request: %v", err)
 			http.Error(w, "invalid fixture request", http.StatusBadRequest)
+			return
+		}
+		if isGraphReviewFixtureRequest(request) {
+			review(w, request)
 			return
 		}
 		requests.mu.Lock()
@@ -43,12 +54,59 @@ func newGraphReplayHTTPEngine(t *testing.T, reply func(http.ResponseWriter, int,
 	return e, requests
 }
 
+func isGraphReviewFixtureRequest(req scheduleCompletionRequest) bool {
+	return len(req.Messages) == 2 && len(req.Tools) == 0 && req.ToolChoice == "none" &&
+		strings.HasPrefix(req.Messages[0].Content, graphSemanticReviewPrompt)
+}
+
+func acceptGraphReviewFixture(t *testing.T, w http.ResponseWriter, req scheduleCompletionRequest) {
+	t.Helper()
+	var items []graphReviewCandidate
+	if !isGraphReviewFixtureRequest(req) || json.Unmarshal([]byte(req.Messages[1].Content), &items) != nil || len(items) == 0 {
+		t.Error("expected candidate relations in a tool-free review request")
+		http.Error(w, "invalid candidate relations", http.StatusBadRequest)
+		return
+	}
+	decisions := make([]graphReviewDecision, len(items))
+	for i, item := range items {
+		decisions[i] = graphReviewDecision{ID: item.ID, Verdict: "supported"}
+	}
+	graphReviewFixtureReply(w, req, decisions)
+}
+
+func graphReviewFixtureReply(w http.ResponseWriter, req scheduleCompletionRequest, decisions []graphReviewDecision) {
+	body, err := json.Marshal(map[string]any{"reviews": decisions})
+	if err != nil {
+		http.Error(w, "cannot encode review fixture", http.StatusInternalServerError)
+		return
+	}
+	writeContextFlowReply(w, req.Stream, map[string]any{"content": string(body)}, "stop")
+}
+
 func isGraphSemanticFixtureRequest(req scheduleCompletionRequest) bool {
 	return len(req.Messages) == 2 && len(req.Tools) == 0 && req.ToolChoice == "none" &&
 		strings.HasPrefix(req.Messages[0].Content, graphSemanticPrompt)
 }
 
 func graphSemanticFixtureReply(w http.ResponseWriter, req scheduleCompletionRequest, proposals []graphSemanticProposal) {
+	// These scripted tests check transport and identity, not model quality.
+	// Attach a real offered text span rather than relying on a batch citation.
+	var sources []graphSemanticSource
+	if len(req.Messages) > 1 {
+		_ = json.Unmarshal([]byte(req.Messages[1].Content), &sources)
+	}
+	for i := range proposals {
+		for _, source := range sources {
+			if source.Seq != proposals[i].Source || source.Text == "" {
+				continue
+			}
+			for j := range proposals[i].Facts {
+				if len(proposals[i].Facts[j].Citations) == 0 {
+					proposals[i].Facts[j].Citations = []graph.Citation{{SourceRef: source.Seq, Quote: source.Text}}
+				}
+			}
+		}
+	}
 	body, err := json.Marshal(map[string]any{"proposals": proposals})
 	if err != nil {
 		http.Error(w, "could not encode fixture", http.StatusInternalServerError)

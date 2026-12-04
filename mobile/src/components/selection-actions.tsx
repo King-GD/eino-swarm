@@ -1,7 +1,7 @@
 import { GATEWAY_CAPABILITY_REFRESH_EVENT } from "@/lib/gateway-capabilities"
 import { usePairedFeature } from "@/lib/paired-capabilities"
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
-import { Languages, Loader2, MessageCircleMore, MessageSquarePlus, Square, Volume2, X } from "lucide-react"
+import { GitBranch, Languages, Loader2, MessageCircleMore, MessageSquarePlus, Square, Volume2, X } from "lucide-react"
 import { englishSelection } from "../../../frontend/src/lib/selection-language"
 import { speechPlayback } from "../../../frontend/src/lib/speech-media"
 import { speechText } from "../../../frontend/src/lib/speech-text"
@@ -14,13 +14,14 @@ import { speechFailureMessage } from "./speech-capture"
 
 const actionClass = "h-11 flex-1 gap-1 whitespace-nowrap rounded-lg px-1 text-xs"
 
-export function SelectionActions({ text, threadId, link, providerID, onAdd, onDismiss, onExpand, onSideChat }: {
+export function SelectionActions({ text, threadId, link, providerID, onAdd, onDismiss, onExpand, onSideChat, onGraphCorrection }: {
   text: string
   threadId: string
   providerID?: string
   link?: RemoteLink
   onAdd: () => void
   onSideChat?: () => void
+  onGraphCorrection?: () => void
   onDismiss: () => void
   onExpand: () => void
 }) {
@@ -65,7 +66,8 @@ export function SelectionActions({ text, threadId, link, providerID, onAdd, onDi
     if (!canRead || !speech.snapshot) return
     cancelPhoneSpeech()
     void speechPlayback.play(speechKey, text, {
-      chunkChars: speech.snapshot.limits.chunk_chars, synthesize: (part, signal) => synthesizePhoneSpeech(part, signal, providerID),
+      chunkChars: speech.snapshot.limits.chunk_chars,
+      synthesize: (part, signal, language) => synthesizePhoneSpeech(part, signal, providerID, language),
     }).catch((error) => { if (alive.current) setReadError(speechFailureMessage(error)) })
   }
 
@@ -106,7 +108,7 @@ export function SelectionActions({ text, threadId, link, providerID, onAdd, onDi
   }
 
   return <>
-    <div role="toolbar" aria-label={t("selection.actions")} className="flex select-none items-center gap-0.5 p-1">
+    <div role="toolbar" aria-label={t("selection.actions")} className="flex flex-wrap select-none items-center gap-0.5 p-1">
       <Button className={actionClass} onClick={onAdd}>
         <MessageSquarePlus aria-hidden className="size-4 shrink-0" />{t("quote.add")}
       </Button>
@@ -122,6 +124,10 @@ export function SelectionActions({ text, threadId, link, providerID, onAdd, onDi
       {onSideChat ? <Button type="button" variant="ghost" className="size-11 shrink-0 rounded-lg px-0"
         aria-label={t("sideChat.quote")} title={t("sideChat.quote")} onClick={onSideChat}>
         <MessageCircleMore className="size-4" aria-hidden />
+      </Button> : null}
+      {onGraphCorrection ? <Button type="button" variant="ghost" className={actionClass}
+        onClick={onGraphCorrection}>
+        <GitBranch className="size-4 shrink-0" aria-hidden />{t("workRecords.correctSelection")}
       </Button> : null}
       <Button variant="ghost" className="size-11 shrink-0 rounded-lg px-0" aria-label={t("selection.close")} onClick={onDismiss}><X aria-hidden className="size-4" /></Button>
     </div>

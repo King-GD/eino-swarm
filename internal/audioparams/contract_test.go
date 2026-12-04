@@ -87,15 +87,17 @@ func TestCatalogRefusesMalformedDeclarationsWithoutInventingOptions(t *testing.T
 	}
 }
 func TestPreferencesAreDetachedAndRetainExplicitEmptyValues(t *testing.T) {
-	o := Overrides{Voice: pointer("a"), ResponseFormat: pointer("pcm"), StreamFormat: pointer("sse"), Language: pointer("zh"), Speed: pointer(1.0), Instructions: pointer(""), Prompt: pointer("x")}
+	o := Overrides{Voice: pointer("a"), VoiceZH: pointer("a"), VoiceEN: pointer("b"), ResponseFormat: pointer("pcm"), StreamFormat: pointer("sse"), Language: pointer("zh"), Speed: pointer(1.0), Instructions: pointer(""), Prompt: pointer("x")}
 	original := map[string]Overrides{"scope": o}
 	cloned := CloneOverrides(original)
-	if !reflect.DeepEqual(cloned, original) || len(o.Values()) != 7 || CloneOverrides(nil) != nil {
+	if !reflect.DeepEqual(cloned, original) || len(o.Values()) != 9 || CloneOverrides(nil) != nil {
 		t.Fatal("clone or projection lost fields")
 	}
 	*cloned["scope"].Voice = "b"
+	*cloned["scope"].VoiceZH = "b"
+	*cloned["scope"].VoiceEN = "a"
 	*cloned["scope"].Speed = 2
-	if *original["scope"].Voice != "a" || *original["scope"].Speed != 1 {
+	if *original["scope"].Voice != "a" || *original["scope"].VoiceZH != "a" || *original["scope"].VoiceEN != "b" || *original["scope"].Speed != 1 {
 		t.Fatal("preferences alias")
 	}
 	raw, _ := json.Marshal(cloned)
@@ -104,5 +106,36 @@ func TestPreferencesAreDetachedAndRetainExplicitEmptyValues(t *testing.T) {
 	}
 	if !reflect.DeepEqual(CloneOverrides(map[string]Overrides{"empty": {}})["empty"], Overrides{}) {
 		t.Fatal("omission became explicit")
+	}
+}
+
+func TestLocalizedVoicesUseOnlyTheDeclaredVoiceParameter(t *testing.T) {
+	d := Parse([]byte(declaration), "speech")
+	for _, tc := range []struct {
+		language  string
+		overrides Overrides
+		request   map[string]any
+		voice     string
+	}{
+		{"zh", Overrides{Voice: pointer("a"), VoiceZH: pointer("b")}, map[string]any{"voice": "b"}, "b"},
+		{"en", Overrides{Voice: pointer("b"), VoiceEN: pointer("a")}, map[string]any{"voice": "a"}, "a"},
+		{"en", Overrides{VoiceZH: pointer("b")}, map[string]any{}, "a"},
+		{"", Overrides{Voice: pointer("b"), VoiceZH: pointer("a"), VoiceEN: pointer("a")}, map[string]any{"voice": "b"}, "b"},
+	} {
+		request, effective, err := ResolveForSpeechLanguage(d, tc.overrides, tc.language)
+		if err != nil || !reflect.DeepEqual(request, tc.request) || effective["voice"] != tc.voice {
+			t.Fatalf("language %q: request=%v effective=%v err=%v", tc.language, request, effective, err)
+		}
+	}
+	if _, _, err := ResolveForSpeechLanguage(d, Overrides{VoiceEN: pointer("removed")}, "zh"); err == nil {
+		t.Fatal("stale saved English preference passed validation for a Chinese request")
+	}
+	d.Parameters.Voice.Configurable = false
+	if _, _, err := Resolve(d, Overrides{VoiceZH: pointer("a")}); err == nil {
+		t.Fatal("localized value bypassed a fixed voice")
+	}
+	d.Parameters.Voice = nil
+	if _, _, err := Resolve(d, Overrides{VoiceEN: pointer("a")}); err == nil {
+		t.Fatal("localized value bypassed the voice declaration")
 	}
 }

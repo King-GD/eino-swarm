@@ -13,6 +13,7 @@ import {
 } from "./rpc"
 import { applyWakeDetail, laterScheduleDue } from "./schedule"
 import { applyEvent, pendingAsk, type CompactBlock } from "./transcript"
+import { retainTurnsAfterRewind } from "../../../frontend/src/lib/rewind-turns"
 
 /** One open thread on the phone. threadId is set before watch returns,
  *  because catch-up events can beat React's setState. Events that arrive
@@ -24,7 +25,7 @@ export type PhoneView = {
   oldestSeq: number
   hasMore: boolean
   caughtUp: boolean
-  queued: RemoteEvent[]
+  queued: { event: RemoteEvent; status?: WatchStatus }[]
   events: RemoteEvent[]
   /** Spawned identities for workers still running outside the loaded page.
    *  They are not part of the history cursor. */
@@ -79,7 +80,7 @@ export function applyPendingOpenDetail(view: PhoneView, detail: ThreadDetail, be
       if (view.detail[key] !== before.detail[key]) Object.assign(merged, { [key]: view.detail[key] })
     }
   }
-  return applyOpenDetail(view, merged)
+  return applyOpenDetail(view, removeRewoundTurns(merged, view.events, before.events)!)
 }
 
 export function markRunning(view: PhoneView, turn?: Pick<RunningView, "turn_id" | "graph_replay_mode">): PhoneView {
@@ -99,7 +100,7 @@ export function applyPush(view: PhoneView, resp: RemoteResponse): PhoneView {
   if (resp.op === OpReady) return applyReady(view, resp)
   if (resp.op === OpEvent && resp.event) {
     if (!view.caughtUp) {
-      return { ...view, queued: view.queued.concat(resp.event) }
+      return { ...view, queued: view.queued.concat({ event: resp.event, status: resp.status }) }
     }
     return applyLiveEvent(view, resp.event, resp.status)
   }
@@ -125,7 +126,9 @@ export function prependOlder(
     return { ...view, oldestSeq: next || view.oldestSeq, hasMore: more && next > 0 }
   const merged = mergeEvents(view.events, incoming)
   const roster = pageRoster(view.roster, merged)
-  const blocks = restoreStreaming(foldPage(merged, roster), view.blocks)
+  const markers = incoming.filter((ev) => ev.kind === "rewound")
+  const live = view.blocks.filter((block) => !markers.some((marker) => rewindRemoves(marker, block.sourceSeq ?? 0, block.turnId)))
+  const blocks = restoreStreaming(foldPage(merged, roster), live)
   return {
     ...view,
     events: merged,
@@ -134,22 +137,20 @@ export function prependOlder(
     hasMore: more,
     historyWork: mergeHistoryWork(view.historyWork, work, merged),
     blocks,
-    detail: askDetail(view.detail, blocks),
+    detail: askDetail(removeRewoundTurns(view.detail, markers, view.events), blocks),
   }
 }
 
 function applyReady(view: PhoneView, resp: RemoteResponse): PhoneView {
   const fromReady = resp.events ?? []
-  const stored = mergeEvents(view.events, mergeEvents(fromReady, view.queued.filter((ev) => ev.seq > 0)))
-  const deltas = view.queued.filter((ev) => ev.seq <= 0)
+  const stored = mergeEvents(view.events, fromReady)
   // A ready that carries roster replaces it, including an explicit empty list.
   // An older host omits the field; keep the sidecar already on screen.
   const roster = pageRoster(Array.isArray(resp.roster) ? resp.roster : view.roster, stored)
-  let blocks = foldPage(stored, roster)
-  for (const ev of deltas) blocks = applyEvent(blocks, ev)
-  let detail = view.detail
+  const blocks = foldPage(stored, roster)
+  let detail = removeRewoundTurns(view.detail, fromReady, view.events)
   let lastSeq = Math.max(view.lastSeq, resp.seq ?? 0)
-  for (const ev of stored.concat(deltas)) {
+  for (const ev of stored) {
     if (detail) detail = patchDetail(detail, ev, blocks)
     if (ev.seq > lastSeq) lastSeq = ev.seq
   }
@@ -157,7 +158,7 @@ function applyReady(view: PhoneView, resp: RemoteResponse): PhoneView {
     detail = askDetail(applyWatchStatus(detail, resp.status, true), blocks)
   }
   const oldest = oldestOf(stored, lastSeq, Boolean(resp.more), view.oldestSeq)
-  return {
+  return releaseWatchQueue({
     ...view,
     lastSeq,
     oldestSeq: resp.history_before ? Math.min(resp.history_before, oldest || Infinity) : oldest,
@@ -165,15 +166,24 @@ function applyReady(view: PhoneView, resp: RemoteResponse): PhoneView {
       Boolean(resp.more) ||
       (fromReady.length === 0 && view.hasMore) ||
       (stored[0]?.seq ?? 0) > 1,
-    caughtUp: true,
-    queued: [],
     events: stored,
     roster,
     blocks,
     historyWork: mergeHistoryWork(view.historyWork, resp.history_work ?? [], stored),
     detail,
     followups: resp.status?.followups ?? view.followups,
+  }, resp.seq)
+}
+
+/** Ready is the baseline. Pushes received while it was in flight retain both
+ * their status and their arrival order, including deltas across a rewind. */
+export function releaseWatchQueue(view: PhoneView, coveredThrough = 0): PhoneView {
+  let next: PhoneView = { ...view, queued: [], caughtUp: true }
+  for (const { event, status } of view.queued) {
+    const covered = event.seq > 0 && event.seq <= coveredThrough
+    next = applyLiveEvent(next, event, covered ? undefined : status, covered)
   }
+  return next
 }
 
 function mergeHistoryWork(loaded: HistoryWork[], added: HistoryWork[], events: RemoteEvent[]): HistoryWork[] {
@@ -183,9 +193,8 @@ function mergeHistoryWork(loaded: HistoryWork[], added: HistoryWork[], events: R
     const cut = rewindCut(event)
     if (!cut) continue
     for (const [from, range] of ranges) {
-      if (range.through < cut || from >= event.seq) continue
-      if (from >= cut) ranges.delete(from)
-      else ranges.set(from, { ...range, through: cut - 1 })
+      if (rewindRemoves(event, from)) ranges.delete(from)
+      else if (from < cut && range.through >= cut) ranges.set(from, { ...range, through: cut - 1 })
     }
   }
   return [...ranges.values()].sort((left, right) => left.from - right.from)
@@ -206,8 +215,8 @@ function oldestOf(
   return n
 }
 
-function applyLiveEvent(view: PhoneView, ev: RemoteEvent, status?: WatchStatus): PhoneView {
-  if (ev.seq > 0 && view.events.some((row) => row.seq === ev.seq)) return view
+function applyLiveEvent(view: PhoneView, ev: RemoteEvent, status?: WatchStatus, covered = false): PhoneView {
+  if (ev.seq > 0 && view.events.some((row) => row.seq === ev.seq || rewindRemoves(row, ev.seq, ev.turn_id))) return view
   // The sidecar already represents this row. Putting it in the page would
   // pull the Earlier cursor back to that older seq.
   if (ev.seq > 0 && view.roster.some((row) => row.seq === ev.seq)) return view
@@ -215,7 +224,7 @@ function applyLiveEvent(view: PhoneView, ev: RemoteEvent, status?: WatchStatus):
   if (cut > 0) return applyRewind(view, ev, cut)
   const events = rememberEvent(view.events, ev)
   const roster = pageRoster(view.roster, events)
-  const historical = ev.seq > 0 && ev.seq < view.lastSeq
+  const historical = covered || ev.seq > 0 && ev.seq < view.lastSeq
   const blocks = historical
     ? restoreStreaming(foldPage(events, roster), view.blocks)
     : applyEvent(view.blocks, ev)
@@ -244,16 +253,11 @@ function applyLiveEvent(view: PhoneView, ev: RemoteEvent, status?: WatchStatus):
  *  from the cut on, along with the turn that was streaming. Rows below a cut
  *  at or before the oldest loaded one are still stored and stay pageable. */
 function applyRewind(view: PhoneView, ev: RemoteEvent, cut: number): PhoneView {
-  const events = ev.seq > 0 ? rememberEvent(view.events, ev) : view.events.filter((row) => row.seq < cut)
-  const roster = pageRoster(view.roster, events).filter((row) => row.seq < cut || (ev.seq > 0 && row.seq >= ev.seq))
+  const events = ev.seq > 0 ? rememberEvent(view.events, ev) : view.events.filter((row) => !rewindRemoves(ev, row.seq, row.turn_id))
+  const roster = pageRoster(view.roster, events).filter((row) => !rewindRemoves(ev, row.seq, row.turn_id))
   const blocks = foldPage(events, roster)
   const unloaded = view.oldestSeq === 0 || view.oldestSeq >= cut
-  const removedTurns = new Set(view.events.filter((row) =>
-    row.seq >= cut && (ev.seq <= 0 || row.seq < ev.seq)).map((row) => row.turn_id))
-  const detail = view.detail && {
-    ...view.detail,
-    turns: view.detail.turns?.filter((turn) => !removedTurns.has(turn.id)),
-  }
+  const detail = removeRewoundTurns(view.detail, [ev], view.events)
   return {
     ...view,
     lastSeq: Math.max(view.lastSeq, ev.seq),
@@ -262,7 +266,7 @@ function applyRewind(view: PhoneView, ev: RemoteEvent, cut: number): PhoneView {
     events,
     roster,
     blocks,
-    historyWork: view.historyWork.flatMap((range) => range.from >= cut ? [] : [{ ...range, through: Math.min(range.through, cut - 1) }]),
+    historyWork: mergeHistoryWork(view.historyWork, [], [ev]),
     detail: askDetail(detail, blocks),
   }
 }
@@ -273,12 +277,42 @@ function rewindCut(ev: RemoteEvent): number {
   return Number.isFinite(cut) && cut > 0 ? cut : 0
 }
 
+function rewindRemoves(marker: RemoteEvent, seq: number, turnId?: string): boolean {
+  const cut = rewindCut(marker)
+  return cut > 0 && (marker.seq <= 0 || seq < marker.seq) &&
+    (seq >= cut || Boolean(turnId && marker.rewind_turns?.includes(turnId)))
+}
+
+function removeRewoundTurns(detail: ThreadDetail | null, markers: RemoteEvent[], previous: RemoteEvent[]): ThreadDetail | null {
+  if (!detail) return detail
+  const removed = new Set<string>()
+  const remaining = detail.turns && retainTurnsAfterRewind(detail.turns, markers)
+  if (detail.turns && remaining && remaining !== detail.turns) {
+    const survivors = new Set(remaining.map((turn) => turn.id))
+    for (const turn of detail.turns) if (!survivors.has(turn.id)) removed.add(turn.id)
+  }
+  for (const marker of markers) {
+    if (!rewindCut(marker)) continue
+    if (marker.rewind_from_turn) removed.add(marker.rewind_from_turn)
+    for (const id of marker.rewind_turns ?? []) removed.add(id)
+    // A late worker receipt is not proof that its original turn was removed.
+    for (const row of previous) {
+      if (row.kind === "user_message" && row.turn_id && rewindRemoves(marker, row.seq, row.turn_id)) removed.add(row.turn_id)
+    }
+  }
+  if (!removed.size) return detail
+  return {
+    ...detail,
+    turns: detail.turns?.filter((turn) => !removed.has(turn.id)),
+    running: detail.running?.turn_id && removed.has(detail.running.turn_id) ? undefined : detail.running,
+  }
+}
+
 /** A stored rewind marker removes the rows from its cut up to itself. */
 function withoutRewound(rows: RemoteEvent[]): RemoteEvent[] {
   let kept = rows
   for (const marker of rows) {
-    const cut = rewindCut(marker)
-    if (cut > 0) kept = kept.filter((row) => row.seq < cut || row.seq >= marker.seq)
+    if (rewindCut(marker)) kept = kept.filter((row) => !rewindRemoves(marker, row.seq, row.turn_id))
   }
   return kept
 }

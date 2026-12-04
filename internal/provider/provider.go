@@ -590,7 +590,7 @@ func (r *recordingModel) reasoningOption(level string) model.Option {
 
 func (r *recordingModel) Generate(ctx context.Context, in []*schema.Message, opts ...model.Option) (*schema.Message, error) {
 	out, err := r.generate(ctx, in, r.withReasoning(opts, r.reasoning))
-	if r.effortRejected(err) {
+	if !singleGenerateDeadline(ctx) && r.effortRejected(ctx, err) {
 		out, err = r.withoutReasoningEffort().generate(ctx, in, r.withReasoning(opts, ""))
 	}
 	return out, err
@@ -629,8 +629,9 @@ func (r *recordingModel) generateOnce(ctx context.Context, in []*schema.Message,
 }
 
 func (r *recordingModel) Stream(ctx context.Context, in []*schema.Message, opts ...model.Option) (*schema.StreamReader[*schema.Message], error) {
+	ctx = withoutSingleGenerateDeadline(ctx)
 	out, err := r.stream(ctx, in, r.withReasoning(opts, r.reasoning))
-	if r.effortRejected(err) {
+	if r.effortRejected(ctx, err) {
 		out, err = r.withoutReasoningEffort().stream(ctx, in, r.withReasoning(opts, ""))
 	}
 	return out, err

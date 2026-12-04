@@ -58,12 +58,19 @@ func (s *Store) ReadGraphDigest(ctx context.Context, ownerID, threadID, turnID s
 		if d.Revision, err = graphRevision(tx, ownerID); err != nil {
 			return err
 		}
+		curation, err := curateGraph(tx, ownerID)
+		if err != nil {
+			return err
+		}
+		subjects := func() *gorm.DB {
+			return curation.subjects(tx.Model(&GraphSubject{}).Where("owner_id = ?", ownerID))
+		}
 		var kinds []struct {
 			Kind   string
 			Status string
 			N      int
 		}
-		if err := tx.Model(&GraphSubject{}).Where("owner_id = ?", ownerID).
+		if err := subjects().
 			Select("kind, status, COUNT(*) AS n").Group("kind, status").Scan(&kinds).Error; err != nil {
 			return err
 		}
@@ -85,7 +92,8 @@ func (s *Store) ReadGraphDigest(ctx context.Context, ownerID, threadID, turnID s
 		if err := open.Order("position, created_at, id").Limit(DigestTodos).Find(&d.Todos).Error; err != nil {
 			return err
 		}
-		if err := tx.Where("owner_id = ?", ownerID).Order("updated_at DESC, id").
+		curation.detachTodos(d.Todos)
+		if err := subjects().Order("updated_at DESC, id").
 			Limit(DigestSubjects).Find(&d.Recent).Error; err != nil {
 			return err
 		}

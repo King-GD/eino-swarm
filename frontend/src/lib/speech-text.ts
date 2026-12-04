@@ -1,4 +1,5 @@
 import { fromMarkdown } from "mdast-util-from-markdown"
+import type { SpeechLanguage } from "./speech-types"
 
 /** Some ASR endpoints expose the decoder's language envelope in `text`.
  * Only a complete leading envelope is metadata; literal tags elsewhere stay.
@@ -19,6 +20,21 @@ export function speechText(markdown: string): string {
     return ["paragraph", "heading", "listItem", "blockquote"].includes(node.type) ? text.trim() + "\n\n" : text
   }
   return read(fromMarkdown(markdown)).replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim()
+}
+
+/** Choose one voice for the whole selection before it is broken into requests. */
+export function speechLanguage(text: string): SpeechLanguage | undefined {
+  // Han without kana can indicate Chinese. Japanese with kana keeps the default voice.
+  if (/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text)) return undefined
+  let han = 0, latin = 0, other = 0
+  for (const letter of text.matchAll(/\p{Letter}/gu)) {
+    if (/\p{Script=Han}/u.test(letter[0])) han++
+    else if (/\p{Script=Latin}/u.test(letter[0])) latin++
+    else other++
+  }
+  if (han > latin && han > other) return "zh"
+  if (latin > han && latin > other) return "en"
+  return undefined
 }
 
 /** Bounded Unicode segments, preferring a sentence or paragraph boundary. */

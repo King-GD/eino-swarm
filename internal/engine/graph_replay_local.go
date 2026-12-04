@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
-	"strconv"
 	"strings"
 
 	"github.com/LubyRuffy/eino-swarm/internal/graph"
@@ -13,7 +12,6 @@ import (
 	"github.com/LubyRuffy/eino-tools/edit"
 	"github.com/LubyRuffy/eino-tools/read"
 	"github.com/LubyRuffy/eino-tools/webfetch"
-	"github.com/LubyRuffy/eino-tools/websearch"
 	"github.com/LubyRuffy/eino-tools/write"
 )
 
@@ -38,7 +36,7 @@ func (rt *runtime) replayGraphLocally(ctx context.Context, turn *store.Turn) (st
 func (rt *runtime) replayLocalReceipts(ctx context.Context, turn *store.Turn, anchor string) (string, error) {
 	e := rt.engine
 	const pageSize = 32
-	tools := []string{websearch.ToolName, webfetch.ToolName, read.ToolName, write.ToolName, edit.ToolName}
+	tools := []string{webfetch.ToolName, read.ToolName, write.ToolName, edit.ToolName}
 	var cursor store.GraphReplayReceipt
 	writes := 0
 	for {
@@ -50,42 +48,52 @@ func (rt *runtime) replayLocalReceipts(ctx context.Context, turn *store.Turn, an
 			return "", err
 		}
 		for _, receipt := range receipts {
-			evidence := []graph.Evidence{{ThreadID: turn.ThreadID, TurnID: receipt.TurnID, Seq: receipt.Seq}}
 			base := localGraphBatch(receipt)
-			if !base.Empty() {
-				base.Evidence = evidence
+			if base.Empty() {
+				continue
+			}
+			commit := func(key string, batch graph.Batch) error {
+				batch.Evidence = []graph.Evidence{{ThreadID: turn.ThreadID, TurnID: receipt.TurnID, Seq: receipt.Seq}}
 				changed, err := e.applyReplayBatch(ctx, store.GraphCaller{
-					ThreadID: turn.ThreadID, TurnID: turn.ID, ReceiptKey: receipt.Key(turn.ThreadID),
-				}, base)
-				if err != nil {
-					return "", err
-				}
+					ThreadID: turn.ThreadID, TurnID: turn.ID, ReceiptKey: key,
+				}, batch)
 				if changed {
 					writes++
 				}
+				return err
+			}
+			fileOnly := base.Subjects[0].Kind == "file"
+			if !fileOnly {
+				if err := commit(receipt.Key(turn.ThreadID), base); err != nil {
+					return "", err
+				}
+				if anchor == "" {
+					anchor, err = e.store.EarliestGraphSubjectID(ctx, turn.ThreadID)
+					if err != nil {
+						return "", err
+					}
+				}
+			}
+			join, err := e.localJoinBatch(ctx, turn.ThreadID, base, anchor)
+			if err != nil {
+				return "", err
+			}
+			// File-only replay uses the completion receipt once. A legacy
+			// direct pair can retain its exact body and original receipt.
+			if fileOnly && join.Empty() {
+				join = base
+			}
+			if join.Empty() {
+				continue
+			}
+			if err := commit(receipt.JoinKey(turn.ThreadID), join); err != nil {
+				return "", err
 			}
 			if anchor == "" {
 				anchor, err = e.store.EarliestGraphSubjectID(ctx, turn.ThreadID)
 				if err != nil {
 					return "", err
 				}
-			}
-			join, err := e.localJoinBatch(ctx, turn.ThreadID, receipt, anchor)
-			if err != nil {
-				return "", err
-			}
-			if join.Empty() {
-				continue
-			}
-			join.Evidence = evidence
-			changed, err := e.applyReplayBatch(ctx, store.GraphCaller{
-				ThreadID: turn.ThreadID, TurnID: turn.ID, ReceiptKey: receipt.JoinKey(turn.ThreadID),
-			}, join)
-			if err != nil {
-				return "", err
-			}
-			if changed {
-				writes++
 			}
 		}
 		if len(receipts) < pageSize {
@@ -115,102 +123,70 @@ func (e *Engine) applyReplayBatch(ctx context.Context, caller store.GraphCaller,
 	return err == nil && !replayed, err
 }
 
-// The relation is a property of the stored URL. Search hits are leads; a
-// transport receipt cannot establish what the target page says or who owns it.
+// The relation is a property of the fetched URL. Search hits remain in the
+// original tool result until another source selects or corroborates them.
 func localGraphBatch(receipt store.GraphReplayReceipt) graph.Batch {
 	if file := replayReceiptFile(receipt); file != "" {
 		return fileGraphBatch(file)
 	}
-	var batch graph.Batch
-	subjects := map[string]string{}
-	ref := func(kind, value string) string {
-		key := kind + ":" + value
-		if existing := subjects[key]; existing != "" {
-			return existing
-		}
-		id := "subject-" + strconv.Itoa(len(subjects)+1)
-		subjects[key] = id
-		batch.Subjects = append(batch.Subjects, graph.SubjectInput{Ref: id, Kind: kind, Attrs: map[string]any{kind: value}})
-		return id
+	address := replayFetchedURL(receipt)
+	u, err := url.Parse(strings.TrimSpace(address))
+	if err != nil || u.User != nil || u.RawQuery != "" || u.ForceQuery || len(address) > graph.MaxEvidenceURL ||
+		(!strings.EqualFold(u.Scheme, "http") && !strings.EqualFold(u.Scheme, "https")) {
+		return graph.Batch{}
 	}
-	for _, address := range replayReceiptURLs(receipt) {
-		u, err := url.Parse(strings.TrimSpace(address))
-		if err != nil || u.User != nil || u.RawQuery != "" || u.ForceQuery || len(address) > graph.MaxEvidenceURL ||
-			(!strings.EqualFold(u.Scheme, "http") && !strings.EqualFold(u.Scheme, "https")) {
-			continue
-		}
-		canonical, err := graph.NormalizeURL(address)
-		if err != nil || subjects["url:"+canonical] != "" {
-			continue
-		}
-		kind := "domain"
-		host, err := graph.NormalizeDomain(u.Hostname())
+	canonical, err := graph.NormalizeURL(address)
+	if err != nil {
+		return graph.Batch{}
+	}
+	kind := "domain"
+	host, err := graph.NormalizeDomain(u.Hostname())
+	if err != nil {
+		kind = "ip"
+		host, err = graph.NormalizeIP(u.Hostname())
 		if err != nil {
-			kind = "ip"
-			host, err = graph.NormalizeIP(u.Hostname())
-			if err != nil {
-				continue
-			}
+			return graph.Batch{}
 		}
-		batch.Links = append(batch.Links, graph.LinkInput{From: ref("url", canonical), To: ref(kind, host), Rel: "has_host"})
 	}
-	return batch
+	// Preserve the original refs and order so committed direct pairs replay
+	// with the same body hash.
+	return graph.Batch{
+		Subjects: []graph.SubjectInput{
+			{Ref: "subject-1", Kind: "url", Attrs: map[string]any{"url": canonical}},
+			{Ref: "subject-2", Kind: kind, Attrs: map[string]any{kind: host}},
+		},
+		Links: []graph.LinkInput{{From: "subject-1", To: "subject-2", Rel: "has_host"}},
+	}
 }
 
-func replayReceiptURLs(receipt store.GraphReplayReceipt) []string {
-	switch toolCallName(receipt.CallText) {
-	case websearch.ToolName:
-		var result struct {
-			Results []struct{ URL string } `json:"results"`
-		}
-		if json.Unmarshal([]byte(receipt.Text), &result) != nil {
-			return nil
-		}
-		addresses := make([]string, 0, len(result.Results))
-		for _, item := range result.Results {
-			addresses = append(addresses, item.URL)
-		}
-		return addresses
-	case webfetch.ToolName:
-		result := strings.TrimSpace(receipt.Text)
-		if result == "" || strings.HasPrefix(strings.ToLower(result), "error:") {
-			return nil
-		}
-		_, args, ok := strings.Cut(receipt.CallText, "(")
-		var target struct{ URL string }
-		if ok && strings.HasSuffix(args, ")") && json.Unmarshal([]byte(strings.TrimSuffix(args, ")")), &target) == nil {
-			return []string{target.URL}
-		}
+func replayFetchedURL(receipt store.GraphReplayReceipt) string {
+	result := strings.TrimSpace(receipt.Text)
+	if toolCallName(receipt.CallText) != webfetch.ToolName || result == "" || strings.HasPrefix(strings.ToLower(result), "error:") {
+		return ""
 	}
-	return nil
+	_, args, ok := strings.Cut(receipt.CallText, "(")
+	var target struct{ URL string }
+	if ok && strings.HasSuffix(args, ")") && json.Unmarshal([]byte(strings.TrimSuffix(args, ")")), &target) == nil {
+		return target.URL
+	}
+	return ""
 }
 
-func (e *Engine) localJoinBatch(ctx context.Context, owner string, receipt store.GraphReplayReceipt, anchor string) (graph.Batch, error) {
-	var batch graph.Batch
-	urls := false
-	if file := replayReceiptFile(receipt); file != "" {
-		batch = fileAncestorBatch(file)
-	} else {
-		batch = localGraphBatch(receipt)
-		batch.Links = nil
-		urls = true
-	}
-	if len(batch.Subjects) == 0 {
+func (e *Engine) localJoinBatch(ctx context.Context, owner string, batch graph.Batch, anchor string) (graph.Batch, error) {
+	if len(batch.Subjects) == 0 || anchor == "" {
 		return graph.Batch{}, nil
 	}
 	skip := map[string]bool{}
-	if anchor != "" {
-		for _, subject := range batch.Subjects {
-			same, err := e.sameReplayAnchor(ctx, owner, anchor, subject)
-			if err != nil {
-				return graph.Batch{}, err
-			}
-			if same {
-				skip[subject.Ref] = true
-			}
+	for _, subject := range batch.Subjects {
+		same, err := e.sameReplayAnchor(ctx, owner, anchor, subject)
+		if err != nil {
+			return graph.Batch{}, err
+		}
+		if same {
+			skip[subject.Ref] = true
 		}
 	}
-	return attachReplayAnchor(batch, anchor, urls, func(subject graph.SubjectInput) bool { return skip[subject.Ref] }), nil
+	return attachReplayAnchor(batch, anchor, skip), nil
 }
 
 func (e *Engine) sameReplayAnchor(ctx context.Context, owner, anchor string, subject graph.SubjectInput) (bool, error) {
@@ -241,42 +217,14 @@ func replayIdentity(subject graph.SubjectInput) (key, value string) {
 	}
 }
 
-// attachReplayAnchor links each separate root in the batch to the task anchor.
-// Web roots are the page addresses, because each address already carries its
-// host. A file root is the file, because its parent chain is already linked.
-// When that root is the anchor itself, another subject in the batch takes the
-// link so the connectivity receipt is still stored.
-func attachReplayAnchor(batch graph.Batch, anchor string, urls bool, isAnchor func(graph.SubjectInput) bool) graph.Batch {
-	if isAnchor == nil {
-		isAnchor = func(graph.SubjectInput) bool { return false }
-	}
-	root := func(subject graph.SubjectInput) bool {
-		if urls {
-			return subject.Kind == "url"
-		}
-		return subject.Ref == "file"
-	}
-	if anchor != "" {
-		added := false
-		for _, subject := range batch.Subjects {
-			if !root(subject) || isAnchor(subject) {
-				continue
-			}
-			batch.Links = append(batch.Links, graph.LinkInput{From: subject.Ref, To: anchor, Rel: replayRecordedWith})
-			added = true
-		}
-		if !added {
-			for _, subject := range batch.Subjects {
-				if isAnchor(subject) {
-					continue
-				}
-				batch.Links = append(batch.Links, graph.LinkInput{From: subject.Ref, To: anchor, Rel: replayRecordedWith})
-				break
-			}
+// Attach the observed subject to the existing scope anchor. A web pair can
+// use its other endpoint if its first subject is already the anchor.
+func attachReplayAnchor(batch graph.Batch, anchor string, skip map[string]bool) graph.Batch {
+	for _, subject := range batch.Subjects {
+		if !skip[subject.Ref] {
+			batch.Links = []graph.LinkInput{{From: subject.Ref, To: anchor, Rel: replayRecordedWith}}
+			return batch
 		}
 	}
-	if len(batch.Links) == 0 {
-		return graph.Batch{}
-	}
-	return batch
+	return graph.Batch{}
 }

@@ -30,6 +30,15 @@ type GraphCaller struct {
 	// ToolEvidenceOnly admits ordinary writes grounded in the caller's own
 	// tool results. Explicit extraction supplies its own verified evidence.
 	ToolEvidenceOnly bool
+	// RequireItemCitations applies to new ordinary tool calls after checking
+	// for a durable legacy receipt.
+	RequireItemCitations bool
+	// CitationSources is a host-owned map of passages offered by semantic
+	// replay. Ordinary writes resolve its numeric refs from their own tools.
+	CitationSources map[int64]GraphCitationSource
+	// SemanticSettlementTurnID is the host-selected round under semantic review.
+	// Its verified human events can independently confirm an action outcome.
+	SemanticSettlementTurnID string
 	// ReceiptKey and ReceiptHash make a repeated tool call idempotent. Both or
 	// neither.
 	ReceiptKey  string
@@ -125,12 +134,20 @@ func applyGraph(tx *gorm.DB, cat *graph.Catalog, caller GraphCaller, batch graph
 			return frozen, true, nil
 		}
 	}
-	evidence, err := resolveGraphEvidence(tx, caller, batch)
-	if err != nil {
-		return graph.Result{}, false, err
+	strict := batch.UsesCitations()
+	if caller.RequireItemCitations && !strict {
+		return graph.Result{}, false, fmt.Errorf("%w: use item citations from read_graph sources", graph.ErrInvalid)
+	}
+	var evidence []graph.Evidence
+	if !strict {
+		var err error
+		evidence, err = resolveGraphEvidence(tx, caller, batch)
+		if err != nil {
+			return graph.Result{}, false, err
+		}
 	}
 	w := &graphWriter{tx: tx, cat: cat, ownerID: caller.ThreadID, caller: caller, evidence: evidence, now: time.Now().UTC(),
-		subjectRefs: map[string]string{}, todoRefs: map[string]string{}}
+		strictEvidence: strict, subjectRefs: map[string]string{}, todoRefs: map[string]string{}}
 	if err := w.apply(batch); err != nil {
 		return graph.Result{}, false, err
 	}
@@ -190,13 +207,19 @@ func replayGraphReceipt(tx *gorm.DB, caller GraphCaller) (graph.Result, bool, er
 }
 
 type graphWriter struct {
-	tx       *gorm.DB
-	cat      *graph.Catalog
-	ownerID  string
-	caller   GraphCaller
-	evidence []graph.Evidence
-	now      time.Time
-	result   graph.Result
+	tx                  *gorm.DB
+	cat                 *graph.Catalog
+	ownerID             string
+	caller              GraphCaller
+	evidence            []graph.Evidence
+	strictEvidence      bool
+	settlementSource    bool
+	citationCache       map[int64]verifiedGraphSource
+	fileLocatorCache    map[int64]graphFileLocator
+	directoryCuration   *graphCuration
+	observedDirectories map[string]bool
+	now                 time.Time
+	result              graph.Result
 
 	subjectRefs map[string]string
 	todoRefs    map[string]string
@@ -215,6 +238,9 @@ func (w *graphWriter) owner() string { return w.ownerID }
 
 func (w *graphWriter) apply(batch graph.Batch) error {
 	for i, in := range batch.Subjects {
+		if err := w.selectItemEvidence(in.Citations); err != nil {
+			return fmt.Errorf("subjects[%d]: %w", i, err)
+		}
 		res, err := w.subject(in)
 		if err != nil {
 			return fmt.Errorf("subjects[%d]: %w", i, err)
@@ -223,6 +249,9 @@ func (w *graphWriter) apply(batch graph.Batch) error {
 	}
 	w.todoIdx = map[string]int{}
 	for i, in := range batch.Todos {
+		if err := w.selectItemEvidence(in.Citations); err != nil {
+			return fmt.Errorf("todos[%d]: %w", i, err)
+		}
 		res, err := w.todo(in)
 		if err != nil {
 			return fmt.Errorf("todos[%d]: %w", i, err)
@@ -231,9 +260,22 @@ func (w *graphWriter) apply(batch graph.Batch) error {
 		w.result.Todos = append(w.result.Todos, res)
 	}
 	for i, in := range batch.Links {
+		if err := w.selectItemEvidence(in.Citations); err != nil {
+			return fmt.Errorf("links[%d]: %w", i, err)
+		}
 		res, err := w.link(in)
 		if err != nil {
 			return fmt.Errorf("links[%d]: %w", i, err)
+		}
+		w.result.Links = append(w.result.Links, res)
+	}
+	for i, in := range batch.LinkEdits {
+		if err := w.selectItemEvidence(in.Citations); err != nil {
+			return fmt.Errorf("link_edits[%d]: %w", i, err)
+		}
+		res, err := w.reviseLink(graph.LinkInput{ID: in.ID, Version: in.Version, Status: in.Status, Attrs: in.Attrs, Citations: in.Citations})
+		if err != nil {
+			return fmt.Errorf("link_edits[%d]: %w", i, err)
 		}
 		w.result.Links = append(w.result.Links, res)
 	}
@@ -244,11 +286,16 @@ func (w *graphWriter) apply(batch graph.Batch) error {
 // attach to anything. A node is one end of a link. The single subject of an
 // empty graph is the exception, because there is nothing else to connect.
 func (w *graphWriter) newSubjectsAreLinked() error {
-	if len(w.createdSubjects) == 0 {
+	// An exact observation can stand alone. The canvas supplies scope links;
+	// requiring a semantic edge here would invite a made-up relationship.
+	if len(w.createdSubjects) == 0 || w.strictEvidence {
 		return nil
 	}
 	linked := map[string]struct{}{}
 	for _, link := range w.result.Links {
+		if link.Status == graph.LinkSuperseded {
+			continue
+		}
 		linked[link.From] = struct{}{}
 		linked[link.To] = struct{}{}
 	}
@@ -262,8 +309,12 @@ func (w *graphWriter) newSubjectsAreLinked() error {
 		return nil
 	}
 	if len(alone) == 1 && len(w.createdSubjects) == 1 {
+		curation, err := curateGraph(w.tx, w.owner())
+		if err != nil {
+			return err
+		}
 		var others int64
-		if err := w.tx.Model(&GraphSubject{}).Where("owner_id = ? AND id <> ?", w.owner(), alone[0]).Count(&others).Error; err != nil {
+		if err := curation.subjects(w.tx.Model(&GraphSubject{}).Where("owner_id = ? AND id <> ?", w.owner(), alone[0])).Count(&others).Error; err != nil {
 			return err
 		}
 		if others == 0 {
@@ -348,7 +399,15 @@ func (w *graphWriter) subject(in graph.SubjectInput) (graph.SubjectResult, error
 	if kind == nil {
 		return graph.SubjectResult{}, fmt.Errorf("%w: unknown kind %q; use one of %s", graph.ErrInvalid, kindID, strings.Join(w.cat.IDs(), ", "))
 	}
-	attrs, err := kind.Clean(in.Attrs)
+	attrs := in.Attrs
+	if current == nil && w.strictEvidence && kind.ID == "file" {
+		var err error
+		attrs, err = w.strictFileAttrs(attrs)
+		if err != nil {
+			return graph.SubjectResult{}, err
+		}
+	}
+	attrs, err := kind.Clean(attrs)
 	if err != nil {
 		return graph.SubjectResult{}, err
 	}
@@ -373,6 +432,9 @@ func (w *graphWriter) subject(in graph.SubjectInput) (graph.SubjectResult, error
 		default:
 			return graph.SubjectResult{}, &graph.AmbiguousError{IDs: matches}
 		}
+	}
+	if err := w.requireDirectorySubjectObservation(current, in.Citations); err != nil {
+		return graph.SubjectResult{}, err
 	}
 	return w.updateSubject(in, kind, current, attrs, byID)
 }
@@ -401,13 +463,29 @@ func (w *graphWriter) requireEvidence(status string) error {
 	if status == graph.StatusConfirmed && len(w.evidence) == 0 {
 		return fmt.Errorf("%w: a confirmed subject needs evidence: cite events with evidence or own_tool_call_ids", graph.ErrInvalid)
 	}
+	if status == graph.StatusConfirmed && w.strictEvidence && !w.settlementSource {
+		return fmt.Errorf("%w: confirmation needs a substantive verified tool result", graph.ErrInvalid)
+	}
 	return nil
 }
 
 func (w *graphWriter) createSubject(in graph.SubjectInput, kind *graph.Kind, attrs map[string]any, keys []graph.KeyValue) (graph.SubjectResult, error) {
+	if w.strictEvidence && kind.ID == "file" {
+		name, _ := attrs["path"].(string)
+		parent, err := w.citesDescendantFileLocator(name)
+		if err != nil {
+			return graph.SubjectResult{}, err
+		}
+		if parent && !w.citesExactDirectory(name, in.Citations) {
+			return graph.SubjectResult{}, errGraphUnobservedDirectory
+		}
+	}
 	status := in.Status
 	if status == "" {
 		status = graph.StatusLead
+	}
+	if w.strictEvidence && status == graph.StatusRetracted {
+		return graph.SubjectResult{}, fmt.Errorf("%w: retract a recorded subject by id and version", graph.ErrInvalid)
 	}
 	if err := w.requireEvidence(status); err != nil {
 		return graph.SubjectResult{}, err
@@ -479,7 +557,7 @@ func (w *graphWriter) updateSubject(in graph.SubjectInput, kind *graph.Kind, cur
 	// The engine sets HostRetract after reading this lead. An ordinary status
 	// change still needs the current version, and this one must not turn an
 	// additive attribute merge into an overwrite.
-	if in.HostRetract && current.Status == graph.StatusLead {
+	if in.HostRetract && current.Status == graph.StatusLead && !w.strictEvidence {
 		status = graph.StatusRetracted
 	} else if in.Status != "" && in.Status != current.Status {
 		switch {
@@ -512,13 +590,21 @@ func (w *graphWriter) updateSubject(in graph.SubjectInput, kind *graph.Kind, cur
 		return res, err
 	}
 	changed := !sameAttrs(stored, next) || status != current.Status
+	if w.strictEvidence && versioned && changed {
+		if err := w.requireNewerEvidence(current.Evidence); err != nil {
+			return res, err
+		}
+	}
 	evidence := unionEvidence(current.Evidence, w.evidence)
-	if !changed && slices.Equal(evidence, current.Evidence) {
+	if !changed && sameGraphEvidence(evidence, current.Evidence) {
 		res.Name, res.Version = current.Name, current.Version
 		w.noteSubjectRef(in.Ref, current.ID)
 		return res, nil
 	}
 	update := map[string]any{"evidence": evidenceJSON(evidence)}
+	if current.HiddenByCorrectionUndo {
+		update["hidden_by_correction_undo"] = false
+	}
 	version := current.Version
 	if changed {
 		version++
@@ -578,19 +664,29 @@ func (w *graphWriter) resolveSubject(ref string) (string, error) {
 	if id, ok := w.subjectRefs[ref]; ok {
 		return id, nil
 	}
-	var id string
+	var subject GraphSubject
 	if ref != "" {
-		if err := w.tx.Model(&GraphSubject{}).Select("id").Where("id = ? AND owner_id = ?", ref, w.owner()).Limit(1).Scan(&id).Error; err != nil {
+		if err := w.tx.Select("id", "thread_id", "turn_id", "kind", "status", "version", "found_by_todo").
+			Where("id = ? AND owner_id = ?", ref, w.owner()).Limit(1).Find(&subject).Error; err != nil {
 			return "", err
 		}
 	}
-	if id == "" {
+	if subject.ID == "" {
 		return "", fmt.Errorf("%w: %q is neither a subject id nor a ref of this call", graph.ErrInvalid, ref)
 	}
-	return id, nil
+	if err := w.requireDirectorySubjectObservation(&subject, nil); err != nil {
+		return "", err
+	}
+	return subject.ID, nil
 }
 
 func (w *graphWriter) link(in graph.LinkInput) (graph.LinkResult, error) {
+	if in.ID != "" {
+		return w.reviseLink(in)
+	}
+	if in.Version != 0 || (in.Status != "" && in.Status != graph.LinkCurrent) {
+		return graph.LinkResult{}, fmt.Errorf("%w: changing a link needs its id and version", graph.ErrInvalid)
+	}
 	rel := strings.TrimSpace(in.Rel)
 	if rel == "" || utf8.RuneCountInString(rel) > graph.MaxRel {
 		return graph.LinkResult{}, fmt.Errorf("%w: rel is 1 to %d characters", graph.ErrInvalid, graph.MaxRel)
@@ -607,16 +703,22 @@ func (w *graphWriter) link(in graph.LinkInput) (graph.LinkResult, error) {
 	if err != nil {
 		return graph.LinkResult{}, err
 	}
-	return w.writeLink(from, to, rel, attrs)
+	return w.writeLink(from, to, rel, attrs, in.Citations)
 }
 
-func (w *graphWriter) writeLink(from, to, rel string, attrs map[string]any) (graph.LinkResult, error) {
+func (w *graphWriter) writeLink(from, to, rel string, attrs map[string]any, citations []graph.Citation) (graph.LinkResult, error) {
 	if from == to {
 		return graph.LinkResult{}, fmt.Errorf("%w: a link needs two different subjects", graph.ErrInvalid)
 	}
 	var row GraphLink
 	err := w.tx.Take(&row, "owner_id = ? AND from_id = ? AND to_id = ? AND rel = ?", w.owner(), from, to, rel).Error
 	if err == nil {
+		if w.strictEvidence && row.Status == graph.LinkSuperseded {
+			return graph.LinkResult{}, fmt.Errorf("%w: this link was superseded; revise it explicitly by id and version", graph.ErrConflict)
+		}
+		if err := w.requireDirectoryLinkObservation(row, citations); err != nil {
+			return graph.LinkResult{}, err
+		}
 		merged := map[string]any{}
 		for k, v := range row.Attrs {
 			merged[k] = v
@@ -624,26 +726,37 @@ func (w *graphWriter) writeLink(from, to, rel string, attrs map[string]any) (gra
 		for k, v := range attrs {
 			if _, has := merged[k]; !has {
 				merged[k] = v
+			} else if w.strictEvidence && !sameAttrs(map[string]any{k: merged[k]}, map[string]any{k: v}) {
+				return graph.LinkResult{}, fmt.Errorf("%w: revising a current link attribute needs its id and version", graph.ErrConflict)
 			}
 		}
+		if w.strictEvidence {
+			if _, err := graph.CleanLinkAttrs(merged); err != nil {
+				return graph.LinkResult{}, err
+			}
+		}
+		if row.HumanRecorded && !w.hasNewerEvidence(row.HumanThroughSeq) {
+			return w.linkResult(row, false), nil
+		}
 		evidence := unionEvidence(row.Evidence, w.evidence)
-		if !sameAttrs(row.Attrs, merged) || !slices.Equal(evidence, row.Evidence) {
+		if !sameAttrs(row.Attrs, merged) || !sameGraphEvidence(evidence, row.Evidence) {
 			if err := w.tx.Model(&GraphLink{}).Where("id = ?", row.ID).
 				UpdateColumns(map[string]any{"attrs": attrsJSON(merged), "evidence": evidenceJSON(evidence)}).Error; err != nil {
 				return graph.LinkResult{}, err
 			}
 		}
-		return graph.LinkResult{ID: row.ID, From: from, To: to, Rel: rel}, nil
+		return w.linkResult(row, false), nil
 	}
 	if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return graph.LinkResult{}, err
 	}
 	row = GraphLink{ID: NewID("lk_"), OwnerID: w.owner(), FromID: from, ToID: to, Rel: rel, Attrs: attrs,
+		Version: 1, Status: graph.LinkCurrent,
 		Evidence: unionEvidence(nil, w.evidence), ThreadID: w.caller.ThreadID, TurnID: w.caller.TurnID,
 		AgentID: w.caller.AgentID, Generation: w.caller.Generation, CreatedAt: w.now}
 	if err := w.tx.Create(&row).Error; err != nil {
 		return graph.LinkResult{}, err
 	}
 	w.createdLinks = append(w.createdLinks, row.ID)
-	return graph.LinkResult{ID: row.ID, From: from, To: to, Rel: rel, Created: true}, nil
+	return w.linkResult(row, true), nil
 }

@@ -16,6 +16,7 @@ export type PlanAskSlice = {
   answerAsk: (
     callId: string,
     answers: Record<string, { answers: string[] }>,
+    expectedTurnId?: string,
   ) => Promise<void>
 }
 
@@ -123,11 +124,14 @@ export function planAskActions(
       }
     },
 
-    answerAsk: async (callId, answers) => {
+    answerAsk: async (callId, answers, expectedTurnId) => {
       const { activeId: id, meta, status, transcript } = get()
       if (!id) return
+      const turnId = expectedTurnId ?? status.turn_id
+      const ownsView = () => get().activeId === id && get().status.turn_id === turnId &&
+        get().meta?.data_generation === meta?.data_generation
       const pendingAsk = (state: TranscriptState) => state.agents[MANAGER_ID]?.blocks.find((row) =>
-        row.question?.pending && row.question.callId === callId && (!status.turn_id || row.turnId === status.turn_id))
+        row.question?.pending && row.question.callId === callId && (!turnId || row.turnId === turnId))
       const request = pendingAsk(transcript)
       const card = request?.question
       const normalized = card && Object.fromEntries(card.questions.map((q) => [q.id, answers[q.id]?.answers[0]?.trim() ?? ""]))
@@ -135,22 +139,21 @@ export function planAskActions(
         ? { turnId: request.turnId, callId, waitSeq: card.waitSeq, answers: normalized }
         : undefined
       if (submission) trackAskSubmission(id, submission)
-      set({ error: undefined })
+      if (ownsView()) set({ error: undefined })
       try {
-        const { answered } = await api.answerTurn(id, { call_id: callId, answers })
+        const { answered } = await api.answerTurn(id, { call_id: callId, answers, ...(turnId ? { expected_turn_id: turnId } : {}) })
         const accepted = answered && get().meta?.data_generation === meta?.data_generation
         if (!submission || !finishAskSubmission(id, submission, accepted) || !accepted) return
         set((s) => {
           if (s.activeId !== id) return {}
           const transcript = applyAcceptedAsks(id, s.transcript)
+          if (!s.status.running || (s.status.turn_id && s.status.turn_id !== submission.turnId)) return { transcript }
           const status = askStatusFromTranscript(transcript, s.status)
           return { transcript, status, threads: setThreadRunning(s.threads, id, status.running, Boolean(status.awaiting_answer)) }
         })
       } catch (e) {
-        const current = get()
         const pending = !submission || finishAskSubmission(id, submission, false)
-        if (pending && current.activeId === id && current.meta?.data_generation === meta?.data_generation &&
-          current.status.turn_id === status.turn_id && (!request || pendingAsk(current.transcript))) set({ error: deps.fail(e) })
+        if (pending && ownsView() && (!request || pendingAsk(get().transcript))) set({ error: deps.fail(e) })
       }
     },
   }

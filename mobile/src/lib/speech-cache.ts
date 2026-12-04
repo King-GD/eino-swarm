@@ -34,6 +34,8 @@ export function safeSpeechSnapshot(raw: unknown): SpeechSnapshot | undefined {
   const gatewayInput = input.execution === "gateway" || input.execution === undefined && source.execution === "gateway"
   const gatewayOutput = output.execution === "gateway" || output.execution === undefined && source.execution === "gateway"
   for (const [item, maximum] of [[input.model, 256], [output.model, 256], [input.label, 8192], [output.label, 8192], [input.language, 256], [input.prompt, gatewayInput && input.audio ? 400000 : 8192], [output.voice, 256], [output.instructions, gatewayOutput && output.audio ? 400000 : 8192]] as const) if (text(item, maximum) === undefined) return
+  const voiceZH = text(output.voice_zh, 256), voiceEN = text(output.voice_en, 256)
+  if (output.voice_zh !== undefined && voiceZH === undefined || output.voice_en !== undefined && voiceEN === undefined) return
   if (!["auto", "wav"].includes(input.recording_format as string) || !["mp3", "wav", "pcm"].includes(output.format as string)) return
   if (!count(input.max_duration_seconds, 3600) || !count(input.timeout_seconds, 3600) || !count(output.timeout_seconds, 3600)) return
   if (typeof output.speed !== "number" || !Number.isFinite(output.speed) || output.speed <= 0 || !gatewayOutput && (output.speed < 0.25 || output.speed > 4)) return
@@ -79,6 +81,8 @@ export function safeSpeechSnapshot(raw: unknown): SpeechSnapshot | undefined {
       ...(typeof output.user_disabled === "boolean" ? { user_disabled: output.user_disabled } : {}),
       ...(text(output.reason, 256) ? { reason: text(output.reason, 256) } : {}),
       model: output.model as string, label: output.label as string, voice: output.voice as string,
+      ...(voiceZH !== undefined ? { voice_zh: voiceZH } : {}),
+      ...(voiceEN !== undefined ? { voice_en: voiceEN } : {}),
       speed: output.speed, format: output.format as "mp3" | "wav" | "pcm", instructions: output.instructions as string, timeout_seconds: output.timeout_seconds,
     },
     limits: { input_bytes: limits.input_bytes, output_bytes: limits.output_bytes, chunk_chars: limits.chunk_chars, staging_ttl_seconds: limits.staging_ttl_seconds },

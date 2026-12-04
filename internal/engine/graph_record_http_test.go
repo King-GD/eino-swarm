@@ -2,13 +2,17 @@ package engine
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/LubyRuffy/eino-swarm/internal/config"
+	"github.com/LubyRuffy/eino-swarm/internal/graph"
 	"github.com/LubyRuffy/eino-swarm/internal/provider"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"github.com/cloudwego/eino/schema"
@@ -25,7 +29,8 @@ func TestGraphResponsesSchemaRequiresLinksInTheWriteBatch(t *testing.T) {
 					Required   []string `json:"required"`
 					Properties map[string]struct {
 						Items *struct {
-							Required []string `json:"required"`
+							Required   []string                   `json:"required"`
+							Properties map[string]json.RawMessage `json:"properties"`
 						} `json:"items"`
 					} `json:"properties"`
 				} `json:"parameters"`
@@ -58,6 +63,11 @@ func TestGraphResponsesSchemaRequiresLinksInTheWriteBatch(t *testing.T) {
 				!slices.Contains(items.Required, "to") || !slices.Contains(items.Required, "rel") {
 				t.Errorf("model has no complete link contract: %+v", items)
 			}
+			edits := f.Parameters.Properties["link_edits"].Items
+			if edits == nil || !slices.Contains(edits.Required, "id") || !slices.Contains(edits.Required, "version") ||
+				edits.Properties["from"] != nil || edits.Properties["to"] != nil || edits.Properties["rel"] != nil {
+				t.Errorf("model needs a versioned edit without endpoints: %+v", edits)
+			}
 		}
 		if r.URL.Path != "/responses" || !request.Stream || !found {
 			t.Errorf("expected the graph schema on the streaming manager request: %s, stream=%v, graph=%v", r.URL.Path, request.Stream, found)
@@ -86,6 +96,123 @@ func TestGraphResponsesSchemaRequiresLinksInTheWriteBatch(t *testing.T) {
 	if got.Status != store.TurnDone || got.Final != "Check complete." {
 		t.Fatalf("status=%s final=%q error=%s", got.Status, got.Final, got.Error)
 	}
+}
+
+func TestOrdinaryGraphEditsANamedLinkAndKeepsAStandaloneFinding(t *testing.T) {
+	const observed = "Atlas now publishes the bulletin only on Mondays."
+	const standalone = "Cedar maintains a separate equipment list."
+	var previous graph.LinkResult
+	var sourceRef int64
+	e, requests := newScheduleCompletionHTTPEngine(t, func(w http.ResponseWriter, _ *http.Request, step int, req scheduleCompletionRequest) {
+		switch step {
+		case 1:
+			panelAdmissionCall(w, req, "read-observations", "read", `{"file_path":"observations.txt"}`)
+		case 2:
+			panelAdmissionCall(w, req, "source-menu", ToolReadGraph, `{"sources":true}`)
+		case 3:
+			var reply struct{ Sources []store.GraphEvidenceSource }
+			if err := json.Unmarshal([]byte(scriptedToolReceipt(req, "source-menu")), &reply); err != nil || len(reply.Sources) != 1 {
+				t.Error("expected the durable file receipt in the source list")
+				writeContextFlowReply(w, req.Stream, map[string]any{"content": "Missing evidence."}, "stop")
+				return
+			}
+			sourceRef = reply.Sources[0].Ref
+			panelAdmissionCall(w, req, "bad-selection", ToolReadGraph, fmt.Sprintf(`{"source_ref":%d}`, sourceRef))
+		case 4:
+			if receipt := scriptedToolReceipt(req, "bad-selection"); !strings.Contains(receipt, "a passage lookup needs sources") {
+				t.Errorf("unscoped passage lookup was not refused: %s", receipt)
+			}
+			panelAdmissionCall(w, req, "select-passages", ToolReadGraph, fmt.Sprintf(`{"sources":true,"source_ref":%d}`, sourceRef))
+		case 5:
+			var reply struct{ Passages []store.GraphCitationPassage }
+			if err := json.Unmarshal([]byte(scriptedToolReceipt(req, "select-passages")), &reply); err != nil {
+				t.Errorf("model did not receive source passages: %v", err)
+			}
+			cite := func(quote string) graph.Citation {
+				for _, passage := range reply.Passages {
+					if strings.Contains(passage.Text, quote) {
+						return graph.Citation{SourceRef: sourceRef, Quote: quote, Passage: passage.ID}
+					}
+				}
+				t.Errorf("the selected passage does not contain %q", quote)
+				return graph.Citation{}
+			}
+			raw, err := json.Marshal(graph.Batch{
+				Subjects: []graph.SubjectInput{{Kind: "company", Attrs: map[string]any{"name": "Cedar"}, Citations: []graph.Citation{cite(standalone)}}},
+				Links:    []graph.LinkInput{},
+				LinkEdits: []graph.LinkEditInput{{ID: previous.ID, Version: previous.Version,
+					Attrs: map[string]any{"detail": observed}, Citations: []graph.Citation{cite(observed)}}},
+			})
+			if err != nil {
+				t.Errorf("encode fixture: %v", err)
+			}
+			panelAdmissionCall(w, req, "record-observations", ToolUpdateGraph, string(raw))
+		case 6:
+			if receipt := scriptedToolReceipt(req, "record-observations"); !strings.Contains(receipt, `"ok":true`) {
+				t.Errorf("the link edit and standalone finding should commit together: %s", receipt)
+			}
+			writeContextFlowReply(w, req.Stream, map[string]any{"content": "Recorded."}, "stop")
+		default:
+			t.Errorf("unexpected model request %d", step)
+			writeContextFlowReply(w, req.Stream, map[string]any{"content": "Unexpected request."}, "stop")
+		}
+	})
+	e.cfg.Memory.Enabled, e.cfg.Memory.AutoReview = false, false
+	thread, err := e.CreateThread("Bulletin records", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	earlier := saveGraphReplaySource(t, e, thread.ID, "Save the bulletin information.", store.TurnDone)
+	answer := replayFixtureEvent(t, e, earlier, store.Event{Kind: "done", Text: "Atlas publishes the bulletin weekly."})
+	result, _, err := e.store.ApplyGraph(t.Context(), store.GraphCaller{ThreadID: thread.ID, TurnID: earlier.ID}, graph.Batch{
+		Subjects: []graph.SubjectInput{
+			{Ref: "owner", Kind: "company", Attrs: map[string]any{"name": "Atlas"}},
+			{Ref: "publication", Kind: "other", Attrs: map[string]any{"name": "bulletin"}},
+		},
+		Links:    []graph.LinkInput{{From: "owner", To: "publication", Rel: "publishes", Attrs: map[string]any{"detail": "weekly"}}},
+		Evidence: []graph.Evidence{{ThreadID: thread.ID, TurnID: earlier.ID, Seq: answer.Seq}},
+	})
+	if err != nil || len(result.Links) != 1 {
+		t.Fatalf("seed the previous relationship: %+v %v", result, err)
+	}
+	previous = result.Links[0]
+	if previous.Version == 0 {
+		// Legacy response receipts omitted the version for an initial link.
+		previous.Version = 1
+	}
+	workspace := e.WorkspaceDir(thread.ID)
+	if err := os.MkdirAll(workspace, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workspace, "observations.txt"), []byte(observed+"\n"+standalone+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	turn, err := e.StartTurn(thread.ID, "Record the updates described in the file.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := waitForTurn(t, e, turn.ID)
+	waitSettled(t, e, thread.ID)
+	view, err := e.ReadThreadGraph(t.Context(), thread.ID, store.GraphQuery{IncludeHistory: true})
+	if err != nil || got.Status != store.TurnDone || len(requests.snapshot()) != 6 || len(view.Subjects) != 3 ||
+		len(view.Links) != 1 || view.Links[0].ID != previous.ID || len(view.Links[0].History) != 1 ||
+		view.Links[0].Attrs["detail"] != observed || len(view.Links[0].Evidence) != 1 || view.Links[0].Evidence[0].Span == nil {
+		t.Fatalf("standalone finding and versioned evidence did not persist: view=%+v turn=%+v err=%v", view, got, err)
+	}
+	events, err := e.store.ListTurnEvents(turn.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range events {
+		if event.Kind == "tool_result" && event.ToolCallID == "select-passages" {
+			if strings.Contains(event.Text, observed) || strings.Contains(event.Text, standalone) ||
+				!strings.Contains(event.Text, `"passage"`) {
+				t.Fatalf("passage diagnostic should keep locator only: %s", event.Text)
+			}
+			return
+		}
+	}
+	t.Fatal("passage diagnostic is missing")
 }
 
 func TestOrdinaryAnswerIsDeliveredWithoutRecordingToolResults(t *testing.T) {
@@ -140,6 +267,12 @@ func TestVoluntaryGraphWriteCitesTheSelectedToolResult(t *testing.T) {
 	e, requests := newScheduleCompletionHTTPEngine(t, func(w http.ResponseWriter, _ *http.Request, step int, request scheduleCompletionRequest) {
 		switch step {
 		case 1:
+			if !slices.ContainsFunc(request.Messages, func(m *schema.Message) bool {
+				return m != nil && m.Role == schema.System && strings.Contains(m.Content, "full path as an attribute") &&
+					strings.Contains(m.Content, "directory is itself a supported finding")
+			}) {
+				t.Error("manager did not receive the file and directory graph guidance")
+			}
 			for _, f := range request.Tools {
 				if f.Function.Name == ToolUpdateGraph {
 					if len(f.Function.Description) > 900 || !strings.Contains(f.Function.Description, "domain") {
@@ -149,8 +282,9 @@ func TestVoluntaryGraphWriteCitesTheSelectedToolResult(t *testing.T) {
 					_, hasExternal := properties["evidence"]
 					_, hasLegacy := properties["own_tool_call_ids"]
 					_, hasRefs := properties["source_refs"]
-					if hasExternal || hasLegacy || !hasRefs {
-						t.Errorf("ordinary write should advertise only source_refs for evidence: %+v", properties)
+					_, hasItemCitations := properties["subjects"].Items.Properties["citations"]
+					if hasExternal || hasLegacy || hasRefs || !hasItemCitations {
+						t.Errorf("ordinary write should advertise item citations: %+v", properties)
 					}
 				}
 			}
@@ -171,12 +305,12 @@ func TestVoluntaryGraphWriteCitesTheSelectedToolResult(t *testing.T) {
 			}
 			panelAdmissionCall(w, request, "unsupported-evidence", ToolUpdateGraph, claim+`,"evidence":[{"url":"https://source.example.test"}]}`)
 		case 5:
-			if receipt := scriptedToolReceipt(request, "unsupported-evidence"); !strings.Contains(receipt, `"ok":false`) || !strings.Contains(receipt, "source_refs") {
+			if receipt := scriptedToolReceipt(request, "unsupported-evidence"); !strings.Contains(receipt, `"ok":false`) || !strings.Contains(receipt, "citations") {
 				t.Errorf("external address was not refused with a source hint: %s", receipt)
 			}
 			panelAdmissionCall(w, request, "ambiguous-evidence", ToolUpdateGraph, claim+`}`)
 		case 6:
-			if receipt := scriptedToolReceipt(request, "ambiguous-evidence"); !strings.Contains(receipt, `"ok":false`) || !strings.Contains(receipt, "sources") {
+			if receipt := scriptedToolReceipt(request, "ambiguous-evidence"); !strings.Contains(receipt, `"ok":false`) || !strings.Contains(receipt, "citation") {
 				t.Errorf("ambiguous implicit source was not refused: %s", receipt)
 			}
 			panelAdmissionCall(w, request, "unknown-evidence", ToolUpdateGraph, claim+`,"own_tool_call_ids":["fact-source","invented"]}`)
@@ -184,7 +318,13 @@ func TestVoluntaryGraphWriteCitesTheSelectedToolResult(t *testing.T) {
 			if receipt := scriptedToolReceipt(request, "unknown-evidence"); !strings.Contains(receipt, `"ok":false`) || !strings.Contains(receipt, "sources") {
 				t.Errorf("unknown receipt was not refused: %s", receipt)
 			}
-			panelAdmissionCall(w, request, "record", ToolUpdateGraph, claim+`,"own_tool_call_ids":["fact-source"]}`)
+			var selected map[string]json.RawMessage
+			if err := json.Unmarshal([]byte(scriptedToolReceipt(request, "fact-source")), &selected); err != nil || len(selected[graphSourceRefField]) == 0 {
+				t.Error("the selected model receipt omitted its source ref")
+			}
+			panelAdmissionCall(w, request, "record", ToolUpdateGraph, fmt.Sprintf(
+				`%s,"citations":[{"source_ref":%s,"quote":%q}]}],"links":[]}`,
+				strings.TrimSuffix(claim, "}]"), selected[graphSourceRefField], `"stdout":"source.example.test"`))
 		case 8:
 			if receipt := scriptedToolReceipt(request, "record"); !strings.Contains(receipt, `"ok":true`) {
 				t.Errorf("the selected receipt should commit: %s", receipt)

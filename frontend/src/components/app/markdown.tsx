@@ -227,7 +227,7 @@ function AnswerFiles({ children }: { children?: ReactNode }) {
   if (!open) return null
   const count = Children.count(children)
   return (
-    <details className="wb-answer-files" open={count <= 4} data-find-ignore="">
+    <details className="wb-answer-files" open={count <= 4} data-find-ignore="" data-graph-source-end="">
       <summary><Files aria-hidden size={15} />{t("transcript.answerFiles")}<span>{count}</span><ChevronRight aria-hidden size={14} /></summary>
       <div>{children}</div>
     </details>

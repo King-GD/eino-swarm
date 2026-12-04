@@ -1,15 +1,15 @@
 import { useRef, useState } from "react"
+import { graphSubjectsAndLinks, type GraphReplayMode } from "../../../frontend/src/lib/graph/types"
 import { linkError, remoteError } from "./client"
 import { t } from "./i18n"
 import type { RemoteLink } from "./link"
 import { OpGraphEnrich, OpGraphExtract } from "./rpc"
 import { markRunning, type PhoneView } from "./session"
 
-export type GraphReplayMode = "local" | "semantic"
-
 type Submission = { link: RemoteLink; threadId: string; mode: GraphReplayMode }
 
 export type PhoneGraphReplay = {
+  basicAvailable?: boolean
   pending?: GraphReplayMode
   start: (mode: GraphReplayMode, clearOwner?: string) => Promise<string | undefined>
 }
@@ -20,24 +20,26 @@ export function usePhoneGraphReplay(deps: {
   link: () => RemoteLink | null
   view: () => PhoneView
   commit: (view: PhoneView) => void
-}, link: RemoteLink | null, threadId: string | null): PhoneGraphReplay {
+}, link: RemoteLink | null, threadId: string | null, basicAvailable = false): PhoneGraphReplay {
   const requests = useRef(new Set<Submission>())
   const [pending, setPending] = useState<Submission[]>([])
   const current = (request: Submission) => request.link === link && request.threadId === threadId
 
   return {
+    basicAvailable,
     pending: pending.find(current)?.mode,
-    start: async (mode, clearOwner) => {
+    start: async (requested, clearOwner) => {
       if (!link?.alive() || !threadId || deps.link() !== link || deps.view().threadId !== threadId ||
         deps.view().detail?.running || Array.from(requests.current).some(current)) return
+      const mode = requested === "semantic_basic" && !basicAvailable ? "semantic" : requested
       const request = { link, threadId, mode }
       requests.current.add(request)
       setPending(Array.from(requests.current))
       try {
         const options = { dropOnTimeout: false }
-        const reply = await link.rpc(mode === "semantic"
-          ? { op: OpGraphEnrich, thread_id: threadId }
-          : { op: OpGraphExtract, thread_id: threadId, graph_clear: clearOwner ? true : undefined, graph_owner: clearOwner }, options)
+        const reply = await link.rpc(mode === "local"
+          ? { op: OpGraphExtract, thread_id: threadId, graph_clear: clearOwner ? true : undefined, graph_owner: clearOwner }
+          : { op: OpGraphEnrich, thread_id: threadId, ...(mode === "semantic_basic" ? { graph_enrichment_mode: graphSubjectsAndLinks } : {}) }, options)
         if (reply.code === "unknown_op") return t("workRecords.updatePC")
         if (!reply.ok || !reply.turn_id) return remoteError(reply.error || reply.code || "")
         const view = deps.view()

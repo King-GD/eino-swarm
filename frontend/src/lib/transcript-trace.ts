@@ -2,6 +2,13 @@ import type { Block } from "./transcript"
 import { block } from "./transcript-blocks"
 import type { SwarmEvent } from "./types"
 
+export const GRAPH_ENRICHMENT_TRACE_KINDS = [
+  "graph_enrichment_retry",
+  "graph_enrichment_review",
+  "graph_enrichment_call",
+  "graph_enrichment_parse",
+] as const
+
 /** Engine receipts kept for Trace. History rows carry raw tool arguments;
  *  MCP and account receipts carry diagnostic JSON. None of them is a chat row. */
 const ENGINE_RECEIPT_KINDS = new Set([
@@ -11,7 +18,7 @@ const ENGINE_RECEIPT_KINDS = new Set([
   "mcp_catalog",
   "mcp_execution_blocked",
   "account_profile",
-  "graph_enrichment_retry",
+  ...GRAPH_ENRICHMENT_TRACE_KINDS,
 ])
 
 /** Rows that live on the manager as quiet blocks so the Trace tab's Full log

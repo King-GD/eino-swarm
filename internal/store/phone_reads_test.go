@@ -47,7 +47,7 @@ func TestPhoneTurnReadsPageOnlyTheVisiblePreviewFields(t *testing.T) {
 	if err != nil || len(done) != 2 || done[0].ID != "quiet" || done[1].ID != "failed" || done[1].Status != TurnError {
 		t.Fatalf("completed=%+v err=%v", done, err)
 	}
-	if !done[0].Quiet || done[1].Quiet {
+	if !done[0].Quiet || done[1].Quiet || done[0].Seq == 0 || done[1].Seq <= done[0].Seq {
 		t.Fatalf("phone previews lost the quiet status: %+v", done)
 	}
 	if done[0].Error != "" || done[0].ThreadID != "" {

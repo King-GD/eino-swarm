@@ -1,3 +1,5 @@
+import type { SpeechLanguage } from "./speech-types"
+
 /** Public gateway audio declarations; absence never invents configurable options. */
 export type AudioRole = "speech" | "transcription"
 export type AudioEnum = { values: string[]; default?: string; configurable: boolean }
@@ -8,12 +10,13 @@ export type AudioParameters = {
   speed?: AudioNumber; instructions?: AudioText; prompt?: AudioText
   max_input_characters?: number; max_file_bytes?: number
 }
-export type AudioOverrides = Partial<Record<"voice" | "response_format" | "stream_format" | "language" | "instructions" | "prompt", string>> & { speed?: number }
+export type AudioOverrides = Partial<Record<"voice" | "voice_zh" | "voice_en" | "response_format" | "stream_format" | "language" | "instructions" | "prompt", string>> & { speed?: number }
 export type AudioDescriptor = { version: number; revision?: string; status: string; parameters?: AudioParameters }
 export type AudioParameterView = AudioDescriptor & { scope: string; overrides: AudioOverrides }
 const record = (v: unknown): v is Record<string, unknown> => Boolean(v && typeof v === "object" && !Array.isArray(v))
 const bytes = (value: string) => new TextEncoder().encode(value).length
 const enumKeys = ["voice", "response_format", "stream_format", "language"] as const
+const localizedVoiceKeys = ["voice_zh", "voice_en"] as const
 const textKeys = ["instructions", "prompt"] as const
 const unsupported = (): AudioDescriptor => ({ version: 0, status: "unsupported" })
 export function parseAudioDescriptor(raw: unknown, role: AudioRole): AudioDescriptor {
@@ -48,10 +51,14 @@ export function parseAudioDescriptor(raw: unknown, role: AudioRole): AudioDescri
   return { version: 1, revision: raw.revision, status: "configured", parameters }
 }
 
-export function resolveAudioParameters(descriptor: AudioDescriptor, overrides: AudioOverrides): { request: AudioOverrides; effective: AudioOverrides } {
+export function resolveAudioParameters(descriptor: AudioDescriptor, overrides: AudioOverrides, language?: SpeechLanguage): { request: AudioOverrides; effective: AudioOverrides } {
   if (descriptor.version !== 1 || descriptor.status !== "configured" || !descriptor.parameters) throw new Error("audio_configuration_unavailable")
   const p = descriptor.parameters
   const request: AudioOverrides = {}, effective: AudioOverrides = {}
+  for (const key of localizedVoiceKeys) {
+    const value = overrides[key]
+    if (value !== undefined && (!p.voice?.configurable || !p.voice.values.includes(value))) throw new Error("invalid_audio_parameter")
+  }
   for (const key of enumKeys) {
     const option = p[key], value = overrides[key]
     if (value !== undefined) {
@@ -59,6 +66,11 @@ export function resolveAudioParameters(descriptor: AudioDescriptor, overrides: A
       request[key] = value; effective[key] = value
     } else if (option?.default !== undefined) effective[key] = option.default
     else if (key === "voice" && option) throw new Error("invalid_audio_parameter")
+  }
+  const localized = language === "zh" ? overrides.voice_zh : language === "en" ? overrides.voice_en : undefined
+  if (localized !== undefined) {
+    request.voice = localized
+    effective.voice = localized
   }
   const speed = overrides.speed, n = p.speed
   if (speed !== undefined) {
@@ -85,6 +97,7 @@ export function playableAudio(parameters: AudioOverrides, role: AudioRole): bool
 export function audioOverridesWithoutControl(parameters: AudioParameters | undefined, value: AudioOverrides): AudioOverrides {
   const stuck: AudioOverrides = {}
   for (const key of enumKeys) if (value[key] !== undefined && !parameters?.[key]?.configurable) stuck[key] = value[key]
+  for (const key of localizedVoiceKeys) if (value[key] !== undefined && !parameters?.voice?.configurable) stuck[key] = value[key]
   if (value.speed !== undefined && !parameters?.speed?.configurable) stuck.speed = value.speed
   for (const key of textKeys) if (value[key] !== undefined && !parameters?.[key]?.configurable) stuck[key] = value[key]
   return stuck
@@ -95,6 +108,7 @@ export function safeAudioOverrides(raw: unknown): AudioOverrides {
  const result:AudioOverrides={}
  if (!record(raw)) return result
  for (const key of [...enumKeys,...textKeys]) if (typeof raw[key] === "string" && new TextEncoder().encode(raw[key]).length <= 400000) result[key]=raw[key]
+ for (const key of localizedVoiceKeys) if (typeof raw[key] === "string" && bytes(raw[key]) <= 256) result[key]=raw[key]
  if (typeof raw.speed === "number" && Number.isFinite(raw.speed) && raw.speed > 0) result.speed=raw.speed
  return result
 }

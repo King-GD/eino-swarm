@@ -49,7 +49,7 @@ apply. All responses are `no-store`.
 | endpoint | behavior |
 |---|---|
 | `POST /api/audio/transcriptions` | multipart `file`; returns `{ "text": "…" }` for insertion into an editable draft |
-| `POST /api/audio/speech` | JSON `{ "text": "…" }`, one bounded prose segment; returns audio bytes or PCM speech SSE with their MIME. Finished answers and the PC selection menu both use this endpoint |
+| `POST /api/audio/speech` | JSON `{ "text": "…", "language": "zh" }`, one bounded prose segment. Optional `language` accepts `zh` or `en`. An omitted or empty value uses the default voice. Returns audio bytes or PCM speech SSE with their MIME |
 | `POST /api/audio/models` | JSON `{ "kind": "input" }` or `output`; discovers the configured voice service's models by capability |
 
 For a conversation, send `thread_id` and the captured `provider_id` as query
@@ -85,6 +85,10 @@ key, an explicit empty string clears it; reads report `has_api_key`.
 Functional bindings resolve each direction's model. Managed gateways supply
 their enabled roles; editable accounts and LOCAL can select personal providers.
 The request cannot supply a replacement upstream URL, key or model.
+Personal output accepts `voice_zh` and `voice_en`. Empty clears the language
+override and omitted fields preserve the saved value. For a Gateway model,
+language voices live in `speech.gateway_parameters` under the existing model
+scope. The upstream request receives the resolved `voice` field when applicable.
 
 PC metadata and phone `speech_config`/catalog replies may report per-direction `user_disabled` to keep a paired phone from falling back to direct Gateway voice after a PC opt-out. They publish only a safe voice
 snapshot: `execution` (`gateway`/`pc_local`), verified `gateway_origin` when
@@ -96,7 +100,9 @@ and spoken audio directly to that Gateway with the phone's own session; personal
 PC bindings explicitly publish `pc_local` without an origin. Each direction in
 an older snapshot without its own routing fields inherits the legacy global
 route. Source identity, rather than equal model names or endpoint URLs, decides
-the route. No endpoint path, API key or Host token is included.
+the route. Personal output may expose `voice_zh` and `voice_en`. Gateway output
+publishes scoped preferences in `output.audio.overrides`. No endpoint path,
+API key or Host token is included.
 If a valid parameter set expands beyond the sealed-frame budget, `speech_config`
 returns `audio_config_limit`; ordinary metadata/catalog remain available with
 `speech_error` and no voice snapshot. A live refusal or invalid new snapshot
@@ -104,7 +110,7 @@ revokes the previous executable phone cache rather than reusing stale settings.
 
 For local execution only, the sealed phone link supports `put` with
 `purpose:"audio"`, `audio_transcribe {audio_id,put_id}`,
-`audio_speech {audio_id,text}`, `audio_chunk {audio_id,offset}` and
+`audio_speech {audio_id,text,language?}`, `audio_chunk {audio_id,offset}` and
 `audio_cancel {audio_id}`. Upload and operation IDs match. Model operations
 reply asynchronously in `audio`; chunks carry `audio_id,mime,size,offset,next,
 data,more`, with base64 data and decoded-byte offsets. Zero offsets and the final
@@ -1449,7 +1455,7 @@ blocked / capped / idle, `goal_started_at`) and the parked `wake`
 (`id`, clipped title/prompt, `next_run_at`, optional `last_run_at`), plus
 `provider_id`, `model`, and `reasoning` so the composer can show this
 conversation's selection. A completed turn preview can carry `quiet: true`
-so the phone can hide that turn from chat even before it loads the report.
+so the phone can hide that turn before its terminal event is loaded.
 The phone client opens a live turn (or the last thread it used) after the
 first `list`; a parked wait counts as live. `open` is that resume, not a new
 protocol.
@@ -1467,6 +1473,14 @@ waiting on a later push. `status` is the same live header as desktop:
 while a thread wait is parked. Wake timestamps use UTC RFC 3339. The host omits
 `last_run_at` until the first claimed check. Goal, schedule, `turn`, `done`
 and `error` event frames also carry that `status`.
+Hosts supporting transcript observation return a link-local `watch_id`
+on `ready`. `watch_visibility` takes `{thread_id, watch_id, viewing}`
+and only updates that exact watch. The phone sets it when the manager
+conversation is foregrounded and clears it when covered or backgrounded.
+It renews a foreground view every 15 seconds. The host expires the
+observation after 45 seconds without renewal and releases it when the
+watch ends or is replaced. Older hosts omit `watch_id` and the phone
+skips these updates.
 The same live-edge `ready` also carries `roster`. It is every `spawned`
 identity for a worker the phone would still show as running, whose seq is
 not already in `events`. `text` is empty, so the launch instruction stays
@@ -1601,12 +1615,15 @@ usual mutation rules.
 PC without a model call. It preserves existing rows by default. A confirmed
 rebuild sends `graph_clear: true` with `graph_owner` from the displayed task
 snapshot. A missing confirmation is `bad_request` and an owner mismatch is
-`graph_conflict`. `graph_enrich {thread_id}` runs semantic enrichment and
-preserves existing rows. Both use the same turn admission as desktop, require a
+`graph_conflict`. `graph_enrich {thread_id}` runs detailed enrichment and
+preserves existing rows. A PC that reports `graph_subjects_and_links_available`
+in `meta` accepts `graph_enrichment_mode: "subjects_and_links"` to write named
+subjects before adding explicit relationships. Both use the same turn admission as desktop, require a
 task scope, and can return `busy`, `restoring`, `backup_busy`, `login_required`,
 `graph_disabled` or another engine error. An accepted reply supplies `turn_id`.
-Live watch status reports `graph_replay_mode` as `local` or `semantic` while
-that replay is running. Older hosts return `unknown_op` for the two mutations.
+Live watch status reports `graph_replay_mode` as `local`, `semantic`, or
+`semantic_basic` while that replay is running. Older hosts return `unknown_op`
+for the two mutations.
 
 `catalog` additionally returns `memory_available`; older PCs omit it, so the
 mobile editor requests an upgrade rather than assuming an editable default.
@@ -1968,13 +1985,16 @@ Query parameters, all optional:
 | `id` | one subject in full: the subject, up to 2000 of its links, the subjects they reach, and the to-dos about it. An unknown subject is `404`. Takes precedence over `todos` |
 | `todos=1` | the ordered to-do list instead of subjects |
 | `preview=1` | opt in to the desktop's temporary progress frame on an unfiltered, unpaged read |
-| `status` | with `todos=1`, only to-dos in this status (`open`, `doing`, `done`, `failed`) |
+| `include_history=1` | include superseded relationships and earlier link versions in the requested scope |
+| `status` | with `todos=1`, only to-dos in this status (`open`, `doing`, `done`, `failed`, `superseded`) |
 | `text` | only subjects whose name or an identity key contains this text, case-insensitively |
 | `offset`, `limit` | page subjects, or to-dos with `todos=1`. A missing `limit` returns everything up to 2000 rows; `0` returns the default page of 50. A non-numeric value or a negative `offset` is `400` |
 
 Without `id` or `todos`, the reply is the snapshot the panel draws: a page of
 subjects (newest update first), the links between the returned subjects, and
 the first page of to-dos (`limit` applies, `offset` and `status` do not).
+The page and total count reflect the effective graph after legacy-record
+curation. Canvas-only task and project scope markers are built by the client.
 
 ```json
 {"owner_id": "pj_ab12…", "revision": 7,
@@ -1997,9 +2017,11 @@ rows the query matched before paging (subjects, or to-dos with `todos=1`), and
 `more` is true when rows remain after this page. `status` is `lead`,
 `confirmed` or `retracted` on a subject. An `evidence` entry is
 `{thread_id, turn_id, seq}` for an event of a conversation or `{url}`, with an
-optional `label`, and `unavailable: true` when its original event no longer exists.
-If a different turn reuses its sequence after a rewind, the saved `turn_id`
-still identifies the original event. Every row also carries who wrote it (`thread_id`,
+optional `label`. Precise evidence includes `span` with UTF-8 byte offsets and
+SHA-256 hashes of the excerpt and the original event. `unavailable: true` means
+that the original event is missing or no longer matches. To-dos can include
+separate `origin_evidence`. Links have a stable ID and version and can include
+prior versions with `include_history=1`. Every row also carries who wrote it (`thread_id`,
 `turn_id`, `agent_id`, `generation`) and the `updated_*` counterparts on
 subjects and to-dos. Attributes the catalog marks `secret` are left out of
 `attrs`; their names are listed in the subject's `credentials` (omitted when there are none).
@@ -2007,9 +2029,8 @@ subjects and to-dos. Attributes the catalog marks `secret` are left out of
 `POST /api/threads/:id/graph/extract` starts a local replay turn
 (`graph_replay_mode: "local"`). It adds supported, paired tool results from
 completed source turns in order, cites the original event, and skips a source
-once its connectivity receipt is stored. A file is linked up its parent
-directories to the first directory on that volume. Each receipt links its
-results to a shared anchor with `recorded_with`. Later replays reuse the
+once its connectivity receipt is stored. Each file keeps its full path and
+each receipt can link results to a shared anchor with `recorded_with`. Later replays reuse the
 committed anchor to connect interrupted or older direct pairs.
 It requires no model, network lookup or filesystem
 access to the cited files. `clear=1` explicitly deletes the task graph and its
@@ -2023,24 +2044,69 @@ Committed batches are visible as the replay proceeds. The reply is `202` with
 the new `turn`. Work records switched off is
 `409` `graph_disabled`. An unknown conversation is `404`.
 
-`POST /api/threads/:id/graph/enrich` starts an additive semantic turn
+`POST /api/threads/:id/graph/enrich?mode=subjects_and_links` starts an additive
+task turn with `graph_replay_mode: "semantic_basic"`. It first writes named
+subjects from original source excerpts and then adds explicit relationships
+between stored subjects. Both stages cite the original event. An interrupted
+relationship stage leaves completed subject writes visible and can resume
+on a later run. It uses the same admission rules and response as detailed
+enrichment.
+
+`POST /api/threads/:id/graph/enrich` without a mode starts a detailed additive semantic turn
 (`graph_replay_mode: "semantic"`) under the same admission rules. It uses the
-conversation's selected model and sends up to four saved answer excerpts
-directly to generation in their original turn order. Generation returns
-source-specific proposals in a JSON object. Invalid, truncated, or timed-out
-responses can split a batch. An extraction request for one excerpt gets one
-format-guided retry at the same output budget if it returns unparseable JSON.
-The host validates source identifiers before writing proposals from the
-response. A proposal refused by graph validation can retry once for its
-excerpt. Proposals cite original answer events, create leads and open to-dos,
-and use the same revision delivery. A failed excerpt can leave an error turn with other revisions
-already committed. Trace counts generation requests, including retries.
-Repeating the request reads only completed answer excerpts that still lack
-a semantic graph write receipt.
+conversation's selected model and explicit thinking level. The auxiliary
+default applies when the conversation has no explicit level. It sends bounded
+source windows in terminal turn order. The response can propose new facts or cite newer evidence for a
+versioned correction. The host checks every item's excerpt and source scope,
+including whether original evidence supports confirmation or settlement. A
+bounded review request to the selected model checks proposed relationship
+directions, predicates and qualifiers against their quoted evidence. For a
+recap-only new relationship, the review may select exact current-round
+primary passages offered by the engine. This changes only the citations.
+On Responses routes the engine requests a JSON schema for each stage. An
+explicit format rejection retries with JSON text under the same call deadline
+and keeps that format for the rest of the enrichment turn. The host validates
+source ownership, exact proof and each review decision in either format.
+Extraction packets are planned by evidence size. Invalid or truncated
+responses may split or retry. Each non-streaming model call uses the stage
+deadline for response headers and does not reconnect by submitting the same
+request again. A timed-out packet stays incomplete. A failed source may leave other
+revisions committed. Trace counts generation requests,
+including retries. Repeating the request skips sources with existing semantic
+write receipts, including legacy receipts.
 The route returns `202` with the new `turn`. Its Trace can include
 `graph_enrichment_retry` events whose `text` is a JSON object with `action`,
 `reason`, `source_seqs` and `max_output_tokens`.
-The desktop keeps these retry diagnostics in Trace.
+The `graph_enrichment_review` event records review status and each item's
+source, section, index, operation and verdict. These events omit quoted text.
+A `graph_enrichment_parse` event records the parse stage, format, byte count
+and failure reason. The record contains no generated text.
+The `graph_enrichment_call` event records each logical model invocation's
+`phase` (`extract`, `format_retry`, `draft_repair`, `review` or `write_repair`),
+`outcome`, elapsed time and request sizes. It includes the output ceiling,
+available token counts and recognized finish reason when supplied. Provider
+attempts are still recorded separately. The phase event contains no prompt or
+generated content.
+
+`POST /api/threads/:id/graph/corrections` commits a confirmed manual edit in
+the current task graph. Send `request_id`, the current `data_generation`,
+and one `action` of `add`, `edit`, `replace`, `withdraw`, or `undo`.
+Add and replace use `from`, `rel`, `to`, and optional `detail`.
+Each endpoint uses an existing `id` or a catalog `kind` with `attrs`.
+Edit, replace, and withdraw require the current `link_id` and
+`link_version`. Withdraw also requires a `reason`. Undo takes the
+`undo_revision` of a correction and checks that its affected links still
+match the saved versions.
+
+A source uses `turn_id`, `seq`, and the exact `quote` of one saved
+message in the task. An explicit `start_byte` and `end_byte` identify
+an occurrence when the quote repeats. `event_sha256` can pin the full
+source text. A source-free correction records the human decision
+without attaching a quote. An accepted reply gives the new revision,
+link ID and link version. Retrying the same body and request ID returns
+the original receipt. An edit to stale data or a stale link version
+returns `graph_conflict`. The task graph's existing `graph_updated`
+stream reports the new revision. The action does not start a turn.
 
 `POST /api/threads/:id/graph/merge` takes `{"project_id":"pj_…"}` and
 atomically merges the task's committed graph into that project. It returns
@@ -2725,13 +2791,22 @@ retarget a conversation by itself.
 Optional `history_report:true` explicitly requests a source-bound history
 report for this turn. The project menu creates an explicitly titled thread in
 the selected project and sends this flag without transferring or clearing the
-existing composer draft. The flag is durably recorded before model execution;
-if that write fails, no model request starts. It cannot become an ask answer,
+existing composer draft. The request marker commits with the turn and input
+before model execution. A busy or storage-refused request leaves no report
+turn or marker. This request cannot become an ask answer,
 a follow-up, steering, or a goal/plan command. A busy target returns `409 busy`
 unless an explicit `from_event_seq` edit is being admitted. A report edit
 inherits the original turn's explicit choice even if the client omits the flag
 or sends false.
 `POST …/steer` rejects `history_report:true` with `400`.
+
+`from_event_seq` is an edit of the identified chat input. The cut, replay
+marker and replacement are committed together. Composer commands are refused
+in an edit. If execution fails after the commit, the response still identifies
+the accepted replacement and its failure appears on that turn.
+
+`409 plan_changed` means planning mode changed while the turn was being
+prepared. The caller can keep the draft and send again with the current mode.
 
 In this mode, the manager must query original history and submit the strict
 versioned source-report protocol. Only this flag (or a Registry the turn
@@ -2971,7 +3046,9 @@ follow-up.
 Pulls that waiting message into the running turn (same injection as
 `POST …/steer`). The row leaves the queue. If the turn has already ended, the
 same click starts that text as the next turn (`steered: false` plus `turn`).
-A start that loses the slot puts the row back (`409 busy`, or another error).
+The queue row is removed only when the matching revision commits with a
+steer receipt or a successor turn and its input. A refused start leaves the
+waiting row available.
 
 A missing waiting row is `404 followup_unavailable` with `thread_id`,
 `followup_id`, `request_id`, `method` and `route`. It may already have been
@@ -2979,8 +3056,8 @@ sent or removed; the response is not a successful injection and never resends
 its old text. An unknown conversation remains `404 thread_not_found`. The PC
 client coalesces concurrent Steer clicks on the same conversation/row and
 refreshes its queue after a stale-row response, reporting whether refresh
-succeeded. Automatic dequeue grants delivery only to the consumer that
-actually removed that row; a lost claim reselects the oldest remaining row.
+succeeded. Automatic delivery claims the oldest eligible row while its own
+predecessor still owns the idle slot.
 
 ```json
 {"steered": true}
@@ -3010,7 +3087,8 @@ with a short "stopped after N tool rounds" rather than eino's graph error.
 The same endpoint also answers `reason:classification_deferred`: `limit` is
 rounds already used and `extend_by` is the configured next slice. That pause
 is an answer-verification deferral, not the round cap.
-Steering while paused also continues. `409 idle` when the turn is not waiting.
+Steering while paused also continues. Each pause accepts one decision.
+`409 idle` means there is no unanswered pause at the time of admission.
 
 普通回合因未收取 worker 而重复提前结束时，也使用同一 `max_iterations`
 收取暂停，`reason:workers_uncollected`，保留同一 running turn 与原 worker 请求。
@@ -3026,16 +3104,21 @@ steer 再授予一次纠正，`false`／Stop 取消。重启保留等待身份�
 
 ### `POST /api/threads/:id/answers` → `202`
 
-Body `{call_id, answers}` or `{text}`. Answers an in-flight `ask_user` on this
-turn. `answers` is `{ "<question_id>": { "answers": ["label or free text"] } }`.
+Body `{expected_turn_id?, call_id?, answers}` or
+`{expected_turn_id?, call_id?, text}`. Clients send the turn and call they are
+displaying. Legacy clients can omit the identities to address the current
+question. `answers` is `{ "<question_id>": { "answers": ["label or free text"] } }`.
 Question IDs are the host-normalized IDs (`test-window` becomes `test_window`),
 not necessarily the spelling in the model's raw `ask_user` tool call.
 Option IDs use the same normalization; an omitted or unusable ID falls back to
 the normalized label. PC and phone apply this existing host rule to both live
 and replayed tool calls. Display labels and submitted labels remain unchanged.
 `text` is Other for every unanswered question (composer Enter while waiting).
-`409 idle` when nothing is waiting; `409 ask_mismatch` when `call_id` is not
-the open questionnaire. The same ReAct turn continues after the tool result.
+Blank text leaves the question unanswered. `409 idle` means there is no
+question waiting. `409 ask_mismatch` means the identity changed or the answer
+was already accepted. The same ReAct turn continues after the tool result.
+In a parallel tool batch, one valid `ask_user` call can hold the human answer
+slot. A refused sibling keeps its own call ID on the tool result.
 
 An engine handoff retains an unanswered questionnaire under the original turn
 and `call_id`. A synthetic interrupted-tool `outcome_unknown` is not an answer.
@@ -3050,8 +3133,12 @@ receipt/checkpoint order. Repeated answers do not create another model call.
 ### `POST /api/threads/:id/plan/implement` → `202`
 
 Leaves planning, remounts implementation tools, and starts an execute turn
-with a generic cue. The current `PLAN.md` is injected in the manager extra.
-Does not resume a paused `/goal`. `400` when there is no plan body.
+with a generic cue and the accepted `PLAN.md` in the manager extra. The
+transition to execution, accepted draft and implementation marker commit with
+turn creation. Recovery uses the marker to retain implementation identity.
+`409 plan_changed` means
+a newer save won before implementation was admitted. `400` means there is no
+plan body. A paused `/goal` stays paused.
 
 ```json
 {"turn": {"id": "tn_cd34…", "status": "running", "…": "…"}}
@@ -3186,6 +3273,9 @@ without walking the rest of the log.
 then streams live. Prefer the standard `Last-Event-ID` header — a browser
 `EventSource` sends it automatically on reconnect, so resuming needs no client
 bookkeeping. `since` is the fallback for a first connection at a known position.
+The visible conversation can opt into scheduled-check observation with
+`viewing=1`. The view is held until that connection closes. A historical
+read or a connection without the opt-in never latches a scheduled check.
 
 ```
 id: 41
@@ -3298,9 +3388,9 @@ shortening only the bounded detail text.
 | `schedule` | a wait was armed. `text` is JSON `{id,kind,title,prompt,thread_id,origin_thread_id,status,next_run_at}`. Older rows omit the extra keys. The transcript shows a short chip; the id lives in `detail` so cancel can target it. The client also merges this payload into the inbox list immediately so the composer banner does not wait on `GET /api/schedules`. `next_run_at` on that chip is a snapshot of the first due slot — a later GET or fire must not be rewound if the event is replayed |
 | `schedule_fired` | the runtime started this turn because a wait fired. Not a `user_message`. `text` is the short chip (`Scheduled check.`). Same Working-clock rule as `goal_continued` |
 | `schedule_skipped` | a due tick could not start (busy). Trace-only; the transcript adds no row. The client refreshes the schedule list so the banner shows the advanced `next_run_at` |
-| `schedule_report` | the scheduled check reported. `text` is JSON `{findings,quiet}`. Empty findings / `quiet:true` hide that turn's chat bubbles; the events stay in the log. When this event is omitted after `schedule_fired` and `done` is empty, the client treats the turn the same way. A findings report plus empty `done` keeps the fired chip |
+| `schedule_report` | the scheduled check reported. `text` is JSON `{findings,quiet}`. Empty findings mean the run can finish without an unread schedule result. Report receipts leave the running transcript visible |
 | `schedule_cancelled` | a wait was cancelled. `text` is the schedule id. `role: "human"` on the wake target records an explicit human cancellation and denies further manager waits until later human permission. The transcript shows a short chip, not the raw id |
-| `done` | the turn finished; `text` is the final answer. Empty / whitespace `text` hides chat bubbles only after `schedule_fired` when that turn did not already report findings. An armed `schedule`, `goal_continued`, compact, or other notice plus empty `done` stays visible. Non-empty `text` after a fire is findings and keeps the fired chip |
+| `done` | the turn finished. `text` is the final answer. Scheduled checks carry a stored boolean `schedule_quiet`. True hides a successful unattended check with no findings. False keeps it visible, including manual and watched checks with an empty report. Legacy terminals without the field use the recorded schedule report or an empty final as the fallback |
 | `error` | the turn failed; `err` explains. A gateway safety refusal on the manager call uses `model_request_blocked` here and in `turn.error` |
 | `ready` | replay is complete (no `seq`, not stored) |
 
@@ -4060,8 +4150,9 @@ not the filtered subset.
 independent results conversation). `status` is `active`, `paused`, `done`, or
 `cancelled`. A standalone fire reuses the earliest surviving conversation
 with findings for that schedule in the selected project. Each fire keeps
-distinct run and turn IDs. Quiet fires do not add unread results or bump
-that conversation's recency. `last_run_at` is the time of the latest claimed
+distinct run and turn IDs. Empty reports do not add unread results. Unattended
+successful empty checks preserve the earlier findings conversation's recency.
+`last_run_at` is the time of the latest claimed
 check, including Run now. It is omitted before the first claim. A busy tick
 that skips execution can advance `next_run_at` without a new `last_run_at`.
 

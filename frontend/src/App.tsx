@@ -19,6 +19,7 @@ import { DeleteProjectDialog } from "@/components/app/delete-project-dialog"
 import { EmptyState } from "@/components/app/empty-state"
 import { ExternalSkillsDialog } from "@/components/app/external-skills-dialog"
 import { FindBar, useFindController } from "@/components/app/find-bar"
+import { GraphCorrectionHost } from "@/components/app/graph/graph-correction-host"
 import type { PanelTab } from "@/components/app/panel"
 import { AppPanel } from "@/components/app/app-panel"
 import { useRegisteredInspectorAutoOpen } from "@/components/app/inspector-panels"
@@ -38,6 +39,7 @@ import { api } from "@/lib/api"
 import { toggleContentWidth, toggleTranscriptMode } from "@/lib/appearance"
 import { attachExternalLinkHandler } from "@/lib/external-links"
 import { findShortcut } from "@/lib/find"
+import type { GraphCorrectionSourceDraft } from "@/lib/graph/corrections"
 import { appendQuote } from "@/lib/quote"
 import { composerDraftKey, composerDraftSession } from "@/lib/composer-draft"
 import { installComposerRecoveryAttribution } from "@/lib/composer-recovery"
@@ -60,6 +62,7 @@ import { applyTheme, useApp } from "@/store/app"
 import { waitingThreadIds } from "@/store/app-schedule"
 import { stopIsPending } from "@/store/app-turn-controls"
 import { useSideChat } from "@/store/app-side-chat"
+import { canCorrectWorkRecords, useGraphCorrections } from "@/store/graph-corrections"
 import { useTraceFocus } from "@/store/trace-focus"
 import { useProjects } from "@/store/projects"
 import { useTerminal } from "@/store/terminal"
@@ -196,6 +199,13 @@ function AppShell() {
   const setAppearance = useApp((s) => s.setAppearance)
   const selectAgent = useApp((s) => s.selectAgent)
   const activeId = useApp((s) => s.activeId)
+  const canCorrectGraph = useApp((s) => canCorrectWorkRecords(s.meta))
+  const openGraphCorrection = useCallback((source: GraphCorrectionSourceDraft) => {
+    const { activeId: currentThread, meta } = useApp.getState()
+    if (activeId && currentThread === activeId && canCorrectWorkRecords(meta)) {
+      useGraphCorrections.getState().open(activeId, meta?.data_generation ?? 0, { action: "add", source })
+    }
+  }, [activeId])
   const scheduledPane = useApp((s) => s.scheduleInboxOpen)
   const wideWorkspace = useMediaQuery(WIDE_WORKSPACE_QUERY, () => window.innerWidth >= WIDE_WORKSPACE_MIN)
   const showThreadInspector = useApp((s) => Boolean(s.activeId && (
@@ -531,7 +541,9 @@ function AppShell() {
         ) : null}
       </ShellColumns>
 
-      <SelectionMenu key={`${activeId ?? ""}:${side.owner ?? ""}`} threadId={activeId ?? undefined} onAdd={addQuote} onAsk={side.fromQuote} />
+      <SelectionMenu key={`${activeId ?? ""}:${side.owner ?? ""}`} threadId={activeId ?? undefined} onAdd={addQuote} onAsk={side.fromQuote}
+        onGraphCorrection={canCorrectGraph && !loginWall ? openGraphCorrection : undefined} />
+      <GraphCorrectionHost threadId={loginWall ? undefined : activeId} onOpenGraph={() => showInspector("graph")} />
 
       <AppPalette
         open={paletteOpen}

@@ -40,6 +40,9 @@ func TestRestartReplaysAnAnswerAcceptedBeforeAskWaiterArms(t *testing.T) {
 	if err := e.AnswerTurn(thread.ID, "ask-acknowledged", AskAnswers{"decision": {Answers: []string{"one"}}}); err != nil {
 		t.Fatal(err)
 	}
+	if err := e.AnswerTurnText(thread.ID, "a competing reply"); !errors.Is(err, ErrAskMismatch) {
+		t.Fatalf("a second client replaced the accepted answer before the waiter armed: %v", err)
+	}
 	next := coldRestartReplayEngine(t, e)
 	checkpoint := next.checkpointForTurn(turn.ID)
 	if checkpoint == nil || checkpoint.Answer == nil || checkpoint.Answer.CallID != "ask-acknowledged" ||
@@ -161,7 +164,14 @@ func TestRestartDoesNotApplyAnEarlierAcceptedAnswerToANewQuestion(t *testing.T) 
 	}
 	close(startSecond)
 	waitRestartState(t, func() bool {
-		return e.Status(thread.ID).AwaitingAnswer && e.runtimeFor(thread.ID).pendingAskQuestions("ask-second") != nil
+		status := e.Status(thread.ID)
+		if !status.AwaitingAnswer {
+			return false
+		}
+		rt := e.runtimeFor(thread.ID)
+		rt.mu.Lock()
+		defer rt.mu.Unlock()
+		return rt.ask != nil && rt.ask.callID == "ask-second"
 	})
 	if err := e.AnswerTurn(thread.ID, "ask-first", AskAnswers{"first": {Answers: []string{"two"}}}); !errors.Is(err, ErrAskMismatch) {
 		t.Fatalf("old call accepted an answer intended for the new question: %v", err)

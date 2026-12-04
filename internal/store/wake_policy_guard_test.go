@@ -201,7 +201,7 @@ func TestWakePolicyRewindAndDeletionRemoveDecisionAuthority(t *testing.T) {
 			saveWakeDecision(t, s, thread.ID, input, WakeDecisionDeny, input.Text)
 			switch operation {
 			case "rewind":
-				err = s.TruncateFromEventSeq(thread.ID, input.Seq)
+				_, _, err = s.TruncateFromEventSeq(thread.ID, input.Seq)
 			case "thread":
 				err = s.DeleteThread(thread.ID)
 			case "project":

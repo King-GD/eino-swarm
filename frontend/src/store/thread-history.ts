@@ -23,7 +23,8 @@ import {
 import { managerHasVisibleBlocks } from "@/lib/welcome"
 import { append, replaceStreaming, touchAgent } from "@/lib/transcript-blocks"
 import { completeAskAnswers } from "@/lib/transcript-ask"
-import type { SwarmEvent } from "@/lib/types"
+import type { SwarmEvent, Turn } from "@/lib/types"
+import { retainTurnsAfterRewind } from "@/lib/rewind-turns"
 
 /** Stored events for the open conversation, oldest first. Live deltas stay
  *  on the transcript; a prepend rebuilds from this list. Roster rows that
@@ -43,6 +44,7 @@ let storedSeqs = new Set<number>()
 // client's cursor. Their seq cannot identify that stale snapshot.
 let historyGeneration = 0
 const loadedAgents = new Set<string>()
+const rewoundTurns = new Set<string>()
 
 type AskSubmission = {
   turnId: string
@@ -127,6 +129,7 @@ export function resetThreadHistory() {
   messageHistory = false
   storedSeqs.clear()
   loadedAgents.clear()
+  rewoundTurns.clear()
   cutFrom = 0
   cutThrough = 0
   unloadedBelow = 0
@@ -139,6 +142,10 @@ export function historyNewestSeq(): number {
 export function historyOldestSeq(): number {
   const oldest = scannedBefore || oldestOf(events)
   return unloadedBelow > 0 && (oldest === 0 || oldest > unloadedBelow) ? unloadedBelow : oldest
+}
+
+export function reconcileTurnRail(turns: Turn[]): Turn[] {
+  return retainTurnsAfterRewind(turns, events)
 }
 
 export function agentLogIsLoaded(agentId: string): boolean {
@@ -225,6 +232,7 @@ export function applyTail(
 ): TranscriptState {
   historyGeneration++
   threadId = id
+  rewoundTurns.clear()
   events = page.filter((ev) => (ev.seq ?? 0) > 0)
   roster = extraRosterEvents(extra, events)
   agentLogs = []
@@ -234,6 +242,7 @@ export function applyTail(
   messageHistory = bounds?.before !== undefined
   loadedAgents.clear()
   unloadedBelow = 0
+  for (const ev of page) if (ev.kind === "rewound") discardRewoundTurns(ev.rewind_turns)
   return foldedTranscript()
 }
 
@@ -242,13 +251,14 @@ export function prependOlder(
 ): TranscriptState | undefined {
   if (threadId !== id) return undefined
   const have = new Set(events.map((ev) => ev.seq))
-  const add = older.filter((ev) => (ev.seq ?? 0) > 0 && !have.has(ev.seq) && outsideRewind(ev.seq))
+  const add = older.filter((ev) => (ev.seq ?? 0) > 0 && !have.has(ev.seq) && outsideRewind(ev))
   events = [...add, ...events]
   if (page?.before) {
     scannedBefore = page.before
     unloadedBelow = 0
   }
-  deferredWork = [...(page?.history_work ?? []), ...deferredWork]
+  deferredWork = [...(page?.history_work ?? []).filter((range) => !rewoundTurns.has(range.turn_id)), ...deferredWork]
+  for (const ev of add) if (ev.kind === "rewound") discardRewoundTurns(ev.rewind_turns)
   roster = extraRosterEvents(roster, events)
   agentLogs = extraRosterEvents(agentLogs, events)
   return foldedTranscript(current)
@@ -261,8 +271,8 @@ export function rememberStored(id: string, ev: SwarmEvent): boolean {
   // The log endpoint may be unavailable; the SSE fallback still owns history.
   if (!threadId) threadId = id
   if (threadId !== id) return false
+  if (!outsideRewind(ev)) return false
   if ((ev.seq ?? 0) <= 0) return true
-  if (!outsideRewind(ev.seq)) return false
   if (storedSeqs.has(ev.seq)) return false
   storedSeqs.add(ev.seq)
   events.push(ev)
@@ -271,7 +281,7 @@ export function rememberStored(id: string, ev: SwarmEvent): boolean {
   return true
 }
 
-export function rememberRewind(id: string, cut: number, through = 0, marker = 0) {
+export function rememberRewind(id: string, cut: number, through = 0, marker = 0, turns?: string[]) {
   if (threadId !== id) return
   historyGeneration++
   const oldest = historyOldestSeq()
@@ -290,32 +300,48 @@ export function rememberRewind(id: string, cut: number, through = 0, marker = 0)
   // The latter is still ahead of SSE, which delivers it again.
   roster = roster.filter((ev) => ev.seq < cut)
   agentLogs = agentLogs.filter((ev) => ev.seq < cut)
+  discardRewoundTurns(turns)
   storedSeqs = new Set([...events, ...roster, ...agentLogs].map((ev) => ev.seq))
+}
+
+/** Some durable metadata belongs to the removed turn before its user row.
+ * The marker names those turn owners without widening the chronological cut. */
+function discardRewoundTurns(turns?: string[]) {
+  if (!turns?.length) return
+  for (const id of turns) rewoundTurns.add(id)
+  const submissions = askSubmissions.get(threadId)
+  if (submissions) keepAskSubmissions(threadId, submissions.filter((r) => !rewoundTurns.has(r.turnId)))
+  const kept = (ev: SwarmEvent) => !rewoundTurns.has(ev.turn_id)
+  events = events.filter(kept)
+  roster = roster.filter(kept)
+  agentLogs = agentLogs.filter(kept)
+  deferredWork = deferredWork.filter((range) => !rewoundTurns.has(range.turn_id))
 }
 
 /** A rendered output may combine checkpoints on both sides of the cut. Only
  *  the original events can recover its earlier text rather than drop it whole. */
-export function rewindStoredTranscript(id: string, cut: number, current: TranscriptState, marker = 0): TranscriptState {
+export function rewindStoredTranscript(id: string, cut: number, current: TranscriptState, marker = 0, turns?: string[]): TranscriptState {
   if (threadId !== id) return rewindTranscript(current, cut)
   // SSE is ordered: the page and every streamed row predate this marker. A
   // worker log may already hold rows stored after the truncation, so its
   // seqs must not stretch the cut over the turn that replaced it.
-  rememberRewind(id, cut, historyNewestSeq(), marker)
+  rememberRewind(id, cut, historyNewestSeq(), marker, turns)
   return foldedTranscript(rewindTranscript(current, cut, cutThrough))
 }
 
 export function applyAgentLog(id: string, extra: SwarmEvent[], current?: TranscriptState): TranscriptState | undefined {
   if (threadId !== id) return undefined
-  agentLogs = uniqueStoredEvents([...agentLogs, ...extra.filter((ev) => outsideRewind(ev.seq))])
+  agentLogs = uniqueStoredEvents([...agentLogs, ...extra.filter(outsideRewind)])
   return foldedTranscript(current)
 }
 
-function outsideRewind(seq: number): boolean {
-  return !(cutThrough > 0 && seq >= cutFrom && seq <= cutThrough)
+function outsideRewind(ev: SwarmEvent): boolean {
+  return !rewoundTurns.has(ev.turn_id) && !(cutThrough > 0 && ev.seq >= cutFrom && ev.seq <= cutThrough)
 }
 
 type HistorySlice = {
   activeId?: string
+  turns?: Turn[]
   historyLoading: boolean
   historyHasMore: boolean
   transcript: TranscriptState
@@ -325,6 +351,7 @@ type HistorySlice = {
 export async function loadOlderHistory(
   get: () => HistorySlice,
   set: (partial: {
+    turns?: Turn[]
     historyLoading?: boolean
     historyHasMore?: boolean
     transcript?: TranscriptState
@@ -368,8 +395,10 @@ export async function loadOlderHistory(
     // Empty body with has_more still true never moved the cursor, so the
     // sentinel stayed hot and the reader could not get past this page.
     const advanced = historyOldestSeq() < before
+    const turns = get().turns
     set({
       transcript,
+      ...(turns ? { turns: reconcileTurnRail(turns) } : {}),
       historyHasMore: advanced && Boolean(page.has_more),
       historyLoading: false,
     })

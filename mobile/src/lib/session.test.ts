@@ -334,6 +334,42 @@ describe("phone watch session", () => {
     expect(managerBlocks(view.blocks).map((block) => block.text).filter(Boolean)).toContain("The status changed.")
   })
 
+  it("keeps a seen scheduled result through empty reports, completion and reopening", () => {
+    const turn_id = "scheduled"
+    const reported = [
+      ev({ seq: 1, turn_id, kind: "schedule_fired", text: "Scheduled check." }),
+      ev({ seq: 2, turn_id, kind: "reasoning", text: "Compare the last two runs." }),
+      ev({ seq: 3, turn_id, kind: "agent_message", text: "Both runs finished successfully." }),
+      ev({ seq: 4, turn_id, kind: "schedule_report", text: '{"findings":"","quiet":true}' }),
+      ev({ seq: 5, turn_id, kind: "schedule_report", text: '{"findings":"","quiet":true}' }),
+    ]
+    let live = applyPush(openView(detail()), ready())
+    for (const event of reported) live = applyPush(live, push(event))
+    const text = (view: typeof live) => managerBlocks(view.blocks).map((row) => row.text)
+    const expected = expect.arrayContaining(["Compare the last two runs.", "Both runs finished successfully."])
+    expect(text(live)).toEqual(expected)
+
+    const terminal = { ...ev({ seq: 6, turn_id, kind: "done" }), schedule_quiet: false }
+    expect(text(applyPush(live, push(terminal)))).toEqual(expected)
+    const reopened = applyPush(openView(detail()), ready({ seq: 6, events: [terminal], more: true }))
+    expect(text(prependOlder(reopened, reported, false))).toEqual(expected)
+  })
+
+  it("preserves a failed check with an earlier empty report and hides an unwatched success", () => {
+    const turn_id = "scheduled"
+    const reported = [
+      ev({ seq: 1, turn_id, kind: "schedule_fired", text: "Scheduled check." }),
+      ev({ seq: 2, turn_id, kind: "agent_message", text: "The first probe passed." }),
+      ev({ seq: 3, turn_id, kind: "schedule_report", text: '{"findings":"","quiet":true}' }),
+    ]
+    const replay = (terminal: RemoteEvent) => managerBlocks(applyPush(openView(detail()),
+      ready({ seq: terminal.seq, events: [...reported, terminal] })).blocks).map((row) => row.text)
+    expect(replay(ev({ seq: 4, turn_id, kind: "error", err: "The next probe timed out." })))
+      .toEqual(expect.arrayContaining(["The first probe passed.", "The next probe timed out."]))
+    const silent = { ...ev({ seq: 4, turn_id, kind: "done", text: "The first probe passed." }), schedule_quiet: true }
+    expect(replay(silent)).toEqual([])
+  })
+
   it("opens hasMore from ready and prepends older events above the viewport", () => {
     let view = applyPush(
       openView(detail()),

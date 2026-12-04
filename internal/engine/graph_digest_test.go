@@ -117,6 +117,49 @@ func TestGraphSourceRefsWaitForTheDurableResult(t *testing.T) {
 	}
 }
 
+func TestGraphSourceRefsWaitForTheLatestToolPairBeforeEitherReceiptIsDurable(t *testing.T) {
+	e := newTestEngineAt(t, t.TempDir())
+	thread, err := e.CreateThread("Delayed tool receipt pair", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn := mustStoredTurn(t, e, thread.ID, store.Turn{GraphTools: true})
+	queried := make(chan struct{})
+	var firstRead sync.Once
+	if err := e.store.DB().Callback().Query().After("gorm:query").Register("test:graph-source-delayed-pair", func(tx *gorm.DB) {
+		if tx.Statement.Table == "events" {
+			firstRead.Do(func() { close(queried) })
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	instance := &graphSourceModel{handler: e.graphDigestHandler(turn)}
+	writeTools := model.WithTools([]*schema.ToolInfo{{Name: ToolUpdateGraph}})
+	out := make(chan []*schema.Message, 1)
+	go func() {
+		out <- instance.inputWithSourceRefs(ctx, []*schema.Message{
+			schema.ToolMessage("result", "delayed"),
+		}, writeTools)
+	}()
+	select {
+	case <-queried:
+	case <-ctx.Done():
+		t.Fatal("model request did not look up the receipts")
+	}
+	e.record(store.Event{ThreadID: thread.ID, TurnID: turn.ID, AgentID: "manager", ToolCallID: "delayed", Kind: "tool_call", Text: "read({})"})
+	e.record(store.Event{ThreadID: thread.ID, TurnID: turn.ID, AgentID: "manager", ToolCallID: "delayed", Kind: "tool_result", Text: "result"})
+	select {
+	case messages := <-out:
+		if !strings.HasPrefix(messages[0].Content, graphSourceRefHeader) {
+			t.Fatalf("model request omitted the newly durable pair: %q", messages[0].Content)
+		}
+	case <-ctx.Done():
+		t.Fatal("model did not advance after the late receipt pair")
+	}
+}
+
 func TestGraphSourceRefPreservesStructuredToolOutput(t *testing.T) {
 	for _, tc := range []struct{ input, want string }{
 		{` {"agent_id":"child","generation":1} `, `{"__zwai_graph_source_ref":11,"agent_id":"child","generation":1}`},

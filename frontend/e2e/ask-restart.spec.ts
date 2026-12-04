@@ -40,7 +40,9 @@ test("the named recovery event restores the original ask before any history refr
   })
   await page.route(`**/api/threads/${id}/answers`, async (route) => {
     answers++
-    expect(route.request().postDataJSON()).toMatchObject({ call_id: "ask-original", answers: { path: { answers: ["First"] } } })
+    expect(route.request().postDataJSON()).toMatchObject({
+      expected_turn_id: base.turn_id, call_id: "ask-original", answers: { path: { answers: ["First"] } },
+    })
     answered = true
     events.push({ ...base, seq: 6, kind: "tool_result", text: '{"answers":{"path":{"answers":["First"]}}}' }, { ...base, seq: 7, kind: "done", text: "" })
     await route.fulfill({ json: { answered: true } })
@@ -141,7 +143,9 @@ test("a restored form can be answered even when the earlier acceptance arrives l
     const first = form.getByRole("radio", { name: "First", exact: true })
     await first.click()
     await form.getByTestId("ask-submit").click()
-    await expect.poll(() => submitted).toEqual([{ call_id: base.tool_call_id, answers: { path: { answers: ["First"] } } }])
+    const expected = { expected_turn_id: base.turn_id, call_id: base.tool_call_id }
+    const firstAnswer = { ...expected, answers: { path: { answers: ["First"] } } }
+    await expect.poll(() => submitted).toEqual([firstAnswer])
 
     await page.evaluate((rows) => window.dispatchEvent(new CustomEvent("send-ask-recovery-events", { detail: rows })), [
       { ...base, seq: 3, kind: "tool_result", text: '{"outcome":"unknown","error":"outcome_unknown"}' },
@@ -155,8 +159,8 @@ test("a restored form can be answered even when the earlier acceptance arrives l
     await form.getByRole("radio", { name: "Second", exact: true }).click()
     await form.getByTestId("ask-submit").click()
     await expect.poll(() => submitted).toEqual([
-      { call_id: base.tool_call_id, answers: { path: { answers: ["First"] } } },
-      { call_id: base.tool_call_id, answers: { path: { answers: ["Second"] } } },
+      firstAnswer,
+      { ...expected, answers: { path: { answers: ["Second"] } } },
     ])
     await expect(form).toHaveCount(0)
   } finally {

@@ -56,3 +56,11 @@ func TestRedactToolTextHandlesRawAddressesEditsAndRecoveryCopies(t *testing.T) {
 		t.Fatal("redaction changed an unrelated tool call")
 	}
 }
+
+func TestRedactToolTextKeepsCitationReferencesAndDropsRawQuotes(t *testing.T) {
+	const call = `record_work({"subjects":[{"citations":[{"source_ref":11,"quote":"private source text"}]}]})`
+	const want = `record_work({"subjects":[{"citations":[{"source_ref":11}]}]})`
+	if got := RedactToolText(call); got != want {
+		t.Fatal("work record diagnostics must retain source references without copying source text")
+	}
+}

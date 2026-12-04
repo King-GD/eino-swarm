@@ -43,6 +43,43 @@ it("uses the phone's declaration and omits defaults in a real direct request",as
  if(typeof audio!=="string" && "chunks" in audio){for await(const _ of audio.chunks){void _};audio.cancel()}
  expect(authoritativeGatewayAudio({...session,user:{...session.user,id:"other"}},snapshot)).toBeUndefined()
 })
+
+it("uses scoped Chinese and English overrides in direct Gateway requests", async () => {
+ const boot = setup()
+ const voices = { values: ["a", "b", "c"], default: "a", configurable: true }
+ boot.voice_parameters!["gateway:preset"].speech = { ...descriptor, parameters: { ...descriptor.parameters, voice: voices } }
+ publishGatewayCapabilities(session, boot)
+ const raw = gatewayVoiceSnapshot(session, boot)
+ const inherited = gatewayAudioView(session, boot, "gateway:preset", "speech", "speech", { voice_zh: "b", voice_en: "c" })!
+ const snapshot = safeSpeechSnapshot({ ...raw, output: { ...raw.output, audio: inherited } })!
+ const fetcher = vi.fn<typeof fetch>(async () => new Response(new Uint8Array([0, 1]), { headers: { "Content-Type": "audio/pcm" } }))
+ const signal = new AbortController().signal
+ const speak = async (text: string, language?: "zh" | "en") => {
+  const audio = await gatewaySpeechCall(snapshot, session, "speak", text, signal, fetcher, language)
+  if (typeof audio === "string" || !("chunks" in audio)) throw new Error("Expected PCM stream")
+  audio.cancel()
+ }
+ await speak("你好", "zh")
+ await speak("Read", "en")
+ await speak("123")
+ saveGatewayAudioPreference(inherited, { voice: "b", voice_zh: "a" })
+ await speak("Talk", "en")
+ const requests = fetcher.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))
+ expect(requests).toEqual([
+  { model: "speech", input: "你好", voice: "b" }, { model: "speech", input: "Read", voice: "c" },
+  { model: "speech", input: "123" }, { model: "speech", input: "Talk", voice: "b" },
+ ])
+ boot.voice_parameters!["gateway:preset"].speech = {
+  ...descriptor, revision: "fixed", parameters: { ...descriptor.parameters, voice: { ...voices, configurable: false } },
+ }
+ publishGatewayCapabilities(session, boot)
+ await expect(speak("你好", "zh")).rejects.toMatchObject({ code: "invalid_audio_parameter" })
+ expect(fetcher).toHaveBeenCalledTimes(4)
+ saveGatewayAudioPreference(inherited, {})
+ await speak("你好", "zh")
+ expect(JSON.parse(String(fetcher.mock.lastCall?.[1]?.body))).toEqual({ model: "speech", input: "你好" })
+})
+
 it.each(["invalid_audio_parameter","audio_parameters_changed"])("refreshes on %s without replaying the request",async code=>{
  const boot=setup(),snapshot=gatewayVoiceSnapshot(session,boot),refresh=vi.fn()
  window.addEventListener(GATEWAY_CAPABILITY_REFRESH_EVENT,refresh)

@@ -1,3 +1,4 @@
+import { showLoginGate } from "@/lib/account-models"
 import { api } from "@/lib/api"
 import { askStatusFromTranscript } from "@/lib/transcript-ask"
 import { deskDest, listDestForThread, setDeskDest } from "@/lib/desk-nav"
@@ -10,8 +11,9 @@ import type { SwarmEvent, Thread, ThreadStatus } from "@/lib/types"
 import { queueEvent } from "./app-stream"
 import { bumpFollowups, isFollowupGeneration } from "./followup-sync"
 import { useProjects } from "./projects"
-import { applyTail, historyNewestSeq, loadUntilVisibleHistory } from "./thread-history"
+import { applyTail, historyNewestSeq, loadUntilVisibleHistory, reconcileTurnRail } from "./thread-history"
 import type { AppState } from "./app"
+import { useSettingsSheet } from "./settings-sheet"
 import { beginTurnsRead, isCurrentTurnsRead } from "./turns-sync"
 
 type SetApp = (patch: Partial<AppState> | ((state: AppState) => Partial<AppState>)) => void
@@ -51,6 +53,7 @@ export async function loadOpenedThread(
   attach: (stream: OpenThreadStream) => void,
   fail: (error: unknown) => string,
   guess: string,
+  subscribe: (listener: () => void) => () => void,
   keepList?: boolean,
 ): Promise<void> {
   const baseline = get()
@@ -87,7 +90,7 @@ export async function loadOpenedThread(
   }).catch(failed)
   const turnsToken = beginTurnsRead()
   const turns = api.turns(id).then((rows) => {
-    if (current() && isCurrentTurnsRead(turnsToken) && get().transcript.rewindCut === baseline.transcript.rewindCut && get().turns === baseline.turns) set({ turns: rows })
+    if (current() && isCurrentTurnsRead(turnsToken) && get().transcript.rewindCut === baseline.transcript.rewindCut && get().turns === baseline.turns) set({ turns: reconcileTurnRail(rows) })
   }).catch(failed)
   const followups = api.followups(id).then((rows) => {
     if (current() && isFollowupGeneration(followupToken) && get().followups === baseline.followups) set({ followups: rows })
@@ -111,6 +114,7 @@ export async function loadOpenedThread(
         const status = askStatusFromTranscript(transcript, s.status)
         return {
           connected: true, transcript, loaded: true, historyHasMore: Boolean(log.has_more),
+          turns: reconcileTurnRail(s.turns),
           ...(status.awaiting_answer !== s.status.awaiting_answer ? {
             status,
             threads: setThreadRunning(s.threads, id, status.running, Boolean(status.awaiting_answer)),
@@ -150,13 +154,29 @@ export async function loadOpenedThread(
         if (current()) set({ connected: reason !== "error" })
       },
     }
-    let stop = subscribeEvents(id, handlers, since)
+    const isViewing = () => !get().scheduleInboxOpen && !useSettingsSheet.getState().open &&
+      !showLoginGate(get().meta) && document.visibilityState !== "hidden"
+    let viewing = isViewing()
+    let stop = subscribeEvents(id, handlers, since, viewing)
+    const reconnect = () => {
+      viewing = isViewing()
+      stop()
+      stop = subscribeEvents(id, handlers, historyNewestSeq(), viewing)
+    }
+    const visibilityChanged = () => {
+      if (current() && viewing !== isViewing()) reconnect()
+    }
+    const unsubscribe = subscribe(visibilityChanged)
+    const unsubscribeSettings = useSettingsSheet.subscribe(visibilityChanged)
+    document.addEventListener("visibilitychange", visibilityChanged)
     attach({
-      close: () => stop(),
-      reconnect: () => {
+      close: () => {
+        unsubscribe()
+        unsubscribeSettings()
+        document.removeEventListener("visibilitychange", visibilityChanged)
         stop()
-        stop = subscribeEvents(id, handlers, historyNewestSeq())
       },
+      reconnect,
     })
     // Worker/tool-only tails still page toward the latest visible manager row,
     // after rendering and subscribing so neither UI nor live events wait.

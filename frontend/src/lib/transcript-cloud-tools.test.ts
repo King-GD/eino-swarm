@@ -105,7 +105,8 @@ describe("provider-executed tool events", () => {
     const beforeReport = reduceEvents(emptyTranscript(), [event, { ...event, seq: 2, kind: "builtin_tool", text: JSON.stringify(metadata) }])
     const state = reduceEvents(beforeReport, [
       { ...event, seq: 3, kind: "schedule_report", text: '{"quiet":true}' },
-      { ...event, seq: 4, kind: "builtin_tool", text: JSON.stringify({ ...metadata, id: "late" }) },
+      { ...event, seq: 4, kind: "done", schedule_quiet: true },
+      { ...event, seq: 5, kind: "builtin_tool", text: JSON.stringify({ ...metadata, id: "late" }) },
     ])
     const rows = state.agents[MANAGER_ID].blocks
     expect(rows).toHaveLength(2)

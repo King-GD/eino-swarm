@@ -162,6 +162,46 @@ func TestPreviewShowsAStoredLeadRetractedBeforeCommit(t *testing.T) {
 	}
 }
 
+func TestPreviewResolvesBatchRefsBeforeDrawingLinksAndTodos(t *testing.T) {
+	base := store.GraphView{Subjects: []store.GraphSubject{{ID: "sj_shadowed", Kind: "ip"}, {ID: "sj_existing", Kind: "ip"}}}
+	batch := graph.Batch{
+		Subjects: []graph.SubjectInput{
+			{Ref: "sj_shadowed", Kind: "ip", Attrs: map[string]any{"ip": "192.0.2.25"}},
+			{ID: "sj_existing", Ref: "existing"},
+		},
+		Links: []graph.LinkInput{{From: "sj_shadowed", To: "existing", Rel: "observed_with"}},
+		Todos: []graph.TodoInput{{Title: "Verify the new subject", About: "sj_shadowed", Status: graph.TodoDone}},
+	}
+	frame := previewGraph(base, batch)
+	if len(frame.Subjects) != 3 || len(frame.Links) != 1 || len(frame.Todos) != 1 {
+		t.Fatalf("incomplete preview: %+v", frame)
+	}
+	id := frame.Subjects[2].ID
+	if id == "sj_shadowed" || frame.Links[0].FromID != id || frame.Links[0].ToID != "sj_existing" || frame.Todos[0].About != id {
+		t.Fatalf("preview leaked a batch ref into durable identity: %+v", frame)
+	}
+	for len(base.Subjects) < store.GraphMaxRows {
+		base.Subjects = append(base.Subjects, store.GraphSubject{ID: fmt.Sprintf("sj_%d", len(base.Subjects))})
+	}
+	clipped := previewGraph(base, batch)
+	if !clipped.More || len(clipped.Links) != 0 || clipped.Todos[0].About != "" {
+		t.Fatalf("off-page preview attached to a shadowed subject: more=%v links=%+v about=%q", clipped.More, clipped.Links, clipped.Todos[0].About)
+	}
+}
+
+func TestGraphPreviewKeepsOneRelationshipUntilItsCorrectionCommits(t *testing.T) {
+	base := store.GraphView{
+		Subjects: []store.GraphSubject{{ID: "sj_first"}, {ID: "sj_second"}},
+		Links:    []store.GraphLink{{ID: "lk_original", FromID: "sj_first", ToID: "sj_second", Rel: "related_to", Version: 1}},
+	}
+	batch := graph.Batch{Links: []graph.LinkInput{{
+		ID: "lk_original", From: "sj_first", To: "sj_second", Rel: "related_to", Version: 1, Status: graph.LinkSuperseded,
+	}}}
+	if actual := previewGraph(base, batch).Links; len(actual) != 1 || actual[0].ID != "lk_original" || actual[0].Version != 1 {
+		t.Fatalf("uncommitted correction should leave a single original relationship: %+v", actual)
+	}
+}
+
 func TestIllFormedEvidenceIsDroppedAndOwnResultsAreCited(t *testing.T) {
 	batch := graph.Batch{Evidence: []graph.Evidence{{URL: "file:///tmp/report.json", Label: "the file"}}}
 	prepareGraphEvidence(&batch)

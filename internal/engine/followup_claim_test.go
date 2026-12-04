@@ -9,8 +9,8 @@ import (
 	"gorm.io/gorm"
 )
 
-// Editing may win immediately before a manual send removes the row. The
-// sent or restored request must contain that edit, never the earlier text.
+// An edit can commit after the sender reads the selected request and before
+// its transactional claim. The new revision is the only one it may send.
 func TestSteerFollowupUsesTheRequestActuallyRemovedFromTheQueue(t *testing.T) {
 	for _, outcome := range []string{"start", "steer", "restore"} {
 		t.Run(outcome, func(t *testing.T) {
@@ -38,7 +38,7 @@ func TestSteerFollowupUsesTheRequestActuallyRemovedFromTheQueue(t *testing.T) {
 			}
 			var updated atomic.Bool
 			var edited *store.Followup
-			if err := e.Store().DB().Callback().Delete().Before("gorm:delete").Register("test:edit_before_followup_claim", func(tx *gorm.DB) {
+			if err := e.Store().DB().Callback().Query().After("gorm:query").Register("test:edit_before_followup_claim", func(tx *gorm.DB) {
 				if tx.Statement.Table != "followups" || !updated.CompareAndSwap(false, true) {
 					return
 				}

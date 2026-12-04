@@ -1,4 +1,7 @@
 import type { ModelPolicy } from "../../../frontend/src/lib/model-policy"
+import type { GraphCorrectionRequest, GraphCorrectionResult } from "../../../frontend/src/lib/graph/corrections"
+import type { GraphEnrichmentMode, GraphReplayMode } from "../../../frontend/src/lib/graph/types"
+
 export const PROTOCOL_V = 1
 
 export const OpList = "list"
@@ -15,6 +18,7 @@ export const OpStop = "stop"
 export const OpAnswer = "answer"
 export const OpContinue = "continue"
 export const OpWatch = "watch"
+export const OpWatchVisibility = "watch_visibility"
 export const OpUnwatch = "unwatch"
 export const OpLog = "log"
 export const OpEvent = "event"
@@ -53,6 +57,7 @@ export const OpGraphCancel = "graph_cancel"
 export const OpGraphMerge = "graph_merge"
 export const OpGraphExtract = "graph_extract"
 export const OpGraphEnrich = "graph_enrich"
+export const OpGraphCorrect = "graph_correct"
 export const OpTaskPanelRead = "task_panel_read"
 export const OpTaskPanelCancel = "task_panel_cancel"
 export const OpTaskPanelClose = "task_panel_close"
@@ -88,10 +93,15 @@ export type RemoteRequest = {
   completed_seq?: number
   since?: number
   graph_owner?: string
+  data_generation?: number
+  graph_correction?: GraphCorrectionRequest
+  graph_enrichment_mode?: GraphEnrichmentMode
   graph_clear?: boolean
   graph_chunks?: boolean
   graph_transfer_id?: string
   include_detail?: boolean
+  watch_id?: string
+  viewing?: boolean
   before?: number
   compact_history?: boolean
   work_from?: number
@@ -104,6 +114,7 @@ export type RemoteRequest = {
   put_id?: string
   purpose?: "audio"
   audio_id?: string
+  language?: import("../../../frontend/src/lib/speech-types").SpeechLanguage
   offset?: number
   name?: string
   mime?: string
@@ -224,7 +235,7 @@ export type RunningView = {
   thread_id: string
   title: string
   turn_id?: string
-  graph_replay_mode?: "local" | "semantic"
+  graph_replay_mode?: GraphReplayMode
   action?: string
   ask_user?: boolean
   awaiting_continue?: boolean
@@ -237,6 +248,7 @@ export type RunningView = {
 
 export type TurnView = {
   id: string
+  seq?: number
   status: string
   text?: string
   user_text?: string
@@ -247,7 +259,7 @@ export type TurnView = {
 export type WatchStatus = {
   running?: boolean
   turn_id?: string
-  graph_replay_mode?: "local" | "semantic"
+  graph_replay_mode?: GraphReplayMode
   awaiting_answer?: boolean
   awaiting_continue?: boolean
   waiting?: boolean
@@ -271,6 +283,10 @@ export type RemoteEvent = {
   turn_id?: string
   seq: number
   kind: string
+  rewind_turns?: string[]
+  rewind_from_turn?: string
+  rewind_from_turn_seq?: number
+  rewind_through_turn_seq?: number
   agent_id?: string
   role?: string
   text: string
@@ -279,6 +295,8 @@ export type RemoteEvent = {
   has_images?: boolean
   image_ids?: string[]
   generated_image?: import("../../../frontend/src/lib/types").ImageRef
+  graph_source?: boolean
+  schedule_quiet?: boolean
   created_at: string
 }
 
@@ -312,6 +330,8 @@ export type EngineStartup = {
   restore?: { completed: number; total: number; failed?: number }
   data_generation?: number
   graph_available?: boolean
+  graph_correction_available?: boolean
+  graph_subjects_and_links_available?: boolean
   composer_predictions?: boolean
   model_policy?: ModelPolicy
   product_mode?: "fofa" | "local"
@@ -364,6 +384,7 @@ export type RemoteResponse = EngineStartup & {
   detail?: ThreadDetail
   op?: string
   thread_id?: string
+  watch_id?: string
   turn_id?: string
   seq?: number
   event?: RemoteEvent
@@ -393,6 +414,7 @@ export type RemoteResponse = EngineStartup & {
   file_chunk?: FileChunk
   task_panels?: TaskPanelManifest[]
   graph?: GraphReply
+  graph_correction?: GraphCorrectionResult
   panel_transfer?: TaskPanelTransfer
   translation?: string
   side_chat_delta?: string

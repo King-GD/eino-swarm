@@ -11,7 +11,7 @@ import (
 // same lock keeps Stop, idle accounting and a concurrent start from observing
 // an unowned Registry or changing the source turn during the durable write.
 // A fresh Registry's fallible restore preparation also precedes occupation.
-func (rt *runtime) claimRegistry(ctx context.Context, turn *store.Turn, cancel context.CancelFunc, idle chan struct{}, fresh func() (*swarm.Registry, error), reconfigure func(*swarm.Registry)) (*swarm.Registry, bool, error) {
+func (rt *runtime) claimRegistry(ctx context.Context, turn *store.Turn, cancel context.CancelFunc, idle chan struct{}, fresh func() (*swarm.Registry, error), reconfigure func(*swarm.Registry), commit ...func(sourceTurnID string) error) (*swarm.Registry, bool, error) {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	if rt.running {
@@ -31,17 +31,14 @@ func (rt *runtime) claimRegistry(ctx context.Context, turn *store.Turn, cancel c
 	}
 	reg := rt.parked
 	reused := reg != nil
+	var sourceTurnID string
 	if reused {
 		if err := rt.validateParkedWorkerProjectOwners(ctx, turn); err != nil {
 			return nil, false, err
 		}
-		if err := rt.engine.recordHistoryRegistryInheritance(ctx, rt.threadID, turn.ID, rt.turnID); err != nil {
-			return nil, false, err
-		}
-		// Occupation installs dynamic worker accounting around this builder.
-		// Refresh it first so newly spawned workers retain that wrapper too.
-		if reconfigure != nil {
-			reconfigure(reg)
+		sourceTurnID = rt.turnID
+		if sourceTurnID == "" {
+			return nil, false, store.ErrHistoryRegistryInheritanceInvalid
 		}
 	} else {
 		var err error
@@ -49,6 +46,23 @@ func (rt *runtime) claimRegistry(ctx context.Context, turn *store.Turn, cancel c
 		if err != nil {
 			return nil, false, err
 		}
+	}
+	if len(commit) != 0 && commit[0] != nil {
+		if err := commit[0](sourceTurnID); err != nil {
+			if !reused {
+				reg.Close()
+			}
+			return nil, false, err
+		}
+	} else if reused {
+		if err := rt.engine.recordHistoryRegistryInheritance(ctx, rt.threadID, turn.ID, sourceTurnID); err != nil {
+			return nil, false, err
+		}
+	}
+	// Occupation installs dynamic worker accounting around this builder.
+	// Refresh it first so newly spawned workers retain that wrapper too.
+	if reused && reconfigure != nil {
+		reconfigure(reg)
 	}
 	rt.parked = nil
 	if turn.GraphReplayMode != "" {

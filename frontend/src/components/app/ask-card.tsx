@@ -21,12 +21,15 @@ export function PendingAskDock() {
   if (!cards.length) return null
   return (
     <div data-testid="pending-asks" data-find-ask-dock="" className="pointer-events-auto max-h-[45dvh] overflow-y-auto overscroll-contain">
-      {cards.map(block => <AskCardView key={`${threadId}:${block.turnId}:${block.id}:${block.question!.waitSeq ?? 0}`} card={block.question!} />)}
+      {cards.map(block => (
+        <AskCardView key={`${threadId}:${block.turnId}:${block.id}:${block.question!.waitSeq ?? 0}`}
+          card={block.question!} turnId={block.turnId} />
+      ))}
     </div>
   )
 }
 
-export function AskCardView({ card }: { card: AskCard }) {
+export function AskCardView({ card, turnId }: { card: AskCard; turnId?: string }) {
   const t = useT()
   const answerAsk = useApp((s) => s.answerAsk)
   const [picks, setPicks] = useState<Record<string, string>>({})
@@ -41,7 +44,7 @@ export function AskCardView({ card }: { card: AskCard }) {
       for (const [id, text] of Object.entries(answers)) {
         body[id] = { answers: [text] }
       }
-      await answerAsk(card.callId, body)
+      await answerAsk(card.callId, body, turnId)
     } finally {
       setBusy(false)
     }

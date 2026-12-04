@@ -435,6 +435,7 @@ describe("ThreadScreen", () => {
             text: "",
             pending: true,
             callId: "c1",
+            turnId: "original-turn",
             questions: [
               {
                 id: "q1",
@@ -461,7 +462,7 @@ describe("ThreadScreen", () => {
     expect(screen.getByText("Planning")).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "A" }))
     fireEvent.click(screen.getByTestId("ask-submit"))
-    expect(onAnswerStructured).toHaveBeenCalledWith("c1", { q1: { answers: ["A"] } })
+    expect(onAnswerStructured).toHaveBeenCalledWith("c1", { q1: { answers: ["A"] } }, "original-turn")
     expect(await screen.findByRole("status")).toHaveTextContent("Submitted")
   })
 
@@ -927,7 +928,7 @@ describe("ThreadScreen", () => {
         detail={{
           id: "t1",
           title: "live",
-          running: { thread_id: "t1", title: "live", ask_user: true },
+          running: { thread_id: "t1", turn_id: "waiting-turn", title: "live", ask_user: true },
         }}
         blocks={[]}
         onBack={vi.fn()}
@@ -941,7 +942,7 @@ describe("ThreadScreen", () => {
     expect(screen.queryByRole("button", { name: "Steer" })).not.toBeInTheDocument()
     fireEvent.change(screen.getByLabelText("Your answer"), { target: { value: "B" } })
     fireEvent.click(screen.getByRole("button", { name: "Answer" }))
-    expect(onAnswer).toHaveBeenCalledWith("B")
+    expect(onAnswer).toHaveBeenCalledWith("B", "waiting-turn", undefined)
   })
 
   it("holds the transcript until watch is caught up", () => {

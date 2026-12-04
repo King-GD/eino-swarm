@@ -8,9 +8,10 @@ import (
 )
 
 type answerRequest struct {
-	CallID  string            `json:"call_id"`
-	Text    string            `json:"text"`
-	Answers engine.AskAnswers `json:"answers"`
+	ExpectedTurnID string            `json:"expected_turn_id"`
+	CallID         string            `json:"call_id"`
+	Text           string            `json:"text"`
+	Answers        engine.AskAnswers `json:"answers"`
 }
 
 func (s *Server) answerTurn(c *gin.Context) {
@@ -23,12 +24,12 @@ func (s *Server) answerTurn(c *gin.Context) {
 		badRequest(c, "could not read the request body: %v", err)
 		return
 	}
-	var err error
-	if len(req.Answers) > 0 {
-		err = s.engine.AnswerTurn(th.ID, req.CallID, req.Answers)
-	} else {
-		err = s.engine.AnswerTurnText(th.ID, req.Text)
+	if len(req.Answers) == 0 {
+		req.Answers = nil
 	}
+	err := s.engine.AnswerTurnInput(th.ID, engine.AskInput{
+		ExpectedTurnID: req.ExpectedTurnID, CallID: req.CallID, Answers: req.Answers, Text: req.Text,
+	})
 	if err != nil {
 		s.fail(c, err)
 		return

@@ -14,7 +14,7 @@ export function ringState(subject: Pick<GraphSubject, "id" | "status">, todos: r
   let doing = false
   let unsettled = false
   for (const todo of todos) {
-    if (todo.about !== subject.id) continue
+    if (todo.about !== subject.id || todo.status === "superseded") continue
     any = true
     if (todo.status === "doing") doing = true
     if (todo.status === "open" || todo.status === "doing") unsettled = true

@@ -314,6 +314,23 @@ func TestExtractGraphStartsACatchUpTurnAndRefusesWhenOff(t *testing.T) {
 	}
 }
 
+func TestGraphEnrichmentHTTPSelectsTheExplicitMode(t *testing.T) {
+	h := newHarness(t)
+	thread := h.newThread()
+	path := "/api/threads/" + thread + "/graph/enrich"
+	h.json(http.MethodPost, path+"?mode=unknown", nil, http.StatusBadRequest)
+	for query, want := range map[string]string{"?mode=" + graph.EnrichmentModeSubjectsAndLinks: store.GraphSemanticBasicMode, "": "semantic"} {
+		body := h.json(http.MethodPost, path+query, nil, http.StatusAccepted)
+		turn, _ := body["turn"].(map[string]any)
+		id, _ := turn["id"].(string)
+		stored, err := h.app.Store.GetTurn(id)
+		if err != nil || stored.GraphReplayMode != want || turn["graph_replay_mode"] != want || stored.GraphClear {
+			t.Fatalf("request %q: turn=%+v stored=%+v err=%v", query, turn, stored, err)
+		}
+		h.waitTurnDone(thread)
+	}
+}
+
 func TestEnrichGraphWhileReplayIsRunningLeavesTheReplayAndTranscriptAlone(t *testing.T) {
 	h := newHarness(t)
 	created := h.json(http.MethodPost, "/api/threads", map[string]string{"title": "Graph replay admission"}, http.StatusCreated)

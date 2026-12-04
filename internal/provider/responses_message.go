@@ -283,6 +283,10 @@ func (r *responsesResponse) failure() error {
 }
 
 func (r *responsesResponse) message() (*schema.Message, error) {
+	return r.messageForFormat(false)
+}
+
+func (r *responsesResponse) messageForFormat(structured bool) (*schema.Message, error) {
 	if err := r.failure(); err != nil {
 		return nil, err
 	}
@@ -296,8 +300,13 @@ func (r *responsesResponse) message() (*schema.Message, error) {
 			for _, part := range item.Content {
 				if part.Type == "output_text" {
 					out.Content += part.Text
-					citations = append(citations, part.Annotations...)
+					if !structured {
+						citations = append(citations, part.Annotations...)
+					}
 				} else if part.Type == "refusal" {
+					if structured {
+						return nil, &ResponseJSONSchemaRefusedError{}
+					}
 					out.Content += part.Refusal
 				}
 			}

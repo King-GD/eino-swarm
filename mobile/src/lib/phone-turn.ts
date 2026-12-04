@@ -32,7 +32,7 @@ export async function continuePhoneTurn(link: RemoteLink | null, threadId: strin
 export async function answerPhoneQuestion(
   deps: Pick<TurnDeps, "link" | "setError" | "setPending">,
   threadId: string,
-  answer: Pick<RemoteRequest, "text" | "call_id" | "answers">,
+  answer: Pick<RemoteRequest, "text" | "call_id" | "answers" | "expected_turn_id">,
 ) {
   const target = deps.link()
   if (!target?.alive()) {

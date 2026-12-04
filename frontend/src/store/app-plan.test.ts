@@ -381,15 +381,16 @@ describe("plan and ask store", () => {
     expect(useApp.getState().status.running).toBe(true)
   })
 
-  it("posts structured answers for the waiting card", async () => {
+  it("posts structured answers for the card's exact turn", async () => {
     await useApp.getState().boot()
     await useApp.getState().openThread("th_old")
     await useApp.getState().answerAsk("tc_1", {
       approach: { answers: ["Prefer the safer path"] },
-    })
+    }, "question-owner")
     expect(fake.answers).toEqual([
       {
         id: "th_old",
+        expected_turn_id: "question-owner",
         call_id: "tc_1",
         answers: { approach: { answers: ["Prefer the safer path"] } },
       },
@@ -411,6 +412,23 @@ describe("plan and ask store", () => {
     expect(useApp.getState().error).toBeUndefined()
   })
 
+  it("does not change the newer turn's status when an earlier answer is acknowledged", async () => {
+    const firstAsk = await openAsk()
+    let release!: () => void
+    fake.answerGate = new Promise<void>(resolve => { release = resolve })
+    const first = useApp.getState().answerAsk("question-a", firstAnswer, firstAsk.turn_id)
+    fake.onEvent?.({ ...firstAsk, kind: "user_message", seq: 2, turn_id: "next-turn", text: "Continue the follow-up" })
+    fake.onEvent?.({ ...firstAsk, seq: 3, turn_id: "next-turn" })
+    const status = useApp.getState().status
+    release()
+    await first
+    expect(useApp.getState().status).toBe(status)
+    expect(status).toMatchObject({ turn_id: "next-turn", awaiting_answer: true })
+    const blocks = useApp.getState().transcript.agents.manager.blocks
+    expect(blocks.find((b) => b.question && b.turnId === "ask-turn")?.question?.answers).toEqual({ path: "First" })
+    expect(blocks.find((b) => b.question && b.turnId === "next-turn")?.question?.pending).toBe(true)
+  })
+
   it.each(["worker-first", "ack-first"])("keeps an accepted question closed with %s delivery", async (ordering) => {
     const ask = await openAsk()
     let release!: () => void
@@ -422,7 +440,7 @@ describe("plan and ask store", () => {
     render(createElement(PendingAskDock))
     fireEvent.click(screen.getByTestId("ask-option-first"))
     fireEvent.click(screen.getByTestId("ask-submit"))
-    expect(fake.answers).toEqual([{ id: "th_old", call_id: "question-a", answers: firstAnswer }])
+    expect(fake.answers).toEqual([{ id: "th_old", expected_turn_id: "ask-turn", call_id: "question-a", answers: firstAnswer }])
     if (ordering === "worker-first") act(() => fake.onEvent?.(workerTool))
     await act(async () => release())
     expect(screen.queryByTestId("pending-asks")).toBeNull()
@@ -510,8 +528,8 @@ describe("plan and ask store", () => {
     fireEvent.click(screen.getByTestId("ask-submit"))
     await waitFor(() => expect(screen.queryByTestId("pending-asks")).toBeNull())
     expect(fake.answers).toEqual([
-      { id: "th_old", call_id: "question-a", answers: firstAnswer },
-      { id: "th_old", call_id: "question-a", answers: { path: { answers: ["Second"] } } },
+      { id: "th_old", expected_turn_id: "ask-turn", call_id: "question-a", answers: firstAnswer },
+      { id: "th_old", expected_turn_id: "ask-turn", call_id: "question-a", answers: { path: { answers: ["Second"] } } },
     ])
   })
 
@@ -568,6 +586,28 @@ describe("plan and ask store", () => {
     expect(replacement?.pending).toBe(true)
   })
 
+  it.each(["another conversation", "the next question", "a stopped turn"])(
+    "leaves %s in place when an earlier answer response arrives",
+    async (next) => {
+      await useApp.getState().boot()
+      await useApp.getState().openThread("th_old")
+      useApp.setState({ status: { running: true, awaiting_answer: true, turn_id: "answered" } })
+      let respond!: () => void
+      fake.answerGate = new Promise<void>((resolve) => { respond = resolve })
+      const pending = useApp.getState().answerAsk("original", { decision: { answers: ["first"] } })
+      const activeId = next === "another conversation" ? "th_next" : "th_old"
+      const status = next === "a stopped turn"
+        ? { running: false, turn_id: "answered" }
+        : { running: true, awaiting_answer: true, turn_id: "subsequent" }
+      useApp.setState({ activeId, status })
+      const threads = useApp.getState().threads
+      respond()
+      await pending
+      expect(useApp.getState().status).toEqual(status)
+      expect(useApp.getState().threads).toBe(threads)
+    },
+  )
+
   it("treats composer text as Other while a question is waiting", async () => {
     await useApp.getState().boot()
     await useApp.getState().openThread("th_old")
@@ -575,6 +615,14 @@ describe("plan and ask store", () => {
     await useApp.getState().send("do it the other way")
     expect(fake.answers).toEqual([{ id: "th_old", text: "do it the other way" }])
     expect(fake.steers).toEqual([])
+  })
+
+  it("binds the composer answer to the visible question when the turn and call are known", async () => {
+    await openAsk()
+    await useApp.getState().send("use the other path")
+    expect(fake.answers).toEqual([
+      { id: "th_old", text: "use the other path", expected_turn_id: "ask-turn", call_id: "question-a" },
+    ])
   })
 
   it("updates the banner from plan events", async () => {

@@ -360,8 +360,10 @@ one of its platforms is still pending. The platform list is the union of
 unallocated Issues' actual required delivery statuses and verified extra
 behavior changes on the complete main. Record such a change in
 `next_unallocated_batch.additional_platforms` with a required platform,
-`source_shas` between the previous public SHA and current main, and its native
-acceptance/release status. The batch needs that installer without changing an
+`source_shas` after the previous public SHA and contained in current main, and
+its native acceptance/release status. The audit uses the timezone-aware Git
+committer time of each verified, still-pending platform source for the same
+24-hour trigger, including batches with an empty Issue list. Preserve each
 unrelated Issue row's `not_required_by_behavior_change` status. Desktop selects
 macOS, mobile selects Android and iOS. Server deployment is tracked separately.
 Before assigning a newer batch, move a still-pending public batch into

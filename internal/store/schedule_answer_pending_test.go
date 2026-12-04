@@ -383,7 +383,7 @@ func TestPendingScheduleAnswerDeletionAndRewindFollowTheirOwners(t *testing.T) {
 			case "project", "project-rollback":
 				err = s.DeleteProject(project.ID)
 			case "rewind", "rewind-rollback":
-				err = s.TruncateFromEventSeq(thread.ID, ev.Seq)
+				_, _, err = s.TruncateFromEventSeq(thread.ID, ev.Seq)
 			case "thread-rollback":
 				err = s.DeleteThread(thread.ID)
 			}

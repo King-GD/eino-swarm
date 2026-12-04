@@ -1,4 +1,5 @@
 import { parseSlashSubmit } from "../../../frontend/src/lib/slash-core"
+import { readGraphTextSource, type GraphCorrectionSourceDraft } from "../../../frontend/src/lib/graph/corrections"
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import * as Dialog from "@radix-ui/react-dialog"
 import { ArrowDown, ChevronLeft, ChevronRight, FileText, GitBranch, Loader2, MessageCircleMore, UsersRound } from "lucide-react"
@@ -47,6 +48,7 @@ export function ThreadScreen({
   sideChatOwnerKey = panelOwnerKey,
   sideChatTransportReady,
   workRecordsGeneration,
+  graphCorrectionAvailable,
   graphReplay,
   blocks,
   historyWork,
@@ -88,6 +90,7 @@ export function ThreadScreen({
   sideChatOwnerKey?: string
   sideChatTransportReady?: boolean
   workRecordsGeneration?: number
+  graphCorrectionAvailable?: boolean
   graphReplay?: PhoneGraphReplay
   blocks: CompactBlock[]
   historyWork?: HistoryWork[]
@@ -114,10 +117,11 @@ export function ThreadScreen({
   hideModel?: boolean
   onTune?: (next: { providerId: string; model: string; reasoning: string }) => void
   onStop: () => void
-  onAnswer: (text: string) => void | Promise<void>
+  onAnswer: (text: string, turnId?: string, callId?: string) => void | Promise<void>
   onAnswerStructured: (
     callId: string,
     answers: Record<string, { answers: string[] }>,
+    turnId?: string,
   ) => void | Promise<void>
   onContinue?: (proceed: boolean) => Promise<void>
   onRunNow?: () => void
@@ -145,8 +149,8 @@ export function ThreadScreen({
   const sideChat = useSideChat(fileLink, detail.id, sideChatOwnerKey)
   const sideChatOpen = Boolean(sideChat.session)
   const sideChatReady = sideChatTransportReady !== false && Boolean(sideChatOwnerKey && fileLink?.alive() && !restoring)
-  const [workView, setWorkView] = useState<{ owner: string; link: RemoteLink }>()
-  const workOwner = panelOwnerKey && workRecordsGeneration !== undefined ? `${panelOwnerKey}\0${detail.id}` : ""
+  const [workView, setWorkView] = useState<{ owner: string; link: RemoteLink; source?: GraphCorrectionSourceDraft }>()
+  const workOwner = panelOwnerKey && workRecordsGeneration !== undefined ? `${panelOwnerKey}\0${detail.id}\0${workRecordsGeneration}` : ""
   const workOpen = Boolean(fileLink && workOwner && workView?.owner === workOwner && workView.link === fileLink)
   const closeWork = useCallback(() => setWorkView(undefined), [])
   useEffect(() => { if (!workOpen) closeWork() }, [closeWork, workOpen])
@@ -164,13 +168,14 @@ export function ThreadScreen({
   const ask = pendingAsk(manager)
   const opening = !caughtUp && blocks.length === 0
   const asking = Boolean(detail.running?.ask_user || ask?.pending)
-  const canSelectTranscript = !asking && !quickPath && !sideChatOpen && (agentPage === "chat" || Boolean(selectedAgent))
+  const canSelectTranscript = !asking && !quickPath && !sideChatOpen && !workOpen && (agentPage === "chat" || Boolean(selectedAgent))
   const running = Boolean(detail.running)
   const iterationLimit = pendingIterationLimit(manager, detail.running?.turn_id)
   const waiting = Boolean(detail.waiting && !running)
   const scroller = useRef<HTMLDivElement>(null)
   const quoteSource = useRef<HTMLDivElement>(null)
   const [selectedText, setSelectedText] = useState("")
+  const [selectedGraphSource, setSelectedGraphSource] = useState<ReturnType<typeof readGraphTextSource>>()
   const [quoteActionPosition, setQuoteActionPosition] = useState<{ top: number; left: number } | null>(null)
   const [quoteActionDocked, setQuoteActionDocked] = useState(false)
   const [quotes, setQuotes] = useState<string[]>([])
@@ -182,6 +187,7 @@ export function ThreadScreen({
 
   const resetSelectionAction = useCallback(() => {
     setSelectedText("")
+    setSelectedGraphSource(undefined)
     setQuoteActionPosition(null)
     setQuoteActionDocked(false)
   }, [])
@@ -244,7 +250,9 @@ export function ThreadScreen({
         resetSelectionAction()
         return
       }
-      setSelectedText(normalizeSelectedText(selection.toString()))
+      const quote = selection.toString()
+      setSelectedText(normalizeSelectedText(quote))
+      setSelectedGraphSource(readGraphTextSource(range, quote))
       const viewport = scroller.current?.getBoundingClientRect()
       const fragments = typeof range.getClientRects === "function" ? range.getClientRects() : null
       const last = fragments?.item(fragments.length - 1)
@@ -376,6 +384,7 @@ export function ThreadScreen({
     return <>
       <PhoneWorkRecords key={JSON.stringify([workOwner, detail.project_id])} link={fileLink} threadId={detail.id} projectId={detail.project_id}
         generation={workRecordsGeneration} running={running} replayMode={detail.running?.graph_replay_mode} replay={graphReplay}
+        correctionAvailable={graphCorrectionAvailable} correctionSource={workView?.source}
         covered={taskPanels.open} onBack={closeWork} />
       <PhoneTaskPanelSheet view={taskPanels} />
     </>
@@ -573,10 +582,10 @@ export function ThreadScreen({
             ) : null}
             {agentPage === "chat" && ask?.pending && (ask.questions?.length ?? 0) > 0 ? (
               <AskCard
-                key={ask.callId}
+                key={`${ask.turnId}:${ask.callId}:${ask.waitSeq}`}
                 questions={ask.questions!}
                 disabled={composerPending || restoring}
-                onSubmit={(answers) => onAnswerStructured(ask.callId || "", answers)}
+                onSubmit={(answers) => onAnswerStructured(ask.callId || "", answers, ask.turnId)}
               />
             ) : null}
           </div>
@@ -600,6 +609,12 @@ export function ThreadScreen({
                 window.getSelection()?.removeAllRanges()
                 sideChat.open(selectedText)
               } : undefined}
+              onGraphCorrection={graphCorrectionAvailable && !restoring && fileLink?.alive() && workOwner && selectedGraphSource?.threadId === detail.id
+                ? () => {
+                  setWorkView({ owner: workOwner, link: fileLink, source: selectedGraphSource })
+                  resetSelectionAction()
+                  window.getSelection()?.removeAllRanges()
+                } : undefined}
               onExpand={() => { setQuoteActionDocked(true); setQuoteActionPosition(null) }}
               onDismiss={() => { resetSelectionAction(); window.getSelection()?.removeAllRanges() }}
               onAdd={() => {
@@ -677,7 +692,7 @@ export function ThreadScreen({
         slashCommands={asking ? undefined : pairedSlashCommands}
         onTune={onTune}
         onSubmit={asking ? (text, extra) => {
-          if (parseSlashSubmit(text)?.id !== "image") return onAnswer(text)
+          if (parseSlashSubmit(text)?.id !== "image") return onAnswer(text, ask?.turnId ?? turnId, ask?.callId)
           return extra ? onSend(text, extra) : onSend(text)
         } : onSend}
       /> : null}

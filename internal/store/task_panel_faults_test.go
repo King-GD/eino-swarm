@@ -241,7 +241,7 @@ func TestTaskPanelRewindStorageFailurePreservesTimeline(t *testing.T) {
 			}
 			f.open(t)
 			injectPanelFault(t, f.s, fault.stage, fault.table, fault.contains)
-			if e := f.s.TruncateFromEventSeq(f.thread.ID, cut.Seq); e == nil {
+			if _, _, e := f.s.TruncateFromEventSeq(f.thread.ID, cut.Seq); e == nil {
 				t.Fatal("rewind failure ignored")
 			}
 			if _, e := f.s.GetEvent(f.thread.ID, cut.Seq); e != nil {

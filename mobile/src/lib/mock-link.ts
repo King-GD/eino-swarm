@@ -692,14 +692,16 @@ export class MockHost {
       text: step.text ?? "",
       tool_call_id: callID,
       generated_image: step.generatedImage,
+      graph_source: mockGraphMeta().graph_correction_available && Boolean(step.turnID && step.text && !step.err) &&
+        ["user_message", "steer", "agent_message"].includes(step.kind) || undefined,
       has_images: step.imageIDs?.length ? true : undefined,
       image_ids: step.imageIDs,
-      err: step.err,
+      err: step.err, schedule_quiet: step.scheduleQuiet,
       created_at: step.at ?? new Date().toISOString(),
     }
   }
 
-  private later(fn: () => void, delay: number) {
+  later(fn: () => void, delay: number) {
     const id = window.setTimeout(() => {
       this.timers.delete(id)
       fn()
