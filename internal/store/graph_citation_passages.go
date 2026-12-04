@@ -16,8 +16,10 @@ import (
 )
 
 const (
-	graphPassageBytes = 320
-	graphPassageLimit = 6
+	graphPassageBytes      = 320
+	graphPassageLegacy     = 6
+	graphPassageLimit      = 12
+	graphPassageTextBudget = graphPassageBytes * graphPassageLegacy
 )
 
 // GraphCitationPassage is an optional selector for a quote that would
@@ -105,7 +107,28 @@ func GraphCitationPassages(source GraphCitationSource, sourceRef int64) []GraphC
 		}
 		add("", start, source.Text[start:])
 	}
-	return out
+	return budgetGraphPassages(out)
+}
+
+// Keep the first choices and the last choice that previous versions offered.
+// Add intervening short passages when they fit the existing text budget.
+func budgetGraphPassages(passages []GraphCitationPassage) []GraphCitationPassage {
+	if len(passages) <= graphPassageLegacy {
+		return passages
+	}
+	last := passages[len(passages)-1]
+	left := graphPassageTextBudget - len(last.Text)
+	for _, passage := range passages[:graphPassageLegacy-1] {
+		left -= len(passage.Text)
+	}
+	out := passages[:graphPassageLegacy-1]
+	for _, passage := range passages[graphPassageLegacy-1 : len(passages)-1] {
+		if n := len(passage.Text); n <= left {
+			out = append(out, passage)
+			left -= n
+		}
+	}
+	return append(out, last)
 }
 
 func graphCitationWhitespace(text string) bool {

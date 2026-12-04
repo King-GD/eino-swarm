@@ -243,7 +243,8 @@ tool result with a durable receipt can reopen graph writes.
 The model receives a `Graph source ref` header on recent text results it can
 cite, or a `__zwai_graph_source_ref` field in a JSON object. For up to four
 recent tool results the model also receives bounded, verified passages already
-visible in its input. Use just the offered `passage` ID when the entire passage
+visible in its input. Short adjacent passages can each have a selector within
+the same text budget. Use just the offered `passage` ID when the entire passage
 supports the item. The ID binds the source, so omit the separate `source_ref`.
 To quote a result directly, supply `source_ref` and a short exact `quote`.
 The annotations are only present in the model request.

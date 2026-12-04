@@ -587,6 +587,9 @@ to select evidence. The store also checks legacy selectors, wrong-scope
 selectors, changed original bytes and directory observations. The graph
 wire tests refuse conflicting explicit passage refs, duplicate collections,
 conflicting aliases, incomplete arrays and unknown fields.
+`TestGraphOffersNeighboringRecordsWithinTheExistingTextBudget` verifies that
+adjacent short passages remain selectable together while long results keep
+their earlier selectors, final excerpt and text limit.
 `TestGraphRefusalsSuspendOnlyWritesUntilFreshEvidence` checks the model's
 actual tool list and the execution guard. Graph reads and ordinary work
 continue, repeated evidence keeps the write paused, and fresh durable evidence

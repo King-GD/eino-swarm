@@ -91,9 +91,9 @@ func updateGraphParams() map[string]*schema.ParameterInfo {
 			})},
 		"links": {Type: schema.Array, Desc: "New relationships. A supported standalone subject may have no links.",
 			ElemInfo: obj(map[string]*schema.ParameterInfo{
-				"from":      {Type: schema.String, Required: true, Desc: "Subject ID or ref in the source role of the predicate."},
-				"to":        {Type: schema.String, Required: true, Desc: "Subject ID or ref in the target role of the predicate."},
-				"rel":       {Type: schema.String, Required: true, Desc: "Short directed predicate that reads as from → predicate → to."},
+				"from":      {Type: schema.String, Required: true, Desc: "Subject ID or ref of the actor who performs the action in the evidence. For a non-action relationship, use the source role of the predicate."},
+				"to":        {Type: schema.String, Required: true, Desc: "Subject ID or ref of the recipient, affected entity or object of the action in the evidence."},
+				"rel":       {Type: schema.String, Required: true, Desc: "Short active predicate that reads as actor → action → recipient when the evidence identifies an actor. Preserve the evidence's direction."},
 				"attrs":     {Type: schema.Object, Desc: "In detail, state the complete supported relationship with its conditions, time, attribution and uncertainty."},
 				"citations": citations(),
 			})},

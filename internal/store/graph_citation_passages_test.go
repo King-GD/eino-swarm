@@ -188,7 +188,7 @@ func TestGraphOfferedWindowsKeepAUTF8SafeBoundAndTheEndOfLongResults(t *testing.
 	body := strings.Repeat("原", graphPassageBytes*graphPassageLimit) + "\n\n" + tail + "\n" + other
 	source := GraphCitationSource{ThreadID: "thread", TurnID: "turn", Seq: 1, Text: body}
 	passages := GraphCitationPassages(source, 1)
-	if len(passages) != graphPassageLimit || passages[len(passages)-1].Text != other {
+	if len(passages) != graphPassageLegacy || passages[len(passages)-1].Text != other {
 		t.Fatalf("long result exceeded its bounded choices or hid its end: %d", len(passages))
 	}
 	for _, p := range passages {
@@ -229,5 +229,58 @@ func TestGraphCitationsWithoutAPassagePreserveTheirHistoricalReceiptHash(t *test
 	batch.Todos[0].Citations[0].Passage = "p_selected"
 	if hash, err := HashGraphBatch(batch); err != nil || hash == graphTextSHA(oldBody) {
 		t.Fatalf("the receipt failed to bind the chosen occurrence: %q, %v", hash, err)
+	}
+}
+
+func TestGraphOffersNeighboringRecordsWithinTheExistingTextBudget(t *testing.T) {
+	f := newGraphFixture(t, false)
+	caller := GraphCaller{ThreadID: f.owner, TurnID: f.turn.ID, AgentID: "manager", CurrentToolCallID: "update", ToolEvidenceOnly: true}
+	const selected = "6|Cedar Atlas catalogued four original maps"
+	body := strings.Join([]string{
+		"encoding=utf-8 path=report.txt offset=1 limit=200", "1|Archive intake records",
+		"2|Dune Press delivered five notebooks", "3|Slate Library filed two ledgers",
+		"4|Willow Archive labelled nine inventories", "5|Otter Books issued one reprint",
+		selected, "7|Flint Society inspected the index",
+	}, "\n")
+	citations := f.toolCitation("read-intake", body, selected)
+	ref := citations[0].SourceRef
+	passages, err := f.s.GraphSourcePassages(t.Context(), caller, ref)
+	if err != nil || len(passages) != 8 || passages[6].Text != selected {
+		t.Fatalf("a neighboring record disappeared from the passage menu: %+v, %v", passages, err)
+	}
+	_, _, err = f.s.ApplyGraph(t.Context(), caller, graph.Batch{
+		Subjects: []graph.SubjectInput{{Kind: "company", Attrs: map[string]any{"name": "Cedar Atlas"},
+			Citations: []graph.Citation{{Passage: passages[6].ID}}}},
+	})
+	if err != nil {
+		t.Fatalf("a newly offered selection did not validate through the writer: %v", err)
+	}
+	view, err := f.s.ReadGraph(t.Context(), f.owner, GraphQuery{All: true})
+	if err != nil || len(view.Subjects) != 1 || len(view.Subjects[0].Evidence) != 1 {
+		t.Fatalf("stored selection is missing: %+v, %v", view, err)
+	}
+	span := view.Subjects[0].Evidence[0].Span
+	if span == nil || body[span.Start:span.End] != selected {
+		t.Fatalf("stored selection refers to different bytes: %+v", span)
+	}
+
+	var longLines []string
+	for i := 0; i < 17; i++ {
+		longLines = append(longLines, strings.Repeat(string(rune('a'+i)), graphPassageBytes))
+	}
+	longSource := GraphCitationSource{
+		ThreadID: f.owner, TurnID: f.turn.ID, Seq: ref, Text: strings.Join(longLines, "\n"),
+	}
+	long := GraphCitationPassages(longSource, ref)
+	if len(long) != graphPassageLegacy || long[0].Text != longLines[0] ||
+		long[4].Text != longLines[4] || long[len(long)-1].Text != longLines[len(longLines)-1] {
+		t.Fatalf("the capped menu lost an existing choice: %d passages", len(long))
+	}
+	bytes := 0
+	for _, passage := range long {
+		bytes += len(passage.Text)
+	}
+	if bytes != graphPassageTextBudget {
+		t.Fatalf("the menu used %d text bytes, budget is %d", bytes, graphPassageTextBudget)
 	}
 }
