@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test"
-import { composer, freshConversation, reloadOpenConversation } from "./session"
+import { composer, freshConversation, openSidePanel, reloadOpenConversation } from "./session"
 
 test("switches the thinking level and keeps it after a reload", async ({ page }) => {
   await freshConversation(page)
@@ -42,12 +42,13 @@ test("switches the model in the composer and keeps it after a reload", async ({
 }) => {
   const { settings } = await (await request.get("/api/settings")).json()
   const provider = settings.models.providers[0]
+  const initialModel = "model-with-a-long-catalog-name-".repeat(8)
   await request.put("/api/settings", {
     data: {
       models: {
         default: settings.models.default,
         providers: [
-          { ...provider, model: "alpha", catalog: ["alpha", "beta"] },
+          { ...provider, model: initialModel, catalog: [initialModel, "beta"] },
         ],
       },
     },
@@ -55,8 +56,26 @@ test("switches the model in the composer and keeps it after a reload", async ({
   try {
     await freshConversation(page)
     const picker = page.getByLabel("Model")
-    await expect(picker).toContainText("alpha")
+    await expect(picker).toHaveText(initialModel)
+    // A long catalog name must leave both the model trigger and Send inside
+    // the composer, even when the left-hand controls have to wrap.
+    const toolbar = page.locator(".composer-toolbar")
+    const send = toolbar.getByRole("button", { name: "Send", exact: true })
+    for (const width of [1440, 1000]) {
+      await page.setViewportSize({ width, height: 900 })
+      const bounds = (await toolbar.boundingBox())!
+      for (const control of [picker, send]) {
+        const rect = (await control.boundingBox())!
+        expect(rect.x).toBeGreaterThanOrEqual(bounds.x)
+        expect(rect.x + rect.width).toBeLessThanOrEqual(bounds.x + bounds.width)
+      }
+    }
+    // At this width the inspector overlays the trailing composer controls.
+    const inspector = await openSidePanel(page)
+    const buttonBounds = (await picker.boundingBox())!
+    expect(buttonBounds.x + buttonBounds.width).toBeLessThanOrEqual((await inspector.boundingBox())!.x)
     await picker.click()
+    await expect(inspector).toBeVisible()
     await expect(page.getByLabel("Search models")).toBeVisible()
     await expect(page.getByRole("button", { name: "Refresh models" })).toBeVisible()
     await expect(page.getByRole("button", { name: "Edit providers" })).toBeVisible()

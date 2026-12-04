@@ -18,6 +18,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- The Desktop and Web composer keeps the model picker available after switching
+  to Local and places it beside the attachment button, clear of the inspector
+  on narrow windows. Long model names truncate within the toolbar.
 - Workers on eligible model routes retry one confirmed HTTP/2 peer reset from
   the interrupted model round, retaining finished tool results and the original
   interruption in Trace.

@@ -152,8 +152,10 @@ A new install requires gateway sign-in. An ordinary gateway account shows model
 settings and permits personal providers; a managed third-party account hides all
 model selection and uses its gateway preset. There is no normal mode switch.
 The existing triple-click on the account portrait is a debug entry to LOCAL and
-back. A running conversation keeps the model it already opened. Switching waits
-for a model request that has already started, and for backup, restore or restart.
+back. In LOCAL, the Composer model menu next to the attachment button changes
+the model for the next turn. A running conversation keeps its current model.
+Switching waits for a model request that has already started, and for backup,
+restore or restart.
 It preserves login and personal settings. A refusal says to wait and does not
 stop the conversation.
 See [Configuration](CONFIG.md).

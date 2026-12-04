@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { deskDest, setDeskDest } from "@/lib/desk-nav"
 import { useApp } from "@/store/app"
+import { refreshMetaAndModels } from "@/store/app-models"
 import { useProjects } from "@/store/projects"
 import { api } from "@/lib/api"
 
@@ -729,6 +730,30 @@ describe("sidebar running", () => {
     useApp.setState({ error: undefined })
     await useApp.getState().syncThreads()
     expect(useApp.getState().error).toBeUndefined()
+  })
+
+  it("keeps the Local model picker available when a pre-switch sidebar poll finishes late", async () => {
+    fake.metaBody = {
+      product_mode: "fofa",
+      model_policy: { mode: "gateway", configurable: false, ready: true, scope: "managed" },
+    }
+    await useApp.getState().boot()
+    let finishListing!: (rows: Awaited<ReturnType<typeof api.threads>>) => void
+    const listing = vi.spyOn(api, "threads").mockReturnValueOnce(new Promise((resolve) => { finishListing = resolve }))
+    try {
+      const polling = useApp.getState().syncThreads()
+      fake.metaBody = {
+        product_mode: "local",
+        model_policy: { mode: "local", configurable: true, ready: true, scope: "local" },
+      }
+      await refreshMetaAndModels()
+      finishListing([listed("th_new")])
+      await polling
+      expect(useApp.getState().meta).toMatchObject(fake.metaBody)
+      expect(useApp.getState().threads.map((row) => row.id)).toEqual(["th_new"])
+    } finally {
+      listing.mockRestore()
+    }
   })
 
   it("replaces the loaded list when the data generation changes", async () => {

@@ -871,6 +871,19 @@ export function Composer({
               <TooltipContent>{t("composer.attachHint")}</TooltipContent>
             </Tooltip>
 
+            {hideModels ? null : (
+              <ModelPicker
+                open={composerMenu === "model"}
+                onOpenChange={(next) => showComposerMenu("model", next)}
+                models={models}
+                providerId={provider}
+                model={model}
+                onChange={onModelChange}
+                onRefresh={onRefreshModels}
+                onEdit={onEditProviders}
+              />
+            )}
+
             <ComposerTools
               disabled={readOnly || creatingThread}
               open={composerMenu === "tools"}
@@ -901,18 +914,6 @@ export function Composer({
             </Tooltip>
 
             <div className="wb-composer-actions ml-auto flex items-center gap-1">
-            {hideModels ? null : (
-              <ModelPicker
-                open={composerMenu === "model"}
-                onOpenChange={(next) => showComposerMenu("model", next)}
-                models={models}
-                providerId={provider}
-                model={model}
-                onChange={onModelChange}
-                onRefresh={onRefreshModels}
-                onEdit={onEditProviders}
-              />
-            )}
               <ComposerContextMeter
                 usage={usage}
                 window={meterWindow}

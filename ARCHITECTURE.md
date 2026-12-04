@@ -801,6 +801,8 @@ the guidance text stays out of meta/settings and is traced only as a length.
 
 Debug mode switching persists while turns and workers keep the model client they
 already opened. The write lock excludes new source admission during the save.
+The PC refreshes model policy and choices together after the switch. An in-flight
+sidebar poll can still update its listing while keeping the newer mode.
 Chat rechecks policy after a cooldown and releases its read hold before HTTP.
 An admitted reply can finish on its bound source while new work picks up the
 saved mode. Embeddings hold admission only while resolving a source. Audio,
