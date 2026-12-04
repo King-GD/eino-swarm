@@ -45,11 +45,21 @@ run-name: >-
 permissions:
   contents: read
 
+# A dispatcher run tests a pull-request merge while executing on the default
+# branch, where saved caches would be shared with every main build. Scoped
+# read-only cache tokens keep those runs restore-only, so a candidate can never
+# poison a cache that main later restores.
+cache-mode: read
+
 concurrency:
   group: >-
     ${{ github.event_name == 'push'
         && 'pr-verify-dispatch'
-        || format('pr-verify-pr-{0}', github.event.pull_request.number || inputs.pr) }}
+        || ((github.event_name == 'pull_request'
+             && github.event.action == 'edited'
+             && github.event.changes.base == null)
+            && format('pr-verify-irrelevant-{0}', github.run_id)
+            || format('pr-verify-pr-{0}', github.event.pull_request.number || inputs.pr)) }}
   cancel-in-progress: >-
     ${{ !(github.event_name == 'pull_request'
           && github.event.action == 'edited'
@@ -147,6 +157,9 @@ jobs:
                   "Accept": "application/vnd.github+json",
                   "X-GitHub-Api-Version": "2022-11-28",
                   "User-Agent": "eino-swarm-pr-gate",
+                  # Live refs and the newest sync run decide freshness; a
+                  # cached intermediary response must not answer for them.
+                  "Cache-Control": "no-cache",
               }
               if token:
                   headers["Authorization"] = "Bearer " + token
@@ -290,15 +303,28 @@ jobs:
               pause(15)
 
           run_url = sync_run.get("html_url") or ""
-          if sync_run.get("conclusion") != "success":
-              fail("newest sync-upstream run on %s concluded %r" % (CONTROL_BRANCH, sync_run.get("conclusion")), run_url)
-          jobs = api("/repos/%s/actions/runs/%s/jobs?filter=latest&per_page=100" % (CONTROL_REPO, sync_run.get("id")), public=True)
+          attempt = sync_run.get("run_attempt")
+          if not isinstance(attempt, int) or attempt < 1:
+              fail("newest sync run has no valid attempt number", run_url)
+          # The attempt-specific endpoint pins every job lookup to the attempt
+          # that produced this receipt; filter=latest would follow a retry.
+          jobs = api(
+              "/repos/%s/actions/runs/%s/attempts/%d/jobs?per_page=100" % (CONTROL_REPO, sync_run.get("id"), attempt),
+              public=True,
+          )
           if jobs is None:
               fail("could not read the newest sync run's jobs", run_url)
           job_names = [(job.get("name") or "", job.get("conclusion")) for job in jobs.get("jobs") or []]
+          total_jobs = jobs.get("total_count")
+          if isinstance(total_jobs, int) and total_jobs > len(job_names):
+              fail("newest sync run reports %d jobs but only %d were read; a receipt could be off-page" % (total_jobs, len(job_names)), run_url)
+          if sync_run.get("conclusion") != "success":
+              failed = [name or "<unnamed>" for name, conclusion in job_names if conclusion not in ("success", "skipped", "neutral")]
+              detail = ", ".join(failed[:5]) if failed else "no failed job reported"
+              fail("newest sync-upstream run on %s concluded %r (failing jobs: %s)" % (CONTROL_BRANCH, sync_run.get("conclusion"), detail), run_url)
           sync_main_results = [conclusion for name, conclusion in job_names if name == "sync-main"]
-          if not sync_main_results:
-              fail("newest sync run has no sync-main job", run_url)
+          if len(sync_main_results) != 1:
+              fail("newest sync run has %d sync-main jobs, expected exactly one" % len(sync_main_results), run_url)
           if sync_main_results[0] != "success":
               fail("newest sync run's sync-main job concluded %r" % sync_main_results[0], run_url)
           receipts = []
@@ -327,6 +353,17 @@ jobs:
               fail("live base main %s does not match the sync receipt origin %s" % (live_main_sha, receipt_origin), run_url)
           if live_upstream_sha != receipt_upstream:
               fail("live upstream main %s does not match the sync receipt upstream %s" % (live_upstream_sha, receipt_upstream), run_url)
+          # Re-read the control workflow after the receipt and both live refs
+          # were validated. A newer run (or a retry of the same run) is
+          # authoritative even when it failed; it must invalidate this receipt
+          # rather than let an older success through.
+          listing = api("/repos/%s/actions/workflows/sync-upstream.yml/runs?branch=%s&per_page=10" % (CONTROL_REPO, CONTROL_BRANCH), public=True)
+          if listing is None:
+              fail("control workflow sync-upstream.yml disappeared while the receipt was validated", run_url)
+          newer_runs = listing.get("workflow_runs") or []
+          newest = max(newer_runs, key=lambda item: (item.get("created_at") or "", item.get("id") or 0)) if newer_runs else None
+          if newest is None or newest.get("id") != sync_run.get("id") or newest.get("run_attempt") != attempt:
+              fail("a newer sync-upstream run superseded this receipt while it was validated", (newest or {}).get("html_url") or run_url)
           base_sha = live_main_sha
           if EVENT == "workflow_dispatch":
               for name in ("base", "head", "merge"):
@@ -391,6 +428,14 @@ jobs:
           API = os.environ.get("GITHUB_API_URL", "https://api.github.com").rstrip("/")
           REPO = os.environ["REPOSITORY"]
           TOKEN = os.environ["GH_TOKEN"]
+          SUMMARY = os.environ.get("GITHUB_STEP_SUMMARY", "")
+          # GitHub recomputes mergeability asynchronously after a base push, so
+          # a null merge SHA or the previous base SHA is a pending state, not a
+          # final answer. Retry within a bounded window and say explicitly when
+          # a pull request could not be dispatched.
+          MERGE_ATTEMPTS = 6
+          MERGE_DELAY = 5
+          DEADLINE = time.monotonic() + 8 * 60
 
           def call(path, method="GET", payload=None):
               headers = {
@@ -398,6 +443,7 @@ jobs:
                   "X-GitHub-Api-Version": "2022-11-28",
                   "User-Agent": "eino-swarm-pr-dispatch",
                   "Authorization": "Bearer " + TOKEN,
+                  "Cache-Control": "no-cache",
               }
               data = json.dumps(payload).encode("utf-8") if payload is not None else None
               request = urllib.request.Request(API + path, data=data, method=method, headers=headers)
@@ -446,25 +492,65 @@ jobs:
           if len(live_main) != 40:
               raise SystemExit("dispatch: main did not resolve to a commit SHA")
           active = active_titles()
-          for number in open_main_pulls():
-              pull = call("/repos/%s/pulls/%d" % (REPO, number))
-              if pull.get("state") != "open" or (pull.get("base") or {}).get("ref") != "main":
-                  continue
+
+          def live_pull(number):
+              """Read a pull request, waiting out GitHub's async merge recompute."""
+              pull = {}
+              for attempt in range(MERGE_ATTEMPTS):
+                  pull = call("/repos/%s/pulls/%d" % (REPO, number))
+                  base = pull.get("base") or {}
+                  head = (pull.get("head") or {}).get("sha") or ""
+                  merge = pull.get("merge_commit_sha") or ""
+                  if pull.get("state") != "open" or base.get("ref") != "main":
+                      return pull, "not-open-on-main"
+                  if len(head) == 40 and len(merge) == 40 and base.get("sha") == live_main:
+                      return pull, ""
+                  if attempt < MERGE_ATTEMPTS - 1 and time.monotonic() < DEADLINE:
+                      print(
+                          "dispatch: wait pr=#%d reason=candidate-pending head=%s merge=%s base=%s"
+                          % (number, len(head) == 40, len(merge) == 40, base.get("sha") or "none"),
+                          flush=True,
+                      )
+                      time.sleep(MERGE_DELAY)
+              base = pull.get("base") or {}
               head = (pull.get("head") or {}).get("sha") or ""
               merge = pull.get("merge_commit_sha") or ""
               if not (len(head) == 40 and len(merge) == 40):
-                  print("dispatch: skip pr=#%d reason=no-live-merge-candidate" % number, flush=True)
+                  return pull, "mergeability-not-computed"
+              return pull, "base-moved"
+
+          dispatched = 0
+          skipped = 0
+          for number in open_main_pulls():
+              pull, reason = live_pull(number)
+              if reason:
+                  if reason == "not-open-on-main":
+                      print("dispatch: skip pr=#%d reason=%s" % (number, reason), flush=True)
+                  else:
+                      print(
+                          "::warning title=pr-verify dispatch::pr=#%d reason=%s; not dispatched, the next push or pull-request event revalidates it" % (number, reason),
+                          flush=True,
+                      )
+                  skipped += 1
                   continue
+              head = (pull.get("head") or {}).get("sha") or ""
+              merge = pull["merge_commit_sha"]
               title = "PR #%d %s" % (number, merge)
               if title in active:
                   print("dispatch: skip pr=#%d merge=%s reason=already-scheduled" % (number, merge), flush=True)
+                  skipped += 1
                   continue
               call(
                   "/repos/%s/actions/workflows/pr-verify.yml/dispatches" % REPO,
                   "POST",
                   {"ref": "main", "inputs": {"pr": str(number), "base": live_main, "head": head, "merge": merge}},
               )
+              dispatched += 1
               print("dispatch: queued pr=#%d base=%s head=%s merge=%s" % (number, live_main, head, merge), flush=True)
+          print("dispatch: done dispatched=%d skipped=%d" % (dispatched, skipped), flush=True)
+          if SUMMARY:
+              with open(SUMMARY, "a", encoding="utf-8") as handle:
+                  handle.write("## Dispatch\n\n- queued: %d\n- skipped: %d\n" % (dispatched, skipped))
           PY
 
   phone:
@@ -667,21 +753,19 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: candidate/frontend/package-lock.json
-      # The cli lane restores GOCACHE and GOMODCACHE through the explicit
-      # restore/save pair below, so setup-go must not manage them too.
       - uses: actions/setup-go@v7
         with:
           go-version-file: candidate/go.mod
-          cache: ${{ matrix.lane != 'cli' }}
+          cache: true
           cache-dependency-path: candidate/go.sum
       # The lane driver is read-only CI code, not candidate content: it comes
-      # from the trusted base revision, in its own checkout. A pull request uses
-      # its base SHA; a manual or dispatcher run uses the fixed main branch, not
+      # from the gate's verified base SHA for both event types, in its own
+      # checkout. A manual or dispatcher run uses the validated live main, not
       # whatever ref the dispatch selected.
       - name: Obtain the lane driver from the trusted base
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || 'main' }}
+          ref: ${{ needs.gate.outputs.base_sha }}
           path: ci-control
           sparse-checkout: .github
           persist-credentials: false
@@ -708,32 +792,11 @@ jobs:
             echo "path=$GITHUB_WORKSPACE/ci-control-bootstrap/.github/ci/go-race.py" >> "$GITHUB_OUTPUT"
             echo "::warning title=race driver bootstrap::the trusted base has no lane driver; using the workflow revision in this secretless job"
           fi
-      - name: Resolve the cmd/zwai cache key and paths
-        if: matrix.lane == 'cli'
-        id: go-cache
-        run: |
-          {
-            echo "primary=go-race-cli-${{ runner.os }}-${{ runner.arch }}-$(go env GOVERSION)-${{ hashFiles('candidate/go.sum') }}-v1"
-            echo "gocache=$(go env GOCACHE)"
-            echo "gomodcache=$(go env GOMODCACHE)"
-          } >> "$GITHUB_OUTPUT"
-      # A repeat run of the same pull request reuses the toolchain and
-      # dependency cache its first run saved; the cache service scopes entries
-      # to the run's own ref, so another pull request cannot consume it.
-      - name: Restore the cmd/zwai race build cache
-        if: matrix.lane == 'cli'
-        id: cache-restore
-        uses: actions/cache/restore@v6
-        with:
-          path: |
-            ${{ steps.go-cache.outputs.gocache }}
-            ${{ steps.go-cache.outputs.gomodcache }}
-          key: ${{ steps.go-cache.outputs.primary }}
-          restore-keys: |
-            go-race-cli-${{ runner.os }}-${{ runner.arch }}-
       # Compiles the binary the cli lane's own wrappers and subprocesses build
-      # again, so they start from a warm cache. A failure here is reported and
-      # warns, but lets the race run below report its own status.
+      # again, so they start from a warm within-run GOCACHE. A failure here is
+      # reported and warns, but lets the race run below report its own status.
+      # Cross-run caches are restore-only (workflow `cache-mode: read`), so no
+      # step here may depend on saving one.
       - name: Prewarm the cmd/zwai race build
         if: matrix.lane == 'cli'
         id: prewarm
@@ -750,19 +813,6 @@ jobs:
             echo "::warning title=race prewarm failed::go build -race ./cmd/zwai failed; the race lane still runs and reports its own result"
           fi
           exit "$status"
-      # Saved before the tests so a lane that later fails still leaves the next
-      # run a warm cache. Only a key miss and an actually successful prewarm may
-      # write it: a failed prewarm must never become a cache entry. Best effort,
-      # because a run that already owns this key must not turn a green lane red.
-      - name: Save the cmd/zwai race build cache
-        if: matrix.lane == 'cli' && steps.prewarm.outcome == 'success' && steps.cache-restore.outputs.cache-hit != 'true'
-        continue-on-error: true
-        uses: actions/cache/save@v6
-        with:
-          path: |
-            ${{ steps.go-cache.outputs.gocache }}
-            ${{ steps.go-cache.outputs.gomodcache }}
-          key: ${{ steps.go-cache.outputs.primary }}
       - name: Race tests (${{ matrix.lane }})
         run: |
           out="$RUNNER_TEMP/go-race-${{ matrix.lane }}"

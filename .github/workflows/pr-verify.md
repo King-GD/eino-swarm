@@ -7,9 +7,16 @@ explicit `workflow_dispatch` with a pull request number, and on every push to
 job receives a secret.
 
 An `edited` event runs only when the base changed; an edit that leaves the base
-alone is skipped and does not cancel a real run. Runs are grouped per pull
-request, and a newer candidate supersedes an older one. A push to `main` uses a
-separate serialized group so the dispatcher below cannot cancel itself.
+alone is skipped, uses its own unique concurrency group (so it cannot displace
+a queued or running real run), and does not cancel one. Real runs are grouped
+per pull request, and a newer candidate supersedes an older one. A push to
+`main` uses a separate serialized group so the dispatcher below cannot cancel
+itself.
+
+Job caches are read-only (`cache-mode: read`). A dispatcher run tests a
+pull-request merge while executing on the default branch, where a saved cache
+would be shared with every main build; scoped read-only cache tokens keep
+restores working and skip saves.
 
 Every job is gated by the single read-only **Sync gate** job. It has no
 checkout: it resolves the live pull request and the newest upstream-sync run
@@ -30,14 +37,18 @@ The fork `main` must be a verified mirror of upstream. The gate:
    control repository (`King-GD/eino-swarm-ci`). Only that run and its latest
    attempt are authoritative. A queued or in-progress run is awaited for a
    bounded interval; `failure`, `cancelled` or any other non-success conclusion
-   rejects with a link to the run. A previous unrelated PR's status is never
-   consulted.
-3. Reads the run's `sync-main` job and exactly one success job named
-   `sync-receipt <origin SHA> <upstream SHA>`. A missing, malformed or
-   unsuccessful receipt rejects.
+   rejects, names the failing jobs when the API reports them, and links the
+   run. A previous unrelated PR's status is never consulted.
+3. Reads the jobs of that run's exact attempt
+   (`/actions/runs/{id}/attempts/{n}/jobs`), requires exactly one `sync-main`
+   job in that attempt to have succeeded, and exactly one success job named
+   `sync-receipt <origin SHA> <upstream SHA>`. A missing, duplicate, malformed
+   or unsuccessful job rejects.
 4. Confirms the live fork `main` equals the receipt's origin SHA, and the live
    upstream `main` (`LubyRuffy/eino-swarm`) equals the receipt's upstream SHA.
-   A stale or moved reference rejects.
+   A stale or moved reference rejects. It then re-reads the control workflow
+   and requires the same run ID and attempt to still be the newest; a
+   superseding run — even a failed one — invalidates the receipt and rejects.
 5. Fetches `refs/pull/N/merge` anonymously into a bare scratch repository,
    requires the fetched commit to be the live merge SHA, and requires its two
    parents to be `[live base main, head]` in that order. The pull request
@@ -45,8 +56,10 @@ The fork `main` must be a verified mirror of upstream. The gate:
 
 The gate uses the job's read-only token for this repository and falls back to
 anonymous public reads for the control and upstream repositories; a scoped
-token cannot read them. Transient HTTP 5xx/429 responses and rate limits are
-retried for a bounded interval (eight minutes inside a 20-minute job). Every
+token cannot read them. Freshness reads send `Cache-Control: no-cache`, so an
+intermediary cannot answer for the live refs or the newest run. Transient HTTP
+5xx/429 responses and rate limits are retried for a bounded interval (eight
+minutes inside a 20-minute job). Every
 failure prints `::error` and the sync run URL and writes the same link and
 reason to the step summary. A successful gate writes the repository, pull
 request number, base/head/merge SHAs, and sync run to the summary and exposes
@@ -75,13 +88,17 @@ workflow code from the pushed `main` commit, never checks out candidate code,
 and never runs a template expression from a pull request. With its own
 `actions: write` token it:
 
-1. Lists open pull requests with `base=main` in this repository and reads each
-   one's live base/head/merge.
+1. Lists open pull requests with `base=main` and re-reads each one until GitHub
+   has recomputed its merge on the current `main` (bounded five-second retries;
+   a null merge SHA or a stale base SHA is a pending state, not a final
+   answer). A candidate whose base SHA is not the live `main` read at start is
+   never dispatched, and a pull request that still cannot be dispatched is
+   reported with a `::warning` and left to the next push or pull-request event.
 2. Reads this workflow's queued/in-progress runs and skips a pull request whose
    exact merge candidate already has an active run (the run name is
    `PR #<number> <merge>`).
 3. Dispatches `pr-verify.yml` on `main` with `pr`, `base`, `head` and `merge`
-   inputs.
+   inputs, then records queued and skipped counts in the step summary.
 
 The dispatcher cannot write a commit status or check run; the dispatched run
 records its candidate in its summary. Its own execution is serialized in the
@@ -149,10 +166,9 @@ case. Missing, extra, or duplicate results fail the lane. Expected skips remain
 visible.
 
 The driver is read-only CI code, not candidate content. It comes from a sibling
-checkout of the trusted base revision: the pull request's base SHA for a pull
-request event, and the fixed `main` branch for a manual or dispatcher run. Only
-when that revision has no driver yet — the single bootstrap pull request that
-first adds this workflow — does the secretless race job fall back to the
+checkout of the gate's verified base SHA (live `main`) for every event type.
+Only when that revision has no driver yet — the single bootstrap pull request
+that first adds this workflow — does the secretless race job fall back to the
 workflow revision and print a warning. The working directory remains the clean
 candidate checkout at the verified merge SHA.
 
@@ -162,11 +178,11 @@ lane. Use the blocks from both profiles for the same commit to compute combined
 coverage.
 
 The CLI warm-up runs `go build -race -trimpath` from `cmd/zwai`, matching the
-nested test fixture's build flags. On a cache miss, a successful warm-up saves
-the Go build and module caches before testing. A warm-up failure is logged and
-the test suite still runs. The cache key includes runner OS and architecture,
-Go version, and the dependency hash. GitHub scopes PR caches to their own
-merge refs, so reuse is available on later runs of the same validation PR.
+nested test fixture's build flags, so the lane's own subprocess builds start
+from a warm within-run GOCACHE. A warm-up failure is logged and the test suite
+still runs. Cross-run caches are restore-only: `cache-mode: read` lets
+`setup-go` restore a matching cache but skips every save, so a dispatched
+candidate can never write a default-branch cache that main later reuses.
 
 ## Reading a failure
 
@@ -183,11 +199,13 @@ artifact; the per-case state graphs and copied modules stay out of it.
 
 A failed Sync gate prints the reason and, when the sync repository is involved,
 the exact `actions/runs/…` URL. Common results: the newest sync run failed or
-was cancelled (open its link), it is still queued past the retry budget, its
-receipt is missing/malformed, the live base or upstream moved after the receipt,
-the pull request is not open/on `main`, or the merge ref did not match the live
-merge/parents. Re-run the sync workflow manually and then re-run the PR check;
-do not weaken the gate.
+was cancelled (open its link; the message names the failing jobs when GitHub
+reports them), it is still queued past the retry budget, its receipt is
+missing/duplicated/malformed, a newer run superseded the receipt while it was
+validated, the live base or upstream moved after the receipt, the pull request
+is not open/on `main`, or the merge ref did not match the live merge/parents.
+Re-run the sync workflow manually and then re-run the PR check; do not weaken
+the gate.
 
 A race lane that reports `::error title=go-race <lane> verification::…` did not
 run the tests it planned, even if Go itself exited 0. Open its
@@ -215,14 +233,18 @@ allowlist would diverge forever and eventually conflict.
 
 Deployment order matters for the first change:
 
-1. Land the driver, this document and the workflow together. On that bootstrap
+1. Deploy and run the sync workflow first (its own repository documents the
+   prerequisites) and confirm a `sync-receipt <origin> <upstream>` job on its
+   newest run. That receipt covers the pre-CI fork `main`.
+2. Land the driver, this document and the workflow together. On that bootstrap
    pull request the race job uses the workflow revision because the base has no
    driver yet; the Sync gate is inline in the workflow, so it needs no base
-   file.
-2. Run the sync workflow and confirm a `sync-receipt <origin> <upstream>` job
-   exists on its newest run. Until then the gate stays red by design.
-3. After the workflow is on `main`, every later pull request uses the trusted
-   base driver and the same gate.
+   file and accepts the step-1 receipt.
+3. Merging advances fork `main` past the receipt origin, so gates stay red
+   until the next sync run pins the new (CI-bearing) main; expect the first
+   receipt for that main only after landing CI. Run the sync workflow again and
+   re-run or re-dispatch open PR checks. Afterwards every later pull request
+   uses the trusted base driver and the same gate.
 
 A gated-failure canary must use a temporary control branch in the sync
 repository with a real failing `sync-main`, and a temporary product pull request
@@ -249,6 +271,13 @@ GOFLAGS=-tags=server go build -o "$TMPDIR/zwai" ./cmd/zwai
 (cd mobile && npm ci && npm run build && npm test)
 make model-check
 python3 .github/ci/go-race.py engine-a "$TMPDIR/go-race-engine-a"
+```
+
+`actionlint` 1.7.12 predates the documented workflow-level `cache-mode` key, so
+ignore exactly that diagnostic and nothing else:
+
+```bash
+actionlint -ignore 'unexpected key "cache-mode" for "workflow" section' .github/workflows/pr-verify.yml
 ```
 
 Not part of this workflow, because each needs a toolchain the hosted runners do
