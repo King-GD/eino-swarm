@@ -80,11 +80,13 @@ for (const theme of ["light", "dark"] as const) {
       const layers = shadow.split(/,(?![^()]*\))/)
       return layers.filter(layer => !/rgba\([^)]*,\s*0\)/.test(layer))
     }, { message: "FOFA input should have no visible shadow layers" }).toEqual([])
-    const frame = (await box.boundingBox())!
-    const button = (await send.boundingBox())!
-    expect([button.width, button.height]).toEqual([28, 28])
-    expect(frame.x + frame.width - button.x - button.width).toBeCloseTo(19, 0)
-    expect(frame.y + frame.height - button.y - button.height).toBeCloseTo(12, 0)
+    // The sidebar can still be moving after resize. Measure both rectangles
+    // in the same frame and keep the exact settled spacing requirement.
+    await expect.poll(() => send.evaluate(button => {
+      const frame = button.closest("[data-composer-box]")!.getBoundingClientRect()
+      const rect = button.getBoundingClientRect()
+      return [rect.width, rect.height, Math.round(frame.right - rect.right), Math.round(frame.bottom - rect.bottom)]
+    })).toEqual([28, 28, 19, 12])
     await page.screenshot({ path: info.outputPath(`home-${theme}.png`), animations: "disabled" })
     await page.getByTestId("composer-input").fill("Check this workspace")
     await expect(send).toBeEnabled()
