@@ -871,8 +871,8 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
   - 云端工具与实际 Agent 本地函数声明合并；只有 function_call 进入本地工具调度，云端 *_call 不能伪造成本地调用、spawn 或本地成功回执。
   - 云端调用状态同模型请求归属原 turn/agent/provider/model，保存在 `builtin_tool` 事件，并可通过一 ID Trace 重建；同请求中重复的同 ID/状态不重复计数。quiet 定时检查保持 Chat 安静，同时在 Trace Full log 保留收据。流式失败或取消不得伪造完成。
   - PC 主管仅在已授权的 Responses 对话来源声明 `tool_events_version: "2"` 时请求网关工具事件。收到后校验响应请求 ID 与调用生命周期，立即持久化并推送公开工具名和开始、完成、失败或取消状态。同名并发调用按请求与调用 ID 独立展示。事件不执行本地工具，不额外计量模型调用。缺失或未知版本不开启。
-  - 聊天卡片标题使用网关发布的工具名（包含已生效的别名）及其状态。桌面聊天卡片使用云朵图标，以颜色和文字标识状态，失败另有醒目边框。提示模板或固定说明与公开输入分别显示；聊天内仅显示查询或其他已识别的主体值，无主体时省略该行；公开参数可在 Trace 回执中查看。配对和独立手机仍优先显示提示模板，没有模板时显示参数摘要。各端摘要优先显示文字，过长值截短，跳过无法安全呈现的超精度数字。公开事件与 PC Trace 保存原有数据。
-  - 已匹配调用的 v2 `failed` 生命周期可携带公开 `error_code` 和有界 `message`。PC 保存为 `error_code` 和 `error_message`，桌面、Web、配对手机和独立手机在原工具行保留操作说明及失败详情，重开后仍可查看。工具失败是独立的调用结果，回合状态由 Responses 终态决定。
+  - 桌面和 Web 聊天按 Gateway `tool_name` 中发布的 FOFA 别名匹配前端配置。标题和查询模板使用当前界面语言。模板只填入 `tool_arguments.v2` 中标记 `default_display: true` 的已配置参数。有值而缺少当前语言模板时直接显示参数值，未配置参数或缺值时省略查询行。别名未匹配时显示 Gateway 提供的公开文案和参数。`behavior_005`、`behavior_007`、`behavior_001`、`behavior_002` 从聊天活动隐藏，PC Trace 保留原始公开回执。配对和独立手机仍优先显示 Gateway 提示模板，缺模板时显示参数摘要。证据见 `frontend/src/lib/fofa-tool-display-config.ts`、`frontend/e2e/gateway-tool-events.spec.ts`。
+  - 已匹配调用的 v2 `failed` 生命周期可携带公开 `error_code` 和有界 `message`。PC 保存为 `error_code` 和 `error_message`。可见工具行保留状态、适用的操作说明和失败详情，重开后仍可查看。工具失败是独立的调用结果，回合状态由 Responses 终态决定。
   - PC 主管收到首次有效的托管工具开始回执后，本次模型流失败不触发通用模型重试、上下文溢出重试或目标自动续跑。远端迭代上限保留为远端失败。已完成的工具仍保留其独立回执。Trace 保留本次请求 ID 和原始失败原因，迟到的 Stop 保留已解析终态。跨请求或不完整回执仍走普通模型恢复规则。已协商托管事件的请求在首字节超时时保留原错误和预算，因为该 POST 可能已抵达网关。
   - 手机直连 Gateway Responses 以完整且状态为 `completed` 的响应确认完成并释放流；缺少该终态的 EOF 或单独 `[DONE]` 保留为不完整。完成快照按正文和推理各自补齐未收到的增量。切换到 Chat Completions 需要明确的端点或参数兼容拒绝，响应头丢失无法确认服务端是否已经接收 POST。
   - 网关委托的 `agent` 生命周期标识与 `parent_call_id` 在实时流和重放中保留。子智能体观察按 `(request_id, call_id)` 归属，按 `event_index` 接收 `agent_reasoning.v2` 与 `agent_output.v2` 片段。思考、工具和 Markdown 回答按各子智能体的执行顺序展示，思考可独立折叠。主智能体的正文和思考仍来自标准流；子智能体回执不进入主智能体的显示正文或模型续接历史。接入只公开阶段时，卡片显示该阶段与可见工具。旧回执按已有字段降级。

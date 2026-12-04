@@ -1,7 +1,7 @@
 import { Cloud } from "lucide-react"
 
-import { cloudToolArguments } from "@/lib/cloud-tool-arguments"
-import { cloudToolSummary } from "@/lib/cloud-tool"
+import { gatewayToolPublicInput, gatewayToolQuery } from "@/lib/cloud-tool-arguments"
+import { cloudToolSummary, gatewayToolDisplay, gatewayToolHeading } from "@/lib/cloud-tool"
 import type { Block } from "@/lib/transcript"
 import { useT } from "@/lib/use-t"
 
@@ -15,28 +15,48 @@ const statusColors = {
 
 export function CloudToolNotice({ block }: { block: Block }) {
   const t = useT()
-  if (block.quiet) return null
   const tool = block.cloudTool ?? {}
+  const display = gatewayToolDisplay(tool)
+  if (block.quiet || display?.hidden) return null
   const description = typeof tool.description === "string" ? tool.description : ""
   const gateway = tool.type === "aigateway.tool"
   const status = gateway ? tool.status : undefined
   const color = typeof status === "string" && Object.hasOwn(statusColors, status)
     ? statusColors[status as keyof typeof statusColors] : "text-muted-foreground"
   const raw = gateway && typeof tool.arguments === "string" ? tool.arguments : ""
-  const input = cloudToolArguments(raw)
-  const details = (gateway && typeof tool.message === "string" && tool.message) || description
+  const input = display ? undefined : gatewayToolPublicInput(raw)
+  const details = display
+    ? gatewayToolQuery(raw, display, t.locale)
+    : (gateway && typeof tool.message === "string" && tool.message) || description
+  const heading = gatewayToolHeading(tool, t.locale)
+  const summaryDetails = [details, input?.inline].filter(Boolean).join(" · ")
   const diagnostic = status === "failed"
     ? (typeof tool.error_message === "string" && tool.error_message) || (typeof tool.error_code === "string" && tool.error_code)
     : ""
   return (
     <div data-testid="cloud-tool-notice" role={gateway ? "status" : undefined}
-      className={`my-2 flex items-center gap-2 rounded-lg border px-3 py-2 text-(length:--chrome-font-size) ${status === "failed" ? "border-failed/50 bg-failed/5" : "border-border bg-muted/50"}`}>
+      className="my-2 flex items-center gap-2 rounded-lg border border-border bg-muted/50 px-3 py-2 text-(length:--chrome-font-size)">
       <Cloud aria-hidden className={`size-4 shrink-0 ${color}`} />
       <div className="min-w-0 flex-1 space-y-1 break-words text-content-foreground">
-        <p className="font-medium text-foreground">{cloudToolSummary(tool, t.locale)}</p>
-        {details && <p>{details}</p>}
+        {heading ? (
+          <p className="whitespace-pre-wrap">
+            <span className="font-medium text-foreground">{display?.title[t.locale] ?? heading.name}</span>
+            {summaryDetails && <>{" · "}<span>{summaryDetails}</span></>}
+            {" · "}<span>{heading.status}</span>
+          </p>
+        ) : (
+          <>
+            <p className="font-medium text-foreground">{cloudToolSummary(tool, t.locale)}</p>
+            {summaryDetails && <p className="whitespace-pre-wrap">{summaryDetails}</p>}
+          </>
+        )}
         {diagnostic && <p>{diagnostic}</p>}
-        {input && <p>{input}</p>}
+        {input?.expanded && (
+          <details>
+            <summary className="cursor-pointer">{t("notice.gatewayToolInput")}</summary>
+            <pre className="mt-1 max-h-56 overflow-auto whitespace-pre-wrap break-all rounded bg-background p-2">{input.expanded}</pre>
+          </details>
+        )}
         {typeof tool.provider_id === "string" && <p>{tool.provider_id}</p>}
       </div>
     </div>

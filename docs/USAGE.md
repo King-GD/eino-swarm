@@ -59,6 +59,9 @@ LOCAL direct Chat has independent voice settings in its personal model services.
 
 ## The window
 
+The upper-left sidebar label includes the data folder name so you can tell
+separate instances apart.
+
 The left rail switches between **Projects** (the default), **Conversations**
 and **Scheduled**. Projects holds pinned topics and project
 folders. Conversations is the list of threads that belong to no project.
@@ -1400,9 +1403,17 @@ configuration. Independent phone direct chat has its own configuration. See
 
 Desktop chat tool rows and the live activity summary use the interface language for known tool names. External tool names retain their published labels. Trace keeps the tool IDs. A successful wait shows **Completed**. Expand it to see worker results. Timeouts and failed waits have their own labels.
 
-Gateway tool cards show a status-colored cloud icon and label for started, in progress, completed,
-failed and cancelled calls. Failed calls also show the public diagnostic when
-available. Cards show the query or another recognized subject as plain text when provided. The published receipt remains available in Trace.
+Desktop and Web Gateway tool cards show the tool title, any query description,
+and the status together. An available failure diagnostic appears below them.
+On failure, the cloud icon turns red against the standard card background and
+border. For a recognized FOFA alias, the card uses the interface language for
+the title and fills the query template with the public parameter value. A
+tool with a parameter and no template shows the value itself. A tool without a
+parameter, or a call without that value, has no query line. For other Gateway
+tools, the card shows the public wording and inputs supplied by the Gateway.
+The login record, account operation log, search request log and search request
+statistics tools are omitted from chat activity. Trace retains the published
+receipts.
 
 When a third-party Gateway conversation delegates work, each child has its
 own section in the conversation. Expand its thought to read the published
