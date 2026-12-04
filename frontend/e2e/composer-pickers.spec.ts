@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test"
-import { composer, freshConversation, openSidePanel, reloadOpenConversation } from "./session"
+import { composer, freshConversation, reloadOpenConversation } from "./session"
 
 test("switches the thinking level and keeps it after a reload", async ({ page }) => {
   await freshConversation(page)
@@ -55,12 +55,13 @@ test("switches the model in the composer and keeps it after a reload", async ({
   })
   try {
     await freshConversation(page)
-    const picker = page.getByLabel("Model")
+    const toolbar = page.locator(".composer-toolbar")
+    const actions = toolbar.locator(".wb-composer-actions")
+    const picker = actions.getByRole("button", { name: "Model", exact: true })
     await expect(picker).toHaveText(initialModel)
     // A long catalog name must leave both the model trigger and Send inside
     // the composer, even when the left-hand controls have to wrap.
-    const toolbar = page.locator(".composer-toolbar")
-    const send = toolbar.getByRole("button", { name: "Send", exact: true })
+    const send = actions.getByRole("button", { name: "Send", exact: true })
     for (const width of [1440, 1000]) {
       await page.setViewportSize({ width, height: 900 })
       const bounds = (await toolbar.boundingBox())!
@@ -70,12 +71,7 @@ test("switches the model in the composer and keeps it after a reload", async ({
         expect(rect.x + rect.width).toBeLessThanOrEqual(bounds.x + bounds.width)
       }
     }
-    // At this width the inspector overlays the trailing composer controls.
-    const inspector = await openSidePanel(page)
-    const buttonBounds = (await picker.boundingBox())!
-    expect(buttonBounds.x + buttonBounds.width).toBeLessThanOrEqual((await inspector.boundingBox())!.x)
     await picker.click()
-    await expect(inspector).toBeVisible()
     await expect(page.getByLabel("Search models")).toBeVisible()
     await expect(page.getByRole("button", { name: "Refresh models" })).toBeVisible()
     await expect(page.getByRole("button", { name: "Edit providers" })).toBeVisible()

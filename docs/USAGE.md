@@ -152,7 +152,7 @@ A new install requires gateway sign-in. An ordinary gateway account shows model
 settings and permits personal providers; a managed third-party account hides all
 model selection and uses its gateway preset. There is no normal mode switch.
 The existing triple-click on the account portrait is a debug entry to LOCAL and
-back. In LOCAL, the Composer model menu next to the attachment button changes
+back. In LOCAL, the model menu on the right side of the composer changes
 the model for the next turn. A running conversation keeps its current model.
 Switching waits for a model request that has already started, and for backup,
 restore or restart.

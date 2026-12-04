@@ -113,7 +113,7 @@ html[data-palette=fofa] [data-composer-box] > .composer-toolbar {
   padding-right: 18px;
   padding-bottom: 10px;
 }
-.composer-toolbar > .relative:has(> .composer-picker) {
+.wb-composer-actions > .relative:has(> .composer-picker) {
   display: flex; align-items: center; max-width: min(100%, 14rem);
 }
 html[data-palette=fofa][data-font-size=ui][data-ui-font-size=medium] [data-composer-stage]:has(.wb-welcome) [data-slot=composer-input] {
