@@ -243,9 +243,11 @@ func (w *graphWriter) owner() string { return w.ownerID }
 
 func (w *graphWriter) apply(batch graph.Batch) error {
 	for i, in := range batch.Subjects {
-		if err := w.selectItemEvidence(in.Citations); err != nil {
+		citations, err := w.selectItemEvidence(in.Citations)
+		if err != nil {
 			return fmt.Errorf("subjects[%d]: %w", i, err)
 		}
+		in.Citations = citations
 		res, err := w.subject(graph.ClassifyRepositorySubject(in))
 		if err != nil {
 			return fmt.Errorf("subjects[%d]: %w", i, err)
@@ -254,9 +256,11 @@ func (w *graphWriter) apply(batch graph.Batch) error {
 	}
 	w.todoIdx = map[string]int{}
 	for i, in := range batch.Todos {
-		if err := w.selectItemEvidence(in.Citations); err != nil {
+		citations, err := w.selectItemEvidence(in.Citations)
+		if err != nil {
 			return fmt.Errorf("todos[%d]: %w", i, err)
 		}
+		in.Citations = citations
 		res, err := w.todo(in)
 		if err != nil {
 			return fmt.Errorf("todos[%d]: %w", i, err)
@@ -265,9 +269,11 @@ func (w *graphWriter) apply(batch graph.Batch) error {
 		w.result.Todos = append(w.result.Todos, res)
 	}
 	for i, in := range batch.Links {
-		if err := w.selectItemEvidence(in.Citations); err != nil {
+		citations, err := w.selectItemEvidence(in.Citations)
+		if err != nil {
 			return fmt.Errorf("links[%d]: %w", i, err)
 		}
+		in.Citations = citations
 		res, err := w.link(in)
 		if err != nil {
 			return fmt.Errorf("links[%d]: %w", i, err)
@@ -275,10 +281,11 @@ func (w *graphWriter) apply(batch graph.Batch) error {
 		w.result.Links = append(w.result.Links, res)
 	}
 	for i, in := range batch.LinkEdits {
-		if err := w.selectItemEvidence(in.Citations); err != nil {
+		citations, err := w.selectItemEvidence(in.Citations)
+		if err != nil {
 			return fmt.Errorf("link_edits[%d]: %w", i, err)
 		}
-		res, err := w.reviseLink(graph.LinkInput{ID: in.ID, Version: in.Version, Status: in.Status, Attrs: in.Attrs, Citations: in.Citations})
+		res, err := w.reviseLink(graph.LinkInput{ID: in.ID, Version: in.Version, Status: in.Status, Attrs: in.Attrs, Citations: citations})
 		if err != nil {
 			return fmt.Errorf("link_edits[%d]: %w", i, err)
 		}

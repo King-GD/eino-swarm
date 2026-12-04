@@ -97,7 +97,8 @@ func (e *Engine) updateGraphTool(ctx context.Context, turn *store.Turn, args str
 		return "", fmt.Errorf("%w: this turn is read-only", graph.ErrInvalid)
 	}
 	var batch graph.Batch
-	if err := decodeGraphArgs(args, &batch); err != nil {
+	normalized, err := decodeGraphWriteArgs(args, &batch)
+	if err != nil {
 		return "", err
 	}
 	caller.ToolEvidenceOnly = true
@@ -182,6 +183,9 @@ func (e *Engine) updateGraphTool(ctx context.Context, turn *store.Turn, args str
 	}
 	if len(dropped) > 0 {
 		reply["omitted_attributes"] = dropped
+	}
+	if normalized {
+		reply["normalized_arguments"] = true
 	}
 	if replayed {
 		reply["replayed"] = true

@@ -2844,10 +2844,16 @@ Writes are ordered against settings changes and turn removal. Ordinary writes
 cite an exact source excerpt on each subject, link or to-do. Each numeric
 ref locates a durable tool result under the caller's scoped identity. The
 store verifies the paired call, the original result and the unique matching
-text span. An optional offered passage limits the uniqueness check to a
-verified byte range. The stored locator includes byte offsets and hashes.
+text span. An offered ordinary passage ID carries its source ref and can
+select the full verified byte range. An explicit quotation limits the span
+to its unique match within the selected window. The stored locator includes
+byte offsets and hashes.
 Versioned link edits and new edges can commit together. Committed legacy call
 identities can still replay their original receipt.
+The ordinary write adapter reconstructs a complete provider-encoded batch
+before strict decoding. The store uses the same checked batch for native and
+recovered JSON. Diagnostic copies omit string-encoded arrays because their
+contents can include quotes and credentials.
 The writable manager's model adapter adds those refs to matching tool results
 in a request copy. A JSON object keeps its existing fields and receives an
 additional metadata field. The original messages remain available for

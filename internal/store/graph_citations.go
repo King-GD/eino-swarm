@@ -47,57 +47,80 @@ func sameGraphEvidence(a, b []graph.Evidence) bool {
 	})
 }
 
-func (w *graphWriter) selectItemEvidence(citations []graph.Citation) error {
+func (w *graphWriter) selectItemEvidence(citations []graph.Citation) ([]graph.Citation, error) {
 	if !w.strictEvidence {
-		return nil
+		return citations, nil
 	}
 	if len(citations) == 0 || len(citations) > graph.MaxOwnToolCalls {
-		return fmt.Errorf("%w: supply 1 to %d exact citations for this item", graph.ErrInvalid, graph.MaxOwnToolCalls)
+		return nil, fmt.Errorf("%w: supply 1 to %d exact citations for this item", graph.ErrInvalid, graph.MaxOwnToolCalls)
 	}
 	w.evidence = nil
 	w.settlementSource = false
 	if w.citationCache == nil {
 		w.citationCache = map[int64]verifiedGraphSource{}
 	}
+	// Directory witnesses consume these exact resolved citations as well as
+	// the stored spans. Keep the caller's batch unchanged for its receipt.
+	resolved := make([]graph.Citation, 0, len(citations))
 	for _, citation := range citations {
-		if len(citation.Quote) > graph.MaxCitationQuote || strings.TrimSpace(citation.Quote) == "" || !utf8.ValidString(citation.Quote) {
-			return fmt.Errorf("%w: a citation needs one nonempty UTF-8 quote of at most %d bytes", graph.ErrInvalid, graph.MaxCitationQuote)
+		ref, passage := citation.SourceRef, citation.Passage
+		if w.caller.ToolEvidenceOnly {
+			embedded, legacy, err := graph.ToolPassageReference(passage)
+			if err != nil {
+				return nil, err
+			}
+			if embedded != 0 {
+				if ref != 0 && ref != embedded {
+					return nil, fmt.Errorf("%w: the passage and source_ref identify different results", graph.ErrInvalid)
+				}
+				ref, passage = embedded, legacy
+			}
 		}
-		source, ok := w.citationCache[citation.SourceRef]
+		useWholePassage := w.caller.ToolEvidenceOnly && citation.Quote == "" && citation.Passage != ""
+		if !useWholePassage && (len(citation.Quote) > graph.MaxCitationQuote || strings.TrimSpace(citation.Quote) == "" || !utf8.ValidString(citation.Quote)) {
+			return nil, fmt.Errorf("%w: supply an offered passage or a nonempty exact UTF-8 quote of at most %d bytes", graph.ErrInvalid, graph.MaxCitationQuote)
+		}
+		source, ok := w.citationCache[ref]
 		if !ok {
 			var err error
-			source, err = w.verifyCitationSource(citation.SourceRef)
+			source, err = w.verifyCitationSource(ref)
 			if err != nil {
-				return err
+				return nil, err
 			}
-			w.citationCache[citation.SourceRef] = source
+			w.citationCache[ref] = source
 		}
 		windowText, windowStart := source.window.Text, source.window.Start
-		if citation.Passage != "" {
+		if passage != "" {
 			if source.passages == nil {
-				source.passages = GraphCitationPassages(source.window, citation.SourceRef)
-				w.citationCache[citation.SourceRef] = source
+				source.passages = GraphCitationPassages(source.window, ref)
+				w.citationCache[ref] = source
 			}
-			match := slices.IndexFunc(source.passages, func(p GraphCitationPassage) bool { return p.ID == citation.Passage })
+			match := slices.IndexFunc(source.passages, func(p GraphCitationPassage) bool { return p.ID == passage })
 			if match < 0 {
-				return fmt.Errorf("%w: the passage was not offered for this citation source", graph.ErrInvalid)
+				return nil, fmt.Errorf("%w: the passage was not offered for this citation source", graph.ErrInvalid)
 			}
 			selected := source.passages[match]
 			windowText, windowStart = selected.Text, selected.Start
 		}
-		start := strings.Index(windowText, citation.Quote)
-		if start < 0 || strings.Contains(windowText[start+1:], citation.Quote) {
-			return fmt.Errorf("%w: a quote must occur exactly once in source ref %d's selected window; read_graph with sources=true and source_ref=%d offers passages for selecting a unique exact quote", graph.ErrInvalid, citation.SourceRef, citation.SourceRef)
+		quote, start := citation.Quote, 0
+		if useWholePassage {
+			quote = windowText
+		} else {
+			start = strings.Index(windowText, quote)
+			if start < 0 || strings.Contains(windowText[start+1:], quote) {
+				return nil, fmt.Errorf("%w: a quote must occur exactly once in source ref %d's selected window; read_graph with sources=true and source_ref=%d offers exact passages", graph.ErrInvalid, ref, ref)
+			}
 		}
 		start += windowStart
 		w.evidence = append(w.evidence, graph.Evidence{
 			ThreadID: source.window.ThreadID, TurnID: source.window.TurnID, Seq: source.window.Seq,
-			Span: &graph.EvidenceSpan{Start: start, End: start + len(citation.Quote), SHA256: graphTextSHA(citation.Quote), EventSHA256: source.digest},
+			Span: &graph.EvidenceSpan{Start: start, End: start + len(quote), SHA256: graphTextSHA(quote), EventSHA256: source.digest},
 		})
-		w.settlementSource = w.settlementSource || (source.settlement && substantiveGraphResult(citation.Quote))
+		w.settlementSource = w.settlementSource || (source.settlement && substantiveGraphResult(quote))
+		resolved = append(resolved, graph.Citation{SourceRef: ref, Quote: quote, Passage: passage})
 	}
 	w.evidence = unionEvidence(nil, w.evidence)
-	return nil
+	return resolved, nil
 }
 
 // GraphSemanticHumanEvidenceKind identifies direct human inputs offered in the

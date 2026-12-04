@@ -71,22 +71,7 @@ func redactValue(value any) bool {
 	changed := false
 	switch node := value.(type) {
 	case map[string]any:
-		if _, isCitation := node["source_ref"]; isCitation {
-			if _, hasQuote := node["quote"]; hasQuote {
-				delete(node, "quote")
-				changed = true
-			}
-			if passages, ok := node["passages"].([]any); ok {
-				for _, item := range passages {
-					if passage, ok := item.(map[string]any); ok {
-						if _, hasText := passage["text"]; hasText {
-							delete(passage, "text")
-							changed = true
-						}
-					}
-				}
-			}
-		}
+		changed = redactCitationText(node)
 		if role, _ := node["role"].(string); role == "tool" {
 			name, _ := node["tool_name"].(string)
 			extra, _ := node["extra"].(map[string]any)
@@ -127,6 +112,16 @@ func redactValue(value any) bool {
 			if key == "function" || key == "attrs" || key == "credentials" {
 				continue
 			}
+			switch strings.ToLower(key) {
+			case "subjects", "links", "link_edits", "todos":
+				const marker = "[encoded graph array omitted]"
+				if payload, encoded := child.(string); encoded && payload != marker {
+					// An opaque array can carry the rest of the batch, including
+					// evidence text and credentials.
+					node[key], changed = marker, true
+					continue
+				}
+			}
 			if redactValue(child) {
 				changed = true
 			}
@@ -135,6 +130,40 @@ func redactValue(value any) bool {
 		for _, child := range node {
 			if redactValue(child) {
 				changed = true
+			}
+		}
+	}
+	return changed
+}
+
+// A standalone passage can carry its source ref in the ID. The optional
+// exact quote still belongs only in the model request, even on refusal.
+func redactCitationText(node map[string]any) bool {
+	citation := false
+	for key := range node {
+		if strings.EqualFold(key, "source_ref") || strings.EqualFold(key, "passage") {
+			citation = true
+			break
+		}
+	}
+	if !citation {
+		return false
+	}
+
+	changed := false
+	for key, value := range node {
+		switch strings.ToLower(key) {
+		case "quote":
+			delete(node, key)
+			changed = true
+		case "passages":
+			passages, _ := value.([]any)
+			for _, item := range passages {
+				passage, _ := item.(map[string]any)
+				if _, hasText := passage["text"]; hasText {
+					delete(passage, "text")
+					changed = true
+				}
 			}
 		}
 	}

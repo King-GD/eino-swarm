@@ -291,6 +291,7 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 		}
 		pending = nil
 	}
+	graphRetry := e.newGraphWriteRetry(turn)
 	for {
 		if delivery != scheduleDeliveryNormal && reg.HasPendingSteers() {
 			messages = append(withoutScheduleAnswerRewriteCue(messages), reg.TakePendingSteerMessages()...)
@@ -336,8 +337,13 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 					&managedExecDelivery{sessions: execSessions, adaptive: adaptiveExecObservation, reg: reg, acc: acc},
 					&modelRequestCloseout{pool: e.pool, providerID: turn.ProviderID})
 			}
+			offer := e.liveToolOffer()
+			if graphRetry != nil {
+				middlewares = append(middlewares, graphRetry)
+				offer.omitFromModel = graphRetry.omitFromModel
+			}
 			// Last, so a switch flipped during this turn still reaches this request.
-			middlewares = append(middlewares, e.liveToolOffer())
+			middlewares = append(middlewares, offer)
 			answerCtx := context.WithValue(ctx, scheduleAnswerBufferContextKey{}, answer)
 			runInstruction := instruction
 			if completeRecoveryInput {

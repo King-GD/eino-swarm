@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -50,17 +51,24 @@ func TestGraphOfferedPassageSelectsAnExactRepeatedQuoteInTheScopedReceipt(t *tes
 	batch := func(c graph.Citation) graph.Batch {
 		return graph.Batch{Todos: []graph.TodoInput{{Title: "Review the archive", Citations: []graph.Citation{c}}}}
 	}
+	_, legacy, ok := strings.Cut(stdout.ID, ":")
+	if !ok || !strings.HasPrefix(legacy, "p_") {
+		t.Fatalf("the offered tool selector did not include a source reference: %q", stdout.ID)
+	}
 	for _, rejected := range []graph.Citation{
+		{SourceRef: ref},
 		{SourceRef: ref, Quote: quote},
-		{SourceRef: ref, Passage: stdout.ID},
+		{SourceRef: ref, Quote: " ", Passage: stdout.ID},
 		{SourceRef: ref, Quote: "inspect Archive report", Passage: stdout.ID},
-		{SourceRef: ref, Quote: quote, Passage: "p_not-offered"},
-		{SourceRef: ref, Quote: quote, Passage: foreignPassages[1].ID},
-		{SourceRef: otherRef, Quote: quote, Passage: stdout.ID},
+		{SourceRef: ref, Passage: "p_not-offered"},
+		{SourceRef: ref, Passage: foreignPassages[1].ID},
+		{SourceRef: otherRef, Passage: stdout.ID},
+		{Passage: fmt.Sprintf("%d:%s", otherRef, legacy)},
+		{Passage: "0:" + legacy},
 	} {
 		f.citedApply(caller, batch(rejected), graph.ErrInvalid)
 	}
-	selected := graph.Citation{SourceRef: ref, Quote: quote, Passage: stdout.ID}
+	selected := graph.Citation{SourceRef: ref, Quote: quote, Passage: legacy}
 	f.citedApply(caller, batch(selected), nil)
 	view := f.read(GraphQuery{Todos: true})
 	if view.Revision != 1 || len(view.Todos) != 1 || len(view.Todos[0].OriginEvidence) != 1 {
@@ -70,12 +78,25 @@ func TestGraphOfferedPassageSelectsAnExactRepeatedQuoteInTheScopedReceipt(t *tes
 	if start := strings.LastIndex(body, quote); span == nil || span.Start != start || span.End != start+len(quote) || span.SHA256 != graphTextSHA(quote) || span.EventSHA256 != graphTextSHA(body) {
 		t.Fatalf("passage selected the wrong occurrence: %+v", span)
 	}
+	whole := graph.Citation{Passage: stdout.ID}
+	newTodo := batch(whole)
+	newTodo.Todos[0].Title = "Share the reconciled archive"
+	f.citedApply(caller, newTodo, nil)
+	rows := f.read(GraphQuery{Todos: true}).Todos
+	if len(rows) != 2 || len(rows[1].OriginEvidence) != 1 {
+		t.Fatalf("whole passage was not committed: %+v", rows)
+	}
+	span = rows[1].OriginEvidence[0].Span
+	if span == nil || span.Start != stdout.Start || span.End != stdout.Start+len(stdout.Text) || span.SHA256 != graphTextSHA(stdout.Text) || span.EventSHA256 != graphTextSHA(body) {
+		t.Fatalf("the full selected passage lost its exact bytes: %+v", span)
+	}
 	changed := strings.Replace(body, "inspect", "process", 1)
 	if err := f.s.DB().Model(&Event{}).Where("thread_id = ? AND seq = ?", f.owner, ref).UpdateColumn("text", changed).Error; err != nil {
 		t.Fatal(err)
 	}
 	f.citedApply(caller, batch(selected), graph.ErrInvalid)
-	if rows := f.read(GraphQuery{Todos: true}).Todos; len(rows) != 1 || !rows[0].OriginEvidence[0].Unavailable {
+	f.citedApply(caller, newTodo, graph.ErrInvalid)
+	if rows := f.read(GraphQuery{Todos: true}).Todos; len(rows) != 2 || !rows[0].OriginEvidence[0].Unavailable || !rows[1].OriginEvidence[0].Unavailable {
 		t.Fatalf("a replaced original renewed the stale passage: %+v", rows)
 	}
 }
@@ -111,13 +132,63 @@ func TestGraphSemanticPassageKeepsTheOriginalOffsetOfAnOfferedSuffix(t *testing.
 	}
 }
 
+func TestGraphModelOffersPassagesOnlyForBoundedVerifiedToolResults(t *testing.T) {
+	f := newGraphFixture(t, false)
+	caller := GraphCaller{ThreadID: f.owner, TurnID: f.turn.ID, AgentID: "manager", CurrentToolCallID: "update", ToolEvidenceOnly: true}
+	f.toolCitation("not-selected", "Old archive result", "")
+	f.toolCitation("large", strings.Repeat("核", 12*1024), "")
+	ref := f.toolCitation("selected", `{"stdout":"The archive was checked."}`, "")[0].SourceRef
+	f.citationEvent(f.turn, "tool_call", "pending", "inspect({})")
+	sources, pending, err := f.s.GraphModelEvidenceSources(t.Context(), caller, func(id string) bool { return id == "pending" }, "large", "selected", "pending")
+	if err != nil || !pending || len(sources) != 3 || sources[0].Ref != ref {
+		t.Fatalf("expected stable refs plus a pending call: %+v, %t, %v", sources, pending, err)
+	}
+	want, err := f.s.GraphSourcePassages(t.Context(), caller, ref)
+	if err != nil || !reflect.DeepEqual(sources[0].Passages, want) {
+		t.Fatalf("model and write selectors disagree: %+v, %+v, %v", sources[0].Passages, want, err)
+	}
+	for _, source := range sources[1:] {
+		if len(source.Passages) != 0 {
+			t.Fatalf("unexpected materialization for old or large ref %d", source.Ref)
+		}
+	}
+}
+
+func TestGraphWholePassagesKeepCompletionEvidenceChecks(t *testing.T) {
+	f := newGraphFixture(t, false)
+	caller := GraphCaller{ThreadID: f.owner, TurnID: f.turn.ID, AgentID: "manager", CurrentToolCallID: "update", ToolEvidenceOnly: true}
+	for name, body := range map[string]string{
+		"bare":   `{"stdout":"OK"}`,
+		"failed": `{"stdout":"Archive reconciled","status":"failed"}`,
+		"good":   `{"stdout":"Archive reconciled","status":"done"}`,
+	} {
+		ref := f.toolCitation(name, body, "")[0].SourceRef
+		parts, err := f.s.GraphSourcePassages(t.Context(), caller, ref)
+		if err != nil || len(parts) == 0 || parts[0].Label != "stdout" {
+			t.Fatalf("could not obtain the original receipt passage: %+v, %v", parts, err)
+		}
+		batch := graph.Batch{Todos: []graph.TodoInput{{
+			Title: "Reconcile the archive", Status: graph.TodoDone, Result: "Archive reconciled",
+			Citations: []graph.Citation{{SourceRef: ref, Passage: parts[0].ID}},
+		}}}
+		want := graph.ErrInvalid
+		if name == "good" {
+			want = nil
+		}
+		f.citedApply(caller, batch, want)
+	}
+	if view := f.read(GraphQuery{Todos: true}); view.Revision != 1 || len(view.Todos) != 1 || view.Todos[0].Status != graph.TodoDone {
+		t.Fatalf("only the substantive successful source may settle the action: %+v", view)
+	}
+}
+
 func TestGraphOfferedWindowsKeepAUTF8SafeBoundAndTheEndOfLongResults(t *testing.T) {
 	const tail = "异步核对完成。"
 	const other = "Final observation is usable."
 	body := strings.Repeat("原", graphPassageBytes*graphPassageLimit) + "\n\n" + tail + "\n" + other
 	source := GraphCitationSource{ThreadID: "thread", TurnID: "turn", Seq: 1, Text: body}
 	passages := GraphCitationPassages(source, 1)
-	if len(passages) != graphPassageLimit || passages[len(passages)-1].Text != other {
+	if len(passages) != graphPassageLegacy || passages[len(passages)-1].Text != other {
 		t.Fatalf("long result exceeded its bounded choices or hid its end: %d", len(passages))
 	}
 	for _, p := range passages {
@@ -158,5 +229,58 @@ func TestGraphCitationsWithoutAPassagePreserveTheirHistoricalReceiptHash(t *test
 	batch.Todos[0].Citations[0].Passage = "p_selected"
 	if hash, err := HashGraphBatch(batch); err != nil || hash == graphTextSHA(oldBody) {
 		t.Fatalf("the receipt failed to bind the chosen occurrence: %q, %v", hash, err)
+	}
+}
+
+func TestGraphOffersNeighboringRecordsWithinTheExistingTextBudget(t *testing.T) {
+	f := newGraphFixture(t, false)
+	caller := GraphCaller{ThreadID: f.owner, TurnID: f.turn.ID, AgentID: "manager", CurrentToolCallID: "update", ToolEvidenceOnly: true}
+	const selected = "6|Cedar Atlas catalogued four original maps"
+	body := strings.Join([]string{
+		"encoding=utf-8 path=report.txt offset=1 limit=200", "1|Archive intake records",
+		"2|Dune Press delivered five notebooks", "3|Slate Library filed two ledgers",
+		"4|Willow Archive labelled nine inventories", "5|Otter Books issued one reprint",
+		selected, "7|Flint Society inspected the index",
+	}, "\n")
+	citations := f.toolCitation("read-intake", body, selected)
+	ref := citations[0].SourceRef
+	passages, err := f.s.GraphSourcePassages(t.Context(), caller, ref)
+	if err != nil || len(passages) != 8 || passages[6].Text != selected {
+		t.Fatalf("a neighboring record disappeared from the passage menu: %+v, %v", passages, err)
+	}
+	_, _, err = f.s.ApplyGraph(t.Context(), caller, graph.Batch{
+		Subjects: []graph.SubjectInput{{Kind: "company", Attrs: map[string]any{"name": "Cedar Atlas"},
+			Citations: []graph.Citation{{Passage: passages[6].ID}}}},
+	})
+	if err != nil {
+		t.Fatalf("a newly offered selection did not validate through the writer: %v", err)
+	}
+	view, err := f.s.ReadGraph(t.Context(), f.owner, GraphQuery{All: true})
+	if err != nil || len(view.Subjects) != 1 || len(view.Subjects[0].Evidence) != 1 {
+		t.Fatalf("stored selection is missing: %+v, %v", view, err)
+	}
+	span := view.Subjects[0].Evidence[0].Span
+	if span == nil || body[span.Start:span.End] != selected {
+		t.Fatalf("stored selection refers to different bytes: %+v", span)
+	}
+
+	var longLines []string
+	for i := 0; i < 17; i++ {
+		longLines = append(longLines, strings.Repeat(string(rune('a'+i)), graphPassageBytes))
+	}
+	longSource := GraphCitationSource{
+		ThreadID: f.owner, TurnID: f.turn.ID, Seq: ref, Text: strings.Join(longLines, "\n"),
+	}
+	long := GraphCitationPassages(longSource, ref)
+	if len(long) != graphPassageLegacy || long[0].Text != longLines[0] ||
+		long[4].Text != longLines[4] || long[len(long)-1].Text != longLines[len(longLines)-1] {
+		t.Fatalf("the capped menu lost an existing choice: %d passages", len(long))
+	}
+	bytes := 0
+	for _, passage := range long {
+		bytes += len(passage.Text)
+	}
+	if bytes != graphPassageTextBudget {
+		t.Fatalf("the menu used %d text bytes, budget is %d", bytes, graphPassageTextBudget)
 	}
 }

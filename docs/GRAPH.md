@@ -227,18 +227,36 @@ in one batch. The catalog uses
 When an ordinary write creates an `address` subject containing an exact IP
 literal, the host files it under `ip` and keeps the local ref and citations.
 
+The writer can recover a provider-encoded array or a flattened tail of complete
+arrays when every array has a single unambiguous definition. A relationship's
+top-level `description` can supply `attrs.detail`, and a top-level subject
+`name` or `title` can supply the same attribute if its kind declares it.
+Conflicting values and incomplete data are refused. Recovered arguments go
+through the original evidence, identity, version and transaction checks.
+Trace keeps the refusal or the commit receipt and omits the opaque array
+text, which can contain private evidence.
+After two consecutive identical refusals or four refusals against the same
+evidence, the running manager suspends graph writes. It can still read the
+graph, use its other tools and publish its answer. A distinct eligible
+tool result with a durable receipt can reopen graph writes.
+
 The model receives a `Graph source ref` header on recent text results it can
-cite, or a `__zwai_graph_source_ref` field in a JSON object. These are present
-only in the model request. Use the number as `source_ref` with a short exact supporting quote
-on each item in `update_graph`.
+cite, or a `__zwai_graph_source_ref` field in a JSON object. For up to four
+recent tool results the model also receives bounded, verified passages already
+visible in its input. Short adjacent passages can each have a selector within
+the same text budget. Use just the offered `passage` ID when the entire passage
+supports the item. The ID binds the source, so omit the separate `source_ref`.
+To quote a result directly, supply `source_ref` and a short exact `quote`.
+The annotations are only present in the model request.
 `read_graph({"sources":true})` provides a lookup for refs missing from the request. It
 lists up to 16 eligible results, newest first, with their short numeric `ref`,
 tool name and original call order (`call_seq`). Ref numbers stay stable when
 newer results arrive.
-For repeated text, `read_graph({"sources":true,"source_ref":N})` returns
-bounded verbatim passages of that result. Choose a `passage` ID and include it
-alongside the same `source_ref` and an exact quote. The quote must occur once
-in the chosen passage. The host revalidates the exact source and byte range.
+For another passage, `read_graph({"sources":true,"source_ref":N})` returns
+bounded verbatim passages of that result. A legacy passage ID can still be
+used with its original `source_ref`. If supplied for an offered passage, a
+quote must occur once in the chosen passage and any separate source reference
+must agree with the ID. The host revalidates the exact source and byte range.
 Passage text is available to the calling model and omitted from graph tool
 diagnostics and persisted tool payloads.
 The host checks the complete call and result within the caller's conversation,
