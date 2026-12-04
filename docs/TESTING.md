@@ -1782,7 +1782,9 @@ manager／辅助记录实际落库，再经 `GET /api/trace/:turn` 断言正代�
 字段省略，且最新 roster 代次不能回填旧请求；同时覆盖 ordinary 轮次与带旧 `nuwa_enabled` 标记的历史轮次。
 该 HTTP 契约测试不替代 provider／engine 对真实请求身份来源、退避准入和
 流结束归属的验证，也不接受按时间推断缺失代次。
-PC `worker-completion.spec.ts` 验证真实 SSE 完成唤醒、候选正文被扣留及刷新重放；
+PC `worker-completion.spec.ts` 验证真实 SSE 完成唤醒、候选正文被扣留及刷新重放。
+刷新已完成回合后，展开过程可看到自动继续的记录，且不会恢复等待操作。
+冷启动分页用例在真实 Stop 收据之后放置一组可见消息，再向上读取，核对收据出现在旧页。
 手机 `worker-collection.spec.ts` 验证 EN／ZH 等待、暂停、恢复、停止收取的文案及
 重开／Reload；`history=worker-collection` 的 `collection=paused`／`stopped` 只扩展
 既有历史夹具，不模拟 live push 或新增手机 Continue 操作。停止使用真实终态形状
