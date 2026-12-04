@@ -97,8 +97,9 @@ Built-in kinds: `ip`, `domain`, `url`, `asset`, `app`, `cert`, `company`, `icp`,
 and a generic `other`.
 `account` is a login that is not a person. The name is the login only; a host
 glued on with `@`, or a bare address, is refused so that host stays its own
-subject. `table` is one table, column or index, named by its qualified name; a
-phrase is refused. `file` is a file or directory, named by its path. A code
+subject. The Chinese interface labels `table` as “数据结构”. It represents one
+table, column or index, named by its qualified name; a phrase is refused.
+`file` is a file or directory, named by its path. A code
 repository stays a `repo`.
 `other` names one thing that has no kind. A name that explains the work, marked
 by a space, a colon, an equals sign or a parenthesis, is refused: that text is a

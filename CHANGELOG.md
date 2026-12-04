@@ -6,6 +6,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ## Unreleased
 
+### Changed
+
+- The Chinese Work records graph labels tables, columns and indexes “数据结构”.
+
 ### Fixed
 
 - Voice settings drawers keep their width limit in the redesigned Settings.
