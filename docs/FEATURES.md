@@ -256,7 +256,7 @@ This is the current user-facing capability map. The code and tests named below a
 - 输入与输出：每个 kind 声明一个或多个身份键（可组合多个属性），写入时按规范化后的键匹配；匹配到一个主体则合并，匹配到两个不同主体则拒绝并返回两个 id，由模型决定。身份键的值不可改，不同的值是另一个主体并用连线关联；修订后的 FOFA 查询因此是链接到草稿的新主体，失败草稿标为 `retracted` 并保留。不带 `id` 的写入只追加新属性、保留已有值；覆盖属性或改状态需要 `id` 和当前 `version`，过期版本返回冲突，由模型读后重试。`secret` 属性只返回给按 id 的 `read_graph`，摘要、HTTP、手机、面板、日志、Trace、已存工具事件、会话副本和备份里的工具载荷只显示属性名。
 - 失败表现：歧义、版本冲突、身份键变更、未知 kind 或属性值类型不对整批拒绝且不写入。kind 没有声明的属性名会从该主体去掉并在回执里列出，不因此重发整批。和 ref 相同的新 id、链接端点上的 `ref:` 前缀，以及本进程里早先用过的 ref，在写入前被收成真正的 ref 或已存 id。
 - 关联契约：`C-056`、`C-057`、`C-061`。
-- 实现证据：`internal/graph/catalog.go`、`internal/graph/normalize.go`、`internal/graph/attrs.go`、`frontend/src/graph/kinds.json`、`internal/store/graph_write.go`、`internal/store/graph_models.go`。验证证据：`internal/store/graph_write_test.go`、`internal/graph/catalog_test.go`、`internal/graph/normalize_test.go`、`models/graph/GraphStore.tla`。
+- 实现证据：`internal/graph/catalog.go`、`internal/graph/normalize.go`、`internal/graph/attrs.go`、`frontend/src/graph/kinds.json`、`internal/store/graph_write.go`、`internal/store/graph_models.go`。验证证据：`internal/store/graph_write_test.go`、`internal/graph/catalog_test.go`、`internal/graph/normalize_test.go`、`internal/graph/crosscheck_test.go`、`models/graph/GraphStore.tla`。
 
 ### F-133 Graph to-dos and evidence rules
 

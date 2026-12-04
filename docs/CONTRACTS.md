@@ -78,7 +78,7 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 - 歧义：一次写入同时匹配两个不同主体时被拒绝，错误列出两个主体 id，由模型决定如何处理；宿主不自行合并或择一。
 - 边界：宿主不按任务词或用户样例判定主体；kind 列表只出现在 `update_graph` 的工具定义和目录接口里，不出现在提示词中，也不写入任何任务专属规则。通用 `other` 是目录里的一个 kind，以规范化后的 `name` 为身份键。
 - 失败语义：身份键变更、歧义匹配、非法属性值整批拒绝且不写入。
-- 实现 `internal/graph/catalog.go`、`internal/graph/normalize.go`、`internal/graph/attrs.go`、`internal/store/graph_write.go`；验证 `internal/store/graph_write_test.go`、`internal/graph/normalize_test.go`、`internal/graph/catalog_test.go`、`models/graph/GraphStore.tla`。
+- 实现 `internal/graph/catalog.go`、`internal/graph/normalize.go`、`internal/graph/attrs.go`、`internal/store/graph_write.go`；验证 `internal/store/graph_write_test.go`、`internal/graph/normalize_test.go`、`internal/graph/catalog_test.go`、`internal/graph/crosscheck_test.go`、`models/graph/GraphStore.tla`。
 
 ## C-054 Project Memory distillation
 
