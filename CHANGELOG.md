@@ -6,9 +6,15 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ## Unreleased
 
+### Added
+
+- Work records automatically capture supported file and Web receipts from new
+  turns and show the status of evidence-backed to-dos.
+
 ### Changed
 
 - The Chinese Work records graph labels tables, columns and indexes “数据结构”.
+- Work records show directed relationship names on the canvas and in node details.
 
 ### Fixed
 
@@ -31,6 +37,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   if its earlier failure details were opened. The final answer stays visible.
 - The cloud tool notice keeps its icon vertically centred when the detail
   wraps to a second line.
+- New GitHub repository roots and clone addresses share a code repository node.
+  GitHub issue and file pages keep their URL type.
 - Editing and resending commits the history cut and the replacement input
   together. A refused write keeps the previous conversation, and desktop and
   Web reopen the editor with the unsent text.

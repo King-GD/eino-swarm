@@ -383,7 +383,7 @@ export function ThreadScreen({
   if (workOpen && fileLink && workRecordsGeneration !== undefined) {
     return <>
       <PhoneWorkRecords key={JSON.stringify([workOwner, detail.project_id])} link={fileLink} threadId={detail.id} projectId={detail.project_id}
-        generation={workRecordsGeneration} running={running} replayMode={detail.running?.graph_replay_mode} replay={graphReplay}
+        generation={workRecordsGeneration} running={running} runningTurnId={turnId} replayMode={detail.running?.graph_replay_mode} replay={graphReplay}
         correctionAvailable={graphCorrectionAvailable} correctionSource={workView?.source}
         covered={taskPanels.open} onBack={closeWork} />
       <PhoneTaskPanelSheet view={taskPanels} />

@@ -28,7 +28,8 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 
 ## C-062 Ordinary answers are independent of graph writes
 
-- 状态：active；类型：resource / lifecycle；关联功能：`F-131`、`F-161`、`F-174`。启用图谱时，新普通回合的主管从首个请求即可自主调用 `update_graph`，worker、规划及已冻结为只读的回合使用 `read_graph`。答复按任务原有规则验收，图谱覆盖率不触发额外请求或延迟发布。显式提取与合并遵循 `C-057` 和 `C-059`。
+- 状态：active；类型：resource / lifecycle；关联功能：`F-131`、`F-161`、`F-174`。启用图谱时，新普通回合的主管从首个请求即可调用 `update_graph`，在正常工作中记录主体和关系，并按现有待办 ID 和版本核对状态。worker、规划及已冻结为只读的回合使用 `read_graph`。答复按任务原有规则验收，图谱覆盖率不触发额外请求或延迟发布。显式提取与合并遵循 `C-057` 和 `C-059`。
+- 自动补记只处理新准入且持久完成的可写回合。服务端复用本地回放的文件及网页回执规则，使用同一来源键，清空会撤销该任务未执行的补记。待办完成需证明同一事项；通用成功和进行中的回执都不会结清待办。
 - 主动写入：宿主在事务内核对同一调用者及作用域下已完成的工具回执。省略 ID 时，只有确认存在唯一候选才自动引用。缺少证据、候选不唯一、未知 ID 或外部 URL 均返回可修正的工具反馈，不留下图谱写入。主管可用 `read_graph.sources` 取得近期回执 ID，可用 `read_graph.kind_schema` 查询所需类型的完整结构。
 - 摘要：启用图谱时，请求可携带一条有界系统消息，包含 revision、按 kind 和状态的计数、至多 12 条未完成 to-do 及 12 个最新主体。摘要替换上一条，仅列标识符和属性名。普通回合未记录的结果数只供 Trace 诊断。历史补写提示词仍按原样识别为运行时消息。
 - 开关：`swarm.graph` 默认开启，回合开始时冻结可用性。关闭后新回合不挂载图谱工具和摘要，迟到写入被拒绝，已有数据和独立快照读取接口保留。旧 `graph_auto_record` 字段不再生效。
@@ -76,6 +77,7 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 
 - 状态：active；类型：identity / uniqueness；关联功能：`F-132`、`F-431`。每个 kind 在目录（`frontend/src/graph/kinds.json`，Go、桌面和手机共用，`internal/graph/crosscheck_test.go` 核对两份一致）里声明一个或多个身份键，键可组合多个属性并带规范化器（`ip`、`domain`、`url`、`host`、`repo`、`repo_path`、`query`、`email`、`identifier`、`text`、`path`）。规范化后的键相同即同一主体，写入合并而保留首个来源。身份键的值不可改：不同的值是另一个主体，写入后用连线关联；可以为已有主体补充新的身份键。`account` 的身份是登录名，用 `@` 粘上主机、或名字本身是地址时拒绝。`table` 的身份是一张表、一个字段或一个索引的全名，短语拒绝。`file` 的身份是路径：`path` 合并斜杠写法并去掉末尾分隔符，大小写不同仍是两个路径。
 - 歧义：一次写入同时匹配两个不同主体时被拒绝，错误列出两个主体 id，由模型决定如何处理；宿主不自行合并或择一。
+- 仓库地址：新主体写入时，明确属于 GitHub 仓库的根地址和克隆地址归入同一个不区分大小写的仓库身份。站点页面和仓库子页保持 URL 语义，原有节点和回执按存储身份读取。
 - 边界：宿主不按任务词或用户样例判定主体；kind 列表只出现在 `update_graph` 的工具定义和目录接口里，不出现在提示词中，也不写入任何任务专属规则。通用 `other` 是目录里的一个 kind，以规范化后的 `name` 为身份键。
 - 失败语义：身份键变更、歧义匹配、非法属性值整批拒绝且不写入。
 - 实现 `internal/graph/catalog.go`、`internal/graph/normalize.go`、`internal/graph/attrs.go`、`internal/store/graph_write.go`；验证 `internal/store/graph_write_test.go`、`internal/graph/normalize_test.go`、`internal/graph/catalog_test.go`、`internal/graph/crosscheck_test.go`、`models/graph/GraphStore.tla`。

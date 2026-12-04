@@ -2778,9 +2778,14 @@ this is the module and data flow.
 
 A graph belongs to a task or a project. Turns use their task's graph and
 freeze the tool switches (`turns.work_ledger`, `turns.work_ledger_read_only`).
-An ordinary manager can elect to write with `update_graph` from its first
-request. Workers, planning and already read-only turns use `read_graph`.
-Answer admission is independent of graph coverage. An explicit
+An ordinary manager uses `update_graph` during normal execution to record
+supported findings and reconcile open to-dos by ID and version. Workers,
+planning and already read-only turns use `read_graph`. Answer admission is
+independent of graph coverage. A successful newly admitted turn can leave
+pending local projection work. One engine-owned worker applies supported
+paired file and web receipts for that source turn with the existing replay
+keys. Restore can continue pending work and clear retires it. The worker has
+no model or tool execution path. An explicit
 merge validates the selected project against current task membership and
 copies the committed task graph in one transaction. It reuses identity
 matching and additive writes and uses a project revision as its receipt.
@@ -2812,7 +2817,8 @@ transcript storage, compaction and worker context.
 When the model already has a tool result whose receipt is still being saved,
 the adapter waits briefly for publication and verifies it in storage before
 including its ref.
-`store.ApplyGraph` checks the owner and cancellation, normalizes identity
+`store.ApplyGraph` checks the owner and cancellation, classifies new GitHub
+repository locators and normalizes identity
 keys, merges or refuses, validates evidence, assigns positions and appends a
 revision. Resume of a historical explicit extraction can still use
 `update_graph`, with the caller and source round taken from runtime context.

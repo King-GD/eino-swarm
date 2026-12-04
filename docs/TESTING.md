@@ -572,6 +572,13 @@ checks independent receipts for source rounds, immutable receipts on retry,
 refusal during a pending question or planning, rejection of a stale clear
 confirmation, and model calls only for explicit enrichment. The models check that the guarded behaviors are reachable and
 that removing the guards produces the expected counterexamples.
+`models/graph/GraphLocalProjection.tla` models the automatic local pass over
+newly completed rounds. Its seeded failures admit old or ambiguous receipts,
+resurrect cleared data, apply one receipt twice, or hold the answer. Its
+reachability check exercises resumed recording after replacement.
+`TestOrdinaryWorkRecordsSettleOnlyTheVerifiedAction` exercises the actual
+Registry and HTTP provider path through opening, starting and settling an
+action, with incomplete proof, stale version and duplicate-row counterexamples.
 The `stream-work-revision` case rejects emitting a work revision as the
 conversation's SSE cursor, and the Inspector cases cover the Work records tab's
 availability and focus. The model checks the protocol, not Go's atomicity.
@@ -6846,6 +6853,10 @@ fails, an unknown `of` is refused when the task loads, and it nests in `any_of`.
 snapshot, including isolated subjects. The exposure fixture requires exactly
 one component and rejects two disconnected groups even when they contain more
 than 30 links in total.
+
+Graph runs save the inspected snapshot as `graph.json`. Their progress samples
+show committed states and are observational. A verified action can settle
+directly and polling can miss intervening revisions.
 
 ```bash
 python3 -m unittest tools.test_agent_eval_graph   # offline: the check type and both tasks' fixtures

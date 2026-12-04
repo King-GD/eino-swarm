@@ -69,6 +69,10 @@ func (e *Engine) lockGraphWrite(ctx context.Context, turnID string) (func(), err
 		return nil, ErrGraphDisabled
 	}
 	e.recordMu.Lock()
+	return e.checkGraphWriteOwner(ctx, turnID)
+}
+
+func (e *Engine) checkGraphWriteOwner(ctx context.Context, turnID string) (func(), error) {
 	unlock := func() {
 		e.recordMu.Unlock()
 		e.configUpdateMu.Unlock()
@@ -127,9 +131,14 @@ func (e *Engine) updateGraphTool(ctx context.Context, turn *store.Turn, args str
 	}
 	// The receipt hash is the batch before a repair, so a retry of the same
 	// call replays instead of conflicting with the repaired body.
-	held, err := alignGraphTodos(ctx, e.store, caller.ThreadID, &batch)
-	if err != nil {
-		return "", err
+	held := false
+	// A finished action in a live turn goes straight to its verified status.
+	// Only historical replay still offers its simulated progress frame.
+	if turn.GraphReplay && len(batch.Todos) > 0 {
+		held, err = alignGraphTodos(ctx, e.store, caller.ThreadID, &batch)
+		if err != nil {
+			return "", err
+		}
 	}
 	if turn.GraphReplay && !batch.UsesCitations() {
 		known, err := e.knownGraphSubjects(ctx, caller.ThreadID, &batch)

@@ -138,7 +138,7 @@ func TestReplayAnchorIdentityFollowsTheStoredSubject(t *testing.T) {
 	e, job, receipt := localReplayFixture(t)
 	batch := localGraphBatch(receipt)
 	batch.Evidence = []graph.Evidence{{ThreadID: job.ThreadID, TurnID: receipt.TurnID, Seq: receipt.Seq}}
-	if _, err := e.applyReplayBatch(context.Background(), store.GraphCaller{
+	if _, _, err := e.applyReplayBatch(context.Background(), store.GraphCaller{
 		ThreadID: job.ThreadID, TurnID: job.ID, ReceiptKey: receipt.Key(job.ThreadID),
 	}, batch); err != nil {
 		t.Fatal(err)

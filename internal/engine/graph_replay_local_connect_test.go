@@ -103,7 +103,7 @@ func TestLocalReplayJoinsSeparateSitesAndFiles(t *testing.T) {
 			continue
 		}
 		batch.Evidence = []graph.Evidence{{ThreadID: th.ID, TurnID: source.ID, Seq: ev.Seq}}
-		if _, err := e.applyReplayBatch(t.Context(), store.GraphCaller{
+		if _, _, err := e.applyReplayBatch(t.Context(), store.GraphCaller{
 			ThreadID: th.ID, TurnID: source.ID, ReceiptKey: receipt.Key(th.ID),
 		}, batch); err != nil {
 			t.Fatal(err)
@@ -143,6 +143,58 @@ func TestLocalReplayJoinsSeparateSitesAndFiles(t *testing.T) {
 	again := run()
 	if again.Revision != view.Revision || len(again.Links) != len(view.Links) {
 		t.Fatalf("second replay rewrote the connected graph: before=%d/%d after=%d/%d", view.Revision, len(view.Links), again.Revision, len(again.Links))
+	}
+}
+
+func TestLocalReplayFinishesALegacyRepositoryURLReceiptWithoutCreatingANewSubject(t *testing.T) {
+	e, _ := newGraphReplayHTTPEngine(t, func(w http.ResponseWriter, _ int, _ scheduleCompletionRequest) {
+		t.Error("local replay invoked the model")
+		http.Error(w, "unexpected request", http.StatusBadRequest)
+	})
+	th, err := e.CreateThread("Interrupted replay", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := saveGraphReplaySource(t, e, th.ID, "Earlier fetch", store.TurnDone)
+	const address = "https://github.com/sample-org/example-project"
+	call := `web_fetch({"url":"` + address + `"})`
+	event := replayFixtureReceipt(t, e, source, call, "Fetched the project overview.")
+	receipt := store.GraphReplayReceipt{ID: event.ID, TurnID: source.ID, Seq: event.Seq, CallText: call, Text: event.Text}
+	batch := localGraphBatch(receipt)
+	batch.Evidence = []graph.Evidence{{ThreadID: th.ID, TurnID: source.ID, Seq: receipt.Seq}}
+	hash, err := store.HashGraphBatch(batch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const priorURL = "sj_legacy_repository_url"
+	const priorDomain = "sj_legacy_domain"
+	legacy := []store.GraphSubject{
+		{ID: priorURL, OwnerID: th.ID, Kind: "url", Name: address, Attrs: map[string]any{"url": address}, Status: graph.StatusLead, Version: 1},
+		{ID: priorDomain, OwnerID: th.ID, Kind: "domain", Name: "github.com", Attrs: map[string]any{"domain": "github.com"}, Status: graph.StatusLead, Version: 1},
+	}
+	if err := e.store.DB().Create(&legacy).Error; err != nil {
+		t.Fatal(err)
+	}
+	key := receipt.Key(th.ID)
+	body := `{"revision":1,"subjects":[{"id":"` + priorURL + `","kind":"url","ref":"subject-1"},` +
+		`{"id":"` + priorDomain + `","kind":"domain","ref":"subject-2"}]}`
+	if err := e.store.DB().Create(&store.GraphRevision{OwnerID: th.ID, ThreadID: th.ID, Revision: 1, RequestKey: &key, RequestHash: hash, Payload: body}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := e.store.DB().Create(&store.GraphSubjectKey{OwnerID: th.ID, Kind: "domain", KeyName: "domain", Value: "github.com", SubjectID: priorDomain}).Error; err != nil {
+		t.Fatal(err)
+	}
+	job, err := e.ExtractGraph(th.ID, false, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := waitForTurn(t, e, job.ID); got.Status != store.TurnDone {
+		t.Fatalf("legacy replay did not finish: %s", got.Error)
+	}
+	view, err := e.ReadThreadGraph(t.Context(), th.ID, store.GraphQuery{All: true})
+	if err != nil || view.Revision != 2 || len(view.Subjects) != 2 || len(view.Links) != 1 ||
+		view.Links[0].FromID != priorURL || view.Links[0].ToID != priorDomain {
+		t.Fatalf("retry changed the identity of an already recorded finding: %+v err=%v", view, err)
 	}
 }
 
@@ -195,7 +247,7 @@ func TestLocalReplayKeepsEarlierComponentAfterAnInterruptedPair(t *testing.T) {
 		Links:    []graph.LinkInput{{From: "subject-1", To: "subject-2", Rel: "has_host"}},
 		Evidence: []graph.Evidence{{ThreadID: th.ID, TurnID: page.ID, Seq: event.Seq}},
 	}
-	if _, err := e.applyReplayBatch(t.Context(), store.GraphCaller{
+	if _, _, err := e.applyReplayBatch(t.Context(), store.GraphCaller{
 		ThreadID: th.ID, TurnID: page.ID, ReceiptKey: receipt.Key(th.ID),
 	}, batch); err != nil {
 		t.Fatal(err)

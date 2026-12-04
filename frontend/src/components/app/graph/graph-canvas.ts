@@ -13,6 +13,8 @@ export interface CanvasNode extends NodeObject {
 export interface CanvasLink {
   source: CanvasNode
   target: CanvasNode
+  label?: string
+  bend?: number
   retracted: boolean
   scope?: true
   unverifiedLegacyReplay?: boolean
@@ -101,19 +103,50 @@ export function drawPointerArea(node: CanvasNode, color: string, ctx: CanvasRend
   ctx.fill()
 }
 
-export function drawLink(link: CanvasLink, ctx: CanvasRenderingContext2D, zoom: number, state: DrawState, palette: Palette) {
+export function parallelLinkBends(links: readonly { id: string; from: string; to: string }[]): Map<string, number> {
+  const pairs = new Map<string, typeof links[number][]>()
+  for (const link of links) {
+    const key = JSON.stringify(link.from < link.to ? [link.from, link.to] : [link.to, link.from])
+    const siblings = pairs.get(key) ?? []
+    siblings.push(link)
+    pairs.set(key, siblings)
+  }
+  const bends = new Map<string, number>()
+  for (const siblings of pairs.values()) {
+    if (siblings.length < 2) continue
+    const laneWidth = Math.min(46, 180 / (siblings.length - 1))
+    siblings.forEach((link, i) => {
+      const direction = link.from < link.to ? 1 : -1
+      bends.set(link.id, (i - (siblings.length - 1) / 2) * laneWidth * direction)
+    })
+  }
+  return bends
+}
+
+function linkCurve(link: CanvasLink) {
   const { source: start, target: end } = link
-  const dx = (end.x ?? 0) - (start.x ?? 0)
-  const dy = (end.y ?? 0) - (start.y ?? 0)
+  const { x: sx, y: sy } = start
+  const { x: tx, y: ty } = end
+  if (sx === undefined || sy === undefined || tx === undefined || ty === undefined) return
+  const dx = tx - sx, dy = ty - sy
   const length = Math.hypot(dx, dy)
-  if (!length) return
-  const unverified = link.unverifiedLegacyReplay
-  const marked = !unverified && state.highlighted.has(start.id) && state.highlighted.has(end.id)
   const gap = NODE_RADIUS * 1.6
-  const x1 = (start.x ?? 0) + (gap * dx) / length
-  const y1 = (start.y ?? 0) + (gap * dy) / length
-  const x2 = (end.x ?? 0) - (gap * dx) / length
-  const y2 = (end.y ?? 0) - (gap * dy) / length
+  if (!Number.isFinite(length) || length <= gap * 2) return
+  const ux = dx / length, uy = dy / length
+  const bend = link.bend ?? 0
+  return {
+    x1: sx + gap * ux, y1: sy + gap * uy,
+    x2: tx - gap * ux, y2: ty - gap * uy,
+    cx: (sx + tx) / 2 - bend * uy, cy: (sy + ty) / 2 + bend * ux,
+  }
+}
+
+export function drawLink(link: CanvasLink, ctx: CanvasRenderingContext2D, zoom: number, state: DrawState, palette: Palette) {
+  const curve = linkCurve(link)
+  if (!curve) return
+  const { x1, y1, x2, y2, cx, cy } = curve
+  const unverified = link.unverifiedLegacyReplay
+  const marked = !unverified && state.highlighted.has(link.source.id) && state.highlighted.has(link.target.id)
   ctx.save()
   if (link.retracted) ctx.globalAlpha = 0.4
   else if (unverified) ctx.globalAlpha = 0.65
@@ -123,12 +156,15 @@ export function drawLink(link: CanvasLink, ctx: CanvasRenderingContext2D, zoom: 
   // A scope line is undirected and visually distinct from a relationship arrow.
   const dashScale = Math.max(1, 1 / zoom)
   ctx.setLineDash(link.scope ? [4 * dashScale, 3 * dashScale] : unverified ? [2 * dashScale, 4 * dashScale] : [])
-  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke()
+  ctx.beginPath(); ctx.moveTo(x1, y1)
+  if (link.bend) ctx.quadraticCurveTo(cx, cy, x2, y2)
+  else ctx.lineTo(x2, y2)
+  ctx.stroke()
   if (link.scope) {
     ctx.restore()
     return
   }
-  const angle = Math.atan2(dy, dx)
+  const angle = Math.atan2(y2 - cy, x2 - cx)
   const ax = x2 + 2 * Math.cos(angle)
   const ay = y2 + 2 * Math.sin(angle)
   ctx.beginPath()
@@ -148,7 +184,7 @@ function overlaps(a: Bounds, b: Bounds): boolean {
 
 /** Lay out labels in graph coordinates using the current canvas bounds and
  * zoom. Only the focused labels may move above their node to find room. */
-export function drawLabels(ctx: CanvasRenderingContext2D, zoom: number, nodes: readonly CanvasNode[], viewport: Bounds, state: DrawState, palette: Palette) {
+export function drawLabels(ctx: CanvasRenderingContext2D, zoom: number, nodes: readonly CanvasNode[], viewport: Bounds, state: DrawState, palette: Palette, links: readonly CanvasLink[] = []) {
   const rings: Bounds[] = []
   const candidates = nodes.flatMap((node) => {
     const { x, y } = node
@@ -162,7 +198,7 @@ export function drawLabels(ctx: CanvasRenderingContext2D, zoom: number, nodes: r
     if (!priority && node.radius * zoom * 2 < FONT_SIZE / 2) return []
     return [{ node, x, ring, priority }]
   }).sort((a, b) => b.priority - a.priority)
-  if (!candidates.length) return
+  if (!candidates.length && !links.length) return
 
   ctx.save()
   ctx.textAlign = "center"
@@ -192,5 +228,45 @@ export function drawLabels(ctx: CanvasRenderingContext2D, zoom: number, nodes: r
       break
     }
   }
+  drawLinkLabels(ctx, zoom, links, viewport, state, palette, placed, rings)
   ctx.restore()
+}
+
+function drawLinkLabels(ctx: CanvasRenderingContext2D, zoom: number, links: readonly CanvasLink[], viewport: Bounds,
+  state: DrawState, palette: Palette, placed: Bounds[], rings: Bounds[]) {
+  const font = Math.max(11, 11 * zoom) / zoom
+  const padding = 2 / zoom
+  const labels = links.flatMap((link) => {
+    if (link.scope || !link.label) return []
+    const focused = [link.source.id, link.target.id].some((id) => id === state.selected || id === state.hovered || state.highlighted.has(id))
+    if (!focused && zoom < 0.5) return []
+    const curve = linkCurve(link)
+    if (!curve) return []
+    return [{ link, label: truncateLabel(link.label), curve, focused }]
+  }).sort((a, b) => Number(b.focused) - Number(a.focused))
+  ctx.font = `500 ${font}px sans-serif`
+  for (const { link, label, curve, focused } of labels) {
+    const halfWidth = ctx.measureText(label).width / 2 + padding
+    const halfHeight = font / 2 + padding
+    const dx = curve.x2 - curve.x1, dy = curve.y2 - curve.y1
+    const length = Math.hypot(dx, dy)
+    const nx = -dy / length, ny = dx / length
+    const beside = Math.abs(nx) * halfWidth + Math.abs(ny) * halfHeight + font
+    // Prefer a point on the arrow. If node labels cover it, try just beside its midpoint.
+    for (const [t, offset] of [[0.5, 0], [0.65, 0], [0.35, 0], [0.8, 0], [0.2, 0], [0.5, beside], [0.5, -beside]]) {
+      const u = 1 - t
+      const x = u * u * curve.x1 + 2 * u * t * curve.cx + t * t * curve.x2 + nx * offset
+      const y = u * u * curve.y1 + 2 * u * t * curve.cy + t * t * curve.y2 + ny * offset
+      const left = x - halfWidth, right = x + halfWidth
+      const top = y - halfHeight, bottom = y + halfHeight
+      const box = { left, top, right, bottom }
+      if (left < viewport.left || right > viewport.right || top < viewport.top || bottom > viewport.bottom ||
+          placed.some((other) => overlaps(other, box)) || rings.some((ring) => overlaps(ring, box))) continue
+      placed.push(box)
+      ctx.fillStyle = link.unverifiedLegacyReplay || link.retracted || (!focused && state.highlighted.size) ? palette.muted : palette.text
+      ctx.strokeText(label, x, top + padding)
+      ctx.fillText(label, x, top + padding)
+      break
+    }
+  }
 }

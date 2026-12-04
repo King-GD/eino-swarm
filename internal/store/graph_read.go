@@ -33,6 +33,8 @@ type GraphQuery struct {
 	Preview bool
 	// IncludeHistory also returns superseded records and earlier link versions.
 	IncludeHistory bool
+	// IncludeSupersededTodos shows terminal task states without bringing back old edges.
+	IncludeSupersededTodos bool
 	// Todos returns the ordered list, optionally filtered by Status.
 	Todos  bool
 	Status string
@@ -102,7 +104,7 @@ func (s *Store) ReadGraph(ctx context.Context, ownerID string, q GraphQuery) (Gr
 				return err
 			}
 			more, total := view.More, view.Total
-			if err := readGraphTodos(tx, ownerID, GraphQuery{Limit: q.Limit, IncludeHistory: q.IncludeHistory}, &view); err != nil {
+			if err := readGraphTodos(tx, ownerID, GraphQuery{Limit: q.Limit, IncludeHistory: q.IncludeHistory, IncludeSupersededTodos: q.IncludeSupersededTodos}, &view); err != nil {
 				return err
 			}
 			// Total and More describe the subjects; the to-do page is bounded alike.
@@ -126,7 +128,7 @@ func readGraphTodos(tx *gorm.DB, ownerID string, q GraphQuery, view *GraphView) 
 	query := tx.Model(&GraphTodo{}).Where("owner_id = ?", ownerID)
 	if q.Status != "" {
 		query = query.Where("status = ?", q.Status)
-	} else if !q.IncludeHistory {
+	} else if !q.IncludeHistory && !q.IncludeSupersededTodos {
 		query = query.Where("status <> ?", graph.TodoSuperseded)
 	}
 	var total int64
@@ -255,12 +257,17 @@ func earliestGraphSubjectID(tx *gorm.DB, ownerID string, c graphCuration) (strin
 // GraphSubjectID resolves one identity key to the subject that owns it. An
 // unknown key returns an empty id.
 func (s *Store) GraphSubjectID(ctx context.Context, ownerID, kind, key, value string) (string, error) {
-	var id string
-	err := s.db.WithContext(ctx).Model(&GraphSubjectKey{}).Select("subject_id").
-		Where("owner_id = ? AND kind = ? AND key_name = ? AND value = ?", ownerID, kind, key, value).
-		Limit(1).Scan(&id).Error
+	var ids []string
+	err := graphSubjectKeyMatch(s.db.WithContext(ctx), ownerID, kind, key, value).
+		Select("DISTINCT subject_id").Limit(2).Order("subject_id").Scan(&ids).Error
 	if err != nil {
 		return "", fmt.Errorf("store: read graph subject identity: %w", err)
 	}
-	return id, nil
+	if len(ids) > 1 {
+		return "", &graph.AmbiguousError{IDs: ids}
+	}
+	if len(ids) == 1 {
+		return ids[0], nil
+	}
+	return "", nil
 }

@@ -368,6 +368,13 @@ MODELS = {
             (),
         ),
         Model(
+            "graph-local-projection", ROOT / "models" / "graph" / "GraphLocalProjection.tla",
+            ("ScanLegacy", "TrustUnpairedResult", "IgnoreClear", "ReplayTwice", "HoldAnswer"),
+            ("TypeOK", "NewTurnsOnly", "PairedResultsOnly", "ClearCancelsPending", "ReceiptCommitsOnce",
+             "AnswerPublishes"),
+            (),
+        ),
+        Model(
             "graph-revision", ROOT / "models" / "graph" / "GraphRevision.tla",
             ("RefuseAdvances", "ClearStays", "ApplyOlder", "PreviewBumpsRevision"),
             ("TypeOK", "RefusedDoesNotAdvance", "ClearAdvances", "ClientKeepsNewer",
@@ -844,6 +851,18 @@ CASES: tuple[Case, ...] = (
           ("HoldForGraph",), "AdmittedAnswerPublishes", model="graph-record"),
     _case("graph-record-reach-unrecorded", "results remain available for on-demand extraction",
           witness="NeverPublishedWithUnrecorded", model="graph-record"),
+    _case("graph-local-projection-current", "automatic local records use only new completed rounds",
+          model="graph-local-projection"),
+    *(_case("graph-local-projection-fault-" + name, source, (switch,), invariant, model="graph-local-projection")
+      for name, source, switch, invariant in (
+          ("legacy", "seeded: projecting an old turn", "ScanLegacy", "NewTurnsOnly"),
+          ("unpaired", "seeded: accepting an ambiguous result", "TrustUnpairedResult", "PairedResultsOnly"),
+          ("clear", "seeded: a late write resurrects cleared records", "IgnoreClear", "ClearCancelsPending"),
+          ("duplicate", "seeded: restarting applies a receipt twice", "ReplayTwice", "ReceiptCommitsOnce"),
+          ("answer", "seeded: projection holds a completed answer", "HoldAnswer", "AnswerPublishes"),
+      )),
+    _case("graph-local-projection-reach-restored", "an eligible round projects after replacement",
+          witness="NeverRestoredRecording", model="graph-local-projection"),
     _case("graph-revision-current", "commits and clears advance, refusals and previews do not, and the client keeps a newer picture",
           model="graph-revision"),
     *(_case("graph-revision-fault-" + name, source, (switch,), invariant, model="graph-revision")

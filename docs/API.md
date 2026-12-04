@@ -1992,7 +1992,8 @@ Query parameters, all optional:
 
 Without `id` or `todos`, the reply is the snapshot the panel draws: a page of
 subjects (newest update first), the links between the returned subjects, and
-the first page of to-dos (`limit` applies, `offset` and `status` do not).
+the first page of to-dos including superseded entries (`limit` applies,
+`offset` and `status` do not). Superseded relationships require `include_history=1`.
 The page and total count reflect the effective graph after legacy-record
 curation. Canvas-only task and project scope markers are built by the client.
 

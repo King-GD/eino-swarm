@@ -154,6 +154,18 @@ func (c *Catalog) PublicAttrs(kind string, attrs map[string]any) (map[string]any
 		redacted[name] = value
 	}
 	var names []string
+	if kind == "url" {
+		// A regular URL can be submitted for a GitHub repo address. Scrub
+		// the original request even when classification or validation fails.
+		if value, found := publicAddressValue(attrs["url"]); found {
+			redacted["url"] = value
+			names = append(names, "credential")
+		}
+		if _, found := attrs["credential"]; found {
+			delete(redacted, "credential")
+			names = append(names, "credential")
+		}
+	}
 	for _, k := range kinds {
 		for _, attr := range k.Attrs {
 			value, present := redacted[attr.Name]
@@ -164,8 +176,8 @@ func (c *Catalog) PublicAttrs(kind string, attrs map[string]any) (map[string]any
 				delete(redacted, attr.Name)
 				names = append(names, attr.Name)
 			}
-			if address, ok := value.(string); ok && attr.StripUserinfoTo != "" {
-				if cleaned, found := publicAddress(address); found {
+			if attr.StripUserinfoTo != "" {
+				if cleaned, found := publicAddressValue(value); found {
 					redacted[attr.Name] = cleaned
 					names = append(names, attr.StripUserinfoTo)
 				}
@@ -174,6 +186,29 @@ func (c *Catalog) PublicAttrs(kind string, attrs map[string]any) (map[string]any
 	}
 	slices.Sort(names)
 	return redacted, slices.Compact(names)
+}
+
+func publicAddressValue(value any) (any, bool) {
+	if address, ok := value.(string); ok {
+		return publicAddress(address)
+	}
+	addresses, err := toStrings(value)
+	if err != nil {
+		return value, false
+	}
+	var out []string
+	for i, address := range addresses {
+		if cleaned, found := publicAddress(address); found {
+			if out == nil {
+				out = slices.Clone(addresses)
+			}
+			out[i] = cleaned
+		}
+	}
+	if len(out) == 1 {
+		return out[0], true
+	}
+	return out, out != nil
 }
 
 func publicAddress(address string) (string, bool) {

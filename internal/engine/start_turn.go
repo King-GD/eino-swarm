@@ -266,6 +266,7 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 		GraphReplayMode:  in.graphReplayMode,
 	}
 	e.freezeGraph(turn, th.PlanMode)
+	turn.GraphLocalPending = turn.GraphTools && !turn.GraphReadOnly && !turn.GraphReplay
 	msg := store.Message{Role: string(schema.User), Content: text, Images: refs, Source: inputMessageSource(in)}
 	var builder swarm.ModelBuilder
 	if in.FromEventSeq > 0 {

@@ -674,6 +674,14 @@
           "derive_path_to": "path"
         },
         {
+          "name": "title",
+          "type": "string",
+          "label": {
+            "en": "Title",
+            "zh": "标题"
+          }
+        },
+        {
           "name": "vcs",
           "type": "string",
           "label": {

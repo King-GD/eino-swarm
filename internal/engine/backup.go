@@ -221,6 +221,7 @@ func (e *Engine) finishBackup(resumeScheduler bool) {
 	if resumeScheduler {
 		e.StartScheduler()
 	}
+	e.scheduleGraphLocalProjection()
 }
 
 // watchBackup publishes phase until finishBackup. Reports from an older
