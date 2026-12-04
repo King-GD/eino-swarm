@@ -508,7 +508,6 @@ export const zh: { [K in keyof typeof en]: string } = {
   "transcript.waitFailed": "本次等待失败",
   "transcript.waitCompleted": "{done}/{total} 已成功完成",
   "transcript.answerStart": "回到回答开头",
-  "transcript.answerFiles": "回答中提到的文件",
   "transcript.collectingWait": "正在收回子代理结果",
   "transcript.workingEllipsis": "工作中…",
   "transcript.started": "已启动 {role}",

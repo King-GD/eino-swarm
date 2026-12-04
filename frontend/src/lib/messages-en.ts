@@ -518,7 +518,6 @@ export const en = {
   "transcript.waitFailed": "Wait failed",
   "transcript.waitCompleted": "{done}/{total} finished successfully",
   "transcript.answerStart": "Start of answer",
-  "transcript.answerFiles": "Files mentioned in this answer",
   "transcript.collectingWait": "Collecting sub-agent results",
   "transcript.workingEllipsis": "working…",
   "transcript.started": "Started {role}",
