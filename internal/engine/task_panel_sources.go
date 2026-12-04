@@ -11,9 +11,8 @@ import (
 	"github.com/LubyRuffy/eino-swarm/internal/tools"
 )
 
-// panelProducer is one registered source. current is the panel state the call
-// starts from, so a producer can merge into what the user already sees.
-type panelProducer func(context.Context, json.RawMessage, json.RawMessage, config.TaskPanelConfig, *tools.Set, func(context.Context, json.RawMessage) error) (any, error)
+// panelProducer is one registered source.
+type panelProducer func(context.Context, json.RawMessage, config.TaskPanelConfig, *tools.Set, func(context.Context, json.RawMessage) error) (any, error)
 
 // This registry is the only host wiring that knows the bundled producers.
 // A producer receives its input, settings and a publisher; it never adds
@@ -26,7 +25,7 @@ func (e *Engine) panelProducerFor(id string) panelProducer {
 	return nil
 }
 
-func runFOFAWorldSource(ctx context.Context, raw json.RawMessage, _ json.RawMessage, settings config.TaskPanelConfig, set *tools.Set, publish func(context.Context, json.RawMessage) error) (any, error) {
+func runFOFAWorldSource(ctx context.Context, raw json.RawMessage, settings config.TaskPanelConfig, set *tools.Set, publish func(context.Context, json.RawMessage) error) (any, error) {
 	var input struct {
 		Query     string `json:"query"`
 		MaxAssets int    `json:"max_assets,omitempty"`

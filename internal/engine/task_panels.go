@@ -251,7 +251,7 @@ func (e *Engine) runPanelSource(ctx context.Context, turn *store.Turn, set *tool
 		return nil, err
 	}
 	counter := 0
-	summary, runErr := runner(ctx, in.Input, panel.State, settings, set, func(ctx context.Context, state json.RawMessage) error {
+	summary, runErr := runner(ctx, in.Input, settings, set, func(ctx context.Context, state json.RawMessage) error {
 		current, err := e.store.TaskPanel(ctx, source.ThreadID, panel.ID)
 		if err != nil {
 			return err
