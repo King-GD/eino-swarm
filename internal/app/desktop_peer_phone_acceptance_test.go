@@ -84,8 +84,20 @@ func TestDesktopPeerChildKeepsItsToolSurfaceOutOfTheManager(t *testing.T) {
 			}
 			var ref int64
 			if results[0] != childAnswer {
-				_, err := fmt.Sscanf(results[0], "Graph source ref: %d", &ref)
-				if err != nil || ref <= 0 || results[0] != fmt.Sprintf("Graph source ref: %d\n\n%s", ref, childAnswer) {
+				annotations, body, _ := strings.Cut(results[0], "\n\n")
+				header, passage, _ := strings.Cut(annotations, "\n")
+				_, err := fmt.Sscanf(header, "Graph source ref: %d", &ref)
+				const passageHeader = "Graph source passages: "
+				var choices []struct {
+					Passage string `json:"passage"`
+					Text    string `json:"text"`
+				}
+				validPassage := strings.HasPrefix(passage, passageHeader) &&
+					json.Unmarshal([]byte(strings.TrimPrefix(passage, passageHeader)), &choices) == nil &&
+					len(choices) == 1 && strings.HasPrefix(choices[0].Passage, fmt.Sprintf("%d:p_", ref)) &&
+					choices[0].Text == childAnswer
+				if err != nil || ref <= 0 || header != fmt.Sprintf("Graph source ref: %d", ref) ||
+					body != childAnswer || (passage != "" && !validPassage) {
 					t.Errorf("manager did not receive only the delegated child result: %q", results)
 					w.WriteHeader(http.StatusBadRequest)
 					return

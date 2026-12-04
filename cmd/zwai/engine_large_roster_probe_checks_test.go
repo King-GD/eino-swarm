@@ -62,6 +62,11 @@ func TestLargeRestoreProbeCountsRealFullReadsAndRefusesFailedWriteWitnesses(t *t
 	}, func(string) bool { return true }); err != nil {
 		t.Fatal(err)
 	}
+	if _, _, err := st.GraphModelEvidenceSources(ctx, store.GraphCaller{
+		ThreadID: thread.ID, TurnID: turn.ID, AgentID: "manager",
+	}, func(string) bool { return true }, "current-tool-result"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := st.ListTurnEvents(turn.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +80,7 @@ func TestLargeRestoreProbeCountsRealFullReadsAndRefusesFailedWriteWitnesses(t *t
 	reads := *probe.receipt.Threads[thread.ID]
 	unknown := probe.receipt.UnattributedReads
 	probe.mu.Unlock()
-	if reads.FullReads != 3 || reads.ThreadBodyReads != 2 || reads.TurnBodyReads != 1 || len(reads.FullReadEvidence) != 3 || reads.FilteredReads != 1 || reads.GraphReceiptReads != 1 || reads.CheckpointReads != 1 || unknown != 0 {
+	if reads.FullReads != 3 || reads.ThreadBodyReads != 2 || reads.TurnBodyReads != 1 || len(reads.FullReadEvidence) != 3 || reads.FilteredReads != 1 || reads.GraphReceiptReads != 2 || reads.CheckpointReads != 1 || unknown != 0 {
 		t.Errorf("collector must distinguish actual full/filtered/checkpoint reads: %+v unknown=%d", reads, unknown)
 	}
 	if err := st.DB().Exec("CREATE TRIGGER refuse_probe_witness BEFORE INSERT ON events WHEN NEW.kind='generation_started' BEGIN SELECT RAISE(ABORT, 'witness not stored'); END").Error; err != nil {
