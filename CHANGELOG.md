@@ -18,6 +18,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Desktop and Web wrap an intermediate answer inside an open execution
+  process. A long shell line no longer widens that grid and clips the prose.
 - The Desktop and Web composer keeps the model picker available after switching
   to Local and places it beside the attachment button, clear of the inspector
   on narrow windows. Long model names truncate within the toolbar.
@@ -28,6 +30,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   and explicitly resuming its next generation. The successor keeps running
   in the same turn. Desktop, Web and phone clear a candidate's waiting notice
   when its answer check succeeds on retry.
+- The desktop worker-completion regression opens the folded process after
+  reload to verify that automatic collection stays resolved.
 - Voice settings drawers keep their width limit in the redesigned Settings.
 - Scheduled findings keep their source notice visible when the execution
   process is folded.
