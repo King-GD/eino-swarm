@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest"
 import { graphPicture } from "@/lib/graph/picture"
 import type { GraphSubject } from "@/lib/graph/types"
 import {
-  drawLabels, drawLink, drawNode, drawPointerArea, ringDash, truncateLabel,
+  badgeAt, badgeBox, drawLabels, drawLink, drawNode, drawPointerArea, NODE_RADIUS, ringDash, truncateLabel, wrapLabel,
   type CanvasLink, type CanvasNode, type DrawState, type Palette,
 } from "./graph-canvas"
 
@@ -22,6 +22,24 @@ function recorder() {
   } as unknown as CanvasRenderingContext2D
   return { ctx, calls }
 }
+
+/** A canvas that keeps what the draw calls painted, so a test can read the
+ *  badge text, the icon or the alpha the user would end up seeing. */
+function painter() {
+  const calls = { arcs: [] as number[][], images: [] as number[][], texts: [] as string[] }
+  const ctx = {
+    globalAlpha: 1, fillStyle: "", strokeStyle: "", lineWidth: 0, font: "", textAlign: "", textBaseline: "",
+    save() {}, restore() {}, beginPath() {}, fill() {}, stroke() {}, moveTo() {}, lineTo() {}, closePath() {},
+    setLineDash() {},
+    arc(...args: number[]) { calls.arcs.push(args) },
+    fillText(text: string) { calls.texts.push(text) },
+    drawImage(_image: unknown, x: number, y: number, width: number, height: number) { calls.images.push([x, y, width, height]) },
+    measureText(text: string) { return { width: text.length * 8 } },
+  }
+  return { ctx: ctx as unknown as CanvasRenderingContext2D & { globalAlpha: number }, calls }
+}
+
+const image = (width = 22, height = 22) => ({ complete: true, naturalWidth: width, naturalHeight: height }) as HTMLImageElement
 
 describe("the ring around a subject", () => {
   // Dashed means "not analysed yet", so only a settled ring may be solid.
@@ -54,16 +72,130 @@ describe("the ring around a subject", () => {
     expect(marked.calls.alpha).toEqual([])
   })
 
-  it("draws the scope as a diamond with no analysis ring or hit area", () => {
+  it("marks the scope as the root with two glow rings around its diamond", () => {
     const { ctx, calls } = recorder()
     const scope = node({ scope: true })
     drawNode(scope, ctx, 1, state(), palette)
     expect(ctx.moveTo).toHaveBeenCalledTimes(1)
     expect(ctx.lineTo).toHaveBeenCalledTimes(3)
-    expect(ctx.arc).not.toHaveBeenCalled()
+    // Two quiet rings say the picture reads from this node; the diamond is not
+    // a subject ring, so it never carries an analysis dash offset.
+    expect(ctx.arc).toHaveBeenCalledTimes(2)
     expect(calls.offsets).toEqual([])
+    expect(calls.alpha).toEqual([0.25, 0.45, 1])
     drawPointerArea(scope, "red", ctx)
     expect(ctx.fill).toHaveBeenCalledTimes(1)
+  })
+
+  it("draws a merged kind's node like any subject: its label carries the count", () => {
+    const plain = painter()
+    drawNode(node(), plain.ctx, 1, state(), palette)
+    const group = painter()
+    drawNode(node({ group: 3 }), group.ctx, 1, state(), palette)
+    expect(group.calls.arcs).toEqual(plain.calls.arcs)
+  })
+
+  it("keeps the hovered branch's ties outside it lit instead of fading them", () => {
+    const link = (from: string, to: string) => ({
+      source: node({ id: from, x: 0 }), target: node({ id: to, x: 100 }), retracted: false,
+    }) as CanvasLink
+    const hovered = state({ hovered: "a", branch: new Set(["a", "b"]), relationEnds: new Set(["z"]) })
+    const { ctx, calls } = recorder()
+    drawLink(link("a", "z"), ctx, 1, hovered, palette)
+    expect(calls.alpha).toEqual([])
+    const other = recorder()
+    drawLink(link("b", "z"), other.ctx, 1, hovered, palette)
+    expect(other.calls.alpha).toEqual([0.3])
+  })
+})
+
+describe("the icon inside a subject", () => {
+  it("paints the kind's artwork on the disc once it has decoded", () => {
+    const ready = painter()
+    drawNode(node({ slot: 3 }), ready.ctx, 1, state({ icons: new Map([[3, image()]]) }), palette)
+    expect(ready.calls.images).toHaveLength(1)
+    expect(ready.calls.images[0][2]).toBeLessThanOrEqual(NODE_RADIUS * 2)
+
+    const loading = painter()
+    drawNode(node({ slot: 3 }), loading.ctx, 1, state({ icons: new Map([[3, { complete: false, naturalWidth: 0 } as HTMLImageElement]]) }), palette)
+    expect(loading.calls.images).toEqual([])
+    const unknownKind = painter()
+    drawNode(node({ slot: 99 }), unknownKind.ctx, 1, state({ icons: new Map([[3, image()]]) }), palette)
+    expect(unknownKind.calls.images).toEqual([])
+  })
+
+  it("leaves the scope diamond without one", () => {
+    const { ctx, calls } = painter()
+    drawNode(node({ scope: true, slot: 3 }), ctx, 1, state({ icons: new Map([[3, image()]]) }), palette)
+    expect(calls.images).toEqual([])
+  })
+})
+
+describe("the fold badge", () => {
+  const folded = state({ descendants: new Map([["a", 3]]), folded: new Set(["a"]) })
+
+  it("quotes the hidden branch by count and sits clear of the disc", () => {
+    const { ctx, calls } = painter()
+    drawNode(node(), ctx, 1, folded, palette)
+    expect(calls.texts).toEqual(["+3"])
+    const box = badgeBox(node(), 1)
+    // The disc is force-graph's hit area, so the badge starts outside it.
+    expect(Math.hypot(box.x, box.y)).toBeGreaterThan(NODE_RADIUS * 1.35 + 2 + box.radius - 0.01)
+  })
+
+  it("shows the fold glyph on an open branch so a phone can reach it", () => {
+    const { ctx, calls } = painter()
+    drawNode(node(), ctx, 1, state({ descendants: new Map([["a", 3]]) }), palette)
+    expect(calls.texts).toEqual(["−"])
+  })
+
+  it("answers only a press on the badge of a painted branch", () => {
+    const open = state({ descendants: new Map([["a", 3]]) })
+    const box = badgeBox(node(), 1)
+    expect(badgeAt([node()], box.x, box.y, 1, open)).toBe("a")
+    expect(badgeAt([node()], 0, 0, 1, open)).toBeNull()
+    expect(badgeAt([node({ hidden: true })], box.x, box.y, 1, open)).toBeNull()
+    // A leaf has no branch to fold, so it carries no badge to press.
+    expect(badgeAt([node()], box.x, box.y, 1, state())).toBeNull()
+  })
+})
+
+describe("what a switched-off subject leaves behind", () => {
+  it("paints no disc, no hit area and no link to it", () => {
+    const painted = painter()
+    drawNode(node({ hidden: true }), painted.ctx, 1, state(), palette)
+    expect(painted.calls.arcs).toEqual([])
+    expect(painted.ctx.fillStyle).toBe("")
+    drawPointerArea(node({ hidden: true }), "rgb(1, 2, 3)", painted.ctx)
+    expect(painted.ctx.fillStyle).toBe("")
+    const { ctx, calls } = recorder()
+    drawLink({ source: node({ id: "a", hidden: true }), target: node({ id: "b", x: 100 }), retracted: false }, ctx, 1, state(), palette)
+    expect(calls.dash).toEqual([])
+  })
+})
+
+describe("hovering a subject", () => {
+  const branch = state({ highlighted: new Set(["a"]), branch: new Set(["b"]) })
+
+  it("lights the hovered branch instead of the focused to-do", () => {
+    const dimmed = painter()
+    drawNode(node({ id: "a" }), dimmed.ctx, 1, branch, palette)
+    expect(dimmed.ctx.globalAlpha).toBe(0.3)
+    const lit = painter()
+    drawNode(node({ id: "b" }), lit.ctx, 1, branch, palette)
+    expect(lit.ctx.globalAlpha).toBe(1)
+  })
+
+  it("dims a link that leaves the branch and keeps one inside it", () => {
+    const link = (from: string, to: string): CanvasLink => ({
+      source: node({ id: from, x: 0 }), target: node({ id: to, x: 100 }), retracted: false,
+    })
+    const outside = recorder()
+    drawLink(link("a", "c"), outside.ctx, 1, branch, palette)
+    expect(outside.calls.alpha).toEqual([0.3])
+    const inside = recorder()
+    drawLink(link("b", "c2"), inside.ctx, 1, state({ branch: new Set(["b", "c2"]) }), palette)
+    expect(inside.calls.alpha).toEqual([])
   })
 })
 
@@ -130,6 +262,10 @@ describe("labels", () => {
     expect(names(paint([{ ...small, label: "Current task", scope: true }], state(), viewport, 0.2))).toEqual(["Current task"])
   })
 
+  it("does not name a subject the canvas stopped painting", () => {
+    expect(names(paint([{ ...named("folded", 120, 100), hidden: true }]))).toEqual([])
+  })
+
   it("keeps labels on the canvas and skips unplaced nodes", () => {
     const edge = named("report.md", 1, 273)
     const calls = paint([edge, node({ x: undefined }), node({ y: Number.NaN })], state({ hovered: edge.id }))
@@ -137,6 +273,14 @@ describe("labels", () => {
     expect(calls[0][1]).toBeGreaterThan(36)
     expect(calls[0][2]).toBeLessThan(edge.y! - edge.radius)
     expect(paint([edge], state({ hovered: edge.id }), { ...viewport, right: 30 })).toEqual([])
+  })
+
+  it("wraps a long name onto a second line before cutting it", () => {
+    const ctx = { measureText: (text: string) => ({ width: Array.from(text).length * 8 }) } as unknown as CanvasRenderingContext2D
+    expect(wrapLabel(ctx, "short")).toEqual(["short"])
+    const wrapped = wrapLabel(ctx, "a".repeat(40))
+    expect(wrapped).toHaveLength(2)
+    expect(wrapped[1].endsWith("…")).toBe(true)
   })
 
   it("shortens a long name by characters, not bytes", () => {

@@ -1,20 +1,27 @@
 import ForceGraph from "force-graph"
-import { Maximize, Maximize2, Minus, Plus } from "lucide-react"
+import { Layers, Maximize, Maximize2, Minus, Plus, RotateCcw } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { Ring } from "../../../lib/graph/analysis"
 import { cn } from "../../../lib/cn"
 import {
-  drawLabels, drawLink, drawNode, drawPointerArea, NODE_RADIUS, truncateLabel,
+  badgeAt, badgeBox, drawLabels, drawLink, drawNode, drawPointerArea, NODE_RADIUS, truncateLabel,
   type CanvasLink, type CanvasNode, type DrawState, type Palette,
 } from "./graph-canvas"
-import { kindCssColor, slotToken, tokenColor } from "./kind-style"
+import { kindCssColor, kindIcon, SLOT_ICONS, slotToken, tokenColor } from "./kind-style"
+import {
+  allKindsMerged, branchIds, kindMode, SHOW_ALL_KINDS, type KindModes, type SubjectTree,
+} from "../../../lib/graph/view-model"
 
-export interface ViewNode { id: string; label: string; slot: number; ring: Ring; scope?: true }
+export interface ViewNode { id: string; label: string; slot: number; ring: Ring; kind?: string; scope?: true; group?: number }
 export interface ViewLink { id: string; from: string; to: string; retracted: boolean; scope?: true; unverifiedLegacyReplay?: boolean }
+export interface ViewLegendItem { kind: string; label: string; count?: number }
 
 const MIN_ZOOM = 0.05
 const MAX_ZOOM = 1.5
 const FLOW_FRAME_MS = 80
+/** Pointer travel that still counts as a badge click rather than a drag. */
+const DRAG_SLOP = 6
+const NO_BRANCH = new Set<string>()
 /** Dash units the flowing ring advances per frame. */
 const FLOW_STEP = 0.6
 
@@ -43,17 +50,32 @@ export function usePrefersReducedMotion() {
   return reduced
 }
 
-/** Test hook: where each subject sits on screen and which ring it wears, so a
- *  browser test can click a node and read its state off a canvas. */
+/** Test hook: where each painted subject sits on screen and which ring it wears,
+ *  so a browser test can click a node and read its state off a canvas. */
+export interface GraphSceneNode {
+  id: string
+  ring: Ring
+  x: number
+  y: number
+  radius: number
+  /** Where the fold badge sits on screen, when that node has one. */
+  badge?: { x: number; y: number }
+}
+
 export interface GraphStageElement extends HTMLDivElement {
-  __graphScene?: () => { id: string; ring: Ring; x: number; y: number }[]
+  __graphScene?: () => GraphSceneNode[]
   __graphLinks?: () => { from: string; to: string; scope: boolean; unverifiedLegacyReplay?: true }[]
+  __graphHidden?: () => string[]
 }
 
 const toolButton = "grid size-7 place-items-center rounded-md border bg-card/95 text-muted-foreground shadow-sm hover:border-primary hover:text-primary"
-const legendList = "m-0 flex min-w-0 list-none flex-wrap justify-end gap-x-3 gap-y-1 rounded-md border bg-card/95 px-2 py-1 text-xs text-card-foreground"
+const legendList = "m-0 flex min-w-0 list-none flex-wrap justify-end gap-1"
+const legendButton = "pointer-events-auto grid size-6 shrink-0 place-items-center rounded-full border bg-card/95 shadow-sm outline-none hover:border-primary focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
+/** The link legend is words, not artwork, so it keeps a readable backing. */
+const legendText = "m-0 flex min-w-0 list-none flex-wrap justify-end gap-x-3 gap-y-1 rounded-md border bg-card/95 px-2 py-1 text-xs text-card-foreground"
+const menuItem = "block w-full rounded-sm px-2 py-1.5 text-left text-xs hover:bg-accent disabled:cursor-default disabled:opacity-40"
 
-export function GraphView({ nodes, links, highlighted, selected, active = true, height = 280, fill = false, legend, linkLegend, text, onSelect, onExpand }: {
+export function GraphView({ nodes, links, highlighted, selected, active = true, height = 280, fill = false, legend, linkLegend, text, modes, tree, folded, descendants, drawn, onSelect, onExpand, onToggleKind, onMergeKind, onMergeAllKinds, onShowAllKinds, onToggleFold }: {
   nodes: readonly ViewNode[]
   links: readonly ViewLink[]
   highlighted: ReadonlySet<string>
@@ -62,12 +84,34 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
   height?: number
   /** Fill the parent instead of using a fixed height. The enlarged dialog uses this. */
   fill?: boolean
-  legend: readonly { kind: string; label: string }[]
+  legend: readonly ViewLegendItem[]
   linkLegend?: { name: string; entries: readonly { kind: "scope" | "unverified"; label: string }[] }
-  text: { graph: string; legend: string; empty: string; fit: string; zoomIn: string; zoomOut: string; expand?: string }
+  text: {
+    graph: string; legend: string; empty: string; fit: string; zoomIn: string; zoomOut: string; expand?: string
+    hideKind?: string; showKind?: string; showAllKinds?: string
+    mergeKind?: string; unmergeKind?: string; mergeAllKinds?: string
+    /** State words for the legend's accessible name, as in the EASM graph. */
+    kindHidden?: string; kindMerged?: string
+  }
+  /** Kinds the user switched off. Without the set every catalog kind is drawn. */
+  modes?: KindModes
+  /** The spanning forest hover and folding read. Folding is a view of the same
+   *  records, so the two canvases share it instead of deriving their own. */
+  tree?: SubjectTree
+  folded?: ReadonlySet<string>
+  descendants?: ReadonlyMap<string, number>
+  /** Node ids to paint. Everything else keeps its settled layout position. */
+  drawn?: ReadonlySet<string>
   onSelect: (id: string | null) => void
   onExpand?: () => void
+  onToggleKind?: (kind: string) => void
+  onMergeKind?: (kind: string) => void
+  onMergeAllKinds?: () => void
+  onShowAllKinds?: () => void
+  onToggleFold?: (id: string) => void
 }) {
+  const [openKind, setOpenKind] = useState<string | null>(null)
+  const legendRef = useRef<HTMLUListElement>(null)
   const reducedMotion = usePrefersReducedMotion()
   const stageRef = useRef<HTMLDivElement>(null)
   const mountRef = useRef<HTMLDivElement>(null)
@@ -75,6 +119,12 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
   const nodesRef = useRef<CanvasNode[]>([])
   const paletteRef = useRef<Palette | null>(null)
   const drawState = useRef<DrawState>({ highlighted: new Set(), selected: null, hovered: null, phase: 0 })
+  // The mount effect owns the canvas for its whole lifetime, so the tree it
+  // reads on hover travels by ref instead of remounting the graph.
+  const treeRef = useRef<SubjectTree | undefined>(tree)
+  treeRef.current = tree
+  /** A badge click must not also read as a background click that clears the selection. */
+  const swallowedClick = useRef(false)
   const userMoved = useRef(false)
   const fitOnStop = useRef(false)
   const fitOnFirstTick = useRef(false)
@@ -82,7 +132,24 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
   activeRef.current = active
   const onSelectRef = useRef(onSelect)
   onSelectRef.current = onSelect
+  const onFoldRef = useRef(onToggleFold)
+  onFoldRef.current = onToggleFold
   const flowing = !reducedMotion && nodes.some((node) => node.ring === "doing")
+
+  useEffect(() => {
+    if (!openKind) return
+    const close = (event: PointerEvent) => {
+      if (event.target instanceof Element && event.target.closest("[data-kind-menu]")) return
+      setOpenKind(null)
+    }
+    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") setOpenKind(null) }
+    document.addEventListener("pointerdown", close, true)
+    document.addEventListener("keydown", escape)
+    return () => {
+      document.removeEventListener("pointerdown", close, true)
+      document.removeEventListener("keydown", escape)
+    }
+  }, [openKind])
 
   const repaint = useCallback(() => {
     const graph = graphRef.current
@@ -91,8 +158,10 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
 
   const fit = useCallback(() => {
     const graph = graphRef.current
-    if (!graph || !nodesRef.current.length || !Number.isFinite(nodesRef.current[0].x)) return
-    graph.zoomToFit(0, 36)
+    const painted = nodesRef.current.filter((node) => !node.hidden && Number.isFinite(node.x))
+    if (!graph || !painted.length) return
+    // Unpainted nodes must not widen the frame: a folded branch is not in the picture.
+    graph.zoomToFit(0, 36, (node) => !node.hidden)
     if (graph.zoom() > 1) graph.zoom(1)
     repaint()
   }, [repaint])
@@ -104,9 +173,43 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
     if (!stage || !mount) return
     paletteRef.current = readPalette(stage)
     const palette = () => paletteRef.current ?? readPalette(stage)
+    // Icons decode once and repaint when they land; until then the disc alone
+    // still names the kind by its colour.
+    const icons = new Map<number, HTMLImageElement>()
+    SLOT_ICONS.forEach((src, slot) => {
+      const image = new Image()
+      image.onload = () => repaint()
+      image.src = src
+      icons.set(slot, image)
+    })
+    drawState.current.icons = icons
     const moved = () => { userMoved.current = true }
     stage.addEventListener("wheel", moved, { passive: true })
     stage.addEventListener("pointerdown", moved)
+    // A fold badge sits outside the disc, so force-graph's hit area never
+    // reaches it: the press and release are resolved here in graph coordinates.
+    let pressed: { id: string; x: number; y: number } | null = null
+    const toGraph = (event: PointerEvent) => {
+      const graph = graphRef.current
+      const rect = mount.getBoundingClientRect()
+      return graph?.screen2GraphCoords(event.clientX - rect.left, event.clientY - rect.top)
+    }
+    const pressBadge = (event: PointerEvent) => {
+      const graph = graphRef.current
+      const point = event.button === 0 ? toGraph(event) : undefined
+      const id = graph && point ? badgeAt(nodesRef.current, point.x, point.y, graph.zoom(), drawState.current) : null
+      pressed = id ? { id, x: event.clientX, y: event.clientY } : null
+    }
+    const releaseBadge = (event: PointerEvent) => {
+      const badge = pressed
+      pressed = null
+      // Panning the canvas starts on the same pointer, so travel cancels the fold.
+      if (!badge || Math.hypot(event.clientX - badge.x, event.clientY - badge.y) > DRAG_SLOP) return
+      swallowedClick.current = true
+      onFoldRef.current?.(badge.id)
+    }
+    stage.addEventListener("pointerdown", pressBadge, true)
+    stage.addEventListener("pointerup", releaseBadge, true)
     const graph = new ForceGraph<CanvasNode, CanvasLink>(mount)
       .width(stage.clientWidth).height(stage.clientHeight)
       .minZoom(MIN_ZOOM).maxZoom(MAX_ZOOM).cooldownTime(8000)
@@ -126,8 +229,29 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
         }, drawState.current, palette())
       })
       .onNodeClick((n) => onSelectRef.current(n.id))
-      .onBackgroundClick(() => onSelectRef.current(null))
-      .onNodeHover((n) => { drawState.current.hovered = n?.id ?? null; stage.style.cursor = n ? "pointer" : "grab"; repaint() })
+      .onBackgroundClick(() => {
+        // The pointer came off a fold badge; that click was not a background one.
+        if (swallowedClick.current) { swallowedClick.current = false; return }
+        onSelectRef.current(null)
+      })
+      .onNodeHover((n) => {
+        drawState.current.hovered = n?.id ?? null
+        const branch = treeRef.current
+        const branchSet = n && branch ? branchIds(branch, n.id) : NO_BRANCH
+        drawState.current.branch = branchSet
+        // The ties leaving this branch stay lit, so the highlight never hides
+        // what the subject actually touches. Their own subtrees stay dim.
+        const ends = new Set<string>()
+        if (n && branchSet.size) {
+          for (const link of graph.graphData().links) {
+            const other = link.source.id === n.id ? link.target.id : link.target.id === n.id ? link.source.id : undefined
+            if (other !== undefined && !branchSet.has(other)) ends.add(other)
+          }
+        }
+        drawState.current.relationEnds = ends
+        stage.style.cursor = n ? "pointer" : "grab"
+        repaint()
+      })
       // The layout takes seconds to settle; framing it only then leaves the
       // first seconds showing an empty corner.
       .onEngineTick(() => {
@@ -145,8 +269,12 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
     graphRef.current = graph
     ;(stage as GraphStageElement).__graphScene = () => nodesRef.current.map((node) => {
       const point = graph.graph2ScreenCoords(node.x ?? 0, node.y ?? 0)
-      return { id: node.id, ring: node.ring, x: point.x, y: point.y }
+      const box = !node.hidden && drawState.current.descendants?.get(node.id) ? badgeBox(node, graph.zoom()) : undefined
+      const badge = box ? graph.graph2ScreenCoords(box.x, box.y) : undefined
+      // The disc radius on screen, so a reader can sample the colour beside the icon.
+      return { id: node.id, ring: node.ring, x: point.x, y: point.y, radius: node.radius * graph.zoom(), ...(badge ? { badge } : {}) }
     })
+    ;(stage as GraphStageElement).__graphHidden = () => nodesRef.current.filter((node) => node.hidden).map((node) => node.id)
     ;(stage as GraphStageElement).__graphLinks = () => graph.graphData().links.map((link) => ({
       from: link.source.id, to: link.target.id, scope: link.scope === true,
       ...(link.unverifiedLegacyReplay ? { unverifiedLegacyReplay: true as const } : {}),
@@ -166,10 +294,13 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
       document.removeEventListener("visibilitychange", pause)
       stage.removeEventListener("wheel", moved)
       stage.removeEventListener("pointerdown", moved)
+      stage.removeEventListener("pointerdown", pressBadge, true)
+      stage.removeEventListener("pointerup", releaseBadge, true)
       resize.disconnect()
       theme.disconnect()
       delete (stage as GraphStageElement).__graphScene
       delete (stage as GraphStageElement).__graphLinks
+      delete (stage as GraphStageElement).__graphHidden
       graph._destructor()
       graphRef.current = null
     }
@@ -187,7 +318,8 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
     if (!graph) return
     const previous = new Map(nodesRef.current.map((node) => [node.id, node] as const))
     const next: CanvasNode[] = nodes.map((node) => Object.assign(previous.get(node.id) ?? {}, {
-      id: node.id, label: truncateLabel(node.label), slot: node.slot, ring: node.ring, radius: NODE_RADIUS, scope: node.scope,
+      id: node.id, label: truncateLabel(node.label), slot: node.slot, ring: node.ring, radius: NODE_RADIUS,
+      scope: node.scope, group: node.group, hidden: drawn ? !drawn.has(node.id) : false,
     }))
     const byId = new Map(next.map((node) => [node.id, node] as const))
     const edges = links.flatMap((link) => {
@@ -223,13 +355,21 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
       })
     }
     repaint()
-  }, [nodes, links, repaint])
+  }, [nodes, links, drawn, repaint])
 
   useEffect(() => {
     drawState.current.highlighted = new Set(highlighted)
     drawState.current.selected = selected
     repaint()
   }, [highlighted, selected, repaint])
+
+  // Folds and badges are view state of the same settled nodes, so they repaint
+  // without touching the layout.
+  useEffect(() => {
+    drawState.current.folded = folded
+    drawState.current.descendants = descendants
+    repaint()
+  }, [folded, descendants, repaint])
 
   // force-graph stops painting when its layout settles, so the flow is driven
   // here and only while a subject is actually being analysed.
@@ -266,20 +406,64 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
           <button type="button" className={toolButton} aria-label={text.zoomOut} title={text.zoomOut} onClick={() => zoomBy(-0.3)}><Minus className="size-4" aria-hidden /></button>
           <button type="button" className={toolButton} aria-label={text.fit} title={text.fit} onClick={() => { userMoved.current = false; fit() }}><Maximize className="size-4" aria-hidden /></button>
           {onExpand && text.expand ? <button type="button" className={toolButton} aria-label={text.expand} title={text.expand} onClick={onExpand}><Maximize2 className="size-4" aria-hidden /></button> : null}
+          {onMergeAllKinds && text.mergeAllKinds ? <button type="button" className={toolButton} aria-label={text.mergeAllKinds} title={text.mergeAllKinds}
+            aria-pressed={allKindsMerged(modes ?? SHOW_ALL_KINDS, legend.map(({ kind }) => kind))}
+            onClick={onMergeAllKinds}><Layers className="size-4" aria-hidden /></button> : null}
+          {/* Never leave the user wondering where nodes went. */}
+          {onShowAllKinds && ((modes?.hidden.size ?? 0) > 0 || (modes?.merged.size ?? 0) > 0) ? <button type="button" className={toolButton}
+            aria-label={text.showAllKinds} title={text.showAllKinds} onClick={onShowAllKinds}><RotateCcw className="size-4" aria-hidden /></button> : null}
         </div>
         <div className="flex min-w-0 flex-col items-end gap-1">
           {legend.length > 0 && (
-            <ul role="list" aria-label={text.legend} className={legendList}>
-              {legend.map(({ kind, label }) => (
-                <li key={kind} className="flex min-w-0 items-center gap-1.5">
-                  <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: kindCssColor(kind) }} />
-                  <span className="wrap-anywhere">{label}</span>
-                </li>
-              ))}
+            <ul ref={legendRef} role="list" aria-label={text.legend} className={legendList}>
+              {legend.map(({ kind, label, count }) => {
+                const mode = kindMode(modes ?? SHOW_ALL_KINDS, kind)
+                // The artwork names the kind, as in the EASM graph; the label,
+                // count and state stay in the accessible name and the menu.
+                const name = [label, count === undefined ? undefined : String(count),
+                  mode === "hide" ? text.kindHidden : mode === "merge" ? text.kindMerged : undefined].filter(Boolean).join(" · ")
+                const open = openKind === kind
+                return (
+                  <li key={kind} className="relative flex min-w-0 items-center" data-kind-menu={kind}>
+                    <button type="button" aria-label={name} data-kind-mode={mode}
+                      aria-haspopup="menu" aria-expanded={open}
+                      onClick={() => setOpenKind(open ? null : kind)}
+                      className={cn(legendButton, mode === "hide" && "opacity-35")}>
+                      <span aria-hidden className="grid size-5 place-items-center rounded-full" style={{ backgroundColor: kindCssColor(kind) }}>
+                        <img src={kindIcon(kind)} alt="" className="size-[60%]" />
+                      </span>
+                      {mode === "merge" ? <span aria-hidden className="absolute -right-1 -bottom-1 grid size-3.5 place-items-center rounded-full border bg-background">
+                        <Layers className="size-2.5!" />
+                      </span> : null}
+                    </button>
+                    {open ? (
+                      <div role="menu" aria-label={label}
+                        className="pointer-events-auto absolute top-full right-0 z-20 mt-1 min-w-40 rounded-md border bg-popover p-1 text-popover-foreground shadow-md">
+                        <p className="m-0 flex items-center gap-2 px-2 py-1.5 text-xs font-medium">
+                          <span aria-hidden className="grid size-4 place-items-center rounded-full" style={{ backgroundColor: kindCssColor(kind) }}>
+                            <img src={kindIcon(kind)} alt="" className="size-[60%]" />
+                          </span>
+                          <span className="min-w-0 flex-1 truncate">{label}</span>
+                          {count === undefined ? null : <span className="tabular-nums text-muted-foreground">{count}</span>}
+                        </p>
+                        <div aria-hidden className="my-1 h-px bg-border" />
+                        <button type="button" role="menuitem" className={menuItem}
+                          onClick={() => { setOpenKind(null); onToggleKind?.(kind) }}>
+                          {mode === "hide" ? text.showKind : text.hideKind}
+                        </button>
+                        <button type="button" role="menuitem" className={menuItem} disabled={mode === "hide"}
+                          onClick={() => { setOpenKind(null); onMergeKind?.(kind) }}>
+                          {mode === "merge" ? text.unmergeKind : text.mergeKind}
+                        </button>
+                      </div>
+                    ) : null}
+                  </li>
+                )
+              })}
             </ul>
           )}
           {linkLegend && linkLegend.entries.length > 0 && (
-            <ul role="list" aria-label={linkLegend.name} className={legendList}>
+            <ul role="list" aria-label={linkLegend.name} className={legendText}>
               {linkLegend.entries.map(({ kind, label }) => (
                 <li key={kind} className="flex min-w-0 items-center gap-1.5">
                   <span aria-hidden className="flex w-4 shrink-0 items-center text-muted-foreground">

@@ -1,5 +1,5 @@
 import { Maximize2, X } from "lucide-react"
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../ui/dialog"
 import { ringStates, todoFootprint, todosForSubject } from "../../../lib/graph/analysis"
 import { kindName, kindSlot } from "../../../lib/graph/kinds"
@@ -7,9 +7,16 @@ import { GRAPH_SCOPE_RELATION, graphPicture } from "../../../lib/graph/picture"
 import { isCorrectableGraphLink, isStoredGraphSubject, type GraphCorrectionDraft } from "../../../lib/graph/corrections"
 import type { GraphSubject, GraphView as GraphData } from "../../../lib/graph/types"
 import type { GraphTranslate } from "../../../lib/messages-graph"
+import {
+  collapsedHidden, descendantCounts, drawnIds, kindCounts, mergeGroups, subjectTree, toggleCollapsed,
+  toggleKindMerged, toggleKindVisible, visibleAncestor, mergeAllKinds, SHOW_ALL_KINDS, type KindModes,
+} from "../../../lib/graph/view-model"
 import { GraphView, type ViewLink, type ViewNode } from "./graph-view"
 import { SubjectDetail } from "./subject-detail"
 import { TodoList } from "./todo-list"
+
+/** No fold and no switched-off kind: the picture the records alone describe. */
+const OPEN_VIEW = new Set<string>()
 
 /** The desktop and phone draw the same snapshot. The scope node groups
  *  disconnected records by ownership and stays outside subject details,
@@ -27,6 +34,10 @@ export function GraphBoard({ view, scope, running, visible = true, connected = t
   const [selected, setSelected] = useState<string | null>(null)
   const [focusedTodo, setFocusedTodo] = useState<string | null>(null)
   const [expanded, setExpanded] = useState(false)
+  // Folding and switching a kind off are views of the same saved records. They
+  // live here because the side panel and the enlarged dialog draw one picture.
+  const [modes, setModes] = useState<KindModes>(SHOW_ALL_KINDS)
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(OPEN_VIEW)
   const graph = useMemo(() => graphPicture({ subjects: view.subjects, links: view.links }), [view.subjects, view.links])
   const { subjects, links } = graph
   const todos = useMemo(() => [...view.todos].sort((a, b) => a.position - b.position), [view.todos])
@@ -42,9 +53,53 @@ export function GraphBoard({ view, scope, running, visible = true, connected = t
   if (picture.edges.some((edge) => edge.unverifiedLegacyReplay)) {
     linkLegendEntries.push({ kind: "unverified", label: t("graph.unverifiedReplayLink") })
   }
-  const legend = [...new Set(subjects.map((subject) => subject.kind))]
-    .sort((a, b) => kindSlot(a) - kindSlot(b))
-    .map((kind) => ({ kind, label: kindName(kind, t.locale) }))
+  // A merged kind is drawn as one node that quotes its member count; the rest
+  // of the picture (counts, names, details) still reads the saved subjects.
+  const merged = useMemo(() => mergeGroups(
+    picture.nodes.map((node) => ({ id: node.id, kind: node.kind, scope: node.scope })),
+    picture.edges, modes,
+  ), [picture.nodes, picture.edges, modes])
+  // A merged edge that matches a saved link keeps its flags; one the merge
+  // created (two members of the same group) is a plain relation.
+  const canvasEdges = useMemo<ViewLink[]>(() => merged.edges.map((edge) => {
+    const original = picture.edges.find((painted) => painted.from === edge.from && painted.to === edge.to)
+    return original ?? { id: `${edge.from}-${edge.to}`, from: edge.from, to: edge.to, retracted: false }
+  }), [merged.edges, picture.edges])
+  const canvasNodes = useMemo<ViewNode[]>(() => merged.nodes.map((node) => {
+    const original = picture.nodes.find((painted) => painted.id === node.id)
+    if (original) return original
+    const kind = node.kind ?? ""
+    return {
+      id: node.id, kind, slot: kindSlot(kind), ring: "settled",
+      label: `${kindName(kind, t.locale)} · ${node.group ?? 0}`, group: node.group ?? 0,
+    }
+  }), [merged.nodes, picture.nodes, t.locale])
+  const fold = useMemo(() => {
+    const tree = subjectTree(
+      canvasNodes.map((node) => ({ id: node.id, kind: node.kind ?? "", scope: node.scope })),
+      canvasEdges,
+    )
+    const hidden = collapsedHidden(tree, collapsed)
+    // The tree's root stays drawn: a picture with no anchor says nothing.
+    return { tree, hidden, counts: descendantCounts(tree), drawn: drawnIds(canvasNodes, modes, hidden, tree.rootId) }
+  }, [canvasNodes, canvasEdges, collapsed, modes])
+  const legend = useMemo(() => {
+    const counts = kindCounts(picture.nodes)
+    return [...new Set(subjects.map((subject) => subject.kind))]
+      .sort((a, b) => kindSlot(a) - kindSlot(b))
+      .map((kind) => ({ kind, label: kindName(kind, t.locale), count: counts.get(kind) ?? 0 }))
+  }, [subjects, picture.nodes, t.locale])
+  const toggleKind = (kind: string) => setModes((current) => toggleKindVisible(current, kind))
+  const mergeKind = (kind: string) => setModes((current) => toggleKindMerged(current, kind))
+  const mergeAll = () => setModes((current) => mergeAllKinds(current, legend.map((entry) => entry.kind)))
+  const showAllKinds = () => setModes(SHOW_ALL_KINDS)
+  const toggleFold = (id: string) => setCollapsed((current) => toggleCollapsed(current, id))
+  // A selection never points at a node the canvas stopped painting.
+  useEffect(() => {
+    setSelected((current) => (current && !fold.drawn.has(current)
+      ? visibleAncestor(fold.tree, current, fold.drawn) : current))
+  }, [fold])
+  const truncated = view.more && view.subjects.length < view.total
   const selectedSubject = subjects.find((subject) => subject.id === selected)
   const subjectIDs = useMemo(() => new Set(subjects.filter(isStoredGraphSubject).map((subject) => subject.id)), [subjects])
   const editable = scope === "task" && onCorrect && selectedSubject
@@ -54,10 +109,18 @@ export function GraphBoard({ view, scope, running, visible = true, connected = t
   const focus = (id: string | null) => { setFocusedTodo(id); if (id) setSelected(null) }
 
   const canvas = (large: boolean) => (
-    <GraphView nodes={picture.nodes} links={picture.edges} highlighted={highlighted} selected={selected}
+    <GraphView nodes={canvasNodes} links={canvasEdges} highlighted={highlighted} selected={selected}
       active={visible && (large ? expanded : !expanded)} fill={large} legend={legend}
+      modes={modes} tree={fold.tree} folded={collapsed} descendants={fold.counts} drawn={fold.drawn}
+      onToggleKind={toggleKind} onMergeKind={mergeKind} onMergeAllKinds={mergeAll} onShowAllKinds={showAllKinds} onToggleFold={toggleFold}
       linkLegend={{ name: t("graph.linkLegend"), entries: linkLegendEntries }}
-      text={{ graph: t("graph.graph"), legend: t("graph.legend"), empty: t("graph.empty"), fit: t("graph.fit"), zoomIn: t("graph.zoomIn"), zoomOut: t("graph.zoomOut") }}
+      text={{
+        graph: t("graph.graph"), legend: t("graph.legend"), empty: t("graph.empty"), fit: t("graph.fit"),
+        zoomIn: t("graph.zoomIn"), zoomOut: t("graph.zoomOut"),
+        hideKind: t("graph.hideKind"), showKind: t("graph.showKind"), showAllKinds: t("graph.showAllKinds"),
+        mergeKind: t("graph.mergeKind"), unmergeKind: t("graph.unmergeKind"), mergeAllKinds: t("graph.mergeAllKinds"),
+        kindHidden: t("graph.kindHidden"), kindMerged: t("graph.kindMerged"),
+      }}
       onSelect={select} />
   )
   const details = (
@@ -89,7 +152,7 @@ export function GraphBoard({ view, scope, running, visible = true, connected = t
       <div className="flex items-center justify-between gap-2">
         <p className="m-0 text-[11px] text-muted-foreground">
           {t("graph.counts", { subjects: subjects.length, links: links.length })}
-          {view.more && view.subjects.length < view.total ? ` · ${t("graph.truncated", { shown: subjects.length, total: view.total })}` : ""}
+          {truncated ? ` · ${t("graph.truncated", { shown: subjects.length, total: view.total })}` : ""}
         </p>
         <button type="button" className="grid size-7 place-items-center rounded-md border bg-card text-muted-foreground hover:border-primary hover:text-primary"
           aria-label={t("graph.expand")} title={t("graph.expand")} onClick={() => setExpanded(true)}>
@@ -99,6 +162,7 @@ export function GraphBoard({ view, scope, running, visible = true, connected = t
       {!connected ? <p role="status" className="m-0 text-[11px] text-muted-foreground">{t("graph.disconnected")}</p> : null}
       {scopeDescription ? <p className="m-0 text-[11px] text-muted-foreground">{scopeDescription}</p> : null}
       {canvas(false)}
+      {truncated && collapsed.size > 0 ? <p className="m-0 text-[11px] text-muted-foreground">{t("graph.foldLoadedOnly")}</p> : null}
       {!expanded && details}
       <Dialog open={expanded} onOpenChange={setExpanded}>
         <DialogContent className="flex h-[94dvh] w-[96vw] max-w-none flex-col gap-0 overflow-hidden p-0">
@@ -120,7 +184,7 @@ function usePicture({ subjects, links, scope }: ReturnType<typeof graphPicture>,
   const rings = useMemo(() => ringStates(subjects, todos, running), [subjects, todos, running])
   const nodes = useMemo<ViewNode[]>(() => {
     const result: ViewNode[] = subjects.map((subject) => ({
-      id: subject.id,
+      id: subject.id, kind: subject.kind,
       label: subject.kind === "file" ? subject.name.split(/[/\\]/).filter(Boolean).pop() ?? subject.name : subject.name,
       slot: kindSlot(subject.kind), ring: rings.get(subject.id) ?? "unanalyzed",
     }))
