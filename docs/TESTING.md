@@ -708,7 +708,8 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   receives the same refs on the original tool outputs before any graph call,
   and durable history retains the original output text. Model-boundary
   regressions for worker collection, schedule reports, image generation and
-  handoff compare the receipt body after checking any added graph metadata.
+  handoff compare the original receipt bytes after checking the model-only
+  source reference and its optional passage list.
   The batch includes a mislabeled IP literal to verify that the stored kind
   is `ip`.
   `TestGraphSourceRefsWaitForTheDurableResult` checks a model input that
