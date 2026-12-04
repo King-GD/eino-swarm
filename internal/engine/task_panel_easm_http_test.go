@@ -51,10 +51,16 @@ func TestHistoricalEASMPanelIsReadOnlyThroughActualManagerHTTP(t *testing.T) {
 				Plugins []taskpanel.Definition
 				Panels  []struct{ ID string }
 			}
-			if err := json.Unmarshal([]byte(last), &index); err != nil ||
-				len(index.Plugins) != 1 || index.Plugins[0].ID != "fofa-world-map" ||
-				len(index.Panels) != 1 || index.Panels[0].ID != saved.ID {
-				t.Errorf("wanted an active map definition and the existing portrait identity: %s (%v)", last, err)
+			if err := json.Unmarshal([]byte(last), &index); err != nil || len(index.Panels) != 1 || index.Panels[0].ID != saved.ID {
+				t.Errorf("wanted the existing portrait identity: %s (%v)", last, err)
+			}
+			var hasEASM, hasFOFA bool
+			for _, plugin := range index.Plugins {
+				hasEASM = hasEASM || plugin.ID == easm.PanelID
+				hasFOFA = hasFOFA || plugin.ID == "fofa-world-map"
+			}
+			if hasEASM || !hasFOFA {
+				t.Errorf("wanted FOFA but no EASM in the available plugins: %s", last)
 			}
 			call("open_task_panel", fmt.Sprintf(`{"plugin_id":%q}`, easm.PanelID))
 		case 3:

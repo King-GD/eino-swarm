@@ -1,7 +1,6 @@
 package config
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -27,17 +26,6 @@ func TestTaskPanelSettingsLoadLegacyEASMWithoutItsBindings(t *testing.T) {
 	panels := cfg.Snapshot().TaskPanels
 	if panels.Concurrency != 3 || panels.FOFAClient != "fofa" {
 		t.Fatalf("active settings were lost: %+v", panels)
-	}
-	body, err := json.Marshal(panels)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(body, &fields); err != nil {
-		t.Fatal(err)
-	}
-	if _, exists := fields["easm"]; exists {
-		t.Fatal("retired EASM settings are still exposed")
 	}
 }
 

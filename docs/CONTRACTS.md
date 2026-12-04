@@ -74,11 +74,11 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 
 ## C-056 Graph subjects keep one identity and never silently merge two
 
-- 状态：active；类型：identity / uniqueness；关联功能：`F-132`、`F-431`。每个 kind 在目录（`frontend/src/graph/kinds.json`，Go、桌面和手机共用，`internal/graph/crosscheck_test.go` 核对两份一致）里声明一个或多个身份键，键可组合多个属性并带规范化器（`ip`、`domain`、`url`、`host`、`repo`、`repo_path`、`query`、`email`、`identifier`、`text`、`path`）。规范化后的键相同即同一主体，写入合并而保留首个来源。身份键的值不可改：不同的值是另一个主体，写入后用连线关联；可以为已有主体补充新的身份键。`account` 的身份是登录名，用 `@` 粘上主机、或名字本身是地址时拒绝。`table` 的身份是一张表、一个字段或一个索引的全名，短语拒绝。`file` 的身份是路径：`path` 合并斜杠写法并去掉末尾分隔符，大小写不同仍是两个路径。
+- 状态：active；类型：identity / uniqueness；关联功能：`F-132`、`F-431`。每个 kind 在目录（`frontend/src/graph/kinds.json`，Go、桌面和手机共用）里声明一个或多个身份键，键可组合多个属性并带规范化器（`ip`、`domain`、`url`、`host`、`repo`、`repo_path`、`query`、`email`、`identifier`、`text`、`path`）。规范化后的键相同即同一主体，写入合并而保留首个来源。身份键的值不可改：不同的值是另一个主体，写入后用连线关联；可以为已有主体补充新的身份键。`account` 的身份是登录名，用 `@` 粘上主机、或名字本身是地址时拒绝。`table` 的身份是一张表、一个字段或一个索引的全名，短语拒绝。`file` 的身份是路径：`path` 合并斜杠写法并去掉末尾分隔符，大小写不同仍是两个路径。
 - 歧义：一次写入同时匹配两个不同主体时被拒绝，错误列出两个主体 id，由模型决定如何处理；宿主不自行合并或择一。
 - 边界：宿主不按任务词或用户样例判定主体；kind 列表只出现在 `update_graph` 的工具定义和目录接口里，不出现在提示词中，也不写入任何任务专属规则。通用 `other` 是目录里的一个 kind，以规范化后的 `name` 为身份键。
 - 失败语义：身份键变更、歧义匹配、非法属性值整批拒绝且不写入。
-- 实现 `internal/graph/catalog.go`、`internal/graph/normalize.go`、`internal/graph/attrs.go`、`internal/store/graph_write.go`；验证 `internal/store/graph_write_test.go`、`internal/graph/normalize_test.go`、`internal/graph/catalog_test.go`、`internal/graph/crosscheck_test.go`、`models/graph/GraphStore.tla`。
+- 实现 `internal/graph/catalog.go`、`internal/graph/normalize.go`、`internal/graph/attrs.go`、`internal/store/graph_write.go`；验证 `internal/store/graph_write_test.go`、`internal/graph/normalize_test.go`、`internal/graph/catalog_test.go`、`models/graph/GraphStore.tla`。
 
 ## C-054 Project Memory distillation
 

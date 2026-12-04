@@ -115,8 +115,7 @@ name). Normalizers are in `internal/graph/normalize.go`: `ip`, `domain`, `url`,
 **To add a kind**, add an entry to `kinds.json` and, if it needs a normalizer
 that does not exist, add it to `normalize.go` with a test. The panel colours a
 kind by its catalog slot (`--easm-*` tokens in `index.css`). `GET /api/graph/kinds`
-serves the catalog; `internal/graph/crosscheck_test.go` checks the Go and
-front-end copies agree.
+serves the catalog.
 
 ## Links
 
