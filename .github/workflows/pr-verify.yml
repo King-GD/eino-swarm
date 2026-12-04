@@ -1,0 +1,910 @@
+name: PR verification
+
+# Pull requests into main, a manual re-check by PR number, and a push:main
+# dispatcher that revalidates open main pull requests after the base moves.
+# Drafts are not filtered: an unfinished pull request still has to keep the
+# checks green. `edited` is needed only for a base retarget to main; every
+# other edit is skipped and never cancels a real run (see concurrency below).
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number
+        required: true
+        type: string
+      base:
+        description: Base SHA the dispatch was scheduled for
+        required: false
+        type: string
+      head:
+        description: Head SHA the dispatch was scheduled for
+        required: false
+        type: string
+      merge:
+        description: Merge SHA the dispatch was scheduled for
+        required: false
+        type: string
+  push:
+    branches: [main]
+
+# The run name carries the exact merge candidate. The push:main dispatcher
+# reads it back from the runs API to avoid scheduling the same candidate twice.
+run-name: >-
+  ${{ github.event_name == 'pull_request'
+      && format('PR #{0} {1}', github.event.pull_request.number, github.sha)
+      || (inputs.pr && format('PR #{0} {1}', inputs.pr, inputs.merge || 'live'))
+      || 'PR verification' }}
+
+# Every test job is read-only and none of them receives a secret. Only the
+# push:main dispatcher asks for actions:write, and it executes no candidate
+# code. A second Enter on the same pull request supersedes the older run;
+# an irrelevant `edited` event neither cancels nor replaces a real run.
+permissions:
+  contents: read
+
+# A dispatcher run tests a pull-request merge while executing on the default
+# branch, where saved caches would be shared with every main build. Scoped
+# read-only cache tokens keep those runs restore-only, so a candidate can never
+# poison a cache that main later restores.
+cache-mode: read
+
+concurrency:
+  group: >-
+    ${{ github.event_name == 'push'
+        && 'pr-verify-dispatch'
+        || ((github.event_name == 'pull_request'
+             && github.event.action == 'edited'
+             && github.event.changes.base == null)
+            && format('pr-verify-irrelevant-{0}', github.run_id)
+            || format('pr-verify-pr-{0}', github.event.pull_request.number || inputs.pr)) }}
+  cancel-in-progress: >-
+    ${{ !(github.event_name == 'pull_request'
+          && github.event.action == 'edited'
+          && github.event.changes.base == null) }}
+
+jobs:
+  # One read-only preflight. It resolves the live pull request, checks that the
+  # newest upstream sync on the control repository produced a verified receipt
+  # and that the live base/upstream refs still match it, then verifies the
+  # synthesized merge commit's parents. No candidate checkout happens here: the
+  # merge ref is fetched into a bare scratch repository and only inspected.
+  # The 10 checks below gate on this job through `needs`.
+  gate:
+    name: Sync gate
+    if: >-
+      github.event_name != 'push'
+      && !(github.event_name == 'pull_request'
+           && github.event.action == 'edited'
+           && github.event.changes.base == null)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      pr: ${{ steps.gate.outputs.pr }}
+      base_sha: ${{ steps.gate.outputs.base_sha }}
+      head_sha: ${{ steps.gate.outputs.head_sha }}
+      merge_sha: ${{ steps.gate.outputs.merge_sha }}
+    steps:
+      - name: Resolve the candidate and verify the sync receipt
+        id: gate
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_MERGE: ${{ github.event_name == 'pull_request' && github.sha || '' }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
+          DISPATCH_BASE: ${{ inputs.base }}
+          DISPATCH_HEAD: ${{ inputs.head }}
+          DISPATCH_MERGE: ${{ inputs.merge }}
+          # The control repository that owns the mirror workflow, its default
+          # branch, and the upstream repository whose main is mirrored. A
+          # canary test uses a temporary control branch, never a production
+          # override: this constant is what the canary pull request changes.
+          CONTROL_REPO: King-GD/eino-swarm-ci
+          CONTROL_BRANCH: main
+          UPSTREAM_REPO: LubyRuffy/eino-swarm
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import shutil
+          import subprocess
+          import sys
+          import tempfile
+          import time
+          import urllib.error
+          import urllib.request
+
+          API = os.environ.get("GITHUB_API_URL", "https://api.github.com").rstrip("/")
+          REPO = os.environ["REPO"]
+          CONTROL_REPO = os.environ["CONTROL_REPO"]
+          CONTROL_BRANCH = os.environ["CONTROL_BRANCH"]
+          UPSTREAM_REPO = os.environ["UPSTREAM_REPO"]
+          TOKEN = os.environ.get("GITHUB_TOKEN", "")
+          EVENT = os.environ.get("EVENT_NAME", "")
+          SUMMARY = os.environ.get("GITHUB_STEP_SUMMARY", "")
+          SHA = re.compile(r"^[0-9a-f]{40}$")
+          DEADLINE = time.monotonic() + 8 * 60
+
+          def write_summary(text):
+              if SUMMARY:
+                  with open(SUMMARY, "a", encoding="utf-8") as handle:
+                      handle.write(text + "\n")
+
+          def fail(message, sync_url=""):
+              detail = message + (" (sync run: %s)" % sync_url if sync_url else "")
+              print("::error title=Sync gate::%s" % detail.replace("\n", "%0A"), flush=True)
+              write_summary("## Sync gate failed\n\n" + detail)
+              raise SystemExit(1)
+
+          def remaining():
+              return DEADLINE - time.monotonic()
+
+          def pause(seconds):
+              left = remaining()
+              if left <= 0:
+                  fail("GitHub API retry budget exhausted")
+              time.sleep(max(1, min(seconds, left)))
+
+          def http_get(path, token):
+              headers = {
+                  "Accept": "application/vnd.github+json",
+                  "X-GitHub-Api-Version": "2022-11-28",
+                  "User-Agent": "eino-swarm-pr-gate",
+                  # Live refs and the newest sync run decide freshness; a
+                  # cached intermediary response must not answer for them.
+                  "Cache-Control": "no-cache",
+              }
+              if token:
+                  headers["Authorization"] = "Bearer " + token
+              request = urllib.request.Request(API + path, headers=headers)
+              try:
+                  with urllib.request.urlopen(request, timeout=30) as response:
+                      return response.status, dict(response.headers), response.read()
+              except urllib.error.HTTPError as error:
+                  return error.code, dict(error.headers), error.read()
+
+          def api(path, public=False):
+              """Read one REST resource with bounded retries for transient states."""
+              anonymous = False
+              attempt = 0
+              while True:
+                  try:
+                      status, headers, body = http_get(path, "" if anonymous else TOKEN)
+                  except Exception as error:  # network/DNS/timeout
+                      attempt += 1
+                      print("sync-gate: transport error on %s: %s" % (path, error), flush=True)
+                      pause(min(5 * attempt, 60))
+                      continue
+                  if status == 200:
+                      try:
+                          return json.loads(body)
+                      except json.JSONDecodeError:
+                          fail("GitHub API returned malformed JSON for " + path)
+                  if public and TOKEN and not anonymous and status in (401, 403, 404):
+                      # A token scoped to this repository cannot read another
+                      # public repository; fall back to an anonymous read.
+                      print("sync-gate: authenticated read of %s returned %d; retrying anonymously" % (path, status), flush=True)
+                      anonymous = True
+                      continue
+                  if status == 404:
+                      return None
+                  if status == 403:
+                      reset = headers.get("X-RateLimit-Reset")
+                      if headers.get("X-RateLimit-Remaining") == "0" and reset:
+                          wait = int(reset) - int(time.time()) + 1
+                          if wait > remaining():
+                              fail("GitHub API rate limit does not reset inside the retry budget")
+                          print("sync-gate: rate limited; waiting %ss for %s" % (wait, path), flush=True)
+                          pause(wait)
+                          continue
+                  if status in (429, 500, 502, 503, 504):
+                      attempt += 1
+                      print("sync-gate: transient HTTP %d on %s" % (status, path), flush=True)
+                      pause(min(5 * attempt, 60))
+                      continue
+                  fail("GitHub API returned HTTP %d for %s" % (status, path))
+
+          def git_run(repo, args, **kwargs):
+              env = dict(os.environ)
+              env.update({
+                  "GIT_CONFIG_NOSYSTEM": "1",
+                  "GIT_CONFIG_GLOBAL": os.devnull,
+                  "GIT_TERMINAL_PROMPT": "0",
+                  "GIT_ASKPASS": "/bin/false",
+              })
+              return subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, env=env, **kwargs)
+
+          def verify_merge(merge_sha, base_sha, head_sha, pr_number):
+              """Fetch refs/pull/N/merge into a bare repo and verify its parents."""
+              work = tempfile.mkdtemp(prefix="pr-gate-")
+              try:
+                  init = git_run(work, ["init", "--quiet", "--bare", "."])
+                  if init.returncode != 0:
+                      fail("could not create the scratch repository: " + init.stderr.strip()[-1000:])
+                  url = "https://github.com/%s.git" % REPO
+                  detail = ""
+                  for attempt in range(5):
+                      proc = git_run(work, ["fetch", "--quiet", "--no-tags", "--depth=1", url, "refs/pull/%d/merge" % pr_number], timeout=90)
+                      if proc.returncode == 0:
+                          detail = ""
+                          break
+                      detail = (proc.stderr.strip() or proc.stdout.strip())[-1000:]
+                      if attempt < 4:
+                          pause(5)
+                  if detail:
+                      fail("could not fetch refs/pull/%d/merge: %s" % (pr_number, detail))
+                  fetched = git_run(work, ["rev-parse", "--verify", "FETCH_HEAD"]).stdout.strip()
+                  if fetched != merge_sha:
+                      fail("fetched merge ref is %s, live merge is %s" % (fetched, merge_sha))
+                  body = git_run(work, ["cat-file", "-p", merge_sha]).stdout
+                  parents = [line.split()[1] for line in body.splitlines() if line.startswith("parent ")]
+                  if parents != [base_sha, head_sha]:
+                      fail("merge commit %s has parents %r, expected [%s, %s]" % (merge_sha, parents, base_sha, head_sha))
+              finally:
+                  shutil.rmtree(work, ignore_errors=True)
+
+          pr_raw = (os.environ.get("PR_NUMBER") or "").strip()
+          if not pr_raw.isdigit() or int(pr_raw) <= 0:
+              fail("pull request number is missing or invalid: %r" % pr_raw)
+          pr_number = int(pr_raw)
+
+          pull = api("/repos/%s/pulls/%d" % (REPO, pr_number))
+          if pull is None:
+              fail("pull request #%d was not found in %s" % (pr_number, REPO))
+          # GitHub computes the test merge asynchronously; a just-opened pull
+          # request can briefly have no merge SHA. Wait a bounded time.
+          for attempt in range(6):
+              merge_candidate = pull.get("merge_commit_sha") or ""
+              if SHA.fullmatch(merge_candidate) or remaining() <= 0:
+                  break
+              print("sync-gate: pull request #%d has no merge candidate yet; retrying" % pr_number, flush=True)
+              pause(5)
+              pull = api("/repos/%s/pulls/%d" % (REPO, pr_number)) or pull
+          if pull.get("state") != "open":
+              fail("pull request #%d is %r, not open" % (pr_number, pull.get("state")))
+          base = pull.get("base") or {}
+          head = pull.get("head") or {}
+          if base.get("ref") != "main":
+              fail("pull request #%d targets %r, not main" % (pr_number, base.get("ref")))
+          head_sha = head.get("sha") or ""
+          merge_sha = pull.get("merge_commit_sha") or ""
+          for name, value in (("head", head_sha), ("merge", merge_sha)):
+              if not SHA.fullmatch(value):
+                  fail("pull request #%d has no valid %s SHA (%r)" % (pr_number, name, value))
+
+          if EVENT == "pull_request":
+              event_merge = (os.environ.get("EVENT_MERGE") or "").strip()
+              if event_merge and event_merge != merge_sha:
+                  fail("pull request merge candidate moved: this run was scheduled for %s, live is %s; a newer run verifies the live candidate" % (event_merge, merge_sha))
+
+          # Only the newest sync-upstream run on the control default branch is
+          # authoritative, and only its latest attempt. Waiting covers a run
+          # that is still queued; a completed non-success is a rejection.
+          while True:
+              listing = api("/repos/%s/actions/workflows/sync-upstream.yml/runs?branch=%s&per_page=10" % (CONTROL_REPO, CONTROL_BRANCH), public=True)
+              if listing is None:
+                  fail("control workflow sync-upstream.yml was not found in %s" % CONTROL_REPO)
+              runs = listing.get("workflow_runs") or []
+              if not runs:
+                  fail("control repository %s has no sync-upstream run on %s" % (CONTROL_REPO, CONTROL_BRANCH))
+              sync_run = max(runs, key=lambda item: (item.get("created_at") or "", item.get("id") or 0))
+              if sync_run.get("status") == "completed":
+                  break
+              if remaining() <= 0:
+                  fail("newest sync run is still %r after the retry budget" % sync_run.get("status"))
+              print("sync-gate: waiting for newest sync run %s (%s attempt %s)" % (sync_run.get("id"), sync_run.get("status"), sync_run.get("run_attempt")), flush=True)
+              pause(15)
+
+          run_url = sync_run.get("html_url") or ""
+          attempt = sync_run.get("run_attempt")
+          if not isinstance(attempt, int) or attempt < 1:
+              fail("newest sync run has no valid attempt number", run_url)
+          # The attempt-specific endpoint pins every job lookup to the attempt
+          # that produced this receipt; filter=latest would follow a retry.
+          jobs = api(
+              "/repos/%s/actions/runs/%s/attempts/%d/jobs?per_page=100" % (CONTROL_REPO, sync_run.get("id"), attempt),
+              public=True,
+          )
+          if jobs is None:
+              fail("could not read the newest sync run's jobs", run_url)
+          job_names = [(job.get("name") or "", job.get("conclusion")) for job in jobs.get("jobs") or []]
+          total_jobs = jobs.get("total_count")
+          if isinstance(total_jobs, int) and total_jobs > len(job_names):
+              fail("newest sync run reports %d jobs but only %d were read; a receipt could be off-page" % (total_jobs, len(job_names)), run_url)
+          if sync_run.get("conclusion") != "success":
+              failed = [name or "<unnamed>" for name, conclusion in job_names if conclusion not in ("success", "skipped", "neutral")]
+              detail = ", ".join(failed[:5]) if failed else "no failed job reported"
+              fail("newest sync-upstream run on %s concluded %r (failing jobs: %s)" % (CONTROL_BRANCH, sync_run.get("conclusion"), detail), run_url)
+          sync_main_results = [conclusion for name, conclusion in job_names if name == "sync-main"]
+          if len(sync_main_results) != 1:
+              fail("newest sync run has %d sync-main jobs, expected exactly one" % len(sync_main_results), run_url)
+          if sync_main_results[0] != "success":
+              fail("newest sync run's sync-main job concluded %r" % sync_main_results[0], run_url)
+          receipts = []
+          for name, conclusion in job_names:
+              match = re.fullmatch(r"sync-receipt ([0-9a-f]{40}) ([0-9a-f]{40})", name)
+              if match:
+                  if conclusion != "success":
+                      fail("sync receipt job %r concluded %r" % (name, conclusion), run_url)
+                  receipts.append(match.groups())
+          if len(receipts) != 1:
+              fail("newest sync run has %d verified receipts, expected exactly one" % len(receipts), run_url)
+          receipt_origin, receipt_upstream = receipts[0]
+
+          live_main = api("/repos/%s/git/ref/heads/main" % REPO)
+          live_upstream = api("/repos/%s/git/ref/heads/main" % UPSTREAM_REPO, public=True)
+          if live_main is None:
+              fail("%s has no main branch" % REPO)
+          if live_upstream is None:
+              fail("%s has no main branch" % UPSTREAM_REPO)
+          live_main_sha = (live_main.get("object") or {}).get("sha") or ""
+          live_upstream_sha = (live_upstream.get("object") or {}).get("sha") or ""
+          for name, value in (("live base main", live_main_sha), ("live upstream main", live_upstream_sha)):
+              if not SHA.fullmatch(value):
+                  fail("%s did not resolve to a commit SHA (%r)" % (name, value), run_url)
+          if live_main_sha != receipt_origin:
+              fail("live base main %s does not match the sync receipt origin %s" % (live_main_sha, receipt_origin), run_url)
+          if live_upstream_sha != receipt_upstream:
+              fail("live upstream main %s does not match the sync receipt upstream %s" % (live_upstream_sha, receipt_upstream), run_url)
+          base_sha = live_main_sha
+          if EVENT == "workflow_dispatch":
+              for name in ("base", "head", "merge"):
+                  scheduled = (os.environ.get("DISPATCH_" + name.upper()) or "").strip()
+                  live = {"base": base_sha, "head": head_sha, "merge": merge_sha}[name]
+                  if scheduled and scheduled != live:
+                      fail("scheduled candidate is obsolete: %s was %s, live is %s; a newer run verifies the live candidate" % (name, scheduled, live))
+
+          # The test merge must have been synthesized on the live main and the
+          # pull request's current head. A stale recomputation is an obsolete
+          # candidate, not something to test.
+          verify_merge(merge_sha, base_sha, head_sha, pr_number)
+
+          # The merge fetch above can be slow, so the final freshness check runs
+          # last, immediately before the result is published: the newest control
+          # run must still be this exact attempt, completed and successful.
+          listing = api("/repos/%s/actions/workflows/sync-upstream.yml/runs?branch=%s&per_page=10" % (CONTROL_REPO, CONTROL_BRANCH), public=True)
+          if listing is None:
+              fail("control workflow sync-upstream.yml disappeared while the merge was verified", run_url)
+          newer_runs = listing.get("workflow_runs") or []
+          newest = max(newer_runs, key=lambda item: (item.get("created_at") or "", item.get("id") or 0)) if newer_runs else None
+          if newest is None or newest.get("id") != sync_run.get("id") or newest.get("run_attempt") != attempt:
+              fail("a newer sync-upstream run superseded this receipt while the merge was verified", (newest or {}).get("html_url") or run_url)
+          if newest.get("status") != "completed" or newest.get("conclusion") != "success":
+              fail(
+                  "the newest sync-upstream run is no longer a completed success (status %r, conclusion %r)"
+                  % (newest.get("status"), newest.get("conclusion")),
+                  (newest.get("html_url") or run_url),
+              )
+
+          write_summary(
+              "## Sync gate passed\n\n"
+              "- repository: `%s`\n"
+              "- pull request: #%d\n"
+              "- base: `%s`\n"
+              "- head: `%s`\n"
+              "- merge: `%s`\n"
+              "- sync run: %s\n"
+              "- receipt origin: `%s`\n"
+              "- receipt upstream: `%s`\n"
+              % (REPO, pr_number, base_sha, head_sha, merge_sha, run_url, receipt_origin, receipt_upstream)
+          )
+          print("sync-gate: passed pr=#%d base=%s head=%s merge=%s sync_run=%s" % (pr_number, base_sha, head_sha, merge_sha, sync_run.get("id")), flush=True)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as handle:
+              handle.write("pr=%d\n" % pr_number)
+              handle.write("base_sha=%s\n" % base_sha)
+              handle.write("head_sha=%s\n" % head_sha)
+              handle.write("merge_sha=%s\n" % merge_sha)
+          PY
+
+  # Independent lightweight dispatcher. It runs only for a push to main, uses
+  # trusted workflow code from that commit, never checks out or executes
+  # candidate code, and only reads pull requests and creates workflow
+  # dispatches with its own actions:write token. It dispatches exact live
+  # PR base/head/merge information and skips a candidate that is already
+  # queued or running.
+  dispatch:
+    name: Revalidate open main PRs
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Dispatch verification for open main pull requests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import time
+          import urllib.error
+          import urllib.request
+
+          API = os.environ.get("GITHUB_API_URL", "https://api.github.com").rstrip("/")
+          REPO = os.environ["REPOSITORY"]
+          TOKEN = os.environ["GH_TOKEN"]
+          SUMMARY = os.environ.get("GITHUB_STEP_SUMMARY", "")
+          # GitHub recomputes mergeability asynchronously after a base push, so
+          # a null merge SHA or a merge built on the previous main is a pending
+          # state, not a final answer. Admission uses the test merge commit's
+          # actual parents; the pull object's base SHA lags that recompute.
+          MERGE_ATTEMPTS = 6
+          MERGE_DELAY = 5
+          DEADLINE = time.monotonic() + 8 * 60
+
+          def call(path, method="GET", payload=None, missing_ok=False):
+              headers = {
+                  "Accept": "application/vnd.github+json",
+                  "X-GitHub-Api-Version": "2022-11-28",
+                  "User-Agent": "eino-swarm-pr-dispatch",
+                  "Authorization": "Bearer " + TOKEN,
+                  "Cache-Control": "no-cache",
+              }
+              data = json.dumps(payload).encode("utf-8") if payload is not None else None
+              request = urllib.request.Request(API + path, data=data, method=method, headers=headers)
+              for attempt in range(4):
+                  try:
+                      with urllib.request.urlopen(request, timeout=30) as response:
+                          body = response.read()
+                          return json.loads(body) if body else {}
+                  except urllib.error.HTTPError as error:
+                      body = error.read().decode("utf-8", "replace")
+                      if error.code == 404 and missing_ok:
+                          return None
+                      if error.code in (429, 500, 502, 503, 504) and attempt < 3:
+                          time.sleep(2 * (attempt + 1))
+                          continue
+                      raise SystemExit("dispatch: HTTP %d for %s: %s" % (error.code, path, body[:500]))
+                  except Exception as error:
+                      if attempt < 3:
+                          time.sleep(2 * (attempt + 1))
+                          continue
+                      raise SystemExit("dispatch: transport error for %s: %s" % (path, error))
+              raise SystemExit("dispatch: retries exhausted for " + path)
+
+          def open_main_pulls():
+              page = 1
+              while True:
+                  rows = call("/repos/%s/pulls?state=open&base=main&per_page=100&page=%d" % (REPO, page))
+                  for row in rows:
+                      if row.get("state") == "open" and (row.get("base") or {}).get("ref") == "main":
+                          yield row["number"]
+                  if len(rows) < 100:
+                      break
+                  page += 1
+                  if page > 10:
+                      raise SystemExit("dispatch: too many pull request pages")
+
+          def active_titles():
+              runs = call("/repos/%s/actions/workflows/pr-verify.yml/runs?per_page=100" % REPO)
+              titles = set()
+              for run in runs.get("workflow_runs") or []:
+                  if run.get("status") in ("queued", "in_progress", "waiting", "requested", "pending"):
+                      title = run.get("display_title") or ""
+                      if title.startswith("PR #"):
+                          titles.add(title)
+              return titles
+
+          live_main = (call("/repos/%s/git/ref/heads/main" % REPO).get("object") or {}).get("sha") or ""
+          if len(live_main) != 40:
+              raise SystemExit("dispatch: main did not resolve to a commit SHA")
+          active = active_titles()
+
+          def live_pull(number):
+              """Read a pull request until its test merge is built on live main."""
+              pull = {}
+              for attempt in range(MERGE_ATTEMPTS):
+                  pull = call("/repos/%s/pulls/%d" % (REPO, number), missing_ok=True)
+                  if pull is None:
+                      return {}, "not-open-on-main"
+                  base = pull.get("base") or {}
+                  head = (pull.get("head") or {}).get("sha") or ""
+                  merge = pull.get("merge_commit_sha") or ""
+                  if pull.get("state") != "open" or base.get("ref") != "main":
+                      return pull, "not-open-on-main"
+                  if pull.get("mergeable") is False:
+                      # A known conflict cannot be tested and its merge SHA
+                      # stays null; retrying cannot change that.
+                      return pull, "merge-conflict"
+                  # The pull object's base SHA can lag a base push, so the test
+                  # merge's actual first parent is the admission check.
+                  parents = []
+                  if len(head) == 40 and len(merge) == 40:
+                      commit = call("/repos/%s/git/commits/%s" % (REPO, merge), missing_ok=True)
+                      parents = [(parent or {}).get("sha") for parent in (commit or {}).get("parents") or []]
+                  if parents == [live_main, head]:
+                      return pull, ""
+                  if attempt < MERGE_ATTEMPTS - 1 and time.monotonic() < DEADLINE:
+                      print(
+                          "dispatch: wait pr=#%d reason=candidate-pending head=%s merge=%s base=%s"
+                          % (number, len(head) == 40, len(merge) == 40, base.get("sha") or "none"),
+                          flush=True,
+                      )
+                      time.sleep(MERGE_DELAY)
+              head = (pull.get("head") or {}).get("sha") or ""
+              merge = pull.get("merge_commit_sha") or ""
+              if pull.get("mergeable") is False:
+                  return pull, "merge-conflict"
+              if not (len(head) == 40 and len(merge) == 40):
+                  return pull, "mergeability-not-computed"
+              return pull, "candidate-not-current"
+
+          dispatched = 0
+          skipped = 0
+          for number in open_main_pulls():
+              pull, reason = live_pull(number)
+              if reason:
+                  if reason == "not-open-on-main":
+                      print("dispatch: skip pr=#%d reason=%s" % (number, reason), flush=True)
+                  else:
+                      print(
+                          "::warning title=pr-verify dispatch::pr=#%d reason=%s; not dispatched, the next push or pull-request event revalidates it" % (number, reason),
+                          flush=True,
+                      )
+                  skipped += 1
+                  continue
+              head = (pull.get("head") or {}).get("sha") or ""
+              merge = pull["merge_commit_sha"]
+              title = "PR #%d %s" % (number, merge)
+              if title in active:
+                  print("dispatch: skip pr=#%d merge=%s reason=already-scheduled" % (number, merge), flush=True)
+                  skipped += 1
+                  continue
+              call(
+                  "/repos/%s/actions/workflows/pr-verify.yml/dispatches" % REPO,
+                  "POST",
+                  {"ref": "main", "inputs": {"pr": str(number), "base": live_main, "head": head, "merge": merge}},
+              )
+              dispatched += 1
+              print("dispatch: queued pr=#%d base=%s head=%s merge=%s" % (number, live_main, head, merge), flush=True)
+          print("dispatch: done dispatched=%d skipped=%d" % (dispatched, skipped), flush=True)
+          if SUMMARY:
+              with open(SUMMARY, "a", encoding="utf-8") as handle:
+                  handle.write("## Dispatch\n\n- queued: %d\n- skipped: %d\n" % (dispatched, skipped))
+          PY
+
+  phone:
+    name: Phone bundle
+    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The synthesized pull merge commit the gate verified, never the head
+          # in isolation; the step below proves the ref did not move meanwhile.
+          ref: refs/pull/${{ needs.gate.outputs.pr }}/merge
+          persist-credentials: false
+      - name: Verify the tested candidate
+        run: test "$(git rev-parse HEAD)" = "${{ needs.gate.outputs.merge_sha }}"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      # The phone bundle must stand on its own: these checks pass even when no
+      # PC frontend install exists anywhere on the runner.
+      - name: Assert the PC bundle is absent
+        run: test ! -e frontend/node_modules
+      - name: Install phone packages
+        run: cd mobile && npm ci
+      - name: Build phone bundle
+        run: cd mobile && npm run build
+      - name: Phone unit tests
+        run: cd mobile && npm test
+      - name: Assert the phone checks did not create the PC bundle
+        run: test ! -e frontend/node_modules
+
+  pc-web:
+    name: PC/Web checks
+    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/pull/${{ needs.gate.outputs.pr }}/merge
+          persist-credentials: false
+      - name: Verify the tested candidate
+        run: test "$(git rev-parse HEAD)" = "${{ needs.gate.outputs.merge_sha }}"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      # `make frontend` builds the bundle through the Go generator.
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Install frontend packages
+        run: cd frontend && npm ci
+      - name: Type check
+        run: cd frontend && npm run lint
+      # Builds dist/ and writes its source stamp. It runs before the unit tests
+      # so a bundle regression reports on its own, separate from a test failure.
+      - name: Production bundle
+        run: make frontend
+      - name: Front-end unit tests
+        run: cd frontend && npm test
+
+  # The offline browser suite is a separate job so its long run cannot hide the
+  # type, bundle and unit results above, and a failing unit test does not stop
+  # the browser evidence from being produced.
+  pc-web-e2e:
+    name: PC/Web offline E2E
+    needs: gate
+    # The suite asserts a macOS settings titlebar (render probe cover) that the
+    # baseline asserts under the same platform condition; Linux Chromium cannot
+    # produce it. The Intel image also has capacity while macOS ARM is short.
+    runs-on: macos-15-intel
+    timeout-minutes: 120
+    env:
+      # Selects the headless server entry. Playwright's web server inherits it.
+      GOFLAGS: "-tags=server"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/pull/${{ needs.gate.outputs.pr }}/merge
+          persist-credentials: false
+      - name: Verify the tested candidate
+        run: test "$(git rev-parse HEAD)" = "${{ needs.gate.outputs.merge_sha }}"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Install frontend packages
+        run: cd frontend && npm ci
+      # The bundle and its source stamp let the web server serve dist/ rather
+      # than rebuild it while the suite is already running.
+      - name: Production bundle
+        run: make frontend
+      # Compile the server entry once, before Playwright starts, so the suite's
+      # 180-second web-server start budget is not spent on a cold build. The
+      # disposable binary only warms the Go build cache.
+      - name: Warm the Go build cache
+        run: go build -o "$RUNNER_TEMP/zwai" ./cmd/zwai
+      - name: Install the suite browser
+        run: cd frontend && npx playwright install chromium
+      - name: Offline browser E2E
+        run: cd frontend && npm run e2e
+      - name: Keep the E2E evidence when the suite fails
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-evidence-pr-${{ needs.gate.outputs.pr }}-${{ github.run_attempt }}
+          path: |
+            frontend/test-results/
+            frontend/playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # Formatting, vet and a plain compile are their own short job so a style or
+  # build regression reports in minutes instead of queueing behind the race
+  # lanes. It publishes its own result and gates nothing: every job below keeps
+  # running whatever this one says.
+  go-static:
+    name: Go static and build checks
+    needs: gate
+    # The suite asserts the project's own desktop command set and its macOS
+    # update and lockfile behavior, so it uses the untagged macOS build rather
+    # than the Linux server variant. Node supplies the frontend entry's
+    # toolchain; the macOS image supplies the native libs.
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/pull/${{ needs.gate.outputs.pr }}/merge
+          persist-credentials: false
+      - name: Verify the tested candidate
+        run: test "$(git rev-parse HEAD)" = "${{ needs.gate.outputs.merge_sha }}"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Formatting
+        run: |
+          start=$SECONDS
+          make fmt-check
+          echo "go-static: phase=fmt status=ok duration_s=$((SECONDS-start))"
+      - name: Vet
+        run: |
+          start=$SECONDS
+          make vet
+          echo "go-static: phase=vet status=ok duration_s=$((SECONDS-start))"
+      - name: Compile every package
+        run: |
+          start=$SECONDS
+          go build ./...
+          echo "go-static: phase=build status=ok duration_s=$((SECONDS-start))"
+
+  # The race suite is the same untagged macOS build as before, split into four
+  # lanes so no lane carries the whole tree: internal/engine alone outgrew one
+  # job's budget. `fail-fast: false` keeps a red lane from cancelling the rest,
+  # and every lane keeps the original 25-minute package timeout and 60-minute
+  # job timeout. pr-verify.md states what each lane owns and how it proves it.
+  go-race:
+    name: Go race tests (${{ matrix.lane }})
+    needs: gate
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    # Both the candidate and the trusted driver checkouts are siblings under
+    # the workspace: the product tree keeps its own root, so the lane driver's
+    # checkout can never make the candidate Git tree dirty or change what its
+    # build metadata and native tests see.
+    defaults:
+      run:
+        working-directory: candidate
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [engine-a, engine-b, cli, rest]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/pull/${{ needs.gate.outputs.pr }}/merge
+          path: candidate
+          persist-credentials: false
+      - name: Verify the tested candidate
+        run: test "$(git rev-parse HEAD)" = "${{ needs.gate.outputs.merge_sha }}"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: candidate/frontend/package-lock.json
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: candidate/go.mod
+          cache: true
+          cache-dependency-path: candidate/go.sum
+      # The lane driver is read-only CI code, not candidate content: it comes
+      # from the gate's verified base SHA for both event types, in its own
+      # checkout. A manual or dispatcher run uses the validated live main, not
+      # whatever ref the dispatch selected.
+      - name: Obtain the lane driver from the trusted base
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.gate.outputs.base_sha }}
+          path: ci-control
+          sparse-checkout: .github
+          persist-credentials: false
+      # Bootstrap only: the pull request that first adds this workflow has no
+      # driver on its base yet. This job is secretless, so falling back to the
+      # workflow revision cannot reach a credential. Once the workflow is on
+      # main the trusted base always supplies the driver.
+      - name: Fall back to the workflow revision when the base has no driver
+        id: driver-fallback
+        if: ${{ hashFiles('ci-control/.github/ci/go-race.py') == '' }}
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: ci-control-bootstrap
+          sparse-checkout: .github
+          persist-credentials: false
+      - name: Select the lane driver
+        id: driver
+        working-directory: ${{ github.workspace }}
+        run: |
+          if [ -f ci-control/.github/ci/go-race.py ]; then
+            echo "path=$GITHUB_WORKSPACE/ci-control/.github/ci/go-race.py" >> "$GITHUB_OUTPUT"
+          else
+            echo "path=$GITHUB_WORKSPACE/ci-control-bootstrap/.github/ci/go-race.py" >> "$GITHUB_OUTPUT"
+            echo "::warning title=race driver bootstrap::the trusted base has no lane driver; using the workflow revision in this secretless job"
+          fi
+      # Compiles the binary the cli lane's own wrappers and subprocesses build
+      # again, so they start from a warm within-run GOCACHE. A failure here is
+      # reported and warns, but lets the race run below report its own status.
+      # Cross-run caches are restore-only (workflow `cache-mode: read`), so no
+      # step here may depend on saving one.
+      - name: Prewarm the cmd/zwai race build
+        if: matrix.lane == 'cli'
+        id: prewarm
+        continue-on-error: true
+        working-directory: candidate/cmd/zwai
+        run: |
+          start=$SECONDS
+          status=0
+          go build -race -trimpath -o "$RUNNER_TEMP/zwai-race" . || status=$?
+          if [ "$status" -eq 0 ]; then
+            echo "go-race: lane=cli phase=prewarm status=ok duration_s=$((SECONDS-start))"
+          else
+            echo "go-race: lane=cli phase=prewarm status=failed duration_s=$((SECONDS-start))"
+            echo "::warning title=race prewarm failed::go build -race ./cmd/zwai failed; the race lane still runs and reports its own result"
+          fi
+          exit "$status"
+      - name: Race tests (${{ matrix.lane }})
+        run: |
+          out="$RUNNER_TEMP/go-race-${{ matrix.lane }}"
+          start=$SECONDS
+          status=0
+          python3 "${{ steps.driver.outputs.path }}" "${{ matrix.lane }}" "$out" || status=$?
+          echo "go-race: lane=${{ matrix.lane }} phase=job status=$([ "$status" -eq 0 ] && echo ok || echo failed) wall_s=$((SECONDS-start))"
+          exit "$status"
+      - name: Keep the race evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: go-race-${{ matrix.lane }}-pr-${{ needs.gate.outputs.pr }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/go-race-${{ matrix.lane }}/
+          if-no-files-found: warn
+          retention-days: 7
+
+  model-check:
+    name: Model checks (TLC)
+    needs: gate
+    # Every case runs; a filter, skip or allowed failure would turn the formal
+    # checks into decoration. The tool downloads the pinned tla2tools.jar and
+    # verifies its SHA-256 itself, so no other action fetches it.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/pull/${{ needs.gate.outputs.pr }}/merge
+          persist-credentials: false
+      - name: Verify the tested candidate
+        run: test "$(git rev-parse HEAD)" = "${{ needs.gate.outputs.merge_sha }}"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      # Each case keeps the tool's default 600-second budget. The explicit out
+      # directory is what the failure artifact below collects.
+      - name: Run every model case
+        run: python3 -u tools/model_check.py --fetch --out "$RUNNER_TEMP/model-check"
+      - name: Keep the TLC evidence for a failed case
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: model-check-evidence-pr-${{ needs.gate.outputs.pr }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/model-check/**/tlc.out
+            ${{ runner.temp }}/model-check/**/case.cfg
+          if-no-files-found: ignore
+          retention-days: 7
+
+  docs:
+    name: Documentation and Python tools
+    needs: gate
+    # macOS supplies the process-identity symbols two tool regressions read.
+    # On this ARM64 image the linker ad-hoc signs the test's own freshly built
+    # fixtures, which the real-code-signature assertion checks. `go` must also
+    # be on PATH for the real-writer compile test, so the Go action is set up
+    # here as well.
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/pull/${{ needs.gate.outputs.pr }}/merge
+          persist-credentials: false
+      - name: Verify the tested candidate
+        run: test "$(git rev-parse HEAD)" = "${{ needs.gate.outputs.merge_sha }}"
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Documentation and tool checks
+        run: make docs-check
