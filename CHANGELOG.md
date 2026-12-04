@@ -8,6 +8,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Desktop and Web wrap conversation process notes and expanded tool output
+  within the reading column even when a command preview is long.
 - Voice settings drawers keep their width limit in the redesigned Settings.
 - Scheduled findings keep their source notice visible when the execution
   process is folded.

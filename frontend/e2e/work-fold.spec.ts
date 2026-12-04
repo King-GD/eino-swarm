@@ -70,6 +70,54 @@ test("opens adjacent thinking and tools from one completed process row", async (
   await expect(page.locator('[data-slot="process-rows"]')).toHaveCount(0)
 })
 
+test("wraps process prose and expanded tool output inside a narrow conversation", async ({ page }) => {
+  await page.setViewportSize({ width: 1160, height: 770 })
+  await page.emulateMedia({ reducedMotion: "reduce" })
+  await page.route(/\/api\/threads\/[^/]+\/log(?:\?|$)/, async (route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    const base = { thread_id: new URL(route.request().url()).pathname.split("/")[3], turn_id: "wide-tool", agent_id: "manager", created_at: new Date().toISOString() }
+    const command = "printf " + Array.from({ length: 12 }, (_, i) => `fixture_value_${i}`).join(" ")
+    body.events = [
+      { ...base, seq: 1, kind: "reasoning", text: "Checking the fixture." },
+      { ...base, seq: 2, kind: "agent_message", message_id: "intermediate", text: "Progress note. ".repeat(12) + "**All expected records** are present." },
+      { ...base, seq: 3, kind: "tool_call", text: `exec(${JSON.stringify({ command })})`, tool_call_id: "wide-call" },
+      { ...base, seq: 4, kind: "tool_result", text: '{"stdout":"Fixture output","exit_code":0}', tool_call_id: "wide-call" },
+      { ...base, seq: 5, kind: "tool_call", text: 'update_graph({"citations":[]})', tool_call_id: "graph-call" },
+      { ...base, seq: 6, kind: "tool_result", text: JSON.stringify({ error: "The update could not be applied. ".repeat(12) + "End of fixture result." }), tool_call_id: "graph-call" },
+      { ...base, seq: 7, kind: "agent_message", message_id: "final", text: "Fixture complete." },
+      { ...base, seq: 8, kind: "done", text: "Fixture complete." },
+    ]
+    await route.fulfill({ response, json: body })
+  })
+  await freshConversation(page)
+  await page.getByTestId("turn-process").click()
+  const process = page.locator('[data-slot="process-rows"]')
+  await expect(process.getByRole("button", { name: /exec.*printf/ })).toBeVisible()
+  const prose = process.locator("p").filter({ hasText: "All expected records" })
+  const graph = process.getByRole("button", { name: /update_graph/ })
+  await graph.click({ position: { x: 28, y: 10 } })
+  const output = process.getByTestId("tool-output")
+  await expect(output).toContainText("End of fixture result.")
+
+  // Text can be present in the DOM and still be cut off by the fold container.
+  for (const [label, textBlock] of [["process prose", prose], ["expanded tool output", output]] as const) {
+    await expect(textBlock).toBeVisible()
+    const { overflow, lines } = await textBlock.evaluate((block) => {
+      const rightEdge = block.closest('[data-slot="process-rows"]')!.getBoundingClientRect().right
+      const text = document.createRange()
+      text.selectNodeContents(block)
+      const fragments = Array.from(text.getClientRects())
+      return {
+        overflow: Math.max(...fragments.map((line) => line.right - rightEdge)),
+        lines: new Set(fragments.map((line) => Math.round(line.top))).size,
+      }
+    })
+    expect.soft(overflow, `${label} stays inside the visible process column`).toBeLessThanOrEqual(1)
+    expect.soft(lines, `${label} wraps across multiple lines`).toBeGreaterThan(1)
+  }
+})
+
 for (const kind of ["reasoning", "tool"] as const) {
   test(`opens a single ${kind} without an outer group`, async ({ page }, info) => {
     // Replay fixtures exercise the same reducer and controls as stored history.
