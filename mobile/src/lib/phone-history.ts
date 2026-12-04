@@ -20,8 +20,8 @@ export function hasPhoneTurnStart(blocks: CompactBlock[], turnId: string, hasMor
 
 /** A boundary or a filtered empty bubble cannot give a reader conversation
  * context. Opening should keep paging until content can actually be painted. */
-export function hasPhoneHistoryContent(blocks: CompactBlock[]): boolean {
-  return foldPhoneItems(managerBlocks(blocks)).some((item) => {
+export function hasPhoneHistoryContent(blocks: CompactBlock[], quiet?: Set<string>): boolean {
+  return foldPhoneItems(managerBlocks(blocks, quiet)).some((item) => {
     if (item.type === "work") return true
     const block = item.block
     if (block.kind === "turn_end") return false

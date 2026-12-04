@@ -268,7 +268,7 @@ func (m *responsesModel) sendResponses(ctx context.Context, body map[string]any,
 		body["input"] = input[plan.prev.items:]
 	}
 	resp, err := m.postResponses(ctx, body)
-	if plan.cache != nil && err != nil && ctx.Err() == nil {
+	if plan.cache != nil && err != nil && ctx.Err() == nil && !singleGenerateDeadline(ctx) {
 		if rebuild, withoutStore := responsesRebuildReason(err, plan.prev != nil); rebuild {
 			if plan.prev != nil {
 				plan.forgetParent()

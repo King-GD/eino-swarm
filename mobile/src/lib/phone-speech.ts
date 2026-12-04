@@ -2,7 +2,7 @@ import { GATEWAY_AUDIO_PREFERENCES_EVENT } from "./gateway-audio-parameters"
 import { selectPhoneSpeech, speechExecutionKey, type VoiceOwner } from "./phone-speech-selection"
 import { authoritativeGatewayAudio, currentGatewayVoice, gatewayCapabilityAllows, GATEWAY_CAPABILITIES_EVENT } from "./gateway-capabilities"
 import { useEffect, useSyncExternalStore } from "react"
-import { speechRoute, type SpeechSnapshot } from "../../../frontend/src/lib/speech-types"
+import { speechRoute, type SpeechLanguage, type SpeechSnapshot } from "../../../frontend/src/lib/speech-types"
 import { speechPlayback } from "../../../frontend/src/lib/speech-media"
 import { transcriptionText } from "../../../frontend/src/lib/speech-text"
 import type { SpeechAudio } from "../../../frontend/src/lib/speech-stream"
@@ -204,7 +204,7 @@ export function usePhoneSpeech(sourceID?: string): PhoneSpeechState {
     outputReady: Boolean(speech?.output.enabled && speech.output.ready) }
 }
 
-async function call(operation: "transcribe" | "speak", input: Blob | string, signal: AbortSignal, sourceID?: string): Promise<string | SpeechAudio> {
+async function call(operation: "transcribe" | "speak", input: Blob | string, signal: AbortSignal, sourceID?: string, language?: SpeechLanguage): Promise<string | SpeechAudio> {
   const target = source
   const scoped = sourceID?.startsWith("gateway:") ? voiceSelection(sourceID) : undefined
   const speech = scoped ? scoped.speech : state.snapshot
@@ -231,7 +231,7 @@ async function call(operation: "transcribe" | "speak", input: Blob | string, sig
   try {
     let result: string | SpeechAudio
     if (owner === "phone") {
-      result = await localPhoneSpeechCall(operation, input, controller.signal)
+      result = await localPhoneSpeechCall(operation, input, controller.signal, language)
     } else if (owner === "gateway") {
       const pairedLink = target?.link
       if (target && pairedLink?.alive() && typeof target.cached?.snapshot[kind].user_disabled === "boolean") {
@@ -243,10 +243,10 @@ async function call(operation: "transcribe" | "speak", input: Blob | string, sig
       }
       const session = loadGatewaySession()
       if (!session) throw new SpeechCallError("unavailable")
-      result = await gatewaySpeechCall(speech!, session, operation, input, controller.signal)
+      result = await gatewaySpeechCall(speech!, session, operation, input, controller.signal, undefined, language)
     } else {
       if (!target?.link?.alive()) throw new SpeechCallError("unavailable")
-      result = await localSpeechCall(speech!, target.link, operation, input, controller.signal)
+      result = await localSpeechCall(speech!, target.link, operation, input, controller.signal, language)
     }
     check()
     if (typeof result !== "string" && "chunks" in result) {
@@ -262,6 +262,6 @@ export async function transcribePhoneSpeech(blob: Blob, signal: AbortSignal, sou
   if (!text.trim()) throw new SpeechCallError("empty")
   return text
 }
-export async function synthesizePhoneSpeech(text: string, signal: AbortSignal, sourceID?: string): Promise<SpeechAudio> {
-  return await call("speak", text, signal, sourceID) as SpeechAudio
+export async function synthesizePhoneSpeech(text: string, signal: AbortSignal, sourceID?: string, language?: SpeechLanguage): Promise<SpeechAudio> {
+  return await call("speak", text, signal, sourceID, language) as SpeechAudio
 }

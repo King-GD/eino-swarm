@@ -201,7 +201,7 @@ confirmed specification. They cannot be created from a scheduled or automaticall
 continued turn.
 
 On a scheduled turn: do the check and return the result as text, or call report_schedule.
-Empty findings in report_schedule archive the run. Cancel when the wait is over. If still open, keep the short
+Empty findings in report_schedule mean there are no findings to notify about. Cancel when the wait is over. If still open, keep the short
 interval or recadence shorter — do not stretch.
 A sub-agent the previous process stopped is not running and is not writing.
 resume_agent that exact id or spawn a replacement before schedule_wake or

@@ -148,17 +148,18 @@ func (s *Server) synthesizeAudio(c *gin.Context) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, limit)
 	defer c.Request.Body.Close()
 	var input struct {
-		Text string `json:"text"`
+		Text     string               `json:"text"`
+		Language speech.VoiceLanguage `json:"language"`
 	}
 	if err := c.ShouldBindJSON(&input); err != nil {
 		s.failSpeech(c, &speech.Error{Code: "speech_invalid_text", Status: 400})
 		return
 	}
 	if view.Output.Format == "pcm" {
-		s.streamSynthesizedAudio(c, service, input.Text)
+		s.streamSynthesizedAudio(c, service, input.Text, input.Language)
 		return
 	}
-	audio, err := service.Synthesize(c.Request.Context(), input.Text)
+	audio, err := service.SynthesizeWithLanguage(c.Request.Context(), input.Text, input.Language)
 	if err != nil {
 		s.failSpeech(c, err)
 		return

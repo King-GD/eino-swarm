@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test"
 import { writeFile } from "node:fs/promises"
 
+type GraphStage = HTMLDivElement & { __graphLinks?: () => { from: string; to: string; scope: boolean }[] }
+
 test("paired phones open the work graph and honor the PC setting", async ({ page }, info) => {
   await page.addInitScript(() => localStorage.setItem("zwai.phone.locale", "en"))
   await page.goto("/?mock=1&tick=0&graph=on")
@@ -84,6 +86,7 @@ test("a paired phone can replay and enrich the selected task graph", async ({ pa
   await expect(panel).toContainText("3 subjects")
   await expect(replay).toBeDisabled()
   await expect(enrich).toBeDisabled()
+  await expect(page.getByRole("button", { name: "Subjects and relationships", exact: true })).toHaveCount(0)
   await back.click()
   await back.click()
   await page.getByRole("button", { name: "Open Sweep the unused exports", exact: true }).click()
@@ -112,6 +115,48 @@ test("a paired phone can replay and enrich the selected task graph", async ({ pa
   await expect(original).toHaveCount(0)
 })
 
+test("a capable paired host offers subjects and relationships beside semantic enrichment", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("zwai.phone.locale", "en"))
+  await page.goto("/?mock=1&tick=0&graph=basic")
+  await page.getByRole("button", { name: "Back", exact: true }).click()
+  await page.getByRole("button", { name: "Open Sweep the unused exports", exact: true }).click()
+  await page.getByRole("button", { name: "Work records", exact: true }).click()
+  const panel = page.getByTestId("graph-panel")
+  const main = page.getByRole("button", { name: "Enrich from text", exact: true })
+  const subjects = page.getByRole("button", { name: "Subjects and relationships", exact: true })
+  await expect(panel).toContainText("3 subjects · 2 links")
+  await main.click()
+  await expect(panel.getByText("Semantic enrichment completed", { exact: true })).toBeVisible()
+  await expect(panel).toContainText("3 subjects · 2 links")
+  await subjects.click()
+  await expect(panel).toContainText("3 subjects · 3 links")
+})
+
+test("a paired phone connects disconnected findings using the selected scope", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("zwai.phone.locale", "en"))
+  await page.goto("/?mock=1&tick=0&graph=split")
+  await page.getByRole("button", { name: "Work records", exact: true }).click()
+  const panel = page.getByTestId("graph-panel")
+  const stage = panel.getByTestId("graph-stage")
+  const graphScope = page.getByRole("combobox", { name: "Graph scope", exact: true })
+
+  for (const scope of ["task", "project"]) {
+    await expect(graphScope).toHaveValue(scope)
+    await expect(panel).toContainText("4 subjects · 2 links")
+    await expect(panel.getByText("Dashed lines without arrows group records within the same task or project.")).toBeVisible()
+    await expect(panel.getByRole("list", { name: "Link types" })).toContainText("Same task or project")
+    await expect.poll(() => stage.evaluate((el) => (el as GraphStage).__graphLinks?.())).toEqual([
+      { from: "s1", to: "s2", scope: false }, { from: "s1", to: "s3", scope: false },
+      { from: "work-graph-scope", to: "s1", scope: true }, { from: "work-graph-scope", to: "s4", scope: true },
+    ])
+    if (scope === "task") {
+      await page.getByRole("button", { name: "Merge into project" }).click()
+      await page.getByText("Task graph merged into the project.").waitFor()
+      await graphScope.selectOption("project")
+    }
+  }
+})
+
 test("an older PC that cannot send the graph offers the update path", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("zwai.phone.locale", "en"))
   await page.goto("/?mock=1&tick=0&graph=large")
@@ -129,4 +174,70 @@ test("a few subjects with long results load across multiple graph frames", async
   await expect(todos.getByRole("listitem")).toHaveCount(6)
   await expect(todos.getByRole("listitem").last()).toContainText("Final evidence detail")
   await expect(page.getByRole("alert")).toHaveCount(0)
+})
+
+test("paired phone saves and undoes one selected durable message and disowns a stale correction", async ({ page }, info) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.addInitScript(() => localStorage.setItem("zwai.phone.locale", "en"))
+  await page.goto("/?mock=1&tick=0&graph=correction")
+  const transcript = page.getByTestId("transcript")
+  const quote = "The labelled sample is ready."
+  const prompt = `${quote} 记录：${quote}`
+  const input = page.getByRole("textbox", { name: "Message", exact: true })
+  await input.fill(prompt)
+  await page.getByRole("button", { name: /^(Send|Follow-up)$/ }).click()
+  const original = transcript.getByText(prompt, { exact: true })
+  const work = page.getByRole("button", { name: "Work records", exact: true })
+  const editor = page.getByRole("dialog", { name: "Update work records" })
+  const panel = page.getByTestId("graph-panel")
+
+  const openFromSelection = async () => {
+    await original.scrollIntoViewIfNeeded()
+    await original.evaluate((element, excerpt) => {
+      const text = element.firstChild!
+      const start = text.textContent!.lastIndexOf(excerpt)
+      const range = document.createRange()
+      range.setStart(text, start)
+      range.setEnd(text, start + excerpt.length)
+      window.getSelection()?.removeAllRanges()
+      window.getSelection()?.addRange(range)
+      document.dispatchEvent(new Event("selectionchange"))
+    }, quote)
+    const toolbar = page.getByRole("toolbar", { name: "Selected text actions" })
+    await expect(toolbar.getByRole("button", { name: "Add to chat" })).toBeVisible()
+    const correction = toolbar.getByRole("button", { name: "Fix graph", exact: true })
+    await expect(correction).toBeInViewport()
+    await expect(correction).toHaveText("Fix graph")
+    await correction.tap()
+    const source = editor.getByRole("region", { name: "Original message excerpt" })
+    await expect(source.getByText(quote, { exact: true })).toBeVisible()
+    await expect(source.getByRole("textbox")).toHaveCount(0)
+    await editor.getByRole("combobox", { name: "Subject", exact: true }).selectOption("s1")
+    await editor.getByRole("combobox", { name: "Object", exact: true }).selectOption("s2")
+    await editor.getByRole("textbox", { name: "Relationship", exact: true }).fill("tracks")
+  }
+
+  await openFromSelection()
+  const save = editor.getByRole("button", { name: "Save", exact: true })
+  await expect(save).toBeInViewport()
+  await expect(editor.getByRole("button", { name: "Cancel", exact: true })).toBeInViewport()
+  await page.screenshot({ path: info.outputPath("selected-graph-correction.png") })
+  await save.click()
+  await expect(page.getByText("Work records updated.", { exact: true })).toBeVisible()
+  await expect(panel).toContainText("3 subjects · 3 links")
+  await page.getByRole("button", { name: "Undo", exact: true }).click()
+  await expect(page.getByText("Work record change undone.", { exact: true })).toBeVisible()
+  await expect(panel).toContainText("3 subjects · 2 links")
+  await page.getByRole("button", { name: "Back", exact: true }).click()
+
+  await openFromSelection()
+  await page.evaluate(() => {
+    const url = new URL(location.href)
+    url.searchParams.set("graph_generation", "2")
+    history.replaceState(null, "", url)
+  })
+  await expect(editor).toHaveCount(0)
+  await expect(transcript).toBeVisible()
+  await work.click()
+  await expect(panel).toContainText("3 subjects · 2 links")
 })

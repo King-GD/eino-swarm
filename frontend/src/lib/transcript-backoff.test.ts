@@ -54,13 +54,14 @@ describe("model request backoff", () => {
     const quiet = reduceEvents(emptyTranscript(), [
       { ...event, seq: 1, kind: "schedule_fired" },
       { ...event, seq: 2, kind: "schedule_report", text: '{"quiet":true}' },
+      { ...event, seq: 3, kind: "done", schedule_quiet: true },
     ])
-    // A post-turn title or memory call may wait after the scheduled report.
-    const state = reduceEvent(quiet, { ...event, seq: 3, agent_id: "reviewer" })
+    // A post-turn title or memory call may wait after the terminal event.
+    const state = reduceEvent(quiet, { ...event, seq: 4, agent_id: "reviewer" })
     expect(state.quietTurns).toContain("tn_1")
     expect(state.agents[MANAGER_ID].blocks).toEqual([])
     expect(state.agents.reviewer).toBeUndefined()
-    expect(state.lastSeq).toBe(3)
+    expect(state.lastSeq).toBe(4)
   })
 
   it.each(["", "broken", "null", "{}", '{"wait_ms":"5000"}', '{"wait_ms":-1}', '{"wait_ms":1e400}'])

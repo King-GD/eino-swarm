@@ -171,7 +171,7 @@ func TestCompletionReadSurvivesRestartAndRewindCannotHideNewCompletion(t *testin
 		t.Fatal(err)
 	}
 	assertCompletion(t, s, th.ID, second.Seq, second.Seq)
-	if err := s.TruncateFromEventSeq(th.ID, second.Seq); err != nil {
+	if _, _, err := s.TruncateFromEventSeq(th.ID, second.Seq); err != nil {
 		t.Fatal(err)
 	}
 	assertCompletion(t, s, th.ID, first.Seq, first.Seq)
@@ -272,7 +272,7 @@ func TestCompletionSuppressedIdentitySurvivesRemovalAndRestart(t *testing.T) {
 			if err != nil || strings.Contains(string(raw), "terminal_seq") {
 				t.Fatalf("internal floor leaked: %s %v", raw, err)
 			}
-			if err := s.TruncateFromEventSeq(th.ID, ev.Seq); err != nil {
+			if _, _, err := s.TruncateFromEventSeq(th.ID, ev.Seq); err != nil {
 				t.Fatal(err)
 			}
 			if err := s.Close(); err != nil {
@@ -509,4 +509,31 @@ func TestCompletionDatabaseFailuresKeepErrorsAndState(t *testing.T) {
 			t.Fatal("quiet hid event database failure")
 		}
 	})
+}
+func TestSkippedEventInsertDoesNotAcknowledgeADurableEvent(t *testing.T) {
+	for _, kind := range []string{"ask_ready", "done"} {
+		t.Run(kind, func(t *testing.T) {
+			s := open(t)
+			thread := &Thread{Title: "waiting conversation"}
+			if err := s.CreateThread(thread); err != nil {
+				t.Fatal(err)
+			}
+			turn := &Turn{ThreadID: thread.ID}
+			if err := s.CreateTurn(turn); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.db.Exec(`CREATE TRIGGER skip_timeline_event BEFORE INSERT ON events BEGIN SELECT RAISE(IGNORE); END`).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := s.AppendEvent(&Event{ThreadID: thread.ID, TurnID: turn.ID, Kind: kind, AgentID: "manager"}); err == nil {
+				t.Fatal("SQLite ignored the event, but the caller was told it is durable")
+			}
+			if rows, err := s.ListEvents(thread.ID, 0, 0); err != nil || len(rows) != 0 {
+				t.Fatalf("replay after skipped insert = %+v, %v", rows, err)
+			}
+			if saved, err := s.GetThread(thread.ID); err != nil || saved.CompletedSeq != 0 || saved.TerminalSeqHighWater != 0 {
+				t.Fatalf("completion advanced without a stored terminal: %+v, %v", saved, err)
+			}
+		})
+	}
 }

@@ -3,51 +3,90 @@ package store
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
+	"time"
 
+	swarm "github.com/LubyRuffy/eino-swarm"
 	"gorm.io/gorm"
 )
+
+const KindRewound = "rewound"
+
+// RewindReplacement carries the input that must survive the same commit as
+// the cut. BeforeUser optionally persists the explicitly selected answer mode.
+type RewindReplacement struct {
+	Turn        *Turn
+	Message     Message
+	Attachments []Attachment
+	BeforeUser  *Event
+	UserEvent   Event
+}
 
 // TruncateFromEventSeq drops the named event and everything after it: later
 // turns, their model messages, their model-call records, and any queued
 // follow-up. Metadata owned by a removed turn is also dropped even if it
 // precedes that turn's user event. Earlier turns stay. A visible collaboration
-// view is invalidated in the same transaction. The in-memory counter
-// is not wound back, so a live subscriber's Last-Event-ID still lands on new
-// events instead of colliding with a seq that just vanished. A reopened store
-// reseeds from the rows that remain, so the caller must store a row above
-// the cut (the engine's rewind marker) to keep that true across a restart.
-func (s *Store) TruncateFromEventSeq(threadID string, fromSeq int64) error {
+// view is invalidated in the same transaction. The marker is committed with
+// the cut, above the removed events, so a reconnecting reader can always
+// discover the cut using its previous cursor. The returned turn IDs allow
+// the caller to retire any late writers for those turns.
+func (s *Store) TruncateFromEventSeq(threadID string, fromSeq int64) (Event, []string, error) {
+	return s.truncateFromEventSeq(threadID, fromSeq, nil)
+}
+
+// ReplaceFromEventSeq makes the edited input recoverable in the same
+// transaction that removes the original input and records the rewind.
+func (s *Store) ReplaceFromEventSeq(fromSeq int64, edit *RewindReplacement) (Event, []string, error) {
+	s.initTurn(edit.Turn)
+	edit.Message.ThreadID, edit.Message.TurnID = edit.Turn.ThreadID, edit.Turn.ID
+	edit.Message.CreatedAt = edit.Turn.StartedAt
+	edit.Message.Seq = s.nextSeq(s.msgSeq, edit.Turn.ThreadID, func() int64 {
+		return s.maxSeq(&Message{}, "seq", edit.Turn.ThreadID)
+	})
+	return s.truncateFromEventSeq(edit.Turn.ThreadID, fromSeq, edit)
+}
+
+func (s *Store) truncateFromEventSeq(threadID string, fromSeq int64, edit *RewindReplacement) (Event, []string, error) {
 	if fromSeq <= 0 {
-		return ErrNotFound
-	}
-	if _, err := s.GetThread(threadID); err != nil {
-		return err
-	}
-	ev, err := s.GetEvent(threadID, fromSeq)
-	if err != nil {
-		return err
-	}
-	turn, err := s.GetTurn(ev.TurnID)
-	if err != nil {
-		return err
+		return Event{}, nil, ErrNotFound
 	}
 
-	err = s.db.Transaction(func(tx *gorm.DB) error {
-		var later []Turn
-		if err := tx.Where("thread_id = ? AND seq >= ?", threadID, turn.Seq).Find(&later).Error; err != nil {
+	marker := Event{ThreadID: threadID, Kind: KindRewound, AgentID: swarm.DefaultManagerID, Text: strconv.FormatInt(fromSeq, 10)}
+	var ids []string
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		var cut Event
+		if err := tx.Where("thread_id = ? AND seq = ?", threadID, fromSeq).First(&cut).Error; err != nil {
 			return err
 		}
-		ids := make([]string, 0, len(later))
-		for _, t := range later {
-			ids = append(ids, t.ID)
+		var turn Turn
+		if err := tx.First(&turn, "thread_id = ? AND id = ?", threadID, cut.TurnID).Error; err != nil {
+			return err
 		}
+		var removed []Turn
+		if err := tx.Select("id", "seq").Where("thread_id = ? AND (id = ? OR seq >= ?)", threadID, turn.ID, turn.Seq).Order("seq").Find(&removed).Error; err != nil {
+			return err
+		}
+		marker.RewindFromTurn, marker.RewindFromTurnSeq = turn.ID, turn.Seq
+		marker.RewindThroughTurnSeq = removed[len(removed)-1].Seq
+		ids = make([]string, 0, len(removed))
+		for _, row := range removed {
+			ids = append(ids, row.ID)
+		}
+		if err := tx.Model(&Event{}).Distinct("turn_id").Where("thread_id = ? AND seq < ? AND turn_id IN ?", threadID, fromSeq, ids).
+			Order("turn_id").Pluck("turn_id", &marker.RewindTurns).Error; err != nil {
+			return err
+		}
+		seq, err := s.nextEventSeqOn(tx, threadID)
+		if err != nil {
+			return err
+		}
+		marker.Seq, marker.CreatedAt = seq, time.Now().UTC()
 		if err := rewindTaskPanels(tx, threadID, fromSeq, ids); err != nil {
 			return err
 		}
-		removed := tx.Where("thread_id = ? AND (seq >= ? OR turn_id IN ?)", threadID, fromSeq, ids).Delete(&Event{})
-		if removed.Error != nil {
-			return removed.Error
+		if err := tx.Where("thread_id = ? AND (seq >= ? OR turn_id IN ?)", threadID, fromSeq, ids).Delete(&Event{}).Error; err != nil {
+			return err
 		}
 		if err := tx.Where("thread_id = ? AND event_seq >= ?", threadID, fromSeq).Delete(&ThreadWakeDecision{}).Error; err != nil {
 			return err
@@ -83,18 +122,66 @@ func (s *Store) TruncateFromEventSeq(threadID string, fromSeq int64) error {
 		if err := s.clearBrokenCompact(tx, threadID); err != nil {
 			return err
 		}
-		if removed.RowsAffected == 0 && len(ids) == 0 {
-			return nil
+		if err := requireRewindInsert(tx.Create(&marker)); err != nil {
+			return err
 		}
-		return nil
+		if edit != nil {
+			if err := s.insertRewindReplacement(tx, edit); err != nil {
+				return err
+			}
+		}
+		return indexThread(tx, threadID)
 	})
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return Event{}, nil, ErrNotFound
+	}
 	if err != nil {
-		return fmt.Errorf("store: truncate from seq %d: %w", fromSeq, err)
+		return Event{}, nil, fmt.Errorf("store: truncate from seq %d: %w", fromSeq, err)
 	}
 	s.mu.Lock()
 	delete(s.followupSeq, threadID)
 	s.mu.Unlock()
-	return s.IndexThread(threadID)
+	return marker, ids, nil
+}
+
+func (s *Store) insertRewindReplacement(tx *gorm.DB, edit *RewindReplacement) error {
+	turn := edit.Turn
+	if err := requireRewindInsert(tx.Create(turn)); err != nil {
+		return err
+	}
+	for _, file := range edit.Attachments {
+		if err := bindAttachmentTurn(tx, turn.ThreadID, file.RelPath, turn.ID); err != nil {
+			return err
+		}
+	}
+	if err := requireRewindInsert(tx.Create(&edit.Message)); err != nil {
+		return err
+	}
+	if edit.BeforeUser != nil {
+		if err := s.insertRewindEvent(tx, turn, edit.BeforeUser); err != nil {
+			return err
+		}
+	}
+	return s.insertRewindEvent(tx, turn, &edit.UserEvent)
+}
+
+func (s *Store) insertRewindEvent(tx *gorm.DB, turn *Turn, ev *Event) error {
+	seq, err := s.nextEventSeqOn(tx, turn.ThreadID)
+	if err != nil {
+		return err
+	}
+	ev.ThreadID, ev.TurnID, ev.Seq, ev.CreatedAt = turn.ThreadID, turn.ID, seq, time.Now().UTC()
+	return requireRewindInsert(tx.Create(ev))
+}
+
+func requireRewindInsert(write *gorm.DB) error {
+	if write.Error != nil {
+		return write.Error
+	}
+	if write.RowsAffected != 1 {
+		return fmt.Errorf("store: expected one rewind insert, got %d", write.RowsAffected)
+	}
+	return nil
 }
 
 // GetEvent loads one timeline row by its per-conversation sequence number.

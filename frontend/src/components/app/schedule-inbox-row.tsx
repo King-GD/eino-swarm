@@ -5,6 +5,7 @@ import { useT } from "@/lib/use-t"
 import type { Schedule, ScheduleRun } from "@/lib/types"
 import {
   cadenceAmount,
+  formatScheduleTimestamp,
   isScheduleDue,
   scheduleCadenceSpec,
   scheduleHeadline,
@@ -84,6 +85,7 @@ export function ScheduleInboxRow({
 }) {
   const t = useT()
   const headline = scheduleHeadline(row) || row.id
+  const last = row.last_run_at
   const findings = unreadFindings(runs)
   const prompt = (row.prompt ?? "").trim()
   const blurb = (row.title ?? "").trim() && prompt && prompt !== (row.title ?? "").trim() ? prompt : ""
@@ -105,6 +107,15 @@ export function ScheduleInboxRow({
           <p className="mt-0.5 truncate text-xs text-muted-foreground">
             {scheduleMetaLine(row, t)}
           </p>
+          {last ? (
+            <time
+              data-testid="schedule-last"
+              dateTime={last}
+              className="mt-0.5 block text-xs text-muted-foreground"
+            >
+              {t("schedule.lastCheck", { time: formatScheduleTimestamp(last) })}
+            </time>
+          ) : null}
           {blurb ? (
             <p
               data-testid="schedule-row-blurb"

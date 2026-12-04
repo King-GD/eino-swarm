@@ -27,6 +27,15 @@ func TestStandaloneFindingsReuseOneConversationWithoutSurfacingQuietChecks(t *te
 		t.Helper()
 		provider.SetMockScheduleQuiet(quiet)
 		provider.SetMockScheduleFindings(!quiet)
+		if quiet {
+			if err := e.Store().UpdateSchedule(row.ID, map[string]any{"next_run_at": clock.Now()}); err != nil {
+				t.Fatal(err)
+			}
+			e.fireDueSchedules()
+			runs := scheduleRuns(t, e, row.ID)
+			run := waitForScheduleRun(t, e, runs[len(runs)-1].ID)
+			return waitForTurn(t, e, run.TurnID), run
+		}
 		turn, err := e.RunScheduleNow(row.ID)
 		if err != nil {
 			t.Fatal(err)

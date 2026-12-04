@@ -12,18 +12,22 @@ import (
 // newTurnRegistry is the one place a conversation's swarm is wired, so a
 // resumed turn cannot forget WorkerPreamble the way a copy-pasted block would.
 func (e *Engine) newTurnRegistry(builder swarm.ModelBuilder, toolset *tools.Set, pc *projectContext, turns ...*store.Turn) *swarm.Registry {
-	reg := swarm.NewRegistry()
-	reg.ModelBuilder = builder
-	e.bindSwarmLimits(reg)
 	var turn *store.Turn
 	if len(turns) > 0 {
 		turn = turns[0]
 	}
+	return e.buildTurnRegistry(builder, toolset, pc, turn, nil)
+}
+
+func (e *Engine) buildTurnRegistry(builder swarm.ModelBuilder, toolset *tools.Set, pc *projectContext, turn *store.Turn, preparedPlanMode *bool) *swarm.Registry {
+	reg := swarm.NewRegistry()
+	reg.ModelBuilder = builder
+	e.bindSwarmLimits(reg)
 	e.wireWorkerSurface(reg, toolset, pc, turn)
 	if turn != nil {
 		e.wireWorkerModelRecovery(reg, turn)
 		e.wireGraphRegistry(reg, turn)
-		e.wireTaskPanelRegistry(reg, toolset, turn)
+		e.wireTaskPanelRegistry(reg, toolset, turn, preparedPlanMode)
 		config := reg.WorkerConfiguration()
 		config.Tag = turn.ID
 		config.RecoveredModels = turn.WorkerModelRecovery

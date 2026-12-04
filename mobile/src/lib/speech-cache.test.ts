@@ -57,6 +57,14 @@ describe("PC-owned phone speech configuration", () => {
     expect(saveSpeechCache(pc, { ...snapshot, output: { ...snapshot.output, format: "pcm" } })?.snapshot.output.format).toBe("pcm")
     expect(loadSpeechCache(pc)?.snapshot.output.format).toBe("pcm")
   })
+
+  it("round-trips optional localized personal voices through the paired cache", () => {
+    const raw = { ...snapshot, output: { ...snapshot.output, execution: "pc_local", voice_zh: "speaker-zh", voice_en: "speaker-en" } }
+    expect(saveSpeechCache(pc, raw)?.snapshot.output).toMatchObject({ voice_zh: "speaker-zh", voice_en: "speaker-en" })
+    expect(loadSpeechCache(pc)?.snapshot.output).toMatchObject({ voice_zh: "speaker-zh", voice_en: "speaker-en" })
+    expect(saveSpeechCache(pc, { ...raw, output: { ...raw.output, voice_zh: "中".repeat(86) } })).toBeUndefined()
+    expect(saveSpeechCache(pc, { ...raw, output: { ...raw.output, voice_en: 3 } })).toBeUndefined()
+  })
   it("retains safe gateway settings for this exact pairing when the PC is offline", () => {
     saveSpeechCache(pc, { ...snapshot, api_key: "must-not-copy", input: { ...snapshot.input, token: "must-not-copy" } }, 123)
     const stored = loadSpeechCache(pc)

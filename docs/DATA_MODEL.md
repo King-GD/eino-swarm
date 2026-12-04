@@ -275,6 +275,9 @@ graphs. The behavior (merge, identity keys, statuses,
 evidence, limits) is in [Work graph](GRAPH.md); this is the schema. Models:
 `internal/store/graph_models.go`; writes: `internal/store/graph_write.go`,
 `graph_todo.go`, `graph_merge.go`; reads: `graph_read.go`, `graph_digest.go`.
+`graph_curation.go` and `graph_aliases.go` resolve legacy search, directory,
+prose and duplicate IP entries at read time using the recorded provenance.
+The curation keeps the original rows and does not need a schema migration.
 
 Every row except `graph_subject_keys` records the conversation (`thread_id`),
 turn (`turn_id`), agent (`agent_id`) and worker generation that wrote it.
@@ -295,6 +298,7 @@ the last writer.
 | `evidence` | JSON array | event references (`thread_id`, `turn_id`, `seq`) or `http(s)` URLs; `confirmed` requires it |
 | `found_by_todo` | text, indexed | the to-do whose settlement first brought the subject in |
 | `version` | int64, not null | starts at 1; changing an attribute or status needs the current value |
+| `hidden_by_correction_undo` | bool | an unchanged subject created by an undone manual correction is hidden while it has no active relationship or to-do |
 | `thread_id`, `turn_id`, `agent_id`, `generation` | | original author; never change |
 | `updated_*` | | last writer, see above |
 | `created_at`, `updated_at` | time | |
@@ -320,7 +324,10 @@ subject.
 | `attrs` | JSON object | optional, at most 16 entries of 2048 bytes |
 | `evidence` | JSON array | as for subjects |
 | `found_by_todo` | text, indexed | |
-| `thread_id`, `turn_id`, `agent_id`, `generation`, `created_at` | | author. Links are not updated in place |
+| `version`, `status` | int64, text | stable link ID with `current` or `superseded` status |
+| `history` | JSON array | earlier version, status, attributes, evidence and manual-correction metadata saved atomically with a correction |
+| `human_recorded`, `human_through_seq` | bool, int64 | manual correction and the highest conversation sequence existing at that edit; an automatic write needs newer evidence to change it |
+| `thread_id`, `turn_id`, `agent_id`, `generation`, `created_at` | | original author |
 
 ### `graph_todos`
 
@@ -332,9 +339,10 @@ An ordered list; not nodes of the graph.
 | `owner_id` | text, not null | index `idx_graph_todo_owner` (`owner_id`, `position`) |
 | `title` | text, not null | at most 300 characters (column 1200 bytes) |
 | `about` | text, indexed | optional subject ID the to-do is about |
-| `status` | text, not null | `open`, `doing`, `done`, `failed` |
+| `status` | text, not null | `open`, `doing`, `done`, `failed`, `superseded` |
 | `result` | text | required for `failed`; at most 4000 characters |
-| `evidence` | JSON array | `done` requires it |
+| `evidence` | JSON array | settlement evidence |
+| `origin_evidence` | JSON array | evidence of the original proposal |
 | `position` | int, not null | priority: dense, zero-based, owned by the list; a write places an item with `before` |
 | `version` | int64, not null | |
 | `settled_at` | time, nullable | set when the to-do became `done` or `failed` |
@@ -353,9 +361,9 @@ on (`owner_id`, `revision`).
 |---|---|---|
 | `id` | integer, PK | |
 | `owner_id`, `revision` | | see above |
-| `request_key` | text, nullable, unique | the trusted tool-call identity or merge receipt keyed by source task, source revision and destination |
+| `request_key` | text, nullable, unique | the trusted tool-call identity, merge receipt keyed by source task, source revision and destination, or manual correction keyed by task and request ID |
 | `request_hash` | text | binds the call to its exact body; the same call id with a different body is refused, the same body returns the original receipt |
-| `payload` | text | the committed result (frozen receipt) as JSON |
+| `payload` | text | the committed result (frozen receipt) as JSON; manual corrections include affected link versions and digests used to verify undo |
 | `thread_id` | text, indexed | the conversation that committed the batch, so omitting it from a backup can drop its batches from a shared graph |
 | `created_at` | time | |
 
@@ -384,8 +392,9 @@ on (`owner_id`, `revision`).
 - **Turn flags.** `turns.work_ledger` and `turns.work_ledger_read_only` are the
   frozen switches (see [`turns`](#turns--one-request-and-everything-done-to-answer-it)).
   `turns.graph_replay` marks a turn that walks completed rounds into the graph
-  from stored evidence. `turns.graph_replay_mode` distinguishes local replay
-  and explicit semantic enrichment. Local writes use the source tool-result
+  from stored evidence. `turns.graph_replay_mode` distinguishes local replay,
+  basic enrichment and detailed enrichment. Basic enrichment records separate
+  subject and relationship receipts for an original source event. Local writes use the source tool-result
   event as the receipt identity. A local clear records its replay-turn identity
   with the new empty revision so recovery can keep already committed batches.
 
@@ -650,11 +659,12 @@ The `id` is the handle the whole troubleshooting story hangs off: the UI shows i
 | `nuwa_enabled` | legacy: set only by turns the removed Nuwa mode started. Nothing writes it now; recovery reads it to end such a turn with "the Nuwa mode was removed" instead of resuming it |
 | `work_ledger`, `work_ledger_read_only` | whether this turn had the graph tools (`swarm.graph` on when it started) and whether planning or disabled automatic recording limited them to reading, frozen for recovery. The columns keep the names they had when the same flags froze the removed work tools; the Go fields are `GraphTools` / `GraphReadOnly` and the JSON is `graph_tools` / `graph_read_only`. An interrupted turn with the flag recovers with the graph tools |
 | `graph_replay` | this turn records findings from the conversation's completed rounds |
-| `graph_replay_mode` | `local` uses persisted tool results, `semantic` uses selected answer excerpts. An empty mode keeps the historical recovery path |
+| `graph_replay_mode` | `local` uses persisted tool results, `semantic_basic` writes subjects and then relationships, and `semantic` runs detailed enrichment |
 | `graph_clear` | explicitly clear the task graph before replay. A local clear's receipt prevents a second clear after restart of the same turn |
 | `goal_continue` | true when the runtime started this turn to keep pursuing an open `/goal`. The timeline records `goal_continued`, not `user_message` |
 | `schedule_run_id` | set when this turn is a scheduled fire; empty for every other origin. Trace joins the run through it |
-| `quiet` | true when a scheduled turn had nothing to report. The row stays for `zwai trace`; the transcript hides the bubbles |
+| `schedule_result_visible` | durably set for Run now or an in-flight scheduled check viewed in Chat |
+| `quiet` | true when a successful scheduled turn is hidden in Chat. The turn and original report remain in Trace |
 | `schedule_continue` | true when the engine started this turn because a schedule fired. The timeline records `schedule_fired`, not `user_message` |
 | `started_at`, `ended_at`, `duration_ms` | `ended_at` is null while running |
 
@@ -713,6 +723,7 @@ stream still walks forward.
 | `text` | the payload. For `spawned` this is the worker's system prompt (host snapshot plus the task). Older rows stored the role name here; `role` is the reliable role field. For `tool_result` this is the tool's stdout with newlines kept (clipped at 64k runes), not a one-line summary. Graph tool calls and results stored here name a credential attribute and omit its value. For `account_profile` it is JSON with the official name, alias, tool allowlist and guidance length, never the guidance text. For `mcp_catalog` it is the frozen MCP mount decision: mode, percent, window, budget, schema token count and per-server id/mode/error/remotes/skipped, never an endpoint, credential or schema body |
 | `graph_write` | bool, default false, internal only. Set on the tool result of an `update_graph` that committed. The unrecorded-result count moves only at this mark; a `read_graph` result, a refused write, and a replay stay work-record traffic and do not count as caught up |
 | `tool_call_id` | pairs `tool_call` with `tool_result` (and live `tool_delta`); agents issue several at once and they finish out of order |
+| `schedule_quiet` | nullable bool on a successful scheduled terminal. The stored Chat decision travels with live and paged events. Legacy rows omit it |
 | `message_id` | optional identity of one streamed model output. Worker checkpoints across manager turns retain it; a new model round or restored stream gets another identity. Legacy rows remain empty. It does not replace event seq or tool-call identity |
 | `err` | set on `error` and on a failed `finished` |
 | `images` | JSON array of pasted input references on `user_message` / `steer`. A completed `image_generation` event stores the one generated reference with dimensions and uses its image ID as `message_id` |

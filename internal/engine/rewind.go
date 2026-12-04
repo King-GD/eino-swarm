@@ -3,7 +3,6 @@ package engine
 import (
 	"errors"
 	"fmt"
-	"strconv"
 	"time"
 
 	swarm "github.com/LubyRuffy/eino-swarm"
@@ -14,7 +13,7 @@ import (
 // be resent from that position; its text is the first removed seq. A live
 // client needs the cut point to drop the rows that just vanished, and one
 // that lagged or reconnected finds it through catch-up because it is stored.
-const KindRewound = "rewound"
+const KindRewound = store.KindRewound
 
 var rewindWait = 30 * time.Second
 
@@ -30,6 +29,10 @@ func (e *Engine) peekRewind(threadID string, fromSeq int64) ([]store.ImageRef, e
 }
 
 func (e *Engine) applyRewind(threadID string, fromSeq int64) error {
+	return e.commitRewind(threadID, fromSeq, nil)
+}
+
+func (e *Engine) commitRewind(threadID string, fromSeq int64, edit *store.RewindReplacement) error {
 	rt := e.runtimeFor(threadID)
 	if st := rt.status(); st.Running {
 		runningID := st.TurnID
@@ -45,36 +48,53 @@ func (e *Engine) applyRewind(threadID string, fromSeq int64) error {
 		e.waitTurnClosed(runningID, rewindWait)
 	}
 
-	cut, err := e.store.GetEvent(threadID, fromSeq)
-	if err != nil {
-		return err
+	// Storage commits the cut and its replay marker together. Publish under
+	// recordMu so a later event cannot reach the subscriber before the cut.
+	// The runtime lock keeps a parked Registry's durable owner in step with
+	// the cut. Failed writes leave that Registry attached to the old turn.
+	rt.mu.Lock()
+	if rt.running {
+		rt.mu.Unlock()
+		return ErrBusy
 	}
-	turn, err := e.store.GetTurn(cut.TurnID)
-	if err != nil {
-		return err
-	}
-	turns, err := e.store.ListTurns(threadID)
-	if err != nil {
-		return err
-	}
-	drop := make([]string, 0, len(turns))
-	for _, t := range turns {
-		if t.Seq >= turn.Seq {
-			drop = append(drop, t.ID)
-		}
-	}
-
 	e.recordMu.Lock()
-	err = e.store.TruncateFromEventSeq(threadID, fromSeq)
+	var marker store.Event
+	var drop []string
+	var err error
+	var retired *swarm.Registry
+	if edit == nil {
+		marker, drop, err = e.store.TruncateFromEventSeq(threadID, fromSeq)
+	} else {
+		edit.UserEvent = store.Event{Kind: KindUser, AgentID: swarm.DefaultManagerID, Text: edit.Turn.UserText, Images: edit.Message.Images}
+		marker, drop, err = e.store.ReplaceFromEventSeq(fromSeq, edit)
+	}
 	if err == nil {
 		for _, id := range drop {
 			e.droppedTurns[id] = struct{}{}
+			if rt.turnID == id && rt.parked != nil {
+				retired, rt.parked = rt.parked, nil
+				rt.dropParkedMCPExecutionLocked(retired)
+				if rt.workerAccounting != nil && rt.workerAccounting.registry == retired {
+					rt.workerAccounting = nil
+				}
+			}
 		}
-		e.recordRewindLocked(threadID, fromSeq)
+		e.broadcast(marker)
+		if edit != nil {
+			if edit.BeforeUser != nil {
+				e.broadcast(*edit.BeforeUser)
+			}
+			edit.Turn.UserEventStored = true
+			e.broadcast(edit.UserEvent)
+		}
 	}
 	e.recordMu.Unlock()
+	rt.mu.Unlock()
 	if err != nil {
 		return err
+	}
+	if retired != nil {
+		retired.Close()
 	}
 	e.generations.Lock()
 	delete(e.generations.threads, threadID)
@@ -83,24 +103,17 @@ func (e *Engine) applyRewind(threadID string, fromSeq int64) error {
 	return nil
 }
 
-// recordRewindLocked stores and broadcasts the cut in the truncation's
-// recordMu critical section (modelled in models/stream). A row recorded in
-// between would reach readers before the cut and be erased by it; an
-// unstored marker is lost to a reader that lags or reconnects; and its seq
-// keeps a restarted counter above the removed rows, which a reader may still
-// hold as its resume cursor.
-func (e *Engine) recordRewindLocked(threadID string, fromSeq int64) {
-	marker := store.Event{
-		ThreadID: threadID,
-		Kind:     KindRewound,
-		AgentID:  swarm.DefaultManagerID,
-		Text:     strconv.FormatInt(fromSeq, 10),
+// The edit already owns its new timeline position. Expose preparation errors
+// on that turn, where it can be retried, and acknowledge the committed input.
+func (e *Engine) finishCommittedEdit(turn *store.Turn, cause error) (*store.Turn, error) {
+	if err := e.store.FinishTurn(turn.ID, store.TurnError, "", cause.Error()); err != nil {
+		e.logPersistFailure("could not close accepted edit", err, "thread", turn.ThreadID, "turn", turn.ID)
+		return turn, nil
 	}
-	if err := e.store.AppendEvent(&marker); err != nil {
-		e.log.Warn("could not persist a rewind marker", "thread", threadID, "from", fromSeq, "err", err)
-		marker.Seq, marker.CreatedAt = 0, time.Now().UTC()
-	}
-	e.broadcast(marker)
+	turn.Status, turn.Error = store.TurnError, cause.Error()
+	e.record(store.Event{ThreadID: turn.ThreadID, TurnID: turn.ID, Kind: swarm.NotifyError.String(),
+		AgentID: swarm.DefaultManagerID, Err: turn.Error})
+	return turn, nil
 }
 
 func (e *Engine) waitTurnClosed(turnID string, d time.Duration) {

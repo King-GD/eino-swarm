@@ -20,6 +20,7 @@ import {
 } from "@/lib/appearance"
 import { ApiError, api } from "@/lib/api"
 import { graphAPI } from "@/lib/graph/api"
+import type { GraphEnrichmentMode } from "@/lib/graph/types"
 import type { DeliveryOptions, InsertMode } from "@/lib/delivery-mode"
 import { parseSlashSubmit } from "@/lib/slash-core"
 import { imageGenerationErrorKey } from "@/lib/messages-image-generation"
@@ -101,6 +102,7 @@ export interface AppState extends ScheduleSlice {
   models: ModelInfo[]
   threads: Thread[]
   activeId?: string
+  rejectedEdit?: { threadId: string; seq: number; text: string }
   creatingThread: boolean
   transcript: TranscriptState
   status: ThreadStatus
@@ -164,7 +166,7 @@ export interface AppState extends ScheduleSlice {
   reorderThreads: (ids: string[]) => Promise<void>
   send: (text: string, images?: SendImage[], opts?: DeliveryOptions & { steer?: boolean; command?: "goal" | "plan"; files?: string[]; fromEventSeq?: number; threadId?: string; historyReport?: boolean }) => Promise<boolean>
   /** Starts a turn that records what this conversation has already established. */
-  extractGraph: (threadId: string, clear?: boolean, ownerId?: string, semantic?: boolean) => Promise<boolean>
+  extractGraph: (threadId: string, clear?: boolean, ownerId?: string, semantic?: boolean | GraphEnrichmentMode) => Promise<boolean>
   continueFailed: (turnId: string) => Promise<boolean>
   setGoal: (text: string, threadId?: string) => Promise<boolean>
   setPlan: (text: string, threadId?: string) => Promise<boolean>
@@ -174,6 +176,7 @@ export interface AppState extends ScheduleSlice {
   answerAsk: (
     callId: string,
     answers: Record<string, { answers: string[] }>,
+    expectedTurnId?: string,
   ) => Promise<void>
   editGoal: (text: string) => Promise<boolean>
   resumeGoal: () => Promise<void>
@@ -220,7 +223,7 @@ function inflightKey(id: string | undefined, text: string) {
 
 const THEME_KEY = "zwai.theme"
 
-export const useApp = create<AppState>((set, get) => ({
+export const useApp = create<AppState>((set, get, store) => ({
   models: [],
   threads: [],
   creatingThread: false,
@@ -426,7 +429,7 @@ export const useApp = create<AppState>((set, get) => ({
     await loadOpenedThread(
       id, get, set,
       () => get().activeId === id && generation === openGeneration,
-      (stream) => { threadStream = stream }, message, guess, opts?.keepList,
+      (stream) => { threadStream = stream }, message, guess, store.subscribe, opts?.keepList,
     )
   },
 
@@ -553,6 +556,7 @@ export const useApp = create<AppState>((set, get) => ({
           cut?.images,
         ),
         followups: [],
+        rejectedEdit: undefined,
         status: withRunningClock(s.status),
         threads: s.activeId ? setThreadRunning(s.threads, s.activeId, true) : s.threads,
         error: undefined,
@@ -570,7 +574,10 @@ export const useApp = create<AppState>((set, get) => ({
         const recovery = get().openThread(id)
         const recoveryGeneration = openGeneration
         await recovery
-        if (get().activeId === id && openGeneration === recoveryGeneration) set({ error: message(e) })
+        if (get().activeId === id && openGeneration === recoveryGeneration) {
+          set({ error: message(e), rejectedEdit: { threadId: id, seq: from, text } })
+          if (cut?.turnId) await get().loadUntilTurn(cut.turnId)
+        }
         return false
       }
     }
@@ -594,7 +601,12 @@ export const useApp = create<AppState>((set, get) => ({
           set({ error: "Attachments cannot be sent as an answer to a pending question. Answer the question with text first; the draft was kept." })
           return false
         }
-        await api.answerTurn(id, { text })
+        const turn = status.turn_id
+        const call = id === get().activeId
+          ? get().transcript.agents.manager?.blocks.filter((block) =>
+            block.turnId === turn && block.question?.pending).at(-1)?.question?.callId
+          : undefined
+        await api.answerTurn(id, { text, ...(turn ? { expected_turn_id: turn } : {}), ...(call ? { call_id: call } : {}) })
         set({ error: undefined })
         return true
       }

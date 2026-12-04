@@ -70,6 +70,19 @@ class CaseTable(unittest.TestCase):
         model = mc.MODELS["worker-generation-receipts"]
         self.assertEqual(model.spec.name, "WorkerGenerationReceipts.tla")
 
+    def test_conversation_admission_and_replay_remain_in_the_full_suite(self):
+        for name, filename in (("rewrite-admission", "RewriteAdmission.tla"),
+                               ("rewind-projection", "RewindProjection.tla"),
+                               ("rewind-parked", "RewindParkedOwnership.tla"),
+                               ("phone-watch-replay", "PhoneWatchReplay.tla"),
+                               ("queued-turn-admission", "QueuedTurnAdmission.tla"),
+                               ("ask-answer", "AskAnswerAdmission.tla"),
+                               ("ask-batch", "AskBatchAdmission.tla"),
+                               ("continue-pause", "ContinuePauseAdmission.tla"),
+                               ("plan-mode-admission", "PlanModeAdmission.tla")):
+            with self.subTest(model=name):
+                self.assertEqual(mc.MODELS[name].spec.name, filename)
+
     def test_graph_protocol_models_remain_in_the_full_suite(self):
         # Case coverage within a module cannot detect deletion of that module
         # and all its cases together.

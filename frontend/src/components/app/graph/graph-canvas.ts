@@ -7,12 +7,15 @@ export interface CanvasNode extends NodeObject {
   slot: number
   ring: Ring
   radius: number
+  scope?: true
 }
 
 export interface CanvasLink {
   source: CanvasNode
   target: CanvasNode
   retracted: boolean
+  scope?: true
+  unverifiedLegacyReplay?: boolean
 }
 
 export interface Palette {
@@ -53,6 +56,22 @@ export function ringDash(ring: Ring): number[] {
 export function drawNode(node: CanvasNode, ctx: CanvasRenderingContext2D, zoom: number, state: DrawState, palette: Palette) {
   const x = node.x ?? 0
   const y = node.y ?? 0
+  if (node.scope) {
+    const size = node.radius * RING_SCALE
+    ctx.save()
+    ctx.strokeStyle = palette.muted
+    ctx.fillStyle = palette.background
+    ctx.lineWidth = Math.max(2, 0.5 / zoom)
+    ctx.beginPath()
+    ctx.moveTo(x, y - size)
+    ctx.lineTo(x + size, y)
+    ctx.lineTo(x, y + size)
+    ctx.lineTo(x - size, y)
+    ctx.closePath()
+    ctx.fill(); ctx.stroke()
+    ctx.restore()
+    return
+  }
   const retracted = node.ring === "retracted"
   const marked = state.highlighted.has(node.id)
   const color = retracted ? palette.muted : palette.slot(node.slot)
@@ -75,6 +94,7 @@ export function drawNode(node: CanvasNode, ctx: CanvasRenderingContext2D, zoom: 
  *  told otherwise, which would paint the real palette and make nodes
  *  unclickable, so the hit area is painted separately. */
 export function drawPointerArea(node: CanvasNode, color: string, ctx: CanvasRenderingContext2D) {
+  if (node.scope) return
   ctx.fillStyle = color
   ctx.beginPath()
   ctx.arc(node.x ?? 0, node.y ?? 0, node.radius * RING_SCALE + 2, 0, Math.PI * 2)
@@ -87,8 +107,8 @@ export function drawLink(link: CanvasLink, ctx: CanvasRenderingContext2D, zoom: 
   const dy = (end.y ?? 0) - (start.y ?? 0)
   const length = Math.hypot(dx, dy)
   if (!length) return
-  const marked = state.highlighted.has(start.id) && state.highlighted.has(end.id)
-  const angle = Math.atan2(dy, dx)
+  const unverified = link.unverifiedLegacyReplay
+  const marked = !unverified && state.highlighted.has(start.id) && state.highlighted.has(end.id)
   const gap = NODE_RADIUS * 1.6
   const x1 = (start.x ?? 0) + (gap * dx) / length
   const y1 = (start.y ?? 0) + (gap * dy) / length
@@ -96,12 +116,19 @@ export function drawLink(link: CanvasLink, ctx: CanvasRenderingContext2D, zoom: 
   const y2 = (end.y ?? 0) - (gap * dy) / length
   ctx.save()
   if (link.retracted) ctx.globalAlpha = 0.4
-  else if (state.highlighted.size && !marked) ctx.globalAlpha = 0.3
-  ctx.strokeStyle = ctx.fillStyle = marked ? palette.highlight : palette.edge
+  else if (unverified) ctx.globalAlpha = 0.65
+  else if (!link.scope && state.highlighted.size && !marked) ctx.globalAlpha = 0.3
+  ctx.strokeStyle = ctx.fillStyle = link.scope || unverified ? palette.muted : marked ? palette.highlight : palette.edge
   ctx.lineWidth = marked ? Math.max(2, 0.8 / zoom) : Math.max(1, 0.25 / zoom)
-  // Links are never dashed: a dashed line already means "not analysed yet" on a node.
-  ctx.setLineDash([])
+  // A scope line is undirected and visually distinct from a relationship arrow.
+  const dashScale = Math.max(1, 1 / zoom)
+  ctx.setLineDash(link.scope ? [4 * dashScale, 3 * dashScale] : unverified ? [2 * dashScale, 4 * dashScale] : [])
   ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke()
+  if (link.scope) {
+    ctx.restore()
+    return
+  }
+  const angle = Math.atan2(dy, dx)
   const ax = x2 + 2 * Math.cos(angle)
   const ay = y2 + 2 * Math.sin(angle)
   ctx.beginPath()
@@ -131,7 +158,7 @@ export function drawLabels(ctx: CanvasRenderingContext2D, zoom: number, nodes: r
     if (!overlaps(ring, viewport)) return []
     rings.push(ring)
     if (x < viewport.left || x > viewport.right || y < viewport.top || y > viewport.bottom || !node.label) return []
-    const priority = node.id === state.hovered ? 3 : node.id === state.selected ? 2 : state.highlighted.has(node.id) ? 1 : 0
+    const priority = node.id === state.hovered ? 3 : node.id === state.selected ? 2 : node.scope || state.highlighted.has(node.id) ? 1 : 0
     if (!priority && node.radius * zoom * 2 < FONT_SIZE / 2) return []
     return [{ node, x, ring, priority }]
   }).sort((a, b) => b.priority - a.priority)

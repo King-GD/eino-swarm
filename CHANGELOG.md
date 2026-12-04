@@ -8,10 +8,42 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Editing and resending commits the history cut and the replacement input
+  together. A refused write keeps the previous conversation, and desktop and
+  Web reopen the editor with the unsent text.
+- Paired phones resume watch from the last stored event and keep newer live
+  updates when the initial snapshot arrives late. Desktop, Web and phone
+  rewind remove deleted turns from live and paged history.
+- Queued messages survive a refused turn start and stay queued when a new
+  turn is already awaiting an answer. A delayed automatic drain leaves a
+  stopped successor's queue available.
+- A history report rejected during turn admission leaves no visible turn or
+  report marker in the conversation.
+- Human questions accept one answer for the current turn and call. Parallel
+  `ask_user` calls cannot replace an active question, and delayed acknowledgements
+  keep later questions available.
+- A planning mode change prevents an in-flight turn from starting with an
+  older tool set. Implementation uses the saved plan it accepted and retains
+  its identity after restart. A failed admission leaves newer planning edits intact.
+- After an invalid scheduling classification, the retry can cite numbered
+  source passages from the same answer. The engine retrieves the original
+  text before checking the persisted plan. (`C-009`)
+- The final-answer classifier extracts concrete schedules claimed for this app.
+  Observations about external automation can stay in the answer without extra
+  quote extraction. When the checker still fails, the final message explains
+  that the answer could not be published. (`C-009`)
+- Desktop, Web and paired phones show the last check time for a recurring
+  wait after it runs. Manual and watched checks keep their conversation
+  output when the report has no findings. Unattended empty checks stay quiet
+  after successful completion.
 - Desktop and Web expose first-byte and stream idle limits under Settings →
   Swarm. Both timeout messages link to the corresponding local Agent setting.
   A retry uses the saved limits when it opens a new model client. A paired
   phone's PC timeouts sheet displays any active local Agent overrides.
+- Work records connect each visible group through the task on the canvas and
+  keep the complete file path in node details. Old generated directory chains
+  are filtered on read. Historical links without verified sources are marked
+  separately on the canvas.
 - The last automatic goal continuation keeps waiting for a still-running
   delegated generation instead of asking for another click after the ordinary
   collection wake has been used. An already-open card for that same generation
@@ -56,8 +88,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   legend shows the colors for the node kinds drawn in the current graph.
 - Personal model catalog refresh is transactional: any still-matching discovery
   failure refuses the whole refresh and leaves every listed catalog unchanged.
-- Graph replay accepts only `local` and `semantic` modes. The empty/legacy
-  model-walker path is removed; unknown modes fail closed.
+- Graph replay supports local replay, basic text enrichment and detailed
+  enrichment. Unrecognized modes are rejected.
 - Removed the unused batched `DecidePredicates` API that disagreed with
   `DecidePredicate` on official-source selection, and deleted the unused
   MCP `ToolAliasConfigs` helper in favor of `RegisteredToolsNode`.
@@ -71,6 +103,16 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   with one bounded reconnect in the same request.
 
 ### Added
+
+- Configure separate Chinese and English voices in the Read aloud model
+  settings. A selection uses the detected language for all its segments and
+  falls back to the default voice when a language choice is unset.
+- Select saved conversation text to add or correct a task relationship on
+  desktop, Web or a paired phone. Work records also offers editing, withdrawal
+  and undo without a model call.
+- Work records offers **Subjects and relationships**, which displays named
+  subjects before looking for explicit relationships. **Enrich from text** remains available for corrections
+  to existing relationships and to-dos.
 
 - Skill evaluation can compare frozen catalog variants and audit recorded
   task reads by catalog and revision. Maintenance reads leave task usage counts
@@ -964,6 +1006,9 @@ and UI font updates, and desktop distribution builds. Each platform is published
 only after its own acceptance; older mobile deliveries retain their frozen batches.
 
 ## [Unreleased]
+
+- Engine restart keeps the original tool receipts when it resumes a task. The next
+  answer can complete after an interrupted draft or an answered question.
 
 ### Changed
 

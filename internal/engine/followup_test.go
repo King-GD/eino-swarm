@@ -173,7 +173,7 @@ func TestLateSteerBeatsAQueuedFollowup(t *testing.T) {
 	rt.runLateSteerMessages(store.TurnDone, []*schema.Message{
 		schema.UserMessage("[steer] keep it shorter"),
 	})
-	rt.flushFollowup(store.TurnDone)
+	rt.flushFollowup(store.TurnDone, "")
 	turns := waitForTurnCount(t, e, th.ID, 1)
 	if turns[0].UserText != "keep it shorter" {
 		t.Fatalf("late steer lost the next turn: %+v", turns)
@@ -410,8 +410,8 @@ func TestFlushFollowupSkipsCancelledTurns(t *testing.T) {
 		t.Fatal(err)
 	}
 	rt := e.runtimeFor(th.ID)
-	rt.flushFollowup(store.TurnCancelled)
-	rt.flushFollowup("unknown")
+	rt.flushFollowup(store.TurnCancelled, "")
+	rt.flushFollowup("unknown", "")
 	left, _ := e.Store().ListFollowups(th.ID)
 	if len(left) != 1 {
 		t.Fatalf("cancelled or unknown flush drained the queue: %+v", left)

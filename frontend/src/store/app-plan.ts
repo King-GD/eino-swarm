@@ -13,6 +13,7 @@ export type PlanAskSlice = {
   answerAsk: (
     callId: string,
     answers: Record<string, { answers: string[] }>,
+    expectedTurnId?: string,
   ) => Promise<void>
 }
 
@@ -118,20 +119,17 @@ export function planAskActions(
       }
     },
 
-    answerAsk: async (callId, answers) => {
-      const id = get().activeId
+    answerAsk: async (callId, answers, expectedTurnId) => {
+      const { activeId: id, status } = get()
       if (!id) return
+      const turnId = expectedTurnId ?? status.turn_id
+      const ownsView = () => get().activeId === id && get().status.turn_id === turnId
       try {
-        await api.answerTurn(id, { call_id: callId, answers })
-        set((s) => ({
-          error: undefined,
-          status: { ...s.status, awaiting_answer: false },
-          threads: s.activeId
-            ? setThreadRunning(s.threads, s.activeId, true, false)
-            : s.threads,
-        }))
+        await api.answerTurn(id, { call_id: callId, answers, ...(turnId ? { expected_turn_id: turnId } : {}) })
+        // The stored result or terminal event owns the visible pause.
+        if (ownsView()) set({ error: undefined })
       } catch (e) {
-        set({ error: deps.fail(e) })
+        if (ownsView()) set({ error: deps.fail(e) })
       }
     },
   }

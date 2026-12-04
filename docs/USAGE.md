@@ -24,6 +24,11 @@ Open the Voice input or Read aloud drawer on the PC to enable that direction.
 Each drawer shows the model's editable audio choices. Open **Advanced settings**
 for recording format, timeouts or client limits.
 
+In **Read aloud**, set the Chinese and English voices independently. A personal
+service accepts its voice IDs, and an editable Gateway model shows its list of
+available voices. Use the test text field to hear either choice. A language with
+no saved choice uses the default voice.
+
 In LOCAL mode, choose a signed-in account role, personal service or custom
 OpenAI-compatible endpoint and turn on the direction you want. Try recording
 or playback in Settings to check the selected service.
@@ -305,7 +310,8 @@ is where the shell started, not a claim about its directory after `cd` or
 `ssh`. Quotes are saved with the draft.
 
 When spoken output is enabled and ready, the same menu offers **Read aloud**.
-It reads the selection and leaves the quote actions in place. Closing the
+It chooses a voice from the main language of the whole selection, regardless
+of the interface language, and leaves the quote actions in place. Closing the
 menu, changing the selection, leaving the conversation, or hiding the page
 stops that reading.
 
@@ -749,20 +755,25 @@ sit on the armed-wait notice. Cancelling a thread wake also prevents the
 manager from arming another wait in that conversation until you explicitly
 allow waiting again. Sending “continue” resumes work and keeps that
 restriction. Cancelling an active or paused wait while idle continues a
-standing `/goal`. Run now fires the check without waiting for the timer. The
-next-check time comes from the live schedule row.
+standing `/goal`. Run now fires the check ahead of its scheduled time. The
+banner, armed-wait notice and Scheduled list show **Last check** once the wait
+has run. Both scheduled and manual checks update that time when the wait
+returns. The next-check time follows the wait's cadence.
 
 A scheduled check can return its result directly as text. Tools remain
-optional. `report_schedule` can also report the result. Explicit empty
-findings stay quiet. Only a blank response with no tool result or report
+optional. `report_schedule` can also report the result. Run now and checks
+you watch keep their thinking and answer in the conversation, including
+after reopening it. An unattended automatic check with no findings stays
+quiet once it finishes successfully. Only a blank response with no tool result or report
 continues once in the same turn. A second empty response visibly fails. This
 also applies to **Run now**.
 
 An independent job keeps discoveries in its own conversation. Future checks
 use its earliest surviving findings conversation in the selected project.
 Each check has its own turn, Trace, and inbox read state. A quiet check keeps
-its run in history without adding a result or moving earlier findings up in
-Recents. A quiet conversation with no findings is archived.
+its run in history without adding unread findings. An unattended quiet check
+keeps earlier findings in place in Recents and archives a results conversation
+that has never had findings. A manually run empty check remains accessible.
 
 Conversation lists mark these rows **Scheduled result** and show the schedule
 ID and source conversation when one exists. On desktop and Web, the schedule
@@ -898,25 +909,32 @@ While agents work, they can keep a graph of what the work is about and an
 ordered to-do list. Open **Work records** in the right inspector to read it. The
 graph is on top and the to-dos are below. The legend in the graph's upper-right
 corner lists the kinds currently drawn, with a color swatch for each. A node is
-one thing of a catalog kind, and it is drawn when a stored link connects it to
-another subject. A plan, a phrase or an explanation is not a node; a real subject linked only to one of those stays on the graph. **Full screen** opens
-the graph large enough to read. Agents write it with their
-`update_graph` tool; the panel does not edit rows. **Replay into the graph**
-adds supported file and Web tool results from completed rounds using their
-saved receipts. Files join through their parent directories, and every result
-is linked into the same task picture, so separate sites and folders are not
-left as floating pairs. It runs locally without a model. Results whose task
+one thing of a catalog kind. A real subject is still drawn when it has no
+supported relationship. Dashed task lines keep separate groups reachable in
+the same picture. **Full screen** opens the graph large enough to read.
+Agents write findings with `update_graph`. **Replay into the graph** adds
+supported file and Web tool results from completed rounds using their saved
+receipts. A file node displays its name and keeps the full path in its details.
+It runs locally without a model. Results whose task
 link is already stored are skipped; running it again fills that link in on an
 older graph. If the graph has records, choose whether to keep them or
 clear the task graph first. Clearing also removes records that local replay
 cannot reconstruct.
 
-Use **Enrich from text** to ask the conversation's selected model for
-additional findings from completed answers. Additions cite the original
-answers. Running it again can pick up excerpts that have no write receipt.
-Both actions require an idle, writable conversation. After submitting either
-action, wait for the conversation to become idle before using the other.
-To correct a record, ask in the conversation.
+Use **Subjects and relationships** to find named subjects and explicit relationships in
+the task's saved messages. Subjects appear first. If relationship extraction
+fails, the saved subjects stay visible. **Enrich from text** also handles
+changes to existing relationships and to-dos. The two enrichment actions use
+the conversation's selected model and cite the original messages. Replay and
+enrichment require an idle, writable conversation.
+
+To add a missing relationship, select text in one saved conversation message
+and choose **Update work records**. The draft carries the original words.
+Choose or add the two subjects, enter the relationship and save. To change an
+existing relationship, open it in a node's details and edit, replace or
+withdraw it. **Undo** in Work records reverses the latest correction as long
+as the affected relationship has not changed since. Corrections apply to the
+task view. The project view changes when you explicitly merge the task.
 
 When inspecting a `read_graph` call in a desktop or Web conversation, the
 collapsed tool row shows the supplied fields and values. Open it to see the
@@ -931,10 +949,9 @@ shared findings. [Work graph](GRAPH.md) describes merge behavior and evidence.
 
 Each dot in the graph is a **subject**: an address, a domain, a company, a
 repository, an account, a table, a file, a query, whatever the task is about.
-When a turn used tools and has not recorded what they found, the answer waits
-for one graph write. If that write does not happen, the answer is still delivered. Its colour is its kind, its
-name is read from its attributes, and a line between two subjects records how
-one led to another. A subject is a **lead** until the agents show it is right,
+The node's color identifies its kind, and its name comes from its attributes.
+The relationship label describes the connection between two subjects. A
+subject is a **lead** until the agents show it is right,
 then **confirmed** with evidence, or **retracted** when they show it is wrong.
 A retracted subject stays, greyed, so a dead end is not repeated.
 
@@ -1431,3 +1448,5 @@ reasoning. The tools it used appear with their status, and its answer appears
 as regular Markdown in the same section.
 
 语音输入与朗读各有一个入口，位于「设置 → 模型 → 可选 AI 功能」。托管账号可以在抽屉中启用语音并调整网关允许的参数，模型与凭据由网关管理。
+
+在「语音朗读」中可分别设置中文和英文音色。选中文字后点「朗读」，会根据整段选区的主要语言选择音色。留空的语言音色跟随默认音色。

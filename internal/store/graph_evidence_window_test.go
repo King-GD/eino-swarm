@@ -71,10 +71,15 @@ func TestGraphEvidenceDoesNotFollowAReusedSequenceAfterReopen(t *testing.T) {
 		Subjects: []graph.SubjectInput{ip("203.0.113.7")},
 		Evidence: []graph.Evidence{retained, removed},
 	})
-	// A process can exit after the deletion commits and before the rewind
-	// marker is durable. Reopening then seeds from the last retained event.
-	if err := s.TruncateFromEventSeq(f.thread.ID, removed.Seq); err != nil {
+	marker, _, err := s.TruncateFromEventSeq(f.thread.ID, removed.Seq)
+	if err != nil {
 		t.Fatal(err)
+	}
+	// Older libraries can contain a committed cut with no stored marker.
+	// Recreate that on-disk state to keep testing a genuine sequence reuse.
+	deleted := s.db.Where("thread_id = ? AND seq = ? AND kind = ?", f.thread.ID, marker.Seq, KindRewound).Delete(&Event{})
+	if deleted.Error != nil || deleted.RowsAffected != 1 {
+		t.Fatalf("prepare legacy marker-free history: %d rows, %v", deleted.RowsAffected, deleted.Error)
 	}
 	if err := s.Close(); err != nil {
 		t.Fatal(err)

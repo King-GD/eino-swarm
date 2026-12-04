@@ -1,6 +1,6 @@
 import { selectionTranslationAvailable } from "@/lib/model-policy"
 import { refreshCapabilities } from "@/lib/refresh-capabilities"
-import { Languages, Loader2, MessageSquare, MessageSquarePlus, Square, Volume2 } from "lucide-react"
+import { GitBranch, Languages, Loader2, MessageSquare, MessageSquarePlus, Square, Volume2 } from "lucide-react"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 
 import { Button } from "@/components/ui/button"
@@ -13,6 +13,7 @@ import {
   type PageSelection,
 } from "@/lib/selection"
 import { englishSelection } from "@/lib/selection-language"
+import type { GraphCorrectionSourceDraft } from "@/lib/graph/corrections"
 import { speechPlayback } from "@/lib/speech-media"
 import { synthesizeSpeech } from "@/lib/speech-api"
 import { speechFailureMessage } from "@/lib/speech-error"
@@ -34,10 +35,12 @@ export function SelectionMenu({
   threadId,
   onAdd,
   onAsk,
+  onGraphCorrection,
 }: {
   threadId?: string
   onAdd: (text: string) => void
   onAsk?: (text: string) => void
+  onGraphCorrection?: (source: GraphCorrectionSourceDraft) => void
 }) {
   const t = useT()
   const { snapshot: speech, conversation, providerId } = useConversationSpeech(threadId)
@@ -48,6 +51,7 @@ export function SelectionMenu({
   const translateAbort = useRef<AbortController | null>(null)
   const menu = useRef<HTMLDivElement>(null)
   const canAsk = Boolean(onAsk && !clearSelection)
+  const graphSource = !clearSelection && active?.graphSource?.threadId === threadId ? active?.graphSource : undefined
   const selectionText = active?.text ?? ""
   const prose = useMemo(() => speechText(selectionText), [selectionText])
   const canRead = Boolean(speech?.output.enabled && speech.output.ready && prose)
@@ -200,7 +204,7 @@ export function SelectionMenu({
     if (!active || !el) return
     const { left } = menuPosition(active.rect, windowViewport(), el.offsetWidth)
     el.style.left = `${left}px`
-  }, [active, canAsk, canRead, showTranslate, t.locale, translation?.status])
+  }, [active, canAsk, canRead, showTranslate, onGraphCorrection, t.locale, translation?.status])
 
   if (!active) return null
   const pos = menuPosition(active.rect, windowViewport())
@@ -220,7 +224,7 @@ export function SelectionMenu({
     }
     void speechPlayback.play(selectionSpeechKey, active.text, {
       chunkChars: speech.limits.chunk_chars,
-      synthesize: (part, signal) => synthesizeSpeech(part, signal, speech.limits.output_bytes, conversation),
+      synthesize: (part, signal, language) => synthesizeSpeech(part, signal, speech.limits.output_bytes, conversation, language),
     }).catch((error: unknown) => {
       const message = speechFailureMessage(error, t)
       if (message) toastError(message, { title: t("speech.output") })
@@ -279,6 +283,13 @@ export function SelectionMenu({
           <MessageSquarePlus />
           {t("selection.add")}
         </Button>
+        {graphSource && onGraphCorrection ? (
+          <Button role="menuitem" variant="ghost" size="sm" onMouseDown={(event) => event.preventDefault()}
+            onClick={() => choose(() => onGraphCorrection(graphSource))}>
+            <GitBranch />
+            {t("graph.correctionOpen")}
+          </Button>
+        ) : null}
         {onAsk && canAsk ? (
           <Button
             role="menuitem"

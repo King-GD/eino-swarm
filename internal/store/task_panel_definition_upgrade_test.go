@@ -246,14 +246,14 @@ func TestTaskPanelRewindRetainsUpgradedDefinitionAndOriginalReceipt(t *testing.T
 		!taskpanel.DefinitionsMatch(again.Definition, current) {
 		t.Fatalf("new receipt could not replay old mutations under their original schema: version %q, error %v", again.PluginVersion, err)
 	}
-	if err := f.s.TruncateFromEventSeq(f.thread.ID, cleanupCut.Seq); !errors.Is(err, taskpanel.ErrInvalid) {
+	if _, _, err := f.s.TruncateFromEventSeq(f.thread.ID, cleanupCut.Seq); !errors.Is(err, taskpanel.ErrInvalid) {
 		t.Fatalf("rewind exposing incompatible old state = %v", err)
 	}
 	stillCurrent, err := f.s.TaskPanel(ctx, f.thread.ID, p.ID)
 	if err != nil || stillCurrent.Revision != postUpgrade.Revision || !bytes.Equal(stillCurrent.State, postUpgrade.State) {
 		t.Fatalf("refused rewind changed current projection: revision %d, error %v", stillCurrent.Revision, err)
 	}
-	if err := f.s.TruncateFromEventSeq(f.thread.ID, cut.Seq); err != nil {
+	if _, _, err := f.s.TruncateFromEventSeq(f.thread.ID, cut.Seq); err != nil {
 		t.Fatal(err)
 	}
 	rewound, err := f.s.TaskPanel(ctx, f.thread.ID, p.ID)

@@ -62,6 +62,8 @@ func TestSpeechRejectsInvalidSettingsWithoutPublishingThem(t *testing.T) {
 		"model size":        func(s *SpeechConfig) { s.Input.Model = strings.Repeat("m", 257) },
 		"language size":     func(s *SpeechConfig) { s.Input.Language = strings.Repeat("l", 65) },
 		"voice size":        func(s *SpeechConfig) { s.Output.Voice = strings.Repeat("v", 257) },
+		"voice zh size":     func(s *SpeechConfig) { s.Output.VoiceZH = strings.Repeat("声", 86) },
+		"voice en UTF8":     func(s *SpeechConfig) { s.Output.VoiceEN = string([]byte{255}) },
 		"prompt size":       func(s *SpeechConfig) { s.Input.Prompt = strings.Repeat("p", 8193) },
 		"instructions size": func(s *SpeechConfig) { s.Output.Instructions = strings.Repeat("i", 8193) },
 		"output source":     func(s *SpeechConfig) { s.Output.Source = "unknown" },
@@ -169,6 +171,8 @@ func TestGatewayAudioPreferencesSurviveReloadAndSnapshotWithoutLegacySpeedBounds
 	}
 	for _, invalid := range []map[string]audioparams.Overrides{
 		{"": {}}, {strings.Repeat("a", 257): {}}, {"one": {Voice: ptrAudio(string([]byte{255}))}}, {"one": {Prompt: ptrAudio(strings.Repeat("x", 400001))}}, {"one": {Speed: ptrAudio(math.NaN())}}, {"one": {Speed: ptrAudio(0.0)}},
+		{"one": {VoiceZH: ptrAudio(strings.Repeat("声", 86))}},
+		{"one": {VoiceEN: ptrAudio(string([]byte{255}))}},
 	} {
 		if err = cfg.Update(func(c *Config) error { c.Speech.GatewayParameters = invalid; return nil }); err == nil {
 			t.Fatal("invalid preference accepted")

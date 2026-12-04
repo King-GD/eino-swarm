@@ -4,8 +4,9 @@ import type { SwarmEvent, Thread, ThreadStatus } from "@/lib/types"
 import { emptyTranscript } from "@/lib/transcript"
 import { collectionDecision, stoppedCollectionEvents } from "@/test/worker-collection-events"
 import { useApp } from "./app"
+import { closeSettings, openSettings } from "./settings-sheet"
 
-const fake = vi.hoisted(() => ({ subscriptions: [] as Array<{ id: string; since: number; handlers: {
+const fake = vi.hoisted(() => ({ subscriptions: [] as Array<{ id: string; since: number; viewing: boolean; stop: () => void; handlers: {
   onEvent: (event: SwarmEvent) => void
   onReady: (ready: { seq?: number; status?: ThreadStatus }) => void
   onClose: (reason: string) => void
@@ -15,9 +16,10 @@ vi.mock("@/lib/api", () => ({ api: {
   files: vi.fn(async () => ({ workspace: "", files: [] })),
   schedules: vi.fn(async () => ({ schedules: [], unread: 0 })), threads: vi.fn(async () => []),
 } }))
-vi.mock("@/lib/stream", () => ({ subscribeEvents: (id: string, handlers: typeof fake.subscriptions[number]["handlers"], since = 0) => {
-  fake.subscriptions.push({ id, handlers, since })
-  return () => undefined
+vi.mock("@/lib/stream", () => ({ subscribeEvents: (id: string, handlers: typeof fake.subscriptions[number]["handlers"], since = 0, viewing = false) => {
+  const stop = vi.fn(() => handlers.onClose("closed"))
+  fake.subscriptions.push({ id, handlers, since, viewing, stop })
+  return stop
 } }))
 vi.mock("./projects", () => ({ useProjects: { getState: () => ({
   restoreReview: async () => undefined, select: () => undefined, loadMemory: async () => undefined,
@@ -55,6 +57,41 @@ beforeEach(() => {
 })
 
 describe("opening a conversation without waiting for context replay", () => {
+  it("only observes scheduled results while the current conversation is visible", async () => {
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible")
+    try {
+      await useApp.getState().openThread("a")
+      const initial = fake.subscriptions.at(-1)!
+      expect(initial).toMatchObject({ id: "a", since: 10, viewing: true })
+      useApp.setState({ scheduleInboxOpen: true })
+      expect(initial.stop).toHaveBeenCalledTimes(1)
+      expect(fake.subscriptions.at(-1)).toMatchObject({ id: "a", since: 10, viewing: false })
+      visibility.mockReturnValue("hidden")
+      document.dispatchEvent(new Event("visibilitychange"))
+      useApp.setState({ scheduleInboxOpen: false })
+      expect(fake.subscriptions).toHaveLength(2)
+      visibility.mockReturnValue("visible")
+      document.dispatchEvent(new Event("visibilitychange"))
+      expect(fake.subscriptions.at(-1)).toMatchObject({ id: "a", since: 10, viewing: true })
+
+      openSettings()
+      expect(fake.subscriptions.at(-1)).toMatchObject({ id: "a", since: 10, viewing: false })
+      closeSettings()
+      expect(fake.subscriptions.at(-1)).toMatchObject({ id: "a", since: 10, viewing: true })
+
+      const previous = fake.subscriptions.at(-1)!
+      await useApp.getState().openThread("b")
+      expect(previous.stop).toHaveBeenCalledTimes(1)
+      useApp.setState({ scheduleInboxOpen: true })
+      expect(fake.subscriptions.slice(5).map(({ id, viewing }) => [id, viewing])).toEqual([
+        ["b", true], ["b", false],
+      ])
+    } finally {
+      closeSettings()
+      visibility.mockRestore()
+    }
+  })
+
   it("starts all reads together and paints the tail while other reads are pending", async () => {
     const detail = deferred<Detail>()
     const turns = deferred<Awaited<ReturnType<typeof api.turns>>>()
@@ -422,6 +459,30 @@ it("does not paint a stale tail over a local rewind while the tail request is pe
   expect(fake.subscriptions.at(-1)?.since).toBe(0)
   sendReceipt.resolve({} as Awaited<ReturnType<typeof api.startTurn>>)
   await sending
+})
+
+it.each([false, true])("drops a removed preview even when its input is outside the open tail (turns first: %s)", async (turnsFirst) => {
+  const turns = deferred<Awaited<ReturnType<typeof api.turns>>>()
+  const tail = deferred<Awaited<ReturnType<typeof api.threadLog>>>()
+  vi.mocked(api.turns).mockReturnValueOnce(turns.promise)
+  vi.mocked(api.threadLog).mockReturnValueOnce(tail.promise)
+  const opening = useApp.getState().openThread("a")
+  const previews = [{ id: "retained", seq: 1 }, { id: "removed-later", seq: 3 }, { id: "replacement", seq: 4 }] as Awaited<ReturnType<typeof api.turns>>
+  const log = { events: [
+    { ...event("a", 10, "rewound", "4"), rewind_from_turn: "removed-first", rewind_from_turn_seq: 2, rewind_through_turn_seq: 3 },
+    { ...event("a", 11), turn_id: "replacement" },
+  ], has_more: false }
+  if (turnsFirst) {
+    turns.resolve(previews)
+    await tick()
+    tail.resolve(log)
+  } else {
+    tail.resolve(log)
+    await tick()
+    turns.resolve(previews)
+  }
+  await opening
+  expect(useApp.getState().turns.map((turn) => turn.id)).toEqual(["retained", "replacement"])
 })
 
 it("replaces an opening running stamp with the newer idle SSE ready status", async () => {

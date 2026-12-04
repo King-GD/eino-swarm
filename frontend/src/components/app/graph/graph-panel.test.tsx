@@ -7,16 +7,17 @@ import type { Turn } from "@/lib/types"
 import { useApp } from "@/store/app"
 import { useGraph } from "@/store/graph"
 import { GraphPanel } from "./graph-panel"
-import type { ViewNode } from "./graph-view"
+import type { ViewLink, ViewNode } from "./graph-view"
 
 vi.mock("@/lib/graph/api", () => ({ graphAPI: { thread: vi.fn(), project: vi.fn(), merge: vi.fn() } }))
 
 // force-graph needs a real canvas; the drawing is covered by graph-canvas tests
 // and the browser flow by Playwright. This stand-in records what the panel asks it to draw.
-const drawn = vi.hoisted(() => ({ nodes: [] as ViewNode[], highlighted: new Set<string>(), selected: null as string | null, select: (_id: string | null) => {} }))
+const drawn = vi.hoisted(() => ({ nodes: [] as ViewNode[], links: [] as ViewLink[], highlighted: new Set<string>(), selected: null as string | null, select: (_id: string | null) => {} }))
 vi.mock("./graph-view", () => ({
-  GraphView: (props: { nodes: ViewNode[]; highlighted: ReadonlySet<string>; selected: string | null; onSelect: (id: string | null) => void }) => {
+  GraphView: (props: { nodes: ViewNode[]; links: ViewLink[]; highlighted: ReadonlySet<string>; selected: string | null; onSelect: (id: string | null) => void }) => {
     drawn.nodes = props.nodes
+    drawn.links = props.links
     drawn.highlighted = new Set(props.highlighted)
     drawn.selected = props.selected
     drawn.select = props.onSelect
@@ -66,11 +67,13 @@ describe("the work-record panel", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
     expect(screen.getByRole("button", { name: "Replay into the graph" })).toBeDisabled()
     expect(screen.getByRole("button", { name: "Enrich from text" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Subjects and relationships" })).toBeDisabled()
     expect(screen.getByText("Reading completed answers with the selected model…")).toBeVisible()
 
     act(() => useApp.setState({ status: { running: false, turn_id: "enrich" } }))
     expect(screen.getByRole("button", { name: "Replay into the graph" })).toBeEnabled()
     expect(screen.getByRole("button", { name: "Enrich from text" })).toBeEnabled()
+    expect(screen.getByRole("button", { name: "Subjects and relationships" })).toBeEnabled()
   })
 
   it("lists to-dos in order with done struck through and a failure's reason shown", async () => {
@@ -244,7 +247,7 @@ describe("the work-record panel", () => {
     expect(screen.queryByText("Obsolete project finding")).toBeNull()
   })
 
-  it("leaves an explanation off the graph, keeps a subject linked only to one, and opens full screen", async () => {
+  it("keeps all visible records reachable without turning hidden or missing links into facts", async () => {
     vi.mocked(graphAPI.thread).mockResolvedValue({
       ...view,
       subjects: [...view.subjects, {
@@ -258,14 +261,80 @@ describe("the work-record panel", () => {
       }, {
         id: "s7", kind: "domain", name: "kept.example", attrs: {}, status: "lead", version: 1, updated_at: "",
       }],
-      links: [...view.links, { id: "l3", from: "s1", to: "s6", rel: "notes" }, { id: "l4", from: "s7", to: "s4", rel: "notes" }],
+      total: 12,
+      more: true,
+      links: [...view.links,
+        { id: "l3", from: "s1", to: "s6", rel: "notes" },
+        { id: "l4", from: "s7", to: "s6", rel: "notes" },
+        { id: "l5", from: "s5", to: "s5", rel: "self" },
+        { id: "l6", from: "s7", to: "not-in-this-page", rel: "owns" },
+      ],
     })
     render(<GraphPanel threadId="th" />)
     await screen.findByTestId("graph-stub")
-    expect(drawn.nodes.map((node) => node.id)).toEqual(["s1", "s2", "s3", "s7"])
+    expect(drawn.nodes.filter((node) => !node.scope).map((node) => node.id)).toEqual(["s1", "s2", "s3", "s5", "s7"])
+    const scope = drawn.nodes.find((node) => node.scope)!
+    expect(scope.label).toBe("Current task")
+    expect(drawn.links.filter((link) => !link.scope).map(({ id }) => id)).toEqual(["l1", "l2"])
+    expect(drawn.links.filter((link) => link.scope).map(({ from, to }) => [from, to])).toEqual([
+      [scope.id, "s1"], [scope.id, "s5"], [scope.id, "s7"],
+    ])
+    expect(screen.getByText(/5 subjects · 2 links.*Showing 5 of 12 subjects/)).toBeVisible()
+    expect(screen.getByText("Dashed lines without arrows group records within the same task or project.")).toBeVisible()
     fireEvent.click(screen.getByRole("button", { name: "Full screen" }))
     expect(await screen.findByRole("dialog")).toBeInTheDocument()
     expect(screen.getByRole("heading", { name: "Work graph" })).toBeInTheDocument()
+    expect(drawn.nodes.some(({ id }) => id === scope.id)).toBe(true)
+  })
+
+  it("draws a valid standalone subject without requiring an invented link", async () => {
+    vi.mocked(graphAPI.thread).mockResolvedValue({
+      ...view, subjects: [view.subjects[0]], links: [], total: 1,
+    })
+    render(<GraphPanel threadId="th" />)
+    await screen.findByTestId("graph-stub")
+    expect(drawn.nodes.map(({ id }) => id)).toEqual(["s1"])
+    expect(drawn.links).toEqual([])
+    expect(screen.getByText("1 subjects · 0 links")).toBeVisible()
+  })
+
+  it("removes the scope node when a later revision records the missing relationship", async () => {
+    vi.mocked(graphAPI.thread).mockResolvedValue({ ...view, links: [view.links[0]] })
+    render(<GraphPanel threadId="th" />)
+    await screen.findByTestId("graph-stub")
+    expect(drawn.links.filter((link) => link.scope)).toHaveLength(2)
+
+    vi.mocked(graphAPI.thread).mockResolvedValue({ ...view, revision: view.revision + 1 })
+    await act(async () => publishGraphEvent("th", { kind: "revision", ownerId: "th", revision: view.revision + 1 }))
+    expect(drawn.nodes.map(({ id }) => id)).toEqual(["s1", "s2", "s3"])
+    expect(drawn.links.filter((link) => link.scope)).toEqual([])
+    expect(drawn.links.map(({ id }) => id)).toEqual(["l1", "l2"])
+  })
+
+  it("draws stored replay membership as dashed while counting the durable link", async () => {
+    vi.mocked(graphAPI.thread).mockResolvedValue({ ...view, links: [view.links[0], { ...view.links[1], rel: "recorded_with" }] })
+    render(<GraphPanel threadId="th" />)
+    await screen.findByTestId("graph-stub")
+    expect(drawn.nodes.some((node) => node.scope)).toBe(false)
+    expect(drawn.links.filter((link) => link.scope).map(({ id }) => id)).toEqual(["l2"])
+    expect(screen.getByText("3 subjects · 2 links")).toBeVisible()
+    expect(screen.getByText("Dashed lines without arrows group records within the same task or project.")).toBeVisible()
+  })
+
+  it("keeps preview refs from replacing a stored subject or colliding with the scope node", async () => {
+    vi.mocked(graphAPI.thread).mockResolvedValue({
+      ...view,
+      subjects: [view.subjects[0], { ...view.subjects[0], name: "Conflicting preview" }, {
+        ...view.subjects[1], id: "work-graph-scope",
+      }],
+      links: [],
+    })
+    render(<GraphPanel threadId="th" />)
+    await screen.findByTestId("graph-stub")
+    expect(drawn.nodes.filter((node) => !node.scope).map(({ label }) => label)).toEqual(["Acme", "acme/app"])
+    const scope = drawn.nodes.find((node) => node.scope)!
+    expect(scope.id).not.toBe("work-graph-scope")
+    expect(drawn.links.map(({ from, to }) => [from, to])).toEqual([[scope.id, "s1"], [scope.id, "work-graph-scope"]])
   })
 
   it("reports a failed read and retries on request", async () => {

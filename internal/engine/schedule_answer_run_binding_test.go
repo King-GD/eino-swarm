@@ -85,7 +85,7 @@ func TestScheduleAnswerStandaloneScopeRequiresItsExactRunningFire(t *testing.T) 
 			e.cfg.Models.Providers[0].BaseURL = endpoint.URL
 			e.cfg.Models.Providers[0].Model = "offline-standalone-scope"
 			e.pool = provider.New(e.cfg)
-			evidence, failure := e.verifyScheduleAnswer(t.Context(), turn, []string{text})
+			evidence, failure := e.verifyScheduleAnswer(t.Context(), turn, []string{text}, false)
 			if mode == "valid" {
 				if failure != nil || len(evidence) != 1 || evidence[0].ID != row.ID {
 					t.Fatalf("exact standalone fire lost its own scope: evidence=%+v failure=%v", evidence, failure)

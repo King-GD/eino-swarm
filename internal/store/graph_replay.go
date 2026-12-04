@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"fmt"
+
+	"gorm.io/gorm"
 )
 
 // GraphReplayTurns is the frozen prefix of completed source turns. Replay
@@ -37,39 +39,62 @@ func (r GraphReplayReceipt) Key(threadID string) string {
 	return fmt.Sprintf("%s%s:%d", graphLocalReceiptPrefix, threadID, r.ID)
 }
 
-// JoinKey is the connectivity receipt for one source result. The pair receipt
-// stays unchanged so an older direct write still replays; this key is what
-// hides the source once ancestors and the task link are stored.
+// JoinKey marks a source result complete. A URL pair keeps its direct receipt.
+// A file and its optional task link commit together under this completion key.
 func (r GraphReplayReceipt) JoinKey(threadID string) string {
 	return fmt.Sprintf("%s%s:%d", graphLocalJoinReceiptPrefix, threadID, r.ID)
 }
 
-// GraphReplayAnchor reuses the destination of the first committed task join.
-// A partially written pair can introduce a subject that sorts before that
-// destination. Only a committed join establishes the anchor for future runs.
+// GraphReplayAnchor reuses the first still-visible anchor in a completion
+// receipt. The first file can establish it on its own. A later partial URL
+// pair must not choose a different anchor just because it sorts earlier.
 func (s *Store) GraphReplayAnchor(ctx context.Context, threadID, relation string) (string, error) {
 	prefix := graphLocalJoinReceiptPrefix + threadID + ":"
 	var anchor string
-	err := s.db.WithContext(ctx).Raw(`
-		SELECT json_extract(link.value, '$.to')
-		FROM graph_revisions g, json_each(g.payload, '$.links') link
-		WHERE g.owner_id = ? AND substr(g.request_key, 1, length(?)) = ?
-		  AND json_extract(link.value, '$.rel') = ?
-		ORDER BY g.revision LIMIT 1`, threadID, prefix, prefix, relation).Scan(&anchor).Error
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		curation, err := curateGraph(tx, threadID)
+		if err != nil {
+			return err
+		}
+		var destinations []string
+		if err := tx.Raw(`
+			WITH anchors AS (
+				SELECT g.owner_id, g.revision, COALESCE((
+					SELECT json_extract(link.value, '$.to') FROM json_each(g.payload, '$.links') link
+					WHERE json_extract(link.value, '$.rel') = ? LIMIT 1
+				), CASE WHEN COALESCE(json_array_length(g.payload, '$.links'), 0) = 0
+					AND json_array_length(g.payload, '$.subjects') = 1
+					AND json_extract(g.payload, '$.subjects[0].kind') = 'file'
+					AND json_extract(g.payload, '$.subjects[0].ref') = 'file'
+					THEN json_extract(g.payload, '$.subjects[0].id') END) AS subject_id
+				FROM graph_revisions g
+				WHERE g.owner_id = ? AND substr(g.request_key, 1, length(?)) = ?
+			)
+			SELECT a.subject_id FROM anchors a JOIN graph_subjects s ON s.id = a.subject_id AND s.owner_id = a.owner_id
+			ORDER BY a.revision`, relation, threadID, prefix, prefix).Scan(&destinations).Error; err != nil {
+			return err
+		}
+		for _, candidate := range destinations {
+			id := curation.canonicalID(candidate)
+			if id != "" && !curation.excluded[id] {
+				anchor = id
+				return nil
+			}
+		}
+		anchor, err = earliestGraphSubjectID(tx, threadID, curation)
+		return err
+	})
 	if err != nil {
 		return "", fmt.Errorf("store: read graph replay anchor: %w", err)
 	}
-	if anchor != "" {
-		return anchor, nil
-	}
-	return s.EarliestGraphSubjectID(ctx, threadID)
+	return anchor, nil
 }
 
 // GraphReplayReceipts only reads paired results from supported tools. Pairing
 // uses the durable receipt scope as well as the original agent and generation.
 // A provider that reused a call ID within the same scope is ambiguous. A
-// source stays eligible until its connectivity receipt is stored, so a pair
-// written by an older replay can still gain its directory ancestors and task link.
+// source stays eligible until its completion receipt is stored, including
+// older results that have only a direct pair receipt.
 func (s *Store) GraphReplayReceipts(ctx context.Context, turn *Turn, after GraphReplayReceipt, names []string, limit int) ([]GraphReplayReceipt, error) {
 	var rows []GraphReplayReceipt
 	err := s.db.WithContext(ctx).Raw(`

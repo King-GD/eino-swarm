@@ -109,14 +109,18 @@ func (s *Store) rebuildAllSearch() error {
 // title, standing goal and user/assistant messages. Tool dumps stay out: they
 // drown hits in JSON keys.
 func (s *Store) IndexThread(id string) error {
-	th, err := s.GetThread(id)
+	return indexThread(s.db, id)
+}
+
+func indexThread(db *gorm.DB, id string) error {
+	th, err := getThread(db, id)
 	if err != nil {
 		return err
 	}
 	// A repaired replay answer reindexes synchronously while opening history.
 	// Apply the existing indexableRole rule before decoding tool payloads.
 	var msgs []Message
-	if err := s.db.Table("messages INDEXED BY idx_msg_thread_role_seq").Select("role", "content").Where("thread_id = ? AND lower(trim(role, ?)) IN ?",
+	if err := db.Table("messages INDEXED BY idx_msg_thread_role_seq").Select("role", "content").Where("thread_id = ? AND lower(trim(role, ?)) IN ?",
 		id, replayWhitespace, []string{"user", "assistant"}).Order("seq asc").Find(&msgs).Error; err != nil {
 		return fmt.Errorf("store: list search messages: %w", err)
 	}
@@ -126,10 +130,10 @@ func (s *Store) IndexThread(id string) error {
 		Body:     searchBody(th, msgs),
 	}
 	var existing searchDoc
-	err = s.db.Where("thread_id = ?", id).First(&existing).Error
+	err = db.Where("thread_id = ?", id).First(&existing).Error
 	switch {
 	case err == nil:
-		if err := s.db.Model(&existing).Updates(map[string]any{
+		if err := db.Model(&existing).Updates(map[string]any{
 			"title": doc.Title,
 			"body":  doc.Body,
 		}).Error; err != nil {
@@ -137,7 +141,7 @@ func (s *Store) IndexThread(id string) error {
 		}
 		return nil
 	case errors.Is(err, gorm.ErrRecordNotFound):
-		if err := s.db.Create(&doc).Error; err != nil {
+		if err := db.Create(&doc).Error; err != nil {
 			return fmt.Errorf("store: insert search doc: %w", err)
 		}
 		return nil

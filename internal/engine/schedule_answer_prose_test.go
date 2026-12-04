@@ -100,3 +100,25 @@ func TestPendingManagerFilterKeepsRawOnlyProviderStateAndDropsOnlyProse(t *testi
 		t.Fatal("pending filter mutated shared provider state")
 	}
 }
+
+func TestNewManagerGenerationInheritsToolsWithoutThePreviousAnswerIdentity(t *testing.T) {
+	previous := schema.AssistantMessage("unverified previous answer", []schema.ToolCall{{ID: "original-call"}})
+	previous.ReasoningContent = "Verify the input."
+	previous = markPendingAnswer(previous, "previous")
+	onlyProse := markPendingAnswer(schema.AssistantMessage("another unverified answer", nil), "previous")
+	human := schema.UserMessage("Keep this human message.")
+	source := []*schema.Message{human, previous, onlyProse, nil}
+
+	resumed := supersededManagerHistory(source)
+	if len(resumed) != 3 || resumed[0] != human || resumed[2] != nil {
+		t.Fatalf("the new generation lost human input or retained unverified prose: %+v", resumed)
+	}
+	tool := resumed[1]
+	if tool == previous || tool.Content != "" || tool.ReasoningContent != previous.ReasoningContent ||
+		len(tool.ToolCalls) != 1 || tool.ToolCalls[0].ID != "original-call" || tool.Extra[pendingScheduleAnswerKey] != nil {
+		t.Fatalf("the tool call inherited the wrong answer ownership: %+v", tool)
+	}
+	if previous.Content == "" || previous.Extra[pendingScheduleAnswerKey] != "previous" {
+		t.Fatalf("recovery changed the previous attempt's own data: %+v", previous)
+	}
+}

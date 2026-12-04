@@ -129,7 +129,7 @@ export function ScheduleBanner({
   onCancel?: () => void
 }) {
   if (!detail.waiting || running || !detail.wake) return null
-  const when = detail.wake.next_run_at ? formatWhen(detail.wake.next_run_at) : ""
+  const { last_run_at: lastRunAt, next_run_at: nextRunAt } = detail.wake
   const headline = scheduleHeadline(detail.wake)
   return (
     <div data-testid="schedule-banner" className="min-w-0 shrink-0 overflow-hidden border-b border-border bg-card px-3 py-2">
@@ -140,10 +140,15 @@ export function ScheduleBanner({
             <span className="rounded-md border border-[hsl(var(--running))] px-1.5 py-0.5 text-[11px] font-medium text-[hsl(var(--running))]">
               {t("schedule.waiting")}
             </span>
-            {when ? (
-              <span className="text-xs text-muted-foreground">
-                {t("schedule.nextCheck", { time: when })}
-              </span>
+            {lastRunAt ? (
+              <time dateTime={lastRunAt} className="text-xs text-muted-foreground">
+                {t("schedule.lastCheck", { time: formatWhen(lastRunAt) })}
+              </time>
+            ) : null}
+            {nextRunAt ? (
+              <time dateTime={nextRunAt} className="text-xs text-muted-foreground">
+                {t("schedule.nextCheck", { time: formatWhen(nextRunAt) })}
+              </time>
             ) : null}
           </div>
           {headline ? <p className="mt-1 truncate text-sm">{headline}</p> : null}

@@ -61,6 +61,19 @@ func (e *Engine) record(ev store.Event) {
 	e.recordMu.Unlock()
 }
 
+// RewoundLiveEvent rejects volatile frames queued before their turn was
+// removed. A subscriber can replay the durable cut before draining that
+// queue, and these frames have no stored sequence to deduplicate.
+func (e *Engine) RewoundLiveEvent(ev store.Event) bool {
+	if ev.Seq > 0 || ev.TurnID == "" {
+		return false
+	}
+	e.recordMu.Lock()
+	defer e.recordMu.Unlock()
+	_, removed := e.droppedTurns[ev.TurnID]
+	return removed
+}
+
 func isManagerAgent(id string) bool {
 	return id == "" || id == swarm.DefaultManagerID
 }

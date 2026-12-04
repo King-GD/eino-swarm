@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import type { RemoteLink } from "./link"
-import { OpCancelWait, OpResumeGoal, OpRunNow, type RemoteResponse } from "./rpc"
-import { emptyView, type PhoneView } from "./session"
+import { OpCancelWait, OpEvent, OpResumeGoal, OpRunNow, type RemoteResponse } from "./rpc"
+import { applyPush, emptyView, type PhoneView } from "./session"
 import { runPhoneAction } from "./phone-action"
 
 function fixture(rpc = vi.fn(async (): Promise<RemoteResponse> => ({ v: 1, id: "r", ok: true }))) {
@@ -22,6 +22,23 @@ describe("phone lifecycle acknowledgements", () => {
     const f = fixture()
     await runPhoneAction(f.deps, op, "t1")
     expect(f.deps.view().detail?.running).toBeTruthy()
+  })
+  it("keeps the updated wait when the quiet check finishes before Run now is acknowledged", async () => {
+    const f = fixture()
+    const wake = { id: "w1", last_run_at: "2026-10-01T12:00:00Z", next_run_at: "2026-10-01T12:05:00Z" }
+    f.deps.commit({ ...f.deps.view(), caughtUp: true })
+    f.rpc.mockImplementation(async () => {
+      f.deps.commit(applyPush(f.deps.view(), {
+        v: 1, id: "", ok: true, op: OpEvent, thread_id: "t1",
+        event: { thread_id: "t1", turn_id: "check", seq: 1, kind: "done", text: "", created_at: wake.last_run_at },
+        status: { running: false, waiting: true, wake },
+      }))
+      return { v: 1, id: "r", ok: true }
+    })
+
+    await runPhoneAction(f.deps, OpRunNow, "t1")
+    expect(f.deps.view().detail).toMatchObject({ waiting: true, wake })
+    expect(f.deps.view().detail?.running).toBeUndefined()
   })
   it("refreshes the acknowledged cancelled wait", async () => {
     const f = fixture(vi.fn().mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({ ok: true, detail: { id: "t1", title: "After cancel" } }))

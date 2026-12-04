@@ -45,5 +45,5 @@ export function speechExecutionKey(snapshot: SpeechSnapshot | undefined, owners:
     return [owners[kind], route?.execution, route?.gateway_origin, route?.source_id, value.enabled, value.ready, value.model, value.timeout_seconds,value.audio]
   }
   return JSON.stringify([slot("input"), slot("output"), snapshot.input.language, snapshot.input.prompt, snapshot.input.recording_format, snapshot.input.max_duration_seconds,
-    snapshot.output.voice, snapshot.output.speed, snapshot.output.format, snapshot.output.instructions, snapshot.limits])
+    snapshot.output.voice, snapshot.output.voice_zh, snapshot.output.voice_en, snapshot.output.speed, snapshot.output.format, snapshot.output.instructions, snapshot.limits])
 }

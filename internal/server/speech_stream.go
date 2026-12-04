@@ -23,8 +23,8 @@ func recoverServerPanic(c *gin.Context, value any) {
 	c.AbortWithStatus(http.StatusInternalServerError)
 }
 
-func (s *Server) streamSynthesizedAudio(c *gin.Context, service *speech.Service, text string) {
-	stream, err := service.SynthesizeStream(c.Request.Context(), text)
+func (s *Server) streamSynthesizedAudio(c *gin.Context, service *speech.Service, text string, language speech.VoiceLanguage) {
+	stream, err := service.SynthesizeStreamWithLanguage(c.Request.Context(), text, language)
 	if err != nil {
 		s.failSpeech(c, err)
 		return

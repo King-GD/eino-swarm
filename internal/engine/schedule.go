@@ -470,12 +470,17 @@ func (e *Engine) pauseRepeatingSchedule(turn *store.Turn) bool {
 	return true
 }
 
-// finishScheduledRun closes the claimed fire after FinishTurn. It does not
+// finishScheduledRun closes a scheduled turn without a terminal Chat disposition.
+func (e *Engine) finishScheduledRun(turn *store.Turn, status, final, errText string) bool {
+	return e.settleScheduledRun(turn, status, final, errText, nil)
+}
+
+// settleScheduledRun closes the claimed fire after FinishTurn. It does not
 // take fireMu: the ticker only claims, and this turn is already done racing
 // StartTurn. A run that is no longer `running` is a no-op so a second call
 // cannot flip findings back to quiet. A true result means standalone
 // activity has already been handled and the caller must not touch recency.
-func (e *Engine) finishScheduledRun(turn *store.Turn, status, final, errText string) bool {
+func (e *Engine) settleScheduledRun(turn *store.Turn, status, final, errText string, scheduleQuiet *bool) bool {
 	if turn == nil || !turn.ScheduleContinue {
 		return false
 	}
@@ -496,11 +501,14 @@ func (e *Engine) finishScheduledRun(turn *store.Turn, status, final, errText str
 	standalone := e.isStandaloneRun(run)
 	quiet, summary := e.scheduledRunOutcome(turn.ID, final)
 	if quiet {
-		if err := e.store.UpdateTurn(turn.ID, map[string]any{"quiet": true}); err != nil {
-			e.log.Warn("could not stamp a quiet scheduled turn", "turn", turn.ID, "err", err)
-		}
-		if standalone {
-			e.archiveQuietStandalone(turn, run)
+		hide := scheduleQuiet == nil || *scheduleQuiet
+		if hide {
+			if err := e.store.UpdateTurn(turn.ID, map[string]any{"quiet": true}); err != nil {
+				e.log.Warn("could not stamp a quiet scheduled turn", "turn", turn.ID, "err", err)
+			}
+			if standalone {
+				e.archiveQuietStandalone(turn, run)
+			}
 		}
 		if err := e.store.FinishRun(runID, store.ScheduleRunQuiet, "", false); err != nil {
 			e.log.Warn("could not close a quiet schedule run", "run", runID, "err", err)

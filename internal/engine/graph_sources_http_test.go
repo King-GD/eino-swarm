@@ -84,13 +84,14 @@ func TestGraphTraceSourcesCommitOnTheFirstWrite(t *testing.T) {
 				}
 			}
 			panelAdmissionCall(w, request, "first-graph-write", ToolUpdateGraph, fmt.Sprintf(`{
-				"source_refs":[%d,%d],
 				"subjects":[
-					{"ref":"address","kind":"address","attrs":{"address":"192.0.2.17"},"status":"confirmed"},
-					{"ref":"hostname","kind":"domain","attrs":{"domain":"example.test"},"status":"confirmed"}
+					{"ref":"address","kind":"address","attrs":{"address":"192.0.2.17"},"status":"confirmed","citations":[{"source_ref":%d,"quote":%q}]},
+					{"ref":"hostname","kind":"domain","attrs":{"domain":"example.test"},"status":"confirmed","citations":[{"source_ref":%d,"quote":%q}]}
 				],
-				"links":[{"from":"hostname","to":"address","rel":"has-address"}]
-			}`, menu.Sources[2].Ref, menu.Sources[3].Ref))
+				"links":[{"from":"hostname","to":"address","rel":"has-address","citations":[{"source_ref":%d,"quote":%q}]}]
+			}`, menu.Sources[2].Ref, fmt.Sprintf(`"stdout":%q`, calls[2].result),
+				menu.Sources[3].Ref, fmt.Sprintf(`"stdout":%q`, calls[3].result),
+				menu.Sources[3].Ref, fmt.Sprintf(`"stdout":%q`, calls[3].result)))
 		case 4:
 			receipt := scriptedToolReceipt(request, "first-graph-write")
 			if !strings.Contains(receipt, `"ok":true`) || !strings.Contains(receipt, `"revision":1`) {
@@ -140,6 +141,9 @@ func TestGraphTraceSourcesCommitOnTheFirstWrite(t *testing.T) {
 		}
 		if ev.Kind == "tool_call" && strings.HasPrefix(ev.Text, ToolUpdateGraph+"(") {
 			writes++
+			if strings.Contains(ev.Text, `"quote"`) {
+				t.Error("the graph tool payload persisted the cited text")
+			}
 		}
 	}
 	messages, err := e.store.ListMessages(thread.ID)
@@ -154,17 +158,17 @@ func TestGraphTraceSourcesCommitOnTheFirstWrite(t *testing.T) {
 	if writes != 1 || len(receipts) != len(calls) {
 		t.Fatalf("graph writes=%d evidence receipts=%v", writes, receipts)
 	}
-	want := []int64{receipts["address"], receipts["hostname"]}
 	for _, subject := range view.Subjects {
-		var cited []int64
-		for _, evidence := range subject.Evidence {
-			if evidence.TurnID != turn.ID || evidence.ThreadID != thread.ID {
-				t.Errorf("evidence escaped this turn: %+v", evidence)
-			}
-			cited = append(cited, evidence.Seq)
+		want := receipts["hostname"]
+		if subject.Kind == "ip" {
+			want = receipts["address"]
 		}
-		if !slices.Equal(cited, want) {
-			t.Errorf("%s cited %v, want %v", subject.Kind, cited, want)
+		if len(subject.Evidence) != 1 || subject.Evidence[0].Seq != want || subject.Evidence[0].TurnID != turn.ID ||
+			subject.Evidence[0].ThreadID != thread.ID || subject.Evidence[0].Span == nil {
+			t.Errorf("%s cited %+v, want only its exact passage in event %d", subject.Kind, subject.Evidence, want)
 		}
+	}
+	if evidence := view.Links[0].Evidence; len(evidence) != 1 || evidence[0].Seq != receipts["hostname"] || evidence[0].Span == nil {
+		t.Errorf("link inherited the batch's evidence: %+v", evidence)
 	}
 }

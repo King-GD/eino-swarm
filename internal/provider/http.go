@@ -66,9 +66,28 @@ func chatHTTPClientWithRequestBudget(idle, firstByte time.Duration, budget *mode
 	if firstByte <= 0 {
 		firstByte = config.DefaultFirstByteTimeout
 	}
-	return &http.Client{
-		Transport: &idleTransport{base: chatTransport(firstByte), idle: idle, firstByte: firstByte, requestBudget: budget},
+	deadlineOnly := &idleTransport{
+		base: oneModelSubmission{base: chatTransport(0)}, idle: idle,
+		firstByte: firstByte, requestBudget: budget,
 	}
+	return &http.Client{
+		Transport: &idleTransport{
+			base: chatTransport(firstByte), idle: idle, firstByte: firstByte,
+			requestBudget: budget, deadlineOnly: deadlineOnly,
+		},
+		CheckRedirect: modelRedirectPolicy,
+	}
+}
+
+func modelRedirectPolicy(req *http.Request, via []*http.Request) error {
+	if singleGenerateDeadline(req.Context()) {
+		return http.ErrUseLastResponse
+	}
+	// Preserve net/http's default redirect limit for ordinary requests.
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	return nil
 }
 
 func chatTransport(firstByte time.Duration) *http.Transport {
@@ -84,17 +103,33 @@ func chatTransport(firstByte time.Duration) *http.Transport {
 	}
 }
 
+type oneModelSubmission struct {
+	base http.RoundTripper
+}
+
+func (t oneModelSubmission) RoundTrip(req *http.Request) (*http.Response, error) {
+	// Keep the original request available to instrumentation. The wire
+	// transport cannot reopen a POST body after dispatch is uncertain.
+	wire := req.Clone(req.Context())
+	wire.GetBody = nil
+	return t.base.RoundTrip(wire)
+}
+
 type idleTransport struct {
 	base          http.RoundTripper
 	idle          time.Duration
 	firstByte     time.Duration
 	requestBudget *modelRequestBudget
+	deadlineOnly  *idleTransport
 }
 
 func (t *idleTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	req, err := replayable(req)
 	if err != nil {
 		return nil, err
+	}
+	if t.deadlineOnly != nil && singleGenerateDeadline(req.Context()) {
+		return t.deadlineOnly.roundTrip(req)
 	}
 	ctx := req.Context()
 	var connected atomic.Bool

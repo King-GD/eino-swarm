@@ -489,6 +489,54 @@ func TestRestoreKeepsPlanModeAndExposesAnUnconfiguredModel(t *testing.T) {
 	}
 }
 
+func TestRestoreKeepsAnAdmittedPlanImplementationOutOfHumanHistory(t *testing.T) {
+	e := newTestEngine(t)
+	thread, err := e.CreateThread("", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const draft = "# Accepted plan"
+	if err := e.store.UpdateThread(thread.ID, map[string]any{"plan_mode": true, "plan_markdown": draft}); err != nil {
+		t.Fatal(err)
+	}
+	// Commit the real admission without starting its goroutine. This is the
+	// database state a new engine opens after an exit at that boundary.
+	text := PlanImplementText()
+	turn := &store.Turn{ThreadID: thread.ID, UserText: text}
+	err = e.commitTurnAdmission(t.Context(), store.TurnAdmission{
+		Turn:  turn,
+		Input: store.Message{Role: string(schema.User), Content: text, Source: inputMessageSource(UserInput{ImplementPlan: true})},
+		Plan: &store.PlanTurnAdmission{ExpectedMode: true,
+			Implementation: &store.PlanImplementation{ExpectedMarkdown: draft, Markdown: draft}},
+		InitialEvent: &store.Event{Kind: KindPlanImplemented, AgentID: swarm.DefaultManagerID, Text: planImplementedNotice},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Restore(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := waitForTurn(t, e, turn.ID); got.Status != store.TurnDone {
+		t.Fatalf("recovered implementation did not complete: %+v", got)
+	}
+	events, err := e.store.ListTurnEvents(turn.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	markers := 0
+	for _, event := range events {
+		switch event.Kind {
+		case KindUser:
+			t.Fatalf("recovery published a synthetic implementation as a human message: %+v", event)
+		case KindPlanImplemented:
+			markers++
+		}
+	}
+	if markers != 1 || events[0].Kind != KindPlanImplemented {
+		t.Fatalf("recovery lost the original admission identity: %+v", events)
+	}
+}
+
 func TestOrphanedAskRecoveryKeepsUnusableInputOutOfTheWaiter(t *testing.T) {
 	e := newTestEngine(t)
 	th, _ := e.CreateThread("", "", "")

@@ -8,13 +8,13 @@ import { usePhoneGraphReplay } from "./use-phone-graph-replay"
 
 const accepted = { v: 1, id: "rpc", ok: true, turn_id: "replay" }
 
-function setup() {
+function setup(basicAvailable = false) {
   let respond!: (reply: RemoteResponse) => void
   const rpc = vi.fn<RemoteLink["rpc"]>(async () => new Promise((resolve) => { respond = resolve }))
   const link: RemoteLink = { rpc, path: "relay", alive: () => true, close: vi.fn(), announceDevice: vi.fn() }
   let view = { ...openView({ id: "task", title: "Task" }), caughtUp: true }
   const commit = vi.fn((next: typeof view) => { view = next })
-  const hook = renderHook(({ threadId }) => usePhoneGraphReplay({ link: () => link, view: () => view, commit }, link, threadId),
+  const hook = renderHook(({ threadId }) => usePhoneGraphReplay({ link: () => link, view: () => view, commit }, link, threadId, basicAvailable),
     { initialProps: { threadId: "task" } })
   return {
     ...hook, rpc, commit, respond: (reply: RemoteResponse) => respond(reply), view: () => view,
@@ -40,6 +40,19 @@ it("serializes replay and enrichment until the current task receives an admissio
   expect(test.result.current.pending).toBeUndefined()
   await act(async () => { await test.result.current.start("semantic") })
   expect(test.rpc).toHaveBeenCalledTimes(1)
+})
+
+it.each([true, false])("selects subjects and links only when the host advertises it (%s)", async (basicAvailable) => {
+  const test = setup(basicAvailable)
+  let started!: ReturnType<typeof test.result.current.start>
+  act(() => { started = test.result.current.start("semantic_basic") })
+  const mode = basicAvailable ? "semantic_basic" : "semantic"
+  expect(test.result.current.basicAvailable).toBe(basicAvailable)
+  expect(test.result.current.pending).toBe(mode)
+  expect(test.rpc.mock.calls[0]?.[0]).toEqual({ op: OpGraphEnrich, thread_id: "task",
+    ...(basicAvailable ? { graph_enrichment_mode: "subjects_and_links" } : {}) })
+  await act(async () => { test.respond(accepted); await started })
+  expect(test.view().detail?.running?.graph_replay_mode).toBe(mode)
 })
 
 it("keeps a fast completed replay idle when its acknowledgement arrives after the terminal event", async () => {

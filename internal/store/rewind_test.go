@@ -22,7 +22,7 @@ func TestTruncateFromEventSeqKeepsEarlierTurns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.TruncateFromEventSeq(th.ID, user.Seq); err != nil {
+	if _, _, err := s.TruncateFromEventSeq(th.ID, user.Seq); err != nil {
 		t.Fatalf("TruncateFromEventSeq: %v", err)
 	}
 
@@ -102,14 +102,14 @@ func TestTruncateFromEventSeqMissingTurnIsNotFound(t *testing.T) {
 	if err := s.AppendEvent(ev); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.TruncateFromEventSeq(th.ID, ev.Seq); !errors.Is(err, ErrNotFound) {
+	if _, _, err := s.TruncateFromEventSeq(th.ID, ev.Seq); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("want ErrNotFound, got %v", err)
 	}
 }
 
 func TestTruncateFromEventSeqMissingThreadIsNotFound(t *testing.T) {
 	s := open(t)
-	if err := s.TruncateFromEventSeq("th_missing", 1); !errors.Is(err, ErrNotFound) {
+	if _, _, err := s.TruncateFromEventSeq("th_missing", 1); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("want ErrNotFound, got %v", err)
 	}
 }
@@ -120,10 +120,10 @@ func TestTruncateFromEventSeqMissingIsNotFound(t *testing.T) {
 	if err := s.CreateThread(th); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.TruncateFromEventSeq(th.ID, 1); !errors.Is(err, ErrNotFound) {
+	if _, _, err := s.TruncateFromEventSeq(th.ID, 1); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("want ErrNotFound, got %v", err)
 	}
-	if err := s.TruncateFromEventSeq(th.ID, 0); !errors.Is(err, ErrNotFound) {
+	if _, _, err := s.TruncateFromEventSeq(th.ID, 0); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("seq 0: want ErrNotFound, got %v", err)
 	}
 }
@@ -156,7 +156,7 @@ func TestTruncateFromEventSeqClearsABriefingThatCoveredDeletedMessages(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.TruncateFromEventSeq(th.ID, user.Seq); err != nil {
+	if _, _, err := s.TruncateFromEventSeq(th.ID, user.Seq); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := s.GetThread(th.ID)
@@ -203,7 +203,7 @@ func TestTruncateFromEventSeqKeepsABriefingOfEarlierTurns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.TruncateFromEventSeq(th.ID, user.Seq); err != nil {
+	if _, _, err := s.TruncateFromEventSeq(th.ID, user.Seq); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := s.GetThread(th.ID)
@@ -240,7 +240,7 @@ func TestTruncateFromEventSeqClearsSessionMemoryWhenCompactWasNeverSet(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.TruncateFromEventSeq(th.ID, user.Seq); err != nil {
+	if _, _, err := s.TruncateFromEventSeq(th.ID, user.Seq); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := s.GetThread(th.ID)
@@ -276,7 +276,7 @@ func TestTruncateFromEventSeqIgnoresAnEmptyCompactStamp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.TruncateFromEventSeq(th.ID, user.Seq); err != nil {
+	if _, _, err := s.TruncateFromEventSeq(th.ID, user.Seq); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := s.GetThread(th.ID)
@@ -323,7 +323,7 @@ func TestTruncateFromEventSeqKeepsCompactWhenOnlySessionMemoryBroke(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.TruncateFromEventSeq(th.ID, user.Seq); err != nil {
+	if _, _, err := s.TruncateFromEventSeq(th.ID, user.Seq); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := s.GetThread(th.ID)
@@ -353,7 +353,7 @@ func TestTruncateFromEventSeqIgnoresAZeroSessionMemoryStamp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.TruncateFromEventSeq(th.ID, user.Seq); err != nil {
+	if _, _, err := s.TruncateFromEventSeq(th.ID, user.Seq); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := s.GetThread(th.ID)
@@ -406,7 +406,7 @@ func TestGetEventAfterCloseIsAnError(t *testing.T) {
 	if _, err := s.ListFollowups(th.ID); err == nil {
 		t.Fatal("a closed store must not list follow-ups")
 	}
-	if err := s.TruncateFromEventSeq(th.ID, user.Seq); err == nil {
+	if _, _, err := s.TruncateFromEventSeq(th.ID, user.Seq); err == nil {
 		t.Fatal("a closed store must not truncate")
 	}
 }
@@ -432,7 +432,7 @@ func TestTruncateDoesNotBusyAgainstAWriter(t *testing.T) {
 			_ = s.AppendEvent(&Event{ThreadID: th.ID, TurnID: turn.ID, Kind: "delta"})
 		}
 	}()
-	if err := s.TruncateFromEventSeq(th.ID, user.Seq); err != nil {
+	if _, _, err := s.TruncateFromEventSeq(th.ID, user.Seq); err != nil {
 		t.Fatalf("truncate against a writer: %v", err)
 	}
 	wg.Wait()
