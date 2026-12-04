@@ -90,12 +90,12 @@ func TestCheckDataSupportDoesNotCreateOrChangeSlots(t *testing.T) {
 	}
 }
 
-func TestHostInstallReportsMissingOpenat2(t *testing.T) {
-	// Run the same probe with a real ENOSYS on an old kernel or under a
-	// syscall filter that returns ENOSYS specifically for openat2.
+func TestHostInstallCanUseGuardedPathsWhenOpenat2IsMissing(t *testing.T) {
+	// CI can run this and the data recovery suite under a syscall filter
+	// returning ENOSYS for just openat2, as on a Linux 4.4 kernel.
 	fd, kernelErr := unix.Openat2(unix.AT_FDCWD, ".", &unix.OpenHow{
 		Flags:   unix.O_PATH | unix.O_DIRECTORY | unix.O_CLOEXEC,
-		Resolve: unix.RESOLVE_BENEATH | unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_XDEV,
+		Resolve: dataPathResolve,
 	})
 	if kernelErr == nil {
 		if err := unix.Close(fd); err != nil {
@@ -103,12 +103,12 @@ func TestHostInstallReportsMissingOpenat2(t *testing.T) {
 		}
 	}
 	err := CheckDataKernelSupport()
-	if !errors.Is(err, kernelErr) {
+	if errors.Is(kernelErr, unix.ENOSYS) {
+		if err != nil {
+			t.Fatalf("guarded paths using procfs should work without openat2: %v", err)
+		}
+	} else if !errors.Is(err, kernelErr) {
 		t.Fatalf("kernel returned %v, preflight returned %v", kernelErr, err)
-	}
-	if errors.Is(kernelErr, unix.ENOSYS) &&
-		(!strings.Contains(err.Error(), "openat2 is unavailable") || !strings.Contains(err.Error(), "Linux 5.6")) {
-		t.Fatalf("missing actionable kernel requirement: %v", err)
 	}
 }
 

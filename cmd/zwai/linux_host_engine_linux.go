@@ -8,9 +8,7 @@ import (
 	"io"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -187,35 +185,6 @@ func queueSupervisedUpdate(ctx context.Context, a *app.App, stop context.CancelF
 
 func verifiedBootUnit(parent context.Context, unit string) error {
 	return verifyBootOwner(parent, unit, os.Getpid())
-}
-
-func verifyBootOwner(parent context.Context, unit string, pid int) error {
-	if unit == "" || unit[0] == '-' || filepath.Base(unit) != unit || !strings.HasSuffix(unit, ".service") {
-		return errors.New("the protected host needs an enabled systemd system service")
-	}
-	invocation := os.Getenv("INVOCATION_ID")
-	if len(invocation) != 32 {
-		return errors.New("the supervisor was not started by its systemd service")
-	}
-	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, "systemctl", "--system", "show",
-		"--property=MainPID,InvocationID,Restart,UnitFileState,KillMode,StartLimitIntervalUSec", unit).Output()
-	if err != nil {
-		return fmt.Errorf("read boot service definition: %w", err)
-	}
-	fields := map[string]string{}
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		if key, value, ok := strings.Cut(line, "="); ok {
-			fields[key] = value
-		}
-	}
-	if fields["MainPID"] != strconv.Itoa(pid) || fields["InvocationID"] != invocation ||
-		fields["UnitFileState"] != "enabled" || fields["Restart"] != "always" ||
-		fields["KillMode"] != "control-group" || fields["StartLimitIntervalUSec"] != "0" {
-		return errors.New("the active service must be enabled with Restart=always, KillMode=control-group and StartLimitIntervalSec=0")
-	}
-	return nil
 }
 
 func dataPathForHostRecovery(dataDir string) (string, error) {

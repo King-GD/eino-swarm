@@ -918,6 +918,10 @@ installer claims the existing exclusive launch guard, rechecks the lease and
 records supervised ownership. The system service then starts on the same
 data path. A competing standalone launch can win before that claim and
 refuse adoption. An enabled unit remains available to retry a failed start.
+A running standalone engine needs pidfd for automatic retirement. Hosts
+without pidfd can be adopted after the existing launcher stops the engine.
+Systemd 219 uses a generated simple service verified through its loaded
+fragment, main process and kernel control group.
 
 For an eligible Linux boot service, Pairlink `meta` advertises protected
 updates. The engine verifies the official package and checkpoints via C-027.
@@ -929,7 +933,10 @@ work and HTTP mutations remain closed. The supervisor syncs promotion before
 opening the private activation pipe. Boot restores the prior slot for an
 unconfirmed trial and loads the committed image after promotion. Once work
 can run on the committed data, the supervisor restarts that version and keeps
-the prior snapshot for controlled recovery.
+the prior snapshot for controlled recovery. Filesystems without atomic
+directory exchange use individually synced no-replace renames under the
+same exclusive guard. The trial record identifies both trees, including
+when interruption leaves the live name temporarily empty.
 
 `gateway-link-upgrade.ts` also reconciles already saved anonymous PCs after
 account refresh: exact owner ID, full host public key and canonical complete

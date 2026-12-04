@@ -51,7 +51,7 @@ func TestLinuxHostInstallAsksBeforeEnablingBootService(t *testing.T) {
 
 func TestLinuxHostUnitPreservesLiteralPathsAndUnprivilegedUser(t *testing.T) {
 	exe, data := "/home/service/%p $tool/zwai", "/home/service/%t $db/data"
-	unit, err := linuxHostUnit(1001, exe, data, "[::1]:8787")
+	unit, err := linuxHostUnit(1001, exe, data, "[::1]:8787", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestLinuxHostUnitPreservesLiteralPathsAndUnprivilegedUser(t *testing.T) {
 			t.Errorf("missing %q in:\n%s", field, unit)
 		}
 	}
-	if _, err := linuxHostUnit(1001, exe, data+"\nUser=0", "127.0.0.1:8787"); err == nil {
+	if _, err := linuxHostUnit(1001, exe, data+"\nUser=0", "127.0.0.1:8787", false); err == nil {
 		t.Fatal("accepted a path that can write another unit directive")
 	}
 	if linuxHostUnitName(1001, data) == linuxHostUnitName(1002, data) ||

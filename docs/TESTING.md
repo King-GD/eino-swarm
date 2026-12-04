@@ -10501,7 +10501,15 @@ before copying, prior data preservation, paired proof, durable activation,
 forward-only recovery, single writer and listener ownership. TLC reproduces
 omitted guards and reaches a boot with snapshot cleanup still pending. The
 progress property assumes boot can run and the trial watchdog can access
-durable storage. Real VM runs check kernel and storage crash behavior
+durable storage. `LinuxHostDataExchange.tla` covers old Btrfs directory
+placement across power loss and requires a synced full layout before
+engine startup. Exercise the guarded access and data suites on a private
+ext4 or Btrfs filesystem with `openat2` returning `ENOSYS` and
+`renameat2(RENAME_EXCHANGE)` returning `EINVAL`. Include a same-filesystem
+bind mount inside an isolated mount namespace. For systemd 219 run the
+real installer in a booted VM and confirm it adopts idle data, reaches the
+eligible phone state, restarts its own supervisor and rejects a loaded
+override. Real VM runs check kernel and storage crash behavior
 for the filesystems exercised in those runs. Mobile browser
 coverage is in `mobile/e2e/host-update.spec.ts`.
 
