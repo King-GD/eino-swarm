@@ -82,7 +82,7 @@ import { usePhoneVisibility } from "@/lib/phone-visibility"
 import { useTranscriptVisibility, type TranscriptWatch } from "@/lib/use-transcript-visibility"
 import { openPhoneThread } from "@/lib/open-thread"
 import { readOlderHistory } from "@/lib/read-older-history"
-import { answerPhoneQuestion, continuePhoneTurn, deliverPhoneFollowup, sendPhoneQueue, sendPhoneTurn } from "@/lib/phone-turn"
+import { answerPhoneQuestion, continuePhoneTurn, deliverPhoneFollowup, retryPhoneTurn, sendPhoneQueue, sendPhoneTurn } from "@/lib/phone-turn"
 import { usePhoneGraphReplay } from "@/lib/use-phone-graph-replay"
 import { sendComposed } from "@/lib/turn-send"
 import { phonePrediction } from "@/lib/composer-prediction"
@@ -888,6 +888,8 @@ export function PhoneApp() {
             onAnswer={(text, turnId, callId) =>
               answerPhoneQuestion(turnDeps, detail.id, { text, expected_turn_id: turnId, call_id: callId })}
             onContinue={(proceed) => continuePhoneTurn(link, detail.id, proceed)}
+            failureRetry={view.retryableTurnId ? { turnId: view.retryableTurnId,
+              submit: (turnId) => retryPhoneTurn(turnDeps, detail.id, turnId) } : undefined}
             onAnswerStructured={(callId, answers, turnId) =>
               answerPhoneQuestion(turnDeps, detail.id, { call_id: callId, answers, expected_turn_id: turnId })}
             onRunNow={() => void runPhoneAction(turnDeps, OpRunNow, detail.id)}

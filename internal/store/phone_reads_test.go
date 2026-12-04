@@ -57,6 +57,14 @@ func TestPhoneTurnReadsPageOnlyTheVisiblePreviewFields(t *testing.T) {
 	if err != nil || len(withLegacy) != 3 || withLegacy[0].ID != "old" || withLegacy[0].Quiet {
 		t.Fatalf("legacy preview with NULL quiet was lost or marked quiet: %+v, err=%v", withLegacy, err)
 	}
+	full, err := s.LatestTurn("thread")
+	if err != nil || full.ID != "running" || full.Status != TurnRunning || full.ThreadID != "thread" {
+		t.Fatalf("latest full turn=%+v err=%v", full, err)
+	}
+	empty, err := s.LatestTurn("missing")
+	if err != nil || empty.ID != "" {
+		t.Fatalf("missing full turn=%+v err=%v", empty, err)
+	}
 	latest, err := s.LatestTurnID("thread")
 	if err != nil || latest != "running" {
 		t.Fatalf("latest=%q err=%v", latest, err)
@@ -131,6 +139,7 @@ func TestPhoneReadErrorsRetainOperationAndCause(t *testing.T) {
 	tests := map[string]func() error{
 		"list summary turns":           func() error { _, e := s.ListSummaryTurns("thread", 1, 2); return e },
 		"list completed turn previews": func() error { _, e := s.ListCompletedTurnPreviews("thread", 2); return e },
+		"latest turn":                  func() error { _, e := s.LatestTurn("thread"); return e },
 		"latest turn id":               func() error { _, e := s.LatestTurnID("thread"); return e },
 		"list tail events by kinds":    func() error { _, e := s.ListTailEventsByKinds("thread", "turn", []string{"delta"}, 1, 2); return e },
 	}

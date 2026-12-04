@@ -535,6 +535,7 @@ export const en = {
   "chat.timedOut": "The endpoint went quiet.",
   "chat.quiet": "The endpoint did not answer.",
   "chat.retry": "Retry",
+  "thread.retryUnavailable": "This turn is no longer available to retry.",
   "chat.copyMessage": "Copy message",
   "chat.messageCopied": "Message copied",
   "chat.copyMessageFailed": "Could not copy this message.",

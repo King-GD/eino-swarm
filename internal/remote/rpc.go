@@ -121,6 +121,18 @@ func dispatch(eng *engine.Engine, cfg config.RemoteConfig, stage *Staging, req R
 		return composeSend(eng, stage, req, path, sessionID)
 	case OpEditInput:
 		return editInput(eng, cfg, req, path, sessionID)
+	case OpRetryFailed:
+		threadID, turnID := strings.TrimSpace(req.ThreadID), strings.TrimSpace(req.ExpectedTurn)
+		if threadID == "" || turnID == "" {
+			return fail(req.ID, path, sessionID, "bad_request", "thread_id and expected_turn_id are required")
+		}
+		turn, err := eng.RetryFailedTurn(threadID, turnID)
+		if err != nil {
+			return mapErr(req.ID, path, sessionID, err)
+		}
+		resp := okBase(req.ID, path, sessionID)
+		resp.TurnID = turn.ID
+		return resp
 	case OpDeliver:
 		return composeDelivery(eng, stage, req, path, sessionID)
 	case OpSteer:
@@ -309,6 +321,8 @@ func mapErr(id, path, sessionID string, err error) Response {
 		return fail(id, path, sessionID, "image_generation_text_only", err.Error())
 	case errors.Is(err, engine.ErrImageReadOnly):
 		return fail(id, path, sessionID, "image_generation_read_only", err.Error())
+	case errors.Is(err, engine.ErrNoFailedTurn):
+		return fail(id, path, sessionID, "no_failed_turn", err.Error())
 	case errors.Is(err, engine.ErrBusy):
 		return fail(id, path, sessionID, "busy", err.Error())
 	case errors.Is(err, engine.ErrIdle):

@@ -29,6 +29,7 @@ const (
 	OpStart               = "start"
 	OpSend                = "send"
 	OpEditInput           = "edit_input"
+	OpRetryFailed         = "retry_failed"
 	OpDeliver             = "deliver"
 	OpSteer               = "steer"
 	OpStop                = "stop"
@@ -371,6 +372,7 @@ type PutView struct {
 }
 
 type WatchStatus struct {
+	RetryableTurnID  string          `json:"retryable_turn_id,omitempty"`
 	Running          bool            `json:"running,omitempty"`
 	TurnID           string          `json:"turn_id,omitempty"`
 	GraphReplayMode  string          `json:"graph_replay_mode,omitempty"`

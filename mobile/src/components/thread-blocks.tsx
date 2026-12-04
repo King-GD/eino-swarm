@@ -1,8 +1,9 @@
 import { BackoffNotice } from "./backoff-notice"
 import { GenerationNotice, ModelRequestBlockedNotice } from "./generation-notice"
 import { IterationLimitCard } from "./iteration-limit-card"
-import { useCallback, useEffect, useState } from "react"
-import { ChevronRight, Loader2, Pencil } from "lucide-react"
+import { useCallback, useEffect, useRef, useState } from "react"
+import { ChevronRight, Loader2, Pencil, RotateCcw } from "lucide-react"
+import { Button } from "@/components/ui/button"
 
 import { PhoneMarkdown } from "@/components/markdown"
 import { PhoneThought } from "@/components/thought"
@@ -323,6 +324,41 @@ function PairedImageResult({ data, link, threadId }: {
   return <GeneratedImageResult status={data.status} code={gatewayImageCode(data.code)} media={data.media} load={load} />
 }
 
+export type FailureRetry = {
+  turnId: string
+  submit: (turnId: string) => Promise<void>
+}
+
+function RetryFailedTurn({ retry, disabled }: { retry: FailureRetry; disabled: boolean }) {
+  const inFlight = useRef(false)
+  const [submitted, setSubmitted] = useState(false)
+  const [error, setError] = useState("")
+  const submit = async () => {
+    if (inFlight.current || disabled) return
+    inFlight.current = true
+    setSubmitted(true)
+    setError("")
+    try {
+      // Keep the button disabled until the watch delivers the continuation.
+      await retry.submit(retry.turnId)
+    } catch (e) {
+      inFlight.current = false
+      setSubmitted(false)
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }
+  return (
+    <div className="mt-2">
+      <Button type="button" variant="outline" className="h-11 gap-2"
+        disabled={disabled || submitted} onClick={() => void submit()}>
+        <RotateCcw className="size-4" aria-hidden />
+        {t("chat.retry")}
+      </Button>
+      {error ? <p role="alert" className="mt-1 text-xs text-destructive">{error}</p> : null}
+    </div>
+  )
+}
+
 /** Phone default is compact: adjacent thoughts and tools are one row.
  *  Answers stay outside that row. */
 export function ThreadLog({
@@ -331,6 +367,8 @@ export function ThreadLog({
   onContinue,
   continueDisabled,
   activeTurnId,
+  failureRetry,
+  retryDisabled,
   imageOwner,
   providerId,
   historyWork = [],
@@ -343,6 +381,8 @@ export function ThreadLog({
   onContinue?: (proceed: boolean) => Promise<void>
   continueDisabled?: boolean
   activeTurnId?: string
+  failureRetry?: FailureRetry
+  retryDisabled?: boolean
   imageOwner?: TranscriptImageOwner
   providerId?: string
   historyWork?: HistoryWork[]
@@ -355,6 +395,8 @@ export function ThreadLog({
   const editing = allowInputEdit && blocks.some((block) => block.kind === "user" && block.sourceSeq === editSeq)
   const deferred = historyWork.filter((range) => !range.agent_ids || range.agent_ids.includes(historyAgent))
   const visible = visibleModelRequestNotices(blocks)
+  const retryBlock = failureRetry && visible.filter((block) => block.kind === "error" &&
+    !block.agentId && block.turnId === failureRetry.turnId && !isModelRequestBlocked(block.text)).at(-1)
   const items = foldPhoneItems(deferred.length ? visible.filter((block) => {
     if (block.kind !== "reasoning" && block.kind !== "tool") return true
     const seq = block.sourceSeq ?? 0
@@ -409,6 +451,9 @@ export function ThreadLog({
             data-phone-turn={item.block.turnId} data-phone-prompt={item.block.kind === "user" ? "" : undefined}
             data-phone-event-seq={item.block.sourceSeq}>
             {node}
+            {failureRetry && item.block === retryBlock ? (
+              <RetryFailedTurn retry={failureRetry} disabled={Boolean(retryDisabled || editing)} />
+            ) : null}
             {canEdit && !editing ? (
               <button type="button" aria-label={t("editInput.title")} disabled={continueDisabled}
                 className="ml-auto flex size-11 items-center justify-center rounded-md text-muted-foreground active:bg-accent disabled:opacity-50"

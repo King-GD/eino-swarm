@@ -16,7 +16,7 @@ import { PhoneFileLinkContext } from "@/components/markdown"
 import { PhoneSideChat } from "@/components/phone-side-chat"
 import { GoalBanner, ScheduleBanner } from "@/components/status-banners"
 import { SelectionActions } from "@/components/selection-actions"
-import { ThreadLog } from "@/components/thread-blocks"
+import { ThreadLog, type FailureRetry } from "@/components/thread-blocks"
 import { pairedTurnDestinations, scrollToTranscriptRow, TurnNavigation } from "@/components/turn-navigation"
 import { PhoneTaskPanelButton, PhoneTaskPanelSheet, usePhoneTaskPanelView } from "@/components/task-panels"
 import { PhoneWorkRecords, phoneGraphText } from "@/components/work-records"
@@ -78,6 +78,7 @@ export function ThreadScreen({
   onAnswer,
   onAnswerStructured,
   onContinue,
+  failureRetry,
   onRunNow,
   onCancelWait,
   onResumeGoal,
@@ -124,6 +125,7 @@ export function ThreadScreen({
     turnId?: string,
   ) => void | Promise<void>
   onContinue?: (proceed: boolean) => Promise<void>
+  failureRetry?: FailureRetry
   onRunNow?: () => void
   onCancelWait?: () => void
   onResumeGoal?: () => void
@@ -573,6 +575,8 @@ export function ThreadScreen({
                   imageOwner={fileLink ? { link: fileLink, threadId: detail.id } : undefined}
                   running={selectedAgent ? selectedAgent.status === "running" : running}
                   onContinue={agentPage === "chat" && detail.running?.awaiting_continue !== false ? onContinue : undefined}
+                  failureRetry={agentPage === "chat" ? failureRetry : undefined}
+                  retryDisabled={!caughtUp || !fileLink || running || asking || composerPending || restoring}
                   activeTurnId={detail.running?.turn_id} continueDisabled={composerPending || restoring} />
                 </PhoneFileLinkContext.Provider>
               )}

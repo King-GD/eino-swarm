@@ -100,6 +100,11 @@ the active manager step under one lock.
 The next manager input keeps the turn identity and workers. The durable
 steer and selected queue claim commit together.
 
+Failed-turn Retry on desktop, Web and paired phones enters the same engine
+admission path. Pairlink advertises the eligible turn on watch ready and live
+failure status. The phone sends the displayed turn ID back to the PC and
+updates its transcript on the stored `failure_continued` event.
+
 The paired phone's historical message editor opens the full saved input by
 conversation and event sequence over Pairlink, since the watch and history log
 are clipped. The explicit replacement uses the same engine rewind and start

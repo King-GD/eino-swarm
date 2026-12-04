@@ -528,6 +528,7 @@ export const zh: Record<MessageKey, string> = {
   "chat.quiet": "接口没有应答。",
   "chat.timedOut": "接口没有继续返回。",
   "chat.retry": "重试",
+  "thread.retryUnavailable": "这一轮已无法重试。",
   "chat.copyMessage": "复制消息",
   "chat.messageCopied": "消息已复制",
   "chat.copyMessageFailed": "无法复制这条消息。",

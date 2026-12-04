@@ -581,12 +581,12 @@ function applyEventForAgent(blocks: CompactBlock[], ev: RemoteEvent): CompactBlo
     case "failure_continued": {
       const kept = next.slice()
       for (let i = kept.length - 1; i >= 0; i--) {
-        if (kept[i].kind === "error") {
+        if (kept[i].kind === "error" && kept[i].turnId === ev.turn_id) {
           kept.splice(i, 1)
           break
         }
       }
-      if (ev.text) kept.push({ id: blockId(ev), kind: "notice", text: ev.text, turnId: ev.turn_id })
+      if (ev.text) kept.push({ id: blockId(ev), kind: "notice", text: ev.text, turnId: ev.turn_id, sourceSeq: ev.seq })
       return kept
     }
     case "decision": {

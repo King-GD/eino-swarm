@@ -18,6 +18,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Paired phone conversations offer Retry on the latest eligible failed turn.
+  The PC continues that turn with its saved input and completed work.
+
 - Linux host installation supports systemd 219 and kernels without `openat2` when
   guarded path access is available. Older Btrfs volumes recover interrupted
   data-directory moves. Without pidfd, stop the old launcher before the first

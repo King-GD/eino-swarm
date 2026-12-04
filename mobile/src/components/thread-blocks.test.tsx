@@ -1,11 +1,29 @@
 import { fireEvent, render, screen } from "@testing-library/react"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 
 import { setLocale } from "@/lib/i18n"
 
 import { renderBlock, ThreadLog } from "./thread-blocks"
 
 describe("thread blocks", () => {
+  it("submits one retry for the displayed failure and lets the user retry a refused request", async () => {
+    setLocale("en")
+    let refuse!: (error: Error) => void
+    const submit = vi.fn(() => new Promise<void>((_, reject) => { refuse = reject }))
+    render(<ThreadLog blocks={[
+      { id: "past", turnId: "past", kind: "error", text: "Earlier failure" },
+      { id: "current", turnId: "current", kind: "error", text: "Current failure" },
+    ]} failureRetry={{ turnId: "current", submit }} />)
+    const retry = screen.getByRole("button", { name: "Retry", exact: true })
+    fireEvent.click(retry)
+    fireEvent.click(retry)
+    expect(submit).toHaveBeenCalledExactlyOnceWith("current")
+    expect(retry).toBeDisabled()
+    refuse(new Error("The PC declined the request."))
+    expect(await screen.findByRole("alert")).toHaveTextContent("The PC declined the request.")
+    expect(retry).toBeEnabled()
+  })
+
   it("keeps the completed tool result visible when arguments also have a preview", () => {
     setLocale("en")
     render(<ThreadLog blocks={[

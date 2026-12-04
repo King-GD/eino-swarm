@@ -41,7 +41,7 @@ func TestLinkPumpRefusesFOFAWorkAndModelChanges(t *testing.T) {
 	if got.OK || got.Code != "login_required" {
 		t.Fatalf("edit = %+v", got)
 	}
-	for _, op := range []string{OpGraphExtract, OpGraphEnrich} {
+	for _, op := range []string{OpGraphExtract, OpGraphEnrich, OpRetryFailed} {
 		raw, err := json.Marshal(Request{ID: op, Op: op, ThreadID: "thread"})
 		if err != nil {
 			t.Fatal(err)

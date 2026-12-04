@@ -9245,6 +9245,19 @@ rechecks the actual guest. Prior transport/login failures remain historical;
 replace the active state and login result with observations from this recovery
 before declaring a blocker. A host that locks again does not revive an old failure.
 
+### Paired phone failure Retry (F-120, C-003)
+
+`internal/remote/retry_failed_test.go` drives an encrypted Pairlink watch and
+a real local HTTP model failure. The retry resumes the same turn and the
+reopened watch no longer offers Retry after success.
+`mobile/e2e/failed-turn-retry.spec.ts` checks the action in Chromium and iPhone
+WebKit, including historical errors and reopening the conversation.
+
+For the packaged iOS check, use the disposable simulator layout fixture with
+`IOS_LAYOUT_SCENARIO=ios-failed-turn-retry.swift`, `IOS_LAYOUT_PHONE_MODE=local`,
+and `IOS_LAYOUT_QUERY='/?mock=1&tick=0&history=failed-turn-retry'`. Run
+`AppUITests/BindFlowTests/testRetryContinuesTheFailedPairedTurn`.
+
 ### Paired phone edit and resend (F-220, C-003)
 
 `internal/remote/edit_input_test.go` uses a real encrypted loopback Pairlink

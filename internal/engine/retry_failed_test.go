@@ -215,3 +215,81 @@ func describeMessages(messages []adk.Message) []string {
 	}
 	return out
 }
+
+func TestPhoneFailureRetryHintUsesTheLatestHumanTurn(t *testing.T) {
+	tests := []struct {
+		name               string
+		status             string
+		failure            string
+		text               string
+		images             bool
+		turnFlags          func(*store.Turn)
+		suppressCompletion bool
+		want               bool
+	}{
+		{name: "published failure before the turn row finishes", status: store.TurnRunning, text: "Inspect the saved evidence.", want: true},
+		{name: "persisted image-only input", status: store.TurnError, images: true, want: true},
+		{name: "missing input", status: store.TurnError},
+		{name: "blank input", status: store.TurnError, text: "  "},
+		{name: "human stop pending finalization", status: store.TurnRunning, text: "Inspect the saved evidence.", suppressCompletion: true},
+		{name: "human stop", status: store.TurnCancelled, text: "Inspect the saved evidence.", suppressCompletion: true},
+		{name: "gateway refusal", status: store.TurnError, text: "Inspect the saved evidence.", failure: modelRequestBlocked},
+		{name: "goal continuation", status: store.TurnError, text: "Inspect the saved evidence.", turnFlags: func(t *store.Turn) { t.GoalContinue = true }},
+		{name: "schedule continuation", status: store.TurnError, text: "Inspect the saved evidence.", turnFlags: func(t *store.Turn) { t.ScheduleContinue = true }},
+		{name: "completed", status: store.TurnDone, text: "Inspect the saved evidence."},
+	}
+	e := newTestEngine(t)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			th, err := e.CreateThread("Phone failure visibility", "", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			turn := store.Turn{ThreadID: th.ID, UserText: tc.text, Status: store.TurnRunning}
+			if tc.turnFlags != nil {
+				tc.turnFlags(&turn)
+			}
+			if err := e.Store().CreateTurn(&turn); err != nil {
+				t.Fatal(err)
+			}
+			if tc.text != "" || tc.images {
+				input := store.Event{ThreadID: th.ID, TurnID: turn.ID, Kind: KindUser, Text: tc.text}
+				if tc.images {
+					input.Images = []store.ImageRef{{ID: "saved-image"}}
+				}
+				if err := e.Store().AppendEvent(&input); err != nil {
+					t.Fatal(err)
+				}
+			}
+			failure := tc.failure
+			if failure == "" {
+				failure = "fixture model failure"
+			}
+			terminal := store.Event{ThreadID: th.ID, TurnID: turn.ID, Kind: "error", Err: failure, SuppressCompletion: tc.suppressCompletion}
+			if err := e.Store().AppendEvent(&terminal); err != nil {
+				t.Fatal(err)
+			}
+			if tc.status != store.TurnRunning {
+				if err := e.Store().FinishTurn(turn.ID, tc.status, "", failure); err != nil {
+					t.Fatal(err)
+				}
+			}
+			want := ""
+			if tc.want {
+				want = turn.ID
+			}
+			for _, ev := range []*store.Event{nil, &terminal} {
+				if got := e.RetryableFailureID(th.ID, ev); got != want {
+					t.Fatalf("retry hint for terminal %t = %q, want %q", ev != nil, got, want)
+				}
+			}
+			later := store.Turn{ThreadID: th.ID, Status: store.TurnRunning}
+			if err := e.Store().CreateTurn(&later); err != nil {
+				t.Fatal(err)
+			}
+			if got := e.RetryableFailureID(th.ID, &terminal); got != "" {
+				t.Fatalf("an older failure displaced the newer turn: %q", got)
+			}
+		})
+	}
+}

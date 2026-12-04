@@ -29,6 +29,10 @@ conversation models, including when no PC is online. Background PC connections
 leave Chat in place. A disconnect on the PC page preserves its mounted draft
 and history for reconnection.
 
+In a paired PC conversation, tap **Retry** below the latest eligible failed
+turn. The PC resumes the original turn with its saved input, images and
+completed tool results. The paired PC must support failed-turn Retry.
+
 In a PC conversation or the phone's direct Chat, ask for an image or enter
 `/image` followed by a description. The selected chat needs an authorized
 gateway image source. The paired PC owns its generation. Direct Chat sends

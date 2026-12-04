@@ -1550,6 +1550,13 @@ bodies are stripped; `tool_delta` is one line; other text is capped by
 `event_chars` (default 4000). A frame over 64KiB is dropped rather than
 tearing the link.
 
+`retry_failed {thread_id, expected_turn_id}` uses the same admission and
+saved context as `POST /api/threads/:id/retry`. Both IDs are required.
+Success returns the original `turn_id`. The watch delivers `failure_continued`.
+An ineligible or newer turn returns `no_failed_turn`. The watch-ready status
+and live manager error status include `retryable_turn_id` when the PC can
+offer Retry. Older PCs omit it.
+
 `edit_input {thread_id, from_event_seq}` reads one stored `user_message` into
 `event` with its full `text` and `has_images`. The sequence must be positive.
 An input exceeding the sealed reply budget returns `too_large`. Add a

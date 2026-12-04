@@ -25,6 +25,7 @@ export type PhoneView = {
   oldestSeq: number
   hasMore: boolean
   caughtUp: boolean
+  retryableTurnId?: string
   queued: { event: RemoteEvent; status?: WatchStatus }[]
   events: RemoteEvent[]
   /** Spawned identities for workers still running outside the loaded page.
@@ -161,6 +162,7 @@ function applyReady(view: PhoneView, resp: RemoteResponse): PhoneView {
   return releaseWatchQueue({
     ...view,
     lastSeq,
+    retryableTurnId: resp.status?.retryable_turn_id,
     oldestSeq: resp.history_before ? Math.min(resp.history_before, oldest || Infinity) : oldest,
     hasMore: resp.history_before ? Boolean(resp.more) :
       Boolean(resp.more) ||
@@ -234,8 +236,14 @@ function applyLiveEvent(view: PhoneView, ev: RemoteEvent, status?: WatchStatus, 
     if (status) detail = applyWatchStatus(detail, status, false)
     detail = askDetail(detail, blocks)
   }
+  let retryableTurnId = view.retryableTurnId
+  if (!historical && (!ev.agent_id || ev.agent_id === "manager")) {
+    if (ev.kind === "error") retryableTurnId = status?.retryable_turn_id
+    if (ev.kind === "turn" || ev.kind === "done" || ev.kind === "failure_continued") retryableTurnId = undefined
+  }
   return {
     ...view,
+    retryableTurnId,
     lastSeq: ev.seq > view.lastSeq ? ev.seq : view.lastSeq,
     oldestSeq:
       ev.seq > 0 && (view.oldestSeq === 0 || ev.seq < view.oldestSeq)
@@ -266,6 +274,7 @@ function applyRewind(view: PhoneView, ev: RemoteEvent, cut: number): PhoneView {
     events,
     roster,
     blocks,
+    retryableTurnId: undefined,
     historyWork: mergeHistoryWork(view.historyWork, [], [ev]),
     detail: askDetail(detail, blocks),
   }
@@ -419,7 +428,7 @@ function patchDetail(
   if (ev.kind === "plan_cancelled" || ev.kind === "plan_implemented") {
     next = { ...next, plan_on: false }
   }
-  if (ev.kind === "turn") {
+  if (ev.kind === "turn" || ev.kind === "failure_continued") {
     next = {
       ...next,
       running: {

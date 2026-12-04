@@ -12,6 +12,7 @@ export const OpRead = "read"
 export const OpStart = "start"
 export const OpSend = "send"
 export const OpEditInput = "edit_input"
+export const OpRetryFailed = "retry_failed"
 export const OpDeliver = "deliver"
 export const OpSteer = "steer"
 export const OpStop = "stop"
@@ -257,6 +258,7 @@ export type TurnView = {
 }
 
 export type WatchStatus = {
+  retryable_turn_id?: string
   running?: boolean
   turn_id?: string
   graph_replay_mode?: GraphReplayMode

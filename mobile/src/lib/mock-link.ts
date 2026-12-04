@@ -2,14 +2,15 @@ import { mockGeneratedImageTurn } from "./mock-generated-image"
 import { mockTranscriptImageHistory } from "./mock-transcript-images"
 import { compactHistoryFixture, compactHistoryRunning, compactHistorySteps, compactTurnSummaries, mockCompactPage } from "./mock-compact-history"
 import { MockProjects } from "./mock-projects"
+import { mockFailedTurnHistory, mockRetryableTurn, mockRetryFailed } from "./mock-failed-turn"
 import { mockEditInput } from "./mock-edit-input"
 import { mockTurnID, olderThreadSeed, threadSeed, transcriptFileLinksSeed, type MockThread } from "./mock-threads"
 import { MockProductMode } from "./mock-product-mode"
 import { MockSpeech } from "./mock-speech"
-import { MOCK_FLAG, mockTickMs, mockPauseOpenMs, mockPauseClientsMs } from "./mock-link-timing"
+import { MOCK_HOST, mockTickMs, mockPauseOpenMs, mockPauseClientsMs } from "./mock-link-timing"
 import { mockTaskPanelRPC, releaseMockTaskPanels, resetMockTaskPanels } from "./mock-task-panels"
 import { MockGraphs, mockGraphMeta } from "./mock-graph"
-export { wantsMock, mockTickMs, mockPauseOpenMs } from "./mock-link-timing"
+export { mockSavedLink, wantsMock, mockTickMs, mockPauseOpenMs } from "./mock-link-timing"
 import { mockOutputFiles } from "./mock-files"
 import { mockPCTimeouts } from "./mock-pc-timeouts"
 import { mockFileRPC } from "./mock-file-rpc"
@@ -50,6 +51,7 @@ import {
   OpRunNow,
   OpSend,
   OpEditInput,
+  OpRetryFailed,
   OpDeliver,
   OpStart,
   OpSteer,
@@ -78,8 +80,6 @@ import { stopReplayEnd, stopReplayStart } from "./mock-stop-replay"
  *
  *  Conversations live on the host, not on a link, because one PC seen down
  *  two sockets is still one PC — and React's strict mode opens two. */
-
-const MOCK_HOST = "Walkthrough PC"
 
 type Watcher = { threadID: string; deliver: (resp: RemoteResponse) => void }
 
@@ -195,6 +195,8 @@ export class MockHost {
       const history = new URLSearchParams(location.search).get("history")
       if (history === "reasoning-only") {
         this.seed(done, reasoningOnlyTurn(false), false)
+      } else if (history === "failed-turn-retry") {
+        this.seed(done, mockFailedTurnHistory, false)
       } else if (history === "input-images") {
         this.seed(done, mockTranscriptImageHistory(), false)
       } else if (history === "model-response-error" || history === "model-read-timeout") {
@@ -512,7 +514,7 @@ export class MockHost {
       events: compact?.events ?? (iterationSnapshotOnly(th) ? [] : hiddenHistory ? th.events.slice(-2) : streamedAgents ? th.events.slice(1).filter((event) => event.seq > 0) : th.events),
       seq: th.events[th.events.length - 1]?.seq ?? 0,
       history_before: compact?.seq,
-      status: { running: th.running, graph_replay_mode: th.graphReplayMode, waiting: th.waiting, wake: mockWake(th), followups: th.followups, awaiting_continue: mockAwaitingContinue(th), turn_id: mockTurnID(th) },
+      status: { running: th.running, retryable_turn_id: mockRetryableTurn(th), graph_replay_mode: th.graphReplayMode, waiting: th.waiting, wake: mockWake(th), followups: th.followups, awaiting_continue: mockAwaitingContinue(th), turn_id: mockTurnID(th) },
     }
   }
 
@@ -653,7 +655,7 @@ export class MockHost {
         op: OpEvent,
         thread_id: th.id,
         event: ev,
-        status: { running: th.running, graph_replay_mode: th.graphReplayMode, waiting: th.waiting, wake: mockWake(th), followups: th.followups, awaiting_continue: mockAwaitingContinue(th), turn_id: mockTurnID(th) },
+        status: { running: th.running, retryable_turn_id: mockRetryableTurn(th), graph_replay_mode: th.graphReplayMode, waiting: th.waiting, wake: mockWake(th), followups: th.followups, awaiting_continue: mockAwaitingContinue(th), turn_id: mockTurnID(th) },
       })
     }
   }
@@ -923,6 +925,7 @@ export class MockLink {
         const steerSeq = this.host.insertMockSteer(th, item?.text ?? req.text ?? "", turnId, preempted)
         return this.ok({ id, delivery: { turn_id: turnId, steer_seq: steerSeq, preempted }, followups: th.followups ?? [] })
       }
+      case OpRetryFailed: return mockRetryFailed(this.host, thread(), req, id)
       case OpEditInput: return mockEditInput(thread(), req, id, this.host)
       case OpSend:
       case OpAnswer:
@@ -988,17 +991,4 @@ export class MockLink {
 
 export function mockLink(): MockLink {
   return new MockLink()
-}
-
-/** A saved link the boot path will accept, so the walkthrough starts on the
- *  inbox rather than the scan screen. */
-export function mockSavedLink() {
-  return {
-    hubURL: "http://127.0.0.1:0",
-    ticket: MOCK_FLAG,
-    hostPub: "A".repeat(43),
-    sessionID: "ab".repeat(16),
-    fingerprint: "walkthrough",
-    label: MOCK_HOST,
-  }
 }

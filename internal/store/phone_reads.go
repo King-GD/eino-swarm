@@ -46,6 +46,16 @@ func (s *Store) ListCompletedTurnPreviews(threadID string, limit int) ([]Turn, e
 	return out, nil
 }
 
+// LatestTurn reads the live edge without loading earlier turns. An empty
+// conversation returns a zero turn.
+func (s *Store) LatestTurn(threadID string) (Turn, error) {
+	var turn Turn
+	if err := s.db.Where("thread_id = ?", threadID).Order("seq desc").Limit(1).Find(&turn).Error; err != nil {
+		return Turn{}, fmt.Errorf("store: latest turn: %w", err)
+	}
+	return turn, nil
+}
+
 // LatestTurnID identifies the live-edge turn without loading its transcript or
 // every earlier turn. An empty conversation returns an empty ID.
 func (s *Store) LatestTurnID(threadID string) (string, error) {
