@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { Heartbeat, StatusDot, Transcript, WaitProgress, waitAgentIds } from "./transcript"
+import { StatusDot, Transcript, WaitProgress, waitAgentIds } from "./transcript"
 import type { AgentState, Block, Pulse, TranscriptState } from "@/lib/transcript"
 import { emptyTranscript } from "@/lib/transcript"
 import { QUOTE_SELECTION_EVENT } from "@/lib/selection"
@@ -63,6 +63,16 @@ describe("WaitProgress", () => {
     expect(screen.getByText(/Waiting for 1 sub-agent/)).toBeInTheDocument()
   })
 
+  it("counts successful returns against the requested agents including missing roster rows", () => {
+    const agents = {
+      "ready": agent({ id: "ready", status: "done" }),
+      "failed": agent({ id: "failed", status: "failed" }),
+    }
+    render(<WaitProgress block={waitBlock('{"agent_ids":["ready","failed","new","ready"]}')} agents={agents} onSelect={() => {}} />)
+    expect(screen.getByText("1/3 finished successfully")).toBeVisible()
+    expect(screen.queryByText(/Waiting for 1 sub-agent/)).toBeNull()
+  })
+
   it("does not count a finished worker as someone still being waited on", () => {
     const agents = {
       "a-1": agent({ id: "a-1", role: "researcher", status: "done" }),
@@ -112,6 +122,11 @@ describe("WaitProgress", () => {
         onSelect={onSelect}
       />,
     )
+    const summary = screen.getByRole("button", { name: /Waiting for 1 sub-agent/ })
+    expect(summary).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByRole("button", { name: /researcher/ })).toBeNull()
+    fireEvent.click(summary)
+    expect(summary).toHaveAttribute("aria-expanded", "true")
     fireEvent.click(screen.getByRole("button", { name: /researcher/ }))
     expect(onSelect).toHaveBeenCalledWith("a-1")
   })
@@ -125,58 +140,6 @@ describe("StatusDot", () => {
     const dot = screen.getByLabelText("running")
     expect(dot).toHaveClass("block", "size-1.5", "leading-none", "animate-breathe")
     expect(dot).not.toHaveClass("inline")
-  })
-})
-
-describe("Heartbeat", () => {
-  afterEach(() => vi.useRealTimers())
-
-  function pulse(partial: Partial<Pulse> = {}): Pulse {
-    return { at: new Date().toISOString(), elapsedMs: 65000, agents: [], ...partial }
-  }
-
-  // The user's complaint that started this: a swarm that streams nothing looks
-  // dead. The pulse is the proof it is not.
-  it("says how long the run has been going and how many agents are on it", () => {
-    render(<Heartbeat pulse={pulse()} running workers={2} />)
-    expect(screen.getByText(/Working for 1m 5s/)).toBeInTheDocument()
-    expect(screen.getByText(/2 sub-agents running/)).toBeInTheDocument()
-  })
-
-  // A number that only moves every few seconds reads as a frozen screen, which
-  // is the thing being fixed, so the clock ticks locally between pulses.
-  it("keeps ticking between pulses", () => {
-    vi.useFakeTimers()
-    render(<Heartbeat pulse={pulse({ elapsedMs: 5000 })} running workers={0} />)
-    expect(screen.getByText(/Working for 5s/)).toBeInTheDocument()
-    act(() => void vi.advanceTimersByTime(3000))
-    expect(screen.getByText(/Working for 8s/)).toBeInTheDocument()
-  })
-
-  // The manager alone in one long model call has no sub-agents to count, and
-  // that is exactly when the line matters most.
-  it("drops the agent count when the manager is working alone", () => {
-    render(<Heartbeat pulse={pulse()} running workers={0} />)
-    expect(screen.queryByText(/sub-agent/)).not.toBeInTheDocument()
-  })
-
-  it("shows nothing once the turn is over", () => {
-    const { container } = render(<Heartbeat pulse={pulse()} running={false} workers={2} />)
-    expect(container).toBeEmptyDOMElement()
-  })
-
-  // A local model can take seconds to load before the first server pulse.
-  // The submitted turn must look alive in the response area immediately.
-  it("spins while running before the first pulse arrives", () => {
-    render(<Heartbeat running workers={0} />)
-    expect(screen.getByTestId("heartbeat")).toBeVisible()
-    expect(screen.getByText("working…")).toBeInTheDocument()
-    expect(screen.getByTestId("heartbeat").querySelector(".animate-spin")).not.toBeNull()
-  })
-
-  it("does not show a pending spinner for an idle turn", () => {
-    const { container } = render(<Heartbeat running={false} workers={0} />)
-    expect(container).toBeEmptyDOMElement()
   })
 })
 
@@ -229,7 +192,7 @@ describe("queued steering", () => {
         onSelectAgent={() => {}}
       />,
     )
-    const heartbeat = screen.getByTestId("heartbeat")
+    const heartbeat = screen.getByTestId("live-elapsed")
     const queued = screen.getByTestId("queued-steers")
     expect(queued).toHaveTextContent("focus on the second part")
     expect(heartbeat.compareDocumentPosition(queued) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)

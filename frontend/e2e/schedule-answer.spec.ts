@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test"
 import { writeFile } from "node:fs/promises"
 import { setTimeout as delay } from "node:timers/promises"
 import { composer, freshConversation, reloadOpenConversation } from "./session"
-import { originalScopeQuoteAnswer, safeScopeQuoteAnswer, startScheduleAnswerFixture, unsupportedScheduleAnswer, verifiedScheduleAnswer } from "./schedule-answer-fixture"
+import { originalScopeQuoteAnswer, safeScopeQuoteAnswer, scopeQuoteToolCallID, startScheduleAnswerFixture, unsupportedScheduleAnswer, verifiedScheduleAnswer } from "./schedule-answer-fixture"
 
 type Event = { kind: string; text?: string; tool_call_id?: string; agent_id?: string }
 type Trace = { turn: { id: string; status: string; final?: string }; events: Event[]; llm_calls: { agent_id: string; duration_ms: number; err?: string }[] }
@@ -99,6 +99,9 @@ test("a live scheduling answer survives classifier failures and a response beyon
     await page.unroute(history)
     await reloadOpenConversation(page)
     await expect(transcript).toContainText(verifiedScheduleAnswer)
+    const processFold = transcript.getByTestId("turn-process")
+    await expect(processFold).toHaveAttribute("aria-expanded", "false")
+    await processFold.click()
     await expect(transcript).toContainText("Waiting 5s before checking the unpublished answer again.")
     await expect(transcript).not.toContainText("Waiting 5s before retrying the model request.")
     await expect(transcript).not.toContainText(unsupportedScheduleAnswer)
@@ -275,7 +278,7 @@ test("consecutive unsupported corrections stop goal continuation with separate r
 
 test("invalid scope quotes stay in Trace while a normal turn publishes a safe reply", async ({ page, request }, info) => {
   test.skip(process.env.ZWAI_E2E_SCHEDULE_ANSWER !== "1", "requires the offline answer admission fixture")
-  const fixture = await startScheduleAnswerFixture({ invalid: true })
+  const fixture = await startScheduleAnswerFixture({ invalid: "original" })
   const errors: string[] = []
   page.on("pageerror", (error) => errors.push(error.message))
   page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()) })
@@ -350,6 +353,79 @@ test("invalid scope quotes stay in Trace while a normal turn publishes a safe re
     expect(errors).toEqual([])
     await writeFile(info.outputPath("invalid-scope-quote-replay.png"), await page.screenshot({ animations: "disabled" }), { mode: 0o600 })
   } finally {
+    if (threadID) await request.post(`/api/threads/${threadID}/interrupt`, { timeout: 5000 }).catch(() => undefined)
+    await fixture.close()
+  }
+})
+
+test("repeated invalid scope quotes explain why the answer was withheld live and after reload", async ({ page, request }, info) => {
+  test.skip(process.env.ZWAI_E2E_SCHEDULE_ANSWER !== "1", "requires the offline answer admission fixture")
+  const fixture = await startScheduleAnswerFixture({ invalid: "both" })
+  const history = /\/api\/threads\/[^/]+\/log(?:\?|$)/
+  const final = "The system couldn’t publish the final answer after its scheduling check failed."
+  let threadID = ""
+  try {
+    const { settings } = await (await request.get("/api/settings")).json()
+    expect((await request.put("/api/settings", { data: {
+      models: { default: "answer-format-fixture", providers: [{ id: "answer-format-fixture", label: "Offline answer format", base_url: fixture.url, model: "fixture-model", api_key: "", context_window: 128000 }] },
+      swarm: { ...settings.swarm, auto_title: false, composer_predictions: false },
+      memory: { ...settings.memory, auto_review: false },
+    } })).ok()).toBe(true)
+    await freshConversation(page)
+    threadID = (await page.locator('[data-testid="thread-row"][aria-current="true"]').getAttribute("data-id")) ?? ""
+    expect(threadID).toBeTruthy()
+    // With the history endpoint withheld, the browser must receive the final
+    // over the live connection before it can replay the same answer later.
+    await page.route(history, (route) => route.fulfill({ json: { events: [], has_more: false } }))
+    await composer(page).fill("Inspect the task inbox and report what it contains.")
+    await composer(page).press("Enter")
+    const transcript = page.getByTestId("transcript")
+    const assertWithheld = async () => {
+      await expect(transcript).not.toContainText(originalScopeQuoteAnswer)
+      await expect(transcript).not.toContainText(safeScopeQuoteAnswer)
+      await expect(transcript).not.toContainText("I don’t have enough verified information")
+      await expect(transcript.getByTestId("backoff-notice")).toHaveCount(0)
+    }
+    await expect.poll(() => fixture.state().checks).toBeGreaterThanOrEqual(1)
+    await assertWithheld()
+    await expect.poll(() => fixture.state().checks, { timeout: 30_000 }).toBeGreaterThanOrEqual(4)
+    await assertWithheld()
+    await expect(transcript.getByText(final, { exact: true })).toBeVisible({ timeout: 55_000 })
+    await assertWithheld()
+    await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0)
+    const { turns } = await (await request.get(`/api/threads/${threadID}/turns`)).json()
+    expect(turns).toHaveLength(1)
+    const trace: Trace = await (await request.get(`/api/trace/${turns[0].id}`)).json()
+    expect(trace.turn).toMatchObject({ status: "done", final })
+    const inbox = trace.events.filter((event) => event.tool_call_id === scopeQuoteToolCallID)
+    expect(inbox.filter((event) => event.kind === "tool_call")).toHaveLength(1)
+    const results = inbox.filter((event) => event.kind === "tool_result")
+    expect(results).toHaveLength(1)
+    expect(JSON.parse(results[0].text ?? "{}")).toMatchObject({ ok: true, messages: [] })
+    const backoffs = trace.events.filter((event) => event.kind === "model_backoff").map((event) => JSON.parse(event.text ?? "{}"))
+    const invalid = backoffs.filter((event) => event.code === "classification_invalid")
+    expect(invalid.map((event) => event.attempt)).toEqual([1, 2, 3, 1, 2, 3])
+    expect(new Set(invalid.map((event) => event.candidate_id)).size).toBe(2)
+    for (const event of invalid) expect(event).toMatchObject({ scope: "schedule_answer", detail: "scope_quote" })
+    expect(backoffs.filter((event) => event.code === "classification_deferred")).toHaveLength(2)
+    expect(trace.llm_calls.filter((call) => call.agent_id === "schedule-answer-policy" && !call.err)).toHaveLength(6)
+    expect(trace.events.filter((event) => ["model_retry", "max_iterations"].includes(event.kind))).toHaveLength(0)
+    const publicProse = trace.events.filter((event) => ["agent_message", "delta", "done"].includes(event.kind))
+    for (const event of publicProse) {
+      expect(event.text ?? "").not.toContain(originalScopeQuoteAnswer)
+      expect(event.text ?? "").not.toContain(safeScopeQuoteAnswer)
+    }
+    await writeFile(info.outputPath("repeated-scope-quote-live.png"), await page.screenshot({ animations: "disabled" }), { mode: 0o600 })
+    await page.unroute(history)
+    await reloadOpenConversation(page)
+    await expect(transcript.getByText(final, { exact: true })).toBeVisible()
+    await assertWithheld()
+    expect(fixture.state()).toEqual({ managerRequests: 3, checks: 6 })
+    expect(fixture.errors).toEqual([])
+    await writeFile(info.outputPath("repeated-scope-quote-replay.png"), await page.screenshot({ animations: "disabled" }), { mode: 0o600 })
+    await writeFile(info.outputPath("repeated-scope-quote-trace.json"), JSON.stringify(trace, null, 2), { mode: 0o600 })
+  } finally {
+    await page.unroute(history)
     if (threadID) await request.post(`/api/threads/${threadID}/interrupt`, { timeout: 5000 }).catch(() => undefined)
     await fixture.close()
   }

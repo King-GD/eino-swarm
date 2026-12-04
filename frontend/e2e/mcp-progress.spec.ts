@@ -198,10 +198,13 @@ test("MCP tool errors remain visible while the same turn continues to an indepen
     expect(typeof token).toBe("string")
     const transcript = page.getByTestId("transcript")
     const collapsed = transcript.getByTestId("work-fold")
+    await expect(collapsed).toHaveAttribute("aria-expanded", "true")
+    await collapsed.click()
     await expect(collapsed).toHaveAttribute("aria-expanded", "false")
     await expect(collapsed).toContainText("Waiting for MCP progress")
     reportProgress()
     await expect(collapsed).toContainText(phase)
+    await expect(collapsed).toHaveAttribute("aria-expanded", "false")
     const live = await page.evaluate(() => (window as Window & { __mcpDeltas?: ProgressEvent[] }).__mcpDeltas ?? [])
     expect(live).toContainEqual(expect.objectContaining({
       kind: "tool_delta", turn_id: turn.id, tool_call_id: callID, seq: 0,

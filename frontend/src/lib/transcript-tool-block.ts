@@ -133,6 +133,9 @@ export function applyToolEvent(agent: AgentState, ev: SwarmEvent) {
         : ev.kind === "tool_call_delta" && mcp?.tool && (!mcp.tool.pending || mcp.tool.writing === undefined)
       if (superseded || !keepWorkerLive(agent)) return
       closeStreaming(agent, "reasoning")
+      // A manager question already has its own readiness and answer events.
+      // A late parameter preview would leave a second row for the same call.
+      if (ev.kind === "tool_call_delta" && agent.id === MANAGER_ID && name === ASK_TOOL) return
       // tool_call_delta arrives while the commentary is still streaming.
       // Closing the answer here seals that paragraph, and the agent_message
       // flushed when the call is issued can no longer find it, so the same

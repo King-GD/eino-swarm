@@ -14,20 +14,29 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(navigator, "platform", { value: "MacIntel" }))
 })
 
-const colour = (css: string) => css.match(/[\d.]+/g)!.slice(0, 3).map(Number)
+async function opaqueColour(page: Page, backgrounds: string[]) {
+  return page.evaluate(fills => {
+    const canvas = document.createElement("canvas")
+    canvas.width = canvas.height = 1
+    const context = canvas.getContext("2d")!
+    for (const fill of fills) {
+      context.clearRect(0, 0, 1, 1)
+      context.fillStyle = fill
+      context.fillRect(0, 0, 1, 1)
+      const pixel = context.getImageData(0, 0, 1, 1).data
+      if (pixel[3] === 255) return Array.from(pixel.slice(0, 3))
+    }
+    throw new Error("The window corner has no opaque background")
+  }, backgrounds)
+}
 
 // The native cover samples the window corner, not a fixed element. The title
 // bar's leading rail can sit there with its own fill, so the expectation is the
 // first opaque surface actually painted at that point.
 async function cornerColour(page: Page) {
-  return colour(await page.evaluate(() => {
-    for (const element of document.elementsFromPoint(8, 8)) {
-      const fill = getComputedStyle(element).backgroundColor
-      const alpha = fill.match(/[\d.]+/g)?.[3]
-      if (fill !== "transparent" && alpha !== "0") return fill
-    }
-    return getComputedStyle(document.body).backgroundColor
-  }))
+  const backgrounds = await page.evaluate(() => document.elementsFromPoint(8, 8)
+    .map(element => getComputedStyle(element).backgroundColor))
+  return opaqueColour(page, backgrounds)
 }
 
 async function pointerState(page: Page) {
@@ -132,36 +141,56 @@ test("the native cover follows both sidebar toggles on the next frame", async ({
   ])
 })
 
-test("the native cover stays quiet on same-colour settings changes and follows a new theme", async ({ page, request }, info) => {
+test("the native cover follows the FOFA settings corner across both theme changes", async ({ page, request }, info) => {
   const settings = await request.get("/api/settings")
   expect(settings.ok()).toBe(true)
   const originalUI = (await settings.json()).settings.ui
-  await page.emulateMedia({ colorScheme: "light" })
+  await page.emulateMedia({ colorScheme: "dark" })
   await page.goto("/?shell=desktop")
   await expect(page.locator("header").first()).toBeVisible()
   const originalTheme = await page.evaluate(() => localStorage.getItem("zwai.theme"))
   try {
+    const changed = await request.put("/api/settings", { data: { ui: { ...originalUI, palette: "fofa" } } })
+    expect(changed.ok()).toBe(true)
+    await page.reload()
+    await expect(page.locator("html")).toHaveAttribute("data-palette", "fofa")
+    await expect(page.locator("header").first()).toBeVisible()
     const initial = await cornerColour(page)
     expect(await startCoverNotifications(page)).toEqual(initial)
+    const notices: CoverNotice[] = []
+    const expectCorner = async (colour: number[]) => {
+      const previous = notices.at(-1)?.colour ?? initial
+      if (colour.some((channel, index) => channel !== previous[index])) {
+        notices.push({ type: "zwai:render-cover", colour })
+      }
+      expect(await settledCoverNotices(page)).toEqual(notices)
+    }
     await page.getByRole("button", { name: "Settings", exact: true }).click()
     const dialog = page.getByRole("dialog")
     await expect(dialog).toBeVisible()
     await expect(dialog).toHaveCSS("opacity", "1")
     const corner = page.getByTestId("settings-titlebar").locator(":scope > div").first()
     await expect(corner).toBeVisible()
-    const settingsColour = async () => colour(await corner.evaluate((element) => getComputedStyle(element).backgroundColor))
-    expect(await settingsColour()).toEqual(initial)
-    expect(await settledCoverNotices(page)).toEqual([])
+    const settingsColour = async () => {
+      const fill = await corner.evaluate(element => getComputedStyle(element).backgroundColor)
+      return opaqueColour(page, [fill])
+    }
+    const dark = await settingsColour()
+    await expectCorner(dark)
+    await dialog.getByRole("radio", { name: "Light", exact: true }).click()
+    await expect(page.locator("html")).not.toHaveClass(/dark/)
+    const light = await settingsColour()
+    expect(light).not.toEqual(dark)
+    await expectCorner(light)
+    expect(notices.at(-1)?.colour).toEqual(light)
     await dialog.getByRole("radio", { name: "Dark", exact: true }).click()
     await expect(page.locator("html")).toHaveClass(/dark/)
-    const dark = await settingsColour()
-    expect(dark).not.toEqual(initial)
-    expect(await settledCoverNotices(page)).toEqual([{ type: "zwai:render-cover", colour: dark }])
+    expect(await settingsColour()).toEqual(dark)
+    await expectCorner(dark)
     await dialog.getByRole("button", { name: "Back to app", exact: true }).click()
     await expect(dialog).toBeHidden()
-    expect(await cornerColour(page)).toEqual(dark)
-    const notices = await settledCoverNotices(page)
-    expect(notices).toEqual([{ type: "zwai:render-cover", colour: dark }])
+    expect(await cornerColour(page)).toEqual(initial)
+    await expectCorner(initial)
     await page.screenshot({ path: info.outputPath("native-cover-dark-theme.png"), animations: "disabled" })
     await info.attach("native-corner-notifications", { body: JSON.stringify(notices, null, 2), contentType: "application/json" })
   } finally {

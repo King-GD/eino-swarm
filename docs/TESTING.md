@@ -66,6 +66,15 @@ retain only explicit preferences from the PC; the phone's own declaration author
 These are protocol/UI fixture checks, not proof that the online gateway deployed the
 new declaration or that a physical device played audio.
 
+The localized-voice regression in `frontend/e2e/speech.spec.ts` saves both
+voices in model settings, selects text and plays the fixture's WAV response.
+The fixture checks the received voice for Chinese, English and default fallback,
+including a mainly Chinese selection whose first request is English by itself.
+`internal/server/speech_language_http_test.go` and
+`internal/remote/speech_language_rpc_test.go` check the `language` hint at their
+request boundaries. `mobile/e2e/selection-actions.spec.ts` checks the resulting
+Gateway `voice` field after changing the phone's own language preferences.
+
 `frontend/src/components/app/settings-audio-parameters.test.tsx` and
 `frontend/e2e/gateway-speech-settings.spec.ts` cover the managed-account Speech
 page. They check centered content, fixed-value hiding, collapsed recording settings,
@@ -545,12 +554,12 @@ id with a changed body, a silent merge of two subjects, confirmation without
 evidence, a rewritten identity key, a write after owner deletion, and an
 additive write that replaces another worker's attributes) and reachability
 cases for confirmation, replay, stale refusal, merge refusal and owner deletion.
-`models/graph/GraphPicture.tla` (`graph-picture-*`) is the picture, not the
-write: a phrase is not a node, and a real subject that has a stored link stays
-visible when the other end is a phrase. The seeded `DropPhraseNeighbor` case is
-the old panel filter, which dropped that subject; the panel now keeps it. A stored subject with no
-link, including the single subject of an empty graph, is reachable and is not
-drawn. `models/graph/GraphRecord.tla` (`graph-record-*`) checks that an
+`models/graph/GraphPicture.tla` (`graph-picture-*`) checks the rendered picture.
+An eligible subject stays visible when it stands alone or its neighbor is
+omitted. A scope marker joins the remaining components. The seeded faults
+drop visible subjects, draw a prose node or skip the scope marker. The
+reachability cases exercise a singleton, a hidden bridge and a paged graph.
+`models/graph/GraphRecord.tla` (`graph-record-*`) checks that an
 ordinary manager may elect to write with a scoped receipt and can publish an
 admissible answer with unrecorded results. Seeded faults bypass write scope
 and evidence checks or restore the answer hold. `models/graph/GraphRevision.tla`
@@ -585,6 +594,12 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   turn. `internal/store/graph_merge_test.go` checks task-to-project copy,
   matching identities, remapped links and to-dos, same-revision and concurrent
   retries, legacy project rows and rollback after failed writes. `internal/graph/types_test.go` covers the 32/33 evidence boundary.
+- `internal/store/graph_curation_test.go` creates paired replay receipts and
+  archived rows in SQLite. It checks that uncorroborated search lists and
+  generated directories stay out of paged reads, digests and project merges.
+  Independent evidence and to-dos preserve findings. A legacy IP alias keeps
+  its incident links and the panel retains subjects formerly linked only to
+  explanatory phrases.
 - `go test -race ./internal/engine -run 'Test(OrdinaryAnswer|VoluntaryGraph|ManagerReadsTheExistingGraph|GraphSwitchOff|GraphGuidance|DelegatedWorkerReadsTheGraph|Digest|GraphSnapshotKeepsRepository|GraphWritesAreRefused|StartGraphReplayRefuses)'`
   exercises the real Registry, ADK and HTTP model boundary. It verifies that
   the manager can choose to write with the selected source receipt, the worker
@@ -613,8 +628,11 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   fixed 40 ms response delay. Its answers exercise validation and provenance
   without estimating production model quality. Empty/legacy replay modes are
   refused (`TestStartGraphReplayRefusesEmptyOrUnknownMode`).
-  Local replay also stores parent directories above the immediate parent
-  and `recorded_with` task links.
+  The quality regression checks that new replay keeps the observed file and
+  its full path in one row, retains task links, and skips search hit lists.
+  Recovery tests exercise legacy URL-host and file-directory pair receipts,
+  and whether a first standalone file remains the anchor after an interrupted
+  web pair.
   `TestLocalReplayKeepsEarlierComponentAfterAnInterruptedPair` persists a
   direct URL/host pair without its task link, then replays it into the original
   connected file graph.
@@ -684,14 +702,19 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   original turn completes with no extra model-history input. One case holds
   the clear request while a separate HTTP request moves the conversation,
   verifies the server conflict, and observes the panel switching owners.
-  Give a
-  concurrent run its own port, data and output directories (the launcher
-  removes the data directory), and do not rebuild a served `dist`:
+  `frontend/e2e/graph-correction.spec.ts` selects the second occurrence of
+  a saved excerpt, checks the exact UTF-8 source range on the saved
+  relationship and the updated canvas, then undoes it. It delays a save across
+  a real project restore and checks draft closure and server rejection against
+  the restored data generation.
+  Give a concurrent run its own port, data and output directories (the launcher
+  removes the data directory), and keep the served `dist` stable for the run:
 
   ```bash
   cd frontend
   ZWAI_E2E_PORT=18868 ZWAI_E2E_DATA_DIR=/absolute/private/new-graph-case \
-    npx playwright test e2e/graph-panel.spec.ts --output=/absolute/private/new-graph-results
+    npx playwright test e2e/graph-panel.spec.ts e2e/graph-correction.spec.ts \
+      --output=/absolute/private/new-graph-results
   ```
 
 - Phone: `cd mobile && npm test -- src/components/work-records.test.tsx src/lib/use-phone-graph-replay.test.ts`
@@ -715,6 +738,7 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   `TestRestartEndsAnOrphanedNuwaTurnWithAClearCause` ends a turn that the upgrade
   finds still running in the removed Nuwa mode with an explicit cause instead of
   continuing it as an ordinary turn.
+
 
 Native macOS and physical phone validation remain separate. The original
 `tools/native_work_records.py` was removed with the earlier work-record panel.
@@ -1835,11 +1859,15 @@ rearm returns `cadence_type:every` and the persisted timestamp.
 guidance, exact Scheduled facts and automatic-turn tool restrictions. It also
 preserves the previous runtime continuation cue's provenance compatibility.
 `internal/engine/schedule_answer_meaning_test.go` exercises nonclaim publication
-through Registry/HTTP and decoder filtering/invalid fields. No external model
-is used in regression tests. Structured classification
-requires stance, time and attribution; nonaffirmative, noncurrent and reported
-items cannot require a matching armed plan. These offline fixtures prove the
-protocol and runtime boundary, not an external model's semantic accuracy.
+through Registry/HTTP, including the app-only extraction request, a mixed
+answer requiring app-schedule verification and strict decoding of external
+items from a classifier that still emits them. Structured classification
+requires stance, time and attribution. Nonaffirmative, noncurrent and reported
+items cannot require a matching armed plan. In the PC schedule-answer spec,
+repeated malformed quotes on both candidates leave a single tool result and
+six Trace diagnostics. The fixed publication-failure message appears live and
+after reload. The fixtures exercise the protocol and runtime boundary with an
+offline provider.
 
 `internal/engine/schedule_answer_model_http_test.go` exercises actual chat
 and Gateway Decisions requests for all three Settings choices, disabled
@@ -1903,8 +1931,15 @@ existing single correction. The actual next manager input must ask for an
 existing ID or removal of the assertion and forbid scheduling to justify it.
 Counterexamples retain unknown IDs, another
 conversation's objects, inactive rows, mismatched cadence/time and missing
-current-turn receipts as refusals. Policy input remains `messages` plus `now`;
-private `quote` and `scope_quote` never enter public Trace or correction text.
+current-turn receipts as refusals. The initial policy input and Decisions
+screening use `messages` plus `now`. `schedule_answer_references_http_test.go`
+checks that the next chat extraction after an invalid witness indexes the same
+private candidate and resolves references against the original mixed-language
+Markdown. The real scheduled receipt must still match. The process fixtures
+exercise persisted retry counters across replacement. `schedule_answer_references_test.go`
+checks exact text, index limits, cross-message and out-of-range refusals and
+legacy responses. Private quotes and source references stay out of public Trace
+and correction text.
 `internal/engine/goal_schedule_claim_test.go` checks the real Registry/HTTP
 path for failed and corrected scheduling claims, automatic goal continuation
 and a durable three-failure cap. It keeps `goal_blocked` false, the original
@@ -2083,7 +2118,9 @@ a pre-rewrite build (`bb153596`), after three invalid scope quotes, and verifies
 that handoff records its old candidate marker alongside reasoning and raw
 Responses output. The replacement must run once without tools, retain that
 reasoning, and publish its verified answer once on the original turn.
-Run with the absolute paths of the two built engine binaries:
+For this API-only case, `go build -trimpath` keeps the historical binary from
+discovering its checkout and rebuilding its frontend. Run with the absolute
+paths of the two built engine binaries:
 
 ```sh
 ZWAI_DEFERRED_SCHEDULE_OLD_BINARY=/absolute/historical-zwai \
@@ -2137,8 +2174,9 @@ and Chinese display without exposing internal JSON or claiming a wait exists.
 expand/collapse control, language switching, immutable caller aggregation,
 zero-duration callers on an existing notice, cold replay and rewind. Unknown
 and private payloads stay out of the explanation. `frontend/e2e/api-error.spec.ts`
-expands the live and reloaded real HTTP cooldown notices with keyboard input
-and verifies manager attribution without inferring all waiting steps failed.
+opens live real HTTP cooldown details with the keyboard and verifies manager
+attribution live and after reload. After a turn ends, the API error and
+schedule-answer cases open the elapsed-time row before checking earlier waits.
 
 `frontend/src/lib/transcript-backoff.test.ts` and
 `mobile/src/lib/transcript-backoff.test.tsx` check one origin notice across roles
@@ -2603,12 +2641,13 @@ outside the cover's own bounds or erase the rest of the window. It is
 also included in `make docs-check`. Native acceptance separately checks light
 and dark themes, both palettes, modal/settings changes and recovery in the
 isolated guest; a successful JS callback alone never accepts WebView painting.
-`frontend/e2e/render-probe-cover.spec.ts` runs the actual injected script in
-Chromium against a real Radix modal and theme/settings changes, including
-background compositing while body pointer input is disabled and exact restoration
-of that pointer state after synchronous sampling. It turns off animations to
-verify next-frame notifications for both sidebar toggles, suppression when
-opening or closing same-colour Settings, and a fresh notification on theme change.
+`frontend/e2e/render-probe-cover.spec.ts` runs the actual injected script
+against a real Radix modal and theme/settings changes. It checks background
+compositing while body pointer input is disabled and exact restoration after
+sampling. With animations disabled, it verifies next-frame notifications for
+both sidebar toggles and both theme directions inside FOFA Settings. The cover
+accepts numeric `rgb()`, `rgba()` and `color(srgb …)` computed colours, and
+reports a change only when the sampled opaque RGB value changes.
 
 Native macOS acceptance runs in the UTM **ci-macOS** guest. The user's host
 desktop may already be running zwai; do not launch or focus another desktop
@@ -3413,7 +3452,8 @@ Schedule-answer admission calls the same thread model separately from the
 manager and worker streams. The fixture recognizes the exact System protocol
 from `internal/engine/schedule_answer.go`, with two System/User string messages,
 non-streaming Generate, no tools and `tool_choice: "none"`. Its User JSON must
-contain only nonempty `messages` and RFC3339 `now`. Only the fixture's three
+contain nonempty `messages` and RFC3339 `now`, with an optional `sources` index
+bound exactly to those known messages. Only the fixture's three
 fixed manager answers (checkpoint complete, independently owned operation
 active, existing operation complete) receive `{"claims":[]}`. Unknown or mixed
 candidates and malformed protocol requests return HTTP 400. Human text and
@@ -4257,6 +4297,12 @@ without another human wait. `internal/engine/restart_answered_ask_test.go` also
 checks earlier invalid, unknown and cancelled calls, missing/conflicting current
 identities and invalid accepted answers. The existing ambiguous legacy-wait
 tests still refuse recovery when the pending question cannot be identified.
+
+`TestHTTPRestartContinuesAnsweredAskAfterAnEarlierInvalidQuestion` covers a
+real replacement server with an answered tool call. Checkpoint tool calls and
+reasoning survive, while a prior draft’s private answer marker is cleared from
+the next generation input. The original private answer receipt keeps its identity.
+
 `TestRestartStorageFailureKeepsDiagnosticsAndCanRetry` registers its private
 checkpoint-write failure callback before starting any runtime or HTTP goroutine.
 The actual offline worker reaches checkpointing; failed storage returns a
@@ -5041,7 +5087,9 @@ failed tools retain their error state, Find reveals a lone thought, and work
 still aggregates when another row arrives. `work-fold.test.tsx` keeps pending
 hidden registry activity visible. `frontend/e2e/work-fold.spec.ts` walks the
 single-thought and single-exec controls through replayed log events and the
-multi-row fold through replayed events. The offline-provider conversation
+multi-row fold through replayed events. `transcript-boundary.test.tsx` opens a
+failed turn's process, continues the same turn, and checks that completion
+folds it again while leaving the final answer visible. The offline-provider conversation
 suite also verifies the live chrome on directly rendered work rows.
 `frontend/e2e/schedules.spec.ts` opens the lone `report_schedule` row directly
 when checking completion evidence, without expecting a one-tool aggregate.
@@ -5287,6 +5335,12 @@ otherwise require a model endpoint or API key.
   full suite's 25-minute Go package timeout for that workflow. A timed-out run
   remains incomplete. Base a retry on the failing test, timing evidence or
   a confirmed environment change, and report which checks passed.
+- On macOS ARM64, an old Go 1.26 patch release can crash or stall its race
+  child before the requested shell starts. Preserve the first tool receipt,
+  the child identity and its crash or sample stack. For the confirmed Go
+  fork regression, keep `-race` and select a patched Go 1.26 toolchain for the
+  retry, for example `GOTOOLCHAIN=go1.26.10 make test`.
+  [Go 1.26 backport](https://github.com/golang/go/issues/79806)
 
 ## Layers
 
@@ -5942,11 +5996,13 @@ it already issued, since a seq is the reader's dedupe key and resume cursor
 
 | case | source | breaks |
 |---|---|---|
-| `stream-current` | every switch off | nothing (2190 distinct states) |
+| `stream-current` | every switch off | no safety violation |
 | `stream-v0.1.45-lost-marker` | shipped through v0.1.45: the rewind marker was broadcast with seq 0 after the record lock and never stored | `ConvergedView` |
 | `stream-v0.1.45-seq-reuse` | the same shipped code across a restart | `SeqIdentity` |
 | `stream-marker-unstored`, `stream-marker-unstored-reuse` | an unstored marker alone | `ConvergedView`, `SeqIdentity` |
 | `stream-marker-after-unlock` | a stored marker broadcast after the lock | `ConvergedView` |
+| `stream-marker-write-failure` | the cut commits before storage rejects its marker | `ConvergedView` |
+| `stream-skipped-insert` | a zero-row insert publishes a sequence the database cannot replay | `ConvergedView` |
 | `stream-broadcast-after-unlock` | `Engine.record` broadcasting after `recordMu` | `ConvergedView` |
 | `stream-drop-when-slow` | a full subscriber dropping a stored row without the lag flag | `ConvergedView` |
 
@@ -5957,15 +6013,35 @@ real engine (`internal/engine/rewind_marker_test.go`, red on the v0.1.45 code):
 reader kept the removed rows; a reopened store numbered the next row 3 while a
 reader's cursor was 4, so its `since` skipped the replacement turn; and the
 marker reached a subscriber after rows recorded later. The fix stores the
-marker under `recordMu` in the same critical section as the truncation.
-Two witnesses (`stream-reach-*`) show that catch-up across a stored rewind
-and a record after restart are reachable.
+marker in the same transaction as the truncation. `recordMu` keeps
+publication ordered. The `stream-reach-*` witnesses cover catch-up across a
+stored rewind, recording after restart and reconnecting after marker refusal.
 
 What this does not show: one reader, one rewind, one restart and one
 disconnect; the reader's own cut bookkeeping is a set, not the desktop's
 `cutFrom` / `cutThrough` range. That range is covered by the history replay
 property below, which found the one fault the model could not: a replayed
 copy of an older stored marker cut again after a newer rewind moved the range.
+
+## Conversation admission and replay models
+
+`make model-check` includes these bounded protocols. The case table exercises
+the design, an expected counterexample for each removed guard and successful
+paths reached through storage refusal, restart or crossing delivery orders.
+
+| Model | Failure cases covered | Runtime regression boundary |
+|---|---|---|
+| `RewriteAdmission` | Configuration or input-write refusal leaves a destructive edit without its replacement. A command submitted as an edit changes task settings. | Engine start and SQLite rollback, cold recovery replay, browser edit and retry with a refused marker insert. |
+| `RewindProjection` | A cut misses rows owned by a removed turn before the user message, restores them from a late page, or removes unrelated interleaved history. A buffered transient frame or sparse turn rail restores a deleted turn. | SQLite marker ownership and turn range, PC and phone reducers, real SSE and sealed Pairlink watch during actual model output. |
+| `RewindParkedOwnership` | A failed cut drops a parked registry, a committed cut keeps a removed owner, or a project move crosses replacement admission. | Engine edit admission, retained worker registry and project ownership. |
+| `PhoneWatchReplay` | A ready snapshot overwrites newer status. Reconnecting from the tail or merging a truncated page preserves deleted rows. Moving transient fragments behind a rewind revives the removed turn. | Phone watch controller and projection, Relay resume after a rewind outside the live edge, mobile browser flow. |
+| `FollowupDelivery`, `QueuedTurnAdmission` | An explicit queue request answers a successor question. A split dequeue loses the request or creates an empty recoverable turn. A delayed drain consumes the queue after a successor stops. Report admission can leave a visible rejected draft or separate the request marker from its input. | Registry model requests, Queue/Steer delivery, successor admission, concurrent report sends and refused SQLite writes. |
+| `AskAnswerAdmission`, `AskBatchAdmission` | Duplicate answers overwrite a pending receipt, a reused call ID accepts a stale turn's answer, or a delayed acknowledgement clears a newer question. A parallel sibling takes the waiter slot. | HTTP and sealed Pairlink answer requests, parallel Registry tools, actual handoff and PC/phone question views. |
+| `ContinuePauseAdmission` | A second decision after waiter pickup changes the decision held by the checkpoint. | HTTP Continue with the original continuation write delayed. |
+| `PlanModeAdmission` | A stale tool surface starts after a plan mode change. Implementation clears planning eagerly, rolls an obsolete draft back over a newer one, or loses its acceptance marker on restart. | Concurrent HTTP changes and planned implementation with task panels observed at the real worker model boundary, refused marker writes, and engine restoration immediately after admission. |
+
+The TLA+ state spaces abstract attachment bytes, SQL execution and UI rendering.
+The Go race tests and browser flows exercise those boundaries separately.
 
 ## Scheduling authorization protocol model (opt-in, `F-150` / `C-009` / `C-012`)
 
@@ -7113,6 +7189,28 @@ without tools or retry; these knobs only affect the offline scheduled provider.
 Use separate ports, data and output directories for concurrent runs. The
 worker-ownership E2E failure fixture returns a genuinely empty response so it
 continues testing failed-check retention without rejecting valid text.
+`ZWAI_MOCK_SCHEDULE_QUIET=1` selects empty reports for the quiet-check case in
+that spec. It checks the banner, armed notice and Scheduled row against the
+stored timestamps, keeps an unattended automatic check quiet after switching
+back, and keeps the manual check's answer after switching and reloading.
+`ZWAI_E2E_SCHEDULE_QUIET_TRANSCRIPT=1` runs
+`frontend/e2e/schedule-quiet-transcript.spec.ts`, which holds actual
+final-answer verification after the empty report is broadcast. It checks that
+the thought, answer and Working status survive the report and a round trip to
+another conversation, then checks the answer and thought after completion and
+reload. Use a dedicated port, data directory and Playwright output directory.
+`internal/remote/schedule_snapshot_test.go`
+exercises both triggers through the encrypted phone link and reopen.
+`internal/remote/watch_visibility_test.go` covers expiry, renewal and
+watch teardown. `mobile/src/lib/use-transcript-visibility.test.tsx`
+checks that a hidden app releases its view and stops renewing it.
+`mobile/e2e/unread-completion.spec.ts` checks the phone's live and reopened
+wait alongside an earlier finding in Chromium and iPhone WebKit. The phone
+action regression checks a terminal watch frame arriving before the Run now
+reply. For the packaged iOS path, use `IOS_LAYOUT_SCENARIO=ios-quiet-wait.swift`
+and `IOS_LAYOUT_QUERY='/?mock=1&tick=0&history=quiet-wait'` with the private
+layout fixture below and run `BindFlowTests/testManualQuietReportKeepsResultAfterReopen`.
+
 `TestCreateScheduleUsesFrozenCapWhenTickerIsLive` is why inbox create
 (and resume/patch, and a standalone claim's default provider) reads the
 same snapshot the ticker froze, not a later `e.cfg.Swarm` write;
@@ -7563,12 +7661,12 @@ Several things are tested here, some as pure logic and some in jsdom:
   instead of the payload. Scheduled-task kinds live in `transcript-schedule.test.ts`:
   `schedule` / `schedule_fired` / `schedule_cancelled` are manager notices (not
   `user`, not the JSON payload or raw id), `schedule_skipped` is a no-op,
-  a quiet `schedule_report` drops that turn's chat bubbles and later events
-  cannot grow them back, an omitted report whose `done` text is empty (or
-  whitespace) after `schedule_fired` is the same quiet drop, a findings `done`
-  or `schedule_report` keeps the fired chip then the answer (including when
-  empty `done` follows a findings report), an armed `schedule` plus empty
-  `done` keeps the wait notice, and an ordinary empty `done` stays
+  an empty `schedule_report` leaves the active transcript visible. A successful
+  terminal carrying `schedule_quiet: true` hides the matching turn, including
+  a late memory review. An explicit false retains the answer across replay.
+  Legacy terminals fall back to the report or the empty final of a fired
+  check. A failed or stopped check, a findings report followed by an empty
+  final, an armed `schedule` plus empty `done`, and an ordinary empty `done` stay
   visible. `compact-notice.test.tsx` clicks that icon.   `schedule-notice.test.tsx` clicks Run now and Cancel wait on an armed wait when `detail` is a `sch_` id (including a padded id matching the store row) and does not treat a
   cancelled notice as a briefing.   `schedule-view.test.ts` is why the inbox
   matches All / Active / Paused / Completed (`inboxFilteredSchedules`; Active
@@ -7810,14 +7908,16 @@ Several things are tested here, some as pure logic and some in jsdom:
   longer loop, and a live `MarqueeText` is marked `data-marquee="shimmer"` while
   idle text stays `"off"`.
 - **`src/lib/work-fold.ts`**, **`src/components/app/work-fold.tsx`**, and
-  **`src/components/app/swap-line.tsx`**: user mode groups consecutive
-  thinking / tools / spawns; developer mode is a flat list.
-  Answers stay visible and split the group. `ask_user` / errors / notices split the group. A live ticker is one
-  current activity on the newest running turn's latest work row only
-  (a pending tool beats a streaming thought; a live gap with neither is
-  **Planning next moves**). An answer after that fold is the tail, so the
-  fold keeps its count; Planning renders under a closed answer and stays
-  off while the answer is still streaming. Older folds keep the thought / tool count.
+  **`src/components/app/swap-line.tsx`**: user mode has one process toggle per turn.
+  It starts open during execution and keeps a manual collapse across new tools,
+  intermediate prose, and interleaved late reviews. Pending human actions stay
+  available. On completion the elapsed-time toggle starts closed, with the
+  final answer visible. Transcript boundary tests keep its file list and
+  start control when an earlier review interleaves with the completed turn.
+  The work-fold browser cases cover tool-name find and searching fetched
+  historical thoughts without another read. The live summary follows the latest
+  activity, including **Planning next moves** during a quiet gap. Developer mode
+  shows the detailed log.
   Copy is **Thinking** or the latest thought line, **Editing** / **Reading** /
   **Exec** `{name}` for file and shell tools. `SwapLine` always wraps `MarqueeText` so a
   long line still scrolls left-to-right; changing the activity key slides
@@ -7869,8 +7969,7 @@ Several things are tested here, some as pure logic and some in jsdom:
   **Thinking** label sweeps (`MarqueeText`) until it collapses to **Thought**.
   Clicking the row hides it while tokens still arrive; later deltas do not
   force it back open.   User mode (`transcript.test.tsx`, `transcript-fold.test.tsx`, `work-fold.test.tsx`)
-  folds adjacent thoughts and tools behind one `WorkFold`; answers stay
-  visible and split the group. The live summary is a `SwapLine` of **Thinking**
+  folds execution rows under one turn control and keeps the final answer visible. The live summary is a `SwapLine` of **Thinking**
   / the latest thought line, **Planning next moves**, or **Editing** /
   **Reading** / **Exec**, still on `MarqueeText`.
   Developer mode is the previous every-row log. Opening an `exec` row wraps the full command with shell
@@ -8476,8 +8575,8 @@ long enough for Steer; unit tests leave it unset.
 | `e2e/agent-failure.spec.ts` | replayed failure details remain visible outside a long worker log; the exact watchdog setting receives focus, saves and survives reload; an ambiguous provider deadline has no guessed repair link, and a parent-turn failure keeps its origin and cause after replay |
 | `e2e/agent-roster.spec.ts` | Agents opens on last update, newest first; Name flips between Z to A and A to Z and the rows follow the label; Created flips between oldest and newest |
 | `e2e/worker-roster-history.spec.ts` | opt-in loopback model adapter: a later turn queries an existing finished worker, emits no new spawn call/event, survives reload and exposes its Trace |
-| `e2e/work-fold.spec.ts` | user-mode work folded behind one live ticker (`work-fold` with the spinner, not every finished fold); click expands the thought box and click again collapses it |
-| `e2e/conversation.spec.ts` | a full swarm turn, user-mode work folded behind one live ticker (`work-fold` + `swap-line` + `MarqueeText` shimmer or left-to-right scroll), a live status line marked as sweeping while the turn runs, opening a sub-agent (back control beside the scroller, not sticky on it; system prompt from the chrome; log at the live edge; a collapsed `write` opens to the file body, not `Updated file`), a generated sidebar title from the opening message (not the raw request, not a transcript row), a chart in the scripted answer with Chart/Table tabs (reload returns to the home page with nothing selected; reopening the row replays the chart), scrolling up mid-stream leaving the viewport put and a jump-to-latest control returning to the live edge (developer view, so spawn rows exist to overflow), switching conversations landing at the latest turn rather than the top of the history (latest jump-rail tick current), context carried across turns, jumping to an earlier user message from the left rail (latest tick current while idle at the live edge), Enter while `wait_agents` is pending queuing a follow-up until the turn finishes, the corner button swapping from Stop to Send once that draft is typed and the click queueing without leaving Working, **Steer** on that queued row injecting and emptying the tray, **Steer** after Stop starting that leftover row as the next user turn, pulling a queued row into the composer and Enter queueing that edit at the back of the FIFO, a pencil on unread steering doing the same, **Steer** (⌘Enter while `wait_agents` is pending) pinning unread steering under the working line with Interrupt and Delete, retracting an unread steer so the turn stays Working, Interrupt aborting the current tool without cancelling the turn, **Stop** while a tool is in flight leaving no spinner next to the interrupted banner, hovering a user request or the last finished answer fading in the reserved event clock without a layout jump, copying or editing a sent message in place so Send restarts from that bubble and clears everything below, file upload appearing in the Files panel with the user bubble naming `uploads/brief.txt`, collapsing a workspace directory in Files and filtering to a nested file, dropping a file and an image onto the composer (overlay, then a workspace chip vs a vision thumb), the turn id on the Trace summary with the event log folded until Full log, an IME-confirming Enter leaving the draft in the box, the manager tool-round cap pausing for Continue/Stop instead of dumping eino's iteration error, and that pause opening Settings → Swarm focused on Manager tool rounds, and switching the catalog model from a grouped searchable picker (Refresh models / Edit providers) so a reload still sends that name, and the composer context ring plus Trace usage after a turn (reload keeps the ring; the snapshot never lands as a transcript row), `/` listing goal, plan and compact without a 0% hint on an empty chat, pinning a standing objective, starting it from the banner without a human message, editing it in place, compacting without rewriting user bubbles (a labelled disclosure expands the briefing inline), auto-compacting at a low token budget with a secondary compressed status and the same briefing control, a scripted run hiding its completed goal strip while preserving the completion notice, and a one-round ReAct slice leaving a standing objective running until completion instead of pausing it as two Worked-for sessions, `/plan` (`e2e/plan.spec.ts`) showing a Planning banner and an `ask_user` dialog that spans the conversation column (**Your answer needed**, still `border-ask`, no ring or ping on the card; **Your turn** on the title bar with a pinging `ask-mark`; a numbered choice then Submit continues the same turn), then Implement remounting work and leaving planning |
+| `e2e/work-fold.spec.ts` | live work starts expanded under its activity and elapsed time; click collapses the list. Completed process details open from the elapsed-time row |
+| `e2e/conversation.spec.ts` | a full swarm turn, user-mode work folded behind one live ticker (`work-fold` + `swap-line` + `MarqueeText` shimmer or left-to-right scroll), a live status line marked as sweeping while the turn runs, opening a sub-agent (back control beside the scroller, not sticky on it; system prompt from the chrome; log at the live edge; a collapsed `write` opens to the file body, not `Updated file`), a generated sidebar title from the opening message (not the raw request, not a transcript row), a chart in the scripted answer with Chart/Table tabs (reload returns to the home page with nothing selected; reopening the row replays the chart), scrolling up mid-stream leaving the viewport put and a jump-to-latest control returning to the live edge (developer view, so spawn rows exist to overflow), switching conversations landing at the latest turn rather than the top of the history (latest jump-rail tick current), context carried across turns, jumping to an earlier user message from the left rail (latest tick current while idle at the live edge), Enter while `wait_agents` is pending queuing a follow-up until the turn finishes, the corner button swapping from Stop to Send once that draft is typed and the click queueing without leaving Working, **Steer** on that queued row injecting and emptying the tray, **Steer** after Stop starting that leftover row as the next user turn, pulling a queued row into the composer and Enter queueing that edit at the back of the FIFO, a pencil on unread steering doing the same, **Steer** (⌘Enter while `wait_agents` is pending) pinning unread steering under the working line with Interrupt and Delete, retracting an unread steer so the turn stays Working, Interrupt aborting the current tool without cancelling the turn, **Stop** while a tool is in flight leaving no spinner next to the interrupted banner, hovering a user request or the last finished answer fading in the reserved event clock without a layout jump, copying or editing a sent message in place so Send restarts from that bubble and clears everything below, file upload appearing in the Files panel with the user bubble naming `uploads/brief.txt`, collapsing a workspace directory in Files and filtering to a nested file, dropping a file and an image onto the composer (overlay, then a workspace chip vs a vision thumb), the turn id on the Trace summary with the event log folded until Full log, an IME-confirming Enter leaving the draft in the box, the manager tool-round cap pausing for Continue/Stop instead of dumping eino's iteration error, and that pause opening Settings → Swarm focused on Manager tool rounds, and switching the catalog model from a grouped searchable picker (Refresh models / Edit providers) so a reload still sends that name, and the composer context ring plus Trace usage after a turn (reload keeps the ring; the snapshot never lands as a transcript row), `/` listing goal, plan and compact without a 0% hint on an empty chat, pinning a standing objective, starting it from the banner without a human message, editing it in place, compacting without rewriting user bubbles (a labelled disclosure expands the briefing inline), auto-compacting at a low token budget with a secondary compressed status and the same briefing control, a scripted run hiding its completed goal strip while preserving the completion notice, and a one-round ReAct slice leaving a standing objective running until completion instead of pausing it as two Worked-for sessions, `/plan` (`e2e/plan.spec.ts`) showing a Planning banner and an `ask_user` form above the composer, with retry and draft preservation, then an answered record inside the completed process disclosure (**Your answer needed**, still `border-ask`, no ring or ping on the card; **Your turn** on the title bar with a pinging `ask-mark`; a numbered choice then Submit continues the same turn), then Implement remounting work and leaving planning |
 | `e2e/quotes.spec.ts` | quoting selected transcript text into the next send as an editable composer annotation (count chip at rest, hover for the snippet, not `<selected_text>` tags in the bubble), and Add to chat still landing while a turn is streaming (user-mode work fold, not the inner thought box) |
 | `e2e/terminal-quotes.spec.ts` | selecting real integrated-terminal text, using the shared Add to chat action, preserving its source context in the current composer draft across refresh, and submitting that reference separately from the user request |
 | `e2e/skill-copy.spec.ts` | a skill copied from one project into another stays on its own file: the copy names where it came from, **Update** brings a later source change across, **Cancel** keeps a local edit when both sides changed, **Replace with source** then takes the source text, and the source file does not gain the local edit |
@@ -9773,7 +9872,7 @@ that waiting creates no LLM call or usage pulse, while actual and auxiliary call
 retain their accounting and storage failures cannot emit usage.
 `frontend/src/lib/transcript-backoff.test.ts`
 checks SSE subscription, replay, localized human text and no invented workers.
-Late waits after a quiet scheduled report remain hidden from Chat while their
+Late waits after a scheduled check finishes quietly remain hidden from Chat while their
 raw Trace events are retained. `internal/provider/backoff_responses_test.go`
 exercises the actual Pool/Responses boundary, including reasoning, output caps,
 cloud-tool receipts and cancelled admission producing no invented model call.
@@ -9815,6 +9914,8 @@ core parameters in the detail line, and the fixed description of an alias-only
 tool. Phone component tests exercise the same display. The signed-in phone
 browser path is covered by the gateway tool cards case in
 `mobile/e2e/phone-account-mode.spec.ts`.
+The desktop case toggles both live delegation trees with one click and reopens their
+records from elapsed time after completion and reload.
 The parallel delegation cases in these desktop and phone specs check separate
 thoughts, child tool rows and Markdown answers for the same display name,
 including after conversation reload. The failure cases keep the tool's public

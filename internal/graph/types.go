@@ -34,34 +34,60 @@ const (
 
 // To-do statuses.
 const (
-	TodoOpen   = "open"
-	TodoDoing  = "doing"
-	TodoDone   = "done"
-	TodoFailed = "failed"
+	TodoOpen       = "open"
+	TodoDoing      = "doing"
+	TodoDone       = "done"
+	TodoFailed     = "failed"
+	TodoSuperseded = "superseded"
+)
+
+const (
+	LinkCurrent    = "current"
+	LinkSuperseded = "superseded"
 )
 
 // Limits that keep one row and one batch bounded. The batch size itself is
 // bounded by the tool argument budget, not here.
 const (
-	MaxTitle        = 300
-	MaxResult       = 4000
-	MaxRel          = 64
-	MaxLinkAttrs    = 16
-	MaxLinkAttrSize = 2048
-	MaxEvidence     = 32
-	MaxOwnToolCalls = 16
-	MaxEvidenceURL  = 2048
-	MaxEvidenceNote = 200
+	MaxTitle         = 300
+	MaxResult        = 4000
+	MaxRel           = 64
+	MaxLinkAttrs     = 16
+	MaxLinkAttrSize  = 2048
+	MaxEvidence      = 32
+	MaxOwnToolCalls  = 16
+	MaxEvidenceURL   = 2048
+	MaxEvidenceNote  = 200
+	MaxCitationQuote = 2048
 )
+
+// Citation selects one exact passage from a source offered to the writer.
+// The passage itself is never copied into the graph or replay receipt.
+type Citation struct {
+	SourceRef int64  `json:"source_ref"`
+	Quote     string `json:"quote"`
+	// Passage optionally selects one offered window when the source repeats a quote.
+	Passage string `json:"passage,omitempty"`
+}
+
+// EvidenceSpan locates verified UTF-8 bytes in the original event. Both
+// digests are hex SHA-256. The event digest detects replacement on replay.
+type EvidenceSpan struct {
+	Start       int    `json:"start"`
+	End         int    `json:"end"`
+	SHA256      string `json:"sha256"`
+	EventSHA256 string `json:"event_sha256"`
+}
 
 // Evidence points at something that can be checked: an event of this scope,
 // or an external address. The host validates identity, never meaning.
 type Evidence struct {
-	ThreadID string `json:"thread_id,omitempty"`
-	TurnID   string `json:"turn_id,omitempty"`
-	Seq      int64  `json:"seq,omitempty"`
-	URL      string `json:"url,omitempty"`
-	Label    string `json:"label,omitempty"`
+	ThreadID string        `json:"thread_id,omitempty"`
+	TurnID   string        `json:"turn_id,omitempty"`
+	Seq      int64         `json:"seq,omitempty"`
+	URL      string        `json:"url,omitempty"`
+	Label    string        `json:"label,omitempty"`
+	Span     *EvidenceSpan `json:"span,omitempty"`
 	// Unavailable is set on read when the event no longer exists.
 	Unavailable bool `json:"unavailable,omitempty"`
 }
@@ -70,6 +96,9 @@ type Evidence struct {
 func (e Evidence) Key() string {
 	if e.URL != "" {
 		return "u:" + e.URL
+	}
+	if e.Span != nil {
+		return fmt.Sprintf("e:%s:%d:%d:%d:%s", e.ThreadID, e.Seq, e.Span.Start, e.Span.End, e.Span.EventSHA256)
 	}
 	return fmt.Sprintf("e:%s:%d", e.ThreadID, e.Seq)
 }
@@ -100,12 +129,13 @@ func (e *Evidence) ValidateShape() error {
 // SubjectInput is one subject the model reports. Ref names it inside the
 // batch so links and to-dos can point at a subject that has no id yet.
 type SubjectInput struct {
-	Ref     string         `json:"ref,omitempty"`
-	ID      string         `json:"id,omitempty"`
-	Version int64          `json:"version,omitempty"`
-	Kind    string         `json:"kind,omitempty"`
-	Attrs   map[string]any `json:"attrs,omitempty"`
-	Status  string         `json:"status,omitempty"`
+	Ref       string         `json:"ref,omitempty"`
+	ID        string         `json:"id,omitempty"`
+	Version   int64          `json:"version,omitempty"`
+	Kind      string         `json:"kind,omitempty"`
+	Attrs     map[string]any `json:"attrs,omitempty"`
+	Status    string         `json:"status,omitempty"`
+	Citations []Citation     `json:"citations,omitempty"`
 	// HostRetract marks a lead the engine is storing retracted because this
 	// call links it to a confirmed subject of the same kind. The model cannot
 	// set it. It is not a versioned attribute overwrite.
@@ -115,42 +145,59 @@ type SubjectInput struct {
 // TodoInput is one piece of work. About is a subject id or a ref of this
 // batch; Before is a to-do id or ref the item should be placed in front of.
 type TodoInput struct {
-	Ref     string `json:"ref,omitempty"`
-	ID      string `json:"id,omitempty"`
-	Version int64  `json:"version,omitempty"`
-	Title   string `json:"title,omitempty"`
-	About   string `json:"about,omitempty"`
-	Status  string `json:"status,omitempty"`
-	Result  string `json:"result,omitempty"`
-	Before  string `json:"before,omitempty"`
+	Ref       string     `json:"ref,omitempty"`
+	ID        string     `json:"id,omitempty"`
+	Version   int64      `json:"version,omitempty"`
+	Title     string     `json:"title,omitempty"`
+	About     string     `json:"about,omitempty"`
+	Status    string     `json:"status,omitempty"`
+	Result    string     `json:"result,omitempty"`
+	Before    string     `json:"before,omitempty"`
+	Citations []Citation `json:"citations,omitempty"`
 }
 
 // LinkInput records how one subject led to another.
 type LinkInput struct {
-	From  string         `json:"from"`
-	To    string         `json:"to"`
-	Rel   string         `json:"rel"`
-	Attrs map[string]any `json:"attrs,omitempty"`
+	From      string         `json:"from"`
+	To        string         `json:"to"`
+	Rel       string         `json:"rel"`
+	Attrs     map[string]any `json:"attrs,omitempty"`
+	ID        string         `json:"id,omitempty"`
+	Version   int64          `json:"version,omitempty"`
+	Status    string         `json:"status,omitempty"`
+	Citations []Citation     `json:"citations,omitempty"`
+}
+
+// LinkEditInput changes a recorded relationship while preserving its endpoints.
+type LinkEditInput struct {
+	ID        string         `json:"id"`
+	Version   int64          `json:"version"`
+	Status    string         `json:"status,omitempty"`
+	Attrs     map[string]any `json:"attrs,omitempty"`
+	Citations []Citation     `json:"citations"`
 }
 
 // Batch is everything one update_graph call carries.
 type Batch struct {
-	Todos    []TodoInput    `json:"todos,omitempty"`
-	Subjects []SubjectInput `json:"subjects,omitempty"`
-	Links    []LinkInput    `json:"links,omitempty"`
-	Evidence []Evidence     `json:"evidence,omitempty"`
+	Todos     []TodoInput     `json:"todos,omitempty"`
+	Subjects  []SubjectInput  `json:"subjects,omitempty"`
+	Links     []LinkInput     `json:"links,omitempty"`
+	LinkEdits []LinkEditInput `json:"link_edits,omitempty"`
+	Evidence  []Evidence      `json:"evidence,omitempty"`
 	// OwnToolCallIDs cites this agent's own completed tool calls. nil keeps the
 	// literal Evidence; an empty list clears it.
 	OwnToolCallIDs []string `json:"own_tool_call_ids,omitempty"`
 	// SourceRefs selects completed tool results from read_graph's source list.
 	SourceRefs []int64 `json:"source_refs,omitempty"`
+	// StrictEvidence requires a separate passage for each written item.
+	StrictEvidence bool `json:"strict_evidence,omitempty"`
 	// CiteOwnResults asks the host to cite this caller's own completed tool
 	// results. The model cannot set it.
 	CiteOwnResults bool `json:"-"`
 }
 
 // Empty reports whether the batch writes nothing.
-func (b Batch) Empty() bool { return len(b.Todos)+len(b.Subjects)+len(b.Links) == 0 }
+func (b Batch) Empty() bool { return len(b.Todos)+len(b.Subjects)+len(b.Links)+len(b.LinkEdits) == 0 }
 
 // Valid checks the parts of a batch that need no storage.
 func (b Batch) Valid() error {
@@ -161,6 +208,9 @@ func (b Batch) Valid() error {
 		return invalid("evidence lists at most %d entries", MaxEvidence)
 	}
 	for i := range b.Evidence {
+		if b.Evidence[i].Span != nil {
+			return invalid("evidence spans are recorded by the host from item citations")
+		}
 		if err := b.Evidence[i].ValidateShape(); err != nil {
 			return err
 		}
@@ -177,7 +227,34 @@ func (b Batch) Valid() error {
 	if len(b.SourceRefs) > MaxOwnToolCalls {
 		return invalid("source_refs lists at most %d results", MaxOwnToolCalls)
 	}
+	if b.UsesCitations() && (len(b.SourceRefs) > 0 || len(b.Evidence) > 0 || b.OwnToolCallIDs != nil) {
+		return invalid("use item citations without batch-level evidence")
+	}
 	return nil
+}
+
+// UsesCitations also recognizes explicit item citations without the strict
+// flag. Mixed legacy and item evidence never inherits a shared source list.
+func (b Batch) UsesCitations() bool {
+	if b.StrictEvidence || len(b.LinkEdits) != 0 {
+		return true
+	}
+	for _, item := range b.Subjects {
+		if len(item.Citations) != 0 {
+			return true
+		}
+	}
+	for _, item := range b.Links {
+		if len(item.Citations) != 0 || item.ID != "" || item.Version != 0 || item.Status != "" {
+			return true
+		}
+	}
+	for _, item := range b.Todos {
+		if len(item.Citations) != 0 || item.Status == TodoSuperseded {
+			return true
+		}
+	}
+	return false
 }
 
 // Result is the committed outcome of one batch. It is stored with the
@@ -219,4 +296,6 @@ type LinkResult struct {
 	To      string `json:"to"`
 	Rel     string `json:"rel"`
 	Created bool   `json:"created,omitempty"`
+	Version int64  `json:"version,omitempty"`
+	Status  string `json:"status,omitempty"`
 }

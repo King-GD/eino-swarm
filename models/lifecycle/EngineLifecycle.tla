@@ -134,6 +134,8 @@ StartTurn ==
 (* ownerMatches represents ownership at the claim boundary. The separate  *)
 (* ProjectMoveAdmission.tla refinement checks interleaved Move, lookup,    *)
 (* and explicit goal resume receipt without multiplying this state space. *)
+(* RewindParkedOwnership refines atomic retirement when an edit cuts the  *)
+(* parked Registry's durable owner.                                      *)
 (* This model does not prove SQLite atomicity.                             *)
 CanStartParkedSuccessor ==
     /\ launcher = "opened" /\ hold

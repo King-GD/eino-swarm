@@ -1,5 +1,5 @@
 import { usePhoneAccount } from "@/components/gateway-account-shell"
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { PcConnectionGate } from "@/components/pc-connection-gate"
 import { EngineStartupBanner } from "@/components/engine-startup"
 import { useEngineStartup } from "@/lib/use-engine-startup"
@@ -79,6 +79,7 @@ import {
 import { mergeCompletion, readInbox, useCompletionRead } from "@/lib/completion-read"
 import { useInboxRefresh } from "@/lib/inbox-refresh"
 import { usePhoneVisibility } from "@/lib/phone-visibility"
+import { useTranscriptVisibility, type TranscriptWatch } from "@/lib/use-transcript-visibility"
 import { openPhoneThread } from "@/lib/open-thread"
 import { readOlderHistory } from "@/lib/read-older-history"
 import { answerPhoneQuestion, continuePhoneTurn, deliverPhoneFollowup, sendPhoneQueue, sendPhoneTurn } from "@/lib/phone-turn"
@@ -135,8 +136,11 @@ export function PhoneApp() {
   const restoring = startup?.startup === "restoring"
   const [composerPending, setComposerPending] = useState(false)
   const [view, setView] = useState<PhoneView>(emptyView())
+  const [transcriptWatch, setTranscriptWatch] = useState<TranscriptWatch>()
+  const [transcriptVisible, setTranscriptVisible] = useState(false)
   const [loadingOlder, setLoadingOlder] = useState(false)
   const managerVisible = useRef(true)
+  const onReadVisibility = useCallback((visible: boolean) => { managerVisible.current = visible; setTranscriptVisible(visible) }, [])
   const inboxRef = useRef(emptyInbox())
   const moreBusy = useRef(false)
   const linkRef = useRef<RemoteLink | null>(null)
@@ -181,10 +185,14 @@ export function PhoneApp() {
     setView(next)
   }
 
+  const pairedConversationVisible = Boolean(view.detail) && !adding && !composing && !modelsOpen && surface !== "chat"
+    && (account.mode !== "account" || Boolean(link?.alive() && startup?.startup === "ready"))
+  useTranscriptVisibility(transcriptWatch, transcriptVisible && pairedConversationVisible && !account.accountDialogOpen &&
+    transcriptWatch?.target === link && transcriptWatch?.threadId === view.threadId)
+
   const completionRead = useCompletionRead({
     link: linkRef, view: viewRef, contentVisible: managerVisible,
-    visible: Boolean(view.detail) && !adding && !composing && !modelsOpen && surface !== "chat"
-      && (account.mode !== "account" || Boolean(link?.alive() && startup?.startup === "ready")),
+    visible: pairedConversationVisible,
     onError: setError,
     onRead: (detail, baseline) => {
       setError(undefined)
@@ -279,6 +287,7 @@ export function PhoneApp() {
       },
       commitView,
       setError,
+      onWatchReady: (watchId) => setTranscriptWatch(watchId ? { target, threadId: id, watchId } : undefined),
       bumpLoad: () => {
         loadGen.current += 1
       },
@@ -452,7 +461,7 @@ export function PhoneApp() {
     setError,
     setPending: setComposerPending,
   }
-  const graphReplay = usePhoneGraphReplay(turnDeps, link, view.threadId)
+  const graphReplay = usePhoneGraphReplay(turnDeps, link, view.threadId, startup?.graph_subjects_and_links_available === true)
   const queueFollowup = (op: string, threadId: string, followupId?: string) =>
     sendPhoneQueue(turnDeps, op, threadId, followupId)
   const postTurn = (op: string, threadId: string, text: string, extra?: ComposerExtra) =>
@@ -832,12 +841,13 @@ export function PhoneApp() {
             key={locale + detail.id}
             detail={detail}
             prediction={phonePrediction(view.events, detail, (startup?.composer_predictions ?? predictionsEnabled) && !catalogBusy)}
-            onReadVisibility={(visible) => { managerVisible.current = visible }}
+            onReadVisibility={onReadVisibility}
             fileLink={link ?? undefined}
             panelOwnerKey={activeFp ? `${activeFp}:${startup?.data_generation ?? 0}` : ""}
             sideChatOwnerKey={`${sideChatBinding}:${sideChatScope.current.generation}`}
             sideChatTransportReady={startup?.startup === "ready"}
             workRecordsGeneration={startup?.startup === "ready" && startup.graph_available ? startup.data_generation : undefined}
+            graphCorrectionAvailable={startup?.startup === "ready" && startup.graph_correction_available === true}
             graphReplay={graphReplay}
             blocks={view.blocks}
             followups={view.followups}
@@ -875,10 +885,11 @@ export function PhoneApp() {
                 fail(e)
               }
             }}
-            onAnswer={(text) => answerPhoneQuestion(turnDeps, detail.id, { text })}
+            onAnswer={(text, turnId, callId) =>
+              answerPhoneQuestion(turnDeps, detail.id, { text, expected_turn_id: turnId, call_id: callId })}
             onContinue={(proceed) => continuePhoneTurn(link, detail.id, proceed)}
-            onAnswerStructured={(callId, answers) =>
-              answerPhoneQuestion(turnDeps, detail.id, { call_id: callId, answers })}
+            onAnswerStructured={(callId, answers, turnId) =>
+              answerPhoneQuestion(turnDeps, detail.id, { call_id: callId, answers, expected_turn_id: turnId })}
             onRunNow={() => void runPhoneAction(turnDeps, OpRunNow, detail.id)}
             onCancelWait={() => void runPhoneAction(turnDeps, OpCancelWait, detail.id)}
             onResumeGoal={() => void runPhoneAction(turnDeps, OpResumeGoal, detail.id)}

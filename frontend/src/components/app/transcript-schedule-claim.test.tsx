@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen } from "@testing-library/react"
 import { expect, it } from "vitest"
 
 import { emptyTranscript, reduceEvents } from "@/lib/transcript"
@@ -32,6 +32,9 @@ it("shows a correction receipt and terminal refusal on separate rows through liv
   const failed = reduceEvents(waiting, [terminal])
   for (const state of [failed, reduceEvents(emptyTranscript(), [...before, terminal])]) {
     view.rerender(<Transcript state={state} loaded onSelectAgent={() => {}} />)
+    expect(screen.getByText(failure)).toBeVisible()
+    expect(screen.queryByText(retry)).toBeNull()
+    fireEvent.click(screen.getByTestId("turn-process"))
     const receiptRow = screen.getByText(retry).closest('[data-testid="memory-notice"]')!
     const errorLine = screen.getByText(failure)
     expect(receiptRow).toBeVisible()
@@ -40,6 +43,7 @@ it("shows a correction receipt and terminal refusal on separate rows through liv
     expect(receiptRow.compareDocumentPosition(errorLine) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.queryByText("正在核对调度记录，确认后再报告已安排。")).not.toBeInTheDocument()
     expect(screen.queryByText("目标已卡住：需要你或外部条件才能继续。")).not.toBeInTheDocument()
+    fireEvent.click(screen.getByTestId("turn-process"))
     expect(state.turns.at(-1)).toMatchObject({ status: "error", error: terminal.err })
   }
 })

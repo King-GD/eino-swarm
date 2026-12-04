@@ -1,6 +1,9 @@
 import { api } from "@/lib/api"
+import { askStatusFromTranscript, completeAskAnswers } from "@/lib/transcript-ask"
+import { MANAGER_ID, type TranscriptState } from "@/lib/transcript"
 import { setThreadRunning } from "@/lib/thread-title"
-import type { Thread, ThreadStatus } from "@/lib/types"
+import type { Meta, Thread, ThreadStatus } from "@/lib/types"
+import { applyAcceptedAsks, finishAskSubmission, trackAskSubmission } from "./thread-history"
 
 /** /plan and ask_user actions. Kept out of app.ts so that file stays under
  *  1000 lines — the store object would otherwise grow with every slash. */
@@ -13,11 +16,14 @@ export type PlanAskSlice = {
   answerAsk: (
     callId: string,
     answers: Record<string, { answers: string[] }>,
+    expectedTurnId?: string,
   ) => Promise<void>
 }
 
 type PlanHost = {
   activeId?: string
+  meta?: Meta
+  transcript: TranscriptState
   status: ThreadStatus
   threads: Thread[]
   newThread: (projectId?: string) => Promise<string | undefined>
@@ -26,8 +32,8 @@ type PlanHost = {
 
 type SetPlan = (
   partial:
-    | Partial<{ threads: Thread[]; error?: string; status: ThreadStatus }>
-    | ((s: PlanHost) => Partial<{ threads: Thread[]; error?: string; status: ThreadStatus }>),
+    | Partial<{ threads: Thread[]; error?: string; status: ThreadStatus; transcript: TranscriptState }>
+    | ((s: PlanHost) => Partial<{ threads: Thread[]; error?: string; status: ThreadStatus; transcript: TranscriptState }>),
 ) => void
 
 export function planAskActions(
@@ -118,20 +124,36 @@ export function planAskActions(
       }
     },
 
-    answerAsk: async (callId, answers) => {
-      const id = get().activeId
+    answerAsk: async (callId, answers, expectedTurnId) => {
+      const { activeId: id, meta, status, transcript } = get()
       if (!id) return
+      const turnId = expectedTurnId ?? status.turn_id
+      const ownsView = () => get().activeId === id && get().status.turn_id === turnId &&
+        get().meta?.data_generation === meta?.data_generation
+      const pendingAsk = (state: TranscriptState) => state.agents[MANAGER_ID]?.blocks.find((row) =>
+        row.question?.pending && row.question.callId === callId && (!turnId || row.turnId === turnId))
+      const request = pendingAsk(transcript)
+      const card = request?.question
+      const normalized = card && Object.fromEntries(card.questions.map((q) => [q.id, answers[q.id]?.answers[0]?.trim() ?? ""]))
+      const submission = request && card?.waitSeq && normalized && completeAskAnswers(card.questions, normalized)
+        ? { turnId: request.turnId, callId, waitSeq: card.waitSeq, answers: normalized }
+        : undefined
+      if (submission) trackAskSubmission(id, submission)
+      if (ownsView()) set({ error: undefined })
       try {
-        await api.answerTurn(id, { call_id: callId, answers })
-        set((s) => ({
-          error: undefined,
-          status: { ...s.status, awaiting_answer: false },
-          threads: s.activeId
-            ? setThreadRunning(s.threads, s.activeId, true, false)
-            : s.threads,
-        }))
+        const { answered } = await api.answerTurn(id, { call_id: callId, answers, ...(turnId ? { expected_turn_id: turnId } : {}) })
+        const accepted = answered && get().meta?.data_generation === meta?.data_generation
+        if (!submission || !finishAskSubmission(id, submission, accepted) || !accepted) return
+        set((s) => {
+          if (s.activeId !== id) return {}
+          const transcript = applyAcceptedAsks(id, s.transcript)
+          if (!s.status.running || (s.status.turn_id && s.status.turn_id !== submission.turnId)) return { transcript }
+          const status = askStatusFromTranscript(transcript, s.status)
+          return { transcript, status, threads: setThreadRunning(s.threads, id, status.running, Boolean(status.awaiting_answer)) }
+        })
       } catch (e) {
-        set({ error: deps.fail(e) })
+        const pending = !submission || finishAskSubmission(id, submission, false)
+        if (pending && ownsView() && (!request || pendingAsk(get().transcript))) set({ error: deps.fail(e) })
       }
     },
   }

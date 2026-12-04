@@ -1,7 +1,14 @@
 import { writeFileSync } from "node:fs"
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
-import { reloadOpenConversation } from "./session"
+import { openFiles, reloadOpenConversation } from "./session"
+
+async function openDiagram(page: Page) {
+  const tree = (await openFiles(page)).getByTestId("file-tree")
+  const uploads = tree.getByRole("treeitem", { name: "Uploads", exact: true })
+  if (await uploads.getAttribute("aria-expanded") === "false") await uploads.click()
+  await tree.getByRole("treeitem", { name: "diagrams.md", exact: true }).click()
+}
 
 async function openDocument(page: Page, title: string, source: string) {
   const created = await page.request.post("/api/threads", { data: { title } })
@@ -14,11 +21,8 @@ async function openDocument(page: Page, title: string, source: string) {
   await page.goto("/")
   await page.getByTestId("dest-chats").click()
   await page.getByRole("button", { name: title, exact: true }).click()
-  await page.getByRole("tab", { name: "Files", exact: true }).click()
-  await page.getByTestId("file-tree").getByRole("treeitem", { name: "Uploads", exact: true }).click()
-  const row = page.getByTestId("file-tree").getByRole("treeitem", { name: "diagrams.md", exact: true })
-  await row.click()
-  return { preview: page.getByTestId("file-preview"), row }
+  await openDiagram(page)
+  return { preview: page.getByTestId("file-preview") }
 }
 
 async function decodedDiagram(figure: Locator) {
@@ -61,12 +65,12 @@ test("renders distinct Mermaid diagrams in Markdown files with original source c
   const graph = 'graph TB\n  subgraph Layer["服务层"]\n    A["Client<br/>请求"] --> B["API"]\n  end'
   const sequence = "sequenceDiagram\n  participant A as Intake\n  participant B as Planning\n  participant C as Execution\n  participant D as Verification\n  participant E as Collection\n  participant F as Completion\n  A->>F: Review\n  A->>F: $$x^2$$\n  F-->>A: Accepted"
   const source = ["# Architecture", "", "```mermaid", graph, "```", "", "```mermaid", sequence, "```"].join("\n")
-  const { preview, row } = await openDocument(page, info.title, source)
+  const { preview } = await openDocument(page, info.title, source)
   if (await page.locator("html").evaluate((element) => element.classList.contains("dark"))) {
     await page.keyboard.press("Escape")
     await page.getByRole("button", { name: "App menu" }).click()
     await page.getByRole("menuitem", { name: "Switch theme" }).click()
-    await row.click()
+    await openDiagram(page)
   }
   const diagrams = preview.getByTestId("markdown-mermaid")
   await expect(diagrams).toHaveCount(2)
@@ -123,7 +127,7 @@ test("renders distinct Mermaid diagrams in Markdown files with original source c
   await page.getByRole("button", { name: "App menu" }).click()
   await page.getByRole("menuitem", { name: "Switch theme" }).click()
   await expect(page.locator("html")).toHaveClass(/dark/)
-  await row.click()
+  await openDiagram(page)
   const themed = await decodedDiagram(preview.getByTestId("markdown-mermaid").first())
   expect(themed.source).not.toBe(first.source)
   expect(themed.presentation).not.toBe(first.presentation)

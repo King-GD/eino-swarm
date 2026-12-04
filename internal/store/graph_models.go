@@ -24,8 +24,9 @@ type GraphSubject struct {
 	// than the model's by-id read does not receive. Never stored.
 	Credentials []string `gorm:"-" json:"credentials,omitempty"`
 	// FoundByTodo is the to-do whose settlement first brought this subject in.
-	FoundByTodo string `gorm:"size:64;index" json:"found_by_todo,omitempty"`
-	Version     int64  `gorm:"not null" json:"version"`
+	FoundByTodo            string `gorm:"size:64;index" json:"found_by_todo,omitempty"`
+	Version                int64  `gorm:"not null" json:"version"`
+	HiddenByCorrectionUndo bool   `gorm:"not null;default:false" json:"-"`
 
 	ThreadID          string    `gorm:"size:64" json:"thread_id"`
 	TurnID            string    `gorm:"size:64" json:"turn_id"`
@@ -52,20 +53,39 @@ type GraphSubjectKey struct {
 
 // GraphLink records how one subject led to another. Cycles are allowed.
 type GraphLink struct {
-	ID          string           `gorm:"primaryKey;size:64" json:"id"`
-	OwnerID     string           `gorm:"not null;uniqueIndex:idx_graph_link_identity,priority:1;size:64" json:"owner_id"`
-	FromID      string           `gorm:"not null;uniqueIndex:idx_graph_link_identity,priority:2;size:64" json:"from"`
-	ToID        string           `gorm:"not null;uniqueIndex:idx_graph_link_identity,priority:3;index;size:64" json:"to"`
-	Rel         string           `gorm:"not null;uniqueIndex:idx_graph_link_identity,priority:4;size:64" json:"rel"`
-	Attrs       map[string]any   `gorm:"serializer:json" json:"attrs,omitempty"`
-	Evidence    []graph.Evidence `gorm:"serializer:json" json:"evidence"`
-	FoundByTodo string           `gorm:"size:64;index" json:"found_by_todo,omitempty"`
+	ID                    string             `gorm:"primaryKey;size:64" json:"id"`
+	OwnerID               string             `gorm:"not null;uniqueIndex:idx_graph_link_identity,priority:1;size:64" json:"owner_id"`
+	FromID                string             `gorm:"not null;uniqueIndex:idx_graph_link_identity,priority:2;size:64" json:"from"`
+	ToID                  string             `gorm:"not null;uniqueIndex:idx_graph_link_identity,priority:3;index;size:64" json:"to"`
+	Rel                   string             `gorm:"not null;uniqueIndex:idx_graph_link_identity,priority:4;size:64" json:"rel"`
+	Attrs                 map[string]any     `gorm:"serializer:json" json:"attrs,omitempty"`
+	Evidence              []graph.Evidence   `gorm:"serializer:json" json:"evidence"`
+	FoundByTodo           string             `gorm:"size:64;index" json:"found_by_todo,omitempty"`
+	Version               int64              `gorm:"not null;default:1" json:"version"`
+	Status                string             `gorm:"size:16;not null;default:current" json:"status"`
+	History               []GraphLinkVersion `gorm:"serializer:json" json:"history,omitempty"`
+	HumanRecorded         bool               `gorm:"not null;default:false" json:"human_recorded,omitempty"`
+	HumanThroughSeq       int64              `gorm:"not null;default:0" json:"-"`
+	CorrectionUnavailable bool               `gorm:"-" json:"correction_unavailable,omitempty"`
+
+	// UnverifiedLegacyReplay marks retained rows whose source is a historical replay.
+	UnverifiedLegacyReplay bool `gorm:"-" json:"unverified_legacy_replay,omitempty"`
 
 	ThreadID   string    `gorm:"size:64" json:"thread_id"`
 	TurnID     string    `gorm:"size:64" json:"turn_id"`
 	AgentID    string    `gorm:"size:64" json:"agent_id"`
 	Generation int       `json:"generation"`
 	CreatedAt  time.Time `json:"created_at"`
+}
+
+// GraphLinkVersion preserves the previous snapshot when newer evidence
+// explicitly changes or supersedes a link. Both are written atomically.
+type GraphLinkVersion struct {
+	Version       int64            `json:"version"`
+	Status        string           `json:"status"`
+	Attrs         map[string]any   `json:"attrs,omitempty"`
+	Evidence      []graph.Evidence `json:"evidence"`
+	HumanRecorded bool             `json:"human_recorded,omitempty"`
 }
 
 // GraphTodo is one piece of work in an ordered list. It is not a node of the
@@ -78,9 +98,11 @@ type GraphTodo struct {
 	Status   string           `gorm:"not null;size:16" json:"status"`
 	Result   string           `json:"result,omitempty"`
 	Evidence []graph.Evidence `gorm:"serializer:json" json:"evidence"`
-	Position int              `gorm:"not null;index:idx_graph_todo_owner,priority:2" json:"position"`
-	Version  int64            `gorm:"not null" json:"version"`
-	// SettledAt is set when the to-do became done or failed.
+	// OriginEvidence identifies why this task was proposed. Evidence describes settlement.
+	OriginEvidence []graph.Evidence `gorm:"serializer:json" json:"origin_evidence,omitempty"`
+	Position       int              `gorm:"not null;index:idx_graph_todo_owner,priority:2" json:"position"`
+	Version        int64            `gorm:"not null" json:"version"`
+	// SettledAt is set when the to-do became done, failed or superseded.
 	SettledAt *time.Time `json:"settled_at,omitempty"`
 
 	ThreadID          string    `gorm:"size:64" json:"thread_id"`

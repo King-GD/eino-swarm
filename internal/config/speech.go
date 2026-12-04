@@ -54,6 +54,8 @@ type SpeechOutputConfig struct {
 	SpeechEndpoint  `yaml:",inline"`
 	GatewayDisabled bool    `yaml:"gateway_disabled,omitempty" json:"gateway_disabled"`
 	Voice           string  `yaml:"voice,omitempty" json:"voice"`
+	VoiceZH         string  `yaml:"voice_zh,omitempty" json:"voice_zh"`
+	VoiceEN         string  `yaml:"voice_en,omitempty" json:"voice_en"`
 	Speed           float64 `yaml:"speed" json:"speed"`
 	Format          string  `yaml:"format" json:"format"`
 	Instructions    string  `yaml:"instructions,omitempty" json:"instructions"`
@@ -144,10 +146,14 @@ func (c *Config) validateSpeech() (err error) {
 		if len(scope) > 256 || scope == "" {
 			return fmt.Errorf("invalid gateway audio scope")
 		}
-		for _, value := range o.Values() {
+		for name, value := range o.Values() {
 			switch v := value.(type) {
 			case string:
-				if !utf8.ValidString(v) || len(v) > 400000 {
+				limit := 400000
+				if name == "voice_zh" || name == "voice_en" {
+					limit = 256
+				}
+				if !utf8.ValidString(v) || len(v) > limit {
 					return fmt.Errorf("invalid gateway audio preference")
 				}
 			case float64:
@@ -178,6 +184,11 @@ func (c *Config) validateSpeech() (err error) {
 	}
 	if len(s.Input.Language) > 64 || len(s.Output.Voice) > 256 || len(s.Input.Prompt) > 8192 || len(s.Output.Instructions) > 8192 {
 		return fmt.Errorf("speech language, voice or instructions exceed their size limits")
+	}
+	for _, voice := range []string{s.Output.VoiceZH, s.Output.VoiceEN} {
+		if len(voice) > 256 || !utf8.ValidString(voice) {
+			return fmt.Errorf("invalid language-specific speech voice")
+		}
 	}
 	if s.Input.RecordingFormat != "auto" && s.Input.RecordingFormat != "wav" {
 		return fmt.Errorf("speech recording format must be auto or wav")

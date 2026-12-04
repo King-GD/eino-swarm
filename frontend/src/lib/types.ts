@@ -2,6 +2,7 @@
  *  backend shows up here as a type error rather than as a blank panel. */
 import type { SpeechSettings, SpeechSnapshot } from "./speech-types"
 import type { ModelPolicy, ModelRef, ModelRole } from "./model-policy"
+import type { GraphReplayMode } from "./graph/types"
 
 export type EventKind =
   | "user_message"
@@ -86,6 +87,10 @@ export interface SwarmEvent {
    *  and therefore cannot be resumed from. */
   seq: number
   kind: EventKind | string
+  rewind_turns?: string[]
+  rewind_from_turn?: string
+  rewind_from_turn_seq?: number
+  rewind_through_turn_seq?: number
   agent_id: string
   role?: string
   /** Worker execution identity, independent of the manager turn carrying the event. */
@@ -94,6 +99,8 @@ export interface SwarmEvent {
   /** Identity of one model output, retained by cumulative checkpoints across manager turns. */
   message_id?: string
   tool_call_id?: string
+  /** Chat disposition on a scheduled turn's successful terminal event. */
+  schedule_quiet?: boolean
   err?: string
   /** Pasted vision inputs. Handles, not pixels — the bytes live under GET
    *  /input-images/:image_id. */
@@ -432,7 +439,7 @@ export interface Turn {
   schedule_continue?: boolean
   schedule_run_id?: string
   retry_turn_id?: string
-  graph_replay_mode?: "local" | "semantic"
+  graph_replay_mode?: GraphReplayMode
 }
 
 export type FileScope = "task" | "project"

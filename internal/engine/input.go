@@ -77,6 +77,7 @@ type UserInput struct {
 	// ScheduleRunID is the claimed fire bound onto the stored turn so
 	// report_schedule can finish the right row.
 	ScheduleRunID      string
+	scheduleRunNow     bool
 	standaloneSchedule *store.Schedule // claimed settings for an independent check
 	// FromEventSeq, when set, truncates the conversation at that user_message
 	// and starts again from there. It is a rewind, not a new turn on top.
@@ -88,12 +89,14 @@ type UserInput struct {
 	ComposerModel string
 	// ImplementPlan is an engine-started turn that executes an accepted plan.
 	// The transcript records plan_implemented, not a human user_message.
-	ImplementPlan   bool
-	retryWorkers    bool // only the explicit human goal-resume path may reset watchdog recovery
-	queuedFollowup  bool // previously queued text never becomes an image command automatically
-	storedImages    []store.ImageRef
-	peerDelegation  *store.PeerRecord
-	peerAttachments []store.Attachment
+	ImplementPlan      bool
+	planImplementation *store.PlanImplementation
+	retryWorkers       bool // only the explicit human goal-resume path may reset watchdog recovery
+	queuedFollowup     bool // explicit queue input cannot become an image command or a human answer
+	queuedTurn         *queuedTurnInput
+	storedImages       []store.ImageRef
+	peerDelegation     *store.PeerRecord
+	peerAttachments    []store.Attachment
 }
 
 // DecodeImages turns the wire payload into pixels. It refuses anything that

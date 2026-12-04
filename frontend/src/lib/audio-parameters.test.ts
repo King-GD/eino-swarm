@@ -27,3 +27,19 @@ it("copies only bounded explicit preferences without trusting a foreign authorit
  expect(safeAudioOverrides({voice:"gone",speed:8,instructions:"",token:"private",url:"https://untrusted.test",parameters:raw})).toEqual({voice:"gone",speed:8,instructions:""})
  expect(safeAudioOverrides({speed:Infinity,prompt:"a".repeat(400001)})).toEqual({})
 })
+
+it("maps only the matching saved voice to the authorized wire parameter", () => {
+  const descriptor = parseAudioDescriptor(raw, "speech")
+  const overrides = { voice: "calm", voice_zh: "bright", voice_en: "calm" }
+  expect(resolveAudioParameters(descriptor, overrides, "zh").request).toEqual({ voice: "bright" })
+  expect(resolveAudioParameters(descriptor, overrides, "en").request).toEqual({ voice: "calm" })
+  expect(resolveAudioParameters(descriptor, { voice_zh: "bright" }, "en").request).toEqual({})
+  expect(resolveAudioParameters(descriptor, overrides).request).toEqual({ voice: "calm" })
+  expect(() => resolveAudioParameters(descriptor, { voice_en: "removed" }, "zh")).toThrow("invalid_audio_parameter")
+
+  const fixed = parseAudioDescriptor({ ...raw, parameters: { voice: { ...raw.parameters.voice, configurable: false } } }, "speech")
+  expect(() => resolveAudioParameters(fixed, overrides, "zh")).toThrow("invalid_audio_parameter")
+  expect(audioOverridesWithoutControl(fixed.parameters, overrides)).toEqual(overrides)
+  expect(audioOverridesWithoutControl(descriptor.parameters, overrides)).toEqual({})
+  expect(safeAudioOverrides({ ...overrides, voice_en: "字".repeat(86) })).toEqual({ voice: "calm", voice_zh: "bright" })
+})

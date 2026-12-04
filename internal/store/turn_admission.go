@@ -1,0 +1,169 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"gorm.io/gorm"
+)
+
+// ErrFollowupChanged tells the sender to reload the queue before retrying.
+var ErrFollowupChanged = fmt.Errorf("waiting request changed: %w", ErrNotFound)
+
+// ErrPlanChanged refuses a turn whose prepared tools refer to an old plan state.
+var ErrPlanChanged = errors.New("the plan changed while this turn was being prepared")
+
+// FirstFollowup reads the next waiting request without consuming it.
+func (s *Store) FirstFollowup(threadID string) (*Followup, error) {
+	var items []Followup
+	err := s.db.Where("thread_id = ?", threadID).Order("seq asc").Limit(1).Find(&items).Error
+	if err != nil {
+		return nil, fmt.Errorf("store: get next follow-up: %w", err)
+	}
+	if len(items) == 0 {
+		return nil, nil
+	}
+	return &items[0], nil
+}
+
+func deleteFollowupRevision(tx *gorm.DB, queued *Followup, oldest bool) error {
+	match := tx.Where("id = ? AND thread_id = ? AND seq = ?", queued.ID, queued.ThreadID, queued.Seq)
+	if oldest {
+		first := tx.Session(&gorm.Session{NewDB: true}).Model(&Followup{}).
+			Select("id").Where("thread_id = ?", queued.ThreadID).Order("seq asc").Limit(1)
+		match = match.Where("id = (?)", first)
+	}
+	result := match.Delete(&Followup{})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return ErrFollowupChanged
+	}
+	return nil
+}
+
+type TurnAdmission struct {
+	Turn          *Turn
+	Input         Message
+	Attachments   []Attachment
+	Followup      *Followup
+	FirstFollowup bool
+	InheritedFrom string
+	Plan          *PlanTurnAdmission
+	InitialEvent  *Event
+}
+
+type PlanTurnAdmission struct {
+	ExpectedMode   bool
+	Implementation *PlanImplementation
+}
+
+type PlanImplementation struct {
+	ExpectedMarkdown string
+	Markdown         string
+}
+
+func admitPlanTurn(tx *gorm.DB, threadID string, plan *PlanTurnAdmission) error {
+	var current Thread
+	if err := tx.Select("plan_mode", "plan_markdown").First(&current, "id = ?", threadID).Error; err != nil {
+		return err
+	}
+	if current.PlanMode != plan.ExpectedMode {
+		return ErrPlanChanged
+	}
+	if implement := plan.Implementation; implement != nil {
+		if !current.PlanMode || current.PlanMarkdown != implement.ExpectedMarkdown {
+			return ErrPlanChanged
+		}
+		result := tx.Model(&Thread{}).Where("id = ?", threadID).
+			Updates(map[string]any{"plan_mode": false, "plan_markdown": implement.Markdown})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return fmt.Errorf("admitted plan implementation wrote %d rows", result.RowsAffected)
+		}
+	}
+	return nil
+}
+
+// CreateAdmittedTurn commits a recoverable turn, its input and any admission
+// evidence. If it consumes a waiting request, its revision is part of the write.
+func (s *Store) CreateAdmittedTurn(ctx context.Context, admission TurnAdmission) ([]Event, error) {
+	turn, input := admission.Turn, admission.Input
+	if admission.Followup != nil && admission.Followup.ThreadID != turn.ThreadID {
+		return nil, ErrNotFound
+	}
+	s.initTurn(turn)
+	threadID := turn.ThreadID
+	input.ThreadID, input.TurnID, input.CreatedAt = threadID, turn.ID, turn.StartedAt
+	input.Seq = s.nextSeq(s.msgSeq, threadID, func() int64 { return s.maxSeq(&Message{}, "seq", threadID) })
+	var initial, inheritance *Event
+	if admission.InitialEvent != nil {
+		seq, err := s.nextEventSeq(threadID)
+		if err != nil {
+			return nil, err
+		}
+		event := *admission.InitialEvent
+		event.ThreadID, event.TurnID, event.Seq, event.CreatedAt = threadID, turn.ID, seq, turn.StartedAt
+		initial = &event
+	}
+	if admission.InheritedFrom != "" {
+		seq, err := s.nextEventSeq(threadID)
+		if err != nil {
+			return nil, err
+		}
+		inheritance = newHistoryRegistryInheritance(threadID, turn.ID, admission.InheritedFrom, seq)
+	}
+	var events []Event
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if admission.Plan != nil {
+			if err := admitPlanTurn(tx, threadID, admission.Plan); err != nil {
+				return err
+			}
+		}
+		if admission.Followup != nil {
+			if err := deleteFollowupRevision(tx, admission.Followup, admission.FirstFollowup); err != nil {
+				return err
+			}
+		}
+		if written := tx.Create(turn); written.Error != nil {
+			return written.Error
+		} else if written.RowsAffected != 1 {
+			return fmt.Errorf("admitted turn wrote %d rows", written.RowsAffected)
+		}
+		for _, file := range admission.Attachments {
+			if err := bindAttachmentTurn(tx, threadID, file.RelPath, turn.ID); err != nil {
+				return err
+			}
+		}
+		if written := tx.Create(&input); written.Error != nil {
+			return written.Error
+		} else if written.RowsAffected != 1 {
+			return fmt.Errorf("admitted turn input wrote %d rows", written.RowsAffected)
+		}
+		if initial != nil {
+			if err := insertTimelineEvent(tx, initial); err != nil {
+				return err
+			}
+			events = append(events, *initial)
+		}
+		if inheritance != nil {
+			created, err := writeHistoryRegistryInheritance(tx, inheritance)
+			if err != nil {
+				return err
+			}
+			if !created {
+				return ErrHistoryRegistryInheritanceInvalid
+			}
+			events = append(events, *inheritance)
+		}
+		return nil
+	})
+	if err := s.threadWriteErr(threadID, err); err != nil {
+		return nil, fmt.Errorf("store: admit turn: %w", err)
+	}
+	return events, nil
+}

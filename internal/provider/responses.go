@@ -83,6 +83,9 @@ func (m *responsesModel) BindTools(tools []*schema.ToolInfo) error {
 }
 
 func (m *responsesModel) request(ctx context.Context, in []*schema.Message, stream bool, opts ...model.Option) (*http.Response, responsesRequest, error) {
+	if stream {
+		ctx = withoutSingleGenerateDeadline(ctx)
+	}
 	response, plan, err := m.requestOnce(ctx, in, stream, opts...)
 	if retry, ok := systemOrderRetry(ctx, err, in); ok {
 		return m.requestOnce(ctx, retry, stream, opts...)
@@ -105,6 +108,12 @@ func (m *responsesModel) requestOnce(ctx context.Context, in []*schema.Message, 
 		return nil, responsesRequest{}, err
 	}
 	body := map[string]any{"model": strings.TrimSpace(m.provider.Model)}
+	if option := responseJSONSchemaFrom(ctx); option != nil {
+		if option.err != nil {
+			return nil, responsesRequest{}, option.err
+		}
+		body["text"] = map[string]any{"format": option.format}
+	}
 	if observe, _ := ctx.Value(gatewayToolObserverKey{}).(func(GatewayToolLifecycle)); stream && observe != nil {
 		body["tool_events"] = map[string]string{"version": "2"}
 	}
@@ -230,7 +239,7 @@ func (m *responsesModel) Generate(ctx context.Context, in []*schema.Message, opt
 	for _, item := range out.Output {
 		observer.item(item)
 	}
-	msg, err := out.message()
+	msg, err := out.messageForFormat(responseJSONSchemaFrom(ctx) != nil)
 	if err == nil {
 		plan.remember(ctx, out)
 	}

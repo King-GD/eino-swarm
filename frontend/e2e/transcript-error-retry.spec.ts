@@ -1,6 +1,7 @@
 import { expect, test as base, type APIRequestContext, type Page } from "@playwright/test"
 import { createServer } from "node:http"
 import { writeFile } from "node:fs/promises"
+import { readEarlierTranscript } from "./session"
 
 const failure = "The fixture rejected this request."
 const originalText = "Inspect the available workspace and report the findings."
@@ -304,7 +305,9 @@ test("Retry continues the latest failed turn and leaves the earlier turn in plac
     await expect.poll(() => pendingMetadata).toBeGreaterThan(0)
     await expect(transcript.locator("p.stream-text").filter({ hasText: failure })).toHaveCount(2)
     const originalBubble = transcript.getByTestId("user-message").filter({ hasText: originalText })
+    await readEarlierTranscript(page, originalBubble)
     await expect(originalBubble).toBeAttached()
+    await transcript.evaluate((el) => { el.scrollTop = el.scrollHeight })
     await expect(originalBubble).not.toBeInViewport()
     await expect(retry).toHaveCount(0)
     await expect(transcript.getByTestId("user-message-editor")).toHaveCount(0)

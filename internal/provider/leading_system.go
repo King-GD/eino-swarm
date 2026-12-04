@@ -14,7 +14,7 @@ import (
 // systemOrderRetry is admitted only by an explicit typed input rejection, before
 // any model output. Normal endpoints retain the original roles and chronology.
 func systemOrderRetry(ctx context.Context, err error, in []*schema.Message) ([]*schema.Message, bool) {
-	if ctx.Err() != nil || (HTTPStatus(err) != 400 && HTTPStatus(err) != 422) {
+	if singleGenerateDeadline(ctx) || ctx.Err() != nil || (HTTPStatus(err) != 400 && HTTPStatus(err) != 422) {
 		return nil, false
 	}
 	var message string

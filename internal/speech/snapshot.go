@@ -46,6 +46,8 @@ type OutputView struct {
 	Model          string            `json:"model"`
 	Label          string            `json:"label"`
 	Voice          string            `json:"voice"`
+	VoiceZH        string            `json:"voice_zh,omitempty"`
+	VoiceEN        string            `json:"voice_en,omitempty"`
 	Speed          float64           `json:"speed"`
 	Format         string            `json:"format"`
 	Instructions   string            `json:"instructions"`
@@ -129,6 +131,8 @@ func (s *Service) Snapshot() SnapshotView {
 			v.Output.Ready, v.Output.Reason, v.Output.Label = ready, reason, selection.target.Label
 			if gatewayOrigin := origin(selection.target.BaseURL); strings.HasPrefix(selection.target.ID, config.AccountSourcePrefix) && gatewayOrigin != "" {
 				v.Output.Execution, v.Output.GatewayOrigin = "gateway", gatewayOrigin
+			} else {
+				v.Output.VoiceZH, v.Output.VoiceEN = selection.settings.Output.VoiceZH, selection.settings.Output.VoiceEN
 			}
 		}
 		if selection.settings.Limits.InputBytes < v.Limits.InputBytes {

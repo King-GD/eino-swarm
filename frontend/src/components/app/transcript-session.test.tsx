@@ -5,6 +5,7 @@ import { Transcript } from "./transcript"
 import { splitSessionBlocks, responseClockBlockId } from "./transcript-session"
 import type { AgentState, Block, TranscriptState } from "@/lib/transcript"
 import { emptyTranscript } from "@/lib/transcript"
+import { useApp } from "@/store/app"
 
 function block(partial: Partial<Block> & { kind: Block["kind"]; text: string }): Block {
   return {
@@ -169,7 +170,26 @@ describe("goal session answers", () => {
     render(<Transcript state={sessionState()} loaded onSelectAgent={() => {}} />)
     expect(screen.queryByTestId("goal-session")).not.toBeInTheDocument()
     expect(screen.getByText("progress so far")).toBeVisible()
+    expect(screen.queryByTestId("turn-process")).toBeNull()
     expect(screen.getByTestId("turn-boundary")).toHaveTextContent("Worked for 9s")
+  })
+
+  it("keeps the successful duration beside the final answer in developer view", () => {
+    useApp.setState({ transcriptMode: "developer" })
+    const state = sessionState()
+    state.agents.manager.blocks.unshift(block({ kind: "reasoning", text: "checking" }))
+    render(<Transcript state={state} loaded onSelectAgent={() => {}} />)
+    expect(screen.getByTestId("thought-toggle")).toBeVisible()
+    expect(screen.queryByTestId("turn-process")).toBeNull()
+    expect(screen.getByTestId("turn-boundary")).toHaveTextContent("Worked for 9s")
+  })
+
+  it("does not invent a duration for historical turns without a start time", () => {
+    const state = sessionState()
+    state.turns[0].startedAt = undefined
+    render(<Transcript state={state} loaded onSelectAgent={() => {}} />)
+    expect(screen.getByTestId("turn-boundary").querySelector("time")).toHaveAttribute("dateTime", state.turns[0].endedAt)
+    expect(screen.getByTestId("turn-boundary")).not.toHaveTextContent("Worked for")
   })
 
   it("keeps the user request and its whole answer visible together", () => {
@@ -199,8 +219,9 @@ describe("goal session answers", () => {
     expect(screen.queryByTestId("goal-session")).not.toBeInTheDocument()
   })
 
-  it("keeps every answer visible while mounting process bodies only on demand", () => {
+  it.each([false, true])("folds at completion even when a reader opened a detail (%s)", (inspecting) => {
     const state = sessionState({ answer: "first result" })
+    state.turns[0].endedAt = "2026-01-01T00:01:22.000Z"
     state.agents.manager.blocks = [
       block({ id: "r1", kind: "reasoning", text: "first private reasoning", seq: 1 }),
       block({ id: "k1", kind: "tool", text: "read", seq: 2,
@@ -211,17 +232,32 @@ describe("goal session answers", () => {
         tool: { callId: "c2", name: "read", args: '{"file_path":"second.txt"}', result: "second tool output", pending: false } }),
       block({ id: "a2", kind: "answer", text: "second result", seq: 6 }),
     ]
-    render(<Transcript state={state} loaded onSelectAgent={() => {}} />)
+    const live: TranscriptState = {
+      ...state, running: true, turns: [{ ...state.turns[0], status: "running", endedAt: undefined }],
+    }
+    const { rerender } = render(<Transcript state={live} loaded onSelectAgent={() => {}} />)
+    expect(screen.queryByTestId("turn-process")).toBeNull()
     expect(screen.getByText("first result")).toBeVisible()
+    expect(screen.getAllByTestId("work-fold")).toHaveLength(1)
+    if (inspecting) {
+      fireEvent.click(screen.getAllByTestId("thought-toggle")[0])
+      expect(screen.getByText("first private reasoning")).toBeVisible()
+    }
+    rerender(<Transcript state={state} loaded onSelectAgent={() => {}} />)
+    const process = screen.getByRole("button", { name: "Took 1m 22s" })
+    expect(screen.getByTestId("turn-boundary")).not.toHaveTextContent("Worked for")
+    expect(process).toHaveAttribute("aria-expanded", "false")
     expect(screen.getByText("second result")).toBeVisible()
-    const folds = screen.getAllByTestId("work-fold")
-    expect(folds).toHaveLength(2)
-    for (const fold of folds) expect(fold).toHaveAttribute("aria-expanded", "false")
-    expect(screen.queryByTestId("thought-toggle")).not.toBeInTheDocument()
-    expect(screen.queryByText("first tool output")).not.toBeInTheDocument()
-    fireEvent.click(folds[0])
-    expect(screen.getByTestId("thought-toggle")).toBeInTheDocument()
-    expect(screen.queryByText("first tool output")).not.toBeInTheDocument()
+    expect(screen.queryByText("first result")).toBeNull()
+    fireEvent.click(process)
+    expect(screen.queryByTestId("work-fold")).toBeNull()
+    expect(screen.getAllByTestId("thought-toggle")).toHaveLength(2)
+    expect(screen.getByText("first result")).toBeVisible()
+    expect(screen.queryByText("first tool output")).toBeNull()
+    fireEvent.click(screen.getAllByRole("button", { name: /^read / })[0])
+    expect(screen.getByText("first tool output")).toBeVisible()
+    fireEvent.click(process)
+    expect(screen.queryByTestId("thought-toggle")).toBeNull()
     expect(screen.getByText("second result")).toBeVisible()
   })
 
@@ -378,7 +414,7 @@ describe("goal session answers", () => {
     }
     render(<Transcript state={state} loaded onSelectAgent={() => {}} />)
     const folds = screen.getAllByTestId("work-fold")
-    expect(folds).toHaveLength(1)
+    expect(folds).toHaveLength(2)
     expect(folds[0]).not.toHaveTextContent("Planning next moves")
     expect(folds[0]).toHaveTextContent("Thought · 1 tool")
     expect(screen.getByText("Collecting sub-agent results")).toBeInTheDocument()

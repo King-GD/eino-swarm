@@ -110,7 +110,7 @@ func (rt *runtime) verifyPendingScheduleAnswer(ctx context.Context, turn *store.
 		if ctx.Err() != nil {
 			return nil, interruptedScheduleAnswer(ctx)
 		}
-		evidence, failure := e.verifyScheduleAnswer(ctx, turn, candidate.Text, candidate.CommittedRearm...)
+		evidence, failure := e.verifyScheduleAnswer(ctx, turn, candidate.Text, row.ClassificationInvalids > 0, candidate.CommittedRearm...)
 		if ctx.Err() != nil {
 			return nil, interruptedScheduleAnswer(ctx)
 		}

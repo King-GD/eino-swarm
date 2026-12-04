@@ -134,46 +134,58 @@ func (s *Store) RecordHistoryRegistryInheritanceEvent(ctx context.Context, threa
 		if err != nil {
 			return err
 		}
+		inserted := newHistoryRegistryInheritance(threadID, targetTurnID, sourceTurnID, seq)
 		return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			var turns []Turn
-			if err := tx.Select("id", "thread_id", "seq").Where("id IN ?", []string{targetTurnID, sourceTurnID}).Find(&turns).Error; err != nil {
-				return err
+			wrote, err := writeHistoryRegistryInheritance(tx, inserted)
+			if wrote {
+				event = inserted
 			}
-			var source, target Turn
-			for _, turn := range turns {
-				if turn.ID == sourceTurnID {
-					source = turn
-				} else {
-					target = turn
-				}
-			}
-			if len(turns) != 2 || source.ThreadID != threadID || target.ThreadID != threadID || source.Seq <= 0 || target.Seq <= source.Seq {
-				return ErrHistoryRegistryInheritanceInvalid
-			}
-			var parents []Event
-			if err := tx.Select("source_turn_id").Where("thread_id=? AND turn_id=? AND kind=?", threadID, targetTurnID, "history_registry_inherited").Limit(2).Find(&parents).Error; err != nil {
-				return err
-			}
-			if len(parents) > 0 {
-				if len(parents) == 1 && parents[0].SourceTurnID == sourceTurnID {
-					return nil
-				}
-				return ErrHistoryRegistryInheritanceInvalid
-			}
-			inserted := Event{ThreadID: threadID, TurnID: targetTurnID, SourceTurnID: sourceTurnID, Kind: "history_registry_inherited", Seq: seq, CreatedAt: time.Now().UTC()}
-			write := tx.Create(&inserted)
-			if write.Error != nil {
-				return write.Error
-			}
-			if write.RowsAffected != 1 {
-				return fmt.Errorf("original history registry inheritance wrote %d events", write.RowsAffected)
-			}
-			event = &inserted
-			return nil
+			return err
 		})
 	}
 	err = run()
 	return event, event != nil, err
+}
+
+func newHistoryRegistryInheritance(threadID, targetTurnID, sourceTurnID string, seq int64) *Event {
+	return &Event{ThreadID: threadID, TurnID: targetTurnID, SourceTurnID: sourceTurnID,
+		Kind: "history_registry_inherited", Seq: seq, CreatedAt: time.Now().UTC()}
+}
+
+func writeHistoryRegistryInheritance(tx *gorm.DB, event *Event) (bool, error) {
+	var turns []Turn
+	if err := tx.Select("id", "thread_id", "seq").Where("id IN ?", []string{event.TurnID, event.SourceTurnID}).Find(&turns).Error; err != nil {
+		return false, err
+	}
+	var source, target Turn
+	for _, turn := range turns {
+		if turn.ID == event.SourceTurnID {
+			source = turn
+		} else {
+			target = turn
+		}
+	}
+	if len(turns) != 2 || source.ThreadID != event.ThreadID || target.ThreadID != event.ThreadID || source.Seq <= 0 || target.Seq <= source.Seq {
+		return false, ErrHistoryRegistryInheritanceInvalid
+	}
+	var parents []Event
+	if err := tx.Select("source_turn_id").Where("thread_id=? AND turn_id=? AND kind=?", event.ThreadID, event.TurnID, event.Kind).Limit(2).Find(&parents).Error; err != nil {
+		return false, err
+	}
+	if len(parents) > 0 {
+		if len(parents) == 1 && parents[0].SourceTurnID == event.SourceTurnID {
+			return false, nil
+		}
+		return false, ErrHistoryRegistryInheritanceInvalid
+	}
+	write := tx.Create(event)
+	if write.Error != nil {
+		return false, write.Error
+	}
+	if write.RowsAffected != 1 {
+		return false, fmt.Errorf("original history registry inheritance wrote %d events", write.RowsAffected)
+	}
+	return true, nil
 }
 
 // HistoryReference names one canonical message or event by its owning thread and sequence.

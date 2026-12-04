@@ -23,6 +23,8 @@ CONSTANTS
     WorkRevisionAsChatID, \* named work invalidations incorrectly overwrite the chat SSE id
     MarkerUnstored,       \* the rewind marker is broadcast with seq 0 and never stored
     MarkerAfterUnlock,    \* the rewind marker is broadcast after the record lock is released
+    CommitOnMarkerFailure, \* a failed marker write leaves the earlier truncate committed
+    PublishSkippedInsert, \* a zero-row INSERT is reported as a stored event
     BroadcastAfterUnlock, \* a stored row is broadcast after the record lock is released
     DropWhenSlow,         \* a stored row that does not fit a slow reader is dropped unflagged
     MaxSeq,               \* bound on assigned sequence numbers
@@ -100,8 +102,21 @@ Record ==
        /\ IF BroadcastAfterUnlock
           THEN outbox' = outbox \cup {ev} /\ UNCHANGED <<chan, lagged, panelCursor, chatIdMixed>>
           ELSE Push(ev) /\ UNCHANGED outbox
-    /\ ghost' = IF budget.restart = 0 THEN ghost \cup {"recordAfterRestart"} ELSE ghost
+    /\ ghost' = ghost \cup (IF budget.restart = 0 THEN {"recordAfterRestart"} ELSE {})
+                      \cup (IF "recordRejected" \in ghost THEN {"recordAfterRefusal"} ELSE {})
     /\ UNCHANGED <<pending, up, view, highest, budget, panelCursor, chatIdMixed>>
+
+(* SQLite can skip an insert without returning a driver error. No stored
+   sequence may reach an SSE reader on that outcome. *)
+RejectRecord ==
+    /\ "recordRejected" \notin ghost /\ next < MaxSeq
+    /\ next' = next + 1
+    /\ IF PublishSkippedInsert
+       THEN /\ top' = next + 1
+            /\ Push([seq |-> next + 1, cut |-> 0])
+       ELSE UNCHANGED <<top, chan, lagged, panelCursor, chatIdMixed>>
+    /\ ghost' = ghost \cup {"recordRejected"}
+    /\ UNCHANGED <<stored, outbox, pending, up, view, highest, budget, panelCursor, chatIdMixed>>
 
 Flush ==
     /\ \E ev \in outbox :
@@ -126,6 +141,19 @@ Rewind ==
               ELSE Push(marker) /\ UNCHANGED pending
     /\ budget' = [budget EXCEPT !.rewind = @ - 1]
     /\ UNCHANGED <<outbox, up, view, highest, ghost, panelCursor, chatIdMixed>>
+
+(* A failed marker write rolls back the cut. The old two-transaction path
+   had already deleted those rows, and its seq-zero notice could not replay. *)
+RejectMarker ==
+    /\ budget.rewind > 0 /\ pending = None
+    /\ \E from \in RowSeqs(stored) :
+        IF CommitOnMarkerFailure
+        THEN /\ stored' = {e \in stored : e.seq < from}
+             /\ Push([seq |-> 0, cut |-> from])
+        ELSE UNCHANGED <<stored, chan, lagged, panelCursor, chatIdMixed>>
+    /\ budget' = [budget EXCEPT !.rewind = @ - 1]
+    /\ ghost' = ghost \cup {"markerRejected"}
+    /\ UNCHANGED <<next, top, outbox, pending, up, view, highest, panelCursor, chatIdMixed>>
 
 EmitMarker ==
     /\ pending # None
@@ -193,7 +221,7 @@ InspectorFrame(mixID) ==
     /\ UNCHANGED <<stored, next, outbox, pending, chan, lagged, up, view, budget, top, ghost>>
 
 Next == InspectorFrame(PanelCursorAsChatID) \/ InspectorFrame(WorkRevisionAsChatID)
-        \/ Record \/ Flush \/ Rewind \/ EmitMarker \/ Deliver \/ CatchUp
+        \/ Record \/ RejectRecord \/ Flush \/ Rewind \/ RejectMarker \/ EmitMarker \/ Deliver \/ CatchUp
         \/ Drop \/ Reconnect \/ Restart
 
 Spec == Init /\ [][Next]_vars
@@ -225,5 +253,8 @@ PanelCursorIsIndependent == ~chatIdMixed
 NeverPanelFrame == panelCursor = 0
 NeverCatchUpAcrossRewind == "catchUpAcrossRewind" \notin ghost
 NeverRecordAfterRestart == ~("recordAfterRestart" \in ghost /\ budget.rewind = 0 /\ up /\ chan = <<>>)
+NeverRecoverAfterMarkerRefusal ==
+    ~("markerRejected" \in ghost /\ budget.restart = 0 /\ up /\ view # {} /\ view = RowSeqs(stored))
+NeverRecordAfterWriteRefusal == ~("recordAfterRefusal" \in ghost /\ up /\ view # {} /\ view = RowSeqs(stored))
 
 =============================================================================

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -28,6 +29,8 @@ const (
 	upgradeScheduleThought     = "I checked the inbox and have a result to report."
 	upgradeScheduleReasoningID = "deferred-candidate-reasoning"
 	upgradeScheduleToolID      = "deferred-inbox-read"
+	// Exact scheduleAnswerPrompt used by the bb153596 pause producer.
+	upgradeScheduleLegacyPromptSHA256 = "59390cc9e0855c0b29f2958b6703d4174488acd33fd92a8f150b341e58008041"
 )
 
 // The historical binary must create its own private candidate, human pause
@@ -178,18 +181,20 @@ func (f *upgradeScheduleModel) serve(w http.ResponseWriter, r *http.Request) {
 		refuse("expected a keyless Responses request with a system prompt")
 		return
 	}
-	if req.Input[0].Content[0].Text == f.prompt {
+	prompt := req.Input[0].Content[0].Text
+	legacyPrompt := fmt.Sprintf("%x", sha256.Sum256([]byte(prompt))) == upgradeScheduleLegacyPromptSHA256
+	if legacyPrompt || prompt == f.prompt {
 		if len(req.Input) != 2 || len(req.Input[0].Content) != 1 || req.Input[0].Content[0].Type != "input_text" ||
 			req.Input[1].Role != "user" || len(req.Input[1].Content) != 1 || req.Input[1].Content[0].Type != "input_text" || len(req.Tools) != 0 {
 			refuse("the classifier did not send its exact two-message tool-free request")
 			return
 		}
 		input := restartModelInput{
-			Messages: []*schema.Message{schema.SystemMessage(f.prompt), schema.UserMessage(req.Input[1].Content[0].Text)},
+			Messages: []*schema.Message{schema.SystemMessage(prompt), schema.UserMessage(req.Input[1].Content[0].Text)},
 			Stream:   req.Stream, ToolChoice: req.ToolChoice,
 		}
 		switch {
-		case restartClassificationMatches(input, f.prompt, upgradeScheduleOriginal) && f.invalid.Add(1) <= 3:
+		case legacyPrompt && restartClassificationMatches(input, prompt, upgradeScheduleOriginal) && f.invalid.Add(1) <= 3:
 			invalid := `{"claims":[{"quote":%q,"scope":"thread","scope_quote":"absent witness","stance":"affirmed","temporal":"current","attribution":"assistant","new":true,"every_s":90}]}`
 			writeUpgradeScheduleResponse(w, false, upgradeScheduleText(fmt.Sprintf(invalid, upgradeScheduleOriginal)))
 		case restartClassificationMatches(input, f.prompt, upgradeScheduleReplacement) && f.approved.Add(1) == 1:

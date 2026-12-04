@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -54,7 +55,7 @@ func runScheduleAnswerProcessRecovery(t *testing.T, outcome string) {
 	}
 	t.Setenv("ZWAI_ENGINE_RESTORE_HELPER", "1")
 	policyPrompt := scheduleAnswerProcessPrompt(t)
-	var managers, policies atomic.Int32
+	var managers, policies, rewrites atomic.Int32
 	var allowPolicy atomic.Bool
 	fixture := &restartProcessFixture{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -71,8 +72,9 @@ func runScheduleAnswerProcessRecovery(t *testing.T, outcome string) {
 		}
 		if input.Messages[0].Content == policyPrompt {
 			var candidate struct {
-				Messages []string `json:"messages"`
-				Now      string   `json:"now"`
+				Messages []string        `json:"messages"`
+				Now      string          `json:"now"`
+				Sources  json.RawMessage `json:"sources"`
 			}
 			if len(input.Messages) != 2 || input.Messages[1] == nil || input.Messages[1].Role != schema.User || input.Stream || len(input.Tools) != 0 || input.ToolChoice != "none" {
 				t.Error("process classifier changed its two-message tool-free protocol")
@@ -81,8 +83,19 @@ func runScheduleAnswerProcessRecovery(t *testing.T, outcome string) {
 			}
 			decoder := json.NewDecoder(strings.NewReader(input.Messages[1].Content))
 			decoder.DisallowUnknownFields()
-			if err := decoder.Decode(&candidate); err != nil || len(candidate.Messages) != 1 || candidate.Messages[0] != processPendingAnswer {
+			if err := decoder.Decode(&candidate); err != nil || decoder.Decode(new(any)) != io.EOF || len(candidate.Messages) != 1 || candidate.Messages[0] != processPendingAnswer {
 				t.Error("process classifier tried to approve an unknown candidate")
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			indexed := outcome == "invalid" && policies.Load() > 0
+			if (len(candidate.Sources) != 0) != indexed {
+				t.Error("process classifier did not preserve indexed retry mode across recovery")
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			if !restartClassificationSourcesMatch(candidate.Sources, processPendingAnswer) {
+				t.Error("process classifier did not receive the original candidate as an exact source")
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
@@ -103,6 +116,20 @@ func runScheduleAnswerProcessRecovery(t *testing.T, outcome string) {
 				return
 			}
 			fixture.reply(w, false, `{"claims":[]}`, "", "", nil)
+			return
+		}
+		if outcome == "invalid" && policies.Load() == 3 && input.Stream && len(input.Tools) == 0 &&
+			input.ToolChoice == "none" && strings.Contains(input.Messages[0].Content, "## Waiting") &&
+			input.Messages[len(input.Messages)-1] != nil &&
+			strings.Contains(input.Messages[len(input.Messages)-1].Content, "Give the user the final answer now") {
+			// Hold the existing rewrite while the test inspects the original
+			// deferred candidate before any replacement can settle the turn.
+			if rewrites.Add(1) != 1 {
+				t.Error("the replacement started more than one tool-free rewrite")
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			<-r.Context().Done()
 			return
 		}
 		if !input.Stream || len(input.Tools) == 0 || !strings.Contains(input.Messages[0].Content, "## Waiting") || managers.Add(1) != 1 {
@@ -224,6 +251,9 @@ func runScheduleAnswerProcessRecovery(t *testing.T, outcome string) {
 	}
 	if outcome != "recover" {
 		assertProcessClassifierBudgetDeferred(t, db, newRecord.URL, started.Turn.ID, candidateID, outcome, &managers, &policies)
+		if outcome == "invalid" {
+			waitRestartCondition(t, 5*time.Second, "the replacement's one tool-free rewrite", func() bool { return rewrites.Load() == 1 })
+		}
 		stopScheduleAnswerRecoveryProcess(t, replacement)
 		return
 	}

@@ -181,6 +181,7 @@ func historyEventView(row store.Event, cfg config.RemoteConfig) EventView {
 	// upstream diagnostic. Real control envelopes retain their usual clip.
 	if !engine.IsGatewayDelegationReceipt(row) {
 		view.Text = truncate(view.Text, config.DefaultRemoteEventChars)
+		view.GraphSource = view.GraphSource && view.Text == row.Text
 	}
 	view.Err = truncate(view.Err, config.DefaultRemoteEventChars)
 	return view

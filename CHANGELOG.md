@@ -8,10 +8,61 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Voice settings drawers keep their width limit in the redesigned Settings.
+- Scheduled findings keep their source notice visible when the execution
+  process is folded.
+- Desktop and Web find question titles and text in pending forms and find
+  submitted answers in the conversation.
+- Desktop and Web keep an accepted question closed while unrelated worker
+  events arrive, and show a new question or a restored unanswered wait.
+- Desktop and Web find matches in loaded conversation details while keeping
+  deferred history on demand. Completed turns show elapsed time in their
+  completion row when there is no elapsed-time disclosure.
+- Find reveals matching tool names and loaded historical thoughts. Final
+  answers retain their file list and start control across interleaved reviews,
+  and the file list includes Markdown reference links.
+- Work-record corrections retain exact selections from final answers that
+  display a referenced-files list.
+- Desktop and Web collapse the process when a continued turn finishes, even
+  if its earlier failure details were opened. The final answer stays visible.
+- The cloud tool notice keeps its icon vertically centred when the detail
+  wraps to a second line.
+- Editing and resending commits the history cut and the replacement input
+  together. A refused write keeps the previous conversation, and desktop and
+  Web reopen the editor with the unsent text.
+- Paired phones resume watch from the last stored event and keep newer live
+  updates when the initial snapshot arrives late. Desktop, Web and phone
+  rewind remove deleted turns from live and paged history.
+- Queued messages survive a refused turn start and stay queued when a new
+  turn is already awaiting an answer. A delayed automatic drain leaves a
+  stopped successor's queue available.
+- A history report rejected during turn admission leaves no visible turn or
+  report marker in the conversation.
+- Human questions accept one answer for the current turn and call. Parallel
+  `ask_user` calls cannot replace an active question, and delayed acknowledgements
+  keep later questions available.
+- A planning mode change prevents an in-flight turn from starting with an
+  older tool set. Implementation uses the saved plan it accepted and retains
+  its identity after restart. A failed admission leaves newer planning edits intact.
+- After an invalid scheduling classification, the retry can cite numbered
+  source passages from the same answer. The engine retrieves the original
+  text before checking the persisted plan. (`C-009`)
+- The final-answer classifier extracts concrete schedules claimed for this app.
+  Observations about external automation can stay in the answer without extra
+  quote extraction. When the checker still fails, the final message explains
+  that the answer could not be published. (`C-009`)
+- Desktop, Web and paired phones show the last check time for a recurring
+  wait after it runs. Manual and watched checks keep their conversation
+  output when the report has no findings. Unattended empty checks stay quiet
+  after successful completion.
 - Desktop and Web expose first-byte and stream idle limits under Settings →
   Swarm. Both timeout messages link to the corresponding local Agent setting.
   A retry uses the saved limits when it opens a new model client. A paired
   phone's PC timeouts sheet displays any active local Agent overrides.
+- Work records connect each visible group through the task on the canvas and
+  keep the complete file path in node details. Old generated directory chains
+  are filtered on read. Historical links without verified sources are marked
+  separately on the canvas.
 - The last automatic goal continuation keeps waiting for a still-running
   delegated generation instead of asking for another click after the ordinary
   collection wake has been used. An already-open card for that same generation
@@ -42,8 +93,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   legend shows the colors for the node kinds drawn in the current graph.
 - Personal model catalog refresh is transactional: any still-matching discovery
   failure refuses the whole refresh and leaves every listed catalog unchanged.
-- Graph replay accepts only `local` and `semantic` modes. The empty/legacy
-  model-walker path is removed; unknown modes fail closed.
+- Graph replay supports local replay, basic text enrichment and detailed
+  enrichment. Unrecognized modes are rejected.
 - Removed the unused batched `DecidePredicates` API that disagreed with
   `DecidePredicate` on official-source selection, and deleted the unused
   MCP `ToolAliasConfigs` helper in favor of `RegisteredToolsNode`.
@@ -57,6 +108,16 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   with one bounded reconnect in the same request.
 
 ### Added
+
+- Configure separate Chinese and English voices in the Read aloud model
+  settings. A selection uses the detected language for all its segments and
+  falls back to the default voice when a language choice is unset.
+- Select saved conversation text to add or correct a task relationship on
+  desktop, Web or a paired phone. Work records also offers editing, withdrawal
+  and undo without a model call.
+- Work records offers **Subjects and relationships**, which displays named
+  subjects before looking for explicit relationships. **Enrich from text** remains available for corrections
+  to existing relationships and to-dos.
 
 - Skill evaluation can compare frozen catalog variants and audit recorded
   task reads by catalog and revision. Maintenance reads leave task usage counts
@@ -299,6 +360,16 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Opening or closing the side panel by hand applies to that conversation only; switching conversations returns to the automatic open/close instead of keeping the panel pinned everywhere.
+
+- Settings no longer restyles every menu and dialog in the app while it is open; only the menus and dialogs Settings itself opens take its style.
+
+- The composer tools menu is only as tall as its content, up to 320px, instead of always filling that height.
+
+- Switching between the composer's model, tools and thinking menus keeps the focused frame instead of flashing back to its resting border.
+
+- The Chinese sub-agent wait count now says it counts successful finishes, matching the English.
+
 - External scheduling observations can be published despite an incorrect scope
   quote. Application schedule claims still require exact quotations and
   current persisted evidence. Desktop/Web and phone now distinguish invalid
@@ -400,6 +471,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - The EASM hosting provider table defaults to showing up to five services per provider.
   New collections query services for at most five providers.
 
+- Moved New conversation to the top of the sidebar and unified composer menu switching, placement and focus.
+
+- Refreshed the PC/Web conversation workspace with an inline home composer, a compact default conversation list, a live activity indicator and a finished-turn marker. Under the FOFA palette the home composer also takes FOFA's gradient search rim and magnifier send button; other palettes keep their own composer and arrow send button. The sidebar shows no shortcut hints.
+
 - The engine compresses Responses request bodies of at least 1 KiB when the
   selected Gateway advertises gzip support and compression saves bytes. Older
   gateways and personal providers receive plain JSON. (`F-171`, `C-040`)
@@ -416,7 +491,7 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 - Desktop, Web and phone share one set of motion tokens (90 ms press, 140 ms fast, 200 ms base, 280 ms slow; one set of easing curves). Popovers, banners, docked notices, progress bars, copy feedback and chart hovers animate only `transform` and `opacity` at that shared pace, and switching theme or color scheme no longer fades half the screen. With "reduce motion" on, those animations and smooth scrolling stop, and the final state stays fully visible.
 
-- Desktop and Web use a full-width title bar. New conversation and search collapse to icons, the conversation title starts after the sidebar divider, window controls sit at the far right, and tabs such as Agents and Files move into the right-hand panel. The macOS title bar matches the native drag region at 46px, with the traffic lights centered on the webview title bar. The Web and Windows title bar height follows the interface font size.
+- Desktop and Web use a full-width title bar. New conversation and search sit beneath the sidebar brand, the conversation title starts after the sidebar divider, window controls sit at the far right, and tabs such as Agents and Files move into the right-hand panel. The macOS title bar matches the native drag region at 46px, with the traffic lights centered on the webview title bar. The Web and Windows title bar height follows the interface font size.
 
 - Chart and control tooltips use FOFA's translucent glass: the `--popover` tint at reduced opacity over a blurred backdrop with a hairline border, instead of a solid chip. Chart tooltips also get more padding and a larger radius.
 
@@ -889,6 +964,9 @@ and UI font updates, and desktop distribution builds. Each platform is published
 only after its own acceptance; older mobile deliveries retain their frozen batches.
 
 ## [Unreleased]
+
+- Engine restart keeps the original tool receipts when it resumes a task. The next
+  answer can complete after an interrupted draft or an answered question.
 
 ### Changed
 

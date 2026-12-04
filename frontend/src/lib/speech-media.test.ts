@@ -352,19 +352,20 @@ describe("incremental PCM playback", () => {
     const { sources } = contextFixture()
     const signals: AbortSignal[] = []
     const released = vi.fn()
-    const synthesize = vi.fn(async (): Promise<SpeechAudioStream> => {
+    const synthesize = vi.fn<Parameters<typeof speechPlayback.play>[2]["synthesize"]>(async () => {
       const authority = new AbortController()
       signals.push(authority.signal)
       return { sampleRate: 24000, signal: authority.signal, cancel: () => { released(); authority.abort() },
         chunks: (async function* () { yield new Uint8Array([0, 1]) })() }
     })
-    const playing = speechPlayback.play("answer", "One. Two.", { chunkChars: 5, synthesize })
+    const playing = speechPlayback.play("answer", "中文四字。OK.", { chunkChars: 5, synthesize })
     try {
       await vi.waitFor(() => expect(sources).toHaveLength(1))
       expect(released).not.toHaveBeenCalled()
       expect(signals[0].aborted).toBe(false)
       sources[0].onended?.()
       await vi.waitFor(() => expect(sources).toHaveLength(2))
+      expect(synthesize.mock.calls.map(([text, , language]) => [text, language])).toEqual([["中文四字。", "zh"], ["OK.", "zh"]])
       expect(released).toHaveBeenCalledOnce()
       expect(signals[0].aborted).toBe(true)
       expect(signals[1].aborted).toBe(false)

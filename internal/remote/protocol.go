@@ -6,6 +6,7 @@ import (
 
 	"github.com/LubyRuffy/eino-swarm/internal/config"
 	"github.com/LubyRuffy/eino-swarm/internal/engine"
+	"github.com/LubyRuffy/eino-swarm/internal/graph"
 	"github.com/LubyRuffy/eino-swarm/internal/provider"
 	"github.com/LubyRuffy/eino-swarm/internal/speech"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
@@ -34,6 +35,7 @@ const (
 	OpContinue            = "continue"
 	OpAnswer              = "answer"
 	OpWatch               = "watch"
+	OpWatchVisibility     = "watch_visibility"
 	OpUnwatch             = "unwatch"
 	OpLog                 = "log"
 	OpEvent               = "event"
@@ -66,6 +68,7 @@ const (
 	OpGraphMerge          = "graph_merge"
 	OpGraphExtract        = "graph_extract"
 	OpGraphEnrich         = "graph_enrich"
+	OpGraphCorrect        = "graph_correct"
 	OpTaskPanels          = "task_panels"
 	OpTaskPanelRead       = "task_panel_read"
 	OpTaskPanelCancel     = "task_panel_cancel"
@@ -134,18 +137,23 @@ type Request struct {
 	// GraphOwner is the graph owner the phone cached with since. An unchanged
 	// reply requires both because different scopes can have the same revision.
 	// A clear replay also requires the graph owner explicitly confirmed by the phone.
-	GraphOwner      string `json:"graph_owner,omitempty"`
-	GraphClear      bool   `json:"graph_clear,omitempty"`
-	GraphChunks     bool   `json:"graph_chunks,omitempty"`
-	GraphTransferID string `json:"graph_transfer_id,omitempty"`
+	GraphOwner          string            `json:"graph_owner,omitempty"`
+	GraphClear          bool              `json:"graph_clear,omitempty"`
+	GraphChunks         bool              `json:"graph_chunks,omitempty"`
+	GraphTransferID     string            `json:"graph_transfer_id,omitempty"`
+	DataGeneration      *int64            `json:"data_generation,omitempty"`
+	GraphCorrection     *graph.Correction `json:"graph_correction,omitempty"`
+	GraphEnrichmentMode string            `json:"graph_enrichment_mode,omitempty"`
 	// IncludeDetail opens a conversation in the watch ready reply. Older hosts
 	// ignore it; the phone can still request open separately.
-	IncludeDetail  bool  `json:"include_detail,omitempty"`
-	CompletedSeq   int64 `json:"completed_seq,omitempty"`
-	Before         int64 `json:"before,omitempty"`
-	CompactHistory bool  `json:"compact_history,omitempty"`
-	WorkFrom       int64 `json:"work_from,omitempty"`
-	WorkThrough    int64 `json:"work_through,omitempty"`
+	IncludeDetail  bool   `json:"include_detail,omitempty"`
+	WatchID        string `json:"watch_id,omitempty"`
+	Viewing        *bool  `json:"viewing,omitempty"`
+	CompletedSeq   int64  `json:"completed_seq,omitempty"`
+	Before         int64  `json:"before,omitempty"`
+	CompactHistory bool   `json:"compact_history,omitempty"`
+	WorkFrom       int64  `json:"work_from,omitempty"`
+	WorkThrough    int64  `json:"work_through,omitempty"`
 	// ProviderID and Model switch the conversation's endpoint. Empty leaves it.
 	ProviderID string `json:"provider_id,omitempty"`
 	Model      string `json:"model,omitempty"`
@@ -168,6 +176,8 @@ type Request struct {
 	Part    int    `json:"part,omitempty"`
 	Parts   int    `json:"parts,omitempty"`
 	Data    string `json:"data,omitempty"`
+	// Language selects the voice for OpAudioSpeech only.
+	Language speech.VoiceLanguage `json:"language,omitempty"`
 	// Group pages one inbox section. "recent" is conversations with no
 	// project. A project id pages that folder. Empty is the global idle page.
 	Group string `json:"group,omitempty"`
@@ -234,6 +244,7 @@ type Response struct {
 	Detail          *ThreadDetail           `json:"detail,omitempty"`
 	Op              string                  `json:"op,omitempty"`
 	ThreadID        string                  `json:"thread_id,omitempty"`
+	WatchID         string                  `json:"watch_id,omitempty"`
 	TurnID          string                  `json:"turn_id,omitempty"`
 	Seq             int64                   `json:"seq,omitempty"`
 	Event           *EventView              `json:"event,omitempty"`
@@ -242,26 +253,29 @@ type Response struct {
 	// means that snapshot has no running worker outside its event page.
 	// Older log pages leave it nil so a phone cannot walk its cursor from a
 	// spawned seq and skip the events in between.
-	Roster                *[]EventView               `json:"roster,omitempty"`
-	HistoryWork           []HistoryWork              `json:"history_work,omitempty"`
-	FocusSeq              int64                      `json:"focus_seq,omitempty"`
-	HistoryBefore         int64                      `json:"history_before,omitempty"`
-	Status                *WatchStatus               `json:"status,omitempty"`
-	Models                []ModelView                `json:"models,omitempty"`
-	ReasoningLevels       []string                   `json:"reasoning_levels,omitempty"`
-	WebExecutionSupported bool                       `json:"web_execution_supported,omitempty"`
-	GraphAvailable        bool                       `json:"graph_available,omitempty"`
-	Put                   *PutView                   `json:"put,omitempty"`
-	Groups                []ThreadGroup              `json:"groups,omitempty"`
-	Followups             *[]FollowupView            `json:"followups,omitempty"`
-	Delivery              *DeliveryView              `json:"delivery,omitempty"`
-	Clients               *ClientCatalog             `json:"clients,omitempty"`
-	Files                 []FileView                 `json:"files,omitempty"`
-	FileView              *engine.WorkspaceView      `json:"file_view,omitempty"`
-	FileChunk             *FileChunkView             `json:"file_chunk,omitempty"`
-	TaskPanels            *[]store.TaskPanelManifest `json:"task_panels,omitempty"`
-	PanelTransfer         *PanelTransferView         `json:"panel_transfer,omitempty"`
-	Graph                 *GraphReply                `json:"graph,omitempty"`
+	Roster                   *[]EventView               `json:"roster,omitempty"`
+	HistoryWork              []HistoryWork              `json:"history_work,omitempty"`
+	FocusSeq                 int64                      `json:"focus_seq,omitempty"`
+	HistoryBefore            int64                      `json:"history_before,omitempty"`
+	Status                   *WatchStatus               `json:"status,omitempty"`
+	Models                   []ModelView                `json:"models,omitempty"`
+	ReasoningLevels          []string                   `json:"reasoning_levels,omitempty"`
+	WebExecutionSupported    bool                       `json:"web_execution_supported,omitempty"`
+	GraphAvailable           bool                       `json:"graph_available,omitempty"`
+	GraphCorrectionAvailable bool                       `json:"graph_correction_available,omitempty"`
+	GraphBasicAvailable      bool                       `json:"graph_subjects_and_links_available,omitempty"`
+	GraphCorrection          *graph.CorrectionResult    `json:"graph_correction,omitempty"`
+	Put                      *PutView                   `json:"put,omitempty"`
+	Groups                   []ThreadGroup              `json:"groups,omitempty"`
+	Followups                *[]FollowupView            `json:"followups,omitempty"`
+	Delivery                 *DeliveryView              `json:"delivery,omitempty"`
+	Clients                  *ClientCatalog             `json:"clients,omitempty"`
+	Files                    []FileView                 `json:"files,omitempty"`
+	FileView                 *engine.WorkspaceView      `json:"file_view,omitempty"`
+	FileChunk                *FileChunkView             `json:"file_chunk,omitempty"`
+	TaskPanels               *[]store.TaskPanelManifest `json:"task_panels,omitempty"`
+	PanelTransfer            *PanelTransferView         `json:"panel_transfer,omitempty"`
+	Graph                    *GraphReply                `json:"graph,omitempty"`
 
 	Project             *ProjectSettings          `json:"project,omitempty"`
 	ComposerPredictions *bool                     `json:"composer_predictions,omitempty"`
@@ -373,27 +387,34 @@ type WakeView struct {
 	Title     string `json:"title,omitempty"`
 	Prompt    string `json:"prompt,omitempty"`
 	NextRunAt string `json:"next_run_at,omitempty"`
+	LastRunAt string `json:"last_run_at,omitempty"`
 }
 
 // EventView is one conversation event on pairlink. Same kind/seq as the
 // desktop SSE payload; text may be clipped so a frame stays under MaxPushPayload.
 type EventView struct {
-	SourceThreadID string          `json:"source_thread_id,omitempty"`
-	SourceTurnID   string          `json:"source_turn_id,omitempty"`
-	ThreadID       string          `json:"thread_id"`
-	TurnID         string          `json:"turn_id,omitempty"`
-	Seq            int64           `json:"seq"`
-	Kind           string          `json:"kind"`
-	AgentID        string          `json:"agent_id,omitempty"`
-	Role           string          `json:"role,omitempty"`
-	Text           string          `json:"text"`
-	ToolCallID     string          `json:"tool_call_id,omitempty"`
-	MessageID      string          `json:"message_id,omitempty"`
-	Err            string          `json:"err,omitempty"`
-	HasImages      bool            `json:"has_images,omitempty"`
-	ImageIDs       []string        `json:"image_ids,omitempty"`
-	GeneratedImage *store.ImageRef `json:"generated_image,omitempty"`
-	CreatedAt      time.Time       `json:"created_at"`
+	SourceThreadID       string          `json:"source_thread_id,omitempty"`
+	SourceTurnID         string          `json:"source_turn_id,omitempty"`
+	ThreadID             string          `json:"thread_id"`
+	TurnID               string          `json:"turn_id,omitempty"`
+	Seq                  int64           `json:"seq"`
+	Kind                 string          `json:"kind"`
+	AgentID              string          `json:"agent_id,omitempty"`
+	Role                 string          `json:"role,omitempty"`
+	Text                 string          `json:"text"`
+	ToolCallID           string          `json:"tool_call_id,omitempty"`
+	MessageID            string          `json:"message_id,omitempty"`
+	Err                  string          `json:"err,omitempty"`
+	HasImages            bool            `json:"has_images,omitempty"`
+	ImageIDs             []string        `json:"image_ids,omitempty"`
+	GeneratedImage       *store.ImageRef `json:"generated_image,omitempty"`
+	GraphSource          bool            `json:"graph_source,omitempty"`
+	ScheduleQuiet        *bool           `json:"schedule_quiet,omitempty"`
+	RewindTurns          []string        `json:"rewind_turns,omitempty"`
+	RewindFromTurn       string          `json:"rewind_from_turn,omitempty"`
+	RewindFromTurnSeq    int64           `json:"rewind_from_turn_seq,omitempty"`
+	RewindThroughTurnSeq int64           `json:"rewind_through_turn_seq,omitempty"`
+	CreatedAt            time.Time       `json:"created_at"`
 }
 
 type ProjectView struct {
@@ -470,8 +491,10 @@ type ThreadDetail struct {
 
 type TurnView struct {
 	ID           string `json:"id"`
+	Seq          int64  `json:"seq,omitempty"`
 	Status       string `json:"status"`
 	Text         string `json:"text,omitempty"`
 	UserText     string `json:"user_text,omitempty"`
 	WebExecution string `json:"web_execution,omitempty"`
+	Quiet        bool   `json:"quiet,omitempty"`
 }

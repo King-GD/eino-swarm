@@ -6,8 +6,8 @@ import { setLocale } from "@/lib/i18n"
 import type { RemoteLink } from "@/lib/link"
 import { SelectionActions } from "./selection-actions"
 
-const mocks = vi.hoisted(() => ({ play: vi.fn(), stop: vi.fn(), cancel: vi.fn(), speech: { outputReady: true, snapshot: { limits: { chunk_chars: 300 } } }, playback: { key: "", state: "idle" } }))
-vi.mock("@/lib/phone-speech", () => ({ usePhoneSpeech: () => mocks.speech, cancelPhoneSpeech: mocks.cancel, synthesizePhoneSpeech: vi.fn() }))
+const mocks = vi.hoisted(() => ({ play: vi.fn(), synthesize: vi.fn(), stop: vi.fn(), cancel: vi.fn(), speech: { outputReady: true, snapshot: { limits: { chunk_chars: 300 } } }, playback: { key: "", state: "idle" } }))
+vi.mock("@/lib/phone-speech", () => ({ usePhoneSpeech: () => mocks.speech, cancelPhoneSpeech: mocks.cancel, synthesizePhoneSpeech: mocks.synthesize }))
 vi.mock("../../../frontend/src/lib/speech-media", () => ({ speechPlayback: { subscribe: () => () => {}, getSnapshot: () => mocks.playback, play: mocks.play, stop: mocks.stop } }))
 const props = () => ({ text: "Keep two hosts.", threadId: "t1", onAdd: vi.fn(), onDismiss: vi.fn(), onExpand: vi.fn() })
 const link = (rpc = vi.fn().mockResolvedValue({ ok: true, translation: "保留两台主机。" })) => {
@@ -29,6 +29,9 @@ it("reads only the selected passage and stops owned playback on leaving", () => 
   fireEvent.click(screen.getByRole("button", { name: "朗读" }))
   expect(mocks.cancel).toHaveBeenCalledOnce()
   expect(mocks.play).toHaveBeenCalledWith("phone-selection:t1", p.text, expect.objectContaining({ chunkChars: defaultSpeechSettings().limits.chunk_chars, synthesize: expect.any(Function) }))
+  const signal = new AbortController().signal
+  mocks.play.mock.calls[0][2].synthesize(p.text, signal, "en")
+  expect(mocks.synthesize).toHaveBeenCalledWith(p.text, signal, undefined, "en")
   expect(p.onAdd).not.toHaveBeenCalled()
   mocks.playback = { key: "phone-selection:t1", state: "loading" }
   view.rerender(<SelectionActions {...p} />)

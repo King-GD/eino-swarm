@@ -6,6 +6,8 @@ import type { MessageKey } from "./messages-en"
 
 export const zh: Record<MessageKey, string> = {
   "workRecords.scope": "图谱范围",
+  "workRecords.correctSelection": "修正图谱",
+  "workRecords.correctionUnavailable": "配对电脑暂时无法保存这次纠正。",
   "workRecords.updatePC": "更新配对电脑后即可按回合写入图谱或使用语义补全。",
   ...pcWaitZh,
   ...speechZh,
@@ -413,6 +415,7 @@ export const zh: Record<MessageKey, string> = {
   "goal.idleHint": "上一轮续跑没有实质进展。点「开始目标」继续。",
 
   "schedule.waiting": "等待中",
+  "schedule.lastCheck": "上次检查 {time}",
   "schedule.nextCheck": "下次检查 {time}",
   "schedule.runNow": "立即运行",
   "schedule.cancel": "取消等待",

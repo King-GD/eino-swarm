@@ -226,13 +226,15 @@ describe("Settings dialog", () => {
       vi.mocked(api.saveSettings).mockReturnValueOnce(new Promise((done) => { finishSave = done }))
       fireEvent.click(input.getByRole("button", { name: "Close" }))
       fireEvent.click(screen.getByRole("button", { name: "Configure Read aloud" }))
-      fireEvent.change(screen.getByLabelText("Voice ID"), { target: { value: "speaker" } })
+      fireEvent.change(screen.getByLabelText("Default voice ID"), { target: { value: "speaker" } })
+      fireEvent.change(screen.getByLabelText("Chinese voice ID"), { target: { value: "chinese-speaker" } })
+      fireEvent.change(screen.getByLabelText("English voice ID"), { target: { value: "english-speaker" } })
       fireEvent.click(within(screen.getByRole("dialog", { name: "Read aloud" })).getByRole("button", { name: "Close" }))
       fireEvent.click(screen.getByRole("button", { name: "Back to app" }))
       await waitFor(() => expect(api.saveSettings).toHaveBeenCalledTimes(2))
       expect(onOpenChange).not.toHaveBeenCalled()
       const patch = vi.mocked(api.saveSettings).mock.lastCall![0]
-      expect(patch.speech?.output.voice).toBe("speaker")
+      expect(patch.speech?.output).toMatchObject({ voice: "speaker", voice_zh: "chinese-speaker", voice_en: "english-speaker" })
       expect(patch.speech?.input.has_api_key).toBe(true)
       expect(patch.speech?.input.api_key).toBeUndefined()
       expect(patch.speech?.output.api_key).toBeUndefined()
@@ -532,9 +534,7 @@ describe("Settings dialog", () => {
 
     expect(screen.getByRole("dialog").className).toMatch(/\bh-dvh\b/)
     expect(screen.getByRole("button", { name: "Back to app" })).toBeInTheDocument()
-    expect(screen.getByRole("heading", { name: "Settings" })).toHaveClass(
-      "sr-only",
-    )
+    expect(screen.getByRole("heading", { name: "Settings" })).toBeVisible()
     // modal={false}: Radix otherwise walks the conversation to aria-hide it.
     expect(document.querySelector(".bg-black\\/60")).toBeNull()
     expect(screen.queryByTestId("settings-titlebar")).toBeNull()

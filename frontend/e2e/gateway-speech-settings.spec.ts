@@ -78,7 +78,9 @@ test("managed Gateway speech keeps independent controls and editable parameters"
     await expect(output.getByRole("button", { name: "Test reading", exact: true })).toBeDisabled()
     await expect(output.getByRole("button", { name: "Test reading", exact: true })).toHaveAccessibleDescription("Enter text to test playback.")
     await expect(output.getByLabel("API key", { exact: true })).toHaveCount(0)
-    const voice = output.getByRole("combobox", { name: "Voice ID", exact: true })
+    const voice = output.getByRole("combobox", { name: "Default voice ID", exact: true })
+    const voiceZh = output.getByRole("combobox", { name: "Chinese voice ID", exact: true })
+    const voiceEn = output.getByRole("combobox", { name: "English voice ID", exact: true })
     await voice.scrollIntoViewIfNeeded()
     const row = voice.locator("xpath=ancestor::*[@data-settings-row][1]")
     const controlBounds = (await voice.boundingBox())!
@@ -112,19 +114,28 @@ test("managed Gateway speech keeps independent controls and editable parameters"
     await expect(page.getByRole("option", { name: "bright", exact: true })).toBeFocused()
     await page.keyboard.press("Enter")
     await expect(voice).toHaveText("bright")
+    await expect(voiceZh).toHaveText("Use default voice (bright)")
+    await voiceZh.click()
+    await page.getByRole("option", { name: "calm", exact: true }).click()
+    await voiceEn.click()
+    await page.getByRole("option", { name: "bright", exact: true }).click()
+    await expect.poll(async () => (await savedSpeech()).gateway_parameters?.output).toEqual({
+      voice: "bright", voice_zh: "calm", voice_en: "bright",
+    })
     await page.keyboard.press("Escape")
     await settings.getByRole("button", { name: "Back to app" }).click()
     await page.getByRole("button", { name: "Settings", exact: true }).click()
     await settings.getByRole("tab", { name: "Models", exact: true }).click()
     await openOutput()
     await expect(voice).toHaveText("bright")
-    for (const width of [1024, 1920]) {
+    for (const width of [390, 1024, 1920]) {
       await page.setViewportSize({ width, height: 1100 })
       await expect.poll(async () => {
         const bounds = await output.boundingBox()
         return bounds ? Math.abs(bounds.x + bounds.width - width) : Infinity
       }).toBeLessThan(2)
-      expect((await output.boundingBox())!.width).toBeLessThanOrEqual(512)
+      const layoutWidth = await output.evaluate((drawer) => (drawer as HTMLElement).offsetWidth)
+      expect(layoutWidth).toBeLessThanOrEqual(Math.min(width, 512))
       await page.screenshot({ path: testInfo.outputPath(`gateway-speech-${width}.png`) })
     }
     await page.keyboard.press("Escape")
@@ -142,7 +153,9 @@ test("managed Gateway speech keeps independent controls and editable parameters"
     await page.getByRole("tab", { name: "模型", exact: true }).click()
     await page.getByRole("button", { name: "配置语音朗读", exact: true }).click()
     await expect(page.getByRole("dialog", { name: "语音朗读", exact: true })).toBeVisible()
-    await expect(page.getByRole("combobox", { name: "音色 ID", exact: true })).toHaveText("bright")
+    await expect(page.getByRole("combobox", { name: "默认音色 ID", exact: true })).toHaveText("bright")
+    await expect(page.getByRole("combobox", { name: "中文音色 ID", exact: true })).toHaveText("calm")
+    await expect(page.getByRole("combobox", { name: "英文音色 ID", exact: true })).toHaveText("bright")
     await page.screenshot({ path: testInfo.outputPath("gateway-speech-zh-light.png") })
     await page.emulateMedia({ colorScheme: "dark" })
     await expect(page.locator("html")).toHaveClass(/dark/)

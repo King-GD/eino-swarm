@@ -1,3 +1,4 @@
+import { welcomeEn } from "./messages-welcome"
 import { imageGenerationEn } from "./messages-image-generation"
 import { modelSettingsEn } from "./messages-model-settings"
 import { backoffEn } from "./messages-backoff"
@@ -65,7 +66,6 @@ export const en = {
   "header.waiting": "Waiting",
   "header.yourTurn": "Your turn",
   "header.compressing": "Compressing",
-  "header.newConversation": "New conversation",
   "header.hideConversations": "Hide conversations",
   "header.showConversations": "Show conversations",
   "header.switchTheme": "Switch theme",
@@ -91,8 +91,9 @@ export const en = {
   "surface.web": "Browser",
   "surface.tui": "Terminal",
 
+  "app.name": "zwai",
   "sidebar.newConversation": "New conversation",
-  "sidebar.search": "Search conversations (⌘K)",
+  "sidebar.searchLabel": "Search conversations",
   "sidebar.settings": "Settings",
   "sidebar.appMenu": "App menu",
   "sidebar.closeMenu": "Close menu",
@@ -157,23 +158,7 @@ export const en = {
   "palette.conversations": "Conversations",
   "palette.untitled": "Untitled",
 
-  "empty.title": "What should we work on?",
-  "empty.lead":
-    "Describe the outcome you want. It delegates to sub-agents when the work is worth splitting up. Enter while it runs queues a follow-up; Steer injects into the current turn.",
-  "empty.research.title": "Research something broad",
-  "empty.research.hint":
-    "Several sub-agents look into different angles at once.",
-  "empty.research.text":
-    "Research a topic from several angles and give me one merged brief with sources.",
-  "empty.files.title": "Work through files",
-  "empty.files.hint":
-    "Attach files with the paperclip or drop them on the box. Paste or drop a screenshot to send it as visual input.",
-  "empty.files.text":
-    "Go through the files in the workspace and summarise what each one contains.",
-  "empty.split.title": "Split a big task",
-  "empty.split.hint": "Say the goal; it decides how many workers it needs.",
-  "empty.split.text":
-    "Break this goal into parallel pieces, work them in parallel, then combine the results.",
+  ...welcomeEn,
 
   "banner.unconfigured":
     "No models yet. Sign in to use the server's models, phone connection and cloud web tools, or set up your own model service.",
@@ -281,7 +266,9 @@ export const en = {
   "plan.implement": "Implement plan",
   "plan.leave": "Leave planning",
 
-  "ask.title": "Answered",
+  "ask.waiting": "Waiting for your answer",
+  "ask.answered": "Answered",
+  "ask.unanswered": "Unanswered",
   "ask.needsYou": "Your answer needed",
   "ask.hint": "Pick an option to continue.",
   "ask.other": "Other",
@@ -502,9 +489,14 @@ export const en = {
   "notice.streamIdleTimeout": "The model sent no data for {duration}.",
   "transcript.streamIdleTimeoutHint": "If the model needs longer between chunks, increase the stream idle timeout in Settings → Swarm, then retry.",
   "transcript.streamIdleTimeoutSettings": "Configure stream idle timeout",
+  "transcript.durationSeconds": "{n}s",
+  "transcript.durationMinutesSeconds": "{m}m {s}s",
   "transcript.workingFor": "Working for {duration}",
   "transcript.workingAgents":
     "Working for {duration} · {n} sub-agent{s} running",
+  "transcript.processSeconds": "Took {n}s",
+  "transcript.processDetails": "Execution details",
+  "transcript.processMinutesSeconds": "Took {m}m {s}s",
   "transcript.workedFor": "Worked for",
   "transcript.stoppedAfter": "Stopped after",
   "transcript.copy": "Copy",
@@ -522,6 +514,11 @@ export const en = {
   "transcript.agentEmpty": "This agent has not produced anything yet.",
   "transcript.agentLoading": "Loading this agent's log…",
   "transcript.waitingFor": "Waiting for {n} sub-agent{s}",
+  "transcript.waitEnded": "Wait finished",
+  "transcript.waitFailed": "Wait failed",
+  "transcript.waitCompleted": "{done}/{total} finished successfully",
+  "transcript.answerStart": "Start of answer",
+  "transcript.answerFiles": "Files mentioned in this answer",
   "transcript.collectingWait": "Collecting sub-agent results",
   "transcript.workingEllipsis": "working…",
   "transcript.started": "Started {role}",
@@ -697,6 +694,7 @@ export const en = {
   "schedule.project": "Project",
   "schedule.projectNone": "No project",
   "schedule.nextCheck": "Next check {time}",
+  "schedule.lastCheck": "Last check {time}",
   "schedule.kindThread": "Conversation",
   "schedule.kindStandalone": "Standalone",
   "schedule.statusActive": "Active",

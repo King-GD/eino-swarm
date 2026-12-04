@@ -58,6 +58,7 @@ test(`${responseCase.name} stays visible in Chat and the same turn Trace after r
     expect(started.status()).toBe(202)
     const { turn } = await started.json()
     const transcript = page.getByTestId("transcript")
+    const processFold = transcript.getByTestId("turn-process")
     // Generation notices now retain each attempt's cause too. Select the
     // terminal error bubble rather than one of those diagnostic details.
     const terminalError = transcript.locator("p.stream-text").and(transcript.getByText(responseCase.error, { exact: true }))
@@ -95,6 +96,8 @@ test(`${responseCase.name} stays visible in Chat and the same turn Trace after r
     }
     expect(trace.events.some((event: TraceEvent) => event.kind === "tool_call")).toBe(false)
     if (responseCase.status === 502) {
+      await expect(processFold).toHaveAttribute("aria-expanded", "false")
+      await processFold.click()
       const waits = trace.events.filter((event: TraceEvent) => event.kind === "model_backoff") as TraceEvent[]
       expect(waits).toHaveLength(2)
       for (const [index, event] of waits.entries()) {
@@ -149,6 +152,8 @@ test(`${responseCase.name} stays visible in Chat and the same turn Trace after r
     await expect(log.getByText(responseCase.notice, { exact: true })).toHaveCount(2)
     if (responseCase.status === 502) {
       for (const notice of backoffNotices) await expect(log.getByText(notice, { exact: true })).toBeVisible()
+      await expect(processFold).toHaveAttribute("aria-expanded", "false")
+      await processFold.click()
       const replayed = transcript.getByTestId("backoff-notice").filter({ hasText: backoffNotices[0] })
       await replayed.getByRole("button", { name: "Retry details", exact: true }).click()
       await expect(replayed.getByRole("region", { name: "Retry details" })).toContainText("Manager model request · manager")

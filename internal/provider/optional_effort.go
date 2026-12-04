@@ -32,8 +32,12 @@ func (p *Pool) AuxiliaryModelBuilder(ctx context.Context, id, modelName, effort 
 	}, nil
 }
 
-func (r *recordingModel) effortRejected(err error) bool {
-	return r.optionalEffort && r.reasoning != "" && HTTPStatus(err) == http.StatusBadRequest
+func (r *recordingModel) effortRejected(ctx context.Context, err error) bool {
+	if !r.optionalEffort || r.reasoning == "" || HTTPStatus(err) != http.StatusBadRequest {
+		return false
+	}
+	_, responses := r.inner.(*responsesModel)
+	return !responses || responseJSONSchemaFrom(ctx) == nil || !ResponseJSONSchemaUnsupported(err)
 }
 
 func (r *recordingModel) withoutReasoningEffort() *recordingModel {

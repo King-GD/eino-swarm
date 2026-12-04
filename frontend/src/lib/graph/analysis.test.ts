@@ -26,6 +26,12 @@ describe("ring state", () => {
     expect(ringState(subject("a"), [todo("t1", "done", "a"), todo("t2", "failed", "a")], true)).toBe("settled")
   })
 
+  it("keeps superseded plans out of the analysis state", () => {
+    const obsolete = todo("t1", "superseded", "a")
+    expect(ringState(subject("a"), [obsolete], false)).toBe("unanalyzed")
+    expect(ringState(subject("a"), [obsolete, todo("t2", "open", "a")], false)).toBe("pending")
+  })
+
   it("reopens when a new to-do appears for an already settled subject", () => {
     const settled = [todo("t1", "done", "a")]
     expect(ringState(subject("a"), settled, false)).toBe("settled")

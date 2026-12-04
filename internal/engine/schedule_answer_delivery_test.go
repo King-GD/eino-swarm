@@ -83,8 +83,8 @@ func TestScheduleDeliveryFallbackUsesOnlyFixedHostText(t *testing.T) {
 		name, locale, input, want string
 		history                   bool
 	}{
-		{"english", config.LocaleEn, "检查", scheduleAnswerFallbackEN, false},
-		{"chinese", config.LocaleZh, "Inspect", scheduleAnswerFallbackZH, false},
+		{"english", config.LocaleEn, "检查", "The system couldn’t publish the final answer after its scheduling check failed.", false},
+		{"chinese", config.LocaleZh, "Inspect", "调度声明校验未能完成，本轮最终答复未发布。", false},
 		{"system", config.LocaleSystem, "检查", scheduleAnswerFallbackZH, false},
 		{"history", config.LocaleSystem, "Inspect", config.LocaleEn, true},
 	} {
@@ -105,6 +105,24 @@ func TestScheduleDeliveryFallbackUsesOnlyFixedHostText(t *testing.T) {
 				t.Fatalf("fallback does not have a single consistent publication identity: %+v", result)
 			}
 		})
+	}
+}
+
+func TestRestoreHostScheduleFallbackFromBeforeCopyChange(t *testing.T) {
+	for _, text := range []string{"I don’t have enough verified information to give a complete answer.", "目前能确认的信息不足以给出完整答复。"} {
+		turn := &store.Turn{ID: "turn", ThreadID: "thread"}
+		candidate := pendingScheduleAnswer{Version: 1, AnswerID: "candidate", Delivery: scheduleDeliveryFallback,
+			Text: []string{text}, Final: text, Events: []store.Event{{
+				ThreadID: turn.ThreadID, TurnID: turn.ID, AgentID: swarm.DefaultManagerID, Kind: swarm.NotifyAgentMessage.String(), Text: text,
+			}}}
+		body, err := json.Marshal(candidate)
+		if err != nil {
+			t.Fatal(err)
+		}
+		row := &store.PendingScheduleAnswer{ID: candidate.AnswerID, TurnID: turn.ID, ThreadID: turn.ThreadID, State: "pending", Kind: "answer", Payload: string(body)}
+		if got, failure := decodeRestoredScheduleAnswer(turn, row); failure != nil || got == nil || got.Final != text {
+			t.Fatalf("old host fallback no longer restores: %+v %v", got, failure)
+		}
 	}
 }
 

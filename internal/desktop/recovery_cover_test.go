@@ -165,6 +165,14 @@ check("opaque rgba and current modern rgb serializations return integer channels
   const r=receiver(); r.point.colour="rgba(0, 128, 255, 1)"; same(r.run(),[0,128,255]);
   r.point.colour="rgb(0 128 255 / 1)"; same(r.run(),[0,128,255]);
 });
+check("a mixed sRGB corner repaints and composites with its background",()=>{
+  const r=receiver(); r.point.colour="color(srgb 0.25 0.5 0.75)"; same(r.run(),[64,128,191]);
+  r.point.colour="color(srgb 0.25 0.5 0.75 / 0.5)"; r.notify(); r.frame();
+  same(r.messages,[{type:"zwai:render-cover",colour:[156,188,221]}]);
+  for (const colour of ["color(srgb 1.1 0.5 0.75)", "color(srgb 0.25 0.5 0.75 / 1.1)", "color(display-p3 0.25 0.5 0.75)"]) {
+    r.point.colour=colour; assert.equal(r.run(),null,colour);
+  }
+});
 check("observers cover theme palette and settings without transcript subtree",()=>{
   const r=receiver(); r.run(); assert.equal(r.observations.length,2);
   const root=r.observations.find(item=>item.target===r.root),body=r.observations.find(item=>item.target===r.body);

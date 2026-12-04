@@ -234,10 +234,12 @@ func openDetail(eng *engine.Engine, threadID string, cfg config.RemoteConfig) (*
 		}
 		d.Turns = append(d.Turns, TurnView{
 			ID:           t.ID,
+			Seq:          t.Seq,
 			Status:       t.Status,
 			Text:         truncate(oneLine(text), cfg.SummaryChars),
 			UserText:     truncate(oneLine(t.UserText), cfg.SummaryChars),
 			WebExecution: t.WebExecution,
+			Quiet:        t.Quiet,
 		})
 	}
 	return d, nil
@@ -288,6 +290,9 @@ func wakeView(eng *engine.Engine, threadID string, cfg config.RemoteConfig) *Wak
 	}
 	if !row.NextRunAt.IsZero() {
 		v.NextRunAt = row.NextRunAt.UTC().Format(time.RFC3339)
+	}
+	if row.LastRunAt != nil && !row.LastRunAt.IsZero() {
+		v.LastRunAt = row.LastRunAt.UTC().Format(time.RFC3339)
 	}
 	return v
 }

@@ -42,7 +42,7 @@ func (e *Engine) enqueueFollowupInput(threadID string, in UserInput) (*store.Fol
 	}
 	item, err := e.store.EnqueueFollowupInput(threadID, text, in.Files, refs)
 	if err != nil {
-		e.removeFollowupImages(threadID, refs)
+		e.discardInputImageRefs(threadID, refs)
 	}
 	return item, err
 }
@@ -62,7 +62,7 @@ func (e *Engine) DeleteFollowup(threadID, id string) error {
 	}
 	item, err := e.store.TakeFollowup(threadID, id)
 	if err == nil {
-		e.removeFollowupImages(threadID, item.Images)
+		e.discardInputImageRefs(threadID, item.Images)
 	}
 	return err
 }
@@ -88,65 +88,88 @@ func (e *Engine) RequeueFollowup(threadID, id, text string) (*store.Followup, er
 // model boundary. It does not cancel an in-flight tool. A nil turn means
 // that injection landed. When nothing is running, the same click starts the
 // text as the next turn: Stop leaves the queue, and this button is the user
-// saying send it now. A start that loses the slot puts the row back.
+// saying send it now. A delivery that loses its slot leaves the row waiting.
 func (e *Engine) SteerFollowup(threadID, id string) (*store.Turn, error) {
-	f, err := e.store.TakeFollowup(threadID, id)
+	done, err := e.beginAdmission()
 	if err != nil {
 		return nil, err
 	}
-	in, err := e.followupInput(f)
-	if err == nil {
-		err = e.SteerInput(threadID, in)
-		if err == nil {
-			return nil, nil
+	defer done()
+	var targetTurnID string
+	if rt := e.deliveryRuntime(threadID); rt != nil {
+		rt.mu.Lock()
+		if rt.running && rt.reg != nil {
+			targetTurnID = rt.turnID
 		}
-		if errors.Is(err, ErrIdle) {
-			var turn *store.Turn
-			turn, err = e.StartTurnInput(threadID, in)
-			if err == nil {
-				return turn, nil
+		rt.mu.Unlock()
+	}
+	for attempt := 0; attempt < 8; attempt++ {
+		if targetTurnID != "" {
+			_, err = e.deliverSteer(threadID, targetTurnID, id, UserInput{}, false)
+			if errors.Is(err, ErrDeliveryTurnChanged) {
+				return nil, ErrBusy
 			}
+			if !errors.Is(err, store.ErrFollowupChanged) {
+				return nil, err
+			}
+			continue
+		}
+		item, err := e.store.GetFollowup(threadID, id)
+		if err != nil {
+			return nil, err
+		}
+		turn, err := e.startQueuedTurn(item, false, "")
+		if !errors.Is(err, store.ErrFollowupChanged) {
+			return turn, err
 		}
 	}
-	e.restoreFollowup(f)
-	return nil, err
+	return nil, store.ErrFollowupChanged
 }
 
-func (e *Engine) restoreFollowup(f *store.Followup) {
-	if uerr := e.store.UnshiftFollowup(f); uerr != nil {
-		e.log.Warn("could not restore a follow-up after a failed steer",
-			"thread", f.ThreadID, "followup", f.ID, "err", uerr)
+type queuedTurnInput struct {
+	item        *store.Followup
+	oldest      bool
+	predecessor string
+}
+
+func (e *Engine) startQueuedTurn(item *store.Followup, oldest bool, predecessor string) (*store.Turn, error) {
+	in, err := e.followupInput(item)
+	if err != nil {
+		return nil, err
 	}
+	in.queuedTurn = &queuedTurnInput{item: item, oldest: oldest, predecessor: predecessor}
+	return e.startTurnInput(item.ThreadID, in)
 }
 
 // flushFollowup starts the oldest waiting message as the next turn after a
 // completed or failed turn, handing off to explicitly queued human work.
 // Stop, cancellation and restart leave the queue where it is.
-// A late steer that already claimed the next turn gets ErrBusy; the row
-// goes back to the front so it runs after that one.
-func (rt *runtime) flushFollowup(status string) bool {
+// If a late steer already owns the slot, the row stays at the front.
+func (rt *runtime) flushFollowup(status, predecessor string) bool {
 	if (status != store.TurnDone && status != store.TurnError) || rt.engine.restarting() {
 		return false
 	}
-	item, err := rt.engine.store.PopFollowup(rt.threadID)
+	done, err := rt.engine.beginAdmission()
 	if err != nil {
-		rt.engine.log.Warn("could not pop a follow-up", "thread", rt.threadID, "err", err)
 		return false
 	}
-	if item == nil {
-		return false
-	}
-	in, err := rt.engine.followupInput(item)
-	if err != nil {
-		rt.engine.restoreFollowup(item)
-		rt.engine.log.Warn("could not load a queued follow-up", "thread", rt.threadID, "followup", item.ID, "err", err)
-		return false
-	}
+	defer done()
 	var startErr error
 	for attempt := 0; attempt < 8; attempt++ {
-		_, startErr = rt.engine.StartTurnInput(rt.threadID, in)
+		item, err := rt.engine.store.FirstFollowup(rt.threadID)
+		if err != nil {
+			startErr = err
+			break
+		}
+		if item == nil {
+			return false
+		}
+		_, startErr = rt.engine.startQueuedTurn(item, true, predecessor)
 		if startErr == nil {
 			return true
+		}
+		if errors.Is(startErr, store.ErrFollowupChanged) {
+			continue
 		}
 		if errors.Is(startErr, ErrBusy) {
 			break
@@ -156,10 +179,6 @@ func (rt *runtime) flushFollowup(status string) bool {
 			break
 		}
 		time.Sleep(time.Duration(20*(attempt+1)) * time.Millisecond)
-	}
-	if uerr := rt.engine.store.UnshiftFollowup(item); uerr != nil {
-		rt.engine.log.Warn("could not put a follow-up back after it failed to start",
-			"thread", rt.threadID, "followup", item.ID, "err", uerr)
 	}
 	if !errors.Is(startErr, ErrBusy) {
 		rt.engine.log.Warn("could not start the next follow-up",

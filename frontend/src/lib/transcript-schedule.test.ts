@@ -20,6 +20,7 @@ function ev(partial: Partial<SwarmEvent> & { kind: string }): SwarmEvent {
     agent_id: partial.agent_id ?? MANAGER_ID,
     role: partial.role,
     text: partial.text,
+    schedule_quiet: partial.schedule_quiet,
     tool_call_id: partial.tool_call_id,
     err: partial.err,
     images: partial.images,
@@ -168,7 +169,7 @@ describe("scheduled-task transcript notices", () => {
     expect(row.detail).toBe("sch_ab12")
   })
 
-  it("hides a quiet report's chat bubbles and remembers the turn", () => {
+  it("keeps an empty report on screen while running, then hides an unattended success", () => {
     const fired = fold([
       ev({ kind: "schedule_fired", turn_id: "tn_q", text: "Scheduled check." }),
       ev({ kind: "reasoning", turn_id: "tn_q", text: "checking" }),
@@ -180,7 +181,7 @@ describe("scheduled-task transcript notices", () => {
     expect(chatKinds(fired, "tn_q").some((b) => b.kind === "answer")).toBe(true)
 
     const previousQuiet = fired.quietTurns
-    const quiet = fold(
+    const reported = fold(
       [
         ev({
           kind: "schedule_report",
@@ -190,6 +191,10 @@ describe("scheduled-task transcript notices", () => {
       ],
       fired,
     )
+    expect(reported.running).toBe(true)
+    expect(chatKinds(reported, "tn_q")).toEqual(chatKinds(fired, "tn_q"))
+    expect(reported.quietTurns ?? []).not.toContain("tn_q")
+    const quiet = fold([ev({ kind: "done", turn_id: "tn_q", schedule_quiet: true })], reported)
     expect(applyScheduleEvent(emptyTranscript(), ev({ kind: "schedule_report", text: "{}" }))).toBe(
       true,
     )
@@ -209,15 +214,45 @@ describe("scheduled-task transcript notices", () => {
         ev({ kind: "user_message", turn_id: "tn_q", text: "This turn is a scheduled check.\n\nContinue the wait." }),
         ev({ kind: "reasoning", turn_id: "tn_q", text: "more thought" }),
         ev({ kind: "tool_call", turn_id: "tn_q", text: "exec({})", tool_call_id: "c2" }),
+        ev({ kind: "memory_review", turn_id: "tn_q", text: '{"err":"review refused"}' }),
       ],
       quiet,
     )
     const grown = chatKinds(later, "tn_q").filter((b) =>
-      ["user", "answer", "tool", "reasoning", "notice"].includes(b.kind),
+      !b.quiet && ["user", "answer", "tool", "reasoning", "notice"].includes(b.kind),
     )
     expect(grown).toEqual([])
     expect(later.quietTurns).not.toBe(remembered)
     expect(JSON.stringify(later)).not.toMatch(/CI|deploy|GitHub/)
+  })
+
+  it.each([
+    { terminal: { kind: "done", schedule_quiet: false }, status: "done" },
+    { terminal: { kind: "error", err: "HTTP 503" }, status: "error" },
+    { terminal: { kind: "error", err: "interrupted" }, status: "cancelled" },
+  ])("retains recorded work and late review after an empty report ending in $status", ({ terminal, status }) => {
+    const state = fold([
+      ev({ kind: "schedule_fired" }),
+      ev({ kind: "reasoning", text: "Inspection started" }),
+      ev({ kind: "agent_message", text: "Inspection passed" }),
+      ev({ kind: "schedule_report", text: '{"findings":"","quiet":true}' }),
+      ev({ kind: "schedule_report", text: '{"findings":"","quiet":true}' }),
+      ev(terminal),
+      ev({ kind: "memory_review", text: '{"err":"review refused"}' }),
+    ])
+    expect(state.running).toBe(false)
+    expect(state.turns.at(-1)).toMatchObject({ status })
+    expect(state.quietTurns ?? []).not.toContain("tn_1")
+    expect(manager(state).blocks).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: "reasoning", text: "Inspection started" }),
+      expect.objectContaining({ kind: "answer", text: "Inspection passed" }),
+      expect.objectContaining({ kind: "notice", review: expect.objectContaining({ err: "review refused" }) }),
+    ]))
+  })
+
+  it("honors presentation metadata on a terminal-only page", () => {
+    const state = fold([ev({ kind: "done", schedule_quiet: true, text: "Final answer" })])
+    expect(state.turns.at(-1)).toMatchObject({ quiet: true, status: "done" })
   })
 
   it("keeps the fired chip and the reply when findings are non-empty", () => {
@@ -249,9 +284,22 @@ describe("scheduled-task transcript notices", () => {
         turn_id: "tn_e",
         text: JSON.stringify({ findings: "   ", quiet: false }),
       }),
+      ev({ kind: "done", turn_id: "tn_e", text: "legacy final" }),
     ])
     expect(state.quietTurns).toContain("tn_e")
     expect(chatKinds(state, "tn_e").filter((b) => b.kind === "answer")).toEqual([])
+  })
+
+  it("hides a legacy successful empty report when its fire is on an older page", () => {
+    const page = [
+      ev({ kind: "agent_message", text: "The check passed" }),
+      ev({ kind: "schedule_report", text: '{"findings":"","quiet":true}' }),
+    ]
+    const active = fold(page)
+    expect(manager(active).blocks[0]?.text).toBe("The check passed")
+    const finished = fold([ev({ kind: "done", text: "The check passed" })], active)
+    expect(finished.quietTurns).toContain("tn_1")
+    expect(manager(finished).blocks).toEqual([])
   })
 
   it("quiets a scheduled turn that finished empty without a report", () => {

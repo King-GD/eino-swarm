@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	"github.com/LubyRuffy/eino-swarm/frontend"
+	"github.com/LubyRuffy/eino-swarm/internal/graph"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"github.com/gin-gonic/gin"
 )
@@ -15,7 +16,7 @@ func graphQuery(c *gin.Context) (store.GraphQuery, bool) {
 	q := store.GraphQuery{
 		ID: c.Query("id"), Status: c.Query("status"), Text: c.Query("text"),
 		Todos: c.Query("todos") == "1", Limit: -1,
-		Preview: c.Query("preview") == "1",
+		Preview: c.Query("preview") == "1", IncludeHistory: c.Query("include_history") == "1",
 	}
 	q.All = q.ID == "" && !q.Todos
 	for name, dst := range map[string]*int{"offset": &q.Offset, "limit": &q.Limit} {
@@ -54,7 +55,17 @@ func (s *Server) enrichThreadGraph(c *gin.Context) {
 	if !ok || s.rejectSignedOut(c) {
 		return
 	}
-	turn, err := s.engine.EnrichGraph(th.ID)
+	var turn *store.Turn
+	var err error
+	switch c.Query("mode") {
+	case "":
+		turn, err = s.engine.EnrichGraph(th.ID)
+	case graph.EnrichmentModeSubjectsAndLinks:
+		turn, err = s.engine.EnrichGraphBasic(th.ID)
+	default:
+		badRequest(c, "unknown graph enrichment mode")
+		return
+	}
 	if err != nil {
 		s.fail(c, err)
 		return

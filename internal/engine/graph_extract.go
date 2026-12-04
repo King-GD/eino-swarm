@@ -18,12 +18,13 @@ func GraphExtractText() string {
 const (
 	graphReplayLocal    = "local"
 	graphReplaySemantic = "semantic"
+	graphReplayBasic    = store.GraphSemanticBasicMode
 )
 
 var (
 	errGraphReplayReadOnly     = fmt.Errorf("%w: planning can read the graph but cannot replay into it", graph.ErrInvalid)
 	errGraphReplayOwnerChanged = fmt.Errorf("%w: the graph owner changed; review the current graph before clearing it", graph.ErrConflict)
-	errGraphReplayModeUnknown  = fmt.Errorf("%w: graph replay requires local or semantic mode", graph.ErrInvalid)
+	errGraphReplayModeUnknown  = fmt.Errorf("%w: unknown graph replay mode", graph.ErrInvalid)
 )
 
 // ExtractGraph starts one turn that walks the conversation's completed rounds
@@ -38,16 +39,24 @@ func (e *Engine) EnrichGraph(threadID string) (*store.Turn, error) {
 	return e.startGraphReplay(threadID, graphReplaySemantic, false, "")
 }
 
+// EnrichGraphBasic first adds evidenced subjects, then explicit relationships.
+func (e *Engine) EnrichGraphBasic(threadID string) (*store.Turn, error) {
+	return e.startGraphReplay(threadID, graphReplayBasic, false, "")
+}
+
 func (e *Engine) startGraphReplay(threadID, mode string, clear bool, expectedOwner string) (*store.Turn, error) {
 	if !e.cfg.SwarmSnapshot().Graph {
 		return nil, ErrGraphDisabled
 	}
-	if mode != graphReplayLocal && mode != graphReplaySemantic {
-		return nil, errGraphReplayModeUnknown
-	}
 	caption := GraphExtractText()
-	if mode == graphReplaySemantic {
+	switch mode {
+	case graphReplayLocal:
+	case graphReplayBasic:
+		caption = "Enrich the working graph with subjects and explicit relationships from this conversation."
+	case graphReplaySemantic:
 		caption = "Enrich the working graph with evidence from this conversation."
+	default:
+		return nil, errGraphReplayModeUnknown
 	}
 	return e.StartTurnInput(threadID, UserInput{
 		Text: caption, ExtractGraph: true, ExtractClear: clear, extractOwner: expectedOwner, graphReplayMode: mode,
@@ -92,6 +101,8 @@ func (rt *runtime) replayGraph(ctx context.Context, turn *store.Turn) (string, e
 		return rt.replayGraphLocally(ctx, turn)
 	case graphReplaySemantic:
 		return rt.enrichGraph(ctx, turn)
+	case graphReplayBasic:
+		return rt.enrichGraphBasic(ctx, turn)
 	default:
 		return "", errGraphReplayModeUnknown
 	}

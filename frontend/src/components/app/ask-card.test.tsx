@@ -41,7 +41,7 @@ describe("AskCardView", () => {
   })
 
   it("posts the chosen label after Submit", async () => {
-    render(<AskCardView card={card()} />)
+    render(<AskCardView card={card()} turnId="original-turn" />)
     expect(screen.getByTestId("ask-card").textContent).toContain("Your answer needed")
     expect(screen.getByTestId("ask-card").textContent).toContain("Pick an option to continue.")
     expect(screen.getByTestId("ask-mark")).toHaveAttribute("aria-label", "needs your answer")
@@ -52,18 +52,20 @@ describe("AskCardView", () => {
     await waitFor(() =>
       expect(answerAsk).toHaveBeenCalledWith("tc_1", {
         approach: { answers: ["Prefer the safer path"] },
-      }),
+      }, "original-turn"),
     )
   })
 
   it("lets a digit pick the matching row", async () => {
     render(<AskCardView card={card()} />)
+    fireEvent.keyDown(screen.getByRole("radiogroup"), { key: "Tab" })
+    expect(screen.getByTestId("ask-submit")).toBeDisabled()
     fireEvent.keyDown(screen.getByRole("radiogroup"), { key: "2" })
     fireEvent.click(screen.getByTestId("ask-submit"))
     await waitFor(() =>
       expect(answerAsk).toHaveBeenCalledWith("tc_1", {
         approach: { answers: ["Prefer the faster path"] },
-      }),
+      }, undefined),
     )
   })
 
@@ -81,7 +83,7 @@ describe("AskCardView", () => {
     await waitFor(() =>
       expect(answerAsk).toHaveBeenCalledWith("tc_1", {
         approach: { answers: ["a different path"] },
-      }),
+      }, undefined),
     )
   })
 

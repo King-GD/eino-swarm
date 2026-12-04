@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/LubyRuffy/eino-swarm/internal/engine"
+	"github.com/LubyRuffy/eino-swarm/internal/graph"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 )
 
@@ -50,11 +51,17 @@ func handleGraphReplay(eng *engine.Engine, req Request, enrich bool, path, sessi
 	if req.GraphClear && (enrich || req.GraphOwner == "") {
 		return fail(req.ID, path, sessionID, "bad_request", "clearing a graph requires a local replay and a confirmed graph owner")
 	}
+	if req.GraphEnrichmentMode != "" && (!enrich || req.GraphEnrichmentMode != graph.EnrichmentModeSubjectsAndLinks) {
+		return fail(req.ID, path, sessionID, "bad_request", "unknown graph enrichment mode")
+	}
 	var turn *store.Turn
 	var err error
-	if enrich {
+	switch {
+	case req.GraphEnrichmentMode == graph.EnrichmentModeSubjectsAndLinks:
+		turn, err = eng.EnrichGraphBasic(req.ThreadID)
+	case enrich:
 		turn, err = eng.EnrichGraph(req.ThreadID)
-	} else {
+	default:
 		turn, err = eng.ExtractGraph(req.ThreadID, req.GraphClear, req.GraphOwner)
 	}
 	if err != nil {

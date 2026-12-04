@@ -17,7 +17,8 @@ class PendingBatchTests(unittest.TestCase):
               missing_fix=False, integrated=True, extra_numbers=(),
               extra_accepted=True, alias=False, assigned_numbers=(),
               commits=0, age_hours=1, platform="ios", preallocated=False,
-              additional_platforms=None, extra_platform="macos", extra_integrated=True):
+              additional_platforms=None, extra_platform="macos", extra_integrated=True,
+              extra_source_stamps=None):
         accepted_at = (datetime.now(timezone.utc) - timedelta(hours=age_hours)).isoformat()
         state = {
             "repository": "owner/project", "integration_checkout": "/clean/main",
@@ -71,6 +72,12 @@ class PendingBatchTests(unittest.TestCase):
                 return json.dumps([rows])
             if args[:3] == ["git", "rev-list", "--first-parent"]:
                 return str(commits) + "\n"
+            if args[:4] == ["git", "log", "-1", "--format=%cI"]:
+                baseline, source = args[4].split("..")
+                self.assertEqual(baseline, "base-sha")
+                if source == baseline:
+                    return ""
+                return (extra_source_stamps or {}).get(source, accepted_at) + "\n"
             self.assertEqual(args, ["git", "rev-parse", "HEAD"])
             return "main-sha\n"
 
@@ -100,6 +107,36 @@ class PendingBatchTests(unittest.TestCase):
         self.assertEqual(result["unallocated_issues"], [])
         self.assertEqual(result["platforms_to_release"], ["linux"])
         self.assertTrue(result["allocate_new_version"])
+
+    def test_direct_addition_qualifies_after_its_source_waits_a_day(self):
+        result = self.audit([], commits=1, age_hours=25, additional_platforms={
+            "linux": {"source_shas": ["desktop-sha"], "status": "pending_release"}})
+        self.assertEqual(result["unallocated_issues"], [])
+        self.assertEqual(result["pending_commit_count"], 1)
+        self.assertEqual(result["platforms_to_release"], ["linux"])
+        self.assertGreaterEqual(result["pending_age_hours"], 25)
+        self.assertTrue(result["allocate_new_version"])
+
+    def test_old_delivered_scope_does_not_qualify_a_recent_direct_addition(self):
+        old = (datetime.now(timezone.utc) - timedelta(days=3)).isoformat()
+        result = self.audit([], commits=3, age_hours=23, additional_platforms={
+            "macos": {"source_shas": ["old-sha"], "status": "published"},
+            "linux": {"source_shas": ["desktop-sha"], "status": "pending_release"}},
+            extra_source_stamps={"old-sha": old})
+        self.assertEqual(result["platforms_to_release"], ["linux"])
+        self.assertAlmostEqual(result["pending_age_hours"], 23, places=2)
+        self.assertFalse(result["allocate_new_version"])
+
+    def test_public_baseline_cannot_count_as_a_pending_direct_change(self):
+        with self.assertRaisesRegex(SystemExit, "must follow the last published source"):
+            self.audit([], commits=1, additional_platforms={
+                "linux": {"source_shas": ["base-sha"], "status": "pending_release"}})
+
+    def test_direct_change_time_requires_a_timezone(self):
+        with self.assertRaisesRegex(SystemExit, "time lacks timezone"):
+            self.audit([], commits=1, additional_platforms={
+                "linux": {"source_shas": ["desktop-sha"], "status": "pending_release"}},
+                extra_source_stamps={"desktop-sha": "2026-01-01T00:00:00"})
 
     def test_closed_fix_keeps_its_pending_platform(self):
         result = self.audit([1])

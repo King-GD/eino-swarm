@@ -1,6 +1,6 @@
 import { resolveAudioParameters } from "../../../frontend/src/lib/audio-parameters"
 import { authoritativeGatewayAudio, gatewayCapabilityAllows, gatewayCapabilityTarget, GATEWAY_CAPABILITY_REFRESH_EVENT } from "./gateway-capabilities"
-import { speechRoute, type SpeechSnapshot } from "../../../frontend/src/lib/speech-types"
+import { speechRoute, type SpeechLanguage, type SpeechSnapshot } from "../../../frontend/src/lib/speech-types"
 import { speechAudioResponse, type SpeechAudio, type SpeechAudioStream } from "../../../frontend/src/lib/speech-stream"
 import { gatewayAuthorityCurrent, notifyGatewayRefusal, watchGatewayAuthority } from "./gateway-authority"
 import type { GatewaySession } from "./gateway-account"
@@ -85,7 +85,7 @@ async function boundedBody(response: Response, maximum: number, signal: AbortSig
 
 /** The PC supplies parameters, never a request URL or a credential. Construct
  * the ordinary Mobile data-plane endpoint from the phone's own live session. */
-export async function gatewaySpeechCall(snapshot: SpeechSnapshot, session: GatewaySession, operation: "transcribe" | "speak", input: Blob | string, signal: AbortSignal, fetcher: typeof fetch = gatewayFetch): Promise<string | SpeechAudio> {
+export async function gatewaySpeechCall(snapshot: SpeechSnapshot, session: GatewaySession, operation: "transcribe" | "speak", input: Blob | string, signal: AbortSignal, fetcher: typeof fetch = gatewayFetch, language?: SpeechLanguage): Promise<string | SpeechAudio> {
   const route = speechRoute(snapshot, operation === "transcribe" ? "input" : "output")
   if (route?.execution !== "gateway" || route.gateway_origin !== session.origin || !gatewayAuthorityCurrent(session) || !gatewayCapabilityAllows(session, route.source_id, operation === "transcribe" ? "transcription" : "speech")) throw new SpeechCallError("unavailable")
   const target = gatewayCapabilityTarget(session, route.source_id, operation === "transcribe" ? "transcription" : "speech")
@@ -96,12 +96,12 @@ export async function gatewaySpeechCall(snapshot: SpeechSnapshot, session: Gatew
     window.dispatchEvent(new Event(GATEWAY_CAPABILITY_REFRESH_EVENT))
     throw new SpeechCallError("invalid_audio_parameter")
   }
-  return endpointSpeechCall(validated, target, session.token, operation, input, signal, fetcher, session)
+  return endpointSpeechCall(validated, target, session.token, operation, input, signal, fetcher, session, language)
 }
 
 /** Also used by LOCAL phone bindings. The endpoint and credential are supplied
  * by this device's provider record, never by a cached PC speech snapshot. */
-export async function endpointSpeechCall(snapshot: SpeechSnapshot, baseURL: string, apiKey: string, operation: "transcribe" | "speak", input: Blob | string, signal: AbortSignal, fetcher: typeof fetch = fetch, authority?: GatewaySession): Promise<string | SpeechAudio> {
+export async function endpointSpeechCall(snapshot: SpeechSnapshot, baseURL: string, apiKey: string, operation: "transcribe" | "speak", input: Blob | string, signal: AbortSignal, fetcher: typeof fetch = fetch, authority?: GatewaySession, language?: SpeechLanguage): Promise<string | SpeechAudio> {
   const option = operation === "transcribe" ? snapshot.input : snapshot.output
   if (!option.enabled || !option.ready) throw new SpeechCallError("unavailable")
   const aborter = new AbortController()
@@ -126,7 +126,9 @@ export async function endpointSpeechCall(snapshot: SpeechSnapshot, baseURL: stri
   try {
     let body: FormData | string
     const audio = option.audio
-    const parameters = authority && audio?.version === 1 && audio.status === "configured" ? resolveAudioParameters(audio,audio.overrides).request : undefined
+    const parameters = authority && audio?.version === 1 && audio.status === "configured"
+      ? resolveAudioParameters(audio, audio.overrides, operation === "speak" ? language : undefined).request
+      : undefined
     const headers: Record<string, string> = apiKey ? { Authorization: "Bearer " + apiKey } : {}
     if (operation === "transcribe") {
       if (typeof input === "string" || !input.size || input.size > snapshot.limits.input_bytes) throw new SpeechCallError("too_large")
@@ -142,9 +144,14 @@ export async function endpointSpeechCall(snapshot: SpeechSnapshot, baseURL: stri
     } else {
       if (typeof input !== "string" || !input.trim() || Array.from(input).length > snapshot.limits.chunk_chars) throw new SpeechCallError("too_large")
       headers["Content-Type"] = "application/json"
-      body = JSON.stringify(parameters ? {model:snapshot.output.model,input,...parameters} : { model: snapshot.output.model, input, response_format: snapshot.output.format, speed: snapshot.output.speed,
-        ...(snapshot.output.format === "pcm" ? { stream_format: authority ? "sse" : "audio" } : {}),
-        ...(snapshot.output.voice ? { voice: snapshot.output.voice } : {}), ...(snapshot.output.instructions ? { instructions: snapshot.output.instructions } : {}) })
+      const output = snapshot.output
+      const localizedVoice = !authority && language ? output[`voice_${language}`] : undefined
+      const voice = localizedVoice || output.voice
+      body = JSON.stringify(parameters ? { model: output.model, input, ...parameters } : {
+        model: output.model, input, response_format: output.format, speed: output.speed,
+        ...(output.format === "pcm" ? { stream_format: authority ? "sse" : "audio" } : {}),
+        ...(voice ? { voice } : {}), ...(output.instructions ? { instructions: output.instructions } : {}),
+      })
     }
     const response = await fetcher(baseURL.replace(/\/$/, "") + "/audio/" + (operation === "transcribe" ? "transcriptions" : "speech"), {
       method: "POST", headers, body, signal: aborter.signal, redirect: "error", credentials: "omit", cache: "no-store",
@@ -196,7 +203,7 @@ function audioResponse(response: RemoteResponse, id: string) {
 
 /** Model calls are async RPCs. Cancelling the local waiter alone does not
  * cancel the PC's model request, so every exit explicitly releases its ID. */
-export async function localSpeechCall(snapshot: SpeechSnapshot, link: RemoteLink, operation: "transcribe" | "speak", input: Blob | string, signal: AbortSignal): Promise<string | Blob> {
+export async function localSpeechCall(snapshot: SpeechSnapshot, link: RemoteLink, operation: "transcribe" | "speak", input: Blob | string, signal: AbortSignal, language?: SpeechLanguage): Promise<string | Blob> {
   if (speechRoute(snapshot, operation === "transcribe" ? "input" : "output")?.execution !== "pc_local" || !link.alive()) throw new SpeechCallError("unavailable")
   const option = operation === "transcribe" ? snapshot.input : snapshot.output
   if (!option.enabled || !option.ready) throw new SpeechCallError("unavailable")
@@ -215,7 +222,7 @@ export async function localSpeechCall(snapshot: SpeechSnapshot, link: RemoteLink
       return response.text
     }
     if (typeof input !== "string" || !input.trim() || Array.from(input).length > snapshot.limits.chunk_chars) throw new SpeechCallError("too_large")
-    const result = audioResponse(await link.rpc({ op: OpAudioSpeech, audio_id: id, text: input }, opts), id)
+    const result = audioResponse(await link.rpc({ op: OpAudioSpeech, audio_id: id, text: input, ...(language ? { language } : {}) }, opts), id)
     if (!Number.isSafeInteger(result.size) || !result.size || result.size < 0 || result.size > snapshot.limits.output_bytes || !result.mime?.startsWith("audio/")) throw new SpeechCallError("invalid_audio")
     const parts: Uint8Array[] = []
     let offset = 0

@@ -10,9 +10,8 @@ import (
 
 const omittedToolPayload = `{"omitted":"unreadable graph payload"}`
 
-// RedactToolText removes credential attribute values from a graph tool call or
-// result, keeping the attribute name. The model still receives the value from
-// the tool return; this copy is what gets stored, shown and backed up.
+// RedactToolText removes credentials and quoted evidence from diagnostic copies
+// of graph tool calls and results. Attribute names and source references remain.
 func RedactToolText(text string) string {
 	name, body, wrapped := splitCall(text)
 	if wrapped && !graphToolName(name) {
@@ -72,13 +71,29 @@ func redactValue(value any) bool {
 	changed := false
 	switch node := value.(type) {
 	case map[string]any:
+		if _, isCitation := node["source_ref"]; isCitation {
+			if _, hasQuote := node["quote"]; hasQuote {
+				delete(node, "quote")
+				changed = true
+			}
+			if passages, ok := node["passages"].([]any); ok {
+				for _, item := range passages {
+					if passage, ok := item.(map[string]any); ok {
+						if _, hasText := passage["text"]; hasText {
+							delete(passage, "text")
+							changed = true
+						}
+					}
+				}
+			}
+		}
 		if role, _ := node["role"].(string); role == "tool" {
 			name, _ := node["tool_name"].(string)
 			extra, _ := node["extra"].(map[string]any)
 			marked, _ := extra["zwai_work_record_payload"].(bool)
 			if content, ok := node["content"].(string); ok && (graphToolName(name) || marked) {
 				next := RedactToolText(content)
-				node["content"], changed = next, next != content
+				node["content"], changed = next, changed || next != content
 			}
 		}
 		if name, _ := node["name"].(string); graphToolName(name) {

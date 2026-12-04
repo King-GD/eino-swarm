@@ -394,7 +394,7 @@ func (e *Engine) resumeConversation(turn *store.Turn, snapshots ...*restoreSnaps
 	}
 	var prior, live []adk.Message
 	if checkpoint, index := checkpointFromRestoreEvents(events, snapshots); checkpoint != nil && len(checkpoint.ManagerHistory) > 0 {
-		live = checkpointManagerMessages(checkpoint, events, index)
+		live = supersededManagerHistory(checkpointManagerMessages(checkpoint, events, index))
 	} else {
 		prior, err = e.replayHistorySkipping(turn.ThreadID, turn.ID)
 		if err != nil {

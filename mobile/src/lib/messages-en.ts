@@ -4,6 +4,8 @@ import { generationEn } from "./messages-generation"
 import { speechEn } from "./messages-speech"
 export const en = {
   "workRecords.scope": "Graph scope",
+  "workRecords.correctSelection": "Fix graph",
+  "workRecords.correctionUnavailable": "The paired PC cannot save this correction right now.",
   "workRecords.updatePC": "Update the paired PC to replay or enrich the graph.",
   ...pcWaitEn,
   ...speechEn,
@@ -418,6 +420,7 @@ export const en = {
     "Auto-continue paused: the last continuation made no progress. Press Start to keep going.",
 
   "schedule.waiting": "Waiting",
+  "schedule.lastCheck": "Last check {time}",
   "schedule.nextCheck": "Next check {time}",
   "schedule.runNow": "Run now",
   "schedule.cancel": "Cancel wait",

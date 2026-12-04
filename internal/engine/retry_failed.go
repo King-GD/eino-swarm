@@ -30,6 +30,9 @@ func (e *Engine) RetryFailedTurn(threadID, turnID string) (*store.Turn, error) {
 		return nil, err
 	}
 	defer done()
+	rt := e.runtimeFor(threadID)
+	rt.editAdmission.RLock()
+	defer rt.editAdmission.RUnlock()
 
 	th, err := e.store.GetThread(threadID)
 	if err != nil {
@@ -64,7 +67,6 @@ func (e *Engine) RetryFailedTurn(threadID, turnID string) (*store.Turn, error) {
 	reg := e.newTurnRegistry(builder, toolset, pc, turn)
 	images := e.imagesForTurn(turn)
 
-	rt := e.runtimeFor(threadID)
 	rt.mu.Lock()
 	if rt.running {
 		rt.mu.Unlock()

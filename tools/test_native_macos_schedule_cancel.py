@@ -222,6 +222,23 @@ class NativeCancellationFixtureWire(unittest.TestCase):
             self.assertEqual(error.exception.code, 400)
             error.exception.close()
 
+    def test_indexed_answer_classifier_requires_exact_candidate_sources(self):
+        source = dict(messages=[REFUSED_TEXT, ARMED_TEXT], now="2026-11-02T03:00:00Z", sources=[
+            dict(id=1, message=1, text=REFUSED_TEXT), dict(id=2, message=2, text=ARMED_TEXT)])
+        with self.request(self.policy(self.fixture.answer_prompt, source)) as response:
+            claims = json.loads(json.load(response)["choices"][0]["message"]["content"])["claims"]
+        self.assertEqual(claims, [dict(stance="affirmed", temporal="current", attribution="assistant",
+                                      scope="unspecified", new=True, quote_ref=[2, 2])])
+        for bad in (
+            None, [], [source["sources"][0]],
+            [source["sources"][0], dict(source["sources"][1], message=1)],
+            [source["sources"][0], dict(source["sources"][1], text="Unknown output.")],
+        ):
+            with self.subTest(sources=bad), self.assertRaises(urllib.error.HTTPError) as error:
+                self.request(self.policy(self.fixture.answer_prompt, dict(source, sources=bad)))
+            self.assertEqual(error.exception.code, 400)
+            error.exception.close()
+
 
 if __name__ == "__main__":
     unittest.main()

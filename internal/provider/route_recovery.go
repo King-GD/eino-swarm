@@ -116,7 +116,7 @@ func (r *recordingModel) generate(ctx context.Context, in []*schema.Message, opt
 	refusals := 0
 	for {
 		out, err := r.generateOnce(ctx, in, opts)
-		if !r.retryRoute(ctx, err) {
+		if singleGenerateDeadline(ctx) || !r.retryRoute(ctx, err) {
 			return out, err
 		}
 		refusals++

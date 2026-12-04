@@ -181,7 +181,13 @@ test("EASM renders the producer state, words evidence and follows step status", 
   await expect(panel.getByRole("progressbar", { name: "Loading supply chain components" })).toBeVisible()
   await expect(panel.getByText("Waiting for asset data")).toHaveCount(0)
   await panel.screenshot({ path: info.outputPath("easm-loading.png") })
-  await panel.getByRole("button", { name: "Expand EASM", exact: true }).click()
+  const expand = panel.getByRole("button", { name: "Expand EASM", exact: true })
+  const close = panel.getByRole("button", { name: "Close panel instance", exact: true })
+  const fullBox = (await expand.boundingBox())!
+  const closeBox = (await close.boundingBox())!
+  expect(closeBox.x).toBeGreaterThanOrEqual(fullBox.x + fullBox.width - 1)
+  expect(Math.abs(closeBox.y - fullBox.y)).toBeLessThan(2)
+  await expand.click()
   const dialog = page.getByRole("dialog")
   await expect(dialog.getByRole("progressbar", { name: "Loading asset data", exact: true })).toBeVisible()
   await page.keyboard.press("Escape")
@@ -219,6 +225,12 @@ test("EASM renders the producer state, words evidence and follows step status", 
   await expect(panel.getByRole("progressbar")).toHaveCount(0)
   await expect(panel.getByTestId("easm-heat")).toBeVisible()
   await expect(panel.getByText("No component data")).toBeVisible()
+  const closeURL = `**/api/threads/${thread}/panels/easm-e2e`
+  await page.route(closeURL, route => route.fulfill({ status: 204 }))
+  const closed = page.waitForRequest(req => req.method() === "DELETE" && req.url().endsWith("/panels/easm-e2e"))
+  await close.click()
+  await closed
+  await expect(panel).toHaveCount(0)
 })
 
 // The hosting providers follow the supply chain. Outside Chinese a provider

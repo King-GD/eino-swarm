@@ -28,7 +28,12 @@ export function SpeechStatus() {
         const route = speechRoute(speech,kind)
         if (route?.execution !== "gateway" || !session) return null
         const view = currentGatewayAudioView(session,speech,kind)
-        return <AudioParameterControls key={kind} title={t(kind === "input" ? "speech.input" : "speech.output")} view={view} role={kind === "input" ? "transcription" : "speech"} value={view?.overrides ?? {}} onChange={value => { if (view) saveGatewayAudioPreference(view,value) }} labels={{voice:t("speech.voice"),response_format:t("speech.outputFormat"),stream_format:t("speech.streamFormat"),language:t("speech.language"),speed:t("speech.speed"),instructions:t("speech.instructions"),prompt:t("speech.prompt"),follow:t("speech.audioFollow"),invalid:t("speech.audioInvalid"),unavailable:t("speech.audioUnavailable")}} />
+        return <AudioParameterControls key={kind} title={t(kind === "input" ? "speech.input" : "speech.output")} view={view} role={kind === "input" ? "transcription" : "speech"} value={view?.overrides ?? {}} onChange={value => { if (view) saveGatewayAudioPreference(view,value) }} labels={{
+          voice: t("speech.voice"), voice_zh: t("speech.voiceZh"), voice_en: t("speech.voiceEn"), followVoice: t("speech.followVoice"),
+          response_format: t("speech.outputFormat"), stream_format: t("speech.streamFormat"), language: t("speech.language"),
+          speed: t("speech.speed"), instructions: t("speech.instructions"), prompt: t("speech.prompt"),
+          follow: t("speech.audioFollow"), invalid: t("speech.audioInvalid"), unavailable: t("speech.audioUnavailable"),
+        }} />
       })}
       {state.syncedAt ? <p className="text-xs text-muted-foreground">{t("speech.synced", { time: new Date(state.syncedAt).toLocaleString() })}</p> : null}
     </> : <p className="text-xs text-muted-foreground">{t("speech.noConfig")}</p>}

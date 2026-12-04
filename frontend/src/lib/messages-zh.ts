@@ -1,3 +1,4 @@
+import { welcomeZh } from "./messages-welcome"
 import { imageGenerationZh } from "./messages-image-generation"
 import { modelSettingsZh } from "./messages-model-settings"
 import { backoffZh } from "./messages-backoff"
@@ -66,7 +67,6 @@ export const zh: { [K in keyof typeof en]: string } = {
   "header.waiting": "等待中",
   "header.yourTurn": "请选择",
   "header.compressing": "压缩中",
-  "header.newConversation": "新对话",
   "header.hideConversations": "隐藏会话列表",
   "header.showConversations": "显示会话列表",
   "header.switchTheme": "切换主题",
@@ -92,8 +92,9 @@ export const zh: { [K in keyof typeof en]: string } = {
   "surface.web": "浏览器",
   "surface.tui": "终端",
 
+  "app.name": "zwai",
   "sidebar.newConversation": "新对话",
-  "sidebar.search": "搜索会话 (⌘K)",
+  "sidebar.searchLabel": "搜索对话",
   "sidebar.settings": "设置",
   "sidebar.appMenu": "应用菜单",
   "sidebar.closeMenu": "关闭菜单",
@@ -158,20 +159,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   "palette.conversations": "会话",
   "palette.untitled": "未命名",
 
-  "empty.title": "要做什么？",
-  "empty.lead":
-    "描述你想要的结果。值得拆开时会交给子代理。运行中按 Enter 会排队跟进；注入会进入当前回合。",
-  "empty.research.title": "从多角度调研",
-  "empty.research.hint": "几个子代理同时从不同角度查。",
-  "empty.research.text":
-    "从几个角度调研一个主题，合并成一份带来源的简报。",
-  "empty.files.title": "过一遍文件",
-  "empty.files.hint":
-    "用回形针附加，或把文件拖进输入框。粘贴或拖入截图会作为视觉输入发送。",
-  "empty.files.text": "过一遍工作区里的文件，总结每个文件里有什么。",
-  "empty.split.title": "拆开大任务",
-  "empty.split.hint": "说出目标；它决定需要多少工人。",
-  "empty.split.text": "把这个目标拆成可并行的部分，并行处理，再合并结果。",
+  ...welcomeZh,
 
   "banner.unconfigured":
     "还没有可用的模型。登录后可使用服务器模型、手机连接和云端联网工具，也可以配置自己的模型服务。",
@@ -275,7 +263,9 @@ export const zh: { [K in keyof typeof en]: string } = {
   "plan.implement": "开始执行",
   "plan.leave": "退出规划",
 
-  "ask.title": "已回答",
+  "ask.waiting": "等待你回答",
+  "ask.answered": "已回答",
+  "ask.unanswered": "未回答",
   "ask.needsYou": "需要你选择",
   "ask.hint": "选一项才能继续。",
   "ask.other": "其他",
@@ -490,8 +480,13 @@ export const zh: { [K in keyof typeof en]: string } = {
   "notice.streamIdleTimeout": "模型连续 {duration} 未发送数据。",
   "transcript.streamIdleTimeoutHint": "如果模型输出间隔较长，请到设置 → 集群，调大流式空闲超时后重试。",
   "transcript.streamIdleTimeoutSettings": "配置流式空闲超时",
-  "transcript.workingFor": "已工作 {duration}",
-  "transcript.workingAgents": "已工作 {duration} · {n} 个子代理在跑",
+  "transcript.durationSeconds": "{n} 秒",
+  "transcript.durationMinutesSeconds": "{m} 分 {s} 秒",
+  "transcript.workingFor": "已用 {duration}",
+  "transcript.workingAgents": "已用 {duration} · {n} 个子代理在跑",
+  "transcript.processSeconds": "用时 {n} 秒",
+  "transcript.processDetails": "执行过程",
+  "transcript.processMinutesSeconds": "用时 {m} 分 {s} 秒",
   "transcript.workedFor": "工作了",
   "transcript.stoppedAfter": "停止于",
   "transcript.copy": "复制",
@@ -508,7 +503,12 @@ export const zh: { [K in keyof typeof en]: string } = {
   "transcript.steer": "引导",
   "transcript.agentEmpty": "这个代理还没有产出任何内容。",
   "transcript.agentLoading": "正在加载这个代理的记录…",
-  "transcript.waitingFor": "正在等待 {n} 个子代理{s}",
+  "transcript.waitingFor": "正在等待 {n} 个子代理",
+  "transcript.waitEnded": "本次等待已结束",
+  "transcript.waitFailed": "本次等待失败",
+  "transcript.waitCompleted": "{done}/{total} 已成功完成",
+  "transcript.answerStart": "回到回答开头",
+  "transcript.answerFiles": "回答中提到的文件",
   "transcript.collectingWait": "正在收回子代理结果",
   "transcript.workingEllipsis": "工作中…",
   "transcript.started": "已启动 {role}",
@@ -672,6 +672,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   "schedule.project": "项目",
   "schedule.projectNone": "不指定项目",
   "schedule.nextCheck": "下次检查 {time}",
+  "schedule.lastCheck": "上次检查 {time}",
   "schedule.kindThread": "会话",
   "schedule.kindStandalone": "独立",
   "schedule.statusActive": "进行中",

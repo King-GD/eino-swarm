@@ -11,6 +11,7 @@ export type MockThread = MockGoalFields & {
   running: boolean
   graphReplayMode?: WatchStatus["graph_replay_mode"]
   waiting: boolean
+  lastCheckAt?: number
   action: string
   askUser: boolean
   minutesAgo: number

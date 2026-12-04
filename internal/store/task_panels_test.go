@@ -206,7 +206,7 @@ func TestTaskPanelRewindRestoresStateWithoutReusingRevision(t *testing.T) {
 		t.Fatal(e)
 	}
 	cursor, _ := f.s.TaskPanelCursor(t.Context(), f.thread.ID)
-	if e = f.s.TruncateFromEventSeq(f.thread.ID, cut.Seq); e != nil {
+	if _, _, e = f.s.TruncateFromEventSeq(f.thread.ID, cut.Seq); e != nil {
 		t.Fatal(e)
 	}
 	restored, e := f.s.TaskPanel(t.Context(), f.thread.ID, p.ID)
@@ -229,7 +229,7 @@ func TestTaskPanelRewindHidesNewBindingAndReopenAdvancesVersion(t *testing.T) {
 	}
 	p := f.open(t)
 	cursor, _ := f.s.TaskPanelCursor(t.Context(), f.thread.ID)
-	if e := f.s.TruncateFromEventSeq(f.thread.ID, cut.Seq); e != nil {
+	if _, _, e := f.s.TruncateFromEventSeq(f.thread.ID, cut.Seq); e != nil {
 		t.Fatal(e)
 	}
 	if _, e := f.s.TaskPanel(t.Context(), f.thread.ID, p.ID); !errors.Is(e, ErrNotFound) {

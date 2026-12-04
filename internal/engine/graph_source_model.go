@@ -50,7 +50,7 @@ func (m *graphSourceModel) inputWithSourceRefs(ctx context.Context, input []*sch
 	}
 	positions := map[string]int{}
 	for i, msg := range input {
-		if msg == nil || msg.Role != schema.Tool || msg.ToolCallID == "" {
+		if msg == nil || msg.Role != schema.Tool || msg.ToolCallID == "" || workRecordToolResult(msg) {
 			continue
 		}
 		if _, found := positions[msg.ToolCallID]; found {
@@ -62,7 +62,17 @@ func (m *graphSourceModel) inputWithSourceRefs(ctx context.Context, input []*sch
 	if len(positions) == 0 {
 		return input
 	}
-	sources := m.handler.modelEvidenceSources(ctx, func(id string) bool {
+	recent := map[string]bool{}
+	for i := len(input) - 1; i >= 0; i-- {
+		msg := input[i]
+		if msg == nil || msg.Role != schema.Tool {
+			break
+		}
+		if position, found := positions[msg.ToolCallID]; found && position == i {
+			recent[msg.ToolCallID] = true
+		}
+	}
+	sources := m.handler.modelEvidenceSources(ctx, recent, func(id string) bool {
 		i, found := positions[id]
 		return found && i >= 0
 	})
@@ -106,7 +116,7 @@ func graphSourceContent(content string, ref int64) string {
 	return fmt.Sprintf("%s%d\n\n%s", graphSourceRefHeader, ref, content)
 }
 
-func (h *graphDigestHandler) modelEvidenceSources(ctx context.Context, visible func(string) bool) []store.GraphEvidenceSource {
+func (h *graphDigestHandler) modelEvidenceSources(ctx context.Context, recent map[string]bool, visible func(string) bool) []store.GraphEvidenceSource {
 	// The iterator may deliver a tool result to React before its notification
 	// reaches the store. Subscribe before reading so a concurrent commit
 	// can wake the model request. Only the durable read grants a ref.
@@ -118,12 +128,18 @@ func (h *graphDigestHandler) modelEvidenceSources(ctx context.Context, visible f
 		h.engine.log.Warn("graph source refs unavailable", "turn", h.turnID, "err", err)
 		return nil
 	}
-	if !pending {
+	for _, source := range sources {
+		delete(recent, source.ToolCallID)
+	}
+	// The latest results may reach the model before either half of their
+	// receipt is durable. Earlier transcript entries retain the store's
+	// existing pending check and do not themselves trigger a wait.
+	if !pending && len(recent) == 0 {
 		return sources
 	}
 	waitCtx, cancel := context.WithTimeout(ctx, graphSourceReceiptWait)
 	defer cancel()
-	for pending {
+	for pending || len(recent) > 0 {
 		select {
 		case <-waitCtx.Done():
 			return sources
@@ -140,6 +156,9 @@ func (h *graphDigestHandler) modelEvidenceSources(ctx context.Context, visible f
 				return sources
 			}
 			sources, pending = ready, stillPending
+			for _, source := range ready {
+				delete(recent, source.ToolCallID)
+			}
 		}
 	}
 	return sources

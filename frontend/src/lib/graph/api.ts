@@ -1,6 +1,7 @@
 import { ApiError } from "@/lib/api"
 import type { Turn } from "@/lib/types"
-import type { GraphView } from "./types"
+import { graphSubjectsAndLinks, type GraphEnrichmentMode, type GraphView } from "./types"
+import type { GraphCorrectionRequest, GraphCorrectionResult } from "./corrections"
 
 async function read(path: string, signal?: AbortSignal): Promise<GraphView> {
   const response = await fetch(path, { signal, cache: "no-store" })
@@ -13,7 +14,17 @@ async function read(path: string, signal?: AbortSignal): Promise<GraphView> {
 
 export const graphAPI = {
   thread: (threadId: string, signal?: AbortSignal) => read(`/api/threads/${encodeURIComponent(threadId)}/graph?preview=1`, signal),
+  taskRecords: (threadId: string, signal?: AbortSignal) => read(`/api/threads/${encodeURIComponent(threadId)}/graph`, signal),
   project: (projectId: string, signal?: AbortSignal) => read(`/api/projects/${encodeURIComponent(projectId)}/graph?preview=1`, signal),
+  correct: async (threadId: string, request: GraphCorrectionRequest): Promise<GraphCorrectionResult> => {
+    const response = await fetch(`/api/threads/${encodeURIComponent(threadId)}/graph/corrections`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(request),
+    })
+    const body = await response.json().catch(() => ({})) as Partial<GraphCorrectionResult> & { error?: string; code?: string }
+    if (!response.ok) throw new ApiError(body.error || response.statusText, response.status, body.code)
+    if (typeof body.revision !== "number") throw new Error("Missing work record revision")
+    return { revision: body.revision, link_id: body.link_id, link_version: body.link_version, replayed: body.replayed }
+  },
   merge: async (threadId: string, projectId: string): Promise<void> => {
     const response = await fetch(`/api/threads/${encodeURIComponent(threadId)}/graph/merge`, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ project_id: projectId }),
@@ -23,12 +34,13 @@ export const graphAPI = {
       throw new ApiError(body.error || response.statusText, response.status, body.code)
     }
   },
-  extract: async (threadId: string, clear = false, ownerId?: string, semantic = false): Promise<Turn> => {
+  extract: async (threadId: string, clear = false, ownerId?: string, semantic: boolean | GraphEnrichmentMode = false): Promise<Turn> => {
     const query = new URLSearchParams()
     if (clear) {
       query.set("clear", "1")
       if (ownerId) query.set("owner_id", ownerId)
     }
+    if (semantic === graphSubjectsAndLinks) query.set("mode", semantic)
     const endpoint = `/api/threads/${encodeURIComponent(threadId)}/graph/${semantic ? "enrich" : "extract"}`
     const params = query.toString()
     const response = await fetch(params ? `${endpoint}?${params}` : endpoint, { method: "POST" })
