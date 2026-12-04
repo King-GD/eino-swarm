@@ -4,10 +4,11 @@ import { mkdir, realpath, writeFile } from "node:fs/promises"
 import { join, sep } from "node:path"
 import type { GraphSubject, GraphView } from "../src/lib/graph/types"
 
-type Scene = { id: string; ring: string; x: number; y: number }
+type Scene = { id: string; ring: string; x: number; y: number; radius: number; badge?: { x: number; y: number } }
 type Stage = HTMLDivElement & {
   __graphScene?: () => Scene[]
   __graphLinks?: () => { from: string; to: string; scope: boolean; unverifiedLegacyReplay?: true }[]
+  __graphHidden?: () => string[]
 }
 
 const subject = (id: string, kind: string, name: string, extra: Partial<GraphSubject> = {}): GraphSubject =>
@@ -353,7 +354,11 @@ test("work graphs distinguish IPs and vulnerabilities and explain the visible no
   for (const scope of [panel, page.getByRole("dialog")]) {
     const legend = scope.getByRole("list", { name: "Subject kinds" })
     await expect(legend).toBeVisible()
-    await expect(legend.getByRole("listitem")).toHaveText(["IP", "Vulnerability"])
+    // The artwork names the kind; each entry still quotes how many subjects
+    // of that kind the record holds in its accessible name.
+    const names = await legend.getByRole("listitem").locator("button").evaluateAll((items) =>
+      items.map((item) => item.getAttribute("aria-label")))
+    expect(names).toEqual(["IP · 1", "Vulnerability · 2"])
     const swatches = await legend.getByRole("listitem").locator("[aria-hidden]").evaluateAll((items) =>
       items.map((item) => getComputedStyle(item).backgroundColor))
     expect(swatches[0]).not.toEqual(swatches[1])
@@ -369,9 +374,10 @@ test("work graphs distinguish IPs and vulnerabilities and explain the visible no
         sample.fillRect(0, 0, 1, 1)
         return Array.from(sample.getImageData(0, 0, 1, 1).data)
       })
-      return ((element as Stage).__graphScene?.() ?? []).map(({ id, x, y }) => {
+      return ((element as Stage).__graphScene?.() ?? []).map(({ id, x, y, radius }) => {
+        // Sampled beside the white kind icon, still inside the coloured disc.
         const pixel = Array.from(ctx.getImageData(
-          Math.round(x * canvas.width / canvas.clientWidth),
+          Math.round((x + radius * 0.8) * canvas.width / canvas.clientWidth),
           Math.round(y * canvas.height / canvas.clientHeight), 1, 1,
         ).data)
         return pixel.join(",") === expected[id === "ip" ? 0 : 1].join(",")
@@ -380,6 +386,70 @@ test("work graphs distinguish IPs and vulnerabilities and explain the visible no
 
     if (scope === panel) await panel.getByRole("button", { name: "Full screen" }).click()
   }
+})
+
+test("the legend switches a kind off and a fold badge folds its branch", async ({ page, request }) => {
+  const response = await request.post("/api/threads", { data: { title: "Graph legend and folds" } })
+  await expect(response).toBeOK()
+  const { thread } = await response.json()
+  const view: GraphView = {
+    owner_id: thread.id, revision: 1, total: 4, more: false,
+    subjects: [
+      subject("org", "company", "Example Org"),
+      subject("ip", "ip", "203.0.113.7"),
+      subject("host", "domain", "host.example.test"),
+      subject("old", "domain", "old.example.test"),
+    ],
+    links: [
+      { id: "l1", from: "org", to: "ip", rel: "owns" },
+      { id: "l2", from: "org", to: "host", rel: "owns" },
+      { id: "l3", from: "org", to: "old", rel: "was" },
+    ],
+    todos: [],
+  }
+  await page.route(`**/api/threads/${thread.id}/graph?preview=1`, (route) => route.fulfill({ json: view }))
+  await page.goto("/")
+  await page.getByTestId("dest-chats").click()
+  await page.getByRole("button", { name: "Graph legend and folds", exact: true }).click()
+  await page.getByRole("tab", { name: "Work records", exact: true }).click()
+  const panel = page.getByTestId("graph-panel")
+  const stage = panel.getByTestId("graph-stage")
+  const canvas = stage.locator("canvas")
+  // Sorted: the hook answers in layout order, which is not what the fold means.
+  const hidden = async () => (await stage.evaluate((element) => (element as Stage).__graphHidden?.() ?? [])).sort()
+  const ids = async () => (await scene(stage)).map(({ id }) => id).sort()
+  await expect.poll(() => ids()).toEqual(["host", "ip", "old", "org"])
+
+  const legend = panel.getByRole("list", { name: "Subject kinds" })
+  const domains = legend.getByRole("button", { name: /^Domain/ })
+  await expect(domains).toHaveAttribute("data-kind-mode", "show")
+  // Each kind's menu hides or merges it, as the EASM graph's legend does.
+  await domains.click()
+  await page.getByRole("menuitem", { name: "Hide this subject kind" }).click()
+  await expect(legend.getByRole("button", { name: /^Domain/ })).toHaveAttribute("data-kind-mode", "hide")
+  await expect.poll(hidden).toEqual(["host", "old"].sort())
+  // A switched-off kind keeps its place, so switching it on does not relayout.
+  await expect.poll(() => ids()).toEqual(["host", "ip", "old", "org"])
+  await panel.getByRole("button", { name: "Show all kinds" }).click()
+  await expect.poll(hidden).toEqual([])
+
+  // The most connected subject is the branch everything hangs from.
+  const badge = (await scene(stage)).find(({ id }) => id === "org")?.badge
+  expect(badge).toBeDefined()
+  await canvas.click({ position: badge! })
+  await expect.poll(hidden).toEqual(["host", "ip", "old"].sort())
+  await canvas.click({ position: (await scene(stage)).find(({ id }) => id === "org")!.badge! })
+  await expect.poll(hidden).toEqual([])
+
+  // Merging runs last: it reheats the layout, so a badge read before it settles
+  // would click where the node used to be.
+  await legend.getByRole("button", { name: /^Domain/ }).click()
+  await page.getByRole("menuitem", { name: "Merge this subject kind" }).click()
+  await expect.poll(() => ids()).toEqual(["ip", "kind:domain", "org"])
+  await expect(legend.getByRole("button", { name: /^Domain/ })).toHaveAttribute("data-kind-mode", "merge")
+  await legend.getByRole("button", { name: /^Domain/ }).click()
+  await page.getByRole("menuitem", { name: "Split this subject kind again" }).click()
+  await expect.poll(() => ids()).toEqual(["host", "ip", "old", "org"])
 })
 
 test("the compact and full-screen graphs connect records through their task when a legacy phrase split the canvas", async ({ page, request }) => {
@@ -502,8 +572,9 @@ test("file names stay readable on the canvas and follow zoom", async ({ page, re
       fillText.apply(this, args)
     }
   })
+  // A fold badge paints a glyph or a count, not a subject name.
   const labels = (stage: Locator) => stage.locator("canvas").evaluate((element) =>
-    (element as HTMLCanvasElement & { labels?: string[] }).labels ?? [])
+    ((element as HTMLCanvasElement & { labels?: string[] }).labels ?? []).filter((text) => !/^[+−]\d*$/.test(text)))
 
   await page.goto("/")
   await page.getByTestId("dest-chats").click()

@@ -15,7 +15,9 @@ test("paired phones open the work graph and honor the PC setting", async ({ page
   await expect(canvas).toBeVisible()
   const legend = panel.getByRole("list", { name: "Subject kinds" })
   await expect(legend).toBeVisible()
-  await expect(legend.getByRole("listitem")).toHaveText(["Domain", "org"])
+  const names = await legend.getByRole("listitem").locator("button").evaluateAll((items) =>
+    items.map((item) => item.getAttribute("aria-label")))
+  expect(names).toEqual(["Domain · 2", "org · 1"])
   const todos = panel.getByRole("list", { name: "To-dos" })
   await expect(todos.getByRole("listitem")).toHaveCount(2)
   await expect(todos.getByRole("button", { name: /Identify the organisation/ })).toBeVisible()
