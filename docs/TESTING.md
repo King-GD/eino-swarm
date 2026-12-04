@@ -579,6 +579,19 @@ reachability check exercises resumed recording after replacement.
 `TestOrdinaryWorkRecordsSettleOnlyTheVerifiedAction` exercises the actual
 Registry and HTTP provider path through opening, starting and settling an
 action, with incomplete proof, stale version and duplicate-row counterexamples.
+`TestGraphTraceSourcesCommitOnTheFirstWrite` runs native and provider-encoded
+arguments through the streaming Chat HTTP adapter, Registry and SQLite. It
+checks the first write's revision, the directed edge, every saved evidence
+span and the redacted Trace. One subject uses only the offered passage ID
+to select evidence. The store also checks legacy selectors, wrong-scope
+selectors, changed original bytes and directory observations. The graph
+wire tests refuse conflicting explicit passage refs, duplicate collections,
+conflicting aliases, incomplete arrays and unknown fields.
+`TestGraphRefusalsSuspendOnlyWritesUntilFreshEvidence` checks the model's
+actual tool list and the execution guard. Graph reads and ordinary work
+continue, repeated evidence keeps the write paused, and fresh durable evidence
+permits a checked commit. The refusal cap is also exercised with different
+errors and the final answer.
 The `stream-work-revision` case rejects emitting a work revision as the
 conversation's SSE cursor, and the Inspector cases cover the Work records tab's
 availability and focus. The model checks the protocol, not Go's atomicity.

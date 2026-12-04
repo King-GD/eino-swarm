@@ -43,13 +43,21 @@ func (s *Store) GraphSourcePassages(ctx context.Context, caller GraphCaller, ref
 		if err != nil {
 			return err
 		}
-		passages = GraphCitationPassages(source.window, ref)
+		passages = graphToolCitationPassages(source.window, ref)
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
 	return passages, nil
+}
+
+func graphToolCitationPassages(source GraphCitationSource, ref int64) []GraphCitationPassage {
+	passages := GraphCitationPassages(source, ref)
+	for i := range passages {
+		passages[i].ID = fmt.Sprintf("%d:%s", ref, passages[i].ID)
+	}
+	return passages
 }
 
 // GraphCitationPassages deterministically offers separate text windows for

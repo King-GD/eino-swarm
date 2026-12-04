@@ -58,8 +58,8 @@ func (e *Engine) graphTools(turn *store.Turn, readOnly bool) []tool.BaseTool {
 	read.params["limit"].Desc += " In sources mode limits the recent eligible results."
 	update.description = "Record a durable finding, correction, or action with its own citations. Give a new subject a ref when a link uses it. Kinds (identity fields, alternatives separated by |): " + catalog.DescribeIdentities()
 	update.params["links"].Required = true
-	update.params["links"].Desc = "New verified relationships. Use an empty list for a standalone finding or a batch with only link_edits."
-	update.params["subjects"].ElemInfo.SubParams["kind"].Desc = "Catalog kind ID. Use ip with attrs.ip for IP literals. Use address for physical locations such as offices."
+	update.params["links"].Desc = "New verified relationships. Send a JSON array, including [] for a standalone finding or a batch with only link_edits."
+	update.params["subjects"].ElemInfo.SubParams["kind"].Desc = "Catalog kind ID. Use ip with attrs.ip for IP literals and address for physical locations. Use company for named organizations. For other, attrs.name is a single identifier without whitespace or explanatory punctuation."
 	delete(update.params, "own_tool_call_ids")
 	delete(update.params, "evidence")
 	return []tool.BaseTool{read, update}
@@ -71,11 +71,11 @@ func updateGraphParams() map[string]*schema.ParameterInfo {
 		return &schema.ParameterInfo{Type: schema.Object, SubParams: sub}
 	}
 	citations := func() *schema.ParameterInfo {
-		return &schema.ParameterInfo{Type: schema.Array, Desc: "Evidence for this item. Select only the passages that support its assertion or status.",
+		return &schema.ParameterInfo{Type: schema.Array, Desc: "Evidence for this item. Prefer one offered passage ID, or use source_ref and quote for a literal excerpt.",
 			ElemInfo: obj(map[string]*schema.ParameterInfo{
-				"source_ref": {Type: schema.Integer, Required: true, Desc: "Numeric ref on the supporting tool result or returned by read_graph."},
-				"quote":      {Type: schema.String, Required: true, Desc: "A short exact quotation with enough context to support this item. It must occur once in the result or selected passage."},
-				"passage":    str("Optional passage ID from read_graph with sources and source_ref, for a quote that repeats in the result."),
+				"source_ref": {Type: schema.Integer, Desc: "The graph source ref supplied on the supporting result or by read_graph. Omit this field when choosing an offered passage ID."},
+				"quote":      str("A short exact quotation identifying the subject or action and supporting the claim. It must occur once in the result or selected passage. Omit when the offered passage itself supports the claim."),
+				"passage":    str("Copy the complete offered passage ID on the tool result or from read_graph. The ID already identifies the source and its exact passage."),
 			})}
 	}
 	return map[string]*schema.ParameterInfo{
@@ -85,7 +85,7 @@ func updateGraphParams() map[string]*schema.ParameterInfo {
 				"id":        str("Existing subject id from read_graph. Omit for a new subject."),
 				"version":   {Type: schema.Integer, Desc: "Current version."},
 				"kind":      str("Kind id."),
-				"attrs":     {Type: schema.Object, Desc: "Attributes of the kind."},
+				"attrs":     {Type: schema.Object, Desc: "Catalog attributes for the selected kind. Put name or title here when the kind declares it."},
 				"status":    {Type: schema.String, Enum: []string{graph.StatusLead, graph.StatusConfirmed, graph.StatusRetracted}, Desc: "Confirmed and retracted need evidence. Retract a prior subject explicitly by ID and version."},
 				"citations": citations(),
 			})},

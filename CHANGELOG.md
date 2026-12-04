@@ -18,6 +18,11 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Work records recover complete graph writes when a provider encodes JSON
+  arrays as strings. The model can select verified evidence passages directly.
+  Repeated refusals suspend graph writes for the current evidence while
+  the task continues.
+
 - Paired phone conversations offer Retry on the latest eligible failed turn.
   The PC continues that turn with its saved input and completed work.
 

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 )
 
@@ -66,8 +67,22 @@ const (
 type Citation struct {
 	SourceRef int64  `json:"source_ref"`
 	Quote     string `json:"quote"`
-	// Passage optionally selects one offered window when the source repeats a quote.
+	// Passage selects an offered window. An ordinary tool selector can carry its source ref.
 	Passage string `json:"passage,omitempty"`
+}
+
+// ToolPassageReference decodes the source portion of an ordinary passage. The
+// returned legacy ID still needs independent validation against the receipt.
+func ToolPassageReference(passage string) (int64, string, error) {
+	prefix, id, embedded := strings.Cut(passage, ":")
+	if !embedded {
+		return 0, passage, nil
+	}
+	ref, err := strconv.ParseInt(prefix, 10, 64)
+	if err != nil || ref <= 0 || strconv.FormatInt(ref, 10) != prefix || !strings.HasPrefix(id, "p_") {
+		return 0, "", invalid("invalid graph passage selector")
+	}
+	return ref, id, nil
 }
 
 // EvidenceSpan locates verified UTF-8 bytes in the original event. Both

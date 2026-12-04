@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -50,17 +51,24 @@ func TestGraphOfferedPassageSelectsAnExactRepeatedQuoteInTheScopedReceipt(t *tes
 	batch := func(c graph.Citation) graph.Batch {
 		return graph.Batch{Todos: []graph.TodoInput{{Title: "Review the archive", Citations: []graph.Citation{c}}}}
 	}
+	_, legacy, ok := strings.Cut(stdout.ID, ":")
+	if !ok || !strings.HasPrefix(legacy, "p_") {
+		t.Fatalf("the offered tool selector did not include a source reference: %q", stdout.ID)
+	}
 	for _, rejected := range []graph.Citation{
+		{SourceRef: ref},
 		{SourceRef: ref, Quote: quote},
-		{SourceRef: ref, Passage: stdout.ID},
+		{SourceRef: ref, Quote: " ", Passage: stdout.ID},
 		{SourceRef: ref, Quote: "inspect Archive report", Passage: stdout.ID},
-		{SourceRef: ref, Quote: quote, Passage: "p_not-offered"},
-		{SourceRef: ref, Quote: quote, Passage: foreignPassages[1].ID},
-		{SourceRef: otherRef, Quote: quote, Passage: stdout.ID},
+		{SourceRef: ref, Passage: "p_not-offered"},
+		{SourceRef: ref, Passage: foreignPassages[1].ID},
+		{SourceRef: otherRef, Passage: stdout.ID},
+		{Passage: fmt.Sprintf("%d:%s", otherRef, legacy)},
+		{Passage: "0:" + legacy},
 	} {
 		f.citedApply(caller, batch(rejected), graph.ErrInvalid)
 	}
-	selected := graph.Citation{SourceRef: ref, Quote: quote, Passage: stdout.ID}
+	selected := graph.Citation{SourceRef: ref, Quote: quote, Passage: legacy}
 	f.citedApply(caller, batch(selected), nil)
 	view := f.read(GraphQuery{Todos: true})
 	if view.Revision != 1 || len(view.Todos) != 1 || len(view.Todos[0].OriginEvidence) != 1 {
@@ -70,12 +78,25 @@ func TestGraphOfferedPassageSelectsAnExactRepeatedQuoteInTheScopedReceipt(t *tes
 	if start := strings.LastIndex(body, quote); span == nil || span.Start != start || span.End != start+len(quote) || span.SHA256 != graphTextSHA(quote) || span.EventSHA256 != graphTextSHA(body) {
 		t.Fatalf("passage selected the wrong occurrence: %+v", span)
 	}
+	whole := graph.Citation{Passage: stdout.ID}
+	newTodo := batch(whole)
+	newTodo.Todos[0].Title = "Share the reconciled archive"
+	f.citedApply(caller, newTodo, nil)
+	rows := f.read(GraphQuery{Todos: true}).Todos
+	if len(rows) != 2 || len(rows[1].OriginEvidence) != 1 {
+		t.Fatalf("whole passage was not committed: %+v", rows)
+	}
+	span = rows[1].OriginEvidence[0].Span
+	if span == nil || span.Start != stdout.Start || span.End != stdout.Start+len(stdout.Text) || span.SHA256 != graphTextSHA(stdout.Text) || span.EventSHA256 != graphTextSHA(body) {
+		t.Fatalf("the full selected passage lost its exact bytes: %+v", span)
+	}
 	changed := strings.Replace(body, "inspect", "process", 1)
 	if err := f.s.DB().Model(&Event{}).Where("thread_id = ? AND seq = ?", f.owner, ref).UpdateColumn("text", changed).Error; err != nil {
 		t.Fatal(err)
 	}
 	f.citedApply(caller, batch(selected), graph.ErrInvalid)
-	if rows := f.read(GraphQuery{Todos: true}).Todos; len(rows) != 1 || !rows[0].OriginEvidence[0].Unavailable {
+	f.citedApply(caller, newTodo, graph.ErrInvalid)
+	if rows := f.read(GraphQuery{Todos: true}).Todos; len(rows) != 2 || !rows[0].OriginEvidence[0].Unavailable || !rows[1].OriginEvidence[0].Unavailable {
 		t.Fatalf("a replaced original renewed the stale passage: %+v", rows)
 	}
 }
@@ -108,6 +129,56 @@ func TestGraphSemanticPassageKeepsTheOriginalOffsetOfAnOfferedSuffix(t *testing.
 	span := f.read(GraphQuery{Todos: true}).Todos[0].OriginEvidence[0].Span
 	if want := strings.LastIndex(body, quote); span == nil || span.Start != want || span.End != want+len(quote) {
 		t.Fatalf("stored offsets refer to a clipped copy of the source: %+v", span)
+	}
+}
+
+func TestGraphModelOffersPassagesOnlyForBoundedVerifiedToolResults(t *testing.T) {
+	f := newGraphFixture(t, false)
+	caller := GraphCaller{ThreadID: f.owner, TurnID: f.turn.ID, AgentID: "manager", CurrentToolCallID: "update", ToolEvidenceOnly: true}
+	f.toolCitation("not-selected", "Old archive result", "")
+	f.toolCitation("large", strings.Repeat("核", 12*1024), "")
+	ref := f.toolCitation("selected", `{"stdout":"The archive was checked."}`, "")[0].SourceRef
+	f.citationEvent(f.turn, "tool_call", "pending", "inspect({})")
+	sources, pending, err := f.s.GraphModelEvidenceSources(t.Context(), caller, func(id string) bool { return id == "pending" }, "large", "selected", "pending")
+	if err != nil || !pending || len(sources) != 3 || sources[0].Ref != ref {
+		t.Fatalf("expected stable refs plus a pending call: %+v, %t, %v", sources, pending, err)
+	}
+	want, err := f.s.GraphSourcePassages(t.Context(), caller, ref)
+	if err != nil || !reflect.DeepEqual(sources[0].Passages, want) {
+		t.Fatalf("model and write selectors disagree: %+v, %+v, %v", sources[0].Passages, want, err)
+	}
+	for _, source := range sources[1:] {
+		if len(source.Passages) != 0 {
+			t.Fatalf("unexpected materialization for old or large ref %d", source.Ref)
+		}
+	}
+}
+
+func TestGraphWholePassagesKeepCompletionEvidenceChecks(t *testing.T) {
+	f := newGraphFixture(t, false)
+	caller := GraphCaller{ThreadID: f.owner, TurnID: f.turn.ID, AgentID: "manager", CurrentToolCallID: "update", ToolEvidenceOnly: true}
+	for name, body := range map[string]string{
+		"bare":   `{"stdout":"OK"}`,
+		"failed": `{"stdout":"Archive reconciled","status":"failed"}`,
+		"good":   `{"stdout":"Archive reconciled","status":"done"}`,
+	} {
+		ref := f.toolCitation(name, body, "")[0].SourceRef
+		parts, err := f.s.GraphSourcePassages(t.Context(), caller, ref)
+		if err != nil || len(parts) == 0 || parts[0].Label != "stdout" {
+			t.Fatalf("could not obtain the original receipt passage: %+v, %v", parts, err)
+		}
+		batch := graph.Batch{Todos: []graph.TodoInput{{
+			Title: "Reconcile the archive", Status: graph.TodoDone, Result: "Archive reconciled",
+			Citations: []graph.Citation{{SourceRef: ref, Passage: parts[0].ID}},
+		}}}
+		want := graph.ErrInvalid
+		if name == "good" {
+			want = nil
+		}
+		f.citedApply(caller, batch, want)
+	}
+	if view := f.read(GraphQuery{Todos: true}); view.Revision != 1 || len(view.Todos) != 1 || view.Todos[0].Status != graph.TodoDone {
+		t.Fatalf("only the substantive successful source may settle the action: %+v", view)
 	}
 }
 

@@ -224,6 +224,8 @@ type GraphEvidenceSource struct {
 	CallSeq int64  `json:"call_seq"`
 	// ToolCallID matches the original tool message in a model request.
 	ToolCallID string `json:"-"`
+	// Passages are prepared only for the requested tool results in a model input.
+	Passages []GraphCitationPassage `json:"-"`
 
 	evidence graph.Evidence
 }
@@ -236,15 +238,15 @@ func (s *Store) GraphEvidenceSources(ctx context.Context, caller GraphCaller) ([
 
 // GraphModelEvidenceSources also reports whether a call whose result is in the
 // input is still awaiting a durable receipt.
-func (s *Store) GraphModelEvidenceSources(ctx context.Context, caller GraphCaller, visible func(string) bool) ([]GraphEvidenceSource, bool, error) {
+func (s *Store) GraphModelEvidenceSources(ctx context.Context, caller GraphCaller, visible func(string) bool, passageCalls ...string) ([]GraphEvidenceSource, bool, error) {
 	pending := false
 	sources, _, err := graphEvidenceSources(s.db.WithContext(ctx), caller, func(id string) {
 		pending = pending || visible(id)
-	})
+	}, passageCalls...)
 	return sources, pending, err
 }
 
-func graphEvidenceSources(tx *gorm.DB, caller GraphCaller, observePending func(string)) ([]GraphEvidenceSource, bool, error) {
+func graphEvidenceSources(tx *gorm.DB, caller GraphCaller, observePending func(string), passageCalls ...string) ([]GraphEvidenceSource, bool, error) {
 	type row struct {
 		ToolCallID        string
 		Kind              string
@@ -252,11 +254,18 @@ func graphEvidenceSources(tx *gorm.DB, caller GraphCaller, observePending func(s
 		TurnID            string
 		WorkRecordPayload bool
 		CallHead          string
+		PassageBody       string
 	}
 	var events []row
+	const columns = "tool_call_id, kind, seq, turn_id, work_record_payload, CASE WHEN kind = 'tool_call' THEN substr(text, 1, 128) ELSE '' END AS call_head"
 	query := graphToolReceiptEvents(tx, caller).
-		Select("tool_call_id, kind, seq, turn_id, work_record_payload, CASE WHEN kind = 'tool_call' THEN substr(text, 1, 128) ELSE '' END AS call_head").
 		Where("kind IN ? AND tool_call_id <> ''", []string{"tool_call", "tool_result"})
+	if len(passageCalls) > 0 {
+		const maxPassageBodyBytes = 32 * 1024
+		query = query.Select(columns+", CASE WHEN kind = 'tool_result' AND work_record_payload = 0 AND tool_call_id IN ? AND length(CAST(text AS BLOB)) <= ? THEN text ELSE '' END AS passage_body", passageCalls, maxPassageBodyBytes)
+	} else {
+		query = query.Select(columns)
+	}
 	if caller.CurrentToolCallID != "" {
 		query = query.Where("tool_call_id <> ?", caller.CurrentToolCallID)
 	}
@@ -275,6 +284,7 @@ func graphEvidenceSources(tx *gorm.DB, caller GraphCaller, observePending func(s
 		callPayload  bool
 		payload      bool
 		bad          bool
+		passageBody  string
 	}
 	pairs := map[string]*pair{}
 	order := make([]string, 0, len(events))
@@ -304,6 +314,7 @@ func graphEvidenceSources(tx *gorm.DB, caller GraphCaller, observePending func(s
 				continue
 			}
 			p.result, p.turn, p.payload = ev.Seq, ev.TurnID, ev.WorkRecordPayload
+			p.passageBody = ev.PassageBody
 		}
 	}
 	out := make([]GraphEvidenceSource, 0, graph.MaxOwnToolCalls)
@@ -315,10 +326,14 @@ func graphEvidenceSources(tx *gorm.DB, caller GraphCaller, observePending func(s
 		if p.bad || p.call == 0 || p.result <= p.call || p.payload {
 			continue
 		}
-		out = append(out, GraphEvidenceSource{
+		source := GraphEvidenceSource{
 			Ref: p.result, Tool: p.tool, CallSeq: p.call, ToolCallID: id,
 			evidence: graph.Evidence{ThreadID: caller.ThreadID, TurnID: p.turn, Seq: p.result},
-		})
+		}
+		if p.passageBody != "" {
+			source.Passages = graphToolCitationPassages(GraphCitationSource{ThreadID: caller.ThreadID, TurnID: p.turn, Seq: p.result, Text: p.passageBody}, p.result)
+		}
+		out = append(out, source)
 		if len(out) == graph.MaxOwnToolCalls {
 			break
 		}

@@ -125,7 +125,7 @@ func TestNewGraphDirectoryRequiresAnExactObservationWhenCitingDescendantLocator(
 					if err != nil || len(passages) != 1 || passages[0].Label != "stdout" {
 						t.Fatalf("could not select the original stdout passage: %+v, %v", passages, err)
 					}
-					quotes = append(quotes, graph.Citation{SourceRef: result.Seq, Passage: passages[0].ID, Quote: passages[0].Text})
+					quotes = append(quotes, graph.Citation{Passage: passages[0].ID})
 				} else {
 					result := f.citationEvent(f.turn, "tool_result", "list", listing)
 					quotes = append(quotes, graph.Citation{SourceRef: result.Seq, Quote: listing})
