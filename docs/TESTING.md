@@ -675,9 +675,14 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   complete graph and the end of the last result reach the screen.
 - Front-end unit tests: `cd frontend && npx vitest run src/lib/graph src/store/graph.test.ts src/components/app/graph`
   cover the ring derivation from to-dos (`analysis.test.ts`), the canvas drawing
-  rules (`graph-canvas.test.ts`), the shared kind catalog and revision frames,
+  rules including the kind icon, the fold badge and hover emphasis
+  (`graph-canvas.test.ts`), the shared kind catalog and revision frames,
   the store's revision/race handling and the read-only panel (to-do order,
   highlight and filter clicks, credential masks, failed read and retry).
+  `view-model.test.ts` covers the spanning forest, the folded set, descendant
+  counts, what a switched-off kind hides and the hovered branch;
+  `graph-board.test.tsx` checks that one fold and one kind filter reach both
+  canvases and that a hidden selection moves to the node that still hides it.
 - `TestGraphTraceSourcesCommitOnTheFirstWrite` replays the shape of a support
   Trace through the real HTTP model adapter and Registry with offline results.
   It verifies a source read with a limit followed by one committed graph write
@@ -702,6 +707,9 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   original turn completes with no extra model-history input. One case holds
   the clear request while a separate HTTP request moves the conversation,
   verifies the server conflict, and observes the panel switching owners.
+  One case hides a kind from the real legend, restores it with **Show all
+  kinds** and folds the branch from the badge position the `__graphScene` hook
+  reports, asserting the `__graphHidden` set each time.
   `frontend/e2e/graph-correction.spec.ts` selects the second occurrence of
   a saved excerpt, checks the exact UTF-8 source range on the saved
   relationship and the updated canvas, then undoes it. It delays a save across

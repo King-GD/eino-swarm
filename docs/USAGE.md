@@ -965,6 +965,38 @@ credential an agent stored shows as a mask, never its value. A very large graph
 shows a bounded selection and says how many subjects are shown. If the live
 connection drops, the panel says updates are paused and reconnects.
 
+Each dot also wears its kind's white icon, so the legend and the canvas name a
+kind the same way. The legend in the top-right corner is a row of round kind
+buttons, as in the EASM graph: each shows only its kind's icon, and the name and
+how many subjects of that kind the graph holds sit in the accessible name and
+the menu it opens. The menu hides a kind or merges it into one group node that
+quotes how many subjects it stands for; a second use restores or splits it. A
+hidden entry dims but stays, and **Show all kinds** in the toolbar restores
+every kind at once. The toolbar's layers button merges every shown kind in one
+press. Hovering a subject also lights its ties that leave the branch, so the
+highlight never hides what the subject touches. The graph's root carries two
+quiet rings and a glow, and a long subject name may take two lines before it is
+cut.
+The current task or project node cannot be hidden, and the subject the picture
+hangs from stays drawn even when its kind is switched off, so the graph is never
+left without an anchor. Hiding never deletes anything and never reshuffles the
+graph: a hidden subject keeps its place in the layout.
+
+A subject with subjects below it carries a small badge beside its dot. Folded,
+the badge counts what it hides (`+3`); open, it shows `−`, which stays visible
+on a phone where there is no hover. Click the badge to fold or open that
+branch. A folded branch keeps its place too, so opening it puts the subjects
+back where they were, and the scope node's badge folds the whole picture. The
+count covers the branch itself: on a page that shows only part of a large graph
+it covers just the subjects shown here, and the panel says so, and a subject
+whose kind you switched off still counts because folding is what the badge
+describes.
+
+Pointing at a subject highlights the path from it back to the root together
+with everything below it, and fades the rest; the scope node highlights only
+its first level. Hovering wins over a to-do highlight, and moving the pointer
+away brings the to-do highlight back.
+
 **Settings → Swarm → Conversations → Work records** turns it on or off. A turn
 keeps the setting it started with; switching it off stops writes at once and
 hides the panel. See [swarm](CONFIG.md#swarm). Planning mode can read the graph

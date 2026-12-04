@@ -275,8 +275,10 @@ This is the current user-facing capability map. The code and tests named below a
 - 失败表现：`swarm.graph` 关闭时标签隐藏；快照失败保留上一张图并停止立即重试，等下一次事件、重连或用户刷新。空图显示空状态；EASM 画像插件不受影响。
 - 文件和目录节点在画布上显示路径末段，点开详情可查看完整路径。侧栏、全屏和手机都根据节点缩放后的尺寸、画布可见空间和重叠情况决定显示哪些标签，优先显示悬停、选中和待办高亮的节点名称。
 - 人工补正：选中已保存消息中的文字可打开带原文来源的工作记录草稿，检查关系的两端、类型和备注后保存。也可在工作记录里新增一条关系，或从节点详情修改、替换、撤回，再按需撤销。保存只写当前任务图。
+- 视图操作：图例条目可点击，用来隐藏或恢复某一类型；被隐藏的条目变暗但仍留在图例里，另有“显示全部类型”。条目只显示该类型的圆形图标（与 EASM 图谱一致），名称与对象数放在可访问名称和展开的菜单里。菜单可隐藏类型，也可把该类型合并成一个组节点（节点标注它代表多少个对象），再次操作即恢复或拆分；工具栏的层级按钮一次合并全部显示中的类型，隐藏或合并后工具栏出现“显示全部类型”。范围节点不是目录类型，因此没有图例条目；整张图所挂靠的根对象即使类型被隐藏也仍绘制，画面不会失去锚点。有下级对象的节点在圆外画徽标：折叠时显示 `+N`，展开时显示 `−`（触屏没有悬停，因此常显），点击徽标折叠或展开该分支，范围节点的徽标折叠整张图。悬停节点高亮“到根的路径 + 整棵子树”，该节点通向分支之外的关系线同时点亮（对端不展开子树），悬停范围节点只亮第一层；悬停优先于待办高亮，移开后恢复。根节点带两圈淡环与光晕，长名称最多折成两行再截断。折叠与隐藏都是同一条记录的视图：被隐藏的节点留在力导向数据里但不绘制，展开后回到原位；徽标计数描述的是分支本身：分页时 `+N` 只统计已加载的对象（面板写明这一点），被隐藏类型的下级对象仍计入。层级只来自连线的 `from`/`to`，`rel` 仍是自由文本，不参与折叠。
+- 图标：17 类对象的白色图形由 `SLOT_ICONS` 按调色板槽位预加载，加载完成后重绘一次，画在节点圆内；图例用同一图标上色。范围节点保持菱形，不加图标。
 - 关联契约：`C-059`、`C-060`、`C-061`。
-- 实现证据：`frontend/src/components/app/graph/graph-panel.tsx`、`frontend/src/components/app/graph/graph-view.tsx`、`frontend/src/components/app/graph/graph-canvas.ts`、`frontend/src/components/app/graph/todo-list.tsx`、`frontend/src/components/app/graph/subject-detail.tsx`、`frontend/src/components/app/graph/kind-style.ts`。验证证据：`frontend/src/components/app/graph/graph-panel.test.tsx`、`frontend/src/components/app/graph/graph-canvas.test.ts`、`frontend/src/components/app/graph/graph-view.test.tsx`、`frontend/e2e/graph-panel.spec.ts`。
+- 实现证据：`frontend/src/components/app/graph/graph-panel.tsx`、`frontend/src/components/app/graph/graph-board.tsx`、`frontend/src/components/app/graph/graph-view.tsx`、`frontend/src/components/app/graph/graph-canvas.ts`、`frontend/src/components/app/graph/todo-list.tsx`、`frontend/src/components/app/graph/subject-detail.tsx`、`frontend/src/components/app/graph/kind-style.ts`、`frontend/src/lib/graph/view-model.ts`。验证证据：`frontend/src/components/app/graph/graph-panel.test.tsx`、`frontend/src/components/app/graph/graph-board.test.tsx`、`frontend/src/components/app/graph/graph-canvas.test.ts`、`frontend/src/components/app/graph/graph-view.test.tsx`、`frontend/src/lib/graph/view-model.test.ts`、`frontend/e2e/graph-panel.spec.ts`。
 
 ### F-141 Worker model binding and explicit recovery
 

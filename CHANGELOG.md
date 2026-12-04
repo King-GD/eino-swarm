@@ -109,6 +109,16 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Added
 
+- Work records draw each subject's kind as white artwork inside its disc and
+  repeat that icon in the legend as round kind buttons, matching the EASM
+  graph; the kind's name and subject count stay in the tooltip and the
+  accessible name. A kind's menu hides it or merges it into one group node that
+  quotes its member count, and the toolbar merges every shown kind at once;
+  **Show all kinds** restores everything. Hovering a subject also lights its
+  ties that leave the branch, the root carries two quiet rings and a glow, and
+  a long name may take two lines before it is cut. A subject with a branch carries a fold badge (`+N`, or `−` when
+  open), and hovering a subject highlights its path to the root with everything
+  below it, replacing a to-do highlight while the pointer rests there.
 - Configure separate Chinese and English voices in the Read aloud model
   settings. A selection uses the detected language for all its segments and
   falls back to the default voice when a language choice is unset.
