@@ -24,6 +24,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- A worker result stays available when a human interrupts the manager after the
+  wait prepares its result and before the manager accepts it.
+
 - Responses storage failures with an unknown or committed outcome stop without
   resending the model request. Desktop and Web Trace retain the safe refusal
   details for troubleshooting.

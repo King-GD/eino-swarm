@@ -536,7 +536,10 @@ model boundary consumes the inbox. Already collected results that remain in the
 live roster do not cause a wake while a listed worker is still running.
 An explicit observation deadline, turn cancellation and worker watchdogs
 still apply. Existing progress pulses keep the desktop view responsive while
-the event wait is active.
+the event wait is active. The manager middleware admits the exact selected
+wait result and settles its generations with the corresponding history
+entry under the Registry lock. An interrupt that replaces a prepared result
+leaves that result available for collection in the same turn.
 The gate applies to a manager's natural completion. Exhausting a ReAct slice
 is not that attempt; resource limits and externally completed or blocked goals
 retain their existing termination boundary rather than gaining a collection pause.

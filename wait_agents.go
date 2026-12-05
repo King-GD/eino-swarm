@@ -58,12 +58,50 @@ func (r *Registry) wait(ctx context.Context, args string) (string, error) {
 		return "", err
 	}
 	out := marshal(report)
-	if !report.TimedOut {
-		for _, token := range collected {
-			r.collectWorker(token, false)
+	if !report.TimedOut && len(collected) > 0 {
+		if receiver, ok := ctx.Value(managerWaitReceiptKey{}).(chan managerWaitReceipt); ok {
+			// The middleware owns receipt acceptance. Cancellation can replace
+			// this output while the underlying tool is already returning.
+			select {
+			case receiver <- managerWaitReceipt{output: out, collected: collected}:
+			default:
+			}
+		} else {
+			for _, token := range collected {
+				r.collectWorker(token, false)
+			}
 		}
 	}
 	return out, nil
+}
+
+type managerWaitReceiptKey struct{}
+
+type managerWaitReceipt struct {
+	output    string
+	collected []workerCollection
+}
+
+func withManagerWaitReceipt(ctx context.Context, name string) (context.Context, <-chan managerWaitReceipt) {
+	if name != "wait_agents" {
+		return ctx, nil
+	}
+	receipt := make(chan managerWaitReceipt, 1)
+	return context.WithValue(ctx, managerWaitReceiptKey{}, receipt), receipt
+}
+
+func acceptedWaitCollections(receipts <-chan managerWaitReceipt, output string, err error) []workerCollection {
+	if err != nil {
+		return nil
+	}
+	select {
+	case receipt := <-receipts:
+		if receipt.output == output {
+			return receipt.collected
+		}
+	default:
+	}
+	return nil
 }
 
 // Inspect terminal state and capture the running channel under one lock,

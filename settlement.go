@@ -72,26 +72,33 @@ func (r *Registry) collectWorker(token workerCollection, closeRequested bool) bo
 	}()
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	cancel, collected := r.collectWorkerLocked(token, closeRequested)
+	return collected
+}
+
+// Caller holds r.mu. Return the cancellation for this exact generation so
+// explicit close can invoke it after releasing the Registry lock.
+func (r *Registry) collectWorkerLocked(token workerCollection, closeRequested bool) (context.CancelFunc, bool) {
 	h := token.handle
 	if r.pending[h.ID] != h {
-		return false
+		return nil, false
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.gen != token.generation {
-		return false // an old result must never consume a resumed generation
+		return nil, false // an old result must never consume a resumed generation
 	}
 	h.collected = !closeRequested
 	h.closeRequested = closeRequested
-	if closeRequested {
-		cancel = h.cancel // cancellation belongs to this generation, not a later resume
-	}
 	delete(r.pending, h.ID)
 	if past := r.past[h.ID]; past != nil && past.checkpoint.Generation == h.gen {
 		past.checkpoint.Collected = h.collected
 		past.checkpoint.CloseRequested = h.closeRequested
 	}
-	return true
+	if closeRequested {
+		return h.cancel, true
+	}
+	return nil, true
 }
 
 // One lock binds result, status and generation to the exact returned entry.
