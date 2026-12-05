@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,6 +27,20 @@ type GoalVerification struct {
 	GoalSeq          int64
 	WorkspaceBinding string
 	ProjectID        string
+}
+
+// ActiveVerifiedGoal reads only the fields that control an exact local check.
+// An ordinary or completed objective returns an empty verification request.
+func (s *Store) ActiveVerifiedGoal(ctx context.Context, threadID string) (string, error) {
+	var thread Thread
+	err := s.db.WithContext(ctx).Select("goal", "goal_complete", "goal_verification_seq").Take(&thread, "id = ?", threadID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return "", ErrNotFound
+	}
+	if err != nil || thread.GoalVerificationSeq == 0 || thread.GoalComplete {
+		return "", err
+	}
+	return thread.Goal, nil
 }
 
 // GoalChange reports an applied objective change for publication and for

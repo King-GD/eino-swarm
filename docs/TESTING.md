@@ -1856,6 +1856,11 @@ and the persisted completion reference after a successful check.
 `TestGoalEditReopensObjectiveThatCompletedAfterItsRead` pause a real goal edit
 after its original store read, commit a second goal operation, then check
 the resulting objective, verification mode and timeline.
+`TestGoalVerificationExecRunsTheDeclaredCommandExactly` records the operand
+received by a local shell fixture. The ordinary call uses the established
+polling rewrite, and the verified check runs the declared command once. Managed
+exec coverage also checks that an exact command starts while an unrelated
+owned command remains running.
 
 Issue #103 starts from a completed objective and no active thread wake.
 Shared fixtures in `internal/slash/testdata/trailing-goal.json` cover ASCII,

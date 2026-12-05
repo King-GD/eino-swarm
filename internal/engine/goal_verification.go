@@ -10,6 +10,7 @@ import (
 
 	swarm "github.com/LubyRuffy/eino-swarm"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
+	"github.com/LubyRuffy/eino-swarm/internal/tools"
 	"github.com/cloudwego/eino/compose"
 )
 
@@ -50,6 +51,21 @@ func goalVerificationCommand(goal string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("engine: --verify requires a JSON-quoted command followed by the goal text")
+}
+
+func (e *Engine) goalVerificationExecContext(ctx context.Context, threadID string) context.Context {
+	return tools.WithExactExecCommand(ctx, func(ctx context.Context, command string) (bool, error) {
+		caller, known := swarm.ToolCaller(ctx)
+		if !known || caller.AgentID != swarm.DefaultManagerID {
+			return false, nil
+		}
+		goal, err := e.store.ActiveVerifiedGoal(ctx, threadID)
+		if err != nil || goal == "" {
+			return false, err
+		}
+		declared, err := goalVerificationCommand(goal)
+		return declared == strings.TrimSpace(command), err
+	})
 }
 
 func (e *Engine) bindGoalVerification(ctx context.Context, thread *store.Thread, scope *store.GoalTurnScope, callID string, reg *swarm.Registry) error {

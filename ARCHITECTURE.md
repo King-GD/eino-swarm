@@ -502,7 +502,10 @@ after the manager collects delegated work. The completion transaction
 checks the stored revision and exact current-turn manager call and result,
 checks the full command, default working directory and successful terminal
 exit, and refuses if another tool action or a durable Stop followed. Open
-goals use terminal `exec` with the existing managed-session admission rule. The completed
+goals use terminal `exec` with the existing managed-session admission rule.
+When a manager command qualifies for a sleep polling rewrite, the tool checks
+it against the current goal and preserves the exact registered check. A failed
+lookup refuses the potential rewrite before starting the shell. The completed
 goal and the result's call ID and event sequence commit together. The
 transaction uses the recorded result without invoking a command or model.
 Ordinary goals continue to accept the manager's semantic assessment.

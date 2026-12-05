@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"testing"
@@ -8,6 +9,40 @@ import (
 
 	"gorm.io/gorm"
 )
+
+func TestActiveVerifiedGoalFindsOnlyAnOpenVerification(t *testing.T) {
+	s := open(t)
+	th := &Thread{Goal: "Discuss the outcome."}
+	if err := s.CreateThread(th); err != nil {
+		t.Fatal(err)
+	}
+	assertGoal := func(want string) {
+		t.Helper()
+		got, err := s.ActiveVerifiedGoal(t.Context(), th.ID)
+		if err != nil || got != want {
+			t.Fatalf("active verification = %q, want %q, err=%v", got, want, err)
+		}
+	}
+	assertGoal("")
+	const verified = `--verify "test -f artifact" Deliver it.`
+	event := &Event{ThreadID: th.ID, Text: verified}
+	if _, err := s.UpdateGoalWithEvent(event, true, false); err != nil {
+		t.Fatal(err)
+	}
+	assertGoal(verified)
+	if err := s.UpdateThread(th.ID, map[string]any{"goal_complete": true}); err != nil {
+		t.Fatal(err)
+	}
+	assertGoal("")
+	if _, err := s.ActiveVerifiedGoal(t.Context(), "missing-thread"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing thread = %v", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := s.ActiveVerifiedGoal(ctx, th.ID); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled lookup = %v", err)
+	}
+}
 
 func TestVerifiedGoalCompletionCommitsOnlyWithCurrentReceipts(t *testing.T) {
 	for _, name := range []string{"pass", "earlier clock but current tool", "later clock but stale tool", "formerly recorded goal event was rewound", "no proof", "old goal revision", "missing tool result", "worker result",

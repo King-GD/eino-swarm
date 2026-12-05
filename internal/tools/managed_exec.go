@@ -170,7 +170,15 @@ func (m *managedWorkspaceExec) InvokableRun(ctx context.Context, args string, _ 
 	var backgroundWait *time.Duration
 	var probeDeadline time.Time
 	if m.sessions != nil && callID != "" && stdin == "" && len(env) == 0 && os.Getenv("BASH_ENV") == "" {
-		if followup, poll := managedExecPollFollowup(command); poll {
+		followup, poll := managedExecPollFollowup(command)
+		if poll {
+			exact, err := exactExecCommand(ctx, command)
+			if err != nil {
+				return refusedExecResult(err), nil
+			}
+			poll = !exact
+		}
+		if poll {
 			started := time.Now()
 			waitCtx := ctx
 			var deadline time.Time

@@ -156,6 +156,40 @@ func TestManagedWorkspaceExecCanceledPollDoesNotStartFollowup(t *testing.T) {
 	}
 }
 
+func TestManagedWorkspaceExecRunsAnExactCommandWhileAnotherProcessIsRunning(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("BASH_ENV", "")
+	if err := os.WriteFile(filepath.Join(dir, "sleep"), []byte("#!/bin/sh\nprintf '%s\\n' \"$1\" >> observed-sleep\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	sessions := NewManagedExecSessions(t.Context())
+	t.Cleanup(func() { _ = sessions.Close() })
+	tl := ManagedExec(workspaceExecForTest(t, dir), sessions).(tool.InvokableTool)
+	background := runManagedPollTool(t.Context(), tl, "background", "while [ ! -f released ]; do /bin/sleep 0.01; done", 20)
+	if background.err != nil || !sessions.IsProvisional("background", background.text) {
+		t.Fatalf("background command did not yield: %s, %v", background.text, background.err)
+	}
+	const command = "sleep 6"
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	ctx = WithExactExecCommand(ctx, func(_ context.Context, input string) (bool, error) { return input == command, nil })
+	result := runManagedPollTool(ctx, tl, "verification", command, 2000)
+	var receipt struct {
+		Command string `json:"full_command"`
+		Exit    *int   `json:"exit_code"`
+		Waited  bool   `json:"waited_for_background"`
+	}
+	if result.err != nil || json.Unmarshal([]byte(result.text), &receipt) != nil ||
+		receipt.Command != command || receipt.Exit == nil || *receipt.Exit != 0 || receipt.Waited || !sessions.Pending() {
+		t.Fatalf("verification did not run to completion independently: %s, %v", result.text, result.err)
+	}
+	executed, err := os.ReadFile(filepath.Join(dir, "observed-sleep"))
+	if err != nil || string(executed) != "6\n" {
+		t.Fatalf("exact command did not run once: %q, %v", executed, err)
+	}
+}
+
 func TestManagedWorkspaceExecPreservesLiteralSleepAndLegacyBias(t *testing.T) {
 	dir := t.TempDir()
 	legacy := workspaceExecForTest(t, dir).(tool.InvokableTool)

@@ -591,7 +591,8 @@ with `exec` in the task's default working directory after finishing the
 work and collecting delegated results. When the command exits successfully,
 the manager can cite that call in `complete_goal`. The goal remains open when
 the check fails or its execution receipt is missing or stale. Trace records the
-verified tool call and event sequence when the goal completes.
+verified tool call and event sequence when the goal completes. The exact
+registered check keeps any sleep in the command as written.
 
 Reports that a future check was arranged are checked against saved, currently
 effective plans before the manager's prose is shown. A failed or missing
