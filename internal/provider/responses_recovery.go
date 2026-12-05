@@ -18,6 +18,7 @@ type responsesRejectionAction string
 const (
 	responsesStopOnRejection     responsesRejectionAction = "stop"
 	responsesRebuildHistory      responsesRejectionAction = "full_history"
+	responsesReturnRefusal       responsesRejectionAction = "return_refusal"
 	responsesRebuildWithoutStore responsesRejectionAction = "full_history_without_store"
 )
 
@@ -46,7 +47,7 @@ func (r *recordingModel) observeResponsesRejections(ctx context.Context, recorde
 		return ctx
 	}
 	return context.WithValue(ctx, responsesRejectionObserverKey{}, func(event ResponsesRejection) {
-		recorder(CallRecord{AgentID: r.agentID, ResponsesRejection: &event})
+		recorder(CallRecord{AgentID: r.agentID, WorkerGeneration: r.workerGeneration(ctx), ResponsesRejection: &event})
 	})
 }
 
@@ -60,8 +61,14 @@ func recordResponsesRejection(ctx context.Context, resp *http.Response, err erro
 		return
 	}
 	code, _ := api.Code.(string)
-	if code != responsesStateUnavailableCode && action == responsesStopOnRejection {
-		return
+	route, _ := ctx.Value(routeRejectionKey{}).(*routeRejection)
+	confirmedRoute := resp.StatusCode == http.StatusServiceUnavailable && code == "provider_unavailable" &&
+		route != nil && route.confirmed.Load()
+	if action == responsesStopOnRejection && code != responsesStateUnavailableCode {
+		if !confirmedRoute {
+			return
+		}
+		action = responsesReturnRefusal
 	}
 	switch code {
 	case responsesStateUnavailableCode, "provider_unavailable", "previous_response_not_found", "invalid_previous_response_id", "not_found":
@@ -72,7 +79,7 @@ func recordResponsesRejection(ctx context.Context, resp *http.Response, err erro
 	}
 	phase := "unknown"
 	switch {
-	case preflight:
+	case preflight || confirmedRoute:
 		phase = "preflight"
 	case api.Code == responsesStateUnavailableCode && api.Message == responsesStateCommitMessage:
 		phase = "response_commit"

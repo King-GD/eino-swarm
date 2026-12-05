@@ -37,7 +37,9 @@ func TestResponsesRouteRecoveryRetainsItsOriginalRequestAndSuccessfulResponse(t 
 				if r.URL.Path != "/v1/responses" || body.Model != "route-model" || body.Stream != streaming || body.MaxOutputTokens != 321 {
 					t.Errorf("recovery changed request protocol/options: path=%s body=%+v", r.URL.Path, body)
 				}
-				if requests.Add(1) <= 2 {
+				attempt := requests.Add(1)
+				w.Header().Set("X-Request-ID", fmt.Sprintf("%032x", attempt))
+				if attempt <= 2 {
 					w.Header().Set("Content-Type", "application/json")
 					w.WriteHeader(http.StatusServiceUnavailable)
 					_, _ = io.WriteString(w, routeUnavailableJSON)
@@ -67,10 +69,19 @@ func TestResponsesRouteRecoveryRetainsItsOriginalRequestAndSuccessfulResponse(t 
 			defer cancel()
 			done := make(chan protocolRouteResult, 1)
 			go func() { done <- callProtocolRoute(ctx, build("manager", "response-manager"), streaming) }()
-			failedCalls := 0
+			failedCalls, refusals := 0, 0
 			for attempt, delay := range []time.Duration{5 * time.Second, 10 * time.Second} {
 				for {
 					record := nextProtocolRouteRecord(t, records)
+					if observed := record.ResponsesRejection; observed != nil {
+						refusals++
+						want := ResponsesRejection{RequestID: fmt.Sprintf("%032x", refusals), HTTPStatus: http.StatusServiceUnavailable,
+							Code: "provider_unavailable", Phase: "preflight", Action: responsesReturnRefusal}
+						if *observed != want || record.AgentID != "response-manager" {
+							t.Fatalf("Responses probe lost individual refusal identity: %+v", record)
+						}
+						continue
+					}
 					if record.Backoff == nil {
 						failedCalls++
 						if HTTPStatus(record.Err) != http.StatusServiceUnavailable || record.OutputChars != 0 || record.AgentID != "response-manager" {
@@ -89,8 +100,8 @@ func TestResponsesRouteRecoveryRetainsItsOriginalRequestAndSuccessfulResponse(t 
 			}
 			select {
 			case result := <-done:
-				if result.err != nil || result.text != "ready" || requests.Load() != 3 || failedCalls != 2 || pool.RouteUnavailable("") {
-					t.Fatalf("Responses lost successful probe or re-sent it: result=%+v requests=%d failed=%d", result, requests.Load(), failedCalls)
+				if result.err != nil || result.text != "ready" || requests.Load() != 3 || failedCalls != 2 || refusals != 2 || pool.RouteUnavailable("") {
+					t.Fatalf("Responses lost successful probe or re-sent it: result=%+v requests=%d failed=%d refusals=%d", result, requests.Load(), failedCalls, refusals)
 				}
 			case <-time.After(3 * time.Second):
 				t.Fatal("Responses did not resume from the successful route probe")

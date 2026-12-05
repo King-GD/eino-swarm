@@ -11,6 +11,7 @@ import (
 	"time"
 
 	swarm "github.com/LubyRuffy/eino-swarm"
+	"github.com/LubyRuffy/eino-swarm/internal/config"
 	"github.com/cloudwego/eino/components/model"
 	"github.com/cloudwego/eino/schema"
 )
@@ -24,12 +25,14 @@ func TestWorkerRequestsRecordTheirActualGeneration(t *testing.T) {
 		generate   bool
 		refuseHTTP bool
 		otherAgent bool
+		route      bool
 	}{
 		{name: "stream"},
 		{name: "generate", generate: true},
 		{name: "stream-http-error", refuseHTTP: true},
 		{name: "generate-http-error", generate: true, refuseHTTP: true},
 		{name: "different-record-owner", otherAgent: true},
+		{name: "responses-route-refusal", refuseHTTP: true, route: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -39,6 +42,12 @@ func TestWorkerRequestsRecordTheirActualGeneration(t *testing.T) {
 				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 					t.Error(err)
 					http.Error(w, "invalid fixture request", http.StatusBadRequest)
+					return
+				}
+				if tc.route {
+					w.Header().Set("X-Request-ID", "abcdefabcdefabcdefabcdefabcdefab")
+					w.WriteHeader(http.StatusServiceUnavailable)
+					_, _ = fmt.Fprint(w, routeUnavailableJSON)
 					return
 				}
 				if tc.refuseHTTP {
@@ -55,6 +64,9 @@ func TestWorkerRequestsRecordTheirActualGeneration(t *testing.T) {
 			}))
 			t.Cleanup(endpoint.Close)
 			pool := backoffPool(endpoint.URL)
+			if tc.route {
+				pool.cfg.Models.Providers[0].APIMode = config.APIModeResponses
+			}
 			records := make(chan CallRecord, 4)
 			build, err := pool.ModelBuilder(t.Context(), "fixture", "", "", func(record CallRecord) { records <- record })
 			if err != nil {
@@ -71,6 +83,9 @@ func TestWorkerRequestsRecordTheirActualGeneration(t *testing.T) {
 				return inner
 			}
 			reg := swarm.NewRegistry()
+			if tc.route {
+				reg.WorkerContextValues = func(_, detached context.Context) context.Context { return WithIsolatedRecovery(detached) }
+			}
 			t.Cleanup(reg.Close)
 			worker, err := reg.Spawn(t.Context(), "reader", "Inspect the available evidence.", builder)
 			if err != nil {
@@ -85,6 +100,17 @@ func TestWorkerRequestsRecordTheirActualGeneration(t *testing.T) {
 				_, resultErr, done := worker.Result()
 				if !done || (resultErr != nil) != tc.refuseHTTP {
 					t.Fatalf("HTTP outcome changed: done=%v err=%v", done, resultErr)
+				}
+				if tc.route {
+					select {
+					case record := <-records:
+						if rejection := record.ResponsesRejection; rejection == nil || rejection.Action != responsesReturnRefusal ||
+							rejection.RequestID != "abcdefabcdefabcdefabcdefabcdefab" || record.AgentID != worker.ID || record.WorkerGeneration != generation {
+							t.Fatalf("route refusal lost the actual worker generation %d: %+v", generation, record)
+						}
+					case <-time.After(5 * time.Second):
+						t.Fatal("route refusal was not recorded")
+					}
 				}
 				var record CallRecord
 				select {

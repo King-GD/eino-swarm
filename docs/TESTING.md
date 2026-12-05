@@ -9820,7 +9820,11 @@ preflight store or pin refusal, no third send after an unsuccessful stateless
 fallback, and no replay for an HTTP or SSE state commit failure. The same-turn
 wire counts include the original tool-producing request. Each rejection keeps
 its own validated request ID, HTTP status, phase and decision in Trace, and
-the completed write and reported model usage are recorded once.
+the completed write and reported model usage are recorded once. With a pinned
+route refusal followed by exhausted unpinned probes, the regression matches
+the four individual rejected request IDs to the actual HTTP sends and keeps
+the original route budget. The worker transport fixture checks rejection
+attribution after resuming the same worker ID into a new generation.
 `internal/provider/responses_recovery_test.go` cancels at the actual preflight
 receipt after one HTTP request and verifies that the fallback is never sent.
 The existing Gateway Responses model includes the post-execution 503 that

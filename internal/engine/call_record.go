@@ -28,7 +28,7 @@ func (e *Engine) callRecorder(threadID, turnID string) provider.Recorder {
 			body, _ := json.Marshal(r.ResponsesRejection)
 			e.record(store.Event{
 				ThreadID: threadID, TurnID: turnID, AgentID: r.AgentID,
-				Kind: KindModelAttemptRejected, Text: string(body),
+				Kind: KindModelAttemptRejected, Text: string(body), WorkerGeneration: r.WorkerGeneration,
 			})
 			return
 		}

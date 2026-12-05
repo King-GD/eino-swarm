@@ -7,9 +7,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	swarm "github.com/LubyRuffy/eino-swarm"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
@@ -35,6 +37,7 @@ func TestGatewayResponsesRecoveryRespectsAdmissionAndKeepsSettledTools(t *testin
 	}{
 		{"preflight state unavailable", "response_state_unavailable", preflightMessage, "full_history_without_store", store.TurnDone, false, false, 3, 2},
 		{"pinned route unavailable", "provider_unavailable", "no healthy provider can serve this model", "full_history", store.TurnDone, false, false, 3, 2},
+		{"pinned and unpinned route refusals", "provider_unavailable", "no healthy provider can serve this model", "full_history", store.TurnError, false, true, 5, 4},
 		{"preflight fallback refused", "response_state_unavailable", preflightMessage, "full_history_without_store", store.TurnError, false, true, 3, 2},
 		{"committed output and JSON refusal", "response_state_unavailable", commitMessage, "stop", store.TurnError, false, true, 2, 2},
 		{"committed output and SSE failure", "response_state_unavailable", commitMessage, "stop", store.TurnError, true, true, 2, 2},
@@ -113,8 +116,7 @@ func TestGatewayResponsesRecoveryRespectsAdmissionAndKeepsSettledTools(t *testin
 				strings.Contains(string(sent[1].Input), userText) {
 				t.Fatalf("the fixture did not fail an admitted continuation after a settled tool: %+v", sent)
 			}
-			if tc.wantRequests == 3 && len(sent) == 3 {
-				rebuild := sent[2]
+			for _, rebuild := range sent[2:] {
 				input := string(rebuild.Input)
 				if rebuild.Previous != "" || rebuild.Store != (tc.action == "full_history") || !strings.Contains(input, userText) ||
 					strings.Count(input, `"type":"function_call_output"`) != 1 || strings.Count(input, `"type":"function_call"`) != 1 {
@@ -159,19 +161,22 @@ func TestGatewayResponsesRecoveryRespectsAdmissionAndKeepsSettledTools(t *testin
 			if tc.streamError {
 				status = http.StatusOK
 			}
-			first := rejectedAttempt{fmt.Sprintf("%032x", 2), status, tc.code, phase, tc.action}
-			if len(attempts) == 0 || attempts[0] != first {
-				t.Errorf("Trace attempts=%+v, want first attempt %+v", attempts, first)
-			}
-			if tc.wantRequests == 3 && tc.repeat {
-				last := rejectedAttempt{fmt.Sprintf("%032x", 3), http.StatusServiceUnavailable, tc.code, "preflight", "stop"}
-				if len(attempts) != 2 || attempts[1] != last {
-					t.Errorf("Trace attempts=%+v, want separate fallback refusal %+v", attempts, last)
+			expected := []rejectedAttempt{{fmt.Sprintf("%032x", 2), status, tc.code, phase, tc.action}}
+			var waits []time.Duration
+			if tc.wantRequests >= 3 && tc.repeat {
+				afterRebuild := "stop"
+				if tc.code == "provider_unavailable" {
+					afterRebuild = "return_refusal"
+					waits = []time.Duration{5 * time.Second, 10 * time.Second}
 				}
-			} else if len(attempts) != 1 {
-				t.Errorf("Trace had %d rejection receipts, want one", len(attempts))
+				for id := 3; id <= tc.wantRequests; id++ {
+					expected = append(expected, rejectedAttempt{fmt.Sprintf("%032x", id), http.StatusServiceUnavailable, tc.code, "preflight", afterRebuild})
+				}
 			}
-			assertFixtureBackoffWaits(t, e)
+			if !reflect.DeepEqual(attempts, expected) {
+				t.Errorf("Trace recorded refusals %+v, want all actual wire refusals %+v", attempts, expected)
+			}
+			assertFixtureBackoffWaits(t, e, waits...)
 			var modelCalls int
 			var usage int
 			calls, err := e.Store().ListLLMCalls(turn.ID)

@@ -762,18 +762,23 @@ func (r *recordingModel) base(ctx context.Context, in []*schema.Message, start t
 			chars += len(m.Content)
 		}
 	}
-	record := CallRecord{
-		AgentID:    r.agentID,
-		ProviderID: r.providerID,
-		Model:      r.model,
-		InputMsgs:  len(in),
-		InputChars: chars,
-		Duration:   time.Since(start),
+
+	return CallRecord{
+		AgentID:          r.agentID,
+		WorkerGeneration: r.workerGeneration(ctx),
+		ProviderID:       r.providerID,
+		Model:            r.model,
+		InputMsgs:        len(in),
+		InputChars:       chars,
+		Duration:         time.Since(start),
 	}
+}
+
+func (r *recordingModel) workerGeneration(ctx context.Context) int {
 	if identity, ok := swarm.ToolCaller(ctx); ok && identity.AgentID == r.agentID && identity.Generation > 0 {
-		record.WorkerGeneration = identity.Generation
+		return identity.Generation
 	}
-	return record
+	return 0
 }
 
 func tokenUsageOf(msg *schema.Message) *schema.TokenUsage {

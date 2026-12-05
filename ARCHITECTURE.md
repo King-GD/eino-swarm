@@ -1475,8 +1475,10 @@ Trace records eligible continuation refusals and Responses state failures as
 `model_attempt_rejected` events, with the wire status, recognized code, phase,
 recovery decision and validated Gateway request ID when available. The
 decision describes what the adapter allowed. Stop can cancel the request before
-the allowed send. Trace stores this metadata separately from the logical model
-call and its usage.
+the allowed send. A wire-confirmed unpinned Responses route refusal records
+`return_refusal` on every attempt, including the final exhausted probe. The
+existing origin policy decides what follows. Trace stores attempt metadata
+separately from the logical model call and its usage.
 Account capability checks reuse the tracked request's admission and source-policy
 hold. Per-agent telemetry keeps that same gate identity, so a cancelled cooldown
 records only the wait and never an HTTP call. Capability revocation is still
