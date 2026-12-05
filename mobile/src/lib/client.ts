@@ -12,7 +12,10 @@ import {
   TYPE_LABEL,
   TYPE_PUNCH_PING,
   unmarshalFrame,
+  type Frame,
 } from "./frame"
+import { PunchController } from "./punch"
+import { openUdpSocket, type UdpSocket } from "./udp-socket"
 import { parseOffer, type Offer } from "./offer"
 import { softwareVersion } from "./app-update"
 import { deviceLabel, hubDeviceFields } from "./device"
@@ -147,6 +150,10 @@ export type DeviceLinkOpts = {
   keepAliveMs?: number
   rpcTimeoutMs?: number
   version?: string
+  /** LAN UDP endpoints from the QR / saved link; preferred punch targets. */
+  lan?: string[]
+  onPathChange?: (path: string) => void
+  openUdp?: typeof openUdpSocket
 }
 
 export async function redeemOffer(
@@ -184,9 +191,15 @@ export function linkFromBind(bound: {
   identity: Identity
   redeemed: RedeemResult
   version: string
+  lan?: string[]
+  onPathChange?: DeviceLinkOpts["onPathChange"]
+  openUdp?: DeviceLinkOpts["openUdp"]
 }): DeviceLink {
   return new DeviceLink(bound.identity, bound.redeemed.hostPub, bound.redeemed.sessionID, {
     version: bound.version,
+    lan: bound.lan,
+    onPathChange: bound.onPathChange,
+    openUdp: bound.openUdp,
   })
 }
 
@@ -201,10 +214,15 @@ export class DeviceLink {
   private readonly rpcTimeoutMs: number
   private readonly version: string
   private readonly bindingScoped: boolean
+  private readonly lan: string[]
+  private readonly openUdp: typeof openUdpSocket
+  private punch: PunchController | null = null
+  private udp: UdpSocket | null = null
   path = "relay"
   sessionIDHex = ""
   onPush?: (resp: RemoteResponse) => void
   onDisconnect?: (err: Error) => void
+  onPathChange?: (path: string) => void
 
   constructor(
     readonly identity: Identity,
@@ -217,6 +235,9 @@ export class DeviceLink {
     this.rpcTimeoutMs = opts.rpcTimeoutMs ?? RPC_TIMEOUT_MS
     this.version = opts.version ?? ""
     this.bindingScoped = opts.bindingScoped ?? false
+    this.lan = opts.lan ?? []
+    this.onPathChange = opts.onPathChange
+    this.openUdp = opts.openUdp ?? openUdpSocket
   }
 
   alive(): boolean {
@@ -257,6 +278,7 @@ export class DeviceLink {
       })
       this.announceLabels()
       await this.handshake()
+      await this.startPunch()
       ws.onmessage = (ev) => this.onMessage(ev)
       ws.onerror = () => {
         window.setTimeout(() => {
@@ -267,6 +289,7 @@ export class DeviceLink {
       this.startKeepAlive()
     } catch (error) {
       if (this.ws === ws) { this.ws = null; this.sess = null }
+      this.stopPunch()
       ws.close()
       throw error
     }
@@ -351,11 +374,17 @@ export class DeviceLink {
     }
   }
 
-  private onFrame(fr: ReturnType<typeof unmarshalFrame>) {
+  private onFrame(fr: Frame) {
+    if (this.punch?.handleRelayFrame(fr)) return
     if (fr.type !== TYPE_DATA || !this.sess) return
+    this.deliverSealed(fr.payload)
+  }
+
+  private deliverSealed(payload: Uint8Array) {
+    if (!this.sess) return
     let plain: Uint8Array
     try {
-      plain = this.sess.open(fr.payload)
+      plain = this.sess.open(payload)
     } catch {
       return
     }
@@ -364,6 +393,10 @@ export class DeviceLink {
       resp = decodeResponse(plain)
     } catch {
       return
+    }
+    if (resp.path && resp.path !== this.path) {
+      this.path = resp.path
+      this.onPathChange?.(this.path)
     }
     deliverResponse(this.pending, resp, this.onPush)
   }
@@ -400,15 +433,15 @@ export class DeviceLink {
     })
     signal?.addEventListener("abort", abort, { once: true })
     try {
-      this.ws.send(
-        marshalFrame({
-          type: TYPE_DATA,
-          dst: this.hostPub,
-          src: this.identity.pub,
-          sessionID: this.sessionID,
-          payload: this.sess.seal(encodeRequest(req)),
-        }),
-      )
+      const raw = marshalFrame({
+        type: TYPE_DATA,
+        dst: this.hostPub,
+        src: this.identity.pub,
+        sessionID: this.sessionID,
+        payload: this.sess.seal(encodeRequest(req)),
+      })
+      const via = this.punch ? await this.punch.sendSealedData(raw) : "relay"
+      if (via !== "direct") this.ws.send(raw)
     } catch {
       this.drop(new LinkFault("offline", "network"))
     }
@@ -422,6 +455,7 @@ export class DeviceLink {
   close() {
     this.closing = true
     this.stopKeepAlive()
+    this.stopPunch()
     const ws = this.ws
     this.ws = null
     this.sess = null
@@ -431,6 +465,48 @@ export class DeviceLink {
     } catch {
       // already gone
     }
+  }
+
+  private async startPunch() {
+    if (!this.sess || !this.ws) return
+    this.stopPunch()
+    const punch = new PunchController(
+      this.hostPub,
+      this.identity.pub,
+      this.sessionID,
+      {
+        sendRelay: (fr) => {
+          if (!this.ws || this.ws.readyState !== 1) return
+          try {
+            this.ws.send(marshalFrame(fr))
+          } catch {
+            this.drop(new LinkFault("offline", "network"))
+          }
+        },
+        onPath: (path) => {
+          this.path = path
+          this.onPathChange?.(path)
+        },
+      },
+      this.lan,
+    )
+    punch.attachSession(this.sess)
+    const udp = await this.openUdp((from, bytes) => {
+      const fr = punch.handleUdp(from, bytes)
+      if (fr?.type === TYPE_DATA) this.deliverSealed(fr.payload)
+    })
+    this.udp = udp
+    punch.attachUdp(udp)
+    this.punch = punch
+    punch.start()
+  }
+
+  private stopPunch() {
+    this.punch?.stop()
+    this.punch = null
+    const udp = this.udp
+    this.udp = null
+    void udp?.close()
   }
 
   private startKeepAlive() {
@@ -469,6 +545,7 @@ export class DeviceLink {
     if (this.closing || this.dropped) return
     this.dropped = true
     this.stopKeepAlive()
+    this.stopPunch()
     const ws = this.ws
     this.ws = null
     this.sess = null
@@ -539,6 +616,7 @@ export async function bindFromURI(
     hostPub: bytesToB64url(redeemed.hostPub),
     sessionID: bytesToHex(redeemed.sessionID),
     fingerprint: fingerprint(redeemed.hostPub),
+    lan: offer.lan.length ? offer.lan : undefined,
   }
   return { offer, saved, identity, redeemed, version }
 }
@@ -547,12 +625,19 @@ export async function openSaved(
   saved: SavedLink,
   identity = loadOrCreateIdentity(),
   open?: (url: string, protocol: string) => WebSocket,
+  opts: Pick<DeviceLinkOpts, "onPathChange" | "openUdp"> = {},
 ): Promise<DeviceLink> {
   const link = new DeviceLink(
     identity,
     b64urlToBytes(saved.hostPub),
     hexToBytes(saved.sessionID),
-    { version: await softwareVersion(), bindingScoped: Boolean(saved.gatewayOwnerID) },
+    {
+      version: await softwareVersion(),
+      bindingScoped: Boolean(saved.gatewayOwnerID),
+      lan: saved.lan,
+      onPathChange: opts.onPathChange,
+      openUdp: opts.openUdp,
+    },
   )
   await link.connect(saved.hubURL, saved.ticket, open)
   return link

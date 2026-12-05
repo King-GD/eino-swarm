@@ -496,6 +496,8 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-210 Pair a phone with a PC
 
+- Pairlink prefers a punched UDP direct path on the same LAN when native UDP is available; otherwise it stays on the hub relay. The phone header and Settings → Phone show distinct direct/relay icons, and RPC `path` follows the live plane after an upgrade. Evidence: `mobile/src/lib/path-plane.test.ts`, `mobile/src/lib/punch.test.ts`, `mobile/src/components/host-chrome.test.tsx`, `internal/remote/pump_path_test.go`, `internal/remote/binding_test.go`. (`C-006`)
+
 - PC model choices refresh after acknowledged mode changes and account-policy changes without reconnecting the PC. Older PCs lacking Gateway capability metadata show an update notice. (`C-006`; `mobile/src/lib/model-source-refresh.test.ts`)
 
 - 多 PC 共用同一 Hub 的手机物理长连接，各自保留独立加密会话、RPC 与任务视图；周期心跳及后台补连不会挤掉当前 PC。未变化的启动元数据不触发整页状态更新。关闭或超时一台 PC 只释放其逻辑会话。关联契约：`C-006`；实现与回归用例：`mobile/src/lib/hub-socket.ts`、`mobile/src/lib/client.ts`、`mobile/src/lib/multi-pc-link.test.ts`。

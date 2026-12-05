@@ -20,6 +20,7 @@ export type RemoteLink = {
   announceDevice(label?: string): Promise<RemoteResponse | undefined>
   onPush?: (resp: RemoteResponse) => void
   onDisconnect?: (err: Error) => void
+  onPathChange?: (path: string) => void
 }
 
 export async function openLink(saved: SavedLink): Promise<RemoteLink> {

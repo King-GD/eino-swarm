@@ -21,20 +21,20 @@ type sideChatJob struct {
 
 func (p *LinkPump) dispatchSideChat(req Request, frameBytes int) {
 	if !validSideChatID(req.ID) {
-		p.reply(fail("", p.path, p.sessionID, "bad_request", "valid request id required"))
+		p.reply(fail("", p.currentPath(), p.sessionID, "bad_request", "valid request id required"))
 		return
 	}
 	if req.V != 0 && req.V != ProtocolV {
-		p.reply(fail(req.ID, p.path, p.sessionID, "bad_version", "unsupported protocol version"))
+		p.reply(fail(req.ID, p.currentPath(), p.sessionID, "bad_version", "unsupported protocol version"))
 		return
 	}
 	if !validSideChatID(req.ThreadID) {
-		p.reply(fail(req.ID, p.path, p.sessionID, "bad_request", "valid thread_id required"))
+		p.reply(fail(req.ID, p.currentPath(), p.sessionID, "bad_request", "valid thread_id required"))
 		return
 	}
 	if strings.TrimSpace(req.Op) == OpSideChatCancel {
 		if !validSideChatID(req.CallID) || req.ID == req.CallID {
-			p.reply(fail(req.ID, p.path, p.sessionID, "bad_request", "valid side chat call_id required"))
+			p.reply(fail(req.ID, p.currentPath(), p.sessionID, "bad_request", "valid side chat call_id required"))
 			return
 		}
 		p.cancelSideChat(req)
@@ -45,7 +45,7 @@ func (p *LinkPump) dispatchSideChat(req Request, frameBytes int) {
 		return
 	}
 	if err := requireStartupReady(p.eng, OpSideChat); err != nil {
-		p.reply(mapErr(req.ID, p.path, p.sessionID, err))
+		p.reply(mapErr(req.ID, p.currentPath(), p.sessionID, err))
 		return
 	}
 	p.startSideChat(req)
@@ -97,7 +97,7 @@ func (p *LinkPump) runSideChat(ctx context.Context, cancel context.CancelFunc, r
 				cancel()
 				return
 			}
-			resp := okBase(req.ID, p.path, p.sessionID)
+			resp := okBase(req.ID, p.currentPath(), p.sessionID)
 			resp.Op, resp.ThreadID, resp.SideChatDelta = OpSideChatDelta, req.ThreadID, text
 			// The engine caps each answer at 8 KiB. That cap and bounded
 			// identifiers keep even fully escaped replies within one frame.
@@ -131,7 +131,7 @@ func (p *LinkPump) sideChatAllowed() bool {
 func (p *LinkPump) sideChatResult(req Request, answer string, err error) Response {
 	switch {
 	case err == nil:
-		resp := okBase(req.ID, p.path, p.sessionID)
+		resp := okBase(req.ID, p.currentPath(), p.sessionID)
 		resp.Op, resp.ThreadID, resp.SideChatAnswer = OpSideChat, req.ThreadID, answer
 		return resp
 	case errors.Is(err, engine.ErrInvalidSideChat):
@@ -154,7 +154,7 @@ func (p *LinkPump) sideChatResult(req Request, answer string, err error) Respons
 }
 
 func (p *LinkPump) sideChatFailure(req Request, code, message string) Response {
-	resp := fail(req.ID, p.path, p.sessionID, code, message)
+	resp := fail(req.ID, p.currentPath(), p.sessionID, code, message)
 	resp.Op, resp.ThreadID = OpSideChat, req.ThreadID
 	return resp
 }
@@ -168,7 +168,7 @@ func (p *LinkPump) cancelSideChat(req Request) {
 	if job := p.sideChat; job != nil && req.CallID == job.id && req.ThreadID == job.threadID {
 		job.cancel()
 	}
-	p.reply(okBase(req.ID, p.path, p.sessionID))
+	p.reply(okBase(req.ID, p.currentPath(), p.sessionID))
 }
 
 func (p *LinkPump) stopSideChat() {

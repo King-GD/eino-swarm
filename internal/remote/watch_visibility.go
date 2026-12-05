@@ -14,19 +14,19 @@ type watchViewLease struct {
 
 func (p *LinkPump) updateWatchVisibility(req Request) Response {
 	if req.WatchID == "" || req.ThreadID == "" || req.Viewing == nil {
-		return fail(req.ID, p.path, p.sessionID, "bad_request", "watch identity and visibility required")
+		return fail(req.ID, p.currentPath(), p.sessionID, "bad_request", "watch identity and visibility required")
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.watchID != req.WatchID || p.watching != req.ThreadID {
-		return fail(req.ID, p.path, p.sessionID, "bad_request", "watch is no longer current")
+		return fail(req.ID, p.currentPath(), p.sessionID, "bad_request", "watch is no longer current")
 	}
 	if !*req.Viewing {
 		p.releaseTranscriptView()
 	} else {
 		p.renewTranscriptView()
 	}
-	return okBase(req.ID, p.path, p.sessionID)
+	return okBase(req.ID, p.currentPath(), p.sessionID)
 }
 
 func (p *LinkPump) renewTranscriptView() {

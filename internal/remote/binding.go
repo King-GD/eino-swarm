@@ -7,6 +7,7 @@ import (
 
 // Binding is a hub row plus what this PC has learned about the phone.
 // The hub still only has a fingerprint; device/last_seen come from hello.
+// Path and Online are the hub's live pairlink observation (relay/direct).
 type Binding struct {
 	ID        string `json:"id"`
 	DeviceFP  string `json:"device_fp"`
@@ -14,6 +15,8 @@ type Binding struct {
 	CreatedAt string `json:"created_at"`
 	LastSeen  string `json:"last_seen,omitempty"`
 	SessionID string `json:"session_id"`
+	Online    bool   `json:"online,omitempty"`
+	Path      string `json:"path,omitempty"`
 }
 
 func decorateBindings(rows []client.BindingView, devices []store.RemoteDevice) []Binding {
@@ -26,6 +29,7 @@ func decorateBindings(rows []client.BindingView, devices []store.RemoteDevice) [
 		b := Binding{
 			ID: r.ID, DeviceFP: r.DeviceFP,
 			CreatedAt: r.CreatedAt, SessionID: r.SessionID,
+			Online: r.Online, Path: r.Path,
 		}
 		if d, ok := byFP[r.DeviceFP]; ok {
 			b.Device = d.Label

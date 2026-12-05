@@ -17,6 +17,8 @@ export type SavedLink = {
   sessionID: string
   fingerprint: string
   label?: string
+  /** Host UDP endpoints from the pairing offer; used to prefer LAN direct. */
+  lan?: string[]
   gatewayOrigin?: string
   gatewayOwnerID?: string
   gatewayHostID?: string
@@ -41,6 +43,9 @@ function asLink(v: unknown): SavedLink | null {
   if (!v || typeof v !== "object") return null
   const row = v as Partial<SavedLink>
   if (!row.hubURL || !row.ticket || !row.hostPub || !row.sessionID) return null
+  const lan = Array.isArray(row.lan)
+    ? row.lan.filter((ep): ep is string => typeof ep === "string" && Boolean(ep.trim()))
+    : undefined
   return {
     hubURL: row.hubURL,
     ticket: row.ticket,
@@ -48,6 +53,7 @@ function asLink(v: unknown): SavedLink | null {
     sessionID: row.sessionID,
     fingerprint: row.fingerprint || row.hostPub,
     label: row.label,
+    lan: lan?.length ? lan : undefined,
     gatewayOrigin: row.gatewayOrigin,
     gatewayOwnerID: row.gatewayOwnerID,
     gatewayHostID: row.gatewayHostID,

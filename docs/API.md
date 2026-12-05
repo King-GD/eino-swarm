@@ -1354,11 +1354,14 @@ a high-contrast QR of that URI.
 ```json
 {"bindings": [{"id": "…", "device_fp": "abcd1234efgh5678",
                "device": "…", "created_at": "…",
-               "last_seen": "…", "session_id": "…"}]}
+               "last_seen": "…", "session_id": "…",
+               "online": true, "path": "direct"}]}
 ```
 
 `device` and `last_seen` are what this PC learned after the phone
-connected (`hello`). They are omitted until then. No Host Token, no
+connected (`hello`). They are omitted until then. `online` and `path`
+(`relay` or `direct`) are the hub's live pairlink observation for that
+binding; Settings → Phone shows a distinct icon for each. No Host Token, no
 session keys. Settings → Phone does not show a pairing QR. It reads this
 list when the page opens.
 
