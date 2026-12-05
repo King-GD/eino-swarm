@@ -30,6 +30,8 @@ import {
   OpRefreshCatalog,
   OpGetTimeouts,
   OpSetTimeouts,
+  OpGetCompletionLimit,
+  OpSetCompletionLimit,
   OpEvent,
   OpFiles,
   OpFileChunk,
@@ -110,6 +112,7 @@ export class MockHost {
   private timeoutLoadFailures = this.timeoutScenario === "load-fail" ? 1 : 0
   private timeoutSaveFailures = this.timeoutScenario === "save-fail" ? 1 : 0
   private timeoutSettings = mockPCTimeouts(this.timeoutScenario)
+  private completionLimit = 16384
   takeTimeoutFailure(saving: boolean) {
     if (saving ? this.timeoutSaveFailures <= 0 : this.timeoutLoadFailures <= 0) return false
     if (saving) this.timeoutSaveFailures--; else this.timeoutLoadFailures--
@@ -129,6 +132,12 @@ export class MockHost {
       if (p.first_byte_timeout_seconds !== undefined) old.first_byte_timeout_seconds = p.first_byte_timeout_seconds
       old.effective_first_byte_timeout_seconds = this.timeoutSettings.model_timeouts?.first_byte_timeout_seconds || old.first_byte_timeout_seconds
     }
+    return true
+  }
+  readCompletionLimit(): number { return this.completionLimit }
+  updateCompletionLimit(value: number | undefined): boolean {
+    if (!Number.isSafeInteger(value) || (value ?? 0) < 1) return false
+    this.completionLimit = value!
     return true
   }
   private askFailures = new URLSearchParams(location.search).get("askfail") === "1" ? 1 : 0
@@ -839,6 +848,14 @@ export class MockLink {
         if (this.host.takeTimeoutFailure(saving)) return this.ok({ id, ok: false, code: saving ? "save_failed" : "unavailable" })
         if (saving && !this.host.updateTimeoutSettings(req.timeout_settings)) return this.ok({ id, ok: false, code: "bad_request" })
         return this.ok({ id, timeout_settings: this.host.readTimeoutSettings() })
+      }
+      case OpGetCompletionLimit:
+      case OpSetCompletionLimit: {
+        const saving = req.op === OpSetCompletionLimit
+        if (saving && !this.host.updateCompletionLimit(req.max_completion_tokens)) {
+          return this.ok({ id, ok: false, code: "bad_request" })
+        }
+        return this.ok({ id, max_completion_tokens: this.host.readCompletionLimit() })
       }
       case OpCatalog:
         return this.ok({

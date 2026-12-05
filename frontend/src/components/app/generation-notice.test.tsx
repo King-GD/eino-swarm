@@ -1,9 +1,11 @@
-import { render, screen } from "@testing-library/react"
+import { fireEvent, render, screen } from "@testing-library/react"
 import { expect, it } from "vitest"
 import { AgentFailure } from "./agent-failure"
 import { AgentTranscript } from "./agent-transcript"
+import { GenerationNotice } from "./generation-notice"
 import { emptyTranscript, reduceEvents } from "@/lib/transcript"
 import { useApp } from "@/store/app"
+import { useSettingsSheet } from "@/store/settings-sheet"
 
 it.each(["pending", "recovered", "none"])("shows the durable reason and %s recovery in agent detail without a failure banner", (recovery) => {
   useApp.setState({ locale: "en" })
@@ -12,6 +14,40 @@ it.each(["pending", "recovered", "none"])("shows the durable reason and %s recov
   expect(screen.getByTestId("generation-notice")).toHaveTextContent(/output budget/)
   expect(screen.getByTestId("generation-notice")).toHaveTextContent(recovery === "pending" ? /pending/ : recovery === "recovered" ? /resumed/ : /not scheduled/)
   expect(screen.getByTestId("generation-notice")).not.toHaveClass("text-destructive")
+})
+
+it("opens Max completion tokens when an output-limit interruption has no automatic recovery", () => {
+  useApp.setState({ locale: "en" })
+  useSettingsSheet.setState({ open: false, section: "general", focus: undefined })
+  const state = reduceEvents(emptyTranscript(), [{
+    thread_id: "th", turn_id: "turn", agent_id: "manager", kind: "generation_interrupted", seq: 2,
+    text: JSON.stringify({
+      reason: "output_limit",
+      detail: "the model used its whole output budget before it produced an answer",
+      recovery: "none",
+    }),
+    created_at: "",
+  }])
+  const block = state.agents.manager.blocks.find((row) => row.generation)
+  expect(block?.generation).toBeTruthy()
+  render(<GenerationNotice block={block!} />)
+  expect(screen.getByText("You can raise the per-request output limit in Settings.")).toBeVisible()
+  fireEvent.click(screen.getByRole("button", { name: "Max completion tokens" }))
+  expect(useSettingsSheet.getState()).toMatchObject({
+    open: true, section: "swarm", focus: "max_completion_tokens",
+  })
+})
+
+it("keeps automatic recovery notices free of a settings link while recovery is pending", () => {
+  useApp.setState({ locale: "en" })
+  const state = reduceEvents(emptyTranscript(), [{
+    thread_id: "th", turn_id: "turn", agent_id: "manager", kind: "generation_interrupted", seq: 2,
+    text: JSON.stringify({ reason: "output_limit", detail: "max tokens", recovery: "pending" }),
+    created_at: "",
+  }])
+  const block = state.agents.manager.blocks.find((row) => row.generation)
+  render(<GenerationNotice block={block!} />)
+  expect(screen.queryByRole("button", { name: "Max completion tokens" })).toBeNull()
 })
 
 it.each([

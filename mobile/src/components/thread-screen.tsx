@@ -573,6 +573,7 @@ export function ThreadScreen({
                   historyAgent={selectedAgent?.id}
                   providerId={detail.provider_id}
                   imageOwner={fileLink ? { link: fileLink, threadId: detail.id } : undefined}
+                  hostLink={fileLink}
                   running={selectedAgent ? selectedAgent.status === "running" : running}
                   onContinue={agentPage === "chat" && detail.running?.awaiting_continue !== false ? onContinue : undefined}
                   failureRetry={agentPage === "chat" ? failureRetry : undefined}

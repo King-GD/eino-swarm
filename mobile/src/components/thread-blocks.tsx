@@ -40,8 +40,10 @@ import { MarqueeText } from "../../../frontend/src/components/app/marquee"
 import { bindGraphTextSource } from "../../../frontend/src/lib/graph/corrections"
 import { cloudToolArguments } from "../../../frontend/src/lib/cloud-tool-arguments"
 import { isModelRequestBlocked, visibleModelRequestNotices } from "../../../frontend/src/lib/model-request-blocked"
+import { isOutputBudgetError } from "../../../frontend/src/lib/output-budget"
+import { CompletionLimitEditor } from "./completion-limit-editor"
 
-export function renderBlock(b: CompactBlock, imageOwner?: TranscriptImageOwner, providerId?: string, thoughtPreview?: string) {
+export function renderBlock(b: CompactBlock, imageOwner?: TranscriptImageOwner, providerId?: string, thoughtPreview?: string, hostLink?: RemoteLink | null) {
   const graphSource = b.streaming || b.graphSource?.rawText !== b.text ? undefined : b.graphSource
   if (b.kind === "turn_end") {
     const at = new Date(b.text)
@@ -107,14 +109,19 @@ export function renderBlock(b: CompactBlock, imageOwner?: TranscriptImageOwner, 
   }
   if (b.kind === "error" || (b.kind === "finish" && b.failed)) {
     if (isModelRequestBlocked(b.text)) return <ModelRequestBlockedNotice />
-    return <p className="text-sm text-destructive">{localizeNotice(b.text)}</p>
+    return (
+      <div>
+        <p className="text-sm text-destructive">{localizeNotice(b.text)}</p>
+        {hostLink && isOutputBudgetError(b.text) ? <CompletionLimitEditor link={hostLink} /> : null}
+      </div>
+    )
   }
   if (b.kind === "finish" && b.cancelled) {
     return <p className="text-[11px] text-muted-foreground">{b.text || t("thread.agent.cancelled")}</p>
   }
   if (b.kind === "notice") {
     if (b.backoff?.recovered || b.backoff?.resolvedAt) return null
-    if (b.generation) return <GenerationNotice block={b} />
+    if (b.generation) return <GenerationNotice block={b} hostLink={hostLink} />
     if (b.backoff) return <BackoffNotice block={b} text={localizeNotice(b.text)} />
     const text = localizeNotice(b.text)
     if (!text) return null
@@ -370,6 +377,7 @@ export function ThreadLog({
   failureRetry,
   retryDisabled,
   imageOwner,
+  hostLink,
   providerId,
   historyWork = [],
   historyAgent = "manager",
@@ -384,6 +392,7 @@ export function ThreadLog({
   failureRetry?: FailureRetry
   retryDisabled?: boolean
   imageOwner?: TranscriptImageOwner
+  hostLink?: RemoteLink | null
   providerId?: string
   historyWork?: HistoryWork[]
   historyAgent?: string
@@ -445,7 +454,7 @@ export function ThreadLog({
           : item.block.imageGeneration
           ? <PairedImageResult data={item.block.imageGeneration} link={imageOwner?.link} threadId={imageOwner?.threadId} />
           : pause ? <IterationLimitCard pause={pause}
-              onContinue={actionable ? onContinue : undefined} disabled={continueDisabled} /> : renderBlock(item.block, imageOwner, providerId)
+              onContinue={actionable ? onContinue : undefined} disabled={continueDisabled} /> : renderBlock(item.block, imageOwner, providerId, undefined, hostLink)
         return [...(lazy ?? []), ...(node ? [
           <div key={item.block.id} className="min-w-0 max-w-full"
             data-phone-turn={item.block.turnId} data-phone-prompt={item.block.kind === "user" ? "" : undefined}

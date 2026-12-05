@@ -495,7 +495,7 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 
 ## C-009 Editable configuration and scheduled waits
 
-- 单次输出上限 `swarm.max_completion_tokens` 默认 64000，新建配置或缺失／非正数的值采用默认值。升级保留已保存的正数。Chat Completions 和 Responses 分别通过 `max_tokens` 与 `max_output_tokens` 请求该额度。已知上下文窗口大于预留时，自动压缩同时预留此额度与 `compact_output_reserve` 中较大者。关联 `F-170`；验证见 `internal/config/config_test.go`、`internal/config/compact_trigger_test.go`、`internal/provider/completion_limit_test.go`。
+- 单次输出上限 `swarm.max_completion_tokens` 默认 64000，新建配置或缺失／非正数的值采用默认值。升级保留已保存的正数。Chat Completions 和 Responses 分别通过 `max_tokens` 与 `max_output_tokens` 请求该额度。已知上下文窗口大于预留时，自动压缩同时预留此额度与 `compact_output_reserve` 中较大者。Desktop/Web（含 Linux 服务端）在 Settings → Swarm 可编辑；额度中断且无自动恢复时，`generation_interrupted` 与 turn 错误均提供聚焦入口。已配对手机通过 `get_completion_limit`／`set_completion_limit` 读写主机该项，非法值 `bad_request`、旧主机 `unknown_op`。关联 `F-170`；验证见 `internal/config/config_test.go`、`internal/config/compact_trigger_test.go`、`internal/provider/completion_limit_test.go`、`internal/remote/completion_limit_test.go`、`frontend/src/components/app/generation-notice.test.tsx`、`mobile/src/components/completion-limit-editor.test.tsx`。
 
 - 独立定时任务以准确 schedule ID 和认领时 run kind 标识结果。在所选项目内复用最早仍存在的 findings 会话，保留每次检查自己的 turn、run、Trace 和 unread 以及历史重复会话。查找失败不创建替代会话。无发现的 run 保持 quiet。无人观看的自动空检查才触发静默归档规则，已有发现的会话保留原归档状态、完成水位和最近活动时间。PC HTTP 与配对手机列表按持久 run 提供来源，已删除来源保留 ID 并取消入口。同项目 wake 及来源会话继续使用原执行边界。关联 `F-150`；证据：`internal/engine/schedule_findings_thread_test.go`、`internal/store/schedule_findings_test.go`、`frontend/e2e/schedules.spec.ts`、`mobile/e2e/schedule-findings-source.spec.ts`。
 
