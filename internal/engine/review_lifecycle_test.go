@@ -17,7 +17,7 @@ import (
 // Catalog folding is deterministic and still needed when evidence cannot be
 // read for an LLM review. Failing closed must not invent a zero-worker proof.
 func TestLifecycleHistoryReadFailurePreservesSkillFolding(t *testing.T) {
-	for _, mode := range []string{"review", "disabled", "manager-wrote"} {
+	for _, mode := range []string{"review", "disabled", "current-turn-unavailable", "manager-wrote"} {
 		t.Run(mode, func(t *testing.T) {
 			e := newTestEngine(t)
 			e.Config().Memory.AutoReview = mode != "disabled"
@@ -37,19 +37,28 @@ func TestLifecycleHistoryReadFailurePreservesSkillFolding(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var fullReads atomic.Int32
-			failure := errors.New("fixture: lifecycle history unavailable")
+			var fullReads, turnReads atomic.Int32
+			failure := errors.New("fixture: review evidence unavailable")
 			const callback = "fixture_history_read_failure"
 			err = e.Store().DB().Callback().Query().Before("gorm:query").Register(callback, func(tx *gorm.DB) {
-				if tx.Statement.Table == "events" && strings.Contains(fmt.Sprint(tx.Statement.Clauses["WHERE"].Expression), "thread_id = ? AND seq > ?") {
+				if tx.Statement.Table != "events" {
+					return
+				}
+				where := fmt.Sprint(tx.Statement.Clauses["WHERE"].Expression)
+				if strings.Contains(where, "turn_id = ?") {
+					turnReads.Add(1)
+					if mode == "disabled" || mode == "current-turn-unavailable" {
+						_ = tx.AddError(failure)
+					}
+				}
+				if strings.Contains(where, "thread_id = ? AND seq > ?") {
 					fullReads.Add(1)
-					_ = tx.AddError(failure) // Injected into the statement and returned by the query.
+					_ = tx.AddError(failure)
 				}
 			})
 			if err != nil {
 				t.Fatal(err)
 			}
-			t.Cleanup(func() { _ = e.Store().DB().Callback().Query().Remove(callback) })
 			e.scheduleReview(th.ID, turn, store.TurnDone, pc, "finished")
 			if !e.reviews.stop(2 * time.Second) {
 				t.Fatal("the deterministic fold did not finish")
@@ -66,12 +75,16 @@ func TestLifecycleHistoryReadFailurePreservesSkillFolding(t *testing.T) {
 					t.Fatal("reviewer ran without authoritative history")
 				}
 			}
-			want := int32(0)
-			if mode != "disabled" {
-				want = 1
+			wantFull, wantTurn := int32(1), int32(1)
+			if mode == "disabled" || mode == "current-turn-unavailable" {
+				wantFull = 0
 			}
-			if fullReads.Load() != want {
-				t.Fatalf("unnecessary history read in %s: %d, want %d", mode, fullReads.Load(), want)
+			if mode == "disabled" {
+				wantTurn = 0
+			}
+			if fullReads.Load() != wantFull || turnReads.Load() != wantTurn {
+				t.Fatalf("review read full history %d times (want %d), current turn %d times (want %d)",
+					fullReads.Load(), wantFull, turnReads.Load(), wantTurn)
 			}
 		})
 	}
@@ -135,9 +148,11 @@ func TestReviewEvidenceFailureDoesNotStartAReviewer(t *testing.T) {
 		t.Fatal(err)
 	}
 	failure := errors.New("fixture: events unavailable")
+	var failReads atomic.Bool
+	failReads.Store(true)
 	const callback = "fixture_all_event_reads_fail"
 	if err := e.Store().DB().Callback().Query().Before("gorm:query").Register(callback, func(tx *gorm.DB) {
-		if tx.Statement.Table == "events" {
+		if tx.Statement.Table == "events" && failReads.Load() {
 			_ = tx.AddError(failure) // Injected into the statement and returned by the query.
 		}
 	}); err != nil {
@@ -147,12 +162,11 @@ func TestReviewEvidenceFailureDoesNotStartAReviewer(t *testing.T) {
 	if _, err := e.ReviewTurn(th.ID); !errors.Is(err, failure) {
 		t.Fatalf("manual review hid its unavailable evidence: %v", err)
 	}
-	if err := e.Store().DB().Callback().Query().Remove(callback); err != nil {
-		t.Fatal(err)
-	}
+	failReads.Store(false)
 	if _, err := e.ReviewTurn(th.ID); !errors.Is(err, ErrIdle) {
 		t.Fatalf("an empty turn invented lifecycle evidence to review: %v", err)
 	}
+	settleReviewProtocol(t, e)
 	calls, err := e.Store().ListLLMCalls(turn.ID)
 	if err != nil || len(calls) != 0 {
 		t.Fatalf("a reviewer ran without actual reviewable work: %+v, %v", calls, err)

@@ -418,6 +418,11 @@ receives that history as runtime state. It does not count the old roster as
 workers created by the new turn. Use that turn's Trace to check actual
 creation and resume activity.
 
+When the manager is waiting for a worker's result, worker activity remains
+visible in the Agents tab. A new result or a message to the manager can wake
+the original turn without periodic model calls to ask whether the worker is
+still running. Use **Stop** to cancel the turn.
+
 An ordinary turn without an executable goal or a next conversation wake must
 collect each worker's current result with `wait_agents`, or explicitly discard
 that work with `close_agent`, before it can complete. A finished worker still
@@ -579,6 +584,15 @@ manager must first finish that wait with `report_schedule(keep:false)` or
 cancel it. The final check can then complete the objective. Conflicting calls
 return a recoverable tool error. Human-created waits and independent jobs keep
 their own lifecycle.
+
+Use `/goal --verify "<command>" <objective>` to give a goal an executable
+completion check. Quote the command as a JSON string. The manager runs it
+with `exec` in the task's default working directory after finishing the
+work and collecting delegated results. When the command exits successfully,
+the manager can cite that call in `complete_goal`. The goal remains open when
+the check fails or its execution receipt is missing or stale. Trace records the
+verified tool call and event sequence when the goal completes. The exact
+registered check keeps any sleep in the command as written.
 
 Reports that a future check was arranged are checked against saved, currently
 effective plans before the manager's prose is shown. A failed or missing

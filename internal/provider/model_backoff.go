@@ -119,7 +119,7 @@ func (r *recordingModel) admitBackoff(ctx context.Context) (context.Context, fun
 // This sees only errors inside a model call. Tool decoder errors and context
 // overflow happen outside it or are explicit 4xx API rejections.
 func isBackoffFailure(err error) bool {
-	if err == nil || errors.Is(err, context.Canceled) || IsHostedMCPFailure(err) {
+	if err == nil || errors.Is(err, context.Canceled) || IsHostedMCPFailure(err) || IsResponsesStateUnavailable(err) || IsGatewayLoggingUnavailable(err) {
 		return false
 	}
 	var transport net.Error
@@ -157,7 +157,7 @@ const hostedToolTimeoutCode = "hosted_tool_timeout"
 // IsHostedMCPFailure recognizes an explicit Gateway hosted-tool terminal response.
 // Prior tool rounds may already have executed and incurred charges.
 func IsHostedMCPFailure(err error) bool {
-	switch hostedToolErrorCode(err) {
+	switch modelAPIErrorCode(err) {
 	case "mcp_tool_unavailable", "mcp_tool_limit_exceeded", "mcp_tool_result_too_large", hostedToolTimeoutCode:
 		return true
 	default:
@@ -167,10 +167,10 @@ func IsHostedMCPFailure(err error) bool {
 
 // IsHostedToolTimeout identifies a Gateway tool deadline by its public code.
 func IsHostedToolTimeout(err error) bool {
-	return hostedToolErrorCode(err) == hostedToolTimeoutCode
+	return modelAPIErrorCode(err) == hostedToolTimeoutCode
 }
 
-func hostedToolErrorCode(err error) string {
+func modelAPIErrorCode(err error) string {
 	var api *einoopenai.APIError
 	var sdk *openai.APIError
 	var code any

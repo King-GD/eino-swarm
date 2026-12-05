@@ -362,6 +362,7 @@ This is the current user-facing capability map. The code and tests named below a
 - 目标编辑：历史 fire 类型冻结、目标与状态编辑及活动上限原子提交；事务内先复查实际 active／paused，拒绝快照读取后进入 done／cancelled 的行，不能部分冻结历史或改投；已领取旧 wake 保持归属，移走最后 wake 后恢复原目标或收尾 worker。证据：`internal/engine/schedule_retarget_test.go`、`internal/store/schedule_retarget_test.go`、`internal/engine/schedule_retarget_cancel_race_test.go`、`internal/store/schedule_retarget_terminal_test.go`。
 
 - 完成范围：定时轮次自己的 manager thread wake 仍有后续触发，或本轮新排了这类等待时，`complete_goal` 返回可恢复冲突；完成该等待后才能完成长期目标。同轮先完成目标再重新排等待也返回冲突；人工和独立任务的等待保持独立。证据：`internal/engine/goal_schedule_completion_test.go`, `frontend/e2e/goal-schedule.spec.ts`；关联契约：`C-009`, `C-012`。
+- 目标完成验证。应用对话支持 `/goal --verify "<命令>" <目标>`，命令以 JSON 字符串写入。主管在收取委派结果并完成其他工具操作后，用默认工作目录实际运行该命令，再在独立的 `complete_goal` 调用中提交 `verification_call_id`。引擎核对同一活动轮次、当前目标、实际执行命令、工作目录及成功退出回执。验证失败时目标保持开放。验证通过后，完成事件在 Trace 中引用工具调用及结果序号。普通 `/goal` 继续支持语义验收。实现与验证见 `internal/engine/goal_verification.go`、`internal/store/goal_verification.go`、`internal/engine/goal_verification_http_test.go`、`frontend/e2e/goal-schedule.spec.ts`。
 - 续轮模型请求遵循 `F-130` 的共享服务退避（`C-029`），新 turn 不重置故障档位。
 - 续轮 worker 身份和状态沿用 `F-130` 的历史状态快照，不把历史总数当成本轮创建量。关联契约：`C-019`；证据：`internal/engine/resume_workers.go`、`internal/engine/worker_roster_test.go`、`frontend/e2e/worker-roster-history.spec.ts`。
 

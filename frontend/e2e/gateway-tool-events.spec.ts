@@ -139,6 +139,40 @@ test("desktop keeps the completed hosted receipt when the parent stream drops", 
   expect(await (await request.get("/__fixture/interrupted-requests")).text()).toBe("1")
 })
 
+test("desktop traces an ambiguous Gateway logging refusal once without replay", async ({ page, request }) => {
+  const requestID = "0123456789abcdef0123456789abcdef"
+  const history = /\/api\/threads\/[^/]+\/log(?:\?|$)/
+  const message = "Gateway request logging is temporarily unavailable. The request outcome is unknown."
+  const transcript = page.getByTestId("transcript")
+  const expectTrace = async () => {
+    await page.getByRole("tab", { name: "Trace", exact: true }).click()
+    await page.getByTestId("trace-log-toggle").click()
+    const log = page.getByTestId("trace-log")
+    await expect(log.getByText("model_attempt_rejected", { exact: true })).toHaveCount(1)
+    await expect(log).toContainText(JSON.stringify({
+      request_id: requestID, http_status: 503, code: "logging_unavailable", phase: "unknown", action: "stop",
+    }))
+  }
+
+  await freshConversation(page)
+  // The first Trace view must receive the named event from the live stream.
+  await page.route(history, (route) => route.fulfill({ json: { events: [], has_more: false } }))
+  try {
+    await composer(page).fill("Check the receipt status")
+    await composer(page).press("Enter")
+    await expect(transcript).toContainText(message)
+    await expect(transcript).not.toContainText(requestID)
+    await waitForIdle(page)
+    await expectTrace()
+  } finally {
+    await page.unroute(history)
+  }
+  await reloadOpenConversation(page)
+  await expect(transcript).toContainText(message)
+  await expectTrace()
+  expect(await (await request.get("/__fixture/logging-refusal-requests")).text()).toBe("1")
+})
+
 test("an account model timeout opens the local Agent limits and retries the same turn", async ({ page, request }, info) => {
   const getSettings = async () => (await (await request.get("/api/settings")).json()).settings
   const previous = await getSettings()

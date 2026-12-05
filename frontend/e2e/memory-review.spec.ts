@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test"
 
-import { composer, waitForIdle } from "./session"
+import { composer, openSidePanel, waitForIdle } from "./session"
 import { capacityRepairCase, startMemoryReviewFixture } from "./memory-review-fixture"
 
 test("rejected reviews retain diagnostics; committed changes expose their full diff live and after reload", async ({ page, request }, info) => {
@@ -45,7 +45,12 @@ test("rejected reviews retain diagnostics; committed changes expose their full d
     const nextTurn = (await (await nextAccepted).json()).turn
     await waitForIdle(page)
     await page.getByRole("button", { name: `New conversation in ${otherName}` }).click()
-    await page.getByRole("tab", { name: "Memory", exact: true }).click()
+    await expect(page.getByTestId("thread-project")).toHaveText(otherName)
+    // A fresh conversation keeps its inspector closed until the user opens it.
+    const otherPanel = await openSidePanel(page)
+    const otherMemory = otherPanel.getByRole("tab", { name: "Memory", exact: true })
+    await expect(otherMemory).toHaveAttribute("title", otherName)
+    await otherMemory.click()
     await expect(page.getByTestId("memory-notice")).toHaveCount(0)
     fixture.resumeReview()
     await expect.poll(async () => {

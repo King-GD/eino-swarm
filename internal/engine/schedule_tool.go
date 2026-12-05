@@ -498,7 +498,7 @@ func (e *Engine) scheduleForTurn(turn *store.Turn) *store.Schedule {
 // scheduleArmedOK quotes the persisted arming facts for manager prose.
 // Admission still checks the current plan, since it may subsequently change.
 func scheduleArmedOK(row *store.Schedule) string {
-	body, _ := json.Marshal(scheduleArmedFields(row))
+	body, _ := json.Marshal(scheduleArmedReceiptFields(row))
 	return string(body)
 }
 

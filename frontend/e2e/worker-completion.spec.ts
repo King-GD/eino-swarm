@@ -22,6 +22,45 @@ async function expectStoppedCollection(page: Page) {
   await expect(transcript.getByTestId("output-budget-retry")).toHaveCount(0)
 }
 
+test("worker event wait keeps the turn visible and collects its first result", async ({ page, request }) => {
+  test.skip(process.env.ZWAI_E2E_WORKER_COMPLETION !== "1", "requires the offline worker completion fixture")
+  const fixture = await startWorkerCompletionFixture({ eventWait: true })
+  let threadID = ""
+  try {
+    const { settings } = await (await request.get("/api/settings")).json()
+    expect((await request.put("/api/settings", { data: {
+      models: { default: "collection-fixture", providers: [{ id: "collection-fixture", label: "Offline worker completion", base_url: fixture.url, model: "fixture-model", api_key: "", context_window: 128000 }] },
+      swarm: { ...settings.swarm, auto_title: false, composer_predictions: false }, memory: { ...settings.memory, auto_review: false },
+    } })).ok()).toBe(true)
+    await freshConversation(page)
+    threadID = (await page.locator('[data-testid="thread-row"][aria-current="true"]').getAttribute("data-id")) ?? ""
+    expect(threadID).toBeTruthy()
+    await composer(page).fill("Delegate and collect the inspection.")
+    await composer(page).press("Enter")
+    const transcript = page.getByTestId("transcript")
+    await expect(page.getByTestId("status-badge")).toContainText("Working")
+    await expect.poll(() => fixture.state().workerRequests).toBe(1)
+    await expect.poll(() => fixture.state().managerRequests).toBe(2)
+    await expect.poll(async () => {
+      const { turns } = await (await request.get(`/api/threads/${threadID}/turns`)).json()
+      const trace = await (await request.get(`/api/trace/${turns[0].id}`)).json()
+      return trace.events.some((event: CompletionEvent) => event.kind === "tool_call" && event.tool_call_id === "collect-original-worker")
+    }).toBe(true)
+    await expect(transcript).not.toContainText(collectedWorkerAnswer)
+    expect(fixture.state()).toMatchObject({ managerRequests: 2, workerRequests: 1, cancelled: false })
+    fixture.allowResult()
+    await expect(transcript).toContainText(collectedWorkerAnswer)
+    await expect(page.getByTestId("status-badge")).toContainText("Idle")
+    await reloadOpenConversation(page)
+    await expect(transcript).toContainText(collectedWorkerAnswer)
+    expect(fixture.errors).toEqual([])
+    expect(fixture.state()).toMatchObject({ managerRequests: 3, workerRequests: 1, cancelled: false })
+  } finally {
+    if (threadID) await request.post(`/api/threads/${threadID}/interrupt`, { timeout: 5000 }).catch(() => undefined)
+    await fixture.close()
+  }
+})
+
 test("an ordinary manager yield keeps its worker alive until the actual result is collected", async ({ page, request }, info) => {
   test.skip(process.env.ZWAI_E2E_WORKER_COMPLETION !== "1", "requires the offline worker completion fixture")
   const fixture = await startWorkerCompletionFixture()

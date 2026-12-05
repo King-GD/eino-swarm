@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/cloudwego/eino/adk"
 	"github.com/cloudwego/eino/components/tool"
@@ -24,7 +23,7 @@ const sendMessageDesc = "queue a steering message. agent_id is the id spawn_agen
 //
 //	spawn_agent(role, task[, fork_context]) — start a sub-agent, returns agent_id at once
 //	send_message(agent_id, text)            — steer a running agent (mesh-safe)
-//	wait_agents(agent_ids, timeout_s)       — return when the next one finishes, with every agent's status
+//	wait_agents(agent_ids, timeout_s, until_event) — await a worker or a manager message
 //	close_agent(agent_id)                   — cancel a still-running agent; leftover finished ids return already_finished
 //	resume_agent(agent_id, task)             — continue a finished worker in place under the same agent_id
 func (r *Registry) Tools() []tool.BaseTool {
@@ -41,8 +40,9 @@ func (r *Registry) toolsWithWorkerConfig(config WorkerConfig) []tool.BaseTool {
 			"returns every listed agent's status (running/done/failed), the finished ones' results, " +
 			"any steering that never reached a model call (undelivered), " +
 			"and, for those still running, their last activity. " +
-			"It returns as soon as one finishes, not once they all do, so call it again to collect the rest " +
-			"and tell the human what came back between calls.", fn: r.wait},
+			"Use until_event:true when waiting for a result or a message to the manager. " +
+			"Without timeout_s, that mode waits for one of those events or cancellation. " +
+			"An already collected result does not wake that mode while other listed agents are still running.", fn: r.wait},
 		&ctlTool{name: "close_agent", desc: "cancel a still-running agent. A leftover finished id is already stopped: the result is already_finished, not cancelled. Do not close leftover ids as cleanup. An unknown agent_id returns {error}; it does not fail the turn.", fn: r.close},
 		&ctlTool{name: "resume_agent", desc: fmt.Sprintf("continue a finished or failed worker in place under the same agent_id, seeded with that worker's conversation. Use it when you mean one particular id, for instance one of several leftover workers that share a role. After three consecutive worker-watchdog timeouts, recovery stops the manager and requires an explicit human retry; changing role does not repair a stalled task. Returns the same agent_id. Do not spawn a replacement with the same role. Do not use this on a running agent — send_message instead. A missing agent_id or task, or a still-running target, returns {error}; it does not fail the turn. The concurrency cap is %d. If %d sub-agents are already running, returns {error} and does not queue this worker.", n, n), fn: r.resume},
 	}
@@ -110,8 +110,9 @@ func (t *ctlTool) Info(ctx context.Context) (*schema.ToolInfo, error) {
 		}
 	case "wait_agents":
 		params = map[string]*schema.ParameterInfo{
-			"agent_ids": {Type: schema.Array, ElemInfo: &schema.ParameterInfo{Type: schema.String}},
-			"timeout_s": {Type: schema.Number},
+			"agent_ids":   {Type: schema.Array, ElemInfo: &schema.ParameterInfo{Type: schema.String}},
+			"timeout_s":   {Type: schema.Number, Desc: "optional observation limit in seconds; defaults to 30 unless until_event is true"},
+			"until_event": {Type: schema.Boolean, Desc: "wake for the next uncollected worker result or a queued message to the manager, including human steering"},
 		}
 	case "close_agent":
 		params = map[string]*schema.ParameterInfo{
@@ -358,96 +359,6 @@ func (r *Registry) resolveSendTarget(id string) (*Handle, string, bool) {
 		return nil, fid, true
 	}
 	return nil, "", false
-}
-
-func (r *Registry) wait(ctx context.Context, args string) (string, error) {
-	var a struct {
-		AgentIDs []string `json:"agent_ids"`
-		TimeoutS int      `json:"timeout_s"`
-	}
-	if err := json.Unmarshal([]byte(args), &a); err != nil {
-		return ctlRefuse("wait_agents: could not read the arguments")
-	}
-	timeout := 30 * time.Second
-	if a.TimeoutS > 0 {
-		timeout = time.Duration(a.TimeoutS) * time.Second
-	}
-
-	// Separate the agents still running from ones that already finished: an
-	// already-finished agent means we can answer without blocking at all.
-	var running []*Handle
-	anyFinished := false
-	for _, id := range a.AgentIDs {
-		h, ok := r.get(id)
-		if !ok {
-			continue
-		}
-		if _, _, done := h.Result(); done {
-			anyFinished = true
-		} else {
-			running = append(running, h)
-		}
-	}
-
-	timedOut := false
-	// Return the instant the first agent reaches a final status rather than
-	// holding the turn until the whole batch is done. That hand-back is what
-	// lets the manager report progress between waits instead of dead-waiting
-	// on one long blocking call — the behaviour that made a running swarm look
-	// frozen. It never busy-polls: with nothing finished it blocks to timeout.
-	if !anyFinished && len(running) > 0 {
-		done := make(chan struct{}, len(running))
-		stop := make(chan struct{})
-		defer close(stop)
-		for _, h := range running {
-			go func(ch <-chan struct{}) {
-				select {
-				case <-ch:
-					select {
-					case done <- struct{}{}:
-					case <-stop:
-					}
-				case <-stop:
-				}
-			}(h.Done())
-		}
-		select {
-		case <-ctx.Done():
-			return "", ctx.Err()
-		case <-done:
-		case <-time.After(timeout):
-			timedOut = true
-		}
-	}
-
-	report, collected := r.waitSnapshotCollections(a.AgentIDs, timedOut)
-	if err := ctx.Err(); err != nil {
-		return "", err
-	}
-	out := marshal(report)
-	for _, token := range collected {
-		r.collectWorker(token, false)
-	}
-	return out, nil
-}
-
-// waitEntry is one agent's line in a wait_agents result.
-type waitEntry struct {
-	AgentID     string   `json:"agent_id"`
-	Generation  int      `json:"generation,omitempty"`
-	Role        string   `json:"role,omitempty"`
-	Status      string   `json:"status"` // running | done | failed | unknown
-	Result      string   `json:"result,omitempty"`
-	Err         string   `json:"error,omitempty"`
-	Activity    string   `json:"activity,omitempty"` // last streamed tail, while running
-	Elapsed     float64  `json:"elapsed_ms,omitempty"`
-	Undelivered []string `json:"undelivered,omitempty"` // queued after the last model call
-}
-
-// waitReport is the shape wait_agents returns to the model.
-type waitReport struct {
-	Agents   []waitEntry `json:"agents"`
-	TimedOut bool        `json:"timed_out"` // true when the wait hit its deadline with nothing new finished
 }
 
 func (r *Registry) close(ctx context.Context, args string) (string, error) {

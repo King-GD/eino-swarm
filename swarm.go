@@ -200,8 +200,9 @@ type Registry struct {
 
 	// mgrInbox holds steering messages for the manager agent, drained by
 	// ManagerMiddleware at the manager's next turn boundary.
-	mgrInbox      []*schema.Message
-	readSteerSeqs map[int64]struct{}
+	mgrInbox       []*schema.Message
+	mgrInboxSignal chan struct{}
+	readSteerSeqs  map[int64]struct{}
 
 	// epochs are in-flight manager tool/generate cancels. Interrupt
 	// injection cancels these without cancelling the turn or the workers.
@@ -365,10 +366,9 @@ func (r *Registry) historySnapshot() []adk.Message {
 	return out
 }
 
-// SteerManager queues a steering message for the manager agent. Like
-// send_message to a worker it lands at the manager's next turn boundary,
-// never interrupting an in-flight model call or tool execution. It reports
-// false when the registry is closed (nothing is running to steer).
+// SteerManager queues a message for the manager's next model boundary and
+// wakes a wait_agents call that opted in to manager messages. It reports
+// false when the registry is closed.
 func (r *Registry) SteerManager(text string) bool {
 	return r.SteerManagerMessage(schema.UserMessage("[steer] " + text))
 }
@@ -397,11 +397,15 @@ func (r *Registry) deliverManagerSteer(msg *schema.Message, interrupt bool) (boo
 		return false, false
 	}
 	r.mgrInbox = append(r.mgrInbox, msg)
-	if interrupt && len(r.epochs) > 0 {
+	interrupted := interrupt && len(r.epochs) > 0
+	if interrupted {
 		r.preemptLocked()
-		return true, true
 	}
-	return true, false
+	if r.mgrInboxSignal != nil {
+		close(r.mgrInboxSignal)
+		r.mgrInboxSignal = nil
+	}
+	return true, interrupted
 }
 
 // TakePendingSteers removes and returns steering messages that were queued but
@@ -504,6 +508,7 @@ func (m *historyRecorder) WrapInvokableToolCall(ctx context.Context,
 		defer m.reg.dropEpoch(id)
 		ctx = withToolCaller(ctx, AgentIdentity{AgentID: DefaultManagerID, Role: DefaultManagerID})
 		ctx = m.reg.bindToolOutput(ctx, DefaultManagerID, "manager", tc)
+		ctx, waitReceipt := withManagerWaitReceipt(ctx, tc.Name)
 		out, refused := m.spawnFeedback.take(tc.CallID)
 		var err error
 		if !refused {
@@ -513,9 +518,7 @@ func (m *historyRecorder) WrapInvokableToolCall(ctx context.Context,
 				return endpoint(ctx, argumentsInJSON, opts...)
 			})
 		}
-		out, err = m.reg.preemptToolResult(parent, ctx, out, err)
-		m.reg.appendHistoryToolResult(tc, m.reg.checkpointManagerToolResult(ctx, tc.CallID, out), err)
-		return out, err
+		return m.reg.finishManagerToolResult(parent, ctx, tc, out, err, waitReceipt)
 	}, nil
 }
 
@@ -531,6 +534,7 @@ func (m *historyRecorder) WrapStreamableToolCall(ctx context.Context,
 		ctx, id := m.reg.bindEpoch(ctx)
 		defer m.reg.dropEpoch(id)
 		ctx = withToolCaller(ctx, AgentIdentity{AgentID: DefaultManagerID, Role: DefaultManagerID})
+		ctx, waitReceipt := withManagerWaitReceipt(ctx, tc.Name)
 		finishHandoff := func() bool { return parent.Err() != nil && m.reg.isHandingOff() }
 		text, err := callUntilCancel(ctx, finishHandoff, func() (string, error) {
 			sr, err := endpoint(ctx, argumentsInJSON, opts...)
@@ -550,8 +554,7 @@ func (m *historyRecorder) WrapStreamableToolCall(ctx context.Context,
 				b.WriteString(chunk)
 			}
 		})
-		out, err := m.reg.preemptToolResult(parent, ctx, text, err)
-		m.reg.appendHistoryToolResult(tc, m.reg.checkpointManagerToolResult(ctx, tc.CallID, out), err)
+		out, err := m.reg.finishManagerToolResult(parent, ctx, tc, text, err, waitReceipt)
 		if err != nil {
 			return nil, err
 		}
@@ -561,25 +564,6 @@ func (m *historyRecorder) WrapStreamableToolCall(ctx context.Context,
 
 func (m *historyRecorder) WrapModel(ctx context.Context, inner model.BaseModel[*schema.Message], _ *adk.ModelContext) (model.BaseModel[*schema.Message], error) {
 	return &spawnBatchModel{inner: &epochModel{inner: inner, reg: m.reg}, feedback: &m.spawnFeedback, reg: m.reg}, nil
-}
-
-func (r *Registry) appendHistoryToolResult(tc *adk.ToolContext, content string, runErr error) {
-	if tc == nil || strings.TrimSpace(tc.CallID) == "" {
-		return
-	}
-	text := content
-	if runErr != nil && strings.TrimSpace(text) == "" {
-		text = runErr.Error()
-	}
-	msg := schema.ToolMessage(text, tc.CallID, schema.WithToolName(tc.Name))
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	for _, m := range r.hist {
-		if m != nil && m.Role == schema.Tool && m.ToolCallID == tc.CallID {
-			return
-		}
-	}
-	r.hist = append(r.hist, msg)
 }
 
 // ManagerMiddleware returns the middleware to install on the manager agent

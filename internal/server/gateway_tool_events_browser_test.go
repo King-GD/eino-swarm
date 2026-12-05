@@ -30,6 +30,7 @@ const browserChildActivityPrompt = "Compare the two fixture records in parallel"
 const browserInterruptedActivityPrompt = "Summarize the interrupted fixture"
 const browserSlowStartPrompt = "Read the fixture observation"
 const browserIdleStreamPrompt = "Follow the streamed fixture observation"
+const browserLoggingRefusalPrompt = "Check the receipt status"
 const browserActivitySource = "gateway:123456789abcdef0123456789abcdef0"
 const browserActivityModel = "conversation"
 
@@ -57,6 +58,7 @@ func TestGatewayToolEventsBrowserFixture(t *testing.T) {
 	var interruptedRequests atomic.Int32
 	var slowStartRequests atomic.Int32
 	var idleStreamRequests atomic.Int32
+	var loggingRefusalRequests atomic.Int32
 	unblock := func() { once.Do(func() { close(release) }) }
 	unblockChild := func() { childOnce.Do(func() { close(childRelease) }) }
 	gateway := httptest.NewUnstartedServer(nil)
@@ -83,6 +85,14 @@ func TestGatewayToolEventsBrowserFixture(t *testing.T) {
 		}
 		if !body.Stream || body.ToolEvents.Version != "2" {
 			http.Error(w, "fixture requires negotiated v2", http.StatusBadRequest)
+			return
+		}
+		if strings.Contains(string(body.Input), browserLoggingRefusalPrompt) {
+			loggingRefusalRequests.Add(1)
+			w.Header().Set("X-Request-ID", requestID)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			fmt.Fprint(w, `{"error":{"code":"logging_unavailable","message":"fixture storage detail"}}`)
 			return
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -186,6 +196,9 @@ data: {"type":"aigateway.tool","version":"2","request_id":%q,"call_id":"icp","to
 	})
 	mux.HandleFunc("GET /__fixture/idle-stream-requests", func(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprint(w, idleStreamRequests.Load())
+	})
+	mux.HandleFunc("GET /__fixture/logging-refusal-requests", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, loggingRefusalRequests.Load())
 	})
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
