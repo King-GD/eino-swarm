@@ -8,6 +8,7 @@ import { TraceTab } from "./trace-tab"
 import { Transcript } from "./transcript"
 
 const RAW_ARGS = '{"sql":"SELECT id FROM messages WHERE content LIKE ?","params":["%needle%"]}'
+const MODEL_REJECTION = '{"request_id":"45267f457e8b85f76697b3679012ce1e","http_status":503,"code":"response_state_unavailable","phase":"response_commit","action":"stop"}'
 
 function event(seq: number, kind: string, extra: Partial<SwarmEvent> = {}): SwarmEvent {
   return {
@@ -28,7 +29,8 @@ const events: SwarmEvent[] = [
   event(6, "history_registry_inherited", { agent_id: "" }),
   event(7, "agent_message", { text: "the answer" }),
   event(8, "mcp_catalog", { text: '{"mode":"direct","percent":5}' }),
-  event(9, "done", { text: "the answer" }),
+  event(9, "model_attempt_rejected", { text: MODEL_REJECTION }),
+  event(10, "done", { text: "the answer" }),
 ]
 
 describe("engine history receipts", () => {
@@ -42,6 +44,7 @@ describe("engine history receipts", () => {
     expect(container.textContent).not.toContain("history_registry_inherited")
     expect(container.textContent).not.toContain("mcp_catalog")
     expect(container.textContent).not.toContain('"mode":"direct"')
+    expect(container.textContent).not.toContain("response_state_unavailable")
     expect(screen.queryAllByTestId("memory-notice")).toHaveLength(0)
     expect(state.agentOrder).toEqual(["manager"])
   })
@@ -57,5 +60,7 @@ describe("engine history receipts", () => {
     expect(log).toHaveTextContent("mcp_catalog")
     expect(log).toHaveTextContent('"mode":"direct"')
     expect(log).toHaveTextContent("%needle%")
+    expect(log).toHaveTextContent("model_attempt_rejected")
+    expect(log).toHaveTextContent(MODEL_REJECTION)
   })
 })

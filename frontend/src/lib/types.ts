@@ -43,6 +43,7 @@ export type EventKind =
   | "workers_collection_declined"
   | "model_retry"
   | "model_backoff"
+  | "model_attempt_rejected"
   | "title"
   | "decision"
   | "composer_prediction"

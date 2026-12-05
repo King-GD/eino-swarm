@@ -20,6 +20,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Responses storage failures with an unknown or committed outcome stop without
+  resending the model request. Desktop and Web Trace retain the safe refusal
+  details for troubleshooting.
+
 - Work records recover complete graph writes when a provider encodes JSON
   arrays as strings. The model can select verified evidence passages directly.
   Repeated refusals suspend graph writes for the current evidence while

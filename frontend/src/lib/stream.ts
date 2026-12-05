@@ -1,5 +1,5 @@
 import type { SwarmEvent, ThreadStatus } from "./types"
-import { GRAPH_ENRICHMENT_TRACE_KINDS } from "./transcript-trace"
+import { GRAPH_ENRICHMENT_TRACE_KINDS, MODEL_ATTEMPT_REJECTED } from "./transcript-trace"
 import { publishTaskPanelEvent } from "./task-panel-events"
 import type { PanelChange, TaskPanel } from "@/task-panels/types"
 
@@ -140,7 +140,7 @@ export function subscribeEvents(
 
   // Trace diagnostics use this browser stream. The paired phone keeps its
   // own shared push list and transcript without Trace rows.
-  for (const kind of [...KINDS, ...GRAPH_ENRICHMENT_TRACE_KINDS]) {
+  for (const kind of [...KINDS, ...GRAPH_ENRICHMENT_TRACE_KINDS, MODEL_ATTEMPT_REJECTED]) {
     source.addEventListener(kind, (e) => {
       if (closed) return
       const parsed = parse(e as MessageEvent)
