@@ -2292,9 +2292,10 @@ the turn, and tool results report the live write outcome. Regression coverage:
    from the full persisted conversation history before clipping the selected
    source transcript. These deterministic facts precede the bounded briefing and
    prose, distinguish restored IDs from new creations, and count refused calls
-   without inventing workers. A failed full-history read skips that model review
-   and records the reason instead of asserting zero creations from missing
-   evidence; the successful turn still retains deterministic skill-family fold.
+   without inventing workers. If the current turn or conversation history
+   cannot be read, the engine logs the reason and skips the model review.
+   The successful turn still runs deterministic skill-family folding.
+   With automatic review disabled, folding needs neither event query.
    The lifecycle preamble is corrective context, not an event source that an
    `apply_memory_review` operation can cite. Failed-turn human-only review receives
    neither this preamble nor task/runtime/derived context.

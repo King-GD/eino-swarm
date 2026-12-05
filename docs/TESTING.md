@@ -4778,8 +4778,10 @@ source total before selecting human/tool/claim events; the 2,000-rune item cap
 still applies to event sources and includes identity framing. Regress
 historical/restored IDs, zero-creation claims, refused calls and a failed
 full-history read together with source selection and
-batch evidence checks; a history failure skips the model while retaining the
-successful turn's deterministic fold. Failed-turn human-only review must receive
+batch evidence checks. A failed read of the current turn or the full history
+skips the reviewer and retains the successful turn's deterministic catalog fold.
+Disabling automatic review leaves the fold independent of turn and history reads.
+Failed-turn human-only review must receive
 neither the lifecycle preamble nor derived/task-tool context. The lifecycle regressions in
 `internal/engine/worker_lifecycle_facts_test.go` and the source/evidence tests
 above cover these distinct boundaries; a valid exact quote is not a proof that
