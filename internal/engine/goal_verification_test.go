@@ -136,3 +136,26 @@ func TestGoalVerificationConfigurationRollsBackWhenItsTraceCannotBeStored(t *tes
 		})
 	}
 }
+
+func TestGoalVerificationConfigurationSurvivesSearchIndexFailure(t *testing.T) {
+	e := newTestEngine(t)
+	th, err := e.CreateThread("Goal search index", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Store().DB().Exec(`CREATE TRIGGER reject_goal_index BEFORE UPDATE ON search_docs
+		BEGIN SELECT RAISE(ABORT, 'goal search index unavailable'); END`).Error; err != nil {
+		t.Fatal(err)
+	}
+	const goal = `--verify "test -f artifact" Deliver it.`
+	if err := e.SetThreadGoal(th.ID, goal); err != nil {
+		t.Fatalf("the accepted goal could not be acknowledged: %v", err)
+	}
+	if err := e.Store().IndexThread(th.ID); err == nil || !strings.Contains(err.Error(), "goal search index unavailable") {
+		t.Fatalf("the test did not make the index unavailable: %v", err)
+	}
+	current, err := e.Store().GetThread(th.ID)
+	if err != nil || current.Goal != goal || current.GoalVerificationSeq == 0 || !hasKind(t, e, th.ID, KindGoal) {
+		t.Fatalf("the index error lost the goal or its evidence: %+v %v", current, err)
+	}
+}
