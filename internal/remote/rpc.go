@@ -139,6 +139,8 @@ func dispatch(eng *engine.Engine, cfg config.RemoteConfig, stage *Staging, req R
 		return composeSteer(eng, stage, req, path, sessionID)
 	case OpGetTimeouts, OpSetTimeouts:
 		return handleTimeoutSettings(eng, req, path, sessionID)
+	case OpGetCompletionLimit, OpSetCompletionLimit:
+		return handleCompletionLimit(eng, req, path, sessionID)
 	case OpProjectGet, OpProjectCreate, OpProjectUpdate:
 		return handleProjectSettings(eng, req, path, sessionID)
 	case OpCatalog:

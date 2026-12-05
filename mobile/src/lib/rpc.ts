@@ -41,6 +41,8 @@ export const OpCatalog = "catalog"
 export const OpRefreshCatalog = "refresh_catalog"
 export const OpGetTimeouts = "get_timeouts"
 export const OpSetTimeouts = "set_timeouts"
+export const OpGetCompletionLimit = "get_completion_limit"
+export const OpSetCompletionLimit = "set_completion_limit"
 export const OpTune = "tune"
 export const OpPut = "put"
 export const OpFollowupDrop = "followup_drop"
@@ -137,6 +139,7 @@ export type RemoteRequest = {
   directory?: string
   project_patch?: ProjectPatch
   timeout_settings?: TimeoutSettingsPatch
+  max_completion_tokens?: number
   fresh?: boolean
   version?: string
   operation_id?: string
@@ -408,6 +411,7 @@ export type RemoteResponse = EngineStartup & {
   clients?: ClientCatalog
   client_view?: ClientView
   timeout_settings?: TimeoutSettings
+  max_completion_tokens?: number
   host_update_offer?: HostUpdateOffer
   host_update?: HostUpdateProgress
   host_update_challenge?: string

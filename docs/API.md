@@ -1370,7 +1370,7 @@ The slim RPC the phone sends over pairlink is not an HTTP API. Request ops:
 `hello` / `list` / `more` / `open` / `read` / `start` / `send` / `steer` / `stop` /
 `followup_drop` / `followup_steer` / `preempt` /
 `answer` / `continue` / `watch` / `unwatch` / `log` / `run_now` / `cancel_wait` /
-`resume_goal` / `project_get` / `project_create` / `project_update` / `catalog` / `refresh_catalog` / `get_timeouts` / `set_timeouts` / `set_product_mode` /
+`resume_goal` / `project_get` / `project_create` / `project_update` / `catalog` / `refresh_catalog` / `get_timeouts` / `set_timeouts` / `get_completion_limit` / `set_completion_limit` / `set_product_mode` /
 `graph` /
 `tune` / `put` / `clients` / `files` /
 `file_chunk` / `input_image_chunk`. `hello` `{text}` is the phone's one-line model; the host
@@ -1702,6 +1702,17 @@ save was cancelled; reopening reads the PC again. An old host's `unknown_op`
 becomes local update-PC feedback. New values affect subsequently created model
 clients and worker spawn/resume/restore lifetimes; current calls/deadlines,
 consecutive failures and paused tasks keep their state.
+
+`get_completion_limit` returns this PC's effective `max_completion_tokens`
+(default `64000` when unset or nonpositive). No keys, URLs or other swarm
+fields are included.
+
+`set_completion_limit` takes `max_completion_tokens` as a whole number of at
+least `1` and returns the saved value after persistence. Missing, zero,
+negative or non-integer values return `bad_request` with no write. Persistence
+failure returns sanitized `save_failed`. An old host's `unknown_op` becomes
+local update-PC feedback. The new cap applies to subsequent model requests;
+Retry continues a failed turn with the updated budget.
 
 `refresh_catalog` explicitly discovers the current upstream models for the
 enabled, ready PC providers and returns the same response shape. Ordinary

@@ -375,7 +375,12 @@ an active worker or restarting a task stopped by three watchdog failures.
 Loading or saving failures remain in this sheet with retry; an older PC asks
 for an update. Closing or pressing Back dismisses the sheet before leaving the
 inbox. Reopening reloads the PC values, including after an uncertain save.
-**Menu → Models** configures phone-direct providers separately.
+When a generation stops because the model used its whole output budget and
+automatic recovery is not scheduled, the thread shows an inline editor for that
+PC's Max completion tokens (`get_completion_limit` / `set_completion_limit`).
+Save raises the host cap for later requests; use Retry or continue the task
+afterward. An older PC asks for an update. **Menu → Models** configures
+phone-direct providers separately.
 
 A reasoning-only group has one **Thought / 思考** control per entry, initially
 closed. One tap reveals its complete text; no extra activity-summary fold sits

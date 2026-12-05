@@ -18,6 +18,13 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Output-limit interruptions on Desktop/Web (including Linux server builds)
+  and paired phones offer a way to raise `swarm.max_completion_tokens`. A
+  generation that stops for `output_limit` without automatic recovery links to
+  Settings → Swarm, and phones can save the host cap through
+  `get_completion_limit` / `set_completion_limit` before Retry or continuing.
+  (Issue #202)
+
 - Work records recover complete graph writes when a provider encodes JSON
   arrays as strings. The model can select verified evidence passages directly.
   Repeated refusals suspend graph writes for the current evidence while

@@ -53,6 +53,8 @@ const (
 	OpRefreshCatalog      = "refresh_catalog"
 	OpGetTimeouts         = "get_timeouts"
 	OpSetTimeouts         = "set_timeouts"
+	OpGetCompletionLimit  = "get_completion_limit"
+	OpSetCompletionLimit  = "set_completion_limit"
 	OpTune                = "tune"
 	OpPut                 = "put"
 	OpFollowupDrop        = "followup_drop"
@@ -203,7 +205,9 @@ type Request struct {
 
 	ProjectPatch    json.RawMessage `json:"project_patch,omitempty"`
 	TimeoutSettings json.RawMessage `json:"timeout_settings,omitempty"`
-	timeoutInvalid  bool
+	// MaxCompletionTokens raises or lowers the host output budget from a phone.
+	MaxCompletionTokens *int `json:"max_completion_tokens,omitempty"`
+	timeoutInvalid      bool
 }
 
 // Response is what the PC replies. Path and SessionID are pairlink
@@ -282,6 +286,7 @@ type Response struct {
 	ComposerPredictions *bool                     `json:"composer_predictions,omitempty"`
 	MemoryAvailable     *bool                     `json:"memory_available,omitempty"`
 	TimeoutSettings     *config.TimeoutSettings   `json:"timeout_settings,omitempty"`
+	MaxCompletionTokens *int                      `json:"max_completion_tokens,omitempty"`
 	WebExecutionStatus  *tools.WebExecutionStatus `json:"web_execution_status,omitempty"`
 }
 
