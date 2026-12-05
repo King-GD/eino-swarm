@@ -4538,10 +4538,13 @@ and neither reruns that manager nor fires its future wake early.
 ## Provider Responses tools and Trace
 
 The turn's Trace includes `model_attempt_rejected` for relevant Responses
-refusals. The event records the HTTP status, a bounded code and phase, the
-adapter's action, and a validated request ID when available. The desktop/Web
-Full log also receives this named event. Attempt diagnostics are separate from
-model usage accounting.
+refusals and typed `logging_unavailable` failures on managed Gateway Chat
+Completions and Responses. The event records the HTTP status, a bounded code
+and phase, the adapter's action, and a validated request ID when available.
+For `logging_unavailable`, the phase is `unknown` and the action is `stop`
+because the same code can arrive before forwarding or after upstream work.
+The desktop/Web Full log also receives this named event. Attempt diagnostics
+are separate from model usage accounting.
 
 `GET /api/settings` includes provider `api_mode` and `builtin_tools` (an array,
 empty when disabled). `PUT /api/settings` accepts these fields in each provider:

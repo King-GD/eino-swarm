@@ -22,10 +22,10 @@ func (e *Engine) callRecorder(threadID, turnID string) provider.Recorder {
 			e.recordGatewayTool(threadID, turnID, r.AgentID, *r.GatewayTool)
 			return
 		}
-		if r.ResponsesRejection != nil {
+		if r.ModelAttemptRejection != nil {
 			// The diagnostic is separate from usage: a preflight rejection
 			// may have preceded the one request that did model work.
-			body, _ := json.Marshal(r.ResponsesRejection)
+			body, _ := json.Marshal(r.ModelAttemptRejection)
 			e.record(store.Event{
 				ThreadID: threadID, TurnID: turnID, AgentID: r.AgentID,
 				Kind: KindModelAttemptRejected, Text: string(body), WorkerGeneration: r.WorkerGeneration,

@@ -302,10 +302,11 @@ MODELS = {
             "gateway-responses", ROOT / "models" / "provider" / "GatewayResponses.tla",
             ("ReplayAfterHostedWork", "ReplayReportedFailure", "ForgetSettledWork", "TrustForeignReceipt",
              "EOFIsSuccess", "WaitAfterCompleted", "FallbackAfterAmbiguousPost", "ReconnectAfterHeaderTimeout",
-             "RetryAfterStop", "ReplaceTerminalWithStop", "ReplayStateCommitFailure"),
+             "RetryAfterStop", "ReplaceTerminalWithStop", "ReplayStateCommitFailure", "ReplayLoggingRefusal"),
             ("TypeOK", "ObservedWorkIsNotReplayed", "ForeignReceiptCannotFence",
              "SuccessRequiresTerminal", "CompletedReleasesBody", "FallbackRequiresRejection",
-             "HeaderTimeoutDoesNotReplay", "StopPreventsDispatch", "ObservedTerminalKeepsCause", "StateCommitStopsReplay"),
+             "HeaderTimeoutDoesNotReplay", "StopPreventsDispatch", "ObservedTerminalKeepsCause", "StateCommitStopsReplay",
+             "LoggingRefusalStopsReplay"),
             (),
         ),
         Model(
@@ -1508,6 +1509,8 @@ CASES: tuple[Case, ...] = (
          "ReplaceTerminalWithStop", "ObservedTerminalKeepsCause"),
         ("replay-state-commit", "observed: an HTTP 503 after model execution starts generic model retry",
          "ReplayStateCommitFailure", "StateCommitStopsReplay"),
+        ("replay-logging-refusal", "observed: an ambiguous Gateway logging 503 starts generic model retry",
+         "ReplayLoggingRefusal", "LoggingRefusalStopsReplay"),
     )),
     *(_case("gateway-responses-reach-" + name, "witness", witness=witness, model="gateway-responses")
       for name, witness in (
@@ -1515,6 +1518,7 @@ CASES: tuple[Case, ...] = (
         ("settled-tool-timeout", "NeverInterruptedSettled"),
         ("desktop-retry", "NeverOrdinaryReplay"),
         ("continuation-refusal", "NeverContinuationRefusal"),
+        ("logging-refusal", "NeverLoggingRefusal"),
         ("foreign-then-retry", "NeverForeignAndRetry"),
         ("explicit-failure", "NeverHostedFailure"),
         ("phone-completed", "NeverPhoneCompleted"),

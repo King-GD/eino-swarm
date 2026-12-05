@@ -104,7 +104,7 @@ func TestWorkerRequestsRecordTheirActualGeneration(t *testing.T) {
 				if tc.route {
 					select {
 					case record := <-records:
-						if rejection := record.ResponsesRejection; rejection == nil || rejection.Action != responsesReturnRefusal ||
+						if rejection := record.ModelAttemptRejection; rejection == nil || rejection.Action != responsesReturnRefusal ||
 							rejection.RequestID != "abcdefabcdefabcdefabcdefabcdefab" || record.AgentID != worker.ID || record.WorkerGeneration != generation {
 							t.Fatalf("route refusal lost the actual worker generation %d: %+v", generation, record)
 						}

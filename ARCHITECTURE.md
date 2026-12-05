@@ -1491,7 +1491,12 @@ a state commit failure in an HTTP error or stream, or a storage failure of
 unknown phase returns directly. Model and hosted tool work may have executed
 before a response commit failure.
 
-Trace records eligible continuation refusals and Responses state failures as
+On managed Chat Completions and Responses routes, the typed Gateway code
+`logging_unavailable` can come before sending upstream or after execution.
+The host ends the attempt and reports an unknown outcome without an automatic
+resend or new origin cooldown. Settled tool results remain in the turn.
+
+Trace records eligible continuation refusals and ambiguous Gateway failures as
 `model_attempt_rejected` events, with the wire status, recognized code, phase,
 recovery decision and validated Gateway request ID when available. The
 decision describes what the adapter allowed. Stop can cancel the request before

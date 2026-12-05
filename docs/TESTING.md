@@ -9853,6 +9853,17 @@ attribution after resuming the same worker ID into a new generation.
 receipt after one HTTP request and verifies that the fallback is never sent.
 The existing Gateway Responses model includes the post-execution 503 that
 previously allowed a model retry and a witness for safe preflight recovery.
+`internal/engine/gateway_logging_refusal_http_test.go` settles a file write
+through Registry, ADK and loopback HTTP before a managed Chat Completions or
+Responses `logging_unavailable` refusal. It checks two model work requests,
+one write receipt, separate call accounting and one Trace diagnostic. The
+Responses stream case keeps its HTTP 200 status. The provider classification
+test covers untrusted correlation headers, private endpoints and identical
+prose without the matching error code. The Gateway Responses model checks the
+stop decision, restoration of the replay bug and reachability of the refusal.
+Run `gateway-tool-events.spec.ts` with the opt-in managed browser fixture and
+filter `desktop traces an ambiguous Gateway logging refusal once without replay`
+to check the live named event and persisted Trace after reload.
 Production first-text latency and actual
 upstream KV hits require paired requests against the same live model with
 equivalent history and a measured `cached_tokens` response.

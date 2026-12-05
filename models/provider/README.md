@@ -88,7 +88,12 @@ and after a terminal. Desktop continuation can rebuild after a preflight
 refusal. A second preflight refusal or a state commit failure ends the modeled
 call. The latter can arrive before the response's successful HTTP headers.
 `ReplayStateCommitFailure` restores the observed generic retry after an HTTP
-503 state commit error. Hosted work is represented by one accepted invocation
+503 state commit error. An ambiguous `logging_unavailable` refusal also stops
+the desktop request. `ReplayLoggingRefusal` restores generic retry for that
+outcome, and `NeverLoggingRefusal` supplies a reachability check. The model
+covers the managed desktop Responses path. The Chat and Responses adapters
+are both covered by their real HTTP regressions.
+Hosted work is represented by one accepted invocation
 with sticky evidence. Sibling tools, the production retry cap, price, wire
 parsing and backend effects are outside this model.
 

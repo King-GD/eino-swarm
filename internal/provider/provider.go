@@ -25,24 +25,24 @@ import (
 
 // CallRecord is a model request or a separate live observation for its trace.
 type CallRecord struct {
-	Backoff            *BackoffRecord
-	GatewayTool        *GatewayToolLifecycle
-	ResponsesRejection *ResponsesRejection
-	AgentID            string
-	WorkerGeneration   int
-	ProviderID         string
-	Model              string
-	InputMsgs          int
-	InputChars         int
-	OutputChars        int
-	PromptTokens       int
-	CompletionTokens   int
-	TotalTokens        int
-	CachedTokens       int
-	ReasoningTokens    int
-	Duration           time.Duration
-	Err                error
-	BuiltinTools       []BuiltinToolEvent
+	Backoff               *BackoffRecord
+	GatewayTool           *GatewayToolLifecycle
+	ModelAttemptRejection *ModelAttemptRejection
+	AgentID               string
+	WorkerGeneration      int
+	ProviderID            string
+	Model                 string
+	InputMsgs             int
+	InputChars            int
+	OutputChars           int
+	PromptTokens          int
+	CompletionTokens      int
+	TotalTokens           int
+	CachedTokens          int
+	ReasoningTokens       int
+	Duration              time.Duration
+	Err                   error
+	BuiltinTools          []BuiltinToolEvent
 }
 
 // Recorder receives completed model requests and separate live observations.
@@ -605,10 +605,11 @@ func (r *recordingModel) generateOnce(ctx context.Context, in []*schema.Message,
 	recorder := r.requestRecorder(ctx)
 	ctx = r.observeResponsesRejections(ctx, recorder)
 	ctx, builtin := observeBuiltinTools(ctx, recorder != nil)
-	ctx, route := observeRouteRejection(ctx)
+	ctx, route := observeRouteRejection(ctx, r.roleSource != nil)
 	start := time.Now()
 	opts, thinkingOff := r.firstRequestOptions(opts)
 	out, err := r.inner.Generate(ctx, in, opts...)
+	err = r.recordGatewayLoggingRefusal(ctx, route, recorder, err)
 	err = route.wrap(err)
 	if err == nil && thinkingOff && reportedThinking(out) {
 		err = errThinkingOffIgnored
@@ -648,7 +649,7 @@ func (r *recordingModel) streamOnce(ctx context.Context, in []*schema.Message, o
 	}
 	recorder := r.requestRecorder(ctx)
 	ctx = r.observeResponsesRejections(ctx, recorder)
-	ctx, route := observeRouteRejection(ctx)
+	ctx, route := observeRouteRejection(ctx, r.roleSource != nil)
 	progress, _ := ctx.Value(backoffProgressKey{}).(func())
 	if recorder != nil && r.agentID == swarm.DefaultManagerID && r.gatewayToolEvents != nil && r.gatewayToolEvents() {
 		ctx = context.WithValue(ctx, gatewayToolObserverKey{}, func(event GatewayToolLifecycle) {
@@ -660,6 +661,7 @@ func (r *recordingModel) streamOnce(ctx context.Context, in []*schema.Message, o
 	start := time.Now()
 	opts, thinkingOff := r.firstRequestOptions(opts)
 	stream, err := r.inner.Stream(ctx, in, opts...)
+	err = r.recordGatewayLoggingRefusal(ctx, route, recorder, err)
 	err = route.wrap(err)
 	if err != nil {
 		finish(err)
@@ -697,6 +699,7 @@ func (r *recordingModel) streamOnce(ctx context.Context, in []*schema.Message, o
 				recvErr = io.ErrUnexpectedEOF
 			}
 			if recvErr != nil {
+				recvErr = r.recordGatewayLoggingRefusal(ctx, route, recorder, recvErr)
 				if isStreamEnd(recvErr) {
 					finish(nil)
 				} else {

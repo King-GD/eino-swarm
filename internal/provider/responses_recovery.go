@@ -22,9 +22,9 @@ const (
 	responsesRebuildWithoutStore responsesRejectionAction = "full_history_without_store"
 )
 
-// ResponsesRejection records a wire diagnostic without prompt or response
+// ModelAttemptRejection records a wire diagnostic without prompt or response
 // content. Action is the decision for this refusal, recorded before a later send.
-type ResponsesRejection struct {
+type ModelAttemptRejection struct {
 	RequestID  string                   `json:"request_id,omitempty"`
 	HTTPStatus int                      `json:"http_status"`
 	Code       string                   `json:"code"`
@@ -46,13 +46,13 @@ func (r *recordingModel) observeResponsesRejections(ctx context.Context, recorde
 	if _, ok := r.inner.(*responsesModel); !ok || recorder == nil {
 		return ctx
 	}
-	return context.WithValue(ctx, responsesRejectionObserverKey{}, func(event ResponsesRejection) {
-		recorder(CallRecord{AgentID: r.agentID, WorkerGeneration: r.workerGeneration(ctx), ResponsesRejection: &event})
+	return context.WithValue(ctx, responsesRejectionObserverKey{}, func(event ModelAttemptRejection) {
+		recorder(CallRecord{AgentID: r.agentID, WorkerGeneration: r.workerGeneration(ctx), ModelAttemptRejection: &event})
 	})
 }
 
 func recordResponsesRejection(ctx context.Context, resp *http.Response, err error, preflight bool, action responsesRejectionAction) {
-	observer, _ := ctx.Value(responsesRejectionObserverKey{}).(func(ResponsesRejection))
+	observer, _ := ctx.Value(responsesRejectionObserverKey{}).(func(ModelAttemptRejection))
 	if observer == nil || resp == nil {
 		return
 	}
@@ -84,7 +84,7 @@ func recordResponsesRejection(ctx context.Context, resp *http.Response, err erro
 	case api.Code == responsesStateUnavailableCode && api.Message == responsesStateCommitMessage:
 		phase = "response_commit"
 	}
-	observer(ResponsesRejection{
+	observer(ModelAttemptRejection{
 		RequestID:  streamRequestID(resp.Header),
 		HTTPStatus: resp.StatusCode,
 		Code:       code,

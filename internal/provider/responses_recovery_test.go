@@ -26,12 +26,12 @@ func TestResponsesStopAfterPreflightRefusalPreventsStatelessFallback(t *testing.
 	inner := testResponsesModel(t, config.Provider{BaseURL: server.URL, Model: "fixture"}).withContinuation(&ResponsesContinuation{})
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	var seen *ResponsesRejection
+	var seen *ModelAttemptRejection
 	m := &recordingModel{
 		inner: inner,
 		rec: func(call CallRecord) {
-			if call.ResponsesRejection != nil {
-				seen = call.ResponsesRejection
+			if call.ModelAttemptRejection != nil {
+				seen = call.ModelAttemptRejection
 				cancel()
 			}
 		},
@@ -46,12 +46,12 @@ func TestResponsesStopAfterPreflightRefusalPreventsStatelessFallback(t *testing.
 }
 
 func TestResponsesRejectionOnlyRecordsApprovedMetadata(t *testing.T) {
-	var seen []ResponsesRejection
-	ctx := context.WithValue(t.Context(), responsesRejectionObserverKey{}, func(record ResponsesRejection) { seen = append(seen, record) })
+	var seen []ModelAttemptRejection
+	ctx := context.WithValue(t.Context(), responsesRejectionObserverKey{}, func(record ModelAttemptRejection) { seen = append(seen, record) })
 	resp := &http.Response{StatusCode: http.StatusNotFound, Header: http.Header{"X-Request-Id": {"invalid request id"}}}
 	missing := responsesHTTPError(http.StatusNotFound, "404", []byte(`{"error":{"code":"opaque server data","param":"previous_response_id","message":"private body"}}`))
 	recordResponsesRejection(ctx, resp, missing, true, responsesRebuildHistory)
-	want := ResponsesRejection{HTTPStatus: http.StatusNotFound, Code: "previous_response_unavailable", Phase: "preflight", Action: responsesRebuildHistory}
+	want := ModelAttemptRejection{HTTPStatus: http.StatusNotFound, Code: "previous_response_unavailable", Phase: "preflight", Action: responsesRebuildHistory}
 	if len(seen) != 1 || seen[0] != want {
 		t.Fatalf("untrusted fields escaped the rejection diagnostic: %+v", seen)
 	}

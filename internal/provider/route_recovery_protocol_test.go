@@ -73,9 +73,9 @@ func TestResponsesRouteRecoveryRetainsItsOriginalRequestAndSuccessfulResponse(t 
 			for attempt, delay := range []time.Duration{5 * time.Second, 10 * time.Second} {
 				for {
 					record := nextProtocolRouteRecord(t, records)
-					if observed := record.ResponsesRejection; observed != nil {
+					if observed := record.ModelAttemptRejection; observed != nil {
 						refusals++
-						want := ResponsesRejection{RequestID: fmt.Sprintf("%032x", refusals), HTTPStatus: http.StatusServiceUnavailable,
+						want := ModelAttemptRejection{RequestID: fmt.Sprintf("%032x", refusals), HTTPStatus: http.StatusServiceUnavailable,
 							Code: "provider_unavailable", Phase: "preflight", Action: responsesReturnRefusal}
 						if *observed != want || record.AgentID != "response-manager" {
 							t.Fatalf("Responses probe lost individual refusal identity: %+v", record)
