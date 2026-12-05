@@ -1,9 +1,14 @@
 package engine
 
 import (
+	"encoding/json"
+
 	"github.com/LubyRuffy/eino-swarm/internal/provider"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 )
+
+// KindModelAttemptRejected describes an individual Responses refusal inside a model call.
+const KindModelAttemptRejected = "model_attempt_rejected"
 
 // callRecorder persists one row per model call so `zwai trace <turn>` can
 // explain where a turn's time went.
@@ -15,6 +20,16 @@ func (e *Engine) callRecorder(threadID, turnID string) provider.Recorder {
 		}
 		if r.GatewayTool != nil {
 			e.recordGatewayTool(threadID, turnID, r.AgentID, *r.GatewayTool)
+			return
+		}
+		if r.ModelAttemptRejection != nil {
+			// The diagnostic is separate from usage: a preflight rejection
+			// may have preceded the one request that did model work.
+			body, _ := json.Marshal(r.ModelAttemptRejection)
+			e.record(store.Event{
+				ThreadID: threadID, TurnID: turnID, AgentID: r.AgentID,
+				Kind: KindModelAttemptRejected, Text: string(body), WorkerGeneration: r.WorkerGeneration,
+			})
 			return
 		}
 		rec := &store.LLMCall{

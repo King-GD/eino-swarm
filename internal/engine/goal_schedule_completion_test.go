@@ -47,7 +47,7 @@ func goalScheduledTurn(t *testing.T, createdBy, kind, status string) (*Engine, s
 func completeScheduledGoal(t *testing.T, e *Engine, thread, turn string) string {
 	t.Helper()
 	tl := CompleteGoalTool(func(summary string) (string, error) {
-		return e.completeGoalForTurnJSON(thread, turn, summary)
+		return e.completeGoalForTurnJSON(context.Background(), thread, turn, goalCompletion{Summary: summary}, nil)
 	}).(tool.InvokableTool)
 	out, err := tl.InvokableRun(context.Background(), `{"summary":"objective satisfied"}`)
 	if err != nil {
@@ -334,7 +334,7 @@ func TestParallelScheduledCompletionAndRearmCannotBothCommit(t *testing.T) {
 			go func() {
 				defer wg.Done()
 				<-start
-				completion, _ = e.completeGoalForTurnJSON(thread, turn, "objective satisfied")
+				completion, _ = e.completeGoalForTurnJSON(context.Background(), thread, turn, goalCompletion{Summary: "objective satisfied"}, nil)
 			}()
 			go func() {
 				defer wg.Done()

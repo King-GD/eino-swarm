@@ -6,13 +6,17 @@ type Input = { messages: Message[]; tools?: { function: { name: string } }[]; st
 
 // Exercise contradictory lifecycle calls through the real keyless HTTP adapter.
 // The script is task agnostic; it never performs work outside the test engine.
-export async function startGoalScheduleFixture(automatic: boolean) {
+export async function startGoalScheduleFixture(automatic: boolean, verificationCommand?: string) {
   const errors: string[] = []
   let finish = false
   let nextCall = 0
-  const reply = (response: ServerResponse, call?: { name: string; args: object }) => {
+  let verificationRequests = 0
+  let releaseVerification: () => void = () => {}
+  const waitForVerification = new Promise<void>((resolve) => { releaseVerification = resolve })
+  const verifyCallID = "goal-fixture-verification"
+  const reply = (response: ServerResponse, call?: { id?: string; name: string; args: object }) => {
     const delta = call
-      ? { role: "assistant", tool_calls: [{ index: 0, id: `goal-fixture-${++nextCall}`, type: "function", function: { name: call.name, arguments: JSON.stringify(call.args) } }] }
+      ? { role: "assistant", tool_calls: [{ index: 0, id: call.id ?? `goal-fixture-${++nextCall}`, type: "function", function: { name: call.name, arguments: JSON.stringify(call.args) } }] }
       : { role: "assistant", content: finish ? "The objective is satisfied." : "The check finished; the objective remains open." }
     response.writeHead(200, { "Content-Type": "text/event-stream" })
     response.end(`data: ${JSON.stringify({ id: "fixture", object: "chat.completion.chunk", choices: [{ index: 0, delta, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ id: "fixture", object: "chat.completion.chunk", choices: [{ index: 0, delta: {}, finish_reason: call ? "tool_calls" : "stop" }] })}\n\ndata: [DONE]\n\n`)
@@ -21,7 +25,7 @@ export async function startGoalScheduleFixture(automatic: boolean) {
     let body = ""
     incoming.setEncoding("utf8")
     incoming.on("data", (part: string) => { body += part })
-    incoming.on("end", () => {
+    incoming.on("end", async () => {
       try {
         if (incoming.headers.authorization) throw new Error("The fixture must be keyless")
         const input = JSON.parse(body) as Input
@@ -40,6 +44,27 @@ export async function startGoalScheduleFixture(automatic: boolean) {
         const lastUser = input.messages.findLastIndex((message) => message.role === "user")
         const current = input.messages.slice(lastUser + 1)
         const called = (name: string) => current.some((message) => message.tool_calls?.some((call) => call.function.name === name))
+        if (verificationCommand) {
+          if (!input.tools?.some((tool) => tool.function.name === "spawn_agent")) {
+            reply(response)
+          } else {
+            switch (++verificationRequests) {
+              case 1:
+                reply(response, { name: "complete_goal", args: { summary: "The check passed." } })
+                break
+              case 2:
+                await waitForVerification
+                reply(response, { id: verifyCallID, name: "exec", args: { command: verificationCommand } })
+                break
+              case 3:
+                reply(response, { name: "complete_goal", args: { summary: "The check passed.", verification_call_id: verifyCallID } })
+                break
+              default:
+                reply(response)
+            }
+          }
+          return
+        }
         const scheduled = input.messages[lastUser]?.content?.startsWith("This turn is a scheduled check.")
         if (!scheduled) {
           if (!called("schedule_wake")) {
@@ -68,8 +93,10 @@ export async function startGoalScheduleFixture(automatic: boolean) {
   if (!address || typeof address === "string") throw new Error("Fixture did not listen")
   return {
     url: `http://127.0.0.1:${address.port}`, errors,
-    finish: () => { finish = true },
+    finish: () => { finish = true; releaseVerification() },
+    verificationRequests: () => verificationRequests,
     close: () => new Promise<void>((resolve, reject) => {
+      releaseVerification()
       endpoint.close((error) => error ? reject(error) : resolve())
       endpoint.closeAllConnections()
     }),

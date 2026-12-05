@@ -64,7 +64,7 @@ func (a *audit) snapshot() audit {
 }
 
 func (a *audit) recordCall(call provider.CallRecord) {
-	if call.Backoff != nil {
+	if call.Backoff != nil || call.GatewayTool != nil || call.ModelAttemptRejection != nil {
 		return
 	}
 	errText := ""

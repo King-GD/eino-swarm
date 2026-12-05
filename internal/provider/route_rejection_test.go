@@ -48,7 +48,7 @@ func TestOnlyCompletePromptRoutingRefusalsUseSeparateRecovery(t *testing.T) {
 				_, _ = io.WriteString(w, tc.raw)
 			}))
 			defer endpoint.Close()
-			ctx, observation := observeRouteRejection(t.Context())
+			ctx, observation := observeRouteRejection(t.Context(), false)
 			req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint.URL, strings.NewReader("payload"))
 			if err != nil {
 				t.Fatal(err)

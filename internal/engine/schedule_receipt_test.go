@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -76,7 +77,7 @@ func TestReportReceiptDistinguishesReportAcceptanceFromArming(t *testing.T) {
 			if err := json.Unmarshal([]byte(out), &receipt); err != nil || receipt["ok"] != true || receipt["armed_this_turn"] != false {
 				t.Fatalf("accepted report must explicitly deny arming: %s error=%v", out, err)
 			}
-			for _, field := range []string{"next_run_at", "cadence_type", "delay_s", "every_s", "cron"} {
+			for _, field := range []string{"next_run_at", "cadence_type", "delay_s", "every_s", "cron", "confirmation"} {
 				if _, exists := receipt[field]; exists {
 					t.Fatalf("report-only receipt contains arming field %s: %s", field, out)
 				}
@@ -88,15 +89,16 @@ func TestReportReceiptDistinguishesReportAcceptanceFromArming(t *testing.T) {
 func assertScheduleReceiptFacts(t *testing.T, e *Engine, out, kind, cadence string) {
 	t.Helper()
 	var receipt struct {
-		OK            bool   `json:"ok"`
-		ID            string `json:"id"`
-		Kind          string `json:"kind"`
-		CadenceType   string `json:"cadence_type"`
-		DelayS        int    `json:"delay_s"`
-		EveryS        int    `json:"every_s"`
-		Cron          string `json:"cron"`
-		NextRunAt     string `json:"next_run_at"`
-		ArmedThisTurn bool   `json:"armed_this_turn"`
+		OK            bool                 `json:"ok"`
+		ID            string               `json:"id"`
+		Kind          string               `json:"kind"`
+		CadenceType   string               `json:"cadence_type"`
+		DelayS        int                  `json:"delay_s"`
+		EveryS        int                  `json:"every_s"`
+		Cron          string               `json:"cron"`
+		NextRunAt     string               `json:"next_run_at"`
+		ArmedThisTurn bool                 `json:"armed_this_turn"`
+		Confirmation  scheduleConfirmation `json:"confirmation"`
 	}
 	if err := json.Unmarshal([]byte(out), &receipt); err != nil || !receipt.OK || !receipt.ArmedThisTurn || receipt.Kind != kind || receipt.CadenceType != cadence {
 		t.Fatalf("receipt has no exact arming facts: %s error=%v", out, err)
@@ -107,6 +109,15 @@ func assertScheduleReceiptFacts(t *testing.T, e *Engine, out, kind, cadence stri
 	}
 	if receipt.DelayS != row.DelayS || receipt.EveryS != row.EveryS || receipt.Cron != row.Cron || receipt.NextRunAt != row.NextRunAt.Format(time.RFC3339Nano) {
 		t.Fatalf("receipt differs from durable schedule: receipt=%s row=%+v", out, row)
+	}
+	wantScope := "on this conversation"
+	if kind == "independent" {
+		wantScope = "an independent job"
+	}
+	if !strings.Contains(receipt.Confirmation.English, wantScope) || !strings.Contains(receipt.Confirmation.English, row.ID) ||
+		!strings.Contains(receipt.Confirmation.English, receipt.NextRunAt) || !strings.Contains(receipt.Confirmation.Chinese, row.ID) ||
+		!strings.Contains(receipt.Confirmation.Chinese, receipt.NextRunAt) {
+		t.Fatalf("receipt lacks an exact localized confirmation: %+v", receipt.Confirmation)
 	}
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(out), &fields); err != nil {

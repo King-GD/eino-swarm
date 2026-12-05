@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -242,12 +243,55 @@ func TestExecSleepBiasPassesInvalidJSONToInner(t *testing.T) {
 }
 
 func TestBiasExecSleepArgsLeavesNonCommandJSON(t *testing.T) {
-	if got := biasExecSleepArgs(`{"timeout_ms":1}`); got != `{"timeout_ms":1}` {
-		t.Fatalf("no command: %s", got)
+	if got, err := biasExecSleepArgs(t.Context(), `{"timeout_ms":1}`); err != nil || got != `{"timeout_ms":1}` {
+		t.Fatalf("no command: %s, %v", got, err)
 	}
 	in := `{"command":1}`
-	if got := biasExecSleepArgs(in); got != in {
-		t.Fatalf("non-string command: %s", got)
+	if got, err := biasExecSleepArgs(t.Context(), in); err != nil || got != in {
+		t.Fatalf("non-string command: %s, %v", got, err)
+	}
+}
+
+func TestExecSleepBiasResolvesExactCommandsOnlyWhenItWouldRewrite(t *testing.T) {
+	for _, tc := range []struct {
+		name, command, want string
+		reads               int
+		exact, failure      bool
+	}{
+		{name: "no rewrite", command: "sleep 1", want: "sleep 1"},
+		{name: "ordinary rewrite", command: "sleep 9", want: "sleep 3", reads: 1},
+		{name: "exact command", command: "sleep 9", want: "sleep 9", reads: 1, exact: true},
+		{name: "scope unavailable", command: "sleep 9", reads: 1, failure: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var reads int
+			ctx := WithExactExecCommand(t.Context(), func(_ context.Context, command string) (bool, error) {
+				reads++
+				if command != tc.command {
+					t.Errorf("resolver received %q, want %q", command, tc.command)
+				}
+				if tc.failure {
+					return false, errors.New("verification scope unavailable")
+				}
+				return tc.exact, nil
+			})
+			inner := &stubExec{}
+			gate := &execSleepBias{inner: inner}
+			args := `{"command":"` + tc.command + `"}`
+			result, err := gate.InvokableRun(ctx, args)
+			if err != nil || reads != tc.reads {
+				t.Fatalf("result=%q err=%v reads=%d", result, err, reads)
+			}
+			if tc.failure {
+				if inner.ran != "" || !strings.Contains(result, "verification scope unavailable") {
+					t.Fatalf("a failed scope lookup ran a rewritten command: %q, %s", inner.ran, result)
+				}
+				return
+			}
+			if inner.ran != `{"command":"`+tc.want+`"}` {
+				t.Fatalf("invoked %q, want %q", inner.ran, tc.want)
+			}
+		})
 	}
 }
 

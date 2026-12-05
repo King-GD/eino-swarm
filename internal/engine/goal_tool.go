@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	swarm "github.com/LubyRuffy/eino-swarm"
 	"github.com/cloudwego/eino/components/tool"
 	"github.com/cloudwego/eino/schema"
 )
@@ -18,15 +19,29 @@ func CompleteGoalTool(complete func(summary string) (string, error)) tool.BaseTo
 			return `{"ok":false,"error":"complete_goal is not wired"}`, nil
 		}
 	}
-	return &completeGoalTool{complete: complete}
+	return &completeGoalTool{complete: func(_ context.Context, claim goalCompletion) (string, error) {
+		return complete(claim.Summary)
+	}}
 }
 
 type completeGoalTool struct {
-	complete func(summary string) (string, error)
+	complete           func(context.Context, goalCompletion) (string, error)
+	storedVerification bool
+}
+
+type goalCompletion struct {
+	Summary            string `json:"summary"`
+	VerificationCallID string `json:"verification_call_id"`
+}
+
+func (e *Engine) storedGoalCompletionTool(threadID, turnID string, reg *swarm.Registry) tool.BaseTool {
+	return &completeGoalTool{storedVerification: true, complete: func(ctx context.Context, claim goalCompletion) (string, error) {
+		return e.completeGoalForTurnJSON(ctx, threadID, turnID, claim, reg)
+	}}
 }
 
 func (t *completeGoalTool) Info(context.Context) (*schema.ToolInfo, error) {
-	return &schema.ToolInfo{
+	details := &schema.ToolInfo{
 		Name: ToolCompleteGoal,
 		Desc: "Record that the conversation's standing objective is actually satisfied. " +
 			"The runtime then stops starting new turns for it. Call this only when " +
@@ -35,23 +50,27 @@ func (t *completeGoalTool) Info(context.Context) (*schema.ToolInfo, error) {
 			"human a question, or because a single turn finished. A turn ends when " +
 			"you stop calling tools. If you called this in error, call reopen_goal " +
 			"before the turn ends.",
-		ParamsOneOf: schema.NewParamsOneOfByParams(map[string]*schema.ParameterInfo{
-			"summary": {Type: schema.String,
-				Desc: "optional one-line reason the objective is satisfied"},
-		}),
-	}, nil
+	}
+	params := map[string]*schema.ParameterInfo{
+		"summary": {Type: schema.String, Desc: "optional one-line reason the objective is satisfied"},
+	}
+	if t.storedVerification {
+		details.Desc += " For a goal beginning with --verify, run its JSON-quoted command with exec in the default task working directory after all other work is settled. Read the exit result before calling complete_goal on its own."
+		params["verification_call_id"] = &schema.ParameterInfo{Type: schema.String,
+			Desc: "required for --verify goals, the prior successful exec call ID in this turn"}
+	}
+	details.ParamsOneOf = schema.NewParamsOneOfByParams(params)
+	return details, nil
 }
 
-func (t *completeGoalTool) InvokableRun(_ context.Context, args string, _ ...tool.Option) (string, error) {
-	var a struct {
-		Summary string `json:"summary"`
-	}
+func (t *completeGoalTool) InvokableRun(ctx context.Context, args string, _ ...tool.Option) (string, error) {
+	var a goalCompletion
 	if s := strings.TrimSpace(args); s != "" && s != "{}" {
 		if err := json.Unmarshal([]byte(args), &a); err != nil {
 			return goalToolFailure("could not read the arguments: %v", err), nil
 		}
 	}
-	out, err := t.complete(a.Summary)
+	out, err := t.complete(ctx, a)
 	if err != nil {
 		return goalToolFailure("%s", err.Error()), nil
 	}
@@ -69,11 +88,11 @@ func (e *Engine) completeGoalJSON(threadID, summary string) (string, error) {
 	return string(body), nil
 }
 
-func (e *Engine) completeGoalForTurnJSON(threadID, turnID, summary string) (string, error) {
+func (e *Engine) completeGoalForTurnJSON(ctx context.Context, threadID, turnID string, claim goalCompletion, reg *swarm.Registry) (string, error) {
 	if strings.TrimSpace(turnID) == "" {
 		return goalToolFailure("complete_goal needs its current turn"), nil
 	}
-	if err := e.completeThreadGoal(threadID, turnID, summary); err != nil {
+	if err := e.completeThreadGoal(ctx, threadID, turnID, claim, reg); err != nil {
 		return goalScheduleFailure(err), nil
 	}
 	return `{"ok":true}`, nil

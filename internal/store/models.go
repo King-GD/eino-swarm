@@ -91,6 +91,9 @@ type Thread struct {
 	// GoalStartedAt is when the current objective was set (not edited).
 	// Nil when there is no goal. The banner uses it as an elapsed clock.
 	GoalStartedAt *time.Time `json:"goal_started_at,omitempty"`
+	// GoalVerificationSeq is the thread event sequence at which the human
+	// last defined the required local check. Older and ordinary goals use zero.
+	GoalVerificationSeq int64 `gorm:"not null;default:0" json:"-"`
 	// GoalAutoTurns counts consecutive runtime-started turns that kept
 	// pursuing an open goal. Human messages reset it only while unpaused.
 	// Hitting the cap sets GoalCapped until an explicit human goal resume.

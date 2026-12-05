@@ -307,8 +307,17 @@ flowchart LR
 ## Manager scheduling reports
 
 Manager prose admission for scheduled-work claims lives in
-`internal/engine/schedule_answer.go` and `manager_answer_buffer.go`. A tool-free
-policy call classifies candidate assertions by stance, time and attribution.
+`internal/engine/schedule_answer.go` and `manager_answer_buffer.go`. Successful
+arming tool receipts include an English and a Chinese confirmation rendered by
+the engine. An entire final that exactly matches one confirmation can reuse
+the current turn's unique durable manager call and successful result. Repeated
+call or result IDs use classification. The engine
+matches the schedule ID and owner, then renders the active row again to check
+the exact scope, cadence and next run. The same publication transaction rechecks
+the row and turn ownership. A changed row with a matched receipt uses the
+existing schedule-evidence refusal. Other finals, arbitrary report findings,
+and prose backed only by legacy receipts go through the tool-free policy call,
+which classifies assertions by stance, time and attribution.
 Only affirmed, current, assistant-owned assertions enter schedule verification;
 denials, status-only reports, relayed human prohibitions and ended/cancelled
 historical waits do not assert an armed wait. The classifier is asked to return
@@ -484,6 +493,23 @@ and reasoning remain; filtering does not mutate the original private history.
 
 ## Ordinary turn completion
 
+Set and Edit commit the current objective, verification mode and timeline
+event in one write. Edit reads the current state during that write so an edit
+which races with completion reopens the revised objective. An app goal set
+with `/goal --verify "<command>" <objective>` carries a human-selected local
+check. `complete_goal` accepts the prior `exec` call ID
+after the manager collects delegated work. The completion transaction
+checks the stored revision and exact current-turn manager call and result,
+checks the full command, default working directory and successful terminal
+exit, and refuses if another tool action or a durable Stop followed. Open
+goals use terminal `exec` with the existing managed-session admission rule.
+When a manager command qualifies for a sleep polling rewrite, the tool checks
+it against the current goal and preserves the exact registered check. A failed
+lookup refuses the potential rewrite before starting the shell. The completed
+goal and the result's call ID and event sequence commit together. The
+transaction uses the recorded result without invoking a command or model.
+Ordinary goals continue to accept the manager's semantic assessment.
+
 `prompt_goal_worker.go` identifies the last automatic goal continuation without
 an active same-thread wake. Its prompt requires collection before yielding rather
 than promising another automatic turn. `worker_completion_wait.go` binds typed
@@ -506,6 +532,17 @@ workers and finished results that the manager has not collected. Actual
 worker generation; a timed-out wait or an old generation's result cannot settle
 a later resume. Closing finished work acknowledges discarding its result and
 retains `already_finished`, rather than reporting a new cancellation.
+With `wait_agents(until_event: true)`, a manager waiting on a live worker can
+observe that worker's completion channel and the manager inbox together.
+Queued human steering and worker messages wake the same tool and the next
+model boundary consumes the inbox. Already collected results that remain in the
+live roster do not cause a wake while a listed worker is still running.
+An explicit observation deadline, turn cancellation and worker watchdogs
+still apply. Existing progress pulses keep the desktop view responsive while
+the event wait is active. The manager middleware admits the exact selected
+wait result and settles its generations with the corresponding history
+entry under the Registry lock. An interrupt that replaces a prepared result
+leaves that result available for collection in the same turn.
 The gate applies to a manager's natural completion. Exhausting a ReAct slice
 is not that attempt; resource limits and externally completed or blocked goals
 retain their existing termination boundary rather than gaining a collection pause.
@@ -1442,6 +1479,31 @@ engine sends the manager's ordinary function declarations and reads the public
 answer or terminal error. An explicit hosted MCP failure ends the turn without
 an automatic manager resend or a new model-origin cooldown. Earlier tool
 rounds may already have executed and incurred usage.
+
+For negotiated Responses continuation, a known preflight refusal can rebuild
+the full local input once, keeping settled tool results. The exact storage
+preflight refusal disables storage for that send. An unavailable pinned route
+clears the parent and rebuilds without the pin. The separate unpinned origin
+route policy below still uses its own HTTP evidence. A typed
+`response_state_unavailable` that returns from the adapter ends the attempt.
+The adapter owns its automatic recovery budget. A refused stateless fallback,
+a state commit failure in an HTTP error or stream, or a storage failure of
+unknown phase returns directly. Model and hosted tool work may have executed
+before a response commit failure.
+
+On managed Chat Completions and Responses routes, the typed Gateway code
+`logging_unavailable` can come before sending upstream or after execution.
+The host ends the attempt and reports an unknown outcome without an automatic
+resend or new origin cooldown. Settled tool results remain in the turn.
+
+Trace records eligible continuation refusals and ambiguous Gateway failures as
+`model_attempt_rejected` events, with the wire status, recognized code, phase,
+recovery decision and validated Gateway request ID when available. The
+decision describes what the adapter allowed. Stop can cancel the request before
+the allowed send. A wire-confirmed unpinned Responses route refusal records
+`return_refusal` on every attempt, including the final exhausted probe. The
+existing origin policy decides what follows. Trace stores attempt metadata
+separately from the logical model call and its usage.
 Account capability checks reuse the tracked request's admission and source-policy
 hold. Per-agent telemetry keeps that same gate identity, so a cancelled cooldown
 records only the wait and never an HTTP call. Capability revocation is still
@@ -2243,9 +2305,10 @@ the turn, and tool results report the live write outcome. Regression coverage:
    from the full persisted conversation history before clipping the selected
    source transcript. These deterministic facts precede the bounded briefing and
    prose, distinguish restored IDs from new creations, and count refused calls
-   without inventing workers. A failed full-history read skips that model review
-   and records the reason instead of asserting zero creations from missing
-   evidence; the successful turn still retains deterministic skill-family fold.
+   without inventing workers. If the current turn or conversation history
+   cannot be read, the engine logs the reason and skips the model review.
+   The successful turn still runs deterministic skill-family folding.
+   With automatic review disabled, folding needs neither event query.
    The lifecycle preamble is corrective context, not an event source that an
    `apply_memory_review` operation can cite. Failed-turn human-only review receives
    neither this preamble nor task/runtime/derived context.

@@ -3,6 +3,8 @@ package server_test
 import (
 	"net/http"
 	"testing"
+
+	"github.com/LubyRuffy/eino-swarm/internal/config"
 )
 
 func TestGoalRoundTripsOnTheConversation(t *testing.T) {
@@ -102,8 +104,9 @@ func TestGoalResumeWithoutOneIsRejected(t *testing.T) {
 }
 
 func TestCompactEndpointFoldsReplay(t *testing.T) {
-	h := newHarness(t)
-	h.app.Config.Swarm.CompactKeepMessages = 2
+	h := newHarness(t, func(c *config.Config) {
+		c.Swarm.CompactKeepMessages = 2
+	})
 	id := h.newThread()
 
 	empty := h.json(http.MethodPost, "/api/threads/"+id+"/compact", nil, http.StatusConflict)

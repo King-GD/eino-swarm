@@ -4,14 +4,16 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/LubyRuffy/eino-swarm/internal/config"
 	"github.com/LubyRuffy/eino-swarm/internal/memory"
 )
 
 // Pruning needs cost next to use: a never-opened skill whose index line rides
 // in every prompt is the dead weight the panel exists to expose.
 func TestMemoryPanelsReportWhatTheSkillIndexCosts(t *testing.T) {
-	h := newHarness(t)
-	h.app.Config.Memory.SkillsIndexMax = 1
+	h := newHarness(t, func(c *config.Config) {
+		c.Memory.SkillsIndexMax = 1
+	})
 	p := h.newProject(map[string]any{"name": "memory cost"})["id"].(string)
 	for _, mem := range []interface {
 		WriteSkill(name, description, body string) (memory.Skill, error)
@@ -38,8 +40,9 @@ func TestMemoryPanelsReportWhatTheSkillIndexCosts(t *testing.T) {
 }
 
 func TestMemoryPanelsUseTheConfiguredStaleThreshold(t *testing.T) {
-	h := newHarness(t)
-	h.app.Config.Memory.SkillStaleDays = 17
+	h := newHarness(t, func(c *config.Config) {
+		c.Memory.SkillStaleDays = 17
+	})
 	p := h.newProject(map[string]any{"name": "memory threshold"})
 	for _, path := range []string{"/api/projects/" + p["id"].(string) + "/memory", "/api/library"} {
 		got := h.json(http.MethodGet, path, nil, http.StatusOK)["memory"].(map[string]any)

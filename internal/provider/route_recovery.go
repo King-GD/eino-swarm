@@ -32,10 +32,14 @@ func (e *RouteRecoveryExhaustedError) Error() string {
 func (e *RouteRecoveryExhaustedError) Unwrap() error { return e.Err }
 
 // A routing refusal is observed at the HTTP boundary, not inferred from error
-// prose or a duration that includes origin cooldown. Keep only this fixed,
-// bounded error envelope, never a successful model response.
+// prose or a duration that includes origin cooldown. Managed streams also
+// keep bounded header metadata so a later typed failure can name its request.
 type routeRejectionKey struct{}
-type routeRejection struct{ confirmed atomic.Bool }
+type routeRejection struct {
+	confirmed              atomic.Bool
+	captureGatewayResponse bool
+	gatewayResponse        atomic.Pointer[gatewayResponseMetadata]
+}
 type routeRecoveryDisabledKey struct{}
 
 // WithoutRouteRecovery keeps optional auxiliary calls on their existing
@@ -49,13 +53,13 @@ type routeUnavailableError struct{ error }
 
 func (e *routeUnavailableError) Unwrap() error { return e.error }
 
-func observeRouteRejection(ctx context.Context) (context.Context, *routeRejection) {
-	observation := &routeRejection{}
+func observeRouteRejection(ctx context.Context, captureGatewayResponse bool) (context.Context, *routeRejection) {
+	observation := &routeRejection{captureGatewayResponse: captureGatewayResponse}
 	return context.WithValue(ctx, routeRejectionKey{}, observation), observation
 }
 
 func (r *routeRejection) wrap(err error) error {
-	if err != nil && r.confirmed.Load() {
+	if err != nil && r.confirmed.Load() && !IsGatewayLoggingUnavailable(err) {
 		return &routeUnavailableError{err}
 	}
 	return err
@@ -100,7 +104,13 @@ func (b *routeRejectionBody) Read(p []byte) (int, error) {
 
 func observeRouteResponse(req *http.Request, resp *http.Response, started time.Time, firstByte time.Duration) {
 	observation, _ := req.Context().Value(routeRejectionKey{}).(*routeRejection)
-	if observation != nil && firstByte > 0 && resp.StatusCode == http.StatusServiceUnavailable && resp.Body != nil {
+	if observation == nil {
+		return
+	}
+	if observation.captureGatewayResponse {
+		observation.gatewayResponse.Store(&gatewayResponseMetadata{status: resp.StatusCode, requestID: streamRequestID(resp.Header)})
+	}
+	if firstByte > 0 && resp.StatusCode == http.StatusServiceUnavailable && resp.Body != nil {
 		resp.Body = &routeRejectionBody{ReadCloser: resp.Body, observation: observation, deadline: started.Add(firstByte)}
 	}
 }

@@ -9,6 +9,8 @@ export const GRAPH_ENRICHMENT_TRACE_KINDS = [
   "graph_enrichment_parse",
 ] as const
 
+export const MODEL_ATTEMPT_REJECTED = "model_attempt_rejected"
+
 /** Engine receipts kept for Trace. History rows carry raw tool arguments;
  *  MCP and account receipts carry diagnostic JSON. None of them is a chat row. */
 const ENGINE_RECEIPT_KINDS = new Set([
@@ -19,6 +21,7 @@ const ENGINE_RECEIPT_KINDS = new Set([
   "mcp_catalog",
   "mcp_execution_blocked",
   "account_profile",
+  MODEL_ATTEMPT_REJECTED,
   ...GRAPH_ENRICHMENT_TRACE_KINDS,
 ])
 

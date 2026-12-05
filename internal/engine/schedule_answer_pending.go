@@ -113,7 +113,16 @@ func (rt *runtime) verifyPendingScheduleAnswer(ctx context.Context, turn *store.
 		if ctx.Err() != nil {
 			return nil, interruptedScheduleAnswer(ctx)
 		}
-		evidence, failure := e.verifyScheduleAnswer(ctx, turn, candidate.Text, row.ClassificationInvalids > 0, candidate.CommittedRearm...)
+		var evidence []store.Schedule
+		var failure *scheduleAnswerError
+		if row.Kind == "answer" {
+			if text := scheduleConfirmationCandidate(candidate); text != "" {
+				evidence, failure = e.verifyScheduleConfirmation(turn, text)
+			}
+		}
+		if len(evidence) == 0 && failure == nil {
+			evidence, failure = e.verifyScheduleAnswer(ctx, turn, candidate.Text, row.ClassificationInvalids > 0, candidate.CommittedRearm...)
+		}
 		if ctx.Err() != nil {
 			return nil, interruptedScheduleAnswer(ctx)
 		}

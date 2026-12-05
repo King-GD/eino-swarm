@@ -10,11 +10,17 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 - Work records automatically capture supported file and Web receipts from new
   turns and show the status of evidence-backed to-dos.
+- The manager can wait for a worker result or new instruction without sending
+  repeated model requests while the worker is still running.
+- Standing goals can require a successful, current workspace check declared
+  with `/goal --verify`.
 
 ### Changed
 
 - The Chinese Work records graph labels tables, columns and indexes “数据结构”.
 - Work records show directed relationship names on the canvas and in node details.
+- A reply that consists of a current schedule confirmation can be verified
+  directly from its tool receipt and saved schedule.
 
 ### Fixed
 
@@ -29,6 +35,16 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   Settings → Swarm, and phones can save the host cap through
   `get_completion_limit` / `set_completion_limit` before Retry or continuing.
   (Issue #202)
+
+- A worker result stays available when a human interrupts the manager after the
+  wait prepares its result and before the manager accepts it.
+- Managed Gateway request-log failures with an unknown outcome stop without
+  resending the model request. Desktop and Web Trace retain the safe attempt
+  details.
+
+- Responses storage failures with an unknown or committed outcome stop without
+  resending the model request. Desktop and Web Trace retain the safe refusal
+  details for troubleshooting.
 
 - Work records recover complete graph writes when a provider encodes JSON
   arrays as strings. The model can select verified evidence passages directly.

@@ -201,7 +201,9 @@ func (m *responsesModel) postResponses(ctx context.Context, body map[string]any)
 		if readErr != nil {
 			return nil, readErr
 		}
-		return nil, responsesHTTPError(resp.StatusCode, resp.Status, raw)
+		// Keep headers for the caller's refusal diagnostic. The body is
+		// closed and must not be returned to the streaming consumer.
+		return resp, responsesHTTPError(resp.StatusCode, resp.Status, raw)
 	}
 	return resp, nil
 }
@@ -240,6 +242,7 @@ func (m *responsesModel) Generate(ctx context.Context, in []*schema.Message, opt
 		observer.item(item)
 	}
 	msg, err := out.messageForFormat(responseJSONSchemaFrom(ctx) != nil)
+	recordResponsesRejection(ctx, resp, err, false, responsesStopOnRejection)
 	if err == nil {
 		plan.remember(ctx, out)
 	}

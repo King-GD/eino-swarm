@@ -121,7 +121,8 @@ func (e *Engine) scheduleReview(threadID string, turn *store.Turn, status string
 	snapshot := *turn
 	snapshot.Status = status
 	turn = &snapshot
-	if status == store.TurnError && (pc == nil || !pc.memoryLive() || pc.library || !e.cfg.Memory.AutoReview) {
+	autoReview := e.cfg.Snapshot().Memory.AutoReview
+	if status == store.TurnError && (pc == nil || !pc.memoryLive() || pc.library || !autoReview) {
 		return
 	}
 	// A conversation in no project has no project memory. Its procedures
@@ -132,12 +133,17 @@ func (e *Engine) scheduleReview(threadID string, turn *store.Turn, status string
 	if !pc.memoryLive() {
 		return
 	}
-	events, err := e.store.ListTurnEvents(turn.ID)
-	if err != nil {
-		e.log.Warn("could not read events for the memory review", "turn", turn.ID, "err", err)
-		return
+	skipLLM := !autoReview || e.pool.RouteUnavailable(turn.ProviderID)
+	var events []store.Event
+	if !skipLLM {
+		var err error
+		events, err = e.store.ListTurnEvents(turn.ID)
+		if err != nil {
+			// Missing learning evidence must not prevent a deterministic catalog fold.
+			e.log.Warn("could not read events for the memory review", "turn", turn.ID, "err", err)
+			skipLLM = true
+		}
 	}
-	skipLLM := !e.cfg.Memory.AutoReview || e.pool.RouteUnavailable(turn.ProviderID)
 	if status == store.TurnError && skipLLM {
 		return
 	}

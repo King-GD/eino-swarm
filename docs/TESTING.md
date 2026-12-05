@@ -1773,6 +1773,16 @@ loopback HTTP：原 worker 请求保持运行，主管提前给出 final，候�
 live、保存回答和下次模型输入中缺席；纠正后真实 `wait_agents` 收到同一 worker
 当前 generation 的结果，才允许正常完成，不能靠取消 worker 或新建替代者通过。
 `settlement_http_test.go` 验证查询／Stats 归档之后仍能真实收取已完成结果。
+`worker_event_wait_http_test.go` 在真实 Registry／ADK／loopback HTTP 路径
+上保持同一个慢 worker 和同一最终结果，比较定时观察与事件等待的实际主管
+模型请求数。另验证运行中插话唤醒原回合，下一次模型输入同时收到插话和
+仍在运行的原 worker 回执。`wait_agents_test.go` 覆盖已收取结果、消息先到
+或后到、显式观察截止以及抢占取消。结果在定时器到期后、读取回执前到达
+时，真实收取与回执的 `timed_out` 标志一致。`wait_receipt_http_test.go` 在真实
+wait 工具返回后、主管 ADK 接收前安排抢占。下一次真实模型输入收到原插话和
+中断回执。即使经过 Stats 清理，之后的 wait 仍能收取同一 worker generation。
+`worker-completion.spec.ts` 的事件等待用例检查 Web 页面保持运行，原结果抵达后
+进入空闲，重开仍可读。
 `internal/engine/worker_completion_replay_test.go` 验证配对调用、worker ID 与 generation，
 旧 generation、wait 超时、unknown、错误调用者及孤立回执均不能消耗当前结果。
 
@@ -1833,6 +1843,25 @@ Trace、窗口截图及完整 cleanup。正常离线脚本的窗口验收不能�
 
 ## Trailing goals and verified scheduling reports (F-150 / C-009 / C-012)
 
+Verified `/goal` completion is covered by
+`go test -race ./internal/engine -run '^TestGoalVerification'`.
+The real Registry and HTTP adapter reproduce early completion with no receipt
+and verify refusals for earlier turns, failed commands, workspace overrides,
+intervening tool actions and speculative completion in the exec batch.
+The semantic control and successful verified case each use three manager
+requests and one actual verification command. The keyless
+`ZWAI_E2E_GOAL_SCHEDULE=1` browser suite checks the open goal after refusal
+and the persisted completion reference after a successful check.
+`TestConcurrentGoalModeChangeKeepsPlainGoalCompletable` and
+`TestGoalEditReopensObjectiveThatCompletedAfterItsRead` pause a real goal edit
+after its original store read, commit a second goal operation, then check
+the resulting objective, verification mode and timeline.
+`TestGoalVerificationExecRunsTheDeclaredCommandExactly` records the operand
+received by a local shell fixture. The ordinary call uses the established
+polling rewrite, and the verified check runs the declared command once. Managed
+exec coverage also checks that an exact command starts while an unrelated
+owned command remains running.
+
 Issue #103 starts from a completed objective and no active thread wake.
 Shared fixtures in `internal/slash/testdata/trailing-goal.json` cover ASCII,
 CJK/IME slash, whitespace, multiline objectives and literal paths, quotations
@@ -1889,6 +1918,19 @@ for thread and independent delay/every/cron plans against their durable rows,
 including zero or empty unused fields. Report-only and cancellation receipts
 explicitly return `armed_this_turn:false` without arming facts; actual report
 rearm returns `cadence_type:every` and the persisted timestamp.
+`internal/engine/schedule_answer_confirmation_http_test.go` drives the real
+Registry and provider adapter. A quiet rearm followed by an exact receipt
+confirmation issues zero schedule-policy requests, while independent report
+findings still issue one. Legacy receipts, altered scope and mixed prose go
+through classification. A hosted-tool result with a copied receipt body also
+needs classification. The test checks that a changed next-run instant
+withholds the exact old confirmation and preserves the real rearm and the
+original turn's correction budget. HTTP counts agree with the persisted Trace.
+`internal/engine/schedule_answer_confirmation_test.go` covers repeated call
+IDs with unrelated, malformed and valid invocations, plus repeated result IDs
+before and after a successful result. Those receipts retain their legacy
+semantic evidence. The HTTP fixture confirms a repeated ID goes through
+ordinary classification.
 `internal/engine/prompt_schedule_facts_test.go` checks the Waiting/Answering
 guidance, exact Scheduled facts and automatic-turn tool restrictions. It also
 preserves the previous runtime continuation cue's provenance compatibility.
@@ -4748,8 +4790,10 @@ source total before selecting human/tool/claim events; the 2,000-rune item cap
 still applies to event sources and includes identity framing. Regress
 historical/restored IDs, zero-creation claims, refused calls and a failed
 full-history read together with source selection and
-batch evidence checks; a history failure skips the model while retaining the
-successful turn's deterministic fold. Failed-turn human-only review must receive
+batch evidence checks. A failed read of the current turn or the full history
+skips the reviewer and retains the successful turn's deterministic catalog fold.
+Disabling automatic review leaves the fold independent of turn and history reads.
+Failed-turn human-only review must receive
 neither the lifecycle preamble nor derived/task-tool context. The lifecycle regressions in
 `internal/engine/worker_lifecycle_facts_test.go` and the source/evidence tests
 above cover these distinct boundaries; a valid exact quote is not a proof that
@@ -9793,7 +9837,34 @@ continuation after rebuild, and upstream cached-token usage in the call trace.
 `internal/provider/responses_continuation_test.go` covers opaque replay and
 paired tool results, changed model or tool policy, unavailable state storage,
 native-mode negotiation, reasoning-content terminal verification and SSE
-failures after admission. Production first-text latency and actual
+failures after admission. `internal/engine/gateway_responses_recovery_http_test.go`
+uses the real Registry, ADK and Responses HTTP adapter to settle a file write
+before each refusal. It checks a successful bounded replay of a proven
+preflight store or pin refusal, no third send after an unsuccessful stateless
+fallback, and no replay for an HTTP or SSE state commit failure. The same-turn
+wire counts include the original tool-producing request. Each rejection keeps
+its own validated request ID, HTTP status, phase and decision in Trace, and
+the completed write and reported model usage are recorded once. With a pinned
+route refusal followed by exhausted unpinned probes, the regression matches
+the four individual rejected request IDs to the actual HTTP sends and keeps
+the original route budget. The worker transport fixture checks rejection
+attribution after resuming the same worker ID into a new generation.
+`internal/provider/responses_recovery_test.go` cancels at the actual preflight
+receipt after one HTTP request and verifies that the fallback is never sent.
+The existing Gateway Responses model includes the post-execution 503 that
+previously allowed a model retry and a witness for safe preflight recovery.
+`internal/engine/gateway_logging_refusal_http_test.go` settles a file write
+through Registry, ADK and loopback HTTP before a managed Chat Completions or
+Responses `logging_unavailable` refusal. It checks two model work requests,
+one write receipt, separate call accounting and one Trace diagnostic. The
+Responses stream case keeps its HTTP 200 status. The provider classification
+test covers untrusted correlation headers, private endpoints and identical
+prose without the matching error code. The Gateway Responses model checks the
+stop decision, restoration of the replay bug and reachability of the refusal.
+Run `gateway-tool-events.spec.ts` with the opt-in managed browser fixture and
+filter `desktop traces an ambiguous Gateway logging refusal once without replay`
+to check the live named event and persisted Trace after reload.
+Production first-text latency and actual
 upstream KV hits require paired requests against the same live model with
 equivalent history and a measured `cached_tokens` response.
 On 2026-11-19, the local PC adapter and Gateway candidate were connected to
