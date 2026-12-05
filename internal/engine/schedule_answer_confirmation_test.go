@@ -129,7 +129,7 @@ func TestScheduleConfirmationChecksTheOriginalFireAndReadableEvidence(t *testing
 			if tc.inaccessible != "" {
 				if err := e.store.DB().Callback().Query().Before("gorm:query").Register("confirmation-storage-failure", func(tx *gorm.DB) {
 					if blocked.Load() && tx.Statement.Table == tc.inaccessible {
-						tx.AddError(errors.New("schedule evidence unavailable"))
+						_ = tx.AddError(errors.New("schedule evidence unavailable"))
 					}
 				}); err != nil {
 					t.Fatal(err)
