@@ -418,6 +418,11 @@ receives that history as runtime state. It does not count the old roster as
 workers created by the new turn. Use that turn's Trace to check actual
 creation and resume activity.
 
+When the manager is waiting for a worker's result, worker activity remains
+visible in the Agents tab. A new result or a message to the manager can wake
+the original turn without periodic model calls to ask whether the worker is
+still running. Use **Stop** to cancel the turn.
+
 An ordinary turn without an executable goal or a next conversation wake must
 collect each worker's current result with `wait_agents`, or explicitly discard
 that work with `close_agent`, before it can complete. A finished worker still

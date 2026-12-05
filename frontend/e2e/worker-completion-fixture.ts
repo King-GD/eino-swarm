@@ -9,7 +9,7 @@ type Input = { messages: { role: string; content?: string; tool_call_id?: string
 
 // The worker owns one real HTTP stream across the manager's premature yield.
 // Release is controlled by observed UI state, never by matching the task text.
-export async function startWorkerCompletionFixture(options: { repeatFinal?: boolean; progress?: boolean } = {}) {
+export async function startWorkerCompletionFixture(options: { repeatFinal?: boolean; progress?: boolean; eventWait?: boolean } = {}) {
   const errors: string[] = []
   let managerRequests = 0
   let workerRequests = 0
@@ -71,12 +71,20 @@ export async function startWorkerCompletionFixture(options: { repeatFinal?: bool
         } else if (managerRequests === 2) {
           workerID = JSON.parse(input.messages.find((message) => message.tool_call_id === "spawn-original-worker")?.content ?? "{}").agent_id ?? ""
           if (!workerID) throw new Error("Actual spawn receipt has no ID")
-          if (options.progress) {
+          if (options.eventWait) {
+            await workerEntered
+            tool(res, "collect-original-worker", "wait_agents", { agent_ids: [workerID], until_event: true })
+          } else if (options.progress) {
             tool(res, "collect-original-worker", "wait_agents", { agent_ids: [workerID], timeout_s: 30 })
           } else {
             await workerEntered
             reply(res, { role: "assistant", content: prematureWorkerAnswer })
           }
+        } else if (options.eventWait && managerRequests === 3) {
+          const receipt = JSON.parse(input.messages.find((message) => message.tool_call_id === "collect-original-worker")?.content ?? "{}")
+          if (receipt.timed_out || receipt.agents?.[0]?.status !== "done" || receipt.agents[0].result !== workerCompletionResult)
+            throw new Error("The event wait did not return the original completed result")
+          reply(res, { role: "assistant", content: collectedWorkerAnswer })
         } else if (options.progress && managerRequests === 3) {
           const receipt = JSON.parse(input.messages.find((message) => message.tool_call_id === "collect-original-worker")?.content ?? "{}")
           if (receipt.agents?.[0]?.status !== "done" || receipt.agents[0].generation !== 1) throw new Error("The previous generation was not collected")

@@ -90,6 +90,10 @@ When you spawn:
   their reply.
 - While they run, do only work no worker was given; do not repeat a worker's investigation
   yourself. Wait when the next step depends on their results.
+- If only a running worker's result can advance the work, use wait_agents with
+  until_event:true. It returns on a new result or a message to you, and worker
+  activity stays visible while it waits. Set timeout_s only when the next action
+  needs a specific observation deadline.
 - Review their evidence, resolve conflicting findings, and verify the combined
   result before reporting completion. You own the final answer. Verify from the
   evidence they cite: read what they wrote and spot-check the claims that decide

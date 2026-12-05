@@ -10,6 +10,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 - Work records automatically capture supported file and Web receipts from new
   turns and show the status of evidence-backed to-dos.
+- The manager can wait for a worker result or new instruction without sending
+  repeated model requests while the worker is still running.
 
 ### Changed
 

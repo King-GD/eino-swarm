@@ -200,8 +200,9 @@ type Registry struct {
 
 	// mgrInbox holds steering messages for the manager agent, drained by
 	// ManagerMiddleware at the manager's next turn boundary.
-	mgrInbox      []*schema.Message
-	readSteerSeqs map[int64]struct{}
+	mgrInbox       []*schema.Message
+	mgrInboxSignal chan struct{}
+	readSteerSeqs  map[int64]struct{}
 
 	// epochs are in-flight manager tool/generate cancels. Interrupt
 	// injection cancels these without cancelling the turn or the workers.
@@ -365,10 +366,9 @@ func (r *Registry) historySnapshot() []adk.Message {
 	return out
 }
 
-// SteerManager queues a steering message for the manager agent. Like
-// send_message to a worker it lands at the manager's next turn boundary,
-// never interrupting an in-flight model call or tool execution. It reports
-// false when the registry is closed (nothing is running to steer).
+// SteerManager queues a message for the manager's next model boundary and
+// wakes a wait_agents call that opted in to manager messages. It reports
+// false when the registry is closed.
 func (r *Registry) SteerManager(text string) bool {
 	return r.SteerManagerMessage(schema.UserMessage("[steer] " + text))
 }
@@ -397,11 +397,15 @@ func (r *Registry) deliverManagerSteer(msg *schema.Message, interrupt bool) (boo
 		return false, false
 	}
 	r.mgrInbox = append(r.mgrInbox, msg)
-	if interrupt && len(r.epochs) > 0 {
+	interrupted := interrupt && len(r.epochs) > 0
+	if interrupted {
 		r.preemptLocked()
-		return true, true
 	}
-	return true, false
+	if r.mgrInboxSignal != nil {
+		close(r.mgrInboxSignal)
+		r.mgrInboxSignal = nil
+	}
+	return true, interrupted
 }
 
 // TakePendingSteers removes and returns steering messages that were queued but

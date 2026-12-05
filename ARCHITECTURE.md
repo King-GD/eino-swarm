@@ -506,6 +506,14 @@ workers and finished results that the manager has not collected. Actual
 worker generation; a timed-out wait or an old generation's result cannot settle
 a later resume. Closing finished work acknowledges discarding its result and
 retains `already_finished`, rather than reporting a new cancellation.
+With `wait_agents(until_event: true)`, a manager waiting on a live worker can
+observe that worker's completion channel and the manager inbox together.
+Queued human steering and worker messages wake the same tool and the next
+model boundary consumes the inbox. Already collected results stay available
+for readback. They do not cause a wake while a listed worker is still running.
+An explicit observation deadline, turn cancellation and worker watchdogs
+still apply. Existing progress pulses keep the desktop view responsive while
+the event wait is active.
 The gate applies to a manager's natural completion. Exhausting a ReAct slice
 is not that attempt; resource limits and externally completed or blocked goals
 retain their existing termination boundary rather than gaining a collection pause.
