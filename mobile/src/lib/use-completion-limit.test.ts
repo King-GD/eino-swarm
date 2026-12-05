@@ -6,7 +6,7 @@ import { positiveCompletionTokens, useCompletionLimit } from "./use-completion-l
 function ok(max_completion_tokens = 16384) {
   return { v: 1, id: "r", ok: true, max_completion_tokens }
 }
-function link(rpc = vi.fn(async () => ok())): RemoteLink {
+function link(rpc: RemoteLink["rpc"] = vi.fn(async () => ok())): RemoteLink {
   return { rpc, path: "relay", alive: () => true, close: vi.fn(), announceDevice: vi.fn() }
 }
 

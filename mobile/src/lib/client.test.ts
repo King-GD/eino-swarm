@@ -385,12 +385,18 @@ describe("DeviceLink drop", () => {
     const onSlow = vi.fn()
     const push = vi.fn()
     link.onPush = push
+    const sentBeforeRead = sock.sent.length
     const file = readWorkspaceFile(link, "thread", "photo.png", { signal: controller.signal, onProgress, onSlow })
-    const frame = unmarshalFrame(sock.sent.at(-1)!)
-    const { id } = JSON.parse(new TextDecoder().decode(hostSess.open(frame.payload)))
+    const sentRequest = () => sock.sent.slice(sentBeforeRead).map(unmarshalFrame).find((frame) => frame.type === TYPE_DATA)
     const settled = expect(file).rejects.toMatchObject({ name: "AbortError" })
-    controller.abort()
     try {
+      // The path selector resolves asynchronously before relaying the file RPC.
+      await waitUntil(() => sentRequest() !== undefined)
+      const frame = sentRequest()!
+      const request = JSON.parse(new TextDecoder().decode(hostSess.open(frame.payload)))
+      expect(request).toMatchObject({ op: "file_chunk", file_path: "photo.png", id: expect.any(String) })
+      const { id } = request
+      controller.abort()
       await settled
       sock.deliver(marshalFrame({ type: TYPE_DATA, dst: device.pub, src: host.pub, sessionID: sid,
         payload: hostSess.seal(new TextEncoder().encode(JSON.stringify({ v: PROTOCOL_V, id, ok: true }))),
@@ -400,7 +406,9 @@ describe("DeviceLink drop", () => {
       expect(onSlow).not.toHaveBeenCalled()
       expect(link.alive()).toBe(true)
     } finally {
+      controller.abort()
       link.close()
+      await settled
     }
   })
 
