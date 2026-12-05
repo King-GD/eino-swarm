@@ -174,6 +174,14 @@ func goalManagerToolEvent(row Event) bool {
 }
 
 func goalExecMatches(callText, resultText string, proof GoalVerification) bool {
+	if !goalExecInvocationMatches(callText, proof.Command) {
+		return false
+	}
+	run, ok := goalExecResult(resultText, proof.Command, proof.Workdir)
+	return ok && *run.ExitCode == 0 && !*run.Failed && run.Error == ""
+}
+
+func goalExecInvocationMatches(callText, command string) bool {
 	body, exec := strings.CutPrefix(callText, einoexec.ToolName+"(")
 	args, closed := strings.CutSuffix(body, ")")
 	var invocation struct {
@@ -183,21 +191,24 @@ func goalExecMatches(callText, resultText string, proof GoalVerification) bool {
 		Stdin   string            `json:"stdin"`
 		Env     map[string]string `json:"env"`
 	}
-	if !exec || !closed || json.Unmarshal([]byte(args), &invocation) != nil ||
-		strings.TrimSpace(invocation.Command) != proof.Command ||
-		invocation.CWD != "" || invocation.BaseDir != "" || invocation.Stdin != "" || len(invocation.Env) != 0 {
-		return false
-	}
-	var result struct {
-		Command  string `json:"full_command"`
-		Workdir  string `json:"workdir"`
-		ExitCode *int   `json:"exit_code"`
-		Failed   *bool  `json:"failed"`
-		Status   string `json:"status"`
-		Error    string `json:"error"`
-	}
-	return json.Unmarshal([]byte(resultText), &result) == nil &&
-		result.Command == proof.Command && filepath.IsAbs(result.Workdir) && filepath.Clean(result.Workdir) == filepath.Clean(proof.Workdir) &&
-		result.ExitCode != nil && *result.ExitCode == 0 && result.Failed != nil && !*result.Failed &&
-		(result.Status == "" || result.Status == "exited") && result.Error == ""
+	return exec && closed && json.Unmarshal([]byte(args), &invocation) == nil &&
+		strings.TrimSpace(invocation.Command) == command && invocation.CWD == "" &&
+		invocation.BaseDir == "" && invocation.Stdin == "" && len(invocation.Env) == 0
+}
+
+type goalExecRun struct {
+	Command  string `json:"full_command"`
+	Workdir  string `json:"workdir"`
+	ExitCode *int   `json:"exit_code"`
+	Failed   *bool  `json:"failed"`
+	Status   string `json:"status"`
+	Error    string `json:"error"`
+}
+
+func goalExecResult(text, command, workdir string) (goalExecRun, bool) {
+	var run goalExecRun
+	ok := json.Unmarshal([]byte(text), &run) == nil && run.Command == command &&
+		filepath.IsAbs(run.Workdir) && filepath.Clean(run.Workdir) == filepath.Clean(workdir) &&
+		run.ExitCode != nil && run.Failed != nil && (run.Status == "" || run.Status == "exited")
+	return run, ok
 }

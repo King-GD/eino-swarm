@@ -181,6 +181,8 @@ func dispatch(eng *engine.Engine, cfg config.RemoteConfig, stage *Staging, req R
 		return handleAnswer(eng, req, path, sessionID)
 	case OpLog:
 		return handleLog(eng, cfg, req, path, sessionID)
+	case OpGoalVerificationReceipt:
+		return handleGoalVerificationReceipt(eng.Store(), req, path, sessionID)
 	case OpRunNow:
 		return handleRunNow(eng, req, path, sessionID)
 	case OpCancelWait:

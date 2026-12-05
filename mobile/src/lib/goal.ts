@@ -59,10 +59,16 @@ export function applyGoalDetail(
         goal_block_reason: "",
         goal_capped: false,
         goal_idle: false,
+        ...(detail.goal_verification != null ? { goal_verification: null } : {}),
         goal_started_at: ev.created_at || detail.goal_started_at,
       }
     case "goal_edited":
-      return { ...detail, goal: ev.text ?? detail.goal, goal_on: Boolean((ev.text ?? detail.goal ?? "").trim()) }
+      return {
+        ...detail,
+        goal: ev.text ?? detail.goal,
+        goal_on: Boolean((ev.text ?? detail.goal ?? "").trim()),
+        ...(detail.goal_verification != null ? { goal_verification: null } : {}),
+      }
     case "goal_complete":
       return {
         ...detail,
@@ -72,6 +78,7 @@ export function applyGoalDetail(
         goal_block_reason: "",
         goal_capped: false,
         goal_idle: false,
+        ...(detail.goal_verification != null ? { goal_verification: null } : {}),
       }
     case "goal_blocked":
       return {

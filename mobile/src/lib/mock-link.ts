@@ -4,6 +4,7 @@ import { compactHistoryFixture, compactHistoryRunning, compactHistorySteps, comp
 import { MockProjects } from "./mock-projects"
 import { mockFailedTurnHistory, mockRetryableTurn, mockRetryFailed } from "./mock-failed-turn"
 import { mockEditInput } from "./mock-edit-input"
+import { insertMockGoalCompletion, mockGoalVerificationReceipt } from "./mock-goal-receipt"
 import { mockTurnID, olderThreadSeed, threadSeed, transcriptFileLinksSeed, type MockThread } from "./mock-threads"
 import { MockProductMode } from "./mock-product-mode"
 import { MockSpeech } from "./mock-speech"
@@ -21,8 +22,8 @@ import { generationHistory, modelFailureHistory } from "./mock-generation"
 import { backoffHistory, invalidAnswerHistory, recoveredAnswerHistory } from "./mock-backoff"
 import { longAgentRosterHistory } from "./mock-agent-roster"
 import { workerCollectionHistory, workerCollectionStopHistory, workerCollectionPaged } from "./mock-worker-collection"
-import { predictionTurn, reasoningOnlyTurn, scriptedTurn, type Step } from "./mock-turn"
-import { mockGoalDetail, mockGoalFixture, resumeMockGoal } from "./mock-goal"
+import { mockTurnEvent, predictionTurn, reasoningOnlyTurn, scriptedTurn, type Step } from "./mock-turn"
+import { advanceMockGoalVerification, mockGoalDetail, mockGoalFixture, resumeMockGoal } from "./mock-goal"
 import {
   OpAnswer,
   OpCancelWait,
@@ -44,6 +45,7 @@ import {
   OpClients,
   OpList,
   OpLog,
+  OpGoalVerificationReceipt,
   OpMore,
   OpOpen,
   OpRead,
@@ -523,7 +525,7 @@ export class MockHost {
       events: compact?.events ?? (iterationSnapshotOnly(th) ? [] : hiddenHistory ? th.events.slice(-2) : streamedAgents ? th.events.slice(1).filter((event) => event.seq > 0) : th.events),
       seq: th.events[th.events.length - 1]?.seq ?? 0,
       history_before: compact?.seq,
-      status: { running: th.running, retryable_turn_id: mockRetryableTurn(th), graph_replay_mode: th.graphReplayMode, waiting: th.waiting, wake: mockWake(th), followups: th.followups, awaiting_continue: mockAwaitingContinue(th), turn_id: mockTurnID(th) },
+      status: { running: th.running, retryable_turn_id: mockRetryableTurn(th), graph_replay_mode: th.graphReplayMode, waiting: th.waiting, wake: mockWake(th), followups: th.followups, awaiting_continue: mockAwaitingContinue(th), turn_id: mockTurnID(th), goal_verification: th.goalVerification },
     }
   }
 
@@ -555,9 +557,7 @@ export class MockHost {
     if (imageIDs?.length && steps[0].kind === "user_message") steps[0].imageIDs = imageIDs
     const turnId = `${th.id}-${this.seq + 1}`
     const script = th.script = (th.script ?? 0) + 1
-    if (th.goal && new URLSearchParams(location.search).get("history") === "goal-complete") {
-      steps.splice(-1, 0, { kind: "goal_complete", text: JSON.stringify({ summary: "Current evidence verified." }) })
-    }
+    const checkCall = insertMockGoalCompletion(steps, th.goal, turnId)
     steps.forEach((step, i) => {
       this.later(() => {
         if (th.script !== script) return
@@ -565,7 +565,9 @@ export class MockHost {
         // carries that status. Settling after it would re-arm the header.
         if (step.kind === "tool_result" || step.kind === "agent_message") this.consumeMockSteers(th)
         if (i === steps.length - 1) this.settle(th)
-        this.push(th, { ...step, turnID: step.turnID ?? turnId })
+        const text = checkCall && step.kind === "goal_complete"
+          ? JSON.stringify({ verification_call_id: checkCall, verification_seq: th.events.at(-1)?.seq }) : step.text
+        this.push(th, { ...step, text, turnID: step.turnID ?? turnId })
         if (i === steps.length - 1) this.flushMockQueue(th)
       }, i * this.tickMs)
     })
@@ -653,6 +655,7 @@ export class MockHost {
   }
 
   push(th: MockThread, step: Step) {
+    advanceMockGoalVerification(th, step)
     const ev = this.event(th, step)
     th.events.push(ev)
     for (const w of this.watchers) {
@@ -664,7 +667,7 @@ export class MockHost {
         op: OpEvent,
         thread_id: th.id,
         event: ev,
-        status: { running: th.running, retryable_turn_id: mockRetryableTurn(th), graph_replay_mode: th.graphReplayMode, waiting: th.waiting, wake: mockWake(th), followups: th.followups, awaiting_continue: mockAwaitingContinue(th), turn_id: mockTurnID(th) },
+        status: { running: th.running, retryable_turn_id: mockRetryableTurn(th), graph_replay_mode: th.graphReplayMode, waiting: th.waiting, wake: mockWake(th), followups: th.followups, awaiting_continue: mockAwaitingContinue(th), turn_id: mockTurnID(th), goal_verification: th.goalVerification },
       })
     }
   }
@@ -692,26 +695,7 @@ export class MockHost {
         callID = "call-" + this.calls
       }
     }
-    return {
-      thread_id: th.id,
-      turn_id: step.turnID,
-      seq: streamed ? 0 : this.seq,
-      kind: step.kind,
-      message_id: step.messageID,
-      agent_id: step.agentID,
-      source_thread_id: step.sourceThreadID,
-      source_turn_id: step.sourceTurnID,
-      role: step.role,
-      text: step.text ?? "",
-      tool_call_id: callID,
-      generated_image: step.generatedImage,
-      graph_source: mockGraphMeta().graph_correction_available && Boolean(step.turnID && step.text && !step.err) &&
-        ["user_message", "steer", "agent_message"].includes(step.kind) || undefined,
-      has_images: step.imageIDs?.length ? true : undefined,
-      image_ids: step.imageIDs,
-      err: step.err, schedule_quiet: step.scheduleQuiet,
-      created_at: step.at ?? new Date().toISOString(),
-    }
+    return mockTurnEvent(th.id, streamed ? 0 : this.seq, callID, Boolean(mockGraphMeta().graph_correction_available), step)
   }
 
   later(fn: () => void, delay: number) {
@@ -920,6 +904,11 @@ export class MockLink {
         if (th && compactHistoryFixture(th.id)) return this.ok({ id, thread_id: th.id, ...mockCompactPage(th.events, req) })
         const hiddenHistory = ["hidden", "streamed-agents"].includes(new URLSearchParams(location.search).get("history") ?? "") && th?.id === "t-live"
         return this.ok({ id, thread_id: th?.id, events: workerCollectionPaged() && th?.id === "t-live" ? th.events.slice(0, -2).filter((event) => !req.before || event.seq < req.before) : hiddenHistory ? th.events.slice(0, 1) : [], more: false })
+      }
+      case OpGoalVerificationReceipt: {
+        const th = thread()
+        const file_chunk = th && mockGoalVerificationReceipt(th.events, req)
+        return file_chunk ? this.ok({ id, file_chunk }) : this.missing(id)
       }
       case OpStart:
         return this.ok({ id, threads: [this.host.view(this.host.begin(req.text ?? ""))] })

@@ -14,6 +14,7 @@ import {
 import { applyWakeDetail, laterScheduleDue } from "./schedule"
 import { applyEvent, pendingAsk, type CompactBlock } from "./transcript"
 import { retainTurnsAfterRewind } from "../../../frontend/src/lib/rewind-turns"
+import { parseGoalVerificationProgress } from "../../../frontend/src/lib/goal-verification-progress"
 
 /** One open thread on the phone. threadId is set before watch returns,
  *  because catch-up events can beat React's setState. Events that arrive
@@ -156,7 +157,7 @@ function applyReady(view: PhoneView, resp: RemoteResponse): PhoneView {
     if (ev.seq > lastSeq) lastSeq = ev.seq
   }
   if (resp.status && detail) {
-    detail = askDetail(applyWatchStatus(detail, resp.status, true), blocks)
+    detail = askDetail(applyGoalVerificationStatus(applyWatchStatus(detail, resp.status, true), resp.status), blocks)
   }
   const oldest = oldestOf(stored, lastSeq, Boolean(resp.more), view.oldestSeq)
   return releaseWatchQueue({
@@ -223,10 +224,15 @@ function applyLiveEvent(view: PhoneView, ev: RemoteEvent, status?: WatchStatus, 
   // pull the Earlier cursor back to that older seq.
   if (ev.seq > 0 && view.roster.some((row) => row.seq === ev.seq)) return view
   const cut = rewindCut(ev)
-  if (cut > 0) return applyRewind(view, ev, cut)
+  const historical = covered || ev.seq > 0 && ev.seq < view.lastSeq
+  if (cut > 0) {
+    const next = applyRewind(view, ev, cut)
+    return next.detail && status && !historical
+      ? { ...next, detail: applyGoalVerificationStatus(next.detail, status) }
+      : next
+  }
   const events = rememberEvent(view.events, ev)
   const roster = pageRoster(view.roster, events)
-  const historical = covered || ev.seq > 0 && ev.seq < view.lastSeq
   const blocks = historical
     ? restoreStreaming(foldPage(events, roster), view.blocks)
     : applyEvent(view.blocks, ev)
@@ -234,6 +240,7 @@ function applyLiveEvent(view: PhoneView, ev: RemoteEvent, status?: WatchStatus, 
   if (detail) {
     if (!historical) detail = patchDetail(detail, ev, blocks)
     if (status) detail = applyWatchStatus(detail, status, false)
+    if (status && !historical) detail = applyGoalVerificationStatus(detail, status)
     detail = askDetail(detail, blocks)
   }
   let retryableTurnId = view.retryableTurnId
@@ -411,6 +418,11 @@ function applyWatchStatus(detail: ThreadDetail, st: WatchStatus, snapshot: boole
     }
   }
   return next
+}
+
+function applyGoalVerificationStatus(detail: ThreadDetail, status: WatchStatus): ThreadDetail {
+  const progress = parseGoalVerificationProgress(status.goal_verification)
+  return progress === undefined ? detail : { ...detail, goal_verification: progress }
 }
 
 function patchDetail(

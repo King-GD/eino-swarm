@@ -4,15 +4,24 @@ type Call = { function: { name: string; arguments: string } }
 type Message = { role: string; content?: string; tool_calls?: Call[] }
 type Input = { messages: Message[]; tools?: { function: { name: string } }[]; stream?: boolean }
 
+function gate() {
+  let release = () => {}
+  const wait = new Promise<void>((resolve) => { release = resolve })
+  return { wait, release }
+}
+
 // Exercise contradictory lifecycle calls through the real keyless HTTP adapter.
 // The script is task agnostic; it never performs work outside the test engine.
-export async function startGoalScheduleFixture(automatic: boolean, verificationCommand?: string) {
+export async function startGoalScheduleFixture(automatic: boolean, verification?: { command: string; prepare: string }) {
   const errors: string[] = []
   let finish = false
   let nextCall = 0
   let verificationRequests = 0
-  let releaseVerification: () => void = () => {}
-  const waitForVerification = new Promise<void>((resolve) => { releaseVerification = resolve })
+  const firstCheck = gate()
+  const retry = gate()
+  const laterWork = gate()
+  const recheck = gate()
+  const justifyCompletion = gate()
   const verifyCallID = "goal-fixture-verification"
   const reply = (response: ServerResponse, call?: { id?: string; name: string; args: object }) => {
     const delta = call
@@ -44,7 +53,7 @@ export async function startGoalScheduleFixture(automatic: boolean, verificationC
         const lastUser = input.messages.findLastIndex((message) => message.role === "user")
         const current = input.messages.slice(lastUser + 1)
         const called = (name: string) => current.some((message) => message.tool_calls?.some((call) => call.function.name === name))
-        if (verificationCommand) {
+        if (verification) {
           if (!input.tools?.some((tool) => tool.function.name === "spawn_agent")) {
             reply(response)
           } else {
@@ -53,10 +62,26 @@ export async function startGoalScheduleFixture(automatic: boolean, verificationC
                 reply(response, { name: "complete_goal", args: { summary: "The check passed." } })
                 break
               case 2:
-                await waitForVerification
-                reply(response, { id: verifyCallID, name: "exec", args: { command: verificationCommand } })
+                await firstCheck.wait
+                reply(response, { id: "goal-fixture-failure", name: "exec", args: { command: verification.command } })
                 break
               case 3:
+                await retry.wait
+                reply(response, { name: "exec", args: { command: verification.prepare } })
+                break
+              case 4:
+                reply(response, { id: "goal-fixture-first-pass", name: "exec", args: { command: verification.command } })
+                break
+              case 5:
+                await laterWork.wait
+                reply(response, { name: "exec", args: { command: ":" } })
+                break
+              case 6:
+                await recheck.wait
+                reply(response, { id: verifyCallID, name: "exec", args: { command: verification.command } })
+                break
+              case 7:
+                await justifyCompletion.wait
                 reply(response, { name: "complete_goal", args: { summary: "The check passed.", verification_call_id: verifyCallID } })
                 break
               default:
@@ -93,10 +118,14 @@ export async function startGoalScheduleFixture(automatic: boolean, verificationC
   if (!address || typeof address === "string") throw new Error("Fixture did not listen")
   return {
     url: `http://127.0.0.1:${address.port}`, errors,
-    finish: () => { finish = true; releaseVerification() },
+    firstCheck: firstCheck.release,
+    retry: retry.release,
+    laterWork: laterWork.release,
+    recheck: recheck.release,
+    finish: () => { finish = true; justifyCompletion.release() },
     verificationRequests: () => verificationRequests,
     close: () => new Promise<void>((resolve, reject) => {
-      releaseVerification()
+      for (const phase of [firstCheck, retry, laterWork, recheck, justifyCompletion]) phase.release()
       endpoint.close((error) => error ? reject(error) : resolve())
       endpoint.closeAllConnections()
     }),

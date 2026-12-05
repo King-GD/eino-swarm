@@ -8,11 +8,12 @@ export type MockGoalFields = {
   goalBlocked?: boolean
   goalBlockReason?: string
   goalIdle?: boolean
+  goalVerification?: ThreadDetail["goal_verification"]
 }
 
 /** The offline host keeps the same pause in its detail replies and events. */
 export function mockGoalFixture(history: string | null): { fields: MockGoalFields; events: Step[] } | undefined {
-  if (!["goal-active", "goal-complete", "goal-paused", "goal-blocked", "goal-idle"].includes(history ?? "")) return undefined
+  if (!["goal-active", "goal-complete", "goal-paused", "goal-blocked", "goal-idle", "goal-verification-progress"].includes(history ?? "")) return undefined
   const goal = history === "goal-complete" ? "Verify current work" : "Verify the required artifact."
   const fields: MockGoalFields = { goal }
   const events: Step[] = [{ kind: "goal", text: goal }]
@@ -28,12 +29,14 @@ export function mockGoalFixture(history: string | null): { fields: MockGoalField
   } else if (history === "goal-idle") {
     fields.goalIdle = true
     events.push({ kind: "goal_idle" })
+  } else if (history === "goal-verification-progress") {
+    fields.goalVerification = { state: "pending" }
   }
   return { fields, events }
 }
 
 export function mockGoalDetail(fields: MockGoalFields): Pick<ThreadDetail,
-  "goal" | "goal_on" | "goal_complete" | "goal_capped" | "goal_blocked" | "goal_block_reason" | "goal_idle"
+  "goal" | "goal_on" | "goal_complete" | "goal_capped" | "goal_blocked" | "goal_block_reason" | "goal_idle" | "goal_verification"
 > {
   return {
     goal: fields.goal,
@@ -43,7 +46,15 @@ export function mockGoalDetail(fields: MockGoalFields): Pick<ThreadDetail,
     ...(fields.goalBlocked === undefined ? {} : { goal_blocked: fields.goalBlocked }),
     ...(fields.goalBlockReason === undefined ? {} : { goal_block_reason: fields.goalBlockReason }),
     ...(fields.goalIdle === undefined ? {} : { goal_idle: fields.goalIdle }),
+    ...(fields.goalVerification === undefined ? {} : { goal_verification: fields.goalVerification }),
   }
+}
+
+/** The verified-goal browser fixture fails the first check and passes a retry. */
+export function advanceMockGoalVerification(fields: MockGoalFields, step: Step): void {
+  if (step.kind !== "done" || (step.agentID && step.agentID !== "manager")) return
+  if (fields.goalVerification?.state === "pending") fields.goalVerification = { state: "failed", exit_code: 3 }
+  else if (fields.goalVerification?.state === "failed") fields.goalVerification = { state: "passed" }
 }
 
 export function resumeMockGoal(fields: MockGoalFields): void {

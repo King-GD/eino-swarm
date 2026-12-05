@@ -4,6 +4,7 @@ import { Flag, Play, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { composerPinClass } from "@/lib/chrome-type"
+import { goalVerificationMessage, type GoalVerificationProgress } from "@/lib/goal-verification-progress"
 import { useT, type Translate } from "@/lib/use-t"
 
 /** Stored when a pursuing turn died before block_goal. Keep in sync with
@@ -46,6 +47,7 @@ export function GoalBanner({
   complete,
   blocked,
   blockReason,
+  verification,
   turnError,
   capped,
   idle,
@@ -61,6 +63,7 @@ export function GoalBanner({
   complete?: boolean
   blocked?: boolean
   blockReason?: string
+  verification?: GoalVerificationProgress | null
   /** Public error of the failed turn. Used when blockReason is the sentinel. */
   turnError?: string
   capped?: boolean
@@ -128,6 +131,7 @@ export function GoalBanner({
         : t("goal.capReason")
       : ""
   const reasonLabel = reason ? t("goal.pauseReason", { reason }) : ""
+  const verificationMessage = goalVerificationMessage(verification)
 
   const save = async () => {
     if (!open.current || disabled || pending.current) return
@@ -247,6 +251,11 @@ export function GoalBanner({
           title={reasonLabel}
         >
           {reasonLabel}
+        </p>
+      ) : null}
+      {verificationMessage ? (
+        <p role="status" data-testid="goal-verification-status" className="mt-0.5 text-muted-foreground">
+          {t(verificationMessage.key, verificationMessage.values)}
         </p>
       ) : null}
       {canStart ? (

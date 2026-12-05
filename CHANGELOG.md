@@ -17,6 +17,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Changed
 
+- Open verified goals show check progress in the goal strip. The completion
+  notice opens the original verification command and output on Desktop, Web
+  and paired phones.
 - The Chinese Work records graph labels tables, columns and indexes “数据结构”.
 - Work records show directed relationship names on the canvas and in node details.
 - A reply that consists of a current schedule confirmation can be verified
@@ -24,6 +27,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Oversized queued drafts no longer stall an active phone watch or crowd an
+  updated verification result out of its frame.
 - Same-LAN phone↔PC pairlink prefers a punched UDP direct path when reachable,
   instead of staying on the hub relay. The phone chip and Settings → Phone
   show distinct direct/relay icons; RPC replies follow the live path after an

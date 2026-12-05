@@ -507,6 +507,7 @@ func (e *Engine) threadDirectory(threadID string, working bool) string {
 // Status is what the UI needs to render a conversation's header: whether it is
 // working, on which turn, and for how long.
 type Status struct {
+	GoalVerificationUpdate
 	ThreadID        string `json:"thread_id"`
 	Running         bool   `json:"running"`
 	TurnID          string `json:"turn_id,omitempty"`

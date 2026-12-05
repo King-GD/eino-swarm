@@ -30,3 +30,26 @@ for (const language of [
     await check("worker")
   })
 }
+
+test("the phone shows what verification is waiting for and keeps the result on reopen", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("zwai.phone.locale", "zh"))
+  await page.goto("/?mock=1&tick=0&history=goal-verification-progress")
+  const back = page.getByRole("button", { name: "返回", exact: true })
+  const entry = page.getByTestId("project-stack").getByRole("button", { name: "打开 Trim the layout pass", exact: true })
+  await back.click()
+  await entry.click()
+  const progress = page.getByTestId("goal-verification-status")
+  await expect(progress).toHaveText("等待验收")
+  const send = async (message: string) => {
+    await page.getByLabel("消息", { exact: true }).fill(message)
+    await page.locator("form").getByRole("button", { name: "发送", exact: true }).click()
+  }
+  await send("Check the current output.")
+  await expect(progress).toHaveText("验收失败 · 退出码 3")
+  await back.click()
+  await entry.click()
+  await expect(progress).toHaveText("验收失败 · 退出码 3")
+  await send("Run the check again.")
+  await expect(progress).toHaveText("验收通过 · 等待结案")
+  await expect(page.getByTestId("goal-banner")).toBeInViewport()
+})

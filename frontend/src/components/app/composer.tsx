@@ -66,6 +66,7 @@ import {
   type SendImage,
 } from "@/lib/paste-image"
 import { lastFailedTurnError } from "@/lib/transcript"
+import type { GoalVerificationProgress } from "@/lib/goal-verification-progress"
 import { formatQuotedMessage, type Quote } from "@/lib/quote"
 import type { Attachment, Followup, ModelInfo, UsageSnapshot } from "@/lib/types"
 import { windowForSelection } from "@/lib/usage"
@@ -120,6 +121,7 @@ export function Composer({
   goalComplete,
   goalBlocked,
   goalBlockReason,
+  goalVerification,
   goalCapped,
   goalIdle,
   goalStartedAt,
@@ -186,6 +188,7 @@ export function Composer({
   goalComplete?: boolean
   goalBlocked?: boolean
   goalBlockReason?: string
+  goalVerification?: GoalVerificationProgress | null
   goalCapped?: boolean
   goalIdle?: boolean
   goalStartedAt?: string
@@ -599,6 +602,7 @@ export function Composer({
             complete={goalComplete}
             blocked={goalBlocked}
             blockReason={goalBlockReason}
+            verification={goalVerification}
             turnError={goalBlocked ? lastTurnError : undefined}
             capped={goalCapped}
             idle={goalIdle}

@@ -396,6 +396,7 @@ export interface Followup {
 export interface ThreadStatus {
   thread_id?: string
   running: boolean
+  goal_verification?: import("./goal-verification-progress").GoalVerificationProgress | null
   /** The current turn while running, and the last one afterwards, which is
    *  what the header offers to copy for `zwai trace`. */
   turn_id?: string

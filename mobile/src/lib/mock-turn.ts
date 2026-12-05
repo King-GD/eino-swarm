@@ -1,6 +1,31 @@
 import type { ImageRef } from "../../../frontend/src/lib/types"
+import type { RemoteEvent } from "./rpc"
 
 export type Step = { kind: string; turnID?: string; messageID?: string; text?: string; callID?: string; err?: string; agentID?: string; role?: string; at?: string; sourceThreadID?: string; sourceTurnID?: string; generatedImage?: ImageRef; imageIDs?: string[]; scheduleQuiet?: boolean }
+
+export function mockTurnEvent(threadID: string, seq: number, callID: string | undefined, graphAvailable: boolean, step: Step): RemoteEvent {
+  return {
+    thread_id: threadID,
+    turn_id: step.turnID,
+    seq,
+    kind: step.kind,
+    message_id: step.messageID,
+    agent_id: step.agentID,
+    source_thread_id: step.sourceThreadID,
+    source_turn_id: step.sourceTurnID,
+    role: step.role,
+    text: step.text ?? "",
+    tool_call_id: callID,
+    generated_image: step.generatedImage,
+    graph_source: graphAvailable && Boolean(step.turnID && step.text && !step.err) &&
+      ["user_message", "steer", "agent_message"].includes(step.kind) || undefined,
+    has_images: step.imageIDs?.length ? true : undefined,
+    image_ids: step.imageIDs,
+    err: step.err,
+    schedule_quiet: step.scheduleQuiet,
+    created_at: step.at ?? new Date().toISOString(),
+  }
+}
 
 /** A turn the phone can replay: a thought, work, then an answer. Generic on
  *  purpose — this is a rendering fixture, not a task the product knows. */
