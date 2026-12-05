@@ -1896,6 +1896,14 @@ for thread and independent delay/every/cron plans against their durable rows,
 including zero or empty unused fields. Report-only and cancellation receipts
 explicitly return `armed_this_turn:false` without arming facts; actual report
 rearm returns `cadence_type:every` and the persisted timestamp.
+`internal/engine/schedule_answer_confirmation_http_test.go` drives the real
+Registry and provider adapter. A quiet rearm followed by an exact receipt
+confirmation issues zero schedule-policy requests, while independent report
+findings still issue one. Legacy receipts, altered scope and mixed prose go
+through classification. A hosted-tool result with a copied receipt body also
+needs classification. The test checks that a changed next-run instant
+withholds the exact old confirmation and preserves the real rearm and the
+original turn's correction budget. HTTP counts agree with the persisted Trace.
 `internal/engine/prompt_schedule_facts_test.go` checks the Waiting/Answering
 guidance, exact Scheduled facts and automatic-turn tool restrictions. It also
 preserves the previous runtime continuation cue's provenance compatibility.

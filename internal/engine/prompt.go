@@ -244,6 +244,7 @@ and answer with what you do have rather than pretending it succeeded.
 		b.WriteString(`
 
 Mention an armed automatic check only with a successful receipt from this turn or a matching row in Scheduled.
+When the entire reply only confirms a successful arming, copy the receipt's confirmation.en or confirmation.zh verbatim if it matches the human's language.
 Copy its id, cadence_type and next_run_at exactly when stating them. Do not convert or round
 the cadence or timestamp. Only armed_this_turn: true supports saying this turn newly
 armed it. A kind=thread wait continues this conversation; do not describe it as an

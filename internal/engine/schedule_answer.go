@@ -483,14 +483,33 @@ func (e *Engine) scheduleAnswerRun(turn *store.Turn) (*store.ScheduleRun, error)
 // successful receipts by call ID, and require the current row as a second proof.
 func (e *Engine) scheduleAnswerReceipts(turn *store.Turn, events []store.Event, loadedRun ...*store.ScheduleRun) map[string]bool {
 	armed := map[string]bool{}
-	calls := map[string]struct {
-		name string
-		args scheduleToolArgs
-	}{}
+	for _, receipt := range e.scheduleAnswerToolReceipts(turn, events, loadedRun...) {
+		armed[receipt.ID] = true
+	}
+	return armed
+}
+
+type scheduleAnswerToolReceipt struct {
+	OK            bool            `json:"ok"`
+	ID            string          `json:"id"`
+	ArmedThisTurn *bool           `json:"armed_this_turn"`
+	Confirmation  json.RawMessage `json:"confirmation"`
+	currentSource bool
+}
+
+func (e *Engine) scheduleAnswerToolReceipts(turn *store.Turn, events []store.Event, loadedRun ...*store.ScheduleRun) []scheduleAnswerToolReceipt {
+	var receipts []scheduleAnswerToolReceipt
+	type toolCall struct {
+		name          string
+		args          scheduleToolArgs
+		currentSource bool
+	}
+	calls := map[string]toolCall{}
 	for _, ev := range events {
 		if !isManagerAgent(ev.AgentID) || ev.ToolCallID == "" {
 			continue
 		}
+		currentSource := ev.AgentID == swarm.DefaultManagerID && ev.ThreadID == turn.ThreadID && ev.TurnID == turn.ID
 		if ev.Kind == swarm.NotifyToolCall.String() {
 			name, args, ok := strings.Cut(ev.Text, "(")
 			if !ok || !strings.HasSuffix(args, ")") {
@@ -503,10 +522,7 @@ func (e *Engine) scheduleAnswerReceipts(turn *store.Turn, events []store.Event, 
 			if err != nil {
 				continue
 			}
-			calls[ev.ToolCallID] = struct {
-				name string
-				args scheduleToolArgs
-			}{name, parsed}
+			calls[ev.ToolCallID] = toolCall{name, parsed, currentSource}
 		}
 		if ev.Kind != swarm.NotifyToolResult.String() || ev.Err != "" {
 			continue
@@ -515,14 +531,11 @@ func (e *Engine) scheduleAnswerReceipts(turn *store.Turn, events []store.Event, 
 		if !ok {
 			continue
 		}
-		var result struct {
-			OK            bool   `json:"ok"`
-			ID            string `json:"id"`
-			ArmedThisTurn *bool  `json:"armed_this_turn"`
-		}
+		var result scheduleAnswerToolReceipt
 		if json.Unmarshal([]byte(ev.Text), &result) != nil || !result.OK || result.ArmedThisTurn != nil && !*result.ArmedThisTurn {
 			continue
 		}
+		result.currentSource = currentSource && call.currentSource && result.ID != ""
 		if call.name == ToolReportSchedule {
 			if call.args.NextInS <= 0 || (call.args.Keep != nil && !*call.args.Keep) || turn.ScheduleRunID == "" {
 				continue
@@ -539,10 +552,10 @@ func (e *Engine) scheduleAnswerReceipts(turn *store.Turn, events []store.Event, 
 			result.ID = run.ScheduleID
 		}
 		if result.ID != "" {
-			armed[result.ID] = true
+			receipts = append(receipts, result)
 		}
 	}
-	return armed
+	return receipts
 }
 
 // Restart preserves a turn, including its correction allowance. An unreadable

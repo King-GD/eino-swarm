@@ -3660,9 +3660,14 @@ RFC3339Nano instant, for the manager to copy without conversion, rounding or
 estimating now plus a delay. `cadence` retains its human-readable description.
 Only a true `armed_this_turn` supports calling the arrangement new this turn.
 Admission still compares the current plan row and turn-bound successful
-action receipt. A stated instant must differ from the current next run by
-strictly less than one minute; the answer may omit it. Failure receipts omit
-`next_run_at`.
+action receipt. A prose claim may omit the next-run time. A stated instant
+must differ from the current next run by strictly less than one minute.
+An active arming receipt also includes the host-rendered `confirmation.en`
+and `confirmation.zh`. A final consisting entirely of one exact confirmation
+uses the same-turn manager tool receipt and the exact next-run time from the
+active row, followed by the existing atomic recheck. Other prose and legacy
+receipts continue through classification. Failure receipts omit `next_run_at`
+and `confirmation`.
 
 When the turn is in history-report mode, nonempty `report_schedule.findings`
 must contain the same strict source-report JSON as a final answer. The host

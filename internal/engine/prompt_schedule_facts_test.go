@@ -19,6 +19,7 @@ func TestManagerPromptExplainsReportRearmAndCopiesScheduleFacts(t *testing.T) {
 		"recurring every_s interval, not a one-shot delay",
 		"Without next_in_s it only reports",
 		"successful receipt from this turn or a matching row in Scheduled",
+		"copy the receipt's confirmation.en or confirmation.zh verbatim",
 		"id, cadence_type and next_run_at exactly",
 		"Do not convert or round",
 		"armed_this_turn: true",
