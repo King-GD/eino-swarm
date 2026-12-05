@@ -27,6 +27,7 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- The Desktop composer preserves the typed hyphens and quotes in `/goal --verify`.
 - Oversized queued drafts no longer stall an active phone watch or crowd an
   updated verification result out of its frame.
 - Same-LAN phone↔PC pairlink prefers a punched UDP direct path when reachable,

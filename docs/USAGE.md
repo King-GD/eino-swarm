@@ -586,7 +586,8 @@ return a recoverable tool error. Human-created waits and independent jobs keep
 their own lifecycle.
 
 Use `/goal --verify "<command>" <objective>` to give a goal an executable
-completion check. Quote the command as a JSON string. The manager runs it
+completion check. Quote the command as a JSON string. The PC composer keeps
+the typed punctuation in `/goal` drafts. The manager runs the check
 with `exec` in the task's default working directory after finishing the
 work and collecting delegated results. When the command exits successfully,
 the manager can cite that call in `complete_goal`. The goal remains open when

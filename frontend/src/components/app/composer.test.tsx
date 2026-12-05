@@ -787,23 +787,28 @@ describe("Composer slash commands", () => {
     expect(screen.queryByTestId("slash-menu")).toBeNull()
   })
 
-  it("writes /goal into the box after picking from the menu", () => {
+  it("keeps goal command punctuation literal after picking from the menu", () => {
     const onSend = vi.fn()
     const onSetGoal = vi.fn()
     renderComposer({ onSend, onSetGoal })
     const input = screen.getByTestId("composer-input")
     fireEvent.change(input, { target: { value: "/" } })
+    expect(input).not.toHaveAttribute("spellcheck")
     fireEvent.click(screen.getByTestId("slash-command-goal"))
     expect(screen.queryByTestId("slash-menu")).toBeNull()
     expect(input).toHaveValue("/goal ")
     expect(input).toHaveFocus()
+    expect(input).toHaveAttribute("spellcheck", "false")
     expect(input).toHaveAttribute("data-goal-draft", "true")
     expect(screen.getByTestId("composer-command-hint").textContent).toMatch(
       /Standing objective/,
     )
-    fireEvent.change(input, { target: { value: "/goal keep going" } })
+    const goal = `--verify ${JSON.stringify("printf '%s' 'a—b'")} Check the output.`
+    fireEvent.change(input, { target: { value: `/goal ${goal}` } })
+    expect(input).toHaveAttribute("spellcheck", "false")
     fireEvent.keyDown(input, { key: "Enter", keyCode: 13 })
-    expect(onSetGoal).toHaveBeenCalledWith("keep going")
+    expect(onSetGoal).toHaveBeenCalledWith(goal)
+    expect(input).not.toHaveAttribute("spellcheck")
     expect(onSend).not.toHaveBeenCalled()
   })
 

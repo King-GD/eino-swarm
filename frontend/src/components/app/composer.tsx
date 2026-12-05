@@ -365,6 +365,8 @@ export function Composer({
   const draft = slashDraft(text)
   const commands = localizedSlashCommands(t.locale, Boolean(onOpenSideChat))
   const slash = parseSlashSubmit(text, commands)
+  // WebKit smart punctuation can change the flag and quotes in a verification command.
+  const goalCommand = slash?.id === "goal"
   // Hints (the compact %) live in ComposerSlashMenu so a usage pulse cannot
   // re-render this textarea mid-IME. Keyboard handling only needs the ids.
   const slashItems = draft
@@ -708,6 +710,7 @@ export function Composer({
             value={text}
             rows={1}
             disabled={disabled}
+            spellCheck={goalCommand ? false : undefined}
             aria-busy={creatingThread || undefined}
             data-testid="composer-input" data-slot="composer-input"
             data-prediction={suggestion ? "true" : undefined}
