@@ -12,11 +12,15 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   turns and show the status of evidence-backed to-dos.
 - The manager can wait for a worker result or new instruction without sending
   repeated model requests while the worker is still running.
+- Standing goals can require a successful, current workspace check declared
+  with `/goal --verify`.
 
 ### Changed
 
 - The Chinese Work records graph labels tables, columns and indexes “数据结构”.
 - Work records show directed relationship names on the canvas and in node details.
+- A reply that consists of a current schedule confirmation can be verified
+  directly from its tool receipt and saved schedule.
 
 ### Fixed
 
