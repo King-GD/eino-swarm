@@ -46,7 +46,7 @@ func TestActiveVerifiedGoalFindsOnlyAnOpenVerification(t *testing.T) {
 
 func TestVerifiedGoalCompletionCommitsOnlyWithCurrentReceipts(t *testing.T) {
 	for _, name := range []string{"pass", "earlier clock but current tool", "later clock but stale tool", "formerly recorded goal event was rewound", "no proof", "old goal revision", "missing tool result", "worker result",
-		"final turn", "durable Stop", "intervening hosted tool", "failed tool execution", "tool read error", "completion write error", "ignored completion write", "ignored goal completion", "invalid completion summary"} {
+		"final turn", "durable Stop", "intervening hosted tool", "completion Trace arrives later", "conflicting completion Trace", "failed tool execution", "tool read error", "completion write error", "ignored completion write", "ignored goal completion", "invalid completion summary"} {
 		t.Run(name, func(t *testing.T) {
 			s := open(t)
 			now := time.Now().UTC()
@@ -91,13 +91,16 @@ func TestVerifiedGoalCompletionCommitsOnlyWithCurrentReceipts(t *testing.T) {
 				{Kind: "tool_call", ToolCallID: "done", Text: `complete_goal({"verification_call_id":"verify"})`},
 			}
 			for i := range events {
-				if name == "missing tool result" && i == 1 {
+				if (name == "missing tool result" && i == 1) || (name == "completion Trace arrives later" && i == 2) {
 					continue
 				}
 				ev := &events[i]
 				ev.ThreadID, ev.TurnID, ev.AgentID = th.ID, turn.ID, "manager"
 				if name == "worker result" && i == 1 {
 					ev.AgentID, ev.WorkerGeneration = "other", 1
+				}
+				if name == "conflicting completion Trace" && i == 2 {
+					ev.Text = "exec({})"
 				}
 				if err := s.AppendEvent(ev); err != nil {
 					t.Fatal(err)
@@ -169,7 +172,7 @@ func TestVerifiedGoalCompletionCommitsOnlyWithCurrentReceipts(t *testing.T) {
 			}
 			changed, err := s.CompleteGoalForTurn(scope, ev)
 			current, readErr := s.GetThread(th.ID)
-			if name != "pass" && name != "earlier clock but current tool" && name != "formerly recorded goal event was rewound" {
+			if name != "pass" && name != "earlier clock but current tool" && name != "formerly recorded goal event was rewound" && name != "completion Trace arrives later" {
 				if changed || err == nil || readErr != nil || current.GoalComplete {
 					t.Fatalf("invalid completion changed goal: changed=%t err=%v goal=%+v read=%v", changed, err, current, readErr)
 				}

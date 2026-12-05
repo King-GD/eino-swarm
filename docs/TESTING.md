@@ -1848,6 +1848,10 @@ Verified `/goal` completion is covered by
 The real Registry and HTTP adapter reproduce early completion with no receipt
 and verify refusals for earlier turns, failed commands, workspace overrides,
 intervening tool actions and speculative completion in the exec batch.
+The completion executor verifies that its own assistant batch contains only
+`complete_goal`. A storage fault on that call's asynchronous Trace insert
+preserves valid completion when the earlier exec receipt is durable.
+A new sibling tool in the completion batch still refuses the proof.
 The semantic control and successful verified case each use three manager
 requests and one actual verification command. The keyless
 `ZWAI_E2E_GOAL_SCHEDULE=1` browser suite checks the open goal after refusal

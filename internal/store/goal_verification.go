@@ -120,13 +120,16 @@ func requireGoalWrite(result *gorm.DB) error {
 func verifyGoalCompletion(tx *gorm.DB, thread *Thread, scope GoalTurnScope, ev *Event) error {
 	invalid := fmt.Errorf("%w: run the declared command in the default workspace, then cite its successful exec call in a separate complete_goal call", ErrGoalVerification)
 	proof := scope.Verification
-	if proof == nil || thread.GoalVerificationSeq <= 0 || thread.GoalVerificationSeq != proof.GoalSeq ||
+	if proof == nil || proof.CompletionCallID == "" || proof.CompletionCallID == proof.ExecCallID ||
+		thread.GoalVerificationSeq <= 0 || thread.GoalVerificationSeq != proof.GoalSeq ||
 		thread.TaskWorkspace != proof.WorkspaceBinding || thread.ProjectID != proof.ProjectID {
 		return invalid
 	}
 	var rows []Event
-	// The last three tool events must be the complete check and its later
-	// completion call. This bounded tail also rules out any intervening tool.
+	// The engine validates the current completion batch before entering this
+	// transaction. The latest durable tool pair must reflect the actual check.
+	// Allow its current completion call's Trace row to arrive on either side
+	// of this transaction.
 	if err := tx.Select("seq", "kind", "text", "tool_call_id", "err", "agent_id", "worker_generation").
 		Where("thread_id = ? AND turn_id = ? AND seq < ?", scope.ThreadID, scope.TurnID, ev.Seq).
 		Where("kind IN ?", []string{"tool_call", "tool_result", "builtin_tool"}).
@@ -135,19 +138,20 @@ func verifyGoalCompletion(tx *gorm.DB, thread *Thread, scope GoalTurnScope, ev *
 		Order("seq DESC").Limit(3).Find(&rows).Error; err != nil {
 		return err
 	}
-	if len(rows) != 3 {
-		return invalid
-	}
-	for _, row := range rows {
-		if row.AgentID != swarm.DefaultManagerID || row.WorkerGeneration != 0 || row.Err != "" {
+	if len(rows) != 0 && rows[0].Kind == "tool_call" && rows[0].ToolCallID == proof.CompletionCallID {
+		completion := rows[0]
+		if !goalManagerToolEvent(completion) || !strings.HasPrefix(completion.Text, "complete_goal(") {
 			return invalid
 		}
+		rows = rows[1:]
 	}
-	completion, result, call := rows[0], rows[1], rows[2]
-	if call.ToolCallID != proof.ExecCallID || call.Kind != "tool_call" ||
+	if len(rows) < 2 {
+		return invalid
+	}
+	result, call := rows[0], rows[1]
+	if !goalManagerToolEvent(result) || !goalManagerToolEvent(call) ||
+		call.ToolCallID != proof.ExecCallID || call.Kind != "tool_call" ||
 		result.ToolCallID != proof.ExecCallID || result.Kind != "tool_result" ||
-		completion.ToolCallID != proof.CompletionCallID || completion.Kind != "tool_call" ||
-		!strings.HasPrefix(completion.Text, "complete_goal(") ||
 		call.Seq <= proof.GoalSeq || !goalExecMatches(call.Text, result.Text, *proof) {
 		return invalid
 	}
@@ -163,6 +167,10 @@ func verifyGoalCompletion(tx *gorm.DB, thread *Thread, scope GoalTurnScope, ev *
 	text, err := json.Marshal(receipt)
 	ev.Text = string(text)
 	return err
+}
+
+func goalManagerToolEvent(row Event) bool {
+	return row.AgentID == swarm.DefaultManagerID && row.WorkerGeneration == 0 && row.Err == ""
 }
 
 func goalExecMatches(callText, resultText string, proof GoalVerification) bool {

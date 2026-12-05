@@ -76,6 +76,8 @@ func TestGoalVerificationRequiresCurrentSuccessfulWorkspaceExecution(t *testing.
 		after          string
 		sameBatch      bool
 		dropResult     bool
+		dropCompletion bool
+		parallelAfter  bool
 		worker         bool
 		durableStop    bool
 		enableSessions bool
@@ -84,6 +86,8 @@ func TestGoalVerificationRequiresCurrentSuccessfulWorkspaceExecution(t *testing.
 	}{
 		{name: "legacy semantic goal", command: command, file: true, accept: true, semantic: true},
 		{name: "successful", command: command, file: true, accept: true},
+		{name: "completion Trace is absent", command: command, file: true, dropCompletion: true, accept: true},
+		{name: "completion shares a batch with another call", command: command, file: true, parallelAfter: true},
 		{name: "exec sessions enabled with an open goal", command: command, file: true, accept: true, enableSessions: true},
 		{name: "nonzero exit", command: command},
 		{name: "different command", command: "true", file: true},
@@ -147,7 +151,13 @@ func TestGoalVerificationRequiresCurrentSuccessfulWorkspaceExecution(t *testing.
 					}
 					writeContextFlowReply(w, req.Stream, map[string]any{"tool_calls": calls}, "tool_calls")
 				case step == completeRound:
-					writeContextFlowReply(w, req.Stream, map[string]any{"tool_calls": []any{complete}}, "tool_calls")
+					calls := []any{complete}
+					if tc.parallelAfter {
+						companion := goalVerificationFixtureTool(t, "later-companion", "exec", map[string]any{"command": "true"})
+						companion["index"] = 1
+						calls = append(calls, companion)
+					}
+					writeContextFlowReply(w, req.Stream, map[string]any{"tool_calls": calls}, "tool_calls")
 				case step < completeRound:
 					call := goalVerificationFixtureTool(t, "invalidate-verification", "exec", map[string]any{"command": tc.after})
 					writeContextFlowReply(w, req.Stream, map[string]any{"tool_calls": []any{call}}, "tool_calls")
@@ -165,6 +175,13 @@ func TestGoalVerificationRequiresCurrentSuccessfulWorkspaceExecution(t *testing.
 					WHEN NEW.kind = 'tool_result' AND NEW.tool_call_id = 'read-back-exit'
 					BEGIN SELECT RAISE(ABORT, 'execution Trace insert rejected'); END`).Error
 				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.dropCompletion {
+				if err := e.Store().DB().Exec(`CREATE TRIGGER refuse_completion_call_trace BEFORE INSERT ON events
+					WHEN NEW.kind = 'tool_call' AND NEW.tool_call_id = 'assert-goal-done'
+					BEGIN SELECT RAISE(ABORT, 'completion call Trace insert rejected'); END`).Error; err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -214,6 +231,13 @@ func TestGoalVerificationRequiresCurrentSuccessfulWorkspaceExecution(t *testing.
 			events, err := e.Store().ListTurnEvents(turn.ID)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if tc.dropCompletion {
+				for _, event := range events {
+					if event.Kind == "tool_call" && event.ToolCallID == completeID {
+						t.Fatal("the completion call was written despite failed Trace storage")
+					}
+				}
 			}
 			if !tc.semantic {
 				assertGoalVerificationEvents(t, events, execID, completeID, tc.accept)

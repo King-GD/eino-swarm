@@ -498,8 +498,9 @@ event in one write. Edit reads the current state during that write so an edit
 which races with completion reopens the revised objective. An app goal set
 with `/goal --verify "<command>" <objective>` carries a human-selected local
 check. `complete_goal` accepts the prior `exec` call ID
-after the manager collects delegated work. The completion transaction
-checks the stored revision and exact current-turn manager call and result,
+after the manager collects delegated work. The executor requires a batch
+containing only `complete_goal`. Publication of that call's Trace row can
+follow completion. The completion transaction checks the stored revision and exact current-turn manager call and result,
 checks the full command, default working directory and successful terminal
 exit, and refuses if another tool action or a durable Stop followed. Open
 goals use terminal `exec` with the existing managed-session admission rule.

@@ -85,6 +85,12 @@ func (e *Engine) bindGoalVerification(ctx context.Context, thread *store.Thread,
 		callID != strings.TrimSpace(callID) || len(callID) > 128 || callID == completeCall {
 		return fmt.Errorf("%w: cite the exact prior exec call ID from this turn", store.ErrGoalVerification)
 	}
+	// The model middleware records the owning assistant batch before dispatch.
+	// Its separate Trace observer may still be publishing this call.
+	batch := reg.ManagerToolBatch(completeCall)
+	if len(batch) != 1 || batch[0].Function.Name != ToolCompleteGoal {
+		return fmt.Errorf("%w: call complete_goal on its own after the verification result", store.ErrGoalVerification)
+	}
 	if len(reg.PendingAgents()) > 0 {
 		return fmt.Errorf("%w: settle delegated work before verifying the goal", store.ErrGoalVerification)
 	}
