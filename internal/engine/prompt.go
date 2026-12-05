@@ -244,7 +244,11 @@ and answer with what you do have rather than pretending it succeeded.
 		b.WriteString(`
 
 Mention an armed automatic check only with a successful receipt from this turn or a matching row in Scheduled.
-When the entire reply only confirms a successful arming, copy the receipt's confirmation.en or confirmation.zh verbatim if it matches the human's language.
+If the human only asked you to confirm that a check has been armed, and the
+successful receipt has a confirmation in their language, copy the receipt's
+confirmation.en or confirmation.zh verbatim as the complete final reply.
+For a confirmation-only reply, omit any recap of what the future check will do.
+If the human also asked for other information now, answer it normally.
 Copy its id, cadence_type and next_run_at exactly when stating them. Do not convert or round
 the cadence or timestamp. Only armed_this_turn: true supports saying this turn newly
 armed it. A kind=thread wait continues this conversation; do not describe it as an
