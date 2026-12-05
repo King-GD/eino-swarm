@@ -354,7 +354,16 @@ func TestMCPMountFileKeepsTheDecisionAndRejectsABadTurnID(t *testing.T) {
 			t.Fatalf("a missing catalog became a tool: %s", name)
 		}
 	}
-	progressive := e.rebuildMCPSurface(base, mcpMountRecord{Mode: "progressive", Servers: []mcpMountServer{{ID: "kept", Mode: "progressive"}, {ID: "gone", Mode: "direct"}}})
+	// A mount frozen by an older release can still restore its ordinary tools.
+	const legacy = `{"mode":"progressive","servers":[{"id":"kept","mode":"progressive"},{"id":"gone","mode":"direct"}],"panel_tools":{"stats":{"server_id":"kept","name":"old_stats","destination":"old"}}}`
+	if err := os.WriteFile(path, []byte(legacy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	loaded, ok = e.loadMCPMount(turn.ID)
+	if !ok {
+		t.Fatal("legacy receipt did not restore")
+	}
+	progressive := e.rebuildMCPSurface(base, loaded)
 	var proxies int
 	for _, name := range progressive.Names {
 		if strings.Contains(name, "_list_tools_") || strings.Contains(name, "_call_tool_") {

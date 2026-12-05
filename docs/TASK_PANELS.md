@@ -33,7 +33,7 @@ During collection the display reports discovered and processed counts. A fixed c
 
 解析注册项时会绑定具体的项目或会话 ID。当前标签因归属变化或实例移除而不可用时，右侧栏暂时显示 Agents，不覆盖原选项。工作记录的图归属于会话所在项目，不在项目中的会话则归会话自身；只在没有活动会话时使用侧栏所选项目。任务面板实例归会话，采集执行归启动它的任务，两者有各自的生命周期。
 
-按下文编写 HTML/JS 插件后，把定义加到 [catalog.json](../frontend/src/task-panels/catalog.json) 即可共用 `task-panels` 入口，无须改宿主注册表。新增宿主面板类型时，在宿主注册表中声明归属、激活、渲染和挂载规则，并验证切换作用域时不会带入旧面板。`catalog.json` 是构建和 Agent 共用的插件目录；工作记录的宿主注册项不进入该目录，也不出现在 Agent 提示词的可用任务面板列表中，不能用 `open_task_panel` 打开。配对手机的工作记录不经过任务面板：它通过加密 RPC `graph` 读取同一张图，任务面板继续使用会话级的现有入口。
+按下文编写 HTML/JS 插件后，把定义加到 [catalog.json](../frontend/src/task-panels/catalog.json) 即可共用 `task-panels` 入口，无须改宿主注册表。新增宿主面板类型时，在宿主注册表中声明归属、激活、渲染和挂载规则，并验证切换作用域时不会带入旧面板。构建使用完整插件目录，Agent 使用其中可新建的定义。工作记录的宿主注册项不进入该目录，也不出现在 Agent 提示词的可用任务面板列表中，不能用 `open_task_panel` 打开。配对手机的工作记录不经过任务面板：它通过加密 RPC `graph` 读取同一张图，任务面板继续使用会话级的现有入口。
 
 先约定面板状态：记录的稳定 ID、进度和错误字段，以及空状态。`schema` 校验输出状态，`initial_state` 是首次打开时的有效空状态；专用数据源的输入由 `source.input_schema` 另行约定。现有工具已能提供所需结果时，可以只新增前端插件，复用宿主的发布工具。
 
@@ -99,65 +99,31 @@ Stop preserves an HTTP observation already returned to the source reducer, but d
 
 ## EASM portrait
 
-`easm-asset-portrait` is a native panel with a registered source. The agent confirms the subject (asking the user when it is ambiguous), opens the panel, does the discovery lookups with its own MCP tools and pushes what it found. The producer never discovers anything itself.
+Open **Task panels** in an older conversation to view its saved
+`easm-asset-portrait`. Desktop, Web and paired phones render the saved asset
+relationships, totals, attention trend, component table and hosting provider
+table. The graph starts at the saved subject and shows the relationships
+reachable from it. Cards use the saved first source and evidence. A section
+without saved results has no values.
 
-EASM v2 adds the hosting provider table. Startup and full or project backup import upgrade saved instances with the original v1 definition in a transaction. The panel keeps its ID, query, existing observations and replay history. Reconnecting clients read its full definition at the new revision. A saved portrait without cloud results shows “Cloud providers not yet collected” when idle. Running the same query adds cloud data while retaining completed totals, trend and components.
+EASM is read-only. The agent's available-plugin list excludes it,
+`open_task_panel` refuses EASM, and `run_panel_source` reports an unavailable
+source for an existing portrait. `read_panel_state` still accepts the saved
+panel ID. `publish_panel_update` refuses new operations. An identical replay
+of a previously accepted operation returns its original receipt. The normal
+close, rewind and conversation deletion rules still apply.
 
-`run_panel_source` takes one batch of that work:
-
-```text
-{subject,
- description?, logo?, website?,
- companies?:    [{name, parent?, relation?, share?, registry_id?, confirmed?, source, via?}],
- domains?:      [{domain, parent?, confirmed?, source, via?}],
- certificates?: [{serial, domain, issuer?, subject_cn?, subject_org?, names?, not_before?, not_after?, valid?, match?, expired?, source, via?}],
- query?}
-```
-
-`subject` is required, and `source` is required on every company, domain and certificate: it is the tool that reported the entry, stored as that node's evidence. `parent` names the upper company; omitting it hangs the entry under the subject. `query` is the final FOFA asset query; only a batch that carries it starts the totals, attention trend, components and hosting providers. The catalog's `input_schema` bounds every list and every field length, and refuses unknown fields.
-
-Batches are cumulative for the confirmed subject. Use its full name for every batch. A unique confirmed company row for that subject can bind its registry ID to the root. The same registry identity can continue a portrait, while a conflicting registry ID or different unverified subject starts a new portrait. A company row that matches the subject's identity enriches the root. Name-only ownership requires a unique eligible candidate. Unresolved or ambiguous parent names are counted in `unresolved_parents` and kept as unconfirmed clues. Domains are bounded by `max_domains` across the whole portrait; entries over it are counted in `refused_domains`.
-
-Each clue retains its first source edge. A later observation can enrich the clue and upgrade confirmation for a relationship reachable from the subject. Both the registered source and direct updates check new relationships for reachability from the single subject root. Older graph records and detached clues stay in stored state, and their detached sources are skipped on follow-up batches. Desktop and phone render only the portion reachable from the subject. Domains use one IDNA normalization. Node evidence is structured as `detail.basis[] = {source, via?, date?}`; the renderer words it in the user's language and shows unrecognized tool names as stored.
-
-Updates to the same subject must preserve saved first-source edges, their
-target clues and any recorded confirmation. Ordinary snapshot and patch
-publication cannot change `confirmed: true` to `false` or omit it; the whole
-update is refused before state, revision, mutation or delivery writes. The same
-rule applies to newly confirmed relationships in later batches. Confirmation
-upgrades and detail enrichment remain allowed. A previously unsourced clue can
-receive its first valid source. Replacing a portrait uses a valid root for the
-new subject. An empty snapshot is accepted while the portrait has no saved
-sources.
-
-- Companies take the reporting tool's `registry_id` as their identity when it gives one, otherwise their name. `relation` and `share` are shown on the card as reported.
-- Domains hang under their company, or under the subject when none is named or the named one is not on the graph.
-- Certificates are deduplicated by serial within the portrait. Each appears under its first discovery domain, including on that domain's card. An explicitly reported discovery domain can enter as a pending clue under the subject. Covered names stay as certificate evidence. A valid, matching, unexpired observation confirms the domain → certificate relationship.
-
-With `query` set, the producer runs unfinished `summary`, `heat`, `components` and `clouds` steps concurrently and publishes each completion. Retrying the same query retains completed results. Changing the query clears the old range's results and runs every step. A batch without `query` only merges observations. `collection.steps[]` reports status and a stable code, for example `tool_error`, `missing_ip_total` or `not_configured`. Stop marks unfinished steps `interrupted`. The producer uses the tool bindings in the turn's MCP mount receipt. Enabling a service or changing a role takes effect at the next turn. Account restrictions, disabled servers and immediate tool switches can still prevent calls. A restored legacy turn without recorded EASM bindings reports those steps unavailable. See [Configuration](CONFIG.md#task-panels).
-
-For a Worker call, each aggregation also requires its direct MCP tool or the
-matching server's call proxy in the calling Worker's registered tools. The
-producer can merge supplied observations even when a Worker is limited to
-listing tools or an aggregation is unavailable. Ordinary manager calls use
-the bindings admitted for their turn.
-
-- `summary` finishes when a single valid response contains the exact asset and distinct-IP totals. Zero is valid. Partial responses retain any exact count they carry and name the missing total in the receipt. Legacy summaries marked complete with only one total remain eligible for retry. `clues` counts saved observations beyond the root.
-- `heat` requires strictly ascending `YYYY-MM-DD` points.
-- `components` aggregates only hardware (`product1`) and applications (`product5`) for the supply chain, excluding the operating-system, service and support layers. FOFA merges the two requested layers into one `product` list. When the product-rule role is configured, the producer resolves numeric rule IDs to names; a failed name lookup keeps the IDs. These fields are selected by the Go producer; changing an agent Skill does not change its MCP requests.
-- `clouds` aggregates the query's assets by `cloud_name` with `uniq_count=ip`. It merges alias buckets into one provider row, sums their asset counts and keeps the top `max_clouds` rows. A single-bucket provider uses that bucket's distinct-IP count. When several buckets merge, the provider's filtered `product3` request also supplies the top-level `distinct.ip`, which counts each address once across the aliases. The filter combines spellings with OR and collapses case-only variants into one term. A provider made from several case-variant buckets still uses the combined distinct count. If this count is missing or invalid, the collector makes one `fields=ip` lookup with the same filter. The panel's shared four-request concurrency budget and existing rate-limit retry apply to all lookups.
-
-  The service request asks for at least five buckets and retains up to `max_services` services. An empty `aggs.product` array records that the provider has no reported services. When the counts are confirmed but the array is missing or null, the collector keeps the row and marks the step `malformed_reply`. If both lookups lack a valid combined IP count, the collector omits that row and keeps the confirmed rows. The next collection of the same query retries the failed cloud step. A malformed distribution fails the step before publishing any rows.
-
-  Display names and categories come from `internal/config`. Unmapped names keep their reported spelling and the `unknown` category. The renderer uses the maintained names in Chinese and the reported spellings in other languages, so saved rows follow a language switch.
-
-The receipt returns counts, step outcomes and what could not be placed (`nodes`, `edges`, `components`, `steps`, `unresolved_parents`, `refused_domains`). Bulk data stays in the panel. Collection receipts carry `next`, asking the agent to summarize the panel and end the turn. If a step failed or was unavailable, the receipt identifies it. A refused direct update leaves the last committed revision available.
-
-The renderer shows the graph, attention trend, component table and hosting provider table and keeps all copy in `frontend/src/lib/easm/messages.ts`. Each section with data always shows it. Without data it shows the same spinner while the host reports the source `running` and its step is pending or running, or while the owning conversation is still running and the step has not finished (a first batch may be followed by one with a query). The host's `source_status` decides whether a producer is collecting now: a stored step that still says `running` after an engine restart or Stop proves nothing on its own. The graph is filled by whole batches, so no step owns it: it waits while a source call is collecting or the owning task can still push another batch. "No data" appears only once nothing more can arrive. The side panel and expanded graph share this loading behavior. Component trending days and KEV/CVE tags have no configured source yet and stay empty.
+The app retains both published EASM definitions. The HTTP plugin catalog
+continues to return the v2 definition. Startup and full or project backup
+import upgrade saved instances with the original v1 definition to v2 in a
+transaction. They retain the panel ID, query, observations and replay history.
+Reconnecting clients read the full definition at the upgraded revision. Paired
+phones can request the published v1 projection or read the v2 definition. Cloud
+data remains optional for older portraits.
 
 ## Validation
 
-`go test -race ./internal/taskpanel ./internal/store ./internal/panelplugins/fofaworld ./internal/panelplugins/easm ./internal/engine ./internal/server` covers protocol, storage, producer and real model/HTTP boundaries. Producer fixtures include the real installed CLI against a loopback fake FOFA API and local HTTP/HTTPS targets: no real account or public asset is needed. `make model-check` includes task-panel ownership, commit-before-delivery, idempotency, cleanup identity and orphan-recovery counterexamples. EASM producer tests use a fake tool caller per aggregation plus merge fixtures (incremental batches, confirmation, unknown parents, subject reset, domain budget, certificates) and one engine test through the real model → two `run_panel_source` calls → MCP streamable HTTP boundary; every published state is validated against the catalog schema, and an already stored panel of the previous pipeline still validates (`clouds` is optional there, so panels written before the table keep validating; the producer always publishes a list). Cloud fixtures cover spelling merges, malformed distributions, a service lookup that fails the step while keeping the counts, the panel-wide request budget, one retry of a rate-limited request, Stop during lookups and query continuation; the provider table's own test covers its spinner, empty state and fallback copy. `frontend/e2e/easm.spec.ts` drives the native renderer with served panel state and real SSE patches, including a restart whose stored steps still say running while the host reports the source interrupted. Frontend unit tests and the task-panel Playwright case exercise the packaged iframe, incremental map, zoom retention, full snapshots, version refusal and failed-plugin handling. Native desktop acceptance remains a separate ci-macOS gate.
+`go test -race ./internal/taskpanel ./internal/store ./internal/panelplugins/fofaworld ./internal/panelplugins/easm ./internal/engine ./internal/server` covers protocol, storage, the FOFA producer and the runtime tool boundary. FOFA producer fixtures use the installed CLI against a loopback fake API and local HTTP/HTTPS targets. `make model-check` includes task-panel ownership, commit-before-delivery, idempotency, cleanup identity and orphan-recovery counterexamples. The EASM HTTP model regression in `internal/engine/task_panel_easm_http_test.go` checks that an existing portrait can be read, that new actions are refused and that an identical historical operation returns its original receipt. Compatibility tests keep the original v1/v2 definitions readable. `frontend/e2e/easm.spec.ts` exercises the renderer with served panel state and SSE. Frontend unit tests and the task-panel Playwright case exercise the packaged iframe, incremental map, zoom retention, full snapshots, version refusal and failed-plugin handling. Native desktop acceptance remains a separate ci-macOS gate.
 
 The [instance close audit](../models/panels/README.md#instance-close-audit)
 checks the commit, scoped cancellation, acknowledgement and asynchronous

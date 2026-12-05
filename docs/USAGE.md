@@ -115,6 +115,9 @@ instance from this conversation, including after restart. A running source
 for that instance is interrupted while the conversation continues. Hiding the
 inspector keeps its panels available.
 
+Saved EASM portraits remain available in **Task panels** as read-only views.
+The graphs and tables show the data already saved in the conversation.
+
 **Settings → Tools → Task panel plugins** controls the shared enable switch
 and the state and update byte limits. Select **Save panel settings** when
 you change these values. See [Task panels](TASK_PANELS.md) for source settings.

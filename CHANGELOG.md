@@ -458,6 +458,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Removed
 
+- EASM no longer creates portraits, collects asset data automatically or accepts
+  new updates. Saved portraits and their charts remain available to view.
+  Removed unused portrait styling and the obsolete collector input.
+
 - The Nuwa project mode (planner/executor model split, `nuwa_*` project
   fields, verify and fix budgets), the work-record ledger (`record_work`,
   `read_work`, `/api/threads/:id/work*`, phone `thread_work`) and the project

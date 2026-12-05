@@ -147,7 +147,7 @@ export function ThreadScreen({
   const quickPath = linkedFile && linkedFile.link === fileLink && linkedFile.threadId === detail.id && linkedFile.owner === panelOwnerKey
     ? linkedFile.path : undefined
   const showingRoster = agentPage === "agents"
-  const taskPanels = usePhoneTaskPanelView(fileLink, detail.id, panelOwnerKey, Boolean(detail.running))
+  const taskPanels = usePhoneTaskPanelView(fileLink, detail.id, panelOwnerKey)
   const sideChat = useSideChat(fileLink, detail.id, sideChatOwnerKey)
   const sideChatOpen = Boolean(sideChat.session)
   const sideChatReady = sideChatTransportReady !== false && Boolean(sideChatOwnerKey && fileLink?.alive() && !restoring)

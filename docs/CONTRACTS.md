@@ -75,7 +75,7 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 
 ## C-056 Graph subjects keep one identity and never silently merge two
 
-- 状态：active；类型：identity / uniqueness；关联功能：`F-132`、`F-431`。每个 kind 在目录（`frontend/src/graph/kinds.json`，Go、桌面和手机共用，`internal/graph/crosscheck_test.go` 核对两份一致）里声明一个或多个身份键，键可组合多个属性并带规范化器（`ip`、`domain`、`url`、`host`、`repo`、`repo_path`、`query`、`email`、`identifier`、`text`、`path`）。规范化后的键相同即同一主体，写入合并而保留首个来源。身份键的值不可改：不同的值是另一个主体，写入后用连线关联；可以为已有主体补充新的身份键。`account` 的身份是登录名，用 `@` 粘上主机、或名字本身是地址时拒绝。`table` 的身份是一张表、一个字段或一个索引的全名，短语拒绝。`file` 的身份是路径：`path` 合并斜杠写法并去掉末尾分隔符，大小写不同仍是两个路径。
+- 状态：active；类型：identity / uniqueness；关联功能：`F-132`、`F-431`。每个 kind 在目录（`frontend/src/graph/kinds.json`，Go、桌面和手机共用）里声明一个或多个身份键，键可组合多个属性并带规范化器（`ip`、`domain`、`url`、`host`、`repo`、`repo_path`、`query`、`email`、`identifier`、`text`、`path`）。规范化后的键相同即同一主体，写入合并而保留首个来源。身份键的值不可改：不同的值是另一个主体，写入后用连线关联；可以为已有主体补充新的身份键。`account` 的身份是登录名，用 `@` 粘上主机、或名字本身是地址时拒绝。`table` 的身份是一张表、一个字段或一个索引的全名，短语拒绝。`file` 的身份是路径：`path` 合并斜杠写法并去掉末尾分隔符，大小写不同仍是两个路径。
 - 歧义：一次写入同时匹配两个不同主体时被拒绝，错误列出两个主体 id，由模型决定如何处理；宿主不自行合并或择一。
 - 仓库地址：新主体写入时，明确属于 GitHub 仓库的根地址和克隆地址归入同一个不区分大小写的仓库身份。站点页面和仓库子页保持 URL 语义，原有节点和回执按存储身份读取。
 - 边界：宿主不按任务词或用户样例判定主体；kind 列表只出现在 `update_graph` 的工具定义和目录接口里，不出现在提示词中，也不写入任何任务专属规则。通用 `other` 是目录里的一个 kind，以规范化后的 `name` 为身份键。
@@ -1025,6 +1025,6 @@ multimodal System messages and a second refusal do not authorize another retry.
 - HTML/JS代码随构建发布，版本/Schema不兼容时拒绝加载；增量更新不重载iframe，缺口以快照修复。隐藏检查器或退出手机面板页面只改变展示；Stop与启动孤儿恢复以精确来源记录中断，不自动重复外部操作。回退重建状态并递增版本，删除会话后迟到写入不得重建数据。FOFA例子的地理数据为采集来源报告，验活只表示本次HTTP观察。
 - 宿主只展示数据源正在运行或有已提交观测的实例。初始快照和空补丁不计为观测，已提交的零结果保留。显式关闭按会话与实例持久保存，原子写入删除通知并结算其运行中来源，提交后仅取消该实例的数据源。会话任务继续，迟到更新和重复打开不能恢复已关闭实例；目录插件统一适用。
 - 注册source运行期间以完整来源身份独占新写入，其他发布者冲突，历史相同操作仍可读原回执。面板恢复失败只阻止所属会话执行，其他会话继续恢复并聚合报告。浏览器按面板版本与删除游标合并快照，发送版本不能冒充插件已应用确认，隐藏期间的失败仍须保留重同步。
-- EASM 启动和备份导入时仅将已发布的 v1 定义升级到 v2，保留实例 ID、查询、结果和历史，递增投影版本。重复启动不会再次升级。旧操作仍返回原回执，会话回退保留当前定义。旧手机通过完整的 v1 投影读取，新手机能读取已发布的 v1 和 v2。
+- EASM 保留已发布的定义和只读历史画像。Agent 可读取已有实例，创建、新发布和续采均被拒绝。相同历史操作仍返回原回执。启动和备份导入时仅将已发布的 v1 定义升级到 v2，保留实例 ID、查询、结果和历史，递增投影版本。重复启动不会再次升级。会话回退保留当前定义。旧手机通过完整的 v1 投影读取，新手机能读取已发布的 v1 和 v2。
 - 配对手机复用随包插件与iframe协议，仅经加密Pairlink读取；不访问PC的Gin接口，不执行采集。每连接至多一份64MiB不可变传输，以36KiB原字节分块，完整身份/版本/offset/hash校验后才应用。旧token取消不能删除后继传输，新manifest不改变在途字节；PC/会话/数据库代次切换隔离迟到响应。返回手机会话仅隐藏展示，保留缩放；关闭实例使用配对链路的独立操作；恢复读取不重做外部操作。超限明确报错，不静默裁剪。
 - 证据：实现 `internal/taskpanel/protocol.go`、`internal/store/task_panels.go`、`internal/engine/task_panels.go`、`internal/server/task_panels.go`、`internal/panelplugins/fofaworld`、`frontend/src/task-panels`；验证 `models/panels/TaskPanel.tla`、`internal/engine/task_panel_http_test.go`、`internal/server/task_panels_test.go`。详细约定见[Task panels](TASK_PANELS.md)；变更类型：Added。
