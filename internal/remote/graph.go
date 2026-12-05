@@ -159,7 +159,7 @@ func checkGraphGeneration(eng *engine.Engine, expected int64) error {
 func (p *LinkPump) dispatchGraph(req Request) {
 	req.Op = strings.TrimSpace(req.Op)
 	if req.Op == OpGraph && !req.GraphChunks && req.GraphTransferID == "" {
-		p.reply(HandleWith(p.eng, p.cfg, p.stage, req, p.path, p.sessionID))
+		p.reply(HandleWith(p.eng, p.cfg, p.stage, req, p.currentPath(), p.sessionID))
 		return
 	}
 	p.reply(p.graphTransferReply(req))

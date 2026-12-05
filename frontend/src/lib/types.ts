@@ -842,6 +842,9 @@ export interface RemoteBinding {
   created_at: string
   last_seen?: string
   session_id: string
+  /** Hub-observed pairlink data plane while the phone is online. */
+  online?: boolean
+  path?: string
 }
 
 /** Install-wide personal preferences added to every manager prompt. */

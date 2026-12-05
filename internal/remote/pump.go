@@ -33,9 +33,12 @@ var readWatchHistory = func(p *LinkPump, threadID string, since int64) ([]store.
 
 // LinkPump is one device connection: RPC on Recv, watch pushes on Send.
 type LinkPump struct {
-	eng       *engine.Engine
-	cfg       config.RemoteConfig
-	path      string
+	eng  *engine.Engine
+	cfg  config.RemoteConfig
+	path string
+	// pathFn follows the live pairlink data plane. A phone that upgrades from
+	// relay to direct must not keep advertising the snapshot taken at dial.
+	pathFn    func() string
 	sessionID string
 	deviceFP  string
 	devices   *store.Store
@@ -98,6 +101,7 @@ func newLinkPump(eng *engine.Engine, cfg config.RemoteConfig, l *client.Link) *L
 		eng:          eng,
 		cfg:          cfg,
 		path:         l.Path(),
+		pathFn:       l.Path,
 		sessionID:    l.SessionID(),
 		deviceFP:     crypto.Fingerprint(l.PeerPub),
 		send:         l.Send,
@@ -111,6 +115,15 @@ func newLinkPump(eng *engine.Engine, cfg config.RemoteConfig, l *client.Link) *L
 	// has not upgraded yet still moves the clock.
 	p.touchDevice("")
 	return p
+}
+
+func (p *LinkPump) currentPath() string {
+	if p.pathFn != nil {
+		if path := p.pathFn(); path != "" {
+			return path
+		}
+	}
+	return p.path
 }
 
 func (p *LinkPump) Close() {
@@ -147,14 +160,14 @@ func (p *LinkPump) sendRaw(raw []byte) error {
 func (p *LinkPump) Dispatch(msg []byte) {
 	var req Request
 	if err := json.Unmarshal(msg, &req); err != nil {
-		p.reply(fail("", p.path, p.sessionID, "bad_request", "not json"))
+		p.reply(fail("", p.currentPath(), p.sessionID, "bad_request", "not json"))
 		return
 	}
 	if p.hostUpdateTrial != nil && p.hostUpdateTrial() != nil {
 		switch strings.TrimSpace(req.Op) {
 		case OpHello, OpMeta, OpHostUpdateStatus, OpSideChatCancel:
 		default:
-			p.reply(fail(req.ID, p.path, p.sessionID, "restoring", "host update verification is in progress"))
+			p.reply(fail(req.ID, p.currentPath(), p.sessionID, "restoring", "host update verification is in progress"))
 			return
 		}
 	}
@@ -163,7 +176,7 @@ func (p *LinkPump) Dispatch(msg []byte) {
 	}
 	switch strings.TrimSpace(req.Op) {
 	case OpMeta:
-		p.reply(p.withHostUpdateMeta(HandleWith(p.eng, p.cfg, p.stage, req, p.path, p.sessionID)))
+		p.reply(p.withHostUpdateMeta(HandleWith(p.eng, p.cfg, p.stage, req, p.currentPath(), p.sessionID)))
 	case OpHostUpdateCheck, OpHostUpdateStart, OpHostUpdateStatus:
 		p.dispatchHostUpdate(req)
 	case OpGraph, OpGraphCancel:
@@ -176,10 +189,10 @@ func (p *LinkPump) Dispatch(msg []byte) {
 		p.reply(p.updateWatchVisibility(req))
 	case OpUnwatch:
 		p.stopWatch()
-		p.reply(okBase(req.ID, p.path, p.sessionID))
+		p.reply(okBase(req.ID, p.currentPath(), p.sessionID))
 	case OpHello:
 		p.touchDevice(req.Text)
-		p.reply(okBase(req.ID, p.path, p.sessionID))
+		p.reply(okBase(req.ID, p.currentPath(), p.sessionID))
 	case OpSideChat, OpSideChatCancel:
 		p.dispatchSideChat(req, len(msg))
 	case OpTranslateSelection:
@@ -194,12 +207,12 @@ func (p *LinkPump) Dispatch(msg []byte) {
 		if req.Purpose == "audio" {
 			p.dispatchAudio(req)
 		} else if req.Purpose != "" {
-			p.reply(fail(req.ID, p.path, p.sessionID, "bad_request", "unknown upload purpose"))
+			p.reply(fail(req.ID, p.currentPath(), p.sessionID, "bad_request", "unknown upload purpose"))
 		} else {
-			p.reply(HandleWith(p.eng, p.cfg, p.stage, req, p.path, p.sessionID))
+			p.reply(HandleWith(p.eng, p.cfg, p.stage, req, p.currentPath(), p.sessionID))
 		}
 	default:
-		p.reply(HandleWith(p.eng, p.cfg, p.stage, req, p.path, p.sessionID))
+		p.reply(HandleWith(p.eng, p.cfg, p.stage, req, p.currentPath(), p.sessionID))
 	}
 }
 
@@ -211,12 +224,12 @@ func (p *LinkPump) permit(req Request) bool {
 	switch strings.TrimSpace(req.Op) {
 	case OpTune, OpRefreshCatalog:
 		if !models {
-			p.reply(fail(req.ID, p.path, p.sessionID, "custom_models_disabled", "Model settings cannot be changed in this mode."))
+			p.reply(fail(req.ID, p.currentPath(), p.sessionID, "custom_models_disabled", "Model settings cannot be changed in this mode."))
 			return false
 		}
 	case OpGraphExtract, OpGraphEnrich, OpTranslateSelection, OpSideChat, OpStart, OpSend, OpEditInput, OpRetryFailed, OpDeliver, OpSteer, OpContinue, OpRunNow, OpResumeGoal, OpPreempt, OpFollowupSteer, OpHostUpdateStart:
 		if !work {
-			p.reply(fail(req.ID, p.path, p.sessionID, "login_required", "Sign in before using this install."))
+			p.reply(fail(req.ID, p.currentPath(), p.sessionID, "login_required", "Sign in before using this install."))
 			return false
 		}
 	}
@@ -233,17 +246,17 @@ func (p *LinkPump) touchDevice(label string) {
 func (p *LinkPump) startWatch(req Request) Response {
 	tid := strings.TrimSpace(req.ThreadID)
 	if tid == "" {
-		return fail(req.ID, p.path, p.sessionID, "bad_request", "thread_id required")
+		return fail(req.ID, p.currentPath(), p.sessionID, "bad_request", "thread_id required")
 	}
 	var detail *ThreadDetail
 	if req.IncludeDetail {
 		var err error
 		detail, err = openDetail(p.eng, tid, p.cfg)
 		if err != nil {
-			return mapErr(req.ID, p.path, p.sessionID, err)
+			return mapErr(req.ID, p.currentPath(), p.sessionID, err)
 		}
 	} else if _, err := p.eng.Store().GetThread(tid); err != nil {
-		return mapErr(req.ID, p.path, p.sessionID, err)
+		return mapErr(req.ID, p.currentPath(), p.sessionID, err)
 	}
 	p.stopWatch()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -266,7 +279,7 @@ func (p *LinkPump) startWatch(req Request) Response {
 	}()
 	history, hasMore, err := readWatchHistory(p, tid, req.Since)
 	if err != nil {
-		return fail(req.ID, p.path, p.sessionID, "", fmtErr(err))
+		return fail(req.ID, p.currentPath(), p.sessionID, "", fmtErr(err))
 	}
 	highest := watchHighest(req.Since, history, hasMore, p.eng.Store(), tid)
 	resp := p.readySnapshot(req.ID, tid, history, hasMore, highest)
@@ -326,7 +339,7 @@ func (p *LinkPump) runWatch(ctx context.Context, sub *engine.Subscription, threa
 		if ctx.Err() != nil {
 			return
 		}
-		p.reply(fail("", p.path, p.sessionID, "", fmtErr(err)))
+		p.reply(fail("", p.currentPath(), p.sessionID, "", fmtErr(err)))
 		return
 	}
 	if ctx.Err() != nil {
@@ -338,7 +351,7 @@ func (p *LinkPump) runWatch(ctx context.Context, sub *engine.Subscription, threa
 }
 
 func (p *LinkPump) readySnapshot(id, threadID string, history []store.Event, hasMore bool, highest int64) Response {
-	packed := packLogEvents(id, p.path, p.sessionID, threadID, history, hasMore, p.cfg)
+	packed := packLogEvents(id, p.currentPath(), p.sessionID, threadID, history, hasMore, p.cfg)
 	packed.Op = OpReady
 	packed.Seq = highest
 	packed.Status = watchStatus(p.eng, threadID, p.cfg)
@@ -384,7 +397,7 @@ func (p *LinkPump) watchLoop(ctx context.Context, sub *engine.Subscription, thre
 					V:         ProtocolV,
 					OK:        true,
 					Op:        OpLagged,
-					Path:      p.path,
+					Path:      p.currentPath(),
 					SessionID: p.sessionID,
 					ThreadID:  threadID,
 					Seq:       highest,
@@ -464,7 +477,7 @@ func (p *LinkPump) pushEvent(threadID string, ev store.Event) bool {
 			st = &WatchStatus{Running: true, TurnID: ev.TurnID, GraphReplayMode: mode}
 		}
 	}
-	raw, ok := encodeEventPushStatus(p.path, p.sessionID, threadID, ev, p.cfg, st)
+	raw, ok := encodeEventPushStatus(p.currentPath(), p.sessionID, threadID, ev, p.cfg, st)
 	if !ok {
 		return ev.Seq > 0
 	}

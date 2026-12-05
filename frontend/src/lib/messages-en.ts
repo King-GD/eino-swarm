@@ -938,6 +938,9 @@ export const en = {
   "settings.remote.devices": "Bound phones",
   "settings.remote.noDevices": "No phones bound yet.",
   "settings.remote.lastSeen": "Last connected {time}",
+  "settings.remote.pathDirect": "Direct",
+  "settings.remote.pathRelay": "Relay",
+  "settings.remote.pathOffline": "Offline",
   "settings.remote.revoke": "Revoke",
   "settings.remote.failed": "Couldn't set up the phone",
 

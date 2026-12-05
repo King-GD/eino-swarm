@@ -62,6 +62,16 @@ describe("desktop saves preserve separately changed PC timeouts", () => {
     expect(patch.swarm?.max_concurrent).toBe(2)
     expect(patch.swarm).not.toHaveProperty("agent_timeout_seconds")
   })
+
+  it("saves an edited max completion tokens value for desktop and web", () => {
+    const before = copy()
+    before.swarm.max_completion_tokens = 16384
+    const draft = structuredClone(before)
+    draft.swarm.max_completion_tokens = 64000
+    const patch = persistPayload(draft, undefined, before)
+    expect(patch.swarm?.max_completion_tokens).toBe(64000)
+    expect(patch.swarm).not.toHaveProperty("agent_timeout_seconds")
+  })
   it("saves only the edited answer-check choice", () => {
     const before = copy()
     before.swarm.schedule_answer_check = true

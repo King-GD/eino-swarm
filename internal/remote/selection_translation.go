@@ -54,11 +54,11 @@ func (p *LinkPump) startSelectionTranslation(req Request) {
 		return
 	}
 	if req.ID == "" || len(req.ID) > 256 {
-		p.reply(fail("", p.path, p.sessionID, "bad_request", "request id required"))
+		p.reply(fail("", p.currentPath(), p.sessionID, "bad_request", "request id required"))
 		return
 	}
 	if p.translationCancel != nil {
-		p.reply(fail(req.ID, p.path, p.sessionID, "selection_translation_busy", "A translation is already running."))
+		p.reply(fail(req.ID, p.currentPath(), p.sessionID, "selection_translation_busy", "A translation is already running."))
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -67,7 +67,7 @@ func (p *LinkPump) startSelectionTranslation(req Request) {
 	go func() {
 		defer p.translationWG.Done()
 		defer cancel()
-		resp := handleSelectionTranslation(ctx, p.eng, req, p.path, p.sessionID)
+		resp := handleSelectionTranslation(ctx, p.eng, req, p.currentPath(), p.sessionID)
 		p.translationMu.Lock()
 		defer p.translationMu.Unlock()
 		p.translationID, p.translationCancel = "", nil
@@ -83,7 +83,7 @@ func (p *LinkPump) cancelSelectionTranslation(req Request) {
 	if req.CallID != "" && req.CallID == p.translationID && p.translationCancel != nil {
 		p.translationCancel()
 	}
-	p.reply(okBase(req.ID, p.path, p.sessionID))
+	p.reply(okBase(req.ID, p.currentPath(), p.sessionID))
 }
 
 func (p *LinkPump) stopSelectionTranslation() {

@@ -401,7 +401,7 @@ This is the current user-facing capability map. The code and tests named below a
 - 桌面 Settings 自动保存和刷新模型目录保留手机并发修改的超时；只有实际编辑的超时才提交替换，重开设置读取最新值。关联契约：`C-009`；实现／测试：`frontend/src/lib/settings-persist.ts`、`frontend/src/store/app.ts`、`frontend/src/lib/settings-persist-delta.test.ts`、`frontend/e2e/settings-timeout-concurrency.spec.ts`、`internal/server/timeout_settings_test.go`。
 - 目的：配置模型、外观、工具和远程连接；使用者：PC 用户；入口：Settings；输入：配置字段，包括每个提供商在输入框模型列表里的开关；输出：持久化设置和可用模型，关掉的提供商不出现在输入框和已配对手机的目录里，已经选中它的会话继续用；前置条件：本机数据目录；失败表现：校验或连接错误；关联契约：`C-006`, `C-009`, `C-012`；实现证据：`internal/config`, `internal/provider`, `frontend/src`。
 - 本机 Agent 超时。设置 → 集群显示首字节等待时间、流式空闲超时和子代理总时限。正数模型时限覆盖这台电脑的各对话模型连接，0 使用提供商设置或默认值。超时错误聚焦对应输入。修改自动保存，返回对话后可显式重试。覆盖测试见 `frontend/e2e/gateway-tool-events.spec.ts` 和 `frontend/e2e/api-error.spec.ts`。
-- 输出额度用尽：桌面端主对话错误保留指向设置 → 集群「单次输出上限」的链接，并聚焦该输入。该错误属于最新一轮时，可按 `F-120` 直接重试，设置打开期间禁用。子代理详情中的同类错误复用该配置入口，不触发主对话重试，详见 `F-130`。手机不能改这项，只显示错误原文。实现证据：`frontend/src/components/app/transcript-error.tsx`, `frontend/src/components/app/agent-failure.tsx`, `frontend/src/lib/output-budget.ts`。
+- 输出额度用尽：桌面/Web 主对话错误保留指向设置 → 集群「单次输出上限」的链接，并聚焦该输入。该错误属于最新一轮时，可按 `F-120` 直接重试，设置打开期间禁用。没有自动恢复的 `generation_interrupted`（`reason:output_limit`）同样提供该入口，覆盖部分正文已写出、未落 turn 级错误卡的情况（含 Linux Web）。子代理详情中的同类错误复用该配置入口，不触发主对话重试，详见 `F-130`。已配对手机可通过 RPC 读取／保存主机 `max_completion_tokens`，在额度中断或精确错误旁就地编辑；旧主机返回 `unknown_op`。实现证据：`frontend/src/components/app/transcript-error.tsx`, `frontend/src/components/app/generation-notice.tsx`, `frontend/src/components/app/agent-failure.tsx`, `frontend/src/lib/output-budget.ts`, `internal/remote/completion_limit.go`, `mobile/src/components/completion-limit-editor.tsx`。
 - 主管工具回合：`swarm.manager_max_iterations` 在设置 → 集群可编辑。桌面/Web 的暂停入口见 `F-130`，聚焦该输入。手机不能改这项。
 
 - 设置 → 集群的「策略检查推理」控制排程声明与唤醒许可两个后台策略分类器的推理档位，默认“默认（低）”，可选跟随会话或显式低/中/高；默认档在端点拒绝推理参数时去掉该参数重试一次，显式档位保留原错误。设置 → 工具的「工具结果上限（字符）」限制每个工具结果进入模型上下文的长度，默认 40000，超出时保留首尾并说明省略量。关联契约：`C-009`；实现／测试：`internal/config/auxiliary_reasoning.go`、`internal/config/tool_limits.go`、`internal/engine/policy_effort_test.go`、`internal/tools/resultcap_test.go`、`frontend/e2e/settings.spec.ts`。
@@ -495,6 +495,8 @@ This is the current user-facing capability map. The code and tests named below a
 - Linux 正式包在符合条件的 Web 终端启动时提供一次性启用入口，也可运行 `zwai host-install`。用户确认并授权后，程序安装独立的 systemd 开机服务并接管原数据目录和配对。旧内核可用带挂载校验的文件描述符访问，旧文件系统可通过带日志的目录移动恢复中断。自动交接需要 pidfd，缺少它的主机在首次安装时须先通过原启动器停止引擎。systemd 219 使用安装器生成的服务。已配对手机随后可确认升级。守护进程保留端口和旧版数据，候选版由原手机验证后正式启用。中断未确认的试运行会恢复旧版，已确认版本重新启动后保留现有工作。关联 `C-006`、`C-010`、`C-024`、`C-027`。证据见 `cmd/zwai/linux_host_install_linux_test.go`、`cmd/zwai/linux_supervisor_linux_test.go`、`internal/hostrecovery/data_linux_test.go` 和 `mobile/e2e/host-update.spec.ts`。
 
 ### F-210 Pair a phone with a PC
+
+- Pairlink prefers a punched UDP direct path on the same LAN when native UDP is available; otherwise it stays on the hub relay. The phone header and Settings → Phone show distinct direct/relay icons, and RPC `path` follows the live plane after an upgrade. Evidence: `mobile/src/lib/path-plane.test.ts`, `mobile/src/lib/punch.test.ts`, `mobile/src/components/host-chrome.test.tsx`, `internal/remote/pump_path_test.go`, `internal/remote/binding_test.go`. (`C-006`)
 
 - PC model choices refresh after acknowledged mode changes and account-policy changes without reconnecting the PC. Older PCs lacking Gateway capability metadata show an update notice. (`C-006`; `mobile/src/lib/model-source-refresh.test.ts`)
 

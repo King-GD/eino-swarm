@@ -1,7 +1,7 @@
 import { AccountButton } from "@/components/account-button"
 import { usePhoneAccount } from "@/components/gateway-account-shell"
 import { Capacitor } from "@capacitor/core"
-import { Menu, MessageSquare, Monitor } from "lucide-react"
+import { Cable, Cloud, CloudOff, Menu, MessageSquare, Monitor, RefreshCw } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
@@ -12,6 +12,11 @@ import { cn } from "@/lib/cn"
 import { webShellVersion } from "@/lib/app-update"
 import { scrollBehavior } from "@/lib/motion"
 import { localeSwitchLabel, t } from "@/lib/i18n"
+import {
+  pathIndicatorIcon,
+  pathIndicatorKind,
+  pathIndicatorTitleKey,
+} from "@/lib/path-indicator"
 import { linkLabel, type SavedLink } from "@/lib/store"
 import { phonePCChoices } from "@/lib/phone-pcs"
 
@@ -60,7 +65,7 @@ export function HostChrome({
   const [timeoutsOpen, setTimeoutsOpen] = useState(false)
   useEffect(() => setTimeoutsOpen(false), [pcLink, activeFingerprint])
   const rail = useRef<HTMLDivElement>(null)
-  const pathKind = reconnecting ? "reconnecting" : connected ? path : "offline"
+  const pathKind = pathIndicatorKind({ path, connected, reconnecting })
   const activeHost = hosts.find((host) => host.fingerprint === activeFingerprint)
   const canCheckUpdates = Capacitor.getPlatform() !== "ios"
 
@@ -207,27 +212,27 @@ export function HostChrome({
                 <Monitor className="size-3.5 shrink-0" aria-hidden />
                 <span className="max-w-28 truncate">{label}</span>
                 {selected || host.online !== undefined ? (
-                  // Color is liveness. Path stays on the title; gray on this chip reads as down.
+                  // Color is liveness. The glyph distinguishes direct vs relay.
                   <span
                     className={cn(
-                      "size-1.5 shrink-0 rounded-full",
+                      "inline-flex size-3.5 shrink-0 items-center justify-center rounded-full",
                       selected && reconnecting
-                        ? "animate-pulse bg-destructive"
-                        : selected ? connected ? "bg-[hsl(var(--online))]" : "bg-muted-foreground" : host.online
-                          ? "bg-[hsl(var(--online))]"
-                          : "bg-muted-foreground",
+                        ? "animate-pulse text-destructive"
+                        : selected ? connected ? "text-[hsl(var(--online))]" : "text-muted-foreground" : host.online
+                          ? "text-[hsl(var(--online))]"
+                          : "text-muted-foreground",
                     )}
                     title={
-                      !selected ? t(host.online ? "account.online" : "account.offline") : reconnecting
-                        ? t("home.reconnecting")
-                        : !connected
-                          ? t("home.offline")
-                          : path === "direct"
-                            ? t("home.direct")
-                            : t("home.relay")
+                      !selected
+                        ? t(host.online ? "account.online" : "account.offline")
+                        : t(pathIndicatorTitleKey(pathKind))
                     }
                     aria-label={selected ? `path=${pathKind}` : t(host.online ? "account.online" : "account.offline")}
-                  />
+                  >
+                    {selected ? <PathGlyph kind={pathKind} /> : (
+                      <span className={cn("size-1.5 rounded-full", host.online ? "bg-[hsl(var(--online))]" : "bg-muted-foreground")} />
+                    )}
+                  </span>
                 ) : null}
               </button>
             )
@@ -236,6 +241,14 @@ export function HostChrome({
       {openAccount ? <AccountButton onClick={openAccount} /> : null}
     </header>
   )
+}
+
+function PathGlyph({ kind }: { kind: ReturnType<typeof pathIndicatorKind> }) {
+  const name = pathIndicatorIcon(kind)
+  if (name === "cable") return <Cable className="size-3" aria-hidden />
+  if (name === "refresh-cw") return <RefreshCw className="size-3" aria-hidden />
+  if (name === "cloud-off") return <CloudOff className="size-3" aria-hidden />
+  return <Cloud className="size-3" aria-hidden />
 }
 
 function MenuRow({ children, onClick }: { children: string; onClick: () => void }) {

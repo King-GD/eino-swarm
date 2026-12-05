@@ -903,6 +903,9 @@ export const zh: { [K in keyof typeof en]: string } = {
   "settings.remote.devices": "已绑定的手机",
   "settings.remote.noDevices": "还没有绑定手机。",
   "settings.remote.lastSeen": "最近连接 {time}",
+  "settings.remote.pathDirect": "直连",
+  "settings.remote.pathRelay": "中继",
+  "settings.remote.pathOffline": "离线",
   "settings.remote.revoke": "吊销",
   "settings.remote.failed": "没法配手机",
 

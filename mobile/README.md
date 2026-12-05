@@ -343,9 +343,11 @@ never bound (the header Back control does the same pop). The phone talks to the 
 pairlink (WebSocket relay). After the ticket socket is up it sends `hello`
 with a one-line model (OS + version + device) so Settings → Phone can
 name the binding. It keepalives that socket (the hub idle-drops
-a quiet connection) and reconnects a drop without unlinking. The chip dot
-is green while that socket is up and gray while it is not; relay versus
-direct stays on the dot's title, not its color. A failure says whether
+a quiet connection) and reconnects a drop without unlinking. The chip is green while that socket is up and gray while it is not; a
+cable glyph means a punched LAN direct path and a cloud glyph means the
+hub relay. Native builds open a UDP socket after the ticket handshake so
+same-LAN peers can upgrade off the relay when punch succeeds; the browser
+shell stays on relay. A failure says whether
 nothing answered (server off, network cut, or a timeout, with the machine
 reason) or the server refused (its own text). `host offline` is still
 "this PC is not on the hub". It never
@@ -375,7 +377,12 @@ an active worker or restarting a task stopped by three watchdog failures.
 Loading or saving failures remain in this sheet with retry; an older PC asks
 for an update. Closing or pressing Back dismisses the sheet before leaving the
 inbox. Reopening reloads the PC values, including after an uncertain save.
-**Menu → Models** configures phone-direct providers separately.
+When a generation stops because the model used its whole output budget and
+automatic recovery is not scheduled, the thread shows an inline editor for that
+PC's Max completion tokens (`get_completion_limit` / `set_completion_limit`).
+Save raises the host cap for later requests; use Retry or continue the task
+afterward. An older PC asks for an update. **Menu → Models** configures
+phone-direct providers separately.
 
 A reasoning-only group has one **Thought / 思考** control per entry, initially
 closed. One tap reveals its complete text; no extra activity-summary fold sits

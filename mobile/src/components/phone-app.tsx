@@ -114,6 +114,7 @@ export function PhoneApp() {
   const [composeProject, setComposeProject] = useState("")
   const [addError, setAddError] = useState<string>()
   const [link, setLink] = useState<RemoteLink | null>(null)
+  const [path, setPath] = useState("relay")
   usePcModeSwitch(link, account.bindPcModeSwitch)
   const [busy, setBusy] = useState(() => savedHosts().length > 0)
   const [bindBusy, setBindBusy] = useState(false)
@@ -243,7 +244,10 @@ export function PhoneApp() {
     const groupSig = next.groups.map((g) => `${g.id}:${g.more ? 1 : 0}:${g.cursor}`).join(",")
     const fp = rosterFingerprint(next.projects, merged, next.running, next.more, `${next.cursor}|${groupSig}`, next.attention)
     const cur = target ?? linkRef.current
-    if (resp.path && cur) cur.path = resp.path
+    if (resp.path && cur) {
+      cur.path = resp.path
+      setPath(resp.path)
+    }
     takeHostName(resp)
     if (!append && fp === rosterFp.current) return
     rosterFp.current = fp
@@ -261,9 +265,17 @@ export function PhoneApp() {
     onPage: (page, next, target) => applyList(page, false, target, undefined, next) })
 
   const attachPush = (next: RemoteLink) => {
+    next.onPathChange = (nextPath) => {
+      if (linkRef.current !== next) return
+      next.path = nextPath
+      setPath(nextPath)
+    }
     next.onPush = (resp) => {
       if (linkRef.current !== next) return
-      if (resp.path) next.path = resp.path
+      if (resp.path) {
+        next.path = resp.path
+        setPath(resp.path)
+      }
       completionRead.observe(next, resp)
       commitView(applyPush(viewRef.current, resp))
     }
@@ -307,9 +319,14 @@ export function PhoneApp() {
     if (await openThreadOn(target, id)) resumedRef.current = true
   }
 
+  const installLink = useCallback((next: RemoteLink | null) => {
+    setLink(next)
+    setPath(next?.path ?? "relay")
+  }, [])
+
   const { boot, recover, close: closeLink, detach: detachLink } = usePhoneLinkLifecycle({
     link: linkRef, authority: authorityRef, generation: bindGen, unlinking: unlinkingRef, retryTimer, recoverRef,
-    allowsLink: account.allowsLink, install: setLink, attach: attachPush, firstList: consumeFirstList,
+    allowsLink: account.allowsLink, install: installLink, attach: attachPush, firstList: consumeFirstList,
     onlineLink: saved => !saved.gatewayHostID || !accountRef.current.pcs ? undefined : accountRef.current.pcs.hosts.some(host => host.id === saved.gatewayHostID && host.online && host.enabled && saved.gatewayOrigin === accountRef.current.pcs?.origin),
     restore: async (next) => { const id = viewRef.current.threadId; if (id) await openThreadOn(next, id); else await consumeFirstList(next) },
     busy: setBusy, reconnecting: setReconnecting, error: setError, message: connectionError,
@@ -354,7 +371,7 @@ export function PhoneApp() {
     try {
       releasePairing = beginAnonymousPairing(uri)
       const bound = await bindFromURI(uri)
-      next = linkFromBind(bound)
+      next = linkFromBind({ ...bound, lan: bound.offer.lan })
       await next.connect(bound.saved.hubURL, bound.saved.ticket)
       bindGen.current += 1
       const gen = bindGen.current
@@ -378,7 +395,7 @@ export function PhoneApp() {
       attached = true
       authorityRef.current = bound.saved
       linkRef.current = next
-      setLink(next)
+      installLink(next)
       await consumeFirstList(next)
       if (gen === bindGen.current) setBusy(false)
     } catch (e) {
@@ -629,7 +646,7 @@ export function PhoneApp() {
     resumedRef.current = false
     loadGen.current += 1
     linkRef.current = null
-    setLink(null)
+    installLink(null)
     resetRoster()
     setError(undefined)
     setAddError(undefined)
@@ -909,7 +926,7 @@ export function PhoneApp() {
         locale={locale}
         hosts={hosts}
         activeFingerprint={activeFp}
-        path={link?.path ?? "relay"}
+        path={path}
         connected={Boolean(link?.alive())}
         reconnecting={reconnecting}
         providers={providers}
@@ -952,7 +969,7 @@ export function PhoneApp() {
           loadingMore={loadingMore}
           groups={groups}
           loadingGroup={loadingGroup}
-          path={link?.path ?? "relay"}
+          path={path}
           connected={Boolean(link?.alive())}
           reconnecting={reconnecting}
           connecting={busy || reconnecting}
