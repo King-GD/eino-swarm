@@ -6,15 +6,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/LubyRuffy/eino-swarm/internal/config"
 	"github.com/LubyRuffy/eino-swarm/internal/engine"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"gorm.io/gorm"
 )
 
 func TestContinueCannotBeOverwrittenAfterTheWaiterReceivesIt(t *testing.T) {
-	h := newHarness(t)
-	h.app.Config.Swarm.ManagerMaxIterations = 2
-	h.app.Config.Swarm.AutoTitle = false
+	h := newHarness(t, func(c *config.Config) {
+		c.Swarm.ManagerMaxIterations = 2
+		c.Swarm.AutoTitle = false
+	})
 	id := h.newThread()
 	entered, allowWrite := make(chan struct{}), make(chan struct{})
 	var waitOnce, releaseOnce sync.Once
