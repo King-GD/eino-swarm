@@ -83,29 +83,25 @@ func (e *Engine) bindGoalVerification(ctx context.Context, thread *store.Thread,
 	return nil
 }
 
-func (e *Engine) persistGoalChange(thread *store.Thread, kind, goal string, fields map[string]any, verify bool) error {
-	threadID := thread.ID
-	ev := store.Event{ThreadID: threadID, Kind: kind, AgentID: swarm.DefaultManagerID, Text: goal}
-	if !verify && thread.GoalVerificationSeq == 0 {
-		if err := e.store.UpdateThread(threadID, fields); err != nil {
-			return err
-		}
-		ev.TurnID = e.lastTurnID(threadID)
-		e.record(ev)
-		return nil
-	}
+func (e *Engine) changeThreadGoal(threadID, goal string, verify, edit bool) error {
+	ev := store.Event{ThreadID: threadID, AgentID: swarm.DefaultManagerID, Text: goal}
 	e.recordMu.Lock()
 	ev.TurnID = e.lastTurnID(threadID)
-	err := e.store.UpdateVerifiedGoal(fields, &ev, verify)
-	if err == nil {
+	change, err := e.store.UpdateGoalWithEvent(&ev, verify, edit)
+	if err == nil && change.Changed {
 		e.broadcast(ev)
 	}
 	e.recordMu.Unlock()
-	if err != nil {
+	if err != nil || !change.Changed {
 		return err
 	}
 	if err := e.store.IndexThread(threadID); err != nil {
 		e.log.Warn("could not index the updated standing objective", "thread", threadID, "err", err)
+	}
+	if change.Cleared {
+		_ = e.Interrupt(threadID)
+	} else if goal != "" && e.Status(threadID).Running {
+		e.steerGoalEdit(threadID, goal)
 	}
 	return nil
 }

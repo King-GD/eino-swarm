@@ -1849,6 +1849,10 @@ The semantic control and successful verified case each use three manager
 requests and one actual verification command. The keyless
 `ZWAI_E2E_GOAL_SCHEDULE=1` browser suite checks the open goal after refusal
 and the persisted completion reference after a successful check.
+`TestConcurrentGoalModeChangeKeepsPlainGoalCompletable` and
+`TestGoalEditReopensObjectiveThatCompletedAfterItsRead` pause a real goal edit
+after its original store read, commit a second goal operation, then check
+the resulting objective, verification mode and timeline.
 
 Issue #103 starts from a completed objective and no active thread wake.
 Shared fixtures in `internal/slash/testdata/trailing-goal.json` cover ASCII,

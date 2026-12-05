@@ -28,25 +28,68 @@ type GoalVerification struct {
 	ProjectID        string
 }
 
-// UpdateVerifiedGoal changes verified-goal metadata and the corresponding
-// timeline event in one transaction. The caller serializes event publication.
-func (s *Store) UpdateVerifiedGoal(fields map[string]any, ev *Event, verify bool) error {
+// GoalChange reports an applied objective change for publication and for
+// stopping a running pursuit when its objective was cleared.
+type GoalChange struct {
+	Changed bool
+	Cleared bool
+}
+
+// UpdateGoalWithEvent writes the objective, its verification mode and its
+// timeline event together. An edit decides whether to reopen a completed goal
+// against the actual row it updates. The caller serializes event publication.
+func (s *Store) UpdateGoalWithEvent(ev *Event, verify, edit bool) (GoalChange, error) {
 	seq, err := s.nextEventSeq(ev.ThreadID)
 	if err != nil {
-		return err
+		return GoalChange{}, err
 	}
 	ev.Seq, ev.CreatedAt = seq, time.Now().UTC()
-	fields["updated_at"] = ev.CreatedAt
-	fields["goal_verification_seq"] = 0
+	verificationSeq := int64(0)
 	if verify {
-		fields["goal_verification_seq"] = ev.Seq
+		verificationSeq = ev.Seq
 	}
-	return s.db.Transaction(func(tx *gorm.DB) error {
+	var change GoalChange
+	err = s.db.Transaction(func(tx *gorm.DB) error {
+		var current Thread
+		if err := tx.Select("goal", "goal_complete", "goal_verification_seq").Take(&current, "id = ?", ev.ThreadID).Error; err != nil {
+			return err
+		}
+		hadGoal := strings.TrimSpace(current.Goal) != ""
+		editing := edit && ev.Text != "" && hadGoal && !current.GoalComplete
+		if editing && ev.Text == current.Goal && verify == (current.GoalVerificationSeq != 0) {
+			return nil
+		}
+		fields := map[string]any{"goal": ev.Text, "goal_verification_seq": verificationSeq, "updated_at": ev.CreatedAt}
+		ev.Kind = "goal_edited"
+		if !editing {
+			ev.Kind = "goal"
+			fields["goal_started_at"] = nil
+			if ev.Text != "" {
+				fields["goal_started_at"] = ev.CreatedAt
+			}
+			fields["goal_complete"] = false
+			fields["goal_auto_turns"] = 0
+			fields["goal_capped"] = false
+			fields["goal_blocked"] = false
+			fields["goal_block_reason"] = ""
+			fields["goal_idle"] = false
+		}
 		if err := requireGoalWrite(tx.Model(&Thread{}).Where("id = ?", ev.ThreadID).Updates(fields)); err != nil {
 			return err
 		}
-		return requireGoalWrite(tx.Create(ev))
+		if err := requireGoalWrite(tx.Create(ev)); err != nil {
+			return err
+		}
+		change = GoalChange{Changed: true, Cleared: hadGoal && ev.Text == ""}
+		return nil
 	})
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return GoalChange{}, ErrNotFound
+	}
+	if err != nil {
+		return GoalChange{}, err
+	}
+	return change, nil
 }
 
 func requireGoalWrite(result *gorm.DB) error {

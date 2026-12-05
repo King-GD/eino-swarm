@@ -29,7 +29,7 @@ func TestVerifiedGoalCompletionCommitsOnlyWithCurrentReceipts(t *testing.T) {
 				}
 				goal.TurnID = old.ID
 			}
-			if err := s.UpdateVerifiedGoal(map[string]any{"goal": th.Goal}, goal, true); err != nil {
+			if _, err := s.UpdateGoalWithEvent(goal, true, false); err != nil {
 				t.Fatal(err)
 			}
 			th.GoalVerificationSeq = goal.Seq
@@ -69,7 +69,7 @@ func TestVerifiedGoalCompletionCommitsOnlyWithCurrentReceipts(t *testing.T) {
 				}
 				if name == "later clock but stale tool" && i == 1 {
 					edit := &Event{ThreadID: th.ID, TurnID: turn.ID, Kind: "goal_edited", Text: th.Goal, AgentID: "manager"}
-					if err := s.UpdateVerifiedGoal(map[string]any{"goal": th.Goal}, edit, true); err != nil {
+					if _, err := s.UpdateGoalWithEvent(edit, true, false); err != nil {
 						t.Fatal(err)
 					}
 					th.GoalVerificationSeq = edit.Seq
@@ -122,7 +122,11 @@ func TestVerifiedGoalCompletionCommitsOnlyWithCurrentReceipts(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			scope := GoalTurnScope{ThreadID: th.ID, TurnID: turn.ID, Goal: th.Goal, GoalStartedAt: &now, Verification: proof}
+			currentGoal, err := s.GetThread(th.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			scope := GoalTurnScope{ThreadID: th.ID, TurnID: turn.ID, Goal: th.Goal, GoalStartedAt: currentGoal.GoalStartedAt, Verification: proof}
 			ev := goalEvent(scope)
 			ev.Text = `{"summary":"All required checks passed"}`
 			if name == "invalid completion summary" {

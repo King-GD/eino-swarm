@@ -493,9 +493,11 @@ and reasoning remain; filtering does not mutate the original private history.
 
 ## Ordinary turn completion
 
-An app goal set with `/goal --verify "<command>" <objective>` carries a
-human-selected local check. Set and Edit commit its verification revision
-with the objective and the timeline event. `complete_goal` accepts the prior `exec` call ID
+Set and Edit commit the current objective, verification mode and timeline
+event in one write. Edit reads the current state during that write so an edit
+which races with completion reopens the revised objective. An app goal set
+with `/goal --verify "<command>" <objective>` carries a human-selected local
+check. `complete_goal` accepts the prior `exec` call ID
 after the manager collects delegated work. The completion transaction
 checks the stored revision and exact current-turn manager call and result,
 checks the full command, default working directory and successful terminal
