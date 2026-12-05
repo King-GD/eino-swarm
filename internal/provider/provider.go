@@ -25,23 +25,24 @@ import (
 
 // CallRecord is a model request or a separate live observation for its trace.
 type CallRecord struct {
-	Backoff          *BackoffRecord
-	GatewayTool      *GatewayToolLifecycle
-	AgentID          string
-	WorkerGeneration int
-	ProviderID       string
-	Model            string
-	InputMsgs        int
-	InputChars       int
-	OutputChars      int
-	PromptTokens     int
-	CompletionTokens int
-	TotalTokens      int
-	CachedTokens     int
-	ReasoningTokens  int
-	Duration         time.Duration
-	Err              error
-	BuiltinTools     []BuiltinToolEvent
+	Backoff            *BackoffRecord
+	GatewayTool        *GatewayToolLifecycle
+	ResponsesRejection *ResponsesRejection
+	AgentID            string
+	WorkerGeneration   int
+	ProviderID         string
+	Model              string
+	InputMsgs          int
+	InputChars         int
+	OutputChars        int
+	PromptTokens       int
+	CompletionTokens   int
+	TotalTokens        int
+	CachedTokens       int
+	ReasoningTokens    int
+	Duration           time.Duration
+	Err                error
+	BuiltinTools       []BuiltinToolEvent
 }
 
 // Recorder receives completed model requests and separate live observations.
@@ -602,6 +603,7 @@ func (r *recordingModel) generateOnce(ctx context.Context, in []*schema.Message,
 		return nil, modelCallError(err)
 	}
 	recorder := r.requestRecorder(ctx)
+	ctx = r.observeResponsesRejections(ctx, recorder)
 	ctx, builtin := observeBuiltinTools(ctx, recorder != nil)
 	ctx, route := observeRouteRejection(ctx)
 	start := time.Now()
@@ -645,6 +647,7 @@ func (r *recordingModel) streamOnce(ctx context.Context, in []*schema.Message, o
 		return nil, modelCallError(err)
 	}
 	recorder := r.requestRecorder(ctx)
+	ctx = r.observeResponsesRejections(ctx, recorder)
 	ctx, route := observeRouteRejection(ctx)
 	progress, _ := ctx.Value(backoffProgressKey{}).(func())
 	if recorder != nil && r.agentID == swarm.DefaultManagerID && r.gatewayToolEvents != nil && r.gatewayToolEvents() {

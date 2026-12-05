@@ -1450,6 +1450,24 @@ engine sends the manager's ordinary function declarations and reads the public
 answer or terminal error. An explicit hosted MCP failure ends the turn without
 an automatic manager resend or a new model-origin cooldown. Earlier tool
 rounds may already have executed and incurred usage.
+
+For negotiated Responses continuation, a known preflight refusal can rebuild
+the full local input once, keeping settled tool results. The exact storage
+preflight refusal disables storage for that send. An unavailable pinned route
+clears the parent and rebuilds without the pin. The separate unpinned origin
+route policy below still uses its own HTTP evidence. A typed
+`response_state_unavailable` that returns from the adapter ends the attempt.
+The adapter owns its automatic recovery budget. A refused stateless fallback,
+a state commit failure in an HTTP error or stream, or a storage failure of
+unknown phase returns directly. Model and hosted tool work may have executed
+before a response commit failure.
+
+Trace records eligible continuation refusals and Responses state failures as
+`model_attempt_rejected` events, with the wire status, recognized code, phase,
+recovery decision and validated Gateway request ID when available. The
+decision describes what the adapter allowed. Stop can cancel the request before
+the allowed send. Trace stores this metadata separately from the logical model
+call and its usage.
 Account capability checks reuse the tracked request's admission and source-policy
 hold. Per-agent telemetry keeps that same gate identity, so a cancelled cooldown
 records only the wait and never an HTTP call. Capability revocation is still

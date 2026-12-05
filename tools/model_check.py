@@ -302,10 +302,10 @@ MODELS = {
             "gateway-responses", ROOT / "models" / "provider" / "GatewayResponses.tla",
             ("ReplayAfterHostedWork", "ReplayReportedFailure", "ForgetSettledWork", "TrustForeignReceipt",
              "EOFIsSuccess", "WaitAfterCompleted", "FallbackAfterAmbiguousPost", "ReconnectAfterHeaderTimeout",
-             "RetryAfterStop", "ReplaceTerminalWithStop"),
+             "RetryAfterStop", "ReplaceTerminalWithStop", "ReplayStateCommitFailure"),
             ("TypeOK", "ObservedWorkIsNotReplayed", "ForeignReceiptCannotFence",
              "SuccessRequiresTerminal", "CompletedReleasesBody", "FallbackRequiresRejection",
-             "HeaderTimeoutDoesNotReplay", "StopPreventsDispatch", "ObservedTerminalKeepsCause"),
+             "HeaderTimeoutDoesNotReplay", "StopPreventsDispatch", "ObservedTerminalKeepsCause", "StateCommitStopsReplay"),
             (),
         ),
         Model(
@@ -1506,12 +1506,15 @@ CASES: tuple[Case, ...] = (
          "RetryAfterStop", "StopPreventsDispatch"),
         ("late-stop", "observed: cancellation after decoding a terminal failure hides its cause",
          "ReplaceTerminalWithStop", "ObservedTerminalKeepsCause"),
+        ("replay-state-commit", "observed: an HTTP 503 after model execution starts generic model retry",
+         "ReplayStateCommitFailure", "StateCommitStopsReplay"),
     )),
     *(_case("gateway-responses-reach-" + name, "witness", witness=witness, model="gateway-responses")
       for name, witness in (
         ("active-tool-eof", "NeverInterruptedRunning"),
         ("settled-tool-timeout", "NeverInterruptedSettled"),
         ("desktop-retry", "NeverOrdinaryReplay"),
+        ("continuation-refusal", "NeverContinuationRefusal"),
         ("foreign-then-retry", "NeverForeignAndRetry"),
         ("explicit-failure", "NeverHostedFailure"),
         ("phone-completed", "NeverPhoneCompleted"),

@@ -9799,7 +9799,19 @@ continuation after rebuild, and upstream cached-token usage in the call trace.
 `internal/provider/responses_continuation_test.go` covers opaque replay and
 paired tool results, changed model or tool policy, unavailable state storage,
 native-mode negotiation, reasoning-content terminal verification and SSE
-failures after admission. Production first-text latency and actual
+failures after admission. `internal/engine/gateway_responses_recovery_http_test.go`
+uses the real Registry, ADK and Responses HTTP adapter to settle a file write
+before each refusal. It checks a successful bounded replay of a proven
+preflight store or pin refusal, no third send after an unsuccessful stateless
+fallback, and no replay for an HTTP or SSE state commit failure. The same-turn
+wire counts include the original tool-producing request. Each rejection keeps
+its own validated request ID, HTTP status, phase and decision in Trace, and
+the completed write and reported model usage are recorded once.
+`internal/provider/responses_recovery_test.go` cancels at the actual preflight
+receipt after one HTTP request and verifies that the fallback is never sent.
+The existing Gateway Responses model includes the post-execution 503 that
+previously allowed a model retry and a witness for safe preflight recovery.
+Production first-text latency and actual
 upstream KV hits require paired requests against the same live model with
 equivalent history and a measured `cached_tokens` response.
 On 2026-11-19, the local PC adapter and Gateway candidate were connected to

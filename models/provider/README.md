@@ -84,7 +84,11 @@ The seeded cases reproduce observed behaviors and simulate guard removals.
 Reachability cases include an active or settled tool followed by a stream
 failure, an ordinary desktop retry, rejecting a foreign receipt, a standalone
 phone completion, a phone fallback after explicit rejection, and Stop before
-and after a terminal. Hosted work is represented by one accepted invocation
+and after a terminal. Desktop continuation can rebuild after a preflight
+refusal. A second preflight refusal or a state commit failure ends the modeled
+call. The latter can arrive before the response's successful HTTP headers.
+`ReplayStateCommitFailure` restores the observed generic retry after an HTTP
+503 state commit error. Hosted work is represented by one accepted invocation
 with sticky evidence. Sibling tools, the production retry cap, price, wire
 parsing and backend effects are outside this model.
 

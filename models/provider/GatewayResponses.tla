@@ -3,7 +3,7 @@ EXTENDS Naturals
 
 CONSTANTS ReplayAfterHostedWork, ReplayReportedFailure, ForgetSettledWork, TrustForeignReceipt,
           EOFIsSuccess, WaitAfterCompleted, FallbackAfterAmbiguousPost,
-          ReconnectAfterHeaderTimeout, RetryAfterStop, ReplaceTerminalWithStop
+          ReconnectAfterHeaderTimeout, RetryAfterStop, ReplaceTerminalWithStop, ReplayStateCommitFailure
 
 (* One logical client turn, at most one replay in this abstraction. A matching
    v2 lifecycle is evidence of hosted work, including an already settled call.
@@ -65,6 +65,17 @@ CompatibleRejection ==
     /\ s.client = "phone" /\ s.phase = "headers" /\ s.request = 1
     /\ s' = [s EXCEPT !.phase = "retry", !.rejected = TRUE, !.cause = "rejected"]
 
+ContinuationRefusal ==
+    /\ s.client = "desktop" /\ s.phase = "headers" /\ s.protocol = "responses"
+    /\ s' = [s EXCEPT !.cause = "continuation-refused",
+                      !.phase = IF s.request = 1 THEN "retry" ELSE "failed"]
+
+StateCommitFailure ==
+    /\ s.client = "desktop" /\ s.phase \in {"headers", "body"} /\ s.protocol = "responses"
+    /\ s' = [s EXCEPT !.terminal = TRUE, !.cause = "state-commit",
+                      !.phase = IF ReplayStateCommitFailure /\ s.request = 1
+                                THEN "retry" ELSE "failed"]
+
 LostHeaders ==
     /\ s.phase = "headers"
     /\ s' = [s EXCEPT !.cause = "no-headers",
@@ -102,7 +113,7 @@ Idle ==
 
 Next == Open \/ HostedStart \/ HostedSettle \/ ForeignReceipt \/ Complete
         \/ ExplicitFailure \/ BodyFailure \/ CompatibleRejection \/ LostHeaders
-        \/ Retry \/ Stop \/ LateStop \/ Idle
+        \/ ContinuationRefusal \/ StateCommitFailure \/ Retry \/ Stop \/ LateStop \/ Idle
 Spec == Init /\ [][Next]_s
 
 TypeOK ==
@@ -112,7 +123,7 @@ TypeOK ==
           receipt : {"none", "running", "settled"}, fence : BOOLEAN,
           stopped : BOOLEAN, terminal : BOOLEAN,
           cause : {"none", "completed", "hosted-failure", "incomplete",
-                   "eof", "read-timeout", "malformed", "rejected", "no-headers", "stop"},
+                   "eof", "read-timeout", "malformed", "rejected", "continuation-refused", "state-commit", "no-headers", "stop"},
           unsafeReplay : BOOLEAN, falseFence : BOOLEAN, rejected : BOOLEAN, foreign : BOOLEAN,
           headerReplay : BOOLEAN, stopWhileRetry : BOOLEAN]
 
@@ -123,7 +134,8 @@ CompletedReleasesBody == s.cause = "completed" => s.phase = "success"
 FallbackRequiresRejection == s.protocol = "chat" => s.rejected
 HeaderTimeoutDoesNotReplay == ~s.headerReplay
 StopPreventsDispatch == s.stopped => s.phase \notin {"headers", "body"}
-ObservedTerminalKeepsCause == s.terminal => s.cause \in {"completed", "hosted-failure", "incomplete"}
+ObservedTerminalKeepsCause == s.terminal => s.cause \in {"completed", "hosted-failure", "incomplete", "state-commit"}
+StateCommitStopsReplay == s.cause = "state-commit" => s.phase = "failed"
 
 NeverInterruptedRunning == ~(s.phase = "failed" /\ s.receipt = "running" /\ s.cause = "eof")
 NeverInterruptedSettled == ~(s.phase = "failed" /\ s.receipt = "settled" /\ s.cause = "read-timeout")
@@ -137,4 +149,5 @@ NeverDesktopHeaderTimeout == ~(s.client = "desktop" /\ s.phase = "failed" /\ s.c
 NeverStopAfterRetry == ~(s.stopped /\ s.request = 2)
 NeverStopBeforeRetry == ~(s.stopWhileRetry /\ s.phase = "stopped" /\ s.request = 1)
 NeverLateStopAfterFailure == ~(s.stopped /\ s.cause = "hosted-failure")
+NeverContinuationRefusal == ~(s.phase = "retry" /\ s.cause = "continuation-refused")
 =============================================================================

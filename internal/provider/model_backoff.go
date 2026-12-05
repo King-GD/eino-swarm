@@ -119,7 +119,7 @@ func (r *recordingModel) admitBackoff(ctx context.Context) (context.Context, fun
 // This sees only errors inside a model call. Tool decoder errors and context
 // overflow happen outside it or are explicit 4xx API rejections.
 func isBackoffFailure(err error) bool {
-	if err == nil || errors.Is(err, context.Canceled) || IsHostedMCPFailure(err) {
+	if err == nil || errors.Is(err, context.Canceled) || IsHostedMCPFailure(err) || IsResponsesStateUnavailable(err) {
 		return false
 	}
 	var transport net.Error
