@@ -58,8 +58,10 @@ func (r *Registry) wait(ctx context.Context, args string) (string, error) {
 		return "", err
 	}
 	out := marshal(report)
-	for _, token := range collected {
-		r.collectWorker(token, false)
+	if !report.TimedOut {
+		for _, token := range collected {
+			r.collectWorker(token, false)
+		}
 	}
 	return out, nil
 }

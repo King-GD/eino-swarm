@@ -509,8 +509,8 @@ retains `already_finished`, rather than reporting a new cancellation.
 With `wait_agents(until_event: true)`, a manager waiting on a live worker can
 observe that worker's completion channel and the manager inbox together.
 Queued human steering and worker messages wake the same tool and the next
-model boundary consumes the inbox. Already collected results stay available
-for readback. They do not cause a wake while a listed worker is still running.
+model boundary consumes the inbox. Already collected results that remain in the
+live roster do not cause a wake while a listed worker is still running.
 An explicit observation deadline, turn cancellation and worker watchdogs
 still apply. Existing progress pulses keep the desktop view responsive while
 the event wait is active.

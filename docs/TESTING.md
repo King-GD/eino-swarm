@@ -1777,7 +1777,8 @@ live、保存回答和下次模型输入中缺席；纠正后真实 `wait_agents
 上保持同一个慢 worker 和同一最终结果，比较定时观察与事件等待的实际主管
 模型请求数。另验证运行中插话唤醒原回合，下一次模型输入同时收到插话和
 仍在运行的原 worker 回执。`wait_agents_test.go` 覆盖已收取结果、消息先到
-或后到、显式观察截止以及抢占取消。`worker-completion.spec.ts` 的事件等待
+或后到、显式观察截止以及抢占取消。结果在定时器到期后、读取回执前到达
+时，真实收取与回执的 `timed_out` 标志一致。`worker-completion.spec.ts` 的事件等待
 用例检查 Web 页面保持运行，原结果抵达后进入空闲，重开仍可读。
 `internal/engine/worker_completion_replay_test.go` 验证配对调用、worker ID 与 generation，
 旧 generation、wait 超时、unknown、错误调用者及孤立回执均不能消耗当前结果。

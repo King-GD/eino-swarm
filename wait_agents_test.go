@@ -25,6 +25,44 @@ func (c *observedWaitContext) Done() <-chan struct{} {
 	return c.Context.Done()
 }
 
+type waitSnapshotContext struct {
+	context.Context
+	beforeSnapshot func()
+	once           sync.Once
+}
+
+func (c *waitSnapshotContext) Err() error {
+	c.once.Do(c.beforeSnapshot)
+	return c.Context.Err()
+}
+
+// The worker reaches a terminal state after the timer fired but before the
+// tool reads its result. Its fresh result is collectable and must agree with
+// the receipt the manager actually receives.
+func TestWorkerFinishingAtTheObservationDeadlineReturnsACollectedResult(t *testing.T) {
+	hold := make(chan struct{})
+	r := newSettlementHTTPRegistry(t, hold)
+	id, handle := spawnSettlementWorker(t, r)
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+	defer cancel()
+	observed := &waitSnapshotContext{Context: ctx, beforeSnapshot: func() {
+		close(hold)
+		waitSettlementDone(t, handle)
+	}}
+	args := fmt.Sprintf(`{"agent_ids":[%q],"until_event":true,"timeout_s":1}`, id)
+	output, err := invokable(t, r.Tools()[2]).InvokableRun(observed, args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report waitReport
+	if err := json.Unmarshal([]byte(output), &report); err != nil || len(report.Agents) != 1 {
+		t.Fatalf("invalid wait result: %s, %v", output, err)
+	}
+	if report.TimedOut || report.Agents[0].Status != "done" || len(r.PendingAgents()) != 0 {
+		t.Fatalf("the receipt disagreed with collection at the observation deadline: %s", output)
+	}
+}
+
 func TestEventWaitCollectsNewResultsAndKeepsManagerSteeringResponsive(t *testing.T) {
 	for _, mode := range []string{"worker", "inbox before wait", "inbox during wait", "preempt", "timeout"} {
 		t.Run(mode, func(t *testing.T) {

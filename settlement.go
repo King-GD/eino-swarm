@@ -54,6 +54,7 @@ func (r *Registry) notePendingLocked(h *Handle) {
 type workerCollection struct {
 	handle     *Handle
 	generation int
+	pending    bool
 }
 
 func (h *Handle) generation() int {
@@ -108,7 +109,7 @@ func (h *Handle) collectionSnapshot() (waitEntry, workerCollection) {
 		}
 	default:
 	}
-	return e, workerCollection{handle: h, generation: h.gen}
+	return e, workerCollection{handle: h, generation: h.gen, pending: !h.collected && !h.closeRequested}
 }
 
 func (r *Registry) waitSnapshotCollections(ids []string, timedOut bool) (waitReport, []workerCollection) {
@@ -124,6 +125,11 @@ func (r *Registry) waitSnapshotCollections(ids []string, timedOut bool) (waitRep
 		report.Agents = append(report.Agents, e)
 		if e.Status != "running" {
 			collected = append(collected, token)
+			if token.pending {
+				// A terminal result may have arrived after the timer won the
+				// select. The receipt must describe the result we collect.
+				report.TimedOut = false
+			}
 		}
 	}
 	return report, collected
