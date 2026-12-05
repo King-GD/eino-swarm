@@ -495,6 +495,7 @@ type scheduleAnswerToolReceipt struct {
 	ArmedThisTurn *bool           `json:"armed_this_turn"`
 	Confirmation  json.RawMessage `json:"confirmation"`
 	currentSource bool
+	toolCallID    string
 }
 
 func (e *Engine) scheduleAnswerToolReceipts(turn *store.Turn, events []store.Event, loadedRun ...*store.ScheduleRun) []scheduleAnswerToolReceipt {
@@ -552,6 +553,7 @@ func (e *Engine) scheduleAnswerToolReceipts(turn *store.Turn, events []store.Eve
 			result.ID = run.ScheduleID
 		}
 		if result.ID != "" {
+			result.toolCallID = ev.ToolCallID
 			receipts = append(receipts, result)
 		}
 	}

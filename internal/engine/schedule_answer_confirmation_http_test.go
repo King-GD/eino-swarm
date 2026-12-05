@@ -29,6 +29,7 @@ func TestScheduleConfirmationUsesOnlyItsOwnCurrentReceipt(t *testing.T) {
 		mixed       bool
 		stale       bool
 		hosted      bool
+		repeatedID  bool
 		wantChecks  int32
 		wantRewrite bool
 	}{
@@ -39,6 +40,7 @@ func TestScheduleConfirmationUsesOnlyItsOwnCurrentReceipt(t *testing.T) {
 		{name: "mixed-prose-still-corrected", mixed: true, wantChecks: 2, wantRewrite: true},
 		{name: "retimed-receipt-stays-private", stale: true, wantChecks: 1, wantRewrite: true},
 		{name: "hosted-tool-result-cannot-authorize-confirmation", hosted: true, wantChecks: 2, wantRewrite: true},
+		{name: "repeated-call-id-uses-ordinary-classification", repeatedID: true, wantChecks: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newTestEngine(t)
@@ -125,6 +127,18 @@ func TestScheduleConfirmationUsesOnlyItsOwnCurrentReceipt(t *testing.T) {
 						}
 						if tc.mixed {
 							answer += "\n" + extraClaim
+						}
+						if tc.repeatedID {
+							row, err := e.store.GetSchedule(receipt.ID)
+							if err == nil {
+								err = e.store.AppendEvent(&store.Event{ThreadID: row.ThreadID, TurnID: row.ArmedTurnID, AgentID: "manager",
+									Kind: "tool_call", ToolCallID: callID, Text: `mcp_list_reminders({})`})
+							}
+							if err != nil {
+								t.Error(err)
+								w.WriteHeader(http.StatusBadRequest)
+								return
+							}
 						}
 						if tc.stale {
 							old, err := time.Parse(time.RFC3339Nano, receipt.Next)

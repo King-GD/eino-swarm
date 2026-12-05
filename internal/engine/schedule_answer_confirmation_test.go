@@ -41,12 +41,20 @@ func TestScheduleConfirmationChecksTheOriginalFireAndReadableEvidence(t *testing
 		removeSchedule bool
 		legacyID       bool
 		malformed      bool
+		additionalCall string
+		previousResult string
+		laterResult    string
 		wantEvidence   bool
 	}{
 		{name: "valid-independent-fire", wantEvidence: true},
 		{name: "wrong-run-owner-requires-classification", wrongRun: true},
 		{name: "legacy-implicit-id-requires-classification", legacyID: true},
 		{name: "malformed-confirmation-requires-classification", malformed: true},
+		{name: "later-unrelated-call-requires-classification", additionalCall: `mcp_list_reminders({})`},
+		{name: "later-malformed-call-requires-classification", additionalCall: `report_schedule({)`},
+		{name: "later-valid-call-with-same-id-requires-classification", additionalCall: `report_schedule({"next_in_s":120})`},
+		{name: "already-consumed-call-requires-classification", previousResult: `{"ok":false}`},
+		{name: "later-conflicting-result-requires-classification", laterResult: `{"ok":false}`},
 		{name: "removed-schedule", removeSchedule: true, failureCode: "schedule_state_changed"},
 		{name: "unreadable-events", inaccessible: "events", failureCode: "schedule_receipt_unavailable"},
 		{name: "unreadable-run", inaccessible: "schedule_runs", failureCode: "schedule_receipt_unavailable"},
@@ -88,12 +96,28 @@ func TestScheduleConfirmationChecksTheOriginalFireAndReadableEvidence(t *testing
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, event := range []*store.Event{
-				{ThreadID: owner.ID, TurnID: turn.ID, AgentID: "manager", Kind: "tool_call", ToolCallID: "rearm", Text: ToolReportSchedule + `({"next_in_s":90})`},
-				{ThreadID: owner.ID, TurnID: turn.ID, AgentID: "manager", Kind: "tool_result", ToolCallID: "rearm", Text: string(body)},
-			} {
-				if err := e.store.AppendEvent(event); err != nil {
+			appendEvent := func(kind, text string) {
+				t.Helper()
+				if err := e.store.AppendEvent(&store.Event{ThreadID: owner.ID, TurnID: turn.ID, AgentID: "manager",
+					Kind: kind, ToolCallID: "rearm", Text: text}); err != nil {
 					t.Fatal(err)
+				}
+			}
+			appendEvent("tool_call", ToolReportSchedule+`({"next_in_s":90})`)
+			if tc.additionalCall != "" {
+				appendEvent("tool_call", tc.additionalCall)
+			}
+			if tc.previousResult != "" {
+				appendEvent("tool_result", tc.previousResult)
+			}
+			appendEvent("tool_result", string(body))
+			if tc.laterResult != "" {
+				appendEvent("tool_result", tc.laterResult)
+			}
+			if tc.additionalCall != "" || tc.previousResult != "" || tc.laterResult != "" {
+				events, err := e.store.ListTurnEvents(turn.ID)
+				if err != nil || !e.scheduleAnswerReceipts(turn, events, run)[schedule.ID] {
+					t.Fatalf("ordinary classification lost its compatible scheduling evidence: %v", err)
 				}
 			}
 			if tc.removeSchedule {
@@ -119,7 +143,7 @@ func TestScheduleConfirmationChecksTheOriginalFireAndReadableEvidence(t *testing
 				t.Fatalf("unexpected schedule confirmation failure: %v, want %q", failure, tc.failureCode)
 			}
 			if tc.wantEvidence && (len(evidence) != 1 || evidence[0].ID != schedule.ID) || !tc.wantEvidence && len(evidence) != 0 {
-				t.Fatalf("confirmation used the wrong fire's evidence: %+v", evidence)
+				t.Fatalf("confirmation used missing or ambiguous source evidence: admitted %t, want %t", len(evidence) > 0, tc.wantEvidence)
 			}
 		})
 	}

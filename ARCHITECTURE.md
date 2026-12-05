@@ -310,7 +310,8 @@ Manager prose admission for scheduled-work claims lives in
 `internal/engine/schedule_answer.go` and `manager_answer_buffer.go`. Successful
 arming tool receipts include an English and a Chinese confirmation rendered by
 the engine. An entire final that exactly matches one confirmation can reuse
-the current turn's durable manager call and successful result. The engine
+the current turn's unique durable manager call and successful result. Repeated
+call or result IDs use classification. The engine
 matches the schedule ID and owner, then renders the active row again to check
 the exact scope, cadence and next run. The same publication transaction rechecks
 the row and turn ownership. A changed row with a matched receipt uses the

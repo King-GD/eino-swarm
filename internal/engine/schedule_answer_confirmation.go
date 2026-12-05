@@ -101,6 +101,9 @@ func (e *Engine) verifyScheduleConfirmation(turn *store.Turn, text string) ([]st
 		if json.Unmarshal(receipt.Confirmation, &recorded) != nil || text != recorded.English && text != recorded.Chinese {
 			continue
 		}
+		if !hasUniqueScheduleConfirmationPair(events, receipt.toolCallID) {
+			continue
+		}
 		row, err := e.store.GetSchedule(receipt.ID)
 		if errors.Is(err, store.ErrNotFound) {
 			return nil, &scheduleAnswerError{Code: "schedule_state_changed"}
@@ -121,4 +124,29 @@ func (e *Engine) verifyScheduleConfirmation(turn *store.Turn, text string) ([]st
 		return []store.Schedule{*row}, nil
 	}
 	return nil, nil
+}
+
+// Prefer classification when one durable ID can refer to more than one
+// manager call or result. Count malformed and unrelated calls too, since the
+// legacy semantic receipt reader can skip those while finding older evidence.
+func hasUniqueScheduleConfirmationPair(events []store.Event, callID string) bool {
+	var callSeen, resultSeen bool
+	for _, event := range events {
+		if event.ToolCallID != callID || !isManagerAgent(event.AgentID) {
+			continue
+		}
+		switch event.Kind {
+		case swarm.NotifyToolCall.String():
+			if callSeen {
+				return false
+			}
+			callSeen = true
+		case swarm.NotifyToolResult.String():
+			if !callSeen || resultSeen {
+				return false
+			}
+			resultSeen = true
+		}
+	}
+	return callSeen && resultSeen
 }

@@ -3664,10 +3664,10 @@ action receipt. A prose claim may omit the next-run time. A stated instant
 must differ from the current next run by strictly less than one minute.
 An active arming receipt also includes the host-rendered `confirmation.en`
 and `confirmation.zh`. A final consisting entirely of one exact confirmation
-uses the same-turn manager tool receipt and the exact next-run time from the
-active row, followed by the existing atomic recheck. Other prose and legacy
-receipts continue through classification. Failure receipts omit `next_run_at`
-and `confirmation`.
+uses a uniquely paired same-turn manager tool receipt and the exact next-run
+time from the active row, followed by the existing atomic recheck. Repeated
+call or result IDs, other prose, and legacy receipts continue through
+classification. Failure receipts omit `next_run_at` and `confirmation`.
 
 When the turn is in history-report mode, nonempty `report_schedule.findings`
 must contain the same strict source-report JSON as a final answer. The host

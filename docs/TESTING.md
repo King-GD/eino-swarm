@@ -1904,6 +1904,11 @@ through classification. A hosted-tool result with a copied receipt body also
 needs classification. The test checks that a changed next-run instant
 withholds the exact old confirmation and preserves the real rearm and the
 original turn's correction budget. HTTP counts agree with the persisted Trace.
+`internal/engine/schedule_answer_confirmation_test.go` covers repeated call
+IDs with unrelated, malformed and valid invocations, plus repeated result IDs
+before and after a successful result. Those receipts retain their legacy
+semantic evidence. The HTTP fixture confirms a repeated ID goes through
+ordinary classification.
 `internal/engine/prompt_schedule_facts_test.go` checks the Waiting/Answering
 guidance, exact Scheduled facts and automatic-turn tool restrictions. It also
 preserves the previous runtime continuation cue's provenance compatibility.
