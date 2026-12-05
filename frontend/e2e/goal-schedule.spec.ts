@@ -103,3 +103,54 @@ for (const automatic of [false, true]) {
     }
   })
 }
+
+test("a verified goal stays open until the declared command returns success", async ({ page, request }) => {
+  test.skip(process.env.ZWAI_E2E_GOAL_SCHEDULE !== "1", "requires the keyless lifecycle fixture")
+  test.skip(process.platform === "win32", "fixture uses a POSIX shell check")
+  const command = "test 3 -gt 2"
+  const fixture = await startGoalScheduleFixture(false, command)
+  try {
+    const { settings } = await (await request.get("/api/settings")).json()
+    expect((await request.put("/api/settings", { data: {
+      models: { default: "fixture-provider", providers: [{ id: "fixture-provider", label: "Offline goal verification", base_url: fixture.url, model: "fixture-model", api_key: "", context_window: 128000 }] },
+      swarm: { ...settings.swarm, auto_title: false, graph: false },
+      memory: { ...settings.memory, auto_review: false },
+    } })).ok()).toBe(true)
+    await freshConversation(page)
+    const threadID = await page.locator('[data-testid="thread-row"][aria-current="true"]').getAttribute("data-id")
+    expect(threadID).toBeTruthy()
+    await composer(page).fill(`/goal --verify ${JSON.stringify(command)} Verify the chosen check.`)
+    await composer(page).press("Enter")
+    let turnID = ""
+    await expect.poll(async () => {
+      const { turns } = await (await request.get(`/api/threads/${threadID}/turns`)).json()
+      turnID = turns[0]?.id ?? ""
+      if (!turnID) return false
+      const checked: Trace = await (await request.get(`/api/trace/${turnID}`)).json()
+      return checked.events.some((event) => event.kind === "tool_result" && event.text.includes('"code":"goal_verification_required"'))
+    }).toBe(true)
+    const { thread: open } = await (await request.get(`/api/threads/${threadID}`)).json()
+    expect(open.goal_complete).toBe(false)
+    await expect(page.getByTestId("goal-banner")).toContainText("Pursuing")
+    fixture.finish()
+    await expect.poll(async () => {
+      const trace: Trace = await (await request.get(`/api/trace/${turnID}`)).json()
+      return trace.turn.status
+    }).toBe("done")
+    const trace: Trace = await (await request.get(`/api/trace/${turnID}`)).json()
+    const completion = trace.events.filter((event) => event.kind === "goal_complete")
+    expect(completion).toHaveLength(1)
+    expect(JSON.parse(completion[0].text)).toMatchObject({
+      verification_call_id: "goal-fixture-verification",
+      verification_seq: expect.any(Number),
+    })
+    const { thread: done } = await (await request.get(`/api/threads/${threadID}`)).json()
+    expect(done.goal_complete).toBe(true)
+    await reloadOpenConversation(page)
+    await expect(page.getByTestId("transcript")).toContainText("Standing objective completed.")
+    expect(fixture.verificationRequests()).toBe(4)
+    expect(fixture.errors).toEqual([])
+  } finally {
+    await fixture.close()
+  }
+})

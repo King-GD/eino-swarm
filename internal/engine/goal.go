@@ -91,7 +91,10 @@ func (e *Engine) SetThreadGoal(id, goal string) error {
 	if err != nil {
 		return err
 	}
-	goal = clip(strings.TrimSpace(goal), goalMaxRunes)
+	goal, verify, err := normalizeGoal(goal)
+	if err != nil {
+		return err
+	}
 	clearing := goal == "" && strings.TrimSpace(th.Goal) != ""
 	fields := map[string]any{
 		"goal":              goal,
@@ -107,14 +110,9 @@ func (e *Engine) SetThreadGoal(id, goal string) error {
 	} else {
 		fields["goal_started_at"] = time.Now().UTC()
 	}
-	if err := e.store.UpdateThread(id, fields); err != nil {
+	if err := e.persistGoalChange(th, KindGoal, goal, fields, verify); err != nil {
 		return err
 	}
-	e.record(store.Event{
-		ThreadID: id, TurnID: e.lastTurnID(id),
-		Kind: KindGoal, AgentID: swarm.DefaultManagerID,
-		Text: goal,
-	})
 	if clearing {
 		_ = e.Interrupt(id)
 	} else if e.Status(id).Running {
@@ -134,21 +132,19 @@ func (e *Engine) EditThreadGoal(id, goal string) error {
 	if err != nil {
 		return err
 	}
-	goal = clip(strings.TrimSpace(goal), goalMaxRunes)
+	goal, verify, err := normalizeGoal(goal)
+	if err != nil {
+		return err
+	}
 	if goal == "" || strings.TrimSpace(th.Goal) == "" || th.GoalComplete {
 		return e.SetThreadGoal(id, goal)
 	}
-	if goal == th.Goal {
+	if goal == th.Goal && verify == (th.GoalVerificationSeq != 0) {
 		return nil
 	}
-	if err := e.store.UpdateThread(id, map[string]any{"goal": goal}); err != nil {
+	if err := e.persistGoalChange(th, KindGoalEdited, goal, map[string]any{"goal": goal}, verify); err != nil {
 		return err
 	}
-	e.record(store.Event{
-		ThreadID: id, TurnID: e.lastTurnID(id),
-		Kind: KindGoalEdited, AgentID: swarm.DefaultManagerID,
-		Text: goal,
-	})
 	if e.Status(id).Running {
 		e.steerGoalEdit(id, goal)
 	}
@@ -166,7 +162,7 @@ func (e *Engine) steerGoalEdit(id, goal string) {
 // after the current turn. An already-complete goal is a no-op; no goal is
 // an error the tool surfaces as JSON rather than crashing the turn.
 func (e *Engine) CompleteThreadGoal(id, summary string) error {
-	return e.completeThreadGoal(id, "", summary)
+	return e.completeThreadGoal(context.Background(), id, "", goalCompletion{Summary: summary}, nil)
 }
 
 // BlockThreadGoal marks the standing objective stuck. Auto-continue stops

@@ -585,6 +585,14 @@ cancel it. The final check can then complete the objective. Conflicting calls
 return a recoverable tool error. Human-created waits and independent jobs keep
 their own lifecycle.
 
+Use `/goal --verify "<command>" <objective>` to give a goal an executable
+completion check. Quote the command as a JSON string. The manager runs it
+with `exec` in the task's default working directory after finishing the
+work and collecting delegated results. When the command exits successfully,
+the manager can cite that call in `complete_goal`. The goal remains open when
+the check fails or its execution receipt is missing or stale. Trace records the
+verified tool call and event sequence when the goal completes.
+
 Reports that a future check was arranged are checked against saved, currently
 effective plans before the manager's prose is shown. A failed or missing
 scheduling call cannot support a success report. One same-turn correction is

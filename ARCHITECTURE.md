@@ -493,6 +493,18 @@ and reasoning remain; filtering does not mutate the original private history.
 
 ## Ordinary turn completion
 
+An app goal set with `/goal --verify "<command>" <objective>` carries a
+human-selected local check. Set and Edit commit its verification revision
+with the objective and the timeline event. `complete_goal` accepts the prior `exec` call ID
+after the manager collects delegated work. The completion transaction
+checks the stored revision and exact current-turn manager call and result,
+checks the full command, default working directory and successful terminal
+exit, and refuses if another tool action or a durable Stop followed. Open
+goals use terminal `exec` with the existing managed-session admission rule. The completed
+goal and the result's call ID and event sequence commit together. The
+transaction uses the recorded result without invoking a command or model.
+Ordinary goals continue to accept the manager's semantic assessment.
+
 `prompt_goal_worker.go` identifies the last automatic goal continuation without
 an active same-thread wake. Its prompt requires collection before yielding rather
 than promising another automatic turn. `worker_completion_wait.go` binds typed

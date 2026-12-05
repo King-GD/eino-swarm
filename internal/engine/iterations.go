@@ -212,9 +212,7 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 	if pursuingGoal(th) && !planning {
 		tid := rt.threadID
 		managerTools = append(managerTools,
-			CompleteGoalTool(func(summary string) (string, error) {
-				return e.completeGoalForTurnJSON(tid, turn.ID, summary)
-			}),
+			e.storedGoalCompletionTool(tid, turn.ID, reg),
 			BlockGoalTool(func(reason string) (string, error) {
 				return e.blockGoalJSON(tid, reason)
 			}),
