@@ -563,6 +563,7 @@ func TestManagerBackgroundExecSurvivesSteerAndReapsOnStopOrHandoff(t *testing.T)
 	const command = `{"command":"(while [ ! -f release ]; do sleep 0.02; done; printf completed > child-done) & printf 'child ready'; wait; printf 'original finished'"}`
 	const steer = "Check the state of the original command."
 	const final = "Verified the command outcome."
+	const provisionalReasoning = "The steered command is still pending."
 	for _, action := range []string{"steer", "stop", "handoff"} {
 		t.Run(action, func(t *testing.T) {
 			e, fixture := newScheduleCompletionHTTPEngine(t, func(w http.ResponseWriter, _ *http.Request, step int, request scheduleCompletionRequest) {
@@ -570,11 +571,18 @@ func TestManagerBackgroundExecSurvivesSteerAndReapsOnStopOrHandoff(t *testing.T)
 				case step == 1:
 					writeScheduleCompletionTool(w, request, "exec", command)
 					return
-				case step == 2 || action == "steer" && step == 3:
-					if action == "steer" && step == 3 && !hasUserContent(request.Messages, "[steer] "+steer) {
+				case step == 2:
+					assertManagedExecHTTPStatus(t, request, managedExecHTTPCall, "running")
+					writeContextFlowReply(w, request.Stream, map[string]any{"content": "The command is finished."}, "stop")
+					return
+				case action == "steer" && step == 3:
+					if !hasUserContent(request.Messages, "[steer] "+steer) {
 						t.Error("steering did not interrupt the engine's background wait")
 					}
-					writeContextFlowReply(w, request.Stream, map[string]any{"content": "The command is finished."}, "stop")
+					assertManagedExecHTTPStatus(t, request, managedExecHTTPCall, "running")
+					writeContextFlowReply(w, request.Stream, map[string]any{
+						"content": "The command is finished.", "reasoning_content": provisionalReasoning,
+					}, "stop")
 					return
 				case action == "steer" && step == 4:
 					terminal := false
@@ -614,6 +622,18 @@ func TestManagerBackgroundExecSurvivesSteerAndReapsOnStopOrHandoff(t *testing.T)
 			if err != nil {
 				t.Fatal(err)
 			}
+			t.Cleanup(func() {
+				if !t.Failed() {
+					return
+				}
+				row, rowErr := e.store.GetTurn(turn.ID)
+				t.Logf("manager requests=%d turn=%+v err=%v", len(fixture.snapshot()), row, rowErr)
+				events, eventsErr := e.store.ListTurnEvents(turn.ID)
+				t.Logf("events error=%v", eventsErr)
+				for _, ev := range events {
+					t.Logf("event seq=%d kind=%s error=%q message=%q", ev.Seq, ev.Kind, ev.Err, ev.Text)
+				}
+			})
 			ordinaryEventually(t, func() bool { return len(fixture.snapshot()) >= 2 }, "original exec did not yield")
 			switch action {
 			case "stop":
@@ -627,7 +647,26 @@ func TestManagerBackgroundExecSurvivesSteerAndReapsOnStopOrHandoff(t *testing.T)
 				if err := e.Preempt(thread.ID); err != nil {
 					t.Fatal(err)
 				}
-				ordinaryEventually(t, func() bool { return len(fixture.snapshot()) >= 3 }, "preempt did not wake the manager from background waiting")
+				// HTTP request arrival precedes the provisional reply and its
+				// admission decision. Keep the original process alive until the
+				// real manager rejects that reply and retains only its reasoning.
+				rt := e.runtimeFor(thread.ID)
+				ordinaryEventually(t, func() bool {
+					rt.mu.Lock()
+					reg := rt.reg
+					rt.mu.Unlock()
+					if reg == nil {
+						return false
+					}
+					for _, message := range reg.ManagerHistory() {
+						if message != nil && message.Role == schema.Assistant &&
+							message.ReasoningContent == provisionalReasoning && message.Content == "" &&
+							message.Extra[pendingScheduleAnswerKey] == nil {
+							return true
+						}
+					}
+					return false
+				}, "the steered manager did not withhold its answer while the original command was running")
 				if err := os.WriteFile(filepath.Join(workspace, "release"), nil, 0600); err != nil {
 					t.Fatal(err)
 				}
