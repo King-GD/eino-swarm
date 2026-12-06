@@ -616,6 +616,9 @@ lookups with readable procfs mount IDs. Keep the data directory and its
 snapshot in the same filesystem and subvolume. The supervisor uses
 `RENAME_EXCHANGE` where supported. Otherwise it can finish or undo a
 journaled series of `RENAME_NOREPLACE` moves after interruption.
+The snapshot copies visible extended attributes. A Synology Btrfs sizing
+query can include filesystem-internal attributes that the subsequent list
+read filters out, so an empty list from that read is valid.
 
 An automatic initial handoff of a running standalone engine needs pidfd
 support. If the installer asks you to stop the current engine, stop it

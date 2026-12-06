@@ -612,7 +612,7 @@ func finishDataCopy(src, dst *os.File, before unix.Stat_t) error {
 	if err := dst.Chmod(os.FileMode(before.Mode & 0o777)); err != nil {
 		return err
 	}
-	if err := cloneDataAttributes(int(src.Fd()), int(dst.Fd())); err != nil {
+	if err := cloneDataAttributes(int(src.Fd()), int(dst.Fd()), unix.Flistxattr); err != nil {
 		return err
 	}
 	if err := unix.UtimesNanoAt(unix.AT_FDCWD, procFile(dst), []unix.Timespec{before.Atim, before.Mtim}, 0); err != nil {
@@ -621,12 +621,12 @@ func finishDataCopy(src, dst *os.File, before unix.Stat_t) error {
 	return errors.Join(src.Sync(), dst.Sync())
 }
 
-func cloneDataAttributes(src, dst int) error {
-	source, err := listDataAttributes(src)
+func cloneDataAttributes(src, dst int, list func(int, []byte) (int, error)) error {
+	source, err := listDataAttributes(src, list)
 	if err != nil {
 		return err
 	}
-	target, err := listDataAttributes(dst)
+	target, err := listDataAttributes(dst, list)
 	if err != nil {
 		return err
 	}
@@ -648,14 +648,16 @@ func cloneDataAttributes(src, dst int) error {
 	return nil
 }
 
-func listDataAttributes(fd int) (map[string][]byte, error) {
-	length, err := unix.Flistxattr(fd, nil)
+func listDataAttributes(fd int, list func(int, []byte) (int, error)) (map[string][]byte, error) {
+	length, err := list(fd, nil)
 	if err != nil || length == 0 {
 		return nil, err
 	}
 	raw := make([]byte, length)
-	length, err = unix.Flistxattr(fd, raw)
-	if err != nil {
+	length, err = list(fd, raw)
+	// Synology Btrfs can count hidden attributes in the sizing call
+	// and then return an empty list of visible attribute names.
+	if err != nil || length == 0 {
 		return nil, err
 	}
 	result := make(map[string][]byte)

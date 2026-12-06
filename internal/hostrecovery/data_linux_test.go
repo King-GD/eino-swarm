@@ -203,6 +203,40 @@ func TestPreparedDataRefusesForeignDiskBytesAndAnAlreadyActivatedTrial(t *testin
 	requireTrialData(t, filepath.Join(filepath.Dir(data), "foreign"), "foreign bytes without a token")
 }
 
+func TestDataTrialCopiesADirectoryWithOnlyHiddenExtendedAttributes(t *testing.T) {
+	source, err := os.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer source.Close()
+	target, err := os.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer target.Close()
+	sourceFD, targetFD := int(source.Fd()), int(target.Fd())
+	const inherited = "user.inherited"
+	if err := unix.Fsetxattr(targetFD, inherited, []byte("destination only"), 0); err != nil {
+		t.Fatal(err)
+	}
+	list := func(fd int, buffer []byte) (int, error) {
+		if fd != sourceFD {
+			return unix.Flistxattr(fd, buffer)
+		}
+		// DSM Btrfs counts hidden attributes only in the sizing call.
+		if len(buffer) == 0 {
+			return 32, nil
+		}
+		return 0, nil
+	}
+	if err := cloneDataAttributes(sourceFD, targetFD, list); err != nil {
+		t.Fatalf("an empty visible attribute list blocked the upgrade: %v", err)
+	}
+	if _, err := unix.Fgetxattr(targetFD, inherited, nil); !errors.Is(err, unix.ENODATA) {
+		t.Fatalf("the trial kept an attribute absent from the source: %v", err)
+	}
+}
+
 func TestDataTrialRollbackUsesOriginalContentsAfterRecovery(t *testing.T) {
 	data := trialTestDataDir(t)
 	putTrialData(t, data, "known good")
