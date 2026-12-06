@@ -1561,7 +1561,10 @@ run both methods. Record any native warmup separately; it is not cold-start QA.
 ## Chat image generation (`F-182` / `C-051`)
 
 `internal/engine/image_generation_http_test.go` exercises an actual Registry
-tool call and the direct command. `internal/server/generated_images_test.go`
+tool call and the direct command. The restart fixture routes the post-turn
+session briefing separately and verifies that the resumed manager receives the
+original unknown image receipt without another generation request.
+`internal/server/generated_images_test.go`
 compares decoded pixel dimensions and original bytes through HTTP and multiple
 paired chunks. For the Web UI, build the production frontend first, then run
 `ZWAI_E2E_IMAGE_GENERATION=1 npx playwright test` in `frontend/` with an isolated
