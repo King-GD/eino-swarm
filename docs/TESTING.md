@@ -10601,6 +10601,9 @@ the guest's management port-forward before starting each update.
 `internal/hostrecovery` exercises isolated storage, filesystem boundaries,
 the durable journal and shared/exclusive admission. `cmd/zwai/linux_supervisor_linux_test.go`
 covers boot reconciliation, listener passing, activation and owned-child exit.
+The snapshot regression models Synology Btrfs reporting a nonzero attribute
+list size and returning no visible names. It runs the attribute copy path
+against real directory descriptors and verifies the destination's attributes.
 `LinuxHostRecovery.tla` checks the independent boot owner, ownership recorded
 before copying, prior data preservation, paired proof, durable activation,
 forward-only recovery, single writer and listener ownership. TLC reproduces

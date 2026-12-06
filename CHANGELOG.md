@@ -24,6 +24,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Paired Linux host upgrades can clone Synology Btrfs directories whose
+  extended attribute size query counts names that the actual listing hides.
+
 - Same-LAN phone↔PC pairlink prefers a punched UDP direct path when reachable,
   instead of staying on the hub relay. The phone chip and Settings → Phone
   show distinct direct/relay icons; RPC replies follow the live path after an
