@@ -37,6 +37,11 @@ describe("native phone apps", () => {
     expect(spm).not.toMatch(leakedHost)
   })
 
+  it("explains the iOS local network permission needed for paired direct connections", () => {
+    const plist = read("ios/App/App/Info.plist")
+    expect(plist).toMatch(/<key>NSLocalNetworkUsageDescription<\/key>\s*<string>[^<]*paired computer[^<]*<\/string>/)
+  })
+
   it("ships an Android app that asks for the camera to scan a pairing QR", () => {
     const manifestPath = path.join(root, "android/app/src/main/AndroidManifest.xml")
     expect(existsSync(manifestPath), "android project missing — cap add android").toBe(true)

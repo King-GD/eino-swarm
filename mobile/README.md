@@ -346,8 +346,10 @@ name the binding. It keepalives that socket (the hub idle-drops
 a quiet connection) and reconnects a drop without unlinking. The chip is green while that socket is up and gray while it is not; a
 cable glyph means a punched LAN direct path and a cloud glyph means the
 hub relay. Native builds open a UDP socket after the ticket handshake so
-same-LAN peers can upgrade off the relay when punch succeeds; the browser
-shell stays on relay. A failure says whether
+same-LAN peers can upgrade off the relay when punch succeeds. On iOS,
+allow Local Network access for direct connections to the paired computer.
+When access is denied or the direct path is unavailable, pairing uses the
+hub relay. The browser shell uses the relay. A failure says whether
 nothing answered (server off, network cut, or a timeout, with the machine
 reason) or the server refused (its own text). `host offline` is still
 "this PC is not on the hub". It never
