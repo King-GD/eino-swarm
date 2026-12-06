@@ -111,6 +111,21 @@ const wireKinds: EventKind[] = [
 ]
 
 describe("the event stream", () => {
+  it("delivers verification status outside transcript replay and ignores malformed frames", () => {
+    const onEvent = vi.fn()
+    const onGoalVerification = vi.fn()
+    const handlers = { onEvent, onGoalVerification }
+    const stop = subscribeEvents("verified-task", handlers)
+    const source = FakeEventSource.last
+    source.deliver("goal_verification", { goal_verification: { state: "failed", exit_code: 3 } })
+    source.deliver("goal_verification", { goal_verification: { state: "unrecognized" } })
+    source.deliver("goal_verification", { goal_verification: null })
+    stop()
+    source.deliver("goal_verification", { goal_verification: { state: "passed" } })
+    expect(onGoalVerification.mock.calls).toEqual([[{ state: "failed", exit_code: 3 }], [null]])
+    expect(onEvent).not.toHaveBeenCalled()
+  })
+
   it.each([
     "graph_enrichment_retry",
     "graph_enrichment_review",
@@ -198,7 +213,7 @@ describe("the event stream", () => {
   it("subscribes to every kind the server sends", () => {
     subscribeEvents("th_1", { onEvent: vi.fn() })
     expect([...FakeEventSource.last.listeners.keys()]).toEqual([
-      ...KINDS, ...GRAPH_ENRICHMENT_TRACE_KINDS, "model_attempt_rejected", "ready", "panel_ready", "panel_update", "panel_error", "graph_updated",
+      ...KINDS, ...GRAPH_ENRICHMENT_TRACE_KINDS, "model_attempt_rejected", "ready", "goal_verification", "panel_ready", "panel_update", "panel_error", "graph_updated",
     ])
     for (const kind of wireKinds) {
       expect(KINDS).toContain(kind)

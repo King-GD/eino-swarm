@@ -66,6 +66,8 @@
 	</array>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Allow zwai to connect directly to your paired computer on the same local network.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>The camera reads the pairing QR shown on the computer.</string>
 	<key>NSMicrophoneUsageDescription</key>

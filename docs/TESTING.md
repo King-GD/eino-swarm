@@ -1561,7 +1561,10 @@ run both methods. Record any native warmup separately; it is not cold-start QA.
 ## Chat image generation (`F-182` / `C-051`)
 
 `internal/engine/image_generation_http_test.go` exercises an actual Registry
-tool call and the direct command. `internal/server/generated_images_test.go`
+tool call and the direct command. The restart fixture routes the post-turn
+session briefing separately and verifies that the resumed manager receives the
+original unknown image receipt without another generation request.
+`internal/server/generated_images_test.go`
 compares decoded pixel dimensions and original bytes through HTTP and multiple
 paired chunks. For the Web UI, build the production frontend first, then run
 `ZWAI_E2E_IMAGE_GENERATION=1 npx playwright test` in `frontend/` with an isolated
@@ -7511,9 +7514,20 @@ Trace event together. The keyless loopback HTTP fixture in
 the real tool graph, checks the recoverable `goal_schedule_conflict`, then ends
 the wait and completes the goal. It verifies Waiting/Open, then Idle with the
 completed goal strip hidden and the completion notice retained after reload,
-preserving screenshots and Trace JSON. Run separately with
+preserving screenshots and Trace JSON. The verified local command case follows
+failure, retry, a stale pass and eventual completion through the actual HTTP
+adapter, compares the live indicator with the thread snapshot, and opens the
+exact command and output after reload. Run separately with
 `cd frontend && ZWAI_E2E_GOAL_SCHEDULE=1 npm run e2e`; this is Web behavior evidence,
 not a substitute for required native-window acceptance.
+`internal/store/goal_verification_progress_test.go` checks the delivered
+sequence boundary, goal renegotiation, later tools, Stop, active turn ownership
+and invalid receipts. `internal/remote/active_goal_verification_watch_test.go`
+observes ready and live status over the encrypted phone watch and injects a
+result storage failure. An uncommitted successful execution has no passing
+projection. Large queued drafts cannot stall the watch or crowd out the
+verification result. The paired-phone receipt regression reads a stored completion
+through the same encrypted path, including chunked output and incorrect scope.
 `internal/engine/goal_schedule_start_test.go` controls the actual binding/write
 boundary without sleeps: a runtime must not start before its claimed fire is
 persisted, binding failure must not launch a model, and a second schedule lookup
@@ -8672,7 +8686,7 @@ long enough for Steer; unit tests leave it unset.
 | `e2e/goal-resume.spec.ts` | `/goal` on the mock provider completes, hides its composer strip and retains the history completion notice without clearing persisted goal/completion fields; reload and reopening keep that state, and setting a new goal displays the strip again |
 | `e2e/schedules.spec.ts` | a standalone wait created from the Scheduled page in the main column (New task opens the right drawer, Task only — the inbox name is generated — Repeat → On an interval, Every (seconds) 60, Add wait; Agents/Files/Trace rail hidden; Expand fills the page (`data-expanded`) then Collapse restores the list), click the row to open the editor, Run now, Escape back to the conversation, unread / Open findings landing on the minted conversation whose title matches that generated name, with a `Scheduled check.` chip and no user bubble of the protocol wrapper; REST create then click-to-edit title/prompt/cadence and Save; a REST `kind=thread` wake on the open conversation showing the composer banner with Run now and Cancel wait, a breathing wait clock on the sidebar row and **Waiting** on the title bar, Cancel wait removing the chip and returning Idle, Run now starting Working, hiding the wait banner, a `Scheduled check.` chip, then Waiting again with the clock once the check finishes. Mock provider, no `ZWAI_MOCK_SCHEDULE_WAKE` |
 | `e2e/remote.spec.ts` | Settings → Phone hides the configured server, self-hosted editor, Hub URL, Host Token, connection sign-in, computer name, config-path footer, pairing QR, and keep-awake while phone connection is off. An empty bound-phone list stays hidden then too. A stubbed binding paints the reported model and last-connected, not a bare fingerprint, and can still be revoked. |
-| `mobile/e2e/goal-completion.spec.ts` | English/Chinese phone path starts with a visible unfinished goal, sends a turn that completes it, hides the composer goal strip and shows one localized completion notice; leaving and reopening the conversation preserves both |
+| `mobile/e2e/goal-completion.spec.ts` | English/Chinese phone path hides the goal strip and shows one completion notice. Verified completion exposes the stored result reference live and after reopening. Ordinary completions retain the one-line notice |
 | `mobile/e2e/scan.spec.ts` | Capacitor shell Scan QR opens a live viewfinder (four corners, a beam whose `scan-beam` animation is running, a fake-camera preview); junk paste errors; a syntactically valid URI uses the same bind path; a saved ticket shows host chips and Connecting, not the scan form; Add a PC is a sheet |
 | `e2e/clients.spec.ts` | a legacy enable request and saved Clients tab leave the app on Projects without surfacing local task data |
 | `e2e/output-budget.spec.ts` | an output-budget error links to Settings → Swarm and focuses Max completion tokens. Retry is visible on the failed turn, disabled while Settings is open, and posts that turn id to `/retry` when Settings closes. A refused retry leaves the error card |

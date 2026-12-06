@@ -34,6 +34,24 @@ describe("GoalBanner", () => {
     expect(onClear).toHaveBeenCalled()
   })
 
+  it("shows what verification is waiting for without replacing the goal state", () => {
+    const props = { goal: "Confirm the result", onClear: vi.fn() }
+    const { rerender } = render(<GoalBanner {...props} verification={{ state: "pending" }} />)
+    const banner = screen.getByTestId("goal-banner")
+    expect(banner).toHaveTextContent("Pursuing")
+    expect(screen.getByTestId("goal-verification-status")).toHaveTextContent("Waiting for verification")
+    rerender(<GoalBanner {...props} verification={{ state: "failed", exit_code: 3 }} />)
+    expect(screen.getByTestId("goal-verification-status")).toHaveTextContent("Verification failed · exit code 3")
+    rerender(<GoalBanner {...props} verification={{ state: "stale" }} />)
+    expect(screen.getByTestId("goal-verification-status")).toHaveTextContent("Verification needs to be rerun")
+    rerender(<GoalBanner {...props} verification={{ state: "passed" }} />)
+    expect(screen.getByTestId("goal-verification-status")).toHaveTextContent("Verification passed · waiting for completion")
+    rerender(<GoalBanner {...props} complete verification={{ state: "passed" }} />)
+    expect(screen.queryByTestId("goal-banner")).toBeNull()
+    rerender(<GoalBanner {...props} />)
+    expect(screen.queryByTestId("goal-verification-status")).toBeNull()
+  })
+
   it("hides when there is no goal", () => {
     const { container } = render(<GoalBanner goal="  " onClear={vi.fn()} />)
     expect(container).toBeEmptyDOMElement()

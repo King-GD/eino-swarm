@@ -89,6 +89,8 @@ const (
 	OpAudioCancel         = "audio_cancel"
 )
 
+const OpGoalVerificationReceipt = "goal_verification_receipt"
+
 // GroupRecent is the inbox section for conversations with no project.
 const GroupRecent = "recent"
 
@@ -377,6 +379,7 @@ type PutView struct {
 }
 
 type WatchStatus struct {
+	*engine.GoalVerificationUpdate
 	RetryableTurnID  string          `json:"retryable_turn_id,omitempty"`
 	Running          bool            `json:"running,omitempty"`
 	TurnID           string          `json:"turn_id,omitempty"`
@@ -472,28 +475,29 @@ type RunningView struct {
 }
 
 type ThreadDetail struct {
-	Unread          bool         `json:"unread"`
-	CompletedSeq    int64        `json:"completed_seq"`
-	ID              string       `json:"id"`
-	ProjectID       string       `json:"project_id,omitempty"`
-	Title           string       `json:"title"`
-	Goal            string       `json:"goal,omitempty"`
-	GoalOn          bool         `json:"goal_on,omitempty"`
-	GoalComplete    bool         `json:"goal_complete,omitempty"`
-	GoalBlocked     bool         `json:"goal_blocked,omitempty"`
-	GoalBlockReason string       `json:"goal_block_reason,omitempty"`
-	GoalCapped      bool         `json:"goal_capped,omitempty"`
-	GoalIdle        bool         `json:"goal_idle,omitempty"`
-	GoalStartedAt   string       `json:"goal_started_at,omitempty"`
-	PlanOn          bool         `json:"plan_on,omitempty"`
-	ProviderID      string       `json:"provider_id,omitempty"`
-	Model           string       `json:"model,omitempty"`
-	Reasoning       string       `json:"reasoning,omitempty"`
-	WebExecution    string       `json:"web_execution,omitempty"`
-	Waiting         bool         `json:"waiting,omitempty"`
-	Wake            *WakeView    `json:"wake,omitempty"`
-	Running         *RunningView `json:"running,omitempty"`
-	Turns           []TurnView   `json:"turns,omitempty"`
+	GoalVerification *store.GoalVerificationProgress `json:"goal_verification"`
+	Unread           bool                            `json:"unread"`
+	CompletedSeq     int64                           `json:"completed_seq"`
+	ID               string                          `json:"id"`
+	ProjectID        string                          `json:"project_id,omitempty"`
+	Title            string                          `json:"title"`
+	Goal             string                          `json:"goal,omitempty"`
+	GoalOn           bool                            `json:"goal_on,omitempty"`
+	GoalComplete     bool                            `json:"goal_complete,omitempty"`
+	GoalBlocked      bool                            `json:"goal_blocked,omitempty"`
+	GoalBlockReason  string                          `json:"goal_block_reason,omitempty"`
+	GoalCapped       bool                            `json:"goal_capped,omitempty"`
+	GoalIdle         bool                            `json:"goal_idle,omitempty"`
+	GoalStartedAt    string                          `json:"goal_started_at,omitempty"`
+	PlanOn           bool                            `json:"plan_on,omitempty"`
+	ProviderID       string                          `json:"provider_id,omitempty"`
+	Model            string                          `json:"model,omitempty"`
+	Reasoning        string                          `json:"reasoning,omitempty"`
+	WebExecution     string                          `json:"web_execution,omitempty"`
+	Waiting          bool                            `json:"waiting,omitempty"`
+	Wake             *WakeView                       `json:"wake,omitempty"`
+	Running          *RunningView                    `json:"running,omitempty"`
+	Turns            []TurnView                      `json:"turns,omitempty"`
 }
 
 type TurnView struct {

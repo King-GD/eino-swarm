@@ -190,6 +190,7 @@ function flushQueued(set: StreamSet, get: StreamGet) {
         running: false,
         turn_id: ev.turn_id || status.turn_id,
         waiting: Boolean(status.waiting),
+        ...(status.goal_verification !== undefined ? { goal_verification: status.goal_verification } : {}),
       }
       closed = true
     }
@@ -200,6 +201,9 @@ function flushQueued(set: StreamSet, get: StreamGet) {
       )
     }
     threads = applyGoalThreadFlags(threads, threadId, ev)
+    if ((ev.kind === "goal" || ev.kind === "goal_edited" || ev.kind === "goal_complete") && status.goal_verification != null) {
+      status = { ...status, goal_verification: null }
+    }
     threads = applyPlanThreadFlags(threads, threadId, ev)
     if (ev.kind === "goal_resumed" || ev.kind === "goal_continued" || ev.kind === "plan_implemented") {
       status = withRunningClock(status, {

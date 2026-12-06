@@ -38,6 +38,27 @@ function manager(state: TranscriptState) {
 }
 
 describe("standing objective and compact notices", () => {
+  it("only presents evidence from a manager completion with an earlier durable result", () => {
+    const raw = JSON.stringify({ verification_call_id: "exec-check", verification_seq: 40 })
+    for (const fields of [
+      { seq: 42, text: raw.slice(0, -1) },
+      { seq: 42, text: '{"summary":"The goal is done."}' },
+      { seq: 42, text: '{"verification_seq":40}' },
+      { seq: 42, text: '{"verification_call_id":"exec-check","verification_seq":"40"}' },
+      { seq: 40, text: raw },
+      { seq: 42, text: raw, agent_id: "worker" },
+      { seq: 42, text: raw, turn_id: "" },
+    ]) {
+      const notice = manager(fold([ev({ kind: "goal_complete", ...fields })])).blocks[0]
+      expect(notice.text).toBe("Standing objective completed.")
+      expect(notice.goalVerification).toBeUndefined()
+    }
+    const event = ev({ kind: "goal_complete", seq: 42, text: raw })
+    const notices = manager(fold([event])).blocks
+    expect(notices).toHaveLength(1)
+    expect(notices[0].goalVerification).toEqual({ callId: "exec-check", resultSeq: 40 })
+  })
+
   it("sets a notice on the manager without minting a worker", () => {
     const state = fold([
       ev({ kind: "goal", text: "keep going", agent_id: "manager" }),

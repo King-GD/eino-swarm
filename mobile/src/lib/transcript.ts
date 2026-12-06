@@ -18,6 +18,7 @@ import { flatten, jsonPreview, looksPacked } from "./tool-preview"
 import { scheduleToolNotice } from "./inbox-preview"
 import { quietScheduleTurns, scheduleCompletionQuiet, scheduleReportOutcome } from "./schedule"
 import { applyAnswerBackoff, modelBackoffNotice, scheduleAnswerBackoff, type ScheduleAnswerBackoff } from "../../../frontend/src/lib/transcript-backoff"
+import { goalVerification, type GoalVerification } from "../../../frontend/src/lib/goal-verification"
 
 export type BlockKind =
   | "user"
@@ -73,6 +74,7 @@ export type CompactBlock = {
   generation?: GenerationInterruption
   backoff?: ScheduleAnswerBackoff
   confirm?: IterationConfirmation
+  goalVerification?: GoalVerification
 }
 
 export function applyEvent(blocks: CompactBlock[], ev: RemoteEvent): CompactBlock[] {
@@ -499,9 +501,13 @@ function applyEventForAgent(blocks: CompactBlock[], ev: RemoteEvent): CompactBlo
       return settled.concat({ id: blockId(ev), kind: cancelled ? "notice" : "error",
         text: code ? imageGenerationLabel(code) : ev.err || ev.text }, ended)
     }
-    case "goal_complete":
-      next.push({ id: blockId(ev), kind: "notice", text: t("notice.goalCompleted") })
+    case "goal_complete": {
+      const notice: CompactBlock = { id: blockId(ev), kind: "notice", text: t("notice.goalCompleted") }
+      const verification = goalVerification(ev)
+      if (verification) Object.assign(notice, { goalVerification: verification, turnId: ev.turn_id, sourceSeq: ev.seq })
+      next.push(notice)
       return next
+    }
     case "workers_collection_resumed":
       next.push({ id: blockId(ev), kind: "notice", text: t("notice.collectionContinued") })
       return next

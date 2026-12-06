@@ -15,6 +15,7 @@ import { mcpZH } from "./messages-mcp"
 import { backupZh } from "./messages-backup-zh"
 import { graphZh } from "./messages-graph"
 import { distillZh } from "./messages-distill"
+import { goalZh } from "./messages-goal"
 
 import type { en } from "./messages-en"
 
@@ -29,6 +30,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   ...backupZh,
   ...graphZh,
   ...distillZh,
+  ...goalZh,
   ...mcpZH,
   ...backoffZh,
   ...scheduleAnswerSettingsZh,
@@ -239,23 +241,6 @@ export const zh: { [K in keyof typeof en]: string } = {
   "queue.steerNamed": "注入：{text}",
   "queue.editNamed": "编辑排队消息：{text}",
   "queue.removeNamed": "移除排队消息：{text}",
-
-  "goal.pursuing": "进行中",
-  "goal.paused": "已暂停",
-  "goal.blocked": "已卡住",
-  "goal.executionPaused": "自动执行已暂停",
-  "goal.pauseReason": "自动执行暂停原因：{reason}",
-  "goal.age": "目标设立至今 {age}",
-  "goal.pausedHint": "可手动继续对话；点「开始目标」恢复目标自动执行。",
-  "goal.capReason": "自动续跑已达到本次上限。",
-  "goal.idleReason": "上一轮自动续跑没有实质进展。",
-  "goal.failedTurn": "上一轮失败了。",
-  "goal.clear": "清除目标",
-  "goal.start": "开始目标",
-  "goal.edit": "编辑目标",
-  "goal.capHint": "自动续跑已暂停。点「开始目标」继续。",
-  "goal.idleHint": "上一轮续跑没有实质进展。点「开始目标」继续。",
-  "goal.waitHint": "已挂起，等下次检查。不是出错。下面的等待条可以立即运行或取消。",
 
   "plan.planning": "规划中",
   "plan.empty": "还没有计划",
@@ -543,14 +528,6 @@ export const zh: { [K in keyof typeof en]: string } = {
 
   ...agentFailureZh,
 
-  "notice.goalSet": "已设置目标。",
-  "notice.goalCleared": "已清除目标。",
-  "notice.goalCompleted": "目标已完成。",
-  "notice.goalContinued": "继续追求目标。",
-  "notice.goalCapped": "已停止自动续跑：目标仍未完成。点「开始目标」继续。",
-  "notice.goalIdle": "已停止自动续跑：上一轮续跑没有实质进展。点「开始目标」继续。",
-  "notice.goalPaused": "目标已暂停。点「开始目标」继续。",
-  "notice.goalBlocked": "目标已卡住：需要你或外部条件才能继续。",
   "notice.modelRetry": "模型出错，正在重试。",
   "notice.failureContinued": "从失败处的上下文继续。",
   "notice.modelRetryToolJSON": "模型返回的工具调用不是合法 JSON，正在重试。",
@@ -562,7 +539,6 @@ export const zh: { [K in keyof typeof en]: string } = {
   "notice.modelRetryIdle": "模型服务停止发送数据，正在重试。",
   "notice.scheduleClaimCheck": "上一份终稿的调度声明无法核对，已请求一次纠正。",
   "notice.scheduleClaimFailed": "本回合的调度声明无法核对，终稿未发布（schedule_claim_unverified / {code}）。",
-  "notice.goalScheduleClaimCapped": "已停止自动续跑：连续多次调度声明无法核对。点「开始目标」继续。",
   "notice.workerCollection": "正在收取子任务结果，收取后才能完成本回合。",
   "notice.invalidToolJSON": "模型返回的工具调用不是合法 JSON。",
   "notice.modelServiceRateLimited": "模型服务正在限流。",
@@ -580,11 +556,6 @@ export const zh: { [K in keyof typeof en]: string } = {
   "notice.contextOverflowPaused":
     "上下文超限：输入加上请求的输出超过了模型窗口。自动压缩腾不出足够空间。请到设置 → Swarm 降低最大补全 token，或缩短请求后再试。定时检查已暂停，恢复之前不会再自动跑。",
   "notice.scheduleContinue": "正在继续执行定时检查。",
-  "notice.goalEdited": "目标已更新。",
-  "notice.goalResumed": "继续追求目标。",
-  "notice.goalSessionTime": "工作会话因时长上限结束。",
-  "notice.goalSessionIters": "工作会话因工具回合上限结束。",
-  "notice.goalSession": "工作会话结束。",
   "notice.planning": "正在规划。",
   "notice.planUpdated": "计划已更新。",
   "notice.planImplemented": "已接受计划，开始执行。",

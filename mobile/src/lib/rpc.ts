@@ -1,6 +1,7 @@
 import type { ModelPolicy } from "../../../frontend/src/lib/model-policy"
 import type { GraphCorrectionRequest, GraphCorrectionResult } from "../../../frontend/src/lib/graph/corrections"
 import type { GraphEnrichmentMode, GraphReplayMode } from "../../../frontend/src/lib/graph/types"
+import type { GoalVerificationProgress } from "../../../frontend/src/lib/goal-verification-progress"
 
 export const PROTOCOL_V = 1
 
@@ -28,6 +29,7 @@ export const OpLagged = "lagged"
 export const OpRunNow = "run_now"
 export const OpCancelWait = "cancel_wait"
 export const OpResumeGoal = "resume_goal"
+export const OpGoalVerificationReceipt = "goal_verification_receipt"
 export const OpHello = "hello"
 export const OpMeta = "meta"
 export const OpHostUpdateCheck = "host_update_check"
@@ -270,6 +272,7 @@ export type WatchStatus = {
   waiting?: boolean
   wake?: WakeView
   followups?: FollowupView[]
+  goal_verification?: GoalVerificationProgress | null
 }
 
 export type WakeView = {
@@ -316,6 +319,7 @@ export type ThreadDetail = {
   goal_complete?: boolean
   goal_blocked?: boolean
   goal_block_reason?: string
+  goal_verification?: GoalVerificationProgress | null
   goal_capped?: boolean
   goal_idle?: boolean
   goal_started_at?: string

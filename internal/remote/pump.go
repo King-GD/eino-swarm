@@ -282,7 +282,8 @@ func (p *LinkPump) startWatch(req Request) Response {
 		return fail(req.ID, p.currentPath(), p.sessionID, "", fmtErr(err))
 	}
 	highest := watchHighest(req.Since, history, hasMore, p.eng.Store(), tid)
-	resp := p.readySnapshot(req.ID, tid, history, hasMore, highest)
+	var goalVerification engine.GoalVerificationWatch
+	resp := p.readySnapshot(ctx, req.ID, tid, history, hasMore, highest, &goalVerification)
 	resp.WatchID = watchID
 	if detail != nil {
 		resp = packWatchDetail(resp, detail)
@@ -301,7 +302,7 @@ func (p *LinkPump) startWatch(req Request) Response {
 		defer p.watchWG.Done()
 		defer p.finishWatch(watchID)
 		defer sub.Close()
-		p.watchLoop(ctx, sub, tid, highest)
+		p.watchLoop(ctx, sub, tid, highest, &goalVerification)
 	}()
 	accepted = true
 	return resp
@@ -346,15 +347,18 @@ func (p *LinkPump) runWatch(ctx context.Context, sub *engine.Subscription, threa
 		return
 	}
 	highest := watchHighest(since, history, hasMore, p.eng.Store(), threadID)
-	p.reply(p.readySnapshot("", threadID, history, hasMore, highest))
-	p.watchLoop(ctx, sub, threadID, highest)
+	var goalVerification engine.GoalVerificationWatch
+	p.reply(p.readySnapshot(ctx, "", threadID, history, hasMore, highest, &goalVerification))
+	p.watchLoop(ctx, sub, threadID, highest, &goalVerification)
 }
 
-func (p *LinkPump) readySnapshot(id, threadID string, history []store.Event, hasMore bool, highest int64) Response {
+func (p *LinkPump) readySnapshot(ctx context.Context, id, threadID string, history []store.Event, hasMore bool, highest int64, goalVerification *engine.GoalVerificationWatch) Response {
 	packed := packLogEvents(id, p.currentPath(), p.sessionID, threadID, history, hasMore, p.cfg)
 	packed.Op = OpReady
 	packed.Seq = highest
 	packed.Status = watchStatus(p.eng, threadID, p.cfg)
+	progress := goalVerification.Refresh(ctx, p.eng, threadID, highest)
+	packed.Status.GoalVerificationUpdate = &progress
 	if !packed.Status.Running {
 		packed.Status.RetryableTurnID = p.eng.RetryableFailureID(threadID, nil)
 	}
@@ -381,7 +385,7 @@ func watchHighest(since int64, history []store.Event, hasMore bool, st *store.St
 	return highest
 }
 
-func (p *LinkPump) watchLoop(ctx context.Context, sub *engine.Subscription, threadID string, highest int64) {
+func (p *LinkPump) watchLoop(ctx context.Context, sub *engine.Subscription, threadID string, highest int64, goalVerification *engine.GoalVerificationWatch) {
 	ticker := time.NewTicker(lagCheckInterval)
 	defer ticker.Stop()
 	for {
@@ -402,7 +406,7 @@ func (p *LinkPump) watchLoop(ctx context.Context, sub *engine.Subscription, thre
 					ThreadID:  threadID,
 					Seq:       highest,
 				})
-				_, _ = p.catchUp(ctx, threadID, &highest)
+				_, _ = p.catchUp(ctx, threadID, &highest, goalVerification)
 			}
 		case ev, ok := <-sub.C:
 			if !ok {
@@ -411,7 +415,7 @@ func (p *LinkPump) watchLoop(ctx context.Context, sub *engine.Subscription, thre
 			if ev.Seq > 0 && ev.Seq <= highest {
 				continue
 			}
-			if !p.pushEvent(threadID, ev) {
+			if !p.pushEvent(ctx, threadID, ev, goalVerification) {
 				continue
 			}
 			if ev.Seq > highest {
@@ -428,7 +432,7 @@ func (p *LinkPump) loadHistory(ctx context.Context, threadID string, since int64
 	return p.watchHistory(threadID, since)
 }
 
-func (p *LinkPump) catchUp(ctx context.Context, threadID string, highest *int64) (bool, error) {
+func (p *LinkPump) catchUp(ctx context.Context, threadID string, highest *int64, goalVerification *engine.GoalVerificationWatch) (bool, error) {
 	history, hasMore, err := p.loadHistory(ctx, threadID, *highest)
 	if err != nil {
 		return false, err
@@ -437,7 +441,7 @@ func (p *LinkPump) catchUp(ctx context.Context, threadID string, highest *int64)
 		if err := ctx.Err(); err != nil {
 			return false, err
 		}
-		if !p.pushEvent(threadID, ev) {
+		if !p.pushEvent(ctx, threadID, ev, goalVerification) {
 			continue
 		}
 		if ev.Seq > *highest {
@@ -458,7 +462,7 @@ func (p *LinkPump) watchHistory(threadID string, since int64) ([]store.Event, bo
 	return lastTurnWindow(p.eng.Store(), threadID, watchOpenEvents(p.cfg))
 }
 
-func (p *LinkPump) pushEvent(threadID string, ev store.Event) bool {
+func (p *LinkPump) pushEvent(ctx context.Context, threadID string, ev store.Event, goalVerification *engine.GoalVerificationWatch) bool {
 	if !shouldPush(ev.Kind) {
 		return ev.Seq > 0
 	}
@@ -466,16 +470,25 @@ func (p *LinkPump) pushEvent(threadID string, ev store.Event) bool {
 		return false
 	}
 	var st *WatchStatus
+	progress, changed := goalVerification.After(ctx, p.eng, ev)
 	if carriesWatchStatus(ev.Kind) {
 		st = watchStatus(p.eng, threadID, p.cfg)
 		if !st.Running && ev.Kind == "error" {
 			st.RetryableTurnID = p.eng.RetryableFailureID(threadID, &ev)
 		}
+	} else if changed {
+		// Verification can change on a tool frame. Leave queued drafts on
+		// the existing followup and lifecycle paths so they cannot crowd out
+		// this result in the sealed frame.
+		st = watchRuntimeStatus(p.eng, threadID, p.cfg)
 	} else if ev.Kind == engine.KindUser || ev.Kind == engine.KindResumed || ev.Kind == engine.KindRestartResumed {
 		// A graph replay begins with its caption rather than a manager turn.
 		if mode := p.eng.ActiveGraphReplayMode(threadID, ev.TurnID); mode != "" {
 			st = &WatchStatus{Running: true, TurnID: ev.TurnID, GraphReplayMode: mode}
 		}
+	}
+	if changed {
+		st.GoalVerificationUpdate = &progress
 	}
 	raw, ok := encodeEventPushStatus(p.currentPath(), p.sessionID, threadID, ev, p.cfg, st)
 	if !ok {

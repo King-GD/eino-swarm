@@ -7,6 +7,7 @@ import { t } from "@/lib/i18n"
 import type { ThreadDetail } from "@/lib/rpc"
 import { scheduleHeadline } from "@/lib/schedule"
 import { cn } from "@/lib/cn"
+import { goalVerificationMessage } from "../../../frontend/src/lib/goal-verification-progress"
 
 const FAILED_TURN_BLOCK = "the last turn failed"
 
@@ -41,6 +42,7 @@ export function GoalBanner({
   const canStart = !running && Boolean(onResume) && (held || state === "blocked")
   const label =
     paused ? t("goal.executionPaused") : t("goal.pursuing")
+  const verificationMessage = goalVerificationMessage(detail.goal_verification)
   const reason =
     state === "blocked"
       ? displayBlock(detail.goal_block_reason)
@@ -98,6 +100,11 @@ export function GoalBanner({
       {reason ? (
         <p data-testid="goal-reason" className="mt-2 wrap-break-word text-xs text-muted-foreground">
           {paused ? t("goal.pauseReason", { reason }) : reason}
+        </p>
+      ) : null}
+      {verificationMessage ? (
+        <p role="status" data-testid="goal-verification-status" className="mt-1 wrap-break-word text-xs text-muted-foreground">
+          {t(verificationMessage.key, verificationMessage.values)}
         </p>
       ) : null}
       {canStart ? (

@@ -42,6 +42,7 @@ import { cloudToolArguments } from "../../../frontend/src/lib/cloud-tool-argumen
 import { isModelRequestBlocked, visibleModelRequestNotices } from "../../../frontend/src/lib/model-request-blocked"
 import { isOutputBudgetError } from "../../../frontend/src/lib/output-budget"
 import { CompletionLimitEditor } from "./completion-limit-editor"
+import { GoalVerificationReceipt } from "./goal-verification-receipt"
 
 export function renderBlock(b: CompactBlock, imageOwner?: TranscriptImageOwner, providerId?: string, thoughtPreview?: string, hostLink?: RemoteLink | null) {
   const graphSource = b.streaming || b.graphSource?.rawText !== b.text ? undefined : b.graphSource
@@ -125,6 +126,9 @@ export function renderBlock(b: CompactBlock, imageOwner?: TranscriptImageOwner, 
     if (b.backoff) return <BackoffNotice block={b} text={localizeNotice(b.text)} />
     const text = localizeNotice(b.text)
     if (!text) return null
+    if (b.goalVerification && b.turnId && b.sourceSeq) {
+      return <GoalVerificationReceipt text={text} proof={b.goalVerification} turnId={b.turnId} completionSeq={b.sourceSeq} owner={imageOwner} />
+    }
     return <p className="text-[11px] text-muted-foreground">{text}</p>
   }
   return null

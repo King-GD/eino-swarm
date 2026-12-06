@@ -120,7 +120,8 @@ a follow-up; ⌘Enter steers the current turn. **Stop** cancels it.
 
 What you get is a plan, workers in the Agents tab, a workspace in the Files tab,
 and a Trace tab with the turn id (`zwai trace <id>`). `/goal` keeps pursuing a
-standing objective. `/plan` explores and writes a plan before changing files.
+standing objective. `/goal --verify "<command>" <objective>` adds a visible
+completion check. `/plan` explores and writes a plan before changing files.
 Composer, schedule, projects and memory are in [Using zwai](docs/USAGE.md). Use **Distill** in a project’s Memory panel to update notes and Skills in one run.
 
 ## Common commands
