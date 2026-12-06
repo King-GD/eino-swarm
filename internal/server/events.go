@@ -74,11 +74,15 @@ func (s *Server) streamEvents(c *gin.Context) {
 	}
 	panels := s.startTaskPanelDelivery(c, th.ID)
 	graphs := s.startGraphDelivery(c, th.ID)
+	ctx := c.Request.Context()
+	var goalVerification engine.GoalVerificationWatch
+	status := s.engine.Status(th.ID)
+	status.GoalVerificationUpdate = goalVerification.Refresh(ctx, s.engine, th.ID, highest)
 	// Tell the client the replay is over so it can stop showing a loading
 	// state and start rendering streamed text.
 	writeSSE(c, "ready", gin.H{
 		"seq":    highest,
-		"status": s.engine.Status(th.ID),
+		"status": status,
 	}, 0)
 	w.Flush()
 
@@ -89,7 +93,6 @@ func (s *Server) streamEvents(c *gin.Context) {
 	// also sample their own revisions on this tick.
 	lagTicker := time.NewTicker(lagCheckInterval)
 	defer lagTicker.Stop()
-	ctx := c.Request.Context()
 	for {
 		select {
 		case <-ctx.Done():
@@ -106,6 +109,7 @@ func (s *Server) streamEvents(c *gin.Context) {
 				if !catchUp() {
 					return
 				}
+				writeSSE(c, "goal_verification", goalVerification.Refresh(ctx, s.engine, th.ID, highest), 0)
 				w.Flush()
 			}
 		case <-ticker.C:
@@ -117,8 +121,11 @@ func (s *Server) streamEvents(c *gin.Context) {
 			if !open {
 				return
 			}
-			if sub.Lagged() && !catchUp() {
-				return
+			if sub.Lagged() {
+				if !catchUp() {
+					return
+				}
+				writeSSE(c, "goal_verification", goalVerification.Refresh(ctx, s.engine, th.ID, highest), 0)
 			}
 			// Persisted events carry a sequence number; anything at or below
 			// what the replay already delivered is a duplicate. Unstored frames
@@ -131,6 +138,9 @@ func (s *Server) streamEvents(c *gin.Context) {
 				highest = ev.Seq
 			}
 			writeSSE(c, ev.Kind, ev, ev.Seq)
+			if update, changed := goalVerification.After(ctx, s.engine, ev); changed {
+				writeSSE(c, "goal_verification", update, 0)
+			}
 			w.Flush()
 		}
 	}

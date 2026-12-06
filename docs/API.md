@@ -2604,6 +2604,13 @@ the parked registry, so `workers` still counts them. Omitted when there is no pa
 row carries the same `waiting` flag so the sidebar can paint a clock without
 opening the conversation.
 
+For an active `/goal --verify` objective, `status.goal_verification` is an
+object with `state` (`pending`, `failed`, `passed` or `stale`). A confirmed
+failed command includes its positive `exit_code`. A `passed` check can precede
+goal completion. A `stale` result needs another check. A null value clears
+the projection when there is no active verified goal. The field carries no
+command or tool output.
+
 `usage` is the composer meter. `context_tokens` is the **last manager prompt**
 (workers, the namer, the next-step suggestion and the reviewer have their own prompts and would lie).
 `context_window` is the selected model's limit, or `0` when nobody has said.
@@ -3319,6 +3326,25 @@ data: {"seq":41,"status":{"running":true,"…":"…"}}
 : keep-alive
 ```
 
+`ready.status` includes `goal_verification`. Live changes are sent as
+`event: goal_verification` with `{ "goal_verification": { "state": "pending" } }`
+or `{ "goal_verification": null }`. This frame has no event ID and does not advance the conversation
+cursor. Current progress comes from committed events through the delivered
+sequence. A phone's open detail and watch ready carry the same field. Phone
+live watch pushes include it in `status` when a projection is being updated.
+An oversized combined queued-draft snapshot can be omitted from a phone push
+to preserve the event. Queue synchronization uses its existing RPCs.
+
+Pairlink `goal_verification_receipt` reads evidence for a completed goal. Send
+`thread_id`, `expected_turn_id`, `from_event_seq` (the `goal_complete` sequence)
+and `before` (a byte offset, initially zero). The PC checks the stored manager
+completion and its referenced exact earlier manager result in the same thread
+and turn. `file_chunk` carries JSON under the path `<turn-id>:<completion-seq>`
+with `call_id`, `result_seq`, `command`, `exit_code`, optional `stdout` and
+`stderr`, and optional `truncated` from the stored execution. Use `next_offset`
+to read each following chunk. Missing or mismatched evidence returns
+`not_found`. Invalid scope and offsets return `bad_request`.
+
 Event names (the SSE `event:` field and the payload's `kind`):
 
 Model-output events may carry optional `message_id`. One streamed output keeps
@@ -3398,7 +3424,7 @@ shortening only the bounded detail text.
 | `decision` | the fixed decisions role answered; `text` is the short result. Not rendered in the conversation; the Trace tab's Full log lists it |
 | `session_memory` | the rolling session briefing was refreshed from the event log; `text` is JSON `{summary,through_seq}`. `agent_id` is `session-memory`. Not rendered in the transcript; compact and the reviewer read the thread fields. Post-turn refresh is background work: a queued follow-up starts as soon as the turn is `done` or `error`, and does not wait for this event |
 | `goal` | the human set or cleared a standing objective; `text` is the objective (empty when cleared). Resets complete/blocked/capped |
-| `goal_complete` | the manager called `complete_goal`; auto-continue stops. `text` is JSON `{summary}`. `reopen_goal` in the same turn records `goal_resumed`, resets the auto-continue budget, and pursuit continues |
+| `goal_complete` | the manager called `complete_goal`; auto-continue stops. `text` is JSON `{summary}`. A verified goal adds `verification_call_id` and `verification_seq`, which identify its original manager `tool_result` in the same turn. Phone payload clipping can drop `summary` while preserving the result reference. `reopen_goal` in the same turn records `goal_resumed`, resets the auto-continue budget, and pursuit continues |
 | `goal_blocked` | the manager called `block_goal`, or a pursuing turn had a non-recoverable failure outside the isolated scheduled-check boundary. A scheduling-answer `no_matching_schedule` refusal does not emit this event or write `goal_block_reason`. Auto-continue stops until the human resumes. `text` is JSON `{reason}` |
 | `goal_resumed` | `role: "human"` marks an explicit human goal-resume request and resets worker watchdog recovery; manager `reopen_goal` does not reset it. The human started pursuit again after a block, a cap, an idle open goal, or a completed objective that finished too early — or the manager called `reopen_goal` after a mistaken `complete_goal`. Same Working-clock rule as `goal_continued` |
 | `goal_continued` | the runtime started the next turn to keep pursuing an open objective. Not a `user_message`. Clients start the Working clock from this event's `created_at` (a `done` has just cleared `status.started_at`) |

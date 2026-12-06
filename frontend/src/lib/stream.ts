@@ -4,6 +4,7 @@ import { publishTaskPanelEvent } from "./task-panel-events"
 import type { PanelChange, TaskPanel } from "@/task-panels/types"
 
 import { parseGraphFrame, publishGraphEvent } from "./graph/events"
+import { parseGoalVerificationProgress, type GoalVerificationProgress } from "./goal-verification-progress"
 
 export interface StreamHandlers {
   onEvent: (ev: SwarmEvent) => void
@@ -12,6 +13,7 @@ export interface StreamHandlers {
    *  when the tab opens. `started_at` is the current turn, not the standing
    *  objective — that clock lives on `goal_started_at`. */
   onReady?: (payload: { seq: number; status?: ThreadStatus }) => void
+  onGoalVerification?: (progress: GoalVerificationProgress | null) => void
   onOpen?: () => void
   onClose?: (reason: "error" | "closed") => void
 }
@@ -154,6 +156,14 @@ export function subscribeEvents(
     } catch {
       handlers.onReady?.({ seq: 0 })
     }
+  })
+  source.addEventListener("goal_verification", (event) => {
+    if (closed) return
+    try {
+      const body = JSON.parse((event as MessageEvent).data) as { goal_verification?: unknown } | null
+      const progress = parseGoalVerificationProgress(body?.goal_verification)
+      if (progress !== undefined) handlers.onGoalVerification?.(progress)
+    } catch { /* The next status snapshot can recover this projection. */ }
   })
   // Sharing this connection prevents panels from consuming a third browser
   // HTTP/1 connection per tab and starving draft writes in a second window.

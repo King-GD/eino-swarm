@@ -510,6 +510,21 @@ lookup refuses the potential rewrite before starting the shell. The completed
 goal and the result's call ID and event sequence commit together. The
 transaction uses the recorded result without invoking a command or model.
 Ordinary goals continue to accept the manager's semantic assessment.
+An open verified goal projects its pending, failed, passed or stale check
+from the bounded durable tool window of the latest turn. It uses the same
+manager, command and workspace checks as completion. A later tool action,
+processed Stop or terminal turn invalidates the recent passing result. A
+revised goal starts with pending verification. Live projections are bounded
+by the delivered event sequence. The conversation snapshot and watch ready
+recover the indicator on reconnect. SSE uses a transient `goal_verification`
+frame. Pairlink carries the projection on watch status.
+
+The completed-goal transcript expands the persisted receipt. Desktop and Web
+load its referenced tool result from Trace on demand. A phone tap uses the
+completion event identity to read the matching command and output through
+sealed file chunks. The host checks the completion and referenced result in
+one read transaction on each request. Event-text clipping can omit the summary
+while keeping the committed result reference.
 
 `prompt_goal_worker.go` identifies the last automatic goal continuation without
 an active same-thread wake. Its prompt requires collection before yielding rather

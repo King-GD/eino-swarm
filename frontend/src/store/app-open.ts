@@ -61,6 +61,7 @@ export async function loadOpenedThread(
   const followupToken = bumpFollowups()
   let contextAdvanced = false
   let liveStatus = false
+  let liveVerification = false
   const failed = (error: unknown) => {
     if (current()) set({ error: fail(error) })
   }
@@ -73,8 +74,12 @@ export async function loadOpenedThread(
       const stale = contextAdvanced || rewound
       const unchangedStatus = !liveStatus && !rewound &&
         s.status.running === baseline.status.running && s.status.turn_id === baseline.status.turn_id
-      const openedStatus = unchangedStatus ? afterCollectionDecline(
+      let openedStatus = unchangedStatus ? afterCollectionDecline(
         { ...status, waiting: s.status.waiting ?? status.waiting }, s.transcript, 0) : s.status
+      const verification = liveVerification || rewound ? s.status.goal_verification : status.goal_verification
+      if (verification !== openedStatus.goal_verification) {
+        openedStatus = { ...openedStatus, goal_verification: verification }
+      }
       const effectiveStatus = askStatusFromTranscript(s.transcript, openedStatus)
       const merged = mergeOpenedThread(thread, s.threads.find((row) => row.id === id), originalThread, stale)
       return {
@@ -130,15 +135,21 @@ export async function loadOpenedThread(
         if (ev.seq === 0 || ev.seq > since) {
           if (changesReplay(ev)) contextAdvanced = true
           if (changesStatus(ev)) liveStatus = true
+          if (ev.kind === "goal" || ev.kind === "goal_edited" || ev.kind === "goal_complete") liveVerification = true
         }
         queueEvent(set, get, id, ev)
       },
       onReady: ({ seq, status: live }) => {
         if (!current()) return
         if (live) liveStatus = true
+        if (live?.goal_verification !== undefined) liveVerification = true
         set((s) => {
-          const effective = live ? askStatusFromTranscript(s.transcript,
-            afterCollectionDecline({ ...live, waiting: live.waiting ?? s.status.waiting }, s.transcript, seq ?? Infinity)) : s.status
+          const effective = live ? askStatusFromTranscript(s.transcript, afterCollectionDecline({
+            ...live,
+            ...(live.goal_verification === undefined && s.status.goal_verification !== undefined
+              ? { goal_verification: s.status.goal_verification } : {}),
+            waiting: live.waiting ?? s.status.waiting,
+          }, s.transcript, seq ?? Infinity)) : s.status
           return {
             loaded: true,
             connected: true,
@@ -149,6 +160,11 @@ export async function loadOpenedThread(
           }
         })
         void get().refreshFiles()
+      },
+      onGoalVerification: (goal_verification) => {
+        if (!current()) return
+        liveVerification = true
+        set((s) => ({ status: { ...s.status, goal_verification } }))
       },
       onClose: (reason) => {
         if (current()) set({ connected: reason !== "error" })

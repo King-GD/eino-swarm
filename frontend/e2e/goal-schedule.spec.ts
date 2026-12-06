@@ -107,8 +107,10 @@ for (const automatic of [false, true]) {
 test("a verified goal stays open until the declared command returns success", async ({ page, request }) => {
   test.skip(process.env.ZWAI_E2E_GOAL_SCHEDULE !== "1", "requires the keyless lifecycle fixture")
   test.skip(process.platform === "win32", "fixture uses a POSIX shell check")
-  const command = "test 3 -gt 2"
-  const fixture = await startGoalScheduleFixture(false, command)
+  const output = "goal verification fixture"
+  const marker = ".verification-fixture-ready"
+  const command = `test -f ${marker} || exit 3; printf '%s\\n' '${output}'`
+  const fixture = await startGoalScheduleFixture(false, { command, prepare: `touch ${marker}` })
   try {
     const { settings } = await (await request.get("/api/settings")).json()
     expect((await request.put("/api/settings", { data: {
@@ -129,9 +131,28 @@ test("a verified goal stays open until the declared command returns success", as
       const checked: Trace = await (await request.get(`/api/trace/${turnID}`)).json()
       return checked.events.some((event) => event.kind === "tool_result" && event.text.includes('"code":"goal_verification_required"'))
     }).toBe(true)
-    const { thread: open } = await (await request.get(`/api/threads/${threadID}`)).json()
+    const { thread: open, status } = await (await request.get(`/api/threads/${threadID}`)).json()
     expect(open.goal_complete).toBe(false)
+    expect(status.goal_verification).toEqual({ state: "pending" })
     await expect(page.getByTestId("goal-banner")).toContainText("Pursuing")
+    const progress = page.getByTestId("goal-verification-status")
+    await expect(progress).toHaveText("Waiting for verification")
+    const checkProgress = async (state: string, text: string, exitCode?: number) => {
+      await expect(progress).toHaveText(text)
+      const { thread, status } = await (await request.get(`/api/threads/${threadID}`)).json()
+      expect(thread.goal_complete).toBe(false)
+      expect(status.goal_verification).toEqual(exitCode === undefined ? { state } : { state, exit_code: exitCode })
+    }
+    fixture.firstCheck()
+    await checkProgress("failed", "Verification failed · exit code 3", 3)
+    await reloadOpenConversation(page)
+    await checkProgress("failed", "Verification failed · exit code 3", 3)
+    fixture.retry()
+    await checkProgress("passed", "Verification passed · waiting for completion")
+    fixture.laterWork()
+    await checkProgress("stale", "Verification needs to be rerun")
+    fixture.recheck()
+    await checkProgress("passed", "Verification passed · waiting for completion")
     fixture.finish()
     await expect.poll(async () => {
       const trace: Trace = await (await request.get(`/api/trace/${turnID}`)).json()
@@ -144,11 +165,24 @@ test("a verified goal stays open until the declared command returns success", as
       verification_call_id: "goal-fixture-verification",
       verification_seq: expect.any(Number),
     })
-    const { thread: done } = await (await request.get(`/api/threads/${threadID}`)).json()
+    const { thread: done, status: doneStatus } = await (await request.get(`/api/threads/${threadID}`)).json()
     expect(done.goal_complete).toBe(true)
-    await reloadOpenConversation(page)
-    await expect(page.getByTestId("transcript")).toContainText("Standing objective completed.")
-    expect(fixture.verificationRequests()).toBe(4)
+    expect(doneStatus.goal_verification).toBeNull()
+    await expect(progress).toHaveCount(0)
+    const proof = JSON.parse(completion[0].text) as { verification_seq: number }
+    for (let replay = 0; replay < 2; replay++) {
+      const transcript = page.getByTestId("transcript")
+      const details = transcript.getByTestId("goal-verification-details")
+      await expect(transcript.getByText("Standing objective completed.", { exact: true })).toHaveCount(1)
+      await expect(details).toHaveCount(1)
+      await expect(details.getByText(/exit code 0/)).toBeHidden()
+      await details.getByText("Verification evidence", { exact: true }).click()
+      await expect(details.getByText(`Verification command passed · exit code 0 · tool result #${proof.verification_seq}`, { exact: true })).toBeVisible()
+      await expect(details.getByTestId("shell-command")).toContainText(command)
+      await expect(details.getByTestId("tool-output")).toHaveText(output, { useInnerText: true })
+      if (replay === 0) await reloadOpenConversation(page)
+    }
+    expect(fixture.verificationRequests()).toBe(8)
     expect(fixture.errors).toEqual([])
   } finally {
     await fixture.close()

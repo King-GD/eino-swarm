@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { api } from "@/lib/api"
 import type { SwarmEvent, Thread, ThreadStatus } from "@/lib/types"
+import type { GoalVerificationProgress } from "@/lib/goal-verification-progress"
 import { emptyTranscript } from "@/lib/transcript"
 import { collectionDecision, stoppedCollectionEvents } from "@/test/worker-collection-events"
 import { useApp } from "./app"
@@ -9,6 +10,7 @@ import { closeSettings, openSettings } from "./settings-sheet"
 const fake = vi.hoisted(() => ({ subscriptions: [] as Array<{ id: string; since: number; viewing: boolean; stop: () => void; handlers: {
   onEvent: (event: SwarmEvent) => void
   onReady: (ready: { seq?: number; status?: ThreadStatus }) => void
+  onGoalVerification: (progress: GoalVerificationProgress | null) => void
   onClose: (reason: string) => void
 } }> }))
 vi.mock("@/lib/api", () => ({ api: {
@@ -492,6 +494,28 @@ it("replaces an opening running stamp with the newer idle SSE ready status", asy
   fake.subscriptions.at(-1)!.handlers.onReady({ status: { running: false } })
   expect(useApp.getState().status.running).toBe(false)
   expect(useApp.getState().transcript.running).toBe(false)
+})
+
+it("keeps the newest verification through detail, ready, a terminal event, and navigation", async () => {
+  const slow = deferred<Detail>()
+  vi.mocked(api.thread).mockReturnValueOnce(slow.promise)
+  const opening = useApp.getState().openThread("a")
+  await vi.waitFor(() => expect(fake.subscriptions).toHaveLength(1))
+  const handlers = fake.subscriptions[0].handlers
+  const pending = { running: true, goal_verification: { state: "pending" as const } }
+  handlers.onReady({ status: pending })
+  expect(useApp.getState().status).toMatchObject(pending)
+  handlers.onGoalVerification({ state: "failed", exit_code: 3 })
+  slow.resolve({ thread: thread("a", { goal: "Confirm the result" }), status: pending })
+  await opening
+  expect(useApp.getState().status).toMatchObject({ goal_verification: { state: "failed", exit_code: 3 } })
+  handlers.onEvent(event("a", 11, "done"))
+  expect(useApp.getState().status).toMatchObject({ running: false, goal_verification: { state: "failed", exit_code: 3 } })
+  handlers.onGoalVerification(null)
+  expect(useApp.getState().status).toMatchObject({ goal_verification: null })
+  await useApp.getState().openThread("b")
+  handlers.onGoalVerification({ state: "passed" })
+  expect(useApp.getState().status).not.toHaveProperty("goal_verification")
 })
 
 it("does not install an earlier visit's terminal refresh into the newly selected conversation", async () => {

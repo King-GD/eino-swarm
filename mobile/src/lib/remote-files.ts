@@ -1,6 +1,7 @@
 import type { RemoteLink } from "./link"
 import type { RPCOptions } from "./client"
-import { OpFileChunk, OpFiles, OpGeneratedImageChunk, OpInputImageChunk, type RemoteRequest, type WorkspaceFile } from "./rpc"
+import { OpFileChunk, OpFiles, OpGeneratedImageChunk, OpGoalVerificationReceipt, OpInputImageChunk, type RemoteRequest, type WorkspaceFile } from "./rpc"
+import type { GoalVerification } from "../../../frontend/src/lib/goal-verification"
 import { documentFormat } from "../../../frontend/src/lib/documents/kind"
 import { audioPreviewMime } from "../../../frontend/src/lib/audio-preview"
 import type { FileLocation, FileView } from "../../../frontend/src/lib/types"
@@ -136,13 +137,34 @@ export async function readInputImage(link: RemoteLink, threadId: string, imageId
   return new Blob([bytes], { type: mime })
 }
 
+export type GoalReceiptReference = GoalVerification & { threadId: string; turnId: string; completionSeq: number }
+
+export async function readGoalVerificationReceipt(link: RemoteLink, ref: GoalReceiptReference, signal: AbortSignal) {
+  const { bytes, mime } = await readFileChunks(link, `${ref.turnId}:${ref.completionSeq}`, {
+    op: OpGoalVerificationReceipt, thread_id: ref.threadId,
+    expected_turn_id: ref.turnId, from_event_seq: ref.completionSeq,
+  }, maxInlinePreviewBytes, { signal, dropOnTimeout: false })
+  if (mime !== "application/json") throw new Error("invalid goal verification receipt content type")
+  const body = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as Record<string, unknown> | null
+  if (body?.call_id !== ref.callId || body.result_seq !== ref.resultSeq || body.exit_code !== 0 ||
+    typeof body.command !== "string" || !body.command.trim() ||
+    (body.stdout !== undefined && typeof body.stdout !== "string") ||
+    (body.stderr !== undefined && typeof body.stderr !== "string") ||
+    (body.truncated !== undefined && typeof body.truncated !== "boolean")) {
+    throw new Error("goal verification receipt does not match the saved completion")
+  }
+  return { command: body.command, stdout: body.stdout ?? "", stderr: body.stderr ?? "", truncated: body.truncated === true }
+}
+
 async function readFileChunks(link: RemoteLink, id: string, request: Omit<RemoteRequest, "before" | "v" | "id">, maxBytes: number, options?: {
   signal: AbortSignal
   onProgress?: (loaded: number, total: number) => void
   onSlow?: () => void
+  dropOnTimeout?: boolean
 }): Promise<{ bytes: Uint8Array<ArrayBuffer>; mime: string }> {
   const signal = options?.signal
-  const rpcOptions = options && { signal, onSlow: options.onSlow }
+  const rpcOptions = options && { signal, onSlow: options.onSlow,
+    ...(options.dropOnTimeout === undefined ? {} : { dropOnTimeout: options.dropOnTimeout }) }
   let assembled: Uint8Array<ArrayBuffer> | undefined
   let offset = 0
   let mime = "application/octet-stream"

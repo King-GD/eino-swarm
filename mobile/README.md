@@ -499,7 +499,10 @@ objectives retain Start. Completion removes the goal strip immediately and
 keeps it hidden after reopening; the stored objective, completion state and
 conversation history remain on the PC. A localized completion notice stays in
 the phone transcript, including for the JSON `goal_complete` payload. A new
-`/goal` displays the strip again.
+`/goal` displays the strip again. With `/goal --verify`, the strip also reports
+the current check. After a verified completion, tap **Verification evidence**
+to load the original command and output over the paired connection. The same
+control remains available when reopening the conversation.
 The objective is one truncated line (the full text stays on the PC); a novel
 cannot cover Run now or the composer. Send,
 follow-up, steer, stop, ask, `/goal` and `/plan` land on the PC engine; the
