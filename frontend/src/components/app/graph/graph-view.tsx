@@ -1,5 +1,5 @@
 import ForceGraph from "force-graph"
-import { Layers, Maximize, Maximize2, Minus, Plus, RotateCcw } from "lucide-react"
+import { Maximize, Maximize2, Minus, Plus } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { Ring } from "../../../lib/graph/analysis"
 import { cn } from "../../../lib/cn"
@@ -7,18 +7,19 @@ import {
   badgeAt, badgeBox, drawLabels, drawLink, drawNode, drawPointerArea, drawRelations, NODE_RADIUS, parallelLinkBends, truncateLabel,
   type CanvasLink, type CanvasNode, type DrawState, type Palette,
 } from "./graph-canvas"
-import { kindCssColor, kindIcon, SLOT_ICONS, slotToken, tokenAlpha, tokenColor } from "./kind-style"
+import { KindLegend, MergeAllButton, ResetKindsButton, type KindLegendText, type ViewLegendItem } from "./kind-legend"
+import { SLOT_ICONS, slotToken, tokenAlpha, tokenColor } from "./kind-style"
 import {
-  allKindsMerged, branchIds, kindMode, kindVisible, relatedTo, SHOW_ALL_KINDS, splitEdges, visibleAncestor,
+  branchIds, kindVisible, relatedTo, SHOW_ALL_KINDS, splitEdges, visibleAncestor,
   type KindModes, type SubjectTree,
 } from "../../../lib/graph/view-model"
 
+export type { ViewLegendItem }
 export interface ViewNode { id: string; label: string; slot: number; ring: Ring; kind?: string; group?: number }
 export interface ViewLink {
   id: string; from: string; to: string; label?: string; retracted: boolean
   scope?: true; unverifiedLegacyReplay?: boolean; classification?: true
 }
-export interface ViewLegendItem { kind: string; label: string; count?: number }
 export interface GraphSource { tree: SubjectTree; edges: readonly ViewLink[] }
 
 const MIN_ZOOM = 0.05
@@ -76,11 +77,8 @@ export interface GraphStageElement extends HTMLDivElement {
 }
 
 const toolButton = "grid size-7 place-items-center rounded-md border bg-card/95 text-muted-foreground shadow-sm hover:border-primary hover:text-primary"
-const legendList = "m-0 flex min-w-0 list-none flex-wrap justify-end gap-1"
-const legendButton = "pointer-events-auto grid size-6 shrink-0 place-items-center rounded-full border bg-card/95 shadow-sm outline-none hover:border-primary focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
 /** The link legend is words, not artwork, so it keeps a readable backing. */
 const legendText = "m-0 flex min-w-0 list-none flex-wrap justify-end gap-x-3 gap-y-1 rounded-md border bg-card/95 px-2 py-1 text-xs text-card-foreground"
-const menuItem = "block w-full rounded-sm px-2 py-1.5 text-left text-xs hover:bg-accent disabled:cursor-default disabled:opacity-40"
 
 export function GraphView({ nodes, links, highlighted, selected, active = true, height = 280, fill = false, legend, linkLegend, text, modes, fixedKind, tree, source, groups, folded, hiddenByCollapse, descendants, drawn, onSelect, onExpand, onToggleKind, onMergeKind, onMergeAllKinds, onShowAllKinds, onToggleFold }: {
   nodes: readonly ViewNode[]
@@ -93,12 +91,8 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
   fill?: boolean
   legend: readonly ViewLegendItem[]
   linkLegend?: { name: string; entries: readonly { kind: "scope" | "unverified"; label: string }[] }
-  text: {
-    graph: string; legend: string; empty: string; fit: string; zoomIn: string; zoomOut: string; expand?: string
-    hideKind?: string; showKind?: string; showAllKinds?: string
-    mergeKind?: string; unmergeKind?: string; mergeAllKinds?: string
-    /** State words for the legend's accessible name, as in the EASM graph. */
-    kindHidden?: string; kindMerged?: string
+  text: KindLegendText & {
+    graph: string; empty: string; fit: string; zoomIn: string; zoomOut: string; expand?: string
   }
   /** Per-kind display choice. Without it every catalog kind is shown unmerged. */
   modes?: KindModes
@@ -125,7 +119,6 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
   onShowAllKinds?: () => void
   onToggleFold?: (id: string) => void
 }) {
-  const [openKind, setOpenKind] = useState<string | null>(null)
   const reducedMotion = usePrefersReducedMotion()
   const stageRef = useRef<HTMLDivElement>(null)
   const mountRef = useRef<HTMLDivElement>(null)
@@ -160,7 +153,8 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
   const swallowedClick = useRef(false)
   const userMoved = useRef(false)
   const fitOnStop = useRef(false)
-  const fitOnFirstTick = useRef(false)
+  const pendingFit = useRef(false)
+  const retainedViewport = useRef<{ zoom: number; x: number; y: number } | null>(null)
   const activeRef = useRef(active)
   activeRef.current = active
   const onSelectRef = useRef(onSelect)
@@ -169,24 +163,10 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
   onFoldRef.current = onToggleFold
   const flowing = !reducedMotion && nodes.some((node) => node.ring === "doing")
 
-  useEffect(() => {
-    if (!openKind) return
-    const close = (event: PointerEvent) => {
-      if (event.target instanceof Element && event.target.closest("[data-kind-menu]")) return
-      setOpenKind(null)
-    }
-    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") setOpenKind(null) }
-    document.addEventListener("pointerdown", close, true)
-    document.addEventListener("keydown", escape)
-    return () => {
-      document.removeEventListener("pointerdown", close, true)
-      document.removeEventListener("keydown", escape)
-    }
-  }, [openKind])
-
   const repaint = useCallback(() => {
     const graph = graphRef.current
-    if (graph) graph.nodeCanvasObject(graph.nodeCanvasObject())
+    if (!graph) return
+    graph.nodeVisibility(graph.nodeVisibility()).linkVisibility(graph.linkVisibility()).nodeCanvasObject(graph.nodeCanvasObject())
   }, [])
 
   /** Recompute hover anchor, temporarily revealed collapsed neighbours, real
@@ -307,11 +287,30 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
     const graph = graphRef.current
     const painted = nodesRef.current.filter((node) => !node.hidden && Number.isFinite(node.x))
     if (!graph || !painted.length) return
+    retainedViewport.current = null
     // Unpainted nodes must not widen the frame: a folded branch is not in the picture.
     graph.zoomToFit(0, 36, (node) => !node.hidden)
     if (graph.zoom() > 1) graph.zoom(1)
     repaint()
   }, [repaint])
+
+  const settleFit = useCallback(() => {
+    const stage = stageRef.current
+    const mount = mountRef.current
+    const graph = graphRef.current
+    if (!stage || !mount || !graph) return
+    if (!nodesRef.current.length) {
+      pendingFit.current = false
+      mount.style.opacity = "1"
+      stage.dataset.ready = "true"
+      return
+    }
+    if (!stage.clientWidth || !stage.clientHeight || !nodesRef.current.some((node) => !node.hidden && Number.isFinite(node.x))) return
+    pendingFit.current = false
+    fit()
+    mount.style.opacity = "1"
+    stage.dataset.ready = "true"
+  }, [fit])
 
   // One graph instance per mount; data changes swap its contents.
   useEffect(() => {
@@ -374,10 +373,14 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
     stage.addEventListener("pointerup", releaseBadge, true)
     const graph = new ForceGraph<CanvasNode, CanvasLink>(mount)
       .width(stage.clientWidth).height(stage.clientHeight)
-      .minZoom(MIN_ZOOM).maxZoom(MAX_ZOOM).cooldownTime(8000)
+      .minZoom(MIN_ZOOM).maxZoom(MAX_ZOOM).cooldownTime(12000)
       .nodeId("id").nodeVal((n) => n.radius * 2.5)
       // The canvas draws the hovered name. The library tooltip would add a second one under the pointer.
       .nodeLabel(() => "").linkLabel(() => "")
+      // Match EASM: filter hidden nodes/links directly at ForceGraph so hidden
+      // branches skip hit testing and edge draw passes cleanly.
+      .nodeVisibility((n) => !n.hidden)
+      .linkVisibility((l) => !l.source.hidden && !l.target.hidden)
       .nodeCanvasObject((n, ctx, zoom) => drawNode(n, ctx, zoom, drawState.current, palette()))
       .linkCanvasObject((l, ctx, zoom) => drawLink(l, ctx, zoom, drawState.current, palette()))
       .nodePointerAreaPaint((n, color, ctx) => drawPointerArea(n, color, ctx, graph.zoom(), drawState.current))
@@ -405,15 +408,22 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
         applyHover(pointerInside ? (n?.id ?? null) : null, true)
         repaint()
       })
+      .onZoom(() => {
+        // ForceGraph auto-scales some graphData updates before painting; keep
+        // the user's viewport intact across topology swaps, matching EASM.
+        const retained = retainedViewport.current
+        if (retained && graphRef.current) {
+          retainedViewport.current = null
+          graphRef.current.zoom(retained.zoom).centerAt(retained.x, retained.y)
+        }
+      })
       // The layout takes seconds to settle; framing it only then leaves the
       // first seconds showing an empty corner.
       .onEngineTick(() => {
-        if (!fitOnFirstTick.current) return
-        fitOnFirstTick.current = false
-        if (!userMoved.current) fit()
+        if (pendingFit.current) settleFit()
       })
       .onEngineStop(() => {
-        if (fitOnStop.current && !userMoved.current) fit()
+        if (pendingFit.current || (fitOnStop.current && !userMoved.current)) settleFit()
         fitOnStop.current = false
       })
     graph.d3Force("charge")?.strength(-220)
@@ -435,7 +445,8 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
     const resize = new ResizeObserver(() => {
       if (!stage.clientWidth || !stage.clientHeight || (graph.width() === stage.clientWidth && graph.height() === stage.clientHeight)) return
       graph.width(stage.clientWidth).height(stage.clientHeight)
-      if (!userMoved.current) fit()
+      if (pendingFit.current || (fitOnStop.current && !userMoved.current)) settleFit()
+      else if (!userMoved.current) fit()
     })
     resize.observe(stage)
     const theme = new MutationObserver(() => { paletteRef.current = readPalette(stage); repaint() })
@@ -460,7 +471,7 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
       graph._destructor()
       graphRef.current = null
     }
-  }, [applyHover, fit, repaint])
+  }, [applyHover, fit, repaint, settleFit])
 
   useEffect(() => {
     const graph = graphRef.current
@@ -500,13 +511,32 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
     relationLinksRef.current = toCanvasLinks(relationEdges)
     drawState.current.rootId = tree?.rootId ?? null
     if (previous.size) {
+      const neighbors = new Map<string, string[]>()
+      for (const edge of edges) {
+        const fromList = neighbors.get(edge.source.id) ?? []
+        const toList = neighbors.get(edge.target.id) ?? []
+        fromList.push(edge.target.id)
+        toList.push(edge.source.id)
+        neighbors.set(edge.source.id, fromList)
+        neighbors.set(edge.target.id, toList)
+      }
+      const siblings = new Map([...neighbors].map(([id, ids]) => [id, ids.filter((nid) => previous.has(nid)).length]))
+      const root = byId.get(tree?.rootId ?? "") ?? next[0]
+      // Grow each new branch outward from its connected node in a golden-angle
+      // spiral instead of random jitter, matching EASM.
       for (const node of next) {
-        if (Number.isFinite(node.x)) continue
-        const anchor = edges.map((edge) => edge.source === node ? edge.target : edge.target === node ? edge.source : undefined)
-          .find((other) => other && Number.isFinite(other.x))
-        const angle = Math.random() * Math.PI * 2
-        node.x = (anchor?.x ?? 0) + Math.cos(angle) * 40
-        node.y = (anchor?.y ?? 0) + Math.sin(angle) * 40
+        if (Number.isFinite(node.x) && Number.isFinite(node.y)) continue
+        const anchor = (neighbors.get(node.id) ?? []).map((id) => byId.get(id))
+          .find((neighbor) => neighbor && Number.isFinite(neighbor.x) && Number.isFinite(neighbor.y)) ?? root
+        if (!anchor) continue
+        const sibling = siblings.get(anchor.id) ?? 0
+        siblings.set(anchor.id, sibling + 1)
+        const outward = Math.atan2((anchor.y ?? 0) - (root?.y ?? 0), (anchor.x ?? 0) - (root?.x ?? 0))
+        const angle = outward + sibling * Math.PI * (3 - Math.sqrt(5))
+        const distance = 40 * Math.sqrt(sibling + 1)
+        const branchOffset = anchor === root ? 0 : 50
+        node.x = (anchor.x ?? 0) + Math.cos(outward) * branchOffset + Math.cos(angle) * distance
+        node.y = (anchor.y ?? 0) + Math.sin(outward) * branchOffset + Math.sin(angle) * distance
       }
     }
     const before = graph.graphData()
@@ -514,11 +544,27 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
       edges.length !== before.links.length ||
       edges.some((edge, i) => before.links[i].source.id !== edge.source.id || before.links[i].target.id !== edge.target.id)
     nodesRef.current = next
+    const stage = stageRef.current
+    const mount = mountRef.current
+    if (!before.nodes.length && next.length) {
+      pendingFit.current = true
+      userMoved.current = false
+      if (stage && mount && stage.clientWidth && stage.clientHeight) {
+        delete stage.dataset.ready
+        mount.style.opacity = "0"
+      }
+    }
     if (changed) {
       fitOnStop.current = !before.nodes.length || !userMoved.current
-      fitOnFirstTick.current = fitOnStop.current
-      if (!before.nodes.length) userMoved.current = false
-      graph.warmupTicks(before.nodes.length ? 0 : 120).graphData({ nodes: next, links: edges })
+      if (pendingFit.current) {
+        retainedViewport.current = null
+      } else {
+        const zoom = graph.zoom()
+        const center = graph.centerAt()
+        retainedViewport.current = typeof zoom === "number" && center && typeof center.x === "number" && typeof center.y === "number"
+          ? { zoom, x: center.x, y: center.y } : null
+      }
+      graph.warmupTicks(pendingFit.current ? 300 : 0).graphData({ nodes: next, links: edges })
     } else {
       before.links.forEach((link, i) => {
         link.bend = edges[i].bend
@@ -528,8 +574,9 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
       })
     }
     applyHover(drawState.current.hovered)
+    if (!next.length || pendingFit.current) settleFit()
     repaint()
-  }, [nodes, links, drawn, tree, source, groups, hiddenByCollapse, modes, applyHover, repaint])
+  }, [nodes, links, drawn, tree, source, groups, hiddenByCollapse, modes, applyHover, repaint, settleFit])
 
   useEffect(() => {
     drawState.current.highlighted = new Set(highlighted)
@@ -565,6 +612,9 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
     graph.zoom(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, graph.zoom() + step)), 300)
   }
 
+  const activeModes = modes ?? SHOW_ALL_KINDS
+  const legendKinds = legend.map(({ kind }) => kind)
+
   return (
     <div className={cn("relative flex flex-col overflow-hidden rounded-xl border bg-card", fill ? "h-full min-h-0" : "shrink-0")}>
       {/* A wrapped legend must leave room for the graph, especially on a phone. */}
@@ -574,65 +624,11 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
           <button type="button" className={toolButton} aria-label={text.zoomOut} title={text.zoomOut} onClick={() => zoomBy(-0.3)}><Minus className="size-4" aria-hidden /></button>
           <button type="button" className={toolButton} aria-label={text.fit} title={text.fit} onClick={() => { userMoved.current = false; fit() }}><Maximize className="size-4" aria-hidden /></button>
           {onExpand && text.expand ? <button type="button" className={toolButton} aria-label={text.expand} title={text.expand} onClick={onExpand}><Maximize2 className="size-4" aria-hidden /></button> : null}
-          {onMergeAllKinds && text.mergeAllKinds ? <button type="button"
-            className={cn(toolButton, "aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground")}
-            aria-label={text.mergeAllKinds} title={text.mergeAllKinds}
-            aria-pressed={allKindsMerged(modes ?? SHOW_ALL_KINDS, legend.map(({ kind }) => kind), fixedKind)}
-            onClick={onMergeAllKinds}><Layers className="size-4" aria-hidden /></button> : null}
-          {/* Never leave the user wondering where nodes went. */}
-          {onShowAllKinds && legend.some(({ kind }) => kindMode(modes ?? SHOW_ALL_KINDS, kind, fixedKind) !== "show") ? <button type="button" className={toolButton}
-            aria-label={text.showAllKinds} title={text.showAllKinds} onClick={onShowAllKinds}><RotateCcw className="size-4" aria-hidden /></button> : null}
+          {onMergeAllKinds ? <MergeAllButton kinds={legendKinds} modes={activeModes} fixedKind={fixedKind} text={text} onClick={onMergeAllKinds} className={toolButton} /> : null}
+          {onShowAllKinds ? <ResetKindsButton kinds={legendKinds} modes={activeModes} fixedKind={fixedKind} text={text} onClick={onShowAllKinds} className={toolButton} /> : null}
         </div>
         <div className="flex min-w-0 flex-col items-end gap-1">
-          {legend.length > 0 && (
-            <ul role="list" aria-label={text.legend} className={legendList}>
-              {legend.map(({ kind, label, count }) => {
-                const mode = kindMode(modes ?? SHOW_ALL_KINDS, kind, fixedKind)
-                const fixed = kind === fixedKind
-                // The artwork names the kind, as in the EASM graph; the label,
-                // count and state stay in the accessible name and the menu.
-                const name = [label, count === undefined ? undefined : String(count),
-                  mode === "hide" ? text.kindHidden : mode === "merge" ? text.kindMerged : undefined].filter(Boolean).join(" · ")
-                const open = openKind === kind
-                return (
-                  <li key={kind} className="relative flex min-w-0 items-center" data-kind-menu={kind}>
-                    <button type="button" aria-label={name} data-kind-mode={mode}
-                      aria-haspopup="menu" aria-expanded={open}
-                      onClick={() => setOpenKind(open ? null : kind)}
-                      className={cn(legendButton, mode === "hide" && "opacity-35")}>
-                      <span aria-hidden className="grid size-5 place-items-center rounded-full" style={{ backgroundColor: kindCssColor(kind) }}>
-                        <img src={kindIcon(kind)} alt="" className="size-[60%]" />
-                      </span>
-                      {mode === "merge" ? <span aria-hidden className="absolute -right-1 -bottom-1 grid size-3.5 place-items-center rounded-full border bg-background">
-                        <Layers className="size-2.5!" />
-                      </span> : null}
-                    </button>
-                    {open ? (
-                      <div role="menu" aria-label={label}
-                        className="pointer-events-auto absolute top-full right-0 z-20 mt-1 min-w-40 rounded-md border bg-popover p-1 text-popover-foreground shadow-md">
-                        <p className="m-0 flex items-center gap-2 px-2 py-1.5 text-xs font-medium">
-                          <span aria-hidden className="grid size-4 place-items-center rounded-full" style={{ backgroundColor: kindCssColor(kind) }}>
-                            <img src={kindIcon(kind)} alt="" className="size-[60%]" />
-                          </span>
-                          <span className="min-w-0 flex-1 truncate">{label}</span>
-                          {count === undefined ? null : <span className="tabular-nums text-muted-foreground">{count}</span>}
-                        </p>
-                        <div aria-hidden className="my-1 h-px bg-border" />
-                        <button type="button" role="menuitem" className={menuItem} disabled={fixed}
-                          onClick={() => { setOpenKind(null); onToggleKind?.(kind) }}>
-                          {mode === "hide" ? text.showKind : text.hideKind}
-                        </button>
-                        <button type="button" role="menuitem" className={menuItem} disabled={fixed || mode === "hide"}
-                          onClick={() => { setOpenKind(null); onMergeKind?.(kind) }}>
-                          {mode === "merge" ? text.unmergeKind : text.mergeKind}
-                        </button>
-                      </div>
-                    ) : null}
-                  </li>
-                )
-              })}
-            </ul>
-          )}
+          <KindLegend legend={legend} modes={activeModes} fixedKind={fixedKind} text={text} onToggleKind={onToggleKind} onMergeKind={onMergeKind} />
           {linkLegend && linkLegend.entries.length > 0 && (
             <ul role="list" aria-label={linkLegend.name} className={legendText}>
               {linkLegend.entries.map(({ kind, label }) => (

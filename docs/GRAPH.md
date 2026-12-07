@@ -339,15 +339,21 @@ an answer.
   filters the list to its to-dos.
 
   Each legend entry is a button carrying the kind's icon; the kind's name and
-  its subject count are in the accessible name and in the menu the button opens.
-  The menu hides that kind and leaves the entry dimmed in place, so choosing it
-  again brings the kind back; **Show all kinds** restores every kind at once.
-  The menu can also merge the kind into one group node hung directly off the
-  root with its real members below it, starting folded with `+N` so clicking
-  the badge expands just that kind's members; the same menu entry splits it
-  again. A toolbar button toggles merging every shown kind into star-shaped
-  collapsed groups around the root, and **Show all kinds** also restores every
-  kind at once. While any group or branch is collapsed, pointing at an expanded
+  its subject count are in the accessible name and in the keyboard-navigable
+  menu the button opens. The menu hides that kind (re-attaching any shown
+  descendants to their nearest visible ancestor and remembering a prior merge
+  when shown again) and leaves the entry dimmed in place; **Show all kinds**
+  reserves its toolbar slot and appears whenever a kind is hidden or only some
+  kinds are merged. A kind that holds only the anchor root stays fixed and
+  cannot be hidden or merged away. The menu can also merge a kind into one
+  group node hung directly off the root with its real members below it,
+  starting folded with `+N` so clicking the badge expands just that kind's
+  members; clicking a group node opens a member card listing its real subjects
+  with expand/fold and direct jump actions, and the same menu entry splits it
+  again. A toolbar button toggles merging every shown kind (including kinds
+  that arrive in later revisions) into star-shaped collapsed groups around the
+  root. Switching to another task or project graph resets folds and selection.
+  While any group or branch is collapsed, pointing at an expanded
   member reads its real unmerged ties from the saved graph, temporarily reveals
   the related nodes hidden inside folded groups or branches, and overlays the
   real parent and cross-branch arrows without lighting classification edges;

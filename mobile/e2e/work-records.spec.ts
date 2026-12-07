@@ -167,13 +167,16 @@ test("a paired phone fits the full kind legend and folds the established branch 
   await expect(kind(legend, "domain")).toHaveAttribute("data-kind-mode", "merge")
 
   const mergeAll = panel.getByRole("button", { name: "Merge all kinds" })
+  await expect(panel.getByRole("button", { name: "Show all kinds" })).toBeVisible()
   await mergeAll.tap()
   await expect(mergeAll).toHaveAttribute("aria-pressed", "true")
+  // Merge-all itself undoes full merging, so Show all kinds stays hidden in its reserved slot.
+  await expect(panel.getByRole("button", { name: "Show all kinds" })).toHaveCount(0)
   await expect.poll(async () => {
     const off = new Set(await hidden(stage))
     return (await scene(stage)).filter(({ id }) => !off.has(id)).length
   }).toBe(kinds.length)
-  await panel.getByRole("button", { name: "Show all kinds" }).tap()
+  await mergeAll.tap()
   await expect(mergeAll).toHaveAttribute("aria-pressed", "false")
   await expect.poll(() => hidden(stage)).toEqual([])
   await expect.poll(async () => (await scene(stage)).map(({ id }) => id).sort()).toEqual(subjectIds)

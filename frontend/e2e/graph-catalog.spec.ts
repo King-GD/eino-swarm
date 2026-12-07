@@ -78,6 +78,10 @@ test("all graph kinds stay reachable and a deep fold is shared with fullscreen",
   await writeFile(info.outputPath("work-graph-catalog-kind-menu.png"), await panel.screenshot(), { mode: 0o600 })
   await page.getByRole("menuitem", { name: "Hide this subject kind" }).click()
   await expect.poll(() => hidden(stage)).toEqual(["a-ip-primary", "a-ip-retired"])
+  // Hiding intermediate kind IP re-attaches its visible children directly under a-00-company.
+  await expect.poll(() => links(stage)).toEqual(expect.arrayContaining([
+    expect.objectContaining({ from: "a-00-company", to: "a-domain-primary" }),
+  ]))
   await stage.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
   await writeFile(info.outputPath("work-graph-catalog-kind-hidden.png"), await panel.screenshot(), { mode: 0o600 })
   await panel.getByRole("button", { name: "Show all kinds" }).click()
@@ -188,6 +192,10 @@ test("merging catalog kinds builds EASM star groups and reveals real ties when h
   const mergeAll = dialog.getByRole("button", { name: "Merge all kinds" })
   await mergeAll.click()
   await expect(mergeAll).toHaveAttribute("aria-pressed", "true")
+  await expect(mergeAll).toHaveAttribute("title", "Unmerge all kinds")
+  // Root-only Company stays fixed ("show") and Reset hides while Merge-all can undo it.
+  await expect(dialog.getByRole("button", { name: /^Company · 1$/ })).toHaveAttribute("data-kind-mode", "show")
+  await expect(dialog.getByRole("button", { name: "Show all kinds" })).toHaveCount(0)
   // Root stays unmerged at the center; all 16 non-root kinds hang directly off it as collapsed `+N` groups.
   const expectedStar = ["a-00-company", ...catalog.filter(({ id }) => id !== "company").map(({ id }) => `kind:${id}`)].sort()
   await expect.poll(() => visibleIds(large)).toEqual(expectedStar)
@@ -195,6 +203,27 @@ test("merging catalog kinds builds EASM star groups and reveals real ties when h
   await settledBadge(large, "kind:ip")
   await large.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
   await writeFile(info.outputPath("work-graph-catalog-merged.png"), await dialog.screenshot(), { mode: 0o600 })
+
+  // Clicking a folded group node opens its member detail card.
+  const largeCanvas = large.locator("canvas")
+  await expect.poll(async () => {
+    const group = (await scene(large)).find((node) => node.id === "kind:ip")
+    if (!group) return ""
+    await largeCanvas.hover({ position: { x: group.x, y: group.y } })
+    return (await large.getAttribute("data-hovered-id")) ?? ""
+  }).toBe("kind:ip")
+  await page.mouse.down()
+  await page.mouse.up()
+  const groupCard = dialog.getByRole("region", { name: "IP" })
+  await expect(groupCard).toBeVisible()
+  await expect(groupCard).toContainText("2 subjects")
+  await expect(groupCard).toContainText("203.0.113.7")
+  await page.mouse.move(4, 4)
+  await expect(large).toHaveAttribute("data-hovered-id", "")
+  await large.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+  await writeFile(info.outputPath("work-graph-catalog-group-detail.png"), await dialog.screenshot(), { mode: 0o600 })
+  await groupCard.getByRole("button", { name: "Close details" }).click()
+  await expect(groupCard).toBeHidden()
 
   // Expand `kind:ip` (+2) while the other 15 groups remain collapsed.
   await foldBadge(page, large, "kind:ip")
@@ -208,7 +237,6 @@ test("merging catalog kinds builds EASM star groups and reveals real ties when h
   // Hovering the expanded `a-ip-primary` temporarily reveals its related hidden
   // nodes (`a-domain-primary`, `a-domain-secondary`, `a-asset`) and draws the
   // real unmerged relationship arrows without lighting classification edges.
-  const largeCanvas = large.locator("canvas")
   await expect.poll(async () => {
     const ip = (await scene(large)).find((node) => node.id === "a-ip-primary")
     if (!ip) return ""

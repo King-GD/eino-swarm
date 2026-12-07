@@ -174,8 +174,11 @@ export function GraphBoard({ view, scope, runningTurnId, visible = true, connect
         graph: t("graph.graph"), legend: t("graph.legend"), empty: t("graph.empty"), fit: t("graph.fit"),
         zoomIn: t("graph.zoomIn"), zoomOut: t("graph.zoomOut"),
         hideKind: t("graph.hideKind"), showKind: t("graph.showKind"), showAllKinds: t("graph.showAllKinds"),
-        mergeKind: t("graph.mergeKind"), unmergeKind: t("graph.unmergeKind"), mergeAllKinds: t("graph.mergeAllKinds"),
+        mergeKind: t("graph.mergeKind"), unmergeKind: t("graph.unmergeKind"),
+        mergeAllKinds: t("graph.mergeAllKinds"), unmergeAllKinds: t("graph.unmergeAllKinds"),
         kindHidden: t("graph.kindHidden"), kindMerged: t("graph.kindMerged"),
+        hiddenKinds: (n) => t("graph.hiddenKinds", { n }),
+        mergedKinds: (n) => t("graph.mergedKinds", { n }),
       }}
       onSelect={select} />
   )

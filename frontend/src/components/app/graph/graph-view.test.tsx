@@ -5,7 +5,11 @@ import { mergeAllKinds, SHOW_ALL_KINDS, toggleKindMerged, toggleKindVisible } fr
 import { GraphView } from "./graph-view"
 import { kindToken, slotToken } from "./kind-style"
 
-const captured = vi.hoisted(() => ({ nodeLabel: (_node: { label: string }) => "unset" }))
+const captured = vi.hoisted(() => ({
+  nodeLabel: (_node: { label: string }) => "unset",
+  nodeVisibility: undefined as undefined | ((node: { hidden?: boolean }) => boolean),
+  linkVisibility: undefined as undefined | ((link: { source: { hidden?: boolean }; target: { hidden?: boolean } }) => boolean),
+}))
 
 vi.mock("force-graph", () => ({
   default: function ForceGraph() {
@@ -19,6 +23,8 @@ vi.mock("force-graph", () => ({
           }
         }
         if (prop === "nodeLabel") return (fn: typeof captured.nodeLabel) => { captured.nodeLabel = fn; return proxy }
+        if (prop === "nodeVisibility") return (fn?: typeof captured.nodeVisibility) => { if (fn) captured.nodeVisibility = fn; return fn ? proxy : captured.nodeVisibility }
+        if (prop === "linkVisibility") return (fn?: typeof captured.linkVisibility) => { if (fn) captured.linkVisibility = fn; return fn ? proxy : captured.linkVisibility }
         return () => proxy
       },
     })
@@ -29,8 +35,11 @@ vi.mock("force-graph", () => ({
 const text = {
   graph: "Graph", legend: "Subject kinds", empty: "Empty", fit: "Fit", zoomIn: "In", zoomOut: "Out",
   hideKind: "Hide this kind", showKind: "Show this kind", showAllKinds: "Show all kinds",
-  mergeKind: "Merge this kind", unmergeKind: "Split this kind", mergeAllKinds: "Merge all kinds",
+  mergeKind: "Merge this kind", unmergeKind: "Split this kind",
+  mergeAllKinds: "Merge all kinds", unmergeAllKinds: "Unmerge all kinds",
   kindHidden: "hidden", kindMerged: "merged",
+  hiddenKinds: (n: number) => `${n} hidden`,
+  mergedKinds: (n: number) => `${n} merged`,
 }
 const legend = [{ kind: "domain", label: "Domain", count: 2 }, { kind: "other", label: "Other", count: 1 }]
 const view = (props: Partial<React.ComponentProps<typeof GraphView>> = {}) => (
@@ -76,18 +85,51 @@ describe("the kind legend", () => {
     expect(onMergeKind).toHaveBeenCalledTimes(2)
   })
 
-  it("merges every kind from the toolbar and leaves a root-only fixed kind unmerged", () => {
+  it("merges every kind from the toolbar, swaps its tooltip, hides reset while merge-all can undo it, and leaves a root-only fixed kind unmerged", () => {
     const onMergeAllKinds = vi.fn()
-    const { rerender } = render(view({ legend, modes: SHOW_ALL_KINDS, fixedKind: "other", onMergeAllKinds }))
+    const onShowAllKinds = vi.fn()
+    const { rerender } = render(view({ legend, modes: SHOW_ALL_KINDS, fixedKind: "other", onMergeAllKinds, onShowAllKinds }))
     const all = screen.getByRole("button", { name: "Merge all kinds" })
     expect(all).toHaveAttribute("aria-pressed", "false")
+    expect(all).toHaveAttribute("title", "Merge all kinds")
+    expect(screen.queryByRole("button", { name: "Show all kinds" })).toBeNull()
     fireEvent.click(all)
     expect(onMergeAllKinds).toHaveBeenCalled()
 
-    rerender(view({ legend, modes: mergeAllKinds(SHOW_ALL_KINDS), fixedKind: "other", onMergeAllKinds }))
-    expect(screen.getByRole("button", { name: "Merge all kinds" })).toHaveAttribute("aria-pressed", "true")
+    rerender(view({ legend, modes: mergeAllKinds(SHOW_ALL_KINDS), fixedKind: "other", onMergeAllKinds, onShowAllKinds }))
+    const pressed = screen.getByRole("button", { name: "Merge all kinds" })
+    expect(pressed).toHaveAttribute("aria-pressed", "true")
+    expect(pressed).toHaveAttribute("title", "Unmerge all kinds")
+    // Merge-all itself undoes full merging, so Reset stays invisible in its reserved slot.
+    expect(screen.queryByRole("button", { name: "Show all kinds" })).toBeNull()
     expect(screen.getByRole("button", { name: "Other · 1" })).toHaveAttribute("data-kind-mode", "show")
     expect(screen.getByRole("button", { name: "Domain · 2 · merged" })).toHaveAttribute("data-kind-mode", "merge")
+  })
+
+  it("navigates a kind menu by keyboard and restores focus to its trigger on Escape", () => {
+    render(view({ legend, modes: SHOW_ALL_KINDS, onToggleKind: vi.fn(), onMergeKind: vi.fn() }))
+    const trigger = screen.getByRole("button", { name: "Domain · 2" })
+    trigger.focus()
+    fireEvent.click(trigger)
+    const menu = screen.getByRole("menu", { name: "Domain" })
+    const hideItem = screen.getByRole("menuitem", { name: "Hide this kind" })
+    const mergeItem = screen.getByRole("menuitem", { name: "Merge this kind" })
+    hideItem.focus()
+    fireEvent.keyDown(menu, { key: "ArrowDown" })
+    expect(document.activeElement).toBe(mergeItem)
+    fireEvent.keyDown(menu, { key: "ArrowUp" })
+    expect(document.activeElement).toBe(hideItem)
+    fireEvent.keyDown(document, { key: "Escape" })
+    expect(screen.queryByRole("menu", { name: "Domain" })).toBeNull()
+    expect(document.activeElement).toBe(trigger)
+  })
+
+  it("filters hidden nodes and links directly through ForceGraph visibility callbacks", () => {
+    render(view({ nodes: [{ id: "a", label: "A", slot: 0, ring: "settled" }] }))
+    expect(captured.nodeVisibility?.({ hidden: false })).toBe(true)
+    expect(captured.nodeVisibility?.({ hidden: true })).toBe(false)
+    expect(captured.linkVisibility?.({ source: { hidden: false }, target: { hidden: false } })).toBe(true)
+    expect(captured.linkVisibility?.({ source: { hidden: false }, target: { hidden: true } })).toBe(false)
   })
 
   it("draws the kind's artwork in its entry", () => {
