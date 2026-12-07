@@ -120,6 +120,7 @@ export function PhoneApp() {
   const [bindBusy, setBindBusy] = useState(false)
   const [reconnecting, setReconnecting] = useState(false)
   const [error, setError] = useState<string>()
+  const [unconfirmed, setUnconfirmed] = useState<{ owner: SavedLink; threadID?: string }>()
   const [projects, setProjects] = useState<ProjectView[]>([])
   const [threads, setThreads] = useState<ThreadView[]>([])
   const [attention, setAttention] = useState<ThreadView[]>([])
@@ -243,11 +244,6 @@ export function PhoneApp() {
     const merged = inboxThreads(next)
     const groupSig = next.groups.map((g) => `${g.id}:${g.more ? 1 : 0}:${g.cursor}`).join(",")
     const fp = rosterFingerprint(next.projects, merged, next.running, next.more, `${next.cursor}|${groupSig}`, next.attention)
-    const cur = target ?? linkRef.current
-    if (resp.path && cur) {
-      cur.path = resp.path
-      setPath(resp.path)
-    }
     takeHostName(resp)
     if (!append && fp === rosterFp.current) return
     rosterFp.current = fp
@@ -267,15 +263,20 @@ export function PhoneApp() {
   const attachPush = (next: RemoteLink) => {
     next.onPathChange = (nextPath) => {
       if (linkRef.current !== next) return
-      next.path = nextPath
       setPath(nextPath)
+    }
+    next.onRouteRecovered = () => {
+      if (linkRef.current !== next) return
+      const id = viewRef.current.threadId
+      if (id) void openThreadOn(next, id)
+      else void refreshInbox(next)
+    }
+    next.onWriteUnconfirmed = (request) => {
+      const owner = authorityRef.current
+      if (linkRef.current === next && owner) setUnconfirmed({ owner, threadID: request.thread_id })
     }
     next.onPush = (resp) => {
       if (linkRef.current !== next) return
-      if (resp.path) {
-        next.path = resp.path
-        setPath(resp.path)
-      }
       completionRead.observe(next, resp)
       commitView(applyPush(viewRef.current, resp))
     }
@@ -371,7 +372,7 @@ export function PhoneApp() {
     try {
       releasePairing = beginAnonymousPairing(uri)
       const bound = await bindFromURI(uri)
-      next = linkFromBind({ ...bound, lan: bound.offer.lan })
+      next = linkFromBind(bound)
       await next.connect(bound.saved.hubURL, bound.saved.ticket)
       bindGen.current += 1
       const gen = bindGen.current
@@ -795,13 +796,19 @@ export function PhoneApp() {
     )
   }
 
+  const writeUnconfirmed = unconfirmed && sameLinkAuthority(unconfirmed.owner, updateHost) &&
+    (!unconfirmed.threadID || unconfirmed.threadID === view.threadId) ? t("err.rpc.unconfirmed") : undefined
   const banner = (<>
     <EngineStartupBanner startup={startup} />
     <LinkBanner
       reconnecting={reconnecting}
-      error={error}
+      error={writeUnconfirmed === error ? undefined : error}
       onRetry={() => void recover(true)}
     />
+    <LinkBanner error={writeUnconfirmed} onDismiss={() => {
+      setUnconfirmed(undefined)
+      setError(previous => previous === writeUnconfirmed ? undefined : previous)
+    }} />
   </>)
   const openPcAccount = account.openAccount
     ? () => account.openAccount?.({ connected: Boolean(link?.alive()), status: webExecutionStatus })

@@ -29,4 +29,18 @@ describe("crypto session", () => {
     expect(() => cSess.open(sealed)).toThrow()
     expect(() => bSess.open(sealed)).not.toThrow()
   })
+
+  it("rejects replayed frames on the ordered relay", () => {
+    const device = generateIdentity()
+    const host = generateIdentity()
+    const { hs, msg } = initiate(device, host.pub)
+    const { sess, msg: reply } = respond(host, device.pub, msg)
+    const peer = finish(hs, reply)
+    const old = sess.seal(new Uint8Array([1]))
+    const current = sess.seal(new Uint8Array([2]))
+    expect(peer.open(current)).toEqual(new Uint8Array([2]))
+    expect(() => peer.open(old)).toThrow("replayed message")
+    expect(() => peer.open(current)).toThrow("replayed message")
+    expect(peer.open(sess.seal(new Uint8Array([3])))).toEqual(new Uint8Array([3]))
+  })
 })

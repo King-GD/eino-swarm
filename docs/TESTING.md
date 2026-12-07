@@ -7071,6 +7071,12 @@ the prompt),
 a force refresh that is already caught up, a short extract still storing a
 briefing, cancel while another refresh holds
 the gate),
+`internal/engine/session_memory_incremental_test.go` (large recovery bodies
+stay out of the refresh gate and model input, worker state still reaches the
+model, and appends or rewinds during the model call respect its read boundary),
+`internal/store/session_memory_test.go` (multiple read pages skip checkpoint
+bodies, and rewind preserves older accepted memory while retiring a removed
+attempt),
 `internal/engine/followup_test.go` (a queued follow-up starts as soon as the
 turn is `done`, even while a session briefing is still blocked on the
 summarizer; Steer on a leftover row after Stop starts that text, and a lost
@@ -8864,6 +8870,13 @@ Stop the owned app before the next round and shut down/delete only the owned
 simulator on completion. These cases do not prove physical-device or TestFlight
 delivery, or native URL/universal-link dispatch.
 
+### iOS broken-pipe regression
+
+Use the [phone simulator fixture](../mobile/README.md#simulators) to run
+`testForegroundSurvivesBrokenPipe`. Verify that the original WebView displays
+the `EPIPE` result after foregrounding and the `BrokenPipe` unified log
+identifies the real `write` and the test caller on arm64.
+
 ### Phone composer bounds and iOS focus regression (C-017)
 
 `mobile/e2e/walkthrough.spec.ts` checks the actual message/quote font size and
@@ -10242,6 +10255,35 @@ An unloaded body or null callback remains pending within the original poll.
 Native fixture behavior supplements bounded-query/RPC and
 Chromium/WebKit regression tests; it does not measure a real paired network,
 prove cold-start performance or accept a future formal release package.
+
+### Authenticated LAN transport (F-210 / C-006)
+
+`pairlink-lan-*` checks the finite handover protocol in TLC. It reaches
+direct use and fallback after an uncertain write, and rejects late TLS
+attachment, simultaneous task admission, use after authority expires, and
+automatic write replay.
+
+`mobile/e2e/lan-direct.spec.ts` opens the real PC host through the account
+fixture's authenticated WebSocket and a pinned TLS TCP socket. The browser
+bridge fixture replaces the OS socket adapter. It verifies large and near-cap
+responses and reconstructs a multi-chunk file byte for byte while the relay
+sees no large task replies. It then suppresses incoming TLS frames to exercise
+silent loss without closing the gateway connection. The relay resumes the
+same conversation with one copy of its history. Use the browser case for
+protocol integration and packaged iOS and Android for platform permissions,
+socket ownership and network transitions.
+
+On the same Wi-Fi and fixed fixture data, use the exact Mac and phone
+candidates for 30 cold opens and 30 warm reads per path. Measure first
+visible task list and transcript separately and record P50/P95 and payload
+sizes for each pairing. Verify direct delivery of a 13 KB conversation,
+an 18 KB list, a response near the plaintext frame cap, and a file with
+multiple chunks and matching bytes. The relay must observe no task frames
+while a confirmed LAN path is active. Exercise local-network permission
+refusal, Wi-Fi isolation, a direct-only packet blackhole, route change,
+binding revocation and account logout. Measure the time to restore reads on
+relay and verify that a lost write response resolves to its original
+receipt or an uncertain delivery, with one PC-side mutation.
 
 ### Engine fixture timing and Store ownership
 

@@ -4,12 +4,48 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 
 	swarm "github.com/LubyRuffy/eino-swarm"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 )
+
+func TestUnreadSteerLookupHonorsLegacyRetractionsAndTurnIdentity(t *testing.T) {
+	e := newTestEngine(t)
+	th, err := e.CreateThread("", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkpoint := store.Event{ThreadID: th.ID, TurnID: "active", Kind: KindRestartCheckpoint, Text: strings.Repeat("checkpoint", 1024)}
+	steer := store.Event{ThreadID: th.ID, TurnID: "active", Kind: KindSteer, Text: "look at this", Images: []store.ImageRef{{ID: "pasted", MIME: "image/png"}}}
+	for _, event := range []*store.Event{&checkpoint, &steer} {
+		if err := e.Store().AppendEvent(event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, candidate := range []struct {
+		turnID string
+		seq    int64
+	}{{"previous", steer.Seq}, {"active", checkpoint.Seq}} {
+		if _, err := e.unreadSteerEvent(th.ID, candidate.turnID, candidate.seq); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("lookup for %+v returned %v", candidate, err)
+		}
+	}
+	got, err := e.unreadSteerEvent(th.ID, steer.TurnID, steer.Seq)
+	if err != nil || got.Text != steer.Text || len(got.Images) != 1 || got.Images[0] != steer.Images[0] {
+		t.Fatalf("selected steer lost its input: %+v, %v", got, err)
+	}
+	// Older builds wrote a plain number and the receipt still wins when
+	// stored on another turn of the same conversation.
+	if err := e.Store().AppendEvent(&store.Event{ThreadID: th.ID, TurnID: "previous", Kind: KindSteerRetracted, Text: "\t" + strconv.FormatInt(steer.Seq, 10) + "\n"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.unreadSteerEvent(th.ID, steer.TurnID, steer.Seq); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("legacy retraction allowed the same steer: %v", err)
+	}
+}
 
 func TestReviseUnreadSteerReplacesWhatTheModelWillRead(t *testing.T) {
 	e := newTestEngine(t)

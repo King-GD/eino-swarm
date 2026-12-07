@@ -188,7 +188,11 @@ func (e *Engine) captureGoalSessionProgress(threadID, turnID string) {
 	if turnID == "" {
 		return
 	}
-	events, _ := e.store.ListEvents(threadID, 0, 0)
+	events, err := e.store.ListRecentManagerOutput(context.Background(), threadID, turnID, swarm.DefaultManagerID, goalSessionProgressKeep)
+	if err != nil {
+		e.log.Warn("could not read goal session progress", "thread", threadID, "turn", turnID, "err", err)
+		return
+	}
 	e.mergeSessionMemory(threadID, turnID, goalSessionProgress(events, turnID))
 }
 

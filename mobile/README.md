@@ -340,16 +340,18 @@ side control that opens a sheet. Android's system back returns from a
 conversation, or from that sheet, to the screen under it. The activity
 finishes only from the inbox, or from the unbound root page when this phone has
 never bound (the header Back control does the same pop). The phone talks to the PC over
-pairlink (WebSocket relay). After the ticket socket is up it sends `hello`
+Pairlink. After the authorized ticket socket is up it sends `hello`
 with a one-line model (OS + version + device) so Settings → Phone can
 name the binding. It keepalives that socket (the hub idle-drops
 a quiet connection) and reconnects a drop without unlinking. The chip is green while that socket is up and gray while it is not; a
-cable glyph means a punched LAN direct path and a cloud glyph means the
-hub relay. Native builds open a UDP socket after the ticket handshake so
-same-LAN peers can upgrade off the relay when punch succeeds. On iOS,
-allow Local Network access for direct connections to the paired computer.
-When access is denied or the direct path is unavailable, pairing uses the
-hub relay. The browser shell uses the relay. A failure says whether
+cable glyph means an authenticated local TLS connection and a cloud glyph
+means the hub relay. Native builds with TLS 1.3 send task lists, history, live
+updates and files over the local connection once confirmed. The gateway
+authorizes pairing and renews the binding in the background. On iOS, allow
+Local Network access for the local connection. A blocked or failed local
+connection uses the encrypted relay for that session while the binding is
+valid. The next authenticated connection tries the LAN again. Browser
+clients and older peers use the relay. A failure says whether
 nothing answered (server off, network cut, or a timeout, with the machine
 reason) or the server refused (its own text). `host offline` is still
 "this PC is not on the hub". It never
@@ -883,6 +885,30 @@ on a reused simulator it opens the existing local chat. It opens the native
 app's Menu, confirms the version is shown, and checks that the Android-only
 update action is absent. The test runs with XCTest even when the host desktop
 session is locked.
+
+The iOS foreground broken-pipe regression uses the disposable layout fixture
+below with `IOS_LAYOUT_SCENARIO=ios-resume-broken-pipe.swift` and
+`-only-testing:AppUITests/BindFlowTests/testForegroundSurvivesBrokenPipe`.
+The fixture makes a real native write with the read end closed when XCTest
+returns the app to the foreground. The same WebView must display the
+`EPIPE` result. A relaunch cannot satisfy the assertion.
+
+For investigation, filter the attached iPhone in Console, or run the following
+against a collected device log archive. In the simulator, use the same predicate
+with `xcrun simctl spawn "$IOS_LAYOUT_SIMULATOR" log show`. Check for a
+`SIGPIPE` entry from the test after the return to the foreground.
+
+```bash
+log show --archive /path/to/phone.logarchive \
+  --predicate 'subsystem == "com.lubyruffy.zwai" AND category == "BrokenPipe"'
+```
+
+Each entry gives the build, capture time, signal code and interrupted
+instruction as an image-relative offset with a symbol when available. On
+arm64 it also gives the saved return site. Use the matching build's dSYM when
+an app symbol is absent. This is a two-address sample at most. Framework
+wrappers can occupy both addresses. The logger records code locations, without
+request payloads or full paths. A full local channel drops diagnostic samples.
 
 Composer width regressions run on Chromium and iPhone WebKit:
 `npx playwright install chromium webkit && npm run e2e`.

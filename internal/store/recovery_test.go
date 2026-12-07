@@ -78,6 +78,27 @@ func TestRecoveryRetainsOriginalPendingToolReceiptsAndSkipsInvalidCheckpointVers
 	}
 }
 
+func TestLatestEventThroughDoesNotOpenCheckpointsAfterTheSnapshot(t *testing.T) {
+	s := open(t)
+	withThreads(t, s, "thread")
+	for _, body := range []string{"accepted", "invalid", "later"} {
+		if err := s.AppendEvent(&Event{ThreadID: "thread", Kind: "checkpoint", Text: body}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var examined []string
+	event, err := s.LatestEventOfKindThrough(t.Context(), "thread", "checkpoint", 2, func(e *Event) bool {
+		examined = append(examined, e.Text)
+		return e.Text != "invalid"
+	})
+	if err != nil || event == nil || event.Seq != 1 || strings.Join(examined, ",") != "invalid,accepted" {
+		t.Fatalf("event=%+v examined=%v err=%v", event, examined, err)
+	}
+	if event, err := s.LatestEventOfKindThrough(t.Context(), "thread", "checkpoint", 0, nil); event != nil || err != nil {
+		t.Fatalf("an empty snapshot acquired a checkpoint: %+v err=%v", event, err)
+	}
+}
+
 func TestLatestRecoveryEventPropagatesDecodeFailure(t *testing.T) {
 	s := open(t)
 	withThreads(t, s, "history", "other")

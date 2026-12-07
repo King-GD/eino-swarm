@@ -216,7 +216,7 @@ export function HostChrome({
                   <span
                     className={cn(
                       "inline-flex size-3.5 shrink-0 items-center justify-center rounded-full",
-                      selected && reconnecting
+                      selected && pathKind === "reconnecting"
                         ? "animate-pulse text-destructive"
                         : selected ? connected ? "text-[hsl(var(--online))]" : "text-muted-foreground" : host.online
                           ? "text-[hsl(var(--online))]"

@@ -14,8 +14,8 @@ import {
   unmarshalFrame,
   type Frame,
 } from "./frame"
-import { PunchController } from "./punch"
-import { openUdpSocket, type UdpSocket } from "./udp-socket"
+import { MAX_LAN_FRAME, nativeLAN, type LANAdapter, type LANStream } from "./lan-stream"
+import { LANTransport, type LANControl } from "./lan-transport"
 import { parseOffer, type Offer } from "./offer"
 import { softwareVersion } from "./app-update"
 import { deviceLabel, hubDeviceFields } from "./device"
@@ -23,8 +23,35 @@ import {
   decodeResponse,
   encodeRequest,
   nextRPCId,
+  OpAnswer,
+  OpAudioChunk,
+  OpCatalog,
+  OpDeliver,
+  OpFileChunk,
+  OpFiles,
+  OpGeneratedImageChunk,
+  OpGetCompletionLimit,
+  OpGetTimeouts,
+  OpGoalVerificationReceipt,
   OpHello,
+  OpHostUpdateCheck,
+  OpHostUpdateStart,
+  OpHostUpdateStatus,
+  OpInputImageChunk,
+  OpList,
+  OpLog,
+  OpMeta,
+  OpMore,
+  OpOpen,
+  OpProjectGet,
+  OpSend,
   OpSideChatDelta,
+  OpStart,
+  OpSteer,
+  OpStop,
+  OpTaskPanelRead,
+  OpUnwatch,
+  OpWatch,
   PROTOCOL_V,
   type RemoteRequest,
   type RemoteResponse,
@@ -47,6 +74,13 @@ const NET_CLOSED = new Set(["offline"])
 // No close frame, or the peer vanished: the browser will not say why.
 const CLOSE_DOWN = new Set([0, 1001, 1006, 1015])
 const CLOSE_CLEAN = new Set([1000, 1005])
+const RETRYABLE_LAN_READS = new Set([
+  OpAudioChunk, OpCatalog, OpFileChunk, OpFiles, OpGeneratedImageChunk, OpGetCompletionLimit, OpGetTimeouts,
+  OpGoalVerificationReceipt, OpHello, OpInputImageChunk, OpList, OpLog, OpMeta, OpMore, OpOpen, OpProjectGet,
+])
+const GATEWAY_UPDATE_OPS = new Set([OpHostUpdateCheck, OpHostUpdateStart, OpHostUpdateStatus])
+const USER_WRITE_OPS = new Set([OpAnswer, OpDeliver, OpSend, OpStart, OpSteer, OpStop])
+const WRITE_RECEIPT_MS = 1_000
 
 export type FaultKind = "network" | "remote"
 
@@ -117,6 +151,7 @@ export function remoteError(detail: string): string {
 
 export function linkError(err: unknown, managed = false): string {
   const fault = linkFault(err)
+  if (fault.message === "rpc outcome unknown") return t("err.rpc.unconfirmed")
   if (fault.message === "pc_upgrade_pending" || fault.message === "pc_pairing_busy") return t("account.upgradeFailed")
   if (fault.message === "host offline") return t(managed ? "account.hostOffline" : "scan.hostOffline")
   if (fault.kind === "remote") return remoteError(fault.message)
@@ -136,6 +171,13 @@ export type PendingWait = {
   onSideChatDelta?: (resp: RemoteResponse) => void
 }
 
+type TrackedRPC = PendingWait & {
+  request: RemoteRequest
+  raw: Uint8Array
+  via: "direct" | "relay" | "receipt"
+  deadline: number
+}
+
 export type RPCOptions = {
   dropOnTimeout?: boolean
   timeoutMs?: number
@@ -150,10 +192,8 @@ export type DeviceLinkOpts = {
   keepAliveMs?: number
   rpcTimeoutMs?: number
   version?: string
-  /** LAN UDP endpoints from the QR / saved link; preferred punch targets. */
-  lan?: string[]
   onPathChange?: (path: string) => void
-  openUdp?: typeof openUdpSocket
+  lanAdapter?: LANAdapter | null
 }
 
 export async function redeemOffer(
@@ -191,22 +231,20 @@ export function linkFromBind(bound: {
   identity: Identity
   redeemed: RedeemResult
   version: string
-  lan?: string[]
   onPathChange?: DeviceLinkOpts["onPathChange"]
-  openUdp?: DeviceLinkOpts["openUdp"]
+  lanAdapter?: DeviceLinkOpts["lanAdapter"]
 }): DeviceLink {
   return new DeviceLink(bound.identity, bound.redeemed.hostPub, bound.redeemed.sessionID, {
     version: bound.version,
-    lan: bound.lan,
     onPathChange: bound.onPathChange,
-    openUdp: bound.openUdp,
+    lanAdapter: bound.lanAdapter,
   })
 }
 
 export class DeviceLink {
   private ws: HubSocket | null = null
   private sess: Session | null = null
-  private pending = new Map<string, PendingWait>()
+  private pending = new Map<string, TrackedRPC>()
   private keepTimer = 0
   private closing = false
   private dropped = false
@@ -214,15 +252,18 @@ export class DeviceLink {
   private readonly rpcTimeoutMs: number
   private readonly version: string
   private readonly bindingScoped: boolean
-  private readonly lan: string[]
-  private readonly openUdp: typeof openUdpSocket
-  private punch: PunchController | null = null
-  private udp: UdpSocket | null = null
+  private readonly lanAdapter: LANAdapter | null
+  private lan?: LANTransport
+  private lastDisconnect?: Error
+  private desiredWatch?: string
+  private watchInFlight?: string
   path = "relay"
   sessionIDHex = ""
   onPush?: (resp: RemoteResponse) => void
   onDisconnect?: (err: Error) => void
   onPathChange?: (path: string) => void
+  onRouteRecovered?: () => void
+  onWriteUnconfirmed?: (request: RemoteRequest) => void
 
   constructor(
     readonly identity: Identity,
@@ -235,10 +276,11 @@ export class DeviceLink {
     this.rpcTimeoutMs = opts.rpcTimeoutMs ?? RPC_TIMEOUT_MS
     this.version = opts.version ?? ""
     this.bindingScoped = opts.bindingScoped ?? false
-    this.lan = opts.lan ?? []
     this.onPathChange = opts.onPathChange
-    this.openUdp = opts.openUdp ?? openUdpSocket
+    this.lanAdapter = opts.lanAdapter === undefined ? nativeLAN() : opts.lanAdapter
   }
+
+  get systemUpdateRequiresRelay(): boolean { return this.path === "direct" }
 
   alive(): boolean {
     return Boolean(this.sess && this.ws && this.ws.readyState === 1)
@@ -251,6 +293,9 @@ export class DeviceLink {
   ): Promise<void> {
     this.closing = false
     this.dropped = false
+    this.lastDisconnect = undefined
+    this.desiredWatch = undefined
+    this.watchInFlight = undefined
     const url = httpToWS(hubURL)
     const proto = TICKET_PROTO + ticket
     const ws = openHubSocket(url, proto, this.identity.pub, this.hostPub, this.sessionID, open, this.bindingScoped)
@@ -278,18 +323,24 @@ export class DeviceLink {
       })
       this.announceLabels()
       await this.handshake()
-      await this.startPunch()
+      if (!this.alive() || this.ws !== ws) throw new LinkFault("offline", "network")
       ws.onmessage = (ev) => this.onMessage(ev)
       ws.onerror = () => {
         window.setTimeout(() => {
           if (this.ws === ws) this.drop(new LinkFault("ws error", "network"))
         }, 0)
       }
-      ws.onclose = (ev) => this.drop(faultFromClose(ev))
+      ws.onclose = (ev) => { if (this.ws === ws) this.drop(faultFromClose(ev)) }
       this.startKeepAlive()
+      await this.startLAN()
+      if (!this.alive() || this.ws !== ws) throw this.lastDisconnect ?? new LinkFault("offline", "network")
     } catch (error) {
-      if (this.ws === ws) { this.ws = null; this.sess = null }
-      this.stopPunch()
+      if (this.ws === ws) {
+        this.ws = null
+        this.sess = null
+        this.stopLAN()
+        this.stopKeepAlive()
+      }
       ws.close()
       throw error
     }
@@ -375,7 +426,6 @@ export class DeviceLink {
   }
 
   private onFrame(fr: Frame) {
-    if (this.punch?.handleRelayFrame(fr)) return
     if (fr.type !== TYPE_DATA || !this.sess) return
     this.deliverSealed(fr.payload)
   }
@@ -394,11 +444,19 @@ export class DeviceLink {
     } catch {
       return
     }
-    if (resp.path && resp.path !== this.path) {
-      this.path = resp.path
-      this.onPathChange?.(this.path)
-    }
+    if (this.lan?.receiveRelay(resp) || this.lan && !this.lan.acceptRelayApplication()) return
     deliverResponse(this.pending, resp, this.onPush)
+  }
+
+  private sendRelay(raw: Uint8Array): void {
+    if (!this.ws || !this.sess || !this.alive()) throw new LinkFault("offline", "network")
+    this.ws.send(marshalFrame({
+      type: TYPE_DATA,
+      dst: this.hostPub,
+      src: this.identity.pub,
+      sessionID: this.sessionID,
+      payload: this.sess.seal(raw),
+    }))
   }
 
   async rpc(
@@ -413,6 +471,34 @@ export class DeviceLink {
       id: partial.id ?? nextRPCId(),
       ...partial,
     }
+    const watch = req.op === OpWatch || req.op === OpUnwatch
+    if (watch) this.desiredWatch = this.watchInFlight = req.id
+    try {
+      if (GATEWAY_UPDATE_OPS.has(req.op)) {
+        const wait = this.lan?.relayForSystemUpdate()
+        if (wait) await waitForRPCPath(wait, signal)
+      }
+      // Ready callbacks can start another handover before a suspended caller runs.
+      for (let wait = this.lan?.whenReady(); wait; wait = this.lan?.whenReady()) {
+        await waitForRPCPath(wait, signal)
+      }
+      if (signal?.aborted) throw new DOMException("Aborted", "AbortError")
+      if (!this.alive()) throw this.lastDisconnect ?? new LinkFault("offline", "network")
+      if (watch && this.desiredWatch !== req.id) throw new DOMException("Aborted", "AbortError")
+      return await this.sendRequest(req, opts)
+    } finally {
+      if (this.watchInFlight === req.id) this.watchInFlight = undefined
+    }
+  }
+
+  private async sendRequest(req: RemoteRequest, opts?: RPCOptions): Promise<RemoteResponse> {
+    const raw = encodeRequest(req)
+    if (raw.length > MAX_LAN_FRAME) throw new LinkFault("too_large", "remote")
+    if (this.pending.has(req.id)) throw new LinkFault("duplicate request id", "remote")
+    const stream = this.lan?.directStream()
+    const signal = opts?.signal
+    const timeout = opts?.timeoutMs ?? this.rpcTimeoutMs
+    const deadline = performance.now() + timeout
     const abort = () => {
       this.clearWait(req.id)?.reject(new DOMException("Aborted", "AbortError"))
     }
@@ -422,29 +508,22 @@ export class DeviceLink {
           opts.onSlow()
           return
         }
-        this.pending.delete(req.id)
-        const err = new LinkFault("rpc timeout", "network")
+        const pending = this.clearWait(req.id)
+        if (!pending) return
+        const err = pending.via === "direct" && !this.retryable(req)
+          ? this.unconfirmed(req) : new LinkFault("rpc timeout", "network")
         reject(err)
         // Inbox RPCs own the socket. A side read (local agent list) must
         // not tear the PC down when the walk is slow.
         if (opts?.dropOnTimeout !== false) this.drop(err)
-      }, opts?.timeoutMs ?? this.rpcTimeoutMs)
-      this.pending.set(req.id, { resolve, reject, timer, onSideChatDelta: opts?.onSideChatDelta })
+      }, timeout)
+      this.pending.set(req.id, {
+        request: req, raw, via: stream ? "direct" : "relay", resolve, reject, timer, deadline, onSideChatDelta: opts?.onSideChatDelta,
+      })
     })
     signal?.addEventListener("abort", abort, { once: true })
-    try {
-      const raw = marshalFrame({
-        type: TYPE_DATA,
-        dst: this.hostPub,
-        src: this.identity.pub,
-        sessionID: this.sessionID,
-        payload: this.sess.seal(encodeRequest(req)),
-      })
-      const via = this.punch ? await this.punch.sendSealedData(raw) : "relay"
-      if (via !== "direct") this.ws.send(raw)
-    } catch {
-      this.drop(new LinkFault("offline", "network"))
-    }
+    if (stream) this.sendDirect(stream, raw)
+    else this.sendApplicationRelay(raw)
     try {
       return await p
     } finally {
@@ -455,7 +534,7 @@ export class DeviceLink {
   close() {
     this.closing = true
     this.stopKeepAlive()
-    this.stopPunch()
+    this.stopLAN()
     const ws = this.ws
     this.ws = null
     this.sess = null
@@ -467,46 +546,87 @@ export class DeviceLink {
     }
   }
 
-  private async startPunch() {
-    if (!this.sess || !this.ws) return
-    this.stopPunch()
-    const punch = new PunchController(
-      this.hostPub,
-      this.identity.pub,
-      this.sessionID,
-      {
-        sendRelay: (fr) => {
-          if (!this.ws || this.ws.readyState !== 1) return
-          try {
-            this.ws.send(marshalFrame(fr))
-          } catch {
-            this.drop(new LinkFault("offline", "network"))
-          }
-        },
-        onPath: (path) => {
-          this.path = path
-          this.onPathChange?.(path)
-        },
+  private startLAN(): Promise<void> | undefined {
+    this.stopLAN()
+    if (!this.lanAdapter) return
+    const lan = new LANTransport(this.lanAdapter, {
+      relay: raw => this.sendRelay(raw),
+      directResponse: resp => deliverResponse(this.pending, resp, this.onPush),
+      receipt: control => this.readWriteReceipt(control),
+      onFence: () => this.setPath("reconnecting"),
+      onPath: (path, recovered) => {
+        this.setPath(path)
+        if (!recovered) return
+        this.resumeAfterDirectLoss(lan)
+        if (this.alive() && !this.watchInFlight) this.onRouteRecovered?.()
       },
-      this.lan,
-    )
-    punch.attachSession(this.sess)
-    const udp = await this.openUdp((from, bytes) => {
-      const fr = punch.handleUdp(from, bytes)
-      if (fr?.type === TYPE_DATA) this.deliverSealed(fr.payload)
+      onUnavailable: () => this.drop(new LinkFault("offline", "network")),
     })
-    this.udp = udp
-    punch.attachUdp(udp)
-    this.punch = punch
-    punch.start()
+    this.lan = lan
+    return lan.start()
   }
 
-  private stopPunch() {
-    this.punch?.stop()
-    this.punch = null
-    const udp = this.udp
-    this.udp = null
-    void udp?.close()
+  private stopLAN(): void {
+    this.lan?.close()
+    this.lan = undefined
+    this.setPath("relay")
+  }
+
+  private setPath(path: string): void {
+    if (this.path === path) return
+    this.path = path
+    this.onPathChange?.(path)
+  }
+
+  private sendApplicationRelay(raw: Uint8Array): void {
+    try { this.sendRelay(raw) } catch { this.drop(new LinkFault("offline", "network")) }
+  }
+
+  private sendDirect(stream: LANStream, raw: Uint8Array): void {
+    void stream.send(raw).catch(() => this.lan?.lostDirect(stream))
+  }
+
+  private retryable(request: RemoteRequest): boolean {
+    if (request.op === OpWatch || request.op === OpUnwatch) return request.id === this.desiredWatch
+    if (request.op === OpTaskPanelRead) return Boolean(request.transfer_id)
+    return RETRYABLE_LAN_READS.has(request.op)
+  }
+
+  private resumeAfterDirectLoss(lan: LANTransport): void {
+    for (const [id, waiting] of this.pending) {
+      if (waiting.via !== "direct") continue
+      if (this.retryable(waiting.request)) {
+        waiting.via = "relay"
+        this.sendApplicationRelay(waiting.raw)
+      } else if (waiting.request.op === OpWatch || waiting.request.op === OpUnwatch) {
+        this.clearWait(id)?.reject(new DOMException("Aborted", "AbortError"))
+      } else {
+        waiting.via = "receipt"
+        window.clearTimeout(waiting.timer)
+        const wait = Math.max(0, Math.min(WRITE_RECEIPT_MS, waiting.deadline - performance.now()))
+        waiting.timer = window.setTimeout(() => this.rejectUnconfirmed(id), wait)
+        lan.readReceipt(id)
+      }
+    }
+  }
+
+  private readWriteReceipt(control: LANControl): void {
+    const id = control.nonce
+    if (!id || this.pending.get(id)?.via !== "receipt") return
+    const response = control.receipt
+    if (control.type === "receipt_result" && response?.id === id && response.v === PROTOCOL_V && typeof response.ok === "boolean") {
+      deliverResponse(this.pending, response)
+    } else this.rejectUnconfirmed(id)
+  }
+
+  private rejectUnconfirmed(id: string): void {
+    const wait = this.clearWait(id)
+    if (wait) wait.reject(this.unconfirmed(wait.request))
+  }
+
+  private unconfirmed(request: RemoteRequest): LinkFault {
+    if (USER_WRITE_OPS.has(request.op)) this.onWriteUnconfirmed?.(request)
+    return new LinkFault("rpc outcome unknown", "network")
   }
 
   private startKeepAlive() {
@@ -544,8 +664,9 @@ export class DeviceLink {
   private drop(err: Error) {
     if (this.closing || this.dropped) return
     this.dropped = true
+    this.lastDisconnect = err
     this.stopKeepAlive()
-    this.stopPunch()
+    this.stopLAN()
     const ws = this.ws
     this.ws = null
     this.sess = null
@@ -571,8 +692,23 @@ export class DeviceLink {
     this.pending.clear()
     for (const wait of waiting) {
       window.clearTimeout(wait.timer)
-      wait.reject(err)
+      const ambiguous = wait.via === "receipt" || wait.via === "direct" && !this.retryable(wait.request)
+      wait.reject(ambiguous ? this.unconfirmed(wait.request) : err)
     }
+  }
+}
+
+async function waitForRPCPath(wait: Promise<void>, signal?: AbortSignal): Promise<void> {
+  if (!signal) return wait
+  if (signal.aborted) throw new DOMException("Aborted", "AbortError")
+  let abort!: () => void
+  try {
+    await Promise.race([wait, new Promise<void>((_, reject) => {
+      abort = () => reject(new DOMException("Aborted", "AbortError"))
+      signal.addEventListener("abort", abort, { once: true })
+    })])
+  } finally {
+    signal.removeEventListener("abort", abort)
   }
 }
 
@@ -625,7 +761,7 @@ export async function openSaved(
   saved: SavedLink,
   identity = loadOrCreateIdentity(),
   open?: (url: string, protocol: string) => WebSocket,
-  opts: Pick<DeviceLinkOpts, "onPathChange" | "openUdp"> = {},
+  opts: Pick<DeviceLinkOpts, "onPathChange" | "lanAdapter"> = {},
 ): Promise<DeviceLink> {
   const link = new DeviceLink(
     identity,
@@ -634,9 +770,8 @@ export async function openSaved(
     {
       version: await softwareVersion(),
       bindingScoped: Boolean(saved.gatewayOwnerID),
-      lan: saved.lan,
       onPathChange: opts.onPathChange,
-      openUdp: opts.openUdp,
+      lanAdapter: opts.lanAdapter,
     },
   )
   await link.connect(saved.hubURL, saved.ticket, open)

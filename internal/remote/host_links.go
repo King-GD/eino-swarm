@@ -7,6 +7,7 @@ import (
 	"github.com/LubyRuffy/eino-swarm/internal/config"
 	"github.com/LubyRuffy/eino-swarm/internal/update"
 	"github.com/LubyRuffy/pairlink/client"
+	"github.com/LubyRuffy/pairlink/crypto"
 	"github.com/LubyRuffy/pairlink/protocol"
 )
 
@@ -17,13 +18,17 @@ type hostLinkGroup struct {
 	ctx     context.Context
 	cancel  context.CancelFunc
 	current map[string]*hostLink
+	revoked map[string]struct{}
 	wg      sync.WaitGroup
 }
 
 type hostLink struct {
-	ctx    context.Context
-	cancel context.CancelFunc
-	done   chan struct{}
+	ctx       context.Context
+	cancel    context.CancelFunc
+	done      chan struct{}
+	sessionID string
+	deviceFP  string
+	lan       *hostLAN
 }
 
 type hostStop struct {
@@ -75,12 +80,20 @@ func (h *Host) acceptLink(owner *hostLinkGroup, l *client.Link) {
 		h.mu.Unlock()
 		return
 	}
+	if _, revoked := owner.revoked[l.SessionID()]; revoked {
+		h.mu.Unlock()
+		return
+	}
 	peer := string(l.PeerPub)
 	if old := owner.current[peer]; old != nil {
 		old.cancel()
 	}
 	ctx, cancel := context.WithCancel(owner.ctx)
-	active := &hostLink{ctx: ctx, cancel: cancel, done: make(chan struct{})}
+	active := &hostLink{
+		ctx: ctx, cancel: cancel, done: make(chan struct{}),
+		sessionID: l.SessionID(), deviceFP: crypto.Fingerprint(l.PeerPub),
+		lan: newHostLAN(ctx, cancel, l.Send),
+	}
 	owner.current[peer] = active
 	owner.wg.Add(1)
 	cfg := h.cfg.Remote
@@ -114,32 +127,57 @@ func (h *Host) serveLink(owner *hostLinkGroup, peer string, active *hostLink, l 
 	pump.hostUpdateAccess = func() (*update.HostService, string, bool) {
 		h.mu.Lock()
 		defer h.mu.Unlock()
-		// The phone uses the hub relay, where each frame is checked against
-		// its binding. A cached direct path has no such revocation guarantee.
-		current := h.links == owner && owner.current[peer] == active &&
-			active.ctx.Err() == nil && l.Path() == protocol.PathRelay
+		current := h.links == owner && owner.current[peer] == active && active.ctx.Err() == nil
 		return h.hostUpdater, h.version, current
 	}
-	// A watch may already be waiting for sendMu when cancellation wins. Check
-	// after that lock too, before entering the old Link's transport. A write
-	// already in the dependency remains governed by its own write deadline.
-	send := pump.send
-	pump.send = func(raw []byte) error {
-		if err := active.ctx.Err(); err != nil {
-			return err
-		}
-		return send(raw)
-	}
+	pump.hostUpdateRelay = active.lan.isRelay
+	pump.pathFn = active.lan.path
+	pump.send = active.lan.send
 	defer pump.Close()
-	for {
-		select {
-		case <-active.ctx.Done():
-			return
-		case msg, ok := <-l.Recv():
-			if !ok || active.ctx.Err() != nil {
-				return
-			}
-			pump.Dispatch(msg)
+	active.lan.serve(l.Recv(), pump)
+}
+
+func (h *Host) liveLANPaths(rows []Binding) []Binding {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.links == nil {
+		return rows
+	}
+	for i := range rows {
+		row := &rows[i]
+		if !row.Online {
+			continue
 		}
+		for _, link := range h.links.current {
+			if row.SessionID == link.sessionID && row.DeviceFP == link.deviceFP && link.lan.path() == protocol.PathDirect {
+				row.Path = protocol.PathDirect
+				break
+			}
+		}
+	}
+	return rows
+}
+
+func (h *Host) revokeLANBinding(owner *hostLinkGroup, binding client.BindingView) {
+	h.mu.Lock()
+	var retire []*hostLAN
+	if h.links == owner {
+		if binding.SessionID != "" {
+			if owner.revoked == nil {
+				owner.revoked = make(map[string]struct{})
+			}
+			owner.revoked[binding.SessionID] = struct{}{}
+		}
+		for _, link := range owner.current {
+			matches := binding.SessionID == link.sessionID && binding.DeviceFP == link.deviceFP
+			if matches || binding.ID == "" && !link.lan.isRelay() {
+				link.cancel()
+				retire = append(retire, link.lan)
+			}
+		}
+	}
+	h.mu.Unlock()
+	for _, link := range retire {
+		link.revoke()
 	}
 }

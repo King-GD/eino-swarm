@@ -35,16 +35,20 @@ func (e *Engine) record(ev store.Event) {
 		return
 	}
 	e.recordMu.Lock()
+	defer e.recordMu.Unlock()
+	e.recordLocked(ev)
+}
+
+// recordLocked uses the ordinary persist-before-broadcast path under recordMu.
+func (e *Engine) recordLocked(ev store.Event) {
 	if ev.TurnID != "" {
 		if _, dropped := e.droppedTurns[ev.TurnID]; dropped {
-			e.recordMu.Unlock()
 			return
 		}
 	}
 	if err := e.store.AppendEvent(&ev); err != nil {
 		e.logPersistFailure("could not persist an event", err, "thread", ev.ThreadID, "kind", ev.Kind)
 		if errors.Is(err, store.ErrNotFound) {
-			e.recordMu.Unlock()
 			return
 		}
 		// Live tool output is still useful after a storage failure. It cannot
@@ -58,7 +62,6 @@ func (e *Engine) record(ev store.Event) {
 		e.persistManagerAnswer(ev.ThreadID, ev.TurnID, ev.Text)
 	}
 	e.broadcast(ev)
-	e.recordMu.Unlock()
 }
 
 // RewoundLiveEvent rejects volatile frames queued before their turn was

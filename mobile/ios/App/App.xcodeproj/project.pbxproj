@@ -11,6 +11,7 @@
 		4D22ABE92AF431CB00220026 /* CapApp-SPM in Frameworks */ = {isa = PBXBuildFile; productRef = 4D22ABE82AF431CB00220026 /* CapApp-SPM */; };
 		50379B232058CBB4000EE86E /* capacitor.config.json in Resources */ = {isa = PBXBuildFile; fileRef = 50379B222058CBB4000EE86E /* capacitor.config.json */; };
 		504EC3081FED79650016851F /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 504EC3071FED79650016851F /* AppDelegate.swift */; };
+		B12D90031FED79650016851F /* BrokenPipeDiagnostics.c in Sources */ = {isa = PBXBuildFile; fileRef = B12D90021FED79650016851F /* BrokenPipeDiagnostics.c */; };
 		C1720021FED79650016851F1 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1720011FED79650016851F1 /* SceneDelegate.swift */; };
 		504EC30D1FED79650016851F /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 504EC30B1FED79650016851F /* Main.storyboard */; };
 		504EC30F1FED79650016851F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 504EC30E1FED79650016851F /* Assets.xcassets */; };
@@ -19,7 +20,10 @@
 		A11F11E00000000000000003 /* BindFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11F11E00000000000000001 /* BindFlowTests.swift */; };
 		B0D7E0021FED79650016851F /* StreamBodyPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0D7E0011FED79650016851F /* StreamBodyPlugin.swift */; };
 		B0D7E0061FED79650016851F /* LoopbackMediaPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0D7E0051FED79650016851F /* LoopbackMediaPlugin.swift */; };
-		B0D7E0121FED79650016851F /* PairlinkUDPPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0D7E0111FED79650016851F /* PairlinkUDPPlugin.swift */; };
+		B0D7E0141FED79650016851F /* PairlinkLANPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0D7E0131FED79650016851F /* PairlinkLANPlugin.swift */; };
+		B0D7E0161FED79650016851F /* PairlinkLANFrame.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0D7E0151FED79650016851F /* PairlinkLANFrame.swift */; };
+		B0D7E0171FED79650016851F /* PairlinkLANFrame.swift in Test Sources */ = {isa = PBXBuildFile; fileRef = B0D7E0151FED79650016851F /* PairlinkLANFrame.swift */; };
+		B0D7E0191FED79650016851F /* PairlinkLANFrameTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0D7E0181FED79650016851F /* PairlinkLANFrameTests.swift */; };
 		B0D7E0041FED79650016851F /* BridgeViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0D7E0031FED79650016851F /* BridgeViewController.swift */; };
 		B00757021FED79650016851F /* IOSBootstrap.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00757011FED79650016851F /* IOSBootstrap.swift */; };
 		F12200021FED79650016851F /* FileSavePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = F12200011FED79650016851F /* FileSavePlugin.swift */; };
@@ -33,6 +37,8 @@
 		50379B222058CBB4000EE86E /* capacitor.config.json */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.json; path = capacitor.config.json; sourceTree = "<group>"; };
 		504EC3041FED79650016851F /* App.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = App.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		504EC3071FED79650016851F /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		B12D90011FED79650016851F /* BrokenPipeDiagnostics.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = BrokenPipeDiagnostics.h; sourceTree = "<group>"; };
+		B12D90021FED79650016851F /* BrokenPipeDiagnostics.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = BrokenPipeDiagnostics.c; sourceTree = "<group>"; };
 		C1720011FED79650016851F1 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		504EC30C1FED79650016851F /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/Main.storyboard; sourceTree = "<group>"; };
 		504EC30E1FED79650016851F /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -43,7 +49,9 @@
 		A11F11E00000000000000001 /* BindFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BindFlowTests.swift; sourceTree = "<group>"; };
 		B0D7E0011FED79650016851F /* StreamBodyPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamBodyPlugin.swift; sourceTree = "<group>"; };
 		B0D7E0051FED79650016851F /* LoopbackMediaPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoopbackMediaPlugin.swift; sourceTree = "<group>"; };
-		B0D7E0111FED79650016851F /* PairlinkUDPPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairlinkUDPPlugin.swift; sourceTree = "<group>"; };
+		B0D7E0131FED79650016851F /* PairlinkLANPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairlinkLANPlugin.swift; sourceTree = "<group>"; };
+		B0D7E0151FED79650016851F /* PairlinkLANFrame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairlinkLANFrame.swift; sourceTree = "<group>"; };
+		B0D7E0181FED79650016851F /* PairlinkLANFrameTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairlinkLANFrameTests.swift; sourceTree = "<group>"; };
 		B0D7E0031FED79650016851F /* BridgeViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BridgeViewController.swift; sourceTree = "<group>"; };
 		B00757011FED79650016851F /* IOSBootstrap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSBootstrap.swift; sourceTree = "<group>"; };
 		F12200011FED79650016851F /* FileSavePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileSavePlugin.swift; sourceTree = "<group>"; };
@@ -95,12 +103,15 @@
 			children = (
 				50379B222058CBB4000EE86E /* capacitor.config.json */,
 				504EC3071FED79650016851F /* AppDelegate.swift */,
+				B12D90011FED79650016851F /* BrokenPipeDiagnostics.h */,
+				B12D90021FED79650016851F /* BrokenPipeDiagnostics.c */,
 				C1720011FED79650016851F1 /* SceneDelegate.swift */,
 				B0D7E0031FED79650016851F /* BridgeViewController.swift */,
 				B00757011FED79650016851F /* IOSBootstrap.swift */,
 				B0D7E0011FED79650016851F /* StreamBodyPlugin.swift */,
 				B0D7E0051FED79650016851F /* LoopbackMediaPlugin.swift */,
-				B0D7E0111FED79650016851F /* PairlinkUDPPlugin.swift */,
+				B0D7E0131FED79650016851F /* PairlinkLANPlugin.swift */,
+				B0D7E0151FED79650016851F /* PairlinkLANFrame.swift */,
 				F12200011FED79650016851F /* FileSavePlugin.swift */,
 				F12200031FED79650016851F /* FileSavePayload.swift */,
 				504EC30B1FED79650016851F /* Main.storyboard */,
@@ -118,6 +129,7 @@
 			children = (
 				A11F11E00000000000000001 /* BindFlowTests.swift */,
 				F12200061FED79650016851F /* FileSavePayloadTests.swift */,
+				B0D7E0181FED79650016851F /* PairlinkLANFrameTests.swift */,
 			);
 			path = AppUITests;
 			sourceTree = "<group>";
@@ -237,10 +249,12 @@
 			buildActionMask = 2147483647;
 			files = (
 				504EC3081FED79650016851F /* AppDelegate.swift in Sources */,
+				B12D90031FED79650016851F /* BrokenPipeDiagnostics.c in Sources */,
 				C1720021FED79650016851F1 /* SceneDelegate.swift in Sources */,
 				B0D7E0021FED79650016851F /* StreamBodyPlugin.swift in Sources */,
 				B0D7E0061FED79650016851F /* LoopbackMediaPlugin.swift in Sources */,
-				B0D7E0121FED79650016851F /* PairlinkUDPPlugin.swift in Sources */,
+				B0D7E0141FED79650016851F /* PairlinkLANPlugin.swift in Sources */,
+				B0D7E0161FED79650016851F /* PairlinkLANFrame.swift in Sources */,
 				F12200021FED79650016851F /* FileSavePlugin.swift in Sources */,
 				F12200041FED79650016851F /* FileSavePayload.swift in Sources */,
 				B0D7E0041FED79650016851F /* BridgeViewController.swift in Sources */,
@@ -255,6 +269,8 @@
 				A11F11E00000000000000003 /* BindFlowTests.swift in Sources */,
 				F12200051FED79650016851F /* FileSavePayload.swift in Test Sources */,
 				F12200071FED79650016851F /* FileSavePayloadTests.swift in Sources */,
+				B0D7E0171FED79650016851F /* PairlinkLANFrame.swift in Test Sources */,
+				B0D7E0191FED79650016851F /* PairlinkLANFrameTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -342,6 +358,7 @@
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OBJC_BRIDGING_HEADER = App/BrokenPipeDiagnostics.h;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 			};
 			name = Debug;
@@ -436,6 +453,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.lubyruffy.zwai;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "";
+				SWIFT_OBJC_BRIDGING_HEADER = App/BrokenPipeDiagnostics.h;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};

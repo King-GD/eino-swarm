@@ -112,7 +112,7 @@ func (h *Host) prepareStartLocked(parent context.Context) (*hostStart, bool) {
 	attempt := &hostStart{
 		ctx: ctx, cancel: cancel, done: make(chan struct{}), private: cfg.Remote.AuthMode == config.RemoteAuthAccount,
 		config: client.Config{
-			HubURL: cfg.Remote.HubURL, Identity: id, Token: token,
+			HubURL: cfg.Remote.HubURL, Identity: id, Token: token, DisableUDP: true,
 			KeepAlive: h.keepAlive,
 			Name:      config.SeedRemoteDisplayName(cfg.Remote.DisplayName), Version: h.version,
 		},

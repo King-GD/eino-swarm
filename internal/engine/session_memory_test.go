@@ -207,8 +207,8 @@ func TestRefreshSessionMemoryMissingProviderIsRecorded(t *testing.T) {
 	if err := e.Store().UpdateThread(th.ID, map[string]any{"provider_id": "no-such-provider"}); err != nil {
 		t.Fatal(err)
 	}
-	th, _ = e.Store().GetThread(th.ID)
-	err := e.refreshSessionMemory(context.Background(), th.ID, turn.ID, th, nil, 0, "keep going")
+	e.record(store.Event{ThreadID: th.ID, TurnID: turn.ID, Kind: KindUser, Text: "keep going"})
+	err := e.syncSessionMemory(t.Context(), th.ID, turn.ID, true)
 	if err == nil {
 		t.Fatal("a missing provider must surface")
 	}

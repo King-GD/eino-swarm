@@ -20,6 +20,7 @@ describe("path indicator surface", () => {
   it("keeps reconnect and offline separate from the data plane", () => {
     expect(pathIndicatorKind({ path: "direct", connected: false })).toBe("offline")
     expect(pathIndicatorKind({ path: "relay", connected: true, reconnecting: true })).toBe("reconnecting")
+    expect(pathIndicatorKind({ path: "reconnecting", connected: true })).toBe("reconnecting")
     expect(pathIndicatorIcon("offline")).toBe("cloud-off")
     expect(pathIndicatorIcon("reconnecting")).toBe("refresh-cw")
   })
