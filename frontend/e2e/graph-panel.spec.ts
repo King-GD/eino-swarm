@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process"
 import { mkdir, realpath, writeFile } from "node:fs/promises"
 import { join, sep } from "node:path"
 import type { GraphSubject, GraphView } from "../src/lib/graph/types"
+import { graphFilesModel } from "./graph-file-fixture"
 
 type Scene = { id: string; ring: string; x: number; y: number }
 type Stage = HTMLDivElement & {
@@ -142,7 +143,8 @@ test("work records paint linked tool results automatically and allow explicit re
   await expect(created).toBeOK()
   const { thread } = await created.json()
   const threadPath = `/api/threads/${thread.id}`
-  const sent = await request.post(`${threadPath}/turns`, { data: { text: "Gather and write a short report." } })
+  await expect(await request.patch(threadPath, { data: { model: graphFilesModel } })).toBeOK()
+  const sent = await request.post(`${threadPath}/turns`, { data: { text: "Deliver a summary and a source list." } })
   await expect(sent).toBeOK()
   const { turn } = await sent.json()
   await expect.poll(async () => {
@@ -199,8 +201,12 @@ test("work records paint linked tool results automatically and allow explicit re
   const graph = await (await request.get(`${threadPath}/graph`)).json() as GraphView
   expect(graph.revision).toBe(recorded.revision)
   const files = graph.subjects.filter((subject) => subject.kind === "file")
-  expect(files.length).toBeGreaterThan(0)
-  expect(files.every((file) => file.name.endsWith(".md") && file.attrs.path === file.name && file.evidence?.length)).toBe(true)
+  expect(files).toHaveLength(2)
+  expect(files.every((file) => file.name.includes("/results/") && file.attrs.path === file.name && file.evidence?.length)).toBe(true)
+  const trace = await (await request.get(`/api/trace/${turn.id}`)).json()
+  const processReceipts = trace.events.filter((event: { kind: string; tool_call_id?: string }) =>
+    event.kind === "tool_result" && ["working-write", "working-read"].includes(event.tool_call_id ?? ""))
+  expect(processReceipts).toHaveLength(2)
   expect(graph.links.some((link) => link.rel === "in_directory")).toBe(false)
   await expect.poll(async () => (await scene(stage)).map(({ id }) => id).sort()).toEqual(graph.subjects.map(({ id }) => id).sort())
   const admitted = page.waitForResponse((res) => new URL(res.url()).pathname === `${threadPath}/graph/enrich` && res.request().method() === "POST")
@@ -240,7 +246,8 @@ test("archived task recovery reopens the original work records and its project s
     }).toBe("done")
     await expect.poll(async () => (await (await request.get(threadPath)).json()).status.running).toBe(false)
   }
-  const sent = await request.post(`${threadPath}/turns`, { data: { text: "Gather and write a short report." } })
+  await expect(await request.patch(threadPath, { data: { model: graphFilesModel } })).toBeOK()
+  const sent = await request.post(`${threadPath}/turns`, { data: { text: "Deliver a summary and a source list." } })
   await expect(sent).toBeOK()
   await waitForTurn((await sent.json()).turn.id)
   const replayed = await request.post(`${threadPath}/graph/extract`)
@@ -259,7 +266,7 @@ test("archived task recovery reopens the original work records and its project s
   expect(task.links.some(({ rel }) => rel === "in_directory")).toBe(false)
   const projectRoot = await realpath(share)
   const files = task.subjects.filter(({ kind }) => kind === "file")
-  expect(files.length).toBeGreaterThan(1)
+  expect(files).toHaveLength(2)
   for (const file of files) {
     expect((await realpath(String(file.attrs.path))).startsWith(projectRoot + sep)).toBe(true)
   }

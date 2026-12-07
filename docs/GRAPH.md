@@ -154,7 +154,9 @@ Bulk search results and directories expanded from file paths are left out when
 only the old replay created or used them. A fetch, another finding, or an attached
 to-do can keep a result in the graph. A legacy physical-address row for an IP
 literal shares the existing same-owner IP node when the canonical key matches;
-its incident links follow the IP node. Original rows and receipts are retained.
+its incident links follow the IP node. Task and project views also omit process
+files and their incident links when the original receipts identify them.
+Project merges use the same view. The stored records and turn receipts remain.
 
 ## To-dos
 
@@ -214,6 +216,15 @@ source keys as manual replay and publishes ordinary graph revisions. It does
 not execute the tools again or infer to-do completion. Pending work survives a
 restart. Clearing a task's graph cancels its pending automatic recording. Older
 turns are still available to explicit extraction.
+
+The task's bound `work/` directory holds intermediate files. When a paired
+agent write is the first recorded operation on a file there, work records skip
+that file and the links to it. Reading the file back keeps its tool receipt
+without making it a graph subject. The same rule applies to model writes.
+An earlier successful read or edit keeps existing material eligible. An exact
+absolute or task-relative path named by the user also keeps the file eligible.
+Deliverables under `results/`, files outside the bound work directory and
+older files without enough provenance keep the existing rules.
 
 The ordinary write tool schema requires a `links` array for new relationships.
 Give each new subject used by a relationship a `ref`. The evidence must support
@@ -349,7 +360,8 @@ an answer.
   pair keeps its direct receipt and can gain its task link on resume. A file and
   its optional task link commit together with the completion receipt. Older
   receipts remain valid, including a pending file result whose original pair
-  had already committed. A completed source is skipped on later runs.
+  had already committed. A skipped process file receives a completion receipt
+  with no graph items. Subsequent replay and automatic recovery reuse it.
   Appending preserves historical records and receipts. The explicit clear
   choice deletes them, including any records local replay
   cannot reconstruct, and starts with a fresh set of source receipts. Its

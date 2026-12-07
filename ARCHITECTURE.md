@@ -2901,11 +2901,13 @@ planning and already read-only turns use `read_graph`. Answer admission is
 independent of graph coverage. A successful newly admitted turn can leave
 pending local projection work. One engine-owned worker applies supported
 paired file and web receipts for that source turn with the existing replay
-keys. Restore can continue pending work and clear retires it. The worker has
-no model or tool execution path. An explicit
-merge validates the selected project against current task membership and
-copies the committed task graph in one transaction. It reuses identity
-matching and additive writes and uses a project revision as its receipt.
+keys. The store uses the persisted task binding and paired file operations to
+omit agent-written process files from the graph and record their source keys as
+processed. The same check applies to model batches. Restore can continue pending
+work and clear retires it. The worker has no model or tool execution path.
+An explicit merge validates the selected project against current task
+membership and copies the curated task graph in one transaction. It reuses
+identity matching and additive writes and uses a project revision as its receipt.
 
 A selected-text correction starts from one durable transcript event. Desktop,
 Web and paired phone submit a task and data generation. The engine admits
@@ -2993,9 +2995,9 @@ running state, never stored.
 
 The store applies the same legacy-record curation to snapshots, digests and
 project merges. It resolves duplicate IP identities and uses paired tool and
-write receipts to identify uncorroborated search results and directories
-generated solely from file paths. The shared
-graph canvas computes weak connectivity from its effective page. When it finds
+write receipts to identify uncorroborated search results, directories generated
+solely from file paths and process files under a task's bound work directory.
+The shared graph canvas computes weak connectivity from its effective page. When it finds
 more than one component, a scope marker connects the components with dashed
 membership links. Those links exist only in the render data.
 

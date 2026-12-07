@@ -72,6 +72,9 @@ func curateGraphWithHistory(tx *gorm.DB, owner string, history bool) (graphCurat
 	if err := curation.excludeReplayNoise(tx, owner, legacy); err != nil {
 		return graphCuration{}, err
 	}
+	if err := curation.excludeProcessFiles(tx, owner); err != nil {
+		return graphCuration{}, err
+	}
 	if err := curation.findIPAliases(tx, owner); err != nil {
 		return graphCuration{}, err
 	}

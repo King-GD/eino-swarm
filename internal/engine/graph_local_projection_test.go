@@ -21,7 +21,7 @@ func TestNewTurnRecordsItsFileWithoutAnEnrichmentRequest(t *testing.T) {
 	e, requests := newScheduleCompletionHTTPEngine(t, func(w http.ResponseWriter, _ *http.Request, step int, req scheduleCompletionRequest) {
 		switch step {
 		case 1:
-			panelAdmissionCall(w, req, "write-artifact", "write", `{"file_path":"report.txt","content":"Measurements\n"}`)
+			panelAdmissionCall(w, req, "write-artifact", "write", `{"file_path":"../results/report.txt","content":"Measurements\n"}`)
 		case 2:
 			writeContextFlowReply(w, req.Stream, map[string]any{"content": "I saved the measurements."}, "stop")
 		default:
