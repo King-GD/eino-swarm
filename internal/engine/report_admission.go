@@ -47,7 +47,7 @@ func (e *Engine) reportScheduleContextJSON(ctx context.Context, threadID, turnID
 	var evidence []store.Schedule
 	var failure *scheduleAnswerError
 	if report.findings != "" {
-		evidence, failure = e.verifyScheduleAnswer(ctx, report.turn, []string{report.findings}, report.committedRearm...)
+		evidence, failure = e.verifyScheduleAnswer(ctx, report.turn, []string{report.findings}, false, report.committedRearm...)
 	}
 	if failure == nil {
 		var history *store.HistoryEvidence
@@ -178,7 +178,7 @@ func (e *Engine) prepareScheduleReport(ctx context.Context, threadID, turnID, ar
 
 	receiptFields := map[string]any{"ok": true, "quiet": quiet, "armed_this_turn": false}
 	if len(committedRearm) > 0 {
-		receiptFields = scheduleArmedFields(sch)
+		receiptFields = scheduleArmedReceiptFields(sch)
 		receiptFields["quiet"] = quiet
 	}
 	report := &preparedScheduleReport{receipt: receiptFields, turn: turn, findings: findings, quiet: quiet, committedRearm: committedRearm, historyReport: historyReport,

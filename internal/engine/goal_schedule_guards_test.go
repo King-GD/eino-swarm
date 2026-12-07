@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -43,7 +44,7 @@ func TestNewWakeOwnershipSurvivesRestartWithoutGuessingTheLatestTurn(t *testing.
 func TestGoalToolScopeErrorsStayRecoverable(t *testing.T) {
 	e, thread, turn, _ := goalScheduledTurn(t, store.ScheduleCreatedManager, store.ScheduleThread, store.ScheduleDone)
 	for _, tc := range []struct{ thread, turn string }{{thread, ""}, {thread, "missing"}, {"missing", turn}} {
-		out, err := e.completeGoalForTurnJSON(tc.thread, tc.turn, "objective satisfied")
+		out, err := e.completeGoalForTurnJSON(context.Background(), tc.thread, tc.turn, goalCompletion{Summary: "objective satisfied"}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

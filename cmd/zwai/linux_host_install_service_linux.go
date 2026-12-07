@@ -40,7 +40,11 @@ func installLinuxHostAsAdmin(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	body, err := linuxHostUnit(int(uid), exe, dir, addr)
+	legacy, err := linuxLegacyServiceManager(runLinuxSystemctl)
+	if err != nil {
+		return err
+	}
+	body, err := linuxHostUnit(int(uid), exe, dir, addr, legacy)
 	if err != nil {
 		return err
 	}
@@ -115,7 +119,10 @@ func runLinuxSystemctl(args ...string) (string, error) {
 }
 
 func linuxSystemctl(ctx context.Context, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "/usr/bin/systemctl", append([]string{"--system", "--no-pager"}, args...)...)
+	cmd := exec.CommandContext(ctx, "/usr/bin/systemctl", linuxSystemctlArgs(args)...)
+	// Both the installer and the unprivileged engine query the real system
+	// manager. Caller-provided DBus addresses cannot establish boot ownership.
+	cmd.Env = []string{"LANG=C"}
 	out, err := cmd.Output()
 	if err != nil {
 		var exit *exec.ExitError
@@ -269,6 +276,11 @@ func retireStandaloneLinuxHost(dir, addr string) error {
 	if err := hostrecovery.CheckDataSupport(dir); err != nil {
 		return err
 	}
+	if lease.Busy(dir) {
+		if err := checkLinuxInstallPIDFD(); err != nil {
+			return err
+		}
+	}
 	if err := verifyLinuxInstalledUnit(dir, addr); err != nil {
 		return err
 	}
@@ -330,7 +342,11 @@ func verifyLinuxInstalledUnit(dir, addr string) error {
 	if err != nil {
 		return err
 	}
-	body, err := linuxHostUnit(uid, exe, dir, addr)
+	legacy, err := linuxLegacyServiceManager(runLinuxSystemctl)
+	if err != nil {
+		return err
+	}
+	body, err := linuxHostUnit(uid, exe, dir, addr, legacy)
 	if err != nil {
 		return err
 	}
@@ -355,6 +371,18 @@ func verifyLinuxInstalledUnit(dir, addr string) error {
 	fields := linuxUnitFields(status)
 	if fields["FragmentPath"] != path || fields["UnitFileState"] != "enabled" || fields["DropInPaths"] != "" {
 		return errors.New("the Linux host handoff requires its enabled system service")
+	}
+	return nil
+}
+
+func checkLinuxInstallPIDFD() error {
+	fd, err := unix.PidfdOpen(os.Getpid(), 0)
+	if err == nil {
+		defer unix.Close(fd)
+		err = unix.PidfdSendSignal(fd, 0, nil, 0)
+	}
+	if err != nil {
+		return fmt.Errorf("cannot hand off a running engine on this host: stop it through its current launcher, then rerun host-install: %w", err)
 	}
 	return nil
 }

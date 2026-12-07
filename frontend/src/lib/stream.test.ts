@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { KINDS, subscribeEvents } from "./stream"
+import { GRAPH_ENRICHMENT_TRACE_KINDS } from "./transcript-trace"
 import type { EventKind } from "./types"
 import { subscribeTaskPanelEvents } from "./task-panel-events"
 import { subscribeGraphEvents } from "./graph/events"
@@ -75,6 +76,7 @@ const wireKinds: EventKind[] = [
   "max_iterations",
   "max_iterations_continued",
   "workers_collection_resumed",
+  "worker_progress",
   "workers_collection_declined",
   "model_retry",
   "model_backoff",
@@ -109,6 +111,46 @@ const wireKinds: EventKind[] = [
 ]
 
 describe("the event stream", () => {
+  it("delivers verification status outside transcript replay and ignores malformed frames", () => {
+    const onEvent = vi.fn()
+    const onGoalVerification = vi.fn()
+    const handlers = { onEvent, onGoalVerification }
+    const stop = subscribeEvents("verified-task", handlers)
+    const source = FakeEventSource.last
+    source.deliver("goal_verification", { goal_verification: { state: "failed", exit_code: 3 } })
+    source.deliver("goal_verification", { goal_verification: { state: "unrecognized" } })
+    source.deliver("goal_verification", { goal_verification: null })
+    stop()
+    source.deliver("goal_verification", { goal_verification: { state: "passed" } })
+    expect(onGoalVerification.mock.calls).toEqual([[{ state: "failed", exit_code: 3 }], [null]])
+    expect(onEvent).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    "graph_enrichment_retry",
+    "graph_enrichment_review",
+    "graph_enrichment_call",
+    "graph_enrichment_parse",
+    "model_attempt_rejected",
+  ])("delivers the named desktop Trace diagnostic %s without adding a phone push kind", (kind) => {
+    const onEvent = vi.fn()
+    const onGraph = vi.fn()
+    const stopGraph = subscribeGraphEvents("graph-trace", onGraph)
+    const stop = subscribeEvents("graph-trace", { onEvent })
+    const source = FakeEventSource.last
+    const payload = { thread_id: "graph-trace", turn_id: "t", kind, seq: 3, text: '{"stage":"review"}' }
+    onGraph.mockClear()
+    try {
+      source.deliver(kind, payload)
+      expect(onEvent).toHaveBeenCalledExactlyOnceWith(payload)
+      expect(onGraph).not.toHaveBeenCalled()
+      expect(KINDS).not.toContain(kind)
+    } finally {
+      stop()
+      stopGraph()
+    }
+  })
+
   it("keeps panel transport connected on a named model error but disconnects on network error", () => {
     const onEvent = vi.fn(), panelEvent = vi.fn()
     const stopPanel = subscribeTaskPanelEvents("model-error", panelEvent)
@@ -170,7 +212,9 @@ describe("the event stream", () => {
   })
   it("subscribes to every kind the server sends", () => {
     subscribeEvents("th_1", { onEvent: vi.fn() })
-    expect([...FakeEventSource.last.listeners.keys()]).toEqual([...KINDS, "ready", "panel_ready", "panel_update", "panel_error", "graph_updated"])
+    expect([...FakeEventSource.last.listeners.keys()]).toEqual([
+      ...KINDS, ...GRAPH_ENRICHMENT_TRACE_KINDS, "model_attempt_rejected", "ready", "goal_verification", "panel_ready", "panel_update", "panel_error", "graph_updated",
+    ])
     for (const kind of wireKinds) {
       expect(KINDS).toContain(kind)
       expect(FakeEventSource.last.listeners.has(kind)).toBe(true)

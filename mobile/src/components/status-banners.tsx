@@ -7,6 +7,7 @@ import { t } from "@/lib/i18n"
 import type { ThreadDetail } from "@/lib/rpc"
 import { scheduleHeadline } from "@/lib/schedule"
 import { cn } from "@/lib/cn"
+import { goalVerificationMessage } from "../../../frontend/src/lib/goal-verification-progress"
 
 const FAILED_TURN_BLOCK = "the last turn failed"
 
@@ -41,6 +42,7 @@ export function GoalBanner({
   const canStart = !running && Boolean(onResume) && (held || state === "blocked")
   const label =
     paused ? t("goal.executionPaused") : t("goal.pursuing")
+  const verificationMessage = goalVerificationMessage(detail.goal_verification)
   const reason =
     state === "blocked"
       ? displayBlock(detail.goal_block_reason)
@@ -100,6 +102,11 @@ export function GoalBanner({
           {paused ? t("goal.pauseReason", { reason }) : reason}
         </p>
       ) : null}
+      {verificationMessage ? (
+        <p role="status" data-testid="goal-verification-status" className="mt-1 wrap-break-word text-xs text-muted-foreground">
+          {t(verificationMessage.key, verificationMessage.values)}
+        </p>
+      ) : null}
       {canStart ? (
         <p className="mt-1 wrap-break-word text-xs text-muted-foreground">
           {t("goal.manualWhilePaused")}
@@ -129,7 +136,7 @@ export function ScheduleBanner({
   onCancel?: () => void
 }) {
   if (!detail.waiting || running || !detail.wake) return null
-  const when = detail.wake.next_run_at ? formatWhen(detail.wake.next_run_at) : ""
+  const { last_run_at: lastRunAt, next_run_at: nextRunAt } = detail.wake
   const headline = scheduleHeadline(detail.wake)
   return (
     <div data-testid="schedule-banner" className="min-w-0 shrink-0 overflow-hidden border-b border-border bg-card px-3 py-2">
@@ -140,10 +147,15 @@ export function ScheduleBanner({
             <span className="rounded-md border border-[hsl(var(--running))] px-1.5 py-0.5 text-[11px] font-medium text-[hsl(var(--running))]">
               {t("schedule.waiting")}
             </span>
-            {when ? (
-              <span className="text-xs text-muted-foreground">
-                {t("schedule.nextCheck", { time: when })}
-              </span>
+            {lastRunAt ? (
+              <time dateTime={lastRunAt} className="text-xs text-muted-foreground">
+                {t("schedule.lastCheck", { time: formatWhen(lastRunAt) })}
+              </time>
+            ) : null}
+            {nextRunAt ? (
+              <time dateTime={nextRunAt} className="text-xs text-muted-foreground">
+                {t("schedule.nextCheck", { time: formatWhen(nextRunAt) })}
+              </time>
             ) : null}
           </div>
           {headline ? <p className="mt-1 truncate text-sm">{headline}</p> : null}

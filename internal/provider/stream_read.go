@@ -80,13 +80,14 @@ func (s *streamCompletion) traceError(ctx context.Context, err error) error {
 	}
 	var incomplete *ResponsesIncompleteError
 	terminal := errors.As(err, &incomplete)
-	if !terminal && !interrupted && (ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
+	if !terminal && !interrupted && !IsPeerHTTP2InternalReset(err) && (ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
 		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var label string
 	var timeout *StreamReadTimeoutError
+	var reset *peerHTTP2ResetError
 	var idle IdleTimeoutError
 	switch {
 	case terminal:
@@ -95,6 +96,8 @@ func (s *streamCompletion) traceError(ctx context.Context, err error) error {
 		label = timeout.Error()
 	case errors.As(cause, &idle):
 		label = idle.Error()
+	case errors.As(cause, &reset):
+		label = reset.Error()
 	case errors.Is(cause, io.ErrUnexpectedEOF):
 		label = io.ErrUnexpectedEOF.Error()
 	case s.readErr != nil && errors.Is(cause, s.readErr):

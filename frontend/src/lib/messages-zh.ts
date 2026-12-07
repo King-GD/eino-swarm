@@ -1,4 +1,5 @@
 import { toolNamesZh } from "./messages-tool-names"
+import { welcomeZh } from "./messages-welcome"
 import { imageGenerationZh } from "./messages-image-generation"
 import { modelSettingsZh } from "./messages-model-settings"
 import { backoffZh } from "./messages-backoff"
@@ -15,6 +16,7 @@ import { mcpZH } from "./messages-mcp"
 import { backupZh } from "./messages-backup-zh"
 import { graphZh } from "./messages-graph"
 import { distillZh } from "./messages-distill"
+import { goalZh } from "./messages-goal"
 
 import type { en } from "./messages-en"
 
@@ -30,6 +32,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   ...backupZh,
   ...graphZh,
   ...distillZh,
+  ...goalZh,
   ...mcpZH,
   ...backoffZh,
   ...scheduleAnswerSettingsZh,
@@ -160,19 +163,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   "palette.conversations": "会话",
   "palette.untitled": "未命名",
 
-  "empty.title": "你好，今天想做点什么？",
-  "empty.greeting": "你好，{name}",
-  "empty.research.title": "从多角度调研",
-  "empty.research.hint": "对比不同来源，整理成简报",
-  "empty.research.text":
-    "从几个角度调研一个主题，合并成一份带来源的简报。",
-  "empty.files.title": "过一遍文件",
-  "empty.files.hint":
-    "阅读工作区文件，提取要点",
-  "empty.files.text": "过一遍工作区里的文件，总结每个文件里有什么。",
-  "empty.split.title": "拆开大任务",
-  "empty.split.hint": "并行处理子任务，汇总结果",
-  "empty.split.text": "把这个目标拆成可并行的部分，并行处理，再合并结果。",
+  ...welcomeZh,
 
   "banner.unconfigured":
     "还没有可用的模型。登录后可使用服务器模型、手机连接和云端联网工具，也可以配置自己的模型服务。",
@@ -254,23 +245,6 @@ export const zh: { [K in keyof typeof en]: string } = {
   "queue.steerNamed": "注入：{text}",
   "queue.editNamed": "编辑排队消息：{text}",
   "queue.removeNamed": "移除排队消息：{text}",
-
-  "goal.pursuing": "进行中",
-  "goal.paused": "已暂停",
-  "goal.blocked": "已卡住",
-  "goal.executionPaused": "自动执行已暂停",
-  "goal.pauseReason": "自动执行暂停原因：{reason}",
-  "goal.age": "目标设立至今 {age}",
-  "goal.pausedHint": "可手动继续对话；点「开始目标」恢复目标自动执行。",
-  "goal.capReason": "自动续跑已达到本次上限。",
-  "goal.idleReason": "上一轮自动续跑没有实质进展。",
-  "goal.failedTurn": "上一轮失败了。",
-  "goal.clear": "清除目标",
-  "goal.start": "开始目标",
-  "goal.edit": "编辑目标",
-  "goal.capHint": "自动续跑已暂停。点「开始目标」继续。",
-  "goal.idleHint": "上一轮续跑没有实质进展。点「开始目标」继续。",
-  "goal.waitHint": "已挂起，等下次检查。不是出错。下面的等待条可以立即运行或取消。",
 
   "plan.planning": "规划中",
   "plan.empty": "还没有计划",
@@ -490,8 +464,11 @@ export const zh: { [K in keyof typeof en]: string } = {
   "transcript.outputBudgetRetry": "重试",
   "notice.firstByteTimeout": "模型在 {duration} 内未返回首字节。",
   "transcript.firstByteTimeoutHint":
-    "如果模型需要更长的响应准备时间，请到设置 → 模型，调大对应提供商的首字节等待时间后重试。",
+    "如果模型需要更长的响应准备时间，请到设置 → 集群，调大首字节等待时间后重试。",
   "transcript.firstByteTimeoutSettings": "配置首字节等待时间",
+  "notice.streamIdleTimeout": "模型连续 {duration} 未发送数据。",
+  "transcript.streamIdleTimeoutHint": "如果模型输出间隔较长，请到设置 → 集群，调大流式空闲超时后重试。",
+  "transcript.streamIdleTimeoutSettings": "配置流式空闲超时",
   "transcript.durationSeconds": "{n} 秒",
   "transcript.durationMinutesSeconds": "{m} 分 {s} 秒",
   "transcript.workingFor": "已用 {duration}",
@@ -499,6 +476,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   "transcript.processSeconds": "用时 {n} 秒",
   "transcript.processDetails": "执行过程",
   "transcript.processMinutesSeconds": "用时 {m} 分 {s} 秒",
+  "transcript.workedFor": "工作了",
   "transcript.stoppedAfter": "停止于",
   "transcript.copy": "复制",
   "transcript.copied": "已复制",
@@ -520,7 +498,6 @@ export const zh: { [K in keyof typeof en]: string } = {
   "transcript.waitTimeout": "等待超时",
   "transcript.waitCompleted": "{done}/{total} 已成功完成",
   "transcript.answerStart": "回到回答开头",
-  "transcript.answerFiles": "回答中提到的文件",
   "transcript.collectingWait": "正在收回子代理结果",
   "transcript.workingEllipsis": "工作中…",
   "transcript.started": "已启动 {role}",
@@ -555,14 +532,6 @@ export const zh: { [K in keyof typeof en]: string } = {
 
   ...agentFailureZh,
 
-  "notice.goalSet": "已设置目标。",
-  "notice.goalCleared": "已清除目标。",
-  "notice.goalCompleted": "目标已完成。",
-  "notice.goalContinued": "继续追求目标。",
-  "notice.goalCapped": "已停止自动续跑：目标仍未完成。点「开始目标」继续。",
-  "notice.goalIdle": "已停止自动续跑：上一轮续跑没有实质进展。点「开始目标」继续。",
-  "notice.goalPaused": "目标已暂停。点「开始目标」继续。",
-  "notice.goalBlocked": "目标已卡住：需要你或外部条件才能继续。",
   "notice.modelRetry": "模型出错，正在重试。",
   "notice.failureContinued": "从失败处的上下文继续。",
   "notice.modelRetryToolJSON": "模型返回的工具调用不是合法 JSON，正在重试。",
@@ -574,7 +543,6 @@ export const zh: { [K in keyof typeof en]: string } = {
   "notice.modelRetryIdle": "模型服务停止发送数据，正在重试。",
   "notice.scheduleClaimCheck": "上一份终稿的调度声明无法核对，已请求一次纠正。",
   "notice.scheduleClaimFailed": "本回合的调度声明无法核对，终稿未发布（schedule_claim_unverified / {code}）。",
-  "notice.goalScheduleClaimCapped": "已停止自动续跑：连续多次调度声明无法核对。点「开始目标」继续。",
   "notice.workerCollection": "正在收取子任务结果，收取后才能完成本回合。",
   "notice.invalidToolJSON": "模型返回的工具调用不是合法 JSON。",
   "notice.modelServiceRateLimited": "模型服务正在限流。",
@@ -592,11 +560,6 @@ export const zh: { [K in keyof typeof en]: string } = {
   "notice.contextOverflowPaused":
     "上下文超限：输入加上请求的输出超过了模型窗口。自动压缩腾不出足够空间。请到设置 → Swarm 降低最大补全 token，或缩短请求后再试。定时检查已暂停，恢复之前不会再自动跑。",
   "notice.scheduleContinue": "正在继续执行定时检查。",
-  "notice.goalEdited": "目标已更新。",
-  "notice.goalResumed": "继续追求目标。",
-  "notice.goalSessionTime": "工作会话因时长上限结束。",
-  "notice.goalSessionIters": "工作会话因工具回合上限结束。",
-  "notice.goalSession": "工作会话结束。",
   "notice.planning": "正在规划。",
   "notice.planUpdated": "计划已更新。",
   "notice.planImplemented": "已接受计划，开始执行。",
@@ -684,6 +647,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   "schedule.project": "项目",
   "schedule.projectNone": "不指定项目",
   "schedule.nextCheck": "下次检查 {time}",
+  "schedule.lastCheck": "上次检查 {time}",
   "schedule.kindThread": "会话",
   "schedule.kindStandalone": "独立",
   "schedule.statusActive": "进行中",
@@ -781,6 +745,12 @@ export const zh: { [K in keyof typeof en]: string } = {
   "settings.general.mock": " · 离线脚本化提供商",
 
   "settings.swarm.title": "集群",
+  "settings.swarm.modelTimeouts": "模型请求超时",
+  "settings.swarm.modelTimeoutsHint": "适用于这台电脑发起的对话模型请求，包括子代理。填 0 使用提供商设置或默认值。",
+  "settings.swarm.firstByteTimeout": "首字节等待时间（秒）",
+  "settings.swarm.firstByteTimeoutHint": "发出请求后，最多等多久才开始收到模型响应。",
+  "settings.swarm.streamIdleTimeout": "流式空闲超时（秒）",
+  "settings.swarm.streamIdleTimeoutHint": "响应开始后，允许模型多久没有发送数据。",
   "settings.swarm.desc": "同时跑多少工人，以及主管什么时候不再等。",
   "settings.swarm.conversations": "会话",
   "settings.swarm.autoTitle": "自动给会话起名",
@@ -908,6 +878,9 @@ export const zh: { [K in keyof typeof en]: string } = {
   "settings.remote.devices": "已绑定的手机",
   "settings.remote.noDevices": "还没有绑定手机。",
   "settings.remote.lastSeen": "最近连接 {time}",
+  "settings.remote.pathDirect": "直连",
+  "settings.remote.pathRelay": "中继",
+  "settings.remote.pathOffline": "离线",
   "settings.remote.revoke": "吊销",
   "settings.remote.failed": "没法配手机",
 

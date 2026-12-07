@@ -1,7 +1,10 @@
 /** Wire shapes of the graph kernel (`GET /api/threads/:id/graph`). */
 
 export type SubjectStatus = "lead" | "confirmed" | "retracted"
-export type TodoStatus = "open" | "doing" | "done" | "failed"
+export type TodoStatus = "open" | "doing" | "done" | "failed" | "superseded"
+export type GraphReplayMode = "local" | "semantic" | "semantic_basic"
+export const graphSubjectsAndLinks = "subjects_and_links"
+export type GraphEnrichmentMode = typeof graphSubjectsAndLinks
 
 export interface GraphEvidence {
   thread_id?: string
@@ -9,6 +12,7 @@ export interface GraphEvidence {
   seq?: number
   url?: string
   label?: string
+  span?: { start: number; end: number; sha256: string; event_sha256: string }
   unavailable?: boolean
 }
 
@@ -27,11 +31,18 @@ export interface GraphSubject {
 }
 
 export interface GraphLink {
+  unverified_legacy_replay?: boolean
   id: string
   from: string
   to: string
   rel: string
+  status?: "current" | "superseded"
+  version?: number
+  human_recorded?: boolean
+  correction_unavailable?: boolean
   attrs?: Record<string, unknown>
+  evidence?: GraphEvidence[]
+  history?: { version: number; status: "current" | "superseded"; attrs?: Record<string, unknown>; evidence?: GraphEvidence[] }[]
   found_by_todo?: string
 }
 
@@ -40,8 +51,11 @@ export interface GraphTodo {
   title: string
   about?: string
   status: TodoStatus
+  turn_id?: string
+  updated_turn_id?: string
   result?: string
   evidence?: GraphEvidence[]
+  origin_evidence?: GraphEvidence[]
   position: number
   version: number
 }
@@ -68,4 +82,5 @@ export interface KindDef {
   name: Record<string, string>
   description: string
   attrs: KindAttr[]
+  keys?: { parts: string[]; required?: string[] }[]
 }

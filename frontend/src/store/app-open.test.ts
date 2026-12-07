@@ -1,13 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { api } from "@/lib/api"
 import type { SwarmEvent, Thread, ThreadStatus } from "@/lib/types"
+import type { GoalVerificationProgress } from "@/lib/goal-verification-progress"
 import { emptyTranscript } from "@/lib/transcript"
 import { collectionDecision, stoppedCollectionEvents } from "@/test/worker-collection-events"
 import { useApp } from "./app"
+import { closeSettings, openSettings } from "./settings-sheet"
 
-const fake = vi.hoisted(() => ({ subscriptions: [] as Array<{ id: string; since: number; handlers: {
+const fake = vi.hoisted(() => ({ subscriptions: [] as Array<{ id: string; since: number; viewing: boolean; stop: () => void; handlers: {
   onEvent: (event: SwarmEvent) => void
   onReady: (ready: { seq?: number; status?: ThreadStatus }) => void
+  onGoalVerification: (progress: GoalVerificationProgress | null) => void
   onClose: (reason: string) => void
 } }> }))
 vi.mock("@/lib/api", () => ({ api: {
@@ -15,9 +18,10 @@ vi.mock("@/lib/api", () => ({ api: {
   files: vi.fn(async () => ({ workspace: "", files: [] })),
   schedules: vi.fn(async () => ({ schedules: [], unread: 0 })), threads: vi.fn(async () => []),
 } }))
-vi.mock("@/lib/stream", () => ({ subscribeEvents: (id: string, handlers: typeof fake.subscriptions[number]["handlers"], since = 0) => {
-  fake.subscriptions.push({ id, handlers, since })
-  return () => undefined
+vi.mock("@/lib/stream", () => ({ subscribeEvents: (id: string, handlers: typeof fake.subscriptions[number]["handlers"], since = 0, viewing = false) => {
+  const stop = vi.fn(() => handlers.onClose("closed"))
+  fake.subscriptions.push({ id, handlers, since, viewing, stop })
+  return stop
 } }))
 vi.mock("./projects", () => ({ useProjects: { getState: () => ({
   restoreReview: async () => undefined, select: () => undefined, loadMemory: async () => undefined,
@@ -55,6 +59,41 @@ beforeEach(() => {
 })
 
 describe("opening a conversation without waiting for context replay", () => {
+  it("only observes scheduled results while the current conversation is visible", async () => {
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible")
+    try {
+      await useApp.getState().openThread("a")
+      const initial = fake.subscriptions.at(-1)!
+      expect(initial).toMatchObject({ id: "a", since: 10, viewing: true })
+      useApp.setState({ scheduleInboxOpen: true })
+      expect(initial.stop).toHaveBeenCalledTimes(1)
+      expect(fake.subscriptions.at(-1)).toMatchObject({ id: "a", since: 10, viewing: false })
+      visibility.mockReturnValue("hidden")
+      document.dispatchEvent(new Event("visibilitychange"))
+      useApp.setState({ scheduleInboxOpen: false })
+      expect(fake.subscriptions).toHaveLength(2)
+      visibility.mockReturnValue("visible")
+      document.dispatchEvent(new Event("visibilitychange"))
+      expect(fake.subscriptions.at(-1)).toMatchObject({ id: "a", since: 10, viewing: true })
+
+      openSettings()
+      expect(fake.subscriptions.at(-1)).toMatchObject({ id: "a", since: 10, viewing: false })
+      closeSettings()
+      expect(fake.subscriptions.at(-1)).toMatchObject({ id: "a", since: 10, viewing: true })
+
+      const previous = fake.subscriptions.at(-1)!
+      await useApp.getState().openThread("b")
+      expect(previous.stop).toHaveBeenCalledTimes(1)
+      useApp.setState({ scheduleInboxOpen: true })
+      expect(fake.subscriptions.slice(5).map(({ id, viewing }) => [id, viewing])).toEqual([
+        ["b", true], ["b", false],
+      ])
+    } finally {
+      closeSettings()
+      visibility.mockRestore()
+    }
+  })
+
   it("starts all reads together and paints the tail while other reads are pending", async () => {
     const detail = deferred<Detail>()
     const turns = deferred<Awaited<ReturnType<typeof api.turns>>>()
@@ -424,6 +463,30 @@ it("does not paint a stale tail over a local rewind while the tail request is pe
   await sending
 })
 
+it.each([false, true])("drops a removed preview even when its input is outside the open tail (turns first: %s)", async (turnsFirst) => {
+  const turns = deferred<Awaited<ReturnType<typeof api.turns>>>()
+  const tail = deferred<Awaited<ReturnType<typeof api.threadLog>>>()
+  vi.mocked(api.turns).mockReturnValueOnce(turns.promise)
+  vi.mocked(api.threadLog).mockReturnValueOnce(tail.promise)
+  const opening = useApp.getState().openThread("a")
+  const previews = [{ id: "retained", seq: 1 }, { id: "removed-later", seq: 3 }, { id: "replacement", seq: 4 }] as Awaited<ReturnType<typeof api.turns>>
+  const log = { events: [
+    { ...event("a", 10, "rewound", "4"), rewind_from_turn: "removed-first", rewind_from_turn_seq: 2, rewind_through_turn_seq: 3 },
+    { ...event("a", 11), turn_id: "replacement" },
+  ], has_more: false }
+  if (turnsFirst) {
+    turns.resolve(previews)
+    await tick()
+    tail.resolve(log)
+  } else {
+    tail.resolve(log)
+    await tick()
+    turns.resolve(previews)
+  }
+  await opening
+  expect(useApp.getState().turns.map((turn) => turn.id)).toEqual(["retained", "replacement"])
+})
+
 it("replaces an opening running stamp with the newer idle SSE ready status", async () => {
   vi.mocked(api.thread).mockResolvedValueOnce({ thread: thread("a"), status: { running: true } })
   await useApp.getState().openThread("a")
@@ -431,6 +494,28 @@ it("replaces an opening running stamp with the newer idle SSE ready status", asy
   fake.subscriptions.at(-1)!.handlers.onReady({ status: { running: false } })
   expect(useApp.getState().status.running).toBe(false)
   expect(useApp.getState().transcript.running).toBe(false)
+})
+
+it("keeps the newest verification through detail, ready, a terminal event, and navigation", async () => {
+  const slow = deferred<Detail>()
+  vi.mocked(api.thread).mockReturnValueOnce(slow.promise)
+  const opening = useApp.getState().openThread("a")
+  await vi.waitFor(() => expect(fake.subscriptions).toHaveLength(1))
+  const handlers = fake.subscriptions[0].handlers
+  const pending = { running: true, goal_verification: { state: "pending" as const } }
+  handlers.onReady({ status: pending })
+  expect(useApp.getState().status).toMatchObject(pending)
+  handlers.onGoalVerification({ state: "failed", exit_code: 3 })
+  slow.resolve({ thread: thread("a", { goal: "Confirm the result" }), status: pending })
+  await opening
+  expect(useApp.getState().status).toMatchObject({ goal_verification: { state: "failed", exit_code: 3 } })
+  handlers.onEvent(event("a", 11, "done"))
+  expect(useApp.getState().status).toMatchObject({ running: false, goal_verification: { state: "failed", exit_code: 3 } })
+  handlers.onGoalVerification(null)
+  expect(useApp.getState().status).toMatchObject({ goal_verification: null })
+  await useApp.getState().openThread("b")
+  handlers.onGoalVerification({ state: "passed" })
+  expect(useApp.getState().status).not.toHaveProperty("goal_verification")
 })
 
 it("does not install an earlier visit's terminal refresh into the newly selected conversation", async () => {

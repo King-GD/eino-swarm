@@ -12,6 +12,7 @@ const (
 	PanelID            = "easm-asset-portrait"
 	LegacyPanelVersion = "1"
 	PanelVersion       = "2"
+	StepClouds         = "clouds"
 )
 
 // PanelDefinitions returns the published EASM v1 and the current bundled

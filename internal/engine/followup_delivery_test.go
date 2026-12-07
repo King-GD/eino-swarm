@@ -9,12 +9,90 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	swarm "github.com/LubyRuffy/eino-swarm"
 	"gorm.io/gorm"
 )
+
+func TestQueueSendDoesNotAnswerANewTurnQuestion(t *testing.T) {
+	e, wire := newScheduleCompletionHTTPEngine(t, func(w http.ResponseWriter, _ *http.Request, step int, request scheduleCompletionRequest) {
+		if step == 1 {
+			writeContextFlowReply(w, request.Stream, map[string]any{"tool_calls": []any{map[string]any{
+				"id": "choose-input-scope", "type": "function",
+				"function": map[string]any{"name": "ask_user", "arguments": `{"questions":[{"id":"scope","prompt":"Which scope?","options":[{"id":"one","label":"One"},{"id":"all","label":"All"}]}]}`},
+			}}}, "tool_calls")
+			return
+		}
+		writeContextFlowReply(w, request.Stream, map[string]any{"content": "Request finished."}, "stop")
+	})
+	thread, err := e.CreateThread("Queue and question", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub := e.Subscribe(thread.ID)
+	defer sub.Close()
+
+	// Freeze the start fallback after the first queue attempt saw idle. A
+	// different user action then opens a real manager question in that gap.
+	var reads atomic.Int32
+	reached, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	unblock := func() { once.Do(func() { close(release) }) }
+	defer unblock()
+	if err := e.Store().DB().Callback().Query().After("gorm:query").Register("test:composer_idle_fallback", func(tx *gorm.DB) {
+		if tx.Statement.Table == "threads" && reads.Add(1) == 2 {
+			close(reached)
+			<-release
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	const queuedText = "Handle this separate follow-up."
+	type result struct {
+		receipt DeliveryReceipt
+		err     error
+	}
+	delivered := make(chan result, 1)
+	go func() {
+		receipt, err := e.DeliverComposerInput(thread.ID, DeliveryQueue, "", "", UserInput{Text: queuedText})
+		delivered <- result{receipt, err}
+	}()
+	select {
+	case <-reached:
+	case <-time.After(5 * time.Second):
+		t.Fatal("explicit queue send never reached the idle fallback")
+	}
+	first, err := e.StartTurn(thread.ID, "Work on the original request.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := waitAskToolCall(t, sub, 5*time.Second)
+	waitAskArmed(t, e, thread.ID)
+	unblock()
+	select {
+	case got := <-delivered:
+		if got.err != nil || got.receipt.Turn != nil || got.receipt.Followup == nil || got.receipt.Followup.Text != queuedText {
+			t.Fatalf("explicit queue send did not keep its original intent: %+v, %v", got.receipt, got.err)
+		}
+		assertFollowupRows(t, e, thread.ID, got.receipt.Followup)
+	case <-time.After(5 * time.Second):
+		t.Fatal("explicit queue send did not return")
+	}
+	if !e.Status(thread.ID).AwaitingAnswer || len(wire.snapshot()) != 1 {
+		t.Fatal("the queued message implicitly answered the other turn's question")
+	}
+	if err := e.AnswerTurn(thread.ID, call.ToolCallID, AskAnswers{"scope": {Answers: []string{"one"}}}); err != nil {
+		t.Fatal(err)
+	}
+	turns := followupErrorTurns(t, e, thread.ID, 2, 5*time.Second)
+	waitForTurn(t, e, turns[1].ID)
+	if turns[0].ID != first.ID || turns[1].UserText != queuedText || len(wire.snapshot()) != 3 {
+		t.Fatalf("the original turn and queued follow-up did not run separately: %+v", turns)
+	}
+}
 
 func TestComposerDeliveryReachesTheIntendedModelRequest(t *testing.T) {
 	for _, mode := range []DeliveryMode{DeliveryQueue, DeliverySteer, DeliveryInterrupt} {

@@ -46,6 +46,8 @@ type Descriptor struct {
 // Overrides retains omission separately from an explicit value equal to a default.
 type Overrides struct {
 	Voice          *string  `json:"voice,omitempty" yaml:"voice,omitempty"`
+	VoiceZH        *string  `json:"voice_zh,omitempty" yaml:"voice_zh,omitempty"`
+	VoiceEN        *string  `json:"voice_en,omitempty" yaml:"voice_en,omitempty"`
 	ResponseFormat *string  `json:"response_format,omitempty" yaml:"response_format,omitempty"`
 	StreamFormat   *string  `json:"stream_format,omitempty" yaml:"stream_format,omitempty"`
 	Language       *string  `json:"language,omitempty" yaml:"language,omitempty"`
@@ -144,7 +146,7 @@ func ParseCatalog(raw []byte) map[string]Descriptor {
 
 func (o Overrides) Values() map[string]any {
 	result := map[string]any{}
-	for name, value := range map[string]*string{"voice": o.Voice, "response_format": o.ResponseFormat, "stream_format": o.StreamFormat, "language": o.Language, "instructions": o.Instructions, "prompt": o.Prompt} {
+	for name, value := range map[string]*string{"voice": o.Voice, "voice_zh": o.VoiceZH, "voice_en": o.VoiceEN, "response_format": o.ResponseFormat, "stream_format": o.StreamFormat, "language": o.Language, "instructions": o.Instructions, "prompt": o.Prompt} {
 		if value != nil {
 			result[name] = *value
 		}
@@ -158,11 +160,24 @@ func (o Overrides) Values() map[string]any {
 // Resolve returns explicit request fields and separate effective playback values.
 // Defaults are not copied into the request: the gateway remains their owner.
 func Resolve(d Descriptor, o Overrides) (map[string]any, map[string]any, error) {
+	return ResolveForSpeechLanguage(d, o, "")
+}
+
+// ResolveForSpeechLanguage validates saved preferences and maps the applicable
+// localized preference to the gateway's declared voice field.
+func ResolveForSpeechLanguage(d Descriptor, o Overrides, language string) (map[string]any, map[string]any, error) {
 	if d.Version != 1 || d.Status != "configured" || d.Parameters == nil {
 		return nil, nil, errors.New("audio configuration unavailable")
 	}
 	p := d.Parameters
+	for _, value := range []*string{o.VoiceZH, o.VoiceEN} {
+		if value != nil && (p.Voice == nil || !p.Voice.Configurable || !slices.Contains(p.Voice.Values, *value)) {
+			return nil, nil, errors.New("invalid audio parameter")
+		}
+	}
 	request := o.Values()
+	delete(request, "voice_zh")
+	delete(request, "voice_en")
 	effective := map[string]any{}
 	for name, option := range map[string]*Enum{"voice": p.Voice, "response_format": p.ResponseFormat, "stream_format": p.StreamFormat, "language": p.Language} {
 		value, explicit := request[name]
@@ -177,6 +192,16 @@ func Resolve(d Descriptor, o Overrides) (map[string]any, map[string]any, error) 
 		} else if name == "voice" && option != nil {
 			return nil, nil, errors.New("voice selection required")
 		}
+	}
+	var localized *string
+	switch language {
+	case "zh":
+		localized = o.VoiceZH
+	case "en":
+		localized = o.VoiceEN
+	}
+	if localized != nil {
+		request["voice"], effective["voice"] = *localized, *localized
 	}
 	if value, explicit := request["speed"]; explicit {
 		n := value.(float64)
@@ -216,7 +241,12 @@ func CloneOverrides(values map[string]Overrides) map[string]Overrides {
 	}
 	result := make(map[string]Overrides, len(values))
 	for key, o := range values {
-		result[key] = Overrides{Voice: copyPointer(o.Voice), ResponseFormat: copyPointer(o.ResponseFormat), StreamFormat: copyPointer(o.StreamFormat), Language: copyPointer(o.Language), Speed: copyPointer(o.Speed), Instructions: copyPointer(o.Instructions), Prompt: copyPointer(o.Prompt)}
+		result[key] = Overrides{
+			Voice: copyPointer(o.Voice), VoiceZH: copyPointer(o.VoiceZH), VoiceEN: copyPointer(o.VoiceEN),
+			ResponseFormat: copyPointer(o.ResponseFormat), StreamFormat: copyPointer(o.StreamFormat),
+			Language: copyPointer(o.Language), Speed: copyPointer(o.Speed),
+			Instructions: copyPointer(o.Instructions), Prompt: copyPointer(o.Prompt),
+		}
 	}
 	return result
 }

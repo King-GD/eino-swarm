@@ -8,7 +8,13 @@ import {
   DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { hasPendingDistillation, isActiveDistillation, type DistillErrorCode, type DistillScope } from "@/lib/distillation"
-import { firstByteTimeoutDuration, firstByteTimeoutSettingsKey } from "@/lib/first-byte-timeout"
+import { AGENT_TIMEOUT_SETTINGS_KEY } from "@/lib/agent-failure"
+import {
+  FIRST_BYTE_TIMEOUT_SETTINGS_KEY,
+  STREAM_IDLE_TIMEOUT_SETTINGS_KEY,
+  firstByteTimeoutDuration,
+  streamIdleTimeoutDuration,
+} from "@/lib/model-timeouts"
 import { MAX_COMPLETION_SETTINGS_KEY } from "@/lib/output-budget"
 import { useT } from "@/lib/use-t"
 import { formatBytes } from "@/lib/utils"
@@ -169,7 +175,7 @@ export function ProjectDistillStatus({ projectId }: { projectId: string }) {
       {error ? (
         <div>
           <p role="alert" className="break-words text-destructive">{errorCode ? t(`distill.failure.${errorCode}`) : error}</p>
-          {errorCode ? <DistillSettingsAction code={errorCode} providerId={result?.error_provider_id} /> : null}
+          {errorCode ? <DistillSettingsAction code={errorCode} /> : null}
         </div>
       ) : null}
       {hasChanges ? (
@@ -189,20 +195,24 @@ export function ProjectDistillStatus({ projectId }: { projectId: string }) {
 
 function legacyDistillError(error: string): DistillErrorCode | undefined {
   if (firstByteTimeoutDuration(error)) return "first_byte_timeout"
+  if (streamIdleTimeoutDuration(error)) return "idle_timeout"
   if (error.includes("evidence validation failed")) return "evidence"
   return undefined
 }
 
-function DistillSettingsAction({ code, providerId }: { code: DistillErrorCode; providerId?: string }) {
+function DistillSettingsAction({ code }: { code: DistillErrorCode }) {
   const t = useT()
   let configure: () => void
   let label = t("distill.openSettings")
   switch (code) {
     case "first_byte_timeout":
-      configure = () => openSettings("models", firstByteTimeoutSettingsKey(providerId ?? ""))
+      configure = () => openSettings("swarm", FIRST_BYTE_TIMEOUT_SETTINGS_KEY)
       label = t("transcript.firstByteTimeoutSettings")
       break
     case "idle_timeout":
+      configure = () => openSettings("swarm", STREAM_IDLE_TIMEOUT_SETTINGS_KEY)
+      label = t("transcript.streamIdleTimeoutSettings")
+      break
     case "model_settings":
       configure = () => openSettings("models")
       break
@@ -210,7 +220,7 @@ function DistillSettingsAction({ code, providerId }: { code: DistillErrorCode; p
       configure = () => openSettings("swarm", MAX_COMPLETION_SETTINGS_KEY)
       break
     case "agent_timeout":
-      configure = () => openSettings("swarm")
+      configure = () => openSettings("swarm", AGENT_TIMEOUT_SETTINGS_KEY)
       break
     default:
       return null

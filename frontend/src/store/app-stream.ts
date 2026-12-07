@@ -11,6 +11,7 @@ import {
 import { MEMORY_WRITE_TOOLS, memoryWriteLanded } from "@/lib/tool-view"
 import { parseUsage } from "@/lib/usage"
 import { isCurrentWorkerCollectionDecline, isCurrentWorkerCollectionResume } from "@/lib/transcript-pulse"
+import { retainTurnsAfterRewind } from "@/lib/rewind-turns"
 import type {
   Followup,
   Schedule,
@@ -24,7 +25,7 @@ import { setThreadRunning } from "@/lib/thread-title"
 import { applyGoalThreadFlags } from "./goal-events"
 import { applyPlanThreadFlags } from "./plan-events"
 import { useProjects } from "./projects"
-import { rememberStored, rewindStoredTranscript } from "./thread-history"
+import { applyAcceptedAsks, reconcileTurnRail, rememberStored, rewindStoredTranscript } from "./thread-history"
 import { bumpFollowups, dropMatchingFollowups } from "./followup-sync"
 import { beginTurnsRead, isCurrentTurnsRead } from "./turns-sync"
 import {
@@ -141,6 +142,7 @@ function flushQueued(set: StreamSet, get: StreamGet) {
   let schedules = state.schedules ?? []
   let schedulesDirty = false
   const applied: SwarmEvent[] = []
+  const rewinds: SwarmEvent[] = []
   for (const ev of events) {
     if (!rememberStored(threadId, ev)) continue
     applied.push(ev)
@@ -148,6 +150,7 @@ function flushQueued(set: StreamSet, get: StreamGet) {
       isCurrentWorkerCollectionResume(transcript.agents.manager, ev)
     const collectionDeclined = isCurrentWorkerCollectionDecline(transcript.agents.manager, ev)
     transcript = foldLiveEvent(transcript, ev)
+    if (ev.kind === "rewound") rewinds.push(ev)
     if (ev.kind === "user_message" || ev.kind === "resumed" || ev.kind === "failure_continued") {
       const elapsed = ev.kind === "failure_continued"
         ? Math.max(0, state.turns?.find((turn) => turn.id === ev.turn_id)?.duration_ms ?? 0)
@@ -179,6 +182,7 @@ function flushQueued(set: StreamSet, get: StreamGet) {
       status = { ...status, awaiting_continue: false }
     }
     if (ev.kind === "tool_call" || ev.kind === "tool_result" || ev.kind === "ask_ready" || ev.kind === "ask_recovered") {
+      transcript = applyAcceptedAsks(threadId, transcript)
       status = askStatusFromTranscript(transcript, status)
     }
     if (ev.kind === "done" || ev.kind === "error") {
@@ -186,6 +190,7 @@ function flushQueued(set: StreamSet, get: StreamGet) {
         running: false,
         turn_id: ev.turn_id || status.turn_id,
         waiting: Boolean(status.waiting),
+        ...(status.goal_verification !== undefined ? { goal_verification: status.goal_verification } : {}),
       }
       closed = true
     }
@@ -196,6 +201,9 @@ function flushQueued(set: StreamSet, get: StreamGet) {
       )
     }
     threads = applyGoalThreadFlags(threads, threadId, ev)
+    if ((ev.kind === "goal" || ev.kind === "goal_edited" || ev.kind === "goal_complete") && status.goal_verification != null) {
+      status = { ...status, goal_verification: null }
+    }
     threads = applyPlanThreadFlags(threads, threadId, ev)
     if (ev.kind === "goal_resumed" || ev.kind === "goal_continued" || ev.kind === "plan_implemented") {
       status = withRunningClock(status, {
@@ -278,12 +286,13 @@ function flushQueued(set: StreamSet, get: StreamGet) {
     transcript:
       s.transcript === base
         ? transcript
-        : applied.reduce(foldLiveEvent, s.transcript),
+        : applyAcceptedAsks(threadId, applied.reduce(foldLiveEvent, s.transcript)),
     status,
     threads,
     usage,
     ...(followupsDirty ? { followups } : {}),
     ...(schedulesDirty ? { schedules } : {}),
+    ...(rewinds.length && s.turns ? { turns: retainTurnsAfterRewind(s.turns, rewinds) } : {}),
   }))
   if (followupsDirty) {
     bumpFollowups()
@@ -306,7 +315,7 @@ function flushQueued(set: StreamSet, get: StreamGet) {
       .then((turns) => {
         const current = get()
         if (isCurrentTurnsRead(token) && current.activeId === threadId &&
-            current.turns === turnSnapshot && current.transcript.rewindCut === rewind) set({ turns })
+            current.turns === turnSnapshot && current.transcript.rewindCut === rewind) set({ turns: reconcileTurnRail(turns) })
       })
       .catch(() => undefined)
   }
@@ -315,7 +324,7 @@ function flushQueued(set: StreamSet, get: StreamGet) {
 function foldLiveEvent(state: TranscriptState, ev: SwarmEvent): TranscriptState {
   if (ev.kind === "rewound") {
     const from = Number.parseInt(String(ev.text ?? ""), 10)
-    if (Number.isFinite(from) && from > 0) return rewindStoredTranscript(ev.thread_id, from, state, ev.seq)
+    if (Number.isFinite(from) && from > 0) return rewindStoredTranscript(ev.thread_id, from, state, ev.seq, ev.rewind_turns)
   }
   return reduceEvent(state, ev)
 }

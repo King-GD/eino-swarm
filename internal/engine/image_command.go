@@ -11,7 +11,8 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
-func (e *Engine) startImageCommand(threadID string, in UserInput, prompt string) (*store.Turn, error) {
+// startImageCommand runs while the caller holds the project and start locks.
+func (rt *runtime) startImageCommand(in UserInput, prompt string) (*store.Turn, error) {
 	if len(in.Images) != 0 || len(in.Files) != 0 {
 		return nil, ErrImageTextOnly
 	}
@@ -22,9 +23,7 @@ func (e *Engine) startImageCommand(threadID string, in UserInput, prompt string)
 	if err != nil {
 		return nil, ErrImagePrompt
 	}
-	rt := e.runtimeFor(threadID)
-	rt.projectMoveMu.Lock()
-	defer rt.projectMoveMu.Unlock()
+	e, threadID := rt.engine, rt.threadID
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	if rt.running || rt.parked != nil {
@@ -97,7 +96,7 @@ func (rt *runtime) runImageCommand(ctx context.Context, cancel context.CancelFun
 	if err := e.store.TouchThread(rt.threadID); err != nil && !errors.Is(err, store.ErrNotFound) {
 		e.log.Warn("could not update image conversation activity", "thread", rt.threadID, "err", err)
 	}
-	rt.flushFollowup(status)
+	rt.flushFollowup(status, turn.ID)
 }
 
 func (e *Engine) finishImageCommand(turn *store.Turn, status, code string) error {

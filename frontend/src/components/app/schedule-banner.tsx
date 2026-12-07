@@ -1,19 +1,13 @@
 import { ScheduleWaitActions } from "@/components/app/schedule-wait-actions"
 import { WaitMark } from "@/components/app/wait-mark"
 import { composerPinClass } from "@/lib/chrome-type"
-import { scheduleHeadline } from "@/lib/schedule-view"
+import { formatScheduleTimestamp, scheduleHeadline } from "@/lib/schedule-view"
 import { useT } from "@/lib/use-t"
 import type { Schedule } from "@/lib/types"
 import { activeWake } from "@/store/app-schedule"
 import { useApp } from "@/store/app"
 
-function formatWhen(iso: string): string {
-  const at = new Date(iso)
-  if (Number.isNaN(at.getTime())) return iso
-  return at.toLocaleString()
-}
-
-/** Same density as GoalBanner: next check + Run now / Cancel wait. */
+/** Waiting composer pin with check times and Run now / Cancel wait. */
 export function ScheduleBanner({
   wake: wakeProp,
   onCancel,
@@ -35,7 +29,8 @@ export function ScheduleBanner({
   if (!wake || wake.kind !== "thread" || wake.status !== "active" || running) return null
   const cancel = onCancel ?? (() => void deleteSchedule(wake.id))
   const runNow = onRunNow ?? (() => void runScheduleNow(wake.id))
-  const when = wake.next_run_at ? formatWhen(wake.next_run_at) : ""
+  const when = wake.next_run_at ? formatScheduleTimestamp(wake.next_run_at) : ""
+  const last = wake.last_run_at
   const headline = scheduleHeadline(wake)
 
   return (
@@ -51,13 +46,14 @@ export function ScheduleBanner({
           <span className="min-w-0 flex-1" />
         )}
         {when ? (
-          <span
+          <time
             data-testid="schedule-next"
+            dateTime={wake.next_run_at}
             className="max-w-36 shrink-0 truncate text-muted-foreground"
             title={t("schedule.nextCheck", { time: when })}
           >
             {when}
-          </span>
+          </time>
         ) : (
           <span data-testid="schedule-next" className="sr-only">
             {headline}
@@ -65,6 +61,15 @@ export function ScheduleBanner({
         )}
         <ScheduleWaitActions compact onRunNow={runNow} onCancel={cancel} />
       </div>
+      {last ? (
+        <time
+          data-testid="schedule-last"
+          dateTime={last}
+          className="block pl-5.5 text-muted-foreground"
+        >
+          {t("schedule.lastCheck", { time: formatScheduleTimestamp(last) })}
+        </time>
+      ) : null}
     </div>
   )
 }

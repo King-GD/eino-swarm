@@ -1,6 +1,7 @@
 package remote
 
 import (
+	"context"
 	"encoding/base64"
 	"fmt"
 	"sort"
@@ -182,6 +183,7 @@ func runningView(eng *engine.Engine, th *store.Thread, chars int) RunningView {
 		ThreadID:         th.ID,
 		Title:            strings.TrimSpace(th.Title),
 		TurnID:           st.TurnID,
+		GraphReplayMode:  st.GraphReplayMode,
 		AskUser:          st.AwaitingAnswer,
 		AwaitingContinue: st.AwaitingContinue,
 		LastActiveAt:     th.LastActiveAt,
@@ -233,10 +235,12 @@ func openDetail(eng *engine.Engine, threadID string, cfg config.RemoteConfig) (*
 		}
 		d.Turns = append(d.Turns, TurnView{
 			ID:           t.ID,
+			Seq:          t.Seq,
 			Status:       t.Status,
 			Text:         truncate(oneLine(text), cfg.SummaryChars),
 			UserText:     truncate(oneLine(t.UserText), cfg.SummaryChars),
 			WebExecution: t.WebExecution,
+			Quiet:        t.Quiet,
 		})
 	}
 	return d, nil
@@ -245,25 +249,26 @@ func openDetail(eng *engine.Engine, threadID string, cfg config.RemoteConfig) (*
 func threadDetail(eng *engine.Engine, th *store.Thread, cfg config.RemoteConfig) *ThreadDetail {
 	st := eng.Status(th.ID)
 	d := &ThreadDetail{
-		Unread:          th.CompletedSeq > th.ReadCompletedSeq,
-		CompletedSeq:    th.CompletedSeq,
-		ID:              th.ID,
-		ProjectID:       th.ProjectID,
-		Title:           strings.TrimSpace(th.Title),
-		Goal:            th.Goal,
-		GoalOn:          strings.TrimSpace(th.Goal) != "",
-		GoalComplete:    th.GoalComplete,
-		GoalBlocked:     th.GoalBlocked,
-		GoalBlockReason: truncate(oneLine(th.GoalBlockReason), summaryChars(cfg)),
-		GoalCapped:      th.GoalCapped,
-		GoalIdle:        th.GoalIdle,
-		PlanOn:          th.PlanMode,
-		ProviderID:      th.ProviderID,
-		Model:           th.Model,
-		Reasoning:       th.ReasoningEffort,
-		WebExecution:    th.WebExecution,
-		Waiting:         st.Waiting,
-		Wake:            wakeView(eng, th.ID, cfg),
+		GoalVerification: eng.GoalVerificationProgress(context.Background(), th),
+		Unread:           th.CompletedSeq > th.ReadCompletedSeq,
+		CompletedSeq:     th.CompletedSeq,
+		ID:               th.ID,
+		ProjectID:        th.ProjectID,
+		Title:            strings.TrimSpace(th.Title),
+		Goal:             th.Goal,
+		GoalOn:           strings.TrimSpace(th.Goal) != "",
+		GoalComplete:     th.GoalComplete,
+		GoalBlocked:      th.GoalBlocked,
+		GoalBlockReason:  truncate(oneLine(th.GoalBlockReason), summaryChars(cfg)),
+		GoalCapped:       th.GoalCapped,
+		GoalIdle:         th.GoalIdle,
+		PlanOn:           th.PlanMode,
+		ProviderID:       th.ProviderID,
+		Model:            th.Model,
+		Reasoning:        th.ReasoningEffort,
+		WebExecution:     th.WebExecution,
+		Waiting:          st.Waiting,
+		Wake:             wakeView(eng, th.ID, cfg),
 	}
 	if th.GoalStartedAt != nil && !th.GoalStartedAt.IsZero() {
 		d.GoalStartedAt = th.GoalStartedAt.UTC().Format(time.RFC3339)
@@ -288,14 +293,18 @@ func wakeView(eng *engine.Engine, threadID string, cfg config.RemoteConfig) *Wak
 	if !row.NextRunAt.IsZero() {
 		v.NextRunAt = row.NextRunAt.UTC().Format(time.RFC3339)
 	}
+	if row.LastRunAt != nil && !row.LastRunAt.IsZero() {
+		v.LastRunAt = row.LastRunAt.UTC().Format(time.RFC3339)
+	}
 	return v
 }
 
-func watchStatus(eng *engine.Engine, threadID string, cfg config.RemoteConfig) *WatchStatus {
+func watchRuntimeStatus(eng *engine.Engine, threadID string, cfg config.RemoteConfig) *WatchStatus {
 	st := eng.Status(threadID)
 	ws := &WatchStatus{
 		Running:          st.Running,
 		TurnID:           st.TurnID,
+		GraphReplayMode:  st.GraphReplayMode,
 		AwaitingAnswer:   st.AwaitingAnswer,
 		AwaitingContinue: st.AwaitingContinue,
 		Waiting:          st.Waiting,
@@ -303,6 +312,11 @@ func watchStatus(eng *engine.Engine, threadID string, cfg config.RemoteConfig) *
 	if st.Waiting {
 		ws.Wake = wakeView(eng, threadID, cfg)
 	}
+	return ws
+}
+
+func watchStatus(eng *engine.Engine, threadID string, cfg config.RemoteConfig) *WatchStatus {
+	ws := watchRuntimeStatus(eng, threadID, cfg)
 	if rows, err := eng.ListFollowups(threadID); err == nil {
 		ws.Followups = followupViews(rows)
 	}

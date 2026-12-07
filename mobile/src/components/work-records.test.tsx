@@ -81,6 +81,24 @@ it("polls with the held revision and keeps the picture when a poll fails", async
   expect(GRAPH_POLL_RUNNING_MS).toBeGreaterThan(0)
 })
 
+it("stops showing active work when the phone receives a different running turn", async () => {
+  const rpc = vi.fn<RemoteLink["rpc"]>(async (request) => {
+    if (request.op !== OpGraph) return { v: 1, id: "", ok: false, code: "unknown_op" }
+    return reply({ owner: "thread", revision: 1, todos: [
+      { id: "todo", title: "Check the publication", status: "doing", updated_turn_id: "inspection", position: 0, version: 1 },
+    ] })
+  })
+  const { props, view } = setup(rpc)
+  const showTurn = (turn_id: string) => view.rerender(<ThreadScreen {...props} workRecordsGeneration={1}
+    detail={{ ...props.detail, running: { thread_id: "thread", title: "Conversation", turn_id } }} />)
+  showTurn("inspection")
+  fireEvent.click(screen.getByRole("button", { name: "Work records" }))
+  expect(await screen.findByText("In progress", { exact: true })).toBeVisible()
+  showTurn("later")
+  expect(screen.queryByText("In progress", { exact: true })).toBeNull()
+  expect(screen.getByText("Open", { exact: true })).toBeVisible()
+})
+
 it("keeps revisions scoped to the selected graph and merges from the task view", async () => {
   vi.useFakeTimers()
   const revision = 4
@@ -102,10 +120,11 @@ it("keeps revisions scoped to the selected graph and merges from the task view",
   expect(rpc.mock.calls.find(([request]) => request.op === OpGraphMerge)?.[0]).toMatchObject({
     thread_id: "thread", project_id: "project",
   })
-  expect(screen.getByRole("button", { name: "Current task" })).toHaveAttribute("aria-pressed", "true")
+  const scope = screen.getByRole("combobox", { name: "Graph scope" })
+  expect(scope).toHaveValue("task")
   expect(rpc.mock.calls.some(([request]) => request.op === OpGraph && request.project_id === "project")).toBe(false)
 
-  fireEvent.click(screen.getByRole("button", { name: "Project graph" }))
+  fireEvent.change(scope, { target: { value: "project" } })
   await act(async () => { await vi.advanceTimersByTimeAsync(0) })
   expect(screen.queryByText("Review current task findings")).toBeNull()
   expect(screen.getByText("Review project findings")).toBeVisible()

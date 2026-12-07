@@ -1,6 +1,8 @@
 import { parseSlashSubmit } from "../../../frontend/src/lib/slash-core"
+import { readGraphTextSource, type GraphCorrectionSourceDraft } from "../../../frontend/src/lib/graph/corrections"
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
-import { ArrowDown, ChevronLeft, ChevronRight, FileText, GitBranch, Loader2, UsersRound } from "lucide-react"
+import * as Dialog from "@radix-ui/react-dialog"
+import { ArrowDown, ChevronLeft, ChevronRight, FileText, GitBranch, Loader2, MessageCircleMore, UsersRound } from "lucide-react"
 
 import type { ComposerPrediction } from "../../../frontend/src/lib/composer-prediction"
 import type { InsertMode } from "../../../frontend/src/lib/delivery-mode"
@@ -11,9 +13,10 @@ import { Composer, type ComposerExtra } from "@/components/composer"
 import { DeliveryMenu } from "@/components/delivery-menu"
 import { FileBrowser } from "@/components/file-browser"
 import { PhoneFileLinkContext } from "@/components/markdown"
+import { PhoneSideChat } from "@/components/phone-side-chat"
 import { GoalBanner, ScheduleBanner } from "@/components/status-banners"
 import { SelectionActions } from "@/components/selection-actions"
-import { ThreadLog } from "@/components/thread-blocks"
+import { ThreadLog, type FailureRetry } from "@/components/thread-blocks"
 import { pairedTurnDestinations, scrollToTranscriptRow, TurnNavigation } from "@/components/turn-navigation"
 import { PhoneTaskPanelButton, PhoneTaskPanelSheet, usePhoneTaskPanelView } from "@/components/task-panels"
 import { PhoneWorkRecords, phoneGraphText } from "@/components/work-records"
@@ -28,7 +31,10 @@ import { normalizeSelectedText } from "@/lib/quote"
 import type { CompactBlock } from "@/lib/transcript"
 import { managerBlocks, pendingAsk, phoneAgents } from "@/lib/transcript"
 import { hasPhoneHistoryContent, hasPhoneTurnStart } from "@/lib/phone-history"
+import { quietScheduleTurns, scheduleHistoryWork } from "@/lib/schedule"
 import { useOlderTurnPreviews } from "@/lib/turn-previews"
+import type { PhoneGraphReplay } from "@/lib/use-phone-graph-replay"
+import { useSideChat } from "@/lib/use-side-chat"
 import type { FollowupView, HistoryWork, ModelChoice, ThreadDetail } from "@/lib/rpc"
 import { cn } from "@/lib/cn"
 import type { RemoteLink } from "@/lib/link"
@@ -39,7 +45,11 @@ export function ThreadScreen({
   onReadVisibility,
   fileLink,
   panelOwnerKey = "",
+  sideChatOwnerKey = panelOwnerKey,
+  sideChatTransportReady,
   workRecordsGeneration,
+  graphCorrectionAvailable,
+  graphReplay,
   blocks,
   historyWork,
   historyBefore,
@@ -68,6 +78,7 @@ export function ThreadScreen({
   onAnswer,
   onAnswerStructured,
   onContinue,
+  failureRetry,
   onRunNow,
   onCancelWait,
   onResumeGoal,
@@ -77,7 +88,11 @@ export function ThreadScreen({
   onReadVisibility?: (visible: boolean) => void
   fileLink?: RemoteLink
   panelOwnerKey?: string
+  sideChatOwnerKey?: string
+  sideChatTransportReady?: boolean
   workRecordsGeneration?: number
+  graphCorrectionAvailable?: boolean
+  graphReplay?: PhoneGraphReplay
   blocks: CompactBlock[]
   historyWork?: HistoryWork[]
   historyBefore?: number
@@ -103,17 +118,20 @@ export function ThreadScreen({
   hideModel?: boolean
   onTune?: (next: { providerId: string; model: string; reasoning: string }) => void
   onStop: () => void
-  onAnswer: (text: string) => void | Promise<void>
+  onAnswer: (text: string, turnId?: string, callId?: string) => void | Promise<void>
   onAnswerStructured: (
     callId: string,
     answers: Record<string, { answers: string[] }>,
+    turnId?: string,
   ) => void | Promise<void>
   onContinue?: (proceed: boolean) => Promise<void>
+  failureRetry?: FailureRetry
   onRunNow?: () => void
   onCancelWait?: () => void
   onResumeGoal?: () => void
 }) {
-  const manager = managerBlocks(blocks)
+  const quietChecks = quietScheduleTurns(blocks, detail.turns)
+  const manager = managerBlocks(blocks, quietChecks)
   const agents = phoneAgents(blocks)
   const activeAgents = agents.filter((agent) => agent.status === "running")
   const finishedAgents = agents.filter((agent) => agent.status === "done" || agent.status === "failed")
@@ -129,33 +147,37 @@ export function ThreadScreen({
   const quickPath = linkedFile && linkedFile.link === fileLink && linkedFile.threadId === detail.id && linkedFile.owner === panelOwnerKey
     ? linkedFile.path : undefined
   const showingRoster = agentPage === "agents"
-  const taskPanels = usePhoneTaskPanelView(fileLink, detail.id, panelOwnerKey, Boolean(detail.running))
-  const [workView, setWorkView] = useState<{ owner: string; link: RemoteLink }>()
-  const workOwner = panelOwnerKey && workRecordsGeneration !== undefined ? `${panelOwnerKey}\0${detail.id}` : ""
+  const taskPanels = usePhoneTaskPanelView(fileLink, detail.id, panelOwnerKey)
+  const sideChat = useSideChat(fileLink, detail.id, sideChatOwnerKey)
+  const sideChatOpen = Boolean(sideChat.session)
+  const sideChatReady = sideChatTransportReady !== false && Boolean(sideChatOwnerKey && fileLink?.alive() && !restoring)
+  const [workView, setWorkView] = useState<{ owner: string; link: RemoteLink; source?: GraphCorrectionSourceDraft }>()
+  const workOwner = panelOwnerKey && workRecordsGeneration !== undefined ? `${panelOwnerKey}\0${detail.id}\0${workRecordsGeneration}` : ""
   const workOpen = Boolean(fileLink && workOwner && workView?.owner === workOwner && workView.link === fileLink)
   const closeWork = useCallback(() => setWorkView(undefined), [])
   useEffect(() => { if (!workOpen) closeWork() }, [closeWork, workOpen])
   const turnId = detail.running?.turn_id
-  const destinations = pairedTurnDestinations(detail.turns ?? [], manager, turnId)
+  const destinations = pairedTurnDestinations(detail.turns?.filter((turn) => !quietChecks.has(turn.id)) ?? [], manager, turnId)
   const suppliedPreviews = new Set(detail.turns?.filter((turn) => turn.user_text).map((turn) => turn.id))
   const olderPreviews = useOlderTurnPreviews(
     caughtUp && hasMore && destinations.length >= 3 ? fileLink : undefined,
     detail.id, historyBefore, destinations.filter((turn) => !suppliedPreviews.has(turn.id)),
   )
   useLayoutEffect(() => {
-    onReadVisibility?.(agentPage === "chat" && !taskPanels.open && !workOpen && !quickPath)
-  }, [agentPage, onReadVisibility, taskPanels.open, workOpen, quickPath])
+    onReadVisibility?.(agentPage === "chat" && !taskPanels.open && !sideChatOpen && !workOpen && !quickPath)
+  }, [agentPage, onReadVisibility, taskPanels.open, sideChatOpen, workOpen, quickPath])
   const selectedAgent = agents.find((agent) => agent.id === agentPage)
   const ask = pendingAsk(manager)
   const opening = !caughtUp && blocks.length === 0
   const asking = Boolean(detail.running?.ask_user || ask?.pending)
-  const canSelectTranscript = !asking && !quickPath && (agentPage === "chat" || Boolean(selectedAgent))
+  const canSelectTranscript = !asking && !quickPath && !sideChatOpen && !workOpen && (agentPage === "chat" || Boolean(selectedAgent))
   const running = Boolean(detail.running)
   const iterationLimit = pendingIterationLimit(manager, detail.running?.turn_id)
   const waiting = Boolean(detail.waiting && !running)
   const scroller = useRef<HTMLDivElement>(null)
   const quoteSource = useRef<HTMLDivElement>(null)
   const [selectedText, setSelectedText] = useState("")
+  const [selectedGraphSource, setSelectedGraphSource] = useState<ReturnType<typeof readGraphTextSource>>()
   const [quoteActionPosition, setQuoteActionPosition] = useState<{ top: number; left: number } | null>(null)
   const [quoteActionDocked, setQuoteActionDocked] = useState(false)
   const [quotes, setQuotes] = useState<string[]>([])
@@ -167,6 +189,7 @@ export function ThreadScreen({
 
   const resetSelectionAction = useCallback(() => {
     setSelectedText("")
+    setSelectedGraphSource(undefined)
     setQuoteActionPosition(null)
     setQuoteActionDocked(false)
   }, [])
@@ -202,13 +225,13 @@ export function ThreadScreen({
   }
 
   useEffect(() => {
-    // The task panel sheet handles Back for its own dialogs before closing.
-    if (taskPanels.open || quickPath || agentPage === "chat" || agentPage === "files") return
+    // The open sheet handles Back before the thread or roster.
+    if (taskPanels.open || sideChatOpen || quickPath || agentPage === "chat" || agentPage === "files") return
     return installAndroidBack(() => {
       changePage(agentPage === "agents" ? "chat" : "agents")
       return true
     })
-  }, [agentPage, taskPanels.open, quickPath])
+  }, [agentPage, taskPanels.open, sideChatOpen, quickPath])
 
   useEffect(() => {
     if (!canSelectTranscript) return
@@ -229,7 +252,9 @@ export function ThreadScreen({
         resetSelectionAction()
         return
       }
-      setSelectedText(normalizeSelectedText(selection.toString()))
+      const quote = selection.toString()
+      setSelectedText(normalizeSelectedText(quote))
+      setSelectedGraphSource(readGraphTextSource(range, quote))
       const viewport = scroller.current?.getBoundingClientRect()
       const fragments = typeof range.getClientRects === "function" ? range.getClientRects() : null
       const last = fragments?.item(fragments.length - 1)
@@ -360,7 +385,8 @@ export function ThreadScreen({
   if (workOpen && fileLink && workRecordsGeneration !== undefined) {
     return <>
       <PhoneWorkRecords key={JSON.stringify([workOwner, detail.project_id])} link={fileLink} threadId={detail.id} projectId={detail.project_id}
-        generation={workRecordsGeneration} running={running}
+        generation={workRecordsGeneration} running={running} runningTurnId={turnId} replayMode={detail.running?.graph_replay_mode} replay={graphReplay}
+        correctionAvailable={graphCorrectionAvailable} correctionSource={workView?.source}
         covered={taskPanels.open} onBack={closeWork} />
       <PhoneTaskPanelSheet view={taskPanels} />
     </>
@@ -374,8 +400,13 @@ export function ThreadScreen({
   }
 
   return (
-    <><div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-    <main inert={taskPanels.open || Boolean(quickPath)} aria-hidden={taskPanels.open || Boolean(quickPath)}
+    // The reconnect banner stays interactive while the underlying task is inert.
+    <Dialog.Root modal={false} open={sideChatOpen} onOpenChange={(open) => {
+      if (open && sideChatReady) sideChat.open()
+      else if (!open) sideChat.close()
+    }}>
+    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+    <main inert={taskPanels.open || sideChatOpen || Boolean(quickPath)} aria-hidden={taskPanels.open || sideChatOpen || Boolean(quickPath)}
       className={cn("mx-auto flex h-full min-w-0 w-full max-w-lg flex-col justify-end overflow-hidden bg-background", quickPath && "invisible")}>
       <header className="flex h-12 shrink-0 items-center gap-1 border-b border-border px-1">
         <Button
@@ -405,6 +436,12 @@ export function ThreadScreen({
             </span>
           ) : null}
         </div>
+        {!showingRoster && sideChatOwnerKey && fileLink ? <Dialog.Trigger asChild>
+          <Button type="button" variant="ghost" className="size-11 shrink-0 px-0" disabled={!sideChatReady}
+            aria-label={t("sideChat.title")} title={t("sideChat.title")}>
+            <MessageCircleMore className="size-5" aria-hidden />
+          </Button>
+        </Dialog.Trigger> : null}
         <PhoneTaskPanelButton view={taskPanels} />
         {agentPage === "chat" && workOwner && fileLink ? (
           <Button type="button" variant="ghost" className="size-10 shrink-0 px-0"
@@ -532,12 +569,15 @@ export function ThreadScreen({
                 <PhoneFileLinkContext.Provider value={fileLink ? openLinkedFile : undefined}>
                 <ThreadLog key={`${panelOwnerKey}:${agentPage}`} blocks={selectedAgent ? selectedAgent.blocks : manager}
                   allowInputEdit={agentPage === "chat"}
-                  historyWork={historyWork}
+                  historyWork={selectedAgent ? historyWork : scheduleHistoryWork(historyWork, blocks, quietChecks)}
                   historyAgent={selectedAgent?.id}
                   providerId={detail.provider_id}
                   imageOwner={fileLink ? { link: fileLink, threadId: detail.id } : undefined}
+                  hostLink={fileLink}
                   running={selectedAgent ? selectedAgent.status === "running" : running}
                   onContinue={agentPage === "chat" && detail.running?.awaiting_continue !== false ? onContinue : undefined}
+                  failureRetry={agentPage === "chat" ? failureRetry : undefined}
+                  retryDisabled={!caughtUp || !fileLink || running || asking || composerPending || restoring}
                   activeTurnId={detail.running?.turn_id} continueDisabled={composerPending || restoring} />
                 </PhoneFileLinkContext.Provider>
               )}
@@ -547,10 +587,10 @@ export function ThreadScreen({
             ) : null}
             {agentPage === "chat" && ask?.pending && (ask.questions?.length ?? 0) > 0 ? (
               <AskCard
-                key={ask.callId}
+                key={`${ask.turnId}:${ask.callId}:${ask.waitSeq}`}
                 questions={ask.questions!}
                 disabled={composerPending || restoring}
-                onSubmit={(answers) => onAnswerStructured(ask.callId || "", answers)}
+                onSubmit={(answers) => onAnswerStructured(ask.callId || "", answers, ask.turnId)}
               />
             ) : null}
           </div>
@@ -569,6 +609,18 @@ export function ThreadScreen({
             }}
           >
             <SelectionActions key={`${detail.id}:${selectedText}`} text={selectedText} threadId={detail.id} link={fileLink} providerID={detail.provider_id}
+              onSideChat={sideChatReady ? () => {
+                resetSelectionAction()
+                window.getSelection()?.removeAllRanges()
+                const source = selectedGraphSource?.threadId === detail.id ? selectedGraphSource : undefined
+                sideChat.open(selectedText, source && { turn_id: source.turnId, seq: source.seq })
+              } : undefined}
+              onGraphCorrection={graphCorrectionAvailable && !restoring && fileLink?.alive() && workOwner && selectedGraphSource?.threadId === detail.id
+                ? () => {
+                  setWorkView({ owner: workOwner, link: fileLink, source: selectedGraphSource })
+                  resetSelectionAction()
+                  window.getSelection()?.removeAllRanges()
+                } : undefined}
               onExpand={() => { setQuoteActionDocked(true); setQuoteActionPosition(null) }}
               onDismiss={() => { resetSelectionAction(); window.getSelection()?.removeAllRanges() }}
               onAdd={() => {
@@ -646,7 +698,7 @@ export function ThreadScreen({
         slashCommands={asking ? undefined : pairedSlashCommands}
         onTune={onTune}
         onSubmit={asking ? (text, extra) => {
-          if (parseSlashSubmit(text)?.id !== "image") return onAnswer(text)
+          if (parseSlashSubmit(text)?.id !== "image") return onAnswer(text, ask?.turnId ?? turnId, ask?.callId)
           return extra ? onSend(text, extra) : onSend(text)
         } : onSend}
       /> : null}
@@ -654,7 +706,10 @@ export function ThreadScreen({
     {quickPath && fileLink ? <div className="absolute inset-0" inert={taskPanels.open} aria-hidden={taskPanels.open}>
       <FileBrowser key={quickPath} link={fileLink} threadId={detail.id} quickPath={quickPath} onClose={closeLinkedFile} covered={taskPanels.open} />
     </div> : null}
-    </div><PhoneTaskPanelSheet view={taskPanels} /></>
+    {sideChatOpen ? <PhoneSideChat chat={sideChat} ready={sideChatReady} /> : null}
+    </div>
+    {sideChatOpen ? null : <PhoneTaskPanelSheet view={taskPanels} />}
+    </Dialog.Root>
   )
 }
 

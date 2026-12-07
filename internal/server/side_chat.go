@@ -14,10 +14,7 @@ import (
 
 // The JSON envelope may expand UTF-8 text through JSON escaping. The engine
 // separately checks the decoded text and history limits.
-const (
-	sideChatBodyLimit   = 384 << 10
-	sideChatConcurrency = 4
-)
+const sideChatBodyLimit = 384 << 10
 
 func (s *Server) askSideChat(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
@@ -35,14 +32,6 @@ func (s *Server) askSideChat(c *gin.Context) {
 		return
 	}
 	if s.rejectSignedOut(c) {
-		return
-	}
-
-	select {
-	case s.sideChats <- struct{}{}:
-		defer func() { <-s.sideChats }()
-	default:
-		c.JSON(http.StatusTooManyRequests, gin.H{"error": "Too many side questions are running.", "code": "side_chat_busy"})
 		return
 	}
 
@@ -99,6 +88,9 @@ func (s *Server) failSideChat(c *gin.Context, err error) {
 }
 
 func sideChatFailure(err error) (int, gin.H) {
+	if errors.Is(err, engine.ErrSideChatBusy) {
+		return http.StatusTooManyRequests, gin.H{"error": "Too many side questions are running.", "code": "side_chat_busy"}
+	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return http.StatusGatewayTimeout, gin.H{"error": "The side question timed out.", "code": "side_chat_timeout"}
 	}

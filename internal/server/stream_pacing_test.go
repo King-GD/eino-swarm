@@ -17,7 +17,7 @@ import (
 
 // The SSE acceptance needs a visible stream long enough to cross coalescing.
 // Ordinary HTTP cases retain the faster mock and their existing App wiring.
-func newStreamingHarness(t *testing.T) *harness {
+func newStreamingHarness(t *testing.T, configure ...func(*config.Config)) *harness {
 	t.Helper()
 	t.Setenv("OPENAI_BASE_URL", "")
 	t.Setenv("OPENAI_API_KEY", "")
@@ -25,6 +25,9 @@ func newStreamingHarness(t *testing.T) *harness {
 	cfg, err := config.Load(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, edit := range configure {
+		edit(cfg)
 	}
 	st, err := store.Open(cfg.DBPath())
 	if err != nil {

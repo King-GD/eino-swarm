@@ -3,7 +3,7 @@ import type { InsertMode } from "../../../frontend/src/lib/delivery-mode"
 
 import { LinkFault, linkError, remoteError } from "./client"
 import type { RemoteLink } from "./link"
-import { OpAnswer, OpContinue, OpDeliver, OpSend, type RemoteRequest, type RemoteResponse } from "./rpc"
+import { OpAnswer, OpContinue, OpDeliver, OpRetryFailed, OpSend, type RemoteRequest, type RemoteResponse } from "./rpc"
 import { t } from "./i18n"
 import type { PhoneView } from "./session"
 import { markRunning } from "./session"
@@ -29,10 +29,29 @@ export async function continuePhoneTurn(link: RemoteLink | null, threadId: strin
   if (!response.ok) throw new Error(remoteError(response.error || response.code || ""))
 }
 
+export async function retryPhoneTurn(deps: Pick<TurnDeps, "link" | "view">, threadId: string, turnId: string): Promise<void> {
+  const link = deps.link()
+  const view = deps.view()
+  if (!link?.alive()) throw new Error(linkError(new LinkFault("offline", "network")))
+  if (view.threadId !== threadId || view.detail?.running || !view.caughtUp || view.retryableTurnId !== turnId) {
+    throw new Error(t("thread.retryUnavailable"))
+  }
+  let reply
+  try {
+    reply = await link.rpc({ op: OpRetryFailed, thread_id: threadId, expected_turn_id: turnId })
+  } catch (error) {
+    throw new Error(linkError(error))
+  }
+  if (!reply.ok) {
+    if (reply.code === "no_failed_turn") throw new Error(t("thread.retryUnavailable"))
+    throw new Error(remoteError(reply.error || reply.code || ""))
+  }
+}
+
 export async function answerPhoneQuestion(
   deps: Pick<TurnDeps, "link" | "setError" | "setPending">,
   threadId: string,
-  answer: Pick<RemoteRequest, "text" | "call_id" | "answers">,
+  answer: Pick<RemoteRequest, "text" | "call_id" | "answers" | "expected_turn_id">,
 ) {
   const target = deps.link()
   if (!target?.alive()) {

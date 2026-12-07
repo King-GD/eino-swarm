@@ -1,4 +1,5 @@
 import { toolNamesEn } from "./messages-tool-names"
+import { welcomeEn } from "./messages-welcome"
 import { imageGenerationEn } from "./messages-image-generation"
 import { modelSettingsEn } from "./messages-model-settings"
 import { backoffEn } from "./messages-backoff"
@@ -15,6 +16,7 @@ import { mcpEN } from "./messages-mcp"
 import { backupEn } from "./messages-backup"
 import { graphEn } from "./messages-graph"
 import { distillEn } from "./messages-distill"
+import { goalEn } from "./messages-goal"
 
 /** English UI chrome. Keys are stable; Chinese lives in messages-zh.ts.
  *  Agent replies and protocol markers (quoted-send wrappers) stay English. */
@@ -29,6 +31,7 @@ export const en = {
   ...backupEn,
   ...graphEn,
   ...distillEn,
+  ...goalEn,
   ...mcpEN,
   ...backoffEn,
   ...scheduleAnswerSettingsEn,
@@ -159,22 +162,7 @@ export const en = {
   "palette.conversations": "Conversations",
   "palette.untitled": "Untitled",
 
-  "empty.title": "Hello, what would you like to work on?",
-  "empty.greeting": "Hello, {name}",
-  "empty.research.title": "Research something broad",
-  "empty.research.hint":
-    "Compare sources and build a brief.",
-  "empty.research.text":
-    "Research a topic from several angles and give me one merged brief with sources.",
-  "empty.files.title": "Work through files",
-  "empty.files.hint":
-    "Read workspace files and extract key points.",
-  "empty.files.text":
-    "Go through the files in the workspace and summarise what each one contains.",
-  "empty.split.title": "Split a big task",
-  "empty.split.hint": "Delegate subtasks and combine the results.",
-  "empty.split.text":
-    "Break this goal into parallel pieces, work them in parallel, then combine the results.",
+  ...welcomeEn,
 
   "banner.unconfigured":
     "No models yet. Sign in to use the server's models, phone connection and cloud web tools, or set up your own model service.",
@@ -257,26 +245,6 @@ export const en = {
   "queue.steerNamed": "Steer: {text}",
   "queue.editNamed": "Edit queued message: {text}",
   "queue.removeNamed": "Remove queued message: {text}",
-
-  "goal.pursuing": "Pursuing",
-  "goal.paused": "Paused",
-  "goal.blocked": "Blocked",
-  "goal.executionPaused": "Auto-run paused",
-  "goal.pauseReason": "Auto-run pause reason: {reason}",
-  "goal.age": "Goal age: {age}",
-  "goal.pausedHint": "You can keep chatting manually. Start goal resumes automatic pursuit.",
-  "goal.capReason": "Automatic continuation reached its current limit.",
-  "goal.idleReason": "The last automatic continuation made no progress.",
-  "goal.failedTurn": "The last turn failed.",
-  "goal.clear": "Clear goal",
-  "goal.start": "Start goal",
-  "goal.edit": "Edit goal",
-  "goal.capHint":
-    "Auto-continue paused. Press Start to keep going.",
-  "goal.idleHint":
-    "Auto-continue paused: the last continuation made no progress. Press Start to keep going.",
-  "goal.waitHint":
-    "Parked until the next check. This is not an error. Run now or Cancel wait on the wait below.",
 
   "plan.planning": "Planning",
   "plan.empty": "No plan yet",
@@ -502,8 +470,11 @@ export const en = {
   "transcript.outputBudgetRetry": "Retry",
   "notice.firstByteTimeout": "The model sent no first byte within {duration}.",
   "transcript.firstByteTimeoutHint":
-    "If the model needs longer to respond, increase the first-byte timeout in Settings → Models for the affected provider, then retry.",
+    "If the model needs longer to respond, increase the first-byte timeout in Settings → Swarm, then retry.",
   "transcript.firstByteTimeoutSettings": "Configure first-byte timeout",
+  "notice.streamIdleTimeout": "The model sent no data for {duration}.",
+  "transcript.streamIdleTimeoutHint": "If the model needs longer between chunks, increase the stream idle timeout in Settings → Swarm, then retry.",
+  "transcript.streamIdleTimeoutSettings": "Configure stream idle timeout",
   "transcript.durationSeconds": "{n}s",
   "transcript.durationMinutesSeconds": "{m}m {s}s",
   "transcript.workingFor": "Working for {duration}",
@@ -512,6 +483,7 @@ export const en = {
   "transcript.processSeconds": "Took {n}s",
   "transcript.processDetails": "Execution details",
   "transcript.processMinutesSeconds": "Took {m}m {s}s",
+  "transcript.workedFor": "Worked for",
   "transcript.stoppedAfter": "Stopped after",
   "transcript.copy": "Copy",
   "transcript.copied": "Copied",
@@ -533,7 +505,6 @@ export const en = {
   "transcript.waitTimeout": "Wait timed out",
   "transcript.waitCompleted": "{done}/{total} finished successfully",
   "transcript.answerStart": "Start of answer",
-  "transcript.answerFiles": "Files mentioned in this answer",
   "transcript.collectingWait": "Collecting sub-agent results",
   "transcript.workingEllipsis": "working…",
   "transcript.started": "Started {role}",
@@ -568,18 +539,6 @@ export const en = {
 
   ...agentFailureEn,
 
-  "notice.goalSet": "Standing objective set.",
-  "notice.goalCleared": "Standing objective cleared.",
-  "notice.goalCompleted": "Standing objective completed.",
-  "notice.goalContinued": "Continuing the standing objective.",
-  "notice.goalCapped":
-    "Stopped auto-continuing: the standing objective is still open. Press Start on the goal to keep going.",
-  "notice.goalIdle":
-    "Stopped auto-continuing: the last continuation made no progress. Press Start on the goal to keep going.",
-  "notice.goalPaused":
-    "Standing objective paused. Press Start on the goal to keep going.",
-  "notice.goalBlocked":
-    "Standing objective blocked: progress needs you or an external change.",
   "notice.modelRetry": "Retrying after a model error.",
   "notice.failureContinued": "Continuing from the failed step.",
   "notice.modelRetryToolJSON":
@@ -594,7 +553,6 @@ export const en = {
   "notice.modelRetryIdle": "The model service stopped sending data. Retrying.",
   "notice.scheduleClaimCheck": "The previous answer contained an unverified schedule claim. One correction was requested.",
   "notice.scheduleClaimFailed": "This turn's schedule claim could not be verified. No final answer was published (schedule_claim_unverified / {code}).",
-  "notice.goalScheduleClaimCapped": "Stopped auto-continuing: consecutive schedule claims could not be verified. Press Start on the goal to keep going.",
   "notice.workerCollection": "Collecting delegated work before completing this turn.",
   "notice.invalidToolJSON":
     "the model returned a tool call that was not valid JSON",
@@ -614,11 +572,6 @@ export const en = {
   "notice.contextOverflowPaused":
     "Context window exceeded: the prompt plus the requested output does not fit. Automatic compact could not free enough space. Lower Max completion tokens in Settings → Swarm, or shorten the request, then retry. The scheduled check is paused and will not run again until you resume it.",
   "notice.scheduleContinue": "Continuing the scheduled check.",
-  "notice.goalEdited": "Standing objective updated.",
-  "notice.goalResumed": "Resuming the standing objective.",
-  "notice.goalSessionTime": "Work session ended after the time cap.",
-  "notice.goalSessionIters": "Work session ended after the tool-round cap.",
-  "notice.goalSession": "Work session ended.",
   "notice.planning": "Planning.",
   "notice.planUpdated": "Plan updated.",
   "notice.planImplemented": "The human accepted the plan. Execute it.",
@@ -709,6 +662,7 @@ export const en = {
   "schedule.project": "Project",
   "schedule.projectNone": "No project",
   "schedule.nextCheck": "Next check {time}",
+  "schedule.lastCheck": "Last check {time}",
   "schedule.kindThread": "Conversation",
   "schedule.kindStandalone": "Standalone",
   "schedule.statusActive": "Active",
@@ -812,6 +766,12 @@ export const en = {
   "settings.general.mock": " · offline scripted provider",
 
   "settings.swarm.title": "Swarm",
+  "settings.swarm.modelTimeouts": "Model request timeouts",
+  "settings.swarm.modelTimeoutsHint": "These limits apply to model requests from this computer, including requests from sub-agents. Enter 0 to use the provider setting or its default.",
+  "settings.swarm.firstByteTimeout": "First-byte timeout (seconds)",
+  "settings.swarm.firstByteTimeoutHint": "How long to wait for the model to start its response.",
+  "settings.swarm.streamIdleTimeout": "Stream idle timeout (seconds)",
+  "settings.swarm.streamIdleTimeoutHint": "How long a started response may go without sending data.",
   "settings.swarm.desc":
     "How many workers run at once, and when the manager stops waiting.",
   "settings.swarm.conversations": "Conversations",
@@ -946,6 +906,9 @@ export const en = {
   "settings.remote.devices": "Bound phones",
   "settings.remote.noDevices": "No phones bound yet.",
   "settings.remote.lastSeen": "Last connected {time}",
+  "settings.remote.pathDirect": "Direct",
+  "settings.remote.pathRelay": "Relay",
+  "settings.remote.pathOffline": "Offline",
   "settings.remote.revoke": "Revoke",
   "settings.remote.failed": "Couldn't set up the phone",
 

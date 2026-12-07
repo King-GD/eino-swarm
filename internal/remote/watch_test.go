@@ -288,6 +288,19 @@ func TestSpawnedInstructionNeverLeavesTheHost(t *testing.T) {
 	}
 }
 
+func TestWorkerProgressReceiptDoesNotCountAsPhoneHistoryContent(t *testing.T) {
+	receipt := store.Event{Kind: "worker_progress", Text: `[{"agent_id":"worker","generation":2,"running":true}]`}
+	if !shouldPush(receipt.Kind) {
+		t.Fatal("the receipt cannot advance a live watcher")
+	}
+	if phoneHistoryEvent(receipt.Kind) || hasPhoneContent([]store.Event{receipt}) {
+		t.Fatal("a worker progress receipt alone qualified as visible history")
+	}
+	if !hasPhoneContent([]store.Event{receipt, {Kind: "agent_message", Text: "Inspection is underway."}}) {
+		t.Fatal("the control receipt obscured the associated progress answer")
+	}
+}
+
 func TestPushKindsMatchDesktopStream(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "frontend", "src", "lib", "stream.ts"))
 	if err != nil {
@@ -651,7 +664,7 @@ func TestCatchUpClosedStore(t *testing.T) {
 	pump, _ := testPump(t, e)
 	_ = e.Store().Close()
 	highest := int64(0)
-	if _, err := pump.catchUp(context.Background(), th.ID, &highest); err == nil {
+	if _, err := pump.catchUp(context.Background(), th.ID, &highest, nil); err == nil {
 		t.Fatal("expected replay error")
 	}
 }
@@ -681,7 +694,7 @@ func TestCatchUpStopsWhenTheWatchIsCancelled(t *testing.T) {
 		return orig(b)
 	}
 	highest := int64(0)
-	if _, err := pump.catchUp(ctx, th.ID, &highest); err == nil {
+	if _, err := pump.catchUp(ctx, th.ID, &highest, nil); err == nil {
 		t.Fatal("cancelled catch-up must stop")
 	}
 	if len(log.snapshot()) >= 20 {
@@ -885,13 +898,13 @@ func TestPushEventDropsOversizedDelta(t *testing.T) {
 	}
 	pump, _ := testPump(t, e)
 	pump.path = strings.Repeat("p", MaxPushPayload)
-	if pump.pushEvent(th.ID, store.Event{Kind: "delta", Seq: 0, Text: "x"}) {
+	if pump.pushEvent(context.Background(), th.ID, store.Event{Kind: "delta", Seq: 0, Text: "x"}, nil) {
 		t.Fatal("oversized delta must not count as delivered")
 	}
-	if !pump.pushEvent(th.ID, store.Event{Kind: "agent_message", Seq: 9, Text: ""}) {
+	if !pump.pushEvent(context.Background(), th.ID, store.Event{Kind: "agent_message", Seq: 9, Text: ""}, nil) {
 		t.Fatal("stored events still count so catch-up can advance")
 	}
-	if pump.pushEvent(th.ID, store.Event{Kind: "not_a_desktop_kind", Seq: 0, Text: "x"}) {
+	if pump.pushEvent(context.Background(), th.ID, store.Event{Kind: "not_a_desktop_kind", Seq: 0, Text: "x"}, nil) {
 		t.Fatal("unknown delta")
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/LubyRuffy/eino-swarm/internal/engine"
+	"github.com/LubyRuffy/eino-swarm/internal/graph"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 )
 
@@ -41,6 +42,34 @@ func handleGraphMerge(eng *engine.Engine, req Request, path, sessionID string) R
 		return mapErr(req.ID, path, sessionID, err)
 	}
 	return okBase(req.ID, path, sessionID)
+}
+
+func handleGraphReplay(eng *engine.Engine, req Request, enrich bool, path, sessionID string) Response {
+	if req.ThreadID == "" || req.ProjectID != "" {
+		return fail(req.ID, path, sessionID, "bad_request", "graph replay needs a task scope")
+	}
+	if req.GraphClear && (enrich || req.GraphOwner == "") {
+		return fail(req.ID, path, sessionID, "bad_request", "clearing a graph requires a local replay and a confirmed graph owner")
+	}
+	if req.GraphEnrichmentMode != "" && (!enrich || req.GraphEnrichmentMode != graph.EnrichmentModeSubjectsAndLinks) {
+		return fail(req.ID, path, sessionID, "bad_request", "unknown graph enrichment mode")
+	}
+	var turn *store.Turn
+	var err error
+	switch {
+	case req.GraphEnrichmentMode == graph.EnrichmentModeSubjectsAndLinks:
+		turn, err = eng.EnrichGraphBasic(req.ThreadID)
+	case enrich:
+		turn, err = eng.EnrichGraph(req.ThreadID)
+	default:
+		turn, err = eng.ExtractGraph(req.ThreadID, req.GraphClear, req.GraphOwner)
+	}
+	if err != nil {
+		return mapErr(req.ID, path, sessionID, err)
+	}
+	resp := okBase(req.ID, path, sessionID)
+	resp.TurnID = turn.ID
+	return resp
 }
 
 // handleGraph retains the original one-frame response for older phones.
@@ -130,7 +159,7 @@ func checkGraphGeneration(eng *engine.Engine, expected int64) error {
 func (p *LinkPump) dispatchGraph(req Request) {
 	req.Op = strings.TrimSpace(req.Op)
 	if req.Op == OpGraph && !req.GraphChunks && req.GraphTransferID == "" {
-		p.reply(HandleWith(p.eng, p.cfg, p.stage, req, p.path, p.sessionID))
+		p.reply(HandleWith(p.eng, p.cfg, p.stage, req, p.currentPath(), p.sessionID))
 		return
 	}
 	p.reply(p.graphTransferReply(req))

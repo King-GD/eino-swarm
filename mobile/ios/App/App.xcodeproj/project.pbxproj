@@ -19,6 +19,7 @@
 		A11F11E00000000000000003 /* BindFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11F11E00000000000000001 /* BindFlowTests.swift */; };
 		B0D7E0021FED79650016851F /* StreamBodyPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0D7E0011FED79650016851F /* StreamBodyPlugin.swift */; };
 		B0D7E0061FED79650016851F /* LoopbackMediaPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0D7E0051FED79650016851F /* LoopbackMediaPlugin.swift */; };
+		B0D7E0121FED79650016851F /* PairlinkUDPPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0D7E0111FED79650016851F /* PairlinkUDPPlugin.swift */; };
 		B0D7E0041FED79650016851F /* BridgeViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0D7E0031FED79650016851F /* BridgeViewController.swift */; };
 		B00757021FED79650016851F /* IOSBootstrap.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00757011FED79650016851F /* IOSBootstrap.swift */; };
 		F12200021FED79650016851F /* FileSavePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = F12200011FED79650016851F /* FileSavePlugin.swift */; };
@@ -42,6 +43,7 @@
 		A11F11E00000000000000001 /* BindFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BindFlowTests.swift; sourceTree = "<group>"; };
 		B0D7E0011FED79650016851F /* StreamBodyPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamBodyPlugin.swift; sourceTree = "<group>"; };
 		B0D7E0051FED79650016851F /* LoopbackMediaPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoopbackMediaPlugin.swift; sourceTree = "<group>"; };
+		B0D7E0111FED79650016851F /* PairlinkUDPPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairlinkUDPPlugin.swift; sourceTree = "<group>"; };
 		B0D7E0031FED79650016851F /* BridgeViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BridgeViewController.swift; sourceTree = "<group>"; };
 		B00757011FED79650016851F /* IOSBootstrap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSBootstrap.swift; sourceTree = "<group>"; };
 		F12200011FED79650016851F /* FileSavePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileSavePlugin.swift; sourceTree = "<group>"; };
@@ -98,6 +100,7 @@
 				B00757011FED79650016851F /* IOSBootstrap.swift */,
 				B0D7E0011FED79650016851F /* StreamBodyPlugin.swift */,
 				B0D7E0051FED79650016851F /* LoopbackMediaPlugin.swift */,
+				B0D7E0111FED79650016851F /* PairlinkUDPPlugin.swift */,
 				F12200011FED79650016851F /* FileSavePlugin.swift */,
 				F12200031FED79650016851F /* FileSavePayload.swift */,
 				504EC30B1FED79650016851F /* Main.storyboard */,
@@ -237,6 +240,7 @@
 				C1720021FED79650016851F1 /* SceneDelegate.swift in Sources */,
 				B0D7E0021FED79650016851F /* StreamBodyPlugin.swift in Sources */,
 				B0D7E0061FED79650016851F /* LoopbackMediaPlugin.swift in Sources */,
+				B0D7E0121FED79650016851F /* PairlinkUDPPlugin.swift in Sources */,
 				F12200021FED79650016851F /* FileSavePlugin.swift in Sources */,
 				F12200041FED79650016851F /* FileSavePayload.swift in Sources */,
 				B0D7E0041FED79650016851F /* BridgeViewController.swift in Sources */,

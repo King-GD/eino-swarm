@@ -57,7 +57,7 @@ func legacyEASMState(raw json.RawMessage) (json.RawMessage, error) {
 		if err := json.Unmarshal(rawStep, &step); err != nil {
 			return nil, err
 		}
-		if step.ID != string(easm.StepClouds) {
+		if step.ID != easm.StepClouds {
 			retained = append(retained, rawStep)
 		}
 	}

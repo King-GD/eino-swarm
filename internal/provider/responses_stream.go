@@ -36,6 +36,8 @@ type responsesStreamState struct {
 	send         func(*schema.Message) bool
 	complete     func(responsesResponse)
 	terminal     bool
+	structured   bool
+	refused      bool
 }
 
 func (m *responsesModel) Stream(ctx context.Context, in []*schema.Message, opts ...model.Option) (*schema.StreamReader[*schema.Message], error) {
@@ -52,10 +54,12 @@ func (m *responsesModel) Stream(ctx context.Context, in []*schema.Message, opts 
 			gatewayTools: newGatewayToolStream(ctx, streamRequestID(resp.Header)),
 			send:         func(msg *schema.Message) bool { return sw.Send(msg, nil) },
 			complete:     func(response responsesResponse) { plan.remember(ctx, response) },
+			structured:   responseJSONSchemaFrom(ctx) != nil,
 		}
 		err := readResponsesStream(resp, state)
-		// A terminal frame already decoded by this request wins a late Stop.
-		if cancelErr := ctx.Err(); cancelErr != nil && !state.terminal {
+		recordResponsesRejection(ctx, resp, err, false, responsesStopOnRejection)
+		// A decoded terminal frame or witnessed wire reset wins a late Stop.
+		if cancelErr := ctx.Err(); cancelErr != nil && !state.terminal && !IsPeerHTTP2InternalReset(err) {
 			err = cancelErr
 		} else if err != nil && !errors.Is(err, errResponsesReaderClosed) {
 			err = state.gatewayTools.markFailure(err, state.terminal)
@@ -131,6 +135,10 @@ func (s *responsesStreamState) emit(msg *schema.Message) error {
 func (s *responsesStreamState) event(e responsesEvent) (bool, error) {
 	switch e.Type {
 	case "response.output_text.delta", "response.refusal.delta":
+		if s.structured && e.Type == "response.refusal.delta" {
+			s.refused = true
+			return false, nil
+		}
 		s.text += e.Delta
 		return false, s.emit(&schema.Message{Content: e.Delta})
 	case "response.reasoning_summary_text.delta", "response.reasoning_text.delta":
@@ -157,13 +165,18 @@ func (s *responsesStreamState) event(e responsesEvent) (bool, error) {
 		}
 		return false, s.function(e.OutputIndex, responsesItem{Type: "function_call", CallID: call.ID, Name: call.Function.Name, Arguments: e.Arguments})
 	case "response.completed":
-		out, err := e.Response.message()
+		out, err := e.Response.messageForFormat(s.structured)
 		if err != nil {
 			// The nested result can still report an explicit failed or
 			// incomplete terminal even under a contradictory event name.
-			s.terminal = e.Response.Error != nil || e.Response.Status == "failed" ||
+			var refused *ResponseJSONSchemaRefusedError
+			s.terminal = errors.As(err, &refused) || e.Response.Error != nil || e.Response.Status == "failed" ||
 				e.Response.Status == "incomplete" || e.Response.Status == "cancelled"
 			return true, err
+		}
+		if s.refused {
+			s.terminal = true
+			return true, &ResponseJSONSchemaRefusedError{}
 		}
 		for i, item := range e.Response.Output {
 			s.observer.item(item)

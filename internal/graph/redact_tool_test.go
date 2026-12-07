@@ -56,3 +56,38 @@ func TestRedactToolTextHandlesRawAddressesEditsAndRecoveryCopies(t *testing.T) {
 		t.Fatal("redaction changed an unrelated tool call")
 	}
 }
+
+func TestRedactToolTextKeepsCitationReferencesAndDropsRawQuotes(t *testing.T) {
+	const call = `record_work({"subjects":[{"citations":[{"source_ref":11,"quote":"private source text"}]}]})`
+	const want = `record_work({"subjects":[{"citations":[{"source_ref":11}]}]})`
+	if got := RedactToolText(call); got != want {
+		t.Fatal("work record diagnostics must retain source references without copying source text")
+	}
+}
+
+func TestRedactToolTextKeepsStandalonePassageWithoutItsQuote(t *testing.T) {
+	const raw = `update_graph({"subjects":[{"citations":[{"passage":"11:p_fixture","Quote":"private text"}]}]})`
+	const want = `update_graph({"subjects":[{"citations":[{"passage":"11:p_fixture"}]}]})`
+	if got := RedactToolText(raw); got != want {
+		t.Fatalf("diagnostics lost the selector or disclosed the quote: %s", got)
+	}
+	const result = `{"source_ref":11,"passages":[{"passage":"11:p_fixture","text":"private text"}]}`
+	const redacted = `{"passages":[{"passage":"11:p_fixture"}],"source_ref":11}`
+	if got := RedactToolText(result); got != redacted {
+		t.Fatalf("diagnostics disclosed the read passage: %s", got)
+	}
+}
+
+func TestRedactToolTextOmitsOpaqueGraphArrayAndKeepsSafeSiblings(t *testing.T) {
+	for _, raw := range []string{
+		`update_graph({"links":"[],\"subjects\":[{\"attrs\":{\"credential\":\"private-token\"}}]}","todos":[{"title":"Read the record"}]})`,
+		`{"LINKS":"[],\"subjects\":[{\"citations\":[{\"quote\":\"private-token\"}]}]}","todos":[{"title":"Read the record"}]}`,
+		`{"name":"update_graph","arguments":"{\"todos\":\"private-token\"}","note":"Read the record"}`,
+	} {
+		got := RedactToolText(raw)
+		if strings.Contains(got, "private-token") || !strings.Contains(got, "[encoded graph array omitted]") ||
+			!strings.Contains(got, "Read the record") || RedactToolText(got) != got {
+			t.Fatalf("unsafe or lossy diagnostics: %s", got)
+		}
+	}
+}

@@ -72,6 +72,14 @@ func (c *Config) SwarmSnapshot() SwarmConfig {
 	return c.Swarm
 }
 
+// ModelTimeoutsSnapshot returns both limits from one live configuration revision.
+func (c *Config) ModelTimeoutsSnapshot() ModelTimeoutConfig {
+	mu := c.mutex()
+	mu.RLock()
+	defer mu.RUnlock()
+	return c.ModelTimeouts
+}
+
 func (c *Config) ModelsSnapshot() ModelsConfig {
 	mu := c.mutex()
 	mu.RLock()
@@ -113,6 +121,9 @@ func (c *Config) publish(n *Config) {
 	}
 	if !reflect.DeepEqual(c.Models, n.Models) {
 		c.Models = n.Models
+	}
+	if c.ModelTimeouts != n.ModelTimeouts {
+		c.ModelTimeouts = n.ModelTimeouts
 	}
 	if c.Swarm != n.Swarm {
 		c.Swarm = n.Swarm

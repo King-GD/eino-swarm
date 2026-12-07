@@ -156,6 +156,28 @@ func (r *Registry) ManagerHistory() []*schema.Message {
 	return msgs
 }
 
+// ManagerToolBatch returns the assistant calls that own a running manager tool.
+// AfterModel has already recorded this batch before the tool node dispatches it.
+func (r *Registry) ManagerToolBatch(callID string) []schema.ToolCall {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i := len(r.hist) - 1; i >= 0; i-- {
+		msg := r.hist[i]
+		if msg == nil || msg.Role != schema.Assistant {
+			continue
+		}
+		for _, call := range msg.ToolCalls {
+			if call.ID == callID {
+				return append([]schema.ToolCall(nil), msg.ToolCalls...)
+			}
+		}
+		if len(msg.ToolCalls) > 0 {
+			return nil
+		}
+	}
+	return nil
+}
+
 func (r *Registry) ManagerInbox() []*schema.Message {
 	r.mu.Lock()
 	defer r.mu.Unlock()

@@ -14,10 +14,20 @@ test("asks follow-up questions about selected task text without feeding the task
   expect(initial).toMatchObject({ running: true, turn_id: expect.any(String) })
 
   const transcript = page.getByTestId("transcript")
-  await transcript.getByText(task, { exact: true }).selectText()
+  const quote = "two designs"
+  await transcript.getByText(task, { exact: true }).evaluate((node, quote) => {
+    const text = node.firstChild!
+    const start = text.textContent!.indexOf(quote)
+    const range = document.createRange()
+    range.setStart(text, start)
+    range.setEnd(text, start + quote.length)
+    window.getSelection()?.removeAllRanges()
+    window.getSelection()?.addRange(range)
+    document.dispatchEvent(new Event("selectionchange"))
+  }, quote)
   await page.getByRole("menuitem", { name: "Ask in side chat" }).click()
   const side = page.getByRole("complementary", { name: "Side chat" })
-  await expect(side.getByTestId("side-chat-quote")).toContainText(task)
+  await expect(side.getByTestId("side-chat-quote")).toHaveText(quote)
   await expect(transcript).toBeVisible()
   const input = side.getByRole("textbox", { name: "Side chat question" })
   const submit = side.getByRole("button", { name: "Send side question" })
@@ -27,7 +37,9 @@ test("asks follow-up questions about selected task text without feeding the task
   const firstRequest = sideRequest()
   await input.fill(first)
   await submit.click()
-  expect((await firstRequest).postDataJSON()).toMatchObject({ question: first, quote: task })
+  expect((await firstRequest).postDataJSON()).toMatchObject({
+    question: first, quote, quote_source: { turn_id: initial.turn_id, seq: expect.any(Number) },
+  })
   const firstAnswer = `Side chat: ${first}`
   await expect(side.getByRole("log")).toContainText(firstAnswer)
 

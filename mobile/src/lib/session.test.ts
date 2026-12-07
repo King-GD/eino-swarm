@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest"
 
-import type { RemoteEvent, RemoteResponse, ThreadDetail } from "./rpc"
+import type { RemoteEvent, RemoteResponse, ThreadDetail, WatchStatus } from "./rpc"
 import { OpEvent, OpReady } from "./rpc"
+import { hasPhoneHistoryContent } from "./phone-history"
+import { quietScheduleTurns, scheduleHistoryWork } from "./schedule"
 import { applyOpenDetail, applyPush, emptyView, markRunning, openView, prependOlder } from "./session"
 import { managerBlocks, phoneAgents } from "./transcript"
 
@@ -44,6 +46,29 @@ function ready(partial?: Partial<RemoteResponse>): RemoteResponse {
 }
 
 describe("phone watch session", () => {
+  it("keeps the current verification state across ready, live, and history", () => {
+    const initial = detail({ goal: "Confirm the result" })
+    const update = (seq: number, goal_verification: WatchStatus["goal_verification"]) => ({
+      ...push(ev({ seq, kind: "tool_result", turn_id: "turn" })),
+      status: { goal_verification },
+    })
+    const snapshot: WatchStatus = { running: true, goal_verification: { state: "pending" } }
+    let view = openView(initial)
+    view = applyPush(view, update(9, { state: "failed", exit_code: 5 }))
+    view = applyPush(view, ready({ seq: 10, status: snapshot }))
+    expect(view.detail?.goal_verification).toEqual({ state: "pending" })
+    view = applyPush(view, update(12, { state: "failed", exit_code: 3 }))
+    expect(view.detail?.goal_verification).toEqual({ state: "failed", exit_code: 3 })
+    view = applyPush(view, update(11, { state: "passed" }))
+    expect(view.detail?.goal_verification).toEqual({ state: "failed", exit_code: 3 })
+    view = prependOlder(view, [ev({ seq: 1, kind: "goal", text: "older goal" })], false)
+    expect(view.detail?.goal_verification).toEqual({ state: "failed", exit_code: 3 })
+    view = applyPush(view, { ...push(ev({ seq: 13, kind: "done", turn_id: "turn" })), status: { running: false } })
+    expect(view.detail?.goal_verification).toEqual({ state: "failed", exit_code: 3 })
+    view = applyPush(view, update(14, null))
+    expect(view.detail?.goal_verification).toBeNull()
+  })
+
   it("keeps both completion times when an earlier scheduled turn is paged in", () => {
     let view = applyPush(openView(detail()), ready({ seq: 6, more: true, events: [
       ev({ seq: 5, kind: "agent_message", turn_id: "second", text: "newer result" }),
@@ -249,6 +274,123 @@ describe("phone watch session", () => {
     })
     expect(view.detail?.waiting).toBe(false)
     expect(view.detail?.running?.turn_id).toBe("tu2")
+  })
+
+  it("updates both check times when a live check ends and when its watch reconnects", () => {
+    const wake = { id: "sch_1", next_run_at: "2026-09-21T02:00:00Z" }
+    let view = applyPush(openView(detail()), ready({
+      status: { waiting: true, wake },
+    }))
+    expect(view.detail?.wake?.last_run_at).toBeUndefined()
+    view = applyPush(view, push(ev({ seq: 1, kind: "schedule_fired", turn_id: "run", text: wake.id })))
+    view = applyPush(view, push(ev({ seq: 2, kind: "schedule_report", turn_id: "run", text: `{"findings":"","quiet":true}` })))
+    const checked = { ...wake, last_run_at: "2026-09-21T02:00:00Z", next_run_at: "2026-09-21T02:05:00Z" }
+    view = applyPush(view, {
+      ...push(ev({ seq: 3, kind: "done", turn_id: "run" })),
+      status: { waiting: true, wake: checked },
+    })
+    expect(view.detail?.wake).toMatchObject(checked)
+
+    const reconnected = { ...checked, last_run_at: "2026-09-21T02:03:00Z", next_run_at: "2026-09-21T02:08:00Z" }
+    view = applyPush(view, ready({ seq: 7, status: { waiting: true, wake: reconnected } }))
+    expect(view.detail?.wake).toMatchObject(reconnected)
+
+    // An arm notice has no last_run_at. It must preserve the currently displayed check for the same wait.
+    const rearmed = { ...wake, next_run_at: "2026-09-21T02:10:00Z" }
+    view = applyPush(view, push(ev({ seq: 8, kind: "schedule", text: JSON.stringify(rearmed) })))
+    expect(view.detail?.wake).toMatchObject({ ...rearmed, last_run_at: reconnected.last_run_at })
+
+    // The active wait can change to one that has never run.
+    const fresh = { id: "sch_2", next_run_at: "2026-09-21T02:09:00Z" }
+    view = applyPush(view, ready({ seq: 9, status: { waiting: true, wake: fresh } }))
+    expect(view.detail?.wake).toMatchObject(fresh)
+    expect(view.detail?.wake?.last_run_at).toBeUndefined()
+  })
+
+  it("keeps quiet scheduled work out of the phone conversation on live and reopened watches", () => {
+    const findings = [
+      ev({ seq: 1, kind: "schedule_fired", turn_id: "findings", text: "Scheduled check." }),
+      ev({ seq: 2, kind: "tool_call", turn_id: "findings", text: 'report_schedule({"findings":"The export changed."})' }),
+      ev({ seq: 3, kind: "schedule_report", turn_id: "findings", text: '{"findings":"The export changed.","quiet":false}' }),
+      ev({ seq: 4, kind: "done", turn_id: "findings" }),
+    ]
+    const silent = [
+      ev({ seq: 5, kind: "schedule_fired", turn_id: "quiet", text: "Scheduled check." }),
+      ev({ seq: 6, kind: "tool_call", turn_id: "quiet", tool_call_id: "exec", text: "exec({})" }),
+      ev({ seq: 7, kind: "tool_result", turn_id: "quiet", tool_call_id: "exec", text: "exit code 0" }),
+      ev({ seq: 8, kind: "tool_call", turn_id: "quiet", tool_call_id: "report", text: 'report_schedule({"findings":""})' }),
+      ev({ seq: 9, kind: "schedule_report", turn_id: "quiet", text: '{"findings":"","quiet":true}' }),
+      ev({ seq: 10, kind: "done", turn_id: "quiet" }),
+    ]
+    let live = applyPush(openView(detail()), ready({ seq: 4, events: findings }))
+    for (const event of silent) live = applyPush(live, push(event))
+    live = applyPush(live, push(ev({ seq: 0, kind: "delta", turn_id: "quiet", text: "Not a new finding." })))
+    const quietWork = { from: 6, through: 7, agent_ids: ["manager"] }
+    const tail = applyPush(openView(detail()), ready({
+      seq: 10,
+      more: true,
+      events: silent.filter((event) => event.seq < quietWork.from || event.seq > quietWork.through),
+      history_work: [quietWork],
+    }))
+    expect(hasPhoneHistoryContent(tail.blocks)).toBe(false)
+    expect(scheduleHistoryWork(tail.historyWork, tail.blocks, quietScheduleTurns(tail.blocks))).toEqual([])
+    const reopened = prependOlder(tail, findings, false)
+
+    for (const view of [live, reopened]) {
+      expect(managerBlocks(view.blocks).filter((block) => block.turnId === "quiet")).toEqual([])
+      expect(managerBlocks(view.blocks)).toEqual(expect.arrayContaining([expect.objectContaining({ text: "The export changed." })]))
+      expect(view.events.some((event) => event.turn_id === "quiet" && event.kind === "schedule_report")).toBe(true)
+    }
+  })
+
+  it("keeps findings when a later report changes the outcome of the same scheduled check", () => {
+    const turn_id = "scheduled"
+    let view = applyPush(openView(detail()), ready())
+    for (const event of [
+      ev({ seq: 1, turn_id, kind: "schedule_fired", text: "Scheduled check." }),
+      ev({ seq: 2, turn_id, kind: "schedule_report", text: '{"findings":"","quiet":true}' }),
+      ev({ seq: 3, turn_id, kind: "tool_call", text: 'report_schedule({"findings":"The status changed."})' }),
+      ev({ seq: 4, turn_id, kind: "schedule_report", text: '{"findings":"The status changed.","quiet":false}' }),
+      ev({ seq: 5, turn_id, kind: "done" }),
+    ]) view = applyPush(view, push(event))
+
+    expect(managerBlocks(view.blocks).map((block) => block.text).filter(Boolean)).toContain("The status changed.")
+  })
+
+  it("keeps a seen scheduled result through empty reports, completion and reopening", () => {
+    const turn_id = "scheduled"
+    const reported = [
+      ev({ seq: 1, turn_id, kind: "schedule_fired", text: "Scheduled check." }),
+      ev({ seq: 2, turn_id, kind: "reasoning", text: "Compare the last two runs." }),
+      ev({ seq: 3, turn_id, kind: "agent_message", text: "Both runs finished successfully." }),
+      ev({ seq: 4, turn_id, kind: "schedule_report", text: '{"findings":"","quiet":true}' }),
+      ev({ seq: 5, turn_id, kind: "schedule_report", text: '{"findings":"","quiet":true}' }),
+    ]
+    let live = applyPush(openView(detail()), ready())
+    for (const event of reported) live = applyPush(live, push(event))
+    const text = (view: typeof live) => managerBlocks(view.blocks).map((row) => row.text)
+    const expected = expect.arrayContaining(["Compare the last two runs.", "Both runs finished successfully."])
+    expect(text(live)).toEqual(expected)
+
+    const terminal = { ...ev({ seq: 6, turn_id, kind: "done" }), schedule_quiet: false }
+    expect(text(applyPush(live, push(terminal)))).toEqual(expected)
+    const reopened = applyPush(openView(detail()), ready({ seq: 6, events: [terminal], more: true }))
+    expect(text(prependOlder(reopened, reported, false))).toEqual(expected)
+  })
+
+  it("preserves a failed check with an earlier empty report and hides an unwatched success", () => {
+    const turn_id = "scheduled"
+    const reported = [
+      ev({ seq: 1, turn_id, kind: "schedule_fired", text: "Scheduled check." }),
+      ev({ seq: 2, turn_id, kind: "agent_message", text: "The first probe passed." }),
+      ev({ seq: 3, turn_id, kind: "schedule_report", text: '{"findings":"","quiet":true}' }),
+    ]
+    const replay = (terminal: RemoteEvent) => managerBlocks(applyPush(openView(detail()),
+      ready({ seq: terminal.seq, events: [...reported, terminal] })).blocks).map((row) => row.text)
+    expect(replay(ev({ seq: 4, turn_id, kind: "error", err: "The next probe timed out." })))
+      .toEqual(expect.arrayContaining(["The first probe passed.", "The next probe timed out."]))
+    const silent = { ...ev({ seq: 4, turn_id, kind: "done", text: "The first probe passed." }), schedule_quiet: true }
+    expect(replay(silent)).toEqual([])
   })
 
   it("opens hasMore from ready and prepends older events above the viewport", () => {

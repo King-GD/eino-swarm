@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest"
+import { graphPicture } from "@/lib/graph/picture"
+import type { GraphSubject } from "@/lib/graph/types"
 import {
-  drawLabels, drawLink, drawNode, drawPointerArea, ringDash, truncateLabel,
+  drawLabels, drawLink, drawNode, drawPointerArea, parallelLinkBends, ringDash, truncateLabel,
   type CanvasLink, type CanvasNode, type DrawState, type Palette,
 } from "./graph-canvas"
 
@@ -12,7 +14,7 @@ function recorder() {
   const calls = { dash: [] as number[][], offsets: [] as number[], alpha: [] as number[] }
   let dash: number[] = []
   const ctx = {
-    save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), arc: vi.fn(), fill: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), closePath: vi.fn(),
+    save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), arc: vi.fn(), fill: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), quadraticCurveTo: vi.fn(), closePath: vi.fn(),
     setLineDash(pattern: number[]) { dash = pattern },
     stroke() { calls.dash.push(dash) },
     set lineDashOffset(value: number) { calls.offsets.push(value) },
@@ -51,29 +53,71 @@ describe("the ring around a subject", () => {
     drawNode(node(), marked.ctx, 1, state({ highlighted: new Set(["a"]) }), palette)
     expect(marked.calls.alpha).toEqual([])
   })
+
+  it("draws the scope as a diamond with no analysis ring or hit area", () => {
+    const { ctx, calls } = recorder()
+    const scope = node({ scope: true })
+    drawNode(scope, ctx, 1, state(), palette)
+    expect(ctx.moveTo).toHaveBeenCalledTimes(1)
+    expect(ctx.lineTo).toHaveBeenCalledTimes(3)
+    expect(ctx.arc).not.toHaveBeenCalled()
+    expect(calls.offsets).toEqual([])
+    drawPointerArea(scope, "red", ctx)
+    expect(ctx.fill).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe("links", () => {
-  it("are always solid, because a dashed line already means something on a node", () => {
+  it("keeps the subjects connected through scope after their old relationship is superseded", () => {
+    const subjects: GraphSubject[] = ["a", "b"].map(id => ({
+      id, kind: "other", name: id, attrs: {}, status: "lead", version: 1, updated_at: "",
+    }))
+    const picture = graphPicture({
+      subjects,
+      links: [{ id: "old", from: "a", to: "b", rel: "contains", status: "superseded" }],
+    })
+    expect(picture.subjects).toEqual(subjects)
+    expect(picture.links).toEqual([])
+    expect(picture.scope?.representatives).toEqual(["a", "b"])
+  })
+
+  it("draws recorded relationships as solid arrows and membership as dashed lines", () => {
     const { ctx, calls } = recorder()
     const link: CanvasLink = { source: node({ id: "a", x: 0 }), target: node({ id: "b", x: 100 }), retracted: false }
     drawLink(link, ctx, 1, state(), palette)
     drawLink({ ...link, retracted: true }, ctx, 1, state(), palette)
-    expect(calls.dash).toEqual([[], []])
+    drawLink({ ...link, scope: true }, ctx, 1, state(), palette)
+    expect(calls.dash).toEqual([[], [], [4, 3]])
     expect(calls.alpha).toEqual([0.4])
+    expect(ctx.fill).toHaveBeenCalledTimes(2)
+  })
+
+  it("separates reciprocal arrows and keeps each arrowhead at its target", () => {
+    const edges = [{ id: "first", from: "a", to: "b" }, { id: "reverse", from: "b", to: "a" }]
+    const bends = parallelLinkBends(edges)
+    const a = node({ id: "a", x: 100, y: 100 }), b = node({ id: "b", x: 240, y: 100 })
+    const { ctx } = recorder()
+    drawLink({ source: a, target: b, retracted: false, bend: bends.get("first") }, ctx, 1, state(), palette)
+    drawLink({ source: b, target: a, retracted: false, bend: bends.get("reverse") }, ctx, 1, state(), palette)
+    const [forward, reverse] = vi.mocked(ctx.quadraticCurveTo).mock.calls
+    expect(forward[1]).toBeLessThan(100)
+    expect(reverse[1]).toBeGreaterThan(100)
+    const moves = vi.mocked(ctx.moveTo).mock.calls
+    expect(moves[1][0]).toBeGreaterThan(200)
+    expect(moves[3][0]).toBeLessThan(140)
   })
 })
 
 describe("labels", () => {
   const viewport = { left: 0, top: 0, right: 600, bottom: 280 }
   const named = (label: string, x: number, y: number, radius = 9) => node({ id: label, label, x, y, radius })
-  const paint = (nodes: CanvasNode[], focus = state(), bounds = viewport, zoom = 1) => {
+  const paint = (nodes: CanvasNode[], focus = state(), bounds = viewport, zoom = 1, links: CanvasLink[] = []) => {
     const fillText = vi.fn<(label: string, x: number, y: number) => void>()
     const ctx = {
       save: vi.fn(), restore: vi.fn(), strokeText: vi.fn(), fillText,
       measureText: (text: string) => ({ width: text.length * 8 }),
     } as unknown as CanvasRenderingContext2D
-    drawLabels(ctx, zoom, nodes, bounds, focus, palette)
+    drawLabels(ctx, zoom, nodes, bounds, focus, palette, links)
     return fillText.mock.calls
   }
   const names = (calls: ReturnType<typeof paint>) => calls.map(([label]) => label)
@@ -98,6 +142,7 @@ describe("labels", () => {
     expect(names(paint([small], state(), viewport, 0.2))).toEqual([])
     expect(names(paint([small], state({ selected: small.id }), viewport, 0.2))).toEqual([small.label])
     expect(names(paint([small], state(), viewport, 0.6))).toEqual([small.label])
+    expect(names(paint([{ ...small, label: "Current task", scope: true }], state(), viewport, 0.2))).toEqual(["Current task"])
   })
 
   it("keeps labels on the canvas and skips unplaced nodes", () => {
@@ -107,6 +152,26 @@ describe("labels", () => {
     expect(calls[0][1]).toBeGreaterThan(36)
     expect(calls[0][2]).toBeLessThan(edge.y! - edge.radius)
     expect(paint([edge], state({ hovered: edge.id }), { ...viewport, right: 30 })).toEqual([])
+  })
+
+  it("shows relation labels without covering nearby rings, node names or scope links", () => {
+    const a = named("left", 80, 100), b = named("right", 240, 100)
+    const links: CanvasLink[] = [
+      { source: a, target: b, label: "maintains", retracted: false, bend: -46 },
+      { source: b, target: a, label: "reports to", retracted: false, bend: -46 },
+      { source: a, target: b, label: "recorded_with", retracted: false, scope: true },
+    ]
+    expect(names(paint([a, b], state(), viewport, 1, links))).toEqual(["left", "right", "maintains", "reports to"])
+    expect(names(paint([a, b], state(), viewport, 0.2, links))).toEqual([])
+    const middle = named("middle", 160, 100, 28)
+    expect(names(paint([a, b, middle], state(), viewport, 1, [{ ...links[0], bend: 0 }]))).toEqual(["left", "right", "middle"])
+  })
+
+  it("places a predicate beside a short diagonal arrow when node names take up its center", () => {
+    const source = named("plan.md", 216, 120), target = named("findings.csv", 150, 154)
+    const calls = paint([source, target], state(), viewport, 1, [{ source, target, label: "produced", retracted: false }])
+    expect(names(calls)).toEqual(["plan.md", "findings.csv", "produced"])
+    expect(calls[2][2]).toBeLessThan(source.y!)
   })
 
   it("shortens a long name by characters, not bytes", () => {

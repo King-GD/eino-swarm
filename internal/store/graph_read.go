@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/LubyRuffy/eino-swarm/internal/graph"
@@ -32,6 +31,10 @@ type GraphQuery struct {
 	All bool
 	// Preview opts the panel into the engine's transient, unfiltered picture.
 	Preview bool
+	// IncludeHistory also returns superseded records and earlier link versions.
+	IncludeHistory bool
+	// IncludeSupersededTodos shows terminal task states without bringing back old edges.
+	IncludeSupersededTodos bool
 	// Todos returns the ordered list, optionally filtered by Status.
 	Todos  bool
 	Status string
@@ -87,27 +90,32 @@ func (s *Store) ReadGraph(ctx context.Context, ownerID string, q GraphQuery) (Gr
 		if view.Revision, err = graphRevision(tx, ownerID); err != nil {
 			return err
 		}
+		curation, err := curateGraphWithHistory(tx, ownerID, q.IncludeHistory)
+		if err != nil {
+			return err
+		}
 		switch {
 		case q.ID != "":
-			err = readGraphSubject(tx, ownerID, q.ID, &view)
+			err = readGraphSubject(tx, ownerID, q, &view, curation)
 		case q.Todos:
 			err = readGraphTodos(tx, ownerID, q, &view)
 		case q.All:
-			if err := readGraphSubjects(tx, ownerID, q, &view); err != nil {
+			if err := readGraphSubjects(tx, ownerID, q, &view, curation); err != nil {
 				return err
 			}
 			more, total := view.More, view.Total
-			if err := readGraphTodos(tx, ownerID, GraphQuery{Limit: q.Limit}, &view); err != nil {
+			if err := readGraphTodos(tx, ownerID, GraphQuery{Limit: q.Limit, IncludeHistory: q.IncludeHistory, IncludeSupersededTodos: q.IncludeSupersededTodos}, &view); err != nil {
 				return err
 			}
 			// Total and More describe the subjects; the to-do page is bounded alike.
 			view.Total, view.More = total, more || view.More
 		default:
-			err = readGraphSubjects(tx, ownerID, q, &view)
+			err = readGraphSubjects(tx, ownerID, q, &view, curation)
 		}
 		if err != nil {
 			return err
 		}
+		curation.detachTodos(view.Todos)
 		return markGraphEvidence(tx, &view)
 	})
 	if err != nil {
@@ -120,6 +128,8 @@ func readGraphTodos(tx *gorm.DB, ownerID string, q GraphQuery, view *GraphView) 
 	query := tx.Model(&GraphTodo{}).Where("owner_id = ?", ownerID)
 	if q.Status != "" {
 		query = query.Where("status = ?", q.Status)
+	} else if !q.IncludeHistory && !q.IncludeSupersededTodos {
+		query = query.Where("status <> ?", graph.TodoSuperseded)
 	}
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
@@ -133,8 +143,8 @@ func readGraphTodos(tx *gorm.DB, ownerID string, q GraphQuery, view *GraphView) 
 	return nil
 }
 
-func readGraphSubjects(tx *gorm.DB, ownerID string, q GraphQuery, view *GraphView) error {
-	query := tx.Model(&GraphSubject{}).Where("owner_id = ?", ownerID)
+func readGraphSubjects(tx *gorm.DB, ownerID string, q GraphQuery, view *GraphView, c graphCuration) error {
+	query := c.subjects(tx.Model(&GraphSubject{}).Where("owner_id = ?", ownerID))
 	if text := strings.ToLower(strings.TrimSpace(q.Text)); text != "" {
 		like := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(text) + "%"
 		query = query.Where(`LOWER(name) LIKE ? ESCAPE '\' OR id IN (
@@ -156,11 +166,23 @@ func readGraphSubjects(tx *gorm.DB, ownerID string, q GraphQuery, view *GraphVie
 	for i, sj := range view.Subjects {
 		ids[i] = sj.ID
 	}
-	return tx.Where("owner_id = ? AND from_id IN ? AND to_id IN ?", ownerID, ids, ids).
-		Order("created_at, id").Find(&view.Links).Error
+	ids = c.withAliases(ids)
+	if err := c.links(graphLinksWithHistory(tx, q.IncludeHistory)).Where("owner_id = ? AND from_id IN ? AND to_id IN ?", ownerID, ids, ids).
+		Order("created_at, id").Find(&view.Links).Error; err != nil {
+		return err
+	}
+	if err := markUnverifiedLegacyReplayLinks(tx, ownerID, view.Links); err != nil {
+		return err
+	}
+	view.Links = c.graphLinks(view.Links)
+	return nil
 }
 
-func readGraphSubject(tx *gorm.DB, ownerID, id string, view *GraphView) error {
+func readGraphSubject(tx *gorm.DB, ownerID string, q GraphQuery, view *GraphView, c graphCuration) error {
+	id := c.canonicalID(q.ID)
+	if c.excluded[id] {
+		return ErrGraphNotFound
+	}
 	var subject GraphSubject
 	if err := tx.Take(&subject, "id = ? AND owner_id = ?", id, ownerID).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -168,10 +190,20 @@ func readGraphSubject(tx *gorm.DB, ownerID, id string, view *GraphView) error {
 		}
 		return err
 	}
-	if err := tx.Where("owner_id = ? AND (from_id = ? OR to_id = ?)", ownerID, id, id).
+	selected := c.withAliases([]string{id})
+	linkQuery := c.links(graphLinksWithHistory(tx, q.IncludeHistory)).Where("owner_id = ? AND (from_id IN ? OR to_id IN ?)", ownerID, selected, selected)
+	if c.hidden != "" {
+		linkQuery = linkQuery.Where(`from_id NOT IN (SELECT value FROM json_each(?)) AND
+			to_id NOT IN (SELECT value FROM json_each(?))`, c.hidden, c.hidden)
+	}
+	if err := linkQuery.
 		Order("created_at, id").Limit(GraphMaxRows).Find(&view.Links).Error; err != nil {
 		return err
 	}
+	if err := markUnverifiedLegacyReplayLinks(tx, ownerID, view.Links); err != nil {
+		return err
+	}
+	view.Links = c.graphLinks(view.Links)
 	ids := []string{id}
 	for _, l := range view.Links {
 		ids = append(ids, l.FromID, l.ToID)
@@ -180,98 +212,62 @@ func readGraphSubject(tx *gorm.DB, ownerID, id string, view *GraphView) error {
 		return err
 	}
 	view.Total = len(view.Subjects)
-	return tx.Where("owner_id = ? AND about = ?", ownerID, id).Order("position, created_at, id").Find(&view.Todos).Error
+	query := tx.Where("owner_id = ? AND about IN ?", ownerID, selected)
+	if !q.IncludeHistory {
+		query = query.Where("status <> ?", graph.TodoSuperseded)
+	}
+	return query.Order("position, created_at, id").Find(&view.Todos).Error
 }
 
-// markGraphEvidence checks receipts in the same snapshot as the graph. A
-// later event may reuse a removed event's sequence without its turn identity.
-func markGraphEvidence(tx *gorm.DB, view *GraphView) error {
-	type receipt struct {
-		Seq    int64
-		TurnID string
+func graphLinksWithHistory(tx *gorm.DB, includeHistory bool) *gorm.DB {
+	if includeHistory {
+		return tx
 	}
-	wanted := map[string]map[int64]*receipt{}
-	collect := func(ev []graph.Evidence) {
-		for _, e := range ev {
-			if e.URL == "" {
-				if wanted[e.ThreadID] == nil {
-					wanted[e.ThreadID] = map[int64]*receipt{}
-				}
-				wanted[e.ThreadID][e.Seq] = nil
-			}
-		}
-	}
-	for i := range view.Subjects {
-		collect(view.Subjects[i].Evidence)
-	}
-	for i := range view.Links {
-		collect(view.Links[i].Evidence)
-	}
-	for i := range view.Todos {
-		collect(view.Todos[i].Evidence)
-	}
-	for thread, seqs := range wanted {
-		list := make([]int64, 0, len(seqs))
-		for seq := range seqs {
-			list = append(list, seq)
-		}
-		// One page can reference more events than SQLite accepts in one query.
-		for chunk := range slices.Chunk(list, 500) {
-			var found []receipt
-			if err := tx.Model(&Event{}).Select("seq", "turn_id").
-				Where("thread_id = ? AND seq IN ?", thread, chunk).Find(&found).Error; err != nil {
-				return err
-			}
-			for i := range found {
-				seqs[found[i].Seq] = &found[i]
-			}
-		}
-	}
-	mark := func(ev []graph.Evidence) {
-		for i := range ev {
-			entry := &ev[i]
-			if entry.URL == "" {
-				actual := wanted[entry.ThreadID][entry.Seq]
-				entry.Unavailable = actual == nil || (entry.TurnID != "" && actual.TurnID != entry.TurnID)
-			}
-		}
-	}
-	for i := range view.Subjects {
-		mark(view.Subjects[i].Evidence)
-	}
-	for i := range view.Links {
-		mark(view.Links[i].Evidence)
-	}
-	for i := range view.Todos {
-		mark(view.Todos[i].Evidence)
-	}
-	return nil
+	return tx.Omit("history").Where("status <> ?", graph.LinkSuperseded)
 }
 
 // EarliestGraphSubjectID returns the first candidate anchor by kind and
 // name before a local replay has recorded its task link.
 func (s *Store) EarliestGraphSubjectID(ctx context.Context, ownerID string) (string, error) {
+	var id string
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		curation, err := curateGraph(tx, ownerID)
+		if err != nil {
+			return err
+		}
+		id, err = earliestGraphSubjectID(tx, ownerID, curation)
+		return err
+	})
+	if err != nil {
+		return "", fmt.Errorf("store: read earliest graph subject: %w", err)
+	}
+	return id, nil
+}
+
+func earliestGraphSubjectID(tx *gorm.DB, ownerID string, c graphCuration) (string, error) {
 	var row GraphSubject
-	err := s.db.WithContext(ctx).Select("id").Where("owner_id = ?", ownerID).
+	err := c.subjects(tx.Select("id").Where("owner_id = ?", ownerID)).
 		Order("kind, name, id").Limit(1).Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return "", nil
 	}
-	if err != nil {
-		return "", fmt.Errorf("store: read earliest graph subject: %w", err)
-	}
-	return row.ID, nil
+	return row.ID, err
 }
 
 // GraphSubjectID resolves one identity key to the subject that owns it. An
 // unknown key returns an empty id.
 func (s *Store) GraphSubjectID(ctx context.Context, ownerID, kind, key, value string) (string, error) {
-	var id string
-	err := s.db.WithContext(ctx).Model(&GraphSubjectKey{}).Select("subject_id").
-		Where("owner_id = ? AND kind = ? AND key_name = ? AND value = ?", ownerID, kind, key, value).
-		Limit(1).Scan(&id).Error
+	var ids []string
+	err := graphSubjectKeyMatch(s.db.WithContext(ctx), ownerID, kind, key, value).
+		Select("DISTINCT subject_id").Limit(2).Order("subject_id").Scan(&ids).Error
 	if err != nil {
 		return "", fmt.Errorf("store: read graph subject identity: %w", err)
 	}
-	return id, nil
+	if len(ids) > 1 {
+		return "", &graph.AmbiguousError{IDs: ids}
+	}
+	if len(ids) == 1 {
+		return ids[0], nil
+	}
+	return "", nil
 }

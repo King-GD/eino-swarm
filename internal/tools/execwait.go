@@ -32,6 +32,22 @@ type execSleepBias struct {
 	inner tool.InvokableTool
 }
 
+type exactExecCommandKey struct{}
+
+// WithExactExecCommand lets the runtime protect a user-selected local command
+// from polling rewrites. The resolver is called only for a potential rewrite.
+func WithExactExecCommand(ctx context.Context, resolve func(context.Context, string) (bool, error)) context.Context {
+	return context.WithValue(ctx, exactExecCommandKey{}, resolve)
+}
+
+func exactExecCommand(ctx context.Context, command string) (bool, error) {
+	resolve, _ := ctx.Value(exactExecCommandKey{}).(func(context.Context, string) (bool, error))
+	if resolve == nil {
+		return false, nil
+	}
+	return resolve(ctx, command)
+}
+
 func wrapExecSleepBias(inner tool.BaseTool) (tool.BaseTool, error) {
 	inv, ok := inner.(tool.InvokableTool)
 	if !ok {
@@ -53,28 +69,36 @@ func (g *execSleepBias) Info(ctx context.Context) (*schema.ToolInfo, error) {
 }
 
 func (g *execSleepBias) InvokableRun(ctx context.Context, args string, opts ...tool.Option) (string, error) {
-	return g.inner.InvokableRun(ctx, biasExecSleepArgs(args), opts...)
+	adjusted, err := biasExecSleepArgs(ctx, args)
+	if err != nil {
+		return refusedExecResult(err), nil
+	}
+	return g.inner.InvokableRun(ctx, adjusted, opts...)
 }
 
-func biasExecSleepArgs(args string) string {
+func biasExecSleepArgs(ctx context.Context, args string) (string, error) {
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(args), &raw); err != nil {
-		return args
+		return args, nil
 	}
 	var command string
 	if err := json.Unmarshal(raw["command"], &command); err != nil {
-		return args
+		return args, nil
 	}
 	next := biasExecSleepCommand(command)
 	if next == command {
-		return args
+		return args, nil
+	}
+	exact, err := exactExecCommand(ctx, command)
+	if err != nil || exact {
+		return args, err
 	}
 	// Marshal of a string / map[string]json.RawMessage does not fail;
 	// ignoring the error keeps this from looking like a refusal path.
 	b, _ := json.Marshal(next)
 	raw["command"] = b
 	out, _ := json.Marshal(raw)
-	return string(out)
+	return string(out), nil
 }
 
 func biasExecSleepCommand(command string) string {

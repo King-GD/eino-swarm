@@ -51,7 +51,7 @@ export function ProcessRows({ open, children }: { open: boolean; children: React
   useLayoutEffect(() => () => { motion.current?.cancel() }, [])
 
   if (!open && !retained) return null
-  return <div ref={root} data-slot="process-rows" inert={!open}>
-    <div className="min-h-0"><div className="flex flex-col gap-1">{children}</div></div>
+  return <div ref={root} data-slot="process-rows" data-find-ignore={!open ? "" : undefined} inert={!open}>
+    <div className="min-h-0 min-w-0"><div className="flex min-w-0 flex-col gap-1">{children}</div></div>
   </div>
 }

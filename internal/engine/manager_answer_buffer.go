@@ -32,6 +32,7 @@ type managerAnswerBuffer struct {
 	reportFailure   *scheduleAnswerError
 	historyReport   *pendingHistoryReport
 	historyScope    *string
+	delivery        scheduleAnswerDelivery
 }
 
 type scheduleAnswerBufferContextKey struct{}
@@ -200,7 +201,7 @@ func (e *Engine) admitManagerCommentary(ctx context.Context, turn *store.Turn, e
 	if failure != nil || required || ctx.Err() != nil {
 		return false
 	}
-	classification, failure := e.classifyScheduleAnswer(ctx, turn, prefix)
+	classification, failure := e.classifyScheduleAnswer(ctx, turn, prefix, false)
 	if failure != nil || len(classification.claims) > 0 || ctx.Err() != nil {
 		return false
 	}
@@ -272,6 +273,19 @@ func withoutPendingManagerProse(messages []*schema.Message) []*schema.Message {
 		out = append(out, cp)
 	}
 	return out
+}
+
+// A new generation inherits tool and reasoning context from the previous
+// attempt. The private answer row still owns that attempt's identity.
+func supersededManagerHistory(messages []adk.Message) []adk.Message {
+	history := withoutPendingManagerProse(messages)
+	for _, message := range history {
+		if message != nil && message.Extra[pendingScheduleAnswerKey] != nil {
+			// The filter copied every marked message before removing prose.
+			delete(message.Extra, pendingScheduleAnswerKey)
+		}
+	}
+	return history
 }
 
 func (e *Engine) admitScheduleAnswer(threadID, turnID string, expected []store.Schedule, events []store.Event, candidates ...string) *scheduleAnswerError {
@@ -375,6 +389,7 @@ func (b *managerAnswerBuffer) reject(res swarm.RunResult) swarm.RunResult {
 	for _, m := range res.Transcript {
 		if m != nil && m.Extra[pendingScheduleAnswerKey] == b.id {
 			cp := withoutScheduleAnswerProse(m)
+			delete(cp.Extra, pendingScheduleAnswerKey)
 			if len(cp.ToolCalls) == 0 && cp.ReasoningContent == "" && cp.Extra["responses_output"] == nil {
 				continue
 			}

@@ -6,10 +6,165 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ## Unreleased
 
+### Added
+
+- Work records automatically capture supported file and Web receipts from new
+  turns and show the status of evidence-backed to-dos.
+- The manager can wait for a worker result or new instruction without sending
+  repeated model requests while the worker is still running.
+- Standing goals can require a successful, current workspace check declared
+  with `/goal --verify`.
+
+### Changed
+
+- Open verified goals show check progress in the goal strip. The completion
+  notice opens the original verification command and output on Desktop, Web
+  and paired phones.
+- The Chinese Work records graph labels tables, columns and indexes “数据结构”.
+- Work records show directed relationship names on the canvas and in node details.
+- A reply that consists of a current schedule confirmation can be verified
+  directly from its tool receipt and saved schedule.
+
 ### Fixed
 
+- Gateway model retries recheck authorization after a catalog outage during
+  cooldown. When a scheduled check exhausts its retries on transport errors,
+  the failed turn and run retain the transport reason. (Issue #208)
+- Side chat includes the saved message behind a text selection, even when
+  newer messages have pushed it out of the recent transcript preview. (Issue #206)
+- Cancelling a paired-phone side reply keeps its question editable.
+- The task-panel source tool tells the agent that a new map collection replaces
+  the displayed results.
+- Work records skip agent-created process documents in task workspaces during
+  recording and replay. Existing process nodes no longer crowd task and project
+  views, and their original tool receipts remain available.
+- The Desktop composer preserves the typed hyphens and quotes in `/goal --verify`.
+- Oversized queued drafts no longer stall an active phone watch or crowd an
+  updated verification result out of its frame.
+- Paired Linux host upgrades can clone Synology Btrfs directories whose
+  extended attribute size query counts names that the actual listing hides.
+
+- Same-LAN phone↔PC pairlink prefers a punched UDP direct path when reachable,
+  instead of staying on the hub relay. The phone chip and Settings → Phone
+  show distinct direct/relay icons; RPC replies follow the live path after an
+  upgrade. (Issue #203)
+
+- Output-limit interruptions on Desktop/Web (including Linux server builds)
+  and paired phones offer a way to raise `swarm.max_completion_tokens`. A
+  generation that stops for `output_limit` without automatic recovery links to
+  Settings → Swarm, and phones can save the host cap through
+  `get_completion_limit` / `set_completion_limit` before Retry or continuing.
+  (Issue #202)
+
+- A worker result stays available when a human interrupts the manager after the
+  wait prepares its result and before the manager accepts it.
+- Managed Gateway request-log failures with an unknown outcome stop without
+  resending the model request. Desktop and Web Trace retain the safe attempt
+  details.
+
+- Responses storage failures with an unknown or committed outcome stop without
+  resending the model request. Desktop and Web Trace retain the safe refusal
+  details for troubleshooting.
+
+- Work records recover complete graph writes when a provider encodes JSON
+  arrays as strings. The model can select verified evidence passages directly.
+  Repeated refusals suspend graph writes for the current evidence while
+  the task continues.
+
+- Paired phone conversations offer Retry on the latest eligible failed turn.
+  The PC continues that turn with its saved input and completed work.
+
+- Linux host installation supports systemd 219 and kernels without `openat2` when
+  guarded path access is available. Older Btrfs volumes recover interrupted
+  data-directory moves. Without pidfd, stop the old launcher before the first
+  installation.
+- Opening a conversation no longer reads restart-checkpoint payloads. Desktop,
+  Web, phone and the live stream keep the checkpoint sequence with an empty
+  body. Trace and recovery still use the stored text. The message-history
+  roster uses the same identity rows as the raw log.
+- Desktop and Web wrap an intermediate answer inside an open execution
+  process. A long shell line no longer widens that grid and clips the prose.
+- The Desktop and Web composer keeps the model picker available after switching
+  to Local. Long model names truncate within the toolbar.
+- Workers on eligible model routes retry one confirmed HTTP/2 peer reset from
+  the interrupted model round, retaining finished tool results and the original
+  interruption in Trace.
+- Ordinary turns publish verified progress after collecting a worker's result
+  and explicitly resuming its next generation. The successor keeps running
+  in the same turn. Desktop, Web and phone clear a candidate's waiting notice
+  when its answer check succeeds on retry.
+- The desktop worker-completion regression opens the folded process after
+  reload to verify that automatic collection stays resolved.
+- Voice settings drawers keep their width limit in the redesigned Settings.
+- Scheduled findings keep their source notice visible when the execution
+  process is folded.
+- Desktop and Web find question titles and text in pending forms and find
+  submitted answers in the conversation.
+- Desktop and Web keep an accepted question closed while unrelated worker
+  events arrive, and show a new question or a restored unanswered wait.
+- Desktop and Web find matches in loaded conversation details while keeping
+  deferred history on demand. Completed turns show elapsed time in their
+  completion row when there is no elapsed-time disclosure.
+- Find reveals matching tool names and loaded historical thoughts. Final
+  answers retain their file list and start control across interleaved reviews,
+  and the file list includes Markdown reference links.
+- Work-record corrections retain exact selections from final answers that
+  display a referenced-files list.
+- Desktop and Web collapse the process when a continued turn finishes, even
+  if its earlier failure details were opened. The final answer stays visible.
 - The cloud tool notice keeps its icon vertically centred when the detail
   wraps to a second line.
+- New GitHub repository roots and clone addresses share a code repository node.
+  GitHub issue and file pages keep their URL type.
+- Editing and resending commits the history cut and the replacement input
+  together. A refused write keeps the previous conversation, and desktop and
+  Web reopen the editor with the unsent text.
+- Paired phones resume watch from the last stored event and keep newer live
+  updates when the initial snapshot arrives late. Desktop, Web and phone
+  rewind remove deleted turns from live and paged history.
+- Queued messages survive a refused turn start and stay queued when a new
+  turn is already awaiting an answer. A delayed automatic drain leaves a
+  stopped successor's queue available.
+- A history report rejected during turn admission leaves no visible turn or
+  report marker in the conversation.
+- Human questions accept one answer for the current turn and call. Parallel
+  `ask_user` calls cannot replace an active question, and delayed acknowledgements
+  keep later questions available.
+- A planning mode change prevents an in-flight turn from starting with an
+  older tool set. Implementation uses the saved plan it accepted and retains
+  its identity after restart. A failed admission leaves newer planning edits intact.
+- After an invalid scheduling classification, the retry can cite numbered
+  source passages from the same answer. The engine retrieves the original
+  text before checking the persisted plan. (`C-009`)
+- The final-answer classifier extracts concrete schedules claimed for this app.
+  Observations about external automation can stay in the answer without extra
+  quote extraction. When the checker still fails, the final message explains
+  that the answer could not be published. (`C-009`)
+- Desktop, Web and paired phones show the last check time for a recurring
+  wait after it runs. Manual and watched checks keep their conversation
+  output when the report has no findings. Unattended empty checks stay quiet
+  after successful completion.
+- Desktop and Web expose first-byte and stream idle limits under Settings →
+  Swarm. Both timeout messages link to the corresponding local Agent setting.
+  A retry uses the saved limits when it opens a new model client. A paired
+  phone's PC timeouts sheet displays any active local Agent overrides.
+- Work records connect each visible group through the task on the canvas and
+  keep the complete file path in node details. Old generated directory chains
+  are filtered on read. Historical links without verified sources are marked
+  separately on the canvas.
+- The last automatic goal continuation keeps waiting for a still-running
+  delegated generation instead of asking for another click after the ordinary
+  collection wake has been used. An already-open card for that same generation
+  settles on recovery. Finished or mixed results still pause for a person.
+  (`F-150`, `C-019`)
+
+- Ordinary turns deliver a same-turn answer after repeated invalid scheduling
+  verification responses. Desktop and phone keep format diagnostics in Trace.
+- An ordinary turn restored from a legacy schedule-verification pause can
+  publish its replacement answer even when the checkpoint carries the previous
+  candidate's markers on reasoning or tool messages.
+- Paired phones offer both task graph actions and a single dropdown for
+  switching between the current task and project graph.
 - Keep the empty scheduled-check correction allowance across engine
   replacement. Its receipt commits before a corrective model request starts.
 - Keep the worker invocation number on model start, early failure and
@@ -27,8 +182,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   legend shows the colors for the node kinds drawn in the current graph.
 - Personal model catalog refresh is transactional: any still-matching discovery
   failure refuses the whole refresh and leaves every listed catalog unchanged.
-- Graph replay accepts only `local` and `semantic` modes. The empty/legacy
-  model-walker path is removed; unknown modes fail closed.
+- Graph replay supports local replay, basic text enrichment and detailed
+  enrichment. Unrecognized modes are rejected.
 - Removed the unused batched `DecidePredicates` API that disagreed with
   `DecidePredicate` on official-source selection, and deleted the unused
   MCP `ToolAliasConfigs` helper in favor of `RegisteredToolsNode`.
@@ -48,6 +203,15 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   that message; the empty input's placeholder still offers the first one for
   Tab. A skeleton holds the row while they are generated, and the phone keeps
   offering its single draft.
+- Configure separate Chinese and English voices in the Read aloud model
+  settings. A selection uses the detected language for all its segments and
+  falls back to the default voice when a language choice is unset.
+- Select saved conversation text to add or correct a task relationship on
+  desktop, Web or a paired phone. Work records also offers editing, withdrawal
+  and undo without a model call.
+- Work records offers **Subjects and relationships**, which displays named
+  subjects before looking for explicit relationships. **Enrich from text** remains available for corrections
+  to existing relationships and to-dos.
 - Skill evaluation can compare frozen catalog variants and audit recorded
   task reads by catalog and revision. Maintenance reads leave task usage counts
   unchanged.
@@ -323,6 +487,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - The native window-corner cover test expects the colour actually painted at the sampled corner, which is the title bar rail when the sidebar is open.
 
 ### Removed
+
+- EASM no longer creates portraits, collects asset data automatically or accepts
+  new updates. Saved portraits and their charts remain available to view.
+  Removed unused portrait styling and the obsolete collector input.
 
 - The Nuwa project mode (planner/executor model split, `nuwa_*` project
   fields, verify and fix budgets), the work-record ledger (`record_work`,
@@ -899,6 +1067,9 @@ and UI font updates, and desktop distribution builds. Each platform is published
 only after its own acceptance; older mobile deliveries retain their frozen batches.
 
 ## [Unreleased]
+
+- Engine restart keeps the original tool receipts when it resumes a task. The next
+  answer can complete after an interrupted draft or an answered question.
 
 ### Changed
 

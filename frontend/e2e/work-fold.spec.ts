@@ -71,7 +71,7 @@ test("opens adjacent thinking and tools from one completed process row", async (
 })
 
 for (const kind of ["reasoning", "tool"] as const) {
-  test(`opens a single ${kind} without an outer group`, async ({ page }) => {
+  test(`opens a single ${kind} without an outer group`, async ({ page }, info) => {
     // Replay fixtures exercise the same reducer and controls as stored history.
     await page.route(/\/api\/threads\/[^/]+\/log(?:\?|$)/, async (route) => {
       const response = await route.fetch()
@@ -81,8 +81,8 @@ for (const kind of ["reasoning", "tool"] as const) {
       body.events = kind === "reasoning"
         ? [{ ...base, seq: 1, kind, text: "Replay thought content" }]
         : [
-            { ...base, seq: 1, kind: "tool_call", text: 'exec({"command":"printf replay"})', tool_call_id: "single-call" },
-            { ...base, seq: 2, kind: "tool_result", text: '{"stdout":"Replay tool content","exit_code":0}', tool_call_id: "single-call" },
+            { ...base, seq: 1, kind: "tool_call", text: 'web_fetch({"url":"https://fixture.invalid/replay"})', tool_call_id: "single-call" },
+            { ...base, seq: 2, kind: "tool_result", text: "Replay tool content", tool_call_id: "single-call" },
           ]
       body.events.push(
         { ...base, seq: 3, kind: "agent_message", text: "Replay answer" },
@@ -94,16 +94,28 @@ for (const kind of ["reasoning", "tool"] as const) {
     const transcript = page.getByTestId("transcript")
     await expect(transcript.getByText("Replay answer")).toBeVisible()
     await expect(transcript.getByTestId("work-fold")).toHaveCount(0)
-    await transcript.getByTestId("turn-process").click()
+    const process = transcript.getByTestId("turn-process")
     const toggle = kind === "reasoning"
       ? transcript.getByTestId("thought-toggle")
-      : transcript.getByRole("button", { name: /exec.*printf replay/ })
+      : transcript.getByRole("button", { name: /web_fetch/ })
     const content = transcript.getByText(kind === "reasoning" ? "Replay thought content" : "Replay tool content", { exact: true })
+    if (kind === "tool") {
+      await expect(process).toHaveAttribute("aria-expanded", "false")
+      await page.keyboard.press("ControlOrMeta+f")
+      const find = page.getByLabel("Find in conversation")
+      await find.fill("web_fetch")
+      await expect(page.getByTestId("conversation-find-count")).toHaveText("1 / 1 results")
+      await expect(toggle).toBeVisible()
+      await expect(content).toBeHidden()
+      await find.press("Escape")
+      await expect(process).toHaveAttribute("aria-expanded", "false")
+    }
+    await process.click()
     await expect(toggle).toHaveAttribute("aria-expanded", "false")
     await expect(content).toBeHidden()
     await toggle.click()
     await expect(content).toBeVisible()
-    await page.screenshot({ path: `test-results/single-${kind}.png` })
+    await page.screenshot({ path: info.outputPath(`single-${kind}.png`) })
     await toggle.click()
     await expect(content).toBeHidden()
   })
@@ -149,6 +161,13 @@ test("opening completed work loads historical rows directly and lets the reader 
   await expect(page.getByTestId("thought-toggle")).toBeVisible()
   await tool.click()
   await expect(page.getByText("Stored output", { exact: true })).toBeVisible()
+  await page.keyboard.press("ControlOrMeta+f")
+  const find = page.getByLabel("Find in conversation")
+  await find.fill("Stored thought")
+  await expect(page.getByTestId("conversation-find-count")).toHaveText("1 / 1 results")
+  await expect(page.getByTestId("thought-scroll")).toContainText("Stored thought")
+  expect(detailRequests).toBe(1)
+  await find.press("Escape")
   await process.click()
   await expect(tool).toHaveCount(0)
   await expect(page.getByText("Review complete", { exact: true })).toBeVisible()

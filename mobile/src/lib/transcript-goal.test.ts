@@ -24,7 +24,7 @@ describe("completed goal history", () => {
 
   it("retains one completion notice and durable state through live, cold and paged replay", () => {
     setLocale("en")
-    const event = complete('{"summary":"Current evidence verified."}')
+    const event = { ...complete('{"verification_call_id":"exec-check","verification_seq":1}'), turn_id: "turn-1" }
     const ready: RemoteResponse = { v: 1, id: "", ok: true, op: "ready", thread_id: "t1", seq: 2, events: [event] }
     let live = applyPush(openView({ id: "t1", title: "Task", goal: "Verify current work" }), { ...ready, seq: 1, events: [] })
     const push: RemoteResponse = { v: 1, id: "", ok: true, op: "event", thread_id: "t1", event }
@@ -34,7 +34,9 @@ describe("completed goal history", () => {
     const paged = prependOlder(live, [event], false)
     for (const view of [live, cold, paged]) {
       expect(view.detail).toMatchObject({ goal: "Verify current work", goal_complete: true })
-      expect(view.blocks.filter((block) => block.text === "Standing objective completed.")).toHaveLength(1)
+      expect(view.blocks.filter((block) => block.text === "Standing objective completed.")).toMatchObject([
+        { goalVerification: { callId: "exec-check", resultSeq: 1 } },
+      ])
     }
   })
 })

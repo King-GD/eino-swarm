@@ -117,6 +117,49 @@ func TestGraphSourceRefsWaitForTheDurableResult(t *testing.T) {
 	}
 }
 
+func TestGraphSourceRefsWaitForTheLatestToolPairBeforeEitherReceiptIsDurable(t *testing.T) {
+	e := newTestEngineAt(t, t.TempDir())
+	thread, err := e.CreateThread("Delayed tool receipt pair", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn := mustStoredTurn(t, e, thread.ID, store.Turn{GraphTools: true})
+	queried := make(chan struct{})
+	var firstRead sync.Once
+	if err := e.store.DB().Callback().Query().After("gorm:query").Register("test:graph-source-delayed-pair", func(tx *gorm.DB) {
+		if tx.Statement.Table == "events" {
+			firstRead.Do(func() { close(queried) })
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	instance := &graphSourceModel{handler: e.graphDigestHandler(turn)}
+	writeTools := model.WithTools([]*schema.ToolInfo{{Name: ToolUpdateGraph}})
+	out := make(chan []*schema.Message, 1)
+	go func() {
+		out <- instance.inputWithSourceRefs(ctx, []*schema.Message{
+			schema.ToolMessage("result", "delayed"),
+		}, writeTools)
+	}()
+	select {
+	case <-queried:
+	case <-ctx.Done():
+		t.Fatal("model request did not look up the receipts")
+	}
+	e.record(store.Event{ThreadID: thread.ID, TurnID: turn.ID, AgentID: "manager", ToolCallID: "delayed", Kind: "tool_call", Text: "read({})"})
+	e.record(store.Event{ThreadID: thread.ID, TurnID: turn.ID, AgentID: "manager", ToolCallID: "delayed", Kind: "tool_result", Text: "result"})
+	select {
+	case messages := <-out:
+		if !strings.HasPrefix(messages[0].Content, graphSourceRefHeader) {
+			t.Fatalf("model request omitted the newly durable pair: %q", messages[0].Content)
+		}
+	case <-ctx.Done():
+		t.Fatal("model did not advance after the late receipt pair")
+	}
+}
+
 func TestGraphSourceRefPreservesStructuredToolOutput(t *testing.T) {
 	for _, tc := range []struct{ input, want string }{
 		{` {"agent_id":"child","generation":1} `, `{"__zwai_graph_source_ref":11,"agent_id":"child","generation":1}`},
@@ -129,6 +172,32 @@ func TestGraphSourceRefPreservesStructuredToolOutput(t *testing.T) {
 		if got := graphSourceContent(tc.input, 11); got != tc.want {
 			t.Errorf("input=%q got=%q want=%q", tc.input, got, tc.want)
 		}
+	}
+}
+
+func TestGraphSourcePassagesDoNotRestoreHiddenToolResultBytes(t *testing.T) {
+	body := `{"result":"public text","withheld":"private text"}`
+	passages := store.GraphCitationPassages(store.GraphCitationSource{
+		ThreadID: "thread", TurnID: "turn", Seq: 11, Text: body,
+	}, 11)
+	clipped := `{"result":"public text"}`
+	got := graphSourceContent(clipped, 11, passages...)
+	if !strings.Contains(got, passages[0].ID) || strings.Contains(got, passages[1].ID) || strings.Contains(got, "private text") {
+		t.Fatalf("unexpected clipped model annotation: %s", got)
+	}
+	preexisting := `{"__zwai_graph_passages":"tool value","result":"public text"}`
+	got = graphSourceContent(preexisting, 11, store.GraphCitationPassage{
+		ID: passages[0].ID, Text: passages[0].Text, Start: strings.Index(preexisting, passages[0].Text),
+	})
+	if strings.Count(got, graphSourcePassagesField) != 1 || !strings.Contains(got, "tool value") || strings.Contains(got, passages[0].ID) {
+		t.Fatalf("an existing tool field was overwritten: %s", got)
+	}
+	plain := "The archive was reviewed."
+	passage := store.GraphCitationPassage{ID: "p_plain", Text: plain}
+	got = graphSourceContent(plain, 11, passage)
+	if !strings.HasPrefix(got, graphSourceRefHeader+"11\n"+graphSourcePassagesHeader) ||
+		!strings.Contains(got, passage.ID) || !strings.HasSuffix(got, "\n\n"+plain) {
+		t.Fatalf("the plain result or its selector was lost: %s", got)
 	}
 }
 

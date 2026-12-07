@@ -65,8 +65,13 @@ describe("phone speech calls follow the PC's execution mode", () => {
       : req.op === "audio_chunk" ? { audio_id: req.audio_id!, mime: "audio/wav", size: 2, offset: 0, next: 2, more: false, data: "AAE=" }
         : { audio_id: req.audio_id! } } as RemoteResponse))
     const link = { alive: () => true, rpc } as unknown as RemoteLink
-    await expect(localSpeechCall(mixed, link, "speak", "text", new AbortController().signal)).resolves.toMatchObject({ type: "audio/wav", size: 2 })
+    await expect(localSpeechCall(mixed, link, "speak", "你好", new AbortController().signal, "zh")).resolves.toMatchObject({ type: "audio/wav", size: 2 })
     expect(rpc.mock.calls.map(([request]) => request.op)).toEqual(["audio_speech", "audio_chunk", "audio_cancel"])
+    expect(rpc.mock.calls[0][0]).toMatchObject({ op: "audio_speech", text: "你好", language: "zh" })
+    await localSpeechCall(mixed, link, "speak", "Hello", new AbortController().signal, "en")
+    await localSpeechCall(mixed, link, "speak", "123", new AbortController().signal)
+    expect(rpc.mock.calls[3][0]).toMatchObject({ op: "audio_speech", text: "Hello", language: "en" })
+    expect(rpc.mock.calls[6][0]).not.toHaveProperty("language")
     await expect(localSpeechCall(mixed, link, "transcribe", blob(), new AbortController().signal)).rejects.toThrow("unavailable")
   })
 

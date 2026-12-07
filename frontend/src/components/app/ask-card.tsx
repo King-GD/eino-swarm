@@ -20,13 +20,16 @@ export function PendingAskDock() {
   }))
   if (!cards.length) return null
   return (
-    <div data-testid="pending-asks" className="pointer-events-auto max-h-[45dvh] overflow-y-auto overscroll-contain">
-      {cards.map(block => <AskCardView key={`${threadId}:${block.turnId}:${block.id}`} card={block.question!} />)}
+    <div data-testid="pending-asks" data-find-ask-dock="" className="pointer-events-auto max-h-[45dvh] overflow-y-auto overscroll-contain">
+      {cards.map(block => (
+        <AskCardView key={`${threadId}:${block.turnId}:${block.id}:${block.question!.waitSeq ?? 0}`}
+          card={block.question!} turnId={block.turnId} />
+      ))}
     </div>
   )
 }
 
-export function AskCardView({ card }: { card: AskCard }) {
+export function AskCardView({ card, turnId }: { card: AskCard; turnId?: string }) {
   const t = useT()
   const answerAsk = useApp((s) => s.answerAsk)
   const [picks, setPicks] = useState<Record<string, string>>({})
@@ -41,7 +44,7 @@ export function AskCardView({ card }: { card: AskCard }) {
       for (const [id, text] of Object.entries(answers)) {
         body[id] = { answers: [text] }
       }
-      await answerAsk(card.callId, body)
+      await answerAsk(card.callId, body, turnId)
     } finally {
       setBusy(false)
     }
@@ -174,9 +177,9 @@ function AskQuestionBlock({
   return (
     <div className="rounded-xl border bg-background px-2 py-3">
       {question.header ? (
-        <p className="mb-1 px-2 text-xs text-muted-foreground">{question.header}</p>
+        <p data-find-ask-text="" className="mb-1 px-2 text-xs text-muted-foreground">{question.header}</p>
       ) : null}
-      <p id={promptId} className="px-2 text-(length:--chrome-font-size) font-medium leading-snug">
+      <p id={promptId} data-find-ask-text="" className="px-2 text-(length:--chrome-font-size) font-medium leading-snug">
         {question.prompt}
       </p>
       <div

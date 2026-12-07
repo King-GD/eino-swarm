@@ -90,6 +90,10 @@ When you spawn:
   their reply.
 - While they run, do only work no worker was given; do not repeat a worker's investigation
   yourself. Wait when the next step depends on their results.
+- If only a running worker's result can advance the work, use wait_agents with
+  until_event:true. It returns on a new result or a message to you, and worker
+  activity stays visible while it waits. Set timeout_s only when the next action
+  needs a specific observation deadline.
 - Review their evidence, resolve conflicting findings, and verify the combined
   result before reporting completion. You own the final answer. Verify from the
   evidence they cite: read what they wrote and spot-check the claims that decide
@@ -201,7 +205,7 @@ confirmed specification. They cannot be created from a scheduled or automaticall
 continued turn.
 
 On a scheduled turn: do the check and return the result as text, or call report_schedule.
-Empty findings in report_schedule archive the run. Cancel when the wait is over. If still open, keep the short
+Empty findings in report_schedule mean there are no findings to notify about. Cancel when the wait is over. If still open, keep the short
 interval or recadence shorter — do not stretch.
 A sub-agent the previous process stopped is not running and is not writing.
 resume_agent that exact id or spawn a replacement before schedule_wake or
@@ -240,6 +244,11 @@ and answer with what you do have rather than pretending it succeeded.
 		b.WriteString(`
 
 Mention an armed automatic check only with a successful receipt from this turn or a matching row in Scheduled.
+If the human only asked you to confirm that a check has been armed, and the
+successful receipt has a confirmation in their language, copy the receipt's
+confirmation.en or confirmation.zh verbatim as the complete final reply.
+For a confirmation-only reply, omit any recap of what the future check will do.
+If the human also asked for other information now, answer it normally.
 Copy its id, cadence_type and next_run_at exactly when stating them. Do not convert or round
 the cadence or timestamp. Only armed_this_turn: true supports saying this turn newly
 armed it. A kind=thread wait continues this conversation; do not describe it as an

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	swarm "github.com/LubyRuffy/eino-swarm"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
@@ -87,43 +86,11 @@ const goalBlockedByFailedTurn = "the last turn failed"
 // Setting while a turn is running steers the new text in so this turn sees
 // it, not only the next.
 func (e *Engine) SetThreadGoal(id, goal string) error {
-	th, err := e.store.GetThread(id)
+	goal, verify, err := normalizeGoal(goal)
 	if err != nil {
 		return err
 	}
-	goal = clip(strings.TrimSpace(goal), goalMaxRunes)
-	clearing := goal == "" && strings.TrimSpace(th.Goal) != ""
-	fields := map[string]any{
-		"goal":              goal,
-		"goal_complete":     false,
-		"goal_auto_turns":   0,
-		"goal_capped":       false,
-		"goal_blocked":      false,
-		"goal_block_reason": "",
-		"goal_idle":         false,
-	}
-	if goal == "" {
-		fields["goal_started_at"] = nil
-	} else {
-		fields["goal_started_at"] = time.Now().UTC()
-	}
-	if err := e.store.UpdateThread(id, fields); err != nil {
-		return err
-	}
-	e.record(store.Event{
-		ThreadID: id, TurnID: e.lastTurnID(id),
-		Kind: KindGoal, AgentID: swarm.DefaultManagerID,
-		Text: goal,
-	})
-	if clearing {
-		_ = e.Interrupt(id)
-	} else if e.Status(id).Running {
-		// Same as an in-place edit: this turn already has a prompt. Without
-		// a steer, `/goal` during a run looks like it did nothing until the
-		// next session.
-		e.steerGoalEdit(id, goal)
-	}
-	return nil
+	return e.changeThreadGoal(id, goal, verify, false)
 }
 
 // EditThreadGoal changes the objective text in place. A completed goal is
@@ -134,25 +101,14 @@ func (e *Engine) EditThreadGoal(id, goal string) error {
 	if err != nil {
 		return err
 	}
-	goal = clip(strings.TrimSpace(goal), goalMaxRunes)
-	if goal == "" || strings.TrimSpace(th.Goal) == "" || th.GoalComplete {
-		return e.SetThreadGoal(id, goal)
-	}
-	if goal == th.Goal {
-		return nil
-	}
-	if err := e.store.UpdateThread(id, map[string]any{"goal": goal}); err != nil {
+	goal, verify, err := normalizeGoal(goal)
+	if err != nil {
 		return err
 	}
-	e.record(store.Event{
-		ThreadID: id, TurnID: e.lastTurnID(id),
-		Kind: KindGoalEdited, AgentID: swarm.DefaultManagerID,
-		Text: goal,
-	})
-	if e.Status(id).Running {
-		e.steerGoalEdit(id, goal)
+	if goal != "" && goal == th.Goal && !th.GoalComplete && verify == (th.GoalVerificationSeq != 0) {
+		return nil
 	}
-	return nil
+	return e.changeThreadGoal(id, goal, verify, true)
 }
 
 func (e *Engine) steerGoalEdit(id, goal string) {
@@ -166,7 +122,7 @@ func (e *Engine) steerGoalEdit(id, goal string) {
 // after the current turn. An already-complete goal is a no-op; no goal is
 // an error the tool surfaces as JSON rather than crashing the turn.
 func (e *Engine) CompleteThreadGoal(id, summary string) error {
-	return e.completeThreadGoal(id, "", summary)
+	return e.completeThreadGoal(context.Background(), id, "", goalCompletion{Summary: summary}, nil)
 }
 
 // BlockThreadGoal marks the standing objective stuck. Auto-continue stops

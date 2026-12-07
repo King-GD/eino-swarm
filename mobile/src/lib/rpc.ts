@@ -1,4 +1,9 @@
 import type { ModelPolicy } from "../../../frontend/src/lib/model-policy"
+import type { GraphCorrectionRequest, GraphCorrectionResult } from "../../../frontend/src/lib/graph/corrections"
+import type { GraphEnrichmentMode, GraphReplayMode } from "../../../frontend/src/lib/graph/types"
+import type { GoalVerificationProgress } from "../../../frontend/src/lib/goal-verification-progress"
+import type { SelectedMessageRef } from "../../../frontend/src/lib/selection"
+
 export const PROTOCOL_V = 1
 
 export const OpList = "list"
@@ -9,12 +14,14 @@ export const OpRead = "read"
 export const OpStart = "start"
 export const OpSend = "send"
 export const OpEditInput = "edit_input"
+export const OpRetryFailed = "retry_failed"
 export const OpDeliver = "deliver"
 export const OpSteer = "steer"
 export const OpStop = "stop"
 export const OpAnswer = "answer"
 export const OpContinue = "continue"
 export const OpWatch = "watch"
+export const OpWatchVisibility = "watch_visibility"
 export const OpUnwatch = "unwatch"
 export const OpLog = "log"
 export const OpEvent = "event"
@@ -23,6 +30,7 @@ export const OpLagged = "lagged"
 export const OpRunNow = "run_now"
 export const OpCancelWait = "cancel_wait"
 export const OpResumeGoal = "resume_goal"
+export const OpGoalVerificationReceipt = "goal_verification_receipt"
 export const OpHello = "hello"
 export const OpMeta = "meta"
 export const OpHostUpdateCheck = "host_update_check"
@@ -36,6 +44,8 @@ export const OpCatalog = "catalog"
 export const OpRefreshCatalog = "refresh_catalog"
 export const OpGetTimeouts = "get_timeouts"
 export const OpSetTimeouts = "set_timeouts"
+export const OpGetCompletionLimit = "get_completion_limit"
+export const OpSetCompletionLimit = "set_completion_limit"
 export const OpTune = "tune"
 export const OpPut = "put"
 export const OpFollowupDrop = "followup_drop"
@@ -51,11 +61,17 @@ export const OpTaskPanels = "task_panels"
 export const OpGraph = "graph"
 export const OpGraphCancel = "graph_cancel"
 export const OpGraphMerge = "graph_merge"
+export const OpGraphExtract = "graph_extract"
+export const OpGraphEnrich = "graph_enrich"
+export const OpGraphCorrect = "graph_correct"
 export const OpTaskPanelRead = "task_panel_read"
 export const OpTaskPanelCancel = "task_panel_cancel"
 export const OpTaskPanelClose = "task_panel_close"
 export const OpTranslateSelection = "translate_selection"
 export const OpCancelTranslation = "cancel_translation"
+export const OpSideChat = "side_chat"
+export const OpSideChatDelta = "side_chat_delta"
+export const OpSideChatCancel = "side_chat_cancel"
 export const OpSpeechConfig = "speech_config"
 export const OpAudioTranscribe = "audio_transcribe"
 export const OpAudioSpeech = "audio_speech"
@@ -77,14 +93,21 @@ export type RemoteRequest = {
   mode?: import("../../../frontend/src/lib/delivery-mode").DeliveryMode
   expected_turn_id?: string
   call_id?: string
+  side_chat?: { question: string; quote?: string; quote_source?: SelectedMessageRef; history?: SideChatExchange[] }
   answers?: unknown
   continue?: boolean
   completed_seq?: number
   since?: number
   graph_owner?: string
+  data_generation?: number
+  graph_correction?: GraphCorrectionRequest
+  graph_enrichment_mode?: GraphEnrichmentMode
+  graph_clear?: boolean
   graph_chunks?: boolean
   graph_transfer_id?: string
   include_detail?: boolean
+  watch_id?: string
+  viewing?: boolean
   before?: number
   compact_history?: boolean
   work_from?: number
@@ -97,6 +120,7 @@ export type RemoteRequest = {
   put_id?: string
   purpose?: "audio"
   audio_id?: string
+  language?: import("../../../frontend/src/lib/speech-types").SpeechLanguage
   offset?: number
   name?: string
   mime?: string
@@ -118,6 +142,7 @@ export type RemoteRequest = {
   directory?: string
   project_patch?: ProjectPatch
   timeout_settings?: TimeoutSettingsPatch
+  max_completion_tokens?: number
   fresh?: boolean
   version?: string
   operation_id?: string
@@ -125,8 +150,15 @@ export type RemoteRequest = {
   host_update_challenge?: string
 }
 
+export type SideChatExchange = { question: string; answer: string }
+
 export type TimeoutSettings = {
   agent_timeout_seconds: number
+  /** Active PC-level overrides. Zero follows the corresponding provider setting. */
+  model_timeouts?: {
+    first_byte_timeout_seconds: number
+    stream_idle_timeout_seconds: number
+  }
   providers: {
     id: string
     label: string
@@ -210,6 +242,7 @@ export type RunningView = {
   thread_id: string
   title: string
   turn_id?: string
+  graph_replay_mode?: GraphReplayMode
   action?: string
   ask_user?: boolean
   awaiting_continue?: boolean
@@ -222,26 +255,32 @@ export type RunningView = {
 
 export type TurnView = {
   id: string
+  seq?: number
   status: string
   text?: string
   user_text?: string
   web_execution?: "auto" | "local" | "cloud"
+  quiet?: boolean
 }
 
 export type WatchStatus = {
+  retryable_turn_id?: string
   running?: boolean
   turn_id?: string
+  graph_replay_mode?: GraphReplayMode
   awaiting_answer?: boolean
   awaiting_continue?: boolean
   waiting?: boolean
   wake?: WakeView
   followups?: FollowupView[]
+  goal_verification?: GoalVerificationProgress | null
 }
 
 export type WakeView = {
   id: string
   title?: string
   prompt?: string
+  last_run_at?: string
   next_run_at?: string
 }
 
@@ -253,6 +292,10 @@ export type RemoteEvent = {
   turn_id?: string
   seq: number
   kind: string
+  rewind_turns?: string[]
+  rewind_from_turn?: string
+  rewind_from_turn_seq?: number
+  rewind_through_turn_seq?: number
   agent_id?: string
   role?: string
   text: string
@@ -261,6 +304,8 @@ export type RemoteEvent = {
   has_images?: boolean
   image_ids?: string[]
   generated_image?: import("../../../frontend/src/lib/types").ImageRef
+  graph_source?: boolean
+  schedule_quiet?: boolean
   created_at: string
 }
 
@@ -275,6 +320,7 @@ export type ThreadDetail = {
   goal_complete?: boolean
   goal_blocked?: boolean
   goal_block_reason?: string
+  goal_verification?: GoalVerificationProgress | null
   goal_capped?: boolean
   goal_idle?: boolean
   goal_started_at?: string
@@ -294,6 +340,8 @@ export type EngineStartup = {
   restore?: { completed: number; total: number; failed?: number }
   data_generation?: number
   graph_available?: boolean
+  graph_correction_available?: boolean
+  graph_subjects_and_links_available?: boolean
   composer_predictions?: boolean
   model_policy?: ModelPolicy
   product_mode?: "fofa" | "local"
@@ -346,6 +394,8 @@ export type RemoteResponse = EngineStartup & {
   detail?: ThreadDetail
   op?: string
   thread_id?: string
+  watch_id?: string
+  turn_id?: string
   seq?: number
   event?: RemoteEvent
   events?: RemoteEvent[]
@@ -366,6 +416,7 @@ export type RemoteResponse = EngineStartup & {
   clients?: ClientCatalog
   client_view?: ClientView
   timeout_settings?: TimeoutSettings
+  max_completion_tokens?: number
   host_update_offer?: HostUpdateOffer
   host_update?: HostUpdateProgress
   host_update_challenge?: string
@@ -374,8 +425,11 @@ export type RemoteResponse = EngineStartup & {
   file_chunk?: FileChunk
   task_panels?: TaskPanelManifest[]
   graph?: GraphReply
+  graph_correction?: GraphCorrectionResult
   panel_transfer?: TaskPanelTransfer
   translation?: string
+  side_chat_delta?: string
+  side_chat_answer?: string
   speech?: import("../../../frontend/src/lib/speech-types").SpeechSnapshot
   audio?: { audio_id: string; text?: string; mime?: string; size?: number; offset?: number; next?: number; data?: string; more?: boolean }
 }

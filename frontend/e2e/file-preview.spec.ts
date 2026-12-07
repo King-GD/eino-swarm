@@ -4,6 +4,7 @@ import { expect, test, type Page } from "@playwright/test"
 
 import { zipStore } from "../src/lib/documents/zip-store"
 import { previewAudioBytes } from "./fixtures/preview-audio"
+import { openFiles } from "./session"
 
 const imageBytes = readFileSync(new URL("./fixtures/preview-landscape.png", import.meta.url))
 
@@ -24,8 +25,7 @@ async function workspace(page: Page, title: string, name: string, bytes: Buffer,
   await page.goto("/")
   await page.getByTestId("dest-chats").click()
   await page.getByRole("button", { name: title, exact: true }).click()
-  await page.getByRole("tab", { name: "Files", exact: true }).click()
-  const tree = page.getByTestId("file-tree")
+  const tree = (await openFiles(page)).getByTestId("file-tree")
   await tree.getByRole("treeitem", { name: "Uploads", exact: true }).click()
   await expect(tree.getByRole("treeitem", { name, exact: true })).toBeVisible()
   return { threadId: thread.id as string, path, tree }

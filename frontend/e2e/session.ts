@@ -82,9 +82,23 @@ export async function waitForIdle(page: Page) {
   await expect(statusBadge(page)).toContainText("Idle", { timeout: 60_000 })
 }
 
+export async function expandTurnProcess(toggle: Locator) {
+  await expect(toggle).toHaveAttribute("aria-expanded", "false")
+  await toggle.click()
+}
+
+export async function openSidePanel(page: Page) {
+  const toggle = page.getByRole("button", { name: "Toggle side panel", exact: true })
+  if (await toggle.getAttribute("aria-expanded") === "false") await toggle.click()
+  const panel = page.getByTestId("side-panel")
+  await expect(panel).toBeVisible()
+  return panel
+}
+
 export async function openFiles(page: Page) {
-  await page.getByRole("tab", { name: "Files" }).click()
-  return page.getByRole("tabpanel").filter({ has: page.getByTestId("file-tree") })
+  const panel = await openSidePanel(page)
+  await panel.getByRole("tab", { name: "Files", exact: true }).click()
+  return panel.getByRole("tabpanel").filter({ has: page.getByTestId("file-tree") })
 }
 
 export async function filterFiles(page: Page, query: string) {

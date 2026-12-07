@@ -11,33 +11,42 @@ describe("ring state", () => {
   // The ring is what tells a person which subjects still need work, so it has
   // to be derivable from the to-do list alone: nothing writes an "analysed" flag.
   it("is unanalysed until a to-do is about the subject", () => {
-    expect(ringState(subject("a"), [todo("t", "open", "b")], true)).toBe("unanalyzed")
+    expect(ringState(subject("a"), [todo("t", "open", "b")])).toBe("unanalyzed")
   })
 
-  it("waits while a to-do is open and flows only while a turn is running", () => {
-    const todos = [todo("t1", "doing", "a"), todo("t2", "open", "a")]
-    expect(ringState(subject("a"), todos, true)).toBe("doing")
-    // A `doing` row left by a turn that is gone is not work in progress.
-    expect(ringState(subject("a"), todos, false)).toBe("pending")
-    expect(ringState(subject("a"), [todo("t2", "open", "a")], true)).toBe("pending")
+  it("keeps old work pending while an unrelated turn runs", () => {
+    const active = { ...todo("t1", "doing", "a"), turn_id: "original", updated_turn_id: "current" }
+    const todos = [active, todo("t2", "open", "a")]
+    expect(ringState(subject("a"), todos, "current")).toBe("doing")
+    expect(ringState(subject("a"), todos, "original")).toBe("pending")
+    expect(ringState(subject("a"), todos)).toBe("pending")
+    expect(ringState(subject("a"), [todo("t", "doing", "a")], "current")).toBe("pending")
+    expect(ringState(subject("a"), [{ ...active, updated_turn_id: undefined }], "original")).toBe("doing")
+    expect(ringState(subject("a"), [todo("t2", "open", "a")], "current")).toBe("pending")
   })
 
   it("is solid once every to-do is settled, including a failed one", () => {
-    expect(ringState(subject("a"), [todo("t1", "done", "a"), todo("t2", "failed", "a")], true)).toBe("settled")
+    expect(ringState(subject("a"), [todo("t1", "done", "a"), todo("t2", "failed", "a")])).toBe("settled")
+  })
+
+  it("keeps superseded plans out of the analysis state", () => {
+    const obsolete = todo("t1", "superseded", "a")
+    expect(ringState(subject("a"), [obsolete])).toBe("unanalyzed")
+    expect(ringState(subject("a"), [obsolete, todo("t2", "open", "a")])).toBe("pending")
   })
 
   it("reopens when a new to-do appears for an already settled subject", () => {
     const settled = [todo("t1", "done", "a")]
-    expect(ringState(subject("a"), settled, false)).toBe("settled")
-    expect(ringState(subject("a"), [...settled, todo("t2", "open", "a")], false)).toBe("pending")
+    expect(ringState(subject("a"), settled)).toBe("settled")
+    expect(ringState(subject("a"), [...settled, todo("t2", "open", "a")])).toBe("pending")
   })
 
   it("greys a retracted subject whatever its to-dos say", () => {
-    expect(ringState(subject("a", "retracted"), [todo("t", "doing", "a")], true)).toBe("retracted")
+    expect(ringState(subject("a", "retracted"), [{ ...todo("t", "doing", "a"), turn_id: "active" }], "active")).toBe("retracted")
   })
 
   it("derives a state for every subject", () => {
-    const states = ringStates([subject("a"), subject("b")], [todo("t", "done", "a")], true)
+    const states = ringStates([subject("a"), subject("b")], [todo("t", "done", "a")])
     expect([...states]).toEqual([["a", "settled"], ["b", "unanalyzed"]])
   })
 })

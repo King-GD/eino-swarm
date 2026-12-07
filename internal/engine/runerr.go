@@ -67,6 +67,10 @@ func publicTurnError(err error) string {
 	if provider.IsHostedToolTimeout(err) {
 		return publicHostedToolTimeout
 	}
+	var loggingRefusal *provider.GatewayLoggingUnavailableError
+	if errors.As(err, &loggingRefusal) {
+		return loggingRefusal.Error()
+	}
 	var hosted *provider.HostedToolStreamError
 	if errors.As(err, &hosted) && hosted.Interrupted {
 		return hosted.Error()
@@ -94,7 +98,7 @@ func publicTurnError(err error) string {
 	}
 	var idle provider.IdleTimeoutError
 	if errors.As(err, &idle) {
-		return fmt.Sprintf("the model sent no data for %s; raise the provider request timeout in Settings, or lower thinking", idle.Idle)
+		return fmt.Sprintf("the model sent no data for %s", idle.Idle)
 	}
 	if isContextOverflow(err) {
 		return publicContextOverflow

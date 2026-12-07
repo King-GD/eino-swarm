@@ -42,6 +42,7 @@ const DialogContent = React.forwardRef<
       <DialogPrimitive.Content
         ref={ref}
         data-surface={surface}
+        data-side={side}
         className={cn(
           "fixed z-50 w-full max-w-lg border bg-[var(--dialog-bg,hsl(var(--background)))] shadow-lg data-[state=open]:animate-in data-[state=open]:ease-out data-[state=closed]:animate-out data-[state=closed]:ease-in data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
           side === "right"

@@ -295,7 +295,7 @@ func TestApplyRewindFailsIfTheCutVanished(t *testing.T) {
 	// Truncating behind the engine skips droppedTurns, so the turn's
 	// post-turn review can still write under it.
 	exemptFromEventAudit(t)
-	if err := e.Store().TruncateFromEventSeq(th.ID, seq); err != nil {
+	if _, _, err := e.Store().TruncateFromEventSeq(th.ID, seq); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.applyRewind(th.ID, seq); err == nil {

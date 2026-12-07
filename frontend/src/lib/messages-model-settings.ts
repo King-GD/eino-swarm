@@ -65,6 +65,7 @@ export const modelSettingsEn = {
   "settings.models.firstByteTimeoutHint":
     "How long to wait for the model's response headers. Increase this if the model is slow to start. Separate from the request timeout after streaming starts. 0 uses the default.",
 
+  "settings.models.localTimeoutOverride": "This computer uses the timeout in Swarm settings. This provider value takes effect when that timeout is set to 0.",
   "settings.aux.title": "Auxiliary models",
   "settings.aux.desc":
     "These jobs use the conversation's model unless you pin one.",
@@ -158,6 +159,7 @@ export const modelSettingsZh: Record<keyof typeof modelSettingsEn, string> = {
   "settings.models.firstByteTimeoutHint":
     "等待模型响应头的时间。模型启动响应较慢时可调大；与流开始后的请求超时独立。0 使用默认值。",
 
+  "settings.models.localTimeoutOverride": "本机使用集群设置里的时限。将该时限设为 0 后，才使用这里的提供商设置。",
   "settings.aux.title": "辅助模型",
   "settings.aux.desc": "这些活默认跟会话模型走，除非你钉死一个。",
   "settings.aux.titleGen": "生成标题",

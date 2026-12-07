@@ -741,7 +741,7 @@ func TestRewoundEvidenceReadsAsUnavailable(t *testing.T) {
 	}
 	drop := f.event(f.thread, later, "dropped")
 	res := f.apply(graph.Batch{Subjects: []graph.SubjectInput{ip("1.1.1.1")}, Evidence: []graph.Evidence{keep, drop, {URL: "https://x.test/p"}}})
-	if err := f.s.TruncateFromEventSeq(f.thread.ID, drop.Seq); err != nil {
+	if _, _, err := f.s.TruncateFromEventSeq(f.thread.ID, drop.Seq); err != nil {
 		t.Fatal(err)
 	}
 	got := f.readSubject(res.Subjects[0].ID).Evidence

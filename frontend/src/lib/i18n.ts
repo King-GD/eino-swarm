@@ -1,6 +1,6 @@
 import { en } from "./messages-en"
 import { zh } from "./messages-zh"
-import { firstByteTimeoutDuration } from "./first-byte-timeout"
+import { firstByteTimeoutDuration, streamIdleTimeoutDuration } from "./model-timeouts"
 
 export type Locale = "en" | "zh"
 export type LocalePref = "system" | Locale
@@ -196,6 +196,8 @@ export function localizeNotice(text: string, locale: Locale): string {
   if (answerBackoff) return t(locale, "notice.scheduleAnswerBackoff", { seconds: answerBackoff[1] })
   const firstByteWait = firstByteTimeoutDuration(text)
   if (firstByteWait) return t(locale, "notice.firstByteTimeout", { duration: firstByteWait })
+  const idleWait = streamIdleTimeoutDuration(text)
+  if (idleWait) return t(locale, "notice.streamIdleTimeout", { duration: idleWait })
   const peer = /^Peer task ([^:]*): ([\s\S]*)$/.exec(text)
   if (peer) return t(locale, "notice.peerTask", { id: peer[1], text: peer[2] })
   const workerResponse = WORKER_RESPONSES_INCOMPLETE.exec(text)?.[1]

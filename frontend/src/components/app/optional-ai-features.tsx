@@ -9,7 +9,7 @@ import { useT } from "@/lib/use-t"
 import { useApp } from "@/store/app"
 import { FunctionalModelField } from "./functional-models"
 import { Field, SettingsRow, SettingsSection } from "./settings-field"
-import { SpeechSettings, speechFeatureEnabled, speechSettingsSearch } from "./settings-speech"
+import { SpeechSettings, speechFeatureEnabled, speechSettingsSearch, speechVoiceLabels } from "./settings-speech"
 
 type Props = {
   settings: Settings
@@ -57,9 +57,10 @@ export function OptionalAIFeatures({ settings, onChange, onFlush, query }: Props
     {(["input", "output"] as const).map(kind => {
       const role = kind === "input" ? "transcription" : "speech"
       const enabled = speechFeatureEnabled(speech[kind], gateway, snapshot?.[kind])
+      const search = kind === "input" ? speechSettingsSearch : [speechSettingsSearch, ...speechVoiceLabels.map(label => t(label))].join(" ")
       return <FeatureDrawer key={kind} query={query} label={t(kind === "input" ? "speech.input" : "speech.output")}
         description={t(kind === "input" ? "aiFeatures.inputHint" : "aiFeatures.outputHint")}
-        enabled={enabled} ready={snapshot?.[kind].ready === true} search={speechSettingsSearch}>
+        enabled={enabled} ready={snapshot?.[kind].ready === true} search={search}>
         <SpeechSettings settings={settings} onChange={onChange} onFlush={onFlush} kind={kind}
           modelPicker={<FunctionalModelField role={role} settings={settings} onChange={onChange} />} />
       </FeatureDrawer>

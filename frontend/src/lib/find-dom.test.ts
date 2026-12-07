@@ -51,10 +51,10 @@ describe("applyFindHighlights", () => {
     expect(supportsCssHighlights()).toBe(false)
     const painted = applyFindHighlights(root, "alpha", 0)
     expect(painted.total).toBe(2)
-    expect(painted.current?.toString()).toBe("alpha")
+    expect(painted.current?.range.toString()).toBe("alpha")
     const second = applyFindHighlights(root, "alpha", 1)
-    expect(second.current?.toString()).toBe("alpha")
-    expect(second.current?.startOffset).not.toBe(painted.current?.startOffset)
+    expect(second.current?.range.toString()).toBe("alpha")
+    expect(second.current?.range.startOffset).not.toBe(painted.current?.range.startOffset)
   })
 
   it("is empty for a query that is not on screen", () => {
@@ -70,7 +70,21 @@ describe("applyFindHighlights", () => {
     const last = applyFindHighlights(root, "x", 199)
     expect(last.total).toBe(200)
     expect(last.painted).toBe(FIND_PAINT_CAP)
-    expect(last.current?.startOffset).toBeGreaterThan(painted.current?.startOffset ?? 0)
+    expect(last.current?.range.startOffset).toBeGreaterThan(painted.current?.range.startOffset ?? 0)
+  })
+
+  it("keeps one paint cap and selects the correct scroller across regions", () => {
+    const root = mount(`<p>${"x".repeat(120)}</p>`)
+    const dock = mount(`<p>${"x".repeat(120)}</p>`)
+    const question = dock.querySelector("p")!
+    const regions = [{ root: question, scroller: dock }]
+    const lastTranscriptHit = applyFindHighlights(root, "x", 119, regions)
+    expect(lastTranscriptHit).toMatchObject({ total: 240, painted: FIND_PAINT_CAP, current: { scroller: root } })
+    expect(lastTranscriptHit.current?.range.startOffset).toBe(119)
+    const firstDockHit = applyFindHighlights(root, "x", 120, regions)
+    expect(firstDockHit).toMatchObject({ total: 240, painted: FIND_PAINT_CAP, current: { scroller: dock } })
+    expect(firstDockHit.current?.range.startOffset).toBe(0)
+    expect(applyFindHighlights(root, "x".repeat(121), 0, regions).total).toBe(0)
   })
 
   it("maps a hit in a late text node without walking the slice list twice", () => {

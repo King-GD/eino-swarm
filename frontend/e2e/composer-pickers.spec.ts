@@ -42,20 +42,35 @@ test("switches the model in the composer and keeps it after a reload", async ({
 }) => {
   const { settings } = await (await request.get("/api/settings")).json()
   const provider = settings.models.providers[0]
+  const initialModel = "model-with-a-long-catalog-name-".repeat(8)
   await request.put("/api/settings", {
     data: {
       models: {
         default: settings.models.default,
         providers: [
-          { ...provider, model: "alpha", catalog: ["alpha", "beta"] },
+          { ...provider, model: initialModel, catalog: [initialModel, "beta"] },
         ],
       },
     },
   })
   try {
     await freshConversation(page)
-    const picker = page.getByLabel("Model")
-    await expect(picker).toContainText("alpha")
+    const toolbar = page.locator(".composer-toolbar")
+    const actions = toolbar.locator(".wb-composer-actions")
+    const picker = actions.getByRole("button", { name: "Model", exact: true })
+    await expect(picker).toHaveText(initialModel)
+    // A long catalog name must leave both the model trigger and Send inside
+    // the composer, even when the left-hand controls have to wrap.
+    const send = actions.getByRole("button", { name: "Send", exact: true })
+    for (const width of [1440, 1000]) {
+      await page.setViewportSize({ width, height: 900 })
+      const bounds = (await toolbar.boundingBox())!
+      for (const control of [picker, send]) {
+        const rect = (await control.boundingBox())!
+        expect(rect.x).toBeGreaterThanOrEqual(bounds.x)
+        expect(rect.x + rect.width).toBeLessThanOrEqual(bounds.x + bounds.width)
+      }
+    }
     await picker.click()
     await expect(page.getByLabel("Search models")).toBeVisible()
     await expect(page.getByRole("button", { name: "Refresh models" })).toBeVisible()
@@ -121,15 +136,21 @@ test("switches directly between all composer pickers without flashing the frame 
     await expect(panel).toBeVisible()
     await expect(page.locator("[data-composer-popup]")).toHaveCount(1)
     if (name === "model") await expect(panel.getByRole("combobox")).toBeFocused()
-    if (name === "tools") await expect(panel.getByRole("textbox")).toBeFocused()
-    const menu = await panel.boundingBox()
-    const draft = (await input.boundingBox())!
-    const button = (await pickers[name].boundingBox())!
-    const menuBottom = menu!.y + menu!.height
-    expect(menuBottom).toBeGreaterThan(draft.y + draft.height / 2)
-    expect(menuBottom).toBeLessThanOrEqual(button.y)
-    expect(menu!.x).toBeLessThan(draft.x + draft.width)
-    expect(menu!.x + menu!.width).toBeGreaterThan(draft.x)
+    if (name === "tools") {
+      await expect(panel.getByRole("textbox")).toBeFocused()
+      await expect(panel.getByRole("group", { name: "Built-in" })).toBeVisible()
+    }
+    // Loaded tool rows resize the menu before Radix updates its position.
+    await expect(async () => {
+      const menu = (await panel.boundingBox())!
+      const draft = (await input.boundingBox())!
+      const button = (await pickers[name].boundingBox())!
+      const menuBottom = menu.y + menu.height
+      expect(menuBottom).toBeGreaterThan(draft.y + draft.height / 2)
+      expect(menuBottom).toBeLessThanOrEqual(button.y)
+      expect(menu.x).toBeLessThan(draft.x + draft.width)
+      expect(menu.x + menu.width).toBeGreaterThan(draft.x)
+    }).toPass({ timeout: 4000 })
     expect(await settled()).toEqual(idle)
     await expect(input).toHaveValue("Keep this draft")
   }

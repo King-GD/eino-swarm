@@ -44,8 +44,7 @@ func TestLocalGraphReplayOnlyAddsFreshPairedCompletedEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	source := saveGraphReplaySource(t, e, th.ID, "Initial findings", store.TurnDone)
-	ev := replayFixtureReceipt(t, e, source, `web_search({"query":"neutral fixture"})`,
-		`{"results":[{"url":"https://docs.example.test/guide"},{"url":"https://docs.example.test/guide#section"},{"url":"https://fixture:secret@docs.example.test/private"},{"url":"https://docs.example.test/?key=secret"}]}`)
+	ev := replayFixtureReceipt(t, e, source, `web_fetch({"url":"https://docs.example.test/guide#section"})`, "Retrieved the guide text.")
 	if _, _, err := e.store.ApplyGraph(t.Context(), store.GraphCaller{ThreadID: th.ID, TurnID: source.ID}, graph.Batch{
 		Todos: []graph.TodoInput{{Title: "Preserve the already committed work"}},
 	}); err != nil {
@@ -89,8 +88,8 @@ func TestLocalGraphReplayOnlyAddsFreshPairedCompletedEvidence(t *testing.T) {
 	run(3)
 	later := saveGraphReplaySource(t, e, th.ID, "Write a result", store.TurnDone)
 	replayFixtureReceipt(t, e, later, `write({"file_path":"notes.md","content":"new"})`, "Updated file /workspace/results/notes.md (3 bytes)")
-	view = run(5)
-	if len(view.Subjects) != 5 || len(view.Links) != 5 || len(requests.snapshot()) != 0 || connectedComponents(view) != 1 {
+	view = run(4)
+	if len(view.Subjects) != 3 || len(view.Links) != 3 || len(requests.snapshot()) != 0 || connectedComponents(view) != 1 {
 		t.Fatalf("incremental replay changed existing records: %+v", view)
 	}
 }
@@ -126,7 +125,10 @@ func TestLocalGraphReplayFindsEvidenceAfterAFullPageOfUnusableReceipts(t *testin
 		{`web_fetch({"url":"https://example.test/page"})`, "Error: request failed"},
 		{`web_fetch({"url":)`, "No recorded request address."},
 		{`web_fetch({"url":"https://local/page"})`, "Host has no public identity."},
-		{`web_search({"query":"example"})`, "Invalid search response."},
+		{`web_fetch({"url":"https://fixture:secret@docs.example.test/private"})`, "Result cited a credential-bearing target."},
+		{`web_fetch({"url":"https://docs.example.test/?key=secret"})`, "Result cited a query-bearing target."},
+		{`web_fetch({"url":"https:/path-without-host"})`, "Result did not establish a host."},
+		{`web_fetch({"url":"https://docs.example.test/"})`, ""},
 	}
 	for i := range 34 {
 		source := saveGraphReplaySource(t, e, th.ID, "Look up a reference", store.TurnDone)
@@ -178,14 +180,19 @@ func TestLocalGraphReplayResumesAfterClearWithoutLosingCommittedReceipts(t *test
 		t.Fatalf("read first page: %v (%d source receipts)", err, len(receipts))
 	}
 	r := receipts[0]
-	batch := localGraphBatch(r)
-	batch.Evidence = []graph.Evidence{{ThreadID: th.ID, TurnID: r.TurnID, Seq: r.Seq}}
-	if _, err := e.applyReplayBatch(t.Context(), store.GraphCaller{ThreadID: th.ID, TurnID: job.ID, ReceiptKey: r.Key(th.ID)}, batch); err != nil {
+	// On startup the older writer may have left only its original direct pair.
+	// Recovering that receipt must keep the file ID and avoid a changed-body conflict.
+	batch := graph.Batch{Subjects: []graph.SubjectInput{
+		{Ref: "file", Kind: "file", Attrs: map[string]any{"path": "/workspace/result-0.md"}},
+		{Ref: "directory", Kind: "file", Attrs: map[string]any{"path": "/workspace"}},
+	}, Links: []graph.LinkInput{{From: "file", To: "directory", Rel: "in_directory"}},
+		Evidence: []graph.Evidence{{ThreadID: th.ID, TurnID: r.TurnID, Seq: r.Seq}}}
+	if _, _, err := e.applyReplayBatch(t.Context(), store.GraphCaller{ThreadID: th.ID, TurnID: job.ID, ReceiptKey: r.Key(th.ID)}, batch); err != nil {
 		t.Fatal(err)
 	}
 	before, err := e.ReadThreadGraph(t.Context(), th.ID, store.GraphQuery{All: true, Limit: -1})
-	if err != nil || before.Revision != 2 || len(before.Links) != 1 {
-		t.Fatalf("first commit: revision=%d links=%d err=%v", before.Revision, len(before.Links), err)
+	if err != nil || before.Revision != 2 || len(before.Subjects) != 1 || len(before.Links) != 0 {
+		t.Fatalf("old pair's effective snapshot: %+v %v", before, err)
 	}
 	snapshot, err := e.loadRestoreSnapshot(t.Context(), th.ID)
 	if err != nil {
@@ -195,15 +202,15 @@ func TestLocalGraphReplayResumesAfterClearWithoutLosingCommittedReceipts(t *test
 		t.Fatalf("resume graph replay: resumed=%d err=%v", resumed, err)
 	}
 	after := measureReplayGraph(t, e, th.ID, job.ID, time.Now(), new(time.Duration))
-	kept := slices.ContainsFunc(after.Links, func(link store.GraphLink) bool { return link.ID == before.Links[0].ID })
-	if after.Revision != 5 || len(after.Links) != 4 || !kept || connectedComponents(after) != 1 {
+	kept := slices.ContainsFunc(after.Subjects, func(subject store.GraphSubject) bool { return subject.ID == before.Subjects[0].ID })
+	if after.Revision != 4 || len(after.Subjects) != 2 || len(after.Links) != 1 || !kept || connectedComponents(after) != 1 {
 		t.Fatalf("restore rewrote the already visible batch: before=%+v after=%+v", before, after)
 	}
 }
 
 func TestGraphSemanticReplayRefusesEvidenceOutsideTheCurrentRequest(t *testing.T) {
 	e, requests := newGraphReplayHTTPEngine(t, func(w http.ResponseWriter, _ int, req scheduleCompletionRequest) {
-		graphSemanticFixtureReply(w, req, []graphSemanticProposal{{Source: 99999, Todos: []string{"Write unsupported work"}}})
+		graphSemanticFixtureReply(w, req, []graphSemanticProposal{{Source: 99999, Todos: []graphSemanticTodo{{TodoInput: graph.TodoInput{Title: "Write unsupported work"}}}}})
 	})
 	th, err := e.CreateThread("Semantic citation scope", "", "")
 	if err != nil {
@@ -324,11 +331,11 @@ func TestGraphSemanticReplayValidatesTheModelResponseBeforeWriting(t *testing.T)
 		retry                                bool
 	}{
 		{"malformed twice", `{"proposals":[`, "enrichment returned malformed JSON", "stop", true},
-		{"foreign citation on retry", `{"proposals":[{"source":99999,"todos":["Unsupported action"]}]}`, "outside this request", "stop", true},
+		{"foreign citation on retry", `{"proposals":[{"source":99999,"todos":[{"title":"Unsupported action"}]}]}`, "outside this request", "stop", true},
 		{"output limit on retry", `{"proposals":[]}`, swarm.ErrOutputBudget.Error(), "length", true},
 		{"missing array", `{}`, "requires a proposals array", "stop", false},
-		{"duplicate source", `{"proposals":[{"source":%[1]d,"todos":["Follow up"]},{"source":%[1]d}]}`, "duplicate source", "stop", false},
-		{"fenced JSON", "```json\n{\"proposals\":[{\"source\":%d,\"todos\":[\"Follow up\"]}]}\n```", "", "stop", false},
+		{"duplicate source", `{"proposals":[{"source":%[1]d,"todos":[{"title":"Follow up"}]},{"source":%[1]d}]}`, "duplicate source", "stop", false},
+		{"fenced JSON", "```json\n{\"proposals\":[{\"source\":%[1]d,\"todos\":[{\"title\":\"Follow up\",\"citations\":[{\"source_ref\":%[1]d,\"quote\":\"One follow-up remains.\"}]}]}]}\n```", "", "stop", false},
 		{"unexpected tool call", "", "requires JSON text", "stop", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -509,7 +516,7 @@ func TestGraphSemanticReplayRepairsOnlyTheSourceWithAnInvalidLink(t *testing.T) 
 			return
 		}
 		if step == 2 && len(sources) == 1 && sources[0].Text == "Birch Labs acquired Elm Labs." &&
-			strings.HasSuffix(req.Messages[0].Content, graphSemanticRetry) {
+			strings.Contains(req.Messages[0].Content, "Repair only facts[0]") {
 			graphSemanticFixtureReply(w, req, []graphSemanticProposal{companyGraphFixtureProposal(sources[0].Seq, "Birch Labs", "Elm Labs")})
 			return
 		}
@@ -566,9 +573,9 @@ func TestGraphReplaySameHistoryLatencyAndEvidenceCoverage(t *testing.T) {
 		name                                          string
 		modelCalls, supportedSubjects, supportedLinks int
 		totalSubjects, totalLinks                     int
-	}{{"local", 0, 5, 4, 5, 5}, {"local_then_semantic", 1, 7, 5, 7, 6}} {
+	}{{"local", 0, 3, 2, 3, 3}, {"local_then_semantic", 2, 5, 3, 5, 4}} {
 		t.Run(arm.name, func(t *testing.T) {
-			e, requests := newGraphReplayHTTPEngine(t, func(w http.ResponseWriter, step int, req scheduleCompletionRequest) {
+			e, _ := newGraphReplayHTTPReviewEngine(t, func(w http.ResponseWriter, step int, req scheduleCompletionRequest) {
 				time.Sleep(40 * time.Millisecond)
 				if isGraphSemanticFixtureRequest(req) {
 					if req.Stream || len(req.Tools) != 0 || req.MaxTokens != graphSemanticTokens {
@@ -586,6 +593,9 @@ func TestGraphReplaySameHistoryLatencyAndEvidenceCoverage(t *testing.T) {
 				}
 				t.Errorf("unexpected non-semantic model request %d", step)
 				http.Error(w, "unexpected request", http.StatusBadRequest)
+			}, func(w http.ResponseWriter, req scheduleCompletionRequest) {
+				time.Sleep(40 * time.Millisecond)
+				acceptGraphReviewFixture(t, w, req)
 			})
 			th, err := e.CreateThread("Identical replay corpus", "", "")
 			if err != nil {
@@ -600,12 +610,11 @@ func TestGraphReplaySameHistoryLatencyAndEvidenceCoverage(t *testing.T) {
 				event := replayFixtureEvent(t, e, source, store.Event{Kind: "done", Text: answer})
 				switch i {
 				case 0:
-					ev := replayFixtureReceipt(t, e, source, `web_search({"query":"guide"})`, `{"results":[{"url":"https://docs.example.test/guide"}]}`)
+					ev := replayFixtureReceipt(t, e, source, `web_fetch({"url":"https://docs.example.test/guide"})`, "Retrieved the guide text.")
 					evidenceByName["https://docs.example.test/guide"], evidenceByName["docs.example.test"] = ev.Seq, ev.Seq
 				case 1:
 					ev := replayFixtureReceipt(t, e, source, `write({"file_path":"report.md"})`, "Updated file /workspace/results/report.md (24 bytes)")
-					evidenceByName["/workspace/results/report.md"], evidenceByName["/workspace/results"] = ev.Seq, ev.Seq
-					evidenceByName["/workspace"] = ev.Seq
+					evidenceByName["/workspace/results/report.md"] = ev.Seq
 				case 2:
 					evidenceByName["Northwind Labs"], evidenceByName["Cedar Works"] = event.Seq, event.Seq
 				}
@@ -617,16 +626,26 @@ func TestGraphReplaySameHistoryLatencyAndEvidenceCoverage(t *testing.T) {
 			}
 			var first time.Duration
 			view := measureReplayGraph(t, e, th.ID, turn.ID, start, &first)
+			localCalls, err := e.store.ListLLMCalls(turn.ID)
+			if err != nil || len(localCalls) != 0 {
+				t.Fatalf("local replay sent model requests: %d, %v", len(localCalls), err)
+			}
+			modelCalls := len(localCalls)
 			if arm.name == "local_then_semantic" {
 				turn, err = e.EnrichGraph(th.ID)
 				if err != nil {
 					t.Fatal(err)
 				}
 				view = measureReplayGraph(t, e, th.ID, turn.ID, start, &first)
+				enrichmentCalls, err := e.store.ListLLMCalls(turn.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				modelCalls += len(enrichmentCalls)
 			}
 			wall := time.Since(start)
-			if first == 0 || len(requests.snapshot()) != arm.modelCalls || len(view.Subjects) != arm.totalSubjects || len(view.Links) != arm.totalLinks {
-				t.Fatalf("measurement did not meet fixture: first=%v calls=%d view=%+v", first, len(requests.snapshot()), view)
+			if first == 0 || modelCalls != arm.modelCalls || len(view.Subjects) != arm.totalSubjects || len(view.Links) != arm.totalLinks {
+				t.Fatalf("measurement did not meet fixture: first=%v calls=%d view=%+v", first, modelCalls, view)
 			}
 			grounded := func(evidence []graph.Evidence, seq int64) bool {
 				return len(evidence) == 1 && seq > 0 && !evidence[0].Unavailable && evidence[0].ThreadID == th.ID && evidence[0].Seq == seq
@@ -636,8 +655,6 @@ func TestGraphReplaySameHistoryLatencyAndEvidenceCoverage(t *testing.T) {
 			expectedLinks := map[[3]string]bool{
 				{"https://docs.example.test/guide", "docs.example.test", "has_host"}:      true,
 				{"https://docs.example.test/guide", "docs.example.test", "recorded_with"}: true,
-				{"/workspace/results/report.md", "/workspace/results", "in_directory"}:    true,
-				{"/workspace/results", "/workspace", "in_directory"}:                      true,
 				{"/workspace/results/report.md", "docs.example.test", "recorded_with"}:    true,
 				{"Northwind Labs", "Cedar Works", "acquired"}:                             true,
 			}
@@ -664,8 +681,8 @@ func TestGraphReplaySameHistoryLatencyAndEvidenceCoverage(t *testing.T) {
 			if subjects != arm.supportedSubjects || links != arm.supportedLinks {
 				t.Fatalf("grounded subjects=%d links=%d; graph=%+v", subjects, links, view)
 			}
-			t.Logf("first_readable=%.1fms total=%.1fms model_calls=%d grounded_subjects=%d/6 grounded_links=%d/3",
-				float64(first)/float64(time.Millisecond), float64(wall)/float64(time.Millisecond), arm.modelCalls, subjects, links)
+			t.Logf("first_readable=%.1fms total=%.1fms model_calls=%d grounded_subjects=%d/5 grounded_links=%d/3",
+				float64(first)/float64(time.Millisecond), float64(wall)/float64(time.Millisecond), modelCalls, subjects, links)
 		})
 	}
 }

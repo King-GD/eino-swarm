@@ -3,6 +3,7 @@ import { SpeechReadButton } from "./speech-read-button"
 import { IterationLimitCard } from "./iteration-limit-card"
 import { BackoffNotice } from "./backoff-notice"
 import { GenerationNotice } from "./generation-notice"
+import { GoalVerificationNotice } from "./goal-verification-notice"
 import {
   ArrowUpToLine,
   ChevronDown,
@@ -18,7 +19,6 @@ import {
   memo,
   useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -29,6 +29,7 @@ import { CompactNotice } from "@/components/app/compact-notice"
 import { CloudToolNotice } from "@/components/app/cloud-tool-notice"
 import { isScheduleNotice, ScheduleNotice } from "@/components/app/schedule-notice"
 import { MemoMarkdown } from "@/components/app/markdown"
+import { bindGraphTextSource } from "@/lib/graph/corrections"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -42,6 +43,7 @@ import {
   TurnFooter,
   responseClockBlockId,
 } from "@/components/app/transcript-session"
+import { hasTurnProcess } from "@/components/app/work-fold"
 import { QueuedSteers } from "@/components/app/queued-steers"
 import { QuotedMessageBody, QuoteSnippet } from "@/components/app/quoted-message"
 import { TurnNav } from "@/components/app/turn-nav"
@@ -51,13 +53,9 @@ import { InputThumbs } from "@/components/app/input-thumbs"
 import { GeneratedImageCard } from "@/components/app/generated-image-card"
 import { NextStepChips } from "@/components/app/next-step-chips"
 import { imageGenerationErrorKey } from "@/lib/messages-image-generation"
-import { FIND_REPAINT_MS, revealBlockIds } from "@/lib/find"
-import {
-  applyFindHighlights,
-  clearFindHighlights,
-  scrollRangeIntoView,
-} from "@/lib/find-dom"
+import { matchesProcessFind, revealBlockIds } from "@/lib/find"
 import { useTranscriptFollow } from "@/lib/follow-scroll"
+import { useTranscriptFind } from "@/lib/use-transcript-find"
 import { useHistoryWindow } from "@/lib/use-history-window"
 import { TURN_NAV_MIN, resolveTurnNavItems } from "@/lib/turn-nav"
 import { useTurnJump } from "@/lib/use-turn-jump"
@@ -69,7 +67,7 @@ import { agentRosterLabel, agentRosterText } from "@/lib/agent-label"
 import { useRetryInput } from "@/lib/use-retry-input"
 import { useT, type Translate } from "@/lib/use-t"
 import { Textarea } from "@/components/ui/textarea"
-import type { AgentState, Block, Pulse, TranscriptState, TurnState } from "@/lib/transcript"
+import type { AgentState, Block, Pulse, TranscriptState } from "@/lib/transcript"
 import { MANAGER_ID, liveWorkers, splitQueuedSteers } from "@/lib/transcript"
 import { useApp } from "@/store/app"
 import { foldTurnItems } from "@/lib/work-fold"
@@ -135,21 +133,24 @@ export function Transcript({
     [blocks, state.running, state.steerReceipts, liveTurn],
   )
   const groups = useMemo(() => turnSlices(body, state.turns), [body, state.turns])
-  // A late review from another turn can split one execution across the log.
-  // Keep its rows in position and share the control across those slices.
-  const splitProcesses = useMemo(() => {
+  // Keep interleaved events in order while sharing the answer and process
+  // across slices of the same turn.
+  const splitTurns = useMemo(() => {
     const byTurn = new Map<string, Block[][]>()
     for (const group of groups) {
-      if (group.afterCompletion || !collapseProcess) continue
+      if (group.afterCompletion) continue
       const slices = byTurn.get(group.turnId)
       if (slices) slices.push(group.blocks)
       else byTurn.set(group.turnId, [group.blocks])
     }
-    const split = new Map<string, { items: ReturnType<typeof foldTurnItems>; answer?: string }>()
+    const split = new Map<string, { answer?: string; items?: ReturnType<typeof foldTurnItems>; hasProcess?: boolean }>()
     for (const [id, slices] of byTurn) {
       if (slices.length < 2) continue
       const all = slices.flat()
-      split.set(id, { items: foldTurnItems(all, "user"), answer: responseClockBlockId(all) })
+      const answer = responseClockBlockId(all)
+      split.set(id, collapseProcess
+        ? { answer, items: foldTurnItems(all, "user"), hasProcess: hasTurnProcess(all, answer) }
+        : { answer })
     }
     return split
   }, [groups, collapseProcess])
@@ -161,14 +162,21 @@ export function Transcript({
   const liveAt = liveTurn ? groups.map((group) => group.turnId).lastIndexOf(liveTurn) : -1
   const pulseReceivedAt = useMemo(() => Date.now(), [state.pulse])
   const activity = state.running ? { pulse: state.pulse, workers: liveWorkers(state), receivedAt: pulseReceivedAt } : undefined
-  const beginEdit = useCallback((seq: number) => setEditingSeq(seq), [])
-  const cancelEdit = useCallback(() => setEditingSeq(null), [])
+  const findNeedle = findQuery.trim().toLowerCase()
+  const threadId = useApp((s) => s.activeId)
+  const rejectedEdit = useApp((s) => s.rejectedEdit?.threadId === s.activeId ? s.rejectedEdit : undefined)
+  const cancelEdit = useCallback(() => {
+    setEditingSeq(null)
+    if (threadId && useApp.getState().rejectedEdit?.threadId === threadId) useApp.setState({ rejectedEdit: undefined })
+  }, [threadId])
+  const beginEdit = useCallback((seq: number) => {
+    cancelEdit()
+    setEditingSeq(seq)
+  }, [cancelEdit])
   const revealIds = useMemo(
     () => new Set(revealBlockIds(blocks, findQuery)),
     [blocks, findQuery],
   )
-  const scrolledFind = useRef("")
-  const threadId = useApp((s) => s.activeId)
   const blockCount = manager?.blocks.length ?? 0
   const lastText = manager?.blocks.at(-1)?.text.length ?? 0
   const lastUserId = useMemo(() => {
@@ -217,42 +225,7 @@ export function Transcript({
     continueFailed: async (turnId) => (await onContinueFailed?.(turnId)) !== false,
   })
 
-  const paintFind = useCallback(
-    (scroll: boolean) => {
-      const root = scrollerRef.current
-      if (!root || !findQuery.trim()) {
-        clearFindHighlights()
-        onFindCount?.(0)
-        scrolledFind.current = ""
-        return
-      }
-      const painted = applyFindHighlights(root, findQuery, findIndex)
-      onFindCount?.(painted.total)
-      const key = `${findQuery}\0${findIndex}`
-      const moved = scrolledFind.current !== key
-      scrolledFind.current = key
-      if (scroll && moved && painted.current) {
-        unpin()
-        scrollRangeIntoView(root, painted.current)
-      }
-    },
-    [findQuery, findIndex, onFindCount, unpin],
-  )
-
-  // Query / index / a newly revealed row: paint before the browser samples
-  // layout so the current hit is already on screen.
-  useLayoutEffect(() => {
-    paintFind(true)
-    return () => clearFindHighlights()
-  }, [paintFind, revealIds])
-
-  // Streamed tokens replace text nodes. Doing that work on every delta with
-  // find open is what froze a 25-minute turn; coalesce until the stream pauses.
-  useEffect(() => {
-    if (!findQuery.trim()) return
-    const id = window.setTimeout(() => paintFind(false), FIND_REPAINT_MS)
-    return () => window.clearTimeout(id)
-  }, [blockCount, lastText, findQuery, paintFind])
+  useTranscriptFind({ scrollerRef, loaded, threadId, query: findQuery, index: findIndex, onCount: onFindCount, unpin })
 
   if (!loaded) {
     return (
@@ -286,11 +259,22 @@ export function Transcript({
           {groups.map(({ turnId, blocks: turnBlocks, afterCompletion, showFooter }, i) => {
             const clockAnswerId = responseClockBlockId(turnBlocks)
             const turn = turnById.get(turnId)
-            const finishedTurn = showFooter && clockAnswerId && turn?.status === "done" ? turn : undefined
+            const split = afterCompletion ? undefined : splitTurns.get(turnId)
+            const completedAnswer = split ? split.answer : clockAnswerId
+            const finalAnswerId = !afterCompletion && turn?.status === "done" && turn.endedAt && !turn.quiet
+              ? completedAnswer : undefined
+            const inlineCompletion = showFooter && finalAnswerId !== undefined && clockAnswerId === finalAnswerId
             const live = collapseProcess ? !afterCompletion && liveTurn === turnId : i === liveAt
             const managed = collapseProcess && !afterCompletion && (live || (turn?.endedAt && turn.status !== "running"))
-            const split = managed ? splitProcesses.get(turnId) : undefined
-            const choice = JSON.stringify([threadId, turnId, live])
+            const durationInProcess = Boolean(
+              managed && !live && turn?.status === "done" && (split?.hasProcess ?? hasTurnProcess(turnBlocks, completedAnswer)),
+            )
+            const completion = showFooter
+              ? <TurnFooter turn={turn} inline={inlineCompletion} durationInProcess={durationInProcess} />
+              : undefined
+            // Continuing a failed turn keeps its ID. Each new terminal event
+            // starts collapsed even if the reader inspected the earlier failure.
+            const choice = JSON.stringify([threadId, turnId, live ? "live" : turn?.completedSeq || turn?.endedAt])
             const shared = managed ? {
               items: split?.items,
               standaloneActivity: i === liveAt,
@@ -315,10 +299,10 @@ export function Transcript({
                 live={live}
                 shared={shared}
                 activity={live ? activity : undefined}
-                completedAnswer={managed && !live ? (split ? split.answer : clockAnswerId) : finishedTurn ? clockAnswerId : undefined}
-                finding={Boolean(findQuery.trim())}
-                showFooter={showFooter && !finishedTurn}
-                renderBlock={(b, elapsed) => (
+                completedAnswer={managed && !live ? completedAnswer : inlineCompletion ? clockAnswerId : undefined}
+                findQuery={findQuery}
+                footer={inlineCompletion ? undefined : completion}
+                renderBlock={(b, elapsed, revealHistory) => (
                   <BlockView
                     key={b.id}
                     block={b}
@@ -326,16 +310,21 @@ export function Transcript({
                     elapsed={elapsed}
                     collapseProcess={collapseProcess}
                     threadId={threadId}
-                    reveal={revealIds.has(b.id)}
+                    reveal={revealHistory || revealIds.has(b.id) || (
+                      live && b.kind === "question" && b.question?.answers !== undefined &&
+                      findNeedle !== "" && matchesProcessFind(b, findNeedle, revealIds)
+                    )}
                     onReadAnswer={unpin}
-                    finishedTurn={b.id === clockAnswerId ? finishedTurn : undefined}
+                    finalAnswer={b.id === finalAnswerId}
+                    completion={inlineCompletion && b.id === finalAnswerId ? completion : undefined}
                     revealIds={b.gatewayChildren?.length ? revealIds : undefined}
                     showClock={b.kind === "user" || b.id === clockAnswerId}
                     onSelectAgent={onSelectAgent}
                     onResendUser={onResendUser}
                     onRetry={b.kind === "error" && canRetryInput(b.turnId) ? () => void retryInput(b.turnId) : undefined}
                     retrying={retryingTurn === b.turnId}
-                    editing={editingSeq === b.seq && !rewindHidesEdit(state.rewindCut, b.seq)}
+                    editing={(editingSeq === b.seq || rejectedEdit?.seq === b.seq) && !rewindHidesEdit(state.rewindCut, b.seq)}
+                    editText={rejectedEdit?.seq === b.seq ? rejectedEdit.text : undefined}
                     onBeginEdit={beginEdit}
                     onCancelEdit={cancelEdit}
                   />
@@ -379,7 +368,8 @@ const BlockView = memo(function TranscriptBlockView({
   reveal,
   revealIds,
   showClock,
-  finishedTurn,
+  finalAnswer,
+  completion,
   elapsed,
   onReadAnswer,
   collapseProcess,
@@ -388,6 +378,7 @@ const BlockView = memo(function TranscriptBlockView({
   onRetry,
   retrying,
   editing,
+  editText,
   onBeginEdit,
   onCancelEdit,
 }: {
@@ -397,7 +388,8 @@ const BlockView = memo(function TranscriptBlockView({
   reveal?: boolean
   revealIds?: Set<string>
   showClock?: boolean
-  finishedTurn?: TurnState
+  finalAnswer?: boolean
+  completion?: ReactNode
   elapsed?: ReactNode
   onReadAnswer: () => void
   collapseProcess?: boolean
@@ -406,6 +398,7 @@ const BlockView = memo(function TranscriptBlockView({
   onRetry?: () => void
   retrying?: boolean
   editing?: boolean
+  editText?: string
   onBeginEdit?: (seq: number) => void
   onCancelEdit?: () => void
 }) {
@@ -417,6 +410,7 @@ const BlockView = memo(function TranscriptBlockView({
           block={block}
           threadId={threadId}
           editing={editing}
+          editText={editText}
           onBeginEdit={
             onResendUser && onBeginEdit ? () => onBeginEdit(block.seq) : undefined
           }
@@ -448,7 +442,8 @@ const BlockView = memo(function TranscriptBlockView({
       return <Reasoning elapsed={elapsed} block={block} reveal={reveal} defaultCollapsed={collapseProcess} />
 
     case "answer":
-      return <Answer block={block} showClock={showClock} finishedTurn={finishedTurn} onReadAnswer={onReadAnswer} />
+      return <Answer block={block} threadId={threadId} showClock={showClock}
+        finalAnswer={finalAnswer} completion={completion} onReadAnswer={onReadAnswer} />
 
     case "image_generation":
       return block.imageGeneration && threadId ? <GeneratedImageCard data={block.imageGeneration} threadId={threadId} /> : null
@@ -481,7 +476,7 @@ const BlockView = memo(function TranscriptBlockView({
           {t(card.pending ? "ask.waiting" : "ask.answered")}
         </p>
       }
-      return <AskCardView card={card} />
+      return <AskCardView card={card} turnId={block.turnId} />
     }
 
     case "spawn":
@@ -503,6 +498,8 @@ const BlockView = memo(function TranscriptBlockView({
       return <IterationLimitCard block={block} />
 
     case "notice":
+      if (block.goalVerification) return <GoalVerificationNotice turnId={block.turnId} proof={block.goalVerification} />
+      if (block.backoff?.resolvedAt) return null
       if (block.backoff) return <BackoffNotice block={block} />
       if (block.generation) return <GenerationNotice block={block} />
       if (block.gatewayChildren) {
@@ -587,10 +584,15 @@ function MessageMeta({
   )
 }
 
-function Answer({ block, showClock, finishedTurn, onReadAnswer }: {
-  block: Block; showClock?: boolean; finishedTurn?: TurnState; onReadAnswer: () => void
+function graphEvidenceBody(node: Element | null, threadId: string | undefined, block: Block) {
+  bindGraphTextSource(node, threadId && block.turnId && !block.streaming && !block.quiet
+    ? { threadId, turnId: block.turnId, seq: block.seq, rawText: block.text }
+    : undefined)
+}
+
+function Answer({ block, threadId, showClock, finalAnswer, completion, onReadAnswer }: {
+  block: Block; threadId?: string; showClock?: boolean; finalAnswer?: boolean; completion?: ReactNode; onReadAnswer: () => void
 }) {
-  const finalAnswer = Boolean(finishedTurn)
   const t = useT()
   const answerRef = useRef<HTMLDivElement>(null)
   const [longAnswer, setLongAnswer] = useState(false)
@@ -613,8 +615,8 @@ function Answer({ block, showClock, finishedTurn, onReadAnswer }: {
     ) : null
   return (
     <div ref={answerRef} tabIndex={finalAnswer ? -1 : undefined} className="group/msg relative min-w-0 py-2" data-testid="assistant-message" data-slot="assistant-message" data-final-answer={finalAnswer || undefined}>
-      <div className="md">
-        <MemoMarkdown text={block.text} streaming={block.streaming} indexFiles={finalAnswer} />
+      <div className="md" ref={(node) => graphEvidenceBody(node, threadId, block)}>
+        <MemoMarkdown text={block.text} streaming={block.streaming} />
       </div>
       {showClock ? (
         <MessageMeta at={block.at} timeTestId="assistant-message-time">
@@ -629,10 +631,10 @@ function Answer({ block, showClock, finishedTurn, onReadAnswer }: {
               <ArrowUpToLine aria-hidden />{t("transcript.answerStart")}
             </Button>
           ) : null}
-          {finishedTurn?.endedAt ? <TurnFooter turn={finishedTurn} inline /> : null}
+          {completion}
         </MessageMeta>
       ) : null}
-      {finishedTurn ? <NextStepChips turnId={finishedTurn.id} /> : null}
+      {finalAnswer && block.turnId ? <NextStepChips turnId={block.turnId} /> : null}
     </div>
   )
 }
@@ -822,6 +824,7 @@ function UserMessage({
   block,
   threadId,
   editing,
+  editText,
   onBeginEdit,
   onCancelEdit,
   onResend,
@@ -829,6 +832,7 @@ function UserMessage({
   block: Block
   threadId?: string
   editing?: boolean
+  editText?: string
   onBeginEdit?: () => void
   onCancelEdit?: () => void
   onResend?: (text: string, seq: number) => void
@@ -842,9 +846,10 @@ function UserMessage({
   const cancelIme = useRef<(() => void) | null>(null)
   useEffect(() => {
     if (!editing) return
-    const next = parseQuotedMessage(block.text)
-    setDraft(next.quotes.length > 0 ? next.body : block.text)
-  }, [editing, block.text])
+    const text = editText ?? block.text
+    const next = parseQuotedMessage(text)
+    setDraft(next.quotes.length > 0 ? next.body : text)
+  }, [editing, editText, block.text])
   useEffect(() => () => cancelIme.current?.(), [])
 
   const submit = () => {
@@ -943,7 +948,7 @@ function UserMessage({
                 images={block.images}
                 className={block.text ? "mb-2" : undefined}
               />
-              {block.text ? <QuotedMessageBody text={block.text} /> : null}
+              {block.text ? <div ref={(node) => graphEvidenceBody(node, threadId, block)}><QuotedMessageBody text={block.text} /></div> : null}
             </div>
             <MessageMeta at={block.at} timeTestId="user-message-time" timeFirst>
               {block.text ? (

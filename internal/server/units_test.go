@@ -7,11 +7,27 @@ import (
 	"testing"
 
 	"github.com/LubyRuffy/eino-swarm/internal/config"
+	"github.com/LubyRuffy/eino-swarm/internal/engine"
+	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"github.com/gin-gonic/gin"
 )
 
 // An event name with a newline in it would end the SSE frame early and
 // corrupt every event after it.
+func TestConversationStreamOmitsRestartCheckpointBodies(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	body := "private-checkpoint-" + strings.Repeat("c", 128)
+	writeSSE(c, engine.KindRestartCheckpoint, store.Event{
+		Kind: engine.KindRestartCheckpoint, Seq: 4, Text: body, AgentID: "manager",
+	}, 4)
+	frame := rec.Body.String()
+	if strings.Contains(frame, "private-checkpoint-") || !strings.Contains(frame, `"text":""`) || !strings.Contains(frame, "id: 4\n") {
+		t.Fatalf("stream sent the checkpoint body: %s", frame)
+	}
+}
+
 func TestSSENameCannotBreakTheFraming(t *testing.T) {
 	for in, want := range map[string]string{
 		"delta":          "delta",

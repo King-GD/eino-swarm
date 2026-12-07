@@ -47,6 +47,22 @@ describe("ScheduleBanner", () => {
     expect(onCancel).toHaveBeenCalled()
   })
 
+  it("shows both timestamps once the wait has run", () => {
+    const next = "2026-09-19T12:00:00.000Z"
+    const { rerender } = render(<ScheduleBanner wake={wake({ next_run_at: next })} />)
+    expect(screen.queryByTestId("schedule-last")).not.toBeInTheDocument()
+    expect(screen.getByTestId("schedule-next")).toHaveTextContent(new Date(next).toLocaleString())
+
+    const last = "2026-09-19T12:00:11.000Z"
+    const following = "2026-09-19T12:01:11.000Z"
+    rerender(<ScheduleBanner wake={wake({ last_run_at: last, next_run_at: following, run_count: 1 })} />)
+    expect(screen.getByTestId("schedule-last")).toHaveAttribute("datetime", last)
+    expect(screen.getByTestId("schedule-last")).toHaveTextContent(
+      `Last check ${new Date(last).toLocaleString()}`,
+    )
+    expect(screen.getByTestId("schedule-next")).toHaveTextContent(new Date(following).toLocaleString())
+  })
+
   it("keeps named Run now / Cancel wait as icon controls", () => {
     const onRunNow = vi.fn()
     render(<ScheduleBanner wake={wake()} onCancel={vi.fn()} onRunNow={onRunNow} />)

@@ -1,16 +1,24 @@
-export interface ModelBackoffNotice {
-  text: string
-  cooldownId?: string
-}
+type ModelBackoffNotice =
+  | { text: string; cooldownId?: string }
+  | { traceOnly: true; candidateId?: string; waitMs?: number }
 
 /** Classifier recovery and service cooldowns have separate owners and clocks. */
 export function modelBackoffNotice(text?: string): ModelBackoffNotice | undefined {
   try {
     const body = JSON.parse(text ?? "") as { wait_ms?: unknown; scope?: unknown; code?: unknown; candidate_id?: unknown; cooldown_id?: unknown; detail?: unknown; last_failure?: { code?: unknown } } | null
     if (body?.scope === "schedule_answer" || typeof body?.candidate_id === "string") {
+      if (body.code === "classification_recovered") return
+      if (body.code === "classification_invalid" ||
+          body.code === "classification_deferred" && (body.detail === "invalid" || body.detail == null && body.last_failure?.code === "classification_invalid")) {
+        return {
+          traceOnly: true,
+          candidateId: typeof body.candidate_id === "string" ? body.candidate_id : undefined,
+          waitMs: typeof body.wait_ms === "number" && Number.isFinite(body.wait_ms) ? body.wait_ms : undefined,
+        }
+      }
       if (body?.code === "classification_deferred") {
         const failure = classificationFailureCode(body.last_failure?.code)
-          ?? (body.detail === "invalid" ? "classification_invalid" : body.detail === "unavailable" ? "classification_unavailable" : undefined)
+          ?? (body.detail === "unavailable" ? "classification_unavailable" : undefined)
         if (failure === "classification_invalid") {
           return { text: "The verification response was invalid. The unpublished answer is retained." }
         }
@@ -50,8 +58,15 @@ function classificationFailureCode(code: unknown): ClassificationFailureCode | u
   return code === "classification_unavailable" || code === "classification_invalid" ? code : undefined
 }
 
+// Candidate identity correlates internal receipts without exposing it in a
+// rendered diagnostic or serialized transcript.
+const candidateKey = Symbol("schedule answer candidate")
+
 export interface ScheduleAnswerBackoff {
   code?: ClassificationFailureCode | "classification_deferred"
+  [candidateKey]?: string
+  recovered?: boolean
+  resolvedAt?: number
   detail?: InvalidDetail | DeferredDetail
   attempt?: number
   lastFailure?: { code: ClassificationFailureCode; detail?: InvalidDetail }
@@ -63,6 +78,11 @@ export function scheduleAnswerBackoff(text?: string): ScheduleAnswerBackoff | un
     const body = JSON.parse(text ?? "")
     if (!body || (body.scope !== "schedule_answer" && typeof body.candidate_id !== "string")) return
     const result: ScheduleAnswerBackoff = {}
+    if ((body.code === "classification_unavailable" || body.code === "classification_recovered") &&
+      typeof body.candidate_id === "string" && body.candidate_id) {
+      result[candidateKey] = body.candidate_id
+      if (body.code === "classification_recovered") result.recovered = true
+    }
     if (["classification_unavailable", "classification_invalid", "classification_deferred"].includes(body.code)) result.code = body.code
     if (Number.isSafeInteger(body.attempt) && body.attempt > 0) result.attempt = body.attempt
     if (result.code === "classification_invalid" && invalidDetails.includes(body.detail)) result.detail = body.detail
@@ -88,4 +108,27 @@ export function scheduleAnswerBackoffReason(context: ScheduleAnswerBackoff) {
     return `backoff.classification_deferred.${context.detail as DeferredDetail}` as const
   }
   return context.code ? `backoff.${context.code}` as const : undefined
+}
+
+type AnswerBackoffRow = { turnId?: string; backoff?: ScheduleAnswerBackoff }
+
+export function applyAnswerBackoff<T extends AnswerBackoffRow>(
+  rows: T[], incoming: T, seq: number, rowSeq: (row: T) => number,
+): T[] {
+  const context = incoming.backoff
+  if (!context?.[candidateKey]) return [...rows, incoming]
+  const matches = (row: T) => row.turnId === incoming.turnId && row.backoff?.[candidateKey] === context[candidateKey]
+  if (context.recovered) {
+    return [...rows.map((row) => matches(row) && row.backoff?.code === "classification_unavailable" && rowSeq(row) < seq
+      ? { ...row, backoff: { ...row.backoff, resolvedAt: Math.min(row.backoff.resolvedAt ?? seq, seq) } } : row), incoming]
+  }
+  if (context.code === "classification_unavailable") {
+    let resolvedAt: number | undefined
+    for (const row of rows) {
+      const at = rowSeq(row)
+      if (at > seq && matches(row) && row.backoff?.recovered) resolvedAt = Math.min(resolvedAt ?? at, at)
+    }
+    if (resolvedAt !== undefined) incoming = { ...incoming, backoff: { ...context, resolvedAt } }
+  }
+  return [...rows, incoming]
 }

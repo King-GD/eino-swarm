@@ -55,8 +55,15 @@ func TestPhoneReadsTheNegotiatedEASMDefinitionOverTheSealedLink(t *testing.T) {
 		if err := taskpanel.ValidateState(legacy, body.Panel.State); err != nil {
 			t.Fatalf("upstream v1 schema refuses projected state: %v", err)
 		}
-		var state easm.State
-		if err := json.Unmarshal(body.Panel.State, &state); err != nil || state.Title != title || state.Query != "recorded query" || len(state.Clouds) != 0 || len(state.Collection.Steps) != 1 || state.Collection.Steps[0].ID != easm.StepSummary {
+		var state struct {
+			Title      string
+			Query      string
+			Clouds     json.RawMessage
+			Collection struct {
+				Steps []struct{ ID string }
+			}
+		}
+		if err := json.Unmarshal(body.Panel.State, &state); err != nil || state.Title != title || state.Query != "recorded query" || state.Clouds != nil || len(state.Collection.Steps) != 1 || state.Collection.Steps[0].ID != "summary" {
 			t.Fatal("old phone lost pre-existing portrait data or received new fields", err)
 		}
 

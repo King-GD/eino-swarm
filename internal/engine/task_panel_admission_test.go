@@ -235,7 +235,7 @@ func TestTaskPanelDelegatedWorkerPublishesAtActualHTTPBoundary(t *testing.T) {
 func TestTaskPanelSourceArgumentAndFailureCategories(t *testing.T) {
 	settings := config.TaskPanelConfig{}.WithDefaults()
 	for _, input := range []string{`{"extra":true}`, `{"query":"","max_assets":1}`, `{"query":"fixture","max_assets":-1}`, fmt.Sprintf(`{"query":"fixture","max_assets":%d}`, settings.MaxAssets+1)} {
-		if _, err := runFOFAWorldSource(t.Context(), []byte(input), nil, settings, &tools.Set{WorkspaceDir: t.TempDir()}, func(context.Context, json.RawMessage) error { return nil }); err == nil {
+		if _, err := runFOFAWorldSource(t.Context(), []byte(input), settings, &tools.Set{WorkspaceDir: t.TempDir()}, func(context.Context, json.RawMessage) error { return nil }); err == nil {
 			t.Fatal("source input accepted", input)
 		}
 	}
@@ -254,7 +254,48 @@ func TestTaskPanelSourceArgumentAndFailureCategories(t *testing.T) {
 	if _, err := e.panelSource(ctx, nil); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
-	e.wireTaskPanelRegistry(nil, nil, nil)
+	e.wireTaskPanelRegistry(nil, nil, nil, nil)
+}
+
+func TestPreparedImplementationUsesWritableWorkerTaskPanelsWithoutChangingThePlan(t *testing.T) {
+	e := newTestEngine(t)
+	thread, err := e.CreateThread("Worker plan surface", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.SetPlanMode(thread.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	turn := &store.Turn{ThreadID: thread.ID}
+	executeMode := false
+	for _, tc := range []struct {
+		name         string
+		preparedMode *bool
+		readOnly     bool
+	}{
+		{name: "stored planning", readOnly: true},
+		{name: "prepared implementation", preparedMode: &executeMode},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reg := e.buildTurnRegistry(nil, &tools.Set{}, nil, turn, tc.preparedMode)
+			defer reg.Close()
+			surface := reg.WorkerConfiguration()
+			var canPublish bool
+			for _, offered := range surface.SubAgentTools {
+				info, err := offered.Info(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				canPublish = canPublish || info.Name == "publish_panel_update"
+			}
+			if canPublish == tc.readOnly || strings.Contains(surface.WorkerPreamble, "Task panels are read-only") != tc.readOnly {
+				t.Fatalf("worker panel tools and instructions disagree with their mode: canPublish=%t prompt=%q", canPublish, surface.WorkerPreamble)
+			}
+		})
+	}
+	if stored, err := e.store.GetThread(thread.ID); err != nil || !stored.PlanMode {
+		t.Fatalf("preparing the execution surface changed planning before admission: %+v, %v", stored, err)
+	}
 }
 
 // A real prior tool receipt supplies the source; these publisher-only guards

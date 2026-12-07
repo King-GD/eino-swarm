@@ -1,13 +1,17 @@
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { createElement } from "react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import { PendingAskDock } from "@/components/app/ask-card"
 import { emptyTranscript } from "@/lib/transcript"
 import { ApiError } from "@/lib/api"
-import type { Turn } from "@/lib/types"
+import type { SwarmEvent, ThreadStatus, Turn } from "@/lib/types"
 import { useApp } from "@/store/app"
 import { useProjects } from "@/store/projects"
+import { clearAskSubmissions } from "./thread-history"
 
 const fake = vi.hoisted(() => ({
-  onEvent: undefined as ((ev: Record<string, unknown>) => void) | undefined,
+  onEvent: undefined as ((ev: SwarmEvent) => void) | undefined,
   patches: [] as Array<Record<string, unknown>>,
   answers: [] as Array<Record<string, unknown>>,
   implements: [] as string[],
@@ -16,6 +20,8 @@ const fake = vi.hoisted(() => ({
   deletedFollowups: [] as string[],
   queued: [] as string[],
   answerGate: undefined as Promise<void> | undefined,
+  askHistory: [] as SwarmEvent[],
+  readyStatus: undefined as ThreadStatus | undefined,
   planMode: false,
   planMarkdown: "",
   startFailure: undefined as Error | undefined,
@@ -23,8 +29,30 @@ const fake = vi.hoisted(() => ({
   acknowledgement: undefined as Promise<Turn> | undefined,
   threadGate: undefined as Promise<void> | undefined,
   probedThreads: [] as string[],
-  threadStatuses: [] as Array<{ running: boolean; awaiting_answer?: boolean }>,
+  threadStatuses: [] as ThreadStatus[],
 }))
+
+function askReady(callId: string, seq: number, threadId = "th_old"): SwarmEvent {
+  return {
+    kind: "ask_ready", seq, thread_id: threadId, turn_id: "ask-turn",
+    agent_id: "manager", tool_call_id: callId, created_at: "2026-12-03T05:00:00Z",
+    text: JSON.stringify({ questions: [{ id: "path", prompt: "Which path?", options: [
+      { id: "first", label: "First" }, { id: "second", label: "Second" },
+    ] }] }),
+  }
+}
+
+async function openAsk() {
+  await useApp.getState().boot()
+  await useApp.getState().openThread("th_old")
+  useApp.setState({ status: { running: true, turn_id: "ask-turn" } })
+  const ask = askReady("question-a", 1)
+  fake.onEvent?.(ask)
+  expect(useApp.getState().status.awaiting_answer).toBe(true)
+  return ask
+}
+
+const firstAnswer = { path: { answers: ["First"] } }
 
 function startedPlan(): Turn {
   return {
@@ -67,7 +95,7 @@ vi.mock("@/lib/api", () => {
         return { thread: thread(id), status: fake.threadStatuses.shift() ?? { running: false } }
       },
       turns: async () => [],
-      threadLog: async () => ({ events: [], has_more: false }),
+      threadLog: async (id: string) => ({ events: id === "th_old" ? fake.askHistory : [], has_more: false }),
       agentLog: async () => ({ events: [] }),
       files: async () => ({ workspace: "/tmp/ws", files: [] }),
       followups: async () => [],
@@ -124,17 +152,18 @@ vi.mock("@/lib/stream", () => ({
   subscribeEvents: (
     _id: string,
     handlers: {
-      onEvent?: (ev: Record<string, unknown>) => void
+      onEvent?: (ev: SwarmEvent) => void
       onReady?: (p: unknown) => void
     },
   ) => {
     fake.onEvent = handlers.onEvent
-    handlers.onReady?.({ status: { running: false } })
+    handlers.onReady?.({ status: fake.readyStatus ?? { running: false } })
     return () => undefined
   },
 }))
 
 beforeEach(() => {
+  clearAskSubmissions()
   fake.onEvent = undefined
   fake.patches.length = 0
   fake.answers.length = 0
@@ -143,6 +172,9 @@ beforeEach(() => {
   fake.starts.length = 0
   fake.deletedFollowups.length = 0
   fake.queued.length = 0
+  fake.answerGate = undefined
+  fake.askHistory = []
+  fake.readyStatus = undefined
   fake.planMode = false
   fake.planMarkdown = ""
   fake.startFailure = undefined
@@ -349,15 +381,16 @@ describe("plan and ask store", () => {
     expect(useApp.getState().status.running).toBe(true)
   })
 
-  it("posts structured answers for the waiting card", async () => {
+  it("posts structured answers for the card's exact turn", async () => {
     await useApp.getState().boot()
     await useApp.getState().openThread("th_old")
     await useApp.getState().answerAsk("tc_1", {
       approach: { answers: ["Prefer the safer path"] },
-    })
+    }, "question-owner")
     expect(fake.answers).toEqual([
       {
         id: "th_old",
+        expected_turn_id: "question-owner",
         call_id: "tc_1",
         answers: { approach: { answers: ["Prefer the safer path"] } },
       },
@@ -365,20 +398,215 @@ describe("plan and ask store", () => {
   })
 
   it("keeps the next question open when a previous answer is acknowledged late", async () => {
-    await useApp.getState().boot()
-    await useApp.getState().openThread("th_old")
-    const waiting = { running: true, turn_id: "same-turn", awaiting_answer: true }
-    useApp.setState({ status: waiting, error: "Previous answer failed" })
+    const firstAsk = await openAsk()
+    useApp.setState({ error: "Previous answer failed" })
     let release!: () => void
     fake.answerGate = new Promise<void>(resolve => { release = resolve })
-    const first = useApp.getState().answerAsk("first", { pick: { answers: ["One"] } })
-    useApp.setState({ status: { ...waiting } })
+    const first = useApp.getState().answerAsk("question-a", firstAnswer)
+    fake.onEvent?.({ ...firstAsk, kind: "tool_result", seq: 2, text: JSON.stringify({ answers: firstAnswer }) })
+    fake.onEvent?.(askReady("question-b", 3))
     release()
     await first
-    fake.answerGate = undefined
     expect(useApp.getState().status.awaiting_answer).toBe(true)
+    expect(useApp.getState().transcript.agents.manager.blocks.find((b) => b.question?.callId === "question-b")?.question?.pending).toBe(true)
     expect(useApp.getState().error).toBeUndefined()
   })
+
+  it("does not change the newer turn's status when an earlier answer is acknowledged", async () => {
+    const firstAsk = await openAsk()
+    let release!: () => void
+    fake.answerGate = new Promise<void>(resolve => { release = resolve })
+    const first = useApp.getState().answerAsk("question-a", firstAnswer, firstAsk.turn_id)
+    fake.onEvent?.({ ...firstAsk, kind: "user_message", seq: 2, turn_id: "next-turn", text: "Continue the follow-up" })
+    fake.onEvent?.({ ...firstAsk, seq: 3, turn_id: "next-turn" })
+    const status = useApp.getState().status
+    release()
+    await first
+    expect(useApp.getState().status).toBe(status)
+    expect(status).toMatchObject({ turn_id: "next-turn", awaiting_answer: true })
+    const blocks = useApp.getState().transcript.agents.manager.blocks
+    expect(blocks.find((b) => b.question && b.turnId === "ask-turn")?.question?.answers).toEqual({ path: "First" })
+    expect(blocks.find((b) => b.question && b.turnId === "next-turn")?.question?.pending).toBe(true)
+  })
+
+  it.each(["worker-first", "ack-first"])("keeps an accepted question closed with %s delivery", async (ordering) => {
+    const ask = await openAsk()
+    let release!: () => void
+    fake.answerGate = new Promise<void>(resolve => { release = resolve })
+    const workerTool = {
+      ...ask, seq: 2, kind: "tool_call", agent_id: "worker-a", role: "worker",
+      tool_call_id: "worker-tool", text: 'read({"path":"notes.md"})',
+    }
+    render(createElement(PendingAskDock))
+    fireEvent.click(screen.getByTestId("ask-option-first"))
+    fireEvent.click(screen.getByTestId("ask-submit"))
+    expect(fake.answers).toEqual([{ id: "th_old", expected_turn_id: "ask-turn", call_id: "question-a", answers: firstAnswer }])
+    if (ordering === "worker-first") act(() => fake.onEvent?.(workerTool))
+    await act(async () => release())
+    expect(screen.queryByTestId("pending-asks")).toBeNull()
+    expect(useApp.getState().status.awaiting_answer).toBe(false)
+    if (ordering === "ack-first") act(() => fake.onEvent?.(workerTool))
+    expect(screen.queryByTestId("pending-asks")).toBeNull()
+    expect(useApp.getState().threads[0]?.awaiting_answer).toBe(false)
+
+    const result = (seq: number, text: string) => act(() => fake.onEvent?.({ ...ask, kind: "tool_result", seq, text }))
+    result(3, '{"outcome":"unknown"}')
+    expect(screen.queryByTestId("pending-asks")).toBeNull()
+    result(5, '{"answers":{"path":{"answers":["Second"]}}}')
+    result(4, JSON.stringify({ answers: firstAnswer }))
+    const settled = useApp.getState().transcript.agents.manager.blocks.find((b) => b.question)?.question
+    expect(settled?.result?.seq).toBe(5)
+    expect(settled?.answers).toEqual({ path: "Second" })
+  })
+
+  it("keeps the selected answer available after a rejection", async () => {
+    await openAsk()
+    let reject!: (error: Error) => void
+    fake.answerGate = new Promise((_resolve, fail) => { reject = fail })
+    render(createElement(PendingAskDock))
+    fireEvent.click(screen.getByTestId("ask-option-first"))
+    fireEvent.click(screen.getByTestId("ask-submit"))
+    expect(screen.getByTestId("ask-submit")).toBeDisabled()
+    await act(async () => reject(new Error("Answer could not be accepted")))
+    await waitFor(() => expect(screen.getByTestId("ask-submit")).toBeEnabled())
+    expect(screen.getByTestId("ask-option-first")).toHaveAttribute("aria-checked", "true")
+    expect(useApp.getState().status.awaiting_answer).toBe(true)
+    expect(useApp.getState().error).toBe("Answer could not be accepted")
+  })
+
+  it("attributes an accepted answer to its conversation across navigation and stale history", async () => {
+    const ask = await openAsk()
+    let release!: () => void
+    fake.answerGate = new Promise<void>(resolve => { release = resolve })
+    const sent = useApp.getState().answerAsk("question-a", firstAnswer)
+    await useApp.getState().openThread("th_new")
+    const waiting = { running: true, turn_id: "ask-turn", awaiting_answer: true }
+    useApp.setState({ status: waiting })
+    fake.onEvent?.(askReady("question-a", 1, "th_new"))
+    release()
+    await sent
+    expect(useApp.getState().activeId).toBe("th_new")
+    expect(useApp.getState().status.awaiting_answer).toBe(true)
+
+    fake.askHistory = [ask]
+    fake.threadStatuses.push(waiting)
+    fake.readyStatus = waiting
+    await useApp.getState().openThread("th_old")
+    expect(useApp.getState().status.awaiting_answer).toBe(false)
+    expect(useApp.getState().transcript.agents.manager.blocks.find((b) => b.question)?.question?.answers).toEqual({ path: "First" })
+  })
+
+  it.each([
+    ["ask_ready", "ack-first"], ["ask_ready", "wait-first"],
+    ["ask_recovered", "ack-first"], ["ask_recovered", "wait-first"],
+  ])("keeps a newer %s independently answerable with %s delivery", async (kind, order) => {
+    const ask = await openAsk()
+    let release!: () => void
+    fake.answerGate = new Promise<void>(resolve => { release = resolve })
+    render(createElement(PendingAskDock))
+    fireEvent.click(screen.getByTestId("ask-option-first"))
+    fireEvent.click(screen.getByTestId("ask-submit"))
+    const resolveOldRequest = () => act(async () => release())
+    if (order === "ack-first") {
+      await resolveOldRequest()
+      expect(screen.queryByTestId("pending-asks")).toBeNull()
+    }
+
+    const unknown = { ...ask, kind: "tool_result", seq: 3, text: '{"code":"outcome_unknown"}' }
+    act(() => {
+      fake.onEvent?.({ ...ask, kind: "resumed", seq: 2 })
+      if (kind === "ask_recovered" && order === "ack-first") fake.onEvent?.(unknown)
+      fake.onEvent?.({ ...ask, kind, seq: 4 })
+      if (kind === "ask_recovered" && order === "wait-first") fake.onEvent?.(unknown)
+    })
+    expect(useApp.getState().status.awaiting_answer).toBe(true)
+    expect(screen.getByTestId("ask-option-first")).toHaveAttribute("aria-checked", "false")
+    fireEvent.click(screen.getByTestId("ask-option-second"))
+    expect(screen.getByTestId("ask-submit")).toBeEnabled()
+    if (order === "wait-first") await resolveOldRequest()
+    expect(screen.getByTestId("ask-option-second")).toHaveAttribute("aria-checked", "true")
+    fireEvent.click(screen.getByTestId("ask-submit"))
+    await waitFor(() => expect(screen.queryByTestId("pending-asks")).toBeNull())
+    expect(fake.answers).toEqual([
+      { id: "th_old", expected_turn_id: "ask-turn", call_id: "question-a", answers: firstAnswer },
+      { id: "th_old", expected_turn_id: "ask-turn", call_id: "question-a", answers: { path: { answers: ["Second"] } } },
+    ])
+  })
+
+  it("keeps a renewed wait pending when history is rebuilt with an older receipt", async () => {
+    const ask = await openAsk()
+    await useApp.getState().answerAsk("question-a", firstAnswer)
+    expect(useApp.getState().status.awaiting_answer).toBe(false)
+    await useApp.getState().openThread("th_new")
+
+    fake.askHistory = [ask, { ...ask, kind: "tool_result", seq: 2, text: '{"code":"outcome_unknown"}' },
+      { ...ask, kind: "ask_recovered", seq: 3 }]
+    const waiting = { running: true, turn_id: "ask-turn", awaiting_answer: true }
+    fake.threadStatuses.push(waiting)
+    fake.readyStatus = waiting
+    await useApp.getState().openThread("th_old")
+    render(createElement(PendingAskDock))
+    expect(useApp.getState().status.awaiting_answer).toBe(true)
+    expect(screen.getByTestId("pending-asks")).toBeVisible()
+    expect(useApp.getState().transcript.agents.manager.blocks.find((b) => b.question)?.question)
+      .toMatchObject({ callId: "question-a", waitSeq: 3, pending: true })
+  })
+
+  it.each(["result-first", "wait-first"])("trusts the stored answer with %s recovery delivery", async (order) => {
+    const ask = await openAsk()
+    await useApp.getState().answerAsk("question-a", firstAnswer)
+    const result = { ...ask, kind: "tool_result", seq: 2, text: '{"answers":{"path":{"answers":["Second"]}}}' }
+    const renewed = { ...ask, kind: "ask_recovered", seq: 3 }
+    for (const event of order === "result-first" ? [result, renewed] : [renewed, result]) {
+      fake.onEvent?.(event)
+    }
+    expect(useApp.getState().status.awaiting_answer).toBe(false)
+    expect(useApp.getState().transcript.agents.manager.blocks.find((b) => b.question)?.question)
+      .toMatchObject({ pending: false, result, answers: { path: "Second" } })
+  })
+
+  it.each(["before", "after"])("does not apply an acknowledgement that arrives %s a rewind to the replacement question", async (order) => {
+    const ask = await openAsk()
+    let release!: () => void
+    fake.answerGate = new Promise<void>(resolve => { release = resolve })
+    const sent = useApp.getState().answerAsk("question-a", firstAnswer)
+    if (order === "before") {
+      release()
+      await sent
+    }
+    fake.onEvent?.({ ...ask, kind: "rewound", seq: 2, text: "1" })
+    fake.onEvent?.(askReady("question-a", 3))
+    if (order === "after") {
+      release()
+      await sent
+    }
+    expect(useApp.getState().status.awaiting_answer).toBe(true)
+    const replacement = useApp.getState().transcript.agents.manager.blocks.find((b) => b.question)?.question
+    expect(replacement?.waitSeq).toBe(3)
+    expect(replacement?.pending).toBe(true)
+  })
+
+  it.each(["another conversation", "the next question", "a stopped turn"])(
+    "leaves %s in place when an earlier answer response arrives",
+    async (next) => {
+      await useApp.getState().boot()
+      await useApp.getState().openThread("th_old")
+      useApp.setState({ status: { running: true, awaiting_answer: true, turn_id: "answered" } })
+      let respond!: () => void
+      fake.answerGate = new Promise<void>((resolve) => { respond = resolve })
+      const pending = useApp.getState().answerAsk("original", { decision: { answers: ["first"] } })
+      const activeId = next === "another conversation" ? "th_next" : "th_old"
+      const status = next === "a stopped turn"
+        ? { running: false, turn_id: "answered" }
+        : { running: true, awaiting_answer: true, turn_id: "subsequent" }
+      useApp.setState({ activeId, status })
+      const threads = useApp.getState().threads
+      respond()
+      await pending
+      expect(useApp.getState().status).toEqual(status)
+      expect(useApp.getState().threads).toBe(threads)
+    },
+  )
 
   it("treats composer text as Other while a question is waiting", async () => {
     await useApp.getState().boot()
@@ -387,6 +615,14 @@ describe("plan and ask store", () => {
     await useApp.getState().send("do it the other way")
     expect(fake.answers).toEqual([{ id: "th_old", text: "do it the other way" }])
     expect(fake.steers).toEqual([])
+  })
+
+  it("binds the composer answer to the visible question when the turn and call are known", async () => {
+    await openAsk()
+    await useApp.getState().send("use the other path")
+    expect(fake.answers).toEqual([
+      { id: "th_old", text: "use the other path", expected_turn_id: "ask-turn", call_id: "question-a" },
+    ])
   })
 
   it("updates the banner from plan events", async () => {

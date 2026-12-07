@@ -38,6 +38,8 @@ type putSpeechSettings struct {
 		config.SpeechOutputConfig
 		APIKey          *string `json:"api_key"`
 		GatewayDisabled *bool   `json:"gateway_disabled"`
+		VoiceZH         *string `json:"voice_zh"`
+		VoiceEN         *string `json:"voice_en"`
 	} `json:"output"`
 	Limits *config.SpeechLimits `json:"limits"`
 }
@@ -68,9 +70,17 @@ func mergeSpeechSettings(previous config.SpeechConfig, patch *putSpeechSettings)
 		if patch.Output.GatewayDisabled != nil {
 			gatewayDisabled = *patch.Output.GatewayDisabled
 		}
+		voiceZH, voiceEN := previous.Output.VoiceZH, previous.Output.VoiceEN
+		if patch.Output.VoiceZH != nil {
+			voiceZH = *patch.Output.VoiceZH
+		}
+		if patch.Output.VoiceEN != nil {
+			voiceEN = *patch.Output.VoiceEN
+		}
 		previous.Output = patch.Output.SpeechOutputConfig
 		previous.Output.APIKey = key
 		previous.Output.GatewayDisabled = gatewayDisabled
+		previous.Output.VoiceZH, previous.Output.VoiceEN = voiceZH, voiceEN
 	}
 	if patch.Limits != nil {
 		previous.Limits = *patch.Limits

@@ -200,8 +200,12 @@ func (s *Store) GetThread(id string) (*Thread, error) {
 
 // GetThreadContext loads one conversation with cancellable connection acquisition.
 func (s *Store) GetThreadContext(ctx context.Context, id string) (*Thread, error) {
+	return getThread(s.db.WithContext(ctx), id)
+}
+
+func getThread(db *gorm.DB, id string) (*Thread, error) {
 	var t Thread
-	err := s.db.WithContext(ctx).First(&t, "id = ?", id).Error
+	err := db.First(&t, "id = ?", id).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, ErrNotFound
 	}
@@ -589,7 +593,7 @@ func (s *Store) MarkStaleTurnsCancelled() (int64, error) {
 // ---------- events ----------
 
 // AppendEvent stores one timeline event, assigning its per-thread sequence
-// number. The assigned Seq is written back into e.
+// number. A refused write leaves Seq zero for callers that forward live output.
 func (s *Store) AppendEvent(e *Event) error {
 	return s.appendEvent(s.db, e)
 }
@@ -603,11 +607,13 @@ func (s *Store) AppendEventContext(ctx context.Context, e *Event) error {
 func (s *Store) appendEvent(db *gorm.DB, e *Event) error {
 	seq, err := s.nextEventSeq(e.ThreadID)
 	if err != nil {
+		e.Seq, e.Completion = 0, false
 		return fmt.Errorf("store: seed event sequence: %w", err)
 	}
 	e.Seq = seq
 	e.CreatedAt = time.Now().UTC()
 	if err := s.threadWriteErr(e.ThreadID, s.appendCompletionEvent(db, e)); err != nil {
+		e.Seq, e.Completion = 0, false
 		return fmt.Errorf("store: append event: %w", err)
 	}
 	return nil
@@ -653,7 +659,9 @@ func (s *Store) listTail(threadID, turnID string, before int64, limit int) ([]Ev
 		q = q.Where("seq < ?", before)
 	}
 	var newest []Event
-	if err := q.Order("seq desc").Limit(limit + 1).Find(&newest).Error; err != nil {
+	// The same projection as the message history page. A viewport that
+	// selected checkpoint text would read every recovery payload in it.
+	if err := q.Select(ClientEventColumns).Order("seq desc").Limit(limit + 1).Find(&newest).Error; err != nil {
 		return nil, false, fmt.Errorf("store: list tail events: %w", err)
 	}
 	hasMore := len(newest) > limit

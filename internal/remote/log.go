@@ -34,7 +34,7 @@ func lastTurnWindow(st *store.Store, threadID string, cap int) ([]store.Event, b
 		return nil, len(any) > 0, err
 	}
 	tail := page[len(page)-1].Seq
-	extra, err := st.ListEvents(threadID, tail, cap)
+	extra, err := st.ListClientEvents(threadID, tail, cap)
 	if err != nil {
 		return nil, false, err
 	}
@@ -101,10 +101,13 @@ func handleLog(eng *engine.Engine, cfg config.RemoteConfig, req Request, path, s
 // Keep scanning locally so one Earlier tap reaches actual conversation text.
 func hasPhoneContent(events []store.Event) bool {
 	for _, ev := range events {
-		if !shouldPush(ev.Kind) || ev.Kind == "tool_result" || ev.Kind == "workers_collection_declined" || ev.Kind == "engine_restart_checkpoint" || ev.Kind == engine.KindDesktopRecovery {
+		if !shouldPush(ev.Kind) || ev.Kind == "tool_result" || ev.Kind == "workers_collection_declined" || ev.Kind == "worker_progress" || ev.Kind == "engine_restart_checkpoint" || ev.Kind == engine.KindDesktopRecovery {
 			continue
 		}
 		if ev.Kind == "model_retry" && !phoneRetryNoticeVisible(ev.Text) {
+			continue
+		}
+		if ev.Kind == "model_backoff" && phoneAnswerBackoffTraceOnly(ev.Text) {
 			continue
 		}
 		if ev.Kind == "max_iterations" || ev.Kind == "max_iterations_continued" || ev.Kind == "compacted" {
@@ -137,6 +140,29 @@ func hasPhoneContent(events []store.Event) bool {
 		return true
 	}
 	return false
+}
+
+// Keep Earlier from stopping on a page of format diagnostics. Live watch still
+// advances through these sequences, and Trace keeps the durable event.
+func phoneAnswerBackoffTraceOnly(text string) bool {
+	var body map[string]any
+	if json.Unmarshal([]byte(text), &body) != nil {
+		return false
+	}
+	_, hasCandidate := body["candidate_id"].(string)
+	if body["scope"] != "schedule_answer" && !hasCandidate {
+		return false
+	}
+	switch body["code"] {
+	case "classification_invalid":
+		return true
+	case "classification_deferred":
+		last, _ := body["last_failure"].(map[string]any)
+		detail := body["detail"]
+		return detail == "invalid" || detail == nil && last["code"] == "classification_invalid"
+	default:
+		return false
+	}
 }
 
 // Keep this protocol enum aligned with mobile's modelRetryNotice. Unknown

@@ -1,6 +1,6 @@
 import XCTest
 
-/// The disposable fixture selects history=answer-backoff in the packaged assets.
+/// The disposable fixture selects a backoff history in the packaged assets.
 final class BindFlowTests: XCTestCase {
   func testEnglishCandidateRecoveryAndOriginCooldownStayDistinctAfterReopen() throws {
     try verifyNotices(chinese: false)
@@ -8,6 +8,28 @@ final class BindFlowTests: XCTestCase {
 
   func testChineseCandidateRecoveryAndOriginCooldownStayDistinctAfterReopen() throws {
     try verifyNotices(chinese: true)
+  }
+
+  func testCompletedAnswerKeepsInvalidScopeQuoteRetriesOutOfChat() {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    let back = app.buttons["返回"]
+    XCTAssertTrue(back.waitForExistence(timeout: 20))
+    back.tap()
+    let thread = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Sweep the unused exports'")).firstMatch
+    for phase in ["first-open", "reopened"] {
+      XCTAssertTrue(thread.waitForExistence(timeout: 10))
+      thread.tap()
+      XCTAssertTrue(app.staticTexts["The inspection is complete."].waitForExistence(timeout: 10))
+      for forbidden in ["重试未发布答复的核对", "核对响应无效", "scope_quote", "private-answer", "核对暂缓后"] {
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", forbidden)).firstMatch.exists)
+      }
+      XCTAssertFalse(app.buttons["继续"].exists)
+      XCTAssertFalse(app.buttons["停止"].exists)
+      record(app, "invalid-answer-" + phase)
+      back.tap()
+    }
   }
 
   private func verifyNotices(chinese: Bool) throws {

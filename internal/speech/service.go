@@ -11,7 +11,6 @@ import (
 	"net/textproto"
 	"path/filepath"
 	"strings"
-	"unicode/utf8"
 )
 
 // Error is a safe failure category. Upstream bodies and URLs never enter it.
@@ -113,6 +112,11 @@ func (s *Service) Transcribe(ctx context.Context, audio Audio) (string, error) {
 
 // Synthesize returns a single bounded segment. Clients sequence long answers.
 func (s *Service) Synthesize(ctx context.Context, text string) (Audio, error) {
+	return s.SynthesizeWithLanguage(ctx, text, "")
+}
+
+// SynthesizeWithLanguage uses the caller's playback language for this segment.
+func (s *Service) SynthesizeWithLanguage(ctx context.Context, text string, language VoiceLanguage) (Audio, error) {
 	release, err := s.pool.BeginModelUse()
 	if err != nil {
 		return Audio{}, failure("speech_busy", 409)
@@ -122,14 +126,10 @@ func (s *Service) Synthesize(ctx context.Context, text string) (Audio, error) {
 	if err != nil {
 		return Audio{}, err
 	}
-	if !utf8.ValidString(text) || strings.TrimSpace(text) == "" || utf8.RuneCountInString(text) > selected.settings.Limits.ChunkChars {
-		return Audio{}, failure("speech_invalid_text", 400)
-	}
 	output := selected.settings.Output
-	body := speechBody(selected, text, false)
-	raw, err := json.Marshal(body)
+	raw, err := synthesisBody(selected, text, language, false)
 	if err != nil {
-		return Audio{}, failure("speech_invalid_input", 400)
+		return Audio{}, err
 	}
 	data, mediaType, err := s.perform(ctx, selected, "/audio/speech", "application/json", raw, selected.settings.Limits.OutputBytes)
 	if err != nil {

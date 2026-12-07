@@ -38,6 +38,9 @@ func (k *Kind) Clean(attrs map[string]any) (map[string]any, error) {
 			out[name] = value
 		}
 	}
+	if address, ok := out["url"].(string); ok && k.ID == "url" {
+		out["url"], _ = stripUserinfo(address)
+	}
 	for _, def := range k.Attrs {
 		address, ok := out[def.Name].(string)
 		if !ok {
@@ -331,6 +334,12 @@ func (k *Kind) CheckKeyTransition(stored, next []KeyValue) error {
 	for _, s := range stored {
 		if slices.Contains(next, s) {
 			continue
+		}
+		// An older GitHub repository may still have its pre-folding key.
+		if k.ID == "repo" && s.Name == "url" {
+			if canonical, ok := CanonicalGitHubRepositoryKey(s.Value); ok && slices.Contains(next, KeyValue{Name: s.Name, Value: canonical}) {
+				continue
+			}
 		}
 		var def *KeyDef
 		for i := range k.Keys {

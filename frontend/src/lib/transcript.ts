@@ -31,6 +31,7 @@ import {
   steerRevisionsBefore,
 } from "./transcript-steer"
 import { applyScheduleEvent, sealQuietTurns } from "./transcript-schedule"
+import { goalVerification, type GoalVerification } from "./goal-verification"
 import { applyToolEvent, splitToolCall, summarise } from "./transcript-tool-block"
 import { keepWorkerLive, closePendingTools, parseWorkerRetention, settleFailedWorkers, type WorkerRetention } from "./transcript-worker-ownership"
 import {
@@ -93,6 +94,9 @@ export interface Block {
   text: string
   /** Source goal event for chat projection; the original receipt stays in Trace. */
   goalNoticeKind?: "goal_resumed" | "goal_continued"
+  goalVerification?: GoalVerification
+  /** The firing receipt identifies a scheduled result outside its folded process. */
+  scheduleFired?: boolean
   /** Only successful/in-flight compaction receives secondary status styling. */
   compacted?: boolean
   /** Shared service cooldown identity, independent of the waiting role/turn. */
@@ -185,9 +189,9 @@ export interface TurnState {
   agentIds: string[]
   /** True when this turn is a /goal work session (auto-continue or a forced yield). */
   session?: boolean
-  /** quiet: omitted scheduled check. scheduledFindings: keep the chip on empty done. */
+  /** Quiet hides this completed check. The report alone is provisional. */
   quiet?: boolean
-  scheduledFindings?: boolean
+  scheduleReport?: "quiet" | "findings"
   /** Durable proof that named workers survived this manager check's failure. */
   workerRetention?: WorkerRetention
 }
@@ -346,7 +350,7 @@ export function reduceEvent(
       row.review = outcome
       append(touchAgent(next, MANAGER_ID), row)
     }
-    return next
+    return sealQuietTurns(next, ev)
   }
   if (ev.kind === "builtin_tool") {
     applyCloudToolReceipt(touchAgent(next, MANAGER_ID), ev)
@@ -388,7 +392,10 @@ export function reduceEvent(
     return next
   }
   if (ev.kind === "goal_complete") {
-    append(touchAgent(next, MANAGER_ID), block(ev, "notice", "Standing objective completed."))
+    const notice = block(ev, "notice", "Standing objective completed.")
+    const verification = goalVerification(ev)
+    if (verification) notice.goalVerification = verification
+    append(touchAgent(next, MANAGER_ID), notice)
     return next
   }
   if (ev.kind === "goal_continued") {

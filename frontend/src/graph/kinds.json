@@ -674,6 +674,14 @@
           "derive_path_to": "path"
         },
         {
+          "name": "title",
+          "type": "string",
+          "label": {
+            "en": "Title",
+            "zh": "标题"
+          }
+        },
+        {
           "name": "vcs",
           "type": "string",
           "label": {
@@ -801,7 +809,7 @@
       "id": "table",
       "name": {
         "en": "Table, column or index",
-        "zh": "表、字段或索引"
+        "zh": "数据结构"
       },
       "description": "One table, one column or one index. The name is its qualified name.",
       "display": [

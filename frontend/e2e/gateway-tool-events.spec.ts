@@ -1,4 +1,5 @@
 import { expect, test, type Locator } from "@playwright/test"
+import { writeFile } from "node:fs/promises"
 
 import { composer, freshConversation, reloadOpenConversation, statusBadge, waitForIdle } from "./session"
 
@@ -185,4 +186,178 @@ test("desktop keeps the completed hosted receipt when the parent stream drops", 
   await expect(completed).toBeVisible()
   await expect(interrupted).toBeVisible()
   expect(await (await request.get("/__fixture/interrupted-requests")).text()).toBe("1")
+})
+
+test("desktop traces an ambiguous Gateway logging refusal once without replay", async ({ page, request }) => {
+  const requestID = "0123456789abcdef0123456789abcdef"
+  const history = /\/api\/threads\/[^/]+\/log(?:\?|$)/
+  const message = "Gateway request logging is temporarily unavailable. The request outcome is unknown."
+  const transcript = page.getByTestId("transcript")
+  const expectTrace = async () => {
+    await page.getByRole("tab", { name: "Trace", exact: true }).click()
+    await page.getByTestId("trace-log-toggle").click()
+    const log = page.getByTestId("trace-log")
+    await expect(log.getByText("model_attempt_rejected", { exact: true })).toHaveCount(1)
+    await expect(log).toContainText(JSON.stringify({
+      request_id: requestID, http_status: 503, code: "logging_unavailable", phase: "unknown", action: "stop",
+    }))
+  }
+
+  await freshConversation(page)
+  // The first Trace view must receive the named event from the live stream.
+  await page.route(history, (route) => route.fulfill({ json: { events: [], has_more: false } }))
+  try {
+    await composer(page).fill("Check the receipt status")
+    await composer(page).press("Enter")
+    await expect(transcript).toContainText(message)
+    await expect(transcript).not.toContainText(requestID)
+    await waitForIdle(page)
+    await expectTrace()
+  } finally {
+    await page.unroute(history)
+  }
+  await reloadOpenConversation(page)
+  await expect(transcript).toContainText(message)
+  await expectTrace()
+  expect(await (await request.get("/__fixture/logging-refusal-requests")).text()).toBe("1")
+})
+
+test("an account model timeout opens the local Agent limits and retries the same turn", async ({ page, request }, info) => {
+  const getSettings = async () => (await (await request.get("/api/settings")).json()).settings
+  const previous = await getSettings()
+  const initial = { first_byte_timeout_seconds: 1, stream_idle_timeout_seconds: 2 }
+  const updated = { first_byte_timeout_seconds: 4, stream_idle_timeout_seconds: 3 }
+  const workerLimit = 90
+  try {
+    const configured = await request.put("/api/settings", { data: {
+      product: { mode: "fofa" },
+      model_timeouts: initial,
+    } })
+    expect(configured.ok()).toBe(true)
+    expect(await getSettings()).toMatchObject({
+      model_policy: { mode: "gateway", ready: true, configurable: false },
+      models: { providers: [] },
+      model_timeouts: initial,
+    })
+    await freshConversation(page)
+    const id = await page.locator('[data-testid="thread-row"][aria-current="true"]').getAttribute("data-id")
+    expect(id).toBeTruthy()
+    await composer(page).fill("Read the fixture observation")
+    await composer(page).press("Enter")
+
+    const failure = page.getByTestId("first-byte-timeout-error")
+    await expect(failure).toContainText("The model sent no first byte within 1s.")
+    await waitForIdle(page)
+    expect(await (await request.get("/__fixture/slow-start-requests")).text()).toBe("1")
+    const { turns: [failed] } = await (await request.get(`/api/threads/${id}/turns`)).json()
+    expect(failed).toMatchObject({ provider_id: expect.stringMatching(/^gateway:/), status: "error" })
+    await reloadOpenConversation(page)
+    await expect(failure).toBeVisible()
+
+    const configure = failure.getByRole("button", { name: "Configure first-byte timeout", exact: true })
+    const dialog = page.getByRole("dialog", { name: "Settings" })
+    const firstByte = dialog.getByLabel("First-byte timeout (seconds)", { exact: true })
+    const idle = dialog.getByLabel("Stream idle timeout (seconds)", { exact: true })
+    const worker = dialog.getByLabel("Sub-agent timeout (seconds)", { exact: true })
+    const close = dialog.getByRole("button", { name: "Back to app" })
+    await configure.click()
+    await expect(dialog.getByRole("tab", { name: "Swarm", exact: true })).toHaveAttribute("aria-selected", "true")
+    await expect(dialog.getByText("Model request timeouts", { exact: true })).toBeVisible()
+    await expect(firstByte).toBeInViewport()
+    await expect(firstByte).toBeFocused()
+    await expect(firstByte).toHaveValue(String(initial.first_byte_timeout_seconds))
+    await expect(idle).toBeInViewport()
+    await expect(idle).toHaveValue(String(initial.stream_idle_timeout_seconds))
+    await expect(worker).toBeInViewport()
+    await expect(worker).toHaveValue(String(previous.swarm.agent_timeout_seconds))
+    await firstByte.fill(String(updated.first_byte_timeout_seconds))
+    await idle.fill(String(updated.stream_idle_timeout_seconds))
+    await worker.fill(String(workerLimit))
+    await close.click()
+    await expect(dialog).toBeHidden()
+    await expect.poll(getSettings).toMatchObject({
+      model_timeouts: updated,
+      swarm: { agent_timeout_seconds: workerLimit },
+    })
+
+    await configure.click()
+    await expect(firstByte).toHaveValue(String(updated.first_byte_timeout_seconds))
+    await expect(firstByte).toBeFocused()
+    await expect(idle).toHaveValue(String(updated.stream_idle_timeout_seconds))
+    await expect(worker).toHaveValue(String(workerLimit))
+    await writeFile(info.outputPath("local-agent-timeout-settings.png"), await page.screenshot({ animations: "disabled" }), { mode: 0o600 })
+    await close.click()
+    await failure.getByRole("button", { name: "Retry", exact: true }).click()
+    await expect(page.getByTestId("transcript").getByText("The observation is ready.", { exact: true })).toBeVisible()
+    await waitForIdle(page)
+    const { turns } = await (await request.get(`/api/threads/${id}/turns`)).json()
+    expect(turns).toEqual([expect.objectContaining({ id: failed.id, provider_id: failed.provider_id, status: "done" })])
+    expect(await (await request.get("/__fixture/slow-start-requests")).text()).toBe("2")
+  } finally {
+    expect((await request.put("/api/settings", { data: {
+      product: previous.product,
+      model_timeouts: previous.model_timeouts,
+      swarm: previous.swarm,
+    } })).ok()).toBe(true)
+  }
+})
+
+test("a silent response stream opens its own local wait and the original turn can finish", async ({ page, request }, info) => {
+  const getSettings = async () => (await (await request.get("/api/settings")).json()).settings
+  const previous = await getSettings()
+  const initial = { first_byte_timeout_seconds: 4, stream_idle_timeout_seconds: 1 }
+  const responseCount = async () => Number(await (await request.get("/__fixture/idle-stream-requests")).text())
+  try {
+    expect((await request.put("/api/settings", { data: {
+      product: { mode: "fofa" },
+      model_timeouts: initial,
+    } })).ok()).toBe(true)
+    await freshConversation(page)
+    const id = await page.locator('[data-testid="thread-row"][aria-current="true"]').getAttribute("data-id")
+    expect(id).toBeTruthy()
+    await composer(page).fill("Follow the streamed fixture observation")
+    await composer(page).press("Enter")
+
+    const failure = page.getByTestId("stream-idle-timeout-error")
+    const configure = failure.getByRole("button", { name: "Configure stream idle timeout", exact: true })
+    await expect(configure).toBeVisible({ timeout: 60_000 })
+    await waitForIdle(page)
+    const failedAttempts = await responseCount()
+    expect(failedAttempts).toBeGreaterThan(0)
+    const { turns: [failed] } = await (await request.get(`/api/threads/${id}/turns`)).json()
+    expect(failed).toMatchObject({ provider_id: expect.stringMatching(/^gateway:/), status: "error", error: "the model sent no data for 1s" })
+    await reloadOpenConversation(page)
+    await expect(configure).toBeVisible()
+
+    await configure.click()
+    const dialog = page.getByRole("dialog", { name: "Settings" })
+    const firstByte = dialog.getByLabel("First-byte timeout (seconds)", { exact: true })
+    const idle = dialog.getByLabel("Stream idle timeout (seconds)", { exact: true })
+    await expect(dialog.getByRole("tab", { name: "Swarm", exact: true })).toHaveAttribute("aria-selected", "true")
+    await expect(idle).toBeInViewport()
+    await expect(idle).toBeFocused()
+    await expect(idle).toHaveValue("1")
+    await expect(firstByte).toHaveValue("4")
+    await writeFile(info.outputPath("local-agent-idle-timeout-setting.png"), await page.screenshot({ animations: "disabled" }), { mode: 0o600 })
+    await idle.fill("3")
+    await dialog.getByRole("button", { name: "Back to app" }).click()
+    await expect(dialog).toBeHidden()
+    await expect.poll(getSettings).toMatchObject({
+      model_timeouts: { first_byte_timeout_seconds: 4, stream_idle_timeout_seconds: 3 },
+    })
+    expect(await responseCount()).toBe(failedAttempts)
+    await failure.getByTestId("transcript-error-retry").click()
+    // The previous idle failures leave the origin in a cooldown capped at 30s.
+    await expect.poll(responseCount, { timeout: 35_000 }).toBe(failedAttempts + 1)
+    await expect(page.getByTestId("transcript").getByText("The observation is ready.", { exact: true })).toBeVisible()
+    await waitForIdle(page)
+    const { turns } = await (await request.get(`/api/threads/${id}/turns`)).json()
+    expect(turns).toEqual([expect.objectContaining({ id: failed.id, provider_id: failed.provider_id, status: "done" })])
+    expect(await responseCount()).toBe(failedAttempts + 1)
+  } finally {
+    expect((await request.put("/api/settings", { data: {
+      product: previous.product,
+      model_timeouts: previous.model_timeouts,
+    } })).ok()).toBe(true)
+  }
 })

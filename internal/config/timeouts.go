@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"strings"
 	"time"
@@ -9,9 +10,40 @@ import (
 
 var ErrTimeoutSettings = errors.New("config: invalid timeout settings")
 
+const maxTimeoutSeconds = math.MaxInt64 / int64(time.Second)
+
+// ModelTimeoutConfig holds local overrides for HTTP chat models. Zero keeps
+// the configured provider's value or the default for that provider.
+type ModelTimeoutConfig struct {
+	FirstByteTimeoutSeconds  int `yaml:"first_byte_timeout_seconds" json:"first_byte_timeout_seconds"`
+	StreamIdleTimeoutSeconds int `yaml:"stream_idle_timeout_seconds" json:"stream_idle_timeout_seconds"`
+}
+
+// Apply returns a provider copy with this installation's chat limits.
+func (m ModelTimeoutConfig) Apply(p Provider) Provider {
+	if m.FirstByteTimeoutSeconds > 0 {
+		p.FirstByteTimeoutSeconds = m.FirstByteTimeoutSeconds
+	}
+	if m.StreamIdleTimeoutSeconds > 0 {
+		p.TimeoutSeconds = m.StreamIdleTimeoutSeconds
+	}
+	return p
+}
+
+func (m ModelTimeoutConfig) validate() error {
+	if n := int64(m.FirstByteTimeoutSeconds); n < 0 || n > maxTimeoutSeconds {
+		return fmt.Errorf("%w: model_timeouts.first_byte_timeout_seconds must be between 0 and %d", ErrTimeoutSettings, maxTimeoutSeconds)
+	}
+	if n := int64(m.StreamIdleTimeoutSeconds); n < 0 || n > maxTimeoutSeconds {
+		return fmt.Errorf("%w: model_timeouts.stream_idle_timeout_seconds must be between 0 and %d", ErrTimeoutSettings, maxTimeoutSeconds)
+	}
+	return nil
+}
+
 type TimeoutSettings struct {
 	AgentTimeoutSeconds int                       `json:"agent_timeout_seconds"`
 	Providers           []ProviderTimeoutSettings `json:"providers"`
+	ModelTimeouts       *ModelTimeoutConfig       `json:"model_timeouts,omitempty"`
 }
 
 type ProviderTimeoutSettings struct {
@@ -36,18 +68,22 @@ type ProviderTimeoutPatch struct {
 func (c *Config) Timeouts() TimeoutSettings {
 	s := c.Snapshot()
 	v := TimeoutSettings{AgentTimeoutSeconds: int(s.Swarm.AgentTimeout() / time.Second), Providers: []ProviderTimeoutSettings{}}
+	limits := s.ModelTimeouts
+	if limits != (ModelTimeoutConfig{}) {
+		v.ModelTimeouts = &limits
+	}
 	for _, p := range s.Models.Providers {
 		v.Providers = append(v.Providers, ProviderTimeoutSettings{
 			ID: p.ID, Label: p.GroupName(), TimeoutSeconds: int(p.Timeout() / time.Second),
 			FirstByteTimeoutSeconds:          int(p.FirstByteTimeout() / time.Second),
-			EffectiveFirstByteTimeoutSeconds: int(p.FirstByteTimeout() / time.Second),
+			EffectiveFirstByteTimeoutSeconds: int(limits.Apply(p).FirstByteTimeout() / time.Second),
 		})
 	}
 	return v
 }
 
 func validTimeout(n *int) bool {
-	return n == nil || (*n > 0 && int64(*n) <= math.MaxInt64/int64(time.Second))
+	return n == nil || (*n > 0 && int64(*n) <= maxTimeoutSeconds)
 }
 
 // ApplyTimeoutPatch only edits a detached candidate inside Config.Update.

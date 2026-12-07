@@ -37,7 +37,7 @@ func TestRewindDatabaseFailuresKeepTimelineAndInboxCursorTogether(t *testing.T) 
 			if err := s.db.Exec(fmt.Sprintf("CREATE TRIGGER fail_rewind BEFORE %s ON %s BEGIN SELECT RAISE(ABORT, 'fixture write failure'); END", op, table)).Error; err != nil {
 				t.Fatal(err)
 			}
-			if err := s.TruncateFromEventSeq(th.ID, cut.Seq); err == nil {
+			if _, _, err := s.TruncateFromEventSeq(th.ID, cut.Seq); err == nil {
 				t.Fatal("failed write reported a successful rewind")
 			}
 			if _, err := s.GetEvent(th.ID, peer.Seq); err != nil {
@@ -158,7 +158,7 @@ func TestRewindThenRestartDoesNotHideNewPeerMessages(t *testing.T) {
 	if err := s.AdvanceTaskMessageCursor(th.ID, 4); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.TruncateFromEventSeq(th.ID, cut.Seq); err != nil {
+	if _, _, err := s.TruncateFromEventSeq(th.ID, cut.Seq); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Close(); err != nil {

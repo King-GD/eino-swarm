@@ -28,13 +28,14 @@ func (s *Store) ListSummaryTurns(threadID string, before int64, limit int) ([]Tu
 }
 
 // ListCompletedTurnPreviews returns only the newest requested nonrunning
-// turns, in conversation order. Quiet turns remain present as in open detail.
+// turns, in conversation order. Phone clients use Quiet when the report
+// event for a turn is outside the loaded transcript window.
 func (s *Store) ListCompletedTurnPreviews(threadID string, limit int) ([]Turn, error) {
 	if limit <= 0 {
 		return []Turn{}, nil
 	}
 	var out []Turn
-	err := s.db.Select("id", "status", "user_text", "final", "web_execution").Where("thread_id = ? AND (status IS NULL OR status <> ?)", threadID, TurnRunning).
+	err := s.db.Select("id", "seq", "status", "user_text", "final", "web_execution", "quiet").Where("thread_id = ? AND (status IS NULL OR status <> ?)", threadID, TurnRunning).
 		Order("seq desc").Limit(limit).Find(&out).Error
 	if err != nil {
 		return nil, fmt.Errorf("store: list completed turn previews: %w", err)
@@ -43,6 +44,16 @@ func (s *Store) ListCompletedTurnPreviews(threadID string, limit int) ([]Turn, e
 		out[i], out[j] = out[j], out[i]
 	}
 	return out, nil
+}
+
+// LatestTurn reads the live edge without loading earlier turns. An empty
+// conversation returns a zero turn.
+func (s *Store) LatestTurn(threadID string) (Turn, error) {
+	var turn Turn
+	if err := s.db.Where("thread_id = ?", threadID).Order("seq desc").Limit(1).Find(&turn).Error; err != nil {
+		return Turn{}, fmt.Errorf("store: latest turn: %w", err)
+	}
+	return turn, nil
 }
 
 // LatestTurnID identifies the live-edge turn without loading its transcript or

@@ -67,8 +67,16 @@ func TestLinuxSupervisorAndStandaloneCannotOwnTheSameData(t *testing.T) {
 }
 
 func TestLinuxSupervisorBootReconcilesBothSidesOfDurableCommit(t *testing.T) {
-	for _, committed := range []bool{false, true} {
-		t.Run(strconv.FormatBool(committed), func(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		committed bool
+		partial   bool
+	}{
+		{name: "unconfirmed trial"},
+		{name: "committed trial", committed: true},
+		{name: "power loss with the live directory name missing", partial: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
 			var fs unix.Statfs_t
 			if err := unix.Statfs(root, &fs); err != nil {
@@ -103,11 +111,20 @@ func TestLinuxSupervisorBootReconcilesBothSidesOfDurableCommit(t *testing.T) {
 			if err := hostrecovery.SaveJournal(state, journal); err != nil {
 				t.Fatal(err)
 			}
-			if err := hostrecovery.ActivateData(identity); err != nil {
-				t.Fatal(err)
+			if tc.partial {
+				// Crash immediately after moving the original aside under the durable
+				// trial record. Boot must find the original despite the absent path.
+				spare := filepath.Join(root, ".zwai-data-exchange-"+identity.Trial.Token)
+				if err := unix.Renameat2(unix.AT_FDCWD, data, unix.AT_FDCWD, spare, unix.RENAME_NOREPLACE); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				if err := hostrecovery.ActivateData(identity); err != nil {
+					t.Fatal(err)
+				}
+				writeSupervisorFixture(t, filepath.Join(data, "notes"), "candidate")
 			}
-			writeSupervisorFixture(t, filepath.Join(data, "notes"), "candidate")
-			if committed {
+			if tc.committed {
 				journal = hostrecovery.Journal{Active: candidate, Retired: &identity, RetiredImage: &previous, Completed: request.OperationID}
 				if err := hostrecovery.SaveJournal(state, journal); err != nil {
 					t.Fatal(err)
@@ -129,7 +146,7 @@ func TestLinuxSupervisorBootReconcilesBothSidesOfDurableCommit(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if committed {
+			if tc.committed {
 				if reopened.Active != candidate || reopened.Trial != nil || reopened.Completed != request.OperationID ||
 					reopened.RetiredImage == nil || *reopened.RetiredImage != previous ||
 					string(notes) != "candidate" || job.Snapshot().Stage != "restarting" {

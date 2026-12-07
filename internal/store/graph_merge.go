@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/LubyRuffy/eino-swarm/internal/graph"
@@ -69,15 +70,25 @@ func mergeTaskGraph(tx *gorm.DB, threadID string, result *GraphMergeResult) erro
 	var subjects []GraphSubject
 	var todos []GraphTodo
 	var links []GraphLink
-	if err := tx.Where("owner_id = ?", threadID).Order("created_at, id").Find(&subjects).Error; err != nil {
+	curation, err := curateGraph(tx, threadID)
+	if err != nil {
+		return err
+	}
+	if err := curation.subjects(tx.Where("owner_id = ?", threadID)).Order("created_at, id").Find(&subjects).Error; err != nil {
 		return err
 	}
 	if err := tx.Where("owner_id = ?", threadID).Order("position, id").Find(&todos).Error; err != nil {
 		return err
 	}
-	if err := tx.Where("owner_id = ?", threadID).Order("created_at, id").Find(&links).Error; err != nil {
+	if err := curation.links(graphLinksWithHistory(tx, false)).Where("owner_id = ?", threadID).Order("created_at, id").Find(&links).Error; err != nil {
 		return err
 	}
+	curation.detachTodos(todos)
+	if err := markUnverifiedLegacyReplayLinks(tx, threadID, links); err != nil {
+		return err
+	}
+	links = slices.DeleteFunc(links, func(link GraphLink) bool { return link.UnverifiedLegacyReplay })
+	links = curation.graphLinks(links)
 	if len(subjects)+len(todos)+len(links) == 0 {
 		return nil
 	}
@@ -116,7 +127,7 @@ func mergeTaskGraph(tx *gorm.DB, threadID string, result *GraphMergeResult) erro
 		if from == "" || to == "" {
 			return fmt.Errorf("%w: a task link is missing an endpoint", graph.ErrInvalid)
 		}
-		row, err := w.writeLink(from, to, link.Rel, link.Attrs)
+		row, err := w.writeLink(from, to, link.Rel, link.Attrs, nil)
 		if err != nil {
 			return err
 		}
@@ -148,7 +159,7 @@ func (w *graphWriter) mergeTaskGraphTodos(todos []GraphTodo, todoIDs map[string]
 	refresh := clause.OnConflict{
 		Columns: []clause.Column{{Name: "id"}},
 		DoUpdates: clause.AssignmentColumns([]string{
-			"title", "about", "status", "result", "evidence", "version", "settled_at",
+			"title", "about", "status", "result", "evidence", "origin_evidence", "version", "settled_at",
 			"updated_at", "updated_thread_id", "updated_turn_id", "updated_by", "updated_generation",
 		}),
 		Where: clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: "excluded.version > graph_todos.version"}}},

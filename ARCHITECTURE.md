@@ -70,17 +70,28 @@ queued prose. Goals use the existing steer endpoint; plan entry uses start-turn
 admission so a newly busy target refuses it. Busy goal updates and bare planning
 keep their existing metadata operations.
 
-PC side chat uses a separate HTTP request and a browser-memory panel owned by
-the selected conversation. The server reads a bounded textual snapshot of
+Task side chat uses a separate HTTP request on PC and a correlated sealed
+Pairlink RPC on paired phones. Each panel keeps exchanges in memory for the
+selected conversation. The engine reads a bounded textual snapshot of
 that conversation, including recent task evidence, project notes and the
-skill index, and makes an independently cancelable model call. That call may
+skill index, and makes an independently cancelable model call. A text
+selection can identify one saved message by turn and event sequence. The
+snapshot reads its bounded text within the same conversation, independently
+of the recent transcript window. That call may
 only search the same task record and read one recorded skill.
-The panel can override the model for its own request and receives answer
-deltas over that request, with a final answer before committing local history.
+The PC panel can override the model for its own request. The phone panel uses
+the task's model. Both receive answer deltas over the side request and commit
+local history on the final answer. The engine shares a four-request admission
+limit across both transports. A LinkPump admits one side question at a time.
 There is no side-chat write path into the turn runtime, durable transcript,
 event bus, follow-up queue or schedule controls. Isolated provider recovery
 keeps the side call out of the main task's service-health state. A panel
 cancellation or selection change invalidates its in-flight response locally.
+Reconnecting the same paired phone cancels the superseded pump's call. A
+silent peer loss can leave the PC call alive until its model deadline. The
+phone drops the partial reply and waits for fresh PC metadata before allowing
+explicit resend. The same pair, task and data generation retain completed
+exchanges while the panel stays open.
 
 PC and paired phone use the same composer delivery rules. An ordinary send
 during an active turn queues the message with its uploaded files and image
@@ -91,6 +102,11 @@ the user interrupts and inserts, the Registry queues that input and cancels
 the active manager step under one lock.
 The next manager input keeps the turn identity and workers. The durable
 steer and selected queue claim commit together.
+
+Failed-turn Retry on desktop, Web and paired phones enters the same engine
+admission path. Pairlink advertises the eligible turn on watch ready and live
+failure status. The phone sends the displayed turn ID back to the PC and
+updates its transcript on the stored `failure_continued` event.
 
 The paired phone's historical message editor opens the full saved input by
 conversation and event sequence over Pairlink, since the watch and history log
@@ -104,9 +120,13 @@ keeps its failed turn/run and future wake; no queue means no new error-triggered
 turn. Stop, cancellation and restart do not auto-drain the queue. Terminal writes
 and finalization release their ownership before the next turn starts.
 
-Queued-message consumption is claimed by successful row removal: concurrent
-automatic dequeue and manual steering cannot both deliver the same row or
-discard a concurrent edit. PC queue actions coalesce pending clicks per
+Queue delivery claims the selected row revision in the transaction that stores
+the successor turn, its input and attachment ownership. Live insertion claims
+that revision with its steer receipt. A failed write leaves the row available.
+An automatic drain belongs to the completed turn and cannot consume the queue
+after a different turn took ownership, even if that successor was stopped.
+An explicit queue request crossing a new question stays queued for later.
+PC queue actions coalesce pending clicks per
 conversation/row and ignore another conversation's late response. Missing-record
 HTTP responses carry a request ID and matching safe WARN log
 (`internal/server/missing_record.go`); they do not terminate the model turn.
@@ -290,13 +310,26 @@ flowchart LR
 ## Manager scheduling reports
 
 Manager prose admission for scheduled-work claims lives in
-`internal/engine/schedule_answer.go` and `manager_answer_buffer.go`. A tool-free
-policy call classifies candidate assertions by stance, time and attribution.
+`internal/engine/schedule_answer.go` and `manager_answer_buffer.go`. Successful
+arming tool receipts include an English and a Chinese confirmation rendered by
+the engine. An entire final that exactly matches one confirmation can reuse
+the current turn's unique durable manager call and successful result. Repeated
+call or result IDs use classification. The engine
+matches the schedule ID and owner, then renders the active row again to check
+the exact scope, cadence and next run. The same publication transaction rechecks
+the row and turn ownership. A changed row with a matched receipt uses the
+existing schedule-evidence refusal. Other finals, arbitrary report findings,
+and prose backed only by legacy receipts go through the tool-free policy call,
+which classifies assertions by stance, time and attribution.
 Only affirmed, current, assistant-owned assertions enter schedule verification;
 denials, status-only reports, relayed human prohibitions and ended/cancelled
-historical waits do not assert an armed wait. Quotes retain their contiguous
-semantic context rather than isolating an affirmative fragment. Missing or
-invalid classification fields retry the original candidate as malformed output.
+historical waits do not assert an armed wait. The classifier is asked to return
+only concrete app claims. It omits observations about explicitly identified
+external operators, including from a mixed passage whose app claim still needs
+verification. A literal quote copies contiguous candidate text verbatim. An
+indexed quote reconstructs the same text from the original message. An explicit
+destination requires a witness inside that quote. Missing or invalid
+classification fields retry the original candidate as malformed output.
 After that structural validation, an item without any schedule ID, delay,
 interval, cron or next-run time does not enter matching and cannot reject the
 answer by itself. Concrete claims still require persisted evidence.
@@ -304,12 +337,16 @@ Scope can be `thread`, `independent`, `unspecified` or `external`. For an
 application claim with no stated destination, the classifier uses
 `unspecified`. Cadence alone does not identify a destination. A `thread` or `independent` scope
 needs an exact `scope_quote` from the claim's passage, and a claimed schedule
-ID must occur in that passage. External observations keep their exact
-candidate `quote` and carry no app schedule ID. The host ignores their
-`scope_quote` and verifies any separate application claims in the same
-candidate. The policy request remains limited to candidate `messages` and
-`now`, without injecting a schedule inventory. Code checks an explicit ID against
-the persisted object together with any explicitly stated scope. Without an
+ID must occur in that passage. If a classifier still returns an external item,
+the decoder requires its exact candidate quote, the external operator's
+verbatim `scope_quote` inside it, and the absence of an app schedule ID.
+The policy request carries candidate `messages` and `now`. After a persisted
+invalid result, the next chat extraction can also carry a complete bounded index
+of the candidate's sentences in `sources`. References select an inclusive range
+within one original message. The destination range must be inside the quoted
+range. The request never carries a schedule inventory. Decisions screening and
+candidates beyond the index limits use the original two fields. Code checks an
+explicit ID against the persisted object together with any explicitly stated scope. Without an
 ID or explicit scope, a concrete claim must have exactly one object satisfying all
 state, cadence, time and ownership requirements. Multiple matches refuse with
 `no_matching_schedule` and `unmatched.mismatched:["ambiguous_identity"]` through
@@ -339,8 +376,9 @@ without an extra total deadline. Request failures (`classification_unavailable`)
 and malformed output (`classification_invalid`) retry only the original
 candidate with persistent 5/10/20/30-second capped delay. The private row keeps
 separate consecutive request-failure and invalid-output counters; each kind
-resets the other counter. Local storage/configuration failures have distinct
-codes and do not consume either classifier budget.
+resets the other counter. The index is rebuilt from the same private candidate
+when an invalid retry resumes after restart. Local storage/configuration
+failures have distinct codes and do not consume either classifier budget.
 Both this classifier and the wake-permission classifier think at
 `swarm.policy_reasoning_effort`, independent of the conversation's level; an
 empty setting sends the background default `low` through
@@ -356,17 +394,25 @@ invalid responses, or six total attempts on the same candidate, it becomes
 `deferred` durably and its unpublished text remains private. The retry time,
 both counters and decision save atomically; `model_backoff` records `wait_ms:0`
 and a closed `detail` of `unavailable`, `invalid` or `attempts` for the limit.
-Invalid retry receipts carry only a closed validation-reason `detail`, never
-raw decode errors, model output, quotes or candidate prose. Desktop and phone
-localize that reason; older receipts without it retain the generic message.
+The final invalid attempt has its own zero-wait receipt before deferral.
+Invalid attempts carry only a closed validation-reason `detail`, with raw
+decode errors, model output and quotes kept private. Desktop and phone retain
+invalid attempts and the invalid-budget deferral in Trace, outside the chat.
 This decision does not establish a false schedule claim or consume its
 correction allowance.
-The same turn, Registry and workers keep their identities: an executable goal
+The same turn, Registry and workers keep their identities. An executable goal
 or active same-thread wake permits the next manager work slice with real tool
-receipts, while an ordinary turn uses the existing human Continue/Stop pause.
-The old candidate is not retried or published. Stop cancels a request or wait;
-a human steer supersedes the unpublished candidate and continues with actual
-receipts. The limits are internal config policy constants, not new settings.
+receipts. An ordinary turn whose final candidate exhausted consecutive invalid
+responses uses its actual tool receipts for a tool-free rewrite in the same
+turn. The rewrite drops superseded private prose and answer markers from its
+input, including legacy checkpoint history. It retains reasoning, Responses
+replay items and tool receipts. The replacement goes through ordinary answer
+admission under its own candidate identity. If verification still cannot
+complete, the host can publish a fixed message that reports the scheduling
+check failure and the unpublished final. An exhausted request-failure or
+mixed-attempt budget retains its existing Continue/Stop pause. A reached manager
+cap uses the ordinary cap path. Stop cancels a request or wait. A human steer supersedes the private
+candidate and continues with actual receipts.
 
 An otherwise empty scheduled check can request one correction in its original
 turn. The manager saves the `scheduled_no_activity` receipt before sending the
@@ -450,6 +496,39 @@ and reasoning remain; filtering does not mutate the original private history.
 
 ## Ordinary turn completion
 
+Set and Edit commit the current objective, verification mode and timeline
+event in one write. Edit reads the current state during that write so an edit
+which races with completion reopens the revised objective. An app goal set
+with `/goal --verify "<command>" <objective>` carries a human-selected local
+check. `complete_goal` accepts the prior `exec` call ID
+after the manager collects delegated work. The executor requires a batch
+containing only `complete_goal`. Publication of that call's Trace row can
+follow completion. The completion transaction checks the stored revision and exact current-turn manager call and result,
+checks the full command, default working directory and successful terminal
+exit, and refuses if another tool action or a durable Stop followed. Open
+goals use terminal `exec` with the existing managed-session admission rule.
+When a manager command qualifies for a sleep polling rewrite, the tool checks
+it against the current goal and preserves the exact registered check. A failed
+lookup refuses the potential rewrite before starting the shell. The completed
+goal and the result's call ID and event sequence commit together. The
+transaction uses the recorded result without invoking a command or model.
+Ordinary goals continue to accept the manager's semantic assessment.
+An open verified goal projects its pending, failed, passed or stale check
+from the bounded durable tool window of the latest turn. It uses the same
+manager, command and workspace checks as completion. A later tool action,
+processed Stop or terminal turn invalidates the recent passing result. A
+revised goal starts with pending verification. Live projections are bounded
+by the delivered event sequence. The conversation snapshot and watch ready
+recover the indicator on reconnect. SSE uses a transient `goal_verification`
+frame. Pairlink carries the projection on watch status.
+
+The completed-goal transcript expands the persisted receipt. Desktop and Web
+load its referenced tool result from Trace on demand. A phone tap uses the
+completion event identity to read the matching command and output through
+sealed file chunks. The host checks the completion and referenced result in
+one read transaction on each request. Event-text clipping can omit the summary
+while keeping the committed result reference.
+
 `prompt_goal_worker.go` identifies the last automatic goal continuation without
 an active same-thread wake. Its prompt requires collection before yielding rather
 than promising another automatic turn. `worker_completion_wait.go` binds typed
@@ -472,12 +551,35 @@ workers and finished results that the manager has not collected. Actual
 worker generation; a timed-out wait or an old generation's result cannot settle
 a later resume. Closing finished work acknowledges discarding its result and
 retains `already_finished`, rather than reporting a new cancellation.
+With `wait_agents(until_event: true)`, a manager waiting on a live worker can
+observe that worker's completion channel and the manager inbox together.
+Queued human steering and worker messages wake the same tool and the next
+model boundary consumes the inbox. Already collected results that remain in the
+live roster do not cause a wake while a listed worker is still running.
+An explicit observation deadline, turn cancellation and worker watchdogs
+still apply. Existing progress pulses keep the desktop view responsive while
+the event wait is active. The manager middleware admits the exact selected
+wait result and settles its generations with the corresponding history
+entry under the Registry lock. An interrupt that replaces a prepared result
+leaves that result available for collection in the same turn.
 The gate applies to a manager's natural completion. Exhausting a ReAct slice
 is not that attempt; resource limits and externally completed or blocked goals
 retain their existing termination boundary rather than gaining a collection pause.
 Human preemption and existing scheduled-check completion eligibility precede
 collection admission. An empty failed check keeps its original error/ownership
 semantics and cannot be converted into a worker-collection pause.
+
+In an ordinary interactive turn, a verified manager update can be published
+while a successor is running if real, paired manager tool receipts first show
+a terminal `wait_agents` result and then a successful explicit `resume_agent`
+for the next generation of every pending worker. The answer and its
+`worker_progress` receipt commit together. Each successor can authorize one
+update and remains pending in the original running turn. The manager wakes on
+completion or human steering, then still owes a real collection or explicit
+close before finishing. Stop cancels the original registry. A restored accepted
+progress row cannot supply a terminal answer. A successful candidate check
+after a retry records `classification_recovered`; PC and phone retire the
+earlier waiting notices for that candidate while Trace retains the receipts.
 
 Without a currently executable goal or active same-thread wake, an early final
 is withheld and receives one same-turn correction with the original worker IDs.
@@ -489,7 +591,16 @@ the engine may wait for that exact set to finish and durably consume one automat
 wake per turn. It then continues collection without renewing the correction
 allowance; actual wait/close receipts are still required. Finished uncollected
 entries, changed/unknown identities or an already consumed wake require human
-Continue/Stop. Ordinary iteration pauses remain human-only. Continue allows one
+Continue/Stop. The last automatic goal continuation, with no active same-thread
+wake, is the exception for known running generations: `goal_worker_wait.go`
+waits for that exact set and re-enters the manager after each resume. The wait
+writes no `max_iterations`, `workers_collection_resumed` or human card, and it
+does not consume the ordinary wake. Finished or mixed debt on that turn still
+uses the one correction and human pause. Recovery of an already-open human
+pause for the same running generation appends only `max_iterations_continued`
+before waiting; that receipt does not renew the ordinary wake.
+`models/lifecycle/GoalFinalWorkerWait.tla` checks the decision.
+Ordinary iteration pauses remain human-only. Continue allows one
 further attempt but does not renew the automatic wake; Stop or declining cancels.
 Checkpoints and event
 replay retain collection state, the allowance and an existing human pause across
@@ -660,7 +771,11 @@ The fallback keeps the saved preference for a later recording. PC dictation
 updates the existing durable draft, and phone dictation edits its composer.
 Playback extracts Markdown prose,
 skips fenced code, and sequences bounded speech segments through one cancelable
-player. Selecting PCM enables incremental 24 kHz mono S16LE playback for PC/Web
+player. The renderer chooses the read-aloud language once from the whole prose
+and carries that choice through HTTP or Pairlink for every segment. The active
+speech model resolves the selected language to one configured `voice`. Phones
+calling a Gateway directly resolve it against their own authorized declaration.
+Selecting PCM enables incremental 24 kHz mono S16LE playback for PC/Web
 and direct phone HTTP calls. The Go service retains model ownership and
 configuration/timeout cancellation through the response reader's lifetime and
 flushes each chunk. The shared renderer consumes raw PCM or OpenAI speech SSE,
@@ -708,10 +823,10 @@ PC and paired-phone model choices: the server's explicit conversation default,
 or the `conversation` alias when no default is given. Other functional bindings
 remain available to their own callers, even when their transport type is `chat`.
 Original gateway catalogs retain their ordinary model-type filtering.
-The projection exists only in
-memory: `internal/config` rejects the reserved prefix in `models.providers`, and
-`models.default_source` (`account`/`provider`, migrated from the old
-default-provider rule) picks which one a new conversation starts on.
+The projection exists only in memory. `internal/config` rejects the reserved
+prefix in `models.providers`. `models.default_source` (`account`/`provider`,
+migrated from the old default-provider rule) picks which one a new conversation
+starts on.
 The client has LOCAL and gateway execution sources. The persisted default name
 `fofa` remains compatible. `provider.ModelPolicy` projects the active source,
 server edit permission and functional defaults. LOCAL preserves signed-in catalogs beside personal providers without applying a managed selection lock. Editable gateways combine their preset with scoped explicit overrides;
@@ -747,7 +862,12 @@ the guidance text stays out of meta/settings and is traced only as a length.
 
 Debug mode switching persists while turns and workers keep the model client they
 already opened. The write lock excludes new source admission during the save.
+The PC refreshes model policy and choices together after the switch. An in-flight
+sidebar poll can still update its listing while keeping the newer mode.
 Chat rechecks policy after a cooldown and releases its read hold before HTTP.
+If account discovery was interrupted while waiting, the recheck requests one
+refresh from the discovery owner and validates the renewed grant against the
+bound client. A valid grant lets the same model retry proceed over HTTP.
 An admitted reply can finish on its bound source while new work picks up the
 saved mode. Embeddings hold admission only while resolving a source. Audio,
 decisions and legacy fixed-role requests keep their existing holds. Backup,
@@ -862,6 +982,10 @@ installer claims the existing exclusive launch guard, rechecks the lease and
 records supervised ownership. The system service then starts on the same
 data path. A competing standalone launch can win before that claim and
 refuse adoption. An enabled unit remains available to retry a failed start.
+A running standalone engine needs pidfd for automatic retirement. Hosts
+without pidfd can be adopted after the existing launcher stops the engine.
+Systemd 219 uses a generated simple service verified through its loaded
+fragment, main process and kernel control group.
 
 For an eligible Linux boot service, Pairlink `meta` advertises protected
 updates. The engine verifies the official package and checkpoints via C-027.
@@ -873,7 +997,10 @@ work and HTTP mutations remain closed. The supervisor syncs promotion before
 opening the private activation pipe. Boot restores the prior slot for an
 unconfirmed trial and loads the committed image after promotion. Once work
 can run on the committed data, the supervisor restarts that version and keeps
-the prior snapshot for controlled recovery.
+the prior snapshot for controlled recovery. Filesystems without atomic
+directory exchange use individually synced no-replace renames under the
+same exclusive guard. The trial record identifies both trees, including
+when interruption leaves the live name temporarily empty.
 
 `gateway-link-upgrade.ts` also reconciles already saved anonymous PCs after
 account refresh: exact owner ID, full host public key and canonical complete
@@ -1096,8 +1223,9 @@ is created by refreshing the directory.
 
 Phone **Menu → PC timeouts** uses the separate `get_timeouts` /
 `set_timeouts` Pairlink operations. The host sends a narrow DTO with worker
-lifetime, provider IDs/labels and independent first-byte/stream-idle seconds;
-it does not send endpoint URLs, credentials or the full settings document.
+lifetime, provider IDs and labels, independent first-byte and stream-idle
+seconds, and active local Agent overrides for readback. Endpoint URLs,
+credentials and the full settings document stay on the PC.
 `internal/config/update.go` serializes saves against the latest configuration,
 clones a detached candidate, persists it atomically, then publishes it. Readers
 use snapshots; `internal/engine/config_update.go` invalidates provider caches
@@ -1208,12 +1336,12 @@ test clock and is imported only by tests.
 | `internal/lease` | exclusive `engine.lock` for one data directory (`flock`, released by the kernel on death) and `engine.json` (`pid`, `url`, `mock`, `started_at`, `version`, `exe_dev`, `exe_ino`, `startup`). Discover treats a dead pid as free, a live pid that will not answer `/api/meta` as unreachable, and a mock mismatch as a different lease. A shell that arrives while the lock is held but `engine.json` is not published yet waits for that process to listen and attaches; the losing spawn is not a failed engine. A different live version or executable identity triggers replacement. The launcher uses `POST /api/engine/restart` and waits for a durable positive acknowledgement before signalling a capable engine. Handoff has at most 20s; process exit and new listener readiness target the remainder of 30s. Once handoff is irreversible, expiry cannot terminate the sole replacement; restoration runs after publication. An older engine without the endpoint gets a bounded quiet wait and automatic recovery without terminal input. A failed checkpoint is an explicit launch error, never permission to discard progress. The idle rule is a pure function of connected shells, the phone hub, running turns, active background workers and restart handoff. |
 | `internal/wakeup` | process-wide sleep assertion for phone remote. `Set` is idempotent. Darwin uses `caffeinate -s -w <pid>` (AC-only); Linux `systemd-inhibit` when present; Windows `SetThreadExecutionState`. Tests install a recorder so `go test` does not caffeinate the builder. |
 | `internal/remote` | phone RPC over pairlink: QR offers, sealed JSON (`hello`/`list`/`more`/`open`/`start`/`send`/`steer`/`followup_drop`/`followup_steer`/`preempt`/`stop`/`answer`/`watch`/`unwatch`/`log`/`run_now`/`cancel_wait`/`resume_goal`/`catalog`/`tune`/`put`). `hello` stores the phone's model line on `remote_devices` keyed by the link fingerprint so `GET /api/remote/bindings` can show a name, not only hex. OK replies include `host` (`remote.display_name`) so the phone chip is this PC, not the hub hostname. `watch` with `since` 0 returns a live-edge snapshot (at most 24 stored events from the last turn) as the RPC `ready` `{events, more, seq, status}` (`status.waiting` / `status.wake` while a thread wait is parked); `log` `{before}` (or `before` 0 = older than that window, size `watch_events`) pages older events when the phone pulls up. Live and lagged catch-up still push `event`; goal/schedule/`done` frames include `status` so a parked `/goal` is not idle. Same kinds as desktop SSE (`PushKinds` frozen against `frontend/src/lib/stream.ts`), seq-identical, bodies clipped (`event_chars`, empty `spawned` text, 64KiB sealed frame; JSON leaves room for the seal and the host name). `list.running[].action` and `list.threads[].summary` are human one-liners (`preview.go`): findings / command / assistant prose, never a `tool_call` envelope. A parked wait has no live turn to preview, so its `action` is the thread's own summary — an In progress row that is only a title and a Waiting badge says nothing about what is being waited on. `list` drops a roster thread from `threads` so Recents does not repeat it and it does not consume `thread_limit`, which makes `running[].last_active_at` the only place a wait's age can come from. `running[].project_id` names the folder so the phone can list that same row under the project. `list.threads` is the idle recents page (`thread_limit`); live rows are `list.running` and do not consume that quota. `more` pages that idle list. A later first-page `list` patches page one and keeps rows already loaded with `more`. `catalog` lists ready models and reasoning levels with no keys or URLs. `tune` sets this conversation's provider, model, and reasoning. `put` stages a file in 36KiB chunks (256MiB cap, same as a desktop upload); an image is vision and anything else is a workspace file. Text with no attachments while a turn runs is a follow-up; attachments while a turn runs steer. Does not expose loopback `/api` to the internet. |
-| `mobile/` | Capacitor iOS (`ios/`, Swift Package Manager) and Android (`android/`) apps plus the web shell. Scan QR opens a live viewfinder on a `pairlink:v1:…` QR (frame, a beam that sweeps the frame, a short chime when it reads) and is the product path; paste is the same URI. After bind, a live turn (or the last thread this phone opened, including a parked wait) opens immediately; otherwise the inbox lists In progress (five, then More), then each project and Recents with their own first page (`thread_limit`; live rows do not consume that quota). More pages that section (`list.groups`, `more.group`); a host without groups still has one idle-list More; a later first-page list patches page one and keeps rows already loaded with more. Opening a conversation that has nothing painted yet shows a loading status instead of a blank transcript. A relaunch with saved tickets paints host chips (this PC's `host` name) and a connecting skeleton; the scan form is only when nothing is saved — no ticket and no model — or after Unlink of the last PC when no model remains. Add a PC is a side sheet opened from the menu. The chrome names the selected PC. Search and New chat sit below the conversation list. The inbox follows the visible viewport while the search keyboard is open, keeping the footer above the keyboard. Each project row folds, and the icon on its right opens New chat already in that project (a project with no threads still has the row). A live conversation stays under its project as well as in In progress. New chat is its own screen (`new-chat-screen.tsx`): which PC, which project, then the message. Inbox rows are cards: a state badge (Running / Waiting / Waiting for an answer, `inbox-row.tsx`) and the row's age (`lib/when.ts`, a clock running ahead reads as now). A parked wait is In progress with **Waiting** and the thread's own summary, not a quiet Recent row. Pulling the list past the top reloads the roster (`pull-to-refresh.tsx`); an empty inbox says so. Inbox subtitles are human text (`inboxPreview`): findings, a command, or assistant prose — not `schedule_wake({…})` / `report_schedule({…})` / `memory({…})`. Opening a conversation shows the standing `/goal` (Pursuing / Done / Blocked / Paused) and, while idle, the wait banner with next check, **Run now** and **Cancel wait**. A tap paints the chrome from the listing immediately; `watch` then folds a live-edge snapshot (not the whole last turn) and jumps to the tail; **Earlier** sits above the log (pulling up also pages). User and assistant text is markdown (GFM, math). The phone defaults to the compact transcript: groups containing tools fold into one row; reasoning-only groups use each thought’s own disclosure directly. An answer stays visible and splits the group. The live tail is Thinking / Planning next moves / Editing / Reading / Exec. Open a tool group for the pieces; each reasoning entry has its own initially closed `PhoneThought` disclosure (`mobile/src/components/thought.tsx`). Only its own button mounts the complete text; same-ID streaming and completion retain the choice, while closing and remounting the outer row resets its details closed. Direct-model and sub-agent logs share it. Answers stay visible and tool disclosures keep their existing behavior. A tool body stays a field preview, not packed JSON. A `progress` pulse is dropped (desktop live chrome, not a chat row). `wait_agents` is a status-count chip, not the `elapsed_ms` roster. Schedule kinds are the same one-liners as desktop (armed / fired / cancelled); `schedule_wake` / `cancel_schedule` tool rows stay off the transcript (the schedule events already notice); a findings `report_schedule` is that prose as a notice, and a quiet report is omitted. The transcript is bottom-aligned so a short thread rests on the composer, and scrolling off the tail raises **Jump to latest**. Answering inside a conversation is the composer (`composer.tsx`): a growing rounded box capped so the keyboard cannot eat the last answer, Enter sends (Shift+Enter and an IME candidate list do not), and the send options offer insertion into a live turn. The same box picks a ready model and a thinking level (`catalog` / `tune`). Add is the first control: it attaches files (`put`) and, in a PC conversation or new chat, lists `/goal`, `/plan` and `/image`; typing `/` filters that list even after draft text. An explicit `/plan` or `/image` pick places it before that text. Direct model chat offers `/image` for a selected Gateway source with authorized image generation. Compact stays on the PC. An image is vision, anything else is a workspace file. The phone uploads, then calls `send` or `steer`; the PC decides whether that is a follow-up, a steer, or a new turn. The app talks to a `RemoteLink` (`lib/link.ts`), which is the sealed `DeviceLink` in the product and a scripted offline host under `?mock=1` (`lib/mock-link.ts`) — conversations live on that host, not on a link, because one PC down two sockets is still one PC. That is what lets Playwright reach the inbox and a conversation at all. The phone opens the PC conversation workspace with read-only `files` and `file_chunk` Pairlink RPCs (`internal/remote/files.go`, `mobile/src/components/file-browser.tsx`), sharing the PC file tree while paging replies under the sealed frame cap. File reads use workspace-root resolution so symlinks cannot escape; the phone bounds complete reads and renders agent HTML/SVG as text instead of same-origin markup. `text-file-preview.tsx` selects the existing phone Markdown renderer by suffix and imports the pure desktop `frontend/src/lib/source-highlight.ts` lexer for source colors; no second language catalog is maintained. Unknown or large text stays complete plain text. Full Settings, PTY and Trace stay on the PC; the paired phone exposes the separate PC timeout controls. The composer can still attach a file or an image. Menu → Models saves an OpenAI-compatible endpoint on the phone (chat completions or responses). After one is saved, a Chat tab is on that same row, including when no PC is bound. That chat calls the endpoint from the phone (`openai-client.ts`). Discover uses CapacitorHttp so the webview origin is not the caller. A completion is `StreamBody` (`stream-body.ts`; iOS `URLSession` data callbacks, Android `HttpURLConnection` reads) because CapacitorHttp returns a POST body in one piece. Tokens and the thought update the same compact row as a PC thread. A responses call that sets a thinking level also asks for a summary, which is the text that API returns. A responses front that rejects an image part as having no chat completions equivalent is asked once more on chat completions. A rejected reasoning summary is omitted and the responses call is tried again. Image bytes and decoded file text stay in memory for the session and are not written next to the pairing ticket. WebSocket relay only (UDP hole-punch lives in the Go client). The ticket socket keepalives with punch-ping data frames and reconnects a drop; the inbox paints a banner instead of staying clickable-but-dead. The host-chip dot is liveness (green while the socket is up, gray while it is not, red pulse while reconnecting); relay versus direct stays on the dot's title. A failure distinguishes a socket that got no answer from a server refusal, and keeps the machine reason or the server's text. Launcher and splash are the desktop `appicon.png` mark (`go run ./mobile/scripts/genicons.go`), not Capacitor's default lattice. Official account mode has a configurable default Gateway; anonymous QR offers carry their own Hub URL. Android's system back asks `window.__zwaiAndroidBack` (`mobile/src/lib/android-back.ts`, `MainActivity`): A model sheet or Add a PC pops first, then the new-conversation screen, then an open PC conversation, then a direct-model thread, and only the inbox, the chat list, or the unbound scan screen finishes the activity. The installed Android app checks GitHub Releases itself (`mobile/src/lib/app-update.ts`) and hands the downloaded `zwai-*-android.apk` to the system installer. The root update provider and banner stay mounted across phone navigation; the banner and menu sheet share one active download and progress listener. The native bridge serializes download and installer handoff against the shared cache file. The automatic bar stays quiet in the browser, on iOS and when the request fails. Menu → Check for updates shows the active download or requests a fresh check, reports when this build is current, asks before an install and shows feed errors. Not now on the automatic bar dismisses that version from the bar. |
+| `mobile/` | Capacitor iOS (`ios/`, Swift Package Manager) and Android (`android/`) apps plus the web shell. Scan QR opens a live viewfinder on a `pairlink:v1:…` QR (frame, a beam that sweeps the frame, a short chime when it reads) and is the product path; paste is the same URI. After bind, a live turn (or the last thread this phone opened, including a parked wait) opens immediately; otherwise the inbox lists In progress (five, then More), then each project and Recents with their own first page (`thread_limit`; live rows do not consume that quota). More pages that section (`list.groups`, `more.group`); a host without groups still has one idle-list More; a later first-page list patches page one and keeps rows already loaded with more. Opening a conversation that has nothing painted yet shows a loading status instead of a blank transcript. A relaunch with saved tickets paints host chips (this PC's `host` name) and a connecting skeleton; the scan form is only when nothing is saved — no ticket and no model — or after Unlink of the last PC when no model remains. Add a PC is a side sheet opened from the menu. The chrome names the selected PC. Search and New chat sit below the conversation list. The inbox follows the visible viewport while the search keyboard is open, keeping the footer above the keyboard. Each project row folds, and the icon on its right opens New chat already in that project (a project with no threads still has the row). A live conversation stays under its project as well as in In progress. New chat is its own screen (`new-chat-screen.tsx`): which PC, which project, then the message. Inbox rows are cards: a state badge (Running / Waiting / Waiting for an answer, `inbox-row.tsx`) and the row's age (`lib/when.ts`, a clock running ahead reads as now). A parked wait is In progress with **Waiting** and the thread's own summary, not a quiet Recent row. Pulling the list past the top reloads the roster (`pull-to-refresh.tsx`); an empty inbox says so. Inbox subtitles are human text (`inboxPreview`): findings, a command, or assistant prose — not `schedule_wake({…})` / `report_schedule({…})` / `memory({…})`. Opening a conversation shows the standing `/goal` (Pursuing / Done / Blocked / Paused) and, while idle, the wait banner with the next check, last check when recorded, **Run now** and **Cancel wait**. A tap paints the chrome from the listing immediately; `watch` then folds a live-edge snapshot (not the whole last turn) and jumps to the tail; **Earlier** sits above the log (pulling up also pages). User and assistant text is markdown (GFM, math). The phone defaults to the compact transcript: groups containing tools fold into one row; reasoning-only groups use each thought’s own disclosure directly. An answer stays visible and splits the group. The live tail is Thinking / Planning next moves / Editing / Reading / Exec. Open a tool group for the pieces; each reasoning entry has its own initially closed `PhoneThought` disclosure (`mobile/src/components/thought.tsx`). Only its own button mounts the complete text; same-ID streaming and completion retain the choice, while closing and remounting the outer row resets its details closed. Direct-model and sub-agent logs share it. Answers stay visible and tool disclosures keep their existing behavior. A tool body stays a field preview, not packed JSON. A `progress` pulse is dropped (desktop live chrome, not a chat row). `wait_agents` is a status-count chip, not the `elapsed_ms` roster. Schedule kinds are the same one-liners as desktop (armed / fired / cancelled); `schedule_wake` / `cancel_schedule` tool rows stay off the transcript (the schedule events already notice); a findings `report_schedule` shows its prose as a notice. The phone hides completed quiet checks from chat and turn navigation using the terminal disposition or the stored preview flag. The transcript is bottom-aligned so a short thread rests on the composer, and scrolling off the tail raises **Jump to latest**. Answering inside a conversation is the composer (`composer.tsx`): a growing rounded box capped so the keyboard cannot eat the last answer, Enter sends (Shift+Enter and an IME candidate list do not), and the send options offer insertion into a live turn. The same box picks a ready model and a thinking level (`catalog` / `tune`). Add is the first control: it attaches files (`put`) and, in a PC conversation or new chat, lists `/goal`, `/plan` and `/image`; typing `/` filters that list even after draft text. An explicit `/plan` or `/image` pick places it before that text. Direct model chat offers `/image` for a selected Gateway source with authorized image generation. Compact stays on the PC. An image is vision, anything else is a workspace file. The phone uploads, then calls `send` or `steer`; the PC decides whether that is a follow-up, a steer, or a new turn. The app talks to a `RemoteLink` (`lib/link.ts`), which is the sealed `DeviceLink` in the product and a scripted offline host under `?mock=1` (`lib/mock-link.ts`) — conversations live on that host, not on a link, because one PC down two sockets is still one PC. That is what lets Playwright reach the inbox and a conversation at all. The phone opens the PC conversation workspace with read-only `files` and `file_chunk` Pairlink RPCs (`internal/remote/files.go`, `mobile/src/components/file-browser.tsx`), sharing the PC file tree while paging replies under the sealed frame cap. File reads use workspace-root resolution so symlinks cannot escape; the phone bounds complete reads and renders agent HTML/SVG as text instead of same-origin markup. `text-file-preview.tsx` selects the existing phone Markdown renderer by suffix and imports the pure desktop `frontend/src/lib/source-highlight.ts` lexer for source colors; no second language catalog is maintained. Unknown or large text stays complete plain text. Full Settings, PTY and Trace stay on the PC; the paired phone exposes the separate PC timeout controls. The composer can still attach a file or an image. Menu → Models saves an OpenAI-compatible endpoint on the phone (chat completions or responses). After one is saved, a Chat tab is on that same row, including when no PC is bound. That chat calls the endpoint from the phone (`openai-client.ts`). Discover uses CapacitorHttp so the webview origin is not the caller. A completion is `StreamBody` (`stream-body.ts`; iOS `URLSession` data callbacks, Android `HttpURLConnection` reads) because CapacitorHttp returns a POST body in one piece. Tokens and the thought update the same compact row as a PC thread. A responses call that sets a thinking level also asks for a summary, which is the text that API returns. A responses front that rejects an image part as having no chat completions equivalent is asked once more on chat completions. A rejected reasoning summary is omitted and the responses call is tried again. Image bytes and decoded file text stay in memory for the session and are not written next to the pairing ticket. WebSocket relay only (UDP hole-punch lives in the Go client). The ticket socket keepalives with punch-ping data frames and reconnects a drop; the inbox paints a banner instead of staying clickable-but-dead. The host-chip dot is liveness (green while the socket is up, gray while it is not, red pulse while reconnecting); relay versus direct stays on the dot's title. A failure distinguishes a socket that got no answer from a server refusal, and keeps the machine reason or the server's text. Launcher and splash are the desktop `appicon.png` mark (`go run ./mobile/scripts/genicons.go`), not Capacitor's default lattice. Official account mode has a configurable default Gateway; anonymous QR offers carry their own Hub URL. Android's system back asks `window.__zwaiAndroidBack` (`mobile/src/lib/android-back.ts`, `MainActivity`): A model sheet or Add a PC pops first, then the new-conversation screen, then an open PC conversation, then a direct-model thread, and only the inbox, the chat list, or the unbound scan screen finishes the activity. The installed Android app checks GitHub Releases itself (`mobile/src/lib/app-update.ts`) and hands the downloaded `zwai-*-android.apk` to the system installer. The root update provider and banner stay mounted across phone navigation; the banner and menu sheet share one active download and progress listener. The native bridge serializes download and installer handoff against the shared cache file. The automatic bar stays quiet in the browser, on iOS and when the request fails. Menu → Check for updates shows the active download or requests a fresh check, reports when this build is current, asks before an install and shows feed errors. Not now on the automatic bar dismisses that version from the bar. |
 | `internal/desktop` | wails3 single window pointed at the local server URL. Hidden title bar (no NSToolbar); traffic lights are positioned from the WebView center line of the full-width 46px HTML title bar (`--macos-titlebar-height`) and the front end pads to the zoom button's measured right edge. The sidebar toggle keeps its position when the list collapses. Inspector tabs live below the bar, inside the panel. The top 46px drags natively. A title-bar double-click is a front-end `wails:drag:doubleclick` — Wails will not zoom on the second mousedown itself, because that races the drag. The Dock / taskbar mark is an embedded PNG, inset to Apple's 824/1024 icon grid, rounded to a macOS squircle at runtime, and handed to Wails as `application.Options.Icon`, so `go run` on macOS does not keep the generic Unix-exec glyph, a square canvas, or a tile larger than a bundled `.app`. On macOS, `ReexecIfUnbundled` copies that binary into `~/Library/Caches/zwai/bundles/<executable-sha256>/zwai.app` (`NSLocalNetworkUsageDescription`, stable `CFBundleIdentifier`) so Sequoia+ Local Network privacy can allow LAN model endpoints; a naked `go run` executable is identifier `a.out` and gets `no route to host` while Terminal curl works. Quit cancels the event stream so the window is not frozen waiting for it. A released Mac app checks `GET /api/update` (`internal/update`) at startup, every six hours and on a due foreground/network return. The frontend update controller serializes visible state and pauses checks during installation. The launcher sends its PID through the shell URL to presence. After confirmation, the engine serializes replacement of `zwai.app` from the GitHub Release zip `zwai-<version>-darwin-<arch>.zip`, launches a new native instance using the same data directory/offline mode, then closes registered old windows. A rejected launch command restores the previous app. The new shell uses the existing quiet-engine handoff before taking over; `restarting` is launch acceptance rather than readiness. `make desktop-release` builds the zip. `make windows-release` cross-compiles `zwai-<version>-windows-amd64.zip` and `zwai-<version>-windows-arm64.zip`; each zip's only file is `zwai.exe`. The in-app updater does not install them. `make release` uploads the Mac zip, a Windows pair when the batch lists windows, and the Android APK onto one GitHub Release. |
 | `internal/slash` | shared composer-command parse for a **whole-line** send: leading `/`, fullwidth `／`, or IME punctuation `、`; ASCII identifier name, rest is the argument. Used by the engine and the TUI so a glued CJK `/goal` cannot become a user task. PC and phone share the pure TypeScript parsing/token rules in `frontend/src/lib/slash-core.ts`; `frontend/src/lib/slash.ts` re-exports that API and supplies desktop-localized descriptions and hints. The web composer also opens the catalog on an **inline** `/` token (after existing text). The phone PC conversation and new-chat composers do the same for goal and plan, and their leading Add button lists those commands before a slash is typed. Compact stays a PC-local action. Picking **goal** / **plan** completes `/name ` in the box; wiping the token is not a pick. |
 | `internal/tui` | terminal client for `zwai tui`. It attaches to the data directory's engine over loopback HTTP (list, create, SSE, turns, follow-ups, steer, interrupt, answers, `/model` and `/reason` as thread patches) and holds a `tui` presence connection. It does not open the database or start a second swarm. No `--task` opens a composer on the latest conversation and keeps the session; `--task` is stored as a turn and the process can exit when that turn settles. `--goal` / `--plan` without `--task` start immediately and still keep the composer after that run ends. `/` opens a Codex-style command popup (`/goal`, `/plan`, `/model`, `/reason`, `/clear`, `/help`, `/exit`; aliases stay hidden until typed). `/goal`, `/plan` and `/implement` are sent to the engine, so the draft is that conversation's `plans/<thread>/PLAN.md`, not a private terminal file. `ask_user` still accepts a typed answer while the turn is busy. Enter while a turn runs queues a follow-up; alt+enter steers; ctrl+x stops the turn and stays on the screen. Enter on `/model` or `/reason` with a name patches the conversation. The idle composer parks the real terminal cursor at the insert point so IME preedit is not drawn at column 0 (bubbletea v1 homes the hardware cursor after each frame). A `schedule_wake` / `cancel_schedule` / findings `report_schedule` is a one-line status notice; quiet reports and skips stay off that line. There is no inbox. |
 | `cmd/zwai` | subcommand table: `desktop`, `web`, `engine`, `tui`, `trace`, `config`. `desktop` / `web` / `tui` call `ensureEngine` and attach. `engine` is the process that holds the lock. |
-| `frontend/` | React + TypeScript + Tailwind + shadcn/ui. `go:embed` in `frontend/embed.go` is the shipped binary; from a checkout `frontend.Load` rebuilds `dist/` when the sources changed (`//go:generate go run generate.go`, same path as `make frontend`) and returns that directory, because embed is a compile-time snapshot and a clone only has `dist/.gitkeep`. The HTTP server copies the tree into memory at start so a later Vite rebuild cannot delete hashed JS out from under a live window, and a missing `/assets/*` file is a 404 rather than the SPA shell (WebKit will not execute HTML as a module). `npm install` uses `registry.npmjs.org` (project `.npmrc`) so a user-level mirror cannot write lockfile tarball hosts that npm 12 then refuses as remote packages. Chrome strings go through `frontend/src/lib/i18n.ts` (`en` / `zh`); the pin is `ui.locale` in `config.yaml` plus a `localStorage` cache, because desktop binds a random loopback. Typeface, size and conversation column width ride `ui.font` / `ui.ui_font_size` / `ui.font_size` / `ui.content_width` the same way. `ui.palette` (`zwai` / `fofa`) swaps the named color set (`html[data-palette]`; FOFA is DESIGN 7.2 / fofa.info); light / dark is still the app-menu pin. `ui_font_size` scales chrome (`--chrome-font-size`) and directory row/gap density; `font_size` scales conversation text (`--ui-font-size`) and must not pack the list. The title-bar width control (and ⌘K) flips `content_width` between the reading column and a fill that sits against the sidebars. A leftmost rail switches between Projects (the default list), Conversations and Scheduled; those lists are not stacked in one scroll or drawn over the task. Projects is pinned topics (`PATCH pinned`) plus project folders with nested conversations. Conversations is the no-project list, and New conversation is only on that list. Boot leaves the center on the home page with no conversation selected and leaves the rail on the last list. `⌘B` hides the list column and leaves the rail. **Scheduled** (a page trigger with no unread count on the icon, not a fold; `aria-current="page"` while open; the wait list is that nav column and the editor is the task column; the conversation Agents/Files/Trace rail stays off, like Settings; New task opens the task column (task description, Details Runs in + Project, Frequency; a short inbox name is generated; Expand hides the list so a long instruction is readable); `skipped_busy` alerts on the page). Schedule state lives in `frontend/src/store/app-schedule.ts` so `App.tsx` does not re-render for the inbox. An active thread wake on the open conversation is a one-line composer pin next to `/goal` (named Run now / Cancel wait as icon controls). The armed-wait notice still labels those two actions. The banner hides while that conversation is working. The sidebar listing tick also refreshes `GET /api/schedules` (a dropped GET does not toast) so a replayed arm chip cannot freeze the banner on the first `next_run_at`; a later GET or fire wins. `schedule_skipped` refreshes that list too — a busy tick advances the due time. A parked wait still marks the sidebar row with a breathing clock (`waitingThreadIds`, listing `waiting`) and the title bar says Waiting instead of Idle (`status.waiting`, kept across `done`); a live turn on that row still uses the progress dot. A conversation blocked on `ask_user` uses a pinging question mark (`askingThreadIds` / `thread.awaiting_answer`) and the title bar says **Your turn** instead of Working — the working pulse means the swarm is busy, not that the human has to pick. A project folder or Recents shows the five conversations active in the last seven days; the rest sit behind Show more. A project folder icon is the fold control (open vs closed directory). A running conversation's progress occupies that same column. A folder that contains a running conversation or a parked wait stays open like the active one, so the mark is visible without clicking in; an explicitly collapsed folder keeps a progress mark (or the wait clock, or the ask ping) on the directory glyph. Reorder is a title drag past 8px, with no grip glyph. Section headers and folders remember expand/collapse in `localStorage`. Skills stay behind `GET /api/projects/:id/skills/:name` and the Memory tab; `GET /api/projects` still carries the skill index for that panel. A drop in the sidebar is `PUT /api/threads/reorder` or `PUT /api/projects/reorder` (a click selects; a drag past 8px reorders, including from the title). The title-bar terminal (⌘J) is a bottom PTY; each click starts a new session whose working directory is the open conversation's workspace (the project's directory when it has one). |
+| `frontend/` | React + TypeScript + Tailwind + shadcn/ui. `go:embed` in `frontend/embed.go` is the shipped binary; from a checkout `frontend.Load` rebuilds `dist/` when the sources changed (`//go:generate go run generate.go`, same path as `make frontend`) and returns that directory, because embed is a compile-time snapshot and a clone only has `dist/.gitkeep`. The HTTP server copies the tree into memory at start so a later Vite rebuild cannot delete hashed JS out from under a live window, and a missing `/assets/*` file is a 404 rather than the SPA shell (WebKit will not execute HTML as a module). `npm install` uses `registry.npmjs.org` (project `.npmrc`) so a user-level mirror cannot write lockfile tarball hosts that npm 12 then refuses as remote packages. Chrome strings go through `frontend/src/lib/i18n.ts` (`en` / `zh`); the pin is `ui.locale` in `config.yaml` plus a `localStorage` cache, because desktop binds a random loopback. Typeface, size and conversation column width ride `ui.font` / `ui.ui_font_size` / `ui.font_size` / `ui.content_width` the same way. `ui.palette` (`zwai` / `fofa`) swaps the named color set (`html[data-palette]`; FOFA is DESIGN 7.2 / fofa.info); light / dark is still the app-menu pin. `ui_font_size` scales chrome (`--chrome-font-size`) and directory row/gap density; `font_size` scales conversation text (`--ui-font-size`) and must not pack the list. The title-bar width control (and ⌘K) flips `content_width` between the reading column and a fill that sits against the sidebars. A leftmost rail switches between Projects (the default list), Conversations and Scheduled; those lists are not stacked in one scroll or drawn over the task. Projects is pinned topics (`PATCH pinned`) plus project folders with nested conversations. Conversations is the no-project list, and New conversation is only on that list. Boot leaves the center on the home page with no conversation selected and leaves the rail on the last list. `⌘B` hides the list column and leaves the rail. **Scheduled** (a page trigger with no unread count on the icon, not a fold; `aria-current="page"` while open; the wait list is that nav column and the editor is the task column; the conversation Agents/Files/Trace rail stays off, like Settings; New task opens the task column (task description, Details Runs in + Project, Frequency; a short inbox name is generated; Expand hides the list so a long instruction is readable); `skipped_busy` alerts on the page). Schedule state lives in `frontend/src/store/app-schedule.ts` so `App.tsx` does not re-render for the inbox. An active thread wake on the open conversation is a composer pin next to `/goal` (named Run now / Cancel wait as icon controls). The armed-wait notice labels those two actions. The pin, armed-wait notice and schedule list read the last check time from the live row once it has run. The banner hides while that conversation is working. The sidebar listing tick also refreshes `GET /api/schedules` (a dropped GET does not toast) so a replayed arm chip cannot freeze the banner on the first `next_run_at`; a later GET or fire wins. `schedule_skipped` refreshes that list too — a busy tick advances the due time. A parked wait still marks the sidebar row with a breathing clock (`waitingThreadIds`, listing `waiting`) and the title bar says Waiting instead of Idle (`status.waiting`, kept across `done`); a live turn on that row still uses the progress dot. A conversation blocked on `ask_user` uses a pinging question mark (`askingThreadIds` / `thread.awaiting_answer`) and the title bar says **Your turn** instead of Working — the working pulse means the swarm is busy, not that the human has to pick. A project folder or Recents shows the five conversations active in the last seven days; the rest sit behind Show more. A project folder icon is the fold control (open vs closed directory). A running conversation's progress occupies that same column. A folder that contains a running conversation or a parked wait stays open like the active one, so the mark is visible without clicking in; an explicitly collapsed folder keeps a progress mark (or the wait clock, or the ask ping) on the directory glyph. Reorder is a title drag past 8px, with no grip glyph. Section headers and folders remember expand/collapse in `localStorage`. Skills stay behind `GET /api/projects/:id/skills/:name` and the Memory tab; `GET /api/projects` still carries the skill index for that panel. A drop in the sidebar is `PUT /api/threads/reorder` or `PUT /api/projects/reorder` (a click selects; a drag past 8px reorders, including from the title). The title-bar terminal (⌘J) is a bottom PTY; each click starts a new session whose working directory is the open conversation's workspace (the project's directory when it has one). |
 
 Workspace `web_fetch` keeps the upstream HTTP-first path and the host
 parameter/result wrappers. A DataDome-signalled HTTP 401/403 may invoke its
@@ -1321,6 +1449,13 @@ as other configured tools.
 
 ## Model service recovery
 
+The provider pool applies `model_timeouts` at chat client construction. These
+local Agent preferences apply to both account and personal providers. A
+positive value overrides the corresponding provider budget, and zero inherits
+it. An active client keeps its response-header and stream-idle limits. New
+clients, including those opened for a stored turn's Retry, read the saved
+preferences. The separate worker watchdog uses `swarm.agent_timeout_seconds`.
+
 Chat requests obtained from `provider.Pool` share an in-process recovery gate
 by URL origin, across provider IDs, models, roles and turns. Healthy calls stay
 concurrent. A transient service/transport failure starts a 5/10/20/30-second
@@ -1345,6 +1480,18 @@ sibling recovery requests. Diagnostic lines, payloads and read errors reach
 the original decoder.
 The Responses adapter instead requires a valid `response.completed` event before
 projecting an explicit finish reason; a raw `[DONE]` is not a Responses completion.
+A peer `INTERNAL_ERROR` read from an actual HTTP/2 response participates in
+the same origin cooldown. For a worker using an ordinary function-only model
+adapter or the independently authorized direct Gateway catalog, a reset
+before a terminal frame or tool-call fragment grants one retry of that
+model round. The worker closes and joins the failed ADK runner, then starts
+the replacement with the pre-model state, completed tool receipts, the same
+worker identity, and the remaining rounds and watchdog deadline. API error
+prose, hosted execution, and caller cancellation cannot grant this retry.
+The interrupted output keeps its original message ID and transport cause.
+A replacement must acquire its response stream before it can mark the old
+output recovered. Trace records each HTTP attempt and the original reset.
+
 Cancellation releases a probe without clearing the failure streak. A caller
 abandoning a stream must cancel its request context: closing the Eino reader
 alone does not interrupt the SDK's blocked receive. Stop cancels that context.
@@ -1354,6 +1501,31 @@ engine sends the manager's ordinary function declarations and reads the public
 answer or terminal error. An explicit hosted MCP failure ends the turn without
 an automatic manager resend or a new model-origin cooldown. Earlier tool
 rounds may already have executed and incurred usage.
+
+For negotiated Responses continuation, a known preflight refusal can rebuild
+the full local input once, keeping settled tool results. The exact storage
+preflight refusal disables storage for that send. An unavailable pinned route
+clears the parent and rebuilds without the pin. The separate unpinned origin
+route policy below still uses its own HTTP evidence. A typed
+`response_state_unavailable` that returns from the adapter ends the attempt.
+The adapter owns its automatic recovery budget. A refused stateless fallback,
+a state commit failure in an HTTP error or stream, or a storage failure of
+unknown phase returns directly. Model and hosted tool work may have executed
+before a response commit failure.
+
+On managed Chat Completions and Responses routes, the typed Gateway code
+`logging_unavailable` can come before sending upstream or after execution.
+The host ends the attempt and reports an unknown outcome without an automatic
+resend or new origin cooldown. Settled tool results remain in the turn.
+
+Trace records eligible continuation refusals and ambiguous Gateway failures as
+`model_attempt_rejected` events, with the wire status, recognized code, phase,
+recovery decision and validated Gateway request ID when available. The
+decision describes what the adapter allowed. Stop can cancel the request before
+the allowed send. A wire-confirmed unpinned Responses route refusal records
+`return_refusal` on every attempt, including the final exhausted probe. The
+existing origin policy decides what follows. Trace stores attempt metadata
+separately from the logical model call and its usage.
 Account capability checks reuse the tracked request's admission and source-policy
 hold. Per-agent telemetry keeps that same gate identity, so a cancelled cooldown
 records only the wait and never an HTTP call. Capability revocation is still
@@ -1403,8 +1575,9 @@ Desktop/Web notice details aggregate callers from those receipts, including
 zero-duration waits attached to an existing notice, without creating workers.
 Rewind removes caller observations at or after its cut. The explanation does
 not infer a failure of every waiting caller or identify the cooldown trigger.
-Classification recovery instead uses `scope: "schedule_answer"`, candidate ID
-and a failure/deferred code, with separate readable notices. Its isolated
+Classification recovery uses `scope: "schedule_answer"`, the candidate ID and a
+failure or deferred code. Chat displays transport recovery; invalid-response
+attempts and invalid-budget deferral stay in Trace. The isolated
 requests cannot start, recover or wait on this origin gate. Discovery and
 embeddings retain their separate clients; no cross-process or server-wide rate
 limit is implied. See `C-029` and
@@ -1533,8 +1706,13 @@ worker before closing SQLite.
    One turn per conversation
    at a time; a second request while one runs returns `409` — except
    a live `/goal`, which steers this turn, and
-   `from_event_seq`, which interrupts, truncates from that `user_message`,
-   and starts again at that position. Ordinary Enter while running **queues a
+   `from_event_seq`, which prepares the replacement, interrupts the active
+   turn if needed, and commits the cut, its replay marker and the new input
+   together. A history report commits its request marker with the admitted
+   turn and input. Plan implementation commits its marker with the accepted
+   draft and execution mode so recovery preserves the original implementation
+   identity. A rejected edit preserves the original timeline. The PC editor
+   reopens with the submitted text after a refusal. Ordinary Enter while running **queues a
    follow-up** with its attachments (`POST /api/threads/:id/deliver`, mode
    `queue`). The queued message starts as the next turn after completion or
    failure. Stop, cancellation and restart keep it queued.
@@ -1576,13 +1754,20 @@ worker before closing SQLite.
    for a legacy conversation. The registry's `ToolOutputBinder` is
    `tools.BindExecOutput`: live `exec` chunks become `tool_delta` events; other
    tools are left alone. The model still receives one JSON `tool_result`.
-   `/plan` on an idle conversation sets
-   `plan_mode` (a live turn is `409 busy`: the tool table is already built).
+   `/plan` on an idle conversation sets `plan_mode`. A live turn returns
+   `409 busy`. A prepared start with a superseded tool set or plan revision
+   returns `409 plan_changed`. Implementation changes the mode together with
+   the admitted turn and the accepted plan revision. Saving a plan and
+   committing its implementation share a short lock.
    While planning, write/edit/exec and similar are unmounted; `ask_user` and
    `propose_plan` stay. Entering plan pauses an open `/goal`. `ask_user` is a
    manager-only tool that blocks the same ReAct turn (`awaiting_answer`) until
    `POST /api/threads/:id/answers`. Composer Enter while waiting is Other, not
-   a follow-up. Workers cannot ask. `propose_plan` writes
+   a follow-up. Answers bind to the shown turn and call when the client has
+   those identities. The first valid answer owns the receipt through waiter
+   pickup and handoff. During parallel tool execution, one admitted question
+   owns that slot and sibling calls receive a tool error. Workers cannot ask.
+   `propose_plan` writes
    `$ZWAI_HOME/plans/<thread>/PLAN.md` and emits `plan_updated`. Implement
    clears the flag, remounts those tools, and starts an execute turn with a
    generic cue (it does not resume a paused `/goal`).
@@ -1745,9 +1930,15 @@ worker before closing SQLite.
    tools through the existing findings fallback. Only a blank final with no
    real tool result or report preserves the transcript and continues once
    in the same registry/turn; a second empty response remains an error.
-   Model-error cleanup results are excluded. Explicit quiet reports retain
-   precedence over final text. Ending a check does not prove external work
-   or replace the standing goal completion boundary. Ordinary turns also obey
+   Model-error cleanup results are excluded. Explicit empty reports retain
+   precedence over final text for schedule findings and unread. Separate Chat
+   visibility is decided on the successful terminal event. Run now and a
+   live transcript view at any point during a scheduled check retain the
+   turn across navigation, replay and recovery. The PC's visible conversation
+   stream and the paired phone's current foreground transcript register
+   views. An unattended successful check with no findings hides its turn and
+   late review notice from Chat after completion. Ending a check does not
+   prove external work or replace the standing goal completion boundary. Ordinary turns also obey
    the worker-collection admission boundary described above.
 3. The manager's system prompt is generated per turn from the live toolset, the
    workspace path and a snapshot of the host
@@ -2136,9 +2327,10 @@ the turn, and tool results report the live write outcome. Regression coverage:
    from the full persisted conversation history before clipping the selected
    source transcript. These deterministic facts precede the bounded briefing and
    prose, distinguish restored IDs from new creations, and count refused calls
-   without inventing workers. A failed full-history read skips that model review
-   and records the reason instead of asserting zero creations from missing
-   evidence; the successful turn still retains deterministic skill-family fold.
+   without inventing workers. If the current turn or conversation history
+   cannot be read, the engine logs the reason and skips the model review.
+   The successful turn still runs deterministic skill-family folding.
+   With automatic review disabled, folding needs neither event query.
    The lifecycle preamble is corrective context, not an event source that an
    `apply_memory_review` operation can cite. Failed-turn human-only review receives
    neither this preamble nor task/runtime/derived context.
@@ -2702,25 +2894,53 @@ this is the module and data flow.
 |---|---|
 | `internal/graph` | the kind catalog (`frontend/src/graph/kinds.json`, embedded by the `frontend` package and served by `GET /api/graph/kinds`), identity normalizers, evidence shape, request validation. No storage, no engine |
 | `internal/store/graph_*.go` | the five `graph_*` tables, identity-key merge, version checks, to-do ordering, evidence resolution, revision counting and tool-call receipts. `ApplyGraph` commits one batch in one transaction |
-| `internal/engine/graph_*.go` | the read and write tools, bounded digest, explicit extraction and legacy replay compatibility |
-| `internal/server/graph.go`, `internal/remote/graph.go` | HTTP reads, task-to-project merge and the `graph_updated` SSE frame; phone RPC |
-| `frontend/src/components/app/graph`, `mobile/src/components/work-records.tsx` | Work records scope selection and merge; one `GraphBoard` drawn from the selected snapshot |
+| `internal/engine/graph_*.go` | the read and write tools, bounded digest, explicit extraction and legacy replay compatibility; admission for manual task corrections |
+| `internal/server/graph*.go`, `internal/remote/graph*.go` | HTTP reads, task-to-project merge, manual corrections and the `graph_updated` SSE frame; paired phone RPC |
+| `frontend/src/components/app/graph`, `mobile/src/components/work-records.tsx` | Work records scope selection, merge and manual corrections; one `GraphBoard` drawn from the selected snapshot |
 | `models/graph` | graph writes, drawing, recording, revisions, owner changes and extraction admission |
 
 A graph belongs to a task or a project. Turns use their task's graph and
 freeze the tool switches (`turns.work_ledger`, `turns.work_ledger_read_only`).
-An ordinary manager can elect to write with `update_graph` from its first
-request. Workers, planning and already read-only turns use `read_graph`.
-Answer admission is independent of graph coverage. An explicit
-merge validates the selected project against current task membership and
-copies the committed task graph in one transaction. It reuses identity
-matching and additive writes and uses a project revision as its receipt.
+An ordinary manager uses `update_graph` during normal execution to record
+supported findings and reconcile open to-dos by ID and version. Workers,
+planning and already read-only turns use `read_graph`. Answer admission is
+independent of graph coverage. A successful newly admitted turn can leave
+pending local projection work. One engine-owned worker applies supported
+paired file and web receipts for that source turn with the existing replay
+keys. The store uses the persisted task binding and paired file operations to
+omit agent-written process files from the graph and record their source keys as
+processed. The same check applies to model batches. Restore can continue pending
+work and clear retires it. The worker has no model or tool execution path.
+An explicit merge validates the selected project against current task
+membership and copies the curated task graph in one transaction. It reuses
+identity matching and additive writes and uses a project revision as its receipt.
+
+A selected-text correction starts from one durable transcript event. Desktop,
+Web and paired phone submit a task and data generation. The engine admits
+the write and the store validates the original byte selection, relationship
+versions and request identity before committing a revision. The existing
+graph update path refreshes clients. The write does not start a model turn.
+
+Basic enrichment commits supported subjects before requesting explicit
+relationships for those stored identities and their original source. Its
+receipts distinguish subject and relationship stages so a later replay can
+resume incomplete work. Detailed enrichment uses its existing receipts for
+facts, revisions and to-dos. Both modes use the conversation's selected model.
 
 Writes are ordered against settings changes and turn removal. Ordinary writes
-select short numeric refs from the source list. Each ref locates a durable tool
-result under the caller's scoped identity, and the store verifies the matching
-call and result before citing it. Legacy tool-call ID citations use the same
-receipt check.
+cite an exact source excerpt on each subject, link or to-do. Each numeric
+ref locates a durable tool result under the caller's scoped identity. The
+store verifies the paired call, the original result and the unique matching
+text span. An offered ordinary passage ID carries its source ref and can
+select the full verified byte range. An explicit quotation limits the span
+to its unique match within the selected window. The stored locator includes
+byte offsets and hashes.
+Versioned link edits and new edges can commit together. Committed legacy call
+identities can still replay their original receipt.
+The ordinary write adapter reconstructs a complete provider-encoded batch
+before strict decoding. The store uses the same checked batch for native and
+recovered JSON. Diagnostic copies omit string-encoded arrays because their
+contents can include quotes and credentials.
 The writable manager's model adapter adds those refs to matching tool results
 in a request copy. A JSON object keeps its existing fields and receives an
 additional metadata field. The original messages remain available for
@@ -2728,26 +2948,42 @@ transcript storage, compaction and worker context.
 When the model already has a tool result whose receipt is still being saved,
 the adapter waits briefly for publication and verifies it in storage before
 including its ref.
-`store.ApplyGraph` checks the owner and cancellation, normalizes identity
+`store.ApplyGraph` checks the owner and cancellation, classifies new GitHub
+repository locators and normalizes identity
 keys, merges or refuses, validates evidence, assigns positions and appends a
 revision. Resume of a historical explicit extraction can still use
 `update_graph`, with the caller and source round taken from runtime context.
 
 History replay queries completed-turn receipts in bounded pages and commits
 local projections through the same writer. Each transaction binds the source
-event to its revision, so a retry reads only the unapplied receipts. Semantic
-enrichment is explicitly invoked. The conversation model receives saved
-answer excerpts in their original order, up to four per request, and returns
-source-specific proposals in a JSON object. The host owns the graph writes
-and cites the original events. The engine can split invalid or truncated
-batches into smaller requests. If a lone excerpt returns unparseable JSON,
-the engine makes one format-guided request for that excerpt. It can also
-retry a proposal refused by graph validation. Trace records the retry cause
-and source sequences.
+event to its revision, so a retry reads only the unapplied receipts. Local
+replay keeps paired successful fetches and resolvable file operations. Each
+observed file keeps its full path and commits with its optional task link in
+one transaction. Semantic enrichment is explicitly invoked. The conversation
+model receives bounded chronological windows of terminal turn evidence. The
+host includes qualifying context from recent turns and current graph rows.
+Each record cites a precise span and at least one source belonging to the
+change's terminal turn. Versioned relationship corrections preserve earlier
+assertions. A to-do preserves its original proposal evidence separately from
+settlement. The same bounded review request checks relationships and terminal
+to-do changes against their own exact current excerpts. Completion needs a
+qualifying paired result or explicit current human confirmation of the same
+action. Failed and superseded actions need evidence of their specific outcome.
+Semantic settlement updates a tracked action by its saved identity or earlier
+committed slot. An action opened earlier in the same group needs an exact
+original human request, retained as origin evidence, and separate later
+settlement evidence. Findings can still produce their supported relationships.
+An untracked terminal proposal yields a redacted Trace abstention and leaves
+its slot empty, so later proposals can resolve only the exact slot that
+committed. Generation can split or retry invalid output within bounded
+attempts. Trace records the reason and source sequences.
 
 The Work records panel uses the active conversation's live turn status for
-both graph actions. A conversation-scoped submission flag covers the gap
-before HTTP admission and survives an inspector tab remount.
+both graph actions. Desktop HTTP and paired phone RPC call the same engine
+admission and bind an explicit clear to the selected task graph owner. A
+conversation-scoped submission flag covers the pending request across panel
+remounts. The paired phone follows the admitted turn identity and replay mode
+through its existing conversation watch.
 
 Read path: `read_graph` serves the model by page or by subject id. Credential
 attributes (`secret` in the catalog) reach only that by-id read; the digest,
@@ -2756,12 +2992,20 @@ backups can strip them. The digest lists identifiers, versions and counts,
 never attribute values. The desktop panel reads
 `GET /api/threads/:id/graph` or `/api/projects/:id/graph` and refetches when
 a `graph_updated` task frame arrives (on the thread's `events` stream with
-`graph=1`). The project view polls its own graph. The phone has no event stream and polls the `graph` RPC with
-the revision it holds, so an unchanged graph costs one small frame. Oversized
+`graph=1`). The project view polls its own graph. The phone polls the `graph`
+RPC with the revision it holds, so an unchanged graph costs one small frame. Oversized
 snapshots use a bounded immutable transfer on the paired link. The phone
 assembles contiguous bytes for one owner, revision and data generation before
 publishing a picture. A subject's analysis state is derived in the front end from its to-dos and the turn's
 running state, never stored.
+
+The store applies the same legacy-record curation to snapshots, digests and
+project merges. It resolves duplicate IP identities and uses paired tool and
+write receipts to identify uncorroborated search results, directories generated
+solely from file paths and process files under a task's bound work directory.
+The shared graph canvas computes weak connectivity from its effective page. When it finds
+more than one component, a scope marker connects the components with dashed
+membership links. Those links exist only in the render data.
 
 Deleting a conversation removes the graph it owns; deleting a project removes
 the project's graph and its conversations' graphs. A backup carries the tables
@@ -3082,6 +3326,16 @@ reads bounded detail pages with an exclusive cursor and folds them into the
 existing thought and tool components. These reads do not enter the live
 event reducer or advance the conversation cursor.
 
+Rewind markers carry the cut sequence, the deleted turn sequence range and
+the owners of any deleted rows before the event cut. Live views and
+concurrent history pages drop those owners while preserving earlier rows
+from other turns. The turn rail uses the deleted range even when its first
+turn falls outside the loaded page. SSE and Pairlink discard
+buffered transient notifications belonging to retired turns. On reconnect,
+the phone resumes after its stored cursor, replaces stale local rows when the
+server falls back to a bounded tail, and then applies pushes received during
+the handshake in order with each push's own turn status.
+
 ## Automatic restart handoff
 
 `cmd/zwai/engine_restart.go` coordinates the existing lease with the old
@@ -3101,6 +3355,8 @@ timeout leaves ownership unchanged and returns a retryable failure.
 
 The versioned `engine_restart_checkpoint` event is durable recovery data on
 the same turn's Trace. It is not rendered as a chat message or a new worker.
+Conversation log, live catch-up and phone watch read that row with an empty
+body, so opening a long turn does not load the recovery payload.
 Worker observations after a structured checkpoint replay through that history
 once, rather than also entering its flattened seed. Separate handoff summaries,
 unknown-operation warnings and unread inbox messages remain available. Legacy
@@ -3270,23 +3526,21 @@ phone continues to use its conversation panel surface.
 
 `internal/taskpanel` defines the versioned state protocol; `internal/store/task_panels.go` persists conversation-owned projections and a separate delivery journal. Runtime tools provide trusted provenance and bounded producer publication. Repository HTML/JS plugins under `frontend/src/task-panels` own their layout and run in dedicated opaque-origin iframes through an acknowledged SDK channel. The FOFA example producer uses CLI batches and locally owned HTTP checks; no asset fields enter the generic host protocol. See [Task panels](docs/TASK_PANELS.md), `F-137` and `C-050`.
 
-A catalog definition with `renderer:"native"` has no iframe entry; its state is drawn by a bundled React component registered in `frontend/src/components/app/native-task-panels.tsx`, which the desktop, Web and phone hosts share. The EASM portrait is the one native panel. Its producer, `internal/panelplugins/easm`, takes two inputs from `run_panel_source`: the batch of findings the agent's own lookups produced, and the panel state the call starts from. It merges that batch into the graph already in the panel and, when the batch carries the final asset query, collects the totals, trend, components and hosting providers itself through the configured MCP tools:
+A catalog definition with `renderer:"native"` has no iframe entry. Desktop,
+Web and paired phones share the React renderer registered in
+`frontend/src/components/app/native-task-panels.tsx`. The app keeps the
+published EASM definitions for compatibility. The engine's tool catalog
+excludes EASM from new instances and its source registry has no EASM collector.
 
-```
-agent lookups (its own MCP tools) → run_panel_source({subject, companies?, domains?, certificates?, query?})
-  engine registry (task_panel_sources.go) → easm.Run(input, settings, currentState, caller, publish)
-    restore observations and first sources → merge the batch → publish(state)
-    query given → unfinished aggregations in parallel (role → turn's admitted MCP binding)
-    each step → publish(state) → engine diff → store revision → SSE / Pairlink → EASM renderer
-```
-
-The agent confirms the subject and supplies company, domain and certificate evidence. For the same subject, every saved relationship keeps its target and first source through publication. A different subject starts a new portrait with its own root, and a certificate serial belongs to its first discovery in that portrait. Both registered sources and direct updates validate these relationships before their state commits. Existing detached observations and their original links survive replay. The shared React renderer walks from the confirmed subject, so desktop and phone show the same rooted graph. Domain nodes are bounded by `max_domains`; entries over it are refused and counted in the receipt.
-
-The engine captures EASM role bindings with the turn's MCP tool surface. The mount receipt retains role, tool and server identities and a destination digest. When a Worker calls the producer, each binding also requires the corresponding direct tool or that server's call proxy on the calling Worker's executor. The runtime supplies this registration through the tool-call context. Current account and MCP disable checks still apply. Later enablement applies at the next turn. Step status travels in the ordinary panel state revision to desktop and phone. Same-query retries preserve completed steps and their data. A summary step completes when one valid response contains both totals.
-
-The EASM cloud distribution supplies asset counts and per-bucket distinct IP counts. A provider that combines multiple buckets takes its distinct IP count from the filtered service response or, if needed, from a dedicated IP lookup on the same filter. The source validates that count independently of the service buckets before publishing the cloud step.
-
-EASM panel v2 adds the optional hosting provider data and collection step. Before serving a database at startup or importing a backup, the host upgrades known v1 definitions transactionally, preserving panel identity, collected state and history. The new projection revision makes a reconnect take the full upgraded definition. Retrying a pre-upgrade operation returns its original pinned receipt. Rewind restores the retained observations under the current definition.
+Existing EASM portraits read the last committed panel state through the common
+panel inspection and Pairlink paths. The state keeps the saved graph, source
+evidence, totals, trend, components and hosting providers. New publications
+are refused. An identical accepted operation can still read its original
+receipt. Before serving a database at startup or importing a full or project
+backup, the host upgrades known v1 definitions to v2 transactionally, retaining
+panel identity, state and history. Reconnect reads the upgraded definition.
+Rewind restores retained observations under that definition. Phones that
+request v1 receive the published v1 projection.
 
 The paired phone bundles the same plugin documents and `TaskPanelFrame` host.
 `mobile/src/lib/use-task-panels.ts` polls small manifests over the existing

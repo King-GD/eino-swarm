@@ -1,8 +1,9 @@
 import { BackoffNotice } from "./backoff-notice"
 import { GenerationNotice, ModelRequestBlockedNotice } from "./generation-notice"
 import { IterationLimitCard } from "./iteration-limit-card"
-import { useCallback, useEffect, useState } from "react"
-import { ChevronRight, Loader2, Pencil } from "lucide-react"
+import { useCallback, useEffect, useRef, useState } from "react"
+import { ChevronRight, Loader2, Pencil, RotateCcw } from "lucide-react"
+import { Button } from "@/components/ui/button"
 
 import { PhoneMarkdown } from "@/components/markdown"
 import { PhoneThought } from "@/components/thought"
@@ -36,10 +37,15 @@ import type { HistoryWork } from "@/lib/rpc"
 import { LazyHistoryWork } from "@/components/lazy-history-work"
 import { gatewayImageCode } from "@/lib/paired-image-generation"
 import { MarqueeText } from "../../../frontend/src/components/app/marquee"
+import { bindGraphTextSource } from "../../../frontend/src/lib/graph/corrections"
 import { cloudToolArguments } from "../../../frontend/src/lib/cloud-tool-arguments"
 import { isModelRequestBlocked, visibleModelRequestNotices } from "../../../frontend/src/lib/model-request-blocked"
+import { isOutputBudgetError } from "../../../frontend/src/lib/output-budget"
+import { CompletionLimitEditor } from "./completion-limit-editor"
+import { GoalVerificationReceipt } from "./goal-verification-receipt"
 
-export function renderBlock(b: CompactBlock, imageOwner?: TranscriptImageOwner, providerId?: string, thoughtPreview?: string) {
+export function renderBlock(b: CompactBlock, imageOwner?: TranscriptImageOwner, providerId?: string, thoughtPreview?: string, hostLink?: RemoteLink | null) {
+  const graphSource = b.streaming || b.graphSource?.rawText !== b.text ? undefined : b.graphSource
   if (b.kind === "turn_end") {
     const at = new Date(b.text)
     const valid = Number.isFinite(at.getTime())
@@ -59,7 +65,7 @@ export function renderBlock(b: CompactBlock, imageOwner?: TranscriptImageOwner, 
     return (
       // A bubble as wide as the screen for three words reads as a banner.
       // What you said hugs its own text and sits on the side you typed from.
-      <div data-quote-text="" className={cn("ml-auto w-fit min-w-0 max-w-[85%] wrap-break-word rounded-2xl px-3 py-2 text-sm",
+      <div data-quote-text="" ref={(node) => bindGraphTextSource(node, graphSource)} className={cn("ml-auto w-fit min-w-0 max-w-[85%] wrap-break-word rounded-2xl px-3 py-2 text-sm",
         steer ? "bg-accent" : "bg-secondary text-secondary-foreground")}>
         {imageOwner && images?.length ? (
           <div className={cn("flex flex-col gap-2", text && "mb-2")}>
@@ -77,7 +83,7 @@ export function renderBlock(b: CompactBlock, imageOwner?: TranscriptImageOwner, 
     const text = dropPackedJson(b.text)
     if (!text) return null
     return (
-      <div data-quote-text="" className={cn("mr-4 min-w-0 wrap-break-word text-sm leading-snug", b.streaming && "opacity-90")}>
+      <div data-quote-text="" ref={(node) => bindGraphTextSource(node, graphSource)} className={cn("mr-4 min-w-0 wrap-break-word text-sm leading-snug", b.streaming && "opacity-90")}>
         <PhoneMarkdown text={text} streaming={b.streaming} />
         {!b.streaming ? <SpeechActions id={b.id} text={text} providerId={providerId} /> : null}
       </div>
@@ -104,16 +110,25 @@ export function renderBlock(b: CompactBlock, imageOwner?: TranscriptImageOwner, 
   }
   if (b.kind === "error" || (b.kind === "finish" && b.failed)) {
     if (isModelRequestBlocked(b.text)) return <ModelRequestBlockedNotice />
-    return <p className="text-sm text-destructive">{localizeNotice(b.text)}</p>
+    return (
+      <div>
+        <p className="text-sm text-destructive">{localizeNotice(b.text)}</p>
+        {hostLink && isOutputBudgetError(b.text) ? <CompletionLimitEditor link={hostLink} /> : null}
+      </div>
+    )
   }
   if (b.kind === "finish" && b.cancelled) {
     return <p className="text-[11px] text-muted-foreground">{b.text || t("thread.agent.cancelled")}</p>
   }
   if (b.kind === "notice") {
-    if (b.generation) return <GenerationNotice block={b} />
+    if (b.backoff?.recovered || b.backoff?.resolvedAt) return null
+    if (b.generation) return <GenerationNotice block={b} hostLink={hostLink} />
     if (b.backoff) return <BackoffNotice block={b} text={localizeNotice(b.text)} />
     const text = localizeNotice(b.text)
     if (!text) return null
+    if (b.goalVerification && b.turnId && b.sourceSeq) {
+      return <GoalVerificationReceipt text={text} proof={b.goalVerification} turnId={b.turnId} completionSeq={b.sourceSeq} owner={imageOwner} />
+    }
     return <p className="text-[11px] text-muted-foreground">{text}</p>
   }
   return null
@@ -320,6 +335,41 @@ function PairedImageResult({ data, link, threadId }: {
   return <GeneratedImageResult status={data.status} code={gatewayImageCode(data.code)} media={data.media} load={load} />
 }
 
+export type FailureRetry = {
+  turnId: string
+  submit: (turnId: string) => Promise<void>
+}
+
+function RetryFailedTurn({ retry, disabled }: { retry: FailureRetry; disabled: boolean }) {
+  const inFlight = useRef(false)
+  const [submitted, setSubmitted] = useState(false)
+  const [error, setError] = useState("")
+  const submit = async () => {
+    if (inFlight.current || disabled) return
+    inFlight.current = true
+    setSubmitted(true)
+    setError("")
+    try {
+      // Keep the button disabled until the watch delivers the continuation.
+      await retry.submit(retry.turnId)
+    } catch (e) {
+      inFlight.current = false
+      setSubmitted(false)
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }
+  return (
+    <div className="mt-2">
+      <Button type="button" variant="outline" className="h-11 gap-2"
+        disabled={disabled || submitted} onClick={() => void submit()}>
+        <RotateCcw className="size-4" aria-hidden />
+        {t("chat.retry")}
+      </Button>
+      {error ? <p role="alert" className="mt-1 text-xs text-destructive">{error}</p> : null}
+    </div>
+  )
+}
+
 /** Phone default is compact: adjacent thoughts and tools are one row.
  *  Answers stay outside that row. */
 export function ThreadLog({
@@ -328,7 +378,10 @@ export function ThreadLog({
   onContinue,
   continueDisabled,
   activeTurnId,
+  failureRetry,
+  retryDisabled,
   imageOwner,
+  hostLink,
   providerId,
   historyWork = [],
   historyAgent = "manager",
@@ -340,7 +393,10 @@ export function ThreadLog({
   onContinue?: (proceed: boolean) => Promise<void>
   continueDisabled?: boolean
   activeTurnId?: string
+  failureRetry?: FailureRetry
+  retryDisabled?: boolean
   imageOwner?: TranscriptImageOwner
+  hostLink?: RemoteLink | null
   providerId?: string
   historyWork?: HistoryWork[]
   historyAgent?: string
@@ -352,6 +408,8 @@ export function ThreadLog({
   const editing = allowInputEdit && blocks.some((block) => block.kind === "user" && block.sourceSeq === editSeq)
   const deferred = historyWork.filter((range) => !range.agent_ids || range.agent_ids.includes(historyAgent))
   const visible = visibleModelRequestNotices(blocks)
+  const retryBlock = failureRetry && visible.filter((block) => block.kind === "error" &&
+    !block.agentId && block.turnId === failureRetry.turnId && !isModelRequestBlocked(block.text)).at(-1)
   const items = foldPhoneItems(deferred.length ? visible.filter((block) => {
     if (block.kind !== "reasoning" && block.kind !== "tool") return true
     const seq = block.sourceSeq ?? 0
@@ -400,12 +458,15 @@ export function ThreadLog({
           : item.block.imageGeneration
           ? <PairedImageResult data={item.block.imageGeneration} link={imageOwner?.link} threadId={imageOwner?.threadId} />
           : pause ? <IterationLimitCard pause={pause}
-              onContinue={actionable ? onContinue : undefined} disabled={continueDisabled} /> : renderBlock(item.block, imageOwner, providerId)
+              onContinue={actionable ? onContinue : undefined} disabled={continueDisabled} /> : renderBlock(item.block, imageOwner, providerId, undefined, hostLink)
         return [...(lazy ?? []), ...(node ? [
           <div key={item.block.id} className="min-w-0 max-w-full"
             data-phone-turn={item.block.turnId} data-phone-prompt={item.block.kind === "user" ? "" : undefined}
             data-phone-event-seq={item.block.sourceSeq}>
             {node}
+            {failureRetry && item.block === retryBlock ? (
+              <RetryFailedTurn retry={failureRetry} disabled={Boolean(retryDisabled || editing)} />
+            ) : null}
             {canEdit && !editing ? (
               <button type="button" aria-label={t("editInput.title")} disabled={continueDisabled}
                 className="ml-auto flex size-11 items-center justify-center rounded-md text-muted-foreground active:bg-accent disabled:opacity-50"

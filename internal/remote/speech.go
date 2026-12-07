@@ -102,7 +102,7 @@ func (p *LinkPump) audioAdmission(input bool) (*speech.SnapshotView, string) {
 }
 
 func (p *LinkPump) audioFailure(req Request, code string) Response {
-	return fail(req.ID, p.path, p.sessionID, code, "This PC voice request is unavailable. Check Voice settings on the PC.")
+	return fail(req.ID, p.currentPath(), p.sessionID, code, "This PC voice request is unavailable. Check Voice settings on the PC.")
 }
 
 func (p *LinkPump) refuseAudio(req Request, code string) {
@@ -133,6 +133,10 @@ func (p *LinkPump) dispatchAudio(req Request) {
 	}
 	if req.Op == OpAudioCancel {
 		p.cancelAudio(req, id)
+		return
+	}
+	if req.Op == OpAudioSpeech && !req.Language.Valid() {
+		p.refuseAudio(req, "bad_request")
 		return
 	}
 	input := req.Op == OpPut || req.Op == OpAudioTranscribe
@@ -227,7 +231,7 @@ func (p *LinkPump) putAudioLocked(req Request, j *audioJob) {
 		return
 	}
 	p.armAudioExpiryLocked(j)
-	resp := okBase(req.ID, p.path, p.sessionID)
+	resp := okBase(req.ID, p.currentPath(), p.sessionID)
 	resp.Put = &view
 	p.replyAudioLocked(req, resp)
 }
@@ -242,7 +246,7 @@ func (p *LinkPump) readAudioLocked(req Request, j *audioJob) {
 		return
 	}
 	end := min(req.Offset+PutChunkRaw, int64(len(j.data)))
-	resp := okBase(req.ID, p.path, p.sessionID)
+	resp := okBase(req.ID, p.currentPath(), p.sessionID)
 	resp.Audio = &AudioView{AudioID: j.id, MIME: j.mime, Size: len(j.data), Offset: req.Offset, Next: end,
 		Data: base64.StdEncoding.EncodeToString(j.data[req.Offset:end]), More: end < int64(len(j.data))}
 	p.armAudioExpiryLocked(j)
@@ -287,7 +291,7 @@ func (p *LinkPump) runAudio(ctx context.Context, req Request, j *audioJob, input
 	if input != nil {
 		text, err = service.Transcribe(ctx, *input)
 	} else {
-		audio, err = service.Synthesize(ctx, req.Text)
+		audio, err = service.SynthesizeWithLanguage(ctx, req.Text, req.Language)
 	}
 	j.cancel()
 	<-watchDone
@@ -306,7 +310,7 @@ func (p *LinkPump) runAudio(ctx context.Context, req Request, j *audioJob, input
 		p.retireAudioLocked(j)
 		return
 	}
-	resp := okBase(req.ID, p.path, p.sessionID)
+	resp := okBase(req.ID, p.currentPath(), p.sessionID)
 	resp.Audio = &AudioView{AudioID: j.id, Text: text}
 	if input == nil {
 		j.data, j.mime = audio.Data, audio.MIME
@@ -327,7 +331,7 @@ func (p *LinkPump) replyAudioLocked(req Request, resp Response) {
 		p.reply(p.audioFailure(req, "audio_result_limit"))
 		return
 	}
-	p.sendRaw(raw)
+	_ = p.sendRaw(raw)
 }
 
 func (p *LinkPump) cancelAudio(req Request, id string) {
@@ -338,7 +342,7 @@ func (p *LinkPump) cancelAudio(req Request, id string) {
 	}
 	j := p.audioJob
 	if j == nil || j.id != id {
-		resp := okBase(req.ID, p.path, p.sessionID)
+		resp := okBase(req.ID, p.currentPath(), p.sessionID)
 		resp.Audio = &AudioView{AudioID: id}
 		p.reply(resp)
 		p.audioMu.Unlock()
@@ -353,7 +357,7 @@ func (p *LinkPump) cancelAudio(req Request, id string) {
 	}
 	if j.done == nil {
 		p.retireAudioLocked(j)
-		resp := okBase(req.ID, p.path, p.sessionID)
+		resp := okBase(req.ID, p.currentPath(), p.sessionID)
 		resp.Audio = &AudioView{AudioID: id}
 		p.reply(resp)
 		p.audioMu.Unlock()
@@ -372,7 +376,7 @@ func (p *LinkPump) cancelAudio(req Request, id string) {
 		if p.audioClosed {
 			return
 		}
-		resp := okBase(req.ID, p.path, p.sessionID)
+		resp := okBase(req.ID, p.currentPath(), p.sessionID)
 		resp.Audio = &AudioView{AudioID: id}
 		p.reply(resp)
 	}()

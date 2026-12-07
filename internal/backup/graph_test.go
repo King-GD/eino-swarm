@@ -132,6 +132,80 @@ func TestGraphFollowsItsOwnerThroughBackup(t *testing.T) {
 	}
 }
 
+func TestGraphBackupRetainsCorrectionsAndExactSourceLocations(t *testing.T) {
+	src := seed(t)
+	threadID := src.standalone.ID
+	turn := &store.Turn{ThreadID: threadID, GraphTools: true}
+	if err := src.st.CreateTurn(turn); err != nil {
+		t.Fatal(err)
+	}
+	quote := func(callID, text string) []graph.Citation {
+		t.Helper()
+		for _, event := range []store.Event{
+			{Kind: "tool_call", Text: "inspect({})"},
+			{Kind: "tool_result", Text: text},
+		} {
+			event.ThreadID, event.TurnID, event.AgentID, event.ToolCallID = threadID, turn.ID, "manager", callID
+			if err := src.st.AppendEvent(&event); err != nil {
+				t.Fatal(err)
+			}
+			if event.Kind == "tool_result" {
+				return []graph.Citation{{SourceRef: event.Seq, Quote: text}}
+			}
+		}
+		t.Fatal("fixture did not create the observed result")
+		return nil
+	}
+	caller := store.GraphCaller{ThreadID: threadID, TurnID: turn.ID, AgentID: "manager", CurrentToolCallID: "update", ToolEvidenceOnly: true}
+	apply := func(batch graph.Batch) graph.Result {
+		t.Helper()
+		result, _, err := src.st.ApplyGraph(t.Context(), caller, batch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	proposal := quote("proposed", "In May the planned review was assigned to North Archive.")
+	old := apply(graph.Batch{Subjects: []graph.SubjectInput{
+		{Ref: "archive", Kind: "company", Attrs: map[string]any{"name": "North Archive"}, Citations: proposal},
+		{Ref: "review", Kind: "other", Attrs: map[string]any{"name": "review"}, Citations: proposal},
+	}, Links: []graph.LinkInput{{From: "archive", To: "review", Rel: "assigned", Citations: proposal}},
+		Todos: []graph.TodoInput{{Title: "Review according to the May assignment", Citations: proposal}}})
+	newer := quote("corrected", "The May assignment has been withdrawn.")
+	apply(graph.Batch{Links: []graph.LinkInput{{ID: old.Links[0].ID, Version: 1, Status: graph.LinkSuperseded,
+		Attrs: map[string]any{"detail": "Assignment withdrawn"}, Citations: newer}},
+		Todos: []graph.TodoInput{{ID: old.Todos[0].ID, Version: 1, Status: graph.TodoSuperseded, Result: "Assignment withdrawn", Citations: newer}}})
+	db, err := src.st.DB().DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	output := filepath.Join(t.TempDir(), "history.zwai-backup")
+	if _, err := Create(t.Context(), Options{DataDir: src.dir, DB: db, Kind: KindFull, Output: output, OmitSecrets: true}); err != nil {
+		t.Fatal(err)
+	}
+	target := t.TempDir()
+	if _, err := Restore(t.Context(), RestoreOptions{DataDir: target, Path: output, Confirm: true, Replace: true}); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := store.Open(filepath.Join(target, filepath.Base(src.cfg.DBPath())))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = restored.Close() })
+	view, err := restored.ReadGraph(t.Context(), threadID, store.GraphQuery{All: true, IncludeHistory: true})
+	if err != nil || len(view.Links) != 1 || len(view.Links[0].History) != 1 || len(view.Todos) != 1 {
+		t.Fatalf("restored graph lost a correction: %+v %v", view, err)
+	}
+	if view.Links[0].Status != graph.LinkSuperseded || view.Todos[0].Status != graph.TodoSuperseded {
+		t.Fatalf("restoring made superseded work current: %+v", view)
+	}
+	for _, citations := range [][]graph.Evidence{view.Links[0].History[0].Evidence, view.Todos[0].OriginEvidence, view.Todos[0].Evidence} {
+		if len(citations) != 1 || citations[0].Span == nil || citations[0].Unavailable {
+			t.Fatalf("restored citation cannot be checked: %+v", citations)
+		}
+	}
+}
+
 // A skipped conversation can merge into a subject another task contributed.
 // Those attributes share one row, so the archive leaves the row out instead
 // of keeping the skipped edit.

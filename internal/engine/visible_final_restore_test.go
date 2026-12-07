@@ -114,6 +114,9 @@ func TestRestoredVisibleFinalCandidateContinuesWithoutAnotherModelRound(t *testi
 	}
 
 	next := coldRestartReplayEngine(t, e)
+	// A resumed turn can start an optional session briefing after publishing.
+	// Keep the strict model-request assertion focused on manager recovery.
+	next.sessions.stop()
 	restoring.Store(true)
 	if count, err := next.ResumeOrphanedTurns(); err != nil || count != 1 {
 		t.Fatalf("saved candidate was not restored: count=%d err=%v", count, err)

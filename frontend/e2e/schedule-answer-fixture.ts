@@ -2,18 +2,26 @@ import { createServer, type ServerResponse } from "node:http"
 import { setTimeout as delay } from "node:timers/promises"
 
 export const unsupportedScheduleAnswer = "A new future check is already armed every 90 seconds."
+export const originalScopeQuoteAnswer = "The inspection is complete. This conversation already has a check set for every 90 seconds."
+export const safeScopeQuoteAnswer = "The inspection is complete. No follow-up was arranged."
+export const scopeQuoteToolCallID = "inspect-completed-inbox"
 const externalObservation = "The archive service polls its queue every 45 seconds."
 const confirmedCheck = "A recurring check is confirmed for every 90 seconds."
 export const verifiedScheduleAnswer = externalObservation + " " + confirmedCheck
 
-type Input = { messages: { role: string; content?: string }[]; stream?: boolean; tools?: unknown[]; tool_choice?: string }
+type Input = {
+  messages: { role: string; content?: string; tool_call_id?: string }[]
+  stream?: boolean
+  tools?: { function?: { name?: string } }[]
+  tool_choice?: string
+}
 
 // An actor/step protocol, independent of the human task. The correction waits
 // at the fixture boundary until the browser has observed its live SSE notice.
-export async function startScheduleAnswerFixture({ secondPolicyDelayMS = 0, secondPolicyFailures = [], unavailable = false, uncorrected = false, invalid = false }: {
+export async function startScheduleAnswerFixture({ secondPolicyDelayMS = 0, secondPolicyFailures = [], unavailable = false, uncorrected = false, invalid }: {
   secondPolicyDelayMS?: number
   secondPolicyFailures?: number[]
-  invalid?: boolean
+  invalid?: "original" | "both"
   unavailable?: boolean
   uncorrected?: boolean
 } = {}) {
@@ -43,8 +51,31 @@ export async function startScheduleAnswerFixture({ secondPolicyDelayMS = 0, seco
           if (input.stream || input.tools?.length || input.tool_choice !== "none" || input.messages.length !== 2 || input.messages[0].role !== "system" || input.messages[1].role !== "user") throw new Error("Claim policy must remain a separate read-only request")
           checks += 1
           if (invalid) {
-            res.writeHead(200, { "Content-Type": "application/json" })
-            res.end(JSON.stringify({ choices: [{ index: 0, message: { role: "assistant", content: "{private-format-error" }, finish_reason: "stop" }] }))
+            const request = JSON.parse(input.messages[1].content ?? "") as {
+              messages?: string[]
+              sources?: { id: number; message: number; text: string }[]
+            }
+            const candidate = request.messages?.length === 1 && request.messages[0]
+            const attempt = candidate === originalScopeQuoteAnswer ? checks : checks - 3
+            if (attempt === 1 && request.sources !== undefined) throw new Error("The new candidate already had retry sources")
+            if (candidate === originalScopeQuoteAnswer || (candidate === safeScopeQuoteAnswer && invalid === "both")) {
+              let evidence: object = { quote: candidate, scope_quote: "private-format-error" }
+              if (attempt > 1) {
+                const sources = request.sources
+                if (!sources?.length || !sources.every((source, index) => source.id === index + 1 && source.message === 1) ||
+                    sources.map((source) => source.text).join("") !== candidate) throw new Error("The retry did not index the original candidate")
+                const end = sources.length
+                evidence = { quote_ref: [1, end], scope_ref: [end + 1, end + 1] }
+              }
+              policy(res, { claims: [{
+                ...evidence, scope: "thread", new: true, every_s: 90,
+                stance: "affirmed", temporal: "current", attribution: "assistant",
+              }] })
+            } else if (candidate === safeScopeQuoteAnswer) {
+              policy(res, { claims: [] })
+            } else {
+              throw new Error("Unexpected candidate for invalid scope quote test")
+            }
             return
           }
           const failureStatus = unavailable ? 503 : checks > 1 ? secondPolicyFailures[checks - 2] : undefined
@@ -70,6 +101,25 @@ export async function startScheduleAnswerFixture({ secondPolicyDelayMS = 0, seco
           return
         }
         managerRequests += 1
+        if (invalid) {
+          const original = invalid === "both" ? 2 : 1
+          if (managerRequests > original + 1) throw new Error(`Unbounded manager requests after invalid classification: ${managerRequests}`)
+          if (managerRequests < original) {
+            if (!input.tools?.some((tool) => tool.function?.name === "read_task_messages")) throw new Error("Inbox tool was not offered")
+            response(res, { role: "assistant", tool_calls: [{ index: 0, id: scopeQuoteToolCallID, type: "function", function: {
+              name: "read_task_messages", arguments: "{}",
+            } }] }, true)
+            return
+          }
+          if (invalid === "both") {
+            const result = input.messages.find((message) => message.role === "tool" && message.tool_call_id === scopeQuoteToolCallID)
+            const receipt = JSON.parse(result?.content ?? "{}") as { ok?: boolean; messages?: unknown[] }
+            if (receipt.ok !== true || !Array.isArray(receipt.messages)) throw new Error("Manager did not receive the completed inbox tool result")
+          }
+          if (managerRequests > original && input.tools?.length) throw new Error("The safe rewrite cannot call tools")
+          response(res, { role: "assistant", content: managerRequests === original ? originalScopeQuoteAnswer : safeScopeQuoteAnswer })
+          return
+        }
         if (uncorrected) {
           if (managerRequests > 6) throw new Error(`Unbounded goal correction: ${managerRequests}`)
           if (managerRequests === 2) await arm

@@ -7,6 +7,14 @@ import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
+
+def oldest_acceptance(oldest, stamp, scope):
+    moment = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    if moment.tzinfo is None:
+        raise SystemExit(f"{scope}: acceptance time lacks timezone")
+    return moment if oldest is None or moment < oldest else oldest
+
+
 parser = argparse.ArgumentParser(description=__doc__)
 home = Path(os.environ.get("ZWAI_HOME", Path.home() / ".zwai-swarm"))
 parser.add_argument("--state", type=Path,
@@ -78,6 +86,13 @@ if unallocated or (next_batch.get("additional_platforms") and next_batch.get("is
                 subprocess.run(["git", "merge-base", "--is-ancestor", baseline, sha], cwd=repo, check=True)
                 subprocess.run(["git", "merge-base", "--is-ancestor", sha, "HEAD"], cwd=repo, check=True)
             if entry.get("status") not in delivered:
+                for sha in shas:
+                    stamp = subprocess.check_output(
+                        ["git", "log", "-1", "--format=%cI", f"{baseline}..{sha}", "--"],
+                        cwd=repo, text=True).strip()
+                    if not stamp:
+                        raise SystemExit(f"Extra platform {platform}: source {sha} must follow the last published source")
+                    oldest = oldest_acceptance(oldest, stamp, f"Extra platform {platform}: source {sha}")
                 additional[platform] = entry
     commit_count = int(subprocess.check_output(
         ["git", "rev-list", "--first-parent", "--count", f"{baseline}..HEAD"],
@@ -89,10 +104,7 @@ if unallocated or (next_batch.get("additional_platforms") and next_batch.get("is
             stamp = subprocess.check_output(
                 ["git", "show", "-s", "--format=%cI", row.get("main_sha") or row["fix_sha"]],
                 cwd=repo, text=True).strip()
-        moment = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
-        if moment.tzinfo is None:
-            raise SystemExit(f"Issue #{number}: acceptance time lacks timezone")
-        oldest = moment if oldest is None or moment < oldest else oldest
+        oldest = oldest_acceptance(oldest, stamp, f"Issue #{number}")
 age_hours = (datetime.now(timezone.utc) - oldest.astimezone(timezone.utc)).total_seconds() / 3600 if oldest else 0
 def issue_platform_pending(row, platform):
     if platform in ("windows", "linux") and platform not in row:

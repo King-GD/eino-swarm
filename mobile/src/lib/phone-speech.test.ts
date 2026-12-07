@@ -69,7 +69,10 @@ describe("phone speech capability follows the selected PC", () => {
     }
     vi.stubGlobal("AudioContext", Context)
     vi.stubGlobal("fetch", vi.fn<typeof fetch>(async () => new Response(new Uint8Array([0, 1]), { headers: { "Content-Type": "audio/pcm" } })))
-    const playing = speechPlayback.play("owned-answer", "Complete answer", { chunkChars: 100, synthesize: synthesizePhoneSpeech })
+    const playing = speechPlayback.play("owned-answer", "Complete answer", {
+      chunkChars: 100,
+      synthesize: (text, signal, language) => synthesizePhoneSpeech(text, signal, undefined, language),
+    })
     try {
       await waitFor(() => expect(audioSource.start).toHaveBeenCalledOnce())
       if (change === "disconnect") setPhoneSpeechSource(pc, null)
@@ -116,7 +119,10 @@ describe("phone speech capability follows the selected PC", () => {
       return new Response(new Uint8Array([0, 1]), { headers: { "Content-Type": "audio/pcm" } })
     }))
     let finished = false
-    const playing = speechPlayback.play("complete-answer", "Alpha. Beta. Gamma.", { chunkChars: config.limits.chunk_chars, synthesize: synthesizePhoneSpeech }).then(() => { finished = true })
+    const playing = speechPlayback.play("complete-answer", "Alpha. Beta. Gamma.", {
+      chunkChars: config.limits.chunk_chars,
+      synthesize: (text, signal, language) => synthesizePhoneSpeech(text, signal, undefined, language),
+    }).then(() => { finished = true })
     await waitFor(() => expect(sources).toHaveLength(1))
     view.rerender({ providers: [{ id: "chat-service", label: "After refresh" }] })
     expect(speechPlayback.getSnapshot()).toMatchObject({ key: "complete-answer", state: "playing" })

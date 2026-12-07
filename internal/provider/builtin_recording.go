@@ -15,11 +15,15 @@ func observeBuiltinTools(ctx context.Context, enabled bool) (context.Context, *b
 	if !enabled {
 		return ctx, nil
 	}
+	previous, _ := ctx.Value(builtinToolObserverKey{}).(func(BuiltinToolEvent))
 	collected := new(builtinToolRecords)
 	return WithBuiltinToolObserver(ctx, func(ev BuiltinToolEvent) {
 		collected.mu.Lock()
-		defer collected.mu.Unlock()
 		collected.events = append(collected.events, ev)
+		collected.mu.Unlock()
+		if previous != nil {
+			previous(ev)
+		}
 	}), collected
 }
 

@@ -26,6 +26,42 @@ it("keeps first-byte waiting independent when idle is shorter and saves only the
   expect(screen.getByRole("button", { name: "Save PC timeouts" })).toBeDisabled()
 })
 
+it("shows the PC-wide waits while saving only the provider fallback", async () => {
+  const loaded = {
+    ...settings,
+    // An override equal to the saved provider wait still takes priority during editing.
+    model_timeouts: { first_byte_timeout_seconds: 30, stream_idle_timeout_seconds: 120 },
+  }
+  const saved = {
+    ...loaded,
+    providers: [{ ...loaded.providers[0], first_byte_timeout_seconds: 90 }],
+  }
+  const rpc = vi.fn().mockResolvedValueOnce(ok(loaded)).mockResolvedValueOnce(ok(saved))
+  render(<PCTimeoutSheet link={link(rpc)} hostLabel="Office PC" onClose={vi.fn()} />)
+  const first = await screen.findByLabelText("First byte (seconds) · Primary")
+  expect(first).toHaveValue(30)
+  fireEvent.change(first, { target: { value: "90" } })
+  expect(screen.getByText("PC-wide first-byte wait is 30s.")).toBeVisible()
+  expect(screen.getByText("PC-wide stream idle timeout is 120s.")).toBeVisible()
+  expect(screen.queryByText("First-byte wait after save: 90s.")).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole("button", { name: "Save PC timeouts" }))
+  expect(await screen.findByText("PC timeouts saved.")).toBeVisible()
+  expect(rpc.mock.calls[1][0]).toEqual({ op: "set_timeouts", timeout_settings: { providers: [{ id: "p", first_byte_timeout_seconds: 90 }] } })
+  expect(first).toHaveValue(90)
+  expect(screen.getByText("PC-wide first-byte wait is 30s.")).toBeVisible()
+})
+
+it("keeps first-byte preview available when only stream idle has a PC-wide override", async () => {
+  const loaded = { ...settings, model_timeouts: { first_byte_timeout_seconds: 0, stream_idle_timeout_seconds: 120 } }
+  render(<PCTimeoutSheet link={link(vi.fn(async () => ok(loaded)))} hostLabel="Office PC" onClose={vi.fn()} />)
+  const first = await screen.findByLabelText("First byte (seconds) · Primary")
+  expect(screen.getByText("Saved first-byte wait: 30s.")).toBeVisible()
+  fireEvent.change(first, { target: { value: "90" } })
+  expect(screen.getByText("First-byte wait after save: 90s.")).toBeVisible()
+  expect(screen.getByText("PC-wide stream idle timeout is 120s.")).toBeVisible()
+  expect(screen.queryByText(/PC-wide first-byte/)).not.toBeInTheDocument()
+})
+
 it("invalid fields do not show a stale preview or enable Save", async () => {
   render(<PCTimeoutSheet link={link()} hostLabel="Office PC" onClose={vi.fn()} />)
   const first = await screen.findByLabelText("First byte (seconds) · Primary")

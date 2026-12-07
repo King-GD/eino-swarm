@@ -41,6 +41,16 @@ func TestLinkPumpRefusesFOFAWorkAndModelChanges(t *testing.T) {
 	if got.OK || got.Code != "login_required" {
 		t.Fatalf("edit = %+v", got)
 	}
+	for _, op := range []string{OpGraphExtract, OpGraphEnrich, OpRetryFailed} {
+		raw, err := json.Marshal(Request{ID: op, Op: op, ThreadID: "thread"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.Dispatch(raw)
+		if got.OK || got.Code != "login_required" {
+			t.Fatalf("%s bypassed the sign-in gate: %+v", op, got)
+		}
+	}
 	p.Dispatch([]byte(`{"id":"2","op":"tune"}`))
 	if got.OK || got.Code != "custom_models_disabled" {
 		t.Fatalf("tune = %+v", got)

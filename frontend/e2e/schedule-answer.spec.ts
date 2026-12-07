@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test"
 import { writeFile } from "node:fs/promises"
 import { setTimeout as delay } from "node:timers/promises"
 import { composer, freshConversation, reloadOpenConversation } from "./session"
-import { startScheduleAnswerFixture, unsupportedScheduleAnswer, verifiedScheduleAnswer } from "./schedule-answer-fixture"
+import { originalScopeQuoteAnswer, safeScopeQuoteAnswer, scopeQuoteToolCallID, startScheduleAnswerFixture, unsupportedScheduleAnswer, verifiedScheduleAnswer } from "./schedule-answer-fixture"
 
 type Event = { kind: string; text?: string; tool_call_id?: string; agent_id?: string }
 type Trace = { turn: { id: string; status: string; final?: string }; events: Event[]; llm_calls: { agent_id: string; duration_ms: number; err?: string }[] }
@@ -99,6 +99,9 @@ test("a live scheduling answer survives classifier failures and a response beyon
     await page.unroute(history)
     await reloadOpenConversation(page)
     await expect(transcript).toContainText(verifiedScheduleAnswer)
+    const processFold = transcript.getByTestId("turn-process")
+    await expect(processFold).toHaveAttribute("aria-expanded", "false")
+    await processFold.click()
     await expect(transcript).toContainText("Waiting 5s before checking the unpublished answer again.")
     await expect(transcript).not.toContainText("Waiting 5s before retrying the model request.")
     await expect(transcript).not.toContainText(unsupportedScheduleAnswer)
@@ -273,9 +276,9 @@ test("consecutive unsupported corrections stop goal continuation with separate r
 })
 
 
-test("invalid answer checks explain their format error and defer without retrying the manager", async ({ page, request }, info) => {
+test("invalid scope quotes stay in Trace while a normal turn publishes a safe reply", async ({ page, request }, info) => {
   test.skip(process.env.ZWAI_E2E_SCHEDULE_ANSWER !== "1", "requires the offline answer admission fixture")
-  const fixture = await startScheduleAnswerFixture({ invalid: true })
+  const fixture = await startScheduleAnswerFixture({ invalid: "original" })
   const errors: string[] = []
   page.on("pageerror", (error) => errors.push(error.message))
   page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()) })
@@ -288,42 +291,141 @@ test("invalid answer checks explain their format error and defer without retryin
     } })).ok()).toBe(true)
     await freshConversation(page)
     threadID = (await page.locator('[data-testid="thread-row"][aria-current="true"]').getAttribute("data-id")) ?? ""
+    expect(threadID).toBeTruthy()
     await composer(page).fill("Inspect the assigned task state.")
     await composer(page).press("Enter")
     const transcript = page.getByTestId("transcript")
-    const invalid = transcript.getByTestId("backoff-notice").filter({ hasText: "Waiting 5s before checking the unpublished answer again." })
-    await invalid.getByRole("button", { name: "Retry details", exact: true }).click()
-    await expect(invalid.getByText("The verification response is not valid JSON in the required format.", { exact: true })).toBeVisible()
-    const deferred = transcript.getByTestId("backoff-notice").filter({ hasText: "The verification response was invalid. The unpublished answer is retained." })
-    await expect(deferred).toBeVisible({ timeout: 25_000 })
-    await deferred.getByRole("button", { name: "Retry details", exact: true }).click()
-    await expect(deferred.getByText("Consecutive invalid verification responses reached the limit. Verification was deferred.", { exact: true })).toBeVisible()
-    await expect(deferred).not.toContainText("while verification recovers")
-    await expect(transcript).not.toContainText(unsupportedScheduleAnswer)
-    await expect(transcript).not.toContainText("private-format-error")
-    const continueDeferred = page.getByRole("button", { name: "Continue after deferred answer verification", exact: true })
-    await expect(continueDeferred).toBeVisible()
-    expect(fixture.state()).toEqual({ managerRequests: 1, checks: 3 })
+    const assertUninterruptedChat = async () => {
+      await expect(transcript.getByTestId("backoff-notice")).toHaveCount(0)
+      await expect(transcript).not.toContainText(/checking the unpublished answer|verification response was invalid|private-format-error/)
+      await expect(transcript).not.toContainText(originalScopeQuoteAnswer)
+      await expect(transcript).not.toContainText("already has a check set")
+      await expect(page.getByRole("button", { name: /after deferred answer verification/ })).toHaveCount(0)
+    }
+    await expect.poll(() => fixture.state().checks).toBeGreaterThan(0)
+    await assertUninterruptedChat()
+    await expect(transcript.getByText(safeScopeQuoteAnswer, { exact: true })).toBeVisible({ timeout: 35_000 })
+    await assertUninterruptedChat()
+    await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0)
+    const { status } = await (await request.get(`/api/threads/${threadID}`)).json()
+    expect(status?.awaiting_continue ?? false).toBe(false)
     const { turns } = await (await request.get(`/api/threads/${threadID}/turns`)).json()
+    expect(turns).toHaveLength(1)
     const trace: Trace = await (await request.get(`/api/trace/${turns[0].id}`)).json()
-    const waits = trace.events.filter((event) => event.kind === "model_backoff")
-    expect(JSON.parse(waits.at(-1)?.text ?? "{}")).toMatchObject({
-      code: "classification_deferred", detail: "invalid", attempt: 3, wait_ms: 0,
-      last_failure: { code: "classification_invalid", detail: "json" },
+    expect(trace.turn).toMatchObject({ status: "done", final: safeScopeQuoteAnswer })
+    const waits = trace.events.filter((event) => event.kind === "model_backoff").map((event) => {
+      expect(event.agent_id).toBe("schedule-answer-policy")
+      expect(event.text).not.toContain("private-format-error")
+      return JSON.parse(event.text ?? "{}")
     })
-    await expect(deferred.getByText("The verification response is not valid JSON in the required format.", { exact: true })).toBeVisible()
-    await writeFile(info.outputPath("invalid-verification-deferred.png"), await page.screenshot({ animations: "disabled" }), { mode: 0o600 })
+    expect(waits).toHaveLength(4)
+    const candidateID = waits[0].candidate_id
+    expect(candidateID).toBeTruthy()
+    for (let i = 0; i < 3; i++) {
+      expect(waits[i]).toMatchObject({
+        scope: "schedule_answer", code: "classification_invalid", detail: "scope_quote", attempt: i + 1, candidate_id: candidateID,
+      })
+    }
+    expect(waits[3]).toMatchObject({
+      scope: "schedule_answer", code: "classification_deferred", detail: "invalid", attempt: 3, candidate_id: candidateID, wait_ms: 0,
+      last_failure: { code: "classification_invalid", detail: "scope_quote" },
+    })
+    expect(trace.events.filter((event) => ["model_retry", "max_iterations"].includes(event.kind))).toHaveLength(0)
+    await writeFile(info.outputPath("invalid-scope-quote-trace.json"), JSON.stringify(trace, null, 2), { mode: 0o600 })
+    await writeFile(info.outputPath("invalid-scope-quote-live.png"), await page.screenshot({ animations: "disabled" }), { mode: 0o600 })
     await reloadOpenConversation(page)
-    await expect(deferred).toBeVisible()
-    await deferred.getByRole("button", { name: "Retry details", exact: true }).click()
-    await expect(deferred.getByText("Consecutive invalid verification responses reached the limit. Verification was deferred.", { exact: true })).toBeVisible()
-    await expect(deferred).not.toContainText("while verification recovers")
-    await expect(continueDeferred).toBeVisible()
-    expect(fixture.state()).toEqual({ managerRequests: 1, checks: 3 })
+    await expect(transcript.getByText(safeScopeQuoteAnswer, { exact: true })).toBeVisible()
+    await assertUninterruptedChat()
+    await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0)
+    await page.getByRole("tab", { name: "Trace", exact: true }).click()
+    await page.getByTestId("trace-log-toggle").click()
+    const log = page.getByTestId("trace-log")
+    const checks = log.locator("li").filter({ hasText: "model_backoff" })
+    await expect(checks).toHaveCount(4)
+    for (let i = 0; i < waits.length; i++) {
+      const check = checks.nth(i)
+      await check.locator("summary").click()
+      expect(JSON.parse(await check.locator("pre").innerText())).toEqual(waits[i])
+    }
+    await writeFile(info.outputPath("invalid-scope-quote-trace.png"), await page.screenshot({ animations: "disabled" }), { mode: 0o600 })
+    expect(fixture.state().managerRequests).toBe(2)
     expect(fixture.errors).toEqual([])
     expect(errors).toEqual([])
-    await writeFile(info.outputPath("invalid-verification-deferred-replay.png"), await page.screenshot({ animations: "disabled" }), { mode: 0o600 })
+    await writeFile(info.outputPath("invalid-scope-quote-replay.png"), await page.screenshot({ animations: "disabled" }), { mode: 0o600 })
   } finally {
+    if (threadID) await request.post(`/api/threads/${threadID}/interrupt`, { timeout: 5000 }).catch(() => undefined)
+    await fixture.close()
+  }
+})
+
+test("repeated invalid scope quotes explain why the answer was withheld live and after reload", async ({ page, request }, info) => {
+  test.skip(process.env.ZWAI_E2E_SCHEDULE_ANSWER !== "1", "requires the offline answer admission fixture")
+  const fixture = await startScheduleAnswerFixture({ invalid: "both" })
+  const history = /\/api\/threads\/[^/]+\/log(?:\?|$)/
+  const final = "The system couldn’t publish the final answer after its scheduling check failed."
+  let threadID = ""
+  try {
+    const { settings } = await (await request.get("/api/settings")).json()
+    expect((await request.put("/api/settings", { data: {
+      models: { default: "answer-format-fixture", providers: [{ id: "answer-format-fixture", label: "Offline answer format", base_url: fixture.url, model: "fixture-model", api_key: "", context_window: 128000 }] },
+      swarm: { ...settings.swarm, auto_title: false, composer_predictions: false },
+      memory: { ...settings.memory, auto_review: false },
+    } })).ok()).toBe(true)
+    await freshConversation(page)
+    threadID = (await page.locator('[data-testid="thread-row"][aria-current="true"]').getAttribute("data-id")) ?? ""
+    expect(threadID).toBeTruthy()
+    // With the history endpoint withheld, the browser must receive the final
+    // over the live connection before it can replay the same answer later.
+    await page.route(history, (route) => route.fulfill({ json: { events: [], has_more: false } }))
+    await composer(page).fill("Inspect the task inbox and report what it contains.")
+    await composer(page).press("Enter")
+    const transcript = page.getByTestId("transcript")
+    const assertWithheld = async () => {
+      await expect(transcript).not.toContainText(originalScopeQuoteAnswer)
+      await expect(transcript).not.toContainText(safeScopeQuoteAnswer)
+      await expect(transcript).not.toContainText("I don’t have enough verified information")
+      await expect(transcript.getByTestId("backoff-notice")).toHaveCount(0)
+    }
+    await expect.poll(() => fixture.state().checks).toBeGreaterThanOrEqual(1)
+    await assertWithheld()
+    await expect.poll(() => fixture.state().checks, { timeout: 30_000 }).toBeGreaterThanOrEqual(4)
+    await assertWithheld()
+    await expect(transcript.getByText(final, { exact: true })).toBeVisible({ timeout: 55_000 })
+    await assertWithheld()
+    await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0)
+    const { turns } = await (await request.get(`/api/threads/${threadID}/turns`)).json()
+    expect(turns).toHaveLength(1)
+    const trace: Trace = await (await request.get(`/api/trace/${turns[0].id}`)).json()
+    expect(trace.turn).toMatchObject({ status: "done", final })
+    const inbox = trace.events.filter((event) => event.tool_call_id === scopeQuoteToolCallID)
+    expect(inbox.filter((event) => event.kind === "tool_call")).toHaveLength(1)
+    const results = inbox.filter((event) => event.kind === "tool_result")
+    expect(results).toHaveLength(1)
+    expect(JSON.parse(results[0].text ?? "{}")).toMatchObject({ ok: true, messages: [] })
+    const backoffs = trace.events.filter((event) => event.kind === "model_backoff").map((event) => JSON.parse(event.text ?? "{}"))
+    const invalid = backoffs.filter((event) => event.code === "classification_invalid")
+    expect(invalid.map((event) => event.attempt)).toEqual([1, 2, 3, 1, 2, 3])
+    expect(new Set(invalid.map((event) => event.candidate_id)).size).toBe(2)
+    for (const event of invalid) expect(event).toMatchObject({ scope: "schedule_answer", detail: "scope_quote" })
+    expect(backoffs.filter((event) => event.code === "classification_deferred")).toHaveLength(2)
+    expect(trace.llm_calls.filter((call) => call.agent_id === "schedule-answer-policy" && !call.err)).toHaveLength(6)
+    expect(trace.events.filter((event) => ["model_retry", "max_iterations"].includes(event.kind))).toHaveLength(0)
+    const publicProse = trace.events.filter((event) => ["agent_message", "delta", "done"].includes(event.kind))
+    for (const event of publicProse) {
+      expect(event.text ?? "").not.toContain(originalScopeQuoteAnswer)
+      expect(event.text ?? "").not.toContain(safeScopeQuoteAnswer)
+    }
+    await writeFile(info.outputPath("repeated-scope-quote-live.png"), await page.screenshot({ animations: "disabled" }), { mode: 0o600 })
+    await page.unroute(history)
+    await reloadOpenConversation(page)
+    await expect(transcript.getByText(final, { exact: true })).toBeVisible()
+    await assertWithheld()
+    expect(fixture.state()).toEqual({ managerRequests: 3, checks: 6 })
+    expect(fixture.errors).toEqual([])
+    await writeFile(info.outputPath("repeated-scope-quote-replay.png"), await page.screenshot({ animations: "disabled" }), { mode: 0o600 })
+    await writeFile(info.outputPath("repeated-scope-quote-trace.json"), JSON.stringify(trace, null, 2), { mode: 0o600 })
+  } finally {
+    await page.unroute(history)
     if (threadID) await request.post(`/api/threads/${threadID}/interrupt`, { timeout: 5000 }).catch(() => undefined)
     await fixture.close()
   }

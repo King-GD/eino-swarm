@@ -1,3 +1,4 @@
+import { showLoginGate } from "@/lib/account-models"
 import { api } from "@/lib/api"
 import { askStatusFromTranscript } from "@/lib/transcript-ask"
 import { deskDest, listDestForThread, setDeskDest } from "@/lib/desk-nav"
@@ -10,8 +11,9 @@ import type { SwarmEvent, Thread, ThreadStatus } from "@/lib/types"
 import { queueEvent } from "./app-stream"
 import { bumpFollowups, isFollowupGeneration } from "./followup-sync"
 import { useProjects } from "./projects"
-import { applyTail, historyNewestSeq, loadUntilVisibleHistory } from "./thread-history"
+import { applyTail, historyNewestSeq, loadUntilVisibleHistory, reconcileTurnRail } from "./thread-history"
 import type { AppState } from "./app"
+import { useSettingsSheet } from "./settings-sheet"
 import { beginTurnsRead, isCurrentTurnsRead } from "./turns-sync"
 
 type SetApp = (patch: Partial<AppState> | ((state: AppState) => Partial<AppState>)) => void
@@ -51,6 +53,7 @@ export async function loadOpenedThread(
   attach: (stream: OpenThreadStream) => void,
   fail: (error: unknown) => string,
   guess: string,
+  subscribe: (listener: () => void) => () => void,
   keepList?: boolean,
 ): Promise<void> {
   const baseline = get()
@@ -58,6 +61,7 @@ export async function loadOpenedThread(
   const followupToken = bumpFollowups()
   let contextAdvanced = false
   let liveStatus = false
+  let liveVerification = false
   const failed = (error: unknown) => {
     if (current()) set({ error: fail(error) })
   }
@@ -70,8 +74,12 @@ export async function loadOpenedThread(
       const stale = contextAdvanced || rewound
       const unchangedStatus = !liveStatus && !rewound &&
         s.status.running === baseline.status.running && s.status.turn_id === baseline.status.turn_id
-      const openedStatus = unchangedStatus ? afterCollectionDecline(
+      let openedStatus = unchangedStatus ? afterCollectionDecline(
         { ...status, waiting: s.status.waiting ?? status.waiting }, s.transcript, 0) : s.status
+      const verification = liveVerification || rewound ? s.status.goal_verification : status.goal_verification
+      if (verification !== openedStatus.goal_verification) {
+        openedStatus = { ...openedStatus, goal_verification: verification }
+      }
       const effectiveStatus = askStatusFromTranscript(s.transcript, openedStatus)
       const merged = mergeOpenedThread(thread, s.threads.find((row) => row.id === id), originalThread, stale)
       return {
@@ -87,7 +95,7 @@ export async function loadOpenedThread(
   }).catch(failed)
   const turnsToken = beginTurnsRead()
   const turns = api.turns(id).then((rows) => {
-    if (current() && isCurrentTurnsRead(turnsToken) && get().transcript.rewindCut === baseline.transcript.rewindCut && get().turns === baseline.turns) set({ turns: rows })
+    if (current() && isCurrentTurnsRead(turnsToken) && get().transcript.rewindCut === baseline.transcript.rewindCut && get().turns === baseline.turns) set({ turns: reconcileTurnRail(rows) })
   }).catch(failed)
   const followups = api.followups(id).then((rows) => {
     if (current() && isFollowupGeneration(followupToken) && get().followups === baseline.followups) set({ followups: rows })
@@ -107,7 +115,17 @@ export async function loadOpenedThread(
       const transcript = applyTail(id, log.events ?? [], log.roster ?? [], log)
       if (get().status.running) transcript.running = true
       since = historyNewestSeq()
-      set({ connected: true, transcript, loaded: true, historyHasMore: Boolean(log.has_more) })
+      set((s) => {
+        const status = askStatusFromTranscript(transcript, s.status)
+        return {
+          connected: true, transcript, loaded: true, historyHasMore: Boolean(log.has_more),
+          turns: reconcileTurnRail(s.turns),
+          ...(status.awaiting_answer !== s.status.awaiting_answer ? {
+            status,
+            threads: setThreadRunning(s.threads, id, status.running, Boolean(status.awaiting_answer)),
+          } : {}),
+        }
+      })
     }
     void useProjects.getState().restoreReview(id, log?.events ?? [])
     void get().refreshSchedules()
@@ -117,15 +135,21 @@ export async function loadOpenedThread(
         if (ev.seq === 0 || ev.seq > since) {
           if (changesReplay(ev)) contextAdvanced = true
           if (changesStatus(ev)) liveStatus = true
+          if (ev.kind === "goal" || ev.kind === "goal_edited" || ev.kind === "goal_complete") liveVerification = true
         }
         queueEvent(set, get, id, ev)
       },
       onReady: ({ seq, status: live }) => {
         if (!current()) return
         if (live) liveStatus = true
+        if (live?.goal_verification !== undefined) liveVerification = true
         set((s) => {
-          const effective = live ? askStatusFromTranscript(s.transcript,
-            afterCollectionDecline({ ...live, waiting: live.waiting ?? s.status.waiting }, s.transcript, seq ?? Infinity)) : s.status
+          const effective = live ? askStatusFromTranscript(s.transcript, afterCollectionDecline({
+            ...live,
+            ...(live.goal_verification === undefined && s.status.goal_verification !== undefined
+              ? { goal_verification: s.status.goal_verification } : {}),
+            waiting: live.waiting ?? s.status.waiting,
+          }, s.transcript, seq ?? Infinity)) : s.status
           return {
             loaded: true,
             connected: true,
@@ -137,17 +161,38 @@ export async function loadOpenedThread(
         })
         void get().refreshFiles()
       },
+      onGoalVerification: (goal_verification) => {
+        if (!current()) return
+        liveVerification = true
+        set((s) => ({ status: { ...s.status, goal_verification } }))
+      },
       onClose: (reason) => {
         if (current()) set({ connected: reason !== "error" })
       },
     }
-    let stop = subscribeEvents(id, handlers, since)
+    const isViewing = () => !get().scheduleInboxOpen && !useSettingsSheet.getState().open &&
+      !showLoginGate(get().meta) && document.visibilityState !== "hidden"
+    let viewing = isViewing()
+    let stop = subscribeEvents(id, handlers, since, viewing)
+    const reconnect = () => {
+      viewing = isViewing()
+      stop()
+      stop = subscribeEvents(id, handlers, historyNewestSeq(), viewing)
+    }
+    const visibilityChanged = () => {
+      if (current() && viewing !== isViewing()) reconnect()
+    }
+    const unsubscribe = subscribe(visibilityChanged)
+    const unsubscribeSettings = useSettingsSheet.subscribe(visibilityChanged)
+    document.addEventListener("visibilitychange", visibilityChanged)
     attach({
-      close: () => stop(),
-      reconnect: () => {
+      close: () => {
+        unsubscribe()
+        unsubscribeSettings()
+        document.removeEventListener("visibilitychange", visibilityChanged)
         stop()
-        stop = subscribeEvents(id, handlers, historyNewestSeq())
       },
+      reconnect,
     })
     // Worker/tool-only tails still page toward the latest visible manager row,
     // after rendering and subscribing so neither UI nor live events wait.

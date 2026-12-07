@@ -4,13 +4,13 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import type { Ring } from "../../../lib/graph/analysis"
 import { cn } from "../../../lib/cn"
 import {
-  drawLabels, drawLink, drawNode, drawPointerArea, NODE_RADIUS, truncateLabel,
+  drawLabels, drawLink, drawNode, drawPointerArea, NODE_RADIUS, parallelLinkBends, truncateLabel,
   type CanvasLink, type CanvasNode, type DrawState, type Palette,
 } from "./graph-canvas"
 import { kindCssColor, slotToken, tokenColor } from "./kind-style"
 
-export interface ViewNode { id: string; label: string; slot: number; ring: Ring }
-export interface ViewLink { id: string; from: string; to: string; retracted: boolean }
+export interface ViewNode { id: string; label: string; slot: number; ring: Ring; scope?: true }
+export interface ViewLink { id: string; from: string; to: string; label?: string; retracted: boolean; scope?: true; unverifiedLegacyReplay?: boolean }
 
 const MIN_ZOOM = 0.05
 const MAX_ZOOM = 1.5
@@ -47,11 +47,13 @@ export function usePrefersReducedMotion() {
  *  browser test can click a node and read its state off a canvas. */
 export interface GraphStageElement extends HTMLDivElement {
   __graphScene?: () => { id: string; ring: Ring; x: number; y: number }[]
+  __graphLinks?: () => { from: string; to: string; scope: boolean; unverifiedLegacyReplay?: true }[]
 }
 
 const toolButton = "grid size-7 place-items-center rounded-md border bg-card/95 text-muted-foreground shadow-sm hover:border-primary hover:text-primary"
+const legendList = "m-0 flex min-w-0 list-none flex-wrap justify-end gap-x-3 gap-y-1 rounded-md border bg-card/95 px-2 py-1 text-xs text-card-foreground"
 
-export function GraphView({ nodes, links, highlighted, selected, active = true, height = 280, fill = false, legend, text, onSelect, onExpand }: {
+export function GraphView({ nodes, links, highlighted, selected, active = true, height = 280, fill = false, legend, linkLegend, text, onSelect, onExpand }: {
   nodes: readonly ViewNode[]
   links: readonly ViewLink[]
   highlighted: ReadonlySet<string>
@@ -61,6 +63,7 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
   /** Fill the parent instead of using a fixed height. The enlarged dialog uses this. */
   fill?: boolean
   legend: readonly { kind: string; label: string }[]
+  linkLegend?: { name: string; entries: readonly { kind: "scope" | "unverified"; label: string }[] }
   text: { graph: string; legend: string; empty: string; fit: string; zoomIn: string; zoomOut: string; expand?: string }
   onSelect: (id: string | null) => void
   onExpand?: () => void
@@ -120,7 +123,7 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
         drawLabels(ctx, zoom, nodesRef.current, {
           left: origin.x, top: origin.y,
           right: origin.x + graph.width() / zoom, bottom: origin.y + graph.height() / zoom,
-        }, drawState.current, palette())
+        }, drawState.current, palette(), graph.graphData().links)
       })
       .onNodeClick((n) => onSelectRef.current(n.id))
       .onBackgroundClick(() => onSelectRef.current(null))
@@ -144,6 +147,10 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
       const point = graph.graph2ScreenCoords(node.x ?? 0, node.y ?? 0)
       return { id: node.id, ring: node.ring, x: point.x, y: point.y }
     })
+    ;(stage as GraphStageElement).__graphLinks = () => graph.graphData().links.map((link) => ({
+      from: link.source.id, to: link.target.id, scope: link.scope === true,
+      ...(link.unverifiedLegacyReplay ? { unverifiedLegacyReplay: true as const } : {}),
+    }))
     const resize = new ResizeObserver(() => {
       if (!stage.clientWidth || !stage.clientHeight) return
       graph.width(stage.clientWidth).height(stage.clientHeight)
@@ -162,6 +169,7 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
       resize.disconnect()
       theme.disconnect()
       delete (stage as GraphStageElement).__graphScene
+      delete (stage as GraphStageElement).__graphLinks
       graph._destructor()
       graphRef.current = null
     }
@@ -179,13 +187,15 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
     if (!graph) return
     const previous = new Map(nodesRef.current.map((node) => [node.id, node] as const))
     const next: CanvasNode[] = nodes.map((node) => Object.assign(previous.get(node.id) ?? {}, {
-      id: node.id, label: truncateLabel(node.label), slot: node.slot, ring: node.ring, radius: NODE_RADIUS,
+      id: node.id, label: truncateLabel(node.label), slot: node.slot, ring: node.ring, radius: NODE_RADIUS, scope: node.scope,
     }))
     const byId = new Map(next.map((node) => [node.id, node] as const))
+    const bends = parallelLinkBends(links)
     const edges = links.flatMap((link) => {
       const source = byId.get(link.from)
       const target = byId.get(link.to)
-      return source && target ? [{ source, target, retracted: link.retracted }] : []
+      return source && target ? [{ source, target, label: link.label, bend: bends.get(link.id), retracted: link.retracted,
+        scope: link.scope, unverifiedLegacyReplay: link.unverifiedLegacyReplay }] : []
     })
     if (previous.size) {
       for (const node of next) {
@@ -208,7 +218,13 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
       if (!before.nodes.length) userMoved.current = false
       graph.warmupTicks(before.nodes.length ? 0 : 120).graphData({ nodes: next, links: edges })
     } else {
-      before.links.forEach((link, i) => { link.retracted = edges[i].retracted })
+      before.links.forEach((link, i) => {
+        link.label = edges[i].label
+        link.bend = edges[i].bend
+        link.retracted = edges[i].retracted
+        link.scope = edges[i].scope
+        link.unverifiedLegacyReplay = edges[i].unverifiedLegacyReplay
+      })
     }
     repaint()
   }, [nodes, links, repaint])
@@ -255,16 +271,31 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
           <button type="button" className={toolButton} aria-label={text.fit} title={text.fit} onClick={() => { userMoved.current = false; fit() }}><Maximize className="size-4" aria-hidden /></button>
           {onExpand && text.expand ? <button type="button" className={toolButton} aria-label={text.expand} title={text.expand} onClick={onExpand}><Maximize2 className="size-4" aria-hidden /></button> : null}
         </div>
-        {legend.length > 0 && (
-          <ul role="list" aria-label={text.legend} className="m-0 flex min-w-0 list-none flex-wrap justify-end gap-x-3 gap-y-1 rounded-md border bg-card/95 px-2 py-1 text-xs text-card-foreground">
-            {legend.map(({ kind, label }) => (
-              <li key={kind} className="flex min-w-0 items-center gap-1.5">
-                <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: kindCssColor(kind) }} />
-                <span className="wrap-anywhere">{label}</span>
-              </li>
-            ))}
-          </ul>
-        )}
+        <div className="flex min-w-0 flex-col items-end gap-1">
+          {legend.length > 0 && (
+            <ul role="list" aria-label={text.legend} className={legendList}>
+              {legend.map(({ kind, label }) => (
+                <li key={kind} className="flex min-w-0 items-center gap-1.5">
+                  <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: kindCssColor(kind) }} />
+                  <span className="wrap-anywhere">{label}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {linkLegend && linkLegend.entries.length > 0 && (
+            <ul role="list" aria-label={linkLegend.name} className={legendList}>
+              {linkLegend.entries.map(({ kind, label }) => (
+                <li key={kind} className="flex min-w-0 items-center gap-1.5">
+                  <span aria-hidden className="flex w-4 shrink-0 items-center text-muted-foreground">
+                    <span className={cn("flex-1 border-t-2 border-current", kind === "scope" ? "border-dashed" : "border-dotted")} />
+                    {kind === "unverified" && <span className="size-0 border-y-[3px] border-l-[4px] border-y-transparent" />}
+                  </span>
+                  <span className="wrap-anywhere">{label}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </div>
     </div>
   )

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Disclosure } from "@/components/ui/collapsible"
 import type { TranscriptModePref } from "@/lib/appearance"
 import { chromeTypeClass } from "@/lib/chrome-type"
+import { matchesProcessFind, revealBlockIds } from "@/lib/find"
 import type { Block } from "@/lib/transcript"
 import { isArmedWaitNotice, isGoalHoldNotice } from "@/lib/transcript-notices"
 import { cn } from "@/lib/utils"
@@ -40,17 +41,17 @@ export function TurnBlockList({
   renderBlock,
   mode,
   running = false,
-  activity, completedAnswer, completedWithoutAnswer, elapsedMs, finding, shared,
+  activity, completedAnswer, completedWithoutAnswer, elapsedMs, findQuery, shared,
 }: {
   blocks: Block[]
   shared?: SharedTurnFold
   revealIds?: Set<string>
   activity?: TurnActivity
-  renderBlock: (b: Block, elapsed?: ReactNode) => ReactNode
+  renderBlock: (b: Block, elapsed?: ReactNode, revealHistory?: boolean) => ReactNode
   completedWithoutAnswer?: boolean
   completedAnswer?: string
   elapsedMs?: number
-  finding?: boolean
+  findQuery?: string
   mode?: TranscriptModePref
   running?: boolean
 }) {
@@ -74,7 +75,13 @@ export function TurnBlockList({
     item.type === "work" || !keepOutsideProcess(item.block, visibleAnswer)
   const first = turnFold ? processItems.find(isProcess) : undefined
   const anchor = first?.type === "work" ? first.blocks[0].id : first?.block.id
-  const expanded = (shared?.open ?? (running ? liveOpen : historyOpen)) || Boolean(finding)
+  const opened = shared?.open ?? (running ? liveOpen : historyOpen)
+  const needle = findQuery?.trim().toLowerCase()
+  const found = turnFold && Boolean(needle && processItems.some((item) => isProcess(item) &&
+    (item.type === "work"
+      ? item.blocks.some((block) => matchesProcessFind(block, needle, revealIds))
+      : matchesProcessFind(item.block, needle, revealIds))))
+  const expanded = opened || found
   const setOpen = shared?.setOpen ?? (running ? setLiveOpen : setHistoryOpen)
   const frame = liveItem?.type === "work" ? workTickerFrames(liveItem.blocks, running, t.locale)[0] : undefined
   const seconds = elapsedMs !== undefined && Number.isFinite(elapsedMs) && elapsedMs >= 0
@@ -89,7 +96,7 @@ export function TurnBlockList({
     if (item.type === "block") {
       const { block } = item
       const message = block.kind === "user" || block.kind === "answer"
-      return <div key={block.id} data-history-message={message ? block.id : undefined}>{renderBlock(block)}</div>
+      return <div key={block.id} className="min-w-0" data-history-message={message ? block.id : undefined}>{renderBlock(block)}</div>
     }
     const single = item.blocks.length === 1 ? item.blocks[0] : undefined
     // Pending registry calls have no own row; keep their activity ticker.
@@ -100,7 +107,7 @@ export function TurnBlockList({
           single.tool?.name !== "spawn_agent" &&
           single.tool?.name !== "close_agent"))
     ) {
-      return <div key={single.id} data-testid="single-work" data-slot="single-work" className="relative pl-[var(--work-rail-pad,0px)] before:absolute before:inset-y-1 before:left-px before:border-l-[length:var(--work-rail,0px)] before:border-dashed before:border-border">{renderBlock(single)}</div>
+      return <div key={single.id} data-testid="single-work" data-slot="single-work" className="relative min-w-0 pl-[var(--work-rail-pad,0px)] before:absolute before:inset-y-1 before:left-px before:border-l-[length:var(--work-rail,0px)] before:border-dashed before:border-border">{renderBlock(single)}</div>
     }
     return (
       <WorkFold
@@ -108,6 +115,8 @@ export function TurnBlockList({
         blocks={item.blocks}
         reveal={item.blocks.some((b) => revealIds.has(b.id))}
         inline={inline}
+        searchOnly={inline && !opened}
+        findQuery={findQuery}
         renderBlock={renderBlock}
       />
     )
@@ -122,7 +131,7 @@ export function TurnBlockList({
     const id = item.type === "block" ? item.block.id : item.blocks[0].id
     if (id === anchor) {
       rows.push(<Disclosure key="process-heading" open={expanded} onOpenChange={setOpen}
-        testId={running ? "work-fold" : "turn-process"} className={running ? "wb-thread-work wb-live-work" : undefined}
+        testId={running ? "work-fold" : "turn-process"} className={running ? "wb-thread-work wb-live-work" : "wb-thread-work"}
         summary={running ? <>
           <Loader2 aria-hidden className="size-3.5 shrink-0 animate-spin" />
           <SwapLine itemKey={frame?.id ?? "process"} text={frame ? formatWorkTicker(frame, t) : t(planningTail ? "transcript.planningMoves" : "transcript.processDetails")} active />
@@ -142,6 +151,10 @@ export function TurnBlockList({
 
 // Only conversation content and controls that need the reader stay outside.
 // A gateway delegation and all of its children are one execution record.
+export function hasTurnProcess(blocks: Block[], visibleAnswer?: string): boolean {
+  return blocks.some((block) => !isOmittedBlock(block) && !keepOutsideProcess(block, visibleAnswer))
+}
+
 function keepOutsideProcess(block: Block, visibleAnswer?: string) {
   switch (block.kind) {
     case "user":
@@ -152,7 +165,8 @@ function keepOutsideProcess(block: Block, visibleAnswer?: string) {
     case "answer": return block.id === visibleAnswer
     case "question": return Boolean(block.question?.pending)
     case "confirm": return Boolean(block.confirm?.pending || !block.confirm?.continued)
-    case "notice": return Boolean(block.generation || block.goalNoticeKind) || isArmedWaitNotice(block.text) || isGoalHoldNotice(block.text) || block.text === "Standing objective completed."
+    case "notice": return Boolean(block.generation || block.goalNoticeKind || block.scheduleFired) ||
+      isArmedWaitNotice(block.text) || isGoalHoldNotice(block.text) || block.text === "Standing objective completed."
     default: return false
   }
 }
@@ -161,12 +175,16 @@ export function WorkFold({
   blocks,
   reveal,
   inline = false,
+  searchOnly = false,
+  findQuery = "",
   renderBlock,
 }: {
   blocks: Block[]
   reveal?: boolean
   inline?: boolean
-  renderBlock: (b: Block) => ReactNode
+  searchOnly?: boolean
+  findQuery?: string
+  renderBlock: (b: Block, elapsed?: ReactNode, revealHistory?: boolean) => ReactNode
 }) {
   const t = useT()
   const threadId = useApp((s) => s.activeId)
@@ -174,10 +192,16 @@ export function WorkFold({
   const stats = workFoldStats(blocks)
   const [localOpen, setLocalOpen] = useState(false)
   const expanded = inline || localOpen || Boolean(reveal)
-  const { detail, retry } = useHistoryWork(threadId, ranges, expanded)
+  const loadHistory = localOpen || (inline && !searchOnly)
+  const { detail, retry } = useHistoryWork(threadId, ranges, loadHistory)
+  const detailBlocks = useMemo(
+    () => detail && "blocks" in detail ? detail.blocks.filter((b) => !isOmittedBlock(b)) : [],
+    [detail],
+  )
+  const historyMatch = useMemo(() => revealBlockIds(detailBlocks, findQuery)[0], [detailBlocks, findQuery])
   const rows = ranges.length === 0 ? blocks : [
     ...blocks.filter((b) => !b.historyWork),
-    ...(detail && "blocks" in detail ? detail.blocks.filter((b) => !isOmittedBlock(b)) : []),
+    ...detailBlocks,
   ].sort((a, b) => a.seq - b.seq)
 
   return (
@@ -195,8 +219,8 @@ export function WorkFold({
       }
     >
       {expanded ? (
-        <div className="flex flex-col gap-1">
-          {ranges.length > 0 && !detail ? (
+        <div className="flex min-w-0 flex-col gap-1">
+          {loadHistory && ranges.length > 0 && !detail ? (
             <p role="status" className="px-2 text-muted-foreground">{t("transcript.historyWorkLoading")}</p>
           ) : null}
           {detail && "error" in detail ? (
@@ -206,7 +230,7 @@ export function WorkFold({
             </div>
           ) : null}
           {rows.map((b) => (
-            <div key={b.id}>{renderBlock(b)}</div>
+            <div key={b.id} className="min-w-0">{renderBlock(b, undefined, b.id === historyMatch)}</div>
           ))}
         </div>
       ) : null}

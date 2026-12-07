@@ -2,6 +2,7 @@ import { notifyEngineRestoring } from "./engine-startup"
 import { desktopProcessID, desktopShell } from "./shell"
 import { readLocalePref, resolveLocale, t } from "./i18n"
 import type { DeliveryMode, InsertMode } from "./delivery-mode"
+import type { SelectedMessageRef } from "./selection"
 
 import type {
   Attachment,
@@ -278,7 +279,7 @@ function translateSelection(id: string, text: string, signal: AbortSignal): Prom
 
 async function askSideChat(
   id: string,
-  body: { question: string; quote?: string; history?: SideChatExchange[]; provider_id?: string; model?: string },
+  body: { question: string; quote?: string; quote_source?: SelectedMessageRef; history?: SideChatExchange[]; provider_id?: string; model?: string },
   signal: AbortSignal,
   onDelta: (text: string) => void,
 ): Promise<{ answer: string }> {
@@ -807,7 +808,7 @@ export const api = {
     }),
   answerTurn: (
     id: string,
-    body: { call_id?: string; text?: string; answers?: Record<string, { answers: string[] }> },
+    body: { expected_turn_id?: string; call_id?: string; text?: string; answers?: Record<string, { answers: string[] }> },
   ) =>
     request<{ answered: boolean }>(`/api/threads/${id}/answers`, {
       method: "POST",

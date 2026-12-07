@@ -54,6 +54,20 @@ describe("Swarm schedule caps", () => {
       .toHaveAttribute("data-settings-key", "manager_max_iterations")
   })
 
+  it("lets desktop and web edit Max completion tokens", () => {
+    const onChange = vi.fn()
+    const settings = {
+      ...base,
+      swarm: { ...base.swarm, max_completion_tokens: 16384 },
+    }
+    render(<SwarmTab settings={settings} onChange={onChange} />)
+    const cap = screen.getByLabelText("Max completion (tokens)")
+    expect(cap.closest("[data-settings-key]")).toHaveAttribute("data-settings-key", "max_completion_tokens")
+    expect(cap).toHaveValue(16384)
+    fireEvent.change(cap, { target: { value: "64000" } })
+    expect(onChange.mock.calls[0][0].swarm.max_completion_tokens).toBe(64000)
+  })
+
   it("labels the visible schedule fields and hides the ticker", () => {
     render(<SwarmTab settings={base} onChange={() => undefined} />)
     expect(screen.getByLabelText("Shortest wait (seconds)")).toHaveValue(30)

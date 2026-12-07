@@ -14,24 +14,24 @@ export function GoalSessionTurn({
   renderBlock,
   completedAnswer,
   shared,
-  finding,
+  findQuery,
   activity,
   live = false,
-  showFooter = true,
+  footer,
 }: {
   blocks: Block[]
   turn?: TurnState
   revealIds?: Set<string>
   activity?: TurnActivity
-  renderBlock: (b: Block, elapsed?: ReactNode) => ReactNode
+  renderBlock: (b: Block, elapsed?: ReactNode, revealHistory?: boolean) => ReactNode
   /** Live ticker belongs on the newest running turn only. Older sessions
    *  that never got a `done` still look "running" in the store; they must
    *  not keep Planning next moves after the conversation has moved on. */
   shared?: SharedTurnFold
   completedAnswer?: string
-  finding?: boolean
+  findQuery?: string
   live?: boolean
-  showFooter?: boolean
+  footer?: ReactNode
 }) {
   // Answer text remains mounted when a session completes. TurnBlockList folds
   // only process rows and keeps their heavier bodies unmounted until opened.
@@ -47,11 +47,11 @@ export function GoalSessionTurn({
         running={live}
         activity={activity}
         completedAnswer={completedAnswer}
-        completedWithoutAnswer={!completedAnswer && (shared !== undefined && !live || showFooter && turn?.status === "done")}
+        completedWithoutAnswer={!completedAnswer && (shared !== undefined && !live || Boolean(footer && turn?.status === "done"))}
         elapsedMs={turn?.endedAt && turn.startedAt ? Date.parse(turn.endedAt) - Date.parse(turn.startedAt) : undefined}
-        finding={finding}
+        findQuery={findQuery}
       />
-      {showFooter ? <TurnFooter turn={turn} /> : null}
+      {footer}
     </div>
   )
 }
@@ -95,7 +95,11 @@ export function responseClockBlockId(blocks: Block[]): string | undefined {
   return last.id
 }
 
-export function TurnFooter({ turn, inline = false }: { turn?: TurnState; inline?: boolean }) {
+export function TurnFooter({ turn, inline = false, durationInProcess = false }: {
+  turn?: TurnState
+  inline?: boolean
+  durationInProcess?: boolean
+}) {
   const t = useT()
   if (!turn || turn.status === "running" || !turn.endedAt) return null
   const ms = turn.startedAt ? new Date(turn.endedAt).getTime() - new Date(turn.startedAt).getTime() : NaN
@@ -110,9 +114,9 @@ export function TurnFooter({ turn, inline = false }: { turn?: TurnState; inline?
       {turn.status === "done" ? (
         <span className="wb-finished"><CircleCheck aria-hidden="true" size={14} />{t("status.done")}</span>
       ) : null}
-      {turn.status !== "done" && Number.isFinite(ms) && ms >= 0 ? (
+      {!durationInProcess && Number.isFinite(ms) && ms >= 0 ? (
         <span>
-          {t("transcript.stoppedAfter")} {formatDuration(ms)}
+          {t(turn.status === "done" ? "transcript.workedFor" : "transcript.stoppedAfter")} {formatDuration(ms)}
         </span>
       ) : null}
       <time dateTime={turn.endedAt} title={formatTurnTime(turn.endedAt)} className="ml-auto tabular-nums">{inline ? formatClockTime(turn.endedAt) : formatTurnTime(turn.endedAt)}</time>

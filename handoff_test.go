@@ -15,6 +15,28 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
+func TestManagerToolBatchKeepsOnlyTheExecutingRound(t *testing.T) {
+	reg := NewRegistry()
+	t.Cleanup(reg.Close)
+	if got := reg.ManagerToolBatch("old"); got != nil {
+		t.Fatalf("empty manager named a batch: %+v", got)
+	}
+	old := schema.AssistantMessage("", []schema.ToolCall{{ID: "old"}})
+	calls := []schema.ToolCall{{ID: "first"}, {ID: "second"}}
+	reg.SetHistory([]adk.Message{old, schema.AssistantMessage("", calls), nil, schema.ToolMessage("first result", "first")})
+	if got := reg.ManagerToolBatch("old"); got != nil {
+		t.Fatalf("a historical call found the current tool batch: %+v", got)
+	}
+	reply := reg.ManagerToolBatch("second")
+	if len(reply) != 2 || reply[0].ID != "first" || reply[1].ID != "second" {
+		t.Fatalf("the tool cannot identify its original batch: %+v", reply)
+	}
+	reply[0].ID = "mutated"
+	if got := reg.ManagerToolBatch("first"); len(got) != 2 || got[0].ID != "first" {
+		t.Fatalf("a tool changed the stored batch identity: %+v", got)
+	}
+}
+
 // Restart is a pause: an unfinished worker's checkpoint must not turn into a
 // successful result, lose unread steering, or reset its watchdog budget.
 func TestRestartDeadlineKeepsUnreadWorkerState(t *testing.T) {

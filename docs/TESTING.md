@@ -66,6 +66,15 @@ retain only explicit preferences from the PC; the phone's own declaration author
 These are protocol/UI fixture checks, not proof that the online gateway deployed the
 new declaration or that a physical device played audio.
 
+The localized-voice regression in `frontend/e2e/speech.spec.ts` saves both
+voices in model settings, selects text and plays the fixture's WAV response.
+The fixture checks the received voice for Chinese, English and default fallback,
+including a mainly Chinese selection whose first request is English by itself.
+`internal/server/speech_language_http_test.go` and
+`internal/remote/speech_language_rpc_test.go` check the `language` hint at their
+request boundaries. `mobile/e2e/selection-actions.spec.ts` checks the resulting
+Gateway `voice` field after changing the phone's own language preferences.
+
 `frontend/src/components/app/settings-audio-parameters.test.tsx` and
 `frontend/e2e/gateway-speech-settings.spec.ts` cover the managed-account Speech
 page. They check centered content, fixed-value hiding, collapsed recording settings,
@@ -249,7 +258,9 @@ Sysctl itself has no interruptible API. Other uname-supported platforms keep the
 The HTTP tests send side questions through the actual route with a running
 loopback-model turn and with an unanswered human prompt. They check original
 turn identity, absence of side text in the main conversation, request
-limits, provider-error redaction and independent cancellation. Lookup tests
+limits, provider-error redaction and independent cancellation. An HTTP
+regression checks that an older quotation's saved message reaches the model after
+12 newer messages have displaced it from the recent transcript. Lookup tests
 check that a side question can read task evidence, project notes and a
 recorded skill without writing skill usage, and that reasoning, other
 conversations and action tools stay out. A held provider
@@ -265,6 +276,32 @@ go test -race -count=1 ./internal/server -run '^TestSideChat'
 (cd frontend && ZWAI_E2E_PORT="$OWNED_E2E_PORT" ZWAI_E2E_DATA_DIR="$PRIVATE_E2E_DATA" npm run e2e -- e2e/side-chat.spec.ts --output "$UNIQUE_E2E_OUTPUT")
 make model-check
 ```
+
+The paired-phone regression uses the real relay, Noise and model HTTP
+boundary in `internal/remote/side_chat_test.go`. It checks delta correlation,
+read-only tool scope, pending human input, authorization, request budgets,
+owned cancellation, and clearing the old pump on reconnect. The phone unit
+tests exercise pending-RPC delivery, UTF-8 and frame limits, late frames,
+metadata readiness, and temporary history. `mobile/e2e/side-chat.spec.ts`
+uses a disposable loopback host and a gated SSE model fixture. Chromium and
+WebKit drive transcript selection, side cancellation and real socket
+replacement, verify the next model request's quote and history, and check
+that the main draft and transcript are preserved. The browser outcomes cover
+the phone web bundle. Native packaged UI and physical-device acceptance use
+their separate runs.
+
+```bash
+go test -race -count=1 ./internal/remote -run '^TestPhone(SideChat|AndPCShare)'
+(cd mobile && npm test -- side-chat client.test.ts)
+(cd mobile && ZWAI_MOBILE_E2E_PORT="$OWNED_MOBILE_PORT" npm run e2e -- side-chat.spec.ts selection-actions.spec.ts --output "$UNIQUE_MOBILE_E2E_OUTPUT")
+python3 tools/model_check.py --out "$PRIVATE_TLC_OUTPUT" $(python3 tools/model_check.py --list | awk '$1 ~ /^(mobile-side-chat|side-chat)-/ {print $1}')
+```
+
+`models/sidechat/MobileSideChat.tla` checks phone request and link ownership,
+completed-history admission, reconnect without replay, data-generation
+boundaries, and authorization. Seeded guard removals and reachability cases
+exercise stale frames, cancellation, silent loss and retry. The existing
+desktop model checks task lifecycle isolation.
 
 ## External MCP tools (`F-176`, `C-041`)
 
@@ -519,12 +556,12 @@ id with a changed body, a silent merge of two subjects, confirmation without
 evidence, a rewritten identity key, a write after owner deletion, and an
 additive write that replaces another worker's attributes) and reachability
 cases for confirmation, replay, stale refusal, merge refusal and owner deletion.
-`models/graph/GraphPicture.tla` (`graph-picture-*`) is the picture, not the
-write: a phrase is not a node, and a real subject that has a stored link stays
-visible when the other end is a phrase. The seeded `DropPhraseNeighbor` case is
-the old panel filter, which dropped that subject; the panel now keeps it. A stored subject with no
-link, including the single subject of an empty graph, is reachable and is not
-drawn. `models/graph/GraphRecord.tla` (`graph-record-*`) checks that an
+`models/graph/GraphPicture.tla` (`graph-picture-*`) checks the rendered picture.
+An eligible subject stays visible when it stands alone or its neighbor is
+omitted. A scope marker joins the remaining components. The seeded faults
+drop visible subjects, draw a prose node or skip the scope marker. The
+reachability cases exercise a singleton, a hidden bridge and a paged graph.
+`models/graph/GraphRecord.tla` (`graph-record-*`) checks that an
 ordinary manager may elect to write with a scoped receipt and can publish an
 admissible answer with unrecorded results. Seeded faults bypass write scope
 and evidence checks or restore the answer hold. `models/graph/GraphRevision.tla`
@@ -537,15 +574,37 @@ checks independent receipts for source rounds, immutable receipts on retry,
 refusal during a pending question or planning, rejection of a stale clear
 confirmation, and model calls only for explicit enrichment. The models check that the guarded behaviors are reachable and
 that removing the guards produces the expected counterexamples.
+`models/graph/GraphLocalProjection.tla` models the automatic local pass over
+newly completed rounds. Its seeded failures admit old or ambiguous receipts,
+resurrect cleared data, apply one receipt twice, or hold the answer. Its
+reachability check exercises resumed recording after replacement.
+`TestOrdinaryWorkRecordsSettleOnlyTheVerifiedAction` exercises the actual
+Registry and HTTP provider path through opening, starting and settling an
+action, with incomplete proof, stale version and duplicate-row counterexamples.
+`TestGraphTraceSourcesCommitOnTheFirstWrite` runs native and provider-encoded
+arguments through the streaming Chat HTTP adapter, Registry and SQLite. It
+checks the first write's revision, the directed edge, every saved evidence
+span and the redacted Trace. One subject uses only the offered passage ID
+to select evidence. The store also checks legacy selectors, wrong-scope
+selectors, changed original bytes and directory observations. The graph
+wire tests refuse conflicting explicit passage refs, duplicate collections,
+conflicting aliases, incomplete arrays and unknown fields.
+`TestGraphOffersNeighboringRecordsWithinTheExistingTextBudget` verifies that
+adjacent short passages remain selectable together while long results keep
+their earlier selectors, final excerpt and text limit.
+`TestGraphRefusalsSuspendOnlyWritesUntilFreshEvidence` checks the model's
+actual tool list and the execution guard. Graph reads and ordinary work
+continue, repeated evidence keeps the write paused, and fresh durable evidence
+permits a checked commit. The refusal cap is also exercised with different
+errors and the final answer.
 The `stream-work-revision` case rejects emitting a work revision as the
 conversation's SSE cursor, and the Inspector cases cover the Work records tab's
 availability and focus. The model checks the protocol, not Go's atomicity.
 
 - `go test -race -cover ./internal/graph ./internal/store` runs `internal/graph`
-  and `internal/store/graph_*_test.go`. They check the catalog and its Go/front-end
-  agreement (`crosscheck_test.go`), the normalizers, attribute and batch
-  validation, and on real SQLite: identity merge, concurrent additive writers,
-  version conflicts, evidence scope (including refusal to cite graph tool traffic
+  and `internal/store/graph_*_test.go`. They check the catalog, the normalizers,
+  attribute and batch validation, and on real SQLite: identity merge, concurrent
+  additive writers, version conflicts, evidence scope (including refusal to cite graph tool traffic
   and rewound events), atomic refusal, to-do ordering and settlement, call-id
   replay, per-owner revisions, owner and project deletion, paging/search and
   credential masking. The store package is large; add `-run` with a graph test
@@ -559,6 +618,12 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   turn. `internal/store/graph_merge_test.go` checks task-to-project copy,
   matching identities, remapped links and to-dos, same-revision and concurrent
   retries, legacy project rows and rollback after failed writes. `internal/graph/types_test.go` covers the 32/33 evidence boundary.
+- `internal/store/graph_curation_test.go` creates paired replay receipts and
+  archived rows in SQLite. It checks that uncorroborated search lists and
+  generated directories stay out of paged reads, digests and project merges.
+  Independent evidence and to-dos preserve findings. A legacy IP alias keeps
+  its incident links and the panel retains subjects formerly linked only to
+  explanatory phrases.
 - `go test -race ./internal/engine -run 'Test(OrdinaryAnswer|VoluntaryGraph|ManagerReadsTheExistingGraph|GraphSwitchOff|GraphGuidance|DelegatedWorkerReadsTheGraph|Digest|GraphSnapshotKeepsRepository|GraphWritesAreRefused|StartGraphReplayRefuses)'`
   exercises the real Registry, ADK and HTTP model boundary. It verifies that
   the manager can choose to write with the selected source receipt, the worker
@@ -587,8 +652,11 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   fixed 40 ms response delay. Its answers exercise validation and provenance
   without estimating production model quality. Empty/legacy replay modes are
   refused (`TestStartGraphReplayRefusesEmptyOrUnknownMode`).
-  Local replay also stores parent directories above the immediate parent
-  and `recorded_with` task links.
+  The quality regression checks that new replay keeps the observed file and
+  its full path in one row, retains task links, and skips search hit lists.
+  Recovery tests exercise legacy URL-host and file-directory pair receipts,
+  and whether a first standalone file remains the anchor after an interrupted
+  web pair.
   `TestLocalReplayKeepsEarlierComponentAfterAnInterruptedPair` persists a
   direct URL/host pair without its task link, then replays it into the original
   connected file graph.
@@ -641,51 +709,71 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   receives the same refs on the original tool outputs before any graph call,
   and durable history retains the original output text. Model-boundary
   regressions for worker collection, schedule reports, image generation and
-  handoff compare the receipt body after checking any added graph metadata.
+  handoff compare the original receipt bytes after checking the model-only
+  source reference and its optional passage list.
   The batch includes a mislabeled IP literal to verify that the stored kind
   is `ip`.
   `TestGraphSourceRefsWaitForTheDurableResult` checks a model input that
   arrives before the matching receipt is visible in storage.
   `TestGraphResponsesSchemaRequiresLinksInTheWriteBatch` checks that the
   streaming Responses request marks the link array and its endpoints required.
+- `TestWorkGraphKeepsMaterialsAndDeliverablesWithoutProcessFiles` runs an offline turn through the real tools and manager writer. It exercises
+  automatic recording, manual replay and recovery in a reopened store, and
+  checks unchanged file and search receipts. The store regression verifies
+  curation of already recorded task and project graphs, a fresh project merge
+  and preservation of unrelated relationships and to-dos.
 - Desktop browser: `frontend/e2e/graph-panel.spec.ts` checks the collapsed
   `read_graph` summary and its expandable receipt. It draws the real force-graph
   canvas, reads the rings through the `__graphScene` test hook, clicks to-dos and
   nodes, and reads `graph_updated` over the real SSE listener. It holds replay
   admission across a tab switch, confirms both actions stay disabled, then
-  runs semantic enrichment after replay completes. The HTTP regression pauses
-  an admitted replay and verifies a second action returns `busy` while the
+  runs semantic enrichment after replay completes. The explicitly selected
+  offline fixture writes and rereads one process file and delivers two files.
+  The canvas shows the deliveries, and Trace retains both process receipts.
+  The HTTP regression pauses an admitted replay and verifies a second action returns `busy` while the
   original turn completes with no extra model-history input. One case holds
   the clear request while a separate HTTP request moves the conversation,
   verifies the server conflict, and observes the panel switching owners.
-  Give a
-  concurrent run its own port, data and output directories (the launcher
-  removes the data directory), and do not rebuild a served `dist`:
+  `frontend/e2e/graph-correction.spec.ts` selects the second occurrence of
+  a saved excerpt, checks the exact UTF-8 source range on the saved
+  relationship and the updated canvas, then undoes it. It delays a save across
+  a real project restore and checks draft closure and server rejection against
+  the restored data generation.
+  Give a concurrent run its own port, data and output directories (the launcher
+  removes the data directory), and keep the served `dist` stable for the run:
 
   ```bash
   cd frontend
   ZWAI_E2E_PORT=18868 ZWAI_E2E_DATA_DIR=/absolute/private/new-graph-case \
-    npx playwright test e2e/graph-panel.spec.ts --output=/absolute/private/new-graph-results
+    npx playwright test e2e/graph-panel.spec.ts e2e/graph-correction.spec.ts \
+      --output=/absolute/private/new-graph-results
   ```
 
-- Phone: `cd mobile && npx vitest run src/components/work-records.test.tsx`
+- Phone: `cd mobile && npm test -- src/components/work-records.test.tsx src/lib/use-phone-graph-replay.test.ts`
   checks hiding after the PC setting turns off, polling with the held revision,
   keeping the picture when a poll fails, accepting a new owner at the same
-  revision, and the too-large refusal.
-  `cd mobile && ZWAI_MOBILE_E2E_PORT=4180 npx playwright test e2e/work-records.spec.ts`
-  runs the MockLink cases `?mock=1&tick=0&graph=on|large|off` (graph and to-dos
-  on the real canvas, the over-frame message, the setting turned off). The
-  preview server owns its built `dist`; never rebuild it during a case.
+  revision, refusing a too-large snapshot and serializing both action requests.
+  A terminal event received ahead of its admission reply keeps the display idle.
+  Run `cd mobile && ZWAI_MOBILE_E2E_PORT=4180 npx playwright test e2e/work-records.spec.ts --output=/absolute/private/phone-graph-results`
+  for the real canvas, scope dropdown, replay confirmation, semantic enrichment,
+  split transfers and graph setting using MockLink. The preview server owns
+  its built `dist`; never rebuild it during a case.
+- Packaged iOS layout: run `BindFlowTests/testWorkRecordsScopeAndActions` in a
+  private simulator using `mobile/scripts/ios-layout-fixture.py`.
+  Set `IOS_LAYOUT_SCENARIO=ios-work-records.swift`, `IOS_LAYOUT_PHONE_MODE=local`,
+  `IOS_LAYOUT_QUERY='/?mock=1&tick=0&graph=on'` and
+  `IOS_LAYOUT_PRESERVE_PUBLIC=1` with `IOS_LAYOUT_PUBLIC` pointing to the frozen
+  phone bundle. The test checks the WKWebView dropdown, replay confirmation and
+  visible graph results from both action buttons.
 - Backup and legacy data: old `nuwa_nodes`, work-record and knowledge rows are
   neither imported nor shown. The backup tests keep omitting them as before, and
   `TestRestartEndsAnOrphanedNuwaTurnWithAClearCause` ends a turn that the upgrade
   finds still running in the removed Nuwa mode with an explicit cause instead of
   continuing it as an ordinary turn.
 
-No native macOS or phone-device case covers the graph panel yet:
-`tools/native_work_records.py` was removed with the work-record panel, and a new
-case has not been written or accepted in `ci-macOS`. Browser and unit passes are
-not native acceptance.
+
+Native macOS and physical phone validation remain separate. The original
+`tools/native_work_records.py` was removed with the earlier work-record panel.
 
 ## Project ownership and worker recovery (`C-037`)
 
@@ -1481,7 +1569,10 @@ run both methods. Record any native warmup separately; it is not cold-start QA.
 ## Chat image generation (`F-182` / `C-051`)
 
 `internal/engine/image_generation_http_test.go` exercises an actual Registry
-tool call and the direct command. `internal/server/generated_images_test.go`
+tool call and the direct command. The restart fixture routes the post-turn
+session briefing separately and verifies that the resumed manager receives the
+original unknown image receipt without another generation request.
+`internal/server/generated_images_test.go`
 compares decoded pixel dimensions and original bytes through HTTP and multiple
 paired chunks. For the Web UI, build the production frontend first, then run
 `ZWAI_E2E_IMAGE_GENERATION=1 npx playwright test` in `frontend/` with an isolated
@@ -1680,11 +1771,29 @@ the terminal status and real worker lifecycle events remain authoritative.
 HTTP worker and encrypted phone watcher, then checks ready/log replay and
 cursor progress across receipt-only pages without dropping mixed visible pages.
 
+普通回合的续派进度由 `worker_progress_http_test.go` 经真实 Registry、ADK
+和 loopback HTTP 验证。上一代真实收取后续派，进度发布时同一回合与下一代
+仍在运行。测试覆盖实际收取、Stop、人工插话和重启后同 ID 同代恢复。
+`ZWAI_E2E_WORKER_COMPLETION=1` 的 PC 用例禁用历史回填并观察具名
+`worker_progress` SSE，确认核对等待出现后消失，随后恢复历史并重开。
+手机浏览器用 `api-error.spec.ts` 回放相同候选的等待和成功回执。
+`models/lifecycle/WorkerProgress.tla` 检查进度发布与终态收取的边界。
+
 `internal/engine/ordinary_worker_completion_test.go` 使用真实 Registry／ADK／
 loopback HTTP：原 worker 请求保持运行，主管提前给出 final，候选正文必须在
 live、保存回答和下次模型输入中缺席；纠正后真实 `wait_agents` 收到同一 worker
 当前 generation 的结果，才允许正常完成，不能靠取消 worker 或新建替代者通过。
 `settlement_http_test.go` 验证查询／Stats 归档之后仍能真实收取已完成结果。
+`worker_event_wait_http_test.go` 在真实 Registry／ADK／loopback HTTP 路径
+上保持同一个慢 worker 和同一最终结果，比较定时观察与事件等待的实际主管
+模型请求数。另验证运行中插话唤醒原回合，下一次模型输入同时收到插话和
+仍在运行的原 worker 回执。`wait_agents_test.go` 覆盖已收取结果、消息先到
+或后到、显式观察截止以及抢占取消。结果在定时器到期后、读取回执前到达
+时，真实收取与回执的 `timed_out` 标志一致。`wait_receipt_http_test.go` 在真实
+wait 工具返回后、主管 ADK 接收前安排抢占。下一次真实模型输入收到原插话和
+中断回执。即使经过 Stats 清理，之后的 wait 仍能收取同一 worker generation。
+`worker-completion.spec.ts` 的事件等待用例检查 Web 页面保持运行，原结果抵达后
+进入空闲，重开仍可读。
 `internal/engine/worker_completion_replay_test.go` 验证配对调用、worker ID 与 generation，
 旧 generation、wait 超时、unknown、错误调用者及孤立回执均不能消耗当前结果。
 
@@ -1711,7 +1820,9 @@ manager／辅助记录实际落库，再经 `GET /api/trace/:turn` 断言正代�
 字段省略，且最新 roster 代次不能回填旧请求；同时覆盖 ordinary 轮次与带旧 `nuwa_enabled` 标记的历史轮次。
 该 HTTP 契约测试不替代 provider／engine 对真实请求身份来源、退避准入和
 流结束归属的验证，也不接受按时间推断缺失代次。
-PC `worker-completion.spec.ts` 验证真实 SSE 完成唤醒、候选正文被扣留及刷新重放；
+PC `worker-completion.spec.ts` 验证真实 SSE 完成唤醒、候选正文被扣留及刷新重放。
+刷新已完成回合后，展开过程可看到自动继续的记录，且不会恢复等待操作。
+冷启动分页用例在真实 Stop 收据之后放置一组可见消息，再向上读取，核对收据出现在旧页。
 手机 `worker-collection.spec.ts` 验证 EN／ZH 等待、暂停、恢复、停止收取的文案及
 重开／Reload；`history=worker-collection` 的 `collection=paused`／`stopped` 只扩展
 既有历史夹具，不模拟 live push 或新增手机 Continue 操作。停止使用真实终态形状
@@ -1742,6 +1853,29 @@ Trace、窗口截图及完整 cleanup。正常离线脚本的窗口验收不能�
 故障分支回归；生产源码变化后须重新绑定候选，不能复用旧包证据。
 
 ## Trailing goals and verified scheduling reports (F-150 / C-009 / C-012)
+
+Verified `/goal` completion is covered by
+`go test -race ./internal/engine -run '^TestGoalVerification'`.
+The real Registry and HTTP adapter reproduce early completion with no receipt
+and verify refusals for earlier turns, failed commands, workspace overrides,
+intervening tool actions and speculative completion in the exec batch.
+The completion executor verifies that its own assistant batch contains only
+`complete_goal`. A storage fault on that call's asynchronous Trace insert
+preserves valid completion when the earlier exec receipt is durable.
+A new sibling tool in the completion batch still refuses the proof.
+The semantic control and successful verified case each use three manager
+requests and one actual verification command. The keyless
+`ZWAI_E2E_GOAL_SCHEDULE=1` browser suite checks the open goal after refusal
+and the persisted completion reference after a successful check.
+`TestConcurrentGoalModeChangeKeepsPlainGoalCompletable` and
+`TestGoalEditReopensObjectiveThatCompletedAfterItsRead` pause a real goal edit
+after its original store read, commit a second goal operation, then check
+the resulting objective, verification mode and timeline.
+`TestGoalVerificationExecRunsTheDeclaredCommandExactly` records the operand
+received by a local shell fixture. The ordinary call uses the established
+polling rewrite, and the verified check runs the declared command once. Managed
+exec coverage also checks that an exact command starts while an unrelated
+owned command remains running.
 
 Issue #103 starts from a completed objective and no active thread wake.
 Shared fixtures in `internal/slash/testdata/trailing-goal.json` cover ASCII,
@@ -1799,15 +1933,32 @@ for thread and independent delay/every/cron plans against their durable rows,
 including zero or empty unused fields. Report-only and cancellation receipts
 explicitly return `armed_this_turn:false` without arming facts; actual report
 rearm returns `cadence_type:every` and the persisted timestamp.
+`internal/engine/schedule_answer_confirmation_http_test.go` drives the real
+Registry and provider adapter. A quiet rearm followed by an exact receipt
+confirmation issues zero schedule-policy requests, while independent report
+findings still issue one. Legacy receipts, altered scope and mixed prose go
+through classification. A hosted-tool result with a copied receipt body also
+needs classification. The test checks that a changed next-run instant
+withholds the exact old confirmation and preserves the real rearm and the
+original turn's correction budget. HTTP counts agree with the persisted Trace.
+`internal/engine/schedule_answer_confirmation_test.go` covers repeated call
+IDs with unrelated, malformed and valid invocations, plus repeated result IDs
+before and after a successful result. Those receipts retain their legacy
+semantic evidence. The HTTP fixture confirms a repeated ID goes through
+ordinary classification.
 `internal/engine/prompt_schedule_facts_test.go` checks the Waiting/Answering
 guidance, exact Scheduled facts and automatic-turn tool restrictions. It also
 preserves the previous runtime continuation cue's provenance compatibility.
 `internal/engine/schedule_answer_meaning_test.go` exercises nonclaim publication
-through Registry/HTTP and decoder filtering/invalid fields. No external model
-is used in regression tests. Structured classification
-requires stance, time and attribution; nonaffirmative, noncurrent and reported
-items cannot require a matching armed plan. These offline fixtures prove the
-protocol and runtime boundary, not an external model's semantic accuracy.
+through Registry/HTTP, including the app-only extraction request, a mixed
+answer requiring app-schedule verification and strict decoding of external
+items from a classifier that still emits them. Structured classification
+requires stance, time and attribution. Nonaffirmative, noncurrent and reported
+items cannot require a matching armed plan. In the PC schedule-answer spec,
+repeated malformed quotes on both candidates leave a single tool result and
+six Trace diagnostics. The fixed publication-failure message appears live and
+after reload. The fixtures exercise the protocol and runtime boundary with an
+offline provider.
 
 `internal/engine/schedule_answer_model_http_test.go` exercises actual chat
 and Gateway Decisions requests for all three Settings choices, disabled
@@ -1871,8 +2022,15 @@ existing single correction. The actual next manager input must ask for an
 existing ID or removal of the assertion and forbid scheduling to justify it.
 Counterexamples retain unknown IDs, another
 conversation's objects, inactive rows, mismatched cadence/time and missing
-current-turn receipts as refusals. Policy input remains `messages` plus `now`;
-private `quote` and `scope_quote` never enter public Trace or correction text.
+current-turn receipts as refusals. The initial policy input and Decisions
+screening use `messages` plus `now`. `schedule_answer_references_http_test.go`
+checks that the next chat extraction after an invalid witness indexes the same
+private candidate and resolves references against the original mixed-language
+Markdown. The real scheduled receipt must still match. The process fixtures
+exercise persisted retry counters across replacement. `schedule_answer_references_test.go`
+checks exact text, index limits, cross-message and out-of-range refusals and
+legacy responses. Private quotes and source references stay out of public Trace
+and correction text.
 `internal/engine/goal_schedule_claim_test.go` checks the real Registry/HTTP
 path for failed and corrected scheduling claims, automatic goal continuation
 and a durable three-failure cap. It keeps `goal_blocked` false, the original
@@ -1908,14 +2066,26 @@ reported live conversation, its credentials or its successful schedule.
 
 `internal/engine/schedule_answer_invalid_budget_http_test.go` drives the real
 Registry, HTTP adapter and persistent store. Three malformed HTTP 200 responses
-defer once with `detail:"invalid"`; alternating unavailable/invalid responses
-stop at the sixth attempt with `detail:"attempts"`. A legal third response after
+defer once with `detail:"invalid"` and lead to a bounded same-turn rewrite;
+alternating unavailable/invalid responses still stop at the sixth attempt with
+`detail:"attempts"`. A legal third response after
 two invalid ones publishes the original answer once. Both switch directions
 reset only the opposite consecutive count. The tests retain the original
 manager/tool invocation counts, unchanged committed schedule row and untouched
 claim-correction allowance, and check public events, broadcasts, Trace and replay
 for withheld prose or decoder fragments. Every invalid structural category is
 also exercised through a real HTTP response, rather than only the decoder.
+
+`internal/engine/schedule_answer_scope_recovery_http_test.go` returns a
+valid JSON claim with an invalid external scope witness three times after a
+real tool call. It checks the unpublished candidate and nested final reason,
+the three individual Trace attempts, the tool-free reply's actual receipt,
+one live and durable publication, and the original correction allowance.
+Stop and steer cancel the live retry timer. The genuine manager cap keeps its
+own reason through handoff. `schedule_answer_delivery_test.go` reopens
+exhausted ordinary and already-rewritten candidates from the durable store.
+It also checks the fixed fallback and refuses model prose marked as a trusted
+fallback. This test scope leaves the original quote and scope validation intact.
 
 `internal/provider/isolated_recovery_test.go` crosses the real HTTP adapter:
 classification header timeouts use one full request budget with no implicit
@@ -1960,13 +2130,15 @@ an executable owner: Continue, an already approved pause, queued human steer,
 decline and Stop retain their existing semantics without duplicate continuation
 or losing an input arriving before pause installation.
 Desktop `frontend/src/components/app/backoff-notice.test.tsx` and phone
-`mobile/src/lib/transcript-backoff.test.tsx` exercise all eleven invalid-response
-`detail` values and all three deferral-limit values through the displayed retry
-explanation. Missing, unknown, wrong-code and non-string details retain the old
-generic invalid-response message, with no raw model fragment displayed. Deferral
-copy states that verification was deferred, without promising another retry or
-claiming that the private candidate was false. The event kind and text-JSON
-payload remain compatible with old events.
+`mobile/src/lib/transcript-backoff.test.tsx` cover suppression of invalid waits
+and invalid-budget deferral in chat and replay. Request-failure and total-attempt
+notices remain visible. The event kind and text JSON remain compatible with old
+events. `frontend/e2e/schedule-answer.spec.ts` runs the real engine through
+three invalid witnesses, checks the delivered reply after reopening history,
+and compares the four expanded desktop Trace rows with the Trace API.
+The iOS `testCompletedAnswerKeepsInvalidScopeQuoteRetriesOutOfChat` and Android
+`completedAnswerKeepsInvalidScopeQuoteRetriesOutOfChat` packaged fixture cases
+repeat the mobile transcript check on initial open and reopen.
 `internal/engine/schedule_answer_deferred_restore_test.go` crosses real engine
 and HTTP boundaries: a restored ordinary pause needs only one human Continue,
 and a deferred report retains its actual tool receipt while rejecting an
@@ -2030,6 +2202,23 @@ receipts and defers on the third failure, once, with the matching closed limit
 No manager replay, extra claim correction or private-prose publication is
 permitted. These are headless engine acceptance cases, separate from a native
 desktop-window case.
+`TestUpgradeDeferredScheduleAnswerPublishesItsFirstReplacement` in
+`cmd/zwai/schedule_answer_upgrade_process_test.go` uses two real engine
+processes and a loopback Responses endpoint. It takes the original pause from
+a pre-rewrite build (`bb153596`), after three invalid scope quotes, and verifies
+that handoff records its old candidate marker alongside reasoning and raw
+Responses output. The replacement must run once without tools, retain that
+reasoning, and publish its verified answer once on the original turn.
+For this API-only case, `go build -trimpath` keeps the historical binary from
+discovering its checkout and rebuilding its frontend. Run with the absolute
+paths of the two built engine binaries:
+
+```sh
+ZWAI_DEFERRED_SCHEDULE_OLD_BINARY=/absolute/historical-zwai \
+ZWAI_DEFERRED_SCHEDULE_NEW_BINARY=/absolute/candidate-zwai \
+go test -race -timeout 2m ./cmd/zwai -run '^TestUpgradeDeferredScheduleAnswerPublishesItsFirstReplacement$' -count=1
+```
+
 `internal/engine/report_admission_test.go` checks actual manager tools retain
 their original receipt/candidate IDs, defer findings verification until the
 manager boundary and avoid repeating committed rearms. A blocked model request
@@ -2076,8 +2265,9 @@ and Chinese display without exposing internal JSON or claiming a wait exists.
 expand/collapse control, language switching, immutable caller aggregation,
 zero-duration callers on an existing notice, cold replay and rewind. Unknown
 and private payloads stay out of the explanation. `frontend/e2e/api-error.spec.ts`
-expands the live and reloaded real HTTP cooldown notices with keyboard input
-and verifies manager attribution without inferring all waiting steps failed.
+opens live real HTTP cooldown details with the keyboard and verifies manager
+attribution live and after reload. After a turn ends, the API error and
+schedule-answer cases open the elapsed-time row before checking earlier waits.
 
 `frontend/src/lib/transcript-backoff.test.ts` and
 `mobile/src/lib/transcript-backoff.test.tsx` check one origin notice across roles
@@ -3353,7 +3543,8 @@ Schedule-answer admission calls the same thread model separately from the
 manager and worker streams. The fixture recognizes the exact System protocol
 from `internal/engine/schedule_answer.go`, with two System/User string messages,
 non-streaming Generate, no tools and `tool_choice: "none"`. Its User JSON must
-contain only nonempty `messages` and RFC3339 `now`. Only the fixture's three
+contain nonempty `messages` and RFC3339 `now`, with an optional `sources` index
+bound exactly to those known messages. Only the fixture's three
 fixed manager answers (checkpoint complete, independently owned operation
 active, existing operation complete) receive `{"claims":[]}`. Unknown or mixed
 candidates and malformed protocol requests return HTTP 400. Human text and
@@ -4197,6 +4388,12 @@ without another human wait. `internal/engine/restart_answered_ask_test.go` also
 checks earlier invalid, unknown and cancelled calls, missing/conflicting current
 identities and invalid accepted answers. The existing ambiguous legacy-wait
 tests still refuse recovery when the pending question cannot be identified.
+
+`TestHTTPRestartContinuesAnsweredAskAfterAnEarlierInvalidQuestion` covers a
+real replacement server with an answered tool call. Checkpoint tool calls and
+reasoning survive, while a prior draft’s private answer marker is cleared from
+the next generation input. The original private answer receipt keeps its identity.
+
 `TestRestartStorageFailureKeepsDiagnosticsAndCanRetry` registers its private
 checkpoint-write failure callback before starting any runtime or HTTP goroutine.
 The actual offline worker reaches checkpointing; failed storage returns a
@@ -4608,8 +4805,10 @@ source total before selecting human/tool/claim events; the 2,000-rune item cap
 still applies to event sources and includes identity framing. Regress
 historical/restored IDs, zero-creation claims, refused calls and a failed
 full-history read together with source selection and
-batch evidence checks; a history failure skips the model while retaining the
-successful turn's deterministic fold. Failed-turn human-only review must receive
+batch evidence checks. A failed read of the current turn or the full history
+skips the reviewer and retains the successful turn's deterministic catalog fold.
+Disabling automatic review leaves the fold independent of turn and history reads.
+Failed-turn human-only review must receive
 neither the lifecycle preamble nor derived/task-tool context. The lifecycle regressions in
 `internal/engine/worker_lifecycle_facts_test.go` and the source/evidence tests
 above cover these distinct boundaries; a valid exact quote is not a proof that
@@ -4981,7 +5180,9 @@ failed tools retain their error state, Find reveals a lone thought, and work
 still aggregates when another row arrives. `work-fold.test.tsx` keeps pending
 hidden registry activity visible. `frontend/e2e/work-fold.spec.ts` walks the
 single-thought and single-exec controls through replayed log events and the
-multi-row fold through replayed events. The offline-provider conversation
+multi-row fold through replayed events. `transcript-boundary.test.tsx` opens a
+failed turn's process, continues the same turn, and checks that completion
+folds it again while leaving the final answer visible. The offline-provider conversation
 suite also verifies the live chrome on directly rendered work rows.
 `frontend/e2e/schedules.spec.ts` opens the lone `report_schedule` row directly
 when checking completion evidence, without expecting a one-tool aggregate.
@@ -5227,6 +5428,12 @@ otherwise require a model endpoint or API key.
   full suite's 25-minute Go package timeout for that workflow. A timed-out run
   remains incomplete. Base a retry on the failing test, timing evidence or
   a confirmed environment change, and report which checks passed.
+- On macOS ARM64, an old Go 1.26 patch release can crash or stall its race
+  child before the requested shell starts. Preserve the first tool receipt,
+  the child identity and its crash or sample stack. For the confirmed Go
+  fork regression, keep `-race` and select a patched Go 1.26 toolchain for the
+  retry, for example `GOTOOLCHAIN=go1.26.10 make test`.
+  [Go 1.26 backport](https://github.com/golang/go/issues/79806)
 
 ## Layers
 
@@ -5882,11 +6089,13 @@ it already issued, since a seq is the reader's dedupe key and resume cursor
 
 | case | source | breaks |
 |---|---|---|
-| `stream-current` | every switch off | nothing (2190 distinct states) |
+| `stream-current` | every switch off | no safety violation |
 | `stream-v0.1.45-lost-marker` | shipped through v0.1.45: the rewind marker was broadcast with seq 0 after the record lock and never stored | `ConvergedView` |
 | `stream-v0.1.45-seq-reuse` | the same shipped code across a restart | `SeqIdentity` |
 | `stream-marker-unstored`, `stream-marker-unstored-reuse` | an unstored marker alone | `ConvergedView`, `SeqIdentity` |
 | `stream-marker-after-unlock` | a stored marker broadcast after the lock | `ConvergedView` |
+| `stream-marker-write-failure` | the cut commits before storage rejects its marker | `ConvergedView` |
+| `stream-skipped-insert` | a zero-row insert publishes a sequence the database cannot replay | `ConvergedView` |
 | `stream-broadcast-after-unlock` | `Engine.record` broadcasting after `recordMu` | `ConvergedView` |
 | `stream-drop-when-slow` | a full subscriber dropping a stored row without the lag flag | `ConvergedView` |
 
@@ -5897,15 +6106,35 @@ real engine (`internal/engine/rewind_marker_test.go`, red on the v0.1.45 code):
 reader kept the removed rows; a reopened store numbered the next row 3 while a
 reader's cursor was 4, so its `since` skipped the replacement turn; and the
 marker reached a subscriber after rows recorded later. The fix stores the
-marker under `recordMu` in the same critical section as the truncation.
-Two witnesses (`stream-reach-*`) show that catch-up across a stored rewind
-and a record after restart are reachable.
+marker in the same transaction as the truncation. `recordMu` keeps
+publication ordered. The `stream-reach-*` witnesses cover catch-up across a
+stored rewind, recording after restart and reconnecting after marker refusal.
 
 What this does not show: one reader, one rewind, one restart and one
 disconnect; the reader's own cut bookkeeping is a set, not the desktop's
 `cutFrom` / `cutThrough` range. That range is covered by the history replay
 property below, which found the one fault the model could not: a replayed
 copy of an older stored marker cut again after a newer rewind moved the range.
+
+## Conversation admission and replay models
+
+`make model-check` includes these bounded protocols. The case table exercises
+the design, an expected counterexample for each removed guard and successful
+paths reached through storage refusal, restart or crossing delivery orders.
+
+| Model | Failure cases covered | Runtime regression boundary |
+|---|---|---|
+| `RewriteAdmission` | Configuration or input-write refusal leaves a destructive edit without its replacement. A command submitted as an edit changes task settings. | Engine start and SQLite rollback, cold recovery replay, browser edit and retry with a refused marker insert. |
+| `RewindProjection` | A cut misses rows owned by a removed turn before the user message, restores them from a late page, or removes unrelated interleaved history. A buffered transient frame or sparse turn rail restores a deleted turn. | SQLite marker ownership and turn range, PC and phone reducers, real SSE and sealed Pairlink watch during actual model output. |
+| `RewindParkedOwnership` | A failed cut drops a parked registry, a committed cut keeps a removed owner, or a project move crosses replacement admission. | Engine edit admission, retained worker registry and project ownership. |
+| `PhoneWatchReplay` | A ready snapshot overwrites newer status. Reconnecting from the tail or merging a truncated page preserves deleted rows. Moving transient fragments behind a rewind revives the removed turn. | Phone watch controller and projection, Relay resume after a rewind outside the live edge, mobile browser flow. |
+| `FollowupDelivery`, `QueuedTurnAdmission` | An explicit queue request answers a successor question. A split dequeue loses the request or creates an empty recoverable turn. A delayed drain consumes the queue after a successor stops. Report admission can leave a visible rejected draft or separate the request marker from its input. | Registry model requests, Queue/Steer delivery, successor admission, concurrent report sends and refused SQLite writes. |
+| `AskAnswerAdmission`, `AskBatchAdmission` | Duplicate answers overwrite a pending receipt, a reused call ID accepts a stale turn's answer, or a delayed acknowledgement clears a newer question. A parallel sibling takes the waiter slot. | HTTP and sealed Pairlink answer requests, parallel Registry tools, actual handoff and PC/phone question views. |
+| `ContinuePauseAdmission` | A second decision after waiter pickup changes the decision held by the checkpoint. | HTTP Continue with the original continuation write delayed. |
+| `PlanModeAdmission` | A stale tool surface starts after a plan mode change. Implementation clears planning eagerly, rolls an obsolete draft back over a newer one, or loses its acceptance marker on restart. | Concurrent HTTP changes and planned implementation with task panels observed at the real worker model boundary, refused marker writes, and engine restoration immediately after admission. |
+
+The TLA+ state spaces abstract attachment bytes, SQL execution and UI rendering.
+The Go race tests and browser flows exercise those boundaries separately.
 
 ## Scheduling authorization protocol model (opt-in, `F-150` / `C-009` / `C-012`)
 
@@ -6711,6 +6940,10 @@ snapshot, including isolated subjects. The exposure fixture requires exactly
 one component and rejects two disconnected groups even when they contain more
 than 30 links in total.
 
+Graph runs save the inspected snapshot as `graph.json`. Their progress samples
+show committed states and are observational. A verified action can settle
+directly and polling can miss intervening revisions.
+
 ```bash
 python3 -m unittest tools.test_agent_eval_graph   # offline: the check type and both tasks' fixtures
 make eval EVAL_PROVIDER=<id> EVAL_RUNS=3 EVAL_TASKS=graph-exposure-analysis,graph-fofa-query
@@ -7054,6 +7287,28 @@ without tools or retry; these knobs only affect the offline scheduled provider.
 Use separate ports, data and output directories for concurrent runs. The
 worker-ownership E2E failure fixture returns a genuinely empty response so it
 continues testing failed-check retention without rejecting valid text.
+`ZWAI_MOCK_SCHEDULE_QUIET=1` selects empty reports for the quiet-check case in
+that spec. It checks the banner, armed notice and Scheduled row against the
+stored timestamps, keeps an unattended automatic check quiet after switching
+back, and keeps the manual check's answer after switching and reloading.
+`ZWAI_E2E_SCHEDULE_QUIET_TRANSCRIPT=1` runs
+`frontend/e2e/schedule-quiet-transcript.spec.ts`, which holds actual
+final-answer verification after the empty report is broadcast. It checks that
+the thought, answer and Working status survive the report and a round trip to
+another conversation, then checks the answer and thought after completion and
+reload. Use a dedicated port, data directory and Playwright output directory.
+`internal/remote/schedule_snapshot_test.go`
+exercises both triggers through the encrypted phone link and reopen.
+`internal/remote/watch_visibility_test.go` covers expiry, renewal and
+watch teardown. `mobile/src/lib/use-transcript-visibility.test.tsx`
+checks that a hidden app releases its view and stops renewing it.
+`mobile/e2e/unread-completion.spec.ts` checks the phone's live and reopened
+wait alongside an earlier finding in Chromium and iPhone WebKit. The phone
+action regression checks a terminal watch frame arriving before the Run now
+reply. For the packaged iOS path, use `IOS_LAYOUT_SCENARIO=ios-quiet-wait.swift`
+and `IOS_LAYOUT_QUERY='/?mock=1&tick=0&history=quiet-wait'` with the private
+layout fixture below and run `BindFlowTests/testManualQuietReportKeepsResultAfterReopen`.
+
 `TestCreateScheduleUsesFrozenCapWhenTickerIsLive` is why inbox create
 (and resume/patch, and a standalone claim's default provider) reads the
 same snapshot the ticker froze, not a later `e.cfg.Swarm` write;
@@ -7268,9 +7523,20 @@ Trace event together. The keyless loopback HTTP fixture in
 the real tool graph, checks the recoverable `goal_schedule_conflict`, then ends
 the wait and completes the goal. It verifies Waiting/Open, then Idle with the
 completed goal strip hidden and the completion notice retained after reload,
-preserving screenshots and Trace JSON. Run separately with
+preserving screenshots and Trace JSON. The verified local command case follows
+failure, retry, a stale pass and eventual completion through the actual HTTP
+adapter, compares the live indicator with the thread snapshot, and opens the
+exact command and output after reload. Run separately with
 `cd frontend && ZWAI_E2E_GOAL_SCHEDULE=1 npm run e2e`; this is Web behavior evidence,
 not a substitute for required native-window acceptance.
+`internal/store/goal_verification_progress_test.go` checks the delivered
+sequence boundary, goal renegotiation, later tools, Stop, active turn ownership
+and invalid receipts. `internal/remote/active_goal_verification_watch_test.go`
+observes ready and live status over the encrypted phone watch and injects a
+result storage failure. An uncommitted successful execution has no passing
+projection. Large queued drafts cannot stall the watch or crowd out the
+verification result. The paired-phone receipt regression reads a stored completion
+through the same encrypted path, including chunked output and incorrect scope.
 `internal/engine/goal_schedule_start_test.go` controls the actual binding/write
 boundary without sleeps: a runtime must not start before its claimed fire is
 persisted, binding failure must not launch a model, and a second schedule lookup
@@ -7504,12 +7770,12 @@ Several things are tested here, some as pure logic and some in jsdom:
   instead of the payload. Scheduled-task kinds live in `transcript-schedule.test.ts`:
   `schedule` / `schedule_fired` / `schedule_cancelled` are manager notices (not
   `user`, not the JSON payload or raw id), `schedule_skipped` is a no-op,
-  a quiet `schedule_report` drops that turn's chat bubbles and later events
-  cannot grow them back, an omitted report whose `done` text is empty (or
-  whitespace) after `schedule_fired` is the same quiet drop, a findings `done`
-  or `schedule_report` keeps the fired chip then the answer (including when
-  empty `done` follows a findings report), an armed `schedule` plus empty
-  `done` keeps the wait notice, and an ordinary empty `done` stays
+  an empty `schedule_report` leaves the active transcript visible. A successful
+  terminal carrying `schedule_quiet: true` hides the matching turn, including
+  a late memory review. An explicit false retains the answer across replay.
+  Legacy terminals fall back to the report or the empty final of a fired
+  check. A failed or stopped check, a findings report followed by an empty
+  final, an armed `schedule` plus empty `done`, and an ordinary empty `done` stay
   visible. `compact-notice.test.tsx` clicks that icon.   `schedule-notice.test.tsx` clicks Run now and Cancel wait on an armed wait when `detail` is a `sch_` id (including a padded id matching the store row) and does not treat a
   cancelled notice as a briefing.   `schedule-view.test.ts` is why the inbox
   matches All / Active / Paused / Completed (`inboxFilteredSchedules`; Active
@@ -7755,8 +8021,12 @@ Several things are tested here, some as pure logic and some in jsdom:
   It starts open during execution and keeps a manual collapse across new tools,
   intermediate prose, and interleaved late reviews. Pending human actions stay
   available. On completion the elapsed-time toggle starts closed, with the
-  final answer visible. The live summary follows the latest activity, including
-  **Planning next moves** during a quiet gap. Developer mode shows the detailed log.
+  final answer visible. Transcript boundary tests keep its file list and
+  start control when an earlier review interleaves with the completed turn.
+  The work-fold browser cases cover tool-name find and searching fetched
+  historical thoughts without another read. The live summary follows the latest
+  activity, including **Planning next moves** during a quiet gap. Developer mode
+  shows the detailed log.
   Copy is **Thinking** or the latest thought line, **Editing** / **Reading** /
   **Exec** `{name}` for file and shell tools. `SwapLine` always wraps `MarqueeText` so a
   long line still scrolls left-to-right; changing the activity key slides
@@ -8425,7 +8695,7 @@ long enough for Steer; unit tests leave it unset.
 | `e2e/goal-resume.spec.ts` | `/goal` on the mock provider completes, hides its composer strip and retains the history completion notice without clearing persisted goal/completion fields; reload and reopening keep that state, and setting a new goal displays the strip again |
 | `e2e/schedules.spec.ts` | a standalone wait created from the Scheduled page in the main column (New task opens the right drawer, Task only — the inbox name is generated — Repeat → On an interval, Every (seconds) 60, Add wait; Agents/Files/Trace rail hidden; Expand fills the page (`data-expanded`) then Collapse restores the list), click the row to open the editor, Run now, Escape back to the conversation, unread / Open findings landing on the minted conversation whose title matches that generated name, with a `Scheduled check.` chip and no user bubble of the protocol wrapper; REST create then click-to-edit title/prompt/cadence and Save; a REST `kind=thread` wake on the open conversation showing the composer banner with Run now and Cancel wait, a breathing wait clock on the sidebar row and **Waiting** on the title bar, Cancel wait removing the chip and returning Idle, Run now starting Working, hiding the wait banner, a `Scheduled check.` chip, then Waiting again with the clock once the check finishes. Mock provider, no `ZWAI_MOCK_SCHEDULE_WAKE` |
 | `e2e/remote.spec.ts` | Settings → Phone hides the configured server, self-hosted editor, Hub URL, Host Token, connection sign-in, computer name, config-path footer, pairing QR, and keep-awake while phone connection is off. An empty bound-phone list stays hidden then too. A stubbed binding paints the reported model and last-connected, not a bare fingerprint, and can still be revoked. |
-| `mobile/e2e/goal-completion.spec.ts` | English/Chinese phone path starts with a visible unfinished goal, sends a turn that completes it, hides the composer goal strip and shows one localized completion notice; leaving and reopening the conversation preserves both |
+| `mobile/e2e/goal-completion.spec.ts` | English/Chinese phone path hides the goal strip and shows one completion notice. Verified completion exposes the stored result reference live and after reopening. Ordinary completions retain the one-line notice |
 | `mobile/e2e/scan.spec.ts` | Capacitor shell Scan QR opens a live viewfinder (four corners, a beam whose `scan-beam` animation is running, a fake-camera preview); junk paste errors; a syntactically valid URI uses the same bind path; a saved ticket shows host chips and Connecting, not the scan form; Add a PC is a sheet |
 | `e2e/clients.spec.ts` | a legacy enable request and saved Clients tab leave the app on Projects without surfacing local task data |
 | `e2e/output-budget.spec.ts` | an output-budget error links to Settings → Swarm and focuses Max completion tokens. Retry is visible on the failed turn, disabled while Settings is open, and posts that turn id to `/retry` when Settings closes. A refused retry leaves the error card |
@@ -8974,6 +9244,17 @@ sign, upload or accept a future formal release package.
 - `TestStandaloneManagerDoesNotAdvertiseHostInboxTools` keeps unmounted host tools out of the standalone manager prompt. `TestExistingConversationMigrationCreatesAWorkingInboxCursor` checks upgrade from the old schema. `TestRewindThenRestartDoesNotHideNewPeerMessages` proves the durable inbox remains readable after explicit history rewriting and restart; reading alone must not change conversation activity.
 - Phone native provenance uses `IOS_LAYOUT_QUERY='/?mock=1&tick=0&history=peers'` with the disposable iOS fixture and `AppUITests/BindFlowTests/testIndependentTaskMessageHasPeerProvenance`. It checks the visible source notice and absence of Stop in the idle conversation. The matching phone E2E uses the same fixture; Android packages it into an isolated debug app and inspects the reached screen. These are behavior checks, separate from signing/upload and the desktop native window gate. The opt-in offline manager scenario is in `internal/provider/mock_task_coordination.go`; the existing manager control flow lives in `internal/provider/mock_manager.go` to keep production files below 1000 lines.
 
+## Worker recovery after an HTTP/2 peer reset
+
+`internal/engine/worker_stream_recovery_http_test.go` runs the real model pool,
+Registry and ADK against a TLS loopback server that aborts HTTP/2 after sending
+partial output. The previous tool executes once. Its call and result remain in
+the replacement input, while the partial output keeps its own interrupted
+identity and the replacement generates a new one under the same worker
+generation. A second reset ends the worker. The provider tests cover the wire
+error and hosted-route exclusions. `WorkerStreamRecovery.tla` checks the
+boundary for joining, settled tools and the recovery event.
+
 ## Bounded worker watchdog recovery
 
 Issue #65 first reproduced a fourth start after three real short watchdog
@@ -9051,6 +9332,19 @@ VM/control-channel change, the caller starts with `guest.state=unknown` and
 rechecks the actual guest. Prior transport/login failures remain historical;
 replace the active state and login result with observations from this recovery
 before declaring a blocker. A host that locks again does not revive an old failure.
+
+### Paired phone failure Retry (F-120, C-003)
+
+`internal/remote/retry_failed_test.go` drives an encrypted Pairlink watch and
+a real local HTTP model failure. The retry resumes the same turn and the
+reopened watch no longer offers Retry after success.
+`mobile/e2e/failed-turn-retry.spec.ts` checks the action in Chromium and iPhone
+WebKit, including historical errors and reopening the conversation.
+
+For the packaged iOS check, use the disposable simulator layout fixture with
+`IOS_LAYOUT_SCENARIO=ios-failed-turn-retry.swift`, `IOS_LAYOUT_PHONE_MODE=local`,
+and `IOS_LAYOUT_QUERY='/?mock=1&tick=0&history=failed-turn-retry'`. Run
+`AppUITests/BindFlowTests/testRetryContinuesTheFailedPairedTurn`.
 
 ### Paired phone edit and resend (F-220, C-003)
 
@@ -9239,31 +9533,36 @@ reconnect, cancellation and ambiguous managed header loss.
 the public error wrapper without adding another model retry loop. Run
 `go test -race ./internal/config ./internal/provider ./internal/server ./internal/engine`.
 
-`frontend/src/components/app/transcript-error.test.tsx` checks that the error
-opens the failed turn's provider, focuses the first-byte field and saves a longer
-wait while leaving the other provider alone. It also checks localized durations,
-an unavailable turn, and the absence of first-byte advice for an idle timeout.
-`frontend/src/lib/first-byte-timeout.test.ts` checks Go duration parsing and
-provider-specific settings anchors; `frontend/src/components/app/model-settings.test.tsx`
-covers editing the independent field. Run
-`cd frontend && npm test -- transcript-error.test.tsx model-settings.test.tsx first-byte-timeout.test.ts`.
-`frontend/src/components/app/skill-tidy-card.test.tsx` checks that catalog-tidy
-header failures also give configuration guidance without inventing a fixed wait.
+`internal/config/model_timeouts_test.go` and
+`internal/server/model_timeouts_settings_test.go` check defaults, independent
+patches, input validation and persistence. `internal/provider/model_timeouts_http_test.go`
+uses real loopback Chat Completions and managed Responses endpoints to separate
+header waits from idle waits and verify client construction after a save.
 
-`frontend/e2e/api-error.spec.ts` includes the real loopback adapter recovery:
-one-second first-byte and idle values fail against a 1.2-second header delay
-after exactly two HTTP attempts. The error survives reload and its button opens
-the focused provider field. Changing only the first-byte wait to three seconds
-persists through Settings reopen, and resending succeeds with the same idle
-value. Failed and successful turns retain their own Trace, screenshots and
-`first-byte-traces.json`. Run
-`cd frontend && ZWAI_E2E_MODEL_API_ERROR=1 npm run e2e -- api-error.spec.ts`.
+`frontend/src/components/app/transcript-error.test.tsx` checks that each timeout
+error opens the matching local field in Swarm settings regardless of model
+source. It covers a missing historical turn, older idle error text and the
+narrow autosave payload. `frontend/src/lib/model-timeouts.test.ts` checks
+duration parsing. `frontend/src/components/app/model-settings.test.tsx` checks
+editing the provider fallback.
 
-Native macOS acceptance uses the same loopback endpoint in `ci-macOS` and the
-isolated case lifecycle above: send in the actual desktop window, follow the timeout button, verify
-the provider field receives focus, increase one to three seconds, close Settings
-and resend. Inspect the successful response and Idle state in that window, and
-read Settings and both turn rows back to verify persistence and terminal status.
+`frontend/e2e/api-error.spec.ts` sends real loopback Chat Completions requests.
+A one-second provider wait fails against a delayed response. The error survives
+reload and opens the local first-byte field. A three-second local override
+survives reopening, while readback keeps the provider's original fields and
+the next request succeeds. Run it with `ZWAI_E2E_MODEL_API_ERROR=1`.
+`frontend/e2e/gateway-tool-events.spec.ts` checks the same Swarm controls on
+a managed account. One Responses case delays headers and another sends headers
+before going silent. Each error focuses its own setting, and after a save,
+Retry succeeds on the original turn. Build the frontend and run this spec with
+`ZWAI_E2E_GATEWAY_TOOL_EVENTS=1` and `ZWAI_TOOL_EVENTS_ASSETS` set to its built
+`dist` directory. Use a private port and Playwright output directory.
+
+Native macOS acceptance for the timeout flow uses the same loopback endpoint
+in `ci-macOS` and the isolated case lifecycle above. Send in the desktop window,
+trigger the timeout, follow the button to the local field, increase the wait
+and submit another request. Observe the result and Idle state in that window.
+Read settings and turn rows back to verify persistence and terminal status.
 
 ## Issue #74 complete-main release review regressions
 
@@ -9565,7 +9864,34 @@ continuation after rebuild, and upstream cached-token usage in the call trace.
 `internal/provider/responses_continuation_test.go` covers opaque replay and
 paired tool results, changed model or tool policy, unavailable state storage,
 native-mode negotiation, reasoning-content terminal verification and SSE
-failures after admission. Production first-text latency and actual
+failures after admission. `internal/engine/gateway_responses_recovery_http_test.go`
+uses the real Registry, ADK and Responses HTTP adapter to settle a file write
+before each refusal. It checks a successful bounded replay of a proven
+preflight store or pin refusal, no third send after an unsuccessful stateless
+fallback, and no replay for an HTTP or SSE state commit failure. The same-turn
+wire counts include the original tool-producing request. Each rejection keeps
+its own validated request ID, HTTP status, phase and decision in Trace, and
+the completed write and reported model usage are recorded once. With a pinned
+route refusal followed by exhausted unpinned probes, the regression matches
+the four individual rejected request IDs to the actual HTTP sends and keeps
+the original route budget. The worker transport fixture checks rejection
+attribution after resuming the same worker ID into a new generation.
+`internal/provider/responses_recovery_test.go` cancels at the actual preflight
+receipt after one HTTP request and verifies that the fallback is never sent.
+The existing Gateway Responses model includes the post-execution 503 that
+previously allowed a model retry and a witness for safe preflight recovery.
+`internal/engine/gateway_logging_refusal_http_test.go` settles a file write
+through Registry, ADK and loopback HTTP before a managed Chat Completions or
+Responses `logging_unavailable` refusal. It checks two model work requests,
+one write receipt, separate call accounting and one Trace diagnostic. The
+Responses stream case keeps its HTTP 200 status. The provider classification
+test covers untrusted correlation headers, private endpoints and identical
+prose without the matching error code. The Gateway Responses model checks the
+stop decision, restoration of the replay bug and reachability of the refusal.
+Run `gateway-tool-events.spec.ts` with the opt-in managed browser fixture and
+filter `desktop traces an ambiguous Gateway logging refusal once without replay`
+to check the live named event and persisted Trace after reload.
+Production first-text latency and actual
 upstream KV hits require paired requests against the same live model with
 equivalent history and a measured `cached_tokens` response.
 On 2026-11-19, the local PC adapter and Gateway candidate were connected to
@@ -9627,6 +9953,17 @@ without reading the stored resume and must break `NoDeclineAfterResume`.
 reach witnesses keep a committed resume, a decline that wins first, a refused
 late decline, and a Stop that blocks the resume. The model does not check
 worker execution time.
+`models/lifecycle/GoalFinalWorkerWait.tla` checks the last automatic goal
+continuation separately from that one ordinary wake. A known running generation
+may be waited again after resume, without a human card, and finishing during
+that wait does not stick. An ordinary turn still gets one automatic wait; its
+next running yield is a human pause. `goal-final-wait-freeze-human` spends the
+goal wait on the first completion and must break `RunningGoalDoesNotAskHuman`.
+`goal-final-wait-freeze-stuck` must break `GoalFinishDoesNotStick`. The reach
+witnesses keep two goal waits, the ordinary human pause, a stop before
+collection, and a collected goal reachable. The model does not check worker
+execution time or the Go registry's generation identity.
+
 
 `models/provider/RouteRecovery.tla` (`make model-check`) checks one logical
 call: three confirmed refusals end it, a success or Stop or a different error
@@ -9695,7 +10032,7 @@ that waiting creates no LLM call or usage pulse, while actual and auxiliary call
 retain their accounting and storage failures cannot emit usage.
 `frontend/src/lib/transcript-backoff.test.ts`
 checks SSE subscription, replay, localized human text and no invented workers.
-Late waits after a quiet scheduled report remain hidden from Chat while their
+Late waits after a scheduled check finishes quietly remain hidden from Chat while their
 raw Trace events are retained. `internal/provider/backoff_responses_test.go`
 exercises the actual Pool/Responses boundary, including reasoning, output caps,
 cloud-tool receipts and cancelled admission producing no invented model call.
@@ -9707,6 +10044,14 @@ isolated classification HTTP fixtures retain timeout coverage with no origin
 `model_backoff` observation or change to the origin failure streak.
 The opt-in `frontend/e2e/api-error.spec.ts` measures actual HTTP arrival gaps on
 502 (at least 5s then 10s), and checks the original turn, Chat, Full log and reload.
+
+`internal/remote/account_scheduled_retry_test.go` truncates a real account
+catalog response during a scheduled check's origin cooldown. The manual clock
+releases the wait after the failed refresh is published. The test checks that
+the retry renews its grant, sends both remaining Responses requests, and keeps
+the original transport reason in the failed turn, schedule run and call trace.
+The provider tests also cover a refused or canceled discovery recheck and
+verify that it releases the probe while retaining the origin's failure streak.
 
 `internal/engine/responses_incomplete_http_test.go` drives the Registry, ADK
 and Responses adapter over HTTP. It checks the public error, generation cause,
@@ -10287,12 +10632,23 @@ the guest's management port-forward before starting each update.
 `internal/hostrecovery` exercises isolated storage, filesystem boundaries,
 the durable journal and shared/exclusive admission. `cmd/zwai/linux_supervisor_linux_test.go`
 covers boot reconciliation, listener passing, activation and owned-child exit.
+The snapshot regression models Synology Btrfs reporting a nonzero attribute
+list size and returning no visible names. It runs the attribute copy path
+against real directory descriptors and verifies the destination's attributes.
 `LinuxHostRecovery.tla` checks the independent boot owner, ownership recorded
 before copying, prior data preservation, paired proof, durable activation,
 forward-only recovery, single writer and listener ownership. TLC reproduces
 omitted guards and reaches a boot with snapshot cleanup still pending. The
 progress property assumes boot can run and the trial watchdog can access
-durable storage. Real VM runs check kernel and storage crash behavior
+durable storage. `LinuxHostDataExchange.tla` covers old Btrfs directory
+placement across power loss and requires a synced full layout before
+engine startup. Exercise the guarded access and data suites on a private
+ext4 or Btrfs filesystem with `openat2` returning `ENOSYS` and
+`renameat2(RENAME_EXCHANGE)` returning `EINVAL`. Include a same-filesystem
+bind mount inside an isolated mount namespace. For systemd 219 run the
+real installer in a booted VM and confirm it adopts idle data, reaches the
+eligible phone state, restarts its own supervisor and rejects a loaded
+override. Real VM runs check kernel and storage crash behavior
 for the filesystems exercised in those runs. Mobile browser
 coverage is in `mobile/e2e/host-update.spec.ts`.
 
@@ -10378,27 +10734,14 @@ never renders under the next. See the [panel model bounds](../models/panels/READ
 
 Protocol and source tests use versioned state plus actual Registry/model HTTP, CLI and local HTTP boundaries. `internal/panelplugins/fofaworld` tests the installed compatible CLI only against a loopback fake API, with fictional credentials and no public targets. Two-batch blocking verifies actual overlap; counters and accepted receipts distinguish errors/unknown/cancellation from completion. `frontend/e2e/task-panels.spec.ts` verifies the actual bundled iframe and map without reloading on data updates. See [Task panels](TASK_PANELS.md) for the protocol and remaining native acceptance gate.
 
-EASM producer fixtures feed one published state back into `Run` for the next batch. They cover subject changes, same-name ownership ambiguity, source relationships, detached historical clues and certificate serial deduplication. Aggregation fixtures verify concurrent progress, same-query heat-only retries with zero statistics calls, exact zero counts, partial replies, legacy incomplete summaries and query changes. Cloud fixtures cover merged asset counts and a shared IP address across alias buckets. They check the distinct count and services from one filtered request, the IP fallback on the same filter, and retention of confirmed counts when the product aggregation is missing. Missing and null service aggregations leave the step retryable on the same query. An explicit empty product array is a valid service response. Configuration and settings API tests refuse provider limits above 5. Cloud fixtures verify that only the five largest providers are queried, the panel-wide four-request budget shared with the other aggregations, one retry of a rate-limited request, Stop during lookups, the service request floor and a panel stored before the `clouds` step, whose same-query retry runs only that step. The catalog tests validate current, previous and resumed snapshots against the bundled schema.
+EASM retirement checks cover the model's available-plugin list, refusal to open
+or collect a portrait, refusal to publish a new update, and identical replay of
+an accepted operation. The historical panel remains available through its
+saved identity.
 
 EASM upgrade regressions start with the released v1 definition and cover app startup, full and project backup restore, transaction rollback, historical operation receipts and rewind. The browser store test verifies that reconnecting replaces the definition on the same instance. The sealed Pairlink tests exercise the original v1 snapshot for an older phone and v2 transfer for a newer phone. The phone tests verify a fresh snapshot read after a manifest version change.
 
-`models/panels/PanelMCPAdmission.tla` and `EASMCollection.tla` add the EASM
-admission and collection refinements to `make model-check`. Both use normal,
-named-fault and `Never*` reachability cases; the collection's two bounded input
-variants each check the complete safety list. The runner registration tests
-also require these families to remain present. See `models/panels/README.md`
-for implementation mappings, historical calibration and the finite scope.
-`FuzzPortraitPublicationKeepsSavedSources` generates retained and rejected
-multi-edit publications through both actual snapshot and patch application. Its
-confirmed-edge generator and upgrade-then-downgrade seed preserve confirmation
-across successful and refused edits, including saved detached records.
-`task_panel_collection_http_test.go` checks Stop/late-result and failed-write
-behavior through the real model, Registry, MCP HTTP and SQLite boundary.
-Manager cancellation is not evidence that the source or remote service joined.
-
-`internal/engine/task_panel_easm_http_test.go` drives the real model, Registry, streamable MCP HTTP and durable panel. It checks restricted account refusal, zero HTTP contact for a server enabled after model dispatch, successful next-turn admission, restored binding identity and immediate tool disable. `internal/engine/task_panel_graph_http_test.go` exercises direct publication through the model tool. It checks that cycles, removal of a saved source or its target, and a rootless replacement leave the stored revision and original source intact. Confirmation-downgrade cases include patches, whole-edge replacement, snapshots, omitted confirmation and valid enrichment mixed with a downgrade; refusal preserves state, revision, source, mutation rows and the delivery journal. It also covers retained confirmation, enrichment, confirmation upgrades, first sources for previously unsourced clues and a new subject. `internal/mcpclient/producer_test.go` covers exact text replies and isolation from task execution failures.
-
-The desktop and phone E2E specs exercise the same saved graph with detached clues and duplicate historical certificate serials. They check the first discovery's card, hide detached and duplicate observations, then publish another batch and reopen the panel. `mobile/src/components/task-panels.test.tsx` uses the real conversation, EASM sheet and supply-chain detail and calls the JavaScript entry used by Android Back. It checks detail → sheet after initial open and reopening, including a refreshed sheet over Outputs. After triggering the real lazy EASM import, the test waits for `vi.dynamicImportSettled()` inside `act` before querying the detail button. The outer sheet alone is not a readiness signal. A controlled 2400ms module-evaluation delay in an isolated source copy reproduces the old 8/10 result and passes 10/10 with this wait; each of the three entries also passes in its own cold test process. This calibrates the test waiting gap, without establishing the cause of every historical failure or accepting native phone behavior.
+The desktop and phone E2E specs exercise the same saved graph with detached clues and duplicate historical certificate serials. They check the first discovery's card, hide detached and duplicate observations, then replay an update and reopen the panel. `mobile/src/components/task-panels.test.tsx` uses the real conversation, EASM sheet and supply-chain detail and calls the JavaScript entry used by Android Back. It checks detail → sheet after initial open and reopening, including a refreshed sheet over Outputs. After triggering the real lazy EASM import, the test waits for `vi.dynamicImportSettled()` inside `act` before querying the detail button. The outer sheet alone is not a readiness signal. A controlled 2400ms module-evaluation delay in an isolated source copy reproduces the old 8/10 result and passes 10/10 with this wait; each of the three entries also passes in its own cold test process. This calibrates the test waiting gap, without establishing the cause of every historical failure or accepting native phone behavior.
 
 The task-panel [formal model map](../models/panels/README.md) states finite bounds and the exact implementation boundaries. Current cases and guard-removal counterexamples cover operation digests/CAS, running source ownership, recovery failure isolation, overlapping GET/SSE per-panel revisions/deletions, hidden iframe resynchronization and observed HTTP result delivery before join. Every model has reachable witness cases. The independent audit regressions preserve the original failing order; protocol model success is not a SQLite atomicity, cancelled final-flush durability, wall-clock or native presentation proof.
 

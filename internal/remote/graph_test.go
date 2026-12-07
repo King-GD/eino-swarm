@@ -29,6 +29,48 @@ func graphWrite(t *testing.T, st *store.Store, thread, project string, batch gra
 	return res
 }
 
+func TestPhoneGraphEnrichmentNegotiatesSubjectsAndLinks(t *testing.T) {
+	e := testEngine(t)
+	relay := newFollowupRelay(t, e)
+	if meta := relay.rpc(t, Request{ID: "mode-meta", Op: OpMeta}); !meta.OK || !meta.GraphBasicAvailable {
+		t.Fatalf("subjects and links not advertised: %+v", meta)
+	}
+	for _, tc := range []struct{ mode, want string }{
+		{graph.EnrichmentModeSubjectsAndLinks, store.GraphSemanticBasicMode},
+		{"", "semantic"},
+	} {
+		thread, err := e.CreateThread("Graph enrichment", "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, req := range []Request{
+			{ID: "unknown-" + tc.want, Op: OpGraphEnrich, ThreadID: thread.ID, GraphEnrichmentMode: "unknown"},
+			{ID: "local-" + tc.want, Op: OpGraphExtract, ThreadID: thread.ID, GraphEnrichmentMode: graph.EnrichmentModeSubjectsAndLinks},
+		} {
+			if refused := relay.rpc(t, req); refused.OK || refused.Code != "bad_request" {
+				t.Fatalf("mismatched mode accepted: %+v", refused)
+			}
+		}
+		got := relay.rpc(t, Request{ID: "mode-" + tc.want, Op: OpGraphEnrich, ThreadID: thread.ID, GraphEnrichmentMode: tc.mode})
+		if !got.OK || got.TurnID == "" {
+			t.Fatalf("enrichment not admitted: %+v", got)
+		}
+		turn, err := e.Store().GetTurn(got.TurnID)
+		if err != nil || turn.GraphReplayMode != tc.want || turn.GraphClear {
+			t.Fatalf("graph mode %q: turn=%+v err=%v", tc.mode, turn, err)
+		}
+	}
+	if err := e.Config().Update(func(cfg *config.Config) error {
+		cfg.Swarm.Graph = false
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if meta := relay.rpc(t, Request{ID: "mode-disabled", Op: OpMeta}); !meta.OK || meta.GraphBasicAvailable {
+		t.Fatalf("disabled graph still advertised subjects and links: %+v", meta)
+	}
+}
+
 // The phone polls with the revision it holds. An unchanged graph costs one
 // small frame, a credential never leaves the host, and a graph that cannot
 // fit a frame is refused instead of drawn half.

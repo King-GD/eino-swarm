@@ -86,7 +86,7 @@ func compactPhoneHistory(st *store.Store, cfg config.RemoteConfig, id, tid, path
 					agents[agent] = true
 				}
 				work.From = row.Seq
-			} else if phoneHistoryEvent(row.Kind) {
+			} else if phoneHistoryEvent(row.Kind) && (row.Kind != "model_backoff" || !phoneAnswerBackoffTraceOnly(row.Text)) {
 				view := historyEventView(row, cfg)
 				size := historyItemBytes(view)
 				if size > budget {
@@ -125,7 +125,7 @@ func compactPhoneHistory(st *store.Store, cfg config.RemoteConfig, id, tid, path
 
 func phoneHistoryEvent(kind string) bool {
 	switch kind {
-	case "generation_started", "generation_completed", "usage", "desktop_recovery", "engine_restart_checkpoint":
+	case "generation_started", "generation_completed", "usage", "desktop_recovery", "engine_restart_checkpoint", "worker_progress":
 		return false
 	default:
 		return shouldPush(kind)
@@ -181,6 +181,7 @@ func historyEventView(row store.Event, cfg config.RemoteConfig) EventView {
 	// upstream diagnostic. Real control envelopes retain their usual clip.
 	if !engine.IsGatewayDelegationReceipt(row) {
 		view.Text = truncate(view.Text, config.DefaultRemoteEventChars)
+		view.GraphSource = view.GraphSource && view.Text == row.Text
 	}
 	view.Err = truncate(view.Err, config.DefaultRemoteEventChars)
 	return view

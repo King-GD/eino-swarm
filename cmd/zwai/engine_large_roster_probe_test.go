@@ -178,9 +178,10 @@ func (p *largeRestoreProbe) read(ctx context.Context, db *gorm.DB) {
 		where = sql[offset:]
 	}
 	// Keep counting filtered recovery reads while identifying the bounded
-	// graph receipt projection made by the resumed manager separately.
-	graphReceipts := !allFields &&
-		strings.Contains(sql, "CASE WHEN kind = 'tool_call' THEN substr(text, 1, 128) ELSE '' END AS call_head FROM") &&
+	// graph receipt projection made by the resumed manager separately. GORM
+	// stores parameterized projections as expressions instead of Selects.
+	projection, _, _ := strings.Cut(sql, " FROM ")
+	graphReceipts := strings.Contains(projection, "CASE WHEN kind = 'tool_call' THEN substr(text, 1, 128) ELSE '' END AS call_head") &&
 		strings.Contains(sql, " LIMIT ")
 	filtered := !graphReceipts && strings.Contains(where, "AND (kind IN")
 	full := events && allFields && !checkpoint && !filtered && !strings.Contains(where, "kind")

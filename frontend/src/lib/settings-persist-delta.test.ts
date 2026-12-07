@@ -62,6 +62,16 @@ describe("desktop saves preserve separately changed PC timeouts", () => {
     expect(patch.swarm?.max_concurrent).toBe(2)
     expect(patch.swarm).not.toHaveProperty("agent_timeout_seconds")
   })
+
+  it("saves an edited max completion tokens value for desktop and web", () => {
+    const before = copy()
+    before.swarm.max_completion_tokens = 16384
+    const draft = structuredClone(before)
+    draft.swarm.max_completion_tokens = 64000
+    const patch = persistPayload(draft, undefined, before)
+    expect(patch.swarm?.max_completion_tokens).toBe(64000)
+    expect(patch.swarm).not.toHaveProperty("agent_timeout_seconds")
+  })
   it("saves only the edited answer-check choice", () => {
     const before = copy()
     before.swarm.schedule_answer_check = true
@@ -91,6 +101,18 @@ describe("desktop saves preserve separately changed PC timeouts", () => {
     expect(patch.swarm?.agent_timeout_seconds).toBe(72)
     expect(patch.models?.providers[0]).toMatchObject({ timeout_seconds: 91, first_byte_timeout_seconds: 19 })
     expect(patch.models?.providers[1]).toMatchObject({ id: "new", timeout_seconds: 91, first_byte_timeout_seconds: 19 })
+  })
+  it("submits only changed local model budgets, including an explicit reset", () => {
+    const before = copy()
+    before.model_timeouts = { first_byte_timeout_seconds: 60, stream_idle_timeout_seconds: 300 }
+    const draft = structuredClone(before)
+    draft.log.level = "debug"
+    expect(persistPayload(draft, undefined, before)).toEqual({ log: { level: "debug" } })
+    draft.model_timeouts!.first_byte_timeout_seconds = 0
+    expect(persistPayload(draft, undefined, before)).toEqual({
+      log: { level: "debug" },
+      model_timeouts: { first_byte_timeout_seconds: 0 },
+    })
   })
   it("computes queued B-to-A reversion after the successful B write", async () => {
     const hold = pending(); const write = vi.fn().mockReturnValueOnce(hold.promise).mockResolvedValue(undefined)

@@ -1,4 +1,89 @@
 import { expect, test } from "@playwright/test"
+import { fixtureCapabilities } from "../src/test/capabilities"
+
+test("selected passages use the Chinese and English voices configured on the phone", async ({ page }, info) => {
+  const user = { id: "voice-owner", username: "voice-owner", approval_status: "approved", enabled: true }
+  const device = { id: "voice-mobile", expires_at: "2099-01-01T00:00:00Z" }
+  const token = "agm_" + "a".repeat(64)
+  const voiceCatalog = "/client/models/v1/preset/models"
+  const capabilities = fixtureCapabilities()
+  capabilities.sources.preset!.capabilities.speech!.audio_parameters_version = 1
+  await page.addInitScript(({ user, device, token }) => {
+    const origin = location.origin
+    localStorage.setItem("zwai.phone.locale", "zh")
+    localStorage.setItem("zwai.phone.gateway.origin", origin)
+    localStorage.setItem("zwai.phone.gateway.session", JSON.stringify({ origin, token, user, device }))
+  }, { user, device, token })
+  await page.route(/\/client\/(api\/v1\/|models\/v1\/preset\/models$)/, async route => {
+    const { origin, pathname } = new URL(route.request().url())
+    const data = pathname.endsWith("/capabilities") ? capabilities
+      : pathname.endsWith("/auth/me") ? { user, device }
+        : pathname.endsWith("/bootstrap") ? {
+          user, device, capabilities_url: origin + "/client/api/v1/capabilities",
+          models: { source_id: "gateway:voice", source_kind: "gateway", label: "Voice", execution: "phone",
+            api_base_url: origin + "/v1", catalog_url: origin + "/v1/models", client_catalog_url: origin + voiceCatalog,
+            api_access_enabled: true, defaults: { speech: "speech", transcription: "transcription" } },
+          pairlink: { enabled: false, hub_url: origin, redeem_url: origin + "/pairlink/v1/pairings/redeem",
+            info_url: origin + "/pairlink/v1/info", websocket_url: origin.replace(/^http/, "ws") + "/pairlink/v1/ws" },
+          heartbeat_interval: 30, presence_ttl: 90,
+        } : pathname === voiceCatalog ? [{ id: "chat", model_type: "chat" }, {
+          id: "speech", model_type: "speech", audio: { version: 1, revision: "voices-1", status: "configured", parameters: {
+            voice: { values: ["default-speaker", "speaker-zh", "speaker-en"], default: "default-speaker", configurable: true },
+            response_format: { values: ["pcm"], default: "pcm", configurable: false },
+            stream_format: { values: ["audio"], default: "audio", configurable: false },
+          } },
+        }] : {}
+    await route.fulfill({ json: { data } })
+  })
+  await page.route("**/v1/models", route => route.fulfill({ json: { data: [{ id: "chat", model_type: "chat" }] } }))
+  const spoken: unknown[] = []
+  const pcm = Buffer.alloc(24000 * 2 * 3)
+  for (let index = 0; index < pcm.length; index += 2) pcm.writeInt16LE(Math.round(Math.sin(index * Math.PI / 80) * 1200), index)
+  await page.route("**/v1/audio/speech", async route => {
+    expect(route.request().headers().authorization).toBe("Bearer " + token)
+    spoken.push(route.request().postDataJSON())
+    await route.fulfill({ contentType: "audio/pcm", body: pcm })
+  })
+
+  await page.goto("/?mock=1&tick=0&speech=gateway&speech_format=pcm")
+  await page.getByRole("button", { name: "返回", exact: true }).click()
+  await page.getByRole("button", { name: "菜单", exact: true }).click()
+  await page.getByRole("menuitem", { name: "用户中心", exact: true }).click()
+  const settings = page.getByTestId("speech-status")
+  await settings.locator("summary").filter({ hasText: "语音朗读" }).click()
+  await settings.getByRole("combobox", { name: "中文音色" }).selectOption("value:speaker-zh")
+  await settings.getByRole("combobox", { name: "英文音色" }).selectOption("value:speaker-en")
+  await settings.screenshot({ path: info.outputPath("localized-voice-settings.png") })
+  await page.reload()
+
+  const passages = ["请保留两台主机。", "Keep both hosts."]
+  const prompt = passages.join(" ")
+  await page.getByLabel("消息", { exact: true }).fill(prompt)
+  await page.locator("form button[type=submit]").click()
+  const source = page.getByTestId("transcript").getByText(prompt, { exact: true })
+  const toolbar = page.getByRole("toolbar", { name: "选中文字操作" })
+  for (const [index, passage] of passages.entries()) {
+    await source.evaluate((element, selectedText) => {
+      const node = element.firstChild!
+      const start = node.textContent!.indexOf(selectedText)
+      const range = document.createRange()
+      range.setStart(node, start)
+      range.setEnd(node, start + selectedText.length)
+      window.getSelection()?.removeAllRanges()
+      window.getSelection()?.addRange(range)
+      document.dispatchEvent(new Event("selectionchange"))
+    }, passage)
+    await toolbar.getByRole("button", { name: "朗读", exact: true }).tap()
+    const stop = toolbar.getByRole("button", { name: "停止朗读" })
+    await expect(stop).toHaveAttribute("data-playback-state", "playing")
+    await page.screenshot({ path: info.outputPath(`selected-voice-${index + 1}.png`) })
+    await stop.tap()
+  }
+  expect(spoken).toEqual([
+    { model: "speech", input: passages[0], voice: "speaker-zh" },
+    { model: "speech", input: passages[1], voice: "speaker-en" },
+  ])
+})
 
 for (const theme of ["light", "dark"] as const) {
   test(`${theme} selected text actions stay readable and inside a narrow phone`, async ({ page }, info) => {

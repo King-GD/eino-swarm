@@ -6,6 +6,7 @@ import (
 
 	"github.com/LubyRuffy/eino-swarm/internal/config"
 	"github.com/LubyRuffy/eino-swarm/internal/engine"
+	"github.com/LubyRuffy/eino-swarm/internal/graph"
 	"github.com/LubyRuffy/eino-swarm/internal/provider"
 	"github.com/LubyRuffy/eino-swarm/internal/speech"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
@@ -28,12 +29,14 @@ const (
 	OpStart               = "start"
 	OpSend                = "send"
 	OpEditInput           = "edit_input"
+	OpRetryFailed         = "retry_failed"
 	OpDeliver             = "deliver"
 	OpSteer               = "steer"
 	OpStop                = "stop"
 	OpContinue            = "continue"
 	OpAnswer              = "answer"
 	OpWatch               = "watch"
+	OpWatchVisibility     = "watch_visibility"
 	OpUnwatch             = "unwatch"
 	OpLog                 = "log"
 	OpEvent               = "event"
@@ -50,6 +53,8 @@ const (
 	OpRefreshCatalog      = "refresh_catalog"
 	OpGetTimeouts         = "get_timeouts"
 	OpSetTimeouts         = "set_timeouts"
+	OpGetCompletionLimit  = "get_completion_limit"
+	OpSetCompletionLimit  = "set_completion_limit"
 	OpTune                = "tune"
 	OpPut                 = "put"
 	OpFollowupDrop        = "followup_drop"
@@ -64,10 +69,16 @@ const (
 	OpGraph               = "graph"
 	OpGraphCancel         = "graph_cancel"
 	OpGraphMerge          = "graph_merge"
+	OpGraphExtract        = "graph_extract"
+	OpGraphEnrich         = "graph_enrich"
+	OpGraphCorrect        = "graph_correct"
 	OpTaskPanels          = "task_panels"
 	OpTaskPanelRead       = "task_panel_read"
 	OpTaskPanelCancel     = "task_panel_cancel"
 	OpTaskPanelClose      = "task_panel_close"
+	OpSideChat            = "side_chat"
+	OpSideChatDelta       = "side_chat_delta"
+	OpSideChatCancel      = "side_chat_cancel"
 	OpTranslateSelection  = "translate_selection"
 	OpCancelTranslation   = "cancel_translation"
 	OpRefreshCapabilities = "refresh_capabilities"
@@ -77,6 +88,8 @@ const (
 	OpAudioChunk          = "audio_chunk"
 	OpAudioCancel         = "audio_cancel"
 )
+
+const OpGoalVerificationReceipt = "goal_verification_receipt"
 
 // GroupRecent is the inbox section for conversations with no project.
 const GroupRecent = "recent"
@@ -89,12 +102,13 @@ const GroupAttention = "attention"
 // so a JSON body packed to this size never leaves the PC.
 const MaxPushPayload = 64 << 10
 
+const sealedPlaintextLimit = MaxPushPayload - (8 + 16)
+
 // plaintextBudget is the JSON a frame can carry and still seal.
 // 40 runes of display name are at most 160 bytes plus the host key.
 func plaintextBudget() int {
-	const sealOverhead = 8 + 16
 	const hostSlack = 256
-	return MaxPushPayload - sealOverhead - hostSlack
+	return sealedPlaintextLimit - hostSlack
 }
 
 // Request is the slim RPC the phone sends over a sealed pairlink frame.
@@ -120,22 +134,31 @@ type Request struct {
 	ExpectedTurn string          `json:"expected_turn_id,omitempty"`
 	CallID       string          `json:"call_id,omitempty"`
 	Answers      json.RawMessage `json:"answers,omitempty"`
+	// Side chat carries its own temporary prompt and never changes composer input.
+	SideChat *engine.SideChatInput `json:"side_chat,omitempty"`
 	// Continue is explicit so a missing decision cannot decline a paused turn.
 	Continue *bool `json:"continue,omitempty"`
 	Since    int64 `json:"since,omitempty"`
 	// GraphOwner is the graph owner the phone cached with since. An unchanged
 	// reply requires both because different scopes can have the same revision.
-	GraphOwner      string `json:"graph_owner,omitempty"`
-	GraphChunks     bool   `json:"graph_chunks,omitempty"`
-	GraphTransferID string `json:"graph_transfer_id,omitempty"`
+	// A clear replay also requires the graph owner explicitly confirmed by the phone.
+	GraphOwner          string            `json:"graph_owner,omitempty"`
+	GraphClear          bool              `json:"graph_clear,omitempty"`
+	GraphChunks         bool              `json:"graph_chunks,omitempty"`
+	GraphTransferID     string            `json:"graph_transfer_id,omitempty"`
+	DataGeneration      *int64            `json:"data_generation,omitempty"`
+	GraphCorrection     *graph.Correction `json:"graph_correction,omitempty"`
+	GraphEnrichmentMode string            `json:"graph_enrichment_mode,omitempty"`
 	// IncludeDetail opens a conversation in the watch ready reply. Older hosts
 	// ignore it; the phone can still request open separately.
-	IncludeDetail  bool  `json:"include_detail,omitempty"`
-	CompletedSeq   int64 `json:"completed_seq,omitempty"`
-	Before         int64 `json:"before,omitempty"`
-	CompactHistory bool  `json:"compact_history,omitempty"`
-	WorkFrom       int64 `json:"work_from,omitempty"`
-	WorkThrough    int64 `json:"work_through,omitempty"`
+	IncludeDetail  bool   `json:"include_detail,omitempty"`
+	WatchID        string `json:"watch_id,omitempty"`
+	Viewing        *bool  `json:"viewing,omitempty"`
+	CompletedSeq   int64  `json:"completed_seq,omitempty"`
+	Before         int64  `json:"before,omitempty"`
+	CompactHistory bool   `json:"compact_history,omitempty"`
+	WorkFrom       int64  `json:"work_from,omitempty"`
+	WorkThrough    int64  `json:"work_through,omitempty"`
 	// ProviderID and Model switch the conversation's endpoint. Empty leaves it.
 	ProviderID string `json:"provider_id,omitempty"`
 	Model      string `json:"model,omitempty"`
@@ -158,6 +181,8 @@ type Request struct {
 	Part    int    `json:"part,omitempty"`
 	Parts   int    `json:"parts,omitempty"`
 	Data    string `json:"data,omitempty"`
+	// Language selects the voice for OpAudioSpeech only.
+	Language speech.VoiceLanguage `json:"language,omitempty"`
 	// Group pages one inbox section. "recent" is conversations with no
 	// project. A project id pages that folder. Empty is the global idle page.
 	Group string `json:"group,omitempty"`
@@ -182,7 +207,9 @@ type Request struct {
 
 	ProjectPatch    json.RawMessage `json:"project_patch,omitempty"`
 	TimeoutSettings json.RawMessage `json:"timeout_settings,omitempty"`
-	timeoutInvalid  bool
+	// MaxCompletionTokens raises or lowers the host output budget from a phone.
+	MaxCompletionTokens *int `json:"max_completion_tokens,omitempty"`
+	timeoutInvalid      bool
 }
 
 // Response is what the PC replies. Path and SessionID are pairlink
@@ -194,6 +221,8 @@ type Response struct {
 	HostUpdate          *update.HostUpdate `json:"host_update,omitempty"`
 	HostUpdateChallenge string             `json:"host_update_challenge,omitempty"`
 
+	SideChatDelta   string                  `json:"side_chat_delta,omitempty"`
+	SideChatAnswer  string                  `json:"side_chat_answer,omitempty"`
 	Translation     string                  `json:"translation,omitempty"`
 	ModelPolicy     *provider.ModelPolicy   `json:"model_policy,omitempty"`
 	Speech          *speech.SnapshotView    `json:"speech,omitempty"`
@@ -222,6 +251,8 @@ type Response struct {
 	Detail          *ThreadDetail           `json:"detail,omitempty"`
 	Op              string                  `json:"op,omitempty"`
 	ThreadID        string                  `json:"thread_id,omitempty"`
+	WatchID         string                  `json:"watch_id,omitempty"`
+	TurnID          string                  `json:"turn_id,omitempty"`
 	Seq             int64                   `json:"seq,omitempty"`
 	Event           *EventView              `json:"event,omitempty"`
 	Events          []EventView             `json:"events,omitempty"`
@@ -229,31 +260,35 @@ type Response struct {
 	// means that snapshot has no running worker outside its event page.
 	// Older log pages leave it nil so a phone cannot walk its cursor from a
 	// spawned seq and skip the events in between.
-	Roster                *[]EventView               `json:"roster,omitempty"`
-	HistoryWork           []HistoryWork              `json:"history_work,omitempty"`
-	FocusSeq              int64                      `json:"focus_seq,omitempty"`
-	HistoryBefore         int64                      `json:"history_before,omitempty"`
-	Status                *WatchStatus               `json:"status,omitempty"`
-	Models                []ModelView                `json:"models,omitempty"`
-	ReasoningLevels       []string                   `json:"reasoning_levels,omitempty"`
-	WebExecutionSupported bool                       `json:"web_execution_supported,omitempty"`
-	GraphAvailable        bool                       `json:"graph_available,omitempty"`
-	Put                   *PutView                   `json:"put,omitempty"`
-	Groups                []ThreadGroup              `json:"groups,omitempty"`
-	Followups             *[]FollowupView            `json:"followups,omitempty"`
-	Delivery              *DeliveryView              `json:"delivery,omitempty"`
-	Clients               *ClientCatalog             `json:"clients,omitempty"`
-	Files                 []FileView                 `json:"files,omitempty"`
-	FileView              *engine.WorkspaceView      `json:"file_view,omitempty"`
-	FileChunk             *FileChunkView             `json:"file_chunk,omitempty"`
-	TaskPanels            *[]store.TaskPanelManifest `json:"task_panels,omitempty"`
-	PanelTransfer         *PanelTransferView         `json:"panel_transfer,omitempty"`
-	Graph                 *GraphReply                `json:"graph,omitempty"`
+	Roster                   *[]EventView               `json:"roster,omitempty"`
+	HistoryWork              []HistoryWork              `json:"history_work,omitempty"`
+	FocusSeq                 int64                      `json:"focus_seq,omitempty"`
+	HistoryBefore            int64                      `json:"history_before,omitempty"`
+	Status                   *WatchStatus               `json:"status,omitempty"`
+	Models                   []ModelView                `json:"models,omitempty"`
+	ReasoningLevels          []string                   `json:"reasoning_levels,omitempty"`
+	WebExecutionSupported    bool                       `json:"web_execution_supported,omitempty"`
+	GraphAvailable           bool                       `json:"graph_available,omitempty"`
+	GraphCorrectionAvailable bool                       `json:"graph_correction_available,omitempty"`
+	GraphBasicAvailable      bool                       `json:"graph_subjects_and_links_available,omitempty"`
+	GraphCorrection          *graph.CorrectionResult    `json:"graph_correction,omitempty"`
+	Put                      *PutView                   `json:"put,omitempty"`
+	Groups                   []ThreadGroup              `json:"groups,omitempty"`
+	Followups                *[]FollowupView            `json:"followups,omitempty"`
+	Delivery                 *DeliveryView              `json:"delivery,omitempty"`
+	Clients                  *ClientCatalog             `json:"clients,omitempty"`
+	Files                    []FileView                 `json:"files,omitempty"`
+	FileView                 *engine.WorkspaceView      `json:"file_view,omitempty"`
+	FileChunk                *FileChunkView             `json:"file_chunk,omitempty"`
+	TaskPanels               *[]store.TaskPanelManifest `json:"task_panels,omitempty"`
+	PanelTransfer            *PanelTransferView         `json:"panel_transfer,omitempty"`
+	Graph                    *GraphReply                `json:"graph,omitempty"`
 
 	Project             *ProjectSettings          `json:"project,omitempty"`
 	ComposerPredictions *bool                     `json:"composer_predictions,omitempty"`
 	MemoryAvailable     *bool                     `json:"memory_available,omitempty"`
 	TimeoutSettings     *config.TimeoutSettings   `json:"timeout_settings,omitempty"`
+	MaxCompletionTokens *int                      `json:"max_completion_tokens,omitempty"`
 	WebExecutionStatus  *tools.WebExecutionStatus `json:"web_execution_status,omitempty"`
 }
 
@@ -344,8 +379,11 @@ type PutView struct {
 }
 
 type WatchStatus struct {
+	*engine.GoalVerificationUpdate
+	RetryableTurnID  string          `json:"retryable_turn_id,omitempty"`
 	Running          bool            `json:"running,omitempty"`
 	TurnID           string          `json:"turn_id,omitempty"`
+	GraphReplayMode  string          `json:"graph_replay_mode,omitempty"`
 	AwaitingAnswer   bool            `json:"awaiting_answer,omitempty"`
 	AwaitingContinue bool            `json:"awaiting_continue"`
 	Waiting          bool            `json:"waiting,omitempty"`
@@ -359,27 +397,34 @@ type WakeView struct {
 	Title     string `json:"title,omitempty"`
 	Prompt    string `json:"prompt,omitempty"`
 	NextRunAt string `json:"next_run_at,omitempty"`
+	LastRunAt string `json:"last_run_at,omitempty"`
 }
 
 // EventView is one conversation event on pairlink. Same kind/seq as the
 // desktop SSE payload; text may be clipped so a frame stays under MaxPushPayload.
 type EventView struct {
-	SourceThreadID string          `json:"source_thread_id,omitempty"`
-	SourceTurnID   string          `json:"source_turn_id,omitempty"`
-	ThreadID       string          `json:"thread_id"`
-	TurnID         string          `json:"turn_id,omitempty"`
-	Seq            int64           `json:"seq"`
-	Kind           string          `json:"kind"`
-	AgentID        string          `json:"agent_id,omitempty"`
-	Role           string          `json:"role,omitempty"`
-	Text           string          `json:"text"`
-	ToolCallID     string          `json:"tool_call_id,omitempty"`
-	MessageID      string          `json:"message_id,omitempty"`
-	Err            string          `json:"err,omitempty"`
-	HasImages      bool            `json:"has_images,omitempty"`
-	ImageIDs       []string        `json:"image_ids,omitempty"`
-	GeneratedImage *store.ImageRef `json:"generated_image,omitempty"`
-	CreatedAt      time.Time       `json:"created_at"`
+	SourceThreadID       string          `json:"source_thread_id,omitempty"`
+	SourceTurnID         string          `json:"source_turn_id,omitempty"`
+	ThreadID             string          `json:"thread_id"`
+	TurnID               string          `json:"turn_id,omitempty"`
+	Seq                  int64           `json:"seq"`
+	Kind                 string          `json:"kind"`
+	AgentID              string          `json:"agent_id,omitempty"`
+	Role                 string          `json:"role,omitempty"`
+	Text                 string          `json:"text"`
+	ToolCallID           string          `json:"tool_call_id,omitempty"`
+	MessageID            string          `json:"message_id,omitempty"`
+	Err                  string          `json:"err,omitempty"`
+	HasImages            bool            `json:"has_images,omitempty"`
+	ImageIDs             []string        `json:"image_ids,omitempty"`
+	GeneratedImage       *store.ImageRef `json:"generated_image,omitempty"`
+	GraphSource          bool            `json:"graph_source,omitempty"`
+	ScheduleQuiet        *bool           `json:"schedule_quiet,omitempty"`
+	RewindTurns          []string        `json:"rewind_turns,omitempty"`
+	RewindFromTurn       string          `json:"rewind_from_turn,omitempty"`
+	RewindFromTurnSeq    int64           `json:"rewind_from_turn_seq,omitempty"`
+	RewindThroughTurnSeq int64           `json:"rewind_through_turn_seq,omitempty"`
+	CreatedAt            time.Time       `json:"created_at"`
 }
 
 type ProjectView struct {
@@ -402,10 +447,11 @@ type ThreadView struct {
 }
 
 type RunningView struct {
-	ScheduleSource *store.ScheduleSource `json:"schedule_source,omitempty"`
-	ThreadID       string                `json:"thread_id"`
-	Title          string                `json:"title"`
-	TurnID         string                `json:"turn_id,omitempty"`
+	ScheduleSource  *store.ScheduleSource `json:"schedule_source,omitempty"`
+	ThreadID        string                `json:"thread_id"`
+	Title           string                `json:"title"`
+	TurnID          string                `json:"turn_id,omitempty"`
+	GraphReplayMode string                `json:"graph_replay_mode,omitempty"`
 	// Action is a one-line human preview of the live turn: assistant
 	// prose or a tool payload field (findings, command, path). Raw
 	// tool_call envelopes stay off the wire. Empty when the latest
@@ -429,34 +475,37 @@ type RunningView struct {
 }
 
 type ThreadDetail struct {
-	Unread          bool         `json:"unread"`
-	CompletedSeq    int64        `json:"completed_seq"`
-	ID              string       `json:"id"`
-	ProjectID       string       `json:"project_id,omitempty"`
-	Title           string       `json:"title"`
-	Goal            string       `json:"goal,omitempty"`
-	GoalOn          bool         `json:"goal_on,omitempty"`
-	GoalComplete    bool         `json:"goal_complete,omitempty"`
-	GoalBlocked     bool         `json:"goal_blocked,omitempty"`
-	GoalBlockReason string       `json:"goal_block_reason,omitempty"`
-	GoalCapped      bool         `json:"goal_capped,omitempty"`
-	GoalIdle        bool         `json:"goal_idle,omitempty"`
-	GoalStartedAt   string       `json:"goal_started_at,omitempty"`
-	PlanOn          bool         `json:"plan_on,omitempty"`
-	ProviderID      string       `json:"provider_id,omitempty"`
-	Model           string       `json:"model,omitempty"`
-	Reasoning       string       `json:"reasoning,omitempty"`
-	WebExecution    string       `json:"web_execution,omitempty"`
-	Waiting         bool         `json:"waiting,omitempty"`
-	Wake            *WakeView    `json:"wake,omitempty"`
-	Running         *RunningView `json:"running,omitempty"`
-	Turns           []TurnView   `json:"turns,omitempty"`
+	GoalVerification *store.GoalVerificationProgress `json:"goal_verification"`
+	Unread           bool                            `json:"unread"`
+	CompletedSeq     int64                           `json:"completed_seq"`
+	ID               string                          `json:"id"`
+	ProjectID        string                          `json:"project_id,omitempty"`
+	Title            string                          `json:"title"`
+	Goal             string                          `json:"goal,omitempty"`
+	GoalOn           bool                            `json:"goal_on,omitempty"`
+	GoalComplete     bool                            `json:"goal_complete,omitempty"`
+	GoalBlocked      bool                            `json:"goal_blocked,omitempty"`
+	GoalBlockReason  string                          `json:"goal_block_reason,omitempty"`
+	GoalCapped       bool                            `json:"goal_capped,omitempty"`
+	GoalIdle         bool                            `json:"goal_idle,omitempty"`
+	GoalStartedAt    string                          `json:"goal_started_at,omitempty"`
+	PlanOn           bool                            `json:"plan_on,omitempty"`
+	ProviderID       string                          `json:"provider_id,omitempty"`
+	Model            string                          `json:"model,omitempty"`
+	Reasoning        string                          `json:"reasoning,omitempty"`
+	WebExecution     string                          `json:"web_execution,omitempty"`
+	Waiting          bool                            `json:"waiting,omitempty"`
+	Wake             *WakeView                       `json:"wake,omitempty"`
+	Running          *RunningView                    `json:"running,omitempty"`
+	Turns            []TurnView                      `json:"turns,omitempty"`
 }
 
 type TurnView struct {
 	ID           string `json:"id"`
+	Seq          int64  `json:"seq,omitempty"`
 	Status       string `json:"status"`
 	Text         string `json:"text,omitempty"`
 	UserText     string `json:"user_text,omitempty"`
 	WebExecution string `json:"web_execution,omitempty"`
+	Quiet        bool   `json:"quiet,omitempty"`
 }

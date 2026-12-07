@@ -138,7 +138,7 @@ func TestReplayAnchorIdentityFollowsTheStoredSubject(t *testing.T) {
 	e, job, receipt := localReplayFixture(t)
 	batch := localGraphBatch(receipt)
 	batch.Evidence = []graph.Evidence{{ThreadID: job.ThreadID, TurnID: receipt.TurnID, Seq: receipt.Seq}}
-	if _, err := e.applyReplayBatch(context.Background(), store.GraphCaller{
+	if _, _, err := e.applyReplayBatch(context.Background(), store.GraphCaller{
 		ThreadID: job.ThreadID, TurnID: job.ID, ReceiptKey: receipt.Key(job.ThreadID),
 	}, batch); err != nil {
 		t.Fatal(err)
@@ -170,7 +170,7 @@ func TestReplayAnchorIdentityFollowsTheStoredSubject(t *testing.T) {
 	if _, err = e.sameReplayAnchor(cancelled, job.ThreadID, id, page); err == nil {
 		t.Fatal("cancelled identity lookup succeeded")
 	}
-	if _, err = e.localJoinBatch(cancelled, job.ThreadID, receipt, id); err == nil {
+	if _, err = e.localJoinBatch(cancelled, job.ThreadID, localGraphBatch(receipt), id); err == nil {
 		t.Fatal("cancelled join lookup succeeded")
 	}
 }

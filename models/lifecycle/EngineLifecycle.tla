@@ -50,6 +50,11 @@ Engines == {"old", "new"}
 EngineStates == {"absent", "booting", "restoring", "serving", "frozen", "exited"}
 Live == {"booting", "restoring", "serving", "frozen"}
 Watched == {"restoring", "serving", "frozen"}   \* the idle watcher runs once the lease is published
+(* WorkerProgress refines a publication within "running". It cannot enter
+   finishing or park the registry while the successor generation is pending. *)
+(* WorkerStreamRecovery refines a model retry within one running registry.
+   It joins the failed runner before replacing it; the same Stop and handoff
+   cancellation still fences the replacement. *)
 WorkStates == {"none", "running", "finishing", "parked"}
 LauncherStates == {"start", "handoff", "acked", "spawned", "reserved",
                    "opened", "closed", "failed", "cancelled", "relaunch"}
@@ -134,6 +139,8 @@ StartTurn ==
 (* ownerMatches represents ownership at the claim boundary. The separate  *)
 (* ProjectMoveAdmission.tla refinement checks interleaved Move, lookup,    *)
 (* and explicit goal resume receipt without multiplying this state space. *)
+(* RewindParkedOwnership refines atomic retirement when an edit cuts the  *)
+(* parked Registry's durable owner.                                      *)
 (* This model does not prove SQLite atomicity.                             *)
 CanStartParkedSuccessor ==
     /\ launcher = "opened" /\ hold

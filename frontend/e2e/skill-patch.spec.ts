@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises"
 import { expect, test, type Page } from "@playwright/test"
 
-import { reloadOpenConversation } from "./session"
+import { expandTurnProcess, reloadOpenConversation } from "./session"
 
 type Patch = { name: string; old_text: string; new_text: string }
 
@@ -69,6 +69,7 @@ for (const live of [false, true]) {
     }
     for (let round = 0; round < 2; round++) {
       const transcript = page.getByTestId("transcript")
+      await expandTurnProcess(transcript.getByTestId("turn-process"))
       const toggle = transcript.getByRole("button", { name: /skill_manage.*patch.*evidence-retention/ })
       await expect(toggle).toHaveAttribute("aria-expanded", "false")
       await expect(toggle.getByTestId("edit-counts")).toContainText("+2")
@@ -103,6 +104,7 @@ test("an empty patch replacement shows the removed lines", async ({ page }, info
     name: "obsolete-step", old_text: "  deprecated instruction\n  obsolete verification", new_text: "",
   })
   const transcript = page.getByTestId("transcript")
+  await expandTurnProcess(transcript.getByTestId("turn-process"))
   const toggle = transcript.getByRole("button", { name: /skill_manage.*patch.*obsolete-step/ })
   await expect(toggle.getByTestId("edit-counts")).toHaveText("−2")
   await toggle.click()
@@ -119,6 +121,7 @@ test("a refused skill patch retains its error when the row is expanded", async (
     name: "revision-check", old_text: "stale procedure", new_text: "revised procedure",
   }, { error })
   const transcript = page.getByTestId("transcript")
+  await expandTurnProcess(transcript.getByTestId("turn-process"))
   const toggle = transcript.getByRole("button", { name: /skill_manage.*patch.*revision-check/ })
   await expect(toggle).toHaveAttribute("aria-invalid", "true")
   await expect(toggle).toContainText(error)

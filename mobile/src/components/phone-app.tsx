@@ -1,5 +1,5 @@
 import { usePhoneAccount } from "@/components/gateway-account-shell"
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { PcConnectionGate } from "@/components/pc-connection-gate"
 import { EngineStartupBanner } from "@/components/engine-startup"
 import { useEngineStartup } from "@/lib/use-engine-startup"
@@ -79,9 +79,11 @@ import {
 import { mergeCompletion, readInbox, useCompletionRead } from "@/lib/completion-read"
 import { useInboxRefresh } from "@/lib/inbox-refresh"
 import { usePhoneVisibility } from "@/lib/phone-visibility"
+import { useTranscriptVisibility, type TranscriptWatch } from "@/lib/use-transcript-visibility"
 import { openPhoneThread } from "@/lib/open-thread"
 import { readOlderHistory } from "@/lib/read-older-history"
-import { answerPhoneQuestion, continuePhoneTurn, deliverPhoneFollowup, sendPhoneQueue, sendPhoneTurn } from "@/lib/phone-turn"
+import { answerPhoneQuestion, continuePhoneTurn, deliverPhoneFollowup, retryPhoneTurn, sendPhoneQueue, sendPhoneTurn } from "@/lib/phone-turn"
+import { usePhoneGraphReplay } from "@/lib/use-phone-graph-replay"
 import { sendComposed } from "@/lib/turn-send"
 import { phonePrediction } from "@/lib/composer-prediction"
 import { useModelCatalog } from "@/lib/use-model-catalog"
@@ -112,6 +114,7 @@ export function PhoneApp() {
   const [composeProject, setComposeProject] = useState("")
   const [addError, setAddError] = useState<string>()
   const [link, setLink] = useState<RemoteLink | null>(null)
+  const [path, setPath] = useState("relay")
   usePcModeSwitch(link, account.bindPcModeSwitch)
   const [busy, setBusy] = useState(() => savedHosts().length > 0)
   const [bindBusy, setBindBusy] = useState(false)
@@ -134,8 +137,11 @@ export function PhoneApp() {
   const restoring = startup?.startup === "restoring"
   const [composerPending, setComposerPending] = useState(false)
   const [view, setView] = useState<PhoneView>(emptyView())
+  const [transcriptWatch, setTranscriptWatch] = useState<TranscriptWatch>()
+  const [transcriptVisible, setTranscriptVisible] = useState(false)
   const [loadingOlder, setLoadingOlder] = useState(false)
   const managerVisible = useRef(true)
+  const onReadVisibility = useCallback((visible: boolean) => { managerVisible.current = visible; setTranscriptVisible(visible) }, [])
   const inboxRef = useRef(emptyInbox())
   const moreBusy = useRef(false)
   const linkRef = useRef<RemoteLink | null>(null)
@@ -151,6 +157,15 @@ export function PhoneApp() {
     (host, target) => target === linkRef.current && sameLinkAuthority(host, authorityRef.current) && sameLinkAuthority(host, loadSavedLink()))
   const unlinkingRef = useRef(false)
   const bindGen = useRef(0)
+  // The metadata poll takes another round trip after an otherwise identical
+  // reconnect. Keep the last generation until that PC reports it again.
+  const sideChatScope = useRef({ binding: "", generation: 0 })
+  const sideChatBinding = `${activeFp}:${bindGen.current}`
+  if (sideChatScope.current.binding !== sideChatBinding) {
+    sideChatScope.current = { binding: sideChatBinding, generation: startup?.data_generation ?? 0 }
+  } else if (startup?.data_generation !== undefined) {
+    sideChatScope.current.generation = startup.data_generation
+  }
   const activeFpRef = useRef(activeFp)
   activeFpRef.current = activeFp
   const modelsRef = useRef(false)
@@ -171,10 +186,14 @@ export function PhoneApp() {
     setView(next)
   }
 
+  const pairedConversationVisible = Boolean(view.detail) && !adding && !composing && !modelsOpen && surface !== "chat"
+    && (account.mode !== "account" || Boolean(link?.alive() && startup?.startup === "ready"))
+  useTranscriptVisibility(transcriptWatch, transcriptVisible && pairedConversationVisible && !account.accountDialogOpen &&
+    transcriptWatch?.target === link && transcriptWatch?.threadId === view.threadId)
+
   const completionRead = useCompletionRead({
     link: linkRef, view: viewRef, contentVisible: managerVisible,
-    visible: Boolean(view.detail) && !adding && !composing && !modelsOpen && surface !== "chat"
-      && (account.mode !== "account" || Boolean(link?.alive() && startup?.startup === "ready")),
+    visible: pairedConversationVisible,
     onError: setError,
     onRead: (detail, baseline) => {
       setError(undefined)
@@ -225,7 +244,10 @@ export function PhoneApp() {
     const groupSig = next.groups.map((g) => `${g.id}:${g.more ? 1 : 0}:${g.cursor}`).join(",")
     const fp = rosterFingerprint(next.projects, merged, next.running, next.more, `${next.cursor}|${groupSig}`, next.attention)
     const cur = target ?? linkRef.current
-    if (resp.path && cur) cur.path = resp.path
+    if (resp.path && cur) {
+      cur.path = resp.path
+      setPath(resp.path)
+    }
     takeHostName(resp)
     if (!append && fp === rosterFp.current) return
     rosterFp.current = fp
@@ -243,9 +265,17 @@ export function PhoneApp() {
     onPage: (page, next, target) => applyList(page, false, target, undefined, next) })
 
   const attachPush = (next: RemoteLink) => {
+    next.onPathChange = (nextPath) => {
+      if (linkRef.current !== next) return
+      next.path = nextPath
+      setPath(nextPath)
+    }
     next.onPush = (resp) => {
       if (linkRef.current !== next) return
-      if (resp.path) next.path = resp.path
+      if (resp.path) {
+        next.path = resp.path
+        setPath(resp.path)
+      }
       completionRead.observe(next, resp)
       commitView(applyPush(viewRef.current, resp))
     }
@@ -269,6 +299,7 @@ export function PhoneApp() {
       },
       commitView,
       setError,
+      onWatchReady: (watchId) => setTranscriptWatch(watchId ? { target, threadId: id, watchId } : undefined),
       bumpLoad: () => {
         loadGen.current += 1
       },
@@ -288,9 +319,14 @@ export function PhoneApp() {
     if (await openThreadOn(target, id)) resumedRef.current = true
   }
 
+  const installLink = useCallback((next: RemoteLink | null) => {
+    setLink(next)
+    setPath(next?.path ?? "relay")
+  }, [])
+
   const { boot, recover, close: closeLink, detach: detachLink } = usePhoneLinkLifecycle({
     link: linkRef, authority: authorityRef, generation: bindGen, unlinking: unlinkingRef, retryTimer, recoverRef,
-    allowsLink: account.allowsLink, install: setLink, attach: attachPush, firstList: consumeFirstList,
+    allowsLink: account.allowsLink, install: installLink, attach: attachPush, firstList: consumeFirstList,
     onlineLink: saved => !saved.gatewayHostID || !accountRef.current.pcs ? undefined : accountRef.current.pcs.hosts.some(host => host.id === saved.gatewayHostID && host.online && host.enabled && saved.gatewayOrigin === accountRef.current.pcs?.origin),
     restore: async (next) => { const id = viewRef.current.threadId; if (id) await openThreadOn(next, id); else await consumeFirstList(next) },
     busy: setBusy, reconnecting: setReconnecting, error: setError, message: connectionError,
@@ -335,7 +371,7 @@ export function PhoneApp() {
     try {
       releasePairing = beginAnonymousPairing(uri)
       const bound = await bindFromURI(uri)
-      next = linkFromBind(bound)
+      next = linkFromBind({ ...bound, lan: bound.offer.lan })
       await next.connect(bound.saved.hubURL, bound.saved.ticket)
       bindGen.current += 1
       const gen = bindGen.current
@@ -359,7 +395,7 @@ export function PhoneApp() {
       attached = true
       authorityRef.current = bound.saved
       linkRef.current = next
-      setLink(next)
+      installLink(next)
       await consumeFirstList(next)
       if (gen === bindGen.current) setBusy(false)
     } catch (e) {
@@ -442,6 +478,7 @@ export function PhoneApp() {
     setError,
     setPending: setComposerPending,
   }
+  const graphReplay = usePhoneGraphReplay(turnDeps, link, view.threadId, startup?.graph_subjects_and_links_available === true)
   const queueFollowup = (op: string, threadId: string, followupId?: string) =>
     sendPhoneQueue(turnDeps, op, threadId, followupId)
   const postTurn = (op: string, threadId: string, text: string, extra?: ComposerExtra) =>
@@ -609,7 +646,7 @@ export function PhoneApp() {
     resumedRef.current = false
     loadGen.current += 1
     linkRef.current = null
-    setLink(null)
+    installLink(null)
     resetRoster()
     setError(undefined)
     setAddError(undefined)
@@ -821,10 +858,14 @@ export function PhoneApp() {
             key={locale + detail.id}
             detail={detail}
             prediction={phonePrediction(view.events, detail, (startup?.composer_predictions ?? predictionsEnabled) && !catalogBusy)}
-            onReadVisibility={(visible) => { managerVisible.current = visible }}
+            onReadVisibility={onReadVisibility}
             fileLink={link ?? undefined}
             panelOwnerKey={activeFp ? `${activeFp}:${startup?.data_generation ?? 0}` : ""}
+            sideChatOwnerKey={`${sideChatBinding}:${sideChatScope.current.generation}`}
+            sideChatTransportReady={startup?.startup === "ready"}
             workRecordsGeneration={startup?.startup === "ready" && startup.graph_available ? startup.data_generation : undefined}
+            graphCorrectionAvailable={startup?.startup === "ready" && startup.graph_correction_available === true}
+            graphReplay={graphReplay}
             blocks={view.blocks}
             followups={view.followups}
             onSteerFollowup={(id, mode, turnId) => mode && turnId
@@ -861,10 +902,13 @@ export function PhoneApp() {
                 fail(e)
               }
             }}
-            onAnswer={(text) => answerPhoneQuestion(turnDeps, detail.id, { text })}
+            onAnswer={(text, turnId, callId) =>
+              answerPhoneQuestion(turnDeps, detail.id, { text, expected_turn_id: turnId, call_id: callId })}
             onContinue={(proceed) => continuePhoneTurn(link, detail.id, proceed)}
-            onAnswerStructured={(callId, answers) =>
-              answerPhoneQuestion(turnDeps, detail.id, { call_id: callId, answers })}
+            failureRetry={view.retryableTurnId ? { turnId: view.retryableTurnId,
+              submit: (turnId) => retryPhoneTurn(turnDeps, detail.id, turnId) } : undefined}
+            onAnswerStructured={(callId, answers, turnId) =>
+              answerPhoneQuestion(turnDeps, detail.id, { call_id: callId, answers, expected_turn_id: turnId })}
             onRunNow={() => void runPhoneAction(turnDeps, OpRunNow, detail.id)}
             onCancelWait={() => void runPhoneAction(turnDeps, OpCancelWait, detail.id)}
             onResumeGoal={() => void runPhoneAction(turnDeps, OpResumeGoal, detail.id)}
@@ -882,7 +926,7 @@ export function PhoneApp() {
         locale={locale}
         hosts={hosts}
         activeFingerprint={activeFp}
-        path={link?.path ?? "relay"}
+        path={path}
         connected={Boolean(link?.alive())}
         reconnecting={reconnecting}
         providers={providers}
@@ -925,7 +969,7 @@ export function PhoneApp() {
           loadingMore={loadingMore}
           groups={groups}
           loadingGroup={loadingGroup}
-          path={link?.path ?? "relay"}
+          path={path}
           connected={Boolean(link?.alive())}
           reconnecting={reconnecting}
           connecting={busy || reconnecting}

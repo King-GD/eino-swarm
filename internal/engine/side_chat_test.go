@@ -37,6 +37,35 @@ type sideChatWireRequest struct {
 	MaxOutputTokens int              `json:"max_output_tokens"`
 }
 
+func TestSideChatQuoteSourceRequiresAQuoteAndExactMessageIdentity(t *testing.T) {
+	for _, input := range []SideChatInput{
+		{Question: "question", QuoteSource: &store.SideChatMessageRef{TurnID: "turn", Seq: 1}},
+		{Question: "question", Quote: "quote", QuoteSource: &store.SideChatMessageRef{TurnID: "turn"}},
+		{Question: "question", Quote: "quote", QuoteSource: &store.SideChatMessageRef{Seq: 1}},
+		{Question: "question", Quote: "quote", QuoteSource: &store.SideChatMessageRef{TurnID: strings.Repeat("t", sideChatMaxQuestion+1), Seq: 1}},
+	} {
+		if validSideChatInput(input) {
+			t.Fatalf("accepted a malformed source: %+v", input.QuoteSource)
+		}
+	}
+	input := SideChatInput{Question: "question", Quote: "quote", QuoteSource: &store.SideChatMessageRef{TurnID: "turn", Seq: 1}}
+	if !validSideChatInput(input) {
+		t.Fatal("rejected a saved message identity")
+	}
+	for _, tc := range []struct{ kind, role string }{{KindUser, "user"}, {"agent_message", "assistant"}} {
+		var got struct {
+			Selected struct{ Role, Text string } `json:"selected_message"`
+		}
+		text := strings.Repeat("界", sideChatMaxQuestion)
+		snapshot := store.SideChatContext{Selected: store.Event{Kind: tc.kind, Text: text}}
+		err := json.Unmarshal([]byte(sideChatReference(snapshot, sideChatSources{}, input)), &got)
+		if err != nil || got.Selected.Role != tc.role || len(got.Selected.Text) > sideChatMaxQuestion ||
+			!strings.HasSuffix(got.Selected.Text, "…") || !utf8.ValidString(got.Selected.Text) {
+			t.Fatalf("invalid selected message projection for %s: role=%s bytes=%d err=%v", tc.kind, got.Selected.Role, len(got.Selected.Text), err)
+		}
+	}
+}
+
 func TestSideChatAnswersWhileTheSameMainTurnKeepsRunning(t *testing.T) {
 	const mainPrompt = "Compare the reports before deciding."
 	const progress = "The first report has been inspected."

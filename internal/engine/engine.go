@@ -60,6 +60,7 @@ type Engine struct {
 	mcp            *mcpclient.Manager
 
 	projectsRevision atomic.Pointer[string]
+	sideChats        chan struct{}
 
 	mu               sync.Mutex
 	runtimes         map[string]*runtime
@@ -94,6 +95,7 @@ type Engine struct {
 	// graphPreview is the uncommitted in-progress frame. It is not guarded by
 	// recordMu: a reader has to see it while the writer holds that lock.
 	graphPreview graphPreview
+	graphLocal   graphLocalProjection
 	// goalWakeMu orders the three manager lifecycle tools. Store transactions
 	// also recheck human edits, which do not acquire this tool-only lock.
 	goalWakeMu sync.Mutex
@@ -101,6 +103,9 @@ type Engine struct {
 	// chip write. schedule_wake and report_schedule next_in_s both arm,
 	// and they run as parallel tool calls.
 	armChipMu sync.Mutex
+	// scheduleViews orders transcript observation with scheduled turn creation
+	// and terminal disposition, independently of the event subscription lock.
+	scheduleViews scheduleTranscriptViews
 	// droppedTurns are turn ids removed by a rewind. Late title/review
 	// events for those ids must not land after the cut. Guarded by recordMu.
 	droppedTurns map[string]struct{}
@@ -184,6 +189,7 @@ func NewWithAnswerRecoveryClock(cfg *config.Config, st *store.Store, pool *provi
 		sessions:            newSessionMemoryPool(),
 		predictions:         newPredictionPool(),
 		answerRecoveryClock: timing.OrReal(clock),
+		sideChats:           make(chan struct{}, sideChatConcurrency),
 	}
 	if cfg != nil {
 		e.mcp.SetCatalogDir(cfg.DataDir())
@@ -501,9 +507,11 @@ func (e *Engine) threadDirectory(threadID string, working bool) string {
 // Status is what the UI needs to render a conversation's header: whether it is
 // working, on which turn, and for how long.
 type Status struct {
-	ThreadID string `json:"thread_id"`
-	Running  bool   `json:"running"`
-	TurnID   string `json:"turn_id,omitempty"`
+	GoalVerificationUpdate
+	ThreadID        string `json:"thread_id"`
+	Running         bool   `json:"running"`
+	TurnID          string `json:"turn_id,omitempty"`
+	GraphReplayMode string `json:"-"`
 	// A pointer because omitempty does nothing for a time.Time: a conversation
 	// that has never run would otherwise report the year 1, and a client that
 	// believes it computes an elapsed time two thousand years long.
@@ -594,6 +602,7 @@ func (e *Engine) Waiting() []string {
 // a review that is cut off mid-write would leave a note half stored, and a
 // review that never finishes must not keep the app open.
 func (e *Engine) Shutdown() {
+	e.graphLocal.stop()
 	e.fileScans.stop()
 	if e.mcp != nil {
 		defer e.mcp.Close()

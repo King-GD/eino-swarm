@@ -37,6 +37,11 @@ describe("native phone apps", () => {
     expect(spm).not.toMatch(leakedHost)
   })
 
+  it("explains the iOS local network permission needed for paired direct connections", () => {
+    const plist = read("ios/App/App/Info.plist")
+    expect(plist).toMatch(/<key>NSLocalNetworkUsageDescription<\/key>\s*<string>[^<]*paired computer[^<]*<\/string>/)
+  })
+
   it("ships an Android app that asks for the camera to scan a pairing QR", () => {
     const manifestPath = path.join(root, "android/app/src/main/AndroidManifest.xml")
     expect(existsSync(manifestPath), "android project missing — cap add android").toBe(true)
@@ -100,10 +105,12 @@ describe("native phone apps", () => {
     expect(java).toMatch(/private void leaveApp[\s\S]*finish\(\)/)
     const registered = java.indexOf("registerPlugin(AppUpdatePlugin.class)")
     const streaming = java.indexOf("registerPlugin(StreamBodyPlugin.class)")
+    const udp = java.indexOf("registerPlugin(PairlinkUDPPlugin.class)")
     const bridge = java.indexOf("super.onCreate")
     expect(registered).toBeGreaterThan(-1)
     expect(streaming).toBeGreaterThan(registered)
-    expect(bridge).toBeGreaterThan(streaming)
+    expect(udp).toBeGreaterThan(streaming)
+    expect(bridge).toBeGreaterThan(udp)
     const plugin = read("android/app/src/main/java/com/lubyruffy/zwai/AppUpdatePlugin.java")
     expect(plugin).toMatch(/setInstanceFollowRedirects\(false\)/)
     expect(plugin).toMatch(/LubyRuffy\/eino-swarm/)
@@ -129,11 +136,13 @@ describe("native phone apps", () => {
     expect(swift).toMatch(/completionHandler\(nil\)/)
     const bridge = read("ios/App/App/BridgeViewController.swift")
     expect(bridge).toMatch(/registerPluginInstance\(StreamBodyPlugin\(\)\)/)
+    expect(bridge).toMatch(/registerPluginInstance\(PairlinkUDPPlugin\(\)\)/)
     const storyboard = read("ios/App/App/Base.lproj/Main.storyboard")
     expect(storyboard).toMatch(/customClass="BridgeViewController"/)
     expect(storyboard).toMatch(/customModule="App"/)
     const pbx = read("ios/App/App.xcodeproj/project.pbxproj")
     expect(pbx).toMatch(/StreamBodyPlugin\.swift in Sources/)
+    expect(pbx).toMatch(/PairlinkUDPPlugin\.swift in Sources/)
     expect(pbx).toMatch(/BridgeViewController\.swift in Sources/)
     const java = read("android/app/src/main/java/com/lubyruffy/zwai/StreamBodyPlugin.java")
     expect(java).toMatch(/HttpURLConnection/)
@@ -142,6 +151,12 @@ describe("native phone apps", () => {
     expect(java).toMatch(/setInstanceFollowRedirects\(false\)/)
     expect(java).toMatch(/notifyListeners\("chunk"/)
     expect(java).toMatch(/"https"\.equals\(protocol\)/)
+    const udp = read("android/app/src/main/java/com/lubyruffy/zwai/PairlinkUDPPlugin.java")
+    expect(udp).toMatch(/DatagramSocket/)
+    expect(udp).toMatch(/notifyListeners\("datagram"/)
+    const iosUdp = read("ios/App/App/PairlinkUDPPlugin.swift")
+    expect(iosUdp).toMatch(/SOCK_DGRAM/)
+    expect(iosUdp).toMatch(/notifyListeners\("datagram"/)
   })
 
   it("does not compile a hub URL into the Capacitor config", () => {

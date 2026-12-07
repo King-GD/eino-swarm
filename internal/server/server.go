@@ -71,7 +71,6 @@ type Server struct {
 	search       *search.Service
 	presence     *presence
 	updater      update.Checker
-	sideChats    chan struct{}
 	translations chan struct{}
 	imageOCR     chan struct{}
 	audioCalls   chan struct{}
@@ -95,7 +94,6 @@ func New(opts Options) (*Server, error) {
 		terminals:    terminal.NewHub(terminal.MaxSessions),
 		presence:     newPresence(),
 		updater:      opts.Updater,
-		sideChats:    make(chan struct{}, sideChatConcurrency),
 		translations: make(chan struct{}, selectionTranslationConcurrency),
 		imageOCR:     make(chan struct{}, imageOCRConcurrency),
 		audioCalls:   make(chan struct{}, speechHTTPConcurrency),
@@ -190,6 +188,7 @@ func New(opts Options) (*Server, error) {
 		api.POST("/threads/:id/graph/extract", s.extractThreadGraph)
 		api.POST("/threads/:id/graph/enrich", s.enrichThreadGraph)
 		api.POST("/threads/:id/graph/merge", s.mergeTaskGraph)
+		api.POST("/threads/:id/graph/corrections", s.correctThreadGraph)
 		api.GET("/graph/kinds", s.getGraphKinds)
 		api.GET("/threads/:id/events", s.streamEvents)
 		api.GET("/threads/:id/log", s.listLog)
@@ -392,6 +391,8 @@ func (s *Server) fail(c *gin.Context, err error) {
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "no_steer"})
 	case errors.Is(err, engine.ErrAskMismatch):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "ask_mismatch"})
+	case errors.Is(err, store.ErrPlanChanged):
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "plan_changed"})
 	case errors.Is(err, engine.ErrNothingToCompact):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "nothing_to_compact"})
 	case errors.Is(err, engine.ErrInvalidWorkdir):

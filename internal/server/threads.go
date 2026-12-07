@@ -159,6 +159,7 @@ func (s *Server) getThread(c *gin.Context) {
 		return
 	}
 	status := s.engine.Status(th.ID)
+	status.GoalVerification = s.engine.GoalVerificationProgress(c.Request.Context(), th)
 	chars, budget, err := s.engine.ContextUsage(th.ID)
 	if err != nil {
 		s.fail(c, err)

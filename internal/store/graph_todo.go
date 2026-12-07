@@ -96,8 +96,8 @@ func (w *graphWriter) todo(in graph.TodoInput) (graph.TodoResult, error) {
 		}
 	}
 	in.Title, in.Result = strings.TrimSpace(in.Title), strings.TrimSpace(in.Result)
-	if in.Status != "" && !slices.Contains([]string{graph.TodoOpen, graph.TodoDoing, graph.TodoDone, graph.TodoFailed}, in.Status) {
-		return graph.TodoResult{}, fmt.Errorf("%w: to-do status must be open, doing, done or failed", graph.ErrInvalid)
+	if in.Status != "" && !slices.Contains([]string{graph.TodoOpen, graph.TodoDoing, graph.TodoDone, graph.TodoFailed, graph.TodoSuperseded}, in.Status) {
+		return graph.TodoResult{}, fmt.Errorf("%w: to-do status must be open, doing, done, failed or superseded", graph.ErrInvalid)
 	}
 	if utf8.RuneCountInString(in.Title) > graph.MaxTitle {
 		return graph.TodoResult{}, fmt.Errorf("%w: a to-do title is at most %d characters", graph.ErrInvalid, graph.MaxTitle)
@@ -120,9 +120,19 @@ func (w *graphWriter) settleCheck(status, result string) error {
 		if len(w.evidence) == 0 {
 			return fmt.Errorf("%w: a done to-do needs evidence: cite events with evidence or own_tool_call_ids", graph.ErrInvalid)
 		}
+		if w.strictEvidence && !w.settlementSource {
+			if w.caller.SemanticSettlementTurnID != "" {
+				return fmt.Errorf("%w: a done to-do needs a verified current tool result or direct human confirmation", graph.ErrInvalid)
+			}
+			return fmt.Errorf("%w: a done to-do needs a verified tool result proving completion", graph.ErrInvalid)
+		}
 	case graph.TodoFailed:
 		if result == "" {
 			return fmt.Errorf("%w: a failed to-do needs a result saying what was tried", graph.ErrInvalid)
+		}
+	case graph.TodoSuperseded:
+		if result == "" {
+			return fmt.Errorf("%w: a superseded to-do needs a result saying what replaced it", graph.ErrInvalid)
 		}
 	}
 	return nil
@@ -143,12 +153,37 @@ func (w *graphWriter) createTodo(in graph.TodoInput) (graph.TodoResult, error) {
 	if status == "" {
 		status = graph.TodoOpen
 	}
+	if status == graph.TodoSuperseded {
+		return graph.TodoResult{}, fmt.Errorf("%w: supersede a recorded to-do by id and version", graph.ErrInvalid)
+	}
 	if err := w.settleCheck(status, in.Result); err != nil {
 		return graph.TodoResult{}, err
 	}
 	about, err := w.aboutSubject(in.About)
 	if err != nil {
 		return graph.TodoResult{}, err
+	}
+	if w.caller.RequireItemCitations && (status == graph.TodoDone || status == graph.TodoFailed) {
+		// A terminal write should settle the saved action, not leave it open
+		// beside a second row. Return candidates without guessing identity.
+		query := w.tx.Model(&GraphTodo{}).Where("owner_id = ? AND title = ? AND status IN ?",
+			w.owner(), in.Title, []string{graph.TodoOpen, graph.TodoDoing})
+		if in.About != "" {
+			query = query.Where("about = ?", about)
+		}
+		var pending []struct {
+			ID      string
+			Version int64
+		}
+		if err := query.Select("id", "version").Order("position, id").Limit(2).Find(&pending).Error; err != nil {
+			return graph.TodoResult{}, err
+		}
+		if len(pending) == 1 {
+			return graph.TodoResult{}, fmt.Errorf("%w: this action already has an unresolved to-do; update %s with version %d", graph.ErrConflict, pending[0].ID, pending[0].Version)
+		}
+		if len(pending) > 1 {
+			return graph.TodoResult{}, fmt.Errorf("%w: several unresolved to-dos have this title; use read_graph todos to select the same action and current version", graph.ErrConflict)
+		}
 	}
 	row := GraphTodo{
 		ID: NewID("td_"), OwnerID: w.owner(), Title: in.Title, About: about, Status: status, Result: in.Result,
@@ -161,6 +196,8 @@ func (w *graphWriter) createTodo(in graph.TodoInput) (graph.TodoResult, error) {
 		row.Evidence = unionEvidence(nil, w.evidence)
 		row.SettledAt = &w.now
 		w.settled = append(w.settled, row.ID)
+	} else if w.strictEvidence {
+		row.OriginEvidence = unionEvidence(nil, w.evidence)
 	}
 	if err := w.loadOrder(); err != nil {
 		return graph.TodoResult{}, err
@@ -213,11 +250,24 @@ func (w *graphWriter) updateTodo(in graph.TodoInput) (graph.TodoResult, error) {
 	if in.Result != "" {
 		result = in.Result
 	}
+	if in.Status == graph.TodoSuperseded && status != row.Status && in.Result == "" {
+		return res, fmt.Errorf("%w: explain why this to-do was superseded", graph.ErrInvalid)
+	}
 	changed := title != row.Title || about != row.About || status != row.Status || result != row.Result
-	if changed && in.Version == 0 {
+	origins := row.OriginEvidence
+	if w.strictEvidence && (status == graph.TodoOpen || status == graph.TodoDoing) {
+		origins = unionEvidence(origins, w.evidence)
+	}
+	originsChanged := !sameGraphEvidence(origins, row.OriginEvidence)
+	if (changed || originsChanged) && in.Version == 0 {
 		return res, fmt.Errorf("%w: changing a to-do needs its current version; moving it with before does not", graph.ErrInvalid)
 	}
-	if changed {
+	if changed || originsChanged {
+		if w.strictEvidence && changed {
+			if err := w.requireNewerEvidence(row.OriginEvidence, row.Evidence); err != nil {
+				return res, err
+			}
+		}
 		if status != row.Status || result != row.Result {
 			if err := w.settleCheck(status, result); err != nil {
 				return res, err
@@ -228,19 +278,27 @@ func (w *graphWriter) updateTodo(in graph.TodoInput) (graph.TodoResult, error) {
 			"updated_at": w.now, "updated_thread_id": w.caller.ThreadID, "updated_turn_id": w.caller.TurnID,
 			"updated_by": w.caller.AgentID, "updated_generation": w.caller.Generation,
 		}
-		settled := status == graph.TodoDone || status == graph.TodoFailed
+		settled := status == graph.TodoDone || status == graph.TodoFailed || status == graph.TodoSuperseded
 		switch {
 		case settled && status != row.Status:
 			update["settled_at"] = w.now
-			w.settled = append(w.settled, row.ID)
+			if status != graph.TodoSuperseded {
+				w.settled = append(w.settled, row.ID)
+			}
 		case !settled:
 			update["settled_at"] = nil
 		}
 		if settled {
 			update["evidence"] = evidenceJSON(unionEvidence(row.Evidence, w.evidence))
+		} else if originsChanged {
+			update["origin_evidence"] = evidenceJSON(origins)
 		}
-		if err := w.tx.Model(&GraphTodo{}).Where("id = ? AND version = ?", row.ID, row.Version).UpdateColumns(update).Error; err != nil {
-			return res, err
+		saved := w.tx.Model(&GraphTodo{}).Where("id = ? AND owner_id = ? AND version = ?", row.ID, w.owner(), row.Version).UpdateColumns(update)
+		if saved.Error != nil {
+			return res, saved.Error
+		}
+		if saved.RowsAffected != 1 {
+			return res, fmt.Errorf("%w: to-do changed during revision", graph.ErrConflict)
 		}
 		res.Version, res.Status = row.Version+1, status
 	}

@@ -228,7 +228,7 @@ func responsesRebuildReason(err error, hasParent bool) (rebuild, withoutStore bo
 		return false, false
 	}
 	code, _ := api.Code.(string)
-	if api.HTTPStatusCode == http.StatusServiceUnavailable && code == "response_state_unavailable" && api.Message == "response state storage is unavailable" {
+	if api.HTTPStatusCode == http.StatusServiceUnavailable && code == responsesStateUnavailableCode && api.Message == "response state storage is unavailable" {
 		return true, true
 	}
 	if !hasParent {
@@ -248,7 +248,7 @@ func responsesRebuildReason(err error, hasParent bool) (rebuild, withoutStore bo
 	case api.HTTPStatusCode == http.StatusBadRequest:
 		return code == "previous_response_not_found" || code == "invalid_previous_response_id" && param == "previous_response_id", false
 	case api.HTTPStatusCode == http.StatusServiceUnavailable:
-		return code == "response_state_unavailable" && (api.Message == "previous response state is incomplete" || api.Message == "previous response state has an invalid mode") ||
+		return code == responsesStateUnavailableCode && (api.Message == "previous response state is incomplete" || api.Message == "previous response state has an invalid mode") ||
 			code == "provider_unavailable" && (api.Message == "no healthy provider can serve this model" || api.Message == "the selected provider configuration is unavailable"), false
 	default:
 		return false, false
@@ -268,24 +268,39 @@ func (m *responsesModel) sendResponses(ctx context.Context, body map[string]any,
 		body["input"] = input[plan.prev.items:]
 	}
 	resp, err := m.postResponses(ctx, body)
-	if plan.cache != nil && err != nil && ctx.Err() == nil {
-		if rebuild, withoutStore := responsesRebuildReason(err, plan.prev != nil); rebuild {
-			if plan.prev != nil {
-				plan.forgetParent()
-				// A pin refusal says nothing about the unpinned full-history
-				// route. Let the second request supply its own health evidence.
-				if observation, _ := ctx.Value(routeRejectionKey{}).(*routeRejection); observation != nil {
-					observation.confirmed.Store(false)
-				}
-			}
-			delete(body, "previous_response_id")
-			body["input"] = input
-			if withoutStore {
-				body["store"] = false
-				plan = responsesRequest{}
-			}
-			resp, err = m.postResponses(ctx, body)
+	preflight, withoutStore := responsesRebuildReason(err, plan.prev != nil)
+	action := responsesStopOnRejection
+	if preflight && plan.cache != nil && ctx.Err() == nil && !singleGenerateDeadline(ctx) {
+		action = responsesRebuildHistory
+		if withoutStore {
+			action = responsesRebuildWithoutStore
 		}
+	}
+	recordResponsesRejection(ctx, resp, err, preflight, action)
+	if action != responsesStopOnRejection {
+		if err := ctx.Err(); err != nil {
+			return nil, responsesRequest{}, err
+		}
+		if plan.prev != nil {
+			plan.forgetParent()
+			// A pin refusal says nothing about the unpinned full-history
+			// route. Let the second request supply its own health evidence.
+			if observation, _ := ctx.Value(routeRejectionKey{}).(*routeRejection); observation != nil {
+				observation.confirmed.Store(false)
+			}
+		}
+		delete(body, "previous_response_id")
+		body["input"] = input
+		if withoutStore {
+			body["store"] = false
+			plan = responsesRequest{}
+		}
+		resp, err = m.postResponses(ctx, body)
+		preflight, _ := responsesRebuildReason(err, false)
+		recordResponsesRejection(ctx, resp, err, preflight, responsesStopOnRejection)
+	}
+	if err != nil {
+		return nil, responsesRequest{}, err
 	}
 	if resp != nil && (resp.Header.Get("X-AIGateway-Responses-Mode") != "native" ||
 		resp.Header.Get("X-AIGateway-Responses-Developer-History") != "1") {

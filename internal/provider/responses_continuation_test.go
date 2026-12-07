@@ -230,7 +230,7 @@ func TestResponsesRejectedPinRebuildsOnceOnAnUnpinnedRoute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, route := observeRouteRejection(t.Context())
+	ctx, route := observeRouteRejection(t.Context(), false)
 	_, err = m.Generate(ctx, []*schema.Message{seed, out, schema.ToolMessage("result", "fc_1")})
 	if HTTPStatus(err) != http.StatusUnauthorized || isRouteUnavailable(route.wrap(err)) || attempts.Load() != 3 || cursor.last != nil {
 		t.Fatalf("the full request must preserve its own refusal: %v (attempts=%d)", err, attempts.Load())

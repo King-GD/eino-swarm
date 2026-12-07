@@ -76,7 +76,7 @@ func runPolicyClassifiers(t *testing.T, e *Engine) {
 		t.Fatal(err)
 	}
 	turn := mustStoredTurn(t, e, th.ID, store.Turn{})
-	if _, failure := e.verifyScheduleAnswer(context.Background(), turn, []string{"The inspected work is complete."}); failure != nil {
+	if _, failure := e.verifyScheduleAnswer(context.Background(), turn, []string{"The inspected work is complete."}, false); failure != nil {
 		t.Fatalf("schedule-answer classification failed: %+v", failure)
 	}
 	e.record(store.Event{ThreadID: th.ID, TurnID: turn.ID, Kind: KindUser, Text: "Continue with the inspection."})
@@ -134,7 +134,7 @@ func TestChosenPolicyLevelKeepsTheEndpointsRejection(t *testing.T) {
 	e.cfg.Swarm.PolicyReasoningEffort = "medium"
 	th, _ := e.CreateThread("chosen level", "", "")
 	turn := mustStoredTurn(t, e, th.ID, store.Turn{})
-	_, failure := e.verifyScheduleAnswer(context.Background(), turn, []string{"The inspected work is complete."})
+	_, failure := e.verifyScheduleAnswer(context.Background(), turn, []string{"The inspected work is complete."}, false)
 	if failure == nil || failure.Code != "classification_unavailable" || provider.HTTPStatus(failure.Cause) != http.StatusBadRequest {
 		t.Fatalf("failure=%+v", failure)
 	}

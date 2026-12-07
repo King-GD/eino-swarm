@@ -28,6 +28,9 @@ import (
 
 const browserChildActivityPrompt = "Compare the two fixture records in parallel"
 const browserInterruptedActivityPrompt = "Summarize the interrupted fixture"
+const browserSlowStartPrompt = "Read the fixture observation"
+const browserIdleStreamPrompt = "Follow the streamed fixture observation"
+const browserLoggingRefusalPrompt = "Check the receipt status"
 const browserActivitySource = "gateway:123456789abcdef0123456789abcdef0"
 const browserActivityModel = "conversation"
 
@@ -53,6 +56,9 @@ func TestGatewayToolEventsBrowserFixture(t *testing.T) {
 	var once sync.Once
 	var childOnce sync.Once
 	var interruptedRequests atomic.Int32
+	var slowStartRequests atomic.Int32
+	var idleStreamRequests atomic.Int32
+	var loggingRefusalRequests atomic.Int32
 	unblock := func() { once.Do(func() { close(release) }) }
 	unblockChild := func() { childOnce.Do(func() { close(childRelease) }) }
 	gateway := httptest.NewUnstartedServer(nil)
@@ -81,7 +87,28 @@ func TestGatewayToolEventsBrowserFixture(t *testing.T) {
 			http.Error(w, "fixture requires negotiated v2", http.StatusBadRequest)
 			return
 		}
+		if strings.Contains(string(body.Input), browserLoggingRefusalPrompt) {
+			loggingRefusalRequests.Add(1)
+			w.Header().Set("X-Request-ID", requestID)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			fmt.Fprint(w, `{"error":{"code":"logging_unavailable","message":"fixture storage detail"}}`)
+			return
+		}
 		w.Header().Set("Content-Type", "text/event-stream")
+		if strings.Contains(string(body.Input), browserSlowStartPrompt) {
+			slowStartRequests.Add(1)
+			streamBrowserDelayedResponse(w, r)
+			return
+		}
+		if strings.Contains(string(body.Input), browserIdleStreamPrompt) {
+			idleStreamRequests.Add(1)
+			// Establish the response and read a frame before delaying the body.
+			fmt.Fprint(w, ": stream opened\n\n")
+			w.(http.Flusher).Flush()
+			streamBrowserDelayedResponse(w, r)
+			return
+		}
 		if strings.Contains(string(body.Input), browserChildActivityPrompt) {
 			streamBrowserChildActivity(w, r, childRelease)
 			return
@@ -179,6 +206,15 @@ data: {"type":"aigateway.tool","version":"2","request_id":%q,"call_id":"icp","to
 	mux.HandleFunc("GET /__fixture/interrupted-requests", func(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprint(w, interruptedRequests.Load())
 	})
+	mux.HandleFunc("GET /__fixture/slow-start-requests", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, slowStartRequests.Load())
+	})
+	mux.HandleFunc("GET /__fixture/idle-stream-requests", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, idleStreamRequests.Load())
+	})
+	mux.HandleFunc("GET /__fixture/logging-refusal-requests", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, loggingRefusalRequests.Load())
+	})
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
 		t.Fatal(err)
@@ -189,6 +225,19 @@ data: {"type":"aigateway.tool","version":"2","request_id":%q,"call_id":"icp","to
 	if err := srv.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		t.Fatal(err)
 	}
+}
+
+func streamBrowserDelayedResponse(w http.ResponseWriter, r *http.Request) {
+	// Leave the delay unchanged when the user raises either local timeout.
+	timer := time.NewTimer(1500 * time.Millisecond)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+	case <-r.Context().Done():
+		return
+	}
+	fmt.Fprint(w, "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"The observation is ready.\"}\n\n")
+	fmt.Fprint(w, "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"fixture-slow-start\",\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"The observation is ready.\"}]}]}}\n\n")
 }
 
 type browserToolGatewayLogin struct {

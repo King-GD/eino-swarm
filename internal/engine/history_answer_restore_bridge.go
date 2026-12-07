@@ -14,9 +14,25 @@ import (
 type leftoverWorkerPlan struct {
 	running  []swarm.RestoredWorker
 	finished []swarm.FinishedWorker
+	owner    string
 }
 
 func (rt *runtime) prepareLeftoverWorkers(ctx context.Context, turn *store.Turn, snapshots ...*restoreSnapshot) (*leftoverWorkerPlan, error) {
+	plan, err := rt.readLeftoverWorkerPlan(ctx, turn, snapshots...)
+	if err != nil {
+		return nil, err
+	}
+	if plan.owner != "" && plan.owner != turn.ID {
+		if err := rt.engine.recordHistoryRegistryInheritance(ctx, turn.ThreadID, turn.ID, plan.owner); err != nil {
+			return nil, err
+		}
+	}
+	return plan, nil
+}
+
+// readLeftoverWorkerPlan discovers the source without persisting a target
+// receipt. A queued turn includes that receipt in its admission transaction.
+func (rt *runtime) readLeftoverWorkerPlan(ctx context.Context, turn *store.Turn, snapshots ...*restoreSnapshot) (*leftoverWorkerPlan, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -45,12 +61,7 @@ func (rt *runtime) prepareLeftoverWorkers(ctx context.Context, turn *store.Turn,
 	if err != nil {
 		return nil, err
 	}
-	if owner != "" && owner != turn.ID {
-		if err := rt.engine.recordHistoryRegistryInheritance(ctx, turn.ThreadID, turn.ID, owner); err != nil {
-			return nil, err
-		}
-	}
-	return &leftoverWorkerPlan{running: snapshot.running, finished: finished}, nil
+	return &leftoverWorkerPlan{running: snapshot.running, finished: finished, owner: owner}, nil
 }
 
 // A checkpoint owns exactly the worker state it captured. A later actual spawn

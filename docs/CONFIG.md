@@ -56,6 +56,13 @@ converts other containers. The input byte limit applies after conversion too.
 Before draft insertion, a complete leading ASR `language …<asr_text>` envelope
 is separated from the transcript. Plain text and literal tags elsewhere are kept.
 
+For personal services, `speech.output.voice_zh` and `speech.output.voice_en`
+select the Chinese and English voice IDs. Empty choices inherit
+`speech.output.voice`, which can itself be empty to follow the model. For a
+Gateway model with an editable voice declaration, the same choices are stored
+as scoped `voice_zh` and `voice_en` preferences in `speech.gateway_parameters`.
+They use the model's authorized list of voice IDs.
+
 `speech.output.format` accepts `mp3` (the existing default), `wav` and `pcm`.
 Select **PCM (streaming playback)** to play a response while it is generated.
 The service must return mono 24 kHz signed 16-bit little-endian PCM, either as
@@ -227,6 +234,21 @@ edit is read on the next load.
 Binding to anything but loopback exposes an unauthenticated API to agents with
 full machine access. Do that only on a network you control.
 
+## `model_timeouts`
+
+These computer-wide limits appear in **Settings → Swarm → Model request
+timeouts**. Positive values override the corresponding provider waits for chat
+clients opened by the local Agent, including clients used by sub-agents and
+same-turn Retry. Zero inherits the provider setting or the transport default.
+
+| key | default | meaning |
+|---|---|---|
+| `first_byte_timeout_seconds` | `0` | Time to wait for model response headers. Inherited transport default is 30 seconds. |
+| `stream_idle_timeout_seconds` | `0` | Maximum silence after response headers arrive. Inherited transport default is 300 seconds. |
+
+The sub-agent's total lifetime is independently controlled by
+`swarm.agent_timeout_seconds`. For the provider fallbacks, see [models](#models).
+
 ## `models`
 
 `providers` is a list of OpenAI-compatible endpoints; `default` names the one new
@@ -234,7 +256,8 @@ conversations use. Each conversation remembers its own provider **and** model, s
 you can switch names in the composer without adding an endpoint per model.
 Settings → Models shows that list collapsed: open a row to edit URL, key,
 default model, first-byte wait, and stream idle timeout. **Add a provider** sits under the list and opens
-the new row.
+the new row. Each provider's waits apply when the corresponding local
+Agent limit in [model_timeouts](#model_timeouts) is zero.
 
 Chat Completions reads both `message.reasoning_content` / `delta.reasoning_content`
 and the newer vLLM `message.reasoning` / `delta.reasoning` automatically. A nonempty
@@ -255,8 +278,8 @@ Responses API uses its separate reasoning events and output items. See
 | `model` | the default model name new conversations start on. Switch per conversation in the composer. |
 | `enabled` | whether this endpoint appears in the composer model list (and the paired phone's catalog, and a phone's own direct-chat list). Omitted or `true` means on, so an older file stays visible; a save of `true` omits the key. `false` hides it. A conversation already on that endpoint keeps using it. If the hidden one was `models.default`, default moves to the first endpoint still listed. If all personal providers are off, the stored default ID is retained. New conversations use an authorized account chat model when available. With no such model, enable a provider in Settings → Models. |
 | `catalog` | names this endpoint listed the last time you clicked **Discover models**. The composer offers every name here; you do not add a provider row per model. Empty until you discover (or type a default). |
-| `first_byte_timeout_seconds` | how long this provider may take to return response headers, shown as **First-byte timeout (seconds)** in Settings → Models. Default `30`; missing, zero, and negative values use that default. Raise this field when a model needs more time before its response starts. It is independent of `timeout_seconds` and may be longer. A first-byte failure is retried once on a new connection, then reports the actual wait; desktop/Web directs the user to this setting. Changes save automatically and apply from the next turn without restarting the engine. |
-| `timeout_seconds` | how long a stream may stay silent after it has started. Default `300`. A thinking model that is still producing tokens is not killed. This does not change the first-byte wait. Compact (`/compact` and auto-compact) and the memory review (post-turn and catalog tidy) use this same idle clock — there is no separate swarm compact timeout. The review streams, so its first-byte wait concerns the start of that stream, not the finished JSON body. An identified provider stream-idle timeout in a PC sub-agent failure opens Settings → Models; the error does not identify a provider, so this entry does not select one or focus an endpoint field. |
+| `first_byte_timeout_seconds` | how long this provider may take to return response headers, shown as **First-byte timeout (seconds)** in Settings → Models. Default `30`; missing, zero, and negative values use that default. Raise this field when a model needs more time before its response starts. It is independent of `timeout_seconds` and may be longer. A first-byte failure reports the actual wait. Desktop and Web link to the local Agent setting in the Swarm page. Changes save automatically and apply from the next turn without restarting the engine. |
+| `timeout_seconds` | how long a stream may stay silent after it has started. Default `300`. A thinking model that is still producing tokens is not killed. This does not change the first-byte wait. Compact (`/compact` and auto-compact) and the memory review (post-turn and catalog tidy) use this same idle clock — there is no separate swarm compact timeout. The review streams, so its first-byte wait concerns the start of that stream, not the finished JSON body. An identified stream-idle timeout in a PC sub-agent failure opens the matching local Agent control in Settings → Swarm. |
 | `context_window` | fallback token limit for **names that have no row of their own**. `0` means unknown: the composer ring then shows a count (not a fake 0%) and a saturating arc scaled by `swarm.context_char_budget`. Never invented from a model name. Do not put one model's limit here — that would pin every other name on the endpoint to the same number. |
 | `model_context` | per-name windows. Settings lists one field per catalog name; **Discover models** fills a value when the listing included `context_length` / `max_model_len` / `context_window` / `max_context_length` / `max_input_tokens` / `n_ctx` / `max_seq_len`, including one nesting under `top_provider` / `meta` / `limits` / `parameters`. Empty for endpoints that only return names. Output caps are not copied. |
 
@@ -265,11 +288,10 @@ Existing configuration files need no migration: an omitted first-byte wait uses
 first-byte wait; these budgets are now independent. Set
 `first_byte_timeout_seconds` explicitly to retain that shorter wait.
 
-The desktop/Web error's **Configure first-byte timeout** button opens the failed
-turn's provider, scrolls to this field and focuses it. If that provider is
-unknown or was deleted, the button opens Models without selecting a different
-provider. Raise the wait, let the change save, close Settings and resend the
-request when ready.
+The desktop and Web error buttons **Configure first-byte timeout** and
+**Configure stream idle timeout** focus the corresponding local Agent field
+in **Settings → Swarm**. After the edit saves, return to the conversation
+and click **Retry** to continue the failed turn using the new limit.
 Chat recovery uses a shared origin-level cooldown: 5 → 10 → 20 → 30 seconds,
 then 30 seconds until the recovery probe completes successfully. These policy defaults live
 in `internal/config/backoff.go`; they are not new YAML fields or retry counts.
@@ -503,7 +525,7 @@ Runtime limits and model-call defaults for the swarm.
 | `goal_session_max_iterations` | `40` | manager ReAct slice while a `/goal` is pursuing without a cap/block/idle pause. A human reply turn on a paused goal uses `max_iterations` instead. Hitting it extends the same turn (no confirm, no `goal_session`, no auto-continue spent). |
 | `goal_auto_compact_percent` | `80` | how full a **confirmed** context window must be before compression, both in-turn and before the next goal auto-continue. The line is `min(window × percent, window − max(compact_output_reserve, max_completion_tokens))` when the window exceeds that reserve. An unknown window uses `auto_compact_tokens` instead. Replayed messages without billed usage use a conservative token estimate that counts non-ASCII text separately from ASCII and reserves message framing, including tool results and arguments; the `/compact` hint for an unknown model window uses `context_char_budget`. The rolling session briefing is caught up first (this session's last manager answers, then a bounded incremental refresh) so the fold copies that view; a session briefing that has moved since the last compact also folds even when the meter is still cold. Zero or negative is repaired to the default; above 100 is clamped. Settings does not show it. |
 | `compact_output_reserve` | `8192` | minimum tokens kept free under a confirmed window; the configured completion cap may require more headroom because every request sends `max_tokens`. A window smaller than the larger reserve uses the percent alone and a remaining overflow is reported with recovery advice. Zero or negative is repaired to the default. Settings does not show it. |
-| `max_completion_tokens` | `64000` | Requested output cap, sent as `max_tokens` for Chat Completions and `max_output_tokens` for Responses. New configurations and missing, zero or negative values use the default. Existing positive values are preserved. Select a lower cap in Settings → Swarm for models with smaller context windows or output limits. When a turn fails at its output limit, the desktop transcript can link to this field. Closing that sheet offers Retry, which continues the failed turn from the context it had when the call failed, including tool results already recorded. The new completion cap applies to that continuation. A sub-agent with the same exact recorded error offers the same focused field from its failure details, without arming a manager retry or automatically resuming the worker. |
+| `max_completion_tokens` | `64000` | Requested output cap, sent as `max_tokens` for Chat Completions and `max_output_tokens` for Responses. New configurations and missing, zero or negative values use the default. Existing positive values are preserved. Select a lower or higher cap in Settings → Swarm (Desktop/Web, including Linux server builds). When a turn fails at its output limit, or a generation is interrupted for `output_limit` without automatic recovery, the transcript links to this field. Closing that sheet offers Retry when the turn ended in error; the new completion cap applies to the continuation. A paired phone can read and save this value through `get_completion_limit` / `set_completion_limit` beside the interruption. A sub-agent with the same exact recorded error offers the same focused field from its failure details, without arming a manager retry or automatically resuming the worker. |
 | `recover_reasoning_output_limit` | `false` | Opt-in ordinary Chat Completions manager recovery when one generation uses its output limit on reasoning without any answer or tool chunk. One durable recovery claim per turn applies before or after earlier tool work and survives engine/store reopen. Recovery preserves the full input, system order, original tool IDs and existing same-process worker/exec owners; it consumes the original remaining request and iteration budgets. Stop, unavailable evidence, a partial answer/tool attempt, known zero quota and existing unsupported modes refuse recovery. No cross-engine recovery of the same background PID is implied. |
 | `reasoning_output_recovery_effort` | empty | Optional override for exactly the recovery request after a fresh turn's first manager generation, only when that turn has no explicit reasoning effort. Empty preserves the original builder's behavior. Mid-turn and resumed recovery preserve the original effort, including an omitted value; explicit effort is always retained. Requires `recover_reasoning_output_limit`; it does not change the model or completion cap. |
 | `schedule_min_interval_seconds` | `30` | shortest cadence a schedule may use, in seconds. Zero or negative is repaired to the default so a hand-edit cannot arm a sub-second loop. Editable in Settings → Swarm. |
@@ -1094,6 +1116,8 @@ This signing configuration is managed outside the application Settings; see
 
 语音页面只显示网关声明可编辑的音色、识别语言、音频格式、流式格式、朗读语速等参数。网关固定值和上限继续用于请求和校验。已失效的个人参数仍有警告和恢复网关默认值入口。录音格式、最长录音、超时和客户端资源限制位于默认折叠的「高级设置」。
 
+个人模型在「语音朗读」设置中可填写中文、英文和默认音色 ID。语言音色留空时使用默认音色。网关模型声明音色可编辑时，中文和英文音色可从该模型的音色列表分别选择。
+
 试录和试听使用已保存的配置，需先开启对应的语音输入或语音朗读；试听还需填写文字。按钮不可用时，设置行说明对应开关关闭、录音环境不支持、服务未就绪或文字为空。已有播放期间保留“停止朗读”操作，即使开关关闭或试听文字清空。
 
 托管账号也可保存语音开关、麦克风、超时和资源限制。读取设置时返回手动关闭偏好，运行时元数据返回按模型可用性解析后的开关状态。保存语音偏好时保护隐藏的模型来源、Provider、接口地址和凭据，也保留切换账号前存储的私人连接配置。
@@ -1102,6 +1126,7 @@ This signing configuration is managed outside the application Settings; see
 
 `task_panels` configures the bundled task-panel feature. Settings → Tools → Task panel plugins edits the shared options `enabled:true`, `max_state_bytes:8388608` and `max_update_bytes:1048576`. Configure the FOFA world-map source through this section of `config.yaml` or the task-panel settings API. Its defaults are `fofa_client:fofa`, `max_assets:1000`, `batch_size:100`, `concurrency:16`, `timeout_seconds:8` and `flush_interval_ms:100`. Changes apply to new source runs; turning the feature off also refuses later live publications, causing active sources to cancel/join and retain an interrupted marker. FOFA credentials stay in the CLI existing mechanism. See [Task panels](TASK_PANELS.md).
 
-`task_panels.easm` configures the EASM portrait aggregations. Set `server_id` to bind a specific server. When empty, each tool must have exactly one offering on the turn's mounted MCP surface. An explicitly configured name can use its mounted progressive proxy before the initial catalog is cached. Enabled servers and role bindings are captured during turn admission. New bindings apply on the next turn, and disabling a service or tool can still prevent a current call.
-
-`max_domains:20` (1..200) bounds domain nodes across all batches in a portrait. `max_components:20` (5..100) bounds product buckets per aggregation. `max_clouds:5` (1..5) bounds the hosting provider rows. `max_services:5` (1..10) bounds the services shown per provider. `tools` maps aggregation roles to remote tool names. The defaults are `stats:mcp_fofa_stats`, `heat:fofa_asset_attention_trend` and `product_rules:fofa_product_rule_lookup`. The stats tool serves both totals and component aggregation. An empty name disables the role. Unknown roles and untrimmed names are rejected. Older discovery roles (`organizations`, `relations`, `branches`, `filings`, `asset_rules`) are ignored. Edit these fields in the configuration file. The Settings page exposes the common task-panel options.
+EASM portraits are read-only. Existing YAML files may still contain the
+retired `task_panels.easm` block. The loader ignores it, and the settings API
+omits it when reading settings and rejects it when writing settings. See
+[EASM portrait](TASK_PANELS.md#easm-portrait) for saved data compatibility.

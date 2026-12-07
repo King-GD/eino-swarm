@@ -2,6 +2,7 @@
  *  backend shows up here as a type error rather than as a blank panel. */
 import type { SpeechSettings, SpeechSnapshot } from "./speech-types"
 import type { ModelPolicy, ModelRef, ModelRole } from "./model-policy"
+import type { GraphReplayMode } from "./graph/types"
 
 export type EventKind =
   | "user_message"
@@ -38,9 +39,11 @@ export type EventKind =
   | "max_iterations"
   | "max_iterations_continued"
   | "workers_collection_resumed"
+  | "worker_progress"
   | "workers_collection_declined"
   | "model_retry"
   | "model_backoff"
+  | "model_attempt_rejected"
   | "title"
   | "decision"
   | "composer_prediction"
@@ -86,6 +89,10 @@ export interface SwarmEvent {
    *  and therefore cannot be resumed from. */
   seq: number
   kind: EventKind | string
+  rewind_turns?: string[]
+  rewind_from_turn?: string
+  rewind_from_turn_seq?: number
+  rewind_through_turn_seq?: number
   agent_id: string
   role?: string
   /** Worker execution identity, independent of the manager turn carrying the event. */
@@ -94,6 +101,8 @@ export interface SwarmEvent {
   /** Identity of one model output, retained by cumulative checkpoints across manager turns. */
   message_id?: string
   tool_call_id?: string
+  /** Chat disposition on a scheduled turn's successful terminal event. */
+  schedule_quiet?: boolean
   err?: string
   /** Pasted vision inputs. Handles, not pixels — the bytes live under GET
    *  /input-images/:image_id. */
@@ -387,6 +396,7 @@ export interface Followup {
 export interface ThreadStatus {
   thread_id?: string
   running: boolean
+  goal_verification?: import("./goal-verification-progress").GoalVerificationProgress | null
   /** The current turn while running, and the last one afterwards, which is
    *  what the header offers to copy for `zwai trace`. */
   turn_id?: string
@@ -432,7 +442,7 @@ export interface Turn {
   schedule_continue?: boolean
   schedule_run_id?: string
   retry_turn_id?: string
-  graph_replay_mode?: "local" | "semantic"
+  graph_replay_mode?: GraphReplayMode
 }
 
 export type FileScope = "task" | "project"
@@ -643,7 +653,13 @@ export interface ProviderSettings {
   api_key?: string
 }
 
+export interface ModelTimeoutSettings {
+  first_byte_timeout_seconds: number
+  stream_idle_timeout_seconds: number
+}
+
 export interface Settings {
+  model_timeouts?: ModelTimeoutSettings
 	model_policy?: ModelPolicy
   speech?: SpeechSettings
   server: { addr: string; open_browser: boolean }
@@ -682,7 +698,8 @@ export interface Settings {
 export type ProviderSettingsWrite = Omit<ProviderSettings, "timeout_seconds"> & {
   timeout_seconds?: number
 }
-export type SettingsPatch = Omit<Partial<Settings>, "models" | "swarm" | "ui"> & {
+export type SettingsPatch = Omit<Partial<Settings>, "model_timeouts" | "models" | "swarm" | "ui"> & {
+  model_timeouts?: Partial<ModelTimeoutSettings>
   /** The server keeps every field a patch leaves out. */
   ui?: Partial<UISettings>
   models?: {
@@ -827,6 +844,9 @@ export interface RemoteBinding {
   created_at: string
   last_seen?: string
   session_id: string
+  /** Hub-observed pairlink data plane while the phone is online. */
+  online?: boolean
+  path?: string
 }
 
 /** Install-wide personal preferences added to every manager prompt. */

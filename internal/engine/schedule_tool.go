@@ -69,7 +69,7 @@ func CancelScheduleTool(run func(args string) (string, error)) tool.BaseTool {
 }
 
 // ReportScheduleTool records findings for a scheduled turn. Empty findings
-// are quiet; the finish path (later) is what archives them.
+// produce a no-findings receipt. The terminal decides Chat visibility.
 func ReportScheduleTool(run func(args string) (string, error)) tool.BaseTool {
 	return newScheduleTool(ToolReportSchedule, reportSchedDesc, map[string]*schema.ParameterInfo{
 		"findings":  {Type: schema.String, Desc: "what changed; empty means nothing to surface"},
@@ -418,9 +418,8 @@ func (e *Engine) requireHumanOriginatedTurn(threadID, turnID string) error {
 	if turn.ScheduleContinue {
 		return fmt.Errorf("engine: a scheduled check cannot arm an independent job")
 	}
-	// occupy() on resume wipes the in-memory flag. KindPlanImplemented is
-	// what survived the crash; do not also require currentTurnID or a
-	// leftover planImplement bit.
+	// The durable marker identifies an implementation even without its
+	// original runtime.
 	if e.runtimeFor(threadID).recordingPlanImplement() || e.turnHasKind(turnID, KindPlanImplemented) {
 		return fmt.Errorf("engine: an accepted-plan execute turn cannot arm an independent job")
 	}
@@ -499,7 +498,7 @@ func (e *Engine) scheduleForTurn(turn *store.Turn) *store.Schedule {
 // scheduleArmedOK quotes the persisted arming facts for manager prose.
 // Admission still checks the current plan, since it may subsequently change.
 func scheduleArmedOK(row *store.Schedule) string {
-	body, _ := json.Marshal(scheduleArmedFields(row))
+	body, _ := json.Marshal(scheduleArmedReceiptFields(row))
 	return string(body)
 }
 

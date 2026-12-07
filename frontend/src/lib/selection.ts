@@ -1,3 +1,5 @@
+import { readGraphTextSource, type GraphCorrectionSourceDraft } from "./graph/corrections"
+
 /** Transcript (and sub-agent) scrollers that may be quoted into the composer.
  *  A selection that is not fully inside one of these is just a selection. */
 export const QUOTE_SOURCE_ATTR = "data-quote-source"
@@ -9,6 +11,12 @@ export const QUOTE_SELECTION_EVENT = "zwai:quote-selection"
 export interface PageSelection {
   text: string
   rect: SelectionRect
+  graphSource?: GraphCorrectionSourceDraft & { threadId: string }
+}
+
+export interface SelectedMessageRef {
+  turn_id: string
+  seq: number
 }
 
 export interface SelectionRect {
@@ -46,7 +54,8 @@ export function readTextSelection(doc: Document = document): PageSelection | nul
   if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null
   const range = sel.getRangeAt(0)
   if (!quoteSourceOf(range, doc)) return null
-  const text = normalizeSelectedText(sel.toString())
+  const rawText = sel.toString()
+  const text = normalizeSelectedText(rawText)
   if (!text) return null
   // jsdom's Range has no layout, so tests (and a headless tab) still get the
   // text; the pill just sits at 0,0 instead of covering the highlight.
@@ -56,6 +65,7 @@ export function readTextSelection(doc: Document = document): PageSelection | nul
       : { top: 0, left: 0, width: 0, height: 0, bottom: 0 }
   return {
     text,
+    graphSource: readGraphTextSource(range, rawText),
     rect: {
       top: rect.top,
       left: rect.left,

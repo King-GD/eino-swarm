@@ -47,8 +47,23 @@ func TestPhoneTurnReadsPageOnlyTheVisiblePreviewFields(t *testing.T) {
 	if err != nil || len(done) != 2 || done[0].ID != "quiet" || done[1].ID != "failed" || done[1].Status != TurnError {
 		t.Fatalf("completed=%+v err=%v", done, err)
 	}
-	if done[0].Quiet || done[0].Error != "" || done[0].ThreadID != "" {
+	if !done[0].Quiet || done[1].Quiet || done[0].Seq == 0 || done[1].Seq <= done[0].Seq {
+		t.Fatalf("phone previews lost the quiet status: %+v", done)
+	}
+	if done[0].Error != "" || done[0].ThreadID != "" {
 		t.Fatalf("unused detail fields were loaded: %+v", done[0])
+	}
+	withLegacy, err := s.ListCompletedTurnPreviews("thread", 3)
+	if err != nil || len(withLegacy) != 3 || withLegacy[0].ID != "old" || withLegacy[0].Quiet {
+		t.Fatalf("legacy preview with NULL quiet was lost or marked quiet: %+v, err=%v", withLegacy, err)
+	}
+	full, err := s.LatestTurn("thread")
+	if err != nil || full.ID != "running" || full.Status != TurnRunning || full.ThreadID != "thread" {
+		t.Fatalf("latest full turn=%+v err=%v", full, err)
+	}
+	empty, err := s.LatestTurn("missing")
+	if err != nil || empty.ID != "" {
+		t.Fatalf("missing full turn=%+v err=%v", empty, err)
 	}
 	latest, err := s.LatestTurnID("thread")
 	if err != nil || latest != "running" {
@@ -124,6 +139,7 @@ func TestPhoneReadErrorsRetainOperationAndCause(t *testing.T) {
 	tests := map[string]func() error{
 		"list summary turns":           func() error { _, e := s.ListSummaryTurns("thread", 1, 2); return e },
 		"list completed turn previews": func() error { _, e := s.ListCompletedTurnPreviews("thread", 2); return e },
+		"latest turn":                  func() error { _, e := s.LatestTurn("thread"); return e },
 		"latest turn id":               func() error { _, e := s.LatestTurnID("thread"); return e },
 		"list tail events by kinds":    func() error { _, e := s.ListTailEventsByKinds("thread", "turn", []string{"delta"}, 1, 2); return e },
 	}

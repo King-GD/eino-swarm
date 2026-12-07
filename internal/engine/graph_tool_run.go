@@ -60,8 +60,8 @@ func (e *Engine) graphCaller(ctx context.Context, turn *store.Turn) (store.Graph
 	}, callID, nil
 }
 
-// lockGraphWrite orders a write against settings changes and turn removal the
-// way other durable model writes are ordered.
+// lockGraphWrite orders a write against settings and transcript changes.
+// For model writes, turnID also guards against the turn being removed.
 func (e *Engine) lockGraphWrite(ctx context.Context, turnID string) (func(), error) {
 	e.configUpdateMu.Lock()
 	if !e.cfg.SwarmSnapshot().Graph {
@@ -69,6 +69,10 @@ func (e *Engine) lockGraphWrite(ctx context.Context, turnID string) (func(), err
 		return nil, ErrGraphDisabled
 	}
 	e.recordMu.Lock()
+	return e.checkGraphWriteOwner(ctx, turnID)
+}
+
+func (e *Engine) checkGraphWriteOwner(ctx context.Context, turnID string) (func(), error) {
 	unlock := func() {
 		e.recordMu.Unlock()
 		e.configUpdateMu.Unlock()
@@ -93,10 +97,12 @@ func (e *Engine) updateGraphTool(ctx context.Context, turn *store.Turn, args str
 		return "", fmt.Errorf("%w: this turn is read-only", graph.ErrInvalid)
 	}
 	var batch graph.Batch
-	if err := decodeGraphArgs(args, &batch); err != nil {
+	normalized, err := decodeGraphWriteArgs(args, &batch)
+	if err != nil {
 		return "", err
 	}
 	caller.ToolEvidenceOnly = true
+	caller.RequireItemCitations = !turn.GraphReplay
 	unlock, err := e.lockGraphWrite(ctx, turn.ID)
 	if err != nil {
 		return "", err
@@ -119,17 +125,29 @@ func (e *Engine) updateGraphTool(ctx context.Context, turn *store.Turn, args str
 		return "", err
 	}
 	caller.ReceiptKey, caller.ReceiptHash = fmt.Sprintf("%x", sha256.Sum256(identity)), hash
+	// The store replays a committed legacy receipt before applying the
+	// item-citation requirement to a new write.
+	if !turn.GraphReplay && len(batch.SourceRefs) == 0 && batch.OwnToolCallIDs == nil && len(batch.Evidence) == 0 {
+		batch.StrictEvidence = true
+	}
 	// The receipt hash is the batch before a repair, so a retry of the same
 	// call replays instead of conflicting with the repaired body.
-	held, err := alignGraphTodos(ctx, e.store, caller.ThreadID, &batch)
-	if err != nil {
-		return "", err
+	held := false
+	// A finished action in a live turn goes straight to its verified status.
+	// Only historical replay still offers its simulated progress frame.
+	if turn.GraphReplay && len(batch.Todos) > 0 {
+		held, err = alignGraphTodos(ctx, e.store, caller.ThreadID, &batch)
+		if err != nil {
+			return "", err
+		}
 	}
-	known, err := e.knownGraphSubjects(ctx, caller.ThreadID, &batch)
-	if err != nil {
-		return "", err
+	if turn.GraphReplay && !batch.UsesCitations() {
+		known, err := e.knownGraphSubjects(ctx, caller.ThreadID, &batch)
+		if err != nil {
+			return "", err
+		}
+		retractLeadsLinkedToConfirmed(&batch, known)
 	}
-	retractLeadsLinkedToConfirmed(&batch, known)
 	if held {
 		// Validate the final batch before showing progress. A refusal must not
 		// leave the in-progress frame, or the rows behind it, in the database.
@@ -165,6 +183,9 @@ func (e *Engine) updateGraphTool(ctx context.Context, turn *store.Turn, args str
 	}
 	if len(dropped) > 0 {
 		reply["omitted_attributes"] = dropped
+	}
+	if normalized {
+		reply["normalized_arguments"] = true
 	}
 	if replayed {
 		reply["replayed"] = true
@@ -292,14 +313,16 @@ func encodeGraph(v any) (string, error) {
 }
 
 type graphReadArgs struct {
-	Sources    bool   `json:"sources"`
-	KindSchema string `json:"kind_schema"`
-	ID         string `json:"id"`
-	Todos      bool   `json:"todos"`
-	Status     string `json:"status"`
-	Text       string `json:"text"`
-	Offset     int    `json:"offset"`
-	Limit      int    `json:"limit"`
+	Sources        bool   `json:"sources"`
+	SourceRef      *int64 `json:"source_ref"`
+	KindSchema     string `json:"kind_schema"`
+	ID             string `json:"id"`
+	Todos          bool   `json:"todos"`
+	Status         string `json:"status"`
+	Text           string `json:"text"`
+	Offset         int    `json:"offset"`
+	Limit          int    `json:"limit"`
+	IncludeHistory bool   `json:"include_history"`
 }
 
 // graphReadSubject is what the model sees of a subject: no bookkeeping columns.
@@ -316,21 +339,26 @@ type graphReadSubject struct {
 }
 
 type graphReadLink struct {
-	From     string           `json:"from"`
-	To       string           `json:"to"`
-	Rel      string           `json:"rel"`
-	Attrs    map[string]any   `json:"attrs,omitempty"`
-	Evidence []graph.Evidence `json:"evidence,omitempty"`
+	ID       string                   `json:"id"`
+	Version  int64                    `json:"version"`
+	Status   string                   `json:"status,omitempty"`
+	From     string                   `json:"from"`
+	To       string                   `json:"to"`
+	Rel      string                   `json:"rel"`
+	Attrs    map[string]any           `json:"attrs,omitempty"`
+	Evidence []graph.Evidence         `json:"evidence,omitempty"`
+	History  []store.GraphLinkVersion `json:"history,omitempty"`
 }
 
 type graphReadTodo struct {
-	ID       string           `json:"id"`
-	Title    string           `json:"title"`
-	About    string           `json:"about,omitempty"`
-	Status   string           `json:"status"`
-	Version  int64            `json:"version"`
-	Result   string           `json:"result,omitempty"`
-	Evidence []graph.Evidence `json:"evidence,omitempty"`
+	ID             string           `json:"id"`
+	Title          string           `json:"title"`
+	About          string           `json:"about,omitempty"`
+	Status         string           `json:"status"`
+	Version        int64            `json:"version"`
+	Result         string           `json:"result,omitempty"`
+	Evidence       []graph.Evidence `json:"evidence,omitempty"`
+	OriginEvidence []graph.Evidence `json:"origin_evidence,omitempty"`
 }
 
 type graphReadReply struct {
@@ -360,6 +388,20 @@ func (e *Engine) readGraphTool(ctx context.Context, turn *store.Turn, args strin
 	if in.Offset < 0 || in.Limit < 0 {
 		return "", fmt.Errorf("%w: offset and limit must be nonnegative", graph.ErrInvalid)
 	}
+	if in.SourceRef != nil {
+		if in != (graphReadArgs{Sources: true, SourceRef: in.SourceRef}) || *in.SourceRef <= 0 {
+			return "", fmt.Errorf("%w: a passage lookup needs sources and one positive source_ref", graph.ErrInvalid)
+		}
+		caller, _, err := e.graphCaller(ctx, turn)
+		if err != nil {
+			return "", err
+		}
+		passages, err := e.store.GraphSourcePassages(ctx, caller, *in.SourceRef)
+		if err != nil {
+			return "", err
+		}
+		return encodeGraph(map[string]any{"source_ref": *in.SourceRef, "passages": passages})
+	}
 	if in.Sources {
 		if in != (graphReadArgs{Sources: true, Limit: in.Limit}) {
 			return "", fmt.Errorf(`%w: sources mode accepts only sources and optional limit. Use {"sources":true}`, graph.ErrInvalid)
@@ -388,7 +430,7 @@ func (e *Engine) readGraphTool(ctx context.Context, turn *store.Turn, args strin
 		return encodeGraph(kind)
 	}
 	view, err := e.store.ReadGraph(ctx, turn.ThreadID, store.GraphQuery{
-		ID: in.ID, Todos: in.Todos, Status: in.Status, Text: in.Text, Offset: in.Offset, Limit: in.Limit,
+		ID: in.ID, Todos: in.Todos, Status: in.Status, Text: in.Text, Offset: in.Offset, Limit: in.Limit, IncludeHistory: in.IncludeHistory,
 	})
 	if err != nil {
 		return "", err
@@ -436,11 +478,12 @@ func graphReply(view store.GraphView, byID string) *graphReadReply {
 		reply.Subjects = append(reply.Subjects, out)
 	}
 	for _, l := range view.Links {
-		reply.Links = append(reply.Links, graphReadLink{From: l.FromID, To: l.ToID, Rel: l.Rel, Attrs: l.Attrs, Evidence: l.Evidence})
+		reply.Links = append(reply.Links, graphReadLink{ID: l.ID, Version: l.Version, Status: l.Status,
+			From: l.FromID, To: l.ToID, Rel: l.Rel, Attrs: l.Attrs, Evidence: l.Evidence, History: l.History})
 	}
 	for _, t := range view.Todos {
 		reply.Todos = append(reply.Todos, graphReadTodo{ID: t.ID, Title: t.Title, About: t.About, Status: t.Status,
-			Version: t.Version, Result: t.Result, Evidence: t.Evidence})
+			Version: t.Version, Result: t.Result, Evidence: t.Evidence, OriginEvidence: t.OriginEvidence})
 	}
 	return reply
 }
@@ -611,7 +654,7 @@ func alignGraphTodos(ctx context.Context, s *store.Store, owner string, batch *g
 	}
 	for i := range batch.Todos {
 		in := &batch.Todos[i]
-		if in.ID == "" && in.Status == graph.TodoDone {
+		if !batch.UsesCitations() && in.ID == "" && in.Status == graph.TodoDone {
 			if todo, ok := byTitle[in.Title]; ok {
 				in.ID = todo.ID
 				in.Version = todo.Version

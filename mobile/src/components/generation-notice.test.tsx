@@ -1,11 +1,16 @@
-import { render, screen } from "@testing-library/react"
-import { afterEach, expect, it } from "vitest"
+import { render, screen, waitFor } from "@testing-library/react"
+import { afterEach, expect, it, vi } from "vitest"
 import { ThreadLog } from "./thread-blocks"
 import { getLocale, setLocale } from "@/lib/i18n"
+import type { RemoteLink } from "@/lib/link"
 import { applyEvent, type CompactBlock } from "@/lib/transcript"
 
 const initialLocale = getLocale()
 afterEach(() => setLocale(initialLocale))
+
+function host(rpc: RemoteLink["rpc"] = vi.fn(async () => ({ v: 1, id: "r", ok: true, max_completion_tokens: 16384 }))): RemoteLink {
+  return { rpc, path: "relay", alive: () => true, close: vi.fn(), announceDevice: vi.fn() }
+}
 
 it.each(["pending", "recovered", "none"])("shows the phone generation reason and %s recovery", (recovery) => {
   setLocale("en")
@@ -13,6 +18,23 @@ it.each(["pending", "recovered", "none"])("shows the phone generation reason and
   render(<ThreadLog blocks={blocks} running />)
   expect(screen.getByTestId("generation-notice")).toHaveTextContent(/output budget/)
   expect(screen.getByTestId("generation-notice")).toHaveTextContent(recovery === "pending" ? /pending/ : recovery === "recovered" ? /resumed/ : /not scheduled/)
+})
+
+it("offers an editable host output limit when automatic recovery is not scheduled", async () => {
+  setLocale("en")
+  const blocks = applyEvent([], {
+    thread_id: "th", turn_id: "turn", kind: "generation_interrupted", seq: 2,
+    text: JSON.stringify({
+      reason: "output_limit",
+      detail: "the model used its whole output budget before it produced an answer",
+      recovery: "none",
+    }),
+    created_at: "",
+  })
+  render(<ThreadLog blocks={blocks} hostLink={host()} />)
+  expect(screen.getByTestId("generation-notice")).toHaveTextContent(/not scheduled/i)
+  await waitFor(() => expect(screen.getByTestId("completion-limit-editor")).toBeVisible())
+  expect(screen.getByLabelText("Max completion tokens")).toHaveValue(16384)
 })
 
 it.each([

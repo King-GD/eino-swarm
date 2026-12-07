@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest"
 
 import { openPhoneThread } from "./open-thread"
 import type { RemoteLink } from "./link"
-import { OpLog, OpOpen, OpReady, OpWatch, type RemoteEvent, type RemoteResponse } from "./rpc"
+import { OpEvent, OpLog, OpOpen, OpReady, OpWatch, type RemoteEvent, type RemoteResponse } from "./rpc"
 import { applyPush, emptyView, openView, prependOlder, type PhoneView } from "./session"
 import { foldPhoneItems, managerBlocks } from "./transcript"
 
@@ -12,9 +12,9 @@ const ready: RemoteResponse = {
   events: [{ thread_id: detail.id, seq: 1, kind: "user_message", text: "The request", created_at: "2026-01-01T00:00:00Z" }],
 }
 
-function harness(reply: (op: string, req: { op: string; before?: number }) => Promise<RemoteResponse>) {
+function harness(reply: (op: string, req: { op: string; before?: number; since?: number }) => Promise<RemoteResponse>) {
   let view: PhoneView = openView(detail)
-  const rpc = vi.fn((req: { op: string; before?: number }) => reply(req.op, req))
+  const rpc = vi.fn((req: { op: string; before?: number; since?: number }) => reply(req.op, req))
   const opts = {
     target: { rpc } as unknown as RemoteLink,
     id: detail.id,
@@ -94,6 +94,73 @@ describe("opening a phone conversation", () => {
     expect(await openPhoneThread(h.opts)).toBe(true)
     expect(h.view().events.map((event) => event.seq)).toEqual([1, 2])
     expect(h.view().blocks.some((block) => block.text === "New answer")).toBe(true)
+  })
+
+  it.each([false, true])("keeps live turn controls when an older ready arrives last (replacement: %s)", async (replacement) => {
+    const liveStatus = replacement ? { running: true, turn_id: "next", awaiting_continue: true } : { running: false }
+    const h = harness(async () => {
+      h.opts.commitView(applyPush(h.view(), { v: 1, id: "", ok: true, op: OpEvent, thread_id: detail.id,
+        event: historyEvent(2, { turn_id: "previous", kind: "done", text: "" }), status: liveStatus }))
+      return { ...ready, detail, status: { running: true, turn_id: "previous" } }
+    })
+    expect(await openPhoneThread(h.opts)).toBe(true)
+    expect(h.view().detail?.running?.turn_id).toBe(replacement ? "next" : undefined)
+    expect(h.view().detail?.running?.awaiting_continue).toBe(replacement ? true : undefined)
+    expect(h.view().lastSeq).toBe(2)
+  })
+
+  it("does not replay a buffered live fragment after the rewind that deleted it", async () => {
+    const h = harness(async () => {
+      for (const event of [
+        historyEvent(0, { turn_id: "previous", kind: "delta", message_id: "old", text: "Removed fragment" }),
+        historyEvent(3, { kind: "rewound", text: "1" }),
+        historyEvent(4, { turn_id: "next", kind: "user_message", text: "Revised request" }),
+        historyEvent(0, { turn_id: "next", kind: "delta", message_id: "next", text: "Current fragment" }),
+      ]) h.opts.commitView(applyPush(h.view(), { v: 1, id: "", ok: true, op: OpEvent, thread_id: detail.id, event }))
+      return { ...ready, detail }
+    })
+    expect(await openPhoneThread(h.opts)).toBe(true)
+    expect(h.view().blocks.map((block) => block.text)).toEqual(["Revised request", "Current fragment"])
+  })
+
+  it.each([false, true])("resumes after a rewind outside the live-edge window (replay clipped: %s)", async (clipped) => {
+    const earlier = historyEvent(1, { kind: "user_message", text: "Retained request" })
+    const removed = historyEvent(2, { kind: "user_message", text: "Deleted request" })
+    const marker = historyEvent(3, { kind: "rewound", text: "2" })
+    const current = historyEvent(4, { kind: "user_message", text: "Revised request" })
+    const latest = { ...ready, detail, seq: 4, more: true, events: [current] }
+    const h = harness(async (_op, req) => {
+      if (req.since !== 2) return latest
+      return clipped ? latest : { ...latest, more: false, events: [marker, current] }
+    })
+    h.opts.commitView(applyPush(h.view(), { ...ready, seq: 2, events: [earlier, removed] }))
+    expect(await openPhoneThread(h.opts)).toBe(true)
+    expect(h.rpc.mock.calls.map(([req]) => req.since)).toEqual(clipped ? [2, undefined] : [2])
+    expect(h.view().blocks.map((block) => block.text)).toEqual(clipped ? ["Revised request"] : ["Retained request", "Revised request"])
+    expect(h.view().lastSeq).toBe(4)
+    if (clipped) {
+      expect(h.view().hasMore).toBe(true)
+      expect(prependOlder(h.view(), [earlier], false, 1).blocks.map((block) => block.text))
+        .toEqual(["Retained request", "Revised request"])
+    }
+  })
+
+  it("does not lose its resume cursor when reopening the same conversation supersedes a watch", async () => {
+    const opening = pendingReply()
+    const replacement = historyEvent(3, { kind: "user_message", text: "Revised request" })
+    const marker = historyEvent(2, { kind: "rewound", text: "1" })
+    let calls = 0
+    const h = harness(async (_op, req) => {
+      if (++calls === 1) return opening.promise
+      return { ...ready, detail, seq: 3, events: req.since === 1 ? [marker, replacement] : [replacement] }
+    })
+    h.opts.commitView(applyPush(h.view(), ready))
+    const superseded = openPhoneThread(h.opts)
+    expect(await openPhoneThread(h.opts)).toBe(true)
+    opening.resolve({ ...ready, detail })
+    expect(await superseded).toBe(false)
+    expect(h.rpc.mock.calls.map(([req]) => req.since)).toEqual([1, 1])
+    expect(h.view().blocks.map((block) => block.text)).toEqual(["Revised request"])
   })
 
   it("does not reopen a conversation after Back while waiting", async () => {

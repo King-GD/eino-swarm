@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test"
 
 import { liveWorkFold, showDeveloperLog, userMessageGap } from "./composer-plate"
-import { composer, filterFiles, freshConversation, openFiles, reloadOpenConversation, send, statusBadge, waitForIdle } from "./session"
+import { composer, expandTurnProcess, filterFiles, freshConversation, openFiles, reloadOpenConversation, send, statusBadge, waitForIdle } from "./session"
 
 test.afterEach(async ({ request }) => {
   await request.put("/api/settings", { data: { ui: { transcript_mode: "user" } } })
@@ -105,9 +105,7 @@ test("runs a swarm turn end to end and keeps it after a reload", async ({ page }
   await expect(chart.locator(".recharts-tooltip-wrapper .chart-tooltip-glass")).toBeVisible()
   await expect(transcript.getByTestId("turn-process")).toContainText("Took")
   await expect(answerMeta).not.toContainText("Worked for")
-  const indexed = answer.locator(".wb-answer-files")
-  await expect(indexed.getByRole("button")).toHaveCount(2)
-  const fileLink = indexed.getByRole("button", { name: "Preview notes/researcher.md" })
+  const fileLink = answer.getByRole("button", { name: "Preview notes/researcher.md", exact: true })
   await fileLink.click()
   const preview = page.getByTestId("file-preview")
   await expect(preview.getByRole("heading", { name: "researcher notes" })).toBeVisible()
@@ -872,12 +870,11 @@ test("auto-compacts when prompt tokens pass the configured budget", async ({
     await waitForIdle(page)
     const before = await page.getByTestId("user-message").count()
     await send(page, "the second request")
-    await expect(page.getByTestId("transcript")).toContainText(
-      "Context compressed",
-      { timeout: 60_000 },
-    )
     await waitForIdle(page)
-    await expect(page.getByTestId("transcript")).toContainText("tokens")
+    const transcript = page.getByTestId("transcript")
+    await expandTurnProcess(transcript.getByTestId("turn-process").last())
+    await expect(transcript).toContainText("Context compressed")
+    await expect(transcript).toContainText("tokens")
     await expect(page.getByTestId("user-message")).toHaveCount(before + 1)
     await page.getByTestId("compact-briefing-open").last().click()
     const briefing = page.getByTestId("compact-briefing")

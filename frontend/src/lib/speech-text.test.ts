@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { insertSpeechText, speechSegments, speechText } from "./speech-text"
+import { insertSpeechText, speechLanguage, speechSegments, speechText } from "./speech-text"
 
 describe("speech text", () => {
   it("reads prose and link labels without speaking code or markup", () => {
@@ -18,6 +18,19 @@ describe("speech text", () => {
     expect(parts.every((part) => [...part].length <= 8 && part.trim())).toBe(true)
     expect(parts.join("").replace(/\s/g, "")).toBe(text.replace(/\s/g, ""))
     expect(parts.some((part) => part.includes("\ud83d") && !part.includes("😀"))).toBe(false)
+  })
+
+  it.each([
+    ["這段以中文為主，包含 API 名稱。", "zh"],
+    ["The term 朗读 means reading aloud.", "en"],
+    ["Ｔｅｓｔ and café", "en"],
+    ["𠮷", "zh"],
+    ["音色 AB", undefined],
+    ["123 🎧", undefined],
+    ["東京の音声", undefined],
+    ["Привет", undefined],
+  ] as const)("chooses the localized voice for prose %s", (value, expected) => {
+    expect(speechLanguage(value)).toBe(expected)
   })
 
   it("inserts at the original caret and appends after concurrent editing", () => {

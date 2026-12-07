@@ -18,7 +18,7 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { MemorySettings } from "@/components/app/memory-settings"
 import { ModelsTab } from "@/components/app/model-settings"
-import { speechSettingsSearch } from "@/components/app/settings-speech"
+import { speechSettingsSearch, speechVoiceLabels } from "@/components/app/settings-speech"
 import { GeneralTab } from "@/components/app/settings-general"
 import { PersonalityTab } from "@/components/app/settings-personality"
 import { BackupTab } from "@/components/app/settings-backup"
@@ -59,7 +59,7 @@ const settingsScrollTab =
   "thin-scrollbar relative flex min-h-0 flex-1 flex-col overflow-auto pb-1"
 
 function sections(t: Translate) {
-  const speechKeys = `${speechSettingsSearch} ${t("speech.advanced")} ${t("speech.recordingFormat")} ${t("speech.duration")} ${t("speech.inputTimeout")} ${t("speech.outputTimeout")} ${t("speech.outputFormat")} ${t("speech.streamFormat")} ${t("speech.speed")}`
+  const speechKeys = `${speechSettingsSearch} ${speechVoiceLabels.map(label => t(label)).join(" ")} ${t("speech.advanced")} ${t("speech.recordingFormat")} ${t("speech.duration")} ${t("speech.inputTimeout")} ${t("speech.outputTimeout")} ${t("speech.outputFormat")} ${t("speech.streamFormat")} ${t("speech.speed")}`
   return [
     {
       id: "general",
@@ -83,7 +83,7 @@ function sections(t: Translate) {
       id: "swarm",
       label: t("settings.nav.swarm"),
       icon: Workflow,
-      keys: "sub-agent timeout rounds manager compact context goal title concurrent max completion tokens output 集群 输出 上限",
+      keys: `sub-agent timeout rounds manager compact context goal title concurrent max completion tokens output 集群 输出 上限 ${t("settings.swarm.firstByteTimeout")} ${t("settings.swarm.streamIdleTimeout")} ${t("settings.swarm.agentTimeout")}`,
     },
     {
       id: "tools",

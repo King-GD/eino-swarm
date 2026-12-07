@@ -52,15 +52,17 @@ func TestManagerRequestBudgetMakesRoomForVerifiedDelivery(t *testing.T) {
 					var result struct {
 						ExitCode *int `json:"exit_code"`
 					}
+					var receipt string
 					for _, msg := range req.Messages {
 						if msg.Role == schema.Tool && msg.ToolCallID == "verify-source" {
-							if err := json.Unmarshal([]byte(msg.Content), &result); err != nil {
+							receipt = msg.Content
+							if err := json.Unmarshal([]byte(receipt), &result); err != nil {
 								t.Error(err)
 							}
 						}
 					}
 					if result.ExitCode == nil || *result.ExitCode != 1 {
-						t.Errorf("pipeline did not report its first failed step: %+v", result)
+						t.Errorf("pipeline did not report its first failed step (expected exit code 1): %s", receipt)
 					}
 					writeContextFlowReply(w, req.Stream, map[string]any{"tool_calls": []any{map[string]any{
 						"index": 0, "id": "correct-source", "type": "function",
@@ -97,8 +99,17 @@ func TestManagerRequestBudgetMakesRoomForVerifiedDelivery(t *testing.T) {
 			got := waitForTurn(t, e, turn.ID)
 			waitSettled(t, e, thread.ID)
 			out, err := os.ReadFile(filepath.Join(ws, "delivered", "result.txt"))
-			if err != nil || string(out) != "READY\n" || got.Status != store.TurnDone || got.Final != final || len(fixture.snapshot()) != 4 {
-				t.Fatalf("required delivery missing: result=%q error=%v status=%s final=%q requests=%d", out, err, got.Status, got.Final, len(fixture.snapshot()))
+			requests := fixture.snapshot()
+			if err != nil || string(out) != "READY\n" || got.Status != store.TurnDone || got.Final != final || len(requests) != 4 {
+				var receipts []string
+				for _, req := range requests {
+					for _, msg := range req.Messages {
+						if msg.Role == schema.Tool {
+							receipts = append(receipts, msg.ToolCallID+": "+msg.Content)
+						}
+					}
+				}
+				t.Fatalf("required delivery missing: result=%q error=%v status=%s final=%q requests=%d receipts=%q", out, err, got.Status, got.Final, len(requests), receipts)
 			}
 		})
 	}

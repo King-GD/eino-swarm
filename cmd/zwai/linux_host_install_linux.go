@@ -87,6 +87,11 @@ func linuxHostInstallCandidate(dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if !hostrecovery.Managed(path) && lease.Busy(path) {
+		if err := checkLinuxInstallPIDFD(); err != nil {
+			return "", err
+		}
+	}
 	// A fresh startup will initialize its data directory through config.Load
 	// only after approval. An existing directory can be checked read-only.
 	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
@@ -172,6 +177,9 @@ func enableLinuxHostAt(dir, addr string, stdout, stderr io.Writer) error {
 	if !hostrecovery.Managed(dir) {
 		var current string
 		if lease.Busy(dir) {
+			if err := checkLinuxInstallPIDFD(); err != nil {
+				return err
+			}
 			record, err := lease.Discover(dir, false)
 			if err != nil {
 				return fmt.Errorf("identify the running Linux engine: %w", err)
@@ -189,7 +197,7 @@ func enableLinuxHostAt(dir, addr string, stdout, stderr io.Writer) error {
 	if _, err := hostrecovery.ImageAt(exe, version); err != nil {
 		return fmt.Errorf("validate the permanent Linux service executable: %w", err)
 	}
-	if _, err := linuxHostUnit(os.Geteuid(), exe, dir, addr); err != nil {
+	if _, err := linuxHostUnit(os.Geteuid(), exe, dir, addr, false); err != nil {
 		return err
 	}
 	cmd := exec.Command("sudo", "--", exe, "_linux-install-host", dir, addr)
@@ -221,7 +229,7 @@ func linuxHostUnitName(uid int, dir string) string {
 	return fmt.Sprintf("zwai-host-%x.service", digest[:10])
 }
 
-func linuxHostUnit(uid int, exe, dir, addr string) (string, error) {
+func linuxHostUnit(uid int, exe, dir, addr string, legacy bool) (string, error) {
 	arguments := []string{exe, "host-supervise", "--unit", linuxHostUnitName(uid, dir), "--data-dir", dir, "--addr", addr}
 	for i, arg := range arguments {
 		if strings.ContainsFunc(arg, unicode.IsControl) {
@@ -235,23 +243,41 @@ func linuxHostUnit(uid int, exe, dir, addr string) (string, error) {
 		}
 		arguments[i] = strconv.Quote(arg)
 	}
-	return fmt.Sprintf("[Unit]\nDescription=ZWAI Linux host\nAfter=network.target\nStartLimitIntervalSec=0\n\n[Service]\nType=exec\nUser=%d\nExecStart=%s\nRestart=always\nRestartSec=2s\nKillMode=control-group\n\n[Install]\nWantedBy=multi-user.target\n", uid, strings.Join(arguments, " ")), nil
+	header := fmt.Sprintf("[Unit]\nDescription=ZWAI Linux host\nAfter=network.target\nStartLimitIntervalSec=0\n\n[Service]\nType=exec\nUser=%d\nExecStart=", uid)
+	if legacy {
+		header = legacyLinuxHostUnitHeader(uid)
+	}
+	return header + strings.Join(arguments, " ") + linuxHostUnitFooter, nil
 }
 
 func waitLinuxInstalledHost(ctx context.Context, dir, unit string) (lease.Record, error) {
+	legacy, err := linuxLegacyServiceManager(func(args ...string) (string, error) {
+		return linuxSystemctl(ctx, args...)
+	})
+	if err != nil {
+		return lease.Record{}, err
+	}
 	ticker := time.NewTicker(200 * time.Millisecond)
 	defer ticker.Stop()
+	var bootErr error
 	for {
 		rec, err := lease.DiscoverContext(ctx, dir, false)
 		if err == nil && rec.Startup == "ready" && hostrecovery.Managed(dir) {
 			owner, err := linuxUnitOwner(ctx, unit)
 			if err == nil && linuxProcessParent(rec.PID) == owner {
-				return rec, nil
+				if !legacy {
+					return rec, nil
+				}
+				if err := verifyBootOwner(ctx, unit, owner); err == nil {
+					return rec, nil
+				} else if ctx.Err() == nil {
+					bootErr = err
+				}
 			}
 		}
 		select {
 		case <-ctx.Done():
-			return lease.Record{}, fmt.Errorf("%s is registered but its engine is not ready; inspect it with systemctl status %s: %w", unit, unit, ctx.Err())
+			return lease.Record{}, fmt.Errorf("%s is registered but its engine is not ready; inspect it with systemctl status %s: %w", unit, unit, errors.Join(ctx.Err(), bootErr))
 		case <-ticker.C:
 		}
 	}

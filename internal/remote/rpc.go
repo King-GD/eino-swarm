@@ -48,6 +48,8 @@ func dispatch(eng *engine.Engine, cfg config.RemoteConfig, stage *Staging, req R
 		resp.DataGeneration = &generation
 		swarm := eng.Config().SwarmSnapshot()
 		resp.GraphAvailable = swarm.Graph
+		resp.GraphCorrectionAvailable = swarm.Graph
+		resp.GraphBasicAvailable = swarm.Graph
 		resp.ComposerPredictions = &swarm.ComposerPredictions
 		resp.ProductMode = eng.Config().Snapshot().Product.Resolved()
 		policy := eng.ModelPolicyView()
@@ -57,6 +59,8 @@ func dispatch(eng *engine.Engine, cfg config.RemoteConfig, stage *Staging, req R
 		resp.WebExecutionStatus = &webStatus
 		resp.Speech = speechSnapshot(eng)
 		return boundSpeechResponse(resp, false)
+	case OpSideChat, OpSideChatCancel:
+		return fail(req.ID, path, sessionID, "link_required", "side chat requires a paired link")
 	case OpTranslateSelection:
 		return handleSelectionTranslation(context.Background(), eng, req, path, sessionID)
 	case OpRefreshCapabilities:
@@ -86,6 +90,12 @@ func dispatch(eng *engine.Engine, cfg config.RemoteConfig, stage *Staging, req R
 		return handleGraph(eng, req, path, sessionID)
 	case OpGraphMerge:
 		return handleGraphMerge(eng, req, path, sessionID)
+	case OpGraphExtract:
+		return handleGraphReplay(eng, req, false, path, sessionID)
+	case OpGraphEnrich:
+		return handleGraphReplay(eng, req, true, path, sessionID)
+	case OpGraphCorrect:
+		return handleGraphCorrection(eng, req, path, sessionID)
 	case OpTaskPanels:
 		return handleTaskPanels(eng, req, path, sessionID)
 	case OpTaskPanelRead, OpTaskPanelCancel, OpTaskPanelClose:
@@ -111,12 +121,26 @@ func dispatch(eng *engine.Engine, cfg config.RemoteConfig, stage *Staging, req R
 		return composeSend(eng, stage, req, path, sessionID)
 	case OpEditInput:
 		return editInput(eng, cfg, req, path, sessionID)
+	case OpRetryFailed:
+		threadID, turnID := strings.TrimSpace(req.ThreadID), strings.TrimSpace(req.ExpectedTurn)
+		if threadID == "" || turnID == "" {
+			return fail(req.ID, path, sessionID, "bad_request", "thread_id and expected_turn_id are required")
+		}
+		turn, err := eng.RetryFailedTurn(threadID, turnID)
+		if err != nil {
+			return mapErr(req.ID, path, sessionID, err)
+		}
+		resp := okBase(req.ID, path, sessionID)
+		resp.TurnID = turn.ID
+		return resp
 	case OpDeliver:
 		return composeDelivery(eng, stage, req, path, sessionID)
 	case OpSteer:
 		return composeSteer(eng, stage, req, path, sessionID)
 	case OpGetTimeouts, OpSetTimeouts:
 		return handleTimeoutSettings(eng, req, path, sessionID)
+	case OpGetCompletionLimit, OpSetCompletionLimit:
+		return handleCompletionLimit(eng, req, path, sessionID)
 	case OpProjectGet, OpProjectCreate, OpProjectUpdate:
 		return handleProjectSettings(eng, req, path, sessionID)
 	case OpCatalog:
@@ -157,6 +181,8 @@ func dispatch(eng *engine.Engine, cfg config.RemoteConfig, stage *Staging, req R
 		return handleAnswer(eng, req, path, sessionID)
 	case OpLog:
 		return handleLog(eng, cfg, req, path, sessionID)
+	case OpGoalVerificationReceipt:
+		return handleGoalVerificationReceipt(eng.Store(), req, path, sessionID)
 	case OpRunNow:
 		return handleRunNow(eng, req, path, sessionID)
 	case OpCancelWait:
@@ -227,14 +253,13 @@ func handleOpen(eng *engine.Engine, cfg config.RemoteConfig, req Request, path, 
 }
 
 func handleAnswer(eng *engine.Engine, req Request, path, sessionID string) Response {
+	in := engine.AskInput{ExpectedTurnID: req.ExpectedTurn, CallID: req.CallID, Text: req.Text}
 	if len(req.Answers) > 0 && string(req.Answers) != "null" {
-		var answers engine.AskAnswers
-		if err := json.Unmarshal(req.Answers, &answers); err != nil {
+		if err := json.Unmarshal(req.Answers, &in.Answers); err != nil {
 			return fail(req.ID, path, sessionID, "bad_request", "could not read answers")
 		}
-		return opErr(req.ID, path, sessionID, eng.AnswerTurn(req.ThreadID, req.CallID, answers))
 	}
-	return opErr(req.ID, path, sessionID, eng.AnswerTurnText(req.ThreadID, req.Text))
+	return opErr(req.ID, path, sessionID, eng.AnswerTurnInput(req.ThreadID, in))
 }
 
 func handleRunNow(eng *engine.Engine, req Request, path, sessionID string) Response {
@@ -300,10 +325,16 @@ func mapErr(id, path, sessionID string, err error) Response {
 		return fail(id, path, sessionID, "image_generation_text_only", err.Error())
 	case errors.Is(err, engine.ErrImageReadOnly):
 		return fail(id, path, sessionID, "image_generation_read_only", err.Error())
+	case errors.Is(err, engine.ErrNoFailedTurn):
+		return fail(id, path, sessionID, "no_failed_turn", err.Error())
 	case errors.Is(err, engine.ErrBusy):
 		return fail(id, path, sessionID, "busy", err.Error())
 	case errors.Is(err, engine.ErrIdle):
 		return fail(id, path, sessionID, "idle", err.Error())
+	case errors.Is(err, engine.ErrAskMismatch):
+		return fail(id, path, sessionID, "ask_mismatch", err.Error())
+	case errors.Is(err, store.ErrPlanChanged):
+		return fail(id, path, sessionID, "plan_changed", err.Error())
 	case errors.Is(err, engine.ErrDeliveryTurnChanged):
 		return fail(id, path, sessionID, "delivery_turn_changed", err.Error())
 	case errors.Is(err, engine.ErrInvalidDelivery):

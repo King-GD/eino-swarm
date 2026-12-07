@@ -17,6 +17,9 @@ import (
 
 const graphSourceRefHeader = "Graph source ref: "
 const graphSourceRefField = "__zwai_graph_source_ref"
+const graphSourcePassagesHeader = "Graph source passages: "
+const graphSourcePassagesField = "__zwai_graph_passages"
+const graphSourcePassageResults = 4
 
 const graphSourceReceiptWait = 100 * time.Millisecond
 
@@ -50,7 +53,7 @@ func (m *graphSourceModel) inputWithSourceRefs(ctx context.Context, input []*sch
 	}
 	positions := map[string]int{}
 	for i, msg := range input {
-		if msg == nil || msg.Role != schema.Tool || msg.ToolCallID == "" {
+		if msg == nil || msg.Role != schema.Tool || msg.ToolCallID == "" || workRecordToolResult(msg) {
 			continue
 		}
 		if _, found := positions[msg.ToolCallID]; found {
@@ -62,10 +65,28 @@ func (m *graphSourceModel) inputWithSourceRefs(ctx context.Context, input []*sch
 	if len(positions) == 0 {
 		return input
 	}
-	sources := m.handler.modelEvidenceSources(ctx, func(id string) bool {
+	recent := map[string]bool{}
+	for i := len(input) - 1; i >= 0; i-- {
+		msg := input[i]
+		if msg == nil || msg.Role != schema.Tool {
+			break
+		}
+		if position, found := positions[msg.ToolCallID]; found && position == i {
+			recent[msg.ToolCallID] = true
+		}
+	}
+	passageCalls := make([]string, 0, graphSourcePassageResults)
+	for i := len(input) - 1; i >= 0 && len(passageCalls) < graphSourcePassageResults; i-- {
+		if msg := input[i]; msg != nil {
+			if position, found := positions[msg.ToolCallID]; found && position == i {
+				passageCalls = append(passageCalls, msg.ToolCallID)
+			}
+		}
+	}
+	sources := m.handler.modelEvidenceSources(ctx, recent, func(id string) bool {
 		i, found := positions[id]
 		return found && i >= 0
-	})
+	}, passageCalls)
 	var out []*schema.Message
 	for _, source := range sources {
 		if i, found := positions[source.ToolCallID]; found && i >= 0 {
@@ -73,7 +94,7 @@ func (m *graphSourceModel) inputWithSourceRefs(ctx context.Context, input []*sch
 				out = slices.Clone(input)
 			}
 			msg := *input[i]
-			msg.Content = graphSourceContent(msg.Content, source.Ref)
+			msg.Content = graphSourceContent(msg.Content, source.Ref, source.Passages...)
 			out[i] = &msg
 		}
 	}
@@ -85,7 +106,17 @@ func (m *graphSourceModel) inputWithSourceRefs(ctx context.Context, input []*sch
 
 // Keep structured tool outputs parseable without changing their existing
 // fields or wrapping arrays and scalars in a different shape.
-func graphSourceContent(content string, ref int64) string {
+func graphSourceContent(content string, ref int64, passages ...store.GraphCitationPassage) string {
+	// Keep every excerpt within what the original request already shows,
+	// including when a tool result in the model request was clipped.
+	var visible []store.GraphCitationPassage
+	for _, passage := range passages {
+		if passage.Start >= 0 && passage.Start <= len(content) && len(passage.Text) <= len(content)-passage.Start &&
+			content[passage.Start:passage.Start+len(passage.Text)] == passage.Text {
+			visible = append(visible, passage)
+		}
+	}
+	passageJSON, _ := json.Marshal(visible)
 	text := strings.TrimSpace(content)
 	if strings.HasPrefix(text, "{") {
 		var fields map[string]json.RawMessage
@@ -97,33 +128,45 @@ func graphSourceContent(content string, ref int64) string {
 			if len(fields) > 0 {
 				rest = "," + rest
 			}
+			if _, exists := fields[graphSourcePassagesField]; !exists && len(visible) > 0 {
+				rest = fmt.Sprintf(",%q:%s%s", graphSourcePassagesField, passageJSON, rest)
+			}
 			return fmt.Sprintf(`{%q:%d%s`, graphSourceRefField, ref, rest)
 		}
 	}
 	if json.Valid([]byte(text)) {
 		return content
 	}
+	if len(visible) > 0 {
+		return fmt.Sprintf("%s%d\n%s%s\n\n%s", graphSourceRefHeader, ref, graphSourcePassagesHeader, passageJSON, content)
+	}
 	return fmt.Sprintf("%s%d\n\n%s", graphSourceRefHeader, ref, content)
 }
 
-func (h *graphDigestHandler) modelEvidenceSources(ctx context.Context, visible func(string) bool) []store.GraphEvidenceSource {
+func (h *graphDigestHandler) modelEvidenceSources(ctx context.Context, recent map[string]bool, visible func(string) bool, passageCalls []string) []store.GraphEvidenceSource {
 	// The iterator may deliver a tool result to React before its notification
 	// reaches the store. Subscribe before reading so a concurrent commit
 	// can wake the model request. Only the durable read grants a ref.
 	sub := h.engine.Subscribe(h.threadID)
 	defer sub.Close()
 	caller := store.GraphCaller{ThreadID: h.threadID, TurnID: h.turnID, AgentID: swarm.DefaultManagerID}
-	sources, pending, err := h.engine.store.GraphModelEvidenceSources(ctx, caller, visible)
+	sources, pending, err := h.engine.store.GraphModelEvidenceSources(ctx, caller, visible, passageCalls...)
 	if err != nil {
 		h.engine.log.Warn("graph source refs unavailable", "turn", h.turnID, "err", err)
 		return nil
 	}
-	if !pending {
+	for _, source := range sources {
+		delete(recent, source.ToolCallID)
+	}
+	// The latest results may reach the model before either half of their
+	// receipt is durable. Earlier transcript entries retain the store's
+	// existing pending check and do not themselves trigger a wait.
+	if !pending && len(recent) == 0 {
 		return sources
 	}
 	waitCtx, cancel := context.WithTimeout(ctx, graphSourceReceiptWait)
 	defer cancel()
-	for pending {
+	for pending || len(recent) > 0 {
 		select {
 		case <-waitCtx.Done():
 			return sources
@@ -135,11 +178,14 @@ func (h *graphDigestHandler) modelEvidenceSources(ctx context.Context, visible f
 				event.AgentID != swarm.DefaultManagerID || !visible(event.ToolCallID) {
 				continue
 			}
-			ready, stillPending, err := h.engine.store.GraphModelEvidenceSources(waitCtx, caller, visible)
+			ready, stillPending, err := h.engine.store.GraphModelEvidenceSources(waitCtx, caller, visible, passageCalls...)
 			if err != nil {
 				return sources
 			}
 			sources, pending = ready, stillPending
+			for _, source := range ready {
+				delete(recent, source.ToolCallID)
+			}
 		}
 	}
 	return sources

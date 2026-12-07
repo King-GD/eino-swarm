@@ -54,25 +54,25 @@ it("describes private answer recovery separately and never adds a classifier wor
   expect(screen.getByText("答复核对已暂缓，未发布候选已保留。")).toBeVisible()
 })
 
+it("uses the released answer as the only visible result after three invalid scope quotes", () => {
+  const candidate = { scope: "schedule_answer", candidate_id: "private-answer", code: "classification_invalid", detail: "scope_quote" }
+  const events = [
+    ...[5_000, 10_000, 0].map((wait_ms, index) => event({ ...candidate, attempt: index + 1, wait_ms }, index + 1, "schedule-answer-policy")),
+    event({ ...candidate, code: "classification_deferred", detail: "invalid", attempt: 3, wait_ms: 0, last_failure: candidate }, 4, "schedule-answer-policy"),
+  ]
+  const waiting = events.reduce(applyEvent, [])
+  expect(waiting).toEqual([])
+  const reply = { ...events[0], seq: 5, kind: "agent_message", agent_id: "manager", text: "The inspection is complete." }
+  expect(applyEvent(waiting, reply)).toEqual([expect.objectContaining({ kind: "answer", text: reply.text })])
+  expect(phoneAgents(waiting)).toEqual([])
+})
+
 it.each([
-  ["classification_invalid", "missing_message", "核对响应缺少正文或包含工具调用。"],
-  ["classification_invalid", "json", "核对响应不是符合要求的 JSON。"],
-  ["classification_invalid", "trailing", "核对响应的 JSON 后还有多余内容。"],
-  ["classification_invalid", "claim_list", "核对响应的 claims 列表无效。"],
-  ["classification_invalid", "claim_meaning", "核对声明的立场、时间或归属无效。"],
-  ["classification_invalid", "claim_shape", "核对声明的必需字段或枚举无效。"],
-  ["classification_invalid", "unspecified_scope_quote", "未指定范围的声明却附带了范围引文。"],
-  ["classification_invalid", "scope_quote", "声明的范围引文缺失或没有原文依据。"],
-  ["classification_invalid", "schedule_id", "声明的计划 ID 不在引文中。"],
-  ["classification_invalid", "quote_not_in_candidate", "声明引文不是候选答复中的原文。"],
-  ["classification_invalid", "next_run_at", "声明的下次运行时间不是 RFC3339 格式。"],
-  ["classification_invalid", "decision_response", "网关决策模型返回的概率缺失或无效。"],
-  ["classification_deferred", "unavailable", "连续核对请求失败达到上限，已暂缓。"],
-  ["classification_deferred", "invalid", "连续核对响应格式无效达到上限，已暂缓。"],
-  ["classification_deferred", "attempts", "这份候选答复的核对总尝试次数达到上限，已暂缓。"],
-])("shows the phone retry explanation for %s / %s", (code, detail, reason) => {
+  ["unavailable", "连续核对请求失败达到上限，已暂缓。"],
+  ["attempts", "这份候选答复的核对总尝试次数达到上限，已暂缓。"],
+])("shows the phone retry explanation at the %s limit", (detail, reason) => {
   setLocale("zh")
-  const receipt = event({ scope: "schedule_answer", candidate_id: "private-answer", code, detail, attempt: 3, wait_ms: code === "classification_deferred" ? 0 : 5000, cause: "private-fragment" }, 1, "schedule-answer-policy")
+  const receipt = event({ scope: "schedule_answer", candidate_id: "private-answer", code: "classification_deferred", detail, attempt: 3, wait_ms: 0, cause: "private-fragment" }, 1, "schedule-answer-policy")
   const blocks = applyEvent([], receipt)
   expect(applyEvent(blocks, receipt)).toEqual(blocks)
   expect(phoneAgents(blocks)).toEqual([])
@@ -85,11 +85,19 @@ it.each([
   expect(JSON.stringify(blocks)).not.toContain("private-")
 })
 
-it.each([undefined, "private-fragment", "attempts", { message: "private-fragment" }])("keeps the old phone invalid message for detail %j", (detail) => {
+it.each([undefined, "scope_quote", "private-fragment", { message: "private-fragment" }])("keeps invalid phone receipts off the chat for detail %j", (detail) => {
+  expect(applyEvent([], event({ scope: "schedule_answer", code: "classification_invalid", detail, wait_ms: 5000 }, 1))).toEqual([])
+})
+
+it("removes a recovered candidate's waiting notice and leaves other waits visible", () => {
+  const scope = "schedule_answer"
+  const recovered = event({ scope, candidate_id: "candidate-a", code: "classification_recovered", wait_ms: 0 }, 3)
+  const waiting = event({ scope, candidate_id: "candidate-a", code: "classification_unavailable", wait_ms: 5000 }, 1)
+  const other = event({ scope, candidate_id: "candidate-b", code: "classification_unavailable", wait_ms: 10000 }, 2)
+  const blocks = [recovered, other, waiting].reduce(applyEvent, [])
   setLocale("zh")
-  const blocks = applyEvent([], event({ scope: "schedule_answer", code: "classification_invalid", detail, wait_ms: 5000 }, 1))
-  render(renderBlock(blocks[0]))
-  fireEvent.click(screen.getByRole("button", { name: "重试说明" }))
-  expect(screen.getByText("核对响应格式无效。")).toBeVisible()
-  expect(JSON.stringify(blocks)).not.toContain("private-fragment")
+  render(<>{blocks.map((block) => <div key={block.id}>{renderBlock(block)}</div>)}</>)
+  expect(screen.queryByText("等待 5 秒后重试未发布答复的核对。")).not.toBeInTheDocument()
+  expect(screen.getByText("等待 10 秒后重试未发布答复的核对。")).toBeVisible()
+  expect(applyEvent(blocks, { ...recovered, seq: 4, kind: "worker_progress", text: "[]" })).toBe(blocks)
 })

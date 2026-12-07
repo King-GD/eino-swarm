@@ -2,7 +2,7 @@ import { block } from "./transcript-blocks"
 import type { Block } from "./transcript"
 import type { SwarmEvent } from "./types"
 
-import { modelBackoffNotice, scheduleAnswerBackoff, type ScheduleAnswerBackoff } from "./transcript-backoff"
+import { applyAnswerBackoff, modelBackoffNotice, scheduleAnswerBackoff, type ScheduleAnswerBackoff } from "./transcript-backoff"
 
 export interface BackoffContext extends ScheduleAnswerBackoff {
   scope: "origin" | "schedule_answer" | "unknown"
@@ -38,12 +38,23 @@ export function backoffBlocks(blocks: Block[], ev: SwarmEvent, role?: string): B
       ? { ...old, backoff: { ...previous, callers: [...previous.callers, caller] } } : old)
   }
   const notice = modelBackoffNotice(ev.text)
+  if (context.recovered) {
+    const row = { ...block(ev, "trace", ""), quiet: true, backoff: context }
+    return blocks.some((old) => old.id === row.id) ? blocks : applyAnswerBackoff(blocks, row, ev.seq, (old) => old.seq)
+  }
   if (!notice) return blocks
-  const row = { ...block(ev, "notice", notice.text), cooldownId: notice.cooldownId, backoff: context }
-  return blocks.some((old) => old.id === row.id) ? blocks : [...blocks, row]
+  const row = "traceOnly" in notice
+    ? { ...block(ev, "trace", context.code ?? ""), quiet: true, traceKind: ev.kind, detail: JSON.stringify({
+      scope: "schedule_answer", candidate_id: notice.candidateId, attempt: context.attempt,
+      code: context.code, detail: context.detail, wait_ms: notice.waitMs, last_failure: context.lastFailure,
+    }, null, 2) }
+    : { ...block(ev, "notice", notice.text), cooldownId: notice.cooldownId, backoff: context }
+  return blocks.some((old) => old.id === row.id) ? blocks : applyAnswerBackoff(blocks, row, ev.seq, (old) => old.seq)
 }
 
 export function rewindBackoff(block: Block, fromSeq: number): Block {
   if (!block.backoff) return block
-  return { ...block, backoff: { ...block.backoff, callers: block.backoff.callers.filter((caller) => caller.seq < fromSeq) } }
+  const backoff = { ...block.backoff, callers: block.backoff.callers.filter((caller) => caller.seq < fromSeq) }
+  if (backoff.resolvedAt !== undefined && backoff.resolvedAt >= fromSeq) delete backoff.resolvedAt
+  return { ...block, backoff }
 }

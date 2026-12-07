@@ -58,6 +58,7 @@ test(`${responseCase.name} stays visible in Chat and the same turn Trace after r
     expect(started.status()).toBe(202)
     const { turn } = await started.json()
     const transcript = page.getByTestId("transcript")
+    const processFold = transcript.getByTestId("turn-process")
     // Generation notices now retain each attempt's cause too. Select the
     // terminal error bubble rather than one of those diagnostic details.
     const terminalError = transcript.locator("p.stream-text").and(transcript.getByText(responseCase.error, { exact: true }))
@@ -95,6 +96,8 @@ test(`${responseCase.name} stays visible in Chat and the same turn Trace after r
     }
     expect(trace.events.some((event: TraceEvent) => event.kind === "tool_call")).toBe(false)
     if (responseCase.status === 502) {
+      await expect(processFold).toHaveAttribute("aria-expanded", "false")
+      await processFold.click()
       const waits = trace.events.filter((event: TraceEvent) => event.kind === "model_backoff") as TraceEvent[]
       expect(waits).toHaveLength(2)
       for (const [index, event] of waits.entries()) {
@@ -149,6 +152,8 @@ test(`${responseCase.name} stays visible in Chat and the same turn Trace after r
     await expect(log.getByText(responseCase.notice, { exact: true })).toHaveCount(2)
     if (responseCase.status === 502) {
       for (const notice of backoffNotices) await expect(log.getByText(notice, { exact: true })).toBeVisible()
+      await expect(processFold).toHaveAttribute("aria-expanded", "false")
+      await processFold.click()
       const replayed = transcript.getByTestId("backoff-notice").filter({ hasText: backoffNotices[0] })
       await replayed.getByRole("button", { name: "Retry details", exact: true }).click()
       await expect(replayed.getByRole("region", { name: "Retry details" })).toContainText("Manager model request · manager")
@@ -166,6 +171,75 @@ test(`${responseCase.name} stays visible in Chat and the same turn Trace after r
 })
 
 }
+
+test("a Responses storage failure that may follow execution is traced once without replay", async ({ page, request }) => {
+  test.skip(process.env.ZWAI_E2E_MODEL_API_ERROR !== "1", "requires the opt-in keyless loopback model endpoint")
+  const requestID = "45267f457e8b85f76697b3679012ce1e"
+  const detail = {
+    request_id: requestID, http_status: 503, code: "response_state_unavailable", phase: "response_commit", action: "stop",
+  }
+  const message = "Response storage is temporarily unavailable. The gateway could not save this reply for follow-up."
+  const calls: Array<{ path?: string; hasAuthorization: boolean }> = []
+  const endpoint = createServer((incoming, response) => {
+    calls.push({ path: incoming.url, hasAuthorization: Boolean(incoming.headers.authorization) })
+    incoming.resume()
+    response.writeHead(503, { "Content-Type": "application/json", "X-Request-ID": requestID })
+    response.end(JSON.stringify({ error: { code: detail.code, message } }))
+  })
+  await new Promise<void>((resolve, reject) => {
+    endpoint.once("error", reject)
+    endpoint.listen(0, "127.0.0.1", () => { endpoint.off("error", reject); resolve() })
+  })
+  const history = /\/api\/threads\/[^/]+\/log(?:\?|$)/
+  try {
+    const address = endpoint.address()
+    if (!address || typeof address === "string") throw new Error("loopback model endpoint did not listen")
+    const { settings } = await (await request.get("/api/settings")).json()
+    expect((await request.put("/api/settings", { data: {
+      models: { default: "responses-fixture", providers: [{
+        id: "responses-fixture", label: "Offline Responses regression", base_url: `http://127.0.0.1:${address.port}`,
+        model: "fixture-model", api_key: "", api_mode: "responses", context_window: 128000,
+      }] },
+      swarm: { ...settings.swarm, auto_title: false, composer_predictions: false },
+      memory: { ...settings.memory, auto_review: false },
+    } })).ok()).toBe(true)
+    await freshConversation(page)
+    await page.route(history, (route) => route.fulfill({ json: { events: [], has_more: false } }))
+    const accepted = page.waitForResponse((response) => response.status() === 202 && new URL(response.url()).pathname.endsWith("/deliver"))
+    await composer(page).fill("Verify the assigned entries.")
+    await composer(page).press("Enter")
+    const { turn } = await (await accepted).json()
+    const transcript = page.getByTestId("transcript")
+    await expect(transcript).toContainText(message)
+    await expect(transcript).not.toContainText(requestID)
+
+    const trace = await (await request.get(`/api/trace/${turn.id}`)).json()
+    expect(trace.turn.status).toBe("error")
+    const refusals = trace.events.filter((event: TraceEvent) => event.kind === "model_attempt_rejected")
+    expect(refusals).toHaveLength(1)
+    expect(JSON.parse(refusals[0].text)).toEqual(detail)
+    expect(trace.events.filter((event: TraceEvent) => event.kind === "model_retry")).toHaveLength(0)
+
+    const expectTrace = async () => {
+      await page.getByRole("tab", { name: "Trace", exact: true }).click()
+      await page.getByTestId("trace-log-toggle").click()
+      const log = page.getByTestId("trace-log")
+      await expect(log.getByText("model_attempt_rejected", { exact: true })).toBeVisible()
+      await expect(log).toContainText(requestID)
+    }
+    await expectTrace()
+    await page.unroute(history)
+    await reloadOpenConversation(page)
+    await expectTrace()
+    expect(calls).toEqual([{ path: "/responses", hasAuthorization: false }])
+  } finally {
+    await page.unroute(history)
+    await new Promise<void>((resolve, reject) => {
+      endpoint.close((error) => error ? reject(error) : resolve())
+      endpoint.closeAllConnections()
+    })
+  }
+})
 
 test("a gateway safety refusal shows one notice and cannot be retried live or after reload", async ({ page, request }, info) => {
   test.skip(process.env.ZWAI_E2E_MODEL_API_ERROR !== "1", "requires the opt-in keyless loopback model endpoint")
@@ -223,6 +297,7 @@ test("a gateway safety refusal shows one notice and cannot be retried live or af
 
 test("a first-byte timeout guides configuration and a longer wait reaches the model response", async ({ page, request }, info) => {
   test.skip(process.env.ZWAI_E2E_MODEL_API_ERROR !== "1", "requires the opt-in keyless loopback model endpoint")
+  const { settings } = await (await request.get("/api/settings")).json()
   let attempts = 0
   let policyRequests = 0
   const fixtureErrors: string[] = []
@@ -259,12 +334,12 @@ test("a first-byte timeout guides configuration and a longer wait reaches the mo
   try {
     const address = endpoint.address()
     if (!address || typeof address === "string") throw new Error("offline endpoint did not listen")
-    const { settings } = await (await request.get("/api/settings")).json()
     expect((await request.put("/api/settings", { data: {
       models: { default: "slow-start", providers: [{
         id: "slow-start", label: "Offline slow start", base_url: `http://127.0.0.1:${address.port}`,
         model: "offline", api_key: "", timeout_seconds: 1, first_byte_timeout_seconds: 1,
       }] },
+      model_timeouts: { first_byte_timeout_seconds: 0, stream_idle_timeout_seconds: 0 },
       swarm: { ...settings.swarm, auto_title: false, composer_predictions: false },
       memory: { ...settings.memory, auto_review: false },
     } })).ok()).toBe(true)
@@ -293,14 +368,18 @@ test("a first-byte timeout guides configuration and a longer wait reaches the mo
     await page.screenshot({ path: info.outputPath("first-byte-guidance.png"), animations: "disabled" })
     await failure.getByRole("button", { name: "Configure first-byte timeout" }).click()
     const dialog = page.getByRole("dialog")
-    const wait = dialog.getByLabel("First-byte timeout (seconds)")
+    const wait = dialog.getByLabel("First-byte timeout (seconds)", { exact: true })
+    await expect(dialog.getByRole("tab", { name: "Swarm", exact: true })).toHaveAttribute("aria-selected", "true")
+    await expect(dialog.getByText("Model request timeouts", { exact: true })).toBeVisible()
     await expect(wait).toBeFocused()
-    await expect(wait).toHaveValue("1")
+    await expect(wait).toHaveValue("0")
+    await expect(dialog.getByLabel("Stream idle timeout (seconds)", { exact: true })).toHaveValue("0")
     await wait.fill("3")
     await dialog.getByRole("button", { name: "Back to app" }).click()
     await expect(dialog).toBeHidden()
     const saved = await (await request.get("/api/settings")).json()
-    expect(saved.settings.models.providers[0]).toMatchObject({ first_byte_timeout_seconds: 3, timeout_seconds: 1 })
+    expect(saved.settings.model_timeouts).toMatchObject({ first_byte_timeout_seconds: 3, stream_idle_timeout_seconds: 0 })
+    expect(saved.settings.models.providers[0]).toMatchObject({ first_byte_timeout_seconds: 1, timeout_seconds: 1 })
     await failure.getByRole("button", { name: "Configure first-byte timeout" }).click()
     await expect(dialog.getByLabel("First-byte timeout (seconds)")).toHaveValue("3")
     await page.screenshot({ path: info.outputPath("first-byte-setting.png"), animations: "disabled" })
@@ -320,6 +399,7 @@ test("a first-byte timeout guides configuration and a longer wait reaches the mo
       endpoint.close(() => resolve())
       endpoint.closeAllConnections()
     })
+    expect((await request.put("/api/settings", { data: { model_timeouts: settings.model_timeouts } })).ok()).toBe(true)
   }
 })
 

@@ -249,9 +249,10 @@ describe("schedule store", () => {
 
   it("reverts that paint when run-now fails for a reason other than busy", async () => {
     fake.runFail = "the wait is not active"
+    const verification = { state: "failed", exit_code: 3 } as const
     useApp.setState({
       activeId: "th_old",
-      status: { running: false },
+      status: { running: false, goal_verification: verification },
       threads: [
         {
           id: "th_old",
@@ -270,6 +271,7 @@ describe("schedule store", () => {
     await useApp.getState().runScheduleNow("sch_1")
     expect(fake.ran).toEqual([])
     expect(useApp.getState().status.running).toBe(false)
+    expect(useApp.getState().status.goal_verification).toEqual(verification)
     expect(useApp.getState().error).toBe("the wait is not active")
   })
 

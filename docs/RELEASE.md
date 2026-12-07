@@ -360,8 +360,10 @@ one of its platforms is still pending. The platform list is the union of
 unallocated Issues' actual required delivery statuses and verified extra
 behavior changes on the complete main. Record such a change in
 `next_unallocated_batch.additional_platforms` with a required platform,
-`source_shas` between the previous public SHA and current main, and its native
-acceptance/release status. The batch needs that installer without changing an
+`source_shas` after the previous public SHA and contained in current main, and
+its native acceptance/release status. The audit uses the timezone-aware Git
+committer time of each verified, still-pending platform source for the same
+24-hour trigger, including batches with an empty Issue list. Preserve each
 unrelated Issue row's `not_required_by_behavior_change` status. Desktop selects
 macOS, mobile selects Android and iOS. Server deployment is tracked separately.
 Before assigning a newer batch, move a still-pending public batch into
@@ -607,12 +609,28 @@ running engine in place. An enabled unit remains registered if startup needs
 to be retried. Keep the supervisor executable at the same path across ordinary
 phone updates. The data directory and its parent must be privately owned by
 the service user. Use a local ext4 or Btrfs volume, an ordinary directory on
-that volume and space for an independent data snapshot. The systemd service
-requires the `openat2` system call, introduced in Linux 5.6. The installer
-probes the running kernel before asking for confirmation or initializing a
-data directory. If the probe fails, it exits before sudo or contacting a
-running engine. Standalone Web and CLI use remain available on a host without
-`openat2`.
+that volume and space for an independent data snapshot. The installer checks guarded data access
+before confirmation or data initialization. Linux hosts with `openat2` use
+it for data access. Older kernels can use single-component descriptor
+lookups with readable procfs mount IDs. Keep the data directory and its
+snapshot in the same filesystem and subvolume. The supervisor uses
+`RENAME_EXCHANGE` where supported. Otherwise it can finish or undo a
+journaled series of `RENAME_NOREPLACE` moves after interruption.
+The snapshot copies visible extended attributes. A Synology Btrfs sizing
+query can include filesystem-internal attributes that the subsequent list
+read filters out, so an empty list from that read is valid.
+
+An automatic initial handoff of a running standalone engine needs pidfd
+support. If the installer asks you to stop the current engine, stop it
+gracefully through its current launcher, including any watchdog that would
+restart it, then rerun `zwai host-install` as the data owner. Switch off the
+old launcher's boot entry when migrating to the systemd service.
+
+For systemd 219, use the generated service from `host-install`. This
+service runs as `Type=simple` and sets `StartLimitInterval=0` in its
+service section. ZWAI verifies the loaded root-owned service and checks
+that the running supervisor is systemd's main process in the matching
+control group.
 
 To configure a custom unit directly, first stop the old installation and back
 up its data. For example, enable a system unit named `zwai-host.service` after

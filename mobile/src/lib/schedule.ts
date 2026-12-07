@@ -1,4 +1,5 @@
-import type { ThreadDetail, WakeView } from "./rpc"
+import type { HistoryWork, RemoteEvent, ThreadDetail, TurnView, WakeView } from "./rpc"
+import type { CompactBlock } from "./transcript"
 
 export type ArmedSchedulePayload = {
   id?: string
@@ -55,11 +56,12 @@ export function applyWakeDetail(
     if (!isLiveThreadWake(payload) || !payload?.id) return detail
     const target = (payload.thread_id ?? "").trim() || detail.id
     if (target && target !== detail.id) return detail
-    const existing = detail.wake
+    const existing = detail.wake?.id === payload.id ? detail.wake : undefined
     const wake: WakeView = {
       id: payload.id,
       title: payload.title ?? existing?.title ?? "",
       prompt: payload.prompt ?? existing?.prompt ?? "",
+      last_run_at: existing?.last_run_at,
       next_run_at: laterScheduleDue(existing?.next_run_at, payload.next_run_at),
     }
     return { ...detail, waiting: true, wake }
@@ -73,4 +75,54 @@ export function applyWakeDetail(
     return { ...detail, waiting: false, wake: undefined }
   }
   return detail
+}
+
+export function scheduleReportOutcome(text: string): "quiet" | "findings" | undefined {
+  try {
+    const body = JSON.parse(text) as { quiet?: unknown; findings?: unknown } | null
+    if (body?.quiet === true) return "quiet"
+    if (typeof body?.findings === "string") return body.findings.trim() ? "findings" : "quiet"
+  } catch {
+    return undefined
+  }
+}
+
+export function scheduleCompletionQuiet(blocks: CompactBlock[], event: RemoteEvent): boolean | undefined {
+  if (event.kind !== "done" || !event.turn_id || (event.role && event.role !== "manager")) return undefined
+  if (typeof event.schedule_quiet === "boolean") return event.schedule_quiet
+  // Older hosts only published the report. It can explain a successful
+  // completion after the terminal arrives, and carries no live disposition.
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const block = blocks[i]
+    if (block.turnId !== event.turn_id) continue
+    if (block.scheduleCheck === "quiet") return true
+    if (block.scheduleCheck === "findings") return false
+    if (block.scheduleCheck === "fired") return !event.text.trim()
+  }
+}
+
+export function quietScheduleTurns(blocks: CompactBlock[], turns: TurnView[] = []): Set<string> {
+  const quiet = new Set(turns.filter((turn) => turn.quiet && turn.status === "done").map((turn) => turn.id))
+  for (const block of blocks) {
+    if (!block.turnId || block.agentId) continue
+    if (block.scheduleQuiet === true) quiet.add(block.turnId)
+    if (block.scheduleQuiet === false) quiet.delete(block.turnId)
+  }
+  return quiet
+}
+
+/** Omit deferred work when both its bounds lie within the observed quiet
+ *  check. Agent logs keep the original ranges. */
+export function scheduleHistoryWork(ranges: HistoryWork[] | undefined, blocks: CompactBlock[], quiet: Set<string>) {
+  if (!ranges?.length || !quiet.size) return ranges
+  const bounds = new Map<string, { fired?: number; end?: number }>()
+  for (const block of blocks) {
+    if (!block.turnId || !block.sourceSeq || block.agentId || !quiet.has(block.turnId)) continue
+    const bound = bounds.get(block.turnId) ?? {}
+    if (block.scheduleCheck === "fired") bound.fired = block.sourceSeq
+    if (block.kind === "turn_end") bound.end = block.sourceSeq
+    bounds.set(block.turnId, bound)
+  }
+  const enclosing = [...bounds.values()]
+  return ranges.filter(({ from, through }) => !enclosing.some(({ fired, end }) => fired && end && fired < from && through < end))
 }

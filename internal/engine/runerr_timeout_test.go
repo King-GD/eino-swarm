@@ -18,3 +18,10 @@ func TestPublicFirstByteTimeoutNamesTheConfiguredBudget(t *testing.T) {
 		t.Fatal("the transport already reconnects once; a configured wait must not add model retry loops")
 	}
 }
+
+func TestPublicIdleTimeoutNamesTheAppliedSilenceLimit(t *testing.T) {
+	err := fmt.Errorf("[NodeRunError] %w", provider.IdleTimeoutError{Idle: 90 * time.Second})
+	if got := publicTurnError(err); got != "the model sent no data for 1m30s" {
+		t.Fatalf("local idle limit lost: %q", got)
+	}
+}

@@ -29,6 +29,10 @@ conversation models, including when no PC is online. Background PC connections
 leave Chat in place. A disconnect on the PC page preserves its mounted draft
 and history for reconnection.
 
+In a paired PC conversation, tap **Retry** below the latest eligible failed
+turn. The PC resumes the original turn with its saved input, images and
+completed tool results. The paired PC must support failed-turn Retry.
+
 In a PC conversation or the phone's direct Chat, ask for an image or enter
 `/image` followed by a description. The selected chat needs an authorized
 gateway image source. The paired PC owns its generation. Direct Chat sends
@@ -50,10 +54,13 @@ draft is visible and editable again, with recognition status in the composer.
 
 An enabled personal PC voice configuration overrides its direction while that
 PC is live and ready. LOCAL phone personal voice settings can also override each
-direction. Private PC credentials never enter the phone. Unknown Gateway grants
-keep its voice controls unavailable with **User center → Retry**; saved personal
-choices remain intact. Ordinary PC metadata polling and PC disconnection do not
-interrupt unchanged phone-owned Gateway speech.
+direction. In LOCAL mode, open **Models → Speech** to set the default, Chinese
+and English voice IDs for a personal phone model. In the account's **Speech**
+settings, a Gateway model with editable voices shows the same three choices
+from its authorized voice list. Private PC credentials never enter the phone.
+When Gateway permissions cannot be verified, **User center → Retry** checks
+them again and keeps saved personal choices. Ordinary PC metadata polling and
+PC disconnection do not interrupt unchanged phone-owned Gateway speech.
 
 Each account-managed PC connects with its own Pairlink ticket and WebSocket.
 The Gateway's online badge reflects PC presence. The mobile connection becomes
@@ -98,14 +105,27 @@ message. No project settings are stored in the phone's direct-model Chat scope.
 Recent desktop/mobile differences are tracked in [the parity audit](../docs/MOBILE_DESKTOP_PARITY.md).
 
 In a paired conversation, **Work records** opens the current task's graph and
-ordered to-dos. The legend in the upper-right lists the node colors and kinds
+ordered to-dos. The graph and status labels update as new findings and outcomes
+are saved on the paired computer. Arrows show the relationship and direction.
+The legend in the upper-right lists the node colors and kinds
 in the current graph. Tap a to-do to mark what it touched, or a subject to filter
-the list. A task in a project can open **Project graph** or use **Merge into
-project** to copy its committed findings into that project. After merging, the
-phone stays on **Current task** until you select **Project graph**. A
-turn that used tools and has not recorded them gets one chance to write the
-graph before its answer is kept; the phone shows that wait as a short notice. The
-phone has no event stream: it polls the PC with the revision and graph owner
+the list. Use the **Graph scope** dropdown in a project task to switch between
+**Current task** and **Project graph**. **Merge into project** copies committed
+findings from the current task into the project and keeps the task graph open.
+**Replay into the graph** adds supported results from completed rounds on the
+paired computer without using a model. If the graph already has records, choose
+whether to keep them or clear the graph before replay. **Subjects and relationships**
+uses the task's selected model to save named subjects, then adds explicit
+relationships. **Enrich from text** also handles changes to existing
+relationships and to-dos. These actions are available in the task view while
+the conversation is idle. An older paired PC can still offer **Enrich from text**.
+
+Select words in a saved message and tap **Fix graph** to bring those words into a
+relationship draft. Confirm the two subjects and the relationship, then save
+it to the current task. Open a relationship in a node's details to change
+it, or use **Undo** in Work records to reverse the latest correction.
+
+The phone polls the PC for graph snapshots with the revision and graph owner
 it holds, every 3 seconds for the running task view and every 10 seconds otherwise.
 The PC answers unchanged only when both still match, and a failed poll keeps
 the last complete picture on screen. If a graph exceeds one frame, the phone
@@ -136,9 +156,12 @@ high-contrast action panel, with 44px touch targets and a close button.
 On a child agent page, **Add to chat** returns to the parent conversation with
 the quote in the draft; it does not send the message. Read aloud is available when the
 selected PC’s speech output is enabled and ready, using the same phone speech
-route and player as completed answers. In a Chinese UI, English selections
-also offer Translate; the PC uses its translation role or current conversation
-model. The translation stays in a bounded panel and creates no turn or quote.
+route and player as completed answers. The main language of the selected text
+chooses the Chinese or English voice for the whole selection. An unset language
+voice or a selection without a clear language match uses the default voice.
+In a Chinese UI, English selections also offer Translate through the PC's
+translation role or current conversation model. The translation stays in a
+bounded panel and creates no turn or quote.
 Older PCs show an update message. Closing the panel, changing selection or
 conversation, leaving the screen or backgrounding cancels owned work. Tapping
 outside the panel dismisses it without replacing the system text menu.
@@ -320,9 +343,13 @@ never bound (the header Back control does the same pop). The phone talks to the 
 pairlink (WebSocket relay). After the ticket socket is up it sends `hello`
 with a one-line model (OS + version + device) so Settings → Phone can
 name the binding. It keepalives that socket (the hub idle-drops
-a quiet connection) and reconnects a drop without unlinking. The chip dot
-is green while that socket is up and gray while it is not; relay versus
-direct stays on the dot's title, not its color. A failure says whether
+a quiet connection) and reconnects a drop without unlinking. The chip is green while that socket is up and gray while it is not; a
+cable glyph means a punched LAN direct path and a cloud glyph means the
+hub relay. Native builds open a UDP socket after the ticket handshake so
+same-LAN peers can upgrade off the relay when punch succeeds. On iOS,
+allow Local Network access for direct connections to the paired computer.
+When access is denied or the direct path is unavailable, pairing uses the
+hub relay. The browser shell uses the relay. A failure says whether
 nothing answered (server off, network cut, or a timeout, with the machine
 reason) or the server refused (its own text). `host offline` is still
 "this PC is not on the hub". It never
@@ -343,14 +370,21 @@ worker lifetime and each provider's first-byte and stream-idle limits, in
 seconds. Save sends only edited fields. The first-byte limit defaults to 30
 seconds and is independent of the provider's stream-idle limit. Increase
 first-byte waiting for a slow initial response; stream-idle waiting starts
-after the response begins.
-New worker settings default to one hour; existing explicit values remain.
+after the response begins. If the PC has a model timeout override, this sheet
+shows its effective value. Edit the override on the PC under **Settings → Swarm**.
+The PC uses the saved provider value when the corresponding override is zero.
+New worker settings default to one hour. Existing explicit values remain.
 Changes affect subsequent model calls and worker lifetimes, without extending
 an active worker or restarting a task stopped by three watchdog failures.
 Loading or saving failures remain in this sheet with retry; an older PC asks
 for an update. Closing or pressing Back dismisses the sheet before leaving the
 inbox. Reopening reloads the PC values, including after an uncertain save.
-**Menu → Models** configures phone-direct providers separately.
+When a generation stops because the model used its whole output budget and
+automatic recovery is not scheduled, the thread shows an inline editor for that
+PC's Max completion tokens (`get_completion_limit` / `set_completion_limit`).
+Save raises the host cap for later requests; use Retry or continue the task
+afterward. An older PC asks for an update. **Menu → Models** configures
+phone-direct providers separately.
 
 A reasoning-only group has one **Thought / 思考** control per entry, initially
 closed. One tap reveals its complete text; no extra activity-summary fold sits
@@ -421,6 +455,16 @@ In a paired conversation, each attachment image has a **View image / 查看图�
 button, including in older messages. Tap it to load the selected image. If a
 read fails, tap **Retry / 重试**.
 
+Open **Task side chat / 任务侧聊** from a paired conversation's header, or
+select transcript text and tap **Quote in side chat / 引用到侧聊**. The side
+chat can include the saved message even after it leaves the recent preview.
+Ask follow-up questions in the panel using the task's model and its records. The
+side reply streams independently of the task. **Cancel side reply / 取消侧聊回复**
+stops that reply and keeps the side question editable. If the connection drops,
+the draft and completed exchanges remain available when the same task reconnects
+on the same PC. Send the interrupted question again when ready. Closing the
+panel, leaving the task or reloading clears the temporary exchanges.
+
 A conversation with sub-agents offers **Agents / 子 Agent** above the message
 box. Its number counts running workers. That entry and count are visible as
 soon as the conversation opens while any worker is still running, including
@@ -444,11 +488,13 @@ layer, dismissing an open model picker first; root screens stay open.
 The middle swipe leaves horizontally scrollable content and text editing alone.
 Cancelled, vertical, short or incomplete swipes do not return, and swiping
 left does not go forward. The gesture does not use browser history.
-The `schedule` event is still **A wait is armed.** in the transcript; the live
-wait is the banner (next check, **Run now**, **Cancel wait**).
-Each finished PC turn leaves a divider stamped with its host completion time,
-including scheduled checks whose automatic input is hidden on the phone.
-`schedule_report` stays on the `report_schedule` chip.
+The `schedule` event appears as **A wait is armed.** in the transcript. The
+wait banner shows the next check, **Run now**, **Cancel wait** and, after a
+check has run, **Last check**. **Run now** and checks watched in the open
+conversation keep their work and result in the transcript after completion,
+including when the report has no findings. An unwatched routine check with
+an empty report updates the banner quietly. Checks with findings stay in the
+transcript with their host completion time.
 An unfinished `/goal` shows an explicit **Goal mode** strip with its objective
 and Pursuing / Auto-run paused status. The strip stays visible in the chat,
 Agents, worker log and Outputs pages. Resume controls stay in the main chat; paused or blocked
@@ -456,7 +502,10 @@ objectives retain Start. Completion removes the goal strip immediately and
 keeps it hidden after reopening; the stored objective, completion state and
 conversation history remain on the PC. A localized completion notice stays in
 the phone transcript, including for the JSON `goal_complete` payload. A new
-`/goal` displays the strip again.
+`/goal` displays the strip again. With `/goal --verify`, the strip also reports
+the current check. After a verified completion, tap **Verification evidence**
+to load the original command and output over the paired connection. The same
+control remains available when reopening the conversation.
 The objective is one truncated line (the full text stays on the PC); a novel
 cannot cover Run now or the composer. Send,
 follow-up, steer, stop, ask, `/goal` and `/plan` land on the PC engine; the

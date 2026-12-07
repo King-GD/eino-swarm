@@ -19,17 +19,24 @@ const (
 	sideChatSearchRows      = 8
 )
 
-// SideChatContext is the bounded, user-facing text preview for a side question.
-type SideChatContext struct {
-	Thread Thread
-	Latest Turn
-	Events []Event
+// SideChatMessageRef identifies an event within the requested conversation.
+type SideChatMessageRef struct {
+	TurnID string `json:"turn_id"`
+	Seq    int64  `json:"seq"`
 }
 
-// ReadSideChatContext pins the thread, latest turn and transcript tail to one
+// SideChatContext is the bounded, user-facing text preview for a side question.
+type SideChatContext struct {
+	Thread   Thread
+	Latest   Turn
+	Events   []Event
+	Selected Event
+}
+
+// ReadSideChatContext pins the thread, latest turn and transcript reads to one
 // read snapshot. Only the text preview crosses the boundary, and the SQLite
 // connection is released before the caller contacts a model.
-func (s *Store) ReadSideChatContext(ctx context.Context, threadID string) (SideChatContext, error) {
+func (s *Store) ReadSideChatContext(ctx context.Context, threadID string, selected *SideChatMessageRef) (SideChatContext, error) {
 	var out SideChatContext
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		err := tx.Model(&Thread{}).
@@ -51,6 +58,22 @@ func (s *Store) ReadSideChatContext(ctx context.Context, threadID string) (SideC
 					THEN max(1, instr(user_text, ?)) ELSE 1 END, ?) AS user_text`, requestBoundary, sideChatTaskCharacters).
 			Where("thread_id = ?", threadID).Order("seq DESC").Limit(1).Find(&out.Latest).Error; err != nil {
 			return err
+		}
+		if selected != nil {
+			// Resolve the exact saved message independently of the tail window.
+			// A deleted, quiet or foreign source leaves the plain quotation usable.
+			if err := tx.Raw(`
+				SELECT e.kind, substr(e.text, 1, ?) AS text
+				FROM events e JOIN turns t ON t.id = e.turn_id AND t.thread_id = e.thread_id
+				WHERE e.thread_id = ? AND e.turn_id = ? AND e.seq = ?
+				  AND COALESCE(t.quiet, false) = false
+				  AND COALESCE(e.err, '') = '' AND NOT e.work_record_payload
+				  AND COALESCE(e.source_thread_id, '') IN ('', e.thread_id)
+				  AND e.kind IN ('user_message', 'agent_message', 'done')
+				LIMIT 1`,
+				sideChatTaskCharacters, threadID, selected.TurnID, selected.Seq).Scan(&out.Selected).Error; err != nil {
+				return err
+			}
 		}
 		// Search a fixed number of newest rows first, even in a long task
 		// that is producing tool updates but very little visible prose.

@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test"
 
+import { expandTurnProcess } from "./session"
+
 test.afterEach(async ({ request }) => {
   await request.put("/api/settings", { data: { ui: { locale: "system" } } })
 })
@@ -36,6 +38,7 @@ test("localizes a streamed model read timeout live and after reload", async ({ p
     await open()
     const transcript = page.getByTestId("transcript")
     await expect(transcript.getByTestId("generation-notice")).toContainText("接收模型响应超时。")
+    await expandTurnProcess(transcript.getByTestId("turn-process"))
     await expect(transcript.getByText("接收模型响应超时，正在重试。", { exact: true })).toBeVisible()
     const error = transcript.locator("p.stream-text").and(transcript.getByText("接收模型响应超时。", { exact: true }))
     await expect(error).toBeVisible()

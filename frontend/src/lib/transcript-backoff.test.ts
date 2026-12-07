@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import { localizeNotice } from "./i18n"
 import { KINDS } from "./stream"
-import { MANAGER_ID, emptyTranscript, reduceEvent, reduceEvents } from "./transcript"
+import { MANAGER_ID, emptyTranscript, reduceEvent, reduceEvents, rewindTranscript } from "./transcript"
 import type { SwarmEvent } from "./types"
 
 function backoff(text: string, agentId = "manager", seq = 2): SwarmEvent {
@@ -54,13 +54,14 @@ describe("model request backoff", () => {
     const quiet = reduceEvents(emptyTranscript(), [
       { ...event, seq: 1, kind: "schedule_fired" },
       { ...event, seq: 2, kind: "schedule_report", text: '{"quiet":true}' },
+      { ...event, seq: 3, kind: "done", schedule_quiet: true },
     ])
-    // A post-turn title or memory call may wait after the scheduled report.
-    const state = reduceEvent(quiet, { ...event, seq: 3, agent_id: "reviewer" })
+    // A post-turn title or memory call may wait after the terminal event.
+    const state = reduceEvent(quiet, { ...event, seq: 4, agent_id: "reviewer" })
     expect(state.quietTurns).toContain("tn_1")
     expect(state.agents[MANAGER_ID].blocks).toEqual([])
     expect(state.agents.reviewer).toBeUndefined()
-    expect(state.lastSeq).toBe(3)
+    expect(state.lastSeq).toBe(4)
   })
 
   it.each(["", "broken", "null", "{}", '{"wait_ms":"5000"}', '{"wait_ms":-1}', '{"wait_ms":1e400}'])
@@ -114,4 +115,38 @@ describe("model request backoff", () => {
     expect(JSON.stringify(state.agents)).not.toContain("answer-a")
     expect(state.agentOrder).toEqual([MANAGER_ID])
   })
+
+  it("keeps invalid classifier receipts off the chat without dropping their stored sequences", () => {
+    const candidate = { scope: "schedule_answer", candidate_id: "answer-a", code: "classification_invalid", detail: "scope_quote" }
+    const events = [
+      ...[5_000, 10_000, 0].map((wait_ms, index) => backoff(JSON.stringify({ ...candidate, attempt: index + 1, wait_ms }), "schedule-answer-policy", index + 1)),
+      backoff(JSON.stringify({ ...candidate, code: "classification_deferred", detail: "invalid", attempt: 3, wait_ms: 0, last_failure: candidate }), "schedule-answer-policy", 4),
+    ]
+    const pending = events.reduce((state, event) => reduceEvent(state, event), emptyTranscript())
+    expect(pending.agentOrder).toEqual([MANAGER_ID])
+    const diagnostics = pending.agents[MANAGER_ID].blocks
+    expect(diagnostics).toHaveLength(4)
+    for (const [index, diagnostic] of diagnostics.entries()) {
+      expect(diagnostic).toMatchObject({ kind: "trace", quiet: true, traceKind: "model_backoff" })
+      expect(JSON.parse(diagnostic.detail ?? "")).toMatchObject({ scope: "schedule_answer", candidate_id: "answer-a", attempt: Math.min(index + 1, 3) })
+    }
+    expect(pending.lastSeq).toBe(4)
+    expect(reduceEvents(emptyTranscript(), events)).toEqual(pending)
+  })
+})
+
+it("retires only the recovered candidate's wait in either arrival order and restores it on rewind", () => {
+  const receipt = (candidate_id: string, seq: number, code = "classification_unavailable") =>
+    backoff(JSON.stringify({ scope: "schedule_answer", candidate_id, code, wait_ms: code === "classification_recovered" ? 0 : 5000 }), "schedule-answer-policy", seq)
+  const waiting = receipt("candidate-a", 1)
+  const other = receipt("candidate-b", 2)
+  const recovered = receipt("candidate-a", 3, "classification_recovered")
+  for (const events of [[waiting, other, recovered], [recovered, other, waiting]]) {
+    const state = reduceEvents(emptyTranscript(), events)
+    const rows = state.agents.manager.blocks
+    expect(rows.find((row) => row.seq === 1)?.backoff?.resolvedAt).toBe(3)
+    expect(rows.find((row) => row.seq === 2)?.backoff?.resolvedAt).toBeUndefined()
+    const rewound = rewindTranscript(state, 3).agents.manager.blocks
+    expect(rewound.find((row) => row.seq === 1)?.backoff?.resolvedAt).toBeUndefined()
+  }
 })

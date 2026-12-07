@@ -20,12 +20,16 @@ type streamCompletionBody struct {
 	io.ReadCloser
 	completion *streamCompletion
 	ctx        context.Context
+	http2      bool
 	offset     int
 	invalid    bool
 }
 
 func (b *streamCompletionBody) Read(p []byte) (int, error) {
 	n, err := b.ReadCloser.Read(p)
+	if b.http2 {
+		err = tagPeerHTTP2Reset(err)
+	}
 	err = b.completion.observeRead(b.ctx, n, err)
 	const marker = "data:[DONE]"
 	for _, ch := range p[:n] {

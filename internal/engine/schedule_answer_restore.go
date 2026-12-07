@@ -34,6 +34,11 @@ func (e *Engine) restorePendingScheduleAnswer(turn *store.Turn) (*store.PendingS
 		if err := validateStoredHistoryReport(payload, e.cfg.Tools.ToolResultLimit()); err != nil {
 			return nil, nil, &scheduleAnswerError{Code: "answer_restore_invalid", Cause: err}
 		}
+		if row.State == "accepted" && len(progressWorkers(payload.Events)) > 0 {
+			// The checkpoint and normal event replay own any work done after
+			// the progress update. An accepted progress row is not a final.
+			return nil, nil, nil
+		}
 		// Deferral releases the candidate's execution claim. Its private
 		// transcript may predate later tool calls in the real checkpoint.
 		if row.State == "deferred" {
@@ -64,6 +69,9 @@ func decodeRestoredScheduleAnswer(turn *store.Turn, row *store.PendingScheduleAn
 	if payload.Version != 1 || payload.AnswerID == "" || payload.AnswerID != row.ID {
 		return invalid(fmt.Errorf("unsupported private answer version or identity"))
 	}
+	if !validScheduleAnswerDelivery(&payload, row.Kind) {
+		return invalid(fmt.Errorf("invalid private answer delivery"))
+	}
 	for _, message := range payload.Transcript {
 		if message != nil && message.Extra[pendingScheduleAnswerKey] != nil && message.Extra[pendingScheduleAnswerKey] != row.ID {
 			return invalid(fmt.Errorf("private answer transcript identity mismatch"))
@@ -73,8 +81,9 @@ func decodeRestoredScheduleAnswer(turn *store.Turn, row *store.PendingScheduleAn
 	if row.Kind == "report" {
 		kind = KindScheduleReport
 	}
-	for _, event := range payload.Events {
-		if event.ThreadID != turn.ThreadID || event.TurnID != turn.ID || !isManagerAgent(event.AgentID) || event.Kind != kind {
+	for i, event := range payload.Events {
+		progress := row.Kind == "answer" && event.Kind == kindWorkerProgress && i == len(payload.Events)-1 && len(progressWorkers(payload.Events)) > 0 && !payload.MaxIterations
+		if event.ThreadID != turn.ThreadID || event.TurnID != turn.ID || !isManagerAgent(event.AgentID) || event.Kind != kind && !progress {
 			return invalid(fmt.Errorf("private answer event owner mismatch"))
 		}
 	}

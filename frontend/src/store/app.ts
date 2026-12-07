@@ -20,6 +20,7 @@ import {
 } from "@/lib/appearance"
 import { ApiError, api } from "@/lib/api"
 import { graphAPI } from "@/lib/graph/api"
+import type { GraphEnrichmentMode } from "@/lib/graph/types"
 import type { DeliveryOptions, InsertMode } from "@/lib/delivery-mode"
 import { parseSlashSubmit } from "@/lib/slash-core"
 import { imageGenerationErrorKey } from "@/lib/messages-image-generation"
@@ -86,6 +87,7 @@ import {
 import { explicitComposerRecovery } from "@/lib/composer-recovery"
 import { composerDraftSession } from "@/lib/composer-draft"
 import {
+  clearAskSubmissions,
   loadAgentHistory,
   loadOlderHistory,
   loadUntilTurnHistory,
@@ -102,6 +104,7 @@ export interface AppState extends ScheduleSlice {
   threads: Thread[]
   activeId?: string
   freshThreadId?: string
+  rejectedEdit?: { threadId: string; seq: number; text: string }
   creatingThread: boolean
   transcript: TranscriptState
   status: ThreadStatus
@@ -165,7 +168,7 @@ export interface AppState extends ScheduleSlice {
   reorderThreads: (ids: string[]) => Promise<void>
   send: (text: string, images?: SendImage[], opts?: DeliveryOptions & { steer?: boolean; command?: "goal" | "plan"; files?: string[]; fromEventSeq?: number; threadId?: string; historyReport?: boolean }) => Promise<boolean>
   /** Starts a turn that records what this conversation has already established. */
-  extractGraph: (threadId: string, clear?: boolean, ownerId?: string, semantic?: boolean) => Promise<boolean>
+  extractGraph: (threadId: string, clear?: boolean, ownerId?: string, semantic?: boolean | GraphEnrichmentMode) => Promise<boolean>
   continueFailed: (turnId: string) => Promise<boolean>
   setGoal: (text: string, threadId?: string) => Promise<boolean>
   setPlan: (text: string, threadId?: string) => Promise<boolean>
@@ -175,6 +178,7 @@ export interface AppState extends ScheduleSlice {
   answerAsk: (
     callId: string,
     answers: Record<string, { answers: string[] }>,
+    expectedTurnId?: string,
   ) => Promise<void>
   editGoal: (text: string) => Promise<boolean>
   resumeGoal: () => Promise<void>
@@ -221,7 +225,7 @@ function inflightKey(id: string | undefined, text: string) {
 
 const THEME_KEY = "zwai.theme"
 
-export const useApp = create<AppState>((set, get) => ({
+export const useApp = create<AppState>((set, get, store) => ({
   models: [],
   threads: [],
   creatingThread: false,
@@ -295,18 +299,17 @@ export const useApp = create<AppState>((set, get) => ({
     await get().refreshSchedules()
   },
 
-  /** Same listing as refreshThreads, but a dropped packet must not toast:
-   *  this is the background pass that keeps folder progress honest. */
+  /** Keep folder progress current without toasting on a dropped packet. */
   syncThreads: async () => {
-    const baseline = get().threads
-    const previousGeneration = get().meta?.data_generation
+    const { threads: baseline, meta: baselineMeta } = get()
     try {
       const [incoming, meta] = await Promise.all([
         api.threads(),
         api.meta().catch(() => undefined),
       ])
-      if (meta && dataGenerationChanged(previousGeneration, meta.data_generation)) {
+      if (meta && dataGenerationChanged(baselineMeta?.data_generation, meta.data_generation)) {
         await useProjects.getState().refresh({ revision: meta.projects_revision })
+        clearAskSubmissions()
         set((s) => {
           const still = s.activeId != null && incoming.some((row) => row.id === s.activeId)
           return {
@@ -321,9 +324,13 @@ export const useApp = create<AppState>((set, get) => ({
         })
         return
       }
+      // The account portrait can switch modes while the listing is in flight.
+      const currentMeta = get().meta
+      const sameMode = currentMeta?.product_mode === meta?.product_mode &&
+        currentMeta?.model_policy?.mode === meta?.model_policy?.mode
       set((s) => ({
         threads: applyThreadListing(s.threads, incoming, s.activeId, s.status, baseline),
-        ...(meta ? { meta } : {}),
+        ...(meta && (currentMeta === baselineMeta || sameMode) ? { meta } : {}),
       }))
       if (meta?.projects_revision) {
         await useProjects.getState().refresh({ revision: meta.projects_revision, silent: true })
@@ -428,7 +435,7 @@ export const useApp = create<AppState>((set, get) => ({
     await loadOpenedThread(
       id, get, set,
       () => get().activeId === id && generation === openGeneration,
-      (stream) => { threadStream = stream }, message, guess, opts?.keepList,
+      (stream) => { threadStream = stream }, message, guess, store.subscribe, opts?.keepList,
     )
   },
 
@@ -508,6 +515,7 @@ export const useApp = create<AppState>((set, get) => ({
   deleteThread: async (id) => {
     try {
       await api.deleteThread(id)
+      clearAskSubmissions(id)
       const remaining = get().threads.filter((t) => t.id !== id)
       set({ threads: remaining })
       if (get().activeId === id) {
@@ -555,6 +563,7 @@ export const useApp = create<AppState>((set, get) => ({
           cut?.images,
         ),
         followups: [],
+        rejectedEdit: undefined,
         status: withRunningClock(s.status),
         threads: s.activeId ? setThreadRunning(s.threads, s.activeId, true) : s.threads,
         error: undefined,
@@ -572,7 +581,10 @@ export const useApp = create<AppState>((set, get) => ({
         const recovery = get().openThread(id)
         const recoveryGeneration = openGeneration
         await recovery
-        if (get().activeId === id && openGeneration === recoveryGeneration) set({ error: message(e) })
+        if (get().activeId === id && openGeneration === recoveryGeneration) {
+          set({ error: message(e), rejectedEdit: { threadId: id, seq: from, text } })
+          if (cut?.turnId) await get().loadUntilTurn(cut.turnId)
+        }
         return false
       }
     }
@@ -596,7 +608,12 @@ export const useApp = create<AppState>((set, get) => ({
           set({ error: "Attachments cannot be sent as an answer to a pending question. Answer the question with text first; the draft was kept." })
           return false
         }
-        await api.answerTurn(id, { text })
+        const turn = status.turn_id
+        const call = id === get().activeId
+          ? get().transcript.agents.manager?.blocks.filter((block) =>
+            block.turnId === turn && block.question?.pending).at(-1)?.question?.callId
+          : undefined
+        await api.answerTurn(id, { text, ...(turn ? { expected_turn_id: turn } : {}), ...(call ? { call_id: call } : {}) })
         set({ error: undefined })
         return true
       }

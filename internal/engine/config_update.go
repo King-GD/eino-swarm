@@ -32,6 +32,7 @@ func (e *Engine) UpdateConfigForMode(mode *config.ProductConfig, edit func(*conf
 		defer unfreeze()
 	}
 	previousMCP := e.cfg.Snapshot().MCP
+	previousGraph := e.cfg.SwarmSnapshot().Graph
 	if err := e.cfg.Update(edit); err != nil {
 		return err
 	}
@@ -41,5 +42,8 @@ func (e *Engine) UpdateConfigForMode(mode *config.ProductConfig, edit func(*conf
 	}
 	e.pool.Invalidate()
 	e.ApplyLiveSwarmLimits()
+	if !previousGraph && e.cfg.SwarmSnapshot().Graph {
+		e.scheduleGraphLocalProjection()
+	}
 	return nil
 }

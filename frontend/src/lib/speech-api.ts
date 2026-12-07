@@ -3,6 +3,7 @@ import { refreshCapabilities } from "./refresh-capabilities"
 import { ApiError } from "./api"
 import { speechAudioResponse, type SpeechAudio } from "./speech-stream"
 import { transcriptionText } from "./speech-text"
+import type { SpeechLanguage } from "./speech-types"
 
 async function speechResponse(path: string, init: RequestInit): Promise<Response> {
   const response = await fetch(path, { ...init, cache: "no-store", redirect: "error" })
@@ -46,9 +47,9 @@ export async function transcribeSpeech(blob: Blob, signal: AbortSignal, conversa
   return text
 }
 
-export async function synthesizeSpeech(text: string, signal: AbortSignal, maxBytes: number, conversation?: SpeechConversation): Promise<SpeechAudio> {
+export async function synthesizeSpeech(text: string, signal: AbortSignal, maxBytes: number, conversation?: SpeechConversation, language?: SpeechLanguage): Promise<SpeechAudio> {
   const response = await speechResponse(speechPath("/api/audio/speech", conversation), {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }), signal,
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, language }), signal,
   })
   return speechAudioResponse(response, signal, maxBytes)
 }

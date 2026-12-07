@@ -17,7 +17,7 @@ import { generateIdentity, respond } from "./crypto"
 import { bytesToB64url, bytesToHex } from "./bytes"
 import { marshalFrame, TYPE_DATA, TYPE_HANDSHAKE, TYPE_LABEL, TYPE_PUNCH_PING, unmarshalFrame } from "./frame"
 import { hubDeviceFields } from "./device"
-import { OpClients, OpHello, OpList, OpRefreshCatalog, PROTOCOL_V } from "./rpc"
+import { OpClients, OpHello, OpList, OpRefreshCatalog, OpSideChat, OpSideChatDelta, PROTOCOL_V } from "./rpc"
 
 describe("redeemOffer", () => {
   it("posts the device public key and reads ticket fields", async () => {
@@ -132,6 +132,26 @@ describe("bindError", () => {
 })
 
 describe("deliverResponse", () => {
+  it("keeps a side chat waiter alive through deltas and drops late deltas before the task watch", () => {
+    const pending = new Map<string, PendingWait>()
+    const resolve = vi.fn()
+    const onSideChatDelta = vi.fn()
+    const onPush = vi.fn()
+    pending.set("side", { resolve, reject: vi.fn(), timer: 0, onSideChatDelta })
+    const delta = { v: 1, id: "side", ok: true, op: OpSideChatDelta, side_chat_delta: "fragment" }
+    deliverResponse(pending, delta, onPush)
+    expect(onSideChatDelta).toHaveBeenCalledExactlyOnceWith(delta)
+    expect(pending.has("side")).toBe(true)
+    expect(resolve).not.toHaveBeenCalled()
+    const final = { ...delta, op: OpSideChat, side_chat_answer: "complete" }
+    deliverResponse(pending, final, onPush)
+    expect(resolve).toHaveBeenCalledExactlyOnceWith(final)
+    deliverResponse(pending, delta, onPush)
+    deliverResponse(pending, { ...delta, id: "" }, onPush)
+    expect(onSideChatDelta).toHaveBeenCalledTimes(1)
+    expect(onPush).not.toHaveBeenCalled()
+  })
+
   it("routes a matching id to the waiter and only id-less frames to onPush", () => {
     const pending = new Map<string, PendingWait>()
     const waiter = vi.fn()
@@ -365,12 +385,18 @@ describe("DeviceLink drop", () => {
     const onSlow = vi.fn()
     const push = vi.fn()
     link.onPush = push
+    const sentBeforeRead = sock.sent.length
     const file = readWorkspaceFile(link, "thread", "photo.png", { signal: controller.signal, onProgress, onSlow })
-    const frame = unmarshalFrame(sock.sent.at(-1)!)
-    const { id } = JSON.parse(new TextDecoder().decode(hostSess.open(frame.payload)))
+    const sentRequest = () => sock.sent.slice(sentBeforeRead).map(unmarshalFrame).find((frame) => frame.type === TYPE_DATA)
     const settled = expect(file).rejects.toMatchObject({ name: "AbortError" })
-    controller.abort()
     try {
+      // The path selector resolves asynchronously before relaying the file RPC.
+      await waitUntil(() => sentRequest() !== undefined)
+      const frame = sentRequest()!
+      const request = JSON.parse(new TextDecoder().decode(hostSess.open(frame.payload)))
+      expect(request).toMatchObject({ op: "file_chunk", file_path: "photo.png", id: expect.any(String) })
+      const { id } = request
+      controller.abort()
       await settled
       sock.deliver(marshalFrame({ type: TYPE_DATA, dst: device.pub, src: host.pub, sessionID: sid,
         payload: hostSess.seal(new TextEncoder().encode(JSON.stringify({ v: PROTOCOL_V, id, ok: true }))),
@@ -380,7 +406,9 @@ describe("DeviceLink drop", () => {
       expect(onSlow).not.toHaveBeenCalled()
       expect(link.alive()).toBe(true)
     } finally {
+      controller.abort()
       link.close()
+      await settled
     }
   })
 
