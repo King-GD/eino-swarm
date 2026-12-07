@@ -29,15 +29,24 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   notice opens the original verification command and output on Desktop, Web
   and paired phones.
 - The Chinese Work records graph labels tables, columns and indexes “数据结构”.
-- Work records show subject names and arrows on the canvas, with relationship
-  names in node details. Disconnected groups appear separately.
+- Work records match the EASM canvas and legend interaction: each subject kind
+  appears as white artwork inside its disc and as round kind buttons in the
+  keyboard-navigable legend, node names (`2`-line wrap), open-branch `−` fold
+  badges and cross-branch relation arrows appear on hover, the root subject
+  wears double concentric rings with a glow, each node pair draws at most one
+  straight canvas line while all recorded relationship names live in details,
+  and disconnected groups appear separately. Kind menus hide a kind
+  (re-attaching visible children to their nearest visible ancestor and
+  remembering prior merges) or merge kinds into star-shaped folded `+N` groups
+  around the root with a member detail card and hover-reveal of real ties; a
+  root-only kind stays fixed and switching graphs resets folds.
 - A reply that consists of a current schedule confirmation can be verified
   directly from its tool receipt and saved schedule.
 
 ### Fixed
 
 - The Subjects and relationships button uses the same outline as the other Work records actions.
-- Work records keep parallel relationships, evidence styles and to-do highlights
+- Work records keep recorded relationships, evidence styles and to-do highlights
   when kinds are grouped. An unverified link cannot fold an unrelated branch,
   and a wrapped legend leaves room for the graph below it.
 - Long conversations use less engine memory during briefing refresh, memory
@@ -219,16 +228,6 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Added
 
-- Work records draw each subject's kind as white artwork inside its disc and
-  repeat that icon in the legend as round kind buttons, matching the EASM
-  graph; the kind's name and subject count stay in the tooltip and the
-  accessible name. A kind's menu hides it or merges it into one group node that
-  quotes its member count, and the toolbar merges every shown kind at once;
-  **Show all kinds** restores everything. Hovering a subject also lights its
-  ties that leave the branch, the root carries two quiet rings and a glow, and
-  a long name may take two lines before it is cut. A subject with a branch carries a fold badge (`+N`, or `−` when
-  open), and hovering a subject highlights its path to the root with everything
-  below it, replacing a to-do highlight while the pointer rests there.
 - Configure separate Chinese and English voices in the Read aloud model
   settings. A selection uses the detected language for all its segments and
   falls back to the default voice when a language choice is unset.
