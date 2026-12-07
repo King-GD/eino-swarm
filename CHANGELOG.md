@@ -25,6 +25,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   conversation's effective model.
 - Settings shows localized tool titles ahead of their stable tool IDs, and
   backup, model and editor controls keep one width and reach a narrow window.
+- Account details show the avatar, account name and connection state together,
+  and the account menu marks each action with an icon.
+- The account portrait's triple-click mode entry asks first and names the target
+  mode, so a stray gesture cannot switch the whole app.
 - Open verified goals show check progress in the goal strip. The completion
   notice opens the original verification command and output on Desktop, Web
   and paired phones.
@@ -35,6 +39,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- A desktop window that cannot start a browser for an external link says so and
+  leaves the address on screen to copy.
 - Long conversations use less engine memory during briefing refresh, memory
   review and goal continuation. Ordinary history reads skip old recovery
   checkpoint bodies, and briefing refresh scans newly recorded events.

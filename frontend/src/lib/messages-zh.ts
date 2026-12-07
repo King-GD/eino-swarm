@@ -86,6 +86,7 @@ export const zh: { [K in keyof typeof en]: string } = {
     "与应用的事件流断开。会自行重试并补上漏掉的事件。",
   "header.lostStreamWeb":
     "与服务器的事件流断开。会自行重试并补上漏掉的事件。",
+  "header.linkFailed": "链接打开失败，请复制链接到浏览器打开。",
   "header.projectFolder": "项目目录：{path}",
   "header.managedProjectFolder": "应用托管的项目目录",
   "header.shared": "同时开着 {where}",

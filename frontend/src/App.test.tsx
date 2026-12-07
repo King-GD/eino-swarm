@@ -5,7 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { App } from "./App"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { api } from "@/lib/api"
+import type { Meta } from "@/lib/types"
 import { useApp } from "@/store/app"
+import { resetToasts, useToasts } from "@/store/toasts"
 import { useTraceFocus } from "@/store/trace-focus"
 
 vi.mock("@/components/app/terminal-panel", () => ({ TerminalPanel: () => null }))
@@ -148,5 +150,55 @@ describe("App Escape handling", () => {
     expect(screen.getByRole("tab", { name: "Trace" })).toHaveAttribute("aria-selected", "true")
     expect(useApp.getState().interrupt).not.toHaveBeenCalled()
     expect(useApp.getState().status.running).toBe(true)
+  })
+})
+
+describe("external links from the desktop window", () => {
+  beforeEach(() => {
+    vi.spyOn(api, "clients").mockResolvedValue({ enabled: false, tools: [] })
+    useApp.setState({
+      boot: vi.fn(async () => {}),
+      interrupt: vi.fn(async () => {}),
+      newThread: vi.fn(async () => undefined),
+      status: { running: false },
+      meta: { capabilities: { open_url: true }, swarm: {} } as Meta,
+    })
+    // The desktop window advertises open_url; the web shell does not.
+    window.history.replaceState({}, "", "/?shell=desktop")
+    resetToasts()
+  })
+
+  afterEach(() => {
+    cleanup()
+    document.body.replaceChildren()
+    window.history.replaceState({}, "", "/")
+    useApp.setState(initialState)
+    vi.restoreAllMocks()
+  })
+
+  function externalLink() {
+    const a = document.createElement("a")
+    a.href = "https://example.invalid/docs"
+    a.textContent = "Outside"
+    document.body.append(a)
+    return a
+  }
+
+  it("says the link could not be opened when the desktop shell refuses it", async () => {
+    vi.spyOn(api, "openURL").mockRejectedValue(new Error("no browser"))
+    render(<App />)
+    fireEvent.click(externalLink())
+    await waitFor(() => expect(useToasts.getState().toasts.map((toast) => toast.message)).toEqual([
+      "Could not open the link. Copy it into your browser.",
+    ]))
+  })
+
+  it("hands an accepted link to the system browser without an error", async () => {
+    const open = vi.spyOn(api, "openURL").mockResolvedValue({ opened: "https://example.invalid/docs" })
+    render(<App />)
+    fireEvent.click(externalLink())
+    await waitFor(() => expect(open).toHaveBeenCalledWith("https://example.invalid/docs"))
+    await act(async () => { await Promise.resolve() })
+    expect(useToasts.getState().toasts).toEqual([])
   })
 })
