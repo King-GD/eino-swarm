@@ -1,0 +1,26 @@
+{
+  "candidate": "9fe7d8f7ac072c261f12ddf5896cc2b6b55a61e2",
+  "surface": "Chromium, offline local profile",
+  "images": {
+    "10-read-aloud-expanded-narrow.png": {
+      "sha256": "e4ccfac737bc2cd81c2ac0133e5f5479a50511d41016efb885833a879ae3fe7c",
+      "width": 440,
+      "height": 900
+    },
+    "10-read-aloud-expanded.png": {
+      "sha256": "033dc19a6e38db8b43bbf698acf8dc16ec619da9e1fc15e0ff6b754f3a8b544a",
+      "width": 1440,
+      "height": 1000
+    },
+    "10-voice-input-expanded-narrow.png": {
+      "sha256": "2fe13260d535a98855144df8e5d8159916216b16a7c4081ef821baa735cf9bf9",
+      "width": 440,
+      "height": 900
+    },
+    "10-voice-input-expanded.png": {
+      "sha256": "5162778054551a9753f58462a248164866ea5bd0d0cb408012d9293e9e152c4c",
+      "width": 1440,
+      "height": 1000
+    }
+  }
+}
