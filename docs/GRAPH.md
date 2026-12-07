@@ -348,9 +348,9 @@ an answer.
   **Show all kinds** also splits everything. Merging redirects a relation's
   ends to the group while keeping its recorded metadata (id, label, direction
   and scope, unverified or withdrawn marks) in the view model and details. On
-  the canvas each node pair draws at most one line per visual line kind so
-  multiple relations between the same pair do not stack duplicate arrows, while
-  all recorded relationships remain listed in the subject details. A
+  the canvas each node pair draws at most one straight line (preferring a
+  verified relation over a scope or unverified replay link), while all recorded
+  relationships remain listed in the subject details. A
   highlighted to-do or corrected relationship lights the group that absorbed
   its subject. The most connected subject stays drawn when its kind is
   switched off and wears two concentric rings and a soft glow, matching the

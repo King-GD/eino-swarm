@@ -164,14 +164,19 @@ test("merging catalog kinds preserves graph links and distinguishes unverified h
   const directedPair = async () => (await links(stage)).filter((edge) => edge.from === "a-ip-primary" && edge.to === "a-domain-primary")
   await expect.poll(directedPair).toHaveLength(1)
 
+  // Before merging File, the standalone unverified cross-group link is drawn as a dotted arrow.
+  await expect.poll(() => links(stage)).toEqual(expect.arrayContaining([
+    expect.objectContaining({ from: "a-00-company", to: "b-file", unverifiedLegacyReplay: true }),
+  ]))
+
   const file = panel.getByRole("button", { name: /^File or directory · / })
   await file.click()
   await page.getByRole("menuitem", { name: "Merge this subject kind" }).click()
   await expect(file).toHaveAttribute("data-kind-mode", "merge")
   await expect.soft.poll(directedPair).toHaveLength(1)
-  await expect.soft.poll(() => links(stage)).toEqual(expect.arrayContaining([
-    expect.objectContaining({ from: "a-00-company", to: "kind:file", unverifiedLegacyReplay: true }),
-  ]))
+  // Once File merges, a-00-company -> kind:file already has a verified relation, so only one line is drawn.
+  await expect.soft.poll(async () => (await links(stage)).filter((edge) =>
+    (edge.from === "a-00-company" && edge.to === "kind:file") || (edge.from === "kind:file" && edge.to === "a-00-company"))).toHaveLength(1)
   await stage.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
   await writeFile(info.outputPath("work-graph-catalog-kind-merged-single.png"), await panel.screenshot(), { mode: 0o600 })
 

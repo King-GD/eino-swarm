@@ -63,11 +63,12 @@ describe("the tree the canvas folds", () => {
       { id: "cross-2", from: "d", to: "c" },
     ]
     const unverified = { id: "legacy", from: "root", to: "d", unverifiedLegacyReplay: true }
+    const unverifiedSamePair = { id: "legacy-on-verified", from: "root", to: "a", unverifiedLegacyReplay: true }
     const tree = subjectTree(nodes, verified)
     expect(tree.rootId).toBe("root")
     expect(isTreeEdge(tree, verified[0])).toBe(true)
     expect(isTreeEdge(tree, verified[6])).toBe(false)
-    const { treeEdges, relationEdges } = splitEdges(tree, [...verified, unverified])
+    const { treeEdges, relationEdges } = splitEdges(tree, [...verified, unverified, unverifiedSamePair])
     expect(treeEdges.map((e) => e.id)).toEqual(["r-a", "r-b", "r-e", "a-c", "b-d", "legacy"])
     expect(relationEdges.map((e) => e.id)).toEqual(["cross"])
   })

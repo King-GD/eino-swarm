@@ -122,33 +122,33 @@ export const isTreeEdge = (tree: SubjectTree, edge: FoldEdge) =>
 
 const undirectedPair = (a: string, b: string) => JSON.stringify(a < b ? [a, b] : [b, a])
 
+/** Stronger evidence wins when multiple recorded relations share the same two
+ *  endpoints on the canvas: verified > retracted > scope > unverified replay. */
+const edgeRank = (edge: { retracted?: boolean; scope?: true; unverifiedLegacyReplay?: boolean }) =>
+  edge.unverifiedLegacyReplay ? 0 : edge.scope ? 1 : edge.retracted ? 2 : 3
+
 /** Partition edges into the spanning-forest links drawn by default (plus
- *  unverified replay links, which stay distinct and out of the tree) and
+ *  unverified replay links that have no verified link on the same pair) and
  *  cross-branch verified relations revealed only while hovering an endpoint.
- *  Matching EASM, each node pair draws at most one line per visual line kind
- *  so multiple recorded relations between the same pair do not draw duplicate
- *  arrows on the canvas (all recorded relations stay readable in details). */
+ *  Matching EASM, each node pair draws at most one straight line on the canvas
+ *  (all recorded relations stay readable in details). */
 export function splitEdges<T extends FoldEdge & { retracted?: boolean; scope?: true; unverifiedLegacyReplay?: boolean }>(
   tree: SubjectTree,
   edges: readonly T[],
 ): { treeEdges: T[]; relationEdges: T[] } {
-  const treeByKey = new Map<string, T>()
-  const relationByKey = new Map<string, T>()
-  const pick = (bucket: Map<string, T>, key: string, edge: T) => {
-    const existing = bucket.get(key)
-    if (!existing || (existing.retracted && !edge.retracted)) bucket.set(key, edge)
+  const treeByPair = new Map<string, T>()
+  const relationByPair = new Map<string, T>()
+  const pick = (bucket: Map<string, T>, pair: string, edge: T) => {
+    const existing = bucket.get(pair)
+    if (!existing || edgeRank(edge) > edgeRank(existing)) bucket.set(pair, edge)
   }
   for (const edge of edges) {
     const pair = undirectedPair(edge.from, edge.to)
-    if (edge.unverifiedLegacyReplay) {
-      pick(treeByKey, `${pair}:unverified`, edge)
-    } else if (isTreeEdge(tree, edge)) {
-      pick(treeByKey, `${pair}:${edge.scope ? "scope" : "verified"}`, edge)
-    } else {
-      pick(relationByKey, `${pair}:${edge.scope ? "scope" : "verified"}`, edge)
-    }
+    if (edge.unverifiedLegacyReplay || isTreeEdge(tree, edge)) pick(treeByPair, pair, edge)
+    else pick(relationByPair, pair, edge)
   }
-  return { treeEdges: [...treeByKey.values()], relationEdges: [...relationByKey.values()] }
+  for (const pair of treeByPair.keys()) relationByPair.delete(pair)
+  return { treeEdges: [...treeByPair.values()], relationEdges: [...relationByPair.values()] }
 }
 
 /** Nodes a set of collapsed branches hides. A fold keeps its members' settled

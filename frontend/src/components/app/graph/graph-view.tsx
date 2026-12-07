@@ -216,13 +216,18 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
     })
     drawState.current.icons = icons
     const moved = () => { userMoved.current = true }
+    let pointerInside = false
+    const entered = () => { pointerInside = true }
     const left = () => {
+      pointerInside = false
       if (!drawState.current.hovered) return
       applyHover(null)
       repaint()
     }
     stage.addEventListener("wheel", moved, { passive: true })
     stage.addEventListener("pointerdown", moved)
+    stage.addEventListener("pointerenter", entered)
+    stage.addEventListener("pointermove", entered)
     stage.addEventListener("pointerleave", left)
     // A fold badge sits outside the disc; resolve its press/release here in
     // graph coordinates so clicking the badge toggles the fold without selecting.
@@ -279,7 +284,7 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
         onSelectRef.current(null)
       })
       .onNodeHover((n) => {
-        applyHover(n?.id ?? null)
+        applyHover(pointerInside ? (n?.id ?? null) : null)
         repaint()
       })
       // The layout takes seconds to settle; framing it only then leaves the
@@ -324,6 +329,8 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
       document.removeEventListener("visibilitychange", pause)
       stage.removeEventListener("wheel", moved)
       stage.removeEventListener("pointerdown", moved)
+      stage.removeEventListener("pointerenter", entered)
+      stage.removeEventListener("pointermove", entered)
       stage.removeEventListener("pointerleave", left)
       stage.removeEventListener("pointerdown", pressBadge, true)
       stage.removeEventListener("pointerup", releaseBadge, true)

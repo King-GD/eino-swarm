@@ -1012,8 +1012,8 @@ hidden entry dims but stays, and **Show all kinds** in the toolbar restores
 every kind at once. The toolbar's layers button merges every shown kind in one
 press. Merging moves where a relation points, not what it says: each recorded
 relation keeps its label, direction and scope, unverified or withdrawn mark in
-the details, while the canvas draws one line per node pair for each visual line
-kind so multiple relations between the same pair stay uncluttered. A to-do or
+the details, while the canvas draws at most one straight line between any two
+nodes (preferring verified links over scope or unverified ones). A to-do or
 corrected relationship that is highlighted follows its subject onto the group. The most
 connected subject stays drawn when its kind is switched off and carries two
 concentric rings with a soft glow, matching the EASM graph. Hidden subjects keep
