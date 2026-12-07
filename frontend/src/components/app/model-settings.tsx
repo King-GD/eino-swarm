@@ -77,11 +77,12 @@ export function ModelsTab({
   const currentPolicy = useApp((s) => s.meta?.model_policy) ?? settings.model_policy
   const officialOnly = mode === undefined || (currentPolicy ? officialModelLock(account, currentPolicy) : mode !== "local")
   const serverStarts = serverStartsConversations(settings.models.default_source, accountReady) && !officialOnly
-  // Same list, same resolution as the composer's model menu. A managed
-  // account or a non-configurable policy has no editable model choice here,
-  // so the row would describe a decision this account cannot make.
   const thread = useApp((s) => s.threads.find((row) => row.id === s.activeId))
-  const conversation = thread && !officialOnly && currentPolicy?.configurable !== false
+  // Match the composer's Gateway role lock before showing its model.
+  const conversationConfigurable = currentPolicy?.mode === "gateway"
+    ? policyConfigurable(currentPolicy, "conversation")
+    : currentPolicy?.configurable !== false
+  const conversation = thread && !officialOnly && conversationConfigurable
     ? conversationModelDisplay(listed, thread.provider_id || activeDefaultProvider, thread.model, t("model.fallback"))
     : undefined
   const scopedDefault = Boolean(currentPolicy?.scope && (currentPolicy.mode === "local" || currentPolicy.capability_status))

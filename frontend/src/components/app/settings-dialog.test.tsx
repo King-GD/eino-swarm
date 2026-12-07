@@ -1,148 +1,18 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-import { SettingsDialog } from "./settings-dialog"
-import { ToastStack } from "./toast-stack"
-import { defaultAppearance } from "@/lib/appearance"
+import { api, base, dialogNode, renderDialog, resetSettingsDialogFixture, saveNotice, waitSettingsLoaded } from "./settings-dialog-test-fixture"
 import { defaultSpeechSettings } from "@/lib/speech-types"
 import { defaultRemoteSettings, type Meta, type RemoteStatus, type Settings } from "@/lib/types"
 import { useApp } from "@/store/app"
 import { gatewayVoicePolicy } from "@/test/gateway-policy"
 
-class ResizeObserverStub {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-}
-vi.stubGlobal("ResizeObserver", ResizeObserverStub)
-
-// These cases verify Settings persistence. Capability discovery has a separate
-// lifecycle and must not be mistaken for speech-model discovery.
-vi.mock("@/lib/refresh-capabilities", () => ({ refreshCapabilities: vi.fn(async () => {}) }))
-
-vi.mock("@/lib/api", () => ({
-  api: {
-    settings: vi.fn(),
-    tools: vi.fn(),
-    saveSettings: vi.fn(),
-    mcpServers: vi.fn(),
-    mcpPolicy: vi.fn(),
-    remoteStatus: vi.fn(),
-    remoteOffer: vi.fn(),
-    saveRemoteToken: vi.fn(),
-    remoteBindings: vi.fn(),
-    revokeRemoteBinding: vi.fn(),
-    startRemoteLogin: vi.fn(),
-    cancelRemoteLogin: vi.fn(),
-  },
-}))
-
-const { api } = await import("@/lib/api")
-
-const base: Settings = {
-  server: { addr: "127.0.0.1:1", open_browser: false },
-  models: {
-    default: "default",
-    providers: [
-      {
-        id: "default",
-        label: "Endpoint",
-        base_url: "http://endpoint.invalid/v1",
-        model: "",
-        catalog: [],
-        timeout_seconds: 300,
-        has_api_key: false,
-        ready: false,
-      },
-    ],
-  },
-  swarm: {
-    max_concurrent: 1,
-    agent_timeout_seconds: 1,
-    max_turns: 1,
-    manager_max_iterations: 1,
-    progress_interval_seconds: 1,
-    delta_coalesce_ms: 1,
-    auto_title: true,
-  },
-  tools: {
-    disabled: [],
-    enabled: [],
-    proxy: { http: "", https: "", no_proxy: "" },
-    web_search_max_results: 8,
-  },
-  memory: {
-    enabled: true,
-    auto_review: true,
-    char_limit: 1,
-    entry_max: 1,
-    review_max_iterations: 1,
-    skills_index_max: 1,
-    notifications: "on",
-  },
-  log: { level: "info" },
-}
-
-function dialogNode(props: Partial<Parameters<typeof SettingsDialog>[0]> = {}) {
-  return (
-    <>
-      <ToastStack />
-      <SettingsDialog
-        open
-        theme="system"
-        locale="system"
-        appearance={defaultAppearance()}
-        onOpenChange={vi.fn()}
-        onThemeChange={vi.fn()}
-        onLocaleChange={vi.fn()}
-        onAppearanceChange={vi.fn()}
-        onSaved={vi.fn()}
-        {...props}
-      />
-    </>
-  )
-}
-
-function renderDialog(props: Partial<Parameters<typeof SettingsDialog>[0]> = {}) {
-  return render(dialogNode(props))
-}
-
 function activePanel() {
   return document.querySelector('[role="tabpanel"][data-state="active"]')
 }
 
-/** The rail's save notice. One element owns every save state. */
-function saveNotice() {
-  const node = document.querySelector<HTMLElement>(".settings-save-status")
-  if (!node) throw new Error("save notice missing")
-  return node
-}
-
-async function waitSettingsLoaded() {
-  await waitFor(() =>
-    expect(screen.getByRole("heading", { name: "General" })).toBeVisible(),
-  )
-}
-
-beforeEach(() => {
-  vi.mocked(api.startRemoteLogin).mockReset()
-  vi.mocked(api.settings).mockReset()
-  vi.mocked(api.settings).mockResolvedValue(base)
-  vi.mocked(api.tools).mockResolvedValue({ catalog: [], enabled: [] })
-  vi.mocked(api.mcpServers).mockResolvedValue([])
-  vi.mocked(api.mcpPolicy).mockResolvedValue(5)
-  vi.mocked(api.saveSettings).mockReset()
-  vi.mocked(api.saveSettings).mockResolvedValue(base)
-  vi.mocked(api.remoteStatus).mockResolvedValue({
-    enabled: false,
-    hub_url: "",
-    has_token: false,
-    online: false,
-  })
-  vi.mocked(api.remoteBindings).mockResolvedValue([])
-  useApp.setState({ meta: { product_mode: "local" } as Meta })
-})
+beforeEach(resetSettingsDialogFixture)
 
 describe("Settings dialog", () => {
   it.each([
@@ -852,78 +722,6 @@ describe("Settings dialog", () => {
       screen.queryByRole("button", { name: "Add a provider" }),
     ).not.toBeInTheDocument()
     expect(screen.getByLabelText("Conversation width")).toBeInTheDocument()
-  })
-})
-
-describe("Settings save feedback", () => {
-  // Item 25: the notice follows the newest draft, not whichever reply the
-  // network returns last.
-  it("reports saving, then saved, then clears the notice", async () => {
-    const user = userEvent.setup()
-    renderDialog()
-    await waitSettingsLoaded()
-    await user.click(screen.getByRole("tab", { name: "Memory" }))
-    await user.click(await screen.findByRole("switch", { name: "Remember anything at all" }))
-    expect(saveNotice()).toHaveTextContent("Saving…")
-    expect(saveNotice()).toHaveAttribute("data-state", "saving")
-    await waitFor(() => expect(api.saveSettings).toHaveBeenCalledOnce())
-    await waitFor(() => expect(saveNotice()).toHaveAttribute("data-state", "saved"))
-    expect(saveNotice()).toHaveTextContent("Saved")
-    await waitFor(() => expect(saveNotice()).toBeEmptyDOMElement(), { timeout: 4000 })
-  })
-
-  it("marks a rejected write unsaved and accepts the retried draft", async () => {
-    vi.mocked(api.saveSettings).mockRejectedValueOnce(new Error("disk full"))
-    const user = userEvent.setup()
-    renderDialog()
-    await waitSettingsLoaded()
-    await user.click(screen.getByRole("tab", { name: "Personality" }))
-    const box = await screen.findByLabelText("Personal preferences")
-    fireEvent.change(box, { target: { value: "first preference" } })
-    await waitFor(() => expect(api.saveSettings).toHaveBeenCalledOnce())
-    await waitFor(() => expect(saveNotice()).toHaveAttribute("data-state", "failed"))
-    expect(saveNotice()).toHaveTextContent("Unsaved changes")
-    expect(await screen.findByRole("alert")).toHaveTextContent("disk full")
-    fireEvent.change(box, { target: { value: "second preference" } })
-    await waitFor(() => expect(api.saveSettings).toHaveBeenCalledTimes(2))
-    await waitFor(() => expect(saveNotice()).toHaveAttribute("data-state", "saved"))
-  })
-
-  it("keeps a slower older draft from claiming the newer one is saved", async () => {
-    let finishOlder!: (value: Settings) => void
-    let finishNewer!: (value: Settings) => void
-    vi.mocked(api.saveSettings)
-      .mockReturnValueOnce(new Promise<Settings>((done) => { finishOlder = done }))
-      .mockReturnValueOnce(new Promise<Settings>((done) => { finishNewer = done }))
-    const user = userEvent.setup()
-    renderDialog()
-    await waitSettingsLoaded()
-    await user.click(screen.getByRole("tab", { name: "Personality" }))
-    const box = await screen.findByLabelText("Personal preferences")
-    fireEvent.change(box, { target: { value: "older draft" } })
-    await waitFor(() => expect(api.saveSettings).toHaveBeenCalledOnce())
-    fireEvent.change(box, { target: { value: "newer draft" } })
-    expect(saveNotice()).toHaveAttribute("data-state", "saving")
-    // Let the newer draft queue its own request behind the older one.
-    await new Promise((resolve) => setTimeout(resolve, 450))
-    await act(async () => { finishOlder(base) })
-    await waitFor(() => expect(api.saveSettings).toHaveBeenCalledTimes(2))
-    expect(saveNotice()).toHaveAttribute("data-state", "saving")
-    await act(async () => { finishNewer(base) })
-    await waitFor(() => expect(saveNotice()).toHaveAttribute("data-state", "saved"))
-  })
-
-  it("forgets the last notice when the sheet reopens", async () => {
-    const user = userEvent.setup()
-    const ui = renderDialog()
-    await waitSettingsLoaded()
-    await user.click(screen.getByRole("tab", { name: "Memory" }))
-    await user.click(await screen.findByRole("switch", { name: "Remember anything at all" }))
-    await waitFor(() => expect(saveNotice()).toHaveAttribute("data-state", "saved"))
-    ui.rerender(dialogNode({ open: false }))
-    ui.rerender(dialogNode({ open: true }))
-    await waitSettingsLoaded()
-    expect(saveNotice()).toBeEmptyDOMElement()
   })
 })
 

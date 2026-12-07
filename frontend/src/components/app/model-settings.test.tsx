@@ -534,4 +534,43 @@ describe("current conversation model", () => {
     view.rerender(<ModelsTab settings={{ ...base, model_policy: policy }} onChange={vi.fn()} />)
     expect(currentModelRow()).toBeNull()
   })
+
+  it.each([
+    { state: "read-only", roleConfigurable: false },
+    { state: "undiscovered", roleConfigurable: undefined },
+    { state: "configurable", roleConfigurable: true },
+  ])("agrees with the composer for a $state Gateway conversation capability", ({ roleConfigurable }) => {
+    const policy: NonNullable<Meta["model_policy"]> = {
+      mode: "gateway", configurable: true, ready: true, scope: "gateway:fixture",
+      capabilities: roleConfigurable === undefined ? undefined : {
+        authorized: true, available: true, configurable: true,
+        capabilities: {
+          conversation: { supported: true, available: true, configurable: roleConfigurable, endpoints: ["chat_completions"] },
+        },
+      },
+    }
+    const models = [listed({ model: "beta", label: "Catalog alias" })]
+    useApp.setState({
+      meta: {
+        product_mode: "local", default_provider: "gateway:fixture", model_policy: policy,
+        account_models: { state: "ready", models: 1, label: "Account label" },
+      } as Meta,
+      models,
+      threads: [thread({ model: "beta" })],
+      activeId: "th_1",
+    })
+    render(<>
+      <ModelsTab settings={base} onChange={vi.fn()} />
+      <ModelPicker models={models} providerId="gateway:fixture" model="beta"
+        label="Composer model" onChange={vi.fn()} />
+    </>)
+    const composer = screen.getByRole("button", { name: "Composer model" })
+    if (roleConfigurable) {
+      expect(composer).toHaveTextContent("Catalog alias")
+      expect(currentModelRow()).toHaveTextContent("Catalog alias")
+    } else {
+      expect(composer).toHaveTextContent("Account label")
+      expect(currentModelRow()).toBeNull()
+    }
+  })
 })
