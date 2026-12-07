@@ -117,7 +117,10 @@
   border: 1px solid var(--settings-rule); border-radius: 12px;
   padding-inline: clamp(12px, 2.5cqw, 20px); overflow: hidden;
 }
-[data-settings-page] [data-settings-group] > [data-settings-row] { padding: 15px 0; }
+[data-settings-page] [data-settings-group] > [data-settings-row],
+[data-settings-page] .settings-speech-inline [data-settings-group] > [data-settings-key^=model-] > [data-settings-row] {
+  padding: 15px 0;
+}
 [data-settings-page] [data-settings-group] > label[data-settings-row] { align-items: center; }
 [data-settings-page] [role=switch] { flex-shrink: 0; }
 [data-settings-page] h2 { text-wrap: balance; }
