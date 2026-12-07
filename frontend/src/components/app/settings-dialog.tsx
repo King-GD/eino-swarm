@@ -58,6 +58,10 @@ import { errorMessage, toastError, useToasts } from "@/store/toasts"
 const settingsScrollTab =
   "thin-scrollbar relative flex min-h-0 flex-1 flex-col overflow-auto pb-1"
 
+/** How long "Saved" stays after a write lands. A failure or an unsaved
+ *  draft keeps its notice until the next edit answers it. */
+const SAVED_NOTICE_MS = 2500
+
 function sections(t: Translate) {
   const speechKeys = `${speechSettingsSearch} ${speechVoiceLabels.map(label => t(label)).join(" ")} ${t("speech.advanced")} ${t("speech.recordingFormat")} ${t("speech.duration")} ${t("speech.inputTimeout")} ${t("speech.outputTimeout")} ${t("speech.outputFormat")} ${t("speech.streamFormat")} ${t("speech.speed")}`
   return [
@@ -206,6 +210,16 @@ export function SettingsDialog({
   // this sheet; focusing again would yank the caret back to the deep link.
   const landedFocus = useRef("")
 
+  // `invalid` is a draft the sheet refuses to submit (a rejected tool JSON,
+  // for example). It reads the same as a failed write, but it must not claim a
+  // request was made, and it clears as soon as the draft is valid again.
+  const [saveState, setSaveState] = useState<"saving" | "saved" | "failed" | "invalid">()
+  useEffect(() => {
+    if (saveState !== "saved") return
+    const timer = window.setTimeout(() => setSaveState(undefined), SAVED_NOTICE_MS)
+    return () => window.clearTimeout(timer)
+  }, [saveState])
+
   const onSavedRef = useRef(onSaved)
   onSavedRef.current = onSaved
   const localeRef = useRef(locale)
@@ -226,12 +240,14 @@ export function SettingsDialog({
         throw e
       }
     })
+    persistRef.current.onStatus = setSaveState
   }
 
   useEffect(() => {
     if (!open) return
     useToasts.getState().dismiss("settings:save")
     useToasts.getState().dismiss("settings:load")
+    setSaveState(undefined)
     setQuery("")
     setSection(initialSection === "speech" ? "models" : initialSection)
     setSettings(undefined)
@@ -285,8 +301,10 @@ export function SettingsDialog({
     setSettings(resolved.settings)
     publishComposerPredictions(resolved.settings)
     useToasts.getState().dismiss("settings:save")
-    if (Object.keys(resolved.errors).length) persistRef.current?.dispose()
-    else persistRef.current?.schedule(resolved.settings, localeRef.current)
+    if (Object.keys(resolved.errors).length) {
+      persistRef.current?.dispose()
+      setSaveState("invalid")
+    } else persistRef.current?.schedule(resolved.settings, localeRef.current)
   }
 
   const adoptAccountRemote = (remote: RemoteSettings, epoch: number) => {
@@ -533,6 +551,15 @@ export function SettingsDialog({
                     </button>
                   )
                 })}
+              </div>
+              <div
+                className="settings-save-status"
+                role="status"
+                data-state={saveState}
+              >
+                {saveState === "saving" ? t("settings.savingNow")
+                  : saveState === "saved" ? t("settings.savedNow")
+                  : saveState ? t("settings.unsavedNow") : null}
               </div>
             </aside>
 

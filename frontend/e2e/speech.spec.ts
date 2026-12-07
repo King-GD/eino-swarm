@@ -15,7 +15,7 @@ function wave(): Buffer {
   return bytes
 }
 
-test("reopening the Voice input drawer does not request microphone access", async ({ page, request }) => {
+test("reopening voice input settings does not request microphone access", async ({ page, request }) => {
   const previous = (await (await request.get("/api/settings")).json()).settings.speech
   await page.addInitScript(() => {
     const observed = { enumerations: 0, requests: 0, stops: 0 }
@@ -39,21 +39,26 @@ test("reopening the Voice input drawer does not request microphone access", asyn
   const settings = page.getByRole("dialog", { name: "Settings", exact: true })
   const models = settings.getByRole("tab", { name: "Models", exact: true })
   const configure = settings.getByRole("button", { name: "Configure Voice input", exact: true })
-  const input = page.getByRole("dialog", { name: "Voice input", exact: true })
+  const input = page.getByRole("group", { name: "Voice input", exact: true })
+  const toggle = input.getByRole("switch", { name: "Voice input", exact: true })
   const microphone = input.getByRole("combobox", { name: "Microphone", exact: true })
   try {
     await models.click()
     expect(await probe()).toEqual({ enumerations: 0, requests: 0, stops: 0 })
-    await configure.click()
-    await input.getByRole("switch", { name: "Voice input", exact: true }).setChecked(true)
+    // The panel is closed until the direction is on, so nothing scans devices.
+    await expect(microphone).toHaveCount(0)
+    await toggle.setChecked(true)
     await expect(microphone).toHaveText("System default")
     await expect.poll(async () => (await probe()).enumerations).toBeGreaterThan(0)
     const first = await probe()
     expect(first.requests).toBe(0)
-    await input.getByRole("button", { name: "Close", exact: true }).click()
+    // Collapsing releases the panel without turning the direction off.
+    await configure.click()
+    await expect(microphone).toHaveCount(0)
     await settings.getByRole("tab", { name: "General", exact: true }).click()
     await models.click()
     expect((await probe()).enumerations).toBe(first.enumerations)
+    await expect(toggle).toBeChecked()
     await configure.click()
     await expect.poll(async () => (await probe()).enumerations).toBeGreaterThan(first.enumerations)
     expect((await probe()).requests).toBe(0)
@@ -69,7 +74,7 @@ test("reopening the Voice input drawer does not request microphone access", asyn
   }
 })
 
-test("speech drawers hide diagnostics until enabled, then record and play", async ({ page, request }, testInfo) => {
+test("inline speech settings hide diagnostics until enabled, then record and play", async ({ page, request }, testInfo) => {
   const previous = (await (await request.get("/api/settings")).json()).settings.speech
   let recordedBytes = 0
   const spoken: string[] = []
@@ -117,8 +122,7 @@ test("speech drawers hide diagnostics until enabled, then record and play", asyn
     await page.getByRole("button", { name: "Settings", exact: true }).click()
     const settings = page.getByRole("dialog", { name: "Settings", exact: true })
     await settings.getByRole("tab", { name: "Models", exact: true }).click()
-    await settings.getByRole("button", { name: "Configure Voice input", exact: true }).click()
-    const input = page.getByRole("dialog", { name: "Voice input", exact: true })
+    const input = page.getByRole("group", { name: "Voice input", exact: true })
     const microphone = input.getByRole("combobox", { name: "Microphone", exact: true })
     const record = input.getByRole("button", { name: "Test voice input", exact: true })
     await expect(microphone).toHaveCount(0)
@@ -137,9 +141,8 @@ test("speech drawers hide diagnostics until enabled, then record and play", asyn
     await expect(page.getByRole("option", { name: "Unavailable", exact: true })).toHaveCount(0)
     await page.getByRole("option", { name: "System default", exact: true }).click()
     await expect.poll(async () => (await (await request.get("/api/settings")).json()).settings.speech.input.device_id ?? "").toBe("")
-    await input.getByRole("button", { name: "Close", exact: true }).click()
-    await settings.getByRole("button", { name: "Configure Read aloud", exact: true }).click()
-    const output = page.getByRole("dialog", { name: "Read aloud", exact: true })
+    await settings.getByRole("button", { name: "Configure Voice input", exact: true }).click()
+    const output = page.getByRole("group", { name: "Read aloud", exact: true })
     const play = output.getByRole("button", { name: "Test reading", exact: true })
     await expect(play).toHaveCount(0)
     await output.getByRole("switch", { name: "Read aloud", exact: true }).setChecked(true)
@@ -202,15 +205,15 @@ test("selected text plays the saved Chinese or English voice across all of its s
     await page.getByRole("button", { name: "Settings", exact: true }).click()
     const settings = page.getByRole("dialog", { name: "Settings", exact: true })
     await settings.getByRole("tab", { name: "Models", exact: true }).click()
+    const output = page.getByRole("group", { name: "Read aloud", exact: true })
     await settings.getByRole("button", { name: "Configure Read aloud", exact: true }).click()
-    const output = page.getByRole("dialog", { name: "Read aloud", exact: true })
     await expect(output.getByLabel("Default voice ID", { exact: true })).toHaveValue("fixture-default")
     await output.getByLabel("Chinese voice ID", { exact: true }).fill("fixture-chinese")
     await output.getByLabel("English voice ID", { exact: true }).fill("fixture-english")
     await expect.poll(async () => (await savedSpeech()).output).toMatchObject({
       voice: "fixture-default", voice_zh: "fixture-chinese", voice_en: "fixture-english",
     })
-    await output.getByRole("button", { name: "Close", exact: true }).click()
+    await settings.getByRole("button", { name: "Configure Read aloud", exact: true }).click()
     await settings.getByRole("button", { name: "Back to app", exact: true }).click()
 
     const readSelection = async (text: string, lastSegmentCount: number) => {
@@ -325,10 +328,9 @@ test(`speech ${recordingFormat} settings gate real recording, preserve edits and
     const settings = page.getByRole("dialog", { name: "Settings", exact: true })
     await expect(settings.getByRole("tab", { name: "Speech", exact: true })).toHaveCount(0)
     await settings.getByRole("tab", { name: "Models", exact: true }).click()
-    await settings.getByRole("button", { name: "Configure Voice input", exact: true }).click()
-    const input = page.getByRole("dialog", { name: "Voice input", exact: true })
+    const input = page.getByRole("group", { name: "Voice input", exact: true })
     await input.getByRole("switch", { name: "Voice input", exact: true }).setChecked(true)
-    await input.getByRole("button", { name: "Close", exact: true }).click()
+    await settings.getByRole("button", { name: "Configure Voice input", exact: true }).click()
     await settings.getByRole("button", { name: "Back to app" }).click()
     await expect(page.getByLabel("Start voice input")).toBeVisible()
     expect((await (await request.get("/api/settings")).json()).settings.speech.input.enabled).toBe(true)

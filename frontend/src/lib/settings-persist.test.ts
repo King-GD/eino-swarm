@@ -230,3 +230,65 @@ describe("SettingsPersist", () => {
     expect(write).toHaveBeenCalledTimes(2)
   })
 })
+
+it("reports only the latest draft, including failure and recovery", async () => {
+  const write = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("offline")).mockResolvedValue(undefined)
+  const persist = new SettingsPersist(write, 1000, base)
+  const states: Array<string | undefined> = []
+  persist.onStatus = state => states.push(state)
+  const draft = (n: number) => ({ ...base, swarm: { ...base.swarm, max_concurrent: n } })
+  persist.schedule(draft(2))
+  const first = persist.flush()
+  persist.schedule(draft(3))
+  await first
+  expect(states).toEqual(["saving", "saving"])
+  await expect(persist.flush()).rejects.toThrow("offline")
+  expect(states.at(-1)).toBe("failed")
+  persist.schedule(draft(3))
+  await persist.flush()
+  expect(states.at(-1)).toBe("saved")
+})
+
+it("does not claim a save when the draft returned to the saved baseline", async () => {
+  const write = vi.fn().mockResolvedValue(undefined)
+  const persist = new SettingsPersist(write, 1000, base)
+  const states: Array<string | undefined> = []
+  persist.onStatus = state => states.push(state)
+  persist.schedule(structuredClone(base))
+  await persist.flush()
+  expect(write).not.toHaveBeenCalled()
+  expect(states).toEqual(["saving", undefined])
+})
+
+it("keeps a superseded failure from painting over the newest draft", async () => {
+  let failFirst!: (reason: Error) => void
+  const firstWrite = new Promise<unknown>((_, reject) => { failFirst = reject })
+  const write = vi.fn().mockReturnValueOnce(firstWrite).mockResolvedValue(undefined)
+  const persist = new SettingsPersist(write, 1000, base)
+  const states: Array<string | undefined> = []
+  persist.onStatus = state => states.push(state)
+  const draft = (n: number) => ({ ...base, swarm: { ...base.swarm, max_concurrent: n } })
+  persist.schedule(draft(2))
+  const older = persist.flush()
+  persist.schedule(draft(3))
+  const newer = persist.flush()
+  failFirst(new Error("offline"))
+  await expect(older).rejects.toThrow("offline")
+  await newer
+  // The newer draft's write landed, so the stale failure never shows.
+  expect(states).toEqual(["saving", "saving", "saved"])
+})
+
+it("stops reporting once the sheet is disposed", async () => {
+  let finish!: () => void
+  const write = vi.fn().mockReturnValue(new Promise<void>((done) => { finish = done }))
+  const persist = new SettingsPersist(write, 1000, base)
+  const states: Array<string | undefined> = []
+  persist.onStatus = state => states.push(state)
+  persist.schedule({ ...base, swarm: { ...base.swarm, max_concurrent: 2 } })
+  const pending = persist.flush()
+  persist.dispose()
+  finish()
+  await pending
+  expect(states).toEqual(["saving"])
+})

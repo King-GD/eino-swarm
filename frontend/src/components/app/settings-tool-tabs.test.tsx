@@ -111,10 +111,11 @@ describe("tool settings tabs", () => {
     for (const query of ["文件", "读取文件", "分页", "read"]) {
       view.rerender(<ToolsSettings settings={base} catalog={tools} onChange={onChange} query={query} />)
       expect(screen.getByRole("tab", { name: "内置工具" })).toHaveAttribute("aria-selected", "true")
-      expect(screen.getByRole("switch", { name: /read.*读取文件/ })).toBeVisible()
+      // The localized title leads; the tool id stays as the stable handle.
+      expect(screen.getByRole("switch", { name: /读取文件.*read/ })).toBeVisible()
       expect(screen.queryByText("future_tool")).toBeNull()
     }
-    fireEvent.click(screen.getByRole("switch", { name: /read.*读取文件/ }))
+    fireEvent.click(screen.getByRole("switch", { name: /读取文件.*read/ }))
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({
       tools: expect.objectContaining({ disabled: ["read"] }),
     }))

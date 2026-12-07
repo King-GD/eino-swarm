@@ -1,4 +1,4 @@
-import { ChevronRight, Loader2, Plus, RefreshCw, Trash2 } from "lucide-react"
+import { ChevronRight, Loader2, Plus, RefreshCw, Server, Trash2 } from "lucide-react"
 import { useEffect, useState } from "react"
 
 import { Badge } from "@/components/ui/badge"
@@ -15,6 +15,7 @@ import {
 import { api } from "@/lib/api"
 import { accountChoiceLabel, accountModelRows, officialModelLock, serverStartsConversations } from "@/lib/account-models"
 import { chromeTypeClass } from "@/lib/chrome-type"
+import { conversationModelDisplay } from "@/lib/models"
 import { policyConfigurable } from "@/lib/model-policy"
 import { firstByteTimeoutSettingsKey } from "@/lib/model-timeouts"
 import { formatTokens, mergeModelContext } from "@/lib/usage"
@@ -76,6 +77,13 @@ export function ModelsTab({
   const currentPolicy = useApp((s) => s.meta?.model_policy) ?? settings.model_policy
   const officialOnly = mode === undefined || (currentPolicy ? officialModelLock(account, currentPolicy) : mode !== "local")
   const serverStarts = serverStartsConversations(settings.models.default_source, accountReady) && !officialOnly
+  // Same list, same resolution as the composer's model menu. A managed
+  // account or a non-configurable policy has no editable model choice here,
+  // so the row would describe a decision this account cannot make.
+  const thread = useApp((s) => s.threads.find((row) => row.id === s.activeId))
+  const conversation = thread && !officialOnly && currentPolicy?.configurable !== false
+    ? conversationModelDisplay(listed, thread.provider_id || activeDefaultProvider, thread.model, t("model.fallback"))
+    : undefined
   const scopedDefault = Boolean(currentPolicy?.scope && (currentPolicy.mode === "local" || currentPolicy.capability_status))
   const conversationBinding = settings.models.bindings?.conversation
   const legacyDefault = serverStarts && !currentPolicy ? undefined : settings.models.default
@@ -195,12 +203,23 @@ export function ModelsTab({
       title={t("settings.models.title")}
       description={t("settings.models.desc")}
     >
+      {conversation && !query.trim() ? (
+        <div data-settings-current-model="" className="settings-current-model">
+          <span>{t("settings.currentConversationModel")}</span>
+          <strong data-unavailable={conversation.unavailable ? "true" : undefined}>
+            {conversation.label}
+            {conversation.unavailable ? (
+              <span className="settings-current-model-note">{t("model.unavailable")}</span>
+            ) : null}
+          </strong>
+        </div>
+      ) : null}
       <AccountModelsCard settings={settings} onChange={onChange} query={query} />
       {officialOnly ? null : settings.model_policy ? <FunctionalModels settings={settings} onChange={onChange} query={query} /> : <AuxiliaryModels settings={settings} onChange={onChange} query={query} />}
       <OptionalAIFeatures settings={settings} onChange={onChange} onFlush={onFlush} query={query} />
       {officialOnly || settings.model_policy ? null : <SearchSettingsPanel settings={settings} onChange={onChange} query={query} />}
 
-      {officialOnly ? null : <SettingsSection
+      {officialOnly ? null : <SettingsSection icon={<Server aria-hidden="true" />}
         title={t("accountModels.ownTitle")}
         description={noOwnProvider(settings) ? t("accountModels.ownEmpty") : t("accountModels.ownDesc")}
       >

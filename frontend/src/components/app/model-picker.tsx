@@ -15,7 +15,7 @@ import {
   CommandList,
 } from "@/components/ui/command"
 import { officialModelLock } from "@/lib/account-models"
-import { displayedModel, groupModels, modelChoiceId } from "@/lib/models"
+import { conversationModelDisplay, displayedModel, groupModels, modelChoiceId } from "@/lib/models"
 import { chromeTypeClass } from "@/lib/chrome-type"
 import type { ModelInfo } from "@/lib/types"
 import { cn } from "@/lib/utils"
@@ -74,10 +74,13 @@ export function ModelPicker({
   // contains. A known name that left the list stays on the button.
   const followsDefault = Boolean(defaultLabel && !providerId && !model)
   const selected = followsDefault ? undefined : displayedModel(models, providerId, model)
-  const unavailable = Boolean((model?.trim() && !selected) || (selected && !selected.ready))
+  const shown = conversationModelDisplay(models, providerId, model, t("model.fallback"))
+  // Following the caller's default is never "unavailable": nothing is stored
+  // to compare against the catalog yet.
+  const unavailable = followsDefault ? false : shown.unavailable
   const label = locked
     ? account?.label || t("model.fallback")
-    : followsDefault ? defaultLabel : selected?.label || selected?.model || model?.trim() || t("model.fallback")
+    : followsDefault ? defaultLabel : shown.label
 
   useLayoutEffect(() => {
     if (open && !disabled && !dialogMenu) inputRef.current?.focus({ preventScroll: true })
