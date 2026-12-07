@@ -294,8 +294,15 @@ test("the portrait debug entry names the target mode and can be cancelled", asyn
   const saves: Array<{ product?: { mode?: string } }> = []
   await page.route("**/api/settings", async (route) => {
     if (route.request().method() !== "PUT") return route.fallback()
-    saves.push(route.request().postDataJSON())
-    await route.fallback()
+    const save = route.request().postDataJSON()
+    saves.push(save)
+    // product-mode.spec.ts covers persistence with its own server.
+    const response = await request.get("/api/settings")
+    const { settings } = await response.json()
+    await route.fulfill({
+      response,
+      json: { settings: { ...settings, product: { ...settings.product, ...save.product } } },
+    })
   })
   await page.goto("/")
   const menu = await accountMenu(page)
@@ -344,9 +351,14 @@ test("the portrait debug entry names the target mode and can be cancelled", asyn
   await portrait.click()
   await portrait.click()
   await portrait.click()
-  await switchMode.click()
-  await expect.poll(() => saves.length).toBe(1)
+  const [saved] = await Promise.all([
+    page.waitForResponse((response) => response.url().endsWith("/api/settings") && response.request().method() === "PUT"),
+    switchMode.click(),
+  ])
+  expect(saved.ok()).toBe(true)
+  expect(saves).toHaveLength(1)
   expect(saves[0]).toMatchObject({ product: { mode: "fofa" } })
+  expect((await (await request.get("/api/meta")).json()).product_mode).toBe("local")
 })
 
 test("a refused system-browser open tells the reader to copy the link", async ({ page, request }, testInfo) => {
