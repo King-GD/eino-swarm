@@ -3151,8 +3151,10 @@ question. `answers` is `{ "<question_id>": { "answers": ["label or free text"] }
 Question IDs are the host-normalized IDs (`test-window` becomes `test_window`),
 not necessarily the spelling in the model's raw `ask_user` tool call.
 Option IDs use the same normalization; an omitted or unusable ID falls back to
-the normalized label. PC and phone apply this existing host rule to both live
-and replayed tool calls. Display labels and submitted labels remain unchanged.
+the normalized label. PC and phone apply this host rule to both live and
+replayed tool calls. A question may include `recommended_option_id` referencing
+a regular option. The clients put that option first and display a localized
+suffix. Answers carry the original option label.
 `text` is Other for every unanswered question (composer Enter while waiting).
 Blank text leaves the question unanswered. `409 idle` means there is no
 question waiting. `409 ask_mismatch` means the identity changed or the answer

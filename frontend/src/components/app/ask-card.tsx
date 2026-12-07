@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useId, useState } from "react"
 import { useShallow } from "zustand/react/shallow"
 
 import { AskMark } from "@/components/app/ask-mark"
@@ -171,7 +171,7 @@ function AskQuestionBlock({
   onOther: (text: string) => void
 }) {
   const t = useT()
-  const promptId = `ask-prompt-${question.id}`
+  const promptId = useId()
   const otherOn = pickId === ASK_OTHER_ID
 
   return (
@@ -196,7 +196,9 @@ function AskQuestionBlock({
       >
         {question.options.map((o, i) => {
           const selected = pickId === o.id
-          const label = o.id === ASK_OTHER_ID ? t("ask.other") : o.label
+          const label = o.id === ASK_OTHER_ID ? t("ask.other") : o.label +
+            (o.id === question.recommended_option_id ? t("ask.recommendedSuffix") : "")
+          const descriptionId = o.description ? `${promptId}-option-${i}` : undefined
           return (
             <button
               key={o.id}
@@ -206,6 +208,7 @@ function AskQuestionBlock({
               disabled={busy}
               data-testid={`ask-option-${o.id}`}
               aria-label={label}
+              aria-describedby={descriptionId}
               className={cn(
                 "flex items-center gap-3 rounded-lg px-2 py-2.5 text-left text-(length:--chrome-font-size) transition-colors",
                 "hover:bg-muted hover:text-accent-foreground",
@@ -220,7 +223,7 @@ function AskQuestionBlock({
               <span className="min-w-0 flex-1">
                 <span className="block leading-snug">{label}</span>
                 {o.description ? (
-                  <span className="mt-0.5 block text-xs text-muted-foreground">
+                  <span id={descriptionId} className="mt-0.5 block text-xs text-muted-foreground">
                     {o.description}
                   </span>
                 ) : null}

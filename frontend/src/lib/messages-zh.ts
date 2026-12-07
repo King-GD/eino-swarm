@@ -254,6 +254,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   "ask.needsYou": "需要你选择",
   "ask.hint": "选一项才能继续。",
   "ask.other": "其他",
+  "ask.recommendedSuffix": "（推荐）",
   "ask.otherPlaceholder": "输入其他答案",
   "ask.submit": "提交",
 
