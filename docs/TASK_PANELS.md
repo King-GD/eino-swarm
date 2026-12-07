@@ -14,6 +14,10 @@ The example uses the local client's `dump --format=json` batch stream, then prob
 
 ## Map semantics
 
+Each call to the map's data source starts a fresh collection and replaces the
+displayed results as progress arrives. Batches from the CLI accumulate within
+one call.
+
 Country shading counts this run's collected assets after identity deduplication; it is not a global FOFA aggregate or proof of enterprise ownership. Identity includes the recorded IP:port, protocol and logical origin; equivalent omitted/explicit HTTP80 or HTTPS443 ports identify one asset and one probe. The palette has a logarithmic scale and labeled legend. Starting/completed checks update geographic markers. Colocated assets are grouped without invented jitter. Missing/invalid coordinates remain in counters and are listed as unlocated; country centroids are never used as asset locations. FOFA coordinates are reported geolocation rather than verified physical positions. Bundled Natural Earth boundary source/version is recorded in `frontend/src/task-panels/fofa-world-map/SOURCE.md`.
 
 HTTP checks connect directly to the recorded IP:port, preserving the logical Host/SNI. They issue one GET, do not follow redirects, do not retry, ignore environment proxies, validate TLS normally and retain no response body. Any valid HTTP response, including 403/404, is responsive. Timeout, TLS, connection and cancellation are separate observations; no response does not prove that an asset is offline. Non-Web records are skipped. The source performs no additional-port discovery.
