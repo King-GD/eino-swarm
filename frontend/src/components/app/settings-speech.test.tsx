@@ -252,3 +252,20 @@ describe("Speech settings", () => {
     expect(document.querySelectorAll("datalist option")).toHaveLength(0)
   })
 })
+
+describe("inline speech sections", () => {
+  // The row owns the switch when the section is embedded in Optional AI
+  // features; a second switch inside the panel would be a different control
+  // for the same saved value.
+  it("leaves the direction switch to the embedding row", () => {
+    useApp.setState({ meta: { product_mode: "local" } as Meta })
+    const speech = defaultSpeechSettings()
+    speech.input = { ...speech.input, enabled: true, source: "custom", base_url: "http://speech.invalid/v1" }
+    const settings = { speech, models: { default: "", providers: [] } } as unknown as Settings
+    render(<SpeechSettings inline kind="input" settings={settings} onChange={vi.fn()} onFlush={async () => {}} />)
+    expect(screen.queryByText("Enabled")).toBeNull()
+    expect(screen.queryByRole("switch")).toBeNull()
+    expect(screen.getByLabelText("API base URL")).toBeVisible()
+    expect(screen.queryByText("Read aloud")).toBeNull()
+  })
+})

@@ -17,6 +17,14 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Changed
 
+- Settings uses one content column, grouping rhythm and control alignment across
+  every category, with section glyphs beside the existing text names. Optional AI
+  features switch inline; voice input and read aloud expand in place and stay on
+  when their settings are collapsed. The category rail reports saving, saved and
+  unsaved changes for the newest draft, and the Models page names the active
+  conversation's effective model.
+- Settings shows localized tool titles ahead of their stable tool IDs, and
+  backup, model and editor controls keep one width and reach a narrow window.
 - Open verified goals show check progress in the goal strip. The completion
   notice opens the original verification command and output on Desktop, Web
   and paired phones.

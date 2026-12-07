@@ -27,8 +27,18 @@ export function speechFeatureEnabled(value: Connection, gatewayMode: boolean, sn
 export const speechSettingsSearch = "speech voice microphone audio asr tts transcription read aloud 语音 麦克风 录音 识别 朗读 音色"
 export const speechVoiceLabels = ["speech.voice", "speech.voiceZh", "speech.voiceEn"] as const
 
-export function SpeechSettings({ settings, onChange, onFlush, query: searchQuery = "", kind, modelPicker }: {
-  settings: Settings; onChange: (settings: Settings) => void; onFlush: () => Promise<void>; query?: string; kind?: Kind; modelPicker?: ReactNode
+export function editableSpeech(settings: Settings, legacyEndpoint: boolean) {
+  const raw = defaultSpeechSettings(settings.speech)
+  // The provider/custom form has no account choice. A model-policy page keeps
+  // source "account", which is the signed-in recognition or speech role.
+  return legacyEndpoint ? { ...raw,
+    input: raw.input.source === "account" ? { ...raw.input, source: "custom" as const } : raw.input,
+    output: raw.output.source === "account" ? { ...raw.output, source: "custom" as const } : raw.output,
+  } : raw
+}
+
+export function SpeechSettings({ settings, onChange, onFlush, query: searchQuery = "", kind, modelPicker, inline = false }: {
+  settings: Settings; onChange: (settings: Settings) => void; onFlush: () => Promise<void>; query?: string; kind?: Kind; modelPicker?: ReactNode; inline?: boolean
 }) {
   const t = useT()
   const query = settingsMatch(searchQuery, t("speech.title"), speechSettingsSearch) ? "" : searchQuery
@@ -40,14 +50,8 @@ export function SpeechSettings({ settings, onChange, onFlush, query: searchQuery
   const inputAllowed = kind ? kind === "input" : legacyLocal || policyAllows(settings.model_policy, "transcription")
   const outputAllowed = kind ? kind === "output" : legacyLocal || policyAllows(settings.model_policy, "speech")
   const snapshot = useApp((store) => store.meta?.speech)
-  const raw = defaultSpeechSettings(settings.speech)
-  // The provider/custom form has no account choice. A model-policy page keeps
-  // source "account", which is the signed-in recognition or speech role.
   const legacyEndpoint = local && !settings.model_policy
-  const speech = legacyEndpoint ? { ...raw,
-    input: raw.input.source === "account" ? { ...raw.input, source: "custom" as const } : raw.input,
-    output: raw.output.source === "account" ? { ...raw.output, source: "custom" as const } : raw.output,
-  } : raw
+  const speech = editableSpeech(settings, legacyEndpoint)
   const [models, setModels] = useState<Partial<Record<Kind, string[]>>>({})
   const [discovering, setDiscovering] = useState<Kind>()
   const discovery = useRef<AbortController | undefined>(undefined)
@@ -129,7 +133,7 @@ export function SpeechSettings({ settings, onChange, onFlush, query: searchQuery
   }
   return <>
     {inputAllowed ? <SettingsSection title={kind ? undefined : t("speech.input")} description={kind ? undefined : t("speech.description")}>
-      {enableSwitch("input")}
+      {!inline && enableSwitch("input")}
       {!kind || enabled("input") ? <>
         {settings.model_policy && modelPicker ? modelPicker : connection("input", speech.input)}
         {gateway("input") ? parameters("input") : <>
@@ -140,7 +144,7 @@ export function SpeechSettings({ settings, onChange, onFlush, query: searchQuery
       </> : null}
     </SettingsSection> : null}
     {outputAllowed ? <SettingsSection title={kind ? undefined : t("speech.output")}>
-      {enableSwitch("output")}
+      {!inline && enableSwitch("output")}
       {!kind || enabled("output") ? <>
         {settings.model_policy && modelPicker ? modelPicker : connection("output", speech.output)}
         {gateway("output") ? parameters("output") : <>

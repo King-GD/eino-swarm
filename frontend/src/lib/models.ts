@@ -119,6 +119,25 @@ export function displayedModel(
   )
 }
 
+/** What the composer's model button shows for one conversation, plus the
+ *  unavailable state it paints. Settings shows the same text so switching
+ *  conversations or re-listing the catalog cannot make the two entries
+ *  disagree: an alias stays the alias, and a stored name that left the list
+ *  stays on screen as unavailable instead of silently turning into a default. */
+export function conversationModelDisplay(
+  models: ModelInfo[],
+  providerId: string | undefined,
+  model: string | undefined,
+  fallbackLabel: string,
+): { label: string; unavailable: boolean } {
+  const selected = displayedModel(models, providerId, model)
+  const named = model?.trim() ?? ""
+  return {
+    label: selected?.label || selected?.model || named || fallbackLabel,
+    unavailable: Boolean((named && !selected) || (selected && !selected.ready)),
+  }
+}
+
 /** A catalog-order default is remembered on the conversation. A user setting
  *  is not: later changes to that setting must still apply. */
 export function rememberedCatalogModel(

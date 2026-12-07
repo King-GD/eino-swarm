@@ -112,32 +112,39 @@ function activePanel() {
   return document.querySelector('[role="tabpanel"][data-state="active"]')
 }
 
+/** The rail's save notice. One element owns every save state. */
+function saveNotice() {
+  const node = document.querySelector<HTMLElement>(".settings-save-status")
+  if (!node) throw new Error("save notice missing")
+  return node
+}
+
 async function waitSettingsLoaded() {
   await waitFor(() =>
     expect(screen.getByRole("heading", { name: "General" })).toBeVisible(),
   )
 }
 
-describe("Settings dialog", () => {
-  beforeEach(() => {
-    vi.mocked(api.startRemoteLogin).mockReset()
-    vi.mocked(api.settings).mockReset()
-    vi.mocked(api.settings).mockResolvedValue(base)
-    vi.mocked(api.tools).mockResolvedValue({ catalog: [], enabled: [] })
-    vi.mocked(api.mcpServers).mockResolvedValue([])
-    vi.mocked(api.mcpPolicy).mockResolvedValue(5)
-    vi.mocked(api.saveSettings).mockReset()
-    vi.mocked(api.saveSettings).mockResolvedValue(base)
-    vi.mocked(api.remoteStatus).mockResolvedValue({
-      enabled: false,
-      hub_url: "",
-      has_token: false,
-      online: false,
-    })
-    vi.mocked(api.remoteBindings).mockResolvedValue([])
-    useApp.setState({ meta: { product_mode: "local" } as Meta })
+beforeEach(() => {
+  vi.mocked(api.startRemoteLogin).mockReset()
+  vi.mocked(api.settings).mockReset()
+  vi.mocked(api.settings).mockResolvedValue(base)
+  vi.mocked(api.tools).mockResolvedValue({ catalog: [], enabled: [] })
+  vi.mocked(api.mcpServers).mockResolvedValue([])
+  vi.mocked(api.mcpPolicy).mockResolvedValue(5)
+  vi.mocked(api.saveSettings).mockReset()
+  vi.mocked(api.saveSettings).mockResolvedValue(base)
+  vi.mocked(api.remoteStatus).mockResolvedValue({
+    enabled: false,
+    hub_url: "",
+    has_token: false,
+    online: false,
   })
+  vi.mocked(api.remoteBindings).mockResolvedValue([])
+  useApp.setState({ meta: { product_mode: "local" } as Meta })
+})
 
+describe("Settings dialog", () => {
   it.each([
     ["signed out without a profile", undefined],
     ["signed in with a retained profile", { state: "ready", models: 1, profile: { presentation: "full" } }],
@@ -149,10 +156,10 @@ describe("Settings dialog", () => {
     vi.mocked(api.settings).mockResolvedValue({ ...base, speech, model_policy })
     useApp.setState({ meta: { product_mode: "fofa", account_models, model_policy } as Meta })
     renderDialog({ initialSection: "speech" })
-    fireEvent.click(await screen.findByRole("button", { name: "Configure Voice input" }))
-    expect(screen.getByRole("dialog", { name: "Voice input" })).toBeVisible()
+    await screen.findByRole("switch", { name: "Voice input" })
+    expect(screen.getByRole("group", { name: "Voice input" })).toBeVisible()
     expect(screen.queryByRole("tab", { name: "Speech" })).toBeNull()
-    expect(within(screen.getByRole("dialog", { name: "Voice input" })).queryByTestId("account-models-card")).toBeNull()
+    expect(within(screen.getByRole("group", { name: "Voice input" })).queryByTestId("account-models-card")).toBeNull()
     expect(screen.queryByRole("heading", { name: "Read aloud" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Add a provider" })).toBeNull()
     expect(screen.queryByRole("combobox", { name: "Model list" })).toBeNull()
@@ -168,15 +175,15 @@ describe("Settings dialog", () => {
     renderDialog({ initialSection: "models" })
     await screen.findByRole("heading", { name: "Models", level: 2 })
     expect(screen.getByRole("button", { name: "Add a provider" })).toBeVisible()
-    expect(screen.getByRole("button", { name: "Configure Voice input" })).toBeVisible()
+    expect(screen.getByRole("switch", { name: "Voice input" })).toBeVisible()
     expect(screen.queryByRole("tab", { name: "Speech" })).toBeNull()
   })
 
   it("saves voice switches from Models without rewriting the model configuration", async () => {
     useApp.setState({ meta: { product_mode: "local" } as Meta })
     renderDialog({ initialSection: "models" })
-    fireEvent.click(await screen.findByRole("button", { name: "Configure Voice input" }))
-    expect(screen.getByRole("dialog", { name: "Voice input" })).toBeVisible()
+    await screen.findByRole("switch", { name: "Voice input" })
+    expect(screen.getByRole("group", { name: "Voice input" })).toBeVisible()
     expect(screen.queryByRole("tab", { name: "Speech" })).toBeNull()
     fireEvent.click(screen.getByRole("switch", { name: "Voice input" }))
     await waitFor(() => expect(api.saveSettings).toHaveBeenCalled())
@@ -192,7 +199,7 @@ describe("Settings dialog", () => {
     await waitSettingsLoaded()
     fireEvent.change(screen.getByLabelText("Search settings"), { target: { value: query } })
     expect(await screen.findByRole("tab", { name: "Models" })).toHaveAttribute("aria-selected", "true")
-    expect(screen.getByRole("button", { name: "Configure Voice input" })).toBeVisible()
+    expect(screen.getByRole("switch", { name: "Voice input" })).toBeVisible()
     expect(screen.queryByRole("tab", { name: "Speech" })).toBeNull()
     fireEvent.change(screen.getByLabelText("Search settings"), { target: { value: "" } })
     expect(screen.getByRole("tab", { name: "Models" })).toHaveAttribute("aria-selected", "true")
@@ -213,7 +220,7 @@ describe("Settings dialog", () => {
     try {
       renderDialog({ initialSection: "models", onOpenChange })
       fireEvent.click(await screen.findByRole("button", { name: "Configure Voice input" }))
-      const input = within(screen.getByRole("dialog", { name: "Voice input" }))
+      const input = within(screen.getByRole("group", { name: "Voice input" }))
       fireEvent.change(input.getByLabelText("API base URL"), { target: { value: "http://speech.invalid/v1" } })
       fireEvent.click(input.getByRole("button", { name: "Discover models" }))
       await waitFor(() => expect(api.saveSettings).toHaveBeenCalledOnce())
@@ -224,12 +231,12 @@ describe("Settings dialog", () => {
       await waitFor(() => expect(fetcher).toHaveBeenCalledOnce())
       expect(fetcher.mock.calls[0][0]).toBe("/api/audio/models")
       vi.mocked(api.saveSettings).mockReturnValueOnce(new Promise((done) => { finishSave = done }))
-      fireEvent.click(input.getByRole("button", { name: "Close" }))
+      fireEvent.click(screen.getByRole("button", { name: "Configure Voice input" }))
       fireEvent.click(screen.getByRole("button", { name: "Configure Read aloud" }))
       fireEvent.change(screen.getByLabelText("Default voice ID"), { target: { value: "speaker" } })
       fireEvent.change(screen.getByLabelText("Chinese voice ID"), { target: { value: "chinese-speaker" } })
       fireEvent.change(screen.getByLabelText("English voice ID"), { target: { value: "english-speaker" } })
-      fireEvent.click(within(screen.getByRole("dialog", { name: "Read aloud" })).getByRole("button", { name: "Close" }))
+      fireEvent.click(screen.getByRole("button", { name: "Configure Read aloud" }))
       fireEvent.click(screen.getByRole("button", { name: "Back to app" }))
       await waitFor(() => expect(api.saveSettings).toHaveBeenCalledTimes(2))
       expect(onOpenChange).not.toHaveBeenCalled()
@@ -254,7 +261,7 @@ describe("Settings dialog", () => {
       output: { ...speech.output, ready: false, label: "" },
     } } as unknown as Meta })
     renderDialog({ initialSection: "speech" })
-    fireEvent.click(await screen.findByRole("button", { name: "Configure Voice input" }))
+    await screen.findByRole("switch", { name: "Voice input" })
     fireEvent.click(screen.getByRole("switch", { name: "Voice input" }))
     await waitFor(() => expect(api.saveSettings).toHaveBeenCalled())
     const patch = vi.mocked(api.saveSettings).mock.lastCall![0]
@@ -591,7 +598,7 @@ describe("Settings dialog", () => {
       await screen.findByRole("heading", { name: "通用" })
       fireEvent.change(screen.getByLabelText("搜索设置"), { target: { value: "分页" } })
       expect(screen.getByRole("tab", { name: "工具" })).toHaveAttribute("aria-selected", "true")
-      expect(await screen.findByRole("switch", { name: /read.*读取文件/ })).toBeVisible()
+      expect(await screen.findByRole("switch", { name: /读取文件.*read/ })).toBeVisible()
     } finally {
       dialog.unmount()
       useApp.setState({ locale })
@@ -720,6 +727,11 @@ describe("Settings dialog", () => {
     fireEvent.change(screen.getByLabelText("Sub-agents at once"), { target: { value: "2" } })
     await new Promise((resolve) => setTimeout(resolve, 450))
     expect(api.saveSettings).not.toHaveBeenCalled()
+    // A refused draft never becomes a request, so the notice says unsaved
+    // without the save-failure toast a rejected write produces.
+    expect(saveNotice()).toHaveTextContent("Unsaved changes")
+    expect(saveNotice()).toHaveAttribute("data-state", "invalid")
+    expect(screen.queryByText("Couldn't save settings")).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Back to app" }))
     expect(onOpenChange).not.toHaveBeenCalled()
     expect(screen.getByLabelText("Cloud built-in tools (JSON)")).toHaveValue("[")
@@ -840,5 +852,179 @@ describe("Settings dialog", () => {
       screen.queryByRole("button", { name: "Add a provider" }),
     ).not.toBeInTheDocument()
     expect(screen.getByLabelText("Conversation width")).toBeInTheDocument()
+  })
+})
+
+describe("Settings save feedback", () => {
+  // Item 25: the notice follows the newest draft, not whichever reply the
+  // network returns last.
+  it("reports saving, then saved, then clears the notice", async () => {
+    const user = userEvent.setup()
+    renderDialog()
+    await waitSettingsLoaded()
+    await user.click(screen.getByRole("tab", { name: "Memory" }))
+    await user.click(await screen.findByRole("switch", { name: "Remember anything at all" }))
+    expect(saveNotice()).toHaveTextContent("Saving…")
+    expect(saveNotice()).toHaveAttribute("data-state", "saving")
+    await waitFor(() => expect(api.saveSettings).toHaveBeenCalledOnce())
+    await waitFor(() => expect(saveNotice()).toHaveAttribute("data-state", "saved"))
+    expect(saveNotice()).toHaveTextContent("Saved")
+    await waitFor(() => expect(saveNotice()).toBeEmptyDOMElement(), { timeout: 4000 })
+  })
+
+  it("marks a rejected write unsaved and accepts the retried draft", async () => {
+    vi.mocked(api.saveSettings).mockRejectedValueOnce(new Error("disk full"))
+    const user = userEvent.setup()
+    renderDialog()
+    await waitSettingsLoaded()
+    await user.click(screen.getByRole("tab", { name: "Personality" }))
+    const box = await screen.findByLabelText("Personal preferences")
+    fireEvent.change(box, { target: { value: "first preference" } })
+    await waitFor(() => expect(api.saveSettings).toHaveBeenCalledOnce())
+    await waitFor(() => expect(saveNotice()).toHaveAttribute("data-state", "failed"))
+    expect(saveNotice()).toHaveTextContent("Unsaved changes")
+    expect(await screen.findByRole("alert")).toHaveTextContent("disk full")
+    fireEvent.change(box, { target: { value: "second preference" } })
+    await waitFor(() => expect(api.saveSettings).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(saveNotice()).toHaveAttribute("data-state", "saved"))
+  })
+
+  it("keeps a slower older draft from claiming the newer one is saved", async () => {
+    let finishOlder!: (value: Settings) => void
+    let finishNewer!: (value: Settings) => void
+    vi.mocked(api.saveSettings)
+      .mockReturnValueOnce(new Promise<Settings>((done) => { finishOlder = done }))
+      .mockReturnValueOnce(new Promise<Settings>((done) => { finishNewer = done }))
+    const user = userEvent.setup()
+    renderDialog()
+    await waitSettingsLoaded()
+    await user.click(screen.getByRole("tab", { name: "Personality" }))
+    const box = await screen.findByLabelText("Personal preferences")
+    fireEvent.change(box, { target: { value: "older draft" } })
+    await waitFor(() => expect(api.saveSettings).toHaveBeenCalledOnce())
+    fireEvent.change(box, { target: { value: "newer draft" } })
+    expect(saveNotice()).toHaveAttribute("data-state", "saving")
+    // Let the newer draft queue its own request behind the older one.
+    await new Promise((resolve) => setTimeout(resolve, 450))
+    await act(async () => { finishOlder(base) })
+    await waitFor(() => expect(api.saveSettings).toHaveBeenCalledTimes(2))
+    expect(saveNotice()).toHaveAttribute("data-state", "saving")
+    await act(async () => { finishNewer(base) })
+    await waitFor(() => expect(saveNotice()).toHaveAttribute("data-state", "saved"))
+  })
+
+  it("forgets the last notice when the sheet reopens", async () => {
+    const user = userEvent.setup()
+    const ui = renderDialog()
+    await waitSettingsLoaded()
+    await user.click(screen.getByRole("tab", { name: "Memory" }))
+    await user.click(await screen.findByRole("switch", { name: "Remember anything at all" }))
+    await waitFor(() => expect(saveNotice()).toHaveAttribute("data-state", "saved"))
+    ui.rerender(dialogNode({ open: false }))
+    ui.rerender(dialogNode({ open: true }))
+    await waitSettingsLoaded()
+    expect(saveNotice()).toBeEmptyDOMElement()
+  })
+})
+
+describe("optional AI features", () => {
+  // A local policy makes model selection configurable; without one the sheet
+  // only reports the managed default.
+  const localPolicy = { mode: "local", configurable: true, ready: true, scope: "local" } as Meta["model_policy"]
+  const aiSettings = () => ({
+    ...base,
+    model_policy: localPolicy,
+    swarm: { ...base.swarm, composer_predictions: false, graph: false, selection_translation: false },
+  })
+
+  it("switches each feature in its own row and writes only that setting", async () => {
+    vi.mocked(api.settings).mockResolvedValue(aiSettings())
+    useApp.setState({ meta: { product_mode: "local", model_policy: localPolicy } as Meta })
+    const user = userEvent.setup()
+    renderDialog({ initialSection: "models" })
+    await screen.findByRole("heading", { name: "Models", level: 2 })
+    // No drawer: the row owns the switch.
+    expect(screen.queryByRole("dialog", { name: "Suggest a next step" })).toBeNull()
+    const naming = screen.getByRole("group", { name: "Name conversations automatically" })
+    expect(within(naming).getByText("Uses the default conversation model from local settings.")).toBeVisible()
+    await user.click(within(naming).getByRole("switch", { name: "Name conversations automatically" }))
+    await waitFor(() => expect(vi.mocked(api.saveSettings).mock.lastCall![0].swarm?.auto_title).toBe(false))
+    // The mode note explained an enabled feature; turning it off removes it.
+    expect(within(naming).queryByText("Uses the default conversation model from local settings.")).toBeNull()
+
+    const prediction = screen.getByRole("group", { name: "Suggest a next step" })
+    expect(within(prediction).queryByRole("combobox", { name: "Model" })).toBeNull()
+    await user.click(within(prediction).getByRole("switch", { name: "Suggest a next step" }))
+    expect(within(prediction).getByRole("combobox", { name: "Model" })).toBeVisible()
+    await waitFor(() => expect(vi.mocked(api.saveSettings).mock.lastCall![0].swarm?.composer_predictions).toBe(true))
+    expect(vi.mocked(api.saveSettings).mock.lastCall![0].swarm?.graph).toBeUndefined()
+
+    const graph = screen.getByRole("group", { name: "Work graph" })
+    await user.click(within(graph).getByRole("switch", { name: "Work graph" }))
+    await waitFor(() => expect(vi.mocked(api.saveSettings).mock.lastCall![0].swarm?.graph).toBe(true))
+    expect(within(graph).queryByRole("combobox")).toBeNull()
+
+    const translation = screen.getByRole("group", { name: "Translation" })
+    expect(within(translation).queryByRole("combobox", { name: "Translation Provider" })).toBeNull()
+    await user.click(within(translation).getByRole("switch", { name: "Translation" }))
+    expect(within(translation).getByRole("combobox", { name: "Translation Provider" })).toBeVisible()
+    await waitFor(() => expect(vi.mocked(api.saveSettings).mock.lastCall![0].swarm?.selection_translation).toBe(true))
+    // The other three switches keep their own state.
+    expect(within(prediction).getByRole("switch", { name: "Suggest a next step" })).toBeChecked()
+    expect(within(graph).getByRole("switch", { name: "Work graph" })).toBeChecked()
+    expect(within(naming).getByRole("switch", { name: "Name conversations automatically" })).not.toBeChecked()
+  })
+
+  it("explains a feature whose service is not configured yet", async () => {
+    useApp.setState({ meta: { product_mode: "local", model_policy: localPolicy, configured: false } as Meta })
+    vi.mocked(api.settings).mockResolvedValue({ ...base, model_policy: localPolicy, swarm: { ...base.swarm, composer_predictions: true } })
+    renderDialog({ initialSection: "models" })
+    const prediction = await screen.findByRole("group", { name: "Suggest a next step" })
+    expect(within(prediction).getByRole("status")).toHaveTextContent("Needs configuration")
+  })
+})
+
+describe("inline speech settings", () => {
+  const group = (name: string) => screen.getByRole("group", { name })
+
+  it("expands voice input in place on the first enable and keeps it on when collapsed", async () => {
+    const user = userEvent.setup()
+    renderDialog({ initialSection: "models" })
+    await screen.findByRole("heading", { name: "Models", level: 2 })
+    const input = group("Voice input")
+    const toggle = within(input).getByRole("switch", { name: "Voice input" })
+    expect(toggle).not.toBeChecked()
+    // Nothing to expand before the direction is on.
+    expect(screen.queryByRole("button", { name: "Configure Voice input" })).toBeNull()
+    await user.click(toggle)
+    await waitFor(() => expect(vi.mocked(api.saveSettings).mock.lastCall![0].speech?.input.enabled).toBe(true))
+    expect(within(group("Read aloud")).getByRole("switch", { name: "Read aloud" })).not.toBeChecked()
+    expect(vi.mocked(api.saveSettings).mock.lastCall![0].speech?.output.enabled).toBe(false)
+    const configure = screen.getByRole("button", { name: "Configure Voice input" })
+    expect(configure).toHaveAttribute("aria-expanded", "true")
+    expect(within(input).getByRole("combobox", { name: "Microphone" })).toBeVisible()
+    expect(screen.queryByRole("dialog", { name: "Voice input" })).toBeNull()
+    await user.click(configure)
+    expect(configure).toHaveAttribute("aria-expanded", "false")
+    expect(within(input).queryByRole("combobox", { name: "Microphone" })).toBeNull()
+    expect(toggle).toBeChecked()
+    expect(screen.queryByRole("dialog", { name: "Voice input" })).toBeNull()
+  })
+
+  it("keeps the direction's saved parameters after collapsing and reopening", async () => {
+    const speech = defaultSpeechSettings()
+    speech.input = { ...speech.input, enabled: true, source: "custom", base_url: "http://speech.invalid/v1", model: "voice-model" }
+    vi.mocked(api.settings).mockResolvedValue({ ...base, speech })
+    renderDialog({ initialSection: "models" })
+    await screen.findByRole("heading", { name: "Models", level: 2 })
+    const configure = await screen.findByRole("button", { name: "Configure Voice input" })
+    expect(configure).toHaveAttribute("aria-expanded", "false")
+    fireEvent.click(configure)
+    const input = group("Voice input")
+    expect(within(input).getByDisplayValue("http://speech.invalid/v1")).toBeVisible()
+    fireEvent.click(configure)
+    expect(within(input).queryByDisplayValue("http://speech.invalid/v1")).toBeNull()
+    fireEvent.click(configure)
+    expect(within(input).getByDisplayValue("http://speech.invalid/v1")).toBeVisible()
   })
 })
