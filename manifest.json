@@ -1,0 +1,117 @@
+{
+  "baseline": "6c008c2802f13b2e166cd09355c1ed5d3aa4b193",
+  "candidate": "816a1159d0214ca4a979596d025687bbe54ca35f",
+  "surface": "Chromium against the built app with an isolated offline provider",
+  "images": {
+    "baseline/01-general.png": {
+      "sha256": "0be5a863987ac1eeaea367ed78d9c0c7e5d78d045491a97534f8d0bdc2970d6d",
+      "width": 1440,
+      "height": 1000
+    },
+    "baseline/02-personality.png": {
+      "sha256": "eea6637fa1b4eea9245fcfe9e9dde164baa49eb3e85ad6c8a7e1a0bc73d65446",
+      "width": 1440,
+      "height": 1000
+    },
+    "baseline/03-tools.png": {
+      "sha256": "a5a44d3d5ff5c1703885ea87fff7ff2807fbe52f77fc59c0c4ab507540c84e24",
+      "width": 1440,
+      "height": 1000
+    },
+    "baseline/04-models.png": {
+      "sha256": "c88fb5be2e38dc7dedf1b1d97444df7a21e4e03bc1f3f90a6930a2f24eab77be",
+      "width": 1440,
+      "height": 1000
+    },
+    "baseline/05-backup-narrow.png": {
+      "sha256": "c2c9441b421b0de2ee239b515c118f8c2a28cc2553343373d31edb890ba4c3e7",
+      "width": 440,
+      "height": 900
+    },
+    "candidate/00-composer-model.png": {
+      "sha256": "93204d60837710b0ca0cab8af4cb92cbb2b8c2c7c5f11058e1785c93366ccf80",
+      "width": 88,
+      "height": 31
+    },
+    "candidate/01-general.png": {
+      "sha256": "2205f5b7a1ca0ed3023d83c39badbfd66c83054afa4912d03d01115c84ff66e7",
+      "width": 1440,
+      "height": 1000
+    },
+    "candidate/02-personality.png": {
+      "sha256": "44bbebfde53e96562959e7c592243779db0e7dffe9f7b39eac5d552d59ce4dcd",
+      "width": 1440,
+      "height": 1000
+    },
+    "candidate/03-tools.png": {
+      "sha256": "a2a3b117b7e8347d70dbf544570108141afa9c4a887b965c9da8ee1fceb6ecf6",
+      "width": 1440,
+      "height": 1000
+    },
+    "candidate/04-current-model.png": {
+      "sha256": "9728ad59b85c0742c9154843e03f2b8d7333c0c7dae72a96fcf8b858db6addae",
+      "width": 1440,
+      "height": 1000
+    },
+    "candidate/04-models.png": {
+      "sha256": "2fedbecdbc5262522aacb5dfba9d4f93c918b17526b12ec700393b48ec5759fb",
+      "width": 1440,
+      "height": 1000
+    },
+    "candidate/05-backup-narrow.png": {
+      "sha256": "5fda998871bca6d9f453f16b928194effb1325e31fbd7010dfe32494f4761e7b",
+      "width": 440,
+      "height": 900
+    },
+    "candidate/06-saving.png": {
+      "sha256": "a17b8a8971665bde3d8dd7b245539b8db46135be3bc9ebb2358d48e8926523d5",
+      "width": 1440,
+      "height": 1000
+    },
+    "candidate/07-saved.png": {
+      "sha256": "256b147ac4cdc6147a9740d698376acdf462fb661c14b96b70634863ca2845b1",
+      "width": 1440,
+      "height": 1000
+    },
+    "candidate/08-unsaved.png": {
+      "sha256": "2c86830b9a705fa1fa6447f69174c8cd859404f8aa6a2f6b4ab8b31b96c862ac",
+      "width": 1440,
+      "height": 1000
+    },
+    "candidate/09-inline-ai.png": {
+      "sha256": "16ae1838fa3ab6177528e422ddea06a36ded860e2d6d62406fce6660a9a0b162",
+      "width": 1440,
+      "height": 1000
+    },
+    "candidate/10-voice-input-expanded.png": {
+      "sha256": "e9f487a24af7e93874d39f64880eb1378d5a79895c6a866c00b3c67e4d29e749",
+      "width": 1440,
+      "height": 1000
+    },
+    "candidate/10-read-aloud-expanded.png": {
+      "sha256": "0ab0545e721b4fd21b576910ad5a83fc514e9f41c720e55a41796ce5374f8034",
+      "width": 1440,
+      "height": 1000
+    },
+    "candidate/11-voice-input-collapsed.png": {
+      "sha256": "52f2a73c8a387f0f16d63f5928b328869cacaa70c8f1d88d9b3b9bb900879763",
+      "width": 1440,
+      "height": 1000
+    },
+    "candidate/11-read-aloud-collapsed.png": {
+      "sha256": "95893f4e0089c0a568473e3c4df82a5fc9959ee3b045d959ccdf7a320ce5e791",
+      "width": 1440,
+      "height": 1000
+    },
+    "candidate/12-tools-zh.png": {
+      "sha256": "c04200223ec4d92b0e59be509e8d2f73d7f40e1bb0db063c549077ec8fe2ad8d",
+      "width": 1440,
+      "height": 1000
+    },
+    "candidate/13-ai-zh.png": {
+      "sha256": "fdecc5a20cb601ada14e79e732efd0760ce2df7da46dc1f922b5ca252b2dc716",
+      "width": 1440,
+      "height": 1000
+    }
+  }
+}
