@@ -52,6 +52,9 @@ func (w *graphWriter) selectItemEvidence(citations []graph.Citation) ([]graph.Ci
 		return citations, nil
 	}
 	if len(citations) == 0 || len(citations) > graph.MaxOwnToolCalls {
+		if w.caller.ToolEvidenceOnly {
+			return nil, fmt.Errorf(`%w: supply 1 to %d exact citations for this item. Copy an offered ID into citations: [{"passage":"..."}], or omit this item until it has evidence`, graph.ErrInvalid, graph.MaxOwnToolCalls)
+		}
 		return nil, fmt.Errorf("%w: supply 1 to %d exact citations for this item", graph.ErrInvalid, graph.MaxOwnToolCalls)
 	}
 	w.evidence = nil
@@ -102,13 +105,19 @@ func (w *graphWriter) selectItemEvidence(citations []graph.Citation) ([]graph.Ci
 			selected := source.passages[match]
 			windowText, windowStart = selected.Text, selected.Start
 		}
-		quote, start := citation.Quote, 0
+		quote, evidenceText, start := citation.Quote, citation.Quote, 0
 		if useWholePassage {
-			quote = windowText
+			quote, evidenceText = windowText, windowText
 		} else {
 			start = strings.Index(windowText, quote)
+			if start < 0 && w.caller.ToolEvidenceOnly && passage == "" {
+				start, quote = graphEncodedQuoteSpan(windowText, quote)
+			}
 			if start < 0 || strings.Contains(windowText[start+1:], quote) {
-				return nil, fmt.Errorf("%w: a quote must occur exactly once in source ref %d's selected window; read_graph with sources=true and source_ref=%d offers exact passages", graph.ErrInvalid, ref, ref)
+				if w.caller.ToolEvidenceOnly {
+					return nil, fmt.Errorf(`%w: a quote must occur exactly once in source ref %d's selected window. Call read_graph with {"sources":true,"source_ref":%d} and cite only the offered passage ID if it supports this item`, graph.ErrInvalid, ref, ref)
+				}
+				return nil, fmt.Errorf("%w: a quote must occur exactly once in source ref %d's selected window", graph.ErrInvalid, ref)
 			}
 		}
 		start += windowStart
@@ -116,11 +125,39 @@ func (w *graphWriter) selectItemEvidence(citations []graph.Citation) ([]graph.Ci
 			ThreadID: source.window.ThreadID, TurnID: source.window.TurnID, Seq: source.window.Seq,
 			Span: &graph.EvidenceSpan{Start: start, End: start + len(quote), SHA256: graphTextSHA(quote), EventSHA256: source.digest},
 		})
-		w.settlementSource = w.settlementSource || (source.settlement && substantiveGraphResult(quote))
+		w.settlementSource = w.settlementSource || (source.settlement && substantiveGraphResult(evidenceText))
 		resolved = append(resolved, graph.Citation{SourceRef: ref, Quote: quote, Passage: passage})
 	}
 	w.evidence = unionEvidence(nil, w.evidence)
 	return resolved, nil
+}
+
+// A model may copy the decoded contents of a JSON result field. Recover
+// only its exact encoded bytes, inside one top-level string value.
+func graphEncodedQuoteSpan(text, quote string) (int, string) {
+	raw, _ := json.Marshal(quote)
+	encoded := string(raw[1 : len(raw)-1])
+	if encoded == quote || len(encoded) > graph.MaxCitationQuote {
+		return -1, quote
+	}
+	start := strings.Index(text, encoded)
+	if start < 0 || strings.Contains(text[start+1:], encoded) {
+		return -1, quote
+	}
+	inString := false
+	valid := graphJSONCitationPassages(text, func(_ string, offset int, value string) {
+		relative := start - offset
+		// A valid string prefix proves the match starts at a character
+		// boundary, including when the previous character was escaped.
+		if value[0] == '"' && relative > 0 && relative+len(encoded) < len(value) &&
+			json.Valid([]byte(value[:relative]+`"`)) {
+			inString = true
+		}
+	})
+	if !valid || !inString {
+		return -1, quote
+	}
+	return start, encoded
 }
 
 // GraphSemanticHumanEvidenceKind identifies direct human inputs offered in the

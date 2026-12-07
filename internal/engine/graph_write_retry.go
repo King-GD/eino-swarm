@@ -20,7 +20,7 @@ const (
 	graphWritePausedAdvice   = "Continue the requested work. Leave these graph changes unwritten unless new evidence becomes available."
 )
 
-// graphWriteRetry limits ordinary manager graph repairs against the same evidence.
+// graphWriteRetry limits ordinary manager graph repairs between commits.
 // The tool guard and the request's tool offer share state across model retries.
 type graphWriteRetry struct {
 	adk.BaseChatModelAgentMiddleware
@@ -117,10 +117,14 @@ func graphWritePausedResult(reason string) string {
 }
 
 func (g *graphWriteRetry) clearRefusals() {
-	g.lastRefusal = [sha256.Size]byte{}
-	g.repeated = 0
 	g.refused = 0
 	g.paused = false
+	g.clearRepeatedRefusal()
+}
+
+func (g *graphWriteRetry) clearRepeatedRefusal() {
+	g.lastRefusal = [sha256.Size]byte{}
+	g.repeated = 0
 }
 
 func (g *graphWriteRetry) BeforeModelRewriteState(ctx context.Context, state *adk.ChatModelAgentState, _ *adk.ModelContext) (context.Context, *adk.ChatModelAgentState, error) {
@@ -171,7 +175,13 @@ func (g *graphWriteRetry) BeforeModelRewriteState(ctx context.Context, state *ad
 	}, nil) {
 		if key, ok := candidates[source.ToolCallID]; ok {
 			g.seen[key] = true
-			g.clearRefusals()
+			if g.paused {
+				g.clearRefusals()
+			} else {
+				// New evidence permits a fresh repair but cannot erase
+				// the overall ceiling before a pause or a commit.
+				g.clearRepeatedRefusal()
+			}
 		}
 	}
 	return ctx, state, nil
