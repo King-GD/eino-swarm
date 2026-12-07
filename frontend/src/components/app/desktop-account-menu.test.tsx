@@ -391,18 +391,19 @@ describe("desktop account entry", () => {
     fireEvent.click(portrait)
     fireEvent.click(portrait)
     fireEvent.click(portrait)
-    const confirm = within(dialog).getByRole("group", { name: "Switch mode" })
-    expect(within(confirm).getByText("Switch to gateway mode?")).toBeVisible()
+    const target = "Switch to gateway mode?"
+    const confirm = within(dialog).getByRole("group", { name: target })
+    expect(within(confirm).getByText(target)).toBeVisible()
     expect(within(confirm).getByRole("button", { name: "Cancel" })).toHaveFocus()
     fireEvent.click(within(confirm).getByRole("button", { name: "Cancel" }))
-    expect(within(dialog).queryByRole("group", { name: "Switch mode" })).toBeNull()
+    expect(within(dialog).queryByRole("group", { name: target })).toBeNull()
     expect(fake.saveSettings).not.toHaveBeenCalled()
     expect(portrait).toHaveFocus()
     // Cancelling settles the gesture: three more clicks ask again.
     fireEvent.click(portrait)
     fireEvent.click(portrait)
     fireEvent.click(portrait)
-    expect(within(dialog).getByRole("group", { name: "Switch mode" })).toBeVisible()
+    expect(within(dialog).getByRole("group", { name: target })).toBeVisible()
   })
 
   it("marks each account menu action with an icon that stays out of its accessible name", () => {

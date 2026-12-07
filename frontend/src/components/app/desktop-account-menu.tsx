@@ -1,5 +1,5 @@
 import { Loader2, LogIn, LogOut, RefreshCw, Settings2, UserRound } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useId, useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -85,6 +85,9 @@ export function DesktopAccountMenu() {
   const trigger = useRef<HTMLButtonElement>(null)
   const portrait = useRef<HTMLButtonElement>(null)
   const cancelMode = useRef<HTMLButtonElement>(null)
+  const modeTitleId = useId()
+  const modeHintId = useId()
+  const modeDescriptionIds = `${modeTitleId} ${modeHintId}`
   // The confirmation is revealed content: focus enters it and returns to the
   // portrait that opened it, so a keyboard reader is never left behind.
   useEffect(() => { if (pendingMode) cancelMode.current?.focus() }, [pendingMode])
@@ -262,14 +265,14 @@ export function DesktopAccountMenu() {
               </div>
             </div>
             {pendingMode ? (
-              <div className="wb-account-mode" role="group" aria-label={t("desktopAccount.modeConfirm")}>
-                <p className="font-medium">{t(pendingMode === "local" ? "desktopAccount.modeToLocal" : "desktopAccount.modeToFofa")}</p>
-                <p className="text-sm text-muted-foreground">{t("desktopAccount.modeHint")}</p>
+              <div className="wb-account-mode" role="group" aria-labelledby={modeTitleId} aria-describedby={modeHintId}>
+                <p id={modeTitleId} className="font-medium">{t(pendingMode === "local" ? "desktopAccount.modeToLocal" : "desktopAccount.modeToFofa")}</p>
+                <p id={modeHintId} className="text-sm text-muted-foreground">{t("desktopAccount.modeHint")}</p>
                 <div className="wb-account-mode-actions">
-                  <Button ref={cancelMode} type="button" variant="outline" onClick={dismissMode}>
+                  <Button ref={cancelMode} type="button" variant="outline" aria-describedby={modeDescriptionIds} onClick={dismissMode}>
                     {t("desktopAccount.modeCancel")}
                   </Button>
-                  <Button type="button" onClick={confirmMode}>{t("desktopAccount.modeConfirm")}</Button>
+                  <Button type="button" aria-describedby={modeDescriptionIds} onClick={confirmMode}>{t("desktopAccount.modeConfirm")}</Button>
                 </div>
               </div>
             ) : null}

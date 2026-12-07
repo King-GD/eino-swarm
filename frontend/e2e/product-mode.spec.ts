@@ -41,8 +41,11 @@ test("three clicks on the account portrait reveal model controls", async ({ page
   await portrait.click()
   await portrait.click()
   await portrait.click()
+  const localMode = account.getByRole("group", { name: "Switch to local mode?", exact: true })
+  await expect(localMode.getByRole("button", { name: "Cancel", exact: true }))
+    .toHaveAccessibleDescription("Switch to local mode? Available models and settings depend on the mode.")
   // The debug gesture only asks: LOCAL is written after the confirmation.
-  await account.getByRole("button", { name: "Switch mode", exact: true }).click()
+  await localMode.getByRole("button", { name: "Switch mode", exact: true }).click()
   await expect.poll(async () => {
     const meta = await (await request.get("/api/meta")).json()
     return meta.product_mode

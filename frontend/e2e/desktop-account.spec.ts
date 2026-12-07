@@ -306,11 +306,19 @@ test("the portrait debug entry names the target mode and can be cancelled", asyn
   await portrait.click()
   await portrait.click()
 
-  const confirm = panel.getByRole("group", { name: "Switch mode", exact: true })
+  const target = "Switch to gateway mode?"
+  const hint = "Available models and settings depend on the mode."
+  const cancel = panel.getByRole("button", { name: "Cancel", exact: true })
+  const switchMode = panel.getByRole("button", { name: "Switch mode", exact: true })
+  await expect(cancel).toBeFocused()
+  await expect(cancel).toHaveAccessibleDescription(`${target} ${hint}`, { timeout: 4000 })
+  await expect(switchMode).toHaveAccessibleDescription(`${target} ${hint}`)
+  const confirm = panel.getByRole("group", { name: target, exact: true })
   await expect(confirm).toBeVisible()
-  await expect(confirm.getByText("Switch to gateway mode?", { exact: true })).toBeVisible()
-  const cancel = confirm.getByRole("button", { name: "Cancel", exact: true })
-  const switchMode = confirm.getByRole("button", { name: "Switch mode", exact: true })
+  await expect(confirm).toHaveAccessibleDescription(hint)
+  await page.keyboard.press("Tab")
+  await expect(switchMode).toBeFocused()
+  await page.keyboard.press("Shift+Tab")
   await expect(cancel).toBeFocused()
   await page.screenshot({ path: testInfo.outputPath("account-mode-confirm.png"), animations: "disabled" })
   expect(saves).toEqual([])
