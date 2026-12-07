@@ -65,6 +65,34 @@ describe("Settings save feedback", () => {
     await waitFor(() => expect(saveNotice()).toHaveAttribute("data-state", "saved"))
   })
 
+  it("keeps Settings open when a new edit arrives while Back to app waits", async () => {
+    let finishOlder!: (value: Settings) => void
+    vi.mocked(api.saveSettings).mockReturnValueOnce(
+      new Promise<Settings>((resolve) => { finishOlder = resolve }),
+    )
+    const user = userEvent.setup()
+    const onOpenChange = vi.fn()
+    renderDialog({ onOpenChange })
+    await waitSettingsLoaded()
+    await user.click(screen.getByRole("tab", { name: "Personality" }))
+    const box = await screen.findByLabelText("Personal preferences")
+    const back = screen.getByRole("button", { name: "Back to app" })
+
+    fireEvent.change(box, { target: { value: "first draft" } })
+    await user.click(back)
+    await waitFor(() => expect(api.saveSettings).toHaveBeenCalledOnce())
+    fireEvent.change(box, { target: { value: "newest draft" } })
+    await act(async () => { finishOlder(base) })
+    expect(onOpenChange).not.toHaveBeenCalled()
+
+    await user.click(back)
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+    expect(api.saveSettings).toHaveBeenCalledTimes(2)
+    expect(api.saveSettings).toHaveBeenLastCalledWith({
+      personality: { instructions: "newest draft" },
+    })
+  })
+
   it("forgets the last notice when the sheet reopens", async () => {
     const user = userEvent.setup()
     const ui = renderDialog()

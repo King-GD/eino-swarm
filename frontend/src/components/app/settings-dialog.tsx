@@ -36,7 +36,7 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { api } from "@/lib/api"
-import { normalizeAppearance, type Appearance } from "@/lib/appearance"
+import { normalizeAppearance, normalizeUISettings, type Appearance } from "@/lib/appearance"
 import { chromeTypeClass } from "@/lib/chrome-type"
 import type { LocalePref } from "@/lib/i18n"
 import { SettingsPersist } from "@/lib/settings-persist"
@@ -226,6 +226,7 @@ export function SettingsDialog({
   localeRef.current = locale
   const persistRef = useRef<SettingsPersist | null>(null)
   const openEpoch = useRef(0)
+  const leavingRef = useRef(false)
   if (!persistRef.current) {
     persistRef.current = new SettingsPersist(async (patch) => {
       try {
@@ -289,7 +290,7 @@ export function SettingsDialog({
     return () => persistRef.current?.dispose()
   }, [])
 
-  const apply = (next: Settings) => {
+  const apply = (next: Settings, nextLocale = localeRef.current) => {
     if (accountUpdatingRef.current) return
     const providerIds = new Set(next.models.providers.map((provider) => provider.id))
     toolsDraftsRef.current = Object.fromEntries(
@@ -304,7 +305,14 @@ export function SettingsDialog({
     if (Object.keys(resolved.errors).length) {
       persistRef.current?.dispose()
       setSaveState("invalid")
-    } else persistRef.current?.schedule(resolved.settings, localeRef.current)
+    } else persistRef.current?.schedule(resolved.settings, nextLocale)
+  }
+
+  const changeLocale = (next: LocalePref) => {
+    const draft = settingsRef.current
+    if (!draft || accountUpdatingRef.current) return
+    onLocaleChange(next)
+    apply({ ...draft, ui: normalizeUISettings(draft.ui, next) }, next)
   }
 
   const adoptAccountRemote = (remote: RemoteSettings, epoch: number) => {
@@ -373,21 +381,29 @@ export function SettingsDialog({
   }
 
   const leave = async () => {
-    if (accountUpdatingRef.current) return
-    if (settings && Object.keys(resolveProviderToolsDrafts(settings, toolsDraftsRef.current).errors).length) {
+    if (accountUpdatingRef.current || leavingRef.current) return
+    const draft = settingsRef.current
+    if (draft && Object.keys(resolveProviderToolsDrafts(draft, toolsDraftsRef.current).errors).length) {
       setQuery("")
       setSection("models")
       return
     }
     const epoch = openEpoch.current
+    const persist = persistRef.current!
+    leavingRef.current = true
     try {
-      await persistRef.current?.flush()
-      if (openEpoch.current === epoch) onOpenChange(false)
+      if (saveState === "failed" && draft) persist.schedule(draft, localeRef.current)
+      await persist.flush()
+      if (openEpoch.current === epoch && settingsRef.current === draft && !accountUpdatingRef.current) {
+        onOpenChange(false)
+      }
     } catch (e) {
       toastError(errorMessage(e), {
         id: "settings:save",
-        title: t("settings.saveFailed"),
+        title: tRef.current("settings.saveFailed"),
       })
+    } finally {
+      leavingRef.current = false
     }
   }
 
@@ -587,7 +603,7 @@ export function SettingsDialog({
                       theme={theme}
                       onThemeChange={onThemeChange}
                       locale={locale}
-                      onLocaleChange={onLocaleChange}
+                      onLocaleChange={changeLocale}
                       appearance={normalizeAppearance(appearance)}
                       onAppearanceChange={onAppearanceChange}
                       meta={meta}
