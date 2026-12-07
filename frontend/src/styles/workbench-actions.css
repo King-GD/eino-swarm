@@ -67,8 +67,12 @@
   border: 1px solid var(--settings-rule); border-radius: 12px; padding-inline: 14px;
 }
 .wb-account-identity {
-  display: flex; align-items: center; gap: 13px; padding: 14px 16px;
-  border-radius: 12px; background: var(--wb-wash);
+  display: flex;
+  align-items: center;
+  gap: calc(var(--spacing) * 3);
+  padding: calc(var(--spacing) * 3.5) calc(var(--spacing) * 4);
+  border-radius: var(--wb-menu-radius);
+  background: var(--wb-wash);
 }
 .wb-account-identity > button { background: var(--wb-paper); color: var(--wb-ink); }
 .wb-account-roles { overflow-wrap: anywhere; }
@@ -83,5 +87,6 @@
 .wb-account-actions { padding-top: 14px; border-top: 1px solid var(--settings-rule); }
 .wb-account-actions [data-tone=danger] { margin-inline-start: auto; }
 @media (max-width: 520px) {
+  .wb-account-mode-actions { flex-wrap: wrap; }
   .wb-account-actions > button, .wb-account-mode-actions > button { flex: 1 1 100%; }
 }

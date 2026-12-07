@@ -309,11 +309,24 @@ test("the portrait debug entry names the target mode and can be cancelled", asyn
   const confirm = panel.getByRole("group", { name: "Switch mode", exact: true })
   await expect(confirm).toBeVisible()
   await expect(confirm.getByText("Switch to gateway mode?", { exact: true })).toBeVisible()
-  await expect(panel.getByRole("button", { name: "Cancel", exact: true })).toBeFocused()
+  const cancel = confirm.getByRole("button", { name: "Cancel", exact: true })
+  const switchMode = confirm.getByRole("button", { name: "Switch mode", exact: true })
+  await expect(cancel).toBeFocused()
   await page.screenshot({ path: testInfo.outputPath("account-mode-confirm.png"), animations: "disabled" })
   expect(saves).toEqual([])
 
-  await confirm.getByRole("button", { name: "Cancel", exact: true }).click()
+  const buttonRowOffset = async () => {
+    const [cancelBox, switchBox] = await Promise.all([cancel.boundingBox(), switchMode.boundingBox()])
+    return switchBox!.y - cancelBox!.y
+  }
+  await expect.poll(buttonRowOffset).toBe(0)
+  for (const width of [520, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect.poll(buttonRowOffset, { timeout: 4000 }).toBeGreaterThan(0)
+  }
+  await page.screenshot({ path: testInfo.outputPath("account-mode-confirm-narrow.png"), animations: "disabled" })
+
+  await cancel.click()
   await expect(confirm).toHaveCount(0)
   await expect(portrait).toBeFocused()
   expect(saves).toEqual([])
@@ -323,7 +336,7 @@ test("the portrait debug entry names the target mode and can be cancelled", asyn
   await portrait.click()
   await portrait.click()
   await portrait.click()
-  await panel.getByRole("button", { name: "Switch mode", exact: true }).click()
+  await switchMode.click()
   await expect.poll(() => saves.length).toBe(1)
   expect(saves[0]).toMatchObject({ product: { mode: "fofa" } })
 })
