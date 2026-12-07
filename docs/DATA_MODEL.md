@@ -442,8 +442,9 @@ them and deleting the project removes them with it.
 | `compact_summary` | text | briefing that replaces earlier replay in the next turn's prompt. Empty means no fold yet. Copied from `session_memory` when that is set and accepted. A transcript dump is not stored, and a previously stored dump is omitted from the next manager prompt |
 | `compact_through_seq` | int64 | last **message** seq included in that briefing. Replay skips `seq <=` this when a summary is set |
 | `session_memory` | text | rolling briefing of this conversation, updated from the event log at token/tool breakpoints (newest events that fit a rune cap). Compact copies it; successful-turn review may read it, while failed-turn requirements-only review excludes it. Empty until the first accepted refresh. Post-turn refresh is background work and does not block the next follow-up |
-| `session_memory_through_seq` | int64 | last **event** seq included in that briefing. Advanced only on an accepted refresh. A rewind that deletes that event clears the three session-memory columns |
-| `session_memory_tokens` | int | estimated event-log tokens at the last refresh attempt (accepted or failed), so the next gate knows how far the window has grown and a failed refresh cannot resend the same payload |
+| `session_memory_through_seq` | int64 | event boundary of the last accepted briefing. A rewind that deletes that event clears the briefing and its cursors |
+| `session_memory_attempt_seq` | int64, default 0 | captured event boundary of the last model attempt. A rewind that deletes this event clears the attempt cursor. Earlier databases start from the accepted briefing boundary |
+| `session_memory_tokens` | int | estimated transcript tokens at the last refresh attempt. Later attempts add the estimate for newly appended transcript events. Recovery snapshots and trace payloads stay outside this count |
 | `completed_seq` | int64, default 0 | latest eligible primary terminal event; quiet, cancelled and worker terminals do not add completion attention |
 | `read_completed_seq` | int64, default 0 | observed completion acknowledged by a visible client; never advances beyond the supplied event |
 | `terminal_seq_high_water` | int64, default 0 | persisted primary-terminal identity floor; retained across rewind so restart cannot reuse an old ACK's event number |

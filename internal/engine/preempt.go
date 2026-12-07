@@ -199,21 +199,16 @@ func parseSteerRetractSeq(text string) int64 {
 }
 
 func (e *Engine) unreadSteerEvent(threadID, turnID string, seq int64) (store.Event, error) {
-	events, err := e.store.ListEvents(threadID, 0, 0)
+	event, receipts, err := e.store.ReadSteerWithRetractions(context.Background(), threadID, turnID, seq)
 	if err != nil {
 		return store.Event{}, err
 	}
-	retracted := retractedSteerSeqs(events)
-	if _, ok := retracted[seq]; ok {
-		return store.Event{}, ErrNotFound
-	}
-	for _, ev := range events {
-		if ev.Seq != seq || ev.Kind != KindSteer || ev.TurnID != turnID {
-			continue
+	for _, receipt := range receipts {
+		if parseSteerRetractSeq(receipt.Text) == seq {
+			return store.Event{}, ErrNotFound
 		}
-		return ev, nil
 	}
-	return store.Event{}, ErrNotFound
+	return event, nil
 }
 
 func parseSteerRevision(text string) (int64, string, bool) {
@@ -253,14 +248,6 @@ func retractedSteerSeqs(events []store.Event) map[int64]struct{} {
 		}
 	}
 	return out
-}
-
-func (e *Engine) retractedSteerSeqs(threadID string) map[int64]struct{} {
-	events, err := e.store.ListEvents(threadID, 0, 0)
-	if err != nil {
-		return nil
-	}
-	return retractedSteerSeqs(events)
 }
 
 func isPreemptRunError(err error) bool {

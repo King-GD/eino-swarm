@@ -105,7 +105,7 @@ func selectReviewSourceItems(items []reviewSourceItem, groups []reviewSourceGrou
 			raw := strings.TrimSpace(item.event.Text)
 			if raw != "" && item.sourceAt >= 0 && item.sourceAt < len(visible) {
 				ev := item.event
-				ev.Text = raw[:min(len(raw), len(visible)-item.sourceAt)]
+				ev.Text = strings.Clone(raw[:min(len(raw), len(visible)-item.sourceAt)])
 				input.Events[ev.Seq] = ev
 			}
 		}

@@ -10,21 +10,35 @@ import (
 )
 
 func TestCountedGoalActivityIgnoresLifecycleTools(t *testing.T) {
-	events := []store.Event{
-		{TurnID: "tn_1", Kind: swarm.NotifyToolCall.String(), Text: ToolCompleteGoal + "({})"},
-		{TurnID: "tn_1", Kind: swarm.NotifyToolCall.String(), Text: ToolBlockGoal + "({})"},
-		{TurnID: "tn_1", Kind: swarm.NotifyAgentMessage.String(), Text: "still going"},
+	e := newTestEngine(t)
+	th, err := e.CreateThread("", "", "")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if countedGoalActivity(events, "tn_1") {
+	events := []store.Event{
+		{ThreadID: th.ID, TurnID: "tn_1", Kind: swarm.NotifyToolCall.String(), Text: ToolCompleteGoal + "({})"},
+		{ThreadID: th.ID, TurnID: "tn_1", Kind: swarm.NotifyToolCall.String(), Text: ToolBlockGoal + "({})"},
+		{ThreadID: th.ID, TurnID: "tn_1", Kind: swarm.NotifyToolCall.String(), Text: " \t"},
+		{ThreadID: th.ID, TurnID: "tn_1", Kind: swarm.NotifyAgentMessage.String(), Text: "still going"},
+		{ThreadID: th.ID, TurnID: "tn_1", Kind: KindRestartCheckpoint, Text: strings.Repeat("hidden", 1024)},
+	}
+	for i := range events {
+		if err := e.Store().AppendEvent(&events[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if e.turnHasCountedGoalActivity(th.ID, "tn_1") {
 		t.Fatal("complete_goal and block_goal must not count as progress")
 	}
-	events = append(events, store.Event{
-		TurnID: "tn_1", Kind: swarm.NotifyToolCall.String(), Text: "wait_agents({})",
-	})
-	if !countedGoalActivity(events, "tn_1") {
+	if err := e.Store().AppendEvent(&store.Event{
+		ThreadID: th.ID, TurnID: "tn_1", Kind: swarm.NotifyToolCall.String(), Text: "wait_agents({})",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !e.turnHasCountedGoalActivity(th.ID, "tn_1") {
 		t.Fatal("a live wait is progress, not an empty continuation")
 	}
-	if countedGoalActivity(events, "tn_other") {
+	if e.turnHasCountedGoalActivity(th.ID, "tn_other") {
 		t.Fatal("activity on another turn must not leak")
 	}
 }

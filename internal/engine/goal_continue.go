@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -276,24 +277,15 @@ func (e *Engine) turnHasCountedGoalActivity(threadID, turnID string) bool {
 	if turnID == "" {
 		return false
 	}
-	events, err := e.store.ListEvents(threadID, 0, 0)
-	if err != nil {
-		return false
-	}
-	return countedGoalActivity(events, turnID)
+	counted, err := e.store.HasTurnToolCall(context.Background(), threadID, turnID, goalToolActivity)
+	return err == nil && counted
 }
 
-func countedGoalActivity(events []store.Event, turnID string) bool {
-	for _, ev := range events {
-		if ev.TurnID != turnID || ev.Kind != swarm.NotifyToolCall.String() {
-			continue
-		}
-		switch toolCallName(ev.Text) {
-		case ToolCompleteGoal, ToolBlockGoal, ToolReopenGoal, "":
-			continue
-		default:
-			return true
-		}
+func goalToolActivity(text string) bool {
+	switch toolCallName(text) {
+	case ToolCompleteGoal, ToolBlockGoal, ToolReopenGoal, "":
+		return false
+	default:
+		return true
 	}
-	return false
 }

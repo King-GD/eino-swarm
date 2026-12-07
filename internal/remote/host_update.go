@@ -50,6 +50,11 @@ func (p *LinkPump) withHostUpdateMeta(resp Response) Response {
 	return resp
 }
 
+func (p *LinkPump) authorizedHostUpdate() (*update.HostService, string, bool) {
+	service, version, current := p.hostUpdateAccess()
+	return service, version, current && (p.hostUpdateRelay == nil || p.hostUpdateRelay())
+}
+
 func (p *LinkPump) dispatchHostUpdate(req Request) {
 	if req.V != 0 && req.V != ProtocolV {
 		p.reply(fail(req.ID, p.currentPath(), p.sessionID, "bad_version", "unsupported protocol version"))
@@ -59,7 +64,7 @@ func (p *LinkPump) dispatchHostUpdate(req Request) {
 		p.reply(fail(req.ID, p.currentPath(), p.sessionID, "link_required", "host updates require a paired phone"))
 		return
 	}
-	service, version, authorized := p.hostUpdateAccess()
+	service, version, authorized := p.authorizedHostUpdate()
 	if !authorized {
 		p.reply(hostUpdateFailure(req, p.currentPath(), p.sessionID, update.ErrHostUpdateUnauthorized))
 		return
@@ -85,7 +90,7 @@ func (p *LinkPump) dispatchHostUpdate(req Request) {
 			peer = p.deviceFP
 		}
 		info, err = service.StartFor(req.OperationID, req.Version, peer, func() bool {
-			currentService, _, current := p.hostUpdateAccess()
+			currentService, _, current := p.authorizedHostUpdate()
 			return current && currentService == service
 		})
 	} else {
@@ -100,7 +105,7 @@ func (p *LinkPump) dispatchHostUpdate(req Request) {
 	resp.Startup, _ = p.eng.StartupStatus()
 	if op == OpHostUpdateStatus && p.hostUpdateTrial != nil {
 		if trial := p.hostUpdateTrial(); trial != nil {
-			if currentService, _, current := p.hostUpdateAccess(); !current || currentService != service {
+			if currentService, _, current := p.authorizedHostUpdate(); !current || currentService != service {
 				p.reply(hostUpdateFailure(req, p.currentPath(), p.sessionID, update.ErrHostUpdateUnauthorized))
 				return
 			}

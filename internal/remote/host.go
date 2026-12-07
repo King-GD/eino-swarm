@@ -298,12 +298,7 @@ func (h *Host) ListBindings(ctx context.Context) ([]Binding, error) {
 	if token == "" || cfg.Remote.HubURL == "" {
 		return []Binding{}, nil
 	}
-	var raw []client.BindingView
-	if cfg.Remote.AuthMode == config.RemoteAuthAccount {
-		raw, err = privateBindings(ctx, cfg.Remote.HubURL, token)
-	} else {
-		raw, err = client.ListBindings(ctx, cfg.Remote.HubURL, token)
-	}
+	raw, err := readHostBindings(ctx, cfg.Remote, token)
 	if err != nil {
 		return nil, err
 	}
@@ -311,7 +306,14 @@ func (h *Host) ListBindings(ctx context.Context) ([]Binding, error) {
 	if h.eng != nil {
 		devices, _ = h.eng.Store().ListRemoteDevices()
 	}
-	return decorateBindings(raw, devices), nil
+	return h.liveLANPaths(decorateBindings(raw, devices)), nil
+}
+
+func readHostBindings(ctx context.Context, cfg config.RemoteConfig, token string) ([]client.BindingView, error) {
+	if cfg.AuthMode == config.RemoteAuthAccount {
+		return privateBindings(ctx, cfg.HubURL, token)
+	}
+	return client.ListBindings(ctx, cfg.HubURL, token)
 }
 
 func (h *Host) RevokeBinding(ctx context.Context, id string) error {
@@ -320,8 +322,26 @@ func (h *Host) RevokeBinding(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	if cfg.Remote.AuthMode == config.RemoteAuthAccount {
-		return privateRevokeBinding(ctx, cfg.Remote.HubURL, token, id)
+	h.mu.Lock()
+	owner := h.links
+	h.mu.Unlock()
+	var binding client.BindingView
+	if owner != nil {
+		rows, _ := readHostBindings(ctx, cfg.Remote, token)
+		for _, row := range rows {
+			if row.ID == id {
+				binding = row
+				break
+			}
+		}
 	}
-	return client.RevokeBinding(ctx, cfg.Remote.HubURL, token, id)
+	if cfg.Remote.AuthMode == config.RemoteAuthAccount {
+		err = privateRevokeBinding(ctx, cfg.Remote.HubURL, token, id)
+	} else {
+		err = client.RevokeBinding(ctx, cfg.Remote.HubURL, token, id)
+	}
+	if err == nil && owner != nil {
+		h.revokeLANBinding(owner, binding)
+	}
+	return err
 }

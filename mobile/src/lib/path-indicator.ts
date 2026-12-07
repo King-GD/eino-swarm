@@ -1,18 +1,15 @@
-import type { PathKind } from "./path-plane"
-import { PATH_DIRECT } from "./path-plane"
-
 /** Visual chrome for the live pairlink path. Color still means liveness;
  *  the glyph is what distinguishes direct from relay at a glance. */
-export type PathIndicatorKind = PathKind | "offline" | "reconnecting"
+export type PathIndicatorKind = "direct" | "relay" | "offline" | "reconnecting"
 
 export function pathIndicatorKind(input: {
   path: string
   connected: boolean
   reconnecting?: boolean
 }): PathIndicatorKind {
-  if (input.reconnecting) return "reconnecting"
+  if (input.reconnecting || input.path === "reconnecting") return "reconnecting"
   if (!input.connected) return "offline"
-  return input.path === PATH_DIRECT ? "direct" : "relay"
+  return input.path === "direct" ? "direct" : "relay"
 }
 
 export function pathIndicatorTitleKey(kind: PathIndicatorKind):

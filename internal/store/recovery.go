@@ -3,13 +3,31 @@ package store
 import (
 	"context"
 	"fmt"
+
+	"gorm.io/gorm"
 )
 
 // LatestEventOfKind walks the thread/kind/seq index newest first. An optional
 // validator skips corrupt/unsupported checkpoints in the same query; normally
 // only one body is read. Validation belongs to the owner of the event schema.
 func (s *Store) LatestEventOfKind(ctx context.Context, threadID, kind string, valid ...func(*Event) bool) (*Event, error) {
-	rows, err := s.db.WithContext(ctx).Model(&Event{}).Where("thread_id = ? AND kind = ?", threadID, kind).Order("seq desc").Rows()
+	query := s.db.WithContext(ctx).Model(&Event{}).Where("thread_id = ? AND kind = ?", threadID, kind)
+	var validator func(*Event) bool
+	if len(valid) > 0 {
+		validator = valid[0]
+	}
+	return s.latestEventOfKind(query, validator)
+}
+
+// LatestEventOfKindThrough uses the same newest-first validation as
+// LatestEventOfKind within the caller's captured sequence boundary.
+func (s *Store) LatestEventOfKindThrough(ctx context.Context, threadID, kind string, through int64, valid func(*Event) bool) (*Event, error) {
+	query := s.db.WithContext(ctx).Model(&Event{}).Where("thread_id = ? AND kind = ? AND seq <= ?", threadID, kind, through)
+	return s.latestEventOfKind(query, valid)
+}
+
+func (s *Store) latestEventOfKind(query *gorm.DB, valid func(*Event) bool) (*Event, error) {
+	rows, err := query.Order("seq desc").Rows()
 	if rows != nil {
 		defer func() { _ = rows.Close() }()
 	}
@@ -21,7 +39,7 @@ func (s *Store) LatestEventOfKind(ctx context.Context, threadID, kind string, va
 		if err := s.db.ScanRows(rows, &event); err != nil {
 			return nil, fmt.Errorf("store: decode latest event kind: %w", err)
 		}
-		if len(valid) == 0 || valid[0](&event) {
+		if valid == nil || valid(&event) {
 			return &event, nil
 		}
 	}

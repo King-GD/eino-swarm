@@ -373,11 +373,8 @@ func (e *Engine) recordCompact(threadID, turnID, text, errText string) {
 }
 
 func (e *Engine) lastTurnID(threadID string) string {
-	turns, err := e.store.ListTurns(threadID)
-	if err != nil || len(turns) == 0 {
-		return ""
-	}
-	return turns[len(turns)-1].ID
+	id, _ := e.store.LatestTurnID(threadID)
+	return id
 }
 
 // ContextUsage is how full this conversation's replay looks, for the /compact hint.

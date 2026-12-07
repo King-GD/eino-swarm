@@ -8,12 +8,13 @@ import UIKit
 public class BridgeViewController: CAPBridgeViewController, UIGestureRecognizerDelegate {
     private let loopbackMediaPlugin = LoopbackMediaPlugin()
     private let fileSavePlugin = FileSavePlugin()
+    private let pairlinkLANPlugin = PairlinkLANPlugin()
     private var bootstrapFailed = false
 
     override public func capacitorDidLoad() {
         super.capacitorDidLoad()
         bridge?.registerPluginInstance(StreamBodyPlugin())
-        bridge?.registerPluginInstance(PairlinkUDPPlugin())
+        bridge?.registerPluginInstance(pairlinkLANPlugin)
         bridge?.registerPluginInstance(fileSavePlugin)
         bridge?.registerPluginInstance(loopbackMediaPlugin)
 
@@ -70,6 +71,7 @@ public class BridgeViewController: CAPBridgeViewController, UIGestureRecognizerD
     deinit {
         fileSavePlugin.cancelForDestroy()
         loopbackMediaPlugin.invalidate()
+        pairlinkLANPlugin.invalidate()
     }
 
     public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {

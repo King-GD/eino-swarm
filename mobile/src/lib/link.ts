@@ -6,10 +6,10 @@ import type { SavedLink } from "./store"
 import { gatewayLinkForReconnect } from "./gateway-account"
 import { gatewayUpgradePending } from "./gateway-link-upgrade"
 
-/** Everything the app asks of a PC. The product link is a sealed WebSocket
- *  (`DeviceLink`); the walkthrough link is scripted and offline. */
+/** Everything the app asks of a PC over direct or relayed Pairlink. */
 export type RemoteLink = {
   path: string
+  systemUpdateRequiresRelay?: boolean
   webExecutionSupported?: boolean
   alive(): boolean
   rpc(
@@ -21,6 +21,8 @@ export type RemoteLink = {
   onPush?: (resp: RemoteResponse) => void
   onDisconnect?: (err: Error) => void
   onPathChange?: (path: string) => void
+  onRouteRecovered?: () => void
+  onWriteUnconfirmed?: (request: RemoteRequest) => void
 }
 
 export async function openLink(saved: SavedLink): Promise<RemoteLink> {

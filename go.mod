@@ -3,7 +3,7 @@ module github.com/LubyRuffy/eino-swarm
 go 1.26.0
 
 require (
-	github.com/LubyRuffy/eino-tools v0.1.1-0.20261112082817-613350fdb992
+	github.com/LubyRuffy/eino-tools v0.1.1-0.20261207040808-ebcf18b1bdbe
 	github.com/LubyRuffy/pairlink v0.0.0-20261119024829-70436b9460e4
 	github.com/charmbracelet/bubbletea v1.3.10
 	github.com/charmbracelet/lipgloss v1.1.1-0.20250404203927-76690c660834

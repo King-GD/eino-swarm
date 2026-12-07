@@ -497,7 +497,7 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-210 Pair a phone with a PC
 
-- Pairlink prefers a punched UDP direct path on the same LAN when native UDP is available; otherwise it stays on the hub relay. The phone header and Settings → Phone show distinct direct/relay icons, and RPC `path` follows the live plane after an upgrade. Evidence: `mobile/src/lib/path-plane.test.ts`, `mobile/src/lib/punch.test.ts`, `mobile/src/components/host-chrome.test.tsx`, `internal/remote/pump_path_test.go`, `internal/remote/binding_test.go`. (`C-006`)
+- Native paired phones prefer a pinned TLS 1.3 TCP connection on the same LAN for all supported task data. Pairlink keeps the binding authorized through the hub and switches to encrypted relay if the LAN is unavailable. The phone header and Settings → Phone show the active path. See the C-006 transport and validation contracts.
 
 - PC model choices refresh after acknowledged mode changes and account-policy changes without reconnecting the PC. Older PCs lacking Gateway capability metadata show an update notice. (`C-006`; `mobile/src/lib/model-source-refresh.test.ts`)
 

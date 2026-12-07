@@ -103,6 +103,48 @@ func (p *reviewPool) stop(wait time.Duration) bool {
 	}
 }
 
+type reviewHistory struct {
+	input            reviewSourceInput
+	events           []store.Event
+	withinDreamLimit bool
+}
+
+func (e *Engine) readReviewHistory(threadID string, turn *store.Turn, final string, automatic bool) (reviewHistory, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), e.sessionMemoryRefreshTimeout())
+	defer cancel()
+	var history reviewHistory
+	err := e.store.ReadSessionMemorySnapshot(ctx, threadID, func(reader *store.Store, th *store.Thread, snapshot store.SessionMemorySnapshot) error {
+		kinds := []string{KindUser, KindSteer, KindSteerRetracted, KindSteerRevised}
+		if turn.Status != store.TurnError {
+			kinds = append(kinds, KindGoalContinued, KindCleanup, swarm.NotifyAgentMessage.String(),
+				swarm.NotifyToolCall.String(), swarm.NotifyToolResult.String(), swarm.NotifySpawned.String(), swarm.NotifyFinished.String())
+		}
+		events, err := reader.ListReviewSourceEvents(ctx, threadID, turn.ID, snapshot.ThroughSeq, kinds)
+		if err != nil {
+			return err
+		}
+		if turn.Status == store.TurnError {
+			history.events = reviewHumanEvents(events)
+			history.input = selectReviewInput(history.events, "", "")
+			return nil
+		}
+		facts, err := e.workerLifecycleFactsAt(ctx, reader, threadID, snapshot.ThroughSeq, workerFactTurns(events))
+		if err != nil {
+			return err
+		}
+		if automatic {
+			history.withinDreamLimit, err = reader.ReviewTurnWithinDreamLimit(ctx, threadID, turn.ID, snapshot.ThroughSeq)
+			if err != nil {
+				e.log.Warn("could not check the memory verification evidence limit", "turn", turn.ID, "err", err)
+			}
+		}
+		history.events = events
+		history.input = selectReviewSources(events, acceptBriefing(th.SessionMemory, ""), final, facts)
+		return nil
+	})
+	return history, err
+}
+
 // scheduleReview starts the post-turn review, if this turn is one worth
 // reviewing, and always folds leftover skill families on a finished turn
 // with memory on. The fold is the quality guarantee that does not wait for
@@ -134,38 +176,20 @@ func (e *Engine) scheduleReview(threadID string, turn *store.Turn, status string
 		return
 	}
 	skipLLM := !autoReview || e.pool.RouteUnavailable(turn.ProviderID)
-	var events []store.Event
+	var history reviewHistory
 	if !skipLLM {
 		var err error
-		events, err = e.store.ListTurnEvents(turn.ID)
+		history, err = e.readReviewHistory(threadID, turn, final, true)
 		if err != nil {
 			// Missing learning evidence must not prevent a deterministic catalog fold.
-			e.log.Warn("could not read events for the memory review", "turn", turn.ID, "err", err)
+			e.log.Warn("could not read evidence for the memory review", "turn", turn.ID, "err", err)
 			skipLLM = true
 		}
 	}
-	if status == store.TurnError && skipLLM {
+	if status == store.TurnError && (skipLLM || len(history.events) == 0) {
 		return
 	}
-	var input reviewSourceInput
-	if !skipLLM {
-		if status == store.TurnError {
-			events = reviewHumanEvents(events)
-			if len(events) == 0 {
-				return
-			}
-			input = selectReviewInput(events, "", "")
-		} else {
-			history, historyErr := e.store.ListEvents(threadID, 0, 0)
-			if historyErr != nil {
-				e.log.Warn("could not read worker lifecycle evidence for the memory review", "turn", turn.ID, "err", historyErr)
-				skipLLM = true
-			} else {
-				input = selectReviewInputWithHistory(events, history, e.sessionMemoryOf(threadID), final)
-			}
-		}
-	}
-	if !skipLLM && strings.TrimSpace(input.Transcript) == "" {
+	if strings.TrimSpace(history.input.Transcript) == "" {
 		skipLLM = true
 	}
 	gate := e.reviews.begin(pc.reviewKey())
@@ -191,7 +215,7 @@ func (e *Engine) scheduleReview(threadID string, turn *store.Turn, status string
 			}
 			return
 		}
-		e.runReviewInput(threadID, turn, pc, input, events, true)
+		e.runReviewInput(threadID, turn, pc, history, true)
 	}()
 }
 
@@ -214,30 +238,23 @@ func (e *Engine) ReviewTurn(threadID string) (*store.Turn, error) {
 	if !pc.memoryLive() {
 		return nil, ErrIdle
 	}
-	turns, err := e.store.ListTurns(threadID)
+	ctx, cancel := context.WithTimeout(context.Background(), e.sessionMemoryRefreshTimeout())
+	defer cancel()
+	latest, err := e.store.LatestReviewTurn(ctx, threadID)
 	if err != nil {
 		return nil, err
 	}
-	var latest *store.Turn
-	for i := len(turns) - 1; i >= 0; i-- {
-		if turns[i].Status == store.TurnDone {
-			latest = &turns[i]
-			break
-		}
-	}
-	if latest == nil {
+	if latest.ID == "" {
 		return nil, ErrIdle
 	}
 	// Replayed from the stored event log rather than from compacted ADK
 	// state, so a conversation can be reviewed again long after its turn
 	// ended and after compact has folded what the model sees.
-	history, err := e.store.ListEvents(threadID, 0, 0)
+	history, err := e.readReviewHistory(threadID, &latest, latest.Final, false)
 	if err != nil {
 		return nil, err
 	}
-	events := reviewEventsForTurn(history, latest.ID)
-	input := selectReviewInputWithHistory(events, history, e.sessionMemoryOf(threadID), latest.Final)
-	if strings.TrimSpace(input.Transcript) == "" {
+	if strings.TrimSpace(history.input.Transcript) == "" {
 		return nil, ErrIdle
 	}
 	gate := e.reviews.begin(pc.reviewKey())
@@ -253,9 +270,9 @@ func (e *Engine) ReviewTurn(threadID string) (*store.Turn, error) {
 				e.log.Error("memory review panicked", "turn", latest.ID, "panic", r)
 			}
 		}()
-		e.runReviewInput(threadID, latest, pc, input, events, false)
+		e.runReviewInput(threadID, &latest, pc, history, false)
 	}()
-	return latest, nil
+	return &latest, nil
 }
 
 // reviewOutcome is the payload of the memory_review event, and what the UI
@@ -333,26 +350,21 @@ func collectReviewChange(outcome *reviewOutcome, c memory.Change) {
 
 // runReview drives one post-turn reviewer to completion.
 func (e *Engine) runReview(threadID string, turn *store.Turn, pc *projectContext, transcript string) {
-	history, err := e.store.ListEvents(threadID, 0, 0)
+	history, err := e.readReviewHistory(threadID, turn, turn.Final, false)
 	if err != nil {
 		e.finishReview(threadID, turn, pc, reviewOutcome{Trigger: "manual", Err: publicTurnError(err)})
 		return
 	}
-	sourceEvents := reviewEventsForTurn(history, turn.ID)
-	input := selectReviewInputWithHistory(sourceEvents, history, e.sessionMemoryOf(threadID), turn.Final)
-	if turn.Status == store.TurnError {
-		sourceEvents = reviewHumanEvents(sourceEvents)
-		input = selectReviewInput(sourceEvents, "", "")
-	}
-	if input.Transcript != transcript {
+	if history.input.Transcript != transcript {
 		// Private callers may supply diagnostic text. It is not an authority
 		// for creating writable source references into a different transcript.
-		input = reviewSourceInput{Transcript: transcript}
+		history.input = reviewSourceInput{Transcript: transcript}
 	}
-	e.runReviewInput(threadID, turn, pc, input, sourceEvents, false)
+	e.runReviewInput(threadID, turn, pc, history, false)
 }
 
-func (e *Engine) runReviewInput(threadID string, turn *store.Turn, pc *projectContext, input reviewSourceInput, sourceEvents []store.Event, automatic bool) {
+func (e *Engine) runReviewInput(threadID string, turn *store.Turn, pc *projectContext, history reviewHistory, automatic bool) {
+	input, sourceEvents := history.input, history.events
 	var mu sync.Mutex
 	outcome := reviewOutcome{Trigger: "manual", Notes: map[string]int{}}
 	if automatic {
@@ -395,7 +407,7 @@ func (e *Engine) runReviewInput(threadID string, turn *store.Turn, pc *projectCo
 		instruction += "\n" + workerLifecycleGuidance + "\n"
 	}
 	userMsg := e.reviewUserMessageWithNotes(pc, input.Transcript, notes)
-	if automatic {
+	if automatic && history.withinDreamLimit {
 		batch.dream = e.prepareDream(turn, pc, sourceEvents, input.Events)
 	}
 	effort, optionalEffort := memorySettings.ReviewEffort(turn.ReasoningEffort)
@@ -815,11 +827,15 @@ func messageText(ev *adk.AgentEvent) string {
 }
 
 func clip(s string, max int) string {
-	r := []rune(s)
-	if len(r) <= max {
-		return s
+	for offset := range s {
+		if max == 0 {
+			// Decode only the retained prefix. This also preserves replacement
+			// runes for invalid UTF-8 in clipped legacy data.
+			return strings.TrimSpace(string([]rune(s[:offset]))) + " …"
+		}
+		max--
 	}
-	return strings.TrimSpace(string(r[:max])) + " …"
+	return s
 }
 
 func oneLine(s string) string {
