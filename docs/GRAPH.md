@@ -342,17 +342,20 @@ an answer.
   its subject count are in the accessible name and in the menu the button opens.
   The menu hides that kind and leaves the entry dimmed in place, so choosing it
   again brings the kind back; **Show all kinds** restores every kind at once.
-  The menu can also merge the kind into one group node labelled with the kind
-  and how many subjects it stands for, so a crowded kind fits on one disc; the
-  same entry splits it again. A toolbar button merges every kind on screen, and
-  **Show all kinds** also splits everything. Merging redirects a relation's
-  ends to the group while keeping its recorded metadata (id, label, direction
-  and scope, unverified or withdrawn marks) in the view model and details. On
-  the canvas each node pair draws at most one straight line (preferring a
-  verified relation over a scope or unverified replay link), while all recorded
-  relationships remain listed in the subject details. A
-  highlighted to-do or corrected relationship lights the group that absorbed
-  its subject. The most connected subject stays drawn when its kind is
+  The menu can also merge the kind into one group node hung directly off the
+  root with its real members below it, starting folded with `+N` so clicking
+  the badge expands just that kind's members; the same menu entry splits it
+  again. A toolbar button toggles merging every shown kind into star-shaped
+  collapsed groups around the root, and **Show all kinds** also restores every
+  kind at once. While any group or branch is collapsed, pointing at an expanded
+  member reads its real unmerged ties from the saved graph, temporarily reveals
+  the related nodes hidden inside folded groups or branches, and overlays the
+  real parent and cross-branch arrows without lighting classification edges;
+  leaving folds them back. On the canvas each node pair draws at most one
+  straight line (preferring a verified relation over a scope or unverified
+  replay link), while all recorded relationships remain listed in the subject
+  details. A highlighted to-do or corrected relationship lands on the folded
+  group until that group is expanded. The most connected subject stays drawn when its kind is
   switched off and wears two concentric rings and a soft glow, matching the
   EASM graph. By default the canvas stays uncluttered with no permanent node
   labels: pointing at a subject reveals its name (wrapping up to two lines),

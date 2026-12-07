@@ -100,8 +100,11 @@ describe("the ring around a subject", () => {
     ])
   })
 
-  it("draws hover-only cross-branch relation overlays in the relation color", () => {
-    const link: CanvasLink = {
+  it("draws hover-only path overlays in highlight color and cross-branch relations in relation color", () => {
+    const pathLink: CanvasLink = {
+      source: node({ id: "a", x: 0 }), target: node({ id: "b", x: 100 }), retracted: false,
+    }
+    const relLink: CanvasLink = {
       source: node({ id: "a", x: 0 }), target: node({ id: "z", x: 100 }), retracted: false,
     }
     const strokes: string[] = []
@@ -114,9 +117,9 @@ describe("the ring around a subject", () => {
     const ctx = canvas as unknown as CanvasRenderingContext2D
     drawRelations(ctx, 1, state(), palette)
     expect(strokes).toEqual([])
-    drawRelations(ctx, 1, state({ hovered: "a", relationLinks: [link] }), palette)
-    expect(strokes).toEqual(["r"])
-    expect(ctx.fill).toHaveBeenCalledTimes(1)
+    drawRelations(ctx, 1, state({ hovered: "a", pathLinks: [pathLink], relationLinks: [relLink] }), palette)
+    expect(strokes).toEqual(["h", "r"])
+    expect(ctx.fill).toHaveBeenCalledTimes(2)
   })
 })
 

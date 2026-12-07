@@ -162,16 +162,20 @@ test("a paired phone fits the full kind legend and folds the established branch 
   await kind(fullLegend, "domain").tap()
   await fullLegend.getByRole("menuitem", { name: "Merge this subject kind" }).tap()
   await expect(kind(fullLegend, "domain")).toHaveAttribute("data-kind-mode", "merge")
-  await expect.poll(async () => (await scene(fullStage)).filter(({ id }) => domainIds.includes(id)).length).toBe(0)
+  await expect.poll(() => hidden(fullStage)).toEqual(domainIds)
   await expanded.getByRole("button", { name: "Close", exact: true }).tap()
   await expect(kind(legend, "domain")).toHaveAttribute("data-kind-mode", "merge")
 
   const mergeAll = panel.getByRole("button", { name: "Merge all kinds" })
   await mergeAll.tap()
   await expect(mergeAll).toHaveAttribute("aria-pressed", "true")
-  await expect.poll(async () => (await scene(stage)).length).toBe(kinds.length)
+  await expect.poll(async () => {
+    const off = new Set(await hidden(stage))
+    return (await scene(stage)).filter(({ id }) => !off.has(id)).length
+  }).toBe(kinds.length)
   await panel.getByRole("button", { name: "Show all kinds" }).tap()
   await expect(mergeAll).toHaveAttribute("aria-pressed", "false")
+  await expect.poll(() => hidden(stage)).toEqual([])
   await expect.poll(async () => (await scene(stage)).map(({ id }) => id).sort()).toEqual(subjectIds)
 })
 

@@ -53,8 +53,14 @@ export interface DrawState {
   descendants?: ReadonlyMap<string, number>
   /** Palette slot → loaded icon, drawn white on the subject's colour. */
   icons?: ReadonlyMap<number, HTMLImageElement>
+  /** Unmerged ties not present as edges on the current view (e.g. a merged
+   *  member's real parent or child), drawn in the highlight colour on hover. */
+  pathLinks?: readonly CanvasLink[]
   /** Cross-branch links revealed while hovering one of their endpoints. */
   relationLinks?: readonly CanvasLink[]
+  /** When set, exactly these `source\ntarget` view edges light: a classification
+   *  edge whose two ends happen to be lit is grouping, not a real tie. */
+  litEdges?: ReadonlySet<string>
   /** The hovered node's neighbours outside its branch. They stay lit with the
    *  branch, but their own subtrees do not: a tie is not a descent. */
   relationEnds?: ReadonlySet<string>
@@ -295,7 +301,9 @@ export function drawLink(link: CanvasLink, ctx: CanvasRenderingContext2D, zoom: 
   const { x1, y1, x2, y2, cx, cy } = curve
   const unverified = link.unverifiedLegacyReplay
   const active = emphasis(state)
-  const marked = !unverified && active.has(link.source.id) && active.has(link.target.id)
+  const marked = !unverified && (state.litEdges
+    ? state.litEdges.has(`${link.source.id}\n${link.target.id}`)
+    : active.has(link.source.id) && active.has(link.target.id))
   ctx.save()
   if (link.retracted) ctx.globalAlpha = 0.4
   else if (unverified) ctx.globalAlpha = 0.65
@@ -326,19 +334,30 @@ export function drawLink(link: CanvasLink, ctx: CanvasRenderingContext2D, zoom: 
   ctx.restore()
 }
 
-/** Hover-only cross-branch relation lines, drawn over the frame from source to
- *  target, matching EASM. They are not force links, so they never move the layout. */
+/** Hover-only overlay lines: unmerged real ties (`pathLinks`, gold) and
+ *  cross-branch relations (`relationLinks`, primary), matching EASM. They are
+ *  not force links, so they never move the layout. */
 export function drawRelations(ctx: CanvasRenderingContext2D, zoom: number, state: DrawState, palette: Palette) {
-  const links = state.relationLinks
+  drawOverlayLinks(ctx, zoom, state.pathLinks, palette.highlight, state.rootId)
+  drawOverlayLinks(ctx, zoom, state.relationLinks, palette.relation ?? palette.highlight, state.rootId)
+}
+
+function drawOverlayLinks(
+  ctx: CanvasRenderingContext2D,
+  zoom: number,
+  links: readonly CanvasLink[] | undefined,
+  color: string,
+  rootId?: string | null,
+) {
   if (!links?.length) return
   ctx.save()
-  ctx.strokeStyle = ctx.fillStyle = palette.relation ?? palette.highlight
+  ctx.strokeStyle = ctx.fillStyle = color
   ctx.lineWidth = Math.max(2, 0.8 / zoom)
   for (const link of links) {
-    const curve = linkCurve(link, state.rootId)
+    const curve = linkCurve(link, rootId)
     if (!curve) continue
     const { x1, y1, x2, y2, cx, cy } = curve
-    ctx.setLineDash(link.scope ? [3, 2.25] : [])
+    ctx.setLineDash(link.scope ? [3, 2.25] : link.unverifiedLegacyReplay ? [1.5, 3] : [])
     ctx.beginPath(); ctx.moveTo(x1, y1)
     if (link.bend) ctx.quadraticCurveTo(cx, cy, x2, y2)
     else ctx.lineTo(x2, y2)

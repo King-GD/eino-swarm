@@ -8,8 +8,8 @@ import { isCorrectableGraphLink, isStoredGraphSubject, type GraphCorrectionDraft
 import type { GraphSubject, GraphView as GraphData } from "../../../lib/graph/types"
 import type { GraphTranslate } from "../../../lib/messages-graph"
 import {
-  collapsedHidden, descendantCounts, drawnIds, kindCounts, mergeGroups, subjectTree, toggleCollapsed,
-  toggleKindMerged, toggleKindVisible, visibleAncestor, mergeAllKinds, SHOW_ALL_KINDS, type KindModes,
+  allKindsMerged, applyKindModes, collapsedHidden, descendantCounts, drawnIds, kindCounts, mergeAllKinds, SHOW_ALL_KINDS,
+  subjectTree, toggleCollapsed, toggleKindMerged, toggleKindVisible, unmergeAllKinds, visibleAncestor, type KindModes,
 } from "../../../lib/graph/view-model"
 import { GraphView, type ViewLink, type ViewNode } from "./graph-view"
 import { SubjectDetail } from "./subject-detail"
@@ -36,6 +36,9 @@ export function GraphBoard({ view, scope, runningTurnId, visible = true, connect
   // live here because the side panel and the enlarged dialog draw one picture.
   const [modes, setModes] = useState<KindModes>(SHOW_ALL_KINDS)
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(OPEN_VIEW)
+  // Merged kind groups start folded with `+N`; only groups the user clicked to
+  // open are remembered, matching EASM.
+  const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(OPEN_VIEW)
   const graph = useMemo(() => graphPicture({ subjects: view.subjects, links: view.links }), [view.subjects, view.links])
   const { subjects, links } = graph
   const todos = useMemo(() => [...view.todos].sort((a, b) => a.position - b.position), [view.todos])
@@ -45,64 +48,83 @@ export function GraphBoard({ view, scope, runningTurnId, visible = true, connect
   if (picture.edges.some((edge) => edge.unverifiedLegacyReplay)) {
     linkLegendEntries.push({ kind: "unverified", label: t("graph.unverifiedReplayLink") })
   }
-  // A merged kind is drawn as one node that quotes its member count; the rest
-  // of the picture (counts, names, details) still reads the saved subjects.
-  const merged = useMemo(() => mergeGroups(
+  const sourceTree = useMemo(
+    () => subjectTree(picture.nodes, picture.edges.filter((edge) => !edge.unverifiedLegacyReplay)),
+    [picture.nodes, picture.edges],
+  )
+  const source = useMemo(() => ({ tree: sourceTree, edges: picture.edges }), [sourceTree, picture.edges])
+  // EASM-style grouping: each merged kind hangs from a group node tied directly
+  // to the root with its real members below it, starting folded with `+N`.
+  const applied = useMemo(() => applyKindModes(
     picture.nodes,
-    picture.edges, modes,
-    // Two arrows are one only when they state the same relation the same way;
-    // a parallel relation, a scope tie and an unverified mark each say their own
-    // thing and stay.
-    (edge) => JSON.stringify([edge.label ?? null, edge.scope === true,
-      edge.unverifiedLegacyReplay === true, edge.retracted]),
-  ), [picture.nodes, picture.edges, modes])
-  // A merged edge keeps the recorded link it came from, so a redirected
-  // relation never loses its label or its marks and never becomes a copy of a
-  // parallel one.
-  const canvasEdges = merged.edges
-  const canvasNodes = useMemo<ViewNode[]>(() => merged.nodes.map((node) => {
+    picture.edges,
+    sourceTree,
+    modes,
+    (from, to, id) => ({ id, from, to, retracted: false, classification: true as const }),
+  ), [picture.nodes, picture.edges, sourceTree, modes])
+  const canvasEdges = applied.edges
+  const canvasNodes = useMemo<ViewNode[]>(() => applied.nodes.map((node) => {
     const original = picture.nodes.find((painted) => painted.id === node.id)
     if (original) return original
     const kind = node.kind ?? ""
     return {
       id: node.id, kind, slot: kindSlot(kind), ring: "settled",
-      label: `${kindName(kind, t.locale)} · ${node.group ?? 0}`, group: node.group ?? 0,
+      label: kindName(kind, t.locale), group: node.group ?? 0,
     }
-  }), [merged.nodes, picture.nodes, t.locale])
-  // A group stands for its members, so the to-do and corrected-relationship
-  // highlights land on the disc that absorbed the subject.
+  }), [applied.nodes, picture.nodes, t.locale])
+  const fold = useMemo(() => {
+    const counts = descendantCounts(applied.tree)
+    const activeCollapsed = new Set(collapsed)
+    for (const [gid, kind] of applied.groups) if (!openGroups.has(kind)) activeCollapsed.add(gid)
+    for (const id of activeCollapsed) if (!(counts.get(id) ?? 0)) activeCollapsed.delete(id)
+    const hidden = collapsedHidden(applied.tree, activeCollapsed)
+    // The tree's root stays drawn: a picture with no anchor says nothing.
+    return {
+      tree: applied.tree, activeCollapsed, hidden, counts,
+      drawn: drawnIds(canvasNodes, modes, hidden, applied.tree.rootId),
+    }
+  }, [applied.tree, applied.groups, canvasNodes, collapsed, openGroups, modes])
+  // A folded group stands for its hidden members, so to-do and corrected-link
+  // highlights land on the visible ancestor until the group is expanded.
   const highlighted = useMemo(() => {
     const ids = new Set<string>()
-    for (const id of picture.highlighted) ids.add(merged.remap.get(id) ?? id)
+    const mark = (id: string) => {
+      const target = fold.drawn.has(id) ? id : visibleAncestor(fold.tree, id, fold.drawn)
+      if (target) ids.add(target)
+    }
+    for (const id of picture.highlighted) mark(id)
     const edge = links.find((link) => link.id === highlightedLinkId)
     if (edge) {
-      ids.add(merged.remap.get(edge.from) ?? edge.from)
-      ids.add(merged.remap.get(edge.to) ?? edge.to)
+      mark(edge.from)
+      mark(edge.to)
     }
     return ids
-  }, [highlightedLinkId, links, merged.remap, picture.highlighted])
-  const fold = useMemo(() => {
-    const tree = subjectTree(
-      canvasNodes,
-      // An unverified replay link is drawn but connects nothing, so it cannot
-      // decide which branch a subject folds with either.
-      canvasEdges.filter((edge) => !edge.unverifiedLegacyReplay),
-    )
-    const hidden = collapsedHidden(tree, collapsed)
-    // The tree's root stays drawn: a picture with no anchor says nothing.
-    return { tree, hidden, counts: descendantCounts(tree), drawn: drawnIds(canvasNodes, modes, hidden, tree.rootId) }
-  }, [canvasNodes, canvasEdges, collapsed, modes])
+  }, [highlightedLinkId, links, fold.drawn, fold.tree, picture.highlighted])
   const legend = useMemo(() => {
     const counts = kindCounts(picture.nodes)
     return [...new Set(subjects.map((subject) => subject.kind))]
       .sort((a, b) => kindSlot(a) - kindSlot(b))
       .map((kind) => ({ kind, label: kindName(kind, t.locale), count: counts.get(kind) ?? 0 }))
   }, [subjects, picture.nodes, t.locale])
-  const toggleKind = (kind: string) => setModes((current) => toggleKindVisible(current, kind))
-  const mergeKind = (kind: string) => setModes((current) => toggleKindMerged(current, kind))
-  const mergeAll = () => setModes((current) => mergeAllKinds(current, legend.map((entry) => entry.kind)))
-  const showAllKinds = () => setModes(SHOW_ALL_KINDS)
-  const toggleFold = (id: string) => setCollapsed((current) => toggleCollapsed(current, id))
+  const changeModes = (next: KindModes) => {
+    setModes(next)
+    setOpenGroups((open) => new Set([...open].filter((kind) => next.merged.has(kind))))
+  }
+  const toggleKind = (kind: string) => changeModes(toggleKindVisible(modes, kind))
+  const mergeKind = (kind: string) => changeModes(toggleKindMerged(modes, kind))
+  const mergeAll = () => {
+    const kinds = legend.map((entry) => entry.kind)
+    changeModes(allKindsMerged(modes, kinds) ? unmergeAllKinds(modes) : mergeAllKinds(modes, kinds))
+  }
+  const showAllKinds = () => changeModes(SHOW_ALL_KINDS)
+  const toggleFold = (id: string) => {
+    const groupKind = applied.groups.get(id)
+    if (groupKind !== undefined) {
+      setOpenGroups((current) => toggleCollapsed(current, groupKind))
+      return
+    }
+    setCollapsed((current) => toggleCollapsed(current, id))
+  }
   // A selection never points at a node the canvas stopped painting.
   useEffect(() => {
     setSelected((current) => (current && !fold.drawn.has(current)
@@ -120,7 +142,8 @@ export function GraphBoard({ view, scope, runningTurnId, visible = true, connect
   const canvas = (large: boolean) => (
     <GraphView nodes={canvasNodes} links={canvasEdges} highlighted={highlighted} selected={selected}
       active={visible && (large ? expanded : !expanded)} fill={large} legend={legend}
-      modes={modes} tree={fold.tree} folded={collapsed} descendants={fold.counts} drawn={fold.drawn}
+      modes={modes} tree={fold.tree} source={source} groups={applied.groups}
+      folded={fold.activeCollapsed} hiddenByCollapse={fold.hidden} descendants={fold.counts} drawn={fold.drawn}
       onToggleKind={toggleKind} onMergeKind={mergeKind} onMergeAllKinds={mergeAll} onShowAllKinds={showAllKinds} onToggleFold={toggleFold}
       linkLegend={{ name: t("graph.linkLegend"), entries: linkLegendEntries }}
       text={{
@@ -176,7 +199,7 @@ export function GraphBoard({ view, scope, runningTurnId, visible = true, connect
       </div>
       {!connected ? <p role="status" className="m-0 text-[11px] text-muted-foreground">{t("graph.disconnected")}</p> : null}
       {canvas(false)}
-      {truncated && collapsed.size > 0 ? <p className="m-0 text-[11px] text-muted-foreground">{t("graph.foldLoadedOnly")}</p> : null}
+      {truncated && fold.activeCollapsed.size > 0 ? <p className="m-0 text-[11px] text-muted-foreground">{t("graph.foldLoadedOnly")}</p> : null}
       {!expanded && details}
       <Dialog open={expanded} onOpenChange={setExpanded}>
         <DialogContent className="flex h-[94dvh] w-[96vw] max-w-none flex-col gap-0 overflow-hidden p-0">

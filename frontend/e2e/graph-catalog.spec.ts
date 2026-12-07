@@ -157,10 +157,13 @@ test("all graph kinds stay reachable and a deep fold is shared with fullscreen",
   await writeFile(info.outputPath("work-graph-catalog-node-detail.png"), await dialog.screenshot(), { mode: 0o600 })
 })
 
-test("merging catalog kinds preserves graph links and distinguishes unverified history", async ({ page }, info) => {
+test("merging catalog kinds builds EASM star groups and reveals real ties when hovering an expanded member", async ({ page }, info) => {
   const { panel, stage } = await openFixture(page, "Work graph relation acceptance")
-  // Multiple recorded relations between one pair collapse to a single canvas arrow,
-  // while all recorded relations remain readable in the subject detail panel.
+  const visibleIds = async (target: Locator) => {
+    const off = new Set(await hidden(target))
+    return (await scene(target)).map(({ id }) => id).filter((id) => !off.has(id)).sort()
+  }
+  // Multiple recorded relations between one pair collapse to a single canvas arrow.
   const directedPair = async () => (await links(stage)).filter((edge) => edge.from === "a-ip-primary" && edge.to === "a-domain-primary")
   await expect.poll(directedPair).toHaveLength(1)
 
@@ -173,28 +176,57 @@ test("merging catalog kinds preserves graph links and distinguishes unverified h
   await file.click()
   await page.getByRole("menuitem", { name: "Merge this subject kind" }).click()
   await expect(file).toHaveAttribute("data-kind-mode", "merge")
-  await expect.soft.poll(directedPair).toHaveLength(1)
-  // Once File merges, a-00-company -> kind:file already has a verified relation, so only one line is drawn.
-  await expect.soft.poll(async () => (await links(stage)).filter((edge) =>
-    (edge.from === "a-00-company" && edge.to === "kind:file") || (edge.from === "kind:file" && edge.to === "a-00-company"))).toHaveLength(1)
+  await expect.poll(() => hidden(stage)).toEqual(["a-file-report", "a-file-schema", "b-file"])
+  await expect.poll(directedPair).toHaveLength(1)
+  await settledBadge(stage, "kind:file")
   await stage.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
   await writeFile(info.outputPath("work-graph-catalog-kind-merged-single.png"), await panel.screenshot(), { mode: 0o600 })
-
-  await panel.getByRole("button", { name: /^Code repository · / }).click()
-  await page.getByRole("menuitem", { name: "Merge this subject kind" }).click()
-  await expect.poll(() => links(stage)).toEqual(expect.arrayContaining([
-    expect.objectContaining({ from: "kind:repo", to: "kind:file", scope: false }),
-  ]))
 
   await panel.getByRole("button", { name: "Full screen" }).click()
   const dialog = page.getByRole("dialog", { name: "Work graph" })
   const large = dialog.getByTestId("graph-stage")
-  await dialog.getByRole("button", { name: "Merge all kinds" }).click()
-  await expect.poll(async () => (await scene(large)).map(({ id }) => id).sort()).toEqual(
-    catalog.map(({ id }) => `kind:${id}`).sort(),
-  )
-  await settledBadge(large, "kind:company")
+  const mergeAll = dialog.getByRole("button", { name: "Merge all kinds" })
+  await mergeAll.click()
+  await expect(mergeAll).toHaveAttribute("aria-pressed", "true")
+  // Root stays unmerged at the center; all 16 non-root kinds hang directly off it as collapsed `+N` groups.
+  const expectedStar = ["a-00-company", ...catalog.filter(({ id }) => id !== "company").map(({ id }) => `kind:${id}`)].sort()
+  await expect.poll(() => visibleIds(large)).toEqual(expectedStar)
+  await expect(large).toHaveAttribute("data-collapsed-nodes", "16")
+  await settledBadge(large, "kind:ip")
+  await large.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
   await writeFile(info.outputPath("work-graph-catalog-merged.png"), await dialog.screenshot(), { mode: 0o600 })
-  await dialog.getByRole("button", { name: "Show all kinds" }).click()
-  await expect.poll(async () => (await scene(large)).length).toBe(catalogGraph("catalog").total)
+
+  // Expand `kind:ip` (+2) while the other 15 groups remain collapsed.
+  await foldBadge(page, large, "kind:ip")
+  await expect.poll(() => visibleIds(large)).toEqual([...expectedStar, "a-ip-primary", "a-ip-retired"].sort())
+  await expect(large).toHaveAttribute("data-collapsed-nodes", "15")
+  await page.mouse.move(4, 4)
+  await expect(large).toHaveAttribute("data-hovered-id", "")
+  await large.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+  await writeFile(info.outputPath("work-graph-catalog-partial-expanded.png"), await dialog.screenshot(), { mode: 0o600 })
+
+  // Hovering the expanded `a-ip-primary` temporarily reveals its related hidden
+  // nodes (`a-domain-primary`, `a-domain-secondary`, `a-asset`) and draws the
+  // real unmerged relationship arrows without lighting classification edges.
+  const largeCanvas = large.locator("canvas")
+  await expect.poll(async () => {
+    const ip = (await scene(large)).find((node) => node.id === "a-ip-primary")
+    if (!ip) return ""
+    await largeCanvas.hover({ position: { x: ip.x, y: ip.y } })
+    return (await large.getAttribute("data-hovered-id")) ?? ""
+  }).toBe("a-ip-primary")
+  await expect(large).toHaveAttribute("data-revealed-nodes", "3")
+  await expect(large).toHaveAttribute("data-path-lines", "4")
+  await large.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+  await writeFile(info.outputPath("work-graph-catalog-partial-hover-reveal.png"), await dialog.screenshot(), { mode: 0o600 })
+
+  // Moving the pointer away folds the temporarily revealed nodes back immediately.
+  await page.mouse.move(4, 4)
+  await expect(large).toHaveAttribute("data-hovered-id", "")
+  await expect(large).toHaveAttribute("data-revealed-nodes", "0")
+
+  // Clicking Merge all again unmerges all kinds back to the full unmerged graph.
+  await mergeAll.click()
+  await expect(mergeAll).toHaveAttribute("aria-pressed", "false")
+  await expect.poll(() => visibleIds(large)).toEqual(catalogGraph("catalog").subjects.map(({ id }) => id).sort())
 })

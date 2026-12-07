@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest"
 import {
-  allKindsMerged, branchIds, collapsedHidden, descendantCounts, drawnIds, isTreeEdge, kindCounts, mergeAllKinds, mergeGroups,
-  SHOW_ALL_KINDS, splitEdges, subjectTree, toggleCollapsed, toggleKindMerged, toggleKindVisible, visibleAncestor,
+  allKindsMerged, applyKindModes, branchIds, collapsedHidden, descendantCounts, drawnIds, isTreeEdge, kindCounts,
+  mergeAllKinds, relatedTo, SHOW_ALL_KINDS, splitEdges, subjectTree, toggleCollapsed, toggleKindMerged,
+  toggleKindVisible, unmergeAllKinds, visibleAncestor,
   type FoldEdge, type FoldNode,
 } from "./view-model"
 
@@ -130,9 +131,17 @@ describe("switching a kind off", () => {  it("toggles one kind and refuses to hi
   })
 })
 
-describe("merging a kind", () => {
-  const nodes = [node("root", "company"), node("a", "domain"), node("b", "domain"), node("c", "ip")]
-  const edges = [edge("root", "a"), edge("a", "b"), edge("root", "c")]
+describe("merging a kind (EASM star grouping and unmerged hover ties)", () => {
+  const nodes = [node("root", "company"), node("a", "domain"), node("b", "domain"), node("c", "ip"), node("d", "cert")]
+  const edges = [
+    { id: "r-a", from: "root", to: "a" },
+    { id: "a-b", from: "a", to: "b" },
+    { id: "r-c", from: "root", to: "c" },
+    { id: "c-d", from: "c", to: "d" },
+    { id: "b-d", from: "b", to: "d" },
+  ]
+  const sourceTree = subjectTree(nodes, edges, "root")
+  const classify = (from: string, to: string, id: string) => ({ id, from, to })
 
   it("switches one kind between merged and split without touching the others", () => {
     const merged = toggleKindMerged(SHOW_ALL_KINDS, "domain")
@@ -148,95 +157,70 @@ describe("merging a kind", () => {
     expect([...toggleKindVisible(both, "ip").merged]).toEqual([])
   })
 
-  it("merges every shown kind at once and leaves a hidden one out", () => {
+  it("merges and unmerges every shown kind at once while leaving a hidden one out", () => {
     const hidden = toggleKindVisible(SHOW_ALL_KINDS, "ip")
     const all = mergeAllKinds(hidden, ["domain", "ip"])
     expect([...all.merged]).toEqual(["domain"])
     expect(allKindsMerged(all, ["domain", "ip"])).toBe(true)
     expect(allKindsMerged(hidden, ["domain", "ip"])).toBe(false)
+    const undone = unmergeAllKinds(all)
+    expect([...undone.merged]).toEqual([])
+    expect([...undone.hidden]).toEqual(["ip"])
   })
 
-  it("draws one node per merged kind and rewires its links", () => {
+  it("hangs each merged kind under one group tied to root with its real members below it", () => {
     const modes = toggleKindMerged(SHOW_ALL_KINDS, "domain")
-    const picture = mergeGroups(nodes, edges, modes)
-    expect(picture.nodes.map((n) => n.id).sort()).toEqual(["c", "kind:domain", "root"])
-    expect(picture.nodes.find((n) => n.id === "kind:domain")?.group).toBe(2)
-    // a and b collapsed into the group: a-b was a loop and root-a is the tie.
-    expect(picture.edges).toEqual([{ from: "root", to: "kind:domain" }, { from: "root", to: "c" }])
+    const applied = applyKindModes(nodes, edges, sourceTree, modes, classify)
+    expect(applied.tree.rootId).toBe("root")
+    expect(applied.groups.get("kind:domain")).toBe("domain")
+    expect(applied.tree.children.get("kind:domain")?.sort()).toEqual(["a", "b"])
+    expect(applied.tree.parent.get("kind:domain")).toBe("root")
+    // Unmerged kinds stay attached to root without losing their branch.
+    expect(applied.tree.parent.get("c")).toBe("root")
+    expect(applied.tree.parent.get("d")).toBe("c")
   })
 
-  it("preserves a subject whose kind was not merged", () => {
-    const picture = mergeGroups(nodes, edges, mergeAllKinds(SHOW_ALL_KINDS, ["domain", "ip"]))
-    expect(picture.nodes.map((n) => n.id).sort()).toEqual(["kind:domain", "kind:ip", "root"])
-    expect(picture.edges).toEqual([{ from: "root", to: "kind:domain" }, { from: "root", to: "kind:ip" }])
+  it("merges all non-root kinds into star groups around root while keeping root unmerged", () => {
+    const modes = mergeAllKinds(SHOW_ALL_KINDS, ["company", "domain", "ip", "cert"])
+    const applied = applyKindModes(nodes, edges, sourceTree, modes, classify)
+    expect(applied.tree.rootId).toBe("root")
+    expect([...applied.groups.keys()].sort()).toEqual(["kind:cert", "kind:domain", "kind:ip"])
+    expect(applied.tree.children.get("root")?.sort()).toEqual(["kind:cert", "kind:domain", "kind:ip"])
+    expect(applied.tree.children.get("kind:domain")?.sort()).toEqual(["a", "b"])
+    expect(applied.tree.children.get("kind:ip")).toEqual(["c"])
+    expect(applied.tree.children.get("kind:cert")).toEqual(["d"])
   })
 
-  // Two relations can run between one pair of subjects. The merge has to carry
-  // each painted relation through the rewire instead of looking one up again by
-  // its endpoints, which is how the second relation used to become a copy of
-  // the first.
-  const statement = (edge: FoldEdge & { label?: string }) => edge.label ?? ""
-
-  it("keeps each recorded relation between the same two subjects", () => {
-    const picture = mergeGroups(nodes, [
-      { from: "a", to: "c", id: "owns", label: "owns" },
-      { from: "a", to: "c", id: "uses", label: "uses" },
-    ], toggleKindMerged(SHOW_ALL_KINDS, "ip"), statement)
-    expect(picture.edges.map((edge) => [edge.id, edge.label])).toEqual([["owns", "owns"], ["uses", "uses"]])
+  it("re-attaches a shown child to its nearest shown ancestor when its parent's kind merges", () => {
+    const modes = toggleKindMerged(SHOW_ALL_KINDS, "ip")
+    const applied = applyKindModes(nodes, edges, sourceTree, modes, classify)
+    expect(applied.tree.parent.get("d")).toBe("root")
+    expect(applied.tree.parent.get("c")).toBe("kind:ip")
   })
 
-  it("folds only the relations that become the same statement", () => {
-    const picture = mergeGroups(nodes, [
-      { from: "c", to: "a", id: "first", label: "owns" },
-      { from: "c", to: "b", id: "second", label: "owns" },
-      { from: "c", to: "a", id: "third", label: "uses" },
-    ], toggleKindMerged(SHOW_ALL_KINDS, "domain"), statement)
-    // a and b are one group, so the two `owns` arrows are one arrow; `uses`
-    // still says something else and stays.
-    expect(picture.edges.map((edge) => [edge.id, edge.from, edge.to, edge.label])).toEqual([
-      ["first", "c", "kind:domain", "owns"],
-      ["third", "c", "kind:domain", "uses"],
-    ])
-  })
-
-  it("keeps both directions of one relation", () => {
-    // Direction is part of what the record says, so the two arrows between one
-    // pair stay two arrows even when their label matches.
-    const picture = mergeGroups(nodes, [
-      { from: "a", to: "c", id: "forward", label: "owns" },
-      { from: "c", to: "a", id: "reverse", label: "owns" },
-    ], toggleKindMerged(SHOW_ALL_KINDS, "ip"), statement)
-    expect(picture.edges.map((edge) => [edge.id, edge.from, edge.to])).toEqual([
-      ["forward", "a", "kind:ip"],
-      ["reverse", "kind:ip", "a"],
-    ])
-  })
-
-  it("leaves untouched relations alone when another kind is merged", () => {
-    const untouched = [
-      { from: "a", to: "b", id: "first", label: "owns" },
-      { from: "a", to: "b", id: "second", label: "owns" },
-    ]
-    const picture = mergeGroups(nodes, untouched, toggleKindMerged(SHOW_ALL_KINDS, "ip"), statement)
-    expect(picture.edges).toEqual(untouched)
-  })
-
-  it("reserves subject ids even when their own kind is merged", () => {
-    const picture = mergeGroups([node("kind:domain", "domain"), node("a", "domain")],
-      [edge("kind:domain", "a")], toggleKindMerged(SHOW_ALL_KINDS, "domain"))
-    expect(picture.remap.get("kind:domain")).not.toBe("kind:domain")
-    expect(picture.nodes[0].group).toBe(2)
-  })
-
-  it("gives a merged group an id that no subject already uses", () => {
-    // A subject id is opaque, so it can spell a group id. Two nodes sharing one
-    // id would make the canvas paint one of them over the other.
-    const picture = mergeGroups([node("kind:domain", "ip"), node("a", "domain")],
-      [edge("kind:domain", "a")], toggleKindMerged(SHOW_ALL_KINDS, "domain"))
-    const ids = picture.nodes.map((n) => n.id)
+  it("reserves subject ids so a group id never collides with an existing subject id", () => {
+    const colliding = [node("root", "company"), node("kind:domain", "ip"), node("a", "domain")]
+    const collidingEdges = [{ id: "e1", from: "root", to: "kind:domain" }, { id: "e2", from: "root", to: "a" }]
+    const tree = subjectTree(colliding, collidingEdges, "root")
+    const applied = applyKindModes(colliding, collidingEdges, tree, toggleKindMerged(SHOW_ALL_KINDS, "domain"), classify)
+    const ids = applied.nodes.map((n) => n.id)
     expect(new Set(ids).size).toBe(ids.length)
-    expect(picture.edges).toHaveLength(1)
-    expect(picture.remap.get("a")).not.toBe("kind:domain")
+    expect([...applied.groups.keys()]).toEqual(["kind:domain~2"])
+  })
+
+  it("reads real unmerged ties and cross-branch relations for an expanded member on hover", () => {
+    // Hovering b (an expanded member of kind:domain) reads real ties: root -> a -> b and cross-branch b -> d.
+    const direct = relatedTo(sourceTree, edges, "b")!
+    expect([...direct.ids].sort()).toEqual(["a", "b", "d", "root"])
+    expect(direct.links).toEqual(expect.arrayContaining([
+      expect.objectContaining({ from: "root", to: "a", relation: false }),
+      expect.objectContaining({ from: "a", to: "b", relation: false }),
+      expect.objectContaining({ from: "b", to: "d", relation: true }),
+    ]))
+    // Root and unknown/group ids return null so the view tree answers for them.
+    expect(relatedTo(sourceTree, edges, "root")).toBeNull()
+    expect(relatedTo(sourceTree, edges, "kind:domain")).toBeNull()
+    expect(relatedTo(sourceTree, edges, null)).toBeNull()
   })
 })
 

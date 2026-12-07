@@ -9,12 +9,17 @@ import {
 } from "./graph-canvas"
 import { kindCssColor, kindIcon, SLOT_ICONS, slotToken, tokenAlpha, tokenColor } from "./kind-style"
 import {
-  allKindsMerged, branchIds, kindMode, SHOW_ALL_KINDS, splitEdges, type KindModes, type SubjectTree,
+  allKindsMerged, branchIds, kindMode, relatedTo, SHOW_ALL_KINDS, splitEdges, visibleAncestor,
+  type KindModes, type SubjectTree,
 } from "../../../lib/graph/view-model"
 
 export interface ViewNode { id: string; label: string; slot: number; ring: Ring; kind?: string; group?: number }
-export interface ViewLink { id: string; from: string; to: string; label?: string; retracted: boolean; scope?: true; unverifiedLegacyReplay?: boolean }
+export interface ViewLink {
+  id: string; from: string; to: string; label?: string; retracted: boolean
+  scope?: true; unverifiedLegacyReplay?: boolean; classification?: true
+}
 export interface ViewLegendItem { kind: string; label: string; count?: number }
+export interface GraphSource { tree: SubjectTree; edges: readonly ViewLink[] }
 
 const MIN_ZOOM = 0.05
 const MAX_ZOOM = 1.5
@@ -77,7 +82,7 @@ const legendButton = "pointer-events-auto grid size-6 shrink-0 place-items-cente
 const legendText = "m-0 flex min-w-0 list-none flex-wrap justify-end gap-x-3 gap-y-1 rounded-md border bg-card/95 px-2 py-1 text-xs text-card-foreground"
 const menuItem = "block w-full rounded-sm px-2 py-1.5 text-left text-xs hover:bg-accent disabled:cursor-default disabled:opacity-40"
 
-export function GraphView({ nodes, links, highlighted, selected, active = true, height = 280, fill = false, legend, linkLegend, text, modes, tree, folded, descendants, drawn, onSelect, onExpand, onToggleKind, onMergeKind, onMergeAllKinds, onShowAllKinds, onToggleFold }: {
+export function GraphView({ nodes, links, highlighted, selected, active = true, height = 280, fill = false, legend, linkLegend, text, modes, tree, source, groups, folded, hiddenByCollapse, descendants, drawn, onSelect, onExpand, onToggleKind, onMergeKind, onMergeAllKinds, onShowAllKinds, onToggleFold }: {
   nodes: readonly ViewNode[]
   links: readonly ViewLink[]
   highlighted: ReadonlySet<string>
@@ -100,7 +105,13 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
   /** The spanning forest hover and folding read. Folding is a view of the same
    *  records, so the two canvases share it instead of deriving their own. */
   tree?: SubjectTree
+  /** The unmerged graph before kind grouping: hover reads real ties from it. */
+  source?: GraphSource
+  /** Group node ids → kind they classify, so hover knows which nodes are groups. */
+  groups?: ReadonlyMap<string, string>
   folded?: ReadonlySet<string>
+  /** Nodes currently hidden by a collapsed branch or folded kind group. */
+  hiddenByCollapse?: ReadonlySet<string>
   descendants?: ReadonlyMap<string, number>
   /** Node ids to paint. Everything else keeps its settled layout position. */
   drawn?: ReadonlySet<string>
@@ -118,13 +129,29 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
   const mountRef = useRef<HTMLDivElement>(null)
   const graphRef = useRef<InstanceType<typeof ForceGraph<CanvasNode, CanvasLink>> | null>(null)
   const nodesRef = useRef<CanvasNode[]>([])
+  const nodeKindRef = useRef<Map<string, string>>(new Map())
+  const realViewPairsRef = useRef<Set<string>>(new Set())
   const relationLinksRef = useRef<CanvasLink[]>([])
   const paletteRef = useRef<Palette | null>(null)
   const drawState = useRef<DrawState>({ rootId: tree?.rootId ?? null, highlighted: new Set(), selected: null, hovered: null, phase: 0 })
-  // The mount effect owns the canvas for its whole lifetime, so the tree it
-  // reads on hover travels by ref instead of remounting the graph.
+  // The mount effect owns the canvas for its whole lifetime, so the tree and
+  // unmerged source it reads on hover travel by ref instead of remounting.
   const treeRef = useRef<SubjectTree | undefined>(tree)
   treeRef.current = tree
+  const sourceRef = useRef<GraphSource | undefined>(source)
+  sourceRef.current = source
+  const groupsRef = useRef<ReadonlyMap<string, string> | undefined>(groups)
+  groupsRef.current = groups
+  const modesRef = useRef<KindModes | undefined>(modes)
+  modesRef.current = modes
+  const drawnRef = useRef<ReadonlySet<string> | undefined>(drawn)
+  drawnRef.current = drawn
+  const hiddenByCollapseRef = useRef<ReadonlySet<string> | undefined>(hiddenByCollapse)
+  hiddenByCollapseRef.current = hiddenByCollapse
+  /** Hover anchor whose revealed collapsed neighbours stay visible while the
+   *  pointer rests on the anchor or any node it revealed, matching EASM. */
+  const anchorRef = useRef<string | null>(null)
+  const revealedRef = useRef<Set<string>>(new Set())
   /** A badge click must not also read as a background click that clears the selection. */
   const swallowedClick = useRef(false)
   const userMoved = useRef(false)
@@ -158,32 +185,116 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
     if (graph) graph.nodeCanvasObject(graph.nodeCanvasObject())
   }, [])
 
-  /** Recompute hovered branch, hover-only cross-branch relation overlays, and
-   *  their lit far ends, matching EASM's hover model. */
-  const applyHover = useCallback((hoveredId: string | null) => {
+  /** Recompute hover anchor, temporarily revealed collapsed neighbours, real
+   *  unmerged ties (`litEdges` / `pathLinks`) and cross-branch relations,
+   *  matching EASM's `AssetGraph.applyHighlight`. Only a fresh node entry
+   *  (`fresh = true`) sets a new reveal anchor, so folding a branch under the
+   *  pointer ends the preview instead of immediately revealing it again. */
+  const applyHover = useCallback((hoveredId: string | null, fresh = false) => {
     const stage = stageRef.current
-    const hoveredNode = hoveredId ? nodesRef.current.find((node) => node.id === hoveredId && !node.hidden) : undefined
+    const byId = new Map(nodesRef.current.map((node) => [node.id, node] as const))
+    const baseDrawn = drawnRef.current
+    const prevHovered = drawState.current.hovered
+    const isCurrentlyVisible = (id: string) =>
+      !baseDrawn || baseDrawn.has(id) || revealedRef.current.has(id)
+    const hoveredNode = hoveredId && isCurrentlyVisible(hoveredId) ? byId.get(hoveredId) : undefined
     const activeId = hoveredNode?.id ?? null
     drawState.current.hovered = activeId
-    const branch = treeRef.current
-    const branchSet = activeId && branch ? branchIds(branch, activeId) : NO_BRANCH
-    drawState.current.branch = branchSet
-    const activeRelations: CanvasLink[] = []
-    const ends = new Set<string>()
-    if (activeId) {
-      for (const link of relationLinksRef.current) {
-        if (link.source.hidden || link.target.hidden) continue
-        if (link.source.id !== activeId && link.target.id !== activeId) continue
-        activeRelations.push(link)
-        const other = link.source.id === activeId ? link.target.id : link.source.id
-        if (!branchSet.has(other)) ends.add(other)
+
+    if (activeId === null) {
+      anchorRef.current = null
+    } else if (fresh && activeId !== prevHovered && activeId !== anchorRef.current && !revealedRef.current.has(activeId)) {
+      anchorRef.current = activeId
+    }
+    if (anchorRef.current && baseDrawn && !baseDrawn.has(anchorRef.current)) {
+      anchorRef.current = null
+    }
+
+    const src = sourceRef.current
+    const anchor = anchorRef.current
+    const isAnchorGroup = anchor !== null && groupsRef.current?.has(anchor) === true
+    const direct = src && anchor && !isAnchorGroup ? relatedTo(src.tree, src.edges, anchor) : null
+    const collapsedHiddenSet = hiddenByCollapseRef.current
+    const hiddenKinds = modesRef.current?.hidden
+    const nextRevealed = new Set<string>()
+    if (direct && collapsedHiddenSet?.size) {
+      for (const id of direct.ids) {
+        if (!collapsedHiddenSet.has(id)) continue
+        const kind = nodeKindRef.current.get(id)
+        if (id !== src?.tree.rootId && kind && hiddenKinds?.has(kind)) continue
+        if (byId.has(id)) nextRevealed.add(id)
       }
     }
-    drawState.current.relationLinks = activeRelations
-    drawState.current.relationEnds = ends
+    revealedRef.current = nextRevealed
+    for (const node of nodesRef.current) {
+      node.hidden = baseDrawn ? !(baseDrawn.has(node.id) || nextRevealed.has(node.id)) : false
+    }
+
+    const effectiveDrawn = new Set<string>()
+    for (const node of nodesRef.current) if (!node.hidden) effectiveDrawn.add(node.id)
+    const held = activeId !== null && (activeId === anchor || nextRevealed.has(activeId))
+    const target = held ? anchor : activeId ?? anchor
+    const isTargetGroup = target !== null && groupsRef.current?.has(target) === true
+    const related = src && target && !isTargetGroup ? relatedTo(src.tree, src.edges, target, effectiveDrawn) : null
+    if (related) {
+      const branchSet = new Set<string>()
+      const viewTree = treeRef.current
+      for (const id of related.ids) {
+        const shown = effectiveDrawn.has(id) ? id : (viewTree ? visibleAncestor(viewTree, id, effectiveDrawn) : null)
+        if (shown) branchSet.add(shown)
+      }
+      const onView = related.links.filter((link) => effectiveDrawn.has(link.from) && effectiveDrawn.has(link.to))
+      const ties = onView.filter((link) => !link.relation)
+      const toCanvas = (subset: typeof onView): CanvasLink[] => subset.flatMap((link) => {
+        const from = byId.get(link.from), to = byId.get(link.to)
+        return from && to ? [{
+          source: from, target: to, retracted: link.retracted === true,
+          scope: link.scope, unverifiedLegacyReplay: link.unverifiedLegacyReplay,
+        }] : []
+      })
+      const litEdges = new Set<string>()
+      const missingTies: typeof ties = []
+      for (const link of ties) {
+        const pair = `${link.from}\n${link.to}`
+        if (realViewPairsRef.current.has(pair)) {
+          litEdges.add(pair)
+          litEdges.add(`${link.to}\n${link.from}`)
+        } else {
+          missingTies.push(link)
+        }
+      }
+      drawState.current.branch = branchSet
+      drawState.current.litEdges = litEdges
+      drawState.current.pathLinks = toCanvas(missingTies)
+      drawState.current.relationLinks = toCanvas(onView.filter((link) => link.relation))
+      drawState.current.relationEnds = new Set()
+    } else {
+      const branch = treeRef.current
+      const branchSet = activeId && branch ? branchIds(branch, activeId) : NO_BRANCH
+      drawState.current.branch = branchSet
+      drawState.current.litEdges = undefined
+      drawState.current.pathLinks = []
+      const activeRelations: CanvasLink[] = []
+      const ends = new Set<string>()
+      if (activeId) {
+        for (const link of relationLinksRef.current) {
+          if (link.source.hidden || link.target.hidden) continue
+          if (link.source.id !== activeId && link.target.id !== activeId) continue
+          activeRelations.push(link)
+          const other = link.source.id === activeId ? link.target.id : link.source.id
+          if (!branchSet.has(other)) ends.add(other)
+        }
+      }
+      drawState.current.relationLinks = activeRelations
+      drawState.current.relationEnds = ends
+    }
     if (stage) {
       stage.dataset.hoveredId = activeId ?? ""
-      stage.dataset.relationLines = String(activeRelations.length)
+      stage.dataset.revealedNodes = String(nextRevealed.size)
+      stage.dataset.pathLines = String(drawState.current.pathLinks?.length ?? 0)
+      stage.dataset.relationLines = String(drawState.current.relationLinks?.length ?? 0)
+      stage.dataset.visibleNodes = String(effectiveDrawn.size)
+      stage.dataset.collapsedNodes = String(drawState.current.folded?.size ?? 0)
       stage.style.cursor = activeId ? "pointer" : "grab"
     }
   }, [])
@@ -220,8 +331,8 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
     const entered = () => { pointerInside = true }
     const left = () => {
       pointerInside = false
-      if (!drawState.current.hovered) return
-      applyHover(null)
+      if (!drawState.current.hovered && !anchorRef.current) return
+      applyHover(null, true)
       repaint()
     }
     stage.addEventListener("wheel", moved, { passive: true })
@@ -250,6 +361,9 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
       // Panning the canvas starts on the same pointer, so travel cancels the fold.
       if (!badge || Math.hypot(event.clientX - badge.x, event.clientY - badge.y) > DRAG_SLOP) return
       swallowedClick.current = true
+      // Folding/opening ends any active hover preview, matching EASM.
+      anchorRef.current = null
+      revealedRef.current = new Set()
       onFoldRef.current?.(badge.id)
     }
     stage.addEventListener("pointerdown", pressBadge, true)
@@ -284,7 +398,7 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
         onSelectRef.current(null)
       })
       .onNodeHover((n) => {
-        applyHover(pointerInside ? (n?.id ?? null) : null)
+        applyHover(pointerInside ? (n?.id ?? null) : null, true)
         repaint()
       })
       // The layout takes seconds to settle; framing it only then leaves the
@@ -315,7 +429,7 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
       ...(link.unverifiedLegacyReplay ? { unverifiedLegacyReplay: true as const } : {}),
     }))
     const resize = new ResizeObserver(() => {
-      if (!stage.clientWidth || !stage.clientHeight) return
+      if (!stage.clientWidth || !stage.clientHeight || (graph.width() === stage.clientWidth && graph.height() === stage.clientHeight)) return
       graph.width(stage.clientWidth).height(stage.clientHeight)
       if (!userMoved.current) fit()
     })
@@ -355,12 +469,20 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
     const graph = graphRef.current
     if (!graph) return
     const previous = new Map(nodesRef.current.map((node) => [node.id, node] as const))
+    nodeKindRef.current = new Map(nodes.flatMap((node) => node.kind ? [[node.id, node.kind] as const] : []))
     const next: CanvasNode[] = nodes.map((node) => Object.assign(previous.get(node.id) ?? {}, {
       id: node.id, label: truncateLabel(node.label), slot: node.slot, ring: node.ring, radius: NODE_RADIUS,
       group: node.group, hidden: drawn ? !drawn.has(node.id) : false,
     }))
     const byId = new Map(next.map((node) => [node.id, node] as const))
     const { treeEdges, relationEdges } = tree ? splitEdges(tree, links) : { treeEdges: links, relationEdges: [] as readonly ViewLink[] }
+    const realPairs = new Set<string>()
+    for (const link of treeEdges) {
+      if (link.classification) continue
+      realPairs.add(`${link.from}\n${link.to}`)
+      realPairs.add(`${link.to}\n${link.from}`)
+    }
+    realViewPairsRef.current = realPairs
     const toCanvasLinks = (subset: readonly ViewLink[]) => {
       const bends = parallelLinkBends(subset)
       return subset.flatMap((link) => {
@@ -403,7 +525,7 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
     }
     applyHover(drawState.current.hovered)
     repaint()
-  }, [nodes, links, drawn, tree, applyHover, repaint])
+  }, [nodes, links, drawn, tree, source, groups, hiddenByCollapse, modes, applyHover, repaint])
 
   useEffect(() => {
     drawState.current.highlighted = new Set(highlighted)
@@ -416,6 +538,7 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
   useEffect(() => {
     drawState.current.folded = folded
     drawState.current.descendants = descendants
+    if (stageRef.current) stageRef.current.dataset.collapsedNodes = String(folded?.size ?? 0)
     repaint()
   }, [folded, descendants, repaint])
 
@@ -447,7 +570,9 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
           <button type="button" className={toolButton} aria-label={text.zoomOut} title={text.zoomOut} onClick={() => zoomBy(-0.3)}><Minus className="size-4" aria-hidden /></button>
           <button type="button" className={toolButton} aria-label={text.fit} title={text.fit} onClick={() => { userMoved.current = false; fit() }}><Maximize className="size-4" aria-hidden /></button>
           {onExpand && text.expand ? <button type="button" className={toolButton} aria-label={text.expand} title={text.expand} onClick={onExpand}><Maximize2 className="size-4" aria-hidden /></button> : null}
-          {onMergeAllKinds && text.mergeAllKinds ? <button type="button" className={toolButton} aria-label={text.mergeAllKinds} title={text.mergeAllKinds}
+          {onMergeAllKinds && text.mergeAllKinds ? <button type="button"
+            className={cn(toolButton, "aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground")}
+            aria-label={text.mergeAllKinds} title={text.mergeAllKinds}
             aria-pressed={allKindsMerged(modes ?? SHOW_ALL_KINDS, legend.map(({ kind }) => kind))}
             onClick={onMergeAllKinds}><Layers className="size-4" aria-hidden /></button> : null}
           {/* Never leave the user wondering where nodes went. */}

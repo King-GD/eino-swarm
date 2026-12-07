@@ -455,15 +455,21 @@ test("the legend switches a kind off and a fold badge folds its branch", async (
   await canvas.click({ position: (await scene(stage)).find(({ id }) => id === "org")!.badge! })
   await expect.poll(hidden).toEqual([])
 
-  // Merging runs last: it reheats the layout, so a badge read before it settles
-  // would click where the node used to be.
+  // Merging runs last: EASM-style grouping keeps the real members hidden under
+  // their collapsed `kind:domain` group node until the user opens its badge.
+  const visibleIds = async () => {
+    const off = new Set(await hidden())
+    return (await ids()).filter((id) => !off.has(id))
+  }
   await legend.getByRole("button", { name: /^Domain/ }).click()
   await page.getByRole("menuitem", { name: "Merge this subject kind" }).click()
-  await expect.poll(() => ids()).toEqual(["ip", "kind:domain", "org"])
+  await expect.poll(() => visibleIds()).toEqual(["ip", "kind:domain", "org"])
+  await expect.poll(hidden).toEqual(["host", "old"])
   await expect(legend.getByRole("button", { name: /^Domain/ })).toHaveAttribute("data-kind-mode", "merge")
   await legend.getByRole("button", { name: /^Domain/ }).click()
   await page.getByRole("menuitem", { name: "Split this subject kind again" }).click()
-  await expect.poll(() => ids()).toEqual(["host", "ip", "old", "org"])
+  await expect.poll(() => visibleIds()).toEqual(["host", "ip", "old", "org"])
+  await expect.poll(hidden).toEqual([])
 })
 
 test("the compact and full-screen graphs keep disconnected records visible after filtering legacy prose", async ({ page, request }) => {

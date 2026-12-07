@@ -1006,15 +1006,19 @@ kind the same way. The legend in the top-right corner is a row of round kind
 buttons, as in the EASM graph: each shows only its kind's icon, and the name and
 how many subjects of that kind the graph holds sit in the accessible name and
 the menu it opens. If the legend wraps, the drawing starts below it. The menu
-hides a kind or merges it into one group node that
-quotes how many subjects it stands for; a second use restores or splits it. A
+hides a kind or merges it into a group node hung directly off the root,
+starting folded with `+N`; clicking `+N` expands that kind's members while
+other groups stay folded, and a second menu choice splits it again. A
 hidden entry dims but stays, and **Show all kinds** in the toolbar restores
-every kind at once. The toolbar's layers button merges every shown kind in one
-press. Merging moves where a relation points, not what it says: each recorded
-relation keeps its label, direction and scope, unverified or withdrawn mark in
-the details, while the canvas draws at most one straight line between any two
-nodes (preferring verified links over scope or unverified ones). A to-do or
-corrected relationship that is highlighted follows its subject onto the group. The most
+every kind at once. The toolbar's layers button toggles merging every shown
+kind into star-shaped collapsed groups around the root. Hovering an expanded
+member reads its real ties from the unmerged graph, temporarily revealing any
+related nodes hidden inside collapsed groups or branches and drawing the real
+relationship arrows until the pointer leaves. Between any two nodes the canvas
+draws at most one straight line (preferring verified links over scope or
+unverified ones), while all recorded relationships remain in the subject
+details. A to-do or corrected relationship that is highlighted lands on a
+folded group until it is expanded. The most
 connected subject stays drawn when its kind is switched off and carries two
 concentric rings with a soft glow, matching the EASM graph. Hidden subjects keep
 their places in the layout.

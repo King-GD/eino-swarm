@@ -46,6 +46,11 @@ export function mergeAllKinds(modes: KindModes, kinds: readonly string[]): KindM
   return { hidden: new Set(modes.hidden), merged: new Set(kinds.filter((kind) => !modes.hidden.has(kind))) }
 }
 
+/** Undo "merge all kinds": every drawn kind returns unmerged while hidden kinds stay hidden. */
+export function unmergeAllKinds(modes: KindModes): KindModes {
+  return { hidden: new Set(modes.hidden), merged: new Set() }
+}
+
 export const allKindsMerged = (modes: KindModes, kinds: readonly string[]) => {
   const shown = kinds.filter((kind) => !modes.hidden.has(kind))
   return shown.length > 0 && shown.every((kind) => modes.merged.has(kind))
@@ -75,9 +80,9 @@ export interface SubjectTree {
   children: Map<string, string[]>
 }
 
-/** Each component starts from its most connected subject, with the ID as
- *  a tie-break so the same records keep the same shape. */
-export function subjectTree(nodes: readonly FoldNode[], edges: readonly FoldEdge[]): SubjectTree {
+/** Each component starts from its most connected subject (or `preferRoot` when
+ *  present), with the ID as a tie-break so the same records keep the same shape. */
+export function subjectTree(nodes: readonly FoldNode[], edges: readonly FoldEdge[], preferRoot?: string | null): SubjectTree {
   const known = new Set(nodes.map((node) => node.id))
   // A repeated relation between the same two subjects is still one neighbour.
   // Counting it twice would make that pair look more connected and so move the
@@ -90,6 +95,13 @@ export function subjectTree(nodes: readonly FoldNode[], edges: readonly FoldEdge
   }
   const byDegree = [...known].sort((a, b) =>
     adjacent.get(b)!.size - adjacent.get(a)!.size || (a < b ? -1 : a > b ? 1 : 0))
+  if (preferRoot && known.has(preferRoot)) {
+    const index = byDegree.indexOf(preferRoot)
+    if (index > 0) {
+      byDegree.splice(index, 1)
+      byDegree.unshift(preferRoot)
+    }
+  }
 
   const parent = new Map<string, string>()
   const children = new Map<string, string[]>()
@@ -282,52 +294,155 @@ function claimGroupId(kind: string, used: Set<string>): string {
   return id
 }
 
-/** The picture with merged kinds drawn as one node each. Links to a member
- *  become links to its group; loops and repeats of the same statement collapse.
- *  The group keeps the member count, so the picture still says how much it
- *  stands for.
- *
- *  `sameStatement` says when two painted edges say the same thing between the
- *  same nodes, which is the only case a merge may fold into one arrow. The
- *  default compares endpoints only, which is all a plain spanning edge states.
- *  `remap` answers what node stands for a subject, so a selection or a
- *  highlight can follow the subject into its group. */
-export function mergeGroups<T extends FoldEdge>(nodes: readonly FoldNode[], edges: readonly T[],
-  modes: KindModes, sameStatement: (edge: T) => string = () => "",
-): { nodes: FoldNode[]; edges: T[]; remap: Map<string, string> } {
-  const remap = new Map<string, string>()
-  if (!modes.merged.size) return { nodes: [...nodes], edges: [...edges], remap }
-  const members = new Map<string, string[]>()
-  for (const node of nodes) {
-    if (!node.kind || !modes.merged.has(node.kind)) continue
-    const list = members.get(node.kind) ?? []
-    list.push(node.id)
-    members.set(node.kind, list)
+/** One real tie from the unmerged source graph, revealed or highlighted on hover. */
+export interface RelatedLink {
+  from: string
+  to: string
+  retracted?: boolean
+  scope?: true
+  unverifiedLegacyReplay?: boolean
+  /** True when this tie is a cross-branch relation outside the source tree. */
+  relation: boolean
+}
+
+/** What one real subject is tied to in the unmerged graph: its path back to its
+ *  component root, every subject it shares an edge with (including cross-branch
+ *  relations), and any already-drawn descendants when `drawn` is supplied.
+ *  Matches EASM's `relatedTo`: returns null for the root, group nodes, or
+ *  unknown ids so the view's own tree answers for those. */
+export function relatedTo<T extends FoldEdge & { retracted?: boolean; scope?: true; unverifiedLegacyReplay?: boolean }>(
+  sourceTree: SubjectTree,
+  sourceEdges: readonly T[],
+  id: string | null,
+  drawn?: ReadonlySet<string>,
+): { ids: Set<string>; links: RelatedLink[] } | null {
+  if (!id || id === sourceTree.rootId) return null
+  const known = new Set<string>([...sourceTree.roots, ...sourceTree.parent.keys()])
+  if (!known.has(id)) return null
+
+  const bestByPair = new Map<string, T>()
+  for (const edge of sourceEdges) {
+    if (edge.from === edge.to || !known.has(edge.from) || !known.has(edge.to)) continue
+    const pair = undirectedPair(edge.from, edge.to)
+    const existing = bestByPair.get(pair)
+    if (!existing || edgeRank(edge) > edgeRank(existing)) bestByPair.set(pair, edge)
   }
-  if (!members.size) return { nodes: [...nodes], edges: [...edges], remap }
-  const next = nodes.filter((node) => !(node.kind && modes.merged.has(node.kind)))
-  const used = new Set(nodes.map((node) => node.id))
-  for (const [kind, ids] of members) {
-    const id = claimGroupId(kind, used)
-    for (const member of ids) remap.set(member, id)
-    next.push({ id, kind, group: ids.length })
-  }
+
+  const ids = new Set<string>([id])
+  const links: RelatedLink[] = []
   const seen = new Set<string>()
-  const merged: T[] = []
-  for (const edge of edges) {
-    const from = remap.get(edge.from) ?? edge.from
-    const to = remap.get(edge.to) ?? edge.to
-    if (from === edge.from && to === edge.to) {
-      merged.push(edge)
-      continue
-    }
-    if (from === to) continue
-    const key = JSON.stringify([from, to, sameStatement(edge)])
-    if (seen.has(key)) continue
-    seen.add(key)
-    // The record itself is carried over: its id, label and marks say what the
-    // relation is, and only its ends were redirected to the group.
-    merged.push({ ...edge, from, to })
+  const add = (edge: T, relation: boolean) => {
+    const pair = undirectedPair(edge.from, edge.to)
+    if (seen.has(pair)) return
+    seen.add(pair)
+    ids.add(edge.from)
+    ids.add(edge.to)
+    links.push({
+      from: edge.from, to: edge.to,
+      retracted: edge.retracted, scope: edge.scope, unverifiedLegacyReplay: edge.unverifiedLegacyReplay,
+      relation,
+    })
   }
-  return { nodes: next, edges: merged, remap }
+
+  let child = id
+  let up = sourceTree.parent.get(id)
+  while (up !== undefined && !ids.has(up)) {
+    const edge = bestByPair.get(undirectedPair(up, child))
+    if (edge) add(edge, false)
+    else ids.add(up)
+    child = up
+    up = sourceTree.parent.get(up)
+  }
+  for (const edge of bestByPair.values()) {
+    if (edge.from !== id && edge.to !== id) continue
+    const isCross = !edge.unverifiedLegacyReplay && !isTreeEdge(sourceTree, edge)
+    add(edge, isCross)
+  }
+  if (drawn) {
+    for (const descendant of branchIds(sourceTree, id, null)) {
+      if (!drawn.has(descendant)) continue
+      ids.add(descendant)
+      const parent = sourceTree.parent.get(descendant)
+      if (parent !== undefined && drawn.has(parent)) {
+        const edge = bestByPair.get(undirectedPair(parent, descendant))
+        if (edge) add(edge, false)
+      }
+    }
+  }
+  return { ids, links }
+}
+
+/** EASM-style per-kind grouping: every merged kind hangs under a single group
+ *  node tied directly to the root, with its real members kept as children under
+ *  that group (starting folded with `+N`). Unmerged nodes whose parent was
+ *  merged or hidden re-attach to their nearest shown ancestor so hiding/merging
+ *  one kind never drops clues found through it. */
+export function applyKindModes<T extends FoldEdge & { id?: string; retracted?: boolean; scope?: true; unverifiedLegacyReplay?: boolean }>(
+  nodes: readonly FoldNode[],
+  edges: readonly T[],
+  sourceTree: SubjectTree,
+  modes: KindModes,
+  makeClassificationEdge: (from: string, to: string, id: string) => T,
+): { nodes: FoldNode[]; edges: T[]; groups: Map<string, string>; tree: SubjectTree } {
+  const rootId = sourceTree.rootId
+  if (!rootId || !modes.merged.size) {
+    return { nodes: [...nodes], edges: [...edges], groups: new Map(), tree: sourceTree }
+  }
+  const modeOf = (node: FoldNode): KindMode =>
+    node.id === rootId ? "show" : (node.kind ? kindMode(modes, node.kind) : "show")
+
+  const membersByKind = new Map<string, FoldNode[]>()
+  for (const node of nodes) {
+    if (modeOf(node) !== "merge" || !node.kind) continue
+    const list = membersByKind.get(node.kind) ?? []
+    list.push(node)
+    membersByKind.set(node.kind, list)
+  }
+  if (!membersByKind.size) {
+    return { nodes: [...nodes], edges: [...edges], groups: new Map(), tree: sourceTree }
+  }
+
+  const kept = new Set(nodes.filter((node) => modeOf(node) === "show").map((node) => node.id))
+  const shownAncestor = (id: string) => {
+    const seen = new Set([id])
+    for (let up = sourceTree.parent.get(id); up !== undefined && !seen.has(up); up = sourceTree.parent.get(up)) {
+      if (kept.has(up)) return up
+      seen.add(up)
+    }
+    return null
+  }
+
+  const nextNodes: FoldNode[] = nodes.filter((node) => modeOf(node) !== "merge")
+  const nextEdges: T[] = []
+  const reached = new Set<string>()
+  for (const edge of edges) {
+    if (!kept.has(edge.from) || !kept.has(edge.to)) continue
+    nextEdges.push(edge)
+    if (!edge.unverifiedLegacyReplay) {
+      if (sourceTree.parent.get(edge.to) === edge.from) reached.add(edge.to)
+      if (sourceTree.parent.get(edge.from) === edge.to) reached.add(edge.from)
+    }
+  }
+  for (const node of nodes) {
+    if (node.id === rootId || !kept.has(node.id) || reached.has(node.id)) continue
+    const origParent = sourceTree.parent.get(node.id)
+    if (!origParent) continue
+    const ancestor = shownAncestor(node.id)
+    if (ancestor) nextEdges.push(makeClassificationEdge(ancestor, node.id, `reparent:${ancestor}:${node.id}`))
+  }
+
+  const used = new Set(nodes.map((node) => node.id))
+  const groups = new Map<string, string>()
+  for (const [kind, members] of membersByKind) {
+    const gid = claimGroupId(kind, used)
+    groups.set(gid, kind)
+    nextNodes.push({ id: gid, kind, group: members.length })
+    nextEdges.push(makeClassificationEdge(rootId, gid, `group:${gid}`))
+    for (const member of members) {
+      nextNodes.push(member)
+      nextEdges.push(makeClassificationEdge(gid, member.id, `member:${gid}:${member.id}`))
+    }
+  }
+  const tree = subjectTree(nextNodes, nextEdges.filter((edge) => !edge.unverifiedLegacyReplay), rootId)
+  return { nodes: nextNodes, edges: nextEdges, groups, tree }
 }

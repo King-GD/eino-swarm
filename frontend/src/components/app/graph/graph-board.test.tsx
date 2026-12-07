@@ -127,9 +127,7 @@ describe("the work-graph board", () => {
   })
 })
 
-describe("the work-graph board's relations and groups", () => {
-  // Two relations can run between one pair. Both are recorded facts, so both
-  // must reach the canvas, before and after another kind is merged.
+describe("the work-graph board's EASM-style groups and folds", () => {
   const related: GraphView = {
     ...view,
     links: [...view.links, { id: "second", from: "s1", to: "s2", rel: "uses" }],
@@ -137,55 +135,45 @@ describe("the work-graph board's relations and groups", () => {
   const pair = () => side().links!.filter((edge) => edge.from === "s1" && edge.to === "s2")
     .map(({ id, label }) => [id, label])
 
-  it("paints each recorded relation between the same subjects", () => {
+  it("passes recorded relations and keeps them when an unrelated kind is grouped", () => {
     render(board({ view: related }))
     expect(pair()).toEqual([["l1", "owns"], ["second", "uses"]])
-  })
-
-  it("keeps both relations when an unrelated kind is merged", () => {
-    render(board({ view: related }))
     act(() => side().onMergeKind!("ip"))
     expect(pair()).toEqual([["l1", "owns"], ["second", "uses"]])
   })
 
-  it("carries the scope, unverified and withdrawn marks onto a merged group", () => {
-    const marked: GraphView = {
-      ...view,
-      subjects: subjects.map((subject) => subject.id === "s3" ? { ...subject, status: "retracted" as const } : subject),
-      links: [
-        ...view.links,
-        { id: "legacy", from: "s1", to: "s4", rel: "mentions", unverified_legacy_replay: true },
-        { id: "membership", from: "s1", to: "s4", rel: "recorded_with" },
-      ],
-    }
-    render(board({ view: marked }))
-    act(() => side().onMergeKind!("domain"))
-    // s2 and s4 are one group now: the legacy relation keeps its label and its
-    // unverified mark, the recorded membership stays dashed, and
-    // the withdrawn subject still greys the relation that reaches it.
-    expect(side().links).toContainEqual(expect.objectContaining({
-      from: "s1", to: "kind:domain", label: "mentions", unverifiedLegacyReplay: true,
-    }))
-    expect(side().links).toContainEqual(expect.objectContaining({ id: "membership", from: "s1", to: "kind:domain", scope: true }))
-    expect(side().links).toContainEqual(expect.objectContaining({ from: "kind:domain", to: "s3", retracted: true }))
+  it("starts a merged kind group folded and expands its members when the group badge is toggled", () => {
+    render(board())
+    // s2 is the root (degree 2, domain); s3 is ip. Merging ip hangs kind:ip under s2, folded.
+    act(() => side().onMergeKind!("ip"))
+    expect(side().drawn?.has("kind:ip")).toBe(true)
+    expect(side().drawn?.has("s3")).toBe(false)
+    expect(side().descendants?.get("kind:ip")).toBe(1)
+
+    // Toggling the group badge opens kind:ip and reveals its member s3.
+    act(() => side().onToggleFold!("kind:ip"))
+    expect(side().drawn?.has("kind:ip")).toBe(true)
+    expect(side().drawn?.has("s3")).toBe(true)
   })
 
-  it("keeps a highlighted to-do's subject highlighted after its kind merges", () => {
+  it("keeps a highlighted to-do on the folded group and moves it to the member when expanded", () => {
     render(board({ view: { ...view, todos: [
-      { id: "t1", title: "Review the domain", about: "s2", status: "done", position: 1, version: 1 },
+      { id: "t1", title: "Check the IP", about: "s3", status: "done", position: 1, version: 1 },
     ] } }))
-    fireEvent.click(screen.getByRole("button", { name: /Review the domain/ }))
-    expect(side().highlighted?.has("s2")).toBe(true)
-    act(() => side().onMergeKind!("domain"))
-    expect(side().highlighted?.has("kind:domain")).toBe(true)
+    fireEvent.click(screen.getByRole("button", { name: /Check the IP/ }))
+    expect(side().highlighted?.has("s3")).toBe(true)
+    act(() => side().onMergeKind!("ip"))
+    expect(side().highlighted?.has("kind:ip")).toBe(true)
+    act(() => side().onToggleFold!("kind:ip"))
+    expect(side().highlighted?.has("s3")).toBe(true)
   })
 
-  it("keeps a corrected relationship's highlight on the group that absorbed its end", () => {
-    render(board({ view, highlightedLinkId: "l1" }))
+  it("keeps a corrected relationship's highlight on the folded group that hides its end", () => {
+    render(board({ view, highlightedLinkId: "l2" }))
+    expect(side().highlighted?.has("s3")).toBe(true)
+    act(() => side().onMergeKind!("ip"))
+    expect(side().highlighted?.has("kind:ip")).toBe(true)
     expect(side().highlighted?.has("s2")).toBe(true)
-    act(() => side().onMergeKind!("domain"))
-    expect(side().highlighted?.has("kind:domain")).toBe(true)
-    expect(side().highlighted?.has("s1")).toBe(true)
   })
 
   it("does not fold one verified branch through an unverified link", () => {
