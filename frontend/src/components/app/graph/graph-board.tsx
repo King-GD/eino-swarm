@@ -1,5 +1,5 @@
 import { Maximize2, X } from "lucide-react"
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../ui/dialog"
 import { ringStates, todoFootprint, todosForSubject } from "../../../lib/graph/analysis"
 import { kindName, kindSlot } from "../../../lib/graph/kinds"
@@ -13,7 +13,7 @@ import {
   type KindModes,
 } from "../../../lib/graph/view-model"
 import { GraphView, type ViewLink, type ViewNode } from "./graph-view"
-import { SubjectDetail } from "./subject-detail"
+import { GroupDetail, SubjectDetail } from "./subject-detail"
 import { TodoList } from "./todo-list"
 
 /** No fold and no switched-off kind: the picture the records alone describe. */
@@ -40,6 +40,18 @@ export function GraphBoard({ view, scope, runningTurnId, visible = true, connect
   // Merged kind groups start folded with `+N`; only groups the user clicked to
   // open are remembered, matching EASM.
   const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(OPEN_VIEW)
+  // Switching to a different task/project graph starts with a fresh tree,
+  // matching EASM's subject-change reset; live revisions of the same graph keep folds.
+  const ownerKey = `${scope}:${view.owner_id}`
+  const previousOwner = useRef(ownerKey)
+  useEffect(() => {
+    if (previousOwner.current === ownerKey) return
+    previousOwner.current = ownerKey
+    setCollapsed(OPEN_VIEW)
+    setOpenGroups(OPEN_VIEW)
+    setSelected(null)
+    setFocusedTodo(null)
+  }, [ownerKey])
   const graph = useMemo(() => graphPicture({ subjects: view.subjects, links: view.links }), [view.subjects, view.links])
   const { subjects, links } = graph
   const todos = useMemo(() => [...view.todos].sort((a, b) => a.position - b.position), [view.todos])
@@ -138,6 +150,12 @@ export function GraphBoard({ view, scope, runningTurnId, visible = true, connect
   }, [fold])
   const truncated = view.more && view.subjects.length < view.total
   const selectedSubject = subjects.find((subject) => subject.id === selected)
+  const selectedGroupKind = selected ? applied.groups.get(selected) : undefined
+  const selectedGroupMembers = useMemo(() => {
+    if (!selected || !selectedGroupKind) return [] as GraphSubject[]
+    const memberIds = new Set(applied.tree.children.get(selected) ?? [])
+    return subjects.filter((subject) => memberIds.has(subject.id))
+  }, [selected, selectedGroupKind, applied.tree, subjects])
   const subjectIDs = useMemo(() => new Set(subjects.filter(isStoredGraphSubject).map((subject) => subject.id)), [subjects])
   const relationships = selectedSubject ? links.filter((link) => link.rel !== GRAPH_SCOPE_RELATION &&
     (link.from === selectedSubject.id || link.to === selectedSubject.id)) : []
@@ -165,6 +183,13 @@ export function GraphBoard({ view, scope, runningTurnId, visible = true, connect
     <>
       {selectedSubject ? (
         <SubjectDetail subject={selectedSubject} ring={picture.rings.get(selectedSubject.id) ?? "unanalyzed"} t={t} onClose={() => setSelected(null)} />
+      ) : selected && selectedGroupKind ? (
+        <GroupDetail kind={selectedGroupKind} members={selectedGroupMembers} folded={fold.activeCollapsed.has(selected)} t={t}
+          onClose={() => setSelected(null)} onToggleFold={() => toggleFold(selected)}
+          onPickMember={(memberId) => {
+            setOpenGroups((current) => new Set(current).add(selectedGroupKind))
+            setSelected(memberId)
+          }} />
       ) : null}
       {relationships.length ? <section aria-label={t("graph.correctionRelationships")}
         className="rounded-xl border bg-card p-3">

@@ -233,4 +233,36 @@ describe("the work-graph board's EASM-style groups and folds", () => {
     expect(side().drawn?.has("a-root")).toBe(true)
     expect(side().drawn?.has("kind:company")).toBe(false)
   })
+
+  it("shows a group detail card when selecting a merged group and lets the user expand or jump to a member", () => {
+    render(board())
+    act(() => side().onMergeKind!("ip"))
+    act(() => side().onSelect!("kind:ip"))
+    const groupCard = screen.getByRole("region", { name: "IP" })
+    expect(groupCard).toBeVisible()
+    expect(groupCard).toHaveTextContent("1 subjects")
+    expect(groupCard).toHaveTextContent("203.0.113.9")
+
+    // Clicking a member opens the folded group and switches selection to that real subject.
+    fireEvent.click(screen.getByRole("button", { name: /203\.0\.113\.9/ }))
+    expect(side().drawn?.has("s3")).toBe(true)
+    expect(screen.getByRole("region", { name: "203.0.113.9" })).toBeVisible()
+  })
+
+  it("resets folds and selection when switching to another graph owner while keeping them across live revisions", () => {
+    const { rerender } = render(board())
+    act(() => side().onToggleFold!("s2"))
+    act(() => side().onSelect!("s2"))
+    expect(side().drawn?.has("s3")).toBe(false)
+
+    // Same owner_id and scope (new revision): fold and selection stay intact.
+    rerender(board({ view: { ...view, revision: 2 } }))
+    expect(side().drawn?.has("s3")).toBe(false)
+    expect(side().selected).toBe("s2")
+
+    // Switching scope to project resets folds and selection cleanly.
+    rerender(board({ scope: "project", view: { ...view, owner_id: "proj-1", revision: 1 } }))
+    expect(side().drawn?.has("s3")).toBe(true)
+    expect(side().selected).toBeNull()
+  })
 })
