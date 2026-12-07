@@ -50,6 +50,14 @@ ranges into sealed file-chunk RPCs owned by that preview. The iOS and Android
 listeners bind only to loopback and use selection-specific random URLs. The
 phone browser uses a same-origin service worker and a private message port.
 
+The iOS app handles `SIGPIPE` in the app process so a native or framework write
+to a pipe or socket that lost its reader can return `EPIPE` without terminating
+the app. The signal handler saves the interrupted instruction and, on arm64,
+the return site through a nonblocking local channel. A background reader
+resolves image-relative addresses and writes the build and capture time to the
+`BrokenPipe` unified log. If the channel cannot start, `SIGPIPE` remains
+ignored. The writer still owns error handling and transport recovery.
+
 When graph context is enabled, manager and worker requests can carry a bounded
 work-graph digest as a transient System message in a new request slice: the
 registry's per-generation `WorkerMiddlewares` factory retains the original

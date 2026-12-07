@@ -8863,6 +8863,13 @@ Stop the owned app before the next round and shut down/delete only the owned
 simulator on completion. These cases do not prove physical-device or TestFlight
 delivery, or native URL/universal-link dispatch.
 
+### iOS broken-pipe regression
+
+Use the [phone simulator fixture](../mobile/README.md#simulators) to run
+`testForegroundSurvivesBrokenPipe`. Verify that the original WebView displays
+the `EPIPE` result after foregrounding and the `BrokenPipe` unified log
+identifies the real `write` and the test caller on arm64.
+
 ### Phone composer bounds and iOS focus regression (C-017)
 
 `mobile/e2e/walkthrough.spec.ts` checks the actual message/quote font size and

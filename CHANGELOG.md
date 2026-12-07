@@ -27,6 +27,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- The iOS app stays open when a broken pipe generates `SIGPIPE`. The device's
+  unified log records the signal's code locations for diagnosis.
 - Gateway model retries recheck authorization after a catalog outage during
   cooldown. When a scheduled check exhausts its retries on transport errors,
   the failed turn and run retain the transport reason. (Issue #208)
