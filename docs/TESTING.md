@@ -10249,6 +10249,35 @@ Native fixture behavior supplements bounded-query/RPC and
 Chromium/WebKit regression tests; it does not measure a real paired network,
 prove cold-start performance or accept a future formal release package.
 
+### Authenticated LAN transport (F-210 / C-006)
+
+`pairlink-lan-*` checks the finite handover protocol in TLC. It reaches
+direct use and fallback after an uncertain write, and rejects late TLS
+attachment, simultaneous task admission, use after authority expires, and
+automatic write replay.
+
+`mobile/e2e/lan-direct.spec.ts` opens the real PC host through the account
+fixture's authenticated WebSocket and a pinned TLS TCP socket. The browser
+bridge fixture replaces the OS socket adapter. It verifies large and near-cap
+responses and reconstructs a multi-chunk file byte for byte while the relay
+sees no large task replies. It then suppresses incoming TLS frames to exercise
+silent loss without closing the gateway connection. The relay resumes the
+same conversation with one copy of its history. Use the browser case for
+protocol integration and packaged iOS and Android for platform permissions,
+socket ownership and network transitions.
+
+On the same Wi-Fi and fixed fixture data, use the exact Mac and phone
+candidates for 30 cold opens and 30 warm reads per path. Measure first
+visible task list and transcript separately and record P50/P95 and payload
+sizes for each pairing. Verify direct delivery of a 13 KB conversation,
+an 18 KB list, a response near the plaintext frame cap, and a file with
+multiple chunks and matching bytes. The relay must observe no task frames
+while a confirmed LAN path is active. Exercise local-network permission
+refusal, Wi-Fi isolation, a direct-only packet blackhole, route change,
+binding revocation and account logout. Measure the time to restore reads on
+relay and verify that a lost write response resolves to its original
+receipt or an uncertain delivery, with one PC-side mutation.
+
 ### Engine fixture timing and Store ownership
 
 Measure a complete engine run with `go test -race -cover -count=1 -json

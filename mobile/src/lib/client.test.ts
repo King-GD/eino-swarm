@@ -14,10 +14,12 @@ import {
 import { readWorkspaceFile } from "./remote-files"
 import type { RemoteResponse } from "./rpc"
 import { generateIdentity, respond } from "./crypto"
-import { bytesToB64url, bytesToHex } from "./bytes"
+import { bytesToB64url, bytesToHex, utf8 } from "./bytes"
 import { marshalFrame, TYPE_DATA, TYPE_HANDSHAKE, TYPE_LABEL, TYPE_PUNCH_PING, unmarshalFrame } from "./frame"
 import { hubDeviceFields } from "./device"
-import { OpClients, OpHello, OpList, OpRefreshCatalog, OpSideChat, OpSideChatDelta, PROTOCOL_V } from "./rpc"
+import { OpAnswer, OpClients, OpFileChunk, OpHello, OpList, OpRefreshCatalog, OpSend, OpSideChat, OpSideChatDelta, PROTOCOL_V } from "./rpc"
+import type { LANAdapter } from "./lan-stream"
+import type { LANControl } from "./lan-transport"
 
 describe("redeemOffer", () => {
   it("posts the device public key and reads ticket fields", async () => {
@@ -216,7 +218,7 @@ async function waitUntil(ok: () => boolean) {
   throw new Error("timed out")
 }
 
-async function livePair(opts?: { keepAliveMs?: number; rpcTimeoutMs?: number; version?: string }) {
+async function startingPair(opts?: { keepAliveMs?: number; rpcTimeoutMs?: number; version?: string; lanAdapter?: LANAdapter }) {
   const device = generateIdentity()
   const host = generateIdentity()
   const sid = new Uint8Array(16).fill(3)
@@ -225,6 +227,7 @@ async function livePair(opts?: { keepAliveMs?: number; rpcTimeoutMs?: number; ve
     keepAliveMs: opts?.keepAliveMs ?? 0,
     rpcTimeoutMs: opts?.rpcTimeoutMs,
     version: opts?.version,
+    lanAdapter: opts?.lanAdapter,
   })
   const connected = link.connect("http://127.0.0.1:9", "tick", () => sock as unknown as WebSocket)
   sock.open()
@@ -249,8 +252,13 @@ async function livePair(opts?: { keepAliveMs?: number; rpcTimeoutMs?: number; ve
       payload: msg,
     }),
   )
-  await connected
-  return { link, sock, device, host, hostSess: sess, sid }
+  return { connected, link, sock, device, host, hostSess: sess, sid }
+}
+
+async function livePair(opts?: Parameters<typeof startingPair>[0]) {
+  const pair = await startingPair(opts)
+  await pair.connected
+  return pair
 }
 
 describe("DeviceLink drop", () => {
@@ -454,5 +462,215 @@ describe("DeviceLink drop", () => {
     expect(onDisconnect).not.toHaveBeenCalled()
     expect(link.alive()).toBe(true)
     link.close()
+  })
+})
+
+function fakeLAN() {
+  const sent: Array<{ op: string; id: string; lan?: LANControl }> = []
+  const close = vi.fn()
+  let incoming!: (frame: Uint8Array) => void
+  let disconnected!: () => void
+  const adapter: LANAdapter = {
+    supported: async () => true,
+    open: vi.fn((_endpoint, _pin, onFrame, onClose) => {
+      incoming = onFrame
+      disconnected = onClose
+      return {
+        ready: Promise.resolve(),
+        async send(raw: Uint8Array) { sent.push(JSON.parse(new TextDecoder().decode(raw))) },
+        close,
+      }
+    }),
+  }
+  return { adapter, sent, close, deliver: (data: unknown) => incoming(utf8(JSON.stringify(data))), drop: () => disconnected() }
+}
+
+function control(lan: LANControl, id = "lan-host") {
+  return { v: PROTOCOL_V, id, op: "lan_control", lan }
+}
+
+async function startLANPair() {
+  const native = fakeLAN()
+  const pair = await startingPair({ lanAdapter: native.adapter })
+  let cursor = 2
+  const relay = () => pair.sock.sent.slice(cursor).map(unmarshalFrame).filter(frame => frame.type === TYPE_DATA)
+  const readRelay = () => {
+    const messages = relay().map(frame => JSON.parse(new TextDecoder().decode(pair.hostSess.open(frame.payload))) as {
+      op: string; id: string; lan?: LANControl
+    })
+    cursor = pair.sock.sent.length
+    return messages
+  }
+  const replyRelay = (data: unknown) => pair.sock.deliver(marshalFrame({
+    type: TYPE_DATA, dst: pair.device.pub, src: pair.host.pub, sessionID: pair.sid,
+    payload: pair.hostSess.seal(utf8(JSON.stringify(data))),
+  }))
+  await waitUntil(() => relay().length === 1)
+  const [hello] = readRelay()
+  expect(hello.lan).toMatchObject({ type: "hello", nonce: expect.stringMatching(/^[0-9a-f]{32}$/) })
+  replyRelay(control({ type: "offer", nonce: hello.lan!.nonce, endpoints: [{ host: "192.168.100.4", port: 4000 }],
+    pin: "a".repeat(64), token: "b".repeat(43) }, hello.id))
+  await waitUntil(() => native.sent.length === 1)
+  const [attach] = native.sent
+  expect(attach.lan).toMatchObject({ type: "attach", token: "b".repeat(43) })
+  return { ...pair, native, readRelay, replyRelay, attach }
+}
+
+async function admitLAN() {
+  const pair = await startLANPair()
+  pair.native.deliver(control({ type: "ready" }, pair.attach.id))
+  await pair.connected
+  expect(pair.link.path).toBe("direct")
+  expect(pair.readRelay()[0]?.lan?.type).toBe("probe")
+  return pair
+}
+
+describe("reliable LAN route", () => {
+  it("uses only the admitted stream for task responses and fences before restoring reads or checking exact write receipts", async () => {
+    const pair = await admitLAN()
+    const paths = vi.fn()
+    const pushed = vi.fn()
+    const restored = vi.fn()
+    const unconfirmedNotice = vi.fn()
+    pair.link.onPathChange = paths
+    pair.link.onPush = pushed
+    pair.link.onRouteRecovered = restored
+    pair.link.onWriteUnconfirmed = unconfirmedNotice
+    try {
+      const first = pair.link.rpc({ op: OpList })
+      const firstRequest = pair.native.sent.at(-1)!
+      expect(firstRequest.op).toBe(OpList)
+      const large = "a".repeat(60_000)
+      pair.replyRelay({ v: 1, id: firstRequest.id, ok: false })
+      pair.native.deliver({ v: 1, id: firstRequest.id, ok: true, error: large })
+      await expect(first).resolves.toMatchObject({ ok: true, error: large })
+      expect(pair.readRelay()).toEqual([])
+
+      const read = pair.link.rpc({ op: OpList })
+      const requestRead = pair.native.sent.at(-1)!
+      const write = pair.link.rpc({ op: OpSend, thread_id: "t", text: "send once" })
+      const requestWrite = pair.native.sent.at(-1)!
+      const unconfirmed = pair.link.rpc({ op: OpAnswer, thread_id: "t", call_id: "c", text: "answer once" })
+      const requestAnswer = pair.native.sent.at(-1)!
+      const noAnswerProof = expect(unconfirmed).rejects.toMatchObject({ message: "rpc outcome unknown" })
+      pair.native.drop()
+      expect(pair.link.path).toBe("reconnecting")
+      expect(pair.native.close).toHaveBeenCalledOnce()
+      const [fence] = pair.readRelay()
+      expect(fence.lan?.type).toBe("fallback")
+      pair.replyRelay(control({ type: "fallback_ready", nonce: "wrong" }, fence.id))
+      expect(pair.readRelay()).toEqual([])
+      expect(restored).not.toHaveBeenCalled()
+
+      pair.replyRelay(control({ type: "fallback_ready", nonce: fence.lan?.nonce }, fence.id))
+      const recovered = pair.readRelay()
+      expect(recovered).toMatchObject([
+        { op: OpList, id: requestRead.id },
+        { op: "lan_control", lan: { type: "receipt", nonce: requestWrite.id } },
+        { op: "lan_control", lan: { type: "receipt", nonce: requestAnswer.id } },
+      ])
+      expect(paths.mock.calls).toEqual([["reconnecting"], ["relay"]])
+      expect(restored).toHaveBeenCalledOnce()
+      pair.native.deliver({ v: 1, id: requestRead.id, ok: false })
+      pair.replyRelay({ v: 1, id: requestRead.id, ok: true, path: "direct" })
+      pair.replyRelay(control({ type: "receipt_result", nonce: requestWrite.id,
+        receipt: { v: 1, id: requestWrite.id, ok: true } }))
+      pair.replyRelay(control({ type: "receipt_missing", nonce: requestAnswer.id }))
+      await expect(read).resolves.toMatchObject({ ok: true })
+      await expect(write).resolves.toMatchObject({ ok: true })
+      await noAnswerProof
+      expect(unconfirmedNotice).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ op: OpAnswer, id: requestAnswer.id }))
+      expect(pair.link.path).toBe("relay")
+      expect(pair.native.sent.filter(x => x.op === OpSend || x.op === OpAnswer)).toHaveLength(2)
+      expect(pushed).not.toHaveBeenCalled()
+    } finally { pair.link.close() }
+  })
+
+  it("continues a file at the last verified offset across an acknowledged fallback", async () => {
+    const pair = await admitLAN()
+    const abort = new AbortController()
+    const progress = vi.fn()
+    try {
+      const file = readWorkspaceFile(pair.link, "thread", "work.txt", { signal: abort.signal, onProgress: progress })
+      const initial = pair.native.sent.at(-1)!
+      expect(initial).toMatchObject({ op: OpFileChunk, before: 0 })
+      const reply = (id: string, offset: number, data: string) => ({ v: 1, id, ok: true, file_chunk: {
+        path: "work.txt", mime: "text/plain", size: 4, offset, next_offset: offset + data.length,
+        data: btoa(data), more: offset + data.length < 4,
+      } })
+      pair.native.deliver(reply(initial.id, 0, "ab"))
+      await waitUntil(() => pair.native.sent.at(-1)?.id !== initial.id)
+      const pending = pair.native.sent.at(-1)!
+      expect(pending).toMatchObject({ op: OpFileChunk, before: 2 })
+      pair.native.drop()
+      const [fence] = pair.readRelay()
+      pair.replyRelay(control({ type: "fallback_ready", nonce: fence.lan?.nonce }, fence.id))
+      expect(pair.readRelay()).toMatchObject([{ op: OpFileChunk, id: pending.id, before: 2 }])
+      pair.native.deliver(reply(pending.id, 2, "xx"))
+      pair.replyRelay(reply(pending.id, 2, "cd"))
+      const result = await file
+      expect(Array.from(result.bytes)).toEqual([97, 98, 99, 100])
+      expect(result.mime).toBe("text/plain")
+      expect(progress.mock.calls).toEqual([[2, 4], [4, 4]])
+    } finally { abort.abort(); pair.link.close() }
+  })
+
+  it("retires an attempted attach on the 800 ms boundary before using relay", async () => {
+    vi.useFakeTimers({ toFake: ["performance", "Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"] })
+    const pair = await startLANPair()
+    try {
+      const task = pair.link.rpc({ op: OpList })
+      await vi.advanceTimersByTimeAsync(799)
+      expect(pair.readRelay()).toEqual([])
+      await vi.advanceTimersByTimeAsync(1)
+      const [fence] = pair.readRelay()
+      expect(fence.lan?.type).toBe("fallback")
+      pair.native.deliver(control({ type: "ready" }, pair.attach.id))
+      expect(pair.link.path).toBe("reconnecting")
+      pair.replyRelay(control({ type: "fallback_ready", nonce: fence.lan?.nonce }, fence.id))
+      await pair.connected
+      await waitUntil(() => pair.readRelay().some(x => {
+        if (x.op !== OpList) return false
+        pair.replyRelay({ v: 1, id: x.id, ok: true })
+        return true
+      }))
+      await expect(task).resolves.toMatchObject({ ok: true })
+      expect(pair.link.path).toBe("relay")
+    } finally { pair.link.close(); vi.useRealTimers() }
+  })
+
+  it("fences a silent LAN stream after 1 second while the authorized Gateway is still available", async () => {
+    vi.useFakeTimers({ toFake: ["performance", "Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"] })
+    const pair = await admitLAN()
+    try {
+      await vi.advanceTimersByTimeAsync(999)
+      expect(pair.link.path).toBe("direct")
+      await vi.advanceTimersByTimeAsync(1)
+      expect(pair.link.path).toBe("reconnecting")
+      const [fence] = pair.readRelay()
+      expect(fence.lan?.type).toBe("fallback")
+      pair.replyRelay(control({ type: "fallback_ready", nonce: fence.lan?.nonce }, fence.id))
+      expect(pair.link.path).toBe("relay")
+    } finally { pair.link.close(); vi.useRealTimers() }
+  })
+
+  it("closes a healthy LAN when current Gateway authorization stops", async () => {
+    vi.useFakeTimers({ toFake: ["performance", "Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"] })
+    const pair = await admitLAN()
+    const lost = vi.fn()
+    pair.link.onDisconnect = lost
+    try {
+      for (let pulseTime = 0; pulseTime < 6_000; pulseTime += 500) {
+        const pulse = pair.native.sent.at(-1)!
+        expect(pulse.lan?.type).toBe("pulse")
+        pair.native.deliver(control({ type: "pulsed", nonce: pulse.lan?.nonce }, pulse.id))
+        await vi.advanceTimersByTimeAsync(500)
+      }
+      expect(lost).toHaveBeenCalledOnce()
+      expect(pair.link.alive()).toBe(false)
+      expect(pair.native.close).toHaveBeenCalledOnce()
+      await expect(pair.link.rpc({ op: OpList })).rejects.toThrow("offline")
+      expect(pair.readRelay().map(x => x.lan?.type)).toEqual(["probe", "probe"])
+    } finally { pair.link.close(); vi.useRealTimers() }
   })
 })

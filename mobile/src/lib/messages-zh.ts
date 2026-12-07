@@ -456,6 +456,7 @@ export const zh: Record<MessageKey, string> = {
   "err.net.closed": "连接断了。点重试会再连，不会解除绑定。（{reason}）",
   "err.remote": "服务端拒绝了这次请求：{detail}",
   "err.rpc": "请求失败。",
+  "err.rpc.unconfirmed": "连接切换前未收到电脑确认。请先查看任务状态，再决定是否重试。",
   "err.start": "没能开始新对话。",
   "err.open": "打不开这个对话。",
   "err.watch": "跟不上这个对话。",

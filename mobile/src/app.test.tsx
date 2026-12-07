@@ -743,6 +743,27 @@ describe("inbox window and thread loading", () => {
     vi.mocked(openSaved).mockReset()
   })
 
+  it("uses the live path and retains a write's unconfirmed state while the restored inbox refreshes", async () => {
+    seedLink()
+    const list = vi.fn(async () => ({
+      v: 1, id: "list", ok: true, path: "direct", threads: [], running: [],
+    }))
+    const link = hostLink({ list })
+    vi.mocked(openSaved).mockResolvedValue(link)
+    render(<App />)
+    await waitFor(() => expect(list).toHaveBeenCalledOnce())
+    expect(await screen.findByLabelText("path=relay")).toBeInTheDocument()
+    await act(async () => {
+      link.onWriteUnconfirmed?.({ v: 1, id: "start-unknown", op: OpStart })
+      link.onRouteRecovered?.()
+    })
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(2))
+    const notice = await screen.findByText(t("err.rpc.unconfirmed"))
+    expect(notice).toHaveAttribute("role", "alert")
+    fireEvent.click(within(notice.parentElement!).getByRole("button", { name: t("home.close") }))
+    expect(screen.queryByText(t("err.rpc.unconfirmed"))).not.toBeInTheDocument()
+  })
+
   it("shows and submits each PC Local conversation's gateway model when only a PC default is listed", async () => {
     seedLink()
     const conversations = [

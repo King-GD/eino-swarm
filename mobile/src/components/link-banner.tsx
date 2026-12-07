@@ -5,10 +5,12 @@ export function LinkBanner({
   reconnecting,
   error,
   onRetry,
+  onDismiss,
 }: {
   reconnecting?: boolean
   error?: string
   onRetry?: () => void
+  onDismiss?: () => void
 }) {
   if (!reconnecting && !error) return null
   return (
@@ -19,6 +21,11 @@ export function LinkBanner({
       {onRetry && !reconnecting ? (
         <Button variant="outline" className="h-8 shrink-0 px-3" onClick={onRetry}>
           {t("scan.retry")}
+        </Button>
+      ) : null}
+      {onDismiss ? (
+        <Button variant="outline" className="h-8 shrink-0 px-3" onClick={onDismiss}>
+          {t("home.close")}
         </Button>
       ) : null}
     </div>

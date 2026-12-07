@@ -340,16 +340,18 @@ side control that opens a sheet. Android's system back returns from a
 conversation, or from that sheet, to the screen under it. The activity
 finishes only from the inbox, or from the unbound root page when this phone has
 never bound (the header Back control does the same pop). The phone talks to the PC over
-pairlink (WebSocket relay). After the ticket socket is up it sends `hello`
+Pairlink. After the authorized ticket socket is up it sends `hello`
 with a one-line model (OS + version + device) so Settings → Phone can
 name the binding. It keepalives that socket (the hub idle-drops
 a quiet connection) and reconnects a drop without unlinking. The chip is green while that socket is up and gray while it is not; a
-cable glyph means a punched LAN direct path and a cloud glyph means the
-hub relay. Native builds open a UDP socket after the ticket handshake so
-same-LAN peers can upgrade off the relay when punch succeeds. On iOS,
-allow Local Network access for direct connections to the paired computer.
-When access is denied or the direct path is unavailable, pairing uses the
-hub relay. The browser shell uses the relay. A failure says whether
+cable glyph means an authenticated local TLS connection and a cloud glyph
+means the hub relay. Native builds with TLS 1.3 send task lists, history, live
+updates and files over the local connection once confirmed. The gateway
+authorizes pairing and renews the binding in the background. On iOS, allow
+Local Network access for the local connection. A blocked or failed local
+connection uses the encrypted relay for that session while the binding is
+valid. The next authenticated connection tries the LAN again. Browser
+clients and older peers use the relay. A failure says whether
 nothing answered (server off, network cut, or a timeout, with the machine
 reason) or the server refused (its own text). `host offline` is still
 "this PC is not on the hub". It never

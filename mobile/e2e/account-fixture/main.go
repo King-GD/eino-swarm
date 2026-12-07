@@ -59,6 +59,7 @@ type fixture struct {
 	sideChat                          *sideChatFixture
 	speech                            speechFixture
 	speechStreaming                   bool
+	lanTasks                          bool
 	mu                                sync.Mutex
 	origin, anonymous                 string
 	review                            string
@@ -113,6 +114,13 @@ func (f *fixture) observe(w http.ResponseWriter) {
 		f.counts["peer_messages"] = len(f.relay.SniffedPayloads())
 	}
 	value := map[string]any{"origin": f.origin, "anonymous_origin": f.anonymous, "review": f.review, "api_enabled": f.api, "pc_visible": f.showPC, "host_name": "Native PC", "host_id": "native-pc", "counts": f.counts}
+	if f.lanTasks {
+		sizes := make([]int, 0, 64)
+		for _, frame := range f.relay.SniffedPayloads() {
+			sizes = append(sizes, len(frame))
+		}
+		value["relayed_ciphertext_sizes"] = sizes
+	}
 	f.observeBindings(value)
 	f.observeWebRouting(value)
 	if f.flow != nil {
@@ -542,6 +550,7 @@ func loopbackListener(address string) (net.Listener, error) {
 func main() {
 	speechStream := flag.Bool("speech-stream", false, "real loopback model pool for native streaming speech acceptance")
 	sideChat := flag.Bool("side-chat", false, "real loopback model pool for paired browser side chat")
+	lanTasks := flag.Bool("lan-tasks", false, "seed representative task responses and record relay ciphertext sizes")
 	listen := flag.String("listen", "127.0.0.1:0", "literal loopback listen address")
 	directory := flag.String("data-dir", "", "private disposable fixture directory")
 	ready := flag.String("ready-file", "", "private JSON readiness receipt")
@@ -564,7 +573,7 @@ func main() {
 		panic(err)
 	}
 	defer anonymous.Close()
-	f := &fixture{origin: "http://" + listener.Addr().String(), anonymous: "http://" + anonymous.Addr().String(), review: "pending", api: true, counts: map[string]int{}, bindings: newFixtureBindings(), speechStreaming: *speechStream}
+	f := &fixture{origin: "http://" + listener.Addr().String(), anonymous: "http://" + anonymous.Addr().String(), review: "pending", api: true, counts: map[string]int{}, bindings: newFixtureBindings(), speechStreaming: *speechStream, lanTasks: *lanTasks}
 	if *sideChat {
 		// The reconnect test must retain history when metadata briefly goes
 		// missing on a replacement socket after a previous library restore.
@@ -574,6 +583,9 @@ func main() {
 		f.sideChat = newSideChatFixture(cfg, f.origin)
 	}
 	hub := relay.New(f.bindings)
+	if *lanTasks {
+		hub.EnableSniff()
+	}
 	f.relay = hub
 	f.hub = hub.Handler()
 	server, anonServer := &http.Server{Handler: f, ReadHeaderTimeout: 5 * time.Second}, &http.Server{Handler: f, ReadHeaderTimeout: 5 * time.Second}
@@ -607,6 +619,11 @@ func main() {
 			panic(err)
 		}
 		f.pcThreadID = thread.ID
+	}
+	if *lanTasks {
+		if err := seedLANTasks(eng, f.pcThreadID); err != nil {
+			panic(err)
+		}
 	}
 	f.host = remote.New(eng, cfg, logger)
 	f.host.Start()
