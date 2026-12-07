@@ -933,7 +933,11 @@ Agents write findings with `update_graph`. New completed turns also add their
 supported tool receipts automatically. **Replay into the graph** adds
 supported file and Web tool results from completed rounds using their saved
 receipts. A file node displays its name and keeps the full path in its details.
-It runs locally without a model. Results whose task
+Process documents created by agents in the task work directory remain in the
+tool history. Existing materials and deliverables can still appear in the
+graph. Previously recorded process files disappear from task and project views
+as soon as the original receipts identify them, without clearing the graph.
+Replay runs locally without a model. Results whose task
 link is already stored are skipped; running it again fills that link in on an
 older graph. If the graph has records, choose whether to keep them or
 clear the task graph first. Clearing also removes records that local replay

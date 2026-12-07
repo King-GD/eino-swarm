@@ -35,6 +35,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - Cancelling a paired-phone side reply keeps its question editable.
 - The task-panel source tool tells the agent that a new map collection replaces
   the displayed results.
+- Work records skip agent-created process documents in task workspaces during
+  recording and replay. Existing process nodes no longer crowd task and project
+  views, and their original tool receipts remain available.
 - The Desktop composer preserves the typed hyphens and quotes in `/goal --verify`.
 - Oversized queued drafts no longer stall an active phone watch or crowd an
   updated verification result out of its frame.

@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test"
+import { graphFilesModel } from "./e2e/graph-file-fixture"
 
 // The suite drives the real binary against the scripted offline provider, in a
 // throwaway data directory. The opt-in API-error spec uses a keyless loopback
@@ -62,7 +63,10 @@ export default defineConfig({
       : imageFixture
       ? `ZWAI_IMAGE_BROWSER_FIXTURE=127.0.0.1:${port} go test ../internal/server -run '^TestImageGenerationBrowserFixture$' -count=1 -v`
       : `rm -rf ${dataDir} && mkdir -p ${dataDir} && ${seedLocal}ZWAI_MOCK_WORKER_DELAY_MS=1500 ZWAI_MOCK_SCHEDULE_ACK=${scheduledAck} go run ../cmd/zwai web --addr 127.0.0.1:${port} --no-open ${loopbackModel ? "" : "--mock"} --data-dir ${dataDir}`,
-    env: loopbackModel ? { OPENAI_BASE_URL: "", OPENAI_API_KEY: "", OPENAI_MODEL: "" } : undefined,
+    env: {
+      ZWAI_MOCK_GRAPH_FILE_MODEL: graphFilesModel,
+      ...(loopbackModel ? { OPENAI_BASE_URL: "", OPENAI_API_KEY: "", OPENAI_MODEL: "" } : {}),
+    },
     url: `http://127.0.0.1:${port}/api/meta`,
     // Never reuse: a server left over from a previous run holds an open handle
     // to the database this run just deleted.

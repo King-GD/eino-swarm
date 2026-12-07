@@ -85,7 +85,7 @@ func (e *Engine) applyLocalGraphReceipt(ctx context.Context, caller store.GraphC
 		if changed {
 			writes++
 		}
-		if err == nil && anchor == "" {
+		if err == nil && anchor == "" && len(result.Subjects) != 0 {
 			anchor, err = e.store.EarliestGraphSubjectID(ctx, caller.ThreadID)
 		}
 		return result, err
@@ -142,7 +142,7 @@ func (e *Engine) applyReplayBatch(ctx context.Context, caller store.GraphCaller,
 	}
 	defer unlock()
 	result, replayed, err := e.store.ApplyGraph(ctx, caller, batch)
-	return result, err == nil && !replayed, err
+	return result, err == nil && !replayed && len(result.Subjects)+len(result.Links)+len(result.Todos) > 0, err
 }
 
 // The relation is a property of the fetched URL. Search hits remain in the

@@ -717,13 +717,20 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   arrives before the matching receipt is visible in storage.
   `TestGraphResponsesSchemaRequiresLinksInTheWriteBatch` checks that the
   streaming Responses request marks the link array and its endpoints required.
+- `TestWorkGraphKeepsMaterialsAndDeliverablesWithoutProcessFiles` runs an offline turn through the real tools and manager writer. It exercises
+  automatic recording, manual replay and recovery in a reopened store, and
+  checks unchanged file and search receipts. The store regression verifies
+  curation of already recorded task and project graphs, a fresh project merge
+  and preservation of unrelated relationships and to-dos.
 - Desktop browser: `frontend/e2e/graph-panel.spec.ts` checks the collapsed
   `read_graph` summary and its expandable receipt. It draws the real force-graph
   canvas, reads the rings through the `__graphScene` test hook, clicks to-dos and
   nodes, and reads `graph_updated` over the real SSE listener. It holds replay
   admission across a tab switch, confirms both actions stay disabled, then
-  runs semantic enrichment after replay completes. The HTTP regression pauses
-  an admitted replay and verifies a second action returns `busy` while the
+  runs semantic enrichment after replay completes. The explicitly selected
+  offline fixture writes and rereads one process file and delivers two files.
+  The canvas shows the deliveries, and Trace retains both process receipts.
+  The HTTP regression pauses an admitted replay and verifies a second action returns `busy` while the
   original turn completes with no extra model-history input. One case holds
   the clear request while a separate HTTP request moves the conversation,
   verifies the server conflict, and observes the panel switching owners.
