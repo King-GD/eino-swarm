@@ -86,10 +86,7 @@ html[data-palette=fofa] { --wb-ink: hsl(var(--accent-text)); --wb-search-icon: h
 
 .wb-nav-content { padding-top: 4px; --sidebar-list-px: 8px; }
 .wb-nav-content .sidebar-section-label { text-transform: none; letter-spacing: 0; }
-.wb-nav-content [aria-current=true] {
-  background: var(--wb-wash); box-shadow: inset 3px 0 var(--wb-ink);
-  color: hsl(var(--foreground)); font-weight: 550;
-}
+.wb-nav-content [aria-current=true] { background: hsl(var(--sidebar-accent)); }
 .wb-columns { background: hsl(var(--sidebar)); }
 .wb-conversation-surface {
   overflow: clip;

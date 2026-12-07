@@ -126,7 +126,9 @@ test("a project carries what one conversation learned into the next", async ({
   await expect(page.getByTestId("thread-title")).toHaveCount(0)
 
   const first = `Trace the ${Date.now()} material and summarise it`
-  const threadID = await page.locator('[data-testid="thread-row"][aria-current="true"]').getAttribute("data-id")
+  const selected = page.getByTestId("thread-row").and(page.locator('[aria-current="true"]'))
+  await expect(selected).not.toHaveCSS("box-shadow", /\binset\b/, { timeout: 3000 })
+  const threadID = await selected.getAttribute("data-id")
   expect(threadID).toBeTruthy()
   const accepted = page.waitForResponse((response) => response.request().method() === "POST"
     && new URL(response.url()).pathname === `/api/threads/${threadID}/deliver`)
