@@ -10037,6 +10037,14 @@ isolated classification HTTP fixtures retain timeout coverage with no origin
 The opt-in `frontend/e2e/api-error.spec.ts` measures actual HTTP arrival gaps on
 502 (at least 5s then 10s), and checks the original turn, Chat, Full log and reload.
 
+`internal/remote/account_scheduled_retry_test.go` truncates a real account
+catalog response during a scheduled check's origin cooldown. The manual clock
+releases the wait after the failed refresh is published. The test checks that
+the retry renews its grant, sends both remaining Responses requests, and keeps
+the original transport reason in the failed turn, schedule run and call trace.
+The provider tests also cover a refused or canceled discovery recheck and
+verify that it releases the probe while retaining the origin's failure streak.
+
 `internal/engine/responses_incomplete_http_test.go` drives the Registry, ADK
 and Responses adapter over HTTP. It checks the public error, generation cause,
 and Trace request ID, and verifies a streamed write does not reach the workspace

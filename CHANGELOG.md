@@ -27,6 +27,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Gateway model retries recheck authorization after a catalog outage during
+  cooldown. When a scheduled check exhausts its retries on transport errors,
+  the failed turn and run retain the transport reason. (Issue #208)
 - Side chat includes the saved message behind a text selection, even when
   newer messages have pushed it out of the recent transcript preview. (Issue #206)
 - Cancelling a paired-phone side reply keeps its question editable.
