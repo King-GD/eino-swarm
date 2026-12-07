@@ -27,6 +27,19 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- The iOS app stays open when a broken pipe generates `SIGPIPE`. The device's
+  unified log records the signal's code locations for diagnosis.
+- Gateway model retries recheck authorization after a catalog outage during
+  cooldown. When a scheduled check exhausts its retries on transport errors,
+  the failed turn and run retain the transport reason. (Issue #208)
+- Side chat includes the saved message behind a text selection, even when
+  newer messages have pushed it out of the recent transcript preview. (Issue #206)
+- Cancelling a paired-phone side reply keeps its question editable.
+- The task-panel source tool tells the agent that a new map collection replaces
+  the displayed results.
+- Work records skip agent-created process documents in task workspaces during
+  recording and replay. Existing process nodes no longer crowd task and project
+  views, and their original tool receipts remain available.
 - The Desktop composer preserves the typed hyphens and quotes in `/goal --verify`.
 - Oversized queued drafts no longer stall an active phone watch or crowd an
   updated verification result out of its frame.
@@ -466,6 +479,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - The native window-corner cover test expects the colour actually painted at the sampled corner, which is the title bar rail when the sidebar is open.
 
 ### Removed
+
+- EASM no longer creates portraits, collects asset data automatically or accepts
+  new updates. Saved portraits and their charts remain available to view.
+  Removed unused portrait styling and the obsolete collector input.
 
 - The Nuwa project mode (planner/executor model split, `nuwa_*` project
   fields, verify and fix budgets), the work-record ledger (`record_work`,

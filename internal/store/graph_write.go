@@ -149,7 +149,8 @@ func applyGraph(tx *gorm.DB, cat *graph.Catalog, caller GraphCaller, batch graph
 		}
 	}
 	w := &graphWriter{tx: tx, cat: cat, ownerID: caller.ThreadID, caller: caller, evidence: evidence, now: time.Now().UTC(),
-		strictEvidence: strict, subjectRefs: map[string]string{}, todoRefs: map[string]string{}}
+		strictEvidence: strict, subjectRefs: map[string]string{}, todoRefs: map[string]string{},
+		processFiles: newGraphProcessFiles(tx), omittedFiles: map[string]bool{}}
 	if err := w.apply(batch); err != nil {
 		return graph.Result{}, false, err
 	}
@@ -221,6 +222,8 @@ type graphWriter struct {
 	settlementSource    bool
 	citationCache       map[int64]verifiedGraphSource
 	fileLocatorCache    map[int64]graphFileLocator
+	processFiles        *graphProcessFiles
+	omittedFiles        map[string]bool
 	directoryCuration   *graphCuration
 	observedDirectories map[string]bool
 	now                 time.Time
@@ -252,10 +255,19 @@ func (w *graphWriter) apply(batch graph.Batch) error {
 		if err != nil {
 			return fmt.Errorf("subjects[%d]: %w", i, err)
 		}
-		w.result.Subjects = append(w.result.Subjects, res)
+		if res.ID != "" {
+			w.result.Subjects = append(w.result.Subjects, res)
+		}
 	}
 	w.todoIdx = map[string]int{}
 	for i, in := range batch.Todos {
+		process, err := w.processSubjectRef(in.About)
+		if err != nil {
+			return fmt.Errorf("todos[%d]: %w", i, err)
+		}
+		if process {
+			in.About = ""
+		}
 		citations, err := w.selectItemEvidence(in.Citations)
 		if err != nil {
 			return fmt.Errorf("todos[%d]: %w", i, err)
@@ -269,6 +281,13 @@ func (w *graphWriter) apply(batch graph.Batch) error {
 		w.result.Todos = append(w.result.Todos, res)
 	}
 	for i, in := range batch.Links {
+		process, err := w.processFileLink(in.From, in.To, in.ID)
+		if err != nil {
+			return fmt.Errorf("links[%d]: %w", i, err)
+		}
+		if process {
+			continue
+		}
 		citations, err := w.selectItemEvidence(in.Citations)
 		if err != nil {
 			return fmt.Errorf("links[%d]: %w", i, err)
@@ -281,6 +300,13 @@ func (w *graphWriter) apply(batch graph.Batch) error {
 		w.result.Links = append(w.result.Links, res)
 	}
 	for i, in := range batch.LinkEdits {
+		process, err := w.processFileLink("", "", in.ID)
+		if err != nil {
+			return fmt.Errorf("link_edits[%d]: %w", i, err)
+		}
+		if process {
+			continue
+		}
 		citations, err := w.selectItemEvidence(in.Citations)
 		if err != nil {
 			return fmt.Errorf("link_edits[%d]: %w", i, err)
@@ -377,7 +403,7 @@ func (w *graphWriter) commit(result *graph.Result) error {
 
 func (w *graphWriter) subject(in graph.SubjectInput) (graph.SubjectResult, error) {
 	if in.Ref != "" {
-		if _, dup := w.subjectRefs[in.Ref]; dup {
+		if _, dup := w.subjectRefs[in.Ref]; dup || w.omittedFiles[in.Ref] {
 			return graph.SubjectResult{}, fmt.Errorf("%w: ref %q is used twice in one call", graph.ErrInvalid, in.Ref)
 		}
 	}
@@ -424,6 +450,13 @@ func (w *graphWriter) subject(in graph.SubjectInput) (graph.SubjectResult, error
 		return graph.SubjectResult{}, err
 	}
 	if current == nil {
+		if w.processFiles != nil && kind.ID == "file" {
+			process, err := w.processFileAttrs(attrs)
+			if err != nil || process {
+				w.omittedFiles[in.Ref] = process
+				return graph.SubjectResult{}, err
+			}
+		}
 		keys, err := kind.IdentityKeys(attrs)
 		if err != nil {
 			return graph.SubjectResult{}, err
@@ -443,6 +476,13 @@ func (w *graphWriter) subject(in graph.SubjectInput) (graph.SubjectResult, error
 			current = &row
 		default:
 			return graph.SubjectResult{}, &graph.AmbiguousError{IDs: matches}
+		}
+	}
+	if w.processFiles != nil && byID {
+		process, err := w.processSubjectRef(in.ID)
+		if err != nil || process {
+			w.omittedFiles[in.Ref], w.omittedFiles[in.ID] = process, process
+			return graph.SubjectResult{}, err
 		}
 	}
 	if err := w.requireDirectorySubjectObservation(current, in.Citations); err != nil {

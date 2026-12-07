@@ -11,6 +11,7 @@
 		4D22ABE92AF431CB00220026 /* CapApp-SPM in Frameworks */ = {isa = PBXBuildFile; productRef = 4D22ABE82AF431CB00220026 /* CapApp-SPM */; };
 		50379B232058CBB4000EE86E /* capacitor.config.json in Resources */ = {isa = PBXBuildFile; fileRef = 50379B222058CBB4000EE86E /* capacitor.config.json */; };
 		504EC3081FED79650016851F /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 504EC3071FED79650016851F /* AppDelegate.swift */; };
+		B12D90031FED79650016851F /* BrokenPipeDiagnostics.c in Sources */ = {isa = PBXBuildFile; fileRef = B12D90021FED79650016851F /* BrokenPipeDiagnostics.c */; };
 		C1720021FED79650016851F1 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1720011FED79650016851F1 /* SceneDelegate.swift */; };
 		504EC30D1FED79650016851F /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 504EC30B1FED79650016851F /* Main.storyboard */; };
 		504EC30F1FED79650016851F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 504EC30E1FED79650016851F /* Assets.xcassets */; };
@@ -33,6 +34,8 @@
 		50379B222058CBB4000EE86E /* capacitor.config.json */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.json; path = capacitor.config.json; sourceTree = "<group>"; };
 		504EC3041FED79650016851F /* App.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = App.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		504EC3071FED79650016851F /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		B12D90011FED79650016851F /* BrokenPipeDiagnostics.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = BrokenPipeDiagnostics.h; sourceTree = "<group>"; };
+		B12D90021FED79650016851F /* BrokenPipeDiagnostics.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = BrokenPipeDiagnostics.c; sourceTree = "<group>"; };
 		C1720011FED79650016851F1 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		504EC30C1FED79650016851F /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/Main.storyboard; sourceTree = "<group>"; };
 		504EC30E1FED79650016851F /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -95,6 +98,8 @@
 			children = (
 				50379B222058CBB4000EE86E /* capacitor.config.json */,
 				504EC3071FED79650016851F /* AppDelegate.swift */,
+				B12D90011FED79650016851F /* BrokenPipeDiagnostics.h */,
+				B12D90021FED79650016851F /* BrokenPipeDiagnostics.c */,
 				C1720011FED79650016851F1 /* SceneDelegate.swift */,
 				B0D7E0031FED79650016851F /* BridgeViewController.swift */,
 				B00757011FED79650016851F /* IOSBootstrap.swift */,
@@ -237,6 +242,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				504EC3081FED79650016851F /* AppDelegate.swift in Sources */,
+				B12D90031FED79650016851F /* BrokenPipeDiagnostics.c in Sources */,
 				C1720021FED79650016851F1 /* SceneDelegate.swift in Sources */,
 				B0D7E0021FED79650016851F /* StreamBodyPlugin.swift in Sources */,
 				B0D7E0061FED79650016851F /* LoopbackMediaPlugin.swift in Sources */,
@@ -342,6 +348,7 @@
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OBJC_BRIDGING_HEADER = App/BrokenPipeDiagnostics.h;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 			};
 			name = Debug;
@@ -436,6 +443,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.lubyruffy.zwai;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "";
+				SWIFT_OBJC_BRIDGING_HEADER = App/BrokenPipeDiagnostics.h;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};

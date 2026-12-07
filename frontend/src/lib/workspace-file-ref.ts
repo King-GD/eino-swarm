@@ -1,5 +1,3 @@
-import type { Root, RootContent } from "hast"
-
 import { previewMedia } from "./audio-preview"
 
 /** A fragment, not a custom protocol: the markdown renderer drops unknown
@@ -135,33 +133,5 @@ function rewrite(node: MdNode) {
 export function remarkWorkspaceFiles() {
   return (tree: MdNode) => {
     rewrite(tree)
-  }
-}
-
-/** Index rendered links after Markdown references have been resolved. */
-export function rehypeAnswerFiles() {
-  return (tree: Root) => {
-    const paths = new Set<string>()
-    function collect(node: Root | RootContent) {
-      if (node.type === "element" && node.tagName === "a") {
-        const href = node.properties.href
-        const path = typeof href === "string" && href.startsWith(FILE_HREF) ? workspaceFileFromHref(href) : null
-        if (path) paths.add(path)
-      }
-      if ("children" in node) node.children.forEach(collect)
-    }
-    collect(tree)
-    if (!paths.size) return
-    tree.children.push({
-      type: "element",
-      tagName: "aside",
-      properties: {},
-      children: Array.from(paths, (path) => ({
-        type: "element",
-        tagName: "a",
-        properties: { href: workspaceFileHref(path) },
-        children: [{ type: "text", value: path }],
-      })),
-    })
   }
 }

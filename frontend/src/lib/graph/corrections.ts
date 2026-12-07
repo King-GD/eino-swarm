@@ -81,19 +81,13 @@ export function readGraphTextSource(range: Range, quote: string): (GraphCorrecti
   const start = bound(range.startContainer)
   const end = bound(range.endContainer)
   if (!start || start.element !== end?.element || !quote.trim()) return undefined
-  const prefix = range.cloneRange()
-  prefix.selectNodeContents(start.element)
-  // A generated answer index follows the saved message within the Markdown container.
-  const generated = start.element.querySelector(":scope > [data-graph-source-end]")
-  if (generated) {
-    prefix.setEndBefore(generated)
-    if (range.compareBoundaryPoints(Range.END_TO_END, prefix) > 0) return undefined
-  }
   const draft = { ...start.source, quote }
-  if ((generated ? prefix.toString() : start.element.textContent) !== draft.rawText) return draft
+  if (start.element.textContent !== draft.rawText) return draft
 
   // Plain transcript bodies retain the exact saved text. Their DOM range
   // identifies which occurrence was selected, even if the words repeat.
+  const prefix = range.cloneRange()
+  prefix.selectNodeContents(start.element)
   prefix.setEnd(range.startContainer, range.startOffset)
   const offset = prefix.toString().length
   if (draft.rawText.slice(offset, offset + quote.length) !== quote) return draft

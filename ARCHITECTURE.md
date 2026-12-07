@@ -50,6 +50,14 @@ ranges into sealed file-chunk RPCs owned by that preview. The iOS and Android
 listeners bind only to loopback and use selection-specific random URLs. The
 phone browser uses a same-origin service worker and a private message port.
 
+The iOS app handles `SIGPIPE` in the app process so a native or framework write
+to a pipe or socket that lost its reader can return `EPIPE` without terminating
+the app. The signal handler saves the interrupted instruction and, on arm64,
+the return site through a nonblocking local channel. A background reader
+resolves image-relative addresses and writes the build and capture time to the
+`BrokenPipe` unified log. If the channel cannot start, `SIGPIPE` remains
+ignored. The writer still owns error handling and transport recovery.
+
 When graph context is enabled, manager and worker requests can carry a bounded
 work-graph digest as a transient System message in a new request slice: the
 registry's per-generation `WorkerMiddlewares` factory retains the original
@@ -74,7 +82,10 @@ Task side chat uses a separate HTTP request on PC and a correlated sealed
 Pairlink RPC on paired phones. Each panel keeps exchanges in memory for the
 selected conversation. The engine reads a bounded textual snapshot of
 that conversation, including recent task evidence, project notes and the
-skill index, and makes an independently cancelable model call. That call may
+skill index, and makes an independently cancelable model call. A text
+selection can identify one saved message by turn and event sequence. The
+snapshot reads its bounded text within the same conversation, independently
+of the recent transcript window. That call may
 only search the same task record and read one recorded skill.
 The PC panel can override the model for its own request. The phone panel uses
 the task's model. Both receive answer deltas over the side request and commit
@@ -862,6 +873,9 @@ already opened. The write lock excludes new source admission during the save.
 The PC refreshes model policy and choices together after the switch. An in-flight
 sidebar poll can still update its listing while keeping the newer mode.
 Chat rechecks policy after a cooldown and releases its read hold before HTTP.
+If account discovery was interrupted while waiting, the recheck requests one
+refresh from the discovery owner and validates the renewed grant against the
+bound client. A valid grant lets the same model retry proceed over HTTP.
 An admitted reply can finish on its bound source while new work picks up the
 saved mode. Embeddings hold admission only while resolving a source. Audio,
 decisions and legacy fixed-role requests keep their existing holds. Backup,
@@ -2901,11 +2915,13 @@ planning and already read-only turns use `read_graph`. Answer admission is
 independent of graph coverage. A successful newly admitted turn can leave
 pending local projection work. One engine-owned worker applies supported
 paired file and web receipts for that source turn with the existing replay
-keys. Restore can continue pending work and clear retires it. The worker has
-no model or tool execution path. An explicit
-merge validates the selected project against current task membership and
-copies the committed task graph in one transaction. It reuses identity
-matching and additive writes and uses a project revision as its receipt.
+keys. The store uses the persisted task binding and paired file operations to
+omit agent-written process files from the graph and record their source keys as
+processed. The same check applies to model batches. Restore can continue pending
+work and clear retires it. The worker has no model or tool execution path.
+An explicit merge validates the selected project against current task
+membership and copies the curated task graph in one transaction. It reuses
+identity matching and additive writes and uses a project revision as its receipt.
 
 A selected-text correction starts from one durable transcript event. Desktop,
 Web and paired phone submit a task and data generation. The engine admits
@@ -2993,9 +3009,9 @@ running state, never stored.
 
 The store applies the same legacy-record curation to snapshots, digests and
 project merges. It resolves duplicate IP identities and uses paired tool and
-write receipts to identify uncorroborated search results and directories
-generated solely from file paths. The shared
-graph canvas computes weak connectivity from its effective page. When it finds
+write receipts to identify uncorroborated search results, directories generated
+solely from file paths and process files under a task's bound work directory.
+The shared graph canvas computes weak connectivity from its effective page. When it finds
 more than one component, a scope marker connects the components with dashed
 membership links. Those links exist only in the render data.
 
@@ -3515,23 +3531,21 @@ phone continues to use its conversation panel surface.
 
 `internal/taskpanel` defines the versioned state protocol; `internal/store/task_panels.go` persists conversation-owned projections and a separate delivery journal. Runtime tools provide trusted provenance and bounded producer publication. Repository HTML/JS plugins under `frontend/src/task-panels` own their layout and run in dedicated opaque-origin iframes through an acknowledged SDK channel. The FOFA example producer uses CLI batches and locally owned HTTP checks; no asset fields enter the generic host protocol. See [Task panels](docs/TASK_PANELS.md), `F-137` and `C-050`.
 
-A catalog definition with `renderer:"native"` has no iframe entry; its state is drawn by a bundled React component registered in `frontend/src/components/app/native-task-panels.tsx`, which the desktop, Web and phone hosts share. The EASM portrait is the one native panel. Its producer, `internal/panelplugins/easm`, takes two inputs from `run_panel_source`: the batch of findings the agent's own lookups produced, and the panel state the call starts from. It merges that batch into the graph already in the panel and, when the batch carries the final asset query, collects the totals, trend, components and hosting providers itself through the configured MCP tools:
+A catalog definition with `renderer:"native"` has no iframe entry. Desktop,
+Web and paired phones share the React renderer registered in
+`frontend/src/components/app/native-task-panels.tsx`. The app keeps the
+published EASM definitions for compatibility. The engine's tool catalog
+excludes EASM from new instances and its source registry has no EASM collector.
 
-```
-agent lookups (its own MCP tools) → run_panel_source({subject, companies?, domains?, certificates?, query?})
-  engine registry (task_panel_sources.go) → easm.Run(input, settings, currentState, caller, publish)
-    restore observations and first sources → merge the batch → publish(state)
-    query given → unfinished aggregations in parallel (role → turn's admitted MCP binding)
-    each step → publish(state) → engine diff → store revision → SSE / Pairlink → EASM renderer
-```
-
-The agent confirms the subject and supplies company, domain and certificate evidence. For the same subject, every saved relationship keeps its target and first source through publication. A different subject starts a new portrait with its own root, and a certificate serial belongs to its first discovery in that portrait. Both registered sources and direct updates validate these relationships before their state commits. Existing detached observations and their original links survive replay. The shared React renderer walks from the confirmed subject, so desktop and phone show the same rooted graph. Domain nodes are bounded by `max_domains`; entries over it are refused and counted in the receipt.
-
-The engine captures EASM role bindings with the turn's MCP tool surface. The mount receipt retains role, tool and server identities and a destination digest. When a Worker calls the producer, each binding also requires the corresponding direct tool or that server's call proxy on the calling Worker's executor. The runtime supplies this registration through the tool-call context. Current account and MCP disable checks still apply. Later enablement applies at the next turn. Step status travels in the ordinary panel state revision to desktop and phone. Same-query retries preserve completed steps and their data. A summary step completes when one valid response contains both totals.
-
-The EASM cloud distribution supplies asset counts and per-bucket distinct IP counts. A provider that combines multiple buckets takes its distinct IP count from the filtered service response or, if needed, from a dedicated IP lookup on the same filter. The source validates that count independently of the service buckets before publishing the cloud step.
-
-EASM panel v2 adds the optional hosting provider data and collection step. Before serving a database at startup or importing a backup, the host upgrades known v1 definitions transactionally, preserving panel identity, collected state and history. The new projection revision makes a reconnect take the full upgraded definition. Retrying a pre-upgrade operation returns its original pinned receipt. Rewind restores the retained observations under the current definition.
+Existing EASM portraits read the last committed panel state through the common
+panel inspection and Pairlink paths. The state keeps the saved graph, source
+evidence, totals, trend, components and hosting providers. New publications
+are refused. An identical accepted operation can still read its original
+receipt. Before serving a database at startup or importing a full or project
+backup, the host upgrades known v1 definitions to v2 transactionally, retaining
+panel identity, state and history. Reconnect reads the upgraded definition.
+Rewind restores retained observations under that definition. Phones that
+request v1 receive the published v1 projection.
 
 The paired phone bundles the same plugin documents and `TaskPanelFrame` host.
 `mobile/src/lib/use-task-panels.ts` polls small manifests over the existing

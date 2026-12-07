@@ -79,5 +79,41 @@ if os.environ.get("IOS_LAYOUT_PRESERVE_PUBLIC") == "1":
     bridge.write_text(body)
 else:
     index.write_text(index.read_text().replace("<head>", "<head><script>" + bootstrap + "</script>", 1))
+if scenario == "ios-resume-broken-pipe.swift":
+    # Inject into the private packaged app so the kernel delivers SIGPIPE at
+    # the same foreground boundary as the reported exit.
+    bridge = fixture / "mobile/ios/App/App/BridgeViewController.swift"
+    body = bridge.read_text()
+    marker = "        super.viewDidLoad()"
+    if body.count(marker) != 1:
+        raise SystemExit("The private broken pipe probe needs exactly one view load boundary")
+    probe = '''
+        NotificationCenter.default.addObserver(self, selector: #selector(armBrokenPipeProbe),
+            name: UIApplication.didEnterBackgroundNotification, object: nil)
+'''
+    bridge.write_text(body.replace("import UIKit", "import UIKit\nimport Darwin", 1)
+                      .replace(marker, marker + probe, 1) + '''
+extension BridgeViewController {
+    @objc private func armBrokenPipeProbe() {
+        NotificationCenter.default.removeObserver(self,
+            name: UIApplication.didEnterBackgroundNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(probeBrokenPipe),
+            name: UIApplication.willEnterForegroundNotification, object: nil)
+    }
+
+    @objc private func probeBrokenPipe() {
+        var descriptors: [Int32] = [-1, -1]
+        precondition(pipe(&descriptors) == 0)
+        precondition(close(descriptors[0]) == 0)
+        defer { _ = close(descriptors[1]) }
+        var byte: UInt8 = 0
+        let written = write(descriptors[1], &byte, 1)
+        precondition(written == -1 && errno == EPIPE)
+        webView?.evaluateJavaScript("""
+            document.body.insertAdjacentHTML('afterbegin', '<p>Foreground write returned EPIPE</p>')
+            """)
+    }
+}
+''')
 (fixture / "mobile/ios/App/AppUITests/BindFlowTests.swift").write_text(scenario_source)
 print(fixture)

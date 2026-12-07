@@ -60,21 +60,10 @@ export function isEasmResult(value: unknown): value is EasmResult {
   return true
 }
 
-/** A section without data waits while its step can still deliver. The host's
- *  source_status is the only proof a producer is collecting right now: the
- *  snapshot's own "running" survives an engine restart that interrupted the
- *  source, and trusting it alone left the panel spinning forever after reload.
- *  While the owning task is active the agent may run the source again, so that
- *  keeps the wait even before the next call starts. */
-export function sectionLoading(result: EasmResult, step: EasmStepId, taskActive: boolean, sourceStatus?: string): boolean {
+/** Older hosts can still report live collection. A saved step can remain
+ *  "running" after an interruption, so also require the host's live status. */
+export function sectionLoading(result: EasmResult, step: EasmStepId, sourceStatus?: string): boolean {
+  if (sourceStatus !== "running") return false
   const status = result.collection.steps.find((item) => item.id === step)?.status
-  if (sourceStatus === "running" && (status === "running" || status === "pending")) return true
-  return taskActive && status !== "done"
-}
-
-/** The graph is filled by whole batches the agent pushes, so no single step owns
- *  it: it waits while a source call is collecting or the owning task can still
- *  push another batch, and stops once neither can. */
-export function graphSectionLoading(taskActive: boolean, sourceStatus?: string): boolean {
-  return taskActive || sourceStatus === "running"
+  return status === "running" || status === "pending"
 }

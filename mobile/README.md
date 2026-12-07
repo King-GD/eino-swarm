@@ -456,8 +456,9 @@ button, including in older messages. Tap it to load the selected image. If a
 read fails, tap **Retry / 重试**.
 
 Open **Task side chat / 任务侧聊** from a paired conversation's header, or
-select transcript text and tap **Quote in side chat / 引用到侧聊**. Ask follow-up
-questions in the panel using the task's model and its available records. The
+select transcript text and tap **Quote in side chat / 引用到侧聊**. The side
+chat can include the saved message even after it leaves the recent preview.
+Ask follow-up questions in the panel using the task's model and its records. The
 side reply streams independently of the task. **Cancel side reply / 取消侧聊回复**
 stops that reply and keeps the side question editable. If the connection drops,
 the draft and completed exchanges remain available when the same task reconnects
@@ -882,6 +883,30 @@ on a reused simulator it opens the existing local chat. It opens the native
 app's Menu, confirms the version is shown, and checks that the Android-only
 update action is absent. The test runs with XCTest even when the host desktop
 session is locked.
+
+The iOS foreground broken-pipe regression uses the disposable layout fixture
+below with `IOS_LAYOUT_SCENARIO=ios-resume-broken-pipe.swift` and
+`-only-testing:AppUITests/BindFlowTests/testForegroundSurvivesBrokenPipe`.
+The fixture makes a real native write with the read end closed when XCTest
+returns the app to the foreground. The same WebView must display the
+`EPIPE` result. A relaunch cannot satisfy the assertion.
+
+For investigation, filter the attached iPhone in Console, or run the following
+against a collected device log archive. In the simulator, use the same predicate
+with `xcrun simctl spawn "$IOS_LAYOUT_SIMULATOR" log show`. Check for a
+`SIGPIPE` entry from the test after the return to the foreground.
+
+```bash
+log show --archive /path/to/phone.logarchive \
+  --predicate 'subsystem == "com.lubyruffy.zwai" AND category == "BrokenPipe"'
+```
+
+Each entry gives the build, capture time, signal code and interrupted
+instruction as an image-relative offset with a symbol when available. On
+arm64 it also gives the saved return site. Use the matching build's dSYM when
+an app symbol is absent. This is a two-address sample at most. Framework
+wrappers can occupy both addresses. The logger records code locations, without
+request payloads or full paths. A full local channel drops diagnostic samples.
 
 Composer width regressions run on Chromium and iPhone WebKit:
 `npx playwright install chromium webkit && npm run e2e`.

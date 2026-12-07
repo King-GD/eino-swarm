@@ -7,7 +7,7 @@ test("paired side chat streams, quotes, cancels and reconnects without sending t
   await page.setViewportSize({ width: 320, height: 640 })
   const fixture = await startAccountFixture(info, ["--side-chat"])
   const state = async () => (await (await page.request.get(fixture.origin + "/fixture/side-chat/state")).json()).data as {
-    requests: { question: string; selected_quotation: string; earlier_side_chat: { question: string; answer: string }[] | null }[]
+    requests: { question: string; selected_quotation: string; selected_message: { role: string; text: string }; earlier_side_chat: { question: string; answer: string }[] | null }[]
     cancelled: number
   }
   const advance = async () => expect((await page.request.post(fixture.origin + "/fixture/side-chat/advance")).status()).toBe(204)
@@ -37,18 +37,23 @@ test("paired side chat streams, quotes, cancels and reconnects without sending t
 
     const main = page.getByRole("textbox", { name: "Message", exact: true })
     const transcript = page.getByTestId("transcript")
-    await main.fill("Gather the task evidence")
+    const mainText = "Gather the task evidence"
+    const quote = "task evidence"
+    await main.fill(mainText)
     await page.getByRole("button", { name: "Send", exact: true }).click()
     const evidence = transcript.getByText("Main task evidence", { exact: true })
     await expect(evidence).toBeVisible()
     await main.fill("Unsent main draft")
-    await evidence.evaluate(node => {
+    await transcript.getByText(mainText, { exact: true }).evaluate((node, quote) => {
+      const text = node.firstChild!
+      const start = text.textContent!.indexOf(quote)
       const range = document.createRange()
-      range.selectNodeContents(node)
+      range.setStart(text, start)
+      range.setEnd(text, start + quote.length)
       window.getSelection()?.removeAllRanges()
       window.getSelection()?.addRange(range)
       document.dispatchEvent(new Event("selectionchange"))
-    })
+    }, quote)
     await page.getByRole("button", { name: "Quote in side chat", exact: true }).click()
 
     const panel = page.getByRole("dialog", { name: "Task side chat" })
@@ -56,7 +61,7 @@ test("paired side chat streams, quotes, cancels and reconnects without sending t
     const send = panel.getByRole("button", { name: "Send side question" })
     const cancel = panel.getByRole("button", { name: "Cancel side reply" })
     const partial = panel.getByTestId("side-chat-partial")
-    await expect(panel.getByTestId("side-chat-quote")).toHaveText("Main task evidence")
+    await expect(panel.getByTestId("side-chat-quote")).toHaveText(quote)
     const ask = async (question: string) => {
       await side.fill(question)
       await send.click()
@@ -70,10 +75,19 @@ test("paired side chat streams, quotes, cancels and reconnects without sending t
     await page.screenshot({ path: info.outputPath("side-chat-stream.png"), animations: "disabled" })
     await advance()
     await expect(panel.getByText(first.answer, { exact: true })).toBeVisible()
-    expect((await state()).requests[0]).toMatchObject({ question: first.question, selected_quotation: "Main task evidence" })
+    expect((await state()).requests[0]).toMatchObject({
+      question: first.question, selected_quotation: quote, selected_message: { role: "user", text: mainText },
+    })
 
     await ask("Cancel only this reply")
+    await panel.evaluate(node => {
+      node.addEventListener("submit", event => {
+        const submitter = (event as SubmitEvent).submitter
+        node.setAttribute("data-cancel-submitted", submitter?.getAttribute("aria-label") ?? "true")
+      }, { once: true })
+    })
     await cancel.click()
+    expect(await panel.getAttribute("data-cancel-submitted")).toBeNull()
     await expect(partial).toHaveCount(0)
     await expect(side).toHaveValue("Cancel only this reply")
     await expect.poll(async () => (await state()).cancelled).toBe(1)

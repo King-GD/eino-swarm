@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/LubyRuffy/eino-swarm/internal/config"
+	"github.com/LubyRuffy/eino-swarm/internal/timing/timingtest"
 )
 
 // Account capability admission must share the actual request's gate and call
@@ -203,6 +204,64 @@ func TestOpenedAccountChatRechecksDiscoveryBeforeAnyModelRequest(t *testing.T) {
 				}
 			} else if modelRequests.Load() != 0 || len(records) != 0 {
 				t.Fatalf("unauthorized or cancelled request reached the model: calls=%d records=%d", modelRequests.Load(), len(records))
+			}
+		})
+	}
+}
+
+// A failed discovery recheck must release the probe without changing the
+// origin's failure streak or granting a model request.
+func TestDiscoveryRefusalAfterCooldownReleasesTheOriginProbe(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		want error
+	}{
+		{"discovery still interrupted", errCapabilityDiscoveryInterrupted},
+		{"grant withdrawn", ErrModelPolicy},
+		{"caller canceled", context.Canceled},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			clock := timingtest.New(time.Now())
+			gate := newBackoffGateWithClock(time.Second, time.Minute, clock)
+			ticket, err := gate.acquire(ctx, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ticket.finish(backoffFailure)
+			var policyErr error
+			refreshes := 0
+			r := &recordingModel{
+				gate: gate,
+				policyUse: func() (func(), error) {
+					return func() {}, policyErr
+				},
+				refreshPolicy: func(context.Context) error {
+					refreshes++
+					switch tc.want {
+					case errCapabilityDiscoveryInterrupted:
+						return errors.New("discovery service remains offline")
+					case context.Canceled:
+						cancel()
+						return ctx.Err()
+					default:
+						policyErr = tc.want
+						return nil
+					}
+				},
+			}
+			ctx = WithCallRecorders(ctx, nil, func(wait CallRecord) {
+				if wait.Backoff == nil || wait.Backoff.WaitMS != 1000 || !clock.AdvanceNext() {
+					t.Fatalf("unexpected cooldown: %+v", wait)
+				}
+				policyErr = errCapabilityDiscoveryInterrupted
+			})
+			if _, finish, err := r.admit(ctx); !errors.Is(err, tc.want) || finish != nil || refreshes != 1 {
+				t.Fatalf("admission error=%v, want %v, refreshes=%d", err, tc.want, refreshes)
+			}
+			if gate.probe || gate.failures != 1 {
+				t.Fatalf("discovery changed origin health: active probe=%t failures=%d", gate.probe, gate.failures)
 			}
 		})
 	}

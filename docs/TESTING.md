@@ -258,7 +258,9 @@ Sysctl itself has no interruptible API. Other uname-supported platforms keep the
 The HTTP tests send side questions through the actual route with a running
 loopback-model turn and with an unanswered human prompt. They check original
 turn identity, absence of side text in the main conversation, request
-limits, provider-error redaction and independent cancellation. Lookup tests
+limits, provider-error redaction and independent cancellation. An HTTP
+regression checks that an older quotation's saved message reaches the model after
+12 newer messages have displaced it from the recent transcript. Lookup tests
 check that a side question can read task evidence, project notes and a
 recorded skill without writing skill usage, and that reasoning, other
 conversations and action tools stay out. A held provider
@@ -600,10 +602,9 @@ conversation's SSE cursor, and the Inspector cases cover the Work records tab's
 availability and focus. The model checks the protocol, not Go's atomicity.
 
 - `go test -race -cover ./internal/graph ./internal/store` runs `internal/graph`
-  and `internal/store/graph_*_test.go`. They check the catalog and its Go/front-end
-  agreement (`crosscheck_test.go`), the normalizers, attribute and batch
-  validation, and on real SQLite: identity merge, concurrent additive writers,
-  version conflicts, evidence scope (including refusal to cite graph tool traffic
+  and `internal/store/graph_*_test.go`. They check the catalog, the normalizers,
+  attribute and batch validation, and on real SQLite: identity merge, concurrent
+  additive writers, version conflicts, evidence scope (including refusal to cite graph tool traffic
   and rewound events), atomic refusal, to-do ordering and settlement, call-id
   replay, per-owner revisions, owner and project deletion, paging/search and
   credential masking. The store package is large; add `-run` with a graph test
@@ -716,13 +717,20 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   arrives before the matching receipt is visible in storage.
   `TestGraphResponsesSchemaRequiresLinksInTheWriteBatch` checks that the
   streaming Responses request marks the link array and its endpoints required.
+- `TestWorkGraphKeepsMaterialsAndDeliverablesWithoutProcessFiles` runs an offline turn through the real tools and manager writer. It exercises
+  automatic recording, manual replay and recovery in a reopened store, and
+  checks unchanged file and search receipts. The store regression verifies
+  curation of already recorded task and project graphs, a fresh project merge
+  and preservation of unrelated relationships and to-dos.
 - Desktop browser: `frontend/e2e/graph-panel.spec.ts` checks the collapsed
   `read_graph` summary and its expandable receipt. It draws the real force-graph
   canvas, reads the rings through the `__graphScene` test hook, clicks to-dos and
   nodes, and reads `graph_updated` over the real SSE listener. It holds replay
   admission across a tab switch, confirms both actions stay disabled, then
-  runs semantic enrichment after replay completes. The HTTP regression pauses
-  an admitted replay and verifies a second action returns `busy` while the
+  runs semantic enrichment after replay completes. The explicitly selected
+  offline fixture writes and rereads one process file and delivers two files.
+  The canvas shows the deliveries, and Trace retains both process receipts.
+  The HTTP regression pauses an admitted replay and verifies a second action returns `busy` while the
   original turn completes with no extra model-history input. One case holds
   the clear request while a separate HTTP request moves the conversation,
   verifies the server conflict, and observes the panel switching owners.
@@ -8855,6 +8863,13 @@ Stop the owned app before the next round and shut down/delete only the owned
 simulator on completion. These cases do not prove physical-device or TestFlight
 delivery, or native URL/universal-link dispatch.
 
+### iOS broken-pipe regression
+
+Use the [phone simulator fixture](../mobile/README.md#simulators) to run
+`testForegroundSurvivesBrokenPipe`. Verify that the original WebView displays
+the `EPIPE` result after foregrounding and the `BrokenPipe` unified log
+identifies the real `write` and the test caller on arm64.
+
 ### Phone composer bounds and iOS focus regression (C-017)
 
 `mobile/e2e/walkthrough.spec.ts` checks the actual message/quote font size and
@@ -10036,6 +10051,14 @@ isolated classification HTTP fixtures retain timeout coverage with no origin
 The opt-in `frontend/e2e/api-error.spec.ts` measures actual HTTP arrival gaps on
 502 (at least 5s then 10s), and checks the original turn, Chat, Full log and reload.
 
+`internal/remote/account_scheduled_retry_test.go` truncates a real account
+catalog response during a scheduled check's origin cooldown. The manual clock
+releases the wait after the failed refresh is published. The test checks that
+the retry renews its grant, sends both remaining Responses requests, and keeps
+the original transport reason in the failed turn, schedule run and call trace.
+The provider tests also cover a refused or canceled discovery recheck and
+verify that it releases the probe while retaining the origin's failure streak.
+
 `internal/engine/responses_incomplete_http_test.go` drives the Registry, ADK
 and Responses adapter over HTTP. It checks the public error, generation cause,
 and Trace request ID, and verifies a streamed write does not reach the workspace
@@ -10717,27 +10740,14 @@ never renders under the next. See the [panel model bounds](../models/panels/READ
 
 Protocol and source tests use versioned state plus actual Registry/model HTTP, CLI and local HTTP boundaries. `internal/panelplugins/fofaworld` tests the installed compatible CLI only against a loopback fake API, with fictional credentials and no public targets. Two-batch blocking verifies actual overlap; counters and accepted receipts distinguish errors/unknown/cancellation from completion. `frontend/e2e/task-panels.spec.ts` verifies the actual bundled iframe and map without reloading on data updates. See [Task panels](TASK_PANELS.md) for the protocol and remaining native acceptance gate.
 
-EASM producer fixtures feed one published state back into `Run` for the next batch. They cover subject changes, same-name ownership ambiguity, source relationships, detached historical clues and certificate serial deduplication. Aggregation fixtures verify concurrent progress, same-query heat-only retries with zero statistics calls, exact zero counts, partial replies, legacy incomplete summaries and query changes. Cloud fixtures cover merged asset counts and a shared IP address across alias buckets. They check the distinct count and services from one filtered request, the IP fallback on the same filter, and retention of confirmed counts when the product aggregation is missing. Missing and null service aggregations leave the step retryable on the same query. An explicit empty product array is a valid service response. Configuration and settings API tests refuse provider limits above 5. Cloud fixtures verify that only the five largest providers are queried, the panel-wide four-request budget shared with the other aggregations, one retry of a rate-limited request, Stop during lookups, the service request floor and a panel stored before the `clouds` step, whose same-query retry runs only that step. The catalog tests validate current, previous and resumed snapshots against the bundled schema.
+EASM retirement checks cover the model's available-plugin list, refusal to open
+or collect a portrait, refusal to publish a new update, and identical replay of
+an accepted operation. The historical panel remains available through its
+saved identity.
 
 EASM upgrade regressions start with the released v1 definition and cover app startup, full and project backup restore, transaction rollback, historical operation receipts and rewind. The browser store test verifies that reconnecting replaces the definition on the same instance. The sealed Pairlink tests exercise the original v1 snapshot for an older phone and v2 transfer for a newer phone. The phone tests verify a fresh snapshot read after a manifest version change.
 
-`models/panels/PanelMCPAdmission.tla` and `EASMCollection.tla` add the EASM
-admission and collection refinements to `make model-check`. Both use normal,
-named-fault and `Never*` reachability cases; the collection's two bounded input
-variants each check the complete safety list. The runner registration tests
-also require these families to remain present. See `models/panels/README.md`
-for implementation mappings, historical calibration and the finite scope.
-`FuzzPortraitPublicationKeepsSavedSources` generates retained and rejected
-multi-edit publications through both actual snapshot and patch application. Its
-confirmed-edge generator and upgrade-then-downgrade seed preserve confirmation
-across successful and refused edits, including saved detached records.
-`task_panel_collection_http_test.go` checks Stop/late-result and failed-write
-behavior through the real model, Registry, MCP HTTP and SQLite boundary.
-Manager cancellation is not evidence that the source or remote service joined.
-
-`internal/engine/task_panel_easm_http_test.go` drives the real model, Registry, streamable MCP HTTP and durable panel. It checks restricted account refusal, zero HTTP contact for a server enabled after model dispatch, successful next-turn admission, restored binding identity and immediate tool disable. `internal/engine/task_panel_graph_http_test.go` exercises direct publication through the model tool. It checks that cycles, removal of a saved source or its target, and a rootless replacement leave the stored revision and original source intact. Confirmation-downgrade cases include patches, whole-edge replacement, snapshots, omitted confirmation and valid enrichment mixed with a downgrade; refusal preserves state, revision, source, mutation rows and the delivery journal. It also covers retained confirmation, enrichment, confirmation upgrades, first sources for previously unsourced clues and a new subject. `internal/mcpclient/producer_test.go` covers exact text replies and isolation from task execution failures.
-
-The desktop and phone E2E specs exercise the same saved graph with detached clues and duplicate historical certificate serials. They check the first discovery's card, hide detached and duplicate observations, then publish another batch and reopen the panel. `mobile/src/components/task-panels.test.tsx` uses the real conversation, EASM sheet and supply-chain detail and calls the JavaScript entry used by Android Back. It checks detail → sheet after initial open and reopening, including a refreshed sheet over Outputs. After triggering the real lazy EASM import, the test waits for `vi.dynamicImportSettled()` inside `act` before querying the detail button. The outer sheet alone is not a readiness signal. A controlled 2400ms module-evaluation delay in an isolated source copy reproduces the old 8/10 result and passes 10/10 with this wait; each of the three entries also passes in its own cold test process. This calibrates the test waiting gap, without establishing the cause of every historical failure or accepting native phone behavior.
+The desktop and phone E2E specs exercise the same saved graph with detached clues and duplicate historical certificate serials. They check the first discovery's card, hide detached and duplicate observations, then replay an update and reopen the panel. `mobile/src/components/task-panels.test.tsx` uses the real conversation, EASM sheet and supply-chain detail and calls the JavaScript entry used by Android Back. It checks detail → sheet after initial open and reopening, including a refreshed sheet over Outputs. After triggering the real lazy EASM import, the test waits for `vi.dynamicImportSettled()` inside `act` before querying the detail button. The outer sheet alone is not a readiness signal. A controlled 2400ms module-evaluation delay in an isolated source copy reproduces the old 8/10 result and passes 10/10 with this wait; each of the three entries also passes in its own cold test process. This calibrates the test waiting gap, without establishing the cause of every historical failure or accepting native phone behavior.
 
 The task-panel [formal model map](../models/panels/README.md) states finite bounds and the exact implementation boundaries. Current cases and guard-removal counterexamples cover operation digests/CAS, running source ownership, recovery failure isolation, overlapping GET/SSE per-panel revisions/deletions, hidden iframe resynchronization and observed HTTP result delivery before join. Every model has reachable witness cases. The independent audit regressions preserve the original failing order; protocol model success is not a SQLite atomicity, cancelled final-flush durability, wall-clock or native presentation proof.
 

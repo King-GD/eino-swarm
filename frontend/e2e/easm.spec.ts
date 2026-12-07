@@ -287,9 +287,9 @@ test("EASM shows no loading spinners for an interrupted empty collection", async
 })
 
 // An engine restart interrupts a source in the middle of a collection. The
-// state it published still says every step is running, so a reload that trusts
-// only that snapshot spins forever; the host's receipt must end the wait.
-test("EASM stops spinning when the host reports the source interrupted mid-collection", async ({ page }) => {
+// state it published still says every step is running. Starting another turn
+// in the conversation cannot resume the old collection.
+test("EASM stays idle for an interrupted collection while another turn is running", async ({ page }) => {
   const title = `EASM restarted ${Date.now()}`
   const created = await (await page.request.post("/api/threads", { data: { title } })).json()
   const thread = created.thread.id as string
@@ -297,12 +297,19 @@ test("EASM stops spinning when the host reports the source interrupted mid-colle
     ...portrait, nodes: [], edges: [], summary: undefined,
     collection: { status: "running", steps: portrait.collection.steps.map((step) => ({ ...step, status: "running" })) },
   }, "interrupted")
-  await page.goto("/")
-  await page.getByTestId("dest-chats").click()
-  await page.getByRole("button", { name: title, exact: true }).click()
-  const panel = page.getByTestId("easm-task-panel")
-  await expect(panel.getByText("No asset data", { exact: true })).toBeVisible()
-  await expect(panel.getByText("No attention trend data")).toBeVisible()
-  await expect(panel.getByText("No component data")).toBeVisible()
-  await expect(panel.getByRole("progressbar")).toHaveCount(0)
+  const started = await page.request.post(`/api/threads/${thread}/turns`, { data: { text: "/plan Inspect the workspace" } })
+  expect(started.status()).toBe(202)
+  try {
+    await page.goto("/")
+    await page.getByTestId("dest-chats").click()
+    await page.getByTestId("row-label").filter({ hasText: title }).click()
+    await expect(page.getByTestId("ask-card")).toBeVisible()
+    const panel = page.getByTestId("easm-task-panel")
+    await expect(panel.getByText("No asset data", { exact: true })).toBeVisible()
+    await expect(panel.getByText("No attention trend data")).toBeVisible()
+    await expect(panel.getByText("No component data")).toBeVisible()
+    await expect(panel.getByRole("progressbar")).toHaveCount(0)
+  } finally {
+    await expect(await page.request.post(`/api/threads/${thread}/interrupt`)).toBeOK()
+  }
 })

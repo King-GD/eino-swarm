@@ -115,6 +115,9 @@ instance from this conversation, including after restart. A running source
 for that instance is interrupted while the conversation continues. Hiding the
 inspector keeps its panels available.
 
+Saved EASM portraits remain available in **Task panels** as read-only views.
+The graphs and tables show the data already saved in the conversation.
+
 **Settings → Tools → Task panel plugins** controls the shared enable switch
 and the state and update byte limits. Select **Save panel settings** when
 you change these values. See [Task panels](TASK_PANELS.md) for source settings.
@@ -385,8 +388,10 @@ the form reopens for that wait. A saved answer still appears as answered.
 
 **Side chat** is separate from the turn. Open it from the conversation header,
 enter `/side` or `/side <question>`, or select text and choose **Ask in side
-chat**. The panel reads the task's recent record, including tool and worker
-findings, plus the project's notes and recorded skills. It can search that
+chat**. A selection within a saved message brings its message into context,
+even when the message is older than the recent preview. The panel reads the
+task's recent record, including tool and worker findings, plus the project's
+notes and recorded skills. It can search that
 task and open a recorded skill. Drag its left edge to resize it. Its model
 picker can follow the task model or use another one. Closing it, switching
 conversations, or reloading clears its temporary history. It does not write
@@ -928,7 +933,11 @@ Agents write findings with `update_graph`. New completed turns also add their
 supported tool receipts automatically. **Replay into the graph** adds
 supported file and Web tool results from completed rounds using their saved
 receipts. A file node displays its name and keeps the full path in its details.
-It runs locally without a model. Results whose task
+Process documents created by agents in the task work directory remain in the
+tool history. Existing materials and deliverables can still appear in the
+graph. Previously recorded process files disappear from task and project views
+as soon as the original receipts identify them, without clearing the graph.
+Replay runs locally without a model. Results whose task
 link is already stored are skipped; running it again fills that link in on an
 older graph. If the graph has records, choose whether to keep them or
 clear the task graph first. Clearing also removes records that local replay

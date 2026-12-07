@@ -1747,7 +1747,7 @@ Older hosts return `unknown_op` and the phone requests a PC update.
 
 #### Paired task side chat
 
-`side_chat` takes `{thread_id,side_chat:{question,quote?,history?}}` on a
+`side_chat` takes `{thread_id,side_chat:{question,quote?,quote_source?,history?}}` on a
 live sealed link. The engine accepts the same inputs, optional `provider_id`
 and `model` pair, and byte limits as [the PC route](#post-apithreadsid-side-chat--200).
 The phone sends the newest complete exchanges that fit inside a 64 KiB sealed
@@ -2740,6 +2740,12 @@ each contain up to 4096 UTF-8 bytes. Send at most four complete exchanges,
 oldest first, with answers up to 8192 UTF-8 bytes each. The JSON envelope is
 limited to 384 KiB. Optionally send `provider_id` and `model` together to
 select a model for this request without changing the conversation.
+
+With a quote from one saved message, send `quote_source: {turn_id, seq}`
+to include up to 4096 UTF-8 bytes of that message alongside the quotation.
+The source is read from the named conversation even when it falls outside
+the recent transcript preview. If the source is unavailable, the quotation
+is still sent to the model.
 
 The model receives a bounded snapshot of that conversation's task context:
 its goal, current request, recent original user messages and manager replies,
@@ -4736,7 +4742,7 @@ browser streams reject redirects too. Personal provider compatibility is unchang
 
 ## Task panel protocol v1
 
-`GET /api/task-panels/catalog` returns `{plugins}`. `GET/PUT /api/task-panels/settings` reads and merges task-panel settings independently of other settings. Invalid settings and unknown or null top-level fields return 400. The `easm` object contains `server_id`, `tools`, `max_domains`, `max_components`, `max_clouds` and `max_services`. Both cloud limits default to 5. `max_clouds` allows 1–5 hosting provider rows. GET returns the effective value, and PUT rejects values outside that range. `max_services` allows 1–10 services per provider. Omitting either limit in a PUT preserves its current value.
+`GET /api/task-panels/catalog` returns `{plugins}` with the bundled definitions, including the EASM definition used to read saved portraits. The Agent's catalog lists only plugins that can be opened for new work. `GET/PUT /api/task-panels/settings` reads and merges task-panel settings independently of other settings. Invalid settings and unknown or null top-level fields return 400. GET omits the retired `easm` field. PUT treats that field as unknown.
 
 A catalog definition may set `renderer:"native"` with an empty `entry`; such panels are drawn by a bundled app component and have no plugin document. `GET /api/threads/:id/panels` returns `{panels,cursor}`; `GET /api/threads/:id/panels/:panel` returns one visible owned instance, or404. Both reads admit instances with a running source or a committed observation. `DELETE /api/threads/:id/panels/:panel` persistently closes that instance, emits a deletion, and interrupts its running source. A successful close or retry returns 204; a missing or foreign instance returns 404. `GET /api/threads/:id/panels/events` emits an atomic `ready` snapshot and committed `panel_update` snapshot/patch/deleted records on its own cursor. Reconnect does not execute work. There are no renderer-facing data-write or source-start endpoints. Agent tool and iframe contracts are documented in [Task panels](TASK_PANELS.md).
 

@@ -14,6 +14,11 @@ export interface PageSelection {
   graphSource?: GraphCorrectionSourceDraft & { threadId: string }
 }
 
+export interface SelectedMessageRef {
+  turn_id: string
+  seq: number
+}
+
 export interface SelectionRect {
   top: number
   left: number

@@ -13,9 +13,10 @@ import (
 )
 
 type graphFileLocator struct {
-	argument string
-	absolute string
-	end      int
+	argument    string
+	absolute    string
+	end         int
+	defaultBase bool
 }
 
 // A quote containing any part of a verified descendant locator needs an
@@ -92,7 +93,7 @@ func parseGraphFileLocator(call, result string) graphFileLocator {
 		return graphFileLocator{}
 	}
 	line, _, _ := strings.Cut(result, "\n")
-	locator := graphFileLocator{argument: file, end: len(line)}
+	locator := graphFileLocator{argument: file, end: len(line), defaultBase: strings.TrimSpace(args.Base) == ""}
 	switch tool {
 	case read.ToolName:
 		if !graphReadLocatorLine(line, args.File) {

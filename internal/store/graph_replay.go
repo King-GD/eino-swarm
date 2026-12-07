@@ -99,6 +99,12 @@ func (s *Store) GraphReplayReceipts(ctx context.Context, turn *Turn, after Graph
 	return s.graphReplayReceipts(ctx, turn.ThreadID, `t.seq < ?`, []any{turn.Seq}, after, names, limit)
 }
 
+const graphPairedReceiptCall = `c.thread_id = r.thread_id AND c.turn_id = r.turn_id
+			AND c.kind = 'tool_call' AND c.tool_call_id = r.tool_call_id
+			AND COALESCE(c.agent_id, '') = COALESCE(r.agent_id, '')
+			AND COALESCE(c.worker_generation, 0) = COALESCE(r.worker_generation, 0)
+			AND COALESCE(c.tool_receipt_scope, '') = COALESCE(r.tool_receipt_scope, '')`
+
 func (s *Store) graphReplayReceipts(ctx context.Context, owner, sourceFilter string, sourceArgs []any, after GraphReplayReceipt, names []string, limit int) ([]GraphReplayReceipt, error) {
 	var rows []GraphReplayReceipt
 	args := append([]any{owner, TurnDone}, sourceArgs...)
@@ -107,11 +113,7 @@ func (s *Store) graphReplayReceipts(ctx context.Context, owner, sourceFilter str
 		SELECT r.id, r.turn_id, t.seq AS turn_seq, r.seq, c.text AS call_text, r.text
 		FROM turns t
 		JOIN events r ON r.thread_id = t.thread_id AND r.turn_id = t.id AND r.kind = 'tool_result'
-		JOIN events c ON c.thread_id = r.thread_id AND c.turn_id = r.turn_id
-			AND c.kind = 'tool_call' AND c.tool_call_id = r.tool_call_id
-			AND COALESCE(c.agent_id, '') = COALESCE(r.agent_id, '')
-			AND COALESCE(c.worker_generation, 0) = COALESCE(r.worker_generation, 0)
-			AND COALESCE(c.tool_receipt_scope, '') = COALESCE(r.tool_receipt_scope, '')
+		JOIN events c ON `+graphPairedReceiptCall+`
 		WHERE t.thread_id = ? AND t.status = ? AND NOT t.graph_replay AND (`+sourceFilter+`)
 			AND (t.seq, r.seq) > (?, ?)
 			AND r.tool_call_id <> '' AND COALESCE(r.err, '') = ''

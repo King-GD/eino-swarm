@@ -147,7 +147,7 @@ export function ThreadScreen({
   const quickPath = linkedFile && linkedFile.link === fileLink && linkedFile.threadId === detail.id && linkedFile.owner === panelOwnerKey
     ? linkedFile.path : undefined
   const showingRoster = agentPage === "agents"
-  const taskPanels = usePhoneTaskPanelView(fileLink, detail.id, panelOwnerKey, Boolean(detail.running))
+  const taskPanels = usePhoneTaskPanelView(fileLink, detail.id, panelOwnerKey)
   const sideChat = useSideChat(fileLink, detail.id, sideChatOwnerKey)
   const sideChatOpen = Boolean(sideChat.session)
   const sideChatReady = sideChatTransportReady !== false && Boolean(sideChatOwnerKey && fileLink?.alive() && !restoring)
@@ -612,7 +612,8 @@ export function ThreadScreen({
               onSideChat={sideChatReady ? () => {
                 resetSelectionAction()
                 window.getSelection()?.removeAllRanges()
-                sideChat.open(selectedText)
+                const source = selectedGraphSource?.threadId === detail.id ? selectedGraphSource : undefined
+                sideChat.open(selectedText, source && { turn_id: source.turnId, seq: source.seq })
               } : undefined}
               onGraphCorrection={graphCorrectionAvailable && !restoring && fileLink?.alive() && workOwner && selectedGraphSource?.threadId === detail.id
                 ? () => {

@@ -18,6 +18,7 @@ import (
 
 	"github.com/LubyRuffy/eino-swarm/internal/config"
 	"github.com/LubyRuffy/eino-swarm/internal/provider"
+	"github.com/LubyRuffy/eino-swarm/internal/timing"
 )
 
 const (
@@ -134,6 +135,11 @@ func TestAccountBootstrapRequestsExpandedRolesWithoutChangingCatalogRequests(t *
 
 func accountModelsFixture(t *testing.T, g *accountGateway) (*AccountModels, *provider.Pool, *config.Config) {
 	t.Helper()
+	return accountModelsFixtureWithClock(t, g, nil)
+}
+
+func accountModelsFixtureWithClock(t *testing.T, g *accountGateway, clock timing.Clock) (*AccountModels, *provider.Pool, *config.Config) {
+	t.Helper()
 	cfg, err := config.Load(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -146,7 +152,7 @@ func accountModelsFixture(t *testing.T, g *accountGateway) (*AccountModels, *pro
 		t.Fatal(err)
 	}
 	signInAccount(t, cfg, g.server.URL)
-	pool := provider.New(cfg)
+	pool := provider.NewWithBackoffClock(cfg, clock)
 	return NewAccountModels(cfg, pool, slog.New(slog.NewTextHandler(io.Discard, nil))), pool, cfg
 }
 

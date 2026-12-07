@@ -457,6 +457,11 @@ func (p *Pool) modelBuilder(ctx context.Context, id, modelName, effort string, r
 	limit := p.cfg.SwarmSnapshot().CompletionTokenLimit()
 	if p.mock {
 		return func(role, agentID string) model.BaseChatModel {
+			script := mockGraphFiles(prov.Model)
+			if script != nil && role == managerRole {
+				picked := &mockModel{script: script, role: role, chunkDelay: p.mockDelay}
+				return wrap(p.trackedModel(picked, prov), agentID, prov, effort, limit, rec)
+			}
 			return wrap(p.trackedModel(newMockModelWithStreamDelay(role, p.mockDelay), prov), agentID, prov, effort, limit, rec)
 		}, nil
 	}
