@@ -716,8 +716,8 @@ names are absent from `GET /api/models`. The Settings rows for those three
 functions use this list and still hide a source that has not authorized the
 function. An older response without the field keeps the single
 `account_models.kinds` list. Only the existing
-account-portrait triple-click debug entry changes product mode; there is no normal
-mode selector. A running turn or worker keeps the model it already opened and
+account-portrait triple-click debug entry changes product mode, and only after its
+confirmation names the target mode; there is no normal mode selector. A running turn or worker keeps the model it already opened and
 does not block the change. A chat, speech, or decision call that has started
 holds admission until it finishes, and the change returns the existing busy
 error during that call. Semantic indexing resolves its source and then

@@ -41,6 +41,8 @@ test("three clicks on the account portrait reveal model controls", async ({ page
   await portrait.click()
   await portrait.click()
   await portrait.click()
+  // The debug gesture only asks: LOCAL is written after the confirmation.
+  await account.getByRole("button", { name: "Switch mode", exact: true }).click()
   await expect.poll(async () => {
     const meta = await (await request.get("/api/meta")).json()
     return meta.product_mode
@@ -65,6 +67,7 @@ test("three clicks on the account portrait reveal model controls", async ({ page
   await restored.click()
   await restored.click()
   await restored.click()
+  await page.getByTestId("desktop-account-dialog").getByRole("button", { name: "Switch mode", exact: true }).click()
   await expect.poll(async () => {
     const meta = await (await request.get("/api/meta")).json()
     return meta.product_mode

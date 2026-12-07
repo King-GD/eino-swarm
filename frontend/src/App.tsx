@@ -70,6 +70,7 @@ import { openSettings, useCoveredTranscript, useSettingsSheet } from "@/store/se
 import { errorMessage, toastError, useToasts } from "@/store/toasts"
 
 export function App() {
+  const t = useT()
   useEffect(installComposerRecoveryAttribution, [])
   const boot = useApp((s) => s.boot)
   const openNative = openLinksNatively(useApp((s) => s.meta?.capabilities?.open_url), desktopShell())
@@ -97,9 +98,11 @@ export function App() {
     // included. Catch every <a>, not just markdown, so the app is never
     // replaced by a third-party page.
     return attachExternalLinkHandler({
-      openNative: openNative ? (url) => void api.openURL(url) : undefined,
+      openNative: openNative ? (url) => api.openURL(url) : undefined,
+      // A desktop window has no address bar to fall back to.
+      onOpenFailed: openNative ? () => toastError(t("header.linkFailed")) : undefined,
     })
-  }, [openNative])
+  }, [openNative, t])
 
   return (
     <TooltipProvider delayDuration={400}>

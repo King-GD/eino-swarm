@@ -85,6 +85,7 @@ export const en = {
     "Lost the event stream to the app. It retries on its own and replays anything missed.",
   "header.lostStreamWeb":
     "Lost the event stream to the server. It retries on its own and replays anything missed.",
+  "header.linkFailed": "Could not open the link. Copy it into your browser.",
   "header.projectFolder": "Project folder: {path}",
   "header.managedProjectFolder": "App-managed project folder",
   "header.shared": "Also open in {where}",

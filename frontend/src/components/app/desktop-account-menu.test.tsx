@@ -377,8 +377,52 @@ describe("desktop account entry", () => {
     fireEvent.click(portrait)
     expect(fake.saveSettings).not.toHaveBeenCalled()
     fireEvent.click(portrait)
+    expect(fake.saveSettings).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Switch mode" }))
     await waitFor(() => expect(fake.saveSettings).toHaveBeenCalledWith({ product: { mode: "local" } }))
     expect(fake.saveSettings).toHaveBeenCalledTimes(1)
+  })
+
+  it("names the target mode in the confirmation and leaves the mode alone when it is cancelled", async () => {
+    useApp.setState({ meta: { product_mode: "local" } as Meta })
+    render(<DestRail {...props} />)
+    const dialog = openAccount()
+    const portrait = within(dialog).getByTestId("account-portrait")
+    fireEvent.click(portrait)
+    fireEvent.click(portrait)
+    fireEvent.click(portrait)
+    const confirm = within(dialog).getByRole("group", { name: "Switch mode" })
+    expect(within(confirm).getByText("Switch to gateway mode?")).toBeVisible()
+    expect(within(confirm).getByRole("button", { name: "Cancel" })).toHaveFocus()
+    fireEvent.click(within(confirm).getByRole("button", { name: "Cancel" }))
+    expect(within(dialog).queryByRole("group", { name: "Switch mode" })).toBeNull()
+    expect(fake.saveSettings).not.toHaveBeenCalled()
+    expect(portrait).toHaveFocus()
+    // Cancelling settles the gesture: three more clicks ask again.
+    fireEvent.click(portrait)
+    fireEvent.click(portrait)
+    fireEvent.click(portrait)
+    expect(within(dialog).getByRole("group", { name: "Switch mode" })).toBeVisible()
+  })
+
+  it("marks each account menu action with an icon that stays out of its accessible name", () => {
+    render(<DestRail {...props} />)
+    const menu = openMenu()
+    for (const name of ["Sign in", "Refresh account status", "Connection settings"]) {
+      const item = within(menu).getByRole("menuitem", { name })
+      expect(item.querySelector("svg")).toHaveAttribute("aria-hidden", "true")
+    }
+  })
+
+  it("keeps the account name and its connection state together above the details", () => {
+    fake.status = { ...anonymous, enabled: true, auth_mode: "account", has_token: true,
+      login: { state: "authorized", display_name: "Ada" } }
+    render(<DestRail {...props} />)
+    const dialog = openAccount()
+    const identity = dialog.querySelector(".wb-account-identity") as HTMLElement
+    expect(identity).toContainElement(within(dialog).getByTestId("account-portrait"))
+    expect(identity).toHaveTextContent("Ada")
+    expect(identity).toHaveTextContent("Signed in · PC offline")
   })
 
   it("names the running conversation when three clicks are refused", async () => {
@@ -392,6 +436,8 @@ describe("desktop account entry", () => {
     fireEvent.click(portrait)
     fireEvent.click(portrait)
     fireEvent.click(portrait)
+    expect(fake.saveSettings).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Switch mode" }))
     await waitFor(() => expect(useToasts.getState().toasts.map((toast) => toast.message)).toEqual([
       "Open work is still running. Switching mode waits until it finishes.",
     ]))
@@ -413,6 +459,8 @@ describe("desktop account entry", () => {
     fireEvent.click(portrait)
     fireEvent.click(portrait)
     fireEvent.click(portrait)
+    expect(fake.saveSettings).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Switch mode" }))
     await waitFor(() => expect(useToasts.getState().toasts.map((toast) => toast.message)).toEqual([
       "2 conversations are still running. Switching mode waits until they finish.",
     ]))
@@ -427,6 +475,8 @@ describe("desktop account entry", () => {
     fireEvent.click(portrait)
     fireEvent.click(portrait)
     fireEvent.click(portrait)
+    expect(fake.saveSettings).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Switch mode" }))
     await waitFor(() => expect(useToasts.getState().toasts.map((toast) => toast.message)).toEqual([
       "A backup, recovery, or model request is still active. Switching mode waits until it finishes.",
     ]))
@@ -439,6 +489,8 @@ describe("desktop account entry", () => {
     fireEvent.click(portrait)
     fireEvent.click(portrait)
     fireEvent.click(portrait)
+    expect(fake.saveSettings).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Switch mode" }))
     await waitFor(() => expect(useToasts.getState().toasts.map((toast) => toast.message)).toEqual([
       "settings file could not be written",
     ]))
@@ -452,6 +504,8 @@ describe("desktop account entry", () => {
     fireEvent.click(portrait)
     expect(fake.saveSettings).not.toHaveBeenCalled()
     fireEvent.click(portrait)
+    expect(fake.saveSettings).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Switch mode" }))
     await waitFor(() => expect(fake.saveSettings).toHaveBeenCalledWith({ product: { mode: "fofa" } }))
     expect(fake.saveSettings).toHaveBeenCalledTimes(1)
   })
