@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   allKindsMerged, applyKindModes, branchIds, collapsedHidden, descendantCounts, drawnIds, isTreeEdge, kindCounts,
-  mergeAllKinds, relatedTo, SHOW_ALL_KINDS, splitEdges, subjectTree, toggleCollapsed, toggleKindMerged,
+  kindMode, mergeAllKinds, relatedTo, SHOW_ALL_KINDS, splitEdges, subjectTree, toggleCollapsed, toggleKindMerged,
   toggleKindVisible, unmergeAllKinds, visibleAncestor,
   type FoldEdge, type FoldNode,
 } from "./view-model"
@@ -117,17 +117,18 @@ describe("folding a branch", () => {
   })
 })
 
-describe("switching a kind off", () => {  it("toggles one kind and refuses to hide the fixed kind", () => {
+describe("switching a kind off", () => {
+  it("toggles one kind and refuses to hide the fixed kind", () => {
     const off = toggleKindVisible(SHOW_ALL_KINDS, "domain")
-    expect([...off.hidden]).toEqual(["domain"])
-    expect([...toggleKindVisible(off, "domain").hidden]).toEqual([])
+    expect(kindMode(off, "domain")).toBe("hide")
+    expect(kindMode(toggleKindVisible(off, "domain"), "domain")).toBe("show")
     expect(toggleKindVisible(SHOW_ALL_KINDS, "company", "company")).toBe(SHOW_ALL_KINDS)
   })
 
   it("does not mutate the modes it is given", () => {
-    const before = new Set(["ip"])
-    toggleKindVisible({ hidden: before, merged: new Set() }, "domain")
-    expect([...before]).toEqual(["ip"])
+    const before = new Map([["ip", "hide" as const]])
+    toggleKindVisible({ fallback: "show", byKind: before }, "domain")
+    expect([...before.keys()]).toEqual(["ip"])
   })
 })
 
@@ -145,27 +146,37 @@ describe("merging a kind (EASM star grouping and unmerged hover ties)", () => {
 
   it("switches one kind between merged and split without touching the others", () => {
     const merged = toggleKindMerged(SHOW_ALL_KINDS, "domain")
-    expect([...merged.merged]).toEqual(["domain"])
-    expect([...toggleKindMerged(merged, "domain").merged]).toEqual([])
+    expect(kindMode(merged, "domain")).toBe("merge")
+    expect(kindMode(toggleKindMerged(merged, "domain"), "domain")).toBe("show")
     expect(toggleKindMerged(SHOW_ALL_KINDS, "domain", "domain")).toBe(SHOW_ALL_KINDS)
   })
 
-  it("refuses to merge a hidden kind, and hiding a merged kind unmerges it", () => {
+  it("refuses to merge a hidden kind, and hiding a merged kind remembers its merge when shown again", () => {
     const hidden = toggleKindVisible(SHOW_ALL_KINDS, "domain")
     expect(toggleKindMerged(hidden, "domain")).toBe(hidden)
     const both = toggleKindMerged(hidden, "ip")
-    expect([...toggleKindVisible(both, "ip").merged]).toEqual([])
+    const rehidden = toggleKindVisible(both, "ip")
+    expect(kindMode(rehidden, "ip")).toBe("hide")
+    // Showing a previously merged kind restores its merge state, matching EASM.
+    expect(kindMode(toggleKindVisible(rehidden, "ip"), "ip")).toBe("merge")
   })
 
-  it("merges and unmerges every shown kind at once while leaving a hidden one out", () => {
+  it("merges and unmerges every shown kind at once, keeps hidden kinds hidden, and merges newly arriving kinds", () => {
     const hidden = toggleKindVisible(SHOW_ALL_KINDS, "ip")
-    const all = mergeAllKinds(hidden, ["domain", "ip"])
-    expect([...all.merged]).toEqual(["domain"])
-    expect(allKindsMerged(all, ["domain", "ip"])).toBe(true)
-    expect(allKindsMerged(hidden, ["domain", "ip"])).toBe(false)
+    const all = mergeAllKinds(hidden)
+    expect(kindMode(all, "domain")).toBe("merge")
+    expect(kindMode(all, "ip")).toBe("hide")
+    // A kind arriving later automatically starts merged via fallback: "merge".
+    expect(kindMode(all, "url")).toBe("merge")
+    expect(allKindsMerged(all, ["company", "domain", "ip"], "company")).toBe(true)
+    expect(allKindsMerged(hidden, ["company", "domain", "ip"], "company")).toBe(false)
+    // Showing a kind that was hidden during merge-all brings it back merged.
+    expect(kindMode(toggleKindVisible(all, "ip"), "ip")).toBe("merge")
     const undone = unmergeAllKinds(all)
-    expect([...undone.merged]).toEqual([])
-    expect([...undone.hidden]).toEqual(["ip"])
+    expect(kindMode(undone, "domain")).toBe("show")
+    expect(kindMode(undone, "ip")).toBe("hide")
+    // After unmerge-all, showing a hidden kind brings it back unmerged.
+    expect(kindMode(toggleKindVisible(undone, "ip"), "ip")).toBe("show")
   })
 
   it("hangs each merged kind under one group tied to root with its real members below it", () => {
@@ -181,7 +192,7 @@ describe("merging a kind (EASM star grouping and unmerged hover ties)", () => {
   })
 
   it("merges all non-root kinds into star groups around root while keeping root unmerged", () => {
-    const modes = mergeAllKinds(SHOW_ALL_KINDS, ["company", "domain", "ip", "cert"])
+    const modes = mergeAllKinds(SHOW_ALL_KINDS)
     const applied = applyKindModes(nodes, edges, sourceTree, modes, classify)
     expect(applied.tree.rootId).toBe("root")
     expect([...applied.groups.keys()].sort()).toEqual(["kind:cert", "kind:domain", "kind:ip"])
@@ -191,11 +202,17 @@ describe("merging a kind (EASM star grouping and unmerged hover ties)", () => {
     expect(applied.tree.children.get("kind:cert")).toEqual(["d"])
   })
 
-  it("re-attaches a shown child to its nearest shown ancestor when its parent's kind merges", () => {
-    const modes = toggleKindMerged(SHOW_ALL_KINDS, "ip")
-    const applied = applyKindModes(nodes, edges, sourceTree, modes, classify)
-    expect(applied.tree.parent.get("d")).toBe("root")
-    expect(applied.tree.parent.get("c")).toBe("kind:ip")
+  it("re-attaches a shown child to its nearest shown ancestor when its parent's kind merges or hides", () => {
+    const merged = toggleKindMerged(SHOW_ALL_KINDS, "ip")
+    const appliedMerged = applyKindModes(nodes, edges, sourceTree, merged, classify)
+    expect(appliedMerged.tree.parent.get("d")).toBe("root")
+    expect(appliedMerged.tree.parent.get("c")).toBe("kind:ip")
+
+    // Hiding an intermediate kind without merging anything also re-attaches its children.
+    const hidden = toggleKindVisible(SHOW_ALL_KINDS, "ip")
+    const appliedHidden = applyKindModes(nodes, edges, sourceTree, hidden, classify)
+    expect(appliedHidden.groups.size).toBe(0)
+    expect(appliedHidden.tree.parent.get("d")).toBe("root")
   })
 
   it("reserves subject ids so a group id never collides with an existing subject id", () => {
@@ -231,15 +248,15 @@ describe("what the canvas paints", () => {
     const tree = subjectTree(nodes, [edge("a", "root"), edge("a", "b"), edge("root", "c"), edge("a", "c")])
     expect([...drawnIds(nodes, SHOW_ALL_KINDS, new Set()).values()]).toEqual(["root", "a", "b", "c"])
     // A hidden kind still leaves the other kinds' subjects in place.
-    expect([...drawnIds(nodes, { hidden: new Set(["ip"]), merged: new Set() }, new Set())]).toEqual(["root", "a", "b"])
+    expect([...drawnIds(nodes, toggleKindVisible(SHOW_ALL_KINDS, "ip"), new Set())]).toEqual(["root", "a", "b"])
     const folded = collapsedHidden(tree, new Set(["a"]))
     expect([...drawnIds(nodes, SHOW_ALL_KINDS, folded)]).toEqual(["a"])
   })
 
   it("keeps the subject the picture hangs from even when its kind is off", () => {
     // Without the anchor the remaining kinds would describe an unrooted forest.
-    expect([...drawnIds(nodes, { hidden: new Set(["domain"]), merged: new Set() }, new Set(), "a")]).toEqual(["root", "a", "c"])
-    expect([...drawnIds(nodes, { hidden: new Set(["domain"]), merged: new Set() }, new Set())]).toEqual(["root", "c"])
+    expect([...drawnIds(nodes, toggleKindVisible(SHOW_ALL_KINDS, "domain"), new Set(), "a")]).toEqual(["root", "a", "c"])
+    expect([...drawnIds(nodes, toggleKindVisible(SHOW_ALL_KINDS, "domain"), new Set())]).toEqual(["root", "c"])
   })
 
   it("counts the subjects of each kind for the legend", () => {

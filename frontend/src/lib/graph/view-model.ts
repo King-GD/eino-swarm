@@ -2,58 +2,86 @@
  *  switched off, and the spanning forest the canvas folds. Neither is stored:
  *  both are a way of reading the saved record, never a change to it. */
 
-export interface KindModes {
-  /** Kinds the user switched off. Every other kind is drawn. */
-  hidden: ReadonlySet<string>
-  /** Kinds drawn as one group node, as in the EASM graph. A hidden kind is
-   *  never merged: the two say different things about the same records. */
-  merged: ReadonlySet<string>
-}
-
 export type KindMode = "show" | "hide" | "merge"
 
-export const SHOW_ALL_KINDS: KindModes = { hidden: new Set(), merged: new Set() }
+/** Per-kind display choice, matching EASM's `KindModes`.
+ *  `fallback` covers any kind without an explicit entry in `byKind`, so
+ *  "Merge all kinds" automatically merges kinds that arrive in later snapshots.
+ *  `mergedWhenHidden` remembers hidden kinds that were merged before hiding,
+ *  so showing them again restores their merge state. */
+export interface KindModes {
+  fallback: "show" | "merge"
+  byKind: ReadonlyMap<string, KindMode>
+  mergedWhenHidden?: ReadonlySet<string>
+}
 
-export const kindMode = (modes: KindModes, kind: string): KindMode =>
-  modes.hidden.has(kind) ? "hide" : modes.merged.has(kind) ? "merge" : "show"
+export const SHOW_ALL_KINDS: KindModes = { fallback: "show", byKind: new Map() }
 
-export const kindVisible = (modes: KindModes, kind: string) => !modes.hidden.has(kind)
+export const kindMode = (modes: KindModes, kind: string, fixed?: string): KindMode =>
+  kind === fixed ? "show" : (modes.byKind.get(kind) ?? modes.fallback)
 
-/** Switch one kind off, or back on. The subject's own kind is never switched
- *  off: a graph without its subject says nothing. Hiding a merged kind
- *  unmerges it, so showing it again returns its own nodes rather than a group. */
+export const kindVisible = (modes: KindModes, kind: string, fixed?: string) =>
+  kindMode(modes, kind, fixed) !== "hide"
+
+/** Update one kind's mode; entries matching `fallback` are omitted.
+ *  Any non-hide choice forgets the merge memory kept while hidden. */
+export function withKindMode(modes: KindModes, kind: string, mode: KindMode): KindModes {
+  const byKind = new Map(modes.byKind)
+  if (mode === modes.fallback) byKind.delete(kind)
+  else byKind.set(kind, mode)
+  const mergedWhenHidden = new Set(modes.mergedWhenHidden)
+  if (mode !== "hide") mergedWhenHidden.delete(kind)
+  return { fallback: modes.fallback, byKind, mergedWhenHidden }
+}
+
+/** Hide a drawn kind (remembering a merge); show a hidden one as it was before.
+ *  A root-only `fixed` kind stays drawn so the graph keeps its anchor. */
 export function toggleKindVisible(modes: KindModes, kind: string, fixed?: string): KindModes {
   if (kind === fixed) return modes
-  const hidden = new Set(modes.hidden)
-  if (hidden.has(kind)) hidden.delete(kind)
-  else hidden.add(kind)
-  const merged = new Set(modes.merged)
-  if (hidden.has(kind)) merged.delete(kind)
-  return { hidden, merged }
+  const mode = kindMode(modes, kind)
+  if (mode === "hide") return withKindMode(modes, kind, modes.mergedWhenHidden?.has(kind) ? "merge" : "show")
+  const next = withKindMode(modes, kind, "hide")
+  return mode === "merge" ? { ...next, mergedWhenHidden: new Set(next.mergedWhenHidden).add(kind) } : next
 }
 
-/** Merge one kind into a group node, or split it back into its subjects. */
+/** Merge a shown kind into a group node, or split a merged one back into its
+ *  subjects. A hidden or root-only `fixed` kind is unchanged. */
 export function toggleKindMerged(modes: KindModes, kind: string, fixed?: string): KindModes {
-  if (kind === fixed || modes.hidden.has(kind)) return modes
-  const merged = new Set(modes.merged)
-  if (merged.has(kind)) merged.delete(kind)
-  else merged.add(kind)
-  return { hidden: new Set(modes.hidden), merged }
+  if (kind === fixed) return modes
+  const mode = kindMode(modes, kind)
+  if (mode === "hide") return modes
+  return withKindMode(modes, kind, mode === "merge" ? "show" : "merge")
 }
 
-/** Merge every kind the user can still see. Hidden kinds stay hidden. */
-export function mergeAllKinds(modes: KindModes, kinds: readonly string[]): KindModes {
-  return { hidden: new Set(modes.hidden), merged: new Set(kinds.filter((kind) => !modes.hidden.has(kind))) }
+const hiddenKinds = (modes: KindModes) =>
+  [...modes.byKind].filter(([, mode]) => mode === "hide").map(([kind]) => kind)
+
+/** "Merge all kinds" keeps hidden kinds hidden; they come back merged when shown
+ *  again, and newly arriving kinds start merged too. */
+export function mergeAllKinds(modes: KindModes): KindModes {
+  const hidden = hiddenKinds(modes)
+  return {
+    fallback: "merge",
+    byKind: new Map(hidden.map((kind) => [kind, "hide"] as const)),
+    mergedWhenHidden: new Set(hidden),
+  }
 }
 
-/** Undo "merge all kinds": every drawn kind returns unmerged while hidden kinds stay hidden. */
+/** Undo "merge all kinds": every drawn kind is shown unmerged; hidden kinds
+ *  stay hidden and return unmerged when shown again. */
 export function unmergeAllKinds(modes: KindModes): KindModes {
-  return { hidden: new Set(modes.hidden), merged: new Set() }
+  return {
+    fallback: "show",
+    byKind: new Map(hiddenKinds(modes).map((kind) => [kind, "hide"] as const)),
+    mergedWhenHidden: new Set(),
+  }
 }
 
-export const allKindsMerged = (modes: KindModes, kinds: readonly string[]) => {
-  const shown = kinds.filter((kind) => !modes.hidden.has(kind))
-  return shown.length > 0 && shown.every((kind) => modes.merged.has(kind))
+/** Whether every drawn (non-fixed) kind is merged, which turns the Merge-all
+ *  toolbar button on. */
+export const allKindsMerged = (modes: KindModes, kinds: readonly string[], fixed?: string) => {
+  const shown = kinds.filter((kind) => kind !== fixed && kindMode(modes, kind, fixed) !== "hide")
+  return shown.length > 0 && shown.every((kind) => kindMode(modes, kind, fixed) === "merge")
 }
 
 export interface FoldNode {
@@ -385,11 +413,16 @@ export function applyKindModes<T extends FoldEdge & { id?: string; retracted?: b
   makeClassificationEdge: (from: string, to: string, id: string) => T,
 ): { nodes: FoldNode[]; edges: T[]; groups: Map<string, string>; tree: SubjectTree } {
   const rootId = sourceTree.rootId
-  if (!rootId || !modes.merged.size) {
+  if (!rootId) {
     return { nodes: [...nodes], edges: [...edges], groups: new Map(), tree: sourceTree }
   }
   const modeOf = (node: FoldNode): KindMode =>
     node.id === rootId ? "show" : (node.kind ? kindMode(modes, node.kind) : "show")
+
+  const hasHiddenOrMerged = nodes.some((node) => modeOf(node) !== "show")
+  if (!hasHiddenOrMerged) {
+    return { nodes: [...nodes], edges: [...edges], groups: new Map(), tree: sourceTree }
+  }
 
   const membersByKind = new Map<string, FoldNode[]>()
   for (const node of nodes) {
@@ -397,9 +430,6 @@ export function applyKindModes<T extends FoldEdge & { id?: string; retracted?: b
     const list = membersByKind.get(node.kind) ?? []
     list.push(node)
     membersByKind.set(node.kind, list)
-  }
-  if (!membersByKind.size) {
-    return { nodes: [...nodes], edges: [...edges], groups: new Map(), tree: sourceTree }
   }
 
   const kept = new Set(nodes.filter((node) => modeOf(node) === "show").map((node) => node.id))
@@ -412,6 +442,8 @@ export function applyKindModes<T extends FoldEdge & { id?: string; retracted?: b
     return null
   }
 
+  // Hidden nodes stay in `nextNodes` (with no active edges) so they keep their
+  // settled layout positions while `drawnIds` leaves them unpainted.
   const nextNodes: FoldNode[] = nodes.filter((node) => modeOf(node) !== "merge")
   const nextEdges: T[] = []
   const reached = new Set<string>()

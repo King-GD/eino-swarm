@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 import { KINDS, kindSlot } from "../../../lib/graph/kinds"
+import { mergeAllKinds, SHOW_ALL_KINDS, toggleKindMerged, toggleKindVisible } from "../../../lib/graph/view-model"
 import { GraphView } from "./graph-view"
 import { kindToken, slotToken } from "./kind-style"
 
@@ -43,7 +44,7 @@ describe("the kind legend", () => {
   it("hides a kind from its menu, and the entry says so without leaving", () => {
     const onToggleKind = vi.fn()
     const onShowAllKinds = vi.fn()
-    const { rerender } = render(view({ legend, modes: { hidden: new Set(), merged: new Set() }, onToggleKind, onShowAllKinds }))
+    const { rerender } = render(view({ legend, modes: SHOW_ALL_KINDS, onToggleKind, onShowAllKinds }))
     // The artwork names the kind; the label and count stay in the accessible name.
     const domain = screen.getByRole("button", { name: "Domain · 2" })
     expect(domain).toHaveAttribute("data-kind-mode", "show")
@@ -52,7 +53,7 @@ describe("the kind legend", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Hide this kind" }))
     expect(onToggleKind).toHaveBeenCalledWith("domain")
 
-    rerender(view({ legend, modes: { hidden: new Set(["domain"]), merged: new Set() }, onToggleKind, onShowAllKinds }))
+    rerender(view({ legend, modes: toggleKindVisible(SHOW_ALL_KINDS, "domain"), onToggleKind, onShowAllKinds }))
     expect(screen.getByRole("button", { name: "Domain · 2 · hidden" })).toHaveAttribute("data-kind-mode", "hide")
     expect(screen.getByRole("button", { name: "Other · 1" })).toHaveAttribute("data-kind-mode", "show")
     fireEvent.click(screen.getByRole("button", { name: "Show all kinds" }))
@@ -61,30 +62,32 @@ describe("the kind legend", () => {
 
   it("merges one kind into a group and splits it again from the same menu", () => {
     const onMergeKind = vi.fn()
-    const { rerender } = render(view({ legend, modes: { hidden: new Set(), merged: new Set() }, onMergeKind }))
+    const { rerender } = render(view({ legend, modes: SHOW_ALL_KINDS, onMergeKind }))
     openMenu("Domain · 2")
     // A hidden kind cannot be merged: the menu keeps the action, disabled.
     expect(screen.getByRole("menuitem", { name: "Merge this kind" })).not.toHaveAttribute("aria-disabled")
     fireEvent.click(screen.getByRole("menuitem", { name: "Merge this kind" }))
     expect(onMergeKind).toHaveBeenCalledWith("domain")
 
-    rerender(view({ legend, modes: { hidden: new Set(), merged: new Set(["domain"]) }, onMergeKind }))
+    rerender(view({ legend, modes: toggleKindMerged(SHOW_ALL_KINDS, "domain"), onMergeKind }))
     expect(screen.getByRole("button", { name: "Domain · 2 · merged" })).toHaveAttribute("data-kind-mode", "merge")
     openMenu("Domain · 2 · merged")
     fireEvent.click(screen.getByRole("menuitem", { name: "Split this kind" }))
     expect(onMergeKind).toHaveBeenCalledTimes(2)
   })
 
-  it("merges every kind from the toolbar and offers the way back", () => {
+  it("merges every kind from the toolbar and leaves a root-only fixed kind unmerged", () => {
     const onMergeAllKinds = vi.fn()
-    const { rerender } = render(view({ legend, modes: { hidden: new Set(), merged: new Set() }, onMergeAllKinds }))
+    const { rerender } = render(view({ legend, modes: SHOW_ALL_KINDS, fixedKind: "other", onMergeAllKinds }))
     const all = screen.getByRole("button", { name: "Merge all kinds" })
     expect(all).toHaveAttribute("aria-pressed", "false")
     fireEvent.click(all)
     expect(onMergeAllKinds).toHaveBeenCalled()
 
-    rerender(view({ legend, modes: { hidden: new Set(), merged: new Set(["domain", "other"]) }, onMergeAllKinds }))
+    rerender(view({ legend, modes: mergeAllKinds(SHOW_ALL_KINDS), fixedKind: "other", onMergeAllKinds }))
     expect(screen.getByRole("button", { name: "Merge all kinds" })).toHaveAttribute("aria-pressed", "true")
+    expect(screen.getByRole("button", { name: "Other · 1" })).toHaveAttribute("data-kind-mode", "show")
+    expect(screen.getByRole("button", { name: "Domain · 2 · merged" })).toHaveAttribute("data-kind-mode", "merge")
   })
 
   it("draws the kind's artwork in its entry", () => {

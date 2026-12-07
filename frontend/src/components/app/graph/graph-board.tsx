@@ -8,8 +8,9 @@ import { isCorrectableGraphLink, isStoredGraphSubject, type GraphCorrectionDraft
 import type { GraphSubject, GraphView as GraphData } from "../../../lib/graph/types"
 import type { GraphTranslate } from "../../../lib/messages-graph"
 import {
-  allKindsMerged, applyKindModes, collapsedHidden, descendantCounts, drawnIds, kindCounts, mergeAllKinds, SHOW_ALL_KINDS,
-  subjectTree, toggleCollapsed, toggleKindMerged, toggleKindVisible, unmergeAllKinds, visibleAncestor, type KindModes,
+  allKindsMerged, applyKindModes, collapsedHidden, descendantCounts, drawnIds, kindCounts, kindMode, mergeAllKinds,
+  SHOW_ALL_KINDS, subjectTree, toggleCollapsed, toggleKindMerged, toggleKindVisible, unmergeAllKinds, visibleAncestor,
+  type KindModes,
 } from "../../../lib/graph/view-model"
 import { GraphView, type ViewLink, type ViewNode } from "./graph-view"
 import { SubjectDetail } from "./subject-detail"
@@ -100,21 +101,26 @@ export function GraphBoard({ view, scope, runningTurnId, visible = true, connect
     }
     return ids
   }, [highlightedLinkId, links, fold.drawn, fold.tree, picture.highlighted])
-  const legend = useMemo(() => {
-    const counts = kindCounts(picture.nodes)
-    return [...new Set(subjects.map((subject) => subject.kind))]
-      .sort((a, b) => kindSlot(a) - kindSlot(b))
-      .map((kind) => ({ kind, label: kindName(kind, t.locale), count: counts.get(kind) ?? 0 }))
-  }, [subjects, picture.nodes, t.locale])
+  const countsByKind = useMemo(() => kindCounts(picture.nodes), [picture.nodes])
+  // A kind that holds only the anchor root cannot be hidden or merged away,
+  // matching EASM's non-hideable/non-mergeable root anchor.
+  const fixedRootKind = useMemo(() => {
+    const rootKind = sourceTree.rootId ? picture.nodes.find((node) => node.id === sourceTree.rootId)?.kind : undefined
+    return rootKind && countsByKind.get(rootKind) === 1 ? rootKind : undefined
+  }, [sourceTree.rootId, picture.nodes, countsByKind])
+  const legend = useMemo(() => [...new Set(subjects.map((subject) => subject.kind))]
+    .sort((a, b) => kindSlot(a) - kindSlot(b))
+    .map((kind) => ({ kind, label: kindName(kind, t.locale), count: countsByKind.get(kind) ?? 0 })),
+  [subjects, countsByKind, t.locale])
   const changeModes = (next: KindModes) => {
     setModes(next)
-    setOpenGroups((open) => new Set([...open].filter((kind) => next.merged.has(kind))))
+    setOpenGroups((open) => new Set([...open].filter((kind) => kindMode(next, kind, fixedRootKind) === "merge")))
   }
-  const toggleKind = (kind: string) => changeModes(toggleKindVisible(modes, kind))
-  const mergeKind = (kind: string) => changeModes(toggleKindMerged(modes, kind))
+  const toggleKind = (kind: string) => changeModes(toggleKindVisible(modes, kind, fixedRootKind))
+  const mergeKind = (kind: string) => changeModes(toggleKindMerged(modes, kind, fixedRootKind))
   const mergeAll = () => {
     const kinds = legend.map((entry) => entry.kind)
-    changeModes(allKindsMerged(modes, kinds) ? unmergeAllKinds(modes) : mergeAllKinds(modes, kinds))
+    changeModes(allKindsMerged(modes, kinds, fixedRootKind) ? unmergeAllKinds(modes) : mergeAllKinds(modes))
   }
   const showAllKinds = () => changeModes(SHOW_ALL_KINDS)
   const toggleFold = (id: string) => {
@@ -142,7 +148,7 @@ export function GraphBoard({ view, scope, runningTurnId, visible = true, connect
   const canvas = (large: boolean) => (
     <GraphView nodes={canvasNodes} links={canvasEdges} highlighted={highlighted} selected={selected}
       active={visible && (large ? expanded : !expanded)} fill={large} legend={legend}
-      modes={modes} tree={fold.tree} source={source} groups={applied.groups}
+      modes={modes} fixedKind={fixedRootKind} tree={fold.tree} source={source} groups={applied.groups}
       folded={fold.activeCollapsed} hiddenByCollapse={fold.hidden} descendants={fold.counts} drawn={fold.drawn}
       onToggleKind={toggleKind} onMergeKind={mergeKind} onMergeAllKinds={mergeAll} onShowAllKinds={showAllKinds} onToggleFold={toggleFold}
       linkLegend={{ name: t("graph.linkLegend"), entries: linkLegendEntries }}

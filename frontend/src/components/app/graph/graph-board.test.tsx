@@ -31,8 +31,11 @@ type Board = {
   selected?: string | null
   drawn?: ReadonlySet<string>
   descendants?: ReadonlyMap<string, number>
+  fixedKind?: string
+  tree?: import("../../../lib/graph/view-model").SubjectTree
   legend?: ViewLegendItem[]
   onMergeKind?: (kind: string) => void
+  onMergeAllKinds?: () => void
   onToggleKind?: (kind: string) => void
   onShowAllKinds?: () => void
   onToggleFold?: (id: string) => void
@@ -190,5 +193,44 @@ describe("the work-graph board's EASM-style groups and folds", () => {
     act(() => side().onToggleFold!("a"))
     expect(side().drawn?.has("x")).toBe(false)
     expect(side().drawn?.has("y")).toBe(true)
+  })
+
+  it("fixes a root-only kind, reparents children when an intermediate kind hides, and merges newly arriving kinds after merge-all", () => {
+    const rooted: GraphView = {
+      owner_id: "th", revision: 1, total: 4, more: false,
+      subjects: [
+        { id: "a-root", kind: "company", name: "Acme", attrs: {}, status: "confirmed", version: 1, updated_at: "" },
+        { id: "m", kind: "ip", name: "203.0.113.1", attrs: {}, status: "lead", version: 1, updated_at: "" },
+        { id: "c", kind: "domain", name: "acme.example", attrs: {}, status: "lead", version: 1, updated_at: "" },
+        { id: "b", kind: "url", name: "https://acme.example", attrs: {}, status: "lead", version: 1, updated_at: "" },
+      ],
+      links: [
+        { id: "rm", from: "a-root", to: "m", rel: "owns" },
+        { id: "mc", from: "m", to: "c", rel: "resolves_to" },
+        { id: "rb", from: "a-root", to: "b", rel: "exposes" },
+      ],
+      todos: [],
+    }
+    const { rerender } = render(board({ view: rooted }))
+    expect(side().fixedKind).toBe("company")
+
+    // Hiding the intermediate ip kind re-attaches domain c directly under root a-root.
+    act(() => side().onToggleKind!("ip"))
+    expect(side().tree?.parent.get("c")).toBe("a-root")
+    expect(side().drawn?.has("c")).toBe(true)
+    expect(side().drawn?.has("m")).toBe(false)
+
+    // Merge-all keeps ip hidden and automatically merges a newly arriving cert kind.
+    act(() => side().onMergeAllKinds!())
+    const expandedView: GraphView = {
+      ...rooted, revision: 2, total: 5,
+      subjects: [...rooted.subjects, { id: "k", kind: "cert", name: "TLS cert", attrs: {}, status: "lead", version: 1, updated_at: "" }],
+      links: [...rooted.links, { id: "rk", from: "a-root", to: "k", rel: "signs" }],
+    }
+    rerender(board({ view: expandedView }))
+    expect(side().drawn?.has("kind:cert")).toBe(true)
+    expect(side().drawn?.has("k")).toBe(false)
+    expect(side().drawn?.has("a-root")).toBe(true)
+    expect(side().drawn?.has("kind:company")).toBe(false)
   })
 })

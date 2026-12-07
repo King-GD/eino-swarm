@@ -9,7 +9,7 @@ import {
 } from "./graph-canvas"
 import { kindCssColor, kindIcon, SLOT_ICONS, slotToken, tokenAlpha, tokenColor } from "./kind-style"
 import {
-  allKindsMerged, branchIds, kindMode, relatedTo, SHOW_ALL_KINDS, splitEdges, visibleAncestor,
+  allKindsMerged, branchIds, kindMode, kindVisible, relatedTo, SHOW_ALL_KINDS, splitEdges, visibleAncestor,
   type KindModes, type SubjectTree,
 } from "../../../lib/graph/view-model"
 
@@ -82,7 +82,7 @@ const legendButton = "pointer-events-auto grid size-6 shrink-0 place-items-cente
 const legendText = "m-0 flex min-w-0 list-none flex-wrap justify-end gap-x-3 gap-y-1 rounded-md border bg-card/95 px-2 py-1 text-xs text-card-foreground"
 const menuItem = "block w-full rounded-sm px-2 py-1.5 text-left text-xs hover:bg-accent disabled:cursor-default disabled:opacity-40"
 
-export function GraphView({ nodes, links, highlighted, selected, active = true, height = 280, fill = false, legend, linkLegend, text, modes, tree, source, groups, folded, hiddenByCollapse, descendants, drawn, onSelect, onExpand, onToggleKind, onMergeKind, onMergeAllKinds, onShowAllKinds, onToggleFold }: {
+export function GraphView({ nodes, links, highlighted, selected, active = true, height = 280, fill = false, legend, linkLegend, text, modes, fixedKind, tree, source, groups, folded, hiddenByCollapse, descendants, drawn, onSelect, onExpand, onToggleKind, onMergeKind, onMergeAllKinds, onShowAllKinds, onToggleFold }: {
   nodes: readonly ViewNode[]
   links: readonly ViewLink[]
   highlighted: ReadonlySet<string>
@@ -100,8 +100,10 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
     /** State words for the legend's accessible name, as in the EASM graph. */
     kindHidden?: string; kindMerged?: string
   }
-  /** Kinds the user switched off. Without the set every catalog kind is drawn. */
+  /** Per-kind display choice. Without it every catalog kind is shown unmerged. */
   modes?: KindModes
+  /** A kind that holds only the anchor root: never hidden or merged away. */
+  fixedKind?: string
   /** The spanning forest hover and folding read. Folding is a view of the same
    *  records, so the two canvases share it instead of deriving their own. */
   tree?: SubjectTree
@@ -144,6 +146,8 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
   groupsRef.current = groups
   const modesRef = useRef<KindModes | undefined>(modes)
   modesRef.current = modes
+  const fixedKindRef = useRef<string | undefined>(fixedKind)
+  fixedKindRef.current = fixedKind
   const drawnRef = useRef<ReadonlySet<string> | undefined>(drawn)
   drawnRef.current = drawn
   const hiddenByCollapseRef = useRef<ReadonlySet<string> | undefined>(hiddenByCollapse)
@@ -215,13 +219,13 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
     const isAnchorGroup = anchor !== null && groupsRef.current?.has(anchor) === true
     const direct = src && anchor && !isAnchorGroup ? relatedTo(src.tree, src.edges, anchor) : null
     const collapsedHiddenSet = hiddenByCollapseRef.current
-    const hiddenKinds = modesRef.current?.hidden
+    const activeModes = modesRef.current
     const nextRevealed = new Set<string>()
     if (direct && collapsedHiddenSet?.size) {
       for (const id of direct.ids) {
         if (!collapsedHiddenSet.has(id)) continue
         const kind = nodeKindRef.current.get(id)
-        if (id !== src?.tree.rootId && kind && hiddenKinds?.has(kind)) continue
+        if (id !== src?.tree.rootId && kind && activeModes && !kindVisible(activeModes, kind, fixedKindRef.current)) continue
         if (byId.has(id)) nextRevealed.add(id)
       }
     }
@@ -573,17 +577,18 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
           {onMergeAllKinds && text.mergeAllKinds ? <button type="button"
             className={cn(toolButton, "aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground")}
             aria-label={text.mergeAllKinds} title={text.mergeAllKinds}
-            aria-pressed={allKindsMerged(modes ?? SHOW_ALL_KINDS, legend.map(({ kind }) => kind))}
+            aria-pressed={allKindsMerged(modes ?? SHOW_ALL_KINDS, legend.map(({ kind }) => kind), fixedKind)}
             onClick={onMergeAllKinds}><Layers className="size-4" aria-hidden /></button> : null}
           {/* Never leave the user wondering where nodes went. */}
-          {onShowAllKinds && ((modes?.hidden.size ?? 0) > 0 || (modes?.merged.size ?? 0) > 0) ? <button type="button" className={toolButton}
+          {onShowAllKinds && legend.some(({ kind }) => kindMode(modes ?? SHOW_ALL_KINDS, kind, fixedKind) !== "show") ? <button type="button" className={toolButton}
             aria-label={text.showAllKinds} title={text.showAllKinds} onClick={onShowAllKinds}><RotateCcw className="size-4" aria-hidden /></button> : null}
         </div>
         <div className="flex min-w-0 flex-col items-end gap-1">
           {legend.length > 0 && (
             <ul role="list" aria-label={text.legend} className={legendList}>
               {legend.map(({ kind, label, count }) => {
-                const mode = kindMode(modes ?? SHOW_ALL_KINDS, kind)
+                const mode = kindMode(modes ?? SHOW_ALL_KINDS, kind, fixedKind)
+                const fixed = kind === fixedKind
                 // The artwork names the kind, as in the EASM graph; the label,
                 // count and state stay in the accessible name and the menu.
                 const name = [label, count === undefined ? undefined : String(count),
@@ -613,11 +618,11 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
                           {count === undefined ? null : <span className="tabular-nums text-muted-foreground">{count}</span>}
                         </p>
                         <div aria-hidden className="my-1 h-px bg-border" />
-                        <button type="button" role="menuitem" className={menuItem}
+                        <button type="button" role="menuitem" className={menuItem} disabled={fixed}
                           onClick={() => { setOpenKind(null); onToggleKind?.(kind) }}>
                           {mode === "hide" ? text.showKind : text.hideKind}
                         </button>
-                        <button type="button" role="menuitem" className={menuItem} disabled={mode === "hide"}
+                        <button type="button" role="menuitem" className={menuItem} disabled={fixed || mode === "hide"}
                           onClick={() => { setOpenKind(null); onMergeKind?.(kind) }}>
                           {mode === "merge" ? text.unmergeKind : text.mergeKind}
                         </button>
