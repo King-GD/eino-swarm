@@ -6,8 +6,95 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ## Unreleased
 
+### Added
+
+- Work records automatically capture supported file and Web receipts from new
+  turns and show the status of evidence-backed to-dos.
+- The manager can wait for a worker result or new instruction without sending
+  repeated model requests while the worker is still running.
+- Standing goals can require a successful, current workspace check declared
+  with `/goal --verify`.
+
+### Changed
+
+- Open verified goals show check progress in the goal strip. The completion
+  notice opens the original verification command and output on Desktop, Web
+  and paired phones.
+- The Chinese Work records graph labels tables, columns and indexes “数据结构”.
+- Work records show directed relationship names on the canvas and in node details.
+- A reply that consists of a current schedule confirmation can be verified
+  directly from its tool receipt and saved schedule.
+
 ### Fixed
 
+- Gateway model retries recheck authorization after a catalog outage during
+  cooldown. When a scheduled check exhausts its retries on transport errors,
+  the failed turn and run retain the transport reason. (Issue #208)
+- Side chat includes the saved message behind a text selection, even when
+  newer messages have pushed it out of the recent transcript preview. (Issue #206)
+- Cancelling a paired-phone side reply keeps its question editable.
+- The task-panel source tool tells the agent that a new map collection replaces
+  the displayed results.
+- Work records skip agent-created process documents in task workspaces during
+  recording and replay. Existing process nodes no longer crowd task and project
+  views, and their original tool receipts remain available.
+- The Desktop composer preserves the typed hyphens and quotes in `/goal --verify`.
+- Oversized queued drafts no longer stall an active phone watch or crowd an
+  updated verification result out of its frame.
+- Paired Linux host upgrades can clone Synology Btrfs directories whose
+  extended attribute size query counts names that the actual listing hides.
+
+- Same-LAN phone↔PC pairlink prefers a punched UDP direct path when reachable,
+  instead of staying on the hub relay. The phone chip and Settings → Phone
+  show distinct direct/relay icons; RPC replies follow the live path after an
+  upgrade. (Issue #203)
+
+- Output-limit interruptions on Desktop/Web (including Linux server builds)
+  and paired phones offer a way to raise `swarm.max_completion_tokens`. A
+  generation that stops for `output_limit` without automatic recovery links to
+  Settings → Swarm, and phones can save the host cap through
+  `get_completion_limit` / `set_completion_limit` before Retry or continuing.
+  (Issue #202)
+
+- A worker result stays available when a human interrupts the manager after the
+  wait prepares its result and before the manager accepts it.
+- Managed Gateway request-log failures with an unknown outcome stop without
+  resending the model request. Desktop and Web Trace retain the safe attempt
+  details.
+
+- Responses storage failures with an unknown or committed outcome stop without
+  resending the model request. Desktop and Web Trace retain the safe refusal
+  details for troubleshooting.
+
+- Work records recover complete graph writes when a provider encodes JSON
+  arrays as strings. The model can select verified evidence passages directly.
+  Repeated refusals suspend graph writes for the current evidence while
+  the task continues.
+
+- Paired phone conversations offer Retry on the latest eligible failed turn.
+  The PC continues that turn with its saved input and completed work.
+
+- Linux host installation supports systemd 219 and kernels without `openat2` when
+  guarded path access is available. Older Btrfs volumes recover interrupted
+  data-directory moves. Without pidfd, stop the old launcher before the first
+  installation.
+- Opening a conversation no longer reads restart-checkpoint payloads. Desktop,
+  Web, phone and the live stream keep the checkpoint sequence with an empty
+  body. Trace and recovery still use the stored text. The message-history
+  roster uses the same identity rows as the raw log.
+- Desktop and Web wrap an intermediate answer inside an open execution
+  process. A long shell line no longer widens that grid and clips the prose.
+- The Desktop and Web composer keeps the model picker available after switching
+  to Local. Long model names truncate within the toolbar.
+- Workers on eligible model routes retry one confirmed HTTP/2 peer reset from
+  the interrupted model round, retaining finished tool results and the original
+  interruption in Trace.
+- Ordinary turns publish verified progress after collecting a worker's result
+  and explicitly resuming its next generation. The successor keeps running
+  in the same turn. Desktop, Web and phone clear a candidate's waiting notice
+  when its answer check succeeds on retry.
+- The desktop worker-completion regression opens the folded process after
+  reload to verify that automatic collection stays resolved.
 - Voice settings drawers keep their width limit in the redesigned Settings.
 - Scheduled findings keep their source notice visible when the execution
   process is folded.
@@ -27,6 +114,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   if its earlier failure details were opened. The final answer stays visible.
 - The cloud tool notice keeps its icon vertically centred when the detail
   wraps to a second line.
+- New GitHub repository roots and clone addresses share a code repository node.
+  GitHub issue and file pages keep their URL type.
 - Editing and resending commits the history cut and the replacement input
   together. A refused write keeps the previous conversation, and desktop and
   Web reopen the editor with the unsent text.
@@ -398,6 +487,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - The native window-corner cover test expects the colour actually painted at the sampled corner, which is the title bar rail when the sidebar is open.
 
 ### Removed
+
+- EASM no longer creates portraits, collects asset data automatically or accepts
+  new updates. Saved portraits and their charts remain available to view.
+  Removed unused portrait styling and the obsolete collector input.
 
 - The Nuwa project mode (planner/executor model split, `nuwa_*` project
   fields, verify and fix budgets), the work-record ledger (`record_work`,

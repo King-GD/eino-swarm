@@ -659,7 +659,9 @@ func (s *Store) listTail(threadID, turnID string, before int64, limit int) ([]Ev
 		q = q.Where("seq < ?", before)
 	}
 	var newest []Event
-	if err := q.Order("seq desc").Limit(limit + 1).Find(&newest).Error; err != nil {
+	// The same projection as the message history page. A viewport that
+	// selected checkpoint text would read every recovery payload in it.
+	if err := q.Select(ClientEventColumns).Order("seq desc").Limit(limit + 1).Find(&newest).Error; err != nil {
 		return nil, false, fmt.Errorf("store: list tail events: %w", err)
 	}
 	hasMore := len(newest) > limit

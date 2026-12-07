@@ -45,6 +45,7 @@ func (e *Engine) FinishRestore() {
 	// It must not observe restoring after startup has enabled the ticker.
 	e.StartScheduler()
 	e.startupRestoring = false
+	e.scheduleGraphLocalProjection()
 }
 
 // StartupStatus distinguishes a reachable engine from a recovered one.

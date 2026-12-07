@@ -14,6 +14,10 @@ type sideChatReceipt struct {
 	Question string                    `json:"question"`
 	Quote    string                    `json:"selected_quotation"`
 	History  []engine.SideChatExchange `json:"earlier_side_chat"`
+	Selected struct {
+		Role string `json:"role"`
+		Text string `json:"text"`
+	} `json:"selected_message"`
 }
 
 // sideChatFixture holds each actual model stream after its first flushed delta

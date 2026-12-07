@@ -70,6 +70,7 @@ type generationModel struct {
 	model.BaseChatModel
 	acc                  *streamAcc
 	captureRecoveryInput bool
+	deferRecoveryReceipt atomic.Bool
 }
 
 type generationAttempt struct {
@@ -82,7 +83,7 @@ type generationAttempt struct {
 
 func (m *generationModel) start(ctx context.Context) *streamAcc {
 	attempt := m.acc.receiptAccumulator(ctx, rand.Text())
-	attempt.emit(Notification{Kind: NotifyGenerationStarted})
+	attempt.emit(Notification{Kind: NotifyGenerationStarted, DeferGenerationRecovery: m.deferRecoveryReceipt.Swap(false)})
 	return attempt
 }
 
@@ -129,7 +130,7 @@ func (m *generationModel) Stream(ctx context.Context, in []*schema.Message, opts
 		m.acc.mu.Lock()
 		m.acc.pending = append(m.acc.pending, generationAttempt{id: attempt.messageID, ctx: ctx, recoveryInput: recoveryInput, recoveryUnavailable: recoveryUnavailable, sourceEOF: sourceEOF})
 		m.acc.mu.Unlock()
-		out = guardGenerationTools(out)
+		out = guardGenerationTools(recoverWorkerModelStream(ctx, out))
 		// ADK may consume this source before the UI's copy. Keep its observed
 		// successful EOF with this attempt, rather than consulting a later ctx.
 		out = schema.StreamReaderWithConvert(out, func(msg *schema.Message) (*schema.Message, error) {

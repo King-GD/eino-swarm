@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+
 import { fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 
@@ -67,6 +70,30 @@ describe("WorkFold live ticker", () => {
     ]} renderBlock={paint} />)
     expect(screen.queryByTestId("row-question")).toBeNull()
     expect(screen.queryByTestId("row-confirm")).toBeNull()
+  })
+
+  it("lets an intermediate answer shrink inside the open execution process", () => {
+    // A nowrap shell line used to size the process grid, and overflow:clip
+    // then cut the prose on one line.
+    render(<TurnBlockList mode="user" completedAnswer="final" blocks={[
+      block({ id: "r", kind: "reasoning", text: "Checking" }),
+      block({ id: "mid", kind: "answer", text: "the rest of the note stays in the column" }),
+      block({
+        id: "k",
+        kind: "tool",
+        tool: { callId: "c", name: "exec", args: "{}", pending: false },
+      }),
+      block({ id: "final", kind: "answer", text: "done" }),
+    ]} renderBlock={paint} />)
+    fireEvent.click(screen.getByTestId("turn-process"))
+    const row = screen.getByTestId("row-mid")
+    expect(row.parentElement).toHaveClass("min-w-0")
+    const grid = row.closest("[data-slot=process-rows]")
+    expect(grid?.firstElementChild).toHaveClass("min-w-0")
+    expect(grid?.querySelector(":scope > div > .flex")).toHaveClass("min-w-0")
+    for (const row of screen.getAllByTestId("single-work")) expect(row).toHaveClass("min-w-0")
+    const css = readFileSync(join(process.cwd(), "src/styles/workbench.css"), "utf8")
+    expect(css).toMatch(/\[data-slot=process-rows\] \{[^}]*grid-template-columns: minmax\(0, 1fr\)/)
   })
 
   it("files completed work under elapsed time even if the turn produced no answer text", () => {

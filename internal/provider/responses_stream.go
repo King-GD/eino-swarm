@@ -57,8 +57,9 @@ func (m *responsesModel) Stream(ctx context.Context, in []*schema.Message, opts 
 			structured:   responseJSONSchemaFrom(ctx) != nil,
 		}
 		err := readResponsesStream(resp, state)
-		// A terminal frame already decoded by this request wins a late Stop.
-		if cancelErr := ctx.Err(); cancelErr != nil && !state.terminal {
+		recordResponsesRejection(ctx, resp, err, false, responsesStopOnRejection)
+		// A decoded terminal frame or witnessed wire reset wins a late Stop.
+		if cancelErr := ctx.Err(); cancelErr != nil && !state.terminal && !IsPeerHTTP2InternalReset(err) {
 			err = cancelErr
 		} else if err != nil && !errors.Is(err, errResponsesReaderClosed) {
 			err = state.gatewayTools.markFailure(err, state.terminal)

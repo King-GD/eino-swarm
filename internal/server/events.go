@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/LubyRuffy/eino-swarm/internal/engine"
+	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"github.com/gin-gonic/gin"
 )
 
@@ -54,7 +56,7 @@ func (s *Server) streamEvents(c *gin.Context) {
 	// a burst outran the subscription, which is what keeps a stored event from
 	// being lost to a slow client.
 	catchUp := func() bool {
-		history, err := s.engine.Replay(th.ID, highest)
+		history, err := s.engine.Store().ListClientEvents(th.ID, highest, 0)
 		if err != nil {
 			writeSSE(c, "error", gin.H{"error": err.Error()}, 0)
 			return false
@@ -72,11 +74,15 @@ func (s *Server) streamEvents(c *gin.Context) {
 	}
 	panels := s.startTaskPanelDelivery(c, th.ID)
 	graphs := s.startGraphDelivery(c, th.ID)
+	ctx := c.Request.Context()
+	var goalVerification engine.GoalVerificationWatch
+	status := s.engine.Status(th.ID)
+	status.GoalVerificationUpdate = goalVerification.Refresh(ctx, s.engine, th.ID, highest)
 	// Tell the client the replay is over so it can stop showing a loading
 	// state and start rendering streamed text.
 	writeSSE(c, "ready", gin.H{
 		"seq":    highest,
-		"status": s.engine.Status(th.ID),
+		"status": status,
 	}, 0)
 	w.Flush()
 
@@ -87,7 +93,6 @@ func (s *Server) streamEvents(c *gin.Context) {
 	// also sample their own revisions on this tick.
 	lagTicker := time.NewTicker(lagCheckInterval)
 	defer lagTicker.Stop()
-	ctx := c.Request.Context()
 	for {
 		select {
 		case <-ctx.Done():
@@ -104,6 +109,7 @@ func (s *Server) streamEvents(c *gin.Context) {
 				if !catchUp() {
 					return
 				}
+				writeSSE(c, "goal_verification", goalVerification.Refresh(ctx, s.engine, th.ID, highest), 0)
 				w.Flush()
 			}
 		case <-ticker.C:
@@ -115,8 +121,11 @@ func (s *Server) streamEvents(c *gin.Context) {
 			if !open {
 				return
 			}
-			if sub.Lagged() && !catchUp() {
-				return
+			if sub.Lagged() {
+				if !catchUp() {
+					return
+				}
+				writeSSE(c, "goal_verification", goalVerification.Refresh(ctx, s.engine, th.ID, highest), 0)
 			}
 			// Persisted events carry a sequence number; anything at or below
 			// what the replay already delivered is a duplicate. Unstored frames
@@ -129,6 +138,9 @@ func (s *Server) streamEvents(c *gin.Context) {
 				highest = ev.Seq
 			}
 			writeSSE(c, ev.Kind, ev, ev.Seq)
+			if update, changed := goalVerification.After(ctx, s.engine, ev); changed {
+				writeSSE(c, "goal_verification", update, 0)
+			}
 			w.Flush()
 		}
 	}
@@ -153,6 +165,12 @@ func parseSince(c *gin.Context) int64 {
 // because it is what a reconnect resumes from and a delta cannot be resumed
 // from — it was never stored.
 func writeSSE(c *gin.Context, kind string, payload any, seq int64) {
+	if ev, ok := payload.(store.Event); ok && ev.Kind == engine.KindRestartCheckpoint {
+		// The live copy was just saved with its recovery body. The open
+		// stream keeps the sequence and does not redact or send that body.
+		ev.Text = ""
+		payload = ev
+	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return

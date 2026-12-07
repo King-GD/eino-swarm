@@ -470,6 +470,7 @@ func TestImagePublishFailureRemovesTheUnreferencedBytes(t *testing.T) {
 func TestResumedManagerReceivesUnknownImageReceiptWithoutAnotherPost(t *testing.T) {
 	started := make(chan struct{})
 	var requests atomic.Int32
+	var resumed, briefings atomic.Int32
 	e, th := imageHTTPEngine(t, func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/images/generations") {
 			if requests.Add(1) != 1 {
@@ -498,7 +499,18 @@ func TestResumedManagerReceivesUnknownImageReceiptWithoutAnotherPost(t *testing.
 		if len(req.Messages) > 0 && replyNoScheduleClaimsFixture(t, w, req.Messages[0].Content, req.Stream, len(req.Tools)) {
 			return
 		}
+		// The post-turn briefing can reach this endpoint before the test reads
+		// the terminal row. Only the resumed manager should carry a tool message.
+		if len(req.Messages) > 0 && req.Messages[0].Role == "system" && req.Messages[0].Content == sessionMemoryPrompt() {
+			if len(req.Tools) != 0 {
+				t.Error("session briefing must not have tools")
+			}
+			briefings.Add(1)
+			writeContextFlowReply(w, req.Stream, map[string]any{"content": "The image result still needs verification."}, "stop")
+			return
+		}
 		if requests.Load() > 0 {
+			resumed.Add(1)
 			var unknown bool
 			for _, msg := range req.Messages {
 				unknown = unknown || msg.Role == "tool" && msg.ToolCallID == "image-handoff-call" &&
@@ -532,6 +544,14 @@ func TestResumedManagerReceivesUnknownImageReceiptWithoutAnotherPost(t *testing.
 	}
 	if row := waitForTurn(t, successor, turn.ID); row.Status != store.TurnDone || requests.Load() != 1 {
 		t.Fatalf("resumed conversation status=%s requests=%d", row.Status, requests.Load())
+	}
+	// Exercise the briefing route even when the asynchronous refresh skips this
+	// short synthetic conversation on token count.
+	if err := successor.syncSessionMemory(t.Context(), th.ID, turn.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if resumed.Load() != 1 || briefings.Load() == 0 {
+		t.Fatalf("expected one resumed manager request and a briefing: manager=%d briefing=%d", resumed.Load(), briefings.Load())
 	}
 	stage, err := successor.Store().LatestImageGeneration(t.Context(), th.ID, turn.ID)
 	if err != nil || stage == nil || stage.Text != "unknown" || stage.ToolCallID != "image-handoff-call" || len(stage.Images) != 0 {

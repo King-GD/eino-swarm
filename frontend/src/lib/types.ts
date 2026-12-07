@@ -39,9 +39,11 @@ export type EventKind =
   | "max_iterations"
   | "max_iterations_continued"
   | "workers_collection_resumed"
+  | "worker_progress"
   | "workers_collection_declined"
   | "model_retry"
   | "model_backoff"
+  | "model_attempt_rejected"
   | "title"
   | "decision"
   | "composer_prediction"
@@ -394,6 +396,7 @@ export interface Followup {
 export interface ThreadStatus {
   thread_id?: string
   running: boolean
+  goal_verification?: import("./goal-verification-progress").GoalVerificationProgress | null
   /** The current turn while running, and the last one afterwards, which is
    *  what the header offers to copy for `zwai trace`. */
   turn_id?: string
@@ -841,6 +844,9 @@ export interface RemoteBinding {
   created_at: string
   last_seen?: string
   session_id: string
+  /** Hub-observed pairlink data plane while the phone is online. */
+  online?: boolean
+  path?: string
 }
 
 /** Install-wide personal preferences added to every manager prompt. */

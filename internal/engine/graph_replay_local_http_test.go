@@ -187,7 +187,7 @@ func TestLocalGraphReplayResumesAfterClearWithoutLosingCommittedReceipts(t *test
 		{Ref: "directory", Kind: "file", Attrs: map[string]any{"path": "/workspace"}},
 	}, Links: []graph.LinkInput{{From: "file", To: "directory", Rel: "in_directory"}},
 		Evidence: []graph.Evidence{{ThreadID: th.ID, TurnID: r.TurnID, Seq: r.Seq}}}
-	if _, err := e.applyReplayBatch(t.Context(), store.GraphCaller{ThreadID: th.ID, TurnID: job.ID, ReceiptKey: r.Key(th.ID)}, batch); err != nil {
+	if _, _, err := e.applyReplayBatch(t.Context(), store.GraphCaller{ThreadID: th.ID, TurnID: job.ID, ReceiptKey: r.Key(th.ID)}, batch); err != nil {
 		t.Fatal(err)
 	}
 	before, err := e.ReadThreadGraph(t.Context(), th.ID, store.GraphQuery{All: true, Limit: -1})

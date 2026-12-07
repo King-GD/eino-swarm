@@ -1,31 +1,33 @@
-import type { GraphLink, GraphSubject, GraphTodo } from "./types"
+import type { GraphLink, GraphSubject, GraphTodo, TodoStatus } from "./types"
 
 /** How the ring around a subject is drawn.
  *  unanalyzed / pending: static dashed; doing: flowing dashed; settled: solid;
  *  retracted: greyed. */
 export type Ring = "unanalyzed" | "pending" | "doing" | "settled" | "retracted"
 
-/** Analysis state is derived, never stored: a new to-do about a settled
- *  subject reopens its ring without anyone writing a flag. A `doing` to-do
- *  left behind by a turn that is no longer running is pending, not active. */
-export function ringState(subject: Pick<GraphSubject, "id" | "status">, todos: readonly GraphTodo[], running: boolean): Ring {
+/** Work left in `doing` is pending until its own turn is active. */
+export function visibleTodoStatus(todo: GraphTodo, runningTurnId?: string): TodoStatus {
+  const owner = todo.updated_turn_id || todo.turn_id
+  return todo.status === "doing" && (!runningTurnId || owner !== runningTurnId) ? "open" : todo.status
+}
+
+/** New unresolved work reopens the subject's derived analysis ring. */
+export function ringState(subject: Pick<GraphSubject, "id" | "status">, todos: readonly GraphTodo[], runningTurnId?: string): Ring {
   if (subject.status === "retracted") return "retracted"
   let any = false
-  let doing = false
   let unsettled = false
   for (const todo of todos) {
     if (todo.about !== subject.id || todo.status === "superseded") continue
     any = true
-    if (todo.status === "doing") doing = true
+    if (visibleTodoStatus(todo, runningTurnId) === "doing") return "doing"
     if (todo.status === "open" || todo.status === "doing") unsettled = true
   }
   if (!any) return "unanalyzed"
-  if (doing && running) return "doing"
   return unsettled ? "pending" : "settled"
 }
 
-export function ringStates(subjects: readonly GraphSubject[], todos: readonly GraphTodo[], running: boolean): Map<string, Ring> {
-  return new Map(subjects.map((subject) => [subject.id, ringState(subject, todos, running)]))
+export function ringStates(subjects: readonly GraphSubject[], todos: readonly GraphTodo[], runningTurnId?: string): Map<string, Ring> {
+  return new Map(subjects.map((subject) => [subject.id, ringState(subject, todos, runningTurnId)]))
 }
 
 /** The subjects and links a to-do touched: the one it is about plus everything

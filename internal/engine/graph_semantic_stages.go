@@ -243,17 +243,25 @@ func graphStageSubjects(source store.GraphCitationSource, drafts []graphStageSub
 			invalid++
 			continue
 		}
-		clean, err := kind.Clean(public)
+		subject := graph.SubjectInput{
+			Kind: kind.ID, Attrs: public, Citations: []graph.Citation{{SourceRef: source.Seq, Quote: draft.Quote}},
+		}
+		classified := graph.ClassifyRepositorySubject(subject)
+		classifiedKind := cat.Kind(classified.Kind)
+		clean, err := classifiedKind.Clean(classified.Attrs)
 		if err == nil {
-			_, err = kind.IdentityKeys(clean)
+			_, err = classifiedKind.IdentityKeys(clean)
 		}
 		if err != nil {
 			invalid++
 			continue
 		}
-		subjects = append(subjects, graph.SubjectInput{
-			Kind: kind.ID, Attrs: clean, Citations: []graph.Citation{{SourceRef: source.Seq, Quote: draft.Quote}},
-		})
+		// Preserve the pre-classification body of previously accepted items.
+		// The shared writer classifies only after looking up the item receipt.
+		if attrs, err := kind.Clean(public); err == nil {
+			subject.Attrs = attrs
+		}
+		subjects = append(subjects, subject)
 		named = append(named, name)
 	}
 	aliases := graphStageDeclaredAliases(source.Text, named)

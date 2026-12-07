@@ -134,17 +134,21 @@ func (r *recordingModel) checkPolicy() error {
 	return nil
 }
 
-func (r *recordingModel) admit(ctx context.Context) (context.Context, func(error), error) {
+func (r *recordingModel) checkPolicyWithDiscovery(ctx context.Context) error {
 	err := r.checkPolicy()
 	if errors.Is(err, errCapabilityDiscoveryInterrupted) && r.refreshPolicy != nil {
 		if refreshErr := r.refreshPolicy(ctx); refreshErr == nil {
 			err = r.checkPolicy()
 		}
 		if ctx.Err() != nil {
-			return ctx, nil, ctx.Err()
+			return ctx.Err()
 		}
 	}
-	if err != nil {
+	return err
+}
+
+func (r *recordingModel) admit(ctx context.Context) (context.Context, func(error), error) {
+	if err := r.checkPolicyWithDiscovery(ctx); err != nil {
 		return ctx, nil, err
 	}
 	ctx, finish, err := r.admitBackoff(ctx)
@@ -154,7 +158,7 @@ func (r *recordingModel) admit(ctx context.Context) (context.Context, func(error
 	// A cooldown can outlive a source or grant change. Recheck before using
 	// the already-bound client; neither backoff nor the response owns the lock.
 	if r.gate != nil {
-		if err := r.checkPolicy(); err != nil {
+		if err := r.checkPolicyWithDiscovery(ctx); err != nil {
 			finish(context.Canceled)
 			return ctx, nil, err
 		}

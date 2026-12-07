@@ -67,6 +67,10 @@ func publicTurnError(err error) string {
 	if provider.IsHostedToolTimeout(err) {
 		return publicHostedToolTimeout
 	}
+	var loggingRefusal *provider.GatewayLoggingUnavailableError
+	if errors.As(err, &loggingRefusal) {
+		return loggingRefusal.Error()
+	}
 	var hosted *provider.HostedToolStreamError
 	if errors.As(err, &hosted) && hosted.Interrupted {
 		return hosted.Error()

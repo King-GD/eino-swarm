@@ -33,12 +33,13 @@ export const GRAPH_POLL_IDLE_MS = 10000
 type ReadError = "graph.loadFailed" | "graph.legacyTransfer" | "graph.transferTooLarge"
 type Load = { link: RemoteLink; ownerId: string; view?: GraphView; error?: ReadError }
 
-export function PhoneWorkRecords({ link, threadId, projectId, generation, running, replayMode, replay, correctionAvailable, correctionSource, covered, onBack }: {
+export function PhoneWorkRecords({ link, threadId, projectId, generation, running, runningTurnId, replayMode, replay, correctionAvailable, correctionSource, covered, onBack }: {
   link: RemoteLink
   threadId: string
   projectId?: string
   generation: number
   running: boolean
+  runningTurnId?: string
   replayMode?: GraphReplayMode
   replay?: PhoneGraphReplay
   correctionAvailable?: boolean
@@ -322,7 +323,7 @@ export function PhoneWorkRecords({ link, threadId, projectId, generation, runnin
       {!current ? <p role="status" className="p-3 text-sm text-muted-foreground">{phoneGraphText("graph.loading")}</p> : null}
       {current?.error ? <p role="alert" className="p-3 text-sm text-destructive">{phoneGraphText(current.error)}</p> : null}
       {view ? <GraphBoard key={ownerId} view={view} scope={selectedProject ? "project" : "task"}
-        running={!selectedProject && running} t={phoneGraphText}
+        runningTurnId={!selectedProject && running ? runningTurnId : undefined} t={phoneGraphText}
         onCorrect={correctionEnabled ? openCorrection : undefined}
         highlightedLinkId={selectedProject ? undefined : highlightedLinkId} /> : null}
     </div>

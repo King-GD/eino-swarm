@@ -52,7 +52,7 @@ const view: GraphView = {
 const scopeId = "work-graph-scope"
 
 const board = (props: Partial<React.ComponentProps<typeof GraphBoard>> = {}) => (
-  <GraphBoard view={view} scope="task" running={false} t={t} {...props} />
+  <GraphBoard view={view} scope="task" t={t} {...props} />
 )
 
 describe("the work-graph board", () => {

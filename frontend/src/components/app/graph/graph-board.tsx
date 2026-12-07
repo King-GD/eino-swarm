@@ -21,10 +21,10 @@ const OPEN_VIEW = new Set<string>()
 /** The desktop and phone draw the same snapshot. The scope node groups
  *  disconnected records by ownership and stays outside subject details,
  *  to-do highlights and counts of stored links. */
-export function GraphBoard({ view, scope, running, visible = true, connected = true, t, onCorrect, highlightedLinkId }: {
+export function GraphBoard({ view, scope, runningTurnId, visible = true, connected = true, t, onCorrect, highlightedLinkId }: {
   view: GraphData
   scope: "task" | "project"
-  running: boolean
+  runningTurnId?: string
   visible?: boolean
   connected?: boolean
   t: GraphTranslate
@@ -42,7 +42,7 @@ export function GraphBoard({ view, scope, running, visible = true, connected = t
   const { subjects, links } = graph
   const todos = useMemo(() => [...view.todos].sort((a, b) => a.position - b.position), [view.todos])
   const scopeLabel = t(scope === "task" ? "graph.taskScope" : "graph.projectScope")
-  const picture = usePicture(graph, todos, running, focusedTodo, scopeLabel)
+  const picture = usePicture(graph, todos, runningTurnId, focusedTodo, scopeLabel)
   const highlighted = useMemo(() => {
     const edge = links.find((link) => link.id === highlightedLinkId)
     return edge ? new Set([...picture.highlighted, edge.from, edge.to]) : picture.highlighted
@@ -102,8 +102,8 @@ export function GraphBoard({ view, scope, running, visible = true, connected = t
   const truncated = view.more && view.subjects.length < view.total
   const selectedSubject = subjects.find((subject) => subject.id === selected)
   const subjectIDs = useMemo(() => new Set(subjects.filter(isStoredGraphSubject).map((subject) => subject.id)), [subjects])
-  const editable = scope === "task" && onCorrect && selectedSubject
-    ? links.filter((link) => (link.from === selectedSubject.id || link.to === selectedSubject.id) && isCorrectableGraphLink(link, subjectIDs)) : []
+  const relationships = selectedSubject ? links.filter((link) => link.rel !== GRAPH_SCOPE_RELATION &&
+    (link.from === selectedSubject.id || link.to === selectedSubject.id)) : []
   const shownTodos = selectedSubject ? todosForSubject(selectedSubject, todos) : todos
   const select = (id: string | null) => { setSelected(id); if (id) setFocusedTodo(null) }
   const focus = (id: string | null) => { setFocusedTodo(id); if (id) setSelected(null) }
@@ -128,21 +128,27 @@ export function GraphBoard({ view, scope, running, visible = true, connected = t
       {selectedSubject ? (
         <SubjectDetail subject={selectedSubject} ring={picture.rings.get(selectedSubject.id) ?? "unanalyzed"} t={t} onClose={() => setSelected(null)} />
       ) : null}
-      {onCorrect && editable.length ? <section aria-label={t("graph.correctionRelationships")}
+      {relationships.length ? <section aria-label={t("graph.correctionRelationships")}
         className="rounded-xl border bg-card p-3">
         <h3 className="m-0 text-xs font-medium">{t("graph.correctionRelationships")}</h3>
         <ul className="m-0 mt-2 grid list-none gap-2 p-0 text-xs">
-          {editable.map((link) => <li key={link.id} className="flex items-center gap-2">
-            <span className="min-w-0 flex-1 break-words">
-              {picture.names.get(link.from)} → {link.rel} → {picture.names.get(link.to)}
-              {link.human_recorded ? <span className="ml-1 text-muted-foreground">· {t("graph.correctionHuman")}</span> : null}
-            </span>
-            <button type="button" className="min-h-8 shrink-0 rounded border px-2 hover:bg-muted"
-              onClick={() => onCorrect({ action: "edit", link })}>{t("graph.correctionOpen")}</button>
-          </li>)}
+          {relationships.map((link) => {
+            const detail = link.attrs?.detail
+            return <li key={link.id} className="flex items-start gap-2">
+              <div className="min-w-0 flex-1 wrap-anywhere">
+                <div>{picture.names.get(link.from)} → <strong>{link.rel}</strong> → {picture.names.get(link.to)}</div>
+                {typeof detail === "string" && detail ? <div className="mt-0.5 text-muted-foreground">{detail}</div> : null}
+                {link.human_recorded ? <div className="text-muted-foreground">{t("graph.correctionHuman")}</div> : null}
+                {link.unverified_legacy_replay ? <div className="text-muted-foreground">{t("graph.unverifiedReplayLink")}</div> : null}
+              </div>
+              {scope === "task" && onCorrect && isCorrectableGraphLink(link, subjectIDs) ?
+                <button type="button" className="min-h-8 shrink-0 rounded border px-2 hover:bg-muted"
+                  onClick={() => onCorrect({ action: "edit", link })}>{t("graph.correctionOpen")}</button> : null}
+            </li>
+          })}
         </ul>
       </section> : null}
-      <TodoSection todos={shownTodos} names={picture.names} selected={selectedSubject} focused={focusedTodo} running={running} t={t}
+      <TodoSection todos={shownTodos} names={picture.names} selected={selectedSubject} focused={focusedTodo} runningTurnId={runningTurnId} t={t}
         onClear={() => setSelected(null)} onFocus={focus} />
     </>
   )
@@ -180,8 +186,8 @@ export function GraphBoard({ view, scope, running, visible = true, connected = t
   )
 }
 
-function usePicture({ subjects, links, scope }: ReturnType<typeof graphPicture>, todos: GraphData["todos"], running: boolean, focusedTodo: string | null, scopeLabel: string) {
-  const rings = useMemo(() => ringStates(subjects, todos, running), [subjects, todos, running])
+function usePicture({ subjects, links, scope }: ReturnType<typeof graphPicture>, todos: GraphData["todos"], runningTurnId: string | undefined, focusedTodo: string | null, scopeLabel: string) {
+  const rings = useMemo(() => ringStates(subjects, todos, runningTurnId), [subjects, todos, runningTurnId])
   const nodes = useMemo<ViewNode[]>(() => {
     const result: ViewNode[] = subjects.map((subject) => ({
       id: subject.id, kind: subject.kind,
@@ -195,6 +201,7 @@ function usePicture({ subjects, links, scope }: ReturnType<typeof graphPicture>,
     const retracted = new Set(subjects.filter((subject) => subject.status === "retracted").map((subject) => subject.id))
     const result: ViewLink[] = links.map((link) => ({
       id: link.id, from: link.from, to: link.to,
+      label: link.rel === GRAPH_SCOPE_RELATION ? undefined : link.rel,
       retracted: retracted.has(link.from) || retracted.has(link.to),
       scope: link.rel === GRAPH_SCOPE_RELATION ? true : undefined,
       unverifiedLegacyReplay: link.rel !== GRAPH_SCOPE_RELATION && link.unverified_legacy_replay,
@@ -214,12 +221,12 @@ function usePicture({ subjects, links, scope }: ReturnType<typeof graphPicture>,
   return { rings, nodes, edges, names, highlighted }
 }
 
-function TodoSection({ todos, names, selected, focused, running, t, onClear, onFocus }: {
+function TodoSection({ todos, names, selected, focused, runningTurnId, t, onClear, onFocus }: {
   todos: GraphData["todos"]
   names: Map<string, string>
   selected?: GraphSubject
   focused: string | null
-  running: boolean
+  runningTurnId?: string
   t: GraphTranslate
   onClear: () => void
   onFocus: (id: string | null) => void
@@ -236,7 +243,7 @@ function TodoSection({ todos, names, selected, focused, running, t, onClear, onF
           </button>
         ) : null}
       </h3>
-      <TodoList todos={todos} subjectNames={names} focused={focused} running={running} t={t} onFocus={onFocus} />
+      <TodoList todos={todos} subjectNames={names} focused={focused} runningTurnId={runningTurnId} t={t} onFocus={onFocus} />
     </section>
   )
 }

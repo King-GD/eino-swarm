@@ -44,6 +44,10 @@ func clearGraph(tx *gorm.DB, ownerID, receiptKey string) error {
 		}
 		receipt = &receiptKey
 	}
+	if err := tx.Model(&Turn{}).Where("thread_id = ? AND graph_local_pending = 1", ownerID).
+		UpdateColumn("graph_local_pending", false).Error; err != nil {
+		return err
+	}
 	var subjects, todos int64
 	if err := tx.Model(&GraphSubject{}).Where("owner_id = ?", ownerID).Count(&subjects).Error; err != nil {
 		return err

@@ -95,7 +95,11 @@ export function PhoneSideChat({ chat, ready }: { chat: ReturnType<typeof useSide
             aria-invalid={tooLong || undefined} aria-describedby={tooLong ? "side-chat-question-length" : undefined}
             onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }}
             onChange={(event) => edit(event.target.value)} />
-          {session.pending ? <Button type="button" variant="outline" className="size-11 shrink-0 px-0" aria-label={t("sideChat.cancel")} onClick={cancel}>
+          {session.pending ? <Button type="button" variant="outline" className="size-11 shrink-0 px-0" aria-label={t("sideChat.cancel")} onClick={(event) => {
+            // Cancel replaces this button with Submit before the click's default action.
+            event.preventDefault()
+            cancel()
+          }}>
             <Square className="size-4" fill="currentColor" aria-hidden />
           </Button> : <Button type="submit" className="size-11 shrink-0 px-0" aria-label={t("sideChat.send")} disabled={!canAsk}>
             <ArrowUp className="size-5" aria-hidden />

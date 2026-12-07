@@ -812,6 +812,7 @@ function AppComposer({
   // would re-render the controlled textarea while a CJK IME is composing.
   const running = useApp((s) => s.status.running)
   const compressing = useApp((s) => Boolean(s.status.compressing))
+  const goalVerification = useApp((s) => s.status.goal_verification)
   const models = useApp((s) => s.models)
   const thread = useApp((s) => s.threads.find((row) => row.id === s.activeId))
   const activeId = useApp((s) => s.activeId)
@@ -904,6 +905,7 @@ function AppComposer({
       goalComplete={thread?.goal_complete}
       goalBlocked={thread?.goal_blocked}
       goalBlockReason={thread?.goal_block_reason}
+      goalVerification={goalVerification}
       goalCapped={thread?.goal_capped}
       goalIdle={thread?.goal_idle}
       goalStartedAt={thread?.goal_started_at}

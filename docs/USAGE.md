@@ -13,8 +13,9 @@ Open **Settings → Models → Optional AI features**. Each feature has one
 Automatic naming starts enabled and uses the Gateway title model or the local
 default conversation model. Next-input suggestions, selection translation,
 Voice input and Read aloud start off on a new install. The work graph starts
-enabled. The manager can save reusable findings supported by tool results. To add records from completed work,
-choose **Replay into the graph** or **Enrich from text** in Work records.
+enabled. The manager records findings and to-do updates during normal work.
+Supported file and Web receipts from new turns are also added automatically.
+For explicit backfill, choose **Replay into the graph** or **Enrich from text**.
 A disabled feature keeps its saved model choice. If a selected service is
 unavailable, the feature can be configured when that service is ready.
 
@@ -114,6 +115,9 @@ instance from this conversation, including after restart. A running source
 for that instance is interrupted while the conversation continues. Hiding the
 inspector keeps its panels available.
 
+Saved EASM portraits remain available in **Task panels** as read-only views.
+The graphs and tables show the data already saved in the conversation.
+
 **Settings → Tools → Task panel plugins** controls the shared enable switch
 and the state and update byte limits. Select **Save panel settings** when
 you change these values. See [Task panels](TASK_PANELS.md) for source settings.
@@ -151,8 +155,10 @@ A new install requires gateway sign-in. An ordinary gateway account shows model
 settings and permits personal providers; a managed third-party account hides all
 model selection and uses its gateway preset. There is no normal mode switch.
 The existing triple-click on the account portrait is a debug entry to LOCAL and
-back. A running conversation keeps the model it already opened. Switching waits
-for a model request that has already started, and for backup, restore or restart.
+back. In LOCAL, the model menu on the right side of the composer changes
+the model for the next turn. A running conversation keeps its current model.
+Switching waits for a model request that has already started, and for backup,
+restore or restart.
 It preserves login and personal settings. A refusal says to wait and does not
 stop the conversation.
 See [Configuration](CONFIG.md).
@@ -382,8 +388,10 @@ the form reopens for that wait. A saved answer still appears as answered.
 
 **Side chat** is separate from the turn. Open it from the conversation header,
 enter `/side` or `/side <question>`, or select text and choose **Ask in side
-chat**. The panel reads the task's recent record, including tool and worker
-findings, plus the project's notes and recorded skills. It can search that
+chat**. A selection within a saved message brings its message into context,
+even when the message is older than the recent preview. The panel reads the
+task's recent record, including tool and worker findings, plus the project's
+notes and recorded skills. It can search that
 task and open a recorded skill. Drag its left edge to resize it. Its model
 picker can follow the task model or use another one. Closing it, switching
 conversations, or reloading clears its temporary history. It does not write
@@ -414,6 +422,11 @@ stay stopped and can still be inspected or explicitly resumed. The manager
 receives that history as runtime state. It does not count the old roster as
 workers created by the new turn. Use that turn's Trace to check actual
 creation and resume activity.
+
+When the manager is waiting for a worker's result, worker activity remains
+visible in the Agents tab. A new result or a message to the manager can wake
+the original turn without periodic model calls to ask whether the worker is
+still running. Use **Stop** to cancel the turn.
 
 An ordinary turn without an executable goal or a next conversation wake must
 collect each worker's current result with `wait_agents`, or explicitly discard
@@ -576,6 +589,19 @@ manager must first finish that wait with `report_schedule(keep:false)` or
 cancel it. The final check can then complete the objective. Conflicting calls
 return a recoverable tool error. Human-created waits and independent jobs keep
 their own lifecycle.
+
+Use `/goal --verify "<command>" <objective>` to give a goal an executable
+completion check. Quote the command as a JSON string. The PC composer keeps
+the typed punctuation in `/goal` drafts. The manager runs the check
+with `exec` in the task's default working directory after finishing the
+work and collecting delegated results. When the command exits successfully,
+the manager can cite that call in `complete_goal`. The goal remains open when
+the check fails or its execution receipt is missing or stale. The goal strip
+shows whether the check is pending, failed with an exit code, passed while the
+goal is still open, or needs to run again. After completion, expand
+**Verification evidence** in the conversation history to see the original
+command, output and result reference on Desktop, Web or a paired phone.
+The registered check preserves any sleep in the command as written.
 
 Reports that a future check was arranged are checked against saved, currently
 effective plans before the manager's prose is shown. A failed or missing
@@ -898,10 +924,20 @@ corner lists the kinds currently drawn, with a color swatch for each. A node is
 one thing of a catalog kind. A real subject is still drawn when it has no
 supported relationship. Dashed task lines keep separate groups reachable in
 the same picture. **Full screen** opens the graph large enough to read.
-Agents write findings with `update_graph`. **Replay into the graph** adds
+Arrows show the recorded direction and relationship. Open a node to see its
+full relationships. Each to-do shows its state in text, and completion needs
+evidence of that specific action. New GitHub repository roots appear as code
+repositories. GitHub issue and file pages appear as URLs.
+
+Agents write findings with `update_graph`. New completed turns also add their
+supported tool receipts automatically. **Replay into the graph** adds
 supported file and Web tool results from completed rounds using their saved
 receipts. A file node displays its name and keeps the full path in its details.
-It runs locally without a model. Results whose task
+Process documents created by agents in the task work directory remain in the
+tool history. Existing materials and deliverables can still appear in the
+graph. Previously recorded process files disappear from task and project views
+as soon as the original receipts identify them, without clearing the graph.
+Replay runs locally without a model. Results whose task
 link is already stored are skipped; running it again fills that link in on an
 older graph. If the graph has records, choose whether to keep them or
 clear the task graph first. Clearing also removes records that local replay

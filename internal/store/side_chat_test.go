@@ -42,7 +42,7 @@ func TestSideChatReadSnapshotBoundsRowsAndSkipsPrivateContent(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got, err := s.ReadSideChatContext(t.Context(), th.ID)
+	got, err := s.ReadSideChatContext(t.Context(), th.ID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestSideChatReadSnapshotBoundsRowsAndSkipsPrivateContent(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got, err = s.ReadSideChatContext(t.Context(), th.ID)
+	got, err = s.ReadSideChatContext(t.Context(), th.ID, nil)
 	if err != nil || len(got.Events) != 0 || got.Latest.Status != TurnRunning {
 		t.Fatalf("bounded tool-only window: events=%d latest=%q err=%v", len(got.Events), got.Latest.Status, err)
 	}
@@ -77,12 +77,12 @@ func TestSideChatReadSnapshotBoundsRowsAndSkipsPrivateContent(t *testing.T) {
 func TestSideChatReadSnapshotPreservesMissingAndStorageErrors(t *testing.T) {
 	s := open(t)
 	th := mustThread(t, s)
-	if _, err := s.ReadSideChatContext(t.Context(), "absent"); !errors.Is(err, ErrNotFound) {
+	if _, err := s.ReadSideChatContext(t.Context(), "absent", nil); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("missing thread error = %v", err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := s.ReadSideChatContext(ctx, th.ID); !errors.Is(err, context.Canceled) {
+	if _, err := s.ReadSideChatContext(ctx, th.ID, nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled snapshot error = %v", err)
 	}
 	if _, err := s.SearchSideChatEvidence(ctx, th.ID, "term"); !errors.Is(err, context.Canceled) {
@@ -95,9 +95,57 @@ func TestSideChatReadSnapshotPreservesMissingAndStorageErrors(t *testing.T) {
 		if err := s.db.Exec("DROP TABLE " + table).Error; err != nil {
 			t.Fatal(err)
 		}
-		if got, err := s.ReadSideChatContext(t.Context(), th.ID); err == nil || !strings.Contains(err.Error(), "no such table: "+table) || got.Thread.ProviderID != "" {
+		if got, err := s.ReadSideChatContext(t.Context(), th.ID, &SideChatMessageRef{TurnID: "turn", Seq: 1}); err == nil || !strings.Contains(err.Error(), "no such table: "+table) || got.Thread.ProviderID != "" {
 			t.Fatalf("snapshot with %s missing: got=%+v err=%v", table, got, err)
 		}
+	}
+}
+
+func TestSideChatSelectedMessageReadsOnlyVisibleTextFromTheExactTask(t *testing.T) {
+	s := open(t)
+	thread, other := mustThread(t, s), mustThread(t, s)
+	active := &Turn{ThreadID: thread.ID, Status: TurnDone}
+	quiet := &Turn{ThreadID: thread.ID, Status: TurnDone, Quiet: true}
+	foreign := &Turn{ThreadID: other.ID, Status: TurnDone}
+	for _, turn := range []*Turn{active, quiet, foreign} {
+		if err := s.CreateTurn(turn); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		row  Event
+		want bool
+	}{
+		{"saved message", Event{ThreadID: thread.ID, TurnID: active.ID, Kind: "agent_message"}, true},
+		{"quiet turn", Event{ThreadID: thread.ID, TurnID: quiet.ID, Kind: "user_message"}, false},
+		{"foreign thread", Event{ThreadID: other.ID, TurnID: foreign.ID, Kind: "user_message"}, false},
+		{"reasoning", Event{ThreadID: thread.ID, TurnID: active.ID, Kind: "reasoning"}, false},
+		{"diagnostic", Event{ThreadID: thread.ID, TurnID: active.ID, Kind: "agent_message", Err: "private"}, false},
+		{"work record", Event{ThreadID: thread.ID, TurnID: active.ID, Kind: "agent_message", WorkRecordPayload: true}, false},
+		{"foreign provenance", Event{ThreadID: thread.ID, TurnID: active.ID, Kind: "agent_message", SourceThreadID: other.ID}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			row := tc.row
+			row.Text = strings.Repeat("界", sideChatTaskCharacters+1)
+			if err := s.AppendEvent(&row); err != nil {
+				t.Fatal(err)
+			}
+			got, err := s.ReadSideChatContext(t.Context(), thread.ID, &SideChatMessageRef{TurnID: row.TurnID, Seq: row.Seq})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.want && (got.Selected.Kind != row.Kind || utf8.RuneCountInString(got.Selected.Text) != sideChatTaskCharacters) {
+				t.Fatal("selected source lost its kind or text limit")
+			}
+			if !tc.want && got.Selected.Text != "" {
+				t.Fatal("excluded source reached the selected message")
+			}
+			stale, err := s.ReadSideChatContext(t.Context(), thread.ID, &SideChatMessageRef{TurnID: "rewound-turn", Seq: row.Seq})
+			if err != nil || stale.Selected.Text != "" {
+				t.Fatalf("stale source with a mismatched turn: %v", err)
+			}
+		})
 	}
 }
 
@@ -131,7 +179,7 @@ func TestSideChatEvidenceKeepsTaskRecordsAndDropsPrivateText(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got, err := s.ReadSideChatContext(t.Context(), th.ID)
+	got, err := s.ReadSideChatContext(t.Context(), th.ID, nil)
 	if err != nil || got.Thread.ID != th.ID {
 		t.Fatalf("thread identity = %+v err=%v", got.Thread, err)
 	}

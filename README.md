@@ -7,8 +7,8 @@ back — while you watch every agent, every tool call and every file it produced
 One Go binary. The native window, the browser and the terminal are clients of the
 same engine, so uploads, downloads and the live event stream have one implementation.
 
-While agents work, **Work records** shows the current task's graph and ordered
-to-dos. Select text in a saved message and choose **Update work records** to
+**Work records** updates the current task's graph and ordered to-dos as
+agents record findings and outcomes. Select text in a saved message and choose **Update work records** to
 use it as the source for a relationship. A project task can merge its
 findings into the project graph. See
 [Work graph](docs/GRAPH.md).
@@ -120,7 +120,8 @@ a follow-up; ⌘Enter steers the current turn. **Stop** cancels it.
 
 What you get is a plan, workers in the Agents tab, a workspace in the Files tab,
 and a Trace tab with the turn id (`zwai trace <id>`). `/goal` keeps pursuing a
-standing objective. `/plan` explores and writes a plan before changing files.
+standing objective. `/goal --verify "<command>" <objective>` adds a visible
+completion check. `/plan` explores and writes a plan before changing files.
 Composer, schedule, projects and memory are in [Using zwai](docs/USAGE.md). Use **Distill** in a project’s Memory panel to update notes and Skills in one run.
 
 ## Common commands

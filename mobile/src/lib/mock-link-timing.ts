@@ -14,3 +14,18 @@ export function mockPauseOpenMs(search = location.search): number {
 export function mockPauseClientsMs(search = location.search): number {
   return new URLSearchParams(search).get("pause") === "clients" ? 1200 : 0
 }
+
+export const MOCK_HOST = "Walkthrough PC"
+
+/** A saved link the boot path will accept, so the walkthrough starts on the
+ *  inbox rather than the scan screen. */
+export function mockSavedLink() {
+  return {
+    hubURL: "http://127.0.0.1:0",
+    ticket: MOCK_FLAG,
+    hostPub: "A".repeat(43),
+    sessionID: "ab".repeat(16),
+    fingerprint: "walkthrough",
+    label: MOCK_HOST,
+  }
+}

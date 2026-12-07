@@ -50,22 +50,6 @@ type DataPreparation struct {
 	TrialToken string `json:"trial_token"`
 }
 
-// CheckDataKernelSupport probes the required path resolution before an
-// installer can create new data or request service authorization.
-func CheckDataKernelSupport() error {
-	fd, err := unix.Openat2(unix.AT_FDCWD, ".", &unix.OpenHow{
-		Flags:   unix.O_PATH | unix.O_DIRECTORY | unix.O_CLOEXEC,
-		Resolve: dataPathResolve,
-	})
-	if errors.Is(err, unix.ENOSYS) {
-		return fmt.Errorf("openat2 is unavailable; the systemd host service for paired phone updates requires Linux with openat2 support (introduced in Linux 5.6): %w", err)
-	}
-	if err != nil {
-		return fmt.Errorf("check openat2 support for the systemd host service: %w", err)
-	}
-	return unix.Close(fd)
-}
-
 // CheckDataSupport validates the current data slot and its parent without
 // creating, renaming or writing any files. PrepareData rechecks the tree
 // after acquiring exclusive launch admission.
@@ -282,44 +266,13 @@ func PrepareData(ctx context.Context, dataDir string) (DataIdentity, error) {
 	return id, nil
 }
 
-// ActivateData exposes the trial at the logical data path with a single
-// filesystem exchange. Callers durably journal both identities beforehand.
+// ActivateData exposes the trial at the logical data path using a durable
+// directory exchange. Callers durably journal both identities beforehand.
 func ActivateData(id DataIdentity) error { return orientData(id, id.Trial, id.Original, false) }
 
 // RestoreData returns the exact previous data tree to the logical path. It
 // may be called again after a crash or an uncertain fsync result.
 func RestoreData(id DataIdentity) error { return orientData(id, id.Original, id.Trial, true) }
-
-func orientData(id DataIdentity, wantLive, wantOther FileID, allowDiscarded bool) error {
-	parent, live, other, err := openDataSlots(id)
-	if err != nil {
-		return err
-	}
-	defer parent.Close()
-	liveID, err := readDataID(parent, live)
-	if err != nil {
-		return err
-	}
-	otherID, err := readDataID(parent, other)
-	if allowDiscarded && sameDataID(liveID, wantLive) && errors.Is(err, os.ErrNotExist) {
-		return parent.Sync()
-	}
-	if err != nil {
-		return err
-	}
-	switch {
-	case sameDataID(liveID, wantLive) && sameDataID(otherID, wantOther):
-		// The prior process may have exchanged successfully and died before
-		// reporting fsync. Sync again even when no exchange is necessary.
-	case sameDataID(liveID, wantOther) && sameDataID(otherID, wantLive):
-		if err := unix.Renameat2(int(parent.Fd()), live, int(parent.Fd()), other, unix.RENAME_EXCHANGE); err != nil {
-			return fmt.Errorf("atomically exchange host data: %w", err)
-		}
-	default:
-		return errors.New("host data slots do not match their durable identities")
-	}
-	return parent.Sync()
-}
 
 // DiscardData removes a failed trial after RestoreData has put the original
 // back. It never deletes the original slot, including after promotion.
@@ -448,19 +401,16 @@ func openDataDir(parent *os.File, name string) (*os.File, unix.Stat_t, error) {
 		f.Close()
 		return nil, unix.Stat_t{}, errors.Join(errors.New("the host data slot is not privately owned"), err)
 	}
-	return f, stat, nil
-}
-
-func openDataEntry(dir *os.File, name string, flags int, mode uint32) (*os.File, error) {
-	fd, err := unix.Openat2(int(dir.Fd()), name, &unix.OpenHow{
-		Flags:   uint64(flags | unix.O_CLOEXEC | unix.O_NOFOLLOW),
-		Mode:    uint64(mode),
-		Resolve: dataPathResolve,
-	})
+	parentStat, err := dataStat(parent)
 	if err != nil {
-		return nil, &os.PathError{Op: "open private data path", Path: name, Err: err}
+		f.Close()
+		return nil, unix.Stat_t{}, err
 	}
-	return os.NewFile(uintptr(fd), name), nil
+	if stat.Dev != parentStat.Dev {
+		f.Close()
+		return nil, unix.Stat_t{}, fmt.Errorf("host data slots must be on the parent's filesystem and subvolume: %w", unix.EXDEV)
+	}
+	return f, stat, nil
 }
 
 func dataStat(file *os.File) (unix.Stat_t, error) {
@@ -662,7 +612,7 @@ func finishDataCopy(src, dst *os.File, before unix.Stat_t) error {
 	if err := dst.Chmod(os.FileMode(before.Mode & 0o777)); err != nil {
 		return err
 	}
-	if err := cloneDataAttributes(int(src.Fd()), int(dst.Fd())); err != nil {
+	if err := cloneDataAttributes(int(src.Fd()), int(dst.Fd()), unix.Flistxattr); err != nil {
 		return err
 	}
 	if err := unix.UtimesNanoAt(unix.AT_FDCWD, procFile(dst), []unix.Timespec{before.Atim, before.Mtim}, 0); err != nil {
@@ -671,12 +621,12 @@ func finishDataCopy(src, dst *os.File, before unix.Stat_t) error {
 	return errors.Join(src.Sync(), dst.Sync())
 }
 
-func cloneDataAttributes(src, dst int) error {
-	source, err := listDataAttributes(src)
+func cloneDataAttributes(src, dst int, list func(int, []byte) (int, error)) error {
+	source, err := listDataAttributes(src, list)
 	if err != nil {
 		return err
 	}
-	target, err := listDataAttributes(dst)
+	target, err := listDataAttributes(dst, list)
 	if err != nil {
 		return err
 	}
@@ -698,14 +648,16 @@ func cloneDataAttributes(src, dst int) error {
 	return nil
 }
 
-func listDataAttributes(fd int) (map[string][]byte, error) {
-	length, err := unix.Flistxattr(fd, nil)
+func listDataAttributes(fd int, list func(int, []byte) (int, error)) (map[string][]byte, error) {
+	length, err := list(fd, nil)
 	if err != nil || length == 0 {
 		return nil, err
 	}
 	raw := make([]byte, length)
-	length, err = unix.Flistxattr(fd, raw)
-	if err != nil {
+	length, err = list(fd, raw)
+	// Synology Btrfs can count hidden attributes in the sizing call
+	// and then return an empty list of visible attribute names.
+	if err != nil || length == 0 {
 		return nil, err
 	}
 	result := make(map[string][]byte)

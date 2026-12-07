@@ -2,14 +2,16 @@ import { mockGeneratedImageTurn } from "./mock-generated-image"
 import { mockTranscriptImageHistory } from "./mock-transcript-images"
 import { compactHistoryFixture, compactHistoryRunning, compactHistorySteps, compactTurnSummaries, mockCompactPage } from "./mock-compact-history"
 import { MockProjects } from "./mock-projects"
+import { mockFailedTurnHistory, mockRetryableTurn, mockRetryFailed } from "./mock-failed-turn"
 import { mockEditInput } from "./mock-edit-input"
+import { insertMockGoalCompletion, mockGoalVerificationReceipt } from "./mock-goal-receipt"
 import { mockTurnID, olderThreadSeed, threadSeed, transcriptFileLinksSeed, type MockThread } from "./mock-threads"
 import { MockProductMode } from "./mock-product-mode"
 import { MockSpeech } from "./mock-speech"
-import { MOCK_FLAG, mockTickMs, mockPauseOpenMs, mockPauseClientsMs } from "./mock-link-timing"
+import { MOCK_HOST, mockTickMs, mockPauseOpenMs, mockPauseClientsMs } from "./mock-link-timing"
 import { mockTaskPanelRPC, releaseMockTaskPanels, resetMockTaskPanels } from "./mock-task-panels"
 import { MockGraphs, mockGraphMeta } from "./mock-graph"
-export { wantsMock, mockTickMs, mockPauseOpenMs } from "./mock-link-timing"
+export { mockSavedLink, wantsMock, mockTickMs, mockPauseOpenMs } from "./mock-link-timing"
 import { mockOutputFiles } from "./mock-files"
 import { mockPCTimeouts } from "./mock-pc-timeouts"
 import { mockFileRPC } from "./mock-file-rpc"
@@ -17,11 +19,11 @@ import { mockWake, quietCheckSteps, quietWaitHistory, runQuietCheck } from "./mo
 import { iterationLimitHistory, iterationSnapshotOnly, mockAwaitingContinue, mockContinueIteration } from "./mock-iteration-limit"
 import { askHistory, restartAskHistory } from "./mock-ask-restart"
 import { generationHistory, modelFailureHistory } from "./mock-generation"
-import { backoffHistory, invalidAnswerHistory } from "./mock-backoff"
+import { backoffHistory, invalidAnswerHistory, recoveredAnswerHistory } from "./mock-backoff"
 import { longAgentRosterHistory } from "./mock-agent-roster"
 import { workerCollectionHistory, workerCollectionStopHistory, workerCollectionPaged } from "./mock-worker-collection"
-import { predictionTurn, reasoningOnlyTurn, scriptedTurn, type Step } from "./mock-turn"
-import { mockGoalDetail, mockGoalFixture, resumeMockGoal } from "./mock-goal"
+import { mockTurnEvent, predictionTurn, reasoningOnlyTurn, scriptedTurn, type Step } from "./mock-turn"
+import { advanceMockGoalVerification, mockGoalDetail, mockGoalFixture, resumeMockGoal } from "./mock-goal"
 import {
   OpAnswer,
   OpCancelWait,
@@ -29,6 +31,8 @@ import {
   OpRefreshCatalog,
   OpGetTimeouts,
   OpSetTimeouts,
+  OpGetCompletionLimit,
+  OpSetCompletionLimit,
   OpEvent,
   OpFiles,
   OpFileChunk,
@@ -41,6 +45,7 @@ import {
   OpClients,
   OpList,
   OpLog,
+  OpGoalVerificationReceipt,
   OpMore,
   OpOpen,
   OpRead,
@@ -50,6 +55,7 @@ import {
   OpRunNow,
   OpSend,
   OpEditInput,
+  OpRetryFailed,
   OpDeliver,
   OpStart,
   OpSteer,
@@ -78,8 +84,6 @@ import { stopReplayEnd, stopReplayStart } from "./mock-stop-replay"
  *
  *  Conversations live on the host, not on a link, because one PC seen down
  *  two sockets is still one PC — and React's strict mode opens two. */
-
-const MOCK_HOST = "Walkthrough PC"
 
 type Watcher = { threadID: string; deliver: (resp: RemoteResponse) => void }
 
@@ -110,6 +114,7 @@ export class MockHost {
   private timeoutLoadFailures = this.timeoutScenario === "load-fail" ? 1 : 0
   private timeoutSaveFailures = this.timeoutScenario === "save-fail" ? 1 : 0
   private timeoutSettings = mockPCTimeouts(this.timeoutScenario)
+  private completionLimit = 16384
   takeTimeoutFailure(saving: boolean) {
     if (saving ? this.timeoutSaveFailures <= 0 : this.timeoutLoadFailures <= 0) return false
     if (saving) this.timeoutSaveFailures--; else this.timeoutLoadFailures--
@@ -129,6 +134,12 @@ export class MockHost {
       if (p.first_byte_timeout_seconds !== undefined) old.first_byte_timeout_seconds = p.first_byte_timeout_seconds
       old.effective_first_byte_timeout_seconds = this.timeoutSettings.model_timeouts?.first_byte_timeout_seconds || old.first_byte_timeout_seconds
     }
+    return true
+  }
+  readCompletionLimit(): number { return this.completionLimit }
+  updateCompletionLimit(value: number | undefined): boolean {
+    if (!Number.isSafeInteger(value) || (value ?? 0) < 1) return false
+    this.completionLimit = value!
     return true
   }
   private askFailures = new URLSearchParams(location.search).get("askfail") === "1" ? 1 : 0
@@ -195,10 +206,14 @@ export class MockHost {
       const history = new URLSearchParams(location.search).get("history")
       if (history === "reasoning-only") {
         this.seed(done, reasoningOnlyTurn(false), false)
+      } else if (history === "failed-turn-retry") {
+        this.seed(done, mockFailedTurnHistory, false)
       } else if (history === "input-images") {
         this.seed(done, mockTranscriptImageHistory(), false)
       } else if (history === "model-response-error" || history === "model-read-timeout") {
         this.seed(done, modelFailureHistory(history === "model-read-timeout"), false)
+      } else if (history === "recovered-answer-complete") {
+        this.seed(done, recoveredAnswerHistory(), false)
       } else if (history === "invalid-answer-complete") {
         this.seed(done, invalidAnswerHistory(), false)
       } else if (history === "model-request-blocked" || history === "legacy-model-request-blocked") {
@@ -510,7 +525,7 @@ export class MockHost {
       events: compact?.events ?? (iterationSnapshotOnly(th) ? [] : hiddenHistory ? th.events.slice(-2) : streamedAgents ? th.events.slice(1).filter((event) => event.seq > 0) : th.events),
       seq: th.events[th.events.length - 1]?.seq ?? 0,
       history_before: compact?.seq,
-      status: { running: th.running, graph_replay_mode: th.graphReplayMode, waiting: th.waiting, wake: mockWake(th), followups: th.followups, awaiting_continue: mockAwaitingContinue(th), turn_id: mockTurnID(th) },
+      status: { running: th.running, retryable_turn_id: mockRetryableTurn(th), graph_replay_mode: th.graphReplayMode, waiting: th.waiting, wake: mockWake(th), followups: th.followups, awaiting_continue: mockAwaitingContinue(th), turn_id: mockTurnID(th), goal_verification: th.goalVerification },
     }
   }
 
@@ -542,9 +557,7 @@ export class MockHost {
     if (imageIDs?.length && steps[0].kind === "user_message") steps[0].imageIDs = imageIDs
     const turnId = `${th.id}-${this.seq + 1}`
     const script = th.script = (th.script ?? 0) + 1
-    if (th.goal && new URLSearchParams(location.search).get("history") === "goal-complete") {
-      steps.splice(-1, 0, { kind: "goal_complete", text: JSON.stringify({ summary: "Current evidence verified." }) })
-    }
+    const checkCall = insertMockGoalCompletion(steps, th.goal, turnId)
     steps.forEach((step, i) => {
       this.later(() => {
         if (th.script !== script) return
@@ -552,7 +565,9 @@ export class MockHost {
         // carries that status. Settling after it would re-arm the header.
         if (step.kind === "tool_result" || step.kind === "agent_message") this.consumeMockSteers(th)
         if (i === steps.length - 1) this.settle(th)
-        this.push(th, { ...step, turnID: step.turnID ?? turnId })
+        const text = checkCall && step.kind === "goal_complete"
+          ? JSON.stringify({ verification_call_id: checkCall, verification_seq: th.events.at(-1)?.seq }) : step.text
+        this.push(th, { ...step, text, turnID: step.turnID ?? turnId })
         if (i === steps.length - 1) this.flushMockQueue(th)
       }, i * this.tickMs)
     })
@@ -640,6 +655,7 @@ export class MockHost {
   }
 
   push(th: MockThread, step: Step) {
+    advanceMockGoalVerification(th, step)
     const ev = this.event(th, step)
     th.events.push(ev)
     for (const w of this.watchers) {
@@ -651,7 +667,7 @@ export class MockHost {
         op: OpEvent,
         thread_id: th.id,
         event: ev,
-        status: { running: th.running, graph_replay_mode: th.graphReplayMode, waiting: th.waiting, wake: mockWake(th), followups: th.followups, awaiting_continue: mockAwaitingContinue(th), turn_id: mockTurnID(th) },
+        status: { running: th.running, retryable_turn_id: mockRetryableTurn(th), graph_replay_mode: th.graphReplayMode, waiting: th.waiting, wake: mockWake(th), followups: th.followups, awaiting_continue: mockAwaitingContinue(th), turn_id: mockTurnID(th), goal_verification: th.goalVerification },
       })
     }
   }
@@ -679,26 +695,7 @@ export class MockHost {
         callID = "call-" + this.calls
       }
     }
-    return {
-      thread_id: th.id,
-      turn_id: step.turnID,
-      seq: streamed ? 0 : this.seq,
-      kind: step.kind,
-      message_id: step.messageID,
-      agent_id: step.agentID,
-      source_thread_id: step.sourceThreadID,
-      source_turn_id: step.sourceTurnID,
-      role: step.role,
-      text: step.text ?? "",
-      tool_call_id: callID,
-      generated_image: step.generatedImage,
-      graph_source: mockGraphMeta().graph_correction_available && Boolean(step.turnID && step.text && !step.err) &&
-        ["user_message", "steer", "agent_message"].includes(step.kind) || undefined,
-      has_images: step.imageIDs?.length ? true : undefined,
-      image_ids: step.imageIDs,
-      err: step.err, schedule_quiet: step.scheduleQuiet,
-      created_at: step.at ?? new Date().toISOString(),
-    }
+    return mockTurnEvent(th.id, streamed ? 0 : this.seq, callID, Boolean(mockGraphMeta().graph_correction_available), step)
   }
 
   later(fn: () => void, delay: number) {
@@ -836,6 +833,14 @@ export class MockLink {
         if (saving && !this.host.updateTimeoutSettings(req.timeout_settings)) return this.ok({ id, ok: false, code: "bad_request" })
         return this.ok({ id, timeout_settings: this.host.readTimeoutSettings() })
       }
+      case OpGetCompletionLimit:
+      case OpSetCompletionLimit: {
+        const saving = req.op === OpSetCompletionLimit
+        if (saving && !this.host.updateCompletionLimit(req.max_completion_tokens)) {
+          return this.ok({ id, ok: false, code: "bad_request" })
+        }
+        return this.ok({ id, max_completion_tokens: this.host.readCompletionLimit() })
+      }
       case OpCatalog:
         return this.ok({
           model_policy: { mode: "local", configurable: true, ready: true, scope: "local" },
@@ -900,6 +905,11 @@ export class MockLink {
         const hiddenHistory = ["hidden", "streamed-agents"].includes(new URLSearchParams(location.search).get("history") ?? "") && th?.id === "t-live"
         return this.ok({ id, thread_id: th?.id, events: workerCollectionPaged() && th?.id === "t-live" ? th.events.slice(0, -2).filter((event) => !req.before || event.seq < req.before) : hiddenHistory ? th.events.slice(0, 1) : [], more: false })
       }
+      case OpGoalVerificationReceipt: {
+        const th = thread()
+        const file_chunk = th && mockGoalVerificationReceipt(th.events, req)
+        return file_chunk ? this.ok({ id, file_chunk }) : this.missing(id)
+      }
       case OpStart:
         return this.ok({ id, threads: [this.host.view(this.host.begin(req.text ?? ""))] })
       case OpDeliver: {
@@ -921,6 +931,7 @@ export class MockLink {
         const steerSeq = this.host.insertMockSteer(th, item?.text ?? req.text ?? "", turnId, preempted)
         return this.ok({ id, delivery: { turn_id: turnId, steer_seq: steerSeq, preempted }, followups: th.followups ?? [] })
       }
+      case OpRetryFailed: return mockRetryFailed(this.host, thread(), req, id)
       case OpEditInput: return mockEditInput(thread(), req, id, this.host)
       case OpSend:
       case OpAnswer:
@@ -986,17 +997,4 @@ export class MockLink {
 
 export function mockLink(): MockLink {
   return new MockLink()
-}
-
-/** A saved link the boot path will accept, so the walkthrough starts on the
- *  inbox rather than the scan screen. */
-export function mockSavedLink() {
-  return {
-    hubURL: "http://127.0.0.1:0",
-    ticket: MOCK_FLAG,
-    hostPub: "A".repeat(43),
-    sessionID: "ab".repeat(16),
-    fingerprint: "walkthrough",
-    label: MOCK_HOST,
-  }
 }

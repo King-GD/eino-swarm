@@ -2,6 +2,7 @@ package remote
 
 import (
 	"encoding/json"
+	"strings"
 	"unicode/utf8"
 
 	swarm "github.com/LubyRuffy/eino-swarm"
@@ -54,6 +55,8 @@ func eventView(ev store.Event, cfg config.RemoteConfig) EventView {
 		text = ""
 	case "generation_interrupted", "generation_recovered":
 		text = clipGenerationCause(ev.Text, eventChars(cfg))
+	case engine.KindGoalComplete:
+		text = clipGoalCompletion(ev, min(eventChars(cfg), config.DefaultRemoteEventChars))
 	case "tool_delta":
 		text = truncate(oneLine(ev.Text), summaryChars(cfg))
 	case "usage", "session_memory":
@@ -127,6 +130,15 @@ func encodeEventPushStatus(path, sessionID, threadID string, ev store.Event, cfg
 		}
 		view.GraphSource = false
 		if view.Text == "" || view.Text == "…" {
+			if st != nil && st.Followups != nil {
+				// The queue has its own sync path. Keep the stored event and
+				// other watch state when the combined queue exceeds one frame.
+				withoutFollowups := *st
+				withoutFollowups.Followups = nil
+				st = &withoutFollowups
+				view = eventView(ev, cfg)
+				continue
+			}
 			if len(view.ImageIDs) != 0 {
 				view.ImageIDs = nil
 				continue
@@ -142,7 +154,8 @@ func encodeEventPushStatus(path, sessionID, threadID string, ev store.Event, cfg
 			return nil, false
 		}
 		n := utf8.RuneCountInString(view.Text)
-		if n <= 1 {
+		if n <= 2 {
+			// One rune plus the clipping marker is still two runes.
 			view.Text = ""
 			continue
 		}
@@ -163,4 +176,22 @@ func clipGenerationCause(text string, limit int) string {
 	}
 	clipped, _ := json.Marshal(body)
 	return string(clipped)
+}
+
+func clipGoalCompletion(ev store.Event, limit int) string {
+	clipped := truncate(ev.Text, limit)
+	if clipped == ev.Text || ev.AgentID != swarm.DefaultManagerID || ev.TurnID == "" {
+		return clipped
+	}
+	// The optional prose must not truncate the committed result reference.
+	var proof struct {
+		CallID string `json:"verification_call_id"`
+		Seq    int64  `json:"verification_seq"`
+	}
+	if json.Unmarshal([]byte(ev.Text), &proof) != nil || strings.TrimSpace(proof.CallID) == "" ||
+		len(proof.CallID) > config.DefaultRemoteSummaryChars || proof.Seq <= 0 || proof.Seq >= ev.Seq {
+		return clipped
+	}
+	encoded, _ := json.Marshal(proof)
+	return string(encoded)
 }

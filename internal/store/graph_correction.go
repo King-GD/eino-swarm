@@ -249,11 +249,12 @@ func (w *graphCorrectionWriter) addCorrectionLink(in graph.Correction, receipt *
 func (w *graphCorrectionWriter) correctionEndpoint(input *graph.CorrectionEndpoint) (string, error) {
 	id := input.ID
 	if id == "" {
-		kind := w.cat.Kind(input.Kind)
+		subject := graph.ClassifyRepositorySubject(graph.SubjectInput{Kind: input.Kind, Attrs: input.Attrs})
+		kind := w.cat.Kind(subject.Kind)
 		if kind == nil {
 			return "", fmt.Errorf("%w: unknown endpoint kind %q", graph.ErrInvalid, input.Kind)
 		}
-		attrs, err := kind.Clean(input.Attrs)
+		attrs, err := kind.Clean(subject.Attrs)
 		if err != nil {
 			return "", err
 		}

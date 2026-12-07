@@ -59,7 +59,7 @@ func (s *Server) listMessageHistory(c *gin.Context, threadID string, before int6
 	})
 	if err == nil && before == 0 {
 		var roster []store.Event
-		roster, err = st.ListRosterEvents(threadID)
+		roster, err = st.ListRosterIdentities(threadID)
 		page.Roster = rosterOutsidePage(roster, page.Events)
 	}
 	if err != nil {
@@ -102,7 +102,7 @@ func readMessageHistory(db *gorm.DB, threadID string, before int64, limit int) (
 	for cursor := before; ; {
 		var rows []historyScanRow
 		if err := reader.before(cursor).Where("seq >= ?", floor).
-			Select("events.*, "+scheduledHistoryUser+" AS scheduled_user", engine.KindUser, true).
+			Select(store.ClientEventColumns+", "+scheduledHistoryUser+" AS scheduled_user", engine.KindUser, true).
 			Order("seq desc").Limit(maxLogLimit).Scan(&rows).Error; err != nil {
 			return page, err
 		}
@@ -149,7 +149,7 @@ func (r historyReader) before(seq int64) *gorm.DB {
 }
 
 func (r historyReader) activeTail(page messageHistory, limit int) (messageHistory, error) {
-	if err := r.query().Order("seq desc").Limit(limit + 1).Find(&page.Events).Error; err != nil {
+	if err := r.query().Select(store.ClientEventColumns).Order("seq desc").Limit(limit + 1).Find(&page.Events).Error; err != nil {
 		return page, err
 	}
 	page.HasMore = len(page.Events) > limit

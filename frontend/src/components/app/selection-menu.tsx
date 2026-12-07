@@ -11,6 +11,7 @@ import {
   nextMenuSelection,
   readTextSelection,
   type PageSelection,
+  type SelectedMessageRef,
 } from "@/lib/selection"
 import { englishSelection } from "@/lib/selection-language"
 import type { GraphCorrectionSourceDraft } from "@/lib/graph/corrections"
@@ -39,7 +40,7 @@ export function SelectionMenu({
 }: {
   threadId?: string
   onAdd: (text: string) => void
-  onAsk?: (text: string) => void
+  onAsk?: (text: string, source?: SelectedMessageRef) => void
   onGraphCorrection?: (source: GraphCorrectionSourceDraft) => void
 }) {
   const t = useT()
@@ -296,7 +297,7 @@ export function SelectionMenu({
             variant="ghost"
             size="sm"
             onMouseDown={(event) => event.preventDefault()}
-            onClick={() => choose(onAsk)}
+            onClick={() => choose((text) => onAsk(text, graphSource && { turn_id: graphSource.turnId, seq: graphSource.seq }))}
           >
             <MessageSquare />
             {t("selection.sideChat")}

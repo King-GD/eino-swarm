@@ -91,6 +91,9 @@ type Thread struct {
 	// GoalStartedAt is when the current objective was set (not edited).
 	// Nil when there is no goal. The banner uses it as an elapsed clock.
 	GoalStartedAt *time.Time `json:"goal_started_at,omitempty"`
+	// GoalVerificationSeq is the thread event sequence at which the human
+	// last defined the required local check. Older and ordinary goals use zero.
+	GoalVerificationSeq int64 `gorm:"not null;default:0" json:"-"`
 	// GoalAutoTurns counts consecutive runtime-started turns that kept
 	// pursuing an open goal. Human messages reset it only while unpaused.
 	// Hitting the cap sets GoalCapped until an explicit human goal resume.
@@ -208,6 +211,9 @@ type Turn struct {
 	// tools, so an interrupted turn recovers with the graph tools.
 	GraphTools    bool `gorm:"column:work_ledger;not null;default:false" json:"graph_tools"`
 	GraphReadOnly bool `gorm:"column:work_ledger_read_only;not null;default:false" json:"graph_read_only"`
+	// GraphLocalPending is set only at admission. A successful terminal turn
+	// can finish projecting its durable tool receipts after an engine restart.
+	GraphLocalPending bool `gorm:"not null;default:false;index:idx_graph_local_pending,where:graph_local_pending = 1 AND status = 'done'" json:"-"`
 	// GraphReplay walks completed rounds into the graph. Recovery runs that
 	// walk again instead of treating the caption as a new investigation.
 	GraphReplay bool `gorm:"not null;default:false" json:"graph_replay,omitempty"`
@@ -291,7 +297,9 @@ type Event struct {
 // at the producer. The stored event remains available to internal recovery.
 func (e Event) MarshalJSON() ([]byte, error) {
 	type eventWire Event
-	if e.WorkRecordPayload || e.Kind == "engine_restart_checkpoint" {
+	// An empty checkpoint is the conversation projection. Redacting it would
+	// replace that empty body with an omitted-payload marker.
+	if e.WorkRecordPayload || (e.Kind == "engine_restart_checkpoint" && e.Text != "") {
 		e.Text = graph.RedactToolText(e.Text)
 	}
 	return json.Marshal(eventWire(e))

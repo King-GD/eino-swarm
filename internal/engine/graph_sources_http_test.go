@@ -16,6 +16,14 @@ import (
 // sources read carrying limit, and a two-subject write. Keep that shape using
 // offline results, and require the first write itself to commit.
 func TestGraphTraceSourcesCommitOnTheFirstWrite(t *testing.T) {
+	for _, encoding := range []string{"ordinary object", "provider encoded tail"} {
+		t.Run(encoding, func(t *testing.T) {
+			testGraphTraceSourcesCommitOnTheFirstWrite(t, encoding == "provider encoded tail")
+		})
+	}
+}
+
+func testGraphTraceSourcesCommitOnTheFirstWrite(t *testing.T, encodedTail bool) {
 	const idPrefix = "provider-call-0123456789abcdef01234567-"
 	jsonRefPrefix := fmt.Sprintf(`{%q:`, graphSourceRefField)
 	annotated := func(result string) bool {
@@ -74,6 +82,7 @@ func TestGraphTraceSourcesCommitOnTheFirstWrite(t *testing.T) {
 			// Identify the last two exec calls by invocation order. Parallel
 			// results can finish in any order, even for identical tool names.
 			slices.SortFunc(menu.Sources, func(a, b sourceChoice) int { return cmp.Compare(a.CallSeq, b.CallSeq) })
+			var hostnamePassage string
 			for i, call := range calls {
 				result := scriptedToolReceipt(request, idPrefix+call.name)
 				ref := menu.Sources[i].Ref
@@ -82,19 +91,46 @@ func TestGraphTraceSourcesCommitOnTheFirstWrite(t *testing.T) {
 				if (!strings.HasPrefix(result, textHeader) && !strings.HasPrefix(result, jsonHeader)) || !strings.Contains(result, call.result) {
 					t.Errorf("result %q lost its exact ref or tool output", call.name)
 				}
+				if call.name == "hostname" {
+					var offered struct {
+						Passages []store.GraphCitationPassage `json:"__zwai_graph_passages"`
+					}
+					if err := json.Unmarshal([]byte(result), &offered); err != nil {
+						t.Errorf("model result with passages lost its JSON shape: %v", err)
+					}
+					for _, passage := range offered.Passages {
+						if strings.HasPrefix(passage.ID, fmt.Sprintf("%d:p_", ref)) && passage.Label == "stdout" && passage.Text == fmt.Sprintf("%q", call.result) {
+							hostnamePassage = passage.ID
+						}
+					}
+					if hostnamePassage == "" {
+						t.Error("model request omitted a verified matching passage")
+					}
+				}
 			}
-			panelAdmissionCall(w, request, "first-graph-write", ToolUpdateGraph, fmt.Sprintf(`{
-				"subjects":[
-					{"ref":"address","kind":"address","attrs":{"address":"192.0.2.17"},"status":"confirmed","citations":[{"source_ref":%d,"quote":%q}]},
-					{"ref":"hostname","kind":"domain","attrs":{"domain":"example.test"},"status":"confirmed","citations":[{"source_ref":%d,"quote":%q}]}
-				],
-				"links":[{"from":"hostname","to":"address","rel":"has-address","citations":[{"source_ref":%d,"quote":%q}]}]
-			}`, menu.Sources[2].Ref, fmt.Sprintf(`"stdout":%q`, calls[2].result),
-				menu.Sources[3].Ref, fmt.Sprintf(`"stdout":%q`, calls[3].result),
-				menu.Sources[3].Ref, fmt.Sprintf(`"stdout":%q`, calls[3].result)))
+			subjects := fmt.Sprintf(`[
+				{"ref":"address","kind":"address","attrs":{"address":"192.0.2.17"},"status":"confirmed","citations":[{"source_ref":%d,"quote":%q}]},
+				{"ref":"hostname","kind":"domain","attrs":{"domain":"example.test"},"status":"confirmed","citations":[{"passage":%q}]}
+			]`, menu.Sources[2].Ref, fmt.Sprintf(`"stdout":%q`, calls[2].result),
+				hostnamePassage)
+			links := fmt.Sprintf(`[{"from":"hostname","to":"address","rel":"has-address","citations":[{"passage":%q,"quote":%q}]}]`,
+				hostnamePassage, calls[3].result)
+			args := `{"links":` + links + `,"subjects":` + subjects + `}`
+			if encodedTail {
+				// The provider put the remainder of the object into the first
+				// array's value. The real model adapter initially refused it.
+				links = strings.Replace(links, `"citations":`, `"description":"Observed hostname mapping","citations":`, 1)
+				raw, err := json.Marshal(map[string]string{"links": links + `,"subjects":` + subjects + `}`})
+				if err != nil {
+					t.Error(err)
+				}
+				args = string(raw)
+			}
+			panelAdmissionCall(w, request, "first-graph-write", ToolUpdateGraph, args)
 		case 4:
 			receipt := scriptedToolReceipt(request, "first-graph-write")
-			if !strings.Contains(receipt, `"ok":true`) || !strings.Contains(receipt, `"revision":1`) {
+			if !strings.Contains(receipt, `"ok":true`) || !strings.Contains(receipt, `"revision":1`) ||
+				strings.Contains(receipt, `"normalized_arguments":true`) != encodedTail {
 				t.Errorf("the first graph write did not commit: %s", receipt)
 			}
 			writeContextFlowReply(w, request.Stream, map[string]any{"content": "Recorded."}, "stop")
@@ -132,12 +168,16 @@ func TestGraphTraceSourcesCommitOnTheFirstWrite(t *testing.T) {
 	}
 	writes := 0
 	receipts := make(map[string]int64)
+	var hostnameEvidence string
 	for _, ev := range events {
 		if ev.Kind == "tool_result" && strings.HasPrefix(ev.ToolCallID, idPrefix) {
 			if annotated(ev.Text) {
 				t.Error("a model-only source ref leaked into a durable tool event")
 			}
 			receipts[strings.TrimPrefix(ev.ToolCallID, idPrefix)] = ev.Seq
+			if ev.ToolCallID == idPrefix+"hostname" {
+				hostnameEvidence = ev.Text
+			}
 		}
 		if ev.Kind == "tool_call" && strings.HasPrefix(ev.Text, ToolUpdateGraph+"(") {
 			writes++
@@ -166,7 +206,15 @@ func TestGraphTraceSourcesCommitOnTheFirstWrite(t *testing.T) {
 		if len(subject.Evidence) != 1 || subject.Evidence[0].Seq != want || subject.Evidence[0].TurnID != turn.ID ||
 			subject.Evidence[0].ThreadID != thread.ID || subject.Evidence[0].Span == nil {
 			t.Errorf("%s cited %+v, want only its exact passage in event %d", subject.Kind, subject.Evidence, want)
+		} else if subject.Kind == "domain" {
+			span := subject.Evidence[0].Span
+			if span.Start < 0 || span.End > len(hostnameEvidence) || span.End <= span.Start || hostnameEvidence[span.Start:span.End] != fmt.Sprintf("%q", calls[3].result) {
+				t.Errorf("passage-only citation did not bind the exact source bytes: %+v", span)
+			}
 		}
+	}
+	if encodedTail && view.Links[0].Attrs["detail"] != "Observed hostname mapping" {
+		t.Fatal("the recovered relationship lost its original detail")
 	}
 	if evidence := view.Links[0].Evidence; len(evidence) != 1 || evidence[0].Seq != receipts["hostname"] || evidence[0].Span == nil {
 		t.Errorf("link inherited the batch's evidence: %+v", evidence)

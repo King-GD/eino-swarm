@@ -77,36 +77,36 @@ func (p *LinkPump) dispatchTaskPanels(req Request) {
 	req.Op = strings.TrimSpace(req.Op)
 	if len(req.ID) > 128 {
 		req.ID = truncate(req.ID, 128)
-		p.reply(fail(req.ID, p.path, p.sessionID, "bad_request", "invalid panel request identity"))
+		p.reply(fail(req.ID, p.currentPath(), p.sessionID, "bad_request", "invalid panel request identity"))
 		return
 	}
 	if req.V != 0 && req.V != ProtocolV {
-		p.reply(fail(req.ID, p.path, p.sessionID, "bad_version", "unsupported protocol version"))
+		p.reply(fail(req.ID, p.currentPath(), p.sessionID, "bad_version", "unsupported protocol version"))
 		return
 	}
 	if !panelRequestValid(req) || p.eng == nil {
 		req.ID = truncate(req.ID, 128)
-		p.reply(fail(req.ID, p.path, p.sessionID, "bad_request", "invalid panel request identity"))
+		p.reply(fail(req.ID, p.currentPath(), p.sessionID, "bad_request", "invalid panel request identity"))
 		return
 	}
 	p.panelMu.Lock()
 	if p.panelClosed {
 		p.panelMu.Unlock()
-		p.reply(fail(req.ID, p.path, p.sessionID, "transfer_expired", "panel link is closed"))
+		p.reply(fail(req.ID, p.currentPath(), p.sessionID, "transfer_expired", "panel link is closed"))
 		return
 	}
 	var resp Response
 	switch req.Op {
 	case OpTaskPanels:
-		resp = handleTaskPanels(p.eng, req, p.path, p.sessionID)
+		resp = handleTaskPanels(p.eng, req, p.currentPath(), p.sessionID)
 	case OpTaskPanelCancel:
 		if p.panelTransfer == nil || p.panelTransfer.id != req.PanelTransferID {
-			resp = fail(req.ID, p.path, p.sessionID, "transfer_expired", "panel transfer is unavailable")
+			resp = fail(req.ID, p.currentPath(), p.sessionID, "transfer_expired", "panel transfer is unavailable")
 		} else if req.ThreadID != p.panelTransfer.threadID || req.PanelID != p.panelTransfer.panelID {
-			resp = fail(req.ID, p.path, p.sessionID, "bad_request", "panel transfer belongs to another scope")
+			resp = fail(req.ID, p.currentPath(), p.sessionID, "bad_request", "panel transfer belongs to another scope")
 		} else {
 			p.panelTransfer = nil
-			resp = okBase(req.ID, p.path, p.sessionID)
+			resp = okBase(req.ID, p.currentPath(), p.sessionID)
 		}
 	case OpTaskPanelRead:
 		resp = p.readTaskPanelLocked(req)
@@ -116,29 +116,29 @@ func (p *LinkPump) dispatchTaskPanels(req Request) {
 	p.panelMu.Unlock()
 	resp = withHost(resp, p.cfg)
 	if raw, err := json.Marshal(resp); err != nil || len(raw) > plaintextBudget() {
-		resp = fail(req.ID, p.path, p.sessionID, "too_large", "panel reply exceeds the phone frame limit")
+		resp = fail(req.ID, p.currentPath(), p.sessionID, "too_large", "panel reply exceeds the phone frame limit")
 	}
 	p.reply(resp)
 }
 
 func (p *LinkPump) closeTaskPanelLocked(req Request) Response {
 	if req.PanelID == "" || req.PanelTransferID != "" || req.PanelBaseRevision != nil || req.Offset != 0 {
-		return fail(req.ID, p.path, p.sessionID, "bad_request", "invalid panel close request")
+		return fail(req.ID, p.currentPath(), p.sessionID, "bad_request", "invalid panel close request")
 	}
 	if err := requireStartupReady(p.eng, req.Op); err != nil {
-		return mapErr(req.ID, p.path, p.sessionID, err)
+		return mapErr(req.ID, p.currentPath(), p.sessionID, err)
 	}
 	if err := p.eng.CloseTaskPanel(context.Background(), req.ThreadID, req.PanelID); err != nil {
-		return mapErr(req.ID, p.path, p.sessionID, err)
+		return mapErr(req.ID, p.currentPath(), p.sessionID, err)
 	}
 	if transfer := p.panelTransfer; transfer != nil && transfer.threadID == req.ThreadID && transfer.panelID == req.PanelID {
 		p.panelTransfer = nil
 	}
-	return okBase(req.ID, p.path, p.sessionID)
+	return okBase(req.ID, p.currentPath(), p.sessionID)
 }
 
 func (p *LinkPump) readTaskPanelLocked(req Request) Response {
-	failRead := func(code, message string) Response { return fail(req.ID, p.path, p.sessionID, code, message) }
+	failRead := func(code, message string) Response { return fail(req.ID, p.currentPath(), p.sessionID, code, message) }
 	if req.PanelID == "" || req.Offset < 0 || (req.PanelBaseRevision != nil && *req.PanelBaseRevision < 0) {
 		return failRead("bad_request", "invalid panel transfer request")
 	}
@@ -149,7 +149,7 @@ func (p *LinkPump) readTaskPanelLocked(req Request) Response {
 		}
 		panel, change, err := p.eng.Store().TaskPanelReadForTransfer(context.Background(), req.ThreadID, req.PanelID, req.PanelBaseRevision)
 		if err != nil {
-			return mapErr(req.ID, p.path, p.sessionID, err)
+			return mapErr(req.ID, p.currentPath(), p.sessionID, err)
 		}
 		if panel.PluginID == easm.PanelID {
 			panel, change, err = projectEASMPanel(panel, change, req.EASMPanelVersion)
@@ -192,14 +192,14 @@ func (p *LinkPump) readTaskPanelLocked(req Request) Response {
 			if err == nil {
 				err = store.ErrNotFound
 			}
-			return mapErr(req.ID, p.path, p.sessionID, err)
+			return mapErr(req.ID, p.currentPath(), p.sessionID, err)
 		}
 	}
 	if req.Offset > int64(len(transfer.body)) {
 		return failRead("bad_request", "panel offset is beyond the transfer")
 	}
 	end := min(req.Offset+TaskPanelChunkRaw, int64(len(transfer.body)))
-	resp := okBase(req.ID, p.path, p.sessionID)
+	resp := okBase(req.ID, p.currentPath(), p.sessionID)
 	resp.PanelTransfer = &PanelTransferView{ID: transfer.id, ThreadID: transfer.threadID, PanelID: transfer.panelID, Revision: transfer.revision, Size: int64(len(transfer.body)), SHA256: transfer.hash, Offset: req.Offset, NextOffset: end, Data: base64.StdEncoding.EncodeToString(transfer.body[req.Offset:end]), More: end < int64(len(transfer.body))}
 	// A failed first reply must not retire an older valid transfer.
 	raw, err := json.Marshal(withHost(resp, p.cfg))

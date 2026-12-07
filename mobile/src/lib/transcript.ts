@@ -17,7 +17,8 @@ import { iterationConfirmationText, parseIterationConfirmation, settleIterationL
 import { flatten, jsonPreview, looksPacked } from "./tool-preview"
 import { scheduleToolNotice } from "./inbox-preview"
 import { quietScheduleTurns, scheduleCompletionQuiet, scheduleReportOutcome } from "./schedule"
-import { modelBackoffNotice, scheduleAnswerBackoff, type ScheduleAnswerBackoff } from "../../../frontend/src/lib/transcript-backoff"
+import { applyAnswerBackoff, modelBackoffNotice, scheduleAnswerBackoff, type ScheduleAnswerBackoff } from "../../../frontend/src/lib/transcript-backoff"
+import { goalVerification, type GoalVerification } from "../../../frontend/src/lib/goal-verification"
 
 export type BlockKind =
   | "user"
@@ -73,10 +74,11 @@ export type CompactBlock = {
   generation?: GenerationInterruption
   backoff?: ScheduleAnswerBackoff
   confirm?: IterationConfirmation
+  goalVerification?: GoalVerification
 }
 
 export function applyEvent(blocks: CompactBlock[], ev: RemoteEvent): CompactBlock[] {
-  if (ev.kind === "engine_restore") return blocks
+  if (ev.kind === "engine_restore" || ev.kind === "worker_progress") return blocks
   if (ev.kind === "image_generation") {
     const next = imageGeneration(ev, ev.generated_image)
     if (!next) return blocks
@@ -90,10 +92,14 @@ export function applyEvent(blocks: CompactBlock[], ev: RemoteEvent): CompactBloc
   }
   if (ev.kind === "model_backoff") {
     const notice = modelBackoffNotice(ev.text)
-    if (!notice || "traceOnly" in notice || notice.cooldownId && blocks.some((block) => block.cooldownId === notice.cooldownId)) return blocks
+    const backoff = scheduleAnswerBackoff(ev.text)
+    if (!backoff?.recovered && (!notice || "traceOnly" in notice || notice.cooldownId && blocks.some((block) => block.cooldownId === notice.cooldownId))) return blocks
     const id = blockId(ev)
     if (blocks.some((block) => block.id === id)) return blocks
-    return blocks.concat({ id, kind: "notice", text: notice.text, cooldownId: notice.cooldownId, backoff: scheduleAnswerBackoff(ev.text) })
+    const visible = notice && "text" in notice ? notice : undefined
+    return applyAnswerBackoff(blocks, {
+      id, kind: "notice", text: visible?.text ?? "", cooldownId: visible?.cooldownId, backoff, turnId: ev.turn_id, sourceSeq: ev.seq,
+    }, ev.seq, (block) => block.sourceSeq ?? 0)
   }
   if (ev.kind === "resumed" || ev.kind === "restart_resumed") {
     const owners = [...new Set(blocks.map((b) => b.agentId))]
@@ -495,9 +501,13 @@ function applyEventForAgent(blocks: CompactBlock[], ev: RemoteEvent): CompactBlo
       return settled.concat({ id: blockId(ev), kind: cancelled ? "notice" : "error",
         text: code ? imageGenerationLabel(code) : ev.err || ev.text }, ended)
     }
-    case "goal_complete":
-      next.push({ id: blockId(ev), kind: "notice", text: t("notice.goalCompleted") })
+    case "goal_complete": {
+      const notice: CompactBlock = { id: blockId(ev), kind: "notice", text: t("notice.goalCompleted") }
+      const verification = goalVerification(ev)
+      if (verification) Object.assign(notice, { goalVerification: verification, turnId: ev.turn_id, sourceSeq: ev.seq })
+      next.push(notice)
       return next
+    }
     case "workers_collection_resumed":
       next.push({ id: blockId(ev), kind: "notice", text: t("notice.collectionContinued") })
       return next
@@ -577,12 +587,12 @@ function applyEventForAgent(blocks: CompactBlock[], ev: RemoteEvent): CompactBlo
     case "failure_continued": {
       const kept = next.slice()
       for (let i = kept.length - 1; i >= 0; i--) {
-        if (kept[i].kind === "error") {
+        if (kept[i].kind === "error" && kept[i].turnId === ev.turn_id) {
           kept.splice(i, 1)
           break
         }
       }
-      if (ev.text) kept.push({ id: blockId(ev), kind: "notice", text: ev.text, turnId: ev.turn_id })
+      if (ev.text) kept.push({ id: blockId(ev), kind: "notice", text: ev.text, turnId: ev.turn_id, sourceSeq: ev.seq })
       return kept
     }
     case "decision": {

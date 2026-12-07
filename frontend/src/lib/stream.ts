@@ -1,9 +1,10 @@
 import type { SwarmEvent, ThreadStatus } from "./types"
-import { GRAPH_ENRICHMENT_TRACE_KINDS } from "./transcript-trace"
+import { GRAPH_ENRICHMENT_TRACE_KINDS, MODEL_ATTEMPT_REJECTED } from "./transcript-trace"
 import { publishTaskPanelEvent } from "./task-panel-events"
 import type { PanelChange, TaskPanel } from "@/task-panels/types"
 
 import { parseGraphFrame, publishGraphEvent } from "./graph/events"
+import { parseGoalVerificationProgress, type GoalVerificationProgress } from "./goal-verification-progress"
 
 export interface StreamHandlers {
   onEvent: (ev: SwarmEvent) => void
@@ -12,6 +13,7 @@ export interface StreamHandlers {
    *  when the tab opens. `started_at` is the current turn, not the standing
    *  objective — that clock lives on `goal_started_at`. */
   onReady?: (payload: { seq: number; status?: ThreadStatus }) => void
+  onGoalVerification?: (progress: GoalVerificationProgress | null) => void
   onOpen?: () => void
   onClose?: (reason: "error" | "closed") => void
 }
@@ -54,6 +56,7 @@ export const KINDS = [
   "max_iterations",
   "max_iterations_continued",
   "workers_collection_resumed",
+  "worker_progress",
   "workers_collection_declined",
   "model_retry",
   "model_backoff",
@@ -139,7 +142,7 @@ export function subscribeEvents(
 
   // Trace diagnostics use this browser stream. The paired phone keeps its
   // own shared push list and transcript without Trace rows.
-  for (const kind of [...KINDS, ...GRAPH_ENRICHMENT_TRACE_KINDS]) {
+  for (const kind of [...KINDS, ...GRAPH_ENRICHMENT_TRACE_KINDS, MODEL_ATTEMPT_REJECTED]) {
     source.addEventListener(kind, (e) => {
       if (closed) return
       const parsed = parse(e as MessageEvent)
@@ -153,6 +156,14 @@ export function subscribeEvents(
     } catch {
       handlers.onReady?.({ seq: 0 })
     }
+  })
+  source.addEventListener("goal_verification", (event) => {
+    if (closed) return
+    try {
+      const body = JSON.parse((event as MessageEvent).data) as { goal_verification?: unknown } | null
+      const progress = parseGoalVerificationProgress(body?.goal_verification)
+      if (progress !== undefined) handlers.onGoalVerification?.(progress)
+    } catch { /* The next status snapshot can recover this projection. */ }
   })
   // Sharing this connection prevents panels from consuming a third browser
   // HTTP/1 connection per tab and starving draft writes in a second window.

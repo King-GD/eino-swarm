@@ -433,6 +433,7 @@ them and deleting the project removes them with it.
 | `goal_blocked` | bool | true after `block_goal`, or after a pursuing turn has a non-recoverable failure outside the isolated scheduled-check boundary. Ordinary scheduled model/evidence failures do not set this field. Auto-continue stops until an explicit human resume; ordinary sends answer only that message and retain the pause |
 | `goal_block_reason` | text | optional one-line reason from `block_goal`, or the public turn error when a pursuing turn dies before the manager can call it |
 | `goal_started_at` | time | when the current objective was set (not edited). Nil when there is no goal |
+| `goal_verification_seq` | int | the thread event sequence of the current explicitly verified goal. Every Set and Edit commits the mode with the goal and its timeline event. Ordinary and legacy goals use zero. Completion requires a later tool call in the active turn and cites its result in `goal_complete` |
 | `goal_auto_turns` | int | consecutive runtime-started turns that kept pursuing an open goal. A human message resets it only while the goal is pursuing and not paused. Paused human sends retain it; explicit **Start** / resume or a valid `reopen_goal` resets it |
 | `goal_capped` | bool | true after `goal_auto_turns` hit `swarm.goal_max_auto_turns`, or after the human interrupts a pursuing turn. Only an explicit goal resume clears this pause and resets its budget; ordinary sends retain both |
 | `goal_idle` | bool | true after an engine-started continuation finished with no counted tool activity. Auto-continue stops until an explicit goal resume; ordinary sends retain the hold |
@@ -653,6 +654,7 @@ The `id` is the handle the whole troubleshooting story hangs off: the UI shows i
 | `web_execution` | captured Web-tool preference at turn start; restoration and parked workers use it before later conversation/global settings. Old rows remain empty and use the current inherited policy |
 | `nuwa_enabled` | legacy: set only by turns the removed Nuwa mode started. Nothing writes it now; recovery reads it to end such a turn with "the Nuwa mode was removed" instead of resuming it |
 | `work_ledger`, `work_ledger_read_only` | whether this turn had the graph tools (`swarm.graph` on when it started) and whether planning or disabled automatic recording limited them to reading, frozen for recovery. The columns keep the names they had when the same flags froze the removed work tools; the Go fields are `GraphTools` / `GraphReadOnly` and the JSON is `graph_tools` / `graph_read_only`. An interrupted turn with the flag recovers with the graph tools |
+| `graph_local_pending` | new writable turns start with this internal flag. A successful durable completion makes its paired local tool receipts eligible. The automatic pass clears the flag after processing, and a graph clear retires pending work for that task. Older rows default to false |
 | `graph_replay` | this turn records findings from the conversation's completed rounds |
 | `graph_replay_mode` | `local` uses persisted tool results, `semantic_basic` writes subjects and then relationships, and `semantic` runs detailed enrichment |
 | `graph_clear` | explicitly clear the task graph before replay. A local clear's receipt prevents a second clear after restart of the same turn |
@@ -735,8 +737,10 @@ caller record. This event grants no retry allowance and is not an LLM request.
 
 Candidate recovery remains text JSON containing
 `{scope:"schedule_answer",attempt,wait_ms,code,candidate_id,detail?,last_failure?}`. Codes are
-`classification_unavailable`, `classification_invalid` and
-`classification_deferred` (with `wait_ms:0` at any cap). Invalid retry `detail`
+`classification_unavailable`, `classification_invalid`,
+`classification_deferred` and `classification_recovered`. Deferral and
+successful recovery both use `wait_ms:0`. A recovery receipt identifies the
+same candidate as its earlier waits and does not carry candidate prose. Invalid retry `detail`
 is one of `missing_message`, `json`, `trailing`, `claim_list`, `claim_meaning`,
 `claim_shape`, `unspecified_scope_quote`, `scope_quote`, `schedule_id`,
 `quote_not_in_candidate`, `next_run_at` or `decision_response`. Deferred

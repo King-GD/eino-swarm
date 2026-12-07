@@ -34,7 +34,7 @@ func lastTurnWindow(st *store.Store, threadID string, cap int) ([]store.Event, b
 		return nil, len(any) > 0, err
 	}
 	tail := page[len(page)-1].Seq
-	extra, err := st.ListEvents(threadID, tail, cap)
+	extra, err := st.ListClientEvents(threadID, tail, cap)
 	if err != nil {
 		return nil, false, err
 	}
@@ -101,7 +101,7 @@ func handleLog(eng *engine.Engine, cfg config.RemoteConfig, req Request, path, s
 // Keep scanning locally so one Earlier tap reaches actual conversation text.
 func hasPhoneContent(events []store.Event) bool {
 	for _, ev := range events {
-		if !shouldPush(ev.Kind) || ev.Kind == "tool_result" || ev.Kind == "workers_collection_declined" || ev.Kind == "engine_restart_checkpoint" || ev.Kind == engine.KindDesktopRecovery {
+		if !shouldPush(ev.Kind) || ev.Kind == "tool_result" || ev.Kind == "workers_collection_declined" || ev.Kind == "worker_progress" || ev.Kind == "engine_restart_checkpoint" || ev.Kind == engine.KindDesktopRecovery {
 			continue
 		}
 		if ev.Kind == "model_retry" && !phoneRetryNoticeVisible(ev.Text) {

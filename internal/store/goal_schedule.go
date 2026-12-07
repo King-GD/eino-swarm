@@ -21,6 +21,7 @@ type GoalTurnScope struct {
 	TurnID        string
 	Goal          string
 	GoalStartedAt *time.Time
+	Verification  *GoalVerification
 }
 
 func sameGoal(th *Thread, scope GoalTurnScope) bool {
@@ -156,13 +157,18 @@ func (s *Store) CompleteGoalForTurn(scope GoalTurnScope, ev *Event) (bool, error
 				return ErrGoalScheduleConflict
 			}
 		}
-		if err := tx.Model(&Thread{}).Where("id = ?", th.ID).Updates(map[string]any{
+		if th.GoalVerificationSeq != 0 || scope.Verification != nil {
+			if err := verifyGoalCompletion(tx, th, scope, ev); err != nil {
+				return err
+			}
+		}
+		if err := requireGoalWrite(tx.Model(&Thread{}).Where("id = ?", th.ID).Updates(map[string]any{
 			"goal_complete": true, "goal_capped": false, "goal_blocked": false,
 			"goal_block_reason": "", "goal_idle": false, "updated_at": time.Now().UTC(),
-		}).Error; err != nil {
+		})); err != nil {
 			return err
 		}
-		if err := tx.Create(ev).Error; err != nil {
+		if err := requireGoalWrite(tx.Create(ev)); err != nil {
 			return err
 		}
 		changed = true

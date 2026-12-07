@@ -2,6 +2,7 @@ import { SpeechReadButton } from "./speech-read-button"
 import { IterationLimitCard } from "./iteration-limit-card"
 import { BackoffNotice } from "./backoff-notice"
 import { GenerationNotice } from "./generation-notice"
+import { GoalVerificationNotice } from "./goal-verification-notice"
 import {
   ArrowUpToLine,
   ChevronDown,
@@ -495,6 +496,8 @@ const BlockView = memo(function TranscriptBlockView({
       return <IterationLimitCard block={block} />
 
     case "notice":
+      if (block.goalVerification) return <GoalVerificationNotice turnId={block.turnId} proof={block.goalVerification} />
+      if (block.backoff?.resolvedAt) return null
       if (block.backoff) return <BackoffNotice block={block} />
       if (block.generation) return <GenerationNotice block={block} />
       if (block.gatewayChildren) {
@@ -611,7 +614,7 @@ function Answer({ block, threadId, showClock, finalAnswer, completion, onReadAns
   return (
     <div ref={answerRef} tabIndex={finalAnswer ? -1 : undefined} className="group/msg relative min-w-0 py-2" data-testid="assistant-message" data-slot="assistant-message" data-final-answer={finalAnswer || undefined}>
       <div className="md" ref={(node) => graphEvidenceBody(node, threadId, block)}>
-        <MemoMarkdown text={block.text} streaming={block.streaming} indexFiles={finalAnswer} />
+        <MemoMarkdown text={block.text} streaming={block.streaming} />
       </div>
       {showClock ? (
         <MessageMeta at={block.at} timeTestId="assistant-message-time">

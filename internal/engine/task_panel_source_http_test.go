@@ -65,6 +65,17 @@ func TestTaskPanelSourceRunsAndStopsThroughActualManagerHTTP(t *testing.T) {
 			e, fixture := newScheduleCompletionHTTPEngine(t, func(w http.ResponseWriter, _ *http.Request, step int, request scheduleCompletionRequest) {
 				switch step {
 				case 1:
+					// The model must see that another collection replaces the visible results.
+					var description string
+					for _, offered := range request.Tools {
+						if offered.Function.Name == "run_panel_source" {
+							description = offered.Function.Description
+							break
+						}
+					}
+					if !strings.Contains(description, "replaces the panel's results") || strings.Contains(description, "merged into") {
+						t.Errorf("source tool description must explain that a new collection replaces the current results: %q", description)
+					}
 					writeScheduleCompletionTool(w, request, "open_task_panel", `{"plugin_id":"fofa-world-map"}`)
 				case 2:
 					var panel taskpanel.Panel

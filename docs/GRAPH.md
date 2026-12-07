@@ -15,6 +15,8 @@ the picture in `models/graph/GraphPicture.tla`, ordinary answer delivery in
 `models/graph/GraphRecord.tla`, committed revisions in
 `models/graph/GraphRevision.tla`, owner changes in `models/graph/GraphDelivery.tla`,
 and extraction admission and receipts in `models/graph/GraphReplay.tla`.
+`models/graph/GraphLocalProjection.tla` checks automatic local recording,
+including cancellation by a clear and replay after restart.
 
 ## Owner
 
@@ -82,6 +84,16 @@ Use a local `ref` for any new subject participating in a relationship.
 A relative file path stays separate unless a cited paired write proves that
 exact submitted path was written to the recorded absolute path.
 
+New subjects use a shared GitHub address classifier before identity matching.
+Repository roots and supported HTTPS or SSH clone addresses resolve to a single
+`repo` identity using the case-insensitive GitHub owner and repository name.
+Stored display names keep their original spelling. Issue, pull request, branch,
+file, release and reserved site routes stay URL subjects. Ambiguous addresses
+keep their original classification. The rule checks address shape locally and
+does not check remote existence. It applies to new writes through tools,
+extraction and corrections. Existing URL rows and their recorded receipts
+retain their original identity.
+
 **Credentials.** A kind may mark an attribute `secret`. Its value is stored and
 returned only to the model's by-id `read_graph`. The digest, HTTP, phone, panel,
 logs and Trace show the attribute's name, never its value. The same redaction
@@ -97,8 +109,9 @@ Built-in kinds: `ip`, `domain`, `url`, `asset`, `app`, `cert`, `company`, `icp`,
 and a generic `other`.
 `account` is a login that is not a person. The name is the login only; a host
 glued on with `@`, or a bare address, is refused so that host stays its own
-subject. `table` is one table, column or index, named by its qualified name; a
-phrase is refused. `file` is a file or directory, named by its path. A code
+subject. The Chinese interface labels `table` as “数据结构”. It represents one
+table, column or index, named by its qualified name; a phrase is refused.
+`file` is a file or directory, named by its path. A code
 repository stays a `repo`.
 `other` names one thing that has no kind. A name that explains the work, marked
 by a space, a colon, an equals sign or a parenthesis, is refused: that text is a
@@ -115,8 +128,7 @@ name). Normalizers are in `internal/graph/normalize.go`: `ip`, `domain`, `url`,
 **To add a kind**, add an entry to `kinds.json` and, if it needs a normalizer
 that does not exist, add it to `normalize.go` with a test. The panel colours a
 kind by its catalog slot (`--easm-*` tokens in `index.css`). `GET /api/graph/kinds`
-serves the catalog; `internal/graph/crosscheck_test.go` checks the Go and
-front-end copies agree.
+serves the catalog.
 
 ## Links
 
@@ -141,7 +153,9 @@ Bulk search results and directories expanded from file paths are left out when
 only the old replay created or used them. A fetch, another finding, or an attached
 to-do can keep a result in the graph. A legacy physical-address row for an IP
 literal shares the existing same-owner IP node when the canonical key matches;
-its incident links follow the IP node. Original rows and receipts are retained.
+its incident links follow the IP node. Task and project views also omit process
+files and their incident links when the original receipts identify them.
+Project merges use the same view. The stored records and turn receipts remain.
 
 ## To-dos
 
@@ -153,6 +167,12 @@ proposal. Acknowledgements, plans and in-progress receipts cannot establish
 completion. Subjects and links written in the same call that
 settles a to-do are credited to it (`found_by_todo`), which is how the panel
 highlights what a to-do touched.
+
+When a live write tries to create a terminal row for a matching unresolved
+action, the tool asks the manager to use the saved ID and version. A generic
+success or a structured result that reports work still underway cannot prove
+completion. The manager uses the existing task interaction to check that the
+cited result answers the same action, including its scope and verification.
 
 **Evidence.** Each new assertion supplies its own
 `citations: [{source_ref, quote}]`. Use an exact contiguous excerpt that
@@ -181,10 +201,29 @@ ring is a static dashed one.
 ## Reading, writing and extraction
 
 With the graph enabled, a new ordinary turn offers `update_graph` to the
-manager from its first request. The model decides whether a fact or relation
-is worth keeping. The answer is admitted independently of graph coverage.
+manager from its first request. The manager records supported subjects and
+directed relationships and checks relevant open to-dos when results arrive.
+It writes the outcome with the existing to-do ID, version and evidence. The
+answer is admitted independently of graph coverage. The host makes no extra
+model request solely to record the graph.
 Workers, planning turns, and resumed turns that started read-only can read
 existing records.
+
+After an eligible new turn completes, local recording automatically applies
+supported paired file and web fetch receipts from that turn. It uses the same
+source keys as manual replay and publishes ordinary graph revisions. It does
+not execute the tools again or infer to-do completion. Pending work survives a
+restart. Clearing a task's graph cancels its pending automatic recording. Older
+turns are still available to explicit extraction.
+
+The task's bound `work/` directory holds intermediate files. When a paired
+agent write is the first recorded operation on a file there, work records skip
+that file and the links to it. Reading the file back keeps its tool receipt
+without making it a graph subject. The same rule applies to model writes.
+An earlier successful read or edit keeps existing material eligible. An exact
+absolute or task-relative path named by the user also keeps the file eligible.
+Deliverables under `results/`, files outside the bound work directory and
+older files without enough provenance keep the existing rules.
 
 The ordinary write tool schema requires a `links` array for new relationships.
 Give each new subject used by a relationship a `ref`. The evidence must support
@@ -198,18 +237,36 @@ in one batch. The catalog uses
 When an ordinary write creates an `address` subject containing an exact IP
 literal, the host files it under `ip` and keeps the local ref and citations.
 
+The writer can recover a provider-encoded array or a flattened tail of complete
+arrays when every array has a single unambiguous definition. A relationship's
+top-level `description` can supply `attrs.detail`, and a top-level subject
+`name` or `title` can supply the same attribute if its kind declares it.
+Conflicting values and incomplete data are refused. Recovered arguments go
+through the original evidence, identity, version and transaction checks.
+Trace keeps the refusal or the commit receipt and omits the opaque array
+text, which can contain private evidence.
+After two consecutive identical refusals or four refusals against the same
+evidence, the running manager suspends graph writes. It can still read the
+graph, use its other tools and publish its answer. A distinct eligible
+tool result with a durable receipt can reopen graph writes.
+
 The model receives a `Graph source ref` header on recent text results it can
-cite, or a `__zwai_graph_source_ref` field in a JSON object. These are present
-only in the model request. Use the number as `source_ref` with a short exact supporting quote
-on each item in `update_graph`.
+cite, or a `__zwai_graph_source_ref` field in a JSON object. For up to four
+recent tool results the model also receives bounded, verified passages already
+visible in its input. Short adjacent passages can each have a selector within
+the same text budget. Use just the offered `passage` ID when the entire passage
+supports the item. The ID binds the source, so omit the separate `source_ref`.
+To quote a result directly, supply `source_ref` and a short exact `quote`.
+The annotations are only present in the model request.
 `read_graph({"sources":true})` provides a lookup for refs missing from the request. It
 lists up to 16 eligible results, newest first, with their short numeric `ref`,
 tool name and original call order (`call_seq`). Ref numbers stay stable when
 newer results arrive.
-For repeated text, `read_graph({"sources":true,"source_ref":N})` returns
-bounded verbatim passages of that result. Choose a `passage` ID and include it
-alongside the same `source_ref` and an exact quote. The quote must occur once
-in the chosen passage. The host revalidates the exact source and byte range.
+For another passage, `read_graph({"sources":true,"source_ref":N})` returns
+bounded verbatim passages of that result. A legacy passage ID can still be
+used with its original `source_ref`. If supplied for an offered passage, a
+quote must occur once in the chosen passage and any separate source reference
+must agree with the ID. The host revalidates the exact source and byte range.
 Passage text is available to the calling model and omitted from graph tool
 diagnostics and persisted tool payloads.
 The host checks the complete call and result within the caller's conversation,
@@ -266,7 +323,10 @@ an answer.
   show the last component of the path, with the complete path in node details.
   The canvas places labels according to zoom, visible space, and overlap with
   nodes and other labels. Hovered, selected and to-do-highlighted nodes have
-  priority. Clicking a to-do
+  priority. Directed edges label their factual relationship where there is room.
+  Selecting a subject shows its full directed relationships. To-do states are
+  readable as text, and only a matching active turn animates a doing item.
+  Clicking a to-do
   highlights its subject and the batch that settled it; clicking a subject
   filters the list to its to-dos.
 
@@ -295,10 +355,9 @@ an answer.
   long name takes up to two lines before it is cut.
 
   In the task graph, **Update work records** opens a draft from selected text
-  in a saved message. Select the final answer's body to cite it. The file
-  list below the body is generated by the interface. A new relationship can
-  also start from the work records panel with an empty draft. Select an
-  existing relationship from a subject's details to edit it, replace it with
+  in a saved message. Select the final answer's body to cite it. A new
+  relationship can also start from the work records panel with an empty draft.
+  Select an existing relationship from a subject's details to edit it, replace it with
   a corrected relationship, or withdraw it with a reason. A saved draft is a
   human decision. Its optional source
   points to the selected original bytes in that task. A correction without
@@ -323,7 +382,8 @@ an answer.
   pair keeps its direct receipt and can gain its task link on resume. A file and
   its optional task link commit together with the completion receipt. Older
   receipts remain valid, including a pending file result whose original pair
-  had already committed. A completed source is skipped on later runs.
+  had already committed. A skipped process file receives a completion receipt
+  with no graph items. Subsequent replay and automatic recovery reuse it.
   Appending preserves historical records and receipts. The explicit clear
   choice deletes them, including any records local replay
   cannot reconstruct, and starts with a fresh set of source receipts. Its

@@ -20,7 +20,7 @@ type graphTransfer struct {
 
 func (p *LinkPump) graphTransferReply(req Request) Response {
 	refuse := func(code, message string) Response {
-		return fail(truncate(req.ID, 128), p.path, p.sessionID, code, message)
+		return fail(truncate(req.ID, 128), p.currentPath(), p.sessionID, code, message)
 	}
 	if req.V != 0 && req.V != ProtocolV {
 		return refuse("bad_version", "unsupported protocol version")
@@ -40,7 +40,7 @@ func (p *LinkPump) graphTransferReply(req Request) Response {
 			return refuse("bad_request", "first graph chunk must start at zero")
 		}
 		p.graphTransfer = nil
-		reply := readPhoneGraph(p.eng, req, p.path, p.sessionID)
+		reply := readPhoneGraph(p.eng, req, p.currentPath(), p.sessionID)
 		if !reply.OK {
 			return reply
 		}
@@ -73,25 +73,25 @@ func (p *LinkPump) graphTransferReply(req Request) Response {
 		}
 		if req.Op == OpGraphCancel {
 			p.graphTransfer = nil
-			return okBase(req.ID, p.path, p.sessionID)
+			return okBase(req.ID, p.currentPath(), p.sessionID)
 		}
 		if req.Offset >= int64(len(transfer.body)) || req.Offset%FileChunkRaw != 0 {
 			return refuse("bad_request", "invalid graph chunk offset")
 		}
 		if err := requireGraphScope(context.Background(), p.eng, req); err != nil {
 			p.graphTransfer = nil
-			return mapErr(req.ID, p.path, p.sessionID, err)
+			return mapErr(req.ID, p.currentPath(), p.sessionID, err)
 		}
 		if err := checkGraphGeneration(p.eng, transfer.generation); err != nil {
 			p.graphTransfer = nil
-			return mapErr(req.ID, p.path, p.sessionID, err)
+			return mapErr(req.ID, p.currentPath(), p.sessionID, err)
 		}
 	}
 
 	transfer := p.graphTransfer
 	start := int(req.Offset)
 	end := min(start+FileChunkRaw, len(transfer.body))
-	reply := okBase(req.ID, p.path, p.sessionID)
+	reply := okBase(req.ID, p.currentPath(), p.sessionID)
 	reply.DataGeneration = &transfer.generation
 	reply.Graph = &GraphReply{Owner: transfer.threadID + transfer.projectID, Revision: transfer.revision, Chunk: &GraphChunk{
 		ID: transfer.id, Size: len(transfer.body), Offset: start, NextOffset: end,

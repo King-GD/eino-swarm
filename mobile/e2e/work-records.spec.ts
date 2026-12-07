@@ -4,7 +4,19 @@ import { writeFile } from "node:fs/promises"
 type GraphStage = HTMLDivElement & { __graphLinks?: () => { from: string; to: string; scope: boolean }[] }
 
 test("paired phones open the work graph and honor the PC setting", async ({ page }, info) => {
-  await page.addInitScript(() => localStorage.setItem("zwai.phone.locale", "en"))
+  await page.addInitScript(() => {
+    localStorage.setItem("zwai.phone.locale", "en")
+    const prototype = CanvasRenderingContext2D.prototype
+    const { clearRect, fillText } = prototype
+    prototype.clearRect = function (...args) {
+      ;(this.canvas as HTMLCanvasElement & { labels?: string[] }).labels = []
+      clearRect.apply(this, args)
+    }
+    prototype.fillText = function (...args) {
+      ;(this.canvas as HTMLCanvasElement & { labels?: string[] }).labels?.push(args[0])
+      fillText.apply(this, args)
+    }
+  })
   await page.goto("/?mock=1&tick=0&graph=on")
   const entry = page.getByRole("button", { name: "Work records", exact: true })
   await entry.click()
@@ -13,6 +25,9 @@ test("paired phones open the work graph and honor the PC setting", async ({ page
   // The real force-graph draws on a canvas; a blank one means the shared view broke on the phone.
   const canvas = panel.locator("canvas").first()
   await expect(canvas).toBeVisible()
+  await expect.poll(() => canvas.evaluate((el) => (el as HTMLCanvasElement & { labels?: string[] }).labels)).toEqual(
+    expect.arrayContaining(["owns", "was"]),
+  )
   const legend = panel.getByRole("list", { name: "Subject kinds" })
   await expect(legend).toBeVisible()
   const names = await legend.getByRole("listitem").locator("button").evaluateAll((items) =>
@@ -20,9 +35,12 @@ test("paired phones open the work graph and honor the PC setting", async ({ page
   expect(names).toEqual(["Domain · 2", "org · 1"])
   const todos = panel.getByRole("list", { name: "To-dos" })
   await expect(todos.getByRole("listitem")).toHaveCount(2)
-  await expect(todos.getByRole("button", { name: /Identify the organisation/ })).toBeVisible()
-  await todos.getByRole("button", { name: /List its domains/ }).click()
-  await expect(todos.getByRole("button", { name: /List its domains/ })).toHaveAttribute("aria-pressed", "true")
+  const identify = todos.getByRole("button", { name: /Identify the organisation/ })
+  const domains = todos.getByRole("button", { name: /List its domains/ })
+  await expect(identify.getByText("Done", { exact: true })).toBeVisible()
+  await expect(domains.getByText("Open", { exact: true })).toBeVisible()
+  await domains.click()
+  await expect(domains).toHaveAttribute("aria-pressed", "true")
   await writeFile(info.outputPath("phone-work-records.png"), await page.screenshot(), { mode: 0o600 })
 
   await page.getByRole("button", { name: "Back", exact: true }).click()

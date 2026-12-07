@@ -29,6 +29,7 @@ const (
 	OpStart               = "start"
 	OpSend                = "send"
 	OpEditInput           = "edit_input"
+	OpRetryFailed         = "retry_failed"
 	OpDeliver             = "deliver"
 	OpSteer               = "steer"
 	OpStop                = "stop"
@@ -52,6 +53,8 @@ const (
 	OpRefreshCatalog      = "refresh_catalog"
 	OpGetTimeouts         = "get_timeouts"
 	OpSetTimeouts         = "set_timeouts"
+	OpGetCompletionLimit  = "get_completion_limit"
+	OpSetCompletionLimit  = "set_completion_limit"
 	OpTune                = "tune"
 	OpPut                 = "put"
 	OpFollowupDrop        = "followup_drop"
@@ -85,6 +88,8 @@ const (
 	OpAudioChunk          = "audio_chunk"
 	OpAudioCancel         = "audio_cancel"
 )
+
+const OpGoalVerificationReceipt = "goal_verification_receipt"
 
 // GroupRecent is the inbox section for conversations with no project.
 const GroupRecent = "recent"
@@ -202,7 +207,9 @@ type Request struct {
 
 	ProjectPatch    json.RawMessage `json:"project_patch,omitempty"`
 	TimeoutSettings json.RawMessage `json:"timeout_settings,omitempty"`
-	timeoutInvalid  bool
+	// MaxCompletionTokens raises or lowers the host output budget from a phone.
+	MaxCompletionTokens *int `json:"max_completion_tokens,omitempty"`
+	timeoutInvalid      bool
 }
 
 // Response is what the PC replies. Path and SessionID are pairlink
@@ -281,6 +288,7 @@ type Response struct {
 	ComposerPredictions *bool                     `json:"composer_predictions,omitempty"`
 	MemoryAvailable     *bool                     `json:"memory_available,omitempty"`
 	TimeoutSettings     *config.TimeoutSettings   `json:"timeout_settings,omitempty"`
+	MaxCompletionTokens *int                      `json:"max_completion_tokens,omitempty"`
 	WebExecutionStatus  *tools.WebExecutionStatus `json:"web_execution_status,omitempty"`
 }
 
@@ -371,6 +379,8 @@ type PutView struct {
 }
 
 type WatchStatus struct {
+	*engine.GoalVerificationUpdate
+	RetryableTurnID  string          `json:"retryable_turn_id,omitempty"`
 	Running          bool            `json:"running,omitempty"`
 	TurnID           string          `json:"turn_id,omitempty"`
 	GraphReplayMode  string          `json:"graph_replay_mode,omitempty"`
@@ -465,28 +475,29 @@ type RunningView struct {
 }
 
 type ThreadDetail struct {
-	Unread          bool         `json:"unread"`
-	CompletedSeq    int64        `json:"completed_seq"`
-	ID              string       `json:"id"`
-	ProjectID       string       `json:"project_id,omitempty"`
-	Title           string       `json:"title"`
-	Goal            string       `json:"goal,omitempty"`
-	GoalOn          bool         `json:"goal_on,omitempty"`
-	GoalComplete    bool         `json:"goal_complete,omitempty"`
-	GoalBlocked     bool         `json:"goal_blocked,omitempty"`
-	GoalBlockReason string       `json:"goal_block_reason,omitempty"`
-	GoalCapped      bool         `json:"goal_capped,omitempty"`
-	GoalIdle        bool         `json:"goal_idle,omitempty"`
-	GoalStartedAt   string       `json:"goal_started_at,omitempty"`
-	PlanOn          bool         `json:"plan_on,omitempty"`
-	ProviderID      string       `json:"provider_id,omitempty"`
-	Model           string       `json:"model,omitempty"`
-	Reasoning       string       `json:"reasoning,omitempty"`
-	WebExecution    string       `json:"web_execution,omitempty"`
-	Waiting         bool         `json:"waiting,omitempty"`
-	Wake            *WakeView    `json:"wake,omitempty"`
-	Running         *RunningView `json:"running,omitempty"`
-	Turns           []TurnView   `json:"turns,omitempty"`
+	GoalVerification *store.GoalVerificationProgress `json:"goal_verification"`
+	Unread           bool                            `json:"unread"`
+	CompletedSeq     int64                           `json:"completed_seq"`
+	ID               string                          `json:"id"`
+	ProjectID        string                          `json:"project_id,omitempty"`
+	Title            string                          `json:"title"`
+	Goal             string                          `json:"goal,omitempty"`
+	GoalOn           bool                            `json:"goal_on,omitempty"`
+	GoalComplete     bool                            `json:"goal_complete,omitempty"`
+	GoalBlocked      bool                            `json:"goal_blocked,omitempty"`
+	GoalBlockReason  string                          `json:"goal_block_reason,omitempty"`
+	GoalCapped       bool                            `json:"goal_capped,omitempty"`
+	GoalIdle         bool                            `json:"goal_idle,omitempty"`
+	GoalStartedAt    string                          `json:"goal_started_at,omitempty"`
+	PlanOn           bool                            `json:"plan_on,omitempty"`
+	ProviderID       string                          `json:"provider_id,omitempty"`
+	Model            string                          `json:"model,omitempty"`
+	Reasoning        string                          `json:"reasoning,omitempty"`
+	WebExecution     string                          `json:"web_execution,omitempty"`
+	Waiting          bool                            `json:"waiting,omitempty"`
+	Wake             *WakeView                       `json:"wake,omitempty"`
+	Running          *RunningView                    `json:"running,omitempty"`
+	Turns            []TurnView                      `json:"turns,omitempty"`
 }
 
 type TurnView struct {

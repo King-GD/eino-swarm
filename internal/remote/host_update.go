@@ -52,25 +52,25 @@ func (p *LinkPump) withHostUpdateMeta(resp Response) Response {
 
 func (p *LinkPump) dispatchHostUpdate(req Request) {
 	if req.V != 0 && req.V != ProtocolV {
-		p.reply(fail(req.ID, p.path, p.sessionID, "bad_version", "unsupported protocol version"))
+		p.reply(fail(req.ID, p.currentPath(), p.sessionID, "bad_version", "unsupported protocol version"))
 		return
 	}
 	if p.hostUpdateAccess == nil {
-		p.reply(fail(req.ID, p.path, p.sessionID, "link_required", "host updates require a paired phone"))
+		p.reply(fail(req.ID, p.currentPath(), p.sessionID, "link_required", "host updates require a paired phone"))
 		return
 	}
 	service, version, authorized := p.hostUpdateAccess()
 	if !authorized {
-		p.reply(hostUpdateFailure(req, p.path, p.sessionID, update.ErrHostUpdateUnauthorized))
+		p.reply(hostUpdateFailure(req, p.currentPath(), p.sessionID, update.ErrHostUpdateUnauthorized))
 		return
 	}
 	if service == nil {
-		p.reply(hostUpdateFailure(req, p.path, p.sessionID, update.ErrHostUpdateUnsupported))
+		p.reply(hostUpdateFailure(req, p.currentPath(), p.sessionID, update.ErrHostUpdateUnsupported))
 		return
 	}
 	op := strings.TrimSpace(req.Op)
 	if err := requireStartupReady(p.eng, op); err != nil {
-		p.reply(mapErr(req.ID, p.path, p.sessionID, err))
+		p.reply(mapErr(req.ID, p.currentPath(), p.sessionID, err))
 		return
 	}
 	if op == OpHostUpdateCheck {
@@ -92,21 +92,21 @@ func (p *LinkPump) dispatchHostUpdate(req Request) {
 		info, err = service.Status(req.OperationID)
 	}
 	if err != nil {
-		p.reply(hostUpdateFailure(req, p.path, p.sessionID, err))
+		p.reply(hostUpdateFailure(req, p.currentPath(), p.sessionID, err))
 		return
 	}
-	resp := okBase(req.ID, p.path, p.sessionID)
+	resp := okBase(req.ID, p.currentPath(), p.sessionID)
 	resp.HostUpdate, resp.HostVersion = &info, version
 	resp.Startup, _ = p.eng.StartupStatus()
 	if op == OpHostUpdateStatus && p.hostUpdateTrial != nil {
 		if trial := p.hostUpdateTrial(); trial != nil {
 			if currentService, _, current := p.hostUpdateAccess(); !current || currentService != service {
-				p.reply(hostUpdateFailure(req, p.path, p.sessionID, update.ErrHostUpdateUnauthorized))
+				p.reply(hostUpdateFailure(req, p.currentPath(), p.sessionID, update.ErrHostUpdateUnauthorized))
 				return
 			}
 			challenge, err := trial(req.OperationID, req.HostUpdateChallenge, p.deviceFP)
 			if err != nil {
-				p.reply(hostUpdateFailure(req, p.path, p.sessionID, err))
+				p.reply(hostUpdateFailure(req, p.currentPath(), p.sessionID, err))
 				return
 			}
 			resp.HostUpdateChallenge = challenge
@@ -138,7 +138,7 @@ func (p *LinkPump) startHostUpdateCheck(req Request, service *update.HostService
 	p.mu.Lock()
 	if p.hostCheckClosed || p.hostCheckCancel != nil {
 		p.mu.Unlock()
-		p.reply(hostUpdateFailure(req, p.path, p.sessionID, update.ErrBusy))
+		p.reply(hostUpdateFailure(req, p.currentPath(), p.sessionID, update.ErrBusy))
 		return
 	}
 	ctx, cancel := context.WithCancel(p.linkContext)
@@ -159,7 +159,7 @@ func (p *LinkPump) startHostUpdateCheck(req Request, service *update.HostService
 		if result.Offer != nil {
 			offer.Offer = &hostUpdateVersion{Version: result.Offer.Version}
 		}
-		resp := okBase(req.ID, p.path, p.sessionID)
+		resp := okBase(req.ID, p.currentPath(), p.sessionID)
 		resp.HostUpdateOffer = offer
 		p.reply(resp)
 	}()

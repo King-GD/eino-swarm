@@ -1,6 +1,7 @@
 import { create } from "zustand"
 
 import { api, type SideChatExchange } from "@/lib/api"
+import type { SelectedMessageRef } from "@/lib/selection"
 import { errorMessage } from "@/store/toasts"
 
 export const SIDE_CHAT_QUESTION_BYTES = 4096
@@ -26,6 +27,7 @@ interface SideChatSession {
   threadId: string
   question: string
   quote: string
+  quoteSource?: SelectedMessageRef
   exchanges: SideChatExchange[]
   focus: number
   model?: { provider_id: string; model: string }
@@ -36,7 +38,7 @@ interface SideChatSession {
 
 interface SideChatStore {
   session?: SideChatSession
-  open: (threadId: string, options?: { question?: string; quote?: string }) => boolean
+  open: (threadId: string, options?: { question?: string; quote?: string; quoteSource?: SelectedMessageRef }) => boolean
   close: () => void
   cancel: () => void
   edit: (question: string) => void
@@ -46,7 +48,7 @@ interface SideChatStore {
 }
 
 export const useSideChat = create<SideChatStore>((set, get) => ({
-  open: (threadId, { question, quote } = {}) => {
+  open: (threadId, { question, quote, quoteSource } = {}) => {
     const previous = get().session
     const sameThread = previous?.threadId === threadId
     if (sameThread && question && previous.question.trim()) return false
@@ -55,6 +57,7 @@ export const useSideChat = create<SideChatStore>((set, get) => ({
       ...session,
       question: question ?? session.question,
       quote: quote === undefined ? session.quote : clipUTF8(quote, QUOTE_BYTES),
+      quoteSource: quote === undefined ? session.quoteSource : quote ? quoteSource : undefined,
       focus: session.focus + 1,
     } })
     if (!sameThread) previous?.request?.abort()
@@ -78,7 +81,7 @@ export const useSideChat = create<SideChatStore>((set, get) => ({
   },
   clearQuote: () => {
     const session = get().session
-    if (session) set({ session: { ...session, quote: "" } })
+    if (session) set({ session: { ...session, quote: "", quoteSource: undefined } })
   },
   selectModel: (providerId, model) => {
     const session = get().session
@@ -96,6 +99,7 @@ export const useSideChat = create<SideChatStore>((set, get) => ({
       const { answer } = await api.askSideChat(session.threadId, {
         question,
         quote: session.quote || undefined,
+        quote_source: session.quoteSource,
         history: session.exchanges.slice(-HISTORY_PAIRS),
         ...session.model,
       }, request.signal, (delta) => {

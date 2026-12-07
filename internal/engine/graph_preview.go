@@ -110,6 +110,7 @@ func previewGraph(base store.GraphView, batch graph.Batch) store.GraphView {
 			view.More = true
 			continue
 		}
+		subject = graph.ClassifyRepositorySubject(subject)
 		kind := catalog.Kind(subject.Kind)
 		if kind == nil {
 			continue

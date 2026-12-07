@@ -63,28 +63,7 @@ func TestGatewayResponsesConversationContinuesAndRebuilds(t *testing.T) {
 		fmt.Fprintf(w, "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_%d\",\"status\":\"completed\",\"output\":[{\"id\":\"msg_%d\",\"type\":\"message\",\"role\":\"assistant\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"text\":%q,\"annotations\":[]}]}],\"usage\":{\"input_tokens\":2000,\"output_tokens\":3,\"total_tokens\":2003,\"input_tokens_details\":{\"cached_tokens\":%d}}}}\n\n", n, n, answer, (n-1)*384)
 	}))
 	t.Cleanup(upstream.Close)
-	e := newTestEngineAt(t, t.TempDir())
-	e.cfg.Product.Mode = config.ProductModeLocal
-	e.cfg.Swarm.AutoTitle, e.cfg.Swarm.ComposerPredictions = false, false
-	e.cfg.Memory.Enabled, e.cfg.Memory.AutoReview, e.cfg.Memory.AutoDream = false, false, false
-	e.cfg.Personality.Instructions = "Keep the original fixture rule."
-	e.pool = provider.New(e.cfg)
-	const sourceID, modelName = "gateway:responses-fixture", "native-model"
-	source, err := provider.NewAccountSource(sourceID, "Gateway fixture", upstream.URL+"/client/models/v1/gateway", "fixture-key", provider.Catalog{Names: []string{modelName}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	source.SetModelPolicy(true, map[string]string{"conversation": modelName})
-	source.SetCatalogGroup("original")
-	source.SetCapabilities(&provider.SourceCapabilities{Authorized: true, Available: true, Configurable: true,
-		Capabilities: map[string]provider.RoleCapability{
-			"conversation": {Supported: true, Available: true, Configurable: true, Endpoints: []string{"responses"}, ResponsesModes: []string{"native"}, ResponsesDeveloperHistory: 1},
-		}})
-	e.pool.SetLocalAccountSources([]*provider.AccountSource{source})
-	thread, err := e.CreateThread("Gateway Responses fixture", sourceID, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	e, thread := gatewayResponsesFixtureEngine(t, upstream.URL)
 	const firstText = "First append-only turn. "
 	var completed *store.Turn
 	for i, input := range []string{strings.Repeat(firstText, 450), "Second turn.", "Third turn.", "Fourth turn.", "Rules changed.", "Apply the revised rules."} {
@@ -140,4 +119,31 @@ func TestGatewayResponsesConversationContinuesAndRebuilds(t *testing.T) {
 	}
 	t.Logf("PC Gateway Responses request bytes: seed=%d delta=%d expired_delta=%d rebuild=%d next_delta=%d; reported cached tokens=%d",
 		requests[0].Bytes, requests[1].Bytes, requests[2].Bytes, requests[3].Bytes, requests[4].Bytes, calls[0].CachedTokens)
+}
+
+func gatewayResponsesFixtureEngine(t *testing.T, endpoint string) (*Engine, *store.Thread) {
+	t.Helper()
+	e := newTestEngineAt(t, t.TempDir())
+	e.cfg.Product.Mode = config.ProductModeLocal
+	e.cfg.Swarm.AutoTitle, e.cfg.Swarm.ComposerPredictions = false, false
+	e.cfg.Memory.Enabled, e.cfg.Memory.AutoReview, e.cfg.Memory.AutoDream = false, false, false
+	e.cfg.Personality.Instructions = "Keep the original fixture rule."
+	useEngineBackoffClock(t, e)
+	const sourceID, modelName = "gateway:responses-fixture", "native-model"
+	source, err := provider.NewAccountSource(sourceID, "Gateway fixture", endpoint+"/client/models/v1/gateway", "fixture-key", provider.Catalog{Names: []string{modelName}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	source.SetModelPolicy(true, map[string]string{"conversation": modelName})
+	source.SetCatalogGroup("original")
+	source.SetCapabilities(&provider.SourceCapabilities{Authorized: true, Available: true, Configurable: true,
+		Capabilities: map[string]provider.RoleCapability{
+			"conversation": {Supported: true, Available: true, Configurable: true, Endpoints: []string{"responses"}, ResponsesModes: []string{"native"}, ResponsesDeveloperHistory: 1},
+		}})
+	e.pool.SetLocalAccountSources([]*provider.AccountSource{source})
+	thread, err := e.CreateThread("Gateway Responses fixture", sourceID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e, thread
 }

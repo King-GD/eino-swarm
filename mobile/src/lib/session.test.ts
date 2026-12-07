@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import type { RemoteEvent, RemoteResponse, ThreadDetail } from "./rpc"
+import type { RemoteEvent, RemoteResponse, ThreadDetail, WatchStatus } from "./rpc"
 import { OpEvent, OpReady } from "./rpc"
 import { hasPhoneHistoryContent } from "./phone-history"
 import { quietScheduleTurns, scheduleHistoryWork } from "./schedule"
@@ -46,6 +46,29 @@ function ready(partial?: Partial<RemoteResponse>): RemoteResponse {
 }
 
 describe("phone watch session", () => {
+  it("keeps the current verification state across ready, live, and history", () => {
+    const initial = detail({ goal: "Confirm the result" })
+    const update = (seq: number, goal_verification: WatchStatus["goal_verification"]) => ({
+      ...push(ev({ seq, kind: "tool_result", turn_id: "turn" })),
+      status: { goal_verification },
+    })
+    const snapshot: WatchStatus = { running: true, goal_verification: { state: "pending" } }
+    let view = openView(initial)
+    view = applyPush(view, update(9, { state: "failed", exit_code: 5 }))
+    view = applyPush(view, ready({ seq: 10, status: snapshot }))
+    expect(view.detail?.goal_verification).toEqual({ state: "pending" })
+    view = applyPush(view, update(12, { state: "failed", exit_code: 3 }))
+    expect(view.detail?.goal_verification).toEqual({ state: "failed", exit_code: 3 })
+    view = applyPush(view, update(11, { state: "passed" }))
+    expect(view.detail?.goal_verification).toEqual({ state: "failed", exit_code: 3 })
+    view = prependOlder(view, [ev({ seq: 1, kind: "goal", text: "older goal" })], false)
+    expect(view.detail?.goal_verification).toEqual({ state: "failed", exit_code: 3 })
+    view = applyPush(view, { ...push(ev({ seq: 13, kind: "done", turn_id: "turn" })), status: { running: false } })
+    expect(view.detail?.goal_verification).toEqual({ state: "failed", exit_code: 3 })
+    view = applyPush(view, update(14, null))
+    expect(view.detail?.goal_verification).toBeNull()
+  })
+
   it("keeps both completion times when an earlier scheduled turn is paged in", () => {
     let view = applyPush(openView(detail()), ready({ seq: 6, more: true, events: [
       ev({ seq: 5, kind: "agent_message", turn_id: "second", text: "newer result" }),

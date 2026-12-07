@@ -29,14 +29,28 @@ type harness struct {
 	srv *httptest.Server
 }
 
-func newHarness(t *testing.T) *harness {
+func newHarness(t *testing.T, configure ...func(*config.Config)) *harness {
 	t.Helper()
 	t.Setenv("OPENAI_BASE_URL", "")
 	t.Setenv("OPENAI_API_KEY", "")
 	t.Setenv("OPENAI_MODEL", "")
 
+	dataDir := t.TempDir()
+	if len(configure) != 0 {
+		// Startup can read Swarm and Memory as soon as App.New starts background work.
+		cfg, err := config.Load(dataDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, edit := range configure {
+			edit(cfg)
+		}
+		if err := cfg.Save(); err != nil {
+			t.Fatal(err)
+		}
+	}
 	a, err := app.New(app.Options{
-		DataDir:  t.TempDir(),
+		DataDir:  dataDir,
 		Mock:     true,
 		Mode:     server.ModeWeb,
 		Version:  "test",
@@ -342,13 +356,14 @@ func TestSteerFallsBackToStartingATurn(t *testing.T) {
 }
 
 func TestContinueTurnEndpoint(t *testing.T) {
-	h := newHarness(t)
+	h := newHarness(t, func(c *config.Config) {
+		c.Swarm.ManagerMaxIterations = 1
+	})
 	id := h.newThread()
 	h.json(http.MethodPost, "/api/threads/"+id+"/continue",
 		map[string]any{"continue": true}, http.StatusConflict)
 	h.json(http.MethodPost, "/api/threads/"+id+"/continue", map[string]any{}, http.StatusBadRequest)
 
-	h.app.Config.Swarm.ManagerMaxIterations = 1
 	h.json(http.MethodPost, "/api/threads/"+id+"/turns",
 		map[string]any{"text": "look into this"}, http.StatusAccepted)
 
@@ -382,14 +397,12 @@ func TestContinueTurnEndpoint(t *testing.T) {
 // The stream has to replay history and then go live from one subscription, or
 // everything that happens between the two is lost.
 func TestEventStreamReplaysThenGoesLive(t *testing.T) {
-	h := newStreamingHarness(t)
-	// The namer records after `done`. This test is about the turn's own
-	// timeline; a title event landing between the live close and the
-	// resume would look like a duplicate.
-	h.app.Config.Swarm.AutoTitle = false
-	// A conversation in no project records a skill after done. This test is
-	// about the turn's own timeline; that later event is not a replay.
-	h.app.Config.Memory.AutoReview = false
+	// Title and review can publish after done. Disable them so the replay
+	// starts at the end of the turn's own timeline.
+	h := newStreamingHarness(t, func(c *config.Config) {
+		c.Swarm.AutoTitle = false
+		c.Memory.AutoReview = false
+	})
 	id := h.newThread()
 
 	h.json(http.MethodPost, "/api/threads/"+id+"/turns",
@@ -433,11 +446,12 @@ func TestEventStreamReplaysThenGoesLive(t *testing.T) {
 // An EventSource reconnects on its own using Last-Event-ID; the server has to
 // honour it or every reconnect duplicates the whole conversation.
 func TestEventStreamHonoursLastEventID(t *testing.T) {
-	h := newHarness(t)
-	h.app.Config.Swarm.AutoTitle = false
-	// Same as the replay test: the shared-library review lands after done,
-	// and a reconnect that starts before it looks like Last-Event-ID was ignored.
-	h.app.Config.Memory.AutoReview = false
+	// A title or review published after done would look like a duplicate
+	// when the reconnect uses the last event ID.
+	h := newHarness(t, func(c *config.Config) {
+		c.Swarm.AutoTitle = false
+		c.Memory.AutoReview = false
+	})
 	id := h.newThread()
 	h.json(http.MethodPost, "/api/threads/"+id+"/turns",
 		map[string]any{"text": "produce a result"}, http.StatusAccepted)

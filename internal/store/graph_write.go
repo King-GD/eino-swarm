@@ -39,6 +39,8 @@ type GraphCaller struct {
 	// SemanticSettlementTurnID is the host-selected round under semantic review.
 	// Its verified human events can independently confirm an action outcome.
 	SemanticSettlementTurnID string
+	// AutomaticLocal is the host's pending projection of this exact finished turn.
+	AutomaticLocal bool
 	// ReceiptKey and ReceiptHash make a repeated tool call idempotent. Both or
 	// neither.
 	ReceiptKey  string
@@ -147,7 +149,8 @@ func applyGraph(tx *gorm.DB, cat *graph.Catalog, caller GraphCaller, batch graph
 		}
 	}
 	w := &graphWriter{tx: tx, cat: cat, ownerID: caller.ThreadID, caller: caller, evidence: evidence, now: time.Now().UTC(),
-		strictEvidence: strict, subjectRefs: map[string]string{}, todoRefs: map[string]string{}}
+		strictEvidence: strict, subjectRefs: map[string]string{}, todoRefs: map[string]string{},
+		processFiles: newGraphProcessFiles(tx), omittedFiles: map[string]bool{}}
 	if err := w.apply(batch); err != nil {
 		return graph.Result{}, false, err
 	}
@@ -168,7 +171,7 @@ func graphOwnerCheck(tx *gorm.DB, caller GraphCaller) error {
 		return err
 	}
 	var turn Turn
-	if err := tx.Select("id", "thread_id", "status", "work_ledger_read_only").
+	if err := tx.Select("id", "thread_id", "status", "work_ledger", "work_ledger_read_only", "graph_replay", "graph_local_pending").
 		Take(&turn, "id = ?", caller.TurnID).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return fmt.Errorf("%w: the turn no longer exists", graph.ErrInvalid)
@@ -177,6 +180,9 @@ func graphOwnerCheck(tx *gorm.DB, caller GraphCaller) error {
 	}
 	if turn.ThreadID != thread.ID || turn.Status == TurnCancelled {
 		return fmt.Errorf("%w: the turn has another owner or was cancelled", graph.ErrInvalid)
+	}
+	if caller.AutomaticLocal && (!turn.GraphLocalPending || !turn.GraphTools || turn.GraphReplay || turn.Status != TurnDone || thread.PlanMode || turn.GraphReadOnly) {
+		return ErrGraphLocalProjectionClosed
 	}
 	if thread.PlanMode || turn.GraphReadOnly {
 		return fmt.Errorf("%w: planning can read the graph but cannot write it", graph.ErrInvalid)
@@ -216,6 +222,8 @@ type graphWriter struct {
 	settlementSource    bool
 	citationCache       map[int64]verifiedGraphSource
 	fileLocatorCache    map[int64]graphFileLocator
+	processFiles        *graphProcessFiles
+	omittedFiles        map[string]bool
 	directoryCuration   *graphCuration
 	observedDirectories map[string]bool
 	now                 time.Time
@@ -238,20 +246,33 @@ func (w *graphWriter) owner() string { return w.ownerID }
 
 func (w *graphWriter) apply(batch graph.Batch) error {
 	for i, in := range batch.Subjects {
-		if err := w.selectItemEvidence(in.Citations); err != nil {
-			return fmt.Errorf("subjects[%d]: %w", i, err)
-		}
-		res, err := w.subject(in)
+		citations, err := w.selectItemEvidence(in.Citations)
 		if err != nil {
 			return fmt.Errorf("subjects[%d]: %w", i, err)
 		}
-		w.result.Subjects = append(w.result.Subjects, res)
+		in.Citations = citations
+		res, err := w.subject(graph.ClassifyRepositorySubject(in))
+		if err != nil {
+			return fmt.Errorf("subjects[%d]: %w", i, err)
+		}
+		if res.ID != "" {
+			w.result.Subjects = append(w.result.Subjects, res)
+		}
 	}
 	w.todoIdx = map[string]int{}
 	for i, in := range batch.Todos {
-		if err := w.selectItemEvidence(in.Citations); err != nil {
+		process, err := w.processSubjectRef(in.About)
+		if err != nil {
 			return fmt.Errorf("todos[%d]: %w", i, err)
 		}
+		if process {
+			in.About = ""
+		}
+		citations, err := w.selectItemEvidence(in.Citations)
+		if err != nil {
+			return fmt.Errorf("todos[%d]: %w", i, err)
+		}
+		in.Citations = citations
 		res, err := w.todo(in)
 		if err != nil {
 			return fmt.Errorf("todos[%d]: %w", i, err)
@@ -260,9 +281,18 @@ func (w *graphWriter) apply(batch graph.Batch) error {
 		w.result.Todos = append(w.result.Todos, res)
 	}
 	for i, in := range batch.Links {
-		if err := w.selectItemEvidence(in.Citations); err != nil {
+		process, err := w.processFileLink(in.From, in.To, in.ID)
+		if err != nil {
 			return fmt.Errorf("links[%d]: %w", i, err)
 		}
+		if process {
+			continue
+		}
+		citations, err := w.selectItemEvidence(in.Citations)
+		if err != nil {
+			return fmt.Errorf("links[%d]: %w", i, err)
+		}
+		in.Citations = citations
 		res, err := w.link(in)
 		if err != nil {
 			return fmt.Errorf("links[%d]: %w", i, err)
@@ -270,10 +300,18 @@ func (w *graphWriter) apply(batch graph.Batch) error {
 		w.result.Links = append(w.result.Links, res)
 	}
 	for i, in := range batch.LinkEdits {
-		if err := w.selectItemEvidence(in.Citations); err != nil {
+		process, err := w.processFileLink("", "", in.ID)
+		if err != nil {
 			return fmt.Errorf("link_edits[%d]: %w", i, err)
 		}
-		res, err := w.reviseLink(graph.LinkInput{ID: in.ID, Version: in.Version, Status: in.Status, Attrs: in.Attrs, Citations: in.Citations})
+		if process {
+			continue
+		}
+		citations, err := w.selectItemEvidence(in.Citations)
+		if err != nil {
+			return fmt.Errorf("link_edits[%d]: %w", i, err)
+		}
+		res, err := w.reviseLink(graph.LinkInput{ID: in.ID, Version: in.Version, Status: in.Status, Attrs: in.Attrs, Citations: citations})
 		if err != nil {
 			return fmt.Errorf("link_edits[%d]: %w", i, err)
 		}
@@ -365,7 +403,7 @@ func (w *graphWriter) commit(result *graph.Result) error {
 
 func (w *graphWriter) subject(in graph.SubjectInput) (graph.SubjectResult, error) {
 	if in.Ref != "" {
-		if _, dup := w.subjectRefs[in.Ref]; dup {
+		if _, dup := w.subjectRefs[in.Ref]; dup || w.omittedFiles[in.Ref] {
 			return graph.SubjectResult{}, fmt.Errorf("%w: ref %q is used twice in one call", graph.ErrInvalid, in.Ref)
 		}
 	}
@@ -412,6 +450,13 @@ func (w *graphWriter) subject(in graph.SubjectInput) (graph.SubjectResult, error
 		return graph.SubjectResult{}, err
 	}
 	if current == nil {
+		if w.processFiles != nil && kind.ID == "file" {
+			process, err := w.processFileAttrs(attrs)
+			if err != nil || process {
+				w.omittedFiles[in.Ref] = process
+				return graph.SubjectResult{}, err
+			}
+		}
 		keys, err := kind.IdentityKeys(attrs)
 		if err != nil {
 			return graph.SubjectResult{}, err
@@ -433,6 +478,13 @@ func (w *graphWriter) subject(in graph.SubjectInput) (graph.SubjectResult, error
 			return graph.SubjectResult{}, &graph.AmbiguousError{IDs: matches}
 		}
 	}
+	if w.processFiles != nil && byID {
+		process, err := w.processSubjectRef(in.ID)
+		if err != nil || process {
+			w.omittedFiles[in.Ref], w.omittedFiles[in.ID] = process, process
+			return graph.SubjectResult{}, err
+		}
+	}
 	if err := w.requireDirectorySubjectObservation(current, in.Citations); err != nil {
 		return graph.SubjectResult{}, err
 	}
@@ -444,8 +496,7 @@ func (w *graphWriter) matchKeys(kind string, keys []graph.KeyValue) ([]string, e
 	var ids []string
 	for _, key := range keys {
 		var found []string
-		if err := w.tx.Model(&GraphSubjectKey{}).
-			Where("owner_id = ? AND kind = ? AND key_name = ? AND value = ?", w.owner(), kind, key.Name, key.Value).
+		if err := graphSubjectKeyMatch(w.tx, w.owner(), kind, key.Name, key.Value).
 			Pluck("subject_id", &found).Error; err != nil {
 			return nil, err
 		}
@@ -457,6 +508,18 @@ func (w *graphWriter) matchKeys(kind string, keys []graph.KeyValue) ([]string, e
 	}
 	slices.Sort(ids)
 	return ids, nil
+}
+
+func graphSubjectKeyMatch(tx *gorm.DB, owner, kind, name, value string) *gorm.DB {
+	query := tx.Model(&GraphSubjectKey{}).Where("owner_id = ? AND kind = ? AND key_name = ?", owner, kind, name)
+	if kind == "repo" && name == "url" {
+		if _, ok := graph.CanonicalGitHubRepositoryKey(value); ok {
+			// SQLite's built-in ASCII fold matches the GitHub locator grammar.
+			// Old rows stay intact, and competing rows still report ambiguity.
+			return query.Where("value = ? COLLATE NOCASE", value)
+		}
+	}
+	return query.Where("value = ?", value)
 }
 
 func (w *graphWriter) requireEvidence(status string) error {

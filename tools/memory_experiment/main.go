@@ -307,7 +307,7 @@ func runDream(ctx context.Context, o options) error {
 	started := time.Now()
 	var mu sync.Mutex
 	record := func(call provider.CallRecord) {
-		if call.Backoff != nil {
+		if call.Backoff != nil || call.GatewayTool != nil || call.ModelAttemptRejection != nil {
 			return
 		}
 		entry := callUsage{ProviderID: call.ProviderID, Model: call.Model, Prompt: call.PromptTokens, Completion: call.CompletionTokens, Total: call.TotalTokens, Cached: call.CachedTokens, DurationMS: call.Duration.Milliseconds()}

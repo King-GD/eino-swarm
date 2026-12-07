@@ -299,17 +299,15 @@ export const useApp = create<AppState>((set, get, store) => ({
     await get().refreshSchedules()
   },
 
-  /** Same listing as refreshThreads, but a dropped packet must not toast:
-   *  this is the background pass that keeps folder progress honest. */
+  /** Keep folder progress current without toasting on a dropped packet. */
   syncThreads: async () => {
-    const baseline = get().threads
-    const previousGeneration = get().meta?.data_generation
+    const { threads: baseline, meta: baselineMeta } = get()
     try {
       const [incoming, meta] = await Promise.all([
         api.threads(),
         api.meta().catch(() => undefined),
       ])
-      if (meta && dataGenerationChanged(previousGeneration, meta.data_generation)) {
+      if (meta && dataGenerationChanged(baselineMeta?.data_generation, meta.data_generation)) {
         await useProjects.getState().refresh({ revision: meta.projects_revision })
         clearAskSubmissions()
         set((s) => {
@@ -326,9 +324,13 @@ export const useApp = create<AppState>((set, get, store) => ({
         })
         return
       }
+      // The account portrait can switch modes while the listing is in flight.
+      const currentMeta = get().meta
+      const sameMode = currentMeta?.product_mode === meta?.product_mode &&
+        currentMeta?.model_policy?.mode === meta?.model_policy?.mode
       set((s) => ({
         threads: applyThreadListing(s.threads, incoming, s.activeId, s.status, baseline),
-        ...(meta ? { meta } : {}),
+        ...(meta && (currentMeta === baselineMeta || sameMode) ? { meta } : {}),
       }))
       if (meta?.projects_revision) {
         await useProjects.getState().refresh({ revision: meta.projects_revision, silent: true })

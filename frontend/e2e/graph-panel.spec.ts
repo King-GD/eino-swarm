@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process"
 import { mkdir, realpath, writeFile } from "node:fs/promises"
 import { join, sep } from "node:path"
 import type { GraphSubject, GraphView } from "../src/lib/graph/types"
+import { graphFilesModel } from "./graph-file-fixture"
 
 type Scene = { id: string; ring: string; x: number; y: number; radius: number; badge?: { x: number; y: number } }
 type Stage = HTMLDivElement & {
@@ -138,12 +139,13 @@ with sqlite3.connect(sys.argv[1]) as db:
   }
 })
 
-test("local replay paints linked work from stored tool results and semantic enrichment is explicit", async ({ page, request }) => {
+test("work records paint linked tool results automatically and allow explicit replay", async ({ page, request }) => {
   const created = await request.post("/api/threads", { data: { title: "Local graph replay flow" } })
   await expect(created).toBeOK()
   const { thread } = await created.json()
   const threadPath = `/api/threads/${thread.id}`
-  const sent = await request.post(`${threadPath}/turns`, { data: { text: "Gather and write a short report." } })
+  await expect(await request.patch(threadPath, { data: { model: graphFilesModel } })).toBeOK()
+  const sent = await request.post(`${threadPath}/turns`, { data: { text: "Deliver a summary and a source list." } })
   await expect(sent).toBeOK()
   const { turn } = await sent.json()
   await expect.poll(async () => {
@@ -155,16 +157,23 @@ test("local replay paints linked work from stored tool results and semantic enri
   await page.goto("/")
   await page.getByTestId("dest-chats").click()
   await page.getByTestId("thread-row").filter({ has: page.getByText("Local graph replay flow", { exact: true }) }).getByTestId("row-label").click()
-  await page.getByRole("tab", { name: "Work records", exact: true }).click()
-  const panel = page.getByTestId("graph-panel")
-  const local = page.getByRole("button", { name: "Replay into the graph", exact: true })
-  const semantic = page.getByRole("button", { name: "Enrich from text", exact: true })
-  await expect(local).toBeEnabled()
   const requests: string[] = []
   page.on("request", (req) => {
     const pathname = new URL(req.url()).pathname
     if (req.method() === "POST" && pathname.startsWith(`${threadPath}/graph/`)) requests.push(pathname)
   })
+  const started = performance.now()
+  await page.getByRole("tab", { name: "Work records", exact: true }).click()
+  const panel = page.getByTestId("graph-panel")
+  const stage = panel.getByTestId("graph-stage")
+  await expect.poll(async () => (await scene(stage)).length, { intervals: [25, 50, 100] }).toBeGreaterThan(1)
+  test.info().annotations.push({ type: "first-canvas-observation", description: `${Math.round(performance.now() - started)}ms` })
+  const recorded = await (await request.get(`${threadPath}/graph`)).json() as GraphView
+  expect(recorded.links).toEqual(expect.arrayContaining([expect.objectContaining({ rel: "recorded_with" })]))
+  expect(requests).toEqual([])
+
+  const local = page.getByRole("button", { name: "Replay into the graph", exact: true })
+  const semantic = page.getByRole("button", { name: "Enrich from text", exact: true })
   const extractPath = `${threadPath}/graph/extract`
   let releaseAdmission!: () => void
   const admission = new Promise<void>((resolve) => { releaseAdmission = resolve })
@@ -172,10 +181,10 @@ test("local replay paints linked work from stored tool results and semantic enri
     await admission
     await route.continue()
   })
-  const started = performance.now()
   try {
     const submitted = page.waitForRequest((req) => req.method() === "POST" && new URL(req.url()).pathname === extractPath)
     await local.click()
+    await page.getByRole("dialog", { name: "This graph already has records" }).getByRole("button", { name: "Write on the current graph" }).click()
     await submitted
     await page.getByRole("tab", { name: "Files", exact: true }).click()
     await page.getByRole("tab", { name: "Work records", exact: true }).click()
@@ -188,15 +197,17 @@ test("local replay paints linked work from stored tool results and semantic enri
   } finally {
     releaseAdmission()
   }
-  const stage = panel.getByTestId("graph-stage")
-  await expect.poll(async () => (await scene(stage)).length, { intervals: [25, 50, 100] }).toBeGreaterThan(0)
-  test.info().annotations.push({ type: "first-canvas-observation", description: `${Math.round(performance.now() - started)}ms` })
   expect(requests).toEqual([`${threadPath}/graph/extract`])
   await expect(semantic).toBeEnabled()
   const graph = await (await request.get(`${threadPath}/graph`)).json() as GraphView
+  expect(graph.revision).toBe(recorded.revision)
   const files = graph.subjects.filter((subject) => subject.kind === "file")
-  expect(files.length).toBeGreaterThan(0)
-  expect(files.every((file) => file.name.endsWith(".md") && file.attrs.path === file.name && file.evidence?.length)).toBe(true)
+  expect(files).toHaveLength(2)
+  expect(files.every((file) => file.name.includes("/results/") && file.attrs.path === file.name && file.evidence?.length)).toBe(true)
+  const trace = await (await request.get(`/api/trace/${turn.id}`)).json()
+  const processReceipts = trace.events.filter((event: { kind: string; tool_call_id?: string }) =>
+    event.kind === "tool_result" && ["working-write", "working-read"].includes(event.tool_call_id ?? ""))
+  expect(processReceipts).toHaveLength(2)
   expect(graph.links.some((link) => link.rel === "in_directory")).toBe(false)
   await expect.poll(async () => (await scene(stage)).map(({ id }) => id).sort()).toEqual(graph.subjects.map(({ id }) => id).sort())
   const admitted = page.waitForResponse((res) => new URL(res.url()).pathname === `${threadPath}/graph/enrich` && res.request().method() === "POST")
@@ -236,7 +247,8 @@ test("archived task recovery reopens the original work records and its project s
     }).toBe("done")
     await expect.poll(async () => (await (await request.get(threadPath)).json()).status.running).toBe(false)
   }
-  const sent = await request.post(`${threadPath}/turns`, { data: { text: "Gather and write a short report." } })
+  await expect(await request.patch(threadPath, { data: { model: graphFilesModel } })).toBeOK()
+  const sent = await request.post(`${threadPath}/turns`, { data: { text: "Deliver a summary and a source list." } })
   await expect(sent).toBeOK()
   await waitForTurn((await sent.json()).turn.id)
   const replayed = await request.post(`${threadPath}/graph/extract`)
@@ -255,7 +267,7 @@ test("archived task recovery reopens the original work records and its project s
   expect(task.links.some(({ rel }) => rel === "in_directory")).toBe(false)
   const projectRoot = await realpath(share)
   const files = task.subjects.filter(({ kind }) => kind === "file")
-  expect(files.length).toBeGreaterThan(1)
+  expect(files).toHaveLength(2)
   for (const file of files) {
     expect((await realpath(String(file.attrs.path))).startsWith(projectRoot + sep)).toBe(true)
   }
@@ -548,7 +560,7 @@ test("an unverified replay arrow stays visible while scope joins the connected c
   }
 })
 
-test("file names stay readable on the canvas and follow zoom", async ({ page, request }) => {
+test("file names and the directed relationship stay readable on the canvas and follow zoom", async ({ page, request }) => {
   const response = await request.post("/api/threads", { data: { title: "Graph file labels" } })
   await expect(response).toBeOK()
   const { thread } = await response.json()
@@ -581,12 +593,12 @@ test("file names stay readable on the canvas and follow zoom", async ({ page, re
   await page.getByRole("button", { name: "Graph file labels", exact: true }).click()
   await page.getByRole("tab", { name: "Work records", exact: true }).click()
   const panel = page.getByTestId("graph-panel")
-  await expect.poll(() => labels(panel.getByTestId("graph-stage"))).toEqual(["plan.md", "findings.csv"])
+  await expect.poll(() => labels(panel.getByTestId("graph-stage"))).toEqual(["plan.md", "findings.csv", "produced"])
 
   await panel.getByRole("button", { name: "Full screen" }).click()
   const dialog = page.getByRole("dialog")
   const stage = dialog.getByTestId("graph-stage")
-  await expect.poll(() => labels(stage)).toEqual(["plan.md", "findings.csv"])
+  await expect.poll(() => labels(stage)).toEqual(["plan.md", "findings.csv", "produced"])
   const box = (await stage.boundingBox())!
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
   await page.mouse.wheel(0, 2500)
@@ -594,7 +606,7 @@ test("file names stay readable on the canvas and follow zoom", async ({ page, re
   await expect.poll(async () => (await scene(stage)).length).toBe(2)
 
   await dialog.getByRole("button", { name: "Fit graph to view" }).click()
-  await expect.poll(() => labels(stage)).toEqual(["plan.md", "findings.csv"])
+  await expect.poll(() => labels(stage)).toEqual(["plan.md", "findings.csv", "produced"])
   // The dialog opening transition and the force layout can move the target.
   const stageCanvas = stage.locator("canvas")
   await expect.poll(async () => {
@@ -605,6 +617,7 @@ test("file names stay readable on the canvas and follow zoom", async ({ page, re
   await page.mouse.down()
   await page.mouse.up()
   await expect(dialog.getByRole("region", { name: subjects[0].name })).toBeVisible()
+  await expect(dialog.getByRole("region", { name: "Relationships" })).toContainText(`${subjects[0].name} → produced → ${subjects[1].name}`)
 })
 
 test("the work-record panel draws the graph, its rings and to-dos, and follows revisions", async ({ page, request }) => {
@@ -640,9 +653,11 @@ test("the work-record panel draws the graph, its rings and to-dos, and follows r
   await expect(stage).toHaveAttribute("data-flowing", "false")
 
   const todos = panel.getByRole("list", { name: "To-dos" })
+  const check = todos.getByRole("button", { name: /Check the address/ })
   await expect(todos.getByRole("button")).toHaveCount(3)
   await expect(todos.getByText("Find the company's assets")).toHaveClass(/line-through/)
   await expect(todos.getByText("Check the address")).not.toHaveClass(/line-through/)
+  await expect(check.getByText("Open", { exact: true })).toBeVisible()
   await expect(todos.getByText("host unreachable")).toBeVisible()
 
   // Clicking a to-do marks what it touched; clicking again clears it.
@@ -679,6 +694,7 @@ test("the work-record panel draws the graph, its rings and to-dos, and follows r
   await publish(2)
   await expect.poll(() => ringOf(stage, "s-ip")).toBe("settled")
   await expect(todos.getByText("Check the address")).toHaveClass(/line-through/)
+  await expect(check.getByText("Done", { exact: true })).toBeVisible()
 })
 
 test("merging keeps the task graph selected until the user opens the project graph", async ({ page, request }) => {

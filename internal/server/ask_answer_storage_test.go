@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/LubyRuffy/eino-swarm/internal/config"
 	"github.com/LubyRuffy/eino-swarm/internal/provider"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"gorm.io/gorm"
@@ -16,7 +17,12 @@ func TestRawAskCannotAcceptAnAnswerAfterReadinessPersistenceFails(t *testing.T) 
 	provider.SetMockAskUser(true)
 	t.Cleanup(func() { provider.SetMockAskUser(false) })
 	h := newHarness(t)
-	h.app.Config.Swarm.AutoTitle = false
+	if err := h.app.Config.Update(func(c *config.Config) error {
+		c.Swarm.AutoTitle = false
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	id := h.newThread()
 	err := h.app.Store.DB().Exec(`CREATE TRIGGER refuse_ask_admission BEFORE INSERT ON events
 		WHEN NEW.kind='ask_ready' BEGIN SELECT RAISE(ABORT, 'ask readiness storage unavailable'); END`).Error

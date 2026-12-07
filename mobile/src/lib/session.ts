@@ -14,6 +14,7 @@ import {
 import { applyWakeDetail, laterScheduleDue } from "./schedule"
 import { applyEvent, pendingAsk, type CompactBlock } from "./transcript"
 import { retainTurnsAfterRewind } from "../../../frontend/src/lib/rewind-turns"
+import { parseGoalVerificationProgress } from "../../../frontend/src/lib/goal-verification-progress"
 
 /** One open thread on the phone. threadId is set before watch returns,
  *  because catch-up events can beat React's setState. Events that arrive
@@ -25,6 +26,7 @@ export type PhoneView = {
   oldestSeq: number
   hasMore: boolean
   caughtUp: boolean
+  retryableTurnId?: string
   queued: { event: RemoteEvent; status?: WatchStatus }[]
   events: RemoteEvent[]
   /** Spawned identities for workers still running outside the loaded page.
@@ -155,12 +157,13 @@ function applyReady(view: PhoneView, resp: RemoteResponse): PhoneView {
     if (ev.seq > lastSeq) lastSeq = ev.seq
   }
   if (resp.status && detail) {
-    detail = askDetail(applyWatchStatus(detail, resp.status, true), blocks)
+    detail = askDetail(applyGoalVerificationStatus(applyWatchStatus(detail, resp.status, true), resp.status), blocks)
   }
   const oldest = oldestOf(stored, lastSeq, Boolean(resp.more), view.oldestSeq)
   return releaseWatchQueue({
     ...view,
     lastSeq,
+    retryableTurnId: resp.status?.retryable_turn_id,
     oldestSeq: resp.history_before ? Math.min(resp.history_before, oldest || Infinity) : oldest,
     hasMore: resp.history_before ? Boolean(resp.more) :
       Boolean(resp.more) ||
@@ -221,10 +224,15 @@ function applyLiveEvent(view: PhoneView, ev: RemoteEvent, status?: WatchStatus, 
   // pull the Earlier cursor back to that older seq.
   if (ev.seq > 0 && view.roster.some((row) => row.seq === ev.seq)) return view
   const cut = rewindCut(ev)
-  if (cut > 0) return applyRewind(view, ev, cut)
+  const historical = covered || ev.seq > 0 && ev.seq < view.lastSeq
+  if (cut > 0) {
+    const next = applyRewind(view, ev, cut)
+    return next.detail && status && !historical
+      ? { ...next, detail: applyGoalVerificationStatus(next.detail, status) }
+      : next
+  }
   const events = rememberEvent(view.events, ev)
   const roster = pageRoster(view.roster, events)
-  const historical = covered || ev.seq > 0 && ev.seq < view.lastSeq
   const blocks = historical
     ? restoreStreaming(foldPage(events, roster), view.blocks)
     : applyEvent(view.blocks, ev)
@@ -232,10 +240,17 @@ function applyLiveEvent(view: PhoneView, ev: RemoteEvent, status?: WatchStatus, 
   if (detail) {
     if (!historical) detail = patchDetail(detail, ev, blocks)
     if (status) detail = applyWatchStatus(detail, status, false)
+    if (status && !historical) detail = applyGoalVerificationStatus(detail, status)
     detail = askDetail(detail, blocks)
+  }
+  let retryableTurnId = view.retryableTurnId
+  if (!historical && (!ev.agent_id || ev.agent_id === "manager")) {
+    if (ev.kind === "error") retryableTurnId = status?.retryable_turn_id
+    if (ev.kind === "turn" || ev.kind === "done" || ev.kind === "failure_continued") retryableTurnId = undefined
   }
   return {
     ...view,
+    retryableTurnId,
     lastSeq: ev.seq > view.lastSeq ? ev.seq : view.lastSeq,
     oldestSeq:
       ev.seq > 0 && (view.oldestSeq === 0 || ev.seq < view.oldestSeq)
@@ -266,6 +281,7 @@ function applyRewind(view: PhoneView, ev: RemoteEvent, cut: number): PhoneView {
     events,
     roster,
     blocks,
+    retryableTurnId: undefined,
     historyWork: mergeHistoryWork(view.historyWork, [], [ev]),
     detail: askDetail(detail, blocks),
   }
@@ -404,6 +420,11 @@ function applyWatchStatus(detail: ThreadDetail, st: WatchStatus, snapshot: boole
   return next
 }
 
+function applyGoalVerificationStatus(detail: ThreadDetail, status: WatchStatus): ThreadDetail {
+  const progress = parseGoalVerificationProgress(status.goal_verification)
+  return progress === undefined ? detail : { ...detail, goal_verification: progress }
+}
+
 function patchDetail(
   detail: ThreadDetail,
   ev: RemoteEvent,
@@ -419,7 +440,7 @@ function patchDetail(
   if (ev.kind === "plan_cancelled" || ev.kind === "plan_implemented") {
     next = { ...next, plan_on: false }
   }
-  if (ev.kind === "turn") {
+  if (ev.kind === "turn" || ev.kind === "failure_continued") {
     next = {
       ...next,
       running: {

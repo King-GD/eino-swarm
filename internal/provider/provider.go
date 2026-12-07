@@ -25,23 +25,24 @@ import (
 
 // CallRecord is a model request or a separate live observation for its trace.
 type CallRecord struct {
-	Backoff          *BackoffRecord
-	GatewayTool      *GatewayToolLifecycle
-	AgentID          string
-	WorkerGeneration int
-	ProviderID       string
-	Model            string
-	InputMsgs        int
-	InputChars       int
-	OutputChars      int
-	PromptTokens     int
-	CompletionTokens int
-	TotalTokens      int
-	CachedTokens     int
-	ReasoningTokens  int
-	Duration         time.Duration
-	Err              error
-	BuiltinTools     []BuiltinToolEvent
+	Backoff               *BackoffRecord
+	GatewayTool           *GatewayToolLifecycle
+	ModelAttemptRejection *ModelAttemptRejection
+	AgentID               string
+	WorkerGeneration      int
+	ProviderID            string
+	Model                 string
+	InputMsgs             int
+	InputChars            int
+	OutputChars           int
+	PromptTokens          int
+	CompletionTokens      int
+	TotalTokens           int
+	CachedTokens          int
+	ReasoningTokens       int
+	Duration              time.Duration
+	Err                   error
+	BuiltinTools          []BuiltinToolEvent
 }
 
 // Recorder receives completed model requests and separate live observations.
@@ -456,6 +457,11 @@ func (p *Pool) modelBuilder(ctx context.Context, id, modelName, effort string, r
 	limit := p.cfg.SwarmSnapshot().CompletionTokenLimit()
 	if p.mock {
 		return func(role, agentID string) model.BaseChatModel {
+			script := mockGraphFiles(prov.Model)
+			if script != nil && role == managerRole {
+				picked := &mockModel{script: script, role: role, chunkDelay: p.mockDelay}
+				return wrap(p.trackedModel(picked, prov), agentID, prov, effort, limit, rec)
+			}
 			return wrap(p.trackedModel(newMockModelWithStreamDelay(role, p.mockDelay), prov), agentID, prov, effort, limit, rec)
 		}, nil
 	}
@@ -602,11 +608,13 @@ func (r *recordingModel) generateOnce(ctx context.Context, in []*schema.Message,
 		return nil, modelCallError(err)
 	}
 	recorder := r.requestRecorder(ctx)
+	ctx = r.observeResponsesRejections(ctx, recorder)
 	ctx, builtin := observeBuiltinTools(ctx, recorder != nil)
-	ctx, route := observeRouteRejection(ctx)
+	ctx, route := observeRouteRejection(ctx, r.roleSource != nil)
 	start := time.Now()
 	opts, thinkingOff := r.firstRequestOptions(opts)
 	out, err := r.inner.Generate(ctx, in, opts...)
+	err = r.recordGatewayLoggingRefusal(ctx, route, recorder, err)
 	err = route.wrap(err)
 	if err == nil && thinkingOff && reportedThinking(out) {
 		err = errThinkingOffIgnored
@@ -645,22 +653,25 @@ func (r *recordingModel) streamOnce(ctx context.Context, in []*schema.Message, o
 		return nil, modelCallError(err)
 	}
 	recorder := r.requestRecorder(ctx)
-	ctx, builtin := observeBuiltinTools(ctx, recorder != nil)
-	ctx, route := observeRouteRejection(ctx)
+	ctx = r.observeResponsesRejections(ctx, recorder)
+	ctx, route := observeRouteRejection(ctx, r.roleSource != nil)
 	progress, _ := ctx.Value(backoffProgressKey{}).(func())
 	if recorder != nil && r.agentID == swarm.DefaultManagerID && r.gatewayToolEvents != nil && r.gatewayToolEvents() {
 		ctx = context.WithValue(ctx, gatewayToolObserverKey{}, func(event GatewayToolLifecycle) {
 			recorder(CallRecord{AgentID: r.agentID, GatewayTool: &event})
 		})
 	}
+	retryWorker := r.canRetryWorkerStream(ctx)
+	ctx, builtin := observeBuiltinTools(ctx, recorder != nil || retryWorker)
 	start := time.Now()
 	opts, thinkingOff := r.firstRequestOptions(opts)
 	stream, err := r.inner.Stream(ctx, in, opts...)
+	err = r.recordGatewayLoggingRefusal(ctx, route, recorder, err)
 	err = route.wrap(err)
 	if err != nil {
 		finish(err)
 	}
-	if recorder == nil && ((!thinkingOff && r.gate == nil && r.policyUse == nil) || err != nil) {
+	if recorder == nil && ((!retryWorker && !thinkingOff && r.gate == nil && r.policyUse == nil) || err != nil) {
 		return stream, modelCallError(err)
 	}
 	if err != nil {
@@ -693,6 +704,7 @@ func (r *recordingModel) streamOnce(ctx context.Context, in []*schema.Message, o
 				recvErr = io.ErrUnexpectedEOF
 			}
 			if recvErr != nil {
+				recvErr = r.recordGatewayLoggingRefusal(ctx, route, recorder, recvErr)
 				if isStreamEnd(recvErr) {
 					finish(nil)
 				} else {
@@ -711,6 +723,9 @@ func (r *recordingModel) streamOnce(ctx context.Context, in []*schema.Message, o
 					recorder(rec)
 				}
 				if rec.Err != nil {
+					if retryWorker && ctx.Err() == nil && !finished && !completion.done.Load() && len(rec.BuiltinTools) == 0 {
+						recvErr = grantWorkerStreamReset(recvErr)
+					}
 					sw.Send(nil, modelCallError(recvErr))
 				}
 				return
@@ -755,18 +770,23 @@ func (r *recordingModel) base(ctx context.Context, in []*schema.Message, start t
 			chars += len(m.Content)
 		}
 	}
-	record := CallRecord{
-		AgentID:    r.agentID,
-		ProviderID: r.providerID,
-		Model:      r.model,
-		InputMsgs:  len(in),
-		InputChars: chars,
-		Duration:   time.Since(start),
+
+	return CallRecord{
+		AgentID:          r.agentID,
+		WorkerGeneration: r.workerGeneration(ctx),
+		ProviderID:       r.providerID,
+		Model:            r.model,
+		InputMsgs:        len(in),
+		InputChars:       chars,
+		Duration:         time.Since(start),
 	}
+}
+
+func (r *recordingModel) workerGeneration(ctx context.Context) int {
 	if identity, ok := swarm.ToolCaller(ctx); ok && identity.AgentID == r.agentID && identity.Generation > 0 {
-		record.WorkerGeneration = identity.Generation
+		return identity.Generation
 	}
-	return record
+	return 0
 }
 
 func tokenUsageOf(msg *schema.Message) *schema.TokenUsage {

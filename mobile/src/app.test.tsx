@@ -192,8 +192,10 @@ describe("App boot chrome", () => {
       expect(screen.getByRole("alert").textContent).toBe(down)
     })
     expect(down).not.toBe(t("err.remote", { detail: "ws error" }))
-    expect(screen.getByLabelText("path=offline").className).toContain("bg-muted-foreground")
-    expect(screen.getByLabelText("path=offline").className).not.toContain("--online")
+    const path = screen.getByLabelText("path=offline")
+    expect(path).toHaveClass("text-muted-foreground")
+    expect(path).toHaveAttribute("title", t("home.offline"))
+    expect(path.className).not.toContain("--online")
   })
 
   it("labels a server refusal instead of a dropped socket", async () => {
@@ -209,7 +211,9 @@ describe("App boot chrome", () => {
       expect(screen.getByRole("alert").textContent).toBe(remote)
     })
     expect(remote).not.toBe(t("err.net.down", { reason: "quota" }))
-    expect(screen.getByLabelText("path=relay").className).toContain("bg-[hsl(var(--online))]")
+    const path = screen.getByLabelText("path=relay")
+    expect(path).toHaveClass("text-[hsl(var(--online))]")
+    expect(path).toHaveAttribute("title", t("home.relay"))
   })
 })
 

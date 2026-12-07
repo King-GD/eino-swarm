@@ -184,7 +184,9 @@ export function scheduleActions(
         const busy = e instanceof ApiError && e.code === "skipped_busy"
         if (painted && !busy && activeId) {
           set((s) => ({
-            status: { running: false },
+            status: s.activeId === activeId
+              ? { running: false, goal_verification: s.status.goal_verification }
+              : s.status,
             threads: setThreadRunning(s.threads, activeId, false),
           }))
         }

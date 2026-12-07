@@ -38,7 +38,10 @@ func (e *Engine) RetryFailedTurn(threadID, turnID string) (*store.Turn, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The terminal event can reach the client before its turn row is finalized.
+	unlock, _ := rt.lockFinish(context.Background())
 	turn, err := e.retryableFailure(threadID, turnID)
+	unlock()
 	if err != nil {
 		return nil, err
 	}
@@ -125,25 +128,71 @@ func retryStartedAt(turn *store.Turn) time.Time {
 }
 
 func (e *Engine) retryableFailure(threadID, wantID string) (*store.Turn, error) {
-	turns, err := e.store.ListTurns(threadID)
+	last, err := e.store.LatestTurn(threadID)
 	if err != nil {
 		return nil, err
 	}
-	if len(turns) == 0 {
-		return nil, ErrNoFailedTurn
-	}
-	last := turns[len(turns)-1]
-	if strings.TrimSpace(wantID) == "" || last.ID != wantID || last.Status != store.TurnError {
-		return nil, ErrNoFailedTurn
-	}
-	if last.ImageCommand || last.GoalContinue || last.ScheduleContinue || strings.TrimSpace(last.ScheduleRunID) != "" {
-		return nil, ErrNoFailedTurn
-	}
-	legacy, hasLegacyPrefix := strings.CutPrefix(last.Error, "model API request failed: HTTP 403 Forbidden: ")
-	if last.Error == modelRequestBlocked || hasLegacyPrefix && gatewayGuardMessage(legacy) {
+	if last.ID == "" || last.ID != wantID || last.Status != store.TurnError || !allowsFailureRetry(last, last.Error) {
 		return nil, ErrNoFailedTurn
 	}
 	return &last, nil
+}
+
+// RetryableFailureID supplies the watch's eligibility hint. A live terminal
+// can precede FinishTurn, so its persisted completion can stand in for the
+// still-running row while the runtime is idle. Admission checks again on retry.
+func (e *Engine) RetryableFailureID(threadID string, terminal *store.Event) string {
+	if terminal != nil && (!terminal.Completion || terminal.Kind != swarm.NotifyError.String()) {
+		return ""
+	}
+	last, err := e.store.LatestTurn(threadID)
+	if err != nil || last.Seq <= 0 || terminal != nil && terminal.TurnID != last.ID {
+		return ""
+	}
+	failure := last.Error
+	if last.Status == store.TurnRunning {
+		if e.Status(threadID).Running {
+			return ""
+		}
+		if terminal == nil {
+			// Ready can cover the terminal push before FinishTurn commits.
+			rows, err := e.store.ListTailEventsByKinds(threadID, last.ID, []string{
+				swarm.NotifyError.String(), swarm.NotifyDone.String(), KindFailureContinued,
+			}, 0, 1)
+			if err != nil || len(rows) == 0 || rows[0].Kind != swarm.NotifyError.String() {
+				return ""
+			}
+			terminal, err = e.store.GetEvent(threadID, rows[0].Seq)
+			if err != nil || !terminal.Completion {
+				return ""
+			}
+		}
+		failure = terminal.Err
+	} else if last.Status != store.TurnError {
+		return ""
+	}
+	if !allowsFailureRetry(last, failure) {
+		return ""
+	}
+	rows, err := e.store.ListTailEventsByKinds(threadID, last.ID, []string{KindUser}, 0, 1)
+	if err != nil || len(rows) == 0 {
+		return ""
+	}
+	if strings.TrimSpace(rows[0].Text) == "" {
+		input, err := e.store.GetEvent(threadID, rows[0].Seq)
+		if err != nil || len(input.Images) == 0 {
+			return ""
+		}
+	}
+	return last.ID
+}
+
+func allowsFailureRetry(turn store.Turn, failure string) bool {
+	if turn.ImageCommand || turn.GoalContinue || turn.ScheduleContinue || strings.TrimSpace(turn.ScheduleRunID) != "" {
+		return false
+	}
+	legacy, hasLegacyPrefix := strings.CutPrefix(failure, "model API request failed: HTTP 403 Forbidden: ")
+	return failure != modelRequestBlocked && !(hasLegacyPrefix && gatewayGuardMessage(legacy))
 }
 
 func (e *Engine) failureRetryModel(ctx context.Context, th *store.Thread, turn *store.Turn) (swarm.ModelBuilder, error) {

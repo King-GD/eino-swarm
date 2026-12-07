@@ -96,7 +96,7 @@ export function TurnBlockList({
     if (item.type === "block") {
       const { block } = item
       const message = block.kind === "user" || block.kind === "answer"
-      return <div key={block.id} data-history-message={message ? block.id : undefined}>{renderBlock(block)}</div>
+      return <div key={block.id} className="min-w-0" data-history-message={message ? block.id : undefined}>{renderBlock(block)}</div>
     }
     const single = item.blocks.length === 1 ? item.blocks[0] : undefined
     // Pending registry calls have no own row; keep their activity ticker.
@@ -107,7 +107,7 @@ export function TurnBlockList({
           single.tool?.name !== "spawn_agent" &&
           single.tool?.name !== "close_agent"))
     ) {
-      return <div key={single.id} data-testid="single-work" data-slot="single-work" className="relative pl-[var(--work-rail-pad,0px)] before:absolute before:inset-y-1 before:left-px before:border-l-[length:var(--work-rail,0px)] before:border-dashed before:border-border">{renderBlock(single)}</div>
+      return <div key={single.id} data-testid="single-work" data-slot="single-work" className="relative min-w-0 pl-[var(--work-rail-pad,0px)] before:absolute before:inset-y-1 before:left-px before:border-l-[length:var(--work-rail,0px)] before:border-dashed before:border-border">{renderBlock(single)}</div>
     }
     return (
       <WorkFold
@@ -219,7 +219,7 @@ export function WorkFold({
       }
     >
       {expanded ? (
-        <div className="flex flex-col gap-1">
+        <div className="flex min-w-0 flex-col gap-1">
           {loadHistory && ranges.length > 0 && !detail ? (
             <p role="status" className="px-2 text-muted-foreground">{t("transcript.historyWorkLoading")}</p>
           ) : null}
@@ -230,7 +230,7 @@ export function WorkFold({
             </div>
           ) : null}
           {rows.map((b) => (
-            <div key={b.id}>{renderBlock(b, undefined, b.id === historyMatch)}</div>
+            <div key={b.id} className="min-w-0">{renderBlock(b, undefined, b.id === historyMatch)}</div>
           ))}
         </div>
       ) : null}

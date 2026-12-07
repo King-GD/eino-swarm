@@ -129,7 +129,7 @@ This is the current user-facing capability map. The code and tests named below a
 
 - 新任务的工作目录在创建时固定；项目选择仍决定共享资料和记忆，移动任务或编辑项目目录不会搬迁任务文件。关联 `C-052`；实现 `internal/engine/task_workspace.go`，验证 `internal/engine/task_workspace_test.go`。
 
-- 失败重试：桌面和 Web 的最新人类失败轮显示「重试」。点击即确认，从该轮失败时已存储的上下文继续，保留用户消息、图片和已完成的工具结果，不回退后续进度，也不打开编辑框。目标续办、定时检查、人工停止和没有可核对用户输入的失败不提供入口。设置打开、回合运行、引擎恢复或本次提交进行时禁用。关联契约 `C-003`。实现 `frontend/src/components/app/transcript-error.tsx`、`frontend/src/components/app/transcript.tsx`、`frontend/src/lib/use-retry-input.ts`、`internal/engine/retry_failed.go`。验证 `frontend/e2e/transcript-error-retry.spec.ts`、`internal/engine/retry_failed_http_test.go`。
+- 失败重试：桌面、Web 和配对手机的最新可继续的人类失败轮显示「重试」。点击即确认，从该轮失败时已存储的上下文继续，保留用户消息、图片和已完成的工具结果，不回退后续进度，也不打开编辑框。目标续办、定时检查、人工停止和没有可核对用户输入的失败不提供入口。设置打开、回合运行、引擎恢复或本次提交进行时禁用。关联契约 `C-003`。实现 `frontend/src/components/app/transcript-error.tsx`、`frontend/src/components/app/transcript.tsx`、`frontend/src/lib/use-retry-input.ts`、`internal/engine/retry_failed.go`。手机通过 Pairlink 的 `retry_failed` 提交当前轮次。验证 `frontend/e2e/transcript-error-retry.spec.ts`、`mobile/e2e/failed-turn-retry.spec.ts`、`internal/remote/retry_failed_test.go`、`internal/engine/retry_failed_http_test.go`。
 
 - 在项目会话中，可授权 manager 更新项目全局描述。成功回执带回已保存的描述，本回合没有单独的读取工具；后续回合使用新描述，Memory 关闭也可用。并发修改、对话移出项目或写入失败时返回拒绝回执。PC 项目编辑打开时读取当前描述，保存其他设置时省略未改动的描述。契约 `C-038`。实现 `internal/engine/project_description.go`、`internal/store/projects.go`、`frontend/src/components/app/project-dialog.tsx`。验证 `internal/engine/project_description_http_test.go`、`internal/engine/project_description_test.go`、`frontend/e2e/projects.spec.ts`。
 
@@ -242,7 +242,7 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-131 Model-selected graph writes, reads and on-demand extraction
 
-- 目的：复用任务的主体、连线和待办。主管可在执行时主动保存有长期价值的事实。用户也可从已完成的工作中按需提取记录。说明见 [Work graph](GRAPH.md)。
+- 目的：复用任务的主体、连线和待办。主管在执行时记录事实和待办结果，新回合完成后自动补记已持久化的文件和网页工具回执。用户也可从已完成的工作中按需提取记录。说明见 [Work graph](GRAPH.md)。
 - 入口：普通主管首个请求提供 `update_graph`，可用 `read_graph` 的来源模式查询真实工具回执，或查询类型结构。主管、worker 和规划回合可读取已有图谱和待办。凭据只在按 id 读取时交给模型。用户从工作记录面板触发本地回放或语义补全。
 - 输入与输出：本地回放读取已完成回合中支持的工具证据，无需模型。语义补全读取已存答复并生成绑定原始事件的候选事实及待办。图谱原有记录可继续读取和显式合并。
 - 失败表现：普通答复不会因图谱覆盖率而延迟。关闭 `swarm.graph`（`F-174`）后，新回合不挂载读取能力，提取写入被拒绝。旧的未记录计数见 `F-161`。
@@ -256,6 +256,7 @@ This is the current user-facing capability map. The code and tests named below a
 - 输入与输出：每个 kind 声明一个或多个身份键（可组合多个属性），写入时按规范化后的键匹配；匹配到一个主体则合并，匹配到两个不同主体则拒绝并返回两个 id，由模型决定。身份键的值不可改，不同的值是另一个主体并用连线关联；修订后的 FOFA 查询因此是链接到草稿的新主体，失败草稿标为 `retracted` 并保留。不带 `id` 的写入只追加新属性、保留已有值；覆盖属性或改状态需要 `id` 和当前 `version`，过期版本返回冲突，由模型读后重试。`secret` 属性只返回给按 id 的 `read_graph`，摘要、HTTP、手机、面板、日志、Trace、已存工具事件、会话副本和备份里的工具载荷只显示属性名。
 - 失败表现：歧义、版本冲突、身份键变更、未知 kind 或属性值类型不对整批拒绝且不写入。kind 没有声明的属性名会从该主体去掉并在回执里列出，不因此重发整批。和 ref 相同的新 id、链接端点上的 `ref:` 前缀，以及本进程里早先用过的 ref，在写入前被收成真正的 ref 或已存 id。
 - 关联契约：`C-056`、`C-057`、`C-061`。
+- GitHub 仓库根地址和已支持的克隆地址在新写入时归入代码仓库。仓库子页保留 URL 类型，存量节点保留原分类。
 - 实现证据：`internal/graph/catalog.go`、`internal/graph/normalize.go`、`internal/graph/attrs.go`、`frontend/src/graph/kinds.json`、`internal/store/graph_write.go`、`internal/store/graph_models.go`。验证证据：`internal/store/graph_write_test.go`、`internal/graph/catalog_test.go`、`internal/graph/normalize_test.go`、`internal/graph/crosscheck_test.go`、`models/graph/GraphStore.tla`。
 
 ### F-133 Graph to-dos and evidence rules
@@ -274,6 +275,7 @@ This is the current user-facing capability map. The code and tests named below a
 - 输入与输出：数据来自 `F-311` 的 HTTP 快照和 `graph_updated` 事件。任务快照随 revision 刷新，项目视图定期刷新。切换范围时读取新所有者的快照。清空确认携带当时显示的所有者，过期确认返回图谱冲突。主体颜色取目录槽位的 `--easm-*` 令牌。力导向图节点显式声明命中区域（`nodePointerAreaPaint`），否则节点不可点击。节点名字只画在画布上；指针悬停不再叠加库自带的提示，所以一个节点只有一个名字。长名字在画布上截断，点开主体可以看到全名。
 - 失败表现：`swarm.graph` 关闭时标签隐藏；快照失败保留上一张图并停止立即重试，等下一次事件、重连或用户刷新。空图显示空状态；EASM 画像插件不受影响。
 - 文件和目录节点在画布上显示路径末段，点开详情可查看完整路径。侧栏、全屏和手机都根据节点缩放后的尺寸、画布可见空间和重叠情况决定显示哪些标签，优先显示悬停、选中和待办高亮的节点名称。
+- 桌面、Web 和配对手机显示关系名、方向及待办状态文字。选中节点可读取完整关系。待办的启动回合或最近更新回合与当前活跃回合一致时，进行中才会显示活动动画。
 - 人工补正：选中已保存消息中的文字可打开带原文来源的工作记录草稿，检查关系的两端、类型和备注后保存。也可在工作记录里新增一条关系，或从节点详情修改、替换、撤回，再按需撤销。保存只写当前任务图。
 - 视图操作：图例条目可点击，用来隐藏或恢复某一类型；被隐藏的条目变暗但仍留在图例里，另有“显示全部类型”。条目只显示该类型的圆形图标（与 EASM 图谱一致），名称与对象数放在可访问名称和展开的菜单里。菜单可隐藏类型，也可把该类型合并成一个组节点（节点标注它代表多少个对象），再次操作即恢复或拆分；工具栏的层级按钮一次合并全部显示中的类型，隐藏或合并后工具栏出现“显示全部类型”。范围节点不是目录类型，因此没有图例条目；整张图所挂靠的根对象即使类型被隐藏也仍绘制，画面不会失去锚点。有下级对象的节点在圆外画徽标：折叠时显示 `+N`，展开时显示 `−`（触屏没有悬停，因此常显），点击徽标折叠或展开该分支，范围节点的徽标折叠整张图。悬停节点高亮“到根的路径 + 整棵子树”，该节点通向分支之外的关系线同时点亮（对端不展开子树），悬停范围节点只亮第一层；悬停优先于待办高亮，移开后恢复。根节点带两圈淡环与光晕，长名称最多折成两行再截断。折叠与隐藏都是同一条记录的视图：被隐藏的节点留在力导向数据里但不绘制，展开后回到原位；徽标计数描述的是分支本身：分页时 `+N` 只统计已加载的对象（面板写明这一点），被隐藏类型的下级对象仍计入。层级只来自连线的 `from`/`to`，`rel` 仍是自由文本，不参与折叠。
 - 图标：17 类对象的白色图形由 `SLOT_ICONS` 按调色板槽位预加载，加载完成后重绘一次，画在节点圆内；图例用同一图标上色。范围节点保持菱形，不加图标。
@@ -301,7 +303,7 @@ This is the current user-facing capability map. The code and tests named below a
 - 工作区列表：一次请求只读取一个目录的全部直接子项；展开目录后再读取下一层。筛选使用该工作区最近一次完整扫描，在内存中匹配路径，不为每个命中之外的文件再取大小；结果到达前不把已经加载的局部列表当作查找结果。打开或刷新工作区根、上传和删除会丢掉扫描并开始下一次。查找等待这次扫描结束，失败或取消不返回半成品，失败的扫描也不会留给下一次查找。点目录、`node_modules` 和 `vendor` 仍不列出，agent 仍可读取这些路径。本轮里由工具新写的文件，在回合结束或手动刷新触发根目录列举之后进入查找。证据：`internal/engine/list.go`、`internal/engine/file_index.go`、`internal/engine/list_test.go`、`internal/engine/file_index_test.go`、`internal/server/workspace_test.go`、`frontend/src/components/app/files-tab.tsx`、`frontend/src/store/workspace-files.ts`。
 
 - 选中目录：桌面文件树里当前选中的目录行始终显示“在文件管理器中显示该文件夹”。鼠标移到其他目录上也会出现，移开未选中的目录后隐藏。点击只打开该目录，不展开或收起。工具栏按钮仍打开工作区根目录。浏览器没有 reveal 能力时不显示。证据：`frontend/src/components/app/files-tab.tsx`、`frontend/src/components/app/files-tab.test.tsx`。
-- 回答里的文件路径：桌面与 Web 的 Markdown 在回答结束后，把工作区相对路径显示成按钮。点击后打开与文件树相同的预览。已在文件树中的路径按原样打开；否则若该文件在任务的 `work/` 下，打开那个路径。同名文件多于一个时列出这些路径，选中后再预览，不会去读工作区根上不存在的短名字。目录、代码块、已有链接和预览打不开的类型保持原文。流式输出未完成时仍是纯文本。切换对话关闭预览。证据：`frontend/src/lib/workspace-file-ref.ts`、`frontend/src/components/app/workspace-file-open.tsx`、`frontend/src/components/app/workspace-file-preview.tsx`、`frontend/src/components/app/markdown.tsx`、`frontend/src/lib/workspace-file-ref.test.ts`、`frontend/src/components/app/markdown.test.tsx`、`frontend/src/components/app/workspace-file-preview.test.tsx`、`frontend/e2e/conversation.spec.ts`。
+- 回答里的文件路径：桌面与 Web 的 Markdown 在回答结束后，把工作区相对路径在正文原位置显示成按钮。点击后打开与文件树相同的预览。已在文件树中的路径按原样打开；否则若该文件在任务的 `work/` 下，打开那个路径。同名文件多于一个时列出这些路径，选中后再预览，不会去读工作区根上不存在的短名字。目录、代码块、已有链接和预览打不开的类型保持原文。流式输出未完成时仍是纯文本。切换对话关闭预览。证据：`frontend/src/lib/workspace-file-ref.ts`、`frontend/src/components/app/workspace-file-open.tsx`、`frontend/src/components/app/workspace-file-preview.tsx`、`frontend/src/components/app/markdown.tsx`、`frontend/src/lib/workspace-file-ref.test.ts`、`frontend/src/components/app/markdown.test.tsx`、`frontend/src/components/app/workspace-file-preview.test.tsx`、`frontend/e2e/conversation.spec.ts`。
 - 工作区文件预览：桌面与 Web 文件树单击文件或按 Enter 打开宽幅内容窗；Markdown 默认显示文档，可切换源码，普通 UTF-8 文本与已知源码显示完整文本及适用的语法高亮，png/jpeg/gif/webp 图片按比例显示。图片提供放大、缩小、当前缩放比例、原始大小（100%）和适应窗口按钮；默认适配窗口且不放大小图，手动缩放范围为 10%—400%（超大图初始适配可低于 10%），超出视口时可横纵滚动。刷新、换图或重新打开恢复默认适配，加载中或解码失败时不能缩放；缩放不改变原图和下载字节。提供复制文本、刷新、原文件下载，原生桌面仍可在文件管理器中显示文件。Esc／关闭后焦点回到文件树，切换对话或关闭取消旧读取。预览读取最多 8 MiB，超过 256 Ki 字符回退完整纯文本；文件过大、不支持或读取失败明确显示，保留下载入口。HTML 在不含 `allow-same-origin` 的沙箱 iframe 中显示，可切回源码，iframe 不使用下载地址；同目录和以工作区根为起点的相对资源在字节上限内内联，逃出根目录、读取失败、SVG 的 href／xlink:href，以及本机和其他非公网地址都会去掉。CSV/TSV 默认显示表格并可切回源码。DOCX 显示标题、段落、列表、表格和包内图片。XLSX 按工作表显示已保存的单元格值（日期保持序列值），没有缓存的公式只显示公式文本。EPUB 按阅读顺序显示章节，资源只来自包内且不运行脚本。PPTX 按幻灯片顺序显示文字和图片。不执行宏，不跟随包外链接。SVG 仍是转义源码，MDX 不求值，Markdown 仍不解析相对当前文档目录的资源。解析失败保留下载。关联契约：`C-004`、`C-005`；证据：`frontend/src/components/app/file-preview.tsx`、`frontend/src/components/app/document-preview.tsx`、`frontend/src/lib/file-preview.ts`、`frontend/src/lib/documents/html-artifact.ts`、`frontend/src/lib/documents/delimited.ts`、`frontend/src/lib/documents/docx.ts`、`frontend/src/lib/documents/xlsx.ts`、`frontend/src/lib/documents/epub.ts`、`frontend/src/lib/documents/pptx.ts`、`frontend/src/lib/use-file-preview.ts`、`frontend/src/components/app/file-preview.test.tsx`、`frontend/src/lib/file-preview.test.ts`、`frontend/src/lib/documents/office.test.ts`、`frontend/e2e/file-preview.spec.ts`。
 - 桌面和 Web 可从文件树或对话文件路径打开音视频预览。点击播放后按字节区间读取，支持暂停和跳转进度。M4A 使用音频播放器，MP4、MOV 和 WebM 等视频使用视频播放器。支持的编码取决于客户端，关闭预览会停止播放，原文件仍可下载。关联 `C-005`。证据见 `frontend/src/components/app/file-preview-media.tsx`、`frontend/e2e/file-preview.spec.ts`。
 
@@ -362,6 +364,7 @@ This is the current user-facing capability map. The code and tests named below a
 - 目标编辑：历史 fire 类型冻结、目标与状态编辑及活动上限原子提交；事务内先复查实际 active／paused，拒绝快照读取后进入 done／cancelled 的行，不能部分冻结历史或改投；已领取旧 wake 保持归属，移走最后 wake 后恢复原目标或收尾 worker。证据：`internal/engine/schedule_retarget_test.go`、`internal/store/schedule_retarget_test.go`、`internal/engine/schedule_retarget_cancel_race_test.go`、`internal/store/schedule_retarget_terminal_test.go`。
 
 - 完成范围：定时轮次自己的 manager thread wake 仍有后续触发，或本轮新排了这类等待时，`complete_goal` 返回可恢复冲突；完成该等待后才能完成长期目标。同轮先完成目标再重新排等待也返回冲突；人工和独立任务的等待保持独立。证据：`internal/engine/goal_schedule_completion_test.go`, `frontend/e2e/goal-schedule.spec.ts`；关联契约：`C-009`, `C-012`。
+- 目标完成验证。应用对话支持 `/goal --verify "<命令>" <目标>`，命令以 JSON 字符串写入。主管在收取委派结果并完成其他工具操作后，用默认工作目录实际运行该命令，再在独立的 `complete_goal` 调用中提交 `verification_call_id`。引擎核对同一活动轮次、当前目标、实际执行命令、工作目录及成功退出回执。验证失败时目标保持开放。验证通过后，完成事件在 Trace 中引用工具调用及结果序号。普通 `/goal` 继续支持语义验收。实现与验证见 `internal/engine/goal_verification.go`、`internal/store/goal_verification.go`、`internal/engine/goal_verification_http_test.go`、`frontend/e2e/goal-schedule.spec.ts`。
 - 续轮模型请求遵循 `F-130` 的共享服务退避（`C-029`），新 turn 不重置故障档位。
 - 续轮 worker 身份和状态沿用 `F-130` 的历史状态快照，不把历史总数当成本轮创建量。关联契约：`C-019`；证据：`internal/engine/resume_workers.go`、`internal/engine/worker_roster_test.go`、`frontend/e2e/worker-roster-history.spec.ts`。
 
@@ -401,7 +404,7 @@ This is the current user-facing capability map. The code and tests named below a
 - 桌面 Settings 自动保存和刷新模型目录保留手机并发修改的超时；只有实际编辑的超时才提交替换，重开设置读取最新值。关联契约：`C-009`；实现／测试：`frontend/src/lib/settings-persist.ts`、`frontend/src/store/app.ts`、`frontend/src/lib/settings-persist-delta.test.ts`、`frontend/e2e/settings-timeout-concurrency.spec.ts`、`internal/server/timeout_settings_test.go`。
 - 目的：配置模型、外观、工具和远程连接；使用者：PC 用户；入口：Settings；输入：配置字段，包括每个提供商在输入框模型列表里的开关；输出：持久化设置和可用模型，关掉的提供商不出现在输入框和已配对手机的目录里，已经选中它的会话继续用；前置条件：本机数据目录；失败表现：校验或连接错误；关联契约：`C-006`, `C-009`, `C-012`；实现证据：`internal/config`, `internal/provider`, `frontend/src`。
 - 本机 Agent 超时。设置 → 集群显示首字节等待时间、流式空闲超时和子代理总时限。正数模型时限覆盖这台电脑的各对话模型连接，0 使用提供商设置或默认值。超时错误聚焦对应输入。修改自动保存，返回对话后可显式重试。覆盖测试见 `frontend/e2e/gateway-tool-events.spec.ts` 和 `frontend/e2e/api-error.spec.ts`。
-- 输出额度用尽：桌面端主对话错误保留指向设置 → 集群「单次输出上限」的链接，并聚焦该输入。该错误属于最新一轮时，可按 `F-120` 直接重试，设置打开期间禁用。子代理详情中的同类错误复用该配置入口，不触发主对话重试，详见 `F-130`。手机不能改这项，只显示错误原文。实现证据：`frontend/src/components/app/transcript-error.tsx`, `frontend/src/components/app/agent-failure.tsx`, `frontend/src/lib/output-budget.ts`。
+- 输出额度用尽：桌面/Web 主对话错误保留指向设置 → 集群「单次输出上限」的链接，并聚焦该输入。该错误属于最新一轮时，可按 `F-120` 直接重试，设置打开期间禁用。没有自动恢复的 `generation_interrupted`（`reason:output_limit`）同样提供该入口，覆盖部分正文已写出、未落 turn 级错误卡的情况（含 Linux Web）。子代理详情中的同类错误复用该配置入口，不触发主对话重试，详见 `F-130`。已配对手机可通过 RPC 读取／保存主机 `max_completion_tokens`，在额度中断或精确错误旁就地编辑；旧主机返回 `unknown_op`。实现证据：`frontend/src/components/app/transcript-error.tsx`, `frontend/src/components/app/generation-notice.tsx`, `frontend/src/components/app/agent-failure.tsx`, `frontend/src/lib/output-budget.ts`, `internal/remote/completion_limit.go`, `mobile/src/components/completion-limit-editor.tsx`。
 - 主管工具回合：`swarm.manager_max_iterations` 在设置 → 集群可编辑。桌面/Web 的暂停入口见 `F-130`，聚焦该输入。手机不能改这项。
 
 - 设置 → 集群的「策略检查推理」控制排程声明与唤醒许可两个后台策略分类器的推理档位，默认“默认（低）”，可选跟随会话或显式低/中/高；默认档在端点拒绝推理参数时去掉该参数重试一次，显式档位保留原错误。设置 → 工具的「工具结果上限（字符）」限制每个工具结果进入模型上下文的长度，默认 40000，超出时保留首尾并说明省略量。关联契约：`C-009`；实现／测试：`internal/config/auxiliary_reasoning.go`、`internal/config/tool_limits.go`、`internal/engine/policy_effort_test.go`、`internal/tools/resultcap_test.go`、`frontend/e2e/settings.spec.ts`。
@@ -492,9 +495,11 @@ This is the current user-facing capability map. The code and tests named below a
 
 - 更新安装以应用包为互斥范围，跨不同数据目录的引擎/进程返回 busy；启动失败保留并恢复旧包，延迟清理仅处理该次安装独有的备份。证据：`internal/update`, `internal/update/bundle_lock_test.go`；契约：`C-024`。
 - 下载显示已接收字节；总量已知时显示百分比，未知时不伪造百分比，随后显示安装与重启阶段。检查和安装错误使用红色警示；安装失败保留已确认版本，重试直接安装该版本，检查失败重试检查。进度读取暂时失败不结束进行中的安装。入口：更新横幅、`GET /api/update/progress`；实现证据：`internal/update`, `internal/server/update.go`, `frontend/src/lib/desktop-update.ts`, `frontend/src/components/app/desktop-update.tsx`, `frontend/e2e/desktop-update.spec.ts`；契约：`C-024`。
-- Linux 正式包在符合条件的 Web 终端启动时提供一次性启用入口，也可运行 `zwai host-install`。systemd 托管要求内核支持 `openat2`。当前内核缺少该调用时，安装命令会明确提示，独立 Web 和 CLI 仍可运行。用户确认并授权后，程序安装独立的 systemd 开机服务，先保存已有引擎进度，再接管原数据目录和配对。已配对手机随后可确认升级。守护进程保留端口和旧版数据，候选版由原手机验证后正式启用。中断未确认的试运行会恢复旧版，已确认版本重新启动后保留现有工作。关联 `C-006`、`C-010`、`C-024`、`C-027`。证据见 `cmd/zwai/linux_host_install_linux_test.go`、`cmd/zwai/linux_supervisor_linux_test.go`、`internal/hostrecovery/data_linux_test.go` 和 `mobile/e2e/host-update.spec.ts`。
+- Linux 正式包在符合条件的 Web 终端启动时提供一次性启用入口，也可运行 `zwai host-install`。用户确认并授权后，程序安装独立的 systemd 开机服务并接管原数据目录和配对。旧内核可用带挂载校验的文件描述符访问，旧文件系统可通过带日志的目录移动恢复中断。自动交接需要 pidfd，缺少它的主机在首次安装时须先通过原启动器停止引擎。systemd 219 使用安装器生成的服务。已配对手机随后可确认升级。守护进程保留端口和旧版数据，候选版由原手机验证后正式启用。中断未确认的试运行会恢复旧版，已确认版本重新启动后保留现有工作。关联 `C-006`、`C-010`、`C-024`、`C-027`。证据见 `cmd/zwai/linux_host_install_linux_test.go`、`cmd/zwai/linux_supervisor_linux_test.go`、`internal/hostrecovery/data_linux_test.go` 和 `mobile/e2e/host-update.spec.ts`。
 
 ### F-210 Pair a phone with a PC
+
+- Pairlink prefers a punched UDP direct path on the same LAN when native UDP is available; otherwise it stays on the hub relay. The phone header and Settings → Phone show distinct direct/relay icons, and RPC `path` follows the live plane after an upgrade. Evidence: `mobile/src/lib/path-plane.test.ts`, `mobile/src/lib/punch.test.ts`, `mobile/src/components/host-chrome.test.tsx`, `internal/remote/pump_path_test.go`, `internal/remote/binding_test.go`. (`C-006`)
 
 - PC model choices refresh after acknowledged mode changes and account-policy changes without reconnecting the PC. Older PCs lacking Gateway capability metadata show an update notice. (`C-006`; `mobile/src/lib/model-source-refresh.test.ts`)
 
@@ -801,7 +806,7 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-137 HTML/JS task panels
 
-- 桌面和 Web 通过宿主注册表显示当前会话的 Task panels 标签，多个实例共用一个入口。首次发现新实例时自动打开，数据更新不抢焦点；切换标签保留 iframe。切换会话或移除实例使所选标签不可用时，暂时显示 Agents。插件目录继续只列可由 Agent 打开的 HTML/JS 定义。见 [开发者接入](TASK_PANELS.md#开发者接入)。
-- 已保存的 EASM 企业资产画像升级后可打开并按原查询续采。旧画像缺少云服务商数据时会显示尚未采集。配对手机可连接提供已发布 EASM v1 或 v2 定义的主机。见 [EASM portrait](TASK_PANELS.md#easm-portrait)。
+- 桌面和 Web 通过宿主注册表显示当前会话的 Task panels 标签，多个实例共用一个入口。首次发现新实例时自动打开，数据更新不抢焦点；切换标签保留 iframe。切换会话或移除实例使所选标签不可用时，暂时显示 Agents。Agent 的可用目录列出可新建的面板。见 [开发者接入](TASK_PANELS.md#开发者接入)。
+- 已保存的 EASM 企业资产画像可在任务面板中只读查看，保留资产关系图、热度趋势、组件表和云商表。Agent 可按实例 ID 读取历史画像。创建、采集和新发布入口已退役，历史相同操作仍可返回原回执。配对手机继续读取已发布的 EASM v1 或 v2 定义。见 [EASM portrait](TASK_PANELS.md#easm-portrait)。
 
 - 目的：将任务的结构化结果持续呈现在插件自定义界面；入口：会话右侧任务面板、配对手机会话的全屏面板、Settings → Tools、Agent通用面板工具；输入：已安装插件定义、带来源的快照或增量；输出：展示运行中或已有观测的实例、持久状态、地图与本地/触摸交互；三端均可持久关闭实例并中断其数据源；前置条件：插件版本兼容，数据源执行由当前任务拥有，手机通过Pairlink读取PC投影；失败表现：协议/版本/加载错误保留旧状态，取消与重启显示中断，旧PC不展示入口；关联契约：`C-050`。实现证据：`internal/taskpanel`、`internal/store/task_panels.go`、`internal/engine/task_panels.go`、`internal/remote/task_panels.go`、`internal/panelplugins/fofaworld`、`frontend/src/task-panels`、`frontend/src/components/app/task-panel-frame.tsx`、`mobile/src/components/task-panels.tsx`；说明：[Task panels](TASK_PANELS.md)。

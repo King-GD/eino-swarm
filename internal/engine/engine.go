@@ -95,6 +95,7 @@ type Engine struct {
 	// graphPreview is the uncommitted in-progress frame. It is not guarded by
 	// recordMu: a reader has to see it while the writer holds that lock.
 	graphPreview graphPreview
+	graphLocal   graphLocalProjection
 	// goalWakeMu orders the three manager lifecycle tools. Store transactions
 	// also recheck human edits, which do not acquire this tool-only lock.
 	goalWakeMu sync.Mutex
@@ -506,6 +507,7 @@ func (e *Engine) threadDirectory(threadID string, working bool) string {
 // Status is what the UI needs to render a conversation's header: whether it is
 // working, on which turn, and for how long.
 type Status struct {
+	GoalVerificationUpdate
 	ThreadID        string `json:"thread_id"`
 	Running         bool   `json:"running"`
 	TurnID          string `json:"turn_id,omitempty"`
@@ -600,6 +602,7 @@ func (e *Engine) Waiting() []string {
 // a review that is cut off mid-write would leave a note half stored, and a
 // review that never finishes must not keep the app open.
 func (e *Engine) Shutdown() {
+	e.graphLocal.stop()
 	e.fileScans.stop()
 	if e.mcp != nil {
 		defer e.mcp.Close()

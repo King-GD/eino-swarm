@@ -16,7 +16,7 @@ import { PhoneFileLinkContext } from "@/components/markdown"
 import { PhoneSideChat } from "@/components/phone-side-chat"
 import { GoalBanner, ScheduleBanner } from "@/components/status-banners"
 import { SelectionActions } from "@/components/selection-actions"
-import { ThreadLog } from "@/components/thread-blocks"
+import { ThreadLog, type FailureRetry } from "@/components/thread-blocks"
 import { pairedTurnDestinations, scrollToTranscriptRow, TurnNavigation } from "@/components/turn-navigation"
 import { PhoneTaskPanelButton, PhoneTaskPanelSheet, usePhoneTaskPanelView } from "@/components/task-panels"
 import { PhoneWorkRecords, phoneGraphText } from "@/components/work-records"
@@ -78,6 +78,7 @@ export function ThreadScreen({
   onAnswer,
   onAnswerStructured,
   onContinue,
+  failureRetry,
   onRunNow,
   onCancelWait,
   onResumeGoal,
@@ -124,6 +125,7 @@ export function ThreadScreen({
     turnId?: string,
   ) => void | Promise<void>
   onContinue?: (proceed: boolean) => Promise<void>
+  failureRetry?: FailureRetry
   onRunNow?: () => void
   onCancelWait?: () => void
   onResumeGoal?: () => void
@@ -145,7 +147,7 @@ export function ThreadScreen({
   const quickPath = linkedFile && linkedFile.link === fileLink && linkedFile.threadId === detail.id && linkedFile.owner === panelOwnerKey
     ? linkedFile.path : undefined
   const showingRoster = agentPage === "agents"
-  const taskPanels = usePhoneTaskPanelView(fileLink, detail.id, panelOwnerKey, Boolean(detail.running))
+  const taskPanels = usePhoneTaskPanelView(fileLink, detail.id, panelOwnerKey)
   const sideChat = useSideChat(fileLink, detail.id, sideChatOwnerKey)
   const sideChatOpen = Boolean(sideChat.session)
   const sideChatReady = sideChatTransportReady !== false && Boolean(sideChatOwnerKey && fileLink?.alive() && !restoring)
@@ -383,7 +385,7 @@ export function ThreadScreen({
   if (workOpen && fileLink && workRecordsGeneration !== undefined) {
     return <>
       <PhoneWorkRecords key={JSON.stringify([workOwner, detail.project_id])} link={fileLink} threadId={detail.id} projectId={detail.project_id}
-        generation={workRecordsGeneration} running={running} replayMode={detail.running?.graph_replay_mode} replay={graphReplay}
+        generation={workRecordsGeneration} running={running} runningTurnId={turnId} replayMode={detail.running?.graph_replay_mode} replay={graphReplay}
         correctionAvailable={graphCorrectionAvailable} correctionSource={workView?.source}
         covered={taskPanels.open} onBack={closeWork} />
       <PhoneTaskPanelSheet view={taskPanels} />
@@ -571,8 +573,11 @@ export function ThreadScreen({
                   historyAgent={selectedAgent?.id}
                   providerId={detail.provider_id}
                   imageOwner={fileLink ? { link: fileLink, threadId: detail.id } : undefined}
+                  hostLink={fileLink}
                   running={selectedAgent ? selectedAgent.status === "running" : running}
                   onContinue={agentPage === "chat" && detail.running?.awaiting_continue !== false ? onContinue : undefined}
+                  failureRetry={agentPage === "chat" ? failureRetry : undefined}
+                  retryDisabled={!caughtUp || !fileLink || running || asking || composerPending || restoring}
                   activeTurnId={detail.running?.turn_id} continueDisabled={composerPending || restoring} />
                 </PhoneFileLinkContext.Provider>
               )}
@@ -607,7 +612,8 @@ export function ThreadScreen({
               onSideChat={sideChatReady ? () => {
                 resetSelectionAction()
                 window.getSelection()?.removeAllRanges()
-                sideChat.open(selectedText)
+                const source = selectedGraphSource?.threadId === detail.id ? selectedGraphSource : undefined
+                sideChat.open(selectedText, source && { turn_id: source.turnId, seq: source.seq })
               } : undefined}
               onGraphCorrection={graphCorrectionAvailable && !restoring && fileLink?.alive() && workOwner && selectedGraphSource?.threadId === detail.id
                 ? () => {

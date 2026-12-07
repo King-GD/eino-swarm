@@ -74,7 +74,10 @@ Task side chat uses a separate HTTP request on PC and a correlated sealed
 Pairlink RPC on paired phones. Each panel keeps exchanges in memory for the
 selected conversation. The engine reads a bounded textual snapshot of
 that conversation, including recent task evidence, project notes and the
-skill index, and makes an independently cancelable model call. That call may
+skill index, and makes an independently cancelable model call. A text
+selection can identify one saved message by turn and event sequence. The
+snapshot reads its bounded text within the same conversation, independently
+of the recent transcript window. That call may
 only search the same task record and read one recorded skill.
 The PC panel can override the model for its own request. The phone panel uses
 the task's model. Both receive answer deltas over the side request and commit
@@ -99,6 +102,11 @@ the user interrupts and inserts, the Registry queues that input and cancels
 the active manager step under one lock.
 The next manager input keeps the turn identity and workers. The durable
 steer and selected queue claim commit together.
+
+Failed-turn Retry on desktop, Web and paired phones enters the same engine
+admission path. Pairlink advertises the eligible turn on watch ready and live
+failure status. The phone sends the displayed turn ID back to the PC and
+updates its transcript on the stored `failure_continued` event.
 
 The paired phone's historical message editor opens the full saved input by
 conversation and event sequence over Pairlink, since the watch and history log
@@ -302,8 +310,17 @@ flowchart LR
 ## Manager scheduling reports
 
 Manager prose admission for scheduled-work claims lives in
-`internal/engine/schedule_answer.go` and `manager_answer_buffer.go`. A tool-free
-policy call classifies candidate assertions by stance, time and attribution.
+`internal/engine/schedule_answer.go` and `manager_answer_buffer.go`. Successful
+arming tool receipts include an English and a Chinese confirmation rendered by
+the engine. An entire final that exactly matches one confirmation can reuse
+the current turn's unique durable manager call and successful result. Repeated
+call or result IDs use classification. The engine
+matches the schedule ID and owner, then renders the active row again to check
+the exact scope, cadence and next run. The same publication transaction rechecks
+the row and turn ownership. A changed row with a matched receipt uses the
+existing schedule-evidence refusal. Other finals, arbitrary report findings,
+and prose backed only by legacy receipts go through the tool-free policy call,
+which classifies assertions by stance, time and attribution.
 Only affirmed, current, assistant-owned assertions enter schedule verification;
 denials, status-only reports, relayed human prohibitions and ended/cancelled
 historical waits do not assert an armed wait. The classifier is asked to return
@@ -479,6 +496,39 @@ and reasoning remain; filtering does not mutate the original private history.
 
 ## Ordinary turn completion
 
+Set and Edit commit the current objective, verification mode and timeline
+event in one write. Edit reads the current state during that write so an edit
+which races with completion reopens the revised objective. An app goal set
+with `/goal --verify "<command>" <objective>` carries a human-selected local
+check. `complete_goal` accepts the prior `exec` call ID
+after the manager collects delegated work. The executor requires a batch
+containing only `complete_goal`. Publication of that call's Trace row can
+follow completion. The completion transaction checks the stored revision and exact current-turn manager call and result,
+checks the full command, default working directory and successful terminal
+exit, and refuses if another tool action or a durable Stop followed. Open
+goals use terminal `exec` with the existing managed-session admission rule.
+When a manager command qualifies for a sleep polling rewrite, the tool checks
+it against the current goal and preserves the exact registered check. A failed
+lookup refuses the potential rewrite before starting the shell. The completed
+goal and the result's call ID and event sequence commit together. The
+transaction uses the recorded result without invoking a command or model.
+Ordinary goals continue to accept the manager's semantic assessment.
+An open verified goal projects its pending, failed, passed or stale check
+from the bounded durable tool window of the latest turn. It uses the same
+manager, command and workspace checks as completion. A later tool action,
+processed Stop or terminal turn invalidates the recent passing result. A
+revised goal starts with pending verification. Live projections are bounded
+by the delivered event sequence. The conversation snapshot and watch ready
+recover the indicator on reconnect. SSE uses a transient `goal_verification`
+frame. Pairlink carries the projection on watch status.
+
+The completed-goal transcript expands the persisted receipt. Desktop and Web
+load its referenced tool result from Trace on demand. A phone tap uses the
+completion event identity to read the matching command and output through
+sealed file chunks. The host checks the completion and referenced result in
+one read transaction on each request. Event-text clipping can omit the summary
+while keeping the committed result reference.
+
 `prompt_goal_worker.go` identifies the last automatic goal continuation without
 an active same-thread wake. Its prompt requires collection before yielding rather
 than promising another automatic turn. `worker_completion_wait.go` binds typed
@@ -501,12 +551,35 @@ workers and finished results that the manager has not collected. Actual
 worker generation; a timed-out wait or an old generation's result cannot settle
 a later resume. Closing finished work acknowledges discarding its result and
 retains `already_finished`, rather than reporting a new cancellation.
+With `wait_agents(until_event: true)`, a manager waiting on a live worker can
+observe that worker's completion channel and the manager inbox together.
+Queued human steering and worker messages wake the same tool and the next
+model boundary consumes the inbox. Already collected results that remain in the
+live roster do not cause a wake while a listed worker is still running.
+An explicit observation deadline, turn cancellation and worker watchdogs
+still apply. Existing progress pulses keep the desktop view responsive while
+the event wait is active. The manager middleware admits the exact selected
+wait result and settles its generations with the corresponding history
+entry under the Registry lock. An interrupt that replaces a prepared result
+leaves that result available for collection in the same turn.
 The gate applies to a manager's natural completion. Exhausting a ReAct slice
 is not that attempt; resource limits and externally completed or blocked goals
 retain their existing termination boundary rather than gaining a collection pause.
 Human preemption and existing scheduled-check completion eligibility precede
 collection admission. An empty failed check keeps its original error/ownership
 semantics and cannot be converted into a worker-collection pause.
+
+In an ordinary interactive turn, a verified manager update can be published
+while a successor is running if real, paired manager tool receipts first show
+a terminal `wait_agents` result and then a successful explicit `resume_agent`
+for the next generation of every pending worker. The answer and its
+`worker_progress` receipt commit together. Each successor can authorize one
+update and remains pending in the original running turn. The manager wakes on
+completion or human steering, then still owes a real collection or explicit
+close before finishing. Stop cancels the original registry. A restored accepted
+progress row cannot supply a terminal answer. A successful candidate check
+after a retry records `classification_recovered`; PC and phone retire the
+earlier waiting notices for that candidate while Trace retains the receipts.
 
 Without a currently executable goal or active same-thread wake, an early final
 is withheld and receives one same-turn correction with the original worker IDs.
@@ -789,7 +862,12 @@ the guidance text stays out of meta/settings and is traced only as a length.
 
 Debug mode switching persists while turns and workers keep the model client they
 already opened. The write lock excludes new source admission during the save.
+The PC refreshes model policy and choices together after the switch. An in-flight
+sidebar poll can still update its listing while keeping the newer mode.
 Chat rechecks policy after a cooldown and releases its read hold before HTTP.
+If account discovery was interrupted while waiting, the recheck requests one
+refresh from the discovery owner and validates the renewed grant against the
+bound client. A valid grant lets the same model retry proceed over HTTP.
 An admitted reply can finish on its bound source while new work picks up the
 saved mode. Embeddings hold admission only while resolving a source. Audio,
 decisions and legacy fixed-role requests keep their existing holds. Backup,
@@ -904,6 +982,10 @@ installer claims the existing exclusive launch guard, rechecks the lease and
 records supervised ownership. The system service then starts on the same
 data path. A competing standalone launch can win before that claim and
 refuse adoption. An enabled unit remains available to retry a failed start.
+A running standalone engine needs pidfd for automatic retirement. Hosts
+without pidfd can be adopted after the existing launcher stops the engine.
+Systemd 219 uses a generated simple service verified through its loaded
+fragment, main process and kernel control group.
 
 For an eligible Linux boot service, Pairlink `meta` advertises protected
 updates. The engine verifies the official package and checkpoints via C-027.
@@ -915,7 +997,10 @@ work and HTTP mutations remain closed. The supervisor syncs promotion before
 opening the private activation pipe. Boot restores the prior slot for an
 unconfirmed trial and loads the committed image after promotion. Once work
 can run on the committed data, the supervisor restarts that version and keeps
-the prior snapshot for controlled recovery.
+the prior snapshot for controlled recovery. Filesystems without atomic
+directory exchange use individually synced no-replace renames under the
+same exclusive guard. The trial record identifies both trees, including
+when interruption leaves the live name temporarily empty.
 
 `gateway-link-upgrade.ts` also reconciles already saved anonymous PCs after
 account refresh: exact owner ID, full host public key and canonical complete
@@ -1395,6 +1480,18 @@ sibling recovery requests. Diagnostic lines, payloads and read errors reach
 the original decoder.
 The Responses adapter instead requires a valid `response.completed` event before
 projecting an explicit finish reason; a raw `[DONE]` is not a Responses completion.
+A peer `INTERNAL_ERROR` read from an actual HTTP/2 response participates in
+the same origin cooldown. For a worker using an ordinary function-only model
+adapter or the independently authorized direct Gateway catalog, a reset
+before a terminal frame or tool-call fragment grants one retry of that
+model round. The worker closes and joins the failed ADK runner, then starts
+the replacement with the pre-model state, completed tool receipts, the same
+worker identity, and the remaining rounds and watchdog deadline. API error
+prose, hosted execution, and caller cancellation cannot grant this retry.
+The interrupted output keeps its original message ID and transport cause.
+A replacement must acquire its response stream before it can mark the old
+output recovered. Trace records each HTTP attempt and the original reset.
+
 Cancellation releases a probe without clearing the failure streak. A caller
 abandoning a stream must cancel its request context: closing the Eino reader
 alone does not interrupt the SDK's blocked receive. Stop cancels that context.
@@ -1404,6 +1501,31 @@ engine sends the manager's ordinary function declarations and reads the public
 answer or terminal error. An explicit hosted MCP failure ends the turn without
 an automatic manager resend or a new model-origin cooldown. Earlier tool
 rounds may already have executed and incurred usage.
+
+For negotiated Responses continuation, a known preflight refusal can rebuild
+the full local input once, keeping settled tool results. The exact storage
+preflight refusal disables storage for that send. An unavailable pinned route
+clears the parent and rebuilds without the pin. The separate unpinned origin
+route policy below still uses its own HTTP evidence. A typed
+`response_state_unavailable` that returns from the adapter ends the attempt.
+The adapter owns its automatic recovery budget. A refused stateless fallback,
+a state commit failure in an HTTP error or stream, or a storage failure of
+unknown phase returns directly. Model and hosted tool work may have executed
+before a response commit failure.
+
+On managed Chat Completions and Responses routes, the typed Gateway code
+`logging_unavailable` can come before sending upstream or after execution.
+The host ends the attempt and reports an unknown outcome without an automatic
+resend or new origin cooldown. Settled tool results remain in the turn.
+
+Trace records eligible continuation refusals and ambiguous Gateway failures as
+`model_attempt_rejected` events, with the wire status, recognized code, phase,
+recovery decision and validated Gateway request ID when available. The
+decision describes what the adapter allowed. Stop can cancel the request before
+the allowed send. A wire-confirmed unpinned Responses route refusal records
+`return_refusal` on every attempt, including the final exhausted probe. The
+existing origin policy decides what follows. Trace stores attempt metadata
+separately from the logical model call and its usage.
 Account capability checks reuse the tracked request's admission and source-policy
 hold. Per-agent telemetry keeps that same gate identity, so a cancelled cooldown
 records only the wait and never an HTTP call. Capability revocation is still
@@ -2205,9 +2327,10 @@ the turn, and tool results report the live write outcome. Regression coverage:
    from the full persisted conversation history before clipping the selected
    source transcript. These deterministic facts precede the bounded briefing and
    prose, distinguish restored IDs from new creations, and count refused calls
-   without inventing workers. A failed full-history read skips that model review
-   and records the reason instead of asserting zero creations from missing
-   evidence; the successful turn still retains deterministic skill-family fold.
+   without inventing workers. If the current turn or conversation history
+   cannot be read, the engine logs the reason and skips the model review.
+   The successful turn still runs deterministic skill-family folding.
+   With automatic review disabled, folding needs neither event query.
    The lifecycle preamble is corrective context, not an event source that an
    `apply_memory_review` operation can cite. Failed-turn human-only review receives
    neither this preamble nor task/runtime/derived context.
@@ -2778,12 +2901,19 @@ this is the module and data flow.
 
 A graph belongs to a task or a project. Turns use their task's graph and
 freeze the tool switches (`turns.work_ledger`, `turns.work_ledger_read_only`).
-An ordinary manager can elect to write with `update_graph` from its first
-request. Workers, planning and already read-only turns use `read_graph`.
-Answer admission is independent of graph coverage. An explicit
-merge validates the selected project against current task membership and
-copies the committed task graph in one transaction. It reuses identity
-matching and additive writes and uses a project revision as its receipt.
+An ordinary manager uses `update_graph` during normal execution to record
+supported findings and reconcile open to-dos by ID and version. Workers,
+planning and already read-only turns use `read_graph`. Answer admission is
+independent of graph coverage. A successful newly admitted turn can leave
+pending local projection work. One engine-owned worker applies supported
+paired file and web receipts for that source turn with the existing replay
+keys. The store uses the persisted task binding and paired file operations to
+omit agent-written process files from the graph and record their source keys as
+processed. The same check applies to model batches. Restore can continue pending
+work and clear retires it. The worker has no model or tool execution path.
+An explicit merge validates the selected project against current task
+membership and copies the curated task graph in one transaction. It reuses
+identity matching and additive writes and uses a project revision as its receipt.
 
 A selected-text correction starts from one durable transcript event. Desktop,
 Web and paired phone submit a task and data generation. The engine admits
@@ -2801,10 +2931,16 @@ Writes are ordered against settings changes and turn removal. Ordinary writes
 cite an exact source excerpt on each subject, link or to-do. Each numeric
 ref locates a durable tool result under the caller's scoped identity. The
 store verifies the paired call, the original result and the unique matching
-text span. An optional offered passage limits the uniqueness check to a
-verified byte range. The stored locator includes byte offsets and hashes.
+text span. An offered ordinary passage ID carries its source ref and can
+select the full verified byte range. An explicit quotation limits the span
+to its unique match within the selected window. The stored locator includes
+byte offsets and hashes.
 Versioned link edits and new edges can commit together. Committed legacy call
 identities can still replay their original receipt.
+The ordinary write adapter reconstructs a complete provider-encoded batch
+before strict decoding. The store uses the same checked batch for native and
+recovered JSON. Diagnostic copies omit string-encoded arrays because their
+contents can include quotes and credentials.
 The writable manager's model adapter adds those refs to matching tool results
 in a request copy. A JSON object keeps its existing fields and receives an
 additional metadata field. The original messages remain available for
@@ -2812,7 +2948,8 @@ transcript storage, compaction and worker context.
 When the model already has a tool result whose receipt is still being saved,
 the adapter waits briefly for publication and verifies it in storage before
 including its ref.
-`store.ApplyGraph` checks the owner and cancellation, normalizes identity
+`store.ApplyGraph` checks the owner and cancellation, classifies new GitHub
+repository locators and normalizes identity
 keys, merges or refuses, validates evidence, assigns positions and appends a
 revision. Resume of a historical explicit extraction can still use
 `update_graph`, with the caller and source round taken from runtime context.
@@ -2864,9 +3001,9 @@ running state, never stored.
 
 The store applies the same legacy-record curation to snapshots, digests and
 project merges. It resolves duplicate IP identities and uses paired tool and
-write receipts to identify uncorroborated search results and directories
-generated solely from file paths. The shared
-graph canvas computes weak connectivity from its effective page. When it finds
+write receipts to identify uncorroborated search results, directories generated
+solely from file paths and process files under a task's bound work directory.
+The shared graph canvas computes weak connectivity from its effective page. When it finds
 more than one component, a scope marker connects the components with dashed
 membership links. Those links exist only in the render data.
 
@@ -3218,6 +3355,8 @@ timeout leaves ownership unchanged and returns a retryable failure.
 
 The versioned `engine_restart_checkpoint` event is durable recovery data on
 the same turn's Trace. It is not rendered as a chat message or a new worker.
+Conversation log, live catch-up and phone watch read that row with an empty
+body, so opening a long turn does not load the recovery payload.
 Worker observations after a structured checkpoint replay through that history
 once, rather than also entering its flattened seed. Separate handoff summaries,
 unknown-operation warnings and unread inbox messages remain available. Legacy
@@ -3384,23 +3523,21 @@ phone continues to use its conversation panel surface.
 
 `internal/taskpanel` defines the versioned state protocol; `internal/store/task_panels.go` persists conversation-owned projections and a separate delivery journal. Runtime tools provide trusted provenance and bounded producer publication. Repository HTML/JS plugins under `frontend/src/task-panels` own their layout and run in dedicated opaque-origin iframes through an acknowledged SDK channel. The FOFA example producer uses CLI batches and locally owned HTTP checks; no asset fields enter the generic host protocol. See [Task panels](docs/TASK_PANELS.md), `F-137` and `C-050`.
 
-A catalog definition with `renderer:"native"` has no iframe entry; its state is drawn by a bundled React component registered in `frontend/src/components/app/native-task-panels.tsx`, which the desktop, Web and phone hosts share. The EASM portrait is the one native panel. Its producer, `internal/panelplugins/easm`, takes two inputs from `run_panel_source`: the batch of findings the agent's own lookups produced, and the panel state the call starts from. It merges that batch into the graph already in the panel and, when the batch carries the final asset query, collects the totals, trend, components and hosting providers itself through the configured MCP tools:
+A catalog definition with `renderer:"native"` has no iframe entry. Desktop,
+Web and paired phones share the React renderer registered in
+`frontend/src/components/app/native-task-panels.tsx`. The app keeps the
+published EASM definitions for compatibility. The engine's tool catalog
+excludes EASM from new instances and its source registry has no EASM collector.
 
-```
-agent lookups (its own MCP tools) → run_panel_source({subject, companies?, domains?, certificates?, query?})
-  engine registry (task_panel_sources.go) → easm.Run(input, settings, currentState, caller, publish)
-    restore observations and first sources → merge the batch → publish(state)
-    query given → unfinished aggregations in parallel (role → turn's admitted MCP binding)
-    each step → publish(state) → engine diff → store revision → SSE / Pairlink → EASM renderer
-```
-
-The agent confirms the subject and supplies company, domain and certificate evidence. For the same subject, every saved relationship keeps its target and first source through publication. A different subject starts a new portrait with its own root, and a certificate serial belongs to its first discovery in that portrait. Both registered sources and direct updates validate these relationships before their state commits. Existing detached observations and their original links survive replay. The shared React renderer walks from the confirmed subject, so desktop and phone show the same rooted graph. Domain nodes are bounded by `max_domains`; entries over it are refused and counted in the receipt.
-
-The engine captures EASM role bindings with the turn's MCP tool surface. The mount receipt retains role, tool and server identities and a destination digest. When a Worker calls the producer, each binding also requires the corresponding direct tool or that server's call proxy on the calling Worker's executor. The runtime supplies this registration through the tool-call context. Current account and MCP disable checks still apply. Later enablement applies at the next turn. Step status travels in the ordinary panel state revision to desktop and phone. Same-query retries preserve completed steps and their data. A summary step completes when one valid response contains both totals.
-
-The EASM cloud distribution supplies asset counts and per-bucket distinct IP counts. A provider that combines multiple buckets takes its distinct IP count from the filtered service response or, if needed, from a dedicated IP lookup on the same filter. The source validates that count independently of the service buckets before publishing the cloud step.
-
-EASM panel v2 adds the optional hosting provider data and collection step. Before serving a database at startup or importing a backup, the host upgrades known v1 definitions transactionally, preserving panel identity, collected state and history. The new projection revision makes a reconnect take the full upgraded definition. Retrying a pre-upgrade operation returns its original pinned receipt. Rewind restores the retained observations under the current definition.
+Existing EASM portraits read the last committed panel state through the common
+panel inspection and Pairlink paths. The state keeps the saved graph, source
+evidence, totals, trend, components and hosting providers. New publications
+are refused. An identical accepted operation can still read its original
+receipt. Before serving a database at startup or importing a full or project
+backup, the host upgrades known v1 definitions to v2 transactionally, retaining
+panel identity, state and history. Reconnect reads the upgraded definition.
+Rewind restores retained observations under that definition. Phones that
+request v1 receive the published v1 projection.
 
 The paired phone bundles the same plugin documents and `TaskPanelFrame` host.
 `mobile/src/lib/use-task-panels.ts` polls small manifests over the existing

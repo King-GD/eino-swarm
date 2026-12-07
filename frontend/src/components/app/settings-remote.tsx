@@ -1,3 +1,4 @@
+import { Cable, Cloud, CloudOff } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
@@ -147,11 +148,12 @@ function RemoteTabBody({
                 <p
                   className={cn(
                     settingsLabelClass,
-                    "truncate",
+                    "flex items-center gap-2 truncate",
                     !b.device?.trim() && "font-mono",
                   )}
                 >
-                  {bindingTitle(b)}
+                  <BindingPathIcon binding={b} />
+                  <span className="truncate">{bindingTitle(b)}</span>
                 </p>
                 <p className={cn(settingsHintClass, "truncate")}>
                   {bindingFingerprint(b)
@@ -192,5 +194,40 @@ function RemoteTabBody({
         </SettingsSection>
       ) : null}
     </SettingsPage>
+  )
+}
+
+function BindingPathIcon({ binding }: { binding: RemoteBinding }) {
+  const t = useT()
+  if (binding.online && binding.path === "direct") {
+    return (
+      <span
+        className="inline-flex text-[hsl(var(--online))]"
+        title={t("settings.remote.pathDirect")}
+        aria-label={t("settings.remote.pathDirect")}
+      >
+        <Cable className="size-3.5 shrink-0" aria-hidden />
+      </span>
+    )
+  }
+  if (binding.online) {
+    return (
+      <span
+        className="inline-flex text-[hsl(var(--online))]"
+        title={t("settings.remote.pathRelay")}
+        aria-label={t("settings.remote.pathRelay")}
+      >
+        <Cloud className="size-3.5 shrink-0" aria-hidden />
+      </span>
+    )
+  }
+  return (
+    <span
+      className="inline-flex text-muted-foreground"
+      title={t("settings.remote.pathOffline")}
+      aria-label={t("settings.remote.pathOffline")}
+    >
+      <CloudOff className="size-3.5 shrink-0" aria-hidden />
+    </span>
   )
 }

@@ -163,6 +163,28 @@ func (w *graphWriter) createTodo(in graph.TodoInput) (graph.TodoResult, error) {
 	if err != nil {
 		return graph.TodoResult{}, err
 	}
+	if w.caller.RequireItemCitations && (status == graph.TodoDone || status == graph.TodoFailed) {
+		// A terminal write should settle the saved action, not leave it open
+		// beside a second row. Return candidates without guessing identity.
+		query := w.tx.Model(&GraphTodo{}).Where("owner_id = ? AND title = ? AND status IN ?",
+			w.owner(), in.Title, []string{graph.TodoOpen, graph.TodoDoing})
+		if in.About != "" {
+			query = query.Where("about = ?", about)
+		}
+		var pending []struct {
+			ID      string
+			Version int64
+		}
+		if err := query.Select("id", "version").Order("position, id").Limit(2).Find(&pending).Error; err != nil {
+			return graph.TodoResult{}, err
+		}
+		if len(pending) == 1 {
+			return graph.TodoResult{}, fmt.Errorf("%w: this action already has an unresolved to-do; update %s with version %d", graph.ErrConflict, pending[0].ID, pending[0].Version)
+		}
+		if len(pending) > 1 {
+			return graph.TodoResult{}, fmt.Errorf("%w: several unresolved to-dos have this title; use read_graph todos to select the same action and current version", graph.ErrConflict)
+		}
+	}
 	row := GraphTodo{
 		ID: NewID("td_"), OwnerID: w.owner(), Title: in.Title, About: about, Status: status, Result: in.Result,
 		Evidence: []graph.Evidence{}, Version: 1,

@@ -29,6 +29,10 @@ conversation models, including when no PC is online. Background PC connections
 leave Chat in place. A disconnect on the PC page preserves its mounted draft
 and history for reconnection.
 
+In a paired PC conversation, tap **Retry** below the latest eligible failed
+turn. The PC resumes the original turn with its saved input, images and
+completed tool results. The paired PC must support failed-turn Retry.
+
 In a PC conversation or the phone's direct Chat, ask for an image or enter
 `/image` followed by a description. The selected chat needs an authorized
 gateway image source. The paired PC owns its generation. Direct Chat sends
@@ -101,7 +105,9 @@ message. No project settings are stored in the phone's direct-model Chat scope.
 Recent desktop/mobile differences are tracked in [the parity audit](../docs/MOBILE_DESKTOP_PARITY.md).
 
 In a paired conversation, **Work records** opens the current task's graph and
-ordered to-dos. The legend in the upper-right lists the node colors and kinds
+ordered to-dos. The graph and status labels update as new findings and outcomes
+are saved on the paired computer. Arrows show the relationship and direction.
+The legend in the upper-right lists the node colors and kinds
 in the current graph. Tap a to-do to mark what it touched, or a subject to filter
 the list. Use the **Graph scope** dropdown in a project task to switch between
 **Current task** and **Project graph**. **Merge into project** copies committed
@@ -337,9 +343,13 @@ never bound (the header Back control does the same pop). The phone talks to the 
 pairlink (WebSocket relay). After the ticket socket is up it sends `hello`
 with a one-line model (OS + version + device) so Settings → Phone can
 name the binding. It keepalives that socket (the hub idle-drops
-a quiet connection) and reconnects a drop without unlinking. The chip dot
-is green while that socket is up and gray while it is not; relay versus
-direct stays on the dot's title, not its color. A failure says whether
+a quiet connection) and reconnects a drop without unlinking. The chip is green while that socket is up and gray while it is not; a
+cable glyph means a punched LAN direct path and a cloud glyph means the
+hub relay. Native builds open a UDP socket after the ticket handshake so
+same-LAN peers can upgrade off the relay when punch succeeds. On iOS,
+allow Local Network access for direct connections to the paired computer.
+When access is denied or the direct path is unavailable, pairing uses the
+hub relay. The browser shell uses the relay. A failure says whether
 nothing answered (server off, network cut, or a timeout, with the machine
 reason) or the server refused (its own text). `host offline` is still
 "this PC is not on the hub". It never
@@ -369,7 +379,12 @@ an active worker or restarting a task stopped by three watchdog failures.
 Loading or saving failures remain in this sheet with retry; an older PC asks
 for an update. Closing or pressing Back dismisses the sheet before leaving the
 inbox. Reopening reloads the PC values, including after an uncertain save.
-**Menu → Models** configures phone-direct providers separately.
+When a generation stops because the model used its whole output budget and
+automatic recovery is not scheduled, the thread shows an inline editor for that
+PC's Max completion tokens (`get_completion_limit` / `set_completion_limit`).
+Save raises the host cap for later requests; use Retry or continue the task
+afterward. An older PC asks for an update. **Menu → Models** configures
+phone-direct providers separately.
 
 A reasoning-only group has one **Thought / 思考** control per entry, initially
 closed. One tap reveals its complete text; no extra activity-summary fold sits
@@ -441,8 +456,9 @@ button, including in older messages. Tap it to load the selected image. If a
 read fails, tap **Retry / 重试**.
 
 Open **Task side chat / 任务侧聊** from a paired conversation's header, or
-select transcript text and tap **Quote in side chat / 引用到侧聊**. Ask follow-up
-questions in the panel using the task's model and its available records. The
+select transcript text and tap **Quote in side chat / 引用到侧聊**. The side
+chat can include the saved message even after it leaves the recent preview.
+Ask follow-up questions in the panel using the task's model and its records. The
 side reply streams independently of the task. **Cancel side reply / 取消侧聊回复**
 stops that reply and keeps the side question editable. If the connection drops,
 the draft and completed exchanges remain available when the same task reconnects
@@ -486,7 +502,10 @@ objectives retain Start. Completion removes the goal strip immediately and
 keeps it hidden after reopening; the stored objective, completion state and
 conversation history remain on the PC. A localized completion notice stays in
 the phone transcript, including for the JSON `goal_complete` payload. A new
-`/goal` displays the strip again.
+`/goal` displays the strip again. With `/goal --verify`, the strip also reports
+the current check. After a verified completion, tap **Verification evidence**
+to load the original command and output over the paired connection. The same
+control remains available when reopening the conversation.
 The objective is one truncated line (the full text stays on the PC); a novel
 cannot cover Run now or the composer. Send,
 follow-up, steer, stop, ask, `/goal` and `/plan` land on the PC engine; the

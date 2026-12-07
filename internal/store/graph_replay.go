@@ -96,17 +96,25 @@ func (s *Store) GraphReplayAnchor(ctx context.Context, threadID, relation string
 // source stays eligible until its completion receipt is stored, including
 // older results that have only a direct pair receipt.
 func (s *Store) GraphReplayReceipts(ctx context.Context, turn *Turn, after GraphReplayReceipt, names []string, limit int) ([]GraphReplayReceipt, error) {
+	return s.graphReplayReceipts(ctx, turn.ThreadID, `t.seq < ?`, []any{turn.Seq}, after, names, limit)
+}
+
+const graphPairedReceiptCall = `c.thread_id = r.thread_id AND c.turn_id = r.turn_id
+			AND c.kind = 'tool_call' AND c.tool_call_id = r.tool_call_id
+			AND COALESCE(c.agent_id, '') = COALESCE(r.agent_id, '')
+			AND COALESCE(c.worker_generation, 0) = COALESCE(r.worker_generation, 0)
+			AND COALESCE(c.tool_receipt_scope, '') = COALESCE(r.tool_receipt_scope, '')`
+
+func (s *Store) graphReplayReceipts(ctx context.Context, owner, sourceFilter string, sourceArgs []any, after GraphReplayReceipt, names []string, limit int) ([]GraphReplayReceipt, error) {
 	var rows []GraphReplayReceipt
+	args := append([]any{owner, TurnDone}, sourceArgs...)
+	args = append(args, after.TurnSeq, after.Seq, graphLocalJoinReceiptPrefix+owner+":", names, limit)
 	err := s.db.WithContext(ctx).Raw(`
 		SELECT r.id, r.turn_id, t.seq AS turn_seq, r.seq, c.text AS call_text, r.text
 		FROM turns t
 		JOIN events r ON r.thread_id = t.thread_id AND r.turn_id = t.id AND r.kind = 'tool_result'
-		JOIN events c ON c.thread_id = r.thread_id AND c.turn_id = r.turn_id
-			AND c.kind = 'tool_call' AND c.tool_call_id = r.tool_call_id
-			AND COALESCE(c.agent_id, '') = COALESCE(r.agent_id, '')
-			AND COALESCE(c.worker_generation, 0) = COALESCE(r.worker_generation, 0)
-			AND COALESCE(c.tool_receipt_scope, '') = COALESCE(r.tool_receipt_scope, '')
-		WHERE t.thread_id = ? AND t.seq < ? AND t.status = ? AND NOT t.graph_replay
+		JOIN events c ON `+graphPairedReceiptCall+`
+		WHERE t.thread_id = ? AND t.status = ? AND NOT t.graph_replay AND (`+sourceFilter+`)
 			AND (t.seq, r.seq) > (?, ?)
 			AND r.tool_call_id <> '' AND COALESCE(r.err, '') = ''
 			AND NOT r.work_record_payload AND NOT c.work_record_payload
@@ -114,8 +122,7 @@ func (s *Store) GraphReplayReceipts(ctx context.Context, turn *Turn, after Graph
 		GROUP BY r.id
 		HAVING COUNT(*) = 1 AND c.seq < r.seq
 			AND substr(c.text, 1, instr(c.text, '(')-1) IN ?
-		ORDER BY t.seq, r.seq LIMIT ?`, turn.ThreadID, turn.Seq, TurnDone, after.TurnSeq, after.Seq,
-		graphLocalJoinReceiptPrefix+turn.ThreadID+":", names, limit).Scan(&rows).Error
+		ORDER BY t.seq, r.seq LIMIT ?`, args...).Scan(&rows).Error
 	if err != nil {
 		return nil, fmt.Errorf("store: read graph replay receipts: %w", err)
 	}

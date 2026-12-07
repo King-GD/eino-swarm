@@ -1,6 +1,8 @@
 import type { ModelPolicy } from "../../../frontend/src/lib/model-policy"
 import type { GraphCorrectionRequest, GraphCorrectionResult } from "../../../frontend/src/lib/graph/corrections"
 import type { GraphEnrichmentMode, GraphReplayMode } from "../../../frontend/src/lib/graph/types"
+import type { GoalVerificationProgress } from "../../../frontend/src/lib/goal-verification-progress"
+import type { SelectedMessageRef } from "../../../frontend/src/lib/selection"
 
 export const PROTOCOL_V = 1
 
@@ -12,6 +14,7 @@ export const OpRead = "read"
 export const OpStart = "start"
 export const OpSend = "send"
 export const OpEditInput = "edit_input"
+export const OpRetryFailed = "retry_failed"
 export const OpDeliver = "deliver"
 export const OpSteer = "steer"
 export const OpStop = "stop"
@@ -27,6 +30,7 @@ export const OpLagged = "lagged"
 export const OpRunNow = "run_now"
 export const OpCancelWait = "cancel_wait"
 export const OpResumeGoal = "resume_goal"
+export const OpGoalVerificationReceipt = "goal_verification_receipt"
 export const OpHello = "hello"
 export const OpMeta = "meta"
 export const OpHostUpdateCheck = "host_update_check"
@@ -40,6 +44,8 @@ export const OpCatalog = "catalog"
 export const OpRefreshCatalog = "refresh_catalog"
 export const OpGetTimeouts = "get_timeouts"
 export const OpSetTimeouts = "set_timeouts"
+export const OpGetCompletionLimit = "get_completion_limit"
+export const OpSetCompletionLimit = "set_completion_limit"
 export const OpTune = "tune"
 export const OpPut = "put"
 export const OpFollowupDrop = "followup_drop"
@@ -87,7 +93,7 @@ export type RemoteRequest = {
   mode?: import("../../../frontend/src/lib/delivery-mode").DeliveryMode
   expected_turn_id?: string
   call_id?: string
-  side_chat?: { question: string; quote?: string; history?: SideChatExchange[] }
+  side_chat?: { question: string; quote?: string; quote_source?: SelectedMessageRef; history?: SideChatExchange[] }
   answers?: unknown
   continue?: boolean
   completed_seq?: number
@@ -136,6 +142,7 @@ export type RemoteRequest = {
   directory?: string
   project_patch?: ProjectPatch
   timeout_settings?: TimeoutSettingsPatch
+  max_completion_tokens?: number
   fresh?: boolean
   version?: string
   operation_id?: string
@@ -257,6 +264,7 @@ export type TurnView = {
 }
 
 export type WatchStatus = {
+  retryable_turn_id?: string
   running?: boolean
   turn_id?: string
   graph_replay_mode?: GraphReplayMode
@@ -265,6 +273,7 @@ export type WatchStatus = {
   waiting?: boolean
   wake?: WakeView
   followups?: FollowupView[]
+  goal_verification?: GoalVerificationProgress | null
 }
 
 export type WakeView = {
@@ -311,6 +320,7 @@ export type ThreadDetail = {
   goal_complete?: boolean
   goal_blocked?: boolean
   goal_block_reason?: string
+  goal_verification?: GoalVerificationProgress | null
   goal_capped?: boolean
   goal_idle?: boolean
   goal_started_at?: string
@@ -406,6 +416,7 @@ export type RemoteResponse = EngineStartup & {
   clients?: ClientCatalog
   client_view?: ClientView
   timeout_settings?: TimeoutSettings
+  max_completion_tokens?: number
   host_update_offer?: HostUpdateOffer
   host_update?: HostUpdateProgress
   host_update_challenge?: string
