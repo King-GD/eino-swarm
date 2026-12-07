@@ -7,7 +7,6 @@ export interface CanvasNode extends NodeObject {
   slot: number
   ring: Ring
   radius: number
-  scope?: true
   /** Set on a merged kind's node: how many subjects it stands for. */
   group?: number
   /** Kept in the layout for its settled position, but not painted. */
@@ -17,7 +16,6 @@ export interface CanvasNode extends NodeObject {
 export interface CanvasLink {
   source: CanvasNode
   target: CanvasNode
-  label?: string
   bend?: number
   retracted: boolean
   scope?: true
@@ -30,11 +28,16 @@ export interface Palette {
   background: string
   edge: string
   highlight: string
+  /** Cross-branch relation lines revealed on hover; falls back to highlight. */
+  relation?: string
   slot: (slot: number) => string
+  /** Root glow rings use the root node's colour at these opacities. */
+  rootRing?: (slot: number, alpha: number) => string
 }
 
 /** Mutable view state the draw callbacks read every frame. */
 export interface DrawState {
+  rootId?: string | null
   highlighted: Set<string>
   selected: string | null
   hovered: string | null
@@ -50,6 +53,8 @@ export interface DrawState {
   descendants?: ReadonlyMap<string, number>
   /** Palette slot → loaded icon, drawn white on the subject's colour. */
   icons?: ReadonlyMap<number, HTMLImageElement>
+  /** Cross-branch links revealed while hovering one of their endpoints. */
+  relationLinks?: readonly CanvasLink[]
   /** The hovered node's neighbours outside its branch. They stay lit with the
    *  branch, but their own subtrees do not: a tie is not a descent. */
   relationEnds?: ReadonlySet<string>
@@ -62,7 +67,11 @@ const emphasis = (state: DrawState) => (state.branch?.size ? state.branch : stat
 export const FONT_SIZE = 12
 export const NODE_RADIUS = 9
 const RING_SCALE = 1.35
-const BADGE_RADIUS = 7
+export const BADGE_RADIUS = 7
+const BADGE_GAP = 2
+/** The hit circle closes the gap between outer ring and badge, so the pointer
+ *  can slide from the node onto "−" without losing hover, yet clears the node. */
+export const BADGE_HIT_RADIUS = BADGE_RADIUS + BADGE_GAP
 /** Below this zoom the badge keeps a readable screen size instead of shrinking. */
 const BADGE_MIN_ZOOM = 0.2
 const DASH = [3, 3]
@@ -103,20 +112,29 @@ export function ringDash(ring: Ring): number[] {
   return ring === "settled" || ring === "retracted" ? [] : DASH
 }
 
-/** Where a subject's fold badge sits, in graph coordinates. It clears the disc
- *  on purpose: force-graph hit-tests the disc, so a badge inside it would toggle
- *  the fold and select the subject with one click. */
+/** Where a subject's fold badge sits, in graph coordinates, on the lower-right
+ *  diagonal beyond the outer ring — matching the EASM graph. */
 export function badgeBox(node: CanvasNode, zoom: number) {
-  const scale = 1 / Math.max(zoom, BADGE_MIN_ZOOM)
-  const radius = BADGE_RADIUS * scale
-  const distance = node.radius * RING_SCALE + 3 * scale + radius
-  const angle = -Math.PI / 4
+  const scale = Math.max(zoom || 1, BADGE_MIN_ZOOM)
+  const radius = BADGE_RADIUS / scale
+  const hitRadius = BADGE_HIT_RADIUS / scale
+  const reach = (node.radius * RING_SCALE * scale + BADGE_GAP + BADGE_RADIUS) / scale / Math.SQRT2
   return {
     id: node.id,
-    x: (node.x ?? 0) + Math.cos(angle) * distance,
-    y: (node.y ?? 0) + Math.sin(angle) * distance,
+    x: (node.x ?? 0) + reach,
+    y: (node.y ?? 0) + reach,
     radius,
+    hitRadius,
   }
+}
+
+/** What the badge says, or null when this node shows none. A folded branch
+ *  always quotes its hidden count; an open branch reveals "−" only on hover. */
+export function badgeLabel(node: CanvasNode, state: DrawState): string | null {
+  const count = state.descendants?.get(node.id) ?? 0
+  if (count < 1) return null
+  if (state.folded?.has(node.id)) return count > 99 ? "99+" : `+${count}`
+  return state.hovered === node.id ? "−" : null
 }
 
 /** The badge under a point, if any. Nodes are searched last-first so the one
@@ -128,31 +146,42 @@ export function badgeAt(nodes: readonly CanvasNode[], x: number, y: number, zoom
     const node = nodes[index]
     if (node.hidden || !(counts.get(node.id) ?? 0)) continue
     const box = badgeBox(node, zoom)
-    if (Math.hypot(x - box.x, y - box.y) <= box.radius) return node.id
+    if (Math.hypot(x - box.x, y - box.y) <= box.hitRadius) return node.id
   }
   return null
 }
 
-function drawBadge(node: CanvasNode, ctx: CanvasRenderingContext2D, zoom: number, state: DrawState, palette: Palette) {
-  const count = state.descendants?.get(node.id) ?? 0
-  if (!count) return
+function drawBadge(node: CanvasNode, ctx: CanvasRenderingContext2D, zoom: number, state: DrawState, palette: Palette, color: string) {
+  const label = badgeLabel(node, state)
+  if (!label) return
+  const scale = Math.max(zoom || 1, BADGE_MIN_ZOOM)
+  const box = badgeBox(node, scale)
   const folded = state.folded?.has(node.id) === true
-  const box = badgeBox(node, zoom)
   ctx.save()
-  // An open branch keeps a quiet glyph so the fold is still reachable without a
-  // pointer (a phone has no hover); the count and the hovered badge are solid.
-  if (!folded && node.id !== state.hovered && node.id !== state.selected) ctx.globalAlpha *= 0.55
   ctx.beginPath(); ctx.arc(box.x, box.y, box.radius, 0, Math.PI * 2)
-  ctx.fillStyle = palette.background
-  ctx.fill()
-  ctx.strokeStyle = palette.edge
-  ctx.lineWidth = Math.max(1, 0.4 / zoom)
-  ctx.stroke()
-  ctx.fillStyle = folded || node.id === state.hovered ? palette.text : palette.muted
-  ctx.font = `${box.radius * 1.15}px sans-serif`
+  if (folded) {
+    ctx.fillStyle = color
+    ctx.fill()
+    ctx.fillStyle = palette.background
+  } else {
+    ctx.fillStyle = palette.background
+    ctx.fill()
+    ctx.strokeStyle = color
+    ctx.lineWidth = Math.max(1, 1.4 / scale)
+    ctx.stroke()
+    ctx.fillStyle = color
+  }
+  const max = box.radius * 1.7
+  let size = 10 / scale
+  ctx.font = `600 ${size}px sans-serif`
+  const width = ctx.measureText(label).width
+  if (width > max) {
+    size *= max / width
+    ctx.font = `600 ${size}px sans-serif`
+  }
   ctx.textAlign = "center"
   ctx.textBaseline = "middle"
-  ctx.fillText(folded ? `+${count}` : "−", box.x, box.y)
+  ctx.fillText(label, box.x, box.y)
   ctx.restore()
 }
 
@@ -160,41 +189,26 @@ export function drawNode(node: CanvasNode, ctx: CanvasRenderingContext2D, zoom: 
   if (node.hidden) return
   const x = node.x ?? 0
   const y = node.y ?? 0
-  if (node.scope) {
-    const size = node.radius * RING_SCALE
-    ctx.save()
-    // Two quiet rings and a glow, as the reference graph marks its root: the
-    // picture reads from this node before any subject does.
-    ctx.strokeStyle = palette.slot(node.slot)
-    ctx.lineWidth = Math.max(1.5, 0.4 / zoom)
-    ctx.globalAlpha = 0.25
-    ctx.beginPath(); ctx.arc(x, y, size * 2.1, 0, Math.PI * 2); ctx.stroke()
-    ctx.globalAlpha = 0.45
-    ctx.beginPath(); ctx.arc(x, y, size * 1.55, 0, Math.PI * 2); ctx.stroke()
-    ctx.globalAlpha = 1
-    ctx.shadowColor = palette.slot(node.slot)
-    ctx.shadowBlur = 10
-    ctx.strokeStyle = palette.muted
-    ctx.fillStyle = palette.background
-    ctx.lineWidth = Math.max(2, 0.5 / zoom)
-    ctx.beginPath()
-    ctx.moveTo(x, y - size)
-    ctx.lineTo(x + size, y)
-    ctx.lineTo(x, y + size)
-    ctx.lineTo(x - size, y)
-    ctx.closePath()
-    ctx.fill(); ctx.stroke()
-    ctx.restore()
-    // The scope node is the tree's root, so its badge folds the whole picture.
-    drawBadge(node, ctx, zoom, state, palette)
-    return
-  }
   const retracted = node.ring === "retracted"
   const marked = emphasis(state).has(node.id) || state.relationEnds?.has(node.id) === true
   const color = retracted ? palette.muted : palette.slot(node.slot)
+  const isRoot = node.id === state.rootId
   ctx.save()
   if (retracted) ctx.globalAlpha = 0.45
-  else if (emphasis(state).size && !marked) ctx.globalAlpha = 0.3
+  if (isRoot) {
+    // Root glow and two concentric rings, matching the EASM graph.
+    const ringColor = (alpha: number) => (retracted ? palette.muted : palette.rootRing?.(node.slot, alpha) ?? color)
+    ctx.shadowColor = color
+    ctx.shadowBlur = 10
+    ctx.lineWidth = 2
+    ctx.strokeStyle = ringColor(0.1)
+    ctx.beginPath(); ctx.arc(x, y, (node.radius * 2.5) / 1.2, 0, Math.PI * 2); ctx.stroke()
+    ctx.shadowBlur = 0
+    ctx.strokeStyle = ringColor(0.4)
+    ctx.beginPath(); ctx.arc(x, y, (node.radius * 2.5) / 1.5, 0, Math.PI * 2); ctx.stroke()
+  } else if (!retracted && emphasis(state).size && !marked) {
+    ctx.globalAlpha = 0.3
+  }
   ctx.strokeStyle = marked || node.id === state.selected ? palette.highlight : color
   ctx.lineWidth = Math.max(2, 0.5 / zoom)
   ctx.setLineDash(ringDash(node.ring))
@@ -211,20 +225,27 @@ export function drawNode(node: CanvasNode, ctx: CanvasRenderingContext2D, zoom: 
     const height = width * (icon.naturalHeight || icon.naturalWidth) / icon.naturalWidth
     ctx.drawImage(icon, x - width / 2, y - height / 2, width, height)
   }
+  drawBadge(node, ctx, zoom, state, palette, color)
   ctx.restore()
-  drawBadge(node, ctx, zoom, state, palette)
 }
 
 /** force-graph finds the node under the pointer by painting every node in a
  *  unique colour on a hidden canvas. It reuses nodeCanvasObject there unless
  *  told otherwise, which would paint the real palette and make nodes
- *  unclickable, so the hit area is painted separately. */
-export function drawPointerArea(node: CanvasNode, color: string, ctx: CanvasRenderingContext2D) {
-  if (node.scope || node.hidden) return
+ *  unclickable, so the hit area is painted separately — including the badge
+ *  hit circle so sliding onto "−" keeps hover active. */
+export function drawPointerArea(node: CanvasNode, color: string, ctx: CanvasRenderingContext2D, zoom = 1, state?: DrawState) {
+  if (node.hidden) return
   ctx.fillStyle = color
   ctx.beginPath()
   ctx.arc(node.x ?? 0, node.y ?? 0, node.radius * RING_SCALE + 2, 0, Math.PI * 2)
   ctx.fill()
+  if (state && (state.descendants?.get(node.id) ?? 0) > 0) {
+    const box = badgeBox(node, zoom)
+    ctx.beginPath()
+    ctx.arc(box.x, box.y, box.hitRadius, 0, Math.PI * 2)
+    ctx.fill()
+  }
 }
 
 export function parallelLinkBends(links: readonly { id: string; from: string; to: string }[]): Map<string, number> {
@@ -247,7 +268,7 @@ export function parallelLinkBends(links: readonly { id: string; from: string; to
   return bends
 }
 
-function linkCurve(link: CanvasLink) {
+function linkCurve(link: CanvasLink, rootId?: string | null) {
   const { source: start, target: end } = link
   // A link with an unpainted end would point at nothing.
   if (start.hidden || end.hidden) return
@@ -256,39 +277,34 @@ function linkCurve(link: CanvasLink) {
   if (sx === undefined || sy === undefined || tx === undefined || ty === undefined) return
   const dx = tx - sx, dy = ty - sy
   const length = Math.hypot(dx, dy)
-  const gap = NODE_RADIUS * 1.6
-  if (!Number.isFinite(length) || length <= gap * 2) return
+  const startGap = start.id === rootId ? 17 : NODE_RADIUS * 1.6
+  const endGap = end.id === rootId ? 17 : NODE_RADIUS * 1.6
+  if (!Number.isFinite(length) || length <= startGap + endGap) return
   const ux = dx / length, uy = dy / length
   const bend = link.bend ?? 0
   return {
-    x1: sx + gap * ux, y1: sy + gap * uy,
-    x2: tx - gap * ux, y2: ty - gap * uy,
+    x1: sx + startGap * ux, y1: sy + startGap * uy,
+    x2: tx - endGap * ux, y2: ty - endGap * uy,
     cx: (sx + tx) / 2 - bend * uy, cy: (sy + ty) / 2 + bend * ux,
   }
 }
 
 export function drawLink(link: CanvasLink, ctx: CanvasRenderingContext2D, zoom: number, state: DrawState, palette: Palette) {
-  const curve = linkCurve(link)
+  const curve = linkCurve(link, state.rootId)
   if (!curve) return
   const { x1, y1, x2, y2, cx, cy } = curve
   const unverified = link.unverifiedLegacyReplay
   const active = emphasis(state)
-  const ends = state.relationEnds
-  // A tie leaving the hovered branch is the point of pointing at a subject:
-  // it stays lit even though its far end is outside the branch.
-  const related = !unverified && !!ends?.size &&
-    ((state.hovered === link.source.id && ends.has(link.target.id)) ||
-      (state.hovered === link.target.id && ends.has(link.source.id)))
-  const marked = !unverified && ((active.has(link.source.id) && active.has(link.target.id)) || related)
+  const marked = !unverified && active.has(link.source.id) && active.has(link.target.id)
   ctx.save()
   if (link.retracted) ctx.globalAlpha = 0.4
   else if (unverified) ctx.globalAlpha = 0.65
-  else if (!link.scope && active.size && !marked) ctx.globalAlpha = 0.3
+  // Links outside the highlighted branch fade further than nodes do, matching EASM.
+  else if (!link.scope && active.size && !marked) ctx.globalAlpha = 0.15
   ctx.strokeStyle = ctx.fillStyle = link.scope || unverified ? palette.muted : marked ? palette.highlight : palette.edge
   ctx.lineWidth = marked ? Math.max(2, 0.8 / zoom) : Math.max(1, 0.25 / zoom)
   // A scope line is undirected and visually distinct from a relationship arrow.
-  const dashScale = Math.max(1, 1 / zoom)
-  ctx.setLineDash(link.scope ? [4 * dashScale, 3 * dashScale] : unverified ? [2 * dashScale, 4 * dashScale] : [])
+  ctx.setLineDash(link.scope ? [3, 2.25] : unverified ? [1.5, 3] : [])
   ctx.beginPath(); ctx.moveTo(x1, y1)
   if (link.bend) ctx.quadraticCurveTo(cx, cy, x2, y2)
   else ctx.lineTo(x2, y2)
@@ -297,6 +313,7 @@ export function drawLink(link: CanvasLink, ctx: CanvasRenderingContext2D, zoom: 
     ctx.restore()
     return
   }
+  ctx.setLineDash([])
   const angle = Math.atan2(y2 - cy, x2 - cx)
   const ax = x2 + 2 * Math.cos(angle)
   const ay = y2 + 2 * Math.sin(angle)
@@ -309,103 +326,74 @@ export function drawLink(link: CanvasLink, ctx: CanvasRenderingContext2D, zoom: 
   ctx.restore()
 }
 
-type Bounds = { left: number; top: number; right: number; bottom: number }
-
-function overlaps(a: Bounds, b: Bounds): boolean {
-  return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
+/** Hover-only cross-branch relation lines, drawn over the frame from source to
+ *  target, matching EASM. They are not force links, so they never move the layout. */
+export function drawRelations(ctx: CanvasRenderingContext2D, zoom: number, state: DrawState, palette: Palette) {
+  const links = state.relationLinks
+  if (!links?.length) return
+  ctx.save()
+  ctx.strokeStyle = ctx.fillStyle = palette.relation ?? palette.highlight
+  ctx.lineWidth = Math.max(2, 0.8 / zoom)
+  for (const link of links) {
+    const curve = linkCurve(link, state.rootId)
+    if (!curve) continue
+    const { x1, y1, x2, y2, cx, cy } = curve
+    ctx.setLineDash(link.scope ? [3, 2.25] : [])
+    ctx.beginPath(); ctx.moveTo(x1, y1)
+    if (link.bend) ctx.quadraticCurveTo(cx, cy, x2, y2)
+    else ctx.lineTo(x2, y2)
+    ctx.stroke()
+    if (link.scope) continue
+    ctx.setLineDash([])
+    const angle = Math.atan2(y2 - cy, x2 - cx)
+    const ax = x2 + 2 * Math.cos(angle)
+    const ay = y2 + 2 * Math.sin(angle)
+    ctx.beginPath()
+    ctx.moveTo(ax, ay)
+    ctx.lineTo(ax - 10 * Math.cos(angle) - 4 * Math.cos(angle - Math.PI / 2), ay - 10 * Math.sin(angle) - 4 * Math.sin(angle - Math.PI / 2))
+    ctx.lineTo(ax - 10 * Math.cos(angle) - 4 * Math.cos(angle + Math.PI / 2), ay - 10 * Math.sin(angle) - 4 * Math.sin(angle + Math.PI / 2))
+    ctx.closePath()
+    ctx.fill()
+  }
+  ctx.restore()
 }
 
-/** Lay out labels in graph coordinates using the current canvas bounds and
- * zoom. Only the focused labels may move above their node to find room. */
-export function drawLabels(ctx: CanvasRenderingContext2D, zoom: number, nodes: readonly CanvasNode[], viewport: Bounds, state: DrawState, palette: Palette, links: readonly CanvasLink[] = []) {
-  const rings: Bounds[] = []
-  const active = emphasis(state)
-  const candidates = nodes.flatMap((node) => {
-    const { x, y } = node
-    if (node.hidden || x === undefined || y === undefined || !Number.isFinite(x) || !Number.isFinite(y)) return []
-    const radius = node.radius * RING_SCALE + Math.max(1, 0.25 / zoom)
-    const ring = { left: x - radius, top: y - radius, right: x + radius, bottom: y + radius }
-    if (!overlaps(ring, viewport)) return []
-    rings.push(ring)
-    if (x < viewport.left || x > viewport.right || y < viewport.top || y > viewport.bottom || !node.label) return []
-    const priority = node.id === state.hovered ? 3 : node.id === state.selected ? 2 : node.scope || active.has(node.id) ? 1 : 0
-    if (!priority && node.radius * zoom * 2 < FONT_SIZE / 2) return []
-    return [{ node, x, ring, priority }]
-  }).sort((a, b) => b.priority - a.priority)
-  if (!candidates.length && !links.length) return
+type Bounds = { left: number; top: number; right: number; bottom: number }
+
+/** Only the hovered node is named, matching the EASM graph so the canvas stays
+ *  uncluttered until the pointer asks a specific node what it is. */
+export function drawLabels(ctx: CanvasRenderingContext2D, zoom: number, nodes: readonly CanvasNode[], viewport: Bounds, state: DrawState, palette: Palette) {
+  if (!state.hovered) return
+  const node = nodes.find((candidate) => candidate.id === state.hovered)
+  if (!node || node.hidden || !node.label) return
+  const { x, y } = node
+  if (x === undefined || y === undefined || !Number.isFinite(x) || !Number.isFinite(y)) return
 
   ctx.save()
   ctx.textAlign = "center"
   ctx.textBaseline = "top"
   ctx.lineJoin = "round"
   const font = Math.max(FONT_SIZE, FONT_SIZE * zoom) / zoom
+  const lineHeight = font * 1.35
   const padding = 2 / zoom
-  const gap = 4 / zoom
-  ctx.font = `400 ${font}px sans-serif`
+  ctx.font = `${node.id === state.rootId ? 600 : 400} ${font}px sans-serif`
   ctx.strokeStyle = palette.background
   ctx.lineWidth = 3 / zoom
-  const placed: Bounds[] = []
-  const lineHeight = font * 1.15
-  for (const { node, x, ring, priority } of candidates) {
-    const lines = wrapLabel(ctx, node.label)
-    const halfWidth = Math.max(...lines.map((line) => ctx.measureText(line).width)) / 2 + padding
-    if (halfWidth * 2 > viewport.right - viewport.left) continue
-    const height = lineHeight * lines.length
-    const center = Math.min(viewport.right - halfWidth, Math.max(viewport.left + halfWidth, x))
-    const below = ring.bottom + gap
-    const rows = priority ? [below, ring.top - gap - height] : [below]
-    for (const y of rows) {
-      const box = { left: center - halfWidth, top: y - padding, right: center + halfWidth, bottom: y + height + padding }
-      if (box.top < viewport.top || box.bottom > viewport.bottom ||
-          placed.some((label) => overlaps(label, box)) || rings.some((other) => overlaps(other, box))) continue
-      placed.push(box)
-      ctx.fillStyle = priority || !active.size ? palette.text : palette.muted
-      lines.forEach((line, index) => {
-        ctx.strokeText(line, center, y + index * lineHeight)
-        ctx.fillText(line, center, y + index * lineHeight)
-      })
-      break
-    }
+  ctx.fillStyle = palette.text
+  const lines = wrapLabel(ctx, node.label)
+  const halfWidth = Math.max(...lines.map((line) => ctx.measureText(line).width)) / 2 + padding
+  if (halfWidth * 2 > viewport.right - viewport.left) {
+    ctx.restore()
+    return
   }
-  drawLinkLabels(ctx, zoom, links, viewport, state, palette, placed, rings)
+  const height = lineHeight * lines.length
+  const center = Math.min(viewport.right - halfWidth, Math.max(viewport.left + halfWidth, x))
+  const below = y + node.radius * 2.1 + 5 / zoom
+  const above = y - node.radius * RING_SCALE - 4 / zoom - height
+  const top = below + height + padding <= viewport.bottom ? below : above
+  lines.forEach((line, index) => {
+    ctx.strokeText(line, center, top + index * lineHeight)
+    ctx.fillText(line, center, top + index * lineHeight)
+  })
   ctx.restore()
-}
-
-function drawLinkLabels(ctx: CanvasRenderingContext2D, zoom: number, links: readonly CanvasLink[], viewport: Bounds,
-  state: DrawState, palette: Palette, placed: Bounds[], rings: Bounds[]) {
-  const font = Math.max(11, 11 * zoom) / zoom
-  const padding = 2 / zoom
-  const labels = links.flatMap((link) => {
-    if (link.scope || !link.label) return []
-    const focused = [link.source.id, link.target.id].some((id) => id === state.selected || id === state.hovered || state.highlighted.has(id))
-    if (!focused && zoom < 0.5) return []
-    const curve = linkCurve(link)
-    if (!curve) return []
-    return [{ link, label: truncateLabel(link.label), curve, focused }]
-  }).sort((a, b) => Number(b.focused) - Number(a.focused))
-  ctx.font = `500 ${font}px sans-serif`
-  for (const { link, label, curve, focused } of labels) {
-    const halfWidth = ctx.measureText(label).width / 2 + padding
-    const halfHeight = font / 2 + padding
-    const dx = curve.x2 - curve.x1, dy = curve.y2 - curve.y1
-    const length = Math.hypot(dx, dy)
-    const nx = -dy / length, ny = dx / length
-    const beside = Math.abs(nx) * halfWidth + Math.abs(ny) * halfHeight + font
-    // Prefer a point on the arrow. If node labels cover it, try just beside its midpoint.
-    for (const [t, offset] of [[0.5, 0], [0.65, 0], [0.35, 0], [0.8, 0], [0.2, 0], [0.5, beside], [0.5, -beside]]) {
-      const u = 1 - t
-      const x = u * u * curve.x1 + 2 * u * t * curve.cx + t * t * curve.x2 + nx * offset
-      const y = u * u * curve.y1 + 2 * u * t * curve.cy + t * t * curve.y2 + ny * offset
-      const left = x - halfWidth, right = x + halfWidth
-      const top = y - halfHeight, bottom = y + halfHeight
-      const box = { left, top, right, bottom }
-      if (left < viewport.left || right > viewport.right || top < viewport.top || bottom > viewport.bottom ||
-          placed.some((other) => overlaps(other, box)) || rings.some((ring) => overlaps(ring, box))) continue
-      placed.push(box)
-      ctx.fillStyle = link.unverifiedLegacyReplay || link.retracted || (!focused && state.highlighted.size) ? palette.muted : palette.text
-      ctx.strokeText(label, x, top + padding)
-      ctx.fillText(label, x, top + padding)
-      break
-    }
-  }
 }

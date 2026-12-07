@@ -21,12 +21,17 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   notice opens the original verification command and output on Desktop, Web
   and paired phones.
 - The Chinese Work records graph labels tables, columns and indexes “数据结构”.
-- Work records show directed relationship names on the canvas and in node details.
+- Work records show subject names and arrows on the canvas, with relationship
+  names in node details. Disconnected groups appear separately.
 - A reply that consists of a current schedule confirmation can be verified
   directly from its tool receipt and saved schedule.
 
 ### Fixed
 
+- The Subjects and relationships button uses the same outline as the other Work records actions.
+- Work records keep parallel relationships, evidence styles and to-do highlights
+  when kinds are grouped. An unverified link cannot fold an unrelated branch,
+  and a wrapped legend leaves room for the graph below it.
 - Gateway model retries recheck authorization after a catalog outage during
   cooldown. When a scheduled check exhausts its retries on transport errors,
   the failed turn and run retain the transport reason. (Issue #208)

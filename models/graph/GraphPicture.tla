@@ -3,9 +3,9 @@ EXTENDS Naturals, FiniteSets
 
 (* The picture receives one bounded snapshot. Its stored links can connect
    through a phrase or a subject outside the page. Only the links between
-   suitable subjects in the page become factual edges. The scope node joins
-   the components of those edges, without asserting any new fact. *)
-CONSTANTS DropPhraseNeighbor, DrawPhrase, SkipScope, InventFact
+   suitable subjects in the page become edges. Disconnected groups remain
+   visible using just those subjects and edges. *)
+CONSTANTS DropPhraseNeighbor, DrawPhrase, AddScope, InventFact
 
 Reals == {"a", "b", "c", "d"}
 Phrase == "phrase"
@@ -41,8 +41,9 @@ Reach(s, edges, steps) ==
          IN previous \cup UNION {Neighbors(t, edges) : t \in previous}
 
 Components == {Reach(s, Facts, Cardinality(Nodes)) : s \in Nodes}
+(* Seed the previous synthetic links between disconnected groups. *)
 ScopeEdges ==
-    IF SkipScope \/ Cardinality(Components) <= 1 THEN {}
+    IF ~AddScope \/ Cardinality(Components) <= 1 THEN {}
     ELSE {{Scope, CHOOSE s \in component : TRUE} : component \in Components}
 Drawn == Nodes \cup IF ScopeEdges = {} THEN {} ELSE {Scope}
 
@@ -53,16 +54,15 @@ TypeOK ==
 PhraseHidden == Phrase \notin Drawn
 RealSubjectsVisible == page \cap Reals \subseteq Drawn
 FactsAreStored == Facts = StoredEdges
-Connected == \A s \in Drawn :
-    Reach(s, Facts \cup ScopeEdges, Cardinality(Drawn)) = Drawn
+NoSyntheticScope == Scope \notin Drawn
 
 NeverDrawsSole == ~(page = {"a"} /\ links = {} /\ Drawn = {"a"})
 NeverDrawsPhraseNeighbor == ~(page = {"a", Phrase} /\ links = {{"a", Phrase}} /\ "a" \in Drawn)
-NeverJoinsPhraseBridge == ~(page = {"a", "b", Phrase} /\
-    links = {{"a", Phrase}, {"b", Phrase}} /\ Facts = {} /\ Cardinality(ScopeEdges) = 2)
-NeverJoinsCappedBridge == ~(page = {"a", "c"} /\
-    links = {{"a", "b"}, {"b", "c"}} /\ Facts = {} /\ Cardinality(ScopeEdges) = 2)
-NeverJoinsSeparatePairs == ~(page = Reals /\
-    links = {{"a", "b"}, {"c", "d"}} /\ Facts = links /\ Cardinality(ScopeEdges) = 2)
+NeverShowsSeparatePhraseNeighbors == ~(page = {"a", "b", Phrase} /\
+    links = {{"a", Phrase}, {"b", Phrase}} /\ Drawn = {"a", "b"} /\ Facts = {})
+NeverShowsSeparatePagedSubjects == ~(page = {"a", "c"} /\
+    links = {{"a", "b"}, {"b", "c"}} /\ Drawn = {"a", "c"} /\ Facts = {})
+NeverShowsSeparatePairs == ~(page = Reals /\
+    links = {{"a", "b"}, {"c", "d"}} /\ Drawn = Reals /\ Facts = links)
 
 =============================================================================

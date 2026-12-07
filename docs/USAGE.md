@@ -922,10 +922,8 @@ ordered to-do list. Open **Work records** in the right inspector to read it. The
 graph is on top and the to-dos are below. The legend in the graph's upper-right
 corner lists the kinds currently drawn, with a color swatch for each. A node is
 one thing of a catalog kind. A real subject is still drawn when it has no
-supported relationship. Dashed task lines keep separate groups reachable in
-the same picture. **Full screen** opens the graph large enough to read.
-Arrows show the recorded direction and relationship. Open a node to see its
-full relationships. Each to-do shows its state in text, and completion needs
+supported relationship. **Full screen** opens the graph large enough to read.
+Arrows show direction. Open a node to see its recorded relationships. Each to-do shows its state in text, and completion needs
 evidence of that specific action. New GitHub repository roots appear as code
 repositories. GitHub issue and file pages appear as URLs.
 
@@ -1005,33 +1003,39 @@ Each dot also wears its kind's white icon, so the legend and the canvas name a
 kind the same way. The legend in the top-right corner is a row of round kind
 buttons, as in the EASM graph: each shows only its kind's icon, and the name and
 how many subjects of that kind the graph holds sit in the accessible name and
-the menu it opens. The menu hides a kind or merges it into one group node that
+the menu it opens. If the legend wraps, the drawing starts below it. The menu
+hides a kind or merges it into one group node that
 quotes how many subjects it stands for; a second use restores or splits it. A
 hidden entry dims but stays, and **Show all kinds** in the toolbar restores
 every kind at once. The toolbar's layers button merges every shown kind in one
-press. Hovering a subject also lights its ties that leave the branch, so the
-highlight never hides what the subject touches. The graph's root carries two
-quiet rings and a glow, and a long subject name may take two lines before it is
-cut.
-The current task or project node cannot be hidden, and the subject the picture
-hangs from stays drawn even when its kind is switched off, so the graph is never
-left without an anchor. Hiding never deletes anything and never reshuffles the
-graph: a hidden subject keeps its place in the layout.
+press. Merging moves where a relation points, not what it says: each recorded
+relation keeps its label, direction and scope, unverified or withdrawn mark in
+the details, while the canvas draws one line per node pair for each visual line
+kind so multiple relations between the same pair stay uncluttered. A to-do or
+corrected relationship that is highlighted follows its subject onto the group. The most
+connected subject stays drawn when its kind is switched off and carries two
+concentric rings with a soft glow, matching the EASM graph. Hidden subjects keep
+their places in the layout.
 
-A subject with subjects below it carries a small badge beside its dot. Folded,
-the badge counts what it hides (`+3`); open, it shows `−`, which stays visible
-on a phone where there is no hover. Click the badge to fold or open that
-branch. A folded branch keeps its place too, so opening it puts the subjects
-back where they were, and the scope node's badge folds the whole picture. The
+By default the canvas shows only the icons and tree arrows, with no permanent
+node labels or open fold glyphs. A subject with subjects below it carries a
+small badge on its lower-right diagonal: folded, the badge stays visible and
+counts what it hides (`+3`, capped at `99+`); open, it reveals `−` when you
+point at the subject. Click the badge to fold or open that
+branch. Folding follows verified relationships only, so an unverified legacy
+replay link is drawn without deciding which branch a subject belongs to, and a
+repeated relation between the same two subjects counts once. A folded branch
+keeps its place too, so opening it puts the subjects back where they were. The
 count covers the branch itself: on a page that shows only part of a large graph
 it covers just the subjects shown here, and the panel says so, and a subject
 whose kind you switched off still counts because folding is what the badge
 describes.
 
-Pointing at a subject highlights the path from it back to the root together
-with everything below it, and fades the rest; the scope node highlights only
-its first level. Hovering wins over a to-do highlight, and moving the pointer
-away brings the to-do highlight back.
+Pointing at a subject names it (wrapping long names up to two lines), highlights
+the path from it back to the root together with everything below it, fades the
+rest, and draws any cross-branch verified relations from that subject as overlay
+arrows while lighting their far ends. Hovering wins over a to-do highlight, and
+moving the pointer away brings the to-do highlight back.
 
 **Settings → Swarm → Conversations → Work records** turns it on or off. A turn
 keeps the setting it started with; switching it off stops writes at once and

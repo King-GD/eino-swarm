@@ -103,7 +103,7 @@ describe("the side-panel graph", () => {
 
   it("keeps its height as a minimum so a long list cannot squeeze it", () => {
     render(<GraphView nodes={[]} links={[]} highlighted={new Set()} selected={null} legend={[]} text={text} onSelect={() => {}} />)
-    const stage = screen.getByRole("group", { name: "Graph" }).parentElement!
+    const stage = screen.getByRole("group", { name: "Graph" })
     expect(stage).toHaveClass("shrink-0")
     expect(stage).toHaveStyle({ height: "280px", minHeight: "280px" })
     expect(screen.queryByRole("list", { name: "Subject kinds" })).not.toBeInTheDocument()
@@ -116,7 +116,7 @@ describe("the side-panel graph", () => {
 
   it("fills the enlarged dialog instead of locking that minimum", () => {
     render(<GraphView nodes={[]} links={[]} highlighted={new Set()} selected={null} fill legend={[]} text={text} onSelect={() => {}} />)
-    const stage = screen.getByRole("group", { name: "Graph" }).parentElement!
+    const stage = screen.getByRole("group", { name: "Graph" })
     expect(stage).not.toHaveClass("shrink-0")
     expect(stage).not.toHaveStyle({ minHeight: "280px" })
   })

@@ -18,9 +18,7 @@ import { TodoList } from "./todo-list"
 /** No fold and no switched-off kind: the picture the records alone describe. */
 const OPEN_VIEW = new Set<string>()
 
-/** The desktop and phone draw the same snapshot. The scope node groups
- *  disconnected records by ownership and stays outside subject details,
- *  to-do highlights and counts of stored links. */
+/** The desktop and phone draw the same snapshot. */
 export function GraphBoard({ view, scope, runningTurnId, visible = true, connected = true, t, onCorrect, highlightedLinkId }: {
   view: GraphData
   scope: "task" | "project"
@@ -41,30 +39,27 @@ export function GraphBoard({ view, scope, runningTurnId, visible = true, connect
   const graph = useMemo(() => graphPicture({ subjects: view.subjects, links: view.links }), [view.subjects, view.links])
   const { subjects, links } = graph
   const todos = useMemo(() => [...view.todos].sort((a, b) => a.position - b.position), [view.todos])
-  const scopeLabel = t(scope === "task" ? "graph.taskScope" : "graph.projectScope")
-  const picture = usePicture(graph, todos, runningTurnId, focusedTodo, scopeLabel)
-  const highlighted = useMemo(() => {
-    const edge = links.find((link) => link.id === highlightedLinkId)
-    return edge ? new Set([...picture.highlighted, edge.from, edge.to]) : picture.highlighted
-  }, [highlightedLinkId, links, picture.highlighted])
-  const scopeDescription = picture.edges.some((edge) => edge.scope) ? t("graph.scopeLinks") : undefined
+  const picture = usePicture(graph, todos, runningTurnId, focusedTodo)
   const linkLegendEntries: { kind: "scope" | "unverified"; label: string }[] = []
-  if (scopeDescription) linkLegendEntries.push({ kind: "scope", label: t("graph.scopeLink") })
+  if (picture.edges.some((edge) => edge.scope)) linkLegendEntries.push({ kind: "scope", label: t("graph.scopeLink") })
   if (picture.edges.some((edge) => edge.unverifiedLegacyReplay)) {
     linkLegendEntries.push({ kind: "unverified", label: t("graph.unverifiedReplayLink") })
   }
   // A merged kind is drawn as one node that quotes its member count; the rest
   // of the picture (counts, names, details) still reads the saved subjects.
   const merged = useMemo(() => mergeGroups(
-    picture.nodes.map((node) => ({ id: node.id, kind: node.kind, scope: node.scope })),
+    picture.nodes,
     picture.edges, modes,
+    // Two arrows are one only when they state the same relation the same way;
+    // a parallel relation, a scope tie and an unverified mark each say their own
+    // thing and stay.
+    (edge) => JSON.stringify([edge.label ?? null, edge.scope === true,
+      edge.unverifiedLegacyReplay === true, edge.retracted]),
   ), [picture.nodes, picture.edges, modes])
-  // A merged edge that matches a saved link keeps its flags; one the merge
-  // created (two members of the same group) is a plain relation.
-  const canvasEdges = useMemo<ViewLink[]>(() => merged.edges.map((edge) => {
-    const original = picture.edges.find((painted) => painted.from === edge.from && painted.to === edge.to)
-    return original ?? { id: `${edge.from}-${edge.to}`, from: edge.from, to: edge.to, retracted: false }
-  }), [merged.edges, picture.edges])
+  // A merged edge keeps the recorded link it came from, so a redirected
+  // relation never loses its label or its marks and never becomes a copy of a
+  // parallel one.
+  const canvasEdges = merged.edges
   const canvasNodes = useMemo<ViewNode[]>(() => merged.nodes.map((node) => {
     const original = picture.nodes.find((painted) => painted.id === node.id)
     if (original) return original
@@ -74,10 +69,24 @@ export function GraphBoard({ view, scope, runningTurnId, visible = true, connect
       label: `${kindName(kind, t.locale)} · ${node.group ?? 0}`, group: node.group ?? 0,
     }
   }), [merged.nodes, picture.nodes, t.locale])
+  // A group stands for its members, so the to-do and corrected-relationship
+  // highlights land on the disc that absorbed the subject.
+  const highlighted = useMemo(() => {
+    const ids = new Set<string>()
+    for (const id of picture.highlighted) ids.add(merged.remap.get(id) ?? id)
+    const edge = links.find((link) => link.id === highlightedLinkId)
+    if (edge) {
+      ids.add(merged.remap.get(edge.from) ?? edge.from)
+      ids.add(merged.remap.get(edge.to) ?? edge.to)
+    }
+    return ids
+  }, [highlightedLinkId, links, merged.remap, picture.highlighted])
   const fold = useMemo(() => {
     const tree = subjectTree(
-      canvasNodes.map((node) => ({ id: node.id, kind: node.kind ?? "", scope: node.scope })),
-      canvasEdges,
+      canvasNodes,
+      // An unverified replay link is drawn but connects nothing, so it cannot
+      // decide which branch a subject folds with either.
+      canvasEdges.filter((edge) => !edge.unverifiedLegacyReplay),
     )
     const hidden = collapsedHidden(tree, collapsed)
     // The tree's root stays drawn: a picture with no anchor says nothing.
@@ -166,7 +175,6 @@ export function GraphBoard({ view, scope, runningTurnId, visible = true, connect
         </button>
       </div>
       {!connected ? <p role="status" className="m-0 text-[11px] text-muted-foreground">{t("graph.disconnected")}</p> : null}
-      {scopeDescription ? <p className="m-0 text-[11px] text-muted-foreground">{scopeDescription}</p> : null}
       {canvas(false)}
       {truncated && collapsed.size > 0 ? <p className="m-0 text-[11px] text-muted-foreground">{t("graph.foldLoadedOnly")}</p> : null}
       {!expanded && details}
@@ -174,7 +182,7 @@ export function GraphBoard({ view, scope, runningTurnId, visible = true, connect
         <DialogContent className="flex h-[94dvh] w-[96vw] max-w-none flex-col gap-0 overflow-hidden p-0">
           <header className="shrink-0 border-b px-5 py-4 pr-12">
             <DialogTitle>{t("graph.graph")}</DialogTitle>
-            <DialogDescription className={scopeDescription ? "mt-1 text-xs" : "sr-only"}>{scopeDescription ?? t("graph.expand")}</DialogDescription>
+            <DialogDescription className="sr-only">{t("graph.expand")}</DialogDescription>
           </header>
           <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto p-4 md:grid-cols-[minmax(0,1.7fr)_minmax(280px,0.9fr)] md:overflow-hidden">
             <div className="min-h-[70dvh] md:min-h-0">{canvas(true)}</div>
@@ -186,33 +194,23 @@ export function GraphBoard({ view, scope, runningTurnId, visible = true, connect
   )
 }
 
-function usePicture({ subjects, links, scope }: ReturnType<typeof graphPicture>, todos: GraphData["todos"], runningTurnId: string | undefined, focusedTodo: string | null, scopeLabel: string) {
+function usePicture({ subjects, links }: ReturnType<typeof graphPicture>, todos: GraphData["todos"], runningTurnId: string | undefined, focusedTodo: string | null) {
   const rings = useMemo(() => ringStates(subjects, todos, runningTurnId), [subjects, todos, runningTurnId])
-  const nodes = useMemo<ViewNode[]>(() => {
-    const result: ViewNode[] = subjects.map((subject) => ({
-      id: subject.id, kind: subject.kind,
-      label: subject.kind === "file" ? subject.name.split(/[/\\]/).filter(Boolean).pop() ?? subject.name : subject.name,
-      slot: kindSlot(subject.kind), ring: rings.get(subject.id) ?? "unanalyzed",
-    }))
-    if (scope) result.push({ id: scope.id, label: scopeLabel, slot: 0, ring: "settled", scope: true })
-    return result
-  }, [subjects, rings, scope, scopeLabel])
+  const nodes = useMemo<ViewNode[]>(() => subjects.map((subject) => ({
+    id: subject.id, kind: subject.kind,
+    label: subject.kind === "file" ? subject.name.split(/[/\\]/).filter(Boolean).pop() ?? subject.name : subject.name,
+    slot: kindSlot(subject.kind), ring: rings.get(subject.id) ?? "unanalyzed",
+  })), [subjects, rings])
   const edges = useMemo<ViewLink[]>(() => {
     const retracted = new Set(subjects.filter((subject) => subject.status === "retracted").map((subject) => subject.id))
-    const result: ViewLink[] = links.map((link) => ({
+    return links.map((link) => ({
       id: link.id, from: link.from, to: link.to,
       label: link.rel === GRAPH_SCOPE_RELATION ? undefined : link.rel,
       retracted: retracted.has(link.from) || retracted.has(link.to),
       scope: link.rel === GRAPH_SCOPE_RELATION ? true : undefined,
       unverifiedLegacyReplay: link.rel !== GRAPH_SCOPE_RELATION && link.unverified_legacy_replay,
     }))
-    if (scope) {
-      for (const to of scope.representatives) {
-        result.push({ id: `${scope.id}-${to}`, from: scope.id, to, retracted: false, scope: true })
-      }
-    }
-    return result
-  }, [subjects, links, scope])
+  }, [subjects, links])
   const names = useMemo(() => new Map(subjects.map((subject) => [subject.id, subject.name])), [subjects])
   const highlighted = useMemo(() => {
     const todo = todos.find((candidate) => candidate.id === focusedTodo)

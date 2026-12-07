@@ -3,6 +3,7 @@ import { OpGraph, OpGraphCancel, OpGraphCorrect, OpGraphEnrich, OpGraphExtract, 
 import type { MockHost } from "./mock-link"
 import type { MockProjects } from "./mock-projects"
 import type { MockThread } from "./mock-threads"
+import { catalogGraph } from "./mock-work-graph-catalog"
 
 /** Small, disconnected, split-transfer and old-host fixtures for paired work records. */
 function mode() {
@@ -16,7 +17,7 @@ export function mockGraphMeta(): EngineStartup {
     return { graph_available: true, graph_correction_available: true, data_generation: generation === "2" ? 2 : 1 }
   }
   if (value === "basic") return { graph_available: true, graph_subjects_and_links_available: true, data_generation: 1 }
-  return value === "on" || value === "split" || value === "large" || value === "chunked" ? { graph_available: true, data_generation: 1 } : {}
+  return value === "on" || value === "full-catalog" || value === "split" || value === "large" || value === "chunked" ? { graph_available: true, data_generation: 1 } : {}
 }
 
 type MockGraphPicture = { revision: number; rebuilt: boolean; todos: GraphTodo[]; links?: GraphLink[] }
@@ -32,6 +33,11 @@ function mockGraph(id: string | undefined, since: number, owner = "", empty = fa
   if (empty) return { data_generation, graph: { owner: id, revision: 0, total: 0 } }
   const revision = picture?.revision ?? initialRevision
   if (since === revision && owner === id) return { data_generation, graph: { owner: id, revision, unchanged: true } }
+  if (value === "full-catalog" && !picture?.rebuilt) {
+    const { total, subjects, links, todos } = catalogGraph(id, revision)
+    return { data_generation, graph: { owner: id, revision, total, subjects,
+      links: picture?.links ?? links, todos: [...todos, ...(picture?.todos ?? [])] } }
+  }
   const updated_at = "2026-11-24T00:00:00Z"
   const subject = (id: string, kind: string, name: string, status: GraphSubject["status"] = "confirmed"): GraphSubject =>
     ({ id, kind, name, attrs: {}, status, version: 1, updated_at })

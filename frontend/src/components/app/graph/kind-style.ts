@@ -59,3 +59,8 @@ export function tokenColor(element: Element, token: string) {
   const value = getComputedStyle(element).getPropertyValue(token).trim()
   return value ? `hsl(${value})` : "gray"
 }
+
+export function tokenAlpha(element: Element, token: string, alpha: number) {
+  const value = getComputedStyle(element).getPropertyValue(token).trim()
+  return value ? `hsl(${value} / ${alpha})` : "gray"
+}

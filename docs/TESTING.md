@@ -558,9 +558,10 @@ additive write that replaces another worker's attributes) and reachability
 cases for confirmation, replay, stale refusal, merge refusal and owner deletion.
 `models/graph/GraphPicture.tla` (`graph-picture-*`) checks the rendered picture.
 An eligible subject stays visible when it stands alone or its neighbor is
-omitted. A scope marker joins the remaining components. The seeded faults
-drop visible subjects, draw a prose node or skip the scope marker. The
-reachability cases exercise a singleton, a hidden bridge and a paged graph.
+omitted. Disconnected groups keep their own subjects and recorded links.
+Seeded failures drop an eligible subject, draw a prose node, add a scope node
+or invent a relationship. Reachability checks cover a singleton, a hidden
+bridge and a paged graph.
 `models/graph/GraphRecord.tla` (`graph-record-*`) checks that an
 ordinary manager may elect to write with a scoped receipt and can publish an
 admissible answer with unrecorded results. Seeded faults bypass write scope
@@ -703,10 +704,14 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   (`graph-canvas.test.ts`), the shared kind catalog and revision frames,
   the store's revision/race handling and the read-only panel (to-do order,
   highlight and filter clicks, credential masks, failed read and retry).
-  `view-model.test.ts` covers the spanning forest, the folded set, descendant
-  counts, what a switched-off kind hides and the hovered branch;
+  `view-model.test.ts` covers the spanning forest including a repeated
+  relation, the folded set, descendant counts, what a switched-off kind hides,
+  a merged kind's relation identity and group ids, and the hovered branch;
   `graph-board.test.tsx` checks that one fold and one kind filter reach both
-  canvases and that a hidden selection moves to the node that still hides it.
+  canvases, that a hidden selection moves to the node that still hides it, that
+  parallel relations, scope, unverified and withdrawn marks and to-do or
+  correction highlights survive a merge, and that an unverified link never
+  folds a branch.
 - `TestGraphTraceSourcesCommitOnTheFirstWrite` replays the shape of a support
   Trace through the real HTTP model adapter and Registry with offline results.
   It verifies a source read with a limit followed by one committed graph write
@@ -742,6 +747,11 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   One case hides a kind from the real legend, restores it with **Show all
   kinds** and folds the branch from the badge position the `__graphScene` hook
   reports, asserting the `__graphHidden` set each time.
+  `frontend/e2e/graph-catalog.spec.ts` exercises the complete node-kind catalog
+  and a shared multi-level fixture. It checks deep branch folding across both
+  views and follows parallel and unverified relations after merging kinds.
+  The panel checks that only subject names are painted on the canvas and
+  that relationship names remain available in details.
   `frontend/e2e/graph-correction.spec.ts` selects the second occurrence of
   a saved excerpt, checks the exact UTF-8 source range on the saved
   relationship and the updated canvas, then undoes it. It delays a save across
@@ -753,7 +763,7 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   ```bash
   cd frontend
   ZWAI_E2E_PORT=18868 ZWAI_E2E_DATA_DIR=/absolute/private/new-graph-case \
-    npx playwright test e2e/graph-panel.spec.ts e2e/graph-correction.spec.ts \
+    npx playwright test e2e/graph-panel.spec.ts e2e/graph-correction.spec.ts e2e/graph-catalog.spec.ts \
       --output=/absolute/private/new-graph-results
   ```
 
@@ -764,7 +774,9 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   A terminal event received ahead of its admission reply keeps the display idle.
   Run `cd mobile && ZWAI_MOBILE_E2E_PORT=4180 npx playwright test e2e/work-records.spec.ts --output=/absolute/private/phone-graph-results`
   for the real canvas, scope dropdown, replay confirmation, semantic enrichment,
-  split transfers and graph setting using MockLink. The preview server owns
+  split transfers and graph setting using MockLink. The full catalog case also
+  checks which legend controls can be tapped on narrow screens and folds the
+  same multi-level fixture by touch. The preview server owns
   its built `dist`; never rebuild it during a case.
 - Packaged iOS layout: run `BindFlowTests/testWorkRecordsScopeAndActions` in a
   private simulator using `mobile/scripts/ios-layout-fixture.py`.

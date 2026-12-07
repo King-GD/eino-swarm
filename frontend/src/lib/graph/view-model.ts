@@ -53,9 +53,7 @@ export const allKindsMerged = (modes: KindModes, kinds: readonly string[]) => {
 
 export interface FoldNode {
   id: string
-  /** Absent on the scope node, which is not one of the catalog kinds. */
   kind?: string
-  scope?: true
   /** Set on the node that stands for a merged kind: how many subjects it holds. */
   group?: number
 }
@@ -77,23 +75,21 @@ export interface SubjectTree {
   children: Map<string, string[]>
 }
 
-/** Every node reaches the cover exactly once.
- *  The scope node is the root whenever it exists: it is the only node that
- *  stands for the whole task. Without it the most connected subject starts,
- *  with the id as tie-break so a reload keeps the same shape. Disconnected
- *  components start from their own most connected node rather than dangling. */
+/** Each component starts from its most connected subject, with the ID as
+ *  a tie-break so the same records keep the same shape. */
 export function subjectTree(nodes: readonly FoldNode[], edges: readonly FoldEdge[]): SubjectTree {
   const known = new Set(nodes.map((node) => node.id))
-  const adjacent = new Map<string, string[]>(nodes.map((node) => [node.id, []]))
+  // A repeated relation between the same two subjects is still one neighbour.
+  // Counting it twice would make that pair look more connected and so move the
+  // tree the canvas folds.
+  const adjacent = new Map<string, Set<string>>(nodes.map((node) => [node.id, new Set<string>()]))
   for (const { from, to } of edges) {
     if (from === to || !known.has(from) || !known.has(to)) continue
-    adjacent.get(from)!.push(to)
-    adjacent.get(to)!.push(from)
+    adjacent.get(from)!.add(to)
+    adjacent.get(to)!.add(from)
   }
-  const scope = nodes.find((node) => node.scope)
   const byDegree = [...known].sort((a, b) =>
-    adjacent.get(b)!.length - adjacent.get(a)!.length || (a < b ? -1 : a > b ? 1 : 0))
-  if (scope) byDegree.splice(byDegree.indexOf(scope.id), 1)
+    adjacent.get(b)!.size - adjacent.get(a)!.size || (a < b ? -1 : a > b ? 1 : 0))
 
   const parent = new Map<string, string>()
   const children = new Map<string, string[]>()
@@ -116,9 +112,43 @@ export function subjectTree(nodes: readonly FoldNode[], edges: readonly FoldEdge
       }
     }
   }
-  if (scope) grow(scope.id)
   for (const id of byDegree) if (!seen.has(id)) grow(id)
   return { rootId: roots[0] ?? null, roots, parent, children }
+}
+
+/** Whether an edge connects a parent and child in the spanning forest. */
+export const isTreeEdge = (tree: SubjectTree, edge: FoldEdge) =>
+  tree.parent.get(edge.to) === edge.from || tree.parent.get(edge.from) === edge.to
+
+const undirectedPair = (a: string, b: string) => JSON.stringify(a < b ? [a, b] : [b, a])
+
+/** Partition edges into the spanning-forest links drawn by default (plus
+ *  unverified replay links, which stay distinct and out of the tree) and
+ *  cross-branch verified relations revealed only while hovering an endpoint.
+ *  Matching EASM, each node pair draws at most one line per visual line kind
+ *  so multiple recorded relations between the same pair do not draw duplicate
+ *  arrows on the canvas (all recorded relations stay readable in details). */
+export function splitEdges<T extends FoldEdge & { retracted?: boolean; scope?: true; unverifiedLegacyReplay?: boolean }>(
+  tree: SubjectTree,
+  edges: readonly T[],
+): { treeEdges: T[]; relationEdges: T[] } {
+  const treeByKey = new Map<string, T>()
+  const relationByKey = new Map<string, T>()
+  const pick = (bucket: Map<string, T>, key: string, edge: T) => {
+    const existing = bucket.get(key)
+    if (!existing || (existing.retracted && !edge.retracted)) bucket.set(key, edge)
+  }
+  for (const edge of edges) {
+    const pair = undirectedPair(edge.from, edge.to)
+    if (edge.unverifiedLegacyReplay) {
+      pick(treeByKey, `${pair}:unverified`, edge)
+    } else if (isTreeEdge(tree, edge)) {
+      pick(treeByKey, `${pair}:${edge.scope ? "scope" : "verified"}`, edge)
+    } else {
+      pick(relationByKey, `${pair}:${edge.scope ? "scope" : "verified"}`, edge)
+    }
+  }
+  return { treeEdges: [...treeByKey.values()], relationEdges: [...relationByKey.values()] }
 }
 
 /** Nodes a set of collapsed branches hides. A fold keeps its members' settled
@@ -209,8 +239,7 @@ export function drawnIds(nodes: readonly FoldNode[], modes: KindModes, hidden: R
   const drawn = new Set<string>()
   for (const node of nodes) {
     if (hidden.has(node.id)) continue
-    // The scope node is not one of the catalog kinds, so no legend can hide it.
-    if (!node.scope && node.id !== keep && node.kind && !kindVisible(modes, node.kind)) continue
+    if (node.id !== keep && node.kind && !kindVisible(modes, node.kind)) continue
     drawn.add(node.id)
   }
   return drawn
@@ -221,7 +250,7 @@ export function drawnIds(nodes: readonly FoldNode[], modes: KindModes, hidden: R
 export function kindCounts(nodes: readonly FoldNode[]): Map<string, number> {
   const counts = new Map<string, number>()
   for (const node of nodes) {
-    if (node.scope || !node.kind) continue
+    if (!node.kind) continue
     counts.set(node.kind, (counts.get(node.kind) ?? 0) + 1)
   }
   return counts
@@ -240,37 +269,65 @@ export function visibleAncestor(tree: SubjectTree, id: string, drawn: ReadonlySe
   return null
 }
 
-/** Group node id for a merged kind. Prefixed, so it can never collide with a
- *  subject id (those are opaque strings the record chose). */
+/** Group node id for a merged kind. Prefixed, so it usually differs from a
+ *  subject id; `mergeGroups` checks the picture, because a subject id is an
+ *  opaque string the record chose and can spell this one. */
 export const groupId = (kind: string) => `kind:${kind}`
 
+/** Reserve a group id across both the stored and projected views. */
+function claimGroupId(kind: string, used: Set<string>): string {
+  let id = groupId(kind)
+  for (let suffix = 2; used.has(id); suffix++) id = `${groupId(kind)}~${suffix}`
+  used.add(id)
+  return id
+}
+
 /** The picture with merged kinds drawn as one node each. Links to a member
- *  become links to its group; loops and repeats collapse. The group keeps the
- *  member count, so the picture still says how much it stands for. */
-export function mergeGroups(nodes: readonly FoldNode[], edges: readonly FoldEdge[],
-  modes: KindModes): { nodes: FoldNode[]; edges: FoldEdge[] } {
-  if (!modes.merged.size) return { nodes: [...nodes], edges: [...edges] }
-  const groups = new Map<string, number>()
+ *  become links to its group; loops and repeats of the same statement collapse.
+ *  The group keeps the member count, so the picture still says how much it
+ *  stands for.
+ *
+ *  `sameStatement` says when two painted edges say the same thing between the
+ *  same nodes, which is the only case a merge may fold into one arrow. The
+ *  default compares endpoints only, which is all a plain spanning edge states.
+ *  `remap` answers what node stands for a subject, so a selection or a
+ *  highlight can follow the subject into its group. */
+export function mergeGroups<T extends FoldEdge>(nodes: readonly FoldNode[], edges: readonly T[],
+  modes: KindModes, sameStatement: (edge: T) => string = () => "",
+): { nodes: FoldNode[]; edges: T[]; remap: Map<string, string> } {
   const remap = new Map<string, string>()
+  if (!modes.merged.size) return { nodes: [...nodes], edges: [...edges], remap }
+  const members = new Map<string, string[]>()
   for (const node of nodes) {
-    // The scope node belongs to no kind, so no legend can merge it.
-    if (node.scope || !node.kind || !modes.merged.has(node.kind)) continue
-    remap.set(node.id, groupId(node.kind))
-    groups.set(node.kind, (groups.get(node.kind) ?? 0) + 1)
+    if (!node.kind || !modes.merged.has(node.kind)) continue
+    const list = members.get(node.kind) ?? []
+    list.push(node.id)
+    members.set(node.kind, list)
   }
-  if (!groups.size) return { nodes: [...nodes], edges: [...edges] }
-  const next = nodes.filter((node) => !remap.has(node.id))
-  for (const [kind, count] of groups) next.push({ id: groupId(kind), kind, group: count })
+  if (!members.size) return { nodes: [...nodes], edges: [...edges], remap }
+  const next = nodes.filter((node) => !(node.kind && modes.merged.has(node.kind)))
+  const used = new Set(nodes.map((node) => node.id))
+  for (const [kind, ids] of members) {
+    const id = claimGroupId(kind, used)
+    for (const member of ids) remap.set(member, id)
+    next.push({ id, kind, group: ids.length })
+  }
   const seen = new Set<string>()
-  const merged: FoldEdge[] = []
+  const merged: T[] = []
   for (const edge of edges) {
     const from = remap.get(edge.from) ?? edge.from
     const to = remap.get(edge.to) ?? edge.to
+    if (from === edge.from && to === edge.to) {
+      merged.push(edge)
+      continue
+    }
     if (from === to) continue
-    const key = `${from}\n${to}`
+    const key = JSON.stringify([from, to, sameStatement(edge)])
     if (seen.has(key)) continue
     seen.add(key)
-    merged.push({ from, to })
+    // The record itself is carried over: its id, label and marks say what the
+    // relation is, and only its ends were redirected to the group.
+    merged.push({ ...edge, from, to })
   }
-  return { nodes: next, edges: merged }
+  return { nodes: next, edges: merged, remap }
 }

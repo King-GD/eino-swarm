@@ -219,6 +219,8 @@ test("work records paint linked tool results automatically and allow explicit re
 
   const subjects = page.getByRole("button", { name: "Subjects and relationships", exact: true })
   await expect(subjects).toBeEnabled()
+  const enrichmentBorder = await semantic.evaluate((button) => getComputedStyle(button).borderTopWidth)
+  expect(await subjects.evaluate((button) => getComputedStyle(button).borderTopWidth)).toBe(enrichmentBorder)
   const subjectsAdmission = page.waitForResponse((res) => new URL(res.url()).pathname === `${threadPath}/graph/enrich` && res.request().method() === "POST")
   await subjects.click()
   const focused = await subjectsAdmission
@@ -464,8 +466,8 @@ test("the legend switches a kind off and a fold badge folds its branch", async (
   await expect.poll(() => ids()).toEqual(["host", "ip", "old", "org"])
 })
 
-test("the compact and full-screen graphs connect records through their task when a legacy phrase split the canvas", async ({ page, request }) => {
-  const title = "Graph connectivity through task scope"
+test("the compact and full-screen graphs keep disconnected records visible after filtering legacy prose", async ({ page, request }) => {
+  const title = "Graph with disconnected records"
   const response = await request.post("/api/threads", { data: { title } })
   await expect(response).toBeOK()
   const { thread } = await response.json()
@@ -492,19 +494,16 @@ test("the compact and full-screen graphs connect records through their task when
   const panel = page.getByTestId("graph-panel")
   await expect(panel).toContainText("5 subjects · 2 links · Showing 5 of 2500 subjects.")
   for (const area of [panel, page.getByRole("dialog")]) {
-    await expect(area.getByText("Dashed lines without arrows group records within the same task or project.")).toBeVisible()
     const stage = area.getByTestId("graph-stage")
-    const scope = "work-graph-scope"
-    await expect.poll(async () => (await scene(stage)).map(({ id }) => id)).toEqual(["company", "host", "file", "repo", "url", scope])
+    await expect.poll(async () => (await scene(stage)).map(({ id }) => id)).toEqual(["company", "host", "file", "repo", "url"])
     await expect.poll(() => stage.evaluate((el) => (el as Stage).__graphLinks?.())).toEqual([
       { from: "company", to: "host", scope: false }, { from: "repo", to: "url", scope: false },
-      ...["company", "file", "repo"].map((to) => ({ from: scope, to, scope: true })),
     ])
     if (area === panel) await panel.getByRole("button", { name: "Full screen" }).click()
   }
 })
 
-test("an unverified replay arrow stays visible while scope joins the connected components", async ({ page, request }) => {
+test("unverified replay and recorded membership retain distinct line styles", async ({ page, request }) => {
   const title = "Unverified graph history"
   const response = await request.post("/api/threads", { data: { title } })
   await expect(response).toBeOK()
@@ -519,6 +518,7 @@ test("an unverified replay arrow stays visible while scope joins the connected c
     links: [
       { id: "confirmed", from: "desk", to: "room", rel: "confirmed_booking_at" },
       { id: "legacy", from: "room", to: "archive", rel: "listed_in", unverified_legacy_replay: true },
+      { id: "membership", from: "desk", to: "archive", rel: "recorded_with" },
     ],
   }
   await page.route(`**/api/threads/${thread.id}/graph?preview=1`, (route) => route.fulfill({ json: view }))
@@ -541,7 +541,6 @@ test("an unverified replay arrow stays visible while scope joins the connected c
   await page.getByRole("button", { name: title, exact: true }).click()
   await page.getByRole("tab", { name: "Work records", exact: true }).click()
   const panel = page.getByTestId("graph-panel")
-  const scope = "work-graph-scope"
   for (const area of [panel, page.getByRole("dialog")]) {
     const legend = area.getByRole("list", { name: "Link types" })
     await expect(legend.getByRole("listitem")).toHaveText(["Same task or project", "Unverified history"])
@@ -549,8 +548,7 @@ test("an unverified replay arrow stays visible while scope joins the connected c
     await expect.poll(() => stage.evaluate((element) => (element as Stage).__graphLinks?.())).toEqual([
       { from: "desk", to: "room", scope: false },
       { from: "room", to: "archive", scope: false, unverifiedLegacyReplay: true },
-      { from: scope, to: "archive", scope: true },
-      { from: scope, to: "desk", scope: true },
+      { from: "desk", to: "archive", scope: true },
     ])
     await expect.poll(() => stage.locator("canvas").first().evaluate((canvas: HTMLCanvasElement) =>
       (window as unknown as { graphStrokes: (canvas: HTMLCanvasElement) => string[] }).graphStrokes(canvas))).toEqual(
@@ -560,7 +558,7 @@ test("an unverified replay arrow stays visible while scope joins the connected c
   }
 })
 
-test("file names and the directed relationship stay readable on the canvas and follow zoom", async ({ page, request }) => {
+test("file names appear on hover and the directed relationship is readable in details", async ({ page, request }) => {
   const response = await request.post("/api/threads", { data: { title: "Graph file labels" } })
   await expect(response).toBeOK()
   const { thread } = await response.json()
@@ -586,34 +584,31 @@ test("file names and the directed relationship stay readable on the canvas and f
   })
   // A fold badge paints a glyph or a count, not a subject name.
   const labels = (stage: Locator) => stage.locator("canvas").evaluate((element) =>
-    ((element as HTMLCanvasElement & { labels?: string[] }).labels ?? []).filter((text) => !/^[+−]\d*$/.test(text)))
+    ((element as HTMLCanvasElement & { labels?: string[] }).labels ?? []).filter((text) => !/^(?:[+−]\d*|99\+)$/.test(text)))
 
   await page.goto("/")
   await page.getByTestId("dest-chats").click()
   await page.getByRole("button", { name: "Graph file labels", exact: true }).click()
   await page.getByRole("tab", { name: "Work records", exact: true }).click()
   const panel = page.getByTestId("graph-panel")
-  await expect.poll(() => labels(panel.getByTestId("graph-stage"))).toEqual(["plan.md", "findings.csv", "produced"])
+  await expect.poll(async () => (await scene(panel.getByTestId("graph-stage"))).length).toBe(2)
+  // Default canvas stays uncluttered like EASM: no permanent node labels.
+  await expect.poll(() => labels(panel.getByTestId("graph-stage"))).toEqual([])
 
   await panel.getByRole("button", { name: "Full screen" }).click()
   const dialog = page.getByRole("dialog")
   const stage = dialog.getByTestId("graph-stage")
-  await expect.poll(() => labels(stage)).toEqual(["plan.md", "findings.csv", "produced"])
-  const box = (await stage.boundingBox())!
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
-  await page.mouse.wheel(0, 2500)
-  await expect.poll(() => labels(stage)).toEqual([])
   await expect.poll(async () => (await scene(stage)).length).toBe(2)
+  await expect.poll(() => labels(stage)).toEqual([])
 
-  await dialog.getByRole("button", { name: "Fit graph to view" }).click()
-  await expect.poll(() => labels(stage)).toEqual(["plan.md", "findings.csv", "produced"])
-  // The dialog opening transition and the force layout can move the target.
+  // Hovering names only the hovered subject; clicking opens full details and relationship.
   const stageCanvas = stage.locator("canvas")
   await expect.poll(async () => {
     const plan = (await scene(stage)).find((point) => point.id === "plan")!
     await stageCanvas.hover({ position: { x: plan.x, y: plan.y } })
     return stage.evaluate((el) => (el as HTMLElement).style.cursor)
   }).toBe("pointer")
+  await expect.poll(() => labels(stage)).toEqual(["plan.md"])
   await page.mouse.down()
   await page.mouse.up()
   await expect(dialog.getByRole("region", { name: subjects[0].name })).toBeVisible()

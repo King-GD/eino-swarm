@@ -4,15 +4,15 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import type { Ring } from "../../../lib/graph/analysis"
 import { cn } from "../../../lib/cn"
 import {
-  badgeAt, badgeBox, drawLabels, drawLink, drawNode, drawPointerArea, NODE_RADIUS, parallelLinkBends, truncateLabel,
+  badgeAt, badgeBox, drawLabels, drawLink, drawNode, drawPointerArea, drawRelations, NODE_RADIUS, parallelLinkBends, truncateLabel,
   type CanvasLink, type CanvasNode, type DrawState, type Palette,
 } from "./graph-canvas"
-import { kindCssColor, kindIcon, SLOT_ICONS, slotToken, tokenColor } from "./kind-style"
+import { kindCssColor, kindIcon, SLOT_ICONS, slotToken, tokenAlpha, tokenColor } from "./kind-style"
 import {
-  allKindsMerged, branchIds, kindMode, SHOW_ALL_KINDS, type KindModes, type SubjectTree,
+  allKindsMerged, branchIds, kindMode, SHOW_ALL_KINDS, splitEdges, type KindModes, type SubjectTree,
 } from "../../../lib/graph/view-model"
 
-export interface ViewNode { id: string; label: string; slot: number; ring: Ring; kind?: string; scope?: true; group?: number }
+export interface ViewNode { id: string; label: string; slot: number; ring: Ring; kind?: string; group?: number }
 export interface ViewLink { id: string; from: string; to: string; label?: string; retracted: boolean; scope?: true; unverifiedLegacyReplay?: boolean }
 export interface ViewLegendItem { kind: string; label: string; count?: number }
 
@@ -32,7 +32,9 @@ function readPalette(element: Element): Palette {
     background: tokenColor(element, "--card"),
     edge: tokenColor(element, "--easm-edge"),
     highlight: tokenColor(element, "--easm-highlight"),
+    relation: tokenColor(element, "--primary"),
     slot: (slot) => tokenColor(element, slotToken(slot)),
+    rootRing: (slot, alpha) => tokenAlpha(element, slotToken(slot), alpha),
   }
 }
 
@@ -111,14 +113,14 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
   onToggleFold?: (id: string) => void
 }) {
   const [openKind, setOpenKind] = useState<string | null>(null)
-  const legendRef = useRef<HTMLUListElement>(null)
   const reducedMotion = usePrefersReducedMotion()
   const stageRef = useRef<HTMLDivElement>(null)
   const mountRef = useRef<HTMLDivElement>(null)
   const graphRef = useRef<InstanceType<typeof ForceGraph<CanvasNode, CanvasLink>> | null>(null)
   const nodesRef = useRef<CanvasNode[]>([])
+  const relationLinksRef = useRef<CanvasLink[]>([])
   const paletteRef = useRef<Palette | null>(null)
-  const drawState = useRef<DrawState>({ highlighted: new Set(), selected: null, hovered: null, phase: 0 })
+  const drawState = useRef<DrawState>({ rootId: tree?.rootId ?? null, highlighted: new Set(), selected: null, hovered: null, phase: 0 })
   // The mount effect owns the canvas for its whole lifetime, so the tree it
   // reads on hover travels by ref instead of remounting the graph.
   const treeRef = useRef<SubjectTree | undefined>(tree)
@@ -156,6 +158,36 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
     if (graph) graph.nodeCanvasObject(graph.nodeCanvasObject())
   }, [])
 
+  /** Recompute hovered branch, hover-only cross-branch relation overlays, and
+   *  their lit far ends, matching EASM's hover model. */
+  const applyHover = useCallback((hoveredId: string | null) => {
+    const stage = stageRef.current
+    const hoveredNode = hoveredId ? nodesRef.current.find((node) => node.id === hoveredId && !node.hidden) : undefined
+    const activeId = hoveredNode?.id ?? null
+    drawState.current.hovered = activeId
+    const branch = treeRef.current
+    const branchSet = activeId && branch ? branchIds(branch, activeId) : NO_BRANCH
+    drawState.current.branch = branchSet
+    const activeRelations: CanvasLink[] = []
+    const ends = new Set<string>()
+    if (activeId) {
+      for (const link of relationLinksRef.current) {
+        if (link.source.hidden || link.target.hidden) continue
+        if (link.source.id !== activeId && link.target.id !== activeId) continue
+        activeRelations.push(link)
+        const other = link.source.id === activeId ? link.target.id : link.source.id
+        if (!branchSet.has(other)) ends.add(other)
+      }
+    }
+    drawState.current.relationLinks = activeRelations
+    drawState.current.relationEnds = ends
+    if (stage) {
+      stage.dataset.hoveredId = activeId ?? ""
+      stage.dataset.relationLines = String(activeRelations.length)
+      stage.style.cursor = activeId ? "pointer" : "grab"
+    }
+  }, [])
+
   const fit = useCallback(() => {
     const graph = graphRef.current
     const painted = nodesRef.current.filter((node) => !node.hidden && Number.isFinite(node.x))
@@ -184,10 +216,16 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
     })
     drawState.current.icons = icons
     const moved = () => { userMoved.current = true }
+    const left = () => {
+      if (!drawState.current.hovered) return
+      applyHover(null)
+      repaint()
+    }
     stage.addEventListener("wheel", moved, { passive: true })
     stage.addEventListener("pointerdown", moved)
-    // A fold badge sits outside the disc, so force-graph's hit area never
-    // reaches it: the press and release are resolved here in graph coordinates.
+    stage.addEventListener("pointerleave", left)
+    // A fold badge sits outside the disc; resolve its press/release here in
+    // graph coordinates so clicking the badge toggles the fold without selecting.
     let pressed: { id: string; x: number; y: number } | null = null
     const toGraph = (event: PointerEvent) => {
       const graph = graphRef.current
@@ -195,6 +233,7 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
       return graph?.screen2GraphCoords(event.clientX - rect.left, event.clientY - rect.top)
     }
     const pressBadge = (event: PointerEvent) => {
+      swallowedClick.current = false
       const graph = graphRef.current
       const point = event.button === 0 ? toGraph(event) : undefined
       const id = graph && point ? badgeAt(nodesRef.current, point.x, point.y, graph.zoom(), drawState.current) : null
@@ -214,42 +253,33 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
       .width(stage.clientWidth).height(stage.clientHeight)
       .minZoom(MIN_ZOOM).maxZoom(MAX_ZOOM).cooldownTime(8000)
       .nodeId("id").nodeVal((n) => n.radius * 2.5)
-      // The canvas already draws the name. The library tooltip would add a second one under the pointer.
+      // The canvas draws the hovered name. The library tooltip would add a second one under the pointer.
       .nodeLabel(() => "").linkLabel(() => "")
       .nodeCanvasObject((n, ctx, zoom) => drawNode(n, ctx, zoom, drawState.current, palette()))
       .linkCanvasObject((l, ctx, zoom) => drawLink(l, ctx, zoom, drawState.current, palette()))
-      .nodePointerAreaPaint(drawPointerArea)
+      .nodePointerAreaPaint((n, color, ctx) => drawPointerArea(n, color, ctx, graph.zoom(), drawState.current))
       .linkPointerAreaPaint(() => {})
       .onRenderFramePost((ctx) => {
         const zoom = graph.zoom()
         const origin = graph.screen2GraphCoords(0, 0)
+        const activePalette = palette()
+        drawRelations(ctx, zoom, drawState.current, activePalette)
         drawLabels(ctx, zoom, nodesRef.current, {
           left: origin.x, top: origin.y,
           right: origin.x + graph.width() / zoom, bottom: origin.y + graph.height() / zoom,
-        }, drawState.current, palette(), graph.graphData().links)
+        }, drawState.current, activePalette)
       })
-      .onNodeClick((n) => onSelectRef.current(n.id))
+      .onNodeClick((n) => {
+        if (swallowedClick.current) { swallowedClick.current = false; return }
+        onSelectRef.current(n.id)
+      })
       .onBackgroundClick(() => {
         // The pointer came off a fold badge; that click was not a background one.
         if (swallowedClick.current) { swallowedClick.current = false; return }
         onSelectRef.current(null)
       })
       .onNodeHover((n) => {
-        drawState.current.hovered = n?.id ?? null
-        const branch = treeRef.current
-        const branchSet = n && branch ? branchIds(branch, n.id) : NO_BRANCH
-        drawState.current.branch = branchSet
-        // The ties leaving this branch stay lit, so the highlight never hides
-        // what the subject actually touches. Their own subtrees stay dim.
-        const ends = new Set<string>()
-        if (n && branchSet.size) {
-          for (const link of graph.graphData().links) {
-            const other = link.source.id === n.id ? link.target.id : link.target.id === n.id ? link.source.id : undefined
-            if (other !== undefined && !branchSet.has(other)) ends.add(other)
-          }
-        }
-        drawState.current.relationEnds = ends
-        stage.style.cursor = n ? "pointer" : "grab"
+        applyHover(n?.id ?? null)
         repaint()
       })
       // The layout takes seconds to settle; framing it only then leaves the
@@ -294,6 +324,7 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
       document.removeEventListener("visibilitychange", pause)
       stage.removeEventListener("wheel", moved)
       stage.removeEventListener("pointerdown", moved)
+      stage.removeEventListener("pointerleave", left)
       stage.removeEventListener("pointerdown", pressBadge, true)
       stage.removeEventListener("pointerup", releaseBadge, true)
       resize.disconnect()
@@ -304,7 +335,7 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
       graph._destructor()
       graphRef.current = null
     }
-  }, [fit, repaint])
+  }, [applyHover, fit, repaint])
 
   useEffect(() => {
     const graph = graphRef.current
@@ -319,16 +350,22 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
     const previous = new Map(nodesRef.current.map((node) => [node.id, node] as const))
     const next: CanvasNode[] = nodes.map((node) => Object.assign(previous.get(node.id) ?? {}, {
       id: node.id, label: truncateLabel(node.label), slot: node.slot, ring: node.ring, radius: NODE_RADIUS,
-      scope: node.scope, group: node.group, hidden: drawn ? !drawn.has(node.id) : false,
+      group: node.group, hidden: drawn ? !drawn.has(node.id) : false,
     }))
     const byId = new Map(next.map((node) => [node.id, node] as const))
-    const bends = parallelLinkBends(links)
-    const edges = links.flatMap((link) => {
-      const source = byId.get(link.from)
-      const target = byId.get(link.to)
-      return source && target ? [{ source, target, label: link.label, bend: bends.get(link.id), retracted: link.retracted,
-        scope: link.scope, unverifiedLegacyReplay: link.unverifiedLegacyReplay }] : []
-    })
+    const { treeEdges, relationEdges } = tree ? splitEdges(tree, links) : { treeEdges: links, relationEdges: [] as readonly ViewLink[] }
+    const toCanvasLinks = (subset: readonly ViewLink[]) => {
+      const bends = parallelLinkBends(subset)
+      return subset.flatMap((link) => {
+        const source = byId.get(link.from)
+        const target = byId.get(link.to)
+        return source && target ? [{ source, target, bend: bends.get(link.id), retracted: link.retracted,
+          scope: link.scope, unverifiedLegacyReplay: link.unverifiedLegacyReplay }] : []
+      })
+    }
+    const edges = toCanvasLinks(treeEdges)
+    relationLinksRef.current = toCanvasLinks(relationEdges)
+    drawState.current.rootId = tree?.rootId ?? null
     if (previous.size) {
       for (const node of next) {
         if (Number.isFinite(node.x)) continue
@@ -351,15 +388,15 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
       graph.warmupTicks(before.nodes.length ? 0 : 120).graphData({ nodes: next, links: edges })
     } else {
       before.links.forEach((link, i) => {
-        link.label = edges[i].label
         link.bend = edges[i].bend
         link.retracted = edges[i].retracted
         link.scope = edges[i].scope
         link.unverifiedLegacyReplay = edges[i].unverifiedLegacyReplay
       })
     }
+    applyHover(drawState.current.hovered)
     repaint()
-  }, [nodes, links, drawn, repaint])
+  }, [nodes, links, drawn, tree, applyHover, repaint])
 
   useEffect(() => {
     drawState.current.highlighted = new Set(highlighted)
@@ -395,17 +432,10 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
   }
 
   return (
-    // The side panel is a column. This box hides overflow, so a flex parent
-    // will shrink it to nothing and give the room to the to-do list. The
-    // chosen height is also the minimum; the list scrolls instead.
-    <div className={cn("relative overflow-hidden rounded-xl border bg-card", fill ? "h-full min-h-0" : "shrink-0")} style={fill ? undefined : { height, minHeight: height }}>
-      <div ref={stageRef} role="group" aria-label={text.graph} data-testid="graph-stage"
-        data-flowing={flowing ? "true" : "false"} className="absolute inset-0 overflow-hidden">
-        <div ref={mountRef} className="absolute inset-0" />
-      </div>
-      {!nodes.length ? <p className="pointer-events-none absolute inset-0 m-0 grid place-items-center px-6 text-center text-xs text-muted-foreground">{text.empty}</p> : null}
-      <div className="pointer-events-none absolute inset-x-2 top-2 z-10 flex items-start justify-between gap-2">
-        <div className="flex shrink-0 gap-1.5 [&>button]:pointer-events-auto">
+    <div className={cn("relative flex flex-col overflow-hidden rounded-xl border bg-card", fill ? "h-full min-h-0" : "shrink-0")}>
+      {/* A wrapped legend must leave room for the graph, especially on a phone. */}
+      <div className="relative z-10 flex shrink-0 items-start justify-between gap-2 p-2">
+        <div className="flex shrink-0 gap-1.5">
           <button type="button" className={toolButton} aria-label={text.zoomIn} title={text.zoomIn} onClick={() => zoomBy(0.3)}><Plus className="size-4" aria-hidden /></button>
           <button type="button" className={toolButton} aria-label={text.zoomOut} title={text.zoomOut} onClick={() => zoomBy(-0.3)}><Minus className="size-4" aria-hidden /></button>
           <button type="button" className={toolButton} aria-label={text.fit} title={text.fit} onClick={() => { userMoved.current = false; fit() }}><Maximize className="size-4" aria-hidden /></button>
@@ -419,7 +449,7 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
         </div>
         <div className="flex min-w-0 flex-col items-end gap-1">
           {legend.length > 0 && (
-            <ul ref={legendRef} role="list" aria-label={text.legend} className={legendList}>
+            <ul role="list" aria-label={text.legend} className={legendList}>
               {legend.map(({ kind, label, count }) => {
                 const mode = kindMode(modes ?? SHOW_ALL_KINDS, kind)
                 // The artwork names the kind, as in the EASM graph; the label,
@@ -480,6 +510,12 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
             </ul>
           )}
         </div>
+      </div>
+      <div ref={stageRef} role="group" aria-label={text.graph} data-testid="graph-stage"
+        data-flowing={flowing ? "true" : "false"} className={cn("relative overflow-hidden", fill ? "min-h-0 flex-1" : "shrink-0")}
+        style={fill ? undefined : { height, minHeight: height }}>
+        <div ref={mountRef} className="absolute inset-0" />
+        {!nodes.length ? <p className="pointer-events-none absolute inset-0 m-0 grid place-items-center px-6 text-center text-xs text-muted-foreground">{text.empty}</p> : null}
       </div>
     </div>
   )
