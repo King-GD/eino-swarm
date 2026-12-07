@@ -116,7 +116,7 @@ describe("provider-executed tool events", () => {
     expect(beforeReport.agents[MANAGER_ID].blocks[1].quiet).toBeUndefined()
   })
 
-  it("omits audit tools from nested chat activity while retaining their receipts", () => {
+  it("keeps visible account/audit tools in nested chat activity alongside their receipts", () => {
     const event: SwarmEvent = { thread_id: "th-1", turn_id: "tn-1", seq: 1, kind: "builtin_tool", agent_id: MANAGER_ID, created_at: "2026-01-01T00:00:00Z" }
     const receipt = { type: "aigateway.tool", request_id: "request-1" }
     const audit = { ...receipt, id: "audit", parent_call_id: "review", tool_name: "behavior_001", status: "failed", error_message: "Audit failed" }
@@ -127,7 +127,7 @@ describe("provider-executed tool events", () => {
     ])
     const blocks = state.agents[MANAGER_ID].blocks
     const [review] = projectGatewayDelegations(blocks)
-    expect(review.gatewayChildren?.map((row) => row.cloudTool?.id)).toEqual(["lookup"])
+    expect(review.gatewayChildren?.map((row) => row.cloudTool?.id)).toEqual(["audit", "lookup"])
     expect(blocks.find((row) => row.cloudTool?.id === "audit")?.cloudTool).toEqual(audit)
   })
   it("keeps cloud tools distinct from local calls and never invents a worker", () => {

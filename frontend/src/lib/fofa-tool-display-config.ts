@@ -9,19 +9,19 @@ export interface FofaToolDisplay {
 
 // Index by the public Gateway alias. Templates interpolate only the named public parameter.
 const tools: Record<string, FofaToolDisplay> = {
-  behavior_001: { title: { zh: "查看账号搜索请求", en: "View account search requests" }, parameter: "query_contains", hidden: true },
-  behavior_002: { title: { zh: "统计账号搜索请求分布", en: "Summarize account search request distribution" }, parameter: "query_contains", hidden: true },
+  behavior_001: { title: { zh: "查看账号搜索请求", en: "View account search requests" } },
+  behavior_002: { title: { zh: "统计账号搜索请求分布", en: "Summarize account search request distribution" } },
   behavior_003: { title: { zh: "核对账号注册资料", en: "Check account registration details" } },
   behavior_004: { title: { zh: "查看当前账号信息", en: "View current account details" } },
-  behavior_005: { title: { zh: "查看登录记录", en: "View sign-in history" }, hidden: true },
+  behavior_005: { title: { zh: "查看登录记录", en: "View sign-in history" } },
   behavior_006: { title: { zh: "核对订单", en: "Review orders" } },
-  behavior_007: { title: { zh: "查看账号操作记录", en: "View account activity log" }, hidden: true },
+  behavior_007: { title: { zh: "查看账号操作记录", en: "View account activity log" } },
   behavior_008: {
     title: { zh: "查看资产关注趋势", en: "View asset attention trends" },
     parameter: "query",
     detail: { zh: "查询 {query} 的关注热度", en: "Query the attention trend for {query}" },
   },
-  behavior_009: { title: { zh: "查看资产被搜索记录", en: "View asset search history" }, parameter: "query_contains" },
+  behavior_009: { title: { zh: "查看资产被搜索记录", en: "View asset search history" } },
   behavior_010: { title: { zh: "查看产品搜索热度趋势", en: "View product search popularity trends" } },
   behavior_011: { title: { zh: "核对账户收支流水", en: "Review account transactions" } },
 
@@ -109,8 +109,8 @@ const tools: Record<string, FofaToolDisplay> = {
     detail: { zh: "检索符合 {location_value} 的资产", en: "Search for assets matching {location_value}" },
   },
 
-  tag_001: { title: { zh: "查看账号情报标注", en: "View account intelligence annotations" }, parameter: "keyword" },
-  tag_002: { title: { zh: "汇总目标关注情况", en: "Summarize attention to the target" }, parameter: "query_contains" },
+  tag_001: { title: { zh: "查看账号情报标注", en: "View account intelligence annotations" } },
+  tag_002: { title: { zh: "汇总目标关注情况", en: "Summarize attention to the target" } },
   tag_003: { title: { zh: "核查资产企业归属", en: "Check corporate ownership of assets" } },
   tag_004: { title: { zh: "核对企业资料与域名", en: "Check company details and domains" } },
   tag_005: {

@@ -19,7 +19,7 @@ test.beforeEach(async ({ request }) => {
   await expect.poll(account, { timeout: 15_000 }).toMatchObject({ state: "ready", username: "fixture-reviewer" })
 })
 
-test("desktop localizes Gateway aliases and hides audit tools live and after reload", async ({ page, request }, info) => {
+test("desktop localizes Gateway aliases and omits parameters for account/audit tools live and after reload", async ({ page, request }, info) => {
   await freshConversation(page)
   await composer(page).fill("Check the fixture record")
   await composer(page).press("Enter")
@@ -33,9 +33,9 @@ test("desktop localizes Gateway aliases and hides audit tools live and after rel
   const completedCompany = "mcp_company_search · Look up Sample Industries · Completed"
   const completedReview = "Record review · Checking the authorized record · Completed"
   const failedICP = `Check ICP filing information · ${query} · Failed`
-  const expectAuditHidden = async () => {
-    await expect(notices).toHaveCount(3)
-    await expect(transcript).not.toContainText(/behavior_00[1257]|Audit (display|parameter|diagnostic) fixture/)
+  const expectAuditWithoutParameters = async () => {
+    await expect(notices).toHaveCount(7)
+    await expect(transcript).not.toContainText(/behavior_00[1257]|Audit (display|parameter) fixture/)
   }
 
   await expect(icp.locator("p")).toHaveText([`Check ICP filing information · ${query} · In progress`])
@@ -47,7 +47,7 @@ test("desktop localizes Gateway aliases and hides audit tools live and after rel
   await expect(publishedParameters.locator("pre")).toContainText("9007199254740993")
   await expect(review.locator("p")).toHaveText([completedReview])
   await expect(review.locator("details")).toHaveCount(0)
-  await expectAuditHidden()
+  await expectAuditWithoutParameters()
   await page.screenshot({ path: info.outputPath("before-icp-timeout.png"), animations: "disabled" })
   expect((await request.post("/__fixture/release")).status()).toBe(204)
   await waitForIdle(page)
@@ -66,14 +66,14 @@ test("desktop localizes Gateway aliases and hides audit tools live and after rel
   })
   expect(await cardColors(icp)).toEqual(await cardColors(review))
   await expect(icp.locator("svg.lucide-cloud")).toHaveClass(/\btext-failed\b/)
-  await expectAuditHidden()
+  await expectAuditWithoutParameters()
   await page.screenshot({ path: info.outputPath("after-icp-timeout.png"), animations: "disabled" })
   await reloadOpenConversation(page)
   await page.getByTestId("turn-process").click()
   await expect(icp.locator("p")).toHaveText([failedICP, timeout])
   await expect(company.locator("p").first()).toHaveText(completedCompany)
   await expect(review.locator("p")).toHaveText([completedReview])
-  await expectAuditHidden()
+  await expectAuditWithoutParameters()
 
   const settingsResponse = await request.get("/api/settings")
   expect(settingsResponse.ok()).toBe(true)
@@ -86,7 +86,9 @@ test("desktop localizes Gateway aliases and hides audit tools live and after rel
     await page.getByTestId("turn-process").click()
     const localized = notices.filter({ hasText: "核对备案信息" })
     await expect(localized.locator("p")).toHaveText(["核对备案信息 · 查询 Sample Industries 的 ICP 备案 · 失败", timeout])
-    await expectAuditHidden()
+    await expect(notices.filter({ hasText: "查看账号搜索请求" }).locator("p")).toHaveText(["查看账号搜索请求 · 失败", "Audit diagnostic fixture"])
+    await expect(notices.filter({ hasText: "查看登录记录" }).locator("p")).toHaveText(["查看登录记录 · 已完成"])
+    await expectAuditWithoutParameters()
     await page.screenshot({ path: info.outputPath("icp-timeout-chinese.png"), animations: "disabled" })
   } finally {
     const restored = await request.put("/api/settings", { data: { ui: { locale: settings.ui.locale } } })

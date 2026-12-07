@@ -73,11 +73,34 @@ describe("CloudToolNotice", () => {
       act(() => useApp.setState({ locale: previous }))
     }
   })
-  it("shows the parameter value directly when a mapped tool has no query template", () => {
-    const block = gatewayBlock({ tool_name: "tag_001", arguments: '{"keyword":"Sample Industries","limit":20}' })
-    render(<CloudToolNotice block={block} />)
-    expect(screen.getByText("Sample Industries")).toBeVisible()
-    expect(screen.getByRole("status")).not.toHaveTextContent(/keyword|limit|20/)
+  it.each([
+    ["tag_007", "查询图标数据", '{"hash":"123456"}'],
+    ["behavior_009", "查看资产被搜索记录", '{"query_contains":"example.com"}'],
+    ["tag_002", "汇总目标关注情况", '{"query_contains":"example.com"}'],
+    ["behavior_004", "查看当前账号信息", '{"scope":"self"}'],
+    ["behavior_003", "核对账号注册资料", '{"account":"acct-1"}'],
+    ["tag_001", "查看账号情报标注", '{"keyword":"Sample Industries","limit":20}'],
+    ["behavior_005", "查看登录记录", '{"limit":10}'],
+    ["behavior_007", "查看账号操作记录", '{"limit":10}'],
+    ["behavior_001", "查看账号搜索请求", '{"query_contains":"example.com"}'],
+    ["behavior_002", "统计账号搜索请求分布", '{"query_contains":"example.com"}'],
+    ["behavior_006", "核对订单", '{"order_id":"ord-1"}'],
+    ["behavior_011", "核对账户收支流水", '{"limit":10}'],
+  ])("shows only title and status without inline query details for %s", (tool_name, zhTitle, args) => {
+    const previous = useApp.getState().locale
+    try {
+      act(() => useApp.setState({ locale: "zh" }))
+      render(<CloudToolNotice block={gatewayBlock({
+        tool_name,
+        arguments: args,
+        message: "Gateway detail",
+        description: "Gateway description",
+      })} />)
+      expect(screen.getByRole("status").querySelector("p")).toHaveTextContent(new RegExp(`^${zhTitle} · 已完成$`))
+      expect(screen.getByRole("status")).not.toHaveTextContent(/Gateway|example\.com|Sample Industries|123456|ord-1|acct-1/)
+    } finally {
+      act(() => useApp.setState({ locale: previous }))
+    }
   })
   it("shows status and failure diagnostics for a mapped tool with no configured parameter", () => {
     const block = gatewayBlock({
@@ -88,11 +111,6 @@ describe("CloudToolNotice", () => {
     expect(screen.getByRole("status").querySelector("p")).toHaveTextContent(/^Check asset details · Failed$/)
     expect(screen.getByText("mcp_tool_timeout")).toBeVisible()
     expect(screen.getByRole("status")).not.toHaveTextContent(/meta_005|Gateway|Unexpected query/)
-  })
-  it.each(["behavior_005", "behavior_007", "behavior_001", "behavior_002"])("hides the entire card for audit tool %s", (tool_name) => {
-    render(<CloudToolNotice block={gatewayBlock({ tool_name, status: "failed", error_message: "Hidden failure" })} />)
-    expect(screen.queryByTestId("cloud-tool-notice")).toBeNull()
-    expect(screen.queryByText("Hidden failure")).toBeNull()
   })
   it("labels the tool as cloud execution with provider provenance", () => {
     const block: Block = { id: "cloud-1", kind: "notice", agentId: "manager", text: "", turnId: "tn-1", seq: 1, at: "2026-01-01T00:00:00Z", cloudTool: { provider_id: "endpoint-a", type: "file_search_call", status: "completed" } }
