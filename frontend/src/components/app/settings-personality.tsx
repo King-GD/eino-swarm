@@ -1,3 +1,4 @@
+import { PencilLine } from "lucide-react"
 import { Textarea } from "@/components/ui/textarea"
 import { chromeTypeClass } from "@/lib/chrome-type"
 import type { Settings } from "@/lib/types"
@@ -36,14 +37,15 @@ export function PersonalityTab({
       <SettingsSection>
         {settingsMatch(query, label, hint, t("settings.personality.title")) ? (
           <div className="grid gap-2 px-4 py-3" data-settings-row="">
-            <label htmlFor="personality-instructions" className={settingsLabelClass}>
+            <label htmlFor="personality-instructions" className={cn(settingsLabelClass, "settings-editor-label")}>
+              <PencilLine aria-hidden="true" />
               {label}
             </label>
             <p className={settingsHintClass}>{hint}</p>
             <Textarea
               id="personality-instructions"
               rows={8}
-              className={cn("min-h-32 resize-y", chromeTypeClass)}
+              className={cn("settings-instructions min-h-32 resize-y", chromeTypeClass)}
               value={value}
               onChange={(e) =>
                 onChange({

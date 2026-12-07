@@ -1,3 +1,4 @@
+import { PanelsTopLeft } from "lucide-react"
 import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -51,7 +52,7 @@ export function TaskPanelSettings({ query }: { query: string }) {
     finally { setSaving(false) }
   }
   if (!settings && !error) return null
-  return <SettingsSection
+  return <SettingsSection icon={<PanelsTopLeft aria-hidden="true" />}
     title={panelText(t.locale, "settings")}
     action={hasEdits ? <Button type="button" size="sm" disabled={saving} onClick={() => void save()}>{panelText(t.locale, "save")}</Button> : undefined}
   >

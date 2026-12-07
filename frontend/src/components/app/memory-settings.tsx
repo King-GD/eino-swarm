@@ -1,3 +1,4 @@
+import { Brain, Gauge } from "lucide-react"
 import { Input } from "@/components/ui/input"
 import { SelectItem } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
@@ -33,7 +34,7 @@ export function MemorySettings({
       title={t("settings.memory.title")}
       description={t("settings.memory.desc")}
     >
-      <SettingsSection title={t("settings.memory.when")}>
+      <SettingsSection icon={<Brain aria-hidden="true" />} title={t("settings.memory.when")}>
         <Field
           query={query}
           label={t("settings.memory.enabled")}
@@ -89,7 +90,7 @@ export function MemorySettings({
       </SettingsSection>
 
       {memoryOn ? (
-        <SettingsSection title={t("settings.memory.budget")}>
+        <SettingsSection icon={<Gauge aria-hidden="true" />} title={t("settings.memory.budget")}>
           {reviewOn ? (
             <SettingsChoice
               query={query}

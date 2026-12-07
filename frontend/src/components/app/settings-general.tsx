@@ -1,3 +1,4 @@
+import { HardDrive, Palette, ScrollText } from "lucide-react"
 import { SelectItem } from "@/components/ui/select"
 import {
   appearanceToUI,
@@ -96,7 +97,7 @@ export function GeneralTab({
       title={t("settings.general.title")}
       description={t("settings.general.desc")}
     >
-      <SettingsSection title={t("settings.general.appearance")}>
+      <SettingsSection icon={<Palette aria-hidden="true" />} title={t("settings.general.appearance")}>
         <AppearanceTheme
           query={query}
           theme={theme}
@@ -285,7 +286,7 @@ export function GeneralTab({
         </SettingsChoice>
       </SettingsSection>
 
-      <SettingsSection title={t("settings.general.logs")}>
+      <SettingsSection icon={<ScrollText aria-hidden="true" />} title={t("settings.general.logs")}>
         <SettingsChoice
           query={query}
           search={[
@@ -319,7 +320,7 @@ export function GeneralTab({
         meta?.version,
         meta?.mode,
       ) ? (
-        <SettingsSection title={t("settings.general.install")}>
+        <SettingsSection icon={<HardDrive aria-hidden="true" />} title={t("settings.general.install")}>
           <SettingsRow
             label={t("settings.general.dataDir")}
             hint={

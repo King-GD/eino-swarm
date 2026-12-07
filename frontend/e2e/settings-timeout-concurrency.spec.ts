@@ -50,8 +50,7 @@ test("a desktop font save preserves PC timeouts changed after the dialog loaded"
     await dialog.getByRole("button", { name: "Back to app" }).click()
     await expect(dialog).toBeHidden()
   } finally {
-    // This suite shares one server. Settle this sheet (including its direct
-    // appearance write) before restoring only the sections this case changed.
+    // Settle the sheet before restoring the sections this case changed.
     if (await dialog.isVisible()) {
       await dialog.getByRole("button", { name: "Back to app" }).click()
       await expect(dialog).toBeHidden()

@@ -7,8 +7,9 @@ behavior boundaries in [FEATURES](FEATURES.md) and [CONTRACTS](CONTRACTS.md).
 
 ## Optional AI features
 
-Open **Settings → Models → Optional AI features**. Each feature has one
-**Configure** button that opens its settings in a drawer on the right.
+Open **Settings → Models → Optional AI features**. Each feature has its own
+switch. When a feature offers a model choice, the choice sits below the switch
+while the feature is on.
 
 Automatic naming starts enabled and uses the Gateway title model or the local
 default conversation model. Next-input suggestions, selection translation,
@@ -21,9 +22,10 @@ unavailable, the feature can be configured when that service is ready.
 
 ## Voice input and read aloud
 
-Open the Voice input or Read aloud drawer on the PC to enable that direction.
-Each drawer shows the model's editable audio choices. Open **Advanced settings**
-for recording format, timeouts or client limits.
+In **Settings → Models**, turn on **Voice input** or **Read aloud**. Enabling a
+direction expands its settings in place; **Hide settings** collapses them and
+leaves the direction on. Open **Advanced settings** for recording format,
+timeouts or client limits.
 
 In **Read aloud**, set the Chinese and English voices independently. A personal
 service accepts its voice IDs, and an editable Gateway model shows its list of
@@ -258,8 +260,8 @@ such as `read`. MCP tool names and descriptions come from their servers.
 After a visible reply, one likely next message can appear as the placeholder.
 The input grows to show wrapped suggestions, up to the same height limit as a
 typed draft. Tab inserts the suggestion into the draft. Enter sends the draft.
-Enable **Suggest a next step** in its drawer under **Settings → Models →
-Optional AI features**.
+Enable **Suggest a next step** under **Settings → Models → Optional AI
+features**.
 
 Paste a screenshot into the box. It lands as a thumbnail you can remove before
 sending. The conversation model receives the original image and caption as
