@@ -2954,20 +2954,25 @@ receipts distinguish subject and relationship stages so a later replay can
 resume incomplete work. Detailed enrichment uses its existing receipts for
 facts, revisions and to-dos. Both modes use the conversation's selected model.
 
-Writes are ordered against settings changes and turn removal. Ordinary writes
-cite an exact source excerpt on each subject, link or to-do. Each numeric
+Writes are ordered against settings changes and turn removal. The ordinary
+tool schema requires citations on each subject, link, link edit and to-do,
+including status-only changes. Each numeric
 ref locates a durable tool result under the caller's scoped identity. The
 store verifies the paired call, the original result and the unique matching
 text span. An offered ordinary passage ID carries its source ref and can
 select the full verified byte range. An explicit quotation limits the span
 to its unique match within the selected window. The stored locator includes
-byte offsets and hashes.
+byte offsets and hashes. A direct quotation of a decoded JSON string can
+resolve to its unique encoded span in the original result.
 Versioned link edits and new edges can commit together. Committed legacy call
 identities can still replay their original receipt.
-The ordinary write adapter reconstructs a complete provider-encoded batch
-before strict decoding. The store uses the same checked batch for native and
-recovered JSON. Diagnostic copies omit string-encoded arrays because their
-contents can include quotes and credentials.
+The ordinary write adapter reconstructs a complete provider-encoded batch and
+maps an unambiguous to-do `description` to `result` before strict decoding.
+The store uses the same checked batch for native and recovered JSON.
+Diagnostic copies omit string-encoded arrays because their contents can
+include quotes and credentials. An intervening eligible tool result clears
+the repeated-refusal count and can reopen paused writes. Before a pause, the
+overall refusal count survives new tool results until a write commits.
 The writable manager's model adapter adds those refs to matching tool results
 in a request copy. A JSON object keeps its existing fields and receives an
 additional metadata field. The original messages remain available for

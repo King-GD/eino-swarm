@@ -98,6 +98,7 @@ func TestGraphTodoCompletionRejectsAcknowledgementsAndUnfinishedResults(t *testi
 		{"quoted JSON string", `"success"`, `"success"`},
 		{"JSON acknowledgement", `{"ok":true,"exit_code":0,"stdout":"done"}`, `{"ok":true,"exit_code":0,"stdout":"done"}`},
 		{"JSON acknowledgement field", `{"ok":true,"stdout":"ok"}`, `"stdout":"ok"`},
+		{"decoded JSON acknowledgement", `{"ok":true,"stdout":"\nOK\n"}`, "\nOK\n"},
 		{"operation still underway", `{"status":"in-progress","message":"Archive verification accepted"}`, `Archive verification accepted`},
 		{"partial operation", `{"status":"partial","stdout":"Verified one file"}`, "Verified one file"},
 	} {

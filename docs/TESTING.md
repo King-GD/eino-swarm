@@ -589,6 +589,10 @@ to select evidence. The store also checks legacy selectors, wrong-scope
 selectors, changed original bytes and directory observations. The graph
 wire tests refuse conflicting explicit passage refs, duplicate collections,
 conflicting aliases, incomplete arrays and unknown fields.
+`TestGraphTodoWriteUsesTheModelContractAndExactToolEvidence` inspects required
+citations in the actual Chat request and commits a to-do on the first write
+with a provider-supplied description and a decoded JSON quote. It checks the
+stored evidence byte range and hash against the original tool result.
 `TestGraphOffersNeighboringRecordsWithinTheExistingTextBudget` verifies that
 adjacent short passages remain selectable together while long results keep
 their earlier selectors, final excerpt and text limit.
@@ -596,7 +600,8 @@ their earlier selectors, final excerpt and text limit.
 actual tool list and the execution guard. Graph reads and ordinary work
 continue, repeated evidence keeps the write paused, and fresh durable evidence
 permits a checked commit. The refusal cap is also exercised with different
-errors and the final answer.
+errors, distinct durable tool results between failed writes and the final
+answer.
 The `stream-work-revision` case rejects emitting a work revision as the
 conversation's SSE cursor, and the Inspector cases cover the Work records tab's
 availability and focus. The model checks the protocol, not Go's atomicity.

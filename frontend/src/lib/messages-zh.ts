@@ -660,6 +660,10 @@ export const zh: { [K in keyof typeof en]: string } = {
   "settings.search": "搜索设置",
   "settings.searchPlaceholder": "搜索设置…",
   "settings.noMatch": "没有匹配的设置。",
+  "settings.savingNow": "正在保存…",
+  "settings.savedNow": "已保存",
+  "settings.unsavedNow": "有更改未保存",
+  "settings.currentConversationModel": "当前对话模型",
   "settings.storedIn": "保存在 {path}/config.yaml",
   "settings.storedFallback": "数据目录",
 

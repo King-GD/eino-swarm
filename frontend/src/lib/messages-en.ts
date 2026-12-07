@@ -675,6 +675,10 @@ export const en = {
   "settings.search": "Search settings",
   "settings.searchPlaceholder": "Search settings...",
   "settings.noMatch": "No matching settings.",
+  "settings.savingNow": "Saving…",
+  "settings.savedNow": "Saved",
+  "settings.unsavedNow": "Unsaved changes",
+  "settings.currentConversationModel": "Current conversation model",
   "settings.storedIn": "Stored in {path}/config.yaml",
   "settings.storedFallback": "the data directory",
 

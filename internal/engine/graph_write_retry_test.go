@@ -149,6 +149,44 @@ func TestGraphWriteBudgetStillAllowsAnswerAndFreshTurn(t *testing.T) {
 	}
 }
 
+// A long turn can issue fresh business calls between every failed graph write.
+// Those receipts should allow another input, but cannot erase its refusal cap.
+func TestGraphWriteRefusalCapAlsoCountsAcrossNewToolResults(t *testing.T) {
+	const pauseRequest = 2*maxGraphRefusals + 1
+	e, requests := newScheduleCompletionHTTPEngine(t, func(w http.ResponseWriter, _ *http.Request, step int, request scheduleCompletionRequest) {
+		if offered := requestHasTool(request, ToolUpdateGraph); offered != (step != pauseRequest) {
+			t.Errorf("request %d offered graph writes=%v", step, offered)
+		}
+		switch {
+		case step < pauseRequest && step%2 == 1:
+			panelAdmissionCall(w, request, fmt.Sprintf("observation-%d", step), "exec", fmt.Sprintf(`{"command":"printf 'Inspected device %d.'"}`, step))
+		case step < pauseRequest:
+			panelAdmissionCall(w, request, fmt.Sprintf("bad-write-%d", step), ToolUpdateGraph, fmt.Sprintf(`{"wrong_field_%d":true}`, step))
+		case step == pauseRequest:
+			if receipt := scriptedToolReceipt(request, fmt.Sprintf("bad-write-%d", step-1)); !strings.Contains(receipt, graphWritePausedCode) {
+				t.Errorf("last refusal did not pause writes: %s", receipt)
+			}
+			panelAdmissionCall(w, request, "new-observation-after-pause", "exec", `{"command":"printf 'Inspected the remaining device.'"}`)
+		default:
+			writeContextFlowReply(w, request.Stream, map[string]any{"content": "Inspection complete."}, "stop")
+		}
+	})
+	e.cfg.Memory.Enabled, e.cfg.Memory.AutoReview = false, false
+	thread, err := e.CreateThread("Device inspection", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn, err := e.StartTurn(thread.ID, "Inspect the devices.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := waitForTurn(t, e, turn.ID)
+	waitSettled(t, e, thread.ID)
+	if got.Status != store.TurnDone || len(requests.snapshot()) != pauseRequest+1 {
+		t.Fatalf("turn status=%s error=%q requests=%d", got.Status, got.Error, len(requests.snapshot()))
+	}
+}
+
 func TestGraphRetryPreservesNonValidationOutcomes(t *testing.T) {
 	g := &graphWriteRetry{}
 	upstream := errors.New("storage unavailable")

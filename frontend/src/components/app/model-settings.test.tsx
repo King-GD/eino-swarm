@@ -3,8 +3,9 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { ModelsTab } from "./model-settings"
+import { ModelPicker } from "./model-picker"
 import { ToastStack } from "./toast-stack"
-import type { Meta, Settings } from "@/lib/types"
+import type { Meta, ModelInfo, Settings, Thread } from "@/lib/types"
 import { useApp } from "@/store/app"
 import { api } from "@/lib/api"
 import { resetToasts } from "@/store/toasts"
@@ -84,6 +85,37 @@ afterEach(() => {
     resetToasts()
   })
 })
+
+function thread(partial: Partial<Thread> = {}): Thread {
+  return {
+    id: "th_1",
+    title: "Field journal",
+    project_id: "",
+    provider_id: "gateway:fixture",
+    reasoning_effort: "",
+    archived: false,
+    created_at: new Date().toISOString(),
+    last_active_at: new Date().toISOString(),
+    running: false,
+    ...partial,
+  }
+}
+
+function listed(partial: Partial<ModelInfo> = {}): ModelInfo {
+  return {
+    id: `gateway:fixture\t${partial.model ?? "beta"}`,
+    provider_id: "gateway:fixture",
+    provider_label: "Server",
+    label: partial.model ?? "beta",
+    model: partial.model ?? "beta",
+    ready: true,
+    ...partial,
+  }
+}
+
+function currentModelRow() {
+  return document.querySelector<HTMLElement>("[data-settings-current-model]")
+}
 
 describe("ModelsTab", () => {
   it.each([false, true])("uses selectable account rows to unlock the last local switch (ready=%s)", (ready) => {
@@ -428,5 +460,117 @@ describe("ModelsTab", () => {
     expect((onChange.mock.calls[0][0] as Settings).models.providers.map((p) => p.id)).toEqual([
       "default",
     ])
+  })
+})
+
+describe("current conversation model", () => {
+  // Item 24: the Models page must describe the same effective model the
+  // composer shows, including after the catalog drops or disables it.
+  it("shows the stored model's alias and follows a conversation switch", () => {
+    useApp.setState({
+      meta: { product_mode: "local", default_provider: "gateway:fixture" } as Meta,
+      models: [listed({ model: "alpha", label: "Alpha" }), listed({ model: "beta", label: "Beta alias" })],
+      threads: [
+        thread({ id: "th_1", model: "beta" }),
+        thread({ id: "th_2", model: "alpha" }),
+      ],
+      activeId: "th_1",
+    })
+    render(<ModelsTab settings={base} onChange={vi.fn()} />)
+    expect(within(currentModelRow()!).getByText("Beta alias")).toBeVisible()
+    act(() => useApp.setState({ activeId: "th_2" }))
+    expect(within(currentModelRow()!).getByText("Alpha")).toBeVisible()
+  })
+
+  it("keeps a retired model on both entries as unavailable", () => {
+    useApp.setState({
+      meta: { product_mode: "local", default_provider: "gateway:fixture" } as Meta,
+      models: [listed({ model: "beta", label: "Beta alias" })],
+      threads: [thread({ model: "retired" })],
+      activeId: "th_1",
+    })
+    render(<>
+      <ModelsTab settings={base} onChange={vi.fn()} />
+      <ModelPicker models={useApp.getState().models} providerId="gateway:fixture" model="retired"
+        label="Composer model" onChange={vi.fn()} />
+    </>)
+    const row = currentModelRow()!
+    expect(within(row).getByText("retired")).toBeVisible()
+    expect(row).toHaveTextContent("This model is not in the current list")
+    const composer = screen.getByRole("button", { name: "Composer model" })
+    expect(composer).toHaveTextContent("retired")
+    expect(composer).toHaveAttribute("data-unavailable", "true")
+  })
+
+  it("follows the provider default while the conversation stores no name", () => {
+    useApp.setState({
+      meta: { product_mode: "local", default_provider: "gateway:fixture" } as Meta,
+      models: [listed({ model: "other" }), listed({ model: "beta", label: "Beta alias", default: true })],
+      threads: [thread({ model: "" })],
+      activeId: "th_1",
+    })
+    render(<ModelsTab settings={base} onChange={vi.fn()} />)
+    expect(within(currentModelRow()!).getByText("Beta alias")).toBeVisible()
+  })
+
+  it("stays out of the way without a conversation, without permission or during search", () => {
+    useApp.setState({
+      meta: { product_mode: "local", default_provider: "gateway:fixture" } as Meta,
+      models: [listed()],
+      threads: [],
+      activeId: "",
+    })
+    const view = render(<ModelsTab settings={base} onChange={vi.fn()} />)
+    expect(currentModelRow()).toBeNull()
+
+    useApp.setState({ threads: [thread({ model: "beta" })], activeId: "th_1" })
+    view.rerender(<ModelsTab settings={base} onChange={vi.fn()} query="model" />)
+    expect(currentModelRow()).toBeNull()
+
+    // A managed account cannot choose a model, so naming one here would
+    // describe a decision it cannot make.
+    const policy = { mode: "gateway", configurable: false } as Meta["model_policy"]
+    useApp.setState({ meta: { product_mode: "fofa", model_policy: policy } as Meta })
+    view.rerender(<ModelsTab settings={{ ...base, model_policy: policy }} onChange={vi.fn()} />)
+    expect(currentModelRow()).toBeNull()
+  })
+
+  it.each([
+    { state: "read-only", roleConfigurable: false },
+    { state: "undiscovered", roleConfigurable: undefined },
+    { state: "configurable", roleConfigurable: true },
+  ])("agrees with the composer for a $state Gateway conversation capability", ({ roleConfigurable }) => {
+    const policy: NonNullable<Meta["model_policy"]> = {
+      mode: "gateway", configurable: true, ready: true, scope: "gateway:fixture",
+      capabilities: roleConfigurable === undefined ? undefined : {
+        authorized: true, available: true, configurable: true,
+        capabilities: {
+          conversation: { supported: true, available: true, configurable: roleConfigurable, endpoints: ["chat_completions"] },
+        },
+      },
+    }
+    const models = [listed({ model: "beta", label: "Catalog alias" })]
+    useApp.setState({
+      meta: {
+        product_mode: "local", default_provider: "gateway:fixture", model_policy: policy,
+        account_models: { state: "ready", models: 1, label: "Account label" },
+      } as Meta,
+      models,
+      threads: [thread({ model: "beta" })],
+      activeId: "th_1",
+    })
+    render(<>
+      <ModelsTab settings={base} onChange={vi.fn()} />
+      <ModelPicker models={models} providerId="gateway:fixture" model="beta"
+        label="Composer model" onChange={vi.fn()} />
+    </>)
+    const composer = screen.getByRole("button", { name: "Composer model" })
+    if (roleConfigurable) {
+      expect(composer).toHaveTextContent("Catalog alias")
+      expect(currentModelRow()).toHaveTextContent("Catalog alias")
+    } else {
+      expect(composer).toHaveTextContent("Account label")
+      expect(currentModelRow()).toBeNull()
+    }
   })
 })

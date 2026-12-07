@@ -70,7 +70,7 @@ This is the current user-facing capability map. The code and tests named below a
 
 - Without a version-1 gateway audio declaration, the phone account’s automatic Gateway output uses streaming PCM/SSE so playback can begin before the segment finishes. Automatic segments are bounded at 200 characters; explicit PC or personal audio settings keep their chosen format and limits. Evidence: `mobile/src/lib/gateway-speech.test.ts`, `mobile/src/lib/phone-gateway-voice.test.tsx`.
 
-- The PC Voice input and Read aloud drawers and the phone User Center → Speech render only editable gateway audio choices from the selected model's versioned private declaration. Fixed values and gateway limits remain effective. PC recording format, timeouts and client limits live under collapsed Advanced settings. Audio parameter permissions remain independent of model-selection permissions. Unchanged options follow gateway defaults without becoming request overrides; scoped explicit preferences survive contract changes and show validation errors when no longer allowed. An editable voice, format, speed, or instruction returns to the gateway default from that same control, without a second reset row. A saved value that no longer has a control, including an unavailable declaration, keeps one reset action. Personal LOCAL speech retains its existing settings. Gateway declaration failures/unknown versions disable dynamic controls and preserve preferences. Evidence: `internal/remote/account_audio_parameters_test.go`, `internal/speech/audio_parameters_test.go`, `frontend/src/components/app/settings-audio-parameters.test.tsx`, `frontend/src/components/shared/audio-parameters.test.tsx`, `mobile/src/lib/gateway-audio-parameters.test.ts`; contract `C-048`.
+- The PC Voice input and Read aloud settings and the phone User Center → Speech render only editable gateway audio choices from the selected model's versioned private declaration. Fixed values and gateway limits remain effective. PC recording format, timeouts and client limits live under collapsed Advanced settings. Audio parameter permissions remain independent of model-selection permissions. Unchanged options follow gateway defaults without becoming request overrides; scoped explicit preferences survive contract changes and show validation errors when no longer allowed. An editable voice, format, speed, or instruction returns to the gateway default from that same control, without a second reset row. A saved value that no longer has a control, including an unavailable declaration, keeps one reset action. Personal LOCAL speech retains its existing settings. Gateway declaration failures/unknown versions disable dynamic controls and preserve preferences. Evidence: `internal/remote/account_audio_parameters_test.go`, `internal/speech/audio_parameters_test.go`, `frontend/src/components/app/settings-audio-parameters.test.tsx`, `frontend/src/components/shared/audio-parameters.test.tsx`, `mobile/src/lib/gateway-audio-parameters.test.ts`; contract `C-048`.
 
 - LOCAL voice source `account` uses the signed-in account's enabled recognition or speech role for preview and playback when no functional binding overrides it. A personal binding, provider, or custom endpoint stays on that endpoint. No login or a disabled role stays not ready and is not replaced by a conversation model. Evidence: `internal/speech/failures_test.go`, `internal/provider/account_audio_test.go`.
 
@@ -318,9 +318,9 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-146 Next-step composer suggestions
 
-- PC「设置 → 模型 → 可选 AI 功能」提供每项独立的右侧配置抽屉。自动命名默认开启，网关会话使用本轮来源的标题模型，个人 LOCAL 会话使用其原有默认对话模型规则。下一步建议在新安装时默认关闭，启用后可以选择独立模型。验收：`frontend/e2e/settings.spec.ts`、`internal/engine/title_test.go`、`internal/engine/composer_prediction_test.go`。
+- PC「设置 → 模型 → 可选 AI 功能」提供自动命名和下一步建议的行内开关。自动命名默认开启，网关会话使用本轮来源的标题模型，个人 LOCAL 会话使用默认对话模型。下一步建议在新安装时默认关闭，启用后可在开关下选择独立模型。验收：`frontend/e2e/settings-speech.spec.ts`、`frontend/e2e/settings.spec.ts`、`internal/engine/title_test.go`、`internal/engine/composer_prediction_test.go`。
 
-- 目的：一次可见回复结束后，给空的 PC 输入框一条基于当前会话的下一步；使用者：PC 桌面和 Web 用户；入口：空输入框占位符，设置 → 集群 → 建议下一步；输入：最近的人类消息和可见回复；输出：一条不超过 240 字、可直接发送的下一步，或没有建议；前置条件：功能开启（默认开，旧配置缺键仍开），本轮正常结束、最终回复非空、不是安静完成，且会话已经空闲；失败表现：无建议、超时、模型出错、或下一次对话已经开始时不显示占位符；Tab 只填入，回车才发送；手机空输入框上方显示同一条建议，点击或 Tab 填入，关闭只影响当前页面；关联契约：`C-039`、`C-009`、`C-012`；实现证据：`internal/engine/composer_prediction.go`、`internal/engine/composer_prediction_test.go`、`frontend/src/lib/composer-prediction.ts`、`frontend/src/components/app/composer.tsx`、`frontend/e2e/composer-prediction.spec.ts`、`mobile/src/lib/composer-prediction.ts`、`mobile/e2e/composer-prediction.spec.ts`。
+- 目的：一次可见回复结束后，给空的 PC 输入框一条基于当前会话的下一步；使用者：PC 桌面和 Web 用户；入口：空输入框占位符，设置 → 模型 → 可选 AI 功能 → 建议下一步；输入：最近的人类消息和可见回复；输出：一条不超过 240 字、可直接发送的下一步，或没有建议；前置条件：功能开启（旧配置缺键时保留开启），本轮正常结束、最终回复非空、不是安静完成，且会话已经空闲；失败表现：无建议、超时、模型出错、或下一次对话已经开始时不显示占位符；Tab 只填入，回车才发送；手机空输入框上方显示同一条建议，点击或 Tab 填入，关闭只影响当前页面；关联契约：`C-039`、`C-009`、`C-012`；实现证据：`internal/engine/composer_prediction.go`、`internal/engine/composer_prediction_test.go`、`frontend/src/lib/composer-prediction.ts`、`frontend/src/components/app/composer.tsx`、`frontend/e2e/composer-prediction.spec.ts`、`mobile/src/lib/composer-prediction.ts`、`mobile/e2e/composer-prediction.spec.ts`。
 - 建议是 Trace 事件，不是对话消息。下一次模型请求不会把它当成已经发送的人类输入。关闭开关后不再发起这次调用；省略该字段的设置保存保留原值。
 
 ### F-147 Temporary task side chat
@@ -407,6 +407,7 @@ This is the current user-facing capability map. The code and tests named below a
 
 - 设置 → 集群的「策略检查推理」控制排程声明与唤醒许可两个后台策略分类器的推理档位，默认“默认（低）”，可选跟随会话或显式低/中/高；默认档在端点拒绝推理参数时去掉该参数重试一次，显式档位保留原错误。设置 → 工具的「工具结果上限（字符）」限制每个工具结果进入模型上下文的长度，默认 40000，超出时保留首尾并说明省略量。关联契约：`C-009`；实现／测试：`internal/config/auxiliary_reasoning.go`、`internal/config/tool_limits.go`、`internal/engine/policy_effort_test.go`、`internal/tools/resultcap_test.go`、`frontend/e2e/settings.spec.ts`。
 - 同源 provider 别名沿用 `F-130` 的共享冷却；保存设置不清故障档位（`C-029`）。证据：`internal/provider/backoff_integration_test.go`。
+- Settings → Models 的「当前对话模型」与输入框使用相同的模型显示名。Gateway 的对话角色允许配置时才显示该行。角色只读或能力清单尚未取得时，输入框显示账号名称。验证：`frontend/src/components/app/model-settings.test.tsx`。
 
 ### F-171 Official server first: sign-in, welcome and account models
 
@@ -448,7 +449,7 @@ This is the current user-facing capability map. The code and tests named below a
 - 输入与输出：开启时提供图谱工具、摘要及工作记录入口。关闭后新回合不挂载图谱工具或摘要，迟到写入被拒绝，已有数据保留。
 - 失败表现：设置保存请求省略 `swarm.graph` 时保留原值。
 - 关联契约：`C-062`、`C-059`。
-- 实现证据：`internal/config/config.go`、`frontend/src/components/app/optional-ai-features.tsx`、`internal/server/settings.go`、`internal/engine/graph_tools.go`。验证证据：`internal/config/graph_test.go`、`frontend/e2e/settings.spec.ts`、`internal/engine/graph_tools_http_test.go`。
+- 实现证据：`internal/config/config.go`、`frontend/src/components/app/optional-ai-features.tsx`、`internal/server/settings.go`、`internal/engine/graph_tools.go`。验证证据：`internal/config/graph_test.go`、`frontend/e2e/settings-speech.spec.ts`、`internal/engine/graph_tools_http_test.go`。
 
 ### F-175 Provider cloud built-in tools
 
