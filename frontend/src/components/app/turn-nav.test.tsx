@@ -112,6 +112,21 @@ describe("TurnNav", () => {
     expect(screen.getAllByRole("button")[0]).toHaveClass("flex-1")
   })
 
+  it("numbers the rows so a jump can be named by position", () => {
+    renderNav()
+    fireEvent.mouseEnter(screen.getByTestId("turn-nav"))
+    const list = screen.getByTestId("turn-nav-list")
+    expect(within(list).getByText("Jump to")).toBeVisible()
+    const rows = within(list).getAllByRole("button")
+    expect(rows.map((row) => row.firstElementChild?.textContent)).toEqual(["1", "2"])
+    // The number is decoration; the accessible name stays the turn's words.
+    expect(rows[0]).toHaveAccessibleName("first request")
+    fireEvent.click(rows[0])
+    fireEvent.mouseEnter(rows[1])
+    expect(rows[0]).toHaveAttribute("aria-current", "true")
+    expect(rows[1]).not.toHaveAttribute("aria-current")
+  })
+
   it("lets a hover row wrap two lines in a wider list", () => {
     renderNav()
     fireEvent.mouseEnter(screen.getByTestId("turn-nav"))

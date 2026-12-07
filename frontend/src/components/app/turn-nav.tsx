@@ -211,16 +211,18 @@ export function TurnNav({
           data-testid="turn-nav-list"
           className="absolute left-8 top-1/2 z-20 w-96 max-h-[min(28rem,70vh)] max-w-[calc(100vw-3.5rem)] -translate-y-1/2 overflow-y-auto bg-background py-1 thin-scrollbar"
         >
-          {items.map((item) => {
+          <div className="wb-turn-heading">{t("nav.jumpHeading")}</div>
+          {items.map((item, index) => {
             const hot = item.id === highlight
             return (
               <button
                 key={item.id}
                 type="button"
                 tabIndex={-1}
+                aria-current={item.id === active ? "true" : undefined}
                 data-turn-nav-row={item.id}
                 className={cn(
-                  "block w-full px-3 py-1.5 text-left text-[13px] leading-5",
+                  "flex w-full items-start gap-2 px-3 py-1.5 text-left text-[13px] leading-5",
                   hot
                     ? "text-foreground"
                     : "text-muted-foreground hover:text-foreground",
@@ -228,7 +230,8 @@ export function TurnNav({
                 onMouseEnter={() => setHovered(item.id)}
                 onClick={() => jump(item.id)}
               >
-                <span className="line-clamp-2 wrap-break-word">
+                <span aria-hidden="true" className="wb-turn-number">{index + 1}</span>
+                <span className="line-clamp-2 min-w-0 flex-1 wrap-break-word">
                   {previewText(item.text, TURN_NAV_LIST_PREVIEW)}
                 </span>
               </button>

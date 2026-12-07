@@ -52,11 +52,15 @@ export function isMac(): boolean {
 const SIDEBAR_KEY = "zwai.sidebar"
 
 /** Conversation list visibility. Missing or unreadable storage means open —
- *  hiding the list on first launch would look like the app forgot its chrome. */
-export function readSidebarOpen(): boolean {
+ *  hiding the list on first launch would look like the app forgot its chrome.
+ *  `defaultOpen` is for a caller whose first window is wider than the narrow
+ *  overlay, where the width heuristic would read a phone-sized start as a
+ *  desktop choice to keep the list hidden. */
+export function readSidebarOpen(defaultOpen?: boolean): boolean {
   try {
     const saved = localStorage.getItem(SIDEBAR_KEY)
-    return saved === null ? window.innerWidth > NARROW_SIDEBAR_MAX : saved !== "0"
+    if (saved !== null) return saved !== "0"
+    return defaultOpen ?? window.innerWidth > NARROW_SIDEBAR_MAX
   } catch {
     return true
   }
