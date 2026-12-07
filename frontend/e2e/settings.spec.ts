@@ -964,3 +964,50 @@ test("optional AI features switch inline and speech settings expand in place", a
     await request.put("/api/settings", { data: { swarm: original.swarm, speech: original.speech } })
   }
 })
+
+test("speech model rows share the field edges at wide and narrow widths", async ({ page, request }) => {
+  const { settings: { speech } } = await (await request.get("/api/settings")).json()
+  await request.put("/api/settings", { data: { speech: {
+    input: { ...speech.input, enabled: false },
+    output: { ...speech.output, enabled: false },
+  } } })
+  try {
+    await page.goto("/")
+    await page.getByRole("button", { name: "Settings", exact: true }).click()
+    const settings = page.getByRole("dialog", { name: "Settings", exact: true })
+    await settings.getByRole("tab", { name: "Models", exact: true }).click()
+
+    for (const [direction, model, field] of [
+      ["Read aloud", "Spoken answers", "Default voice ID"],
+      ["Voice input", "Speech recognition", "Recognition language"],
+    ] as const) {
+      const group = settings.getByRole("group", { name: direction, exact: true })
+      await group.getByRole("switch", { name: direction, exact: true }).setChecked(true)
+      const modelLabel = group.getByText(model, { exact: true })
+      const fieldLabel = group.getByText(field, { exact: true })
+      const modelControl = group.getByRole("combobox", { name: `${model} Provider`, exact: true })
+      const fieldControl = group.getByRole("textbox", { name: field, exact: true })
+      for (const width of [1440, 440]) {
+        await page.setViewportSize({ width, height: 900 })
+        await expect(modelControl).toBeVisible()
+        await expect(fieldControl).toBeVisible()
+        const [modelText, nextText, modelInput, nextInput] = await Promise.all(
+          [modelLabel, fieldLabel, modelControl, fieldControl].map(locator => locator.boundingBox()),
+        )
+        if (!modelText || !nextText || !modelInput || !nextInput) {
+          throw new Error(`Missing speech fields for ${direction} at ${width}px`)
+        }
+        expect(Math.abs(modelText.x - nextText.x), `${direction} labels at ${width}px`).toBeLessThan(1)
+        // Stacked controls start on the left and keep their own widths.
+        if (width === 440) {
+          expect(Math.abs(modelInput.x - nextInput.x), `${direction} control left edges at ${width}px`).toBeLessThan(1)
+        } else {
+          expect(Math.abs(modelInput.x + modelInput.width - nextInput.x - nextInput.width),
+            `${direction} control right edges at ${width}px`).toBeLessThan(1)
+        }
+      }
+    }
+  } finally {
+    await request.put("/api/settings", { data: { speech } })
+  }
+})
