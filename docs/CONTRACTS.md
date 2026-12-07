@@ -170,6 +170,7 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 - 状态 active。作用范围为桌面／Web HTTP 和配对手机的加密 `side_chat` RPC。关联功能 `F-147`。
 - 侧聊读取该会话的有限文本快照，并可做只读查找。快照包含会话目标、当前请求、近期用户消息和主管回复、近期工具结果和 worker 正文、项目笔记、技能索引、选中文字和侧聊历史。模型可用 `search_task` 在本会话的用户消息、主管和 worker 正文、工具结果里继续查找，并用 `skill_view` 打开索引中的技能。查找不写技能使用记录，也不改笔记。内部提示、思考、诊断、附件内容和其他会话不进入侧聊。
 - 运行中或等待人工输入的任务保持自己的 turn 与控制路径。侧聊没有主任务的执行工具，不创建或改写 turn、事件、排队消息、待答问题、目标或唤醒。独立模型请求不读写主任务的共享服务健康状态，也不使用主任务的重试流程。
+- 选区属于一条可引用的已保存消息时，侧聊按当前会话、原 turn 和事件序号读取其有限正文，即使该消息已离开近期预览。找不到合格的原消息时仍发送选中文字。
 - 侧聊模型选择只作用于该面板发起的请求，默认跟随任务。流式片段和最终答复只交付给请求所在的面板和会话，只有成功完成的答复进入侧聊历史。取消、关闭或导航撤销该请求的交付资格，迟到结果不能显示在新面板。面板关闭、切换会话或重新加载清除临时问答。并发、输入、错误及超时边界见 [API](API.md)。
 - 手机取消以配对连接、任务和原请求 ID 为归属。断线撤销未完成流的客户端归属，重连后须收到新连接的 PC 元数据才可手动提交。同一绑定、任务和任务库代次保留已完成的临时问答。任务库代次变化清除临时问答和草稿。
 - 实现 `internal/engine/side_chat.go`、`internal/store/side_chat.go`、`internal/server/side_chat.go`、`frontend/src/store/app-side-chat.ts`、`internal/remote/side_chat.go`、`mobile/src/lib/use-side-chat.ts`。回归入口见 [Testing](TESTING.md#task-side-chat-f-147-c-042)。来源为 GitHub Issue #161。

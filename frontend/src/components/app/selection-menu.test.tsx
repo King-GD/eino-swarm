@@ -141,7 +141,7 @@ describe("SelectionMenu", () => {
     window.getSelection()?.removeAllRanges()
     fireEvent(document, new Event("selectionchange"))
     fireEvent.click(screen.getByRole("menuitem", { name: "Ask in side chat" }))
-    expect(onAsk.mock.calls).toEqual([["progress note"]])
+    expect(onAsk.mock.calls).toEqual([["progress note", undefined]])
     expect(onAdd).not.toHaveBeenCalled()
     expect(screen.queryByRole("menu")).toBeNull()
   })

@@ -1747,7 +1747,7 @@ Older hosts return `unknown_op` and the phone requests a PC update.
 
 #### Paired task side chat
 
-`side_chat` takes `{thread_id,side_chat:{question,quote?,history?}}` on a
+`side_chat` takes `{thread_id,side_chat:{question,quote?,quote_source?,history?}}` on a
 live sealed link. The engine accepts the same inputs, optional `provider_id`
 and `model` pair, and byte limits as [the PC route](#post-apithreadsid-side-chat--200).
 The phone sends the newest complete exchanges that fit inside a 64 KiB sealed
@@ -2740,6 +2740,12 @@ each contain up to 4096 UTF-8 bytes. Send at most four complete exchanges,
 oldest first, with answers up to 8192 UTF-8 bytes each. The JSON envelope is
 limited to 384 KiB. Optionally send `provider_id` and `model` together to
 select a model for this request without changing the conversation.
+
+With a quote from one saved message, send `quote_source: {turn_id, seq}`
+to include up to 4096 UTF-8 bytes of that message alongside the quotation.
+The source is read from the named conversation even when it falls outside
+the recent transcript preview. If the source is unavailable, the quotation
+is still sent to the model.
 
 The model receives a bounded snapshot of that conversation's task context:
 its goal, current request, recent original user messages and manager replies,

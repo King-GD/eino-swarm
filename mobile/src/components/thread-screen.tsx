@@ -612,7 +612,8 @@ export function ThreadScreen({
               onSideChat={sideChatReady ? () => {
                 resetSelectionAction()
                 window.getSelection()?.removeAllRanges()
-                sideChat.open(selectedText)
+                const source = selectedGraphSource?.threadId === detail.id ? selectedGraphSource : undefined
+                sideChat.open(selectedText, source && { turn_id: source.turnId, seq: source.seq })
               } : undefined}
               onGraphCorrection={graphCorrectionAvailable && !restoring && fileLink?.alive() && workOwner && selectedGraphSource?.threadId === detail.id
                 ? () => {

@@ -54,7 +54,7 @@ func (e *Engine) TranslateSelection(ctx context.Context, threadID, text string) 
 	if !e.cfg.SwarmSnapshot().SelectionTranslation {
 		return "", ErrSelectionTranslationDisabled
 	}
-	snapshot, err := e.store.ReadSideChatContext(ctx, threadID)
+	snapshot, err := e.store.ReadSideChatContext(ctx, threadID, nil)
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", context.Cause(ctx)

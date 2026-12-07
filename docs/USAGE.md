@@ -388,8 +388,10 @@ the form reopens for that wait. A saved answer still appears as answered.
 
 **Side chat** is separate from the turn. Open it from the conversation header,
 enter `/side` or `/side <question>`, or select text and choose **Ask in side
-chat**. The panel reads the task's recent record, including tool and worker
-findings, plus the project's notes and recorded skills. It can search that
+chat**. A selection within a saved message brings its message into context,
+even when the message is older than the recent preview. The panel reads the
+task's recent record, including tool and worker findings, plus the project's
+notes and recorded skills. It can search that
 task and open a recorded skill. Drag its left edge to resize it. Its model
 picker can follow the task model or use another one. Closing it, switching
 conversations, or reloading clears its temporary history. It does not write

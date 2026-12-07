@@ -456,8 +456,9 @@ button, including in older messages. Tap it to load the selected image. If a
 read fails, tap **Retry / 重试**.
 
 Open **Task side chat / 任务侧聊** from a paired conversation's header, or
-select transcript text and tap **Quote in side chat / 引用到侧聊**. Ask follow-up
-questions in the panel using the task's model and its available records. The
+select transcript text and tap **Quote in side chat / 引用到侧聊**. The side
+chat can include the saved message even after it leaves the recent preview.
+Ask follow-up questions in the panel using the task's model and its records. The
 side reply streams independently of the task. **Cancel side reply / 取消侧聊回复**
 stops that reply and keeps the side question editable. If the connection drops,
 the draft and completed exchanges remain available when the same task reconnects

@@ -258,7 +258,9 @@ Sysctl itself has no interruptible API. Other uname-supported platforms keep the
 The HTTP tests send side questions through the actual route with a running
 loopback-model turn and with an unanswered human prompt. They check original
 turn identity, absence of side text in the main conversation, request
-limits, provider-error redaction and independent cancellation. Lookup tests
+limits, provider-error redaction and independent cancellation. An HTTP
+regression checks that an older quotation's saved message reaches the model after
+12 newer messages have displaced it from the recent transcript. Lookup tests
 check that a side question can read task evidence, project notes and a
 recorded skill without writing skill usage, and that reasoning, other
 conversations and action tools stay out. A held provider

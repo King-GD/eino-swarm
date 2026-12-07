@@ -1,6 +1,7 @@
 import { SEALED_OVERHEAD } from "./crypto"
 import { MAX_PAYLOAD } from "./frame"
 import type { RemoteLink } from "./link"
+import type { SelectedMessageRef } from "../../../frontend/src/lib/selection"
 import { encodeRequest, nextRPCId, OpSideChat, OpSideChatCancel, OpSideChatDelta, PROTOCOL_V, type RemoteRequest, type SideChatExchange } from "./rpc"
 
 export const SIDE_CHAT_QUESTION_BYTES = 4096
@@ -26,9 +27,10 @@ export function clipSideChatQuote(quote: string): string {
 export class SideChatFailure extends Error {}
 
 export async function requestSideChat(link: RemoteLink, threadId: string, question: string, quote: string,
-  exchanges: SideChatExchange[], signal: AbortSignal, onPreview: (preview: string) => void): Promise<string> {
+  exchanges: SideChatExchange[], signal: AbortSignal, onPreview: (preview: string) => void,
+  quoteSource?: SelectedMessageRef): Promise<string> {
   const id = nextRPCId()
-  const side_chat = { question, quote: quote || undefined, history: exchanges.slice(-HISTORY_PAIRS) }
+  const side_chat = { question, quote: quote || undefined, quote_source: quote ? quoteSource : undefined, history: exchanges.slice(-HISTORY_PAIRS) }
   const request = { id, op: OpSideChat, thread_id: threadId, side_chat } satisfies Omit<RemoteRequest, "v">
   // JSON escaping can push four individually valid exchanges over the sealed frame limit.
   while (encodeRequest({ v: PROTOCOL_V, ...request }).length + SEALED_OVERHEAD > MAX_PAYLOAD) {

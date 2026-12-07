@@ -74,7 +74,10 @@ Task side chat uses a separate HTTP request on PC and a correlated sealed
 Pairlink RPC on paired phones. Each panel keeps exchanges in memory for the
 selected conversation. The engine reads a bounded textual snapshot of
 that conversation, including recent task evidence, project notes and the
-skill index, and makes an independently cancelable model call. That call may
+skill index, and makes an independently cancelable model call. A text
+selection can identify one saved message by turn and event sequence. The
+snapshot reads its bounded text within the same conversation, independently
+of the recent transcript window. That call may
 only search the same task record and read one recorded skill.
 The PC panel can override the model for its own request. The phone panel uses
 the task's model. Both receive answer deltas over the side request and commit

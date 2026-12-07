@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react"
+import type { SelectedMessageRef } from "../../../frontend/src/lib/selection"
 import { linkFault } from "./client"
 import { t } from "./i18n"
 import type { RemoteLink } from "./link"
@@ -10,6 +11,7 @@ export { SIDE_CHAT_QUESTION_BYTES, sideChatQuestionTooLong } from "./remote-side
 export type SideChatSession = {
   question: string
   quote: string
+  quoteSource?: SelectedMessageRef
   exchanges: SideChatExchange[]
   partial: string
   pending: boolean
@@ -40,11 +42,12 @@ export function useSideChat(link: RemoteLink | null | undefined, threadId: strin
     }
   }, [link, abandon])
 
-  const open = (quote?: string) => setSession(current => {
+  const open = (quote?: string, source?: SelectedMessageRef) => setSession(current => {
     if (current && (quote === undefined || current.pending)) return current
     const clipped = quote === undefined ? "" : clipSideChatQuote(quote)
-    return current ? { ...current, quote: clipped } : {
-      question: "", quote: clipped, exchanges: [], partial: "", pending: false, error: "",
+    const selection = { quote: clipped, quoteSource: clipped ? source : undefined }
+    return current ? { ...current, ...selection } : {
+      ...selection, question: "", exchanges: [], partial: "", pending: false, error: "",
     }
   })
   const close = () => { abandon(); setSession(null) }
@@ -52,7 +55,7 @@ export function useSideChat(link: RemoteLink | null | undefined, threadId: strin
     if (abandon()) setSession(current => current && { ...current, pending: false, partial: "" })
   }
   const edit = (question: string) => setSession(current => current && !current.pending ? { ...current, question, error: "" } : current)
-  const clearQuote = () => setSession(current => current && !current.pending ? { ...current, quote: "" } : current)
+  const clearQuote = () => setSession(current => current && !current.pending ? { ...current, quote: "", quoteSource: undefined } : current)
 
   const ask = async () => {
     const question = session?.question.trim()
@@ -63,7 +66,7 @@ export function useSideChat(link: RemoteLink | null | undefined, threadId: strin
     try {
       const answer = await requestSideChat(link, threadId, question, session.quote, session.exchanges, request.controller.signal, partial => {
         if (active.current === request) setSession(current => current && { ...current, partial })
-      })
+      }, session.quoteSource)
       if (active.current !== request) return
       if (!link.alive()) throw new SideChatFailure("side_chat_cancelled")
       setSession(current => current && {
