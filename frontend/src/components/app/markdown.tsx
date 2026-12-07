@@ -1,5 +1,4 @@
 import {
-  Children,
   createContext,
   lazy,
   memo,
@@ -9,18 +8,16 @@ import {
   type ComponentPropsWithoutRef,
   type ReactNode,
 } from "react"
-import { ChevronRight, Files } from "lucide-react"
 import Markdown from "react-markdown"
 import type { Components } from "react-markdown"
 import remarkGfm from "remark-gfm"
 import remarkMath from "remark-math"
-import { useT } from "@/lib/use-t"
 
 import { ChartPending } from "@/components/app/chart-pending"
 import { MarkdownCodeBlock, readFence } from "@/components/app/markdown-code"
 import { useWorkspaceFileOpen, WorkspaceFileLink } from "@/components/app/workspace-file-open"
 import { classifyHref } from "@/lib/external-links"
-import { rehypeAnswerFiles, remarkWorkspaceFiles, workspaceFileFromHref } from "@/lib/workspace-file-ref"
+import { remarkWorkspaceFiles, workspaceFileFromHref } from "@/lib/workspace-file-ref"
 import { isMathFence } from "@/lib/math-fence"
 import { chartSpecsEqual, parseChartSpec, type ChartSpec } from "@/lib/chart-spec"
 import { closeIncompleteMarkdown } from "@/lib/stream-markdown"
@@ -45,8 +42,6 @@ const MarkdownMermaid = lazy(async () => {
  *  invalidated by a new array on every parent render. */
 const PLUGINS = [remarkGfm, remarkMath, remarkWorkspaceFiles]
 
-const ANSWER_PLUGINS = [rehypeAnswerFiles]
-
 const MarkdownStreaming = createContext(false)
 const MarkdownSource = createContext("")
 
@@ -57,18 +52,15 @@ const MarkdownSource = createContext("")
 export const MemoMarkdown = memo(function MemoMarkdown({
   text,
   streaming = false,
-  indexFiles = false,
 }: {
   text: string
   streaming?: boolean
-  indexFiles?: boolean
 }) {
-  const answerPlugins = indexFiles && !streaming ? ANSWER_PLUGINS : undefined
   const source = streaming ? closeIncompleteMarkdown(text) : text
   return (
     <MarkdownStreaming.Provider value={streaming}>
       <MarkdownSource.Provider value={source}>
-        <Markdown remarkPlugins={PLUGINS} rehypePlugins={answerPlugins} components={COMPONENTS}>
+        <Markdown remarkPlugins={PLUGINS} components={COMPONENTS}>
           {source}
         </Markdown>
         {streaming ? (
@@ -221,21 +213,7 @@ function MarkdownLink({
 /** react-markdown does createElement(components.pre). A new function here
  *  is a new component type, so every later token unmounted a finished
  *  chart and Recharts painted from an empty box again. */
-function AnswerFiles({ children }: { children?: ReactNode }) {
-  const open = useWorkspaceFileOpen()
-  const t = useT()
-  if (!open) return null
-  const count = Children.count(children)
-  return (
-    <details className="wb-answer-files" open={count <= 4} data-find-ignore="" data-graph-source-end="">
-      <summary><Files aria-hidden size={15} />{t("transcript.answerFiles")}<span>{count}</span><ChevronRight aria-hidden size={14} /></summary>
-      <div>{children}</div>
-    </details>
-  )
-}
-
 const COMPONENTS: Components = {
-  aside: AnswerFiles,
   a: MarkdownLink,
   pre: MarkdownPre,
   code: MarkdownInlineCode,
