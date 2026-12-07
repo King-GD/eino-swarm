@@ -27,6 +27,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Long conversations use less engine memory during briefing refresh, memory
+  review and goal continuation. Ordinary history reads skip old recovery
+  checkpoint bodies, and briefing refresh scans newly recorded events.
 - Paired phones load large task lists, conversation history and files over
   the same authenticated LAN connection as smaller task traffic. Encrypted
   relay remains available when the direct connection fails.

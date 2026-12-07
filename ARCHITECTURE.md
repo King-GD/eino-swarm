@@ -2181,10 +2181,13 @@ worker before closing SQLite.
    token/tool gate says so, so later compact and the reviewer do not have to
    re-summarize a folded ADK transcript. The next follow-up does not wait for
    that summarizer: blocking it left the composer Idle with a queued row that
-   never started. The summarizer sees only events
-   after `session_memory_through_seq`, newest-first up to a rune cap
-   (tool results clipped harder than answers), on that endpoint's
-   `timeout_seconds` — a 15s wait is not reused. A later catch-up ignores that
+   never started. Refresh takes one read snapshot under the conversation's
+   briefing gate. It checks token growth from `session_memory_attempt_seq`
+   and selects text after `session_memory_through_seq`, newest-first up to a
+   rune cap (tool results clipped harder than answers). A failed model attempt
+   advances the attempt cursor while leaving the accepted briefing in place.
+   The read closes before the model request, which uses the endpoint's
+   `timeout_seconds`. A later catch-up ignores that
    trace row — it is newer than the through-seq stamp, but it is not new
    work. Auto-compact during the next Generate still waits on the same gate
    if it actually needs the briefing, and emits `compacted` `phase: "start"`
@@ -2195,8 +2198,13 @@ worker before closing SQLite.
    explicitly queued human follow-up and starts it; a failed scheduled check
    does not otherwise start an automatic continuation. Stop, cancellation and
    restart leave those rows waiting until an authorized later turn or Steer.
-   `worker_lifecycle_facts.go` separately derives worker counts from the full
-   persisted history, scoped to at most the four newest turns being summarized.
+   `worker_lifecycle_facts.go` derives worker counts from indexed lifecycle
+   events, scoped to at most the four newest turns being summarized. The latest
+   valid restart checkpoint contributes worker state. Its histories are released
+   after validation. Older checkpoint bodies stay on disk. A rewind invalidates
+   a refresh whose source was cut while new appends remain eligible for the next
+   refresh. Memory review reads sources from the reviewed turn. Goal continuation
+   and steering checks read only the turns and event kinds they need.
    Its `persisted_worker_lifecycle` JSON rows lead the bounded input and stored
    briefing: first-seen IDs are new, repeated IDs are resumed/restored,
    finished IDs are counted once per turn, and refused manager calls require

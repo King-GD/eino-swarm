@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 	"time"
@@ -143,51 +144,65 @@ func boundSessionMemoryInput(previous string, events []store.Event) (string, int
 }
 
 func sessionMemorySource(previous string, events, history []store.Event) (string, int64) {
-	prev := acceptBriefing(withoutWorkerEvidence(previous), "")
-	prefix := workerLifecycleFacts(history, workerFactTurns(events))
-	if prev != "" {
+	var lines sessionMemoryLines
+	for i := len(events) - 1; i >= 0 && !lines.full; i-- {
+		if role, text, ok := reviewEventLine(events[i]); ok && events[i].Kind != KindGoalContinued {
+			lines.add(events[i].Seq, role, text)
+		}
+	}
+	return lines.input(previous, workerLifecycleFacts(history, workerFactTurns(events)))
+}
+
+type sessionMemoryLine struct {
+	seq   int64
+	text  string
+	runes int
+}
+
+type sessionMemoryLines struct {
+	lines []sessionMemoryLine
+	runes int
+	full  bool
+}
+
+func (p *sessionMemoryLines) add(seq int64, role, text string) {
+	clipN := sessionMemoryMessageClip
+	if role == "tool" {
+		clipN = sessionMemoryToolClip
+	}
+	line := role + ": " + clip(text, clipN) + "\n\n"
+	n := utf8.RuneCountInString(line)
+	if p.runes+n > sessionMemoryInputMaxRunes && len(p.lines) != 0 {
+		p.full = true
+		return
+	}
+	p.lines = append(p.lines, sessionMemoryLine{seq, line, n})
+	p.runes += n
+}
+
+func (p *sessionMemoryLines) input(previous, facts string) (string, int64) {
+	prefix := facts
+	if prev := acceptBriefing(withoutWorkerEvidence(previous), ""); prev != "" {
 		prefix += "Previous briefing (model-written claims):\n" + clip(prev, compactSummaryMaxRunes) + "\n\n"
 	}
-	budget := sessionMemoryInputMaxRunes - utf8.RuneCountInString(prefix)
-	if budget < sessionMemoryToolClip {
-		budget = sessionMemoryToolClip
-	}
-	type item struct {
-		seq  int64
-		line string
-	}
-	var picked []item
-	used := 0
-	for i := len(events) - 1; i >= 0; i-- {
-		if events[i].Kind == KindGoalContinued {
-			continue // a runtime instruction is not durable conversation knowledge
-		}
-		role, text, ok := reviewEventLine(events[i])
-		if !ok {
-			continue
-		}
-		clipN := sessionMemoryMessageClip
-		if role == "tool" {
-			clipN = sessionMemoryToolClip
-		}
-		line := role + ": " + clip(text, clipN) + "\n\n"
-		n := utf8.RuneCountInString(line)
-		if used+n > budget && len(picked) > 0 {
+	budget := max(sessionMemoryToolClip, sessionMemoryInputMaxRunes-utf8.RuneCountInString(prefix))
+	count, used := 0, 0
+	for _, line := range p.lines {
+		if used+line.runes > budget && count > 0 {
 			break
 		}
-		picked = append(picked, item{events[i].Seq, line})
-		used += n
+		count++
+		used += line.runes
 	}
 	var b strings.Builder
 	b.WriteString(prefix)
 	var through int64
-	if len(picked) > 0 {
+	if count > 0 {
+		through = p.lines[0].seq
 		b.WriteString("New events:\n")
-		for i := len(picked) - 1; i >= 0; i-- {
-			b.WriteString(picked[i].line)
-			if picked[i].seq > through {
-				through = picked[i].seq
-			}
+		for i := count - 1; i >= 0; i-- {
+			b.WriteString(p.lines[i].text)
+			through = max(through, p.lines[i].seq)
 		}
 	}
 	body := strings.TrimSpace(b.String())
@@ -210,16 +225,6 @@ func estimateEventTokens(events []store.Event) int {
 	n := 0
 	for _, ev := range events {
 		n += estimateTextTokens(ev.Text)
-	}
-	return n
-}
-
-func countToolCalls(events []store.Event) int {
-	n := 0
-	for _, ev := range events {
-		if ev.Kind == "tool_call" {
-			n++
-		}
 	}
 	return n
 }
@@ -249,16 +254,6 @@ func eventsAfter(events []store.Event, through int64) []store.Event {
 	return out
 }
 
-func lastEventSeq(events []store.Event) int64 {
-	var n int64
-	for _, ev := range events {
-		if ev.Seq > n {
-			n = ev.Seq
-		}
-	}
-	return n
-}
-
 // postTurnMemoryKey marks optional work that must not follow a known routing
 // outage with another model request. Explicit compact requests keep their own
 // normal admission and error semantics.
@@ -273,126 +268,110 @@ func (e *Engine) syncSessionMemory(ctx context.Context, threadID, turnID string,
 		ctx, cancel = context.WithTimeout(ctx, e.sessionMemoryRefreshTimeout())
 		defer cancel()
 	}
-	th, err := e.store.GetThread(threadID)
-	if err != nil {
+	release, err := e.acquireSessionMemory(ctx, threadID)
+	if err != nil || release == nil {
 		return err
 	}
-	events, err := e.store.ListEvents(threadID, 0, 0)
-	if err != nil {
-		return err
-	}
-	tokens := estimateEventTokens(events)
-	fresh := eventsAfter(events, th.SessionMemoryThroughSeq)
-	toolsSince := countToolCalls(fresh)
-	natural := !lastAssistantHadTools(events)
-	if skipSessionMemoryRefresh(force, tokens, th.SessionMemoryTokens, toolsSince, natural) {
-		return nil
-	}
-	// KindSessionMemory (and other trace noise) is recorded after the
-	// through-seq stamp. Counting it as "new work" would make every
-	// force refresh re-summarize the briefing it just wrote.
-	if strings.TrimSpace(sessionMemoryInput("", fresh)) == "" {
-		return nil
-	}
-	gate := e.sessions.begin(threadID)
-	if gate == nil {
-		return nil
-	}
-	defer e.sessions.done()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case gate <- struct{}{}:
-	}
-	defer func() { <-gate }()
+	defer release()
 
-	th, err = e.store.GetThread(threadID)
-	if err != nil {
+	refresh, err := e.readSessionMemoryRefresh(ctx, threadID, turnID, force)
+	if err != nil || refresh.input == "" {
 		return err
 	}
-	events, err = e.store.ListEvents(threadID, 0, 0)
-	if err != nil {
-		return err
-	}
-	tokens = estimateEventTokens(events)
-	fresh = eventsAfter(events, th.SessionMemoryThroughSeq)
-	if skipSessionMemoryRefresh(force, tokens, th.SessionMemoryTokens, countToolCalls(fresh), !lastAssistantHadTools(events)) {
-		return nil
-	}
-	if strings.TrimSpace(sessionMemoryInput("", fresh)) == "" {
-		return nil
-	}
-	if ctx.Value(postTurnMemoryKey{}) == true && e.pool.RouteUnavailable(th.ProviderID) {
-		return nil
-	}
-	input, _ := sessionMemorySource(th.SessionMemory, fresh, events)
-	return e.refreshSessionMemory(ctx, threadID, turnID, th, events, tokens, input)
+	return e.refreshSessionMemory(ctx, refresh)
 }
 
-func (e *Engine) refreshSessionMemory(ctx context.Context, threadID, turnID string, th *store.Thread, events []store.Event, tokens int, input string) error {
-	if turnID == "" {
-		turnID = e.lastTurnID(threadID)
+func (e *Engine) acquireSessionMemory(ctx context.Context, threadID string) (func(), error) {
+	gate := e.sessions.begin(threadID)
+	if gate == nil {
+		return nil, nil
 	}
+	select {
+	case <-ctx.Done():
+		e.sessions.done()
+		return nil, ctx.Err()
+	case gate <- struct{}{}:
+		return func() {
+			<-gate
+			e.sessions.done()
+		}, nil
+	}
+}
+
+func (e *Engine) refreshSessionMemory(ctx context.Context, refresh sessionMemoryRefresh) error {
+	th := refresh.thread
 	resolved, err := e.pool.StoredConversationModel(th.ProviderID, th.Model)
 	if err != nil {
-		e.recordSessionMemory(threadID, turnID, "", 0, err.Error())
-		e.markSessionMemoryAttempt(threadID, tokens)
-		return err
+		return e.finishSessionMemoryRefresh(refresh, "", err.Error(), err)
 	}
 	builder, err := e.pool.ModelBuilder(provider.WithChatDiscoveryRecovery(ctx), resolved.ID, resolved.Model, "",
-		e.callRecorder(threadID, turnID))
+		e.callRecorder(th.ID, refresh.turnID))
 	if err != nil {
-		e.recordSessionMemory(threadID, turnID, "", 0, err.Error())
-		e.markSessionMemoryAttempt(threadID, tokens)
-		return err
+		return e.finishSessionMemoryRefresh(refresh, "", err.Error(), err)
 	}
 	out, err := compactGenerate(ctx, builder(SessionMemoryAgentID, SessionMemoryAgentID), []*schema.Message{
 		schema.SystemMessage(sessionMemoryPrompt()),
-		schema.UserMessage(input),
+		schema.UserMessage(refresh.input),
 	})
 	if err != nil {
-		e.recordSessionMemory(threadID, turnID, "", 0, err.Error())
-		e.markSessionMemoryAttempt(threadID, tokens)
-		return err
+		return e.finishSessionMemoryRefresh(refresh, "", err.Error(), err)
 	}
 	raw := ""
 	if out != nil {
 		raw = out.Content
 	}
-	// The extract is already short. Length-vs-source would refuse a
-	// briefing that restates the last request (the mock, and many models).
+	// A briefing can be shorter than the original evidence and still repeat
+	// a constraint that must carry into the next turn.
 	summary := acceptBriefing(raw, "")
 	if summary == "" {
-		msg := briefingRejectReason(raw, input)
-		e.recordSessionMemory(threadID, turnID, "", 0, msg)
-		e.markSessionMemoryAttempt(threadID, tokens)
+		return e.finishSessionMemoryRefresh(refresh, "", briefingRejectReason(raw, refresh.input), nil)
+	}
+	return e.finishSessionMemoryRefresh(refresh, sessionMemoryWithFacts(summary, refresh.facts), "", nil)
+}
+
+func (e *Engine) finishSessionMemoryRefresh(refresh sessionMemoryRefresh, summary, errText string, cause error) error {
+	fields := map[string]any{
+		"session_memory_attempt_seq": refresh.snapshot.ThroughSeq,
+		"session_memory_tokens":      max(1, refresh.tokens),
+	}
+	var through int64
+	if summary != "" {
+		through = refresh.snapshot.ThroughSeq
+		fields["session_memory"] = summary
+		fields["session_memory_through_seq"] = through
+	}
+	event := sessionMemoryEvent(refresh.thread.ID, refresh.turnID, summary, through, errText)
+	return errors.Join(cause, e.persistSessionMemory(refresh.thread, refresh.snapshot, fields, event))
+}
+
+func (e *Engine) persistSessionMemory(thread *store.Thread, snapshot store.SessionMemorySnapshot, fields map[string]any, event store.Event) error {
+	e.recordMu.Lock()
+	defer e.recordMu.Unlock()
+	if _, dropped := e.droppedTurns[event.TurnID]; dropped {
 		return nil
 	}
-	summary = workerEvidenceSummary(summary, events, workerFactTurns(eventsAfter(events, th.SessionMemoryThroughSeq)))
-	through := lastEventSeq(events)
-	if err := e.store.UpdateThread(threadID, map[string]any{
-		"session_memory":             summary,
-		"session_memory_through_seq": through,
-		"session_memory_tokens":      tokens,
-	}); err != nil {
-		e.recordSessionMemory(threadID, turnID, "", 0, err.Error())
+	applied, err := e.store.SaveSessionMemory(thread, snapshot, fields)
+	if err != nil {
+		e.recordLocked(sessionMemoryEvent(event.ThreadID, event.TurnID, "", 0, err.Error()))
 		return err
 	}
-	e.recordSessionMemory(threadID, turnID, summary, through, "")
+	if applied {
+		e.recordLocked(event)
+	}
 	return nil
 }
 
-func (e *Engine) recordSessionMemory(threadID, turnID, summary string, through int64, errText string) {
+func sessionMemoryEvent(threadID, turnID, summary string, through int64, errText string) store.Event {
 	body := ""
 	if errText == "" {
 		raw, _ := json.Marshal(compactPayload{Summary: summary, ThroughSeq: through})
 		body = string(raw)
 	}
-	e.record(store.Event{
+	return store.Event{
 		ThreadID: threadID, TurnID: turnID,
 		Kind: KindSessionMemory, AgentID: SessionMemoryAgentID,
 		Text: body, Err: errText,
-	})
+	}
 }
 
 // scheduleSessionAndReview refreshes the rolling briefing, then starts the
@@ -431,15 +410,6 @@ func (e *Engine) sessionMemoryOf(threadID string) string {
 	return acceptBriefing(th.SessionMemory, "")
 }
 
-func (e *Engine) markSessionMemoryAttempt(threadID string, tokens int) {
-	if tokens <= 0 {
-		return
-	}
-	_ = e.store.UpdateThread(threadID, map[string]any{
-		"session_memory_tokens": tokens,
-	})
-}
-
 func (e *Engine) sessionMemoryRefreshTimeout() time.Duration {
 	if e == nil || e.cfg == nil {
 		return config.DefaultRequestTimeout
@@ -474,27 +444,43 @@ func (e *Engine) mergeSessionMemory(threadID, turnID, progress string) {
 	if progress == "" {
 		return
 	}
-	th, err := e.store.GetThread(threadID)
-	if err != nil {
+	ctx, cancel := context.WithTimeout(context.Background(), e.sessionMemoryRefreshTimeout())
+	defer cancel()
+	release, err := e.acquireSessionMemory(ctx, threadID)
+	if err != nil || release == nil {
 		return
 	}
-	summary := mergeSessionProgress(withoutWorkerEvidence(th.SessionMemory), progress)
-	if summary == "" || summary == strings.TrimSpace(th.SessionMemory) {
-		return
-	}
-	if turnID != "" {
-		events, err := e.store.ListEvents(threadID, 0, 0)
-		if err != nil {
-			e.recordSessionMemory(threadID, turnID, "", 0, err.Error())
-			return
+	defer release()
+
+	var summary string
+	var thread *store.Thread
+	var source store.SessionMemorySnapshot
+	err = e.store.ReadSessionMemorySnapshot(ctx, threadID, func(reader *store.Store, th *store.Thread, snapshot store.SessionMemorySnapshot) error {
+		thread, source = th, snapshot
+		summary = mergeSessionProgress(withoutWorkerEvidence(th.SessionMemory), progress)
+		if summary == "" || summary == strings.TrimSpace(th.SessionMemory) {
+			summary = ""
+			return nil
 		}
-		summary = workerEvidenceSummary(summary, events, []string{turnID})
-	}
-	if err := e.store.UpdateThread(threadID, map[string]any{
-		"session_memory": summary,
-	}); err != nil {
-		e.recordSessionMemory(threadID, turnID, "", 0, err.Error())
+		if turnID != "" {
+			facts, err := e.workerLifecycleFactsAt(ctx, reader, threadID, snapshot.ThroughSeq, []string{turnID})
+			if err != nil {
+				return err
+			}
+			summary = sessionMemoryWithFacts(summary, facts)
+		}
+		return nil
+	})
+	if err != nil {
+		if thread != nil {
+			e.record(sessionMemoryEvent(threadID, turnID, "", 0, err.Error()))
+		}
 		return
 	}
-	e.recordSessionMemory(threadID, turnID, summary, th.SessionMemoryThroughSeq, "")
+	if summary != "" {
+		event := sessionMemoryEvent(threadID, turnID, summary, thread.SessionMemoryThroughSeq, "")
+		if err := e.persistSessionMemory(thread, source, map[string]any{"session_memory": summary}, event); err != nil {
+			e.log.Warn("could not merge session briefing", "thread", threadID, "err", err)
+		}
+	}
 }

@@ -122,7 +122,7 @@ func TestFailedReviewDoesNotReadOrIncludeLifecycleHistory(t *testing.T) {
 	var reads atomic.Int32
 	const callback = "review_failed_turn_history_forbidden"
 	if err := e.store.DB().Callback().Query().Before("gorm:query").Register(callback, func(tx *gorm.DB) {
-		if tx.Statement.Table == "events" && strings.Contains(fmt.Sprint(tx.Statement.Clauses["WHERE"].Expression), "thread_id = ? AND seq > ?") {
+		if tx.Statement.Table == "events" && strings.Contains(strings.Join(tx.Statement.Selects, " "), "MAX(seq) AS seq") {
 			reads.Add(1)
 			_ = tx.AddError(errors.New("history must not be used for failed-turn learning"))
 		}

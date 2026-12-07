@@ -8,9 +8,7 @@ import (
 	"testing"
 	"time"
 
-	swarm "github.com/LubyRuffy/eino-swarm"
 	"github.com/LubyRuffy/eino-swarm/internal/provider"
-	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"github.com/cloudwego/eino/components/tool"
 )
 
@@ -189,11 +187,7 @@ func TestReopenGoalToolRejectsGarbageAndAMissingGoal(t *testing.T) {
 }
 
 func TestReopenGoalIsNotCountedProgress(t *testing.T) {
-	events := []store.Event{{
-		TurnID: "tn_1", Kind: swarm.NotifyToolCall.String(),
-		Text: ToolReopenGoal + `({"reason":"x"})`,
-	}}
-	if countedGoalActivity(events, "tn_1") {
+	if goalToolActivity(ToolReopenGoal + `({"reason":"x"})`) {
 		t.Fatal("reopen_goal restores pursuit; it is not progress")
 	}
 }

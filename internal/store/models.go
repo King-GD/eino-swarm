@@ -121,6 +121,7 @@ type Thread struct {
 	SessionMemory           string `json:"session_memory"`
 	SessionMemoryThroughSeq int64  `json:"session_memory_through_seq"`
 	SessionMemoryTokens     int    `json:"session_memory_tokens"`
+	SessionMemoryAttemptSeq int64  `gorm:"not null;default:0" json:"-"`
 	Archived                bool   `json:"archived"`
 	// Pinned is a conversation the user is tracking at the top of the sidebar.
 	// PinnedAt is when they pinned it; nil when they have not.

@@ -1,0 +1,47 @@
+package store
+
+import (
+	"context"
+	"fmt"
+)
+
+// LatestReviewTurn locates the latest successful turn without loading other
+// turns' stored answers or prompts.
+func (s *Store) LatestReviewTurn(ctx context.Context, threadID string) (Turn, error) {
+	var turn Turn
+	err := s.db.WithContext(ctx).Where("thread_id = ? AND status = ?", threadID, TurnDone).
+		Order("seq desc").Limit(1).Find(&turn).Error
+	if err != nil {
+		return Turn{}, fmt.Errorf("store: latest review turn: %w", err)
+	}
+	return turn, nil
+}
+
+// ListReviewSourceEvents reads the requested turn's review sources. Spawn
+// prompts and cleanup descriptions contribute only their identity. Raw tool
+// receipts keep their source and invocation identity for citation and Dream.
+func (s *Store) ListReviewSourceEvents(ctx context.Context, threadID, turnID string, through int64, kinds []string) ([]Event, error) {
+	const columns = `id, thread_id, turn_id, seq, kind, agent_id, role, err, created_at,
+		source_thread_id, source_turn_id, worker_generation, tool_call_id, tool_receipt_scope, work_record_payload,
+		CASE WHEN kind IN ('spawned','cleanup') THEN '' ELSE text END AS text`
+	var events []Event
+	err := s.db.WithContext(ctx).Model(&Event{}).Select(columns).
+		Where("thread_id = ? AND turn_id = ? AND kind IN ? AND seq <= ?", threadID, turnID, kinds, through).
+		Order("seq asc").Find(&events).Error
+	if err != nil {
+		return nil, fmt.Errorf("store: read memory review sources: %w", err)
+	}
+	return events, nil
+}
+
+// ReviewTurnWithinDreamLimit preserves the verification admission cap across
+// the complete turn, including rows that cannot supply review text.
+func (s *Store) ReviewTurnWithinDreamLimit(ctx context.Context, threadID, turnID string, through int64) (bool, error) {
+	const query = `SELECT COUNT(*) FROM (SELECT seq FROM events INDEXED BY idx_evt_thread_turn_seq
+		WHERE thread_id=? AND turn_id=? AND seq<=? LIMIT ?)`
+	var count int64
+	if err := s.db.WithContext(ctx).Raw(query, threadID, turnID, through, DreamToolEventLimit+1).Scan(&count).Error; err != nil {
+		return false, fmt.Errorf("store: count events for memory verification: %w", err)
+	}
+	return count <= DreamToolEventLimit, nil
+}

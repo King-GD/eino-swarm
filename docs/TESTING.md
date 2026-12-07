@@ -7070,6 +7070,12 @@ the prompt),
 a force refresh that is already caught up, a short extract still storing a
 briefing, cancel while another refresh holds
 the gate),
+`internal/engine/session_memory_incremental_test.go` (large recovery bodies
+stay out of the refresh gate and model input, worker state still reaches the
+model, and appends or rewinds during the model call respect its read boundary),
+`internal/store/session_memory_test.go` (multiple read pages skip checkpoint
+bodies, and rewind preserves older accepted memory while retiring a removed
+attempt),
 `internal/engine/followup_test.go` (a queued follow-up starts as soon as the
 turn is `done`, even while a session briefing is still blocked on the
 summarizer; Steer on a leftover row after Stop starts that text, and a lost
