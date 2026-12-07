@@ -248,7 +248,7 @@ export function DesktopAccountMenu() {
                 ref={portrait}
                 type="button"
                 data-testid="account-portrait"
-                aria-label={accountName || undefined}
+                aria-label={accountName || t("desktopAccount.portrait")}
                 tabIndex={-1}
                 className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted text-foreground"
                 onClick={onPortraitClick}
@@ -257,7 +257,7 @@ export function DesktopAccountMenu() {
                   <img src={picture} alt="" referrerPolicy="no-referrer" className="size-full object-cover" onError={() => setPictureFailed(true)} />
                 ) : initial ? (
                   <span className="text-xl font-medium">{initial}</span>
-                ) : <UserRound className="size-7" />}
+                ) : <UserRound aria-hidden="true" className="size-7" />}
               </button>
               <div className="min-w-0">
                 {accountName ? <p className="truncate font-semibold" title={accountName}>{accountName}</p> : null}

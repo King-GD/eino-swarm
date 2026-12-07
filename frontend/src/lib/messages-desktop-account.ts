@@ -1,5 +1,6 @@
 export const desktopAccountEn = {
   "desktopAccount.title": "Account",
+  "desktopAccount.portrait": "Account portrait",
   "desktopAccount.local": "Local use · Not signed in",
   "desktopAccount.signingOut": "Signing out of this PC…",
   "desktopAccount.logoutUnsupported": "This Gateway needs an update before this PC can sign out safely. Your sign-in credential has been retained.",
@@ -86,6 +87,7 @@ export const desktopAccountEn = {
 
 export const desktopAccountZh: { [K in keyof typeof desktopAccountEn]: string } = {
   "desktopAccount.title": "账号",
+  "desktopAccount.portrait": "账号头像",
   "desktopAccount.local": "本地使用 · 未登录",
   "desktopAccount.signingOut": "正在退出这台电脑账号…",
   "desktopAccount.logoutUnsupported": "当前网关需要升级后才能安全退出这台电脑，登录凭据已保留。",

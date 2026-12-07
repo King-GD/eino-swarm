@@ -344,6 +344,7 @@ test("the portrait debug entry names the target mode and can be cancelled", asyn
   await cancel.click()
   await expect(confirm).toHaveCount(0)
   await expect(portrait).toBeFocused()
+  await expect(portrait).toHaveAccessibleName("Fixture Account")
   expect(saves).toEqual([])
 
   // The gesture is only a question: the same three clicks still switch once
