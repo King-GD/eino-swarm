@@ -64,7 +64,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   or **Project graph**), drawn as a deep indigo disc with a clipboard icon. Each
   group, including a lone subject, joins it by one dashed scope line at its most
   connected subject. Scope lines are not stored relationships, and every
-  subject kind can now be hidden or merged.
+  subject kind can now be hidden or merged. Hiding or merging a kind re-hangs
+  what it hid from the anchor with the same dashed line, so a legend action
+  never turns membership into a solid relationship arrow.
 - The phone stays on the selected computer's page when switching computers
   times out and offers Retry connection beside the error.
 - Retry on a failed turn replaces that turn's chat error segment instead of
