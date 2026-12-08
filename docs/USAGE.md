@@ -354,8 +354,9 @@ a task completed. Explicitly resuming a worker can run it again.
 
 When the latest human turn offers **Retry** on desktop or web, it continues from
 the context stored at that failure, including tool results already recorded.
-The same turn continues. Retry stays disabled while Settings is open or the
-conversation is busy.
+The same turn continues. The failed error segment is replaced for that turn so
+repeated retries do not leave a stack of earlier failure traces. Retry stays
+disabled while Settings is open or the conversation is busy.
 
 If the gateway blocks a request for safety reasons, chat shows one notice.
 You can adjust the request or ask something else. The failed turn has no

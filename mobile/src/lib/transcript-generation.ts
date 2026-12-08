@@ -30,7 +30,7 @@ export function generationEvent(blocks: CompactBlock[], ev: RemoteEvent): Compac
     if (ev.message_id && b.messageId === ev.message_id && b.pending && b.writing) return { ...b, pending: false, writing: false }
     return b
   })
-  if (!old) next.push({ id: `generation:${ev.message_id || ev.seq}`, kind: "notice", messageId: ev.message_id, text: "", generation })
+  if (!old) next.push({ id: `generation:${ev.message_id || ev.seq}`, kind: "notice", messageId: ev.message_id, text: "", turnId: ev.turn_id, generation })
   return next
 }
 

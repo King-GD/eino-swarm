@@ -1,26 +1,78 @@
 import { describe, expect, it } from "vitest"
 
 import { emptyTranscript, reduceEvents } from "./transcript"
+import type { SwarmEvent } from "./types"
+
+const continued = "Continuing from the failed step."
+
+function event(seq: number, kind: string, extra: Partial<SwarmEvent> = {}): SwarmEvent {
+  return {
+    thread_id: "thread", turn_id: "turn", agent_id: "manager", seq, kind,
+    created_at: `2026-01-01T00:00:${String(seq).padStart(2, "0")}Z`, ...extra,
+  }
+}
+
+function generation(seq: number, messageId: string, detail: string): SwarmEvent {
+  return event(seq, "generation_interrupted", {
+    message_id: messageId,
+    text: JSON.stringify({ reason: "model_error", detail, recovery: "recovered" }),
+  })
+}
 
 describe("failure continuation", () => {
   it("hides that turn's error and keeps the tool progress already shown", () => {
     const before = reduceEvents(emptyTranscript(), [
-      { thread_id: "thread", turn_id: "older", agent_id: "manager", seq: 1, kind: "error", err: "An older failure.", created_at: "2026-01-01T00:00:00Z" },
-      { thread_id: "thread", turn_id: "turn", agent_id: "manager", seq: 2, kind: "user_message", text: "Inspect the assigned work.", created_at: "2026-01-01T00:00:01Z" },
-      { thread_id: "thread", turn_id: "turn", agent_id: "manager", seq: 3, kind: "tool_call", tool_call_id: "call-1", text: "exec({\"command\":\"printf ok\"})", created_at: "2026-01-01T00:00:02Z" },
-      { thread_id: "thread", turn_id: "turn", agent_id: "manager", seq: 4, kind: "tool_result", tool_call_id: "call-1", text: "committed receipt", created_at: "2026-01-01T00:00:03Z" },
-      { thread_id: "thread", turn_id: "turn", agent_id: "manager", seq: 5, kind: "error", err: "The service refused the request.", created_at: "2026-01-01T00:00:04Z" },
+      event(1, "error", { turn_id: "older", err: "An older failure." }),
+      event(2, "user_message", { text: "Inspect the assigned work." }),
+      event(3, "tool_call", { tool_call_id: "call-1", text: "exec({\"command\":\"printf ok\"})" }),
+      event(4, "tool_result", { tool_call_id: "call-1", text: "committed receipt" }),
+      event(5, "error", { err: "The service refused the request." }),
     ])
     const next = reduceEvents(before, [
-      { thread_id: "thread", turn_id: "turn", agent_id: "manager", seq: 6, kind: "failure_continued", text: "Continuing from the failed step.", created_at: "2026-01-01T00:00:05Z" },
+      event(6, "failure_continued", { text: continued }),
     ])
     const blocks = next.agents.manager.blocks
     expect(blocks.some((block) => block.kind === "error" && block.turnId === "turn")).toBe(false)
     expect(blocks.some((block) => block.kind === "error" && block.text === "An older failure.")).toBe(true)
     expect(blocks.some((block) => block.kind === "tool" && block.tool?.result === "committed receipt" && block.tool.pending !== true)).toBe(true)
     expect(blocks.some((block) => block.kind === "user" && block.text === "Inspect the assigned work.")).toBe(true)
-    expect(blocks.filter((block) => block.kind === "notice" && block.text === "Continuing from the failed step.")).toHaveLength(1)
+    expect(blocks.filter((block) => block.kind === "notice" && block.text === continued)).toHaveLength(1)
     expect(next.running).toBe(true)
     expect(next.turns.find((turn) => turn.id === "turn")?.status).toBe("running")
+  })
+
+  // Retry must replace the failed chat segment. Keeping prior error cards,
+  // generation receipts and continue notices stacks a trail of the same
+  // failure after each click (Issue #209).
+  it("replaces prior error, generation and continue traces on each retry", () => {
+    let state = reduceEvents(emptyTranscript(), [
+      event(1, "user_message", { text: "Inspect the assigned work." }),
+      event(2, "agent_message", { text: "Partial findings before the failure.", message_id: "answer-1" }),
+      generation(3, "answer-1", "Gateway request logging is temporarily unavailable."),
+      event(4, "error", { err: "Gateway request logging is temporarily unavailable. The request outcome is unknown." }),
+    ])
+    state = reduceEvents(state, [event(5, "failure_continued", { text: continued })])
+    state = reduceEvents(state, [
+      generation(6, "answer-2", "Gateway request logging is temporarily unavailable."),
+      event(7, "error", { err: "Gateway request logging is temporarily unavailable. The request outcome is unknown." }),
+    ])
+    state = reduceEvents(state, [event(8, "failure_continued", { text: continued })])
+    state = reduceEvents(state, [
+      generation(9, "answer-3", "Gateway request logging is temporarily unavailable."),
+      event(10, "error", { err: "Gateway request logging is temporarily unavailable. The request outcome is unknown." }),
+    ])
+
+    const blocks = state.agents.manager.blocks
+    expect(blocks.filter((block) => block.kind === "error" && block.turnId === "turn")).toHaveLength(1)
+    expect(blocks.filter((block) => block.kind === "notice" && block.text === continued)).toHaveLength(1)
+    expect(blocks.filter((block) => block.generation && block.turnId === "turn")).toHaveLength(1)
+    expect(blocks.some((block) => block.kind === "answer" && block.text === "Partial findings before the failure.")).toBe(true)
+
+    const resumed = reduceEvents(state, [event(11, "failure_continued", { text: continued })])
+    const after = resumed.agents.manager.blocks
+    expect(after.some((block) => block.kind === "error" && block.turnId === "turn")).toBe(false)
+    expect(after.filter((block) => block.kind === "notice" && block.text === continued)).toHaveLength(1)
+    expect(after.some((block) => block.generation && block.turnId === "turn")).toBe(false)
+    expect(after.some((block) => block.kind === "answer" && block.text === "Partial findings before the failure.")).toBe(true)
   })
 })

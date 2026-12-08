@@ -585,13 +585,15 @@ function applyEventForAgent(blocks: CompactBlock[], ev: RemoteEvent): CompactBlo
       next.push({ id: blockId(ev), kind: "notice", text: "A wait was cancelled." })
       return next
     case "failure_continued": {
-      const kept = next.slice()
-      for (let i = kept.length - 1; i >= 0; i--) {
-        if (kept[i].kind === "error" && kept[i].turnId === ev.turn_id) {
-          kept.splice(i, 1)
-          break
-        }
-      }
+      // Retry replaces the failed chat segment. Prior error cards and continue
+      // notices for this turn are chat chrome; Trace keeps the stored events.
+      const kept = next.filter((block) => {
+        if (block.turnId !== ev.turn_id) return true
+        if (block.kind === "error") return false
+        if (block.generation) return false
+        if (block.kind === "notice" && block.text === "Continuing from the failed step.") return false
+        return true
+      })
       if (ev.text) kept.push({ id: blockId(ev), kind: "notice", text: ev.text, turnId: ev.turn_id, sourceSeq: ev.seq })
       return kept
     }

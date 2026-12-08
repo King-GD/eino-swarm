@@ -38,3 +38,25 @@ it("continues from the failed step without dropping the earlier phone blocks", (
   expect(blocks.some((block) => block.kind === "notice" && block.text === "Continuing from the failed step." && block.turnId === "turn")).toBe(true)
   expect(blocks.some((block) => block.kind === "turn_end")).toBe(true)
 })
+
+it("replaces prior phone error and continue traces instead of stacking them", () => {
+  const continued = "Continuing from the failed step."
+  let blocks = applyEvent([], {
+    thread_id: "thread", turn_id: "turn", seq: 1, kind: "user_message", text: "Inspect the assigned work.", created_at: "2026-01-01T00:00:00Z",
+  })
+  blocks = applyEvent(blocks, {
+    thread_id: "thread", turn_id: "turn", seq: 2, kind: "error", err: "first failure", text: "", created_at: "2026-01-01T00:00:01Z",
+  })
+  blocks = applyEvent(blocks, {
+    thread_id: "thread", turn_id: "turn", seq: 3, kind: "failure_continued", text: continued, created_at: "2026-01-01T00:00:02Z",
+  })
+  blocks = applyEvent(blocks, {
+    thread_id: "thread", turn_id: "turn", seq: 4, kind: "error", err: "second failure", text: "", created_at: "2026-01-01T00:00:03Z",
+  })
+  blocks = applyEvent(blocks, {
+    thread_id: "thread", turn_id: "turn", seq: 5, kind: "failure_continued", text: continued, created_at: "2026-01-01T00:00:04Z",
+  })
+  expect(blocks.filter((block) => block.kind === "error")).toHaveLength(0)
+  expect(blocks.filter((block) => block.kind === "notice" && block.text === continued)).toHaveLength(1)
+  expect(blocks.some((block) => block.kind === "user" && block.text === "Inspect the assigned work.")).toBe(true)
+})
