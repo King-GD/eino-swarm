@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   allKindsMerged, applyKindModes, branchIds, collapsedHidden, descendantCounts, drawnIds, isTreeEdge, kindCounts,
   kindMode, mergeAllKinds, relatedTo, SHOW_ALL_KINDS, splitEdges, subjectTree, toggleCollapsed, toggleKindMerged,
-  toggleKindVisible, unmergeAllKinds, visibleAncestor,
+  toggleKindVisible, unmergeAllKinds, visibleAncestor, withAnchor, ANCHOR_ID,
   type FoldEdge, type FoldNode,
 } from "./view-model"
 
@@ -275,5 +275,41 @@ describe("what the canvas paints", () => {
     expect(counts.get("domain")).toBe(2)
     expect(counts.get("ip")).toBe(1)
     expect(counts.get("company")).toBe(1)
+  })
+})
+
+describe("the task or project anchor", () => {
+  type Tie = FoldEdge & { id: string; scope?: true; unverifiedLegacyReplay?: boolean }
+  const anchor = (id: string): FoldNode => ({ id })
+  const tie = (from: string, to: string, id: string): Tie => ({ id, from, to, scope: true })
+  const link = (from: string, to: string, extra: Partial<Tie> = {}): Tie => ({ id: `${from}-${to}`, from, to, ...extra })
+
+  it("adds nothing to an empty picture", () => {
+    expect(withAnchor<FoldNode, Tie>([], [], anchor, tie)).toEqual({ nodes: [], edges: [], anchorId: null })
+  })
+
+  it("ties each component once, at the subject its own tree starts from", () => {
+    const nodes = [node("a"), node("b"), node("c"), node("d"), node("e")]
+    const edges = [link("a", "b"), link("b", "c"), link("d", "e")]
+    const result = withAnchor<FoldNode, Tie>(nodes, edges, anchor, tie)
+    expect(result.anchorId).toBe(ANCHOR_ID)
+    expect(result.nodes[0]).toEqual({ id: ANCHOR_ID })
+    expect(result.nodes.slice(1)).toEqual(nodes)
+    expect(result.edges.slice(0, 3)).toEqual(edges)
+    // b is the most connected in a-b-c; d and e tie on degree, so d (lower id) starts.
+    expect(result.edges.slice(3)).toEqual([tie(ANCHOR_ID, "b", `${ANCHOR_ID}:b`), tie(ANCHOR_ID, "d", `${ANCHOR_ID}:d`)])
+    expect(subjectTree(result.nodes, result.edges, result.anchorId).rootId).toBe(ANCHOR_ID)
+  })
+
+  it("does not join components through an unverified replay link", () => {
+    const nodes = [node("a"), node("b")]
+    const result = withAnchor<FoldNode, Tie>(nodes, [link("a", "b", { unverifiedLegacyReplay: true })], anchor, tie)
+    expect(result.edges.filter((edge) => edge.scope).map(({ to }) => to)).toEqual(["a", "b"])
+  })
+
+  it("never takes a subject's id", () => {
+    const result = withAnchor<FoldNode, Tie>([node(ANCHOR_ID), node(`${ANCHOR_ID}-`)], [], anchor, tie)
+    expect(result.anchorId).toBe(`${ANCHOR_ID}--`)
+    expect(new Set(result.nodes.map(({ id }) => id)).size).toBe(3)
   })
 })

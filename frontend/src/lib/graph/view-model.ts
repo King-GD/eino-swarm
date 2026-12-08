@@ -156,6 +156,33 @@ export function subjectTree(nodes: readonly FoldNode[], edges: readonly FoldEdge
   return { rootId: roots[0] ?? null, roots, parent, children }
 }
 
+/** Stable canvas id of the task or project anchor. */
+export const ANCHOR_ID = "work-graph-scope"
+
+/** Hang every component of a non-empty picture from one task or project
+ *  anchor, so a later round's unrelated subjects stay in the same picture.
+ *  The anchor is the tree root. Each component is tied once, at the subject
+ *  its own tree starts from (its most connected subject). These scope ties
+ *  are drawn dashed and are never stored relationships. */
+export function withAnchor<N extends FoldNode, E extends FoldEdge & { unverifiedLegacyReplay?: boolean }>(
+  nodes: readonly N[],
+  edges: readonly E[],
+  makeNode: (id: string) => N,
+  makeEdge: (from: string, to: string, id: string) => E,
+): { nodes: N[]; edges: E[]; anchorId: string | null } {
+  if (!nodes.length) return { nodes: [...nodes], edges: [...edges], anchorId: null }
+  // A subject id is an opaque string the record chose and can spell this one.
+  const used = new Set(nodes.map((node) => node.id))
+  let anchorId = ANCHOR_ID
+  while (used.has(anchorId)) anchorId += "-"
+  const starts = subjectTree(nodes, edges.filter((edge) => !edge.unverifiedLegacyReplay)).roots
+  return {
+    nodes: [makeNode(anchorId), ...nodes],
+    edges: [...edges, ...starts.map((to) => makeEdge(anchorId, to, `${anchorId}:${to}`))],
+    anchorId,
+  }
+}
+
 /** Whether an edge connects a parent and child in the spanning forest. */
 export const isTreeEdge = (tree: SubjectTree, edge: FoldEdge) =>
   tree.parent.get(edge.to) === edge.from || tree.parent.get(edge.from) === edge.to
