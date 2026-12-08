@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { api, base, dialogNode, renderDialog, resetSettingsDialogFixture, saveNotice, waitSettingsLoaded } from "./settings-dialog-test-fixture"
-import { defaultSpeechSettings } from "@/lib/speech-types"
+import { defaultSpeechSettings, type SpeechSnapshot } from "@/lib/speech-types"
 import { defaultRemoteSettings, type Meta, type RemoteStatus, type Settings } from "@/lib/types"
 import { useApp } from "@/store/app"
 import { gatewayVoicePolicy } from "@/test/gateway-policy"
@@ -807,6 +807,31 @@ describe("inline speech settings", () => {
     expect(within(input).queryByRole("combobox", { name: "Microphone" })).toBeNull()
     expect(toggle).toBeChecked()
     expect(screen.queryByRole("dialog", { name: "Voice input" })).toBeNull()
+  })
+
+  it.each([
+    ["never enabled", false],
+    ["explicitly turned off", true],
+  ])("waits for the saved snapshot before warning that a direction needs configuration (%s)", async (_, userDisabled) => {
+    const user = userEvent.setup()
+    const off = { enabled: false, user_disabled: userDisabled, ready: false, reason: "speech_disabled", model: "", label: "" }
+    const stale = { execution: "pc_local", input: { ...off }, output: { ...off }, limits: defaultSpeechSettings().limits } as unknown as SpeechSnapshot
+    useApp.setState({ meta: { product_mode: "local", speech: stale } as Meta })
+    renderDialog({ initialSection: "models" })
+    await screen.findByRole("heading", { name: "Models", level: 2 })
+    for (const name of ["Voice input", "Read aloud"]) {
+      await user.click(within(group(name)).getByRole("switch", { name }))
+      // The save is in flight; the old "off" snapshot cannot judge readiness.
+      expect(within(group(name)).queryByRole("status")).toBeNull()
+    }
+    const notReady = /speech service is not ready/i
+    expect(within(group("Read aloud")).queryByText(notReady)).toBeNull()
+    const saved = { ...off, enabled: true, user_disabled: false, reason: "speech_not_configured" }
+    act(() => useApp.setState({ meta: { product_mode: "local", speech: { ...stale, input: saved, output: saved } } as Meta }))
+    for (const name of ["Voice input", "Read aloud"]) {
+      expect(within(group(name)).getByRole("status")).toHaveTextContent("Needs configuration")
+    }
+    expect(within(group("Read aloud")).getByText(notReady)).toBeVisible()
   })
 
   it("keeps the direction's saved parameters after collapsing and reopening", async () => {

@@ -26,6 +26,8 @@ In **Settings → Models**, turn on **Voice input** or **Read aloud**. Enabling 
 direction expands its settings in place; **Hide settings** collapses them and
 leaves the direction on. Open **Advanced settings** for recording format,
 timeouts or client limits.
+**Needs configuration** appears only after the switch is saved and the service
+still cannot run; it does not flash while the change is being saved.
 
 In **Read aloud**, set the Chinese and English voices independently. A personal
 service accepts its voice IDs, and an editable Gateway model shows its list of
@@ -1527,6 +1529,6 @@ own section in the conversation. Expand its thought to read the published
 reasoning. The tools it used appear with their status, and its answer appears
 as regular Markdown in the same section.
 
-语音输入与朗读各有一个入口，位于「设置 → 模型 → 可选 AI 功能」。托管账号可以在抽屉中启用语音并调整网关允许的参数，模型与凭据由网关管理。
+语音输入与朗读各有一个入口，位于「设置 → 模型 → 可选 AI 功能」。托管账号可以在抽屉中启用语音并调整网关允许的参数，模型与凭据由网关管理。开关保存后服务仍不可用时才显示「待配置」，保存过程中不会闪现。
 
 在「语音朗读」中可分别设置中文和英文音色。选中文字后点「朗读」，会根据整段选区的主要语言选择音色。留空的语言音色跟随默认音色。
