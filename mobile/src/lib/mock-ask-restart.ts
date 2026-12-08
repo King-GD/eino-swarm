@@ -2,7 +2,10 @@ type Step = { kind: string; text?: string; agentID?: string; callID?: string; tu
 
 /** A persisted unaccepted question and its explicit recovery; no model reissues it. */
 export function restartAskHistory(): Step[] {
-  const args = JSON.stringify({ questions: [{ id: "test-window", prompt: "When should this run?", options: [{ id: "now", label: "Now" }, { id: "later", label: "Later" }] }] })
+  const args = JSON.stringify({ questions: [{
+    id: "test-window", prompt: "When should this run?", recommended_option_id: "now",
+    options: [{ id: "later", label: "Later" }, { id: "now", label: "Now", description: "The required inputs are available." }],
+  }] })
   const owner = { agentID: "manager", callID: "ask-fixture", turnID: "restart-ask-turn" }
   return [
     { ...owner, kind: "tool_call", text: `ask_user(${args})` },

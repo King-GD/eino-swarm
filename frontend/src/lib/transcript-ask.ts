@@ -18,6 +18,7 @@ export interface AskQuestion {
   header?: string
   prompt: string
   options: AskOption[]
+  recommended_option_id?: string
 }
 
 export interface AskCard {
@@ -54,6 +55,7 @@ function parseQuestion(raw: unknown): AskQuestion | null {
     header?: unknown
     prompt?: unknown
     options?: unknown
+    recommended_option_id?: unknown
   }
   const id = typeof row.id === "string" ? hostAskIdent(row.id) : ""
   const prompt = typeof row.prompt === "string" ? row.prompt.trim() : ""
@@ -72,12 +74,16 @@ function parseQuestion(raw: unknown): AskQuestion | null {
     })
   }
   if (options.length < 2) return null
+  const recommended = typeof row.recommended_option_id === "string" ? hostAskIdent(row.recommended_option_id) : ""
+  const index = options.findIndex((option) => option.id === recommended)
+  if (index > 0) options.unshift(...options.splice(index, 1))
   options.push({ id: ASK_OTHER_ID, label: ASK_OTHER_LABEL })
   return {
     id,
     header: typeof row.header === "string" ? row.header.trim() : undefined,
     prompt,
     options,
+    recommended_option_id: index >= 0 ? recommended : undefined,
   }
 }
 

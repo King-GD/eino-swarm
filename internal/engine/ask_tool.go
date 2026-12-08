@@ -28,18 +28,21 @@ type askUserTool struct {
 func (t *askUserTool) Info(context.Context) (*schema.ToolInfo, error) {
 	return &schema.ToolInfo{
 		Name: ToolAskUser,
-		Desc: "Ask the human one to three mutually exclusive multiple-choice questions when a material preference or tradeoff would waste work if guessed. Explore first. Omit option ID other; the host adds the free-form option. Do not use this to confirm an obvious next step, to wait in chat, or to pause a standing objective. Workers cannot ask.",
+		Desc: "Ask the human one to three multiple-choice questions when a material preference or tradeoff would waste work if guessed. Explore first. For each question, put the option you recommend first, identify it by recommended_option_id, and explain why it fits the current task. The host marks the recommendation, so keep labels plain. Omit option ID other; the host adds the free-form option. Do not use this to confirm an obvious next step, to wait in chat, or to pause a standing objective. Workers cannot ask.",
 		ParamsOneOf: schema.NewParamsOneOfByParams(map[string]*schema.ParameterInfo{
 			"questions": {
 				Type:     schema.Array,
 				Required: true,
-				Desc:     "1-3 questions. Each is {id, prompt, header?, options:[{id,label,description?}]} with 2-4 mutually exclusive options. The host reserves the option id other.",
+				Desc:     "1-3 questions, each with 2-4 mutually exclusive options.",
 				ElemInfo: &schema.ParameterInfo{
 					Type: schema.Object,
 					SubParams: map[string]*schema.ParameterInfo{
 						"id":     {Type: schema.String, Required: true, Desc: "stable snake_case id"},
 						"header": {Type: schema.String, Desc: "optional short chip for the UI"},
 						"prompt": {Type: schema.String, Required: true, Desc: "one-sentence question"},
+						"recommended_option_id": {
+							Type: schema.String, Required: true, Desc: "ID of the first option, which best fits the current task and known constraints",
+						},
 						"options": {
 							Type: schema.Array,
 							ElemInfo: &schema.ParameterInfo{
@@ -47,7 +50,7 @@ func (t *askUserTool) Info(context.Context) (*schema.ToolInfo, error) {
 								SubParams: map[string]*schema.ParameterInfo{
 									"id":          {Type: schema.String, Required: true},
 									"label":       {Type: schema.String, Required: true},
-									"description": {Type: schema.String},
+									"description": {Type: schema.String, Desc: "One short sentence about the option's tradeoff. For the recommended option, explain why it fits this task."},
 								},
 							},
 						},

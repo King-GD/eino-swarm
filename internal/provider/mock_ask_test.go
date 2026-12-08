@@ -14,7 +14,8 @@ func TestMockAskExercisesLabelDerivedAndReservedOptionIDs(t *testing.T) {
 	}
 	var args struct {
 		Questions []struct {
-			Options []map[string]json.RawMessage `json:"options"`
+			RecommendedOptionID string                       `json:"recommended_option_id"`
+			Options             []map[string]json.RawMessage `json:"options"`
 		} `json:"questions"`
 	}
 	if err := json.Unmarshal([]byte(msg.ToolCalls[0].Function.Arguments), &args); err != nil {
@@ -24,14 +25,14 @@ func TestMockAskExercisesLabelDerivedAndReservedOptionIDs(t *testing.T) {
 		t.Fatalf("want two choices and a model-provided Other, got %+v", args)
 	}
 	options := args.Questions[0].Options
-	if string(options[0]["id"]) != `"safer"` {
-		t.Fatalf("the explicit-id choice changed: %s", options[0]["id"])
+	if args.Questions[0].RecommendedOptionID != "safer" || string(options[1]["id"]) != `"safer"` {
+		t.Fatalf("the offline flow must exercise moving the recommended choice: %+v", args)
 	}
-	if _, exists := options[1]["id"]; exists {
+	if _, exists := options[0]["id"]; exists {
 		t.Fatal("the label-derived choice must omit id so E2E keeps exercising host normalization")
 	}
-	if string(options[1]["label"]) != `"Prefer the faster path"` {
-		t.Fatalf("the label-derived choice changed: %s", options[1]["label"])
+	if string(options[0]["label"]) != `"Prefer the faster path"` {
+		t.Fatalf("the label-derived choice changed: %s", options[0]["label"])
 	}
 	if string(options[2]["id"]) != `"other"` {
 		t.Fatal("the offline flow must exercise the model-provided reserved ID")

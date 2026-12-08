@@ -380,7 +380,9 @@ the manager rounds already used and the configured limit.
 When a preference would waste work if guessed, the manager pauses with a
 numbered question (`ask_user`). The card says **Your answer needed**, the
 title bar says **Your turn**, and the sidebar swaps the working pulse for a
-pinging question mark. Pick a row, then Submit. Other opens a box. The same
+pinging question mark. The manager puts its recommended option first, marks
+it **(Recommended)** and gives a short reason. Pick a row, then Submit.
+Other opens a box. The same
 turn continues after the answer. Workers cannot ask. While a card is waiting,
 Enter in the composer is Other, not a follow-up. On a paired phone, a rejected
 submission shows the PC error and keeps the selected option or Other text.

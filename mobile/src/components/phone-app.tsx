@@ -132,7 +132,7 @@ export function PhoneApp() {
   const startup = useEngineStartup(link)
   const { policy: catalogPolicy, models, levels, catalogBusy, refreshModels, refreshBusy, refreshError, webExecutionStatus, predictionsEnabled } = useModelCatalog(link, `${startup?.product_mode ?? ""}:${startup?.model_policy?.scope ?? ""}`)
   const speechHost = surface === "chat" && account.officialOnly ? undefined : hosts.find((host) => host.fingerprint === activeFp)
-  usePhoneSpeechSync(speechHost && startup?.startup === "ready" ? link : null, speechHost, hosts, surface === "chat" && !account.officialOnly, providers)
+  usePhoneSpeechSync(speechHost && startup?.startup === "ready" ? link : null, speechHost, hosts, surface === "chat" && !account.officialOnly, providers, startup?.model_policy)
   const currentPolicy = catalogPolicy?.scope === startup?.model_policy?.scope ? catalogPolicy : startup?.model_policy ?? catalogPolicy
   const hidePcModel = currentPolicy?.mode === "gateway" && !currentPolicy.capabilities?.capabilities.conversation?.configurable
   const restoring = startup?.startup === "restoring"

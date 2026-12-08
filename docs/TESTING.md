@@ -134,6 +134,11 @@ checks both a complete multi-segment playback across refresh and cancellation
 of already queued sources after actual speech configuration loss/disconnect.
 Phone cache/transport tests cover complete pairing authority, no stored credentials,
 Gateway direct calls with the phone's own session and local PC chunk/cancel RPC.
+`mobile/src/lib/phone-gateway-voice.test.tsx` covers the distinct Desktop and
+Mobile IDs of both account catalogs, the paired PC's voice opt-out and Mobile
+role revocation. `mobile/e2e/speech.spec.ts` opens a paired conversation with
+a Desktop source ID, records decodable audio and verifies draft insertion and
+playback through the corresponding Mobile Gateway endpoints.
 Run the corresponding browser E2E with isolated ports/data/output and do not
 rebuild a Vite dist while serving a case.
 
@@ -10212,7 +10217,7 @@ Registry/ADK loopback test observes compaction before the HTTP request, preservi
 the current human request and briefing. Existing billed-usage precedence remains
 unchanged; this test does not establish its accuracy for arbitrary providers.
 
-## Question options without model IDs (`F-130`, `F-220`, `C-002`)
+## Question option IDs and recommendations (`F-130`, `F-220`, `C-002`)
 
 `frontend/src/lib/transcript-ask.test.ts` and `mobile/src/lib/ask.test.ts`
 regress label-only, blank/invalid and normalized explicit option IDs.
@@ -10220,12 +10225,19 @@ regress label-only, blank/invalid and normalized explicit option IDs.
 its original label. `frontend/e2e/plan.spec.ts` uses the real offline manager
 and host tool with an omitted option ID, verifies the live form and pending
 form after reload, submits that option into the same turn, then reloads the
-settled answer. The trace retains the raw call and matching result.
+settled answer. The trace retains the raw call and matching result. The same
+flow verifies that the recommended choice appears first with its rationale,
+requires an explicit selection, and keeps its original label when submitted.
+`mobile/e2e/ask-restart.spec.ts` checks recommendation order, rationale and
+submission in a recovered phone question. The HTTP and process restart
+regressions check that the recommendation and its description travel with
+the original call.
 
 ```bash
 (cd frontend && npm test -- src/lib/transcript-ask.test.ts)
 (cd mobile && npm test -- src/lib/ask.test.ts src/components/ask-card.test.tsx)
 (cd frontend && ZWAI_E2E_PORT=8936 ZWAI_E2E_DATA_DIR=.e2e-ask-options npm run e2e -- plan.spec.ts --output=test-results/ask-options)
+(cd mobile && ZWAI_MOBILE_E2E_PORT=43188 npm run e2e -- ask-answer.spec.ts ask-restart.spec.ts --output=test-results/ask-options)
 ```
 
 Browser checks validate the shared Web UI and do not establish native-window
