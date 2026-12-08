@@ -88,6 +88,7 @@ export const zh: { [K in keyof typeof en]: string } = {
     "与服务器的事件流断开。会自行重试并补上漏掉的事件。",
   "header.projectFolder": "项目目录：{path}",
   "header.managedProjectFolder": "应用托管的项目目录",
+  "header.directChat": "直接对话",
   "header.shared": "同时开着 {where}",
 
   "surface.desktop": "桌面",
@@ -503,6 +504,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   "chart.tabTable": "表格",
   "chart.views": "图表或表格",
   "nav.jump": "跳到一条消息",
+  "nav.jumpHeading": "跳到",
   "nav.destinations": "列表",
   "nav.projects": "项目",
   "nav.chats": "对话",

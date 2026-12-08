@@ -346,12 +346,13 @@ test("carries context across turns", async ({ page }) => {
   await nav.hover()
   const list = page.getByTestId("turn-nav-list")
   await expect(list).toHaveClass(/w-96/)
+  await expect(list.getByText("Jump to")).toBeVisible()
   await expect(list.getByText("First task: outline the work")).toBeVisible()
   await expect(list.getByText("Second task: tighten that outline")).toBeVisible()
-  await expect(
-    list.getByRole("button", { name: "First task: outline the work" }).locator("span"),
-  ).toHaveClass(/line-clamp-2/)
-  await list.getByRole("button", { name: "First task: outline the work" }).click()
+  const firstRow = list.getByRole("button", { name: "First task: outline the work" })
+  await expect(firstRow.locator(".wb-turn-number")).toHaveText("1")
+  await expect(firstRow.getByText("First task: outline the work")).toHaveClass(/line-clamp-2/)
+  await firstRow.click()
   await expect(
     transcript.getByText("First task: outline the work", { exact: true }),
   ).toBeInViewport()

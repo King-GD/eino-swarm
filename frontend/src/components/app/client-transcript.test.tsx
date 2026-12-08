@@ -38,6 +38,9 @@ describe("ClientChat", () => {
       expect(screen.getByTestId("user-message").textContent).toContain("open session")
     })
     expect(screen.getByTestId("client-request")).toContainElement(screen.getByTestId("user-message"))
+    // The compact client transcript shares the conversation's bubble surface,
+    // so a user turn reads as the reader's words in either view.
+    expect(screen.getByTestId("user-message")).toHaveClass("wb-user-message")
     expect(screen.getByTestId("assistant-message").textContent).toContain("found the file")
     const fold = screen.getByTestId("work-fold")
     expect(fold).toHaveTextContent("Thought · 2 tools")

@@ -35,6 +35,7 @@ const actionClass = "size-(--titlebar-control) shrink-0 [&_svg]:size-(--titlebar
 export function Header({
   thread,
   project,
+  scopePending,
   status,
   waiting,
   connected,
@@ -49,10 +50,12 @@ export function Header({
   sideChat,
 }: {
   thread?: Thread
-  /** The project the open conversation belongs to, when it has one: its name
-   *  prefixes the title on this one line. That is the only clue on screen that
-   *  tools are pointed somewhere else. */
+  /** The active conversation's project, or the selected project of a draft.
+   *  It trails the title: the conversation name is what the reader looks for. */
   project?: Project
+  /** A conversation id is selected but its row has not loaded yet. Saying
+   *  "Direct chat" here would mislabel a project conversation. */
+  scopePending?: boolean
   status: ThreadStatus
   /** True while an active thread wake is parked. Still not `running`. */
   waiting?: boolean
@@ -123,34 +126,31 @@ export function Header({
       </div>
       <div className="flex min-w-0 flex-1 items-center gap-2 px-3">
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
-          {!scheduled && project ? (
-            <>
-              <Folder aria-hidden="true" className="size-(--titlebar-icon) shrink-0 text-muted-foreground" />
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <span
-                    className={cn(
-                      chromeTypeClass,
-                      "min-w-0 max-w-48 truncate text-muted-foreground",
-                    )}
-                    data-testid="thread-project"
-                  >
-                    {project.name}
-                  </span>
-                </TooltipTrigger>
-                <TooltipContent>
-                  {project.workdir ? t("header.projectFolder", { path: project.workdir }) : t("header.managedProjectFolder")}
-                </TooltipContent>
-              </Tooltip>
-              {title ? <span className={cn(chromeTypeClass, "shrink-0 text-muted-foreground")}>·</span> : null}
-            </>
-          ) : null}
           {title ? <p
-            className={cn(chromeTypeClass, "min-w-0 truncate font-medium")}
+            className={cn(chromeTypeClass, "wb-chat-title min-w-0 truncate font-medium")}
+            title={title}
             data-testid="thread-title"
           >
             {title}
           </p> : null}
+          {!scheduled && project ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span className={cn(chromeTypeClass, "wb-scope wb-scope-project")} data-testid="thread-project">
+                  <Folder aria-hidden="true" />
+                  <span className="truncate">{project.name}</span>
+                </span>
+              </TooltipTrigger>
+              <TooltipContent>
+                {project.workdir ? t("header.projectFolder", { path: project.workdir }) : t("header.managedProjectFolder")}
+              </TooltipContent>
+            </Tooltip>
+          ) : !scheduled && !scopePending && !thread?.project_id ? (
+            <span className={cn(chromeTypeClass, "wb-scope")} data-testid="thread-scope-direct">
+              <MessageSquare aria-hidden="true" />
+              <span className="truncate">{t("header.directChat")}</span>
+            </span>
+          ) : null}
         </div>
 
         {scheduled ? null : status.running ? (

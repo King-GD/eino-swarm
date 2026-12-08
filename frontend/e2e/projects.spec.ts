@@ -126,19 +126,22 @@ test("a project carries what one conversation learned into the next", async ({
   await expect(page.getByTestId("thread-title")).toHaveCount(0)
 
   const first = `Trace the ${Date.now()} material and summarise it`
-  const threadID = await page.locator('[data-testid="thread-row"][aria-current="true"]').getAttribute("data-id")
+  const selected = page.getByTestId("thread-row").and(page.locator('[aria-current="true"]'))
+  await expect(selected).not.toHaveCSS("box-shadow", /\binset\b/, { timeout: 3000 })
+  const threadID = await selected.getAttribute("data-id")
   expect(threadID).toBeTruthy()
   const accepted = page.waitForResponse((response) => response.request().method() === "POST"
     && new URL(response.url()).pathname === `/api/threads/${threadID}/deliver`)
   await send(page, first)
-  // Project name prefixes the title on one line. Stacking them in the 48px
+  // Title first, project chip after it on one line. Stacking them in the 48px
   // bar made the chrome look cramped; a second copy of the model name used to
-  // sit on the right of the same row.
-  const projectBox = await page.getByTestId("thread-project").boundingBox()
+  // sit on the right of the same row. The title has to win the space, so the
+  // chip may never push it out of the bar.
   const titleBox = await page.getByTestId("thread-title").boundingBox()
-  expect(projectBox).not.toBeNull()
+  const projectBox = await page.getByTestId("thread-project").boundingBox()
   expect(titleBox).not.toBeNull()
-  expect(projectBox!.x).toBeLessThan(titleBox!.x)
+  expect(projectBox).not.toBeNull()
+  expect(titleBox!.x).toBeLessThan(projectBox!.x)
   expect(Math.abs(projectBox!.y - titleBox!.y)).toBeLessThan(4)
 
   const started = await accepted
