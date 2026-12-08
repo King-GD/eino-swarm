@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -105,5 +106,25 @@ func TestBasicGraphOnlyCollapsesAnExplicitAliasWhenItsOriginalIdentityIsPresent(
 	const ambiguous = "南岸团队（以下简称简报组）；北岸协会（以下简称简报组）。"
 	if alias := graphStageDeclaredAliases(ambiguous, []string{"南岸团队", "北岸协会"})["简报组"]; alias != "" {
 		t.Fatalf("ambiguous shorthand was assigned to %q", alias)
+	}
+}
+
+func TestBasicGraphDoesNotOfferAnAliasExtensionClaimedByAnotherSubject(t *testing.T) {
+	queue := graph.SubjectResult{ID: "delivery", Kind: "company", Name: "Delivery Queue"}
+	for _, tc := range []struct {
+		name, text string
+		other      graph.SubjectResult
+	}{
+		{"exact name", "DQ (called Work Queue) forwards work.", graph.SubjectResult{ID: "separate", Kind: "company", Name: "Work Queue"}},
+		{"competing declaration", "DQ (called Work Queue) forwards work. Backup Queue (called Work Queue) stores work.", graph.SubjectResult{ID: "separate", Kind: "company", Name: "Backup Queue"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			options, _ := graphStageOptions(tc.text, []graph.SubjectResult{queue, tc.other}, map[string]graph.SubjectResult{"dq": queue})
+			for _, option := range options {
+				if option.Name == queue.Name && !slices.Equal(option.Aliases, []string{"dq"}) {
+					t.Fatalf("an alias extension claimed by another subject was offered for %s: %v", option.Name, option.Aliases)
+				}
+			}
+		})
 	}
 }

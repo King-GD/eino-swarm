@@ -239,25 +239,30 @@ func (e *Engine) reuseGraphStageAliasSubjects(ctx context.Context, owner string,
 		if prior.ID == "" || prior.Kind != kind.ID || len(graphStageNameSpans(strings.ToLower(in.Citations[0].Quote), label)) == 0 {
 			continue
 		}
-		// A distinct exact identity takes precedence over a historical alias.
+		// Only replace an alias spelling by itself. The normal writer must
+		// see any additional identifiers, even if their keys are new.
+		if len(in.Attrs) != 1 || len(kind.Display) == 0 || in.Attrs[kind.Display[0]] == nil {
+			continue
+		}
 		keys, err := kind.IdentityKeys(in.Attrs)
+		if err != nil || len(keys) != 1 {
+			continue
+		}
+		key := keys[0]
+		if slices.ContainsFunc(kind.Keys, func(fallback graph.KeyDef) bool {
+			return slices.Contains(fallback.OnlyWithout, key.Name)
+		}) {
+			continue
+		}
+		id, err := e.store.GraphSubjectID(ctx, owner, kind.ID, key.Name, key.Value)
+		var ambiguous *graph.AmbiguousError
+		if errors.As(err, &ambiguous) {
+			continue // Let the normal writer refuse just this item.
+		}
 		if err != nil {
-			continue // The normal writer reports invalid subject input.
+			return err
 		}
-		exact := false
-		for _, key := range keys {
-			id, err := e.store.GraphSubjectID(ctx, owner, kind.ID, key.Name, key.Value)
-			var ambiguous *graph.AmbiguousError
-			if errors.As(err, &ambiguous) {
-				exact = true
-				break // Let the normal writer refuse just this item.
-			}
-			if err != nil {
-				return err
-			}
-			exact = exact || (id != "" && id != prior.ID)
-		}
-		if !exact {
+		if id == "" || id == prior.ID {
 			*in = graph.SubjectInput{ID: prior.ID, Citations: in.Citations}
 		}
 	}
@@ -439,7 +444,12 @@ func graphStageOptions(source string, subjects []graph.SubjectResult, aliases ma
 	known := make(map[string]graphStageEndpoint, len(ordered))
 	seen := make(map[string]bool, len(ordered))
 	declared := make(map[string]string)
+	committed := make(map[string]bool, len(ordered))
 	for _, subject := range ordered {
+		if subject.ID == "" {
+			continue
+		}
+		committed[subject.ID] = true
 		name := strings.ToLower(subject.Name)
 		if previous, found := declared[name]; found && previous != subject.ID {
 			declared[name] = ""
@@ -447,6 +457,15 @@ func graphStageOptions(source string, subjects []graph.SubjectResult, aliases ma
 			declared[name] = subject.ID
 		}
 	}
+	historical := make(map[string][]string)
+	spellings := slices.Collect(maps.Keys(declared))
+	for alias, prior := range aliases {
+		if current, found := declared[alias]; committed[prior.ID] && (!found || current == prior.ID) {
+			historical[prior.ID] = append(historical[prior.ID], alias)
+			spellings = append(spellings, alias)
+		}
+	}
+	declarations := graphStageDeclaredAliases(source, spellings)
 	for _, subject := range ordered {
 		if subject.ID == "" || seen[subject.ID] {
 			continue
@@ -455,12 +474,18 @@ func graphStageOptions(source string, subjects []graph.SubjectResult, aliases ma
 		seen[subject.ID] = true
 		names := graphStageNames(source, subject.Name)
 		option := graphStageOption{Handle: handle, Kind: subject.Kind, Name: subject.Name}
-		for alias, prior := range aliases {
-			if current, found := declared[alias]; prior.ID == subject.ID && (!found || current == subject.ID) && !slices.Contains(names, alias) {
-				option.Aliases = append(option.Aliases, alias)
+		for _, alias := range historical[subject.ID] {
+			for _, spelling := range graphStageNames(source, alias) {
+				if id, exact := declared[spelling]; exact && id != subject.ID {
+					continue
+				}
+				if (spelling == alias || declarations[spelling] == alias) && !slices.Contains(names, spelling) {
+					option.Aliases = append(option.Aliases, spelling)
+				}
 			}
 		}
 		slices.Sort(option.Aliases)
+		option.Aliases = slices.Compact(option.Aliases)
 		known[handle] = graphStageEndpoint{id: subject.ID, names: append(names, option.Aliases...)}
 		options = append(options, option)
 	}

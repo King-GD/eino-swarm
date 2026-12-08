@@ -432,9 +432,11 @@ an answer.
   It then uses their stored identities to add explicit relationships from the
   same sources. A later excerpt can reuse a subject by an alias explicitly
   declared in a recent completed excerpt that already recorded the subject.
-  An exact identity, a new declaration or competing declarations take precedence
-  over that alias match. The later excerpt still supplies the relationship
-  evidence. A source can produce subjects without a relationship. A
+  Proposals with additional identifiers use the catalog's normal identity
+  matching. A reused alias can introduce a new alias within the current
+  excerpt when the new spelling has one clear owner. The current excerpt
+  still supplies the relationship evidence. A source can produce subjects
+  without a relationship. A
   failed relationship request leaves the saved subjects available. Repeating
   the action can finish an incomplete stage without duplicating its writes.
   The process is the same for every supported conversation model.

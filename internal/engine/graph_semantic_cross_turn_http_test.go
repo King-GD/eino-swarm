@@ -263,6 +263,129 @@ func TestBasicGraphDoesNotGuessWhichSubjectAnAliasNames(t *testing.T) {
 	}
 }
 
+func TestBasicGraphKeepsIdentityAndRelationshipEvidenceWhenContinuingAnAlias(t *testing.T) {
+	const (
+		firstRegistered = "North Terminal (called DQ) has registration A-1."
+		nextRegistered  = "DQ with registration B-2 forwards work to Audit Sink."
+		firstChain      = "Delivery Queue (called DQ) is listed."
+		nextChain       = "DQ (called Work Queue) is registered. Work Queue forwards work to Audit Sink."
+		chainQuote      = "Work Queue forwards work to Audit Sink."
+	)
+	for _, tc := range []struct {
+		name                string
+		first, next, quote  string
+		original, followup  graphStageSubject
+		wantFrom, wantAlias string
+		wantSubjects        int
+	}{
+		{
+			name:  "a different registration is a different subject",
+			first: firstRegistered, next: nextRegistered, quote: nextRegistered,
+			original: graphStageSubject{Kind: "company", Attrs: map[string]any{"name": "North Terminal", "reg_no": "A-1"}, Quote: firstRegistered},
+			followup: graphStageSubject{Kind: "company", Attrs: map[string]any{"name": "DQ", "reg_no": "B-2"}, Quote: nextRegistered},
+			wantFrom: "DQ", wantSubjects: 3,
+		},
+		{
+			name:  "an old spelling introduces a new spelling",
+			first: firstChain, next: nextChain, quote: chainQuote,
+			original: crossTurnCompany("Delivery Queue"),
+			followup: crossTurnCompany("DQ"),
+			wantFrom: "Delivery Queue", wantAlias: "Work Queue", wantSubjects: 2,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var request scheduleCompletionRequest
+				if !decodeBasicGraphRequest(t, w, r, &request) {
+					return
+				}
+				switch prompt := request.Messages[0].Content; {
+				case strings.HasPrefix(prompt, graphStageSubjectPrompt):
+					subjects := []graphStageSubject{tc.original}
+					if request.Messages[1].Content == tc.next {
+						subjects = []graphStageSubject{tc.followup, crossTurnCompany("Audit Sink")}
+					}
+					writeBasicGraphResponse(t, w, request, map[string]any{"subjects": subjects})
+				case strings.HasPrefix(prompt, graphStageLinkPrompt):
+					var input graphStageLinkInput
+					if err := json.Unmarshal([]byte(request.Messages[1].Content), &input); err != nil {
+						t.Errorf("decode the offered relationship endpoints: %v", err)
+						w.WriteHeader(http.StatusBadRequest)
+						return
+					}
+					handles := make(map[string]string, len(input.Subjects))
+					for _, candidate := range input.Subjects {
+						handles[candidate.Name] = candidate.Handle
+						if tc.wantAlias != "" && candidate.Name == tc.wantFrom &&
+							!slices.ContainsFunc(candidate.Aliases, func(alias string) bool { return strings.EqualFold(alias, tc.wantAlias) }) {
+							t.Errorf("the canonical endpoint must offer the newly declared spelling %q: %+v", tc.wantAlias, candidate)
+						}
+					}
+					from := handles[tc.wantFrom]
+					if from == "" {
+						// Let the old implementation write its wrong endpoint so the
+						// final stored graph also exposes that failure.
+						from = handles["North Terminal"]
+					}
+					writeBasicGraphResponse(t, w, request, map[string]any{"links": []graphStageLink{
+						{From: from, To: handles["Audit Sink"], Rel: "forwards_to", Quote: tc.quote},
+					}})
+				default:
+					t.Error("unexpected graph request")
+					w.WriteHeader(http.StatusBadRequest)
+				}
+			}))
+			t.Cleanup(endpoint.Close)
+			e := newGraphReplayAccountEngine(t, endpoint.URL+"/v1")
+			thread, err := e.CreateThread("Keep alias evidence attached to the right identity", "", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			enrich := func(text string) (store.Event, store.GraphView) {
+				t.Helper()
+				turn := saveGraphReplaySource(t, e, thread.ID, "Record the observation", store.TurnDone)
+				event := replayFixtureEvent(t, e, turn, store.Event{Kind: "done", Text: text})
+				if done := runBasicGraph(t, e, thread.ID); done.Status != store.TurnDone {
+					t.Fatalf("enrichment failed for %q: %+v", text, done)
+				}
+				return event, readBasicGraph(t, e, thread.ID)
+			}
+			_, initial := enrich(tc.first)
+			if len(initial.Subjects) != 1 || len(initial.Links) != 0 {
+				t.Fatalf("expected a single prior subject: %+v", initial)
+			}
+			event, view := enrich(tc.next)
+			nodes := make(map[string]store.GraphSubject, len(view.Subjects))
+			for _, node := range view.Subjects {
+				nodes[node.Name] = node
+			}
+			from, to := nodes[tc.wantFrom], nodes["Audit Sink"]
+			if len(view.Subjects) != tc.wantSubjects || from.ID == "" || to.ID == "" || len(view.Links) != 1 {
+				t.Fatalf("unexpected subjects or links after the follow-up: %+v", view)
+			}
+			if tc.wantAlias != "" && from.ID != initial.Subjects[0].ID {
+				t.Fatalf("the new spelling must reuse the original subject: before=%+v after=%+v", initial.Subjects[0], from)
+			}
+			if tc.wantAlias == "" {
+				prior := nodes["North Terminal"]
+				if from.ID == prior.ID || from.Attrs["reg_no"] != "B-2" || prior.ID != initial.Subjects[0].ID || prior.Attrs["reg_no"] != "A-1" {
+					t.Fatalf("distinct registrations were merged or lost: earlier=%+v later=%+v", prior, from)
+				}
+			}
+			link := view.Links[0]
+			if link.FromID != from.ID || link.ToID != to.ID || len(link.Evidence) != 1 {
+				t.Fatalf("the relationship did not use the expected subject IDs: %+v", link)
+			}
+			citation := link.Evidence[0]
+			start := strings.Index(tc.next, tc.quote)
+			if citation.Seq != event.Seq || citation.TurnID != event.TurnID || citation.Span == nil ||
+				citation.Span.Start != start || citation.Span.End != start+len(tc.quote) {
+				t.Fatalf("the relationship did not retain the exact current quote: %+v", citation)
+			}
+		})
+	}
+}
+
 func crossTurnCompany(name string) graphStageSubject {
 	return graphStageSubject{Kind: "company", Attrs: map[string]any{"name": name}, Quote: name}
 }
