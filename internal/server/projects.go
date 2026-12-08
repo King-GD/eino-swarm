@@ -85,7 +85,7 @@ func (s *Server) createProject(c *gin.Context) {
 		badRequest(c, "could not read the request body: %v", err)
 		return
 	}
-	enabled := s.engine.Config().Memory.Enabled
+	enabled := s.engine.Config().MemorySnapshot().Enabled
 	if req.MemoryEnabled != nil {
 		enabled = *req.MemoryEnabled
 	}
@@ -189,13 +189,14 @@ func (s *Server) memoryViewOf(p *store.Project) (memoryView, error) {
 	if err != nil {
 		families = nil
 	}
+	settings := s.engine.Config().MemorySnapshot()
 	return memoryView{
-		SkillStaleDays: s.engine.Config().Memory.StaleDays(),
+		SkillStaleDays: settings.StaleDays(),
 		Dir:            mem.Dir(),
-		Enabled:        s.engine.MemoryEnabled(p),
+		Enabled:        p.MemoryEnabled && settings.Enabled,
 		Memory:         snap,
 		Skills:         skills,
-		SkillIndex:     memory.IndexCost(skills, s.engine.Config().Memory.IndexMax()),
+		SkillIndex:     memory.IndexCost(skills, settings.IndexMax()),
 		NeedsTidy:      len(families) > 0,
 	}, nil
 }
@@ -238,6 +239,20 @@ func (s *Server) putMemory(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"memory": snap})
+}
+
+func (s *Server) viewMemoryNote(c *gin.Context) {
+	note, err := s.engine.ViewProjectMemoryNote(strings.TrimSpace(c.Param("id")), c.Param("note_id"))
+	if errors.Is(err, memory.ErrNoMatch) {
+		s.missingRecord(c, "not_found", "The memory note was not found. Refresh and try again.",
+			gin.H{"record_id": c.Param("note_id")})
+		return
+	}
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"note": note})
 }
 
 func (s *Server) getSkill(c *gin.Context) {

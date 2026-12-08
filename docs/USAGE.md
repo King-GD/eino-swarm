@@ -205,9 +205,11 @@ matching field. After editing, return to the conversation and click **Retry**.
 On macOS desktop, a LAN endpoint needs Local Network permission.
 The window is not Terminal; `curl` working does not mean zwai can dial.
 
-Conversation search is always keyword (FTS5). **Settings → Models → Semantic
-search** is off until you turn it on and name an embedding model; then ⌘K
-also ranks by meaning.
+Conversation search always matches keywords. To also rank by meaning, select
+an **Embedding model** under **Settings → Models → Functional models** or use
+the applicable Gateway preset. This model powers ⌘K, paired-phone search and
+background indexing. Switching a conversation to a personal model leaves its
+embedding configuration in Settings in effect.
 
 New conversations follow your current conversation binding or default source.
 When LOCAL follows the account source, it starts with the original Gateway
@@ -1136,6 +1138,22 @@ draft differs from what is stored. New notes need at least one letter or
 number in any script. A refused save leaves your draft open for correction.
 You can keep, correct, or remove older entries that contain only punctuation
 or symbols, and you can clear the notes by saving an empty editor.
+**Note activity** shows each project's notes with creation and update dates,
+model activations, explicit views and the latest time for each. Choose a sort
+order to find recent or frequently used notes. A manager execution counts one
+activation for each note it successfully loads into its model prompt. Open a
+note in **Note activity** to record a view. Sorting applies to the activity
+list. The Notes editor follows the saved document order. Older dates may be
+unknown.
+
+Under **Settings → Memory**, enable automatic archiving to clean up generated
+notes periodically. The default policy archives generated notes inactive for
+at least 90 days with zero recorded uses. You can change both thresholds.
+Creation, edits, model activations and explicit views all count toward recency.
+The archive keeps the full note text in `notes-archive/` inside the project's
+memory directory. To recover a note, copy its text back into the Notes editor
+and save.
+
 Skills can be read, copied, and deleted.
 **Copy** writes a separate copy into another project. Editing either side
 leaves the other alone. The copy remembers where it came from. **Update**

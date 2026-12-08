@@ -30,6 +30,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -187,15 +188,20 @@ func (s *Store) EntryMax() int { return s.entryMax }
 
 // Snapshot is MEMORY.md as the prompt and the UI see it.
 type Snapshot struct {
-	Text    string   `json:"text"`
-	Entries []string `json:"entries"`
-	Chars   int      `json:"chars"`
-	Limit   int      `json:"limit"`
+	Text    string       `json:"text"`
+	Entries []string     `json:"entries"`
+	Records []NoteRecord `json:"records"`
+	Chars   int          `json:"chars"`
+	Limit   int          `json:"limit"`
 	// Rev identifies this exact content. An editor sends back the revision it
 	// loaded, and a write against a stale one is refused rather than applied
 	// over someone else's. It is the content's digest, not a counter, so two
 	// stores that ended up with the same notes agree.
 	Rev string `json:"rev"`
+
+	// The notes remain readable if optional tracking cannot be loaded. A
+	// mutation refuses that state so it cannot overwrite usage it never read.
+	activityErr error
 }
 
 // Percent is how full the store is, for the header the prompt carries: an
@@ -217,13 +223,15 @@ func (s *Store) Read() (Snapshot, error) {
 
 func (s *Store) read() (Snapshot, error) {
 	if s.draft != nil {
-		return s.snapshot(append([]string(nil), s.draft.entries...)), nil
+		return s.snapshotRecords(s.draft.records), nil
 	}
 	raw, err := os.ReadFile(s.memoryPath())
 	if err != nil && !os.IsNotExist(err) {
 		return Snapshot{Limit: s.limit}, fmt.Errorf("memory: read %s: %w", MemoryFile, err)
 	}
-	return s.snapshot(splitEntries(string(raw))), nil
+	snap := s.snapshot(splitEntries(string(raw)))
+	snap.Records, snap.activityErr = s.readNoteRecords(snap)
+	return snap, nil
 }
 
 func (s *Store) snapshot(entries []string) Snapshot {
@@ -270,8 +278,8 @@ func (s *Store) Add(content string) (Snapshot, bool, error) {
 	if err := s.noteRestatesASkill(content); err != nil {
 		return snap, false, err
 	}
-	next := append(append([]string{}, snap.Entries...), content)
-	written, err := s.write(next, utf8.RuneCountInString(content))
+	next := append(snap.Records, newNoteRecord(content, true))
+	written, err := s.write(snap, next, utf8.RuneCountInString(content))
 	return written, err == nil, err
 }
 
@@ -311,13 +319,13 @@ func (s *Store) replace(oldText, content string) (Snapshot, string, error) {
 		return snap, "", err
 	}
 	matched := snap.Entries[idx]
-	next := append([]string{}, snap.Entries...)
+	next := append([]NoteRecord(nil), snap.Records...)
 	grew := utf8.RuneCountInString(content) - utf8.RuneCountInString(matched)
-	next[idx] = content
+	next[idx].Text = content
 	if grew < 0 {
 		grew = 0
 	}
-	written, err := s.write(next, grew)
+	written, err := s.write(snap, next, grew)
 	var overflow *OverflowError
 	if errors.As(err, &overflow) {
 		overflow.Matched = matched
@@ -387,8 +395,8 @@ func (s *Store) Remove(oldText string) (Snapshot, string, error) {
 		return snap, "", err
 	}
 	dropped := snap.Entries[idx]
-	next := append(append([]string{}, snap.Entries[:idx]...), snap.Entries[idx+1:]...)
-	written, err := s.write(next, 0)
+	next := removeNoteRecord(snap.Records, idx)
+	written, err := s.write(snap, next, 0)
 	return written, dropped, err
 }
 
@@ -405,6 +413,13 @@ func (s *Store) Overwrite(text string) (Snapshot, error) {
 func (s *Store) OverwriteIf(rev, text string) (Snapshot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	current, err := s.read()
+	if err != nil {
+		return current, err
+	}
+	if rev != "" && current.Rev != rev {
+		return current, &ConflictError{Current: current}
+	}
 	entries := splitEntries(text)
 	// A hand edit can retain each historical entry as many times as it
 	// already occurs. Validate additions without making old files uneditable.
@@ -414,14 +429,7 @@ func (s *Store) OverwriteIf(rev, text string) (Snapshot, error) {
 			legacy[entry]++
 		}
 	}
-	if rev != "" || len(legacy) != 0 {
-		current, err := s.read()
-		if err != nil {
-			return current, err
-		}
-		if rev != "" && current.Rev != rev {
-			return current, &ConflictError{Current: current}
-		}
+	if len(legacy) != 0 {
 		for _, entry := range current.Entries {
 			if legacy[entry] > 1 {
 				legacy[entry]--
@@ -433,19 +441,17 @@ func (s *Store) OverwriteIf(rev, text string) (Snapshot, error) {
 			return current, ErrNoteContent
 		}
 	}
-	return s.write(entries, 0)
+	return s.write(current, editorNoteRecords(current.Records, entries), 0)
 }
 
 // write persists entries, refusing a result that does not fit. adding is how
 // much of the result is new, for the error message.
-func (s *Store) write(entries []string, adding int) (Snapshot, error) {
-	next := s.snapshot(entries)
+func (s *Store) write(current Snapshot, records []NoteRecord, adding int) (Snapshot, error) {
+	next := s.snapshotRecords(records)
 	if s.draft != nil && s.draft.closed {
-		current, _ := s.read()
 		return current, ErrDraftClosed
 	}
 	if next.Chars > s.limit {
-		current, _ := s.read()
 		return current, &OverflowError{
 			Usage:   current.Chars,
 			Limit:   s.limit,
@@ -455,15 +461,41 @@ func (s *Store) write(entries []string, adding int) (Snapshot, error) {
 		}
 	}
 	if s.draft != nil {
-		s.draft.entries = append([]string(nil), entries...)
+		s.draft.records = next.Records
 		return next, nil
+	}
+	return s.persistNoteRecords(current, next)
+}
+
+func (s *Store) persistNoteRecords(current, next Snapshot) (Snapshot, error) {
+	if current.activityErr != nil {
+		return current, current.activityErr
+	}
+	changed := next.Text != current.Text
+	if changed {
+		commitNoteRecords(&next, current, time.Now().UTC())
+		// Prepare both revisions before replacing the Markdown. If the last
+		// write fails, the old content still selects its own intact metadata.
+		if err := s.writeNoteLedger(noteLedger{
+			Current: noteStateFor(current), Pending: noteStateFor(next),
+		}); err != nil {
+			return current, err
+		}
+	} else {
+		next.Records = current.Records
 	}
 	body := next.Text
 	if body != "" {
 		body += "\n"
 	}
 	if err := writeAtomic(s.memoryPath(), body); err != nil {
-		return next, err
+		return current, err
+	}
+	if changed {
+		// The prepared ledger already serves the committed text. Compaction
+		// removes the old revision and lets later direct Markdown edits match
+		// unchanged notes against the latest lineage.
+		_ = s.writeNoteLedger(noteLedger{Current: noteStateFor(next)})
 	}
 	return next, nil
 }

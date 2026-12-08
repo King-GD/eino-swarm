@@ -75,7 +75,8 @@ func (e *Engine) foldCatalog(gateKey string, mem *memory.Store, anchor func() (s
 	if err != nil {
 		return zero, err
 	}
-	stale := memory.StaleSkillCandidates(before, time.Now().UTC(), e.cfg.Memory.StaleDays())
+	settings := e.cfg.MemorySnapshot()
+	stale := memory.StaleSkillCandidates(before, time.Now().UTC(), settings.StaleDays())
 	staleNames := skillInfoNames(stale)
 	if watch != nil {
 		watch(TidyEvent{Phase: "scan", Scanned: len(before), StaleCandidates: staleNames})
@@ -118,7 +119,7 @@ func (e *Engine) foldCatalog(gateKey string, mem *memory.Store, anchor func() (s
 				watch(TidyEvent{Phase: "change", Action: c.Action, Name: c.Name})
 			}
 		}
-		userMsg, msgErr := catalogTidyUserMessage(mem, gateKey == memory.LibraryID, e.cfg.Memory.StaleDays(), stale)
+		userMsg, msgErr := catalogTidyUserMessage(mem, gateKey == memory.LibraryID, settings.StaleDays(), stale)
 		if msgErr != nil {
 			return zero, msgErr
 		}
@@ -135,7 +136,7 @@ func (e *Engine) foldCatalog(gateKey string, mem *memory.Store, anchor func() (s
 			description: description,
 			instruction: instruction,
 			userMsg:     userMsg,
-			maxIter:     e.cfg.Memory.TidyIterations(),
+			maxIter:     settings.TidyIterations(),
 			tools:       tools,
 			sequential:  true,
 			onText: func(text string) {

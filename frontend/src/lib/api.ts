@@ -15,6 +15,7 @@ import type {
   MemoryChange,
   Meta,
   ModelInfo,
+  NoteRecord,
   Project,
   ProjectMemory,
   RemoteBinding,
@@ -508,10 +509,9 @@ export const api = {
     )
   },
 
-  search: (q: string, limit?: number, threadId?: string) => {
+  search: (q: string, limit?: number) => {
     const params = new URLSearchParams({ q })
     if (limit && limit > 0) params.set("limit", String(limit))
-    if (threadId) params.set("thread_id", threadId)
     return request<SearchResult>(`/api/search?${params.toString()}`)
   },
 
@@ -594,6 +594,11 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ text, rev }),
     }).then((r) => r.memory),
+  viewMemoryNote: (projectId: string, noteId: string) =>
+    request<{ note: NoteRecord }>(
+      `/api/projects/${encodeURIComponent(projectId)}/memory/notes/${encodeURIComponent(noteId)}/view`,
+      { method: "POST" },
+    ).then((r) => r.note),
   skill: (projectId: string, name: string) =>
     request<{ skill: Skill }>(
       `/api/projects/${projectId}/skills/${encodeURIComponent(name)}`,

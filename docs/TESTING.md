@@ -4716,6 +4716,13 @@ Memory lists the saved write without a completed demotion, and the original
 turn's English/Chinese Trace does not claim that note was unsaved. The fixture
 restores permissions before deleting its project; Windows/root runs skip it.
 
+`internal/memory/note_activity_test.go` and `note_retention_test.go` cover
+concurrent counts, unchanged note revisions, draft commits, legacy notes and
+archive-before-removal failures. `internal/engine/note_usage_test.go` follows
+the actual manager request, and `internal/engine/note_retention_test.go` covers
+startup, policy changes and periodic checks. `frontend/e2e/memory-activity.spec.ts`
+exercises generated notes, sorting, explicit views and saved retention settings.
+
 `internal/memory/skill_usage_test.go` checks concurrent successful views under
 `-race`, worker tool usage, immutable content identity, corrupt sidecars, merge
 counts, deletion/copy and exact stale boundaries.
@@ -10809,6 +10816,11 @@ evidence, not accepted by a later green retry.
 checks editable gateway defaults and explicit empty overrides.
 `internal/server/search_model_configuration_test.go` crosses Settings PUT, durable
 configuration reload and the actual search endpoint for enable/disable behavior.
+`internal/server/search_embedding_routing_http_test.go` switches the composer to
+a personal model and verifies that the chat request reaches that provider while
+both indexing and search send embeddings to the Gateway selected in Settings.
+`internal/search/search_test.go` checks that changing the embedding provider
+rebuilds the index even when both providers use the same model name.
 `frontend/e2e/model-policy.spec.ts` configures and clears the model through the UI,
 checks real semantic-search responses and verifies the disabled state after reload.
 Functional-model unit tests retain translation/image availability explanations.

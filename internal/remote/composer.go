@@ -26,7 +26,7 @@ func handleCatalog(eng *engine.Engine, req Request, path, sessionID string) Resp
 	resp.ComposerPredictions = new(bool)
 	*resp.ComposerPredictions = eng.Config().SwarmSnapshot().ComposerPredictions
 	resp.MemoryAvailable = new(bool)
-	*resp.MemoryAvailable = eng.Config().Memory.Enabled
+	*resp.MemoryAvailable = eng.Config().MemorySnapshot().Enabled
 	resp.Models = modelViews(eng)
 	resp.ReasoningLevels = config.ReasoningEfforts()
 	resp.WebExecutionSupported = true

@@ -8,6 +8,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Added
 
+- Project memory shows when notes were created, updated, activated and viewed.
+  Sort by time or usage, and optionally archive inactive, low-use generated
+  notes on a daily schedule.
 - Work records automatically capture supported file and Web receipts from new
   turns and show the status of evidence-backed to-dos.
 - The manager can wait for a worker result or new instruction without sending
@@ -83,6 +86,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   a search result while the keyboard is visible.
 - Keyword search finds messages at both ends of long conversations.
   Opening an older database repairs search documents that may have been cut off.
+- Conversation search and indexing keep using the embedding model configured
+  in Settings when you switch the conversation model, including when you switch
+  chat to a personal provider and keep embeddings on Gateway.
 - Paired inbox refresh removes deleted and archived conversations from
   expanded pages and moves conversations to their current project.
 - File search notices direct workspace additions and deletions. Paired phones

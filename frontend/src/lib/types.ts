@@ -1,8 +1,10 @@
-/** The wire contract with the Go server. Kept in one file so a change in the
- *  backend shows up here as a type error rather than as a blank panel. */
+/** The wire contract with the Go server. */
 import type { SpeechSettings, SpeechSnapshot } from "./speech-types"
 import type { ModelPolicy, ModelRef, ModelRole } from "./model-policy"
 import type { GraphReplayMode } from "./graph/types"
+import type { MemoryNotify, MemorySettings, SkillInfo } from "./memory-types"
+
+export type * from "./memory-types"
 
 export type EventKind =
   | "user_message"
@@ -138,94 +140,6 @@ export interface Project {
   updated_at: string
 }
 
-export interface MemoryEntries {
-  text: string
-  entries: string[]
-  chars: number
-  /** The prompt budget. Memory rides in every turn's system prompt, so the
-   *  panel shows how much of it is spent. */
-  limit: number
-  /** Identifies this exact content. The editor sends it back on save so a
-   *  review that landed in between is refused rather than overwritten. */
-  rev: string
-}
-
-export interface SkillOrigin {
-  project_id: string
-  name: string
-  digest: string
-  /** current, update, local, diverged, or missing. Filled by the server. */
-  status?: "current" | "update" | "local" | "diverged" | "missing"
-  project_name?: string
-}
-
-export interface SkillInfo {
-  views?: number
-  last_viewed_at?: string
-  /** Characters this skill's index line adds to every prompt that lists it. */
-  index_chars?: number
-  /** Characters each skill_view of this skill adds. */
-  body_chars?: number
-  name: string
-  description: string
-  updated_at: string
-  /** Set when this skill was copied from another project. */
-  origin?: SkillOrigin
-}
-
-export interface ExternalSkillInfo {
-  name: string
-  description: string
-  updated_at: string
-}
-
-export interface ExternalSkill extends ExternalSkillInfo {
-  body: string
-}
-
-export interface SkillCopyHit {
-  from: string
-  name: string
-  project_id: string
-}
-
-export interface SkillCopySkip {
-  name: string
-  error: string
-  code?: string
-}
-
-export interface SkillIndexCost {
-  listed: number
-  chars: number
-  /** The part of chars that comes from skills no agent has opened. */
-  unviewed_chars: number
-}
-
-export interface SkillCopyResult {
-  copied: SkillCopyHit[]
-  skipped: SkillCopySkip[]
-}
-
-export interface Skill extends SkillInfo {
-  body: string
-}
-
-export interface ProjectMemory {
-  /** Supplied by the current memory configuration. */
-  skill_stale_days?: number
-  dir: string
-  /** False when either the project or the global setting has memory off. */
-  enabled: boolean
-  memory: MemoryEntries
-  skills: SkillInfo[]
-  /** What the listed skills add to every prompt carrying the index. */
-  skill_index?: SkillIndexCost
-  /** True when a same-subject family is still on disk. Folding is a click,
-   *  not a side effect of opening the tab. */
-  needs_tidy?: boolean
-}
-
 /** One family a tidy folded: the keeper, the chapter-skills it ate, and
  *  whether the keeper had to be created. */
 export interface SkillTidyMerge {
@@ -311,8 +225,6 @@ export interface MemoryChange {
   before?: string
   after?: string
 }
-
-export type MemoryNotify = "off" | "on" | "verbose"
 
 export type ScheduleSource = {
   schedule_id: string
@@ -887,20 +799,6 @@ export interface UsageSnapshot {
   context_window: number
   turn: TokenTotals
   thread: TokenTotals
-}
-
-export interface MemorySettings {
-  enabled: boolean
-  auto_review: boolean
-  auto_dream?: boolean
-  char_limit: number
-  entry_max: number
-  review_max_iterations: number
-  /** Blank uses the background default. Other values are inherit, none, low, medium and high. */
-  review_reasoning_effort?: string
-  skills_index_max: number
-  skill_stale_days?: number
-  notifications: MemoryNotify | string
 }
 
 export type ScheduleKind = "thread" | "standalone"

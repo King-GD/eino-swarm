@@ -3,9 +3,32 @@ package store
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 )
+
+func TestListMemoryEnabledProjectIDsOnlySelectsActiveCatalogs(t *testing.T) {
+	s := openTestStore(t)
+	for _, project := range []Project{
+		{ID: "pj_third", Name: "Third", MemoryEnabled: true},
+		{ID: "pj_second", Name: "Second"},
+		{ID: "pj_first", Name: "First", MemoryEnabled: true},
+	} {
+		if err := s.CreateProject(&project); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ids, err := s.ListMemoryEnabledProjectIDs(t.Context())
+	if err != nil || !slices.Equal(ids, []string{"pj_first", "pj_third"}) {
+		t.Fatalf("active project memory catalogs=%v err=%v", ids, err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := s.ListMemoryEnabledProjectIDs(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled catalog read: %v", err)
+	}
+}
 
 func TestProjectDescriptionWriteRequiresCurrentSnapshotAndTurn(t *testing.T) {
 	s := openTestStore(t)

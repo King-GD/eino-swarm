@@ -228,7 +228,8 @@ func (e *Engine) ProjectMemory(projectID string) *memory.Store {
 	if s, ok := e.memory.stores[projectID]; ok {
 		return s
 	}
-	s := memory.NewLimited(e.cfg.ProjectMemoryDir(projectID), e.cfg.Memory.Limit(), e.cfg.Memory.EntryLimit())
+	settings := e.cfg.MemorySnapshot()
+	s := memory.NewLimited(e.cfg.ProjectMemoryDir(projectID), settings.Limit(), settings.EntryLimit())
 	e.memory.stores[projectID] = s
 	return s
 }
@@ -242,7 +243,8 @@ func (e *Engine) LibraryMemory() *memory.Store {
 	if s, ok := e.memory.stores[memory.LibraryID]; ok {
 		return s
 	}
-	s := memory.NewLimited(e.cfg.LibraryDir(), e.cfg.Memory.Limit(), e.cfg.Memory.EntryLimit())
+	settings := e.cfg.MemorySnapshot()
+	s := memory.NewLimited(e.cfg.LibraryDir(), settings.Limit(), settings.EntryLimit())
 	e.memory.stores[memory.LibraryID] = s
 	return s
 }
@@ -251,7 +253,7 @@ func (e *Engine) LibraryMemory() *memory.Store {
 // in no project. The live turn uses libraryLiveContext, which carries the
 // same store into the prompt as a read-only index.
 func (e *Engine) libraryContextForThread(threadID string) *projectContext {
-	if !e.cfg.Memory.Enabled {
+	if !e.cfg.MemorySnapshot().Enabled {
 		return nil
 	}
 	th, err := e.store.GetThread(threadID)
@@ -274,7 +276,7 @@ func (e *Engine) forgetProjectMemory(projectID string) {
 // MemoryEnabled reports whether a project's memory is live. Both switches have
 // to be on: the global one is the operator's, the project's is the user's.
 func (e *Engine) MemoryEnabled(p *store.Project) bool {
-	return p != nil && p.MemoryEnabled && e.cfg.Memory.Enabled
+	return p != nil && p.MemoryEnabled && e.cfg.MemorySnapshot().Enabled
 }
 
 // projectContext is what a project contributes to one turn: the extra prompt
@@ -287,6 +289,7 @@ type projectContext struct {
 	project  *store.Project
 	memory   *memory.Store
 	sections string
+	notes    []memory.NoteRecord
 	planning bool
 	// tools is the manager set. Workers get the read-only skill tools in
 	// viewTools alongside their workspace tools.
@@ -393,9 +396,10 @@ func (e *Engine) projectContextFor(th *store.Thread) (*projectContext, error) {
 	}
 	pc := &projectContext{project: p, planning: th.PlanMode}
 	graphEnabled := e.cfg.SwarmSnapshot().Graph
+	settings := e.cfg.MemorySnapshot()
 	var snap memory.Snapshot
 	var skills []memory.SkillInfo
-	if e.MemoryEnabled(p) {
+	if p.MemoryEnabled && settings.Enabled {
 		mem := e.ProjectMemory(p.ID)
 		if snap, err = mem.Read(); err != nil {
 			// Memory the process cannot read must not cost the user a turn:
@@ -404,16 +408,17 @@ func (e *Engine) projectContextFor(th *store.Thread) (*projectContext, error) {
 			e.log.Warn("could not read a project's memory", "project", p.ID, "err", err)
 		} else {
 			pc.memory = mem
+			pc.notes = snap.Records
 			pc.tools = memory.TaskTools(mem, p.ID, graphEnabled)
 			pc.viewTools = memory.TaskViewTools(mem, p.ID)
 			// An unreadable skills directory costs the index, not the notes.
 			if skills, err = mem.ListSkills(); err != nil {
 				e.log.Warn("could not list a project's skills", "project", p.ID, "err", err)
 			}
-			pc.workerText = memory.WorkerPromptSections(snap, skills, e.cfg.Memory.IndexMax(), graphEnabled)
+			pc.workerText = memory.WorkerPromptSections(snap, skills, settings.IndexMax(), graphEnabled)
 		}
 	}
-	pc.sections = memory.PromptSections(p.SystemPrompt, snap, skills, e.cfg.Memory.IndexMax(), pc.memory != nil, graphEnabled)
+	pc.sections = memory.PromptSections(p.SystemPrompt, snap, skills, settings.IndexMax(), pc.memory != nil, graphEnabled)
 	e.attachExternalSkills(pc)
 	return pc, nil
 }
@@ -422,7 +427,8 @@ func (e *Engine) projectContextFor(th *store.Thread) (*projectContext, error) {
 // conversation in no project. Memory off means the library stays on disk
 // and out of the prompt, the same rule as a project.
 func (e *Engine) libraryLiveContext() *projectContext {
-	if !e.cfg.Memory.Enabled {
+	settings := e.cfg.MemorySnapshot()
+	if !settings.Enabled {
 		return nil
 	}
 	mem := e.LibraryMemory()
@@ -437,8 +443,8 @@ func (e *Engine) libraryLiveContext() *projectContext {
 		library:    true,
 		tools:      view,
 		viewTools:  view,
-		sections:   memory.LibraryPromptSections(skills, e.cfg.Memory.IndexMax()),
-		workerText: memory.LibraryWorkerPromptSections(skills, e.cfg.Memory.IndexMax()),
+		sections:   memory.LibraryPromptSections(skills, settings.IndexMax()),
+		workerText: memory.LibraryWorkerPromptSections(skills, settings.IndexMax()),
 	}
 }
 

@@ -37,13 +37,14 @@ func (s *Server) libraryView() (memoryView, error) {
 	if err != nil {
 		families = nil
 	}
+	settings := s.engine.Config().MemorySnapshot()
 	return memoryView{
-		SkillStaleDays: s.engine.Config().Memory.StaleDays(),
+		SkillStaleDays: settings.StaleDays(),
 		Dir:            mem.Dir(),
-		Enabled:        s.engine.Config().Memory.Enabled,
+		Enabled:        settings.Enabled,
 		Memory:         snap,
 		Skills:         skills,
-		SkillIndex:     memory.IndexCost(skills, s.engine.Config().Memory.IndexMax()),
+		SkillIndex:     memory.IndexCost(skills, settings.IndexMax()),
 		NeedsTidy:      len(families) > 0,
 	}, nil
 }

@@ -503,7 +503,7 @@ func (e *Engine) driveReviewer(run reviewRun, mu *sync.Mutex, outcome *reviewOut
 	ctx = provider.WithChatDiscoveryRecovery(provider.WithoutRouteRecovery(ctx))
 
 	if run.maxIter <= 0 {
-		run.maxIter = e.cfg.Memory.ReviewIterations()
+		run.maxIter = e.cfg.MemorySnapshot().ReviewIterations()
 	}
 	if strings.TrimSpace(run.description) == "" {
 		run.description = "curates this project's memory"
@@ -724,7 +724,7 @@ func (e *Engine) applySkillFold(pc *projectContext, outcome *reviewOutcome) {
 // out, alongside the model calls it made.
 func (e *Engine) recordReview(threadID, turnID string, outcome reviewOutcome) {
 	if outcome.Notify == "" {
-		outcome.Notify = e.cfg.Memory.NotifyLevel()
+		outcome.Notify = e.cfg.MemorySnapshot().NotifyLevel()
 	}
 	// Strings, counters and a slice of them: this cannot fail to encode, and
 	// dropping the event would be the wrong answer if it somehow did.

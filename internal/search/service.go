@@ -3,6 +3,7 @@ package search
 import (
 	"context"
 	"log/slog"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -126,7 +127,7 @@ func (s *Service) Index(threadID string) {
 	if err := s.store.IndexThread(threadID); err != nil {
 		s.log.Warn("could not index a conversation", "thread", threadID, "err", err)
 	}
-	if s.semantic() || s.hasConversationEmbeddings() {
+	if s.semantic() {
 		s.enqueue(threadID)
 	}
 }
@@ -151,19 +152,20 @@ func (s *Service) Reload() {
 		return
 	default:
 	}
-	_, model, enabled := s.embeddingChoice()
-	if !enabled && !s.hasConversationEmbeddings() {
+	providerID, model, enabled := s.embeddingChoice()
+	if !enabled {
 		s.mu.Lock()
 		s.pin = ""
 		s.mu.Unlock()
 		return
 	}
+	pin := embeddingIndexKey(providerID, model)
 	s.mu.Lock()
-	changed := s.pin != model
-	s.pin = model
+	changed := s.pin != pin
+	s.pin = pin
 	s.mu.Unlock()
-	if changed && !s.hasConversationEmbeddings() {
-		if err := s.store.DeleteSearchChunksNotModel(model); err != nil {
+	if changed {
+		if err := s.store.DeleteSearchChunksNotModel(pin); err != nil {
 			s.log.Warn("could not drop stale embedding vectors", "err", err)
 		}
 	}
@@ -182,57 +184,36 @@ func (s *Service) semantic() bool {
 	return on
 }
 
-type conversationEmbedder interface {
-	ConversationEmbedding(string) (string, string, bool, bool)
-}
-
-func (s *Service) hasConversationEmbeddings() bool {
-	chooser, supported := s.embed.(interface{ HasConversationEmbeddings() bool })
-	return supported && chooser.HasConversationEmbeddings()
-}
-
-func (s *Service) threadEmbeddingChoice(sourceID string) (string, string, bool) {
-	if chooser, ok := s.embed.(conversationEmbedder); ok && strings.HasPrefix(sourceID, config.AccountSourcePrefix) {
-		id, name, enabled, _ := chooser.ConversationEmbedding(sourceID)
-		return id, name, enabled && id != "" && name != ""
-	}
-	return s.embeddingChoice()
-}
-
-// Source and model together identify the vector space. Two published sources
-// can have the same model name while serving different embeddings.
+// Different providers can serve different vectors for the same model name.
 func embeddingIndexKey(providerID, model string) string {
+	// Published gateway IDs are generated and already have source-qualified
+	// vectors. Retain those keys so a ready catalog can use existing rows.
 	if strings.HasPrefix(providerID, config.AccountSourcePrefix) {
 		return providerID + "/" + model
 	}
-	return model
+	return strconv.Quote(providerID) + "/" + model
 }
 
-// embeddingChoice is the endpoint semantic search may call. A FOFA install
-// whose server published roles uses the embedding role and ignores the local
-// embedding settings. Other installs keep the saved search settings.
+// embeddingChoice is shared by background indexing and every search request.
+// The effective functional binding or preset takes priority over legacy settings.
 func (s *Service) embeddingChoice() (providerID, model string, on bool) {
 	if s == nil || s.cfg == nil || s.embed == nil {
 		return "", "", false
 	}
-	{
-		if chooser, ok := s.embed.(interface {
-			AccountEmbedding() (string, string, bool, bool)
-		}); ok {
-			id, name, enabled, configured := chooser.AccountEmbedding()
-			if configured {
-				if !enabled || id == "" || name == "" {
-					return "", "", false
-				}
-				return id, name, true
-			}
+	if chooser, ok := s.embed.(interface {
+		AccountEmbedding() (string, string, bool, bool)
+	}); ok {
+		id, name, enabled, configured := chooser.AccountEmbedding()
+		if configured {
+			return id, name, enabled && id != "" && name != ""
 		}
 	}
 	settings, defaultProvider := s.cfg.SearchSnapshot()
 	if !settings.SemanticEnabled() {
 		return "", "", false
 	}
-	return settings.ResolveProvider(defaultProvider), strings.TrimSpace(settings.EmbeddingModel), true
+	id := settings.ResolveProvider(defaultProvider)
+	return id, strings.TrimSpace(settings.EmbeddingModel), id != ""
 }
 
 func (s *Service) enqueue(id string) {

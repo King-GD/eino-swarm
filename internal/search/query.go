@@ -13,12 +13,6 @@ import (
 // on, the query is vectorised and fused with FTS via reciprocal rank fusion.
 // A failed embedding call falls back to keywords rather than failing the palette.
 func (s *Service) Search(ctx context.Context, q string, limit int) (Result, error) {
-	return s.SearchFromConversation(ctx, q, limit, "")
-}
-
-// SearchFromConversation uses the selected conversation's vector space when
-// invoked from that conversation. The keyword search still covers the library.
-func (s *Service) SearchFromConversation(ctx context.Context, q string, limit int, sourceID string) (Result, error) {
 	q = strings.TrimSpace(q)
 	limit = clampLimit(limit)
 	res := Result{Query: q, Hits: []Hit{}}
@@ -29,7 +23,7 @@ func (s *Service) SearchFromConversation(ctx context.Context, q string, limit in
 	if err != nil {
 		return res, err
 	}
-	providerID, model, on := s.threadEmbeddingChoice(sourceID)
+	providerID, model, on := s.embeddingChoice()
 	if !on {
 		res.Hits = clipHits(mergeHits(fts, nil, nil), limit)
 		return res, nil
@@ -80,14 +74,11 @@ func (s *Service) embedThread(ctx context.Context, id string) error {
 		}
 		return err
 	}
-	providerID, model, on := s.threadEmbeddingChoice(th.ProviderID)
-	indexKey := embeddingIndexKey(providerID, model)
+	providerID, model, on := s.embeddingChoice()
 	if !on {
-		if _, supported := s.embed.(conversationEmbedder); supported {
-			return s.store.DeleteOtherThreadSearchModels(id, "")
-		}
 		return nil
 	}
+	indexKey := embeddingIndexKey(providerID, model)
 	msgs, err := s.store.ListMessages(id)
 	if err != nil {
 		return err

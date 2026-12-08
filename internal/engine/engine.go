@@ -112,6 +112,8 @@ type Engine struct {
 
 	// memory holds one store per project, shared so its lock means something.
 	memory projectMemory
+	// noteRetentionChanged coalesces live policy changes before the next sweep.
+	noteRetentionChanged chan struct{}
 	// reviews tracks the post-turn memory reviews still running, so shutdown
 	// can wait for a write instead of killing it halfway.
 	reviews reviewPool
@@ -174,22 +176,23 @@ func NewWithAnswerRecoveryClock(cfg *config.Config, st *store.Store, pool *provi
 		log = slog.Default()
 	}
 	e := &Engine{
-		cfg:                 cfg,
-		store:               st,
-		pool:                pool,
-		log:                 log,
-		mcp:                 mcpclient.NewManager(log),
-		runtimes:            map[string]*runtime{},
-		subs:                map[string]map[int]*subscriber{},
-		droppedTurns:        map[string]struct{}{},
-		memory:              projectMemory{stores: map[string]*memory.Store{}},
-		reviews:             newReviewPool(),
-		titles:              newTitlePool(),
-		compacts:            newCompactPool(),
-		sessions:            newSessionMemoryPool(),
-		predictions:         newPredictionPool(),
-		answerRecoveryClock: timing.OrReal(clock),
-		sideChats:           make(chan struct{}, sideChatConcurrency),
+		cfg:                  cfg,
+		store:                st,
+		pool:                 pool,
+		log:                  log,
+		mcp:                  mcpclient.NewManager(log),
+		runtimes:             map[string]*runtime{},
+		subs:                 map[string]map[int]*subscriber{},
+		droppedTurns:         map[string]struct{}{},
+		memory:               projectMemory{stores: map[string]*memory.Store{}},
+		noteRetentionChanged: make(chan struct{}, 1),
+		reviews:              newReviewPool(),
+		titles:               newTitlePool(),
+		compacts:             newCompactPool(),
+		sessions:             newSessionMemoryPool(),
+		predictions:          newPredictionPool(),
+		answerRecoveryClock:  timing.OrReal(clock),
+		sideChats:            make(chan struct{}, sideChatConcurrency),
 	}
 	if cfg != nil {
 		e.mcp.SetCatalogDir(cfg.DataDir())
@@ -440,14 +443,10 @@ func (e *Engine) SetThreadProvider(id, providerID, model string) error {
 	if err != nil {
 		return err
 	}
-	if err := e.store.UpdateThread(id, map[string]any{
+	return e.store.UpdateThread(id, map[string]any{
 		"provider_id": prov.ID,
 		"model":       strings.TrimSpace(model),
-	}); err != nil {
-		return err
-	}
-	e.reindex(id)
-	return nil
+	})
 }
 
 // SetThreadReasoning switches a conversation's thinking level from its next
