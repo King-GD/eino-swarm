@@ -65,10 +65,15 @@ export function AppHeader({
   const selectedId = useProjects((s) => s.selectedId)
   const terminalOpen = useTerminal((s) => s.open)
   const thread = threads.find((t) => t.id === activeId)
+  // A draft belongs to the project the user picked; an open conversation
+  // belongs to its own project, never to whatever is selected in the list.
+  const scopeId = activeId ? thread?.project_id : selectedId
+  const project = projectOf(projects, scopeId)
   return (
     <Header
       thread={thread}
-      project={projectOf(projects, thread?.project_id)}
+      project={project}
+      scopePending={Boolean(activeId && !thread) || Boolean(scopeId && !project)}
       status={status}
       waiting={Boolean(status.waiting) || Boolean(activeWake(schedules, activeId))}
       connected={connected || !activeId}

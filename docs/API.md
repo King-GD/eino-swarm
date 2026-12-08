@@ -704,8 +704,7 @@ typeface.
 
 `product.mode` is `fofa` or `local`. Omitting `product` keeps the stored value.
 `fofa` and an empty mode are the default and are not written into the file.
-`local` is written. The desktop account portrait sends `local` or `fofa` on
-each third click. Any other value is `400` with `invalid_product_mode`.
+`local` is written. Any other value returns `400` with `invalid_product_mode`.
 `GET /api/meta` reports the resolved value as `product_mode` (`fofa` or `local`).
 `GET /api/settings` does the same under `product.mode`. Both meta and settings
 also publish `model_policy: {mode, configurable, ready, scope, defaults?, bindings?,
@@ -715,10 +714,11 @@ speech names with that catalog's provider id, label and `catalog_group`. Those
 names are absent from `GET /api/models`. The Settings rows for those three
 functions use this list and still hide a source that has not authorized the
 function. An older response without the field keeps the single
-`account_models.kinds` list. Only the existing
-account-portrait triple-click debug entry changes product mode; there is no normal
-mode selector. A running turn or worker keeps the model it already opened and
-does not block the change. A chat, speech, or decision call that has started
+`account_models.kinds` list. The desktop UI exposes mode switching through the
+account portrait's triple-click debug entry, which opens a confirmation that
+names the target mode. Confirming sends `local` or `fofa` to `PUT /api/settings`.
+A running turn or worker keeps the model it already opened and does not block
+the change. A chat, speech, or decision call that has started
 holds admission until it finishes, and the change returns the existing busy
 error during that call. Semantic indexing resolves its source and then
 continues; the backfill started by a mode save does not keep the next switch
@@ -2021,7 +2021,7 @@ subjects (newest update first), the links between the returned subjects, and
 the first page of to-dos including superseded entries (`limit` applies,
 `offset` and `status` do not). Superseded relationships require `include_history=1`.
 The page and total count reflect the effective graph after legacy-record
-curation. Canvas-only task and project scope markers are built by the client.
+curation.
 
 ```json
 {"owner_id": "pj_ab12…", "revision": 7,

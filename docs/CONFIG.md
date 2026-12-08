@@ -218,7 +218,9 @@ do not inherit the gateway preset. Switching back to gateway restores the
 managed preset.
 
 No normal Settings row switches modes. The account portrait's existing triple-click
-debug entry switches LOCAL/gateway without waiting for a running turn or worker.
+debug entry asks first: a confirmation names the target mode, and Cancel writes
+nothing. Confirming switches LOCAL/gateway without waiting for a running turn or
+worker.
 That turn keeps the model it already opened; the next model lookup uses the new
 source. A model request that has started, and backup, restore or restart, refuse
 the switch with the existing busy error. The portrait says to wait. A config-file

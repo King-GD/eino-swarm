@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { Activity, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 
 import { AccountModelsSync } from "@/components/app/account-models-sync"
 import { EngineStartupBanner } from "@/components/app/engine-startup"
@@ -54,7 +54,7 @@ import { askingThreadIds } from "@/lib/thread-title"
 import { useSideChatScope } from "@/lib/use-side-chat"
 import { toggleLocalePref, useT } from "@/lib/use-t"
 import { isMac, readSidebarOpen, writeSidebarOpen } from "@/lib/utils"
-import { WIDE_WORKSPACE_MIN, WIDE_WORKSPACE_QUERY } from "@/lib/breakpoints"
+import { COMPACT_WORKSPACE_MAX, COMPACT_WORKSPACE_QUERY, WIDE_WORKSPACE_MIN, WIDE_WORKSPACE_QUERY } from "@/lib/breakpoints"
 import { useMediaQuery } from "@/lib/use-media-query"
 import { choosePanel, panelOpenFor, settlePanel, type PanelChoice } from "@/lib/panel-choice"
 import { desktopShell, openLinksNatively } from "@/lib/shell"
@@ -70,6 +70,7 @@ import { openSettings, useCoveredTranscript, useSettingsSheet } from "@/store/se
 import { errorMessage, toastError, useToasts } from "@/store/toasts"
 
 export function App() {
+  const t = useT()
   useEffect(installComposerRecoveryAttribution, [])
   const boot = useApp((s) => s.boot)
   const openNative = openLinksNatively(useApp((s) => s.meta?.capabilities?.open_url), desktopShell())
@@ -97,9 +98,11 @@ export function App() {
     // included. Catch every <a>, not just markdown, so the app is never
     // replaced by a third-party page.
     return attachExternalLinkHandler({
-      openNative: openNative ? (url) => void api.openURL(url) : undefined,
+      openNative: openNative ? (url) => api.openURL(url) : undefined,
+      // A desktop window has no address bar to fall back to.
+      onOpenFailed: openNative ? (url) => toastError(url, { title: t("header.linkFailed") }) : undefined,
     })
-  }, [openNative])
+  }, [openNative, t])
 
   return (
     <TooltipProvider delayDuration={400}>
@@ -139,8 +142,20 @@ function TaskBody({ chat }: { chat: ReactNode }) {
 function AppShell() {
   const t = useT()
   const loginWall = useApp((s) => showLoginGate(s.meta))
-  const [panelChoice, setPanelChoice] = useState<PanelChoice>(null)
-  const [sidebarOpen, setSidebarOpen] = useState(readSidebarOpen)
+  // A window that only briefly narrows must not overwrite the desktop layout.
+  // Each width range keeps its own pick; only the desktop list choice is a
+  // stored preference.
+  const wideWorkspace = useMediaQuery(WIDE_WORKSPACE_QUERY, () => window.innerWidth >= WIDE_WORKSPACE_MIN)
+  const compactWorkspace = useMediaQuery(COMPACT_WORKSPACE_QUERY, () => window.innerWidth <= COMPACT_WORKSPACE_MAX)
+  const [widePanel, setWidePanel] = useState<PanelChoice>(null)
+  const [smallPanel, setSmallPanel] = useState<PanelChoice>(null)
+  const panelChoice = wideWorkspace ? widePanel : smallPanel
+  const setPanelChoice = wideWorkspace ? setWidePanel : setSmallPanel
+  const [desktopList, setDesktopList] = useState(() => readSidebarOpen(true))
+  const [smallList, setSmallList] = useState(false)
+  const sidebarOpen = compactWorkspace ? smallList : desktopList
+  useEffect(() => { if (!compactWorkspace) setSmallList(false) }, [compactWorkspace])
+  useEffect(() => { if (wideWorkspace) setSmallPanel(null) }, [wideWorkspace])
   const [panelTab, setPanelTab] = useState<PanelTab>("agents")
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [projectDialog, setProjectDialog] = useState<ProjectDialogState>()
@@ -207,7 +222,6 @@ function AppShell() {
     }
   }, [activeId])
   const scheduledPane = useApp((s) => s.scheduleInboxOpen)
-  const wideWorkspace = useMediaQuery(WIDE_WORKSPACE_QUERY, () => window.innerWidth >= WIDE_WORKSPACE_MIN)
   const showThreadInspector = useApp((s) => Boolean(s.activeId && (
     s.activeId !== s.freshThreadId || s.status.running || s.transcript.running ||
     visibleManagerBlockCount(s.transcript) > 0 || s.historyHasMore || liveWorkers(s.transcript) > 0
@@ -217,14 +231,28 @@ function AppShell() {
   // until creation has opened that thread.
   const creatingThread = useApp((s) => s.creatingThread)
   useEffect(() => {
-    if (!creatingThread) setPanelChoice((choice) => settlePanel(choice, useApp.getState().activeId))
+    if (!creatingThread) {
+      const settle = (choice: PanelChoice) => settlePanel(choice, useApp.getState().activeId)
+      setWidePanel(settle)
+      setSmallPanel(settle)
+    }
   }, [creatingThread])
+  // Width changes swap which state setter a panel action uses. Holding the
+  // current one in a ref keeps showInspector stable, so a resize cannot replay
+  // the pending trace request or re-run the registered inspector auto-open.
+  const panelPick = useRef(setPanelChoice)
+  useLayoutEffect(() => { panelPick.current = setPanelChoice }, [setPanelChoice])
+  const selectInspectorTab = useCallback((tab: PanelTab) => {
+    const traceFocus = useTraceFocus.getState()
+    if (tab !== "trace" && traceFocus.turnId) traceFocus.clear()
+    setPanelTab(tab)
+  }, [])
   const showInspector = useCallback((tab: PanelTab) => {
     useSideChat.getState().close()
     const app = useApp.getState()
-    setPanelChoice(choosePanel(app.activeId, true, app.creatingThread))
-    setPanelTab(tab)
-  }, [])
+    panelPick.current(choosePanel(app.activeId, true, app.creatingThread))
+    selectInspectorTab(tab)
+  }, [selectInspectorTab])
   useRegisteredInspectorAutoOpen(activeId, showInspector)
   const traceRequest = useTraceFocus((s) => s.request)
   useEffect(() => useTraceFocus.getState().clear(), [activeId])
@@ -239,15 +267,17 @@ function AppShell() {
     if (chat.session) chat.close()
     const app = useApp.getState()
     setPanelChoice(choosePanel(app.activeId, Boolean(chat.session) || !panelOpen, app.creatingThread))
-  }, [panelOpen])
+  }, [panelOpen, setPanelChoice])
 
   const toggleSidebar = useCallback(() => {
-    setSidebarOpen((open) => {
-      const next = !open
-      writeSidebarOpen(next)
-      return next
-    })
-  }, [])
+    if (compactWorkspace) {
+      setSmallList((open) => !open)
+      return
+    }
+    const next = !desktopList
+    writeSidebarOpen(next)
+    setDesktopList(next)
+  }, [compactWorkspace, desktopList])
 
   const focusComposer = useCallback(() => setFocusSignal((n) => n + 1), [])
 
@@ -529,15 +559,18 @@ function AppShell() {
           ) : null}
         </div>
 
-        {panelOpen && !side.shown ? (
+        {/* Keep unsaved notes in the editor when the inspector folds. */}
+        {!side.shown && (panelOpen || panelTab === "memory") ? (
+          <Activity mode={panelOpen ? "visible" : "hidden"}>
             <AppPanel
               tab={panelTab}
               onTabChange={(tab) => {
                 if (tab !== "memory") setFocusSkill(undefined)
-                setPanelTab(tab)
+                selectInspectorTab(tab)
               }}
               focusSkill={focusSkill}
             />
+          </Activity>
         ) : null}
       </ShellColumns>
 

@@ -141,6 +141,11 @@
 
     /* Pairing QR plate. A camera needs a white field even in dark chrome. */
     --qr-plate: 0 0% 100%;
+
+    /* User messages share these tokens across the full and compact transcripts. */
+    --user-bubble-fill: hsl(178 51% 87%);
+    --user-bubble-ink: hsl(185 61% 16%);
+    --user-bubble-edge: hsl(180 95% 37% / .22);
   }
 
   .dark {
@@ -209,6 +214,10 @@
     --diff-del-bg: 0 40% 14%;
 
     --qr-plate: 0 0% 100%;
+
+    --user-bubble-fill: hsl(var(--muted));
+    --user-bubble-ink: hsl(var(--foreground));
+    --user-bubble-edge: transparent;
   }
 
   /* FOFA palette. Colors come from FOFA's main site (var.scss and the home
@@ -249,6 +258,10 @@
     --brand-from: 213 99% 57%;
     --brand-to: 180 96% 48%;
     --brand-mark: 180 95% 37%;
+    /* The reader's own turn reads as a tinted panel rather than a second
+       assistant paragraph. */
+    --user-bubble-fill: color-mix(in srgb, hsl(var(--primary)) 15%, hsl(var(--card)));
+    --user-bubble-ink: hsl(var(--foreground));
 
     /* White rail against the #f9fafb canvas, like FOFA's white nav. */
     --sidebar: 0 0% 100%;
@@ -427,6 +440,9 @@
     --brand-from: 213 99% 57%;
     --brand-to: 180 96% 48%;
     --brand-mark: 214 100% 63%;
+    --user-bubble-fill: hsl(218 44% 18%);
+    --user-bubble-ink: hsl(0 0% 100%);
+    --user-bubble-edge: hsl(213 29% 29%);
 
     /* The rail sits one step below the canvas, like FOFA's #030a17 nav. */
     --sidebar: 222 77% 5%;

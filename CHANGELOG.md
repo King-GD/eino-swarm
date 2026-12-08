@@ -27,21 +27,59 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   backup, model and editor controls keep one width and reach a narrow window.
 - Multiple-choice questions show the recommended option first, with a
   localized parenthetical label and a short reason.
+- Account details show the avatar, account name and connection state together,
+  and the account menu marks each action with an icon.
+- The account portrait's triple-click mode entry asks first and names the target
+  mode, so a stray gesture cannot switch the whole app.
 - Open verified goals show check progress in the goal strip. The completion
   notice opens the original verification command and output on Desktop, Web
   and paired phones.
 - The Chinese Work records graph labels tables, columns and indexes “数据结构”.
-- Work records show directed relationship names on the canvas and in node details.
+- Work records match the EASM canvas and legend interaction: each subject kind
+  appears as white artwork inside its disc and as round kind buttons in the
+  keyboard-navigable legend, node names (`2`-line wrap), open-branch `−` fold
+  badges and cross-branch relation arrows appear on hover, the root subject
+  wears double concentric rings with a glow, each node pair draws at most one
+  straight canvas line while all recorded relationship names live in details,
+  and disconnected groups appear separately. Kind menus hide a kind
+  (re-attaching visible children to their nearest visible ancestor and
+  remembering prior merges) or merge kinds into star-shaped folded `+N` groups
+  around the root with a member detail card and hover-reveal of real ties; a
+  root-only kind stays fixed and switching graphs resets folds.
 - A reply that consists of a current schedule confirmation can be verified
   directly from its tool receipt and saved schedule.
+- The conversation title bar leads with the conversation name, followed by the
+  project or direct-chat label. The jump list numbers the turns and highlights
+  the current turn.
+- The side panel folds below 1120 px and the conversation list below 1040 px.
+  Widening restores the previous layout.
+- User bubbles follow the active palette and theme. Process rows give clearer
+  hover feedback, and answer files have a distinct surface and keyboard focus.
 
 ### Fixed
 
+- The phone stays on the selected computer's page when switching computers
+  times out and offers Retry connection beside the error.
 - Retry on a failed turn replaces that turn's chat error segment instead of
   stacking prior error cards, generation-interruption notices and continue
   notices after each click (Issue #209).
+- The Subjects and relationships button uses the same outline as the other Work records actions.
+- Work records keep recorded relationships, evidence styles and to-do highlights
+  when kinds are grouped. An unverified link cannot fold an unrelated branch,
+  and a wrapped legend leaves room for the graph below it. Keyboard activation
+  moves focus into kind menus, and Android Back closes the menu first. For a
+  pair of subjects, verified evidence now takes priority over unverified history
+  even when the verified arrow only appears on hover. Links to retracted
+  subjects stay dim on hover and after grouping or hiding a kind. Graph updates
+  preserve subsequent pan and zoom gestures. Hover labels keep their wrapping
+  width when zoomed out, and fold badges count the actual members of merged
+  groups and retain subjects whose kind is switched off. Android Back returns
+  from a relationship correction to the full-screen graph before returning to
+  Work records.
 - Paired phones show the microphone and read-aloud controls for the selected
   desktop catalog when the phone's own Gateway account grants those roles.
+- A desktop window that cannot start a browser for an external link says so and
+  leaves the address on screen to copy.
 - Long conversations use less engine memory during briefing refresh, memory
   review and goal continuation. Ordinary history reads skip old recovery
   checkpoint bodies, and briefing refresh scans newly recorded events.

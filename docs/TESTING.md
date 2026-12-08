@@ -563,9 +563,10 @@ additive write that replaces another worker's attributes) and reachability
 cases for confirmation, replay, stale refusal, merge refusal and owner deletion.
 `models/graph/GraphPicture.tla` (`graph-picture-*`) checks the rendered picture.
 An eligible subject stays visible when it stands alone or its neighbor is
-omitted. A scope marker joins the remaining components. The seeded faults
-drop visible subjects, draw a prose node or skip the scope marker. The
-reachability cases exercise a singleton, a hidden bridge and a paged graph.
+omitted. Disconnected groups keep their own subjects and recorded links.
+Seeded failures drop an eligible subject, draw a prose node, add a scope node
+or invent a relationship. Reachability checks cover a singleton, a hidden
+bridge and a paged graph.
 `models/graph/GraphRecord.tla` (`graph-record-*`) checks that an
 ordinary manager may elect to write with a scoped receipt and can publish an
 admissible answer with unrecorded results. Seeded faults bypass write scope
@@ -709,9 +710,22 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   complete graph and the end of the last result reach the screen.
 - Front-end unit tests: `cd frontend && npx vitest run src/lib/graph src/store/graph.test.ts src/components/app/graph`
   cover the ring derivation from to-dos (`analysis.test.ts`), the canvas drawing
-  rules (`graph-canvas.test.ts`), the shared kind catalog and revision frames,
+  rules including kind icons, fold badges, hover emphasis and the opacity of
+  links to retracted subjects (`graph-canvas.test.ts`), the shared kind catalog
+  and revision frames,
   the store's revision/race handling and the read-only panel (to-do order,
   highlight and filter clicks, credential masks, failed read and retry).
+  `view-model.test.ts` covers the spanning forest including a repeated
+  relation, the folded set, descendant counts, what a switched-off kind hides,
+  a merged kind's relation identity and group ids, and the hovered branch;
+  `graph-board.test.tsx` checks that one fold and one kind filter reach both
+  canvases, that a hidden selection moves to the node that still hides it, that
+  parallel relations, scope, unverified and withdrawn marks and to-do or
+  correction highlights survive a merge, and that an unverified link never
+  folds a branch. Lines added by grouping or hiding a kind also inherit
+  retraction from their drawn endpoints. The view model checks that a verified
+  cross-branch relation wins over an unverified link for the same node pair in
+  either order.
 - `TestGraphTraceSourcesCommitOnTheFirstWrite` replays the shape of a support
   Trace through the real HTTP model adapter and Registry with offline results.
   It verifies a source read with a limit followed by one committed graph write
@@ -744,6 +758,13 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   original turn completes with no extra model-history input. One case holds
   the clear request while a separate HTTP request moves the conversation,
   verifies the server conflict, and observes the panel switching owners.
+  One case hides a kind from the real legend, restores it with **Show all
+  kinds** and folds the branch from the badge position the `__graphScene` hook
+  reports, asserting the `__graphHidden` set each time. It also checks that a
+  wheel gesture can zoom after the legend changes links without changing the
+  node count, and checks arrow-key focus and Escape in the full-screen menu.
+  The panel checks that hovering shows the subject name on the canvas and
+  that relationship names remain available in details.
   `frontend/e2e/graph-correction.spec.ts` selects the second occurrence of
   a saved excerpt, checks the exact UTF-8 source range on the saved
   relationship and the updated canvas, then undoes it. It delays a save across
@@ -766,8 +787,11 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   A terminal event received ahead of its admission reply keeps the display idle.
   Run `cd mobile && ZWAI_MOBILE_E2E_PORT=4180 npx playwright test e2e/work-records.spec.ts --output=/absolute/private/phone-graph-results`
   for the real canvas, scope dropdown, replay confirmation, semantic enrichment,
-  split transfers and graph setting using MockLink. The preview server owns
-  its built `dist`; never rebuild it during a case.
+  split transfers and graph setting using MockLink. The Back regression calls
+  the Android bridge and checks that it dismisses the legend menu, full-screen
+  graph and Work records in order. It also checks that finishing a relationship
+  correction leaves the full-screen graph next in the Back stack. The preview
+  server owns its built `dist`; never rebuild it during a case.
 - Packaged iOS layout: run `BindFlowTests/testWorkRecordsScopeAndActions` in a
   private simulator using `mobile/scripts/ios-layout-fixture.py`.
   Set `IOS_LAYOUT_SCENARIO=ios-work-records.swift`, `IOS_LAYOUT_PHONE_MODE=local`,
@@ -8705,7 +8729,7 @@ long enough for Steer; unit tests leave it unset.
 | `e2e/terminal-quotes.spec.ts` | selecting real integrated-terminal text, using the shared Add to chat action, preserving its source context in the current composer draft across refresh, and submitting that reference separately from the user request |
 | `e2e/skill-copy.spec.ts` | a skill copied from one project into another stays on its own file: the copy names where it came from, **Update** brings a later source change across, **Cancel** keeps a local edit when both sides changed, **Replace with source** then takes the source text, and the source file does not gain the local edit |
 | `e2e/library-skills.spec.ts` | a conversation outside a project adds a skill under Shared skills (no Notes); the test identifies that skill from this turn's `memory_review` trace even when other reviews write at the same time, then Copy puts it into a project whose origin says it came from the shared skill library |
-| `e2e/projects.spec.ts` | a project created from the sidebar, a conversation started from the project row that says so with the project name prefixing the title on one line, the review named in the transcript without opening a tab, **View skills** on the project menu opening the Memory tab with that skill expanded and in view (body inside its card, not over Files), the notes in the panel without a reload, the review in the same Full log as the turn, a second conversation starting with the first one's memory, a hand-edited note surviving a reload (Save notes absent until the draft changes), a deleted project taking its conversations with it after a confirm, the Memory tab not leaving a blank Agents pane above the notes or clipping Skills off the window or painting inactive Files beside Memory, Review now saying when there is nothing to review, Tidy skills saying when the catalog is empty (counts, no fake model review) and asking the model when a skill is already there (scan/review, then a reviewed report with a non-zero scanned count), hovering a project row revealing a new-conversation control that starts one in that project rather than Conversations (the folder is not pressed; the open topic is `aria-current`; the folder glyph is open when expanded and closed when collapsed; a running conversation's progress sits in that same icon column; topic names sit under the project name; there is no drag-grip glyph), pinning a project topic to the top across reload, dragging a project pinning that order across reload, a sixth topic in the folder sitting behind **Show more** until it is opened, and a running conversation keeping its sidebar progress after switching to a new conversation (an explicit folder collapse keeps a clipped breathe-dot on the glyph, not a smear) |
+| `e2e/projects.spec.ts` | a project created from the sidebar, a conversation started from the project row that says so with the project name following the conversation title on one line, the review named in the transcript without opening a tab, **View skills** on the project menu opening the Memory tab with that skill expanded and in view (body inside its card, not over Files), the notes in the panel without a reload, the review in the same Full log as the turn, a second conversation starting with the first one's memory, a hand-edited note surviving a reload (Save notes absent until the draft changes), a deleted project taking its conversations with it after a confirm, the Memory tab not leaving a blank Agents pane above the notes or clipping Skills off the window or painting inactive Files beside Memory, Review now saying when there is nothing to review, Tidy skills saying when the catalog is empty (counts, no fake model review) and asking the model when a skill is already there (scan/review, then a reviewed report with a non-zero scanned count), hovering a project row revealing a new-conversation control that starts one in that project rather than Conversations (the folder is not pressed; the open topic is `aria-current`; the folder glyph is open when expanded and closed when collapsed; a running conversation's progress sits in that same icon column; topic names sit under the project name; there is no drag-grip glyph), pinning a project topic to the top across reload, dragging a project pinning that order across reload, a sixth topic in the folder sitting behind **Show more** until it is opened, and a running conversation keeping its sidebar progress after switching to a new conversation (an explicit folder collapse keeps a clipped breathe-dot on the glyph, not a smear) |
 | `e2e/markdown.spec.ts` | the scripted answer paints a tagged `go` fence (Copy code + syntax colour), `$n$` as KaTeX, a GFM table that stays inside the conversation column (not under the side panel), and a heading rendered as a heading while the turn is still Working |
 | `e2e/goal-resume.spec.ts` | `/goal` on the mock provider completes, hides its composer strip and retains the history completion notice without clearing persisted goal/completion fields; reload and reopening keep that state, and setting a new goal displays the strip again |
 | `e2e/schedules.spec.ts` | a standalone wait created from the Scheduled page in the main column (New task opens the right drawer, Task only — the inbox name is generated — Repeat → On an interval, Every (seconds) 60, Add wait; Agents/Files/Trace rail hidden; Expand fills the page (`data-expanded`) then Collapse restores the list), click the row to open the editor, Run now, Escape back to the conversation, unread / Open findings landing on the minted conversation whose title matches that generated name, with a `Scheduled check.` chip and no user bubble of the protocol wrapper; REST create then click-to-edit title/prompt/cadence and Save; a REST `kind=thread` wake on the open conversation showing the composer banner with Run now and Cancel wait, a breathing wait clock on the sidebar row and **Waiting** on the title bar, Cancel wait removing the chip and returning Idle, Run now starting Working, hiding the wait banner, a `Scheduled check.` chip, then Waiting again with the clock once the check finishes. Mock provider, no `ZWAI_MOCK_SCHEDULE_WAKE` |
@@ -10578,9 +10602,14 @@ Native acceptance and gateway producer deployment are separate from these checks
 `mobile/src/lib/use-phone-link-lifecycle.test.tsx` covers switching between two
 PCs without closing either live transport, returning without a new open, full
 cleanup, credential replacement and account revocation. The connection-gate
-regression keeps User center absent while a selected PC connects or awaits its
-engine and restores PC guidance after it is offline. The existing phone Account
-E2E checks readiness and draft retention with this connection notice.
+regression keeps User center absent while a selected PC connects, awaits its
+engine, fails or retries. The phone Account E2E holds a Pairlink handshake
+after switching PCs, then checks the error, automatic retry, switch back before
+the old attempt finishes and explicit retry. The readiness case checks draft
+retention. For packaged iOS, run the [native account-flow fixture](../mobile/README.md#native-account-flow-fixture)
+with `testNativePCHandshakeTimeoutOffersConnectionRetry`. It withholds the
+phone's handshake reply, then releases the next dial to the real relay and
+checks that retry reaches the PC inbox with the original pairing.
 
 ### Phone debug mode switches the selected PC
 

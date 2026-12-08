@@ -88,6 +88,36 @@ final class BindFlowTests: XCTestCase {
     record(app, "account-connected-to-owned-ready-computer")
   }
 
+  func testNativePCHandshakeTimeoutOffersConnectionRetry() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    defer { app.terminate() }
+    try control("review=approved&pc=show&api=off&phone_handshake=hold")
+    app.launch()
+    let login = app.buttons["Sign in"].firstMatch
+    XCTAssertTrue(login.waitForExistence(timeout: 15))
+    login.tap()
+    try browserLogin(app, authorize: true)
+
+    let retry = app.buttons["Retry connection"]
+    XCTAssertTrue(retry.waitForExistence(timeout: 20))
+    XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "handshake timeout")).firstMatch.exists)
+    XCTAssertFalse(app.buttons["Sign out"].exists)
+    XCTAssertFalse(app.buttons["Refresh account"].exists)
+    XCTAssertGreaterThan(try count("phone_handshake_held"), 0)
+    record(app, "pc-handshake-timeout")
+
+    XCTAssertTrue(retry.waitForExistence(timeout: 10))
+    try control("phone_handshake=release")
+    retry.tap()
+    let thread = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Native PC conversation")).firstMatch
+    XCTAssertTrue(thread.waitForExistence(timeout: 15))
+    XCTAssertFalse(retry.exists)
+    XCTAssertFalse(login.exists)
+    XCTAssertEqual(try count("connect"), 1, "Retry must reuse the selected PC pairing")
+    record(app, "pc-after-connection-retry")
+  }
+
   func testNativeDirectChatRetryEditAndCopy() throws {
     continueAfterFailure = false
     let app = XCUIApplication()

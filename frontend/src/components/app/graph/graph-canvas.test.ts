@@ -2,11 +2,15 @@ import { describe, expect, it, vi } from "vitest"
 import { graphPicture } from "@/lib/graph/picture"
 import type { GraphSubject } from "@/lib/graph/types"
 import {
-  drawLabels, drawLink, drawNode, drawPointerArea, parallelLinkBends, ringDash, truncateLabel,
+  BADGE_HIT_RADIUS, BADGE_RADIUS, badgeAt, badgeBox, badgeLabel, drawLabels, drawLink, drawNode, drawPointerArea, drawRelations,
+  NODE_RADIUS, parallelLinkBends, ringDash, truncateLabel, wrapLabel,
   type CanvasLink, type CanvasNode, type DrawState, type Palette,
 } from "./graph-canvas"
 
-const palette: Palette = { text: "t", muted: "m", background: "b", edge: "e", highlight: "h", slot: () => "k" }
+const palette: Palette = {
+  text: "t", muted: "m", background: "b", edge: "e", highlight: "h", relation: "r",
+  slot: () => "k", rootRing: (_slot, alpha) => `ring(${alpha})`,
+}
 const state = (patch: Partial<DrawState> = {}): DrawState => ({ highlighted: new Set(), selected: null, hovered: null, phase: 0, ...patch })
 const node = (patch: Partial<CanvasNode> = {}): CanvasNode => ({ id: "a", label: "a", slot: 0, ring: "settled", radius: 9, x: 0, y: 0, ...patch })
 
@@ -22,6 +26,24 @@ function recorder() {
   } as unknown as CanvasRenderingContext2D
   return { ctx, calls }
 }
+
+/** A canvas that keeps what the draw calls painted, so a test can read the
+ *  badge text, the icon or the alpha the user would end up seeing. */
+function painter() {
+  const calls = { arcs: [] as number[][], images: [] as number[][], texts: [] as string[] }
+  const ctx = {
+    globalAlpha: 1, fillStyle: "", strokeStyle: "", lineWidth: 0, font: "", textAlign: "", textBaseline: "",
+    save() {}, restore() {}, beginPath() {}, fill() {}, stroke() {}, moveTo() {}, lineTo() {}, closePath() {},
+    setLineDash() {},
+    arc(...args: number[]) { calls.arcs.push(args) },
+    fillText(text: string) { calls.texts.push(text) },
+    drawImage(_image: unknown, x: number, y: number, width: number, height: number) { calls.images.push([x, y, width, height]) },
+    measureText(text: string) { return { width: text.length * 8 } },
+  }
+  return { ctx: ctx as unknown as CanvasRenderingContext2D & { globalAlpha: number }, calls }
+}
+
+const image = (width = 22, height = 22) => ({ complete: true, naturalWidth: width, naturalHeight: height }) as HTMLImageElement
 
 describe("the ring around a subject", () => {
   // Dashed means "not analysed yet", so only a settled ring may be solid.
@@ -54,21 +76,160 @@ describe("the ring around a subject", () => {
     expect(marked.calls.alpha).toEqual([])
   })
 
-  it("draws the scope as a diamond with no analysis ring or hit area", () => {
+  it("draws a merged kind's node like any subject: its label carries the count", () => {
+    const plain = painter()
+    drawNode(node(), plain.ctx, 1, state(), palette)
+    const group = painter()
+    drawNode(node({ group: 3 }), group.ctx, 1, state(), palette)
+    expect(group.calls.arcs).toEqual(plain.calls.arcs)
+  })
+
+  it("draws the root node with EASM double concentric rings and soft glow", () => {
+    const strokes: { color: string; blur: number }[] = []
+    const canvas = {
+      globalAlpha: 1, fillStyle: "", strokeStyle: "", shadowColor: "", shadowBlur: 0, lineWidth: 0, lineDashOffset: 0,
+      save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), arc: vi.fn(), fill: vi.fn(), setLineDash: vi.fn(),
+      stroke() { strokes.push({ color: canvas.strokeStyle, blur: canvas.shadowBlur }) },
+    }
+    const ctx = canvas as unknown as CanvasRenderingContext2D
+    drawNode(node({ id: "root" }), ctx, 1, state({ rootId: "root" }), palette)
+    expect(strokes).toEqual([
+      { color: "ring(0.1)", blur: 10 },
+      { color: "ring(0.4)", blur: 0 },
+      { color: "k", blur: 0 },
+    ])
+  })
+
+  it("keeps each hover overlay's color and dims only the retracted strokes and arrowheads", () => {
+    const link = (id: string, retracted: boolean): CanvasLink => ({
+      source: node({ id: "a", x: 0 }), target: node({ id, x: 100 }), retracted,
+    })
+    const strokes: { color: string; alpha: number }[] = []
+    const fills: typeof strokes = []
+    let savedAlpha = 1
+    const canvas = {
+      globalAlpha: 1, strokeStyle: "", fillStyle: "", lineWidth: 0,
+      save() { savedAlpha = canvas.globalAlpha },
+      restore() { canvas.globalAlpha = savedAlpha },
+      beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(),
+      quadraticCurveTo: vi.fn(), closePath: vi.fn(), setLineDash: vi.fn(),
+      stroke() { strokes.push({ color: canvas.strokeStyle, alpha: canvas.globalAlpha }) },
+      fill() { fills.push({ color: canvas.fillStyle, alpha: canvas.globalAlpha }) },
+    }
+    const ctx = canvas as unknown as CanvasRenderingContext2D
+    drawRelations(ctx, 1, state(), palette)
+    expect(strokes).toEqual([])
+    drawRelations(ctx, 1, state({
+      hovered: "a",
+      pathLinks: [link("b", true), link("c", false)],
+      relationLinks: [link("y", true), link("z", false)],
+    }), palette)
+    expect(strokes).toEqual([
+      { color: "h", alpha: 0.4 }, { color: "h", alpha: 1 },
+      { color: "r", alpha: 0.4 }, { color: "r", alpha: 1 },
+    ])
+    expect(fills).toEqual(strokes)
+    expect(canvas.globalAlpha).toBe(1)
+  })
+})
+
+describe("the icon inside a subject", () => {
+  it("paints the kind's artwork on the disc once it has decoded", () => {
+    const ready = painter()
+    drawNode(node({ slot: 3 }), ready.ctx, 1, state({ icons: new Map([[3, image()]]) }), palette)
+    expect(ready.calls.images).toHaveLength(1)
+    expect(ready.calls.images[0][2]).toBeLessThanOrEqual(NODE_RADIUS * 2)
+
+    const loading = painter()
+    drawNode(node({ slot: 3 }), loading.ctx, 1, state({ icons: new Map([[3, { complete: false, naturalWidth: 0 } as HTMLImageElement]]) }), palette)
+    expect(loading.calls.images).toEqual([])
+    const unknownKind = painter()
+    drawNode(node({ slot: 99 }), unknownKind.ctx, 1, state({ icons: new Map([[3, image()]]) }), palette)
+    expect(unknownKind.calls.images).toEqual([])
+  })
+
+})
+
+describe("the fold badge", () => {
+  const folded = state({ descendants: new Map([["a", 3]]), folded: new Set(["a"]) })
+
+  it("quotes the hidden branch by count on the lower-right diagonal clear of the ring", () => {
+    const { ctx, calls } = painter()
+    drawNode(node(), ctx, 1, folded, palette)
+    expect(calls.texts).toEqual(["+3"])
+    expect(badgeLabel(node(), state({ descendants: new Map([["a", 120]]), folded: new Set(["a"]) }))).toBe("99+")
+    const box = badgeBox(node(), 1)
+    expect(box.x).toBeGreaterThan(0)
+    expect(box.y).toBeGreaterThan(0)
+    // The painted badge clears the outer ring and its hit circle touches it.
+    expect(Math.hypot(box.x, box.y) - BADGE_RADIUS).toBeGreaterThan(NODE_RADIUS * 1.35)
+    expect(Math.hypot(box.x, box.y) - BADGE_HIT_RADIUS).toBeCloseTo(NODE_RADIUS * 1.35, 5)
+  })
+
+  it("stays silent on an open branch until hovered, matching EASM", () => {
+    const idle = painter()
+    drawNode(node(), idle.ctx, 1, state({ descendants: new Map([["a", 3]]) }), palette)
+    expect(idle.calls.texts).toEqual([])
+    const selected = painter()
+    drawNode(node(), selected.ctx, 1, state({ descendants: new Map([["a", 3]]), selected: "a" }), palette)
+    expect(selected.calls.texts).toEqual([])
+    const hovered = painter()
+    drawNode(node(), hovered.ctx, 1, state({ descendants: new Map([["a", 3]]), hovered: "a" }), palette)
+    expect(hovered.calls.texts).toEqual(["−"])
+  })
+
+  it("answers only a press on the badge of a painted branch", () => {
+    const open = state({ descendants: new Map([["a", 3]]) })
+    const box = badgeBox(node(), 1)
+    expect(badgeAt([node()], box.x, box.y, 1, open)).toBe("a")
+    expect(badgeAt([node()], 0, 0, 1, open)).toBeNull()
+    expect(badgeAt([node({ hidden: true })], box.x, box.y, 1, open)).toBeNull()
+    // A leaf has no branch to fold, so it carries no badge to press.
+    expect(badgeAt([node()], box.x, box.y, 1, state())).toBeNull()
+  })
+})
+
+describe("what a switched-off subject leaves behind", () => {
+  it("paints no disc, no hit area and no link to it", () => {
+    const painted = painter()
+    drawNode(node({ hidden: true }), painted.ctx, 1, state(), palette)
+    expect(painted.calls.arcs).toEqual([])
+    expect(painted.ctx.fillStyle).toBe("")
+    drawPointerArea(node({ hidden: true }), "rgb(1, 2, 3)", painted.ctx)
+    expect(painted.ctx.fillStyle).toBe("")
     const { ctx, calls } = recorder()
-    const scope = node({ scope: true })
-    drawNode(scope, ctx, 1, state(), palette)
-    expect(ctx.moveTo).toHaveBeenCalledTimes(1)
-    expect(ctx.lineTo).toHaveBeenCalledTimes(3)
-    expect(ctx.arc).not.toHaveBeenCalled()
-    expect(calls.offsets).toEqual([])
-    drawPointerArea(scope, "red", ctx)
-    expect(ctx.fill).toHaveBeenCalledTimes(1)
+    drawLink({ source: node({ id: "a", hidden: true }), target: node({ id: "b", x: 100 }), retracted: false }, ctx, 1, state(), palette)
+    expect(calls.dash).toEqual([])
+  })
+})
+
+describe("hovering a subject", () => {
+  const branch = state({ highlighted: new Set(["a"]), branch: new Set(["b"]) })
+
+  it("lights the hovered branch instead of the focused to-do", () => {
+    const dimmed = painter()
+    drawNode(node({ id: "a" }), dimmed.ctx, 1, branch, palette)
+    expect(dimmed.ctx.globalAlpha).toBe(0.3)
+    const lit = painter()
+    drawNode(node({ id: "b" }), lit.ctx, 1, branch, palette)
+    expect(lit.ctx.globalAlpha).toBe(1)
+  })
+
+  it("dims a link that leaves the branch to EASM's 0.15 alpha and keeps one inside it", () => {
+    const link = (from: string, to: string): CanvasLink => ({
+      source: node({ id: from, x: 0 }), target: node({ id: to, x: 100 }), retracted: false,
+    })
+    const outside = recorder()
+    drawLink(link("a", "c"), outside.ctx, 1, branch, palette)
+    expect(outside.calls.alpha).toEqual([0.15])
+    const inside = recorder()
+    drawLink(link("b", "c2"), inside.ctx, 1, state({ branch: new Set(["b", "c2"]) }), palette)
+    expect(inside.calls.alpha).toEqual([])
   })
 })
 
 describe("links", () => {
-  it("keeps the subjects connected through scope after their old relationship is superseded", () => {
+  it("keeps the subjects after their old relationship is superseded", () => {
     const subjects: GraphSubject[] = ["a", "b"].map(id => ({
       id, kind: "other", name: id, attrs: {}, status: "lead", version: 1, updated_at: "",
     }))
@@ -78,18 +239,18 @@ describe("links", () => {
     })
     expect(picture.subjects).toEqual(subjects)
     expect(picture.links).toEqual([])
-    expect(picture.scope?.representatives).toEqual(["a", "b"])
   })
 
-  it("draws recorded relationships as solid arrows and membership as dashed lines", () => {
+  it("draws recorded relationships as solid arrows, unverified links as dense dotted arrows, and membership as dashed lines", () => {
     const { ctx, calls } = recorder()
     const link: CanvasLink = { source: node({ id: "a", x: 0 }), target: node({ id: "b", x: 100 }), retracted: false }
     drawLink(link, ctx, 1, state(), palette)
     drawLink({ ...link, retracted: true }, ctx, 1, state(), palette)
+    drawLink({ ...link, unverifiedLegacyReplay: true }, ctx, 1, state(), palette)
     drawLink({ ...link, scope: true }, ctx, 1, state(), palette)
-    expect(calls.dash).toEqual([[], [], [4, 3]])
-    expect(calls.alpha).toEqual([0.4])
-    expect(ctx.fill).toHaveBeenCalledTimes(2)
+    expect(calls.dash).toEqual([[], [], [1.5, 3], [3, 2.25]])
+    expect(calls.alpha).toEqual([0.4, 0.65])
+    expect(ctx.fill).toHaveBeenCalledTimes(3)
   })
 
   it("separates reciprocal arrows and keeps each arrowhead at its target", () => {
@@ -111,38 +272,37 @@ describe("links", () => {
 describe("labels", () => {
   const viewport = { left: 0, top: 0, right: 600, bottom: 280 }
   const named = (label: string, x: number, y: number, radius = 9) => node({ id: label, label, x, y, radius })
-  const paint = (nodes: CanvasNode[], focus = state(), bounds = viewport, zoom = 1, links: CanvasLink[] = []) => {
+  const paint = (nodes: CanvasNode[], focus = state(), bounds = viewport, zoom = 1) => {
     const fillText = vi.fn<(label: string, x: number, y: number) => void>()
     const ctx = {
-      save: vi.fn(), restore: vi.fn(), strokeText: vi.fn(), fillText,
-      measureText: (text: string) => ({ width: text.length * 8 }),
+      save: vi.fn(), restore: vi.fn(), strokeText: vi.fn(), fillText, font: "",
+      measureText(this: { font: string }, text: string) {
+        const fontSize = Number.parseFloat(this.font.split(" ")[1])
+        return { width: Array.from(text).length * fontSize * 2 / 3 }
+      },
     } as unknown as CanvasRenderingContext2D
-    drawLabels(ctx, zoom, nodes, bounds, focus, palette, links)
+    drawLabels(ctx, zoom, nodes, bounds, focus, palette)
     return fillText.mock.calls
   }
   const names = (calls: ReturnType<typeof paint>) => calls.map(([label]) => label)
 
-  it("keeps more than 14 names when they fit and recomputes after the canvas narrows", () => {
-    const spread = Array.from({ length: 20 }, (_, i) => named(`n${i}`, 24 + i % 10 * 57, 30 + Math.floor(i / 10) * 70))
-    expect(names(paint(spread))).toEqual(spread.map((n) => n.label))
-    expect(names(paint(spread, state(), { ...viewport, right: 90 }))).toEqual(["n0", "n1", "n10", "n11"])
+  it("draws no labels by default and names only the hovered node, matching EASM", () => {
+    const spread = [named("ordinary", 120, 100), named("highlighted", 220, 100), named("selected", 320, 100), named("hovered", 420, 100)]
+    expect(names(paint(spread))).toEqual([])
+    expect(names(paint(spread, state({ selected: "selected", highlighted: new Set(["highlighted"]) })))).toEqual([])
+    expect(names(paint(spread, state({ hovered: "hovered", selected: "selected", highlighted: new Set(["highlighted"]) })))).toEqual(["hovered"])
   })
 
-  it("leaves node rings clear and gives the available space to the focused label", () => {
-    const crowded = [named("ordinary", 120, 100), named("highlighted", 170, 100), named("selected", 160, 100), named("hovered", 190, 100)]
-    expect(names(paint(crowded.slice(0, 2)))).toEqual(["ordinary"])
-    expect(names(paint(crowded, state({ hovered: "hovered", selected: "selected", highlighted: new Set(["highlighted"]) })))[0]).toBe("hovered")
-    expect(names(paint(crowded, state({ selected: "selected", highlighted: new Set(["highlighted"]) })))[0]).toBe("selected")
-    expect(names(paint(crowded, state({ highlighted: new Set(["highlighted"]) })))[0]).toBe("highlighted")
-    expect(paint([named("blocked", 120, 100), named("ring", 120, 125)]).find(([label]) => label === "blocked")).toBeUndefined()
-  })
-
-  it("hides labels on tiny nodes when zoomed out and keeps them available on focus", () => {
+  it("keeps the hovered node's label readable even when zoomed out", () => {
     const small = named("report.md", 200, 100)
-    expect(names(paint([small], state(), viewport, 0.2))).toEqual([])
-    expect(names(paint([small], state({ selected: small.id }), viewport, 0.2))).toEqual([small.label])
-    expect(names(paint([small], state(), viewport, 0.6))).toEqual([small.label])
-    expect(names(paint([{ ...small, label: "Current task", scope: true }], state(), viewport, 0.2))).toEqual(["Current task"])
+    const zoom = 0.1
+    const bounds = { ...viewport, right: viewport.right / zoom, bottom: viewport.bottom / zoom }
+    expect(names(paint([small], state(), bounds, zoom))).toEqual([])
+    expect(names(paint([small], state({ hovered: small.id }), bounds, zoom))).toEqual([small.label])
+  })
+
+  it("does not name a subject the canvas stopped painting", () => {
+    expect(names(paint([{ ...named("folded", 120, 100), hidden: true }], state({ hovered: "folded" })))).toEqual([])
   })
 
   it("keeps labels on the canvas and skips unplaced nodes", () => {
@@ -154,24 +314,12 @@ describe("labels", () => {
     expect(paint([edge], state({ hovered: edge.id }), { ...viewport, right: 30 })).toEqual([])
   })
 
-  it("shows relation labels without covering nearby rings, node names or scope links", () => {
-    const a = named("left", 80, 100), b = named("right", 240, 100)
-    const links: CanvasLink[] = [
-      { source: a, target: b, label: "maintains", retracted: false, bend: -46 },
-      { source: b, target: a, label: "reports to", retracted: false, bend: -46 },
-      { source: a, target: b, label: "recorded_with", retracted: false, scope: true },
-    ]
-    expect(names(paint([a, b], state(), viewport, 1, links))).toEqual(["left", "right", "maintains", "reports to"])
-    expect(names(paint([a, b], state(), viewport, 0.2, links))).toEqual([])
-    const middle = named("middle", 160, 100, 28)
-    expect(names(paint([a, b, middle], state(), viewport, 1, [{ ...links[0], bend: 0 }]))).toEqual(["left", "right", "middle"])
-  })
-
-  it("places a predicate beside a short diagonal arrow when node names take up its center", () => {
-    const source = named("plan.md", 216, 120), target = named("findings.csv", 150, 154)
-    const calls = paint([source, target], state(), viewport, 1, [{ source, target, label: "produced", retracted: false }])
-    expect(names(calls)).toEqual(["plan.md", "findings.csv", "produced"])
-    expect(calls[2][2]).toBeLessThan(source.y!)
+  it("wraps a long name onto a second line before cutting it", () => {
+    const ctx = { measureText: (text: string) => ({ width: Array.from(text).length * 8 }) } as unknown as CanvasRenderingContext2D
+    expect(wrapLabel(ctx, "short")).toEqual(["short"])
+    const wrapped = wrapLabel(ctx, "a".repeat(40))
+    expect(wrapped).toHaveLength(2)
+    expect(wrapped[1].endsWith("…")).toBe(true)
   })
 
   it("shortens a long name by characters, not bytes", () => {
@@ -198,5 +346,10 @@ describe("the pointer hit area", () => {
     expect(arcs).toHaveLength(1)
     expect(arcs[0].slice(0, 2)).toEqual([3, 4])
     expect(arcs[0][2]).toBeGreaterThan(9 * 1.35)
+
+    drawPointerArea(node({ x: 3, y: 4, radius: 9 }), "rgb(1, 2, 3)", ctx, 1, state({ descendants: new Map([["a", 2]]) }))
+    expect(arcs).toHaveLength(3)
+    expect(arcs[2][0]).toBeGreaterThan(3)
+    expect(arcs[2][1]).toBeGreaterThan(4)
   })
 })

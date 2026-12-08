@@ -64,6 +64,7 @@ type fixture struct {
 	origin, anonymous                 string
 	review                            string
 	api, showPC                       bool
+	holdPhoneHandshake                bool
 	startMode, catalogMode, modelMode string
 	reasoningAdvance                  chan struct{}
 	webMode                           string
@@ -156,6 +157,38 @@ func (f *fixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.HasPrefix(r.URL.Path, "/pairlink/") {
+		if r.URL.Path == "/pairlink/v1/ws" {
+			f.mu.Lock()
+			hold := f.holdPhoneHandshake
+			f.mu.Unlock()
+			for _, subprotocol := range websocket.Subprotocols(r) {
+				if !hold || !strings.HasPrefix(subprotocol, "pairlink.ticket.") {
+					continue
+				}
+				// A phone can open this socket but receives no handshake reply. The
+				// PC keeps its real relay connection, and the next phone dial can succeed.
+				upgrader := websocket.Upgrader{
+					Subprotocols: []string{subprotocol},
+					CheckOrigin: func(r *http.Request) bool {
+						origin := r.Header.Get("Origin")
+						return origin == "capacitor://localhost" || origin == f.origin
+					},
+				}
+				conn, err := upgrader.Upgrade(w, r, nil)
+				if err == nil {
+					defer conn.Close()
+					f.mu.Lock()
+					f.counts["phone_handshake_held"]++
+					f.mu.Unlock()
+					conn.SetReadLimit(1 << 20)
+					_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+					for err == nil {
+						_, _, err = conn.ReadMessage()
+					}
+				}
+				return
+			}
+		}
 		if r.URL.Path == "/pairlink/v1/pairings/redeem" || r.URL.Path == "/pairlink/v1/ws" {
 			f.mu.Lock()
 			kind := "redeem"
@@ -234,6 +267,9 @@ func (f *fixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			if pc := r.URL.Query().Get("pc"); pc != "" {
 				f.showPC = pc == "show"
+			}
+			if handshake := r.URL.Query().Get("phone_handshake"); handshake != "" {
+				f.holdPhoneHandshake = handshake == "hold"
 			}
 			if api := r.URL.Query().Get("api"); api != "" {
 				f.api = api == "on"

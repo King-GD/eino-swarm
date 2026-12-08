@@ -3,6 +3,7 @@ import { usePhoneAccount } from "./gateway-account-shell"
 import { InboxSkeleton } from "./inbox-skeleton"
 import { PcReadyGate } from "./pc-ready-gate"
 import { HostChrome } from "./host-chrome"
+import { Button } from "./ui/button"
 import { t } from "@/lib/i18n"
 import { linkLabel, type SavedLink } from "@/lib/store"
 
@@ -22,11 +23,22 @@ export function PcConnectionGate({ hosts, activeFingerprint, connecting, connect
   const account = usePhoneAccount()
   if (account.mode !== "account") return children
   const selected = hosts.find(host => host.fingerprint === activeFingerprint)
-  const notice = selected && (connecting || connected) ? (
+  const pc = selected ? linkLabel(selected, hosts) : ""
+  const pending = connecting || connected
+  const failure = pending ? undefined : error
+  const status = connected ? "pcWait.restoring" : connecting
+    ? (error ? "pcWait.retrying" : "pcWait.connecting")
+    : "pcWait.disconnected"
+  const notice = selected ? (
     <div data-testid="pc-connection" className="flex h-full min-h-0 flex-col">
-      <h2 className="sr-only">{linkLabel(selected, hosts)}</h2>
-      <p role="status" className="px-4 pt-4 text-sm text-muted-foreground">{t(connected ? "pcWait.restoring" : "scan.connecting")}</p>
-      <InboxSkeleton pending={connecting || connected} error={error} onRetry={onRetry} />
+      <div className="flex flex-col items-start gap-2 px-4 pt-4">
+        <h2 className={failure ? "text-base font-semibold [overflow-wrap:anywhere]" : "sr-only"}>{pc}</h2>
+        {failure
+          ? <p role="alert" className="text-sm text-destructive [overflow-wrap:anywhere]">{failure}</p>
+          : <p role="status" className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{t(status, { pc })}</p>}
+        {!pending ? <Button className="mt-2" onClick={onRetry}>{t("pcWait.retryConnection")}</Button> : null}
+      </div>
+      {pending ? <div aria-hidden="true"><InboxSkeleton pending /></div> : null}
     </div>
   ) : <div className="flex h-full min-h-0 flex-col">
     {error ? <p role="alert" className="px-4 text-sm text-destructive">{error}</p> : null}

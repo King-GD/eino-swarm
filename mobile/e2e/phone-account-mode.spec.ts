@@ -1,5 +1,6 @@
 import { activateComposer } from "./composer-controls"
 import { fixtureCapabilities } from "../src/test/capabilities"
+import { TYPE_HANDSHAKE, unmarshalFrame } from "../src/lib/frame"
 import { test, expect, type Page } from "@playwright/test"
 import { startAccountFixture } from "./account-fixture/browser-fixture"
 
@@ -109,7 +110,7 @@ test("Account waits for its selected PC engine and restores the unchanged draft 
   await expect(page.getByTestId("pc-connection")).toBeVisible()
   await expect(page.getByTestId("gateway-account")).toHaveCount(0)
   await expect(input).toBeHidden()
-  await expect(page.getByText("已连接电脑，正在等待引擎就绪。", { exact: true })).toBeVisible()
+  await expect(page.getByTestId("pc-connection").getByRole("status")).toHaveText("已连接Walkthrough PC，正在等待电脑端应用就绪…")
   await page.screenshot({ path: info.outputPath("account-engine-wait.png") })
   await page.evaluate(() => history.replaceState(null, "", "?mock=1&tick=0&startup=ready"))
   await expect(input).toHaveValue("等待电脑恢复后再发送")
@@ -146,6 +147,72 @@ async function hiddenGateway(page: Page, bindMockPC = false, endpoint?: "respons
   })
   return () => modelRequests
 }
+
+test("switching PCs keeps timeout and retry on the selected computer", async ({ page }, info) => {
+  await hiddenGateway(page, true)
+  let handshakes = 0
+  await page.routeWebSocket("wss://gateway.invalid/**", socket => {
+    socket.onMessage(message => {
+      if (typeof message !== "string" && unmarshalFrame(message).type === TYPE_HANDSHAKE) handshakes++
+    })
+  })
+  await page.clock.install({ time: new Date("2026-10-12T00:00:00Z") })
+  await page.goto("/?mock=1&tick=0")
+  await page.getByRole("button", { name: "返回", exact: true }).click()
+  const first = page.getByRole("tab", { name: "Walkthrough PC" })
+  const next = page.getByRole("tab", { name: "实验室电脑" })
+  const inbox = page.getByTestId("project-stack")
+  const connection = page.getByTestId("pc-connection")
+  const retry = connection.getByRole("button", { name: "重试连接", exact: true })
+  await expect(inbox).toBeVisible()
+  await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 100))
+  await page.evaluate(({ origin, user, device }) => {
+    // Leave the first PC's existing mock connection alive. Only new dials use
+    // the held Pairlink WebSocket until the test enables the mock again.
+    history.replaceState(null, "", "/")
+    const links = JSON.parse(localStorage.getItem("zwai.remote.links") || "[]")
+    links.push({ hubURL: origin, ticket: "b".repeat(64), hostPub: "E".repeat(42) + "A",
+      sessionID: "ab".repeat(16), fingerprint: "lab-fixture", label: "实验室电脑",
+      gatewayOrigin: origin, gatewayOwnerID: user.id, gatewayMobileID: device.id, gatewayHostID: "lab" })
+    localStorage.setItem("zwai.remote.links", JSON.stringify(links))
+    window.dispatchEvent(new Event("zwai.gateway.account"))
+  }, { origin, user, device })
+
+  await next.click()
+  await expect(next).toHaveAttribute("aria-selected", "true")
+  await expect(connection.getByRole("status")).toHaveText("正在连接到实验室电脑…")
+  await expect.poll(() => handshakes).toBe(1)
+  await page.clock.runFor(5_000)
+  await expect(connection.getByRole("alert")).toContainText("handshake timeout")
+  await expect(retry).toBeEnabled()
+  await expect(page.getByRole("button", { name: "退出登录", exact: true })).toHaveCount(0)
+  await expect(page.getByRole("button", { name: "刷新账号", exact: true })).toHaveCount(0)
+  await page.screenshot({ path: info.outputPath("selected-pc-timeout.png"), animations: "disabled" })
+
+  await page.clock.runFor(1_000)
+  await expect(connection.getByRole("status")).toHaveText("正在重试连接实验室电脑…")
+  await expect(retry).toHaveCount(0)
+  await expect.poll(() => handshakes).toBe(2)
+  await first.click()
+  await expect(inbox).toBeVisible()
+  await page.clock.runFor(5_000)
+  await expect(first).toHaveAttribute("aria-selected", "true")
+  await expect(inbox).toBeVisible()
+  await expect(connection).toHaveCount(0)
+  expect(handshakes).toBe(2)
+
+  await next.click()
+  await expect.poll(() => handshakes).toBe(3)
+  await page.clock.runFor(5_000)
+  await expect(retry).toBeEnabled()
+  await page.evaluate(() => history.replaceState(null, "", "/?mock=1&tick=0"))
+  await retry.click()
+  await expect(inbox).toBeVisible()
+  await expect(connection).toHaveCount(0)
+  await expect(page.getByRole("tab", { selected: true })).toBeVisible()
+  expect(await page.evaluate(() => localStorage.getItem("zwai.remote.active"))).toBe("lab-fixture")
+  expect(handshakes).toBe(3)
+})
 
 test("Account streams a Gateway reply from the phone while all PCs are unavailable", async ({ page }) => {
   await hiddenGateway(page)

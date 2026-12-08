@@ -58,3 +58,49 @@ export function SubjectDetail({ subject, ring, t, onClose }: {
     </section>
   )
 }
+
+/** Detail card for a merged kind group node (`kind:<k>`), listing its real
+ *  members and letting the user expand/fold the group or jump to any member. */
+export function GroupDetail({ kind, members, folded, t, onClose, onToggleFold, onPickMember }: {
+  kind: string
+  members: readonly GraphSubject[]
+  folded: boolean
+  t: GraphTranslate
+  onClose: () => void
+  onToggleFold: () => void
+  onPickMember: (id: string) => void
+}) {
+  const title = kindName(kind, t.locale)
+  return (
+    <section aria-label={title} className="rounded-xl border bg-card p-3 text-xs">
+      <header className="flex items-start gap-2">
+        <span aria-hidden className="mt-1 size-2.5 shrink-0 rounded-full" style={{ background: kindCssColor(kind) }} />
+        <div className="min-w-0 flex-1">
+          <p className="m-0 break-words text-sm font-medium">{title}</p>
+          <p className="m-0 text-muted-foreground">{t("graph.groupMembers", { n: members.length })}</p>
+        </div>
+        <button type="button" onClick={onToggleFold}
+          className="min-h-6 shrink-0 rounded-md border px-2 text-[11px] hover:bg-muted">
+          {folded ? t("graph.expandGroup") : t("graph.foldGroup")}
+        </button>
+        <button type="button" aria-label={t("graph.closeDetail")} onClick={onClose}
+          className="grid size-6 place-items-center rounded-md text-muted-foreground hover:text-foreground">
+          <X className="size-4" aria-hidden />
+        </button>
+      </header>
+      {members.length ? (
+        <ul className="m-0 mt-2 grid max-h-48 list-none gap-1 overflow-y-auto p-0">
+          {members.map((member) => (
+            <li key={member.id}>
+              <button type="button" onClick={() => onPickMember(member.id)}
+                className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1 text-left hover:bg-muted">
+                <span className="min-w-0 flex-1 truncate">{member.name}</span>
+                <span className="shrink-0 text-[11px] text-muted-foreground">{t(`graph.status.${member.status}`)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </section>
+  )
+}

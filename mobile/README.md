@@ -107,10 +107,11 @@ Recent desktop/mobile differences are tracked in [the parity audit](../docs/MOBI
 In a paired conversation, **Work records** opens the current task's graph and
 ordered to-dos. The graph and status labels update as new findings and outcomes
 are saved on the paired computer. Arrows show the relationship and direction.
-The legend in the upper-right lists the node colors and kinds
-in the current graph. Tap a to-do to mark what it touched, or a subject to filter
-the list. Use the **Graph scope** dropdown in a project task to switch between
-**Current task** and **Project graph**. **Merge into project** copies committed
+The legend in the upper-right lists the node colors and kinds in the current
+graph. Android Back dismisses an open kind menu or relationship correction
+before closing the full-screen graph or returning to the conversation. Tap a
+to-do to mark what it touched, or a subject to filter the list. Use the **Graph scope** dropdown in a project
+task to switch between **Current task** and **Project graph**. **Merge into project** copies committed
 findings from the current task into the project and keeps the task graph open.
 **Replay into the graph** adds supported results from completed rounds on the
 paired computer without using a model. If the graph already has records, choose
@@ -393,11 +394,13 @@ closed. One tap reveals its complete text; no extra activity-summary fold sits
 above it. Groups with tools retain their compact work summary.
 
 Switching PCs keeps the already-open connections alive and selects only the
-visible PC. Switching back reuses its live connection. A first connection or
-lost connection shows the selected PC's connecting state until its engine is
-ready, without opening User center. Inactive PCs cannot update the visible
-conversation. Removing a PC, changing its credential, signing out or leaving
-the phone page releases the affected connections.
+visible PC. Switching back reuses its live connection. In Account mode, the
+selected PC's page shows the connection and desktop readiness progress. A
+timeout leaves the selected PC and navigation visible and offers **Retry
+connection** between attempts. You can also switch to another PC while waiting.
+Open User center from the menu or avatar to manage your sign-in. Inactive PCs
+cannot update the visible conversation. Removing a PC, changing its credential,
+signing out or leaving the phone page releases the affected connections.
 
 The phone is a compact screen on the same conversation as the desktop: same
 event kinds and seq (`watch` / `unwatch` / `log`), clipped bodies so a frame

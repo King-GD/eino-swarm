@@ -285,3 +285,136 @@ test("home, account and settings share action type and pointer and keyboard feed
   await expect(back).toHaveCSS("font-weight", font.weight)
   await expect(back).toHaveCSS("line-height", font.line)
 })
+
+test("the portrait debug entry names the target mode and can be cancelled", async ({ page, request }, testInfo) => {
+  await fixture(page, request, {
+    ...anonymous, enabled: true, auth_mode: "account", has_token: true,
+    login: { state: "authorized", display_name: "Fixture Account" },
+  })
+  const saves: Array<{ product?: { mode?: string } }> = []
+  await page.route("**/api/settings", async (route) => {
+    if (route.request().method() !== "PUT") return route.fallback()
+    const save = route.request().postDataJSON()
+    saves.push(save)
+    // product-mode.spec.ts covers persistence with its own server.
+    const response = await request.get("/api/settings")
+    const { settings } = await response.json()
+    await route.fulfill({
+      response,
+      json: { settings: { ...settings, product: { ...settings.product, ...save.product } } },
+    })
+  })
+  await page.goto("/")
+  const menu = await accountMenu(page)
+  await menu.getByRole("menuitem", { name: "Account details", exact: true }).click()
+  const panel = page.getByTestId("desktop-account-dialog")
+  const portrait = panel.getByTestId("account-portrait")
+  await portrait.click()
+  await portrait.click()
+  await portrait.click()
+
+  const target = "Switch to gateway mode?"
+  const hint = "Available models and settings depend on the mode."
+  const cancel = panel.getByRole("button", { name: "Cancel", exact: true })
+  const switchMode = panel.getByRole("button", { name: "Switch mode", exact: true })
+  await expect(cancel).toBeFocused()
+  await expect(cancel).toHaveAccessibleDescription(`${target} ${hint}`, { timeout: 4000 })
+  await expect(switchMode).toHaveAccessibleDescription(`${target} ${hint}`)
+  const confirm = panel.getByRole("group", { name: target, exact: true })
+  await expect(confirm).toBeVisible()
+  await expect(confirm).toHaveAccessibleDescription(hint)
+  await page.keyboard.press("Tab")
+  await expect(switchMode).toBeFocused()
+  await page.keyboard.press("Shift+Tab")
+  await expect(cancel).toBeFocused()
+  await page.screenshot({ path: testInfo.outputPath("account-mode-confirm.png"), animations: "disabled" })
+  expect(saves).toEqual([])
+
+  const buttonRowOffset = async () => {
+    const [cancelBox, switchBox] = await Promise.all([cancel.boundingBox(), switchMode.boundingBox()])
+    return switchBox!.y - cancelBox!.y
+  }
+  await expect.poll(buttonRowOffset).toBe(0)
+  for (const width of [520, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect.poll(buttonRowOffset, { timeout: 4000 }).toBeGreaterThan(0)
+  }
+  await page.screenshot({ path: testInfo.outputPath("account-mode-confirm-narrow.png"), animations: "disabled" })
+
+  await cancel.click()
+  await expect(confirm).toHaveCount(0)
+  await expect(portrait).toBeFocused()
+  await expect(portrait).toHaveAccessibleName("Fixture Account")
+  expect(saves).toEqual([])
+
+  // The gesture is only a question: the same three clicks still switch once
+  // the reader confirms the target.
+  await portrait.click()
+  await portrait.click()
+  await portrait.click()
+  const [saved] = await Promise.all([
+    page.waitForResponse((response) => response.url().endsWith("/api/settings") && response.request().method() === "PUT"),
+    switchMode.click(),
+  ])
+  expect(saved.ok()).toBe(true)
+  expect(saves).toHaveLength(1)
+  expect(saves[0]).toMatchObject({ product: { mode: "fofa" } })
+  expect((await (await request.get("/api/meta")).json()).product_mode).toBe("local")
+})
+
+test("a refused system-browser open shows the sign-in address", async ({ page, request }, testInfo) => {
+  const url = "https://account.example/device"
+  await fixture(page, request, {
+    ...anonymous, enabled: true, auth_mode: "account",
+    login: { state: "authorization_pending", user_code: "ABCD-1234", verification_uri: url },
+  })
+  // Only the desktop window advertises open_url; the web harness never does.
+  await page.route("**/api/meta", async (route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    await route.fulfill({ response, json: { ...body, capabilities: { ...body.capabilities, open_url: true } } })
+  })
+  const opened: string[] = []
+  await page.route("**/api/open", async (route) => {
+    opened.push((route.request().postDataJSON() as { url: string }).url)
+    await route.fulfill({ status: 500, json: { error: "no browser on this host" } })
+  })
+
+  await page.goto("/?shell=desktop")
+  const menu = await accountMenu(page)
+  await menu.getByRole("menuitem", { name: "Account details", exact: true }).click()
+  const panel = page.getByTestId("desktop-account-dialog")
+  const link = panel.getByRole("link", { name: "Open sign-in page", exact: true })
+  await expect(link).toHaveAttribute("href", url)
+  await link.click()
+  const notice = page.getByRole("alert").filter({ hasText: "Could not open the link. Copy it into your browser." })
+  await expect(notice.getByText(url, { exact: true })).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath("account-link-refused.png"), animations: "disabled" })
+  expect(opened).toEqual([url])
+  await expect(panel.getByRole("link", { name: url, exact: true })).toBeVisible()
+})
+
+test("an accepted system-browser open leaves the app silent", async ({ page, request }) => {
+  await fixture(page, request, {
+    ...anonymous, enabled: true, auth_mode: "account",
+    login: { state: "authorization_pending", user_code: "ABCD-1234", verification_uri: "https://account.example/device" },
+  })
+  await page.route("**/api/meta", async (route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    await route.fulfill({ response, json: { ...body, capabilities: { ...body.capabilities, open_url: true } } })
+  })
+  const opened: string[] = []
+  await page.route("**/api/open", async (route) => {
+    const url = (route.request().postDataJSON() as { url: string }).url
+    opened.push(url)
+    await route.fulfill({ json: { opened: url } })
+  })
+
+  await page.goto("/?shell=desktop")
+  const menu = await accountMenu(page)
+  await menu.getByRole("menuitem", { name: "Account details", exact: true }).click()
+  await page.getByTestId("desktop-account-dialog").getByRole("link", { name: "Open sign-in page", exact: true }).click()
+  await expect.poll(() => opened).toEqual(["https://account.example/device"])
+  await expect(page.getByRole("alert")).toHaveCount(0)
+})

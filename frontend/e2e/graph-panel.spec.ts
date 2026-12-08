@@ -5,10 +5,11 @@ import { join, sep } from "node:path"
 import type { GraphSubject, GraphView } from "../src/lib/graph/types"
 import { graphFilesModel } from "./graph-file-fixture"
 
-type Scene = { id: string; ring: string; x: number; y: number }
+type Scene = { id: string; ring: string; x: number; y: number; radius: number; badge?: { x: number; y: number } }
 type Stage = HTMLDivElement & {
   __graphScene?: () => Scene[]
   __graphLinks?: () => { from: string; to: string; scope: boolean; unverifiedLegacyReplay?: true }[]
+  __graphHidden?: () => string[]
 }
 
 const subject = (id: string, kind: string, name: string, extra: Partial<GraphSubject> = {}): GraphSubject =>
@@ -218,6 +219,8 @@ test("work records paint linked tool results automatically and allow explicit re
 
   const subjects = page.getByRole("button", { name: "Subjects and relationships", exact: true })
   await expect(subjects).toBeEnabled()
+  const enrichmentBorder = await semantic.evaluate((button) => getComputedStyle(button).borderTopWidth)
+  expect(await subjects.evaluate((button) => getComputedStyle(button).borderTopWidth)).toBe(enrichmentBorder)
   const subjectsAdmission = page.waitForResponse((res) => new URL(res.url()).pathname === `${threadPath}/graph/enrich` && res.request().method() === "POST")
   await subjects.click()
   const focused = await subjectsAdmission
@@ -365,7 +368,11 @@ test("work graphs distinguish IPs and vulnerabilities and explain the visible no
   for (const scope of [panel, page.getByRole("dialog")]) {
     const legend = scope.getByRole("list", { name: "Subject kinds" })
     await expect(legend).toBeVisible()
-    await expect(legend.getByRole("listitem")).toHaveText(["IP", "Vulnerability"])
+    // The artwork names the kind; each entry still quotes how many subjects
+    // of that kind the record holds in its accessible name.
+    const names = await legend.getByRole("listitem").locator("button").evaluateAll((items) =>
+      items.map((item) => item.getAttribute("aria-label")))
+    expect(names).toEqual(["IP · 1", "Vulnerability · 2"])
     const swatches = await legend.getByRole("listitem").locator("[aria-hidden]").evaluateAll((items) =>
       items.map((item) => getComputedStyle(item).backgroundColor))
     expect(swatches[0]).not.toEqual(swatches[1])
@@ -381,9 +388,10 @@ test("work graphs distinguish IPs and vulnerabilities and explain the visible no
         sample.fillRect(0, 0, 1, 1)
         return Array.from(sample.getImageData(0, 0, 1, 1).data)
       })
-      return ((element as Stage).__graphScene?.() ?? []).map(({ id, x, y }) => {
+      return ((element as Stage).__graphScene?.() ?? []).map(({ id, x, y, radius }) => {
+        // Sampled beside the white kind icon, still inside the coloured disc.
         const pixel = Array.from(ctx.getImageData(
-          Math.round(x * canvas.width / canvas.clientWidth),
+          Math.round((x + radius * 0.8) * canvas.width / canvas.clientWidth),
           Math.round(y * canvas.height / canvas.clientHeight), 1, 1,
         ).data)
         return pixel.join(",") === expected[id === "ip" ? 0 : 1].join(",")
@@ -394,8 +402,105 @@ test("work graphs distinguish IPs and vulnerabilities and explain the visible no
   }
 })
 
-test("the compact and full-screen graphs connect records through their task when a legacy phrase split the canvas", async ({ page, request }) => {
-  const title = "Graph connectivity through task scope"
+test("the legend switches a kind off and a fold badge folds its branch", async ({ page, request }) => {
+  const response = await request.post("/api/threads", { data: { title: "Graph legend and folds" } })
+  await expect(response).toBeOK()
+  const { thread } = await response.json()
+  const view: GraphView = {
+    owner_id: thread.id, revision: 1, total: 4, more: false,
+    subjects: [
+      subject("org", "company", "Example Org"),
+      subject("ip", "ip", "203.0.113.7"),
+      subject("host", "domain", "host.example.test"),
+      subject("old", "domain", "old.example.test"),
+    ],
+    links: [
+      { id: "l1", from: "org", to: "ip", rel: "owns" },
+      { id: "l2", from: "org", to: "host", rel: "owns" },
+      { id: "l3", from: "org", to: "old", rel: "was" },
+    ],
+    todos: [],
+  }
+  await page.route(`**/api/threads/${thread.id}/graph?preview=1`, (route) => route.fulfill({ json: view }))
+  await page.goto("/")
+  await page.getByTestId("dest-chats").click()
+  await page.getByRole("button", { name: "Graph legend and folds", exact: true }).click()
+  await page.getByRole("tab", { name: "Work records", exact: true }).click()
+  const panel = page.getByTestId("graph-panel")
+  const stage = panel.getByTestId("graph-stage")
+  const canvas = stage.locator("canvas")
+  // Sorted: the hook answers in layout order, which is not what the fold means.
+  const hidden = async () => (await stage.evaluate((element) => (element as Stage).__graphHidden?.() ?? [])).sort()
+  const ids = async () => (await scene(stage)).map(({ id }) => id).sort()
+  await expect.poll(() => ids()).toEqual(["host", "ip", "old", "org"])
+
+  const legend = panel.getByRole("list", { name: "Subject kinds" })
+  const domains = legend.getByRole("button", { name: /^Domain/ })
+  await expect(domains).toHaveAttribute("data-kind-mode", "show")
+  // Each kind's menu hides or merges it, as the EASM graph's legend does.
+  await domains.click()
+  await page.getByRole("menuitem", { name: "Hide this subject kind" }).click()
+  await expect(legend.getByRole("button", { name: /^Domain/ })).toHaveAttribute("data-kind-mode", "hide")
+  await expect.poll(hidden).toEqual(["host", "old"].sort())
+  // A switched-off kind keeps its place, so switching it on does not relayout.
+  await expect.poll(() => ids()).toEqual(["host", "ip", "old", "org"])
+  await panel.getByRole("button", { name: "Show all kinds" }).click()
+  await expect.poll(hidden).toEqual([])
+
+  // The most connected subject is the branch everything hangs from.
+  const badge = (await scene(stage)).find(({ id }) => id === "org")?.badge
+  expect(badge).toBeDefined()
+  await canvas.click({ position: badge! })
+  await expect.poll(hidden).toEqual(["host", "ip", "old"].sort())
+  await canvas.click({ position: (await scene(stage)).find(({ id }) => id === "org")!.badge! })
+  await expect.poll(hidden).toEqual([])
+
+  // Merging runs last: EASM-style grouping keeps the real members hidden under
+  // their collapsed `kind:domain` group node until the user opens its badge.
+  const visibleIds = async () => {
+    const off = new Set(await hidden())
+    return (await ids()).filter((id) => !off.has(id))
+  }
+  await legend.getByRole("button", { name: /^Domain/ }).click()
+  await page.getByRole("menuitem", { name: "Merge this subject kind" }).click()
+  await expect.poll(() => visibleIds()).toEqual(["ip", "kind:domain", "org"])
+  await expect.poll(hidden).toEqual(["host", "old"])
+  await expect(legend.getByRole("button", { name: /^Domain/ })).toHaveAttribute("data-kind-mode", "merge")
+  await legend.getByRole("button", { name: /^Domain/ }).click()
+  await page.getByRole("menuitem", { name: "Split this subject kind again" }).click()
+  await expect.poll(() => visibleIds()).toEqual(["host", "ip", "old", "org"])
+  await expect.poll(hidden).toEqual([])
+
+  await panel.getByRole("button", { name: "Full screen" }).click()
+  const dialog = page.getByRole("dialog", { name: "Work graph" })
+  const expandedDomains = dialog.getByRole("button", { name: /^Domain/ })
+  await expandedDomains.press("Enter")
+  const menu = page.getByRole("menu", { name: "Domain · 2", exact: true })
+  await expect(menu.getByRole("menuitem", { name: "Hide this subject kind" })).toBeFocused()
+  await page.keyboard.press("ArrowDown")
+  await expect(menu.getByRole("menuitem", { name: "Merge this subject kind" })).toBeFocused()
+  await page.keyboard.press("Escape")
+  await expect(menu).toBeHidden()
+  await expect(expandedDomains).toBeFocused()
+  await page.keyboard.press("Escape")
+  await expect(dialog).toBeHidden()
+
+  // Mark the viewport as user-controlled before the legend changes its links.
+  await canvas.click({ position: { x: 20, y: 20 } })
+  await domains.click()
+  await page.getByRole("menuitem", { name: "Hide this subject kind" }).click()
+  // Hiding leaves the nodes in the layout but removes their edges. The next
+  // wheel gesture must win over the old viewport saved for that update.
+  await expect.poll(() => stage.evaluate((el) => (el as Stage).__graphLinks?.().length)).toBe(1)
+  const radius = async () => (await scene(stage)).find(({ id }) => id === "org")!.radius
+  const beforeWheel = await radius()
+  await canvas.hover()
+  await page.mouse.wheel(0, -200)
+  await expect.poll(radius).toBeGreaterThan(beforeWheel)
+})
+
+test("the compact and full-screen graphs keep disconnected records visible after filtering legacy prose", async ({ page, request }) => {
+  const title = "Graph with disconnected records"
   const response = await request.post("/api/threads", { data: { title } })
   await expect(response).toBeOK()
   const { thread } = await response.json()
@@ -422,19 +527,16 @@ test("the compact and full-screen graphs connect records through their task when
   const panel = page.getByTestId("graph-panel")
   await expect(panel).toContainText("5 subjects · 2 links · Showing 5 of 2500 subjects.")
   for (const area of [panel, page.getByRole("dialog")]) {
-    await expect(area.getByText("Dashed lines without arrows group records within the same task or project.")).toBeVisible()
     const stage = area.getByTestId("graph-stage")
-    const scope = "work-graph-scope"
-    await expect.poll(async () => (await scene(stage)).map(({ id }) => id)).toEqual(["company", "host", "file", "repo", "url", scope])
+    await expect.poll(async () => (await scene(stage)).map(({ id }) => id)).toEqual(["company", "host", "file", "repo", "url"])
     await expect.poll(() => stage.evaluate((el) => (el as Stage).__graphLinks?.())).toEqual([
       { from: "company", to: "host", scope: false }, { from: "repo", to: "url", scope: false },
-      ...["company", "file", "repo"].map((to) => ({ from: scope, to, scope: true })),
     ])
     if (area === panel) await panel.getByRole("button", { name: "Full screen" }).click()
   }
 })
 
-test("an unverified replay arrow stays visible while scope joins the connected components", async ({ page, request }) => {
+test("unverified replay and recorded membership retain distinct line styles", async ({ page, request }) => {
   const title = "Unverified graph history"
   const response = await request.post("/api/threads", { data: { title } })
   await expect(response).toBeOK()
@@ -449,6 +551,7 @@ test("an unverified replay arrow stays visible while scope joins the connected c
     links: [
       { id: "confirmed", from: "desk", to: "room", rel: "confirmed_booking_at" },
       { id: "legacy", from: "room", to: "archive", rel: "listed_in", unverified_legacy_replay: true },
+      { id: "membership", from: "desk", to: "archive", rel: "recorded_with" },
     ],
   }
   await page.route(`**/api/threads/${thread.id}/graph?preview=1`, (route) => route.fulfill({ json: view }))
@@ -471,7 +574,6 @@ test("an unverified replay arrow stays visible while scope joins the connected c
   await page.getByRole("button", { name: title, exact: true }).click()
   await page.getByRole("tab", { name: "Work records", exact: true }).click()
   const panel = page.getByTestId("graph-panel")
-  const scope = "work-graph-scope"
   for (const area of [panel, page.getByRole("dialog")]) {
     const legend = area.getByRole("list", { name: "Link types" })
     await expect(legend.getByRole("listitem")).toHaveText(["Same task or project", "Unverified history"])
@@ -479,8 +581,7 @@ test("an unverified replay arrow stays visible while scope joins the connected c
     await expect.poll(() => stage.evaluate((element) => (element as Stage).__graphLinks?.())).toEqual([
       { from: "desk", to: "room", scope: false },
       { from: "room", to: "archive", scope: false, unverifiedLegacyReplay: true },
-      { from: scope, to: "archive", scope: true },
-      { from: scope, to: "desk", scope: true },
+      { from: "desk", to: "archive", scope: true },
     ])
     await expect.poll(() => stage.locator("canvas").first().evaluate((canvas: HTMLCanvasElement) =>
       (window as unknown as { graphStrokes: (canvas: HTMLCanvasElement) => string[] }).graphStrokes(canvas))).toEqual(
@@ -490,7 +591,7 @@ test("an unverified replay arrow stays visible while scope joins the connected c
   }
 })
 
-test("file names and the directed relationship stay readable on the canvas and follow zoom", async ({ page, request }) => {
+test("file names appear on hover and the directed relationship is readable in details", async ({ page, request }) => {
   const response = await request.post("/api/threads", { data: { title: "Graph file labels" } })
   await expect(response).toBeOK()
   const { thread } = await response.json()
@@ -514,35 +615,33 @@ test("file names and the directed relationship stay readable on the canvas and f
       fillText.apply(this, args)
     }
   })
+  // A fold badge paints a glyph or a count, not a subject name.
   const labels = (stage: Locator) => stage.locator("canvas").evaluate((element) =>
-    (element as HTMLCanvasElement & { labels?: string[] }).labels ?? [])
+    ((element as HTMLCanvasElement & { labels?: string[] }).labels ?? []).filter((text) => !/^(?:[+−]\d*|99\+)$/.test(text)))
 
   await page.goto("/")
   await page.getByTestId("dest-chats").click()
   await page.getByRole("button", { name: "Graph file labels", exact: true }).click()
   await page.getByRole("tab", { name: "Work records", exact: true }).click()
   const panel = page.getByTestId("graph-panel")
-  await expect.poll(() => labels(panel.getByTestId("graph-stage"))).toEqual(["plan.md", "findings.csv", "produced"])
+  await expect.poll(async () => (await scene(panel.getByTestId("graph-stage"))).length).toBe(2)
+  // Default canvas stays uncluttered like EASM: no permanent node labels.
+  await expect.poll(() => labels(panel.getByTestId("graph-stage"))).toEqual([])
 
   await panel.getByRole("button", { name: "Full screen" }).click()
   const dialog = page.getByRole("dialog")
   const stage = dialog.getByTestId("graph-stage")
-  await expect.poll(() => labels(stage)).toEqual(["plan.md", "findings.csv", "produced"])
-  const box = (await stage.boundingBox())!
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
-  await page.mouse.wheel(0, 2500)
-  await expect.poll(() => labels(stage)).toEqual([])
   await expect.poll(async () => (await scene(stage)).length).toBe(2)
+  await expect.poll(() => labels(stage)).toEqual([])
 
-  await dialog.getByRole("button", { name: "Fit graph to view" }).click()
-  await expect.poll(() => labels(stage)).toEqual(["plan.md", "findings.csv", "produced"])
-  // The dialog opening transition and the force layout can move the target.
+  // Hovering names only the hovered subject; clicking opens full details and relationship.
   const stageCanvas = stage.locator("canvas")
   await expect.poll(async () => {
     const plan = (await scene(stage)).find((point) => point.id === "plan")!
     await stageCanvas.hover({ position: { x: plan.x, y: plan.y } })
     return stage.evaluate((el) => (el as HTMLElement).style.cursor)
   }).toBe("pointer")
+  await expect.poll(() => labels(stage)).toEqual(["plan.md"])
   await page.mouse.down()
   await page.mouse.up()
   await expect(dialog.getByRole("region", { name: subjects[0].name })).toBeVisible()

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react"
 import { ChevronDown, ChevronLeft, RefreshCw } from "lucide-react"
 import { GraphBoard } from "../../../frontend/src/components/app/graph/graph-board"
 import { GraphCorrectionDialog } from "../../../frontend/src/components/app/graph/graph-correction-dialog"
@@ -75,6 +75,9 @@ export function PhoneWorkRecords({ link, threadId, projectId, generation, runnin
   const busy = running || Boolean(replay?.pending)
   const replayDisabled = covered || busy || !view
   const occupied = Boolean(view && (view.total || view.subjects.length || view.todos.length))
+  const correctionEnabled = correctionAvailable && !selectedProject && !covered
+  const correctionOpen = Boolean(correction && correctionEnabled && view)
+  const replayOpen = Boolean(!covered && !selectedProject && replay && confirmReplay)
 
   useLayoutEffect(() => {
     correctionScope.current = { link, threadId, generation }
@@ -85,17 +88,25 @@ export function PhoneWorkRecords({ link, threadId, projectId, generation, runnin
     }
   }, [link, threadId, generation])
 
-  const back = useCallback(() => {
-    if (correctionFlight.current) return
-    if (correction) setCorrection(undefined)
-    else if (confirmReplay) setConfirmReplay(false)
-    else onBack()
-  }, [confirmReplay, correction, onBack])
+  const dismissDialog = useCallback(() => {
+    if (correctionFlight.current) return true
+    if (correctionOpen) setCorrection(undefined)
+    else if (replayOpen) setConfirmReplay(false)
+    else return false
+    return true
+  }, [correctionOpen, replayOpen])
+  const back = () => { if (!dismissDialog()) onBack() }
 
+  const backFromRecords = useEffectEvent(() => {
+    if (covered) return false
+    if (!correctionFlight.current) onBack()
+    return true
+  })
+  // Keep this layer below the full-screen graph as its dialogs open and close.
+  useEffect(() => installAndroidBack(() => backFromRecords()), [])
   useEffect(() => {
-    if (covered) return
-    return installAndroidBack(() => { back(); return true })
-  }, [back, covered])
+    if (correctionOpen || replayOpen) return installAndroidBack(dismissDialog)
+  }, [correctionOpen, replayOpen, dismissDialog])
 
   const read = useCallback(async () => {
     if (inFlight.current) return
@@ -188,7 +199,6 @@ export function PhoneWorkRecords({ link, threadId, projectId, generation, runnin
     setReplayError(await replay.start(mode, clearOwner))
   }
 
-  const correctionEnabled = correctionAvailable && !selectedProject && !covered
   const ownsCorrectionScope = () => correctionScope.current?.link === link &&
     correctionScope.current.threadId === threadId && correctionScope.current.generation === generation
 
@@ -265,7 +275,7 @@ export function PhoneWorkRecords({ link, threadId, projectId, generation, runnin
         {phoneGraphText("graph.correctionAdd")}
       </Button> : null}
       {!selectedProject && replay && <>
-        <Dialog open={confirmReplay && !covered} onOpenChange={(open) => setConfirmReplay(open && occupied)}>
+        <Dialog open={replayOpen} onOpenChange={(open) => setConfirmReplay(open && occupied)}>
           <DialogTrigger asChild>
             <Button type="button" variant="outline" className="px-2 text-xs" disabled={replayDisabled}
               title={phoneGraphText("graph.extractHint")} onClick={() => { if (!occupied) void startReplay("local") }}>
@@ -324,6 +334,7 @@ export function PhoneWorkRecords({ link, threadId, projectId, generation, runnin
       {current?.error ? <p role="alert" className="p-3 text-sm text-destructive">{phoneGraphText(current.error)}</p> : null}
       {view ? <GraphBoard key={ownerId} view={view} scope={selectedProject ? "project" : "task"}
         runningTurnId={!selectedProject && running ? runningTurnId : undefined} t={phoneGraphText}
+        visible={!covered} installOverlayBack={covered ? undefined : installAndroidBack}
         onCorrect={correctionEnabled ? openCorrection : undefined}
         highlightedLinkId={selectedProject ? undefined : highlightedLinkId} /> : null}
     </div>

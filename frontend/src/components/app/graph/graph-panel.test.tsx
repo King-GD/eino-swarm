@@ -289,19 +289,14 @@ describe("the work-record panel", () => {
     })
     render(<GraphPanel threadId="th" />)
     await screen.findByTestId("graph-stub")
-    expect(drawn.nodes.filter((node) => !node.scope).map((node) => node.id)).toEqual(["s1", "s2", "s3", "s5", "s7"])
-    const scope = drawn.nodes.find((node) => node.scope)!
-    expect(scope.label).toBe("Current task")
-    expect(drawn.links.filter((link) => !link.scope).map(({ id }) => id)).toEqual(["l1", "l2"])
-    expect(drawn.links.filter((link) => link.scope).map(({ from, to }) => [from, to])).toEqual([
-      [scope.id, "s1"], [scope.id, "s5"], [scope.id, "s7"],
-    ])
+    const ids = ["s1", "s2", "s3", "s5", "s7"]
+    expect(drawn.nodes.map(({ id }) => id)).toEqual(ids)
+    expect(drawn.links.map(({ id }) => id)).toEqual(["l1", "l2"])
     expect(screen.getByText(/5 subjects · 2 links.*Showing 5 of 12 subjects/)).toBeVisible()
-    expect(screen.getByText("Dashed lines without arrows group records within the same task or project.")).toBeVisible()
     fireEvent.click(screen.getByRole("button", { name: "Full screen" }))
     expect(await screen.findByRole("dialog")).toBeInTheDocument()
     expect(screen.getByRole("heading", { name: "Work graph" })).toBeInTheDocument()
-    expect(drawn.nodes.some(({ id }) => id === scope.id)).toBe(true)
+    expect(drawn.nodes.map(({ id }) => id)).toEqual(ids)
   })
 
   it("draws a valid standalone subject without requiring an invented link", async () => {
@@ -315,11 +310,12 @@ describe("the work-record panel", () => {
     expect(screen.getByText("1 subjects · 0 links")).toBeVisible()
   })
 
-  it("removes the scope node when a later revision records the missing relationship", async () => {
+  it("draws a new relationship when its revision arrives", async () => {
     vi.mocked(graphAPI.thread).mockResolvedValue({ ...view, links: [view.links[0]] })
     render(<GraphPanel threadId="th" />)
     await screen.findByTestId("graph-stub")
-    expect(drawn.links.filter((link) => link.scope)).toHaveLength(2)
+    expect(drawn.nodes.map(({ id }) => id)).toEqual(["s1", "s2", "s3"])
+    expect(drawn.links.map(({ id }) => id)).toEqual(["l1"])
 
     vi.mocked(graphAPI.thread).mockResolvedValue({ ...view, revision: view.revision + 1 })
     await act(async () => publishGraphEvent("th", { kind: "revision", ownerId: "th", revision: view.revision + 1 }))
@@ -332,26 +328,21 @@ describe("the work-record panel", () => {
     vi.mocked(graphAPI.thread).mockResolvedValue({ ...view, links: [view.links[0], { ...view.links[1], rel: "recorded_with" }] })
     render(<GraphPanel threadId="th" />)
     await screen.findByTestId("graph-stub")
-    expect(drawn.nodes.some((node) => node.scope)).toBe(false)
+    expect(drawn.nodes.map(({ id }) => id)).toEqual(["s1", "s2", "s3"])
     expect(drawn.links.filter((link) => link.scope).map(({ id }) => id)).toEqual(["l2"])
     expect(screen.getByText("3 subjects · 2 links")).toBeVisible()
-    expect(screen.getByText("Dashed lines without arrows group records within the same task or project.")).toBeVisible()
   })
 
-  it("keeps preview refs from replacing a stored subject or colliding with the scope node", async () => {
+  it("keeps repeated preview refs from replacing a stored subject", async () => {
     vi.mocked(graphAPI.thread).mockResolvedValue({
       ...view,
-      subjects: [view.subjects[0], { ...view.subjects[0], name: "Conflicting preview" }, {
-        ...view.subjects[1], id: "work-graph-scope",
-      }],
+      subjects: [...view.subjects.slice(0, 2), { ...view.subjects[0], name: "Conflicting preview" }],
       links: [],
     })
     render(<GraphPanel threadId="th" />)
     await screen.findByTestId("graph-stub")
-    expect(drawn.nodes.filter((node) => !node.scope).map(({ label }) => label)).toEqual(["Acme", "acme/app"])
-    const scope = drawn.nodes.find((node) => node.scope)!
-    expect(scope.id).not.toBe("work-graph-scope")
-    expect(drawn.links.map(({ from, to }) => [from, to])).toEqual([[scope.id, "s1"], [scope.id, "work-graph-scope"]])
+    expect(drawn.nodes.map(({ label }) => label)).toEqual(["Acme", "acme/app"])
+    expect(drawn.links).toEqual([])
   })
 
   it("reports a failed read and retries on request", async () => {

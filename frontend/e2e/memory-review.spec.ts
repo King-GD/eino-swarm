@@ -98,6 +98,20 @@ test("rejected reviews retain diagnostics; committed changes expose their full d
     await page.screenshot({ path: info.outputPath("review-failure-trace.png"), animations: "disabled" })
     await info.attach("review-failure-trace", { body: JSON.stringify(trace, null, 2), contentType: "application/json" })
 
+    // A completed Trace jump must not take over the editor when the panel reappears.
+    const memoryTab = page.getByRole("tab", { name: "Memory", exact: true })
+    const notes = page.getByLabel("Project notes")
+    const draft = "Draft after inspecting the review."
+    await memoryTab.click()
+    await expect(notes).toHaveValue(stored.text)
+    await notes.fill(draft)
+    await expect(page.getByRole("button", { name: "Save notes" })).toBeEnabled()
+    await page.setViewportSize({ width: 1100, height: 900 })
+    await expect(notes).toBeHidden()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await expect(memoryTab).toHaveAttribute("aria-selected", "true", { timeout: 5_000 })
+    await expect(notes).toHaveValue(draft)
+
     await page.reload()
     await page.getByTestId("dest-projects").click()
     const reloadedProject = page.getByRole("button", { name, exact: true })

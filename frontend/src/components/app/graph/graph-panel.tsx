@@ -171,7 +171,7 @@ function ExtractButton({ threadId, view, busy, label, hint, onExtract, onEnrich 
         onClick={() => void onEnrich(threadId)}>
         {t("graph.enrich")}
       </Button>
-      <Button type="button" variant="ghost" size="sm" title={t("graph.subjectsAndLinksHint")} disabled={disabled}
+      <Button type="button" variant="outline" size="sm" title={t("graph.subjectsAndLinksHint")} disabled={disabled}
         onClick={() => void onEnrich(threadId, graphSubjectsAndLinks)}>
         {t("graph.subjectsAndLinks")}
       </Button>

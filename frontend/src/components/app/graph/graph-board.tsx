@@ -1,5 +1,5 @@
 import { Maximize2, X } from "lucide-react"
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../ui/dialog"
 import { ringStates, todoFootprint, todosForSubject } from "../../../lib/graph/analysis"
 import { kindName, kindSlot } from "../../../lib/graph/kinds"
@@ -7,14 +7,21 @@ import { GRAPH_SCOPE_RELATION, graphPicture } from "../../../lib/graph/picture"
 import { isCorrectableGraphLink, isStoredGraphSubject, type GraphCorrectionDraft } from "../../../lib/graph/corrections"
 import type { GraphSubject, GraphView as GraphData } from "../../../lib/graph/types"
 import type { GraphTranslate } from "../../../lib/messages-graph"
+import {
+  allKindsMerged, applyKindModes, collapsedHidden, drawnIds, kindCounts, kindMode, mergeAllKinds,
+  SHOW_ALL_KINDS, subjectTree, toggleCollapsed, toggleKindMerged, toggleKindVisible, unmergeAllKinds, visibleAncestor,
+  type KindModes,
+} from "../../../lib/graph/view-model"
 import { GraphView, type ViewLink, type ViewNode } from "./graph-view"
-import { SubjectDetail } from "./subject-detail"
+import type { InstallOverlayBack } from "./kind-legend"
+import { GroupDetail, SubjectDetail } from "./subject-detail"
 import { TodoList } from "./todo-list"
 
-/** The desktop and phone draw the same snapshot. The scope node groups
- *  disconnected records by ownership and stays outside subject details,
- *  to-do highlights and counts of stored links. */
-export function GraphBoard({ view, scope, runningTurnId, visible = true, connected = true, t, onCorrect, highlightedLinkId }: {
+/** No fold and no switched-off kind: the picture the records alone describe. */
+const OPEN_VIEW = new Set<string>()
+
+/** The desktop and phone draw the same snapshot. */
+export function GraphBoard({ view, scope, runningTurnId, visible = true, connected = true, t, onCorrect, highlightedLinkId, installOverlayBack }: {
   view: GraphData
   scope: "task" | "project"
   runningTurnId?: string
@@ -23,29 +30,140 @@ export function GraphBoard({ view, scope, runningTurnId, visible = true, connect
   t: GraphTranslate
   onCorrect?: (draft: GraphCorrectionDraft) => void
   highlightedLinkId?: string
+  installOverlayBack?: InstallOverlayBack
 }) {
   const [selected, setSelected] = useState<string | null>(null)
   const [focusedTodo, setFocusedTodo] = useState<string | null>(null)
   const [expanded, setExpanded] = useState(false)
+  useEffect(() => {
+    if (visible && expanded) return installOverlayBack?.(() => { setExpanded(false); return true })
+  }, [visible, expanded, installOverlayBack])
+  // Folding and switching a kind off are views of the same saved records. They
+  // live here because the side panel and the enlarged dialog draw one picture.
+  const [modes, setModes] = useState<KindModes>(SHOW_ALL_KINDS)
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(OPEN_VIEW)
+  // Merged kind groups start folded with `+N`; only groups the user clicked to
+  // open are remembered, matching EASM.
+  const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(OPEN_VIEW)
+  // Switching to a different task/project graph starts with a fresh tree,
+  // matching EASM's subject-change reset; live revisions of the same graph keep folds.
+  const ownerKey = `${scope}:${view.owner_id}`
+  const previousOwner = useRef(ownerKey)
+  useEffect(() => {
+    if (previousOwner.current === ownerKey) return
+    previousOwner.current = ownerKey
+    setCollapsed(OPEN_VIEW)
+    setOpenGroups(OPEN_VIEW)
+    setSelected(null)
+    setFocusedTodo(null)
+  }, [ownerKey])
   const graph = useMemo(() => graphPicture({ subjects: view.subjects, links: view.links }), [view.subjects, view.links])
   const { subjects, links } = graph
   const todos = useMemo(() => [...view.todos].sort((a, b) => a.position - b.position), [view.todos])
-  const scopeLabel = t(scope === "task" ? "graph.taskScope" : "graph.projectScope")
-  const picture = usePicture(graph, todos, runningTurnId, focusedTodo, scopeLabel)
-  const highlighted = useMemo(() => {
-    const edge = links.find((link) => link.id === highlightedLinkId)
-    return edge ? new Set([...picture.highlighted, edge.from, edge.to]) : picture.highlighted
-  }, [highlightedLinkId, links, picture.highlighted])
-  const scopeDescription = picture.edges.some((edge) => edge.scope) ? t("graph.scopeLinks") : undefined
+  const picture = usePicture(graph, todos, runningTurnId, focusedTodo)
   const linkLegendEntries: { kind: "scope" | "unverified"; label: string }[] = []
-  if (scopeDescription) linkLegendEntries.push({ kind: "scope", label: t("graph.scopeLink") })
+  if (picture.edges.some((edge) => edge.scope)) linkLegendEntries.push({ kind: "scope", label: t("graph.scopeLink") })
   if (picture.edges.some((edge) => edge.unverifiedLegacyReplay)) {
     linkLegendEntries.push({ kind: "unverified", label: t("graph.unverifiedReplayLink") })
   }
-  const legend = [...new Set(subjects.map((subject) => subject.kind))]
+  const sourceTree = useMemo(
+    () => subjectTree(picture.nodes, picture.edges.filter((edge) => !edge.unverifiedLegacyReplay)),
+    [picture.nodes, picture.edges],
+  )
+  const source = useMemo(() => ({ tree: sourceTree, edges: picture.edges }), [sourceTree, picture.edges])
+  // EASM-style grouping: each merged kind hangs from a group node tied directly
+  // to the root with its real members below it, starting folded with `+N`.
+  const applied = useMemo(() => applyKindModes(
+    picture.nodes,
+    picture.edges,
+    sourceTree,
+    modes,
+    (from, to, id) => ({
+      id, from, to, classification: true as const,
+      retracted: picture.retractedSubjects.has(from) || picture.retractedSubjects.has(to),
+    }),
+  ), [picture.nodes, picture.edges, picture.retractedSubjects, sourceTree, modes])
+  const canvasEdges = applied.edges
+  const canvasNodes = useMemo<ViewNode[]>(() => applied.nodes.map((node) => {
+    const original = picture.nodes.find((painted) => painted.id === node.id)
+    if (original) return original
+    const kind = node.kind ?? ""
+    return {
+      id: node.id, kind, slot: kindSlot(kind), ring: "settled",
+      label: kindName(kind, t.locale), group: node.group ?? 0,
+    }
+  }), [applied.nodes, picture.nodes, t.locale])
+  const fold = useMemo(() => {
+    const counts = applied.descendants
+    const activeCollapsed = new Set(collapsed)
+    for (const [gid, kind] of applied.groups) if (!openGroups.has(kind)) activeCollapsed.add(gid)
+    for (const id of activeCollapsed) if (!(counts.get(id) ?? 0)) activeCollapsed.delete(id)
+    const hidden = collapsedHidden(applied.tree, activeCollapsed)
+    // The tree's root stays drawn: a picture with no anchor says nothing.
+    return {
+      tree: applied.tree, activeCollapsed, hidden, counts,
+      drawn: drawnIds(canvasNodes, modes, hidden, applied.tree.rootId),
+    }
+  }, [applied.tree, applied.groups, applied.descendants, canvasNodes, collapsed, openGroups, modes])
+  // A folded group stands for its hidden members, so to-do and corrected-link
+  // highlights land on the visible ancestor until the group is expanded.
+  const highlighted = useMemo(() => {
+    const ids = new Set<string>()
+    const mark = (id: string) => {
+      const target = fold.drawn.has(id) ? id : visibleAncestor(fold.tree, id, fold.drawn)
+      if (target) ids.add(target)
+    }
+    for (const id of picture.highlighted) mark(id)
+    const edge = links.find((link) => link.id === highlightedLinkId)
+    if (edge) {
+      mark(edge.from)
+      mark(edge.to)
+    }
+    return ids
+  }, [highlightedLinkId, links, fold.drawn, fold.tree, picture.highlighted])
+  const countsByKind = useMemo(() => kindCounts(picture.nodes), [picture.nodes])
+  // A kind that holds only the anchor root cannot be hidden or merged away,
+  // matching EASM's non-hideable/non-mergeable root anchor.
+  const fixedRootKind = useMemo(() => {
+    const rootKind = sourceTree.rootId ? picture.nodes.find((node) => node.id === sourceTree.rootId)?.kind : undefined
+    return rootKind && countsByKind.get(rootKind) === 1 ? rootKind : undefined
+  }, [sourceTree.rootId, picture.nodes, countsByKind])
+  const legend = useMemo(() => [...new Set(subjects.map((subject) => subject.kind))]
     .sort((a, b) => kindSlot(a) - kindSlot(b))
-    .map((kind) => ({ kind, label: kindName(kind, t.locale) }))
+    .map((kind) => ({ kind, label: kindName(kind, t.locale), count: countsByKind.get(kind) ?? 0 })),
+  [subjects, countsByKind, t.locale])
+  const changeModes = (next: KindModes) => {
+    setModes(next)
+    setOpenGroups((open) => new Set([...open].filter((kind) => kindMode(next, kind, fixedRootKind) === "merge")))
+  }
+  const toggleKind = (kind: string) => changeModes(toggleKindVisible(modes, kind, fixedRootKind))
+  const mergeKind = (kind: string) => changeModes(toggleKindMerged(modes, kind, fixedRootKind))
+  const mergeAll = () => {
+    const kinds = legend.map((entry) => entry.kind)
+    changeModes(allKindsMerged(modes, kinds, fixedRootKind) ? unmergeAllKinds(modes) : mergeAllKinds(modes))
+  }
+  const showAllKinds = () => changeModes(SHOW_ALL_KINDS)
+  const toggleFold = (id: string) => {
+    const groupKind = applied.groups.get(id)
+    if (groupKind !== undefined) {
+      setOpenGroups((current) => toggleCollapsed(current, groupKind))
+      return
+    }
+    setCollapsed((current) => toggleCollapsed(current, id))
+  }
+  // A selection never points at a node the canvas stopped painting.
+  useEffect(() => {
+    setSelected((current) => (current && !fold.drawn.has(current)
+      ? visibleAncestor(fold.tree, current, fold.drawn) : current))
+  }, [fold])
+  const truncated = view.more && view.subjects.length < view.total
   const selectedSubject = subjects.find((subject) => subject.id === selected)
+  const selectedGroupKind = selected ? applied.groups.get(selected) : undefined
+  const selectedGroupMembers = useMemo(() => {
+    if (!selected || !selectedGroupKind) return [] as GraphSubject[]
+    const memberIds = new Set(applied.tree.children.get(selected) ?? [])
+    return subjects.filter((subject) => memberIds.has(subject.id))
+  }, [selected, selectedGroupKind, applied.tree, subjects])
   const subjectIDs = useMemo(() => new Set(subjects.filter(isStoredGraphSubject).map((subject) => subject.id)), [subjects])
   const relationships = selectedSubject ? links.filter((link) => link.rel !== GRAPH_SCOPE_RELATION &&
     (link.from === selectedSubject.id || link.to === selectedSubject.id)) : []
@@ -54,16 +172,36 @@ export function GraphBoard({ view, scope, runningTurnId, visible = true, connect
   const focus = (id: string | null) => { setFocusedTodo(id); if (id) setSelected(null) }
 
   const canvas = (large: boolean) => (
-    <GraphView nodes={picture.nodes} links={picture.edges} highlighted={highlighted} selected={selected}
+    <GraphView nodes={canvasNodes} links={canvasEdges} highlighted={highlighted} selected={selected}
       active={visible && (large ? expanded : !expanded)} fill={large} legend={legend}
+      installOverlayBack={installOverlayBack}
+      modes={modes} fixedKind={fixedRootKind} tree={fold.tree} source={source} groups={applied.groups}
+      folded={fold.activeCollapsed} hiddenByCollapse={fold.hidden} descendants={fold.counts} drawn={fold.drawn}
+      onToggleKind={toggleKind} onMergeKind={mergeKind} onMergeAllKinds={mergeAll} onShowAllKinds={showAllKinds} onToggleFold={toggleFold}
       linkLegend={{ name: t("graph.linkLegend"), entries: linkLegendEntries }}
-      text={{ graph: t("graph.graph"), legend: t("graph.legend"), empty: t("graph.empty"), fit: t("graph.fit"), zoomIn: t("graph.zoomIn"), zoomOut: t("graph.zoomOut") }}
+      text={{
+        graph: t("graph.graph"), legend: t("graph.legend"), empty: t("graph.empty"), fit: t("graph.fit"),
+        zoomIn: t("graph.zoomIn"), zoomOut: t("graph.zoomOut"),
+        hideKind: t("graph.hideKind"), showKind: t("graph.showKind"), showAllKinds: t("graph.showAllKinds"),
+        mergeKind: t("graph.mergeKind"), unmergeKind: t("graph.unmergeKind"),
+        mergeAllKinds: t("graph.mergeAllKinds"), unmergeAllKinds: t("graph.unmergeAllKinds"),
+        kindHidden: t("graph.kindHidden"), kindMerged: t("graph.kindMerged"),
+        hiddenKinds: (n) => t("graph.hiddenKinds", { n }),
+        mergedKinds: (n) => t("graph.mergedKinds", { n }),
+      }}
       onSelect={select} />
   )
   const details = (
     <>
       {selectedSubject ? (
         <SubjectDetail subject={selectedSubject} ring={picture.rings.get(selectedSubject.id) ?? "unanalyzed"} t={t} onClose={() => setSelected(null)} />
+      ) : selected && selectedGroupKind ? (
+        <GroupDetail kind={selectedGroupKind} members={selectedGroupMembers} folded={fold.activeCollapsed.has(selected)} t={t}
+          onClose={() => setSelected(null)} onToggleFold={() => toggleFold(selected)}
+          onPickMember={(memberId) => {
+            setOpenGroups((current) => new Set(current).add(selectedGroupKind))
+            setSelected(memberId)
+          }} />
       ) : null}
       {relationships.length ? <section aria-label={t("graph.correctionRelationships")}
         className="rounded-xl border bg-card p-3">
@@ -95,7 +233,7 @@ export function GraphBoard({ view, scope, runningTurnId, visible = true, connect
       <div className="flex items-center justify-between gap-2">
         <p className="m-0 text-[11px] text-muted-foreground">
           {t("graph.counts", { subjects: subjects.length, links: links.length })}
-          {view.more && view.subjects.length < view.total ? ` · ${t("graph.truncated", { shown: subjects.length, total: view.total })}` : ""}
+          {truncated ? ` · ${t("graph.truncated", { shown: subjects.length, total: view.total })}` : ""}
         </p>
         <button type="button" className="grid size-7 place-items-center rounded-md border bg-card text-muted-foreground hover:border-primary hover:text-primary"
           aria-label={t("graph.expand")} title={t("graph.expand")} onClick={() => setExpanded(true)}>
@@ -103,14 +241,14 @@ export function GraphBoard({ view, scope, runningTurnId, visible = true, connect
         </button>
       </div>
       {!connected ? <p role="status" className="m-0 text-[11px] text-muted-foreground">{t("graph.disconnected")}</p> : null}
-      {scopeDescription ? <p className="m-0 text-[11px] text-muted-foreground">{scopeDescription}</p> : null}
       {canvas(false)}
+      {truncated && fold.activeCollapsed.size > 0 ? <p className="m-0 text-[11px] text-muted-foreground">{t("graph.foldLoadedOnly")}</p> : null}
       {!expanded && details}
       <Dialog open={expanded} onOpenChange={setExpanded}>
         <DialogContent className="flex h-[94dvh] w-[96vw] max-w-none flex-col gap-0 overflow-hidden p-0">
           <header className="shrink-0 border-b px-5 py-4 pr-12">
             <DialogTitle>{t("graph.graph")}</DialogTitle>
-            <DialogDescription className={scopeDescription ? "mt-1 text-xs" : "sr-only"}>{scopeDescription ?? t("graph.expand")}</DialogDescription>
+            <DialogDescription className="sr-only">{t("graph.expand")}</DialogDescription>
           </header>
           <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto p-4 md:grid-cols-[minmax(0,1.7fr)_minmax(280px,0.9fr)] md:overflow-hidden">
             <div className="min-h-[70dvh] md:min-h-0">{canvas(true)}</div>
@@ -122,39 +260,30 @@ export function GraphBoard({ view, scope, runningTurnId, visible = true, connect
   )
 }
 
-function usePicture({ subjects, links, scope }: ReturnType<typeof graphPicture>, todos: GraphData["todos"], runningTurnId: string | undefined, focusedTodo: string | null, scopeLabel: string) {
+function usePicture({ subjects, links }: ReturnType<typeof graphPicture>, todos: GraphData["todos"], runningTurnId: string | undefined, focusedTodo: string | null) {
   const rings = useMemo(() => ringStates(subjects, todos, runningTurnId), [subjects, todos, runningTurnId])
-  const nodes = useMemo<ViewNode[]>(() => {
-    const result: ViewNode[] = subjects.map((subject) => ({
-      id: subject.id,
-      label: subject.kind === "file" ? subject.name.split(/[/\\]/).filter(Boolean).pop() ?? subject.name : subject.name,
-      slot: kindSlot(subject.kind), ring: rings.get(subject.id) ?? "unanalyzed",
-    }))
-    if (scope) result.push({ id: scope.id, label: scopeLabel, slot: 0, ring: "settled", scope: true })
-    return result
-  }, [subjects, rings, scope, scopeLabel])
-  const edges = useMemo<ViewLink[]>(() => {
-    const retracted = new Set(subjects.filter((subject) => subject.status === "retracted").map((subject) => subject.id))
-    const result: ViewLink[] = links.map((link) => ({
+  const nodes = useMemo<ViewNode[]>(() => subjects.map((subject) => ({
+    id: subject.id, kind: subject.kind,
+    label: subject.kind === "file" ? subject.name.split(/[/\\]/).filter(Boolean).pop() ?? subject.name : subject.name,
+    slot: kindSlot(subject.kind), ring: rings.get(subject.id) ?? "unanalyzed",
+  })), [subjects, rings])
+  const { edges, retractedSubjects } = useMemo(() => {
+    const retractedSubjects = new Set(subjects.filter((subject) => subject.status === "retracted").map((subject) => subject.id))
+    const edges = links.map<ViewLink>((link) => ({
       id: link.id, from: link.from, to: link.to,
       label: link.rel === GRAPH_SCOPE_RELATION ? undefined : link.rel,
-      retracted: retracted.has(link.from) || retracted.has(link.to),
+      retracted: retractedSubjects.has(link.from) || retractedSubjects.has(link.to),
       scope: link.rel === GRAPH_SCOPE_RELATION ? true : undefined,
       unverifiedLegacyReplay: link.rel !== GRAPH_SCOPE_RELATION && link.unverified_legacy_replay,
     }))
-    if (scope) {
-      for (const to of scope.representatives) {
-        result.push({ id: `${scope.id}-${to}`, from: scope.id, to, retracted: false, scope: true })
-      }
-    }
-    return result
-  }, [subjects, links, scope])
+    return { edges, retractedSubjects }
+  }, [subjects, links])
   const names = useMemo(() => new Map(subjects.map((subject) => [subject.id, subject.name])), [subjects])
   const highlighted = useMemo(() => {
     const todo = todos.find((candidate) => candidate.id === focusedTodo)
     return todo ? todoFootprint(todo, subjects, links) : new Set<string>()
   }, [todos, focusedTodo, subjects, links])
-  return { rings, nodes, edges, names, highlighted }
+  return { rings, nodes, edges, retractedSubjects, names, highlighted }
 }
 
 function TodoSection({ todos, names, selected, focused, runningTurnId, t, onClear, onFocus }: {

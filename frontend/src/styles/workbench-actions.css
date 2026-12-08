@@ -47,6 +47,23 @@
     }
   }
 }
+.wb-thread-work > button, .wb-wait-toggle { border-radius: 8px; }
+.wb-thread-work > button:hover, .wb-wait-toggle:hover { background-color: var(--wb-wash); }
+.wb-thread-work > div, .wb-wait-rows, [data-slot=process-content] {
+  border-inline-start: 1px solid color-mix(in srgb, var(--wb-ink) 42%, var(--wb-seam));
+}
+[data-slot=process-content] { margin-inline-start: 7px; padding-inline-start: 12px; }
+
+[data-final-answer] [data-slot=workspace-file-link] {
+  max-inline-size: 100%; padding: .1em .45em; border-radius: 8px;
+  background-color: var(--wb-wash); box-shadow: inset 0 0 0 1px var(--wb-seam);
+  text-decoration: none;
+}
+[data-final-answer] [data-slot=workspace-file-link]:hover { color: var(--wb-ink); }
+[data-final-answer] [data-slot=workspace-file-link]:focus-visible {
+  outline: 2px solid var(--wb-ink); outline-offset: 2px;
+}
+
 .wb-menu, [data-composer-popup] {
   border: 1px solid var(--wb-seam); border-radius: var(--wb-menu-radius);
   background: hsl(var(--popover)); box-shadow: var(--wb-overlay-shadow);
@@ -62,3 +79,31 @@
   top: 10px; right: 10px; border-radius: var(--wb-control-radius); opacity: 1; color: hsl(var(--muted-foreground));
 }
 .wb-account-panel [data-settings-row] { padding-inline: 0; }
+/* Account details read as one identity block, then its roles and actions. */
+.wb-account-panel [data-settings-group], .wb-account-roles {
+  border: 1px solid var(--settings-rule); border-radius: var(--wb-menu-radius); padding-inline: calc(var(--spacing) * 3.5);
+}
+.wb-account-identity {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--spacing) * 3);
+  padding: calc(var(--spacing) * 3.5) calc(var(--spacing) * 4);
+  border-radius: var(--wb-menu-radius);
+  background: var(--wb-wash);
+}
+.wb-account-identity > button { background: var(--wb-paper); color: var(--wb-ink); }
+.wb-account-roles { overflow-wrap: anywhere; }
+.wb-account-roles > * { padding-block: calc(var(--spacing) * 2.5); }
+.wb-account-roles > label { border-top: 1px solid var(--settings-rule); }
+.wb-account-roles input { accent-color: var(--wb-ink); }
+.wb-account-mode {
+  display: grid; gap: calc(var(--spacing) * 1.5); padding: calc(var(--spacing) * 3) calc(var(--spacing) * 3.5);
+  border: 1px solid var(--settings-rule); border-radius: var(--radius-lg); background: var(--settings-quiet);
+}
+.wb-account-mode-actions { display: flex; justify-content: end; gap: calc(var(--spacing) * 2); margin-top: calc(var(--spacing) * 1.5); }
+.wb-account-actions { padding-top: calc(var(--spacing) * 3.5); border-top: 1px solid var(--settings-rule); }
+.wb-account-actions [data-tone=danger] { margin-inline-start: auto; }
+@media (max-width: 520px) {
+  .wb-account-mode-actions { flex-wrap: wrap; }
+  .wb-account-actions > button, .wb-account-mode-actions > button { flex: 1 1 100%; }
+}
