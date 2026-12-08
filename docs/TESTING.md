@@ -769,6 +769,10 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   checks unchanged file and search receipts. The store regression verifies
   curation of already recorded task and project graphs, a fresh project merge
   and preservation of unrelated relationships and to-dos.
+- `graph_semantic_cross_turn_http_test.go` runs basic enrichment through the
+  real provider adapter for separate completed turns. It checks endpoint reuse,
+  separate citations on a repeated link, exact identity precedence and
+  independent records when an alias is ambiguous or redeclared.
 - Desktop browser: `frontend/e2e/graph-panel.spec.ts` checks the collapsed
   `read_graph` summary and its expandable receipt. It draws the real force-graph
   canvas, reads the rings through the `__graphScene` test hook, clicks to-dos and

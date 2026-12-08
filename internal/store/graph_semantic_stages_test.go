@@ -1,11 +1,38 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"testing"
 
 	"github.com/LubyRuffy/eino-swarm/internal/graph"
 )
+
+func TestRecentGraphAnswerIdentifiesItsOriginalSubjectReceipt(t *testing.T) {
+	f := newGraphFixture(t, false)
+	event, source := basicGraphStageSource(t, f, "Harbor Transit (called Harbor) supplies Alder.")
+	caller, replay := basicGraphStageCaller(t, f)
+	_, rejected, written, err := f.s.ApplyGraphSemanticStage(t.Context(), caller, event.ID, source, GraphSemanticSubjects,
+		[]graph.Batch{basicGraphStageSubject(source, "Harbor Transit", source.Text)}, true)
+	if err != nil || rejected != 0 || !written {
+		t.Fatalf("write subject receipt: written=%v rejected=%d err=%v", written, rejected, err)
+	}
+
+	prior, err := f.s.GraphSemanticRecent(t.Context(), f.owner, "manager", replay.Seq, 200)
+	if err != nil || len(prior) != 1 || prior[0].ID != event.ID || prior[0].Seq != event.Seq || prior[0].TurnID != event.TurnID {
+		t.Fatalf("prior context must identify the exact answer event: %+v, %v", prior, err)
+	}
+	receipt, found, err := f.s.GraphSemanticStageResult(t.Context(), f.owner, prior[0].ID, GraphSemanticSubjects)
+	if err != nil || !found || len(receipt.Subjects) != 1 || receipt.Subjects[0].Name != "Harbor Transit" {
+		t.Fatalf("answer event did not resolve to its committed subjects: %+v, %v", receipt, err)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := f.s.GraphSemanticRecent(ctx, f.owner, "manager", replay.Seq, 200); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a cancelled context must remain detectable: %v", err)
+	}
+}
 
 func TestBasicGraphEmptyStagesKeepIndependentCompletionReceipts(t *testing.T) {
 	f := newGraphFixture(t, false)

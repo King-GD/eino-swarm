@@ -67,7 +67,7 @@ func TestBasicGraphDeduplicatesCommittedSubjectHandlesAndRelationships(t *testin
 		{ID: "oak", Kind: "company", Name: "Oak Field"},
 		{ID: "bay", Kind: "company", Name: "Bay Repairs"},
 		{Kind: "company", Name: "No committed node"},
-	})
+	}, nil)
 	if len(options) != 2 || options[0].Name != "Bay Repairs" || options[1].Name != "Oak Field" {
 		t.Fatalf("only committed identities may be offered to the model: %+v", options)
 	}
