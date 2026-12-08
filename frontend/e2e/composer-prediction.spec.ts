@@ -49,7 +49,9 @@ test("keeps wrapped suggestions visible as the composer narrows", async ({ page 
   const wideWidth = await width()
   const wideHeight = await height()
 
-  await page.setViewportSize({ width: 760, height: 900 })
+  // Below COMPACT_WORKSPACE_MAX the sidebar collapses to its narrow rail, so
+  // shrink far enough that the composer itself narrows and wraps another line.
+  await page.setViewportSize({ width: 520, height: 900 })
   await expect.poll(width).toBeLessThan(wideWidth)
   await expect.poll(height).toBeGreaterThan(wideHeight)
   await expect.poll(clipping).toBeLessThanOrEqual(1)
