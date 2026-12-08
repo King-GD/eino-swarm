@@ -10,7 +10,7 @@ and `go test -list` and the `-json` stream of each run is checked against it.
 
 Usage:
   go-race.py --supports-lane <lane>
-  go-race.py <engine-1|engine-2|engine-3|store|rest|darwin> <evidence-dir>
+  go-race.py <engine-1|engine-2|engine-3|store|rest|darwin-cli|darwin-pkg> <evidence-dir>
 
 The working directory must be the candidate checkout. Only the standard library is
 used and nothing is read from the candidate tree except through Go's own tools and
@@ -51,7 +51,8 @@ NAME = re.compile(r"(Test|Fuzz|Example)\w*")
 FUNC_DECL = re.compile(r"^func\s+((?:Test|Fuzz|Example)\w*)\s*\(", re.MULTILINE)
 TIMEOUT = "25m"
 ENGINE_LANES = ("engine-1", "engine-2", "engine-3")
-LANES = (*ENGINE_LANES, "store", "rest", "darwin")
+DARWIN_LANES = ("darwin-cli", "darwin-pkg")
+LANES = (*ENGINE_LANES, "store", "rest", *DARWIN_LANES)
 
 
 def say(message):
@@ -122,22 +123,24 @@ def discover_darwin_engine_tests(engine_pkg):
 
 def plan(lane):
     """Resolve package ownership and, for split/darwin lanes, exact test names."""
-    if lane == "darwin" and sys.platform != "darwin":
-        raise SystemExit("lane darwin requires macOS (current platform: %s)" % sys.platform)
+    if lane in DARWIN_LANES and sys.platform != "darwin":
+        raise SystemExit("lane %s requires macOS (current platform: %s)" % (lane, sys.platform))
 
     packages = [line for line in capture(["list", "./..."]).splitlines() if line]
     engine = resolve_anchor(packages, ENGINE)
     cli = resolve_anchor(packages, CLI)
     frontend = resolve_anchor(packages, FRONTEND)
     desktop = resolve_anchor(packages, DESKTOP)
-    desktop_pack = resolve_anchor(packages, DESKTOP_PACK, required=(lane == "darwin"))
+    desktop_pack = resolve_anchor(packages, DESKTOP_PACK, required=(lane in DARWIN_LANES))
     update = resolve_anchor(packages, UPDATE)
     lease = resolve_anchor(packages, LEASE)
     store = resolve_anchor(packages, STORE)
     backup = resolve_anchor(packages, BACKUP)
     server = resolve_anchor(packages, SERVER)
 
-    darwin_owned = [pkg for pkg in (cli, frontend, desktop, desktop_pack, update, lease) if pkg]
+    darwin_cli_owned = [cli]
+    darwin_pkg_owned = [pkg for pkg in (frontend, desktop, desktop_pack, update, lease) if pkg]
+    darwin_owned = [*darwin_cli_owned, *darwin_pkg_owned]
     store_owned = [store, backup]
 
     info = {
@@ -179,8 +182,10 @@ def plan(lane):
             lane, engine, len(inventory), len(assigned), int((time.monotonic() - start) * 1000)))
     elif lane == "store":
         info["packages"] = store_owned
-    elif lane == "darwin":
-        info["packages"] = darwin_owned
+    elif lane == "darwin-cli":
+        info["packages"] = darwin_cli_owned
+    elif lane == "darwin-pkg":
+        info["packages"] = darwin_pkg_owned
         start = time.monotonic()
         darwin_files, darwin_tests, inventory = discover_darwin_engine_tests(engine)
         info["engine_darwin_files"] = darwin_files

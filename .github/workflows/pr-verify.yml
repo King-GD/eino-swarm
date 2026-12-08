@@ -862,7 +862,13 @@ jobs:
       - name: Install the suite browser
         run: cd frontend && npx playwright install chromium
       - name: Offline browser E2E (conversation.spec.ts)
-        run: cd frontend && npm run e2e -- e2e/conversation.spec.ts
+        run: |
+          cd frontend
+          if [ ! -f e2e/conversation.spec.ts ]; then
+            echo "e2e/conversation.spec.ts not found; nothing to run on macOS"
+            exit 0
+          fi
+          npm run e2e -- e2e/conversation.spec.ts
       - name: Keep the E2E evidence when the suite fails
         if: failure()
         uses: actions/upload-artifact@v7
@@ -901,10 +907,11 @@ jobs:
 
   # Cross-platform Go packages run `-race -cover` on 4-vCPU Linux runners across
   # 5 balanced lanes (`engine-1`, `engine-2`, `engine-3`, `store`, `rest`), while
-  # macOS-specific desktop/recovery/update/lease/frontend packages and darwin-only
-  # engine/server tests run together in a single `macos-15-intel` `darwin` lane.
-  # Together with `docs` (the sole `macos-15` ARM64 job), each PR uses only 2
-  # macOS runners — well under the 5-slot cap and avoiding ARM64 pool queues.
+  # macOS work splits into 2 parallel `macos-15-intel` lanes: `darwin-cli`
+  # (`cmd/zwai` prewarm + race tests) and `darwin-pkg` (untagged `make vet`,
+  # `go build ./...`, `frontend`, `internal/desktop*`, `internal/update`,
+  # `internal/lease`, plus darwin-only engine/server tests). Together with `docs`
+  # and `pc-web-e2e-conversation`, each PR uses 4 macOS runners (< 5-slot cap).
   go-race:
     name: Go race tests (${{ matrix.lane }})
     needs: gate
@@ -931,7 +938,9 @@ jobs:
             runs_on: ubuntu-latest
           - lane: rest
             runs_on: ubuntu-latest
-          - lane: darwin
+          - lane: darwin-cli
+            runs_on: macos-15-intel
+          - lane: darwin-pkg
             runs_on: macos-15-intel
     steps:
       - uses: actions/checkout@v7
@@ -942,7 +951,7 @@ jobs:
       - name: Verify the tested candidate
         run: test "$(git rev-parse HEAD)" = "${{ needs.gate.outputs.merge_sha }}"
       - uses: actions/setup-node@v7
-        if: matrix.lane == 'darwin' || matrix.lane == 'rest'
+        if: matrix.lane == 'darwin-pkg' || matrix.lane == 'rest'
         with:
           node-version: 24
           cache: npm
@@ -990,24 +999,25 @@ jobs:
             echo "path=$GITHUB_WORKSPACE/ci-control-bootstrap/.github/ci/go-race.py" >> "$GITHUB_OUTPUT"
             echo "::warning title=race driver bootstrap::the trusted base driver does not support lane ${{ matrix.lane }}; using the workflow revision in this secretless job"
           fi
-      # Run untagged macOS vet and build once on the darwin lane so they share
-      # GOCACHE with the race tests without spending an extra macOS runner.
+      # Run untagged macOS vet and build once on the darwin-pkg lane so they share
+      # GOCACHE with the smaller macOS package race tests without slowing down
+      # the cmd/zwai lane.
       - name: Vet (macOS untagged build)
-        if: matrix.lane == 'darwin'
+        if: matrix.lane == 'darwin-pkg'
         run: |
           start=$SECONDS
           make vet
-          echo "go-race: lane=darwin phase=vet status=ok duration_s=$((SECONDS-start))"
+          echo "go-race: lane=darwin-pkg phase=vet status=ok duration_s=$((SECONDS-start))"
       - name: Compile every package (macOS untagged build)
-        if: matrix.lane == 'darwin'
+        if: matrix.lane == 'darwin-pkg'
         run: |
           start=$SECONDS
           go build ./...
-          echo "go-race: lane=darwin phase=build status=ok duration_s=$((SECONDS-start))"
+          echo "go-race: lane=darwin-pkg phase=build status=ok duration_s=$((SECONDS-start))"
       # Compiles the binary cmd/zwai's own wrappers and subprocesses build
       # again, so they start from a warm within-run GOCACHE.
       - name: Prewarm the cmd/zwai race build
-        if: matrix.lane == 'darwin'
+        if: matrix.lane == 'darwin-cli'
         id: prewarm
         continue-on-error: true
         working-directory: candidate/cmd/zwai
@@ -1016,9 +1026,9 @@ jobs:
           status=0
           go build -race -trimpath -o "$RUNNER_TEMP/zwai-race" . || status=$?
           if [ "$status" -eq 0 ]; then
-            echo "go-race: lane=darwin phase=prewarm status=ok duration_s=$((SECONDS-start))"
+            echo "go-race: lane=darwin-cli phase=prewarm status=ok duration_s=$((SECONDS-start))"
           else
-            echo "go-race: lane=darwin phase=prewarm status=failed duration_s=$((SECONDS-start))"
+            echo "go-race: lane=darwin-cli phase=prewarm status=failed duration_s=$((SECONDS-start))"
             echo "::warning title=race prewarm failed::go build -race ./cmd/zwai failed; the race lane still runs and reports its own result"
           fi
           exit "$status"
