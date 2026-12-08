@@ -634,7 +634,7 @@ jobs:
   warm-cache-macos:
     name: Warm main cache (macOS)
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: macos-15-intel
+    runs-on: macos-15
     cache-mode: write
     timeout-minutes: 25
     steps:
@@ -837,13 +837,13 @@ jobs:
 
   # `e2e/conversation.spec.ts` asserts post-turn scroll/follow-bottom timing in
   # `carries context across turns` that relies on macOS Chromium frame pacing.
-  # Running that single spec (~4 min) on macos-15-intel keeps 100% of the
+  # Running that single spec (~4 min) on macos-15 keeps 100% of the
   # default offline E2E suite unfiltered while keeping total macOS jobs per PR
   # at 3 (well under the 5-slot cap).
   pc-web-e2e-conversation:
     name: PC/Web offline E2E (conversation)
     needs: gate
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 25
     env:
       GOFLAGS: "-tags=server"
@@ -922,7 +922,7 @@ jobs:
 
   # Cross-platform Go packages run `-race -cover` on 4-vCPU Linux runners across
   # 7 balanced lanes (`engine-1..4`, `store`, `server`, `rest`), while macOS
-  # work splits into 2 parallel `macos-15-intel` lanes: `darwin-cli` (`cmd/zwai`
+  # work splits into 2 parallel `macos-15` lanes: `darwin-cli` (`cmd/zwai`
   # prewarm + race tests) and `darwin-pkg` (untagged `make vet`, `go build ./...`,
   # `frontend`, `internal/desktop*`, `internal/update`, `internal/lease`, plus
   # darwin-only engine/server tests). Together with `docs` and
@@ -959,9 +959,9 @@ jobs:
           - lane: rest
             runs_on: ubuntu-latest
           - lane: darwin-cli
-            runs_on: macos-15-intel
+            runs_on: macos-15
           - lane: darwin-pkg
-            runs_on: macos-15-intel
+            runs_on: macos-15
     steps:
       - uses: actions/checkout@v7
         with:
