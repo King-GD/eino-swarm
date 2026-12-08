@@ -37,6 +37,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Paired phones show the microphone and read-aloud controls for the selected
+  desktop catalog when the phone's own Gateway account grants those roles.
 - Long conversations use less engine memory during briefing refresh, memory
   review and goal continuation. Ordinary history reads skip old recovery
   checkpoint bodies, and briefing refresh scans newly recorded events.

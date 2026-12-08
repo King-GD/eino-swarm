@@ -1,11 +1,32 @@
 import type { SpeechSnapshot } from "../../../frontend/src/lib/speech-types"
 import { defaultSpeechSettings } from "../../../frontend/src/lib/speech-types"
+import type { ModelPolicy } from "../../../frontend/src/lib/model-policy"
 import { scanChimeSrc } from "./scan-chime"
 import { type RemoteRequest, type RemoteResponse } from "./rpc"
 
 type Request = Omit<RemoteRequest, "v" | "id">
 type Fields = Partial<RemoteResponse>
 type Upload = { mime: string; parts: number; bytes: Map<number, Uint8Array> }
+
+export const mockVoicePairing = {
+  desktopSourceID: "gateway:voice-desktop",
+  ownerID: "voice-owner",
+  mobileID: "voice-mobile",
+}
+
+export function mockPairedVoice(): boolean {
+  return new URLSearchParams(location.search).get("speech") === "paired-gateway"
+}
+
+export function mockVoicePolicy(): ModelPolicy | undefined {
+  if (!mockPairedVoice()) return
+  const providerID = mockVoicePairing.desktopSourceID
+  return {
+    mode: "local", scope: "local", configurable: true, ready: true,
+    account_sources: { [providerID]: { authorized: true, available: true, configurable: true, capabilities: {} } },
+    functional_catalogs: [{ provider_id: providerID, catalog_group: "original" }],
+  }
+}
 
 /** The offline provider exercises the same private audio protocol as a PC.
  * No fixture audio can become a conversation attachment or workspace file. */
@@ -19,7 +40,8 @@ export class MockSpeech {
 
   async handle(req: Request): Promise<Fields> {
     const params = new URLSearchParams(location.search)
-    const execution = params.get("speech")
+    const paired = mockPairedVoice()
+    const execution = paired ? "gateway" : params.get("speech")
     if (req.op === "speech_config") {
       if (execution !== "local" && execution !== "gateway" && execution !== "off") return { ok: false, code: "unknown_op" }
       const settings = defaultSpeechSettings()
@@ -27,8 +49,10 @@ export class MockSpeech {
       const speech: SpeechSnapshot = {
         execution: execution === "gateway" ? "gateway" : "pc_local",
         ...(execution === "gateway" ? { gateway_origin: location.origin } : {}),
-        input: { ...settings.input, enabled, ready: enabled, model: "transcription", label: "transcription" },
+        input: { ...settings.input, enabled, ready: enabled, model: "transcription", label: "transcription",
+          ...(paired ? { source_id: mockVoicePairing.desktopSourceID, user_disabled: false } : {}) },
         output: { ...settings.output, enabled, ready: enabled, model: "speech", label: "speech", format: params.get("speech_format") === "pcm" ? "pcm" : "wav",
+          ...(paired ? { source_id: mockVoicePairing.desktopSourceID, user_disabled: false } : {}),
           ...(params.get("speech_output") === "gateway" ? { execution: "gateway", gateway_origin: location.origin } : {}) },
         limits: settings.limits,
       }

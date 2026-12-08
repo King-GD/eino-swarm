@@ -95,6 +95,7 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 ## C-048 Voice configuration follows the execution source
 
 - 会话语音跟随当前会话所选的网关来源。PC 在请求中携带会话 ID 与操作开始时的 provider ID，服务端核对当前选择并只解析该来源的语音角色。换源后的旧分段请求返回 409。配对手机用自身已授权会话访问同来源的 Mobile 入口。缺少角色、授权被收回或付费确认拒绝时不换源补偿。没有会话的设置试听继续用语音设置。证据：`internal/server/auxiliary_source_http_test.go`、`frontend/e2e/auxiliary-model-source.spec.ts`、`mobile/src/lib/phone-gateway-voice.test.tsx`。
+- 桌面端和手机端的来源 ID 独立。配对账号、网关及手机设备一致时，手机根据这台 PC 的模型策略，将已选的预置或原始网关目录解析到自己当前账号中对应的来源。PC 偏好仅传给该来源下同名的语音角色模型，由手机端授权声明校验。证据见 `mobile/src/lib/phone-gateway-voice.test.tsx` 和 `mobile/e2e/speech.spec.ts`。
 
 - Without a version-1 audio declaration, automatic phone-owned Gateway playback selects PCM/SSE and segments prose at 200 Unicode characters; explicit PC and personal output formats and limits stay authoritative. This changes the automatic phone profile only, without changing the request deadline or global voice defaults. The service must deliver mono signed-16 LE 24 kHz PCM; a provider that ignores SSE or uses a different rate fails validation. Evidence: `mobile/src/lib/gateway-speech.ts`, `mobile/src/lib/gateway-speech.test.ts`, `mobile/src/lib/phone-gateway-voice.test.tsx`.
 

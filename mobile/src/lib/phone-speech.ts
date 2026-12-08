@@ -1,12 +1,13 @@
 import { GATEWAY_AUDIO_PREFERENCES_EVENT } from "./gateway-audio-parameters"
-import { selectPhoneSpeech, speechExecutionKey, type VoiceOwner } from "./phone-speech-selection"
-import { authoritativeGatewayAudio, currentGatewayVoice, gatewayCapabilityAllows, GATEWAY_CAPABILITIES_EVENT } from "./gateway-capabilities"
+import { scopedSpeechPreferences, selectPhoneSpeech, speechExecutionKey, type VoiceOwner } from "./phone-speech-selection"
+import { authoritativeGatewayAudio, currentGatewayVoice, gatewayCapabilityAllows, gatewayCatalogSourceID, GATEWAY_CAPABILITIES_EVENT } from "./gateway-capabilities"
 import { useEffect, useSyncExternalStore } from "react"
+import type { ModelPolicy } from "../../../frontend/src/lib/model-policy"
 import { speechRoute, type SpeechLanguage, type SpeechSnapshot } from "../../../frontend/src/lib/speech-types"
 import { speechPlayback } from "../../../frontend/src/lib/speech-media"
 import { transcriptionText } from "../../../frontend/src/lib/speech-text"
 import type { SpeechAudio } from "../../../frontend/src/lib/speech-stream"
-import { GATEWAY_ACCOUNT_EVENT, loadGatewaySession } from "./gateway-account"
+import { GATEWAY_ACCOUNT_EVENT, loadGatewaySession, type GatewaySession } from "./gateway-account"
 import { gatewayAuthorityCurrent, sameGatewayAuthority, GATEWAY_REFUSAL_EVENT } from "./gateway-authority"
 import type { RemoteLink } from "./link"
 import { OpSpeechConfig } from "./rpc"
@@ -26,7 +27,7 @@ export type PhoneSpeechState = {
   standalone?: boolean
 }
 let state: PhoneSpeechState = { epoch: 0, connected: false, inputReady: false, outputReady: false }
-let source: { pc: SavedLink; link: RemoteLink | null; cached?: SyncedSpeech } | undefined
+let source: { pc: SavedLink; link: RemoteLink | null; cached?: SyncedSpeech; policy?: ModelPolicy } | undefined
 let standalone = false
 const listeners = new Set<() => void>()
 const requests = new Set<AbortController>()
@@ -44,6 +45,19 @@ let executionKey = ""
 let pcOwner: RemoteLink | null | undefined
 let gatewayOwner = ""
 
+/** Gateway publishes separate Desktop and Mobile IDs for the same catalog. */
+function pairedGatewayVoiceCatalog(session: GatewaySession, desktopID: string): "preset" | "gateway" | undefined {
+  if (standalone || !source) return
+  const { pc, policy } = source
+  if (pc.gatewayOrigin !== session.origin || pc.gatewayOwnerID !== session.user.id ||
+      pc.gatewayMobileID !== session.device.id || !policy?.account_sources?.[desktopID]) return
+  // Managed PC mode exposes one primary preset. LOCAL identifies its signed-in
+  // catalogs independently of their labels, default models and edit grants.
+  const group = policy.functional_catalogs?.find(row => row.provider_id === desktopID)?.catalog_group
+  if (group === "original") return "gateway"
+  if (group === "third_party" || policy.mode === "gateway") return "preset"
+}
+
 function voiceSelection(sourceID?: string) {
   const scoped = sourceID?.startsWith("gateway:") ? sourceID : undefined
   const session = loadGatewaySession()
@@ -55,23 +69,21 @@ function voiceSelection(sourceID?: string) {
     (!source.pc.gatewayMobileID || source.pc.gatewayMobileID === session.device.id)
   )
   const configured = standalone ? localSpeechSnapshot() : source?.cached?.snapshot
-  // A PC override can supply preferences only on the requested source. Keep a
-  // paired PC's explicit opt-out even when its configured source is different.
-  const preferred = !scoped || !configured ? configured : {
-    ...configured,
-    input: speechRoute(configured, "input")?.source_id === scoped ? configured.input : { ...configured.input, enabled: false, ready: false },
-    output: speechRoute(configured, "output")?.source_id === scoped ? configured.output : { ...configured.output, enabled: false, ready: false },
-  }
-  const gateway = session && authorized && (!scoped || pairedAccountMatches) ? currentGatewayVoice(session, scoped) : undefined
+  const pairedCatalog = session && authorized && scoped ? pairedGatewayVoiceCatalog(session, scoped) : undefined
+  const mobileScope = pairedCatalog && session ? gatewayCatalogSourceID(session, pairedCatalog) : scoped
+  const gateway = session && authorized && (!scoped || (mobileScope && pairedAccountMatches))
+    ? currentGatewayVoice(session, mobileScope) : undefined
+  const preferred = scoped && configured ? scopedSpeechPreferences(configured, scoped, gateway) : configured
   const gatewayAllowed = (kind: "input" | "output") => {
     const route = preferred && speechRoute(preferred, kind)
     return Boolean(route?.execution === "gateway" && session && authorized && route.gateway_origin === session.origin &&
+      (!scoped || route.source_id === mobileScope) &&
       gatewayCapabilityAllows(session, route.source_id, kind === "input" ? "transcription" : "speech") &&
       pairedAccountMatches)
   }
   const chosen = selectPhoneSpeech(gateway, preferred, standalone && !scoped, connected, gatewayAllowed)
   const speech = session && chosen.snapshot ? authoritativeGatewayAudio(session,chosen.snapshot) ?? chosen.snapshot : chosen.snapshot
-  return { speech, owners: chosen.owners, session, connected }
+  return { speech, owners: chosen.owners, session, connected, pairedCatalog }
 }
 
 function publish(forceCancel: boolean) {
@@ -97,6 +109,7 @@ function publish(forceCancel: boolean) {
 export function setPhoneSpeechSource(pc: SavedLink | undefined, link: RemoteLink | null): void {
   if (pc && source && speechBinding(pc) === speechBinding(source.pc)) {
     // A PC disconnect retires its overrides; Gateway defaults own no PC socket.
+    if (link && link !== source.link) source.policy = undefined
     source.pc = pc
     source.link = link
     publish(false)
@@ -120,7 +133,7 @@ export function acceptPhoneSpeechConfig(pc: SavedLink, raw: unknown): boolean {
   return true
 }
 
-export function usePhoneSpeechSync(link: RemoteLink | null, pc: SavedLink | undefined, hosts: SavedLink[], local = false, providers?: unknown): void {
+export function usePhoneSpeechSync(link: RemoteLink | null, pc: SavedLink | undefined, hosts: SavedLink[], local = false, providers?: unknown, policy?: ModelPolicy): void {
   const binding = pc ? speechBinding(pc) : ""
   // Phone model catalogs refresh independently of the selected PC. Only a
   // standalone phone binding may retire voice when those providers change.
@@ -193,6 +206,11 @@ export function usePhoneSpeechSync(link: RemoteLink | null, pc: SavedLink | unde
     // are presentation only, and the cached snapshot owns its own timestamp.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [link, binding])
+  useEffect(() => {
+    if (!link || !source || source.link !== link || speechBinding(source.pc) !== binding) return
+    source.policy = policy
+    publish(false)
+  }, [link, binding, policy])
 }
 
 export function usePhoneSpeech(sourceID?: string): PhoneSpeechState {
@@ -234,7 +252,7 @@ async function call(operation: "transcribe" | "speak", input: Blob | string, sig
       result = await localPhoneSpeechCall(operation, input, controller.signal, language)
     } else if (owner === "gateway") {
       const pairedLink = target?.link
-      if (target && pairedLink?.alive() && typeof target.cached?.snapshot[kind].user_disabled === "boolean") {
+      if (target && pairedLink?.alive() && (scoped?.pairedCatalog || typeof target.cached?.snapshot[kind].user_disabled === "boolean")) {
         const response = await pairedLink.rpc({ op: OpSpeechConfig }, { dropOnTimeout: false, timeoutMs: 5000, signal: controller.signal })
         check()
         if (source?.link !== pairedLink || !pairedLink.alive() || !response.ok || !response.speech ||

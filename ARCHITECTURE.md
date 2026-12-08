@@ -750,6 +750,11 @@ Conversation voice captures the selected source for the action. The PC passes
 the conversation and expected source on each segment. A changed selection
 refuses the stale segment. The phone uses its own credential and resolves both
 the role and the endpoint on the same source. Settings previews remain separate.
+In a paired account conversation, the PC's model policy identifies its
+selected preset or original catalog. With the same pairing account, origin
+and Mobile device, the phone resolves that catalog to the ID in its own
+Gateway bootstrap. The phone validates a matching role model and any inherited
+parameters against its own capability and catalog.
 The PC and phone render editable parameters from the selected model's authorized
 audio declaration. Fixed values and gateway caps still govern requests. PC
 capture format, timeouts and client limits sit under collapsed Advanced settings.
