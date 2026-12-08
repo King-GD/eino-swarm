@@ -441,31 +441,11 @@ func (p *Pool) AccountRole(providerID, role string) (enabled, configured bool) {
 	return src.Role(role)
 }
 
-// AccountEmbedding is the semantic-search target while the server published roles.
-// configured is false for an ordinary catalog, including a signed-out pool.
+// AccountEmbedding resolves the functional binding or preset for library search.
+// If neither configures the role, search can consult its legacy settings.
 func (p *Pool) AccountEmbedding() (providerID, model string, enabled, configured bool) {
 	ref, configured := p.RoleSelection("embedding", "", "")
 	return ref.ProviderID, ref.Model, ref.Model != "", configured
-}
-
-// ConversationEmbedding resolves indexing and retrieval against the same source.
-func (p *Pool) ConversationEmbedding(sourceID string) (providerID, model string, enabled, configured bool) {
-	ref, configured := p.ConversationRoleSelection("embedding", sourceID, "", "")
-	return ref.ProviderID, ref.Model, ref.Model != "", configured
-}
-
-// HasConversationEmbeddings reports whether any selectable source can index its threads.
-func (p *Pool) HasConversationEmbeddings() bool {
-	if !p.localExecution() {
-		_, _, enabled, _ := p.AccountEmbedding()
-		return enabled
-	}
-	for _, source := range p.effectiveLocalAccountSources() {
-		if _, _, enabled, _ := p.ConversationEmbedding(source.id); enabled {
-			return true
-		}
-	}
-	return false
 }
 
 // DefaultProviderID is the route for conversations without a stored choice.

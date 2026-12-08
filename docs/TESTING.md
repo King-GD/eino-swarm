@@ -10809,6 +10809,11 @@ evidence, not accepted by a later green retry.
 checks editable gateway defaults and explicit empty overrides.
 `internal/server/search_model_configuration_test.go` crosses Settings PUT, durable
 configuration reload and the actual search endpoint for enable/disable behavior.
+`internal/server/search_embedding_routing_http_test.go` switches the composer to
+a personal model and verifies that the chat request reaches that provider while
+both indexing and search send embeddings to the Gateway selected in Settings.
+`internal/search/search_test.go` checks that changing the embedding provider
+rebuilds the index even when both providers use the same model name.
 `frontend/e2e/model-policy.spec.ts` configures and clears the model through the UI,
 checks real semantic-search responses and verifies the disabled state after reload.
 Functional-model unit tests retain translation/image availability explanations.

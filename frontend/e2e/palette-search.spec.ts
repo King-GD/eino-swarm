@@ -28,18 +28,22 @@ async function screenshot(page: Page, info: TestInfo, name: string) {
 
 test("a real body search hides unrelated commands and Enter opens its conversation", async ({ page, request }, info) => {
   const id = await namedThread(request, "Field journal")
+  const active = await namedThread(request, "Harbor log")
   await page.goto("/")
   await page.getByTestId("dest-chats").click()
   await page.locator(`[data-testid="thread-row"][data-id="${id}"]`).getByTestId("row-label").click()
   await send(page, "Record the orchard-quartz-observation in this conversation.")
   await waitForIdle(page)
   await page.reload()
+  await page.locator(`[data-testid="thread-row"][data-id="${active}"]`).getByTestId("row-label").click()
+  await expect(page.locator('[data-testid="thread-row"][aria-current="true"]')).toHaveAttribute("data-id", active)
 
   const input = await openPalette(page)
   const searched = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/search")
   await input.fill("orchard-quartz-observation")
   const response = await searched
   expect(response.ok()).toBe(true)
+  expect(new URL(response.url()).searchParams.has("thread_id")).toBe(false)
   const body = await response.json() as { hits: Array<{ thread_id: string }> }
   expect(body.hits.map((hit) => hit.thread_id)).toContain(id)
   const dialog = page.getByRole("dialog")

@@ -902,9 +902,10 @@ still hits). `embedding` is true only when an embedding model is configured **an
 the query vector succeeded; a failed embed falls back to keywords and reports
 `false`.
 
-Optional `thread_id` selects the conversation's Gateway embedding source.
-Keyword search still covers the library. Vectors are matched only within the
-same source and embedding model.
+Optional `thread_id` is accepted for compatibility and must identify an existing
+conversation. All queries search the library using the effective embedding
+configuration from Settings, independently of the selected conversation model.
+Vectors are matched within the configured embedding provider and model.
 
 ```json
 {"query": "unique-body", "embedding": false,

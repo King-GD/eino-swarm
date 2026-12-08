@@ -252,7 +252,7 @@ func (p *Pool) ConversationRoleSelection(role, sourceID, fallbackProvider, fallb
 			scope = config.ProductModeLocal
 		}
 		if ref, ok := p.cfg.ModelsSnapshot().Bindings[scope][role]; ok {
-			if ref.ProviderID == src.id || (role == "embedding" && ref.ProviderID == "" && ref.Model == "") {
+			if ref.ProviderID == src.id {
 				return ref, true
 			}
 		}

@@ -8,8 +8,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"github.com/LubyRuffy/eino-swarm/internal/config"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 )
 
@@ -103,6 +105,42 @@ func TestEmbedRequiresAModelNameAndAURL(t *testing.T) {
 	p.SetAccountSource(src)
 	if _, err := p.Embed(context.Background(), cfg.Models.Default, "named-embed", []string{"alpha"}); !errors.Is(err, ErrModelPolicy) {
 		t.Fatalf("managed preset: %v", err)
+	}
+}
+
+func TestGatewayEmbeddingRequiresItsOwnCapability(t *testing.T) {
+	var requests atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		_, _ = io.WriteString(w, `{"data":[{"index":0,"embedding":[1]}]}`)
+	}))
+	t.Cleanup(upstream.Close)
+
+	cfg := configFor(t, true)
+	cfg.Product.Mode = config.ProductModeLocal
+	pool := New(cfg)
+	source := accountSourceFor(t, upstream.URL+"/v1", "fixture", "named-embed")
+	capabilities := &SourceCapabilities{Authorized: true, Available: true, Capabilities: map[string]RoleCapability{
+		"conversation": {Supported: true, Available: true, Endpoints: []string{"chat_completions"}},
+	}}
+	source.SetCapabilities(capabilities)
+	pool.SetLocalAccountSources([]*AccountSource{source})
+	if _, err := pool.Embed(t.Context(), source.id, "named-embed", []string{"text"}); !errors.Is(err, ErrModelPolicy) {
+		t.Fatalf("embedding with only a chat grant: %v", err)
+	}
+	if got := requests.Load(); got != 0 {
+		t.Fatalf("sent %d requests before getting the embedding grant", got)
+	}
+
+	capabilities.Capabilities["embedding"] = RoleCapability{Supported: true, Available: true, Endpoints: []string{"embeddings"}}
+	authorized := *source
+	authorized.SetCapabilities(capabilities)
+	pool.SetLocalAccountSources([]*AccountSource{&authorized})
+	if _, err := pool.Embed(t.Context(), source.id, "named-embed", []string{"text"}); err != nil {
+		t.Fatalf("authorized embedding: %v", err)
+	}
+	if got := requests.Load(); got != 1 {
+		t.Fatalf("got %d authorized embedding requests, want 1", got)
 	}
 }
 

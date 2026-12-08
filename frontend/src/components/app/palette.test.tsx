@@ -98,7 +98,7 @@ describe("Palette search", () => {
     const user = userEvent.setup()
     render(<Palette {...callbacks} />)
     await user.type(screen.getByPlaceholderText(placeholder), "settings")
-    await waitFor(() => expect(api.search).toHaveBeenCalledWith("settings", undefined, undefined))
+    await waitFor(() => expect(api.search).toHaveBeenCalledWith("settings"))
     await waitFor(() => expect(screen.queryByText(loading)).not.toBeInTheDocument())
     expect(screen.getAllByRole("option")).toHaveLength(1)
     expect(screen.getByRole("option", { name: "Settings" })).toBeVisible()
@@ -121,7 +121,7 @@ describe("Palette search", () => {
     const user = userEvent.setup()
     render(<Palette {...callbacks} />)
     await user.type(screen.getByRole("combobox"), query)
-    await waitFor(() => expect(api.search).toHaveBeenCalledWith(query, undefined, undefined))
+    await waitFor(() => expect(api.search).toHaveBeenCalledWith(query))
     await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(1))
     expect(screen.getByRole("option")).toHaveTextContent(label)
     await user.keyboard("{Enter}")
@@ -136,7 +136,7 @@ describe("Palette search", () => {
     const user = userEvent.setup()
     render(<Palette {...props()} />)
     await user.type(screen.getByPlaceholderText(placeholder), "quartz")
-    await waitFor(() => expect(api.search).toHaveBeenCalledWith("quartz", undefined, undefined))
+    await waitFor(() => expect(api.search).toHaveBeenCalledWith("quartz"))
     expect(screen.getByRole("status")).toHaveTextContent(loading)
     expect(screen.getByRole("listbox")).toHaveAttribute("aria-busy", "true")
     expect(screen.queryByText("Nothing matches that.")).not.toBeInTheDocument()
@@ -208,7 +208,7 @@ describe("Palette search", () => {
     render(<Palette {...props()} />)
     const input = screen.getByPlaceholderText(placeholder)
     await user.type(input, "older")
-    await waitFor(() => expect(api.search).toHaveBeenCalledWith("older", undefined, undefined))
+    await waitFor(() => expect(api.search).toHaveBeenCalledWith("older"))
     await user.clear(input)
     await user.type(input, "newer")
     await screen.findByText("Fresh result")
@@ -232,7 +232,7 @@ describe("Palette search", () => {
     await user.type(input, "x")
     expect(screen.queryByText("Stale result")).not.toBeInTheDocument()
     expect(screen.getByRole("status")).toHaveTextContent(loading)
-    await waitFor(() => expect(api.search).toHaveBeenCalledWith("olderx", undefined, undefined))
+    await waitFor(() => expect(api.search).toHaveBeenCalledWith("olderx"))
     await act(async () => pending.resolve(response("olderx", [{
       thread_id: "fresh", title: "Fresh result", snippet: "new material", score: 1, source: "fts",
     }])))
@@ -247,7 +247,7 @@ describe("Palette search", () => {
     const user = userEvent.setup()
     const view = render(<Palette {...callbacks} />)
     await user.type(screen.getByPlaceholderText(placeholder), "quartz")
-    await waitFor(() => expect(api.search).toHaveBeenCalledWith("quartz", undefined, undefined))
+    await waitFor(() => expect(api.search).toHaveBeenCalledWith("quartz"))
     view.rerender(<Palette {...callbacks} open={false} />)
     await act(async () => {
       if (outcome === "success") pending.resolve(response("quartz", [{

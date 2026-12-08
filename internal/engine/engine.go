@@ -440,14 +440,10 @@ func (e *Engine) SetThreadProvider(id, providerID, model string) error {
 	if err != nil {
 		return err
 	}
-	if err := e.store.UpdateThread(id, map[string]any{
+	return e.store.UpdateThread(id, map[string]any{
 		"provider_id": prov.ID,
 		"model":       strings.TrimSpace(model),
-	}); err != nil {
-		return err
-	}
-	e.reindex(id)
-	return nil
+	})
 }
 
 // SetThreadReasoning switches a conversation's thinking level from its next

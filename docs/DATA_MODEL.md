@@ -1201,15 +1201,17 @@ marks the document complete in the same write as the updated FTS content.
 ## `search_chunks` — optional embedding passages
 
 Only filled when an embedding model is configured (a functional binding, gateway
-default or legacy `search.embedding_model`). An explicit empty embedding binding
-disables it; the old `search.embedding` boolean is not an independent gate. One row per
-passage per model. Vectors are little-endian float32. A pin change deletes
-rows whose `model` is not the current name.
+default or legacy `search.embedding_model`). An explicit empty binding disables
+semantic search. The legacy `search.embedding` field reflects whether a model
+name is saved in the legacy configuration. There is one row per passage and
+embedding provider/model pair. Vectors are little-endian float32. When the
+selection changes, the background worker builds vectors for the new pair.
+Queries read the current pair's vectors.
 
 | column | notes |
 |---|---|
 | `id` | integer PK |
-| `thread_id`, `chunk_key`, `model` | unique together. `chunk_key` is `title`, `goal`, or `msg:<id>` |
+| `thread_id`, `chunk_key`, `model` | unique together. `chunk_key` is `title`, `goal`, or `msg:<id>`. `model` stores the embedding provider/model key. |
 | `text_hash` | sha256 of the passage; unchanged text is not re-embedded |
 | `dim` | vector length |
 | `vector` | packed float32 |

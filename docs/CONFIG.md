@@ -1068,8 +1068,10 @@ Conversation search for ⌘K. Keyword indexing is always on. Configuring an
 embedding model automatically enables semantic search; no model means off.
 No model name is baked in. Settings → Models → Functional models is the single
 current entry point. Its scoped embedding binding or gateway preset takes
-priority over the legacy fields below. An explicit empty embedding reference
-(`provider_id: ""`, `model: ""`) disables search even with a gateway preset.
+priority over the legacy fields below. Both library indexing and queries use
+that selection independently of the composer model. An explicit empty embedding
+reference (`provider_id: ""`, `model: ""`) keeps search keyword-only even with an
+editable gateway preset.
 
 | key | default | meaning |
 |---|---|---|
@@ -1080,8 +1082,8 @@ priority over the legacy fields below. An explicit empty embedding reference
 The index is SQLite FTS5 (trigram) over titles, standing goals and
 user/assistant messages. Queries shorter than three runes use LIKE so a
 two-character CJK needle still hits. Tool dumps stay out. Vectors live in
-`search_chunks` keyed by model; a pin change drops the previous model's rows
-and backfills in the background. A failed embed of the query falls back to
+`search_chunks` keyed by embedding provider and model. A change to either
+rebuilds vectors in the background. A failed embed of the query falls back to
 keywords.
 
 ## Multiple instances

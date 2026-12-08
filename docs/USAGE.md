@@ -205,9 +205,11 @@ matching field. After editing, return to the conversation and click **Retry**.
 On macOS desktop, a LAN endpoint needs Local Network permission.
 The window is not Terminal; `curl` working does not mean zwai can dial.
 
-Conversation search is always keyword (FTS5). **Settings → Models → Semantic
-search** is off until you turn it on and name an embedding model; then ⌘K
-also ranks by meaning.
+Conversation search always matches keywords. To also rank by meaning, select
+an **Embedding model** under **Settings → Models → Functional models** or use
+the applicable Gateway preset. This model powers ⌘K, paired-phone search and
+background indexing. Switching a conversation to a personal model leaves its
+embedding configuration in Settings in effect.
 
 New conversations follow your current conversation binding or default source.
 When LOCAL follows the account source, it starts with the original Gateway

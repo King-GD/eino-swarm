@@ -78,13 +78,12 @@ func addThread(t *testing.T, st *store.Store, title, body string) *store.Thread 
 
 type sourceEmbed struct {
 	stubEmbed
-	sources []string
+	providerID string
+	sources    []string
 }
 
-func (*sourceEmbed) HasConversationEmbeddings() bool { return true }
-
-func (*sourceEmbed) ConversationEmbedding(id string) (string, string, bool, bool) {
-	return id, "shared-embed", id != "gateway:revoked", true
+func (e *sourceEmbed) AccountEmbedding() (string, string, bool, bool) {
+	return e.providerID, "shared-embed", true, true
 }
 
 func (e *sourceEmbed) Embed(ctx context.Context, id, model string, texts []string) ([][]float32, error) {
@@ -92,43 +91,39 @@ func (e *sourceEmbed) Embed(ctx context.Context, id, model string, texts []strin
 	return e.stubEmbed.Embed(ctx, id, model, texts)
 }
 
-func TestSearchAndIndexingKeepSameNamedGatewayEmbeddingsSeparate(t *testing.T) {
-	cfg, st := testCfg(t, false)
-	preset := addThread(t, st, "Preset thread", "preset facts")
-	direct := addThread(t, st, "Direct thread", "direct facts")
-	embed := &sourceEmbed{}
-	svc := New(st, embed, cfg, nil)
-	setSource := func(id, source string) {
-		t.Helper()
-		if err := st.UpdateThread(id, map[string]any{"provider_id": source}); err != nil {
-			t.Fatal(err)
-		}
-		if err := svc.embedThread(t.Context(), id); err != nil {
-			t.Fatal(err)
-		}
-	}
-	check := func(source, want string) {
-		t.Helper()
-		result, err := svc.SearchFromConversation(t.Context(), "synonym only", 10, source)
-		if err != nil || len(result.Hits) != 1 || result.Hits[0].ThreadID != want {
-			t.Fatalf("search on %s: hits=%+v err=%v", source, result.Hits, err)
-		}
-	}
-	setSource(preset.ID, "gateway:preset")
-	setSource(direct.ID, "gateway:direct")
-	check("gateway:preset", preset.ID)
-	check("gateway:direct", direct.ID)
-	setSource(preset.ID, "gateway:direct")
-	old, err := st.ListSearchChunksForModel(embeddingIndexKey("gateway:preset", "shared-embed"))
-	if err != nil || len(old) != 0 {
-		t.Fatalf("old source kept stale passages: %d err=%v", len(old), err)
-	}
-	before := len(embed.sources)
-	if result, err := svc.SearchFromConversation(t.Context(), "synonym only", 10, "gateway:revoked"); err != nil || result.Embedding || len(embed.sources) != before {
-		t.Fatalf("revoked source searched another vector space: result=%+v err=%v", result, err)
-	}
-	if got := strings.Join(embed.sources, ","); got != "gateway:preset,gateway:direct,gateway:preset,gateway:direct,gateway:direct" {
-		t.Fatalf("embedding request sources=%s", got)
+func TestChangingOnlyEmbeddingProviderRebuildsSameNamedVectors(t *testing.T) {
+	for _, tc := range []struct{ name, first, second string }{
+		{"gateway", "gateway:preset", "gateway:direct"},
+		{"personal", "personal-first", "personal-second"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, st := testCfg(t, false)
+			th := addThread(t, st, "Field journal", "observed facts")
+			embed := &sourceEmbed{providerID: tc.first}
+			svc := New(st, embed, cfg, nil)
+			svc.Start()
+			t.Cleanup(svc.Stop)
+			svc.WaitIdle()
+			firstKey := embeddingIndexKey(tc.first, "shared-embed")
+			if _, err := st.SearchChunkByKey(th.ID, "title", firstKey); err != nil {
+				t.Fatalf("initial vector: %v", err)
+			}
+
+			embed.providerID = tc.second
+			svc.Reload()
+			svc.WaitIdle()
+			result, err := svc.Search(t.Context(), "synonym only", 10)
+			if err != nil || !result.Embedding || len(result.Hits) != 1 || result.Hits[0].ThreadID != th.ID {
+				t.Fatalf("search in the rebuilt vector space: result=%+v err=%v", result, err)
+			}
+			old, err := st.ListSearchChunksForModel(firstKey)
+			if err != nil || len(old) != 0 {
+				t.Fatalf("old source kept stale passages: %d err=%v", len(old), err)
+			}
+			if got, want := strings.Join(embed.sources, ","), strings.Join([]string{tc.first, tc.second, tc.second}, ","); got != want {
+				t.Fatalf("embedding request sources=%s, want %s", got, want)
+			}
+		})
 	}
 }
 
