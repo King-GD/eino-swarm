@@ -9409,7 +9409,9 @@ before declaring a blocker. A host that locks again does not revive an old failu
 a real local HTTP model failure. The retry resumes the same turn and the
 reopened watch no longer offers Retry after success.
 `mobile/e2e/failed-turn-retry.spec.ts` checks the action in Chromium and iPhone
-WebKit, including historical errors and reopening the conversation.
+WebKit, including historical errors and reopening the conversation. It locates
+Retry in the row that owns the failed turn so nested error markup does not
+change which action the test exercises.
 
 For the packaged iOS check, use the disposable simulator layout fixture with
 `IOS_LAYOUT_SCENARIO=ios-failed-turn-retry.swift`, `IOS_LAYOUT_PHONE_MODE=local`,

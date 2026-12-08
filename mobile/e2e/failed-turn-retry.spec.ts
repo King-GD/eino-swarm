@@ -14,7 +14,8 @@ test("retries the latest failed paired turn in place and keeps the earlier failu
   const result = transcript.getByText("The observation is confirmed.", { exact: true })
 
   await expect(retry).toHaveCount(1)
-  await expect(failure.locator("..").getByRole("button", { name: "重试", exact: true })).toBeEnabled()
+  const failedTurnRow = failure.locator("xpath=ancestor::*[@data-phone-turn][1]")
+  await expect(failedTurnRow.getByRole("button", { name: "重试", exact: true })).toBeEnabled()
   await page.screenshot({ path: info.outputPath("paired-turn-retry.png"), animations: "disabled" })
   await retry.tap()
   await expect(result).toBeVisible()
