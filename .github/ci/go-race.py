@@ -30,12 +30,18 @@ from collections import Counter
 
 ENGINE = "./internal/engine"
 CLI = "./cmd/zwai"
+FRONTEND = "./frontend"
 DESKTOP = "./internal/desktop"
 DESKTOP_PACK = "./internal/desktop/pack"
 UPDATE = "./internal/update"
 LEASE = "./internal/lease"
 STORE = "./internal/store"
 BACKUP = "./internal/backup"
+SERVER = "./internal/server"
+# Tests in cross-platform packages whose assertions intentionally require macOS
+# behavior (e.g. desktop update checks that return "unsupported" on Linux).
+# They are skipped only on the Linux `rest` server suite and verified on `darwin`.
+DARWIN_ONLY_SERVER_TESTS = ("TestUntaggedBuildDoesNotOfferAnUpdate",)
 
 INVENTORY = "^(Test|Fuzz|Example)"
 # `go test -list` also prints diagnostics ("program not built with -cover") and a
@@ -122,14 +128,16 @@ def plan(lane):
     packages = [line for line in capture(["list", "./..."]).splitlines() if line]
     engine = resolve_anchor(packages, ENGINE)
     cli = resolve_anchor(packages, CLI)
+    frontend = resolve_anchor(packages, FRONTEND)
     desktop = resolve_anchor(packages, DESKTOP)
     desktop_pack = resolve_anchor(packages, DESKTOP_PACK, required=(lane == "darwin"))
     update = resolve_anchor(packages, UPDATE)
     lease = resolve_anchor(packages, LEASE)
     store = resolve_anchor(packages, STORE)
     backup = resolve_anchor(packages, BACKUP)
+    server = resolve_anchor(packages, SERVER)
 
-    darwin_owned = [pkg for pkg in (cli, desktop, desktop_pack, update, lease) if pkg]
+    darwin_owned = [pkg for pkg in (cli, frontend, desktop, desktop_pack, update, lease) if pkg]
     store_owned = [store, backup]
 
     info = {
@@ -137,12 +145,16 @@ def plan(lane):
         "platform": sys.platform,
         "packages": [],
         "engine": engine,
+        "server": server,
         "inventory": [],
         "tests": [],
         "filter": None,
         "engine_darwin_files": [],
         "engine_darwin_tests": [],
         "engine_darwin_filter": None,
+        "server_darwin_tests": [],
+        "server_darwin_filter": None,
+        "server_skip_filter": None,
     }
 
     if lane in ENGINE_LANES:
@@ -178,11 +190,22 @@ def plan(lane):
             say("lane=%s phase=darwin-engine-inventory package=%s files=%d tests=%d inventory=%d duration_ms=%d" % (
                 lane, engine, len(darwin_files), len(darwin_tests), len(inventory),
                 int((time.monotonic() - start) * 1000)))
+        if DARWIN_ONLY_SERVER_TESTS:
+            srv_filter = "^(" + "|".join(re.escape(name) for name in DARWIN_ONLY_SERVER_TESTS) + ")$"
+            srv_listing = capture(["test", "-race", "-cover", "-list", srv_filter, server])
+            srv_found = sorted(line.strip() for line in srv_listing.splitlines() if NAME.fullmatch(line.strip()))
+            missing_srv = sorted(set(DARWIN_ONLY_SERVER_TESTS) - set(srv_found))
+            if missing_srv:
+                raise SystemExit("darwin-only server tests %r were not listed in %s" % (missing_srv, server))
+            info["server_darwin_tests"] = srv_found
+            info["server_darwin_filter"] = srv_filter
     else:  # rest
-        excluded = set(darwin_owned) | set(store_owned) | {engine}
+        excluded = set(darwin_owned) | set(store_owned) | {engine, server}
         info["packages"] = [pkg for pkg in packages if pkg not in excluded]
         if not info["packages"]:
             raise SystemExit("the rest lane has no packages")
+        if DARWIN_ONLY_SERVER_TESTS:
+            info["server_skip_filter"] = "^(" + "|".join(re.escape(name) for name in DARWIN_ONLY_SERVER_TESTS) + ")$"
     return info
 
 
@@ -244,11 +267,13 @@ def private(path):
     return os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w")
 
 
-def run_go_test(lane, tag, packages, test_filter, assigned_tests, filtered_pkg, evidence, cover_name, json_name, stderr_name):
+def run_go_test(lane, tag, packages, test_filter, assigned_tests, filtered_pkg, evidence, cover_name, json_name, stderr_name, skip_filter=None):
     cover = os.path.join(evidence, cover_name)
     args = ["test", "-race", "-cover", "-count=1", "-timeout", TIMEOUT, "-coverprofile", cover]
     if test_filter:
         args += ["-run", test_filter]
+    if skip_filter:
+        args += ["-skip", skip_filter]
     args += ["-json", *packages]
     stats = {"pkg": {}, "pkg_events": Counter(), "ran": Counter(), "done": Counter(), "actions": {},
              "pkg_out": {}, "test_out": {}, "unparsed": 0}
@@ -319,6 +344,26 @@ def main(argv):
         if status == 0:
             status = eng_status
         findings.extend(eng_findings)
+
+    if info["server_darwin_tests"]:
+        srv_status, srv_findings = run_go_test(
+            lane, "darwin-server", [info["server"]], info["server_darwin_filter"],
+            info["server_darwin_tests"], info["server"], evidence,
+            "cover-darwin-server.out", "go-test-server-darwin-json.log", "go-test-server-darwin-stderr.log",
+        )
+        if status == 0:
+            status = srv_status
+        findings.extend(srv_findings)
+
+    if lane == "rest":
+        srv_status, srv_findings = run_go_test(
+            lane, "server", [info["server"]], None, [], info["server"], evidence,
+            "cover-rest-server.out", "go-test-server-json.log", "go-test-server-stderr.log",
+            skip_filter=info["server_skip_filter"],
+        )
+        if status == 0:
+            status = srv_status
+        findings.extend(srv_findings)
 
     for finding in findings[:20]:
         print("::error title=go-race %s verification::%s" % (lane, finding), flush=True)

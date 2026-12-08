@@ -634,7 +634,7 @@ jobs:
   warm-cache-macos:
     name: Warm main cache (macOS)
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: macos-15
+    runs-on: macos-15-intel
     cache-mode: write
     timeout-minutes: 20
     steps:
@@ -650,7 +650,7 @@ jobs:
         run: |
           go build ./...
           go build -race -trimpath -o "$RUNNER_TEMP/zwai-race" ./cmd/zwai
-          go test -race -cover -run='^$' ./cmd/zwai ./internal/desktop ./internal/desktop/pack ./internal/update ./internal/lease ./internal/engine
+          go test -race -cover -run='^$' ./cmd/zwai ./frontend ./internal/desktop ./internal/desktop/pack ./internal/update ./internal/lease ./internal/engine ./internal/server
 
   phone:
     name: Phone bundle
@@ -769,6 +769,37 @@ jobs:
           key: playwright-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json') }}
       - name: Install the suite browser
         run: cd frontend && npx playwright install --with-deps chromium
+      # Playwright's apt deps install Liberation Sans whose narrow '0' glyph
+      # (0.556em vs macOS SF Pro's 0.625em) shrinks CSS `min-width: 10ch` table
+      # cells enough to wrap short labels in file-preview.spec.ts. DejaVu Sans
+      # (0.636em) plus Noto Sans CJK SC match macOS 10ch sizing and CJK glyphs.
+      - name: Configure Linux sans-serif and CJK fonts
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends fonts-dejavu-core fonts-noto-cjk
+          mkdir -p "$HOME/.config/fontconfig"
+          cat > "$HOME/.config/fontconfig/fonts.conf" <<'EOF'
+          <?xml version="1.0"?>
+          <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+          <fontconfig>
+            <alias>
+              <family>sans-serif</family>
+              <prefer>
+                <family>DejaVu Sans</family>
+                <family>Noto Sans CJK SC</family>
+              </prefer>
+            </alias>
+            <alias>
+              <family>ui-sans-serif</family>
+              <prefer>
+                <family>DejaVu Sans</family>
+                <family>Noto Sans CJK SC</family>
+              </prefer>
+            </alias>
+          </fontconfig>
+          EOF
+          fc-cache -f
+          fc-match sans-serif
       - name: Offline browser E2E (shard ${{ matrix.shard }}/4)
         run: cd frontend && npm run e2e -- --shard=${{ matrix.shard }}/4
       - name: Keep the E2E evidence when the suite fails
@@ -809,9 +840,10 @@ jobs:
 
   # Cross-platform Go packages run `-race -cover` on 4-vCPU Linux runners across
   # 5 balanced lanes (`engine-1`, `engine-2`, `engine-3`, `store`, `rest`), while
-  # macOS-specific desktop/recovery/update/lease packages and darwin-only engine
-  # tests run together in a single `macos-15` ARM64 `darwin` lane. Together with
-  # `docs`, each PR uses only 2 macOS runners (well under the 5-slot cap).
+  # macOS-specific desktop/recovery/update/lease/frontend packages and darwin-only
+  # engine/server tests run together in a single `macos-15-intel` `darwin` lane.
+  # Together with `docs` (the sole `macos-15` ARM64 job), each PR uses only 2
+  # macOS runners — well under the 5-slot cap and avoiding ARM64 pool queues.
   go-race:
     name: Go race tests (${{ matrix.lane }})
     needs: gate
@@ -839,7 +871,7 @@ jobs:
           - lane: rest
             runs_on: ubuntu-latest
           - lane: darwin
-            runs_on: macos-15
+            runs_on: macos-15-intel
     steps:
       - uses: actions/checkout@v7
         with:

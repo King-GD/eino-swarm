@@ -130,9 +130,9 @@ records its candidate in its summary. Its own execution is serialized in the
 | Sync gate | The read-only preflight above. Every other check depends on it. |
 | Phone bundle | `cd mobile && npm ci`, `npm run build`, `npm test`. Asserts `frontend/node_modules` is absent before and after, so the phone bundle must pass with no PC install on the runner. |
 | PC/Web checks | `cd frontend && npm ci`, `npm run lint`, `make frontend`, `npm test`. The production bundle is built before the unit tests so a bundle failure reports on its own. |
-| PC/Web offline E2E (1/4–4/4) | Four Linux shards: `npm ci`, `make frontend`, `GOFLAGS=-tags=server go build -o "$RUNNER_TEMP/zwai" ./cmd/zwai`, `npx playwright install --with-deps chromium`, `npm run e2e -- --shard=N/4`. The complete default suite runs unfiltered across the 4 shards; no spec is skipped or narrowed. |
+| PC/Web offline E2E (1/4–4/4) | Four Linux shards: `npm ci`, `make frontend`, `CGO_ENABLED=0 GOFLAGS=-tags=server go build -o "$RUNNER_TEMP/zwai" ./cmd/zwai`, `npx playwright install --with-deps chromium`, Linux sans-serif + CJK fontconfig (`DejaVu Sans` + `Noto Sans CJK SC`), `npm run e2e -- --shard=N/4`. The complete default suite runs unfiltered across the 4 shards; no spec is skipped or narrowed. |
 | Go formatting | `make fmt-check` on Linux so formatting regressions report in seconds without using a macOS slot. |
-| Go race tests | Six lanes: five on Linux (`engine-1`/`engine-2`/`engine-3` splitting `internal/engine`, `store` owning `internal/store` + `internal/backup`, `rest` owning every other cross-platform package) and one on `macos-15` (`darwin` running untagged `make vet`, `go build ./...`, `cmd/zwai` prewarm, `cmd/zwai`, `internal/desktop`, `internal/desktop/pack`, `internal/update`, `internal/lease`, plus every automatically discovered darwin-only test in `internal/engine`). |
+| Go race tests | Six lanes: five on Linux (`engine-1`/`engine-2`/`engine-3` splitting `internal/engine`, `store` owning `internal/store` + `internal/backup`, `rest` owning every other cross-platform package) and one on `macos-15-intel` (`darwin` running untagged `make vet`, `go build ./...`, `cmd/zwai` prewarm, `cmd/zwai`, `frontend`, `internal/desktop`, `internal/desktop/pack`, `internal/update`, `internal/lease`, plus every automatically discovered darwin-only test in `internal/engine` and the macOS-only update HTTP test in `internal/server`). |
 | Model checks (TLC 1/3–3/3) | Three `ubuntu-24.04` shards splitting `tools/model_check.py --list` deterministically with completeness verification and the pinned `tla2tools.jar` SHA-256 check. Every case runs; no case is skipped or allowed to fail. |
 | Documentation and Python tools | `make docs-check` on `macos-15`. |
 
@@ -143,7 +143,8 @@ sync gate replaces it, and the fork no longer merges upstream inside a PR.
 
 | image | jobs | why |
 |---|---|---|
-| `macos-15` | Go race tests (`darwin`), Documentation and Python tools, Warm main cache (macOS) | Only 2 macOS jobs run per PR (well under the 5-slot macOS concurrency cap, eliminating queue starvation). The `darwin` lane verifies the untagged macOS desktop build (`vet`, `go build ./...`), desktop command/recovery regressions (`cmd/zwai`, `internal/desktop`, `internal/desktop/pack`), macOS update/lockfile timing (`internal/update`, `internal/lease`), and darwin-only `internal/engine` tests on ARM64. `make docs-check` also runs on `macos-15` for macOS `libc.sysctl` / ad-hoc linker codesign regressions. |
+| `macos-15-intel` | Go race tests (`darwin`), Warm main cache (macOS) | Verifies the untagged macOS desktop build (`vet`, `go build ./...`), desktop command/recovery regressions (`cmd/zwai`, `internal/desktop`, `internal/desktop/pack`), APFS timestamp/lockfile checks (`frontend`), macOS update/lease tests (`internal/update`, `internal/lease`, `TestUntaggedBuildDoesNotOfferAnUpdate`), and darwin-only `internal/engine` tests without contending with `macos-15` ARM64 runner pool queues. |
+| `macos-15` | Documentation and Python tools | `make docs-check` runs on ARM64 macOS for macOS `libc.sysctl` and linker ad-hoc codesign regressions. Combined with `darwin` on `macos-15-intel`, each PR uses only 2 macOS runners (well under the 5-slot macOS cap). |
 | `ubuntu-latest` | Sync gate, Revalidate open main PRs, Warm main cache (Linux), Phone bundle, PC/Web checks, PC/Web offline E2E (1/4–4/4), Go formatting, Go race tests (`engine-1`, `engine-2`, `engine-3`, `store`, `rest`) | Cross-platform packages do not link Wails/GTK and run 2–3× faster without macOS `F_FULLFSYNC` overhead or runner queueing. E2E macOS titlebar specs (`render-probe-cover.spec.ts`, `shell.spec.ts`) explicitly mock `navigator.platform` in Chromium, so sharding all 415 offline E2E tests across 4 Linux runners keeps full coverage while cutting E2E wall-clock time from ~42 minutes to under 10 minutes. |
 | `ubuntu-24.04` | Model checks (TLC 1/3–3/3) | Java 21 (Temurin) and Python 3 run sharded slices of `tools/model_check.py`; the tool verifies the pinned `tla2tools.jar` SHA-256 itself. |
 
@@ -164,8 +165,8 @@ both lockfiles. Go jobs and `docs` read the Go toolchain version from `go.mod`.
 |---|---|---|
 | `engine-1`, `engine-2`, `engine-3` | `ubuntu-latest` | Three-way alternating split of the sorted `internal/engine` test inventory. |
 | `store` | `ubuntu-latest` | `internal/store` and `internal/backup`. |
-| `rest` | `ubuntu-latest` | Every other cross-platform package returned by `go list ./...`. |
-| `darwin` | `macos-15` | Untagged `make vet`, `go build ./...`, `cmd/zwai` race prewarm, `cmd/zwai`, `internal/desktop`, `internal/desktop/pack`, `internal/update`, `internal/lease`, plus every darwin-only `//go:build darwin` test discovered in `internal/engine`. |
+| `rest` | `ubuntu-latest` | Every other cross-platform package returned by `go list ./...` (running `internal/server` in a dedicated suite that skips only `TestUntaggedBuildDoesNotOfferAnUpdate`, which runs on `darwin`). |
+| `darwin` | `macos-15-intel` | Untagged `make vet`, `go build ./...`, `cmd/zwai` race prewarm, `cmd/zwai`, `frontend`, `internal/desktop`, `internal/desktop/pack`, `internal/update`, `internal/lease`, every darwin-only `//go:build darwin` test discovered in `internal/engine`, and `TestUntaggedBuildDoesNotOfferAnUpdate` in `internal/server`. |
 
 The engine inventory comes from `go test -race -cover -list '^(Test|Fuzz|Example)'`.
 The exact-name filters include each assigned test, its subtests, fuzz seeds, and
