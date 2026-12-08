@@ -95,6 +95,7 @@ jobs:
         id: gate
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          CI_DISPATCH_TOKEN: ${{ secrets.CI_DISPATCH_TOKEN }}
           REPO: ${{ github.repository }}
           EVENT_NAME: ${{ github.event_name }}
           EVENT_MERGE: ${{ github.event_name == 'pull_request' && github.sha || '' }}
@@ -128,6 +129,7 @@ jobs:
           CONTROL_BRANCH = os.environ["CONTROL_BRANCH"]
           UPSTREAM_REPO = os.environ["UPSTREAM_REPO"]
           TOKEN = os.environ.get("GITHUB_TOKEN", "")
+          DISPATCH_TOKEN = (os.environ.get("CI_DISPATCH_TOKEN") or "").strip()
           EVENT = os.environ.get("EVENT_NAME", "")
           SUMMARY = os.environ.get("GITHUB_STEP_SUMMARY", "")
           SHA = re.compile(r"^[0-9a-f]{40}$")
@@ -212,6 +214,34 @@ jobs:
                       continue
                   fail("GitHub API returned HTTP %d for %s" % (status, path))
 
+          def dispatch_sync():
+              """Trigger one sync-upstream run when a receipt is stale."""
+              if not DISPATCH_TOKEN:
+                  return False
+              path = "/repos/%s/actions/workflows/sync-upstream.yml/dispatches" % CONTROL_REPO
+              payload = json.dumps({"ref": CONTROL_BRANCH}).encode("utf-8")
+              headers = {
+                  "Accept": "application/vnd.github+json",
+                  "X-GitHub-Api-Version": "2022-11-28",
+                  "User-Agent": "eino-swarm-pr-gate",
+                  "Authorization": "Bearer " + DISPATCH_TOKEN,
+                  "Content-Type": "application/json",
+              }
+              request = urllib.request.Request(API + path, data=payload, headers=headers, method="POST")
+              try:
+                  with urllib.request.urlopen(request, timeout=30) as response:
+                      if response.status in (200, 201, 204):
+                          print("sync-gate: dispatched sync-upstream.yml on %s@%s" % (CONTROL_REPO, CONTROL_BRANCH), flush=True)
+                          return True
+                      print("sync-gate: dispatch returned HTTP %d" % response.status, flush=True)
+                      return False
+              except urllib.error.HTTPError as error:
+                  print("sync-gate: dispatch failed with HTTP %d" % error.code, flush=True)
+                  return False
+              except Exception as error:
+                  print("sync-gate: dispatch transport error: %s" % error, flush=True)
+                  return False
+
           def git_run(repo, args, **kwargs):
               env = dict(os.environ)
               env.update({
@@ -288,72 +318,90 @@ jobs:
           # Only the newest sync-upstream run on the control default branch is
           # authoritative, and only its latest attempt. Waiting covers a run
           # that is still queued; a completed non-success is a rejection.
+          # When a completed success receipt is stale (base or upstream moved)
+          # and CI_DISPATCH_TOKEN is configured, dispatch one sync-upstream run
+          # and await its receipt inside the existing retry budget.
+          dispatched_sync = False
+          previous_sync_id = None
           while True:
-              listing = api("/repos/%s/actions/workflows/sync-upstream.yml/runs?branch=%s&per_page=10" % (CONTROL_REPO, CONTROL_BRANCH), public=True)
-              if listing is None:
-                  fail("control workflow sync-upstream.yml was not found in %s" % CONTROL_REPO)
-              runs = listing.get("workflow_runs") or []
-              if not runs:
-                  fail("control repository %s has no sync-upstream run on %s" % (CONTROL_REPO, CONTROL_BRANCH))
-              sync_run = max(runs, key=lambda item: (item.get("created_at") or "", item.get("id") or 0))
-              if sync_run.get("status") == "completed":
-                  break
-              if remaining() <= 0:
-                  fail("newest sync run is still %r after the retry budget" % sync_run.get("status"))
-              print("sync-gate: waiting for newest sync run %s (%s attempt %s)" % (sync_run.get("id"), sync_run.get("status"), sync_run.get("run_attempt")), flush=True)
-              pause(15)
+              while True:
+                  listing = api("/repos/%s/actions/workflows/sync-upstream.yml/runs?branch=%s&per_page=10" % (CONTROL_REPO, CONTROL_BRANCH), public=True)
+                  if listing is None:
+                      fail("control workflow sync-upstream.yml was not found in %s" % CONTROL_REPO)
+                  runs = listing.get("workflow_runs") or []
+                  if not runs:
+                      fail("control repository %s has no sync-upstream run on %s" % (CONTROL_REPO, CONTROL_BRANCH))
+                  sync_run = max(runs, key=lambda item: (item.get("created_at") or "", item.get("id") or 0))
+                  if previous_sync_id is not None and sync_run.get("id") == previous_sync_id:
+                      if remaining() <= 0:
+                          fail("dispatched sync-upstream run did not appear inside the retry budget", sync_run.get("html_url") or "")
+                      print("sync-gate: waiting for dispatched sync-upstream run after %s" % previous_sync_id, flush=True)
+                      pause(10)
+                      continue
+                  if sync_run.get("status") == "completed":
+                      break
+                  if remaining() <= 0:
+                      fail("newest sync run is still %r after the retry budget" % sync_run.get("status"))
+                  print("sync-gate: waiting for newest sync run %s (%s attempt %s)" % (sync_run.get("id"), sync_run.get("status"), sync_run.get("run_attempt")), flush=True)
+                  pause(15)
 
-          run_url = sync_run.get("html_url") or ""
-          attempt = sync_run.get("run_attempt")
-          if not isinstance(attempt, int) or attempt < 1:
-              fail("newest sync run has no valid attempt number", run_url)
-          # The attempt-specific endpoint pins every job lookup to the attempt
-          # that produced this receipt; filter=latest would follow a retry.
-          jobs = api(
-              "/repos/%s/actions/runs/%s/attempts/%d/jobs?per_page=100" % (CONTROL_REPO, sync_run.get("id"), attempt),
-              public=True,
-          )
-          if jobs is None:
-              fail("could not read the newest sync run's jobs", run_url)
-          job_names = [(job.get("name") or "", job.get("conclusion")) for job in jobs.get("jobs") or []]
-          total_jobs = jobs.get("total_count")
-          if isinstance(total_jobs, int) and total_jobs > len(job_names):
-              fail("newest sync run reports %d jobs but only %d were read; a receipt could be off-page" % (total_jobs, len(job_names)), run_url)
-          if sync_run.get("conclusion") != "success":
-              failed = [name or "<unnamed>" for name, conclusion in job_names if conclusion not in ("success", "skipped", "neutral")]
-              detail = ", ".join(failed[:5]) if failed else "no failed job reported"
-              fail("newest sync-upstream run on %s concluded %r (failing jobs: %s)" % (CONTROL_BRANCH, sync_run.get("conclusion"), detail), run_url)
-          sync_main_results = [conclusion for name, conclusion in job_names if name == "sync-main"]
-          if len(sync_main_results) != 1:
-              fail("newest sync run has %d sync-main jobs, expected exactly one" % len(sync_main_results), run_url)
-          if sync_main_results[0] != "success":
-              fail("newest sync run's sync-main job concluded %r" % sync_main_results[0], run_url)
-          receipts = []
-          for name, conclusion in job_names:
-              match = re.fullmatch(r"sync-receipt ([0-9a-f]{40}) ([0-9a-f]{40})", name)
-              if match:
-                  if conclusion != "success":
-                      fail("sync receipt job %r concluded %r" % (name, conclusion), run_url)
-                  receipts.append(match.groups())
-          if len(receipts) != 1:
-              fail("newest sync run has %d verified receipts, expected exactly one" % len(receipts), run_url)
-          receipt_origin, receipt_upstream = receipts[0]
+              run_url = sync_run.get("html_url") or ""
+              attempt = sync_run.get("run_attempt")
+              if not isinstance(attempt, int) or attempt < 1:
+                  fail("newest sync run has no valid attempt number", run_url)
+              # The attempt-specific endpoint pins every job lookup to the attempt
+              # that produced this receipt; filter=latest would follow a retry.
+              jobs = api(
+                  "/repos/%s/actions/runs/%s/attempts/%d/jobs?per_page=100" % (CONTROL_REPO, sync_run.get("id"), attempt),
+                  public=True,
+              )
+              if jobs is None:
+                  fail("could not read the newest sync run's jobs", run_url)
+              job_names = [(job.get("name") or "", job.get("conclusion")) for job in jobs.get("jobs") or []]
+              total_jobs = jobs.get("total_count")
+              if isinstance(total_jobs, int) and total_jobs > len(job_names):
+                  fail("newest sync run reports %d jobs but only %d were read; a receipt could be off-page" % (total_jobs, len(job_names)), run_url)
+              if sync_run.get("conclusion") != "success":
+                  failed = [name or "<unnamed>" for name, conclusion in job_names if conclusion not in ("success", "skipped", "neutral")]
+                  detail = ", ".join(failed[:5]) if failed else "no failed job reported"
+                  fail("newest sync-upstream run on %s concluded %r (failing jobs: %s)" % (CONTROL_BRANCH, sync_run.get("conclusion"), detail), run_url)
+              sync_main_results = [conclusion for name, conclusion in job_names if name == "sync-main"]
+              if len(sync_main_results) != 1:
+                  fail("newest sync run has %d sync-main jobs, expected exactly one" % len(sync_main_results), run_url)
+              if sync_main_results[0] != "success":
+                  fail("newest sync run's sync-main job concluded %r" % sync_main_results[0], run_url)
+              receipts = []
+              for name, conclusion in job_names:
+                  match = re.fullmatch(r"sync-receipt ([0-9a-f]{40}) ([0-9a-f]{40})", name)
+                  if match:
+                      if conclusion != "success":
+                          fail("sync receipt job %r concluded %r" % (name, conclusion), run_url)
+                      receipts.append(match.groups())
+              if len(receipts) != 1:
+                  fail("newest sync run has %d verified receipts, expected exactly one" % len(receipts), run_url)
+              receipt_origin, receipt_upstream = receipts[0]
 
-          live_main = api("/repos/%s/git/ref/heads/main" % REPO)
-          live_upstream = api("/repos/%s/git/ref/heads/main" % UPSTREAM_REPO, public=True)
-          if live_main is None:
-              fail("%s has no main branch" % REPO)
-          if live_upstream is None:
-              fail("%s has no main branch" % UPSTREAM_REPO)
-          live_main_sha = (live_main.get("object") or {}).get("sha") or ""
-          live_upstream_sha = (live_upstream.get("object") or {}).get("sha") or ""
-          for name, value in (("live base main", live_main_sha), ("live upstream main", live_upstream_sha)):
-              if not SHA.fullmatch(value):
-                  fail("%s did not resolve to a commit SHA (%r)" % (name, value), run_url)
-          if live_main_sha != receipt_origin:
-              fail("live base main %s does not match the sync receipt origin %s" % (live_main_sha, receipt_origin), run_url)
-          if live_upstream_sha != receipt_upstream:
-              fail("live upstream main %s does not match the sync receipt upstream %s" % (live_upstream_sha, receipt_upstream), run_url)
+              live_main = api("/repos/%s/git/ref/heads/main" % REPO)
+              live_upstream = api("/repos/%s/git/ref/heads/main" % UPSTREAM_REPO, public=True)
+              if live_main is None:
+                  fail("%s has no main branch" % REPO)
+              if live_upstream is None:
+                  fail("%s has no main branch" % UPSTREAM_REPO)
+              live_main_sha = (live_main.get("object") or {}).get("sha") or ""
+              live_upstream_sha = (live_upstream.get("object") or {}).get("sha") or ""
+              for name, value in (("live base main", live_main_sha), ("live upstream main", live_upstream_sha)):
+                  if not SHA.fullmatch(value):
+                      fail("%s did not resolve to a commit SHA (%r)" % (name, value), run_url)
+              if live_main_sha != receipt_origin or live_upstream_sha != receipt_upstream:
+                  if not dispatched_sync and remaining() > 30 and dispatch_sync():
+                      dispatched_sync = True
+                      previous_sync_id = sync_run.get("id")
+                      pause(5)
+                      continue
+                  if live_main_sha != receipt_origin:
+                      fail("live base main %s does not match the sync receipt origin %s" % (live_main_sha, receipt_origin), run_url)
+                  fail("live upstream main %s does not match the sync receipt upstream %s" % (live_upstream_sha, receipt_upstream), run_url)
+              break
           base_sha = live_main_sha
           if EVENT == "workflow_dispatch":
               for name in ("base", "head", "merge"):
