@@ -23,15 +23,20 @@ func TestAskOverlayNumberPicksTheOption(t *testing.T) {
 	m.busy = true
 	m.ask = newAskOverlay(&AskPrompt{
 		Questions: []engine.AskQuestion{{
-			ID:     "approach",
-			Prompt: "Which approach should this work take?",
+			ID:                  "approach",
+			Prompt:              "Which approach should this work take?",
+			RecommendedOptionID: "safer",
 			Options: []engine.AskOption{
-				{ID: "safer", Label: "Prefer the safer path"},
+				{ID: "safer", Label: "Prefer the safer path", Description: "Easier to reverse."},
 				{ID: "faster", Label: "Prefer the faster path"},
 			},
 		}},
 		Reply: reply,
 	})
+	view := m.askView(80)
+	if !strings.Contains(view, "1. Prefer the safer path (Recommended)") || !strings.Contains(view, "Easier to reverse.") {
+		t.Fatalf("the question does not explain the recommended first choice: %s", view)
+	}
 	got, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("1")})
 	fm, ok := got.(swarmTUI)
 	if !ok {

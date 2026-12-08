@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -48,10 +49,11 @@ type AskOption struct {
 
 // AskQuestion is one prompt in an ask_user call.
 type AskQuestion struct {
-	ID      string      `json:"id"`
-	Header  string      `json:"header,omitempty"`
-	Prompt  string      `json:"prompt"`
-	Options []AskOption `json:"options"`
+	ID                  string      `json:"id"`
+	Header              string      `json:"header,omitempty"`
+	Prompt              string      `json:"prompt"`
+	Options             []AskOption `json:"options"`
+	RecommendedOptionID string      `json:"recommended_option_id,omitempty"`
 }
 
 // AskAnswer is the tool-result payload for one question id.
@@ -123,11 +125,23 @@ func NormalizeAskQuestions(in []AskQuestion) ([]AskQuestion, error) {
 		if err != nil {
 			return nil, err
 		}
+		recommended := askIdent(q.RecommendedOptionID)
+		i := slices.IndexFunc(opts, func(o AskOption) bool {
+			return o.ID == recommended && o.ID != askOtherID
+		})
+		if i < 0 {
+			recommended = ""
+		} else {
+			first := opts[i]
+			copy(opts[1:i+1], opts[:i])
+			opts[0] = first
+		}
 		out = append(out, AskQuestion{
-			ID:      id,
-			Header:  clip(strings.TrimSpace(q.Header), 32),
-			Prompt:  prompt,
-			Options: opts,
+			ID:                  id,
+			Header:              clip(strings.TrimSpace(q.Header), 32),
+			Prompt:              prompt,
+			Options:             opts,
+			RecommendedOptionID: recommended,
 		})
 	}
 	return out, nil

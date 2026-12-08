@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest"
 
 import { AskCard } from "./ask-card"
 import { parseAskToolArgs } from "@/lib/ask"
+import { getLocale, setLocale } from "@/lib/i18n"
 
 describe("AskCard", () => {
   it("shows and submits label-only options from the model", async () => {
@@ -29,6 +30,32 @@ describe("AskCard", () => {
     fireEvent.click(screen.getByTestId("ask-submit"))
     expect(onSubmit).toHaveBeenCalledWith({ q1: { answers: ["A"] } })
     await screen.findByRole("status")
+  })
+
+  it("shows the recommended first choice in Chinese and submits its original label", async () => {
+    const previous = getLocale()
+    setLocale("zh")
+    try {
+      const onSubmit = vi.fn()
+      const questions = parseAskToolArgs(JSON.stringify({ questions: [{
+        id: "q", prompt: "如何继续？", recommended_option_id: "review",
+        options: [
+          { id: "start", label: "直接开始" },
+          { id: "review", label: "先检查", description: "可以先确认输入是否齐全。" },
+        ],
+      }] }))!
+      render(<AskCard questions={questions} onSubmit={onSubmit} />)
+      const first = screen.getAllByRole("button")[0]
+      expect(first).toHaveTextContent("先检查（推荐）")
+      expect(first).toHaveTextContent("可以先确认输入是否齐全。")
+      expect(screen.getByTestId("ask-submit")).toBeDisabled()
+      fireEvent.click(first)
+      fireEvent.click(screen.getByTestId("ask-submit"))
+      expect(onSubmit).toHaveBeenCalledWith({ q: { answers: ["先检查"] } })
+      await screen.findByRole("status")
+    } finally {
+      setLocale(previous)
+    }
   })
 
   it("keeps an Other draft and shows a failed submission before retrying", async () => {

@@ -39,7 +39,7 @@ func TestHTTPRestartKeepsTheOriginalAskUntilOneHumanAnswer(t *testing.T) {
 
 func testHTTPRestartAsk(t *testing.T, legacy bool) {
 	const callID = "restart-human-choice"
-	const arguments = `{"questions":[{"id":"decision","prompt":"Which approach should be used?","options":[{"id":"inspect","label":"Inspect first"},{"id":"verify","label":"Verify first"}]}]}`
+	const arguments = `{"questions":[{"id":"decision","prompt":"Which approach should be used?","recommended_option_id":"inspect","options":[{"id":"verify","label":"Verify first"},{"id":"inspect","label":"Inspect first","description":"Check what is available before running verification."}]}]}`
 	type message struct {
 		Role, Content string
 		ToolCallID    string `json:"tool_call_id"`

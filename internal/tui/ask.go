@@ -213,7 +213,14 @@ func (m swarmTUI) askView(w int) string {
 			continue
 		}
 		for n, opt := range m.ask.choices() {
-			fmt.Fprintf(&b, "    %d. %s\n", n+1, trunc(opt.Label, maxInt(8, w-8)))
+			mark := ""
+			if opt.ID == q.RecommendedOptionID {
+				mark = " (Recommended)"
+			}
+			fmt.Fprintf(&b, "    %d. %s%s\n", n+1, trunc(opt.Label, maxInt(8, w-8-len(mark))), mark)
+			if opt.Description != "" {
+				fmt.Fprintln(&b, cDim.Render("       "+trunc(opt.Description, maxInt(8, w-8))))
+			}
 		}
 		if m.ask.other != "" {
 			fmt.Fprintln(&b, cMsg.Render("    other: "+trunc(m.ask.other, maxInt(8, w-12))))

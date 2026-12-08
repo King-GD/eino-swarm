@@ -750,6 +750,11 @@ Conversation voice captures the selected source for the action. The PC passes
 the conversation and expected source on each segment. A changed selection
 refuses the stale segment. The phone uses its own credential and resolves both
 the role and the endpoint on the same source. Settings previews remain separate.
+In a paired account conversation, the PC's model policy identifies its
+selected preset or original catalog. With the same pairing account, origin
+and Mobile device, the phone resolves that catalog to the ID in its own
+Gateway bootstrap. The phone validates a matching role model and any inherited
+parameters against its own capability and catalog.
 The PC and phone render editable parameters from the selected model's authorized
 audio declaration. Fixed values and gateway caps still govern requests. PC
 capture format, timeouts and client limits sit under collapsed Advanced settings.
@@ -3404,6 +3409,9 @@ The engine validates a manager question before admitting its waiter. It
 normalizes one model-supplied reserved `other` option to the host's free-text
 choice and requires two to four ordinary options. The durable `ask_ready`
 event carries the normalized questions and the original turn and call IDs.
+A valid `recommended_option_id` places that option first. Its description
+supplies the rationale, and clients localize the recommendation suffix for
+display. An absent or unmatched ID leaves the original options in order.
 Desktop and paired phone render the pending form from that event, or from
 `ask_recovered` after recovery. The desktop transcript keeps one question
 per turn and call ID even when a live parameter preview arrives after

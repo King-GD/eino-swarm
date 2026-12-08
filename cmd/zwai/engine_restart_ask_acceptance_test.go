@@ -105,7 +105,11 @@ func runRestartAskProcessAcceptance(t *testing.T, dir, oldBinary, newBinary stri
 		mu.Unlock()
 		if first {
 			reply.reply(w, input.Stream, "", "original-human-choice", engine.ToolAskUser, map[string]any{"questions": []any{map[string]any{
-				"id": "direction", "prompt": "Choose a direction", "options": []any{map[string]string{"id": "first", "label": "First"}, map[string]string{"id": "second", "label": "Second"}},
+				"id": "direction", "prompt": "Choose a direction", "recommended_option_id": "first",
+				"options": []any{
+					map[string]string{"id": "second", "label": "Second"},
+					map[string]string{"id": "first", "label": "First", "description": "Uses the available input."},
+				},
 			}}})
 		} else if confirmed {
 			reply.reply(w, input.Stream, "The confirmed direction is retained.", "", "", nil)
@@ -214,8 +218,16 @@ func runRestartAskProcessAcceptance(t *testing.T, dir, oldBinary, newBinary stri
 	if final.Turn.Status != store.TurnDone {
 		t.Fatalf("original answered turn failed: %+v", final.Turn)
 	}
-	results, calls, done := 0, 0, 0
+	results, calls, done, recovered := 0, 0, 0, 0
 	for _, ev := range final.Events {
+		if ev.Kind == engine.KindAskRecovered && ev.ToolCallID == "original-human-choice" {
+			recovered++
+			questions, err := engine.ParseAskArguments(ev.Text)
+			if err != nil || len(questions) != 1 || questions[0].RecommendedOptionID != "first" ||
+				questions[0].Options[0].Label != "First" || questions[0].Options[0].Description != "Uses the available input." {
+				t.Errorf("replacement lost the original recommendation: %s (%v)", ev.Text, err)
+			}
+		}
 		if ev.Kind == swarm.NotifyToolCall.String() && ev.ToolCallID == "original-human-choice" {
 			calls++
 		}
@@ -229,8 +241,8 @@ func runRestartAskProcessAcceptance(t *testing.T, dir, oldBinary, newBinary stri
 			done++
 		}
 	}
-	if calls != 1 || results != 1 || done != 1 {
-		t.Fatalf("ask identity duplicated: calls=%d results=%d done=%d", calls, results, done)
+	if calls != 1 || results != 1 || done != 1 || recovered != 1 {
+		t.Fatalf("ask identity counts: calls=%d results=%d done=%d recovered=%d", calls, results, done, recovered)
 	}
 	restartJSON(t, http.MethodPost, replacement.URL+threadPath+"/answers", map[string]any{"call_id": "original-human-choice", "answers": engine.AskAnswers{"direction": {Answers: []string{"Second"}}}}, http.StatusConflict, nil)
 	mu.Lock()

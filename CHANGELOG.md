@@ -25,6 +25,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   conversation's effective model.
 - Settings shows localized tool titles ahead of their stable tool IDs, and
   backup, model and editor controls keep one width and reach a narrow window.
+- Multiple-choice questions show the recommended option first, with a
+  localized parenthetical label and a short reason.
 - Open verified goals show check progress in the goal strip. The completion
   notice opens the original verification command and output on Desktop, Web
   and paired phones.
@@ -35,6 +37,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Paired phones show the microphone and read-aloud controls for the selected
+  desktop catalog when the phone's own Gateway account grants those roles.
 - Long conversations use less engine memory during briefing refresh, memory
   review and goal continuation. Ordinary history reads skip old recovery
   checkpoint bodies, and briefing refresh scans newly recorded events.

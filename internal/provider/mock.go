@@ -493,11 +493,12 @@ func mockAskMessage(turn int) *schema.Message {
 	args, _ := json.Marshal(map[string]any{
 		"questions": []map[string]any{
 			{
-				"id":     "approach",
-				"prompt": "Which approach should this work take?",
+				"id":                    "approach",
+				"prompt":                "Which approach should this work take?",
+				"recommended_option_id": "safer",
 				"options": []map[string]any{
-					{"id": "safer", "label": "Prefer the safer path (Recommended)"},
 					{"label": "Prefer the faster path"},
+					{"id": "safer", "label": "Prefer the safer path", "description": "Makes the change easier to reverse."},
 					{"id": "other", "label": "Model-provided free text"},
 				},
 			},
