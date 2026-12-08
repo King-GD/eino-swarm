@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { KINDS, kindSlot } from "../../../lib/graph/kinds"
 import { mergeAllKinds, SHOW_ALL_KINDS, toggleKindMerged, toggleKindVisible } from "../../../lib/graph/view-model"
 import { GraphView } from "./graph-view"
-import { kindToken, slotToken } from "./kind-style"
+import { ANCHOR_SLOT, kindToken, SLOT_ICONS, slotToken } from "./kind-style"
 
 type Viewport = { zoom: number; x: number; y: number }
 
@@ -176,6 +176,14 @@ describe("the side-panel graph", () => {
     const colors = KINDS.map(({ id }) => kindToken(id))
     expect(new Set(colors).size).toBe(KINDS.length)
     expect(KINDS.map(({ id }) => slotToken(kindSlot(id)))).toEqual(colors)
+  })
+
+  it("paints the task anchor in its own colour and icon, after every catalog kind", () => {
+    expect(ANCHOR_SLOT).toBe(KINDS.length)
+    expect(slotToken(ANCHOR_SLOT)).toBe("--graph-task")
+    expect(KINDS.map(({ id }) => kindToken(id))).not.toContain("--graph-task")
+    expect(SLOT_ICONS).toHaveLength(KINDS.length + 1)
+    expect(SLOT_ICONS.slice(0, KINDS.length)).not.toContain(SLOT_ICONS[ANCHOR_SLOT])
   })
 
   it("keeps its height as a minimum so a long list cannot squeeze it", () => {
