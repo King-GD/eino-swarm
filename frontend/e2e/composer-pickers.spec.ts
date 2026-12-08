@@ -61,14 +61,25 @@ test("switches the model in the composer and keeps it after a reload", async ({
     await expect(picker).toHaveText(initialModel)
     // A long catalog name must leave both the model trigger and Send inside
     // the composer, even when the left-hand controls have to wrap.
-    const send = actions.getByRole("button", { name: "Send", exact: true })
+    const sidebar = page.locator("[data-sidebar-toggle]")
     for (const width of [1440, 1000]) {
       await page.setViewportSize({ width, height: 900 })
-      const bounds = (await toolbar.boundingBox())!
-      for (const control of [picker, send]) {
-        const rect = (await control.boundingBox())!
-        expect(rect.x).toBeGreaterThanOrEqual(bounds.x)
-        expect(rect.x + rect.width).toBeLessThanOrEqual(bounds.x + bounds.width)
+      await expect(sidebar).toHaveAttribute("aria-expanded", width === 1440 ? "true" : "false")
+      // The sidebar can move the composer between browser calls. Measure the
+      // toolbar and both controls during the same layout calculation.
+      const { left, right, controls } = await toolbar.evaluate((element) => {
+        const { left, right } = element.getBoundingClientRect()
+        const controls = ["Model", "Send"].map((label) => {
+          const button = element.querySelector(`.wb-composer-actions button[aria-label="${label}"]`)
+          if (!button) throw new Error(`Composer control missing: ${label}`)
+          const { left, right } = button.getBoundingClientRect()
+          return { label, left, right }
+        })
+        return { left, right, controls }
+      })
+      for (const control of controls) {
+        expect(control.left, `${control.label} left edge at ${width}px`).toBeGreaterThanOrEqual(left)
+        expect(control.right, `${control.label} right edge at ${width}px`).toBeLessThanOrEqual(right)
       }
     }
     await picker.click()
