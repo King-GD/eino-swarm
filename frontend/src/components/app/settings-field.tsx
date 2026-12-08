@@ -260,11 +260,15 @@ export function SettingsTwinChoice({
 }
 
 export function SettingsSection({
+  icon,
   title,
   description,
   action,
   children,
 }: {
+  /** Decorative mark beside the heading. The heading text stays the label; a
+   *  page's sections are told apart by their words, not by a glyph. */
+  icon?: ReactNode
   title?: string
   description?: string
   action?: ReactNode
@@ -279,6 +283,7 @@ export function SettingsSection({
           <div className="min-w-0">
             {title ? (
               <h3 className={cn(chromeTypeClass, "font-semibold text-foreground")}>
+                {icon}
                 {title}
               </h3>
             ) : null}

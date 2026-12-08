@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -46,6 +47,41 @@ func TestNormalizeAskQuestionsInjectsOther(t *testing.T) {
 	last := got[0].Options[len(got[0].Options)-1]
 	if last.ID != askOtherID || last.Label != askOtherLabel {
 		t.Fatalf("host option=%+v", last)
+	}
+}
+
+func TestAskRecommendationMovesOnlyTheNamedOptionToTheFront(t *testing.T) {
+	for _, tc := range []struct {
+		name, input, want string
+		order             []string
+	}{
+		{"explicit choice", "  CHOICE-C ", "choice_c", []string{"choice_c", "a", "b", askOtherID}},
+		{"already first", "a", "a", []string{"a", "b", "choice_c", askOtherID}},
+		{"legacy question", "", "", []string{"a", "b", "choice_c", askOtherID}},
+		{"unknown id", "missing", "", []string{"a", "b", "choice_c", askOtherID}},
+		{"free text", "other", "", []string{"a", "b", "choice_c", askOtherID}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			questions, err := NormalizeAskQuestions([]AskQuestion{{
+				ID: "q", Prompt: "Which option?", RecommendedOptionID: tc.input,
+				Options: []AskOption{{ID: "a", Label: "A"}, {ID: "b", Label: "B"},
+					{Label: "Choice C", Description: " Short reason. "}},
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			q := questions[0]
+			var ids []string
+			for _, option := range q.Options {
+				ids = append(ids, option.ID)
+				if option.ID == "choice_c" && (option.Label != "Choice C" || option.Description != "Short reason.") {
+					t.Fatalf("moving the option altered its display or answer: %+v", option)
+				}
+			}
+			if q.RecommendedOptionID != tc.want || !slices.Equal(ids, tc.order) {
+				t.Fatalf("recommendation=%q order=%v, want %q %v", q.RecommendedOptionID, ids, tc.want, tc.order)
+			}
+		})
 	}
 }
 

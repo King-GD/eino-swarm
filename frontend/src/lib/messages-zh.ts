@@ -258,6 +258,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   "ask.needsYou": "需要你选择",
   "ask.hint": "选一项才能继续。",
   "ask.other": "其他",
+  "ask.recommendedSuffix": "（推荐）",
   "ask.otherPlaceholder": "输入其他答案",
   "ask.submit": "提交",
 
@@ -665,6 +666,10 @@ export const zh: { [K in keyof typeof en]: string } = {
   "settings.search": "搜索设置",
   "settings.searchPlaceholder": "搜索设置…",
   "settings.noMatch": "没有匹配的设置。",
+  "settings.savingNow": "正在保存…",
+  "settings.savedNow": "已保存",
+  "settings.unsavedNow": "有更改未保存",
+  "settings.currentConversationModel": "当前对话模型",
   "settings.storedIn": "保存在 {path}/config.yaml",
   "settings.storedFallback": "数据目录",
 

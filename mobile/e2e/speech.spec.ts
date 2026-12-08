@@ -1,4 +1,5 @@
 import { fixtureCapabilities } from "../src/test/capabilities"
+import { mockVoicePairing } from "../src/lib/mock-speech"
 import { expect, test, type Page } from "@playwright/test"
 
 test.use({ permissions: ["microphone"] })
@@ -62,25 +63,37 @@ test("a completed local reply decodes and plays audio, then Stop releases playba
   await expect(page.getByRole("alert")).toHaveCount(0)
 })
 
-test("Gateway speech uses the phone token directly even while viewing a PC conversation", async ({ page }, info) => {
+test("a paired desktop model uses the matching Mobile Gateway for dictation and playback", async ({ page }, info) => {
   let transcriptions = 0
   let synthesis = 0
-  await page.addInitScript(() => {
+  const user = { id: mockVoicePairing.ownerID, username: "voice-owner", approval_status: "approved", enabled: true }
+  const device = { id: mockVoicePairing.mobileID, expires_at: "2099-01-01T00:00:00Z" }
+  const gateway = "/client/models/v1/gateway"
+  await page.addInitScript(({ user, device }) => {
     const origin = location.origin
     localStorage.setItem("zwai.phone.gateway.origin", origin)
-    localStorage.setItem("zwai.phone.gateway.session", JSON.stringify({ origin, token: "agm_" + "a".repeat(64), user: { id: "voice-owner", username: "voice-owner", approval_status: "approved", enabled: true }, device: { id: "voice-mobile", expires_at: "2099-01-01T00:00:00Z" } }))
-  })
+    localStorage.setItem("zwai.phone.gateway.session", JSON.stringify({ origin, token: "agm_" + "a".repeat(64), user, device }))
+  }, { user, device })
   await page.route("**/client/api/v1/**", async (route) => {
     const url = new URL(route.request().url()), path = url.pathname
-    const user = { id: "voice-owner", username: "voice-owner", approval_status: "approved", enabled: true }
-    const device = { id: "voice-mobile", expires_at: "2099-01-01T00:00:00Z" }
+    const models = {
+      source_id: "gateway:voice-preset-mobile", source_kind: "gateway", label: "Preset", execution: "phone",
+      api_base_url: url.origin + "/v1", catalog_url: url.origin + "/v1/models", api_access_enabled: true,
+      defaults: { speech: "preset-speech", transcription: "preset-transcription" },
+    }
+    const gateway_models = {
+      ...models, source_id: "gateway:voice-original-mobile", label: "Gateway",
+      api_base_url: url.origin + gateway, catalog_url: url.origin + gateway + "/models",
+      defaults: { speech: "speech", transcription: "transcription" },
+    }
     const data = path.endsWith("/capabilities") ? fixtureCapabilities() : path.endsWith("/auth/me") ? { user, device }
-      : path.endsWith("/bootstrap") ? { user, device, capabilities_url: url.origin + "/client/api/v1/capabilities", models: { source_id: "gateway:voice", source_kind: "gateway", label: "Voice", defaults: { speech: "speech", transcription: "transcription" }, execution: "phone", api_base_url: new URL(route.request().url()).origin + "/v1", catalog_url: new URL(route.request().url()).origin + "/v1/models", api_access_enabled: true }, pairlink: { enabled: false, hub_url: url.origin, redeem_url: url.origin + "/pairlink/v1/pairings/redeem", info_url: url.origin + "/pairlink/v1/info", websocket_url: url.origin.replace(/^http/, "ws") + "/pairlink/v1/ws" }, heartbeat_interval: 30, presence_ttl: 90 } : []
+      : path.endsWith("/bootstrap") ? { user, device, capabilities_url: url.origin + "/client/api/v1/capabilities", models, gateway_models, pairlink: { enabled: false, hub_url: url.origin, redeem_url: url.origin + "/pairlink/v1/pairings/redeem", info_url: url.origin + "/pairlink/v1/info", websocket_url: url.origin.replace(/^http/, "ws") + "/pairlink/v1/ws" }, heartbeat_interval: 30, presence_ttl: 90 } : []
     await route.fulfill({ contentType: "application/json", body: JSON.stringify({ data }) })
   })
-  await page.route("**/v1/models", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ data: [{ id: "chat", model_type: "chat" }] }) }))
-  await page.route("**/v1/audio/transcriptions", async (route) => {
+  await page.route("**/models", (route) => route.fulfill({ json: { data: [{ id: "chat", model_type: "chat" }] } }))
+  await page.route("**/audio/transcriptions", async (route) => {
     transcriptions += 1
+    expect(new URL(route.request().url()).pathname).toBe(gateway + "/audio/transcriptions")
     expect(route.request().headers().authorization).toBe("Bearer agm_" + "a".repeat(64))
     const wire = route.request().postDataBuffer()!
     expect(wire.toString()).toContain('name="model"\r\n\r\ntranscription')
@@ -98,15 +111,17 @@ test("Gateway speech uses the phone token directly even while viewing a PC conve
     expect(decoded.duration).toBeGreaterThan(0)
     await route.fulfill({ contentType: "application/json", body: JSON.stringify({ text: "Gateway voice draft" }) })
   })
-  await page.route("**/v1/audio/speech", async (route) => {
+  await page.route("**/audio/speech", async (route) => {
     synthesis += 1
+    expect(new URL(route.request().url()).pathname).toBe(gateway + "/audio/speech")
     expect(route.request().headers().authorization).toBe("Bearer agm_" + "a".repeat(64))
     expect(route.request().postDataJSON()).toMatchObject({ model: "speech", response_format: "pcm", stream_format: "sse" })
     const data = Buffer.alloc(24000 * 2 * 4)
     for (let index = 0; index < data.length; index += 2) data.writeInt16LE(Math.round(1200 * Math.sin(index / 2 * Math.PI * 2 * 440 / 24000)), index)
     await route.fulfill({ contentType: "audio/pcm", body: data })
   })
-  await page.goto("/?mock=1&tick=0&speech=gateway")
+  await page.goto("/?mock=1&tick=0&speech=paired-gateway&speech_format=pcm")
+  await expect(start(page)).toBeVisible()
   await record(page)
   await expect(input(page)).toHaveValue("Gateway voice draft")
   expect(transcriptions).toBe(1)

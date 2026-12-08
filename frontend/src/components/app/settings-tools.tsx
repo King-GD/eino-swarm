@@ -1,3 +1,4 @@
+import { Terminal, Blocks, Globe, Gauge } from "lucide-react"
 import { useCallback, useEffect, useState } from "react"
 
 import { TaskPanelSettings } from "./settings-task-panels"
@@ -59,7 +60,7 @@ export function ToolsTab({
 
   const page = (
     <>
-      <SettingsSection title={tr("settings.tools.execution")}>
+      <SettingsSection icon={<Terminal aria-hidden="true" />} title={tr("settings.tools.execution")}>
         <SettingsChoice
           query={query}
           label={tr("settings.tools.executionLocation")}
@@ -77,7 +78,7 @@ export function ToolsTab({
         </SettingsChoice>
       </SettingsSection>
       {groups.map((group) => (
-        <SettingsSection key={group} title={builtinToolGroupTitle(group, tr.locale)}>
+        <SettingsSection icon={<Blocks aria-hidden="true" />} key={group} title={builtinToolGroupTitle(group, tr.locale)}>
           {catalog
             .filter((tool) => tool.group === group && matchesBuiltinTool(query, tool, tr.locale))
             .map((tool) => {
@@ -92,9 +93,9 @@ export function ToolsTab({
                   )}
                 >
                   <div className="min-w-0 flex-1">
-                    <p className={settingsLabelClass}>
-                      <span className="font-mono">{tool.name}</span>
-                      <span className="text-muted-foreground"> — {title}</span>
+                    <p className={cn(settingsLabelClass, "settings-tool-label")}>
+                      <span className="settings-tool-title">{title}</span>
+                      <span className="settings-tool-name">{tool.name}</span>
                     </p>
                     <p className={settingsHintClass}>{summary}</p>
                   </div>
@@ -110,7 +111,7 @@ export function ToolsTab({
       ))}
 
       {settings.tools.web_execution === "cloud" ? null : (
-      <SettingsSection
+      <SettingsSection icon={<Globe aria-hidden="true" />}
         title={tr("settings.tools.proxy")}
         description={tr("settings.tools.proxyDesc")}
       >
@@ -167,7 +168,7 @@ export function ToolsTab({
       )}
 
       <TaskPanelSettings query={query} />
-      <SettingsSection title={tr("settings.tools.limits")}>
+      <SettingsSection icon={<Gauge aria-hidden="true" />} title={tr("settings.tools.limits")}>
         <Field
           query={query}
           label={tr("settings.tools.resultMax")}
@@ -275,7 +276,7 @@ export function ToolsSettings({
   return (
     <MCPTab query={query} onMatch={reportMCP}>
       {({ connections, json }) => json ?? (
-        <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-12 py-8">
+        <div data-settings-page="" className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-12 py-8">
           <div className="flex flex-col gap-3">
             <h2 className="text-2xl font-semibold tracking-tight text-foreground">
               {t("settings.tools.title")}

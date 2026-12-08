@@ -1,3 +1,4 @@
+import { Workflow } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import {
   Select,
@@ -47,11 +48,12 @@ export function AuxiliaryModels({
   )
 
   return (
-    <SettingsSection
+    <SettingsSection icon={<Workflow aria-hidden="true" />}
       title={t("settings.aux.title")}
       description={t("settings.aux.desc")}
     >
       <AuxiliaryPin
+        anchor="model-compact"
         query={query}
         title={t("settings.aux.compact")}
         badge={t("settings.aux.badge")}
@@ -96,6 +98,7 @@ function extraChoice(
 }
 
 function AuxiliaryPin({
+  anchor,
   query,
   title,
   badge,
@@ -105,6 +108,8 @@ function AuxiliaryPin({
   choices,
   onPin,
 }: {
+  /** Shared model-selector width, matched by the other model rows. */
+  anchor?: string
   query: string
   title: string
   badge: string
@@ -135,6 +140,7 @@ function AuxiliaryPin({
 
   return (
     <SettingsRow
+      anchor={anchor}
       query={query}
       search={[title, subtitle, "auxiliary"]}
       label={title}

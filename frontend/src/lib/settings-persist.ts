@@ -5,6 +5,9 @@ import type { Settings, SettingsPatch, ProviderSettingsWrite, RemoteSettings } f
  *  feel instant; a URL or a number does not write per keystroke. */
 export const SETTINGS_SAVE_DEBOUNCE_MS = 400
 
+/** Latest-draft save state. `undefined` means there is nothing to report. */
+export type SettingsSaveStatus = "saving" | "saved" | "failed"
+
 export function persistPayload(
   settings: Settings,
   locale?: string,
@@ -100,6 +103,10 @@ export class SettingsPersist {
   private pendingLocale: string | undefined
   private chain: Promise<void> = Promise.resolve()
   private baseline: Settings | undefined
+  private revision = 0
+  /** Reports only the newest draft's request. A superseded reply never paints
+   *  "Saved" over a newer edit or its failure. */
+  onStatus?: (state: SettingsSaveStatus | undefined) => void
 
   constructor(
     private readonly write: (patch: SettingsPatch) => Promise<unknown>,
@@ -122,6 +129,8 @@ export class SettingsPersist {
   }
 
   schedule(settings: Settings, locale?: string) {
+    this.revision++
+    this.onStatus?.("saving")
     this.pendingSettings = settings
     if (locale !== undefined) this.pendingLocale = locale
     if (this.timer !== undefined) clearTimeout(this.timer)
@@ -143,6 +152,8 @@ export class SettingsPersist {
     const settings = this.pendingSettings && structuredClone(this.pendingSettings)
     this.pendingSettings = undefined
     if (!settings) return this.chain
+    const revision = this.revision
+    let wrote = false
     const send = async () => {
       if (!this.baseline) return
       // A queued A→B→A must compare A after B finishes, not when A was queued.
@@ -153,15 +164,30 @@ export class SettingsPersist {
       const body = persistPayload(submitted, undefined, this.baseline)
       if (!Object.keys(body).length) return
       await this.write(body)
+      wrote = true
       // A server reply may include a concurrent phone edit absent from this UI.
       // Compare later edits with what this local draft actually submitted.
       this.baseline = submitted
     }
     this.chain = this.chain.then(send, send)
+    if (this.onStatus) {
+      // A draft that went back to the saved baseline submits nothing, and a
+      // blanket "Saved" there would claim a write that never happened.
+      void this.chain.then(
+        () => this.report(revision, wrote ? "saved" : undefined),
+        () => this.report(revision, "failed"),
+      )
+    }
     return this.chain
   }
 
+  private report(revision: number, state: SettingsSaveStatus | undefined) {
+    if (revision !== this.revision) return
+    this.onStatus?.(state)
+  }
+
   dispose() {
+    this.revision++
     if (this.timer !== undefined) clearTimeout(this.timer)
     this.timer = undefined
     this.pendingSettings = undefined

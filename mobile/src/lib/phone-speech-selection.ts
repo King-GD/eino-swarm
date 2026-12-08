@@ -1,6 +1,24 @@
 import { speechRoute, type SpeechSnapshot } from "../../../frontend/src/lib/speech-types"
 
 export type VoiceOwner = "gateway" | "pc" | "phone"
+
+/** Inherit a PC preference across client IDs only for the same role model.
+ * The phone's declaration will still validate the inherited parameters. */
+export function scopedSpeechPreferences(configured: SpeechSnapshot, sourceID: string, gateway?: SpeechSnapshot): SpeechSnapshot {
+  const preference = <K extends "input" | "output">(kind: K): SpeechSnapshot[K] => {
+    const slot = configured[kind]
+    const route = speechRoute(configured, kind)
+    const mobile = gateway?.[kind]
+    if (route?.source_id === sourceID) {
+      if (!mobile?.source_id || mobile.source_id === sourceID) return slot
+      if (route.gateway_origin === mobile.gateway_origin && slot.model === mobile.model) return { ...slot, source_id: mobile.source_id }
+    }
+    // Retain an explicit PC opt-out even when its configured source differs.
+    return { ...slot, enabled: false, ready: false }
+  }
+  return { ...configured, input: preference("input"), output: preference("output") }
+}
+
 /** One direction may use a PC override while the other inherits the Gateway. */
 export function selectPhoneSpeech(gateway: SpeechSnapshot | undefined, preferred: SpeechSnapshot | undefined, personal: boolean, connected: boolean, gatewayAllowed: (kind: "input" | "output") => boolean) {
   const base = gateway ?? preferred

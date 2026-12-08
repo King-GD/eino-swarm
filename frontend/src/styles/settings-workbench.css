@@ -104,3 +104,112 @@
   .settings-category-select > button { width: 100%; }
   [data-slot=settings-titlebar] > :first-child { width: 100%; }
 }
+
+/* Every category shares one reading column, one grouping rhythm and one
+   control alignment, so switching tabs does not move the left edge or the
+   first row. 920px is the widest the reference workbench uses before the
+   lines get too long to scan. */
+[data-settings-page] { max-width: 920px; gap: 28px; }
+[data-settings-page] [data-settings-section] { gap: 12px; }
+[data-settings-page] [data-settings-section] p { line-height: 1.55; }
+[data-settings-page] [data-settings-field] label { font-weight: 500; }
+[data-settings-page] [data-settings-group] {
+  border: 1px solid var(--settings-rule); border-radius: 12px;
+  padding-inline: clamp(12px, 2.5cqw, 20px); overflow: hidden;
+}
+[data-settings-page] [data-settings-group] > [data-settings-row],
+[data-settings-page] .settings-speech-inline [data-settings-group] > [data-settings-key^=model-] > [data-settings-row] {
+  padding: 15px 0;
+}
+[data-settings-page] [data-settings-group] > label[data-settings-row] { align-items: center; }
+[data-settings-page] [role=switch] { flex-shrink: 0; }
+[data-settings-page] h2 { text-wrap: balance; }
+
+/* Section headings reuse the rail's glyph family; the words stay the label. */
+[data-settings-section] h3:has(> svg) { display: flex; align-items: center; gap: 8px; }
+[data-settings-section] h3 > svg { width: 17px; height: 17px; stroke-width: 1.8; color: var(--wb-ink); }
+
+/* Personality is one long-form field, not a row: give the writing surface a
+   comfortable measure and let focus light it up instead of the frame. */
+.settings-editor-label { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.settings-editor-label svg { width: 17px; height: 17px; color: var(--wb-ink); }
+[data-settings-page] .settings-instructions {
+  margin-top: 6px; min-height: clamp(180px, 34vh, 380px); padding: 15px 16px;
+  line-height: 1.7; background: var(--settings-quiet); border-color: var(--settings-rule);
+}
+[data-settings-page] .settings-instructions:focus { background: var(--wb-paper); }
+
+/* Tool catalog: the localized title is what the user scans for; the tool name
+   stays available as a stable, monospaced handle. */
+.settings-tool-label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.settings-tool-title { font-weight: 550; }
+.settings-tool-name {
+  display: inline-block; max-width: 100%; padding: 1px 6px; border-radius: 5px;
+  background: var(--settings-quiet); color: hsl(var(--muted-foreground));
+  font: .88em/1.5 ui-monospace, monospace; overflow-wrap: anywhere;
+}
+
+[data-settings-page] .settings-backup-actions { padding: 16px 0; }
+.settings-backup-actions button { min-height: var(--wb-control); }
+
+/* One width for model selectors, an ellipsis before the control itself
+   collapses, and the full row once there is no side-by-side room. */
+[data-settings-page] [data-settings-key^=model-] [role=combobox] {
+  width: 18rem; max-width: 100%; justify-content: space-between;
+}
+[data-settings-page] [data-settings-key^=model-] [role=combobox] > span {
+  min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+
+/* Save feedback: the newest draft owns the notice, and it sits where the
+   sheet's other status text lives rather than next to the edited field. */
+.settings-save-status {
+  margin-top: auto; padding: 4px 10px; color: hsl(var(--muted-foreground));
+  font-size: var(--chrome-font-size); min-height: 0;
+}
+.settings-save-status:empty { display: none; }
+.settings-save-status[data-state=saved] { color: var(--wb-ink); }
+.settings-save-status[data-state=failed] { color: hsl(var(--destructive)); }
+
+/* The conversation's effective model, resolved the same way the composer
+   resolves it. */
+.settings-current-model {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 16px;
+  padding: 14px 18px; border-radius: 12px; background: var(--wb-wash);
+  font-size: var(--chrome-font-size); overflow-wrap: anywhere;
+}
+.settings-current-model strong { text-align: end; font-weight: 600; color: var(--wb-ink); }
+.settings-current-model strong[data-unavailable] { color: hsl(var(--muted-foreground)); font-weight: 500; }
+.settings-current-model-note { display: block; font-size: .92em; font-weight: 400; }
+
+/* Optional AI features: one switch per row, its model or parameters below it
+   while it is on. */
+.settings-feature { font-size: var(--chrome-font-size); }
+.settings-feature-model {
+  margin-top: 12px; padding-inline: 14px; border-radius: 8px; background: var(--settings-quiet);
+}
+.settings-feature-model [data-settings-row] { padding: 10px 0; }
+
+/* Voice input and read aloud expand in place; the panel scrolls with the page
+   instead of covering it, and keeps the same group metrics. */
+.settings-speech-inline {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin-top: 14px; min-width: 0;
+}
+.settings-speech-inline[hidden] { display: none; }
+[data-settings-page] .settings-speech-inline [data-settings-group] {
+  border-color: transparent; border-radius: 10px; background: var(--settings-quiet);
+}
+[data-settings-page] .settings-speech-inline details {
+  border: 1px solid var(--settings-rule); border-radius: 10px; background: transparent;
+}
+
+@container (max-width: 560px) {
+  .settings-current-model { flex-direction: column; gap: 4px; }
+  .settings-current-model strong { text-align: start; }
+  [data-settings-page] [data-settings-key^=model-] [role=combobox] { width: 100%; }
+}
+@container (max-width: 460px) {
+  [data-settings-page] h2 { font-size: 23px; }
+  .settings-backup-actions button { width: 100%; justify-content: flex-start; }
+  .settings-feature > div:first-child { align-items: flex-start; }
+}

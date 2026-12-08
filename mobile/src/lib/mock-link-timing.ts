@@ -1,3 +1,5 @@
+import { mockPairedVoice, mockVoicePairing } from "./mock-speech"
+
 export const MOCK_FLAG = "mock"
 const DEFAULT_TICK_MS = 420
 
@@ -27,5 +29,10 @@ export function mockSavedLink() {
     sessionID: "ab".repeat(16),
     fingerprint: "walkthrough",
     label: MOCK_HOST,
+    ...(mockPairedVoice() ? {
+      gatewayOrigin: location.origin,
+      gatewayOwnerID: mockVoicePairing.ownerID,
+      gatewayMobileID: mockVoicePairing.mobileID,
+    } : {}),
   }
 }

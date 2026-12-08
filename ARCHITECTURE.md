@@ -750,6 +750,11 @@ Conversation voice captures the selected source for the action. The PC passes
 the conversation and expected source on each segment. A changed selection
 refuses the stale segment. The phone uses its own credential and resolves both
 the role and the endpoint on the same source. Settings previews remain separate.
+In a paired account conversation, the PC's model policy identifies its
+selected preset or original catalog. With the same pairing account, origin
+and Mobile device, the phone resolves that catalog to the ID in its own
+Gateway bootstrap. The phone validates a matching role model and any inherited
+parameters against its own capability and catalog.
 The PC and phone render editable parameters from the selected model's authorized
 audio declaration. Fixed values and gateway caps still govern requests. PC
 capture format, timeouts and client limits sit under collapsed Advanced settings.
@@ -2954,20 +2959,25 @@ receipts distinguish subject and relationship stages so a later replay can
 resume incomplete work. Detailed enrichment uses its existing receipts for
 facts, revisions and to-dos. Both modes use the conversation's selected model.
 
-Writes are ordered against settings changes and turn removal. Ordinary writes
-cite an exact source excerpt on each subject, link or to-do. Each numeric
+Writes are ordered against settings changes and turn removal. The ordinary
+tool schema requires citations on each subject, link, link edit and to-do,
+including status-only changes. Each numeric
 ref locates a durable tool result under the caller's scoped identity. The
 store verifies the paired call, the original result and the unique matching
 text span. An offered ordinary passage ID carries its source ref and can
 select the full verified byte range. An explicit quotation limits the span
 to its unique match within the selected window. The stored locator includes
-byte offsets and hashes.
+byte offsets and hashes. A direct quotation of a decoded JSON string can
+resolve to its unique encoded span in the original result.
 Versioned link edits and new edges can commit together. Committed legacy call
 identities can still replay their original receipt.
-The ordinary write adapter reconstructs a complete provider-encoded batch
-before strict decoding. The store uses the same checked batch for native and
-recovered JSON. Diagnostic copies omit string-encoded arrays because their
-contents can include quotes and credentials.
+The ordinary write adapter reconstructs a complete provider-encoded batch and
+maps an unambiguous to-do `description` to `result` before strict decoding.
+The store uses the same checked batch for native and recovered JSON.
+Diagnostic copies omit string-encoded arrays because their contents can
+include quotes and credentials. An intervening eligible tool result clears
+the repeated-refusal count and can reopen paused writes. Before a pause, the
+overall refusal count survives new tool results until a write commits.
 The writable manager's model adapter adds those refs to matching tool results
 in a request copy. A JSON object keeps its existing fields and receives an
 additional metadata field. The original messages remain available for
@@ -3399,6 +3409,9 @@ The engine validates a manager question before admitting its waiter. It
 normalizes one model-supplied reserved `other` option to the host's free-text
 choice and requires two to four ordinary options. The durable `ask_ready`
 event carries the normalized questions and the original turn and call IDs.
+A valid `recommended_option_id` places that option first. Its description
+supplies the rationale, and clients localize the recommendation suffix for
+display. An absent or unmatched ID leaves the original options in order.
 Desktop and paired phone render the pending form from that event, or from
 `ask_recovered` after recovery. The desktop transcript keeps one question
 per turn and call ID even when a live parameter preview arrives after

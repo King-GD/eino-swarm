@@ -84,7 +84,11 @@ export function AskCard({
                   )}
                   onClick={() => setPicks((p) => ({ ...p, [q.id]: o.id }))}
                 >
-                  {o.id === ASK_OTHER_ID ? t("ask.other") : o.label}
+                  {o.id === ASK_OTHER_ID ? t("ask.other") : o.label +
+                    (o.id === q.recommended_option_id ? t("ask.recommendedSuffix") : "")}
+                  {o.description ? (
+                    <span className="mt-0.5 block text-xs text-muted-foreground">{o.description}</span>
+                  ) : null}
                 </button>
               ))}
             </div>

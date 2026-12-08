@@ -110,3 +110,29 @@ func TestGraphWriteRequiresAnExplicitRefToAgreeWithThePassage(t *testing.T) {
 		}
 	}
 }
+
+func TestGraphTodoDescriptionCanSupplyResultWithoutOverwritingIt(t *testing.T) {
+	for _, tc := range []struct {
+		todo, want, refusal string
+	}{
+		{`"description":"Observed progress"`, "Observed progress", ""},
+		{`"description":"Observed progress","result":"Observed progress"`, "Observed progress", ""},
+		{`"description":"Observed progress","result":"Different progress"`, "", "conflicts with result"},
+		{`"description":null`, "", "must be text"},
+		{`"description":"Observed progress","details":"Unknown field"`, "", "unknown field"},
+	} {
+		t.Run(tc.todo, func(t *testing.T) {
+			var batch graph.Batch
+			changed, err := decodeGraphWriteArgs(`{"todos":[{"title":"Check the register",`+tc.todo+`}]}`, &batch)
+			if tc.refusal != "" {
+				if !errors.Is(err, graph.ErrInvalid) || !strings.Contains(err.Error(), tc.refusal) {
+					t.Fatalf("wanted %q, got %v", tc.refusal, err)
+				}
+				return
+			}
+			if err != nil || !changed || len(batch.Todos) != 1 || batch.Todos[0].Result != tc.want {
+				t.Fatalf("todo=%+v changed=%t err=%v", batch.Todos, changed, err)
+			}
+		})
+	}
+}

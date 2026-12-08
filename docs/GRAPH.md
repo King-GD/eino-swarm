@@ -225,7 +225,11 @@ absolute or task-relative path named by the user also keeps the file eligible.
 Deliverables under `results/`, files outside the bound work directory and
 older files without enough provenance keep the existing rules.
 
-The ordinary write tool schema requires a `links` array for new relationships.
+The ordinary write tool schema requires a `links` array for new relationships
+and one to sixteen citations on each supplied subject, link, link edit or
+to-do. Status-only to-do changes also need their own citation. Put the
+to-do's progress or outcome in `result`. A change to a saved to-do needs
+its current version and evidence newer than its saved evidence.
 Give each new subject used by a relationship a `ref`. The evidence must support
 the directed statement read from `from` through `rel` to `to`, including material
 conditions, attribution and timing. Use an empty links array for a supported
@@ -241,14 +245,17 @@ The writer can recover a provider-encoded array or a flattened tail of complete
 arrays when every array has a single unambiguous definition. A relationship's
 top-level `description` can supply `attrs.detail`, and a top-level subject
 `name` or `title` can supply the same attribute if its kind declares it.
+A to-do's `description` can supply its `result`.
 Conflicting values and incomplete data are refused. Recovered arguments go
 through the original evidence, identity, version and transaction checks.
 Trace keeps the refusal or the commit receipt and omits the opaque array
 text, which can contain private evidence.
-After two consecutive identical refusals or four refusals against the same
-evidence, the running manager suspends graph writes. It can still read the
-graph, use its other tools and publish its answer. A distinct eligible
-tool result with a durable receipt can reopen graph writes.
+After two consecutive identical refusals against the same evidence, or four
+refusals without an intervening commit or pause, the running manager suspends
+graph writes. New evidence between refusals clears the identical-refusal
+count. It can still read the graph, use its other tools and publish its answer.
+A distinct eligible tool result with a durable receipt can reopen paused
+graph writes.
 
 The model receives a `Graph source ref` header on recent text results it can
 cite, or a `__zwai_graph_source_ref` field in a JSON object. For up to four
@@ -257,6 +264,9 @@ visible in its input. Short adjacent passages can each have a selector within
 the same text budget. Use just the offered `passage` ID when the entire passage
 supports the item. The ID binds the source, so omit the separate `source_ref`.
 To quote a result directly, supply `source_ref` and a short exact `quote`.
+For a JSON object result, a decoded string excerpt can also select a unique
+exact sequence of encoded bytes inside a top-level string value. The stored
+span and hash refer to those original bytes.
 The annotations are only present in the model request.
 `read_graph({"sources":true})` provides a lookup for refs missing from the request. It
 lists up to 16 eligible results, newest first, with their short numeric `ref`,
@@ -269,7 +279,9 @@ quote must occur once in the chosen passage and any separate source reference
 must agree with the ID. The host revalidates the exact source and byte range.
 Passage text is available to the calling model and omitted from graph tool
 diagnostics and persisted tool payloads.
-The host checks the complete call and result within the caller's conversation,
+On a quote mismatch, the refusal gives the passage lookup for that source.
+Copy the offered passage ID if it supports the item. The host checks the
+complete call and result within the caller's conversation,
 agent generation and receipt scope before storing the citation. A missing,
 invalid, or ambiguous required citation refuses the batch atomically.
 

@@ -57,6 +57,40 @@ it("continues the failed turn after its acknowledgement without erasing a live c
   expect(state.threads.find((row) => row.id === "thread")?.running).toBe(true)
 })
 
+it("clears stacked failure traces as soon as Retry is acknowledged", async () => {
+  const stacked = reduceEvents(failed(), [
+    {
+      thread_id: "thread", turn_id: "turn", agent_id: "manager", seq: 6, kind: "generation_interrupted",
+      message_id: "attempt-1", created_at: "2026-01-01T00:00:05Z",
+      text: JSON.stringify({ reason: "model_error", detail: "Gateway request logging is temporarily unavailable.", recovery: "recovered" }),
+    },
+    {
+      thread_id: "thread", turn_id: "turn", agent_id: "manager", seq: 7, kind: "failure_continued",
+      text: "Continuing from the failed step.", created_at: "2026-01-01T00:00:06Z",
+    },
+    {
+      thread_id: "thread", turn_id: "turn", agent_id: "manager", seq: 8, kind: "generation_interrupted",
+      message_id: "attempt-2", created_at: "2026-01-01T00:00:07Z",
+      text: JSON.stringify({ reason: "model_error", detail: "Gateway request logging is temporarily unavailable.", recovery: "recovered" }),
+    },
+    {
+      thread_id: "thread", turn_id: "turn", agent_id: "manager", seq: 9, kind: "error",
+      err: "Gateway request logging is temporarily unavailable. The request outcome is unknown.",
+      created_at: "2026-01-01T00:00:08Z",
+    },
+  ])
+  useApp.setState({
+    transcript: stacked,
+    turns: [{ id: "turn", thread_id: "thread", seq: 1, status: "error", user_text: "Inspect the assigned work.", final: "", provider_id: "", model: "", started_at: "2026-01-01T00:00:00Z", duration_ms: 8000 }],
+  })
+  expect(await useApp.getState().continueFailed("turn")).toBe(true)
+  const blocks = useApp.getState().transcript.agents.manager.blocks
+  expect(blocks.some((block) => block.kind === "error")).toBe(false)
+  expect(blocks.some((block) => block.generation)).toBe(false)
+  expect(blocks.filter((block) => block.text === "Continuing from the failed step.")).toHaveLength(0)
+  expect(blocks.some((block) => block.kind === "tool" && block.tool?.result === "committed receipt")).toBe(true)
+})
+
 it("keeps the error card when continuation is refused", async () => {
   fake.retryImpl = async () => { throw new Error("unavailable") }
   expect(await useApp.getState().continueFailed("turn")).toBe(false)

@@ -35,12 +35,12 @@ empty value from the archive.
 
 ## Voice settings
 
-The PC's **Settings → Models → Optional AI features** has a separate drawer
+The PC's **Settings → Models → Optional AI features** has a separate switch
 for Voice input and Read aloud. Both directions default off on a fresh install.
 In Gateway mode `gateway_disabled` controls a resolved Gateway route. An old
 file without that key continues to follow Gateway model availability. Personal
-routes use `enabled`. The drawer updates both switches for that direction and
-retains the model and parameters when disabled. Editable accounts can select
+routes use `enabled`. That direction's switch updates both fields and retains
+the model and parameters when disabled. Editable accounts can select
 an authorized Gateway model or personal provider. Managed accounts follow
 the Gateway model and expose its editable parameters. In LOCAL,
 `source: account` follows the signed-in account role when no explicit binding

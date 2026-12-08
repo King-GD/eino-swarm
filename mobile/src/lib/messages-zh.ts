@@ -449,6 +449,7 @@ export const zh: Record<MessageKey, string> = {
   "ask.submitted": "已提交，等待继续",
   "ask.failed": "提交失败，请重试",
   "ask.other": "其他",
+  "ask.recommendedSuffix": "（推荐）",
 
   "err.net.down":
     "连不上这台 PC。服务可能没开，或网络被挡住。点重试会再连，不会解除绑定。（{reason}）",

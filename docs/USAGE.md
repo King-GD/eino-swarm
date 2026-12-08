@@ -7,8 +7,9 @@ behavior boundaries in [FEATURES](FEATURES.md) and [CONTRACTS](CONTRACTS.md).
 
 ## Optional AI features
 
-Open **Settings → Models → Optional AI features**. Each feature has one
-**Configure** button that opens its settings in a drawer on the right.
+Open **Settings → Models → Optional AI features**. Each feature has its own
+switch. When a feature offers a model choice, the choice sits below the switch
+while the feature is on.
 
 Automatic naming starts enabled and uses the Gateway title model or the local
 default conversation model. Next-input suggestions, selection translation,
@@ -21,9 +22,10 @@ unavailable, the feature can be configured when that service is ready.
 
 ## Voice input and read aloud
 
-Open the Voice input or Read aloud drawer on the PC to enable that direction.
-Each drawer shows the model's editable audio choices. Open **Advanced settings**
-for recording format, timeouts or client limits.
+In **Settings → Models**, turn on **Voice input** or **Read aloud**. Enabling a
+direction expands its settings in place; **Hide settings** collapses them and
+leaves the direction on. Open **Advanced settings** for recording format,
+timeouts or client limits.
 
 In **Read aloud**, set the Chinese and English voices independently. A personal
 service accepts its voice IDs, and an editable Gateway model shows its list of
@@ -266,8 +268,8 @@ holds the place while the suggestions are being generated. The first
 suggestion also becomes the placeholder of an empty input: the input grows to
 show a wrapped suggestion, up to the same height limit as a typed draft. Tab
 inserts it into the draft. Enter sends the draft.
-Enable **Suggest a next step** in its drawer under **Settings → Models →
-Optional AI features**.
+Enable **Suggest a next step** under **Settings → Models → Optional AI
+features**.
 
 Paste a screenshot into the box. It lands as a thumbnail you can remove before
 sending. The conversation model receives the original image and caption as
@@ -360,8 +362,9 @@ a task completed. Explicitly resuming a worker can run it again.
 
 When the latest human turn offers **Retry** on desktop or web, it continues from
 the context stored at that failure, including tool results already recorded.
-The same turn continues. Retry stays disabled while Settings is open or the
-conversation is busy.
+The same turn continues. The failed error segment is replaced for that turn so
+repeated retries do not leave a stack of earlier failure traces. Retry stays
+disabled while Settings is open or the conversation is busy.
 
 If the gateway blocks a request for safety reasons, chat shows one notice.
 You can adjust the request or ask something else. The failed turn has no
@@ -386,7 +389,9 @@ the manager rounds already used and the configured limit.
 When a preference would waste work if guessed, the manager pauses with a
 numbered question (`ask_user`). The card says **Your answer needed**, the
 title bar says **Your turn**, and the sidebar swaps the working pulse for a
-pinging question mark. Pick a row, then Submit. Other opens a box. The same
+pinging question mark. The manager puts its recommended option first, marks
+it **(Recommended)** and gives a short reason. Pick a row, then Submit.
+Other opens a box. The same
 turn continues after the answer. Workers cannot ask. While a card is waiting,
 Enter in the composer is Other, not a follow-up. On a paired phone, a rejected
 submission shows the PC error and keeps the selected option or Other text.

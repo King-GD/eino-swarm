@@ -569,7 +569,8 @@ options for inserting it into the current turn. Stop keeps the unsent draft.
 A parked wait has no live turn to stop. In direct model chat, the square Stop
 cancels the stream, keeps the text received so far, and restores Send.
 
-When a PC turn asks a question, pick an option or type Other and tap Submit.
+When a PC turn asks a question, the recommended option appears first with
+**(Recommended)** and a short reason. Pick an option or type Other, then tap Submit.
 The phone uses the PC's normalized question ID in the answer; a rejected RPC
 shows its error and keeps the draft so Submit can be retried. An accepted
 answer shows Submitted until the PC resumes the turn.

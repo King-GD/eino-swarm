@@ -258,6 +258,7 @@ export const en = {
   "ask.needsYou": "Your answer needed",
   "ask.hint": "Pick an option to continue.",
   "ask.other": "Other",
+  "ask.recommendedSuffix": " (Recommended)",
   "ask.otherPlaceholder": "Type another answer",
   "ask.submit": "Submit",
 
@@ -680,6 +681,10 @@ export const en = {
   "settings.search": "Search settings",
   "settings.searchPlaceholder": "Search settings...",
   "settings.noMatch": "No matching settings.",
+  "settings.savingNow": "Saving…",
+  "settings.savedNow": "Saved",
+  "settings.unsavedNow": "Unsaved changes",
+  "settings.currentConversationModel": "Current conversation model",
   "settings.storedIn": "Stored in {path}/config.yaml",
   "settings.storedFallback": "the data directory",
 

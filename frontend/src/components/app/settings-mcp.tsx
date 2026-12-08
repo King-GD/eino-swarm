@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from "react"
-import { Braces, ChevronDown, ChevronRight, Circle, Loader2, Pencil, Plus, Plug, Trash2 } from "lucide-react"
+import { Server, Blocks, Braces, ChevronDown, ChevronRight, Circle, Loader2, Pencil, Plus, Plug, Trash2 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -80,7 +80,7 @@ export function MCPTab({
   ) : null
   const connections = (
     <div className="flex flex-col gap-8">
-      <SettingsSection title={t("mcp.directLoad")}>
+      <SettingsSection icon={<Plug aria-hidden="true" />} title={t("mcp.directLoad")}>
         <SettingsRow label={t("mcp.directLoad")} hint={t("mcp.directLoadHint")} htmlFor="mcp-direct-load">
           <Input id="mcp-direct-load" type="number" min={0} max={100} inputMode="numeric"
             value={state.directLoadPercent}
@@ -88,7 +88,7 @@ export function MCPTab({
             onBlur={(event) => void state.saveDirectLoad(Number(event.currentTarget.value))} />
         </SettingsRow>
       </SettingsSection>
-      <SettingsSection title={t("mcp.servers")} action={
+      <SettingsSection icon={<Server aria-hidden="true" />} title={t("mcp.servers")} action={
         <div className="flex gap-2">
           <Button type="button" variant="outline" size="sm" disabled={locked || state.loading || !!state.loadError}
             onClick={() => state.openJSON()}><Braces className="size-4" />{t("mcp.json")}</Button>
@@ -139,7 +139,7 @@ export function MCPTab({
         onSave={() => void state.save()} onCancel={state.cancel} /> : null}
 
       {Object.keys(state.connections).length === 0 ? null : (
-      <SettingsSection title={t("mcp.catalog")} description={t("mcp.catalogHint")}>
+      <SettingsSection icon={<Blocks aria-hidden="true" />} title={t("mcp.catalog")} description={t("mcp.catalogHint")}>
         {state.servers.filter((server) => state.connections[server.id]).map((server) => {
             const connection = state.connections[server.id]
             return <section key={server.id} aria-label={`${server.name} ${t("mcp.catalog")}`} data-settings-row="" className="px-4 py-4">
