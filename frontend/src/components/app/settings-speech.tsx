@@ -24,6 +24,17 @@ export function speechFeatureEnabled(value: Connection, gatewayMode: boolean, sn
   return gatewayMode && (snapshot?.execution === "gateway" || !snapshot?.model) ? !value.gateway_disabled : value.enabled
 }
 
+/** The snapshot reports `ready: false` for a direction the saved settings
+ *  still turn off. Right after a switch turns on, the save is in flight and
+ *  the snapshot is that old "off" view: it cannot say "not configured" yet.
+ *  Trust its readiness only once it carries the saved "on" choice, so a
+ *  warning does not flash and shift the page. */
+export function speechReadyOrUnsettled(direction?: { ready: boolean; enabled?: boolean; user_disabled?: boolean }) {
+  if (!direction) return true
+  const savedOff = direction.user_disabled ?? direction.enabled === false
+  return savedOff || direction.ready
+}
+
 export const speechSettingsSearch = "speech voice microphone audio asr tts transcription read aloud 语音 麦克风 录音 识别 朗读 音色"
 export const speechVoiceLabels = ["speech.voice", "speech.voiceZh", "speech.voiceEn"] as const
 
@@ -234,9 +245,9 @@ function SpeechSettingsTest({ kind, speech, inputEnabled, outputEnabled, onFlush
   const playing = playback.key === "settings:speech"
   const inputHint = recording ? undefined : !inputEnabled ? t("speech.testInputDisabled")
     : !speechRecordingSupported() ? t("speech.testRecordingUnsupported")
-    : snapshot?.input.ready === false ? t("speech.testNotReady") : undefined
+    : !speechReadyOrUnsettled(snapshot?.input) ? t("speech.testNotReady") : undefined
   const outputHint = playing ? undefined : !outputEnabled ? t("speech.testOutputDisabled")
-    : snapshot?.output.ready === false ? t("speech.testNotReady")
+    : !speechReadyOrUnsettled(snapshot?.output) ? t("speech.testNotReady")
     : !text.trim() ? t("speech.testTextRequired") : undefined
   const cancel = () => { controller.current?.abort(); capture.current?.cancel(); capture.current = undefined; setRecording(false); setBusy(false) }
   const cancelRef = useRef(cancel); cancelRef.current = cancel
