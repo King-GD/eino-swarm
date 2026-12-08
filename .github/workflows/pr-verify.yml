@@ -621,7 +621,7 @@ jobs:
           cache: true
       - name: Warm Linux Go module and race build caches
         run: |
-          GOFLAGS=-tags=server go build -o "$RUNNER_TEMP/zwai" ./cmd/zwai
+          CGO_ENABLED=0 GOFLAGS=-tags=server go build -o "$RUNNER_TEMP/zwai" ./cmd/zwai
           go test -race -cover -run='^$' ./internal/engine ./internal/store ./internal/backup ./internal/server ./internal/remote
       - name: Restore or save TLC jar cache
         uses: actions/cache@v6
@@ -731,7 +731,9 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4]
     env:
-      # Selects the headless server entry. Playwright's web server inherits it.
+      # Selects the headless pure-Go server entry without GTK/WebKit CGo deps.
+      # Playwright's web server inherits both variables.
+      CGO_ENABLED: "0"
       GOFLAGS: "-tags=server"
     steps:
       - uses: actions/checkout@v7

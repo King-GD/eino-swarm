@@ -148,8 +148,9 @@ sync gate replaces it, and the fork no longer merges upstream inside a PR.
 | `ubuntu-24.04` | Model checks (TLC 1/3–3/3) | Java 21 (Temurin) and Python 3 run sharded slices of `tools/model_check.py`; the tool verifies the pinned `tla2tools.jar` SHA-256 itself. |
 
 Only the offline E2E shards (and the Linux cache warmer's server build) set
-`GOFLAGS=-tags=server`, which selects the headless server entry; Playwright's
-web server inherits it, and each shard compiles `./cmd/zwai` before Playwright
+`CGO_ENABLED=0 GOFLAGS=-tags=server`, which selects the headless pure-Go server
+entry without Linux GTK/WebKit CGo dependencies; Playwright's web server
+inherits both variables, and each shard compiles `./cmd/zwai` before Playwright
 starts so the suite's 180-second web-server start budget is not spent on a cold
 build. The `darwin` Go lane deliberately runs the untagged macOS build for
 `make vet`, `go build ./...`, and macOS-specific race tests.
