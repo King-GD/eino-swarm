@@ -8,7 +8,7 @@ import { isCorrectableGraphLink, isStoredGraphSubject, type GraphCorrectionDraft
 import type { GraphSubject, GraphView as GraphData } from "../../../lib/graph/types"
 import type { GraphTranslate } from "../../../lib/messages-graph"
 import {
-  allKindsMerged, applyKindModes, collapsedHidden, descendantCounts, drawnIds, kindCounts, kindMode, mergeAllKinds,
+  allKindsMerged, applyKindModes, collapsedHidden, drawnIds, kindCounts, kindMode, mergeAllKinds,
   SHOW_ALL_KINDS, subjectTree, toggleCollapsed, toggleKindMerged, toggleKindVisible, unmergeAllKinds, visibleAncestor,
   type KindModes,
 } from "../../../lib/graph/view-model"
@@ -94,7 +94,7 @@ export function GraphBoard({ view, scope, runningTurnId, visible = true, connect
     }
   }), [applied.nodes, picture.nodes, t.locale])
   const fold = useMemo(() => {
-    const counts = descendantCounts(applied.tree, (id) => applied.groups.has(id) ? 0 : 1)
+    const counts = applied.descendants
     const activeCollapsed = new Set(collapsed)
     for (const [gid, kind] of applied.groups) if (!openGroups.has(kind)) activeCollapsed.add(gid)
     for (const id of activeCollapsed) if (!(counts.get(id) ?? 0)) activeCollapsed.delete(id)
@@ -104,7 +104,7 @@ export function GraphBoard({ view, scope, runningTurnId, visible = true, connect
       tree: applied.tree, activeCollapsed, hidden, counts,
       drawn: drawnIds(canvasNodes, modes, hidden, applied.tree.rootId),
     }
-  }, [applied.tree, applied.groups, canvasNodes, collapsed, openGroups, modes])
+  }, [applied.tree, applied.groups, applied.descendants, canvasNodes, collapsed, openGroups, modes])
   // A folded group stands for its hidden members, so to-do and corrected-link
   // highlights land on the visible ancestor until the group is expanded.
   const highlighted = useMemo(() => {

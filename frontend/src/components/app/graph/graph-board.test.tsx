@@ -30,6 +30,7 @@ type Board = {
   highlighted?: ReadonlySet<string>
   selected?: string | null
   drawn?: ReadonlySet<string>
+  folded?: ReadonlySet<string>
   descendants?: ReadonlyMap<string, number>
   fixedKind?: string
   tree?: import("../../../lib/graph/view-model").SubjectTree
@@ -86,6 +87,25 @@ describe("the work-graph board", () => {
     render(board())
     for (const kind of ["company", "domain", "ip"]) act(() => side().onToggleKind!(kind))
     expect([...side().drawn!]).toEqual(["s2"])
+  })
+
+  it("keeps the recorded branch count and fold when all descendant kinds are switched off", () => {
+    render(board({ view: {
+      ...view,
+      subjects: subjects.map((subject) => subject.id === "s4"
+        ? { ...subject, kind: "ip", name: "203.0.113.10" } : subject),
+    } }))
+    act(() => side().onToggleFold!("s2"))
+    expect(side().descendants?.get("s2")).toBe(2)
+    act(() => side().onToggleKind!("ip"))
+    expect(side().descendants?.get("s2")).toBe(2)
+    act(() => side().onToggleKind!("company"))
+    expect(side().descendants?.get("s2")).toBe(2)
+    expect(side().folded?.has("s2")).toBe(true)
+    act(() => side().onShowAllKinds!())
+    expect([...side().drawn!].sort()).toEqual(["s2", "s4"])
+    act(() => side().onToggleFold!("s2"))
+    expect([...side().drawn!].sort()).toEqual(["s1", "s2", "s3", "s4"])
   })
 
   it("folds one branch away and moves the selection up to what still hides it", () => {
@@ -248,6 +268,7 @@ describe("the work-graph board's EASM-style groups and folds", () => {
     expect(side().tree?.parent.get("c")).toBe("a-root")
     expect(side().drawn?.has("c")).toBe(true)
     expect(side().drawn?.has("m")).toBe(false)
+    expect(side().descendants?.get("a-root")).toBe(3)
     expect(side().links).toContainEqual(expect.objectContaining({
       from: "a-root", to: "c", classification: true, retracted: true,
     }))
@@ -264,6 +285,8 @@ describe("the work-graph board's EASM-style groups and folds", () => {
     expect(side().drawn?.has("k")).toBe(false)
     expect(side().drawn?.has("a-root")).toBe(true)
     expect(side().drawn?.has("kind:company")).toBe(false)
+    expect(side().descendants?.get("a-root")).toBe(4)
+    expect(side().descendants?.get("kind:domain")).toBe(1)
   })
 
   it("shows a group detail card when selecting a merged group and lets the user expand or jump to a member", () => {

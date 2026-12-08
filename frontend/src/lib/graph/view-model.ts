@@ -211,11 +211,15 @@ export function collapsedHidden(tree: SubjectTree, collapsed: ReadonlySet<string
 }
 
 /** Node id → how many subjects its badge quotes. Cycles cannot inflate a count. */
-export function descendantCounts(tree: SubjectTree, subjectWeight: (id: string) => number = () => 1): Map<string, number> {
+export function descendantCounts(
+  tree: SubjectTree,
+  subjectWeight: (id: string) => number = () => 1,
+  hiddenSubjects?: ReadonlyMap<string, number>,
+): Map<string, number> {
   // Every node answers, so a caller never has to tell "no children" from
   // "unknown node" when it decides whether to paint a badge.
   const counts = new Map<string, number>(
-    [...tree.roots, ...tree.parent.keys()].map((id) => [id, 0] as const))
+    [...tree.roots, ...tree.parent.keys()].map((id) => [id, hiddenSubjects?.get(id) ?? 0] as const))
   const remaining = new Map<string, number>()
   for (const [id, children] of tree.children) if (children.length) remaining.set(id, children.length)
   const ready = [...tree.parent.keys()].filter((id) => !remaining.has(id))
@@ -412,17 +416,13 @@ export function applyKindModes<T extends FoldEdge & { id?: string; retracted?: b
   sourceTree: SubjectTree,
   modes: KindModes,
   makeClassificationEdge: (from: string, to: string, id: string) => T,
-): { nodes: FoldNode[]; edges: T[]; groups: Map<string, string>; tree: SubjectTree } {
+): { nodes: FoldNode[]; edges: T[]; groups: Map<string, string>; tree: SubjectTree; descendants: Map<string, number> } {
   const rootId = sourceTree.rootId
-  if (!rootId) {
-    return { nodes: [...nodes], edges: [...edges], groups: new Map(), tree: sourceTree }
-  }
   const modeOf = (node: FoldNode): KindMode =>
     node.id === rootId ? "show" : (node.kind ? kindMode(modes, node.kind) : "show")
 
-  const hasHiddenOrMerged = nodes.some((node) => modeOf(node) !== "show")
-  if (!hasHiddenOrMerged) {
-    return { nodes: [...nodes], edges: [...edges], groups: new Map(), tree: sourceTree }
+  if (!rootId || !nodes.some((node) => modeOf(node) !== "show")) {
+    return { nodes: [...nodes], edges: [...edges], groups: new Map(), tree: sourceTree, descendants: descendantCounts(sourceTree) }
   }
 
   const membersByKind = new Map<string, FoldNode[]>()
@@ -456,12 +456,14 @@ export function applyKindModes<T extends FoldEdge & { id?: string; retracted?: b
       if (sourceTree.parent.get(edge.from) === edge.to) reached.add(edge.from)
     }
   }
+  // Switched-off subjects still count under their nearest shown source ancestor.
+  const hiddenSubjects = new Map<string, number>()
   for (const node of nodes) {
-    if (node.id === rootId || !kept.has(node.id) || reached.has(node.id)) continue
-    const origParent = sourceTree.parent.get(node.id)
-    if (!origParent) continue
+    if (node.id === rootId || reached.has(node.id) || modeOf(node) === "merge") continue
     const ancestor = shownAncestor(node.id)
-    if (ancestor) nextEdges.push(makeClassificationEdge(ancestor, node.id, `reparent:${ancestor}:${node.id}`))
+    if (ancestor === null) continue
+    if (kept.has(node.id)) nextEdges.push(makeClassificationEdge(ancestor, node.id, `reparent:${ancestor}:${node.id}`))
+    else hiddenSubjects.set(ancestor, (hiddenSubjects.get(ancestor) ?? 0) + 1)
   }
 
   const used = new Set(nodes.map((node) => node.id))
@@ -477,5 +479,6 @@ export function applyKindModes<T extends FoldEdge & { id?: string; retracted?: b
     }
   }
   const tree = subjectTree(nextNodes, nextEdges.filter((edge) => !edge.unverifiedLegacyReplay), rootId)
-  return { nodes: nextNodes, edges: nextEdges, groups, tree }
+  const descendants = descendantCounts(tree, (id) => groups.has(id) ? 0 : 1, hiddenSubjects)
+  return { nodes: nextNodes, edges: nextEdges, groups, tree, descendants }
 }
