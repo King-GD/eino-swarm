@@ -263,6 +263,10 @@ test("EASM lists hosting providers below the supply chain in the source spelling
   // A phone-width panel must not cut the service counts off: the cell wraps,
   // and a title tooltip cannot be read by tapping.
   await page.setViewportSize({ width: 390, height: 800 })
+  const panelToggle = page.getByRole("button", { name: "Toggle side panel", exact: true })
+  await expect(panelToggle).toHaveAttribute("aria-expanded", "false")
+  await panelToggle.click()
+  await expect(table).toBeVisible()
   const services = row.getByRole("cell").last()
   await expect(services).toContainText("NGINX 5")
   await expect.poll(async () => services.evaluate((cell) => cell.scrollWidth <= cell.clientWidth + 1)).toBe(true)
