@@ -9,6 +9,7 @@ export interface FofaToolDisplay {
 
 // Index by the public Gateway alias. Templates interpolate only the named public parameter.
 const tools: Record<string, FofaToolDisplay> = {
+  behavior: { title: { zh: "查看使用概况", en: "View usage overview" } },
   behavior_001: { title: { zh: "查看账号搜索请求", en: "View account search requests" } },
   behavior_002: { title: { zh: "统计账号搜索请求分布", en: "Summarize account search request distribution" } },
   behavior_003: { title: { zh: "核对账号注册资料", en: "Check account registration details" } },
@@ -55,6 +56,7 @@ const tools: Record<string, FofaToolDisplay> = {
   data_008: { title: { zh: "核对域名注册信息", en: "Check domain registration information" } },
   data_009: { title: { zh: "查看历史注册记录", en: "View historical domain registration records" } },
 
+  meta: { title: { zh: "查询基础信息", en: "Look up basic information" } },
   meta_001: { title: { zh: "查看历史解析记录", en: "View historical DNS records" } },
   meta_002: {
     title: { zh: "梳理域名资产", en: "Review domain assets" },
@@ -109,6 +111,7 @@ const tools: Record<string, FofaToolDisplay> = {
     detail: { zh: "检索符合 {location_value} 的资产", en: "Search for assets matching {location_value}" },
   },
 
+  tag: { title: { zh: "查看标签信息", en: "View tag information" } },
   tag_001: { title: { zh: "查看账号情报标注", en: "View account intelligence annotations" } },
   tag_002: { title: { zh: "汇总目标关注情况", en: "Summarize attention to the target" } },
   tag_003: { title: { zh: "核查资产企业归属", en: "Check corporate ownership of assets" } },

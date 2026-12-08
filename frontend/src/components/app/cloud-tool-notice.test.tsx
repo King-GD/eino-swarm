@@ -102,6 +102,28 @@ describe("CloudToolNotice", () => {
       act(() => useApp.setState({ locale: previous }))
     }
   })
+  it.each([
+    ["meta", "查询基础信息", "Look up basic information"],
+    ["tag", "查看标签信息", "View tag information"],
+    ["behavior", "查看使用概况", "View usage overview"],
+  ])("localizes sub-agent alias %s in zh/en and omits the collapsible tool input", (tool_name, zhTitle, enTitle) => {
+    const longArgs = JSON.stringify({ request: "A".repeat(140) })
+    const block = gatewayBlock({ tool_name, agent: true, arguments: longArgs, message: "Gateway message" })
+    const { rerender } = render(<CloudToolNotice block={block} />)
+    expect(screen.getByRole("status").querySelector("p")).toHaveTextContent(new RegExp(`^${enTitle} · Completed$`))
+    expect(screen.getByRole("status").querySelector("details")).toBeNull()
+    expect(screen.getByRole("status")).not.toHaveTextContent(/Tool input|工具输入|AAAA|Gateway message/)
+    const previous = useApp.getState().locale
+    try {
+      act(() => useApp.setState({ locale: "zh" }))
+      rerender(<CloudToolNotice block={block} />)
+      expect(screen.getByRole("status").querySelector("p")).toHaveTextContent(new RegExp(`^${zhTitle} · 已完成$`))
+      expect(screen.getByRole("status").querySelector("details")).toBeNull()
+      expect(screen.getByRole("status")).not.toHaveTextContent(/Tool input|工具输入|AAAA|Gateway message/)
+    } finally {
+      act(() => useApp.setState({ locale: previous }))
+    }
+  })
   it("shows status and failure diagnostics for a mapped tool with no configured parameter", () => {
     const block = gatewayBlock({
       tool_name: "meta_005", status: "failed", description: "Gateway activity", message: "Gateway query",
