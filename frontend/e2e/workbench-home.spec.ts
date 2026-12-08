@@ -245,8 +245,19 @@ test("FOFA user bubbles retain their surface in both themes", async ({ page }) =
   await expect(page.locator("html")).toHaveAttribute("data-palette", "fofa")
   await expect(bubble).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)")
   await expect(bubble).toHaveCSS("color", "rgb(255, 255, 255)")
-  await expect(bubble).toHaveCSS("border-left-width", "4px")
+  await expect(bubble).toHaveCSS("border-left-width", "0px")
 
   await page.emulateMedia({ colorScheme: "light" })
   await expect(bubble).toHaveCSS("background-image", /linear-gradient.*linear-gradient/)
+})
+
+test("zwai dark user bubbles keep the original neutral colors", async ({ page }) => {
+  const { freshConversation, send } = await import("./session")
+  await page.addInitScript(() => localStorage.setItem("zwai.theme", "dark"))
+  await freshConversation(page)
+  await send(page, "Check the original dark message colors.")
+  const bubble = page.getByTestId("user-message").first()
+  await expect(page.locator("html")).toHaveAttribute("data-palette", "zwai")
+  await expect(bubble).toHaveCSS("color", "rgb(242, 242, 242)")
+  await expect(bubble).toHaveCSS("background-color", "rgb(36, 36, 40)")
 })

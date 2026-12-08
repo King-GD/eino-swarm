@@ -168,13 +168,6 @@ html[data-palette=fofa]:not(.dark) .wb-user-message {
     linear-gradient(100deg, hsl(var(--brand-from) / .42), hsl(var(--brand-to) / .6)) border-box;
   box-shadow: none;
 }
-/* FOFA dark marks the reader's own turn with its signal colour; the left edge
-   reads at a glance without a second accent on every paragraph. */
-html[data-palette=fofa].dark .wb-user-message {
-  border-left: 4px solid hsl(var(--brand-to));
-  border-top-left-radius: 6px;
-  border-bottom-left-radius: 6px;
-}
 .wb-chat-turn [data-slot=assistant-message] .md { line-height: 1.7; }
 .wb-thread-scroll [data-slot=single-work] { --work-rail: 0px; --work-rail-pad: 0px; }
 /* The default auto column sizes to the longest unwrapped shell line.

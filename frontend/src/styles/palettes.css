@@ -215,9 +215,9 @@
 
     --qr-plate: 0 0% 100%;
 
-    --user-bubble-fill: hsl(185 57% 19%);
-    --user-bubble-ink: hsl(176 70% 92%);
-    --user-bubble-edge: hsl(178 62% 55% / .22);
+    --user-bubble-fill: hsl(var(--muted));
+    --user-bubble-ink: hsl(var(--foreground));
+    --user-bubble-edge: transparent;
   }
 
   /* FOFA palette. Colors come from FOFA's main site (var.scss and the home
@@ -440,8 +440,6 @@
     --brand-from: 213 99% 57%;
     --brand-to: 180 96% 48%;
     --brand-mark: 214 100% 63%;
-    /* Deep blue panel, white words, one cyan edge: the signal colour marks
-       the human turn without tinting the answer next to it. */
     --user-bubble-fill: hsl(218 44% 18%);
     --user-bubble-ink: hsl(0 0% 100%);
     --user-bubble-edge: hsl(213 29% 29%);
