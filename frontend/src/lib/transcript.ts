@@ -653,7 +653,9 @@ export function reduceEvent(
       upsertTurn(next, ev.turn_id, { status: "running", error: undefined })
       const manager = touchAgent(next, MANAGER_ID)
       manager.status = "running"
-      manager.blocks = manager.blocks.filter((block) => !(block.kind === "error" && block.turnId === ev.turn_id))
+      // Retry replaces the failed chat segment. Prior error cards, generation
+      // receipts and continue notices for this turn are chat chrome, not Trace.
+      manager.blocks = dropFailedTurnChatTraces(manager.blocks, ev.turn_id)
       if (ev.text) append(manager, block(ev, "notice", ev.text))
       break
     }
@@ -915,6 +917,54 @@ function addAgentToTurn(state: TranscriptState, turnId: string, agentId: string)
 /** Stable with engine.resumeToolStopped. The wire event is English; a
  *  crashed exec must not keep saying "running…". */
 const resumeToolStopped = "the previous process stopped"
+
+/** Wire text for KindFailureContinued; localization happens at display time. */
+export const FAILURE_CONTINUED_NOTICE = "Continuing from the failed step."
+
+function isFailureContinuedNotice(block: Block): boolean {
+  return block.kind === "notice" && block.text === FAILURE_CONTINUED_NOTICE && !block.generation
+}
+
+/** Drop the failed turn's chat error segment and prior retry chrome. Trace
+ *  still keeps every stored event. */
+export function dropFailedTurnChatTraces(
+  blocks: Block[],
+  turnId: string,
+  opts?: { keepContinueNotices?: boolean },
+): Block[] {
+  return blocks.filter((block) => {
+    if (block.turnId !== turnId) return true
+    if (block.kind === "error") return false
+    if (block.generation) return false
+    if (!opts?.keepContinueNotices && isFailureContinuedNotice(block)) return false
+    return true
+  })
+}
+
+/** Optimistic Retry ack: clear the failed segment immediately. Keep a
+ *  continue notice only when failure_continued already marked the turn running. */
+export function resumeFailedTurnTranscript(state: TranscriptState, turnId: string): TranscriptState {
+  const manager = state.agents[MANAGER_ID]
+  if (!manager) return { ...state, running: true }
+  const alreadyContinued = state.turns.some((turn) => turn.id === turnId && turn.status === "running")
+  return {
+    ...state,
+    running: true,
+    turns: state.turns.map((turn) =>
+      turn.id === turnId && turn.status === "error"
+        ? { ...turn, status: "running", error: undefined }
+        : turn,
+    ),
+    agents: {
+      ...state.agents,
+      [MANAGER_ID]: {
+        ...manager,
+        status: "running",
+        blocks: dropFailedTurnChatTraces(manager.blocks, turnId, { keepContinueNotices: alreadyContinued }),
+      },
+    },
+  }
+}
 
 function settlePendingConfirm(agent: AgentState, continued: boolean, text?: string) {
   const blocks = agent.blocks.slice()

@@ -37,6 +37,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Retry on a failed turn replaces that turn's chat error segment instead of
+  stacking prior error cards, generation-interruption notices and continue
+  notices after each click (Issue #209).
 - Paired phones show the microphone and read-aloud controls for the selected
   desktop catalog when the phone's own Gateway account grants those roles.
 - Long conversations use less engine memory during briefing refresh, memory
