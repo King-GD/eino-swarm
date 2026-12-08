@@ -55,7 +55,7 @@ describe("attachExternalLinkHandler", () => {
       openNative: nativeFn
         ? (url) => {
             native.push(url)
-            nativeFn(url)
+            return nativeFn(url)
           }
         : undefined,
     })
@@ -109,5 +109,46 @@ describe("attachExternalLinkHandler", () => {
     expect(click(a).defaultPrevented).toBe(true)
     expect(opened).toEqual([])
     expect(native).toEqual([])
+  })
+
+  it("keeps the click on this page when the shell accepts the link", () => {
+    const a = link("https://example.invalid/docs")
+    const failed: string[] = []
+    attach({ openNative: async () => {}, onOpenFailed: (url) => failed.push(url) })
+    expect(click(a).defaultPrevented).toBe(true)
+    expect(failed).toEqual([])
+  })
+
+  it("reports a shell that refused the link instead of dropping the click", async () => {
+    const a = link("https://example.invalid/docs")
+    const failed: string[] = []
+    attach({
+      openNative: () => Promise.reject(new Error("no browser")),
+      onOpenFailed: (url) => failed.push(url),
+    })
+    expect(click(a).defaultPrevented).toBe(true)
+    // An unhandled rejection would surface here rather than in the UI.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(failed).toEqual(["https://example.invalid/docs"])
+  })
+
+  it("reports a bridge that threw before it could answer", () => {
+    const a = link("https://example.invalid/docs")
+    const failed: string[] = []
+    attach({
+      openNative: () => { throw new Error("bridge gone") },
+      onOpenFailed: (url) => failed.push(url),
+    })
+    expect(click(a).defaultPrevented).toBe(true)
+    expect(failed).toEqual(["https://example.invalid/docs"])
+  })
+
+  it("does not report a failure for a link it never tried to open", async () => {
+    const failed: string[] = []
+    attach({ onOpenFailed: (url) => failed.push(url) })
+    click(link("javascript:void(0)"))
+    click(link("#fn-1"))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(failed).toEqual([])
   })
 })

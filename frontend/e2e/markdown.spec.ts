@@ -2,8 +2,8 @@ import { expect, test, type Page } from "@playwright/test"
 
 /** Highlight and math live on the scripted answer. Kept out of
  *  conversation.spec.ts so that file stays under 1000 lines. */
-async function freshConversation(page: Page) {
-  await page.goto("/")
+async function freshConversation(page: Page, path = "/") {
+  await page.goto(path)
   await page.getByTestId("dest-chats").click()
   await page.getByRole("button", { name: "New conversation", exact: true }).click()
   await expect(page.getByTestId("composer-input")).toBeVisible()
@@ -57,4 +57,35 @@ test("renders the admitted manager answer as markdown", async ({ page }) => {
     timeout: 60_000,
   })
   await expect(transcript.getByRole("heading", { name: "Result" })).toBeVisible()
+})
+
+test("a refused desktop open shows the address of a named Markdown link", async ({ page }) => {
+  const url = "https://example.invalid/project/help?view=setup#install"
+  const label = "Project documentation"
+  await page.route("**/api/meta", async (route) => {
+    const response = await route.fetch()
+    const meta = await response.json()
+    await route.fulfill({ response, json: { ...meta, capabilities: { ...meta.capabilities, open_url: true } } })
+  })
+  const opened: string[] = []
+  await page.route("**/api/open", async (route) => {
+    opened.push(route.request().postDataJSON().url)
+    await route.fulfill({ status: 500, json: { error: "fixture browser launch refused" } })
+  })
+
+  await freshConversation(page, "/?shell=desktop")
+  const composer = page.getByTestId("composer-input")
+  await composer.fill(`See the [${label}](${url})`)
+  await composer.press("Enter")
+  const link = page.getByTestId("assistant-message").getByRole("paragraph")
+    .filter({ hasText: "Request: See the " }).getByRole("link", { name: label, exact: true })
+  await expect(link).toHaveAttribute("href", url, { timeout: 60_000 })
+  await expect(link).toHaveText(label)
+  const workbench = page.url()
+  await link.click()
+
+  const notice = page.getByRole("alert").filter({ hasText: "Could not open the link." })
+  await expect(notice.getByText(url, { exact: true })).toBeVisible()
+  await expect(page).toHaveURL(workbench)
+  expect(opened).toEqual([url])
 })

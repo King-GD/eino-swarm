@@ -157,10 +157,11 @@ A new install requires gateway sign-in. An ordinary gateway account shows model
 settings and permits personal providers; a managed third-party account hides all
 model selection and uses its gateway preset. There is no normal mode switch.
 The existing triple-click on the account portrait is a debug entry to LOCAL and
-back. In LOCAL, the model menu on the right side of the composer changes
-the model for the next turn. A running conversation keeps its current model.
-Switching waits for a model request that has already started, and for backup,
-restore or restart.
+back: it asks first, naming the mode it would switch to. **Cancel**, or closing
+the dialog, leaves the current mode untouched. In LOCAL, the model menu on the
+right side of the composer changes the model for the next turn. A running
+conversation keeps its current model. Switching waits for a model request that
+has already started, and for backup, restore or restart.
 It preserves login and personal settings. A refusal says to wait and does not
 stop the conversation.
 See [Configuration](CONFIG.md).
@@ -524,8 +525,11 @@ highlighted and has a copy control, including paired and direct phone
 conversations. Unknown or empty language tags stay plain. `$…$`, `$$…$$`, and
 `math` fences paint as formulas. A GFM table stays inside the column. A
 markdown URL opens in a new browser tab (`zwai web`) or the system browser
-(`zwai desktop`). A workspace-relative file path in a finished answer opens
-that file in the same preview as the Files tab. A path written from the task
+(`zwai desktop`). A desktop window has no address bar, so if the browser fails
+to open, the error notice shows the address so you can copy it into your browser.
+A workspace-relative file path in a finished answer opens that file in the same
+preview as the Files tab.
+A path written from the task
 working directory is found under `work/` when that is where the file is.
 When more than one file has that name, the preview lists those paths and
 opens the one you choose.

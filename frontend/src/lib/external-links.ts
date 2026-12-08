@@ -29,11 +29,19 @@ export function classifyHref(
   return "block"
 }
 
-export function attachExternalLinkHandler(opts: {
+/** A native shell answers over HTTP, so a refusal arrives as a rejection
+ *  rather than as a return value. */
+export type OpenNative = (url: string) => void | Promise<unknown>
+
+export type ExternalLinkOptions = {
   origin?: string
-  openNative?: (url: string) => void
+  openNative?: OpenNative
   openWindow?: (url: string) => void
-}): () => void {
+  /** The shell could not start a browser. The reader still needs the address. */
+  onOpenFailed?: (url: string, error: unknown) => void
+}
+
+export function attachExternalLinkHandler(opts: ExternalLinkOptions): () => void {
   const onClick = (event: MouseEvent) => {
     handleLinkClick(event, opts)
   }
@@ -45,15 +53,16 @@ export function attachExternalLinkHandler(opts: {
   }
 }
 
+/** One prevented click must not leave an unhandled rejection in the console. */
+function reportOpenFailure(opening: void | Promise<unknown>, url: string, opts: ExternalLinkOptions) {
+  void Promise.resolve(opening).catch((error: unknown) => opts.onOpenFailed?.(url, error))
+}
+
 /** WKWebView loads target=_blank in the same window. preventDefault is the
  *  actual fix; the desktop shell then opens the system browser. */
 export function handleLinkClick(
   event: MouseEvent,
-  opts: {
-    origin?: string
-    openNative?: (url: string) => void
-    openWindow?: (url: string) => void
-  },
+  opts: ExternalLinkOptions,
 ): boolean {
   if (event.defaultPrevented) return false
   if (event.button !== 0 && event.button !== 1) return false
@@ -76,7 +85,13 @@ export function handleLinkClick(
     return true
   }
   if (opts.openNative) {
-    opts.openNative(abs)
+    // A refused open leaves this window on the current page. Say so instead
+    // of turning the click into a dead end.
+    try {
+      reportOpenFailure(opts.openNative(abs), abs, opts)
+    } catch (error) {
+      opts.onOpenFailed?.(abs, error)
+    }
     return true
   }
   const open =

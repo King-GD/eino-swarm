@@ -62,3 +62,31 @@
   top: 10px; right: 10px; border-radius: var(--wb-control-radius); opacity: 1; color: hsl(var(--muted-foreground));
 }
 .wb-account-panel [data-settings-row] { padding-inline: 0; }
+/* Account details read as one identity block, then its roles and actions. */
+.wb-account-panel [data-settings-group], .wb-account-roles {
+  border: 1px solid var(--settings-rule); border-radius: var(--wb-menu-radius); padding-inline: calc(var(--spacing) * 3.5);
+}
+.wb-account-identity {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--spacing) * 3);
+  padding: calc(var(--spacing) * 3.5) calc(var(--spacing) * 4);
+  border-radius: var(--wb-menu-radius);
+  background: var(--wb-wash);
+}
+.wb-account-identity > button { background: var(--wb-paper); color: var(--wb-ink); }
+.wb-account-roles { overflow-wrap: anywhere; }
+.wb-account-roles > * { padding-block: calc(var(--spacing) * 2.5); }
+.wb-account-roles > label { border-top: 1px solid var(--settings-rule); }
+.wb-account-roles input { accent-color: var(--wb-ink); }
+.wb-account-mode {
+  display: grid; gap: calc(var(--spacing) * 1.5); padding: calc(var(--spacing) * 3) calc(var(--spacing) * 3.5);
+  border: 1px solid var(--settings-rule); border-radius: var(--radius-lg); background: var(--settings-quiet);
+}
+.wb-account-mode-actions { display: flex; justify-content: end; gap: calc(var(--spacing) * 2); margin-top: calc(var(--spacing) * 1.5); }
+.wb-account-actions { padding-top: calc(var(--spacing) * 3.5); border-top: 1px solid var(--settings-rule); }
+.wb-account-actions [data-tone=danger] { margin-inline-start: auto; }
+@media (max-width: 520px) {
+  .wb-account-mode-actions { flex-wrap: wrap; }
+  .wb-account-actions > button, .wb-account-mode-actions > button { flex: 1 1 100%; }
+}
