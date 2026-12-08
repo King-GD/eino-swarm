@@ -39,17 +39,24 @@ func TestManagedWorkspaceExecPollsWakeOnFirstExitWithoutStartingSleep(t *testing
 	if err := os.WriteFile(filepath.Join(dir, "pip"), []byte(probe), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	// A poll must delegate the sleep instead of launching it. Observe an
+	// accidental launch directly, independently of how long the probe takes.
+	sleep := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> poll-sleeps\nexit 97\n"
+	if err := os.WriteFile(filepath.Join(dir, "sleep"), []byte(sleep), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	sessions := NewManagedExecSessions(t.Context())
 	t.Cleanup(func() { _ = sessions.Close() })
 	tl := ManagedExec(workspaceExecForTest(t, dir), sessions).(tool.InvokableTool)
 	for _, id := range []string{"slow", "fast"} {
-		got := runManagedPollTool(t.Context(), tl, id, "while [ ! -e release-"+id+" ]; do sleep 0.02; done; printf "+id)
+		got := runManagedPollTool(t.Context(), tl, id, "while [ ! -e release-"+id+" ]; do /bin/sleep 0.02; done; printf "+id)
 		if got.err != nil || !sessions.IsProvisional(id, got.text) {
 			t.Fatalf("owned command %s did not yield: %s, %v", id, got.text, got.err)
 		}
 	}
 
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	const observationBudget = 10 * time.Second
+	ctx, cancel := context.WithTimeout(t.Context(), observationBudget)
 	defer cancel()
 	type poll struct {
 		id, command, code, stdout string
@@ -61,10 +68,11 @@ func TestManagedWorkspaceExecPollsWakeOnFirstExitWithoutStartingSleep(t *testing
 	output := make([]chan managedPollOutcome, len(polls))
 	for i, p := range polls {
 		output[i] = make(chan managedPollOutcome, 1)
-		// This assertion needs the probe's terminal result. The normal one-second
-		// observation may truthfully yield a running session on a busy host.
-		// Keep the same three-second context deadline, which still forbids sleep.
-		go func() { output[i] <- runManagedPollTool(ctx, tl, p.id, p.command, 3000) }()
+		// Observe the terminal result after the owned probe shell and its
+		// pipeline have exited and the process group has been cleaned up.
+		go func() {
+			output[i] <- runManagedPollTool(ctx, tl, p.id, p.command, int(observationBudget.Milliseconds()))
+		}()
 	}
 	// Neither polling invocation should return a timer or run the probe while
 	// the original commands are both still running.
@@ -105,6 +113,9 @@ func TestManagedWorkspaceExecPollsWakeOnFirstExitWithoutStartingSleep(t *testing
 	}
 	if data, err := os.ReadFile(filepath.Join(dir, "probes")); err != nil || string(data) != "probe" {
 		t.Fatalf("read-only probe did not execute exactly once: %q, %v", data, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, "poll-sleeps")); !os.IsNotExist(err) {
+		t.Fatalf("polls started a sleep subprocess: %q, %v", data, err)
 	}
 	sessions.mu.Lock()
 	launches := sessions.next

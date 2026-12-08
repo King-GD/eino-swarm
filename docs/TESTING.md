@@ -7753,7 +7753,9 @@ It shortens a sleep of five seconds or more to about a third and leaves a
 sub-second pause as written. `internal/tools/managed_exec_poll_test.go`
 verifies that opted-in managed execution preserves actual delays, delegates
 eligible polls to existing completion notifications, and applies a polling
-call's timeout without canceling the original command.
+call's timeout without canceling the original command. The first-exit case
+uses a test-local `sleep` executable to detect an accidental poll launch and
+waits separately for the real follow-up pipeline to finish and be reaped.
 
 ## Front-end unit tests
 
