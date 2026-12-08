@@ -722,8 +722,10 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   canvases, that a hidden selection moves to the node that still hides it, that
   parallel relations, scope, unverified and withdrawn marks and to-do or
   correction highlights survive a merge, and that an unverified link never
-  folds a branch. The view model also checks that a verified cross-branch
-  relation wins over an unverified link for the same node pair in either order.
+  folds a branch. Lines added by grouping or hiding a kind also inherit
+  retraction from their drawn endpoints. The view model checks that a verified
+  cross-branch relation wins over an unverified link for the same node pair in
+  either order.
 - `TestGraphTraceSourcesCommitOnTheFirstWrite` replays the shape of a support
   Trace through the real HTTP model adapter and Registry with offline results.
   It verifies a source read with a limit followed by one committed graph write

@@ -78,8 +78,11 @@ export function GraphBoard({ view, scope, runningTurnId, visible = true, connect
     picture.edges,
     sourceTree,
     modes,
-    (from, to, id) => ({ id, from, to, retracted: false, classification: true as const }),
-  ), [picture.nodes, picture.edges, sourceTree, modes])
+    (from, to, id) => ({
+      id, from, to, classification: true as const,
+      retracted: picture.retractedSubjects.has(from) || picture.retractedSubjects.has(to),
+    }),
+  ), [picture.nodes, picture.edges, picture.retractedSubjects, sourceTree, modes])
   const canvasEdges = applied.edges
   const canvasNodes = useMemo<ViewNode[]>(() => applied.nodes.map((node) => {
     const original = picture.nodes.find((painted) => painted.id === node.id)
@@ -264,22 +267,23 @@ function usePicture({ subjects, links }: ReturnType<typeof graphPicture>, todos:
     label: subject.kind === "file" ? subject.name.split(/[/\\]/).filter(Boolean).pop() ?? subject.name : subject.name,
     slot: kindSlot(subject.kind), ring: rings.get(subject.id) ?? "unanalyzed",
   })), [subjects, rings])
-  const edges = useMemo<ViewLink[]>(() => {
-    const retracted = new Set(subjects.filter((subject) => subject.status === "retracted").map((subject) => subject.id))
-    return links.map((link) => ({
+  const { edges, retractedSubjects } = useMemo(() => {
+    const retractedSubjects = new Set(subjects.filter((subject) => subject.status === "retracted").map((subject) => subject.id))
+    const edges = links.map<ViewLink>((link) => ({
       id: link.id, from: link.from, to: link.to,
       label: link.rel === GRAPH_SCOPE_RELATION ? undefined : link.rel,
-      retracted: retracted.has(link.from) || retracted.has(link.to),
+      retracted: retractedSubjects.has(link.from) || retractedSubjects.has(link.to),
       scope: link.rel === GRAPH_SCOPE_RELATION ? true : undefined,
       unverifiedLegacyReplay: link.rel !== GRAPH_SCOPE_RELATION && link.unverified_legacy_replay,
     }))
+    return { edges, retractedSubjects }
   }, [subjects, links])
   const names = useMemo(() => new Map(subjects.map((subject) => [subject.id, subject.name])), [subjects])
   const highlighted = useMemo(() => {
     const todo = todos.find((candidate) => candidate.id === focusedTodo)
     return todo ? todoFootprint(todo, subjects, links) : new Set<string>()
   }, [todos, focusedTodo, subjects, links])
-  return { rings, nodes, edges, names, highlighted }
+  return { rings, nodes, edges, retractedSubjects, names, highlighted }
 }
 
 function TodoSection({ todos, names, selected, focused, runningTurnId, t, onClear, onFocus }: {

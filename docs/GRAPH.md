@@ -364,8 +364,9 @@ an answer.
   straight line (preferring a verified relation over a scope or unverified
   replay link). The winning relation determines whether the line is always
   drawn or revealed on hover. A line touching a retracted subject stays dim
-  even when shown on hover. Panning or zooming takes precedence over restoring
-  the previous frame after a graph update. All recorded relationships remain
+  on hover and when grouping or hiding kinds redraws that line. Panning or
+  zooming takes precedence over restoring the previous frame after a graph
+  update. All recorded relationships remain
   listed in the subject details. A highlighted to-do or corrected relationship
   lands on the folded group until it is expanded. The most connected subject stays drawn
   when its kind is switched off and wears two concentric rings and a soft glow, matching the

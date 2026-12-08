@@ -159,6 +159,21 @@ describe("the work-graph board's EASM-style groups and folds", () => {
     expect(side().drawn?.has("s3")).toBe(true)
   })
 
+  it.each(["s2", "s3"])("dims group lines only where they touch retracted subject %s", (retractedId) => {
+    const marked: GraphView = {
+      ...view,
+      subjects: subjects.map((subject) => subject.id === retractedId ? { ...subject, status: "retracted" } : subject),
+    }
+    render(board({ view: marked }))
+    act(() => side().onMergeKind!("ip"))
+    act(() => side().onToggleFold!("kind:ip"))
+    expect(side().drawn?.has("s3")).toBe(true)
+    expect(side().links).toEqual(expect.arrayContaining([
+      expect.objectContaining({ from: "s2", to: "kind:ip", classification: true, retracted: retractedId === "s2" }),
+      expect.objectContaining({ from: "kind:ip", to: "s3", classification: true, retracted: retractedId === "s3" }),
+    ]))
+  })
+
   it("keeps a highlighted to-do on the folded group and moves it to the member when expanded", () => {
     render(board({ view: { ...view, todos: [
       { id: "t1", title: "Check the IP", about: "s3", status: "done", position: 1, version: 1 },
@@ -201,7 +216,7 @@ describe("the work-graph board's EASM-style groups and folds", () => {
       subjects: [
         { id: "a-root", kind: "company", name: "Acme", attrs: {}, status: "confirmed", version: 1, updated_at: "" },
         { id: "m", kind: "ip", name: "203.0.113.1", attrs: {}, status: "lead", version: 1, updated_at: "" },
-        { id: "c", kind: "domain", name: "acme.example", attrs: {}, status: "lead", version: 1, updated_at: "" },
+        { id: "c", kind: "domain", name: "acme.example", attrs: {}, status: "retracted", version: 1, updated_at: "" },
         { id: "b", kind: "url", name: "https://acme.example", attrs: {}, status: "lead", version: 1, updated_at: "" },
       ],
       links: [
@@ -219,6 +234,9 @@ describe("the work-graph board's EASM-style groups and folds", () => {
     expect(side().tree?.parent.get("c")).toBe("a-root")
     expect(side().drawn?.has("c")).toBe(true)
     expect(side().drawn?.has("m")).toBe(false)
+    expect(side().links).toContainEqual(expect.objectContaining({
+      from: "a-root", to: "c", classification: true, retracted: true,
+    }))
 
     // Merge-all keeps ip hidden and automatically merges a newly arriving cert kind.
     act(() => side().onMergeAllKinds!())
