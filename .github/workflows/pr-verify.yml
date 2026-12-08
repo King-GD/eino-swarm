@@ -801,12 +801,73 @@ jobs:
           fc-cache -f
           fc-match sans-serif
       - name: Offline browser E2E (shard ${{ matrix.shard }}/4)
-        run: cd frontend && npm run e2e -- --shard=${{ matrix.shard }}/4
+        run: |
+          cd frontend
+          mapfile -t specs < <(find e2e -name '*.spec.ts' ! -path 'e2e/conversation.spec.ts' | LC_ALL=C sort)
+          if [ "${#specs[@]}" -eq 0 ]; then
+            echo "no E2E spec files discovered" >&2
+            exit 1
+          fi
+          npm run e2e -- --shard=${{ matrix.shard }}/4 "${specs[@]}"
       - name: Keep the E2E evidence when the suite fails
         if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: e2e-evidence-shard-${{ matrix.shard }}-pr-${{ needs.gate.outputs.pr }}-${{ github.run_attempt }}
+          path: |
+            frontend/test-results/
+            frontend/playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # `e2e/conversation.spec.ts` asserts post-turn scroll/follow-bottom timing in
+  # `carries context across turns` that relies on macOS Chromium frame pacing.
+  # Running that single spec (~4 min) on macos-15-intel keeps 100% of the
+  # default offline E2E suite unfiltered while keeping total macOS jobs per PR
+  # at 3 (well under the 5-slot cap).
+  pc-web-e2e-conversation:
+    name: PC/Web offline E2E (conversation)
+    needs: gate
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    env:
+      GOFLAGS: "-tags=server"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/pull/${{ needs.gate.outputs.pr }}/merge
+          persist-credentials: false
+      - name: Verify the tested candidate
+        run: test "$(git rev-parse HEAD)" = "${{ needs.gate.outputs.merge_sha }}"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Install frontend packages
+        run: cd frontend && npm ci
+      - name: Production bundle
+        run: make frontend
+      - name: Warm the Go build cache
+        run: go build -o "$RUNNER_TEMP/zwai" ./cmd/zwai
+      - name: Restore Playwright Chromium cache
+        uses: actions/cache@v6
+        with:
+          path: ~/Library/Caches/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json') }}
+      - name: Install the suite browser
+        run: cd frontend && npx playwright install chromium
+      - name: Offline browser E2E (conversation.spec.ts)
+        run: cd frontend && npm run e2e -- e2e/conversation.spec.ts
+      - name: Keep the E2E evidence when the suite fails
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-evidence-conversation-pr-${{ needs.gate.outputs.pr }}-${{ github.run_attempt }}
           path: |
             frontend/test-results/
             frontend/playwright-report/
