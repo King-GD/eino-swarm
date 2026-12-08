@@ -447,12 +447,34 @@ test("the legend switches a kind off and a fold badge folds its branch", async (
   await panel.getByRole("button", { name: "Show all kinds" }).click()
   await expect.poll(hidden).toEqual([])
 
+  async function rootPoint(target: "node" | "badge") {
+    const sample: { point: { x: number; y: number } | null } = { point: null }
+    await expect.poll(async () => {
+      sample.point = await stage.evaluate(async (element, target) => {
+        const read = () => {
+          const root = (element as Stage).__graphScene?.().find(({ id }) => id === "org")
+          return target === "badge" ? root?.badge : root
+        }
+        const first = read()
+        if (!first) return null
+        for (let frame = 0; frame < 3; frame++) {
+          await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+          const next = read()
+          if (!next || Math.hypot(next.x - first.x, next.y - first.y) > 0.5) return null
+        }
+        return { x: first.x, y: first.y }
+      }, target)
+      return sample.point
+    }, { message: `The graph root ${target} should settle before input` }).not.toBeNull()
+    return sample.point!
+  }
+
   // The most connected subject is the branch everything hangs from.
-  const badge = (await scene(stage)).find(({ id }) => id === "org")?.badge
-  expect(badge).toBeDefined()
-  await canvas.click({ position: badge! })
+  await canvas.hover({ position: await rootPoint("node") })
+  await expect.poll(() => stage.evaluate((element) => (element as HTMLElement).style.cursor)).toBe("pointer")
+  await canvas.click({ position: await rootPoint("badge") })
   await expect.poll(hidden).toEqual(["host", "ip", "old"].sort())
-  await canvas.click({ position: (await scene(stage)).find(({ id }) => id === "org")!.badge! })
+  await canvas.click({ position: await rootPoint("badge") })
   await expect.poll(hidden).toEqual([])
 
   // Merging runs last: EASM-style grouping keeps the real members hidden under

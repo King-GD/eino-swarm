@@ -782,8 +782,9 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   the clear request while a separate HTTP request moves the conversation,
   verifies the server conflict, and observes the panel switching owners.
   One case hides a kind from the real legend, restores it with **Show all
-  kinds** and folds the branch from the badge position the `__graphScene` hook
-  reports, asserting the `__graphHidden` set each time. It also checks that a
+  kinds**. It waits for the root to settle across consecutive frames, hovers
+  the root and clicks the settled badge position from `__graphScene`. It checks
+  the `__graphHidden` set after both fold and unfold. It also checks that a
   wheel gesture can zoom after the legend changes links without changing the
   node count, and checks arrow-key focus and Escape in the full-screen menu.
   The panel checks that hovering shows the subject name on the canvas and
