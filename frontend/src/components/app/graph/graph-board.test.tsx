@@ -146,6 +146,11 @@ describe("the work-graph board", () => {
     expect([...side().drawn!].sort()).toEqual(["s1", "s3", A])
     expect(side().tree?.parent.get("s1")).toBe(A)
     expect(side().tree?.parent.get("s3")).toBe(A)
+    // The regrouped ties are still membership lines, not records: an arrow from
+    // the anchor would read as a relationship the conversation never stated.
+    const ties = side().links!.filter((edge) => edge.from === A)
+    expect(ties.map(({ to }) => to).sort()).toEqual(["s1", "s3"])
+    expect(ties.every((edge) => edge.scope)).toBe(true)
   })
 
   it("hangs every component from one task anchor at its most connected subject", () => {

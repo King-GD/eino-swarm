@@ -89,9 +89,14 @@ export function GraphBoard({ view, scope, runningTurnId, visible = true, connect
     modes,
     (from, to, id) => ({
       id, from, to, classification: true as const,
+      // The anchor is not a subject, so nothing leaving it can be a recorded
+      // relationship: a group it carries, or a subject re-hung there after its
+      // kind was switched off, stays a dashed membership line. An arrow would
+      // read as a relation the conversation never stated.
+      ...(from === anchorId ? { scope: true as const } : {}),
       retracted: picture.retractedSubjects.has(from) || picture.retractedSubjects.has(to),
     }),
-  ), [anchored.nodes, anchored.edges, picture.retractedSubjects, sourceTree, modes])
+  ), [anchored.nodes, anchored.edges, picture.retractedSubjects, sourceTree, modes, anchorId])
   const canvasEdges = applied.edges
   const canvasNodes = useMemo<ViewNode[]>(() => applied.nodes.map((node) => {
     const original = anchored.nodes.find((painted) => painted.id === node.id)
