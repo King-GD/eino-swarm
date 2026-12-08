@@ -632,9 +632,30 @@ jobs:
         run: python3 -c 'import tools.model_check as m; m.find_jar(None, True)'
 
   warm-cache-macos:
-    name: Warm main cache (macOS)
+    name: Warm main cache (macOS ARM64)
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: macos-15
+    cache-mode: write
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Warm macOS ARM64 Go module and race build caches
+        run: |
+          go build ./...
+          go build -race -trimpath -o "$RUNNER_TEMP/zwai-race" ./cmd/zwai
+          go test -race -cover -run='^$' ./cmd/zwai ./frontend ./internal/desktop ./internal/desktop/pack ./internal/update ./internal/lease ./internal/engine ./internal/server
+
+  warm-cache-macos-intel:
+    name: Warm main cache (macOS Intel)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: macos-15-intel
     cache-mode: write
     timeout-minutes: 25
     steps:
@@ -649,23 +670,21 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: Warm frontend npm cache
         run: cd frontend && npm ci
-      - name: Restore or save macOS Playwright Chromium cache
+      - name: Restore or save macOS Intel Playwright Chromium cache
         uses: actions/cache@v6
         with:
           path: ~/Library/Caches/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json') }}
-      - name: Warm macOS Playwright Chromium binary
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('frontend/package-lock.json') }}
+      - name: Warm macOS Intel Playwright Chromium binary
         run: cd frontend && npx playwright install chromium
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
-      - name: Warm macOS Go module and race build caches
-        run: |
-          go build ./...
-          GOFLAGS=-tags=server go build -o "$RUNNER_TEMP/zwai-server" ./cmd/zwai
-          go build -race -trimpath -o "$RUNNER_TEMP/zwai-race" ./cmd/zwai
-          go test -race -cover -run='^$' ./cmd/zwai ./frontend ./internal/desktop ./internal/desktop/pack ./internal/update ./internal/lease ./internal/engine ./internal/server
+      - name: Warm macOS Intel E2E server Go build cache
+        env:
+          GOFLAGS: "-tags=server"
+        run: go build -o "$RUNNER_TEMP/zwai-server" ./cmd/zwai
 
   phone:
     name: Phone bundle
@@ -836,14 +855,14 @@ jobs:
           retention-days: 7
 
   # `e2e/conversation.spec.ts` asserts post-turn scroll/follow-bottom timing in
-  # `carries context across turns` that relies on macOS Chromium frame pacing.
-  # Running that single spec (~4 min) on macos-15 keeps 100% of the
-  # default offline E2E suite unfiltered while keeping total macOS jobs per PR
-  # at 3 (well under the 5-slot cap).
+  # `carries context across turns` that relies on the `macos-15-intel` Chromium
+  # frame pacing used by the baseline E2E job. Running that single spec on
+  # `macos-15-intel` keeps 100% of the default offline E2E suite unfiltered
+  # while keeping total macOS jobs per PR at 4 (under the 5-slot cap).
   pc-web-e2e-conversation:
     name: PC/Web offline E2E (conversation)
     needs: gate
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 25
     env:
       GOFLAGS: "-tags=server"
@@ -873,7 +892,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/Library/Caches/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json') }}
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('frontend/package-lock.json') }}
       - name: Install the suite browser
         run: cd frontend && npx playwright install chromium
       - name: Offline browser E2E (conversation.spec.ts)
