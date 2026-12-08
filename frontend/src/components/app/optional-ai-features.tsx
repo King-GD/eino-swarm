@@ -51,7 +51,7 @@ export function OptionalAIFeatures({ settings, onChange, onFlush, query }: Props
       const search = kind === "input" ? speechSettingsSearch : [speechSettingsSearch, ...speechVoiceLabels.map(label => t(label))].join(" ")
       return <SpeechFeature key={kind} query={query} label={t(kind === "input" ? "speech.input" : "speech.output")}
         description={t(kind === "input" ? "aiFeatures.inputHint" : "aiFeatures.outputHint")}
-        enabled={enabled} ready={speechReadyOrUnsettled(snapshot?.[kind])} search={search}
+        enabled={enabled} ready={speechReadyOrUnsettled(snapshot?.[kind], gateway)} search={search}
         onChange={checked => onChange({ ...settings, speech: {
           ...speech, [kind]: { ...speech[kind], enabled: checked, gateway_disabled: !checked },
         } })}>

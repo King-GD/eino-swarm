@@ -29,9 +29,14 @@ export function speechFeatureEnabled(value: Connection, gatewayMode: boolean, sn
  *  the snapshot is that old "off" view: it cannot say "not configured" yet.
  *  Trust its readiness only once it carries the saved "on" choice, so a
  *  warning does not flash and shift the page. */
-export function speechReadyOrUnsettled(direction?: { ready: boolean; enabled?: boolean; user_disabled?: boolean }) {
+export function speechReadyOrUnsettled(direction: { ready: boolean; enabled?: boolean; user_disabled?: boolean; execution?: string; model?: string } | undefined, gatewayMode: boolean) {
   if (!direction) return true
-  const savedOff = direction.user_disabled ?? direction.enabled === false
+  // Read the saved choice the way speechFeatureEnabled reads the switch: a
+  // Gateway-followed direction is on unless explicitly opted out, any other
+  // direction is on only when enabled. `user_disabled: false` alone does not
+  // mean "on" for a local direction that was simply never enabled.
+  const followsGateway = gatewayMode && (direction.execution === "gateway" || !direction.model)
+  const savedOff = followsGateway ? direction.user_disabled ?? direction.enabled === false : direction.enabled === false
   return savedOff || direction.ready
 }
 
@@ -190,7 +195,7 @@ export function SpeechSettings({ settings, onChange, onFlush, query: searchQuery
         </SettingsSection>
       </div>
     </details>
-    {!query ? <SpeechSettingsTest kind={kind} speech={speech} inputEnabled={inputAllowed && enabled("input")} outputEnabled={outputAllowed && enabled("output")} onFlush={onFlush} /> : null}
+    {!query ? <SpeechSettingsTest kind={kind} speech={speech} inputEnabled={inputAllowed && enabled("input")} outputEnabled={outputAllowed && enabled("output")} gatewayMode={gatewayMode} onFlush={onFlush} /> : null}
     </> : null}
   </>
 }
@@ -232,7 +237,7 @@ function MicrophoneChoice({ value, onChange, query }: { value: string; onChange:
   </SettingsChoice>
 }
 
-function SpeechSettingsTest({ kind, speech, inputEnabled, outputEnabled, onFlush }: { kind?: Kind; speech: ReturnType<typeof defaultSpeechSettings>; inputEnabled: boolean; outputEnabled: boolean; onFlush: () => Promise<void> }) {
+function SpeechSettingsTest({ kind, speech, inputEnabled, outputEnabled, gatewayMode, onFlush }: { kind?: Kind; speech: ReturnType<typeof defaultSpeechSettings>; inputEnabled: boolean; outputEnabled: boolean; gatewayMode: boolean; onFlush: () => Promise<void> }) {
   const t = useT()
   const [recording, setRecording] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -245,9 +250,9 @@ function SpeechSettingsTest({ kind, speech, inputEnabled, outputEnabled, onFlush
   const playing = playback.key === "settings:speech"
   const inputHint = recording ? undefined : !inputEnabled ? t("speech.testInputDisabled")
     : !speechRecordingSupported() ? t("speech.testRecordingUnsupported")
-    : !speechReadyOrUnsettled(snapshot?.input) ? t("speech.testNotReady") : undefined
+    : !speechReadyOrUnsettled(snapshot?.input, gatewayMode) ? t("speech.testNotReady") : undefined
   const outputHint = playing ? undefined : !outputEnabled ? t("speech.testOutputDisabled")
-    : !speechReadyOrUnsettled(snapshot?.output) ? t("speech.testNotReady")
+    : !speechReadyOrUnsettled(snapshot?.output, gatewayMode) ? t("speech.testNotReady")
     : !text.trim() ? t("speech.testTextRequired") : undefined
   const cancel = () => { controller.current?.abort(); capture.current?.cancel(); capture.current = undefined; setRecording(false); setBusy(false) }
   const cancelRef = useRef(cancel); cancelRef.current = cancel
