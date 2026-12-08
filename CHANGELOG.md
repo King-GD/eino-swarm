@@ -17,6 +17,14 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Changed
 
+- Settings uses one content column, grouping rhythm and control alignment across
+  every category, with section glyphs beside the existing text names. Optional AI
+  features switch inline; voice input and read aloud expand in place and stay on
+  when their settings are collapsed. The category rail reports saving, saved and
+  unsaved changes for the newest draft, and the Models page names the active
+  conversation's effective model.
+- Settings shows localized tool titles ahead of their stable tool IDs, and
+  backup, model and editor controls keep one width and reach a narrow window.
 - Open verified goals show check progress in the goal strip. The completion
   notice opens the original verification command and output on Desktop, Web
   and paired phones.
@@ -32,6 +40,14 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - Work records keep parallel relationships, evidence styles and to-do highlights
   when kinds are grouped. An unverified link cannot fold an unrelated branch,
   and a wrapped legend leaves room for the graph below it.
+- Long conversations use less engine memory during briefing refresh, memory
+  review and goal continuation. Ordinary history reads skip old recovery
+  checkpoint bodies, and briefing refresh scans newly recorded events.
+- Paired phones load large task lists, conversation history and files over
+  the same authenticated LAN connection as smaller task traffic. Encrypted
+  relay remains available when the direct connection fails.
+- The iOS app stays open when a broken pipe generates `SIGPIPE`. The device's
+  unified log records the signal's code locations for diagnosis.
 - Gateway model retries recheck authorization after a catalog outage during
   cooldown. When a scheduled check exhausts its retries on transport errors,
   the failed turn and run retain the transport reason. (Issue #208)

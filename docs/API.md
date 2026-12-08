@@ -1359,9 +1359,9 @@ a high-contrast QR of that URI.
 ```
 
 `device` and `last_seen` are what this PC learned after the phone
-connected (`hello`). They are omitted until then. `online` and `path`
-(`relay` or `direct`) are the hub's live pairlink observation for that
-binding; Settings → Phone shows a distinct icon for each. No Host Token, no
+connected (`hello`). They are omitted until then. `online` reflects the hub
+binding. `path` (`relay` or `direct`) reflects the current data plane of
+that binding; Settings → Phone shows a distinct icon for each. No Host Token, no
 session keys. Settings → Phone does not show a pairing QR. It reads this
 list when the page opens.
 
@@ -1464,6 +1464,11 @@ first `list`; a parked wait counts as live. `open` is that resume, not a new
 protocol.
 Responses carry `path` (`relay` or `direct`), `session_id`, and `host` so `zwai trace`
 can join the hop and the phone can name this PC.
+Native peers negotiate direct TLS with sealed `lan_control` messages on
+the gateway connection. Those control messages carry capabilities, binding
+proofs and cutover acknowledgements. Direct TLS carries the existing RPC
+JSON in four-byte big-endian length frames with the existing plaintext
+size limit. Neither path exposes the PC HTTP API to the phone.
 
 `watch` `{thread_id, since, include_detail?}` subscribes to the same event kinds as desktop
 SSE (`frontend/src/lib/stream.ts` `KINDS`). `since` omitted or `0` loads the

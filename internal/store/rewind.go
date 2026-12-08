@@ -222,6 +222,13 @@ func (s *Store) clearBrokenCompact(tx *gorm.DB, threadID string) error {
 }
 
 func (s *Store) clearBrokenSessionMemory(tx *gorm.DB, threadID string, th *Thread) error {
+	if th.SessionMemoryAttemptSeq > 0 {
+		if err := tx.Model(&Thread{}).
+			Where("id = ? AND NOT EXISTS (SELECT 1 FROM events WHERE thread_id = ? AND seq = ?)", threadID, threadID, th.SessionMemoryAttemptSeq).
+			Updates(map[string]any{"session_memory_attempt_seq": 0, "session_memory_tokens": 0}).Error; err != nil {
+			return err
+		}
+	}
 	if th.SessionMemoryThroughSeq <= 0 || strings.TrimSpace(th.SessionMemory) == "" {
 		return nil
 	}
@@ -238,5 +245,6 @@ func (s *Store) clearBrokenSessionMemory(tx *gorm.DB, threadID string, th *Threa
 		"session_memory":             "",
 		"session_memory_through_seq": 0,
 		"session_memory_tokens":      0,
+		"session_memory_attempt_seq": 0,
 	}).Error
 }

@@ -27,18 +27,17 @@ func decodeGraphWriteArgs(args string, batch *graph.Batch) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	linked, err := restoreGraphWireAttributes(fields, "links", graphLinkWireAliases)
-	if err != nil {
-		return false, err
-	}
-	named, err := restoreGraphWireAttributes(fields, "subjects", graphSubjectWireAliases)
-	if err != nil {
-		return false, err
+	for _, field := range [...]string{"links", "subjects", "todos"} {
+		changed, err := restoreGraphWireItems(fields, field)
+		if err != nil {
+			return false, err
+		}
+		normalized = normalized || changed
 	}
 	if err := verifyGraphWirePassageRefs(fields); err != nil {
 		return false, err
 	}
-	if !normalized && !linked && !named {
+	if !normalized {
 		return false, decodeGraphArgs(args, batch)
 	}
 	raw, err := json.Marshal(fields)
@@ -170,13 +169,6 @@ func restoreGraphWireCollections(fields map[string]json.RawMessage) (bool, error
 	return changed, nil
 }
 
-func graphLinkWireAliases(item map[string]json.RawMessage) map[string]string {
-	if _, ok := item["description"]; ok {
-		return map[string]string{"description": "detail"}
-	}
-	return nil
-}
-
 func graphSubjectWireAliases(item map[string]json.RawMessage) map[string]string {
 	var kind string
 	if json.Unmarshal(item["kind"], &kind) != nil {
@@ -195,9 +187,7 @@ func graphSubjectWireAliases(item map[string]json.RawMessage) map[string]string 
 	return aliases
 }
 
-// A relationship description has a canonical detail field. A subject name or
-// title can be moved only when the chosen kind declares that exact attribute.
-func restoreGraphWireAttributes(fields map[string]json.RawMessage, collection string, aliasesFor func(map[string]json.RawMessage) map[string]string) (bool, error) {
+func restoreGraphWireItems(fields map[string]json.RawMessage, collection string) (bool, error) {
 	raw := fields[collection]
 	if len(raw) == 0 || raw[0] != '[' {
 		return false, nil
@@ -212,25 +202,14 @@ func restoreGraphWireAttributes(fields map[string]json.RawMessage, collection st
 		if err != nil {
 			return false, err
 		}
-		aliases := aliasesFor(item)
-		if len(aliases) == 0 {
-			continue
+		repaired, err := repairGraphWireItem(item, collection)
+		if err != nil {
+			return false, err
 		}
-		attrs := make(map[string]json.RawMessage)
-		if raw, ok := item["attrs"]; ok && !bytes.Equal(raw, []byte("null")) {
-			attrs, err = graphWireObject(bytes.NewReader(raw), false)
-			if err != nil {
-				return false, err
-			}
+		if repaired {
+			items[i], _ = json.Marshal(item)
+			changed = true
 		}
-		for misplaced, attr := range aliases {
-			if err := moveGraphWireAttribute(item, attrs, misplaced, attr); err != nil {
-				return false, err
-			}
-		}
-		item["attrs"], _ = json.Marshal(attrs)
-		items[i], _ = json.Marshal(item)
-		changed = true
 	}
 	if changed {
 		fields[collection], _ = json.Marshal(items)
@@ -238,19 +217,54 @@ func restoreGraphWireAttributes(fields map[string]json.RawMessage, collection st
 	return changed, nil
 }
 
-func moveGraphWireAttribute(item, attrs map[string]json.RawMessage, misplaced, attr string) error {
+func repairGraphWireItem(item map[string]json.RawMessage, collection string) (bool, error) {
+	var aliases map[string]string
+	switch collection {
+	case "todos":
+		if _, ok := item["description"]; !ok {
+			return false, nil
+		}
+		return true, moveGraphWireField(item, item, "description", "result", "result")
+	case "links":
+		if _, ok := item["description"]; ok {
+			aliases = map[string]string{"description": "detail"}
+		}
+	case "subjects":
+		aliases = graphSubjectWireAliases(item)
+	}
+	if len(aliases) == 0 {
+		return false, nil
+	}
+	attrs := make(map[string]json.RawMessage)
+	if raw, ok := item["attrs"]; ok && !bytes.Equal(raw, []byte("null")) {
+		var err error
+		attrs, err = graphWireObject(bytes.NewReader(raw), false)
+		if err != nil {
+			return false, err
+		}
+	}
+	for misplaced, attr := range aliases {
+		if err := moveGraphWireField(item, attrs, misplaced, attr, "attrs."+attr); err != nil {
+			return false, err
+		}
+	}
+	item["attrs"], _ = json.Marshal(attrs)
+	return true, nil
+}
+
+func moveGraphWireField(item, target map[string]json.RawMessage, misplaced, canonical, path string) error {
 	raw := item[misplaced]
 	var value string
 	if raw[0] != '"' || json.Unmarshal(raw, &value) != nil {
 		return invalidGraphWire(misplaced + " must be text")
 	}
-	if current, exists := attrs[attr]; exists {
+	if current, exists := target[canonical]; exists {
 		var text string
 		if current[0] != '"' || json.Unmarshal(current, &text) != nil || text != value {
-			return invalidGraphWire(misplaced + " conflicts with attrs." + attr)
+			return invalidGraphWire(misplaced + " conflicts with " + path)
 		}
 	}
-	attrs[attr] = raw
+	target[canonical] = raw
 	delete(item, misplaced)
 	return nil
 }

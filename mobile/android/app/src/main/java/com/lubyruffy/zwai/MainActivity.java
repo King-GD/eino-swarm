@@ -20,7 +20,7 @@ public class MainActivity extends BridgeActivity {
         // Before the bridge starts, or the page's install() never finds it.
         registerPlugin(AppUpdatePlugin.class);
         registerPlugin(StreamBodyPlugin.class);
-        registerPlugin(PairlinkUDPPlugin.class);
+        registerPlugin(PairlinkLANPlugin.class);
         registerPlugin(FileSavePlugin.class);
         registerPlugin(LoopbackMediaPlugin.class);
         super.onCreate(savedInstanceState);

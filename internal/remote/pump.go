@@ -63,6 +63,7 @@ type LinkPump struct {
 	linkContext context.Context
 
 	hostUpdateAccess func() (*update.HostService, string, bool)
+	hostUpdateRelay  func() bool
 	hostUpdateTrial  func() HostUpdateTrial
 	hostCheckCancel  context.CancelFunc
 	hostCheckClosed  bool

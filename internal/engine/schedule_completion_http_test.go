@@ -27,9 +27,13 @@ type scheduleCompletionRequest struct {
 			Name        string
 			Description string
 			Parameters  struct {
+				Required   []string
 				Properties map[string]struct {
 					Description string
-					Items       struct{ Properties map[string]json.RawMessage }
+					Items       struct {
+						Required   []string
+						Properties map[string]json.RawMessage
+					}
 				}
 			}
 		} `json:"function"`

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { groupModels, modelChoiceId, parseModelChoiceId, auxiliaryModelChoices, isTitleModelAuto, titleModelChoiceId, TITLE_MODEL_AUTO, displayedModel, composerRequestModel, rememberedCatalogModel } from "./models"
+import { groupModels, modelChoiceId, parseModelChoiceId, auxiliaryModelChoices, isTitleModelAuto, titleModelChoiceId, TITLE_MODEL_AUTO, displayedModel, composerRequestModel, rememberedCatalogModel, conversationModelDisplay } from "./models"
 import type { ModelInfo } from "./types"
 
 describe("model choice ids", () => {
@@ -44,6 +44,36 @@ describe("displayed model", () => {
     expect(rememberedCatalogModel(displayedModel(models, "gateway:a", ""), "")).toBeUndefined()
   })
 
+})
+
+describe("conversation model display", () => {
+  // The composer button and Settings must not disagree: both read the same
+  // stored name, the same catalog row and the same unavailable rule.
+  it("uses the catalog alias for a stored name", () => {
+    const models = [row("beta", { label: "Beta alias" }), row("alpha")]
+    expect(conversationModelDisplay(models, "gateway:a", "beta", "Fallback")).toEqual({ label: "Beta alias", unavailable: false })
+  })
+
+  it("keeps a stored name that left the list instead of replacing it", () => {
+    const models = [row("beta")]
+    expect(conversationModelDisplay(models, "gateway:a", "retired", "Fallback")).toEqual({ label: "retired", unavailable: true })
+  })
+
+  it("marks a listed but disabled row unavailable", () => {
+    const models = [row("beta", { ready: false })]
+    expect(conversationModelDisplay(models, "gateway:a", "beta", "Fallback")).toEqual({ label: "beta", unavailable: true })
+  })
+
+  it("follows the listed default while the conversation stores no name", () => {
+    const models = [row("other"), row("beta", { default: true })]
+    expect(conversationModelDisplay(models, "gateway:a", "", "Fallback")).toEqual({ label: "beta", unavailable: false })
+  })
+
+  it("falls back when the stored provider is not listed at all", () => {
+    const models = [row("beta")]
+    expect(conversationModelDisplay(models, "gateway:gone", "beta", "Fallback")).toEqual({ label: "beta", unavailable: true })
+    expect(conversationModelDisplay([], undefined, "", "Fallback")).toEqual({ label: "Fallback", unavailable: false })
+  })
 })
 
 describe("groupModels", () => {

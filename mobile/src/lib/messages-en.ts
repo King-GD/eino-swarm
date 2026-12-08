@@ -463,6 +463,7 @@ export const en = {
     "The link dropped. Retry reconnects without unlinking. ({reason})",
   "err.remote": "The server rejected the request: {detail}",
   "err.rpc": "The request failed.",
+  "err.rpc.unconfirmed": "The connection changed before the PC confirmed this operation. Check the task before trying again.",
   "err.start": "Could not start a conversation.",
   "err.open": "Could not open that conversation.",
   "err.watch": "Could not follow that conversation.",

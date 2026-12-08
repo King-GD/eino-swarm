@@ -56,6 +56,8 @@ ordered segment draining, complete playback and real authority revocation (C-048
 Both speech models check eventual settlement under explicitly fair progress.
 models/mobile/DirectResponsesHistory.tla checks the phone's Responses input
 types and preservation of the previous reply on follow-up (C-013).
+models/mobile/PairlinkLAN.tla checks one authorized data path, a fenced
+fallback, and the treatment of an unconfirmed write (C-006).
 models/provider/ResponsesTransport.tla checks that SSE heartbeat bytes neither
 fail a model response nor leave a stale idle callback authorized to close it.
 models/provider/ChatHeartbeat.tla checks the Chat SDK's heartbeat admission
@@ -213,6 +215,13 @@ MODELS = {
             "direct-responses-history", ROOT / "models" / "mobile" / "DirectResponsesHistory.tla",
             ("ReplayOutputText", "DropAssistantHistory"),
             ("TypeOK", "RequestsUseInputTypes", "HistoryPreserved"),
+            (),
+        ),
+        Model(
+            "pairlink-lan", ROOT / "models" / "mobile" / "PairlinkLAN.tla",
+            ("AcceptLateAttach", "AcceptRelayOnLAN", "IgnoreExpiredAuthority", "ReplayUnknownWrite"),
+            ("TypeOK", "FallbackFencesLateLAN", "OnlyCurrentPathDispatches",
+             "ExpiredCannotDispatch", "WriteIsNotReplayed"),
             (),
         ),
         Model(
@@ -1134,6 +1143,20 @@ CASES: tuple[Case, ...] = (
           witness="NeverTextFollowUp", model="direct-responses-history"),
     _case("direct-responses-history-reach-rich", "rich assistant history reaches the second request",
           witness="NeverRichFollowUp", model="direct-responses-history"),
+    _case("pairlink-lan-current", "one authorized data path and no replay of an unknown write",
+          model="pairlink-lan"),
+    _case("pairlink-lan-late-attach", "a pending TLS attachment arrives after fallback",
+          ("AcceptLateAttach",), "FallbackFencesLateLAN", model="pairlink-lan"),
+    _case("pairlink-lan-dual-admission", "relay task traffic is admitted during direct use",
+          ("AcceptRelayOnLAN",), "OnlyCurrentPathDispatches", model="pairlink-lan"),
+    _case("pairlink-lan-expired-authority", "the LAN accepted a task after the gateway lease expired",
+          ("IgnoreExpiredAuthority",), "ExpiredCannotDispatch", model="pairlink-lan"),
+    _case("pairlink-lan-unknown-write-replay", "fallback repeats an unacknowledged mutation",
+          ("ReplayUnknownWrite",), "WriteIsNotReplayed", model="pairlink-lan"),
+    _case("pairlink-lan-reach-direct", "admission reaches an authenticated direct connection",
+          witness="NeverLiveLAN", model="pairlink-lan"),
+    _case("pairlink-lan-reach-fallback-after-write", "a write without a receipt reaches relay recovery",
+          witness="NeverFallbackAfterWrite", model="pairlink-lan"),
     _case("responses-transport-current", "heartbeat and body progress preserve a healthy Responses stream",
           model="responses-transport"),
     _case("responses-transport-stale-idle", "observed: a queued timeout closes a body after its deadline moved",

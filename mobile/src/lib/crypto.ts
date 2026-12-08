@@ -129,11 +129,12 @@ export class Session {
   open(msg: Uint8Array): Uint8Array {
     if (msg.length < SEALED_OVERHEAD) throw new Error("short message")
     const n = getU64BE(msg, 0)
+    if (n === 0n || n <= this.recvN) throw new Error("replayed message")
     const nonce = new Uint8Array(NONCE_SIZE)
     putU64BE(nonce, 4, n)
     const cipher = chacha20poly1305(this.recvKey, nonce)
     const plain = cipher.decrypt(msg.slice(8))
-    if (n > this.recvN) this.recvN = n
+    this.recvN = n
     return new Uint8Array(plain)
   }
 }

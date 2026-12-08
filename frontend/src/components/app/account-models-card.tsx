@@ -1,3 +1,4 @@
+import { Cloud } from "lucide-react"
 import { policyAllows, type ModelRole } from "@/lib/model-policy"
 
 import { SelectItem } from "@/components/ui/select"
@@ -57,7 +58,7 @@ export function AccountModelsCard({
   if (settings.model_policy?.mode === "local") return null
   if (!settingsMatch(query, t("accountModels.title"), t("accountModels.desc"), "account server official")) return null
   return (
-    <SettingsSection title={t("accountModels.title")} description={t("accountModels.desc")}>
+    <SettingsSection icon={<Cloud aria-hidden="true" />} title={t("accountModels.title")} description={t("accountModels.desc")}>
       <div className="flex flex-col gap-3 px-4 py-3" data-settings-row="" data-testid="account-models-card">
         <div role="status" aria-live="polite">
           <p className={settingsHintClass}>{summary}</p>

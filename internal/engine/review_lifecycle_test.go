@@ -37,7 +37,7 @@ func TestLifecycleHistoryReadFailurePreservesSkillFolding(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var fullReads, turnReads atomic.Int32
+			var lifecycleReads, turnReads atomic.Int32
 			failure := errors.New("fixture: review evidence unavailable")
 			const callback = "fixture_history_read_failure"
 			err = e.Store().DB().Callback().Query().Before("gorm:query").Register(callback, func(tx *gorm.DB) {
@@ -45,14 +45,14 @@ func TestLifecycleHistoryReadFailurePreservesSkillFolding(t *testing.T) {
 					return
 				}
 				where := fmt.Sprint(tx.Statement.Clauses["WHERE"].Expression)
-				if strings.Contains(where, "turn_id = ?") {
+				if strings.Contains(where, "turn_id = ? AND kind IN ?") {
 					turnReads.Add(1)
 					if mode == "disabled" || mode == "current-turn-unavailable" {
 						_ = tx.AddError(failure)
 					}
 				}
-				if strings.Contains(where, "thread_id = ? AND seq > ?") {
-					fullReads.Add(1)
+				if strings.Contains(strings.Join(tx.Statement.Selects, " "), "MAX(seq) AS seq") {
+					lifecycleReads.Add(1)
 					_ = tx.AddError(failure)
 				}
 			})
@@ -75,16 +75,16 @@ func TestLifecycleHistoryReadFailurePreservesSkillFolding(t *testing.T) {
 					t.Fatal("reviewer ran without authoritative history")
 				}
 			}
-			wantFull, wantTurn := int32(1), int32(1)
+			wantLifecycle, wantTurn := int32(1), int32(1)
 			if mode == "disabled" || mode == "current-turn-unavailable" {
-				wantFull = 0
+				wantLifecycle = 0
 			}
 			if mode == "disabled" {
 				wantTurn = 0
 			}
-			if fullReads.Load() != wantFull || turnReads.Load() != wantTurn {
-				t.Fatalf("review read full history %d times (want %d), current turn %d times (want %d)",
-					fullReads.Load(), wantFull, turnReads.Load(), wantTurn)
+			if lifecycleReads.Load() != wantLifecycle || turnReads.Load() != wantTurn {
+				t.Fatalf("review read lifecycle history %d times (want %d), current turn %d times (want %d)",
+					lifecycleReads.Load(), wantLifecycle, turnReads.Load(), wantTurn)
 			}
 		})
 	}
@@ -106,7 +106,7 @@ func TestGoalMemoryPersistenceFailuresKeepThePreviousBriefing(t *testing.T) {
 			failure := errors.New("fixture: memory evidence unavailable")
 			if stage == "history" {
 				if err := e.Store().DB().Callback().Query().Before("gorm:query").Register(callback, func(tx *gorm.DB) {
-					if tx.Statement.Table == "events" && strings.Contains(fmt.Sprint(tx.Statement.Clauses["WHERE"].Expression), "thread_id = ? AND seq > ?") {
+					if tx.Statement.Table == "events" && strings.Contains(strings.Join(tx.Statement.Selects, " "), "MAX(seq) AS seq") {
 						_ = tx.AddError(failure) // Injected into the statement and returned by the query.
 					}
 				}); err != nil {

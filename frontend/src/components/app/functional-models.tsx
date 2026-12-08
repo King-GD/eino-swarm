@@ -1,3 +1,4 @@
+import { Workflow } from "lucide-react"
 import { useId } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -40,7 +41,7 @@ type SettingsProps = {
 export function FunctionalModels({ settings, onChange, query }: SettingsProps) {
   const t = useT()
   if (!settings.model_policy?.configurable) return null
-  return <SettingsSection title={t("modelPolicy.title")} description={t("modelPolicy.description")}>
+  return <SettingsSection icon={<Workflow aria-hidden="true" />} title={t("modelPolicy.title")} description={t("modelPolicy.description")}>
     {configurableModelRoles.filter(role => !optionalRoles.includes(role) &&
       (role === "image" || role === "embedding" || policyConfigurable(settings.model_policy, role))).map(role =>
       <FunctionalModelField key={role} role={role} settings={settings} onChange={onChange} query={query} />

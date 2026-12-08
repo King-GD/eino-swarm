@@ -95,7 +95,8 @@ export function useHostUpdate(owner: SavedLink | undefined, link: RemoteLink | n
       if (manual) change(owner, previous => ({ ...previous, check: { status: "unsupported" }, manual: true, attempt: undefined }))
       return
     }
-    if (document.hidden && !manual) return
+    // An explicit update check can hand the authorized Pairlink session back to relay.
+    if (!manual && (document.hidden || link.systemUpdateRequiresRelay)) return
     const running = checking.current
     if (running && current(running.scope)) {
       if (manual && !running.manual) {

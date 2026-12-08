@@ -1,3 +1,4 @@
+import { Download, Folder, FolderOpen, Archive } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
@@ -182,7 +183,7 @@ export function BackupTab({ query }: { query: string }) {
 
   return (
     <SettingsPage title={t("backup.title")} description={t("backup.desc")}>
-      <SettingsSection title={t("settings.nav.backup")}>
+      <SettingsSection icon={<Archive aria-hidden="true" />} title={t("settings.nav.backup")}>
         <Field query={query} label={t("backup.includeSecrets")} hint={t("backup.includeSecretsHint")}>
           <Switch
             checked={secrets}
@@ -190,9 +191,9 @@ export function BackupTab({ query }: { query: string }) {
             aria-label={t("backup.includeSecrets")}
           />
         </Field>
-        <div className="flex flex-wrap gap-2 px-4 py-3">
+        <div className="settings-backup-actions flex flex-wrap gap-2 px-4 py-3">
           <Button type="button" disabled={busy} onClick={() => writeBackup({ kind: "full", omit_secrets: !secrets }, "zwai.zwai-backup")}>
-            {t("backup.all")}
+            <Download aria-hidden="true" className="size-4" />{t("backup.all")}
           </Button>
           <Button
             type="button"
@@ -200,7 +201,7 @@ export function BackupTab({ query }: { query: string }) {
             disabled={busy || !selectedId}
             onClick={() => writeBackup({ kind: "project", project_id: selectedId, omit_secrets: !secrets }, "project.zwai-backup")}
           >
-            {t("backup.project")}
+            <Folder aria-hidden="true" className="size-4" />{t("backup.project")}
           </Button>
           {desktop ? (
             <Button
@@ -216,11 +217,11 @@ export function BackupTab({ query }: { query: string }) {
                 showReport(await api.backupPreview({ path }), { path })
               })}
             >
-              {t("backup.preview")}
+              <FolderOpen aria-hidden="true" className="size-4" />{t("backup.preview")}
             </Button>
           ) : (
             <Button type="button" variant="outline" disabled={busy} onClick={() => fileRef.current?.click()}>
-              {t("backup.chooseFile")}
+              <FolderOpen aria-hidden="true" className="size-4" />{t("backup.chooseFile")}
             </Button>
           )}
           <input

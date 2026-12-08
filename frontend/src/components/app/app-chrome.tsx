@@ -222,9 +222,9 @@ export function AppSettings({
       theme={theme}
       onThemeChange={setTheme}
       locale={locale}
-      onLocaleChange={setLocale}
+      onLocaleChange={(next) => setLocale(next, { persist: false })}
       appearance={appearance}
-      onAppearanceChange={setAppearance}
+      onAppearanceChange={(patch) => setAppearance(patch, { persist: false })}
       onSaved={refreshAfterSettings}
       trafficInset={trafficInset}
       initialSection={section}

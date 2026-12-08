@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"encoding/json"
 	"sort"
 	"strings"
@@ -52,6 +53,64 @@ func workerLifecycleFacts(history []store.Event, turns []string) string {
 	if len(turns) == 0 {
 		return ""
 	}
+	states, through := workerLifecycleStates(history)
+	return renderWorkerLifecycleFacts(history, turns, nil, states, through)
+}
+
+// workerLifecycleFactsAt uses a caller-owned read snapshot and projects only
+// lifecycle data. A valid checkpoint still establishes the same boundary as
+// recovery, including calls whose matching results arrive after the boundary.
+func (e *Engine) workerLifecycleFactsAt(ctx context.Context, reader *store.Store, threadID string, through int64, turns []string) (string, error) {
+	if len(turns) == 0 {
+		return "", nil
+	}
+	if len(turns) > workerFactTurnLimit {
+		turns = turns[len(turns)-workerFactTurnLimit:]
+	}
+	ends, err := reader.WorkerBriefingTurnEnds(ctx, threadID, through, turns)
+	if err != nil {
+		return "", err
+	}
+	events, err := reader.ListWorkerBriefingEvents(ctx, threadID, swarm.DefaultManagerID, through)
+	if err != nil {
+		return "", err
+	}
+	var checkpoint *restartCheckpoint
+	row, err := reader.LatestEventOfKindThrough(ctx, threadID, KindRestartCheckpoint, through, func(event *store.Event) bool {
+		var candidate restartCheckpoint
+		if json.Unmarshal([]byte(event.Text), &candidate) != nil || candidate.Version != 1 {
+			return false
+		}
+		checkpoint = workerBriefingCheckpoint(candidate)
+		event.Text = ""
+		return true
+	})
+	if err != nil {
+		return "", err
+	}
+	filtered, lifecycleSeq, _ := workerLifecycleEvents(events)
+	index := -1
+	if checkpoint != nil {
+		index = sort.Search(len(filtered), func(i int) bool { return filtered[i].Seq > row.Seq }) - 1
+	}
+	states := reduceWorkerLifecycleStates(filtered, checkpoint, index, lifecycleSeq)
+	return renderWorkerLifecycleFacts(events, turns, ends, states, through), nil
+}
+
+// Validation uses the full recovery schema. Once accepted, the briefing only
+// needs the worker fields that influence displayed state and collection.
+func workerBriefingCheckpoint(checkpoint restartCheckpoint) *restartCheckpoint {
+	briefing := &restartCheckpoint{HumanStopped: checkpoint.HumanStopped, Workers: make([]swarm.WorkerCheckpoint, 0, len(checkpoint.Workers))}
+	for _, worker := range checkpoint.Workers {
+		briefing.Workers = append(briefing.Workers, swarm.WorkerCheckpoint{
+			ID: worker.ID, Generation: worker.Generation, Finished: worker.Finished,
+			Collected: worker.Collected, CloseRequested: worker.CloseRequested, Err: worker.Err,
+		})
+	}
+	return briefing
+}
+
+func renderWorkerLifecycleFacts(history []store.Event, turns []string, ends map[string]int64, states []workerLifecycleState, through int64) string {
 	if len(turns) > workerFactTurnLimit {
 		turns = turns[len(turns)-workerFactTurnLimit:]
 	}
@@ -61,7 +120,7 @@ func workerLifecycleFacts(history []store.Event, turns []string) string {
 	}
 	byTurn := map[string]*counts{}
 	for _, id := range turns {
-		byTurn[id] = &counts{row: workerTurnFacts{Source: "persisted_worker_lifecycle", TurnID: id},
+		byTurn[id] = &counts{row: workerTurnFacts{Source: "persisted_worker_lifecycle", TurnID: id, ThroughSeq: ends[id]},
 			created: map[string]bool{}, resumed: map[string]bool{}, done: map[string]bool{}}
 	}
 	seen := map[string]bool{}
@@ -132,7 +191,6 @@ func workerLifecycleFacts(history []store.Event, turns []string) string {
 		c.row.TurnID = clip(c.row.TurnID, 128)
 		rows = append(rows, c.row)
 	}
-	states, through := workerLifecycleStates(history)
 	rows[0].StateThroughSeq = through
 	return boundWorkerFacts(rows, states)
 }
@@ -140,6 +198,12 @@ func workerLifecycleFacts(history []store.Event, turns []string) string {
 // Reuse recovery's lifecycle and generation-aware tool-receipt reducer. The
 // briefing does not need model/tool bodies, which would only build unused seeds.
 func workerLifecycleStates(history []store.Event) ([]workerLifecycleState, int64) {
+	events, lifecycleSeq, through := workerLifecycleEvents(history)
+	checkpoint, index := latestRestartCheckpoint(events)
+	return reduceWorkerLifecycleStates(events, checkpoint, index, lifecycleSeq), through
+}
+
+func workerLifecycleEvents(history []store.Event) ([]store.Event, map[string]int64, int64) {
 	var events []store.Event
 	var through int64
 	lifecycleSeq := map[string]int64{}
@@ -159,7 +223,11 @@ func workerLifecycleStates(history []store.Event) ([]workerLifecycleState, int64
 		}
 		events = append(events, ev)
 	}
-	running, finished := orphanedWorkers(events)
+	return events, lifecycleSeq, through
+}
+
+func reduceWorkerLifecycleStates(events []store.Event, checkpoint *restartCheckpoint, index int, lifecycleSeq map[string]int64) []workerLifecycleState {
+	running, finished := orphanedWorkersFromCheckpoint(events, checkpoint, index)
 	states := make([]workerLifecycleState, 0, len(running)+len(finished))
 	for _, w := range running {
 		states = append(states, workerLifecycleState{w.ID, w.Generation, "running", "pending"})
@@ -201,7 +269,7 @@ func workerLifecycleStates(history []store.Event) ([]workerLifecycleState, int64
 		}
 		return states[i].AgentID < states[j].AgentID
 	})
-	return states, through
+	return states
 }
 
 func boundWorkerFacts(rows []workerTurnFacts, states []workerLifecycleState) string {
@@ -244,15 +312,7 @@ func workerFactTurns(events []store.Event) []string {
 }
 
 func workerEvidenceSummary(summary string, history []store.Event, turns []string) string {
-	summary = withoutWorkerEvidence(summary)
-	facts := workerLifecycleFacts(history, turns)
-	if facts != "" {
-		summary = facts + workerBriefingLabel + summary
-	}
-	if utf8.RuneCountInString(summary) > compactSummaryMaxRunes {
-		return clip(summary, compactSummaryMaxRunes-2)
-	}
-	return summary
+	return sessionMemoryWithFacts(summary, workerLifecycleFacts(history, turns))
 }
 
 // Replace only our complete generated prefix. Natural-language claims remain

@@ -10,6 +10,7 @@ import (
 	"github.com/cloudwego/eino/adk"
 	"github.com/cloudwego/eino/components/tool"
 	"github.com/cloudwego/eino/schema"
+	jsonschema "github.com/eino-contrib/jsonschema"
 )
 
 // Names of the two model-facing graph tools. They travel in stored events and
@@ -71,7 +72,7 @@ func updateGraphParams() map[string]*schema.ParameterInfo {
 		return &schema.ParameterInfo{Type: schema.Object, SubParams: sub}
 	}
 	citations := func() *schema.ParameterInfo {
-		return &schema.ParameterInfo{Type: schema.Array, Desc: "Evidence for this item. Prefer one offered passage ID, or use source_ref and quote for a literal excerpt.",
+		return &schema.ParameterInfo{Type: schema.Array, Required: true, Desc: "Exact evidence for this item, including a to-do status change. Prefer a citation containing only the offered passage ID.",
 			ElemInfo: obj(map[string]*schema.ParameterInfo{
 				"source_ref": {Type: schema.Integer, Desc: "The graph source ref supplied on the supporting result or by read_graph. Omit this field when choosing an offered passage ID."},
 				"quote":      str("A short exact quotation identifying the subject or action and supporting the claim. It must occur once in the result or selected passage. Omit when the offered passage itself supports the claim."),
@@ -105,13 +106,13 @@ func updateGraphParams() map[string]*schema.ParameterInfo {
 				"attrs":     {Type: schema.Object, Desc: "In detail, state the supported correction or the reason for supersession."},
 				"citations": citations(),
 			})},
-		"todos": {Type: schema.Array, Desc: "Ordered work. done needs evidence, failed needs result.",
+		"todos": {Type: schema.Array, Desc: "Ordered work. Use id and current version for an existing to-do. Cite each change, including open and doing.",
 			ElemInfo: obj(map[string]*schema.ParameterInfo{
 				"ref": str("Name in this batch."), "id": str("Existing to-do id."),
-				"version": {Type: schema.Integer}, "title": str("What to do."),
+				"version": {Type: schema.Integer, Desc: "Current version of the existing to-do."}, "title": str("What to do."),
 				"about":  str("Subject id or ref."),
 				"status": {Type: schema.String, Enum: []string{graph.TodoOpen, graph.TodoDoing, graph.TodoDone, graph.TodoFailed, graph.TodoSuperseded}},
-				"result": str("Why it failed, or what it produced."), "before": str("To-do id or ref to go in front of."),
+				"result": str("Progress, outcome, or reason for failure. Required for failed."), "before": str("To-do id or ref to go in front of."),
 				"citations": citations(),
 			})},
 		"own_tool_call_ids": {Type: schema.Array, ElemInfo: &schema.ParameterInfo{Type: schema.String},
@@ -131,7 +132,27 @@ type graphTool struct {
 }
 
 func (t *graphTool) Info(context.Context) (*schema.ToolInfo, error) {
-	return &schema.ToolInfo{Name: t.name, Desc: t.description, ParamsOneOf: schema.NewParamsOneOfByParams(t.params)}, nil
+	params := schema.NewParamsOneOfByParams(t.params)
+	if t.name == ToolUpdateGraph {
+		spec, err := params.ToJSONSchema()
+		if err != nil {
+			return nil, err
+		}
+		for _, name := range graphWriteCollections {
+			items := spec.Properties.Value(name).Items
+			citations := items.Properties.Value("citations")
+			citations.MinItems = new(uint64(1))
+			citations.MaxItems = new(uint64(graph.MaxOwnToolCalls))
+			citations.Items.AdditionalProperties = jsonschema.FalseSchema
+			citations.Items.AnyOf = []*jsonschema.Schema{
+				{Required: []string{"passage"}},
+				{Required: []string{"source_ref", "quote"}},
+			}
+		}
+		spec.Properties.Value("todos").Items.AdditionalProperties = jsonschema.FalseSchema
+		params = schema.NewParamsOneOfByJSONSchema(spec)
+	}
+	return &schema.ToolInfo{Name: t.name, Desc: t.description, ParamsOneOf: params}, nil
 }
 
 func (t *graphTool) InvokableRun(ctx context.Context, args string, _ ...tool.Option) (string, error) {
