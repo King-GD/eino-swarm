@@ -47,6 +47,51 @@ final class BindFlowTests: XCTestCase {
     XCTAssertTrue(match.isHittable, "Dismissal retains the query and reachable matches")
   }
 
+  func testInboxSearchOpensALoadedMatchWhileKeyboardIsVisible() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    defer { app.terminate() }
+    let back = app.buttons["Back"]
+    XCTAssertTrue(back.waitForExistence(timeout: 20))
+    back.tap()
+
+    let search = app.descendants(matching: .any).matching(identifier: "Search conversations").firstMatch
+    XCTAssertTrue(search.waitForExistence(timeout: 10))
+    search.tap()
+    XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8))
+    search.typeText("Trim")
+    let match = app.buttons["Open Trim the layout pass"]
+    XCTAssertTrue(match.waitForExistence(timeout: 8))
+    match.tap()
+    XCTAssertTrue(back.waitForExistence(timeout: 10), "One tap opens the result from the keyboard viewport")
+    capture(app, "loaded-search-match-opened-conversation")
+  }
+
+  func testInboxSearchOpensAnUnloadedHistoryMatch() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    defer { app.terminate() }
+    let back = app.buttons["Back"]
+    XCTAssertTrue(back.waitForExistence(timeout: 20))
+    back.tap()
+
+    let search = app.descendants(matching: .any).matching(identifier: "Search conversations").firstMatch
+    let match = app.buttons["Open Page past the first"]
+    XCTAssertTrue(search.waitForExistence(timeout: 10))
+    XCTAssertFalse(match.exists, "The initial inbox has not loaded the older conversation")
+    search.tap()
+    XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8))
+    search.typeText("coral-envelope")
+    XCTAssertTrue(match.waitForExistence(timeout: 8))
+    XCTAssertTrue(match.isHittable)
+    capture(app, "unloaded-history-search-hit")
+    match.tap()
+    XCTAssertTrue(app.staticTexts["The review is complete."].waitForExistence(timeout: 10))
+    capture(app, "remote-history-search-opened-conversation")
+  }
+
   private func capture(_ app: XCUIApplication, _ name: String) {
     let screenshot = XCTAttachment(screenshot: app.screenshot())
     screenshot.name = name

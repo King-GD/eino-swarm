@@ -10,6 +10,7 @@ import (
 
 	"github.com/LubyRuffy/eino-swarm/internal/config"
 	"github.com/LubyRuffy/eino-swarm/internal/engine"
+	"github.com/LubyRuffy/eino-swarm/internal/search"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"github.com/LubyRuffy/eino-swarm/internal/update"
 	"github.com/LubyRuffy/pairlink/client"
@@ -61,6 +62,8 @@ type LinkPump struct {
 	allow func() (work bool, models bool)
 
 	linkContext context.Context
+	search      *search.Service
+	searchWork  threadSearchWork
 
 	hostUpdateAccess func() (*update.HostService, string, bool)
 	hostUpdateRelay  func() bool
@@ -128,6 +131,7 @@ func (p *LinkPump) currentPath() string {
 }
 
 func (p *LinkPump) Close() {
+	p.stopThreadSearch()
 	p.stopSideChat()
 	p.stopHostUpdateCheck()
 	p.stopTaskPanels()
@@ -184,6 +188,8 @@ func (p *LinkPump) Dispatch(msg []byte) {
 		p.dispatchGraph(req)
 	case OpTaskPanels, OpTaskPanelRead, OpTaskPanelCancel, OpTaskPanelClose:
 		p.dispatchTaskPanels(req)
+	case OpSearchThreads:
+		p.startThreadSearch(req)
 	case OpWatch:
 		p.reply(p.startWatch(req))
 	case OpWatchVisibility:

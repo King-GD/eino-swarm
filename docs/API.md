@@ -1431,6 +1431,19 @@ The host omits `clients` from all inbox list and pagination responses.
 An explicit legacy `clients` RPC returns only `clients: {"enabled":false}`.
 A legacy `client_read` RPC returns `not_found`, or `bad_request` for a negative
 `before`. The phone ignores local agent tasks advertised by older hosts.
+
+`search_threads` `{query}` ranks conversations from the paired PC's search
+index, including conversations beyond the inbox's first pages. It uses the
+same search service as `GET /api/search` without `thread_id`. The trimmed query
+allows up to 512 Unicode characters. A successful reply includes
+`search_hits`, an array of up to 20 `{thread_id, title, snippet, source}`
+objects in ranked order. A blank query or no matches returns `search_hits: []`.
+Titles and excerpts are bounded for one sealed frame. The phone opens the
+selected `thread_id` through its existing watch. Older hosts return
+`unknown_op`. The link cancels a superseded query and processes the newest
+pending request. Each running search gets a five-second budget. A failed
+embedding request can fall back to keyword hits, as on desktop.
+
 `log` `{thread_id, before}` pages older transcript events (newest page older than
 `before`, size `watch_events`). `run_now` and `cancel_wait` target the soonest
 armed thread wake on `{thread_id}` (`409 idle` when none is parked;

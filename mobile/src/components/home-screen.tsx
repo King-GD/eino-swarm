@@ -10,11 +10,13 @@ import { PullToRefresh } from "@/components/pull-to-refresh"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/cn"
 import { t } from "@/lib/i18n"
+import type { MessageKey } from "@/lib/messages-en"
 import { groupInbox, type InboxGroup } from "@/lib/inbox-groups"
 import { GROUP_RECENT, INBOX_PREVIEW, type InboxGroupState } from "@/lib/inbox-window"
 import { inboxPreview } from "@/lib/inbox-preview"
 import { searchRunning, searchThreads } from "@/lib/inbox-search"
 import { collectLive } from "@/lib/resume"
+import { useInboxHistorySearch } from "@/lib/use-inbox-history-search"
 import { GROUP_ATTENTION, type ProjectView, type RunningView, type ThreadView } from "@/lib/rpc"
 import type { RemoteLink } from "@/lib/link"
 import type { SavedLink } from "@/lib/store"
@@ -22,6 +24,13 @@ import type { SavedLink } from "@/lib/store"
 // HomeScreen unmounts when a conversation opens. A fold that resets on
 // Back would look like the tap did nothing.
 const FOLD_KEY = "zwai.phone.project-folded"
+
+const searchNotices: Partial<Record<ReturnType<typeof useInboxHistorySearch>["status"], MessageKey>> = {
+  pending: "home.searchHistoryLoading",
+  offline: "home.searchHistoryOffline",
+  unsupported: "home.searchHistoryUnsupported",
+  failed: "home.searchHistoryFailed",
+}
 
 function readFolded(): Set<string> {
   try {
@@ -97,6 +106,7 @@ export function HomeScreen({
   onOpenAccount,
   onCheckHostUpdate,
   pcLink,
+  dataGeneration,
   path,
   connected = true,
   reconnecting = false,
@@ -114,7 +124,7 @@ export function HomeScreen({
   loadingMore?: boolean
   groups?: InboxGroupState[]
   loadingGroup?: string
-  onOpen: (id: string) => void
+  onOpen: (id: string, searchTitle?: string) => void
   onMore: (group?: string) => void
   onNewChat: (projectId: string) => void
   onSelectHost: (fingerprint: string) => void
@@ -128,6 +138,7 @@ export function HomeScreen({
   onOpenAccount?: () => void
   onCheckHostUpdate?: () => void
   pcLink?: RemoteLink | null
+  dataGeneration?: number
   path: string
   connected?: boolean
   reconnecting?: boolean
@@ -137,7 +148,15 @@ export function HomeScreen({
 }) {
   const [managing, setManaging] = useState(false)
   useEffect(() => setManaging(false), [pcLink, activeFingerprint])
-  const [query, setQuery] = useState("")
+  const [queryText, setQuery] = useState("")
+  const query = queryText.trim()
+  const history = useInboxHistorySearch(query, {
+    link: pcLink, fingerprint: activeFingerprint, dataGeneration,
+    connected: connected && !connecting && !reconnecting,
+  })
+  const searchNotice = searchNotices[history.status]
+  const historyHits = history.status === "done" ? history.hits : []
+  const historyIds = new Set(historyHits.map((hit) => hit.thread_id))
   const [searchFocused, setSearchFocused] = useState(false)
   const searchViewport = useSearchViewport(searchFocused)
   const [folded, setFolded] = useState(readFolded)
@@ -145,11 +164,13 @@ export function HomeScreen({
   const sectioned = groups.some((g) => g.id !== GROUP_ATTENTION)
   const roster = collectLive(running, threads)
   const liveById = new Map(roster.map((r) => [r.thread_id, r]))
-  const live = searchRunning(roster, query)
+  const live = searchRunning(roster, query).filter((row) => !historyIds.has(row.thread_id))
   // Current activity owns this ID's display without acknowledging its old result.
-  const unread = searchThreads(attention.filter((th) =>
-    th.unread && !th.running && !th.waiting && !liveById.has(th.id)), query)
-  const grouped = groupInbox(projects, searchThreads(threads, query), live).filter(
+  const idleUnread = attention.filter((th) => th.unread && !th.running && !th.waiting && !liveById.has(th.id))
+  const unread = searchThreads(idleUnread, query).filter((th) => !historyIds.has(th.id))
+  const listedById = new Map([...threads, ...idleUnread].map((th) => [th.id, th]))
+  const matched = searchThreads(threads, query).filter((th) => !historyIds.has(th.id))
+  const grouped = groupInbox(projects, matched, live).filter(
     // A project with nothing left to show is still a place to start one,
     // unless a search just proved it has no match.
     (g) => g.threads.length > 0 || (!query && g.id !== ""),
@@ -183,6 +204,7 @@ export function HomeScreen({
             state={row.state}
             at={row.at}
             onOpen={onOpen}
+            preserveSearchFocus={searchFocused}
           />
         )
       })}
@@ -202,7 +224,7 @@ export function HomeScreen({
   // answer, not a reason to paint a dead link as still loading.
   const waiting = connecting || (!connected && running.length === 0 && threads.length === 0 && attention.length === 0)
   const attentionMore = Boolean(sectionMore(groups, GROUP_ATTENTION)?.more) && !query
-  const empty = live.length === 0 && unread.length === 0 && !attentionMore && grouped.length === 0
+  const empty = historyHits.length === 0 && live.length === 0 && unread.length === 0 && !attentionMore && grouped.length === 0
   return (
     <main className="mx-auto flex h-full max-w-lg flex-col overflow-hidden" style={searchViewport}>
       <HostChrome
@@ -235,6 +257,26 @@ export function HomeScreen({
                 {error}
               </p>
             ) : null}
+            {searchNotice ? (
+              <p role="status" className="px-1 text-sm text-muted-foreground">{t(searchNotice)}</p>
+            ) : null}
+            {historyHits.length > 0 ? (
+              <InboxSection title={t("home.searchHistoryTitle")}>
+                {historyHits.map((hit) => {
+                  const th = listedById.get(hit.thread_id)
+                  const activity = liveById.get(hit.thread_id)
+                  const row = th && projectRow(th, activity)
+                  return (
+                    <InboxRow key={hit.thread_id} id={hit.thread_id} title={hit.title || hit.thread_id}
+                      detail={hit.snippet || row?.detail} scheduleSource={th?.schedule_source ?? activity?.schedule_source}
+                      state={row?.state ?? (activity ? liveState(activity) : "idle")}
+                      at={row?.at}
+                      preserveSearchFocus={searchFocused}
+                      onOpen={(id) => onOpen(id, hit.title)} />
+                  )
+                })}
+              </InboxSection>
+            ) : null}
             {unread.length > 0 || attentionMore ? (
               <div data-testid="completion-attention">
                 <InboxSection title={t("home.completedUnread")}
@@ -246,6 +288,7 @@ export function HomeScreen({
                     <InboxRow key={th.id} id={th.id} title={th.title || th.id}
                       scheduleSource={th.schedule_source}
                       detail={inboxPreview(th.summary) || undefined} state="unread"
+                      preserveSearchFocus={searchFocused}
                       at={th.last_active_at} onOpen={onOpen} />
                   ))}
                 </InboxSection>
@@ -272,6 +315,7 @@ export function HomeScreen({
                     // one armed last week must not read like today's work.
                     at={r.waiting && !r.ask_user ? r.last_active_at : undefined}
                     onOpen={onOpen}
+                    preserveSearchFocus={searchFocused}
                   />
                 ))}
               </InboxSection>
@@ -285,7 +329,7 @@ export function HomeScreen({
               </div>
             ) : null}
             {recent ? folderSection(recent) : null}
-            {empty && !error ? query ? <NoMatch /> : <EmptyInbox /> : null}
+            {empty && !error && !searchNotice ? query ? <NoMatch /> : <EmptyInbox /> : null}
             {more && !sectioned && !query ? (
               <Button
                 variant="outline"
@@ -302,7 +346,7 @@ export function HomeScreen({
           </div>
         </PullToRefresh>
       )}
-      <HomeBar query={query} onQuery={setQuery} onSearchFocus={setSearchFocused} onNewChat={() => onNewChat("")} />
+      <HomeBar query={queryText} onQuery={setQuery} onSearchFocus={setSearchFocused} onNewChat={() => onNewChat("")} />
     </main>
   )
 }

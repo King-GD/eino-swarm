@@ -8,6 +8,7 @@ export const PROTOCOL_V = 1
 
 export const OpList = "list"
 export const OpMore = "more"
+export const OpSearchThreads = "search_threads"
 export const GROUP_ATTENTION = "attention"
 export const OpOpen = "open"
 export const OpRead = "read"
@@ -85,6 +86,7 @@ export type RemoteRequest = {
   id: string
   op: string
   cursor?: string
+  query?: string
   thread_id?: string
   project_id?: string
   text?: string
@@ -237,6 +239,13 @@ export type ThreadView = {
   summary?: string
 }
 
+export type ThreadSearchHit = {
+  thread_id: string
+  title: string
+  snippet: string
+  source?: string
+}
+
 export type RunningView = {
   schedule_source?: ScheduleSource
   thread_id: string
@@ -386,6 +395,7 @@ export type RemoteResponse = EngineStartup & {
   projects?: ProjectView[]
   threads?: ThreadView[]
   attention?: ThreadView[]
+  search_hits?: ThreadSearchHit[]
   attention_more?: boolean
   attention_cursor?: string
   running?: RunningView[]

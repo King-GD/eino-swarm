@@ -48,6 +48,17 @@ describe("InboxRow", () => {
     expect(onOpen).toHaveBeenCalledWith("t7")
   })
 
+  it("keeps the focused search viewport stable until the result is clicked", () => {
+    setLocale("en")
+    const onOpen = vi.fn()
+    render(<InboxRow id="t7" title="a thread" state="idle" onOpen={onOpen} preserveSearchFocus />)
+    const row = screen.getByRole("button", { name: "Open a thread" })
+    expect(fireEvent.mouseDown(row)).toBe(false)
+    expect(onOpen).not.toHaveBeenCalled()
+    fireEvent.click(row)
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith("t7")
+  })
+
   it("keeps a long title and a long line on one row each", () => {
     setLocale("en")
     render(

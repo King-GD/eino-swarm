@@ -11,6 +11,7 @@ import (
 
 	"github.com/LubyRuffy/eino-swarm/internal/config"
 	"github.com/LubyRuffy/eino-swarm/internal/engine"
+	"github.com/LubyRuffy/eino-swarm/internal/search"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"github.com/LubyRuffy/eino-swarm/internal/update"
 	"github.com/LubyRuffy/eino-swarm/internal/wakeup"
@@ -58,6 +59,7 @@ type Host struct {
 
 	// accounts projects the signed-in account's server models into the pool.
 	accounts *AccountModels
+	search   *search.Service
 
 	// wake is the sleep assertion. It follows config, not the hub
 	// socket: Reload must not release and re-acquire or idle sleep
@@ -74,6 +76,13 @@ func (h *Host) SetVersion(version string) {
 	h.mu.Lock()
 	h.version = strings.TrimSpace(version)
 	h.mu.Unlock()
+}
+
+// SetSearch shares the desktop search service with newly admitted phone links.
+func (h *Host) SetSearch(service *search.Service) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.search = service
 }
 
 func New(eng *engine.Engine, cfg *config.Config, log *slog.Logger) *Host {

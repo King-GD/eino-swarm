@@ -39,7 +39,6 @@ import type {
 import { parseSlashSubmit } from "../../../frontend/src/lib/slash-core"
 import {
   OpCancelWait,
-  OpMore,
   OpOpen,
   OpResumeGoal,
   OpRunNow,
@@ -77,7 +76,7 @@ import {
   type SavedLink,
 } from "@/lib/store"
 import { mergeCompletion, readInbox, useCompletionRead } from "@/lib/completion-read"
-import { useInboxRefresh } from "@/lib/inbox-refresh"
+import { loadMoreInbox, useInboxRefresh } from "@/lib/inbox-refresh"
 import { usePhoneVisibility } from "@/lib/phone-visibility"
 import { useTranscriptVisibility, type TranscriptWatch } from "@/lib/use-transcript-visibility"
 import { openPhoneThread } from "@/lib/open-thread"
@@ -417,7 +416,7 @@ export function PhoneApp() {
 
   const fail = (e: unknown) => setError(connectionError(e))
 
-  const openThread = async (id: string) => {
+  const openThread = async (id: string, searchTitle?: string) => {
     const target = linkRef.current
     if (!target?.alive()) {
       setError(connectionError(new LinkFault("offline", "network")))
@@ -425,7 +424,7 @@ export function PhoneApp() {
       return
     }
     if (viewRef.current.threadId !== id) {
-      commitView(openView(detailFromListing(id, running, threads)))
+      commitView(openView(detailFromListing(id, running, threads, searchTitle)))
     }
     if (await openThreadOn(target, id)) {
       completionRead.request(target, id, viewRef.current.detail?.completed_seq ?? 0)
@@ -520,37 +519,10 @@ export function PhoneApp() {
     }
   }
 
-  const loadMore = async (group?: string) => {
-    const target = linkRef.current
-    if (!target?.alive() || moreBusy.current) return
-    const section = group ? inboxRef.current.groups.find((g) => g.id === group) : undefined
-    if (group) {
-      if (!section?.more) return
-    } else if (!inboxRef.current.more) {
-      return
-    }
-    moreBusy.current = true
-    if (group) setLoadingGroup(group)
-    else setLoadingMore(true)
-    try {
-      applyList(
-        await target.rpc({
-          op: OpMore,
-          cursor: group ? section?.cursor : inboxRef.current.cursor,
-          group,
-        }),
-        true,
-        target,
-        group,
-      )
-    } catch (e) {
-      fail(e)
-    } finally {
-      moreBusy.current = false
-      setLoadingMore(false)
-      setLoadingGroup("")
-    }
-  }
+  const loadMore = (group?: string) => loadMoreInbox({
+    link: linkRef, window: inboxRef, busy: moreBusy, setLoadingGroup, setLoadingMore, onError: fail,
+    onPage: (page, target, section) => applyList(page, true, target, section),
+  }, group)
 
   const loadOlder = async (turnId?: string): Promise<number | undefined> => {
     const target = linkRef.current
@@ -964,6 +936,7 @@ export function PhoneApp() {
       <div className="min-h-0 flex-1">
         <HomeScreen
           pcLink={link}
+          dataGeneration={startup?.data_generation}
           onCheckHostUpdate={updateHost && link?.alive() ? hostUpdate.checkNow : undefined}
           key={locale}
           hosts={hosts}
@@ -981,7 +954,7 @@ export function PhoneApp() {
           reconnecting={reconnecting}
           connecting={busy || reconnecting}
           error={!link ? error : undefined}
-          onOpen={(id) => void openThread(id)}
+          onOpen={(id, title) => void openThread(id, title)}
           onNewChat={(projectId) => {
             setComposeProject(projectId)
             setComposing(true)

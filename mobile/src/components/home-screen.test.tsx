@@ -322,9 +322,7 @@ describe("HomeScreen", () => {
     expect(screen.getByTestId("new-chat")).toBeInTheDocument()
   })
 
-  // Search runs on the roster the phone already holds; a keystroke over a
-  // relay would land after the next one.
-  it("filters the rows to what was typed and says so when nothing matches", () => {
+  it("filters the loaded rows when the history search has no PC link", () => {
     render(
       <HomeScreen
         {...chrome()}

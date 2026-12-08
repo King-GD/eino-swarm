@@ -109,6 +109,11 @@ describe("detailFromListing", () => {
       id: "missing",
       title: "missing",
     })
+    expect(detailFromListing("unloaded", [], [], "Found in the PC history")).toMatchObject({
+      id: "unloaded",
+      title: "Found in the PC history",
+    })
+    expect(detailFromListing("a", [], [thread("a", false)], "Older title").title).toBe("thread a")
   })
 
   // A parked wait's row carries the thread's summary as its line. Reading

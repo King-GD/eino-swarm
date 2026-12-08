@@ -85,6 +85,35 @@ function completionIdentities(window: InboxWindow): Map<string, ThreadView> {
   return rows
 }
 
+export async function loadMoreInbox(opts: {
+  link: RefObject<RemoteLink | null>
+  window: RefObject<InboxWindow>
+  busy: RefObject<boolean>
+  setLoadingGroup: (group: string) => void
+  setLoadingMore: (loading: boolean) => void
+  onPage: (page: RemoteResponse, target: RemoteLink, group?: string) => void
+  onError: (error: unknown) => void
+}, group?: string) {
+  const target = opts.link.current
+  if (!target?.alive() || opts.busy.current) return
+  const { groups, more, cursor } = opts.window.current
+  const section = group ? groups.find((row) => row.id === group) : undefined
+  if (group ? !section?.more : !more) return
+  opts.busy.current = true
+  if (group) opts.setLoadingGroup(group)
+  else opts.setLoadingMore(true)
+  try {
+    const page = await target.rpc({ op: OpMore, cursor: group ? section?.cursor : cursor, group })
+    opts.onPage(page, target, group)
+  } catch (error) {
+    opts.onError(error)
+  } finally {
+    opts.busy.current = false
+    opts.setLoadingMore(false)
+    opts.setLoadingGroup("")
+  }
+}
+
 /** One list refresh per host at a time; an old host cannot paint the new inbox. */
 export function useInboxRefresh(opts: {
   link: RefObject<RemoteLink | null>

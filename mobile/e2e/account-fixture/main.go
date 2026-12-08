@@ -587,6 +587,7 @@ func main() {
 	speechStream := flag.Bool("speech-stream", false, "real loopback model pool for native streaming speech acceptance")
 	sideChat := flag.Bool("side-chat", false, "real loopback model pool for paired browser side chat")
 	lanTasks := flag.Bool("lan-tasks", false, "seed representative task responses and record relay ciphertext sizes")
+	searchHistory := flag.Bool("search-history", false, "seed stored text past the paired phone's first conversation page")
 	listen := flag.String("listen", "127.0.0.1:0", "literal loopback listen address")
 	directory := flag.String("data-dir", "", "private disposable fixture directory")
 	ready := flag.String("ready-file", "", "private JSON readiness receipt")
@@ -662,6 +663,11 @@ func main() {
 		}
 	}
 	f.host = remote.New(eng, cfg, logger)
+	if *searchHistory {
+		if err := enableFixtureHistorySearch(f.host, eng, cfg, logger); err != nil {
+			panic(err)
+		}
+	}
 	f.host.Start()
 	identity, err := cfg.RemoteIdentity()
 	if err != nil {

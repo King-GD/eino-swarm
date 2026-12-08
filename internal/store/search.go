@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -222,6 +223,11 @@ func (s *Store) DeleteOtherThreadSearchModels(threadID, model string) error {
 // latin and long CJK; queries shorter than three runes fall back to LIKE so
 // a two-character CJK needle still hits. Archived rows stay out.
 func (s *Store) SearchThreads(query string, limit int) ([]ThreadSearchHit, error) {
+	return s.SearchThreadsContext(context.Background(), query, limit)
+}
+
+// SearchThreadsContext ties keyword index reads to the requesting client.
+func (s *Store) SearchThreadsContext(ctx context.Context, query string, limit int) ([]ThreadSearchHit, error) {
 	q := searchNeedle(query)
 	if q == "" {
 		return nil, nil
@@ -232,7 +238,7 @@ func (s *Store) SearchThreads(query string, limit int) ([]ThreadSearchHit, error
 	var out []ThreadSearchHit
 
 	if utf8.RuneCountInString(q) >= ftsMinRunes {
-		ftsHits, err := s.searchFTS(q, limit)
+		ftsHits, err := s.searchFTS(ctx, q, limit)
 		if err != nil {
 			return nil, err
 		}
@@ -245,7 +251,7 @@ func (s *Store) SearchThreads(query string, limit int) ([]ThreadSearchHit, error
 		}
 	}
 	if len(out) < limit {
-		likeHits, err := s.searchLike(q, limit)
+		likeHits, err := s.searchLike(ctx, q, limit)
 		if err != nil {
 			return nil, err
 		}
@@ -269,9 +275,9 @@ type ftsRow struct {
 	Snippet  string
 }
 
-func (s *Store) searchFTS(q string, limit int) ([]ThreadSearchHit, error) {
+func (s *Store) searchFTS(ctx context.Context, q string, limit int) ([]ThreadSearchHit, error) {
 	var rows []ftsRow
-	err := s.db.Raw(`
+	err := s.db.WithContext(ctx).Raw(`
 		SELECT d.thread_id AS thread_id, t.title AS title,
 			snippet(thread_fts, 1, '', '', '…', 16) AS snippet
 		FROM thread_fts
@@ -301,10 +307,10 @@ type likeRow struct {
 	DocTitle string
 }
 
-func (s *Store) searchLike(q string, limit int) ([]ThreadSearchHit, error) {
+func (s *Store) searchLike(ctx context.Context, q string, limit int) ([]ThreadSearchHit, error) {
 	pat := "%" + likeEscape(q) + "%"
 	var rows []likeRow
-	err := s.db.Raw(`
+	err := s.db.WithContext(ctx).Raw(`
 		SELECT d.thread_id AS thread_id, t.title AS title, d.body AS body, d.title AS doc_title
 		FROM search_docs d
 		JOIN threads t ON t.id = d.thread_id

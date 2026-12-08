@@ -1,5 +1,36 @@
 import { expect, test, type Page } from "@playwright/test"
 
+import { startAccountFixture } from "./account-fixture/browser-fixture"
+
+test("finds a conversation by an older PC message before loading its inbox page", async ({ page }, info) => {
+  test.setTimeout(150_000)
+  const fixture = await startAccountFixture(info, ["--search-history"])
+  try {
+    const offer = await (await page.request.get(fixture.origin + "/fixture/anonymous-offer?origin=primary")).json()
+    await page.addInitScript(origin => {
+      localStorage.setItem("zwai.phone.locale", "en")
+      localStorage.setItem("zwai.phone.gateway.origin", origin)
+    }, fixture.origin)
+    await page.goto("/")
+    await page.getByRole("button", { name: "Other ways", exact: true }).click()
+    await page.getByLabel("Pairing URI").fill(offer.data.uri)
+    await page.getByRole("button", { name: "Paste and bind", exact: true }).click()
+
+    const search = page.getByRole("searchbox", { name: "Search conversations" })
+    const result = page.getByRole("button", { name: "Open Design decisions", exact: true })
+    await expect(page.getByRole("button", { name: /^Open Recent conversation \d+$/ }).first()).toBeVisible()
+    await expect(result).toHaveCount(0)
+    await search.fill("coral-envelope")
+    await expect(result).toContainText("coral-envelope")
+    await result.tap()
+
+    await expect(page.getByRole("heading", { name: "Design decisions", exact: true })).toBeVisible()
+    await expect(page.getByTestId("transcript").getByText("The review is complete.", { exact: true })).toBeVisible()
+  } finally {
+    await fixture.cleanup()
+  }
+})
+
 test("jumps between three turns and reads deferred work only when expanded", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("zwai.phone.locale", "en"))
   await page.goto("/?mock=1&tick=0&history=compact")

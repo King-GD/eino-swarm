@@ -408,6 +408,8 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 
 ## C-006 Phone remote protocol
 
+- 会话搜索使用配对链路的 `search_threads` 查询当前 PC 的索引。索引范围与桌面未指定会话来源的搜索一致，含尚未加载的会话，沿用归档过滤和 PC 的默认嵌入配置。回包只含排序后的会话 ID、标题、摘录和命中来源。空结果返回显式空数组。每条链接仅执行一个搜索并保留最新待执行请求，切换查询或关闭链接取消旧工作。手机保留快速本地筛选并按会话 ID 去重。旧 PC、不可用和搜索失败时说明当前只有已加载会话中的结果。查询、PC、链接或已知数据代次变化使旧回包失效。证据：`internal/remote/thread_search_test.go`、`mobile/src/components/home-screen-search.test.tsx`、`mobile/e2e/conversation-open.spec.ts`。关联 `F-220`、`F-410`。
+
 - `user_message` 和 `steer` 的可选 `image_ids` 按消息里的原顺序传递已存图片 ID，`has_images` 保留旧客户端兼容。实时、重开和较早历史使用同一投影。用户点击「查看图片」或重试后，手机才用配对链路上的 `input_image_chunk` 读取对应图片。打开、重开、滚动会话和载入历史只显示按钮。按会话、图片 ID 和字节偏移读取，每帧最多 36 KiB 原始数据，按原样返回 PNG、JPEG、GIF 或 WebP。读取拒绝跨会话 ID、越界偏移及从私有图片目录跳出的路径。手机校验分块身份、大小和 MIME，最多组装 8 MiB。离开会话或切换连接时取消读取并释放显示资源，迟到响应不得更新当前会话。证据见 `internal/remote/input_images_test.go`、`mobile/src/components/transcript-image.test.tsx`、`mobile/e2e/transcript-images.spec.ts`。
 
 - 本地 Claude、Codex 和 Cursor 任务已禁用。PC 不扫描任务文件，所有手机收件箱响应省略 `clients`。仅旧手机显式调用 `clients` 时收到 `enabled:false`，无任务数据。旧 `client_read` 请求返回 `not_found`，负分页偏移仍返回 `bad_request`。新手机忽略旧 PC 返回的本地任务。证据：`internal/remote/clients_test.go`、`internal/server/clients_test.go`、`mobile/src/app.test.tsx`。
@@ -696,7 +698,7 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 
 - 消息输入框闲置时收为一行。聚焦后显示当前模型名称和思考图标，长模型名可截断，麦克风、发送与停止留在同一操作行。思考等级在面板和辅助技术描述中可读。可配置项打开选择面板，受管选择只读。关闭面板回到输入框，保持展开、草稿和光标，结束编辑后回到紧凑布局。键盘缩小可见区域时，输入框和操作留在可见区域上方。产出物和子 Agent 入口位于输入区上方。证据 `mobile/e2e/composer-layout.spec.ts`、`mobile/e2e/ios-wait-layout.swift`。
 
-- 收件箱搜索栏和「新建对话」位于列表底部，搜索输入使用 16 CSS px。键盘打开时，收件箱对齐可见视口，底栏留在结果下方、键盘上方，顶部 PC 导航仍可见。键盘收起后恢复收件箱高度并保留搜索词。证据 `mobile/src/components/home-bar.tsx`、`mobile/src/components/home-screen.tsx`、`mobile/e2e/composer-layout.spec.ts`、`mobile/e2e/ios-inbox-search.swift`。
+- 收件箱搜索栏和「新建对话」位于列表底部，搜索输入使用 16 CSS px。键盘打开时，收件箱对齐可见视口，底栏留在结果下方、键盘上方，顶部 PC 导航仍可见。点按搜索结果时，输入框保持焦点至点击完成，以免列表提前移位。键盘收起后恢复收件箱高度并保留搜索词。证据 `mobile/src/components/home-bar.tsx`、`mobile/src/components/inbox-row.tsx`、`mobile/e2e/composer-layout.spec.ts`、`mobile/e2e/ios-inbox-search.swift`。
 
 - 状态：active；类型：lifecycle / compatibility；作用范围：手机消息、引用与 Ask Other 编辑器；关联功能：`F-220`, `F-221`, `F-230`。
 - 契约内容：消息、引用和 Ask Other 的可编辑文字至少为 16 CSS px，避免 iOS 聚焦小字输入框后留下自动放大；关闭键盘后，会话顶部仍在原有安全区域，等待操作及发送／跟进／插入／提问提交按钮不得超出屏幕右边缘；长输入和长模型名不要求用户横向拖动才能提交。Ask 拒绝保留草稿、重试成功后的页面也必须满足同一边界。

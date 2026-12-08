@@ -654,7 +654,11 @@ wait is an In progress row with the thread's own summary, because the host
 sends that as the row's line when there is no live turn to preview. The
 header is one row: which PC this is, not the app's own name. Pulling the
 list down past the top reloads the roster; an empty inbox says so. Search
-filters the roster this phone already holds.
+immediately filters the loaded rows and also searches conversation history on
+the selected PC. A search result can open an older conversation before it
+appears in the inbox. If the PC is offline, needs an update, or cannot
+complete the search, the inbox identifies the matches as limited to loaded
+conversations.
 
 The inbox shows Zwai conversations. Local Claude, Codex and Cursor tasks are
 disabled and are omitted even when an older PC advertises them.

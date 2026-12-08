@@ -1622,6 +1622,16 @@ untouched description from its patch.
 
 ## Conversation search
 
+The desktop palette and the paired phone inbox query the same host
+search service. The phone keeps instant matches in its loaded rows and
+debounces a sealed `search_threads` request for ranked history matches on
+the selected PC. That request uses the PC's default embedding selection
+when configured. The response carries conversation IDs and bounded excerpts
+without loading transcript pages. One worker per link cancels superseded
+searches and runs the newest pending query outside the receive loop. The
+phone opens a result through its ordinary conversation watch and discards
+responses from an older query, PC, link or observed data generation.
+
 The host also mounts `query_history` on manager and worker surfaces for new,
 resumed and parked turns, including planning and Memory-off conversations.
 `internal/engine/history_tool.go` contributes the current project/thread snapshot

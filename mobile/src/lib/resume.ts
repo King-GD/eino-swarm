@@ -96,10 +96,11 @@ export function detailFromListing(
   id: string,
   running: RunningView[],
   threads: ThreadView[],
+  searchTitle = "",
 ): ThreadDetail {
   const live = running.find((r) => r.thread_id === id)
   const th = threads.find((t) => t.id === id)
-  const title = (th?.title || live?.title || "").trim() || id
+  const title = (th?.title || live?.title || searchTitle).trim() || id
   const waiting = Boolean(live?.waiting || th?.waiting)
   // A parked wait also carries a line now, so a line alone no longer means
   // a turn is running. Painting one anyway swaps the Waiting header and the

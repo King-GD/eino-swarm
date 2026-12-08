@@ -24,6 +24,7 @@ const (
 	OpHostUpdateStatus    = "host_update_status"
 	OpList                = "list"
 	OpMore                = "more"
+	OpSearchThreads       = "search_threads"
 	OpOpen                = "open"
 	OpRead                = "read"
 	OpStart               = "start"
@@ -127,6 +128,7 @@ type Request struct {
 	ThreadID     string `json:"thread_id,omitempty"`
 	ProjectID    string `json:"project_id,omitempty"`
 	Text         string `json:"text,omitempty"`
+	Query        string `json:"query,omitempty"`
 	FromEventSeq int64  `json:"from_event_seq,omitempty"`
 	// Replacement is nil when the phone is opening the editor for a saved input.
 	Replacement  *string         `json:"replacement,omitempty"`
@@ -242,6 +244,7 @@ type Response struct {
 	Host            string                  `json:"host,omitempty"`
 	Projects        []ProjectView           `json:"projects,omitempty"`
 	Threads         []ThreadView            `json:"threads,omitempty"`
+	SearchHits      *[]ThreadSearchHit      `json:"search_hits,omitempty"`
 	Running         []RunningView           `json:"running,omitempty"`
 	Attention       []ThreadView            `json:"attention,omitempty"`
 	AttentionMore   bool                    `json:"attention_more,omitempty"`

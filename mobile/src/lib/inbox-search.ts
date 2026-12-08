@@ -1,10 +1,8 @@
 import { inboxPreview } from "./inbox-preview"
 import type { RunningView, ThreadView } from "./rpc"
 
-/** The inbox filter runs on the roster the phone already holds: a keystroke
- *  over a relay would arrive after the next one. Rows are matched on what
- *  they paint — the preview, not the raw summary — so a query can never hit
- *  tool JSON the screen hides. */
+/** Match the loaded inbox rows on their visible titles, IDs and previews.
+ * The PC history index handles messages beyond this projection. */
 
 function needle(query: string): string {
   return query.trim().toLowerCase()

@@ -76,6 +76,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   groups and retain subjects whose kind is switched off. Android Back returns
   from a relationship correction to the full-screen graph before returning to
   Work records.
+- Paired phones can find and open conversations by indexed desktop history,
+  including matches outside their loaded inbox pages. On iOS, one tap opens
+  a search result while the keyboard is visible.
 - Paired phones show the microphone and read-aloud controls for the selected
   desktop catalog when the phone's own Gateway account grants those roles.
 - A desktop window that cannot start a browser for an external link says so and

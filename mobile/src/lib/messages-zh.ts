@@ -200,6 +200,11 @@ export const zh: Record<MessageKey, string> = {
   "home.search": "搜索对话",
   "home.searchClear": "清除搜索",
   "home.searchEmpty": "没有匹配的对话。",
+  "home.searchHistoryTitle": "PC 搜索结果",
+  "home.searchHistoryLoading": "正在搜索 PC 的历史对话…",
+  "home.searchHistoryOffline": "连接此 PC 后即可搜索历史对话。当前显示已加载对话中的匹配结果。",
+  "home.searchHistoryUnsupported": "更新此 PC 后即可搜索历史对话。当前显示已加载对话中的匹配结果。",
+  "home.searchHistoryFailed": "搜索 PC 历史对话失败。当前显示已加载对话中的匹配结果。",
   "home.open": "打开 {title}",
 
   "compose.title": "新建对话",
