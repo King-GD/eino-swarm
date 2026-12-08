@@ -7,7 +7,7 @@ import { mockEditInput } from "./mock-edit-input"
 import { insertMockGoalCompletion, mockGoalVerificationReceipt } from "./mock-goal-receipt"
 import { mockTurnID, olderThreadSeed, threadSeed, transcriptFileLinksSeed, type MockThread } from "./mock-threads"
 import { MockProductMode } from "./mock-product-mode"
-import { MockSpeech } from "./mock-speech"
+import { MockSpeech, mockPairedVoice, mockVoicePairing, mockVoicePolicy } from "./mock-speech"
 import { MOCK_HOST, mockTickMs, mockPauseOpenMs, mockPauseClientsMs } from "./mock-link-timing"
 import { mockTaskPanelRPC, releaseMockTaskPanels, resetMockTaskPanels } from "./mock-task-panels"
 import { MockGraphs, mockGraphMeta } from "./mock-graph"
@@ -510,7 +510,7 @@ export class MockHost {
       running: th.running
         ? { thread_id: th.id, title: th.title, action: th.action, awaiting_continue: mockAwaitingContinue(th), turn_id: mockTurnID(th), graph_replay_mode: th.graphReplayMode }
         : undefined,
-      provider_id: th.providerID,
+      provider_id: th.providerID ?? (mockPairedVoice() ? mockVoicePairing.desktopSourceID : undefined),
       model: th.model,
       reasoning: th.reasoning,
     }
@@ -775,7 +775,7 @@ export class MockLink {
       case OpMeta: {
         const search = new URLSearchParams(location.search)
         const [completed, total] = (search.get("restore") ?? "0,0").split(",").map(Number)
-        return this.ok({ id, ...mockGraphMeta(), startup: search.get("startup") === "restoring" ? "restoring" : "ready", restore: { completed, total }, web_execution_supported: true, web_execution_status: { preference: "auto", execution: "local", cloud_account: "sign_in_required" } })
+        return this.ok({ id, ...mockGraphMeta(), model_policy: mockVoicePolicy(), startup: search.get("startup") === "restoring" ? "restoring" : "ready", restore: { completed, total }, web_execution_supported: true, web_execution_status: { preference: "auto", execution: "local", cloud_account: "sign_in_required" } })
       }
       case OpHello:
         return this.ok({ id })

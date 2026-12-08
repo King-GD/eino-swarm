@@ -41,6 +41,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Paired phones show the microphone and read-aloud controls for the selected
+  desktop catalog when the phone's own Gateway account grants those roles.
 - A desktop window that cannot start a browser for an external link says so and
   leaves the address on screen to copy.
 - Long conversations use less engine memory during briefing refresh, memory

@@ -2,6 +2,7 @@ import { PROTOCOL_V } from "./rpc"
 import { act, renderHook, waitFor } from "@testing-library/react"
 import { afterEach, expect, it, vi } from "vitest"
 import { defaultSpeechSettings, type SpeechSnapshot } from "../../../frontend/src/lib/speech-types"
+import type { ModelPolicy } from "../../../frontend/src/lib/model-policy"
 import { clearGatewaySession, loadGatewaySession, saveGatewaySession, type GatewayBootstrap } from "./gateway-account"
 import { publishGatewayCapabilities } from "./gateway-capabilities"
 import { acceptPhoneSpeechConfig, setPhoneSpeechSource, synthesizePhoneSpeech, transcribePhoneSpeech, usePhoneSpeech, usePhoneSpeechSync } from "./phone-speech"
@@ -44,12 +45,98 @@ function signIn(withNative = false) {
     }
   }
   publishGatewayCapabilities(session, bootstrap)
+  return { session, bootstrap }
 }
 function unconfigured(): SpeechSnapshot {
   const settings = defaultSpeechSettings()
   return { execution:"pc_local", input:{...settings.input, ready:false, label:""}, output:{...settings.output, ready:false, label:""}, limits:settings.limits }
 }
 afterEach(() => { act(() => { clearGatewaySession(); setPhoneSpeechSource(undefined,null) }); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers() })
+
+it.each([
+  { name: "preset", group: "third_party", phoneID: "gateway:preset", path: "/v1", asr: "recognition-model", tts: "spoken-model" },
+  { name: "original", group: "original", phoneID: "gateway:native", path: "/client/models/v1/gateway", asr: "direct-recognition", tts: "direct-voice" },
+  { name: "managed preset", group: undefined, phoneID: "gateway:preset", path: "/v1", asr: "recognition-model", tts: "spoken-model" },
+])("uses the Mobile grant for a paired $name source with a different desktop ID", async ({ group, phoneID, path, asr, tts }) => {
+  const { session, bootstrap } = signIn(true)
+  bootstrap.gateway_models!.defaults!.transcription = "direct-recognition"
+  bootstrap.capabilities!.sources.gateway!.capabilities.transcription = { supported: true, available: true, configurable: true, endpoints: ["audio_transcriptions"] }
+  publishGatewayCapabilities(session, bootstrap)
+  const paired = { ...pc, gatewayOrigin: session.origin, gatewayOwnerID: session.user.id, gatewayMobileID: session.device.id }
+  const desktopID = "gateway:desktop-source"
+  const policy: ModelPolicy = {
+    mode: group ? "local" : "gateway", scope: group ? "local" : desktopID, configurable: Boolean(group), ready: true,
+    account_sources: { [desktopID]: bootstrap.capabilities!.sources[group === "original" ? "gateway" : "preset"] },
+    functional_catalogs: [{ provider_id: desktopID, catalog_group: group }],
+  }
+  const route = { execution: "gateway" as const, gateway_origin: session.origin, source_id: desktopID }
+  const defaults = unconfigured()
+  let config: SpeechSnapshot = {
+    ...defaults,
+    input: { ...defaults.input, ...route, enabled: true, ready: true, model: asr, max_duration_seconds: 44, user_disabled: false },
+    output: { ...defaults.output, ...route, enabled: true, ready: true, model: tts, user_disabled: false },
+  }
+  const rpc = vi.fn<RemoteLink["rpc"]>(async request => ({ v: PROTOCOL_V, id: request.id ?? "speech", ok: true, speech: config }))
+  const link = { alive: () => true, rpc } as unknown as RemoteLink
+  const view = renderHook(({ host, modelPolicy }) => {
+    usePhoneSpeechSync(link, host, [host], false, undefined, modelPolicy)
+    return usePhoneSpeech(desktopID)
+  }, { initialProps: { host: paired, modelPolicy: policy } })
+  await waitFor(() => expect(view.result.current).toMatchObject({
+    inputReady: true, outputReady: true,
+    snapshot: { input: { source_id: phoneID, max_duration_seconds: 44 }, output: { source_id: phoneID } },
+  }))
+
+  const fetcher = vi.fn<typeof fetch>(async url => String(url).endsWith("/transcriptions")
+    ? Response.json({ text: "recognized" })
+    : new Response(new Uint8Array([1, 2]), { headers: { "Content-Type": "audio/wav" } }))
+  vi.stubGlobal("fetch", fetcher)
+  const signal = new AbortController().signal
+  const recording = new Blob(["recording"], { type: "audio/wav" })
+  await act(async () => {
+    await expect(transcribePhoneSpeech(recording, signal, desktopID)).resolves.toBe("recognized")
+    await expect(synthesizePhoneSpeech("Reply", signal, desktopID)).resolves.toBeInstanceOf(Blob)
+  })
+  expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
+    session.origin + path + "/audio/transcriptions", session.origin + path + "/audio/speech",
+  ])
+  expect((fetcher.mock.calls[0][1]?.body as FormData).get("model")).toBe(asr)
+  expect(new Headers(fetcher.mock.calls[0][1]?.headers).get("Authorization")).toBe("Bearer " + session.token)
+  expect(JSON.parse(String(fetcher.mock.calls[1][1]?.body)).model).toBe(tts)
+  expect(rpc.mock.calls.every(([request]) => request.op === "speech_config")).toBe(true)
+
+  act(() => acceptPhoneSpeechConfig(paired, { ...config, input: { ...config.input, model: "desktop-only", language: "en" } }))
+  expect(view.result.current.snapshot?.input).toMatchObject({ source_id: phoneID, model: asr, language: "" })
+  act(() => {
+    config = { ...config, input: { ...config.input, user_disabled: true } }
+    acceptPhoneSpeechConfig(paired, config)
+  })
+  expect(view.result.current).toMatchObject({ inputReady: false, outputReady: true })
+  await expect(transcribePhoneSpeech(recording, signal, desktopID)).rejects.toMatchObject({ code: "unavailable" })
+  act(() => {
+    config = { ...config, input: { ...config.input, user_disabled: false } }
+    acceptPhoneSpeechConfig(paired, config)
+    const kind = group === "original" ? "gateway" : "preset"
+    const capability = bootstrap.capabilities!.sources[kind]!
+    publishGatewayCapabilities(session, {
+      ...bootstrap,
+      capabilities: { ...bootstrap.capabilities!, sources: { ...bootstrap.capabilities!.sources, [kind]: {
+        ...capability, capabilities: { ...capability.capabilities, transcription: { ...capability.capabilities.transcription!, available: false } },
+      } } },
+    })
+  })
+  expect(view.result.current).toMatchObject({ inputReady: false, outputReady: true })
+  view.rerender({ host: { ...paired, gatewayOwnerID: "other-account" }, modelPolicy: policy })
+  expect(view.result.current).toMatchObject({ inputReady: false, outputReady: false })
+  if (group === "original") {
+    view.rerender({ host: paired, modelPolicy: policy })
+    act(() => publishGatewayCapabilities(session, {
+      ...bootstrap, gateway_models: undefined, models: { ...bootstrap.models, source_id: desktopID },
+    }))
+    expect(view.result.current).toMatchObject({ inputReady: false, outputReady: false })
+  }
+  expect(fetcher).toHaveBeenCalledTimes(2)
+})
 
 it("uses the paired conversation's exact source for speech and never fills a missing role from the other source", async () => {
   signIn(true)

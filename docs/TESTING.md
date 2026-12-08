@@ -134,6 +134,11 @@ checks both a complete multi-segment playback across refresh and cancellation
 of already queued sources after actual speech configuration loss/disconnect.
 Phone cache/transport tests cover complete pairing authority, no stored credentials,
 Gateway direct calls with the phone's own session and local PC chunk/cancel RPC.
+`mobile/src/lib/phone-gateway-voice.test.tsx` covers the distinct Desktop and
+Mobile IDs of both account catalogs, the paired PC's voice opt-out and Mobile
+role revocation. `mobile/e2e/speech.spec.ts` opens a paired conversation with
+a Desktop source ID, records decodable audio and verifies draft insertion and
+playback through the corresponding Mobile Gateway endpoints.
 Run the corresponding browser E2E with isolated ports/data/output and do not
 rebuild a Vite dist while serving a case.
 
