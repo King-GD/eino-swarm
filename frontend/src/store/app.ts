@@ -53,6 +53,7 @@ import {
   emptyTranscript,
   MANAGER_ID,
   placePendingEdit,
+  resumeFailedTurnTranscript,
   rewindTranscript,
   type TranscriptState,
 } from "@/lib/transcript"
@@ -743,7 +744,7 @@ export const useApp = create<AppState>((set, get, store) => ({
           threads,
           error: undefined,
           status: clock,
-          transcript: hideFailedTurnError(s.transcript, turnId),
+          transcript: resumeFailedTurnTranscript(s.transcript, turnId),
         }
       })
       return true
@@ -940,28 +941,6 @@ function imageSendError(error: unknown, locale: AppState["locale"]): string {
 
 function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
-}
-
-function hideFailedTurnError(state: TranscriptState, turnId: string): TranscriptState {
-  const manager = state.agents[MANAGER_ID]
-  if (!manager) return { ...state, running: true }
-  return {
-    ...state,
-    running: true,
-    turns: state.turns.map((turn) =>
-      turn.id === turnId && turn.status === "error"
-        ? { ...turn, status: "running", error: undefined }
-        : turn,
-    ),
-    agents: {
-      ...state.agents,
-      [MANAGER_ID]: {
-        ...manager,
-        status: "running",
-        blocks: manager.blocks.filter((block) => !(block.kind === "error" && block.turnId === turnId)),
-      },
-    },
-  }
 }
 
 function persistChrome(state: {
