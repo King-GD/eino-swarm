@@ -772,7 +772,9 @@ availability and focus. The model checks the protocol, not Go's atomicity.
 - `graph_semantic_cross_turn_http_test.go` runs basic enrichment through the
   real provider adapter for separate completed turns. It checks endpoint reuse,
   separate citations on a repeated link, exact identity precedence and
-  independent records when an alias is ambiguous or redeclared.
+  independent records when an alias is ambiguous or redeclared. It also keeps
+  a conflicting registration number intact and follows a new name introduced
+  through a reused alias.
 - Desktop browser: `frontend/e2e/graph-panel.spec.ts` checks the collapsed
   `read_graph` summary and its expandable receipt. It draws the real force-graph
   canvas, reads the rings through the `__graphScene` test hook, clicks to-dos and
