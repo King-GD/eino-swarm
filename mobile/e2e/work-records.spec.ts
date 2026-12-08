@@ -1,10 +1,14 @@
-import { expect, test } from "@playwright/test"
+import { expect, test, type Page } from "@playwright/test"
 import { writeFile } from "node:fs/promises"
 
 type GraphStage = HTMLDivElement & {
   __graphLinks?: () => { from: string; to: string; scope: boolean }[]
-  __graphScene?: () => { id: string }[]
+  __graphScene?: () => { id: string; x: number; y: number }[]
 }
+
+// Call the same dispatcher as the native Android activity.
+const androidBack = (page: Page) => page.evaluate(() =>
+  (window as Window & { __zwaiAndroidBack?: () => boolean }).__zwaiAndroidBack?.())
 
 test("paired phones open the work graph and honor the PC setting", async ({ page }, info) => {
   await page.addInitScript(() => {
@@ -75,17 +79,15 @@ for (const fullscreen of [false, true]) {
     const menu = page.getByRole("menu", { name: /^Domain(?: · 2)?$/ })
     await expect(menu).toBeVisible()
 
-    // Call the same dispatcher as the native Android activity.
-    const back = () => page.evaluate(() => (window as Window & { __zwaiAndroidBack?: () => boolean }).__zwaiAndroidBack?.())
-    expect(await back()).toBe(true)
+    expect(await androidBack(page)).toBe(true)
     await expect(menu).toHaveCount(0)
     await expect(graph).toBeVisible()
 
-    expect(await back()).toBe(true)
+    expect(await androidBack(page)).toBe(true)
     if (fullscreen) {
       await expect(dialog).toHaveCount(0)
       await expect(panel).toBeVisible()
-      expect(await back()).toBe(true)
+      expect(await androidBack(page)).toBe(true)
     }
     await expect(panel).toHaveCount(0)
     await expect(page.getByTestId("transcript")).toBeVisible()
@@ -150,7 +152,8 @@ test("a paired phone can replay and enrich the selected task graph", async ({ pa
 
   const confirm = page.getByRole("dialog", { name: "This graph already has records" })
   await replay.click()
-  await confirm.getByRole("button", { name: "Cancel", exact: true }).click()
+  await expect(confirm).toBeVisible()
+  expect(await androidBack(page)).toBe(true)
   await expect(confirm).toHaveCount(0)
   await expect(original).toBeVisible()
 
@@ -277,10 +280,37 @@ test("paired phone saves and undoes one selected durable message and disowns a s
   await save.click()
   await expect(page.getByText("Work records updated.", { exact: true })).toBeVisible()
   await expect(panel).toContainText("3 subjects · 3 links")
+
+  await panel.getByRole("button", { name: "Full screen" }).click()
+  const graph = page.getByRole("dialog", { name: "Work graph" })
+  const stage = graph.getByTestId("graph-stage")
+  const edit = graph.getByRole("region", { name: "Relationships" }).getByRole("button", { name: "Update work records" })
+  await expect(async () => {
+    const node = await stage.evaluate((el) => (el as GraphStage).__graphScene?.().find(({ id }) => id === "s1"))
+    if (!node) throw new Error("Expected the graph to place the organisation node")
+    await stage.locator("canvas").click({ position: { x: node.x, y: node.y }, timeout: 1000 })
+    await expect(edit).toBeVisible({ timeout: 500 })
+  }).toPass({ timeout: 6000 })
+
+  for (const dismiss of [() => editor.getByRole("button", { name: "Cancel", exact: true }).click(), async () => {
+    expect(await androidBack(page)).toBe(true)
+  }]) {
+    await edit.click()
+    await expect(editor).toBeVisible()
+    await dismiss()
+    await expect(editor).toBeHidden()
+    await expect(graph).toBeVisible()
+  }
+  // Closing a correction must leave fullscreen above the Work records screen.
+  expect(await androidBack(page)).toBe(true)
+  await expect(graph).toBeHidden()
+  await expect(panel).toBeVisible()
+
   await page.getByRole("button", { name: "Undo", exact: true }).click()
   await expect(page.getByText("Work record change undone.", { exact: true })).toBeVisible()
   await expect(panel).toContainText("3 subjects · 2 links")
-  await page.getByRole("button", { name: "Back", exact: true }).click()
+  expect(await androidBack(page)).toBe(true)
+  await expect(transcript).toBeVisible()
 
   await openFromSelection()
   await page.evaluate(() => {

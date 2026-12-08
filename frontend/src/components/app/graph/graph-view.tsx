@@ -303,6 +303,11 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
     mount.style.opacity = "1"
   }, [fit])
 
+  const markUserMoved = useCallback(() => {
+    retainedViewport.current = null
+    userMoved.current = true
+  }, [])
+
   // One graph instance per mount; data changes swap its contents.
   useEffect(() => {
     const stage = stageRef.current
@@ -320,7 +325,6 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
       icons.set(slot, image)
     })
     drawState.current.icons = icons
-    const moved = () => { userMoved.current = true }
     let pointerInside = false
     const entered = () => { pointerInside = true }
     const left = () => {
@@ -329,8 +333,9 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
       applyHover(null, true)
       repaint()
     }
-    stage.addEventListener("wheel", moved, { passive: true })
-    stage.addEventListener("pointerdown", moved)
+    // Clear the saved view before ForceGraph handles the gesture on the canvas.
+    stage.addEventListener("wheel", markUserMoved, { capture: true, passive: true })
+    stage.addEventListener("pointerdown", markUserMoved, true)
     stage.addEventListener("pointerenter", entered)
     stage.addEventListener("pointermove", entered)
     stage.addEventListener("pointerleave", left)
@@ -447,8 +452,8 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
     pause()
     return () => {
       document.removeEventListener("visibilitychange", pause)
-      stage.removeEventListener("wheel", moved)
-      stage.removeEventListener("pointerdown", moved)
+      stage.removeEventListener("wheel", markUserMoved, true)
+      stage.removeEventListener("pointerdown", markUserMoved, true)
       stage.removeEventListener("pointerenter", entered)
       stage.removeEventListener("pointermove", entered)
       stage.removeEventListener("pointerleave", left)
@@ -462,7 +467,7 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
       graph._destructor()
       graphRef.current = null
     }
-  }, [applyHover, fit, repaint, settleFit])
+  }, [applyHover, fit, markUserMoved, repaint, settleFit])
 
   useEffect(() => {
     const graph = graphRef.current
@@ -597,7 +602,7 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
   const zoomBy = (step: number) => {
     const graph = graphRef.current
     if (!graph) return
-    userMoved.current = true
+    markUserMoved()
     graph.zoom(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, graph.zoom() + step)), 300)
   }
 

@@ -1,27 +1,59 @@
 import { fireEvent, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { KINDS, kindSlot } from "../../../lib/graph/kinds"
 import { mergeAllKinds, SHOW_ALL_KINDS, toggleKindMerged, toggleKindVisible } from "../../../lib/graph/view-model"
 import { GraphView } from "./graph-view"
 import { kindToken, slotToken } from "./kind-style"
 
+type Viewport = { zoom: number; x: number; y: number }
+
 const captured = vi.hoisted(() => ({
   nodeLabel: (_node: { label: string }) => "unset",
   nodeVisibility: undefined as undefined | ((node: { hidden?: boolean }) => boolean),
   linkVisibility: undefined as undefined | ((link: { source: { hidden?: boolean }; target: { hidden?: boolean } }) => boolean),
+  viewport: () => ({ zoom: 1, x: 0, y: 0 }),
+  changeViewport: (_viewport: Viewport) => {},
 }))
 
 vi.mock("force-graph", () => ({
-  default: function ForceGraph() {
-    let data = { nodes: [] as { id: string }[], links: [] as { retracted?: boolean }[] }
+  default: function ForceGraph(mount: HTMLElement) {
+    let data = { nodes: [] as { id: string; x?: number; y?: number }[], links: [] as { retracted?: boolean }[] }
+    let viewport: Viewport = { zoom: 1, x: 0, y: 0 }
+    let onZoom = () => {}
+    const changeViewport = (next: Viewport) => { viewport = next; onZoom() }
+    captured.viewport = () => viewport
+    captured.changeViewport = changeViewport
+    const canvas = mount.appendChild(document.createElement("canvas"))
+    canvas.addEventListener("wheel", (event) => {
+      // d3-zoom consumes wheel on the canvas before reporting the transform.
+      event.stopImmediatePropagation()
+      changeViewport({ ...viewport, zoom: viewport.zoom + 0.5 })
+    })
     const proxy: object = new Proxy({}, {
       get(_target, prop) {
         if (prop === "graphData") {
           return (next?: typeof data) => {
-            if (next) data = next
+            if (next) {
+              for (const node of next.nodes) {
+                node.x ??= 0
+                node.y ??= 0
+              }
+              data = next
+            }
             return next ? proxy : data
           }
+        }
+        if (prop === "onZoom") return (fn: () => void) => { onZoom = fn; return proxy }
+        if (prop === "zoom") return (zoom?: number) => {
+          if (zoom === undefined) return viewport.zoom
+          changeViewport({ ...viewport, zoom })
+          return proxy
+        }
+        if (prop === "centerAt") return (x?: number, y?: number) => {
+          if (x === undefined || y === undefined) return { x: viewport.x, y: viewport.y }
+          changeViewport({ ...viewport, x, y })
+          return proxy
         }
         if (prop === "nodeLabel") return (fn: typeof captured.nodeLabel) => { captured.nodeLabel = fn; return proxy }
         if (prop === "nodeVisibility") return (fn?: typeof captured.nodeVisibility) => { if (fn) captured.nodeVisibility = fn; return fn ? proxy : captured.nodeVisibility }
@@ -164,5 +196,41 @@ describe("the side-panel graph", () => {
     const stage = screen.getByRole("group", { name: "Graph" })
     expect(stage).not.toHaveClass("shrink-0")
     expect(stage).not.toHaveStyle({ minHeight: "280px" })
+  })
+})
+
+describe("the graph viewport after an edge-only update", () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  it.each(["wheel", "pan", "toolbar", "automatic zoom"] as const)("handles %s without losing the chosen view", (input) => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(300)
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(280)
+    const nodes = [
+      { id: "a", label: "A", slot: 0, ring: "settled" as const },
+      { id: "b", label: "B", slot: 0, ring: "settled" as const },
+    ]
+    const { container, rerender } = render(view({
+      nodes, links: [{ id: "ab", from: "a", to: "b", retracted: false }],
+    }))
+    const canvas = container.querySelector("canvas")!
+    fireEvent.click(screen.getByRole("button", { name: "Out" }))
+    const before = captured.viewport()
+    expect(before.zoom).toBeCloseTo(0.7)
+    rerender(view({ nodes }))
+
+    if (input === "wheel") {
+      fireEvent.wheel(canvas)
+      expect(captured.viewport().zoom).toBeCloseTo(1.2)
+    } else if (input === "pan") {
+      fireEvent.pointerDown(canvas, { button: 0 })
+      captured.changeViewport({ ...before, x: 24, y: 12 })
+      expect(captured.viewport()).toEqual({ ...before, x: 24, y: 12 })
+    } else if (input === "toolbar") {
+      fireEvent.click(screen.getByRole("button", { name: "In" }))
+      expect(captured.viewport().zoom).toBeCloseTo(1)
+    } else {
+      captured.changeViewport({ zoom: 0.9, x: 24, y: 12 })
+      expect(captured.viewport()).toEqual(before)
+    }
   })
 })

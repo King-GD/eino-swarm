@@ -710,8 +710,9 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   complete graph and the end of the last result reach the screen.
 - Front-end unit tests: `cd frontend && npx vitest run src/lib/graph src/store/graph.test.ts src/components/app/graph`
   cover the ring derivation from to-dos (`analysis.test.ts`), the canvas drawing
-  rules including the kind icon, the fold badge and hover emphasis
-  (`graph-canvas.test.ts`), the shared kind catalog and revision frames,
+  rules including kind icons, fold badges, hover emphasis and the opacity of
+  links to retracted subjects (`graph-canvas.test.ts`), the shared kind catalog
+  and revision frames,
   the store's revision/race handling and the read-only panel (to-do order,
   highlight and filter clicks, credential masks, failed read and retry).
   `view-model.test.ts` covers the spanning forest including a repeated
@@ -757,8 +758,9 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   verifies the server conflict, and observes the panel switching owners.
   One case hides a kind from the real legend, restores it with **Show all
   kinds** and folds the branch from the badge position the `__graphScene` hook
-  reports, asserting the `__graphHidden` set each time. It also checks arrow-key
-  focus and Escape in the full-screen legend menu.
+  reports, asserting the `__graphHidden` set each time. It also checks that a
+  wheel gesture can zoom after the legend changes links without changing the
+  node count, and checks arrow-key focus and Escape in the full-screen menu.
   The panel checks that hovering shows the subject name on the canvas and
   that relationship names remain available in details.
   `frontend/e2e/graph-correction.spec.ts` selects the second occurrence of
@@ -785,8 +787,9 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   for the real canvas, scope dropdown, replay confirmation, semantic enrichment,
   split transfers and graph setting using MockLink. The Back regression calls
   the Android bridge and checks that it dismisses the legend menu, full-screen
-  graph and Work records in order. The preview server owns
-  its built `dist`; never rebuild it during a case.
+  graph and Work records in order. It also checks that finishing a relationship
+  correction leaves the full-screen graph next in the Back stack. The preview
+  server owns its built `dist`; never rebuild it during a case.
 - Packaged iOS layout: run `BindFlowTests/testWorkRecordsScopeAndActions` in a
   private simulator using `mobile/scripts/ios-layout-fixture.py`.
   Set `IOS_LAYOUT_SCENARIO=ios-work-records.swift`, `IOS_LAYOUT_PHONE_MODE=local`,

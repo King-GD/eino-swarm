@@ -484,6 +484,19 @@ test("the legend switches a kind off and a fold badge folds its branch", async (
   await expect(expandedDomains).toBeFocused()
   await page.keyboard.press("Escape")
   await expect(dialog).toBeHidden()
+
+  // Mark the viewport as user-controlled before the legend changes its links.
+  await canvas.click({ position: { x: 20, y: 20 } })
+  await domains.click()
+  await page.getByRole("menuitem", { name: "Hide this subject kind" }).click()
+  // Hiding leaves the nodes in the layout but removes their edges. The next
+  // wheel gesture must win over the old viewport saved for that update.
+  await expect.poll(() => stage.evaluate((el) => (el as Stage).__graphLinks?.().length)).toBe(1)
+  const radius = async () => (await scene(stage)).find(({ id }) => id === "org")!.radius
+  const beforeWheel = await radius()
+  await canvas.hover()
+  await page.mouse.wheel(0, -200)
+  await expect.poll(radius).toBeGreaterThan(beforeWheel)
 })
 
 test("the compact and full-screen graphs keep disconnected records visible after filtering legacy prose", async ({ page, request }) => {

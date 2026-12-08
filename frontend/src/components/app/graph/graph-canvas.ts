@@ -81,6 +81,7 @@ export const BADGE_HIT_RADIUS = BADGE_RADIUS + BADGE_GAP
 /** Below this zoom the badge keeps a readable screen size instead of shrinking. */
 const BADGE_MIN_ZOOM = 0.2
 const DASH = [3, 3]
+const RETRACTED_LINK_ALPHA = 0.4
 const LABEL_CHARS = 22
 
 export const truncateLabel = (label: string) => {
@@ -305,7 +306,7 @@ export function drawLink(link: CanvasLink, ctx: CanvasRenderingContext2D, zoom: 
     ? state.litEdges.has(`${link.source.id}\n${link.target.id}`)
     : active.has(link.source.id) && active.has(link.target.id))
   ctx.save()
-  if (link.retracted) ctx.globalAlpha = 0.4
+  if (link.retracted) ctx.globalAlpha = RETRACTED_LINK_ALPHA
   else if (unverified) ctx.globalAlpha = 0.65
   // Links outside the highlighted branch fade further than nodes do, matching EASM.
   else if (!link.scope && active.size && !marked) ctx.globalAlpha = 0.15
@@ -350,6 +351,7 @@ function drawOverlayLinks(
   rootId?: string | null,
 ) {
   if (!links?.length) return
+  const alpha = ctx.globalAlpha
   ctx.save()
   ctx.strokeStyle = ctx.fillStyle = color
   ctx.lineWidth = Math.max(2, 0.8 / zoom)
@@ -357,6 +359,7 @@ function drawOverlayLinks(
     const curve = linkCurve(link, rootId)
     if (!curve) continue
     const { x1, y1, x2, y2, cx, cy } = curve
+    ctx.globalAlpha = link.retracted ? RETRACTED_LINK_ALPHA : alpha
     ctx.setLineDash(link.scope ? [3, 2.25] : link.unverifiedLegacyReplay ? [1.5, 3] : [])
     ctx.beginPath(); ctx.moveTo(x1, y1)
     if (link.bend) ctx.quadraticCurveTo(cx, cy, x2, y2)

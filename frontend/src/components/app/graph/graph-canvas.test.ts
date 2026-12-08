@@ -100,26 +100,36 @@ describe("the ring around a subject", () => {
     ])
   })
 
-  it("draws hover-only path overlays in highlight color and cross-branch relations in relation color", () => {
-    const pathLink: CanvasLink = {
-      source: node({ id: "a", x: 0 }), target: node({ id: "b", x: 100 }), retracted: false,
-    }
-    const relLink: CanvasLink = {
-      source: node({ id: "a", x: 0 }), target: node({ id: "z", x: 100 }), retracted: false,
-    }
-    const strokes: string[] = []
+  it("keeps each hover overlay's color and dims only the retracted strokes and arrowheads", () => {
+    const link = (id: string, retracted: boolean): CanvasLink => ({
+      source: node({ id: "a", x: 0 }), target: node({ id, x: 100 }), retracted,
+    })
+    const strokes: { color: string; alpha: number }[] = []
+    const fills: typeof strokes = []
+    let savedAlpha = 1
     const canvas = {
-      strokeStyle: "", fillStyle: "", lineWidth: 0,
-      save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(),
-      quadraticCurveTo: vi.fn(), closePath: vi.fn(), setLineDash: vi.fn(), fill: vi.fn(),
-      stroke() { strokes.push(canvas.strokeStyle) },
+      globalAlpha: 1, strokeStyle: "", fillStyle: "", lineWidth: 0,
+      save() { savedAlpha = canvas.globalAlpha },
+      restore() { canvas.globalAlpha = savedAlpha },
+      beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(),
+      quadraticCurveTo: vi.fn(), closePath: vi.fn(), setLineDash: vi.fn(),
+      stroke() { strokes.push({ color: canvas.strokeStyle, alpha: canvas.globalAlpha }) },
+      fill() { fills.push({ color: canvas.fillStyle, alpha: canvas.globalAlpha }) },
     }
     const ctx = canvas as unknown as CanvasRenderingContext2D
     drawRelations(ctx, 1, state(), palette)
     expect(strokes).toEqual([])
-    drawRelations(ctx, 1, state({ hovered: "a", pathLinks: [pathLink], relationLinks: [relLink] }), palette)
-    expect(strokes).toEqual(["h", "r"])
-    expect(ctx.fill).toHaveBeenCalledTimes(2)
+    drawRelations(ctx, 1, state({
+      hovered: "a",
+      pathLinks: [link("b", true), link("c", false)],
+      relationLinks: [link("y", true), link("z", false)],
+    }), palette)
+    expect(strokes).toEqual([
+      { color: "h", alpha: 0.4 }, { color: "h", alpha: 1 },
+      { color: "r", alpha: 0.4 }, { color: "r", alpha: 1 },
+    ])
+    expect(fills).toEqual(strokes)
+    expect(canvas.globalAlpha).toBe(1)
   })
 })
 

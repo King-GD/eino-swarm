@@ -56,7 +56,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   and a wrapped legend leaves room for the graph below it. Keyboard activation
   moves focus into kind menus, and Android Back closes the menu first. For a
   pair of subjects, verified evidence now takes priority over unverified history
-  even when the verified arrow only appears on hover.
+  even when the verified arrow only appears on hover. Links to retracted
+  subjects stay dim on hover, and graph updates preserve subsequent pan and
+  zoom gestures. Android Back returns from a relationship correction to the
+  full-screen graph before returning to Work records.
 - Paired phones show the microphone and read-aloud controls for the selected
   desktop catalog when the phone's own Gateway account grants those roles.
 - Long conversations use less engine memory during briefing refresh, memory
