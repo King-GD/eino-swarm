@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 import { KINDS, kindSlot } from "../../../lib/graph/kinds"
 import { mergeAllKinds, SHOW_ALL_KINDS, toggleKindMerged, toggleKindVisible } from "../../../lib/graph/view-model"
@@ -47,10 +48,8 @@ const view = (props: Partial<React.ComponentProps<typeof GraphView>> = {}) => (
 )
 
 describe("the kind legend", () => {
-  // The menu is an ordinary button pair, not a portal: one press opens it.
-  const openMenu = (name: string) => fireEvent.click(screen.getByRole("button", { name }))
-
-  it("hides a kind from its menu, and the entry says so without leaving", () => {
+  it("hides a kind from its menu, and the entry says so without leaving", async () => {
+    const user = userEvent.setup()
     const onToggleKind = vi.fn()
     const onShowAllKinds = vi.fn()
     const { rerender } = render(view({ legend, modes: SHOW_ALL_KINDS, onToggleKind, onShowAllKinds }))
@@ -58,8 +57,8 @@ describe("the kind legend", () => {
     const domain = screen.getByRole("button", { name: "Domain · 2" })
     expect(domain).toHaveAttribute("data-kind-mode", "show")
     expect(screen.queryByRole("button", { name: "Show all kinds" })).toBeNull()
-    openMenu("Domain · 2")
-    fireEvent.click(screen.getByRole("menuitem", { name: "Hide this kind" }))
+    await user.click(screen.getByRole("button", { name: "Domain · 2" }))
+    await user.click(screen.getByRole("menuitem", { name: "Hide this kind" }))
     expect(onToggleKind).toHaveBeenCalledWith("domain")
 
     rerender(view({ legend, modes: toggleKindVisible(SHOW_ALL_KINDS, "domain"), onToggleKind, onShowAllKinds }))
@@ -69,19 +68,20 @@ describe("the kind legend", () => {
     expect(onShowAllKinds).toHaveBeenCalled()
   })
 
-  it("merges one kind into a group and splits it again from the same menu", () => {
+  it("merges one kind into a group and splits it again from the same menu", async () => {
+    const user = userEvent.setup()
     const onMergeKind = vi.fn()
     const { rerender } = render(view({ legend, modes: SHOW_ALL_KINDS, onMergeKind }))
-    openMenu("Domain · 2")
+    await user.click(screen.getByRole("button", { name: "Domain · 2" }))
     // A hidden kind cannot be merged: the menu keeps the action, disabled.
     expect(screen.getByRole("menuitem", { name: "Merge this kind" })).not.toHaveAttribute("aria-disabled")
-    fireEvent.click(screen.getByRole("menuitem", { name: "Merge this kind" }))
+    await user.click(screen.getByRole("menuitem", { name: "Merge this kind" }))
     expect(onMergeKind).toHaveBeenCalledWith("domain")
 
     rerender(view({ legend, modes: toggleKindMerged(SHOW_ALL_KINDS, "domain"), onMergeKind }))
     expect(screen.getByRole("button", { name: "Domain · 2 · merged" })).toHaveAttribute("data-kind-mode", "merge")
-    openMenu("Domain · 2 · merged")
-    fireEvent.click(screen.getByRole("menuitem", { name: "Split this kind" }))
+    await user.click(screen.getByRole("button", { name: "Domain · 2 · merged" }))
+    await user.click(screen.getByRole("menuitem", { name: "Split this kind" }))
     expect(onMergeKind).toHaveBeenCalledTimes(2)
   })
 
@@ -106,22 +106,22 @@ describe("the kind legend", () => {
     expect(screen.getByRole("button", { name: "Domain · 2 · merged" })).toHaveAttribute("data-kind-mode", "merge")
   })
 
-  it("navigates a kind menu by keyboard and restores focus to its trigger on Escape", () => {
+  it.each(["{Enter}", " "])("opens a kind menu with %j and restores focus on Escape", async (key) => {
+    const user = userEvent.setup()
     render(view({ legend, modes: SHOW_ALL_KINDS, onToggleKind: vi.fn(), onMergeKind: vi.fn() }))
     const trigger = screen.getByRole("button", { name: "Domain · 2" })
     trigger.focus()
-    fireEvent.click(trigger)
-    const menu = screen.getByRole("menu", { name: "Domain" })
+    await user.keyboard(key)
     const hideItem = screen.getByRole("menuitem", { name: "Hide this kind" })
     const mergeItem = screen.getByRole("menuitem", { name: "Merge this kind" })
-    hideItem.focus()
-    fireEvent.keyDown(menu, { key: "ArrowDown" })
-    expect(document.activeElement).toBe(mergeItem)
-    fireEvent.keyDown(menu, { key: "ArrowUp" })
-    expect(document.activeElement).toBe(hideItem)
-    fireEvent.keyDown(document, { key: "Escape" })
-    expect(screen.queryByRole("menu", { name: "Domain" })).toBeNull()
-    expect(document.activeElement).toBe(trigger)
+    expect(hideItem).toHaveFocus()
+    await user.keyboard("{ArrowDown}")
+    expect(mergeItem).toHaveFocus()
+    await user.keyboard("{ArrowUp}")
+    expect(hideItem).toHaveFocus()
+    await user.keyboard("{Escape}")
+    expect(screen.queryByRole("menu", { name: "Domain · 2" })).toBeNull()
+    expect(trigger).toHaveFocus()
   })
 
   it("filters hidden nodes and links directly through ForceGraph visibility callbacks", () => {

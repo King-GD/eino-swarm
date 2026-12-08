@@ -7,7 +7,7 @@ import {
   badgeAt, badgeBox, drawLabels, drawLink, drawNode, drawPointerArea, drawRelations, NODE_RADIUS, parallelLinkBends, truncateLabel,
   type CanvasLink, type CanvasNode, type DrawState, type Palette,
 } from "./graph-canvas"
-import { KindLegend, MergeAllButton, ResetKindsButton, type KindLegendText, type ViewLegendItem } from "./kind-legend"
+import { KindLegend, MergeAllButton, ResetKindsButton, type InstallOverlayBack, type KindLegendText, type ViewLegendItem } from "./kind-legend"
 import { SLOT_ICONS, slotToken, tokenAlpha, tokenColor } from "./kind-style"
 import {
   branchIds, kindVisible, relatedTo, SHOW_ALL_KINDS, splitEdges, visibleAncestor,
@@ -80,7 +80,7 @@ const toolButton = "grid size-7 place-items-center rounded-md border bg-card/95 
 /** The link legend is words, not artwork, so it keeps a readable backing. */
 const legendText = "m-0 flex min-w-0 list-none flex-wrap justify-end gap-x-3 gap-y-1 rounded-md border bg-card/95 px-2 py-1 text-xs text-card-foreground"
 
-export function GraphView({ nodes, links, highlighted, selected, active = true, height = 280, fill = false, legend, linkLegend, text, modes, fixedKind, tree, source, groups, folded, hiddenByCollapse, descendants, drawn, onSelect, onExpand, onToggleKind, onMergeKind, onMergeAllKinds, onShowAllKinds, onToggleFold }: {
+export function GraphView({ nodes, links, highlighted, selected, active = true, height = 280, fill = false, legend, linkLegend, text, modes, fixedKind, tree, source, groups, folded, hiddenByCollapse, descendants, drawn, installOverlayBack, onSelect, onExpand, onToggleKind, onMergeKind, onMergeAllKinds, onShowAllKinds, onToggleFold }: {
   nodes: readonly ViewNode[]
   links: readonly ViewLink[]
   highlighted: ReadonlySet<string>
@@ -111,6 +111,7 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
   descendants?: ReadonlyMap<string, number>
   /** Node ids to paint. Everything else keeps its settled layout position. */
   drawn?: ReadonlySet<string>
+  installOverlayBack?: InstallOverlayBack
   onSelect: (id: string | null) => void
   onExpand?: () => void
   onToggleKind?: (kind: string) => void
@@ -616,7 +617,8 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
           {onShowAllKinds ? <ResetKindsButton kinds={legendKinds} modes={activeModes} fixedKind={fixedKind} text={text} onClick={onShowAllKinds} className={toolButton} /> : null}
         </div>
         <div className="flex min-w-0 flex-col items-end gap-1">
-          <KindLegend legend={legend} modes={activeModes} fixedKind={fixedKind} text={text} onToggleKind={onToggleKind} onMergeKind={onMergeKind} />
+          <KindLegend legend={legend} modes={activeModes} fixedKind={fixedKind} text={text}
+            active={active} installOverlayBack={installOverlayBack} onToggleKind={onToggleKind} onMergeKind={onMergeKind} />
           {linkLegend && linkLegend.entries.length > 0 && (
             <ul role="list" aria-label={linkLegend.name} className={legendText}>
               {linkLegend.entries.map(({ kind, label }) => (

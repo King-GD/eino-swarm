@@ -13,6 +13,7 @@ import {
   type KindModes,
 } from "../../../lib/graph/view-model"
 import { GraphView, type ViewLink, type ViewNode } from "./graph-view"
+import type { InstallOverlayBack } from "./kind-legend"
 import { GroupDetail, SubjectDetail } from "./subject-detail"
 import { TodoList } from "./todo-list"
 
@@ -20,7 +21,7 @@ import { TodoList } from "./todo-list"
 const OPEN_VIEW = new Set<string>()
 
 /** The desktop and phone draw the same snapshot. */
-export function GraphBoard({ view, scope, runningTurnId, visible = true, connected = true, t, onCorrect, highlightedLinkId }: {
+export function GraphBoard({ view, scope, runningTurnId, visible = true, connected = true, t, onCorrect, highlightedLinkId, installOverlayBack }: {
   view: GraphData
   scope: "task" | "project"
   runningTurnId?: string
@@ -29,10 +30,14 @@ export function GraphBoard({ view, scope, runningTurnId, visible = true, connect
   t: GraphTranslate
   onCorrect?: (draft: GraphCorrectionDraft) => void
   highlightedLinkId?: string
+  installOverlayBack?: InstallOverlayBack
 }) {
   const [selected, setSelected] = useState<string | null>(null)
   const [focusedTodo, setFocusedTodo] = useState<string | null>(null)
   const [expanded, setExpanded] = useState(false)
+  useEffect(() => {
+    if (visible && expanded) return installOverlayBack?.(() => { setExpanded(false); return true })
+  }, [visible, expanded, installOverlayBack])
   // Folding and switching a kind off are views of the same saved records. They
   // live here because the side panel and the enlarged dialog draw one picture.
   const [modes, setModes] = useState<KindModes>(SHOW_ALL_KINDS)
@@ -166,6 +171,7 @@ export function GraphBoard({ view, scope, runningTurnId, visible = true, connect
   const canvas = (large: boolean) => (
     <GraphView nodes={canvasNodes} links={canvasEdges} highlighted={highlighted} selected={selected}
       active={visible && (large ? expanded : !expanded)} fill={large} legend={legend}
+      installOverlayBack={installOverlayBack}
       modes={modes} fixedKind={fixedRootKind} tree={fold.tree} source={source} groups={applied.groups}
       folded={fold.activeCollapsed} hiddenByCollapse={fold.hidden} descendants={fold.counts} drawn={fold.drawn}
       onToggleKind={toggleKind} onMergeKind={mergeKind} onMergeAllKinds={mergeAll} onShowAllKinds={showAllKinds} onToggleFold={toggleFold}

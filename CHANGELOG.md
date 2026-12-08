@@ -53,7 +53,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - The Subjects and relationships button uses the same outline as the other Work records actions.
 - Work records keep recorded relationships, evidence styles and to-do highlights
   when kinds are grouped. An unverified link cannot fold an unrelated branch,
-  and a wrapped legend leaves room for the graph below it.
+  and a wrapped legend leaves room for the graph below it. Keyboard activation
+  moves focus into kind menus, and Android Back closes the menu first. For a
+  pair of subjects, verified evidence now takes priority over unverified history
+  even when the verified arrow only appears on hover.
 - Paired phones show the microphone and read-aloud controls for the selected
   desktop catalog when the phone's own Gateway account grants those roles.
 - Long conversations use less engine memory during briefing refresh, memory

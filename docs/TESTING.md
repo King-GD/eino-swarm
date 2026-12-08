@@ -721,7 +721,8 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   canvases, that a hidden selection moves to the node that still hides it, that
   parallel relations, scope, unverified and withdrawn marks and to-do or
   correction highlights survive a merge, and that an unverified link never
-  folds a branch.
+  folds a branch. The view model also checks that a verified cross-branch
+  relation wins over an unverified link for the same node pair in either order.
 - `TestGraphTraceSourcesCommitOnTheFirstWrite` replays the shape of a support
   Trace through the real HTTP model adapter and Registry with offline results.
   It verifies a source read with a limit followed by one committed graph write
@@ -756,7 +757,8 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   verifies the server conflict, and observes the panel switching owners.
   One case hides a kind from the real legend, restores it with **Show all
   kinds** and folds the branch from the badge position the `__graphScene` hook
-  reports, asserting the `__graphHidden` set each time.
+  reports, asserting the `__graphHidden` set each time. It also checks arrow-key
+  focus and Escape in the full-screen legend menu.
   The panel checks that hovering shows the subject name on the canvas and
   that relationship names remain available in details.
   `frontend/e2e/graph-correction.spec.ts` selects the second occurrence of
@@ -781,7 +783,9 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   A terminal event received ahead of its admission reply keeps the display idle.
   Run `cd mobile && ZWAI_MOBILE_E2E_PORT=4180 npx playwright test e2e/work-records.spec.ts --output=/absolute/private/phone-graph-results`
   for the real canvas, scope dropdown, replay confirmation, semantic enrichment,
-  split transfers and graph setting using MockLink. The preview server owns
+  split transfers and graph setting using MockLink. The Back regression calls
+  the Android bridge and checks that it dismisses the legend menu, full-screen
+  graph and Work records in order. The preview server owns
   its built `dist`; never rebuild it during a case.
 - Packaged iOS layout: run `BindFlowTests/testWorkRecordsScopeAndActions` in a
   private simulator using `mobile/scripts/ios-layout-fixture.py`.

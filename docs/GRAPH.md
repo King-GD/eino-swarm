@@ -340,7 +340,10 @@ an answer.
 
   Each legend entry is a button carrying the kind's icon; the kind's name and
   its subject count are in the accessible name and in the keyboard-navigable
-  menu the button opens. The menu hides that kind (re-attaching any shown
+  menu the button opens. Enter or Space opens it and focuses the first
+  available action. Escape returns focus to the button. On Android, Back
+  closes the menu before leaving the full-screen graph or Work records.
+  The menu hides that kind (re-attaching any shown
   descendants to their nearest visible ancestor and remembering a prior merge
   when shown again) and leaves the entry dimmed in place; **Show all kinds**
   reserves its toolbar slot and appears whenever a kind is hidden or only some
@@ -359,10 +362,11 @@ an answer.
   real parent and cross-branch arrows without lighting classification edges;
   leaving folds them back. On the canvas each node pair draws at most one
   straight line (preferring a verified relation over a scope or unverified
-  replay link), while all recorded relationships remain listed in the subject
-  details. A highlighted to-do or corrected relationship lands on the folded
-  group until that group is expanded. The most connected subject stays drawn when its kind is
-  switched off and wears two concentric rings and a soft glow, matching the
+  replay link). The winning relation determines whether the line is always
+  drawn or revealed on hover. All recorded relationships remain listed in the
+  subject details. A highlighted to-do or corrected relationship lands on the
+  folded group until it is expanded. The most connected subject stays drawn
+  when its kind is switched off and wears two concentric rings and a soft glow, matching the
   EASM graph. By default the canvas stays uncluttered with no permanent node
   labels: pointing at a subject reveals its name (wrapping up to two lines),
   emphasises its path to the root together with everything below it, and draws

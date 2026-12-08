@@ -470,6 +470,20 @@ test("the legend switches a kind off and a fold badge folds its branch", async (
   await page.getByRole("menuitem", { name: "Split this subject kind again" }).click()
   await expect.poll(() => visibleIds()).toEqual(["host", "ip", "old", "org"])
   await expect.poll(hidden).toEqual([])
+
+  await panel.getByRole("button", { name: "Full screen" }).click()
+  const dialog = page.getByRole("dialog", { name: "Work graph" })
+  const expandedDomains = dialog.getByRole("button", { name: /^Domain/ })
+  await expandedDomains.press("Enter")
+  const menu = page.getByRole("menu", { name: "Domain · 2", exact: true })
+  await expect(menu.getByRole("menuitem", { name: "Hide this subject kind" })).toBeFocused()
+  await page.keyboard.press("ArrowDown")
+  await expect(menu.getByRole("menuitem", { name: "Merge this subject kind" })).toBeFocused()
+  await page.keyboard.press("Escape")
+  await expect(menu).toBeHidden()
+  await expect(expandedDomains).toBeFocused()
+  await page.keyboard.press("Escape")
+  await expect(dialog).toBeHidden()
 })
 
 test("the compact and full-screen graphs keep disconnected records visible after filtering legacy prose", async ({ page, request }) => {

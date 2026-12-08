@@ -61,6 +61,37 @@ test("paired phones open the work graph and honor the PC setting", async ({ page
   await expect(page.getByTestId("transcript")).toBeVisible()
 })
 
+for (const fullscreen of [false, true]) {
+  test(`Android Back closes the kind menu before leaving ${fullscreen ? "the full-screen graph" : "work records"}`, async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("zwai.phone.locale", "en"))
+    await page.goto("/?mock=1&tick=0&graph=on")
+    await page.getByRole("button", { name: "Work records", exact: true }).tap()
+
+    const panel = page.getByTestId("graph-panel")
+    const dialog = page.getByRole("dialog", { name: "Work graph" })
+    if (fullscreen) await panel.getByRole("button", { name: "Full screen" }).tap()
+    const graph = fullscreen ? dialog : panel
+    await graph.getByRole("button", { name: "Domain · 2", exact: true }).tap()
+    const menu = page.getByRole("menu", { name: /^Domain(?: · 2)?$/ })
+    await expect(menu).toBeVisible()
+
+    // Call the same dispatcher as the native Android activity.
+    const back = () => page.evaluate(() => (window as Window & { __zwaiAndroidBack?: () => boolean }).__zwaiAndroidBack?.())
+    expect(await back()).toBe(true)
+    await expect(menu).toHaveCount(0)
+    await expect(graph).toBeVisible()
+
+    expect(await back()).toBe(true)
+    if (fullscreen) {
+      await expect(dialog).toHaveCount(0)
+      await expect(panel).toBeVisible()
+      expect(await back()).toBe(true)
+    }
+    await expect(panel).toHaveCount(0)
+    await expect(page.getByTestId("transcript")).toBeVisible()
+  })
+}
+
 test("a paired phone keeps the task graph selected after merging", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("zwai.phone.locale", "en"))
   await page.goto("/?mock=1&tick=0&graph=on")

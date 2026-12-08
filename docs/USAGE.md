@@ -1008,9 +1008,11 @@ Each dot also wears its kind's white icon, so the legend and the canvas name a
 kind the same way. The legend in the top-right corner is a row of round kind
 buttons, as in the EASM graph: each shows only its kind's icon, and the name and
 how many subjects of that kind the graph holds sit in the accessible name and
-the keyboard-navigable menu it opens. If the legend wraps, the drawing starts below it. The menu
-hides a kind (re-attaching any visible children to their nearest visible
-ancestor and remembering a prior merge when shown again) or merges it into a
+the menu it opens. Use Enter or Space to open a focused kind button, the arrow
+keys to move between actions, and Escape to close the menu and return focus to
+the button. If the legend wraps, the drawing starts below it. The menu hides a
+kind (re-attaching visible children to their nearest visible ancestor and
+remembering a prior merge when shown again) or merges it into a
 group node hung directly off the root, starting folded with `+N`; clicking `+N`
 expands that kind's members while other groups stay folded, clicking a group
 node lists its real members in the details panel, and a second menu choice

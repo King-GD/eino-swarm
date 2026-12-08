@@ -107,10 +107,11 @@ Recent desktop/mobile differences are tracked in [the parity audit](../docs/MOBI
 In a paired conversation, **Work records** opens the current task's graph and
 ordered to-dos. The graph and status labels update as new findings and outcomes
 are saved on the paired computer. Arrows show the relationship and direction.
-The legend in the upper-right lists the node colors and kinds
-in the current graph. Tap a to-do to mark what it touched, or a subject to filter
-the list. Use the **Graph scope** dropdown in a project task to switch between
-**Current task** and **Project graph**. **Merge into project** copies committed
+The legend in the upper-right lists the node colors and kinds in the current
+graph. Android Back closes an open kind menu before closing the full-screen
+graph or returning to the conversation. Tap a to-do to mark what it touched,
+or a subject to filter the list. Use the **Graph scope** dropdown in a project
+task to switch between **Current task** and **Project graph**. **Merge into project** copies committed
 findings from the current task into the project and keeps the task graph open.
 **Replay into the graph** adds supported results from completed rounds on the
 paired computer without using a model. If the graph already has records, choose

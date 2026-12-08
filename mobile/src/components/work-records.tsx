@@ -324,6 +324,7 @@ export function PhoneWorkRecords({ link, threadId, projectId, generation, runnin
       {current?.error ? <p role="alert" className="p-3 text-sm text-destructive">{phoneGraphText(current.error)}</p> : null}
       {view ? <GraphBoard key={ownerId} view={view} scope={selectedProject ? "project" : "task"}
         runningTurnId={!selectedProject && running ? runningTurnId : undefined} t={phoneGraphText}
+        visible={!covered} installOverlayBack={covered ? undefined : installAndroidBack}
         onCorrect={correctionEnabled ? openCorrection : undefined}
         highlightedLinkId={selectedProject ? undefined : highlightedLinkId} /> : null}
     </div>

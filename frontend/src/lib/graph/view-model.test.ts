@@ -73,6 +73,17 @@ describe("the tree the canvas folds", () => {
     expect(treeEdges.map((e) => e.id)).toEqual(["r-a", "r-b", "r-e", "a-c", "b-d", "legacy"])
     expect(relationEdges.map((e) => e.id)).toEqual(["cross"])
   })
+
+  it("keeps the verified cross-branch relation when a weaker replay joins the same pair", () => {
+    const branches = [edge("root", "left"), edge("root", "right")]
+    const verified = { ...edge("left", "right"), label: "supports" }
+    const legacy = { ...edge("right", "left"), label: "mentions", unverifiedLegacyReplay: true }
+    const tree = subjectTree([node("root"), node("left"), node("right")], [...branches, verified], "root")
+
+    for (const pair of [[verified, legacy], [legacy, verified]]) {
+      expect(splitEdges(tree, [...branches, ...pair])).toEqual({ treeEdges: branches, relationEdges: [verified] })
+    }
+  })
 })
 
 describe("folding a branch", () => {

@@ -14,7 +14,7 @@
 @source '../../frontend/src/components/app/easm';
 @source '../../frontend/src/components/app/native-task-panels.tsx';
 @source '../../frontend/src/components/app/graph';
-@source '../../frontend/src/components/ui/{badge,button,dialog,input,tooltip}.tsx';
+@source '../../frontend/src/components/ui/{badge,button,dialog,dropdown-menu,input,tooltip}.tsx';
 
 @theme inline {
   --font-sans: var(--font-sans);

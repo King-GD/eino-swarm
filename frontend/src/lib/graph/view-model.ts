@@ -176,19 +176,20 @@ export function splitEdges<T extends FoldEdge & { retracted?: boolean; scope?: t
   tree: SubjectTree,
   edges: readonly T[],
 ): { treeEdges: T[]; relationEdges: T[] } {
-  const treeByPair = new Map<string, T>()
-  const relationByPair = new Map<string, T>()
-  const pick = (bucket: Map<string, T>, pair: string, edge: T) => {
-    const existing = bucket.get(pair)
-    if (!existing || edgeRank(edge) > edgeRank(existing)) bucket.set(pair, edge)
-  }
+  const bestByPair = new Map<string, T>()
   for (const edge of edges) {
     const pair = undirectedPair(edge.from, edge.to)
-    if (edge.unverifiedLegacyReplay || isTreeEdge(tree, edge)) pick(treeByPair, pair, edge)
-    else pick(relationByPair, pair, edge)
+    const existing = bestByPair.get(pair)
+    if (!existing || edgeRank(edge) > edgeRank(existing)) bestByPair.set(pair, edge)
   }
-  for (const pair of treeByPair.keys()) relationByPair.delete(pair)
-  return { treeEdges: [...treeByPair.values()], relationEdges: [...relationByPair.values()] }
+
+  const treeEdges: T[] = []
+  const relationEdges: T[] = []
+  for (const edge of bestByPair.values()) {
+    if (edge.unverifiedLegacyReplay || isTreeEdge(tree, edge)) treeEdges.push(edge)
+    else relationEdges.push(edge)
+  }
+  return { treeEdges, relationEdges }
 }
 
 /** Nodes a set of collapsed branches hides. A fold keeps its members' settled
