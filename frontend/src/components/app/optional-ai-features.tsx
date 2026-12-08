@@ -8,7 +8,7 @@ import { useT } from "@/lib/use-t"
 import { useApp } from "@/store/app"
 import { FunctionalModelField } from "./functional-models"
 import { settingsMatch, SettingsSection } from "./settings-field"
-import { editableSpeech, SpeechSettings, speechFeatureEnabled, speechSettingsSearch, speechVoiceLabels } from "./settings-speech"
+import { editableSpeech, SpeechSettings, speechFeatureEnabled, speechReadyOrUnsettled, speechSettingsSearch, speechVoiceLabels } from "./settings-speech"
 
 type Props = {
   settings: Settings
@@ -51,7 +51,7 @@ export function OptionalAIFeatures({ settings, onChange, onFlush, query }: Props
       const search = kind === "input" ? speechSettingsSearch : [speechSettingsSearch, ...speechVoiceLabels.map(label => t(label))].join(" ")
       return <SpeechFeature key={kind} query={query} label={t(kind === "input" ? "speech.input" : "speech.output")}
         description={t(kind === "input" ? "aiFeatures.inputHint" : "aiFeatures.outputHint")}
-        enabled={enabled} ready={snapshot?.[kind].ready === true} search={search}
+        enabled={enabled} ready={speechReadyOrUnsettled(snapshot?.[kind])} search={search}
         onChange={checked => onChange({ ...settings, speech: {
           ...speech, [kind]: { ...speech[kind], enabled: checked, gateway_disabled: !checked },
         } })}>
