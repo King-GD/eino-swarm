@@ -91,6 +91,34 @@ it("clears stacked failure traces as soon as Retry is acknowledged", async () =>
   expect(blocks.some((block) => block.kind === "tool" && block.tool?.result === "committed receipt")).toBe(true)
 })
 
+it.each(["done", "error"])("retains the new %s event when Retry is acknowledged after it", async (kind) => {
+  fake.retryImpl = async () => {
+    useApp.setState((state) => ({
+      transcript: reduceEvents(state.transcript, [
+        {
+          thread_id: "thread", turn_id: "turn", agent_id: "manager", seq: 6, kind: "failure_continued",
+          text: "Continuing from the failed step.", created_at: "2026-01-01T00:00:05Z",
+        },
+        {
+          thread_id: "thread", turn_id: "turn", agent_id: "manager", seq: 7, kind,
+          ...(kind === "error" ? { err: "The retry failed for a new reason." } : { text: "The retry finished." }),
+          created_at: "2026-01-01T00:00:06Z",
+        },
+      ]),
+      status: { running: false, turn_id: "turn" },
+    }))
+  }
+
+  expect(await useApp.getState().continueFailed("turn")).toBe(true)
+  const state = useApp.getState()
+  expect(state.status).toEqual({ running: false, turn_id: "turn" })
+  expect(state.threads.find((row) => row.id === "thread")?.running).toBe(false)
+  expect(state.transcript.turns[0]).toMatchObject({ status: kind, completedSeq: 7 })
+  expect(state.transcript.agents.manager.blocks).toContainEqual(expect.objectContaining({ kind: "notice", seq: 6 }))
+  expect(state.transcript.agents.manager.blocks.filter((block) => block.kind === "error").map((block) => block.seq))
+    .toEqual(kind === "error" ? [7] : [])
+})
+
 it("keeps the error card when continuation is refused", async () => {
   fake.retryImpl = async () => { throw new Error("unavailable") }
   expect(await useApp.getState().continueFailed("turn")).toBe(false)

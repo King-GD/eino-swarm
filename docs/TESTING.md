@@ -9405,7 +9405,13 @@ rechecks the actual guest. Prior transport/login failures remain historical;
 replace the active state and login result with observations from this recovery
 before declaring a blocker. A host that locks again does not revive an old failure.
 
-### Paired phone failure Retry (F-120, C-003)
+### Desktop and paired phone failure Retry (F-120, C-003)
+
+`frontend/e2e/transcript-error-retry.spec.ts` holds the HTTP Retry response
+until the resumed turn completes through SSE. Releasing the response must
+keep the composer idle and preserve the continuation, the recovered answer,
+and the earlier failure. `frontend/src/store/app-failure-retry.test.ts` covers
+both successful and failed terminal events arriving before the acknowledgement.
 
 `internal/remote/retry_failed_test.go` drives an encrypted Pairlink watch and
 a real local HTTP model failure. The retry resumes the same turn and the

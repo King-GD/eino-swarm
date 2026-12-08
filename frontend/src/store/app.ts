@@ -725,14 +725,19 @@ export const useApp = create<AppState>((set, get, store) => ({
   },
 
   continueFailed: async (turnId) => {
-    if (get().meta?.startup === "restoring") return false
-    const id = get().activeId
+    const { activeId: id, meta, transcript } = get()
+    if (meta?.startup === "restoring") return false
     if (!id || !turnId) return false
     const generation = openGeneration
+    const failedSeq = transcript.turns.find((turn) => turn.id === turnId)?.completedSeq
     try {
       await api.continueFailedTurn(id, turnId)
       if (openGeneration !== generation) return true
       set((s) => {
+        // A retry keeps its turn ID. A different terminal receipt for that
+        // turn means the stream already settled the new attempt.
+        const completedSeq = s.transcript.turns.find((turn) => turn.id === turnId)?.completedSeq
+        if (s.activeId === id && completedSeq !== undefined && completedSeq !== failedSeq) return {}
         const threads = setThreadRunning(s.threads, id, true)
         if (s.activeId !== id) return { threads }
         const elapsed = Math.max(0, s.turns.find((turn) => turn.id === turnId)?.duration_ms ?? 0)
