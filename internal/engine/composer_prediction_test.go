@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"sync"
@@ -49,6 +50,18 @@ func predictionEvents(t *testing.T, e *Engine, turnID string) []store.Event {
 	return out
 }
 
+// decodePredictionItems reads the wire form the client parses: one JSON array
+// of suggestions in a single Text field, so old plain-text rows stay readable
+// by producing a one-item list on the client side.
+func decodePredictionItems(t *testing.T, text string) []string {
+	t.Helper()
+	var items []string
+	if err := json.Unmarshal([]byte(text), &items); err != nil {
+		t.Fatalf("suggestion payload %q is not a JSON array: %v", text, err)
+	}
+	return items
+}
+
 func TestNextStepStaysOffDuringOrdinaryTests(t *testing.T) {
 	e := newTestEngine(t)
 	if e.composerPredictionsOn() {
@@ -85,16 +98,19 @@ func TestAFinishedReplyOffersANextStep(t *testing.T) {
 	}
 	waitForTurn(t, e, turn.ID)
 	ev := waitForPrediction(t, e, turn.ID)
-	if ev.Text != provider.MockComposerPrediction || ev.AgentID != ComposerPredictionAgentID {
+	items := decodePredictionItems(t, ev.Text)
+	if len(items) != 1 || items[0] != provider.MockComposerPrediction || ev.AgentID != ComposerPredictionAgentID {
 		t.Fatalf("suggestion = %+v", ev)
 	}
 	msgs, err := e.Store().ListMessages(th.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, msg := range msgs {
-		if strings.Contains(msg.Content, ev.Text) {
-			t.Fatalf("the suggestion entered the next prompt's history: %+v", msg)
+	for _, item := range items {
+		for _, msg := range msgs {
+			if strings.Contains(msg.Content, item) {
+				t.Fatalf("the suggestion entered the next prompt's history: %+v", msg)
+			}
 		}
 	}
 	calls, err := e.Store().ListLLMCalls(turn.ID)
@@ -112,6 +128,44 @@ func TestAFinishedReplyOffersANextStep(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("the suggestion call is missing from the turn's trace")
+	}
+}
+
+func TestAMultiLineReplyBecomesThreeSuggestions(t *testing.T) {
+	orig := predictionGenerate
+	t.Cleanup(func() { predictionGenerate = orig })
+	predictionGenerate = func(context.Context, model.BaseChatModel, []*schema.Message) (*schema.Message, error) {
+		// A model that numbers, bullets and repeats itself still has to reach
+		// the client as three distinct, sendable chips in its own order.
+		return schema.AssistantMessage(strings.Join([]string{
+			"1. Export the asset inventory",
+			"2. Export the asset inventory",
+			"- Re-run the two failed panels",
+			"Summarize what changed",
+			"Draft the follow-up email",
+		}, "\n"), nil), nil
+	}
+	e := newTestEngine(t)
+	e.cfg.Swarm.ComposerPredictions = true
+	e.composerPredictionsInTest.Store(true)
+	th, err := e.CreateThread("", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn, err := e.StartTurn(th.ID, "hello")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitForTurn(t, e, turn.ID)
+	got := decodePredictionItems(t, waitForPrediction(t, e, turn.ID).Text)
+	want := []string{"Export the asset inventory", "Re-run the two failed panels", "Summarize what changed"}
+	if len(got) != len(want) {
+		t.Fatalf("suggestions = %q, want %q", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("suggestions = %q, want %q", got, want)
+		}
 	}
 }
 
@@ -462,7 +516,7 @@ func TestPredictionPoolStopsCleanly(t *testing.T) {
 	zero.noteTurnOccupied("th")
 }
 
-func TestSanitizePredictionKeepsOneSendableLine(t *testing.T) {
+func TestSanitizePredictionLineKeepsOneSendableLine(t *testing.T) {
 	cases := []struct {
 		in, want string
 	}{
@@ -470,13 +524,44 @@ func TestSanitizePredictionKeepsOneSendableLine(t *testing.T) {
 		{"  NONE  ", ""},
 		{"none.", ""},
 		{"\"NONE\"", ""},
-		{"  “keep the change”  \nmore", "keep the change"},
+		{"  “keep the change”  ", "keep the change"},
 		{"a   b\tc", "a b c"},
+		{"1. Export the report", "Export the report"},
+		{"2) Re-run the panel", "Re-run the panel"},
+		{"- Check the logs", "Check the logs"},
+		{"• Re-run the failed check", "Re-run the failed check"},
 		{strings.Repeat("字", predictionMaxRunes+5), strings.Repeat("字", predictionMaxRunes)},
 	}
 	for _, tc := range cases {
-		if got := sanitizePrediction(tc.in); got != tc.want {
+		if got := sanitizePredictionLine(tc.in); got != tc.want {
 			t.Fatalf("sanitize %q = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestSanitizePredictionsCapsAndDedupesLines(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want []string
+	}{
+		{"empty", "", nil},
+		{"declined", "NONE", nil},
+		{"blank lines", "\n  \n", nil},
+		{"keeps model order", "first\nsecond\nthird", []string{"first", "second", "third"}},
+		{"caps at three", "first\nsecond\nthird\nfourth", []string{"first", "second", "third"}},
+		{"drops exact duplicates case-insensitively", "Run it\nrun it\nOther", []string{"Run it", "Other"}},
+		{"strips numbering and bullets", "1. first\n2) second\n- third", []string{"first", "second", "third"}},
+	}
+	for _, tc := range cases {
+		got := sanitizePredictions(tc.in)
+		if len(got) != len(tc.want) {
+			t.Fatalf("%s: %q = %q, want %q", tc.name, tc.in, got, tc.want)
+		}
+		for i := range tc.want {
+			if got[i] != tc.want[i] {
+				t.Fatalf("%s: %q = %q, want %q", tc.name, tc.in, got, tc.want)
+			}
 		}
 	}
 }

@@ -4025,13 +4025,19 @@ the conversation; Settings → Models has a Compact summary picker.
 ### Next-step suggestion
 
 After a visible reply, when the conversation is idle, the engine may ask the
-configured suggestion model for one next message (`swarm.composer_predictions`, off by
-default). The result is a `composer_prediction` event on the same turn
-(`agent_id: "composer-prediction"`). The PC composer shows `text` as the empty
-input's placeholder. Tab inserts it; Enter sends it. The event is Trace
-metadata: it is not a message, the chat does not render it, and it is not part
-of the next model prompt. An empty text with `err` means there was no
-suggestion. The phone receives the event and does not show it.
+configured suggestion model for up to three next messages
+(`swarm.composer_predictions`, off by default). The result is one
+`composer_prediction` event on the same turn
+(`agent_id: "composer-prediction"`) whose `text` is a JSON array of one to
+three strings, in the model's order. Rows recorded before multiple
+suggestions existed hold plain text and read back as a one-item list. The PC
+shows the chips under that answer; only the latest turn's are clickable, and
+a click sends that text immediately. The empty input's placeholder still
+offers the first item: Tab inserts it, Enter sends the draft. The event is
+Trace metadata: it is not a message, the chat does not render it, and it is
+not part of the next model prompt. An empty text with `err` means there was
+no suggestion. The phone reads the same event and offers its first item as
+the single draft above an empty composer.
 
 ## Workspace files
 
@@ -4686,13 +4692,17 @@ the desktop manager requests live tool lifecycle events. These `builtin_tool`
 receipts are durable as each event arrives. The JSON has `type: "aigateway.tool"`,
 `request_id`, `id` (call ID), `tool_name` and `status`. The transcript updates
 one row per request and call. It stores the Gateway's public projection and
-the arguments explicitly marked for display. An argument update without a progress
-stage keeps the Started label, even when it arrives before the row first renders.
+the arguments explicitly marked for display. An accepted argument update sets
+the call to running. A recognized progress stage can refine the running label.
 On a failed lifecycle frame, a valid public `error_code` and bounded `message`
 are retained as `error_code` and `error_message` in the durable receipt. The
-failure detail appears on that invocation alongside its approved activity text
-or arguments, on the live stream and after reopening. The enclosing Responses
-terminal independently determines the turn outcome.
+failure detail appears on visible tool rows on the live stream and after
+reopening. Desktop and Web conversation views use the published FOFA alias in
+`tool_name` to select a local title and query template. Query templates read
+values by parameter name from the display-approved `tool_arguments.v2` `data`
+object. The receipt retains the published alias and parameters for Trace,
+including calls omitted from chat activity. The enclosing Responses terminal
+independently determines the turn outcome.
 
 Gateway delegation receipts carry optional `agent: true` and `parent_call_id`.
 For public delegated reasoning and output, each durable `builtin_tool` receipt

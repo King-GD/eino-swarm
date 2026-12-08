@@ -1,4 +1,4 @@
-import { cloudToolSummary, gatewayToolIdentity, parseCloudTool } from "./cloud-tool"
+import { cloudToolSummary, gatewayToolDisplay, gatewayToolIdentity, parseCloudTool } from "./cloud-tool"
 import type { AgentState, Block } from "./transcript"
 import { append, block } from "./transcript-blocks"
 import type { SwarmEvent } from "./types"
@@ -52,7 +52,8 @@ function enclosingDelegation(key: string, parents: Map<string, string>, delegate
   }
 }
 
-export function projectGatewayDelegations(blocks: Block[]): Block[] {
+export function projectGatewayDelegations(receipts: Block[]): Block[] {
+  const blocks = receipts.filter((row) => !gatewayToolDisplay(row.cloudTool)?.hidden)
   const delegates = new Map<string, Delegation>()
   const parents = new Map<string, string>()
   for (const row of blocks) {

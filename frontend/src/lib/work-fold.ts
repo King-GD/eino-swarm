@@ -1,5 +1,5 @@
 import { lastLine } from "./carriage"
-import type { MessageKey, Vars } from "./i18n"
+import { toolDisplayName, type Locale, type MessageKey, type Vars } from "./i18n"
 import { formatMCPProgress, isMCPTool } from "./mcp-progress"
 import { execCommand, summariseToolCall, toolRowSummary, viewTool } from "./tool-view"
 import type { Block } from "./transcript"
@@ -164,9 +164,10 @@ function planningFrame(anchor: string): WorkTickerFrame {
   }
 }
 
-function toolFrame(block: Block): WorkTickerFrame | undefined {
+function toolFrame(block: Block, locale: Locale): WorkTickerFrame | undefined {
   const tool = block.tool
   if (!tool) return undefined
+  const name = toolDisplayName(tool.name, locale)
   const pending = Boolean(tool.pending)
   const failed = Boolean(tool.failed)
   const id = `tool:${tool.callId || block.id}`
@@ -174,19 +175,19 @@ function toolFrame(block: Block): WorkTickerFrame | undefined {
     return {
       id,
       kind: "writing",
-      detail: `${tool.name}\n${tool.writing}`,
+      detail: `${name}\n${tool.writing}`,
       pending: true,
       failed: false,
     }
   }
   if (pending && isMCPTool(tool.name)) {
-    return { id, kind: "using", detail: tool.name, pending, failed, mcpProgress: tool.progress ?? "" }
+    return { id, kind: "using", detail: name, pending, failed, mcpProgress: tool.progress ?? "" }
   }
   if (tool.name === "read") {
     return {
       id,
       kind: "reading",
-      detail: fileLeaf(summariseToolCall(tool.name, tool.args)) || tool.name,
+      detail: fileLeaf(summariseToolCall(tool.name, tool.args)) || name,
       pending,
       failed,
     }
@@ -195,7 +196,7 @@ function toolFrame(block: Block): WorkTickerFrame | undefined {
     return {
       id,
       kind: "editing",
-      detail: fileLeaf(summariseToolCall(tool.name, tool.args)) || tool.name,
+      detail: fileLeaf(summariseToolCall(tool.name, tool.args)) || name,
       pending,
       failed,
     }
@@ -208,7 +209,7 @@ function toolFrame(block: Block): WorkTickerFrame | undefined {
     return {
       id,
       kind: "exec",
-      detail: flattenLine(cmd) || tool.name,
+      detail: flattenLine(cmd) || name,
       pending,
       failed,
     }
@@ -218,7 +219,7 @@ function toolFrame(block: Block): WorkTickerFrame | undefined {
   return {
     id,
     kind: "using",
-    detail: summary ? `${tool.name}  ${summary}` : tool.name,
+    detail: summary ? `${name}  ${summary}` : name,
     pending,
     failed,
   }
@@ -281,6 +282,7 @@ export function planningTailAfterAnswer(
 export function workTickerFrames(
   blocks: Block[],
   running = false,
+  locale: Locale = "en",
 ): WorkTickerFrame[] {
   if (!running) return []
   let pendingTool: Block | undefined
@@ -293,7 +295,7 @@ export function workTickerFrames(
     }
   }
   if (pendingTool) {
-    const frame = toolFrame(pendingTool)
+    const frame = toolFrame(pendingTool, locale)
     return frame ? [frame] : []
   }
   if (streamingThought) return [thinkingFrame(streamingThought)]

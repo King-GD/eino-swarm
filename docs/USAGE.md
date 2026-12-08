@@ -69,6 +69,9 @@ LOCAL direct Chat has independent voice settings in its personal model services.
 
 ## The window
 
+The upper-left sidebar label includes the data folder name so you can tell
+separate instances apart.
+
 The left rail switches between **Projects** (the default), **Conversations**
 and **Scheduled**. Projects holds pinned topics and project
 folders. Conversations is the list of threads that belong to no project.
@@ -260,9 +263,14 @@ In the Chinese interface, built-in tool groups, titles, and descriptions
 appear in Chinese. Settings search matches the translated text and tool IDs
 such as `read`. MCP tool names and descriptions come from their servers.
 
-After a visible reply, one likely next message can appear as the placeholder.
-The input grows to show wrapped suggestions, up to the same height limit as a
-typed draft. Tab inserts the suggestion into the draft. Enter sends the draft.
+After a visible reply, up to three suggested next messages appear as chips
+under that answer. Click one to send it. Only the latest answer's chips stay
+clickable, so an older exchange never takes a message into the wrong turn,
+and the row disappears once you carry on without picking one. A skeleton
+holds the place while the suggestions are being generated. The first
+suggestion also becomes the placeholder of an empty input: the input grows to
+show a wrapped suggestion, up to the same height limit as a typed draft. Tab
+inserts it into the draft. Enter sends the draft.
 Enable **Suggest a next step** under **Settings → Models → Optional AI
 features**.
 
@@ -1524,6 +1532,20 @@ functions, and appear in the same turn's Trace. Web sources remain clickable
 in answers. Paired phone sessions using the PC inherit its provider
 configuration. Independent phone direct chat has its own configuration. See
 [provider cloud tools](CONFIG.md#provider-cloud-tools).
+
+Desktop chat tool rows and the live activity summary use the interface language for known tool names. External tool names retain their published labels. Trace keeps the tool IDs. A successful wait shows **Completed**. Expand it to see worker results. Timeouts and failed waits have their own labels.
+
+Desktop and Web Gateway tool cards show the tool title, any query description,
+and the status together. An available failure diagnostic appears below them.
+On failure, the cloud icon turns red against the standard card background and
+border. For a recognized FOFA alias, the card uses the interface language for
+the title and fills the query template with the public parameter value. A
+tool with a parameter and no template shows the value itself. A tool without a
+parameter, or a call without that value, has no query line. For other Gateway
+tools, the card shows the public wording and inputs supplied by the Gateway.
+The login record, account operation log, search request log and search request
+statistics tools are omitted from chat activity. Trace retains the published
+receipts.
 
 When a third-party Gateway conversation delegates work, each child has its
 own section in the conversation. Expand its thought to read the published

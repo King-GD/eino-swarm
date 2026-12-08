@@ -242,12 +242,17 @@ export function Composer({
   const submittingRef = useRef(false)
   const draftNeedsAttention = Boolean(durable.snapshot && (durable.snapshot.error || durable.snapshot.conflict || durable.snapshot.draft.state === "uncertain"))
   const disabled = readOnly || creatingThread || restoring || submitting || Boolean(durable.snapshot && (!durable.snapshot.loaded || durable.snapshot.busy || durable.snapshot.conflict || durable.snapshot.draft.state !== "editing"))
+  // The eligible prediction object, gated on everything that makes a ghost
+  // suggestion inappropriate right now. Tab-insert and the chip row below the
+  // last answer both read from this, so they agree on when a suggestion is
+  // live.
   const suggestion =
     predictionsOn && !running && !awaitingAnswer && !disabled && text.trim() === "" &&
     prediction && prediction.turnId !== dismissedPredictionTurn
-      ? prediction.text
-      : ""
-  const visibleSuggestion = !stopping && text === "" ? suggestion : ""
+      ? prediction
+      : undefined
+  const suggestionText = suggestion?.text ?? ""
+  const visibleSuggestion = !stopping && text === "" ? suggestionText : ""
   const [uploading, setUploading] = useState(false)
   const [armed, setArmed] = useState(false)
   const [adding, setAdding] = useState(false)
@@ -729,7 +734,7 @@ export function Composer({
                     ? t("composer.placeholderAsk")
                     : running
                       ? t("composer.placeholderRunning")
-                      : suggestion || t("composer.placeholder")
+                      : suggestionText || t("composer.placeholder")
             }
             className={cn(
               composerTextLayout,
@@ -822,7 +827,7 @@ export function Composer({
                 e.key === "Tab" && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey &&
                 !composingRef.current
               ) {
-                const insert = predictionToInsert(text, suggestion)
+                const insert = predictionToInsert(text, suggestionText)
                 if (insert) {
                   e.preventDefault()
                   setText(insert)

@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it } from "vitest"
 
 import {
   COMPOSER_FADE_AIR_PX,
-  COMPOSER_FADE_OVERHANG_PX,
   COMPOSER_FADE_OVERHANG_VAR,
   COMPOSER_PAD_VAR,
   COMPOSER_STAGE_ATTR,
@@ -42,15 +41,13 @@ describe("composerPadPx", () => {
 describe("syncComposerPad", () => {
   // The last turn has to be able to scroll out from under the box. A missing
   // stage is a unit-test render, not a hole in the real shell.
-  it("writes the dock plus join air onto the conversation stage", () => {
+  it("writes the dock plus join air onto the conversation stage without overriding the CSS fade overhang", () => {
     const { stage, child } = stageWithChild()
     syncComposerPad(child, 144)
     expect(stage.style.getPropertyValue(COMPOSER_PAD_VAR)).toBe(
       `${144 + COMPOSER_FADE_AIR_PX}px`,
     )
-    expect(stage.style.getPropertyValue(COMPOSER_FADE_OVERHANG_VAR)).toBe(
-      `${COMPOSER_FADE_OVERHANG_PX}px`,
-    )
+    expect(stage.style.getPropertyValue(COMPOSER_FADE_OVERHANG_VAR)).toBe("")
   })
 
   it("rounds a fractional height so the pad is a CSS pixel", () => {

@@ -1,4 +1,5 @@
 import { t, type Locale } from "./i18n"
+import { getFofaToolDisplay } from "./fofa-tool-display-config"
 
 export function parseCloudTool(text?: string): Record<string, unknown> {
   try {
@@ -10,7 +11,13 @@ export function parseCloudTool(text?: string): Record<string, unknown> {
   }
 }
 
-export function cloudToolSummary(tool: Record<string, unknown>, locale: Locale = "en"): string {
+export function gatewayToolDisplay(tool?: Record<string, unknown>) {
+  if (tool?.type === "aigateway.tool" && typeof tool.tool_name === "string") {
+    return getFofaToolDisplay(tool.tool_name)
+  }
+}
+
+export function gatewayToolHeading(tool: Record<string, unknown>, locale: Locale) {
   if (tool.type === "aigateway.tool" && typeof tool.tool_name === "string") {
     const labels = {
       started: "notice.gatewayToolStarted",
@@ -27,15 +34,16 @@ export function cloudToolSummary(tool: Record<string, unknown>, locale: Locale =
         using_tools: "notice.gatewayToolUsingTools",
         reviewing_results: "notice.gatewayToolReviewingResults",
       } as const
-      const name = tool.tool_name
-      if (status === "running" && (stage === "analyzing" || stage === "using_tools" || stage === "reviewing_results")) {
-        return t(locale, stages[stage], { name })
-      }
-      // A parameter event adds display details to the initial running row.
-      const label = status === "running" && typeof tool.arguments === "string" ? labels.started : labels[status]
-      return t(locale, label, { name })
+      const label = status === "running" && (stage === "analyzing" || stage === "using_tools" || stage === "reviewing_results")
+        ? stages[stage] : labels[status]
+      return { name: tool.tool_name, status: t(locale, label) }
     }
   }
+}
+
+export function cloudToolSummary(tool: Record<string, unknown>, locale: Locale = "en"): string {
+  const heading = gatewayToolHeading(tool, locale)
+  if (heading) return `${heading.name} · ${heading.status}`
   return t(locale, "notice.cloudTool", {
     type: typeof tool.type === "string" ? tool.type : "?",
     status: typeof tool.status === "string" ? tool.status : "?",

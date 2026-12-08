@@ -28,23 +28,20 @@ export function composerPadPx(dockHeight: number): number {
 }
 
 /** Keep the last message readable when the composer is painted on top of it.
- *  Height 0 is a jsdom layout, not a real box — leave the CSS fallback. */
+ *  Height 0 is a jsdom layout, not a real box — leave the CSS fallback.
+ *  Leave `--composer-fade-overhang` to stylesheets so transcript stages can
+ *  use a shorter fade than the default without an inline style shadowing it. */
 export function syncComposerPad(from: HTMLElement | null, height: number): void {
   const stage = from?.closest(`[${COMPOSER_STAGE_ATTR}]`)
   if (!(stage instanceof HTMLElement)) return
   if (height <= 0) return
   stage.style.setProperty(COMPOSER_PAD_VAR, `${composerPadPx(height)}px`)
-  stage.style.setProperty(
-    COMPOSER_FADE_OVERHANG_VAR,
-    `${COMPOSER_FADE_OVERHANG_PX}px`,
-  )
 }
 
 export function clearComposerPad(from: HTMLElement | null): void {
   const stage = from?.closest(`[${COMPOSER_STAGE_ATTR}]`)
   if (!(stage instanceof HTMLElement)) return
   stage.style.removeProperty(COMPOSER_PAD_VAR)
-  stage.style.removeProperty(COMPOSER_FADE_OVERHANG_VAR)
 }
 
 /** Grow the box with the draft. Skip while an IME is composing: `height:auto`

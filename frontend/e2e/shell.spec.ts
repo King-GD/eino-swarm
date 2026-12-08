@@ -376,10 +376,12 @@ test("the composer sits on the transcript without a dock hairline", async ({
   expect(Math.abs(plate!.slabH - plate!.rootH)).toBeLessThan(2)
   expect(Math.abs(plate!.fadeBottom - plate!.dockTop)).toBeLessThan(2)
   // The fade is as tall as the overhang the stage asks for; a transcript
-  // uses a shorter one than home, so compare against the live value.
+  // uses a shorter one than home so the last answer / next-step chips stay
+  // clear of the fade wash.
   const overhang = await stage.evaluate(el =>
     parseFloat(getComputedStyle(el).getPropertyValue("--composer-fade-overhang")))
   expect(overhang).toBeGreaterThan(0)
+  expect(overhang).toBeLessThanOrEqual(32)
   expect(Math.abs(plate!.fadeH - overhang)).toBeLessThan(1)
   // Default Textarea fill overflowed the rounded card and ate the top
   // corners. Nested composer chrome has to stay transparent.

@@ -50,7 +50,7 @@ afterEach(() => {
 describe("Composer next step", () => {
   it("inserts the placeholder on Tab and does not send it", () => {
     useApp.setState({
-      transcript: { ...emptyTranscript(), prediction: { text: suggestion, turnId: "tn_1" } },
+      transcript: { ...emptyTranscript(), prediction: { items: [suggestion], text: suggestion, turnId: "tn_1" } },
     })
     const onSend = vi.fn()
     renderComposer(onSend)
@@ -69,7 +69,7 @@ describe("Composer next step", () => {
 
   it("hides the suggestion when the setting is off or the draft is not empty", () => {
     useApp.setState({
-      transcript: { ...emptyTranscript(), prediction: { text: suggestion, turnId: "tn_1" } },
+      transcript: { ...emptyTranscript(), prediction: { items: [suggestion], text: suggestion, turnId: "tn_1" } },
       meta: { swarm: { composer_predictions: false } } as never,
     })
     renderComposer()

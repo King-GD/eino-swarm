@@ -238,7 +238,7 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 - 状态：active；类型：lifecycle / compatibility；作用范围：PC 和配对手机输入框、设置和可见回复结束后的一次辅助模型调用；关联功能：`F-146`。
 - 触发：一轮可见回复以完成结束，最终文本非空，不是安静的计划完成，且目标续跑、排队跟进或未读插话都没有立刻开始下一轮。使用该会话自己的模型，不带工具，限时 30 秒。默认开启。配置或设置里缺这个字段时保持开启；显式 false 才关闭。设置保存若省略该字段，保留已存储的选择，不能把缺字段当成关闭。
 - 展示：建议只作为空输入框的占位符。Tab 把它写入可编辑正文，不发送；回车才发送。输入框已有正文时不覆盖。Escape 只在本次页面里隐藏这一条。关闭开关后占位符消失，并且不再发起新的调用。
-- 身份：建议记录为 `composer_prediction`，归在产生它的 turn 上，进入 Trace，不进入消息历史，也不出现在下一轮模型输入里。无建议或调用失败只留下 Trace 错误，不把该 turn 改成失败，也不显示占位符。新一轮开始后，尚未落地的旧建议作废。手机只在空输入框上方显示已完成最新轮次的一条建议，点击／Tab 插入草稿，关闭或 Escape 隐藏；不显示聊天行，不覆盖正文、引用或附件，不自动发送。`catalog`／`refresh_catalog` 携带当前 PC 的 `composer_predictions`；显式 false 隐藏建议。历史分页和其他轮次的迟到建议不得取代当前轮次。
+- 身份：建议记录为 `composer_prediction`，归在产生它的 turn 上，进入 Trace，不进入消息历史，也不出现在下一轮模型输入里；`text` 是 1–3 条建议的 JSON 数组，旧记录为纯文本并按单条读取。无建议或调用失败只留下 Trace 错误，不把该 turn 改成失败，也不显示占位符。新一轮开始后，尚未落地的旧建议作废。PC 在该条回复下方显示最多三条建议标签，只有最新一轮可点击，点击即直接发送；生成期间显示骨架占位，继续对话后整行消失。手机只在空输入框上方显示已完成最新轮次的第一条建议，点击／Tab 插入草稿，关闭或 Escape 隐藏；不显示聊天行，不覆盖正文、引用或附件，不自动发送。`catalog`／`refresh_catalog` 携带当前 PC 的 `composer_predictions`；显式 false 隐藏建议。历史分页和其他轮次的迟到建议不得取代当前轮次。
 - 实现 `internal/engine/composer_prediction.go`。证据：`internal/engine/composer_prediction_test.go`、`internal/config/config.go`、`internal/server/settings.go`、`internal/server/composer_prediction_settings_test.go`、`frontend/src/lib/composer-prediction.ts`、`frontend/src/lib/transcript-trace.ts`、`frontend/src/components/app/composer.tsx`、`frontend/e2e/composer-prediction.spec.ts`、`mobile/src/lib/transcript.ts`、`mobile/src/lib/composer-prediction.test.ts`、`mobile/e2e/composer-prediction.spec.ts`。
 
 ## C-038 Agent edits to the current project description
@@ -896,8 +896,8 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
   - 云端工具与实际 Agent 本地函数声明合并；只有 function_call 进入本地工具调度，云端 *_call 不能伪造成本地调用、spawn 或本地成功回执。
   - 云端调用状态同模型请求归属原 turn/agent/provider/model，保存在 `builtin_tool` 事件，并可通过一 ID Trace 重建；同请求中重复的同 ID/状态不重复计数。quiet 定时检查保持 Chat 安静，同时在 Trace Full log 保留收据。流式失败或取消不得伪造完成。
   - PC 主管仅在已授权的 Responses 对话来源声明 `tool_events_version: "2"` 时请求网关工具事件。收到后校验响应请求 ID 与调用生命周期，立即持久化并推送公开工具名和开始、完成、失败或取消状态。同名并发调用按请求与调用 ID 独立展示。事件不执行本地工具，不额外计量模型调用。缺失或未知版本不开启。
-  - 聊天卡片标题使用网关发布的工具名（包含已生效的别名）及其状态。已批准的提示模板作为详情使用；没有模板时最多摘要两个已公开标量，优先显示文字，过长值截短，跳过无法安全呈现的超精度数字。仅别名工具可显示批准的固定说明。配对和独立手机使用同一参数摘要规则。公开事件与 PC Trace 保存原有数据。
-  - 已匹配调用的 v2 `failed` 生命周期可携带公开 `error_code` 和有界 `message`。PC 保存为 `error_code` 和 `error_message`，桌面、Web、配对手机和独立手机在原工具行保留操作说明及失败详情，重开后仍可查看。工具失败是独立的调用结果，回合状态由 Responses 终态决定。
+  - 桌面和 Web 聊天按 Gateway `tool_name` 中发布的 FOFA 别名匹配前端配置。标题和查询模板使用当前界面语言。模板只填入 `tool_arguments.v2` 中标记 `default_display: true` 的已配置参数。有值而缺少当前语言模板时直接显示参数值，未配置参数或缺值时省略查询行（`meta`、`tag`、`behavior`、`behavior_001`–`behavior_007`、`behavior_009`、`behavior_011`、`tag_001`、`tag_002`、`tag_007` 仅展示标题与状态，不展示参数行或折叠工具输入，PC Trace 保留原始公开回执）。别名未匹配时显示 Gateway 提供的公开文案和参数。配对和独立手机仍优先显示 Gateway 提示模板，缺模板时显示参数摘要。证据见 `frontend/src/lib/fofa-tool-display-config.ts`、`frontend/e2e/gateway-tool-events.spec.ts`。
+  - 已匹配调用的 v2 `failed` 生命周期可携带公开 `error_code` 和有界 `message`。PC 保存为 `error_code` 和 `error_message`。可见工具行保留状态、适用的操作说明和失败详情，重开后仍可查看。工具失败是独立的调用结果，回合状态由 Responses 终态决定。
   - PC 主管收到首次有效的托管工具开始回执后，本次模型流失败不触发通用模型重试、上下文溢出重试或目标自动续跑。远端迭代上限保留为远端失败。已完成的工具仍保留其独立回执。Trace 保留本次请求 ID 和原始失败原因，迟到的 Stop 保留已解析终态。跨请求或不完整回执仍走普通模型恢复规则。已协商托管事件的请求在首字节超时时保留原错误和预算，因为该 POST 可能已抵达网关。
   - 手机直连 Gateway Responses 以完整且状态为 `completed` 的响应确认完成并释放流；缺少该终态的 EOF 或单独 `[DONE]` 保留为不完整。完成快照按正文和推理各自补齐未收到的增量。切换到 Chat Completions 需要明确的端点或参数兼容拒绝，响应头丢失无法确认服务端是否已经接收 POST。
   - 网关委托的 `agent` 生命周期标识与 `parent_call_id` 在实时流和重放中保留。子智能体观察按 `(request_id, call_id)` 归属，按 `event_index` 接收 `agent_reasoning.v2` 与 `agent_output.v2` 片段。思考、工具和 Markdown 回答按各子智能体的执行顺序展示，思考可独立折叠。主智能体的正文和思考仍来自标准流；子智能体回执不进入主智能体的显示正文或模型续接历史。接入只公开阶段时，卡片显示该阶段与可见工具。旧回执按已有字段降级。

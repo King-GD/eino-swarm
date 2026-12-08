@@ -271,6 +271,11 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Added
 
+- Up to three next-step suggestions after each PC reply, shown as chips under
+  that answer. Only the latest turn's chips stay clickable, and a click sends
+  that message; the empty input's placeholder still offers the first one for
+  Tab. A skeleton holds the row while they are generated, and the phone keeps
+  offering its single draft.
 - Configure separate Chinese and English voices in the Read aloud model
   settings. A selection uses the detected language for all its segments and
   falls back to the default voice when a language choice is unset.
@@ -280,7 +285,6 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - Work records offers **Subjects and relationships**, which displays named
   subjects before looking for explicit relationships. **Enrich from text** remains available for corrections
   to existing relationships and to-dos.
-
 - Skill evaluation can compare frozen catalog variants and audit recorded
   task reads by catalog and revision. Maintenance reads leave task usage counts
   unchanged.
@@ -432,6 +436,12 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   own quote before it can bypass verification against local scheduling state.
 
 ### Changed
+
+- Desktop and Web chat localize FOFA tool titles and query descriptions using
+  the Gateway alias and public arguments. Four account audit tools are hidden
+  from chat activity. Trace retains the published receipts. Gateway cards put
+  the title, description and status together, with failure details below and a
+  red cloud icon on the standard card background and border.
 
 - Desktop and Web Work records use one dropdown to switch between the current
   task and project graphs.

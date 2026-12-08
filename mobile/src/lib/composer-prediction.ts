@@ -1,4 +1,4 @@
-import type { ComposerPrediction } from "../../../frontend/src/lib/composer-prediction"
+import { parsePredictionItems, type ComposerPrediction } from "../../../frontend/src/lib/composer-prediction"
 import type { RemoteEvent, ThreadDetail } from "./rpc"
 
 const resetKinds = new Set(["user_message", "turn", "goal_continued", "plan_implemented", "schedule_fired", "resumed", "restart_resumed"])
@@ -27,8 +27,11 @@ export function phonePrediction(events: RemoteEvent[], detail: ThreadDetail, ena
       if (!completed) prediction = undefined
     }
     if (event.kind === "composer_prediction" && event.turn_id === latest && completed) {
-      const text = event.text.trim()
-      prediction = text && !event.err ? { text, turnId: latest } : undefined
+      // The PC records up to three suggestions as one JSON array. The phone
+      // still offers a single draft, so it takes the first item; the rest are
+      // there for the chip row when the phone grows one.
+      const items = parsePredictionItems(event.text)
+      prediction = items.length > 0 && !event.err ? { items, text: items[0], turnId: latest } : undefined
     }
   }
   // An older page alone cannot supersede a newer detail snapshot.
