@@ -255,6 +255,7 @@ export const en = {
   "ask.needsYou": "Your answer needed",
   "ask.hint": "Pick an option to continue.",
   "ask.other": "Other",
+  "ask.recommendedSuffix": " (Recommended)",
   "ask.otherPlaceholder": "Type another answer",
   "ask.submit": "Submit",
 

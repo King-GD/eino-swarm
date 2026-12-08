@@ -3404,6 +3404,9 @@ The engine validates a manager question before admitting its waiter. It
 normalizes one model-supplied reserved `other` option to the host's free-text
 choice and requires two to four ordinary options. The durable `ask_ready`
 event carries the normalized questions and the original turn and call IDs.
+A valid `recommended_option_id` places that option first. Its description
+supplies the rationale, and clients localize the recommendation suffix for
+display. An absent or unmatched ID leaves the original options in order.
 Desktop and paired phone render the pending form from that event, or from
 `ask_recovered` after recovery. The desktop transcript keeps one question
 per turn and call ID even when a live parameter preview arrives after

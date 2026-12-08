@@ -124,7 +124,7 @@ test("a late question preview leaves one answered card and closes its form", asy
   const receipt = transcript.getByTestId("ask-card")
   await expect(findCount).toHaveText("1 / 1 results")
   await expect(receipt.getByText(question, { exact: true })).toBeVisible()
-  const answer = "Prefer the safer path (Recommended)"
+  const answer = "Prefer the safer path"
   await find.fill(answer)
   await expect(findCount).toHaveText("1 / 1 results")
   await expect(receipt.getByText(answer, { exact: true })).toBeVisible()
@@ -153,21 +153,28 @@ test("a choice without an option id survives reload and resumes the same turn", 
   const call = events.find((event) => event.kind === "tool_call" && event.text.startsWith("ask_user("))
   expect(call?.tool_call_id).toBeTruthy()
   const args = JSON.parse(call!.text.slice("ask_user(".length, -1)) as { questions: { options: { id?: string; label: string }[] }[] }
-  expect(args.questions[0].options[1]).not.toHaveProperty("id")
+  expect(args.questions[0].options[0]).not.toHaveProperty("id")
   expect(args.questions[0].options[2]?.id).toBe("other")
   const ready = events.filter((event) => event.kind === "ask_ready")
   expect(ready).toHaveLength(1)
   expect(ready[0].tool_call_id).toBe(call?.tool_call_id)
-  const chosenLabel = args.questions[0].options[1].label
+  const chosenLabel = args.questions[0].options[0].label
   const ask = page.getByTestId("composer-dock").getByTestId("ask-card")
+  const options = ask.getByRole("radio")
+  const recommended = options.first()
   await page.screenshot({ path: info.outputPath("missing-option-id-live.png"), animations: "disabled" })
   await expect(ask).toBeVisible()
-  await expect(ask.getByRole("radio")).toHaveCount(3)
+  await expect(options).toHaveCount(3)
+  await expect(recommended).toHaveAccessibleName("Prefer the safer path (Recommended)")
+  await expect(recommended).toHaveAccessibleDescription("Makes the change easier to reverse.")
+  await expect(recommended).toHaveAttribute("aria-checked", "false")
+  await expect(ask.getByTestId("ask-submit")).toBeDisabled()
   await expect(ask.getByRole("radio", { name: chosenLabel, exact: true })).toBeVisible()
 
   await reloadOpenConversation(page)
   await expect(statusBadge(page)).toContainText("Your turn")
-  await expect(ask.getByRole("radio")).toHaveCount(3)
+  await expect(options).toHaveCount(3)
+  await expect(recommended).toHaveAccessibleName("Prefer the safer path (Recommended)")
   await page.screenshot({ path: info.outputPath("missing-option-id-replayed.png"), animations: "disabled" })
   await ask.getByRole("radio", { name: chosenLabel, exact: true }).click()
   await ask.getByTestId("ask-submit").click()

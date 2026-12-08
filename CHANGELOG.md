@@ -25,6 +25,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   conversation's effective model.
 - Settings shows localized tool titles ahead of their stable tool IDs, and
   backup, model and editor controls keep one width and reach a narrow window.
+- Multiple-choice questions show the recommended option first, with a
+  localized parenthetical label and a short reason.
 - Account details show the avatar, account name and connection state together,
   and the account menu marks each action with an icon.
 - The account portrait's triple-click mode entry asks first and names the target

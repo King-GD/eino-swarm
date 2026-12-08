@@ -454,6 +454,7 @@ export const en = {
   "ask.submitted": "Submitted, waiting to continue",
   "ask.failed": "Could not submit. Try again.",
   "ask.other": "Other",
+  "ask.recommendedSuffix": " (Recommended)",
 
   "err.net.down":
     "Can't reach this PC. The server may be off, or the network blocked the socket. Retry reconnects without unlinking. ({reason})",
