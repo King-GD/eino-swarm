@@ -17,7 +17,7 @@ import { generateIdentity, respond } from "./crypto"
 import { bytesToB64url, bytesToHex, utf8 } from "./bytes"
 import { marshalFrame, TYPE_DATA, TYPE_HANDSHAKE, TYPE_LABEL, TYPE_PUNCH_PING, unmarshalFrame } from "./frame"
 import { hubDeviceFields } from "./device"
-import { OpAnswer, OpClients, OpFileChunk, OpHello, OpList, OpRefreshCatalog, OpSend, OpSideChat, OpSideChatDelta, PROTOCOL_V } from "./rpc"
+import { OpAnswer, OpClients, OpFileChunk, OpHello, OpList, OpRefreshCatalog, OpSearchThreads, OpSend, OpSideChat, OpSideChatDelta, PROTOCOL_V } from "./rpc"
 import type { LANAdapter } from "./lan-stream"
 import type { LANControl } from "./lan-transport"
 
@@ -548,6 +548,8 @@ describe("reliable LAN route", () => {
 
       const read = pair.link.rpc({ op: OpList })
       const requestRead = pair.native.sent.at(-1)!
+      const search = pair.link.rpc({ op: OpSearchThreads, query: "archival review" }, { dropOnTimeout: false })
+      const requestSearch = pair.native.sent.at(-1)!
       const write = pair.link.rpc({ op: OpSend, thread_id: "t", text: "send once" })
       const requestWrite = pair.native.sent.at(-1)!
       const unconfirmed = pair.link.rpc({ op: OpAnswer, thread_id: "t", call_id: "c", text: "answer once" })
@@ -566,6 +568,7 @@ describe("reliable LAN route", () => {
       const recovered = pair.readRelay()
       expect(recovered).toMatchObject([
         { op: OpList, id: requestRead.id },
+        { op: OpSearchThreads, id: requestSearch.id, query: "archival review" },
         { op: "lan_control", lan: { type: "receipt", nonce: requestWrite.id } },
         { op: "lan_control", lan: { type: "receipt", nonce: requestAnswer.id } },
       ])
@@ -573,10 +576,12 @@ describe("reliable LAN route", () => {
       expect(restored).toHaveBeenCalledOnce()
       pair.native.deliver({ v: 1, id: requestRead.id, ok: false })
       pair.replyRelay({ v: 1, id: requestRead.id, ok: true, path: "direct" })
+      pair.replyRelay({ v: 1, id: requestSearch.id, ok: true, search_hits: [] })
       pair.replyRelay(control({ type: "receipt_result", nonce: requestWrite.id,
         receipt: { v: 1, id: requestWrite.id, ok: true } }))
       pair.replyRelay(control({ type: "receipt_missing", nonce: requestAnswer.id }))
       await expect(read).resolves.toMatchObject({ ok: true })
+      await expect(search).resolves.toMatchObject({ ok: true, search_hits: [] })
       await expect(write).resolves.toMatchObject({ ok: true })
       await noAnswerProof
       expect(unconfirmedNotice).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ op: OpAnswer, id: requestAnswer.id }))

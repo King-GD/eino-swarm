@@ -39,7 +39,6 @@ import type {
 import { parseSlashSubmit } from "../../../frontend/src/lib/slash-core"
 import {
   OpCancelWait,
-  OpMore,
   OpOpen,
   OpResumeGoal,
   OpRunNow,
@@ -77,7 +76,7 @@ import {
   type SavedLink,
 } from "@/lib/store"
 import { mergeCompletion, readInbox, useCompletionRead } from "@/lib/completion-read"
-import { useInboxRefresh } from "@/lib/inbox-refresh"
+import { loadMoreInbox, useInboxRefresh } from "@/lib/inbox-refresh"
 import { usePhoneVisibility } from "@/lib/phone-visibility"
 import { useTranscriptVisibility, type TranscriptWatch } from "@/lib/use-transcript-visibility"
 import { openPhoneThread } from "@/lib/open-thread"
@@ -127,6 +126,7 @@ export function PhoneApp() {
   const [running, setRunning] = useState<RunningView[]>([])
   const [more, setMore] = useState(false)
   const [groups, setGroups] = useState<InboxGroupState[]>([])
+  const [inboxRevision, setInboxRevision] = useState("")
   const [loadingGroup, setLoadingGroup] = useState("")
   const [loadingMore, setLoadingMore] = useState(false)
   const startup = useEngineStartup(link)
@@ -144,6 +144,7 @@ export function PhoneApp() {
   const managerVisible = useRef(true)
   const onReadVisibility = useCallback((visible: boolean) => { managerVisible.current = visible; setTranscriptVisible(visible) }, [])
   const inboxRef = useRef(emptyInbox())
+  const inboxGeneration = useRef(0)
   const moreBusy = useRef(false)
   const linkRef = useRef<RemoteLink | null>(null)
   const viewRef = useRef<PhoneView>(view)
@@ -218,7 +219,9 @@ export function PhoneApp() {
   }
 
   const resetRoster = () => {
+    inboxGeneration.current += 1
     inboxRef.current = emptyInbox()
+    setInboxRevision("")
     rosterFp.current = ""
     moreBusy.current = false
     setLoadingMore(false)
@@ -243,11 +246,12 @@ export function PhoneApp() {
     const next = refreshed ?? reduceInbox(inboxRef.current, resp, append ? "append" : "replace", group)
     const merged = inboxThreads(next)
     const groupSig = next.groups.map((g) => `${g.id}:${g.more ? 1 : 0}:${g.cursor}`).join(",")
-    const fp = rosterFingerprint(next.projects, merged, next.running, next.more, `${next.cursor}|${groupSig}`, next.attention)
+    const fp = rosterFingerprint(next.projects, merged, next.running, next.more, `${next.cursor}|${groupSig}`, next.attention, next.inboxRevision)
     takeHostName(resp)
+    inboxRef.current = next
     if (!append && fp === rosterFp.current) return
     rosterFp.current = fp
-    inboxRef.current = next
+    if (next.inboxRevision) setInboxRevision(next.inboxRevision)
     setError(undefined)
     setProjects(next.projects)
     setThreads(merged)
@@ -257,7 +261,7 @@ export function PhoneApp() {
     setGroups(next.groups)
   }
 
-  const refreshInbox = useInboxRefresh({ link: linkRef, window: inboxRef, onError: setError,
+  const refreshInbox = useInboxRefresh({ link: linkRef, window: inboxRef, generation: inboxGeneration, onError: setError,
     onPage: (page, next, target) => applyList(page, false, target, undefined, next) })
 
   const attachPush = (next: RemoteLink) => {
@@ -417,7 +421,7 @@ export function PhoneApp() {
 
   const fail = (e: unknown) => setError(connectionError(e))
 
-  const openThread = async (id: string) => {
+  const openThread = async (id: string, searchTitle?: string) => {
     const target = linkRef.current
     if (!target?.alive()) {
       setError(connectionError(new LinkFault("offline", "network")))
@@ -425,7 +429,7 @@ export function PhoneApp() {
       return
     }
     if (viewRef.current.threadId !== id) {
-      commitView(openView(detailFromListing(id, running, threads)))
+      commitView(openView(detailFromListing(id, running, threads, searchTitle)))
     }
     if (await openThreadOn(target, id)) {
       completionRead.request(target, id, viewRef.current.detail?.completed_seq ?? 0)
@@ -520,37 +524,10 @@ export function PhoneApp() {
     }
   }
 
-  const loadMore = async (group?: string) => {
-    const target = linkRef.current
-    if (!target?.alive() || moreBusy.current) return
-    const section = group ? inboxRef.current.groups.find((g) => g.id === group) : undefined
-    if (group) {
-      if (!section?.more) return
-    } else if (!inboxRef.current.more) {
-      return
-    }
-    moreBusy.current = true
-    if (group) setLoadingGroup(group)
-    else setLoadingMore(true)
-    try {
-      applyList(
-        await target.rpc({
-          op: OpMore,
-          cursor: group ? section?.cursor : inboxRef.current.cursor,
-          group,
-        }),
-        true,
-        target,
-        group,
-      )
-    } catch (e) {
-      fail(e)
-    } finally {
-      moreBusy.current = false
-      setLoadingMore(false)
-      setLoadingGroup("")
-    }
-  }
+  const loadMore = (group?: string) => loadMoreInbox({
+    link: linkRef, window: inboxRef, busy: moreBusy, generation: inboxGeneration, setLoadingGroup, setLoadingMore, onError: fail,
+    onPage: (page, target, section) => applyList(page, true, target, section),
+  }, group)
 
   const loadOlder = async (turnId?: string): Promise<number | undefined> => {
     const target = linkRef.current
@@ -964,6 +941,8 @@ export function PhoneApp() {
       <div className="min-h-0 flex-1">
         <HomeScreen
           pcLink={link}
+          dataGeneration={startup?.data_generation}
+          inboxRevision={inboxRevision}
           onCheckHostUpdate={updateHost && link?.alive() ? hostUpdate.checkNow : undefined}
           key={locale}
           hosts={hosts}
@@ -981,7 +960,7 @@ export function PhoneApp() {
           reconnecting={reconnecting}
           connecting={busy || reconnecting}
           error={!link ? error : undefined}
-          onOpen={(id) => void openThread(id)}
+          onOpen={(id, title) => void openThread(id, title)}
           onNewChat={(projectId) => {
             setComposeProject(projectId)
             setComposing(true)

@@ -109,6 +109,11 @@ describe("detailFromListing", () => {
       id: "missing",
       title: "missing",
     })
+    expect(detailFromListing("unloaded", [], [], "Found in the PC history")).toMatchObject({
+      id: "unloaded",
+      title: "Found in the PC history",
+    })
+    expect(detailFromListing("a", [], [thread("a", false)], "Older title").title).toBe("thread a")
   })
 
   // A parked wait's row carries the thread's summary as its line. Reading
@@ -139,6 +144,12 @@ describe("rosterFingerprint", () => {
     expect(rosterFingerprint(projects, threads, [run("a", { action: "read", project_id: "p" })], false, "")).not.toBe(
       a,
     )
+  })
+
+  it("observes PC membership changes outside the loaded window", () => {
+    const threads = [thread("unchanged", false)]
+    const before = rosterFingerprint([], threads, [], false, "", [], "before")
+    expect(rosterFingerprint([], threads, [], false, "", [], "after")).not.toBe(before)
   })
 
   it.each(["running", "waiting"] as const)("refreshes an attention-only row entering and leaving %s", (activity) => {

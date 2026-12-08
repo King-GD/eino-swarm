@@ -98,6 +98,7 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	if err := s.ensureSearch(); err != nil {
+		_ = sqlDB.Close()
 		return nil, err
 	}
 	// Pre-Nuwa inserts omitted the nullable project_id column. Concrete values

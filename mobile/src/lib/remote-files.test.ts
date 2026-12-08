@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 
 import type { RemoteLink } from "./link"
-import { listWorkspaceFiles, maxInlinePreviewBytes, maxPhoneFileBytes, previewKind, readWorkspaceFile } from "./remote-files"
+import { listWorkspaceFiles, listWorkspaceView, maxInlinePreviewBytes, maxPhoneFileBytes, previewKind, readWorkspaceFile } from "./remote-files"
 import type { RemoteResponse } from "./rpc"
 
 function link(responses: Partial<RemoteResponse>[]) {
@@ -34,6 +34,31 @@ describe("phone workspace files", () => {
     expect(remote.rpc).toHaveBeenNthCalledWith(2, {
       op: "files", thread_id: "t1", directory: "notes", text: "md", cursor: "1",
     })
+  })
+
+  it("restarts an invalidated file listing at its first page within the original scope", async () => {
+    const row = (name: string) => ({ path: `reports/${name}`, name, size: 1, dir: false, modified: "", uploaded: false })
+    const view = { root: "project-root", isolated: false, has_project: true }
+    const remote = link([
+      { file_view: view, files: [row("deleted.md"), row("kept.md")], more: true, next: "before" },
+      { ok: false, code: "file_listing_changed" },
+      { file_view: view, files: [row("added.md"), row("kept.md")], more: true, next: "after" },
+      { file_view: view, files: [row("later.md")] },
+    ])
+    const got = await listWorkspaceView(remote, "t1", "reports", "", { scope: "project" })
+    expect(got.files.map((file) => file.name)).toEqual(["added.md", "kept.md", "later.md"])
+    expect(remote.rpc).toHaveBeenNthCalledWith(3, {
+      op: "files", thread_id: "t1", directory: "reports", cursor: undefined, text: undefined,
+      file_scope: "project", file_root: view.root,
+    })
+  })
+
+  it("reports a continuously changing listing without accumulating partial results", async () => {
+    const first = { files: [], more: true, next: "continuation" }
+    const changed = { ok: false, code: "file_listing_changed" }
+    const remote = link([first, changed, first, changed, first, changed])
+    await expect(listWorkspaceFiles(remote, "t1")).rejects.toMatchObject({ code: "file_listing_changed" })
+    expect(remote.rpc).toHaveBeenCalledTimes(6)
   })
 
   it("reassembles bounded chunks and rejects a stalled or oversized response", async () => {

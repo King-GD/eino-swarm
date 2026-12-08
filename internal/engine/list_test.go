@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 )
 
@@ -148,11 +149,10 @@ func TestSearchFilesReturnsEveryMatchAndSkipsHiddenTrees(t *testing.T) {
 	}
 }
 
-func TestFileSearchReusesAFinishedScanUntilTheRootIsListedAgain(t *testing.T) {
+func TestFileSearchReusesUnchangedDirectoriesAndFindsNestedChanges(t *testing.T) {
 	// A project workspace can hold hundreds of thousands of listed names.
-	// Walking it again on every keystroke is the wait the Files panel shows.
-	// A finished scan has to answer the next query, and a later file stays
-	// out of that answer until the root is listed again.
+	// Nearby search terms can reuse the path list while unchanged, but an
+	// external nested write must be visible even without listing the root.
 	e := newTestEngine(t)
 	th, _ := e.CreateThread("", "", "")
 	root := e.TaskFileDir(th.ID)
@@ -163,6 +163,11 @@ func TestFileSearchReusesAFinishedScanUntilTheRootIsListedAgain(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(notes, "keep.txt"), []byte("ab"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	var scans atomic.Int32
+	e.scanWorkspace = func(ctx context.Context, workspace string) (workspaceListing, error) {
+		scans.Add(1)
+		return scanListedPaths(ctx, workspace)
+	}
 
 	got, err := e.SearchFiles(context.Background(), th.ID, "keep")
 	if err != nil {
@@ -171,30 +176,19 @@ func TestFileSearchReusesAFinishedScanUntilTheRootIsListedAgain(t *testing.T) {
 	if len(got) != 1 || got[0].Path != "notes/keep.txt" || got[0].Size != 2 {
 		t.Fatalf("first search = %+v", got)
 	}
+	if got, err := e.SearchFiles(context.Background(), th.ID, "Keep"); err != nil || len(got) != 1 || scans.Load() != 1 {
+		t.Fatalf("unchanged search = %+v, %v, scans=%d", got, err, scans.Load())
+	}
 
 	if err := os.WriteFile(filepath.Join(notes, "keep-later.txt"), []byte("c"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.ListFiles(th.ID, "notes"); err != nil {
-		t.Fatal(err)
-	}
-	stale, err := e.SearchFiles(context.Background(), th.ID, "keep-later")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(stale) != 0 {
-		t.Fatalf("search reused a scan that already saw the later file: %+v", stale)
-	}
-
-	if _, err := e.ListFiles(th.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	fresh, err := e.SearchFiles(context.Background(), th.ID, "keep-later")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(fresh) != 1 || fresh[0].Path != "notes/keep-later.txt" || fresh[0].Size != 1 {
-		t.Fatalf("search after listing the root = %+v", fresh)
+	if len(fresh) != 1 || fresh[0].Path != "notes/keep-later.txt" || fresh[0].Size != 1 || scans.Load() != 2 {
+		t.Fatalf("search after nested change = %+v, scans=%d", fresh, scans.Load())
 	}
 }
 

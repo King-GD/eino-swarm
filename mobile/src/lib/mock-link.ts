@@ -14,6 +14,7 @@ import { MockGraphs, mockGraphMeta } from "./mock-graph"
 export { mockSavedLink, wantsMock, mockTickMs, mockPauseOpenMs } from "./mock-link-timing"
 import { mockOutputFiles } from "./mock-files"
 import { mockPCTimeouts } from "./mock-pc-timeouts"
+import { mockSearchReply, mockSearchThread } from "./mock-thread-search"
 import { mockFileRPC } from "./mock-file-rpc"
 import { mockWake, quietCheckSteps, quietWaitHistory, runQuietCheck } from "./mock-quiet-wait"
 import { iterationLimitHistory, iterationSnapshotOnly, mockAwaitingContinue, mockContinueIteration } from "./mock-iteration-limit"
@@ -81,18 +82,17 @@ import { stopReplayEnd, stopReplayStart } from "./mock-stop-replay"
 /** A phone with no PC in reach. The walkthrough host answers the same ops
  *  with the same shapes, so the inbox and a conversation can be driven in a
  *  browser and in Playwright. No network, no model, no storage.
- *
  *  Conversations live on the host, not on a link, because one PC seen down
  *  two sockets is still one PC — and React's strict mode opens two. */
 
 type Watcher = { threadID: string; deliver: (resp: RemoteResponse) => void }
-
 export class MockHost {
   readonly productMode = new MockProductMode()
   readonly projects = new MockProjects()
   readonly graphs = new MockGraphs((fn, delay) => this.later(fn, delay))
   private createdAt = Date.now()
   private threads = threadSeed()
+  readonly searchThread = mockSearchThread()
   private watchers = new Set<Watcher>()
   private timers = new Set<number>()
   private seq = 0
@@ -384,7 +384,7 @@ export class MockHost {
   }
 
   find(id: string): MockThread | undefined {
-    return this.threads.find((th) => th.id === id)
+    return this.threads.find((th) => th.id === id) ?? (this.searchThread?.id === id ? this.searchThread : undefined)
   }
 
   listing(first = false) {
@@ -977,7 +977,7 @@ export class MockLink {
         return this.ok({ id })
       }
       default:
-        return { ...this.ok({ id }), ok: false, code: "unknown_op" }
+        return this.ok({ id, ...mockSearchReply(req, this.host.searchThread) })
     }
   }
 

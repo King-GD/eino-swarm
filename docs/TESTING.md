@@ -15,6 +15,29 @@ The packaged XCTest `mobile/e2e/ios-inbox-search.swift` checks header, matching
 row, search and New chat bounds against the iOS keyboard, then confirms query
 and layout recovery after dismissal. Use `history=compact` with the offline iOS fixture.
 
+For paired inbox history search, `internal/remote/thread_search_test.go`
+exercises real encrypted relay and direct links. It checks an older body-only
+hit, archived and tool-only exclusions, the frame budget and superseded queries. The real-pair
+case in `mobile/e2e/conversation-open.spec.ts` searches beyond the first page
+and opens the matching transcript in Chromium and iPhone WebKit.
+The packaged WebView tests in `mobile/e2e/ios-inbox-search.swift` select a
+loaded result and an unloaded history result while the keyboard is visible.
+Use `history=compact&inbox-search=history` on the offline fixture.
+
+The follow-up regression in `mobile/e2e/conversation-open.spec.ts` queries the
+same long conversation from Desktop HTTP and the paired phone, including a
+keyword saved after the former index limit. It also deletes an expanded inbox
+row over the real PC API, waits for phone refresh, and pages from the repaired
+cursor. A separate case deletes a history-only result while the search text
+stays in place. `internal/store/search_long_test.go` exercises an older database schema,
+failed repair and retry, FTS and short Unicode queries.
+
+`mobile/e2e/lan-direct.spec.ts` changes the filesystem after the first file
+page travels over pinned TLS. It compares the loaded inventory with the real
+directory after the phone reloads and checks a new nested matching path
+without refreshing the root. `internal/remote/files_mutation_test.go` covers
+the same restart protocol at the sealed host boundary.
+
 Current phone regression fixtures declare negotiated source capabilities and paired
 LOCAL policy explicitly. Cached PC audio alone does not authorize Gateway audio;
 an unavailable cache may still leave a disabled Gateway snapshot. Connection tests
@@ -759,8 +782,9 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   the clear request while a separate HTTP request moves the conversation,
   verifies the server conflict, and observes the panel switching owners.
   One case hides a kind from the real legend, restores it with **Show all
-  kinds** and folds the branch from the badge position the `__graphScene` hook
-  reports, asserting the `__graphHidden` set each time. It also checks that a
+  kinds**. It waits for the root to settle across consecutive frames, hovers
+  the root and clicks the settled badge position from `__graphScene`. It checks
+  the `__graphHidden` set after both fold and unfold. It also checks that a
   wheel gesture can zoom after the legend changes links without changing the
   node count, and checks arrow-key focus and Escape in the full-screen menu.
   The panel checks that hovering shows the subject name on the canvas and
@@ -5477,7 +5501,7 @@ otherwise require a model endpoint or API key.
 | HTTP tests | every endpoint, SSE replay and resume, the tail log page (`GET /log`, including the live-edge roster sidecar), one worker's log (`GET /agents/:agent/log`), upload path traversal, restart recovery (leftover turns, in-flight sub-agents, and the follow-up queue continue; in-flight tools are closed), PTY terminals (`GET /terminal`, same-origin / loopback Origin, DNS-rebind Host refused, project cwd), phone pairing status/token/offer (`/api/remote/*`, token never echoed), conversation search (`GET /api/search` finds a body the title does not contain; embeddings stay off until a model is pinned), SPA freeze (a Vite rebuild of `dist/` cannot steal hashed JS from a live window; a missing `/assets/*` file is 404 text, not the HTML shell) | `go test ./internal/server/` |
 | Front-end unit tests | the event reducer that turns the stream into blocks, the store's conversation targeting, quoting selected transcript text into the composer (count chip at rest, hover to read/edit/drop; tagged `<selected_text>` / `<user_request>` on send; Copy message without the wire tags; the Add to chat snapshot surviving a live stream), clipboard image paste, copying transcript text when the Clipboard API refuses (copy event plant, not a silent execCommand true), file drop onto the composer, find-in-conversation matching (count vs a paint window so a live turn does not freeze), http(s) links leaving the window, sidebar drag order (title drag after 8px, first click still opens), the search control's screen-reader name and the build number staying out of the list column, Scheduled inbox / wake banner / notice Run now and cancel / live waits sort first and show prompt / Swarm schedule caps, chrome i18n (`en`/`zh` key parity, locale persist through settings), appearance tokens (`font` / `ui_font_size` / `font_size` / `content_width` / `transcript_mode` / `palette`, directory density), tail-first history pages (`thread-log` / `thread-history` / `use-history-window` / `use-turn-jump`), dismissible settings toasts, ⌘K palette body search (`thread-search` / `palette.test`, stale hits cleared while the next query is in flight), semantic-search settings (off until a model is named) | `cd frontend && npm test` |
 | End-to-end | a real browser against a real server: conversation, streaming, sub-agents, files, settings (including the per-note memory cap), theme, chrome language, font and conversation width, directory rows tracking UI size, scheduled inbox / wake banner, Phone settings without a pairing QR (Bound phones paints a reported model) | `cd frontend && npm run e2e` |
-| Phone unit tests | Capacitor iOS/Android apps exist with camera permission and no native override of the configurable Gateway or QR-selected Hub; offer URI parse, Noise session, scan/paste screen, live viewfinder (frame, sweeping beam, chime on a pairlink QR), saved-ticket host chips + connecting skeleton (not the scan form), multiple tickets, computer name from `hello`/`list` `host` (not the hub hostname), slim list, resume picker (live turn / last thread / parked wait), compact transcript / watch session (goal flags + waiting), ticket-socket keepalive and reconnect banner, goal/wait banners, device model line from platform+UA (`hello`), launcher is the zwai mark not Capacitor's default; Android system back pops Add a PC, then the new-conversation screen, then a conversation, and finishes only from the inbox or the unbound scan screen; inbox search filters the roster already on the phone; a project row starts a conversation in that project; Android release Gradle reads version/signing from env (no password in git); `android-release` refuses a store upload without a keystore, skips JDK 17, copies the APK to `bin/` | `cd mobile && npm test` |
+| Phone unit tests | Capacitor iOS/Android apps exist with camera permission and no native override of the configurable Gateway or QR-selected Hub; offer URI parse, Noise session, scan/paste screen, live viewfinder (frame, sweeping beam, chime on a pairlink QR), saved-ticket host chips + connecting skeleton (not the scan form), multiple tickets, computer name from `hello`/`list` `host` (not the hub hostname), slim list, resume picker (live turn / last thread / parked wait), compact transcript / watch session (goal flags + waiting), ticket-socket keepalive and reconnect banner, goal/wait banners, device model line from platform+UA (`hello`), launcher is the zwai mark not Capacitor's default; Android system back pops Add a PC, then the new-conversation screen, then a conversation, and finishes only from the inbox or the unbound scan screen; inbox search combines loaded rows with history from the paired PC; a project row starts a conversation in that project; Android release Gradle reads version/signing from env (no password in git); `android-release` refuses a store upload without a keystore, skips JDK 17, copies the APK to `bin/` | `cd mobile && npm test` |
 | Phone E2E | scan screen opens a live viewfinder (frame, sweeping beam, fake-camera preview) and paste of the same `pairlink:v1` URI; a saved ticket shows host chips and Connecting, not Scan QR; Add a PC is a menu sheet; New chat and a project row open the start screen, and on a 320px-wide viewport the project row and the message box stay inside it; sub-agent header counts running workers only, finished history stays grouped and opens a separate activity log without painting worker answers as manager answers; Check for updates shows fetching, then current, an install question, or the stubbed feed error | `cd mobile && npm run e2e` |
 | Work graph | `internal/graph` and `internal/store/graph_*` (catalog, merge, evidence, to-dos), `update_graph`/`read_graph` and the voluntary write and independent answer regressions in `internal/engine`, graph HTTP/SSE and phone RPC, the desktop and phone panels, `models/graph/GraphStore.tla`, and the graph evals | see [Work graph](#work-graph) and [Graph evals](#graph-evals) |
 | Phone simulators | packaged iOS/Android apps bind via paste of that URI, list the seed thread, New chat, Start; native iOS Menu shows the version without Android's update action | see `mobile/README.md` (not in `make check`) |
@@ -7729,7 +7753,9 @@ It shortens a sleep of five seconds or more to about a third and leaves a
 sub-second pause as written. `internal/tools/managed_exec_poll_test.go`
 verifies that opted-in managed execution preserves actual delays, delegates
 eligible polls to existing completion notifications, and applies a polling
-call's timeout without canceling the original command.
+call's timeout without canceling the original command. The first-exit case
+uses a test-local `sleep` executable to detect an accidental poll launch and
+waits separately for the real follow-up pipeline to finish and be reaped.
 
 ## Front-end unit tests
 
@@ -9379,13 +9405,21 @@ rechecks the actual guest. Prior transport/login failures remain historical;
 replace the active state and login result with observations from this recovery
 before declaring a blocker. A host that locks again does not revive an old failure.
 
-### Paired phone failure Retry (F-120, C-003)
+### Desktop and paired phone failure Retry (F-120, C-003)
+
+`frontend/e2e/transcript-error-retry.spec.ts` holds the HTTP Retry response
+until the resumed turn completes through SSE. Releasing the response must
+keep the composer idle and preserve the continuation, the recovered answer,
+and the earlier failure. `frontend/src/store/app-failure-retry.test.ts` covers
+both successful and failed terminal events arriving before the acknowledgement.
 
 `internal/remote/retry_failed_test.go` drives an encrypted Pairlink watch and
 a real local HTTP model failure. The retry resumes the same turn and the
 reopened watch no longer offers Retry after success.
 `mobile/e2e/failed-turn-retry.spec.ts` checks the action in Chromium and iPhone
-WebKit, including historical errors and reopening the conversation.
+WebKit, including historical errors and reopening the conversation. It locates
+Retry in the row that owns the failed turn so nested error markup does not
+change which action the test exercises.
 
 For the packaged iOS check, use the disposable simulator layout fixture with
 `IOS_LAYOUT_SCENARIO=ios-failed-turn-retry.swift`, `IOS_LAYOUT_PHONE_MODE=local`,

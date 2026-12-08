@@ -61,6 +61,7 @@ export function rosterFingerprint(
   more: boolean,
   cursor: string,
   attention: ThreadView[] = [],
+  inboxRevision = "",
 ): string {
   const ps = projects.map((p) => `${p.id}\0${p.name}`).join("|")
   const live = running
@@ -89,17 +90,18 @@ export function rosterFingerprint(
   const unread = attention
     .map((t) => [t.id, t.title, t.summary, t.unread, t.completed_seq, t.running ? "1" : "", t.waiting ? "1" : "", JSON.stringify(t.schedule_source)].join("\0"))
     .join("|")
-  return [ps, live, th, unread, more ? "1" : "0", cursor].join("#")
+  return [ps, live, th, unread, more ? "1" : "0", cursor, inboxRevision].join("#")
 }
 
 export function detailFromListing(
   id: string,
   running: RunningView[],
   threads: ThreadView[],
+  searchTitle = "",
 ): ThreadDetail {
   const live = running.find((r) => r.thread_id === id)
   const th = threads.find((t) => t.id === id)
-  const title = (th?.title || live?.title || "").trim() || id
+  const title = (th?.title || live?.title || searchTitle).trim() || id
   const waiting = Boolean(live?.waiting || th?.waiting)
   // A parked wait also carries a line now, so a line alone no longer means
   // a turn is running. Painting one anyway swaps the Waiting header and the

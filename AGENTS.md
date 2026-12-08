@@ -769,9 +769,10 @@ Do not `cap add` those platforms again.
 - The event kind strings travel over the wire and sit in the database. Renaming
   one breaks replay of existing conversations; `TestNotifyKindsAreStableAcrossTheWire`
   is there to make that a deliberate act.
-- A phone inbox poll is another first page. Rows already loaded with `more`
-  stay; a row that left page one does not. Replacing the whole list from
-  page one puts More back and hides what was just expanded.
+- A phone inbox poll reads the first page and preserves expanded rows while
+  they remain in the live catalog. A row that left page one is not retained on
+  that basis. Reconcile deleted, archived and moved expanded rows when catalog
+  membership changes, without collapsing unrelated pages.
 
 ## Comments and naming
 

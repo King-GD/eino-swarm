@@ -15,6 +15,7 @@ export const GROUP_RECENT = "recent"
 export const INBOX_PREVIEW = 5
 
 export type InboxWindow = {
+  inboxRevision: string
   projects: ProjectView[]
   head: ThreadView[]
   tail: ThreadView[]
@@ -31,6 +32,7 @@ export type InboxWindow = {
 }
 
 export type InboxPage = {
+  inbox_revision?: string
   projects?: ProjectView[]
   threads?: ThreadView[]
   attention?: ThreadView[]
@@ -51,6 +53,7 @@ export type InboxGroupPage = {
 
 export function emptyInbox(): InboxWindow {
   return {
+    inboxRevision: "",
     projects: [],
     head: [],
     tail: [],
@@ -77,7 +80,9 @@ export function reduceInbox(
 ): InboxWindow {
   const attention = reduceAttention(prev, page, mode, group === GROUP_ATTENTION)
   const next = mode === "append" && group === GROUP_ATTENTION ? prev : reduceThreadInbox(prev, page, mode, group)
-  return protectConfirmedReads({ ...next, confirmedReads: prev.confirmedReads, attention: attention.rows, attentionHead: attention.head,
+  const inboxRevision = mode === "append" && page.inbox_revision && page.inbox_revision !== prev.inboxRevision
+    ? "" : prev.inboxRevision
+  return protectConfirmedReads({ ...next, inboxRevision, confirmedReads: prev.confirmedReads, attention: attention.rows, attentionHead: attention.head,
     groups: [...next.groups.filter((g) => g.id !== GROUP_ATTENTION), attention.group] })
 }
 
@@ -94,7 +99,7 @@ function reduceAttention(prev: InboxWindow, page: InboxPage, mode: "replace" | "
 
 function reduceThreadInbox(
   prev: InboxWindow, page: InboxPage, mode: "replace" | "append", group?: string,
-): InboxWindow {
+): Omit<InboxWindow, "inboxRevision"> {
   const projects = page.projects ?? prev.projects
   const attention = page.attention ?? (mode === "append" ? prev.attention : [])
   const running = page.running ?? (mode === "append" ? prev.running : [])
@@ -159,7 +164,7 @@ function replaceGroups(
   running: RunningView[],
   attention: ThreadView[],
   pages: InboxGroupPage[],
-): InboxWindow {
+): Omit<InboxWindow, "inboxRevision"> {
   const head = dedupe(pages.flatMap((g) => g.threads ?? []))
   const headIds = new Set(head.map((row) => row.id))
   const tail = prev.tail.filter((row) => row.id && !headIds.has(row.id))
@@ -191,7 +196,7 @@ function appendGroup(
   attention: ThreadView[],
   group: string,
   page: InboxPage,
-): InboxWindow {
+): Omit<InboxWindow, "inboxRevision"> {
   const incoming = dedupe(page.threads ?? [])
   const known = new Set(inboxThreads(prev).map((row) => row.id))
   const tail = prev.tail.slice()
@@ -218,7 +223,7 @@ function appendGroup(
   }
 }
 
-function inGroup(row: ThreadView, group: string): boolean {
+export function inGroup(row: ThreadView, group: string): boolean {
   if (group === GROUP_RECENT) return !row.project_id
   return row.project_id === group
 }

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -68,8 +69,12 @@ func (s *Store) SearchChunkByKey(threadID, chunkKey, model string) (*SearchChunk
 
 // ListSearchChunksForModel returns every live (non-archived) vector for ranking.
 func (s *Store) ListSearchChunksForModel(model string) ([]SearchChunk, error) {
+	return s.listSearchChunksForModel(context.Background(), model)
+}
+
+func (s *Store) listSearchChunksForModel(ctx context.Context, model string) ([]SearchChunk, error) {
 	var out []SearchChunk
-	err := s.db.Raw(`
+	err := s.db.WithContext(ctx).Raw(`
 		SELECT c.id, c.thread_id, c.chunk_key, c.model, c.text_hash, c.dim, c.vector
 		FROM search_chunks c
 		JOIN threads t ON t.id = c.thread_id
@@ -82,16 +87,24 @@ func (s *Store) ListSearchChunksForModel(model string) ([]SearchChunk, error) {
 
 // SearchSimilarChunks ranks passages by cosine similarity. Higher is better.
 func (s *Store) SearchSimilarChunks(model string, query []float32, limit int) ([]ChunkHit, error) {
+	return s.SearchSimilarChunksContext(context.Background(), model, query, limit)
+}
+
+// SearchSimilarChunksContext lets ranking stop when the query is superseded.
+func (s *Store) SearchSimilarChunksContext(ctx context.Context, model string, query []float32, limit int) ([]ChunkHit, error) {
 	if len(query) == 0 {
 		return nil, nil
 	}
 	limit = clampSearchLimit(limit)
-	chunks, err := s.ListSearchChunksForModel(model)
+	chunks, err := s.listSearchChunksForModel(ctx, model)
 	if err != nil {
 		return nil, err
 	}
 	best := map[string]ChunkHit{}
 	for _, c := range chunks {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		vec := DecodeVector(c.Vector)
 		if len(vec) != len(query) {
 			continue

@@ -1,5 +1,6 @@
 import { useRef, type RefObject } from "react"
 import { linkError } from "./client"
+import { checkInboxMembers, reconcileInboxMembers } from "./inbox-members"
 import { protectConfirmedReads, reduceInbox, type InboxGroupState, type InboxWindow } from "./inbox-window"
 import type { RemoteLink } from "./link"
 import { GROUP_ATTENTION, OpList, OpMore, type RemoteResponse, type ThreadView } from "./rpc"
@@ -85,34 +86,78 @@ function completionIdentities(window: InboxWindow): Map<string, ThreadView> {
   return rows
 }
 
+export async function loadMoreInbox(opts: {
+  link: RefObject<RemoteLink | null>
+  window: RefObject<InboxWindow>
+  busy: RefObject<boolean>
+  generation: RefObject<number>
+  setLoadingGroup: (group: string) => void
+  setLoadingMore: (loading: boolean) => void
+  onPage: (page: RemoteResponse, target: RemoteLink, group?: string) => void
+  onError: (error: unknown) => void
+}, group?: string) {
+  const target = opts.link.current
+  if (!target?.alive() || opts.busy.current) return
+  const { groups, more, cursor, inboxRevision } = opts.window.current
+  const section = group ? groups.find((row) => row.id === group) : undefined
+  if (group ? !section?.more : !more) return
+  const generation = opts.generation.current
+  const current = () => opts.link.current === target && opts.generation.current === generation
+  opts.busy.current = true
+  if (group) opts.setLoadingGroup(group)
+  else opts.setLoadingMore(true)
+  try {
+    const page = await target.rpc({ op: OpMore, cursor: group ? section?.cursor : cursor, group })
+    if (!current()) return
+    // The next List may already have proved deletion while More was in
+    // flight. Don't reintroduce rows from its superseded catalog.
+    const observedRevision = opts.window.current.inboxRevision
+    if (page.inbox_revision && observedRevision && observedRevision !== inboxRevision && page.inbox_revision !== observedRevision) return
+    opts.onPage(page, target, group)
+  } catch (error) {
+    if (current()) opts.onError(error)
+  } finally {
+    if (current()) {
+      opts.busy.current = false
+      opts.setLoadingMore(false)
+      opts.setLoadingGroup("")
+    }
+  }
+}
+
 /** One list refresh per host at a time; an old host cannot paint the new inbox. */
 export function useInboxRefresh(opts: {
   link: RefObject<RemoteLink | null>
   window: RefObject<InboxWindow>
+  generation?: RefObject<number>
   onPage: (page: RemoteResponse, next: InboxWindow, target: RemoteLink) => void
   onError: (message: string) => void
 }) {
   const latest = useRef(opts)
   latest.current = opts
-  const pending = useRef(new Set<RemoteLink>())
+  const pending = useRef(new Map<RemoteLink, number>())
   return async (target: RemoteLink, first?: RemoteResponse) => {
-    if (latest.current.link.current !== target || pending.current.has(target)) return null
-    pending.current.add(target)
+    const generation = latest.current.generation?.current ?? 0
+    if (latest.current.link.current !== target || pending.current.get(target) === generation) return null
+    pending.current.set(target, generation)
     const prior = latest.current.window.current
-    const current = () => latest.current.link.current === target
+    const current = () => latest.current.link.current === target && (latest.current.generation?.current ?? 0) === generation
     try {
       const page = first ?? await target.rpc({ op: OpList })
       if (!current()) return null
       if (!page.ok) throw new Error(page.error || page.code || "")
       const snapshot = await readAttentionWindow(target, page, prior, current)
       if (!snapshot || !current()) return null
-      latest.current.onPage(page, reconcileInbox(latest.current.window.current, page, snapshot), target)
+      const check = await checkInboxMembers(target, page, latest.current.window.current, current)
+      if (!current()) return null
+      const next = reconcileInbox(latest.current.window.current, page, snapshot)
+      latest.current.onPage(page, reconcileInboxMembers(next, page, check), target)
       return page
     } catch (error) {
       if (current()) latest.current.onError(linkError(error))
       return null
     } finally {
-      pending.current.delete(target)
+      if (pending.current.get(target) === generation) pending.current.delete(target)
     }
   }
 }

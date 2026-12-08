@@ -272,6 +272,8 @@ test("Retry continues the latest failed turn and leaves the earlier turn in plac
   const submissions: Record<string, unknown>[] = []
   let release!: () => void
   const held = new Promise<void>((resolve) => { release = resolve })
+  let releaseAcknowledgement!: () => void
+  const acknowledgement = new Promise<void>((resolve) => { releaseAcknowledgement = resolve })
   let pendingMetadata = 0
   await page.route(`**/api/threads/${id}/turns`, async (route) => {
     if (route.request().method() === "GET") {
@@ -296,7 +298,9 @@ test("Retry continues the latest failed turn and leaves the earlier turn in plac
   })
   await page.route(`**/api/threads/${id}/retry`, async (route) => {
     submissions.push(route.request().postDataJSON())
-    await route.continue()
+    const response = await route.fetch()
+    await acknowledgement
+    await route.fulfill({ response })
   })
   try {
     await reopenFailure(page, id)
@@ -318,6 +322,8 @@ test("Retry continues the latest failed turn and leaves the earlier turn in plac
     loopback.recover()
     release()
     await expect(retry).toBeEnabled()
+    const accepted = page.waitForResponse((response) => response.request().method() === "POST" &&
+      new URL(response.url()).pathname === `/api/threads/${id}/retry`)
     await retry.click()
     await expect.poll(() => submissions.length).toBe(1)
     expect(submissions).toEqual([{ turn_id: legacy.id }])
@@ -338,12 +344,21 @@ test("Retry continues the latest failed turn and leaves the earlier turn in plac
     const continued = await (await request.get(`/api/trace/${legacy.id}`)).json()
     expect(continued.events.some((event: { kind: string }) => event.kind === "failure_continued")).toBe(true)
     expect(continued.events.some((event: { kind: string }) => event.kind === "rewound")).toBe(false)
+    const status = page.getByTestId("status-badge")
+    await expect(transcript.getByText(result, { exact: true })).toBeVisible()
+    await expect(status).toHaveText("Idle")
+    releaseAcknowledgement()
+    const response = await accepted
+    expect(response.ok()).toBe(true)
+    expect(await response.finished()).toBeNull()
+    await expect(status).toHaveText("Idle")
     await expect(transcript.getByTestId("user-message")).toHaveCount(2)
     await expect(transcript.locator("p.stream-text").filter({ hasText: failure })).toHaveCount(1)
     await expect(transcript.getByText("Continuing from the failed step.")).toBeVisible()
     await writeFile(info.outputPath("terminal-retry-ancestry-continued.png"), await page.screenshot(), { mode: 0o600 })
   } finally {
     release()
+    releaseAcknowledgement()
   }
 })
 

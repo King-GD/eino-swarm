@@ -530,8 +530,9 @@ Tap a file path in a paired conversation to open its task preview from the
 message. When several files match a name, choose the full path. Back returns
 to the message or worker log and keeps the draft and scroll position.
 Tasks with their own file root open to **Results**. Tap a folder to load its
-complete contents, or search to list every match. A search does not show a shorter list first. Open a
-file to preview Markdown (.md/.markdown/.mdx) as a document, known source
+complete contents, or search to list every match. If the PC files change
+while pages are loading, the phone reloads the directory or search before
+showing its results. Open a file to preview Markdown (.md/.markdown/.mdx) as a document, known source
 suffixes with syntax colors, plain text, a common image, PDF, tables, or supported
 Office and EPUB documents. HTML artifacts render in an isolated frame. SVG stays
 source text and MDX components never execute. Unknown text stays plain. Text over
@@ -653,8 +654,13 @@ Waiting / Waiting for an answer — and an idle row carries its age
 wait is an In progress row with the thread's own summary, because the host
 sends that as the row's line when there is no live turn to preview. The
 header is one row: which PC this is, not the app's own name. Pulling the
-list down past the top reloads the roster; an empty inbox says so. Search
-filters the roster this phone already holds.
+list down past the top reloads the roster. Expanded pages also update when
+the PC deletes, archives or moves a conversation. An empty inbox says so. Search
+immediately filters the loaded rows and also searches conversation history on
+the selected PC. A search result can open an older conversation before it
+appears in the inbox. If the PC is offline, needs an update, or cannot
+complete the search, the inbox identifies the matches as limited to loaded
+conversations.
 
 The inbox shows Zwai conversations. Local Claude, Codex and Cursor tasks are
 disabled and are omitted even when an older PC advertises them.

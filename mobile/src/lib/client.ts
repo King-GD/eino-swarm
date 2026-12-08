@@ -37,6 +37,7 @@ import {
   OpHostUpdateCheck,
   OpHostUpdateStart,
   OpHostUpdateStatus,
+  OpInboxCheck,
   OpInputImageChunk,
   OpList,
   OpLog,
@@ -44,6 +45,7 @@ import {
   OpMore,
   OpOpen,
   OpProjectGet,
+  OpSearchThreads,
   OpSend,
   OpSideChatDelta,
   OpStart,
@@ -76,7 +78,7 @@ const CLOSE_DOWN = new Set([0, 1001, 1006, 1015])
 const CLOSE_CLEAN = new Set([1000, 1005])
 const RETRYABLE_LAN_READS = new Set([
   OpAudioChunk, OpCatalog, OpFileChunk, OpFiles, OpGeneratedImageChunk, OpGetCompletionLimit, OpGetTimeouts,
-  OpGoalVerificationReceipt, OpHello, OpInputImageChunk, OpList, OpLog, OpMeta, OpMore, OpOpen, OpProjectGet,
+  OpGoalVerificationReceipt, OpHello, OpInboxCheck, OpInputImageChunk, OpList, OpLog, OpMeta, OpMore, OpOpen, OpProjectGet, OpSearchThreads,
 ])
 const GATEWAY_UPDATE_OPS = new Set([OpHostUpdateCheck, OpHostUpdateStart, OpHostUpdateStatus])
 const USER_WRITE_OPS = new Set([OpAnswer, OpDeliver, OpSend, OpStart, OpSteer, OpStop])

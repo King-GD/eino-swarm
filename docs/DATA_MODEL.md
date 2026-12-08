@@ -1178,20 +1178,25 @@ file; the agent `read`s it rather than opening it as a recorded skill.
 
 ## `search_docs` / `thread_fts` — keyword index
 
-One row per conversation. Rebuilt from the title, standing goal and
-user/assistant messages. Tool dumps stay out so JSON keys cannot drown hits.
+One row per conversation. Rebuilt from the title, standing goal and all
+retained user/assistant message text. Tool dumps stay out so JSON keys
+cannot drown hits.
 `thread_fts` is an FTS5 trigram virtual table content-synced by triggers.
 Creating it rebuilds from whatever `search_docs` already holds, so an upgrade
 does not sit on an empty MATCH until the next title edit.
 Queries shorter than three runes skip MATCH and use LIKE, so two-character CJK
 still hits. Archived conversations are filtered at query time.
+When opening an older database, the store repairs existing keyword documents
+that could have crossed the former 200,000-character limit. A successful repair
+marks the document complete in the same write as the updated FTS content.
 
 | column | notes |
 |---|---|
 | `id` | integer PK; FTS `content_rowid` |
 | `thread_id` | unique, the conversation |
 | `title` | sidebar name at index time |
-| `body` | concatenated goal + messages, capped |
+| `body` | concatenated goal and retained message text |
+| `body_complete` | true after indexing the complete body |
 
 ## `search_chunks` — optional embedding passages
 

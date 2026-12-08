@@ -25,7 +25,7 @@ func (s *Service) SearchFromConversation(ctx context.Context, q string, limit in
 	if q == "" {
 		return res, nil
 	}
-	fts, err := s.store.SearchThreads(q, limit)
+	fts, err := s.store.SearchThreadsContext(ctx, q, limit)
 	if err != nil {
 		return res, err
 	}
@@ -35,22 +35,30 @@ func (s *Service) SearchFromConversation(ctx context.Context, q string, limit in
 		return res, nil
 	}
 	vecs, err := s.embed.Embed(ctx, providerID, model, []string{q})
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return res, ctx.Err()
+	}
 	if err != nil || len(vecs) != 1 || len(vecs[0]) == 0 {
-		s.log.Warn("embedding the query failed; falling back to keywords", "err", err)
+		if ctx.Err() == nil {
+			s.log.Warn("embedding the query failed; falling back to keywords", "err", err)
+		}
 		res.Hits = clipHits(mergeHits(fts, nil, nil), limit)
 		return res, nil
 	}
-	sem, err := s.store.SearchSimilarChunks(embeddingIndexKey(providerID, model), vecs[0], limit)
+	sem, err := s.store.SearchSimilarChunksContext(ctx, embeddingIndexKey(providerID, model), vecs[0], limit)
 	if err != nil {
 		return res, err
 	}
 	titles := map[string]string{}
 	for _, h := range sem {
-		th, err := s.store.GetThread(h.ThreadID)
+		th, err := s.store.GetThreadContext(ctx, h.ThreadID)
 		if err != nil {
 			continue
 		}
 		titles[h.ThreadID] = th.Title
+	}
+	if err := ctx.Err(); err != nil {
+		return res, err
 	}
 	res.Embedding = true
 	res.Hits = clipHits(mergeHits(fts, sem, titles), limit)

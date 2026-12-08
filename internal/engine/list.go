@@ -141,7 +141,11 @@ func (e *Engine) SearchWorkspace(ctx context.Context, view WorkspaceView, query 
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	root := view.Path
+	root, err := view.OpenRoot()
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
 	listed, err := e.fileScans.paths(ctx, root, e.scanListed)
 	if err != nil {
 		return nil, fmt.Errorf("engine: search workspace: %w", err)

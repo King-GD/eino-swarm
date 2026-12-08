@@ -44,10 +44,23 @@ func sortedThreads(eng *engine.Engine) ([]store.Thread, error) {
 	if err != nil {
 		return nil, err
 	}
-	sort.SliceStable(all, func(i, j int) bool {
-		return all[i].LastActiveAt.After(all[j].LastActiveAt)
-	})
+	sortInboxByActivity(all)
 	return all, nil
+}
+
+func sortInboxByActivity(all []store.Thread) {
+	// Preview pages and metadata-only checks must address the same cursor
+	// order even if SQLite returns equal timestamps in a different order.
+	sort.Slice(all, func(i, j int) bool {
+		a, b := all[i], all[j]
+		if !a.LastActiveAt.Equal(b.LastActiveAt) {
+			return a.LastActiveAt.After(b.LastActiveAt)
+		}
+		if a.SortRank != b.SortRank {
+			return a.SortRank < b.SortRank
+		}
+		return a.ID < b.ID
+	})
 }
 
 func pageThreads(all []store.Thread, cursor string, limit int) (page []store.Thread, next string, more bool) {

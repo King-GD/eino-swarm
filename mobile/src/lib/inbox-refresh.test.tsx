@@ -2,7 +2,7 @@ import { act, renderHook } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 import { readInbox } from "./completion-read"
 import { emptyInbox, inboxThreads, reduceInbox } from "./inbox-window"
-import { compareAttention, readAttentionWindow, reconcileInbox, useInboxRefresh } from "./inbox-refresh"
+import { compareAttention, loadMoreInbox, readAttentionWindow, reconcileInbox, useInboxRefresh } from "./inbox-refresh"
 import type { RemoteLink } from "./link"
 import type { RemoteResponse, ThreadView } from "./rpc"
 
@@ -173,4 +173,116 @@ describe("inbox refresh requests", () => {
     expect(onPage).toHaveBeenCalledTimes(1)
     expect(await hook.result.current(old)).toBeNull()
   })
+})
+
+it("drops a deleted tail and keeps the expanded neighbor on the next PC poll", async () => {
+  const first = { ...page([]), inbox_revision: "old", groups: [{ id: "recent", threads: [a], more: true, next: "head" }] }
+  const prior = reduceInbox(reduceInbox(emptyInbox(), first, "replace"),
+    { ...page([]), inbox_revision: "old", threads: [b, c], more: true, next: "deleted-cursor" }, "append", "recent")
+  const refreshed = { ...first, inbox_revision: "new" }
+  const checked = { ...page([]), inbox_revision: "new",
+    inbox_members: [{ id: b.id, cursor: "survivor-cursor", position: 2, group_more: true }] }
+  const pc = target(refreshed, checked), link = { current: pc }, window = { current: prior }
+  const onPage = vi.fn((_, next: typeof prior) => { window.current = next })
+  const hook = renderHook(() => useInboxRefresh({ link, window, onPage, onError: vi.fn() }))
+
+  await act(async () => { await hook.result.current(pc) })
+  expect(inboxThreads(window.current).map((item) => item.id)).toEqual([a.id, b.id])
+  expect(window.current.groups[0]).toEqual({ id: "recent", more: true, cursor: "survivor-cursor" })
+  expect(pc.rpc).toHaveBeenCalledWith({ op: "inbox_check", inbox_tail_ids: [b.id, c.id] }, { dropOnTimeout: false })
+})
+
+it("reparents a loaded tail and keeps the same expanded rows on stable catalog polls", async () => {
+  const prior = { ...emptyInbox(), inboxRevision: "before", grouped: true,
+    tail: [{ ...b, project_id: "old" }, c],
+    groups: [{ id: "old", more: true, cursor: "moved" }, { id: "recent", more: true, cursor: "recent" }] }
+  const first = { ...page([]), inbox_revision: "after", groups: [
+    { id: "old", threads: [a], more: true, next: "old-head" },
+    { id: "new", threads: [d], more: true, next: "new-head" },
+    { id: "recent", more: true, next: "recent-head" },
+  ] }
+  const checked = { ...page([]), inbox_revision: "after", inbox_members: [
+    { id: b.id, project_id: "new", cursor: "new-boundary", position: 2, group_more: true },
+    { id: c.id, cursor: "recent-boundary", position: 3 },
+  ] }
+  const pc = target(first, checked, first), link = { current: pc }, window = { current: prior }
+  const hook = renderHook(() => useInboxRefresh({ link, window, onError: vi.fn(), onPage: (_, next) => { window.current = next } }))
+
+  await act(async () => { await hook.result.current(pc) })
+  expect(window.current.tail).toEqual([{ ...b, project_id: "new" }, c])
+  expect(window.current.groups.slice(0, 3)).toEqual([
+    { id: "old", more: true, cursor: "old-head" },
+    { id: "new", more: true, cursor: "new-boundary" },
+    { id: "recent", more: false, cursor: "" },
+  ])
+  await act(async () => { await hook.result.current(pc) })
+  expect(window.current.tail).toHaveLength(2)
+  expect(pc.rpc).toHaveBeenCalledTimes(3)
+})
+
+it("discards an old More reply after a same-PC membership refresh or roster reset", async () => {
+  const pending: ((response: RemoteResponse) => void)[] = []
+  const rpc = vi.fn(() => new Promise<RemoteResponse>((resolve) => pending.push(resolve)))
+  const pc = { rpc, alive: () => true } as unknown as RemoteLink
+  const window = { current: { ...emptyInbox(), inboxRevision: "before", more: true, cursor: "cursor" } }
+  const generation = { current: 1 }
+  const opts = { link: { current: pc }, window, generation, busy: { current: false },
+    onPage: vi.fn(), onError: vi.fn(), setLoadingGroup: vi.fn(), setLoadingMore: vi.fn() }
+
+  const old = loadMoreInbox(opts)
+  window.current = { ...window.current, inboxRevision: "after" }
+  pending[0]({ ...page([]), threads: [c], inbox_revision: "before" })
+  await old
+  expect(opts.onPage).not.toHaveBeenCalled()
+  expect(opts.busy.current).toBe(false)
+
+  const reset = loadMoreInbox(opts)
+  generation.current += 1
+  opts.busy.current = false
+  const fresh = loadMoreInbox(opts)
+  // The stale page cannot update the new window or clear its loading indicator.
+  pending[1]({ ...page([]), threads: [b], inbox_revision: "after" })
+  await reset
+  expect(opts.onPage).not.toHaveBeenCalled()
+  expect(opts.busy.current).toBe(true)
+  pending[2]({ ...page([]), threads: [a], inbox_revision: "after" })
+  await fresh
+  expect(opts.onPage).toHaveBeenCalledTimes(1)
+})
+
+it("does not admit an old same-link refresh after a database generation reset", async () => {
+  const pending: ((response: RemoteResponse) => void)[] = []
+  const rpc = vi.fn(() => new Promise<RemoteResponse>((resolve) => pending.push(resolve)))
+  const pc = { rpc } as unknown as RemoteLink
+  const generation = { current: 1 }
+  const link = { current: pc }, window = { current: emptyInbox() }, onPage = vi.fn(), onError = vi.fn()
+  const hook = renderHook(() => useInboxRefresh({ link, window, generation, onPage, onError }))
+  const first = hook.result.current(pc)
+  generation.current += 1
+  const second = hook.result.current(pc)
+  expect(pending).toHaveLength(2)
+  pending[0](page([c]))
+  expect(await first).toBeNull()
+  expect(onPage).not.toHaveBeenCalled()
+  expect(await hook.result.current(pc)).toBeNull()
+  pending[1](page([a]))
+  await second
+  expect(onPage).toHaveBeenCalledTimes(1)
+})
+
+it("bounds inbox membership reads and preserves the whole tail if their revisions disagree", async () => {
+  const tail = Array.from({ length: 129 }, (_, i) => ({ ...b, id: `older-${i}` }))
+  const loaded = { ...emptyInbox(), inboxRevision: "before", tail, more: true, cursor: "old-cursor" }
+  const first = { ...page([]), inbox_revision: "after", threads: [a], more: true, next: "head-cursor" }
+  const pc = target(first,
+    { ...page([]), inbox_revision: "after", inbox_members: [] },
+    { ...page([]), inbox_revision: "changed-during-check", inbox_members: [] })
+  const link = { current: pc }, window = { current: loaded }
+  const hook = renderHook(() => useInboxRefresh({ link, window, onError: vi.fn(), onPage: (_, next) => { window.current = next } }))
+
+  await act(async () => { await hook.result.current(pc) })
+  expect(window.current.tail).toEqual(tail)
+  expect(window.current.inboxRevision).toBe("before")
+  expect(pc.rpc).toHaveBeenNthCalledWith(2, { op: "inbox_check", inbox_tail_ids: tail.slice(0, 128).map((item) => item.id) }, { dropOnTimeout: false })
+  expect(pc.rpc).toHaveBeenNthCalledWith(3, { op: "inbox_check", inbox_tail_ids: [tail[128].id] }, { dropOnTimeout: false })
 })

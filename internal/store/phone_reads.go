@@ -5,6 +5,17 @@ import (
 	"sort"
 )
 
+// ListThreadInboxKeys reads unarchived placement and order keys without
+// transcript, session state, or previews. The caller orders the results.
+func (s *Store) ListThreadInboxKeys() ([]Thread, error) {
+	var rows []Thread
+	err := s.db.Select("id", "project_id", "sort_rank", "last_active_at").Where("archived = ?", false).Find(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("store: list inbox keys: %w", err)
+	}
+	return rows, nil
+}
+
 // ListSummaryTurns pages nonquiet turns newest-first in SQL, returning each
 // page in conversation order. Only fields used by an inbox summary are read.
 // A caller can continue before the page's first Seq when protocol-only text

@@ -5,9 +5,33 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"gorm.io/gorm"
 )
+
+func TestPhoneInboxReadsOnlyUnarchivedPlacementAndOrderKeys(t *testing.T) {
+	s := open(t)
+	withThreads(t, s, "open", "archived")
+	active := time.Now().UTC().Truncate(time.Second)
+	if err := s.UpdateThread("open", map[string]any{
+		"title": "private title", "compact_summary": "private summary",
+		"last_active_at": active, "sort_rank": 17, "project_id": "project",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateThread("archived", map[string]any{"archived": true}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.ListThreadInboxKeys()
+	if err != nil || len(got) != 1 {
+		t.Fatalf("inbox keys: %+v, %v", got, err)
+	}
+	row := got[0]
+	if row.ID != "open" || row.ProjectID != "project" || row.SortRank != 17 || !row.LastActiveAt.Equal(active) || row.Title != "" || row.CompactSummary != "" {
+		t.Fatalf("unexpected placement fields: %+v", row)
+	}
+}
 
 func TestPhoneTurnReadsPageOnlyTheVisiblePreviewFields(t *testing.T) {
 	s := open(t)
@@ -137,6 +161,7 @@ func TestPhoneReadErrorsRetainOperationAndCause(t *testing.T) {
 		t.Fatal(err)
 	}
 	tests := map[string]func() error{
+		"list inbox keys":              func() error { _, e := s.ListThreadInboxKeys(); return e },
 		"list summary turns":           func() error { _, e := s.ListSummaryTurns("thread", 1, 2); return e },
 		"list completed turn previews": func() error { _, e := s.ListCompletedTurnPreviews("thread", 2); return e },
 		"latest turn":                  func() error { _, e := s.LatestTurn("thread"); return e },

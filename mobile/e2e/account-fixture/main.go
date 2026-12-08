@@ -60,6 +60,7 @@ type fixture struct {
 	speech                            speechFixture
 	speechStreaming                   bool
 	lanTasks                          bool
+	filePages                         *filePagesFixture
 	mu                                sync.Mutex
 	origin, anonymous                 string
 	review                            string
@@ -73,6 +74,7 @@ type fixture struct {
 	counts                            map[string]int
 	bindings                          pstore.Store
 	hub                               http.Handler
+	desktop                           http.Handler
 	relay                             *relay.Hub
 	host                              *remote.Host
 	hostPub                           []byte
@@ -236,8 +238,20 @@ func (f *fixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		data(w, map[string]string{"uri": uri})
 		return
 	}
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		f.mu.Lock()
+		desktop := f.desktop
+		f.mu.Unlock()
+		if desktop != nil {
+			desktop.ServeHTTP(w, r)
+			return
+		}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.filePages != nil && f.filePages.serve(w, r) {
+		return
+	}
 	if f.capRoute(w, r) {
 		return
 	}
@@ -587,6 +601,8 @@ func main() {
 	speechStream := flag.Bool("speech-stream", false, "real loopback model pool for native streaming speech acceptance")
 	sideChat := flag.Bool("side-chat", false, "real loopback model pool for paired browser side chat")
 	lanTasks := flag.Bool("lan-tasks", false, "seed representative task responses and record relay ciphertext sizes")
+	filePages := flag.Bool("file-pages", false, "seed a private workspace for pagination through file changes")
+	searchHistory := flag.Bool("search-history", false, "seed stored text past the paired phone's first conversation page")
 	listen := flag.String("listen", "127.0.0.1:0", "literal loopback listen address")
 	directory := flag.String("data-dir", "", "private disposable fixture directory")
 	ready := flag.String("ready-file", "", "private JSON readiness receipt")
@@ -661,7 +677,21 @@ func main() {
 			panic(err)
 		}
 	}
+	if *filePages {
+		pages, err := prepareFilePages(eng.TaskFileDir(f.pcThreadID))
+		if err != nil {
+			panic(err)
+		}
+		f.mu.Lock()
+		f.filePages = pages
+		f.mu.Unlock()
+	}
 	f.host = remote.New(eng, cfg, logger)
+	if *searchHistory {
+		if err := f.enableHistorySearch(cfg, logger); err != nil {
+			panic(err)
+		}
+	}
 	f.host.Start()
 	identity, err := cfg.RemoteIdentity()
 	if err != nil {

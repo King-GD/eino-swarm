@@ -155,6 +155,7 @@ func New(opts Options) (*App, error) {
 
 	host := remote.New(eng, cfg, logger)
 	host.SetVersion(opts.Version)
+	host.SetSearch(idx)
 	srv.SetRemote(host)
 	peers := desktoppair.New(cfg, desktopPeerSource(peerresource.New(eng), peerfiles.New(eng)))
 	installPeerTools(eng, peers)

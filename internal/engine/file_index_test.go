@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -24,14 +25,14 @@ func TestFileSearchSharesOneScanAndIgnoresAFailedOne(t *testing.T) {
 	started := make(chan struct{})
 	release := make(chan struct{})
 	var once sync.Once
-	e.scanWorkspace = func(ctx context.Context, workspace string) ([]workspaceEntry, error) {
+	e.scanWorkspace = func(ctx context.Context, workspace string) (workspaceListing, error) {
 		if scans.Add(1) == 1 {
-			return nil, errors.New("blocked")
+			return workspaceListing{}, errors.New("blocked")
 		}
 		once.Do(func() { close(started) })
 		select {
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return workspaceListing{}, ctx.Err()
 		case <-release:
 		}
 		return scanListedPaths(ctx, workspace)
@@ -90,12 +91,12 @@ func TestCancelledFileSearchReturnsNoRowsWhileTheScanFinishes(t *testing.T) {
 	started := make(chan struct{})
 	release := make(chan struct{})
 	var scans atomic.Int32
-	e.scanWorkspace = func(ctx context.Context, workspace string) ([]workspaceEntry, error) {
+	e.scanWorkspace = func(ctx context.Context, workspace string) (workspaceListing, error) {
 		scans.Add(1)
 		close(started)
 		select {
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return workspaceListing{}, ctx.Err()
 		case <-release:
 		}
 		return scanListedPaths(ctx, workspace)
@@ -140,9 +141,9 @@ func TestDeletingOrReplacingTheWorkspaceDropsTheFileScan(t *testing.T) {
 	if err := os.Remove(kept); err != nil {
 		t.Fatal(err)
 	}
-	ghost, err := e.SearchFiles(context.Background(), th.ID, "kept")
-	if err != nil || len(ghost) != 1 || ghost[0].Size != 0 {
-		t.Fatalf("name from the finished scan = %+v, %v", ghost, err)
+	current, err := e.SearchFiles(context.Background(), th.ID, "kept")
+	if err != nil || len(current) != 0 {
+		t.Fatalf("search returned a removed file = %+v, %v", current, err)
 	}
 
 	if err := e.DeleteFile(th.ID, "kept.txt"); err != nil {
@@ -195,7 +196,7 @@ func TestStoppedFileScanRejectsAnotherWalk(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := filterWorkspaceEntries(ctx, root, "a", nil); err == nil {
+	if _, err := filterWorkspaceEntries(ctx, nil, "a", nil); err == nil {
 		t.Fatal("filter accepted a cancelled query")
 	}
 	if _, err := scanListedPaths(ctx, root); err == nil {
@@ -205,7 +206,7 @@ func TestStoppedFileScanRejectsAnotherWalk(t *testing.T) {
 	e.invalidateFileScan("")
 	e.fileScans.drop(root)
 	e.fileScans.dropAll()
-	if _, err := e.fileScans.paths(context.Background(), root, e.scanListed); err == nil {
+	if _, err := e.fileScans.scan(context.Background(), root, e.scanListed, nil); err == nil {
 		t.Fatal("a stopped engine scanned again")
 	}
 }
@@ -218,10 +219,10 @@ func TestFileScanStopsWithTheEngine(t *testing.T) {
 		t.Fatal(err)
 	}
 	started := make(chan struct{})
-	e.scanWorkspace = func(ctx context.Context, _ string) ([]workspaceEntry, error) {
+	e.scanWorkspace = func(ctx context.Context, _ string) (workspaceListing, error) {
 		close(started)
 		<-ctx.Done()
-		return nil, ctx.Err()
+		return workspaceListing{}, ctx.Err()
 	}
 	errCh := make(chan error, 1)
 	go func() {
@@ -239,5 +240,103 @@ func TestFileScanStopsWithTheEngine(t *testing.T) {
 	}
 	if _, err := e.SearchFiles(context.Background(), th.ID, "keep"); err == nil {
 		t.Fatal("search started a scan after the engine stopped")
+	}
+}
+
+func TestFileSearchDoesNotPublishNamesFromAnOutdatedWalk(t *testing.T) {
+	for _, stableAfterFirstWalk := range []bool{true, false} {
+		t.Run(fmt.Sprintf("settled=%t", stableAfterFirstWalk), func(t *testing.T) {
+			e := newTestEngine(t)
+			thread, err := e.CreateThread("Work paths", "", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			root := e.TaskFileDir(thread.ID)
+			var walks atomic.Int32
+			e.scanWorkspace = func(ctx context.Context, workspace string) (workspaceListing, error) {
+				attempt := walks.Add(1)
+				listing, err := scanListedPaths(ctx, workspace)
+				if err != nil {
+					return workspaceListing{}, err
+				}
+				if attempt == 1 || !stableAfterFirstWalk {
+					// Change the real directory after it was read but before the
+					// caller can reuse the walk or extract matching paths.
+					file := filepath.Join(root, fmt.Sprintf("late-%d.txt", attempt))
+					if err := os.WriteFile(file, []byte("new result"), 0o600); err != nil {
+						return workspaceListing{}, err
+					}
+				}
+				return listing, nil
+			}
+			found, err := e.SearchFiles(context.Background(), thread.ID, "late")
+			if stableAfterFirstWalk {
+				if err != nil || len(found) != 1 || found[0].Name != "late-1.txt" || walks.Load() != 2 {
+					t.Fatalf("search did not replace the stale walk: results=%+v scans=%d err=%v", found, walks.Load(), err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), "changed during file search") || len(found) != 0 || walks.Load() != 3 {
+				t.Fatalf("changing workspace produced an unverified result: files=%+v scans=%d err=%v", found, walks.Load(), err)
+			}
+		})
+	}
+}
+
+func TestFileSearchSkipsAVanishingMatchAndRefusesUnreadableMetadata(t *testing.T) {
+	dir := t.TempDir()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	if err := os.WriteFile(filepath.Join(dir, "remaining.txt"), []byte("data"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	paths := []string{"removed.txt", "remaining.txt"}
+	files, err := filterWorkspaceEntries(ctx, root, ".txt", paths)
+	if err != nil || len(files) != 1 || files[0].Path != "remaining.txt" || files[0].Size != 4 {
+		t.Fatalf("vanished match affected files: %+v, %v", files, err)
+	}
+	listing, err := scanListedPaths(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if unchanged, err := listing.unchanged(cancelled, root); unchanged || !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled directory check accepted the cache: %t, %v", unchanged, err)
+	}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := filterWorkspaceEntries(ctx, root, ".txt", paths); err == nil {
+		t.Fatal("unreadable match became an empty search result")
+	}
+	if unchanged, err := listing.unchanged(ctx, root); unchanged || err == nil {
+		t.Fatalf("unreadable directory was treated as a valid cache: %t, %v", unchanged, err)
+	}
+}
+
+func TestFileSearchCannotReadAReplacementOfTheSelectedWorkspace(t *testing.T) {
+	e := newTestEngine(t)
+	thread, err := e.CreateThread("Selected workspace", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := e.FileWorkspace(thread.ID, FileScopeTask, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(view.Path, view.Path+"-previous"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(view.Path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(view.Path, "new.txt"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if found, err := e.SearchWorkspace(context.Background(), view, "new"); !errors.Is(err, ErrFileRoot) || len(found) != 0 {
+		t.Fatalf("replaced selected workspace returned files: %+v, %v", found, err)
 	}
 }

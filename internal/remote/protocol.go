@@ -24,6 +24,8 @@ const (
 	OpHostUpdateStatus    = "host_update_status"
 	OpList                = "list"
 	OpMore                = "more"
+	OpInboxCheck          = "inbox_check"
+	OpSearchThreads       = "search_threads"
 	OpOpen                = "open"
 	OpRead                = "read"
 	OpStart               = "start"
@@ -119,15 +121,17 @@ type Request struct {
 	HostUpdateVerify    bool   `json:"host_update_verify,omitempty"`
 	HostUpdateChallenge string `json:"host_update_challenge,omitempty"`
 	// ProductMode is explicit install-wide debug intent, never phone credentials.
-	ProductMode  string `json:"product_mode,omitempty"`
-	V            int    `json:"v"`
-	ID           string `json:"id"`
-	Op           string `json:"op"`
-	Cursor       string `json:"cursor,omitempty"`
-	ThreadID     string `json:"thread_id,omitempty"`
-	ProjectID    string `json:"project_id,omitempty"`
-	Text         string `json:"text,omitempty"`
-	FromEventSeq int64  `json:"from_event_seq,omitempty"`
+	ProductMode  string   `json:"product_mode,omitempty"`
+	V            int      `json:"v"`
+	ID           string   `json:"id"`
+	Op           string   `json:"op"`
+	Cursor       string   `json:"cursor,omitempty"`
+	ThreadID     string   `json:"thread_id,omitempty"`
+	ProjectID    string   `json:"project_id,omitempty"`
+	Text         string   `json:"text,omitempty"`
+	Query        string   `json:"query,omitempty"`
+	InboxTailIDs []string `json:"inbox_tail_ids,omitempty"`
+	FromEventSeq int64    `json:"from_event_seq,omitempty"`
 	// Replacement is nil when the phone is opening the editor for a saved input.
 	Replacement  *string         `json:"replacement,omitempty"`
 	DeliveryMode string          `json:"mode,omitempty"`
@@ -242,6 +246,9 @@ type Response struct {
 	Host            string                  `json:"host,omitempty"`
 	Projects        []ProjectView           `json:"projects,omitempty"`
 	Threads         []ThreadView            `json:"threads,omitempty"`
+	SearchHits      *[]ThreadSearchHit      `json:"search_hits,omitempty"`
+	InboxRevision   string                  `json:"inbox_revision,omitempty"`
+	InboxMembers    *[]InboxMember          `json:"inbox_members,omitempty"`
 	Running         []RunningView           `json:"running,omitempty"`
 	Attention       []ThreadView            `json:"attention,omitempty"`
 	AttentionMore   bool                    `json:"attention_more,omitempty"`

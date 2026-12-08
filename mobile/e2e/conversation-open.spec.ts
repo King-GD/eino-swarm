@@ -1,5 +1,98 @@
 import { expect, test, type Page } from "@playwright/test"
 
+import { pairFixturePhone, startAccountFixture } from "./account-fixture/browser-fixture"
+
+async function deleteDesktopThread(page: Page, origin: string, title: string) {
+  const roster = await page.request.get(origin + "/api/threads")
+  expect(roster.ok()).toBe(true)
+  const { threads } = await roster.json() as { threads: { id: string; title: string }[] }
+  const row = threads.find(thread => thread.title === title)
+  expect(row).toBeDefined()
+  const url = origin + "/api/threads/" + row!.id
+  expect((await page.request.delete(url)).status()).toBe(204)
+  expect((await page.request.get(url)).status()).toBe(404)
+}
+
+test("finds a late message in a long PC conversation before loading its inbox page", async ({ page }, info) => {
+  test.setTimeout(150_000)
+  const fixture = await startAccountFixture(info, ["--search-history"])
+  try {
+    await pairFixturePhone(page, fixture.origin)
+    const desktop = await page.request.get(fixture.origin + "/api/search?q=coral-envelope")
+    expect(desktop.ok()).toBe(true)
+    const { hits } = await desktop.json()
+    expect.soft(hits).toEqual([expect.objectContaining({ title: "Design decisions", snippet: expect.stringContaining("coral-envelope") })])
+
+    const search = page.getByRole("searchbox", { name: "Search conversations" })
+    const result = page.getByRole("button", { name: "Open Design decisions", exact: true })
+    await expect(page.getByRole("button", { name: /^Open Recent conversation \d+$/ }).first()).toBeVisible()
+    await expect(result).toHaveCount(0)
+    await search.fill("coral-envelope")
+    await expect(result).toContainText("coral-envelope")
+    await result.tap()
+
+    await expect(page.getByRole("heading", { name: "Design decisions", exact: true })).toBeVisible()
+    await expect(page.getByTestId("transcript").getByText("The review is complete.", { exact: true })).toBeVisible()
+  } finally {
+    await fixture.cleanup()
+  }
+})
+
+test("drops a desktop-deleted inbox tail row and still pages past its former cursor", async ({ page }, info) => {
+  test.setTimeout(150_000)
+  const fixture = await startAccountFixture(info, ["--search-history"])
+  try {
+    await pairFixturePhone(page, fixture.origin)
+    const recent = page.getByTestId("inbox-list").locator("section").filter({
+      has: page.getByRole("heading", { name: "Recent", exact: true }),
+    })
+    const more = recent.getByRole("button", { name: "More", exact: true })
+    const retained = recent.getByRole("button", { name: "Open Older conversation 2", exact: true })
+    const deleted = recent.getByRole("button", { name: "Open Older conversation 3", exact: true })
+    const beyond = recent.getByRole("button", { name: "Open Older conversation 4", exact: true })
+    await expect(more).toBeVisible()
+    await expect(deleted).toHaveCount(0)
+    await more.tap()
+    await expect(deleted).toBeVisible()
+    await expect(retained).toBeVisible()
+    await expect(beyond).toHaveCount(0)
+
+    await deleteDesktopThread(page, fixture.origin, "Older conversation 3")
+
+    await expect(deleted).toHaveCount(0, { timeout: 12_000 })
+    await expect(retained).toHaveCount(1)
+    await more.tap()
+    await expect(beyond).toBeVisible()
+    await expect(retained).toHaveCount(1)
+    await expect(deleted).toHaveCount(0)
+  } finally {
+    await fixture.cleanup()
+  }
+})
+
+test("removes a desktop-deleted history hit while the same search stays open", async ({ page }, info) => {
+  test.setTimeout(150_000)
+  const fixture = await startAccountFixture(info, ["--search-history"])
+  try {
+    await pairFixturePhone(page, fixture.origin)
+    const query = "Older conversation 5"
+    const search = page.getByRole("searchbox", { name: "Search conversations" })
+    const hit = page.getByRole("button", { name: "Open " + query, exact: true })
+    await expect(page.getByRole("button", { name: /^Open Recent conversation \d+$/ }).first()).toBeVisible()
+    await expect(hit).toHaveCount(0)
+    await search.fill(query)
+    await expect(page.getByRole("heading", { name: "PC search results", exact: true })).toBeVisible()
+    await expect(hit).toBeVisible()
+    await deleteDesktopThread(page, fixture.origin, query)
+
+    await expect(page.getByText("No conversation matches that.", { exact: true })).toBeVisible({ timeout: 12_000 })
+    await expect(search).toHaveValue(query)
+    await expect(hit).toHaveCount(0)
+  } finally {
+    await fixture.cleanup()
+  }
+})
+
 test("jumps between three turns and reads deferred work only when expanded", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("zwai.phone.locale", "en"))
   await page.goto("/?mock=1&tick=0&history=compact")

@@ -1,3 +1,5 @@
+import type { MouseEvent } from "react"
+
 import { cn } from "@/lib/cn"
 import { t } from "@/lib/i18n"
 import type { ScheduleSource } from "@/lib/rpc"
@@ -15,6 +17,7 @@ export function InboxRow({
   state,
   at,
   onOpen,
+  preserveSearchFocus,
 }: {
   id: string
   title: string
@@ -23,11 +26,15 @@ export function InboxRow({
   state: RowState
   at?: string
   onOpen: (id: string) => void
+  preserveSearchFocus?: boolean
 }) {
   const age = timeAgo(at)
   const origin = scheduleSource?.origin_thread_id
   const originTitle = scheduleSource?.origin_title || origin || ""
   const originLabel = t("home.scheduleOrigin", { title: originTitle })
+  // WebKit blurs the search field between mouse-down and click. That can
+  // move the keyboard-adjusted inbox before the tap reaches its button.
+  const keepFocus = preserveSearchFocus ? (event: MouseEvent<HTMLButtonElement>) => event.preventDefault() : undefined
   return (
     <li>
       <button
@@ -37,6 +44,7 @@ export function InboxRow({
           "flex w-full flex-col gap-0.5 px-3 py-2 text-left",
           "transition-colors active:bg-accent",
         )}
+        onMouseDown={keepFocus}
         onClick={() => onOpen(id)}
       >
         <span className="flex w-full min-w-0 items-baseline gap-2">
@@ -65,7 +73,7 @@ export function InboxRow({
       </button>
       {origin && (scheduleSource?.origin_available ? (
         <button type="button" className="block w-full truncate px-3 pb-2 text-left text-xs text-primary underline"
-          aria-label={originLabel} onClick={() => onOpen(origin)}>
+          aria-label={originLabel} onMouseDown={keepFocus} onClick={() => onOpen(origin)}>
           {originLabel}
         </button>
       ) : (

@@ -408,6 +408,10 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 
 ## C-006 Phone remote protocol
 
+- 收件箱的 `list` 和普通 `more` 携带未归档会话及项目归属的 `inbox_revision`。归属变化时，手机按每批最多 128 个已载入的会话 ID 调用 `inbox_check`，核对版本后才移除缺失项、移动变更项并修正继续分页的游标。已打开的搜索保留关键词，并按新版本更新命中。复核失败保留待重试状态。旧 PC 继续使用原先的分页行为。会话列表和复核请求仍由当前 PC 链接及数据代次拥有，过期回包不能恢复旧记录。证据：`internal/remote/inbox_members.go`、`mobile/src/lib/inbox-refresh.test.tsx`、`mobile/e2e/conversation-open.spec.ts`。
+
+- 会话搜索使用配对链路的 `search_threads` 查询当前 PC 的索引。索引范围与桌面未指定会话来源的搜索一致，含尚未加载的会话，沿用归档过滤和 PC 的默认嵌入配置。回包只含排序后的会话 ID、标题、摘录和命中来源。空结果返回显式空数组。每条链接仅执行一个搜索并保留最新待执行请求，切换查询或关闭链接取消旧工作。手机保留快速本地筛选并按会话 ID 去重。旧 PC、不可用和搜索失败时说明当前只有已加载会话中的结果。查询、PC、链接或已知数据代次变化使旧回包失效。证据：`internal/remote/thread_search_test.go`、`mobile/src/components/home-screen-search.test.tsx`、`mobile/e2e/conversation-open.spec.ts`。关联 `F-220`、`F-410`。
+
 - `user_message` 和 `steer` 的可选 `image_ids` 按消息里的原顺序传递已存图片 ID，`has_images` 保留旧客户端兼容。实时、重开和较早历史使用同一投影。用户点击「查看图片」或重试后，手机才用配对链路上的 `input_image_chunk` 读取对应图片。打开、重开、滚动会话和载入历史只显示按钮。按会话、图片 ID 和字节偏移读取，每帧最多 36 KiB 原始数据，按原样返回 PNG、JPEG、GIF 或 WebP。读取拒绝跨会话 ID、越界偏移及从私有图片目录跳出的路径。手机校验分块身份、大小和 MIME，最多组装 8 MiB。离开会话或切换连接时取消读取并释放显示资源，迟到响应不得更新当前会话。证据见 `internal/remote/input_images_test.go`、`mobile/src/components/transcript-image.test.tsx`、`mobile/e2e/transcript-images.spec.ts`。
 
 - 本地 Claude、Codex 和 Cursor 任务已禁用。PC 不扫描任务文件，所有手机收件箱响应省略 `clients`。仅旧手机显式调用 `clients` 时收到 `enabled:false`，无任务数据。旧 `client_read` 请求返回 `not_found`，负分页偏移仍返回 `bad_request`。新手机忽略旧 PC 返回的本地任务。证据：`internal/remote/clients_test.go`、`internal/server/clients_test.go`、`mobile/src/app.test.tsx`。
@@ -488,6 +492,7 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 
 - 状态：active；类型：data；作用范围：store、search、engine 会话摘要与记忆复核；关联功能：`F-120`、`F-130`、`F-150`、`F-410`、`F-420`。
 - 契约内容：对话、turn、完成事件和计划保存在本机数据目录；测试使用临时目录，不写用户数据目录。
+- 会话关键词索引覆盖全部保留的用户和助手正文。打开旧数据库时，只重建可能达到旧长度限制的索引行。正文、全文索引与完成标记同一次提交，写入失败可重试。证据：`internal/store/search_long_test.go`。关联 `F-410`。
 - 私有准入数据：`pending_schedule_answers` 按 `C-009` 保存尚未校验的正文及恢复身份，独立于公共事件、回放、搜索和 handoff 检查点。每 turn 的私有 ordinal 由保存事务分配 MAX+1，拒绝调用方伪造次序，不以墙钟或随机 ID 判定新旧；重存原 ID 不分配新次序。新 answer 与旧 answer 清理同事务，只保留最新 answer 完整上下文；旧 deferred 仅去除 transcript，未发布正文仍保留到终态，report 回执不受影响；任何失败必须保留上一份完整恢复状态。FinishTurn 的终态事务清空该 turn 全部候选载荷，将 pending／deferred 结清为 rejected，保留 accepted／rejected 轻量身份；任何终态或清理写失败必须回滚并保留完整恢复原文。删除会话／项目及倒带删除 turn 时，所有 pending／deferred／accepted／rejected 候选与拥有者同事务删除；迟到写入不能重建已删除拥有者的私有数据。实现／验证：`internal/store/schedule_answer_pending.go`、`internal/store/schedule_answer_pending_test.go`、`internal/store/store.go`、`internal/store/projects.go`、`internal/store/rewind.go`；变更类型：Added。
 - 上下文回放：打开会话的 `context_chars` 与下一回合模型历史共用 `replayHistory`，不另建计数公式。字符数为去首尾空白的目标、压缩摘要 rune 数，加上有效压缩水位之后、去除撤回 steer、补齐未落库 manager 回答后的 user／assistant 回放消息 `Content` rune 数；不等同 token 或 `usage.context_tokens`。撤回支持事件 seq 身份及旧记录 caption；压缩水位以下已保存的 assistant 回答不得重新补写越过水位。既往工具调用／结果不进入回放，工具正文和无关事件正文不进入其查询。主管补答只从压缩水位之后仍有消息的回合读取，使用 turn 索引，不按 kind 扫描该会话的全部历史主管消息；缺回答补写保持幂等。事件补答的有效 turn 仍包括仅含工具或空正文的存量消息 turn。证据：`internal/engine/replay_history.go`、`internal/engine/replay_history_test.go`、`internal/store/replay.go`、`internal/store/replay_test.go`、`internal/engine/turn.go`、`internal/engine/compact.go`、`internal/engine/preempt.go`；变更规则：同步真实 Store 回放等价、字符计数、迁移与补答回归，以及 API 说明；来源：长会话打开优化。
 - Worker 事实优先级：会话摘要、目标收尾直写和记忆复核从完整持久化历史确定对应 turn 的生命周期事实。`source: persisted_worker_lifecycle` 的 JSON 行保留 `turn_id`、`through_seq`、`new_workers`、`resumed_workers`、`finished_workers`、`rejected_spawn_calls`、`rejected_resume_calls`、`cleanup_events`；新建／续办／完成按各 turn 内不同 worker ID 计数，历史已出现或重复的 spawned ID 属续办／进程恢复，拒绝调用不算创建，cleanup 计事件数。拒绝数量须有 manager 调用与错误回执配对，合并拒绝使用 `rejected_calls`。
@@ -696,7 +701,7 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 
 - 消息输入框闲置时收为一行。聚焦后显示当前模型名称和思考图标，长模型名可截断，麦克风、发送与停止留在同一操作行。思考等级在面板和辅助技术描述中可读。可配置项打开选择面板，受管选择只读。关闭面板回到输入框，保持展开、草稿和光标，结束编辑后回到紧凑布局。键盘缩小可见区域时，输入框和操作留在可见区域上方。产出物和子 Agent 入口位于输入区上方。证据 `mobile/e2e/composer-layout.spec.ts`、`mobile/e2e/ios-wait-layout.swift`。
 
-- 收件箱搜索栏和「新建对话」位于列表底部，搜索输入使用 16 CSS px。键盘打开时，收件箱对齐可见视口，底栏留在结果下方、键盘上方，顶部 PC 导航仍可见。键盘收起后恢复收件箱高度并保留搜索词。证据 `mobile/src/components/home-bar.tsx`、`mobile/src/components/home-screen.tsx`、`mobile/e2e/composer-layout.spec.ts`、`mobile/e2e/ios-inbox-search.swift`。
+- 收件箱搜索栏和「新建对话」位于列表底部，搜索输入使用 16 CSS px。键盘打开时，收件箱对齐可见视口，底栏留在结果下方、键盘上方，顶部 PC 导航仍可见。点按搜索结果时，输入框保持焦点至点击完成，以免列表提前移位。键盘收起后恢复收件箱高度并保留搜索词。证据 `mobile/src/components/home-bar.tsx`、`mobile/src/components/inbox-row.tsx`、`mobile/e2e/composer-layout.spec.ts`、`mobile/e2e/ios-inbox-search.swift`。
 
 - 状态：active；类型：lifecycle / compatibility；作用范围：手机消息、引用与 Ask Other 编辑器；关联功能：`F-220`, `F-221`, `F-230`。
 - 契约内容：消息、引用和 Ask Other 的可编辑文字至少为 16 CSS px，避免 iOS 聚焦小字输入框后留下自动放大；关闭键盘后，会话顶部仍在原有安全区域，等待操作及发送／跟进／插入／提问提交按钮不得超出屏幕右边缘；长输入和长模型名不要求用户横向拖动才能提交。Ask 拒绝保留草稿、重试成功后的页面也必须满足同一边界。
@@ -732,6 +737,7 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 - 状态：active；类型：security / compatibility；作用范围：PC remote 文件 RPC、手机预览；关联功能：`F-224`。
 - 对话内文件链接复用桌面工作区路径识别和匹配规则，只在配对对话内解析。使用任务范围搜索，先选精确路径，再使用唯一后缀匹配，多项匹配由用户选择。预览使用同一对话和搜索取得的文件根分块读取。关闭页面、切换对话或 PC 时取消该次查找及读取，忽略迟到响应。证据：`frontend/src/lib/workspace-file-ref.ts`、`mobile/src/components/file-browser.tsx`、`mobile/src/components/thread-file-links.test.tsx`、`mobile/e2e/file-preview-controls.spec.ts`。
 - 契约内容：`files` 列出指定对话与 PC 文件面板相同的一个完整目录，或在 `text` 存在时列出每一个匹配；结果按密封帧分页。`file_chunk` 只读取该对话工作区内的普通文件，按字节偏移返回不超过 36 KiB 的 base64 分块及文件大小、MIME 和下一偏移。PC 必须拒绝路径穿越和通过符号链接逃出工作区。手机组装文件不超过 32 MiB，PNG／JPEG／GIF／WebP 可在此上限内预览。文本／PDF／HTML／CSV／TSV／DOCX／XLSX／PPTX／EPUB 预览不超过 8 MiB。HTML 使用与 PC 相同的沙箱 artifact，伴随资源通过既有文件 RPC 读取，不访问 PC loopback；SVG 仍只作为源码文本显示。
+- 文件分页游标绑定当前工作区、目录或搜索，以及排序后的可见路径和类型。翻页期间列表成员改变时返回 `file_listing_changed`，手机丢弃当前批次并有界地从第一页重读。搜索重新核对目录标识和修改时间，直接新增、删除或重命名后重新扫描，已消失的匹配项不能作为新结果返回。证据：`internal/remote/files_mutation_test.go`、`internal/server/workspace_search_refresh_test.go`、`mobile/e2e/lan-direct.spec.ts`。
 - 手机音视频点按播放后通过既有 `file_chunk` 按区间读取。解码器每次拉取有限分块，退出后撤销该次播放地址和挂起的内容读取。原生监听只绑定手机 loopback 的临时端口，浏览器使用同源媒体地址，两者均依赖预览创建的随机标识。音视频播放独立于 32 MiB 的整文件读取上限。证据 `mobile/src/lib/media-range.test.ts`、`mobile/e2e/file-preview-controls.spec.ts`。
 - 手机以文件分块中的总大小为准，每个分块通过校验后按累计接收字节更新进度。每次请求下一分块时开启新的 15 秒等待窗口，到期仅提示仍在等待，原请求仍可接收迟到响应，共用的配对连接继续工作。主机明确拒绝、响应校验失败、连接关闭或图片解码失败时显示对应错误。加载中点击下载会等待同一读取完成后导出原始字节。离开预览或切换文件时取消当前读取及待下载请求，迟到响应不更新预览。见 `mobile/src/lib/client.ts`、`mobile/src/lib/client.test.ts`、`mobile/src/lib/remote-files.test.ts`、`mobile/e2e/file-preview-controls.spec.ts`。
 - 手机文件列表与 PC 相同：省略 `directory` 时返回工作区根的全部直接子项；`directory` 返回该目录的全部直接子项；`text` 搜索整个可列出工作区并返回每一个匹配。后续分页必须重复同一 `directory` 或 `text`。取消、遍历失败或未结束的分页不得当作一份较短的完整列表。点目录、`node_modules` 和 `vendor` 不列出。旧手机省略 `directory` 时只看到根目录，直到升级。证据：`internal/remote/files.go`、`internal/remote/files_test.go`、`mobile/src/lib/remote-files.ts`、`mobile/src/components/file-browser.tsx`、`mobile/src/components/file-browser.test.tsx`、`mobile/e2e/walkthrough.spec.ts`；变更类型：Changed。
