@@ -1631,6 +1631,10 @@ without loading transcript pages. One worker per link cancels superseded
 searches and runs the newest pending query outside the receive loop. The
 phone opens a result through its ordinary conversation watch and discards
 responses from an older query, PC, link or observed data generation.
+The keyword index covers every retained user and assistant message in the
+conversation. Opening an older database repairs documents that may have
+stopped at the former size limit. The completion marker and indexed body
+commit in the same write, so the next open only repairs unfinished documents.
 
 The host also mounts `query_history` on manager and worker surfaces for new,
 resumed and parked turns, including planning and Memory-off conversations.

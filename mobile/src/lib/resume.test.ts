@@ -146,6 +146,12 @@ describe("rosterFingerprint", () => {
     )
   })
 
+  it("observes PC membership changes outside the loaded window", () => {
+    const threads = [thread("unchanged", false)]
+    const before = rosterFingerprint([], threads, [], false, "", [], "before")
+    expect(rosterFingerprint([], threads, [], false, "", [], "after")).not.toBe(before)
+  })
+
   it.each(["running", "waiting"] as const)("refreshes an attention-only row entering and leaving %s", (activity) => {
     const completed: ThreadView = { id: "attention-only", title: "Retained result", running: false,
       waiting: false, last_active_at: "2026-01-01T00:00:00Z", unread: true, completed_seq: 17 }

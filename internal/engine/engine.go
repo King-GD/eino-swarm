@@ -149,7 +149,7 @@ type Engine struct {
 	// fileScans is the Files panel's completed workspace listing. scanWorkspace
 	// replaces the walk in tests. Production leaves it nil.
 	fileScans     workspaceScans
-	scanWorkspace func(context.Context, string) ([]workspaceEntry, error)
+	scanWorkspace func(context.Context, string) (workspaceListing, error)
 
 	// Frozen while the ticker is live so fireDueSchedules, inbox
 	// create/resume/patch, and schedule-claim default-provider reads

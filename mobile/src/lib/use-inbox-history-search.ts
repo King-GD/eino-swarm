@@ -10,6 +10,7 @@ type Target = {
   link?: RemoteLink | null
   fingerprint: string
   dataGeneration?: number
+  inboxRevision?: string
   connected: boolean
 }
 
@@ -17,12 +18,12 @@ type SearchResult =
   | { status: "idle" | "pending" | "offline" | "unsupported" | "failed" }
   | { status: "done"; hits: ThreadSearchHit[] }
 
-export function useInboxHistorySearch(query: string, { link, fingerprint, dataGeneration, connected }: Target): SearchResult {
+export function useInboxHistorySearch(query: string, { link, fingerprint, dataGeneration, inboxRevision, connected }: Target): SearchResult {
   const ready = connected && Boolean(link?.alive())
   // Rendering accepts only the result for this exact input and PC data
-  // generation, including when a previous result settles before cleanup.
-  const scope = useMemo(() => ready && link && query ? { link, query, fingerprint, dataGeneration } : undefined,
-    [ready, link, query, fingerprint, dataGeneration])
+  // revision and generation, including when a previous result settles before cleanup.
+  const scope = useMemo(() => ready && link && query ? { link, query, fingerprint, dataGeneration, inboxRevision } : undefined,
+    [ready, link, query, fingerprint, dataGeneration, inboxRevision])
   const [settled, setSettled] = useState<{ scope: typeof scope; result: SearchResult }>()
 
   useEffect(() => {

@@ -27,6 +27,7 @@ func TestPairedThreadSearchFindsOldBodyOutsideTheInbox(t *testing.T) {
 			t.Fatal(err)
 		}
 		if err := st.AppendMessages(thread.ID, turn.ID, []store.Message{
+			{Role: "user", Content: strings.Repeat("earlier revision\n", 15_000)},
 			{Role: "user", Content: "The readiness record includes acceptance-witness and 验收."},
 			{Role: "tool", Content: "private-tool-witness"},
 		}); err != nil {

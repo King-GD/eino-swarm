@@ -10,6 +10,7 @@ import type { FileLocation, FileView } from "../../../frontend/src/lib/types"
 // only one entry per sealed frame, so the phone follows every page. A listing
 // that never finishes is an error, not a shorter tree.
 const maxListPages = 2000
+const maxListRestarts = 2
 export const maxPhoneFileBytes = 32 * 1024 * 1024
 export const maxInlinePreviewBytes = 8 * 1024 * 1024
 
@@ -37,7 +38,9 @@ export async function listWorkspaceView(
   let cursor = ""
   let view: FileView | undefined
   let root = location?.root
-  for (let page = 0; page < maxListPages; page++) {
+  let pages = 0
+  let restarts = 0
+  while (pages < maxListPages) {
     if (signal?.aborted) throw new DOMException("Aborted", "AbortError")
     const req: Omit<RemoteRequest, "v" | "id"> = {
       op: OpFiles,
@@ -50,7 +53,18 @@ export async function listWorkspaceView(
     }
     const resp = await (signal ? link.rpc(req, { signal }) : link.rpc(req))
     if (signal?.aborted) throw new DOMException("Aborted", "AbortError")
+    if (!resp.ok && resp.code === "file_listing_changed" && cursor && restarts < maxListRestarts) {
+      // A later page found a different inventory. Start again with the same
+      // root and scope, including paths before the old continuation cursor.
+      files.length = 0
+      seen.clear()
+      cursor = ""
+      pages = 0
+      restarts++
+      continue
+    }
     if (!resp.ok) throw new RemoteFileError(resp.code || "remote_error", resp.error || "file listing failed")
+    pages++
     if ((root && resp.file_view?.root !== root) || (location?.scope === "project" && !resp.file_view)) {
       throw new RemoteFileError("file_root_changed", "File directory changed; refresh the file list")
     }

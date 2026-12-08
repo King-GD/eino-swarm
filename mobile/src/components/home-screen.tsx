@@ -107,6 +107,7 @@ export function HomeScreen({
   onCheckHostUpdate,
   pcLink,
   dataGeneration,
+  inboxRevision,
   path,
   connected = true,
   reconnecting = false,
@@ -139,6 +140,7 @@ export function HomeScreen({
   onCheckHostUpdate?: () => void
   pcLink?: RemoteLink | null
   dataGeneration?: number
+  inboxRevision?: string
   path: string
   connected?: boolean
   reconnecting?: boolean
@@ -151,7 +153,7 @@ export function HomeScreen({
   const [queryText, setQuery] = useState("")
   const query = queryText.trim()
   const history = useInboxHistorySearch(query, {
-    link: pcLink, fingerprint: activeFingerprint, dataGeneration,
+    link: pcLink, fingerprint: activeFingerprint, dataGeneration, inboxRevision,
     connected: connected && !connecting && !reconnecting,
   })
   const searchNotice = searchNotices[history.status]

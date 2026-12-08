@@ -79,6 +79,12 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - Paired phones can find and open conversations by indexed desktop history,
   including matches outside their loaded inbox pages. On iOS, one tap opens
   a search result while the keyboard is visible.
+- Keyword search finds messages at both ends of long conversations.
+  Opening an older database repairs search documents that may have been cut off.
+- Paired inbox refresh removes deleted and archived conversations from
+  expanded pages and moves conversations to their current project.
+- File search notices direct workspace additions and deletions. Paired phones
+  restart file pagination when a directory or search result changes mid-read.
 - Paired phones show the microphone and read-aloud controls for the selected
   desktop catalog when the phone's own Gateway account grants those roles.
 - A desktop window that cannot start a browser for an external link says so and

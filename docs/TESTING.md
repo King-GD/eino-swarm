@@ -24,6 +24,20 @@ The packaged WebView tests in `mobile/e2e/ios-inbox-search.swift` select a
 loaded result and an unloaded history result while the keyboard is visible.
 Use `history=compact&inbox-search=history` on the offline fixture.
 
+The follow-up regression in `mobile/e2e/conversation-open.spec.ts` queries the
+same long conversation from Desktop HTTP and the paired phone, including a
+keyword saved after the former index limit. It also deletes an expanded inbox
+row over the real PC API, waits for phone refresh, and pages from the repaired
+cursor. A separate case deletes a history-only result while the search text
+stays in place. `internal/store/search_long_test.go` exercises an older database schema,
+failed repair and retry, FTS and short Unicode queries.
+
+`mobile/e2e/lan-direct.spec.ts` changes the filesystem after the first file
+page travels over pinned TLS. It compares the loaded inventory with the real
+directory after the phone reloads and checks a new nested matching path
+without refreshing the root. `internal/remote/files_mutation_test.go` covers
+the same restart protocol at the sealed host boundary.
+
 Current phone regression fixtures declare negotiated source capabilities and paired
 LOCAL policy explicitly. Cached PC audio alone does not authorize Gateway audio;
 an unavailable cache may still leave a disabled Gateway snapshot. Connection tests

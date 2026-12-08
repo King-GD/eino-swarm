@@ -2,7 +2,21 @@ import { spawn, type ChildProcess } from "node:child_process"
 import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync, writeSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
-import { type TestInfo } from "@playwright/test"
+import { expect, type Page, type TestInfo } from "@playwright/test"
+
+export async function pairFixturePhone(page: Page, origin: string) {
+  const offer = await page.request.get(origin + "/fixture/anonymous-offer?origin=primary")
+  expect(offer.ok()).toBe(true)
+  const { data } = await offer.json()
+  await page.addInitScript(fixtureOrigin => {
+    localStorage.setItem("zwai.phone.locale", "en")
+    localStorage.setItem("zwai.phone.gateway.origin", fixtureOrigin)
+  }, origin)
+  await page.goto("/")
+  await page.getByRole("button", { name: "Other ways", exact: true }).click()
+  await page.getByLabel("Pairing URI").fill(data.uri)
+  await page.getByRole("button", { name: "Paste and bind", exact: true }).click()
+}
 
 function exited(child: ChildProcess, milliseconds: number): Promise<boolean> {
   if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve(true)

@@ -61,6 +61,7 @@ export function rosterFingerprint(
   more: boolean,
   cursor: string,
   attention: ThreadView[] = [],
+  inboxRevision = "",
 ): string {
   const ps = projects.map((p) => `${p.id}\0${p.name}`).join("|")
   const live = running
@@ -89,7 +90,7 @@ export function rosterFingerprint(
   const unread = attention
     .map((t) => [t.id, t.title, t.summary, t.unread, t.completed_seq, t.running ? "1" : "", t.waiting ? "1" : "", JSON.stringify(t.schedule_source)].join("\0"))
     .join("|")
-  return [ps, live, th, unread, more ? "1" : "0", cursor].join("#")
+  return [ps, live, th, unread, more ? "1" : "0", cursor, inboxRevision].join("#")
 }
 
 export function detailFromListing(

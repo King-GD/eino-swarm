@@ -847,9 +847,10 @@ and TSV open as tables. DOCX, XLSX, PPTX, and EPUB show their saved package
 content. SVG stays source. Images offer zoom, actual size, and fit to window.
 Enlarged images scroll in both directions. Refreshing or reopening restores
 the default fit. The tree starts at the workspace root. Opening a folder loads
-that folder's complete contents. The filter shows every match from the newest
-completed scan of that workspace. Refresh, upload, and delete start a new scan;
-a search waits for the scan instead of showing a partial result.
+that folder's complete contents. Each search checks whether the workspace
+directories have changed and waits for a fresh scan if needed. Files added
+or removed outside the app are reflected when you search again. Refresh,
+upload and delete also start a new scan.
 
 Open a supported audio or video file and select **Play** to stream it. Use
 the playback controls to pause or seek. M4A opens in the audio player.

@@ -3,7 +3,7 @@ import { writeFile } from "node:fs/promises"
 import { isIP } from "node:net"
 import { connect, type TLSSocket } from "node:tls"
 import { expect, test, type Page } from "@playwright/test"
-import { startAccountFixture } from "./account-fixture/browser-fixture"
+import { pairFixturePhone, startAccountFixture } from "./account-fixture/browser-fixture"
 
 type BridgeRequest = {
   id: string
@@ -19,7 +19,7 @@ test.use({ actionTimeout: 8_000 })
 
 // Only the platform socket bridge is emulated. The page uses the shipped
 // DeviceLink, the actual authenticated WebSocket, and a pinned real TLS socket.
-async function installSocketBridge(page: Page) {
+async function installSocketBridge(page: Page, beforeSend?: (request: RecordView) => Promise<void>) {
   const sockets = new Map<string, TLSSocket>()
   const requests: { value: RecordView; bytes: number }[] = []
   const responses: { value: RecordView; bytes: number }[] = []
@@ -81,7 +81,9 @@ async function installSocketBridge(page: Page) {
     }
     if (method !== "send" || !socket || !input.data) throw Error("fixture socket closed")
     const data = Buffer.from(input.data, "base64")
-    requests.push({ value: JSON.parse(data.toString()), bytes: data.length })
+    const request: RecordView = JSON.parse(data.toString())
+    requests.push({ value: request, bytes: data.length })
+    if (beforeSend) await beforeSend(request)
     const header = Buffer.alloc(4)
     header.writeUInt32BE(data.length)
     await new Promise<void>((resolve, reject) => socket.write(Buffer.concat([header, data]), (error) => error ? reject(error) : resolve()))
@@ -131,6 +133,72 @@ async function installSocketBridge(page: Page) {
     },
   }
 }
+
+test("shows a coherent file list after page changes and searches updated nested files", async ({ page }, info) => {
+  test.setTimeout(150_000)
+  const fixture = await startAccountFixture(info, ["--file-pages"])
+  let changedPage = false
+  let changes: { removed: string; addedEarly: string; addedLate: string } | undefined
+  const resultsRequest = (req: RecordView) => req.op === "files" && req.directory === "results" && !req.text
+  let disconnect: (() => void) | undefined
+  try {
+    const bridge = await installSocketBridge(page, async (req) => {
+      if (changedPage || !resultsRequest(req) || !req.cursor) return
+      changedPage = true
+      // The phone has consumed page one before it sends this continuation.
+      const initial = bridge.requests.find(({ value }) => resultsRequest(value) && !value.cursor)
+      const first = bridge.responses.find(({ value }) => value.id === initial?.value.id)
+      const candidates = (first?.value.files as { name: string }[] | undefined) ?? []
+      const match = candidates.map(({ name }) => /^paginated-(\d{4})-/.exec(name)).find(Boolean)
+      if (!match) throw new Error("first actual file page did not have a fixture entry")
+      const response = await page.request.post(fixture.origin + "/fixture/file-pages/change?phase=list&remove=" + match[1])
+      expect(response.ok()).toBe(true)
+      changes = (await response.json()).data
+    })
+    disconnect = bridge.disconnect
+    await pairFixturePhone(page, fixture.origin)
+    await expect(page.getByLabel("path=direct")).toBeVisible()
+    await page.getByRole("button", { name: "Open Native PC conversation", exact: true }).tap()
+    await page.getByRole("button", { name: "Outputs", exact: true }).tap()
+    const resultPages = () => {
+      const ids = new Set(bridge.requests.filter(({ value }) => resultsRequest(value)).map(({ value }) => value.id))
+      return bridge.responses.filter(({ value }) => ids.has(value.id)).map(({ value }) => value)
+    }
+    await expect.poll(() => resultPages().at(-1)?.ok === true && !resultPages().at(-1)?.more).toBe(true)
+    expect(resultPages().length).toBeGreaterThan(1)
+    expect(changes).toBeDefined()
+    expect(resultPages()[0].files).toEqual(expect.arrayContaining([expect.objectContaining({ name: changes!.removed })]))
+    const authoritative = await page.request.get(fixture.origin + "/fixture/file-pages/state")
+    expect(authoritative.ok()).toBe(true)
+    const { data: currentNames } = await authoritative.json() as { data: string[] }
+    const currentFiles = new Set(currentNames.filter((name) => name.startsWith("paginated-")))
+    expect(currentFiles.has(changes!.addedEarly) && currentFiles.has(changes!.addedLate)).toBe(true)
+    expect(currentFiles.has(changes!.removed)).toBe(false)
+    const rows = page.getByRole("button", { name: /^paginated-/ }).locator("span.truncate")
+    await expect.soft.poll(async () => {
+      const names = await rows.allTextContents()
+      const shown = new Set(names)
+      return {
+        missing: [...currentFiles].filter((name) => !shown.has(name)),
+        unexpected: [...shown].filter((name) => !currentFiles.has(name)),
+        duplicates: names.length - shown.size,
+      }
+    }, { message: "the visible list includes both additions, excludes the deleted row and keeps every other file" })
+      .toEqual({ missing: [], unexpected: [], duplicates: 0 })
+
+    const search = page.getByRole("textbox", { name: "Search files", exact: true })
+    await search.fill("stale-inventory")
+    await expect(page.getByRole("button", { name: "stale-inventory.txt", exact: true })).toBeVisible()
+    const refreshed = await page.request.post(fixture.origin + "/fixture/file-pages/change?phase=search")
+    expect(refreshed.status()).toBe(204)
+    await search.fill("inventory")
+    await expect(page.getByRole("button", { name: "current-inventory.txt", exact: true })).toBeVisible()
+    await expect(page.getByRole("button", { name: "stale-inventory.txt", exact: true })).toHaveCount(0)
+  } finally {
+    disconnect?.()
+    await fixture.cleanup()
+  }
+})
 
 test("large task replies travel through the authenticated LAN socket and silent loss restores the same conversation", async ({ page }, testInfo) => {
   test.setTimeout(120_000)

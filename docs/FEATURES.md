@@ -300,7 +300,7 @@ This is the current user-facing capability map. The code and tests named below a
 - 对话续发：直接发送或排队续发的原图和说明由当前回合的对话模型接收。已发送图片可以从会话历史重开，后续问题也可引用原图。证据：`internal/engine/image_input_http_test.go`。
 - 提取文字：桌面和 Web 用户从已发送图片预览发起识别。可复制结果，模型不可用时在预览给出反馈。关联契约：`C-028`、`C-040`。证据：`internal/engine/image_ocr_test.go`、`frontend/e2e/image-input.spec.ts`。
 - 已发送图片预览：桌面与 Web 对话中的图片缩略图可点击或通过 Enter／Space 打开放大层，多图时打开点选的图片。预览沿用已保存图片地址，按原比例适配窗口；显示加载及失败状态，可通过 Esc、遮罩或关闭按钮关闭并回到缩略图焦点，刷新重载后仍可打开。关闭预览不停止正在运行的任务。关联契约：`C-028`；证据：`frontend/src/components/app/input-thumbs.tsx`、`frontend/src/components/app/input-thumbs.test.tsx`、`frontend/e2e/image-input.spec.ts`。
-- 工作区列表：一次请求只读取一个目录的全部直接子项；展开目录后再读取下一层。筛选使用该工作区最近一次完整扫描，在内存中匹配路径，不为每个命中之外的文件再取大小；结果到达前不把已经加载的局部列表当作查找结果。打开或刷新工作区根、上传和删除会丢掉扫描并开始下一次。查找等待这次扫描结束，失败或取消不返回半成品，失败的扫描也不会留给下一次查找。点目录、`node_modules` 和 `vendor` 仍不列出，agent 仍可读取这些路径。本轮里由工具新写的文件，在回合结束或手动刷新触发根目录列举之后进入查找。证据：`internal/engine/list.go`、`internal/engine/file_index.go`、`internal/engine/list_test.go`、`internal/engine/file_index_test.go`、`internal/server/workspace_test.go`、`frontend/src/components/app/files-tab.tsx`、`frontend/src/store/workspace-files.ts`。
+- 工作区列表：一次请求读取一个目录的全部直接子项，展开目录后读取下一层。筛选先核对最近完整扫描的目录身份及修改时间，文件从外部新增、删除或重命名后，下次查询使用新扫描。未变化时沿用路径索引，只读取命中项的文件元数据。打开或刷新工作区根、上传和删除也能启动新扫描。失败或取消不返回部分结果，失败扫描不复用。点目录、`node_modules` 和 `vendor` 仍不列出，agent 仍可读取。证据：`internal/engine/list.go`、`internal/engine/file_index_test.go`、`internal/server/workspace_search_refresh_test.go`、`frontend/src/components/app/files-tab.tsx`。
 
 - 选中目录：桌面文件树里当前选中的目录行始终显示“在文件管理器中显示该文件夹”。鼠标移到其他目录上也会出现，移开未选中的目录后隐藏。点击只打开该目录，不展开或收起。工具栏按钮仍打开工作区根目录。浏览器没有 reveal 能力时不显示。证据：`frontend/src/components/app/files-tab.tsx`、`frontend/src/components/app/files-tab.test.tsx`。
 - 回答里的文件路径：桌面与 Web 的 Markdown 在回答结束后，把工作区相对路径在正文原位置显示成按钮。点击后打开与文件树相同的预览。已在文件树中的路径按原样打开；否则若该文件在任务的 `work/` 下，打开那个路径。同名文件多于一个时列出这些路径，选中后再预览，不会去读工作区根上不存在的短名字。目录、代码块、已有链接和预览打不开的类型保持原文。流式输出未完成时仍是纯文本。切换对话关闭预览。证据：`frontend/src/lib/workspace-file-ref.ts`、`frontend/src/components/app/workspace-file-open.tsx`、`frontend/src/components/app/workspace-file-preview.tsx`、`frontend/src/components/app/markdown.tsx`、`frontend/src/lib/workspace-file-ref.test.ts`、`frontend/src/components/app/markdown.test.tsx`、`frontend/src/components/app/workspace-file-preview.test.tsx`、`frontend/e2e/conversation.spec.ts`。
@@ -533,6 +533,8 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-220 Read and control PC conversations
 
+- 手机刷新收件箱时核对已展开列表里的会话。PC 删除或归档的会话消失，移动的会话归到当前项目，仍存在的其他会话继续可见。关联 `C-006`。证据：`internal/remote/inbox_members_test.go`、`mobile/e2e/conversation-open.spec.ts`。
+
 - 配对手机的收件箱搜索可按正文找到当前 PC 上尚未加载的会话，点击结果即可打开原会话。已加载会话仍即时匹配标题、ID 和预览。连接不可用或 PC 版本较旧时，界面说明搜索范围。关联 `C-006`、`F-410`。证据：`internal/remote/thread_search_test.go`、`mobile/e2e/conversation-open.spec.ts`。
 
 - PC 发送或插入消息附带的图片在配对手机上各显示一个「查看图片」按钮，包括实时消息和较早历史。点击后只读取选中的图片并在气泡中显示，失败可重试。重新打开会话恢复为按钮。仅收到旧版「有图片」标记时显示占位文字。关联 `C-006`；证据 `internal/remote/input_images_test.go`、`mobile/e2e/transcript-images.spec.ts`。
@@ -592,7 +594,7 @@ This is the current user-facing capability map. The code and tests named below a
 - 配对手机默认浏览当前任务成果，可切到项目目录；加密文件分页和预览沿用同一个文件根。旧 PC 不提供切换入口。关联 `C-052`；证据：`internal/remote/files.go`、`mobile/e2e/file-preview-controls.spec.ts`。
 
 - 目的：在已配对手机上查看 PC 对话的工作区产物；使用者：手机用户；入口：PC 对话页输入框上方 → Outputs／产出物；输入：工作区列表、文件选择与搜索；输出：可折叠文件树、按后缀渲染的 Markdown／源码高亮／纯文本／HTML 沙箱／CSV 表格／DOCX／XLSX／PPTX／EPUB／常见图片／PDF 预览及其他文件的下载入口；前置条件：PC 在线且该对话存在；失败表现：RPC 错误、文件过大或不支持的预览明确显示；关联契约：`C-004`, `C-006`, `C-015`, `C-020`；实现证据：`internal/remote/files.go`, `internal/remote/files_test.go`, `mobile/src/components/file-browser.tsx`, `mobile/src/lib/remote-files.ts`, `mobile/src/lib/remote-files.test.ts`, `mobile/e2e/walkthrough.spec.ts`, `mobile/e2e/ios-wait-layout.swift`。
-- 手机产出物初次加载与刷新后只显示工作区根的全部直接子项；展开一个目录就读取该目录的全部直接子项。搜索返回每一个匹配，结果到达前不显示局部列表。读取失败不把未完成的分页当成完整结果。证据：`mobile/src/components/file-browser.tsx`, `mobile/src/components/file-browser.test.tsx`, `mobile/src/lib/remote-files.ts`, `mobile/e2e/walkthrough.spec.ts`。
+- 手机产出物初次加载与刷新后只显示工作区根的全部直接子项；展开目录就读取该目录的全部直接子项。搜索返回每一个匹配。分页期间文件增删或重命名，手机会重新读取完整目录或搜索结果，再显示该批数据。证据：`mobile/src/lib/remote-files.test.ts`、`mobile/e2e/lan-direct.spec.ts`。
 
 - 手机文本产出物按后缀选择 Markdown 文档或现有源码语言高亮；未知文本与超过 256 Ki 字符的文本完整显示为纯文本。HTML 使用与桌面相同的沙箱预览并可切回源码，CSV/TSV 显示表格，DOCX、XLSX、PPTX 和 EPUB 解析包内容；SVG 与 MDX 组件不执行，原文件下载保持不变。证据：`mobile/src/components/text-file-preview.tsx`、`mobile/src/components/document-preview.tsx`、`mobile/src/components/document-preview.test.tsx`、`mobile/src/components/text-file-preview.test.tsx`、`mobile/src/components/file-browser.test.tsx`。
 
@@ -674,6 +676,8 @@ This is the current user-facing capability map. The code and tests named below a
 - 目的：让 Go 程序嵌入 manager 与 sub-agent；使用者：Go 开发者；入口：模块公开 API；输入：registry、provider 和任务；输出：结果与通知；前置条件：依赖可编译；失败表现：Go 错误或结构化工具错误；关联契约：`C-003`；实现证据：`swarm.go`, `run.go`, `docs/LIBRARY.md`, `examples`。
 
 ### F-410 Local conversation storage and search
+
+- 桌面与配对手机的关键词搜索覆盖全部保留的用户／助手正文。启动时修复旧长度上限可能截断的索引，长会话早期及后段关键词都可命中。关联 `C-008`。证据：`internal/store/search_long_test.go`、`mobile/e2e/conversation-open.spec.ts`。
 
 - 原始项目历史提炼：入口：项目菜单“提炼项目历史”，在所选项目新建明确标题的报告会话并保留原草稿；既有会话也可自然语言请求并自主调用 `query_history`，此时只把读取结果当线索并给出普通回答，host 渲染的原文证据报告仅由菜单入口的显式请求产生。manager／worker 自选 SELECT／WITH，空 SQL 发现 Schema；项目视图自动绑定所属项目，独立会话保留跨项目视图，Memory 关闭及计划模式仍可读。该入口不改变 Full access 的系统权限。关联：`C-036`、`C-008`；实现证据：`frontend/src/App.tsx`、`internal/engine/history_tool.go`、`internal/history/scope.go`；验证：`internal/server/history_report_request_test.go`、`internal/engine/history_tool_http_test.go`、`internal/engine/history_worker_http_test.go`、`frontend/e2e/project-history.spec.ts`。
 

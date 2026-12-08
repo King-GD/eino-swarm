@@ -120,6 +120,37 @@ describe("HomeScreen PC history search", () => {
     expect(screen.getByText("No conversation matches that.")).toBeInTheDocument()
   })
 
+  it("revalidates an unchanged query when the PC catalog changes and drops old replies", async () => {
+    const { link, calls } = pc()
+    const input = { ...props({ pcLink: link }), inboxRevision: "before" }
+    const view = render(<HomeScreen {...input} />)
+    const deleted = { thread_id: "history-only", title: "Earlier delivery", snippet: "Priority workbook" }
+
+    query("workbook")
+    await advance()
+    await respond(calls[0], { search_hits: [deleted] })
+    expect(screen.getByRole("button", { name: "Open Earlier delivery" })).toBeInTheDocument()
+
+    view.rerender(<HomeScreen {...input} threads={input.threads.slice()} />)
+    await advance()
+    expect(calls).toHaveLength(1)
+
+    view.rerender(<HomeScreen {...input} inboxRevision="after-delete" />)
+    expect(screen.queryByRole("button", { name: "Open Earlier delivery" })).not.toBeInTheDocument()
+    expect(screen.getByRole("status")).toHaveTextContent("Searching PC history")
+    await advance()
+    expect(calls[1].request.query).toBe("workbook")
+
+    view.rerender(<HomeScreen {...input} inboxRevision="current" />)
+    expect(calls[1].options?.signal?.aborted).toBe(true)
+    await respond(calls[1], { search_hits: [deleted] })
+    expect(screen.queryByRole("button", { name: "Open Earlier delivery" })).not.toBeInTheDocument()
+    await advance()
+    await respond(calls[2], { search_hits: [] })
+    expect(screen.getByText("No conversation matches that.")).toBeInTheDocument()
+    expect(screen.getByRole("searchbox")).toHaveValue("workbook")
+  })
+
   it.each([
     ["unknown_op", "This PC needs an update to search conversation history."],
     ["response_too_large", "Could not search PC history."],

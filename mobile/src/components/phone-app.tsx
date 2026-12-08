@@ -126,6 +126,7 @@ export function PhoneApp() {
   const [running, setRunning] = useState<RunningView[]>([])
   const [more, setMore] = useState(false)
   const [groups, setGroups] = useState<InboxGroupState[]>([])
+  const [inboxRevision, setInboxRevision] = useState("")
   const [loadingGroup, setLoadingGroup] = useState("")
   const [loadingMore, setLoadingMore] = useState(false)
   const startup = useEngineStartup(link)
@@ -143,6 +144,7 @@ export function PhoneApp() {
   const managerVisible = useRef(true)
   const onReadVisibility = useCallback((visible: boolean) => { managerVisible.current = visible; setTranscriptVisible(visible) }, [])
   const inboxRef = useRef(emptyInbox())
+  const inboxGeneration = useRef(0)
   const moreBusy = useRef(false)
   const linkRef = useRef<RemoteLink | null>(null)
   const viewRef = useRef<PhoneView>(view)
@@ -217,7 +219,9 @@ export function PhoneApp() {
   }
 
   const resetRoster = () => {
+    inboxGeneration.current += 1
     inboxRef.current = emptyInbox()
+    setInboxRevision("")
     rosterFp.current = ""
     moreBusy.current = false
     setLoadingMore(false)
@@ -242,11 +246,12 @@ export function PhoneApp() {
     const next = refreshed ?? reduceInbox(inboxRef.current, resp, append ? "append" : "replace", group)
     const merged = inboxThreads(next)
     const groupSig = next.groups.map((g) => `${g.id}:${g.more ? 1 : 0}:${g.cursor}`).join(",")
-    const fp = rosterFingerprint(next.projects, merged, next.running, next.more, `${next.cursor}|${groupSig}`, next.attention)
+    const fp = rosterFingerprint(next.projects, merged, next.running, next.more, `${next.cursor}|${groupSig}`, next.attention, next.inboxRevision)
     takeHostName(resp)
+    inboxRef.current = next
     if (!append && fp === rosterFp.current) return
     rosterFp.current = fp
-    inboxRef.current = next
+    if (next.inboxRevision) setInboxRevision(next.inboxRevision)
     setError(undefined)
     setProjects(next.projects)
     setThreads(merged)
@@ -256,7 +261,7 @@ export function PhoneApp() {
     setGroups(next.groups)
   }
 
-  const refreshInbox = useInboxRefresh({ link: linkRef, window: inboxRef, onError: setError,
+  const refreshInbox = useInboxRefresh({ link: linkRef, window: inboxRef, generation: inboxGeneration, onError: setError,
     onPage: (page, next, target) => applyList(page, false, target, undefined, next) })
 
   const attachPush = (next: RemoteLink) => {
@@ -520,7 +525,7 @@ export function PhoneApp() {
   }
 
   const loadMore = (group?: string) => loadMoreInbox({
-    link: linkRef, window: inboxRef, busy: moreBusy, setLoadingGroup, setLoadingMore, onError: fail,
+    link: linkRef, window: inboxRef, busy: moreBusy, generation: inboxGeneration, setLoadingGroup, setLoadingMore, onError: fail,
     onPage: (page, target, section) => applyList(page, true, target, section),
   }, group)
 
@@ -937,6 +942,7 @@ export function PhoneApp() {
         <HomeScreen
           pcLink={link}
           dataGeneration={startup?.data_generation}
+          inboxRevision={inboxRevision}
           onCheckHostUpdate={updateHost && link?.alive() ? hostUpdate.checkNow : undefined}
           key={locale}
           hosts={hosts}

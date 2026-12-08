@@ -8,6 +8,7 @@ export const PROTOCOL_V = 1
 
 export const OpList = "list"
 export const OpMore = "more"
+export const OpInboxCheck = "inbox_check"
 export const OpSearchThreads = "search_threads"
 export const GROUP_ATTENTION = "attention"
 export const OpOpen = "open"
@@ -87,6 +88,7 @@ export type RemoteRequest = {
   op: string
   cursor?: string
   query?: string
+  inbox_tail_ids?: string[]
   thread_id?: string
   project_id?: string
   text?: string
@@ -237,6 +239,15 @@ export type ThreadView = {
   completed_seq?: number
   web_execution?: "auto" | "local" | "cloud"
   summary?: string
+}
+
+export type InboxMember = {
+  id: string
+  project_id?: string
+  position: number
+  cursor?: string
+  group_more?: boolean
+  global_more?: boolean
 }
 
 export type ThreadSearchHit = {
@@ -396,6 +407,8 @@ export type RemoteResponse = EngineStartup & {
   threads?: ThreadView[]
   attention?: ThreadView[]
   search_hits?: ThreadSearchHit[]
+  inbox_revision?: string
+  inbox_members?: InboxMember[]
   attention_more?: boolean
   attention_cursor?: string
   running?: RunningView[]

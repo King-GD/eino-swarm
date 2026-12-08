@@ -914,7 +914,9 @@ same source and embedding model.
 ```
 
 `source` is `fts`, `semantic`, or `hybrid` (a hit that ranked on both lists).
-Archived conversations stay out. Tool dumps are not indexed. The one-id
+Archived conversations stay out. The keyword index includes title, standing
+goal and all retained user and assistant text regardless of conversation length.
+Tool dumps are not indexed. The one-id
 troubleshooting path is still the turn: search is a palette, not a trace.
 
 ### `POST /api/models/refresh`
@@ -1427,6 +1429,15 @@ that still has one More button. `more` pages that idle
 list. A later `list` is still the first page: the phone patches that page
 and keeps rows already loaded with `more`. A row that left the first page
 is not kept just because it was there last time.
+New hosts send `inbox_revision` with first pages and ordinary continuations.
+It identifies unarchived conversation IDs and project membership. On a change,
+`inbox_check` `{inbox_tail_ids}` accepts up to 128 already-loaded IDs and returns
+the revision and an explicit `inbox_members` array. Missing IDs are gone from
+the live catalog. Each returned member carries its current project and position,
+plus an idle cursor and continuation flags when applicable. The phone checks
+each batch against the first page's revision before removing or moving cached
+rows and repairing cursors. An open search refreshes its results with the same
+query after the catalog changes. The wire addition is optional on older hosts.
 The host omits `clients` from all inbox list and pagination responses.
 An explicit legacy `clients` RPC returns only `clients: {"enabled":false}`.
 A legacy `client_read` RPC returns `not_found`, or `bad_request` for a negative
@@ -1917,6 +1928,12 @@ the workspace root. `cursor` pages that same result and must repeat
 an error, not a shorter tree. Dot-directories, `node_modules` and `vendor`
 are omitted. An older phone that omits `directory` sees only the root until
 it is updated.
+New PC cursors bind the selected workspace, directory or search and the
+ordered set of visible paths and types. If a file is added, removed or
+renamed between pages, the host returns `file_listing_changed`. Current
+phones discard pages from that attempt and request the listing again from
+the beginning. A continuously changing listing produces a visible error.
+Clients should echo cursors without interpreting them.
 `file_chunk` `{thread_id, file_path, before?, file_scope?, file_root?}` returns base64 `data`, MIME,
 file `size`, `offset`, `next_offset`, and `more` in slices no larger than
 36 KiB. An older PC that returns `unknown_op` shows an update-PC message in
@@ -4029,10 +4046,12 @@ suggestion. The phone receives the event and does not show it.
 
 `path` is workspace-relative and uses `/`. With no `q`, the response is every
 direct child of `dir` (`dir` empty or omitted is the workspace root). `q`
-searches the newest completed scan of the listed workspace and returns every
-match; it takes precedence over `dir`. Listing the workspace root, uploading,
-or deleting a file discards that scan and starts another. A query waits for
-the scan in progress. A failed or cancelled scan is an error with no partial
+searches the listed workspace and returns every match. It takes precedence
+over `dir`. The host checks cached directory identities and modification
+times so direct workspace additions and deletions are visible to a new
+search. Listing the workspace root, uploading or deleting over the API
+also starts a fresh scan. A query waits for the scan in progress. A failed
+or cancelled scan is an error with no partial
 `files` array, and a failed scan is not reused. `uploaded` marks what the
 human put there, as opposed to what agents produced. Dot-directories,
 `node_modules` and `vendor` are omitted (agents can still read those paths).

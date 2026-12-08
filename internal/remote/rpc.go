@@ -76,6 +76,8 @@ func dispatch(eng *engine.Engine, cfg config.RemoteConfig, stage *Staging, req R
 		return boundSpeechResponse(resp, true)
 	case OpList, OpMore:
 		return handleList(eng, cfg, req, path, sessionID)
+	case OpInboxCheck:
+		return handleInboxCheck(eng, req, path, sessionID)
 	case OpClients:
 		// Older phones use this reply to clear their cached Clients section.
 		resp := okBase(req.ID, path, sessionID)
@@ -222,6 +224,7 @@ func handleList(eng *engine.Engine, cfg config.RemoteConfig, req Request, path, 
 	if err != nil {
 		return fail(req.ID, path, sessionID, "", fmtErr(err))
 	}
+	resp.InboxRevision = inboxRevision(all)
 	idle := excludeLiveThreads(all, runningIDs(resp.Running))
 	bucket := idle
 	if req.Group != "" {

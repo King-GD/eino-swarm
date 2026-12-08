@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"os"
 	"path"
@@ -12,37 +13,33 @@ import (
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 )
 
-// workspaceEntry is one path the Files panel is willing to show. Size and
-// modification time stay off this list: stating every name costs more than
-// the walk that produced it, and a query only needs them for its matches.
-type workspaceEntry struct {
+type workspaceDirectory struct {
 	path string
-	dir  bool
+	info fs.FileInfo
 }
 
-type workspaceScanResult struct {
-	gen     uint64
-	entries []workspaceEntry
+type workspaceListing struct {
+	// A query obtains size and modification time only for its matched paths.
+	entries []string
+	dirs    []workspaceDirectory
 }
 
-type workspaceScanFlight struct {
+type workspaceScan struct {
 	gen     uint64
 	done    chan struct{}
-	entries []workspaceEntry
+	listing workspaceListing
 	err     error
 }
 
-// workspaceScans remembers one complete listing of a workspace. A file query
-// walks the tree only when that listing is missing; later queries match the
-// names already in memory. Listing the root, uploading, or deleting advances
-// the generation so the next query waits for a new complete walk instead of
-// mixing in names discovered halfway through one.
+// workspaceScans shares complete workspace walks. A cached listing is usable
+// only while its directory identities and modification times still match.
+// Root refreshes and API mutations can also invalidate a listing explicitly.
 type workspaceScans struct {
 	mu      sync.Mutex
 	stopped bool
 	gen     map[string]uint64
-	current map[string]*workspaceScanResult
-	flight  map[string]*workspaceScanFlight
+	current map[string]*workspaceScan
+	flight  map[string]*workspaceScan
 	wg      sync.WaitGroup
 	ctx     context.Context
 	cancel  context.CancelFunc
@@ -73,8 +70,8 @@ func (s *workspaceScans) initLocked() {
 	}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	s.gen = map[string]uint64{}
-	s.current = map[string]*workspaceScanResult{}
-	s.flight = map[string]*workspaceScanFlight{}
+	s.current = map[string]*workspaceScan{}
+	s.flight = map[string]*workspaceScan{}
 	s.roots = map[string]workspaceRootIdentity{}
 }
 
@@ -115,10 +112,29 @@ func (s *workspaceScans) dropAll() {
 		}
 	}
 	s.gen = next
-	s.current = map[string]*workspaceScanResult{}
+	s.current = map[string]*workspaceScan{}
 }
 
-func (s *workspaceScans) paths(ctx context.Context, root string, scan func(context.Context, string) ([]workspaceEntry, error)) ([]workspaceEntry, error) {
+func (s *workspaceScans) paths(ctx context.Context, root *os.Root, scan func(context.Context, string) (workspaceListing, error)) ([]string, error) {
+	var stale *workspaceScan
+	for range 3 {
+		current, err := s.scan(ctx, root.Name(), scan, stale)
+		if err != nil {
+			return nil, err
+		}
+		valid, err := current.listing.unchanged(ctx, root)
+		if err != nil {
+			return nil, err
+		}
+		if valid {
+			return current.listing.entries, nil
+		}
+		stale = current
+	}
+	return nil, errors.New("workspace directories changed during file search")
+}
+
+func (s *workspaceScans) scan(ctx context.Context, root string, scan func(context.Context, string) (workspaceListing, error), stale *workspaceScan) (*workspaceScan, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -130,16 +146,15 @@ func (s *workspaceScans) paths(ctx context.Context, root string, scan func(conte
 		return nil, err
 	}
 	want := s.gen[root]
-	if cur := s.current[root]; cur != nil && cur.gen == want {
-		entries := cur.entries
+	if cur := s.current[root]; cur != nil && cur != stale && cur.gen == want {
 		s.mu.Unlock()
-		return entries, nil
+		return cur, nil
 	}
 	if f := s.flight[root]; f != nil && f.gen == want {
 		s.mu.Unlock()
 		return waitWorkspaceScan(ctx, f)
 	}
-	f := &workspaceScanFlight{gen: want, done: make(chan struct{})}
+	f := &workspaceScan{gen: want, done: make(chan struct{})}
 	s.flight[root] = f
 	scanCtx := s.ctx
 	s.wg.Add(1)
@@ -147,11 +162,11 @@ func (s *workspaceScans) paths(ctx context.Context, root string, scan func(conte
 
 	go func() {
 		defer s.wg.Done()
-		entries, err := scan(scanCtx, root)
+		listing, err := scan(scanCtx, root)
 		s.mu.Lock()
-		f.entries, f.err = entries, err
+		f.listing, f.err = listing, err
 		if err == nil && !s.stopped && s.gen[root] == want {
-			s.current[root] = &workspaceScanResult{gen: want, entries: entries}
+			s.current[root] = f
 		}
 		if s.flight[root] == f {
 			delete(s.flight, root)
@@ -162,7 +177,7 @@ func (s *workspaceScans) paths(ctx context.Context, root string, scan func(conte
 	return waitWorkspaceScan(ctx, f)
 }
 
-func waitWorkspaceScan(ctx context.Context, f *workspaceScanFlight) ([]workspaceEntry, error) {
+func waitWorkspaceScan(ctx context.Context, f *workspaceScan) (*workspaceScan, error) {
 	select {
 	case <-ctx.Done():
 		return nil, ctx.Err()
@@ -170,11 +185,11 @@ func waitWorkspaceScan(ctx context.Context, f *workspaceScanFlight) ([]workspace
 		if f.err != nil {
 			return nil, f.err
 		}
-		return f.entries, nil
+		return f, nil
 	}
 }
 
-func (e *Engine) scanListed(ctx context.Context, root string) ([]workspaceEntry, error) {
+func (e *Engine) scanListed(ctx context.Context, root string) (workspaceListing, error) {
 	if e.scanWorkspace != nil {
 		return e.scanWorkspace(ctx, root)
 	}
@@ -189,15 +204,15 @@ func (e *Engine) invalidateFileScan(root string) {
 	}
 	e.fileScans.drop(root)
 	go func() {
-		_, _ = e.fileScans.paths(context.Background(), root, e.scanListed)
+		_, _ = e.fileScans.scan(context.Background(), root, e.scanListed, nil)
 	}()
 }
 
-func scanListedPaths(ctx context.Context, workspace string) ([]workspaceEntry, error) {
+func scanListedPaths(ctx context.Context, workspace string) (workspaceListing, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return workspaceListing{}, err
 	}
-	out := make([]workspaceEntry, 0)
+	var listing workspaceListing
 	err := filepath.WalkDir(workspace, func(abs string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -205,42 +220,72 @@ func scanListedPaths(ctx context.Context, workspace string) ([]workspaceEntry, e
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if abs == workspace {
-			return nil
-		}
-		if d.IsDir() && skipListedDir(d.Name()) {
+		if d.IsDir() && abs != workspace && skipListedDir(d.Name()) {
 			return filepath.SkipDir
 		}
 		rel, err := filepath.Rel(workspace, abs)
 		if err != nil {
 			return err
 		}
-		out = append(out, workspaceEntry{path: filepath.ToSlash(rel), dir: d.IsDir()})
+		name := filepath.ToSlash(rel)
+		if d.IsDir() {
+			info, err := d.Info()
+			if err != nil {
+				return err
+			}
+			listing.dirs = append(listing.dirs, workspaceDirectory{path: name, info: info})
+		}
+		if name != "." {
+			listing.entries = append(listing.entries, name)
+		}
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return workspaceListing{}, err
 	}
-	return out, nil
+	return listing, nil
 }
 
-func filterWorkspaceEntries(ctx context.Context, workspace, query string, entries []workspaceEntry) ([]FileEntry, error) {
+func (listing workspaceListing) unchanged(ctx context.Context, root *os.Root) (bool, error) {
+	for _, dir := range listing.dirs {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
+		info, err := root.Lstat(filepath.FromSlash(dir.path))
+		if errors.Is(err, fs.ErrNotExist) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if !info.IsDir() || !os.SameFile(info, dir.info) || !info.ModTime().Equal(dir.info.ModTime()) || info.Mode() != dir.info.Mode() {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+func filterWorkspaceEntries(ctx context.Context, root *os.Root, query string, entries []string) ([]FileEntry, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	needle := strings.ToLower(query)
 	out := make([]FileEntry, 0)
-	for _, ent := range entries {
-		if !strings.Contains(strings.ToLower(ent.path), needle) {
+	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if !strings.Contains(strings.ToLower(entry), needle) {
 			continue
 		}
-		item := FileEntry{Path: ent.path, Name: path.Base(ent.path), Dir: ent.dir}
-		info, err := os.Lstat(filepath.Join(workspace, filepath.FromSlash(ent.path)))
-		if err == nil {
-			item.Size = info.Size()
-			item.Modified = info.ModTime()
+		info, err := root.Lstat(filepath.FromSlash(entry))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
 		}
-		out = append(out, item)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, FileEntry{Path: entry, Name: path.Base(entry), Dir: info.IsDir(), Size: info.Size(), Modified: info.ModTime()})
 	}
 	return out, nil
 }

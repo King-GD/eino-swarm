@@ -11,11 +11,12 @@ import (
 )
 
 const (
-	defaultSearchLimit = 20
-	maxSearchLimit     = 50
-	maxSearchBodyRunes = 200_000
-	snippetPadRunes    = 40
-	ftsMinRunes        = 3
+	defaultSearchLimit  = 20
+	maxSearchLimit      = 50
+	legacySearchBodyCap = 200_000
+	snippetPadRunes     = 40
+	ftsMinRunes         = 3
+	ftsSnippetTokens    = 32
 )
 
 // ThreadSearchHit is one conversation that matched a keyword query.
@@ -26,10 +27,11 @@ type ThreadSearchHit struct {
 }
 
 type searchDoc struct {
-	ID       int64  `gorm:"primaryKey"`
-	ThreadID string `gorm:"uniqueIndex;size:64"`
-	Title    string
-	Body     string
+	ID           int64  `gorm:"primaryKey"`
+	ThreadID     string `gorm:"uniqueIndex;size:64"`
+	Title        string
+	Body         string
+	BodyComplete bool `gorm:"not null;default:false"`
 }
 
 func (searchDoc) TableName() string { return "search_docs" }
@@ -50,6 +52,24 @@ func (s *Store) ensureSearch() error {
 	}
 	if docs == 0 && threads > 0 {
 		return s.rebuildAllSearch()
+	}
+	return s.repairTruncatedSearchDocs()
+}
+
+func (s *Store) repairTruncatedSearchDocs() error {
+	var ids []string
+	// A document smaller than the old rune limit in bytes could not have
+	// hit it, even when the body includes Unicode or embedded NULs.
+	err := s.db.Table("search_docs d").Joins("JOIN threads t ON t.id = d.thread_id").
+		Where("d.body_complete = ? AND octet_length(d.body) >= ?", false, legacySearchBodyCap).
+		Pluck("d.thread_id", &ids).Error
+	if err != nil {
+		return fmt.Errorf("store: find truncated search documents: %w", err)
+	}
+	for _, id := range ids {
+		if err := s.IndexThread(id); err != nil {
+			return fmt.Errorf("store: repair truncated search document: %w", err)
+		}
 	}
 	return nil
 }
@@ -126,17 +146,19 @@ func indexThread(db *gorm.DB, id string) error {
 		return fmt.Errorf("store: list search messages: %w", err)
 	}
 	doc := searchDoc{
-		ThreadID: id,
-		Title:    th.Title,
-		Body:     searchBody(th, msgs),
+		ThreadID:     id,
+		Title:        th.Title,
+		Body:         searchBody(th, msgs),
+		BodyComplete: true,
 	}
 	var existing searchDoc
-	err = db.Where("thread_id = ?", id).First(&existing).Error
+	err = db.Select("id").Where("thread_id = ?", id).First(&existing).Error
 	switch {
 	case err == nil:
 		if err := db.Model(&existing).Updates(map[string]any{
-			"title": doc.Title,
-			"body":  doc.Body,
+			"title":         doc.Title,
+			"body":          doc.Body,
+			"body_complete": doc.BodyComplete,
 		}).Error; err != nil {
 			return fmt.Errorf("store: update search doc: %w", err)
 		}
@@ -167,9 +189,6 @@ func searchBody(th *Thread, msgs []Message) string {
 		}
 		b.WriteString(text)
 		b.WriteByte('\n')
-		if utf8.RuneCountInString(b.String()) >= maxSearchBodyRunes {
-			break
-		}
 	}
 	return b.String()
 }
@@ -251,20 +270,15 @@ func (s *Store) SearchThreadsContext(ctx context.Context, query string, limit in
 		}
 	}
 	if len(out) < limit {
-		likeHits, err := s.searchLike(ctx, q, limit)
+		exclude := make([]string, 0, len(out))
+		for _, hit := range out {
+			exclude = append(exclude, hit.ThreadID)
+		}
+		likeHits, err := s.searchLike(ctx, q, limit-len(out), exclude)
 		if err != nil {
 			return nil, err
 		}
-		for _, h := range likeHits {
-			if seen[h.ThreadID] {
-				continue
-			}
-			seen[h.ThreadID] = true
-			out = append(out, h)
-			if len(out) >= limit {
-				break
-			}
-		}
+		out = append(out, likeHits...)
 	}
 	return out, nil
 }
@@ -279,13 +293,13 @@ func (s *Store) searchFTS(ctx context.Context, q string, limit int) ([]ThreadSea
 	var rows []ftsRow
 	err := s.db.WithContext(ctx).Raw(`
 		SELECT d.thread_id AS thread_id, t.title AS title,
-			snippet(thread_fts, 1, '', '', '…', 16) AS snippet
+			snippet(thread_fts, 1, '', '', '…', ?) AS snippet
 		FROM thread_fts
 		JOIN search_docs d ON d.id = thread_fts.rowid
 		JOIN threads t ON t.id = d.thread_id
 		WHERE thread_fts MATCH ? AND t.archived = ?
 		ORDER BY bm25(thread_fts)
-		LIMIT ?`, ftsPhrase(q), false, limit).Scan(&rows).Error
+		LIMIT ?`, ftsSnippetTokens, ftsPhrase(q), false, limit).Scan(&rows).Error
 	if err != nil {
 		return nil, fmt.Errorf("store: fts search: %w", err)
 	}
@@ -304,19 +318,19 @@ type likeRow struct {
 	ThreadID string
 	Title    string
 	Body     string
-	DocTitle string
 }
 
-func (s *Store) searchLike(ctx context.Context, q string, limit int) ([]ThreadSearchHit, error) {
+func (s *Store) searchLike(ctx context.Context, q string, limit int, exclude []string) ([]ThreadSearchHit, error) {
 	pat := "%" + likeEscape(q) + "%"
 	var rows []likeRow
-	err := s.db.WithContext(ctx).Raw(`
-		SELECT d.thread_id AS thread_id, t.title AS title, d.body AS body, d.title AS doc_title
-		FROM search_docs d
-		JOIN threads t ON t.id = d.thread_id
-		WHERE t.archived = ? AND (d.title LIKE ? ESCAPE '\' OR d.body LIKE ? ESCAPE '\')
-		ORDER BY t.last_active_at DESC
-		LIMIT ?`, false, pat, pat, limit).Scan(&rows).Error
+	query := s.db.WithContext(ctx).Table("search_docs d").
+		Select("d.thread_id, t.title, d.body").
+		Joins("JOIN threads t ON t.id = d.thread_id").
+		Where(`t.archived = ? AND (d.title LIKE ? ESCAPE '\' OR d.body LIKE ? ESCAPE '\')`, false, pat, pat)
+	if len(exclude) > 0 {
+		query = query.Where("d.thread_id NOT IN ?", exclude)
+	}
+	err := query.Order("t.last_active_at DESC").Limit(limit).Scan(&rows).Error
 	if err != nil {
 		return nil, fmt.Errorf("store: like search: %w", err)
 	}
@@ -400,9 +414,8 @@ func likeSnippet(title, body, q string) string {
 		return title
 	}
 	if body != "" {
-		runes := []rune(body)
-		if len(runes) > snippetPadRunes*2 {
-			return string(runes[:snippetPadRunes*2]) + "…"
+		if clip, more := runeSlice(body, 0, snippetPadRunes*2); more {
+			return clip + "…"
 		}
 		return body
 	}
@@ -418,23 +431,31 @@ func runeWindow(text, needle string, pad int) (string, bool) {
 	if idx < 0 {
 		return "", false
 	}
-	prefix := utf8.RuneCountInString(text[:idx])
-	nlen := utf8.RuneCountInString(text[idx : idx+len(needle)])
-	runes := []rune(text)
-	start := prefix - pad
-	if start < 0 {
-		start = 0
-	}
-	end := prefix + nlen + pad
-	if end > len(runes) {
-		end = len(runes)
-	}
-	out := string(runes[start:end])
+	// Unicode lowercasing preserves rune positions but may change byte widths.
+	prefix := utf8.RuneCountInString(lower[:idx])
+	start := max(0, prefix-pad)
+	end := prefix + utf8.RuneCountInString(needle) + pad
+	out, more := runeSlice(text, start, end)
 	if start > 0 {
 		out = "…" + out
 	}
-	if end < len(runes) {
+	if more {
 		out += "…"
 	}
 	return out, true
+}
+
+// runeSlice selects a short excerpt without allocating a rune array for the body.
+func runeSlice(text string, start, end int) (snippet string, more bool) {
+	first, count := 0, 0
+	for offset := range text {
+		if count == start {
+			first = offset
+		}
+		if count == end {
+			return text[first:offset], true
+		}
+		count++
+	}
+	return text[first:], false
 }
