@@ -5,8 +5,10 @@ target branch is `main` (opened, synchronize, reopened, ready_for_review, or
 edited), on an explicit `workflow_dispatch` with a pull request number, and on
 every push to `main`. Drafts still verify on their own `pull_request` events
 and when marked ready for review, while the `push:main` dispatcher skips drafts
-to avoid runner contention when `main` moves. The token is read-only
-(`contents: read`) and no job receives a secret.
+to avoid runner contention when `main` moves. The token is read-only (`contents: read`); no candidate test job receives a
+secret. Only **Sync gate** (which has no checkout and executes no PR code)
+optionally receives `CI_DISPATCH_TOKEN` to trigger `sync-upstream.yml` on
+`King-GD/eino-swarm-ci` when a receipt is stale.
 
 An `edited` event runs only when the base changed; an edit that leaves the base
 alone is skipped, uses its own unique concurrency group (so it cannot displace
@@ -52,7 +54,11 @@ The fork `main` must be a verified mirror of upstream. The gate:
    or unsuccessful job rejects.
 4. Confirms the live fork `main` equals the receipt's origin SHA, and the live
    upstream `main` (`LubyRuffy/eino-swarm`) equals the receipt's upstream SHA.
-   A stale or moved reference rejects.
+   When a completed success receipt is stale and `CI_DISPATCH_TOKEN` is set, the
+   gate dispatches `sync-upstream.yml` once on the control repository and awaits
+   the new run inside its existing retry budget before re-verifying the live
+   refs; without the token (or if the refreshed receipt still mismatches), a
+   stale or moved reference rejects.
 5. Fetches `refs/pull/N/merge` anonymously into a bare scratch repository,
    requires the fetched commit to be the live merge SHA, and requires its two
    parents to be `[live base main, head]` in that order. The pull request
