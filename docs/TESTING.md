@@ -10578,9 +10578,14 @@ Native acceptance and gateway producer deployment are separate from these checks
 `mobile/src/lib/use-phone-link-lifecycle.test.tsx` covers switching between two
 PCs without closing either live transport, returning without a new open, full
 cleanup, credential replacement and account revocation. The connection-gate
-regression keeps User center absent while a selected PC connects or awaits its
-engine and restores PC guidance after it is offline. The existing phone Account
-E2E checks readiness and draft retention with this connection notice.
+regression keeps User center absent while a selected PC connects, awaits its
+engine, fails or retries. The phone Account E2E holds a Pairlink handshake
+after switching PCs, then checks the error, automatic retry, switch back before
+the old attempt finishes and explicit retry. The readiness case checks draft
+retention. For packaged iOS, run the [native account-flow fixture](../mobile/README.md#native-account-flow-fixture)
+with `testNativePCHandshakeTimeoutOffersConnectionRetry`. It withholds the
+phone's handshake reply, then releases the next dial to the real relay and
+checks that retry reaches the PC inbox with the original pairing.
 
 ### Phone debug mode switches the selected PC
 

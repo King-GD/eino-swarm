@@ -393,11 +393,13 @@ closed. One tap reveals its complete text; no extra activity-summary fold sits
 above it. Groups with tools retain their compact work summary.
 
 Switching PCs keeps the already-open connections alive and selects only the
-visible PC. Switching back reuses its live connection. A first connection or
-lost connection shows the selected PC's connecting state until its engine is
-ready, without opening User center. Inactive PCs cannot update the visible
-conversation. Removing a PC, changing its credential, signing out or leaving
-the phone page releases the affected connections.
+visible PC. Switching back reuses its live connection. In Account mode, the
+selected PC's page shows the connection and desktop readiness progress. A
+timeout leaves the selected PC and navigation visible and offers **Retry
+connection** between attempts. You can also switch to another PC while waiting.
+Open User center from the menu or avatar to manage your sign-in. Inactive PCs
+cannot update the visible conversation. Removing a PC, changing its credential,
+signing out or leaving the phone page releases the affected connections.
 
 The phone is a compact screen on the same conversation as the desktop: same
 event kinds and seq (`watch` / `unwatch` / `log`), clipped bodies so a frame
