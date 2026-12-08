@@ -809,9 +809,12 @@ describe("inline speech settings", () => {
     expect(screen.queryByRole("dialog", { name: "Voice input" })).toBeNull()
   })
 
-  it("waits for the saved snapshot before warning that a direction needs configuration", async () => {
+  it.each([
+    ["never enabled", false],
+    ["explicitly turned off", true],
+  ])("waits for the saved snapshot before warning that a direction needs configuration (%s)", async (_, userDisabled) => {
     const user = userEvent.setup()
-    const off = { enabled: false, user_disabled: true, ready: false, reason: "speech_disabled", model: "", label: "" }
+    const off = { enabled: false, user_disabled: userDisabled, ready: false, reason: "speech_disabled", model: "", label: "" }
     const stale = { execution: "pc_local", input: { ...off }, output: { ...off }, limits: defaultSpeechSettings().limits } as unknown as SpeechSnapshot
     useApp.setState({ meta: { product_mode: "local", speech: stale } as Meta })
     renderDialog({ initialSection: "models" })
