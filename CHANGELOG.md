@@ -58,9 +58,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   pair of subjects, verified evidence now takes priority over unverified history
   even when the verified arrow only appears on hover. Links to retracted
   subjects stay dim on hover and after grouping or hiding a kind. Graph updates
-  preserve subsequent pan and zoom gestures. Android Back returns from a
-  relationship correction to the full-screen graph before returning to Work
-  records.
+  preserve subsequent pan and zoom gestures. Hover labels keep their wrapping
+  width when zoomed out, and fold badges count the actual members of merged
+  groups. Android Back returns from a relationship correction to the full-screen
+  graph before returning to Work records.
 - Paired phones show the microphone and read-aloud controls for the selected
   desktop catalog when the phone's own Gateway account grants those roles.
 - Long conversations use less engine memory during briefing refresh, memory

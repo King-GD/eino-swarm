@@ -395,14 +395,15 @@ export function drawLabels(ctx: CanvasRenderingContext2D, zoom: number, nodes: r
   ctx.textAlign = "center"
   ctx.textBaseline = "top"
   ctx.lineJoin = "round"
-  const font = Math.max(FONT_SIZE, FONT_SIZE * zoom) / zoom
+  const labelScale = Math.max(1, 1 / zoom)
+  const font = FONT_SIZE * labelScale
   const lineHeight = font * 1.35
   const padding = 2 / zoom
   ctx.font = `${node.id === state.rootId ? 600 : 400} ${font}px sans-serif`
   ctx.strokeStyle = palette.background
   ctx.lineWidth = 3 / zoom
   ctx.fillStyle = palette.text
-  const lines = wrapLabel(ctx, node.label)
+  const lines = wrapLabel(ctx, node.label, LABEL_MAX_WIDTH * labelScale)
   const halfWidth = Math.max(...lines.map((line) => ctx.measureText(line).width)) / 2 + padding
   if (halfWidth * 2 > viewport.right - viewport.left) {
     ctx.restore()

@@ -94,7 +94,7 @@ export function GraphBoard({ view, scope, runningTurnId, visible = true, connect
     }
   }), [applied.nodes, picture.nodes, t.locale])
   const fold = useMemo(() => {
-    const counts = descendantCounts(applied.tree)
+    const counts = descendantCounts(applied.tree, (id) => applied.groups.has(id) ? 0 : 1)
     const activeCollapsed = new Set(collapsed)
     for (const [gid, kind] of applied.groups) if (!openGroups.has(kind)) activeCollapsed.add(gid)
     for (const id of activeCollapsed) if (!(counts.get(id) ?? 0)) activeCollapsed.delete(id)

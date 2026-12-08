@@ -210,8 +210,8 @@ export function collapsedHidden(tree: SubjectTree, collapsed: ReadonlySet<string
   return hidden
 }
 
-/** Node id → how many nodes its badge quotes. Cycles cannot inflate a count. */
-export function descendantCounts(tree: SubjectTree): Map<string, number> {
+/** Node id → how many subjects its badge quotes. Cycles cannot inflate a count. */
+export function descendantCounts(tree: SubjectTree, subjectWeight: (id: string) => number = () => 1): Map<string, number> {
   // Every node answers, so a caller never has to tell "no children" from
   // "unknown node" when it decides whether to paint a badge.
   const counts = new Map<string, number>(
@@ -223,7 +223,7 @@ export function descendantCounts(tree: SubjectTree): Map<string, number> {
     const id = ready.pop()!
     const parent = tree.parent.get(id)
     if (parent === undefined) continue
-    counts.set(parent, (counts.get(parent) ?? 0) + (counts.get(id) ?? 0) + 1)
+    counts.set(parent, (counts.get(parent) ?? 0) + (counts.get(id) ?? 0) + subjectWeight(id))
     const left = remaining.get(parent)! - 1
     if (left) remaining.set(parent, left)
     else {
@@ -238,9 +238,9 @@ export function descendantCounts(tree: SubjectTree): Map<string, number> {
     let size = 0
     for (let id: string | undefined = start; id !== undefined && remaining.delete(id); id = tree.parent.get(id)) {
       cycle.push(id)
-      size += (counts.get(id) ?? 0) + 1
+      size += (counts.get(id) ?? 0) + subjectWeight(id)
     }
-    for (const id of cycle) counts.set(id, size - 1)
+    for (const id of cycle) counts.set(id, size - subjectWeight(id))
   }
   return counts
 }

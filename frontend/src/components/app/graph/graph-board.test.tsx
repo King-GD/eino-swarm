@@ -159,6 +159,20 @@ describe("the work-graph board's EASM-style groups and folds", () => {
     expect(side().drawn?.has("s3")).toBe(true)
   })
 
+  it("counts only recorded subjects when the root hides merged groups", () => {
+    render(board({ view: { ...view, subjects: subjects.slice(0, 3), total: 3 } }))
+    act(() => side().onToggleFold!("s2"))
+    expect(side().descendants?.get("s2")).toBe(2)
+
+    act(() => side().onMergeKind!("ip"))
+    expect(side().descendants?.get("s2")).toBe(2)
+    expect(side().descendants?.get("kind:ip")).toBe(1)
+
+    act(() => side().onMergeAllKinds!())
+    expect(side().descendants?.get("s2")).toBe(2)
+    expect([...side().drawn!]).toEqual(["s2"])
+  })
+
   it.each(["s2", "s3"])("dims group lines only where they touch retracted subject %s", (retractedId) => {
     const marked: GraphView = {
       ...view,

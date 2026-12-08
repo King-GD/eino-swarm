@@ -275,8 +275,11 @@ describe("labels", () => {
   const paint = (nodes: CanvasNode[], focus = state(), bounds = viewport, zoom = 1) => {
     const fillText = vi.fn<(label: string, x: number, y: number) => void>()
     const ctx = {
-      save: vi.fn(), restore: vi.fn(), strokeText: vi.fn(), fillText,
-      measureText: (text: string) => ({ width: text.length * 8 }),
+      save: vi.fn(), restore: vi.fn(), strokeText: vi.fn(), fillText, font: "",
+      measureText(this: { font: string }, text: string) {
+        const fontSize = Number.parseFloat(this.font.split(" ")[1])
+        return { width: Array.from(text).length * fontSize * 2 / 3 }
+      },
     } as unknown as CanvasRenderingContext2D
     drawLabels(ctx, zoom, nodes, bounds, focus, palette)
     return fillText.mock.calls
@@ -292,8 +295,10 @@ describe("labels", () => {
 
   it("keeps the hovered node's label readable even when zoomed out", () => {
     const small = named("report.md", 200, 100)
-    expect(names(paint([small], state(), viewport, 0.2))).toEqual([])
-    expect(names(paint([small], state({ hovered: small.id }), viewport, 0.2))).toEqual([small.label])
+    const zoom = 0.1
+    const bounds = { ...viewport, right: viewport.right / zoom, bottom: viewport.bottom / zoom }
+    expect(names(paint([small], state(), bounds, zoom))).toEqual([])
+    expect(names(paint([small], state({ hovered: small.id }), bounds, zoom))).toEqual([small.label])
   })
 
   it("does not name a subject the canvas stopped painting", () => {

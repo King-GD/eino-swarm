@@ -371,7 +371,8 @@ an answer.
   lands on the folded group until it is expanded. The most connected subject stays drawn
   when its kind is switched off and wears two concentric rings and a soft glow, matching the
   EASM graph. By default the canvas stays uncluttered with no permanent node
-  labels: pointing at a subject reveals its name (wrapping up to two lines),
+  labels: pointing at a subject reveals its name (wrapping up to two lines
+  and keeping its line width readable when zoomed out),
   emphasises its path to the root together with everything below it, and draws
   any cross-branch verified relations from that subject as overlay arrows while
   lighting their far ends. A subject with subjects below it carries a fold badge
@@ -384,7 +385,8 @@ an answer.
   the unpainted subjects keep their place in the force layout, so both come back
   where they were. A folded `+N` counts the branch as recorded, so it covers only
   the subjects the page loaded and still counts a subject whose kind is switched
-  off. Hovering replaces a to-do highlight while it lasts and the to-do highlight
+  off. Members of a merged kind each count once, and the group node adds zero.
+  Hovering replaces a to-do highlight while it lasts and the to-do highlight
   returns when the pointer leaves.
 
   In the task graph, **Update work records** opens a draft from selected text
