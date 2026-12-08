@@ -10,7 +10,7 @@ and `go test -list` and the `-json` stream of each run is checked against it.
 
 Usage:
   go-race.py --supports-lane <lane>
-  go-race.py <engine-1|engine-2|engine-3|store|rest|darwin-cli|darwin-pkg> <evidence-dir>
+  go-race.py <engine-1|engine-2|engine-3|engine-4|store|server|rest|darwin-cli|darwin-pkg> <evidence-dir>
 
 The working directory must be the candidate checkout. Only the standard library is
 used and nothing is read from the candidate tree except through Go's own tools and
@@ -50,9 +50,9 @@ INVENTORY = "^(Test|Fuzz|Example)"
 NAME = re.compile(r"(Test|Fuzz|Example)\w*")
 FUNC_DECL = re.compile(r"^func\s+((?:Test|Fuzz|Example)\w*)\s*\(", re.MULTILINE)
 TIMEOUT = "25m"
-ENGINE_LANES = ("engine-1", "engine-2", "engine-3")
+ENGINE_LANES = ("engine-1", "engine-2", "engine-3", "engine-4")
 DARWIN_LANES = ("darwin-cli", "darwin-pkg")
-LANES = (*ENGINE_LANES, "store", "rest", *DARWIN_LANES)
+LANES = (*ENGINE_LANES, "store", "server", "rest", *DARWIN_LANES)
 
 
 def say(message):
@@ -171,7 +171,7 @@ def plan(lane):
             raise SystemExit("go test -list %s reported no Test/Fuzz/Example names" % engine)
         if len(inventory) != len(set(inventory)):
             raise SystemExit("go test -list %s reported a duplicated test name" % engine)
-        # Alternating sorted positions across 3 lanes: deterministic, disjoint
+        # Alternating sorted positions across 4 lanes: deterministic, disjoint
         # and complete without relying on an external timing table.
         assigned = inventory[shard_idx::shard_count]
         if not assigned:
@@ -182,6 +182,10 @@ def plan(lane):
             lane, engine, len(inventory), len(assigned), int((time.monotonic() - start) * 1000)))
     elif lane == "store":
         info["packages"] = store_owned
+    elif lane == "server":
+        info["packages"] = [server]
+        if DARWIN_ONLY_SERVER_TESTS:
+            info["server_skip_filter"] = "^(" + "|".join(re.escape(name) for name in DARWIN_ONLY_SERVER_TESTS) + ")$"
     elif lane == "darwin-cli":
         info["packages"] = darwin_cli_owned
     elif lane == "darwin-pkg":
@@ -209,8 +213,6 @@ def plan(lane):
         info["packages"] = [pkg for pkg in packages if pkg not in excluded]
         if not info["packages"]:
             raise SystemExit("the rest lane has no packages")
-        if DARWIN_ONLY_SERVER_TESTS:
-            info["server_skip_filter"] = "^(" + "|".join(re.escape(name) for name in DARWIN_ONLY_SERVER_TESTS) + ")$"
     return info
 
 
@@ -338,6 +340,7 @@ def main(argv):
     status, findings = run_go_test(
         lane, "main", info["packages"], info["filter"], info["tests"], info["engine"],
         evidence, "cover-" + lane + ".out", "go-test-json.log", "go-test-stderr.log",
+        skip_filter=info["server_skip_filter"],
     )
 
     if info["engine_darwin_tests"]:
@@ -355,16 +358,6 @@ def main(argv):
             lane, "darwin-server", [info["server"]], info["server_darwin_filter"],
             info["server_darwin_tests"], info["server"], evidence,
             "cover-darwin-server.out", "go-test-server-darwin-json.log", "go-test-server-darwin-stderr.log",
-        )
-        if status == 0:
-            status = srv_status
-        findings.extend(srv_findings)
-
-    if lane == "rest":
-        srv_status, srv_findings = run_go_test(
-            lane, "server", [info["server"]], None, [], info["server"], evidence,
-            "cover-rest-server.out", "go-test-server-json.log", "go-test-server-stderr.log",
-            skip_filter=info["server_skip_filter"],
         )
         if status == 0:
             status = srv_status

@@ -133,7 +133,7 @@ records its candidate in its summary. Its own execution is serialized in the
 | PC/Web offline E2E (1/4–4/4) | Four Linux shards running every spec under `frontend/e2e/` except `e2e/conversation.spec.ts`: `npm ci`, `make frontend`, `CGO_ENABLED=0 GOFLAGS=-tags=server go build -o "$RUNNER_TEMP/zwai" ./cmd/zwai`, `npx playwright install --with-deps chromium`, Linux sans-serif + CJK fontconfig (`DejaVu Sans` + `Noto Sans CJK SC`), `npm run e2e -- --shard=N/4 <specs>`. |
 | PC/Web offline E2E (conversation) | `macos-15-intel` job running `npm run e2e -- e2e/conversation.spec.ts` (~4 min). Together with the 4 Linux shards, 100% of the default offline E2E suite runs unfiltered; no spec is skipped or narrowed. |
 | Go formatting | `make fmt-check` on Linux so formatting regressions report in seconds without using a macOS slot. |
-| Go race tests | Seven lanes: five on Linux (`engine-1`/`engine-2`/`engine-3` splitting `internal/engine`, `store` owning `internal/store` + `internal/backup`, `rest` owning every other cross-platform package) and two parallel `macos-15-intel` lanes (`darwin-cli` running `cmd/zwai` prewarm + `cmd/zwai` race tests; `darwin-pkg` running untagged `make vet`, `go build ./...`, `frontend`, `internal/desktop`, `internal/desktop/pack`, `internal/update`, `internal/lease`, plus every automatically discovered darwin-only test in `internal/engine` and the macOS-only update HTTP test in `internal/server`). |
+| Go race tests | Nine lanes: seven on Linux (`engine-1`–`engine-4` splitting `internal/engine`, `store` owning `internal/store` + `internal/backup`, `server` owning `internal/server`, `rest` owning every other cross-platform package) and two parallel `macos-15-intel` lanes (`darwin-cli` running `cmd/zwai` prewarm + `cmd/zwai` race tests; `darwin-pkg` running untagged `make vet`, `go build ./...`, `frontend`, `internal/desktop`, `internal/desktop/pack`, `internal/update`, `internal/lease`, plus every automatically discovered darwin-only test in `internal/engine` and the macOS-only update HTTP test in `internal/server`). |
 | Model checks (TLC 1/3–3/3) | Three `ubuntu-24.04` shards splitting `tools/model_check.py --list` deterministically with completeness verification and the pinned `tla2tools.jar` SHA-256 check. Every case runs; no case is skipped or allowed to fail. |
 | Documentation and Python tools | `make docs-check` on `macos-15`. |
 
@@ -146,7 +146,7 @@ sync gate replaces it, and the fork no longer merges upstream inside a PR.
 |---|---|---|
 | `macos-15-intel` | Go race tests (`darwin-cli`, `darwin-pkg`), PC/Web offline E2E (`conversation`), Warm main cache (macOS) | Splits macOS Go verification across two parallel lanes so `cmd/zwai` does not serialize behind `make vet` and `go build ./...`, and runs `e2e/conversation.spec.ts` without contending with `macos-15` ARM64 runner pool queues. |
 | `macos-15` | Documentation and Python tools | `make docs-check` runs on ARM64 macOS for macOS `libc.sysctl` and linker ad-hoc codesign regressions. Combined with the three `macos-15-intel` jobs, each PR uses 4 macOS runners (under the 5-slot macOS cap). |
-| `ubuntu-latest` | Sync gate, Revalidate open main PRs, Warm main cache (Linux), Phone bundle, PC/Web checks, PC/Web offline E2E (1/4–4/4), Go formatting, Go race tests (`engine-1`, `engine-2`, `engine-3`, `store`, `rest`) | Cross-platform packages do not link Wails/GTK and run 2–3× faster without macOS `F_FULLFSYNC` overhead or runner queueing. E2E macOS titlebar specs (`render-probe-cover.spec.ts`, `shell.spec.ts`) explicitly mock `navigator.platform` in Chromium, so sharding all 415 offline E2E tests across 4 Linux runners keeps full coverage while cutting E2E wall-clock time from ~42 minutes to under 10 minutes. |
+| `ubuntu-latest` | Sync gate, Revalidate open main PRs, Warm main cache (Linux), Phone bundle, PC/Web checks, PC/Web offline E2E (1/4–4/4), Go formatting, Go race tests (`engine-1`–`engine-4`, `store`, `server`, `rest`) | Cross-platform packages do not link Wails/GTK and run 2–3× faster without macOS `F_FULLFSYNC` overhead or runner queueing. E2E macOS titlebar specs (`render-probe-cover.spec.ts`, `shell.spec.ts`) explicitly mock `navigator.platform` in Chromium, so sharding offline E2E across 4 Linux runners keeps full coverage while cutting E2E wall-clock time from ~42 minutes to under 10 minutes. |
 | `ubuntu-24.04` | Model checks (TLC 1/3–3/3) | Java 21 (Temurin) and Python 3 run sharded slices of `tools/model_check.py`; the tool verifies the pinned `tla2tools.jar` SHA-256 itself. |
 
 Only the offline E2E shards (and the Linux cache warmer's server build) set
@@ -164,9 +164,10 @@ both lockfiles. Go jobs and `docs` read the Go toolchain version from `go.mod`.
 
 | lane | runner | work |
 |---|---|---|
-| `engine-1`, `engine-2`, `engine-3` | `ubuntu-latest` | Three-way alternating split of the sorted `internal/engine` test inventory. |
+| `engine-1`–`engine-4` | `ubuntu-latest` | Four-way alternating split of the sorted `internal/engine` test inventory. |
 | `store` | `ubuntu-latest` | `internal/store` and `internal/backup`. |
-| `rest` | `ubuntu-latest` | Every other cross-platform package returned by `go list ./...` (running `internal/server` in a dedicated suite that skips only `TestUntaggedBuildDoesNotOfferAnUpdate`, which runs on `darwin-pkg`). |
+| `server` | `ubuntu-latest` | `internal/server` (skipping only `TestUntaggedBuildDoesNotOfferAnUpdate`, which runs on `darwin-pkg`). |
+| `rest` | `ubuntu-latest` | Every other cross-platform package returned by `go list ./...`. |
 | `darwin-cli` | `macos-15-intel` | `cmd/zwai` race prewarm and `cmd/zwai` race tests. |
 | `darwin-pkg` | `macos-15-intel` | Untagged `make vet`, `go build ./...`, `frontend`, `internal/desktop`, `internal/desktop/pack`, `internal/update`, `internal/lease`, every darwin-only `//go:build darwin` test discovered in `internal/engine`, and `TestUntaggedBuildDoesNotOfferAnUpdate` in `internal/server`. |
 

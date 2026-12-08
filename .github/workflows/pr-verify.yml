@@ -636,12 +636,26 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: macos-15-intel
     cache-mode: write
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Warm frontend npm cache
+        run: cd frontend && npm ci
+      - name: Restore or save macOS Playwright Chromium cache
+        uses: actions/cache@v6
+        with:
+          path: ~/Library/Caches/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json') }}
+      - name: Warm macOS Playwright Chromium binary
+        run: cd frontend && npx playwright install chromium
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
@@ -649,6 +663,7 @@ jobs:
       - name: Warm macOS Go module and race build caches
         run: |
           go build ./...
+          GOFLAGS=-tags=server go build -o "$RUNNER_TEMP/zwai-server" ./cmd/zwai
           go build -race -trimpath -o "$RUNNER_TEMP/zwai-race" ./cmd/zwai
           go test -race -cover -run='^$' ./cmd/zwai ./frontend ./internal/desktop ./internal/desktop/pack ./internal/update ./internal/lease ./internal/engine ./internal/server
 
@@ -906,12 +921,13 @@ jobs:
           echo "go-static: phase=fmt status=ok duration_s=$((SECONDS-start))"
 
   # Cross-platform Go packages run `-race -cover` on 4-vCPU Linux runners across
-  # 5 balanced lanes (`engine-1`, `engine-2`, `engine-3`, `store`, `rest`), while
-  # macOS work splits into 2 parallel `macos-15-intel` lanes: `darwin-cli`
-  # (`cmd/zwai` prewarm + race tests) and `darwin-pkg` (untagged `make vet`,
-  # `go build ./...`, `frontend`, `internal/desktop*`, `internal/update`,
-  # `internal/lease`, plus darwin-only engine/server tests). Together with `docs`
-  # and `pc-web-e2e-conversation`, each PR uses 4 macOS runners (< 5-slot cap).
+  # 7 balanced lanes (`engine-1..4`, `store`, `server`, `rest`), while macOS
+  # work splits into 2 parallel `macos-15-intel` lanes: `darwin-cli` (`cmd/zwai`
+  # prewarm + race tests) and `darwin-pkg` (untagged `make vet`, `go build ./...`,
+  # `frontend`, `internal/desktop*`, `internal/update`, `internal/lease`, plus
+  # darwin-only engine/server tests). Together with `docs` and
+  # `pc-web-e2e-conversation`, each PR uses 4 macOS runners (< 5-slot cap) and
+  # 20 peak concurrent jobs (within the public repo 20-job cap).
   go-race:
     name: Go race tests (${{ matrix.lane }})
     needs: gate
@@ -934,7 +950,11 @@ jobs:
             runs_on: ubuntu-latest
           - lane: engine-3
             runs_on: ubuntu-latest
+          - lane: engine-4
+            runs_on: ubuntu-latest
           - lane: store
+            runs_on: ubuntu-latest
+          - lane: server
             runs_on: ubuntu-latest
           - lane: rest
             runs_on: ubuntu-latest
