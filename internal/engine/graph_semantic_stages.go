@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -26,7 +27,7 @@ Include each distinct subject once, with a catalog identity taken literally from
 Kinds and their identity attribute(s): `
 
 const graphStageLinkPrompt = `Find the direct, affirmative relationships explicitly stated in the original text between the supplied subjects. Return only {"links":[{"from":"s1","rel":"short relation","to":"s2","quote":"exact original excerpt"}]}.
-Use only supplied subject handles. The phrase must read from the acting subject to the receiving subject. Keep one edge for each distinct affirmative clause. Cite the complete, unique verbatim excerpt that states the relationship and independently names both subjects, using explicitly introduced aliases if needed. Do not connect subjects solely because they share a text. Leave out negated, hypothetical, or speculative relationships. If no relationship is stated, return {"links":[]}. `
+Use only supplied subject handles. The phrase must read from the acting subject to the receiving subject. Keep one edge for each distinct affirmative clause. Cite the complete, unique verbatim excerpt that states the relationship and independently names both subjects. The supplied aliases and aliases explicitly introduced in the text can name the same subject. Do not connect subjects solely because they share a text. Leave out negated, hypothetical, or speculative relationships. If no relationship is stated, return {"links":[]}. `
 
 const graphStageSubjectSchema = `{"type":"object","required":["subjects"],"additionalProperties":false,"properties":{"subjects":{"type":"array","items":{"type":"object","required":["kind","attrs","quote"],"additionalProperties":false,"properties":{"kind":{"type":"string"},"attrs":{"type":"object","additionalProperties":{"type":"string"}},"quote":{"type":"string"}}}}}}`
 const graphStageLinkSchema = `{"type":"object","required":["links"],"additionalProperties":false,"properties":{"links":{"type":"array","items":{"type":"object","required":["from","to","rel","quote"],"additionalProperties":false,"properties":{"from":{"type":"string"},"to":{"type":"string"},"rel":{"type":"string"},"quote":{"type":"string"}}}}}}`
@@ -45,9 +46,10 @@ type graphStageLink struct {
 }
 
 type graphStageOption struct {
-	Handle string `json:"handle"`
-	Kind   string `json:"kind"`
-	Name   string `json:"name"`
+	Handle  string   `json:"handle"`
+	Kind    string   `json:"kind"`
+	Name    string   `json:"name"`
+	Aliases []string `json:"aliases,omitempty"`
 }
 
 type graphStageEndpoint struct {
@@ -118,6 +120,10 @@ func (e *Engine) enrichBasicRound(ctx context.Context, turn *store.Turn, chat mo
 	if err != nil {
 		return false, err
 	}
+	aliases, err := e.graphStagePriorAliases(ctx, turn.ThreadID, round)
+	if err != nil {
+		return false, err
+	}
 	changed, subjectsComplete := false, true
 	var partial error
 	if !found {
@@ -132,6 +138,9 @@ func (e *Engine) enrichBasicRound(ctx context.Context, turn *store.Turn, chat mo
 			return false, graphStageFailure(ctx, source.Seq, fmt.Errorf("%w: missing or unbounded subjects", graph.ErrInvalid))
 		}
 		batches, invalid := graphStageSubjects(source, drafts.Subjects)
+		if err := e.reuseGraphStageAliasSubjects(ctx, turn.ThreadID, aliases, batches); err != nil {
+			return false, err
+		}
 		var refused int
 		subjects, refused, changed, err = e.applyGraphStage(ctx, caller, round.ID, source, store.GraphSemanticSubjects, batches, invalid == 0)
 		if err != nil {
@@ -142,7 +151,7 @@ func (e *Engine) enrichBasicRound(ctx context.Context, turn *store.Turn, chat mo
 			partial = graphStageFailure(ctx, source.Seq, fmt.Errorf("%w: refused %d subject proposals", graph.ErrInvalid, invalid))
 		}
 	}
-	options, known := graphStageOptions(source.Text, subjects.Subjects)
+	options, known := graphStageOptions(source.Text, subjects.Subjects, aliases)
 	var batches []graph.Batch
 	invalid := 0
 	if len(options) >= 2 {
@@ -169,6 +178,90 @@ func (e *Engine) enrichBasicRound(ctx context.Context, turn *store.Turn, chat mo
 		partial = errors.Join(partial, graphStageFailure(ctx, source.Seq, fmt.Errorf("%w: refused %d relationship proposals", graph.ErrInvalid, invalid)))
 	}
 	return changed || linked, partial
+}
+
+// Keep alias declarations within the same recent-evidence window as detailed
+// enrichment. An earlier committed subject receipt supplies the stable ID.
+func (e *Engine) graphStagePriorAliases(ctx context.Context, owner string, round store.GraphSemanticRound) (map[string]graph.SubjectResult, error) {
+	prior, err := e.store.GraphSemanticRecent(ctx, owner, swarm.DefaultManagerID, round.TurnSeq, graphSemanticPrimaryExcerpt)
+	if err != nil {
+		return nil, err
+	}
+	current := strings.ToLower(round.Text)
+	introduced := map[string]bool{}
+	for offset, char := range current {
+		if char == '(' || char == '（' {
+			if alias := graphStageAliasAt(current[offset:]); alias != "" {
+				introduced[alias] = true
+			}
+		}
+	}
+	aliases := map[string]graph.SubjectResult{}
+	for _, event := range prior {
+		if event.Failed || !strings.ContainsAny(event.Text, "（(") {
+			continue
+		}
+		stage, _, err := e.store.GraphSemanticStageResult(ctx, owner, event.ID, store.GraphSemanticSubjects)
+		if err != nil {
+			return nil, err
+		}
+		for _, subject := range stage.Subjects {
+			if subject.ID == "" || subject.Name == "" {
+				continue
+			}
+			for _, alias := range graphStageNames(event.Text, subject.Name)[1:] {
+				if introduced[alias] || len(graphStageNameSpans(current, alias)) == 0 {
+					continue
+				}
+				if previous, seen := aliases[alias]; seen && previous.ID != subject.ID {
+					aliases[alias] = graph.SubjectResult{}
+				} else {
+					aliases[alias] = subject
+				}
+			}
+		}
+	}
+	return aliases, nil
+}
+
+// Cite the new literal mention on the original subject. This gives the
+// relationship stage a current subject receipt without rewriting its identity.
+func (e *Engine) reuseGraphStageAliasSubjects(ctx context.Context, owner string, aliases map[string]graph.SubjectResult, batches []graph.Batch) error {
+	if len(aliases) == 0 {
+		return nil
+	}
+	catalog := graph.MustDefault()
+	for _, batch := range batches {
+		in := &batch.Subjects[0]
+		kind := catalog.Kind(in.Kind)
+		label := strings.ToLower(kind.DisplayName(in.Attrs))
+		prior := aliases[label]
+		if prior.ID == "" || prior.Kind != kind.ID || len(graphStageNameSpans(strings.ToLower(in.Citations[0].Quote), label)) == 0 {
+			continue
+		}
+		// A distinct exact identity takes precedence over a historical alias.
+		keys, err := kind.IdentityKeys(in.Attrs)
+		if err != nil {
+			continue // The normal writer reports invalid subject input.
+		}
+		exact := false
+		for _, key := range keys {
+			id, err := e.store.GraphSubjectID(ctx, owner, kind.ID, key.Name, key.Value)
+			var ambiguous *graph.AmbiguousError
+			if errors.As(err, &ambiguous) {
+				exact = true
+				break // Let the normal writer refuse just this item.
+			}
+			if err != nil {
+				return err
+			}
+			exact = exact || (id != "" && id != prior.ID)
+		}
+		if !exact {
+			*in = graph.SubjectInput{ID: prior.ID, Citations: in.Citations}
+		}
+	}
+	return nil
 }
 
 func graphStageFailure(ctx context.Context, seq int64, err error) error {
@@ -330,7 +423,7 @@ func graphStageQuote(text, quote string) bool {
 	return index >= 0 && !strings.Contains(text[index+1:], quote)
 }
 
-func graphStageOptions(source string, subjects []graph.SubjectResult) ([]graphStageOption, map[string]graphStageEndpoint) {
+func graphStageOptions(source string, subjects []graph.SubjectResult, aliases map[string]graph.SubjectResult) ([]graphStageOption, map[string]graphStageEndpoint) {
 	ordered := append([]graph.SubjectResult(nil), subjects...)
 	sort.Slice(ordered, func(i, j int) bool {
 		left, right := ordered[i], ordered[j]
@@ -345,14 +438,31 @@ func graphStageOptions(source string, subjects []graph.SubjectResult) ([]graphSt
 	options := make([]graphStageOption, 0, len(ordered))
 	known := make(map[string]graphStageEndpoint, len(ordered))
 	seen := make(map[string]bool, len(ordered))
+	declared := make(map[string]string)
+	for _, subject := range ordered {
+		name := strings.ToLower(subject.Name)
+		if previous, found := declared[name]; found && previous != subject.ID {
+			declared[name] = ""
+		} else {
+			declared[name] = subject.ID
+		}
+	}
 	for _, subject := range ordered {
 		if subject.ID == "" || seen[subject.ID] {
 			continue
 		}
 		handle := fmt.Sprintf("s%d", len(options)+1)
 		seen[subject.ID] = true
-		known[handle] = graphStageEndpoint{id: subject.ID, names: graphStageNames(source, subject.Name)}
-		options = append(options, graphStageOption{Handle: handle, Kind: subject.Kind, Name: subject.Name})
+		names := graphStageNames(source, subject.Name)
+		option := graphStageOption{Handle: handle, Kind: subject.Kind, Name: subject.Name}
+		for alias, prior := range aliases {
+			if current, found := declared[alias]; prior.ID == subject.ID && (!found || current == subject.ID) && !slices.Contains(names, alias) {
+				option.Aliases = append(option.Aliases, alias)
+			}
+		}
+		slices.Sort(option.Aliases)
+		known[handle] = graphStageEndpoint{id: subject.ID, names: append(names, option.Aliases...)}
+		options = append(options, option)
 	}
 	return options, known
 }
@@ -386,31 +496,33 @@ func graphStageNames(source, name string) []string {
 	text, lower := strings.ToLower(source), strings.ToLower(name)
 	names := []string{lower}
 	for _, witness := range graphStageNameSpans(text, lower) {
-		following := strings.TrimSpace(text[witness[1]:])
-		var alias string
-		for _, pair := range [][2]string{{"(", ")"}, {"（", "）"}} {
-			if body, ok := strings.CutPrefix(following, pair[0]); ok {
-				alias, _, _ = strings.Cut(body, pair[1])
-				if !strings.Contains(body, pair[1]) {
-					alias = ""
-				}
-				break
-			}
-		}
-		for _, mark := range []string{"called ", "also known as ", "hereafter called ", "aka ", "下文简称", "以下简称", "简称为", "简称", "别名"} {
-			if name, ok := strings.CutPrefix(strings.TrimSpace(alias), mark); ok {
-				for _, suffix := range []string{" in ", ",", "，"} {
-					name, _, _ = strings.Cut(name, suffix)
-				}
-				name = strings.Trim(name, " \t:：\"'“”‘’「」『』")
-				if name != "" {
-					names = append(names, name)
-				}
-				break
-			}
+		if alias := graphStageAliasAt(strings.TrimSpace(text[witness[1]:])); alias != "" {
+			names = append(names, alias)
 		}
 	}
 	return names
+}
+
+func graphStageAliasAt(text string) string {
+	var alias string
+	for _, pair := range [][2]string{{"(", ")"}, {"（", "）"}} {
+		if body, ok := strings.CutPrefix(text, pair[0]); ok {
+			var closed bool
+			if alias, _, closed = strings.Cut(body, pair[1]); !closed {
+				return ""
+			}
+			break
+		}
+	}
+	for _, mark := range []string{"called ", "also known as ", "hereafter called ", "aka ", "下文简称", "以下简称", "简称为", "简称", "别名"} {
+		if name, ok := strings.CutPrefix(strings.TrimSpace(alias), mark); ok {
+			for _, suffix := range []string{" in ", ",", "，"} {
+				name, _, _ = strings.Cut(name, suffix)
+			}
+			return strings.Trim(name, " \t:：\"'“”‘’「」『』")
+		}
+	}
+	return ""
 }
 
 func graphStageMentionsBoth(quote string, from, to []string) bool {

@@ -430,7 +430,11 @@ an answer.
 - **Subjects and relationships** works in two steps. It reads bounded source excerpts,
   saves the named subjects they support, and makes those subjects visible.
   It then uses their stored identities to add explicit relationships from the
-  same sources. A source can produce subjects without a relationship. A
+  same sources. A later excerpt can reuse a subject by an alias explicitly
+  declared in a recent completed excerpt that already recorded the subject.
+  An exact identity, a new declaration or competing declarations take precedence
+  over that alias match. The later excerpt still supplies the relationship
+  evidence. A source can produce subjects without a relationship. A
   failed relationship request leaves the saved subjects available. Repeating
   the action can finish an incomplete stage without duplicating its writes.
   The process is the same for every supported conversation model.

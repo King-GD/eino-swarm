@@ -77,6 +77,7 @@ func (s *Store) graphSemanticRounds(ctx context.Context, turn *Turn, manager str
 }
 
 type GraphSemanticEvent struct {
+	ID        uint
 	TurnID    string
 	Seq       int64
 	Kind      string
@@ -130,7 +131,7 @@ func (s *Store) GraphSemanticEvents(ctx context.Context, owner string, round Gra
 func (s *Store) GraphSemanticRecent(ctx context.Context, owner, manager string, beforeTurn int64, excerpt int) ([]GraphSemanticEvent, error) {
 	var rows []GraphSemanticEvent
 	err := s.db.WithContext(ctx).Raw(`
-		SELECT e.turn_id, e.seq, e.kind, substr(e.text, 1, ?) AS text, t.status <> ? AS failed
+		SELECT e.id, e.turn_id, e.seq, e.kind, substr(e.text, 1, ?) AS text, t.status <> ? AS failed
 		FROM turns t JOIN events e ON e.id = (
 			SELECT term.id FROM events term WHERE term.thread_id = t.thread_id AND term.turn_id = t.id
 				AND term.kind IN ('done', 'error', 'agent_message') AND NOT term.work_record_payload

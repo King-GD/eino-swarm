@@ -2970,7 +2970,11 @@ graph update path refreshes clients. The write does not start a model turn.
 Basic enrichment commits supported subjects before requesting explicit
 relationships for those stored identities and their original source. Its
 receipts distinguish subject and relationship stages so a later replay can
-resume incomplete work. Detailed enrichment uses its existing receipts for
+resume incomplete work. An unambiguous, explicitly declared alias in the
+bounded prior-answer window can reuse a subject from an earlier subject receipt.
+The current source adds a subject receipt for that ID before relationship
+extraction, and the relationship quote still comes from the current source.
+Detailed enrichment uses its existing receipts for
 facts, revisions and to-dos. Both modes use the conversation's selected model.
 
 Writes are ordered against settings changes and turn removal. The ordinary

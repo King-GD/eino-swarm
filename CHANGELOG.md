@@ -58,6 +58,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Work records reuse the original subject for an explicitly declared alias from
+  a recent turn when Subjects and relationships adds a supported link.
 - The phone stays on the selected computer's page when switching computers
   times out and offers Retry connection beside the error.
 - Retry on a failed turn replaces that turn's chat error segment instead of
