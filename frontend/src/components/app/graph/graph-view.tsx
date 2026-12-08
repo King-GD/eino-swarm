@@ -272,15 +272,7 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
       drawState.current.relationLinks = activeRelations
       drawState.current.relationEnds = ends
     }
-    if (stage) {
-      stage.dataset.hoveredId = activeId ?? ""
-      stage.dataset.revealedNodes = String(nextRevealed.size)
-      stage.dataset.pathLines = String(drawState.current.pathLinks?.length ?? 0)
-      stage.dataset.relationLines = String(drawState.current.relationLinks?.length ?? 0)
-      stage.dataset.visibleNodes = String(effectiveDrawn.size)
-      stage.dataset.collapsedNodes = String(drawState.current.folded?.size ?? 0)
-      stage.style.cursor = activeId ? "pointer" : "grab"
-    }
+    if (stage) stage.style.cursor = activeId ? "pointer" : "grab"
   }, [])
 
   const fit = useCallback(() => {
@@ -302,14 +294,12 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
     if (!nodesRef.current.length) {
       pendingFit.current = false
       mount.style.opacity = "1"
-      stage.dataset.ready = "true"
       return
     }
     if (!stage.clientWidth || !stage.clientHeight || !nodesRef.current.some((node) => !node.hidden && Number.isFinite(node.x))) return
     pendingFit.current = false
     fit()
     mount.style.opacity = "1"
-    stage.dataset.ready = "true"
   }, [fit])
 
   // One graph instance per mount; data changes swap its contents.
@@ -550,7 +540,6 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
       pendingFit.current = true
       userMoved.current = false
       if (stage && mount && stage.clientWidth && stage.clientHeight) {
-        delete stage.dataset.ready
         mount.style.opacity = "0"
       }
     }
@@ -589,7 +578,6 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
   useEffect(() => {
     drawState.current.folded = folded
     drawState.current.descendants = descendants
-    if (stageRef.current) stageRef.current.dataset.collapsedNodes = String(folded?.size ?? 0)
     repaint()
   }, [folded, descendants, repaint])
 

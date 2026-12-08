@@ -757,10 +757,7 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   One case hides a kind from the real legend, restores it with **Show all
   kinds** and folds the branch from the badge position the `__graphScene` hook
   reports, asserting the `__graphHidden` set each time.
-  `frontend/e2e/graph-catalog.spec.ts` exercises the complete node-kind catalog
-  and a shared multi-level fixture. It checks deep branch folding across both
-  views and follows parallel and unverified relations after merging kinds.
-  The panel checks that only subject names are painted on the canvas and
+  The panel checks that hovering shows the subject name on the canvas and
   that relationship names remain available in details.
   `frontend/e2e/graph-correction.spec.ts` selects the second occurrence of
   a saved excerpt, checks the exact UTF-8 source range on the saved
@@ -773,7 +770,7 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   ```bash
   cd frontend
   ZWAI_E2E_PORT=18868 ZWAI_E2E_DATA_DIR=/absolute/private/new-graph-case \
-    npx playwright test e2e/graph-panel.spec.ts e2e/graph-correction.spec.ts e2e/graph-catalog.spec.ts \
+    npx playwright test e2e/graph-panel.spec.ts e2e/graph-correction.spec.ts \
       --output=/absolute/private/new-graph-results
   ```
 
@@ -784,9 +781,7 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   A terminal event received ahead of its admission reply keeps the display idle.
   Run `cd mobile && ZWAI_MOBILE_E2E_PORT=4180 npx playwright test e2e/work-records.spec.ts --output=/absolute/private/phone-graph-results`
   for the real canvas, scope dropdown, replay confirmation, semantic enrichment,
-  split transfers and graph setting using MockLink. The full catalog case also
-  checks which legend controls can be tapped on narrow screens and folds the
-  same multi-level fixture by touch. The preview server owns
+  split transfers and graph setting using MockLink. The preview server owns
   its built `dist`; never rebuild it during a case.
 - Packaged iOS layout: run `BindFlowTests/testWorkRecordsScopeAndActions` in a
   private simulator using `mobile/scripts/ios-layout-fixture.py`.

@@ -171,7 +171,7 @@ export function KindLegend({ legend, modes = SHOW_ALL_KINDS, fixedKind, text, on
         const open = openKind === kind
         return (
           <li key={kind} className="relative flex min-w-0 items-center" data-kind-menu={kind}>
-            <button type="button" aria-label={name} data-kind-mode={mode} data-kind-trigger={kind}
+            <button type="button" aria-label={name} data-kind-mode={mode}
               aria-haspopup="menu" aria-expanded={open}
               ref={(el) => { if (el) triggerRefs.current.set(kind, el); else triggerRefs.current.delete(kind) }}
               onClick={(event) => openMenu(kind, event.currentTarget)}
