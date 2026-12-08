@@ -1,6 +1,21 @@
 import { describe, expect, it } from "vitest"
 
-import { formatClockTime, formatMessageTime, formatTime } from "./utils"
+import { formatClockTime, formatMessageTime, formatTime, readSidebarOpen } from "./utils"
+
+describe("readSidebarOpen", () => {
+  it("restores a stored desktop choice ahead of the caller's default", () => {
+    localStorage.setItem("zwai.sidebar", "0")
+    expect(readSidebarOpen(true)).toBe(false)
+    localStorage.setItem("zwai.sidebar", "1")
+    expect(readSidebarOpen(false)).toBe(true)
+  })
+
+  // A narrow first launch must not decide the desktop layout: the stored key
+  // is absent, so the wide window opens with its list rather than the rail.
+  it("opens a wide window whose storage has no record yet", () => {
+    expect(readSidebarOpen(true)).toBe(true)
+  })
+})
 
 describe("formatClockTime", () => {
   it("is empty when the clock cannot read the stamp", () => {

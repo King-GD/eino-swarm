@@ -45,6 +45,7 @@ export function WorkspaceFileLink({ path, children }: { path: string; children: 
       type="button"
       className="inline cursor-pointer whitespace-normal break-all border-0 bg-transparent p-0 text-left align-baseline font-[inherit] text-inherit underline underline-offset-2 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
       data-testid="workspace-file-link"
+      data-slot="workspace-file-link"
       data-path={path}
       aria-label={t("files.openPreview", { path })}
       onClick={(event) => {

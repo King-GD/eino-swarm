@@ -88,6 +88,7 @@ export const en = {
   "header.linkFailed": "Could not open the link. Copy it into your browser.",
   "header.projectFolder": "Project folder: {path}",
   "header.managedProjectFolder": "App-managed project folder",
+  "header.directChat": "Direct chat",
   "header.shared": "Also open in {where}",
 
   "surface.desktop": "Desktop",
@@ -511,6 +512,7 @@ export const en = {
   "chart.tabTable": "Table",
   "chart.views": "Chart or table",
   "nav.jump": "Jump to a message",
+  "nav.jumpHeading": "Jump to",
   "nav.destinations": "Lists",
   "nav.projects": "Projects",
   "nav.chats": "Conversations",

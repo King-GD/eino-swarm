@@ -10,8 +10,6 @@ export async function freshConversation(page: Page) {
   await expect(composer(page)).toBeEnabled()
 }
 
-/** Reload lands on the home page with nothing selected. Tests that still
- *  need the conversation click back into the row that was open. */
 /** Cold history opens at the latest message. Read upward to an older row. */
 export async function readEarlierTranscript(page: Page, target: Locator) {
   if (await target.count()) return
@@ -24,7 +22,15 @@ export async function readEarlierTranscript(page: Page, target: Locator) {
   }).toBeGreaterThan(0)
 }
 
+export async function openConversationList(page: Page) {
+  const toggle = page.locator("[data-sidebar-toggle]")
+  if (await toggle.getAttribute("aria-expanded") === "false") await toggle.click()
+}
+
+/** Reload lands on the home page with nothing selected. Reopen the original
+ *  conversation from the list, which may start folded in a narrow window. */
 export async function reloadOpenConversation(page: Page) {
+  await openConversationList(page)
   const title = (await page.getByTestId("thread-title").allTextContents()).join("").trim()
   const project = page.getByTestId("thread-project")
   const projectName = (await project.count()) > 0 ? (await project.innerText()).trim() : ""
@@ -34,6 +40,7 @@ export async function reloadOpenConversation(page: Page) {
   if (!id) throw new Error("reloadOpenConversation: no conversation selected")
   await page.reload()
   await expect(page.locator("#welcome-title")).toBeVisible()
+  await openConversationList(page)
   await expect(page.locator('[data-testid="thread-row"][aria-current="true"]')).toHaveCount(0)
   if (projectName) {
     await page.getByRole("button", { name: projectName, exact: true }).click()

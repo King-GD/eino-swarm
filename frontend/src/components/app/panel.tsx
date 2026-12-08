@@ -249,7 +249,7 @@ export function RightPanel({
               value="memory"
               className="flex min-h-0 flex-1 flex-col overflow-hidden bg-card"
             >
-              <MemoryPanel {...memory} />
+              <MemoryPanel key={memory.project?.id} {...memory} />
             </TabsContent>
           ) : null}
         </div>

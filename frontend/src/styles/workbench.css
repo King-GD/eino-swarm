@@ -48,6 +48,23 @@ html[data-palette=fofa] { --wb-ink: hsl(var(--accent-text)); --wb-search-icon: h
 [data-workspace-sidebar][data-expanded=false] > .wb-brand { justify-content: center; width: var(--dest-rail-width); padding: 4px 0 0; }
 .wb-nav-tools > :last-child { margin-left: auto; }
 .wb-brand svg { color: var(--wb-ink); }
+.wb-titlebar .wb-chat-title { font-weight: 600; }
+/* The conversation name leads; the project trails it as a chip, so a long
+   project folder never truncates the title it is meant to qualify. */
+.wb-scope {
+  display: flex; align-items: center; gap: .42em; min-width: 0;
+  max-width: min(43%, 20rem); color: hsl(var(--muted-foreground));
+}
+.wb-chat-title + .wb-scope { margin-inline-start: 6px; }
+.wb-scope:only-child { max-width: 100%; }
+.wb-scope svg { width: 1.08em; height: 1.08em; flex: none; stroke-width: 1.7; }
+.wb-scope-project svg { color: var(--wb-ink); }
+
+.wb-turn-heading { padding: 5px 10px; color: hsl(var(--muted-foreground)); font-size: var(--chrome-font-size); }
+.wb-turn-number { flex: none; min-width: 1.3em; color: var(--wb-ink); font-variant-numeric: tabular-nums; }
+[data-turn-nav-tick][aria-current=true] > span { background: var(--wb-ink); }
+[data-turn-nav-row][aria-current=true] { color: hsl(var(--foreground)); font-weight: 600; }
+
 [data-workspace-sidebar][data-expanded=true] { display: flex; flex-direction: column; padding: 6px 10px 50px; }
 [data-workspace-sidebar] .lucide { stroke-width: 1.5; }
 [data-workspace-sidebar] > [role=separator] { width: 8px; right: -4px; background: transparent; }
@@ -136,7 +153,21 @@ html[data-content-width=comfortable] [data-composer-stage] { --thread-max: 760px
   padding-inline: 0;
 }
 .wb-chat-turn + .wb-chat-turn { margin-top: 24px; }
-.wb-user-message { color: hsl(var(--foreground)); background: hsl(var(--muted)); border-radius: 16px; }
+/* The bubble is the one surface that says "you said this", so its colours come
+   from the palette (palettes.css) rather than a utility that one theme overrides. */
+.wb-user-message {
+  color: var(--user-bubble-ink);
+  background: var(--user-bubble-fill);
+  box-shadow: inset 0 0 0 1px var(--user-bubble-edge);
+  border-radius: 16px;
+  border-end-end-radius: 6px;
+}
+html[data-palette=fofa]:not(.dark) .wb-user-message {
+  border: 1px solid transparent;
+  background: linear-gradient(var(--user-bubble-fill), var(--user-bubble-fill)) padding-box,
+    linear-gradient(100deg, hsl(var(--brand-from) / .42), hsl(var(--brand-to) / .6)) border-box;
+  box-shadow: none;
+}
 .wb-chat-turn [data-slot=assistant-message] .md { line-height: 1.7; }
 .wb-thread-scroll [data-slot=single-work] { --work-rail: 0px; --work-rail-pad: 0px; }
 /* The default auto column sizes to the longest unwrapped shell line.

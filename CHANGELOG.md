@@ -38,6 +38,13 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - Work records show directed relationship names on the canvas and in node details.
 - A reply that consists of a current schedule confirmation can be verified
   directly from its tool receipt and saved schedule.
+- The conversation title bar leads with the conversation name, followed by the
+  project or direct-chat label. The jump list numbers the turns and highlights
+  the current turn.
+- The side panel folds below 1120 px and the conversation list below 1040 px.
+  Widening restores the previous layout.
+- User bubbles follow the active palette and theme. Process rows give clearer
+  hover feedback, and answer files have a distinct surface and keyboard focus.
 
 ### Fixed
 

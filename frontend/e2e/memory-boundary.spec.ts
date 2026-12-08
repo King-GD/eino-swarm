@@ -50,6 +50,47 @@ test("a rejected notes draft remains editable and saves after correction", async
   }
 })
 
+test("folding the inspector preserves unsaved project notes", async ({ page, request }) => {
+  const { settings } = await (await request.get("/api/settings")).json()
+  const name = `Resize notes ${Date.now()}`
+  const created = await request.post("/api/projects", { data: { name } })
+  expect(created.ok()).toBe(true)
+  const { project } = await created.json()
+  const memoryPath = `/api/projects/${project.id}/memory`
+  const saved = "Keep the review checklist."
+  const draft = `${saved}\nInclude the new test cases.`
+  try {
+    expect((await request.put("/api/settings", { data: { ui: { ...settings.ui, locale: "en" } } })).ok()).toBe(true)
+    expect((await request.put(memoryPath, { data: { text: saved } })).ok()).toBe(true)
+    await page.addInitScript(() => localStorage.setItem("zwai.locale", "en"))
+    await page.goto("/")
+    await page.getByRole("button", { name: `Project options for ${name}` }).click()
+    await page.getByRole("menuitem", { name: "View skills" }).click()
+    const notes = page.getByRole("textbox", { name: "Project notes" })
+    const save = page.getByRole("button", { name: "Save notes" })
+    await expect(notes).toHaveValue(saved)
+    await notes.fill(draft)
+    await expect(save).toBeEnabled()
+
+    await page.setViewportSize({ width: 1100, height: 900 })
+    await expect(notes).toBeHidden()
+    await page.getByRole("button", { name: "Toggle side panel", exact: true }).click()
+    await expect(notes).toHaveValue(draft, { timeout: 5_000 })
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await expect(notes).toHaveValue(draft)
+    const beforeSave = await (await request.get(memoryPath)).json()
+    expect(beforeSave.memory.memory.text).toBe(saved)
+
+    await save.click()
+    await expect(save).toBeHidden()
+    const afterSave = await (await request.get(memoryPath)).json()
+    expect(afterSave.memory.memory.text).toBe(draft)
+  } finally {
+    await request.put("/api/settings", { data: { ui: settings.ui } })
+    await request.delete(`/api/projects/${project.id}`)
+  }
+})
+
 // The distinction must be visible where users edit memory, in either language.
 test("the memory panel explains the different loading rules in both languages", async ({ page, request }, info) => {
   const { settings } = await (await request.get("/api/settings")).json()
