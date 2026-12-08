@@ -1,14 +1,15 @@
 name: PR verification
 
 # Pull requests into main, a manual re-check by PR number, and a push:main
-# dispatcher that revalidates open main pull requests after the base moves.
-# Drafts are not filtered: an unfinished pull request still has to keep the
-# checks green. `edited` is needed only for a base retarget to main; every
-# other edit is skipped and never cancels a real run (see concurrency below).
+# dispatcher that revalidates open ready-for-review main pull requests after the
+# base moves (plus trusted main cache warmers). Drafts still run on pull_request
+# events and on ready_for_review, but push:main skips them so moving main does
+# not flood runner slots. `edited` is needed only for a base retarget to main;
+# every other edit is skipped and never cancels a real run.
 on:
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened, edited]
+    types: [opened, synchronize, reopened, ready_for_review, edited]
   workflow_dispatch:
     inputs:
       pr:
@@ -45,10 +46,10 @@ run-name: >-
 permissions:
   contents: read
 
-# A dispatcher run tests a pull-request merge while executing on the default
-# branch, where saved caches would be shared with every main build. Scoped
-# read-only cache tokens keep those runs restore-only, so a candidate can never
-# poison a cache that main later restores.
+# Every candidate test job inherits read-only cache access so neither a PR nor a
+# dispatcher run can poison a default-branch cache. Only the trusted push:main
+# cache-warmer jobs (which execute main itself, never PR code) override this
+# with `cache-mode: write`.
 cache-mode: read
 
 concurrency:
@@ -513,6 +514,11 @@ jobs:
                   merge = pull.get("merge_commit_sha") or ""
                   if pull.get("state") != "open" or base.get("ref") != "main":
                       return pull, "not-open-on-main"
+                  if pull.get("draft"):
+                      # Drafts still verify on their own pull_request events and
+                      # when marked ready_for_review; skipping them on push:main
+                      # prevents unfinished PRs from starving runner slots.
+                      return pull, "draft"
                   if pull.get("mergeable") is False:
                       # A known conflict cannot be tested and its merge SHA
                       # stays null; retrying cannot change that.
@@ -545,7 +551,7 @@ jobs:
           for number in open_main_pulls():
               pull, reason = live_pull(number)
               if reason:
-                  if reason == "not-open-on-main":
+                  if reason in ("not-open-on-main", "draft"):
                       print("dispatch: skip pr=#%d reason=%s" % (number, reason), flush=True)
                   else:
                       print(
@@ -573,6 +579,78 @@ jobs:
               with open(SUMMARY, "a", encoding="utf-8") as handle:
                   handle.write("## Dispatch\n\n- queued: %d\n- skipped: %d\n" % (dispatched, skipped))
           PY
+
+  # Trusted push:main cache warmers. They check out only the pushed main commit,
+  # execute no PR code, and populate default-branch caches that read-only PR jobs
+  # restore without ever writing back.
+  warm-cache-linux:
+    name: Warm main cache (Linux)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    cache-mode: write
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Warm frontend npm cache
+        run: cd frontend && npm ci
+      - name: Restore or save Playwright Chromium cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json') }}
+      - name: Warm Playwright Chromium binary
+        run: cd frontend && npx playwright install chromium
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - name: Warm mobile npm cache
+        run: cd mobile && npm ci
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Warm Linux Go module and race build caches
+        run: |
+          GOFLAGS=-tags=server go build -o "$RUNNER_TEMP/zwai" ./cmd/zwai
+          go test -race -cover -run='^$' ./internal/engine ./internal/store ./internal/backup ./internal/server ./internal/remote
+      - name: Restore or save TLC jar cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/tlaplus
+          key: tlaplus-${{ hashFiles('tools/model_check.py') }}
+      - name: Warm pinned TLC jar
+        run: python3 -c 'import tools.model_check as m; m.find_jar(None, True)'
+
+  warm-cache-macos:
+    name: Warm main cache (macOS)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    cache-mode: write
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Warm macOS Go module and race build caches
+        run: |
+          go build ./...
+          go build -race -trimpath -o "$RUNNER_TEMP/zwai-race" ./cmd/zwai
+          go test -race -cover -run='^$' ./cmd/zwai ./internal/desktop ./internal/desktop/pack ./internal/update ./internal/lease ./internal/engine
 
   phone:
     name: Phone bundle
@@ -639,17 +717,19 @@ jobs:
       - name: Front-end unit tests
         run: cd frontend && npm test
 
-  # The offline browser suite is a separate job so its long run cannot hide the
-  # type, bundle and unit results above, and a failing unit test does not stop
-  # the browser evidence from being produced.
+  # The offline browser suite runs sharded across 4 Linux runners so the 400+
+  # serial Playwright specs finish in minutes without occupying macOS runner
+  # slots. The macOS-specific titlebar assertions mock navigator.platform in the
+  # browser (render-probe-cover.spec.ts, shell.spec.ts).
   pc-web-e2e:
-    name: PC/Web offline E2E
+    name: PC/Web offline E2E (${{ matrix.shard }}/4)
     needs: gate
-    # The suite asserts a macOS settings titlebar (render probe cover) that the
-    # baseline asserts under the same platform condition; Linux Chromium cannot
-    # produce it. The Intel image also has capacity while macOS ARM is short.
-    runs-on: macos-15-intel
-    timeout-minutes: 120
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     env:
       # Selects the headless server entry. Playwright's web server inherits it.
       GOFLAGS: "-tags=server"
@@ -680,34 +760,34 @@ jobs:
       # disposable binary only warms the Go build cache.
       - name: Warm the Go build cache
         run: go build -o "$RUNNER_TEMP/zwai" ./cmd/zwai
+      - name: Restore Playwright Chromium cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json') }}
       - name: Install the suite browser
-        run: cd frontend && npx playwright install chromium
-      - name: Offline browser E2E
-        run: cd frontend && npm run e2e
+        run: cd frontend && npx playwright install --with-deps chromium
+      - name: Offline browser E2E (shard ${{ matrix.shard }}/4)
+        run: cd frontend && npm run e2e -- --shard=${{ matrix.shard }}/4
       - name: Keep the E2E evidence when the suite fails
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: e2e-evidence-pr-${{ needs.gate.outputs.pr }}-${{ github.run_attempt }}
+          name: e2e-evidence-shard-${{ matrix.shard }}-pr-${{ needs.gate.outputs.pr }}-${{ github.run_attempt }}
           path: |
             frontend/test-results/
             frontend/playwright-report/
           if-no-files-found: ignore
           retention-days: 7
 
-  # Formatting, vet and a plain compile are their own short job so a style or
-  # build regression reports in minutes instead of queueing behind the race
-  # lanes. It publishes its own result and gates nothing: every job below keeps
-  # running whatever this one says.
+  # Fast formatting check on Linux so style issues report in seconds without
+  # spending a macOS runner slot. Untagged macOS `make vet` and `go build ./...`
+  # run at the start of the `darwin` race lane where they share its GOCACHE.
   go-static:
-    name: Go static and build checks
+    name: Go formatting
     needs: gate
-    # The suite asserts the project's own desktop command set and its macOS
-    # update and lockfile behavior, so it uses the untagged macOS build rather
-    # than the Linux server variant. Node supplies the frontend entry's
-    # toolchain; the macOS image supplies the native libs.
-    runs-on: macos-15-intel
-    timeout-minutes: 60
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
@@ -715,41 +795,26 @@ jobs:
           persist-credentials: false
       - name: Verify the tested candidate
         run: test "$(git rev-parse HEAD)" = "${{ needs.gate.outputs.merge_sha }}"
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-          cache: true
+          cache: false
       - name: Formatting
         run: |
           start=$SECONDS
           make fmt-check
           echo "go-static: phase=fmt status=ok duration_s=$((SECONDS-start))"
-      - name: Vet
-        run: |
-          start=$SECONDS
-          make vet
-          echo "go-static: phase=vet status=ok duration_s=$((SECONDS-start))"
-      - name: Compile every package
-        run: |
-          start=$SECONDS
-          go build ./...
-          echo "go-static: phase=build status=ok duration_s=$((SECONDS-start))"
 
-  # The race suite is the same untagged macOS build as before, split into four
-  # lanes so no lane carries the whole tree: internal/engine alone outgrew one
-  # job's budget. `fail-fast: false` keeps a red lane from cancelling the rest,
-  # and every lane keeps the original 25-minute package timeout and 60-minute
-  # job timeout. pr-verify.md states what each lane owns and how it proves it.
+  # Cross-platform Go packages run `-race -cover` on 4-vCPU Linux runners across
+  # 5 balanced lanes (`engine-1`, `engine-2`, `engine-3`, `store`, `rest`), while
+  # macOS-specific desktop/recovery/update/lease packages and darwin-only engine
+  # tests run together in a single `macos-15` ARM64 `darwin` lane. Together with
+  # `docs`, each PR uses only 2 macOS runners (well under the 5-slot cap).
   go-race:
     name: Go race tests (${{ matrix.lane }})
     needs: gate
-    runs-on: macos-15-intel
-    timeout-minutes: 60
+    runs-on: ${{ matrix.runs_on }}
+    timeout-minutes: 35
     # Both the candidate and the trusted driver checkouts are siblings under
     # the workspace: the product tree keeps its own root, so the lane driver's
     # checkout can never make the candidate Git tree dirty or change what its
@@ -760,7 +825,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lane: [engine-a, engine-b, cli, rest]
+        include:
+          - lane: engine-1
+            runs_on: ubuntu-latest
+          - lane: engine-2
+            runs_on: ubuntu-latest
+          - lane: engine-3
+            runs_on: ubuntu-latest
+          - lane: store
+            runs_on: ubuntu-latest
+          - lane: rest
+            runs_on: ubuntu-latest
+          - lane: darwin
+            runs_on: macos-15
     steps:
       - uses: actions/checkout@v7
         with:
@@ -770,6 +847,7 @@ jobs:
       - name: Verify the tested candidate
         run: test "$(git rev-parse HEAD)" = "${{ needs.gate.outputs.merge_sha }}"
       - uses: actions/setup-node@v7
+        if: matrix.lane == 'darwin' || matrix.lane == 'rest'
         with:
           node-version: 24
           cache: npm
@@ -780,9 +858,9 @@ jobs:
           cache: true
           cache-dependency-path: candidate/go.sum
       # The lane driver is read-only CI code, not candidate content: it comes
-      # from the gate's verified base SHA for both event types, in its own
-      # checkout. A manual or dispatcher run uses the validated live main, not
-      # whatever ref the dispatch selected.
+      # from the gate's verified base SHA whenever that driver supports this
+      # lane. Only during a bootstrap/migration PR whose base lacks the lane
+      # does this secretless job fall back to the workflow revision.
       - name: Obtain the lane driver from the trusted base
         uses: actions/checkout@v7
         with:
@@ -790,13 +868,17 @@ jobs:
           path: ci-control
           sparse-checkout: .github
           persist-credentials: false
-      # Bootstrap only: the pull request that first adds this workflow has no
-      # driver on its base yet. This job is secretless, so falling back to the
-      # workflow revision cannot reach a credential. Once the workflow is on
-      # main the trusted base always supplies the driver.
-      - name: Fall back to the workflow revision when the base has no driver
-        id: driver-fallback
-        if: ${{ hashFiles('ci-control/.github/ci/go-race.py') == '' }}
+      - name: Check trusted base lane driver
+        id: driver-check
+        working-directory: ${{ github.workspace }}
+        run: |
+          if [ -f ci-control/.github/ci/go-race.py ] && python3 ci-control/.github/ci/go-race.py --supports-lane "${{ matrix.lane }}" 2>/dev/null; then
+            echo "supported=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "supported=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Fall back to the workflow revision when the base driver lacks this lane
+        if: steps.driver-check.outputs.supported != 'true'
         uses: actions/checkout@v7
         with:
           ref: ${{ github.workflow_sha }}
@@ -807,19 +889,30 @@ jobs:
         id: driver
         working-directory: ${{ github.workspace }}
         run: |
-          if [ -f ci-control/.github/ci/go-race.py ]; then
+          if [ "${{ steps.driver-check.outputs.supported }}" = "true" ]; then
             echo "path=$GITHUB_WORKSPACE/ci-control/.github/ci/go-race.py" >> "$GITHUB_OUTPUT"
           else
             echo "path=$GITHUB_WORKSPACE/ci-control-bootstrap/.github/ci/go-race.py" >> "$GITHUB_OUTPUT"
-            echo "::warning title=race driver bootstrap::the trusted base has no lane driver; using the workflow revision in this secretless job"
+            echo "::warning title=race driver bootstrap::the trusted base driver does not support lane ${{ matrix.lane }}; using the workflow revision in this secretless job"
           fi
-      # Compiles the binary the cli lane's own wrappers and subprocesses build
-      # again, so they start from a warm within-run GOCACHE. A failure here is
-      # reported and warns, but lets the race run below report its own status.
-      # Cross-run caches are restore-only (workflow `cache-mode: read`), so no
-      # step here may depend on saving one.
+      # Run untagged macOS vet and build once on the darwin lane so they share
+      # GOCACHE with the race tests without spending an extra macOS runner.
+      - name: Vet (macOS untagged build)
+        if: matrix.lane == 'darwin'
+        run: |
+          start=$SECONDS
+          make vet
+          echo "go-race: lane=darwin phase=vet status=ok duration_s=$((SECONDS-start))"
+      - name: Compile every package (macOS untagged build)
+        if: matrix.lane == 'darwin'
+        run: |
+          start=$SECONDS
+          go build ./...
+          echo "go-race: lane=darwin phase=build status=ok duration_s=$((SECONDS-start))"
+      # Compiles the binary cmd/zwai's own wrappers and subprocesses build
+      # again, so they start from a warm within-run GOCACHE.
       - name: Prewarm the cmd/zwai race build
-        if: matrix.lane == 'cli'
+        if: matrix.lane == 'darwin'
         id: prewarm
         continue-on-error: true
         working-directory: candidate/cmd/zwai
@@ -828,9 +921,9 @@ jobs:
           status=0
           go build -race -trimpath -o "$RUNNER_TEMP/zwai-race" . || status=$?
           if [ "$status" -eq 0 ]; then
-            echo "go-race: lane=cli phase=prewarm status=ok duration_s=$((SECONDS-start))"
+            echo "go-race: lane=darwin phase=prewarm status=ok duration_s=$((SECONDS-start))"
           else
-            echo "go-race: lane=cli phase=prewarm status=failed duration_s=$((SECONDS-start))"
+            echo "go-race: lane=darwin phase=prewarm status=failed duration_s=$((SECONDS-start))"
             echo "::warning title=race prewarm failed::go build -race ./cmd/zwai failed; the race lane still runs and reports its own result"
           fi
           exit "$status"
@@ -852,13 +945,16 @@ jobs:
           retention-days: 7
 
   model-check:
-    name: Model checks (TLC)
+    name: Model checks (TLC ${{ matrix.shard }}/3)
     needs: gate
-    # Every case runs; a filter, skip or allowed failure would turn the formal
-    # checks into decoration. The tool downloads the pinned tla2tools.jar and
-    # verifies its SHA-256 itself, so no other action fetches it.
+    # Every case runs across 3 deterministic shards; no case is skipped or
+    # allowed to fail. The tool fetches/verifies the pinned tla2tools.jar.
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -870,15 +966,40 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      # Each case keeps the tool's default 600-second budget. The explicit out
-      # directory is what the failure artifact below collects.
-      - name: Run every model case
-        run: python3 -u tools/model_check.py --fetch --out "$RUNNER_TEMP/model-check"
+      - name: Restore TLC jar cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/tlaplus
+          key: tlaplus-${{ hashFiles('tools/model_check.py') }}
+      - name: Run model cases (shard ${{ matrix.shard }}/3)
+        env:
+          SHARD: ${{ matrix.shard }}
+          TOTAL_SHARDS: "3"
+        run: |
+          python3 -u - <<'PY'
+          import os, subprocess, sys
+
+          shard = int(os.environ["SHARD"])
+          total = int(os.environ["TOTAL_SHARDS"])
+          out_dir = os.path.join(os.environ["RUNNER_TEMP"], "model-check")
+          listing = subprocess.check_output([sys.executable, "tools/model_check.py", "--list"], text=True)
+          cases = [line.split()[0] for line in listing.splitlines() if line.strip()]
+          if not cases or len(cases) != len(set(cases)):
+              raise SystemExit(f"model-check: invalid case inventory (count={len(cases)})")
+          assigned = cases[shard - 1 :: total]
+          if not assigned:
+              raise SystemExit(f"model-check: shard {shard}/{total} received no cases")
+          if sum(len(cases[i::total]) for i in range(total)) != len(cases):
+              raise SystemExit("model-check: shard partition is incomplete")
+          print(f"model-check: shard={shard}/{total} total={len(cases)} assigned={len(assigned)}", flush=True)
+          proc = subprocess.run([sys.executable, "-u", "tools/model_check.py", "--fetch", "--out", out_dir, *assigned])
+          raise SystemExit(proc.returncode)
+          PY
       - name: Keep the TLC evidence for a failed case
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: model-check-evidence-pr-${{ needs.gate.outputs.pr }}-${{ github.run_attempt }}
+          name: model-check-evidence-shard-${{ matrix.shard }}-pr-${{ needs.gate.outputs.pr }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/model-check/**/tlc.out
             ${{ runner.temp }}/model-check/**/case.cfg

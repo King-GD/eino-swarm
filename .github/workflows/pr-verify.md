@@ -1,29 +1,35 @@
 # `pr-verify.yml`
 
 Pull-request verification for this repository. It runs on pull requests whose
-target branch is `main` (opened, synchronize, reopened, or edited), on an
-explicit `workflow_dispatch` with a pull request number, and on every push to
-`main`. Drafts are eligible. The token is read-only (`contents: read`) and no
-job receives a secret.
+target branch is `main` (opened, synchronize, reopened, ready_for_review, or
+edited), on an explicit `workflow_dispatch` with a pull request number, and on
+every push to `main`. Drafts still verify on their own `pull_request` events
+and when marked ready for review, while the `push:main` dispatcher skips drafts
+to avoid runner contention when `main` moves. The token is read-only
+(`contents: read`) and no job receives a secret.
 
 An `edited` event runs only when the base changed; an edit that leaves the base
 alone is skipped, uses its own unique concurrency group (so it cannot displace
 a queued or running real run), and does not cancel one. Real runs are grouped
 per pull request, and a newer candidate supersedes an older one. A push to
-`main` uses a separate serialized group so the dispatcher below cannot cancel
-itself.
+`main` uses a separate serialized group so the dispatcher and cache warmers
+below cannot cancel themselves.
 
-Job caches are read-only (`cache-mode: read`). A dispatcher run tests a
-pull-request merge while executing on the default branch, where a saved cache
-would be shared with every main build; scoped read-only cache tokens keep
-restores working and skip saves.
+Candidate test jobs inherit read-only cache access (`cache-mode: read` at the
+workflow level). A dispatcher run tests a pull-request merge while executing on
+the default branch, where a saved cache would be shared with every `main`
+build; scoped read-only cache tokens keep restores working and skip saves so a
+candidate can never poison a shared cache. Only the trusted `push:main`
+cache-warmer jobs (`warm-cache-linux` and `warm-cache-macos`), which check out
+`main` itself and execute no PR code, override `cache-mode: write` to populate
+the default-branch caches that PR runs restore.
 
-Every job is gated by the single read-only **Sync gate** job. It has no
+Every check is gated by the single read-only **Sync gate** job. It has no
 checkout: it resolves the live pull request and the newest upstream-sync run
 over the public REST API, verifies the receipt, and then fetches
 `refs/pull/N/merge` into a bare scratch repository to verify the synthesized
-merge commit's parents. The ten checks below use `needs: gate` and test that
-merge commit.
+merge commit's parents. All verification jobs below use `needs: gate` and test
+that merge commit.
 
 ## The sync gate
 
@@ -83,21 +89,30 @@ dispatch's `github.sha`:
   re-checking an open pull request by number; the dispatch inputs are not a
   test target.
 
-## Push dispatcher
+## Push dispatcher and cache warmers
 
-`push:main` runs only the **Revalidate open main PRs** job. It executes trusted
-workflow code from the pushed `main` commit, never checks out candidate code,
-and never runs a template expression from a pull request. With its own
-`actions: write` token it:
+`push:main` runs **Revalidate open main PRs** along with the trusted
+**Warm main cache (Linux)** and **Warm main cache (macOS)** jobs. All three
+execute trusted workflow code from the pushed `main` commit, never check out
+candidate PR code, and never evaluate a template expression from a pull
+request.
+
+The two cache-warmer jobs override `cache-mode: write` to seed the
+default-branch Go module/build caches (including `-race` compilation), npm
+caches (`frontend` and `mobile`), Playwright Chromium binary, and the pinned
+`tla2tools.jar` so read-only PR jobs start warm.
+
+With its own `actions: write` token, the dispatcher:
 
 1. Lists open pull requests with `base=main` and re-reads each one until its
    test merge is built on the live `main` read at start: the merge SHA must
    exist and `GET /git/commits/{merge}` must report parents exactly
    `[live_main, head]` (bounded five-second retries). The pull object's
-   `base.sha` is not admission; it can lag a base push. A known conflict
-   (`mergeable: false`) is reported and skipped, and a missing or noncurrent
-   candidate is retried, then reported with a `::warning` and left to the next
-   push or pull-request event.
+   `base.sha` is not admission; it can lag a base push. Draft pull requests are
+   skipped (they still run on `pull_request` and `ready_for_review`). A known
+   conflict (`mergeable: false`) is reported and skipped, and a missing or
+   noncurrent candidate is retried, then reported with a `::warning` and left
+   to the next push or pull-request event.
 2. Reads this workflow's queued/in-progress runs and skips a pull request whose
    exact merge candidate already has an active run (the run name is
    `PR #<number> <merge>`).
@@ -112,14 +127,14 @@ records its candidate in its summary. Its own execution is serialized in the
 
 | job | what it runs |
 |---|---|
-| Sync gate | The read-only preflight above. Every other job depends on it. |
+| Sync gate | The read-only preflight above. Every other check depends on it. |
 | Phone bundle | `cd mobile && npm ci`, `npm run build`, `npm test`. Asserts `frontend/node_modules` is absent before and after, so the phone bundle must pass with no PC install on the runner. |
 | PC/Web checks | `cd frontend && npm ci`, `npm run lint`, `make frontend`, `npm test`. The production bundle is built before the unit tests so a bundle failure reports on its own. |
-| PC/Web offline E2E | A separate checkout: `npm ci`, `make frontend`, `go build -o "$RUNNER_TEMP/zwai" ./cmd/zwai`, `npx playwright install chromium`, `npm run e2e`. The complete default suite runs unfiltered; no spec is skipped or narrowed. |
-| Go static and build checks | `make fmt-check`, `make vet`, `go build ./...`. |
-| Go race tests | Four lanes on one image. `engine-a`/`engine-b` split `internal/engine` by its own test inventory; `cli` owns `cmd/zwai`; `rest` owns every other package. Each lane records Go's JSON output and its coverage profile. The `cli` lane prewarms the test fixture's race build. |
-| Model checks (TLC) | `python3 -u tools/model_check.py --fetch --out "$RUNNER_TEMP/model-check"`: every case the tool lists, with its pinned `tla2tools.jar` SHA-256 check. No case filter, skip or allowed failure. |
-| Documentation and Python tools | `make docs-check`. |
+| PC/Web offline E2E (1/4–4/4) | Four Linux shards: `npm ci`, `make frontend`, `GOFLAGS=-tags=server go build -o "$RUNNER_TEMP/zwai" ./cmd/zwai`, `npx playwright install --with-deps chromium`, `npm run e2e -- --shard=N/4`. The complete default suite runs unfiltered across the 4 shards; no spec is skipped or narrowed. |
+| Go formatting | `make fmt-check` on Linux so formatting regressions report in seconds without using a macOS slot. |
+| Go race tests | Six lanes: five on Linux (`engine-1`/`engine-2`/`engine-3` splitting `internal/engine`, `store` owning `internal/store` + `internal/backup`, `rest` owning every other cross-platform package) and one on `macos-15` (`darwin` running untagged `make vet`, `go build ./...`, `cmd/zwai` prewarm, `cmd/zwai`, `internal/desktop`, `internal/desktop/pack`, `internal/update`, `internal/lease`, plus every automatically discovered darwin-only test in `internal/engine`). |
+| Model checks (TLC 1/3–3/3) | Three `ubuntu-24.04` shards splitting `tools/model_check.py --list` deterministically with completeness verification and the pinned `tla2tools.jar` SHA-256 check. Every case runs; no case is skipped or allowed to fail. |
+| Documentation and Python tools | `make docs-check` on `macos-15`. |
 
 The upstream merge-tree job of the old `ci/verify` workflow is removed: the
 sync gate replaces it, and the fork no longer merges upstream inside a PR.
@@ -128,78 +143,77 @@ sync gate replaces it, and the fork no longer merges upstream inside a PR.
 
 | image | jobs | why |
 |---|---|---|
-| `macos-15-intel` | Go static and build checks, Go race tests | The suite asserts the project's own desktop command set, macOS update/error behavior and lockfile timing, so it runs the untagged macOS build on the image that supplies the native libraries. Node 24 is installed for the frontend entry's toolchain, and every race lane keeps the existing 25-minute package timeout and 60-minute job timeout. |
-| `macos-15-intel` | PC/Web offline E2E | The suite asserts a macOS settings titlebar (`render-probe-cover.spec.ts`) that the baseline asserts under the same platform condition, so Linux Chromium cannot satisfy it. The macOS image supplies the native libraries and installs only Chromium. The Intel image also has capacity while macOS ARM is short, and the full E2E suite runs there unchanged. |
-| `macos-15` | Documentation and Python tools | `make docs-check` has two tool regressions that read macOS process-identity symbols (`libc.sysctl`, and `/proc/1/exe` being refused). On this ARM64 image the linker ad-hoc signs the test's own freshly built fixtures, which the real-code-signature assertion checks. The job also installs `go` on PATH for the real-writer compile test, and runs the full tool suite unchanged. |
-| `ubuntu-latest` | Sync gate, Revalidate open main PRs, Phone bundle, PC/Web checks | These jobs link no native shell package. The gate needs only Python 3 and git. |
-| `ubuntu-24.04` | Model checks (TLC) | Java 21 (Temurin) and Python 3 run `tools/model_check.py`; the tool fetches and SHA-256-checks the pinned `tla2tools.jar` itself, so no other action downloads it. |
+| `macos-15` | Go race tests (`darwin`), Documentation and Python tools, Warm main cache (macOS) | Only 2 macOS jobs run per PR (well under the 5-slot macOS concurrency cap, eliminating queue starvation). The `darwin` lane verifies the untagged macOS desktop build (`vet`, `go build ./...`), desktop command/recovery regressions (`cmd/zwai`, `internal/desktop`, `internal/desktop/pack`), macOS update/lockfile timing (`internal/update`, `internal/lease`), and darwin-only `internal/engine` tests on ARM64. `make docs-check` also runs on `macos-15` for macOS `libc.sysctl` / ad-hoc linker codesign regressions. |
+| `ubuntu-latest` | Sync gate, Revalidate open main PRs, Warm main cache (Linux), Phone bundle, PC/Web checks, PC/Web offline E2E (1/4–4/4), Go formatting, Go race tests (`engine-1`, `engine-2`, `engine-3`, `store`, `rest`) | Cross-platform packages do not link Wails/GTK and run 2–3× faster without macOS `F_FULLFSYNC` overhead or runner queueing. E2E macOS titlebar specs (`render-probe-cover.spec.ts`, `shell.spec.ts`) explicitly mock `navigator.platform` in Chromium, so sharding all 415 offline E2E tests across 4 Linux runners keeps full coverage while cutting E2E wall-clock time from ~42 minutes to under 10 minutes. |
+| `ubuntu-24.04` | Model checks (TLC 1/3–3/3) | Java 21 (Temurin) and Python 3 run sharded slices of `tools/model_check.py`; the tool verifies the pinned `tla2tools.jar` SHA-256 itself. |
 
-Only the offline E2E job sets `GOFLAGS=-tags=server`, which selects the
-headless server entry; Playwright's web server inherits it, and the job compiles
-`./cmd/zwai` before Playwright starts so the suite's 180-second web-server start
-budget is not spent on a cold build. The Go jobs deliberately run the untagged
-build: the desktop command dispatch, the macOS update error and the lockfile
-timing regressions describe the project's own desktop build, not the server
-variant. macOS supplies the native libraries, so neither job installs Linux
-packages; the E2E job installs only Chromium.
+Only the offline E2E shards (and the Linux cache warmer's server build) set
+`GOFLAGS=-tags=server`, which selects the headless server entry; Playwright's
+web server inherits it, and each shard compiles `./cmd/zwai` before Playwright
+starts so the suite's 180-second web-server start budget is not spent on a cold
+build. The `darwin` Go lane deliberately runs the untagged macOS build for
+`make vet`, `go build ./...`, and macOS-specific race tests.
 
-The phone, frontend and Go jobs use Node 24, the version checked against both
-lockfiles; the Go jobs cache against `frontend/package-lock.json` for the
-frontend entry's toolchain. The Go jobs and the docs job read the version from
-`go.mod`; the docs job also needs Python 3 from the image and `go` on PATH for
-the real-writer compile test.
+The phone, frontend, E2E, `rest`, and `darwin` Go jobs use Node 24, matching
+both lockfiles. Go jobs and `docs` read the Go toolchain version from `go.mod`.
 
 ## Go race jobs
 
-| lane | work |
-|---|---|
-| `engine-a`, `engine-b` | Split the sorted `internal/engine` inventory by alternating positions. |
-| `cli` | All tests in `cmd/zwai`. |
-| `rest` | All other packages returned by `go list ./...`. |
+| lane | runner | work |
+|---|---|---|
+| `engine-1`, `engine-2`, `engine-3` | `ubuntu-latest` | Three-way alternating split of the sorted `internal/engine` test inventory. |
+| `store` | `ubuntu-latest` | `internal/store` and `internal/backup`. |
+| `rest` | `ubuntu-latest` | Every other cross-platform package returned by `go list ./...`. |
+| `darwin` | `macos-15` | Untagged `make vet`, `go build ./...`, `cmd/zwai` race prewarm, `cmd/zwai`, `internal/desktop`, `internal/desktop/pack`, `internal/update`, `internal/lease`, plus every darwin-only `//go:build darwin` test discovered in `internal/engine`. |
 
 The engine inventory comes from `go test -race -cover -list '^(Test|Fuzz|Example)'`.
 The exact-name filters include each assigned test, its subtests, fuzz seeds, and
-examples. The first split balances test counts because the old job did not record
-individual durations. Each engine lane starts a separate package process.
+examples. Each engine lane starts a separate package process. On `darwin`, the
+driver compares `go list` test files between macOS and `GOOS=linux` to discover
+darwin-only `internal/engine` tests automatically and verifies every one against
+`go test -list` and the `-json` run stream.
 
 Every lane keeps `-race -cover -timeout 25m` and adds `-count=1` to run the
 tests even when Go has cached a result. The driver preserves Go's failure status.
 For a successful Go command, the driver requires one terminal result per planned
-package and, for engine, one start and one terminal result per planned top-level
-case. Missing, extra, or duplicate results fail the lane. Expected skips remain
-visible.
+package and, for filtered suites, one start and one terminal result per planned
+top-level case. Missing, extra, or duplicate results fail the lane. Expected
+skips remain visible.
 
 The driver is read-only CI code, not candidate content. It comes from a sibling
-checkout of the gate's verified base SHA (live `main`) for every event type.
-Only when that revision has no driver yet — the single bootstrap pull request
-that first adds this workflow — does the secretless race job fall back to the
-workflow revision and print a warning. The working directory remains the clean
-candidate checkout at the verified merge SHA.
+checkout of the gate's verified base SHA (live `main`) whenever that base
+driver reports `--supports-lane <lane>` for the requested lane. Only when the
+base has no driver yet or lacks a newly added lane (a bootstrap or lane
+migration pull request) does the secretless race job fall back to the workflow
+revision and print a warning. The working directory remains the clean candidate
+checkout at the verified merge SHA.
 
 Each lane uploads its plan, raw Go JSON, stderr, and coverage profile for seven
 days as `go-race-<lane>-pr-<number>-<attempt>`. Engine coverage is partial per
-lane. Use the blocks from both profiles for the same commit to compute combined
-coverage.
+lane. Combine the profiles from `engine-1`, `engine-2`, `engine-3`, and `darwin`
+for the same commit to compute combined engine coverage.
 
-The CLI warm-up runs `go build -race -trimpath` from `cmd/zwai`, matching the
-nested test fixture's build flags, so the lane's own subprocess builds start
-from a warm within-run GOCACHE. A warm-up failure is logged and the test suite
-still runs. Cross-run caches are restore-only: `cache-mode: read` lets
-`setup-go` restore a matching cache but skips every save, so a dispatched
-candidate can never write a default-branch cache that main later reuses.
+The `darwin` lane's warm-up runs `go build -race -trimpath` from `cmd/zwai`,
+matching the nested test fixture's build flags, so the lane's own subprocess
+builds start from a warm within-run GOCACHE. A warm-up failure is logged and the
+test suite still runs. Cross-run caches remain restore-only on every PR job
+(`cache-mode: read`), consuming caches populated exclusively by the trusted
+`push:main` warmers.
 
 ## Reading a failure
 
 The job groups are independent, so one red result does not suppress the others'
-results: a failing static check never blocks a race lane, and the four race
-lanes run with `fail-fast: false` so a red lane cannot cancel its siblings. Job
-logs are ordinary; each race lane prints package completion times and failure
-output, and keeps the full JSON stream in its artifact. When the offline E2E
-suite fails, the run also keeps `frontend/test-results/` (traces and error
-context) as the `e2e-evidence-…` artifact; inspect a trace with
-`cd frontend && npx playwright show-trace <file>`. A failed TLC run keeps every
-failing case's `tlc.out` and `case.cfg` as the `model-check-evidence-…`
-artifact; the per-case state graphs and copied modules stay out of it.
+results: a failing formatting check never blocks a race lane, and the six race
+lanes, four E2E shards, and three TLC shards all run with `fail-fast: false` so
+a red shard/lane cannot cancel its siblings. Job logs are ordinary; each race
+lane prints package completion times and failure output, and keeps the full JSON
+stream in its artifact. When an offline E2E shard fails, the run also keeps
+`frontend/test-results/` (traces and error context) as the
+`e2e-evidence-shard-<n>-…` artifact; inspect a trace with
+`cd frontend && npx playwright show-trace <file>`. A failed TLC shard keeps
+every failing case's `tlc.out` and `case.cfg` as the
+`model-check-evidence-shard-<n>-…` artifact; the per-case state graphs and
+copied modules stay out of it.
 
 A failed Sync gate prints the reason and, when the sync repository is involved,
 the exact `actions/runs/…` URL. Common results: the newest sync run failed or
@@ -274,14 +288,15 @@ GOFLAGS=-tags=server go build -o "$TMPDIR/zwai" ./cmd/zwai
 (cd frontend && npx playwright install chromium && GOFLAGS=-tags=server npm run e2e)
 (cd mobile && npm ci && npm run build && npm test)
 make model-check
-python3 .github/ci/go-race.py engine-a "$TMPDIR/go-race-engine-a"
+python3 .github/ci/go-race.py engine-1 "$TMPDIR/go-race-engine-1"
+python3 .github/ci/go-race.py darwin "$TMPDIR/go-race-darwin"
 ```
 
-`actionlint` 1.7.12 predates the documented workflow-level `cache-mode` key, so
-ignore exactly that diagnostic and nothing else:
+`actionlint` 1.7.12 predates the documented `cache-mode` key, so ignore exactly
+that diagnostic and nothing else:
 
 ```bash
-actionlint -ignore 'unexpected key "cache-mode" for "workflow" section' .github/workflows/pr-verify.yml
+actionlint -ignore 'unexpected key "cache-mode" for "(workflow|job)" section' .github/workflows/pr-verify.yml
 ```
 
 Not part of this workflow, because each needs a toolchain the hosted runners do
