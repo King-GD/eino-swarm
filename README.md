@@ -122,7 +122,7 @@ What you get is a plan, workers in the Agents tab, a workspace in the Files tab,
 and a Trace tab with the turn id (`zwai trace <id>`). `/goal` keeps pursuing a
 standing objective. `/goal --verify "<command>" <objective>` adds a visible
 completion check. `/plan` explores and writes a plan before changing files.
-Composer, schedule, projects and memory are in [Using zwai](docs/USAGE.md). Use **Distill** in a project’s Memory panel to update notes and Skills in one run.
+Composer, schedule, projects and memory are in [Using zwai](docs/USAGE.md). Use **Distill** in a project’s Memory panel to update notes and Skills in one run. Open **Note activity** in the same panel to sort notes by date or use.
 
 ## Common commands
 

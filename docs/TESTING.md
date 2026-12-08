@@ -4716,6 +4716,13 @@ Memory lists the saved write without a completed demotion, and the original
 turn's English/Chinese Trace does not claim that note was unsaved. The fixture
 restores permissions before deleting its project; Windows/root runs skip it.
 
+`internal/memory/note_activity_test.go` and `note_retention_test.go` cover
+concurrent counts, unchanged note revisions, draft commits, legacy notes and
+archive-before-removal failures. `internal/engine/note_usage_test.go` follows
+the actual manager request, and `internal/engine/note_retention_test.go` covers
+startup, policy changes and periodic checks. `frontend/e2e/memory-activity.spec.ts`
+exercises generated notes, sorting, explicit views and saved retention settings.
+
 `internal/memory/skill_usage_test.go` checks concurrent successful views under
 `-race`, worker tool usage, immutable content identity, corrupt sidecars, merge
 counts, deletion/copy and exact stale boundaries.

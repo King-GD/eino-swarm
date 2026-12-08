@@ -10,7 +10,7 @@ import (
 var ErrDraftClosed = errors.New("memory: notes draft is already closed")
 
 type notesDraftState struct {
-	entries []string
+	records []NoteRecord
 	closed  bool
 }
 
@@ -38,7 +38,7 @@ func (s *Store) BeginNotesDraft() (*NotesDraft, error) {
 	}
 	draft := &Store{
 		dir: s.dir, limit: s.limit, entryMax: s.entryMax, mu: s.mu,
-		draft: &notesDraftState{entries: append([]string(nil), snap.Entries...)},
+		draft: &notesDraftState{records: append([]NoteRecord(nil), snap.Records...)},
 	}
 	return &NotesDraft{Store: draft, source: s, before: snap}, nil
 }
@@ -84,7 +84,7 @@ func (d *NotesDraft) Commit() (Snapshot, bool, error) {
 			return current, false, err
 		}
 	}
-	written, err := d.source.write(next.Entries, max(0, next.Chars-current.Chars))
+	written, err := d.source.write(current, next.Records, max(0, next.Chars-current.Chars))
 	if err != nil {
 		return current, false, err
 	}

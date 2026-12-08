@@ -521,6 +521,7 @@ func Default() *Config {
 			ReviewReasoningEffort: ReasoningDefault,
 			SkillsIndexMax:        DefaultSkillsIndexMax,
 			SkillStaleDays:        DefaultSkillStaleDays,
+			NotePruneInactiveDays: DefaultNotePruneDays,
 			Notifications:         DefaultMemoryNotifications,
 		},
 		Log: LogConfig{Level: DefaultLogLevel},
@@ -778,6 +779,8 @@ func (c *Config) normalize() {
 	if c.Memory.SkillStaleDays <= 0 {
 		c.Memory.SkillStaleDays = d.Memory.SkillStaleDays
 	}
+	retention := c.Memory.NoteRetention()
+	c.Memory.NotePruneInactiveDays, c.Memory.NotePruneMaxUses = retention.InactiveDays, retention.MaxUses
 	switch c.Memory.Notifications {
 	case MemoryNotifyOff, MemoryNotifyOn, MemoryNotifyVerbose:
 	default:

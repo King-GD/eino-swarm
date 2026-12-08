@@ -1041,6 +1041,8 @@ $ZWAI_HOME (default ~/.zwai-swarm)/
         │   └── <skill-name>/  original SKILL.md and package resources
         └── memory/
             ├── MEMORY.md      notes, one per blank-line-separated paragraph
+            ├── notes-activity.json  private note identity and usage metadata
+            ├── notes-archive/       complete auto-archived notes as private JSON
             └── skills/
                 └── <skill-name>/   lowercase, digits and dashes only
                     └── SKILL.md
@@ -1124,6 +1126,13 @@ until `POST /api/projects/:id/memory/tidy-skills` (stems fold first, then the
 reviewer curates the live catalog; the response names what was merged, deleted,
 created and patched). Hand-edits of notes and the
 Memory panel still use the total `char_limit` only.
+
+`notes-activity.json` records note identity, provenance, timestamps and usage
+outside the Markdown. It associates records with content fingerprints and
+preserves the published and prepared revisions during a Markdown replacement.
+The archive keeps complete note text and its metadata in `notes-archive/`.
+The engine writes that private receipt before it removes an eligible note
+from the active file. Project and full backups include both paths.
 
 Automatic review notes use a private in-memory snapshot, not a second persisted
 memory format. `NotesDraft` reuses agent Add/Replace/Remove checks, then compares

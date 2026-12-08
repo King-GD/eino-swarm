@@ -150,7 +150,7 @@ test("skill usage and the editable stale threshold are visible in the memory pan
     await expect(oldCard.getByTestId("skill-usage")).toContainText("9 views")
     // Go's RFC3339 encoder trims trailing fractional zeros; compare the
     // represented instant so .410Z and .41Z do not create a timing flake.
-    await expect.poll(async () => Date.parse((await oldCard.locator("time").getAttribute("datetime")) ?? "")).toBe(Date.parse(oldViewed))
+    await expect.poll(async () => Date.parse((await oldCard.getByText(/^Last viewed /).getAttribute("datetime")) ?? "")).toBe(Date.parse(oldViewed))
     await expect(oldCard.getByText("Stale candidate", { exact: true })).toBeVisible()
     await expect(currentCard.getByTestId("skill-usage")).toContainText("Never viewed")
     await expect(currentCard.getByText("Stale candidate", { exact: true })).toHaveCount(0)

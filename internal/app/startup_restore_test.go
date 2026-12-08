@@ -28,6 +28,13 @@ func TestDeferredRestoreListensBeforeTasksAreRecovered(t *testing.T) {
 	go func() { served <- a.Serve() }()
 	t.Cleanup(func() {
 		a.Shutdown(context.Background())
+		if a.noteRetentionDone != nil {
+			select {
+			case <-a.noteRetentionDone:
+			default:
+				t.Error("shutdown returned while automatic note retention was running")
+			}
+		}
 		if err := <-served; err != nil {
 			t.Error(err)
 		}
@@ -46,6 +53,9 @@ func TestDeferredRestoreListensBeforeTasksAreRecovered(t *testing.T) {
 	if meta.Startup != "restoring" || a.Engine.ActiveWork() == 0 {
 		t.Fatalf("not protected during recovery: %+v", meta)
 	}
+	if a.noteRetentionDone != nil {
+		t.Fatal("automatic note retention started before recovery")
+	}
 	if err := a.Restore(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -59,6 +69,9 @@ func TestDeferredRestoreListensBeforeTasksAreRecovered(t *testing.T) {
 	}
 	if meta.Startup != "ready" {
 		t.Fatalf("not ready after recovery: %+v", meta)
+	}
+	if a.noteRetentionDone == nil {
+		t.Fatal("automatic note retention was not started after recovery")
 	}
 }
 

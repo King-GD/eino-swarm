@@ -8,6 +8,8 @@ import (
 const (
 	DefaultDreamTimeout    = 15 * time.Second
 	DefaultDreamInputBytes = 6000
+	DefaultNotePruneDays   = 90
+	NotePruneInterval      = 24 * time.Hour
 )
 
 // ReviewReasoningNone explicitly disables thinking for the turn review.
@@ -55,10 +57,40 @@ type MemoryConfig struct {
 	// SkillStaleDays marks a skill as a catalog-tidy candidate after this many
 	// days without a view. It never deletes skills automatically.
 	SkillStaleDays int `yaml:"skill_stale_days" json:"skill_stale_days"`
+	// AutoPruneNotes archives inactive, low-use generated project notes.
+	AutoPruneNotes bool `yaml:"auto_prune_notes" json:"auto_prune_notes"`
+	// NotePruneInactiveDays is the minimum time since creation, edit or use.
+	NotePruneInactiveDays int `yaml:"note_prune_inactive_days" json:"note_prune_inactive_days"`
+	// NotePruneMaxUses is the inclusive lifetime sum of activations and views.
+	NotePruneMaxUses int64 `yaml:"note_prune_max_uses" json:"note_prune_max_uses"`
 	// Notifications is how chatty a completed review is in the transcript:
 	// off (nothing), on (one line naming what changed), verbose (the line
 	// plus a preview of the written text).
 	Notifications string `yaml:"notifications" json:"notifications"`
+}
+
+// MemorySnapshot reads policy and limits consistently across live settings saves.
+func (c *Config) MemorySnapshot() MemoryConfig {
+	mu := c.mutex()
+	mu.RLock()
+	defer mu.RUnlock()
+	return c.Memory
+}
+
+// NoteRetention returns the effective archive policy for enabled project memory.
+func (m MemoryConfig) NoteRetention() NoteRetentionPolicy {
+	days := m.NotePruneInactiveDays
+	if days <= 0 {
+		days = DefaultNotePruneDays
+	}
+	return NoteRetentionPolicy{Enabled: m.Enabled && m.AutoPruneNotes, InactiveDays: days, MaxUses: max(0, m.NotePruneMaxUses)}
+}
+
+// NoteRetentionPolicy is the normalized policy used by the retention worker.
+type NoteRetentionPolicy struct {
+	Enabled      bool
+	InactiveDays int
+	MaxUses      int64
 }
 
 func normalizeReviewReasoning(s string) string {

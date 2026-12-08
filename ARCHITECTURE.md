@@ -2308,6 +2308,17 @@ constraints belong in skill preconditions; descriptions state when to use a
 skill. An exact existing skill-name pointer may remain in notes if it does not
 restate the body. This changes no Markdown format or event kind.
 
+Project notes carry stable IDs, content timestamps, provenance and usage in a
+private sidecar. One accepted manager model request with the captured project
+prompt records an activation for still-current notes per manager execution.
+Explicit opens in the Memory panel record human views. List reads and review
+inspection leave those counts alone, and bookkeeping leaves the prompt and
+Markdown revision alone. The opt-in daily archival pass uses the latest of
+creation, update, activation and view, together with total usage. It archives
+the complete text of eligible generated notes before removing them from
+active memory. Legacy notes with unknown provenance and human-authored notes
+are protected.
+
 Deterministic family folding keeps every source's complete body, normalizing
 whitespace only. It omits a source section only when that entire normalized body
 already occurs in the original keeper; word overlap cannot preserve negation,

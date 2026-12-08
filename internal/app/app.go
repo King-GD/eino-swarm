@@ -82,8 +82,9 @@ type App struct {
 	restoreMu sync.Mutex
 	restored  bool
 
-	startupCtx  context.Context
-	startupStop context.CancelFunc
+	startupCtx        context.Context
+	startupStop       context.CancelFunc
+	noteRetentionDone chan struct{}
 
 	// Serve can bind lazily while another goroutine asks for the URL or shuts
 	// the process down, so the listener and the server are behind a lock.
@@ -270,6 +271,9 @@ func (a *App) Shutdown(ctx context.Context) {
 	}
 	a.restoreMu.Lock()
 	defer a.restoreMu.Unlock()
+	if a.noteRetentionDone != nil {
+		<-a.noteRetentionDone
+	}
 	a.mu.Lock()
 	srv := a.http
 	stop := a.httpStop

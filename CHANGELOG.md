@@ -8,6 +8,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Added
 
+- Project memory shows when notes were created, updated, activated and viewed.
+  Sort by time or usage, and optionally archive inactive, low-use generated
+  notes on a daily schedule.
 - Work records automatically capture supported file and Web receipts from new
   turns and show the status of evidence-backed to-dos.
 - The manager can wait for a worker result or new instruction without sending

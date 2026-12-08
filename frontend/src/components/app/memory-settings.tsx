@@ -1,4 +1,4 @@
-import { Brain, Gauge } from "lucide-react"
+import { Archive, Brain, Gauge } from "lucide-react"
 import { Input } from "@/components/ui/input"
 import { SelectItem } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
@@ -88,6 +88,51 @@ export function MemorySettings({
           </>
         ) : null}
       </SettingsSection>
+
+      {memoryOn ? (
+        <SettingsSection icon={<Archive aria-hidden="true" />} title={t("settings.memory.retention")}>
+          <Field
+            query={query}
+            label={t("settings.memory.autoPruneNotes")}
+            hint={t("settings.memory.autoPruneNotesHint")}
+          >
+            <Switch
+              checked={settings.memory.auto_prune_notes === true}
+              onCheckedChange={(auto_prune_notes) => update({ auto_prune_notes })}
+            />
+          </Field>
+          {settings.memory.auto_prune_notes ? (
+            <>
+              <Field
+                query={query}
+                label={t("settings.memory.notePruneInactiveDays")}
+                hint={t("settings.memory.notePruneInactiveDaysHint")}
+              >
+                <Input
+                  type="number"
+                  min={1}
+                  step={1}
+                  value={settings.memory.note_prune_inactive_days ?? ""}
+                  onChange={(e) => update({ note_prune_inactive_days: Number(e.target.value) })}
+                />
+              </Field>
+              <Field
+                query={query}
+                label={t("settings.memory.notePruneMaxUses")}
+                hint={t("settings.memory.notePruneMaxUsesHint")}
+              >
+                <Input
+                  type="number"
+                  min={0}
+                  step={1}
+                  value={settings.memory.note_prune_max_uses ?? ""}
+                  onChange={(e) => update({ note_prune_max_uses: Number(e.target.value) })}
+                />
+              </Field>
+            </>
+          ) : null}
+        </SettingsSection>
+      ) : null}
 
       {memoryOn ? (
         <SettingsSection icon={<Gauge aria-hidden="true" />} title={t("settings.memory.budget")}>

@@ -147,8 +147,8 @@ func (s *Store) PromoteNote(oldText, name, description, body string) (Reclassify
 		result.Changed = true
 		result.Changes = []Change{{Target: ToolSkillManage, Action: "create", Name: name, Text: clipText(description)}}
 	}
-	next := append(append([]string{}, snap.Entries[:idx]...), snap.Entries[idx+1:]...)
-	if _, err := s.write(next, 0); err != nil {
+	next := removeNoteRecord(snap.Records, idx)
+	if _, err := s.write(snap, next, 0); err != nil {
 		return result, fmt.Errorf("memory: skill %q was saved; its source note remains: %w", name, err)
 	}
 	result.Changed = true
@@ -220,8 +220,10 @@ func (s *Store) DemoteSkill(name, content string) (ReclassifyResult, error) {
 				return result, &NoteSkillOverlapError{Name: other.Name, Description: other.Description}
 			}
 		}
-		next := append(append([]string{}, snap.Entries...), content)
-		if _, err := s.write(next, utf8.RuneCountInString(content)); err != nil {
+		// A requested reclassification carries existing information forward.
+		// Give it the same retention protection as a note saved by a person.
+		next := append(snap.Records, newNoteRecord(content, false))
+		if _, err := s.write(snap, next, utf8.RuneCountInString(content)); err != nil {
 			return result, err
 		}
 		result.Changed = true

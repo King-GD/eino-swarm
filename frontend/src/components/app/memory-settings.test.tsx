@@ -86,6 +86,36 @@ describe("Skill age settings", () => {
   })
 })
 
+describe("Generated note retention", () => {
+  it("keeps archiving off unless enabled and saves the inactivity and usage thresholds", () => {
+    const onChange = vi.fn()
+    const configured = {
+      ...settings, memory: { ...settings.memory, note_prune_inactive_days: 90, note_prune_max_uses: 0 },
+    }
+    const { rerender } = render(<MemorySettings settings={configured} onChange={onChange} />)
+    const toggle = screen.getByRole("switch", { name: "Automatically archive inactive notes" })
+    expect(toggle).not.toBeChecked()
+    expect(screen.queryByLabelText("Minimum inactivity (days)")).not.toBeInTheDocument()
+    fireEvent.click(toggle)
+    const enabled = { ...configured, memory: { ...configured.memory, auto_prune_notes: true } }
+    expect(onChange).toHaveBeenLastCalledWith(enabled)
+    rerender(<MemorySettings settings={enabled} onChange={onChange} />)
+
+    const days = screen.getByLabelText("Minimum inactivity (days)")
+    const uses = screen.getByLabelText("Maximum total uses")
+    expect(days).toHaveValue(90)
+    expect(uses).toHaveValue(0)
+    fireEvent.change(days, { target: { value: "120" } })
+    expect(onChange).toHaveBeenLastCalledWith({
+      ...enabled, memory: { ...enabled.memory, note_prune_inactive_days: 120 },
+    })
+    fireEvent.change(uses, { target: { value: "3" } })
+    expect(onChange).toHaveBeenLastCalledWith({
+      ...enabled, memory: { ...enabled.memory, note_prune_max_uses: 3 },
+    })
+  })
+})
+
 describe("Project skill verification", () => {
   it.each([
     { enabled: false, auto_review: true },

@@ -2267,7 +2267,12 @@ success retains its committed items. Both panels poll this endpoint.
 `enabled` is false when either the project or `memory.enabled` has it off: what
 is stored stays readable, and learned memory is omitted from the prompt.
 External packages use the separate installed-skills endpoints. `entries` are
-the notes as the prompt sees them, split on blank lines. `skills` carries names
+the notes as the prompt sees them, split on blank lines. `memory.records`
+contains per-note `id`, `text`, `generated`, `activations` and `views`, plus
+`created_at`, `updated_at`, `last_activated_at` and `last_viewed_at` where known.
+Timestamps use UTC. Counts and timestamps are independent of the note text
+revision. Listing a project or reading its memory snapshot leaves use counts
+untouched. `skills` carries names
 and one-line descriptions only — the body is fetched per skill, exactly as an
 agent fetches it with `skill_view`. A copied skill also carries `origin`
 (`status` included) so the panel can offer **Update** without opening the
@@ -2330,6 +2335,13 @@ Responds with the new snapshot `{"memory": {…}}`. A save returns `400` if it
 exceeds the character budget or introduces a note without a Unicode letter
 or number. Existing entries without either may be kept up to their stored
 occurrence count. An empty editor clears the notes.
+
+### `POST /api/projects/:id/memory/notes/:note_id/view`
+
+Records one explicit view of a current note. A successful request returns
+`200` with `{"note": {…}}` and the updated count and timestamp. A note ID is
+scoped to its project. Unknown and removed notes return `404`. Counting the
+view leaves the editor's content revision unchanged.
 
 ### `POST /api/projects/:id/memory/tidy-skills` → `200`
 

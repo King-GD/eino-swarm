@@ -52,7 +52,7 @@ func (e *Engine) sideChatSources(ctx context.Context, thread store.Thread) (side
 		}
 		return sources, nil
 	}
-	if max := e.cfg.Memory.IndexMax(); max > 0 && len(skills) > max {
+	if max := e.cfg.MemorySnapshot().IndexMax(); max > 0 && len(skills) > max {
 		skills = skills[:max]
 	}
 	sources.skills = skills
@@ -63,7 +63,7 @@ func (e *Engine) sideChatSources(ctx context.Context, thread store.Thread) (side
 }
 
 func (e *Engine) sideMemory(thread store.Thread) *memory.Store {
-	if e.cfg == nil || !e.cfg.Memory.Enabled {
+	if e.cfg == nil || !e.cfg.MemorySnapshot().Enabled {
 		return nil
 	}
 	if thread.ProjectID == "" {
