@@ -79,11 +79,22 @@ for (const theme of ["light", "dark"] as const) {
       const layers = shadow.split(/,(?![^()]*\))/)
       return layers.filter(layer => !/rgba\([^)]*,\s*0\)/.test(layer))
     }, { message: "FOFA input should have no visible shadow layers" }).toEqual([])
-    const frame = (await box.boundingBox())!
-    const button = (await send.boundingBox())!
-    expect([button.width, button.height]).toEqual([28, 28])
-    expect(frame.x + frame.width - button.x - button.width).toBeCloseTo(19, 0)
-    expect(frame.y + frame.height - button.y - button.height).toBeCloseTo(12, 0)
+    // Returning from 1525 to 887 crosses COMPACT_WORKSPACE_MAX and animates the
+    // sidebar to its rail; measure both rects in one layout pass once settled.
+    await expect.poll(async () => {
+      return box.evaluate(element => {
+        const submit = element.querySelector<HTMLButtonElement>("button[aria-label='Send']")
+        if (!submit) return null
+        const frame = element.getBoundingClientRect()
+        const button = submit.getBoundingClientRect()
+        return {
+          width: Math.round(button.width),
+          height: Math.round(button.height),
+          rightInset: Math.round(frame.right - button.right),
+          bottomInset: Math.round(frame.bottom - button.bottom),
+        }
+      })
+    }).toEqual({ width: 28, height: 28, rightInset: 19, bottomInset: 12 })
     await page.screenshot({ path: info.outputPath(`home-${theme}.png`), animations: "disabled" })
     await page.getByTestId("composer-input").fill("Check this workspace")
     await expect(send).toBeEnabled()
