@@ -26,7 +26,7 @@
 - 样式表用 `data-slot` 选择组件内部元素，不用 `data-testid`，测试 id 只留给测试。`frontend/src/styles/workbench-selectors.test.ts` 会拒绝样式表里出现 `data-testid`、`body:has(` 和 `!important`。
 - Radix 弹层挂在 `<body>` 下，后代选择器选不到。某个界面要改它打开的弹层时，用 `SurfaceProvider`（`frontend/src/components/ui/surface.tsx`）包住该界面；`ui/select`、`ui/dropdown-menu`、`ui/dialog` 的内容会带上 `data-surface`，样式只选这个标记。设置页使用 `data-surface=settings`。
 - 宽屏和窄屏断点（1120px、660px）定义在 `frontend/src/lib/breakpoints.ts`。改动时同步 `workbench.css` 里的媒体查询，`breakpoints.test.ts` 会检查两边一致。
-- 对话列表在 1040px 以下自动收成图标栏（`COMPACT_WORKSPACE_QUERY`），这一条只由 `App.tsx` 按窗口宽度判断，没有对应的媒体查询。右侧面板在 1120px 以下改为覆盖对话，先于列表收起。右栏折叠后保留当前项目未保存的笔记，展开后可继续编辑。窄窗口里的展开与收起只是当前视图的临时选择，放宽后回到宽屏的选择；只有宽屏下列表的收起状态会写入本地存储。
+- 对话列表在 1040px 以下自动收成图标栏（`COMPACT_WORKSPACE_QUERY`），这一条只由 `App.tsx` 按窗口宽度判断，没有对应的媒体查询。右侧面板在 1120px 以下改为覆盖对话，先于列表收起。右栏重新展开时继续显示当前标签，并保留当前项目未保存的笔记。窄窗口里的展开与收起只是当前视图的临时选择，放宽后回到宽屏的选择；只有宽屏下列表的收起状态会写入本地存储。
 
 对一项尺寸或状态做调整时，在同类组件上一起试。验看至少包含空白首页、运行中的底部输入框、完成后的会话，以及展开和收起的侧栏，并分别在 zwai 和 FOFA 主题下各看一遍。
 

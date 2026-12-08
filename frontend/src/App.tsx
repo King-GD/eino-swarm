@@ -239,12 +239,17 @@ function AppShell() {
   // the pending trace request or re-run the registered inspector auto-open.
   const panelPick = useRef(setPanelChoice)
   useLayoutEffect(() => { panelPick.current = setPanelChoice }, [setPanelChoice])
+  const selectInspectorTab = useCallback((tab: PanelTab) => {
+    const traceFocus = useTraceFocus.getState()
+    if (tab !== "trace" && traceFocus.turnId) traceFocus.clear()
+    setPanelTab(tab)
+  }, [])
   const showInspector = useCallback((tab: PanelTab) => {
     useSideChat.getState().close()
     const app = useApp.getState()
     panelPick.current(choosePanel(app.activeId, true, app.creatingThread))
-    setPanelTab(tab)
-  }, [])
+    selectInspectorTab(tab)
+  }, [selectInspectorTab])
   useRegisteredInspectorAutoOpen(activeId, showInspector)
   const traceRequest = useTraceFocus((s) => s.request)
   useEffect(() => useTraceFocus.getState().clear(), [activeId])
@@ -558,7 +563,7 @@ function AppShell() {
               tab={panelTab}
               onTabChange={(tab) => {
                 if (tab !== "memory") setFocusSkill(undefined)
-                setPanelTab(tab)
+                selectInspectorTab(tab)
               }}
               focusSkill={focusSkill}
             />
