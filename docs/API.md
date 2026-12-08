@@ -2021,7 +2021,7 @@ subjects (newest update first), the links between the returned subjects, and
 the first page of to-dos including superseded entries (`limit` applies,
 `offset` and `status` do not). Superseded relationships require `include_history=1`.
 The page and total count reflect the effective graph after legacy-record
-curation. Canvas-only task and project scope markers are built by the client.
+curation.
 
 ```json
 {"owner_id": "pj_ab12…", "revision": 7,

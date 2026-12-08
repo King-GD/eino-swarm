@@ -3040,9 +3040,9 @@ The store applies the same legacy-record curation to snapshots, digests and
 project merges. It resolves duplicate IP identities and uses paired tool and
 write receipts to identify uncorroborated search results, directories generated
 solely from file paths and process files under a task's bound work directory.
-The shared graph canvas computes weak connectivity from its effective page. When it finds
-more than one component, a scope marker connects the components with dashed
-membership links. Those links exist only in the render data.
+On the shared graph canvas, subjects without a recorded connection appear
+separately. The fold tree starts from a subject in each component. Arrows
+show direction and the relationship name appears in the subject details.
 
 Deleting a conversation removes the graph it owns; deleting a project removes
 the project's graph and its conversations' graphs. A backup carries the tables
