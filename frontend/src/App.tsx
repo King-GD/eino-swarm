@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { Activity, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 
 import { AccountModelsSync } from "@/components/app/account-models-sync"
 import { EngineStartupBanner } from "@/components/app/engine-startup"
@@ -551,7 +551,9 @@ function AppShell() {
           ) : null}
         </div>
 
-        {panelOpen && !side.shown ? (
+        {/* Keep unsaved notes in the editor when the inspector folds. */}
+        {!side.shown && (panelOpen || panelTab === "memory") ? (
+          <Activity mode={panelOpen ? "visible" : "hidden"}>
             <AppPanel
               tab={panelTab}
               onTabChange={(tab) => {
@@ -560,6 +562,7 @@ function AppShell() {
               }}
               focusSkill={focusSkill}
             />
+          </Activity>
         ) : null}
       </ShellColumns>
 

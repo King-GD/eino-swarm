@@ -24,6 +24,8 @@ async function workspace(page: Page, title: string, name: string, bytes: Buffer,
   const path = await upload(page, thread.id, name, bytes, mimeType)
   await page.goto("/")
   await page.getByTestId("dest-chats").click()
+  const listToggle = page.locator("[data-sidebar-toggle]")
+  if (await listToggle.getAttribute("aria-expanded") === "false") await listToggle.click()
   await page.getByRole("button", { name: title, exact: true }).click()
   const tree = (await openFiles(page)).getByTestId("file-tree")
   await tree.getByRole("treeitem", { name: "Uploads", exact: true }).click()
