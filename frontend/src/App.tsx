@@ -100,7 +100,7 @@ export function App() {
     return attachExternalLinkHandler({
       openNative: openNative ? (url) => api.openURL(url) : undefined,
       // A desktop window has no address bar to fall back to.
-      onOpenFailed: openNative ? () => toastError(t("header.linkFailed")) : undefined,
+      onOpenFailed: openNative ? (url) => toastError(url, { title: t("header.linkFailed") }) : undefined,
     })
   }, [openNative, t])
 

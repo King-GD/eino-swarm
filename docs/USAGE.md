@@ -523,8 +523,9 @@ conversations. Unknown or empty language tags stay plain. `$…$`, `$$…$$`, an
 `math` fences paint as formulas. A GFM table stays inside the column. A
 markdown URL opens in a new browser tab (`zwai web`) or the system browser
 (`zwai desktop`). A desktop window has no address bar, so if the browser fails
-to open, the app asks you to copy the link into your browser. A workspace-relative
-file path in a finished answer opens that file in the same preview as the Files tab.
+to open, the error notice shows the address so you can copy it into your browser.
+A workspace-relative file path in a finished answer opens that file in the same
+preview as the Files tab.
 A path written from the task
 working directory is found under `work/` when that is where the file is.
 When more than one file has that name, the preview lists those paths and

@@ -362,10 +362,11 @@ test("the portrait debug entry names the target mode and can be cancelled", asyn
   expect((await (await request.get("/api/meta")).json()).product_mode).toBe("local")
 })
 
-test("a refused system-browser open tells the reader to copy the link", async ({ page, request }, testInfo) => {
+test("a refused system-browser open shows the sign-in address", async ({ page, request }, testInfo) => {
+  const url = "https://account.example/device"
   await fixture(page, request, {
     ...anonymous, enabled: true, auth_mode: "account",
-    login: { state: "authorization_pending", user_code: "ABCD-1234", verification_uri: "https://account.example/device" },
+    login: { state: "authorization_pending", user_code: "ABCD-1234", verification_uri: url },
   })
   // Only the desktop window advertises open_url; the web harness never does.
   await page.route("**/api/meta", async (route) => {
@@ -384,14 +385,13 @@ test("a refused system-browser open tells the reader to copy the link", async ({
   await menu.getByRole("menuitem", { name: "Account details", exact: true }).click()
   const panel = page.getByTestId("desktop-account-dialog")
   const link = panel.getByRole("link", { name: "Open sign-in page", exact: true })
-  await expect(link).toHaveAttribute("href", "https://account.example/device")
+  await expect(link).toHaveAttribute("href", url)
   await link.click()
-  await expect(page.getByRole("alert")).toHaveText("Could not open the link. Copy it into your browser.")
+  const notice = page.getByRole("alert").filter({ hasText: "Could not open the link. Copy it into your browser." })
+  await expect(notice.getByText(url, { exact: true })).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath("account-link-refused.png"), animations: "disabled" })
-  expect(opened).toEqual(["https://account.example/device"])
-  // The address is still on screen, so the hint is actionable rather than a
-  // dead end.
-  await expect(link).toHaveAttribute("href", "https://account.example/device")
+  expect(opened).toEqual([url])
+  await expect(panel.getByRole("link", { name: url, exact: true })).toBeVisible()
 })
 
 test("an accepted system-browser open leaves the app silent", async ({ page, request }) => {

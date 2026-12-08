@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { useState } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -184,13 +184,14 @@ describe("external links from the desktop window", () => {
     return a
   }
 
-  it("says the link could not be opened when the desktop shell refuses it", async () => {
+  it("shows the link address when the desktop shell refuses to open it", async () => {
     vi.spyOn(api, "openURL").mockRejectedValue(new Error("no browser"))
     render(<App />)
-    fireEvent.click(externalLink())
-    await waitFor(() => expect(useToasts.getState().toasts.map((toast) => toast.message)).toEqual([
-      "Could not open the link. Copy it into your browser.",
-    ]))
+    const link = externalLink()
+    fireEvent.click(link)
+    const notice = await screen.findByRole("alert")
+    expect(notice).toHaveTextContent("Could not open the link. Copy it into your browser.")
+    expect(within(notice).getByText(link.href, { exact: true })).toBeVisible()
   })
 
   it("hands an accepted link to the system browser without an error", async () => {
