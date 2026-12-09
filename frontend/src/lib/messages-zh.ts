@@ -175,6 +175,8 @@ export const zh: { [K in keyof typeof en]: string } = {
 
   "composer.placeholder": "描述你想完成的事。需要时它会委派出去。",
   "composer.predictionHint": "按 Tab 填入。回车才会发送。",
+  "composer.suggestionsLabel": "下一步建议",
+  "composer.suggestionsLoading": "正在生成下一步建议…",
   "composer.placeholderRunning": "工作中… Enter 排队，⌘Enter 注入",
   "composer.placeholderGoal": "这次会话要一直追求的目标",
   "composer.placeholderPlan": "要规划什么？",

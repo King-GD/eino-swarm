@@ -4063,13 +4063,22 @@ the conversation; Settings → Models has a Compact summary picker.
 ### Next-step suggestion
 
 After a visible reply, when the conversation is idle, the engine may ask the
-configured suggestion model for one next message (`swarm.composer_predictions`, off by
-default). The result is a `composer_prediction` event on the same turn
-(`agent_id: "composer-prediction"`). The PC composer shows `text` as the empty
-input's placeholder. Tab inserts it; Enter sends it. The event is Trace
-metadata: it is not a message, the chat does not render it, and it is not part
-of the next model prompt. An empty text with `err` means there was no
-suggestion. The phone receives the event and does not show it.
+configured suggestion model for up to three next messages
+(`swarm.composer_predictions`, off on fresh installs). The result is one
+`composer_prediction` event on the same turn
+(`agent_id: "composer-prediction"`) whose `text` is a JSON array of one to
+three strings, in the model's order. Rows recorded before multiple
+suggestions existed hold plain text and read back as a one-item list. On PC,
+the latest idle answer shows those suggestions as clickable chips (cleared
+when the conversation moves on or dismissed with Escape); clicking dispatches
+recognized slash commands like the composer or queues ordinary text through
+the durable draft send lifecycle. The empty input's placeholder still offers
+the first item: Tab inserts it, Enter sends the draft. The event is Trace
+metadata: it is not a persisted chat message and is not part of the next
+model prompt. An empty text with `err` means there was no suggestion.
+Pairlink projects `composer_prediction.text` to the plain-text first item
+before `remote.event_chars` clipping, and the phone offers that single draft
+above an empty composer.
 
 ## Workspace files
 

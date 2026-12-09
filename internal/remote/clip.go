@@ -57,6 +57,8 @@ func eventView(ev store.Event, cfg config.RemoteConfig) EventView {
 		text = clipGenerationCause(ev.Text, eventChars(cfg))
 	case engine.KindGoalComplete:
 		text = clipGoalCompletion(ev, min(eventChars(cfg), config.DefaultRemoteEventChars))
+	case engine.KindComposerPrediction:
+		text = clipComposerPrediction(ev.Text, eventChars(cfg))
 	case "tool_delta":
 		text = truncate(oneLine(ev.Text), summaryChars(cfg))
 	case "usage", "session_memory":
@@ -194,4 +196,27 @@ func clipGoalCompletion(ev store.Event, limit int) string {
 	}
 	encoded, _ := json.Marshal(proof)
 	return string(encoded)
+}
+
+// Pairlink projects a composer_prediction event to its first suggestion as
+// plain text before applying remote.event_chars clipping. That keeps older
+// paired phones from receiving JSON array syntax and prevents text clipping
+// from truncating a multi-suggestion JSON payload into invalid JSON.
+func clipComposerPrediction(text string, limit int) string {
+	trimmed := strings.TrimSpace(text)
+	if trimmed == "" {
+		return ""
+	}
+	if strings.HasPrefix(trimmed, "[") {
+		var items []string
+		if json.Unmarshal([]byte(trimmed), &items) == nil {
+			for _, item := range items {
+				if first := strings.TrimSpace(item); first != "" {
+					return truncate(first, limit)
+				}
+			}
+			return ""
+		}
+	}
+	return truncate(trimmed, limit)
 }

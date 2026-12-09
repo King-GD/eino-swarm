@@ -302,6 +302,13 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Added
 
+- Up to three next-step suggestions after each PC reply, shown as clickable
+  chips under the latest idle answer (and cleared once the conversation moves
+  on). Clicking a chip dispatches slash commands like the composer or sends
+  plain text via explicit queued delivery while preserving durable uncertain
+  send state; the empty input's placeholder still offers the first suggestion
+  for Tab. A skeleton holds the row while suggestions are generated, and
+  Pairlink projects the plain-text first item for paired phones.
 - Configure separate Chinese and English voices in the Read aloud model
   settings. A selection uses the detected language for all its segments and
   falls back to the default voice when a language choice is unset.

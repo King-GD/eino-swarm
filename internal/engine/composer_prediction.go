@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"sync"
 	"testing"
@@ -187,12 +188,21 @@ func (e *Engine) runComposerPrediction(threadID, turnID, providerID, modelName, 
 	if out != nil {
 		raw = out.Content
 	}
-	text := sanitizePrediction(raw)
-	if text == "" {
+	texts := sanitizePredictions(raw)
+	if len(texts) == 0 {
 		e.finishPrediction(threadID, turnID, gen, "", "no suggestion")
 		return
 	}
-	e.finishPrediction(threadID, turnID, gen, text, "")
+	// store.Event.Text stays one string field (no schema change, old rows
+	// replay unchanged): a JSON array of up to 3 suggestions. The client
+	// parses it back out; a plain-text payload — every row recorded before
+	// this change — remains valid as a one-item list on replay.
+	encoded, err := json.Marshal(texts)
+	if err != nil {
+		e.finishPrediction(threadID, turnID, gen, "", err.Error())
+		return
+	}
+	e.finishPrediction(threadID, turnID, gen, string(encoded), "")
 }
 
 func (e *Engine) finishPrediction(threadID, turnID string, gen uint64, text, errText string) {
@@ -209,15 +219,16 @@ func (e *Engine) finishPrediction(threadID, turnID string, gen uint64, text, err
 // predictionPrompt is task-agnostic. The conversation is the input; sample
 // tasks do not belong here.
 func predictionPrompt() string {
-	return `Suggest the next message the human would type to continue this conversation.
+	return `Suggest up to three different next messages the human could type to continue this conversation.
 
-Reply with that message only. One line. No quotes, no label, no explanation.
+Reply with one suggestion per line, and nothing else: no numbering, no bullets, no quotes, no label, no explanation, no blank lines between them.
 
-The message must:
+Each line must:
 - be written in the human's language
 - be one concrete next step the human would send to the assistant
 - be a message to the assistant, not a question back to the human
 - stay within 240 characters
+- be meaningfully different from the other lines
 
 If there is no obvious next step, reply with only NONE.`
 }
@@ -255,15 +266,51 @@ func tailRunes(s string, max int) string {
 	return string(r[len(r)-max:])
 }
 
-// sanitizePrediction keeps the first line of a model reply as something the
+// predictionMaxSuggestions caps how many chips the client ever has to lay
+// out. A model that ignores the prompt and keeps listing items must not grow
+// the row without bound.
+const predictionMaxSuggestions = 3
+
+// isPositiveDigits reports whether s is a non-empty ASCII digit string
+// representing a positive integer, so signed values like "-5." or "+1." and
+// "0." are not mistaken for numbered list markers.
+func isPositiveDigits(s string) bool {
+	positive := false
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+		if s[i] != '0' {
+			positive = true
+		}
+	}
+	return positive
+}
+
+// sanitizePredictionLine keeps one line of a model reply as something the
 // human could send. NONE, quotes, and a trailing explanation are not a message.
-func sanitizePrediction(raw string) string {
+func sanitizePredictionLine(raw string) string {
 	s := strings.TrimSpace(raw)
-	if s == "" {
+	if s == "" || strings.HasPrefix(s, "```") {
 		return ""
 	}
-	if i := strings.IndexAny(s, "\r\n"); i >= 0 {
-		s = strings.TrimSpace(s[:i])
+	// A line-numbered or bulleted reply ignored the "nothing else" instruction.
+	// Strip a leading marker rather than discarding an otherwise-good suggestion.
+	// Only a marker followed by whitespace is a bullet; `-5` and `--dry-run`
+	// are part of the message.
+	for _, marker := range []string{"-", "*", "•", "●"} {
+		if rest, ok := strings.CutPrefix(s, marker); ok {
+			if rest != "" && (rest[0] == ' ' || rest[0] == '\t') {
+				s = strings.TrimSpace(rest)
+			}
+			break
+		}
+	}
+	if cut := strings.IndexAny(s, ".)"); cut > 0 && cut <= 2 {
+		rest := s[cut+1:]
+		if len(rest) > 0 && (rest[0] == ' ' || rest[0] == '\t') && isPositiveDigits(s[:cut]) {
+			s = strings.TrimSpace(rest)
+		}
 	}
 	s = strings.Trim(s, " \t\"'`“”‘’")
 	s = strings.Join(strings.Fields(s), " ")
@@ -275,4 +322,40 @@ func sanitizePrediction(raw string) string {
 		s = strings.TrimSpace(string(r[:predictionMaxRunes]))
 	}
 	return s
+}
+
+// sanitizePredictions splits a multi-line reply into up to
+// predictionMaxSuggestions distinct, sendable lines. Order is preserved —
+// the model's own ranking is still the best signal for chip order.
+func sanitizePredictions(raw string) []string {
+	var out []string
+	seen := make(map[string]bool, predictionMaxSuggestions)
+	firstContent := true
+	for _, line := range strings.Split(raw, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "```") {
+			continue
+		}
+		if firstContent {
+			firstContent = false
+			cleaned := strings.Trim(trimmed, " \t\"'`“”‘’")
+			if strings.EqualFold(cleaned, "NONE") || strings.EqualFold(cleaned, "NONE.") {
+				return nil
+			}
+		}
+		s := sanitizePredictionLine(trimmed)
+		if s == "" {
+			continue
+		}
+		key := strings.ToLower(s)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, s)
+		if len(out) == predictionMaxSuggestions {
+			break
+		}
+	}
+	return out
 }
