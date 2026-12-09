@@ -69,9 +69,6 @@ LOCAL direct Chat has independent voice settings in its personal model services.
 
 ## The window
 
-The upper-left sidebar label includes the data folder name so you can tell
-separate instances apart.
-
 The left rail switches between **Projects** (the default), **Conversations**
 and **Scheduled**. Projects holds pinned topics and project
 folders. Conversations is the list of threads that belong to no project.

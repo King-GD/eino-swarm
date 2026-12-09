@@ -17,6 +17,9 @@ function seed(patch: Record<string, unknown> = {}) {
     transcript: emptyTranscript(),
     status: { running: false } as never,
     send: vi.fn(async () => true) as never,
+    setGoal: vi.fn(async () => true) as never,
+    setPlan: vi.fn(async () => true) as never,
+    compactThread: vi.fn(async () => {}) as never,
     ...patch,
   } as never)
 }
@@ -34,6 +37,27 @@ describe("NextStepChips", () => {
     fireEvent.click(screen.getByText(items[1]))
     expect(send).toHaveBeenCalledWith(items[1], undefined, { deliveryMode: "queue" })
     expect(screen.queryByTestId("next-step-chips-loading")).toBeNull()
+  })
+
+  it("dispatches command-shaped suggestions like the composer does", () => {
+    const send = vi.fn(async () => true)
+    const setGoal = vi.fn(async () => true)
+    const setPlan = vi.fn(async () => true)
+    const commands = ["/goal keep the inventory current", "/plan split the export", "/image a status diagram"]
+    seed({
+      transcript: { ...emptyTranscript(), prediction: { items: commands, text: commands[0], turnId: "tn_1" } },
+      send, setGoal, setPlan,
+    })
+    const { rerender } = render(<NextStepChips turnId="tn_1" />)
+    fireEvent.click(screen.getByText(commands[0]))
+    expect(setGoal).toHaveBeenCalledWith("keep the inventory current")
+    expect(send).not.toHaveBeenCalled()
+    rerender(<NextStepChips key="plan" turnId="tn_1" />)
+    fireEvent.click(screen.getByText(commands[1]))
+    expect(setPlan).toHaveBeenCalledWith("split the export")
+    rerender(<NextStepChips key="image" turnId="tn_1" />)
+    fireEvent.click(screen.getByText(commands[2]))
+    expect(send).toHaveBeenCalledWith(commands[2])
   })
 
   it("leaves an older turn's answer without a row", () => {

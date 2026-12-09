@@ -552,6 +552,7 @@ func TestSanitizePredictionsCapsAndDedupesLines(t *testing.T) {
 		{"caps at three", "first\nsecond\nthird\nfourth", []string{"first", "second", "third"}},
 		{"drops exact duplicates case-insensitively", "Run it\nrun it\nOther", []string{"Run it", "Other"}},
 		{"strips numbering and bullets", "1. first\n2) second\n- third", []string{"first", "second", "third"}},
+		{"preserves leading hyphens that are not bullets", "-5 is the minimum threshold\n--dry-run should be used next\n* starred item\n• dot item", []string{"-5 is the minimum threshold", "--dry-run should be used next", "starred item"}},
 		{"preserves IP and version prefixes without trailing space", "192.0.2.1: inspect services\n10.0.0.1 check open ports\n1.2.3 release notes", []string{"192.0.2.1: inspect services", "10.0.0.1 check open ports", "1.2.3 release notes"}},
 	}
 	for _, tc := range cases {

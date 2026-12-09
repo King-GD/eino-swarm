@@ -3,6 +3,7 @@ import { ArrowUpRight } from "lucide-react"
 
 import { Skeleton } from "@/components/ui/skeleton"
 import { nextStepView, predictionsEnabled } from "@/lib/composer-prediction"
+import { commandNeedsArgument, parseSlashSubmit } from "@/lib/slash"
 import { useT } from "@/lib/use-t"
 import { cn } from "@/lib/utils"
 import { useApp } from "@/store/app"
@@ -31,6 +32,9 @@ export function NextStepChips({ turnId }: { turnId: string }) {
     (s) => s.status.running || s.transcript.running || Boolean(s.status.awaiting_answer),
   )
   const send = useApp((s) => s.send)
+  const setGoal = useApp((s) => s.setGoal)
+  const setPlan = useApp((s) => s.setPlan)
+  const compactThread = useApp((s) => s.compactThread)
   const [expired, setExpired] = useState<string>()
   const [sending, setSending] = useState<string>()
 
@@ -40,6 +44,25 @@ export function NextStepChips({ turnId }: { turnId: string }) {
     const id = window.setTimeout(() => setExpired(turnId), SETTLE_DEADLINE_MS)
     return () => window.clearTimeout(id)
   }, [predictingTurn, turnId])
+
+  // A command-shaped suggestion takes the same dispatch as Tab → Enter in the
+  // composer; the queued follow-up path rejects /goal and /plan. Ordinary text
+  // uses explicit queued delivery so a concurrent phone or scheduled turn
+  // cannot turn an idle click into steering. A false result re-enables chips.
+  const deliver = async (item: string): Promise<boolean> => {
+    const slash = parseSlashSubmit(item)
+    if (slash) {
+      if (slash.id === "compact") {
+        await compactThread()
+        return false
+      }
+      if (commandNeedsArgument(slash.id) && !slash.arg) return false
+      if (slash.id === "goal") return setGoal(slash.arg)
+      if (slash.id === "plan") return setPlan(slash.arg)
+      if (slash.id === "image") return send(item)
+    }
+    return send(item, undefined, { deliveryMode: "queue" })
+  }
 
   // A running turn already owns the composer. Offering the previous answer's
   // suggestions now would invite a message that lands in the wrong place.
@@ -76,10 +99,7 @@ export function NextStepChips({ turnId }: { turnId: string }) {
           disabled={Boolean(sending)}
           onClick={() => {
             setSending(item)
-            // Pass explicit queued delivery so a concurrent phone/schedule turn
-            // cannot turn an idle chip click into steering. A refused send must
-            // not leave every chip disabled for good.
-            void send(item, undefined, { deliveryMode: "queue" }).then((ok) => {
+            void deliver(item).then((ok) => {
               if (!ok) setSending(undefined)
             })
           }}

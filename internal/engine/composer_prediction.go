@@ -281,7 +281,16 @@ func sanitizePredictionLine(raw string) string {
 	}
 	// A line-numbered or bulleted reply ignored the "nothing else" instruction.
 	// Strip a leading marker rather than discarding an otherwise-good suggestion.
-	s = strings.TrimLeft(s, "-*•● \t")
+	// Only a marker followed by whitespace is a bullet; `-5` and `--dry-run`
+	// are part of the message.
+	for _, marker := range []string{"-", "*", "•", "●"} {
+		if rest, ok := strings.CutPrefix(s, marker); ok {
+			if rest != "" && (rest[0] == ' ' || rest[0] == '\t') {
+				s = strings.TrimSpace(rest)
+			}
+			break
+		}
+	}
 	if cut := strings.IndexAny(s, ".)"); cut > 0 && cut <= 2 {
 		rest := s[cut+1:]
 		if len(rest) > 0 && (rest[0] == ' ' || rest[0] == '\t') {
