@@ -455,7 +455,7 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-175 Provider cloud built-in tools
 
-- PC 与手机的网关工具卡显示公开工具名或别名，以及执行状态。卡片下方显示批准的提示模板，或最多两项公开参数的摘要。敏感工具保留批准的固定说明。完成、失败或取消时更新原行，失败详情随网关公开回执在实时与重开会话中显示，PC Trace 保留各次状态。关联 `C-030`。证据：`internal/provider/gateway_tool_events.go`、`internal/engine/gateway_tool_lifecycle_test.go`。
+- 桌面和 Web 聊天按 Gateway 发布的 FOFA 工具别名显示中英文标题和查询说明，或直接显示配置对应的公开参数值。无参数时只保留标题、状态和可用的失败原因。所有未配置参数的映射别名（含账号/审计类及子 Agent 公开别名）仅保留标题与状态（及可用失败原因），不展示参数行或折叠工具输入。未配置的别名显示 Gateway 发布的公开文案和参数。手机继续使用 Gateway 的公开工具名、状态和说明。完成、失败或取消时更新原行，PC Trace 保留各次状态。关联 `C-030`。证据见 `frontend/src/lib/fofa-tool-display-config.ts`、`frontend/src/lib/cloud-tool-arguments.test.ts`、`frontend/e2e/gateway-tool-events.spec.ts`。
 - 第三方接入的对话通过已协商的网关 v2 事件展示子智能体。桌面、Web、配对及独立手机按调用显示公开思考、实际工具活动和 Markdown 回答，支持同名并行调用和历史重开。关联 `C-030`。验证见 `frontend/e2e/gateway-tool-events.spec.ts`、`mobile/e2e/phone-account-mode.spec.ts` 和 `mobile/src/lib/transcript.test.ts`。
 
 - 目的：让支持 Responses 的 provider 在云端执行自带工具；使用者：PC 用户及 API 配置管理者；入口：Settings → Models 的 provider API 模式和工具 JSON、`PUT /api/settings`、`config.yaml`；输入：`api_mode` 和 `builtin_tools`，工具对象包含唯一非空 `type` 及服务商参数；输出：云端工具与本地函数工具共同供模型选择，流式回答含可点击来源，同 turn 的 `builtin_tool` Trace 回执；前置条件：端点、模型及所配置工具支持 Responses；失败表现：无效配置拒绝且保留草稿，服务端拒绝或流错误沿现有模型错误通道显示；关联契约：`C-030`、`C-009`、`C-012`；实现证据：`internal/config/provider_tools.go`、`internal/provider/responses.go`、`internal/engine/builtin_tools.go`、`frontend/src/components/app/model-settings.tsx`；验证：`internal/config/provider_tools_test.go`、`internal/server/settings_provider_tools_test.go`、`internal/engine/builtin_tools_test.go`、`frontend/e2e/builtin-tools.spec.ts`。

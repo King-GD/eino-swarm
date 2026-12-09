@@ -10199,10 +10199,10 @@ Responses stream. It expects two named starts and one success before releasing
 the deadline failure. It checks the remaining tool failure, the parent model
 terminal and single-call accounting. The desktop web regression checks the
 visible lifecycle while the request is held and after the transcript reloads.
-It verifies tool names and aliases as titles, one approved template or up to two
-core parameters in the detail line, and the fixed description of an alias-only
-tool. Phone component tests exercise the same display. The signed-in phone
-browser path is covered by the gateway tool cards case in
+It checks localized FOFA titles and query templates, preserved failure details,
+title-and-status-only account/audit cards without parameters, and expandable public input on an unmapped tool.
+Unit and component tests (`frontend/src/lib/cloud-tool-arguments.test.ts` and `frontend/src/components/app/cloud-tool-notice.test.tsx`) cover raw parameter fallback, missing parameters, and title-only aliases. The
+signed-in phone browser path is covered by the gateway tool cards case in
 `mobile/e2e/phone-account-mode.spec.ts`.
 The desktop case toggles both live delegation trees with one click and reopens their
 records from elapsed time after completion and reload.

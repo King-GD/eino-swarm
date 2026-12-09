@@ -244,6 +244,13 @@ describe("foldTurnItems", () => {
   })
 })
 
+it("localizes the live tool label while preserving unknown names and input values", () => {
+  for (const [name, label] of [["wait_agents", "等待子代理"], ["open_task_panel", "打开任务面板"], ["vendor_lookup", "vendor_lookup"]]) {
+    const call = block({ kind: "tool", tool: { callId: "c", name, args: '{"plugin_id":"example-panel"}', pending: true } })
+    expect(workTickerFrames([call], true, "zh")[0]?.detail).toContain(label)
+  }
+})
+
 describe("workFoldStats", () => {
   it("counts thoughts and tools and notices a live call", () => {
     const pending = block({

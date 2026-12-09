@@ -43,6 +43,17 @@ describe("waitAgentIds", () => {
 })
 
 describe("WaitProgress", () => {
+  it.each([
+    ['{"agents":[{"status":"done"},{"status":"running"}]}', "Completed"],
+    ['{"timed_out":true,"agents":[{"status":"running"}]}', "Wait timed out"],
+    ['{"agents":[{"status":"failed"},{"status":"unknown"}]}', "Completed"],
+    ["", "Completed"],
+  ])("summarizes the recorded wait result %s", (result, label) => {
+    const block = waitBlock("{}")
+    render(<WaitProgress block={{ ...block, tool: { ...block.tool!, result, pending: false } }} onSelect={() => {}} />)
+    expect(screen.getByText(label)).toBeVisible()
+  })
+
   it("shows each waited-on sub-agent and what it is doing right now", () => {
     const agents = {
       "a-1": agent({ id: "a-1", role: "researcher", status: "running", activity: "web_fetch" }),

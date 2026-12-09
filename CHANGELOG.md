@@ -453,6 +453,14 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Changed
 
+- Desktop and Web chat localize recognized Gateway tool titles, query
+  descriptions, built-in tool names, and wait outcomes. Configured
+  parameterless aliases (including account/audit and sub-agent aliases) render
+  title-and-status-only cards without parameters or collapsible tool input.
+  Trace retains the published receipts. Gateway cards put the title,
+  description and status together, with failure details below and a red cloud
+  icon on the standard card background and border.
+
 - Desktop and Web Work records use one dropdown to switch between the current
   task and project graphs.
 

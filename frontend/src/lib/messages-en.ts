@@ -1,3 +1,4 @@
+import { toolNamesEn } from "./messages-tool-names"
 import { welcomeEn } from "./messages-welcome"
 import { imageGenerationEn } from "./messages-image-generation"
 import { modelSettingsEn } from "./messages-model-settings"
@@ -25,6 +26,7 @@ export const en = {
   ...modelPolicyEn,
   ...imageGenerationEn,
   ...modelSettingsEn,
+  ...toolNamesEn,
   ...speechEn,
   ...backupEn,
   ...graphEn,
@@ -502,8 +504,9 @@ export const en = {
   "transcript.agentEmpty": "This agent has not produced anything yet.",
   "transcript.agentLoading": "Loading this agent's log…",
   "transcript.waitingFor": "Waiting for {n} sub-agent{s}",
-  "transcript.waitEnded": "Wait finished",
-  "transcript.waitFailed": "Wait failed",
+  "transcript.waitEnded": "Completed",
+  "transcript.waitFailed": "Could not get sub-agent status",
+  "transcript.waitTimeout": "Wait timed out",
   "transcript.waitCompleted": "{done}/{total} finished successfully",
   "transcript.answerStart": "Start of answer",
   "transcript.collectingWait": "Collecting sub-agent results",

@@ -1550,6 +1550,21 @@ in answers. Paired phone sessions using the PC inherit its provider
 configuration. Independent phone direct chat has its own configuration. See
 [provider cloud tools](CONFIG.md#provider-cloud-tools).
 
+Desktop chat tool rows and the live activity summary use the interface language for known tool names. External tool names retain their published labels. Trace keeps the tool IDs. A successful wait shows **Completed**. Expand it to see worker results. Timeouts and failed waits have their own labels.
+
+Desktop and Web Gateway tool cards show the tool title, any query description,
+and the status together. An available failure diagnostic appears below them.
+On failure, the cloud icon turns red against the standard card background and
+border. For a recognized FOFA alias, the card uses the interface language for
+the title and fills the query template with the public parameter value. A
+tool with a parameter and no template shows the value itself. A tool without a
+parameter, or a call without that value, has no query line. For other Gateway
+tools, the card shows the public wording and inputs supplied by the Gateway.
+Configured parameterless aliases (including account/audit tools and sub-agent
+aliases) render title-and-status-only cards (plus any failure diagnostic)
+without parameters or collapsible tool input. Trace retains the published
+receipts.
+
 When a third-party Gateway conversation delegates work, each child has its
 own section in the conversation. Expand its thought to read the published
 reasoning. The tools it used appear with their status, and its answer appears

@@ -3553,6 +3553,11 @@ Each recorded model request carries its cloud receipts into
 provider/model/request identity and persist as `builtin_tool` events, distinct
 from locally executed `tool_call` and `tool_result`. The PC SSE reducer labels
 them as cloud activity, and Trace / `zwai trace <turn>` retain the full receipt.
+Desktop and Web chat use the Gateway's published FOFA alias and public
+parameters with `frontend/src/lib/fofa-tool-display-config.ts` to render
+localized titles and queries, and render title-and-status-only cards without
+parameters for configured parameterless aliases (including account/audit and
+sub-agent aliases).
 Managed Gateway delegation receipts preserve the parent call and independent
 reasoning and answer fragments. PC and paired phone project the same durable
 events. Phone-direct chat projects the Gateway frames into its local transcript.
