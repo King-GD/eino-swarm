@@ -95,6 +95,7 @@ export function NextStepChips({ turnId }: { turnId: string }) {
 
   const deliver = async (item: string) => {
     if (submittingRef.current || restoring || creatingThread || stopping) return
+    const targetThreadId = activeId
     const commands = localizedSlashCommands(t.locale, true)
     const slash = parseSlashSubmit(item, commands)
     if (slash?.id === "compact") {
@@ -102,7 +103,9 @@ export function NextStepChips({ turnId }: { turnId: string }) {
       setSending(item)
       try {
         await compactThread()
-        if (!useApp.getState().error) setSubmittedTurn(turnId)
+        if (!useApp.getState().error && useApp.getState().activeId === targetThreadId) {
+          setSubmittedTurn(turnId)
+        }
       } catch {
         // Error state is reported by compactThread; release the button.
       } finally {
@@ -125,25 +128,23 @@ export function NextStepChips({ turnId }: { turnId: string }) {
     setSending(item)
     const session = durable.session
     const release = session?.retain()
-    let receipt: Awaited<ReturnType<NonNullable<typeof session>["beginSend"]>> | undefined
+    let receipt: Awaited<ReturnType<NonNullable<typeof session>["beginSendText"]>> | undefined
     try {
       if (session) {
-        const cur = session.getSnapshot().draft
-        if (cur.state !== "editing" || cur.text.trim() || cur.quotes.length > 0 || cur.files.length > 0) return
-        session.update({ text: item })
-        receipt = await session.beginSend()
+        receipt = await session.beginSendText(item)
       }
+      const targetOpts = targetThreadId ? { threadId: targetThreadId } : undefined
       let accepted: boolean
-      if (slash?.id === "goal") accepted = await setGoal(slash.arg)
-      else if (slash?.id === "plan") accepted = await setPlan(slash.arg)
-      else if (slash?.id === "image") accepted = await send(item)
-      else accepted = await send(item, undefined, { deliveryMode: "queue" })
+      if (slash?.id === "goal") accepted = await setGoal(slash.arg, targetThreadId)
+      else if (slash?.id === "plan") accepted = await setPlan(slash.arg, targetThreadId)
+      else if (slash?.id === "image") accepted = await send(item, undefined, targetOpts)
+      else accepted = await send(item, undefined, { deliveryMode: "queue", ...targetOpts })
       if (!accepted) throw new Error("The send was not acknowledged. The draft was kept.")
       if (session && receipt) await session.completeSend(receipt)
-      setSubmittedTurn(turnId)
+      if (useApp.getState().activeId === targetThreadId) setSubmittedTurn(turnId)
     } catch {
       if (session && receipt) await session.markUncertain().catch(() => undefined)
-      else setUncertainTurn(turnId)
+      else if (!session) setUncertainTurn(turnId)
     } finally {
       release?.()
       submittingRef.current = false

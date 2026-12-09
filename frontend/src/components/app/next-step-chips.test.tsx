@@ -96,16 +96,16 @@ describe("NextStepChips", () => {
     })
     const { rerender } = render(<NextStepChips turnId="tn_1" />)
     fireEvent.click(screen.getByText(commands[0]))
-    await waitFor(() => expect(setGoal).toHaveBeenCalledWith("keep the inventory current"))
+    await waitFor(() => expect(setGoal).toHaveBeenCalledWith("keep the inventory current", undefined))
     expect(send).not.toHaveBeenCalled()
 
     rerender(<NextStepChips key="plan" turnId="tn_1" />)
     fireEvent.click(screen.getByText(commands[1]))
-    await waitFor(() => expect(setPlan).toHaveBeenCalledWith("split the export"))
+    await waitFor(() => expect(setPlan).toHaveBeenCalledWith("split the export", undefined))
 
     rerender(<NextStepChips key="image" turnId="tn_1" />)
     fireEvent.click(screen.getByText(commands[2]))
-    await waitFor(() => expect(send).toHaveBeenCalledWith(commands[2]))
+    await waitFor(() => expect(send).toHaveBeenCalledWith(commands[2], undefined, undefined))
 
     useApp.setState({
       transcript: { ...emptyTranscript(), prediction: { items: ["/compact"], text: "/compact", turnId: "tn_2" } },
@@ -154,9 +154,52 @@ describe("NextStepChips", () => {
     await waitFor(() => expect(screen.getByText(items[1]).closest("button")).not.toBeDisabled())
 
     fireEvent.click(screen.getByText(items[1]))
-    await waitFor(() => expect(send).toHaveBeenCalledWith(items[1], undefined, { deliveryMode: "queue" }))
+    await waitFor(() => expect(send).toHaveBeenCalledWith(items[1], undefined, { deliveryMode: "queue", threadId }))
     await waitFor(() => expect(records.get(key)?.text).toBe(""))
     expect(records.get(key)?.state).toBe("editing")
+  })
+
+  it("locks the shared draft synchronously before save resolves and binds delivery to the clicked thread", async () => {
+    const threadA = "th_nav_a"
+    const threadB = "th_nav_b"
+    const keyA = `thread:${threadA}`
+    const records = new Map<string, ComposerDraftRecord>()
+    let releaseSave!: (saved: ComposerDraftRecord) => void
+    vi.spyOn(api, "composerDraft").mockImplementation(async (key) => structuredClone(records.get(key) ?? {
+      key, revision: 0, text: "", quotes: [], files: [], state: "editing",
+    }))
+    const saveSpy = vi.spyOn(api, "saveComposerDraft").mockImplementation((draft) => new Promise<ComposerDraftRecord>((resolve) => {
+      releaseSave = (saved) => { records.set(draft.key, saved); resolve(structuredClone(saved)) }
+    }))
+    vi.spyOn(api, "deleteComposerDraft").mockImplementation(async (key, revision) => {
+      const draft: ComposerDraftRecord = { key, revision: revision + 1, text: "", quotes: [], files: [], state: "editing" }
+      records.set(key, draft)
+      return structuredClone(draft)
+    })
+
+    const send = vi.fn(async () => true)
+    seed({
+      activeId: threadA,
+      transcript: { ...emptyTranscript(), prediction: { items, text: items[0], turnId: "tn_1" } },
+      send,
+    })
+    render(<NextStepChips turnId="tn_1" />)
+    await waitFor(() => expect(screen.getByText(items[0]).closest("button")).not.toBeDisabled())
+
+    fireEvent.click(screen.getByText(items[0]))
+    // The shared draft enters "sending" synchronously before the save resolves,
+    // locking the main composer against concurrent edits.
+    expect(composerDraftSession(keyA).getSnapshot().draft.state).toBe("sending")
+    expect(composerDraftSession(keyA).getSnapshot().draft.text).toBe(items[0])
+
+    // Switching to another conversation while the draft save is in flight must
+    // still deliver the click to thread A, never thread B.
+    await waitFor(() => expect(saveSpy).toHaveBeenCalledTimes(1))
+    useApp.setState({ activeId: threadB })
+    releaseSave({ key: keyA, revision: 1, text: items[0], quotes: [], files: [], state: "sending" })
+
+    await waitFor(() => expect(send).toHaveBeenCalledWith(items[0], undefined, { deliveryMode: "queue", threadId: threadA }))
+    await waitFor(() => expect(records.get(keyA)?.text).toBe(""))
   })
 
   it("does not overwrite an existing unsent draft and seeds bare commands into an empty draft", async () => {

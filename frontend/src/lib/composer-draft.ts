@@ -245,6 +245,32 @@ export class ComposerDraftSession {
       return { revision: this.snapshot.draft.revision, generation: this.generation }
     })
   }
+  /** Atomically claim an empty editing draft for a chip delivery. Marks the
+   *  shared draft `"sending"` synchronously before any await so the main
+   *  composer locks immediately and cannot accept edits while the draft saves. */
+  async beginSendText(text: string): Promise<DraftSend> {
+    if (!this.snapshot.loaded || this.snapshot.busy || this.snapshot.conflict || this.snapshot.draft.state !== "editing") {
+      throw new Error("Check the conversation before retrying this draft.")
+    }
+    const cur = this.snapshot.draft
+    if (cur.text.trim() || cur.quotes.length > 0 || cur.files.length > 0) {
+      throw new Error("Send or clear the current draft before using a suggestion.")
+    }
+    this.update({ text, state: "sending" })
+    const generation = this.generation
+    return this.using(async () => {
+      try {
+        await this.flush()
+        return { revision: this.snapshot.draft.revision, generation: this.generation }
+      } catch (error) {
+        if (this.generation === generation && this.snapshot.draft.state === "sending") {
+          this.generation = this.savedGeneration
+          this.publish({ draft: { ...this.snapshot.draft, text: "", state: "editing" }, saved: !this.snapshot.conflict })
+        }
+        throw error
+      }
+    })
+  }
   async transferTo(target: ComposerDraftSession) {
     return this.using(async () => {
       const releaseTarget = target.retain()
