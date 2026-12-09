@@ -1568,9 +1568,10 @@ the title and fills the query template with the public parameter value. A
 tool with a parameter and no template shows the value itself. A tool without a
 parameter, or a call without that value, has no query line. For other Gateway
 tools, the card shows the public wording and inputs supplied by the Gateway.
-The login record, account operation log, search request log and search request
-statistics tools are omitted from chat activity. Trace retains the published
-receipts.
+The login record, account operation log, search request log, search request
+statistics, other account tools, and sub-agent aliases render title-and-status-only
+cards (plus any failure diagnostic) without parameters or collapsible tool
+input. Trace retains the published receipts.
 
 When a third-party Gateway conversation delegates work, each child has its
 own section in the conversation. Expand its thought to read the published

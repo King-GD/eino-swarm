@@ -4739,7 +4739,7 @@ reopening. Desktop and Web conversation views use the published FOFA alias in
 `tool_name` to select a local title and query template. Query templates read
 values by parameter name from the display-approved `tool_arguments.v2` `data`
 object. The receipt retains the published alias and parameters for Trace,
-including calls omitted from chat activity. The enclosing Responses terminal
+including title-and-status-only calls whose parameters are omitted from chat. The enclosing Responses terminal
 independently determines the turn outcome.
 
 Gateway delegation receipts carry optional `agent: true` and `parent_call_id`.

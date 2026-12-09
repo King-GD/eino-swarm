@@ -10201,7 +10201,7 @@ the deadline failure. It checks the remaining tool failure, the parent model
 terminal and single-call accounting. The desktop web regression checks the
 visible lifecycle while the request is held and after the transcript reloads.
 It checks localized FOFA titles and query templates, preserved failure details,
-fully hidden audit cards, and expandable public input on an unmapped tool.
+title-and-status-only account/audit cards without parameters, and expandable public input on an unmapped tool.
 Component tests cover raw parameter fallback and missing parameters. The
 signed-in phone browser path is covered by the gateway tool cards case in
 `mobile/e2e/phone-account-mode.spec.ts`.
