@@ -90,9 +90,10 @@ export function ModelPicker({
   )
 }
 
-export function ThinkingPicker({ levels, value, onSelect, onClose }: {
+export function ThinkingPicker({ levels, value, unverified, onSelect, onClose }: {
   levels: string[]
   value: string
+  unverified: boolean
   onSelect: (level: string) => void
   onClose: () => void
 }) {
@@ -104,7 +105,7 @@ export function ThinkingPicker({ levels, value, onSelect, onClose }: {
           <button key={level} type="button" role="radio" aria-checked={level === value}
             className="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm active:bg-accent"
             onClick={() => onSelect(level)}>
-            {thinkingLabel(level)}
+            {thinkingLabel(level, unverified)}
             {level === value ? <Check className="size-4 shrink-0 text-primary" aria-hidden /> : null}
           </button>
         ))}
@@ -113,9 +114,9 @@ export function ThinkingPicker({ levels, value, onSelect, onClose }: {
   )
 }
 
-export function thinkingLabel(level: string) {
+export function thinkingLabel(level: string, unverified = false) {
   if (level === "") return t("composer.thinkingDefault")
-  if (level === "none") return t("reason.none")
+  if (level === "none") return t(unverified ? "reason.noneUnverified" : "reason.none")
   if (level === "low") return t("reason.low")
   if (level === "medium") return t("reason.medium")
   if (level === "high") return t("reason.high")

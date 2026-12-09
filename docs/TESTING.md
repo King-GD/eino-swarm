@@ -1691,6 +1691,26 @@ production idle shutdown or replace its dedicated lifecycle tests. Startup
 schedule fixtures declare `kind: "standalone"` explicitly. A refused fixture
 request and later idle process exit are separate failures with separate evidence.
 
+## Model-specific thinking controls (#218)
+
+The Go tests exercise the authorized catalog and real model HTTP boundary.
+The desktop browser uses a keyless loopback provider with a same-name route
+change. The phone covers the paired composer and direct Chat. The cases
+verify that a removed choice leaves the draft and saved level intact, and
+that an actual response with reasoning text or positive reasoning-token usage
+fails after explicit off even when the catalog declared support.
+
+```bash
+go test -race -timeout 2m ./internal/config ./internal/provider ./internal/server ./internal/remote \
+  -run 'ThinkingOff|Reasoning|Catalog|OfficialProfile'
+ZWAI_E2E_MODEL_REASONING=1 ZWAI_E2E_PORT=14879 ZWAI_E2E_DATA_DIR=.e2e-data-model-reasoning \
+  npm --prefix frontend run e2e -- model-reasoning.spec.ts --output /absolute/unique-pc-model-reasoning
+(cd mobile && ZWAI_MOBILE_E2E_PORT=14874 npm run e2e -- model-refresh.spec.ts direct-chat-reasoning.spec.ts \
+  --output /absolute/unique-phone-model-reasoning)
+```
+
+The packaged iOS picker case uses the [mobile layout runner](../mobile/README.md#simulators).
+
 ## Queued human work after errors (`F-130`, `C-002`, `C-009`)
 
 `internal/engine/followup_after_error_test.go` exercises the actual Engine,

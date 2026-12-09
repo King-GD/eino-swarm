@@ -8,6 +8,7 @@ import (
 
 	swarm "github.com/LubyRuffy/eino-swarm"
 	"github.com/LubyRuffy/eino-swarm/internal/config"
+	"github.com/LubyRuffy/eino-swarm/internal/provider"
 	"github.com/LubyRuffy/eino-swarm/internal/slash"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"github.com/LubyRuffy/eino-swarm/internal/tools"
@@ -198,6 +199,9 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 		if err != nil {
 			return nil, err
 		}
+		if err := provider.ValidateReasoningEffort(prov, effort); err != nil {
+			return nil, err
+		}
 	} else {
 		effort = ""
 	}
@@ -271,7 +275,7 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 	var builder swarm.ModelBuilder
 	if in.FromEventSeq > 0 {
 		turn.ID = store.NewID("tn_")
-		builder, err = e.pool.ModelBuilder(context.Background(), prov.ID, prov.Model, effort, e.callRecorder(threadID, turn.ID))
+		builder, err = e.pool.ConversationModelBuilder(context.Background(), prov.ID, prov.Model, effort, e.callRecorder(threadID, turn.ID))
 		if err != nil {
 			return nil, err
 		}
@@ -340,7 +344,7 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 	}
 
 	if !graphJob && builder == nil {
-		builder, err = e.pool.ModelBuilder(context.Background(), prov.ID, prov.Model, effort, e.callRecorder(threadID, turn.ID))
+		builder, err = e.pool.ConversationModelBuilder(context.Background(), prov.ID, prov.Model, effort, e.callRecorder(threadID, turn.ID))
 		if err != nil {
 			if !admitAtClaim {
 				_ = e.store.FinishTurn(turn.ID, store.TurnError, "", err.Error())

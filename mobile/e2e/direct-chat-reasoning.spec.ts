@@ -24,7 +24,7 @@ test("Thinking off sends an explicit request and reports a model that still reas
   await page.goto("/")
   await page.getByLabel("Message", { exact: true }).tap()
   await page.getByRole("button", { name: "Thinking level", exact: true }).tap()
-  await page.getByRole("radio", { name: "Thinking off", exact: true }).tap()
+  await page.getByRole("radio", { name: "Thinking off (unverified)", exact: true }).tap()
   await page.getByLabel("Message", { exact: true }).fill("Check the setting.")
   await page.getByRole("button", { name: "Send", exact: true }).tap()
   await expect(page.getByText("Completed without thinking.", { exact: true })).toBeVisible()

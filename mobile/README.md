@@ -29,6 +29,17 @@ conversation models, including when no PC is online. Background PC connections
 leave Chat in place. A disconnect on the PC page preserves its mounted draft
 and history for reconnection.
 
+The thinking menu follows the selected model in both PC conversations and
+direct Chat. Older catalogs and routes with unknown support keep the legacy
+levels and label **Thinking off** as unverified. When a refresh removes the
+selected level, the phone keeps the draft and asks you to choose an available
+level or another model. **Default thinking** lets the model decide in direct
+Chat. In paired conversations it follows the PC's configured default when the
+route supports that level or its support is unknown. A known incompatible PC
+default falls back to the model's own behavior.
+An explicit **Thinking off** request still fails if the response contains
+reasoning content or reports nonzero reasoning tokens.
+
 In a paired PC conversation, tap **Retry** below the latest eligible failed
 turn. The PC resumes the original turn with its saved input, images and
 completed tool results. The paired PC must support failed-turn Retry.
@@ -960,6 +971,11 @@ The timeout case focuses the numeric input, waits for the keyboard, then uses
 the input's updated frame to position the caret and replace its value. It
 asserts both the empty intermediate value and the exact replacement before
 saving; a misplaced caret must not turn a test edit into an appended duration.
+
+For the thinking picker, use `IOS_LAYOUT_SCENARIO=ios-model-reasoning.swift`,
+`IOS_LAYOUT_PHONE_MODE=local` and `IOS_LAYOUT_QUERY='/?mock=1&tick=0&catalog=reasoning'`.
+Select `AppUITests/BindFlowTests/testThinkingOffRequiresAChoiceAfterTheRouteChanges`.
+It captures the retained draft and the updated thinking menu after route refresh.
 The reached WKWebView exposes menu entries as menu items, not buttons.
 
 ## iOS TestFlight release

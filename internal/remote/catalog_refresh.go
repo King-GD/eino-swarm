@@ -16,7 +16,7 @@ func handleCatalogRefresh(ctx context.Context, eng *engine.Engine, req Request, 
 	if eng != nil && !eng.Providers().ModelPolicy().Configurable {
 		return fail(req.ID, path, sessionID, "custom_models_disabled", "model discovery is disabled by the gateway preset")
 	}
-	models, err := discoverModelViews(ctx, eng)
+	models, discoveries, err := discoverModelViews(ctx, eng)
 	if err != nil {
 		// Transport errors can contain the PC's endpoint and query credentials.
 		return fail(req.ID, path, sessionID, "refresh_failed", "could not refresh model list")
@@ -31,18 +31,21 @@ func handleCatalogRefresh(ctx context.Context, eng *engine.Engine, req Request, 
 	if len(raw) > maxCatalogFrame {
 		return fail(req.ID, path, sessionID, "too_large", "model list does not fit one frame")
 	}
+	if err := eng.Providers().ObserveModelReasoning(ctx, discoveries); err != nil {
+		return fail(req.ID, path, sessionID, "refresh_failed", "could not refresh model list")
+	}
 	return resp
 }
 
-func discoverModelViews(ctx context.Context, eng *engine.Engine) ([]ModelView, error) {
+func discoverModelViews(ctx context.Context, eng *engine.Engine) ([]ModelView, []config.ModelReasoningDiscovery, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if eng == nil || eng.Providers() == nil {
-		return nil, errors.New("remote: model catalog unavailable")
+		return nil, nil, errors.New("remote: model catalog unavailable")
 	}
 	if eng.Providers().IsMock() {
-		return modelViews(eng), nil
+		return modelViews(eng), nil, nil
 	}
 	var providers []config.Provider
 	for _, p := range eng.Config().ModelsSnapshot().Providers {
@@ -51,6 +54,7 @@ func discoverModelViews(ctx context.Context, eng *engine.Engine) ([]ModelView, e
 		}
 	}
 	results := make([][]ModelView, len(providers))
+	discoveries := make([]config.ModelReasoningDiscovery, len(providers))
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var wg sync.WaitGroup
@@ -63,18 +67,23 @@ func discoverModelViews(ctx context.Context, eng *engine.Engine) ([]ModelView, e
 				cancel()
 				return
 			}
+			discoveries[i] = config.ModelReasoningDiscovery{Before: p, Efforts: cat.ReasoningEfforts}
 			for _, name := range cat.Names {
-				results[i] = append(results[i], ModelView{
+				row := ModelView{
 					ProviderID: p.ID, ProviderLabel: p.GroupName(), Model: name,
 					Default: name == strings.TrimSpace(p.Model), DefaultFollowsSetting: name == strings.TrimSpace(p.Model) && strings.TrimSpace(p.Model) != "",
 					Ready: true,
-				})
+				}
+				if efforts := cat.ReasoningEfforts[name]; efforts != nil {
+					row.ReasoningEfforts = &efforts
+				}
+				results[i] = append(results[i], row)
 			}
 		}()
 	}
 	wg.Wait()
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// The account's models are already the server's current answer, refreshed
 	// on its own schedule, and they always lead the list.
@@ -82,7 +91,7 @@ func discoverModelViews(ctx context.Context, eng *engine.Engine) ([]ModelView, e
 	for _, r := range results {
 		models = append(models, r...)
 	}
-	return models, nil
+	return models, discoveries, nil
 }
 
 func accountModelViews(eng *engine.Engine) []ModelView {
@@ -98,6 +107,7 @@ func accountModelViews(eng *engine.Engine) []ModelView {
 			CatalogGroup: info.CatalogGroup,
 			ProviderID:   info.ProviderID, ProviderLabel: info.ProviderLabel, Model: info.Model,
 			Default: info.Default, DefaultFollowsSetting: info.DefaultFollowsSetting, Ready: info.Ready,
+			ReasoningEfforts: info.ReasoningEfforts,
 		})
 	}
 	return out

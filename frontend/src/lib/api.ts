@@ -263,7 +263,9 @@ async function requestResponse(path: string, init?: RequestInit): Promise<Respon
         message = t(locale, "api.recordNotFound", { method: init?.method ?? "GET", route })
       }
     }
-    if ([401, 403].includes(res.status) || code === "model_selection_disabled") window.dispatchEvent(new Event("zwai.capabilities.rejected"))
+    if ([401, 403].includes(res.status) || code === "model_selection_disabled" || code === "reasoning_effort_unsupported") {
+      window.dispatchEvent(new Event("zwai.capabilities.rejected"))
+    }
     notifyEngineRestoring(code)
     throw new ApiError(message, res.status, code, details)
   }
@@ -516,7 +518,7 @@ export const api = {
   },
 
   models: () =>
-    request<{ models: ModelInfo[]; default: string; mock: boolean }>(
+    request<{ models: ModelInfo[]; default: string; mock: boolean; models_revision?: number }>(
       "/api/models",
     ),
   refreshModelCatalogs: () => request<void>("/api/models/refresh", { method: "POST" }),

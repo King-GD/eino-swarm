@@ -12,12 +12,12 @@ import (
 // conversation preset. Its account source must still be independently granted.
 // Callers supply only a stored turn binding, never an explicit client choice.
 func (p *Pool) ResumeModelBuilder(ctx context.Context, id, name, effort string, rec Recorder) (func(string, string) model.BaseChatModel, error) {
-	return p.boundModelBuilder(ctx, id, name, p.effectiveReasoningEffort(effort), rec)
+	return p.boundModelBuilder(ctx, id, name, effort, true, rec)
 }
 
-func (p *Pool) boundModelBuilder(ctx context.Context, id, name, effort string, rec Recorder) (func(string, string) model.BaseChatModel, error) {
+func (p *Pool) boundModelBuilder(ctx context.Context, id, name, effort string, checkConversationEffort bool, rec Recorder) (func(string, string) model.BaseChatModel, error) {
 	if p.mock || !strings.HasPrefix(id, config.AccountSourcePrefix) {
-		return p.modelBuilder(ctx, id, name, effort, rec)
+		return p.modelBuilder(ctx, id, name, effort, checkConversationEffort, rec)
 	}
 	source := p.accountSourceByID(id, true)
 	if primary := p.account.Load(); primary != nil && primary.unavailable && (source == nil || source.unavailable) {
@@ -46,6 +46,13 @@ func (p *Pool) boundModelBuilder(ctx context.Context, id, name, effort string, r
 			return nil, ErrModelPolicy
 		}
 		prov.Model = name
+	}
+	if checkConversationEffort {
+		var err error
+		effort, err = p.modelReasoningEffort(prov, effort)
+		if err != nil {
+			return nil, err
+		}
 	}
 	// Retained clients stay outside the new-selection cache. Sharing that cache
 	// would give a subsequent ordinary lookup the recovery admission policy.

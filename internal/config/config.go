@@ -822,6 +822,7 @@ func (c *Config) normalize() {
 		}
 		p.Catalog = uniqueModels(p.Catalog)
 		p.ModelContext = cleanModelContext(p.ModelContext)
+		p.ModelReasoningEfforts = cleanModelReasoningEfforts(p.ModelReasoningEfforts)
 		// true is the default. Writing it would make every save grow a key
 		// that means the same as leaving it out.
 		if p.Enabled != nil && *p.Enabled {

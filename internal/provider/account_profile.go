@@ -99,6 +99,7 @@ func (s *AccountSource) profileRow(isDefault bool) Info {
 		Label: s.profile.label, Model: config.OfficialModelAlias, Ready: true,
 		Default: isDefault, DefaultFollowsSetting: isDefault,
 		ContextWindow: window, Source: SourceAccount,
+		ReasoningEfforts: publishedReasoningEfforts(s.reasoning[config.OfficialModelAlias]),
 	}
 }
 

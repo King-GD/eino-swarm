@@ -6,9 +6,12 @@ import { useT } from "@/lib/use-t"
 import { switchingComposerPopup, useComposerPopup } from "@/lib/use-composer-popup"
 import { thinkingLabel } from "./composer-widgets"
 
-export function ThinkingPicker({ levels, value, onChange, open, onOpenChange }: {
+export function ThinkingPicker({ levels, value, unverified, unavailable, disabled, onChange, open, onOpenChange }: {
   levels: string[]
   value: string
+  unverified: boolean
+  unavailable: boolean
+  disabled?: boolean
   onChange: (value: string) => void
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -16,12 +19,16 @@ export function ThinkingPicker({ levels, value, onChange, open, onOpenChange }: 
   const t = useT()
   const trigger = useRef<HTMLButtonElement>(null)
   const place = useComposerPopup(open, trigger)
-  const label = (level: string) => level ? thinkingLabel(level, t) : t("composer.thinkingDefault")
+  const label = (level: string) => {
+    if (!level) return t("composer.thinkingDefault")
+    const name = thinkingLabel(level, t)
+    return unverified && level === "none" ? t("composer.thinkingUnverified", { level: name }) : name
+  }
   return (
     <DropdownMenu modal={false} open={open} onOpenChange={onOpenChange}>
       <DropdownMenuTrigger asChild>
-        <Button ref={trigger} variant="ghost" className="composer-picker" aria-label={t("composer.thinking")}>
-          <Brain /><span>{label(value)}</span><ChevronDown />
+        <Button ref={trigger} variant="ghost" className="composer-picker" disabled={disabled} aria-label={t("composer.thinking")}>
+          <Brain /><span>{unavailable ? t("composer.thinkingUnavailable", { level: label(value) }) : label(value)}</span><ChevronDown />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent data-composer-popup="thinking" align="start" side={place.side}

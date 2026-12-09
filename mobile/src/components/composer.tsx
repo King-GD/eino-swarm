@@ -6,6 +6,7 @@ import { installAndroidBack } from "@/lib/android-back"
 import { cn } from "@/lib/cn"
 import { applySlashPick, type PhoneSlashCommand } from "@/lib/composer-commands"
 import { t } from "@/lib/i18n"
+import { normalizeReasoning, reasoningAllowed, reasoningEfforts } from "@/lib/openai-wire"
 import { formatQuotedMessage } from "@/lib/quote"
 import type { ComposerPrediction } from "../../../frontend/src/lib/composer-prediction"
 import {
@@ -139,18 +140,24 @@ export function Composer({
     : hasQuotes && (command?.id === "goal" || command?.id === "plan")
   const showStop = Boolean(onStop && stopLabel)
   const showSubmit = !capturingSpeech && (!showStop || (hasDraft && !disabled && !pending))
-  const showThinking = reasoningLevels.length > 0
+  const selected = models.find(row => row.provider_id === pick.providerId && row.model === pick.model)
+  const declaredEfforts = reasoningEfforts(selected?.reasoning_efforts)
+  const thinkingLevels = declaredEfforts ?? reasoningLevels
+  const unavailableEffort = !reasoningAllowed(declaredEfforts, level)
+  const checkingEffort = Boolean(normalizeReasoning(level) && catalogBusy)
+  const blockEffort = !imageCommand && (unavailableEffort || checkingEffort)
+  const showThinking = thinkingLevels.length > 0 || unavailableEffort
   const expanded = !capturingSpeech && (editing || Boolean(picker))
   const followKeyboard = editing && !picker && !capturingSpeech
   const groupActions = expanded && speechPhase === "idle"
-  const modelUnavailableNow = modelUnavailable(models, pick)
+  const modelUnavailableNow = Boolean(pick.model) && (!selected || selected.ready === false)
   const lockedModel = models.length === 1 && Boolean(models[0]?.locked)
-  const modelName = choiceLabel(models, pick)
+  const modelName = selected?.label || pick.model
   const modelText = modelName || t("composer.model")
   const showModel = hideModel ? Boolean(modelName) : models.length > 0 || Boolean(onRefreshModels)
   const readOnlyModel = hideModel || lockedModel
   const ModelIcon = readOnlyModel ? LockKeyhole : Cpu
-  const thinkingText = thinkingLabel(level)
+  const thinkingText = thinkingLabel(level, declaredEfforts === undefined)
   const modelIndicator = <>
     <ModelIcon className="size-3.5 shrink-0" aria-hidden />
     <span id={modelTextId} className="truncate">{modelText}</span>
@@ -168,7 +175,7 @@ export function Composer({
   const slashOpen = slashItems.length > 0 && !command?.arg
   const awaitingCommand = catalog.some((item) => item.id === slashAwaitingArg(text))
   const commandDraft = slashOpen || awaitingCommand
-  const ready = hasDraft && !disabled && !pending && !speechBusy && !commandDraft
+  const ready = hasDraft && !disabled && !pending && !speechBusy && !commandDraft && !blockEffort
 
   // The conversation's selection arrives after catalog. A local edit is not
   // overwritten until those props themselves change.
@@ -306,7 +313,7 @@ export function Composer({
     }
     setCommandRejected(undefined)
     const payload = formatQuotedMessage(quotes, text)
-    if ((!payload && attached.length === 0) || disabled || pending || speechBusy) return
+    if ((!payload && attached.length === 0) || disabled || pending || speechBusy || blockEffort) return
     const shot = attached
     const selected = quotes
     const more = extra()
@@ -331,7 +338,10 @@ export function Composer({
     explicitPick.current = true
     setPick({ providerId: next.providerId, model: next.model })
     setLevel(next.reasoning)
-    onTune?.(next)
+    const row = models.find(row => row.provider_id === next.providerId && row.model === next.model)
+    // Keep this model selection local until the user resolves the old level.
+    // Persisting it now would send a known incompatible model/effort pair.
+    if (reasoningAllowed(reasoningEfforts(row?.reasoning_efforts), next.reasoning)) onTune?.(next)
   }
 
   const closePicker = () => {
@@ -408,6 +418,11 @@ export function Composer({
         <p role="alert" className="mb-2 text-sm text-destructive">{t("composer.commandTextOnly")}</p>
       ) : commandRejected === "prompt" && imageCommand && !command.arg ? (
         <p role="alert" className="mb-2 text-sm text-destructive">{t("composer.imagePrompt")}</p>
+      ) : null}
+      {!imageCommand && unavailableEffort ? (
+        <p role="alert" className="mb-1 px-2 text-xs text-destructive">{t("composer.thinkingUnavailable", { level: thinkingLabel(level) })}</p>
+      ) : !imageCommand && checkingEffort ? (
+        <p role="status" className="mb-1 px-2 text-xs text-muted-foreground">{t("composer.loading")}</p>
       ) : null}
       <form
         ref={formRef}
@@ -623,7 +638,7 @@ export function Composer({
         />
       ) : null}
       {picker === "thinking" && showThinking ? (
-        <ThinkingPicker levels={reasoningLevels} value={level}
+        <ThinkingPicker levels={thinkingLevels} value={level} unverified={declaredEfforts === undefined}
           onSelect={(next) => {
             tune({ providerId: pick.providerId, model: pick.model, reasoning: next })
             closePicker()
@@ -660,17 +675,6 @@ function chosen(
   }
   const hit = defaultRow ?? candidates[0]
   return { providerId: hit?.provider_id ?? providerId, model: hit?.model ?? model }
-}
-
-function choiceLabel(models: ModelChoice[], pick: { providerId: string; model: string }) {
-  const row = models.find((item) => item.provider_id === pick.providerId && item.model === pick.model)
-  return row?.label || pick.model
-}
-
-function modelUnavailable(models: ModelChoice[], pick: { providerId: string; model: string }) {
-  if (!pick.model) return false
-  const row = models.find((item) => item.provider_id === pick.providerId && item.model === pick.model)
-  return !row || row.ready === false
 }
 
 function putFallback(file: File) {

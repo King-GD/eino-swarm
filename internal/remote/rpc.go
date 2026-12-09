@@ -308,6 +308,8 @@ func mapErr(id, path, sessionID string, err error) Response {
 		return fail(id, path, sessionID, "file_root_changed", err.Error())
 	case errors.Is(err, provider.ErrModelPolicy):
 		return fail(id, path, sessionID, "custom_models_disabled", err.Error())
+	case errors.Is(err, provider.ErrReasoningEffortUnsupported):
+		return fail(id, path, sessionID, "reasoning_effort_unsupported", err.Error())
 	case errors.Is(err, provider.ErrAccountLoginRequired):
 		return fail(id, path, sessionID, "login_required", err.Error())
 	case errors.Is(err, engine.ErrRestoring):

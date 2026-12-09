@@ -2,6 +2,7 @@ import { capabilityAllows, capabilityConfigurable } from "../../../frontend/src/
 import { defaultTimeoutSeconds, type DirectProvider } from "./direct-provider"
 import type { GatewayBootstrap, GatewaySession } from "./gateway-account"
 import { t } from "./i18n"
+import { reasoningEfforts, type CatalogModel } from "./openai-wire"
 
 /** Each ephemeral source carries only its own negotiated permission. */
 export function gatewayProvider(session: GatewaySession | null, bootstrap: GatewayBootstrap | null): DirectProvider | null {
@@ -19,7 +20,7 @@ export function gatewayProvider(session: GatewaySession | null, bootstrap: Gatew
 }
 
 export const GATEWAY_MODEL_REFRESH_EVENT = "zwai.gateway.model-sources.refresh"
-export type GatewayModelSource = { provider: DirectProvider; names?: string[]; conversationModel?: string }
+export type GatewayModelSource = { provider: DirectProvider; fixedCatalog?: CatalogModel[]; conversationModel?: string }
 
 export function gatewayModelSources(session: GatewaySession, bootstrap: GatewayBootstrap): GatewayModelSource[] {
   const result: GatewayModelSource[] = []
@@ -32,7 +33,7 @@ export function gatewayModelSources(session: GatewaySession, bootstrap: GatewayB
     if (models.profile) {
       source.displayLabel = models.profile.label
       source.model = "account"
-      result.push({ provider: source, names: [source.model] })
+      result.push({ provider: source, fixedCatalog: [{ id: source.model, reasoningEfforts: reasoningEfforts(models.reasoning_efforts) }] })
     } else if (models.configurable === false || models.roles?.length) {
       // Functional aliases can use the chat protocol too. Use this source's
       // conversation binding, and still check the private catalog when present.
@@ -43,7 +44,9 @@ export function gatewayModelSources(session: GatewaySession, bootstrap: GatewayB
         result.push({
           provider: source,
           conversationModel,
-          names: !models.client_catalog_url && role?.enabled ? [conversationModel] : undefined,
+          fixedCatalog: !models.client_catalog_url && role?.enabled
+            ? [{ id: conversationModel, reasoningEfforts: reasoningEfforts(models.reasoning_efforts) }]
+            : undefined,
         })
       }
     } else result.push({ provider: source })

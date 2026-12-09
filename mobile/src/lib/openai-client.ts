@@ -1,6 +1,6 @@
 import {
   absorbChunk,
-  catalogNames,
+  catalogModels,
   chatRequestBody,
   completionURL,
   decodeCompletionData,
@@ -12,6 +12,7 @@ import {
   modelsURL,
   normalizeNewlines,
   normalizeReasoning,
+  reasoningAllowed,
   peelThought,
   redact,
   replyFromJSON,
@@ -19,6 +20,7 @@ import {
   ResponsesTerminalError,
   takeSSE,
   type ApiStyle,
+  type CatalogModel,
   type StreamPiece,
   type WireTurn,
 } from "./openai-wire"
@@ -66,6 +68,13 @@ export async function discoverModels(
   row: DirectProvider,
   fetchImpl?: FetchLike,
 ): Promise<string[]> {
+  return (await discoverModelCatalog(row, fetchImpl)).map(model => model.id)
+}
+
+export async function discoverModelCatalog(
+  row: DirectProvider,
+  fetchImpl?: FetchLike,
+): Promise<CatalogModel[]> {
   const base = httpBaseURL(row.baseURL)
   if (!base) throw new ModelCallError("bad-url", "http")
   const authority = modelGatewayAuthority(row)
@@ -99,9 +108,9 @@ export async function discoverModels(
     } catch {
       throw new ModelCallError(redact(errorText(raw, res.status), row.apiKey), "parse")
     }
-    const names = catalogNames(parsed)
-    if (names.length === 0 && row.sourceKind !== "gateway") throw new ModelCallError("empty", "parse")
-    return names
+    const catalog = catalogModels(parsed)
+    if (catalog.length === 0 && row.sourceKind !== "gateway") throw new ModelCallError("empty", "parse")
+    return catalog
   } catch (err) {
     if (err instanceof ModelCallError) throw err
     if (ctrl.signal.aborted) throw stopError(ctrl)
@@ -130,6 +139,9 @@ export async function streamCompletion(input: {
   const api = input.provider.api
   const ctrl = new AbortController()
   const authority = modelGatewayAuthority(input.provider)
+  if (!reasoningAllowed(input.provider.modelReasoningEfforts?.get(input.model), input.reasoning)) {
+    throw new ModelCallError("reasoning_effort_unsupported", "http")
+  }
   let toolScope: CloudWebToolScope = "public"
   if (authority && input.provider.gatewayScope === "gateway") {
     toolScope = input.provider.capabilities?.gateway_web_tools === true ? "gateway" : "unavailable"

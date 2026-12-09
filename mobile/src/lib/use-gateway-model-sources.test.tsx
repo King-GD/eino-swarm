@@ -44,6 +44,30 @@ describe("phone Gateway model sources",()=>{
   expect(calls.filter(row=>row.body).map(row=>row.url)).toEqual([origin+"/v1/chat/completions",origin+"/client/models/v1/gateway/chat/completions"])
   expect(localStorage.getItem("zwai.phone.providers")).toBeNull()
  })
+ it("updates explicit efforts independently for the same model name across discovery and refresh", async () => {
+  let preset: object = { id: "conversation", reasoning_efforts: ["none", "high", "xhigh"] }
+  let main: object = { id: "conversation", reasoning_efforts: [] }
+  vi.stubGlobal("fetch", vi.fn(async input => response({ data: [String(input).includes("/preset/") ? preset : main] })))
+  const view = renderHook(() => useGatewayModelSources("authorized", session, bootstrap))
+  const efforts = () => providerChoices(view.result.current.providers).map(row => [row.provider_id, row.reasoning_efforts])
+  await waitFor(() => expect(efforts()).toEqual([["gateway:preset", ["none", "high"]], ["gateway:global", []]]))
+
+  preset = { id: "conversation", reasoning_efforts: ["high"] }
+  main = { id: "conversation", reasoning_efforts: "none" }
+  act(() => view.result.current.refresh())
+  await waitFor(() => expect(efforts()).toEqual([["gateway:preset", ["high"]], ["gateway:global", undefined]]))
+ })
+ it("uses the fixed profile declaration for its account alias", async () => {
+  const fetcher = vi.fn(async () => response({ data: [{ id: "different", reasoning_efforts: [] }] }))
+  vi.stubGlobal("fetch", fetcher)
+  const boot = { ...bootstrap, models: { ...bootstrap.models, profile: { label: "Fixed profile" }, reasoning_efforts: ["high"] } }
+  const view = renderHook(() => useGatewayModelSources("authorized", session, boot))
+  await waitFor(() => expect(providerChoices(view.result.current.providers)).toEqual([
+   expect.objectContaining({ provider_id: "gateway:preset", model: "account", reasoning_efforts: ["high"] }),
+   expect.objectContaining({ provider_id: "gateway:global", model: "different", reasoning_efforts: [] }),
+  ]))
+  expect(fetcher).toHaveBeenCalledTimes(1)
+ })
  it("hides an independently forbidden source without expiring the login or retrying forever",async()=>{
   const fetcher=vi.fn(async(input:RequestInfo|URL)=>String(input).includes("/gateway/")?response({error:{message:"denied"}},403):response({data:[{id:"conversation"}]}))
   vi.stubGlobal("fetch",fetcher)

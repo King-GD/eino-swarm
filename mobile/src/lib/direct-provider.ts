@@ -16,6 +16,7 @@ export type DirectProvider = {
   gatewayScope?: "gateway"
   catalogURL?: string
   modelLabels?: Record<string, string>
+  modelReasoningEfforts?: ReadonlyMap<string, string[]>
   label: string
   baseURL: string
   apiKey: string
@@ -87,6 +88,7 @@ export function providerChoices(rows: DirectProvider[]): ModelChoice[] {
         provider_label: label,
         label: row.displayLabel,
         model: row.model.trim(),
+        reasoning_efforts: row.modelReasoningEfforts?.get(row.model.trim()),
         default: true,
         default_follows_setting: true,
         ready: true,
@@ -102,6 +104,7 @@ export function providerChoices(rows: DirectProvider[]): ModelChoice[] {
         provider_label: label,
         model: name,
         ...(row.modelLabels?.[name] ? { label: row.modelLabels[name] } : {}),
+        reasoning_efforts: row.modelReasoningEfforts?.get(name),
         default: name === row.model.trim(),
       })
     }

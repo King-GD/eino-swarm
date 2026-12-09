@@ -1,4 +1,5 @@
 import { create } from "zustand"
+import { modelCatalog, modelCatalogForRevision } from "@/store/app-models"
 
 function shownComposerModel(
   state: { models: ModelInfo[]; threads: Thread[]; meta?: Meta },
@@ -102,6 +103,7 @@ export interface AppState extends ScheduleSlice {
   completionVisit?: number
   meta?: Meta
   models: ModelInfo[]
+  modelsRevision?: number
   threads: Thread[]
   activeId?: string
   freshThreadId?: string
@@ -266,7 +268,7 @@ export const useApp = create<AppState>((set, get, store) => ({
         api.threads(),
         useProjects.getState().refresh(),
       ])
-      set({ meta, models: models.models, threads })
+      set({ meta, ...modelCatalog(models), threads })
       await get().refreshSchedules()
       if (meta.ui) {
         get().setAppearance(normalizeAppearance(meta.ui), { persist: false })
@@ -302,12 +304,13 @@ export const useApp = create<AppState>((set, get, store) => ({
 
   /** Keep folder progress current without toasting on a dropped packet. */
   syncThreads: async () => {
-    const { threads: baseline, meta: baselineMeta } = get()
+    const { threads: baseline, meta: baselineMeta, models: baselineModels, modelsRevision } = get()
     try {
       const [incoming, meta] = await Promise.all([
         api.threads(),
         api.meta().catch(() => undefined),
       ])
+      const listed = meta && await modelCatalogForRevision(meta.models_revision, modelsRevision)
       if (meta && dataGenerationChanged(baselineMeta?.data_generation, meta.data_generation)) {
         await useProjects.getState().refresh({ revision: meta.projects_revision })
         clearAskSubmissions()
@@ -316,6 +319,7 @@ export const useApp = create<AppState>((set, get, store) => ({
           return {
             threads: incoming,
             meta,
+            ...(listed && s.models === baselineModels ? modelCatalog(listed) : {}),
             ...(still ? {} : {
               activeId: undefined,
               transcript: emptyTranscript(),
@@ -329,9 +333,11 @@ export const useApp = create<AppState>((set, get, store) => ({
       const currentMeta = get().meta
       const sameMode = currentMeta?.product_mode === meta?.product_mode &&
         currentMeta?.model_policy?.mode === meta?.model_policy?.mode
+      const publish = meta && (currentMeta === baselineMeta || (sameMode && currentMeta?.models_revision === meta.models_revision))
       set((s) => ({
         threads: applyThreadListing(s.threads, incoming, s.activeId, s.status, baseline),
-        ...(meta && (currentMeta === baselineMeta || sameMode) ? { meta } : {}),
+        ...(publish ? { meta } : {}),
+        ...(publish && listed && s.models === baselineModels ? modelCatalog(listed) : {}),
       }))
       if (meta?.projects_revision) {
         await useProjects.getState().refresh({ revision: meta.projects_revision, silent: true })
@@ -342,6 +348,7 @@ export const useApp = create<AppState>((set, get, store) => ({
   },
 
   refreshCatalogs: async () => {
+    const baseline = get().models
     try {
       await api.refreshModelCatalogs()
     } catch (e) {
@@ -349,7 +356,7 @@ export const useApp = create<AppState>((set, get, store) => ({
     }
     try {
       const listed = await api.models()
-      set({ models: listed.models })
+      set((s) => s.models !== baseline && s.modelsRevision !== listed.models_revision ? {} : modelCatalog(listed))
     } catch (e) {
       set({ error: message(e) })
     }

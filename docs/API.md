@@ -459,8 +459,10 @@ to one engine. `clients` lists shells holding a presence connection
 app menu (the `…` at the bottom of the icon rail) names them when two or more are connected. `configured` is false until a default provider has
 a base URL and a model name — the UI shows a setup banner until then. `mock` is
 true when running on the scripted offline provider. `reasoning_levels` is the
-ordered set of explicit thinking levels the composer offers; the empty default
-is rendered as "Default" and is not listed. `capabilities.memory` mirrors
+ordered set of explicit thinking levels this host understands. The empty default
+is rendered as "Default". Current composers also use the selected model's
+`reasoning_efforts` from `GET /api/models`. `models_revision` is an engine-local
+revision for that catalog, shared with its listing response. `capabilities.memory` mirrors
 `memory.enabled`: the UI disables a project's memory switch when the whole
 install has memory off, rather than offering something that will not happen.
 `capabilities.open_url` is true for a desktop window and for an engine bound
@@ -886,6 +888,21 @@ for a turn that already chose a hidden model; the picker does not switch the
 button to a different row.
 
 `id` is the composer's opaque selection key (`provider_id`, tab, `model`).
+
+An optional `reasoning_efforts` array is scoped to that exact model and provider
+pair. It lists supported explicit levels among `none`, `low`, `medium` and
+`high`. An empty array means the model's default is the only choice. Omitted,
+null, malformed or ambiguous catalog metadata means the capability is unknown.
+Clients keep the legacy levels in that case and identify explicit off as
+unverified. A managed, fixed Gateway bootstrap can declare the same array at
+`data.models.reasoning_efforts`; it applies only to its conversation alias.
+A new turn with a saved explicit level that the current catalog excludes
+returns HTTP 409 with `code: "reasoning_effort_unsupported"` before model input.
+The user's saved level is kept. An unsupported inherited Swarm default falls
+back to the model's own default. A successful catalog refresh replaces the
+old declaration, including when the row now omits it. When Gateway returns
+reasoning text or positive reasoning-token usage for explicit `none`, the
+actual model call fails even if its catalog advertised support.
 `default` on a row marks the default model. A scoped conversation binding
 marks its exact provider and model. `default` at the top level is the same
 default **provider** id as `/api/meta.default_provider`. `context_window` is that name's
@@ -1693,8 +1710,11 @@ that already selected that provider.
 `false` hides paired-PC suggestions. The phone uses only the latest completed
 turn’s `composer_prediction` event and never sends it without a human submit.
 
-`catalog` lists ready models (`provider_id`, `provider_label`, `model`,
-`default`) and `reasoning_levels`. It carries no keys, URLs, or context
+`catalog` and `refresh_catalog` list ready models (`provider_id`,
+`provider_label`, `model`, `default`, optional `reasoning_efforts`) and the
+legacy `reasoning_levels`. New starts with an excluded explicit level return
+`reasoning_effort_unsupported`. Paired refresh updates the host's live
+capability cache without saving its provider settings. The catalog carries no keys, URLs, or context
 windows. A catalog that would not fit a pairlink frame is `too_large`.
 `get_timeouts` returns this PC's `timeout_settings`:
 
