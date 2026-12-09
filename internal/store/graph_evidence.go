@@ -101,35 +101,74 @@ func graphToolReceiptEvents(tx *gorm.DB, caller GraphCaller) *gorm.DB {
 	return query.Where("tool_receipt_scope <> '' AND tool_receipt_scope = ?", caller.ToolReceiptScope)
 }
 
-// A ref locates a result in the caller's scope, but evidence still requires
-// the same validated call/result pair used for a legacy tool call ID.
+// A ref locates a result in the caller's scope. Local tools still need the
+// validated call/result pair; cloud receipts resolve to their completed body.
 func resolveGraphSourceRefs(tx *gorm.DB, caller GraphCaller, refs []int64) ([]graph.Evidence, error) {
 	invalid := fmt.Errorf("%w: source_refs must be distinct eligible completed results. %s", graph.ErrInvalid, graphSourceSelection)
-	var results []struct {
-		Seq        int64
-		ToolCallID string
+	if len(refs) == 0 {
+		return []graph.Evidence{}, nil
 	}
-	if err := graphToolReceiptEvents(tx, caller).Select("seq", "tool_call_id").
-		Where("kind = ? AND seq IN ? AND work_record_payload = ?", "tool_result", refs, false).
-		Find(&results).Error; err != nil {
+	if len(refs) > graph.MaxOwnToolCalls {
+		return nil, invalid
+	}
+	seen := make(map[int64]bool, len(refs))
+	for _, ref := range refs {
+		if ref <= 0 || seen[ref] {
+			return nil, invalid
+		}
+		seen[ref] = true
+	}
+	var events []Event
+	if err := graphToolReceiptEvents(tx, caller).
+		Where("seq IN ? AND work_record_payload = ? AND kind IN ?", refs, false, []string{"tool_result", "builtin_tool"}).
+		Find(&events).Error; err != nil {
 		return nil, fmt.Errorf("resolve graph source refs: %w", err)
 	}
-	if len(results) != len(refs) {
+	if len(events) != len(refs) {
 		return nil, invalid
 	}
-	ids := make(map[int64]string, len(results))
-	for _, result := range results {
-		ids[result.Seq] = result.ToolCallID
+	bySeq := make(map[int64]Event, len(events))
+	for _, event := range events {
+		bySeq[event.Seq] = event
 	}
-	ordered := make([]string, 0, len(refs))
-	for _, ref := range refs {
-		ordered = append(ordered, ids[ref])
+	out := make([]graph.Evidence, 0, len(refs))
+	var toolIDs []string
+	toolSlots := make([]int, 0, len(refs))
+	for i, ref := range refs {
+		event := bySeq[ref]
+		switch event.Kind {
+		case "tool_result":
+			if event.ToolCallID == "" {
+				return nil, invalid
+			}
+			toolSlots = append(toolSlots, i)
+			toolIDs = append(toolIDs, event.ToolCallID)
+			out = append(out, graph.Evidence{})
+		case "builtin_tool":
+			if _, _, ok := graphBuiltinCitationBody(event); !ok {
+				return nil, invalid
+			}
+			out = append(out, graph.Evidence{ThreadID: caller.ThreadID, TurnID: event.TurnID, Seq: event.Seq})
+		default:
+			return nil, invalid
+		}
 	}
-	evidence, err := resolveOwnToolEvidence(tx, caller, ordered)
-	if errors.Is(err, errOwnToolReceiptUnavailable) {
-		return nil, invalid
+	if len(toolIDs) > 0 {
+		evidence, err := resolveOwnToolEvidence(tx, caller, toolIDs)
+		if errors.Is(err, errOwnToolReceiptUnavailable) {
+			return nil, invalid
+		}
+		if err != nil {
+			return nil, err
+		}
+		if len(evidence) != len(toolIDs) {
+			return nil, invalid
+		}
+		for i, slot := range toolSlots {
+			out[slot] = evidence[i]
+		}
 	}
-	return evidence, err
+	return out, nil
 }
 
 // resolveOwnToolEvidence finds the completed tool results of the calling
@@ -338,7 +377,114 @@ func graphEvidenceSources(tx *gorm.DB, caller GraphCaller, observePending func(s
 			break
 		}
 	}
+	builtin, err := graphBuiltinEvidenceSources(tx, caller)
+	if err != nil {
+		return nil, false, err
+	}
+	out = mergeGraphEvidenceSources(out, builtin)
 	return out, complete, nil
+}
+
+func graphBuiltinEvidenceSources(tx *gorm.DB, caller GraphCaller) ([]GraphEvidenceSource, error) {
+	var events []Event
+	const eventLimit = 200
+	if err := graphToolReceiptEvents(tx, caller).
+		Where("kind = ? AND work_record_payload = ?", "builtin_tool", false).
+		Order("seq DESC").Limit(eventLimit).Find(&events).Error; err != nil {
+		return nil, fmt.Errorf("cite cloud tool results: %w", err)
+	}
+	type pair struct {
+		call, result int64
+		turn, tool   string
+		body         string
+		bad          bool
+	}
+	pairs := map[string]*pair{}
+	order := make([]string, 0, len(events))
+	for _, event := range events {
+		info, ok := graphBuiltinCitationInfo(event)
+		if !ok {
+			continue
+		}
+		p := pairs[info.Key]
+		if p == nil {
+			p = &pair{}
+			pairs[info.Key] = p
+			order = append(order, info.Key)
+		}
+		if info.Result {
+			if p.result != 0 || event.Seq <= 0 || info.Body == "" {
+				p.bad = true
+				continue
+			}
+			p.result, p.turn, p.tool, p.body = event.Seq, event.TurnID, info.Tool, info.Body
+			if p.call == 0 {
+				p.call = event.Seq
+			}
+			continue
+		}
+		if info.Call {
+			if p.call != 0 && p.call != event.Seq {
+				// Prefer the earliest lifecycle marker as call_seq.
+				if event.Seq < p.call {
+					p.call = event.Seq
+				}
+				continue
+			}
+			if p.call == 0 {
+				p.call = event.Seq
+			}
+			if p.tool == "" {
+				p.tool = info.Tool
+			}
+		}
+	}
+	out := make([]GraphEvidenceSource, 0, graph.MaxOwnToolCalls)
+	for _, key := range order {
+		p := pairs[key]
+		if p.bad || p.result == 0 || p.call == 0 || p.result < p.call || p.body == "" {
+			continue
+		}
+		out = append(out, GraphEvidenceSource{
+			Ref: p.result, Tool: p.tool, CallSeq: p.call,
+			evidence: graph.Evidence{ThreadID: caller.ThreadID, TurnID: p.turn, Seq: p.result},
+		})
+		if len(out) == graph.MaxOwnToolCalls {
+			break
+		}
+	}
+	return out, nil
+}
+
+func mergeGraphEvidenceSources(local, builtin []GraphEvidenceSource) []GraphEvidenceSource {
+	if len(builtin) == 0 {
+		return local
+	}
+	if len(local) == 0 {
+		if len(builtin) > graph.MaxOwnToolCalls {
+			return builtin[:graph.MaxOwnToolCalls]
+		}
+		return builtin
+	}
+	out := make([]GraphEvidenceSource, 0, len(local)+len(builtin))
+	i, j := 0, 0
+	for len(out) < graph.MaxOwnToolCalls && (i < len(local) || j < len(builtin)) {
+		switch {
+		case i >= len(local):
+			out = append(out, builtin[j])
+			j++
+		case j >= len(builtin):
+			out = append(out, local[i])
+			i++
+		case local[i].Ref >= builtin[j].Ref:
+			out = append(out, local[i])
+			i++
+		default:
+			out = append(out, builtin[j])
+			j++
+		}
+	}
+	return out
 }
 
 // unionEvidence appends new receipts, keeping the newest MaxEvidence entries.

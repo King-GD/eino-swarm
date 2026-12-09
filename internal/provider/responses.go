@@ -298,7 +298,7 @@ func newResponsesObserver(ctx context.Context) *responsesObserver {
 
 func (o *responsesObserver) item(item responsesItem) {
 	switch item.Type {
-	case "web_search_call", "file_search_call", "code_interpreter_call":
+	case "web_search_call", "file_search_call", "code_interpreter_call", "mcp_call":
 	default:
 		return
 	}
