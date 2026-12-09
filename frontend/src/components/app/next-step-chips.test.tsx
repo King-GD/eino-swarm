@@ -235,6 +235,59 @@ describe("NextStepChips", () => {
     expect(answerSpy).not.toHaveBeenCalled()
   })
 
+  it("preserves a quotation added while chip draft saving is in flight", async () => {
+    const threadId = "th_quote_race"
+    const key = `thread:${threadId}`
+    const records = new Map<string, ComposerDraftRecord>()
+    let releaseFirstSave!: () => void
+    let saveCalls = 0
+    vi.spyOn(api, "composerDraft").mockImplementation(async (k) => structuredClone(records.get(k) ?? {
+      key: k, revision: 0, text: "", quotes: [], files: [], state: "editing",
+    }))
+    vi.spyOn(api, "saveComposerDraft").mockImplementation((draft) => {
+      saveCalls++
+      const commit = () => {
+        const saved = { ...structuredClone(draft), revision: draft.revision + 1 }
+        records.set(draft.key, saved)
+        return structuredClone(saved)
+      }
+      if (saveCalls === 1) {
+        return new Promise<ComposerDraftRecord>((resolve) => {
+          releaseFirstSave = () => resolve(commit())
+        })
+      }
+      return Promise.resolve(commit())
+    })
+    const clearSpy = vi.spyOn(api, "deleteComposerDraft").mockImplementation(async (k, revision) => {
+      const draft: ComposerDraftRecord = { key: k, revision: revision + 1, text: "", quotes: [], files: [], state: "editing" }
+      records.set(k, draft)
+      return structuredClone(draft)
+    })
+
+    const send = vi.fn(async () => true)
+    seed({
+      activeId: threadId,
+      transcript: { ...emptyTranscript(), prediction: { items, text: items[0], turnId: "tn_1" } },
+      send,
+    })
+    render(<NextStepChips turnId="tn_1" />)
+    await waitFor(() => expect(screen.getByText(items[0]).closest("button")).not.toBeDisabled())
+
+    fireEvent.click(screen.getByText(items[0]))
+    await waitFor(() => expect(saveCalls).toBe(1))
+
+    // A quotation added via the selection menu while the chip draft save is in
+    // flight must survive completeSend rather than being cleared as delivered.
+    const session = composerDraftSession(key)
+    session.update({ quotes: [{ id: "q1", text: "quoted finding" }] })
+    releaseFirstSave()
+
+    await waitFor(() => expect(send).toHaveBeenCalledWith(items[0], undefined, { deliveryMode: "queue", skipAnswer: true, threadId }))
+    await waitFor(() => expect(session.getSnapshot().draft.state).toBe("editing"))
+    expect(clearSpy).not.toHaveBeenCalled()
+    expect(session.getSnapshot().draft.quotes).toEqual([{ id: "q1", text: "quoted finding" }])
+  })
+
   it("does not overwrite an existing unsent draft and seeds bare commands into an empty draft", async () => {
     const busyThread = "th_existing_draft"
     const busyKey = `thread:${busyThread}`

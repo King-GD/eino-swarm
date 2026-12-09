@@ -261,11 +261,15 @@ export class ComposerDraftSession {
     return this.using(async () => {
       try {
         await this.flush()
-        return { revision: this.snapshot.draft.revision, generation: this.generation }
+        return { revision: this.snapshot.draft.revision, generation }
       } catch (error) {
-        if (this.generation === generation && this.snapshot.draft.state === "sending") {
-          this.generation = this.savedGeneration
-          this.publish({ draft: { ...this.snapshot.draft, text: "", state: "editing" }, saved: !this.snapshot.conflict })
+        if (this.snapshot.draft.state === "sending") {
+          if (this.generation === generation) {
+            this.generation = this.savedGeneration
+            this.publish({ draft: { ...this.snapshot.draft, text: "", state: "editing" }, saved: !this.snapshot.conflict })
+          } else {
+            this.update({ text: "", state: "editing" })
+          }
         }
         throw error
       }
