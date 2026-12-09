@@ -37,6 +37,28 @@ describe("openai client", () => {
     expect(fetchImpl.mock.calls[0][1]?.headers).toMatchObject({ Accept: expect.any(String) })
   })
 
+  it("rejects a forbidden effort before egress and still validates a declared Thinking off response", async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse({
+      choices: [{ message: { content: "answer" }, finish_reason: "stop" }],
+      usage: { completion_tokens_details: { reasoning_tokens: 3 } },
+    }))
+    const input = {
+      model: "m",
+      reasoning: "none",
+      turns: [],
+      fetchImpl,
+      onDelta: vi.fn(),
+    }
+    await expect(streamCompletion({ ...input, provider: provider({ modelReasoningEfforts: new Map([["m", ["high"]]]) }) }))
+      .rejects.toMatchObject({ message: "reasoning_effort_unsupported" })
+    expect(fetchImpl).not.toHaveBeenCalled()
+
+    await expect(streamCompletion({ ...input, provider: provider({ modelReasoningEfforts: new Map([["m", ["none"]]]) }) }))
+      .rejects.toMatchObject({ message: "thinking_off_ignored" })
+    expect(fetchImpl).toHaveBeenCalledOnce()
+    expect(input.onDelta).not.toHaveBeenCalled()
+  })
+
   it("sends the key and refuses to echo it back in an error", async () => {
     const fetchImpl = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) =>
       jsonResponse({ error: { message: "bad key sk-test" } }, 401),

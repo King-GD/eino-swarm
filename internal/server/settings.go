@@ -36,6 +36,7 @@ type metaView struct {
 	// are missing when they are.
 	AccountModels    remote.AccountModelsState      `json:"account_models"`
 	ReasoningLevels  []string                       `json:"reasoning_levels"`
+	ModelsRevision   uint64                         `json:"models_revision"`
 	DataDir          string                         `json:"data_dir"`
 	Capabilities     map[string]bool                `json:"capabilities"`
 	Swarm            config.SwarmConfig             `json:"swarm"`
@@ -75,6 +76,7 @@ func (s *Server) getMeta(c *gin.Context) {
 		DefaultProvider: defaultProvider,
 		AccountModels:   account,
 		ReasoningLevels: config.ReasoningEfforts(),
+		ModelsRevision:  pool.CatalogRevision(),
 		DataDir:         cfg.DataDir(),
 		Capabilities: map[string]bool{
 			// The UI hides affordances it cannot deliver rather than showing
@@ -500,6 +502,10 @@ func (s *Server) putSettings(c *gin.Context) {
 				if p.Enabled != nil {
 					enabled = listedFlag(*p.Enabled)
 				}
+				reasoning := prev.ModelReasoningEfforts
+				if strings.TrimSpace(prev.BaseURL) != strings.TrimSpace(p.BaseURL) || prev.APIKey != key || prev.APIMode != apiMode {
+					reasoning = nil
+				}
 				providers = append(providers, config.Provider{
 					APIMode:                 apiMode,
 					BuiltinTools:            builtinTools,
@@ -513,6 +519,7 @@ func (s *Server) putSettings(c *gin.Context) {
 					FirstByteTimeoutSeconds: firstByte,
 					ContextWindow:           window,
 					ModelContext:            modelCtx,
+					ModelReasoningEfforts:   reasoning,
 					Enabled:                 enabled,
 				})
 			}
@@ -584,18 +591,21 @@ func (s *Server) putSettings(c *gin.Context) {
 }
 
 func (s *Server) getModels(c *gin.Context) {
-	if !s.engine.Providers().IsMock() && !s.engine.Providers().ModelPolicy().Ready {
-		c.JSON(http.StatusOK, gin.H{"models": []provider.Info{}, "default": "", "mock": false})
+	pool := s.engine.Providers()
+	revision := pool.CatalogRevision()
+	if !pool.IsMock() && !pool.ModelPolicy().Ready {
+		c.JSON(http.StatusOK, gin.H{"models": []provider.Info{}, "default": "", "mock": false, "models_revision": revision})
 		return
 	}
-	models := s.engine.Providers().List()
+	models := pool.List()
 	if models == nil {
 		models = []provider.Info{}
 	}
 	c.JSON(http.StatusOK, gin.H{
-		"models":  models,
-		"default": s.engine.Providers().DefaultProviderID(),
-		"mock":    s.engine.Providers().IsMock(),
+		"models":          models,
+		"default":         pool.DefaultProviderID(),
+		"mock":            pool.IsMock(),
+		"models_revision": revision,
 	})
 }
 

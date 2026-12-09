@@ -30,7 +30,7 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 
 - 状态：active；类型：resource / lifecycle；关联功能：`F-131`、`F-161`、`F-174`。启用图谱时，新普通回合的主管从首个请求即可调用 `update_graph`，在正常工作中记录主体和关系，并按现有待办 ID 和版本核对状态。worker、规划及已冻结为只读的回合使用 `read_graph`。答复按任务原有规则验收，图谱覆盖率不触发额外请求或延迟发布。显式提取与合并遵循 `C-057` 和 `C-059`。
 - 自动补记只处理新准入且持久完成的可写回合。服务端复用本地回放的文件及网页回执规则，使用同一来源键，清空会撤销该任务未执行的补记。待办完成需证明同一事项；通用成功和进行中的回执都不会结清待办。
-- 主动写入：宿主在事务内核对同一调用者及作用域下已完成的工具回执。省略 ID 时，只有确认存在唯一候选才自动引用。缺少证据、候选不唯一、未知 ID 或外部 URL 均返回可修正的工具反馈，不留下图谱写入。主管可用 `read_graph.sources` 取得近期回执 ID，可用 `read_graph.kind_schema` 查询所需类型的完整结构。
+- 主动写入：宿主在事务内核对同一调用者及作用域下已完成的工具回执。省略 ID 时，只有确认存在唯一候选才自动引用。缺少证据、候选不唯一、未知 ID 或外部 URL 均返回可修正的工具反馈，不留下图谱写入。主管可用 `read_graph.sources` 取得近期回执 ID，可用 `read_graph.kind_schema` 查询所需类型的完整结构。来源菜单包含本机已配对的 `tool_result`，以及带可引用正文的已完成云端 `builtin_tool`（Gateway `tool_result.v2`／`result`，或 Responses `mcp_call` 等托管输出）；仅有完成状态的云端回执不会进入来源，也不会仅凭「已完成」写入图谱。
 - 摘要：启用图谱时，请求可携带一条有界系统消息，包含 revision、按 kind 和状态的计数、至多 12 条未完成 to-do 及 12 个最新主体。摘要替换上一条，仅列标识符和属性名。普通回合未记录的结果数只供 Trace 诊断。历史补写提示词仍按原样识别为运行时消息。
 - 开关：`swarm.graph` 默认开启，回合开始时冻结可用性。关闭后新回合不挂载图谱工具和摘要，迟到写入被拒绝，已有数据和独立快照读取接口保留。旧 `graph_auto_record` 字段不再生效。
 - 实现 `internal/engine/iterations.go`、`internal/engine/graph_tools.go`、`internal/engine/graph_digest.go`、`internal/engine/graph_tool_run.go`、`internal/engine/runtime_cues.go`；验证 `internal/engine/graph_record_http_test.go`、`internal/engine/graph_tools_http_test.go`、`internal/engine/graph_tool_run_test.go`、`internal/engine/runtime_cues_test.go`、`internal/server/graph_http_test.go`、`models/graph/GraphRecord.tla`。
@@ -62,9 +62,9 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 ## C-058 Settled graph claims need evidence the host can check
 
 - 状态：active；类型：provenance / consistency；关联功能：`F-133`、`F-132`、`F-431`。`confirmed` 主体的写入需要证据；to-do 设为 `done` 需要证据，设为 `failed` 需要非空 `result`。证据是本会话事件（`thread_id` 加 `seq`）或 `http(s)` URL，或模型自己已完成工具调用的 `own_tool_call_ids`；同一批次两种证据互斥，数量有界（至多 32 条证据或 16 个自有调用）。证据不能引用 `update_graph`／`read_graph` 本身的流量。
-- 边界：宿主校验证据格式、事件作用域和自有工具调用的完成状态。新记录的事件引用由会话、回合和序号共同识别。倒带后旧事件若消失，即使其他回合重用序号，刷新读取也会标为不可用。每行保留最近 32 条不同的引用。新普通回合的主动写入使用 `C-062` 的工具回执规则。历史显式提取保留其重放语义。没有可引用的结果时，已确认主体和 `done` 待办仍整批拒绝。
+- 边界：宿主校验证据格式、事件作用域和自有工具调用的完成状态。新记录的事件引用由会话、回合和序号共同识别。倒带后旧事件若消失，即使其他回合重用序号，刷新读取也会标为不可用。每行保留最近 32 条不同的引用。新普通回合的主动写入使用 `C-062` 的工具回执规则，含可引用的云端 `builtin_tool` 正文。历史显式提取保留其重放语义。没有可引用的结果时，已确认主体和 `done` 待办仍整批拒绝。
 - 失败语义：缺证据且没有可引用的自有工具结果、未知或未完成的 `own_tool_call_ids`、混用格式正确的证据与 `own_tool_call_ids`，整批拒绝，不写入，作为可修复工具结果返回。
-- 实现 `internal/store/graph_evidence.go`、`internal/store/graph_read.go`、`internal/graph/types.go`；验证 `internal/store/graph_evidence_window_test.go`、`internal/store/graph_write_test.go`、`internal/graph/types_test.go`、`internal/engine/graph_extract_http_test.go`。
+- 实现 `internal/store/graph_evidence.go`、`internal/store/graph_evidence_builtin.go`、`internal/store/graph_read.go`、`internal/graph/types.go`；验证 `internal/store/graph_evidence_window_test.go`、`internal/store/graph_evidence_builtin_test.go`、`internal/store/graph_write_test.go`、`internal/graph/types_test.go`、`internal/engine/graph_extract_http_test.go`、`internal/engine/graph_gateway_sources_http_test.go`。
 
 ## C-057 Graph writes are versioned, atomic and replay-safe
 
@@ -513,6 +513,8 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 
 - 显式关闭思考使用 `reasoning_effort: none`，空值仍继承默认档位。Chat Completions 通用端点发送 `reasoning_effort: "none"`，智谱直连用 `thinking.type: "disabled"`，DashScope 用 `enable_thinking: false`，OpenRouter 用 `reasoning.enabled: false`。Responses 发送 `reasoning.effort: "none"`，省略 summary。端点拒绝或仍报告思考内容／非零推理 token 时，调用报告失败，保留模型及选择。关联 `F-130`、`F-170`、`F-220`、`F-230`；验证见 `internal/config/thinking_off_test.go`、`internal/provider/default_reasoning_test.go`、`internal/provider/thinking_off_test.go`、`mobile/src/lib/openai-wire.test.ts`。
 
+- 会话输入框按当前 provider 与 model 的 `reasoning_efforts` 显示档位。空列表仅提供默认档位。字段缺失时兼容旧目录，「关闭思考」标记为未验证并保留严格响应校验。路由刷新后已保存的显式档位失效时，保留原选择和草稿，由用户重新选择。PC HTTP 与配对手机在新回合送入模型前拒绝已知不兼容的档位，代码为 `reasoning_effort_unsupported`。用户选默认时，已知不兼容的全局默认档位退回模型自己的默认。关联 #218；验证见 `internal/provider/reasoning_efforts_test.go`、`internal/server/account_models_http_test.go`、`frontend/e2e/model-reasoning.spec.ts`。
+
 - 主管工具回合上限入口：桌面/Web 在主管工具回合暂停待决定或已停止时打开设置 → 集群并聚焦 `swarm.manager_max_iterations`。该入口不改写当前事件里已经给出的 `extend_by`；下一次暂停读取保存后的上限。已经继续的卡片不再重复入口。`workers_uncollected` 收取暂停和 `classification_deferred` 答复核对暂缓不提供该入口。核对暂缓的 `limit` 是已经用掉的轮数，`extend_by` 仍是当前配置；界面不能把已用轮数写成已经到达的上限。手机没有这项编辑；只有真正的上限事件说明电脑上的同一设置，核对暂缓、仅有 `awaiting_continue` 的暂停不声称它。关联 `F-130`、`F-150`、`F-170`、`F-220`；证据：`frontend/src/components/app/iteration-limit-card.test.tsx`、`frontend/src/components/app/settings-swarm.test.tsx`、`frontend/e2e/conversation.spec.ts`、`mobile/src/components/iteration-limit-card.test.tsx`、`mobile/e2e/iteration-limit.spec.ts`、`internal/engine/schedule_answer_deferred_test.go`；变更类型：Fixed。
 
 - 工具开关：桌面/Web 输入框「工具」与 Settings 写入同一份目录例外列表。保存立即发布。MCP 服务器的 `enabled` 仍只由 Settings 写入。输入框按已启用服务器的 inspect 结果列出远端工具，默认开启，把关掉的远端名字写入该服务器的 `disabled_tools`；这不改变 `enabled`，也不使会话 fingerprint 失效。直接挂载时，下一次请求撤下该远端函数；渐进披露时 `list_tools` 省略这些名字，`call_tool` 在连接前返回 `tool_switched_off`。两种情况下调用都不执行。下一次主管或 worker 模型请求只带当前仍允许的、且本回合工具表已经挂载的工具；正在进行的回合同样生效。重新勾选本回合已挂载的内置工具或直接远端工具，下一次请求恢复。本回合开始时未挂载的目录项、MCP 服务器或单个远端工具不在中途加入，下一回合重建工具表时才出现。关掉后仍到达的调用不执行原工具，结果为 `ok:false`、`code:tool_switched_off`，并带上工具名。当前回合已经生成的系统提示可以继续提到刚关掉的工具或 MCP 代理。空的过滤结果必须是非 nil 空列表，避免下一次请求被回填成回合开始时的完整列表。提供商云端 `builtin_tools` 不走这组开关。手机不新增菜单；主机上已发布的配置仍作用于之后的模型请求。inspect 失败不编造工具，也不关掉服务器。证据：`internal/engine/tool_offer.go`、`internal/engine/tool_offer_http_test.go`、`internal/engine/mcp_remote_switch_test.go`、`internal/tools/tools.go`、`internal/mcpclient/tool.go`、`frontend/src/components/app/composer-tools.tsx`、`frontend/e2e/composer-tools.spec.ts`。关联 `F-130`、`F-176`、`C-041`。
@@ -896,7 +898,7 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
   - `builtin_tools` 默认空；非空只允许 Responses。每项为完整对象，`type` 为非空字符串、不得重复，当前支持 web_search/web_search_preview/file_search/code_interpreter，嵌套参数原样保存。
   - 云端工具与实际 Agent 本地函数声明合并；只有 function_call 进入本地工具调度，云端 *_call 不能伪造成本地调用、spawn 或本地成功回执。
   - 云端调用状态同模型请求归属原 turn/agent/provider/model，保存在 `builtin_tool` 事件，并可通过一 ID Trace 重建；同请求中重复的同 ID/状态不重复计数。quiet 定时检查保持 Chat 安静，同时在 Trace Full log 保留收据。流式失败或取消不得伪造完成。
-  - PC 主管仅在已授权的 Responses 对话来源声明 `tool_events_version: "2"` 时请求网关工具事件。收到后校验响应请求 ID 与调用生命周期，立即持久化并推送公开工具名和开始、完成、失败或取消状态。同名并发调用按请求与调用 ID 独立展示。事件不执行本地工具，不额外计量模型调用。缺失或未知版本不开启。
+  - PC 主管仅在已授权的 Responses 对话来源声明 `tool_events_version: "2"` 时请求网关工具事件。收到后校验响应请求 ID 与调用生命周期，立即持久化并推送公开工具名和开始、完成、失败或取消状态。同名并发调用按请求与调用 ID 独立展示。`tool_result.v2` 正文只保留到完成回执的 `result`，供工作图谱来源引用，不进入聊天投影，也不伪造本地 `tool_call`／`tool_result`。事件不执行本地工具，不额外计量模型调用。缺失或未知版本不开启。
   - 聊天卡片标题使用网关发布的工具名（包含已生效的别名）及其状态。已批准的提示模板作为详情使用；没有模板时最多摘要两个已公开标量，优先显示文字，过长值截短，跳过无法安全呈现的超精度数字。仅别名工具可显示批准的固定说明。配对和独立手机使用同一参数摘要规则。公开事件与 PC Trace 保存原有数据。
   - 已匹配调用的 v2 `failed` 生命周期可携带公开 `error_code` 和有界 `message`。PC 保存为 `error_code` 和 `error_message`，桌面、Web、配对手机和独立手机在原工具行保留操作说明及失败详情，重开后仍可查看。工具失败是独立的调用结果，回合状态由 Responses 终态决定。
   - PC 主管收到首次有效的托管工具开始回执后，本次模型流失败不触发通用模型重试、上下文溢出重试或目标自动续跑。远端迭代上限保留为远端失败。已完成的工具仍保留其独立回执。Trace 保留本次请求 ID 和原始失败原因，迟到的 Stop 保留已解析终态。跨请求或不完整回执仍走普通模型恢复规则。已协商托管事件的请求在首字节超时时保留原错误和预算，因为该 POST 可能已抵达网关。

@@ -23,7 +23,7 @@ func (p *Pool) WorkerModel(ctx context.Context, id, modelName, effort string, re
 		return swarm.ModelBinding{}, nil, err
 	}
 	binding := swarm.ModelBinding{ProviderID: prov.ID, Model: strings.TrimSpace(prov.Model), ReasoningEffort: p.effectiveReasoningEffort(effort)}
-	builder, err := p.modelBuilder(ctx, binding.ProviderID, binding.Model, binding.ReasoningEffort, rec)
+	builder, err := p.modelBuilder(ctx, binding.ProviderID, binding.Model, binding.ReasoningEffort, false, rec)
 	if err != nil {
 		return swarm.ModelBinding{}, nil, err
 	}
@@ -45,5 +45,5 @@ func (p *Pool) RestoreWorkerModel(ctx context.Context, binding swarm.ModelBindin
 			return nil, err
 		}
 	}
-	return p.boundModelBuilder(ctx, binding.ProviderID, binding.Model, binding.ReasoningEffort, rec)
+	return p.boundModelBuilder(ctx, binding.ProviderID, binding.Model, binding.ReasoningEffort, false, rec)
 }

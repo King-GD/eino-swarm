@@ -12,6 +12,8 @@ const (
 	gatewayToolEventType  = "aigateway.tool"
 	gatewayAgentReasoning = "agent_reasoning.v2"
 	gatewayAgentOutput    = "agent_output.v2"
+	gatewayToolResult     = "tool_result.v2"
+	gatewayToolResultMax  = 32 << 10
 )
 
 type gatewayToolObserverKey struct{}
@@ -34,6 +36,9 @@ type GatewayToolLifecycle struct {
 	Message      string `json:"message,omitempty"`
 	Stage        string `json:"stage,omitempty"`
 	Arguments    string `json:"arguments,omitempty"`
+	// Result is the Gateway-approved tool output retained on completion so
+	// work-graph citations can quote the original text. Chat projections omit it.
+	Result       string `json:"result,omitempty"`
 	ErrorCode    string `json:"error_code,omitempty"`
 	ErrorMessage string `json:"error_message,omitempty"`
 }
@@ -145,6 +150,19 @@ func (s *gatewayToolStream) accept(raw string) {
 				Schema: event.Schema, EventIndex: event.EventIndex, Text: content.Text,
 			})
 			return
+		case gatewayToolResult:
+			// Keep the body for the completed receipt only. Observing it here
+			// would publish private tool output into the chat projection path.
+			if call.Agent {
+				return
+			}
+			result, ok := gatewayToolResultData(event.Data)
+			if !ok {
+				return
+			}
+			call.Result = result
+			s.active[event.CallID] = call
+			return
 		default:
 			return
 		}
@@ -199,4 +217,26 @@ func (s *gatewayToolStream) accept(raw string) {
 
 func gatewayToolIdentity(value string) bool {
 	return len(value) <= 256 && strings.TrimSpace(value) != "" && strings.IndexFunc(value, unicode.IsControl) < 0
+}
+
+func gatewayToolResultData(raw json.RawMessage) (string, bool) {
+	if len(raw) == 0 || len(raw) > gatewayToolResultMax {
+		return "", false
+	}
+	var content struct {
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(raw, &content) == nil && content.Text != "" && len(content.Text) <= gatewayToolResultMax &&
+		strings.IndexFunc(content.Text, unicode.IsControl) < 0 {
+		return content.Text, true
+	}
+	var text string
+	if json.Unmarshal(raw, &text) == nil && text != "" && len(text) <= gatewayToolResultMax &&
+		strings.IndexFunc(text, unicode.IsControl) < 0 {
+		return text, true
+	}
+	if (raw[0] == '{' || raw[0] == '[') && json.Valid(raw) && strings.IndexFunc(string(raw), unicode.IsControl) < 0 {
+		return string(raw), true
+	}
+	return "", false
 }

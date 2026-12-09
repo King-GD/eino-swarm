@@ -14,6 +14,7 @@ import other from "../../../assets/easm/other.svg"
 import person from "../../../assets/easm/person.svg"
 import repo from "../../../assets/easm/repo.svg"
 import table from "../../../assets/easm/table.svg"
+import task from "../../../assets/easm/task.svg"
 import url from "../../../assets/easm/url.svg"
 import vuln from "../../../assets/easm/vuln.svg"
 import "../../../styles/work-graph.css"
@@ -38,7 +39,11 @@ const KIND_TOKENS = new Map([
 ])
 
 export const kindToken = (kind: string) => KIND_TOKENS.get(kind) ?? "--graph-other"
-export const slotToken = (slot: number) => kindToken(KINDS[slot]?.id ?? OTHER_KIND)
+/** The task or project anchor every component hangs from. It is not a
+ *  catalog kind, so it takes the slot after the catalog's last one. */
+export const ANCHOR_SLOT = KINDS.length
+
+export const slotToken = (slot: number) => slot === ANCHOR_SLOT ? "--graph-task" : kindToken(KINDS[slot]?.id ?? OTHER_KIND)
 export const kindCssColor = (kind: string) => `hsl(var(${kindToken(kind)}))`
 
 /** White artwork drawn on the kind's colour, so a legend swatch and the subject
@@ -51,8 +56,9 @@ export const KIND_ICONS: Record<string, string> = {
 export const kindIcon = (kind: string) => KIND_ICONS[kind] ?? other
 
 /** A subject carries its palette slot, not its kind, so the canvas loads icons
- *  by slot. Unknown kinds share the catalog's last slot, which is `other`. */
-export const SLOT_ICONS: readonly string[] = KINDS.map((kind) => kindIcon(kind.id))
+ *  by slot. Unknown kinds share the catalog's last slot, which is `other`;
+ *  the anchor's icon follows it at `ANCHOR_SLOT`. */
+export const SLOT_ICONS: readonly string[] = [...KINDS.map((kind) => kindIcon(kind.id)), task]
 
 /** Resolves a token for canvas drawing, which cannot read CSS variables itself. */
 export function tokenColor(element: Element, token: string) {

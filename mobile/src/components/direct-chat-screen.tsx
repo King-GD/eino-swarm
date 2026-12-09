@@ -29,13 +29,14 @@ import {
 } from "@/lib/direct-threads"
 import { loadDirectImage, removeDirectImage, saveDirectImage, type DirectImageRef } from "@/lib/direct-images"
 import { assertGatewayImageTarget, gatewayImageTarget, generatedImageFilename, generateGatewayImage, ImageGenerationError, validateImagePrompt } from "@/lib/gateway-image"
+import { GATEWAY_MODEL_REFRESH_EVENT } from "@/lib/gateway-models"
 import { imageGenerationLabel } from "@/lib/image-generation-labels"
 import { t } from "@/lib/i18n"
 import { isModelRequestBlocked, MODEL_REQUEST_BLOCKED } from "../../../frontend/src/lib/model-request-blocked"
 import { parseSlashSubmit } from "../../../frontend/src/lib/slash-core"
 import type { CompactBlock } from "@/lib/transcript"
 import { streamCompletion } from "@/lib/openai-client"
-import { ModelCallError, redact, ResponsesTerminalError } from "@/lib/openai-wire"
+import { ModelCallError, reasoningAllowed, redact, ResponsesTerminalError } from "@/lib/openai-wire"
 import type { SavedLink } from "@/lib/store"
 import { timeAgo } from "@/lib/when"
 
@@ -113,7 +114,8 @@ export function DirectChatScreen({
   const imageAvailable = selectedProvider && gatewayImageTarget(selectedProvider)
   const retry = open && retryInput(open.messages)
   const retryID = retry ? open?.messages.at(-1)?.id : undefined
-  const canRepeat = Boolean(selectedProvider && open?.model) && !pending
+  const repeatEffortUnavailable = Boolean(open && !reasoningAllowed(selectedProvider?.modelReasoningEfforts?.get(open.model), open.reasoning))
+  const canRepeat = Boolean(selectedProvider && open?.model) && !pending && !repeatEffortUnavailable
   useEffect(() => {
     const source = activeSource.current
     if (source && !providers.some((row) => row.id === source.id && row.apiKey === source.key)) stopRef.current?.abort("stop")
@@ -198,6 +200,9 @@ export function DirectChatScreen({
       }
     }
     if (!provider || !model) throw new Error(t("account.sourceUnavailable"))
+    if (!imageCommand && !reasoningAllowed(provider.modelReasoningEfforts?.get(model), reasoning)) {
+      throw new Error(t("reason.unsupported"))
+    }
     busyRef.current = true
     setPending(true)
     const ctrl = new AbortController()
@@ -302,6 +307,9 @@ export function DirectChatScreen({
         })
       } catch (err) {
         if (err instanceof ModelCallError && err.kind === "abort") return
+        if (provider.sourceKind === "gateway" && err instanceof ModelCallError && err.message === "thinking_off_ignored") {
+          window.dispatchEvent(new Event(GATEWAY_MODEL_REFRESH_EVENT))
+        }
         if (err instanceof ImageGenerationError) {
           if (!latest.image) patch({ ...latest, image: { status: "failed", code: err.code } })
           return
@@ -384,7 +392,7 @@ export function DirectChatScreen({
                     message={message}
                     live={pending && message.id === open.messages.at(-1)?.id}
                     onEdit={message.role === "user" && !editingID ? () => setEditingID(message.id) : undefined}
-                    editDisabled={pending}
+                    editDisabled={pending || repeatEffortUnavailable}
                     onRetry={message.id === retryID && !editingID ? () => {
                       if (busyRef.current) return
                       void send("", undefined, { kind: "retry", id: message.id }).catch((error: Error) => setNotice(error.message))
@@ -456,6 +464,7 @@ export function DirectChatScreen({
         hint={notice || (selectedUnavailable ? t("account.sourceUnavailable") : undefined)}
         hideModel={account.mode === "account"}
         models={models}
+        catalogBusy={selectedProvider?.sourceKind === "gateway" && account.modelsBusy}
         onRefreshModels={account.refreshModels}
         refreshBusy={account.modelsBusy}
         refreshError={account.modelsError ? t("account.modelsFailed") : undefined}
@@ -609,6 +618,7 @@ function explain(err: unknown, secret: string): string {
     if (err.message === "gateway_access_denied") return t("account.accessDenied")
     if (err.message === "cloud_tools_model_unsupported") return t("account.webModelUnsupported")
     if (err.message === "thinking_off_ignored") return t("reason.offIgnored")
+    if (err.message === "reasoning_effort_unsupported") return t("reason.unsupported")
     if (err.message === "cloud_tools_login") return t("account.expired")
     if (err.message === "cloud_tools_denied") return t("account.webDenied")
     if (err.message === "cloud_tools_source_unavailable") return t("account.webGatewayUnavailable")

@@ -187,12 +187,19 @@ a chat model. If you later sign out, enable a provider in Settings → Models
 to start a new conversation. The composer picker groups models by provider
 and refreshes only enabled endpoints. To check an endpoint while it is off,
 open its settings and click **Discover models**. A
-thinking-level menu applies from the next turn. **Default thinking** follows
-the configured default. **Thinking off** explicitly asks the same model to
-answer without reasoning. Low, Medium and High select a reasoning level.
-If the endpoint rejects the setting or still returns reasoning, the turn
-reports an error. GLM-5.3 and GLM-5.3-Flash require thinking. A thought that is
-still streaming is not cut off by the request timeout.
+thinking-level menu applies from the next turn. It offers the explicit levels
+advertised for the selected model. With an older or undeclared model catalog,
+**Thinking off (unverified)** is still available and asks that same model to
+answer without reasoning. If the endpoint rejects that request, returns
+reasoning text or reports nonzero reasoning tokens, the turn reports an
+error. **Default thinking** uses the configured default when the route can
+accept it and otherwise uses the model's own default.
+
+When a new catalog or model selection excludes a saved level, the composer
+keeps the draft and asks you to select an available level or model before
+sending. A retry of an already failed turn retains that turn's model and
+effort. To send its message with a new choice, use edit and resend. A thought
+that is still streaming is not cut off by the request timeout.
 
 Open **Settings → Swarm → Model request timeouts** to adjust how long this
 computer waits for a model. **First-byte timeout** controls the wait for the

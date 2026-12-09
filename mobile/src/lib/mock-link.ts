@@ -7,6 +7,7 @@ import { mockEditInput } from "./mock-edit-input"
 import { insertMockGoalCompletion, mockGoalVerificationReceipt } from "./mock-goal-receipt"
 import { mockTurnID, olderThreadSeed, threadSeed, transcriptFileLinksSeed, type MockThread } from "./mock-threads"
 import { MockProductMode } from "./mock-product-mode"
+import { mockCatalogRows } from "./mock-model-catalog"
 import { MockSpeech, mockPairedVoice, mockVoicePairing, mockVoicePolicy } from "./mock-speech"
 import { MOCK_HOST, mockTickMs, mockPauseOpenMs, mockPauseClientsMs } from "./mock-link-timing"
 import { mockTaskPanelRPC, releaseMockTaskPanels, resetMockTaskPanels } from "./mock-task-panels"
@@ -822,7 +823,7 @@ export class MockLink {
         if (scenario === "legacy") return this.ok({ id, ok: false, code: "unknown_op" })
         if (scenario === "slow") await new Promise((resolve) => setTimeout(resolve, 1200))
         if (this.host.takeCatalogFailure()) return this.ok({ id, ok: false, code: "refresh_failed" })
-        return this.ok({ id, model_policy: { mode: "local", configurable: true, ready: true, scope: "local" }, models: scenario === "empty" ? [] : [{ provider_id: "walkthrough", provider_label: "Walkthrough", model: "scripted-next", default: true, label: scenario === "named-default" ? "New PC default" : undefined }], reasoning_levels: ["none", "low", "medium", "high"], web_execution_status: { preference: "auto", execution: "local", cloud_account: "sign_in_required" } })
+        return this.ok({ id, model_policy: { mode: "local", configurable: true, ready: true, scope: "local" }, models: mockCatalogRows(scenario, true), reasoning_levels: ["none", "low", "medium", "high"], web_execution_status: { preference: "auto", execution: "local", cloud_account: "sign_in_required" } })
       }
       case OpGetTimeouts:
       case OpSetTimeouts: {
@@ -849,14 +850,7 @@ export class MockLink {
           id,
           web_execution_supported: true,
           web_execution_status: { preference: "auto", execution: "local", cloud_account: "sign_in_required" },
-          models: [
-            {
-              provider_id: "walkthrough",
-              provider_label: "Walkthrough",
-              model: "scripted",
-              default: true,
-            },
-          ],
+          models: mockCatalogRows(new URLSearchParams(location.search).get("catalog"), false),
           reasoning_levels: ["none", "low", "medium", "high"],
         })
       case OpTune: {

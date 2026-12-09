@@ -8,4 +8,6 @@
   --graph-table: 148 57% 32%;
   --graph-file: 25 34% 44%;
   --graph-other: 215 17% 52%;
+  /* The task or project the picture hangs from; not a catalog kind. */
+  --graph-task: 222 47% 31%;
 }

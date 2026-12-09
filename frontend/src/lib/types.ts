@@ -382,6 +382,8 @@ export interface Attachment {
 
 export interface ModelInfo {
   capabilities?: import("./capabilities").SourceCapabilities
+  /** Explicit levels supported by this route. Omitted means unknown. */
+  reasoning_efforts?: string[]
   id: string
   provider_id: string
   provider_label: string
@@ -477,8 +479,9 @@ export interface Meta {
   configured: boolean
   default_provider: string
   account_models?: AccountModels
-  /** The thinking levels the composer offers, in order. The empty default is
-   *  rendered as "Default" and is not in this list. */
+  models_revision?: number
+  /** The host's explicit thinking levels, in order. Used when a model's
+   *  capability is unknown. The empty default is implicit. */
   reasoning_levels: string[]
   data_dir: string
   /** Moves after a restore commits. Zero before the first restore. */

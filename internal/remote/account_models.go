@@ -426,6 +426,9 @@ func (a *AccountModels) fetch(ctx context.Context, id accountIdentity) (outcome 
 	defer func() {
 		if outcome.source != nil {
 			outcome.source.SetCapabilities(boot.sourceCapabilities("preset"))
+			if !boot.configurable() {
+				outcome.source.SetConversationReasoningEfforts(boot.reasoningEfforts)
+			}
 			capability := boot.sourceCapabilities("preset")
 			if capability != nil && capability.Authorized && capability.Available && (capability.Capabilities["speech"].AudioParametersVersion == 1 || capability.Capabilities["transcription"].AudioParametersVersion == 1) && boot.clientCatalogURL != "" {
 				boot.clientCatalogRead = &accountCatalogRead{}
@@ -572,6 +575,12 @@ func boundCatalog(cat provider.Catalog) provider.Catalog {
 			}
 			out.Windows[name] = n
 		}
+		if efforts := cat.ReasoningEfforts[name]; efforts != nil {
+			if out.ReasoningEfforts == nil {
+				out.ReasoningEfforts = map[string][]string{}
+			}
+			out.ReasoningEfforts[name] = efforts
+		}
 		if kind := strings.TrimSpace(cat.Types[name]); kind != "" {
 			if out.Types == nil {
 				out.Types = map[string]string{}
@@ -592,6 +601,7 @@ type accountBootstrap struct {
 	userID, avatarURL                       string
 	profile                                 *provider.AccountProfile
 	roles                                   []provider.AccountRole
+	reasoningEfforts                        []string
 	clientCatalogURL                        string
 	clientCatalogRead                       *accountCatalogRead
 	gatewayCatalog                          *accountCatalogRef
@@ -635,6 +645,7 @@ func parseAccountBootstrap(raw []byte, origin string) (accountBootstrap, error) 
 				APIAccessEnabled bool            `json:"api_access_enabled"`
 				Profile          json.RawMessage `json:"profile"`
 				Roles            json.RawMessage `json:"roles"`
+				ReasoningEfforts json.RawMessage `json:"reasoning_efforts"`
 			} `json:"models"`
 			CapabilitiesURL string          `json:"capabilities_url"`
 			GatewayModels   json.RawMessage `json:"gateway_models"`
@@ -680,6 +691,7 @@ func parseAccountBootstrap(raw []byte, origin string) (accountBootstrap, error) 
 	}
 	out.editable, out.defaults = m.Configurable, defaults
 	out.profile, out.roles = profile, roles
+	out.reasoningEfforts = provider.ParseReasoningEfforts(m.ReasoningEfforts)
 	return out, nil
 }
 

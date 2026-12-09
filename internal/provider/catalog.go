@@ -27,6 +27,8 @@ type Catalog struct {
 	Names   []string
 	Windows map[string]int
 	Types   map[string]string
+	// A missing model is unknown. An empty list declares no explicit levels.
+	ReasoningEfforts map[string][]string
 }
 
 // Conversational keeps chat rows and rows the server never classified.
@@ -45,6 +47,12 @@ func (c Catalog) Conversational() Catalog {
 				out.Windows = map[string]int{}
 			}
 			out.Windows[name] = n
+		}
+		if efforts := c.ReasoningEfforts[name]; efforts != nil {
+			if out.ReasoningEfforts == nil {
+				out.ReasoningEfforts = map[string][]string{}
+			}
+			out.ReasoningEfforts[name] = efforts
 		}
 	}
 	if out.Names == nil {
@@ -141,8 +149,13 @@ func parseModelCatalog(raw []byte) (Catalog, error) {
 	cat := Catalog{Names: make([]string, 0, len(list.Data))}
 	seen := map[string]bool{}
 	for _, row := range list.Data {
-		id, window, kind := catalogRow(row)
-		if id == "" || seen[id] {
+		id, window, kind, efforts := catalogRow(row)
+		if id == "" {
+			continue
+		}
+		if seen[id] {
+			// Repeated IDs do not identify one unambiguous route capability.
+			delete(cat.ReasoningEfforts, id)
 			continue
 		}
 		seen[id] = true
@@ -160,27 +173,33 @@ func parseModelCatalog(raw []byte) (Catalog, error) {
 			}
 			cat.Windows[id] = window
 		}
+		if efforts != nil {
+			if cat.ReasoningEfforts == nil {
+				cat.ReasoningEfforts = map[string][]string{}
+			}
+			cat.ReasoningEfforts[id] = efforts
+		}
 	}
 	return cat, nil
 }
 
-func catalogRow(raw json.RawMessage) (string, int, string) {
+func catalogRow(raw json.RawMessage) (string, int, string, []string) {
 	var head struct {
 		ID        string `json:"id"`
 		ModelType string `json:"model_type"`
 	}
 	if err := json.Unmarshal(raw, &head); err != nil {
-		return "", 0, ""
+		return "", 0, "", nil
 	}
 	id := strings.TrimSpace(head.ID)
 	if id == "" {
-		return "", 0, ""
+		return "", 0, "", nil
 	}
 	var obj map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &obj); err != nil {
-		return id, 0, strings.TrimSpace(head.ModelType)
+		return id, 0, strings.TrimSpace(head.ModelType), nil
 	}
-	return id, windowFromObject(obj, 0), strings.TrimSpace(head.ModelType)
+	return id, windowFromObject(obj, 0), strings.TrimSpace(head.ModelType), ParseReasoningEfforts(obj["reasoning_efforts"])
 }
 
 // conversationalModelType is the server's admin classification for a catalog

@@ -69,7 +69,8 @@ type Info struct {
 	// the conversation keeps a later catalog refresh from changing the request.
 	DefaultFollowsSetting bool `json:"default_follows_setting,omitempty"`
 	// ContextWindow is this name's token limit, or 0 when nobody has said.
-	ContextWindow int `json:"context_window"`
+	ContextWindow    int       `json:"context_window"`
+	ReasoningEfforts *[]string `json:"reasoning_efforts,omitempty"`
 	// Source is SourceAccount for the signed-in server's models and
 	// SourceProvider for the user's own endpoints.
 	Source string `json:"source"`
@@ -108,7 +109,8 @@ type Pool struct {
 	account atomic.Pointer[AccountSource]
 	// localAccounts holds extra server catalogs LOCAL can switch among.
 	// Gateway mode does not list them. Signing out clears them.
-	localAccounts atomic.Pointer[localAccountList]
+	localAccounts   atomic.Pointer[localAccountList]
+	catalogRevision atomic.Uint64
 
 	capabilitiesRefresh func(context.Context) error
 	capabilitiesTrigger func()
@@ -322,6 +324,7 @@ func (p *Pool) markConversationBinding(rows []Info) []Info {
 				row.ID, row.Label, row.Model = ChoiceID(ref.ProviderID, ref.Model), ref.Model, ref.Model
 				row.Default, row.DefaultFollowsSetting, row.Ready = true, true, false
 				row.ContextWindow = p.WindowFor(ref.ProviderID, ref.Model)
+				row.ReasoningEfforts = nil
 				return append(rows, row)
 			}
 		}
@@ -379,6 +382,7 @@ func listModels(cfg *config.Config, mock bool) []Info {
 				Default:               isDefault,
 				DefaultFollowsSetting: isDefault,
 				ContextWindow:         p.WindowFor(prov.ID, name),
+				ReasoningEfforts:      publishedReasoningEfforts(prov.ModelReasoningEfforts[name]),
 				Source:                SourceProvider,
 			})
 		}
@@ -417,8 +421,13 @@ func (p *Pool) Invalidate() {
 	p.mu.Lock()
 	p.cache = map[string]model.BaseChatModel{}
 	p.requestBudgets = nil
+	p.catalogRevision.Add(1)
 	p.mu.Unlock()
 }
+
+// CatalogRevision changes when a published account or settings update
+// invalidates the pool. Clients can reload the catalog without probing models.
+func (p *Pool) CatalogRevision() uint64 { return p.catalogRevision.Load() }
 
 // ModelBuilder returns the per-agent model factory the swarm registry needs.
 // Every agent in a run shares the provider's client for a given model name
@@ -431,7 +440,13 @@ func (p *Pool) Invalidate() {
 // The mock provider is the exception: it scripts each role differently, so it
 // builds a fresh model per agent.
 func (p *Pool) ModelBuilder(ctx context.Context, id, modelName, effort string, rec Recorder) (func(role, agentID string) model.BaseChatModel, error) {
-	return p.modelBuilder(ctx, id, modelName, p.effectiveReasoningEffort(effort), rec)
+	return p.modelBuilder(ctx, id, modelName, p.effectiveReasoningEffort(effort), false, rec)
+}
+
+// ConversationModelBuilder checks the current catalog for the selected
+// conversation model before constructing its per-agent factory.
+func (p *Pool) ConversationModelBuilder(ctx context.Context, id, modelName, effort string, rec Recorder) (func(string, string) model.BaseChatModel, error) {
+	return p.modelBuilder(ctx, id, modelName, effort, true, rec)
 }
 
 func (p *Pool) effectiveReasoningEffort(effort string) string {
@@ -441,15 +456,21 @@ func (p *Pool) effectiveReasoningEffort(effort string) string {
 	return config.NormalizeReasoning(p.cfg.SwarmSnapshot().DefaultReasoningEffort)
 }
 
-// modelBuilder uses an already selected effort. In particular, restoring an
-// empty worker binding must not turn it into the installation's latest default.
-func (p *Pool) modelBuilder(ctx context.Context, id, modelName, effort string, rec Recorder) (func(role, agentID string) model.BaseChatModel, error) {
+// When checkConversationEffort is false, the caller has already selected the
+// effective effort. Restored worker bindings keep their recorded value.
+func (p *Pool) modelBuilder(ctx context.Context, id, modelName, effort string, checkConversationEffort bool, rec Recorder) (func(role, agentID string) model.BaseChatModel, error) {
 	prov, err := p.ResolveModel(id, modelName)
 	if err != nil {
 		return nil, err
 	}
 	if source := p.accountForExecution(prov.ID); source != nil && source.discoveryInterrupted && ctx.Value(recoverChatDiscoveryKey{}) == true {
 		prov, err = p.recoverChatSelection(ctx, prov, source, id, modelName)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if checkConversationEffort {
+		effort, err = p.modelReasoningEffort(prov, effort)
 		if err != nil {
 			return nil, err
 		}

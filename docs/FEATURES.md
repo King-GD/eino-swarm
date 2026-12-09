@@ -154,7 +154,7 @@ This is the current user-facing capability map. The code and tests named below a
 
 - 桌面／Web 点击停止立即显示「正在停止…」。如果停止回执先于界面收到终态，重新订阅会话事件以同步状态，同时保留草稿。关联 `C-002`。证据：`frontend/e2e/stop-response.spec.ts`。
 
-- 桌面／Web、配对手机和终端可为会话选择「关闭思考」（终端 `/reason none`）。会话保存选择，从下一轮开始发送显式关闭指令。模型仍报告思考时显示错误。关联 `C-009`、`F-220`、`F-230`。证据：`frontend/e2e/conversation.spec.ts`、`internal/remote/composer_test.go`、`internal/engine/default_reasoning_http_test.go`、`internal/provider/thinking_off_test.go`。
+- 桌面／Web 和手机按当前模型显示思考档位。旧目录中的「关闭思考」标为未验证。路由变化导致已保存档位不可用时，保留原选择及草稿，等用户重新选择。终端仍使用 `/reason none`。显式关闭后的实际响应只要报告推理内容或非零推理 token，就显示错误。关联 `C-009`、`F-220`、`F-230`。证据：`frontend/e2e/model-reasoning.spec.ts`、`internal/server/account_models_http_test.go`、`internal/provider/reasoning_efforts_test.go`、`mobile/e2e/model-refresh.spec.ts`。
 
 - 桌面/Web 输入框的「工具」把内置目录收成一组，默认展开；每个已启用的 MCP 连接单独成组，默认折叠。组标题可以折叠。筛选框按工具标题、工具名或连接名缩小列表，并展开有匹配的组。工具名和说明默认不占行，指针停在说明图标上才显示。菜单开在输入框上方，不盖住正在输入的文字，小号开关留在滚动条左侧。打开思考强度菜单会关掉工具菜单，打开工具菜单会关掉思考强度菜单。默认开启的目录项开关打开，`python_runner` 与 `screenshot` 默认关闭；远端工具默认打开。内置开关立即写入与设置页相同的 `tools.disabled`／`tools.enabled`。远端开关写入该服务器的 `disabled_tools`，不改 `enabled`。下一次主管或 worker 的模型请求按内置选择发送，正在进行的回合也一样。直接挂载的远端函数会从下一次请求撤下；渐进披露时该名字会从 `list_tools` 消失，对应 `call_tool` 返回 `tool_switched_off`。两种情况下调用都不执行。本回合已经挂载的内置工具或直接远端工具重新打开后，下一次请求恢复。本回合开始时未挂载的内置工具、服务器或单个远端工具，要到下一回合重建工具表才出现。当前回合的系统提示仍可能提到刚关掉的工具。Settings 里关掉的服务器不出现在这个菜单。菜单底部的「工具设置」打开 Settings → Tools。这一页用「内置工具」和 MCP 两个标签分开目录和连接，搜索只命中一侧时打开对应标签；编辑 MCP JSON 时右侧整栏仍是文档。inspect 失败只显示读取失败，不编造工具，也不关掉服务器。手机没有这个菜单，主机配置仍作用于之后的模型请求。提供商云端 `builtin_tools` 不在此菜单。关联 `C-009`、`C-041`、`F-176`。证据：`internal/engine/tool_offer.go`、`internal/engine/tool_offer_test.go`、`internal/engine/tool_offer_http_test.go`、`internal/engine/mcp_remote_switch_test.go`、`frontend/src/components/app/composer-tools.tsx`、`frontend/src/lib/tool-toggle.ts`、`frontend/src/lib/composer-menu.ts`、`frontend/src/components/app/composer-tools.test.tsx`、`frontend/src/components/app/composer.test.tsx`、`frontend/src/components/app/settings-tools.tsx`、`frontend/src/components/app/settings-tool-tabs.test.tsx`、`frontend/e2e/composer-tools.spec.ts`。
 
@@ -244,10 +244,10 @@ This is the current user-facing capability map. The code and tests named below a
 
 - 目的：复用任务的主体、连线和待办。主管在执行时记录事实和待办结果，新回合完成后自动补记已持久化的文件和网页工具回执。用户也可从已完成的工作中按需提取记录。说明见 [Work graph](GRAPH.md)。
 - 入口：普通主管首个请求提供 `update_graph`，可用 `read_graph` 的来源模式查询真实工具回执，或查询类型结构。主管、worker 和规划回合可读取已有图谱和待办。凭据只在按 id 读取时交给模型。用户从工作记录面板触发本地回放或语义补全。
-- 输入与输出：本地回放读取已完成回合中支持的工具证据，无需模型。语义补全读取已存答复并生成绑定原始事件的候选事实及待办。图谱原有记录可继续读取和显式合并。
+- 输入与输出：本地回放读取已完成回合中支持的工具证据，无需模型。语义补全读取已存答复并生成绑定原始事件的候选事实及待办。图谱原有记录可继续读取和显式合并。Gateway 托管工具在完成回执带可引用 `result`（或 Responses `mcp_call` 输出）时进入来源菜单，主管可据此写入有依据的主体与关系；仅有「已完成」状态不会生成图谱记录。
 - 失败表现：普通答复不会因图谱覆盖率而延迟。关闭 `swarm.graph`（`F-174`）后，新回合不挂载读取能力，提取写入被拒绝。旧的未记录计数见 `F-161`。
-- 关联契约：`C-057`、`C-059`、`C-062`；相关 `F-132`、`F-133`。
-- 实现证据：`internal/engine/graph_tools.go`、`internal/engine/graph_digest.go`、`internal/engine/graph_extract.go`。验证证据：`internal/engine/graph_tools_http_test.go`、`internal/engine/graph_record_http_test.go`、`internal/engine/graph_replay_local_http_test.go`、`models/graph/GraphRecord.tla`、`models/graph/GraphReplay.tla`。
+- 关联契约：`C-057`、`C-059`、`C-062`、`C-030`、`C-058`；相关 `F-132`、`F-133`。
+- 实现证据：`internal/engine/graph_tools.go`、`internal/engine/graph_digest.go`、`internal/engine/graph_extract.go`、`internal/store/graph_evidence.go`、`internal/store/graph_evidence_builtin.go`、`internal/provider/gateway_tool_events.go`。验证证据：`internal/engine/graph_tools_http_test.go`、`internal/engine/graph_record_http_test.go`、`internal/engine/graph_replay_local_http_test.go`、`internal/engine/graph_gateway_sources_http_test.go`、`internal/store/graph_evidence_builtin_test.go`、`models/graph/GraphRecord.tla`、`models/graph/GraphReplay.tla`。
 
 ### F-132 Graph subjects: identity, merge, versions and credentials
 
@@ -271,7 +271,7 @@ This is the current user-facing capability map. The code and tests named below a
 ### F-134 Work records panel on desktop
 
 - 目的：查看任务的发现与待办，并显式合并到项目图。
-- 入口：PC／Web 右侧“工作记录／Work records”标签；默认显示当前任务图。项目中的任务可以切换“项目图谱”，在任务视图用“合并到项目”保留一份项目记录。上方是图（泛化的 EASM 图组件），下方是有序 to-do。侧栏里的图以自身高度为最小值，待办再长也只让面板滚动，不把图压扁。点击 to-do 高亮其主体和结算它的那一批，点击主体把列表筛到与它有关的 to-do。有原文依据的独立主体也会出现在画布上。其他类型的名称若含空格、冒号、等号或括号，视为说明，不写入也不绘制；已经存下的这类名称仍不绘制，只连到它的真实主体仍画出来。有原文依据的主体可独立提交。会话面板上的“按回合写入图谱”在本地增量补录已完成回合中支持的文件和网页工具结果，引用原始回执，零模型调用。文件回执保存有证据的文件和关系。自动展开的父目录链由查询层从旧图中隐藏，单独记录的目录仍可显示，目录清单只提供明确列出的文件。回执可通过 `recorded_with` 连接同一任务的记录。分开的组各自绘制，缺少原来源的旧连线另用图例标识。在现有图上写入保留已提交记录，显式确认清空会移除本地回放无法重建的记录。“主体与关系”使用会话选择的模型，先保存有原文依据的主体，再为已保存的主体补充原文明示的关系。原有“语义补全”还可记录关系修订和待办。摘录按原始回合顺序分批直接生成。输出无效或截断时可拆分批次，图谱校验拒绝时可单独重试对应摘录。忙碌时禁用两个入口，项目视图不提供这两个操作。主体环的状态由 to-do 推导而不存储：没有 to-do 为未分析（虚线）；有 open 或 `doing` 但回合没有运行为待办（虚线）；回合运行中存在 `doing` 为流动虚线；全部结清为实线；`retracted` 为灰色。对已结清主体新增 to-do 会重新打开其环。减少动画偏好下流动环退化为静态虚线。
+- 入口：PC／Web 右侧“工作记录／Work records”标签；默认显示当前任务图。项目中的任务可以切换“项目图谱”，在任务视图用“合并到项目”保留一份项目记录。上方是图（泛化的 EASM 图组件），下方是有序 to-do。侧栏里的图以自身高度为最小值，待办再长也只让面板滚动，不把图压扁。点击 to-do 高亮其主体和结算它的那一批，点击主体把列表筛到与它有关的 to-do。有原文依据的独立主体也会出现在画布上。其他类型的名称若含空格、冒号、等号或括号，视为说明，不写入也不绘制；已经存下的这类名称仍不绘制，只连到它的真实主体仍画出来。有原文依据的主体可独立提交。会话面板上的“按回合写入图谱”在本地增量补录已完成回合中支持的文件和网页工具结果，引用原始回执，零模型调用。文件回执保存有证据的文件和关系。自动展开的父目录链由查询层从旧图中隐藏，单独记录的目录仍可显示，目录清单只提供明确列出的文件。回执可通过 `recorded_with` 连接同一任务的记录。非空图以“任务锚点”为固定根：任务视图名为“当前任务”，项目视图名为“项目图谱”，画成深靛蓝圆盘加白色剪贴板图标，不是主体，也不进类型图例。每个互相连通的组（含单独主体）用一条无箭头虚线挂到锚点，接在组内连线最多的主体上，所以后续回合新增的无关主体不会孤立，只有一组时锚点也照样显示；虚线不是已存关系，不计入关系数。缺少原来源的旧连线另用图例标识。在现有图上写入保留已提交记录，显式确认清空会移除本地回放无法重建的记录。“主体与关系”使用会话选择的模型，先保存有原文依据的主体，再为已保存的主体补充原文明示的关系。原有“语义补全”还可记录关系修订和待办。摘录按原始回合顺序分批直接生成。输出无效或截断时可拆分批次，图谱校验拒绝时可单独重试对应摘录。忙碌时禁用两个入口，项目视图不提供这两个操作。主体环的状态由 to-do 推导而不存储：没有 to-do 为未分析（虚线）；有 open 或 `doing` 但回合没有运行为待办（虚线）；回合运行中存在 `doing` 为流动虚线；全部结清为实线；`retracted` 为灰色。对已结清主体新增 to-do 会重新打开其环。减少动画偏好下流动环退化为静态虚线。
 - 输入与输出：数据来自 `F-311` 的 HTTP 快照和 `graph_updated` 事件。任务快照随 revision 刷新，项目视图定期刷新。切换范围时读取新所有者的快照。清空确认携带当时显示的所有者，过期确认返回图谱冲突。主体颜色取目录槽位的 `--easm-*` 令牌。力导向图节点显式声明命中区域（`nodePointerAreaPaint`），否则节点不可点击。节点名字只画在画布上；指针悬停不再叠加库自带的提示，所以一个节点只有一个名字。长名字在画布上截断，点开主体可以看到全名。
 - 失败表现：`swarm.graph` 关闭时标签隐藏；快照失败保留上一张图并停止立即重试，等下一次事件、重连或用户刷新。空图显示空状态；EASM 画像插件不受影响。
 - 文件和目录节点在画布上显示路径末段，点开详情可查看完整路径。侧栏、全屏和手机都根据节点缩放后的尺寸、画布可见空间和重叠情况决定显示哪些标签，优先显示悬停、选中和待办高亮的节点名称。

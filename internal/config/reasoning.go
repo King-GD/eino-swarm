@@ -2,6 +2,7 @@ package config
 
 import (
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -15,10 +16,38 @@ const (
 	ReasoningHigh    = "high"
 )
 
-// ReasoningEfforts is the ordered set of explicit levels the UI offers. The
+// ReasoningEfforts is the ordered set of explicit levels this host accepts. The
 // empty default is rendered as "Default" and is not one of these values.
 func ReasoningEfforts() []string {
 	return []string{ReasoningNone, ReasoningLow, ReasoningMedium, ReasoningHigh}
+}
+
+// KnownReasoningEfforts keeps the levels this client can send, in UI order.
+// Nil metadata is unknown, and an empty list is still a declaration.
+func KnownReasoningEfforts(values []string) []string {
+	if values == nil {
+		return nil
+	}
+	known := make([]string, 0, len(ReasoningEfforts()))
+	for _, effort := range ReasoningEfforts() {
+		if slices.Contains(values, effort) {
+			known = append(known, effort)
+		}
+	}
+	return known
+}
+
+func cleanModelReasoningEfforts(models map[string][]string) map[string][]string {
+	out := make(map[string][]string, len(models))
+	for name, values := range models {
+		if name != "" && values != nil {
+			out[name] = KnownReasoningEfforts(values)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // NormalizeReasoning maps any input to a known level, falling back to the

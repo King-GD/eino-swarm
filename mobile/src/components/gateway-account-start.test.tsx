@@ -7,7 +7,7 @@ import { setLocale, t } from "@/lib/i18n"
 
 const mocks = vi.hoisted(() => ({ account: {} as ReturnType<typeof useGatewayAccount>, discover: vi.fn() }))
 vi.mock("@/lib/use-gateway-account", () => ({ useGatewayAccount: () => mocks.account }))
-vi.mock("@/lib/openai-client", async (original) => ({ ...await original<typeof import("@/lib/openai-client")>(), discoverModels: mocks.discover }))
+vi.mock("@/lib/openai-client", async (original) => ({ ...await original<typeof import("@/lib/openai-client")>(), discoverModelCatalog: mocks.discover }))
 
 const session = { origin: "https://gateway.invalid", token: "agm_" + "a".repeat(64), user: { id: "owner", username: "User", approval_status: "approved" }, device: { id: "phone", expires_at: "2099-01-01T00:00:00Z" } }
 const bootstrap = { user: session.user, device: session.device, models: { source_id: "gateway:owner", source_kind: "gateway" as const, label: "Team", execution: "phone" as const, api_base_url: "https://gateway.invalid/v1", catalog_url: "https://gateway.invalid/v1/models", api_access_enabled: true }, pairlink: { enabled: true, hub_url: session.origin, redeem_url: session.origin + "/pairlink/v1/pairings/redeem", websocket_url: "wss://gateway.invalid/pairlink/v1/ws", info_url: session.origin + "/pairlink/v1/info" }, heartbeat_interval: 30, presence_ttl: 90 }
@@ -25,7 +25,7 @@ beforeEach(() => {
   window.addEventListener("zwai.gateway.connect", record)
   window.addEventListener("zwai.gateway.auto-connect", record)
   mocks.account = { status: "signed_out", session: null, bootstrap: undefined, hosts: [], origin: session.origin, error: undefined, busy: false, freshLogin: false, consumeFreshLogin: vi.fn(), setOrigin: vi.fn(), login: vi.fn(), refresh: vi.fn(async () => undefined), logout: vi.fn(async () => undefined), connectHost: vi.fn() }
-  mocks.discover.mockReset().mockResolvedValue(["shared-model"])
+  mocks.discover.mockReset().mockResolvedValue([{ id: "shared-model" }])
 })
 afterEach(() => {
   window.removeEventListener("zwai.gateway.connect", record)

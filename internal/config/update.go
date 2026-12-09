@@ -23,6 +23,10 @@ func cloneProvider(p Provider) Provider {
 	p.Catalog = slices.Clone(p.Catalog)
 	p.BuiltinTools = cloneToolOption(reflect.ValueOf(p.BuiltinTools)).Interface().([]map[string]any)
 	p.ModelContext = maps.Clone(p.ModelContext)
+	p.ModelReasoningEfforts = maps.Clone(p.ModelReasoningEfforts)
+	for name, efforts := range p.ModelReasoningEfforts {
+		p.ModelReasoningEfforts[name] = slices.Clone(efforts)
+	}
 	if p.Enabled != nil {
 		on := *p.Enabled
 		p.Enabled = &on

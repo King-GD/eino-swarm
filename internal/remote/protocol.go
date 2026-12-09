@@ -366,10 +366,11 @@ type ModelView struct {
 	ProviderLabel string `json:"provider_label,omitempty"`
 	// Label is the name to show when it differs from the model field. An
 	// official profile uses it so the phone does not display the alias.
-	Label                 string `json:"label,omitempty"`
-	Model                 string `json:"model"`
-	Default               bool   `json:"default,omitempty"`
-	DefaultFollowsSetting bool   `json:"default_follows_setting,omitempty"`
+	Label                 string    `json:"label,omitempty"`
+	Model                 string    `json:"model"`
+	ReasoningEfforts      *[]string `json:"reasoning_efforts,omitempty"`
+	Default               bool      `json:"default,omitempty"`
+	DefaultFollowsSetting bool      `json:"default_follows_setting,omitempty"`
 	// Ready is false when the name is a saved default the catalog no longer
 	// lists. The phone keeps it on the button instead of substituting another.
 	Ready bool `json:"ready"`

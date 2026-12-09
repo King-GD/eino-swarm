@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import {
   absorbChunk,
-  catalogNames,
+  catalogModels,
   chatRequestBody,
   completionURL,
   decodeCompletionData,
@@ -161,13 +161,16 @@ describe("openai wire", () => {
     ])
   })
 
-  it("reads model ids and ignores a duplicate", () => {
+  it("keeps a duplicate model selectable without trusting its ambiguous efforts", () => {
     expect(
-      catalogNames({
-        data: [{ id: "one" }, { id: "one" }, { id: "  " }, { id: "two" }, { nope: true }],
+      catalogModels({
+        data: [
+          { id: "one", reasoning_efforts: ["none"] }, { id: "one", reasoning_efforts: ["low"] },
+          { id: "  " }, { id: "two", reasoning_efforts: [] }, { nope: true },
+        ],
       }),
-    ).toEqual(["one", "two"])
-    expect(catalogNames({})).toEqual([])
+    ).toEqual([{ id: "one", reasoningEfforts: undefined }, { id: "two", reasoningEfforts: [] }])
+    expect(catalogModels({})).toEqual([])
   })
 
   it("appends chat deltas and stops on DONE", () => {

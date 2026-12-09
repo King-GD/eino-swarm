@@ -42,6 +42,7 @@ type AccountSource struct {
 	names        []string
 	windows      map[string]int
 	types        map[string]string
+	reasoning    map[string][]string
 	// profiled replaces the catalog with one official alias. The fields below
 	// are empty for an ordinary catalog.
 	profiled    bool
@@ -118,9 +119,15 @@ func NewAccountSource(id, label, baseURL, token string, cat Catalog) (*AccountSo
 			types[name] = kind
 		}
 	}
+	reasoning := make(map[string][]string, len(cat.ReasoningEfforts))
+	for _, name := range cat.Names {
+		if efforts := cat.ReasoningEfforts[name]; efforts != nil {
+			reasoning[name] = config.KnownReasoningEfforts(efforts)
+		}
+	}
 	return &AccountSource{
 		id: id, label: strings.TrimSpace(label), baseURL: baseURL, token: token,
-		names: append([]string(nil), cat.Names...), windows: windows, types: types,
+		names: append([]string(nil), cat.Names...), windows: windows, types: types, reasoning: reasoning,
 	}, nil
 }
 
@@ -133,6 +140,17 @@ func NewUnavailableAccountSource(id, label, baseURL, token string, configurable 
 
 // ID is the provider id conversations store for this source.
 func (s *AccountSource) ID() string { return s.id }
+
+// SetConversationReasoningEfforts attaches managed bootstrap metadata to the
+// fixed wire model. Call it before publishing the source.
+func (s *AccountSource) SetConversationReasoningEfforts(efforts []string) {
+	if efforts == nil {
+		return
+	}
+	if name := s.provider("").Model; name != "" {
+		s.reasoning[name] = config.KnownReasoningEfforts(efforts)
+	}
+}
 
 // CopyForCatalogConnection retains only this credential's still-authorized
 // connection. The copy lets refresh set publication metadata without mutating
@@ -283,7 +301,7 @@ func (s *AccountSource) provider(preferred string) config.Provider {
 		return config.Provider{
 			APIMode: s.chatAPI("conversation"), ID: s.id, Label: s.profile.label, BaseURL: s.baseURL, APIKey: s.token,
 			Model: config.OfficialModelAlias, Catalog: []string{config.OfficialModelAlias},
-			ContextWindow: s.profile.window, ModelContext: windows,
+			ContextWindow: s.profile.window, ModelContext: windows, ModelReasoningEfforts: s.reasoning,
 		}
 	}
 	names := s.conversationalNames()
@@ -305,7 +323,7 @@ func (s *AccountSource) provider(preferred string) config.Provider {
 	}
 	return config.Provider{
 		APIMode: s.chatAPI("conversation"), ID: s.id, Label: s.label, BaseURL: s.baseURL, APIKey: s.token,
-		Model: model, Catalog: names, ModelContext: windows,
+		Model: model, Catalog: names, ModelContext: windows, ModelReasoningEfforts: s.reasoning,
 	}
 }
 
@@ -393,6 +411,7 @@ func (s *AccountSource) rows(isDefault bool, preferred string) []Info {
 			Default:               isDefault && name == chosen,
 			DefaultFollowsSetting: isDefault && follows && name == chosen,
 			ContextWindow:         s.windows[name], Source: SourceAccount, CatalogGroup: s.catalogGroup,
+			ReasoningEfforts: publishedReasoningEfforts(s.reasoning[name]),
 		})
 	}
 	if isDefault && follows && chosen != "" && !chosenReady {
@@ -499,7 +518,7 @@ func (s *AccountSource) equal(o *AccountSource) bool {
 	if s == nil || o == nil {
 		return s == o
 	}
-	if s.catalogGroup != o.catalogGroup || !reflect.DeepEqual(s.audio, o.audio) {
+	if s.catalogGroup != o.catalogGroup || !reflect.DeepEqual(s.audio, o.audio) || !maps.EqualFunc(s.reasoning, o.reasoning, slices.Equal[[]string]) {
 		return false
 	}
 	if s.negotiated != o.negotiated || s.discoveryInterrupted != o.discoveryInterrupted || !reflect.DeepEqual(s.capabilities, o.capabilities) {

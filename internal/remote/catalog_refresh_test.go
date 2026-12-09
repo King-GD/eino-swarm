@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -49,7 +50,7 @@ func TestRefreshCatalogReadsCurrentUpstreamWithoutChangingConfig(t *testing.T) {
 			t.Errorf("wrong discovery request path or authentication")
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"data":[{"id":"new-a"},{"id":"new-b"},{"id":"new-a"},{"id":" "}]}`)
+		_, _ = io.WriteString(w, `{"data":[{"id":"new-a","reasoning_efforts":["none"]},{"id":"new-b","reasoning_efforts":[]},{"id":"new-a"},{"id":" "}]}`)
 	}))
 	defer server.Close()
 	e := catalogEngine(t, config.Provider{
@@ -70,7 +71,7 @@ func TestRefreshCatalogReadsCurrentUpstreamWithoutChangingConfig(t *testing.T) {
 	}
 	want := []ModelView{
 		{ProviderID: "endpoint", ProviderLabel: "Endpoint", Model: "new-a", Ready: true},
-		{ProviderID: "endpoint", ProviderLabel: "Endpoint", Model: "new-b", Ready: true},
+		{ProviderID: "endpoint", ProviderLabel: "Endpoint", Model: "new-b", Ready: true, ReasoningEfforts: &[]string{}},
 	}
 	if !reflect.DeepEqual(resp.Models, want) || requests.Load() != 1 {
 		t.Fatalf("fresh catalog=%v requests=%d", resp.Models, requests.Load())
@@ -81,6 +82,10 @@ func TestRefreshCatalogReadsCurrentUpstreamWithoutChangingConfig(t *testing.T) {
 	after, err := os.ReadFile(e.Config().Path())
 	if err != nil || !bytes.Equal(before, after) || e.Config().Models.Providers[0].Model != "removed-default" {
 		t.Fatal("read-only discovery changed configuration")
+	}
+	model, err := e.Providers().ResolveModel("endpoint", "new-b")
+	if err != nil || !errors.Is(provider.ValidateReasoningEffort(model, "none"), provider.ErrReasoningEffortUnsupported) {
+		t.Fatalf("engine did not observe the same capability as the phone: %v", err)
 	}
 	raw, _ := json.Marshal(resp)
 	if strings.Contains(string(raw), "test-only-key") || strings.Contains(string(raw), server.URL) {
