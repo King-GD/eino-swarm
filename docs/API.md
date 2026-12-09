@@ -4721,7 +4721,9 @@ receipts are durable as each event arrives. The JSON has `type: "aigateway.tool"
 one row per request and call. It stores the Gateway's public projection and
 the arguments explicitly marked for display. An argument update without a progress
 stage keeps the Started label, even when it arrives before the row first renders.
-A `tool_result.v2` data frame may carry the approved tool output. The host keeps
+A `tool_result.v2` data frame may carry the approved tool output. Frames for
+that schema are admitted up to the 32 KiB result payload plus a small JSON
+envelope; other Gateway tool event frames keep the 16 KiB bound. The host keeps
 that body on the call and persists it as `result` on the completed receipt only;
 chat projections omit it. Work-graph `read_graph({"sources":true})` lists that
 completed receipt when the body is citable, without fabricating local

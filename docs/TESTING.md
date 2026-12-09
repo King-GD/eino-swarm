@@ -10264,11 +10264,15 @@ calls from raw Responses metadata. `internal/engine/builtin_tools_test.go` drive
 actual Responses HTTP adapter and Eino manager: cloud and local declarations
 coexist; hosted calls never execute locally; usage, sources and attributed
 receipts persist once in the original turn. `internal/provider/gateway_tool_events_test.go`
-keeps `tool_result.v2` off the live chat projection until completion, and
-`internal/store/graph_evidence_builtin_test.go` with
+keeps `tool_result.v2` off the live chat projection until completion, admits
+result frames up to the 32 KiB payload limit, and
+`internal/store/graph_evidence_builtin_test.go` /
+`graph_evidence_builtin_residual_test.go` with
 `internal/engine/graph_gateway_sources_http_test.go` require that a completed
-citable Gateway/`mcp_call` body appears in `read_graph` sources and can settle
-the first `update_graph`, while status-only completion stays out of sources.
+citable Gateway/`mcp_call`/hosted-output body appears in `read_graph` sources
+and can settle the first `update_graph`, while status-only or query-only
+completion stays out of sources. Semantic clipped windows keep the full-event
+digest available after write.
 The opt-in browser test checks
 clickable sources, Trace Full log and reload through the real server with a
 keyless local Responses endpoint. Default `make e2e` remains offline scripted.
