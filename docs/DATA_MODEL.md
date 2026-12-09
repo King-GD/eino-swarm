@@ -1390,8 +1390,11 @@ not create local tool results or worker lifecycle events (`C-030`).
 
 Managed Gateway receipts can also store `agent` and `parent_call_id`. Public
 child text is stored as one `schema`, `event_index` and `text` fragment per
-receipt. The existing thread and turn scope each receipt alongside the
-Gateway request and call IDs. Historical rows without these fields remain readable.
+receipt. An ordinary hosted tool may also store `result` on the completed
+receipt when Gateway sent `tool_result.v2`; that body is for work-graph
+citations and is omitted from chat projections. The existing thread and turn
+scope each receipt alongside the Gateway request and call IDs. Historical rows
+without these fields remain readable.
 
 ### Startup restoration diagnostics (`F-110`, `C-027`)
 

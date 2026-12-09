@@ -267,7 +267,12 @@ The annotations are only present in the model request.
 `read_graph({"sources":true})` provides a lookup for refs missing from the request. It
 lists up to 16 eligible results, newest first, with their short numeric `ref`,
 tool name and original call order (`call_seq`). Ref numbers stay stable when
-newer results arrive.
+newer results arrive. Eligible results include the caller's completed local
+`tool_result` pairs and completed cloud `builtin_tool` receipts that carry a
+citable body: Gateway `aigateway.tool` completions with a `result` field from
+`tool_result.v2`, and Responses `mcp_call` (or other hosted `*_call`) items with
+substantive output details. A completed status alone is not a source and does
+not invent graph rows. Chat continues to show only the public tool lifecycle.
 For another passage, `read_graph({"sources":true,"source_ref":N})` returns
 bounded verbatim passages of that result. A legacy passage ID can still be
 used with its original `source_ref`. If supplied for an offered passage, a

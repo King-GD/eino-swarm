@@ -7,6 +7,49 @@ import (
 	"testing"
 )
 
+func TestGatewayToolResultPersistsOnCompletedReceiptOnly(t *testing.T) {
+	const request = "request"
+	var observed []GatewayToolLifecycle
+	ctx := context.WithValue(context.Background(), gatewayToolObserverKey{}, func(event GatewayToolLifecycle) {
+		observed = append(observed, event)
+	})
+	stream := newGatewayToolStream(ctx, request)
+	emit := func(fields map[string]any) {
+		t.Helper()
+		for key, value := range map[string]any{"type": "aigateway.tool", "version": "2", "request_id": request} {
+			if _, present := fields[key]; !present {
+				fields[key] = value
+			}
+		}
+		body, err := json.Marshal(fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stream.accept(string(body))
+	}
+	emit(map[string]any{"kind": "lifecycle", "call_id": "lookup", "tool_name": "inventory_lookup", "status": "started"})
+	emit(map[string]any{"kind": "data", "call_id": "lookup", "tool_name": "inventory_lookup", "status": "running",
+		"schema": "tool_arguments.v2", "default_display": true, "message": "Look up Example Org",
+		"data": map[string]string{"organization": "Example Org"}})
+	emit(map[string]any{"kind": "data", "call_id": "lookup", "tool_name": "inventory_lookup", "status": "running",
+		"schema": "tool_result.v2", "data": map[string]string{"text": "Example Org maintains example-service."}})
+	emit(map[string]any{"kind": "lifecycle", "call_id": "lookup", "tool_name": "inventory_lookup", "status": "completed"})
+	emit(map[string]any{"kind": "lifecycle", "call_id": "bare", "tool_name": "inventory_lookup", "status": "started"})
+	emit(map[string]any{"kind": "lifecycle", "call_id": "bare", "tool_name": "inventory_lookup", "status": "completed"})
+
+	if len(observed) != 5 {
+		t.Fatalf("tool_result.v2 must stay off the live projection until completion: %+v", observed)
+	}
+	if observed[0].Status != "started" || observed[1].Status != "running" || observed[1].Arguments == "" ||
+		observed[2].Status != "completed" || observed[2].Result != "Example Org maintains example-service." ||
+		observed[2].Arguments == "" {
+		t.Fatalf("completed receipt lost the citable body: %+v", observed)
+	}
+	if observed[2].Schema != "" || observed[2].Text != "" || observed[3].Result != "" || observed[4].Result != "" {
+		t.Fatalf("status-only completion invented a result body: %+v", observed)
+	}
+}
+
 func TestGatewayDelegationPreservesIndependentChannelsAndParents(t *testing.T) {
 	const request = "request"
 	var observed []GatewayToolLifecycle

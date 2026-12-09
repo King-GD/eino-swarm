@@ -30,7 +30,7 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 
 - 状态：active；类型：resource / lifecycle；关联功能：`F-131`、`F-161`、`F-174`。启用图谱时，新普通回合的主管从首个请求即可调用 `update_graph`，在正常工作中记录主体和关系，并按现有待办 ID 和版本核对状态。worker、规划及已冻结为只读的回合使用 `read_graph`。答复按任务原有规则验收，图谱覆盖率不触发额外请求或延迟发布。显式提取与合并遵循 `C-057` 和 `C-059`。
 - 自动补记只处理新准入且持久完成的可写回合。服务端复用本地回放的文件及网页回执规则，使用同一来源键，清空会撤销该任务未执行的补记。待办完成需证明同一事项；通用成功和进行中的回执都不会结清待办。
-- 主动写入：宿主在事务内核对同一调用者及作用域下已完成的工具回执。省略 ID 时，只有确认存在唯一候选才自动引用。缺少证据、候选不唯一、未知 ID 或外部 URL 均返回可修正的工具反馈，不留下图谱写入。主管可用 `read_graph.sources` 取得近期回执 ID，可用 `read_graph.kind_schema` 查询所需类型的完整结构。
+- 主动写入：宿主在事务内核对同一调用者及作用域下已完成的工具回执。省略 ID 时，只有确认存在唯一候选才自动引用。缺少证据、候选不唯一、未知 ID 或外部 URL 均返回可修正的工具反馈，不留下图谱写入。主管可用 `read_graph.sources` 取得近期回执 ID，可用 `read_graph.kind_schema` 查询所需类型的完整结构。来源菜单包含本机已配对的 `tool_result`，以及带可引用正文的已完成云端 `builtin_tool`（Gateway `tool_result.v2`／`result`，或 Responses `mcp_call` 等托管输出）；仅有完成状态的云端回执不会进入来源，也不会仅凭「已完成」写入图谱。
 - 摘要：启用图谱时，请求可携带一条有界系统消息，包含 revision、按 kind 和状态的计数、至多 12 条未完成 to-do 及 12 个最新主体。摘要替换上一条，仅列标识符和属性名。普通回合未记录的结果数只供 Trace 诊断。历史补写提示词仍按原样识别为运行时消息。
 - 开关：`swarm.graph` 默认开启，回合开始时冻结可用性。关闭后新回合不挂载图谱工具和摘要，迟到写入被拒绝，已有数据和独立快照读取接口保留。旧 `graph_auto_record` 字段不再生效。
 - 实现 `internal/engine/iterations.go`、`internal/engine/graph_tools.go`、`internal/engine/graph_digest.go`、`internal/engine/graph_tool_run.go`、`internal/engine/runtime_cues.go`；验证 `internal/engine/graph_record_http_test.go`、`internal/engine/graph_tools_http_test.go`、`internal/engine/graph_tool_run_test.go`、`internal/engine/runtime_cues_test.go`、`internal/server/graph_http_test.go`、`models/graph/GraphRecord.tla`。
@@ -62,9 +62,9 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 ## C-058 Settled graph claims need evidence the host can check
 
 - 状态：active；类型：provenance / consistency；关联功能：`F-133`、`F-132`、`F-431`。`confirmed` 主体的写入需要证据；to-do 设为 `done` 需要证据，设为 `failed` 需要非空 `result`。证据是本会话事件（`thread_id` 加 `seq`）或 `http(s)` URL，或模型自己已完成工具调用的 `own_tool_call_ids`；同一批次两种证据互斥，数量有界（至多 32 条证据或 16 个自有调用）。证据不能引用 `update_graph`／`read_graph` 本身的流量。
-- 边界：宿主校验证据格式、事件作用域和自有工具调用的完成状态。新记录的事件引用由会话、回合和序号共同识别。倒带后旧事件若消失，即使其他回合重用序号，刷新读取也会标为不可用。每行保留最近 32 条不同的引用。新普通回合的主动写入使用 `C-062` 的工具回执规则。历史显式提取保留其重放语义。没有可引用的结果时，已确认主体和 `done` 待办仍整批拒绝。
+- 边界：宿主校验证据格式、事件作用域和自有工具调用的完成状态。新记录的事件引用由会话、回合和序号共同识别。倒带后旧事件若消失，即使其他回合重用序号，刷新读取也会标为不可用。每行保留最近 32 条不同的引用。新普通回合的主动写入使用 `C-062` 的工具回执规则，含可引用的云端 `builtin_tool` 正文。历史显式提取保留其重放语义。没有可引用的结果时，已确认主体和 `done` 待办仍整批拒绝。
 - 失败语义：缺证据且没有可引用的自有工具结果、未知或未完成的 `own_tool_call_ids`、混用格式正确的证据与 `own_tool_call_ids`，整批拒绝，不写入，作为可修复工具结果返回。
-- 实现 `internal/store/graph_evidence.go`、`internal/store/graph_read.go`、`internal/graph/types.go`；验证 `internal/store/graph_evidence_window_test.go`、`internal/store/graph_write_test.go`、`internal/graph/types_test.go`、`internal/engine/graph_extract_http_test.go`。
+- 实现 `internal/store/graph_evidence.go`、`internal/store/graph_evidence_builtin.go`、`internal/store/graph_read.go`、`internal/graph/types.go`；验证 `internal/store/graph_evidence_window_test.go`、`internal/store/graph_evidence_builtin_test.go`、`internal/store/graph_write_test.go`、`internal/graph/types_test.go`、`internal/engine/graph_extract_http_test.go`、`internal/engine/graph_gateway_sources_http_test.go`。
 
 ## C-057 Graph writes are versioned, atomic and replay-safe
 
@@ -898,7 +898,7 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
   - `builtin_tools` 默认空；非空只允许 Responses。每项为完整对象，`type` 为非空字符串、不得重复，当前支持 web_search/web_search_preview/file_search/code_interpreter，嵌套参数原样保存。
   - 云端工具与实际 Agent 本地函数声明合并；只有 function_call 进入本地工具调度，云端 *_call 不能伪造成本地调用、spawn 或本地成功回执。
   - 云端调用状态同模型请求归属原 turn/agent/provider/model，保存在 `builtin_tool` 事件，并可通过一 ID Trace 重建；同请求中重复的同 ID/状态不重复计数。quiet 定时检查保持 Chat 安静，同时在 Trace Full log 保留收据。流式失败或取消不得伪造完成。
-  - PC 主管仅在已授权的 Responses 对话来源声明 `tool_events_version: "2"` 时请求网关工具事件。收到后校验响应请求 ID 与调用生命周期，立即持久化并推送公开工具名和开始、完成、失败或取消状态。同名并发调用按请求与调用 ID 独立展示。事件不执行本地工具，不额外计量模型调用。缺失或未知版本不开启。
+  - PC 主管仅在已授权的 Responses 对话来源声明 `tool_events_version: "2"` 时请求网关工具事件。收到后校验响应请求 ID 与调用生命周期，立即持久化并推送公开工具名和开始、完成、失败或取消状态。同名并发调用按请求与调用 ID 独立展示。`tool_result.v2` 正文只保留到完成回执的 `result`，供工作图谱来源引用，不进入聊天投影，也不伪造本地 `tool_call`／`tool_result`。事件不执行本地工具，不额外计量模型调用。缺失或未知版本不开启。
   - 聊天卡片标题使用网关发布的工具名（包含已生效的别名）及其状态。已批准的提示模板作为详情使用；没有模板时最多摘要两个已公开标量，优先显示文字，过长值截短，跳过无法安全呈现的超精度数字。仅别名工具可显示批准的固定说明。配对和独立手机使用同一参数摘要规则。公开事件与 PC Trace 保存原有数据。
   - 已匹配调用的 v2 `failed` 生命周期可携带公开 `error_code` 和有界 `message`。PC 保存为 `error_code` 和 `error_message`，桌面、Web、配对手机和独立手机在原工具行保留操作说明及失败详情，重开后仍可查看。工具失败是独立的调用结果，回合状态由 Responses 终态决定。
   - PC 主管收到首次有效的托管工具开始回执后，本次模型流失败不触发通用模型重试、上下文溢出重试或目标自动续跑。远端迭代上限保留为远端失败。已完成的工具仍保留其独立回执。Trace 保留本次请求 ID 和原始失败原因，迟到的 Stop 保留已解析终态。跨请求或不完整回执仍走普通模型恢复规则。已协商托管事件的请求在首字节超时时保留原错误和预算，因为该 POST 可能已抵达网关。

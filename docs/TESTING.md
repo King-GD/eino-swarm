@@ -10263,7 +10263,13 @@ boundary keeps merged refused-spawn calls paired without resurrecting discarded
 calls from raw Responses metadata. `internal/engine/builtin_tools_test.go` drives the
 actual Responses HTTP adapter and Eino manager: cloud and local declarations
 coexist; hosted calls never execute locally; usage, sources and attributed
-receipts persist once in the original turn. The opt-in browser test checks
+receipts persist once in the original turn. `internal/provider/gateway_tool_events_test.go`
+keeps `tool_result.v2` off the live chat projection until completion, and
+`internal/store/graph_evidence_builtin_test.go` with
+`internal/engine/graph_gateway_sources_http_test.go` require that a completed
+citable Gateway/`mcp_call` body appears in `read_graph` sources and can settle
+the first `update_graph`, while status-only completion stays out of sources.
+The opt-in browser test checks
 clickable sources, Trace Full log and reload through the real server with a
 keyless local Responses endpoint. Default `make e2e` remains offline scripted.
 

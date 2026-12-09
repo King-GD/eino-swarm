@@ -8,6 +8,11 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Added
 
+- Work-graph sources include Gateway-hosted tool results when the completed
+  `builtin_tool` receipt carries a citable body (`tool_result.v2` / `result`, or
+  Responses `mcp_call` output). Managers can cite that original text into
+  grounded subjects and relations; completed status alone still does not invent
+  graph rows, and chat keeps showing only the public tool lifecycle.
 - Project memory shows when notes were created, updated, activated and viewed.
   Sort by time or usage, and optionally archive inactive, low-use generated
   notes on a daily schedule.

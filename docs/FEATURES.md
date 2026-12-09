@@ -244,10 +244,10 @@ This is the current user-facing capability map. The code and tests named below a
 
 - 目的：复用任务的主体、连线和待办。主管在执行时记录事实和待办结果，新回合完成后自动补记已持久化的文件和网页工具回执。用户也可从已完成的工作中按需提取记录。说明见 [Work graph](GRAPH.md)。
 - 入口：普通主管首个请求提供 `update_graph`，可用 `read_graph` 的来源模式查询真实工具回执，或查询类型结构。主管、worker 和规划回合可读取已有图谱和待办。凭据只在按 id 读取时交给模型。用户从工作记录面板触发本地回放或语义补全。
-- 输入与输出：本地回放读取已完成回合中支持的工具证据，无需模型。语义补全读取已存答复并生成绑定原始事件的候选事实及待办。图谱原有记录可继续读取和显式合并。
+- 输入与输出：本地回放读取已完成回合中支持的工具证据，无需模型。语义补全读取已存答复并生成绑定原始事件的候选事实及待办。图谱原有记录可继续读取和显式合并。Gateway 托管工具在完成回执带可引用 `result`（或 Responses `mcp_call` 输出）时进入来源菜单，主管可据此写入有依据的主体与关系；仅有「已完成」状态不会生成图谱记录。
 - 失败表现：普通答复不会因图谱覆盖率而延迟。关闭 `swarm.graph`（`F-174`）后，新回合不挂载读取能力，提取写入被拒绝。旧的未记录计数见 `F-161`。
-- 关联契约：`C-057`、`C-059`、`C-062`；相关 `F-132`、`F-133`。
-- 实现证据：`internal/engine/graph_tools.go`、`internal/engine/graph_digest.go`、`internal/engine/graph_extract.go`。验证证据：`internal/engine/graph_tools_http_test.go`、`internal/engine/graph_record_http_test.go`、`internal/engine/graph_replay_local_http_test.go`、`models/graph/GraphRecord.tla`、`models/graph/GraphReplay.tla`。
+- 关联契约：`C-057`、`C-059`、`C-062`、`C-030`、`C-058`；相关 `F-132`、`F-133`。
+- 实现证据：`internal/engine/graph_tools.go`、`internal/engine/graph_digest.go`、`internal/engine/graph_extract.go`、`internal/store/graph_evidence.go`、`internal/store/graph_evidence_builtin.go`、`internal/provider/gateway_tool_events.go`。验证证据：`internal/engine/graph_tools_http_test.go`、`internal/engine/graph_record_http_test.go`、`internal/engine/graph_replay_local_http_test.go`、`internal/engine/graph_gateway_sources_http_test.go`、`internal/store/graph_evidence_builtin_test.go`、`models/graph/GraphRecord.tla`、`models/graph/GraphReplay.tla`。
 
 ### F-132 Graph subjects: identity, merge, versions and credentials
 

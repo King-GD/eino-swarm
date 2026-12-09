@@ -251,8 +251,15 @@ func (w *graphWriter) verifyCitationSource(ref int64) (verifiedGraphSource, erro
 		}
 	} else {
 		window.Text = event.Text
+		if event.Kind == "builtin_tool" {
+			if _, body, ok := graphBuiltinCitationBody(event); ok {
+				window.Text = body
+			} else {
+				return verified, fmt.Errorf("%w: source_refs must be distinct eligible completed results. %s", graph.ErrInvalid, graphSourceSelection)
+			}
+		}
 	}
-	verified.digest = graphTextSHA(event.Text)
+	verified.digest = graphTextSHA(window.Text)
 	if semantic && w.caller.SemanticSettlementTurnID != "" {
 		if event.TurnID != w.caller.SemanticSettlementTurnID {
 			return verified, nil
@@ -274,6 +281,11 @@ func (w *graphWriter) verifyCitationSource(ref int64) (verifiedGraphSource, erro
 				return verified, err
 			}
 			verified.settlement = len(receipt) == 1 && receipt[0].TurnID == event.TurnID && receipt[0].Seq == event.Seq
+		}
+	}
+	if event.Kind == "builtin_tool" && event.Err == "" {
+		if _, body, ok := graphBuiltinCitationBody(event); ok && !graphResultCannotSettle(body) {
+			verified.settlement = !semantic
 		}
 	}
 	return verified, nil

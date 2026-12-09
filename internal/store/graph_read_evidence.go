@@ -13,6 +13,7 @@ func markGraphEvidence(tx *gorm.DB, view *GraphView) error {
 	type receipt struct {
 		Seq    int64
 		TurnID string
+		Kind   string
 		Text   string
 	}
 	streams := make([][]graph.Evidence, 0, len(view.Subjects)+len(view.Links)+2*len(view.Todos))
@@ -65,7 +66,7 @@ func markGraphEvidence(tx *gorm.DB, view *GraphView) error {
 			if len(withSpan) == 0 {
 				query = query.Select("seq", "turn_id")
 			} else {
-				query = query.Select("seq, turn_id, CASE WHEN seq IN ? THEN text ELSE '' END AS text", withSpan)
+				query = query.Select("seq, turn_id, kind, CASE WHEN seq IN ? THEN text ELSE '' END AS text", withSpan)
 			}
 			var found []receipt
 			if err := query.Find(&found).Error; err != nil {
@@ -75,7 +76,16 @@ func markGraphEvidence(tx *gorm.DB, view *GraphView) error {
 				entry := seqs[found[i].Seq]
 				entry.actual = &found[i]
 				if entry.span {
-					entry.digest = graphTextSHA(entry.actual.Text)
+					body := entry.actual.Text
+					if found[i].Kind == "builtin_tool" {
+						if _, citation, ok := graphBuiltinCitationBody(Event{
+							Kind: found[i].Kind, Text: body, Seq: found[i].Seq, TurnID: found[i].TurnID,
+						}); ok {
+							body = citation
+						}
+					}
+					entry.digest = graphTextSHA(body)
+					entry.actual.Text = body
 				}
 				seqs[found[i].Seq] = entry
 			}

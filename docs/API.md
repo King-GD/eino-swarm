@@ -4721,6 +4721,11 @@ receipts are durable as each event arrives. The JSON has `type: "aigateway.tool"
 one row per request and call. It stores the Gateway's public projection and
 the arguments explicitly marked for display. An argument update without a progress
 stage keeps the Started label, even when it arrives before the row first renders.
+A `tool_result.v2` data frame may carry the approved tool output. The host keeps
+that body on the call and persists it as `result` on the completed receipt only;
+chat projections omit it. Work-graph `read_graph({"sources":true})` lists that
+completed receipt when the body is citable, without fabricating local
+`tool_call` / `tool_result` events. Completed status alone is not a source.
 On a failed lifecycle frame, a valid public `error_code` and bounded `message`
 are retained as `error_code` and `error_message` in the durable receipt. The
 failure detail appears on that invocation alongside its approved activity text
