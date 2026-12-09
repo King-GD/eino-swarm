@@ -27,8 +27,11 @@ export function phonePrediction(events: RemoteEvent[], detail: ThreadDetail, ena
       if (!completed) prediction = undefined
     }
     if (event.kind === "composer_prediction" && event.turn_id === latest && completed) {
+      // Pairlink projects composer_prediction.text to the plain-text first
+      // suggestion before clipping, so keep the trimmed text verbatim without
+      // re-parsing bracketed content.
       const text = event.text.trim()
-      prediction = text && !event.err ? { text, turnId: latest } : undefined
+      prediction = text && !event.err ? { items: [text], text, turnId: latest } : undefined
     }
   }
   // An older page alone cannot supersede a newer detail snapshot.

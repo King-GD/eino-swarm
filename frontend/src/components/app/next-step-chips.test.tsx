@@ -1,0 +1,246 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { afterEach, describe, expect, it, vi } from "vitest"
+
+import { api } from "@/lib/api"
+import { composerDraftSession, type ComposerDraftRecord } from "@/lib/composer-draft"
+import { dismissPrediction } from "@/lib/composer-prediction"
+import { emptyTranscript } from "@/lib/transcript"
+import { useApp } from "@/store/app"
+
+import { NextStepChips } from "./next-step-chips"
+
+const items = [
+  "Check the remaining assumptions",
+  "Export the asset inventory",
+  "Re-run the two failed panels",
+]
+
+function seed(patch: Record<string, unknown> = {}) {
+  useApp.setState({
+    activeId: undefined,
+    meta: undefined,
+    threads: [],
+    models: [],
+    creatingThread: false,
+    error: undefined,
+    transcript: emptyTranscript(),
+    status: { running: false } as never,
+    send: vi.fn(async () => true) as never,
+    setGoal: vi.fn(async () => true) as never,
+    setPlan: vi.fn(async () => true) as never,
+    compactThread: vi.fn(async () => {}) as never,
+    ...patch,
+  } as never)
+}
+
+function mockDraftStorage(initial?: Partial<ComposerDraftRecord>) {
+  const records = new Map<string, ComposerDraftRecord>()
+  if (initial?.key) {
+    records.set(initial.key, {
+      key: initial.key, revision: 0, text: "", quotes: [], files: [], state: "editing", ...initial,
+    })
+  }
+  vi.spyOn(api, "composerDraft").mockImplementation(async (key) => structuredClone(records.get(key) ?? {
+    key, revision: 0, text: "", quotes: [], files: [], state: "editing",
+  }))
+  vi.spyOn(api, "saveComposerDraft").mockImplementation(async (draft) => {
+    const saved = { ...structuredClone(draft), revision: draft.revision + 1 }
+    records.set(draft.key, saved)
+    return structuredClone(saved)
+  })
+  vi.spyOn(api, "deleteComposerDraft").mockImplementation(async (key, revision) => {
+    const draft: ComposerDraftRecord = { key, revision: revision + 1, text: "", quotes: [], files: [], state: "editing" }
+    records.set(key, draft)
+    return structuredClone(draft)
+  })
+  return { records }
+}
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  dismissPrediction(undefined)
+  useApp.setState({
+    activeId: undefined,
+    transcript: emptyTranscript(),
+    meta: undefined,
+    threads: [],
+    models: [],
+    creatingThread: false,
+    error: undefined,
+    status: {} as never,
+  })
+})
+
+describe("NextStepChips", () => {
+  it("renders shared Button primitives and sends the clicked suggestion via queued delivery", async () => {
+    const send = vi.fn(async () => true)
+    seed({ transcript: { ...emptyTranscript(), prediction: { items, text: items[0], turnId: "tn_1" } }, send })
+    render(<NextStepChips turnId="tn_1" />)
+    const buttons = screen.getAllByRole("button")
+    expect(buttons).toHaveLength(3)
+    expect(buttons[0]).toHaveAttribute("data-button-variant", "ghost")
+    fireEvent.click(screen.getByText(items[1]))
+    await waitFor(() => expect(send).toHaveBeenCalledWith(items[1], undefined, { deliveryMode: "queue" }))
+    expect(screen.queryByTestId("next-step-chips")).toBeNull()
+  })
+
+  it("dispatches command-shaped suggestions like the composer does", async () => {
+    const send = vi.fn(async () => true)
+    const setGoal = vi.fn(async () => true)
+    const setPlan = vi.fn(async () => true)
+    const compactThread = vi.fn(async () => {})
+    const commands = ["/goal keep the inventory current", "/plan split the export", "/image a status diagram"]
+    seed({
+      transcript: { ...emptyTranscript(), prediction: { items: commands, text: commands[0], turnId: "tn_1" } },
+      send, setGoal, setPlan, compactThread,
+    })
+    const { rerender } = render(<NextStepChips turnId="tn_1" />)
+    fireEvent.click(screen.getByText(commands[0]))
+    await waitFor(() => expect(setGoal).toHaveBeenCalledWith("keep the inventory current"))
+    expect(send).not.toHaveBeenCalled()
+
+    rerender(<NextStepChips key="plan" turnId="tn_1" />)
+    fireEvent.click(screen.getByText(commands[1]))
+    await waitFor(() => expect(setPlan).toHaveBeenCalledWith("split the export"))
+
+    rerender(<NextStepChips key="image" turnId="tn_1" />)
+    fireEvent.click(screen.getByText(commands[2]))
+    await waitFor(() => expect(send).toHaveBeenCalledWith(commands[2]))
+
+    useApp.setState({
+      transcript: { ...emptyTranscript(), prediction: { items: ["/compact"], text: "/compact", turnId: "tn_2" } },
+    })
+    rerender(<NextStepChips key="compact" turnId="tn_2" />)
+    fireEvent.click(screen.getByText("/compact"))
+    await waitFor(() => expect(compactThread).toHaveBeenCalledTimes(1))
+    expect(screen.queryByTestId("next-step-chips")).toBeNull()
+  })
+
+  it("persists uncertain send state when delivery acknowledgement is lost and blocks duplicate clicks", async () => {
+    const threadId = "th_uncertain_chip"
+    const key = `thread:${threadId}`
+    const { records } = mockDraftStorage()
+    const send = vi.fn(async () => false)
+    seed({
+      activeId: threadId,
+      transcript: { ...emptyTranscript(), prediction: { items, text: items[0], turnId: "tn_1" } },
+      send,
+    })
+    render(<NextStepChips turnId="tn_1" />)
+    await waitFor(() => expect(screen.getByText(items[0]).closest("button")).not.toBeDisabled())
+
+    fireEvent.click(screen.getByText(items[0]))
+    await waitFor(() => expect(records.get(key)?.state).toBe("uncertain"))
+    expect(records.get(key)?.text).toBe(items[0])
+
+    // Chips stay disabled while the uncertain draft is unresolved, preventing duplicates.
+    const button = screen.getByText(items[0]).closest("button")!
+    expect(button).toBeDisabled()
+    fireEvent.click(button)
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+
+  it("clears the durable draft after an acknowledged chip send", async () => {
+    const threadId = "th_acked_chip"
+    const key = `thread:${threadId}`
+    const { records } = mockDraftStorage()
+    const send = vi.fn(async () => true)
+    seed({
+      activeId: threadId,
+      transcript: { ...emptyTranscript(), prediction: { items, text: items[0], turnId: "tn_1" } },
+      send,
+    })
+    render(<NextStepChips turnId="tn_1" />)
+    await waitFor(() => expect(screen.getByText(items[1]).closest("button")).not.toBeDisabled())
+
+    fireEvent.click(screen.getByText(items[1]))
+    await waitFor(() => expect(send).toHaveBeenCalledWith(items[1], undefined, { deliveryMode: "queue" }))
+    await waitFor(() => expect(records.get(key)?.text).toBe(""))
+    expect(records.get(key)?.state).toBe("editing")
+  })
+
+  it("does not overwrite an existing unsent draft and seeds bare commands into an empty draft", async () => {
+    const busyThread = "th_existing_draft"
+    const busyKey = `thread:${busyThread}`
+    mockDraftStorage({ key: busyKey, text: "already typing", revision: 1 })
+    const send = vi.fn(async () => true)
+    seed({
+      activeId: busyThread,
+      transcript: { ...emptyTranscript(), prediction: { items, text: items[0], turnId: "tn_1" } },
+      send,
+    })
+    const { unmount } = render(<NextStepChips turnId="tn_1" />)
+    await waitFor(() => expect(composerDraftSession(busyKey).getSnapshot().loaded).toBe(true))
+    expect(screen.getByText(items[0]).closest("button")).toBeDisabled()
+    fireEvent.click(screen.getByText(items[0]))
+    expect(send).not.toHaveBeenCalled()
+    expect(composerDraftSession(busyKey).getSnapshot().draft.text).toBe("already typing")
+    unmount()
+
+    const emptyThread = "th_bare_cmd"
+    const emptyKey = `thread:${emptyThread}`
+    mockDraftStorage()
+    seed({
+      activeId: emptyThread,
+      transcript: { ...emptyTranscript(), prediction: { items: ["/goal", "/side check logs"], text: "/goal", turnId: "tn_2" } },
+      send,
+    })
+    render(<NextStepChips turnId="tn_2" />)
+    await waitFor(() => expect(screen.getByText("/goal").closest("button")).not.toBeDisabled())
+    fireEvent.click(screen.getByText("/goal"))
+    expect(composerDraftSession(emptyKey).getSnapshot().draft.text).toBe("/goal ")
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it("respects Escape dismissal, restoring, unavailable effort, and busy guards", () => {
+    seed({
+      transcript: { ...emptyTranscript(), prediction: { items, text: items[0], turnId: "tn_1" } },
+      meta: { startup: "restoring" } as never,
+    })
+    const { rerender } = render(<NextStepChips turnId="tn_1" />)
+    expect(screen.queryByTestId("next-step-chips")).toBeNull()
+
+    seed({
+      activeId: "th_eff",
+      threads: [{ id: "th_eff", provider_id: "p1", model: "m1", reasoning_effort: "high" }],
+      models: [{ id: "p1\tm1", provider_id: "p1", model: "m1", reasoning_efforts: ["low"] }],
+      meta: { reasoning_levels: ["low", "high"] } as never,
+      transcript: { ...emptyTranscript(), prediction: { items, text: items[0], turnId: "tn_1" } },
+    })
+    mockDraftStorage()
+    rerender(<NextStepChips turnId="tn_1" />)
+    expect(screen.getByText(items[0]).closest("button")).toBeDisabled()
+
+    dismissPrediction("tn_1")
+    rerender(<NextStepChips turnId="tn_1" />)
+    expect(screen.queryByTestId("next-step-chips")).toBeNull()
+  })
+
+  it("leaves an older turn's answer without a row", () => {
+    seed({ transcript: { ...emptyTranscript(), prediction: { items, text: items[0], turnId: "tn_2" } } })
+    render(<NextStepChips turnId="tn_1" />)
+    expect(screen.queryByTestId("next-step-chips")).toBeNull()
+    expect(screen.queryByTestId("next-step-chips-loading")).toBeNull()
+  })
+
+  it("keeps a placeholder while the suggestion is still being generated", () => {
+    seed({ transcript: { ...emptyTranscript(), predictingTurn: "tn_1" } })
+    render(<NextStepChips turnId="tn_1" />)
+    expect(screen.getByTestId("next-step-chips-loading")).toBeVisible()
+    expect(screen.queryByTestId("next-step-chips")).toBeNull()
+  })
+
+  it("stops offering suggestions once the turn is no longer idle or feature is switched off", () => {
+    const running = { ...emptyTranscript(), prediction: { items, text: items[0], turnId: "tn_1" } }
+    seed({ transcript: running, status: { running: true } as never })
+    const { rerender } = render(<NextStepChips turnId="tn_1" />)
+    expect(screen.queryByTestId("next-step-chips")).toBeNull()
+
+    seed({
+      transcript: running,
+      meta: { swarm: { composer_predictions: false } } as never,
+    })
+    rerender(<NextStepChips turnId="tn_1" />)
+    expect(screen.queryByTestId("next-step-chips")).toBeNull()
+  })
+})

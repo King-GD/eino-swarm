@@ -7129,13 +7129,14 @@ title wins, `AutoTitle` off leaves the placeholder, and naming a wait
 does not emit a conversation `title` event.
 
 It also answers as the **next-step** model (`composer-prediction`): one
-sendable line, `Continue from the latest reply`, so the PC end-to-end test
-can see the placeholder. During `go test` that call stays off unless the
-engine opts in; otherwise every turn would gain a model call and existing
-call counts would flake. `go run --mock` and Playwright still generate it.
+sendable line, `Continue from the latest reply`, recorded as a one-item JSON
+array, so the PC end-to-end test can see both the chip row and the
+placeholder. During `go test` that call stays off unless the engine opts in;
+otherwise every turn would gain a model call and existing call counts would
+flake. `go run --mock` and Playwright still generate it.
 `internal/engine/composer_prediction_test.go` is why a finished visible reply
-records the line without putting it in the message history, why `NONE` and
-errors stay in Trace, and why a new turn drops a stale line.
+records up to three suggestions without putting them in the message history,
+why `NONE` and errors stay in Trace, and why a new turn drops a stale line.
 
 It answers as a **compact summarizer** (`compact-summarizer`) and as a
 **session-memory** writer (`session-memory`) with a short briefing derived
