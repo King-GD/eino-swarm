@@ -11,6 +11,7 @@ import {
   findMatches,
   findShortcut,
   hiddenSearchText,
+  matchesProcessFind,
   paintWindow,
   revealBlockIds,
   seedQuery,
@@ -254,5 +255,68 @@ describe("revealBlockIds", () => {
       },
     })
     expect(revealBlockIds([first, second], "shared-hit")).toEqual(["t1"])
+  })
+})
+
+describe("matchesProcessFind", () => {
+  it("matches localized built-in tool titles and mapped gateway tool cards in the active locale", () => {
+    const readTool = block({
+      id: "t-read",
+      kind: "tool",
+      text: "read",
+      tool: { callId: "c1", name: "read", args: "{}", pending: false },
+    })
+    expect(matchesProcessFind(readTool, "读取文件", new Set(), "zh")).toBe(true)
+    expect(matchesProcessFind(readTool, "read", new Set(), "zh")).toBe(true)
+    expect(matchesProcessFind(readTool, "读取文件", new Set(), "en")).toBe(false)
+
+    const mapped = block({
+      id: "c-icp",
+      kind: "notice",
+      text: "data_005 · Completed",
+      cloudTool: {
+        type: "aigateway.tool",
+        tool_name: "data_005",
+        status: "failed",
+        arguments: '{"value":"Sample Industries","limit":50}',
+        error_message: "Gateway timed out",
+      },
+    })
+    expect(matchesProcessFind(mapped, "check icp filing information", new Set(), "en")).toBe(true)
+    expect(matchesProcessFind(mapped, "核对备案信息", new Set(), "zh")).toBe(true)
+    expect(matchesProcessFind(mapped, "sample industries", new Set(), "en")).toBe(true)
+    expect(matchesProcessFind(mapped, "gateway timed out", new Set(), "en")).toBe(true)
+    expect(matchesProcessFind(mapped, "data_005", new Set(), "en")).toBe(false)
+
+    const titleOnly = block({
+      id: "c-login",
+      kind: "notice",
+      text: "behavior_005 · Completed",
+      cloudTool: {
+        type: "aigateway.tool",
+        tool_name: "behavior_005",
+        status: "completed",
+        arguments: '{"secret_param":"hidden-value"}',
+      },
+    })
+    expect(matchesProcessFind(titleOnly, "查看登录记录", new Set(), "zh")).toBe(true)
+    expect(matchesProcessFind(titleOnly, "view sign-in history", new Set(), "en")).toBe(true)
+    expect(matchesProcessFind(titleOnly, "hidden-value", new Set(), "en")).toBe(false)
+
+    const unmappedExpanded = block({
+      id: "c-unmapped",
+      kind: "notice",
+      text: "Company lookup · Completed",
+      cloudTool: {
+        type: "aigateway.tool",
+        tool_name: "Company lookup",
+        status: "completed",
+        arguments: '{"organization":"Sample Industries","region":"north"}',
+      },
+    })
+    expect(revealBlockIds([unmappedExpanded], "north")).toEqual(["c-unmapped"])
+    expect(revealBlockIds([unmappedExpanded], "n")).toEqual([])
+    expect(matchesProcessFind(unmappedExpanded, "north", new Set(["c-unmapped"]), "en")).toBe(true)
+    expect(matchesProcessFind(unmappedExpanded, "north", new Set(), "en")).toBe(false)
   })
 })

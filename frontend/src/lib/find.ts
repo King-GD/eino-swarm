@@ -1,3 +1,6 @@
+import { gatewayToolPublicInput, gatewayToolQuery } from "./cloud-tool-arguments"
+import { gatewayToolDisplay, gatewayToolHeading } from "./cloud-tool"
+import { toolDisplayName, type Locale } from "./i18n"
 import { speechText } from "./speech-text"
 import type { Block } from "./transcript"
 
@@ -170,6 +173,10 @@ export function hiddenSearchText(block: Block): string {
   if (block.kind === "tool" && block.tool) {
     return [block.tool.args, block.tool.result ?? ""].filter(Boolean).join("\n")
   }
+  if (!block.quiet && block.cloudTool?.type === "aigateway.tool" && !gatewayToolDisplay(block.cloudTool)) {
+    const raw = typeof block.cloudTool.arguments === "string" ? block.cloudTool.arguments : ""
+    return gatewayToolPublicInput(raw).expanded ?? ""
+  }
   return ""
 }
 
@@ -188,13 +195,50 @@ export function revealBlockIds(blocks: Block[], query: string): string[] {
 
 const answerFindText = new WeakMap<Block, string>()
 
+function cloudToolFindText(block: Block, locale: Locale): string {
+  const tool = block.cloudTool
+  if (block.quiet || !tool) return ""
+  const gateway = tool.type === "aigateway.tool"
+  const display = gatewayToolDisplay(tool)
+  const heading = gatewayToolHeading(tool, locale)
+  const raw = gateway && typeof tool.arguments === "string" ? tool.arguments : ""
+  const input = display ? undefined : gatewayToolPublicInput(raw)
+  const details = display
+    ? gatewayToolQuery(raw, display, locale)
+    : (gateway && typeof tool.message === "string" && tool.message) ||
+      (typeof tool.description === "string" ? tool.description : "")
+  const diagnostic = gateway && tool.status === "failed"
+    ? (typeof tool.error_message === "string" && tool.error_message) ||
+      (typeof tool.error_code === "string" && tool.error_code)
+    : ""
+  return [
+    display?.title[locale] ?? heading?.name,
+    details,
+    input?.inline,
+    heading?.status,
+    diagnostic,
+    typeof tool.provider_id === "string" ? tool.provider_id : "",
+  ].filter(Boolean).join("\n").toLowerCase()
+}
+
 /** Find can reveal loaded process text. Deferred detail has no searchable body. */
-export function matchesProcessFind(block: Block, needle: string, revealIds: Set<string>): boolean {
+export function matchesProcessFind(
+  block: Block,
+  needle: string,
+  revealIds: Set<string>,
+  locale: Locale = "en",
+): boolean {
   if (block.historyWork) return false
   if (block.kind === "reasoning") return revealIds.has(block.id)
   if (block.kind === "tool") {
+    const name = block.tool?.name
     return revealIds.has(block.id) || (
-      needle.length >= FIND_REVEAL_MIN && Boolean(block.tool?.name.toLowerCase().includes(needle))
+      needle.length >= FIND_REVEAL_MIN && Boolean(
+        name && (
+          name.toLowerCase().includes(needle) ||
+          toolDisplayName(name, locale).toLowerCase().includes(needle)
+        ),
+      )
     )
   }
   if (block.kind === "question" && block.question) {
@@ -204,6 +248,13 @@ export function matchesProcessFind(block: Block, needle: string, revealIds: Set<
       prompt.toLowerCase().includes(needle) ||
       answers?.[id]?.toLowerCase().includes(needle),
     )
+  }
+  if (block.cloudTool) {
+    if (block.quiet) return false
+    if (revealIds.has(block.id) || cloudToolFindText(block, locale).includes(needle)) return true
+    if (gatewayToolDisplay(block.cloudTool)) {
+      return block.gatewayChildren?.some((child) => matchesProcessFind(child, needle, revealIds, locale)) ?? false
+    }
   }
   if (block.text.toLowerCase().includes(needle)) return true
   if (block.kind === "answer") {
@@ -215,5 +266,5 @@ export function matchesProcessFind(block: Block, needle: string, revealIds: Set<
     }
     return plain.includes(needle)
   }
-  return block.gatewayChildren?.some((child) => matchesProcessFind(child, needle, revealIds)) ?? false
+  return block.gatewayChildren?.some((child) => matchesProcessFind(child, needle, revealIds, locale)) ?? false
 }

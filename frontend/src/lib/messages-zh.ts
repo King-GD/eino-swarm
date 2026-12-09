@@ -1,3 +1,4 @@
+import { toolNamesZh } from "./messages-tool-names"
 import { welcomeZh } from "./messages-welcome"
 import { imageGenerationZh } from "./messages-image-generation"
 import { modelSettingsZh } from "./messages-model-settings"
@@ -26,6 +27,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   ...modelPolicyZh,
   ...imageGenerationZh,
   ...modelSettingsZh,
+  ...toolNamesZh,
   ...speechZh,
   ...backupZh,
   ...graphZh,
@@ -497,8 +499,9 @@ export const zh: { [K in keyof typeof en]: string } = {
   "transcript.agentEmpty": "这个代理还没有产出任何内容。",
   "transcript.agentLoading": "正在加载这个代理的记录…",
   "transcript.waitingFor": "正在等待 {n} 个子代理",
-  "transcript.waitEnded": "本次等待已结束",
-  "transcript.waitFailed": "本次等待失败",
+  "transcript.waitEnded": "已完成",
+  "transcript.waitFailed": "获取子代理状态失败",
+  "transcript.waitTimeout": "等待超时",
   "transcript.waitCompleted": "{done}/{total} 已成功完成",
   "transcript.answerStart": "回到回答开头",
   "transcript.collectingWait": "正在收回子代理结果",

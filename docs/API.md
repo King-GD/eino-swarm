@@ -4733,6 +4733,9 @@ the desktop manager requests live tool lifecycle events. These `builtin_tool`
 receipts are durable as each event arrives. The JSON has `type: "aigateway.tool"`,
 `request_id`, `id` (call ID), `tool_name` and `status`. The transcript updates
 one row per request and call. It stores the Gateway's public projection and
+the arguments explicitly marked for display. An accepted argument update sets
+the call to running. A recognized progress stage can refine the running label.
+A `tool_result.v2` data frame may carry the approved tool output. The host keeps
 the arguments explicitly marked for display. An argument update without a progress
 stage keeps the Started label, even when it arrives before the row first renders.
 A `tool_result.v2` data frame may carry the approved tool output. Frames for
@@ -4744,9 +4747,13 @@ completed receipt when the body is citable, without fabricating local
 `tool_call` / `tool_result` events. Completed status alone is not a source.
 On a failed lifecycle frame, a valid public `error_code` and bounded `message`
 are retained as `error_code` and `error_message` in the durable receipt. The
-failure detail appears on that invocation alongside its approved activity text
-or arguments, on the live stream and after reopening. The enclosing Responses
-terminal independently determines the turn outcome.
+failure detail appears on visible tool rows on the live stream and after
+reopening. Desktop and Web conversation views use the published FOFA alias in
+`tool_name` to select a local title and query template. Query templates read
+values by parameter name from the display-approved `tool_arguments.v2` `data`
+object. The receipt retains the published alias and parameters for Trace,
+including title-and-status-only calls whose parameters are omitted from chat. The enclosing Responses terminal
+independently determines the turn outcome.
 
 Gateway delegation receipts carry optional `agent: true` and `parent_call_id`.
 For public delegated reasoning and output, each durable `builtin_tool` receipt

@@ -1,3 +1,4 @@
+import { toolDisplayName } from "@/lib/i18n"
 import { SpeechReadButton } from "./speech-read-button"
 import { IterationLimitCard } from "./iteration-limit-card"
 import { BackoffNotice } from "./backoff-notice"
@@ -64,7 +65,7 @@ import { afterImeSettles, enterSendsMessage } from "@/lib/ime"
 import { displayQuotedText, formatQuotedMessage, parseQuotedMessage } from "@/lib/quote"
 import { agentRosterLabel, agentRosterText } from "@/lib/agent-label"
 import { useRetryInput } from "@/lib/use-retry-input"
-import { useT } from "@/lib/use-t"
+import { useT, type Translate } from "@/lib/use-t"
 import { Textarea } from "@/components/ui/textarea"
 import type { AgentState, Block, Pulse, TranscriptState } from "@/lib/transcript"
 import { MANAGER_ID, liveWorkers, splitQueuedSteers } from "@/lib/transcript"
@@ -295,6 +296,7 @@ export function Transcript({
                 key={sliceKey}
                 blocks={turnBlocks}
                 turn={turn}
+                revealIds={revealIds}
                 live={live}
                 shared={shared}
                 activity={live ? activity : undefined}
@@ -311,7 +313,7 @@ export function Transcript({
                     threadId={threadId}
                     reveal={revealHistory || revealIds.has(b.id) || (
                       live && b.kind === "question" && b.question?.answers !== undefined &&
-                      findNeedle !== "" && matchesProcessFind(b, findNeedle, revealIds)
+                      findNeedle !== "" && matchesProcessFind(b, findNeedle, revealIds, t.locale)
                     )}
                     onReadAnswer={unpin}
                     finalAnswer={b.id === finalAnswerId}
@@ -505,7 +507,7 @@ const BlockView = memo(function TranscriptBlockView({
         const lastAnswer = responseClockBlockId(block.gatewayChildren)
         return (
           <div data-testid="gateway-agent-activity" className="my-2 min-w-0 border-l-2 border-border pl-3">
-            <CloudToolNotice block={block} />
+            <CloudToolNotice block={block} reveal={reveal} />
             {block.gatewayChildren.map((row) => (
               <BlockView
                 key={row.id}
@@ -521,7 +523,7 @@ const BlockView = memo(function TranscriptBlockView({
           </div>
         )
       }
-      if (block.cloudTool) return <CloudToolNotice block={block} />
+      if (block.cloudTool) return <CloudToolNotice block={block} reveal={reveal} />
       return isScheduleNotice(block) ? <ScheduleNotice block={block} /> : <CompactNotice block={block} />
 
     case "title":
@@ -638,6 +640,15 @@ function Answer({ block, threadId, showClock, finalAnswer, completion, onReadAns
   )
 }
 
+function waitResultLabel(raw: string | undefined, t: Translate): string {
+  try {
+    if (JSON.parse(raw ?? "")?.timed_out === true) return t("transcript.waitTimeout")
+  } catch {
+    // Older receipts may omit the worker snapshot.
+  }
+  return t("transcript.waitEnded")
+}
+
 export function WaitProgress({
   elapsed,
   block,
@@ -676,7 +687,7 @@ export function WaitProgress({
         <MarqueeText
           active={false}
           text={
-            !pending ? t(tool?.failed ? "transcript.waitFailed" : "transcript.waitEnded") : waiting > 0
+            !pending ? (tool?.failed ? t("transcript.waitFailed") : waitResultLabel(tool?.result, t)) : waiting > 0
               ? t("transcript.waitingFor", {
                   n: waiting,
                   s: waiting === 1 ? "" : "s",
@@ -707,7 +718,7 @@ export function WaitProgress({
               <MarqueeText
                 text={
                   a.status === "running"
-                    ? a.activity || t("transcript.workingEllipsis")
+                    ? toolDisplayName(a.activity, t.locale) || t("transcript.workingEllipsis")
                     : a.status === "done"
                       ? t("status.done")
                       : a.status === "failed"
@@ -777,7 +788,7 @@ function SpawnRow({
       </span>
       <StatusDot status={live?.status ?? "running"} />
       <MarqueeText
-        text={live?.activity ?? ""}
+        text={toolDisplayName(live?.activity ?? "", t.locale)}
         active={live?.status === "running"}
         className="text-(length:--chrome-font-size) text-muted-foreground"
       />

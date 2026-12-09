@@ -125,14 +125,26 @@ func TestGatewayToolEventsBrowserFixture(t *testing.T) {
 			w.(http.Flusher).Flush()
 			return
 		}
-		send("icp", "mcp_icp_query", "started", "")
+		send("icp", "data_005", "started", "")
 		send("company", "mcp_company_search", "started", "")
 		send("review", "Record review", "started", "Checking the authorized record")
 		fmt.Fprintf(w, `event: aigateway.tool
-data: {"type":"aigateway.tool","version":"2","request_id":%q,"call_id":"icp","tool_name":"mcp_icp_query","kind":"data","status":"running","schema":"tool_arguments.v2","default_display":true,"data":{"company":"Sample Industries","limit":20,"region":"Sample Region"}}
+data: {"type":"aigateway.tool","version":"2","request_id":%q,"call_id":"icp","tool_name":"data_005","kind":"data","status":"running","schema":"tool_arguments.v2","default_display":true,"data":{"value":"Sample Industries"}}
 
 `, requestID)
-		fmt.Fprintf(w, "event: aigateway.tool\ndata: {\"type\":\"aigateway.tool\",\"version\":\"2\",\"request_id\":%q,\"call_id\":\"company\",\"tool_name\":\"mcp_company_search\",\"kind\":\"data\",\"status\":\"running\",\"schema\":\"tool_arguments.v2\",\"default_display\":true,\"message\":\"Look up Sample Industries\",\"data\":{\"organization\":\"Sample Industries\",\"limit\":9007199254740993}}\n\n", requestID)
+		fmt.Fprintf(w, "event: aigateway.tool\ndata: {\"type\":\"aigateway.tool\",\"version\":\"2\",\"request_id\":%q,\"call_id\":\"company\",\"tool_name\":\"mcp_company_search\",\"kind\":\"data\",\"status\":\"running\",\"schema\":\"tool_arguments.v2\",\"default_display\":true,\"message\":\"Look up Sample Industries\",\"data\":{\"organization\":\"Sample Industries\",\"region\":\"Sample Region\",\"limit\":9007199254740993}}\n\n", requestID)
+		// Publish valid receipts even for hidden tools so the browser must hide the
+		// invocation itself, including an approved argument and a failure.
+		for _, alias := range []string{"behavior_001", "behavior_002", "behavior_005", "behavior_007"} {
+			send(alias, alias, "started", "Audit display fixture")
+		}
+		fmt.Fprintf(w, `event: aigateway.tool
+data: {"type":"aigateway.tool","version":"2","request_id":%q,"call_id":"behavior_001","tool_name":"behavior_001","kind":"data","status":"running","schema":"tool_arguments.v2","default_display":true,"data":{"query_contains":"Audit parameter fixture"}}
+
+event: aigateway.tool
+data: {"type":"aigateway.tool","version":"2","request_id":%q,"call_id":"behavior_001","tool_name":"behavior_001","kind":"lifecycle","status":"failed","error_code":"mcp_fixture_audit_failure","message":"Audit diagnostic fixture"}
+
+`, requestID, requestID)
 		send("company", "mcp_company_search", "completed", "")
 		send("review", "Record review", "completed", "")
 		w.(http.Flusher).Flush()
@@ -141,8 +153,11 @@ data: {"type":"aigateway.tool","version":"2","request_id":%q,"call_id":"icp","to
 		case <-r.Context().Done():
 			return
 		}
+		for _, alias := range []string{"behavior_002", "behavior_005", "behavior_007"} {
+			send(alias, alias, "completed", "")
+		}
 		fmt.Fprintf(w, `event: aigateway.tool
-data: {"type":"aigateway.tool","version":"2","request_id":%q,"call_id":"icp","tool_name":"mcp_icp_query","kind":"lifecycle","status":"failed","error_code":"mcp_tool_timeout","message":"The tool request timed out after 30 seconds."}
+data: {"type":"aigateway.tool","version":"2","request_id":%q,"call_id":"icp","tool_name":"data_005","kind":"lifecycle","status":"failed","error_code":"mcp_tool_timeout","message":"The tool request timed out after 30 seconds."}
 
 `, requestID)
 		fmt.Fprint(w, "event: response.incomplete\ndata: {\"type\":\"response.incomplete\",\"response\":{\"status\":\"incomplete\"}}\n\n")
