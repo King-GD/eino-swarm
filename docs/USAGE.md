@@ -269,9 +269,15 @@ In the Chinese interface, built-in tool groups, titles, and descriptions
 appear in Chinese. Settings search matches the translated text and tool IDs
 such as `read`. MCP tool names and descriptions come from their servers.
 
-After a visible reply, one likely next message can appear as the placeholder.
-The input grows to show wrapped suggestions, up to the same height limit as a
-typed draft. Tab inserts the suggestion into the draft. Enter sends the draft.
+After a visible reply, up to three suggested next messages appear as chips
+under the latest idle answer. Click a chip to dispatch a slash command or send
+a queued follow-up without overwriting an unsent draft; a lost acknowledgement
+preserves an uncertain draft in the composer. Older answers do not show chips,
+and the row disappears once you carry on or press Escape. A skeleton holds the
+place while suggestions are being generated. The first suggestion also becomes
+the placeholder of an empty input: the input grows to show a wrapped
+suggestion, up to the same height limit as a typed draft. Tab inserts it into
+the draft. Enter sends the draft.
 Enable **Suggest a next step** under **Settings → Models → Optional AI
 features**.
 
@@ -1549,6 +1555,21 @@ functions, and appear in the same turn's Trace. Web sources remain clickable
 in answers. Paired phone sessions using the PC inherit its provider
 configuration. Independent phone direct chat has its own configuration. See
 [provider cloud tools](CONFIG.md#provider-cloud-tools).
+
+Desktop chat tool rows and the live activity summary use the interface language for known tool names. External tool names retain their published labels. Trace keeps the tool IDs. A successful wait shows **Completed**. Expand it to see worker results. Timeouts and failed waits have their own labels.
+
+Desktop and Web Gateway tool cards show the tool title, any query description,
+and the status together. An available failure diagnostic appears below them.
+On failure, the cloud icon turns red against the standard card background and
+border. For a recognized FOFA alias, the card uses the interface language for
+the title and fills the query template with the public parameter value. A
+tool with a parameter and no template shows the value itself. A tool without a
+parameter, or a call without that value, has no query line. For other Gateway
+tools, the card shows the public wording and inputs supplied by the Gateway.
+Configured parameterless aliases (including account/audit tools and sub-agent
+aliases) render title-and-status-only cards (plus any failure diagnostic)
+without parameters or collapsible tool input. Trace retains the published
+receipts.
 
 When a third-party Gateway conversation delegates work, each child has its
 own section in the conversation. Expand its thought to read the published

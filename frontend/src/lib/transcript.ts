@@ -16,7 +16,7 @@ import {
 import { parseReview, reviewNotice } from "./transcript-review"
 import { backoffBlocks, rewindBackoff, type BackoffContext } from "./transcript-backoff-blocks"
 import { recordRecovery, type RecoveryEvent } from "./transcript-recovery"
-import { applyComposerPredictionEvent, type ComposerPrediction } from "./composer-prediction"
+import { applyComposerPredictionEvent, armsPredicting, type ComposerPrediction } from "./composer-prediction"
 import { traceOnlyBlock } from "./transcript-trace"
 import { askWaitCard, applyAskWait, type AskCard } from "./transcript-ask"
 import { isPlanEvent, planNotice } from "./transcript-plan"
@@ -251,8 +251,12 @@ export interface TranscriptState {
    *  deltas stay dropped until the replacement `user_message` arrives. */
   rewindCut?: { from: number; through: number; live: boolean }
   recoveryEvents?: RecoveryEvent[]
-  /** Latest next-step placeholder. Omitted when there is none. */
+  /** Latest next-step suggestion. Omitted when there is none. */
   prediction?: ComposerPrediction
+  /** The turn whose suggestion is still being generated. Cleared by that
+   *  turn's own answer, accepted or declined, and by anything that moves the
+   *  conversation on. */
+  predictingTurn?: string
 }
 
 export function emptyTranscript(): TranscriptState {
@@ -292,6 +296,7 @@ export function reduceEvent(
     recoveryEvents: state.recoveryEvents,
   }
   if (state.prediction) next.prediction = state.prediction
+  if (state.predictingTurn) next.predictingTurn = state.predictingTurn
   applyComposerPredictionEvent(next, ev)
   if (recordRecovery(next, ev)) return next
   if (applyScheduleEvent(next, ev)) return sealQuietTurns(next, ev)
@@ -664,14 +669,20 @@ export function reduceEvent(
     case "error": {
       const failed = ev.kind === "error"
       const cancelled = failed && (ev.err === "interrupted" || ev.err === "stopped before collecting worker results")
+      // A worker's terminal event is not this conversation's answer: only the
+      // manager's own finish closes the turn and can own a suggestion.
+      const managerTerminal = !rosterOnly && (!ev.agent_id || ev.agent_id === MANAGER_ID) && (!ev.role || ev.role === MANAGER_ID)
       upsertTurn(next, ev.turn_id, {
         status: cancelled ? "cancelled" : failed ? "error" : "done",
         endedAt: ev.created_at,
         final: ev.text,
         error: ev.err,
-        ...(!rosterOnly && (!ev.agent_id || ev.agent_id === MANAGER_ID) && (!ev.role || ev.role === MANAGER_ID)
-          ? { completedSeq: ev.seq } : {}),
+        ...(managerTerminal ? { completedSeq: ev.seq } : {}),
       })
+      // The engine asks for a next-step suggestion right after a clean manager
+      // finish. Arm the placeholder for that window only: a terminal event
+      // replayed from history never asked the engine for anything.
+      if (managerTerminal && !failed && ev.text?.trim() && armsPredicting(ev.created_at)) next.predictingTurn = ev.turn_id
       next.running = false
       next.pulse = undefined
       const manager = touchAgent(next, MANAGER_ID)

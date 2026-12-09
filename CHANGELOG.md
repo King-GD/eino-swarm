@@ -6,6 +6,19 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ## Unreleased
 
+### Fixed
+
+- Desktop and Web builds compile again after removing a duplicate transcript
+  search property.
+- Semantic work-graph citations keep the full original event digest, so clipped
+  passage windows stay available after write instead of being marked unavailable
+  immediately.
+- Hosted Responses `web_search_call` / `file_search_call` / `code_interpreter_call`
+  receipts become graph sources only when they carry actual returned output
+  fields, not query/input or status-only metadata.
+- Gateway `tool_result.v2` frames up to the 32 KiB result payload limit are
+  admitted (with envelope room); other tool event frames keep the 16 KiB bound.
+
 ### Added
 
 - Work-graph sources include Gateway-hosted tool results when the completed
@@ -291,6 +304,13 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Added
 
+- Up to three next-step suggestions after each PC reply, shown as clickable
+  chips under the latest idle answer (and cleared once the conversation moves
+  on). Clicking a chip dispatches slash commands like the composer or sends
+  plain text via explicit queued delivery while preserving durable uncertain
+  send state; the empty input's placeholder still offers the first suggestion
+  for Tab. A skeleton holds the row while suggestions are generated, and
+  Pairlink projects the plain-text first item for paired phones.
 - Configure separate Chinese and English voices in the Read aloud model
   settings. A selection uses the detected language for all its segments and
   falls back to the default voice when a language choice is unset.
@@ -452,6 +472,14 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   own quote before it can bypass verification against local scheduling state.
 
 ### Changed
+
+- Desktop and Web chat localize recognized Gateway tool titles, query
+  descriptions, built-in tool names, and wait outcomes. Configured
+  parameterless aliases (including account/audit and sub-agent aliases) render
+  title-and-status-only cards without parameters or collapsible tool input.
+  Trace retains the published receipts. Gateway cards put the title,
+  description and status together, with failure details below and a red cloud
+  icon on the standard card background and border.
 
 - Desktop and Web Work records use one dropdown to switch between the current
   task and project graphs.

@@ -32,6 +32,8 @@ class Fixture:
         self.evidence = Path(evidence)
         self.wake_prompt = engine_prompt("thread_wake_policy.go", "wakePolicyClassificationPrompt")
         self.answer_prompt = engine_prompt("schedule_answer.go", "scheduleAnswerPrompt")
+        self.literal_quote_protocol = engine_prompt("schedule_answer.go", "scheduleAnswerLiteralQuoteProtocol")
+        self.indexed_quote_protocol = engine_prompt("schedule_answer.go", "scheduleAnswerIndexedQuoteProtocol")
         self._lock = threading.RLock()
         self._state = dict(errors=[], sources=[], manager_sources=[], tool_attempts=0, requests=0)
         self._sequence = 0
@@ -129,11 +131,14 @@ class Fixture:
                 message = dict(role="assistant", content=json.dumps(answer))
             elif first == dict(role="system", content=self.answer_prompt):
                 candidate = self._policy(request, messages, force_none=True)
-                if (not isinstance(candidate, dict) or set(candidate) - {"sources"} != {"messages", "now"}
+                if (not isinstance(candidate, dict) or set(candidate) - {"sources"} != {"messages", "now", "quote_protocol"}
                         or not isinstance(candidate["messages"], list) or not candidate["messages"]
                         or any(text not in (ARMED_TEXT, REFUSED_TEXT) for text in candidate["messages"])
                         or not isinstance(candidate["now"], str)):
                     raise ValueError("unknown schedule-answer candidate")
+                protocol = self.indexed_quote_protocol if "sources" in candidate else self.literal_quote_protocol
+                if candidate["quote_protocol"] != protocol:
+                    raise ValueError("invalid schedule-answer quote protocol")
                 if "sources" in candidate:
                     expected = [dict(id=index, message=index, text=text) for index, text in enumerate(candidate["messages"], 1)]
                     if json.dumps(candidate["sources"], sort_keys=True) != json.dumps(expected, sort_keys=True):

@@ -178,6 +178,12 @@ export function t(locale: Locale, key: MessageKey, vars?: Vars): string {
   return out
 }
 
+/** Resolve only registered tool IDs. External tools keep their published names. */
+export function toolDisplayName(name: string, locale: Locale): string {
+  const key = `tool.name.${name}`
+  return Object.hasOwn(en, key) ? t(locale, key as MessageKey) : name
+}
+
 /** Transcript chrome the reducer still emits in English. Model text and
  *  unknown notices pass through so a translation table cannot swallow them. */
 export function localizeNotice(text: string, locale: Locale): string {

@@ -43,8 +43,9 @@ for (const field of ["reasoning_content", "reasoning"] as const) {
           if (input.stream || input.tools?.length || input.messages.length !== 2 || input.messages[1].role !== "user") {
             throw new Error("Claim policy must remain a separate read-only request")
           }
-          const candidate = JSON.parse(input.messages[1].content ?? "") as { messages?: unknown; now?: unknown }
-          if (Object.keys(candidate).sort().join(",") !== "messages,now" ||
+          const candidate = JSON.parse(input.messages[1].content ?? "") as { messages?: unknown; now?: unknown; quote_protocol?: unknown }
+          if (Object.keys(candidate).sort().join(",") !== "messages,now,quote_protocol" ||
+              typeof candidate.quote_protocol !== "string" || !candidate.quote_protocol.includes("quote and scope_quote") ||
               !Array.isArray(candidate.messages) || candidate.messages.length !== 1 || candidate.messages[0] !== answer ||
               typeof candidate.now !== "string" || !Number.isFinite(Date.parse(candidate.now))) {
             throw new Error("Unknown or malformed schedule-answer candidate")

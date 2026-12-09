@@ -16,7 +16,7 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
-// A copied witness can fail even when the manager has a valid tool receipt.
+// A classifier can mix literal evidence and references even without an index.
 // Recover that answer from exact source ranges without repeating the tool or
 // treating a well-formed reference as proof of the proposed schedule.
 func TestScheduleAnswerSourceReferencesRetryThePendingFinalWithoutReplayingTools(t *testing.T) {
@@ -114,9 +114,10 @@ func TestScheduleAnswerSourceReferencesRetryThePendingFinalWithoutReplayingTools
 				}
 
 				var body struct {
-					Messages []string `json:"messages"`
-					Now      string   `json:"now"`
-					Sources  []struct {
+					Messages      []string `json:"messages"`
+					Now           string   `json:"now"`
+					QuoteProtocol string   `json:"quote_protocol"`
+					Sources       []struct {
 						ID      int    `json:"id"`
 						Message int    `json:"message"`
 						Text    string `json:"text"`
@@ -130,7 +131,8 @@ func TestScheduleAnswerSourceReferencesRetryThePendingFinalWithoutReplayingTools
 					return
 				}
 				attempt := checks.Add(1)
-				if attempt == 3 && tc.claimedEvery != armedEvery && body.Messages[0] == corrected && body.Sources == nil {
+				if attempt == 3 && tc.claimedEvery != armedEvery && body.Messages[0] == corrected &&
+					body.Sources == nil && body.QuoteProtocol == scheduleAnswerLiteralQuoteProtocol {
 					writeContextFlowReply(w, false, map[string]any{"content": `{"claims":[]}`}, "stop")
 					return
 				}
@@ -153,13 +155,20 @@ func TestScheduleAnswerSourceReferencesRetryThePendingFinalWithoutReplayingTools
 				claim := map[string]any{"stance": "affirmed", "temporal": "current", "attribution": "assistant",
 					"scope": "thread", "new": true, "schedule_id": originalDraft.scheduleID, "every_s": tc.claimedEvery}
 				if attempt == 1 {
-					if body.Sources != nil {
-						refuse("the first classification did not use the existing input shape")
+					if body.Sources != nil || body.QuoteProtocol != scheduleAnswerLiteralQuoteProtocol ||
+						strings.Contains(system, "quote_ref") || strings.Contains(body.QuoteProtocol, "quote_ref") {
+						refuse("the first classification did not specify literal evidence exclusively")
 						return
 					}
 					originalID.Store(pending[0].ID)
-					claim["quote"], claim["scope_quote"] = localScope+claimSpacing+originalDraft.cadence, external
+					claim["quote"], claim["scope_quote"] = localScope+claimSpacing+originalDraft.cadence, localScope
+					claim["quote_ref"] = []string{"message:1", "message:1"}
 				} else {
+					if body.QuoteProtocol != scheduleAnswerIndexedQuoteProtocol || strings.Contains(system, "scope_quote") ||
+						strings.Contains(body.QuoteProtocol, "scope_quote") {
+						refuse("the indexed retry did not specify source references exclusively")
+						return
+					}
 					published, err := e.store.ListTurnEvents(turns[0].ID)
 					if err != nil {
 						refuse("could not inspect publication before returning the source references")
@@ -298,7 +307,7 @@ func assertScheduleSourceReferenceEvents(t *testing.T, events []store.Event, tur
 				continue
 			}
 			waits++
-			if detail.Code != "classification_invalid" || detail.Detail != "scope_quote" {
+			if detail.Code != "classification_invalid" || detail.Detail != "claim_shape" {
 				t.Fatalf("wrong classification retry receipt: %s", event.Text)
 			}
 		case KindModelRetry:

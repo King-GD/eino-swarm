@@ -3704,13 +3704,18 @@ consecutive counters and reset each other's streak. Local storage/configuration
 errors use distinct `answer_storage_failed` /
 `classification_configuration_unavailable` codes and do not consume either budget.
 These retries neither repeat manager/tools nor consume schedule-claim correction.
-After invalid output, chat extraction on the same candidate can receive `sources`
-along with `messages` and `now`. Each source has an `id`, a one-based `message`
-number and exact `text`. The classifier can return an inclusive `quote_ref`
-range and an enclosed `scope_ref` for an explicit local destination. The host
-resolves both against the original candidate before applying the normal plan
-matching rules. If a complete index would exceed its size limits, the request
-uses the literal-quote protocol. Source text and references are private.
+Chat extraction sends `messages`, `now` and a host-generated `quote_protocol`
+that describes one evidence format. The first request describes literal
+`quote` and `scope_quote` fields. After invalid output, the same candidate can
+receive `sources` and a protocol that describes only an inclusive `quote_ref`
+range and an enclosed `scope_ref` for an explicit local destination. Each
+source has an `id`, a one-based `message` number and exact `text`. Without a
+complete index within the size limits, the request uses the literal protocol.
+The host rejects mixed evidence and resolves references against the original
+candidate before applying the normal plan matching rules. A completion estimate
+and an automatic step of existing work do not by themselves assert a new or
+active app schedule. Source text and references are private. Decisions
+prefilter requests still use only `messages` and `now`.
 
 Three consecutive request failures, three consecutive invalid responses, or
 six total attempts atomically defer that candidate and retain its unpublished
@@ -4058,13 +4063,22 @@ the conversation; Settings → Models has a Compact summary picker.
 ### Next-step suggestion
 
 After a visible reply, when the conversation is idle, the engine may ask the
-configured suggestion model for one next message (`swarm.composer_predictions`, off by
-default). The result is a `composer_prediction` event on the same turn
-(`agent_id: "composer-prediction"`). The PC composer shows `text` as the empty
-input's placeholder. Tab inserts it; Enter sends it. The event is Trace
-metadata: it is not a message, the chat does not render it, and it is not part
-of the next model prompt. An empty text with `err` means there was no
-suggestion. The phone receives the event and does not show it.
+configured suggestion model for up to three next messages
+(`swarm.composer_predictions`, off on fresh installs). The result is one
+`composer_prediction` event on the same turn
+(`agent_id: "composer-prediction"`) whose `text` is a JSON array of one to
+three strings, in the model's order. Rows recorded before multiple
+suggestions existed hold plain text and read back as a one-item list. On PC,
+the latest idle answer shows those suggestions as clickable chips (cleared
+when the conversation moves on or dismissed with Escape); clicking dispatches
+recognized slash commands like the composer or queues ordinary text through
+the durable draft send lifecycle. The empty input's placeholder still offers
+the first item: Tab inserts it, Enter sends the draft. The event is Trace
+metadata: it is not a persisted chat message and is not part of the next
+model prompt. An empty text with `err` means there was no suggestion.
+Pairlink projects `composer_prediction.text` to the plain-text first item
+before `remote.event_chars` clipping, and the phone offers that single draft
+above an empty composer.
 
 ## Workspace files
 
@@ -4719,18 +4733,27 @@ the desktop manager requests live tool lifecycle events. These `builtin_tool`
 receipts are durable as each event arrives. The JSON has `type: "aigateway.tool"`,
 `request_id`, `id` (call ID), `tool_name` and `status`. The transcript updates
 one row per request and call. It stores the Gateway's public projection and
+the arguments explicitly marked for display. An accepted argument update sets
+the call to running. A recognized progress stage can refine the running label.
+A `tool_result.v2` data frame may carry the approved tool output. The host keeps
 the arguments explicitly marked for display. An argument update without a progress
 stage keeps the Started label, even when it arrives before the row first renders.
-A `tool_result.v2` data frame may carry the approved tool output. The host keeps
+A `tool_result.v2` data frame may carry the approved tool output. Frames for
+that schema are admitted up to the 32 KiB result payload plus a small JSON
+envelope; other Gateway tool event frames keep the 16 KiB bound. The host keeps
 that body on the call and persists it as `result` on the completed receipt only;
 chat projections omit it. Work-graph `read_graph({"sources":true})` lists that
 completed receipt when the body is citable, without fabricating local
 `tool_call` / `tool_result` events. Completed status alone is not a source.
 On a failed lifecycle frame, a valid public `error_code` and bounded `message`
 are retained as `error_code` and `error_message` in the durable receipt. The
-failure detail appears on that invocation alongside its approved activity text
-or arguments, on the live stream and after reopening. The enclosing Responses
-terminal independently determines the turn outcome.
+failure detail appears on visible tool rows on the live stream and after
+reopening. Desktop and Web conversation views use the published FOFA alias in
+`tool_name` to select a local title and query template. Query templates read
+values by parameter name from the display-approved `tool_arguments.v2` `data`
+object. The receipt retains the published alias and parameters for Trace,
+including title-and-status-only calls whose parameters are omitted from chat. The enclosing Responses terminal
+independently determines the turn outcome.
 
 Gateway delegation receipts carry optional `agent: true` and `parent_call_id`.
 For public delegated reasoning and output, each durable `builtin_tool` receipt

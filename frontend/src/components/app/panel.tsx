@@ -1,3 +1,4 @@
+import { toolDisplayName } from "@/lib/i18n"
 import { useTaskPanels } from "@/store/task-panels"
 import { Bot, ArrowDownNarrowWide, ArrowLeft, ArrowUpNarrowWide, ChevronDown } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
@@ -490,7 +491,7 @@ function AgentRow({
       <span className="wb-agent-icon"><Bot size={17} aria-hidden="true" /><StatusDot status={agent.status} /></span>
       <span className="wb-agent-copy"><span className="wb-agent-name"><AgentName agent={agent} /></span>
       <MarqueeText
-        text={agent.status === "cancelled" ? t("status.cancelled") : agent.status === "failed" ? t("agentFailure.viewReason") : agent.activity}
+        text={agent.status === "cancelled" ? t("status.cancelled") : agent.status === "failed" ? t("agentFailure.viewReason") : toolDisplayName(agent.activity, t.locale)}
         active={agent.status === "running"}
         className="text-xs text-muted-foreground"
       /></span>

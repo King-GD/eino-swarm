@@ -76,7 +76,7 @@ import { useT } from "@/lib/use-t"
 import { chromeTypeClass, contentTypeClass } from "@/lib/chrome-type"
 import { cn } from "@/lib/utils"
 import { activeWake } from "@/lib/schedule-view"
-import { predictionToInsert, predictionsEnabled } from "@/lib/composer-prediction"
+import { dismissPrediction, predictionToInsert, predictionsEnabled, useDismissedPredictionTurn } from "@/lib/composer-prediction"
 import { useApp } from "@/store/app"
 import type { DeliveryMode, DeliveryOptions, InsertMode } from "@/lib/delivery-mode"
 
@@ -222,7 +222,7 @@ export function Composer({
   const prediction = useApp((s) => s.transcript.prediction)
   const predictionsOn = useApp((s) => predictionsEnabled(s.meta?.swarm?.composer_predictions))
   const hideModels = useApp((s) => s.meta?.model_policy ? !s.meta.model_policy.configurable : s.meta?.product_mode === "fofa")
-  const [dismissedPredictionTurn, setDismissedPredictionTurn] = useState<string | undefined>(undefined)
+  const dismissedPredictionTurn = useDismissedPredictionTurn()
   const durable = useComposerDraft(draftKey)
   const [localText, setLocalText] = useState("")
   const [localPending, setLocalPending] = useState<File[]>([])
@@ -246,12 +246,17 @@ export function Composer({
   const submittingRef = useRef(false)
   const draftNeedsAttention = Boolean(durable.snapshot && (durable.snapshot.error || durable.snapshot.conflict || durable.snapshot.draft.state === "uncertain"))
   const disabled = readOnly || creatingThread || restoring || submitting || Boolean(durable.snapshot && (!durable.snapshot.loaded || durable.snapshot.busy || durable.snapshot.conflict || durable.snapshot.draft.state !== "editing"))
+  // The eligible prediction object, gated on everything that makes a ghost
+  // suggestion inappropriate right now. Tab-insert and the chip row below the
+  // last answer both read from this, so they agree on when a suggestion is
+  // live.
   const suggestion =
     predictionsOn && !running && !awaitingAnswer && !disabled && text.trim() === "" &&
     prediction && prediction.turnId !== dismissedPredictionTurn
-      ? prediction.text
-      : ""
-  const visibleSuggestion = !stopping && text === "" ? suggestion : ""
+      ? prediction
+      : undefined
+  const suggestionText = suggestion?.text ?? ""
+  const visibleSuggestion = !stopping && text === "" ? suggestionText : ""
   const [uploading, setUploading] = useState(false)
   const [armed, setArmed] = useState(false)
   const [adding, setAdding] = useState(false)
@@ -744,7 +749,7 @@ export function Composer({
                     ? t("composer.placeholderAsk")
                     : running
                       ? t("composer.placeholderRunning")
-                      : suggestion || t("composer.placeholder")
+                      : suggestionText || t("composer.placeholder")
             }
             className={cn(
               composerTextLayout,
@@ -837,7 +842,7 @@ export function Composer({
                 e.key === "Tab" && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey &&
                 !composingRef.current
               ) {
-                const insert = predictionToInsert(text, suggestion)
+                const insert = predictionToInsert(text, suggestionText)
                 if (insert) {
                   e.preventDefault()
                   setText(insert)
@@ -847,7 +852,7 @@ export function Composer({
               if (e.key === "Escape" && suggestion) {
                 e.preventDefault()
                 e.stopPropagation()
-                setDismissedPredictionTurn(prediction?.turnId)
+                dismissPrediction(prediction?.turnId)
                 return
               }
               if (e.key === "Escape" && awaitingArg) {

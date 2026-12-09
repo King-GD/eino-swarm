@@ -1,11 +1,14 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
-import { fireEvent, render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 
+import { CloudToolNotice } from "./cloud-tool-notice"
 import { WorkFold, TurnBlockList } from "./work-fold"
+import { revealBlockIds } from "@/lib/find"
 import type { Block } from "@/lib/transcript"
+import { useApp } from "@/store/app"
 
 function block(partial: Partial<Block> & { kind: Block["kind"] }): Block {
   return {
@@ -418,5 +421,95 @@ describe("TurnBlockList live ticker", () => {
     expect(screen.getByTestId("row-r1")).toBeInTheDocument()
     expect(screen.queryByText("Planning next moves")).toBeNull()
     expect(screen.queryByTestId("planning-tail")).toBeNull()
+  })
+
+  it("expands a folded completed turn when Find matches localized built-in or gateway tool titles", () => {
+    const readTool = block({
+      id: "t-read",
+      kind: "tool",
+      text: "read",
+      seq: 1,
+      tool: { callId: "c1", name: "read", args: "{}", pending: false },
+    })
+    const gatewayCard = block({
+      id: "c-icp",
+      kind: "notice",
+      text: "data_005 · Completed",
+      seq: 2,
+      cloudTool: {
+        type: "aigateway.tool",
+        tool_name: "data_005",
+        status: "completed",
+        arguments: '{"value":"Sample Industries"}',
+      },
+    })
+    const answer = block({ id: "a1", kind: "answer", text: "Done", seq: 3 })
+    const previous = useApp.getState().locale
+    try {
+      const { rerender } = render(
+        <TurnBlockList
+          mode="user"
+          completedAnswer="a1"
+          blocks={[readTool, gatewayCard, answer]}
+          renderBlock={paint}
+        />,
+      )
+      expect(screen.queryByTestId("row-c-icp")).toBeNull()
+
+      rerender(
+        <TurnBlockList
+          mode="user"
+          completedAnswer="a1"
+          findQuery="Check ICP filing information"
+          blocks={[readTool, gatewayCard, answer]}
+          renderBlock={paint}
+        />,
+      )
+      expect(screen.getByTestId("row-c-icp")).toBeVisible()
+
+      act(() => useApp.setState({ locale: "zh" }))
+      rerender(
+        <TurnBlockList
+          mode="user"
+          completedAnswer="a1"
+          findQuery="读取文件"
+          blocks={[readTool, gatewayCard, answer]}
+          renderBlock={paint}
+        />,
+      )
+      expect(screen.getByTestId("row-t-read")).toBeVisible()
+    } finally {
+      act(() => useApp.setState({ locale: previous }))
+    }
+  })
+
+  it("reveals an unmapped gateway tool's collapsed public input disclosure on Find match", () => {
+    const unmapped = block({
+      id: "c-unmapped",
+      kind: "notice",
+      text: "Company lookup · Completed",
+      seq: 1,
+      cloudTool: {
+        type: "aigateway.tool",
+        tool_name: "Company lookup",
+        status: "completed",
+        arguments: '{"organization":"Sample Industries","region":"north"}',
+      },
+    })
+    const answer = block({ id: "a1", kind: "answer", text: "Done", seq: 2 })
+    const query = "north"
+    const reveal = new Set(revealBlockIds([unmapped, answer], query))
+    render(
+      <TurnBlockList
+        mode="user"
+        completedAnswer="a1"
+        findQuery={query}
+        revealIds={reveal}
+        blocks={[unmapped, answer]}
+        renderBlock={(b, _, revealHistory) =>
+          b.cloudTool ? <CloudToolNotice block={b} reveal={revealHistory || reveal.has(b.id)} /> : paint(b)}
+      />,
+    )
+    expect(screen.getByText(/north/)).toBeVisible()
   })
 })
