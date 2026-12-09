@@ -9,6 +9,7 @@ import { nextStepView, predictionsEnabled, useDismissedPredictionTurn } from "@/
 import { displayedModel } from "@/lib/models"
 import { commandNeedsArgument, localizedSlashCommands, parseSlashSubmit } from "@/lib/slash"
 import { useComposerDraft } from "@/lib/use-composer-draft"
+import { useComposerSpeechBusy } from "@/lib/use-composer-speech"
 import { useT } from "@/lib/use-t"
 import { cn } from "@/lib/utils"
 import { useApp } from "@/store/app"
@@ -50,7 +51,9 @@ export function NextStepChips({ turnId }: { turnId: string }) {
   const setPlan = useApp((s) => s.setPlan)
   const compactThread = useApp((s) => s.compactThread)
   const dismissedTurn = useDismissedPredictionTurn()
-  const durable = useComposerDraft(activeId ? composerDraftKey(activeId) : undefined)
+  const draftKey = activeId ? composerDraftKey(activeId) : undefined
+  const durable = useComposerDraft(draftKey)
+  const speechBusy = useComposerSpeechBusy(draftKey)
 
   const [expired, setExpired] = useState<string>()
   const [sending, setSending] = useState<string>()
@@ -95,7 +98,7 @@ export function NextStepChips({ turnId }: { turnId: string }) {
   )
 
   const deliver = async (item: string) => {
-    if (submittingRef.current || restoring || creatingThread || stopping || modelSettingsPending) return
+    if (submittingRef.current || restoring || creatingThread || stopping || modelSettingsPending || speechBusy) return
     const targetThreadId = activeId
     const commands = localizedSlashCommands(t.locale, true)
     const slash = parseSlashSubmit(item, commands)
@@ -174,7 +177,7 @@ export function NextStepChips({ turnId }: { turnId: string }) {
     )
   }
   const chipsDisabled = Boolean(
-    sending || creatingThread || stopping || modelSettingsPending || unavailableEffort || draftBlocked || hasExistingDraft || uncertainTurn === turnId,
+    sending || creatingThread || stopping || modelSettingsPending || speechBusy || unavailableEffort || draftBlocked || hasExistingDraft || uncertainTurn === turnId,
   )
   return (
     <div

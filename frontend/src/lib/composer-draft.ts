@@ -268,7 +268,7 @@ export class ComposerDraftSession {
             this.generation = this.savedGeneration
             this.publish({ draft: { ...this.snapshot.draft, text: "", state: "editing" }, saved: !this.snapshot.conflict })
           } else {
-            this.update({ text: "", state: "editing" })
+            this.update(this.snapshot.draft.text === text ? { text: "", state: "editing" } : { state: "editing" })
           }
         }
         throw error

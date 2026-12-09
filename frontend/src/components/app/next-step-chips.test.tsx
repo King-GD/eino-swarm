@@ -288,6 +288,30 @@ describe("NextStepChips", () => {
     expect(session.getSnapshot().draft.quotes).toEqual([{ id: "q1", text: "quoted finding" }])
   })
 
+  it("preserves newer text if a chip draft save fails after concurrent text arrives", async () => {
+    const key = "thread:th_speech_fail"
+    let rejectSave!: (err: Error) => void
+    vi.spyOn(api, "composerDraft").mockResolvedValue({
+      key, revision: 0, text: "", quotes: [], files: [], state: "editing",
+    })
+    vi.spyOn(api, "saveComposerDraft").mockImplementation(() => new Promise<ComposerDraftRecord>((_, reject) => {
+      rejectSave = reject
+    }))
+    const session = composerDraftSession(key)
+    await session.load()
+
+    const pending = session.beginSendText(items[0])
+    await waitFor(() => expect(rejectSave).toBeTypeOf("function"))
+
+    // Newer text (such as a pending speech transcription) arrives before the save fails.
+    session.update({ text: "spoken follow-up" })
+    rejectSave(new Error("network failed"))
+
+    await expect(pending).rejects.toThrow("network failed")
+    expect(session.getSnapshot().draft.state).toBe("editing")
+    expect(session.getSnapshot().draft.text).toBe("spoken follow-up")
+  })
+
   it("does not overwrite an existing unsent draft and seeds bare commands into an empty draft", async () => {
     const busyThread = "th_existing_draft"
     const busyKey = `thread:${busyThread}`
