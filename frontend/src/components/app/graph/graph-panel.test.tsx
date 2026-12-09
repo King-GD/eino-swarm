@@ -6,6 +6,7 @@ import type { GraphView } from "@/lib/graph/types"
 import type { Turn } from "@/lib/types"
 import { useApp } from "@/store/app"
 import { useGraph } from "@/store/graph"
+import { ANCHOR_ID } from "@/lib/graph/view-model"
 import { GraphPanel } from "./graph-panel"
 import type { ViewLink, ViewNode } from "./graph-view"
 
@@ -24,6 +25,12 @@ vi.mock("./graph-view", () => ({
     return <div data-testid="graph-stub" />
   },
 }))
+
+// Every non-empty picture hangs from the task or project anchor; most cases
+// read the recorded subjects and links drawn beside it.
+const subjectNodes = () => drawn.nodes.filter((node) => node.id !== ANCHOR_ID)
+const recordLinks = () => drawn.links.filter((link) => link.from !== ANCHOR_ID)
+const anchorTies = () => drawn.links.filter((link) => link.from === ANCHOR_ID).map(({ to }) => to)
 
 const view: GraphView = {
   owner_id: "th", revision: 4, total: 3, more: false,
@@ -103,10 +110,10 @@ describe("the work-record panel", () => {
     useApp.setState({ activeId: "th", status: { running: true, turn_id: "active" } })
     render(<GraphPanel threadId="th" />)
     await screen.findByTestId("graph-stub")
-    expect(Object.fromEntries(drawn.nodes.map((node) => [node.id, node.ring]))).toEqual({ s1: "settled", s2: "doing", s3: "retracted" })
+    expect(Object.fromEntries(subjectNodes().map((node) => [node.id, node.ring]))).toEqual({ s1: "settled", s2: "doing", s3: "retracted" })
     expect(screen.getByText("In progress")).toBeVisible()
     act(() => useApp.setState({ status: { running: true, turn_id: "later" } }))
-    await waitFor(() => expect(drawn.nodes.find((node) => node.id === "s2")?.ring).toBe("pending"))
+    await waitFor(() => expect(subjectNodes().find((node) => node.id === "s2")?.ring).toBe("pending"))
     expect(screen.queryByText("In progress")).toBeNull()
     expect(screen.getByText("Open")).toBeVisible()
   })
@@ -119,7 +126,7 @@ describe("the work-record panel", () => {
     })
     render(<GraphPanel threadId="th" />)
     await screen.findByTestId("graph-stub")
-    expect(drawn.nodes.map(({ label }) => label)).toEqual(["Acme", "acme/app", "203.0.113.9", "report.md", "资料", "notes.txt", "/"])
+    expect(subjectNodes().map(({ label }) => label)).toEqual(["Acme", "acme/app", "203.0.113.9", "report.md", "资料", "notes.txt", "/"])
     act(() => drawn.select(files[0].id))
     expect(await screen.findByRole("region", { name: paths[0] })).toBeVisible()
   })
@@ -132,7 +139,7 @@ describe("the work-record panel", () => {
     useApp.setState({ activeId: "th", status: { running: true, turn_id: "active" } })
     render(<GraphPanel threadId="th" />)
     await screen.findByTestId("graph-stub")
-    const subjectRing = () => drawn.nodes.find((node) => node.id === "s2")?.ring
+    const subjectRing = () => subjectNodes().find((node) => node.id === "s2")?.ring
     const preview = () => publishGraphEvent("th", { kind: "preview", ownerId: "th", revision: view.revision })
     expect(subjectRing()).toBe("pending")
     vi.mocked(graphAPI.thread).mockResolvedValueOnce(view)
@@ -290,13 +297,13 @@ describe("the work-record panel", () => {
     render(<GraphPanel threadId="th" />)
     await screen.findByTestId("graph-stub")
     const ids = ["s1", "s2", "s3", "s5", "s7"]
-    expect(drawn.nodes.map(({ id }) => id)).toEqual(ids)
-    expect(drawn.links.map(({ id }) => id)).toEqual(["l1", "l2"])
+    expect(subjectNodes().map(({ id }) => id)).toEqual(ids)
+    expect(recordLinks().map(({ id }) => id)).toEqual(["l1", "l2"])
     expect(screen.getByText(/5 subjects · 2 links.*Showing 5 of 12 subjects/)).toBeVisible()
     fireEvent.click(screen.getByRole("button", { name: "Full screen" }))
     expect(await screen.findByRole("dialog")).toBeInTheDocument()
     expect(screen.getByRole("heading", { name: "Work graph" })).toBeInTheDocument()
-    expect(drawn.nodes.map(({ id }) => id)).toEqual(ids)
+    expect(subjectNodes().map(({ id }) => id)).toEqual(ids)
   })
 
   it("draws a valid standalone subject without requiring an invented link", async () => {
@@ -305,8 +312,11 @@ describe("the work-record panel", () => {
     })
     render(<GraphPanel threadId="th" />)
     await screen.findByTestId("graph-stub")
-    expect(drawn.nodes.map(({ id }) => id)).toEqual(["s1"])
-    expect(drawn.links).toEqual([])
+    expect(subjectNodes().map(({ id }) => id)).toEqual(["s1"])
+    expect(recordLinks()).toEqual([])
+    // The lone subject still hangs from the task anchor, by a dashed scope tie.
+    expect(drawn.nodes[0]).toEqual(expect.objectContaining({ id: ANCHOR_ID, label: "Current task" }))
+    expect(drawn.links).toEqual([expect.objectContaining({ from: ANCHOR_ID, to: "s1", scope: true })])
     expect(screen.getByText("1 subjects · 0 links")).toBeVisible()
   })
 
@@ -314,22 +324,27 @@ describe("the work-record panel", () => {
     vi.mocked(graphAPI.thread).mockResolvedValue({ ...view, links: [view.links[0]] })
     render(<GraphPanel threadId="th" />)
     await screen.findByTestId("graph-stub")
-    expect(drawn.nodes.map(({ id }) => id)).toEqual(["s1", "s2", "s3"])
-    expect(drawn.links.map(({ id }) => id)).toEqual(["l1"])
+    expect(subjectNodes().map(({ id }) => id)).toEqual(["s1", "s2", "s3"])
+    expect(recordLinks().map(({ id }) => id)).toEqual(["l1"])
+    // s3 has no relationship yet, so it hangs from the anchor beside s1-s2
+    // (tied at s1: equally connected, the lower id starts that component).
+    expect(anchorTies().sort()).toEqual(["s1", "s3"])
 
     vi.mocked(graphAPI.thread).mockResolvedValue({ ...view, revision: view.revision + 1 })
     await act(async () => publishGraphEvent("th", { kind: "revision", ownerId: "th", revision: view.revision + 1 }))
-    expect(drawn.nodes.map(({ id }) => id)).toEqual(["s1", "s2", "s3"])
-    expect(drawn.links.filter((link) => link.scope)).toEqual([])
-    expect(drawn.links.map(({ id }) => id)).toEqual(["l1", "l2"])
+    expect(subjectNodes().map(({ id }) => id)).toEqual(["s1", "s2", "s3"])
+    expect(recordLinks().filter((link) => link.scope)).toEqual([])
+    expect(recordLinks().map(({ id }) => id)).toEqual(["l1", "l2"])
+    // One component now, so the anchor ties it once at its most connected subject.
+    expect(anchorTies()).toEqual(["s2"])
   })
 
   it("draws stored replay membership as dashed while counting the durable link", async () => {
     vi.mocked(graphAPI.thread).mockResolvedValue({ ...view, links: [view.links[0], { ...view.links[1], rel: "recorded_with" }] })
     render(<GraphPanel threadId="th" />)
     await screen.findByTestId("graph-stub")
-    expect(drawn.nodes.map(({ id }) => id)).toEqual(["s1", "s2", "s3"])
-    expect(drawn.links.filter((link) => link.scope).map(({ id }) => id)).toEqual(["l2"])
+    expect(subjectNodes().map(({ id }) => id)).toEqual(["s1", "s2", "s3"])
+    expect(recordLinks().filter((link) => link.scope).map(({ id }) => id)).toEqual(["l2"])
     expect(screen.getByText("3 subjects · 2 links")).toBeVisible()
   })
 
@@ -341,8 +356,8 @@ describe("the work-record panel", () => {
     })
     render(<GraphPanel threadId="th" />)
     await screen.findByTestId("graph-stub")
-    expect(drawn.nodes.map(({ label }) => label)).toEqual(["Acme", "acme/app"])
-    expect(drawn.links).toEqual([])
+    expect(subjectNodes().map(({ label }) => label)).toEqual(["Acme", "acme/app"])
+    expect(recordLinks()).toEqual([])
   })
 
   it("reports a failed read and retries on request", async () => {

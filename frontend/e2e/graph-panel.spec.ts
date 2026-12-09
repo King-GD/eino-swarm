@@ -10,6 +10,7 @@ type Stage = HTMLDivElement & {
   __graphScene?: () => Scene[]
   __graphLinks?: () => { from: string; to: string; scope: boolean; unverifiedLegacyReplay?: true }[]
   __graphHidden?: () => string[]
+  __graphAnchor?: () => (Scene & { label: string; root: boolean; ties: string[] }) | null
 }
 
 const subject = (id: string, kind: string, name: string, extra: Partial<GraphSubject> = {}): GraphSubject =>
@@ -41,7 +42,7 @@ function graphAt(owner: string, revision: number): GraphView {
 
 /** Serve a mutable graph and let the test push `graph_updated` over the real
  *  SSE listener, as the engine's poll does. */
-async function serveGraph(page: Page, thread: string) {
+async function serveGraph(page: Page, thread: string, at: (revision: number) => GraphView = (revision) => graphAt(thread, revision)) {
   let revision = 1
   await page.addInitScript(() => {
     const Native = window.EventSource
@@ -58,7 +59,7 @@ async function serveGraph(page: Page, thread: string) {
       },
     })
   })
-  await page.route(`**/api/threads/${thread}/graph?preview=1`, (route) => route.fulfill({ json: graphAt(thread, revision) }))
+  await page.route(`**/api/threads/${thread}/graph?preview=1`, (route) => route.fulfill({ json: at(revision) }))
   return async (next: number) => {
     revision = next
     await page.evaluate(([id, rev]) => (window as unknown as { emitGraphUpdated: (a: string, b: number) => void }).emitGraphUpdated(id as string, rev as number), [thread, next])
@@ -469,7 +470,7 @@ test("the legend switches a kind off and a fold badge folds its branch", async (
     return sample.point!
   }
 
-  // The most connected subject is the branch everything hangs from.
+  // The most connected subject starts the branch that hangs from the task anchor.
   await canvas.hover({ position: await rootPoint("node") })
   await expect.poll(() => stage.evaluate((element) => (element as HTMLElement).style.cursor)).toBe("pointer")
   await canvas.click({ position: await rootPoint("badge") })
@@ -554,8 +555,65 @@ test("the compact and full-screen graphs keep disconnected records visible after
     await expect.poll(() => stage.evaluate((el) => (el as Stage).__graphLinks?.())).toEqual([
       { from: "company", to: "host", scope: false }, { from: "repo", to: "url", scope: false },
     ])
+    // The disconnected groups and the lone file all hang from the task anchor.
+    await expect.poll(() => stage.evaluate((el) => (el as Stage).__graphAnchor?.()?.ties.sort())).toEqual(["company", "file", "repo"])
     if (area === panel) await panel.getByRole("button", { name: "Full screen" }).click()
   }
+})
+
+test("a later round's unrelated subjects hang from the same task anchor instead of floating", async ({ page, request }) => {
+  const title = "Graph rounds share one anchor"
+  const response = await request.post("/api/threads", { data: { title } })
+  await expect(response).toBeOK()
+  const { thread } = await response.json()
+  const first = [subject("a", "company", "Example Org"), subject("b", "domain", "org.example.test")]
+  const later = [subject("c", "repo", "example/app"), subject("d", "url", "https://app.example.test"), subject("e", "file", "/work/notes.md")]
+  const at = (revision: number): GraphView => ({
+    owner_id: thread.id, revision, more: false, todos: [],
+    subjects: revision === 1 ? first : [...first, ...later],
+    total: revision === 1 ? first.length : first.length + later.length,
+    links: [
+      { id: "ab", from: "a", to: "b", rel: "owns" },
+      ...(revision === 1 ? [] : [{ id: "cd", from: "c", to: "d", rel: "homepage" }]),
+    ],
+  })
+  const publish = await serveGraph(page, thread.id, at)
+  await page.goto("/")
+  await page.getByTestId("dest-chats").click()
+  await page.getByRole("button", { name: title, exact: true }).click()
+  await page.getByRole("tab", { name: "Work records", exact: true }).click()
+  const stage = page.getByTestId("graph-panel").getByTestId("graph-stage")
+  const anchor = () => stage.evaluate((el) => {
+    const found = (el as Stage).__graphAnchor?.()
+    return found ? { id: found.id, label: found.label, root: found.root, ties: [...found.ties].sort() } : null
+  })
+
+  // One group still hangs from the anchor, so the root does not move later.
+  await expect.poll(anchor).toEqual({ id: "work-graph-scope", label: "Current task", root: true, ties: ["a"] })
+  await publish(2)
+  await expect.poll(async () => (await scene(stage)).map(({ id }) => id).sort()).toEqual(["a", "b", "c", "d", "e"])
+  await expect.poll(anchor).toEqual({ id: "work-graph-scope", label: "Current task", root: true, ties: ["a", "c", "e"] })
+  // Anchor ties are drawn on the canvas but are not recorded relationships.
+  expect(await stage.evaluate((el) => (el as Stage).__graphLinks?.())).toEqual([
+    { from: "a", to: "b", scope: false }, { from: "c", to: "d", scope: false },
+  ])
+  await expect(page.getByTestId("graph-panel")).toContainText("5 subjects · 2 links")
+
+  // The anchor wears its own colour, beside its icon inside the disc.
+  await expect.poll(() => stage.evaluate((element) => {
+    const found = (element as Stage).__graphAnchor?.()
+    if (!found) return false
+    const canvas = element.querySelector("canvas")!
+    const sample = document.createElement("canvas").getContext("2d")!
+    sample.fillStyle = `hsl(${getComputedStyle(element).getPropertyValue("--graph-task").trim()})`
+    sample.fillRect(0, 0, 1, 1)
+    const expected = Array.from(sample.getImageData(0, 0, 1, 1).data).join(",")
+    const pixel = Array.from(canvas.getContext("2d")!.getImageData(
+      Math.round((found.x + found.radius * 0.8) * canvas.width / canvas.clientWidth),
+      Math.round(found.y * canvas.height / canvas.clientHeight), 1, 1,
+    ).data).join(",")
+    return pixel === expected
+  })).toBe(true)
 })
 
 test("unverified replay and recorded membership retain distinct line styles", async ({ page, request }) => {

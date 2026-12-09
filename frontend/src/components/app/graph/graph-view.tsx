@@ -8,7 +8,7 @@ import {
   type CanvasLink, type CanvasNode, type DrawState, type Palette,
 } from "./graph-canvas"
 import { KindLegend, MergeAllButton, ResetKindsButton, type InstallOverlayBack, type KindLegendText, type ViewLegendItem } from "./kind-legend"
-import { SLOT_ICONS, slotToken, tokenAlpha, tokenColor } from "./kind-style"
+import { ANCHOR_SLOT, SLOT_ICONS, slotToken, tokenAlpha, tokenColor } from "./kind-style"
 import {
   branchIds, kindVisible, relatedTo, SHOW_ALL_KINDS, splitEdges, visibleAncestor,
   type KindModes, type SubjectTree,
@@ -74,6 +74,8 @@ export interface GraphStageElement extends HTMLDivElement {
   __graphScene?: () => GraphSceneNode[]
   __graphLinks?: () => { from: string; to: string; scope: boolean; unverifiedLegacyReplay?: true }[]
   __graphHidden?: () => string[]
+  /** The task or project anchor, where it sits and which subjects it ties. */
+  __graphAnchor?: () => (GraphSceneNode & { label: string; root: boolean; ties: string[] }) | null
 }
 
 const toolButton = "grid size-7 place-items-center rounded-md border bg-card/95 text-muted-foreground shadow-sm hover:border-primary hover:text-primary"
@@ -426,15 +428,25 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
     graph.d3Force("link")?.distance(70)
     graph.d3Force("center")?.strength(0.1)
     graphRef.current = graph
-    ;(stage as GraphStageElement).__graphScene = () => nodesRef.current.map((node) => {
+    const sceneNode = (node: CanvasNode) => {
       const point = graph.graph2ScreenCoords(node.x ?? 0, node.y ?? 0)
       const box = !node.hidden && drawState.current.descendants?.get(node.id) ? badgeBox(node, graph.zoom()) : undefined
       const badge = box ? graph.graph2ScreenCoords(box.x, box.y) : undefined
       // The disc radius on screen, so a reader can sample the colour beside the icon.
       return { id: node.id, ring: node.ring, x: point.x, y: point.y, radius: node.radius * graph.zoom(), ...(badge ? { badge } : {}) }
-    })
+    }
+    // The scene and link hooks read the records; the task anchor and its
+    // dashed ties have their own hook.
+    const isAnchor = (node: CanvasNode) => node.slot === ANCHOR_SLOT
+    ;(stage as GraphStageElement).__graphScene = () => nodesRef.current.filter((node) => !isAnchor(node)).map(sceneNode)
+    ;(stage as GraphStageElement).__graphAnchor = () => {
+      const anchor = nodesRef.current.find(isAnchor)
+      if (!anchor) return null
+      const ties = graph.graphData().links.filter((link) => link.source.id === anchor.id).map((link) => link.target.id)
+      return { ...sceneNode(anchor), label: anchor.label, root: drawState.current.rootId === anchor.id, ties }
+    }
     ;(stage as GraphStageElement).__graphHidden = () => nodesRef.current.filter((node) => node.hidden).map((node) => node.id)
-    ;(stage as GraphStageElement).__graphLinks = () => graph.graphData().links.map((link) => ({
+    ;(stage as GraphStageElement).__graphLinks = () => graph.graphData().links.filter((link) => !isAnchor(link.source)).map((link) => ({
       from: link.source.id, to: link.target.id, scope: link.scope === true,
       ...(link.unverifiedLegacyReplay ? { unverifiedLegacyReplay: true as const } : {}),
     }))

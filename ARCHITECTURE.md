@@ -3066,9 +3066,17 @@ The store applies the same legacy-record curation to snapshots, digests and
 project merges. It resolves duplicate IP identities and uses paired tool and
 write receipts to identify uncorroborated search results, directories generated
 solely from file paths and process files under a task's bound work directory.
-On the shared graph canvas, subjects without a recorded connection appear
-separately. The fold tree starts from a subject in each component. Arrows
-show direction and the relationship name appears in the subject details.
+On the shared graph canvas, one task or project anchor carries every component
+of a non-empty picture; it is a synthetic node (`work-graph-scope`), not a
+subject or a catalog kind. Each component is tied to it once, at the subject the
+component's own tree starts from, by a dashed undirected scope line, and the
+anchor is the fold tree's root. A later round's unrelated subjects therefore
+join the same picture instead of appearing separately, and the root never moves.
+Switching a kind off or merging it re-hangs what it hid from the anchor with the
+same scope line, so a legend action never turns membership into a relationship.
+Scope lines are not stored relationships: they stay out of subject details and
+the link count, and a recorded relationship always remains a solid arrow that
+shows direction, with its relationship name in the subject details.
 
 Deleting a conversation removes the graph it owns; deleting a project removes
 the project's graph and its conversations' graphs. A backup carries the tables
