@@ -10400,6 +10400,9 @@ Opening or reopening must highlight the running turn, recover its prompt
 preview without inserting history into the transcript, and still let a reader
 jump to an earlier prompt. Both current and legacy summary shapes are tested.
 
+The Chat and PC tab-strip browser case uses reduced motion so the selected PC
+is brought into view before the test scrolls the strip in both directions.
+
 The legacy turn-navigation case strips the prompt previews from the PC
 snapshot. Its phone must populate earlier labels through compact history
 without loading those messages into the transcript. At 320 CSS px with

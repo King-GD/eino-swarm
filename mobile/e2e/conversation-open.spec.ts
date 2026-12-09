@@ -278,6 +278,8 @@ test("browsing the turn strip survives rerenders at the same reading position", 
 })
 
 test("scrolls Chat and PC tabs in one strip", async ({ page }) => {
+  // Finish the selected PC's automatic scroll before moving the strip by hand.
+  await page.emulateMedia({ reducedMotion: "reduce" })
   await page.addInitScript(() => {
     localStorage.setItem("zwai.phone.locale", "en")
     localStorage.setItem("zwai.phone.providers", JSON.stringify([{
@@ -292,13 +294,16 @@ test("scrolls Chat and PC tabs in one strip", async ({ page }) => {
   await page.getByRole("button", { name: "Back", exact: true }).click()
   const strip = page.getByRole("tablist", { name: "Navigation" })
   const chat = strip.getByRole("tab", { name: "Chat", exact: true })
+  const selectedPC = strip.getByRole("tab", { name: "Walkthrough PC" })
   await expect(strip.getByRole("tab")).toHaveCount(8)
-  await expect(strip.getByRole("tab", { name: "Walkthrough PC" })).toBeInViewport()
+  await expect(selectedPC).toHaveAttribute("aria-selected", "true")
+  await expect(selectedPC).toBeInViewport()
+  await expect(chat).not.toBeInViewport()
   await strip.evaluate((el) => { el.scrollLeft = 0 })
   await expect(chat).toBeInViewport()
   await strip.evaluate((el) => { el.scrollLeft = el.scrollWidth })
   await expect(chat).not.toBeInViewport()
-  await expect(strip.getByRole("tab", { name: "Walkthrough PC" })).toBeInViewport()
+  await expect(selectedPC).toBeInViewport()
 })
 
 test("direct Chat shows jump controls starting at the third prompt", async ({ page }) => {
