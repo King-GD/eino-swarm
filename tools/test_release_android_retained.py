@@ -61,9 +61,14 @@ class AcceptedAndroidInstallerTests(unittest.TestCase):
         if args == ['git', 'status', '--porcelain']:
             return ''
         if args[:3] == ['go', 'run', './internal/release/cmd']:
-            self.assertEqual(args, ['go', 'run', './internal/release/cmd', '-version',
+            self.assertEqual(args[:11], ['go', 'run', './internal/release/cmd', '-version',
                 '1.2.3', '-dir', str(self.root / 'bin'), '-platform', 'android',
                 '-target', self.source])
+            if not self.allow_build:
+                self.assertEqual(args[11], '-expected-sha256')
+                self.assertEqual(json.loads(args[12]), {self.asset.name: self.digest})
+            else:
+                self.assertEqual(len(args), 11)
             return ''
         self.fail(f'Unexpected external command: {args}')
 
@@ -172,11 +177,40 @@ class AcceptedAndroidInstallerTests(unittest.TestCase):
         self.assertEqual(sum(args[0] == 'make' for args in self.commands), 1)
         self.assertEqual(sum(args[0] == 'go' for args in self.commands), 1)
 
+    def test_finalized_workset_requires_acceptance_before_publishing_this_apk(self):
+        batch = copy.deepcopy(self.batch)
+        accepted = batch.pop('release_android_validation')
+        batch.update(android='pending', finalized_workset={
+            'source_sha': self.source, 'platforms_to_release': ['android'],
+        })
+        for ledger in ({'pending_new_batch': batch},
+                       {'completed_batches': {'1.2.3': {'batch': batch}}}):
+            with self.subTest(ledger=list(ledger)):
+                release.write_json(self.ledger, ledger)
+                self.commands.clear()
+                with self.assertRaisesRegex(ValueError, 'accepted Android package'):
+                    self.publish()
+                self.assert_no_build_or_upload()
+        batch['release_android_validation'] = accepted
+        self.save_batch(batch)
+        self.assertEqual(self.publish()['digests'], {self.asset.name: self.digest})
+        self.assertFalse(any(args[0] == 'make' for args in self.commands))
+
     def test_source_drift_after_artifact_validation_still_refuses_upload(self):
         with patch.object(release, 'source_preflight', return_value='other'):
             with self.assertRaisesRegex(ValueError, 'Source changed'):
                 self.publish()
         self.assert_no_build_or_upload()
+
+    def test_handoff_uses_accepted_digest_after_original_file_changes(self):
+        def change_file(*args, **kwargs):
+            self.asset.write_bytes(b'changed during source preflight')
+            return self.source
+
+        with patch.object(release, 'source_preflight', side_effect=change_file):
+            self.assertEqual(self.publish()['digests'], {self.asset.name: self.digest})
+        self.assertNotEqual(release.sha256(self.asset), self.digest)
+        self.assertEqual(sum(args[0] == 'go' for args in self.commands), 1)
 
 
 if __name__ == '__main__':

@@ -84,8 +84,7 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 		in.HistoryReport = in.HistoryReport || requested
 	}
 
-	admitAtClaim := in.FromEventSeq == 0 && in.peerDelegation == nil &&
-		!in.ContinueGoal && !in.ContinueSchedule && !in.ExtractGraph
+	admitAtClaim := in.FromEventSeq == 0 && in.peerDelegation == nil && !in.ExtractGraph
 	var requiresPlanning bool
 	// Decide from the original input: a command's argument is never another
 	// command, and a leading /plan owns any trailing /goal in its argument.
@@ -299,8 +298,6 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 		turn.ID = store.NewID("tn_")
 	} else if in.peerDelegation != nil {
 		err = e.store.CreatePeerTurn(*in.peerDelegation, turn, msg, files)
-	} else if turn.ScheduleContinue {
-		err = e.createScheduledTurn(turn, in.scheduleRunNow)
 	} else {
 		err = e.store.CreateTurn(turn)
 	}
@@ -309,15 +306,6 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 	}
 	if !admitAtClaim {
 		e.recordAccountProfile(threadID, turn)
-	}
-	if in.ContinueSchedule && in.ScheduleRunID != "" {
-		if err := e.bindScheduledTurn(turn); err != nil {
-			_ = e.store.FinishTurn(turn.ID, store.TurnError, "", err.Error())
-			if !errors.Is(err, store.ErrScheduleRunConflict) {
-				e.finishScheduledRun(turn, store.TurnError, "", err.Error())
-			}
-			return nil, err
-		}
 	}
 	if in.peerDelegation == nil && in.FromEventSeq == 0 && !admitAtClaim {
 		if err := e.bindAttachmentTurns(files, turn.ID); err != nil {
@@ -360,29 +348,13 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 	var commit func(string) error
 	if admitAtClaim {
 		commit = func(owner string) error {
-			if rt.turnID != admissionBaseline || rt.abandoned {
-				return ErrBusy
-			}
 			if workerPlan != nil {
 				owner = workerPlan.owner
 			}
-			admission := store.TurnAdmission{
+			return rt.commitClaimedTurn(ctx, store.TurnAdmission{
 				Turn: turn, Input: msg, Attachments: files, InheritedFrom: owner,
 				Plan: &store.PlanTurnAdmission{ExpectedMode: planMode, Implementation: in.planImplementation},
-			}
-			switch {
-			case in.ImplementPlan:
-				admission.InitialEvent = &store.Event{Kind: KindPlanImplemented, AgentID: swarm.DefaultManagerID, Text: planImplementedNotice}
-			case in.HistoryReport:
-				admission.InitialEvent = &store.Event{Kind: KindHistoryReportRequested}
-			}
-			if queued := in.queuedTurn; queued != nil {
-				if queued.predecessor != "" && (rt.turnID != queued.predecessor || rt.userStopped) {
-					return ErrBusy
-				}
-				admission.Followup, admission.FirstFollowup = queued.item, queued.oldest
-			}
-			return e.commitTurnAdmission(ctx, admission)
+			}, in, admissionBaseline)
 		}
 	}
 	var preparedPlanMode *bool
@@ -445,7 +417,7 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 		if err := e.store.IndexThread(threadID); err != nil {
 			e.logPersistFailure("could not index admitted turn input", err, "thread", threadID)
 		}
-		if !in.ImplementPlan && hasOpenGoal(th) {
+		if !in.ContinueGoal && !in.ContinueSchedule && !in.ImplementPlan && hasOpenGoal(th) {
 			resetGoalBudget(e, th)
 		}
 	}

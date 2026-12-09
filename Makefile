@@ -55,7 +55,7 @@ build: frontend
 
 .PHONY: node_modules
 node_modules:
-	@test -d $(FRONTEND)/node_modules || (cd $(FRONTEND) && npm install)
+	@cd $(FRONTEND) && (npm ls --depth=0 --include=dev >/dev/null 2>&1 || npm install --include=dev)
 
 .PHONY: frontend
 frontend:
@@ -78,7 +78,7 @@ test-web: node_modules
 
 .PHONY: test-mobile
 test-mobile:
-	@test -d mobile/node_modules || (cd mobile && npm install)
+	@cd mobile && (npm ls --depth=0 --include=dev >/dev/null 2>&1 || npm install --include=dev)
 	cd mobile && npm run lint
 	cd mobile && npm test
 

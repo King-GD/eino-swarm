@@ -6,15 +6,18 @@ EXTENDS Naturals
    marker is older than the latest tail. The tail is authoritative only after
    dropping the old projection when cursor replay cannot fit in one reply. *)
 CONSTANTS ReadyOverwritesLive, DiscardPushStatus, ReconnectFromTail, MergeTruncatedReplay,
-          ReplayBufferedDeltasLast
+          ReplayBufferedDeltasLast, AcceptOlderFollowupSnapshot
 
 VARIABLES scenario, step, queued, status, view, fallback
 vars == <<scenario, step, queued, status, view, fallback>>
 
-Init == /\ scenario \in {"done", "replacement", "rewind", "oversize", "fragment"}
+FollowupScenarios == {"new_watch_before_old_ack", "new_ack_before_old_watch"}
+
+Init == /\ scenario \in {"done", "replacement", "rewind", "oversize", "fragment"} \cup FollowupScenarios
         /\ step = 0 /\ queued = FALSE /\ fallback = FALSE
         /\ status = "old"
-        /\ view = IF scenario \in {"rewind", "oversize"} THEN {1, 2} ELSE {}
+        /\ view = IF scenario \in {"rewind", "oversize"} THEN {1, 2}
+                   ELSE IF scenario \in FollowupScenarios THEN {1} ELSE {}
 
 (* The higher-seq done can carry a new turn's status if it acquired ownership
    before the PC sampled the push envelope. *)
@@ -54,7 +57,19 @@ PageFallback == /\ fallback /\ step = 2
                 /\ step' = 3 /\ view' = view \cup {1}
                 /\ UNCHANGED <<scenario, queued, status, fallback>>
 
+(* In either transport order, the second message was sampled before follow-up
+   1 left the durable queue. The queue's own clock is independent of chat seq. *)
+NewFollowupSnapshot == /\ scenario \in FollowupScenarios /\ step = 0
+                       /\ step' = 1 /\ view' = {}
+                       /\ UNCHANGED <<scenario, queued, status, fallback>>
+
+OldFollowupSnapshot == /\ scenario \in FollowupScenarios /\ step = 1
+                       /\ step' = 2
+                       /\ view' = IF AcceptOlderFollowupSnapshot THEN {1} ELSE view
+                       /\ UNCHANGED <<scenario, queued, status, fallback>>
+
 Next == PushBeforeReady \/ Ready \/ LiveAfterReady \/ Resume \/ PageFallback
+        \/ NewFollowupSnapshot \/ OldFollowupSnapshot
 Spec == Init /\ [][Next]_vars
 
 TypeOK == /\ step \in 0..3 /\ queued \in BOOLEAN /\ fallback \in BOOLEAN
@@ -64,6 +79,7 @@ NewerCompletionWins == scenario = "done" /\ (step = 3 \/ (step = 2 /\ queued)) =
 NewerTurnIdentityWins == scenario = "replacement" /\ (step = 3 \/ (step = 2 /\ queued)) => status = "new"
 DeletedInputStaysHidden == scenario \in {"rewind", "oversize"} /\ step >= 2 => 2 \notin view
 DeletedFragmentStaysHidden == scenario = "fragment" /\ step = 2 /\ queued => view = {4}
+CurrentFollowupSnapshotWins == scenario \in FollowupScenarios /\ step >= 1 => view = {}
 NeverLiveBeforeReady == ~(scenario = "replacement" /\ step = 2 /\ queued /\ status = "new")
 NeverLiveAfterReady == ~(scenario = "done" /\ step = 3 /\ ~queued /\ status = "idle")
 NeverResumeAcrossRewind == ~(scenario = "rewind" /\ step = 2 /\ view = {1, 4, 5})

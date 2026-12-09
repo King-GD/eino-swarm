@@ -833,6 +833,7 @@ export const useApp = create<AppState>((set, get, store) => ({
 
   ...planAskActions(set, get, {
     currentThread: () => currentThread(get),
+    openGeneration: () => openGeneration,
     fail: message,
     withRunningClock,
   }),

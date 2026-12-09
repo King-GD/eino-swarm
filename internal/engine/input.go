@@ -57,7 +57,8 @@ type UserInput struct {
 	// ContinueGoal is an engine-started turn that keeps pursuing an open
 	// standing objective. The transcript records goal_continued, not a
 	// human user_message.
-	ContinueGoal bool
+	ContinueGoal  bool
+	goalAdmission *store.GoalTurnAdmission
 	// ExtractGraph walks the conversation's completed rounds in order and
 	// records each round's response. It does not re-run that work.
 	ExtractGraph    bool

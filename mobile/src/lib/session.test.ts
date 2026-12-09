@@ -145,6 +145,28 @@ describe("phone watch session", () => {
     expect(applyPush(emptyView(), push(ev({ seq: 1, kind: "user_message", text: "hi" }))).blocks).toEqual([])
   })
 
+  it("only applies the newer queue from a duplicated or already covered watch event", () => {
+    const terminal = ev({ seq: 5, kind: "done", turn_id: "ended" })
+    const before = { followups: [{ id: "queued", seq: 1, text: "waiting" }], followup_snapshot: { epoch: "pc", seq: 1 } }
+    const newer = { running: true, turn_id: "unrelated", followups: [], followup_snapshot: { epoch: "pc", seq: 2 } }
+    const setup = ready({ seq: 5, events: [terminal], status: before })
+    const delivered = applyPush(openView(detail()), setup)
+    const update = { ...push(terminal), status: newer }
+    const duplicate = applyPush(delivered, update)
+    const buffered = applyPush(openView(detail()), update)
+    const covered = applyPush(buffered, setup)
+
+    expect(duplicate.events).toBe(delivered.events)
+    expect(duplicate.blocks).toBe(delivered.blocks)
+    expect(duplicate.detail).toBe(delivered.detail)
+    expect(duplicate.followups).toEqual([])
+    expect(covered.events).toEqual(delivered.events)
+    expect(covered.blocks).toEqual(delivered.blocks)
+    expect(covered.detail?.running).toBeUndefined()
+    expect(covered.followups).toEqual([])
+    expect(applyPush(delivered, { ...update, status: { followups: [] } })).toBe(delivered)
+  })
+
   it("keeps a listing stub until watch ready so a tap is not a freeze", () => {
     const stub = openView(detail({ title: "parked", waiting: true }))
     expect(stub.caughtUp).toBe(false)
@@ -564,6 +586,40 @@ it("shows workers that are still running outside the first page without moving E
     { id: "w2", status: "running" },
   ])
   expect(view.oldestSeq).toBe(20)
+})
+
+it("appends a live row after a stored rewind without rebuilding the older roster", () => {
+  const oldWorker = ev({ seq: 2, kind: "spawned", agent_id: "reader", role: "reader" })
+  const deleted = ev({ seq: 6, kind: "agent_message", text: "discarded", turn_id: "removed" })
+  const cut = ev({ seq: 7, kind: "rewound", text: "6", rewind_turns: ["removed"] })
+  const view = applyPush(openView(detail()), ready({
+    seq: 7, events: [deleted, cut], roster: [oldWorker], more: true, history_before: 5,
+  }))
+  const newRow = ev({ seq: 8, kind: "agent_message", text: "replacement", turn_id: "replacement" })
+  const next = applyPush(view, push(newRow))
+
+  expect(view.events).toEqual([cut])
+  expect(next.events).toEqual([cut, newRow])
+  expect(next.roster).toBe(view.roster)
+  expect(next.oldestSeq).toBe(5)
+  expect(next.lastSeq).toBe(8)
+  expect(managerBlocks(next.blocks).map((block) => block.text)).toEqual(["replacement"])
+  expect(phoneAgents(next.blocks)).toMatchObject([{ id: "reader", status: "running" }])
+  expect(applyPush(next, push(newRow))).toBe(next)
+  expect(applyPush(next, push(deleted))).toBe(next)
+})
+
+it("keeps a sparse earlier row while treating a sidecar event as already represented", () => {
+  const sidecar = ev({ seq: 10, kind: "spawned", agent_id: "reader", role: "reader" })
+  const answer = ev({ seq: 7, kind: "agent_message", text: "answer" })
+  const initial = applyPush(openView(detail()), ready({ seq: 9, events: [answer], roster: [sidecar] }))
+  expect(applyPush(initial, push(sidecar))).toBe(initial)
+
+  const gap = ev({ seq: 8, kind: "user_message", text: "late input" })
+  const filled = applyPush(initial, push(gap))
+  expect(filled.events.map((row) => row.seq)).toEqual([7, 8])
+  expect(filled.lastSeq).toBe(9)
+  expect(filled.roster).toEqual([sidecar])
 })
 
 it("keeps a timed-out worker failed without moving Earlier or reviving it", () => {

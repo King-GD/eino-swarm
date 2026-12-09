@@ -51,10 +51,11 @@ func followupViews(rows []store.Followup) *[]FollowupView {
 }
 
 func attachFollowups(eng *engine.Engine, resp Response, threadID string) Response {
-	rows, err := eng.ListFollowups(threadID)
+	rows, snapshot, err := eng.ReadFollowupSnapshot(threadID)
 	if err != nil {
 		return resp
 	}
 	resp.Followups = followupViews(rows)
+	resp.FollowupSnapshot = &snapshot
 	return resp
 }

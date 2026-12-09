@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/LubyRuffy/eino-swarm/internal/engine"
+	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"github.com/gin-gonic/gin"
 )
 
@@ -23,6 +24,7 @@ func TestFailureClassificationPreservesWrappedLifecycleErrors(t *testing.T) {
 		{ErrEngineStopping, http.StatusServiceUnavailable, "engine_stopping"},
 		{engine.ErrNoPendingSteer, http.StatusConflict, "no_steer"},
 		{engine.ErrAskMismatch, http.StatusConflict, "ask_mismatch"},
+		{store.ErrGoalAdmissionChanged, http.StatusConflict, "goal_changed"},
 	} {
 		t.Run(tc.code, func(t *testing.T) {
 			rec := httptest.NewRecorder()

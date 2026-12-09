@@ -330,8 +330,9 @@ func watchRuntimeStatus(eng *engine.Engine, threadID string, cfg config.RemoteCo
 
 func watchStatus(eng *engine.Engine, threadID string, cfg config.RemoteConfig) *WatchStatus {
 	ws := watchRuntimeStatus(eng, threadID, cfg)
-	if rows, err := eng.ListFollowups(threadID); err == nil {
+	if rows, snapshot, err := eng.ReadFollowupSnapshot(threadID); err == nil {
 		ws.Followups = followupViews(rows)
+		ws.FollowupSnapshot = &snapshot
 	}
 	return ws
 }

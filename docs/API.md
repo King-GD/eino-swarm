@@ -2592,6 +2592,9 @@ objective was set (not edited). `plan_mode` is true while `/plan` is open.
 `plan_markdown` is the current plan body (also written to
 `$ZWAI_HOME/plans/<thread_id>/PLAN.md`). `compacted` is true after `/compact` or auto-compact has folded
 earlier replay into a briefing; the event log is unchanged.
+If the objective changes before the new turn can be admitted, the desktop
+returns `409 goal_changed` and the paired phone receives `goal_changed`.
+The user can retry after refreshing the objective.
 
 ### `POST /api/threads/:id/worker-model-recovery` → `200`
 
@@ -3111,7 +3114,11 @@ the steer event's seq when the manager assembles the next model input.
 The paired phone uses the `deliver` RPC with the same mode/expected-turn
 fields, staged `puts` for attachments, or `followup_id` to select one
 queued row. Its acknowledgement includes `delivery` and the current
-`followups`. A request for a queue row supplies its ID only as input.
+`followups`. Queue replies and Watch status can carry
+`followup_snapshot: {epoch, seq}` to order those rows independently of
+the transcript sequence. A Watch ready can establish the new engine epoch.
+Older hosts can omit the snapshot identity. A request for a queue row
+supplies its ID only as input.
 Desktop queue rows send `mode` and `expected_turn_id` to the existing
 follow-up steer endpoint below. A bodyless POST retains the older
 send-now behavior when the thread is idle.
@@ -3129,6 +3136,8 @@ running — the composer then starts a turn instead. `400` for an empty body.
 ### `DELETE /api/threads/:id/followups/:fid` → `204`
 
 Drops one waiting message. `404` if it was already flushed or never existed.
+Paired `followup_drop` obeys the same recovery and backup admission rules as
+the desktop deletion. A refusal leaves the queue row in place.
 
 ### `PATCH /api/threads/:id/followups/:fid` → `200`
 

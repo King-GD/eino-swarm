@@ -89,11 +89,15 @@ func (s *Service) embedThread(ctx context.Context, id string) error {
 	for _, p := range parts {
 		keep = append(keep, p.Key)
 		existing, err := s.store.SearchChunkByKey(id, p.Key, indexKey)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
 		if err == nil && existing.TextHash == p.Hash && len(existing.Vector) > 0 {
 			continue
 		}
 		pending = append(pending, p)
 	}
+	var chunks []store.SearchChunk
 	if len(pending) > 0 {
 		texts := make([]string, len(pending))
 		for i, p := range pending {
@@ -106,21 +110,26 @@ func (s *Service) embedThread(ctx context.Context, id string) error {
 		if len(vecs) != len(pending) {
 			return fmt.Errorf("search: embedder returned %d vectors for %d passages", len(vecs), len(pending))
 		}
+		chunks = make([]store.SearchChunk, len(pending))
 		for i, p := range pending {
-			if err := s.store.UpsertSearchChunk(store.SearchChunk{
-				ThreadID: id,
+			chunks[i] = store.SearchChunk{
 				ChunkKey: p.Key,
-				Model:    indexKey,
 				TextHash: p.Hash,
 				Dim:      len(vecs[i]),
 				Vector:   store.EncodeVector(vecs[i]),
-			}); err != nil {
-				return err
 			}
 		}
 	}
-	if err := s.store.DeleteSearchChunksNotIn(id, indexKey, keep); err != nil {
-		return err
+	// Reload and publication use the same lock, so an old result cannot put
+	// back vectors that a pin change just removed.
+	s.reloadMu.Lock()
+	defer s.reloadMu.Unlock()
+	if liveProvider, liveModel, enabled := s.embeddingChoice(); !enabled || liveProvider != providerID || liveModel != model {
+		return nil
 	}
-	return s.store.DeleteOtherThreadSearchModels(id, indexKey)
+	err = s.store.CommitSearchChunks(ctx, id, indexKey, keep, chunks)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	return err
 }

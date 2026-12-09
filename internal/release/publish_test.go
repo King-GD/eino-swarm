@@ -1,7 +1,9 @@
 package release
 
 import (
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -150,6 +152,103 @@ func TestPublishDoesNotUploadWhenAFileIsMissing(t *testing.T) {
 	})
 	if err == nil {
 		t.Fatal("missing apk")
+	}
+}
+
+func TestPublishUploadsOnlyStagedInstallerEvenIfOriginalChanges(t *testing.T) {
+	dir := writePair(t, "1.2.3")
+	const name = "zwai-1.2.3-darwin-arm64.zip"
+	original := filepath.Join(dir, name)
+	if err := os.WriteFile(filepath.Join(dir, "zwai-1.2.3-darwin-amd64.zip"), []byte("other architecture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	digest := fmt.Sprintf("%x", sha256.Sum256([]byte("x")))
+	var uploaded string
+	err := Publish(Options{
+		Version:        "1.2.3",
+		Dir:            dir,
+		Platform:       "macos",
+		ExpectedSHA256: map[string]string{name: digest},
+		LookPath:       func(string) (string, error) { return "gh", nil },
+		Run: func(_ string, args ...string) (string, error) {
+			switch args[1] {
+			case "view":
+				if uploaded == "" {
+					if err := os.WriteFile(original, []byte("changed original"), 0o600); err != nil {
+						t.Fatal(err)
+					}
+					return "release not found", errors.New("not found")
+				}
+				return fmt.Sprintf(`{"tagName":"v1.2.3","assets":[{"name":%q,"digest":%q}]}`, name, "sha256:"+digest), nil
+			case "create":
+				uploaded = args[len(args)-1]
+				if filepath.Base(uploaded) != name || uploaded == original || len(args) != 8 {
+					t.Fatalf("unexpected upload args: %v", args)
+				}
+				if data, err := os.ReadFile(uploaded); err != nil || string(data) != "x" {
+					t.Fatalf("upload bytes %q, error %v", data, err)
+				}
+				return "", nil
+			default:
+				t.Fatalf("unexpected GitHub command: %v", args)
+				return "", nil
+			}
+		},
+	})
+	if err != nil || uploaded == "" {
+		t.Fatalf("uploaded %q, error %v", uploaded, err)
+	}
+	if _, err := os.Stat(filepath.Dir(uploaded)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("private staging was not cleaned: %v", err)
+	}
+}
+
+func TestPublishRefusesChangedOrIncompleteExpectedInstallersBeforeGitHub(t *testing.T) {
+	dir := writePair(t, "1.2.3")
+	digest := fmt.Sprintf("%x", sha256.Sum256([]byte("x")))
+	for _, tt := range []struct {
+		name, platform, message string
+		digests                 map[string]string
+	}{
+		{"changed bytes", "android", "differs from expected SHA-256", map[string]string{AndroidAPKName("1.2.3"): strings.Repeat("0", 64)}},
+		{"missing name", "macos", "names must match", map[string]string{"other.zip": digest}},
+		{"empty selection", "macos", "names must match", map[string]string{}},
+		{"partial platform", "", "every installer", map[string]string{AndroidAPKName("1.2.3"): digest}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			err := Publish(Options{
+				Version:        "1.2.3",
+				Dir:            dir,
+				Platform:       tt.platform,
+				ExpectedSHA256: tt.digests,
+				LookPath:       func(string) (string, error) { return "gh", nil },
+				Run: func(string, ...string) (string, error) {
+					t.Fatal("GitHub must not run before the staged bytes match the supplied digests")
+					return "", nil
+				},
+			})
+			if err == nil || !strings.Contains(err.Error(), tt.message) {
+				t.Fatalf("error %v, want %q", err, tt.message)
+			}
+		})
+	}
+}
+
+func TestCopyAcceptedAssetRefusesUnreadableSourceOrExistingTarget(t *testing.T) {
+	dir := t.TempDir()
+	missing := filepath.Join(dir, "missing")
+	if err := copyAcceptedAsset(missing, filepath.Join(dir, "target"), ""); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing source: %v", err)
+	}
+	occupied := filepath.Join(dir, "occupied")
+	if err := os.WriteFile(occupied, []byte("occupied"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := copyAcceptedAsset(occupied, occupied, ""); !errors.Is(err, os.ErrExist) {
+		t.Fatalf("existing target: %v", err)
+	}
+	if err := copyAcceptedAsset(dir, filepath.Join(dir, "target"), ""); err == nil {
+		t.Fatal("directory cannot be copied as an installer")
 	}
 }
 

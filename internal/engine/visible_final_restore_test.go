@@ -45,13 +45,16 @@ func TestRestoredVisibleFinalCandidateContinuesWithoutAnotherModelRound(t *testi
 				return
 			}
 			var candidate struct {
-				Messages []string `json:"messages"`
-				Now      string   `json:"now"`
+				Messages      []string `json:"messages"`
+				Now           string   `json:"now"`
+				QuoteProtocol string   `json:"quote_protocol"`
 			}
 			dec := json.NewDecoder(strings.NewReader(req.Messages[1].Content))
 			dec.DisallowUnknownFields()
 			if err := dec.Decode(&candidate); err != nil || dec.Decode(new(any)) != io.EOF ||
-				len(candidate.Messages) != 1 || candidate.Messages[0] != timingFixtureAnswer {
+				len(candidate.Messages) != 1 || candidate.Messages[0] != timingFixtureAnswer ||
+				candidate.QuoteProtocol != scheduleAnswerLiteralQuoteProtocol {
+				t.Errorf("unexpected literal classifier candidate: %+v, %v", candidate, err)
 				http.Error(w, "unknown classifier candidate", http.StatusBadRequest)
 				return
 			}

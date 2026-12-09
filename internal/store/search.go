@@ -40,6 +40,9 @@ func (s *Store) ensureSearch() error {
 	if err := s.db.AutoMigrate(&searchDoc{}, &SearchChunk{}); err != nil {
 		return fmt.Errorf("store: search migrate: %w", err)
 	}
+	if err := s.pruneOrphanSearchChunks(); err != nil {
+		return err
+	}
 	if err := s.ensureThreadFTS(); err != nil {
 		return err
 	}
@@ -221,7 +224,11 @@ func (s *Store) ListThreadIDs() ([]string, error) {
 
 // DeleteSearchChunksNotIn drops stale passages after a rewind or compact.
 func (s *Store) DeleteSearchChunksNotIn(threadID, model string, keep []string) error {
-	q := s.db.Where("thread_id = ? AND model = ?", threadID, model)
+	return deleteSearchChunksNotIn(s.db, threadID, model, keep)
+}
+
+func deleteSearchChunksNotIn(db *gorm.DB, threadID, model string, keep []string) error {
+	q := db.Where("thread_id = ? AND model = ?", threadID, model)
 	if len(keep) > 0 {
 		q = q.Where("chunk_key NOT IN ?", keep)
 	}
@@ -231,11 +238,6 @@ func (s *Store) DeleteSearchChunksNotIn(threadID, model string, keep []string) e
 // DeleteSearchChunksNotModel drops vectors from a previous embedding pin.
 func (s *Store) DeleteSearchChunksNotModel(model string) error {
 	return s.db.Where("model <> ?", model).Delete(&SearchChunk{}).Error
-}
-
-// DeleteOtherThreadSearchModels drops obsolete vectors after a source or model switch.
-func (s *Store) DeleteOtherThreadSearchModels(threadID, model string) error {
-	return s.db.Where("thread_id = ? AND model <> ?", threadID, model).Delete(&SearchChunk{}).Error
 }
 
 // SearchThreads ranks conversations by keyword. FTS5 handles substring-y

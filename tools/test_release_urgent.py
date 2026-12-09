@@ -131,10 +131,15 @@ class UrgentReleaseTests(unittest.TestCase):
             self.assertEqual(ios.call_args.kwargs['urgent_reason'], 'urgent user request')
         self.assertEqual(release.read_json(path)['urgent_reason'], 'urgent user request')
 
-    def test_installer_build_rechecks_source_with_the_current_reason(self):
+    def test_installer_publication_rechecks_source_with_the_current_reason(self):
         artifact = self.root / 'bin/zwai-1.2.3-android.apk'
         artifact.parent.mkdir()
         artifact.write_bytes(b'accepted installer')
+        self.delivery['pending_new_batch']['release_android_validation'] = {
+            'status': 'passed', 'source_sha': 'sha', 'version': '1.2.3',
+            'asset_name': artifact.name, 'asset_sha256': release.sha256(artifact),
+        }
+        self.save()
         with patch.object(release, 'source_preflight', return_value='sha') as source:
             release.github_platform(self.root, '1.2.3', 'sha', 'android', {},
                                     urgent_reason='urgent user request')

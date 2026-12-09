@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestFileSearchSharesOneScanAndIgnoresAFailedOne(t *testing.T) {
@@ -184,8 +185,7 @@ func TestStoppedFileScanRejectsAnotherWalk(t *testing.T) {
 	if _, err := e.SearchFiles(context.Background(), th.ID, "a.txt"); err != nil {
 		t.Fatal(err)
 	}
-	// The first scan records names without numbering the root. Dropping every
-	// scan still has to forget that root.
+	// Dropping every scan forgets the first cached listing as well.
 	e.fileScans.dropAll()
 	if err := os.WriteFile(filepath.Join(root, "b.txt"), []byte("b"), 0o600); err != nil {
 		t.Fatal(err)
@@ -204,7 +204,7 @@ func TestStoppedFileScanRejectsAnotherWalk(t *testing.T) {
 	}
 	e.fileScans.stop()
 	e.invalidateFileScan("")
-	e.fileScans.drop(root)
+	e.invalidateFileScan(root)
 	e.fileScans.dropAll()
 	if _, err := e.fileScans.scan(context.Background(), root, e.scanListed, nil); err == nil {
 		t.Fatal("a stopped engine scanned again")
@@ -338,5 +338,69 @@ func TestFileSearchCannotReadAReplacementOfTheSelectedWorkspace(t *testing.T) {
 	}
 	if found, err := e.SearchWorkspace(context.Background(), view, "new"); !errors.Is(err, ErrFileRoot) || len(found) != 0 {
 		t.Fatalf("replaced selected workspace returned files: %+v, %v", found, err)
+	}
+}
+
+func TestFileRootRefreshesDoNotOverlapWalks(t *testing.T) {
+	e := newTestEngine(t)
+	thread, err := e.CreateThread("Workspace refresh", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := e.TaskFileDir(thread.ID)
+	started := make(chan struct{})
+	overlapped := make(chan struct{}, 1)
+	release := make(chan struct{})
+	sendRelease := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(sendRelease)
+	var active, walks atomic.Int32
+	e.scanWorkspace = func(ctx context.Context, workspace string) (workspaceListing, error) {
+		if active.Add(1) > 1 {
+			select {
+			case overlapped <- struct{}{}:
+			default:
+			}
+		}
+		defer active.Add(-1)
+		if walks.Add(1) == 1 {
+			close(started)
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return workspaceListing{}, ctx.Err()
+			}
+		}
+		return scanListedPaths(ctx, workspace)
+	}
+	if _, err := e.ListFiles(thread.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the root listing did not warm the search index")
+	}
+	if err := os.WriteFile(filepath.Join(root, "latest.txt"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := e.ListFiles(thread.ID, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	select {
+	case <-overlapped:
+		t.Fatal("refresh started a new walk before the superseded walk exited")
+	case <-time.After(100 * time.Millisecond):
+	}
+	sendRelease()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	result, err := e.SearchFiles(ctx, thread.ID, "latest")
+	if err != nil || len(result) != 1 || result[0].Name != "latest.txt" {
+		t.Fatalf("search did not see the refreshed listing: %v, %v", result, err)
+	}
+	if got := walks.Load(); got != 2 {
+		t.Fatalf("walks = %d, want the original and one coalesced refresh", got)
 	}
 }

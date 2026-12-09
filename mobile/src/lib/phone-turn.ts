@@ -6,7 +6,7 @@ import type { RemoteLink } from "./link"
 import { OpAnswer, OpContinue, OpDeliver, OpRetryFailed, OpSend, type RemoteRequest, type RemoteResponse } from "./rpc"
 import { t } from "./i18n"
 import type { PhoneView } from "./session"
-import { markRunning } from "./session"
+import { markRunning, withFollowupSnapshot } from "./session"
 import { sendComposed } from "./turn-send"
 import { pcWebSelection } from "./pc-web-execution"
 import { gatewayImageCode } from "./paired-image-generation"
@@ -92,14 +92,17 @@ export async function sendPhoneQueue(
 ) {
   const target = deps.link()
   if (!target?.alive()) return
+  const before = deps.view().followups
   try {
     const r = await target.rpc({ op, thread_id: threadId, followup_id: followupId })
-    if (deps.link() !== target || deps.view().threadId !== threadId) return
+    const view = deps.view()
+    if (deps.link() !== target || view.threadId !== threadId) return
     if (!r.ok) {
       deps.setError(remoteError(r.error || r.code || ""))
       return
     }
-    if (r.followups) deps.commit({ ...deps.view(), followups: r.followups })
+    const next = followupsFromReply(view, before, r, followupId)
+    if (next !== view) deps.commit(next)
   } catch (e) {
     deps.fail(e)
   }
@@ -111,16 +114,19 @@ export async function deliverPhoneFollowup(deps: TurnDeps, threadId: string, fol
     deps.setError(linkError(new LinkFault("offline", "network")))
     return
   }
+  const before = deps.view().followups
   try {
     const response = await target.rpc({
       op: OpDeliver, thread_id: threadId, followup_id: followupId, mode, expected_turn_id: turnId,
     })
-    if (deps.link() !== target || deps.view().threadId !== threadId) return
+    const view = deps.view()
+    if (deps.link() !== target || view.threadId !== threadId) return
     if (!response.ok) {
       deps.setError(deliveryError(response))
       return
     }
-    if (response.followups) deps.commit({ ...deps.view(), followups: response.followups })
+    const next = followupsFromReply(view, before, response, followupId)
+    if (next !== view) deps.commit(next)
   } catch (e) {
     deps.fail(e)
   }
@@ -141,7 +147,7 @@ export async function sendPhoneTurn(
   }
   deps.setPending(true)
   try {
-    const baseline = deps.view().lastSeq
+    const before = deps.view()
     const request = { op, thread_id: threadId, text, ...await pcWebSelection(target), ...(op === OpDeliver ? {
       mode: insertion?.mode ?? ("queue" as const), expected_turn_id: insertion?.turnId,
     } : {}) }
@@ -159,8 +165,8 @@ export async function sendPhoneTurn(
     }
     const view = deps.view()
     if (deps.link() !== target || view.threadId !== threadId) return
-    const next = (op === OpSend || r.delivery?.turn_id && !r.delivery.steer_seq) && view.lastSeq === baseline ? markRunning(view) : view
-    deps.commit(r.followups ? { ...next, followups: r.followups } : next)
+    const next = (op === OpSend || r.delivery?.turn_id && !r.delivery.steer_seq) && view.lastSeq === before.lastSeq ? markRunning(view) : view
+    deps.commit(followupsFromReply(next, before.followups, r))
   } catch (e) {
     if (e instanceof Error && (e.message === "refused" || e.message === "offline")) throw e
     deps.fail(e)
@@ -168,6 +174,19 @@ export async function sendPhoneTurn(
   } finally {
     deps.setPending(false)
   }
+}
+
+function followupsFromReply(
+  view: PhoneView,
+  before: PhoneView["followups"],
+  reply: RemoteResponse,
+  removed?: string,
+): PhoneView {
+  if (reply.followup_snapshot || view.followups === before && reply.followups) return withFollowupSnapshot(view, reply)
+  // Older hosts cannot order a full queue against Watch. A successful removal
+  // still identifies the one row this RPC consumed.
+  if (!removed || !view.followups.some((row) => row.id === removed)) return view
+  return { ...view, followups: view.followups.filter((row) => row.id !== removed) }
 }
 
 function deliveryError(response: RemoteResponse) {

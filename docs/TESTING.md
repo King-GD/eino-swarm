@@ -4203,6 +4203,10 @@ through the ready lease. This timing test uses a non-race process. It asserts
 zero history reads for settled conversations, ready within one second with zero
 pending and within ten seconds with ten pending, and completion of all twelve
 original turns in another round.
+The probe counts the bounded graph pending lookup separately because it reads
+only identifiers and sequence positions. A real Store fixture verifies that
+a full history read and a graph lookup augmented with a body column both
+still count against the history budget.
 The offline mock avoids network wait and native UI. The 2026-11-25 macOS run
 measured 2.011 s for first upgrade after listening, then 0.011 s, 1.247 s and
 1.155 s for zero, ten and twelve pending conversations, respectively.
@@ -4215,7 +4219,7 @@ retain their checkpoint and future wake, with a warning, failed Trace receipt
 and a ready engine.
 
 ```bash
-go test ./cmd/zwai -run '^TestIndexedEngineStartupScalesWithPendingConversations$' -timeout 4m -count=1 -v
+go test ./cmd/zwai -run '^(TestIndexedEngineStartupScalesWithPendingConversations|TestIndexedStartupProbeMeasuresHistoryAndGraphMetadataSeparately)$' -timeout 4m -count=1 -v
 go test -race ./internal/store ./internal/engine ./internal/app ./internal/backup -run 'TestStartup|TestSettledParkedCheckpoint|TestSemanticStartupBackfill|TestPortableBackupRecreatesRecoveryPointers|TestNew(ReportsParkedRecoveryFailure|RejectsFatalRecovery)' -timeout 2m -count=1
 ```
 
@@ -5513,6 +5517,27 @@ make check       # go vet + both of the above
 The default suites use the scripted offline provider for calls that would
 otherwise require a model endpoint or API key.
 
+### Quality workflow
+
+GitHub's `Quality` workflow checks the PR's merge candidate and the landed
+`main` SHA. The stable check to require in GitHub branch protection is
+`Quality gate`. It aggregates the selected jobs, and the scope job reports
+which checks were selected. A repo administrator enables the required check
+after GitHub has observed its first run and requires the branch to be current
+with `main` before merging.
+
+Go source changes run format, vet, and focused race cases. Client changes
+use both lockfiles and run affected type/build, unit and browser checks.
+Critical protocol paths select TLC cases through `tools/quality_scope.py`.
+Startup or admission changes also run the real non-race million-event startup
+test. Browser checks keep first-failure output and use their own data and
+trace directories. Run the workflow manually for the full offline profile.
+Native install and window acceptance use their platform procedures.
+
+`PYTHONPATH=tools python3 -B -m unittest test_quality_scope test_model_check.CaseTable`
+checks scope selection and the formal case registry. Use [Releases](RELEASE.md)
+for the exact package and original-device acceptance requirements.
+
 ### Choosing checks for a local change
 
 - For a localized Go change, run its regression with `-race` in the owning
@@ -5523,6 +5548,8 @@ otherwise require a model endpoint or API key.
 - For PC/Web and phone changes, type-check the affected frontend and run the
   relevant unit tests and browser flows. Use the specialized native cases
   when their acceptance rules apply.
+  Local test targets check the installed direct and dev dependencies before
+  relying on the checkout's `node_modules` directory.
 - For documentation-only changes, run `python3 tools/docs_check.py` when
   checking links and contract references. `make docs-check` also runs the
   Python tools test suite.
@@ -5537,6 +5564,26 @@ otherwise require a model endpoint or API key.
   fork regression, keep `-race` and select a patched Go 1.26 toolchain for the
   retry, for example `GOTOOLCHAIN=go1.26.10 make test`.
   [Go 1.26 backport](https://github.com/golang/go/issues/79806)
+
+### Admission, queue ordering, and search cleanup regressions
+
+- The continuation admission regression injects a SQLite input-write refusal
+  through real goal and schedule entrypoints. Verify no model call or startup
+  candidate is created, the failed schedule has a terminal receipt, and retry
+  can start normally. The continuation model covers both success and refusal.
+- PC tests hold plan acknowledgements across terminal events and conversation
+  switches. Phone tests order follow-up snapshots across RPC and Watch in both
+  directions, including responses from older hosts. The paired server tests
+  verify actual queue contents during startup recovery and an active backup.
+  The contiguous phone event path reuses its existing roster. Tests cover
+  sparse arrival, history pages, duplicate receipts and rewind.
+- Search tests hold the actual background embedding call across deletion and
+  inspect durable rows, including orphan cleanup on reopen. The workspace
+  regression holds the first real scan and requires one successor after two
+  further root refreshes.
+- The visible-final recovery fixture verifies the classifier's literal
+  `quote_protocol` as part of its strict decode. Native cleanup fixtures write
+  their PID via atomic replacement and require a valid PID before continuing.
 
 ## Layers
 

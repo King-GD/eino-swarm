@@ -3,6 +3,8 @@ package store
 import (
 	"errors"
 	"math"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -224,5 +226,84 @@ func TestDeleteSearchChunksNotInWithEmptyKeepDropsTheThread(t *testing.T) {
 	}
 	if _, err := s.SearchChunkByKey(th.ID, "title", model); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("empty keep must drop every passage: %v", err)
+	}
+}
+
+func TestOpeningALegacyDatabasePrunesOnlyOrphanedVectors(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	old, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	live := Thread{Title: "Retained", ProviderID: "p"}
+	if err := old.CreateThread(&live); err != nil {
+		old.Close()
+		t.Fatal(err)
+	}
+	for _, threadID := range []string{live.ID, "deleted"} {
+		row := SearchChunk{ThreadID: threadID, ChunkKey: "title", Model: "embedding", Dim: 1, Vector: EncodeVector([]float32{1})}
+		if err := old.db.Create(&row).Error; err != nil {
+			old.Close()
+			t.Fatal(err)
+		}
+	}
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = reopened.Close() })
+	if _, err := reopened.SearchChunkByKey("deleted", "title", "embedding"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("legacy orphan remains, err=%v", err)
+	}
+	if _, err := reopened.SearchChunkByKey(live.ID, "title", "embedding"); err != nil {
+		t.Fatalf("pruning removed the live conversation's vector: %v", err)
+	}
+}
+
+func TestEmbeddingCommitKeepsThePriorIndexOnWriteFailure(t *testing.T) {
+	st := open(t)
+	thread := Thread{Title: "Current", ProviderID: "p"}
+	if err := st.CreateThread(&thread); err != nil {
+		t.Fatal(err)
+	}
+	old := SearchChunk{ThreadID: thread.ID, ChunkKey: "title", Model: "old", Dim: 1, Vector: EncodeVector([]float32{1})}
+	if err := st.UpsertSearchChunk(old); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.db.Exec(`CREATE TRIGGER refuse_search_passage BEFORE INSERT ON search_chunks
+		WHEN NEW.chunk_key = 'second' BEGIN SELECT RAISE(ABORT, 'fixture search write refused'); END`).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	first := SearchChunk{ChunkKey: "title", Dim: 1, Vector: EncodeVector([]float32{2})}
+	second := SearchChunk{ChunkKey: "second", Dim: 1, Vector: EncodeVector([]float32{3})}
+	chunks := []SearchChunk{first, second}
+	keep := []string{"title", "second"}
+	err := st.CommitSearchChunks(t.Context(), thread.ID, "new", keep, chunks)
+	if err == nil || !strings.Contains(err.Error(), "fixture search write refused") {
+		t.Fatalf("commit did not preserve the write failure: %v", err)
+	}
+	if _, err := st.SearchChunkByKey(thread.ID, "title", "new"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("first new vector survived rollback: %v", err)
+	}
+	if _, err := st.SearchChunkByKey(thread.ID, "title", "old"); err != nil {
+		t.Fatalf("failed refresh discarded the previous index: %v", err)
+	}
+	if err := st.db.Exec("DROP TRIGGER refuse_search_passage").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CommitSearchChunks(t.Context(), thread.ID, "new", keep, chunks); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SearchChunkByKey(thread.ID, "title", "old"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("successful refresh retained old model vectors: %v", err)
+	}
+	for _, key := range keep {
+		if _, err := st.SearchChunkByKey(thread.ID, key, "new"); err != nil {
+			t.Fatalf("missing committed vector %s: %v", key, err)
+		}
 	}
 }

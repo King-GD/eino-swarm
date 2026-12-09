@@ -61,6 +61,7 @@ type Engine struct {
 
 	projectsRevision atomic.Pointer[string]
 	sideChats        chan struct{}
+	followupReads    followupSnapshotReader
 
 	mu               sync.Mutex
 	runtimes         map[string]*runtime

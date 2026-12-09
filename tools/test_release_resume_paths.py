@@ -54,6 +54,25 @@ class RetainedWindowsTests(unittest.TestCase):
         self.assertEqual(before, [p.read_bytes() for p in self.files])
         self.assertEqual(len([c for c in self.calls if c[0] == 'go']), 1)
 
+    def test_first_upload_for_finalized_workset_requires_native_receipts(self):
+        data = release.read_json(self.ledger)
+        batch = data['pending_new_batch']
+        accepted = batch.pop('release_windows_validation')
+        batch.update(windows='pending', finalized_workset={
+            'source_sha': 'sha', 'platforms_to_release': ['windows'],
+        })
+        release.write_json(self.ledger, data)
+        with self.assertRaisesRegex(ValueError, 'accepted Windows archive'):
+            self.publish()
+        self.assertFalse(any(c[0] in ('make', 'go') for c in self.calls))
+
+        batch['release_windows_validation'] = accepted
+        release.write_json(self.ledger, data)
+        before = [path.read_bytes() for path in self.files]
+        self.assertEqual(self.publish()['status'], 'published')
+        self.assertEqual([path.read_bytes() for path in self.files], before)
+        self.assertFalse(any(c[0] == 'make' for c in self.calls))
+
     def test_invalid_receipts_or_files_refuse_before_make_or_upload(self):
         original = copy.deepcopy(self.accepted)
         for mutate in [lambda r: r.update(source_sha='other'),
