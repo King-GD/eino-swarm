@@ -858,13 +858,13 @@ configuration. `models.account_presentation` cannot unlock it.
 
 An auxiliary operation in a Gateway conversation resolves its role on that
 conversation's selected source. This covers speech and recognition, naming,
-compaction, translation, OCR, decisions, image generation and conversational
-embeddings. A binding from another source cannot replace that role. Preset
-requests retain third-party billing; requests to the independent Gateway source
-use its own permissions and quota. Search indexes account vectors by both
-source and model so identically named endpoints do not share vectors. Search
-opened from a conversation queries that source's vector space; keyword ranking
-still covers the library.
+compaction, translation, OCR, decisions and image generation. A binding from
+another source cannot replace that role. Preset requests retain third-party
+billing. Requests to the independent Gateway source use its own permissions
+and quota. Library search uses the effective embedding binding from Settings
+for both indexing and queries. A conversation model selection leaves that
+binding in effect. A Gateway embedding binding uses the selected embedding
+source's own authorization.
 
 Explicit functional bindings live under `models.bindings[scope]`. Gateway scopes
 hash origin, source and owner, independently of credential renewal. Missing entries
@@ -1352,7 +1352,7 @@ test clock and is imported only by tests.
 | `internal/memory` | a project's memory as files: `MEMORY.md` notes under a character budget, `skills/<name>/SKILL.md` procedures, the manager tools (`memory`, `skill_view`, `skill_manage` including `merge`), in-memory notes drafts with revision-checked commit, the prompt sections they are rendered into, the reviewer's instruction, and the deterministic family fold that keeps one subject as one skill. A copied skill is a separate file with `origin_*` front matter so a later pull can read the source; the prompt and `skill_view` do not include that link. Owns the files; knows nothing about conversations. |
 | `internal/workerstate` | the manager's System-message worker snapshot: `source: "runtime_worker_roster"`, an explicit historical-state note, and every worker's `agent_id`, role and `running` / `done` / `failed` status. Shared by runtime restoration and the offline model; it is neither tool history nor human authorization. |
 | `internal/engine` | one runtime per conversation: starts turns, queues follow-ups, steers running ones, preempts the current manager tool so unread steering lands on this turn, retracts one unread steer, interrupts, resumes leftover turns (and their in-flight sub-agents) after a crash or quit, keeps a rolling session briefing from the event log, folds earlier replay on `/compact` or automatically when a manager Generate would exceed `swarm.auto_compact_tokens` (microcompact of replayable tool results first, then the session briefing, optional pinned summarizer last; summarizer input is newest-first under a rune cap), pursues a standing `/goal` across turns until `complete_goal`, `block_goal`, an ordinary failed turn that is not a recoverable model error, a no-progress continuation (`goal_idle`), a pending thread wake (waiting is the next turn), a clear/interrupt, or `swarm.goal_max_auto_turns` (truncated tool JSON / `429` / a dropped stream / a mid-stream TCP read timeout retry in-turn then auto-continue), converts `swarm.Notification`s into persisted events, manages workspaces, projects and titles (placeholder, then a generated name), runs the post-turn memory review from effective events (successful turns receive a full review regardless of manager writes; failed project turns allow human requirements only; skill families fold only after successful turns), and resolves an in-app terminal's working directory from the conversation or project the client named. A clock + ticker (`StartScheduler`) fires due waits (`schedule_fired`) or skips a busy target (`schedule_skipped`) without bursting missed ticks; event kinds `schedule` / `schedule_fired` / `schedule_skipped` / `schedule_report` / `schedule_cancelled` are the wire contract. |
-| `internal/search` | ⌘K ranking. FTS5 is always on. Embeddings are off until Settings pins a model; then query vectors fuse with keywords via reciprocal rank fusion (`k=60`). Indexing embeddings is a background queue so a turn is not blocked on `/embeddings`. A failed query embed falls back to keywords. |
+| `internal/search` | ⌘K and paired-phone ranking. FTS5 is always on. The effective embedding model enables query vectors, which fuse with keywords via reciprocal rank fusion (`k=60`). Indexing embeddings is a background queue so a turn is not blocked on `/embeddings`. A failed query embed falls back to keywords. |
 | `internal/clients` | Retained parsers for local Claude, Codex and Cursor transcripts. Application endpoints return disabled compatibility responses without calling the scanner or transcript reader. |
 | `internal/server` | gin: REST, SSE, upload/download, trace, PTY terminals, embedded assets. See [docs/API.md](docs/API.md). |
 | `internal/terminal` | PTY sessions for the in-app shell. The HTTP layer names a conversation or a project; this package never takes a client-supplied path. |
@@ -1625,8 +1625,8 @@ untouched description from its patch.
 The desktop palette and the paired phone inbox query the same host
 search service. The phone keeps instant matches in its loaded rows and
 debounces a sealed `search_threads` request for ranked history matches on
-the selected PC. That request uses the PC's default embedding selection
-when configured. The response carries conversation IDs and bounded excerpts
+the selected PC. Both clients use the PC's effective embedding configuration.
+The response carries conversation IDs and bounded excerpts
 without loading transcript pages. One worker per link cancels superseded
 searches and runs the newest pending query outside the receive loop. The
 phone opens a result through its ordinary conversation watch and discards
@@ -1719,13 +1719,14 @@ recovery does not repeat an already committed rearm or receipt.
 always maintains an FTS5 trigram index (`search_docs` / `thread_fts`) of
 titles, standing goals and user/assistant messages — tool JSON stays out so
 hits are not drowned in keys. Queries shorter than three runes use LIKE, which
-is why two-character CJK still matches. Embeddings default **off**. Settings →
-Models turns them on and requires a model name (never a baked-in product);
-then the query is vectorised, cosine-ranked against `search_chunks`, and fused
-with FTS by reciprocal rank fusion. The engine reindexes after create / rename /
-delete / transcript / rewind / auto-title. Embedding work is a background
-queue so a turn is not blocked on `/embeddings`. `App.Shutdown` stops that
-worker before closing SQLite.
+is why two-character CJK still matches. A configured embedding model enables
+semantic search. Settings → Models → Functional models selects its source and
+name, and a Gateway profile may supply a preset. Queries use cosine ranking
+against `search_chunks` and fuse the result with FTS by reciprocal rank fusion.
+The embedding provider and model together identify the vector space across the
+library. Changing that configuration rebuilds vectors in the background. The
+engine refreshes the index after conversation and transcript changes.
+`App.Shutdown` stops the worker before closing SQLite.
 
 ## A turn, end to end
 
@@ -2306,6 +2307,17 @@ needed to accomplish work and load through `skill_view`. Workflow-local
 constraints belong in skill preconditions; descriptions state when to use a
 skill. An exact existing skill-name pointer may remain in notes if it does not
 restate the body. This changes no Markdown format or event kind.
+
+Project notes carry stable IDs, content timestamps, provenance and usage in a
+private sidecar. One accepted manager model request with the captured project
+prompt records an activation for still-current notes per manager execution.
+Explicit opens in the Memory panel record human views. List reads and review
+inspection leave those counts alone, and bookkeeping leaves the prompt and
+Markdown revision alone. The opt-in daily archival pass uses the latest of
+creation, update, activation and view, together with total usage. It archives
+the complete text of eligible generated notes before removing them from
+active memory. Legacy notes with unknown provenance and human-authored notes
+are protected.
 
 Deterministic family folding keeps every source's complete body, normalizing
 whitespace only. It omits a source section only when that entire normalized body
@@ -3054,9 +3066,17 @@ The store applies the same legacy-record curation to snapshots, digests and
 project merges. It resolves duplicate IP identities and uses paired tool and
 write receipts to identify uncorroborated search results, directories generated
 solely from file paths and process files under a task's bound work directory.
-On the shared graph canvas, subjects without a recorded connection appear
-separately. The fold tree starts from a subject in each component. Arrows
-show direction and the relationship name appears in the subject details.
+On the shared graph canvas, one task or project anchor carries every component
+of a non-empty picture; it is a synthetic node (`work-graph-scope`), not a
+subject or a catalog kind. Each component is tied to it once, at the subject the
+component's own tree starts from, by a dashed undirected scope line, and the
+anchor is the fold tree's root. A later round's unrelated subjects therefore
+join the same picture instead of appearing separately, and the root never moves.
+Switching a kind off or merging it re-hangs what it hid from the anchor with the
+same scope line, so a legend action never turns membership into a relationship.
+Scope lines are not stored relationships: they stay out of subject details and
+the link count, and a recorded relationship always remains a solid arrow that
+shows direction, with its relationship name in the subject details.
 
 Deleting a conversation removes the graph it owns; deleting a project removes
 the project's graph and its conversations' graphs. A backup carries the tables

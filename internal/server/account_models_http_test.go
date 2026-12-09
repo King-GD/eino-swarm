@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -31,8 +32,9 @@ const (
 type accountHarness struct {
 	*harness
 	gateway     *httptest.Server
-	catalog     string
+	catalog     atomic.Value
 	profile     any
+	reasoning   []string
 	catalogHits atomic.Int32
 }
 
@@ -46,7 +48,8 @@ func startAccountHarness(t *testing.T, signedIn, local bool, opts app.Options) *
 	for _, name := range []string{"OPENAI_BASE_URL", "OPENAI_API_KEY", "OPENAI_MODEL", "ZWAI_MODEL_BASE_URL", "ZWAI_MODEL_API_KEY", "ZWAI_MODEL_NAME"} {
 		t.Setenv(name, "")
 	}
-	ah := &accountHarness{catalog: `{"object":"list","data":[{"id":"server-model","context_length":64000},{"id":"server-model-2"}]}`}
+	ah := &accountHarness{}
+	ah.catalog.Store(`{"object":"list","data":[{"id":"server-model","context_length":64000},{"id":"server-model-2"}]}`)
 	var origin string
 	ah.gateway = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -63,6 +66,9 @@ func startAccountHarness(t *testing.T, signedIn, local bool, opts app.Options) *
 			if ah.profile != nil {
 				models["profile"] = ah.profile
 			}
+			if ah.reasoning != nil {
+				models["reasoning_efforts"] = ah.reasoning
+			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{
 				"user":   map[string]any{"id": strings.Repeat("2", 32), "username": "account", "display_name": "Account Name"},
 				"models": models, "capabilities_url": origin + "/client/models/v1/capabilities",
@@ -76,7 +82,7 @@ func startAccountHarness(t *testing.T, signedIn, local bool, opts app.Options) *
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": provider.ClientCapabilities{Version: 1, ModelRolesVersion: 3, Sources: map[string]*provider.SourceCapabilities{"preset": source, "gateway": source}}})
 		case "/client/desktop/v1/models":
 			ah.catalogHits.Add(1)
-			_, _ = io.WriteString(w, ah.catalog)
+			_, _ = io.WriteString(w, ah.catalog.Load().(string))
 		case "/preset/models":
 			_, _ = io.WriteString(w, `{"data":[{"id":"partner-chat","model_type":"chat"}]}`)
 		case "/admin/api/v1/auth/desktop/logout":
@@ -226,6 +232,57 @@ func TestAccountModelsLeadTheListAndNeverLeakTheCredential(t *testing.T) {
 	}
 }
 
+func TestReasoningCatalogRefreshRefusesStaleChoiceOverHTTPAndPairlink(t *testing.T) {
+	ah := newAccountHarness(t, false)
+	ah.catalog.Store(`{"data":[{"id":"fixed-model","reasoning_efforts":["none","high"]},{"id":"old-route"}]}`)
+	ah.signIn()
+	ah.app.Remote.Reload()
+	ah.waitAccount(remote.AccountReady)
+	catalog := ah.json(http.MethodGet, "/api/models", nil, http.StatusOK)
+	models := catalog["models"].([]any)
+	if got := models[0].(map[string]any)["reasoning_efforts"]; !reflect.DeepEqual(got, []any{"none", "high"}) {
+		t.Fatalf("HTTP catalog dropped explicit capabilities: %v", models)
+	}
+	if _, known := models[1].(map[string]any)["reasoning_efforts"]; known {
+		t.Fatal("old catalog row invented a capability")
+	}
+	thread := ah.newThread()
+	path := "/api/threads/" + thread
+	ah.json(http.MethodPatch, path, map[string]any{"reasoning_effort": "none"}, http.StatusOK)
+	ah.catalog.Store(`{"data":[{"id":"fixed-model","reasoning_efforts":[]},{"id":"old-route"}]}`)
+	phone := remote.Handle(ah.app.Engine, config.RemoteConfig{}, remote.Request{Op: remote.OpRefreshCapabilities}, "relay", "phone")
+	if !phone.OK || len(phone.Models) != 2 || phone.Models[0].ReasoningEfforts == nil || len(*phone.Models[0].ReasoningEfforts) != 0 || phone.Models[1].ReasoningEfforts != nil {
+		t.Fatalf("phone catalog lost the empty/unknown distinction: %+v", phone)
+	}
+	meta := ah.json(http.MethodGet, "/api/meta", nil, http.StatusOK)
+	current := ah.json(http.MethodGet, "/api/models", nil, http.StatusOK)
+	if meta["models_revision"] != current["models_revision"] || catalog["models_revision"] == current["models_revision"] {
+		t.Fatalf("metadata-only update did not change the catalog revision: %v, %v, %v", catalog, meta["models_revision"], current)
+	}
+	if got := current["models"].([]any)[0].(map[string]any)["reasoning_efforts"]; !reflect.DeepEqual(got, []any{}) {
+		t.Fatalf("HTTP did not report the empty effort list: %#v", got)
+	}
+	if got := ah.json(http.MethodPost, path+"/turns", map[string]string{"text": "Retain this draft."}, http.StatusConflict)["code"]; got != "reasoning_effort_unsupported" {
+		t.Fatalf("unexpected HTTP conflict: %v", got)
+	}
+	phone = remote.Handle(ah.app.Engine, config.RemoteConfig{}, remote.Request{Op: remote.OpSend, ThreadID: thread, Text: "Retain this draft."}, "relay", "phone")
+	if phone.OK || phone.Code != "reasoning_effort_unsupported" {
+		t.Fatalf("unexpected phone conflict: %+v", phone)
+	}
+	off := "none"
+	phone = remote.Handle(ah.app.Engine, config.RemoteConfig{}, remote.Request{Op: remote.OpStart, Text: "Retain this draft.", Reasoning: &off}, "relay", "phone")
+	if phone.OK || phone.Code != "reasoning_effort_unsupported" {
+		t.Fatalf("unexpected new-chat conflict: %+v", phone)
+	}
+	rows, err := ah.app.Store.ListTurns(thread)
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("rejected draft created a turn: %+v, %v", rows, err)
+	}
+	if got := ah.json(http.MethodGet, path, nil, http.StatusOK)["thread"].(map[string]any)["reasoning_effort"]; got != "none" {
+		t.Fatalf("route refresh silently changed the saved effort: %v", got)
+	}
+}
+
 // Choosing "my own service first" must hold across every later save of the
 // model list, which does not carry the field.
 func TestSettingsKeepTheChosenDefaultSource(t *testing.T) {
@@ -372,7 +429,8 @@ func TestSettingsKeepTheAccountPresentation(t *testing.T) {
 
 func TestOfficialProfileHidesTheCatalogAcrossTheAPI(t *testing.T) {
 	ah := newAccountHarness(t, false)
-	ah.catalog = `{"object":"list","data":[{"id":"vendor-secret-model"}]}`
+	ah.catalog.Store(`{"object":"list","data":[{"id":"vendor-secret-model"}]}`)
+	ah.reasoning = []string{"high"}
 	ah.profile = map[string]any{
 		"label": "Partner model", "instruction": "profile guidance marker 1842",
 		"tools": []string{"read", "exec"}, "context_window": 32000,
@@ -399,7 +457,8 @@ func TestOfficialProfileHidesTheCatalogAcrossTheAPI(t *testing.T) {
 		t.Fatalf("models = %v", got["models"])
 	}
 	row := rows[0].(map[string]any)
-	if row["model"] != config.OfficialModelAlias || row["label"] != "Partner model" || row["source"] != "account" {
+	if row["model"] != config.OfficialModelAlias || row["label"] != "Partner model" || row["source"] != "account" ||
+		!reflect.DeepEqual(row["reasoning_efforts"], []any{"high"}) {
 		t.Fatalf("official row = %v", row)
 	}
 	account := ah.json(http.MethodGet, "/api/meta", nil, http.StatusOK)["account_models"].(map[string]any)

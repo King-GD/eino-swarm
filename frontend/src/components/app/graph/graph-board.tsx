@@ -9,10 +9,11 @@ import type { GraphSubject, GraphView as GraphData } from "../../../lib/graph/ty
 import type { GraphTranslate } from "../../../lib/messages-graph"
 import {
   allKindsMerged, applyKindModes, collapsedHidden, drawnIds, kindCounts, kindMode, mergeAllKinds,
-  SHOW_ALL_KINDS, subjectTree, toggleCollapsed, toggleKindMerged, toggleKindVisible, unmergeAllKinds, visibleAncestor,
+  SHOW_ALL_KINDS, subjectTree, toggleCollapsed, toggleKindMerged, toggleKindVisible, unmergeAllKinds, visibleAncestor, withAnchor,
   type KindModes,
 } from "../../../lib/graph/view-model"
 import { GraphView, type ViewLink, type ViewNode } from "./graph-view"
+import { ANCHOR_SLOT } from "./kind-style"
 import type { InstallOverlayBack } from "./kind-legend"
 import { GroupDetail, SubjectDetail } from "./subject-detail"
 import { TodoList } from "./todo-list"
@@ -61,40 +62,55 @@ export function GraphBoard({ view, scope, runningTurnId, visible = true, connect
   const { subjects, links } = graph
   const todos = useMemo(() => [...view.todos].sort((a, b) => a.position - b.position), [view.todos])
   const picture = usePicture(graph, todos, runningTurnId, focusedTodo)
+  // The task or project is the root every component hangs from, so a later
+  // round's unrelated subjects stay in the same picture instead of floating.
+  const anchorLabel = t(scope === "task" ? "graph.taskScope" : "graph.projectScope")
+  const anchored = useMemo(() => withAnchor<ViewNode, ViewLink>(picture.nodes, picture.edges,
+    (id) => ({ id, label: anchorLabel, slot: ANCHOR_SLOT, ring: "settled" }),
+    (from, to, id) => ({ id, from, to, retracted: false, scope: true })),
+  [picture.nodes, picture.edges, anchorLabel])
+  const { anchorId } = anchored
   const linkLegendEntries: { kind: "scope" | "unverified"; label: string }[] = []
-  if (picture.edges.some((edge) => edge.scope)) linkLegendEntries.push({ kind: "scope", label: t("graph.scopeLink") })
+  if (anchored.edges.some((edge) => edge.scope)) linkLegendEntries.push({ kind: "scope", label: t("graph.scopeLink") })
   if (picture.edges.some((edge) => edge.unverifiedLegacyReplay)) {
     linkLegendEntries.push({ kind: "unverified", label: t("graph.unverifiedReplayLink") })
   }
   const sourceTree = useMemo(
-    () => subjectTree(picture.nodes, picture.edges.filter((edge) => !edge.unverifiedLegacyReplay)),
-    [picture.nodes, picture.edges],
+    () => subjectTree(anchored.nodes, anchored.edges.filter((edge) => !edge.unverifiedLegacyReplay), anchorId),
+    [anchored.nodes, anchored.edges, anchorId],
   )
-  const source = useMemo(() => ({ tree: sourceTree, edges: picture.edges }), [sourceTree, picture.edges])
+  const source = useMemo(() => ({ tree: sourceTree, edges: anchored.edges }), [sourceTree, anchored.edges])
   // EASM-style grouping: each merged kind hangs from a group node tied directly
   // to the root with its real members below it, starting folded with `+N`.
   const applied = useMemo(() => applyKindModes(
-    picture.nodes,
-    picture.edges,
+    anchored.nodes,
+    anchored.edges,
     sourceTree,
     modes,
     (from, to, id) => ({
       id, from, to, classification: true as const,
+      // The anchor is not a subject, so nothing leaving it can be a recorded
+      // relationship: a group it carries, or a subject re-hung there after its
+      // kind was switched off, stays a dashed membership line. An arrow would
+      // read as a relation the conversation never stated.
+      ...(from === anchorId ? { scope: true as const } : {}),
       retracted: picture.retractedSubjects.has(from) || picture.retractedSubjects.has(to),
     }),
-  ), [picture.nodes, picture.edges, picture.retractedSubjects, sourceTree, modes])
+  ), [anchored.nodes, anchored.edges, picture.retractedSubjects, sourceTree, modes, anchorId])
   const canvasEdges = applied.edges
   const canvasNodes = useMemo<ViewNode[]>(() => applied.nodes.map((node) => {
-    const original = picture.nodes.find((painted) => painted.id === node.id)
+    const original = anchored.nodes.find((painted) => painted.id === node.id)
     if (original) return original
     const kind = node.kind ?? ""
     return {
       id: node.id, kind, slot: kindSlot(kind), ring: "settled",
       label: kindName(kind, t.locale), group: node.group ?? 0,
     }
-  }), [applied.nodes, picture.nodes, t.locale])
+  }), [applied.nodes, anchored.nodes, t.locale])
   const fold = useMemo(() => {
-    const counts = applied.descendants
+    // Folding the anchor would hide the whole picture, so it has no badge.
+    const counts = new Map(applied.descendants)
+    if (anchorId) counts.delete(anchorId)
     const activeCollapsed = new Set(collapsed)
     for (const [gid, kind] of applied.groups) if (!openGroups.has(kind)) activeCollapsed.add(gid)
     for (const id of activeCollapsed) if (!(counts.get(id) ?? 0)) activeCollapsed.delete(id)
@@ -122,25 +138,19 @@ export function GraphBoard({ view, scope, runningTurnId, visible = true, connect
     return ids
   }, [highlightedLinkId, links, fold.drawn, fold.tree, picture.highlighted])
   const countsByKind = useMemo(() => kindCounts(picture.nodes), [picture.nodes])
-  // A kind that holds only the anchor root cannot be hidden or merged away,
-  // matching EASM's non-hideable/non-mergeable root anchor.
-  const fixedRootKind = useMemo(() => {
-    const rootKind = sourceTree.rootId ? picture.nodes.find((node) => node.id === sourceTree.rootId)?.kind : undefined
-    return rootKind && countsByKind.get(rootKind) === 1 ? rootKind : undefined
-  }, [sourceTree.rootId, picture.nodes, countsByKind])
   const legend = useMemo(() => [...new Set(subjects.map((subject) => subject.kind))]
     .sort((a, b) => kindSlot(a) - kindSlot(b))
     .map((kind) => ({ kind, label: kindName(kind, t.locale), count: countsByKind.get(kind) ?? 0 })),
   [subjects, countsByKind, t.locale])
   const changeModes = (next: KindModes) => {
     setModes(next)
-    setOpenGroups((open) => new Set([...open].filter((kind) => kindMode(next, kind, fixedRootKind) === "merge")))
+    setOpenGroups((open) => new Set([...open].filter((kind) => kindMode(next, kind) === "merge")))
   }
-  const toggleKind = (kind: string) => changeModes(toggleKindVisible(modes, kind, fixedRootKind))
-  const mergeKind = (kind: string) => changeModes(toggleKindMerged(modes, kind, fixedRootKind))
+  const toggleKind = (kind: string) => changeModes(toggleKindVisible(modes, kind))
+  const mergeKind = (kind: string) => changeModes(toggleKindMerged(modes, kind))
   const mergeAll = () => {
     const kinds = legend.map((entry) => entry.kind)
-    changeModes(allKindsMerged(modes, kinds, fixedRootKind) ? unmergeAllKinds(modes) : mergeAllKinds(modes))
+    changeModes(allKindsMerged(modes, kinds) ? unmergeAllKinds(modes) : mergeAllKinds(modes))
   }
   const showAllKinds = () => changeModes(SHOW_ALL_KINDS)
   const toggleFold = (id: string) => {
@@ -168,14 +178,19 @@ export function GraphBoard({ view, scope, runningTurnId, visible = true, connect
   const relationships = selectedSubject ? links.filter((link) => link.rel !== GRAPH_SCOPE_RELATION &&
     (link.from === selectedSubject.id || link.to === selectedSubject.id)) : []
   const shownTodos = selectedSubject ? todosForSubject(selectedSubject, todos) : todos
-  const select = (id: string | null) => { setSelected(id); if (id) setFocusedTodo(null) }
+  // The anchor is not a subject: it has no details or relationships to open.
+  const select = (id: string | null) => {
+    const subject = id === anchorId ? null : id
+    setSelected(subject)
+    if (subject) setFocusedTodo(null)
+  }
   const focus = (id: string | null) => { setFocusedTodo(id); if (id) setSelected(null) }
 
   const canvas = (large: boolean) => (
     <GraphView nodes={canvasNodes} links={canvasEdges} highlighted={highlighted} selected={selected}
       active={visible && (large ? expanded : !expanded)} fill={large} legend={legend}
       installOverlayBack={installOverlayBack}
-      modes={modes} fixedKind={fixedRootKind} tree={fold.tree} source={source} groups={applied.groups}
+      modes={modes} tree={fold.tree} source={source} groups={applied.groups}
       folded={fold.activeCollapsed} hiddenByCollapse={fold.hidden} descendants={fold.counts} drawn={fold.drawn}
       onToggleKind={toggleKind} onMergeKind={mergeKind} onMergeAllKinds={mergeAll} onShowAllKinds={showAllKinds} onToggleFold={toggleFold}
       linkLegend={{ name: t("graph.linkLegend"), entries: linkLegendEntries }}

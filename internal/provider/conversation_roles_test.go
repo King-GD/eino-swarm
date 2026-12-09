@@ -9,7 +9,7 @@ import (
 func TestConversationAuxiliaryRolesStayOnTheSelectedGateway(t *testing.T) {
 	cfg := config.Default()
 	cfg.Product.Mode = config.ProductModeLocal
-	roles := []string{"speech", "transcription", "title", "compact", "translation", "embedding", "ocr", "decisions", "image"}
+	roles := []string{"speech", "transcription", "title", "compact", "translation", "ocr", "decisions", "image"}
 	makeSource := func(id, base string, missing string) *AccountSource {
 		t.Helper()
 		catalog := Catalog{Types: map[string]string{}}
@@ -63,10 +63,6 @@ func TestConversationAuxiliaryRolesStayOnTheSelectedGateway(t *testing.T) {
 		})
 	}
 
-	cfg.Models.Bindings[config.ProductModeLocal]["embedding"] = config.ModelRef{}
-	if _, _, enabled, configured := pool.ConversationEmbedding(native.id); enabled || !configured {
-		t.Fatal("an explicit embedding opt-out was ignored for the selected source")
-	}
 	pool.SetLocalAccountSources([]*AccountSource{preset})
 	if _, err := pool.ConversationRoleProvider("speech", native.id); err == nil {
 		t.Fatal("a revoked source inherited the unrelated account's speech role")

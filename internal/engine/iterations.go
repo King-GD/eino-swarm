@@ -291,6 +291,7 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 		pending = nil
 	}
 	graphRetry := e.newGraphWriteRetry(turn)
+	noteUsage := e.managerNoteActivation(pc)
 	for {
 		if delivery != scheduleDeliveryNormal && reg.HasPendingSteers() {
 			messages = append(withoutScheduleAnswerRewriteCue(messages), reg.TakePendingSteerMessages()...)
@@ -331,6 +332,9 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 			}
 			middlewares := append(e.autoCompactHandlers(rt.threadID, turn.ID, th, forceCompact), answer)
 			middlewares = append(middlewares, e.graphContextHandlers(turn)...)
+			if noteUsage != nil {
+				middlewares = append(middlewares, noteUsage)
+			}
 			if execSessions != nil {
 				middlewares = append(middlewares,
 					&managedExecDelivery{sessions: execSessions, adaptive: adaptiveExecObservation, reg: reg, acc: acc},

@@ -52,6 +52,16 @@ func (s *Store) ListProjects() ([]Project, error) {
 	return interleaveByTime(out, func(p Project) int { return p.SortRank }, func(p Project) time.Time { return p.UpdatedAt }), nil
 }
 
+// ListMemoryEnabledProjectIDs selects catalogs for automatic note retention.
+func (s *Store) ListMemoryEnabledProjectIDs(ctx context.Context) ([]string, error) {
+	var ids []string
+	err := s.db.WithContext(ctx).Model(&Project{}).Where("memory_enabled = ?", true).Order("id").Pluck("id", &ids).Error
+	if err != nil {
+		return nil, fmt.Errorf("store: list memory-enabled projects: %w", err)
+	}
+	return ids, nil
+}
+
 // UpdateProject applies a field patch to one project. Unknown ids report
 // ErrNotFound rather than silently doing nothing.
 func (s *Store) UpdateProject(id string, fields map[string]any) error {

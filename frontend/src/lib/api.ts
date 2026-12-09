@@ -15,6 +15,7 @@ import type {
   MemoryChange,
   Meta,
   ModelInfo,
+  NoteRecord,
   Project,
   ProjectMemory,
   RemoteBinding,
@@ -262,7 +263,9 @@ async function requestResponse(path: string, init?: RequestInit): Promise<Respon
         message = t(locale, "api.recordNotFound", { method: init?.method ?? "GET", route })
       }
     }
-    if ([401, 403].includes(res.status) || code === "model_selection_disabled") window.dispatchEvent(new Event("zwai.capabilities.rejected"))
+    if ([401, 403].includes(res.status) || code === "model_selection_disabled" || code === "reasoning_effort_unsupported") {
+      window.dispatchEvent(new Event("zwai.capabilities.rejected"))
+    }
     notifyEngineRestoring(code)
     throw new ApiError(message, res.status, code, details)
   }
@@ -508,15 +511,14 @@ export const api = {
     )
   },
 
-  search: (q: string, limit?: number, threadId?: string) => {
+  search: (q: string, limit?: number) => {
     const params = new URLSearchParams({ q })
     if (limit && limit > 0) params.set("limit", String(limit))
-    if (threadId) params.set("thread_id", threadId)
     return request<SearchResult>(`/api/search?${params.toString()}`)
   },
 
   models: () =>
-    request<{ models: ModelInfo[]; default: string; mock: boolean }>(
+    request<{ models: ModelInfo[]; default: string; mock: boolean; models_revision?: number }>(
       "/api/models",
     ),
   refreshModelCatalogs: () => request<void>("/api/models/refresh", { method: "POST" }),
@@ -594,6 +596,11 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ text, rev }),
     }).then((r) => r.memory),
+  viewMemoryNote: (projectId: string, noteId: string) =>
+    request<{ note: NoteRecord }>(
+      `/api/projects/${encodeURIComponent(projectId)}/memory/notes/${encodeURIComponent(noteId)}/view`,
+      { method: "POST" },
+    ).then((r) => r.note),
   skill: (projectId: string, name: string) =>
     request<{ skill: Skill }>(
       `/api/projects/${projectId}/skills/${encodeURIComponent(name)}`,

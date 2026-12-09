@@ -459,8 +459,10 @@ to one engine. `clients` lists shells holding a presence connection
 app menu (the `…` at the bottom of the icon rail) names them when two or more are connected. `configured` is false until a default provider has
 a base URL and a model name — the UI shows a setup banner until then. `mock` is
 true when running on the scripted offline provider. `reasoning_levels` is the
-ordered set of explicit thinking levels the composer offers; the empty default
-is rendered as "Default" and is not listed. `capabilities.memory` mirrors
+ordered set of explicit thinking levels this host understands. The empty default
+is rendered as "Default". Current composers also use the selected model's
+`reasoning_efforts` from `GET /api/models`. `models_revision` is an engine-local
+revision for that catalog, shared with its listing response. `capabilities.memory` mirrors
 `memory.enabled`: the UI disables a project's memory switch when the whole
 install has memory off, rather than offering something that will not happen.
 `capabilities.open_url` is true for a desktop window and for an engine bound
@@ -886,6 +888,21 @@ for a turn that already chose a hidden model; the picker does not switch the
 button to a different row.
 
 `id` is the composer's opaque selection key (`provider_id`, tab, `model`).
+
+An optional `reasoning_efforts` array is scoped to that exact model and provider
+pair. It lists supported explicit levels among `none`, `low`, `medium` and
+`high`. An empty array means the model's default is the only choice. Omitted,
+null, malformed or ambiguous catalog metadata means the capability is unknown.
+Clients keep the legacy levels in that case and identify explicit off as
+unverified. A managed, fixed Gateway bootstrap can declare the same array at
+`data.models.reasoning_efforts`; it applies only to its conversation alias.
+A new turn with a saved explicit level that the current catalog excludes
+returns HTTP 409 with `code: "reasoning_effort_unsupported"` before model input.
+The user's saved level is kept. An unsupported inherited Swarm default falls
+back to the model's own default. A successful catalog refresh replaces the
+old declaration, including when the row now omits it. When Gateway returns
+reasoning text or positive reasoning-token usage for explicit `none`, the
+actual model call fails even if its catalog advertised support.
 `default` on a row marks the default model. A scoped conversation binding
 marks its exact provider and model. `default` at the top level is the same
 default **provider** id as `/api/meta.default_provider`. `context_window` is that name's
@@ -902,9 +919,10 @@ still hits). `embedding` is true only when an embedding model is configured **an
 the query vector succeeded; a failed embed falls back to keywords and reports
 `false`.
 
-Optional `thread_id` selects the conversation's Gateway embedding source.
-Keyword search still covers the library. Vectors are matched only within the
-same source and embedding model.
+Optional `thread_id` is accepted for compatibility and must identify an existing
+conversation. All queries search the library using the effective embedding
+configuration from Settings, independently of the selected conversation model.
+Vectors are matched within the configured embedding provider and model.
 
 ```json
 {"query": "unique-body", "embedding": false,
@@ -1692,8 +1710,11 @@ that already selected that provider.
 `false` hides paired-PC suggestions. The phone uses only the latest completed
 turn’s `composer_prediction` event and never sends it without a human submit.
 
-`catalog` lists ready models (`provider_id`, `provider_label`, `model`,
-`default`) and `reasoning_levels`. It carries no keys, URLs, or context
+`catalog` and `refresh_catalog` list ready models (`provider_id`,
+`provider_label`, `model`, `default`, optional `reasoning_efforts`) and the
+legacy `reasoning_levels`. New starts with an excluded explicit level return
+`reasoning_effort_unsupported`. Paired refresh updates the host's live
+capability cache without saving its provider settings. The catalog carries no keys, URLs, or context
 windows. A catalog that would not fit a pairlink frame is `too_large`.
 `get_timeouts` returns this PC's `timeout_settings`:
 
@@ -2266,7 +2287,12 @@ success retains its committed items. Both panels poll this endpoint.
 `enabled` is false when either the project or `memory.enabled` has it off: what
 is stored stays readable, and learned memory is omitted from the prompt.
 External packages use the separate installed-skills endpoints. `entries` are
-the notes as the prompt sees them, split on blank lines. `skills` carries names
+the notes as the prompt sees them, split on blank lines. `memory.records`
+contains per-note `id`, `text`, `generated`, `activations` and `views`, plus
+`created_at`, `updated_at`, `last_activated_at` and `last_viewed_at` where known.
+Timestamps use UTC. Counts and timestamps are independent of the note text
+revision. Listing a project or reading its memory snapshot leaves use counts
+untouched. `skills` carries names
 and one-line descriptions only — the body is fetched per skill, exactly as an
 agent fetches it with `skill_view`. A copied skill also carries `origin`
 (`status` included) so the panel can offer **Update** without opening the
@@ -2329,6 +2355,13 @@ Responds with the new snapshot `{"memory": {…}}`. A save returns `400` if it
 exceeds the character budget or introduces a note without a Unicode letter
 or number. Existing entries without either may be kept up to their stored
 occurrence count. An empty editor clears the notes.
+
+### `POST /api/projects/:id/memory/notes/:note_id/view`
+
+Records one explicit view of a current note. A successful request returns
+`200` with `{"note": {…}}` and the updated count and timestamp. A note ID is
+scoped to its project. Unknown and removed notes return `404`. Counting the
+view leaves the editor's content revision unchanged.
 
 ### `POST /api/projects/:id/memory/tidy-skills` → `200`
 
@@ -4694,6 +4727,11 @@ receipts are durable as each event arrives. The JSON has `type: "aigateway.tool"
 one row per request and call. It stores the Gateway's public projection and
 the arguments explicitly marked for display. An accepted argument update sets
 the call to running. A recognized progress stage can refine the running label.
+A `tool_result.v2` data frame may carry the approved tool output. The host keeps
+that body on the call and persists it as `result` on the completed receipt only;
+chat projections omit it. Work-graph `read_graph({"sources":true})` lists that
+completed receipt when the body is citable, without fabricating local
+`tool_call` / `tool_result` events. Completed status alone is not a source.
 On a failed lifecycle frame, a valid public `error_code` and bounded `message`
 are retained as `error_code` and `error_message` in the durable receipt. The
 failure detail appears on visible tool rows on the live stream and after

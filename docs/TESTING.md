@@ -748,7 +748,16 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   folds a branch. Lines added by grouping or hiding a kind also inherit
   retraction from their drawn endpoints. The view model checks that a verified
   cross-branch relation wins over an unverified link for the same node pair in
-  either order.
+  either order. The task anchor: `withAnchor` adds nothing to an empty
+  picture, ties each component once at its most connected subject (lower ID on
+  a tie), never joins components through an unverified replay link and never
+  takes a subject's ID; the board makes the anchor the root in both task and
+  project views, keeps it and the root through a revision that adds an
+  unrelated group, opens no details for it, gives it no fold badge, hangs
+  merged groups and reparented subjects from it and lets every subject kind be
+  hidden or merged. `graph-panel.test.tsx` checks the anchor ties of a lone
+  subject and across a revision, and `graph-view.test.tsx` checks its own
+  colour token and icon slot after the catalog.
 - `TestGraphTraceSourcesCommitOnTheFirstWrite` replays the shape of a support
   Trace through the real HTTP model adapter and Registry with offline results.
   It verifies a source read with a limit followed by one committed graph write
@@ -782,13 +791,19 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   the clear request while a separate HTTP request moves the conversation,
   verifies the server conflict, and observes the panel switching owners.
   One case hides a kind from the real legend, restores it with **Show all
-  kinds**. It waits for the root to settle across consecutive frames, hovers
-  the root and clicks the settled badge position from `__graphScene`. It checks
+  kinds**. It waits for the most connected subject to settle across
+  consecutive frames, hovers it and clicks the settled badge position from
+  `__graphScene`. It checks
   the `__graphHidden` set after both fold and unfold. It also checks that a
   wheel gesture can zoom after the legend changes links without changing the
   node count, and checks arrow-key focus and Escape in the full-screen menu.
   The panel checks that hovering shows the subject name on the canvas and
   that relationship names remain available in details.
+  A two-revision case adds an unrelated group and a lone subject in the second
+  round and reads `__graphAnchor`: the same task anchor stays the root, ties
+  each group once, keeps its own colour on the canvas, and `__graphLinks` and
+  the link count still list only recorded relationships. The disconnected
+  records case also checks that every group hangs from the anchor.
   `frontend/e2e/graph-correction.spec.ts` selects the second occurrence of
   a saved excerpt, checks the exact UTF-8 source range on the saved
   relationship and the updated canvas, then undoes it. It delays a save across
@@ -1675,6 +1690,26 @@ Its handshake is bounded and teardown releases the stream; this does not alter
 production idle shutdown or replace its dedicated lifecycle tests. Startup
 schedule fixtures declare `kind: "standalone"` explicitly. A refused fixture
 request and later idle process exit are separate failures with separate evidence.
+
+## Model-specific thinking controls (#218)
+
+The Go tests exercise the authorized catalog and real model HTTP boundary.
+The desktop browser uses a keyless loopback provider with a same-name route
+change. The phone covers the paired composer and direct Chat. The cases
+verify that a removed choice leaves the draft and saved level intact, and
+that an actual response with reasoning text or positive reasoning-token usage
+fails after explicit off even when the catalog declared support.
+
+```bash
+go test -race -timeout 2m ./internal/config ./internal/provider ./internal/server ./internal/remote \
+  -run 'ThinkingOff|Reasoning|Catalog|OfficialProfile'
+ZWAI_E2E_MODEL_REASONING=1 ZWAI_E2E_PORT=14879 ZWAI_E2E_DATA_DIR=.e2e-data-model-reasoning \
+  npm --prefix frontend run e2e -- model-reasoning.spec.ts --output /absolute/unique-pc-model-reasoning
+(cd mobile && ZWAI_MOBILE_E2E_PORT=14874 npm run e2e -- model-refresh.spec.ts direct-chat-reasoning.spec.ts \
+  --output /absolute/unique-phone-model-reasoning)
+```
+
+The packaged iOS picker case uses the [mobile layout runner](../mobile/README.md#simulators).
 
 ## Queued human work after errors (`F-130`, `C-002`, `C-009`)
 
@@ -4715,6 +4750,13 @@ real offline model/tool/SSE path: the note survives source cleanup failure,
 Memory lists the saved write without a completed demotion, and the original
 turn's English/Chinese Trace does not claim that note was unsaved. The fixture
 restores permissions before deleting its project; Windows/root runs skip it.
+
+`internal/memory/note_activity_test.go` and `note_retention_test.go` cover
+concurrent counts, unchanged note revisions, draft commits, legacy notes and
+archive-before-removal failures. `internal/engine/note_usage_test.go` follows
+the actual manager request, and `internal/engine/note_retention_test.go` covers
+startup, policy changes and periodic checks. `frontend/e2e/memory-activity.spec.ts`
+exercises generated notes, sorting, explicit views and saved retention settings.
 
 `internal/memory/skill_usage_test.go` checks concurrent successful views under
 `-race`, worker tool usage, immutable content identity, corrupt sidecars, merge
@@ -10222,7 +10264,13 @@ boundary keeps merged refused-spawn calls paired without resurrecting discarded
 calls from raw Responses metadata. `internal/engine/builtin_tools_test.go` drives the
 actual Responses HTTP adapter and Eino manager: cloud and local declarations
 coexist; hosted calls never execute locally; usage, sources and attributed
-receipts persist once in the original turn. The opt-in browser test checks
+receipts persist once in the original turn. `internal/provider/gateway_tool_events_test.go`
+keeps `tool_result.v2` off the live chat projection until completion, and
+`internal/store/graph_evidence_builtin_test.go` with
+`internal/engine/graph_gateway_sources_http_test.go` require that a completed
+citable Gateway/`mcp_call` body appears in `read_graph` sources and can settle
+the first `update_graph`, while status-only completion stays out of sources.
+The opt-in browser test checks
 clickable sources, Trace Full log and reload through the real server with a
 keyless local Responses endpoint. Default `make e2e` remains offline scripted.
 
@@ -10810,6 +10858,11 @@ evidence, not accepted by a later green retry.
 checks editable gateway defaults and explicit empty overrides.
 `internal/server/search_model_configuration_test.go` crosses Settings PUT, durable
 configuration reload and the actual search endpoint for enable/disable behavior.
+`internal/server/search_embedding_routing_http_test.go` switches the composer to
+a personal model and verifies that the chat request reaches that provider while
+both indexing and search send embeddings to the Gateway selected in Settings.
+`internal/search/search_test.go` checks that changing the embedding provider
+rebuilds the index even when both providers use the same model name.
 `frontend/e2e/model-policy.spec.ts` configures and clears the model through the UI,
 checks real semantic-search responses and verifies the disabled state after reload.
 Functional-model unit tests retain translation/image availability explanations.

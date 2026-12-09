@@ -81,7 +81,7 @@ import { usePhoneVisibility } from "@/lib/phone-visibility"
 import { useTranscriptVisibility, type TranscriptWatch } from "@/lib/use-transcript-visibility"
 import { openPhoneThread } from "@/lib/open-thread"
 import { readOlderHistory } from "@/lib/read-older-history"
-import { answerPhoneQuestion, continuePhoneTurn, deliverPhoneFollowup, retryPhoneTurn, sendPhoneQueue, sendPhoneTurn } from "@/lib/phone-turn"
+import { answerPhoneQuestion, continuePhoneTurn, deliverPhoneFollowup, reasoningRefusal, retryPhoneTurn, sendPhoneQueue, sendPhoneTurn } from "@/lib/phone-turn"
 import { usePhoneGraphReplay } from "@/lib/use-phone-graph-replay"
 import { sendComposed } from "@/lib/turn-send"
 import { phonePrediction } from "@/lib/composer-prediction"
@@ -459,7 +459,7 @@ export function PhoneApp() {
       // A refusal has to leave the compose screen up: the text the user
       // typed only exists in that box.
       if (!started) {
-        setError(r.error || r.code ? remoteError(r.error || r.code || "") : t("err.start"))
+        setError(reasoningRefusal(r, refreshModels) ?? (r.error || r.code ? remoteError(r.error || r.code || "") : t("err.start")))
         throw new Error("refused")
       }
       setComposing(false)
@@ -482,6 +482,7 @@ export function PhoneApp() {
     fail,
     setError,
     setPending: setComposerPending,
+    refreshModels,
   }
   const graphReplay = usePhoneGraphReplay(turnDeps, link, view.threadId, startup?.graph_subjects_and_links_available === true)
   const queueFollowup = (op: string, threadId: string, followupId?: string) =>
@@ -505,7 +506,7 @@ export function PhoneApp() {
         ...await pcWebSelection(target),
       })
       if (!r.ok) {
-        setError(remoteError(r.error || r.code || ""))
+        setError(reasoningRefusal(r, refreshModels) ?? remoteError(r.error || r.code || ""))
         return
       }
       const cur = viewRef.current
@@ -810,7 +811,7 @@ export function PhoneApp() {
             connecting={busy || reconnecting}
             models={models}
             reasoningLevels={levels}
-            catalogBusy={catalogBusy}
+            catalogBusy={catalogBusy || refreshBusy}
             onRefreshModels={refreshModels}
             refreshBusy={refreshBusy}
             refreshError={refreshError}
@@ -863,7 +864,7 @@ export function PhoneApp() {
             composerPending={composerPending}
             models={models}
             reasoningLevels={levels}
-            catalogBusy={catalogBusy}
+            catalogBusy={catalogBusy || refreshBusy}
             onRefreshModels={refreshModels}
             refreshBusy={refreshBusy}
             refreshError={refreshError}

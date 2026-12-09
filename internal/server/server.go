@@ -158,6 +158,7 @@ func New(opts Options) (*Server, error) {
 		api.DELETE("/projects/:id", s.deleteProject)
 		api.GET("/projects/:id/memory", s.getMemory)
 		api.PUT("/projects/:id/memory", s.putMemory)
+		api.POST("/projects/:id/memory/notes/:note_id/view", s.viewMemoryNote)
 		api.POST("/projects/:id/memory/tidy-skills", s.tidySkills)
 		api.POST("/projects/:id/skills/copy", s.copySkills)
 		api.GET("/projects/:id/skills/:name", s.getSkill)
@@ -322,6 +323,8 @@ func (s *Server) fail(c *gin.Context, err error) {
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "file_root_changed"})
 	case errors.Is(err, engine.ErrRestoring):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "restoring"})
+	case errors.Is(err, provider.ErrReasoningEffortUnsupported):
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "reasoning_effort_unsupported"})
 	case errors.Is(err, store.ErrDraftConflict):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "draft_conflict"})
 	case errors.Is(err, store.ErrInvalidDraft):

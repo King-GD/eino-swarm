@@ -54,17 +54,14 @@ func (p *Pool) prepareEmbedding(providerID, model string, texts []string) (confi
 	if p.mock {
 		return config.Provider{}, "", true, nil
 	}
-	if err := p.validateModelSelection(providerID, model); err != nil {
-		return config.Provider{}, "", false, err
-	}
-	prov, err := p.Resolve(providerID)
+	name := strings.TrimSpace(model)
+	prov, err := p.resolveRoleProvider("embedding", config.ModelRef{ProviderID: providerID, Model: name})
 	if err != nil {
 		return config.Provider{}, "", false, err
 	}
 	if !prov.EndpointReady() {
 		return config.Provider{}, "", false, fmt.Errorf("provider: %q has no base_url; open Settings and finish setting it up", prov.ID)
 	}
-	name := strings.TrimSpace(model)
 	if name == "" {
 		return config.Provider{}, "", false, fmt.Errorf("provider: an embedding model name is required")
 	}

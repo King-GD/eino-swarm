@@ -2,7 +2,9 @@ package config
 
 import (
 	"errors"
+	"maps"
 	"reflect"
+	"slices"
 	"strings"
 )
 
@@ -98,6 +100,7 @@ func sameProviderSettings(a, b Provider) bool {
 		a.Listed() == b.Listed() &&
 		sameSlice(a.Catalog, b.Catalog) &&
 		sameSlice(a.BuiltinTools, b.BuiltinTools) &&
+		maps.EqualFunc(a.ModelReasoningEfforts, b.ModelReasoningEfforts, slices.Equal[[]string]) &&
 		sameMap(a.ModelContext, b.ModelContext)
 }
 

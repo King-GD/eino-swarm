@@ -45,6 +45,7 @@ beforeEach(() => {
   fake.metaBody = undefined
   useApp.setState({
     threads: [],
+    modelsRevision: undefined,
     activeId: undefined,
     status: { running: false },
     followups: [],
@@ -751,6 +752,54 @@ describe("sidebar running", () => {
       await polling
       expect(useApp.getState().meta).toMatchObject(fake.metaBody)
       expect(useApp.getState().threads.map((row) => row.id)).toEqual(["th_new"])
+    } finally {
+      listing.mockRestore()
+    }
+  })
+
+  it("refreshes an existing model's thinking declaration on a new catalog revision", async () => {
+    const original = { id: "route", provider_id: "account", provider_label: "Account", label: "Model", model: "route", ready: true, reasoning_efforts: ["none"] }
+    const revised = { ...original, reasoning_efforts: ["high"] }
+    useApp.setState({ models: [original], modelsRevision: 3 })
+    fake.metaBody = { models_revision: 4 }
+    const models = vi.spyOn(api, "models")
+      .mockResolvedValueOnce({ models: [original], default: "account", mock: false, models_revision: 3 })
+      .mockResolvedValueOnce({ models: [revised], default: "account", mock: false, models_revision: 4 })
+    try {
+      // A mismatched catalog must be retried on the next existing sidebar poll.
+      await useApp.getState().syncThreads()
+      expect(useApp.getState().models).toEqual([original])
+      await useApp.getState().syncThreads()
+      expect(useApp.getState().models).toEqual([revised])
+      expect(useApp.getState().modelsRevision).toBe(4)
+      await useApp.getState().syncThreads()
+      expect(models).toHaveBeenCalledTimes(2)
+    } finally {
+      models.mockRestore()
+    }
+  })
+
+  it("keeps the newer declaration when a same-mode catalog poll arrives late", async () => {
+    fake.metaBody = { product_mode: "local", models_revision: 7 }
+    await useApp.getState().boot()
+    useApp.setState({ modelsRevision: 6 })
+    let finishListing!: (catalog: Awaited<ReturnType<typeof api.models>>) => void
+    const listing = vi.spyOn(api, "models")
+      .mockImplementationOnce(() => new Promise((resolve) => { finishListing = resolve }))
+      .mockResolvedValueOnce({ models: [], default: "", mock: false, models_revision: 8 })
+    try {
+      const polling = useApp.getState().syncThreads()
+      await vi.waitFor(() => expect(finishListing).toBeTypeOf("function"))
+      fake.metaBody = { product_mode: "local", models_revision: 8 }
+      await refreshMetaAndModels()
+      finishListing({
+        models: [{ id: "old", provider_id: "account", provider_label: "Account", label: "Old", model: "old", ready: true, reasoning_efforts: ["none"] }],
+        default: "account", mock: false, models_revision: 7,
+      })
+      await polling
+      expect(useApp.getState().models).toEqual([])
+      expect(useApp.getState().modelsRevision).toBe(8)
+      expect(useApp.getState().meta?.models_revision).toBe(8)
     } finally {
       listing.mockRestore()
     }

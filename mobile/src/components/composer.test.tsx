@@ -211,6 +211,36 @@ describe("Composer", () => {
     )
   })
 
+  it("keeps the explicit effort and draft when switching to a model with only default thinking", () => {
+    setLocale("en")
+    const onSubmit = vi.fn()
+    const onTune = vi.fn()
+    render(<Composer label="Message" sendLabel="Send" providerId="a" model="same" reasoning="none"
+      onSubmit={onSubmit} onTune={onTune} reasoningLevels={["none", "low"]}
+      models={[
+        { provider_id: "a", model: "same", label: "Source A", reasoning_efforts: ["none"] },
+        { provider_id: "b", model: "same", label: "Source B", reasoning_efforts: [] },
+      ]} />)
+    const box = screen.getByLabelText("Message")
+    fireEvent.change(box, { target: { value: "preserved draft" } })
+    fireEvent.click(modelButton())
+    fireEvent.click(screen.getByRole("radio", { name: "Source B" }))
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Thinking off is unavailable for this model.")
+    expect(onTune).not.toHaveBeenCalled()
+    fireEvent.keyDown(box, { key: "Enter" })
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled()
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(box).toHaveValue("preserved draft")
+
+    fireEvent.click(screen.getByRole("button", { name: "Thinking level" }))
+    expect(screen.getAllByRole("radio")).toHaveLength(1)
+    fireEvent.click(screen.getByRole("radio", { name: "Default thinking" }))
+    expect(onTune).toHaveBeenCalledWith({ providerId: "b", model: "same", reasoning: "" })
+    fireEvent.click(screen.getByRole("button", { name: "Send" }))
+    expect(onSubmit).toHaveBeenCalledWith("preserved draft", expect.objectContaining({ providerId: "b", model: "same", reasoning: "" }))
+  })
+
   it("shows the locked official name without offering model choices and sends its alias", () => {
     setLocale("en")
     const onSubmit = vi.fn()

@@ -39,5 +39,10 @@ func (a *App) Restore(ctx context.Context) error {
 	a.restored = true
 	a.Logger.Info("engine startup", "phase", "unfinished_runs_restored", "duration_ms", time.Since(started).Milliseconds())
 	a.Search.Start()
+	a.noteRetentionDone = make(chan struct{})
+	go func() {
+		defer close(a.noteRetentionDone)
+		a.Engine.RunNoteRetention(a.startupCtx)
+	}()
 	return nil
 }

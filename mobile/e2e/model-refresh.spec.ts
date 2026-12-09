@@ -5,6 +5,37 @@ const modelButton = (page: Page) => page.getByRole("button", { name: "模型", e
 const picker = (page: Page) => page.getByRole("dialog", { name: "模型", exact: true })
 const refresh = (page: Page) => picker(page).getByRole("button", { name: "刷新模型", exact: true })
 
+test("phone requires an explicit effort change when the refreshed route drops Thinking off", async ({ page }) => {
+  const draft = "Check the route after capability refresh."
+  const message = page.getByRole("textbox", { name: "消息", exact: true })
+  const thinking = page.getByRole("button", { name: "思考强度", exact: true })
+  const submit = page.locator("form button[type=submit]")
+  const off = page.getByRole("radio", { name: "关闭思考", exact: true })
+  await page.goto("/?mock=1&tick=0&catalog=reasoning")
+  await activateComposer(page)
+  await thinking.tap()
+  await off.tap()
+  await message.fill(draft)
+  await expect(submit).toBeEnabled()
+  await expect(thinking).toHaveAccessibleDescription("关闭思考")
+
+  await modelButton(page).tap()
+  await refresh(page).tap()
+  await expect(refresh(page)).toBeEnabled()
+  await page.keyboard.press("Escape")
+  await expect(page.getByRole("alert")).toHaveText("此模型不支持「关闭思考」。请选择其他思考档位或模型。")
+  await expect(submit).toBeDisabled()
+  await message.press("Enter")
+  await expect(message).toHaveValue(draft)
+
+  await thinking.tap()
+  await expect(off).toHaveCount(0)
+  await page.getByRole("radio", { name: "低思考", exact: true }).tap()
+  await expect(submit).toBeEnabled()
+  await submit.tap()
+  await expect(message).toHaveValue("")
+})
+
 test("refresh replaces removed names without silently tuning an existing conversation", async ({ page }, info) => {
   await page.goto("/?mock=1&tick=0&catalog=named-default")
   await activateComposer(page)

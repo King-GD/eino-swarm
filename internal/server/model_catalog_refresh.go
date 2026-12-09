@@ -81,7 +81,9 @@ func (s *Server) refreshModelCatalogs(c *gin.Context) {
 
 func (r catalogDiscovery) matches(row config.Provider) bool {
 	return row.Listed() && row.BaseURL == r.before.BaseURL && row.APIKey == r.before.APIKey &&
+		row.APIMode == r.before.APIMode &&
 		row.Model == r.before.Model && slices.Equal(row.Catalog, r.before.Catalog) &&
+		maps.EqualFunc(row.ModelReasoningEfforts, r.before.ModelReasoningEfforts, slices.Equal[[]string]) &&
 		maps.Equal(row.ModelContext, r.before.ModelContext)
 }
 
@@ -95,9 +97,11 @@ func (r catalogDiscovery) apply(row *config.Provider) bool {
 		windows = make(map[string]int, len(r.catalog.Windows))
 	}
 	maps.Copy(windows, r.catalog.Windows)
-	if model == row.Model && slices.Equal(row.Catalog, r.catalog.Names) && maps.Equal(row.ModelContext, windows) {
+	if model == row.Model && slices.Equal(row.Catalog, r.catalog.Names) && maps.Equal(row.ModelContext, windows) &&
+		maps.EqualFunc(row.ModelReasoningEfforts, r.catalog.ReasoningEfforts, slices.Equal[[]string]) {
 		return false
 	}
 	row.Model, row.Catalog, row.ModelContext = model, r.catalog.Names, windows
+	row.ModelReasoningEfforts = r.catalog.ReasoningEfforts
 	return true
 }

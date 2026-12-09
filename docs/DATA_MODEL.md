@@ -1041,6 +1041,8 @@ $ZWAI_HOME (default ~/.zwai-swarm)/
         │   └── <skill-name>/  original SKILL.md and package resources
         └── memory/
             ├── MEMORY.md      notes, one per blank-line-separated paragraph
+            ├── notes-activity.json  private note identity and usage metadata
+            ├── notes-archive/       complete auto-archived notes as private JSON
             └── skills/
                 └── <skill-name>/   lowercase, digits and dashes only
                     └── SKILL.md
@@ -1125,6 +1127,13 @@ reviewer curates the live catalog; the response names what was merged, deleted,
 created and patched). Hand-edits of notes and the
 Memory panel still use the total `char_limit` only.
 
+`notes-activity.json` records note identity, provenance, timestamps and usage
+outside the Markdown. It associates records with content fingerprints and
+preserves the published and prepared revisions during a Markdown replacement.
+The archive keeps complete note text and its metadata in `notes-archive/`.
+The engine writes that private receipt before it removes an eligible note
+from the active file. Project and full backups include both paths.
+
 Automatic review notes use a private in-memory snapshot, not a second persisted
 memory format. `NotesDraft` reuses agent Add/Replace/Remove checks, then compares
 the baseline content revision under the shared store lock before one atomic
@@ -1201,15 +1210,17 @@ marks the document complete in the same write as the updated FTS content.
 ## `search_chunks` — optional embedding passages
 
 Only filled when an embedding model is configured (a functional binding, gateway
-default or legacy `search.embedding_model`). An explicit empty embedding binding
-disables it; the old `search.embedding` boolean is not an independent gate. One row per
-passage per model. Vectors are little-endian float32. A pin change deletes
-rows whose `model` is not the current name.
+default or legacy `search.embedding_model`). An explicit empty binding disables
+semantic search. The legacy `search.embedding` field reflects whether a model
+name is saved in the legacy configuration. There is one row per passage and
+embedding provider/model pair. Vectors are little-endian float32. When the
+selection changes, the background worker builds vectors for the new pair.
+Queries read the current pair's vectors.
 
 | column | notes |
 |---|---|
 | `id` | integer PK |
-| `thread_id`, `chunk_key`, `model` | unique together. `chunk_key` is `title`, `goal`, or `msg:<id>` |
+| `thread_id`, `chunk_key`, `model` | unique together. `chunk_key` is `title`, `goal`, or `msg:<id>`. `model` stores the embedding provider/model key. |
 | `text_hash` | sha256 of the passage; unchanged text is not re-embedded |
 | `dim` | vector length |
 | `vector` | packed float32 |
@@ -1379,8 +1390,11 @@ not create local tool results or worker lifecycle events (`C-030`).
 
 Managed Gateway receipts can also store `agent` and `parent_call_id`. Public
 child text is stored as one `schema`, `event_index` and `text` fragment per
-receipt. The existing thread and turn scope each receipt alongside the
-Gateway request and call IDs. Historical rows without these fields remain readable.
+receipt. An ordinary hosted tool may also store `result` on the completed
+receipt when Gateway sent `tool_result.v2`; that body is for work-graph
+citations and is omitted from chat projections. The existing thread and turn
+scope each receipt alongside the Gateway request and call IDs. Historical rows
+without these fields remain readable.
 
 ### Startup restoration diagnostics (`F-110`, `C-027`)
 

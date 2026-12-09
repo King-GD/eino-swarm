@@ -267,7 +267,12 @@ The annotations are only present in the model request.
 `read_graph({"sources":true})` provides a lookup for refs missing from the request. It
 lists up to 16 eligible results, newest first, with their short numeric `ref`,
 tool name and original call order (`call_seq`). Ref numbers stay stable when
-newer results arrive.
+newer results arrive. Eligible results include the caller's completed local
+`tool_result` pairs and completed cloud `builtin_tool` receipts that carry a
+citable body: Gateway `aigateway.tool` completions with a `result` field from
+`tool_result.v2`, and Responses `mcp_call` (or other hosted `*_call`) items with
+substantive output details. A completed status alone is not a source and does
+not invent graph rows. Chat continues to show only the public tool lifecycle.
 For another passage, `read_graph({"sources":true,"source_ref":N})` returns
 bounded verbatim passages of that result. A legacy passage ID can still be
 used with its original `source_ref`. If supplied for an offered passage, a
@@ -347,15 +352,15 @@ an answer.
   descendants to their nearest visible ancestor and remembering a prior merge
   when shown again) and leaves the entry dimmed in place; **Show all kinds**
   reserves its toolbar slot and appears whenever a kind is hidden or only some
-  kinds are merged. A kind that holds only the anchor root stays fixed and
-  cannot be hidden or merged away. The menu can also merge a kind into one
-  group node hung directly off the root with its real members below it,
+  kinds are merged. Every subject kind can be hidden or merged, because the
+  picture hangs from the task anchor rather than from a subject. The menu can also merge a kind into one
+  group node hung directly off the task anchor with its real members below it,
   starting folded with `+N` so clicking the badge expands just that kind's
   members; clicking a group node opens a member card listing its real subjects
   with expand/fold and direct jump actions, and the same menu entry splits it
   again. A toolbar button toggles merging every shown kind (including kinds
   that arrive in later revisions) into star-shaped collapsed groups around the
-  root. Switching to another task or project graph resets folds and selection.
+  task anchor. Switching to another task or project graph resets folds and selection.
   While any group or branch is collapsed, pointing at an expanded
   member reads its real unmerged ties from the saved graph, temporarily reveals
   the related nodes hidden inside folded groups or branches, and overlays the
@@ -368,12 +373,26 @@ an answer.
   zooming takes precedence over restoring the previous frame after a graph
   update. All recorded relationships remain
   listed in the subject details. A highlighted to-do or corrected relationship
-  lands on the folded group until it is expanded. The most connected subject stays drawn
-  when its kind is switched off and wears two concentric rings and a soft glow, matching the
-  EASM graph. By default the canvas stays uncluttered with no permanent node
+  lands on the folded group until it is expanded.
+
+  The root of every non-empty picture is the **task anchor**: one node named
+  after the graph (**Current task** in the task view, **Project graph** in the
+  project view). It is not a subject or a catalog kind. It draws as a deep
+  indigo disc (`--graph-task`) with a white clipboard-and-check icon, in the
+  same disc, ring and icon form as the kinds, and wears the root's two
+  concentric rings and soft glow, matching the EASM graph. Each connected
+  group of subjects, including a lone subject, hangs from it by one dashed
+  scope line without an arrow, drawn to the group's most connected subject
+  (the lower ID when tied). A later round that records an unrelated group
+  therefore joins the same picture instead of floating apart, and the root
+  never moves: the anchor appears even when only one group exists. Scope
+  lines are not stored relationships, are excluded from subject details and
+  from the link count, and a real relationship always remains a solid arrow.
+  The anchor never leaves the picture, opens no details and has no fold badge;
+  it stays out of the kind legend. By default the canvas stays uncluttered with no permanent node
   labels: pointing at a subject reveals its name (wrapping up to two lines
   and keeping its line width readable when zoomed out),
-  emphasises its path to the root together with everything below it, and draws
+  emphasises its path to the task anchor together with everything below it, and draws
   any cross-branch verified relations from that subject as overlay arrows while
   lighting their far ends. A subject with subjects below it carries a fold badge
   on its lower-right diagonal: folded it quotes the hidden count (`+3`, capped

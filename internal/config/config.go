@@ -521,6 +521,7 @@ func Default() *Config {
 			ReviewReasoningEffort: ReasoningDefault,
 			SkillsIndexMax:        DefaultSkillsIndexMax,
 			SkillStaleDays:        DefaultSkillStaleDays,
+			NotePruneInactiveDays: DefaultNotePruneDays,
 			Notifications:         DefaultMemoryNotifications,
 		},
 		Log: LogConfig{Level: DefaultLogLevel},
@@ -778,6 +779,8 @@ func (c *Config) normalize() {
 	if c.Memory.SkillStaleDays <= 0 {
 		c.Memory.SkillStaleDays = d.Memory.SkillStaleDays
 	}
+	retention := c.Memory.NoteRetention()
+	c.Memory.NotePruneInactiveDays, c.Memory.NotePruneMaxUses = retention.InactiveDays, retention.MaxUses
 	switch c.Memory.Notifications {
 	case MemoryNotifyOff, MemoryNotifyOn, MemoryNotifyVerbose:
 	default:
@@ -819,6 +822,7 @@ func (c *Config) normalize() {
 		}
 		p.Catalog = uniqueModels(p.Catalog)
 		p.ModelContext = cleanModelContext(p.ModelContext)
+		p.ModelReasoningEfforts = cleanModelReasoningEfforts(p.ModelReasoningEfforts)
 		// true is the default. Writing it would make every save grow a key
 		// that means the same as leaving it out.
 		if p.Enabled != nil && *p.Enabled {

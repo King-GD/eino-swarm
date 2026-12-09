@@ -49,6 +49,23 @@ func TestCreateRenameAndDeleteRefreshSearch(t *testing.T) {
 	}
 }
 
+func TestComposerModelChangeDoesNotRefreshSearch(t *testing.T) {
+	e := newTestEngine(t)
+	rec := &recordingIndex{}
+	e.SetThreadIndex(rec)
+	th, err := e.CreateThread("Conversation", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec.indexed = nil
+	if err := e.SetThreadProvider(th.ID, th.ProviderID, "selected-model"); err != nil {
+		t.Fatal(err)
+	}
+	if len(rec.indexed) != 0 {
+		t.Fatalf("composer model change reindexed the conversation: %v", rec.indexed)
+	}
+}
+
 func TestPersistAnswerReindexesTheConversation(t *testing.T) {
 	e := newTestEngine(t)
 	rec := &recordingIndex{}

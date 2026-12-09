@@ -37,6 +37,9 @@ type Provider struct {
 	// ModelContext is per-name windows, usually filled by Discover when the
 	// listing included them. Empty for endpoints that only return names.
 	ModelContext map[string]int `yaml:"model_context,omitempty" json:"model_context,omitempty"`
+	// ModelReasoningEfforts is optional discovery metadata for this endpoint.
+	// A missing model is unknown. An empty list allows only the default.
+	ModelReasoningEfforts map[string][]string `yaml:"model_reasoning_efforts,omitempty" json:"-"`
 	// Enabled is whether the composer offers this endpoint. Nil means on:
 	// a bool's zero value is false, and every file written before the
 	// switch would otherwise disappear from the model list. False hides

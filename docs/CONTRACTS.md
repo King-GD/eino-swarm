@@ -30,7 +30,7 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 
 - 状态：active；类型：resource / lifecycle；关联功能：`F-131`、`F-161`、`F-174`。启用图谱时，新普通回合的主管从首个请求即可调用 `update_graph`，在正常工作中记录主体和关系，并按现有待办 ID 和版本核对状态。worker、规划及已冻结为只读的回合使用 `read_graph`。答复按任务原有规则验收，图谱覆盖率不触发额外请求或延迟发布。显式提取与合并遵循 `C-057` 和 `C-059`。
 - 自动补记只处理新准入且持久完成的可写回合。服务端复用本地回放的文件及网页回执规则，使用同一来源键，清空会撤销该任务未执行的补记。待办完成需证明同一事项；通用成功和进行中的回执都不会结清待办。
-- 主动写入：宿主在事务内核对同一调用者及作用域下已完成的工具回执。省略 ID 时，只有确认存在唯一候选才自动引用。缺少证据、候选不唯一、未知 ID 或外部 URL 均返回可修正的工具反馈，不留下图谱写入。主管可用 `read_graph.sources` 取得近期回执 ID，可用 `read_graph.kind_schema` 查询所需类型的完整结构。
+- 主动写入：宿主在事务内核对同一调用者及作用域下已完成的工具回执。省略 ID 时，只有确认存在唯一候选才自动引用。缺少证据、候选不唯一、未知 ID 或外部 URL 均返回可修正的工具反馈，不留下图谱写入。主管可用 `read_graph.sources` 取得近期回执 ID，可用 `read_graph.kind_schema` 查询所需类型的完整结构。来源菜单包含本机已配对的 `tool_result`，以及带可引用正文的已完成云端 `builtin_tool`（Gateway `tool_result.v2`／`result`，或 Responses `mcp_call` 等托管输出）；仅有完成状态的云端回执不会进入来源，也不会仅凭「已完成」写入图谱。
 - 摘要：启用图谱时，请求可携带一条有界系统消息，包含 revision、按 kind 和状态的计数、至多 12 条未完成 to-do 及 12 个最新主体。摘要替换上一条，仅列标识符和属性名。普通回合未记录的结果数只供 Trace 诊断。历史补写提示词仍按原样识别为运行时消息。
 - 开关：`swarm.graph` 默认开启，回合开始时冻结可用性。关闭后新回合不挂载图谱工具和摘要，迟到写入被拒绝，已有数据和独立快照读取接口保留。旧 `graph_auto_record` 字段不再生效。
 - 实现 `internal/engine/iterations.go`、`internal/engine/graph_tools.go`、`internal/engine/graph_digest.go`、`internal/engine/graph_tool_run.go`、`internal/engine/runtime_cues.go`；验证 `internal/engine/graph_record_http_test.go`、`internal/engine/graph_tools_http_test.go`、`internal/engine/graph_tool_run_test.go`、`internal/engine/runtime_cues_test.go`、`internal/server/graph_http_test.go`、`models/graph/GraphRecord.tla`。
@@ -62,9 +62,9 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 ## C-058 Settled graph claims need evidence the host can check
 
 - 状态：active；类型：provenance / consistency；关联功能：`F-133`、`F-132`、`F-431`。`confirmed` 主体的写入需要证据；to-do 设为 `done` 需要证据，设为 `failed` 需要非空 `result`。证据是本会话事件（`thread_id` 加 `seq`）或 `http(s)` URL，或模型自己已完成工具调用的 `own_tool_call_ids`；同一批次两种证据互斥，数量有界（至多 32 条证据或 16 个自有调用）。证据不能引用 `update_graph`／`read_graph` 本身的流量。
-- 边界：宿主校验证据格式、事件作用域和自有工具调用的完成状态。新记录的事件引用由会话、回合和序号共同识别。倒带后旧事件若消失，即使其他回合重用序号，刷新读取也会标为不可用。每行保留最近 32 条不同的引用。新普通回合的主动写入使用 `C-062` 的工具回执规则。历史显式提取保留其重放语义。没有可引用的结果时，已确认主体和 `done` 待办仍整批拒绝。
+- 边界：宿主校验证据格式、事件作用域和自有工具调用的完成状态。新记录的事件引用由会话、回合和序号共同识别。倒带后旧事件若消失，即使其他回合重用序号，刷新读取也会标为不可用。每行保留最近 32 条不同的引用。新普通回合的主动写入使用 `C-062` 的工具回执规则，含可引用的云端 `builtin_tool` 正文。历史显式提取保留其重放语义。没有可引用的结果时，已确认主体和 `done` 待办仍整批拒绝。
 - 失败语义：缺证据且没有可引用的自有工具结果、未知或未完成的 `own_tool_call_ids`、混用格式正确的证据与 `own_tool_call_ids`，整批拒绝，不写入，作为可修复工具结果返回。
-- 实现 `internal/store/graph_evidence.go`、`internal/store/graph_read.go`、`internal/graph/types.go`；验证 `internal/store/graph_evidence_window_test.go`、`internal/store/graph_write_test.go`、`internal/graph/types_test.go`、`internal/engine/graph_extract_http_test.go`。
+- 实现 `internal/store/graph_evidence.go`、`internal/store/graph_evidence_builtin.go`、`internal/store/graph_read.go`、`internal/graph/types.go`；验证 `internal/store/graph_evidence_window_test.go`、`internal/store/graph_evidence_builtin_test.go`、`internal/store/graph_write_test.go`、`internal/graph/types_test.go`、`internal/engine/graph_extract_http_test.go`、`internal/engine/graph_gateway_sources_http_test.go`。
 
 ## C-057 Graph writes are versioned, atomic and replay-safe
 
@@ -194,7 +194,7 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 
 ## C-040 The official server account is a runtime model source, never a stored provider
 
-- 会话辅助角色以主模型来源为约束。朗读、听写、命名、压缩、翻译、OCR、决策、生图和会话嵌入从同一来源解析模型与端点。会话建议沿用本轮来源或其同来源覆盖。第三方预置保留付费确认，独立网关使用网关权限和限额。其他来源的显式绑定不覆盖本会话选择；换源或撤权不触发跨来源重试。语义向量按来源和模型隔离。证据：`internal/provider/conversation_roles_test.go`、`internal/search/search_test.go`、`frontend/e2e/auxiliary-model-source.spec.ts`。
+- 会话辅助角色以主模型来源为约束。朗读、听写、命名、压缩、翻译、OCR、决策和生图从同一来源解析模型与端点。会话建议沿用本轮来源或其同来源覆盖。第三方预置保留付费确认，独立网关使用网关权限和限额。其他来源的显式绑定不覆盖本会话选择；换源或撤权不触发跨来源重试。语义搜索的嵌入模型独立配置，见 `C-008`。证据：`internal/provider/conversation_roles_test.go`、`frontend/e2e/auxiliary-model-source.spec.ts`。
 
 - LOCAL 切至第三方 gateway 预置时，仍获独立授权的原始网关模型继续执行当前 turn／worker；目录刷新、重启恢复及同轮人类 Retry 不得丢掉该来源、重定向到预置或误报登录失效。新回合才使用第三方预置。隐藏来源仅供原有持久绑定恢复，不进入 gateway 模型选择器，不授权显式新选择；注销、凭据更换及来源／角色撤权仍阻止后续请求。证据：`internal/remote/account_local_sources_test.go`、`internal/provider/resume_model_test.go`、`internal/engine/model_mode_recovery_test.go`、`cmd/zwai/engine_mode_restart_test.go`、`models/lifecycle/ModelModeAdmission.tla`。
 
@@ -410,7 +410,7 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 
 - 收件箱的 `list` 和普通 `more` 携带未归档会话及项目归属的 `inbox_revision`。归属变化时，手机按每批最多 128 个已载入的会话 ID 调用 `inbox_check`，核对版本后才移除缺失项、移动变更项并修正继续分页的游标。已打开的搜索保留关键词，并按新版本更新命中。复核失败保留待重试状态。旧 PC 继续使用原先的分页行为。会话列表和复核请求仍由当前 PC 链接及数据代次拥有，过期回包不能恢复旧记录。证据：`internal/remote/inbox_members.go`、`mobile/src/lib/inbox-refresh.test.tsx`、`mobile/e2e/conversation-open.spec.ts`。
 
-- 会话搜索使用配对链路的 `search_threads` 查询当前 PC 的索引。索引范围与桌面未指定会话来源的搜索一致，含尚未加载的会话，沿用归档过滤和 PC 的默认嵌入配置。回包只含排序后的会话 ID、标题、摘录和命中来源。空结果返回显式空数组。每条链接仅执行一个搜索并保留最新待执行请求，切换查询或关闭链接取消旧工作。手机保留快速本地筛选并按会话 ID 去重。旧 PC、不可用和搜索失败时说明当前只有已加载会话中的结果。查询、PC、链接或已知数据代次变化使旧回包失效。证据：`internal/remote/thread_search_test.go`、`mobile/src/components/home-screen-search.test.tsx`、`mobile/e2e/conversation-open.spec.ts`。关联 `F-220`、`F-410`。
+- 会话搜索使用配对链路的 `search_threads` 查询当前 PC 的索引。索引范围与桌面搜索一致，含尚未加载的会话，共用归档过滤和 PC 的有效嵌入配置。回包只含排序后的会话 ID、标题、摘录和命中来源。空结果返回显式空数组。每条链接仅执行一个搜索并保留最新待执行请求，切换查询或关闭链接取消旧工作。手机保留快速本地筛选并按会话 ID 去重。旧 PC、不可用和搜索失败时说明当前只有已加载会话中的结果。查询、PC、链接或已知数据代次变化使旧回包失效。证据：`internal/remote/thread_search_test.go`、`mobile/src/components/home-screen-search.test.tsx`、`mobile/e2e/conversation-open.spec.ts`。关联 `F-220`、`F-410`。
 
 - `user_message` 和 `steer` 的可选 `image_ids` 按消息里的原顺序传递已存图片 ID，`has_images` 保留旧客户端兼容。实时、重开和较早历史使用同一投影。用户点击「查看图片」或重试后，手机才用配对链路上的 `input_image_chunk` 读取对应图片。打开、重开、滚动会话和载入历史只显示按钮。按会话、图片 ID 和字节偏移读取，每帧最多 36 KiB 原始数据，按原样返回 PNG、JPEG、GIF 或 WebP。读取拒绝跨会话 ID、越界偏移及从私有图片目录跳出的路径。手机校验分块身份、大小和 MIME，最多组装 8 MiB。离开会话或切换连接时取消读取并释放显示资源，迟到响应不得更新当前会话。证据见 `internal/remote/input_images_test.go`、`mobile/src/components/transcript-image.test.tsx`、`mobile/e2e/transcript-images.spec.ts`。
 
@@ -493,6 +493,7 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 - 状态：active；类型：data；作用范围：store、search、engine 会话摘要与记忆复核；关联功能：`F-120`、`F-130`、`F-150`、`F-410`、`F-420`。
 - 契约内容：对话、turn、完成事件和计划保存在本机数据目录；测试使用临时目录，不写用户数据目录。
 - 会话关键词索引覆盖全部保留的用户和助手正文。打开旧数据库时，只重建可能达到旧长度限制的索引行。正文、全文索引与完成标记同一次提交，写入失败可重试。证据：`internal/store/search_long_test.go`。关联 `F-410`。
+- 会话库的索引和查询共用当前模式下的有效嵌入配置。输入框切换模型不影响嵌入来源。配对手机使用主机的搜索服务。旧版 HTTP `thread_id` 仍校验会话是否存在，搜索范围和嵌入配置与省略该参数时相同。语义向量按嵌入来源和模型隔离，配置变化后后台重建。所选嵌入请求失败时保留关键词搜索。证据见 `internal/search/search_test.go`、`internal/server/search_model_configuration_test.go` 和 `internal/remote/thread_search_test.go`。关联 `F-410`。
 - 私有准入数据：`pending_schedule_answers` 按 `C-009` 保存尚未校验的正文及恢复身份，独立于公共事件、回放、搜索和 handoff 检查点。每 turn 的私有 ordinal 由保存事务分配 MAX+1，拒绝调用方伪造次序，不以墙钟或随机 ID 判定新旧；重存原 ID 不分配新次序。新 answer 与旧 answer 清理同事务，只保留最新 answer 完整上下文；旧 deferred 仅去除 transcript，未发布正文仍保留到终态，report 回执不受影响；任何失败必须保留上一份完整恢复状态。FinishTurn 的终态事务清空该 turn 全部候选载荷，将 pending／deferred 结清为 rejected，保留 accepted／rejected 轻量身份；任何终态或清理写失败必须回滚并保留完整恢复原文。删除会话／项目及倒带删除 turn 时，所有 pending／deferred／accepted／rejected 候选与拥有者同事务删除；迟到写入不能重建已删除拥有者的私有数据。实现／验证：`internal/store/schedule_answer_pending.go`、`internal/store/schedule_answer_pending_test.go`、`internal/store/store.go`、`internal/store/projects.go`、`internal/store/rewind.go`；变更类型：Added。
 - 上下文回放：打开会话的 `context_chars` 与下一回合模型历史共用 `replayHistory`，不另建计数公式。字符数为去首尾空白的目标、压缩摘要 rune 数，加上有效压缩水位之后、去除撤回 steer、补齐未落库 manager 回答后的 user／assistant 回放消息 `Content` rune 数；不等同 token 或 `usage.context_tokens`。撤回支持事件 seq 身份及旧记录 caption；压缩水位以下已保存的 assistant 回答不得重新补写越过水位。既往工具调用／结果不进入回放，工具正文和无关事件正文不进入其查询。主管补答只从压缩水位之后仍有消息的回合读取，使用 turn 索引，不按 kind 扫描该会话的全部历史主管消息；缺回答补写保持幂等。事件补答的有效 turn 仍包括仅含工具或空正文的存量消息 turn。证据：`internal/engine/replay_history.go`、`internal/engine/replay_history_test.go`、`internal/store/replay.go`、`internal/store/replay_test.go`、`internal/engine/turn.go`、`internal/engine/compact.go`、`internal/engine/preempt.go`；变更规则：同步真实 Store 回放等价、字符计数、迁移与补答回归，以及 API 说明；来源：长会话打开优化。
 - Worker 事实优先级：会话摘要、目标收尾直写和记忆复核从完整持久化历史确定对应 turn 的生命周期事实。`source: persisted_worker_lifecycle` 的 JSON 行保留 `turn_id`、`through_seq`、`new_workers`、`resumed_workers`、`finished_workers`、`rejected_spawn_calls`、`rejected_resume_calls`、`cleanup_events`；新建／续办／完成按各 turn 内不同 worker ID 计数，历史已出现或重复的 spawned ID 属续办／进程恢复，拒绝调用不算创建，cleanup 计事件数。拒绝数量须有 manager 调用与错误回执配对，合并拒绝使用 `rejected_calls`。
@@ -511,6 +512,8 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 - 定时检查的聊天可见性随成功终态持久化。手动运行和执行期间打开过前台主管对话的自动检查保留思考、工具和回答，切换或重开后照常重放。后台自动空报告在成功终态后静默，晚到的复盘通知遵循该轮可见性。空报告保留其原始回执和 Trace，运行中不清场，错误或停止仍可见。聊天可见性独立于调度 findings 和未读。证据：`internal/engine/schedule_transcript.go`、`frontend/src/lib/transcript-schedule.test.ts`、`frontend/e2e/schedule-quiet-transcript.spec.ts`。
 
 - 显式关闭思考使用 `reasoning_effort: none`，空值仍继承默认档位。Chat Completions 通用端点发送 `reasoning_effort: "none"`，智谱直连用 `thinking.type: "disabled"`，DashScope 用 `enable_thinking: false`，OpenRouter 用 `reasoning.enabled: false`。Responses 发送 `reasoning.effort: "none"`，省略 summary。端点拒绝或仍报告思考内容／非零推理 token 时，调用报告失败，保留模型及选择。关联 `F-130`、`F-170`、`F-220`、`F-230`；验证见 `internal/config/thinking_off_test.go`、`internal/provider/default_reasoning_test.go`、`internal/provider/thinking_off_test.go`、`mobile/src/lib/openai-wire.test.ts`。
+
+- 会话输入框按当前 provider 与 model 的 `reasoning_efforts` 显示档位。空列表仅提供默认档位。字段缺失时兼容旧目录，「关闭思考」标记为未验证并保留严格响应校验。路由刷新后已保存的显式档位失效时，保留原选择和草稿，由用户重新选择。PC HTTP 与配对手机在新回合送入模型前拒绝已知不兼容的档位，代码为 `reasoning_effort_unsupported`。用户选默认时，已知不兼容的全局默认档位退回模型自己的默认。关联 #218；验证见 `internal/provider/reasoning_efforts_test.go`、`internal/server/account_models_http_test.go`、`frontend/e2e/model-reasoning.spec.ts`。
 
 - 主管工具回合上限入口：桌面/Web 在主管工具回合暂停待决定或已停止时打开设置 → 集群并聚焦 `swarm.manager_max_iterations`。该入口不改写当前事件里已经给出的 `extend_by`；下一次暂停读取保存后的上限。已经继续的卡片不再重复入口。`workers_uncollected` 收取暂停和 `classification_deferred` 答复核对暂缓不提供该入口。核对暂缓的 `limit` 是已经用掉的轮数，`extend_by` 仍是当前配置；界面不能把已用轮数写成已经到达的上限。手机没有这项编辑；只有真正的上限事件说明电脑上的同一设置，核对暂缓、仅有 `awaiting_continue` 的暂停不声称它。关联 `F-130`、`F-150`、`F-170`、`F-220`；证据：`frontend/src/components/app/iteration-limit-card.test.tsx`、`frontend/src/components/app/settings-swarm.test.tsx`、`frontend/e2e/conversation.spec.ts`、`mobile/src/components/iteration-limit-card.test.tsx`、`mobile/e2e/iteration-limit.spec.ts`、`internal/engine/schedule_answer_deferred_test.go`；变更类型：Fixed。
 
@@ -895,9 +898,9 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
   - `builtin_tools` 默认空；非空只允许 Responses。每项为完整对象，`type` 为非空字符串、不得重复，当前支持 web_search/web_search_preview/file_search/code_interpreter，嵌套参数原样保存。
   - 云端工具与实际 Agent 本地函数声明合并；只有 function_call 进入本地工具调度，云端 *_call 不能伪造成本地调用、spawn 或本地成功回执。
   - 云端调用状态同模型请求归属原 turn/agent/provider/model，保存在 `builtin_tool` 事件，并可通过一 ID Trace 重建；同请求中重复的同 ID/状态不重复计数。quiet 定时检查保持 Chat 安静，同时在 Trace Full log 保留收据。流式失败或取消不得伪造完成。
-  - PC 主管仅在已授权的 Responses 对话来源声明 `tool_events_version: "2"` 时请求网关工具事件。收到后校验响应请求 ID 与调用生命周期，立即持久化并推送公开工具名和开始、完成、失败或取消状态。同名并发调用按请求与调用 ID 独立展示。事件不执行本地工具，不额外计量模型调用。缺失或未知版本不开启。
+  - PC 主管仅在已授权的 Responses 对话来源声明 `tool_events_version: "2"` 时请求网关工具事件。收到后校验响应请求 ID 与调用生命周期，立即持久化并推送公开工具名和开始、完成、失败或取消状态。同名并发调用按请求与调用 ID 独立展示。`tool_result.v2` 正文只保留到完成回执的 `result`，供工作图谱来源引用，不进入聊天投影，也不伪造本地 `tool_call`／`tool_result`。事件不执行本地工具，不额外计量模型调用。缺失或未知版本不开启。
   - 桌面和 Web 聊天按 Gateway `tool_name` 中发布的 FOFA 别名匹配前端配置。标题和查询模板使用当前界面语言。模板只填入 `tool_arguments.v2` 中标记 `default_display: true` 的已配置参数。有值而缺少当前语言模板时直接显示参数值，未配置参数或缺值时省略查询行（`meta`、`tag`、`behavior`、`behavior_001`–`behavior_007`、`behavior_009`、`behavior_011`、`tag_001`、`tag_002`、`tag_007` 仅展示标题与状态，不展示参数行或折叠工具输入，PC Trace 保留原始公开回执）。别名未匹配时显示 Gateway 提供的公开文案和参数。配对和独立手机仍优先显示 Gateway 提示模板，缺模板时显示参数摘要。证据见 `frontend/src/lib/fofa-tool-display-config.ts`、`frontend/e2e/gateway-tool-events.spec.ts`。
-  - 已匹配调用的 v2 `failed` 生命周期可携带公开 `error_code` 和有界 `message`。PC 保存为 `error_code` 和 `error_message`。可见工具行保留状态、适用的操作说明和失败详情，重开后仍可查看。工具失败是独立的调用结果，回合状态由 Responses 终态决定。
+  - 已匹配调用的 v2 `failed` 生命周期可携带公开 `error_code` 和有界 `message`。PC 保存为 `error_code` 和 `error_message`，桌面、Web、配对手机和独立手机在原工具行保留操作说明及失败详情，重开后仍可查看。工具失败是独立的调用结果，回合状态由 Responses 终态决定。
   - PC 主管收到首次有效的托管工具开始回执后，本次模型流失败不触发通用模型重试、上下文溢出重试或目标自动续跑。远端迭代上限保留为远端失败。已完成的工具仍保留其独立回执。Trace 保留本次请求 ID 和原始失败原因，迟到的 Stop 保留已解析终态。跨请求或不完整回执仍走普通模型恢复规则。已协商托管事件的请求在首字节超时时保留原错误和预算，因为该 POST 可能已抵达网关。
   - 手机直连 Gateway Responses 以完整且状态为 `completed` 的响应确认完成并释放流；缺少该终态的 EOF 或单独 `[DONE]` 保留为不完整。完成快照按正文和推理各自补齐未收到的增量。切换到 Chat Completions 需要明确的端点或参数兼容拒绝，响应头丢失无法确认服务端是否已经接收 POST。
   - 网关委托的 `agent` 生命周期标识与 `parent_call_id` 在实时流和重放中保留。子智能体观察按 `(request_id, call_id)` 归属，按 `event_index` 接收 `agent_reasoning.v2` 与 `agent_output.v2` 片段。思考、工具和 Markdown 回答按各子智能体的执行顺序展示，思考可独立折叠。主智能体的正文和思考仍来自标准流；子智能体回执不进入主智能体的显示正文或模型续接历史。接入只公开阶段时，卡片显示该阶段与可见工具。旧回执按已有字段降级。

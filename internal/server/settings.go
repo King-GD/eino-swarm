@@ -36,6 +36,7 @@ type metaView struct {
 	// are missing when they are.
 	AccountModels    remote.AccountModelsState      `json:"account_models"`
 	ReasoningLevels  []string                       `json:"reasoning_levels"`
+	ModelsRevision   uint64                         `json:"models_revision"`
 	DataDir          string                         `json:"data_dir"`
 	Capabilities     map[string]bool                `json:"capabilities"`
 	Swarm            config.SwarmConfig             `json:"swarm"`
@@ -75,6 +76,7 @@ func (s *Server) getMeta(c *gin.Context) {
 		DefaultProvider: defaultProvider,
 		AccountModels:   account,
 		ReasoningLevels: config.ReasoningEfforts(),
+		ModelsRevision:  pool.CatalogRevision(),
 		DataDir:         cfg.DataDir(),
 		Capabilities: map[string]bool{
 			// The UI hides affordances it cannot deliver rather than showing
@@ -284,11 +286,34 @@ type putSettingsRequest struct {
 	Speech      *putSpeechSettings        `json:"speech"`
 }
 
-// putMemorySettings preserves the verifier setting when older clients save
-// the Memory section without auto_dream.
+// putMemorySettings preserves choices introduced after the original Memory form.
 type putMemorySettings struct {
 	config.MemoryConfig
-	AutoDream *bool `json:"auto_dream"`
+	AutoDream             *bool  `json:"auto_dream"`
+	AutoPruneNotes        *bool  `json:"auto_prune_notes"`
+	NotePruneInactiveDays *int   `json:"note_prune_inactive_days"`
+	NotePruneMaxUses      *int64 `json:"note_prune_max_uses"`
+}
+
+func (p putMemorySettings) apply(previous config.MemoryConfig) config.MemoryConfig {
+	next := p.MemoryConfig
+	next.AutoDream = previous.AutoDream
+	next.AutoPruneNotes = previous.AutoPruneNotes
+	next.NotePruneInactiveDays = previous.NotePruneInactiveDays
+	next.NotePruneMaxUses = previous.NotePruneMaxUses
+	if p.AutoDream != nil {
+		next.AutoDream = *p.AutoDream
+	}
+	if p.AutoPruneNotes != nil {
+		next.AutoPruneNotes = *p.AutoPruneNotes
+	}
+	if p.NotePruneInactiveDays != nil {
+		next.NotePruneInactiveDays = *p.NotePruneInactiveDays
+	}
+	if p.NotePruneMaxUses != nil {
+		next.NotePruneMaxUses = *p.NotePruneMaxUses
+	}
+	return next
 }
 
 // putUISettings carries the optional welcome flag beside the appearance
@@ -310,6 +335,16 @@ func (s *Server) putSettings(c *gin.Context) {
 	if req.Swarm != nil && req.Swarm.MaxConcurrent != nil && *req.Swarm.MaxConcurrent < 1 {
 		badRequest(c, "swarm.max_concurrent must be a whole number of at least 1")
 		return
+	}
+	if m := req.Memory; m != nil {
+		if m.NotePruneInactiveDays != nil && *m.NotePruneInactiveDays < 1 {
+			badRequest(c, "memory.note_prune_inactive_days must be a whole number of at least 1")
+			return
+		}
+		if m.NotePruneMaxUses != nil && *m.NotePruneMaxUses < 0 {
+			badRequest(c, "memory.note_prune_max_uses must be a non-negative whole number")
+			return
+		}
 	}
 	policy := s.engine.Providers().ModelPolicy()
 	err := s.engine.UpdateConfigForMode(req.Product, func(cfg *config.Config) error {
@@ -386,11 +421,7 @@ func (s *Server) putSettings(c *gin.Context) {
 			}
 		}
 		if req.Memory != nil {
-			next.Memory = req.Memory.MemoryConfig
-			next.Memory.AutoDream = cfg.Memory.AutoDream
-			if req.Memory.AutoDream != nil {
-				next.Memory.AutoDream = *req.Memory.AutoDream
-			}
+			next.Memory = req.Memory.apply(cfg.Memory)
 		}
 		if req.Personality != nil {
 			next.Personality = *req.Personality
@@ -471,6 +502,10 @@ func (s *Server) putSettings(c *gin.Context) {
 				if p.Enabled != nil {
 					enabled = listedFlag(*p.Enabled)
 				}
+				reasoning := prev.ModelReasoningEfforts
+				if strings.TrimSpace(prev.BaseURL) != strings.TrimSpace(p.BaseURL) || prev.APIKey != key || prev.APIMode != apiMode {
+					reasoning = nil
+				}
 				providers = append(providers, config.Provider{
 					APIMode:                 apiMode,
 					BuiltinTools:            builtinTools,
@@ -484,6 +519,7 @@ func (s *Server) putSettings(c *gin.Context) {
 					FirstByteTimeoutSeconds: firstByte,
 					ContextWindow:           window,
 					ModelContext:            modelCtx,
+					ModelReasoningEfforts:   reasoning,
 					Enabled:                 enabled,
 				})
 			}
@@ -555,18 +591,21 @@ func (s *Server) putSettings(c *gin.Context) {
 }
 
 func (s *Server) getModels(c *gin.Context) {
-	if !s.engine.Providers().IsMock() && !s.engine.Providers().ModelPolicy().Ready {
-		c.JSON(http.StatusOK, gin.H{"models": []provider.Info{}, "default": "", "mock": false})
+	pool := s.engine.Providers()
+	revision := pool.CatalogRevision()
+	if !pool.IsMock() && !pool.ModelPolicy().Ready {
+		c.JSON(http.StatusOK, gin.H{"models": []provider.Info{}, "default": "", "mock": false, "models_revision": revision})
 		return
 	}
-	models := s.engine.Providers().List()
+	models := pool.List()
 	if models == nil {
 		models = []provider.Info{}
 	}
 	c.JSON(http.StatusOK, gin.H{
-		"models":  models,
-		"default": s.engine.Providers().DefaultProviderID(),
-		"mock":    s.engine.Providers().IsMock(),
+		"models":          models,
+		"default":         pool.DefaultProviderID(),
+		"mock":            pool.IsMock(),
+		"models_revision": revision,
 	})
 }
 

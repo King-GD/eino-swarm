@@ -70,6 +70,8 @@ import type { GoalVerificationProgress } from "@/lib/goal-verification-progress"
 import { formatQuotedMessage, type Quote } from "@/lib/quote"
 import type { Attachment, Followup, ModelInfo, UsageSnapshot } from "@/lib/types"
 import { windowForSelection } from "@/lib/usage"
+import { displayedModel } from "@/lib/models"
+import { refreshCapabilities } from "@/lib/refresh-capabilities"
 import { useT } from "@/lib/use-t"
 import { chromeTypeClass, contentTypeClass } from "@/lib/chrome-type"
 import { cn } from "@/lib/utils"
@@ -94,6 +96,7 @@ export function Composer({
   reasoning,
   reasoningLevels,
   onReasoningChange,
+  modelSettingsPending,
   onSend,
   onResolveThread,
   draftKey,
@@ -154,6 +157,7 @@ export function Composer({
   /** Explicit levels the server offers, in order. */
   reasoningLevels: string[]
   onReasoningChange: (level: string) => void
+  modelSettingsPending?: boolean
   activeTurnId?: string
   waitingForAnswer?: boolean
   onSend: (text: string, images?: SendImage[], opts?: DeliveryOptions & { files?: string[]; threadId?: string }) => void | boolean | Promise<boolean>
@@ -367,6 +371,10 @@ export function Composer({
   useEffect(() => { setSlashRejected(undefined) }, [draftKey, text, pending.length, pasted.length, quoted.length])
   const changeQuotes = (next: Quote[]) => durable.session ? durable.session.update({ quotes: next }) : onQuotesChange?.(next)
   const meterWindow = windowForSelection(models, provider, model)
+  const selectedModel = displayedModel(models, provider, model)
+  const declaredEfforts = selectedModel?.reasoning_efforts
+  const availableEfforts = declaredEfforts === undefined ? reasoningLevels : reasoningLevels.filter(level => declaredEfforts.includes(level))
+  const unavailableEffort = declaredEfforts !== undefined && Boolean(reasoning && !availableEfforts.includes(reasoning))
   const draft = slashDraft(text)
   const commands = localizedSlashCommands(t.locale, Boolean(onOpenSideChat))
   const slash = parseSlashSubmit(text, commands)
@@ -393,7 +401,8 @@ export function Composer({
     awaitingArgument,
   })
   const sendUnavailable = Boolean(disabled) || speechInput.busy || uploading
-  const sendDisabled = sendUnavailable || !submittable
+  const sendDisabled = sendUnavailable || !submittable || Boolean(modelSettingsPending) ||
+    (unavailableEffort && !waitingForAnswer && slash?.id !== "side" && slash?.id !== "compact")
   const restoreStop = Boolean(restoring && canStopWhileRestoring)
   const corner = restoreStop ? { stop: true, send: true } : composerCornerActions({
     running,
@@ -432,7 +441,7 @@ export function Composer({
   }
 
   const submit = async (mode: DeliveryMode = "queue") => {
-    if (submittingRef.current || disabled || speechInput.busy) return
+    if (submittingRef.current || disabled || speechInput.busy || modelSettingsPending) return
     if (slash?.id === "side") {
       openSideQuestion(slash.arg)
       return
@@ -457,6 +466,7 @@ export function Composer({
         return
       }
     }
+    if (unavailableEffort && !waitingForAnswer && (mode === "queue" || !activeTurnId)) return
     const payload = formatQuotedMessage(
       quoted.map((q) => q.text),
       text,
@@ -685,6 +695,11 @@ export function Composer({
               {t(slashRejected === "side" ? "sideChat.openUnavailable" : "draft.slashTextOnly")}
             </p>
           ) : null}
+          {unavailableEffort ? (
+            <p role="status" className="pointer-events-auto px-4 py-1 text-(length:--chrome-font-size) text-destructive">
+              {t("composer.thinkingChoose")}
+            </p>
+          ) : null}
           <ComposerQuotes quotes={quoted} onChange={changeQuotes} />
           <CapabilityNotice />
           <ComposerImages
@@ -889,9 +904,13 @@ export function Composer({
               onOpenChange={(next) => showComposerMenu("tools", next)}
             />
 
-            {reasoningLevels.length > 0 ? (
-              <ThinkingPicker levels={reasoningLevels} value={reasoning ?? ""} onChange={onReasoningChange}
-                open={composerMenu === "thinking"} onOpenChange={(next) => showComposerMenu("thinking", next)} />
+            {availableEfforts.length > 0 || unavailableEffort ? (
+              <ThinkingPicker levels={availableEfforts} value={reasoning ?? ""} onChange={onReasoningChange}
+                unverified={declaredEfforts === undefined} unavailable={unavailableEffort} disabled={modelSettingsPending}
+                open={composerMenu === "thinking"} onOpenChange={(next) => {
+                  showComposerMenu("thinking", next)
+                  if (next && selectedModel?.source === "account") void refreshCapabilities().catch(() => undefined)
+                }} />
             ) : null}
 
             <Tooltip>
@@ -921,6 +940,7 @@ export function Composer({
                   providerId={provider}
                   model={model}
                   onChange={onModelChange}
+                  disabled={modelSettingsPending}
                   onRefresh={onRefreshModels}
                   onEdit={onEditProviders}
                 />
@@ -947,7 +967,7 @@ export function Composer({
               ) : null}
               <VoiceInputControl control={speechInput} />
               {running && activeTurnId && !waitingForAnswer && corner.send && !slash ? (
-                <DeliveryMenu disabled={sendDisabled} onSelect={(mode) => void submit(mode)} />
+                <DeliveryMenu disabled={sendUnavailable || !submittable || Boolean(modelSettingsPending)} onSelect={(mode) => void submit(mode)} />
               ) : null}
               {corner.send ? (
                 <ComposerSendButton

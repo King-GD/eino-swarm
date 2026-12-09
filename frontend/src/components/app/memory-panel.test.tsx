@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { MemoryPanel } from "./memory-panel"
@@ -12,6 +12,7 @@ vi.mock("@/lib/api", () => ({
     copyLibrarySkills: vi.fn(),
     librarySkill: vi.fn(),
     pullSkill: vi.fn(),
+    viewMemoryNote: vi.fn(),
   },
 }))
 
@@ -86,6 +87,56 @@ describe("Memory panel", () => {
     expect(screen.getByTestId("skill-usage")).toHaveTextContent("7 views")
     expect(screen.getByTestId("skill-usage").querySelector("time")).toHaveAttribute("dateTime", lastViewed)
     expect(screen.getByText("Stale candidate")).toBeInTheDocument()
+  })
+
+  it("sorts skills by last update or recorded views without changing their data", () => {
+    const older = { ...memory.skills[0], views: 5, updated_at: "2026-01-10T01:00:00Z" }
+    const newer = { name: "newer-procedure", description: "A different procedure", views: 0, updated_at: "2026-04-10T01:00:00Z" }
+    const skills = [older, newer]
+    renderPanel({ memory: { ...memory, skills } })
+    expect(screen.getAllByTestId("skill-card")[0]).toHaveTextContent(newer.name)
+    expect(screen.getAllByTestId("skill-card")[0].querySelector("time")).toHaveAttribute("dateTime", newer.updated_at)
+    fireEvent.click(screen.getByRole("combobox", { name: "Sort skills" }))
+    fireEvent.click(screen.getByRole("option", { name: "Most viewed" }))
+    expect(screen.getAllByTestId("skill-card")[0]).toHaveTextContent(older.name)
+    expect(skills).toEqual([older, newer])
+  })
+
+  it("sorts the note activity list while keeping draft order and recording only explicit openings", async () => {
+    const older = {
+      id: "first", text: "First recorded memory", generated: true, views: 2,
+      activations: 6, created_at: "2026-01-10T01:00:00Z", updated_at: "2026-02-10T01:00:00Z",
+      last_activated_at: "2026-03-10T01:00:00Z", last_viewed_at: "2026-04-10T01:00:00Z",
+    }
+    const newer = {
+      id: "second", text: "Second recorded memory", generated: true, views: 0,
+      activations: 0, created_at: "2026-03-10T01:00:00Z", updated_at: "2026-03-10T01:00:00Z",
+    }
+    vi.mocked(api.viewMemoryNote).mockResolvedValue({ ...older, views: 3 })
+    const text = [older.text, newer.text].join("\n\n")
+    const { onSave } = renderPanel({ memory: { ...memory, memory: { ...memory.memory, text, records: [older, newer] } } })
+    fireEvent.click(screen.getByRole("button", { name: "Note activity" }))
+    expect(screen.getAllByTestId("memory-note-card")[0]).toHaveTextContent(newer.text)
+    fireEvent.click(screen.getByRole("combobox", { name: "Sort notes" }))
+    fireEvent.click(screen.getByRole("option", { name: "Most activated" }))
+    const first = screen.getAllByTestId("memory-note-card")[0]
+    expect(first).toHaveTextContent(older.text)
+    expect(first).toHaveTextContent("6 activations")
+    expect(first).toHaveTextContent("2 views")
+    expect(api.viewMemoryNote).not.toHaveBeenCalled()
+
+    const open = within(first).getByRole("button", { name: older.text })
+    fireEvent.click(open)
+    expect(open).toHaveAttribute("aria-expanded", "true")
+    expect(Array.from(first.querySelectorAll("time"), (time) => time.dateTime)).toEqual([
+      older.created_at, older.updated_at, older.last_activated_at, older.last_viewed_at,
+    ])
+    expect(api.viewMemoryNote).toHaveBeenCalledExactlyOnceWith(project.id, older.id)
+    fireEvent.click(open)
+    expect(api.viewMemoryNote).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole("textbox", { name: "Project notes" })).toHaveValue(text)
+    expect(onSave).not.toHaveBeenCalled()
+    await waitFor(() => expect(open).toHaveAttribute("aria-expanded", "false"))
   })
 
   // Pruning weighs use against cost; a skill that is never opened but rides in

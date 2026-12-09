@@ -15,16 +15,15 @@ func (s *Server) getSearch(c *gin.Context) {
 		return
 	}
 	limit, _ := strconv.Atoi(c.Query("limit"))
-	var sourceID string
+	// Older clients send the active conversation. Preserve validation of that
+	// reference while ranking the whole library using the configured embedding.
 	if threadID := c.Query("thread_id"); threadID != "" {
-		thread, err := s.engine.Store().GetThread(threadID)
-		if err != nil {
+		if _, err := s.engine.Store().GetThread(threadID); err != nil {
 			s.fail(c, err)
 			return
 		}
-		sourceID = thread.ProviderID
 	}
-	res, err := s.search.SearchFromConversation(c.Request.Context(), c.Query("q"), limit, sourceID)
+	res, err := s.search.Search(c.Request.Context(), c.Query("q"), limit)
 	if err != nil {
 		s.fail(c, err)
 		return

@@ -45,7 +45,7 @@ import { composerDraftKey, composerDraftSession } from "@/lib/composer-draft"
 import { installComposerRecoveryAttribution } from "@/lib/composer-recovery"
 import { liveWorkers } from "@/lib/transcript"
 import { terminalShortcut, terminalTarget } from "@/lib/terminal"
-import { showLoginGate } from "@/lib/account-models"
+import { officialModelLock, showLoginGate } from "@/lib/account-models"
 import { isWelcomePane, visibleManagerBlockCount } from "@/lib/welcome"
 import type { Project, SkillInfo } from "@/lib/types"
 import { startSidebarSync } from "@/lib/sidebar-sync"
@@ -865,9 +865,31 @@ function AppComposer({
   const newThread = useApp((s) => s.newThread)
   const creatingThread = useApp((s) => s.creatingThread)
   const projectId = useProjects((s) => s.selectedId)
+  const lockedModel = officialModelLock(meta?.account_models, meta?.model_policy)
+  const provider = (lockedModel ? undefined : thread?.provider_id) || meta?.default_provider
+  const model = lockedModel ? undefined : thread?.model
+  const draftKey = composerDraftKey(activeId, projectId)
+  const modelSettingsWrite = useRef(false)
+  const [modelSettingsPending, setModelSettingsPending] = useState(false)
+  const changeModelSettings = async (patch: Parameters<typeof api.patchThread>[1]) => {
+    if (modelSettingsWrite.current) return
+    modelSettingsWrite.current = true
+    setModelSettingsPending(true)
+    try {
+      const id = activeId ?? await newThread(projectId, draftKey)
+      if (!id) return
+      await api.patchThread(id, patch)
+      await refreshThreads()
+    } catch (err) {
+      useApp.getState().setError(errorMessage(err))
+    } finally {
+      modelSettingsWrite.current = false
+      setModelSettingsPending(false)
+    }
+  }
   const pinnedCatalog = useRef("")
   useEffect(() => {
-    if (!thread) return
+    if (!thread || lockedModel || modelSettingsPending) return
     const remember = rememberedCatalogModel(
       displayedModel(models, thread.provider_id || meta?.default_provider, thread.model),
       thread.model,
@@ -877,7 +899,7 @@ function AppComposer({
     if (pinnedCatalog.current === key) return
     pinnedCatalog.current = key
     void api.patchThread(thread.id, { provider_id: remember.providerId, model: remember.model }).then(() => refreshThreads())
-  }, [thread, models, meta?.default_provider, refreshThreads])
+  }, [thread, lockedModel, modelSettingsPending, models, meta?.default_provider, refreshThreads])
   const setGoal = useApp((s) => s.setGoal)
   const editGoal = useApp((s) => s.editGoal)
   const resumeGoal = useApp((s) => s.resumeGoal)
@@ -889,31 +911,18 @@ function AppComposer({
   const awaitingAnswer = useApp((s) => Boolean(s.status.awaiting_answer))
   return (
     <Composer
-      draftKey={composerDraftKey(activeId, projectId)}
-      onResolveThread={async () => activeId ?? await newThread(projectId, composerDraftKey(activeId, projectId))}
+      draftKey={draftKey}
+      onResolveThread={async () => activeId ?? await newThread(projectId, draftKey)}
       running={running}
       compressing={compressing}
       models={models}
-      provider={thread?.provider_id || meta?.default_provider}
-      model={thread?.model}
-      onModelChange={(providerId, name) => {
-        void (async () => {
-          const id = activeId ?? (await newThread(projectId, composerDraftKey(activeId, projectId)))
-          if (!id) return
-          await api.patchThread(id, { provider_id: providerId, model: name })
-          await refreshThreads()
-        })()
-      }}
+      provider={provider}
+      model={model}
+      modelSettingsPending={modelSettingsPending}
+      onModelChange={(providerId, name) => void changeModelSettings({ provider_id: providerId, model: name })}
       reasoning={thread?.reasoning_effort ?? ""}
       reasoningLevels={meta?.reasoning_levels ?? []}
-      onReasoningChange={(level) => {
-        void (async () => {
-          const id = activeId ?? await newThread(projectId, composerDraftKey(activeId, projectId))
-          if (!id) return
-          await api.patchThread(id, { reasoning_effort: level })
-          await refreshThreads()
-        })().catch((err: unknown) => useApp.getState().setError(String(err)))
-      }}
+      onReasoningChange={(level) => void changeModelSettings({ reasoning_effort: level })}
       onSend={(text, images, opts) => send(text, images, opts)}
       onStop={() => void interrupt()}
       stopping={stopping}

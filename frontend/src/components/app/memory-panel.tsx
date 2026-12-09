@@ -6,6 +6,8 @@ import { ReviewStatus } from "@/components/app/review-status"
 import { MemoMarkdown } from "@/components/app/markdown"
 import { ConfirmDeleteDialog } from "@/components/app/confirm-delete-dialog"
 import { SkillCopyDialog, SkillPullDialog } from "@/components/app/skill-copy-dialog"
+import { MemoryNoteActivity } from "@/components/app/memory-note-activity"
+import { memoryDate, MemoryOrder } from "@/components/app/memory-order"
 import { SkillUsage } from "@/components/app/skill-usage"
 import { SkillTidyCard } from "@/components/app/skill-tidy-card"
 import { Badge } from "@/components/ui/badge"
@@ -14,8 +16,31 @@ import { Textarea } from "@/components/ui/textarea"
 import { api } from "@/lib/api"
 import { LIBRARY_ID } from "@/lib/library"
 import type { Project, ProjectMemory, ReviewOutcome, Skill, SkillInfo, SkillOrigin, SkillTidyReport, TidyLive } from "@/lib/types"
-import { formatChars } from "@/lib/skill-usage"
+import { formatChars, skillLastViewed } from "@/lib/skill-usage"
 import { useT } from "@/lib/use-t"
+
+const skillSortOptions = [
+  ["updated", "memory.sortUpdated"],
+  ["viewed", "memory.sortViewed"],
+  ["views", "memory.sortViews"],
+  ["name", "memory.sortName"],
+] as const
+
+type SkillOrder = typeof skillSortOptions[number][0]
+
+function compareSkills(order: SkillOrder, a: SkillInfo, b: SkillInfo): number {
+  const name = a.name.localeCompare(b.name)
+  switch (order) {
+    case "updated":
+      return (memoryDate(b.updated_at)?.getTime() ?? 0) - (memoryDate(a.updated_at)?.getTime() ?? 0) || name
+    case "viewed":
+      return (skillLastViewed(b) ?? 0) - (skillLastViewed(a) ?? 0) || name
+    case "views":
+      return (b.views ?? 0) - (a.views ?? 0) || name
+    case "name":
+      return name
+  }
+}
 
 export interface MemoryPanelProps {
   project?: Project
@@ -92,6 +117,8 @@ export function MemoryPanel({
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string>()
   const [conflict, setConflict] = useState(false)
+  const [noteActivityOpen, setNoteActivityOpen] = useState(false)
+  const [skillOrder, setSkillOrder] = useState<SkillOrder>("updated")
   const [doomedSkill, setDoomedSkill] = useState<string>()
   const [copyTarget, setCopyTarget] = useState<{ names?: string[] }>()
   const [copyNotice, setCopyNotice] = useState<string>()
@@ -153,6 +180,8 @@ export function MemoryPanel({
 
   const chars = memory?.memory.chars ?? 0
   const limit = memory?.memory.limit ?? 0
+  const noteRecords = memory?.memory.records ?? []
+  const skills = [...(memory?.skills ?? [])].sort((a, b) => compareSkills(skillOrder, a, b))
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col gap-3 p-3">
@@ -207,6 +236,18 @@ export function MemoryPanel({
           <Badge variant={chars > limit * 0.9 ? "warning" : "outline"}>
             {chars}/{limit}
           </Badge>
+          {noteRecords.length > 0 ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="ml-auto"
+              aria-expanded={noteActivityOpen}
+              onClick={() => setNoteActivityOpen(!noteActivityOpen)}
+            >
+              {t("memory.noteActivity")}
+            </Button>
+          ) : null}
         </div>
         <p className="text-xs text-muted-foreground">
           {t("memory.notesHint")}
@@ -255,11 +296,14 @@ export function MemoryPanel({
             </Button>
           </div>
         ) : null}
+        {project && noteActivityOpen && noteRecords.length > 0 ? (
+          <MemoryNoteActivity projectId={project.id} notes={noteRecords} />
+        ) : null}
       </section>
       )}
 
       <section className="flex min-h-0 flex-1 flex-col gap-2">
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
           <h3 className="text-(length:--chrome-font-size) font-semibold text-muted-foreground">
             {t("memory.skills")}
           </h3>
@@ -274,7 +318,7 @@ export function MemoryPanel({
           >
             {tidying ? <Loader2 className="animate-spin" /> : <Layers />}
           </Button>
-          {memory && memory.skills.length > 1 ? (
+          {skills.length > 1 ? (
             <Button
               variant="ghost"
               size="icon-sm"
@@ -284,6 +328,11 @@ export function MemoryPanel({
             >
               <Copy />
             </Button>
+          ) : null}
+          {skills.length > 1 ? (
+            <div className="ml-auto">
+              <MemoryOrder label="memory.sortSkills" value={skillOrder} options={skillSortOptions} onChange={setSkillOrder} />
+            </div>
           ) : null}
         </div>
         <p className="text-xs leading-relaxed text-muted-foreground">
@@ -317,16 +366,16 @@ export function MemoryPanel({
           data-testid="skills-list"
           className="thin-scrollbar min-h-0 min-w-0 flex-1 overflow-auto"
         >
-          {memory && memory.skills.length > 0 ? (
+          {skills.length > 0 ? (
             <div className="grid min-w-0 gap-2">
-              {memory.skills.map((skill) => (
+              {skills.map((skill) => (
                 <SkillRow
                   key={skill.name}
                   projectId={project?.id ?? LIBRARY_ID}
                   name={skill.name}
                   description={skill.description}
                   usage={skill}
-                  staleDays={memory.skill_stale_days}
+                  staleDays={memory?.skill_stale_days}
                   origin={skill.origin}
                   startOpen={skill.name === focusSkill}
                   onDelete={() => setDoomedSkill(skill.name)}

@@ -47,7 +47,7 @@ func handleProjectSettings(e *engine.Engine, req Request, path, sessionID string
 	req.Op = strings.TrimSpace(req.Op)
 	resp := okBase(req.ID, path, sessionID)
 	resp.MemoryAvailable = new(bool)
-	*resp.MemoryAvailable = e.Config().Memory.Enabled
+	*resp.MemoryAvailable = e.Config().MemorySnapshot().Enabled
 	var current *store.Project
 	var err error
 	if req.Op != OpProjectCreate {
@@ -77,7 +77,7 @@ func handleProjectSettings(e *engine.Engine, req Request, path, sessionID string
 		if patch.Name == nil {
 			return fail(req.ID, path, sessionID, "bad_request", "project name required")
 		}
-		memory := e.Config().Memory.Enabled
+		memory := e.Config().MemorySnapshot().Enabled
 		if patch.MemoryEnabled != nil {
 			memory = *patch.MemoryEnabled
 		}

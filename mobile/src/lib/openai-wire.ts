@@ -43,6 +43,18 @@ export function normalizeReasoning(raw: string): string {
   return LEVELS.has(v) ? v : ""
 }
 
+/** A declaration can include levels a newer client will understand. Preserve
+ *  the distinction between a missing declaration and a known empty menu. */
+export function reasoningEfforts(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw) || !raw.every(level => typeof level === "string" && level.length > 0 && level.trim() === level)) return undefined
+  return [...new Set(raw.filter(level => LEVELS.has(level)))]
+}
+
+export function reasoningAllowed(levels: string[] | undefined, raw: string): boolean {
+  const level = normalizeReasoning(raw)
+  return !level || levels === undefined || levels.includes(level)
+}
+
 export function normalizeApiStyle(raw: string): ApiStyle {
   return raw.trim().toLowerCase() === "responses" ? "responses" : "chat"
 }
@@ -365,11 +377,12 @@ function recordPiece(root: Record<string, unknown> | null): StreamPiece {
   return outputPiece(root)
 }
 
-export function catalogNames(body: unknown): string[] {
+export type CatalogModel = { id: string; reasoningEfforts?: string[] }
+
+export function catalogModels(body: unknown): CatalogModel[] {
   const data = asRecord(body)?.data
   if (!Array.isArray(data)) return []
-  const out: string[] = []
-  const seen = new Set<string>()
+  const efforts = new Map<string, string[] | undefined>()
   for (const row of data) {
     const model = asRecord(row)
     const kind = stringOf(model?.model_type).trim().toLowerCase()
@@ -377,11 +390,11 @@ export function catalogNames(body: unknown): string[] {
     // dedicated controls, while legacy unclassified chat catalogs still work.
     if (kind && kind !== "chat") continue
     const id = stringOf(model?.id).trim()
-    if (!id || seen.has(id)) continue
-    seen.add(id)
-    out.push(id)
+    if (!id) continue
+    // Duplicate IDs cannot prove which route declaration applies.
+    efforts.set(id, efforts.has(id) ? undefined : reasoningEfforts(model?.reasoning_efforts))
   }
-  return out
+  return Array.from(efforts, ([id, reasoningEfforts]) => ({ id, reasoningEfforts }))
 }
 
 export function errorText(raw: string, status: number): string {

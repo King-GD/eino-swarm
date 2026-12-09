@@ -19,6 +19,13 @@ type TurnDeps = {
   fail: (err: unknown) => void
   setError: (message: string) => void
   setPending: (pending: boolean) => void
+  refreshModels?: () => void | Promise<void>
+}
+
+export function reasoningRefusal(response: RemoteResponse, refreshModels?: TurnDeps["refreshModels"]) {
+  if (response.code !== "reasoning_effort_unsupported") return undefined
+  void refreshModels?.()
+  return t("reason.unsupported")
 }
 
 export async function continuePhoneTurn(link: RemoteLink | null, threadId: string, proceed: boolean): Promise<void> {
@@ -29,7 +36,7 @@ export async function continuePhoneTurn(link: RemoteLink | null, threadId: strin
   if (!response.ok) throw new Error(remoteError(response.error || response.code || ""))
 }
 
-export async function retryPhoneTurn(deps: Pick<TurnDeps, "link" | "view">, threadId: string, turnId: string): Promise<void> {
+export async function retryPhoneTurn(deps: Pick<TurnDeps, "link" | "view" | "refreshModels">, threadId: string, turnId: string): Promise<void> {
   const link = deps.link()
   const view = deps.view()
   if (!link?.alive()) throw new Error(linkError(new LinkFault("offline", "network")))
@@ -44,7 +51,7 @@ export async function retryPhoneTurn(deps: Pick<TurnDeps, "link" | "view">, thre
   }
   if (!reply.ok) {
     if (reply.code === "no_failed_turn") throw new Error(t("thread.retryUnavailable"))
-    throw new Error(remoteError(reply.error || reply.code || ""))
+    throw new Error(reasoningRefusal(reply, deps.refreshModels) ?? remoteError(reply.error || reply.code || ""))
   }
 }
 
@@ -147,7 +154,7 @@ export async function sendPhoneTurn(
     }
     if (!r.ok) {
       const imageCode = gatewayImageCode(r.code)
-      deps.setError(imageCode ? imageGenerationLabel(imageCode) : deliveryError(r))
+      deps.setError(reasoningRefusal(r, deps.refreshModels) ?? (imageCode ? imageGenerationLabel(imageCode) : deliveryError(r)))
       throw new Error("refused")
     }
     const view = deps.view()

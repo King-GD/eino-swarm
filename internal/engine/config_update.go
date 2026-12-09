@@ -18,7 +18,13 @@ func (e *Engine) UpdateConfig(edit func(*config.Config) error) error {
 // Backup, restore and restart still refuse the switch.
 func (e *Engine) UpdateConfigForMode(mode *config.ProductConfig, edit func(*config.Config) error) error {
 	e.configUpdateMu.Lock()
-	defer e.configUpdateMu.Unlock()
+	retentionChanged := false
+	defer func() {
+		e.configUpdateMu.Unlock()
+		if retentionChanged {
+			e.wakeNoteRetention()
+		}
+	}()
 	if mode != nil && mode.Resolved() != e.cfg.Snapshot().Product.Resolved() {
 		release, err := e.holdSourceSwitch()
 		if err != nil {
@@ -31,18 +37,18 @@ func (e *Engine) UpdateConfigForMode(mode *config.ProductConfig, edit func(*conf
 		}
 		defer unfreeze()
 	}
-	previousMCP := e.cfg.Snapshot().MCP
-	previousGraph := e.cfg.SwarmSnapshot().Graph
+	previous := e.cfg.Snapshot()
 	if err := e.cfg.Update(edit); err != nil {
 		return err
 	}
-	currentMCP := e.cfg.Snapshot().MCP
-	if e.mcp != nil && !reflect.DeepEqual(previousMCP, currentMCP) {
-		e.mcp.Reload(currentMCP.Servers)
+	current := e.cfg.Snapshot()
+	retentionChanged = previous.Memory.NoteRetention() != current.Memory.NoteRetention()
+	if e.mcp != nil && !reflect.DeepEqual(previous.MCP, current.MCP) {
+		e.mcp.Reload(current.MCP.Servers)
 	}
 	e.pool.Invalidate()
 	e.ApplyLiveSwarmLimits()
-	if !previousGraph && e.cfg.SwarmSnapshot().Graph {
+	if !previous.Swarm.Graph && current.Swarm.Graph {
 		e.scheduleGraphLocalProjection()
 	}
 	return nil

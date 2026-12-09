@@ -56,7 +56,7 @@ export type GatewayBootstrap = {
   gateway_models?: GatewayModelSourceDescriptor
   user: GatewayUser
   device: GatewayDevice
-  models: { source_id: string; source_kind: "gateway"; label: string; execution: "phone"; api_base_url: string; catalog_url: string; api_access_enabled: boolean; profile?: GatewayModelProfile; configurable?: boolean; defaults?: Record<string,string>; roles?: GatewayModelRole[]; client_catalog_url?: string }
+  models: { source_id: string; source_kind: "gateway"; label: string; execution: "phone"; api_base_url: string; catalog_url: string; api_access_enabled: boolean; profile?: GatewayModelProfile; configurable?: boolean; defaults?: Record<string,string>; roles?: GatewayModelRole[]; client_catalog_url?: string; reasoning_efforts?: string[] }
   pairlink: { enabled: boolean; hub_url: string; redeem_url: string; websocket_url: string; info_url: string }
   heartbeat_interval: number
   presence_ttl: number

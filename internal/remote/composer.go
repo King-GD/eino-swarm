@@ -10,6 +10,7 @@ import (
 
 	"github.com/LubyRuffy/eino-swarm/internal/config"
 	"github.com/LubyRuffy/eino-swarm/internal/engine"
+	"github.com/LubyRuffy/eino-swarm/internal/provider"
 	"github.com/LubyRuffy/eino-swarm/internal/slash"
 	"github.com/LubyRuffy/eino-swarm/internal/tools"
 )
@@ -26,7 +27,7 @@ func handleCatalog(eng *engine.Engine, req Request, path, sessionID string) Resp
 	resp.ComposerPredictions = new(bool)
 	*resp.ComposerPredictions = eng.Config().SwarmSnapshot().ComposerPredictions
 	resp.MemoryAvailable = new(bool)
-	*resp.MemoryAvailable = eng.Config().Memory.Enabled
+	*resp.MemoryAvailable = eng.Config().MemorySnapshot().Enabled
 	resp.Models = modelViews(eng)
 	resp.ReasoningLevels = config.ReasoningEfforts()
 	resp.WebExecutionSupported = true
@@ -70,6 +71,7 @@ func modelViews(eng *engine.Engine) []ModelView {
 			ProviderLabel:         info.ProviderLabel,
 			Label:                 label,
 			Model:                 info.Model,
+			ReasoningEfforts:      info.ReasoningEfforts,
 			Default:               info.Default,
 			DefaultFollowsSetting: info.DefaultFollowsSetting,
 			Ready:                 info.Ready,
@@ -127,6 +129,15 @@ func composeStart(eng *engine.Engine, cfg config.RemoteConfig, stage *Staging, r
 	}
 	if err := validateSelection(eng, req); err != nil {
 		return mapErr(req.ID, path, sessionID, err)
+	}
+	if req.Reasoning != nil && config.NormalizeReasoning(*req.Reasoning) != "" && !engine.IsImageCommand(req.Text) {
+		prov, err := eng.Providers().StoredConversationModel(req.ProviderID, req.Model)
+		if err == nil {
+			err = provider.ValidateReasoningEffort(prov, config.NormalizeReasoning(*req.Reasoning))
+		}
+		if err != nil {
+			return mapErr(req.ID, path, sessionID, err)
+		}
 	}
 	th, err := eng.CreateThread("", "", strings.TrimSpace(req.ProjectID))
 	if err != nil {

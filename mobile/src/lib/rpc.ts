@@ -201,6 +201,8 @@ export type ModelChoice = {
   /** Shown instead of model when the server named the row. */
   label?: string
   model: string
+  /** Omitted when the route's supported efforts are unknown. */
+  reasoning_efforts?: string[]
   default?: boolean
   default_follows_setting?: boolean
   ready?: boolean

@@ -2,15 +2,15 @@ import { useEffect, useMemo, useState } from "react"
 import type { GatewayBootstrap, GatewaySession, GatewayStatus } from "./gateway-account"
 import { gatewayModelSources, GATEWAY_MODEL_REFRESH_EVENT, type GatewayModelSource } from "./gateway-models"
 import type { DirectProvider } from "./direct-provider"
-import { discoverModels, ModelHttpError } from "./openai-client"
+import { discoverModelCatalog, ModelHttpError } from "./openai-client"
 
 type SourceState = { authority: string; providers: DirectProvider[]; busy: boolean; error: boolean }
 
-function conversationProvider(source: GatewayModelSource, names: string[]): DirectProvider | undefined {
+function conversationProvider(source: GatewayModelSource, names: string[], modelReasoningEfforts?: ReadonlyMap<string, string[]>): DirectProvider | undefined {
   const catalog = source.conversationModel ? names.filter(name => name === source.conversationModel) : names
   if (!catalog.length) return
   const provider = source.provider
-  return { ...provider, catalog, model: catalog.includes(provider.model) ? provider.model : catalog[0] }
+  return { ...provider, catalog, modelReasoningEfforts, model: catalog.includes(provider.model) ? provider.model : catalog[0] }
 }
 
 function sameCatalog(left: DirectProvider, right: DirectProvider): boolean {
@@ -39,8 +39,12 @@ export function useGatewayModelSources(status: GatewayStatus, session: GatewaySe
     setState(previous => ({ authority, providers: previous.authority === authority ? previous.providers : [], busy: sources.length > 0, error: false }))
     void Promise.all(sources.map(async source => {
       try {
-        const names = source.names ?? await discoverModels(source.provider)
-        return { source, provider: conversationProvider(source, names) }
+        const catalog = source.fixedCatalog ?? await discoverModelCatalog(source.provider)
+        const efforts = new Map<string, string[]>()
+        for (const row of catalog) {
+          if (row.reasoningEfforts !== undefined) efforts.set(row.id, row.reasoningEfforts)
+        }
+        return { source, provider: conversationProvider(source, catalog.map(row => row.id), efforts) }
       } catch (error) {
         return { source, error }
       }
@@ -55,7 +59,7 @@ export function useGatewayModelSources(status: GatewayStatus, session: GatewaySe
             if (!refused) {
               failed = true
               const cached = previous.authority === authority ? previous.providers.find(row => sameCatalog(row, result.source.provider)) : undefined
-              const retained = cached && conversationProvider(result.source, cached.catalog)
+              const retained = cached && conversationProvider(result.source, cached.catalog, cached.modelReasoningEfforts)
               if (retained) providers.push(retained)
             }
           } else if (result.provider) providers.push(result.provider)
@@ -68,7 +72,7 @@ export function useGatewayModelSources(status: GatewayStatus, session: GatewaySe
   return {
     providers: state.authority === authority && enabled ? sources.flatMap(source => {
       const cached = state.providers.find(row => sameCatalog(row, source.provider))
-      const provider = cached && conversationProvider(source, cached.catalog)
+      const provider = cached && conversationProvider(source, cached.catalog, cached.modelReasoningEfforts)
       return provider ? [provider] : []
     }) : [],
     busy: enabled && state.authority === authority && state.busy,

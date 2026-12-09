@@ -4,7 +4,7 @@ import { applyPinnedOrder } from "@/lib/reorder"
 import { api, ApiError, type ProjectPatch } from "@/lib/api"
 import { LIBRARY_ID } from "@/lib/library"
 import { parseReview, reviewPanelHint } from "@/lib/transcript"
-import type { MemoryEntries, Project, ProjectMemory, ReviewOutcome, SkillTidyReport, SwarmEvent, TidyLive } from "@/lib/types"
+import type { MemoryEntries, NoteRecord, Project, ProjectMemory, ReviewOutcome, SkillTidyReport, SwarmEvent, TidyLive } from "@/lib/types"
 import { normalizeTidyReport } from "@/lib/skill-tidy"
 
 /** Projects and the memory panel live in their own store.
@@ -55,6 +55,7 @@ interface ProjectsState {
   reorder: (ids: string[]) => Promise<void>
   loadMemory: (projectId?: string) => Promise<void>
   saveMemory: (text: string, rev?: string) => Promise<void>
+  viewMemoryNote: (projectId: string, noteId: string) => Promise<void>
   removeSkill: (name: string) => Promise<void>
   tidySkills: () => Promise<void>
   clearTidy: () => void
@@ -231,7 +232,7 @@ export const useProjects = create<ProjectsState>((set, get) => ({
     set({
       memoryLoading: true,
       memoryProjectId: id,
-      ...(switched ? viewOf(slotOf(get().tidySlots, id)) : {}),
+      ...(switched ? { memory: undefined, ...viewOf(slotOf(get().tidySlots, id)) } : {}),
     })
     try {
       const memory = id === LIBRARY_ID ? await api.library() : await api.memory(id)
@@ -247,7 +248,7 @@ export const useProjects = create<ProjectsState>((set, get) => ({
         return
       }
       set((s) => ({
-        memory,
+        memory: { ...memory, memory: withNewerViews(memory.memory, s.memory?.memory.records) },
         memoryLoading: false,
         // Skills stay behind the Memory tab. A review that just wrote one
         // would otherwise leave the panel looking empty until reload.
@@ -274,7 +275,7 @@ export const useProjects = create<ProjectsState>((set, get) => ({
       const memory = await api.saveMemory(id, text, known)
       set((s) =>
         s.memory && s.memoryProjectId === id
-          ? { memory: { ...s.memory, memory }, memoryUnread: false }
+          ? { memory: { ...s.memory, memory: withNewerViews(memory, s.memory.memory.records) }, memoryUnread: false }
           : {},
       )
     } catch (e) {
@@ -282,12 +283,21 @@ export const useProjects = create<ProjectsState>((set, get) => ({
         const current = snapshotOf(e.details?.memory)
         if (current && get().memoryProjectId === id) {
           set((s) => ({
-            memory: s.memory ? { ...s.memory, memory: current } : s.memory,
+            memory: s.memory
+              ? { ...s.memory, memory: withNewerViews(current, s.memory.memory.records) }
+              : s.memory,
           }))
         }
       }
       throw e
     }
+  },
+
+  viewMemoryNote: async (projectId, noteId) => {
+    const viewed = await api.viewMemoryNote(projectId, noteId)
+    set((s) => s.memory && s.memoryProjectId === projectId
+      ? { memory: { ...s.memory, memory: withNewerViews(s.memory.memory, [viewed]) } }
+      : s)
   },
 
   removeSkill: async (name) => {
@@ -339,7 +349,9 @@ export const useProjects = create<ProjectsState>((set, get) => ({
         projects: s.projects.map((p) =>
           p.id === id ? { ...p, skills: result.memory.skills } : p,
         ),
-        ...(s.memoryProjectId === id ? { memory: result.memory } : {}),
+        ...(s.memoryProjectId === id
+          ? { memory: { ...result.memory, memory: withNewerViews(result.memory.memory, s.memory?.memory.records) } }
+          : {}),
       }))
     } catch (e) {
       const error = message(e)
@@ -427,6 +439,20 @@ function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
 }
 
+/** A catalog response can race an acknowledged view. Apply newer counters
+ *  only to IDs in that response so it still owns text, order, and removals. */
+function withNewerViews(snapshot: MemoryEntries, previous?: NoteRecord[]): MemoryEntries {
+  if (!snapshot.records?.length || !previous?.length) return snapshot
+  const viewsById = new Map(previous.map((note) => [note.id, note]))
+  const records = snapshot.records.map((note) => {
+    const latest = viewsById.get(note.id)
+    return latest && latest.views > note.views
+      ? { ...note, views: latest.views, last_viewed_at: latest.last_viewed_at }
+      : note
+  })
+  return { ...snapshot, records }
+}
+
 function snapshotOf(raw: unknown): MemoryEntries | undefined {
   if (!raw || typeof raw !== "object") return undefined
   const body = raw as Partial<MemoryEntries>
@@ -434,6 +460,7 @@ function snapshotOf(raw: unknown): MemoryEntries | undefined {
   return {
     text: body.text,
     entries: Array.isArray(body.entries) ? body.entries.map(String) : [],
+    ...(Array.isArray(body.records) ? { records: body.records } : {}),
     chars: typeof body.chars === "number" ? body.chars : body.text.length,
     limit: typeof body.limit === "number" ? body.limit : 0,
     rev: typeof body.rev === "string" ? body.rev : "",
