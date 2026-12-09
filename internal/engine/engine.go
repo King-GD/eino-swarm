@@ -69,6 +69,8 @@ type Engine struct {
 	nextSub          int
 	restart          restartState
 	startupRestoring bool
+	idleStopping     bool
+	admissionEpoch   uint64
 	// backupRunning is the exclusive backup or restore. New turns, schedule
 	// fires and another transfer wait until it finishes; the data directory
 	// is being snapshotted or replaced. backupGen drops a progress report
@@ -521,7 +523,8 @@ type Status struct {
 	// AwaitingContinue is true when the manager hit its tool-round cap and
 	// the turn is paused for the human to extend it. The turn is still
 	// running: a second request is steering, not a new turn.
-	AwaitingContinue bool `json:"awaiting_continue,omitempty"`
+	AwaitingContinue bool   `json:"awaiting_continue,omitempty"`
+	ContinuePauseID  string `json:"continue_pause_id,omitempty"`
 	// AwaitingAnswer is true when ask_user is blocked waiting for the human.
 	// Same rule as AwaitingContinue: the turn is still running.
 	AwaitingAnswer bool `json:"awaiting_answer,omitempty"`

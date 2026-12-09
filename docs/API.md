@@ -562,9 +562,11 @@ fails with `400` `backup_invalid` and writes nothing. An empty `output` streams
 the zip as `attachment; filename="zwai.zwai-backup"`. A path is written by the
 engine, mode `0600`, and must be an absolute file outside the data directory.
 
-Without `skip_active`, a running conversation returns `409` `backup_busy`
+Without `skip_active`, a running or finalizing conversation returns `409` `backup_busy`
 with `skippable: true` and `active` (the same `id`, `title`, `reason` fields).
-Nothing is written. Restore does not accept `skip_active`.
+Nothing is written. A conversation stays active while it commits its final
+turn row, even after its live runtime becomes idle. An explicit
+`skip_active` can omit it. Restore does not accept `skip_active`.
 
 While a backup or restore is running, the settings page reads
 `GET /api/backup/progress`. The response is `{ "running": false }` when
@@ -3192,7 +3194,7 @@ neither a running turn nor a parked registry to stop.
 
 ### `POST /api/threads/:id/continue` → `202`
 
-Body `{"continue": true|false}`. Answers a pause at the manager's tool-round cap
+Body `{continue, expected_turn_id?, continue_pause_id?}`. Answers a pause at the manager's tool-round cap
 (`max_iterations` on the event stream). `true` extends the current turn by
 another `swarm.manager_max_iterations` rounds; `false` ends it as `cancelled`
 with a short "stopped after N tool rounds" rather than eino's graph error.
@@ -3200,7 +3202,13 @@ The same endpoint also answers `reason:classification_deferred`: `limit` is
 rounds already used and `extend_by` is the configured next slice. That pause
 is an answer-verification deferral, not the round cap.
 Steering while paused also continues. Each pause accepts one decision.
-`409 idle` means there is no unanswered pause at the time of admission.
+Current clients send both identifiers from the visible pause over HTTP and
+Pairlink. Status and Watch snapshots expose `continue_pause_id`; the ordinary
+`max_iterations` event carries it, and a worker collection pause uses its
+existing `wait_id`. A restored ordinary pause gets a new identifier. Legacy
+clients may omit both fields and address the current pause. One field alone
+returns a bad request. `409 idle` also covers a request whose identifiers no
+longer match the pending pause.
 
 普通回合因未收取 worker 而重复提前结束时，也使用同一 `max_iterations`
 收取暂停，`reason:workers_uncollected`，保留同一 running turn 与原 worker 请求。
@@ -4368,6 +4376,12 @@ day, and later matches on the same day still do. An omitted
 `title` plants a truncated prompt and asks the conversation namer for a short
 inbox label (`title_auto` until it lands or someone PATCHes one). Responds
 `{"schedule": {…}}`.
+
+A positive `max_runs` caps claimed fires. The last permitted fire marks the
+schedule done while its run can still be in progress. The scheduler retires
+active schedules when their end time is reached. Both the ticker and Run now
+honor these limits. A busy skip before admission leaves the fire count unchanged.
+The cadence and its run receipt commit together against the observed schedule.
 
 ### `GET /api/schedules/:id`
 

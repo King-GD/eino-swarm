@@ -26,7 +26,7 @@ import { installAndroidBack } from "@/lib/android-back"
 import { scrollBehavior } from "@/lib/motion"
 import { pairedSlashCommands } from "@/lib/composer-commands"
 import { t } from "@/lib/i18n"
-import { pendingIterationLimit } from "@/lib/iteration-limit"
+import { continuePauseTarget, pendingIterationLimit, type ContinuePauseDecision } from "@/lib/iteration-limit"
 import { normalizeSelectedText } from "@/lib/quote"
 import type { CompactBlock } from "@/lib/transcript"
 import { managerBlocks, pendingAsk, phoneAgents } from "@/lib/transcript"
@@ -124,7 +124,7 @@ export function ThreadScreen({
     answers: Record<string, { answers: string[] }>,
     turnId?: string,
   ) => void | Promise<void>
-  onContinue?: (proceed: boolean) => Promise<void>
+  onContinue?: ContinuePauseDecision
   failureRetry?: FailureRetry
   onRunNow?: () => void
   onCancelWait?: () => void
@@ -172,7 +172,9 @@ export function ThreadScreen({
   const asking = Boolean(detail.running?.ask_user || ask?.pending)
   const canSelectTranscript = !asking && !quickPath && !sideChatOpen && !workOpen && (agentPage === "chat" || Boolean(selectedAgent))
   const running = Boolean(detail.running)
-  const iterationLimit = pendingIterationLimit(manager, detail.running?.turn_id)
+  const activePauseId = detail.running?.continue_pause_id
+  const pauseTarget = continuePauseTarget(detail.running?.turn_id, activePauseId)
+  const iterationLimit = pendingIterationLimit(manager, detail.running?.turn_id, activePauseId)
   const waiting = Boolean(detail.waiting && !running)
   const scroller = useRef<HTMLDivElement>(null)
   const quoteSource = useRef<HTMLDivElement>(null)
@@ -578,12 +580,13 @@ export function ThreadScreen({
                   onContinue={agentPage === "chat" && detail.running?.awaiting_continue !== false ? onContinue : undefined}
                   failureRetry={agentPage === "chat" ? failureRetry : undefined}
                   retryDisabled={!caughtUp || !fileLink || running || asking || composerPending || restoring}
-                  activeTurnId={detail.running?.turn_id} continueDisabled={composerPending || restoring} />
+                  activeTurnId={detail.running?.turn_id} activePauseId={activePauseId} continueDisabled={composerPending || restoring} />
                 </PhoneFileLinkContext.Provider>
               )}
             </div>
             {agentPage === "chat" && detail.running?.awaiting_continue && !iterationLimit ? (
-              <IterationLimitCard onContinue={onContinue} disabled={composerPending || restoring} />
+              <IterationLimitCard key={activePauseId} target={pauseTarget}
+                onContinue={!activePauseId || pauseTarget ? onContinue : undefined} disabled={composerPending || restoring} />
             ) : null}
             {agentPage === "chat" && ask?.pending && (ask.questions?.length ?? 0) > 0 ? (
               <AskCard

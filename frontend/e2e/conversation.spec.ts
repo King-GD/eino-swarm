@@ -666,7 +666,14 @@ test("pauses at the tool-round cap instead of failing the turn", async ({
     await expect(dialog.getByRole("tab", { name: "Swarm" })).toHaveAttribute("aria-selected", "true")
     await dialog.getByRole("button", { name: "Back to app" }).click()
     await expect(dialog).toBeHidden()
+    const threadId = await page.locator('[data-testid="thread-row"][aria-current="true"]').getAttribute("data-id")
+    const { status } = await (await request.get(`/api/threads/${threadId}`)).json()
+    expect(status.continue_pause_id).toBeTruthy()
+    const decision = page.waitForRequest((req) => req.method() === "POST" && new URL(req.url()).pathname === `/api/threads/${threadId}/continue`)
     await card.getByRole("button", { name: "Stop at the tool-round limit" }).click()
+    expect((await decision).postDataJSON()).toEqual({
+      continue: false, expected_turn_id: status.turn_id, continue_pause_id: status.continue_pause_id,
+    })
     await waitForIdle(page)
     await expect(page.getByTestId("transcript")).not.toContainText("NodeRunError")
     await expect(card.getByText(/Stopped after/)).toBeVisible()

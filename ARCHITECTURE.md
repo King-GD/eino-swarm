@@ -16,7 +16,9 @@ uncertain tool effects for verification after recovery. Clients attach over loop
 steer, interrupt and answer. They do not open the database. Closing a window
 or leaving the terminal only drops that client's presence connection. The
 engine exits after the idle grace once no presence connection is held, the
-phone hub socket is down, and no turn is running. A host that is killed
+phone hub socket is down, and no engine work remains. Preparing admissions,
+terminal writes and data transfers retain the engine. Idle commit closes
+work and handoff admission before releasing the lease. A host that is killed
 releases `engine.lock`; the next shell takes it and resumes orphaned turns.
 
 `engine.json` is replaced atomically. A discovery reader can finish the old
@@ -115,6 +117,9 @@ Failed-turn Retry on desktop, Web and paired phones enters the same engine
 admission path. Pairlink advertises the eligible turn on watch ready and live
 failure status. The phone sends the displayed turn ID back to the PC and
 updates its transcript on the stored `failure_continued` event.
+The desktop Retry acknowledgement preserves any newer pause, terminal or
+replacement turn it has received. Phone history replay tracks manager
+progress separately from the transcript's highest stored event.
 
 The paired phone's historical message editor opens the full saved input by
 conversation and event sequence over Pairlink, since the watch and history log

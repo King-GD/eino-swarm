@@ -6,6 +6,7 @@ import type { SelectedMessageRef } from "./selection"
 
 import type {
   Attachment,
+  ContinueTarget,
   FileEntry,
   FileLocation,
   FileView,
@@ -808,10 +809,10 @@ export const api = {
     request<{ interrupted: boolean }>(`/api/threads/${id}/interrupt`, {
       method: "POST",
     }),
-  continueTurn: (id: string, proceed: boolean) =>
+  continueTurn: (id: string, proceed: boolean, target?: ContinueTarget) =>
     request<{ continued: boolean }>(`/api/threads/${id}/continue`, {
       method: "POST",
-      body: JSON.stringify({ continue: proceed }),
+      body: JSON.stringify({ continue: proceed, expected_turn_id: target?.turnId, continue_pause_id: target?.pauseId }),
     }),
   answerTurn: (
     id: string,

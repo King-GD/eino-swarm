@@ -13,12 +13,12 @@ type ModelRequest = {
   tools?: unknown[]
   tool_choice?: string
 }
-type Loopback = { recover: () => void; hold: () => void; calls: ModelRequest[]; faults: string[] }
+type Loopback = { recover: () => void; pauseAfterRetry: () => void; hold: () => void; calls: ModelRequest[]; faults: string[] }
 type StoredTurn = { id: string; status: string; user_text: string }
 
 const test = base.extend<{ loopback: Loopback }>({
   loopback: async ({ request }, use) => {
-    let rejecting = true, held = false
+    let rejecting = true, held = false, requestTool = false
     const calls: ModelRequest[] = [], faults: string[] = []
     const endpoint = createServer((incoming, response) => {
       let body = ""
@@ -44,6 +44,15 @@ const test = base.extend<{ loopback: Loopback }>({
             response.end(JSON.stringify({ error: { message: failure, type: "invalid_request_error" } }))
             return
           }
+          if (requestTool) {
+            requestTool = false
+            response.writeHead(200, { "Content-Type": "text/event-stream" })
+            const tool = { index: 0, id: "retry-check", type: "function", function: {
+              name: "wait_agents", arguments: JSON.stringify({ agent_ids: [] }),
+            } }
+            response.end(`data: ${JSON.stringify({ id: "retry-fixture", object: "chat.completion.chunk", choices: [{ index: 0, delta: { role: "assistant", tool_calls: [tool] }, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ id: "retry-fixture", object: "chat.completion.chunk", choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }] })}\n\ndata: [DONE]\n\n`)
+            return
+          }
           response.writeHead(200, { "Content-Type": "text/event-stream" })
           response.end(`data: ${JSON.stringify({ id: "retry-fixture", object: "chat.completion.chunk", choices: [{ index: 0, delta: { role: "assistant", content: result }, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ id: "retry-fixture", object: "chat.completion.chunk", choices: [{ index: 0, delta: {}, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`)
         } catch (error) {
@@ -64,7 +73,11 @@ const test = base.extend<{ loopback: Loopback }>({
         swarm: { ...settings.swarm, auto_title: false, composer_predictions: false },
         memory: { ...settings.memory, auto_review: false },
       } })).ok()).toBe(true)
-      await use({ recover: () => { rejecting = false }, hold: () => { held = true }, calls, faults })
+      await use({
+        recover: () => { rejecting = false },
+        pauseAfterRetry: () => { rejecting = false; requestTool = true },
+        hold: () => { held = true }, calls, faults,
+      })
       expect(faults).toEqual([])
     } finally {
       await new Promise<void>((resolve, reject) => {
@@ -366,4 +379,62 @@ test("a human interruption does not offer failure Retry", async ({ page, request
   await openFailure(page, request, loopback, "en", true)
   await expect(page.getByTestId("transcript").getByTestId("turn-boundary")).toBeVisible()
   await expect(page.getByTestId("transcript-error-retry")).toHaveCount(0)
+})
+
+test("a late Retry reply leaves the new tool-round pause actionable", async ({ page, request, loopback }) => {
+  const { settings } = await (await request.get("/api/settings")).json()
+  const configured = await request.put("/api/settings", { data: { swarm: { ...settings.swarm, manager_max_iterations: 1 } } })
+  expect(configured.ok()).toBe(true)
+  await page.addInitScript(() => {
+    const fetch = window.fetch
+    window.fetch = async (...args) => {
+      const response = await fetch(...args)
+      if (typeof args[0] === "string" && args[0].endsWith("/retry")) {
+        const read = response.json.bind(response)
+        response.json = async () => {
+          const body = await read()
+          setTimeout(() => { document.documentElement.dataset.retryReply = "read" }, 0)
+          return body
+        }
+      }
+      return response
+    }
+  })
+
+  let id = ""
+  let release!: () => void
+  const held = new Promise<void>((resolve) => { release = resolve })
+  try {
+    const opened = await openFailure(page, request, loopback)
+    id = opened.id
+    const { original } = opened
+    loopback.pauseAfterRetry()
+    let accepted = false
+    await page.route(`**/api/threads/${id}/retry`, async (route) => {
+      const response = await route.fetch()
+      expect(response.ok()).toBe(true)
+      accepted = true
+      await held
+      await route.fulfill({ response })
+    }, { times: 1 })
+
+    const badge = page.getByTestId("status-badge")
+    await page.getByTestId("transcript-error-retry").click()
+    await expect.poll(() => accepted).toBe(true)
+    await expect(badge).toContainText("Waiting")
+    const paused = page.getByTestId("iteration-limit")
+    const proceed = paused.getByRole("button", { name: "Continue for more tool rounds" })
+    await expect(proceed).toBeEnabled()
+    release()
+    await expect(page.locator("html")).toHaveAttribute("data-retry-reply", "read")
+    await expect(badge).toContainText("Waiting")
+    await proceed.click()
+    await expect(page.getByTestId("transcript")).toContainText(result)
+    await expect(badge).toContainText("Idle")
+    expect(await turns(request, id)).toEqual([expect.objectContaining({ id: original.id, status: "done" })])
+  } finally {
+    release()
+    if (id) await request.post(`/api/threads/${id}/interrupt`).catch(() => undefined)
+    await request.put("/api/settings", { data: { swarm: settings.swarm } })
+  }
 })

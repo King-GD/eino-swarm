@@ -100,6 +100,7 @@ export type RemoteRequest = {
   side_chat?: { question: string; quote?: string; quote_source?: SelectedMessageRef; history?: SideChatExchange[] }
   answers?: unknown
   continue?: boolean
+  continue_pause_id?: string
   completed_seq?: number
   since?: number
   graph_owner?: string
@@ -270,6 +271,7 @@ export type RunningView = {
   action?: string
   ask_user?: boolean
   awaiting_continue?: boolean
+  continue_pause_id?: string
   waiting?: boolean
   last_active_at?: string
   // Which project folder this live row belongs to. list omits it from
@@ -294,6 +296,7 @@ export type WatchStatus = {
   graph_replay_mode?: GraphReplayMode
   awaiting_answer?: boolean
   awaiting_continue?: boolean
+  continue_pause_id?: string
   waiting?: boolean
   wake?: WakeView
   followups?: FollowupView[]

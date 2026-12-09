@@ -263,6 +263,49 @@ go test -race -count=1 ./cmd/zwai -run 'Presence|Web|Hold|Handshake'
 make model-check
 ```
 
+Main conversation regressions pair bounded interleavings with their normal
+application entry points:
+
+- `IdleWorkAdmission.tla` checks that a prepared HTTP or scheduled admission,
+  a newer admission after an idle sample, and terminal persistence retain
+  the engine. `EngineLifecycle.tla` covers backup ownership and a handoff
+  arriving after idle commit. The HTTP tests in
+  `internal/server/idle_work_admission_http_test.go` block the actual work
+  before runtime claim and during the terminal write.
+- `HumanContinueTarget.tla` exercises prior-turn, prior-pause and Stop
+  crossings. `internal/server/continue_admission_test.go` holds a real
+  manager at consecutive pauses; `internal/remote/iteration_continue_test.go`
+  and `internal/remote/worker_collection_decline_test.go` cover the paired RPC.
+  The schedule answer recovery test rejects the pre-restart decision on the
+  re-armed pause and resumes the same turn with its new identity.
+  PC and phone browser cases verify the decision sent for the visible pause.
+- `ClientTurnProgress.tla` exercises Retry before and after newer events,
+  rewind replacement, late phone Watch and a worker event arriving ahead of
+  the current manager terminal. `frontend/e2e/transcript-error-retry.spec.ts`
+  delays the real Retry acknowledgement through the next pause;
+  `mobile/src/lib/session.test.ts` and
+  `mobile/src/lib/worker-collection-replay.test.tsx` check phone projection.
+- `ScheduleFireAdmission.tla` checks edit/claim order, rollback, busy skips,
+  fire limits and deadlines. `internal/engine/schedule_fire_admission_test.go`
+  uses the ticker and Run now with an actual SQLite store, rejected or ignored
+  writes, and an edit between the due read and claim.
+- `OneShotBusyBoundary.tla` checks the design that retains an active slot
+  until turn admission. Its `consumed-before-busy` case reproduces a known
+  engine gap: an ordinary turn can take the conversation after a one-shot is
+  claimed and before it binds. The fire records `skipped_busy` while the wait
+  already reads `done`. The model also catches compensation that resurrects a
+  cancelled wait or exceeds active capacity. The engine still has this gap.
+- `DataBackup.tla` exercises backup and restore while a released runtime
+  still owns a terminal write. The HTTP regression pauses that write after
+  its terminal event is visible, checks busy refusal and explicit omission,
+  and opens the SQLite archive after the turn is fully settled.
+
+The case table enables each simulated fault independently and checks that
+successful and refused paths are reachable in the guarded model.
+The Quality workflow selects these model families when their implementations
+change. Its push checks include the runtime boundaries, the desktop delayed
+Retry case on a separate server and the phone iteration-limit suite.
+
 PC chat omits whitespace-only assistant answers before creating layout rows.
 Recorded events remain available for replay and diagnostics. The work-fold
 unit test covers both display modes and streaming into visible content.

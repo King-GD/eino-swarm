@@ -114,7 +114,12 @@ func (e *Engine) claimDueSchedules() []claimedFire {
 	}
 	max := e.maxActiveSchedules()
 	var out []claimedFire
+	saturated := false
 	for _, row := range due {
+		now := e.clock()
+		if e.retireExhaustedSchedule(row, now) || saturated {
+			continue
+		}
 		running, err := e.store.HasRunningRun(row.ID)
 		if err != nil {
 			e.log.Warn("could not check an in-flight schedule run", "schedule", row.ID, "err", err)
@@ -131,9 +136,10 @@ func (e *Engine) claimDueSchedules() []claimedFire {
 		if n >= max {
 			// Leave remaining due rows for the next tick. A cap defer is
 			// not skipped_busy: the conversation may be idle.
-			return out
+			saturated = true
+			continue
 		}
-		if c := e.claimDueSchedule(row, now); c != nil {
+		if c := e.claimDueSchedule(row, e.clock()); c != nil {
 			out = append(out, *c)
 		}
 	}
@@ -141,6 +147,9 @@ func (e *Engine) claimDueSchedules() []claimedFire {
 }
 
 func (e *Engine) claimDueSchedule(row store.Schedule, now time.Time) *claimedFire {
+	if e.retireExhaustedSchedule(row, now) {
+		return nil
+	}
 	spec, err := parseScheduleSpec(row.DelayS, row.EveryS, row.Cron, e.scheduleMinInterval())
 	if err != nil {
 		e.log.Warn("stored schedule has a broken cadence", "schedule", row.ID, "err", err)
@@ -174,20 +183,21 @@ func (e *Engine) claimStandalone(row store.Schedule, spec scheduleSpec, now time
 }
 
 func (e *Engine) claimScheduledFire(row store.Schedule, spec scheduleSpec, now time.Time, threadID string, standalone bool) *claimedFire {
+	if e.retireExhaustedSchedule(row, now) {
+		return nil
+	}
 	run := &store.ScheduleRun{
 		ScheduleID: row.ID,
 		ThreadID:   threadID,
 		Status:     store.ScheduleRunRunning,
 		Kind:       claimedScheduleKind(row, standalone),
 	}
-	if err := e.store.CreateRun(run); err != nil {
+	ok, err := e.store.CommitScheduleTick(&row, fireScheduleFields(row, spec, now), run)
+	if err != nil {
 		e.log.Warn("could not claim a schedule fire", "schedule", row.ID, "err", err)
 		return nil
 	}
-	if !e.advanceAfterFire(row, spec, now) {
-		if err := e.store.FinishRun(run.ID, store.ScheduleRunError, "schedule is no longer active", false); err != nil {
-			e.log.Warn("could not drop a cancelled schedule claim", "schedule", row.ID, "err", err)
-		}
+	if !ok {
 		return nil
 	}
 	return &claimedFire{row: row, spec: spec, run: run, threadID: threadID, now: now, standalone: standalone}
@@ -200,21 +210,30 @@ func (e *Engine) fireStandalone(row store.Schedule, spec scheduleSpec, now time.
 }
 
 func (e *Engine) skipBusy(row store.Schedule, spec scheduleSpec, now time.Time, threadID string) {
-	if e.latestRunIsSkipped(row.ID) {
-		e.advanceAfterSkip(row, spec, now)
+	if e.retireExhaustedSchedule(row, now) {
 		return
 	}
-	if !e.advanceAfterSkip(row, spec, now) {
+	fields := skippedScheduleFields(spec, now)
+	latestSkipped, err := e.latestRunIsSkipped(row.ID)
+	if err != nil {
+		e.log.Warn("could not read the last schedule run before a busy skip", "schedule", row.ID, "err", err)
 		return
 	}
-	run := &store.ScheduleRun{
-		ScheduleID: row.ID,
-		ThreadID:   threadID,
-		Status:     store.ScheduleRunSkippedBusy,
-		Kind:       claimedScheduleKind(row, false),
+	var run *store.ScheduleRun
+	if !latestSkipped {
+		run = &store.ScheduleRun{
+			ScheduleID: row.ID,
+			ThreadID:   threadID,
+			Status:     store.ScheduleRunSkippedBusy,
+			Kind:       claimedScheduleKind(row, false),
+		}
 	}
-	if err := e.store.CreateRun(run); err != nil {
+	ok, err := e.store.CommitScheduleTick(&row, fields, run)
+	if err != nil {
 		e.log.Warn("could not record a skipped schedule tick", "schedule", row.ID, "err", err)
+		return
+	}
+	if !ok || run == nil {
 		return
 	}
 	e.record(store.Event{
@@ -224,15 +243,15 @@ func (e *Engine) skipBusy(row store.Schedule, spec scheduleSpec, now time.Time, 
 	})
 }
 
-func (e *Engine) latestRunIsSkipped(scheduleID string) bool {
+func (e *Engine) latestRunIsSkipped(scheduleID string) (bool, error) {
 	runs, err := e.store.ListRuns(scheduleID)
-	if err != nil || len(runs) == 0 {
-		return false
+	if err != nil {
+		return false, err
 	}
-	return runs[len(runs)-1].Status == store.ScheduleRunSkippedBusy
+	return len(runs) > 0 && runs[len(runs)-1].Status == store.ScheduleRunSkippedBusy, nil
 }
 
-func (e *Engine) advanceAfterSkip(row store.Schedule, spec scheduleSpec, now time.Time) bool {
+func skippedScheduleFields(spec scheduleSpec, now time.Time) map[string]any {
 	fields := map[string]any{}
 	if spec.delay != 0 {
 		// A one-shot that hits a busy tick stays due. Do not write
@@ -243,17 +262,11 @@ func (e *Engine) advanceAfterSkip(row store.Schedule, spec scheduleSpec, now tim
 		// Advance from now, not from the stale next_run_at. Missed
 		// interval or cron beats are not queued as follow-ups.
 		next := spec.nextAfter(now)
-		if next.IsZero() {
-			return true
+		if !next.IsZero() {
+			fields["next_run_at"] = next
 		}
-		fields["next_run_at"] = next
 	}
-	ok, err := e.store.UpdateActiveSchedule(row.ID, fields)
-	if err != nil {
-		e.log.Warn("could not advance a skipped schedule", "schedule", row.ID, "err", err)
-		return false
-	}
-	return ok
+	return fields
 }
 
 func (e *Engine) startScheduledTurn(row store.Schedule, spec scheduleSpec, now time.Time, threadID string) {
@@ -348,12 +361,12 @@ func (e *Engine) mintStandaloneThread(row store.Schedule) (*store.Thread, error)
 	return th, nil
 }
 
-func (e *Engine) advanceAfterFire(row store.Schedule, spec scheduleSpec, now time.Time) bool {
+func fireScheduleFields(row store.Schedule, spec scheduleSpec, now time.Time) map[string]any {
 	fields := map[string]any{
 		"last_run_at": now,
 		"run_count":   row.RunCount + 1,
 	}
-	if spec.delay != 0 {
+	if spec.delay != 0 || (row.MaxRuns > 0 && row.RunCount+1 >= row.MaxRuns) {
 		fields["status"] = store.ScheduleDone
 	} else {
 		from := now
@@ -368,12 +381,20 @@ func (e *Engine) advanceAfterFire(row store.Schedule, spec scheduleSpec, now tim
 			fields["next_run_at"] = next
 		}
 	}
-	ok, err := e.store.UpdateActiveSchedule(row.ID, fields)
-	if err != nil {
-		e.log.Warn("could not advance a fired schedule", "schedule", row.ID, "err", err)
+	return fields
+}
+
+func (e *Engine) retireExhaustedSchedule(row store.Schedule, now time.Time) bool {
+	if !row.FireLimitReached(now) {
 		return false
 	}
-	return ok
+	ok, err := e.store.CommitScheduleTick(&row, map[string]any{"status": store.ScheduleDone}, nil)
+	if err != nil {
+		e.log.Warn("could not retire an exhausted schedule", "schedule", row.ID, "err", err)
+	} else if ok {
+		e.continueGoalAfterWakeStop(&row)
+	}
+	return true
 }
 
 // RunScheduleNow fires one wait immediately, even when next_run_at is
@@ -406,6 +427,9 @@ func (e *Engine) claimRunNow(id string) (*claimedFire, error) {
 	}
 	if row.Status != store.ScheduleActive {
 		return nil, fmt.Errorf("engine: schedule is not active")
+	}
+	if e.retireExhaustedSchedule(*row, e.clock()) {
+		return nil, fmt.Errorf("engine: schedule has reached its run limit or end time")
 	}
 	running, err := e.store.HasRunningRun(row.ID)
 	if err != nil {

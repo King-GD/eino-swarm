@@ -168,12 +168,14 @@ func (s *Store) GetSchedule(id string) (*Schedule, error) {
 	return &row, nil
 }
 
-// ListDue returns active schedules whose next_run_at is at or before now.
-// Paused rows stay out even if they are overdue, so a pause is not a
-// catch-up queue.
+// ListDue returns active schedules ready for a tick, including exhausted
+// rows that need to retire even when their next fire time is still ahead.
+// Paused rows stay out even if they are overdue.
 func (s *Store) ListDue(now time.Time) ([]Schedule, error) {
 	var out []Schedule
-	err := s.db.Where("status = ? AND next_run_at <= ?", ScheduleActive, now.UTC()).
+	err := s.db.Where(`status = ? AND
+		(next_run_at <= ? OR (max_runs > 0 AND run_count >= max_runs) OR until_at <= ?)`,
+		ScheduleActive, now.UTC(), now.UTC()).
 		Order("next_run_at asc").Find(&out).Error
 	if err != nil {
 		return nil, fmt.Errorf("store: list due schedules: %w", err)
@@ -338,6 +340,10 @@ func (s *Store) SetRunTurn(id, turnID string) error {
 
 // CreateRun inserts a fire, filling in the id and timestamps.
 func (s *Store) CreateRun(run *ScheduleRun) error {
+	return insertScheduleRun(s.db, run)
+}
+
+func insertScheduleRun(db *gorm.DB, run *ScheduleRun) error {
 	if run.ID == "" {
 		run.ID = NewID("srun_")
 	}
@@ -346,8 +352,12 @@ func (s *Store) CreateRun(run *ScheduleRun) error {
 	}
 	now := time.Now().UTC()
 	run.CreatedAt, run.UpdatedAt = now, now
-	if err := s.db.Create(run).Error; err != nil {
-		return fmt.Errorf("store: create schedule run: %w", err)
+	result := db.Create(run)
+	if result.Error != nil {
+		return fmt.Errorf("store: create schedule run: %w", result.Error)
+	}
+	if result.RowsAffected != 1 {
+		return fmt.Errorf("store: create schedule run wrote %d rows", result.RowsAffected)
 	}
 	return nil
 }

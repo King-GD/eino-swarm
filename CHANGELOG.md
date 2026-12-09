@@ -8,6 +8,18 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Engine idle exit waits for admitted requests, terminal writes and data
+  transfers. A late restart waits for the exiting holder to release its lease.
+- Backup and restore recognize a conversation whose terminal state is still
+  being written. An explicit skip-active backup omits that conversation.
+- A Continue or Stop decision targets the pause displayed on desktop, Web or
+  a paired phone. Delayed decisions cannot answer the next pause.
+- Desktop Retry acknowledgements preserve newer turn progress. Phone history
+  can still replay older events while the current manager controls follow
+  their own event order.
+- Schedule ticks preserve newer edits and commit their cadence and run receipt
+  together. Automatic and manual fires honor the saved count and end time.
+
 - Goal continuation and scheduled checks commit their input before becoming
   recoverable. A failed start retains the schedule error without leaving a
   running turn.
@@ -33,6 +45,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   admitted (with envelope room); other tool event frames keep the 16 KiB bound.
 
 ### Added
+
+- Formal checks cover schedule admission, idle exit, human pause ownership,
+  and Retry and Watch ordering. A separate model records the known one-shot
+  loss when a different turn occupies the conversation between claim and bind.
 
 - The Quality workflow checks merge candidates with isolated build and test
   jobs. Startup, paired browser and formal checks run for affected changes.

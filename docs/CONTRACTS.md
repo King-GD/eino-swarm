@@ -148,6 +148,8 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 
 ## C-044 A backup replaces data only while the engine is idle
 
+- 回合释放运行态后，仍在写入的最终状态属于活跃工作。全量备份及还原在该窗口返回 `409 backup_busy`。显式 `skip_active` 可以省略该会话，清单保留其 ID，归档中不包含部分写入的终态。终态写入完成后，普通备份可包含已结清的回合。证据：`models/backup/DataBackup.tla`。
+
 - 状态 active。范围是本机数据目录的整库备份／还原和一个项目的备份／加入／替换。关联 `F-422`。手机 `localStorage` 里的直连对话、手机 API key 和配对私钥不在备份里。
 - 还原、重启、恢复中，或另一次备份／还原未结束时，不能开始备份或还原。进行中的操作返回 `409`，代码 `backup_busy`，数据不变。`GET /api/backup/progress` 在传输期间仍可读，只返回当前阶段和数量，不开始、不结束、也不改变这次传输。有对话仍在运行时，备份同样返回这个代码，并列出这些对话（`active`：`id`、`title`、`reason`）。调用方可以不备份，也可以用 `skip_active` 继续：新的回合和日程触发先停住，当时仍在运行的对话不写入这份归档（该对话的库行，以及 `inputs/`、`plans/`、`workspaces/` 下以其 id 为名的目录），清单写入 `omitted_threads`。这些对话在本机继续运行，不被中断。整库还原这份归档不会把它们带回来。项目目录、工作图和其它对话按快照复制；被跳过的对话如果正在写共享的项目目录，这些文件可能不完整。还原不能跳过正在运行的对话。日程触发在备份或还原期间暂停。
 - 整库还原必须显式确认。先在同卷留下当前库和相关目录的快照，再在现有 SQLite 连接上替换用户表，不关闭数据库、不释放引擎租约。然后替换文件。任一步失败，库和文件回到快照。进程在提交之后、改名完成之前退出时，这次还原不保证原子。
@@ -343,9 +345,12 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 - 原生窗口启动：返回窗口 URL 前必须得到真实 presence SSE 的确认，由 native 进程持有到退出；页面 reload 不释放该连接，前端不登记第二个 desktop 客户端。最终 idle 停止使用与 watcher 相同的 `Engine.ActiveWork`，复核 manager、parked worker 及重启交接归属，不能只看运行中的 manager 列表；与 presence 接入按同一互斥锁决策：接入先成功则不得停止；停止先提交则 POST/GET 返回 `503` 和 `engine_stopping`。握手及原持有人退出等待有界；仅证明原租约记录消失或其进程／启动／二进制身份变化后重新走完整身份/单写入者检查；不同 PID 复用相同 URL 也必须识别为替换，不能用端口代替持有人身份。不能用延长 idle grace、等待用户手动重开或杀掉仍持锁但不响应的引擎替代该边界。证据：`cmd/zwai/desktop_attach.go`、`cmd/zwai/desktop_attach_test.go`、`cmd/zwai/desktop_attach_errors_test.go`、`cmd/zwai/desktop_attach_identity_test.go`、`internal/server/presence_shutdown_test.go`、`internal/server/presence_shutdown_http_test.go`、`frontend/e2e/presence.spec.ts`；来源：Issue #77 正式 Mac 关闭后立即重开失败。
 - 已确认的原生 presence 断流：native owner 仅在同一引擎 URL 重新 POST 并确认 SSE，连续最多三次恢复，单次完整握手和等待合计受 idle grace 内的上限约束。稳定持有至少一个 idle grace 才恢复预算，短流的确认不能无限重置预算；成功握手的超时不得延伸到健康 SSE 生命周期。关闭原生应用可中断请求和等待。Wails 启动后耗尽时，必须在请求原生 Quit 前通过配置的桌面 logger 同步记录一次可判断的连接原因；操作系统可能直接终止进程，不得依赖 Run 返回后才报告。若 Run 返回，必须保留原有错误类别；启动前失败直接返回且不得开窗口，正常释放或取消不得误报终止失败。不得后台 ensure 新引擎、换窗口 URL 或回加前端 hold。URL 中的 presence 是初次交接标识，恢复后的新 slot 仍登记同一 native PID。证据：`cmd/zwai/desktop_presence.go`、`cmd/zwai/desktop_attach_stream_recovery_test.go`、`cmd/zwai/desktop_presence_test.go`、`internal/desktop/lifecycle.go`、`internal/desktop/lifecycle_test.go`、`internal/desktop/lifecycle_terminal_test.go`。
 - 空闲退出协议模型：presence 先于窗口持有、`TryIdleShutdown` 原子提交且计入完整 `ActiveWork`，由 `C-027` 的 `models/lifecycle/EngineLifecycle.tla` 一并检查；f341e05 之前的设计在模型中违反 `WindowHasEngine`。证据：`tools/model_check.py`。
+- 空闲退出与任务准入：已接收但仍在准备的工作、已释放 runtime 但尚在持久化终态的回合、备份与模型来源切换都阻止退出。新工作使之前的空闲采样失效。退出先提交时，后到的任务和交接请求收到 `503 engine_stopping`；启动器等待原租约持有者自行退出，再重新发现。证据：`models/lifecycle/IdleWorkAdmission.tla`、`internal/server/idle_work_admission_http_test.go`。
 - 证据：实现 `internal/lease`, `internal/app`, `cmd/zwai`；测试 `internal/lease`, `internal/app`, `cmd/zwai/engine_startup_test.go`；变更规则：同步架构、CLI 和恢复测试；来源：`ARCHITECTURE.md` 和 Git 历史。
 
 ## C-002 One turn per conversation
+
+- 人工继续与停止使用当前轮次及挂起身份。较早轮次或同轮上一次挂起的请求不能替当前等待作决定。普通迭代挂起身份在重新建立等待器时刷新，worker 收取沿用持久 `wait_id`，已确认的 Stop 优先。PC 与配对手机发送所显示的两个标识，旧客户端可沿用无标识的请求。证据：`models/lifecycle/HumanContinueTarget.tla`、`internal/server/continue_admission_test.go`、`internal/remote/iteration_continue_test.go`。
 
 - 状态：active；类型：consistency；作用范围：engine、server、desktop、phone；关联功能：`F-130`, `F-150`, `F-220`, `F-222`, `F-230`, `F-310`。
 - 契约内容：同一对话同时只有一个活动 turn。PC/Web 与配对手机的默认发送在运行时将普通消息（含附件）加入 FIFO，空闲时开始新轮。发送旁可以选「插入本轮」或「中断并插入」，也可对指定排队行执行。普通插入在主管下一次模型输入边界生效。中断插入取消本轮主管已在执行的可取消步骤，保留相同 turn 和子 Agent。已完成的外部操作仍有效。
@@ -362,6 +367,8 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 - 证据：实现 `internal/engine`, `internal/server`, `mobile/src/app.tsx`, `mobile/src/lib/phone-turn.ts`, `mobile/src/components/composer.tsx`, `mobile/src/components/direct-chat-screen.tsx`；测试 `internal/engine`, `frontend/src/store/app-steer.test.ts`, `mobile/src/lib/phone-turn.test.ts`, `mobile/e2e/walkthrough.spec.ts`, `mobile/src/components/thread-stop.test.tsx`, `mobile/src/components/direct-chat-screen.test.tsx`, `mobile/e2e/composer-layout.spec.ts`；变更规则：同步 API、手机 RPC 和竞态测试；来源：`AGENTS.md`、GitHub Issues #31、#69。
 
 ## C-003 Stored events and streamed order
+
+- 重试回执与回放：PC 在原轮次尚未收到更新进度时才用重试回执更新运行态，后续人工挂起、终态和倒带后的替代轮次以已收到的事件为准。手机仍折叠乱序到达的历史事件正文，当前任务控件采纳归属当前轮次及当前执行尝试的进度。队列快照按独立代次和序号处理。证据：`models/stream/ClientTurnProgress.tla`、`frontend/e2e/transcript-error-retry.spec.ts`、`mobile/src/lib/session.test.ts`。
 
 - PC、Web 和配对手机失败重试：仅当当前对话的最新人类失败轮可继续时提供入口。点击「重试」通过 HTTP `POST /api/threads/:id/retry` 或 Pairlink `retry_failed` 重新打开同一 `turn_id`，从失败时已存储的用户消息和工具进度继续；不回退、不新建轮次、不写入可见的续接用户消息。`failure_continued`（及桌面乐观确认）替换该轮失败聊天段：隐藏错误卡，并去掉同一轮先前的生成中断提示与继续提示，避免多次重试堆叠痕迹；用户消息、回答和已完成工具进度保留；Trace 保留全部事件。历史 `retry_turn_id` 只读，不参与选择。编辑重发仍使用 `from_event_seq`。目标续办、定时检查和人工停止不可重试。设置打开、回合运行、引擎恢复或本次提交进行时禁用；重复点击合并。没有可继续的失败轮返回 `409 no_failed_turn`。关联 `F-120`。证据：`internal/engine/retry_failed.go`、`internal/engine/retry_failed_http_test.go`、`frontend/src/lib/transcript.ts`、`frontend/src/lib/transcript-failure-continued.test.ts`、`frontend/src/lib/use-retry-input.ts`、`frontend/src/store/app-failure-retry.test.ts`、`frontend/e2e/transcript-error-retry.spec.ts`、`internal/server/turn_retry_lineage_test.go`、`internal/remote/retry_failed_test.go`、`mobile/src/lib/transcript.ts`、`mobile/src/lib/transcript-retry-visibility.test.ts`、`mobile/e2e/failed-turn-retry.spec.ts`。变更类型：Fixed；来源：GitHub Issue #209。
 
@@ -504,6 +511,8 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 - 摘要／复核证据：实现 `internal/engine/worker_lifecycle_facts.go`、`internal/engine/session_memory.go`、`internal/engine/review_source.go`、`internal/engine/review.go`；测试 `internal/engine/worker_lifecycle_facts_test.go`、`internal/engine/session_memory_bound_test.go`、`internal/engine/review_source_test.go`；变更规则：同步摘要、目标收尾、复核及事实裁剪回归；来源：GitHub Issue #78。
 
 ## C-009 Editable configuration and scheduled waits
+
+- 认领使用所观察的计划版本，编辑、取消或暂停先提交时，旧扫描不得推进下次触发时间或生成记录。认领、忙碌跳过及各自的回执与时间变更一起提交，写入拒绝后可重试。有效触发消耗一次 `max_runs`；到达次数上限或 `until` 截止时间后不得继续自动触发或立即运行。证据：`models/scheduling/ScheduleFireAdmission.tla`、`internal/engine/schedule_fire_admission_test.go`。
 
 - 单次输出上限 `swarm.max_completion_tokens` 默认 64000，新建配置或缺失／非正数的值采用默认值。升级保留已保存的正数。Chat Completions 和 Responses 分别通过 `max_tokens` 与 `max_output_tokens` 请求该额度。已知上下文窗口大于预留时，自动压缩同时预留此额度与 `compact_output_reserve` 中较大者。Desktop/Web（含 Linux 服务端）在 Settings → Swarm 可编辑；额度中断且无自动恢复时，`generation_interrupted` 与 turn 错误均提供聚焦入口。已配对手机通过 `get_completion_limit`／`set_completion_limit` 读写主机该项，非法值 `bad_request`、旧主机 `unknown_op`。关联 `F-170`；验证见 `internal/config/config_test.go`、`internal/config/compact_trigger_test.go`、`internal/provider/completion_limit_test.go`、`internal/remote/completion_limit_test.go`、`frontend/src/components/app/generation-notice.test.tsx`、`mobile/src/components/completion-limit-editor.test.tsx`。
 

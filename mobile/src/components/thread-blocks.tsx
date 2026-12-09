@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { PhoneMarkdown } from "@/components/markdown"
 import { PhoneThought } from "@/components/thought"
 import { getLocale, localizeModelFailure, t } from "@/lib/i18n"
+import { continuePauseTarget, type ContinuePauseDecision } from "@/lib/iteration-limit"
 import { parseQuotedMessage } from "@/lib/quote"
 import {
   foldPhoneItems,
@@ -378,6 +379,7 @@ export function ThreadLog({
   onContinue,
   continueDisabled,
   activeTurnId,
+  activePauseId,
   failureRetry,
   retryDisabled,
   imageOwner,
@@ -390,9 +392,10 @@ export function ThreadLog({
 }: {
   blocks: CompactBlock[]
   running?: boolean
-  onContinue?: (proceed: boolean) => Promise<void>
+  onContinue?: ContinuePauseDecision
   continueDisabled?: boolean
   activeTurnId?: string
+  activePauseId?: string
   failureRetry?: FailureRetry
   retryDisabled?: boolean
   imageOwner?: TranscriptImageOwner
@@ -450,14 +453,18 @@ export function ThreadLog({
           ]
         }
         const pause = item.block.confirm
-        const actionable = running && pause?.pending && (!activeTurnId || !item.block.turnId || item.block.turnId === activeTurnId)
+        const target = continuePauseTarget(item.block.turnId, pause?.pauseId)
+        const actionable = running && pause?.pending &&
+          (!activeTurnId || !item.block.turnId || item.block.turnId === activeTurnId) &&
+          (!activePauseId || target?.continue_pause_id === activePauseId) &&
+          (!pause.pauseId || Boolean(target))
         const seq = item.block.sourceSeq ?? 0
         const canEdit = allowInputEdit && imageOwner && item.block.kind === "user" && seq > 0
         const node = canEdit && editing && seq === editSeq
           ? <HistoryInputEditor owner={imageOwner} seq={seq} disabled={continueDisabled} onClose={closeEditor} />
           : item.block.imageGeneration
           ? <PairedImageResult data={item.block.imageGeneration} link={imageOwner?.link} threadId={imageOwner?.threadId} />
-          : pause ? <IterationLimitCard pause={pause}
+          : pause ? <IterationLimitCard pause={pause} target={target}
               onContinue={actionable ? onContinue : undefined} disabled={continueDisabled} /> : renderBlock(item.block, imageOwner, providerId, undefined, hostLink)
         return [...(lazy ?? []), ...(node ? [
           <div key={item.block.id} className="min-w-0 max-w-full"

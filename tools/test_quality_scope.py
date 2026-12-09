@@ -19,7 +19,20 @@ class QualityScopeTests(unittest.TestCase):
         self.assertTrue(result["phone"])
         self.assertFalse(result["pc"])
         models = {case.model for case in CASES if case.name in result["model_cases"].split()}
-        self.assertEqual(models, {"phone-watch-replay", "lifecycle"})
+        self.assertEqual(models, {"phone-watch-replay", "lifecycle", "human-continue-target"})
+
+    def test_main_flow_implementation_alone_selects_its_protocol_models(self):
+        for path, required in (
+            ("internal/engine/schedule_tick.go", {"schedule-fire-admission", "one-shot-busy-boundary"}),
+            ("internal/store/schedule_fire.go", {"schedule-fire-admission", "one-shot-busy-boundary"}),
+            ("internal/engine/backup.go", {"idle-work-admission", "backup"}),
+            ("internal/engine/manager_iteration_pause.go", {"human-continue-target"}),
+            ("frontend/src/store/app-retry.ts", {"client-turn-progress"}),
+            ("mobile/src/lib/session.ts", {"client-turn-progress", "phone-watch-replay"}),
+        ):
+            with self.subTest(path=path):
+                names = set(scope({path})["model_cases"].split())
+                self.assertLessEqual(required, {case.model for case in CASES if case.name in names})
 
     def test_engine_admission_checks_cli_startup_and_its_critical_models(self):
         result = scope({"internal/store/turn_admission.go"})

@@ -457,6 +457,7 @@ func (s *Server) interrupt(c *gin.Context) {
 }
 
 type continueRequest struct {
+	engine.ContinueTarget
 	Continue *bool `json:"continue"`
 }
 
@@ -477,7 +478,7 @@ func (s *Server) continueTurn(c *gin.Context) {
 	if s.rejectSignedOut(c) {
 		return
 	}
-	if err := s.engine.ContinueTurn(th.ID, *req.Continue); err != nil {
+	if err := s.engine.ContinueTurnTarget(th.ID, *req.Continue, req.ContinueTarget); err != nil {
 		s.fail(c, err)
 		return
 	}

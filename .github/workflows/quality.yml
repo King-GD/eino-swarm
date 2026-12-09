@@ -64,8 +64,9 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/quality-go"
           tests='^(TestFailedContinuation|TestAutomaticGoalCharges|Test.*Goal.*(Resume|Admission)|Test.*Schedule.*(Admission|Bind)|TestRestoredVisibleFinalCandidate|Test.*(ManagedExec|PlanAdmission)|Test.*Followup.*(Recovery|Backup|Samples|Snapshot)|TestDeletingAConversationWhileEmbedding|TestEmbeddingCommit|TestOpeningALegacyDatabase|TestFileRootRefreshes|TestWorkspaceHTTPSearch|TestPairedThreadSearchFindsOldBody)'
-          go test -race -cover -timeout 4m -run "$tests" \
-            ./internal/engine ./internal/store ./internal/search ./internal/remote ./internal/server \
+          main_flow='^(TestIdle(Exit|Winner|Sample|Transfer|Handoff)|TestInitialRestoreInvalidates|TestDelayedContinue|TestInvalidScopeWitnessDoesNotReplaceTheRealManagerCap|TestStaleDueSnapshot|TestSchedule(Tick|FireHonors|RearmCannotOverride)|TestBackup.*(Finish|Final|Terminal))'
+          go test -race -cover -timeout 4m -run "$tests|$main_flow" \
+            ./cmd/zwai ./internal/engine ./internal/store ./internal/search ./internal/remote ./internal/server \
             2>&1 | tee "$RUNNER_TEMP/quality-go/focused.log"
       - name: Check installer handoff
         if: needs.scope.outputs.release == 'true' && github.event_name != 'workflow_dispatch'
@@ -148,6 +149,19 @@ jobs:
           fi
           npm run e2e -- "${specs[@]}" --retries=0 --output="$RUNNER_TEMP/quality-browser/pc" \
             2>&1 | tee "$RUNNER_TEMP/quality-browser/pc.log"
+      - name: Desktop Retry and new pause
+        if: needs.scope.outputs.pc == 'true'
+        working-directory: frontend
+        env:
+          ZWAI_E2E_API_ERROR: '1'
+          ZWAI_E2E_PORT: '8800'
+        shell: bash
+        run: |
+          export ZWAI_E2E_DATA_DIR
+          ZWAI_E2E_DATA_DIR=$(mktemp -d "$RUNNER_TEMP/zwai-pc-retry.XXXXXX")
+          npm run e2e -- transcript-error-retry.spec.ts --grep 'a late Retry reply' --retries=0 \
+            --output="$RUNNER_TEMP/quality-browser/pc-retry" \
+            2>&1 | tee "$RUNNER_TEMP/quality-browser/pc-retry.log"
       - name: Phone browser checks
         if: needs.scope.outputs.phone == 'true'
         working-directory: mobile
@@ -158,7 +172,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/quality-browser"
           specs=()
           if [[ "$FULL" != true ]]; then
-            specs=(conversation-open.spec.ts engine-startup.spec.ts failed-turn-retry.spec.ts composer-layout.spec.ts)
+            specs=(conversation-open.spec.ts engine-startup.spec.ts failed-turn-retry.spec.ts composer-layout.spec.ts iteration-limit.spec.ts)
           fi
           npm run e2e -- "${specs[@]}" --retries=0 --output="$RUNNER_TEMP/quality-browser/phone" \
             2>&1 | tee "$RUNNER_TEMP/quality-browser/phone.log"

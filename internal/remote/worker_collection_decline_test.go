@@ -114,14 +114,25 @@ func TestWorkerCollectionDeclineReachesActualPairlinkWatchAndReplay(t *testing.T
 	case <-time.After(5 * time.Second):
 		t.Fatal("actual worker HTTP stream never entered")
 	}
-	if err = e.ContinueTurn(th.ID, false); err != nil {
-		t.Fatal(err)
+	pause := e.Status(th.ID)
+	if pause.ContinuePauseID == "" {
+		t.Fatal("collection pause has no target")
+	}
+	decline := false
+	if response := link.rpc(t, Request{ID: "decline-stale-collection", Op: OpContinue, ThreadID: th.ID, ExpectedTurn: turn.ID, ContinuePauseID: "previous-pause", Continue: &decline}); response.OK || response.Code != "idle" {
+		t.Fatalf("stale collection target was accepted: %+v", response)
+	}
+	if response := link.rpc(t, Request{ID: "decline-current-collection", Op: OpContinue, ThreadID: th.ID, ExpectedTurn: turn.ID, ContinuePauseID: pause.ContinuePauseID, Continue: &decline}); !response.OK {
+		t.Fatalf("current collection target was refused: %+v", response)
 	}
 	var live Response
 	terminal := false
 	receivedDeadline := time.After(5 * time.Second)
-	for !terminal {
-		response := link.receive(t, receivedDeadline)
+	for i := 0; !terminal; i++ {
+		if i == len(link.seen) {
+			link.receive(t, receivedDeadline)
+		}
+		response := link.seen[i]
 		if response.Event == nil {
 			continue
 		}
@@ -163,7 +174,7 @@ func TestWorkerCollectionDeclineReachesActualPairlinkWatchAndReplay(t *testing.T
 	if err = json.Unmarshal([]byte(live.Event.Text), &decision); err != nil {
 		t.Fatal(err)
 	}
-	if decision.WaitID == "" || len(decision.Workers) != 1 || decision.Workers[0].ID == "" || decision.Workers[0].Generation != 1 || !decision.Workers[0].Running {
+	if decision.WaitID != pause.ContinuePauseID || len(decision.Workers) != 1 || decision.Workers[0].ID == "" || decision.Workers[0].Generation != 1 || !decision.Workers[0].Running {
 		t.Fatalf("pre-Stop snapshot changed: %+v", decision)
 	}
 	select {

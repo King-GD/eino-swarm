@@ -75,6 +75,10 @@ func (e *Engine) holdBackup(skipActive bool) (func(), []backup.OmittedThread, er
 		return nil, nil, &BackupBusy{Active: active, Skippable: true}
 	}
 	e.mu.Lock()
+	if e.idleStopping {
+		e.mu.Unlock()
+		return nil, nil, ErrEngineStopping
+	}
 	if e.backupRunning || e.sourceSwitching || e.restart.freezing || e.startupRestoring || e.restart.status.Stage != "" {
 		e.mu.Unlock()
 		return nil, nil, &BackupBusy{}
@@ -83,6 +87,7 @@ func (e *Engine) holdBackup(skipActive bool) (func(), []backup.OmittedThread, er
 	// entered is only listing or starting work, so wait for that call to
 	// leave and then look again. A schedule tick is not a task.
 	e.backupRunning = true
+	e.admissionEpoch++
 	e.mu.Unlock()
 	if err := e.waitBackupAdmissions(); err != nil {
 		e.finishBackup(false)
@@ -125,11 +130,16 @@ func (e *Engine) holdSourceSwitch() (func(), error) {
 		return nil, ErrBackupBusy
 	}
 	e.mu.Lock()
+	if e.idleStopping {
+		e.mu.Unlock()
+		return nil, ErrEngineStopping
+	}
 	if e.backupRunning || e.sourceSwitching || e.restart.freezing || e.startupRestoring || e.restart.status.Stage != "" {
 		e.mu.Unlock()
 		return nil, ErrBackupBusy
 	}
 	e.sourceSwitching = true
+	e.admissionEpoch++
 	e.mu.Unlock()
 	return func() {
 		e.mu.Lock()
@@ -151,20 +161,20 @@ func (e *Engine) backupTransferBusy() (bool, error) {
 	return busy, nil
 }
 
-// backupActiveThreads is every conversation whose turn or workers are still
-// in this process. A future wake is not one of them. The list is what a
-// backup can leave out; it is not a reason to stop the conversation.
+// backupActiveThreads is every conversation whose turn, terminal writes, or
+// workers still own the data. A future wake alone can be backed up. The list
+// is what a backup can leave out while those conversations continue.
 func (e *Engine) backupActiveThreads() []backup.OmittedThread {
 	var out []backup.OmittedThread
 	for _, rt := range e.snapshotRuntimes() {
 		st := rt.status()
-		if !st.Running && st.Workers == 0 {
+		if !st.Running && st.Workers == 0 && !rt.ownsActiveWork() {
 			continue
 		}
 		reason := backup.ReasonRunning
 		if st.AwaitingAnswer {
 			reason = backup.ReasonAsking
-		} else if !st.Running {
+		} else if !st.Running && st.Workers > 0 {
 			reason = backup.ReasonWorkers
 		}
 		out = append(out, backup.OmittedThread{

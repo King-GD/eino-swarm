@@ -282,7 +282,11 @@ func ensureEngineRecord(dataDir, addr string, mock bool) (lease.Record, error) {
 				defer cancel()
 				restarting = true
 			}
-			if err := replaceEngine(ctx, rec); err != nil {
+			if err := replaceEngine(ctx, rec); errors.Is(err, server.ErrEngineStopping) {
+				if waitErr := waitEngineDeparture(ctx, dir, rec, mock); waitErr != nil {
+					return lease.Record{}, fmt.Errorf("wait for the idle engine to exit: %w", waitErr)
+				}
+			} else if err != nil {
 				if _, discErr := lease.Discover(dir, mock); !errors.Is(discErr, lease.ErrNotRunning) {
 					return lease.Record{}, err
 				}

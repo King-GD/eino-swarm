@@ -178,7 +178,9 @@ func dispatch(eng *engine.Engine, cfg config.RemoteConfig, stage *Staging, req R
 		if req.Continue == nil {
 			return fail(req.ID, path, sessionID, "bad_request", "continue required")
 		}
-		return opErr(req.ID, path, sessionID, eng.ContinueTurn(req.ThreadID, *req.Continue))
+		return opErr(req.ID, path, sessionID, eng.ContinueTurnTarget(req.ThreadID, *req.Continue, engine.ContinueTarget{
+			TurnID: req.ExpectedTurn, PauseID: req.ContinuePauseID,
+		}))
 	case OpAnswer:
 		return handleAnswer(eng, req, path, sessionID)
 	case OpLog:
@@ -314,6 +316,8 @@ func mapErr(id, path, sessionID string, err error) Response {
 		return fail(id, path, sessionID, "login_required", err.Error())
 	case errors.Is(err, engine.ErrRestoring):
 		return fail(id, path, sessionID, "restoring", err.Error())
+	case errors.Is(err, engine.ErrEngineStopping):
+		return fail(id, path, sessionID, "engine_stopping", err.Error())
 	case errors.Is(err, engine.ErrBackupBusy):
 		return fail(id, path, sessionID, "backup_busy", err.Error())
 	case errors.Is(err, engine.ErrGraphDisabled):
@@ -336,6 +340,8 @@ func mapErr(id, path, sessionID string, err error) Response {
 		return fail(id, path, sessionID, "busy", err.Error())
 	case errors.Is(err, engine.ErrIdle):
 		return fail(id, path, sessionID, "idle", err.Error())
+	case errors.Is(err, engine.ErrInvalidContinueTarget):
+		return fail(id, path, sessionID, "bad_request", err.Error())
 	case errors.Is(err, engine.ErrAskMismatch):
 		return fail(id, path, sessionID, "ask_mismatch", err.Error())
 	case errors.Is(err, store.ErrPlanChanged):
