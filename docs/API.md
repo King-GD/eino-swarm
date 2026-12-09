@@ -3704,13 +3704,18 @@ consecutive counters and reset each other's streak. Local storage/configuration
 errors use distinct `answer_storage_failed` /
 `classification_configuration_unavailable` codes and do not consume either budget.
 These retries neither repeat manager/tools nor consume schedule-claim correction.
-After invalid output, chat extraction on the same candidate can receive `sources`
-along with `messages` and `now`. Each source has an `id`, a one-based `message`
-number and exact `text`. The classifier can return an inclusive `quote_ref`
-range and an enclosed `scope_ref` for an explicit local destination. The host
-resolves both against the original candidate before applying the normal plan
-matching rules. If a complete index would exceed its size limits, the request
-uses the literal-quote protocol. Source text and references are private.
+Chat extraction sends `messages`, `now` and a host-generated `quote_protocol`
+that describes one evidence format. The first request describes literal
+`quote` and `scope_quote` fields. After invalid output, the same candidate can
+receive `sources` and a protocol that describes only an inclusive `quote_ref`
+range and an enclosed `scope_ref` for an explicit local destination. Each
+source has an `id`, a one-based `message` number and exact `text`. Without a
+complete index within the size limits, the request uses the literal protocol.
+The host rejects mixed evidence and resolves references against the original
+candidate before applying the normal plan matching rules. A completion estimate
+and an automatic step of existing work do not by themselves assert a new or
+active app schedule. Source text and references are private. Decisions
+prefilter requests still use only `messages` and `now`.
 
 Three consecutive request failures, three consecutive invalid responses, or
 six total attempts atomically defer that candidate and retain its unpublished

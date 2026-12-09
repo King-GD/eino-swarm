@@ -2115,11 +2115,13 @@ existing single correction. The actual next manager input must ask for an
 existing ID or removal of the assertion and forbid scheduling to justify it.
 Counterexamples retain unknown IDs, another
 conversation's objects, inactive rows, mismatched cadence/time and missing
-current-turn receipts as refusals. The initial policy input and Decisions
-screening use `messages` plus `now`. `schedule_answer_references_http_test.go`
-checks that the next chat extraction after an invalid witness indexes the same
-private candidate and resolves references against the original mixed-language
-Markdown. The real scheduled receipt must still match. The process fixtures
+current-turn receipts as refusals. Decisions screening uses `messages` plus
+`now`. `schedule_answer_references_http_test.go` checks that the initial chat
+extraction describes only literal evidence and refuses a response that mixes
+`quote` with an invented `quote_ref`. The next request indexes the same private
+candidate and describes only references, which must resolve against the
+original mixed-language Markdown. The real scheduled receipt must still match.
+The process fixtures
 exercise persisted retry counters across replacement. `schedule_answer_references_test.go`
 checks exact text, index limits, cross-message and out-of-range refusals and
 legacy responses. Private quotes and source references stay out of public Trace
@@ -3636,8 +3638,9 @@ Schedule-answer admission calls the same thread model separately from the
 manager and worker streams. The fixture recognizes the exact System protocol
 from `internal/engine/schedule_answer.go`, with two System/User string messages,
 non-streaming Generate, no tools and `tool_choice: "none"`. Its User JSON must
-contain nonempty `messages` and RFC3339 `now`, with an optional `sources` index
-bound exactly to those known messages. Only the fixture's three
+contain nonempty `messages`, RFC3339 `now` and the exact `quote_protocol` for
+the request. Any `sources` index must match those known messages and use the
+indexed protocol. Only the fixture's three
 fixed manager answers (checkpoint complete, independently owned operation
 active, existing operation complete) receive `{"claims":[]}`. Unknown or mixed
 candidates and malformed protocol requests return HTTP 400. Human text and

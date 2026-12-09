@@ -15,9 +15,10 @@ const (
 )
 
 type scheduleAnswerInput struct {
-	Messages []string               `json:"messages"`
-	Now      string                 `json:"now"`
-	Sources  []scheduleAnswerSource `json:"sources,omitempty"`
+	Messages      []string               `json:"messages"`
+	Now           string                 `json:"now"`
+	Sources       []scheduleAnswerSource `json:"sources,omitempty"`
+	QuoteProtocol string                 `json:"quote_protocol,omitempty"`
 }
 
 type scheduleAnswerSource struct {

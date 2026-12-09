@@ -206,7 +206,8 @@ class NativeCancellationFixtureWire(unittest.TestCase):
         self.assertEqual(self.fixture.status()["manager_sources"], [source])
 
     def test_unknown_or_mutated_classifier_candidates_fail_closed(self):
-        base = self.policy(self.fixture.answer_prompt, dict(messages=[REFUSED_TEXT], now="2026-11-02T03:00:00Z"))
+        base = self.policy(self.fixture.answer_prompt, dict(messages=[REFUSED_TEXT], now="2026-11-02T03:00:00Z",
+            quote_protocol=self.fixture.literal_quote_protocol))
         with self.request(base) as response:
             self.assertEqual(json.loads(json.load(response)["choices"][0]["message"]["content"]), dict(claims=[]))
         for mutate in (
@@ -223,7 +224,8 @@ class NativeCancellationFixtureWire(unittest.TestCase):
             error.exception.close()
 
     def test_indexed_answer_classifier_requires_exact_candidate_sources(self):
-        source = dict(messages=[REFUSED_TEXT, ARMED_TEXT], now="2026-11-02T03:00:00Z", sources=[
+        source = dict(messages=[REFUSED_TEXT, ARMED_TEXT], now="2026-11-02T03:00:00Z",
+            quote_protocol=self.fixture.indexed_quote_protocol, sources=[
             dict(id=1, message=1, text=REFUSED_TEXT), dict(id=2, message=2, text=ARMED_TEXT)])
         with self.request(self.policy(self.fixture.answer_prompt, source)) as response:
             claims = json.loads(json.load(response)["choices"][0]["message"]["content"])["claims"]

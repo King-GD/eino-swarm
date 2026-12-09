@@ -213,9 +213,10 @@ func TestScheduleAnswerTimingFixtureRefusesUnknownAndMalformedPolicyInput(t *tes
 		writeContextFlowReply(w, false, map[string]any{"content": `{"claims":[]}`}, "stop")
 	})
 	requestFor := func(sources json.RawMessage) map[string]any {
-		data := map[string]any{"messages": []string{timingFixtureAnswer}, "now": time.Now().Format(time.RFC3339)}
+		data := map[string]any{"messages": []string{timingFixtureAnswer}, "now": time.Now().Format(time.RFC3339), "quote_protocol": scheduleAnswerLiteralQuoteProtocol}
 		if sources != nil {
 			data["sources"] = sources
+			data["quote_protocol"] = scheduleAnswerIndexedQuoteProtocol
 		}
 		body, err := json.Marshal(data)
 		if err != nil {
@@ -317,9 +318,10 @@ func newScheduleAnswerTimingFixture(t *testing.T, firstByteSeconds, idleSeconds 
 				return
 			}
 			var candidate struct {
-				Messages []string        `json:"messages"`
-				Now      string          `json:"now"`
-				Sources  json.RawMessage `json:"sources"`
+				Messages      []string        `json:"messages"`
+				Now           string          `json:"now"`
+				Sources       json.RawMessage `json:"sources"`
+				QuoteProtocol string          `json:"quote_protocol"`
 			}
 			dec := json.NewDecoder(strings.NewReader(req.Messages[1].Content))
 			dec.DisallowUnknownFields()
@@ -331,7 +333,9 @@ func newScheduleAnswerTimingFixture(t *testing.T, firstByteSeconds, idleSeconds 
 				http.Error(w, "invalid classifier time", http.StatusBadRequest)
 				return
 			}
+			protocol := scheduleAnswerLiteralQuoteProtocol
 			if len(candidate.Sources) != 0 {
+				protocol = scheduleAnswerIndexedQuoteProtocol
 				var sources []struct {
 					ID      int    `json:"id"`
 					Message int    `json:"message"`
@@ -343,6 +347,10 @@ func newScheduleAnswerTimingFixture(t *testing.T, firstByteSeconds, idleSeconds 
 					http.Error(w, "invalid classifier sources for the known candidate", http.StatusBadRequest)
 					return
 				}
+			}
+			if candidate.QuoteProtocol != protocol {
+				http.Error(w, "invalid classifier quote protocol", http.StatusBadRequest)
+				return
 			}
 			policy(w, r, checks.Add(1))
 			return
