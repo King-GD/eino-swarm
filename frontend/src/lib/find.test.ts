@@ -302,5 +302,21 @@ describe("matchesProcessFind", () => {
     expect(matchesProcessFind(titleOnly, "查看登录记录", new Set(), "zh")).toBe(true)
     expect(matchesProcessFind(titleOnly, "view sign-in history", new Set(), "en")).toBe(true)
     expect(matchesProcessFind(titleOnly, "hidden-value", new Set(), "en")).toBe(false)
+
+    const unmappedExpanded = block({
+      id: "c-unmapped",
+      kind: "notice",
+      text: "Company lookup · Completed",
+      cloudTool: {
+        type: "aigateway.tool",
+        tool_name: "Company lookup",
+        status: "completed",
+        arguments: '{"organization":"Sample Industries","region":"north"}',
+      },
+    })
+    expect(revealBlockIds([unmappedExpanded], "north")).toEqual(["c-unmapped"])
+    expect(revealBlockIds([unmappedExpanded], "n")).toEqual([])
+    expect(matchesProcessFind(unmappedExpanded, "north", new Set(["c-unmapped"]), "en")).toBe(true)
+    expect(matchesProcessFind(unmappedExpanded, "north", new Set(), "en")).toBe(false)
   })
 })

@@ -173,6 +173,10 @@ export function hiddenSearchText(block: Block): string {
   if (block.kind === "tool" && block.tool) {
     return [block.tool.args, block.tool.result ?? ""].filter(Boolean).join("\n")
   }
+  if (!block.quiet && block.cloudTool?.type === "aigateway.tool" && !gatewayToolDisplay(block.cloudTool)) {
+    const raw = typeof block.cloudTool.arguments === "string" ? block.cloudTool.arguments : ""
+    return gatewayToolPublicInput(raw).expanded ?? ""
+  }
   return ""
 }
 
@@ -211,7 +215,6 @@ function cloudToolFindText(block: Block, locale: Locale): string {
     display?.title[locale] ?? heading?.name,
     details,
     input?.inline,
-    input?.expanded,
     heading?.status,
     diagnostic,
     typeof tool.provider_id === "string" ? tool.provider_id : "",
@@ -248,7 +251,7 @@ export function matchesProcessFind(
   }
   if (block.cloudTool) {
     if (block.quiet) return false
-    if (cloudToolFindText(block, locale).includes(needle)) return true
+    if (revealIds.has(block.id) || cloudToolFindText(block, locale).includes(needle)) return true
     if (gatewayToolDisplay(block.cloudTool)) {
       return block.gatewayChildren?.some((child) => matchesProcessFind(child, needle, revealIds, locale)) ?? false
     }

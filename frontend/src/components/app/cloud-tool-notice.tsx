@@ -1,3 +1,4 @@
+import { useState } from "react"
 import { Cloud } from "lucide-react"
 
 import { gatewayToolPublicInput, gatewayToolQuery } from "@/lib/cloud-tool-arguments"
@@ -13,8 +14,9 @@ const statusColors = {
   cancelled: "text-muted-foreground",
 }
 
-export function CloudToolNotice({ block }: { block: Block }) {
+export function CloudToolNotice({ block, reveal }: { block: Block; reveal?: boolean }) {
   const t = useT()
+  const [opened, setOpened] = useState(false)
   const tool = block.cloudTool ?? {}
   const display = gatewayToolDisplay(tool)
   if (block.quiet) return null
@@ -52,7 +54,7 @@ export function CloudToolNotice({ block }: { block: Block }) {
         )}
         {diagnostic && <p>{diagnostic}</p>}
         {input?.expanded && (
-          <details>
+          <details open={opened || Boolean(reveal)} onToggle={(e) => setOpened(e.currentTarget.open)}>
             <summary className="cursor-pointer">{t("notice.gatewayToolInput")}</summary>
             <pre className="mt-1 max-h-56 overflow-auto whitespace-pre-wrap break-all rounded bg-background p-2">{input.expanded}</pre>
           </details>

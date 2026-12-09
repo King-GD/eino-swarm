@@ -4,7 +4,9 @@ import { join } from "node:path"
 import { act, fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 
+import { CloudToolNotice } from "./cloud-tool-notice"
 import { WorkFold, TurnBlockList } from "./work-fold"
+import { revealBlockIds } from "@/lib/find"
 import type { Block } from "@/lib/transcript"
 import { useApp } from "@/store/app"
 
@@ -479,5 +481,35 @@ describe("TurnBlockList live ticker", () => {
     } finally {
       act(() => useApp.setState({ locale: previous }))
     }
+  })
+
+  it("reveals an unmapped gateway tool's collapsed public input disclosure on Find match", () => {
+    const unmapped = block({
+      id: "c-unmapped",
+      kind: "notice",
+      text: "Company lookup · Completed",
+      seq: 1,
+      cloudTool: {
+        type: "aigateway.tool",
+        tool_name: "Company lookup",
+        status: "completed",
+        arguments: '{"organization":"Sample Industries","region":"north"}',
+      },
+    })
+    const answer = block({ id: "a1", kind: "answer", text: "Done", seq: 2 })
+    const query = "north"
+    const reveal = new Set(revealBlockIds([unmapped, answer], query))
+    render(
+      <TurnBlockList
+        mode="user"
+        completedAnswer="a1"
+        findQuery={query}
+        revealIds={reveal}
+        blocks={[unmapped, answer]}
+        renderBlock={(b, _, revealHistory) =>
+          b.cloudTool ? <CloudToolNotice block={b} reveal={revealHistory || reveal.has(b.id)} /> : paint(b)}
+      />,
+    )
+    expect(screen.getByText(/north/)).toBeVisible()
   })
 })

@@ -295,6 +295,7 @@ export function Transcript({
                 key={sliceKey}
                 blocks={turnBlocks}
                 turn={turn}
+                revealIds={revealIds}
                 live={live}
                 shared={shared}
                 activity={live ? activity : undefined}
@@ -505,7 +506,7 @@ const BlockView = memo(function TranscriptBlockView({
         const lastAnswer = responseClockBlockId(block.gatewayChildren)
         return (
           <div data-testid="gateway-agent-activity" className="my-2 min-w-0 border-l-2 border-border pl-3">
-            <CloudToolNotice block={block} />
+            <CloudToolNotice block={block} reveal={reveal} />
             {block.gatewayChildren.map((row) => (
               <BlockView
                 key={row.id}
@@ -521,7 +522,7 @@ const BlockView = memo(function TranscriptBlockView({
           </div>
         )
       }
-      if (block.cloudTool) return <CloudToolNotice block={block} />
+      if (block.cloudTool) return <CloudToolNotice block={block} reveal={reveal} />
       return isScheduleNotice(block) ? <ScheduleNotice block={block} /> : <CompactNotice block={block} />
 
     case "title":
