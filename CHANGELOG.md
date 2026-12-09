@@ -8,6 +8,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Desktop and Web builds compile again after removing a duplicate transcript
+  search property.
 - Semantic work-graph citations keep the full original event digest, so clipped
   passage windows stay available after write instead of being marked unavailable
   immediately.
