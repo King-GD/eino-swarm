@@ -311,7 +311,7 @@ export function Transcript({
                     threadId={threadId}
                     reveal={revealHistory || revealIds.has(b.id) || (
                       live && b.kind === "question" && b.question?.answers !== undefined &&
-                      findNeedle !== "" && matchesProcessFind(b, findNeedle, revealIds)
+                      findNeedle !== "" && matchesProcessFind(b, findNeedle, revealIds, t.locale)
                     )}
                     onReadAnswer={unpin}
                     finalAnswer={b.id === finalAnswerId}

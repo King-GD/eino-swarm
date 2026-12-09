@@ -79,8 +79,8 @@ export function TurnBlockList({
   const needle = findQuery?.trim().toLowerCase()
   const found = turnFold && Boolean(needle && processItems.some((item) => isProcess(item) &&
     (item.type === "work"
-      ? item.blocks.some((block) => matchesProcessFind(block, needle, revealIds))
-      : matchesProcessFind(item.block, needle, revealIds))))
+      ? item.blocks.some((block) => matchesProcessFind(block, needle, revealIds, t.locale))
+      : matchesProcessFind(item.block, needle, revealIds, t.locale))))
   const expanded = opened || found
   const setOpen = shared?.setOpen ?? (running ? setLiveOpen : setHistoryOpen)
   const frame = liveItem?.type === "work" ? workTickerFrames(liveItem.blocks, running, t.locale)[0] : undefined
