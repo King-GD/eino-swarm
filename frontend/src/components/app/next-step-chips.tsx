@@ -41,6 +41,7 @@ export function NextStepChips({ turnId }: { turnId: string }) {
   )
   const restoring = meta?.startup === "restoring"
   const creatingThread = useApp((s) => s.creatingThread)
+  const modelSettingsPending = useApp((s) => s.modelSettingsPending)
   const stopping = useApp(stopIsPending)
   const thread = useApp((s) => s.threads?.find((row) => row.id === s.activeId))
   const models = useApp((s) => s.models ?? [])
@@ -94,7 +95,7 @@ export function NextStepChips({ turnId }: { turnId: string }) {
   )
 
   const deliver = async (item: string) => {
-    if (submittingRef.current || restoring || creatingThread || stopping) return
+    if (submittingRef.current || restoring || creatingThread || stopping || modelSettingsPending) return
     const targetThreadId = activeId
     const commands = localizedSlashCommands(t.locale, true)
     const slash = parseSlashSubmit(item, commands)
@@ -138,7 +139,7 @@ export function NextStepChips({ turnId }: { turnId: string }) {
       if (slash?.id === "goal") accepted = await setGoal(slash.arg, targetThreadId)
       else if (slash?.id === "plan") accepted = await setPlan(slash.arg, targetThreadId)
       else if (slash?.id === "image") accepted = await send(item, undefined, targetOpts)
-      else accepted = await send(item, undefined, { deliveryMode: "queue", ...targetOpts })
+      else accepted = await send(item, undefined, { deliveryMode: "queue", skipAnswer: true, ...targetOpts })
       if (!accepted) throw new Error("The send was not acknowledged. The draft was kept.")
       if (session && receipt) await session.completeSend(receipt)
       if (useApp.getState().activeId === targetThreadId) setSubmittedTurn(turnId)
@@ -173,7 +174,7 @@ export function NextStepChips({ turnId }: { turnId: string }) {
     )
   }
   const chipsDisabled = Boolean(
-    sending || creatingThread || stopping || unavailableEffort || draftBlocked || hasExistingDraft || uncertainTurn === turnId,
+    sending || creatingThread || stopping || modelSettingsPending || unavailableEffort || draftBlocked || hasExistingDraft || uncertainTurn === turnId,
   )
   return (
     <div

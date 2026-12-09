@@ -15,6 +15,8 @@ const items = [
   "Re-run the two failed panels",
 ]
 
+const realSend = useApp.getState().send
+
 function seed(patch: Record<string, unknown> = {}) {
   useApp.setState({
     activeId: undefined,
@@ -22,6 +24,7 @@ function seed(patch: Record<string, unknown> = {}) {
     threads: [],
     models: [],
     creatingThread: false,
+    modelSettingsPending: false,
     error: undefined,
     transcript: emptyTranscript(),
     status: { running: false } as never,
@@ -66,7 +69,9 @@ afterEach(() => {
     threads: [],
     models: [],
     creatingThread: false,
+    modelSettingsPending: false,
     error: undefined,
+    send: realSend,
     status: {} as never,
   })
 })
@@ -80,7 +85,7 @@ describe("NextStepChips", () => {
     expect(buttons).toHaveLength(3)
     expect(buttons[0]).toHaveAttribute("data-button-variant", "ghost")
     fireEvent.click(screen.getByText(items[1]))
-    await waitFor(() => expect(send).toHaveBeenCalledWith(items[1], undefined, { deliveryMode: "queue" }))
+    await waitFor(() => expect(send).toHaveBeenCalledWith(items[1], undefined, { deliveryMode: "queue", skipAnswer: true }))
     expect(screen.queryByTestId("next-step-chips")).toBeNull()
   })
 
@@ -154,7 +159,7 @@ describe("NextStepChips", () => {
     await waitFor(() => expect(screen.getByText(items[1]).closest("button")).not.toBeDisabled())
 
     fireEvent.click(screen.getByText(items[1]))
-    await waitFor(() => expect(send).toHaveBeenCalledWith(items[1], undefined, { deliveryMode: "queue", threadId }))
+    await waitFor(() => expect(send).toHaveBeenCalledWith(items[1], undefined, { deliveryMode: "queue", skipAnswer: true, threadId }))
     await waitFor(() => expect(records.get(key)?.text).toBe(""))
     expect(records.get(key)?.state).toBe("editing")
   })
@@ -198,8 +203,36 @@ describe("NextStepChips", () => {
     useApp.setState({ activeId: threadB })
     releaseSave({ key: keyA, revision: 1, text: items[0], quotes: [], files: [], state: "sending" })
 
-    await waitFor(() => expect(send).toHaveBeenCalledWith(items[0], undefined, { deliveryMode: "queue", threadId: threadA }))
+    await waitFor(() => expect(send).toHaveBeenCalledWith(items[0], undefined, { deliveryMode: "queue", skipAnswer: true, threadId: threadA }))
     await waitFor(() => expect(records.get(keyA)?.text).toBe(""))
+  })
+
+  it("queues instead of answering if a question opens while chip draft saving is in flight", async () => {
+    const threadId = "th_question_race"
+    const { records } = mockDraftStorage()
+    const answerSpy = vi.spyOn(api, "answerTurn").mockResolvedValue({} as never)
+    const deliverSpy = vi.spyOn(api, "deliver").mockResolvedValue({
+      followup: { id: "fu_1", thread_id: threadId, text: items[0], created_at: "2026-01-01T00:00:00Z" },
+    } as never)
+    useApp.setState({
+      activeId: threadId,
+      status: { running: false, awaiting_answer: false } as never,
+      transcript: { ...emptyTranscript(), prediction: { items, text: items[0], turnId: "tn_1" } },
+      send: realSend,
+      followups: [],
+    } as never)
+    vi.spyOn(api, "saveComposerDraft").mockImplementation(async (draft) => {
+      const saved = { ...structuredClone(draft), revision: draft.revision + 1 }
+      records.set(draft.key, saved)
+      useApp.setState({ status: { running: true, turn_id: "tn_q", awaiting_answer: true } as never })
+      return structuredClone(saved)
+    })
+    render(<NextStepChips turnId="tn_1" />)
+    await waitFor(() => expect(screen.getByText(items[0]).closest("button")).not.toBeDisabled())
+
+    fireEvent.click(screen.getByText(items[0]))
+    await waitFor(() => expect(deliverSpy).toHaveBeenCalledTimes(1))
+    expect(answerSpy).not.toHaveBeenCalled()
   })
 
   it("does not overwrite an existing unsent draft and seeds bare commands into an empty draft", async () => {
@@ -235,13 +268,20 @@ describe("NextStepChips", () => {
     expect(send).not.toHaveBeenCalled()
   })
 
-  it("respects Escape dismissal, restoring, unavailable effort, and busy guards", () => {
+  it("respects Escape dismissal, restoring, modelSettingsPending, unavailable effort, and busy guards", () => {
     seed({
       transcript: { ...emptyTranscript(), prediction: { items, text: items[0], turnId: "tn_1" } },
       meta: { startup: "restoring" } as never,
     })
     const { rerender } = render(<NextStepChips turnId="tn_1" />)
     expect(screen.queryByTestId("next-step-chips")).toBeNull()
+
+    seed({
+      modelSettingsPending: true,
+      transcript: { ...emptyTranscript(), prediction: { items, text: items[0], turnId: "tn_1" } },
+    })
+    rerender(<NextStepChips turnId="tn_1" />)
+    expect(screen.getByText(items[0]).closest("button")).toBeDisabled()
 
     seed({
       activeId: "th_eff",
