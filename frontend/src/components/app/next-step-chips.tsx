@@ -76,9 +76,10 @@ export function NextStepChips({ turnId }: { turnId: string }) {
           disabled={Boolean(sending)}
           onClick={() => {
             setSending(item)
-            // A refused send (restoring, a turn that already owns the
-            // conversation) must not leave every chip disabled for good.
-            void send(item).then((ok) => {
+            // Pass explicit queued delivery so a concurrent phone/schedule turn
+            // cannot turn an idle chip click into steering. A refused send must
+            // not leave every chip disabled for good.
+            void send(item, undefined, { deliveryMode: "queue" }).then((ok) => {
               if (!ok) setSending(undefined)
             })
           }}

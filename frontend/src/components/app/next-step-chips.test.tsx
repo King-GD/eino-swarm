@@ -32,7 +32,7 @@ describe("NextStepChips", () => {
     render(<NextStepChips turnId="tn_1" />)
     expect(screen.getAllByRole("button")).toHaveLength(3)
     fireEvent.click(screen.getByText(items[1]))
-    expect(send).toHaveBeenCalledWith(items[1])
+    expect(send).toHaveBeenCalledWith(items[1], undefined, { deliveryMode: "queue" })
     expect(screen.queryByTestId("next-step-chips-loading")).toBeNull()
   })
 

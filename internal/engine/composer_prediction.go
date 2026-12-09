@@ -283,8 +283,11 @@ func sanitizePredictionLine(raw string) string {
 	// Strip a leading marker rather than discarding an otherwise-good suggestion.
 	s = strings.TrimLeft(s, "-*•● \t")
 	if cut := strings.IndexAny(s, ".)"); cut > 0 && cut <= 2 {
-		if _, err := strconv.Atoi(strings.TrimSpace(s[:cut])); err == nil {
-			s = strings.TrimSpace(s[cut+1:])
+		rest := s[cut+1:]
+		if len(rest) > 0 && (rest[0] == ' ' || rest[0] == '\t') {
+			if _, err := strconv.Atoi(strings.TrimSpace(s[:cut])); err == nil {
+				s = strings.TrimSpace(rest)
+			}
 		}
 	}
 	s = strings.Trim(s, " \t\"'`“”‘’")
