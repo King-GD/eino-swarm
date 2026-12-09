@@ -6,6 +6,17 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ## Unreleased
 
+### Fixed
+
+- Semantic work-graph citations keep the full original event digest, so clipped
+  passage windows stay available after write instead of being marked unavailable
+  immediately.
+- Hosted Responses `web_search_call` / `file_search_call` / `code_interpreter_call`
+  receipts become graph sources only when they carry actual returned output
+  fields, not query/input or status-only metadata.
+- Gateway `tool_result.v2` frames up to the 32 KiB result payload limit are
+  admitted (with envelope room); other tool event frames keep the 16 KiB bound.
+
 ### Added
 
 - Work-graph sources include Gateway-hosted tool results when the completed

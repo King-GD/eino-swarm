@@ -259,7 +259,12 @@ func (w *graphWriter) verifyCitationSource(ref int64) (verifiedGraphSource, erro
 			}
 		}
 	}
-	verified.digest = graphTextSHA(window.Text)
+	// Semantic windows keep offsets into the original event. Ordinary hosted
+	// citations digest the extracted result body that markGraphEvidence reloads.
+	verified.digest = graphTextSHA(event.Text)
+	if !semantic && event.Kind == "builtin_tool" {
+		verified.digest = graphTextSHA(window.Text)
+	}
 	if semantic && w.caller.SemanticSettlementTurnID != "" {
 		if event.TurnID != w.caller.SemanticSettlementTurnID {
 			return verified, nil

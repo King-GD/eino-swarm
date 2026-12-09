@@ -64,43 +64,29 @@ func graphBuiltinCitationInfo(event Event) (graphBuiltinCitation, bool) {
 			Tool: receipt.Type,
 			Key:  receipt.Type + "\x00" + receipt.ID,
 		}
-		if receipt.Type == "mcp_call" {
-			var details struct {
-				Name   string `json:"name"`
-				Output string `json:"output"`
-				Error  any    `json:"error"`
-			}
-			if len(receipt.Details) > 0 {
-				_ = json.Unmarshal(receipt.Details, &details)
-			}
-			if details.Name != "" {
-				info.Tool = details.Name
-			}
-			switch receipt.Status {
-			case "in_progress", "calling", "incomplete":
-				info.Call = true
-				return info, true
-			case "completed":
-				body := strings.TrimSpace(details.Output)
-				if body == "" || details.Error != nil || !substantiveGraphText(body) || graphResultCannotSettle(body) {
-					return graphBuiltinCitation{}, false
-				}
-				info.Body = body
-				info.Result = true
-				info.Call = true
-				return info, true
-			default:
-				return graphBuiltinCitation{}, false
-			}
-		}
 		switch receipt.Status {
 		case "in_progress", "incomplete":
 			info.Call = true
+			if name := hostedCallToolName(receipt.Details); name != "" && receipt.Type == "mcp_call" {
+				info.Tool = name
+			}
+			return info, true
+		case "calling":
+			if receipt.Type != "mcp_call" {
+				return graphBuiltinCitation{}, false
+			}
+			info.Call = true
+			if name := hostedCallToolName(receipt.Details); name != "" {
+				info.Tool = name
+			}
 			return info, true
 		case "completed":
-			body := strings.TrimSpace(string(receipt.Details))
-			if body == "" || body == "null" || !substantiveGraphText(body) || graphResultCannotSettle(body) {
+			body, tool, ok := hostedCallCitationBody(receipt.Type, receipt.Details)
+			if !ok {
 				return graphBuiltinCitation{}, false
+			}
+			if tool != "" {
+				info.Tool = tool
 			}
 			info.Body = body
 			info.Result = true
@@ -120,4 +106,90 @@ func graphBuiltinCitationBody(event Event) (tool, body string, ok bool) {
 		return "", "", false
 	}
 	return info.Tool, info.Body, true
+}
+
+func hostedCallToolName(details json.RawMessage) string {
+	var item struct {
+		Name string `json:"name"`
+	}
+	if len(details) == 0 || json.Unmarshal(details, &item) != nil {
+		return ""
+	}
+	return strings.TrimSpace(item.Name)
+}
+
+// hostedCallCitationBody extracts returned evidence from a Responses hosted
+// tool item. Lifecycle metadata and input-only fields are not citable bodies.
+func hostedCallCitationBody(callType string, details json.RawMessage) (body, tool string, ok bool) {
+	if len(details) == 0 || string(details) == "null" {
+		return "", "", false
+	}
+	var item map[string]json.RawMessage
+	if json.Unmarshal(details, &item) != nil {
+		return "", "", false
+	}
+	tool = hostedCallToolName(details)
+	switch callType {
+	case "mcp_call":
+		if raw, present := item["error"]; present && string(raw) != "null" {
+			return "", "", false
+		}
+		body, ok = hostedStringEvidence(item, "output")
+		return body, tool, ok
+	case "web_search_call":
+		body, ok = hostedJSONEvidence(item, "results", "output", "content")
+		return body, tool, ok
+	case "file_search_call":
+		body, ok = hostedJSONEvidence(item, "results", "output")
+		return body, tool, ok
+	case "code_interpreter_call":
+		body, ok = hostedJSONEvidence(item, "outputs", "output")
+		return body, tool, ok
+	default:
+		return "", "", false
+	}
+}
+
+func hostedStringEvidence(item map[string]json.RawMessage, name string) (string, bool) {
+	raw, ok := item[name]
+	if !ok {
+		return "", false
+	}
+	var text string
+	if json.Unmarshal(raw, &text) != nil {
+		return "", false
+	}
+	text = strings.TrimSpace(text)
+	if text == "" || !substantiveGraphText(text) || graphResultCannotSettle(text) {
+		return "", false
+	}
+	return text, true
+}
+
+func hostedJSONEvidence(item map[string]json.RawMessage, names ...string) (string, bool) {
+	for _, name := range names {
+		raw, ok := item[name]
+		if !ok {
+			continue
+		}
+		trimmed := strings.TrimSpace(string(raw))
+		if trimmed == "" || trimmed == "null" || trimmed == "[]" || trimmed == "{}" {
+			continue
+		}
+		var text string
+		if json.Unmarshal(raw, &text) == nil {
+			text = strings.TrimSpace(text)
+			if text != "" && substantiveGraphText(text) && !graphResultCannotSettle(text) {
+				return text, true
+			}
+			continue
+		}
+		if !json.Valid(raw) {
+			continue
+		}
+		if substantiveGraphText(trimmed) && !graphResultCannotSettle(trimmed) {
+			return trimmed, true
+		}
+	}
+	return "", false
 }

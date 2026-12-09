@@ -270,9 +270,13 @@ tool name and original call order (`call_seq`). Ref numbers stay stable when
 newer results arrive. Eligible results include the caller's completed local
 `tool_result` pairs and completed cloud `builtin_tool` receipts that carry a
 citable body: Gateway `aigateway.tool` completions with a `result` field from
-`tool_result.v2`, and Responses `mcp_call` (or other hosted `*_call`) items with
-substantive output details. A completed status alone is not a source and does
-not invent graph rows. Chat continues to show only the public tool lifecycle.
+`tool_result.v2`, and Responses hosted `*_call` items whose details include
+actual returned output (`mcp_call.output`, `code_interpreter_call.outputs`,
+`file_search_call.results`, or equivalent result fields). Query/input metadata
+and completed status alone are not sources and do not invent graph rows. Chat
+continues to show only the public tool lifecycle. Semantic citation windows keep
+offsets and digests against the full original event; ordinary hosted citations
+digest the extracted result body.
 For another passage, `read_graph({"sources":true,"source_ref":N})` returns
 bounded verbatim passages of that result. A legacy passage ID can still be
 used with its original `source_ref`. If supplied for an offered passage, a

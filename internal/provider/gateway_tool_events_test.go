@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -133,5 +134,42 @@ func TestGatewayDelegationPreservesIndependentChannelsAndParents(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("child events crossed channels or owners:\ngot  %+v\nwant %+v", got, want)
+	}
+}
+
+func TestGatewayToolResultFrameAllowsPayloadUpToResultLimit(t *testing.T) {
+	const request = "request"
+	var observed []GatewayToolLifecycle
+	ctx := context.WithValue(context.Background(), gatewayToolObserverKey{}, func(event GatewayToolLifecycle) {
+		observed = append(observed, event)
+	})
+	stream := newGatewayToolStream(ctx, request)
+	emit := func(fields map[string]any) {
+		t.Helper()
+		for key, value := range map[string]any{"type": "aigateway.tool", "version": "2", "request_id": request} {
+			if _, present := fields[key]; !present {
+				fields[key] = value
+			}
+		}
+		body, err := json.Marshal(fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stream.accept(string(body))
+	}
+	text := strings.Repeat("a", 20<<10)
+	emit(map[string]any{"kind": "lifecycle", "call_id": "lookup", "tool_name": "inventory_lookup", "status": "started"})
+	emit(map[string]any{"kind": "data", "call_id": "lookup", "tool_name": "inventory_lookup", "status": "running",
+		"schema": "tool_result.v2", "data": map[string]string{"text": text}})
+	emit(map[string]any{"kind": "lifecycle", "call_id": "lookup", "tool_name": "inventory_lookup", "status": "completed"})
+	// Oversized non-result frames must still be refused.
+	emit(map[string]any{"kind": "lifecycle", "call_id": "huge", "tool_name": "inventory_lookup", "status": "started",
+		"description": strings.Repeat("d", 20<<10)})
+
+	if len(observed) != 2 || observed[0].Status != "started" || observed[1].Status != "completed" || observed[1].Result != text {
+		t.Fatalf("20KiB tool_result.v2 must reach the completed receipt: %+v", observed)
+	}
+	if len(stream.active) != 1 || stream.active["lookup"].ToolName != "" {
+		t.Fatalf("oversized lifecycle must not invent another call: %+v", stream.active)
 	}
 }
