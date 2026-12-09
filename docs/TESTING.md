@@ -2115,11 +2115,13 @@ existing single correction. The actual next manager input must ask for an
 existing ID or removal of the assertion and forbid scheduling to justify it.
 Counterexamples retain unknown IDs, another
 conversation's objects, inactive rows, mismatched cadence/time and missing
-current-turn receipts as refusals. The initial policy input and Decisions
-screening use `messages` plus `now`. `schedule_answer_references_http_test.go`
-checks that the next chat extraction after an invalid witness indexes the same
-private candidate and resolves references against the original mixed-language
-Markdown. The real scheduled receipt must still match. The process fixtures
+current-turn receipts as refusals. Decisions screening uses `messages` plus
+`now`. `schedule_answer_references_http_test.go` checks that the initial chat
+extraction describes only literal evidence and refuses a response that mixes
+`quote` with an invented `quote_ref`. The next request indexes the same private
+candidate and describes only references, which must resolve against the
+original mixed-language Markdown. The real scheduled receipt must still match.
+The process fixtures
 exercise persisted retry counters across replacement. `schedule_answer_references_test.go`
 checks exact text, index limits, cross-message and out-of-range refusals and
 legacy responses. Private quotes and source references stay out of public Trace
@@ -3636,8 +3638,9 @@ Schedule-answer admission calls the same thread model separately from the
 manager and worker streams. The fixture recognizes the exact System protocol
 from `internal/engine/schedule_answer.go`, with two System/User string messages,
 non-streaming Generate, no tools and `tool_choice: "none"`. Its User JSON must
-contain nonempty `messages` and RFC3339 `now`, with an optional `sources` index
-bound exactly to those known messages. Only the fixture's three
+contain nonempty `messages`, RFC3339 `now` and the exact `quote_protocol` for
+the request. Any `sources` index must match those known messages and use the
+indexed protocol. Only the fixture's three
 fixed manager answers (checkpoint complete, independently owned operation
 active, existing operation complete) receive `{"claims":[]}`. Unknown or mixed
 candidates and malformed protocol requests return HTTP 400. Human text and
@@ -7129,13 +7132,14 @@ title wins, `AutoTitle` off leaves the placeholder, and naming a wait
 does not emit a conversation `title` event.
 
 It also answers as the **next-step** model (`composer-prediction`): one
-sendable line, `Continue from the latest reply`, so the PC end-to-end test
-can see the placeholder. During `go test` that call stays off unless the
-engine opts in; otherwise every turn would gain a model call and existing
-call counts would flake. `go run --mock` and Playwright still generate it.
+sendable line, `Continue from the latest reply`, recorded as a one-item JSON
+array, so the PC end-to-end test can see both the chip row and the
+placeholder. During `go test` that call stays off unless the engine opts in;
+otherwise every turn would gain a model call and existing call counts would
+flake. `go run --mock` and Playwright still generate it.
 `internal/engine/composer_prediction_test.go` is why a finished visible reply
-records the line without putting it in the message history, why `NONE` and
-errors stay in Trace, and why a new turn drops a stale line.
+records up to three suggestions without putting them in the message history,
+why `NONE` and errors stay in Trace, and why a new turn drops a stale line.
 
 It answers as a **compact summarizer** (`compact-summarizer`) and as a
 **session-memory** writer (`session-memory`) with a short briefing derived
@@ -10264,11 +10268,15 @@ calls from raw Responses metadata. `internal/engine/builtin_tools_test.go` drive
 actual Responses HTTP adapter and Eino manager: cloud and local declarations
 coexist; hosted calls never execute locally; usage, sources and attributed
 receipts persist once in the original turn. `internal/provider/gateway_tool_events_test.go`
-keeps `tool_result.v2` off the live chat projection until completion, and
-`internal/store/graph_evidence_builtin_test.go` with
+keeps `tool_result.v2` off the live chat projection until completion, admits
+result frames up to the 32 KiB payload limit, and
+`internal/store/graph_evidence_builtin_test.go` /
+`graph_evidence_builtin_residual_test.go` with
 `internal/engine/graph_gateway_sources_http_test.go` require that a completed
-citable Gateway/`mcp_call` body appears in `read_graph` sources and can settle
-the first `update_graph`, while status-only completion stays out of sources.
+citable Gateway/`mcp_call`/hosted-output body appears in `read_graph` sources
+and can settle the first `update_graph`, while status-only or query-only
+completion stays out of sources. Semantic clipped windows keep the full-event
+digest available after write.
 The opt-in browser test checks
 clickable sources, Trace Full log and reload through the real server with a
 keyless local Responses endpoint. Default `make e2e` remains offline scripted.

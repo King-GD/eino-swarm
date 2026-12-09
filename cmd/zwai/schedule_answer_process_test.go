@@ -55,6 +55,8 @@ func runScheduleAnswerProcessRecovery(t *testing.T, outcome string) {
 	}
 	t.Setenv("ZWAI_ENGINE_RESTORE_HELPER", "1")
 	policyPrompt := scheduleAnswerProcessPrompt(t)
+	literalProtocol := scheduleAnswerProcessConstant(t, "scheduleAnswerLiteralQuoteProtocol")
+	indexedProtocol := scheduleAnswerProcessConstant(t, "scheduleAnswerIndexedQuoteProtocol")
 	var managers, policies, rewrites atomic.Int32
 	var allowPolicy atomic.Bool
 	fixture := &restartProcessFixture{}
@@ -72,9 +74,10 @@ func runScheduleAnswerProcessRecovery(t *testing.T, outcome string) {
 		}
 		if input.Messages[0].Content == policyPrompt {
 			var candidate struct {
-				Messages []string        `json:"messages"`
-				Now      string          `json:"now"`
-				Sources  json.RawMessage `json:"sources"`
+				Messages      []string        `json:"messages"`
+				Now           string          `json:"now"`
+				Sources       json.RawMessage `json:"sources"`
+				QuoteProtocol string          `json:"quote_protocol"`
 			}
 			if len(input.Messages) != 2 || input.Messages[1] == nil || input.Messages[1].Role != schema.User || input.Stream || len(input.Tools) != 0 || input.ToolChoice != "none" {
 				t.Error("process classifier changed its two-message tool-free protocol")
@@ -89,7 +92,11 @@ func runScheduleAnswerProcessRecovery(t *testing.T, outcome string) {
 				return
 			}
 			indexed := outcome == "invalid" && policies.Load() > 0
-			if (len(candidate.Sources) != 0) != indexed {
+			protocol := literalProtocol
+			if indexed {
+				protocol = indexedProtocol
+			}
+			if (len(candidate.Sources) != 0) != indexed || candidate.QuoteProtocol != protocol {
 				t.Error("process classifier did not preserve indexed retry mode across recovery")
 				w.WriteHeader(http.StatusBadRequest)
 				return
@@ -473,11 +480,16 @@ func stopScheduleAnswerRecoveryProcess(t *testing.T, process *restartProcess) {
 
 func scheduleAnswerProcessPrompt(t *testing.T) string {
 	t.Helper()
+	return scheduleAnswerProcessConstant(t, "scheduleAnswerPrompt")
+}
+
+func scheduleAnswerProcessConstant(t *testing.T, name string) string {
+	t.Helper()
 	body, err := os.ReadFile(filepath.Join("..", "..", "internal", "engine", "schedule_answer.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, source, found := strings.Cut(string(body), "const scheduleAnswerPrompt = `")
+	_, source, found := strings.Cut(string(body), "const "+name+" = `")
 	prompt, _, closed := strings.Cut(source, "`")
 	if !found || !closed || prompt == "" {
 		t.Fatal("the offline process fixture could not bind the exact engine classification protocol")

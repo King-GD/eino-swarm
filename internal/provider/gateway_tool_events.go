@@ -13,7 +13,10 @@ const (
 	gatewayAgentReasoning = "agent_reasoning.v2"
 	gatewayAgentOutput    = "agent_output.v2"
 	gatewayToolResult     = "tool_result.v2"
+	gatewayToolFrameMax   = 16 << 10
 	gatewayToolResultMax  = 32 << 10
+	// Result frames need room for the JSON envelope around a max payload.
+	gatewayToolResultFrameMax = gatewayToolResultMax + 4<<10
 )
 
 type gatewayToolObserverKey struct{}
@@ -87,7 +90,7 @@ func newGatewayToolStream(ctx context.Context, requestID string) *gatewayToolStr
 }
 
 func (s *gatewayToolStream) accept(raw string) {
-	if s == nil || len(raw) > 16<<10 {
+	if s == nil || len(raw) == 0 || len(raw) > gatewayToolResultFrameMax {
 		return
 	}
 	var event struct {
@@ -112,12 +115,13 @@ func (s *gatewayToolStream) accept(raw string) {
 		event.Version != "2" || event.RequestID != s.requestID {
 		return
 	}
+	oversized := len(raw) > gatewayToolFrameMax
 	call, known := s.active[event.CallID]
 	matches := call.ToolName != "" && call.ToolName == event.ToolName && call.ParentCallID == event.ParentCallID
 	if event.Kind == "data" && event.Status == "running" && matches {
 		switch event.Schema {
 		case "tool_arguments.v2":
-			if !event.DefaultDisplay || len(event.Data) == 0 || len(event.Data) > 8<<10 || event.Data[0] != '{' {
+			if oversized || !event.DefaultDisplay || len(event.Data) == 0 || len(event.Data) > 8<<10 || event.Data[0] != '{' {
 				return
 			}
 			call.Arguments = string(event.Data)
@@ -126,12 +130,18 @@ func (s *gatewayToolStream) accept(raw string) {
 				call.Message = message
 			}
 		case "agent_progress.v2":
+			if oversized {
+				return
+			}
 			var progress struct{ Stage string }
 			if json.Unmarshal(event.Data, &progress) != nil || (progress.Stage != "analyzing" && progress.Stage != "using_tools" && progress.Stage != "reviewing_results") {
 				return
 			}
 			call.Stage = progress.Stage
 		case gatewayAgentReasoning, gatewayAgentOutput:
+			if oversized {
+				return
+			}
 			var content struct {
 				Text string `json:"text"`
 			}
@@ -166,12 +176,15 @@ func (s *gatewayToolStream) accept(raw string) {
 		default:
 			return
 		}
+		if oversized {
+			return
+		}
 		call.Status = "running"
 		s.active[event.CallID] = call
 		s.observe(call.GatewayToolLifecycle)
 		return
 	}
-	if event.Kind != "lifecycle" {
+	if oversized || event.Kind != "lifecycle" {
 		return
 	}
 	switch event.Status {

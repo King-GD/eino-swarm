@@ -12,9 +12,9 @@ import urllib.request
 from native_macos_resilience_worker import WorkerFixture
 
 
-def engine_policy_prompt():
+def engine_policy_prompt(constant="scheduleAnswerPrompt"):
     source = (Path(__file__).resolve().parents[1] / "internal/engine/schedule_answer.go").read_text()
-    match = re.search(r"const scheduleAnswerPrompt = `([^`]+)`", source)
+    match = re.search(r"const " + re.escape(constant) + r" = `([^`]+)`", source)
     if match is None:
         raise AssertionError("engine schedule-answer prompt is no longer a raw-string constant")
     return match[1]
@@ -37,7 +37,8 @@ class ScheduleAnswerFixtureTests(unittest.TestCase):
         return dict(model=self.fixture.models[kind], stream=False, tools=[], tool_choice="none", messages=[
             dict(role="system", content=engine_policy_prompt()),
             dict(role="user", content=json.dumps(dict(messages=candidates or ["The offline checkpoint completed."],
-                now="2026-10-24T05:06:07+08:00"))),
+                now="2026-10-24T05:06:07+08:00",
+                quote_protocol=engine_policy_prompt("scheduleAnswerLiteralQuoteProtocol")))),
         ])
 
     def claims(self, body):
@@ -82,6 +83,9 @@ class ScheduleAnswerFixtureTests(unittest.TestCase):
         sources = [dict(id=1, message=1, text=candidates[0]), dict(id=2, message=2, text=candidates[1])]
         data["sources"] = sources
         base["messages"][1]["content"] = json.dumps(data)
+        self.refused(base)
+        data["quote_protocol"] = engine_policy_prompt("scheduleAnswerIndexedQuoteProtocol")
+        base["messages"][1]["content"] = json.dumps(data)
         self.assertEqual(self.claims(base), {"claims": []})
         for malformed in (
             None, [], sources[:1], sources[::-1],
@@ -113,6 +117,8 @@ class ScheduleAnswerFixtureTests(unittest.TestCase):
             [], None]
         for data in invalid:
             body = self.policy()
+            if isinstance(data, dict):
+                data["quote_protocol"] = engine_policy_prompt("scheduleAnswerLiteralQuoteProtocol")
             body["messages"][1]["content"] = json.dumps(data)
             with self.subTest(data=data):
                 self.refused(body)

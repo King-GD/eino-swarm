@@ -109,6 +109,8 @@ export interface AppState extends ScheduleSlice {
   freshThreadId?: string
   rejectedEdit?: { threadId: string; seq: number; text: string }
   creatingThread: boolean
+  modelSettingsPending: boolean
+  setModelSettingsPending: (pending: boolean) => void
   transcript: TranscriptState
   status: ThreadStatus
   graphRequests: ReadonlySet<string>
@@ -169,7 +171,7 @@ export interface AppState extends ScheduleSlice {
   renameThread: (id: string, title: string) => Promise<void>
   deleteThread: (id: string) => Promise<void>
   reorderThreads: (ids: string[]) => Promise<void>
-  send: (text: string, images?: SendImage[], opts?: DeliveryOptions & { steer?: boolean; command?: "goal" | "plan"; files?: string[]; fromEventSeq?: number; threadId?: string; historyReport?: boolean }) => Promise<boolean>
+  send: (text: string, images?: SendImage[], opts?: DeliveryOptions & { steer?: boolean; command?: "goal" | "plan"; files?: string[]; fromEventSeq?: number; threadId?: string; historyReport?: boolean; skipAnswer?: boolean }) => Promise<boolean>
   /** Starts a turn that records what this conversation has already established. */
   extractGraph: (threadId: string, clear?: boolean, ownerId?: string, semantic?: boolean | GraphEnrichmentMode) => Promise<boolean>
   continueFailed: (turnId: string) => Promise<boolean>
@@ -232,6 +234,8 @@ export const useApp = create<AppState>((set, get, store) => ({
   models: [],
   threads: [],
   creatingThread: false,
+  modelSettingsPending: false,
+  setModelSettingsPending: (modelSettingsPending) => set({ modelSettingsPending }),
   transcript: emptyTranscript(),
   status: { running: false },
   graphRequests: new Set(),
@@ -611,7 +615,7 @@ export const useApp = create<AppState>((set, get, store) => ({
       // A live question is not a follow-up: Enter is Other for every
       // unanswered prompt. Queueing here would wait for a turn that cannot
       // finish until this answer lands.
-      if (!command && !opts?.historyReport && status.awaiting_answer) {
+      if (!command && !opts?.historyReport && !opts?.skipAnswer && status.awaiting_answer) {
         if (images?.length || opts?.files?.length) {
           set({ error: "Attachments cannot be sent as an answer to a pending question. Answer the question with text first; the draft was kept." })
           return false

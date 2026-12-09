@@ -51,6 +51,7 @@ import { CopyButton } from "@/components/app/copy-button"
 import { TranscriptError } from "@/components/app/transcript-error"
 import { InputThumbs } from "@/components/app/input-thumbs"
 import { GeneratedImageCard } from "@/components/app/generated-image-card"
+import { NextStepChips } from "@/components/app/next-step-chips"
 import { imageGenerationErrorKey } from "@/lib/messages-image-generation"
 import { matchesProcessFind, revealBlockIds } from "@/lib/find"
 import { useTranscriptFollow } from "@/lib/follow-scroll"
@@ -634,6 +635,7 @@ function Answer({ block, threadId, showClock, finalAnswer, completion, onReadAns
           {completion}
         </MessageMeta>
       ) : null}
+      {finalAnswer && block.turnId ? <NextStepChips turnId={block.turnId} /> : null}
     </div>
   )
 }

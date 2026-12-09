@@ -114,9 +114,10 @@ func restartClassificationMatches(input restartModelInput, prompt, answer string
 		return false
 	}
 	var candidate struct {
-		Messages []string        `json:"messages"`
-		Now      string          `json:"now"`
-		Sources  json.RawMessage `json:"sources"`
+		Messages      []string        `json:"messages"`
+		Now           string          `json:"now"`
+		Sources       json.RawMessage `json:"sources"`
+		QuoteProtocol string          `json:"quote_protocol"`
 	}
 	decoder := json.NewDecoder(strings.NewReader(input.Messages[1].Content))
 	decoder.DisallowUnknownFields()

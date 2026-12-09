@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react"
 import { toastError } from "@/store/toasts"
 import { useT } from "./use-t"
 import { speechFailureMessage } from "./speech-error"
@@ -8,6 +8,26 @@ import { transcribeSpeech } from "./speech-api"
 import { useConversationSpeech } from "./use-conversation-speech"
 
 export type VoiceInputState = "idle" | "opening" | "recording" | "transcribing" | "failed"
+
+const busySpeechScopes = new Map<string, number>()
+const busySpeechListeners = new Set<() => void>()
+
+function emitBusySpeech() {
+  busySpeechListeners.forEach((listener) => listener())
+}
+
+function subscribeBusySpeech(listener: () => void) {
+  busySpeechListeners.add(listener)
+  return () => { busySpeechListeners.delete(listener) }
+}
+
+/** True while the composer for `scope` has an active voice capture or transcription. */
+export function useComposerSpeechBusy(scope?: string): boolean {
+  return useSyncExternalStore(
+    subscribeBusySpeech,
+    () => Boolean(scope && (busySpeechScopes.get(scope) ?? 0) > 0),
+  )
+}
 
 /** Bind every asynchronous microphone/model result to its original draft. */
 export function useComposerSpeech(input: {
@@ -36,6 +56,20 @@ export function useComposerSpeech(input: {
     setState("idle")
     setLevel(0)
   }, [])
+
+  const busy = state !== "idle"
+  useEffect(() => {
+    const scope = input.scope
+    if (!scope || !busy) return
+    busySpeechScopes.set(scope, (busySpeechScopes.get(scope) ?? 0) + 1)
+    emitBusySpeech()
+    return () => {
+      const next = (busySpeechScopes.get(scope) ?? 1) - 1
+      if (next <= 0) busySpeechScopes.delete(scope)
+      else busySpeechScopes.set(scope, next)
+      emitBusySpeech()
+    }
+  }, [input.scope, busy])
 
   useEffect(() => { cancel(); return cancel }, [input.scope, threadId, providerId, signature, ready, cancel])
   useEffect(() => {

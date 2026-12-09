@@ -2553,12 +2553,18 @@ the turn, and tool results report the live write outcome. Regression coverage:
   emit that event — it would rename the origin conversation. The Trace tab's Full
   log still lists the conversation event. `Shutdown` waits for namers too.
 10. **Next step** (`swarm.composer_predictions`, off on fresh installs): after a
-   visible idle completion, a goroutine asks the scoped suggestion model, the
-   Gateway default conversation model, or the LOCAL conversation model for one
-   next human message. It records `composer_prediction` and a `composer-prediction`
-   call on that turn. The PC composer shows the line as the empty input's
-   placeholder; it is not a message and does not enter the next prompt.
-   A goal continuation, queued follow-up, or new turn drops it. `Shutdown` waits.
+   visible idle completion with non-empty final text, a goroutine asks the scoped
+   suggestion model, the Gateway default conversation model, or the LOCAL
+   conversation model for up to three next human messages. It records one
+   `composer_prediction` event (a JSON array of 1–3 strings; legacy rows hold
+   plain text) and a `composer-prediction` call on that turn. PC renders up to
+   three clickable chips under the latest idle answer (with a loading skeleton
+   while generating) and offers the first suggestion as the empty composer's
+   placeholder; it is not a persisted chat message and does not enter the next
+   prompt. Pairlink projects `composer_prediction.text` to the plain-text first
+   suggestion before `remote.event_chars` clipping so paired phones keep
+   offering one draft. A goal continuation, queued follow-up, compaction, or new
+   turn drops it. `Shutdown` waits.
 
 PC settings expose six independent feature drawers. Saved preferences govern
 engine admission, and PC metadata and paired-phone replies project preferences

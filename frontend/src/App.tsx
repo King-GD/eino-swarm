@@ -870,7 +870,8 @@ function AppComposer({
   const model = lockedModel ? undefined : thread?.model
   const draftKey = composerDraftKey(activeId, projectId)
   const modelSettingsWrite = useRef(false)
-  const [modelSettingsPending, setModelSettingsPending] = useState(false)
+  const modelSettingsPending = useApp((s) => s.modelSettingsPending)
+  const setModelSettingsPending = useApp((s) => s.setModelSettingsPending)
   const changeModelSettings = async (patch: Parameters<typeof api.patchThread>[1]) => {
     if (modelSettingsWrite.current) return
     modelSettingsWrite.current = true

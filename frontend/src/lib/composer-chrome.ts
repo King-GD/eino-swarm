@@ -9,11 +9,6 @@ export const COMPOSER_PAD_VAR = "--composer-pad"
 
 export const COMPOSER_FADE_OVERHANG_VAR = "--composer-fade-overhang"
 
-/** Join above the dock, in CSS pixels — not rem. html rem is the
- *  conversation size; a Tailwind `-top-40` used to grow the wash over
- *  the last answer whenever Settings bumped that size. */
-export const COMPOSER_FADE_OVERHANG_PX = 96
-
 /** Last line sits this far into the join so it is not on the opaque edge
  *  where the slab meets the fade. Pins stay in the dock; this is air,
  *  not a second cover. */
@@ -28,23 +23,20 @@ export function composerPadPx(dockHeight: number): number {
 }
 
 /** Keep the last message readable when the composer is painted on top of it.
- *  Height 0 is a jsdom layout, not a real box — leave the CSS fallback. */
+ *  Height 0 is a jsdom layout, not a real box — leave the CSS fallback.
+ *  Leave `--composer-fade-overhang` to stylesheets so transcript stages can
+ *  use a shorter fade than the default without an inline style shadowing it. */
 export function syncComposerPad(from: HTMLElement | null, height: number): void {
   const stage = from?.closest(`[${COMPOSER_STAGE_ATTR}]`)
   if (!(stage instanceof HTMLElement)) return
   if (height <= 0) return
   stage.style.setProperty(COMPOSER_PAD_VAR, `${composerPadPx(height)}px`)
-  stage.style.setProperty(
-    COMPOSER_FADE_OVERHANG_VAR,
-    `${COMPOSER_FADE_OVERHANG_PX}px`,
-  )
 }
 
 export function clearComposerPad(from: HTMLElement | null): void {
   const stage = from?.closest(`[${COMPOSER_STAGE_ATTR}]`)
   if (!(stage instanceof HTMLElement)) return
   stage.style.removeProperty(COMPOSER_PAD_VAR)
-  stage.style.removeProperty(COMPOSER_FADE_OVERHANG_VAR)
 }
 
 /** Grow the box with the draft. Skip while an IME is composing: `height:auto`
