@@ -256,6 +256,8 @@ export class ComposerDraftSession {
     if (cur.text.trim() || cur.quotes.length > 0 || cur.files.length > 0) {
       throw new Error("Send or clear the current draft before using a suggestion.")
     }
+    const prevGeneration = this.generation
+    const prevText = cur.text
     this.update({ text, state: "sending" })
     const generation = this.generation
     return this.using(async () => {
@@ -265,10 +267,13 @@ export class ComposerDraftSession {
       } catch (error) {
         if (this.snapshot.draft.state === "sending") {
           if (this.generation === generation) {
-            this.generation = this.savedGeneration
-            this.publish({ draft: { ...this.snapshot.draft, text: "", state: "editing" }, saved: !this.snapshot.conflict })
+            this.generation = prevGeneration
+            this.publish({
+              draft: { ...this.snapshot.draft, text: prevText, state: "editing" },
+              saved: this.savedGeneration === this.generation && !this.snapshot.conflict,
+            })
           } else {
-            this.update(this.snapshot.draft.text === text ? { text: "", state: "editing" } : { state: "editing" })
+            this.update(this.snapshot.draft.text === text ? { text: prevText, state: "editing" } : { state: "editing" })
           }
         }
         throw error

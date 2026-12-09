@@ -312,6 +312,41 @@ describe("NextStepChips", () => {
     expect(session.getSnapshot().draft.text).toBe("spoken follow-up")
   })
 
+  it("keeps an unsaved draft clear dirty when a subsequent chip save fails", async () => {
+    const key = "thread:th_dirty_clear_fail"
+    const records = new Map<string, ComposerDraftRecord>([
+      [key, { key, revision: 1, text: "old draft", quotes: [], files: [], state: "editing" }],
+    ])
+    vi.spyOn(api, "composerDraft").mockImplementation(async (k) => structuredClone(records.get(k)!))
+    let failNext = true
+    const saveSpy = vi.spyOn(api, "saveComposerDraft").mockImplementation(async (draft) => {
+      if (failNext) {
+        failNext = false
+        throw new Error("storage offline")
+      }
+      const saved = { ...structuredClone(draft), revision: draft.revision + 1 }
+      records.set(draft.key, saved)
+      return structuredClone(saved)
+    })
+
+    const session = composerDraftSession(key)
+    await session.load()
+    // User clears the saved draft; debounce has not persisted the clear yet.
+    session.update({ text: "" })
+    expect(session.getSnapshot().saved).toBe(false)
+
+    await expect(session.beginSendText(items[0])).rejects.toThrow("storage offline")
+    expect(session.getSnapshot().draft.state).toBe("editing")
+    expect(session.getSnapshot().draft.text).toBe("")
+    expect(session.getSnapshot().saved).toBe(false)
+
+    // Retry / flush after storage recovers must still persist the cleared draft.
+    await session.flush()
+    expect(saveSpy).toHaveBeenCalledTimes(2)
+    expect(records.get(key)?.text).toBe("")
+    expect(session.getSnapshot().saved).toBe(true)
+  })
+
   it("does not overwrite an existing unsent draft and seeds bare commands into an empty draft", async () => {
     const busyThread = "th_existing_draft"
     const busyKey = `thread:${busyThread}`
