@@ -176,7 +176,7 @@ html[data-palette=fofa]:not(.dark) .wb-user-message {
 [data-slot=process-rows][inert] { grid-template-rows: 0fr; opacity: 0; }
 .wb-thread-work > button { width: fit-content; max-width: 100%; }
 .wb-live-work [data-swap-key] { width: auto; flex: 0 1 auto; }
-.wb-thread-work > div { margin: 5px 0 8px 7px; border-inline-start: 1px solid var(--wb-seam); padding-inline-start: 12px; }
+.wb-thread-work > div { margin: 5px 0 8px 0; }
 .wb-heartbeat, .wb-finished { display: inline-flex; align-items: center; gap: 7px; }
 .wb-heartbeat { width: fit-content; max-width: 100%; padding: 4px 0; color: hsl(var(--muted-foreground)); }
 .wb-heartbeat > svg { color: var(--wb-ink); }

@@ -27,7 +27,7 @@ function paint(b: Block) {
 }
 
 describe("WorkFold live ticker", () => {
-  it("opens live work by default and keeps it collapsed across progress and subsequent tool groups", () => {
+  it("collapses live work by default, keeps updating progress, and keeps intermediate prose visible", () => {
     const thought = block({ kind: "reasoning", text: "Checking" })
     const mcp = block({
       kind: "tool",
@@ -35,11 +35,14 @@ describe("WorkFold live ticker", () => {
     })
     const { rerender } = render(<TurnBlockList mode="user" running blocks={[thought, mcp]} renderBlock={paint} />)
     const fold = screen.getByTestId("work-fold")
+    expect(fold).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByTestId("row-reasoning")).toBeNull()
+    expect(fold).toHaveTextContent("Waiting for MCP progress…")
+    fireEvent.click(fold)
     expect(fold).toHaveAttribute("aria-expanded", "true")
     expect(screen.getByTestId("row-reasoning")).toBeVisible()
     fireEvent.click(fold)
     expect(fold).toHaveAttribute("aria-expanded", "false")
-    expect(fold).toHaveTextContent("Waiting for MCP progress…")
     rerender(<TurnBlockList mode="user" running blocks={[thought, {
       ...mcp, tool: { ...mcp.tool!, progress: "error: retrying one source" },
     }]} renderBlock={paint} />)
@@ -50,12 +53,31 @@ describe("WorkFold live ticker", () => {
       block({ id: "update", kind: "answer", text: "Progress" }),
       { ...thought, id: "next-thought" }, { ...mcp, id: "next-tool" },
     ]} renderBlock={paint} />)
-    expect(screen.getAllByTestId("work-fold")).toHaveLength(1)
-    expect(screen.queryByTestId("row-update")).toBeNull()
-    const next = screen.getByTestId("work-fold")
+    expect(screen.getByTestId("row-update")).toBeVisible()
+    const folds = screen.getAllByTestId("work-fold")
+    expect(folds).toHaveLength(2)
+    const next = folds[1]!
     expect(next).toHaveAttribute("aria-expanded", "false")
     fireEvent.click(next)
     expect(screen.getByTestId("row-next-tool")).toBeVisible()
+  })
+
+  it("does not double-wrap a lone pre-answer reasoning block in WorkFold while running", () => {
+    render(
+      <TurnBlockList
+        mode="user"
+        running
+        blocks={[
+          block({ id: "r1", kind: "reasoning", text: "initial plan", seq: 1 }),
+          block({ id: "a1", kind: "answer", text: "Starting analysis", seq: 2 }),
+          block({ id: "r2", kind: "reasoning", text: "checking details", seq: 3, streaming: true }),
+        ]}
+        renderBlock={paint}
+      />,
+    )
+    expect(screen.getByTestId("row-r1")).toBeVisible()
+    expect(screen.getByTestId("row-a1")).toBeVisible()
+    expect(screen.getAllByTestId("work-fold")).toHaveLength(1)
   })
 
   it("keeps pending questions, confirmations and retry errors reachable while the process is closed", () => {
@@ -64,7 +86,6 @@ describe("WorkFold live ticker", () => {
     const visible = [block({ kind: "user" }), question, confirm, block({ kind: "error" })]
     const notice = block({ kind: "notice", text: "progress" })
     const { rerender } = render(<TurnBlockList mode="user" running blocks={[notice, ...visible]} renderBlock={paint} />)
-    fireEvent.click(screen.getByTestId("work-fold"))
     for (const row of visible) expect(screen.getByTestId(`row-${row.id}`)).toBeVisible()
     expect(screen.queryByTestId("row-notice")).toBeNull()
     rerender(<TurnBlockList mode="user" running blocks={[notice,
@@ -96,7 +117,11 @@ describe("WorkFold live ticker", () => {
     expect(grid?.querySelector(":scope > div > .flex")).toHaveClass("min-w-0")
     for (const row of screen.getAllByTestId("single-work")) expect(row).toHaveClass("min-w-0")
     const css = readFileSync(join(process.cwd(), "src/styles/workbench.css"), "utf8")
+    const actionsCss = readFileSync(join(process.cwd(), "src/styles/workbench-actions.css"), "utf8")
     expect(css).toMatch(/\[data-slot=process-rows\] \{[^}]*grid-template-columns: minmax\(0, 1fr\)/)
+    expect(css).not.toMatch(/\.wb-thread-work > div \{[^}]*border-inline-start/)
+    expect(actionsCss).not.toContain("[data-slot=process-content]")
+    expect(actionsCss).not.toContain(".wb-thread-work > div")
   })
 
   it("files completed work under elapsed time even if the turn produced no answer text", () => {
@@ -329,6 +354,8 @@ describe("TurnBlockList live ticker", () => {
     expect(folds).toHaveLength(1)
     expect(folds[0]).not.toHaveTextContent("Planning next moves")
     expect(folds[0]).toHaveTextContent("wait_agents")
+    expect(folds[0]).toHaveAttribute("aria-expanded", "false")
+    fireEvent.click(folds[0])
     expect(screen.getByTestId("row-k2")).toBeInTheDocument()
   })
 
@@ -400,6 +427,10 @@ describe("TurnBlockList live ticker", () => {
     const fold = screen.getByTestId("work-fold")
     const answer = screen.getByTestId("row-a1")
     expect(fold).toHaveTextContent("Planning next moves")
+    expect(answer).toBeVisible()
+    expect(screen.queryByTestId("row-k1")).toBeNull()
+    fireEvent.click(fold)
+    expect(screen.getByTestId("row-k1")).toBeVisible()
     fireEvent.click(fold)
     expect(answer).toBeVisible()
     expect(screen.queryByTestId("row-k1")).toBeNull()
@@ -417,7 +448,11 @@ describe("TurnBlockList live ticker", () => {
         ]}
       />,
     )
-    expect(screen.getByTestId("work-fold")).toHaveTextContent("Execution details")
+    const fold = screen.getByTestId("work-fold")
+    expect(fold).toHaveTextContent("Execution details")
+    expect(screen.getByTestId("row-a1")).toBeVisible()
+    expect(screen.queryByTestId("row-r1")).toBeNull()
+    fireEvent.click(fold)
     expect(screen.getByTestId("row-r1")).toBeInTheDocument()
     expect(screen.queryByText("Planning next moves")).toBeNull()
     expect(screen.queryByTestId("planning-tail")).toBeNull()

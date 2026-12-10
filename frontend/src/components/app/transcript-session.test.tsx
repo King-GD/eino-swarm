@@ -238,10 +238,13 @@ describe("goal session answers", () => {
     const { rerender } = render(<Transcript state={live} loaded onSelectAgent={() => {}} />)
     expect(screen.queryByTestId("turn-process")).toBeNull()
     expect(screen.getByText("first result")).toBeVisible()
-    expect(screen.getAllByTestId("work-fold")).toHaveLength(1)
+    expect(screen.getByText("second result")).toBeVisible()
+    const liveFolds = screen.getAllByTestId("work-fold")
+    expect(liveFolds).toHaveLength(2)
     if (inspecting) {
-      fireEvent.click(screen.getAllByTestId("thought-toggle")[0])
-      expect(screen.getByText("first private reasoning")).toBeVisible()
+      fireEvent.click(liveFolds[0]!)
+      fireEvent.click(screen.getAllByRole("button", { name: /^read / })[0])
+      expect(screen.getByText("first tool output")).toBeVisible()
     }
     rerender(<Transcript state={state} loaded onSelectAgent={() => {}} />)
     const process = screen.getByRole("button", { name: "Took 1m 22s" })
@@ -257,7 +260,7 @@ describe("goal session answers", () => {
     fireEvent.click(screen.getAllByRole("button", { name: /^read / })[0])
     expect(screen.getByText("first tool output")).toBeVisible()
     fireEvent.click(process)
-    expect(screen.queryByTestId("thought-toggle")).toBeNull()
+    expect(screen.queryByText("first tool output")).toBeNull()
     expect(screen.getByText("second result")).toBeVisible()
   })
 
@@ -326,13 +329,14 @@ describe("goal session answers", () => {
     expect(screen.getByTestId("memory-notice")).toHaveTextContent("Press Start on the goal")
   })
 
-  it("keeps a running session's notice visible", () => {
+  it("keeps a running session's notice reachable inside the live process fold", () => {
     const state = sessionState()
     state.running = true
     state.turns[0] = { ...state.turns[0], status: "running", endedAt: undefined }
     state.agents.manager.blocks = [block({ kind: "notice", text: "Continuing the standing objective." })]
     render(<Transcript state={state} loaded onSelectAgent={() => {}} />)
     expect(screen.queryByTestId("goal-session")).not.toBeInTheDocument()
+    fireEvent.click(screen.getByTestId("work-fold"))
     expect(screen.getByText("Continuing the standing objective.")).toBeVisible()
   })
 
@@ -417,6 +421,7 @@ describe("goal session answers", () => {
     expect(folds).toHaveLength(2)
     expect(folds[0]).not.toHaveTextContent("Planning next moves")
     expect(folds[0]).toHaveTextContent("Thought · 1 tool")
+    fireEvent.click(folds[1]!)
     expect(screen.getByText("Collecting sub-agent results")).toBeInTheDocument()
   })
 })

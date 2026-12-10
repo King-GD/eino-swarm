@@ -429,6 +429,7 @@ export const en = {
   "transcript.earlier": "Earlier",
   "transcript.thinking": "Thinking",
   "transcript.planningMoves": "Planning next moves",
+  "transcript.preparingTool": "Preparing {name} arguments",
   "transcript.writingTool": "Writing {name} arguments · {n}",
   "transcript.workEditing": "Editing {name}",
   "transcript.workReading": "Reading {name}",

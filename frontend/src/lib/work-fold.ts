@@ -1,4 +1,5 @@
 import { lastLine } from "./carriage"
+import { cloudToolSummary, gatewayToolDisplay, gatewayToolHeading } from "./cloud-tool"
 import { toolDisplayName, type Locale, type MessageKey, type Vars } from "./i18n"
 import { formatMCPProgress, isMCPTool } from "./mcp-progress"
 import { execCommand, summariseToolCall, toolRowSummary, viewTool } from "./tool-view"
@@ -54,12 +55,28 @@ export function isOmittedBlock(block: Block): boolean {
   return false
 }
 
+function isCloudToolBlock(block: Block): boolean {
+  return block.kind === "notice" && Boolean(block.cloudTool) && !block.quiet
+}
+
+function isCloudToolActive(block: Block): boolean {
+  const status = block.cloudTool?.status
+  return status === "started" || status === "running"
+}
+
 export function isFoldableBlock(block: Block): boolean {
   if (isOmittedBlock(block)) return false
-  return block.kind === "reasoning" || block.kind === "tool" || block.kind === "spawn" || block.kind === "history_work"
+  return (
+    block.kind === "reasoning" ||
+    block.kind === "tool" ||
+    block.kind === "spawn" ||
+    block.kind === "history_work" ||
+    isCloudToolBlock(block)
+  )
 }
 
 function isAlwaysVisible(block: Block): boolean {
+  if (isCloudToolBlock(block)) return false
   return (
     block.kind === "user" ||
     block.kind === "steer" ||
@@ -128,6 +145,11 @@ export function workFoldStats(blocks: Block[]): WorkFoldStats {
       if (b.tool?.failed) failed = true
     }
     if (b.kind === "spawn" && b.streaming) live = true
+    if (isCloudToolBlock(b)) {
+      tools++
+      if (isCloudToolActive(b)) live = true
+      if (b.cloudTool?.status === "failed") failed = true
+    }
   }
   return { thoughts, tools, failed, live }
 }
@@ -276,6 +298,22 @@ export function planningTailAfterAnswer(
   return workTickerFrames(blocks, true)[0]?.kind === "planning"
 }
 
+function cloudToolFrame(block: Block, locale: Locale): WorkTickerFrame | undefined {
+  const tool = block.cloudTool
+  if (!tool) return undefined
+  const display = gatewayToolDisplay(tool)
+  const heading = gatewayToolHeading(tool, locale)
+  const name = display?.title[locale] ?? heading?.name ?? cloudToolSummary(tool, locale)
+  const detail = heading?.status ? `${name} · ${heading.status}` : name
+  return {
+    id: `cloud:${block.id}`,
+    kind: "using",
+    detail,
+    pending: isCloudToolActive(block),
+    failed: tool.status === "failed",
+  }
+}
+
 /** One current activity. Execution beats thinking; a quiet gap between
  *  model turns is Planning next moves, not a frozen empty row. Idle turns
  *  keep the finished fold label even if a leftover tool is still pending. */
@@ -286,16 +324,26 @@ export function workTickerFrames(
 ): WorkTickerFrame[] {
   if (!running) return []
   let pendingTool: Block | undefined
+  let activeCloud: Block | undefined
   let streamingThought: Block | undefined
-  for (let i = blocks.length - 1; i >= 0; i--) {
-    const b = blocks[i]!
-    if (!pendingTool && b.kind === "tool" && b.tool?.pending) pendingTool = b
-    if (!streamingThought && b.kind === "reasoning" && b.streaming) {
-      streamingThought = b
+  const inspect = (list: Block[]) => {
+    for (let i = list.length - 1; i >= 0; i--) {
+      const b = list[i]!
+      if (b.gatewayChildren?.length) inspect(b.gatewayChildren)
+      if (!pendingTool && b.kind === "tool" && b.tool?.pending) pendingTool = b
+      if (!activeCloud && isCloudToolBlock(b) && isCloudToolActive(b)) activeCloud = b
+      if (!streamingThought && b.kind === "reasoning" && b.streaming) {
+        streamingThought = b
+      }
     }
   }
+  inspect(blocks)
   if (pendingTool) {
     const frame = toolFrame(pendingTool, locale)
+    return frame ? [frame] : []
+  }
+  if (activeCloud) {
+    const frame = cloudToolFrame(activeCloud, locale)
     return frame ? [frame] : []
   }
   if (streamingThought) return [thinkingFrame(streamingThought)]
@@ -319,7 +367,8 @@ export function formatWorkTicker(
       return t("transcript.workExec", { name: frame.detail })
     case "writing": {
       const [name, n] = frame.detail.split("\n")
-      return t("transcript.writingTool", { name: name || "", n: n || "0" })
+      if (!n || n === "0") return t("transcript.preparingTool", { name: name || "" })
+      return t("transcript.writingTool", { name: name || "", n })
     }
     case "using":
       return frame.mcpProgress === undefined

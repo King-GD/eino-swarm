@@ -502,5 +502,30 @@ describe("formatWorkTicker", () => {
     expect(formatWorkTicker(frame({ kind: "exec", detail: "printf x" }), en)).toBe(
       "Exec printf x",
     )
+    expect(formatWorkTicker(frame({ kind: "writing", detail: "exec\n0" }), en)).toBe(
+      "Preparing exec arguments",
+    )
+    expect(formatWorkTicker(frame({ kind: "writing", detail: "exec\n42" }), en)).toBe(
+      "Writing exec arguments · 42",
+    )
+  })
+
+  it("tracks active cloud tools and nested gateway child tools instead of falling back to Planning", () => {
+    const cloudAgent = block({
+      id: "gw-1",
+      kind: "notice",
+      cloudTool: { type: "aigateway.tool", tool_name: "meta", status: "started", agent: true },
+      gatewayChildren: [
+        block({
+          id: "gw-child",
+          kind: "notice",
+          cloudTool: { type: "aigateway.tool", tool_name: "meta_ip_location_lookup", status: "running" },
+        }),
+      ],
+    })
+    const frames = workTickerFrames([cloudAgent], true, "zh")
+    expect(frames).toHaveLength(1)
+    expect(frames[0]?.kind).toBe("using")
+    expect(frames[0]?.detail).toContain("meta_ip_location_lookup")
   })
 })

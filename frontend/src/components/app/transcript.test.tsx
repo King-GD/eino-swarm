@@ -203,12 +203,12 @@ describe("queued steering", () => {
         onSelectAgent={() => {}}
       />,
     )
-    const heartbeat = screen.getByTestId("live-elapsed")
+    const working = screen.getByTestId("work-fold")
     const queued = screen.getByTestId("queued-steers")
     expect(queued).toHaveTextContent("focus on the second part")
-    expect(heartbeat.compareDocumentPosition(queued) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
+    expect(working.compareDocumentPosition(queued) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
     expect(
-      screen.getByTestId("user-message").compareDocumentPosition(heartbeat) &
+      screen.getByTestId("user-message").compareDocumentPosition(working) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).not.toBe(0)
   })
@@ -267,6 +267,7 @@ describe("queued steering", () => {
       />,
     )
     expect(screen.queryByText("close_agent")).not.toBeInTheDocument()
+    fireEvent.click(screen.getByTestId("work-fold"))
     fireEvent.click(screen.getByRole("button", { name: /read/ }))
     expect(screen.queryByText("close_agent")).not.toBeInTheDocument()
     expect(screen.getByText("read")).toBeInTheDocument()
@@ -518,12 +519,14 @@ describe("Transcript turn nav", () => {
       },
       state.agents.manager.blocks[1]!,
     ]
+    useApp.setState({ transcriptMode: "developer" })
     render(<Transcript state={state} loaded onSelectAgent={() => {}} />)
     expect(screen.getByText("alpha").closest("[data-turn-nav]")).toHaveAttribute(
       "data-turn-nav",
       "tn_a",
     )
     expect(screen.getByTestId("thought-toggle").closest("[data-turn-nav]")).toBeNull()
+    useApp.setState({ transcriptMode: "user" })
   })
 
   it("opens the top of the log from the first tick", () => {

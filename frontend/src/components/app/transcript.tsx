@@ -278,7 +278,7 @@ export function Transcript({
             const shared = managed ? {
               items: split?.items,
               standaloneActivity: i === liveAt,
-              open: processOpen[choice] ?? live,
+              open: processOpen[choice] ?? false,
               setOpen: (open: boolean) => {
                 // Opening is a reading gesture. Release the live edge before
                 // the rows mount, including historical details that load later.
@@ -330,7 +330,6 @@ export function Transcript({
                     onCancelEdit={cancelEdit}
                   />
                 )}
-                revealIds={revealIds}
               />
             )
           })}
@@ -506,7 +505,7 @@ const BlockView = memo(function TranscriptBlockView({
       if (block.gatewayChildren) {
         const lastAnswer = responseClockBlockId(block.gatewayChildren)
         return (
-          <div data-testid="gateway-agent-activity" className="my-2 min-w-0 border-l-2 border-border pl-3">
+          <div data-testid="gateway-agent-activity" className="my-2 flex min-w-0 flex-col gap-1 border-l-2 border-border pl-3">
             <CloudToolNotice block={block} reveal={reveal} />
             {block.gatewayChildren.map((row) => (
               <BlockView

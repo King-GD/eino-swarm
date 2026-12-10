@@ -5,7 +5,7 @@ const expanded = { gridTemplateRows: "1fr", opacity: 1, transform: "translateY(0
 
 /** Animate contiguous rows together. Rows between them that need a response
  * stay available, and closing never initiates another history request. */
-export function ProcessRows({ open, children }: { open: boolean; children: ReactNode }) {
+export function ProcessRows({ open, scrollable = false, children }: { open: boolean; scrollable?: boolean; children: ReactNode }) {
   const root = useRef<HTMLDivElement>(null)
   const previous = useRef(open)
   const motion = useRef<Animation | null>(null)
@@ -53,7 +53,14 @@ export function ProcessRows({ open, children }: { open: boolean; children: React
   if (!open && !retained) return null
   return <div ref={root} data-slot="process-rows" data-find-ignore={!open ? "" : undefined} inert={!open}>
     <div className="min-h-0 min-w-0">
-      <div data-slot="process-content" className="flex min-w-0 flex-col gap-1">{children}</div>
+      <div
+        data-slot="process-content"
+        className={scrollable
+          ? "thin-scrollbar flex min-w-0 max-h-72 flex-col gap-1 overflow-y-auto"
+          : "flex min-w-0 flex-col gap-1"}
+      >
+        {children}
+      </div>
     </div>
   </div>
 }

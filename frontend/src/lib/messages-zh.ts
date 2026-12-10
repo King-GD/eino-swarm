@@ -426,6 +426,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   "transcript.earlier": "更早",
   "transcript.thinking": "思考中",
   "transcript.planningMoves": "规划下一步",
+  "transcript.preparingTool": "正在准备 {name} 的参数",
   "transcript.writingTool": "正在写 {name} 的参数 · {n}",
   "transcript.workEditing": "正在编辑 {name}",
   "transcript.workReading": "正在读取 {name}",
