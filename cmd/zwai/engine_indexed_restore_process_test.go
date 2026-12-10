@@ -44,7 +44,7 @@ func TestIndexedEngineStartupScalesWithPendingConversations(t *testing.T) {
 	if first.Backfill != 317 || first.Progress.Total != 0 || first.HistoryReads != 0 || len(first.Unexpected) != 0 {
 		t.Fatalf("migration did not isolate historical metadata: %+v", first)
 	}
-	t.Logf("317 legacy conversations, 1,207,770 events: first upgrade after listener %d ms", first.ReadyMS)
+	t.Logf("317 legacy conversations, 1,207,770 events: first upgrade after listener %d ms, graph metadata lookups=%d", first.ReadyMS, first.GraphPendingLookups)
 	for _, n := range []int{0, 10, 12} {
 		t.Run(fmt.Sprintf("pending-%d", n), func(t *testing.T) {
 			var work []store.Turn
@@ -70,7 +70,8 @@ func TestIndexedEngineStartupScalesWithPendingConversations(t *testing.T) {
 					return observed.Turn.ID == turn.ID && observed.Turn.Status == store.TurnDone
 				})
 			}
-			t.Logf("pending=%d listener to ready=%d ms history reads=%d closed-history reads=%d", n, receipt.ReadyMS, receipt.HistoryReads, len(receipt.Unexpected))
+			t.Logf("pending=%d listener to ready=%d ms history reads=%d closed-history reads=%d graph metadata lookups=%d", n,
+				receipt.ReadyMS, receipt.HistoryReads, len(receipt.Unexpected), receipt.GraphPendingLookups)
 		})
 	}
 }

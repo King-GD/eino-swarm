@@ -200,7 +200,7 @@ func TestScheduleRestorationKeepsObservedAndSettledChatDecisions(t *testing.T) {
 			}
 			turn := &store.Turn{ThreadID: thread.ID, ProviderID: thread.ProviderID,
 				ScheduleContinue: true, ScheduleRunID: run.ID, UserText: ScheduleContinueText(row.Prompt)}
-			if err := before.createScheduledTurn(turn, false); err != nil {
+			if err := before.withScheduleTurnVisibility(turn, false, func() error { return before.Store().CreateTurn(turn) }); err != nil {
 				t.Fatal(err)
 			}
 			if err := before.Store().BindRunIfUnbound(thread.ID, turn.ID, run.ID); err != nil {
@@ -251,7 +251,7 @@ func TestScheduledVisibilityLookupFailureKeepsTheTerminalVisible(t *testing.T) {
 		t.Fatal(err)
 	}
 	turn := &store.Turn{ThreadID: thread.ID, ScheduleContinue: true}
-	if err := e.createScheduledTurn(turn, false); err != nil {
+	if err := e.withScheduleTurnVisibility(turn, false, func() error { return e.Store().CreateTurn(turn) }); err != nil {
 		t.Fatal(err)
 	}
 	// Losing the visibility read cannot establish that a check went unwatched.

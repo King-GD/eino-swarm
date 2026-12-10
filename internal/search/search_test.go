@@ -2,6 +2,7 @@ package search
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"strings"
@@ -501,5 +502,37 @@ func TestEmbeddingOverflowIsDrainedNotDropped(t *testing.T) {
 	}
 	if got := int(atomic.LoadInt32(&embed.n)); got != want {
 		t.Fatalf("want %d embeds after overflow drain, got %d", want, got)
+	}
+}
+
+func TestDeletingAConversationWhileEmbeddingLeavesNoVectors(t *testing.T) {
+	cfg, st := testCfg(t, true)
+	embed := &gatedEmbed{started: make(chan struct{}), block: make(chan struct{})}
+	svc := New(st, embed, cfg, nil)
+	release := sync.OnceFunc(func() { close(embed.block) })
+	t.Cleanup(func() {
+		release()
+		svc.Stop()
+	})
+	svc.Start()
+	svc.WaitIdle()
+
+	thread := addThread(t, st, "Deleted conversation", "Disposable input")
+	svc.Index(thread.ID)
+	select {
+	case <-embed.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the embedding request did not reach the provider")
+	}
+	provider, model, _ := svc.embeddingChoice()
+	if err := st.DeleteThread(thread.ID); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	svc.WaitIdle()
+
+	// Search joins threads, so verify the durable vector rather than the hits.
+	if chunk, err := st.SearchChunkByKey(thread.ID, "title", embeddingIndexKey(provider, model)); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("deleted conversation retained a vector: present=%t err=%v", chunk != nil, err)
 	}
 }

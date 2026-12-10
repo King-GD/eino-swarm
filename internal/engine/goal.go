@@ -180,37 +180,14 @@ func (e *Engine) ResumeThreadGoal(id string) (*store.Turn, error) {
 	if err := rt.checkGoalResumeWorkerProjects(); err != nil {
 		return nil, err
 	}
-	prev := map[string]any{
-		"goal_complete":     th.GoalComplete,
-		"goal_auto_turns":   th.GoalAutoTurns,
-		"goal_capped":       th.GoalCapped,
-		"goal_blocked":      th.GoalBlocked,
-		"goal_block_reason": th.GoalBlockReason,
-		"goal_idle":         th.GoalIdle,
-	}
-	if err := e.store.UpdateThread(id, map[string]any{
-		"goal_complete":     false,
-		"goal_auto_turns":   0,
-		"goal_capped":       false,
-		"goal_blocked":      false,
-		"goal_block_reason": "",
-		"goal_idle":         false,
-	}); err != nil {
-		return nil, err
-	}
-	e.record(store.Event{
-		ThreadID: id, TurnID: e.lastTurnID(id),
-		Kind: KindGoalResumed, AgentID: swarm.DefaultManagerID, Role: "human",
-		Text: goalResumedNotice,
-	})
-	turn, startErr := e.StartTurnInput(id, UserInput{
+	return e.StartTurnInput(id, UserInput{
 		Text: GoalContinueText(), ContinueGoal: true, retryWorkers: true,
+		goalAdmission: &store.GoalTurnAdmission{
+			Expected: *th,
+			ResumeEvent: &store.Event{Kind: KindGoalResumed, AgentID: swarm.DefaultManagerID,
+				Role: "human", Text: goalResumedNotice},
+		},
 	})
-	if startErr != nil {
-		e.revertGoalResume(id, prev)
-		return nil, startErr
-	}
-	return turn, nil
 }
 
 // Refuse a persistent ownership mismatch before reopening the objective or
@@ -267,12 +244,6 @@ func (e *Engine) ReopenThreadGoal(id, reason string) error {
 		Text: goalResumedNotice,
 	})
 	return nil
-}
-
-func (e *Engine) revertGoalResume(id string, prev map[string]any) {
-	if err := e.store.UpdateThread(id, prev); err != nil {
-		e.log.Warn("could not revert a failed goal resume", "thread", id, "err", err)
-	}
 }
 
 func hasOpenGoal(th *store.Thread) bool {

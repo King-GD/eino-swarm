@@ -42,12 +42,12 @@ func (e *Engine) ObserveTranscript(threadID string) func() {
 	}
 }
 
-func (e *Engine) createScheduledTurn(turn *store.Turn, manual bool) error {
+func (e *Engine) withScheduleTurnVisibility(turn *store.Turn, manual bool, commit func() error) error {
 	views := &e.scheduleViews
 	views.mu.Lock()
 	defer views.mu.Unlock()
 	turn.ScheduleResultVisible = manual || views.active[turn.ThreadID] > 0
-	return e.store.CreateTurn(turn)
+	return commit()
 }
 
 func (e *Engine) recordTurnTerminal(turn *store.Turn, terminal *store.Event) {

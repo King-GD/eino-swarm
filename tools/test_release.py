@@ -627,7 +627,8 @@ class MoreGateTests(unittest.TestCase):
             ledger = root / 'delivery.json'
             release.write_json(ledger, {'pending_new_batch': {
                 'version': '1.2.3', 'source_sha': 'sha', 'issues': [1],
-                'macos': 'ready_for_publication',
+                'macos': 'pending',
+                'finalized_workset': {'source_sha': 'sha', 'platforms_to_release': ['macos']},
                 'release_native_validation': {'status': 'passed', 'source_sha': 'sha',
                     'version': '1.2.3', 'asset_name': artifact.name, 'asset_sha256': digest}},
                 'issues': {'1': {'macos': 'ready_for_publication'}}})
@@ -647,8 +648,10 @@ class MoreGateTests(unittest.TestCase):
                 self.assertEqual(result['digests'][artifact.name], digest)
                 self.assertFalse(any(call[0] == 'make' for call in calls))
                 artifact.write_bytes(b'different package')
+                calls.clear()
                 with self.assertRaisesRegex(ValueError, 'accepted'):
                     release.github_platform(root, '1.2.3', 'sha', 'macos', {})
+                self.assertFalse(any(call[0] in ('make', 'go') for call in calls))
                 artifact.unlink()
                 with self.assertRaisesRegex(ValueError, 'accepted'):
                     release.github_platform(root, '1.2.3', 'sha', 'macos', {})
@@ -656,8 +659,55 @@ class MoreGateTests(unittest.TestCase):
                 data = release.read_json(ledger)
                 del data['pending_new_batch']['release_native_validation']
                 release.write_json(ledger, data)
+                calls.clear()
                 with self.assertRaisesRegex(ValueError, 'accepted'):
                     release.github_platform(root, '1.2.3', 'sha', 'macos', {})
+                self.assertFalse(any(call[0] in ('make', 'go') for call in calls))
+
+    def test_mac_refuses_malformed_receipts_and_recovers_only_exact_public_bytes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'bin').mkdir()
+            artifact = root / 'bin/zwai-1.2.3-darwin-arm64.zip'
+            write_mac_installer(artifact)
+            digest = release.sha256(artifact)
+            ledger = root / 'delivery.json'
+            calls, remote = [], []
+
+            def command(args, **kwargs):
+                calls.append(args)
+                if args[0] == 'uname':
+                    return 'arm64'
+                if args[:2] == ['gh', 'api']:
+                    return json.dumps(remote)
+                if args[:3] == ['go', 'run', './internal/release/cmd']:
+                    return ''
+                self.fail(f'Unexpected external command: {args}')
+
+            with patch.dict(os.environ, {'DELIVERY_STATE': str(ledger)}), \
+                    patch.object(release, 'run', side_effect=command), \
+                    patch.object(release, 'source_preflight', return_value='sha'):
+                for receipt in (None, {}, '', [], False, {'status': 'pending'}):
+                    with self.subTest(receipt=receipt):
+                        calls.clear()
+                        release.write_json(ledger, {'pending_new_batch': {
+                            'version': '1.2.3', 'source_sha': 'sha', 'issues': [1],
+                            'macos': 'pending', 'release_native_validation': receipt}})
+                        with self.assertRaisesRegex(ValueError, 'accepted macOS package'):
+                            release.github_platform(root, '1.2.3', 'sha', 'macos', {})
+                        self.assertFalse(any(call[0] in ('make', 'go') for call in calls))
+
+                calls.clear()
+                remote.append([{'tag_name': 'v1.2.3', 'assets': [
+                    {'name': artifact.name, 'digest': 'sha256:' + digest}]}])
+                result = release.github_platform(root, '1.2.3', 'sha', 'macos', {})
+                self.assertEqual(result['digests'], {artifact.name: digest})
+                self.assertFalse(any(call[0] == 'make' for call in calls))
+                calls.clear()
+                artifact.write_bytes(b'changed public archive')
+                with self.assertRaisesRegex(ValueError, 'differs from published asset'):
+                    release.github_platform(root, '1.2.3', 'sha', 'macos', {})
+                self.assertFalse(any(call[0] in ('make', 'go') for call in calls))
 
     def test_cli_preflight_and_lock_refuse_overlap(self):
         with tempfile.TemporaryDirectory() as directory,patch.dict(os.environ,{'ZWAI_HOME':directory}),\

@@ -63,12 +63,14 @@ func TestScheduledRuntimeBindsItsClaimBeforeTheFirstModelTool(t *testing.T) {
 		unblock()
 		t.Fatal("claim binding was never reached")
 	}
-	// The binding transaction now holds the only DB connection. Inspect only
-	// runtime state here; Status also asks the DB whether a wake is pending.
-	startedEarly := e.runtimeFor(thread).status().Running
-	var firstResult string
-	if startedEarly {
-		firstResult = waitLive(t, sub, "tool_result", 5*time.Second).Text
+	// The same admission lock must cover the binding transaction and its
+	// later publication. Do not block on a status read while the test owns
+	// the transaction's release barrier.
+	rt := e.runtimeFor(thread)
+	if rt.mu.TryLock() {
+		rt.mu.Unlock()
+		unblock()
+		t.Fatal("the scheduled claim binding did not own the runtime admission slot")
 	}
 	unblock()
 	var got outcome
@@ -80,10 +82,7 @@ func TestScheduledRuntimeBindsItsClaimBeforeTheFirstModelTool(t *testing.T) {
 	if got.err != nil || got.turn == nil || got.turn.ID != turnID {
 		t.Fatalf("start result=%+v, expected exact turn %s", got, turnID)
 	}
-	if startedEarly {
-		t.Fatalf("actual first model tool ran before durable binding: %s", firstResult)
-	}
-	firstResult = waitLive(t, sub, "tool_result", 5*time.Second).Text
+	firstResult := waitLive(t, sub, "tool_result", 5*time.Second).Text
 	if !strings.Contains(firstResult, `"ok":true`) {
 		t.Fatalf("first model tool rejected a valid fire: %s", firstResult)
 	}
@@ -91,25 +90,42 @@ func TestScheduledRuntimeBindsItsClaimBeforeTheFirstModelTool(t *testing.T) {
 }
 
 func TestFailedClaimBindingDoesNotLaunchAModelOrLeaveATurnRunning(t *testing.T) {
-	e, thread, _, schedule := goalScheduledTurn(t, store.ScheduleCreatedManager, store.ScheduleThread, store.ScheduleActive)
-	if err := e.Store().DB().Exec("UPDATE schedule_runs SET status = ? WHERE schedule_id = ?", store.ScheduleRunFindings, schedule).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := e.Store().DB().Exec(`CREATE TRIGGER refuse_claim_binding BEFORE UPDATE OF turn_id ON schedule_runs BEGIN SELECT RAISE(ABORT,'binding rejected'); END`).Error; err != nil {
-		t.Fatal(err)
-	}
-	turn, err := e.RunScheduleNow(schedule)
-	if err == nil || turn != nil || e.Status(thread).Running {
-		t.Fatalf("unbound runtime launched: turn=%+v err=%v status=%+v", turn, err, e.Status(thread))
-	}
-	turns, _ := e.Store().ListTurns(thread)
-	last := turns[len(turns)-1]
-	if last.Status != store.TurnError {
-		t.Fatalf("binding failure left an orphan turn: %+v", last)
-	}
-	var calls int64
-	if err := e.Store().DB().Model(&store.LLMCall{}).Where("turn_id = ?", last.ID).Count(&calls).Error; err != nil || calls != 0 {
-		t.Fatalf("failed binding called a model: %d %v", calls, err)
+	for _, failure := range []struct{ name, sql, errorText string }{
+		{"rejected", "RAISE(ABORT,'binding rejected')", "binding rejected"},
+		{"ignored", "RAISE(IGNORE)", "bind claimed fire wrote 0 rows"},
+	} {
+		t.Run(failure.name, func(t *testing.T) {
+			e, thread, previous, schedule := goalScheduledTurn(t, store.ScheduleCreatedManager, store.ScheduleThread, store.ScheduleActive)
+			if err := e.Store().DB().Exec("UPDATE schedule_runs SET status = ? WHERE schedule_id = ?", store.ScheduleRunFindings, schedule).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := e.Store().FinishTurn(previous, store.TurnDone, "", ""); err != nil {
+				t.Fatal(err)
+			}
+			if err := e.Store().DB().Exec("CREATE TRIGGER refuse_claim_binding BEFORE UPDATE OF turn_id ON schedule_runs BEGIN SELECT " + failure.sql + "; END").Error; err != nil {
+				t.Fatal(err)
+			}
+			turn, err := e.RunScheduleNow(schedule)
+			if err == nil || !strings.Contains(err.Error(), failure.errorText) || turn != nil || e.Status(thread).Running {
+				t.Fatalf("unbound runtime launched: turn=%+v err=%v status=%+v", turn, err, e.Status(thread))
+			}
+			turns, err := e.Store().ListTurns(thread)
+			if err != nil || len(turns) != 1 || turns[0].ID != previous {
+				t.Fatalf("binding failure changed the durable turn history: %+v, %v", turns, err)
+			}
+			runs, err := e.Store().ListRuns(schedule)
+			if err != nil || len(runs) != 2 || runs[1].Status != store.ScheduleRunError ||
+				runs[1].TurnID != "" || !strings.Contains(runs[1].Summary, failure.errorText) {
+				t.Fatalf("binding failure lost its schedule run receipt: %+v, %v", runs, err)
+			}
+			if candidates, err := e.Store().StartupRecoveryCandidates(t.Context(), time.Now(), 3); err != nil || len(candidates) != 0 {
+				t.Fatalf("binding failure left recoverable work: %+v, %v", candidates, err)
+			}
+			var calls int64
+			if err := e.Store().DB().Model(&store.LLMCall{}).Where("thread_id = ?", thread).Count(&calls).Error; err != nil || calls != 0 {
+				t.Fatalf("failed binding called a model: %d %v", calls, err)
+			}
+		})
 	}
 }
 

@@ -24,6 +24,9 @@ func TestMapErrAndFmtErr(t *testing.T) {
 	if mapErr("1", "relay", "s", store.ErrNotFound).Code != "not_found" {
 		t.Fatal("not_found")
 	}
+	if got := mapErr("1", "relay", "s", store.ErrGoalAdmissionChanged); got.OK || got.Code != "goal_changed" || got.Error != store.ErrGoalAdmissionChanged.Error() {
+		t.Fatalf("goal admission conflict lost its category: %+v", got)
+	}
 	other := mapErr("1", "relay", "s", errors.New("boom"))
 	if other.OK || other.Error != "boom" {
 		t.Fatalf("%+v", other)

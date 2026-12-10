@@ -297,6 +297,7 @@ def prepare_linux_publication(root, version, source_sha, files, remote_assets):
     delivery = read_json(Path(os.environ.get('DELIVERY_STATE', home() / 'issue-automation/delivery-state.json')), {})
     batch, _ = delivery_batch(delivery, version, source_sha)
     accepted = (batch or {}).get('release_linux_validation')
+    digests = {}
     for asset in files:
         remote = remote_assets.get(asset.name)
         if remote is not None:
@@ -308,6 +309,7 @@ def prepare_linux_publication(root, version, source_sha, files, remote_assets):
                      '--dir', str(asset.parent)], cwd=root)
             if not asset.is_file() or digest != 'sha256:' + sha256(asset):
                 raise ValueError('Retained Linux archive differs from published bytes; refusing rebuild/overwrite')
+            digests[asset.name] = digest.removeprefix('sha256:')
         else:
             arch = asset.name.removesuffix('.tar.gz').rsplit('-', 1)[1]
             entries = accepted.get('assets') if isinstance(accepted, dict) else None
@@ -324,7 +326,9 @@ def prepare_linux_publication(root, version, source_sha, files, remote_assets):
                         'preparation_power_loss', 'trial_power_loss', 'committed_power_loss', 'supervisor_failure',
                         'pairing_refusal', 'listener_ownership'))):
                 raise ValueError('The accepted Linux archive lacks verified NAS recovery scenarios')
+            digests[asset.name] = receipt['asset_sha256']
         validate_archive(asset)
+    return digests
 
 
 def prepare_windows_publication(root, version, source_sha, files, remote_assets):
@@ -333,14 +337,15 @@ def prepare_windows_publication(root, version, source_sha, files, remote_assets)
     batch, _ = delivery_batch(delivery, version)
     batch = batch or {}
     has_receipt = 'release_windows_validation' in batch
-    if not (has_receipt or batch.get('windows') == 'ready_for_publication'
-            or any(p.name in remote_assets for p in files)):
-        return False  # Legacy unaccepted build path; native admission still applies.
+    if not (has_receipt or any(p.name in remote_assets for p in files)
+            or retained_installer_required(batch, 'windows')):
+        return None  # Legacy unaccepted build path; native admission still applies.
     accepted = batch.get('release_windows_validation')
     if has_receipt and (not isinstance(accepted, dict) or batch.get('source_sha') != source_sha
             or accepted.get('status') != 'passed' or accepted.get('version') != version
             or accepted.get('source_sha') != source_sha):
         raise ValueError('The accepted Windows receipt differs from this version/source')
+    digests = {}
     for asset in files:
         arch = asset.stem.rsplit('-', 1)[1]
         entries = accepted.get('assets') if isinstance(accepted, dict) else None
@@ -359,13 +364,45 @@ def prepare_windows_publication(root, version, source_sha, files, remote_assets)
             if (not asset.is_file() or digest != 'sha256:' + sha256(asset)
                     or (has_receipt and sha256(asset) != receipt.get('asset_sha256'))):
                 raise ValueError('Retained Windows archive differs from published bytes')
+            digests[asset.name] = digest.removeprefix('sha256:')
         else:
             if (not isinstance(receipt, dict) or receipt.get('status') != 'passed'
                     or receipt.get('arch') != arch or receipt.get('asset_name') != asset.name
                     or not asset.is_file() or sha256(asset) != receipt.get('asset_sha256')):
                 raise ValueError('The accepted Windows archive is missing or differs from native evidence')
+            digests[asset.name] = receipt['asset_sha256']
         validate_windows_zip(asset)
+    return digests
+
+
+def retained_installer_required(batch, platform):
+    """Recognize finalized worksets after selection or partial publication."""
+    if 'finalized_workset' not in batch:
+        return batch.get(platform) == 'ready_for_publication'
+    workset = batch['finalized_workset']
+    platforms = workset.get('platforms_to_release') if isinstance(workset, dict) else None
+    if not isinstance(platforms, list) or platform not in platforms:
+        raise ValueError(f'{platform} is outside the finalized release workset')
     return True
+
+
+def prepare_single_installer(version, source_sha, platform, asset):
+    delivery = read_json(Path(os.environ.get('DELIVERY_STATE', home() / 'issue-automation/delivery-state.json')), {})
+    batch, _ = delivery_batch(delivery, version)
+    batch = batch or {}
+    receipt_key, name, evidence = {
+        'android': ('release_android_validation', 'Android', 'native-device'),
+        'macos': ('release_native_validation', 'macOS', 'native-window'),
+    }[platform]
+    if receipt_key not in batch and not retained_installer_required(batch, platform):
+        return None
+    receipt = batch.get(receipt_key)
+    if (not isinstance(receipt, dict) or batch.get('source_sha') != source_sha
+            or receipt.get('status') != 'passed' or receipt.get('version') != version
+            or receipt.get('source_sha') != source_sha or receipt.get('asset_name') != asset.name
+            or not asset.is_file() or sha256(asset) != receipt.get('asset_sha256')):
+        raise ValueError(f'The accepted {name} package is missing or differs from {evidence} evidence')
+    return {asset.name: receipt['asset_sha256']}
 
 
 def github_platform(root, version, source_sha, platform, state, *, urgent_reason=None):
@@ -384,11 +421,12 @@ def github_platform(root, version, source_sha, platform, state, *, urgent_reason
     remote = run(['gh', 'api', '--paginate', '--slurp', 'repos/{owner}/{repo}/releases'], cwd=root)
     matches = [r for page in json.loads(remote) for r in page if r['tag_name'] == 'v' + version]
     remote_assets = {a['name']: a for a in matches[0]['assets']} if matches else {}
-    if platform == 'windows' and prepare_windows_publication(root, version, source_sha, files, remote_assets):
-        pass
+    if platform == 'windows':
+        digests = prepare_windows_publication(root, version, source_sha, files, remote_assets)
     elif platform == 'linux':
-        prepare_linux_publication(root, version, source_sha, files, remote_assets)
+        digests = prepare_linux_publication(root, version, source_sha, files, remote_assets)
     elif all(p.name in remote_assets for p in files):
+        digests = {}
         for p in files:
             digest = remote_assets[p.name].get('digest')
             if not digest or not digest.startswith('sha256:'):
@@ -397,47 +435,29 @@ def github_platform(root, version, source_sha, platform, state, *, urgent_reason
                 run(['gh', 'release', 'download', 'v' + version, '--pattern', p.name, '--dir', str(p.parent)], cwd=root)
             if digest != 'sha256:' + sha256(p):
                 raise ValueError('Retained installer differs from published asset; refusing rebuild/overwrite')
+            digests[p.name] = digest.removeprefix('sha256:')
     else:
-        delivery = read_json(Path(os.environ.get('DELIVERY_STATE', home() / 'issue-automation/delivery-state.json')), {})
-        batch, _ = delivery_batch(delivery, version, None if platform == 'android' else source_sha)
-        native = (batch or {}).get('release_native_validation', {}) if platform == 'macos' else {}
-        if platform == 'android' and ('release_android_validation' in (batch or {})
-                or (batch or {}).get('android') == 'ready_for_publication'):
-            asset = files[0]
-            accepted = (batch or {}).get('release_android_validation')
-            if (not isinstance(accepted, dict) or batch.get('source_sha') != source_sha
-                    or accepted.get('status') != 'passed'
-                    or accepted.get('version') != version or accepted.get('source_sha') != source_sha
-                    or accepted.get('asset_name') != asset.name or not asset.is_file()
-                    or sha256(asset) != accepted.get('asset_sha256')):
-                raise ValueError('The accepted Android package is missing or differs from native-device evidence')
-        elif platform == 'macos' and (native or (batch or {}).get('macos') == 'ready_for_publication'):
-            asset = files[0]
-            if (native.get('status') != 'passed' or native.get('version') != version
-                    or native.get('source_sha') != source_sha or native.get('asset_name') != asset.name
-                    or not asset.is_file() or sha256(asset) != native.get('asset_sha256')):
-                raise ValueError('The accepted macOS package is missing or differs from native-window evidence')
-        else:
-            if platform == 'macos':
-                target = 'desktop-release'
-            elif platform == 'windows':
-                target = 'windows-release'
-            else:
-                target = 'mobile-android-release'
-            env = dict(os.environ, ANDROID_ARTIFACT='apk')
-            run(['make', target, f'VERSION={version}'], cwd=root, env=env)
-            if run(['git', 'status', '--porcelain'], cwd=root):
-                raise ValueError('Build changed tracked source; refusing upload')
-        if platform == 'macos':
-            validate_macos_zip(files[0])
-        elif platform == 'windows':
+        digests = prepare_single_installer(version, source_sha, platform, files[0])
+    if digests is None:
+        target = {'macos': 'desktop-release', 'windows': 'windows-release',
+                  'android': 'mobile-android-release'}[platform]
+        env = dict(os.environ, ANDROID_ARTIFACT='apk')
+        run(['make', target, f'VERSION={version}'], cwd=root, env=env)
+        if run(['git', 'status', '--porcelain'], cwd=root):
+            raise ValueError('Build changed tracked source; refusing upload')
+        if platform == 'windows':
             for path in files:
                 validate_windows_zip(path)
+    if platform == 'macos' and files[0].name not in remote_assets:
+        validate_macos_zip(files[0])
     if source_preflight(root, version, (platform,), urgent_reason=urgent_reason) != source_sha:
         raise ValueError('Source changed during platform build')
-    run(['go', 'run', './internal/release/cmd', '-version', version, '-dir', str(root / 'bin'),
-         '-platform', platform, '-target', source_sha], cwd=ROOT)
-    return {'status': 'published', 'digests': {p.name: sha256(p) for p in files}}
+    upload = ['go', 'run', './internal/release/cmd', '-version', version, '-dir', str(root / 'bin'),
+              '-platform', platform, '-target', source_sha]
+    if digests is not None:
+        upload.extend(['-expected-sha256', json.dumps(digests, sort_keys=True)])
+    run(upload, cwd=ROOT)
+    return {'status': 'published', 'digests': digests if digests is not None else {p.name: sha256(p) for p in files}}
 
 
 def record_installer(version, source_sha, platform, result):

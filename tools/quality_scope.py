@@ -1,0 +1,88 @@
+"""Select repository checks for the exact Git candidate under review."""
+
+import argparse
+from fnmatch import fnmatchcase
+from pathlib import PurePosixPath
+import subprocess
+
+from model_check import CASES, MODELS, ROOT
+
+
+# Protocol-critical code paths select the models that describe their behavior.
+PROTOCOL_PATHS = {
+    "continuation-admission": ("internal/engine/start_turn*.go", "internal/engine/goal*.go",
+                               "internal/engine/schedule*.go", "internal/engine/turn_admission*.go",
+                               "internal/store/*turn_admission*.go"),
+    "lifecycle": ("cmd/zwai/engine*go", "internal/engine/restart*.go", "internal/engine/restore*.go",
+                  "internal/remote/startup*.go", "internal/engine/start_turn*.go",
+                  "internal/server/presence*.go"),
+    "phone-watch-replay": ("internal/remote/*watch*.go", "internal/remote/*followup*.go",
+                          "internal/remote/*snapshot*.go", "mobile/src/lib/session*.ts",
+                          "mobile/src/lib/phone-turn*.ts"),
+    "plan-mode-admission": ("frontend/src/store/*plan*.ts", "internal/engine/*plan*.go",
+                            "internal/store/*admission*.go"),
+    "stream": ("internal/store/event*.go", "internal/engine/rewind*.go",
+               "frontend/src/store/*replay*.ts", "mobile/src/lib/session*.ts"),
+}
+STARTUP_PATHS = ("cmd/zwai/engine*go", "internal/app/*startup*.go", "internal/engine/restart*.go",
+                 "internal/engine/restore*.go", "internal/engine/start_turn*.go",
+                 "internal/store/startup_recovery*.go", "internal/store/*turn_admission*.go",
+                 "internal/engine/turn_admission*.go")
+
+
+def changed_paths(base: str) -> set[str]:
+    if not base or base == "0" * 40:
+        base = "HEAD^1"
+    # Treat renamed paths as a deletion and an addition. The old path may
+    # still determine which contract needs to be checked.
+    base_sha = subprocess.check_output(["git", "rev-parse", "--verify", "--end-of-options",
+                                        f"{base}^{{commit}}"], cwd=ROOT, text=True).strip()
+    output = subprocess.check_output(["git", "diff", "--name-only", "--no-renames", "-z",
+                                      base_sha, "HEAD", "--"], cwd=ROOT)
+    return {path.decode("utf-8", errors="surrogateescape") for path in output.split(b"\0") if path}
+
+
+def scope(paths: set[str], *, full: bool = False) -> dict[str, bool | str]:
+    def matches(*patterns: str) -> bool:
+        return any(fnmatchcase(path, pattern) for path in paths for pattern in patterns)
+
+    infra = matches(".github/workflows/quality.yml", "tools/quality_scope.py", "tools/test_quality_scope.py", "Makefile")
+    release = full or matches("tools/release*.py", "tools/test_release*.py", "internal/release/*",
+                              "tools/native_macos_case.py", "tools/test_native_macos_case.py")
+    go = full or infra or release or matches("*.go", "go.mod", "go.sum", "Makefile")
+    pc = full or infra or matches("frontend/*", "internal/server/*", "internal/engine/*plan*.go",
+                                  "internal/engine/start_turn*.go")
+    phone = full or infra or matches("mobile/*", "frontend/src/*", "internal/remote/*",
+                                     "internal/engine/followup*.go")
+    direct_models = {name for name, model in MODELS.items()
+                     if model.spec.relative_to(ROOT).as_posix() in paths}
+    # A changed shared model config can affect its accompanying specification.
+    config_stems = {PurePosixPath(path).with_suffix("").as_posix() for path in paths
+                    if path.startswith("models/") and path.endswith(".cfg")}
+    direct_models.update(name for name, model in MODELS.items()
+                         if model.spec.relative_to(ROOT).with_suffix("").as_posix() in config_stems)
+    selected = direct_models | {name for name, patterns in PROTOCOL_PATHS.items() if matches(*patterns)}
+    all_models = full or (matches("tools/model_check.py") and not direct_models)
+    return {
+        "go": go,
+        "pc": pc,
+        "phone": phone,
+        "startup": full or matches(*STARTUP_PATHS),
+        "tools": full or infra or matches("tools/*.py", "docs/*", "*.md"),
+        "release": release,
+        "model_cases": " ".join(case.name for case in CASES if all_models or case.model in selected),
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--base", default="")
+    parser.add_argument("--full", action="store_true")
+    args = parser.parse_args()
+    checks = scope(set() if args.full else changed_paths(args.base), full=args.full)
+    for key, value in checks.items():
+        print(f"{key}={str(value).lower() if isinstance(value, bool) else value}")
+
+
+if __name__ == "__main__":
+    main()

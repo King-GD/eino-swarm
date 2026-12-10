@@ -282,6 +282,7 @@ type Response struct {
 	Put                      *PutView                   `json:"put,omitempty"`
 	Groups                   []ThreadGroup              `json:"groups,omitempty"`
 	Followups                *[]FollowupView            `json:"followups,omitempty"`
+	FollowupSnapshot         *engine.FollowupSnapshot   `json:"followup_snapshot,omitempty"`
 	Delivery                 *DeliveryView              `json:"delivery,omitempty"`
 	Clients                  *ClientCatalog             `json:"clients,omitempty"`
 	Files                    []FileView                 `json:"files,omitempty"`
@@ -388,15 +389,16 @@ type PutView struct {
 
 type WatchStatus struct {
 	*engine.GoalVerificationUpdate
-	RetryableTurnID  string          `json:"retryable_turn_id,omitempty"`
-	Running          bool            `json:"running,omitempty"`
-	TurnID           string          `json:"turn_id,omitempty"`
-	GraphReplayMode  string          `json:"graph_replay_mode,omitempty"`
-	AwaitingAnswer   bool            `json:"awaiting_answer,omitempty"`
-	AwaitingContinue bool            `json:"awaiting_continue"`
-	Waiting          bool            `json:"waiting,omitempty"`
-	Wake             *WakeView       `json:"wake,omitempty"`
-	Followups        *[]FollowupView `json:"followups,omitempty"`
+	RetryableTurnID  string                   `json:"retryable_turn_id,omitempty"`
+	Running          bool                     `json:"running,omitempty"`
+	TurnID           string                   `json:"turn_id,omitempty"`
+	GraphReplayMode  string                   `json:"graph_replay_mode,omitempty"`
+	AwaitingAnswer   bool                     `json:"awaiting_answer,omitempty"`
+	AwaitingContinue bool                     `json:"awaiting_continue"`
+	Waiting          bool                     `json:"waiting,omitempty"`
+	Wake             *WakeView                `json:"wake,omitempty"`
+	Followups        *[]FollowupView          `json:"followups,omitempty"`
+	FollowupSnapshot *engine.FollowupSnapshot `json:"followup_snapshot,omitempty"`
 }
 
 // WakeView is the parked thread wait the phone paints. Prompt is clipped.

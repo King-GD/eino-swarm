@@ -1,0 +1,246 @@
+name: Quality
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quality-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  scope:
+    runs-on: ubuntu-24.04
+    outputs:
+      go: ${{ steps.scope.outputs.go }}
+      pc: ${{ steps.scope.outputs.pc }}
+      phone: ${{ steps.scope.outputs.phone }}
+      startup: ${{ steps.scope.outputs.startup }}
+      tools: ${{ steps.scope.outputs.tools }}
+      release: ${{ steps.scope.outputs.release }}
+      model_cases: ${{ steps.scope.outputs.model_cases }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: scope
+        name: Select checks for the merge candidate
+        shell: bash
+        env:
+          PUSH_BASE: ${{ github.event.before }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          case "$EVENT" in
+            workflow_dispatch) set -- --full ;;
+            push) set -- --base "$PUSH_BASE" ;;
+            *) set -- --base HEAD^1 ;;
+          esac
+          python3 -B tools/quality_scope.py "$@" | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
+
+  go:
+    needs: scope
+    if: needs.scope.outputs.go == 'true'
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.10'
+      - name: Format and vet
+        run: make fmt-check vet
+      - name: Focused boundary regressions
+        if: github.event_name != 'workflow_dispatch'
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/quality-go"
+          tests='^(TestFailedContinuation|TestAutomaticGoalCharges|Test.*Goal.*(Resume|Admission)|Test.*Schedule.*(Admission|Bind)|TestRestoredVisibleFinalCandidate|Test.*(ManagedExec|PlanAdmission)|Test.*Followup.*(Recovery|Backup|Samples|Snapshot)|TestDeletingAConversationWhileEmbedding|TestEmbeddingCommit|TestOpeningALegacyDatabase|TestFileRootRefreshes|TestWorkspaceHTTPSearch|TestPairedThreadSearchFindsOldBody)'
+          go test -race -cover -timeout 4m -run "$tests" \
+            ./internal/engine ./internal/store ./internal/search ./internal/remote ./internal/server \
+            2>&1 | tee "$RUNNER_TEMP/quality-go/focused.log"
+      - name: Check installer handoff
+        if: needs.scope.outputs.release == 'true' && github.event_name != 'workflow_dispatch'
+        run: go test -race -cover -timeout 3m ./internal/release/...
+      - name: Full Go race suite
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/quality-go"
+          go test -json -race -cover -timeout 25m ./... | tee "$RUNNER_TEMP/quality-go/test.jsonl"
+      - name: Actual engine cold startup
+        if: needs.scope.outputs.startup == 'true'
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/quality-go"
+          go test ./cmd/zwai -run '^(TestIndexedEngineStartupScalesWithPendingConversations|TestIndexedStartupProbeMeasuresHistoryAndGraphMetadataSeparately)$' \
+            -timeout 4m -count=1 -v 2>&1 | tee "$RUNNER_TEMP/quality-go/startup.log"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: go-quality-evidence
+          path: ${{ runner.temp }}/quality-go
+
+  clients:
+    needs: scope
+    if: needs.scope.outputs.pc == 'true' || needs.scope.outputs.phone == 'true'
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            mobile/package-lock.json
+      - name: Install both clients from their lockfiles
+        run: |
+          npm ci --include=dev --prefix frontend
+          npm ci --include=dev --prefix mobile
+      - name: Compile and test desktop and Web
+        if: needs.scope.outputs.pc == 'true'
+        working-directory: frontend
+        run: |
+          npm run build
+          npm test -- --maxWorkers=2
+      - name: Compile and test phone
+        if: needs.scope.outputs.phone == 'true'
+        working-directory: mobile
+        run: |
+          npm run lint
+          npm test -- --maxWorkers=2
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.10'
+      - name: Install desktop browser
+        if: needs.scope.outputs.pc == 'true'
+        working-directory: frontend
+        run: npx playwright install chromium
+      - name: Install phone browsers
+        if: needs.scope.outputs.phone == 'true'
+        working-directory: mobile
+        run: npx playwright install chromium webkit
+      - name: Desktop and Web browser checks
+        if: needs.scope.outputs.pc == 'true'
+        working-directory: frontend
+        env:
+          FULL: ${{ github.event_name == 'workflow_dispatch' }}
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/quality-browser"
+          export ZWAI_E2E_DATA_DIR
+          ZWAI_E2E_DATA_DIR=$(mktemp -d "$RUNNER_TEMP/zwai-pc.XXXXXX")
+          specs=()
+          if [[ "$FULL" != true ]]; then
+            specs=(plan.spec.ts task-workspace.spec.ts)
+          fi
+          npm run e2e -- "${specs[@]}" --retries=0 --output="$RUNNER_TEMP/quality-browser/pc" \
+            2>&1 | tee "$RUNNER_TEMP/quality-browser/pc.log"
+      - name: Phone browser checks
+        if: needs.scope.outputs.phone == 'true'
+        working-directory: mobile
+        env:
+          FULL: ${{ github.event_name == 'workflow_dispatch' }}
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/quality-browser"
+          specs=()
+          if [[ "$FULL" != true ]]; then
+            specs=(conversation-open.spec.ts engine-startup.spec.ts failed-turn-retry.spec.ts composer-layout.spec.ts)
+          fi
+          npm run e2e -- "${specs[@]}" --retries=0 --output="$RUNNER_TEMP/quality-browser/phone" \
+            2>&1 | tee "$RUNNER_TEMP/quality-browser/phone.log"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: browser-quality-evidence
+          path: ${{ runner.temp }}/quality-browser
+
+  models:
+    needs: scope
+    if: needs.scope.outputs.model_cases != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Check model states and known counterexamples
+        env:
+          MODEL_CASES: ${{ needs.scope.outputs.model_cases }}
+        shell: bash
+        run: |
+          read -r -a cases <<< "$MODEL_CASES"
+          python3 -B tools/model_check.py --fetch --out "$RUNNER_TEMP/quality-models" "${cases[@]}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: model-quality-evidence
+          path: ${{ runner.temp }}/quality-models
+
+  tools:
+    needs: scope
+    if: needs.scope.outputs.tools == 'true' || needs.scope.outputs.release == 'true'
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check documentation and validation wiring
+        run: |
+          python3 -B tools/docs_check.py
+          PYTHONPATH=tools python3 -B -m unittest test_quality_scope test_model_check.CaseTable
+      - name: Check publisher and native test harness
+        if: needs.scope.outputs.release == 'true' && github.event_name != 'workflow_dispatch'
+        env:
+          PYTHONPATH: tools
+        run: |
+          python3 -B -m unittest discover -s tools -p 'test_release*.py'
+          python3 -B -m unittest test_native_macos_case.NativeCaseTests.test_detached_engine_is_removed_but_unrelated_process_survives
+      - name: Full tooling suite
+        if: github.event_name == 'workflow_dispatch'
+        run: make docs-check
+
+  quality:
+    name: Quality gate
+    needs: [scope, go, clients, models, tools]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require selected checks to succeed
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          GO: ${{ needs.go.result }}
+          CLIENTS: ${{ needs.clients.result }}
+          MODELS: ${{ needs.models.result }}
+          TOOLS: ${{ needs.tools.result }}
+          EXPECT_GO: ${{ needs.scope.outputs.go == 'true' }}
+          EXPECT_CLIENTS: ${{ needs.scope.outputs.pc == 'true' || needs.scope.outputs.phone == 'true' }}
+          EXPECT_MODELS: ${{ needs.scope.outputs.model_cases != '' }}
+          EXPECT_TOOLS: ${{ needs.scope.outputs.tools == 'true' || needs.scope.outputs.release == 'true' }}
+        shell: bash
+        run: |
+          test "$SCOPE" = success
+          for outcome in "$EXPECT_GO:$GO" "$EXPECT_CLIENTS:$CLIENTS" "$EXPECT_MODELS:$MODELS" "$EXPECT_TOOLS:$TOOLS"; do
+            case "$outcome" in
+              true:success|false:success|false:skipped) ;;
+              *) printf 'Unexpected check outcome %s\n' "$outcome"; exit 1 ;;
+            esac
+          done

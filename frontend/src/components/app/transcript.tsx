@@ -296,7 +296,6 @@ export function Transcript({
                 key={sliceKey}
                 blocks={turnBlocks}
                 turn={turn}
-                revealIds={revealIds}
                 live={live}
                 shared={shared}
                 activity={live ? activity : undefined}

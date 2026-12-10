@@ -142,9 +142,12 @@ func (s *Store) ResetSequences() {
 	s.followupSeq = map[string]int64{}
 }
 
-// RebuildSearch recreates keyword documents from the conversations now stored.
-// Embedding rows are left as they are: a restore already copied them.
+// RebuildSearch recreates keyword documents and prunes orphaned vectors that
+// may have been copied by a restore.
 func (s *Store) RebuildSearch() error {
+	if err := s.pruneOrphanSearchChunks(); err != nil {
+		return err
+	}
 	return s.rebuildAllSearch()
 }
 

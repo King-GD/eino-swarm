@@ -70,13 +70,9 @@ func (rt *runtime) continueGoal(status string) {
 		rt.engine.holdGoalIdle(rt.threadID)
 		return
 	}
-	next := th.GoalAutoTurns + 1
-	if err := rt.engine.store.UpdateThread(rt.threadID, map[string]any{
-		"goal_auto_turns": next,
-	}); err != nil {
-		rt.engine.log.Warn("could not count a goal auto-continue",
-			"thread", rt.threadID, "err", err)
-		return
+	goal := &store.GoalTurnAdmission{Expected: *th}
+	if last != nil {
+		goal.Predecessor = last.ID
 	}
 
 	rt.engine.compactBeforeGoalContinue(rt.threadID)
@@ -84,7 +80,7 @@ func (rt *runtime) continueGoal(status string) {
 	var startErr error
 	for attempt := 0; attempt < 8; attempt++ {
 		_, startErr = rt.engine.StartTurnInput(rt.threadID, UserInput{
-			Text: GoalContinueText(), ContinueGoal: true,
+			Text: GoalContinueText(), ContinueGoal: true, goalAdmission: goal,
 		})
 		if startErr == nil {
 			return
@@ -98,13 +94,7 @@ func (rt *runtime) continueGoal(status string) {
 		}
 		time.Sleep(time.Duration(20*(attempt+1)) * time.Millisecond)
 	}
-	if revert := rt.engine.store.UpdateThread(rt.threadID, map[string]any{
-		"goal_auto_turns": th.GoalAutoTurns,
-	}); revert != nil {
-		rt.engine.log.Warn("could not revert a failed goal auto-continue count",
-			"thread", rt.threadID, "err", revert)
-	}
-	if !errors.Is(startErr, ErrBusy) {
+	if !errors.Is(startErr, ErrBusy) && !errors.Is(startErr, store.ErrGoalAdmissionChanged) {
 		rt.engine.log.Warn("could not auto-continue the standing objective",
 			"thread", rt.threadID, "err", startErr)
 	}

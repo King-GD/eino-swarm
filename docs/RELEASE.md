@@ -145,15 +145,24 @@ window.
 
 Installer upload does not replace the native installation/window/device acceptance
 required for each candidate. Run project checks and native acceptance before release.
+For batches with a finalized workset, prepare the required macOS, Android and
+Windows installers with the build commands above, then record native acceptance
+for those exact files. `make release` requires matching evidence for each new
+asset before uploading and uses the retained files in `bin/`. An asset already
+public is recovered by verifying its remote digest. Historical batches without a
+finalized workset retain their existing build path and receipt checks.
+The uploader passes the verified digests to the Go publisher, which copies the
+selected files to private temporary storage and verifies the copied bytes before
+starting GitHub commands. Only those copies are sent to GitHub.
+
 For Mac, inspect the extracted `zwai.app` in the guest's Finder: the visible mark comes
 from `Contents/Resources/AppIcon.icns` selected by `CFBundleIconFile` in
 `Info.plist`. The Dock icon supplied to Wails is a separate runtime path.
 `tools/release.py` rejects a new ZIP without those installer resources before upload.
-If the allocated batch records a passed macOS native-window receipt for the exact
-version, source SHA, asset name and SHA-256, keep that accepted ZIP in `bin/`.
-The release entry verifies and uploads that file without rebuilding it; a missing
-or changed ZIP stops macOS publication. An allocated batch marked
-`ready_for_publication` also requires this exact receipt.
+Record the macOS native-window receipt in `release_native_validation` with
+`status: "passed"`, version, full source SHA, asset name and SHA-256. A malformed
+receipt, a missing or changed ZIP, or a `ready_for_publication` batch without a
+valid receipt stops macOS publication.
 For Android, record the exact device-accepted APK in the allocated batch's
 `release_android_validation` object: `status: "passed"`, `version`, full
 `source_sha`, `asset_name` and `asset_sha256`. Keep that file at
@@ -163,8 +172,7 @@ same-version batch receipt. A present malformed/conflicting receipt, a
 missing/changed file, or batch `android: "ready_for_publication"` without a
 matching receipt refuses Android upload. The receipt records prior installation,
 upgrade/signature and behavior acceptance; the hash check does not perform or
-replace those checks. A still-pending batch without this receipt retains the
-existing build entry. Existing public APKs retain their remote-digest retry rule.
+replace those checks. Existing public APKs retain their remote-digest retry rule.
 
 For Windows, `release_windows_validation` uses top-level `status: "passed"`,
 `version`, `source_sha`, and `assets` keyed by `amd64` and `arm64`. Each entry
@@ -172,9 +180,9 @@ binds `status: "passed"`, `arch`, `asset_name` and `asset_sha256`. Keep both
 accepted ZIPs in `bin/`: publication verifies their bytes and PE architectures
 without rebuilding. A ready batch without receipts or a conflicting receipt
 refuses upload. Partial-publication recovery verifies existing remote digests
-and requires matching native evidence for each new archive; it never rebuilds
-the already public architecture. Legacy batches without receipts retain their
-build path only before any Windows asset is public, subject to native admission.
+and requires matching native evidence for each new archive. The legacy build
+path applies only to batches without a finalized workset or receipt, before any
+Windows asset is public and subject to native admission.
 
 Platform errors are printed immediately; independent platforms continue. The command
 exits non-zero if a required platform fails or is waiting. No version is incremented

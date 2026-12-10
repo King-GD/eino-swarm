@@ -8,6 +8,21 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Goal continuation and scheduled checks commit their input before becoming
+  recoverable. A failed start retains the schedule error without leaving a
+  running turn.
+- Paired phones keep the latest follow-up queue across RPC replies and live
+  updates. Restoring or backing up the host blocks queue deletion. On PC, a late
+  plan implementation acknowledgement cannot reopen a finished turn or replace
+  the current conversation's status.
+- A deleted conversation cannot regain vectors from an in-flight embedding.
+  Opening or restoring a library removes orphaned search vectors. Concurrent
+  refreshes share one workspace scan at a time.
+- First uploads for finalized macOS, Android and Windows worksets require the
+  exact native-accepted installer. Invalid receipts refuse publication.
+
+- Desktop and Web builds compile again after removing a duplicate transcript
+  search property.
 - Semantic work-graph citations keep the full original event digest, so clipped
   passage windows stay available after write instead of being marked unavailable
   immediately.
@@ -18,6 +33,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   admitted (with envelope room); other tool event frames keep the 16 KiB bound.
 
 ### Added
+
+- The Quality workflow checks merge candidates with isolated build and test
+  jobs. Startup, paired browser and formal checks run for affected changes.
 
 - Work-graph sources include Gateway-hosted tool results when the completed
   `builtin_tool` receipt carries a citable body (`tool_result.v2` / `result`, or

@@ -137,6 +137,7 @@ func encodeEventPushStatus(path, sessionID, threadID string, ev store.Event, cfg
 				// other watch state when the combined queue exceeds one frame.
 				withoutFollowups := *st
 				withoutFollowups.Followups = nil
+				withoutFollowups.FollowupSnapshot = nil
 				st = &withoutFollowups
 				view = eventView(ev, cfg)
 				continue

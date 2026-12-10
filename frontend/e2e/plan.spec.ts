@@ -50,6 +50,54 @@ test("plan command drafts then implements", async ({ page }) => {
   )
 })
 
+test("a late plan implementation reply cannot restart a completed turn", async ({ page, request }) => {
+  await page.addInitScript(() => {
+    const fetch = window.fetch
+    window.fetch = async (...args) => {
+      const reply = await fetch(...args)
+      if (typeof args[0] === "string" && args[0].endsWith("/plan/implement")) {
+        const read = reply.json.bind(reply)
+        reply.json = async () => {
+          const body = await read()
+          // The request and store continuations run before this task.
+          setTimeout(() => { document.documentElement.dataset.implementationReply = "read" }, 0)
+          return body
+        }
+      }
+      return reply
+    }
+  })
+  await freshConversation(page)
+  const id = await page.locator('[data-testid="thread-row"][aria-current="true"]').getAttribute("data-id")
+  expect(id).toBeTruthy()
+  const staged = await request.patch("/api/threads/" + id, {
+    data: { plan_mode: true, plan_markdown: "# Plan\n\nImplement the approved change." },
+  })
+  expect(staged.ok()).toBe(true)
+  await reloadOpenConversation(page)
+
+  let release!: () => void
+  const held = new Promise<void>((resolve) => { release = resolve })
+  let startedTurn = ""
+  await page.route("**/api/threads/*/plan/implement", async (route) => {
+    const response = await route.fetch()
+    expect(response.ok()).toBe(true)
+    startedTurn = (await response.json()).turn.id as string
+    await held
+    await route.fulfill({ response })
+  }, { times: 1 })
+  try {
+    await page.getByTestId("plan-implement").click()
+    await expect.poll(() => startedTurn).not.toBe("")
+    await expect(page.getByTestId("transcript")).toContainText("The human accepted the plan. Execute it.")
+    await waitForIdle(page)
+  } finally {
+    release()
+  }
+  await expect(page.locator("html")).toHaveAttribute("data-implementation-reply", "read")
+  await expect(statusBadge(page)).toContainText("Idle")
+})
+
 test("a late question preview leaves one answered card and closes its form", async ({ page }) => {
   await page.addInitScript(() => {
     const listen = EventSource.prototype.addEventListener

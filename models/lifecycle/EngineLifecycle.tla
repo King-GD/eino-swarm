@@ -38,6 +38,7 @@ CONSTANTS
     SummaryUsesWriteBudget, \* a blocked tool consumes the time needed to save the final checkpoint
     ParkedNotCheckpointed,  \* handoff checkpoints running managers only
     HandoffIgnoresTransfer, \* a restart freezes an engine during backup or source replacement
+    DropFollowupWhileUnavailable, \* paired queue deletion bypasses the recovery/backup gate
     IgnoreHostUpdateHold,   \* idle exit ignores an admitted host-owned update
     IdleCountsOnlyManagers, \* idle load ignores parked workers, restoration and handoff
     ParkedAdmissionNonAtomic, \* choose/take drops the parked runtime before successor occupancy
@@ -329,6 +330,12 @@ HumanCancelsLaunch ==
 
 RestoringHere == IF RestoreBeforeListen THEN "booting" ELSE "restoring"
 
+(* Admission of the durable delete in remote.dispatch. Stop uses its own
+   ordered recovery path. A queue delete cannot use that exception. *)
+FollowupDropAllowed(e) ==
+    /\ eng[e] \in Watched
+    /\ DropFollowupWhileUnavailable \/ (eng[e] # "restoring" /\ (e # "old" \/ ~transfer))
+
 Publish ==
     /\ eng["new"] = "booting"
     /\ ~RestoreBeforeListen \/ restorePhase \in {"done", "owner_refused", "foreign_claimed", "panel_refused"}
@@ -562,6 +569,9 @@ ParkedSuccessorOwnsProject == successor # "foreign_claimed"
 WindowHasEngine == launcher = "opened" => Alive(target)
 
 HandoffRespectsTransfer == transfer => eng["old"] # "frozen"
+
+FollowupDropRequiresReady ==
+    \A e \in Engines : FollowupDropAllowed(e) => eng[e] # "restoring" /\ (e # "old" \/ ~transfer)
 
 HostUpdateKeepsEngine == updateHold => (Alive("old") /\ ~stopping["old"])
 
