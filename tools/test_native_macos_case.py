@@ -452,22 +452,38 @@ Path(os.environ['ZWAI_NATIVE_EVIDENCE'],'home.json').write_text(json.dumps(dict(
                                       "--data-dir", str(unrelated_data)], start_new_session=True)
         self.addCleanup(unrelated.wait)
         self.addCleanup(lambda: unrelated.poll() is None and unrelated.kill())
-        self.executable.write_text("#!" + sys.executable + "\nimport subprocess,sys,os,time\n"
-            "from pathlib import Path\n"
-            "p=subprocess.Popen([sys.executable,'-c','import signal,time; signal.signal(signal.SIGTERM,signal.SIG_IGN); time.sleep(120)',"
-            "'engine','--data-dir='+os.environ['ZWAI_HOME']],start_new_session=True)\n"
-            "Path(os.environ['ZWAI_HOME'],'engine-pid').write_text(str(p.pid))\ntime.sleep(120)\n")
-        scenario = """import os,time
+        engine = """import os, signal, time
 from pathlib import Path
-p=Path(os.environ['ZWAI_HOME'],'engine-pid')
-deadline=time.monotonic()+5
-while not p.exists() and time.monotonic()<deadline:
- time.sleep(.01)
-assert p.exists()
-Path(os.environ['ZWAI_NATIVE_EVIDENCE'],'engine-pid').write_text(p.read_text())
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+pid_file = Path(os.environ['ZWAI_HOME'], 'engine-pid')
+pending = pid_file.with_suffix('.tmp')
+pending.write_text(str(os.getpid()), encoding='ascii')
+pending.replace(pid_file)
+time.sleep(120)
+"""
+        self.executable.write_text(f"#!{sys.executable}\nimport os, subprocess, sys, time\n"
+            f"subprocess.Popen([sys.executable, '-c', {engine!r}, 'engine', "
+            "'--data-dir=' + os.environ['ZWAI_HOME']], start_new_session=True)\ntime.sleep(120)\n")
+        scenario = """import os, time
+from pathlib import Path
+pid_file = Path(os.environ['ZWAI_HOME'], 'engine-pid')
+deadline = time.monotonic() + 5
+while True:
+    try:
+        raw_pid = pid_file.read_text(encoding='ascii')
+    except FileNotFoundError:
+        if time.monotonic() >= deadline:
+            raise AssertionError('detached engine did not publish its ready PID') from None
+        time.sleep(.01)
+        continue
+    break
+assert raw_pid.isdecimal() and int(raw_pid) > 0, f'invalid detached engine PID: {raw_pid!r}'
+output = Path(os.environ['ZWAI_NATIVE_EVIDENCE'], 'engine-pid')
+with os.fdopen(os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w') as stream:
+    stream.write(raw_pid)
 """
         code, evidence, receipt = self.run_case(scenario)
-        self.assertEqual(code, 0)
+        self.assertEqual(code, 0, (receipt, (evidence / "scenario.stderr.log").read_text()))
         pid = int((evidence / "engine-pid").read_text())
         self.assertIsNone(runner.process_argv(pid))
         self.assertTrue(receipt["cleanup_complete"])

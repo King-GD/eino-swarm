@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/LubyRuffy/eino-swarm/internal/store"
@@ -55,8 +56,42 @@ func (e *Engine) ListFollowups(threadID string) ([]store.Followup, error) {
 	return e.store.ListFollowups(threadID)
 }
 
+// FollowupSnapshot orders queue reads from the current engine independently of
+// conversation event sequences, which do not change for every queue mutation.
+type FollowupSnapshot struct {
+	Epoch string `json:"epoch"`
+	Seq   uint64 `json:"seq"`
+}
+
+type followupSnapshotReader struct {
+	mu     sync.Mutex
+	latest FollowupSnapshot
+}
+
+// ReadFollowupSnapshot serializes sampling and numbering so a Watch push and
+// an RPC acknowledgement can be delivered in either order.
+func (e *Engine) ReadFollowupSnapshot(threadID string) ([]store.Followup, FollowupSnapshot, error) {
+	read := &e.followupReads
+	read.mu.Lock()
+	defer read.mu.Unlock()
+	rows, err := e.ListFollowups(threadID)
+	if err != nil {
+		return nil, FollowupSnapshot{}, err
+	}
+	if read.latest.Epoch == "" {
+		read.latest.Epoch = store.NewID("fqs_")
+	}
+	read.latest.Seq++
+	return rows, read.latest, nil
+}
+
 // DeleteFollowup drops one waiting message. Missing is not found.
 func (e *Engine) DeleteFollowup(threadID, id string) error {
+	release, err := e.beginAdmission()
+	if err != nil {
+		return err
+	}
+	defer release()
 	if _, err := e.store.GetThread(threadID); err != nil {
 		return err
 	}

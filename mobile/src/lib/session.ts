@@ -3,6 +3,7 @@ import { parseIterationConfirmation } from "./iteration-limit"
 import {
   OpEvent,
   OpReady,
+  type FollowupSnapshot,
   type RemoteEvent,
   type FollowupView,
   type HistoryWork,
@@ -36,6 +37,7 @@ export type PhoneView = {
   historyWork: HistoryWork[]
   detail: ThreadDetail | null
   followups: FollowupView[]
+  followupSnapshot?: FollowupSnapshot
 }
 
 export function emptyView(): PhoneView {
@@ -53,6 +55,22 @@ export function emptyView(): PhoneView {
     detail: null,
     followups: [],
   }
+}
+
+/** Queue snapshots travel through both RPC and Watch, independently of the
+ * chat sequence. A fresh Watch ready can establish a replacement engine. */
+export function withFollowupSnapshot(
+  view: PhoneView,
+  update: Pick<RemoteResponse, "followups" | "followup_snapshot"> | undefined,
+  ready = false,
+): PhoneView {
+  if (!update?.followups) return view
+  const incoming = update.followup_snapshot
+  const current = view.followupSnapshot
+  if (!incoming && current && !ready) return view
+  if (incoming && current && current.epoch !== incoming.epoch && !ready) return view
+  if (incoming && current?.epoch === incoming.epoch && current.seq >= incoming.seq) return view
+  return { ...view, followups: update.followups, followupSnapshot: incoming }
 }
 
 export function openView(detail: ThreadDetail): PhoneView {
@@ -161,7 +179,7 @@ function applyReady(view: PhoneView, resp: RemoteResponse): PhoneView {
   }
   const oldest = oldestOf(stored, lastSeq, Boolean(resp.more), view.oldestSeq)
   return releaseWatchQueue({
-    ...view,
+    ...withFollowupSnapshot(view, resp.status, true),
     lastSeq,
     retryableTurnId: resp.status?.retryable_turn_id,
     oldestSeq: resp.history_before ? Math.min(resp.history_before, oldest || Infinity) : oldest,
@@ -174,7 +192,6 @@ function applyReady(view: PhoneView, resp: RemoteResponse): PhoneView {
     blocks,
     historyWork: mergeHistoryWork(view.historyWork, resp.history_work ?? [], stored),
     detail,
-    followups: resp.status?.followups ?? view.followups,
   }, resp.seq)
 }
 
@@ -184,6 +201,7 @@ export function releaseWatchQueue(view: PhoneView, coveredThrough = 0): PhoneVie
   let next: PhoneView = { ...view, queued: [], caughtUp: true }
   for (const { event, status } of view.queued) {
     const covered = event.seq > 0 && event.seq <= coveredThrough
+    if (covered && status?.followup_snapshot) next = withFollowupSnapshot(next, status)
     next = applyLiveEvent(next, event, covered ? undefined : status, covered)
   }
   return next
@@ -219,20 +237,27 @@ function oldestOf(
 }
 
 function applyLiveEvent(view: PhoneView, ev: RemoteEvent, status?: WatchStatus, covered = false): PhoneView {
-  if (ev.seq > 0 && view.events.some((row) => row.seq === ev.seq || rewindRemoves(row, ev.seq, ev.turn_id))) return view
+  const cut = rewindCut(ev)
+  // A repeatedly received event does not repaint or change its owning turn.
+  // A fresh, separately versioned queue sample may accompany that same row.
+  const queue = status?.followup_snapshot ? withFollowupSnapshot(view, status) : undefined
+  // Stored rows are sorted and positive. A contiguous push beyond their tail
+  // cannot duplicate a stored row or be removed by an earlier rewind marker.
+  const append = !covered && !cut && ev.seq > 0 && ev.seq === view.lastSeq + 1 &&
+    ev.seq > (view.events.at(-1)?.seq ?? 0)
   // The sidecar already represents this row. Putting it in the page would
   // pull the Earlier cursor back to that older seq.
-  if (ev.seq > 0 && view.roster.some((row) => row.seq === ev.seq)) return view
-  const cut = rewindCut(ev)
+  if (ev.seq > 0 && (view.roster.some((row) => row.seq === ev.seq) ||
+      !append && view.events.some((row) => row.seq === ev.seq || rewindRemoves(row, ev.seq, ev.turn_id)))) return queue ?? view
   const historical = covered || ev.seq > 0 && ev.seq < view.lastSeq
   if (cut > 0) {
-    const next = applyRewind(view, ev, cut)
+    const next = applyRewind(queue ?? view, ev, cut)
     return next.detail && status && !historical
       ? { ...next, detail: applyGoalVerificationStatus(next.detail, status) }
       : next
   }
-  const events = rememberEvent(view.events, ev)
-  const roster = pageRoster(view.roster, events)
+  const events = append ? view.events.concat(ev) : rememberEvent(view.events, ev)
+  const roster = append ? view.roster : pageRoster(view.roster, events)
   const blocks = historical
     ? restoreStreaming(foldPage(events, roster), view.blocks)
     : applyEvent(view.blocks, ev)
@@ -249,7 +274,7 @@ function applyLiveEvent(view: PhoneView, ev: RemoteEvent, status?: WatchStatus, 
     if (ev.kind === "turn" || ev.kind === "done" || ev.kind === "failure_continued") retryableTurnId = undefined
   }
   return {
-    ...view,
+    ...(queue ?? withFollowupSnapshot(view, status)),
     retryableTurnId,
     lastSeq: ev.seq > view.lastSeq ? ev.seq : view.lastSeq,
     oldestSeq:
@@ -260,7 +285,6 @@ function applyLiveEvent(view: PhoneView, ev: RemoteEvent, status?: WatchStatus, 
     roster,
     blocks,
     detail,
-    followups: status?.followups ?? view.followups,
   }
 }
 

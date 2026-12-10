@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -31,6 +32,8 @@ type Options struct {
 	Dir      string
 	Platform string // empty requires both installers; android or macos permits independent delivery
 	Target   string // verified source SHA, supplied by the unified release preflight
+	// ExpectedSHA256 pins selected installer basenames to accepted or public bytes.
+	ExpectedSHA256 map[string]string
 	// Run executes a command. Nil uses exec.Command.
 	Run func(name string, args ...string) (string, error)
 	// LookPath finds gh. Nil uses exec.LookPath.
@@ -96,6 +99,20 @@ func Publish(opts Options) error {
 	if err != nil {
 		return err
 	}
+	if opts.ExpectedSHA256 != nil {
+		if opts.Platform != "macos" && len(opts.ExpectedSHA256) != len(files) {
+			return errors.New("expected SHA-256 must identify every installer for the selected platform")
+		}
+		dir, err := os.MkdirTemp("", "zwai-release-assets-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(dir)
+		files, err = stageAcceptedAssets(dir, files, opts.ExpectedSHA256)
+		if err != nil {
+			return err
+		}
+	}
 	tag := "v" + update.Canonical(opts.Version)
 	run := opts.Run
 	if run == nil {
@@ -128,6 +145,49 @@ func Publish(opts Options) error {
 		}
 	}
 	return verify(run, tag, files)
+}
+
+// Stage only the pinned files. The caller may have kept other macOS architectures
+// in bin, and the original path can change before gh opens it.
+func stageAcceptedAssets(dir string, paths []string, expected map[string]string) ([]string, error) {
+	var staged []string
+	for _, path := range paths {
+		name := filepath.Base(path)
+		digest, selected := expected[name]
+		if !selected {
+			continue
+		}
+		target := filepath.Join(dir, name)
+		if err := copyAcceptedAsset(path, target, digest); err != nil {
+			return nil, err
+		}
+		staged = append(staged, target)
+	}
+	if len(staged) == 0 || len(staged) != len(expected) {
+		return nil, errors.New("expected SHA-256 names must match the selected installers")
+	}
+	return staged, nil
+}
+
+func copyAcceptedAsset(path, target, expected string) error {
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	output, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	digest := sha256.New()
+	_, copyErr := io.Copy(io.MultiWriter(output, digest), file)
+	if err := errors.Join(copyErr, output.Close()); err != nil {
+		return err
+	}
+	if actual := hex.EncodeToString(digest.Sum(nil)); actual != expected {
+		return fmt.Errorf("%s differs from expected SHA-256 before upload", filepath.Base(path))
+	}
+	return nil
 }
 
 func releaseExists(run func(string, ...string) (string, error), tag string) (bool, error) {

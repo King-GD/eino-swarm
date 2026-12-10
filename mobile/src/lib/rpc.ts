@@ -184,6 +184,8 @@ export type FollowupView = {
   attachments?: number
 }
 
+export type FollowupSnapshot = { epoch: string; seq: number }
+
 export type ThreadGroup = {
   id: string
   threads?: ThreadView[]
@@ -295,6 +297,7 @@ export type WatchStatus = {
   waiting?: boolean
   wake?: WakeView
   followups?: FollowupView[]
+  followup_snapshot?: FollowupSnapshot
   goal_verification?: GoalVerificationProgress | null
 }
 
@@ -437,6 +440,7 @@ export type RemoteResponse = EngineStartup & {
   put?: { id: string; name?: string; ready: boolean; kind?: string }
   groups?: ThreadGroup[]
   followups?: FollowupView[]
+  followup_snapshot?: FollowupSnapshot
   delivery?: { turn_id?: string; steer_seq?: number; preempted?: boolean }
   clients?: ClientCatalog
   client_view?: ClientView

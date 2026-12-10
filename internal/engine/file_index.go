@@ -27,6 +27,7 @@ type workspaceListing struct {
 type workspaceScan struct {
 	gen     uint64
 	done    chan struct{}
+	refresh bool
 	listing workspaceListing
 	err     error
 }
@@ -84,7 +85,7 @@ func (s *workspaceScans) stop() {
 	s.wg.Wait()
 }
 
-func (s *workspaceScans) drop(root string) {
+func (s *workspaceScans) refresh(root string, scan func(context.Context, string) (workspaceListing, error)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.initLocked()
@@ -93,6 +94,11 @@ func (s *workspaceScans) drop(root string) {
 	}
 	s.gen[root]++
 	delete(s.current, root)
+	if flight := s.flight[root]; flight != nil {
+		flight.refresh = true
+		return
+	}
+	s.startScanLocked(root, scan)
 }
 
 func (s *workspaceScans) dropAll() {
@@ -102,17 +108,13 @@ func (s *workspaceScans) dropAll() {
 	if s.stopped {
 		return
 	}
-	next := make(map[string]uint64, len(s.gen)+len(s.current))
-	for root, gen := range s.gen {
-		next[root] = gen + 1
+	for root := range s.gen {
+		s.gen[root]++
 	}
-	for root := range s.current {
-		if _, ok := next[root]; !ok {
-			next[root] = 1
-		}
+	for _, flight := range s.flight {
+		flight.refresh = false
 	}
-	s.gen = next
-	s.current = map[string]*workspaceScan{}
+	clear(s.current)
 }
 
 func (s *workspaceScans) paths(ctx context.Context, root *os.Root, scan func(context.Context, string) (workspaceListing, error)) ([]string, error) {
@@ -135,58 +137,72 @@ func (s *workspaceScans) paths(ctx context.Context, root *os.Root, scan func(con
 }
 
 func (s *workspaceScans) scan(ctx context.Context, root string, scan func(context.Context, string) (workspaceListing, error), stale *workspaceScan) (*workspaceScan, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	s.mu.Lock()
-	s.initLocked()
-	if s.stopped {
-		err := s.ctx.Err()
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		s.mu.Lock()
+		s.initLocked()
+		if s.stopped {
+			err := s.ctx.Err()
+			s.mu.Unlock()
+			return nil, err
+		}
+		want := s.gen[root]
+		if cur := s.current[root]; cur != nil && cur != stale && cur.gen == want {
+			s.mu.Unlock()
+			return cur, nil
+		}
+		flight := s.flight[root]
+		if flight == nil {
+			flight = s.startScanLocked(root, scan)
+		}
 		s.mu.Unlock()
-		return nil, err
-	}
-	want := s.gen[root]
-	if cur := s.current[root]; cur != nil && cur != stale && cur.gen == want {
+
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-flight.done:
+		}
+		s.mu.Lock()
+		superseded := s.gen[root] != flight.gen
 		s.mu.Unlock()
-		return cur, nil
+		if superseded {
+			continue
+		}
+		if flight.err != nil {
+			return nil, flight.err
+		}
+		return flight, nil
 	}
-	if f := s.flight[root]; f != nil && f.gen == want {
-		s.mu.Unlock()
-		return waitWorkspaceScan(ctx, f)
-	}
-	f := &workspaceScan{gen: want, done: make(chan struct{})}
-	s.flight[root] = f
+}
+
+func (s *workspaceScans) startScanLocked(root string, scan func(context.Context, string) (workspaceListing, error)) *workspaceScan {
+	gen := s.gen[root]
+	s.gen[root] = gen // Track even the first generation for a concurrent dropAll.
+	flight := &workspaceScan{gen: gen, done: make(chan struct{})}
+	s.flight[root] = flight
 	scanCtx := s.ctx
 	s.wg.Add(1)
-	s.mu.Unlock()
 
 	go func() {
 		defer s.wg.Done()
 		listing, err := scan(scanCtx, root)
 		s.mu.Lock()
-		f.listing, f.err = listing, err
-		if err == nil && !s.stopped && s.gen[root] == want {
-			s.current[root] = f
+		defer s.mu.Unlock()
+		flight.listing, flight.err = listing, err
+		delete(s.flight, root)
+		if !s.stopped {
+			if flight.refresh {
+				// All invalidations during the old walk share this successor.
+				s.startScanLocked(root, scan)
+			} else if err == nil && s.gen[root] == gen {
+				s.current[root] = flight
+			}
 		}
-		if s.flight[root] == f {
-			delete(s.flight, root)
-		}
-		close(f.done)
-		s.mu.Unlock()
+		close(flight.done)
 	}()
-	return waitWorkspaceScan(ctx, f)
-}
-
-func waitWorkspaceScan(ctx context.Context, f *workspaceScan) (*workspaceScan, error) {
-	select {
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case <-f.done:
-		if f.err != nil {
-			return nil, f.err
-		}
-		return f, nil
-	}
+	return flight
 }
 
 func (e *Engine) scanListed(ctx context.Context, root string) (workspaceListing, error) {
@@ -202,10 +218,7 @@ func (e *Engine) invalidateFileScan(root string) {
 	if root == "" {
 		return
 	}
-	e.fileScans.drop(root)
-	go func() {
-		_, _ = e.fileScans.scan(context.Background(), root, e.scanListed, nil)
-	}()
+	e.fileScans.refresh(root, e.scanListed)
 }
 
 func scanListedPaths(ctx context.Context, workspace string) (workspaceListing, error) {

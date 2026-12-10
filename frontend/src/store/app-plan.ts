@@ -41,6 +41,7 @@ export function planAskActions(
   get: () => PlanHost,
   deps: {
     currentThread: () => Promise<string | undefined>
+    openGeneration: () => number
     fail: (e: unknown) => string
     withRunningClock: (
       status: ThreadStatus,
@@ -101,26 +102,33 @@ export function planAskActions(
     },
 
     implementPlan: async () => {
-      const id = get().activeId
+      const { activeId: id, meta, status: before } = get()
       if (!id) return
+      const generation = deps.openGeneration()
+      const ownsView = () => get().activeId === id && deps.openGeneration() === generation &&
+        get().meta?.data_generation === meta?.data_generation
       try {
-        const got = await api.implementPlan(id)
-        set((s) => ({
-          threads: setThreadRunning(
-            s.threads.map((t) =>
-              t.id === id ? { ...t, plan_mode: false } : t,
+        const { turn } = await api.implementPlan(id)
+        if (!ownsView()) return
+        set((s) => {
+          const current = s.status.turn_id
+          // The action starts a new turn. Its receipt cannot restart that
+          // turn after the stream has settled it or another turn owns the view.
+          if (current !== before.turn_id && current !== turn.id ||
+              !s.status.running && current === turn.id ||
+              s.transcript.turns.some((row) => row.id === turn.id && row.status !== "running")) return {}
+          return {
+            threads: setThreadRunning(
+              s.threads.map((t) => t.id === id ? { ...t, plan_mode: false } : t),
+              id,
+              true,
             ),
-            id,
-            true,
-          ),
-          status: deps.withRunningClock(s.status, {
-            turn_id: got.turn?.id,
-            started_at: got.turn?.started_at,
-          }),
-          error: undefined,
-        }))
+            status: deps.withRunningClock(s.status, { turn_id: turn.id, started_at: turn.started_at }),
+            error: undefined,
+          }
+        })
       } catch (e) {
-        set({ error: deps.fail(e) })
+        if (ownsView()) set({ error: deps.fail(e) })
       }
     },
 

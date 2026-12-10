@@ -59,6 +59,7 @@ export async function openPhoneThread(opts: {
     const watchBase = () => {
       const current = view()
       return replaceHistory ? { ...emptyView(), threadId: id, detail: current.detail,
+        followups: current.followups, followupSnapshot: current.followupSnapshot,
         queued: current.queued.filter(({ event }) => event.seq <= 0 || event.seq > (w.seq ?? 0)) } : current
     }
     // Older hosts ignore include_detail. Reuse their established watch and

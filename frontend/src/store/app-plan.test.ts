@@ -27,6 +27,7 @@ const fake = vi.hoisted(() => ({
   startFailure: undefined as Error | undefined,
   patchFailure: undefined as Error | undefined,
   acknowledgement: undefined as Promise<Turn> | undefined,
+  implementationAck: undefined as Promise<void> | undefined,
   threadGate: undefined as Promise<void> | undefined,
   probedThreads: [] as string[],
   threadStatuses: [] as ThreadStatus[],
@@ -129,6 +130,7 @@ vi.mock("@/lib/api", () => {
       implementPlan: async (id: string) => {
         fake.implements.push(id)
         fake.planMode = false
+        await fake.implementationAck
         return {
           turn: {
             id: "tn_imp",
@@ -180,6 +182,7 @@ beforeEach(() => {
   fake.startFailure = undefined
   fake.patchFailure = undefined
   fake.acknowledgement = undefined
+  fake.implementationAck = undefined
   fake.threadGate = undefined
   fake.probedThreads.length = 0
   fake.threadStatuses.length = 0
@@ -379,6 +382,41 @@ describe("plan and ask store", () => {
     expect(useApp.getState().threads[0]?.plan_mode).toBe(false)
     expect(useApp.getState().threads[0]?.running).toBe(true)
     expect(useApp.getState().status.running).toBe(true)
+  })
+
+  it("keeps the current conversation's live turn when another plan is acknowledged", async () => {
+    fake.planMode = true
+    await useApp.getState().boot()
+    await useApp.getState().openThread("th_old")
+    let release!: () => void
+    fake.implementationAck = new Promise<void>((resolve) => { release = resolve })
+    const implementation = useApp.getState().implementPlan()
+
+    fake.readyStatus = { running: true, turn_id: "turn-other" }
+    await useApp.getState().openThread("th_other")
+    release()
+    await implementation
+
+    expect(useApp.getState().activeId).toBe("th_other")
+    expect(useApp.getState().status).toMatchObject({ running: true, turn_id: "turn-other" })
+  })
+
+  it("keeps a finished plan idle when the implementation acknowledgement is late", async () => {
+    fake.planMode = true
+    await useApp.getState().boot()
+    await useApp.getState().openThread("th_old")
+    let release!: () => void
+    fake.implementationAck = new Promise<void>((resolve) => { release = resolve })
+    const implementation = useApp.getState().implementPlan()
+    const event = { thread_id: "th_old", turn_id: "tn_imp", agent_id: "manager", created_at: "2026-12-01T00:00:00Z" }
+    fake.onEvent?.({ ...event, kind: "plan_implemented", seq: 1 })
+    fake.onEvent?.({ ...event, kind: "done", seq: 2 })
+    expect(useApp.getState().status).toMatchObject({ running: false, turn_id: "tn_imp" })
+
+    release()
+    await implementation
+
+    expect(useApp.getState().status).toMatchObject({ running: false, turn_id: "tn_imp" })
   })
 
   it("posts structured answers for the card's exact turn", async () => {

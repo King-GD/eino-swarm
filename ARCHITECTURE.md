@@ -139,6 +139,20 @@ conversation/row and ignore another conversation's late response. Missing-record
 HTTP responses carry a request ID and matching safe WARN log
 (`internal/server/missing_record.go`); they do not terminate the model turn.
 
+Manual and automatic goal continuation and scheduled checks bind their input
+to the claimed Registry in the same SQLite transaction as the running turn.
+Budget changes and the manual resume receipt commit with goal admission.
+A failed scheduled admission retains the failed run and leaves no linked turn
+for startup recovery.
+
+Paired queue replies and Watch snapshots carry `followup_snapshot` with an
+engine epoch and increasing sequence. The phone orders snapshots within the
+selected link and conversation. Watch readiness can establish a new engine
+epoch. For older hosts, a late reply can remove its confirmed row but cannot
+replace a queue that changed while it was in flight. During startup recovery
+or a data transfer, Pairlink queue deletion uses the engine's mutation
+admission.
+
 Phone RPC and PC HTTP share the engine's project management methods. A
 project management write invalidates the sidebar catalog through the engine's
 `projects_revision` in `GET /api/meta`. The existing foreground sidebar poll
@@ -1621,6 +1635,14 @@ The project settings editor reads the current record when opened and omits an
 untouched description from its patch.
 
 ## Conversation search
+
+Embedding results commit as one update while the conversation still exists.
+Deleting a conversation and committing its vectors serialize at SQLite; a late
+provider response cannot recreate deleted data. Opening a legacy library or
+rebuilding a restored full library prunes previously orphaned vectors.
+Workspace searches share one in-flight walk per root. An invalidated walk may
+finish, then refreshes warm one successor for the newest requested generation.
+
 
 The desktop palette and the paired phone inbox query the same host
 search service. The phone keeps instant matches in its loaded rows and

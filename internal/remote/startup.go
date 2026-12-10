@@ -8,7 +8,7 @@ import (
 
 func requireStartupReady(eng *engine.Engine, op string) error {
 	switch strings.TrimSpace(op) {
-	case OpGraphMerge, OpGraphExtract, OpGraphEnrich, OpGraphCorrect, OpTaskPanelClose, OpSetProductMode, OpTranslateSelection, OpSideChat, OpProjectCreate, OpProjectUpdate, OpStart, OpSend, OpEditInput, OpRetryFailed, OpDeliver, OpSteer, OpPreempt, OpAnswer, OpContinue, OpRunNow, OpCancelWait, OpResumeGoal, OpFollowupSteer, OpTune, OpSetTimeouts, OpSetCompletionLimit, OpHostUpdateStart:
+	case OpGraphMerge, OpGraphExtract, OpGraphEnrich, OpGraphCorrect, OpTaskPanelClose, OpSetProductMode, OpTranslateSelection, OpSideChat, OpProjectCreate, OpProjectUpdate, OpStart, OpSend, OpEditInput, OpRetryFailed, OpDeliver, OpSteer, OpPreempt, OpAnswer, OpContinue, OpRunNow, OpCancelWait, OpResumeGoal, OpFollowupDrop, OpFollowupSteer, OpTune, OpSetTimeouts, OpSetCompletionLimit, OpHostUpdateStart:
 		if err := eng.RequireReady(); err != nil {
 			return err
 		}

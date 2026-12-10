@@ -12,6 +12,44 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
+func TestFollowupSnapshotOrdersReadsAndDeletion(t *testing.T) {
+	e := newTestEngine(t)
+	thread, err := e.CreateThread("Queue snapshot", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, err := e.Store().EnqueueFollowup(thread.ID, "later")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, old, err := e.ReadFollowupSnapshot(thread.ID)
+	if err != nil || len(before) != 1 || before[0].ID != row.ID || old.Epoch == "" || old.Seq == 0 {
+		t.Fatalf("first queue snapshot: %v, %v, %v", before, old, err)
+	}
+	if _, cursor, err := e.ReadFollowupSnapshot("absent"); !errors.Is(err, store.ErrNotFound) || cursor != (FollowupSnapshot{}) {
+		t.Fatalf("missing thread published a queue snapshot: %v, %v", cursor, err)
+	}
+
+	e.BeginRestore()
+	if err := e.DeleteFollowup(thread.ID, row.ID); !errors.Is(err, ErrRestoring) {
+		t.Fatalf("deletion entered startup recovery: %v", err)
+	}
+	e.FinishRestore()
+	if err := e.DeleteFollowup(thread.ID, row.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.DeleteFollowup("absent", row.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("deletion in a missing thread: %v", err)
+	}
+	if err := e.DeleteFollowup(thread.ID, row.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("deletion of missing row: %v", err)
+	}
+	after, fresh, err := e.ReadFollowupSnapshot(thread.ID)
+	if err != nil || len(after) != 0 || fresh.Epoch != old.Epoch || fresh.Seq <= old.Seq {
+		t.Fatalf("empty queue did not publish a newer snapshot: %v, %v, %v", after, fresh, err)
+	}
+}
+
 func queueWhileRunning(t *testing.T, e *Engine, threadID, text string) *store.Followup {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)

@@ -9,6 +9,7 @@ import (
 	"sort"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // SearchChunk is one embedded passage of a conversation. Vectors are
@@ -34,21 +35,49 @@ type ChunkHit struct {
 
 // UpsertSearchChunk stores or replaces one passage vector.
 func (s *Store) UpsertSearchChunk(c SearchChunk) error {
-	var existing SearchChunk
-	err := s.db.Where("thread_id = ? AND chunk_key = ? AND model = ?", c.ThreadID, c.ChunkKey, c.Model).
-		First(&existing).Error
-	if err == nil {
-		return s.db.Model(&existing).Updates(map[string]any{
-			"text_hash": c.TextHash,
-			"dim":       c.Dim,
-			"vector":    c.Vector,
-		}).Error
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		if _, err := getThread(tx, c.ThreadID); err != nil {
+			return err
+		}
+		return upsertSearchChunk(tx, c)
+	})
+}
+
+func upsertSearchChunk(tx *gorm.DB, c SearchChunk) error {
+	err := tx.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "thread_id"}, {Name: "chunk_key"}, {Name: "model"}},
+		DoUpdates: clause.AssignmentColumns([]string{"text_hash", "dim", "vector"}),
+	}).Create(&c).Error
+	if err != nil {
+		return fmt.Errorf("store: write search chunk: %w", err)
 	}
-	if !errors.Is(err, gorm.ErrRecordNotFound) {
-		return fmt.Errorf("store: lookup search chunk: %w", err)
-	}
-	if err := s.db.Create(&c).Error; err != nil {
-		return fmt.Errorf("store: insert search chunk: %w", err)
+	return nil
+}
+
+// CommitSearchChunks applies an embedding result and prunes stale passages in
+// one transaction. A request that outlives deletion cannot recreate vectors.
+func (s *Store) CommitSearchChunks(ctx context.Context, threadID, model string, keep []string, chunks []SearchChunk) error {
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if _, err := getThread(tx, threadID); err != nil {
+			return err
+		}
+		for _, chunk := range chunks {
+			chunk.ThreadID, chunk.Model = threadID, model
+			if err := upsertSearchChunk(tx, chunk); err != nil {
+				return err
+			}
+		}
+		if err := deleteSearchChunksNotIn(tx, threadID, model, keep); err != nil {
+			return err
+		}
+		return tx.Where("thread_id = ? AND model <> ?", threadID, model).Delete(&SearchChunk{}).Error
+	})
+}
+
+func (s *Store) pruneOrphanSearchChunks() error {
+	if err := s.db.Where("NOT EXISTS (SELECT 1 FROM threads WHERE threads.id = search_chunks.thread_id)").
+		Delete(&SearchChunk{}).Error; err != nil {
+		return fmt.Errorf("store: prune orphaned search chunks: %w", err)
 	}
 	return nil
 }

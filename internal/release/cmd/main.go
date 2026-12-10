@@ -2,6 +2,7 @@
 package main
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
@@ -23,10 +24,19 @@ func publish(args []string) error {
 	check := flags.Bool("check", false, "validate the version and gh, then exit")
 	platform := flags.String("platform", "", "installer platform: android, macos, windows, or linux; empty requires the apk and a mac zip")
 	target := flags.String("target", "", "verified full main source SHA")
+	var expected map[string]string
+	flags.Func("expected-sha256", "JSON map of selected installer basenames to verified SHA-256 digests", func(value string) error {
+		var digests map[string]string
+		if err := json.Unmarshal([]byte(value), &digests); err != nil || len(digests) == 0 {
+			return fmt.Errorf("expected-sha256 must be a non-empty JSON map of installer digests")
+		}
+		expected = digests
+		return nil
+	})
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	opts := release.Options{Version: *version, Dir: *dir, Platform: *platform, Target: *target}
+	opts := release.Options{Version: *version, Dir: *dir, Platform: *platform, Target: *target, ExpectedSHA256: expected}
 	if *check {
 		return release.Preflight(opts)
 	}

@@ -52,6 +52,7 @@ type TurnAdmission struct {
 	FirstFollowup bool
 	InheritedFrom string
 	Plan          *PlanTurnAdmission
+	Goal          *GoalTurnAdmission
 	InitialEvent  *Event
 }
 
@@ -100,7 +101,16 @@ func (s *Store) CreateAdmittedTurn(ctx context.Context, admission TurnAdmission)
 	threadID := turn.ThreadID
 	input.ThreadID, input.TurnID, input.CreatedAt = threadID, turn.ID, turn.StartedAt
 	input.Seq = s.nextSeq(s.msgSeq, threadID, func() int64 { return s.maxSeq(&Message{}, "seq", threadID) })
-	var initial, inheritance *Event
+	var resume, initial, inheritance *Event
+	if admission.Goal != nil && admission.Goal.ResumeEvent != nil {
+		seq, err := s.nextEventSeq(threadID)
+		if err != nil {
+			return nil, err
+		}
+		event := *admission.Goal.ResumeEvent
+		event.ThreadID, event.Seq, event.CreatedAt = threadID, seq, turn.StartedAt
+		resume = &event
+	}
 	if admission.InitialEvent != nil {
 		seq, err := s.nextEventSeq(threadID)
 		if err != nil {
@@ -129,10 +139,23 @@ func (s *Store) CreateAdmittedTurn(ctx context.Context, admission TurnAdmission)
 				return err
 			}
 		}
+		if admission.Goal != nil {
+			if err := admitGoalTurn(tx, threadID, admission.Goal, resume); err != nil {
+				return err
+			}
+			if resume != nil {
+				events = append(events, *resume)
+			}
+		}
 		if written := tx.Create(turn); written.Error != nil {
 			return written.Error
 		} else if written.RowsAffected != 1 {
 			return fmt.Errorf("admitted turn wrote %d rows", written.RowsAffected)
+		}
+		if turn.ScheduleContinue && turn.ScheduleRunID != "" {
+			if err := bindScheduleRun(tx, turn); err != nil {
+				return err
+			}
 		}
 		for _, file := range admission.Attachments {
 			if err := bindAttachmentTurn(tx, threadID, file.RelPath, turn.ID); err != nil {
