@@ -60,7 +60,7 @@ describe("CloudToolNotice", () => {
     expect(summary).toHaveTextContent(/^Check ICP filing information · Query ICP filing information for Sample Industries \$& · Failed$/)
     expect(diagnostic).toHaveTextContent(/^Tool failed at the gateway\.$/)
     expect(container).not.toHaveTextContent(/data_005|Gateway activity|limit|50/)
-    expect(screen.getByRole("status")).toHaveClass("border-border", "bg-muted/50")
+    expect(screen.getByRole("status")).not.toHaveClass("border")
     expect(container.querySelector("svg")).toHaveClass("lucide-cloud", "text-failed")
     const previous = useApp.getState().locale
     try {
