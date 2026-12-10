@@ -725,6 +725,7 @@ function AppSidebar({
   const reorderThreads = useApp((s) => s.reorderThreads)
   const selectProject = useApp((s) => s.selectProject)
   const projects = useProjects((s) => s.projects)
+  const projectsLoaded = useProjects((s) => s.projectsLoaded)
   const selectedProjectId = useProjects((s) => s.selectedId)
   const reorderProjects = useProjects((s) => s.reorder)
   const pinThread = useApp((s) => s.pinThread)
@@ -748,6 +749,7 @@ function AppSidebar({
       onToggleTheme={onToggleTheme}
       onToggleLocale={onToggleLocale}
       projects={projects}
+      projectsLoaded={projectsLoaded}
       selectedProjectId={selectedProjectId}
       onSelectProject={(id) => void selectProject(id)}
       onNewProject={onNewProject}

@@ -14,6 +14,7 @@ import { normalizeTidyReport } from "@/lib/skill-tidy"
  *  conversation store does, many times a second. */
 interface ProjectsState {
   projects: Project[]
+  projectsLoaded: boolean
   projectsRevision?: string
   /** The sidebar's filter, and the project a new conversation lands in. */
   selectedId?: string
@@ -76,6 +77,7 @@ interface ProjectsState {
 
 export const useProjects = create<ProjectsState>((set, get) => ({
   projects: [],
+  projectsLoaded: false,
   memoryLoading: false,
   memoryUnread: false,
   reviewing: false,
@@ -151,6 +153,7 @@ export const useProjects = create<ProjectsState>((set, get) => ({
       if (get().projects !== baseline) return
       set((s) => ({
         projects,
+        projectsLoaded: true,
         projectsRevision: revision,
         // A project deleted in another window must not stay selected.
         selectedId: projects.some((p) => p.id === s.selectedId)
@@ -206,7 +209,7 @@ export const useProjects = create<ProjectsState>((set, get) => ({
   reorder: async (ids) => {
     set({ projects: applyPinnedOrder(get().projects, ids) })
     try {
-      set({ projects: await api.reorderProjects(ids) })
+      set({ projects: await api.reorderProjects(ids), projectsLoaded: true })
     } catch (e) {
       set({ error: message(e) })
       await get().refresh()

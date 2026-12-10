@@ -267,20 +267,22 @@ export const useApp = create<AppState>((set, get, store) => ({
     startPresence(api, desktopShell() ? "desktop" : "web")
     try {
       const [meta, models, threads] = await Promise.all([
-        api.meta(),
+        api.meta().then((meta) => {
+          if (meta.ui) {
+            get().setAppearance(normalizeAppearance(meta.ui), { persist: false })
+          }
+          const locale = meta.ui?.locale || meta.locale
+          if (locale) {
+            get().setLocale(normalizeLocalePref(locale), { persist: false })
+          }
+          return meta
+        }),
         api.models(),
         api.threads(),
         useProjects.getState().refresh(),
       ])
       set({ meta, ...modelCatalog(models), threads })
       await get().refreshSchedules()
-      if (meta.ui) {
-        get().setAppearance(normalizeAppearance(meta.ui), { persist: false })
-      }
-      const locale = meta.ui?.locale || meta.locale
-      if (locale) {
-        get().setLocale(normalizeLocalePref(locale), { persist: false })
-      }
       // Home page on launch. Nothing is selected: sidebar order is not
       // a remembered conversation.
       const recovery = explicitComposerRecovery(window.location.search)

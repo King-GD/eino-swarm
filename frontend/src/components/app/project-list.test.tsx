@@ -288,8 +288,8 @@ describe("Project list", () => {
     expect(screen.getByRole("button", { name: "New project" })).toBeInTheDocument()
   })
 
-  it("explains what a project is when there are none", () => {
-    renderList({ projects: [] })
+  it("explains what a project is when the loaded list is empty", () => {
+    renderList({ projects: [], showEmptyHint: true })
     expect(screen.getByText(/separate task workspaces/)).toBeInTheDocument()
   })
 

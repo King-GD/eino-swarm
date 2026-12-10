@@ -92,6 +92,7 @@ const noop = {
   onToggleTheme: vi.fn(),
   onToggleLocale: vi.fn(),
   projects: [],
+  projectsLoaded: true,
   onSelectProject: vi.fn(),
   onNewProject: vi.fn(),
   onNewInProject: vi.fn(),

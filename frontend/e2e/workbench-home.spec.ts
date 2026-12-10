@@ -1,5 +1,72 @@
 import { expect, test } from "@playwright/test"
 
+for (const hasProjects of [true, false]) {
+  test(`home applies appearance while the ${hasProjects ? "populated" : "empty"} project list loads`, async ({ page, request }) => {
+    const projectName = "Project on slow startup"
+    let projectId: string | undefined
+    if (hasProjects) {
+      const created = await request.post("/api/projects", { data: { name: projectName } })
+      await expect(created).toBeOK()
+      projectId = (await created.json()).project.id
+    }
+    let releaseProjects!: () => void
+    let releaseSchedules!: () => void
+    const projectsPending = new Promise<void>(resolve => { releaseProjects = resolve })
+    const schedulesPending = new Promise<void>(resolve => { releaseSchedules = resolve })
+    try {
+      // Only this browser gets the override. The server locale and palette
+      // stay available to the other tests unchanged.
+      await page.route("**/api/meta", async route => {
+        const response = await route.fetch()
+        const meta = await response.json()
+        await route.fulfill({ response, json: { ...meta, ui: { ...meta.ui, locale: "zh", palette: "fofa" } } })
+      })
+      await page.route("**/api/projects", async route => {
+        await projectsPending
+        if (hasProjects) await route.continue()
+        else await route.fulfill({ json: { projects: [] } })
+      })
+      await page.route("**/api/schedules", async route => {
+        await schedulesPending
+        await route.continue()
+      })
+
+      const projectsRequested = page.waitForRequest("**/api/projects")
+      await page.goto("/")
+      await projectsRequested
+      const list = page.getByTestId("project-list")
+      const empty = list.getByText(/A project shares a folder|项目提供共享目录/)
+      const root = page.locator("html")
+      await expect(list).toBeVisible()
+      await expect(empty).toHaveCount(0, { timeout: 1500 })
+      await expect(root).toHaveAttribute("lang", "zh-CN", { timeout: 5000 })
+      await expect(root).toHaveAttribute("data-palette", "fofa")
+      await expect(page.getByRole("button", { name: "新对话", exact: true })).toBeVisible()
+
+      const schedulesRequested = page.waitForRequest("**/api/schedules")
+      releaseProjects()
+      await schedulesRequested
+      if (hasProjects) {
+        await expect(list.getByRole("button", { name: projectName, exact: true })).toBeVisible()
+        await expect(empty).toHaveCount(0)
+      } else {
+        await expect(empty).toBeVisible()
+      }
+      await expect(root).toHaveAttribute("lang", "zh-CN")
+      await expect(root).toHaveAttribute("data-palette", "fofa")
+
+      const schedulesResponse = page.waitForResponse("**/api/schedules")
+      releaseSchedules()
+      expect((await schedulesResponse).ok()).toBe(true)
+    } finally {
+      releaseProjects()
+      releaseSchedules()
+      await page.unrouteAll({ behavior: "wait" })
+      if (projectId) await expect(await request.delete(`/api/projects/${projectId}`)).toBeOK()
+    }
+  })
+}
+
 test("home centers the input in the conversation pane at different window sizes", async ({ page }) => {
   await page.goto("/")
   const stage = page.getByTestId("composer-stage")

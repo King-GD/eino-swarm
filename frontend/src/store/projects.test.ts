@@ -193,6 +193,7 @@ beforeEach(() => {
   fake.foldedSkills = {}
   useProjects.setState({
     projects: [],
+    projectsLoaded: false,
     projectsRevision: undefined,
     selectedId: undefined,
     memory: undefined,
@@ -223,6 +224,16 @@ describe("the project list", () => {
     useProjects.setState({ selectedId: "pj_a" })
     await useProjects.getState().refresh()
     expect(useProjects.getState().selectedId).toBe("pj_a")
+  })
+
+  it("recognizes an empty project list only after a successful response", async () => {
+    fake.fail = true
+    await useProjects.getState().refresh()
+    expect(useProjects.getState()).toMatchObject({ projects: [], projectsLoaded: false })
+
+    fake.fail = false
+    await useProjects.getState().refresh({ revision: "initial", silent: true })
+    expect(useProjects.getState()).toMatchObject({ projects: [], projectsLoaded: true })
   })
 
   it("keeps a failed refresh out of the list and reports it", async () => {

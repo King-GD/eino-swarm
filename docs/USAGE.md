@@ -73,7 +73,9 @@ The left rail switches between **Projects** (the default), **Conversations**
 and **Scheduled**. Projects holds pinned topics and project
 folders. Conversations is the list of threads that belong to no project.
 Launch and reload show the home page and select no conversation. Restart
-leaves the rail where you left it.
+leaves the rail where you left it. The saved language and palette take effect
+when settings arrive. The Projects sidebar shows its empty hint once the
+project list has loaded and has no entries.
 
 New conversation is the first sidebar action, also available in the collapsed rail. The composer’s model, tools and thinking menus open over the draft next to the toolbar button, one at a time. Select a model or thinking level to close the menu. Tool switches stay open for additional changes. Press Escape to dismiss.
 
