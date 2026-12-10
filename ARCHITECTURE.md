@@ -3249,6 +3249,17 @@ remains in use. Cancellation preserves the field, and a closed form
 ignores a late result. No directory is uploaded or copied. See
 `C-026` in [CONTRACTS.md](docs/CONTRACTS.md#c-026-project-working-directory-selection).
 
+The desktop shell reads its initial window fill from the data directory before
+creating the WebView. Vite inlines the page's first-paint background tokens
+from the shared palette stylesheet. At startup and after theme or palette
+changes, the desktop frontend reads the computed canvas RGB and sends it to
+the engine using `PUT /api/desktop/window-background`. The engine accepts
+three byte-valued channels over the matching loopback origin and replaces
+`<data-dir>/window-bg.json` with the new record. Missing or invalid state uses
+the macOS system appearance or a dark fallback on other platforms. Renderer
+recovery uses the separate `zwai:render-cover` message to update its temporary
+cover from the live page corner.
+
 The in-app terminal is not a desktop-only affordance: web mode is still a
 loopback process, and the shell starts in the conversation's workspace on
 that machine. `capabilities.memory` is not a shell difference: it reports

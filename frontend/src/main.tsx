@@ -15,7 +15,7 @@ import { installTitlebarZoom } from "@/lib/titlebar"
 applyTheme(useApp.getState().theme)
 applyLocale(readLocalePref())
 applyAppearance(readAppearance())
-syncWindowBackground()
+void syncWindowBackground()
 installTitlebarZoom()
 showBrandLaunch()
 

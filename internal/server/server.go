@@ -112,6 +112,7 @@ func New(opts Options) (*Server, error) {
 		api.GET("/meta", s.getMeta)
 		api.POST("/account/capabilities/refresh", s.refreshCapabilities)
 		api.POST("/desktop/recovery", s.postDesktopRecovery)
+		api.PUT("/desktop/window-background", s.putDesktopWindowBackground)
 		api.GET("/composer/drafts/:key", s.getComposerDraft)
 		api.PUT("/composer/drafts/:key", s.putComposerDraft)
 		api.DELETE("/composer/drafts/:key", s.clearComposerDraft)

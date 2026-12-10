@@ -177,6 +177,21 @@ or malformed drafts return `400` / `invalid_draft`; stale revisions return
 return an error, never a successful save or an empty-draft fallback. The client
 keeps its current draft visible and reports that persistence failed.
 
+## Desktop window background
+
+`PUT /api/desktop/window-background` saves the desktop canvas color for the next
+native window. Requests require a loopback connection and an `Origin` that
+matches the engine's scheme, host and port. The body has three integer color
+channels from 0 to 255.
+
+```json
+{ "colour": [4, 12, 32] }
+```
+
+The engine returns `204` after saving to the current data directory. An invalid
+body returns `400`, an invalid origin returns `403`, and a storage failure
+returns `500`. The standard startup readiness gate also applies.
+
 ## Desktop recovery diagnostics
 
 The native on-screen probe cover does not supply a health acknowledgement or

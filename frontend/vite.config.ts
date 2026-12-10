@@ -1,8 +1,27 @@
-import { writeFileSync } from "node:fs"
+import { readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import react from "@vitejs/plugin-react"
-import { build, defineConfig } from "vite"
+import postcss from "postcss"
+import { build, defineConfig, type Plugin } from "vite"
 import { taskPanelBuild } from "./task-panel-build"
+
+function inlineCanvasBackground(): Plugin {
+  return {
+    name: "inline-canvas-background",
+    transformIndexHtml() {
+      // Put the first-paint tokens in their own low-priority layer so the
+      // normal stylesheet owns the cascade once it arrives.
+      const layer = postcss.atRule({ name: "layer" })
+      const source = path.resolve(__dirname, "src/styles/palettes.css")
+      postcss.parse(readFileSync(source, "utf8"), { from: source }).walkDecls("--background", token => {
+        if (token.parent?.type === "rule") {
+          layer.append(postcss.rule({ selector: token.parent.selector, nodes: [token.clone()] }))
+        }
+      })
+      return [{ tag: "style", children: layer.toString(), injectTo: "head-prepend" }]
+    },
+  }
+}
 
 function keepEmbedSentinel() {
   return {
@@ -15,7 +34,7 @@ function keepEmbedSentinel() {
 }
 
 export default defineConfig({
-  plugins: [react(), taskPanelBuild(__dirname, build), keepEmbedSentinel()],
+  plugins: [react(), inlineCanvasBackground(), taskPanelBuild(__dirname, build), keepEmbedSentinel()],
   resolve: {
     alias: { "@": path.resolve(__dirname, "./src") },
   },

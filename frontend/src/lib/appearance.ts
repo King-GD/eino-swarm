@@ -360,5 +360,5 @@ export function applyAppearance(pref: Appearance): void {
   root.dataset.contentWidth = pref.contentWidth
   root.dataset.transcriptMode = pref.transcriptMode
   root.dataset.palette = pref.palette
-  syncWindowBackground()
+  void syncWindowBackground()
 }

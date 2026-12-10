@@ -1,51 +1,71 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
-import {
-  resetWindowBackgroundSyncForTest,
-  resolveWindowBackground,
-  syncWindowBackground,
-  WINDOW_BG,
-} from "./window-bg"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { resetWindowBackgroundSyncForTest, syncWindowBackground } from "./window-bg"
 
 describe("window-bg", () => {
   beforeEach(() => {
     resetWindowBackgroundSyncForTest()
-    document.documentElement.classList.remove("dark")
-    document.documentElement.dataset.palette = "zwai"
+    window.history.replaceState({}, "", "/?shell=desktop")
   })
 
-  it("maps every palette and theme combination to exact palette canvas RGB", () => {
-    expect(resolveWindowBackground("zwai", false)).toEqual(WINDOW_BG.zwai.light)
-    expect(resolveWindowBackground("zwai", true)).toEqual(WINDOW_BG.zwai.dark)
-    expect(resolveWindowBackground("fofa", false)).toEqual(WINDOW_BG.fofa.light)
-    expect(resolveWindowBackground("fofa", true)).toEqual(WINDOW_BG.fofa.dark)
-    expect(resolveWindowBackground(undefined, true)).toEqual(WINDOW_BG.zwai.dark)
+  afterEach(() => {
+    document.documentElement.style.backgroundColor = ""
+    window.history.replaceState({}, "", "/")
+    vi.unstubAllGlobals()
   })
 
-  it("posts zwai:window-bg through the Wails bridge and deduplicates identical colours", () => {
-    const invoke = vi.fn()
-    const fakeWin = { _wails: { invoke } } as unknown as Window
-    document.documentElement.dataset.palette = "fofa"
-    document.documentElement.classList.add("dark")
+  it("saves the computed canvas colour to the same-origin engine and deduplicates it", async () => {
+    const send = vi.fn().mockResolvedValue(new Response(null, { status: 204 }))
+    vi.stubGlobal("fetch", send)
+    const root = document.documentElement
+    root.style.backgroundColor = "rgb(4, 12, 32)"
 
-    syncWindowBackground(fakeWin)
-    syncWindowBackground(fakeWin)
-    expect(invoke).toHaveBeenCalledTimes(1)
-    expect(JSON.parse(invoke.mock.calls[0][0])).toEqual({
-      type: "zwai:window-bg",
-      colour: [4, 11, 31],
+    await syncWindowBackground()
+    await syncWindowBackground()
+    expect(send).toHaveBeenCalledExactlyOnceWith("/api/desktop/window-background", {
+      method: "PUT",
+      mode: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ colour: [4, 12, 32] }),
+      keepalive: true,
     })
 
-    document.documentElement.classList.remove("dark")
-    syncWindowBackground(fakeWin)
-    expect(invoke).toHaveBeenCalledTimes(2)
-    expect(JSON.parse(invoke.mock.calls[1][0])).toEqual({
-      type: "zwai:window-bg",
-      colour: [249, 250, 251],
-    })
+    root.style.backgroundColor = "rgb(249, 250, 251)"
+    await syncWindowBackground()
+    expect(send).toHaveBeenCalledTimes(2)
+    expect(JSON.parse(send.mock.calls[1][1].body)).toEqual({ colour: [249, 250, 251] })
   })
 
-  it("is a no-op when no native bridge is present", () => {
-    const fakeWin = {} as unknown as Window
-    expect(() => syncWindowBackground(fakeWin)).not.toThrow()
+  it("tries again on the next sync if the engine could not save the colour", async () => {
+    const send = vi.fn()
+      .mockRejectedValueOnce(new TypeError("offline"))
+      .mockResolvedValueOnce(new Response(null, { status: 409 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    vi.stubGlobal("fetch", send)
+    document.documentElement.style.backgroundColor = "rgb(4, 12, 32)"
+
+    await syncWindowBackground()
+    await syncWindowBackground()
+    await syncWindowBackground()
+    await syncWindowBackground()
+    expect(send).toHaveBeenCalledTimes(3)
+  })
+
+  it("keeps the last saved colour until an opaque canvas colour is available", async () => {
+    const send = vi.fn()
+    vi.stubGlobal("fetch", send)
+    document.documentElement.style.backgroundColor = "transparent"
+
+    await syncWindowBackground()
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it("leaves the desktop cache alone from a normal browser page", async () => {
+    const send = vi.fn()
+    vi.stubGlobal("fetch", send)
+    window.history.replaceState({}, "", "/")
+    document.documentElement.style.backgroundColor = "white"
+
+    await syncWindowBackground()
+    expect(send).not.toHaveBeenCalled()
   })
 })

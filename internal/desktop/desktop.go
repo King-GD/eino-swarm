@@ -111,7 +111,6 @@ func appOptions(opts Options) application.Options {
 		RawMessageHandler: func(window application.Window, message string, origin *application.OriginInfo) {
 			directoryMessageHandler(opts.URL, chooseNativeDirectory)(window, message, origin)
 			backupFileMessageHandler(opts.URL, chooseNativeBackupFile)(window, message, origin)
-			windowBackgroundMessageHandler(opts.URL, opts.DataDir, message, origin, saveWindowBackground)
 			if opts.Recovery != nil {
 				recoveryCoverMessageHandler(opts.URL, window, message, origin, updateRecoveryCover)
 			}

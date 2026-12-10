@@ -103,13 +103,11 @@ html[data-palette=fofa] { --wb-ink: hsl(var(--accent-text)); --wb-search-icon: h
 }
 :root.dark .wb-home-earth { mix-blend-mode: screen; }
 :root:not(.dark) .wb-home-earth { mix-blend-mode: multiply; }
-.wb-earth-frame { position: relative; width: 100%; height: 100%; }
-.wb-earth-poster {
-  position: absolute; inset: 0; width: 100%; height: 100%;
-  object-fit: cover; object-position: center bottom;
+.wb-earth-frame {
+  position: relative; width: 100%; height: 100%;
+  background: url("../assets/fofa-earth-light.jpg") center bottom / cover no-repeat;
 }
-:root.dark .wb-earth-light { display: none; }
-:root:not(.dark) .wb-earth-dark { display: none; }
+:root.dark .wb-earth-frame { background-image: url("../assets/fofa-earth-dark.jpg"); }
 .wb-earth-pulse {
   position: absolute; width: 5px; height: 5px; border-radius: 999px;
   transform: translate(-50%, -50%);
@@ -324,7 +322,6 @@ html[data-palette=fofa]:not(.dark) .wb-user-message {
   display: grid; place-items: center;
   pointer-events: auto; cursor: pointer;
 }
-.fofa-one-launch.is-leaving { pointer-events: none; cursor: default; }
 .fofa-one-launch::before {
   content: ""; position: absolute; inset: 0;
   background: hsl(var(--background)); opacity: 1;
@@ -347,7 +344,6 @@ html[data-palette=fofa]:not(.dark) .wb-user-message {
   transform-origin: 50% 51.0865%; will-change: transform;
   pointer-events: auto; cursor: pointer;
 }
-.fofa-one-launch.is-leaving .fofa-launch-lockup { pointer-events: none; cursor: default; }
 .fofa-launch-lockup img { display: block; width: 100%; height: auto; }
 .fofa-launch-lockup .fofa-alpha {
   position: absolute; left: 86.6%; top: 32%; font-size: clamp(11px, 2.35vw, 30px);

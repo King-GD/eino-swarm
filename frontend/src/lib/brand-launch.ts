@@ -56,7 +56,7 @@ function safeSessionStorage(): Pick<Storage, "getItem" | "setItem"> | undefined 
 }
 
 /** A launch belongs to the native window, skips recovery successors, and can be
- *  dismissed immediately by clicking or pressing Escape. */
+ *  dismissed by click, Escape, Enter, or Space. */
 export function showBrandLaunch() {
   const motion = window.matchMedia?.("(prefers-reduced-motion: reduce)")
   const reduced = Boolean(motion?.matches)
@@ -84,6 +84,14 @@ export function showBrandLaunch() {
   let frame = 0
   let holdTimer = 0
 
+  const inputCapture = new window.AbortController()
+  let dismissalKey: string | undefined
+  let dismissalPointer: number | undefined
+
+  function releaseInputWhenIdle() {
+    if (finished && dismissalKey === undefined && dismissalPointer === undefined) inputCapture.abort()
+  }
+
   const finish = () => {
     if (finished) return
     finished = true
@@ -93,38 +101,76 @@ export function showBrandLaunch() {
     target?.classList.remove("wb-logo-arriving")
     cover.remove()
     window.removeEventListener("resize", onResize)
-    window.removeEventListener("keydown", onKeyDown, true)
-    window.removeEventListener("pointerdown", onConsume, true)
-    window.removeEventListener("click", onConsume, true)
-    cover.removeEventListener("pointerdown", onSkip)
-    cover.removeEventListener("click", onSkip)
     motion?.removeEventListener("change", finish)
+    releaseInputWhenIdle()
   }
 
   const onResize = () => { if (started) finish() }
-  const onSkip = (event: Event) => {
+  const consume = (event: Event) => {
     event.preventDefault()
-    event.stopPropagation()
-    finish()
-  }
-  const onConsume = (event: Event) => {
-    if (started) return
-    event.preventDefault()
-    event.stopPropagation()
-    finish()
+    event.stopImmediatePropagation()
   }
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === "Escape") {
-      onSkip(event)
+    const key = event.code || event.key
+    if (key === dismissalKey) {
+      consume(event)
+      return
     }
+    if (finished || (event.key !== "Escape" && event.key !== "Enter" && event.key !== " ")) return
+    dismissalKey = key
+    consume(event)
+    finish()
+  }
+  const onKeyUp = (event: KeyboardEvent) => {
+    if ((event.code || event.key) !== dismissalKey) return
+    consume(event)
+    dismissalKey = undefined
+    releaseInputWhenIdle()
   }
 
+  // The fade can finish between pointerdown and click. Retain capture for
+  // that gesture, then let the next press reach the now-visible controls.
+  const releasePointer = () => {
+    dismissalPointer = undefined
+    releaseInputWhenIdle()
+  }
+  const onPointerDown = (event: PointerEvent) => {
+    if (finished) {
+      if (dismissalPointer === event.pointerId) releasePointer()
+      return
+    }
+    if (event.isPrimary && event.button === 0) dismissalPointer = event.pointerId
+    consume(event)
+  }
+  const onPointerUp = (event: PointerEvent) => {
+    if (!finished || dismissalPointer === event.pointerId) consume(event)
+  }
+  const onPointerCancel = (event: PointerEvent) => {
+    if (dismissalPointer === event.pointerId) releasePointer()
+  }
+  const onClick = (event: MouseEvent) => {
+    if (finished) {
+      if (dismissalPointer === undefined || event.detail === 0) return
+      if ("pointerId" in event && event.pointerId !== dismissalPointer) return
+    }
+    consume(event)
+    releasePointer()
+    finish()
+  }
+  const onBlur = () => {
+    dismissalKey = undefined
+    releasePointer()
+  }
+
+  const capture = { capture: true, signal: inputCapture.signal }
   window.addEventListener("resize", onResize)
-  window.addEventListener("keydown", onKeyDown, true)
-  window.addEventListener("pointerdown", onConsume, true)
-  window.addEventListener("click", onConsume, true)
-  cover.addEventListener("pointerdown", onSkip)
-  cover.addEventListener("click", onSkip)
+  window.addEventListener("keydown", onKeyDown, capture)
+  window.addEventListener("keyup", onKeyUp, capture)
+  window.addEventListener("pointerdown", onPointerDown, capture)
+  window.addEventListener("pointerup", onPointerUp, capture)
+  window.addEventListener("pointercancel", onPointerCancel, capture)
+  window.addEventListener("click", onClick, capture)
+  window.addEventListener("blur", onBlur, { signal: inputCapture.signal })
   motion?.addEventListener("change", finish)
 
   function enter() {

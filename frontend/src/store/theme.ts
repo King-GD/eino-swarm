@@ -26,10 +26,10 @@ export function applyTheme(theme: Theme) {
   const next = Boolean(dark)
   const root = document.documentElement
   if (root.classList.contains("dark") === next) {
-    syncWindowBackground()
+    void syncWindowBackground()
     return
   }
   beginThemeRepaint(root)
   root.classList.toggle("dark", next)
-  syncWindowBackground()
+  void syncWindowBackground()
 }

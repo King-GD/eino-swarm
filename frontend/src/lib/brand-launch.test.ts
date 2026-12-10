@@ -58,6 +58,7 @@ describe("brand-launch", () => {
     showBrandLaunch()
     expect(document.querySelector(".fofa-one-launch")).not.toBeNull()
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }))
+    window.dispatchEvent(new KeyboardEvent("keyup", { key: "Escape", cancelable: true }))
     expect(document.querySelector(".fofa-one-launch")).toBeNull()
   })
 
@@ -89,6 +90,7 @@ describe("brand-launch", () => {
       expect(() => showBrandLaunch()).not.toThrow()
       expect(document.querySelector(".fofa-one-launch")).not.toBeNull()
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }))
+      window.dispatchEvent(new KeyboardEvent("keyup", { key: "Escape", cancelable: true }))
       expect(document.querySelector(".fofa-one-launch")).toBeNull()
     } finally {
       if (desc) Object.defineProperty(window, "sessionStorage", desc)
@@ -110,5 +112,34 @@ describe("brand-launch", () => {
     expect(ev.defaultPrevented).toBe(true)
     expect(onUnderClick).not.toHaveBeenCalled()
     expect(document.querySelector(".fofa-one-launch")).toBeNull()
+  })
+
+  it("consumes a pointer release after the cover has finished", () => {
+    const under = document.createElement("button")
+    const onUnderClick = vi.fn()
+    under.addEventListener("click", onUnderClick)
+    document.body.append(under)
+
+    window.history.replaceState({}, "", "/?shell=desktop&pid=308")
+    showBrandLaunch()
+    const cover = document.querySelector(".fofa-one-launch")!
+    const pointer = (type: string) => Object.assign(
+      new MouseEvent(type, { bubbles: true, cancelable: true, detail: 1 }),
+      { isPrimary: true, pointerId: 21 },
+    )
+    cover.dispatchEvent(pointer("pointerdown"))
+    cover.querySelector("img")?.onerror?.(new Event("error"))
+    expect(cover.isConnected).toBe(false)
+
+    const up = pointer("pointerup")
+    under.dispatchEvent(up)
+    expect(up.defaultPrevented).toBe(true)
+    const click = pointer("click")
+    under.dispatchEvent(click)
+    expect(click.defaultPrevented).toBe(true)
+    expect(onUnderClick).not.toHaveBeenCalled()
+
+    under.click()
+    expect(onUnderClick).toHaveBeenCalledOnce()
   })
 })

@@ -21,6 +21,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - First uploads for finalized macOS, Android and Windows worksets require the
   exact native-accepted installer. Invalid receipts refuse publication.
 
+- The desktop launch animation consumes dismissal clicks and keys while it
+  covers the workspace, preserving the draft beneath it. Desktop startup
+  colors use the shared palette and persist through the loopback engine.
+  The FOFA home page loads only the active theme's globe image.
 - Desktop and Web builds compile again after removing a duplicate transcript
   search property.
 - Semantic work-graph citations keep the full original event digest, so clipped
