@@ -30,6 +30,32 @@ func TestListMemoryEnabledProjectIDsOnlySelectsActiveCatalogs(t *testing.T) {
 	}
 }
 
+func TestCanceledProjectReadsLeaveTheStoreAvailableToOtherRequests(t *testing.T) {
+	s := openTestStore(t)
+	project := &Project{Name: "Operations", MemoryEnabled: true}
+	if err := s.CreateProject(project); err != nil {
+		t.Fatal(err)
+	}
+	thread := &Thread{ProjectID: project.ID}
+	if err := s.CreateThread(thread); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := s.GetProjectContext(ctx, project.ID); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled project lookup: %v", err)
+	}
+	if _, err := s.ListThreadsContext(ctx, true, project.ID); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled conversation lookup: %v", err)
+	}
+	if _, err := s.ListTurnsContext(ctx, thread.ID); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled turn lookup: %v", err)
+	}
+	if _, err := s.GetProject(project.ID); err != nil {
+		t.Fatalf("a canceled lookup affected another request: %v", err)
+	}
+}
+
 func TestProjectDescriptionWriteRequiresCurrentSnapshotAndTurn(t *testing.T) {
 	s := openTestStore(t)
 	project := &Project{Name: "Operations", SystemPrompt: "initial", MemoryEnabled: true}

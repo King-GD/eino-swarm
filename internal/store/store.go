@@ -223,7 +223,12 @@ func getThread(db *gorm.DB, id string) (*Thread, error) {
 // dragged: those rows interleave by last activity with ranked rows, so a
 // stale unranked conversation cannot sit above one that just ran.
 func (s *Store) ListThreads(includeArchived bool, projectID string) ([]Thread, error) {
-	q := s.db.Order("sort_rank asc, last_active_at desc")
+	return s.ListThreadsContext(context.Background(), includeArchived, projectID)
+}
+
+// ListThreadsContext returns the same sidebar order with cancellable reads.
+func (s *Store) ListThreadsContext(ctx context.Context, includeArchived bool, projectID string) ([]Thread, error) {
+	q := s.db.WithContext(ctx).Order("sort_rank asc, last_active_at desc")
 	if !includeArchived {
 		q = q.Where("archived = ?", false)
 	}
@@ -561,8 +566,13 @@ func (s *Store) GetTurnContext(ctx context.Context, id string) (*Turn, error) {
 
 // ListTurns returns a conversation's turns in order.
 func (s *Store) ListTurns(threadID string) ([]Turn, error) {
+	return s.ListTurnsContext(context.Background(), threadID)
+}
+
+// ListTurnsContext returns the same ordered turns with cancellable reads.
+func (s *Store) ListTurnsContext(ctx context.Context, threadID string) ([]Turn, error) {
 	var out []Turn
-	if err := s.db.Where("thread_id = ?", threadID).Order("seq asc").Find(&out).Error; err != nil {
+	if err := s.db.WithContext(ctx).Where("thread_id = ?", threadID).Order("seq asc").Find(&out).Error; err != nil {
 		return nil, fmt.Errorf("store: list turns: %w", err)
 	}
 	return out, nil

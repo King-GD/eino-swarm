@@ -23,7 +23,7 @@ func TestNotePolishRefusesTruncatedOrToolCallingModelStreams(t *testing.T) {
 		t.Run(reason, func(t *testing.T) {
 			stream := schema.StreamReaderFromArray([]*schema.Message{nil, part, {ResponseMeta: &schema.ResponseMeta{FinishReason: reason}}})
 			defer stream.Close()
-			got, err := readNotePolishReply(stream)
+			got, err := readNotePolishReply(stream, nil)
 			if reason == "stop" {
 				if got != part.Content || err != nil {
 					t.Fatalf("complete stream = %q, %v", got, err)
@@ -35,21 +35,21 @@ func TestNotePolishRefusesTruncatedOrToolCallingModelStreams(t *testing.T) {
 	}
 	stream := schema.StreamReaderFromArray([]*schema.Message{schema.AssistantMessage("", []schema.ToolCall{{ID: "unexpected"}})})
 	defer stream.Close()
-	if _, err := readNotePolishReply(stream); !errors.Is(err, ErrNotePolishInvalid) {
+	if _, err := readNotePolishReply(stream, nil); !errors.Is(err, ErrNotePolishInvalid) {
 		t.Fatalf("tool call was accepted: %v", err)
 	}
 	broken, writer := schema.Pipe[*schema.Message](1)
 	defer broken.Close()
 	writer.Send(nil, context.Canceled)
 	writer.Close()
-	if _, err := readNotePolishReply(broken); !errors.Is(err, context.Canceled) {
+	if _, err := readNotePolishReply(broken, nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("stream error did not reach the caller: %v", err)
 	}
 	exhausted, exhaustedWriter := schema.Pipe[*schema.Message](1)
 	defer exhausted.Close()
 	exhaustedWriter.Send(nil, swarm.ErrOutputBudget)
 	exhaustedWriter.Close()
-	if _, err := readNotePolishReply(exhausted); !errors.Is(err, ErrNotePolishInvalid) {
+	if _, err := readNotePolishReply(exhausted, nil); !errors.Is(err, ErrNotePolishInvalid) {
 		t.Fatalf("output budget should produce an invalid preview: %v", err)
 	}
 	if validNotePolishText("Readings below −3°C require investigation.", "Investigate readings below 3°C.") {
@@ -60,7 +60,8 @@ func TestNotePolishRefusesTruncatedOrToolCallingModelStreams(t *testing.T) {
 func TestNotePolishUsesOnlyExistingProjectNotesAndKeepsTheOriginalRevision(t *testing.T) {
 	const before = "Draft ≥ 20 pages: do not publish unless reviewed. Exception: private drafts."
 	const after = "For drafts ≥ 20 pages, publish only after review. This rule does not apply to private drafts."
-	response, err := json.Marshal(map[string]any{"edits": []notePolishEdit{{Index: 1, Text: after}}})
+	const reason = "Clarifies which drafts require review before publication and identifies the exception."
+	response, err := json.Marshal(map[string]any{"edits": []notePolishEdit{{Index: 1, Text: after, Reason: reason}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,16 +77,23 @@ func TestNotePolishUsesOnlyExistingProjectNotesAndKeepsTheOriginalRevision(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	preview, err := e.PreviewNotePolish(t.Context(), project.ID, snap.Rev)
-	if err != nil || preview.Rev != snap.Rev || !reflect.DeepEqual(preview.Entries, []string{after, "。"}) {
+	var phases []NotePolishPhase
+	preview, err := e.PreviewNotePolishWatch(t.Context(), project.ID, snap.Rev, func(phase NotePolishPhase) {
+		phases = append(phases, phase)
+	})
+	if err != nil || preview.Rev != snap.Rev || !reflect.DeepEqual(preview.Entries, []string{after, "。"}) || !reflect.DeepEqual(preview.Reasons, map[int]string{1: reason}) {
 		t.Fatalf("preview: %+v, err: %v", preview, err)
+	}
+	if want := []NotePolishPhase{NotePolishReading, NotePolishWaiting, NotePolishGenerating, NotePolishValidating}; !reflect.DeepEqual(phases, want) {
+		t.Fatalf("preview phases=%v, want %v", phases, want)
 	}
 	requests := fixture.snapshot()
 	if len(requests) != 1 {
 		t.Fatalf("preview used %d model calls", len(requests))
 	}
 	if input := reviewProtocolUserInput(t, requests[0]); !strings.Contains(input, before) || !strings.Contains(input, "。") ||
-		strings.Contains(string(requests[0]), `"tools":[{`) || !strings.Contains(string(requests[0]), "exception, negation") {
+		strings.Contains(string(requests[0]), `"tools":[{`) || !strings.Contains(string(requests[0]), "exception, negation") ||
+		!strings.Contains(string(requests[0]), "what situation or decision it addresses") || !strings.Contains(string(requests[0]), "reason (one short sentence") {
 		t.Fatalf("incorrect source or tool authority: %s", requests[0])
 	}
 	afterPreview, err := mem.Read()
@@ -142,6 +150,61 @@ func TestNotePolishRejectsAmbiguousBatchesAndSkipsUnsafeRewrites(t *testing.T) {
 	preview := NotePolishPreview{Entries: append([]string{}, snap.Entries...)}
 	if err := applyNotePolishPreview(snap, &preview, `{"edits":[]}`); err != nil || preview.Skipped != 0 || !reflect.DeepEqual(preview.Entries, snap.Entries) {
 		t.Fatalf("empty preview failed or changed its source: %+v %v", preview, err)
+	}
+}
+
+func TestNotePolishKeepsTheOriginalWhenWordingIsOnlyMarginallyDifferent(t *testing.T) {
+	entries := []string{
+		"复测速率看两次采样净增；换挡空白读数=0不计。",
+		"断线工单：未确认恢复，勿关闭。",
+		"打印异常：先核对纸张规格，再重试。特殊模板仍用原规格。",
+		"内部草稿：归档必保留全文，禁外发。",
+	}
+	snap := memory.Snapshot{Entries: entries, Limit: 2200}
+	preview := NotePolishPreview{Entries: append([]string{}, snap.Entries...)}
+	const replacement = "归档内部草稿时，保留全文，并且不要向外发送。"
+	const reason = "明确归档内部草稿时要保留什么，以及限制发送的范围。"
+	proposal, err := json.Marshal(map[string]any{"edits": []notePolishEdit{
+		{Index: 1, Text: "复测速率看两次采样净增。在换挡空白读数 = 0 不计。", Reason: "说明复测时哪些读数可以计入。"},
+		{Index: 2, Text: "断线工单：未确认恢复， 勿关闭。", Reason: "点明关闭断线工单前需要确认恢复。"},
+		{Index: 3, Text: "打印出现异常时，先检查纸张规格，再尝试打印。特殊模板仍沿用原有规格。"},
+		{Index: 4, Text: replacement, Reason: reason},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := append([]string{}, snap.Entries...)
+	want[3] = replacement
+	if err := applyNotePolishPreview(snap, &preview, string(proposal)); err != nil || !reflect.DeepEqual(preview.Entries, want) ||
+		preview.Unhelpful != 3 || preview.Skipped != 0 || !reflect.DeepEqual(preview.Reasons, map[int]string{4: reason}) {
+		t.Fatalf("preview suggested inconsequential changes: %+v, error %v", preview, err)
+	}
+}
+
+func TestNotePolishDoesNotUseAnEmptyOrDuplicatedRationale(t *testing.T) {
+	const original = "发版备注：通过审核再发布。"
+	const revised = "准备发布新版本时，先完成审核，再提交发布。"
+	for _, reason := range []string{"", "。", original, revised, "第一行\n第二行", strings.Repeat("文", 161)} {
+		if usefulNotePolish(original, revised, reason) {
+			t.Fatalf("accepted unusable clarification %q", reason)
+		}
+	}
+}
+
+func TestNotePolishTreatsSeveralSmallUnicodeEditsAsCosmetic(t *testing.T) {
+	for _, tc := range []struct {
+		old, text string
+		cosmetic  bool
+	}{
+		{"Review: submit approved notes.", "REVIEW — submit approved notes", true},
+		{"选定方案先试跑再切换", "选定的方案先试跑后切换", true},
+		{"复测数据", "在复测数据时", true},
+		{"复测数据时", "复测数据", true},
+		{"复测数据", "复测异常读数后再保存结果", false},
+	} {
+		if got := notePolishWithinEdits(notePolishLexicalRunes(tc.old), notePolishLexicalRunes(tc.text), 2); got != tc.cosmetic {
+			t.Fatalf("cosmetic classification %q -> %q = %v, want %v", tc.old, tc.text, got, tc.cosmetic)
+		}
 	}
 }
 
@@ -247,8 +310,8 @@ func TestNotePolishShowsSafeCandidatesWhenAFullNotebookGetsAMixedReply(t *testin
 	const otherExpanded = "内部草稿需要保留全文，并且不能向外公开。"
 	reply, err := json.Marshal(map[string]any{"edits": []notePolishEdit{
 		{Index: 1, Text: "仅当读数 ≥ 20 时开启设备。"},
-		{Index: 2, Text: expanded},
-		{Index: 3, Text: otherExpanded},
+		{Index: 2, Text: expanded, Reason: "把启动设备前必须完成的电源核对写成明确顺序。"},
+		{Index: 3, Text: otherExpanded, Reason: "说明归档对象是内部草稿，并保留对外发布的限制。"},
 	}})
 	if err != nil {
 		t.Fatal(err)

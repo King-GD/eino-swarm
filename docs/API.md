@@ -2325,7 +2325,9 @@ Send `{"rev":"a1b2c3d4e5f6"}` to request wording suggestions for that exact
 notes revision. The endpoint sends the notes to the project's review model
 with tools disabled and a completion cap of 8192 tokens or the configured
 maximum, whichever is lower. A successful response contains `rev` and `entries`,
-including unchanged entries in their original order. Optional `skipped` counts
+including unchanged entries in their original order. Optional `reasons` maps
+accepted suggestions' 1-based note positions to their explanations. Optional
+`unhelpful` counts superficial or unexplained suggestions. Optional `skipped` counts
 suggestions that changed protected literals, could not be stored as one note,
 or individually exceeded the character budget.
 Those entries keep their complete original text. The preview can show multiple
@@ -2340,6 +2342,15 @@ A stale revision returns `409 conflict` with the current `memory` snapshot.
 Disabled memory returns `409 note_polish_disabled`, a malformed or incomplete
 proposal returns `422 note_polish_invalid`, and a failed model request returns
 `502 note_polish_failed`.
+
+With `Accept: text/event-stream`, the same request returns `phase` events with
+`{"phase":"reading"}`, then `waiting`, `generating` when the model starts
+sending content, and `validating` once the reply is being checked. A `done`
+event carries the complete preview. An `error` event carries `status`, `code`,
+and `error`. The opt-in event stream does not contain partial suggestions.
+The preview has its own 60-second deadline. Expiry returns
+`504 note_polish_timeout` in JSON mode or a terminal `error` event with
+`status: 504`. A retry begins a separate preview request.
 
 ### External skill packages
 

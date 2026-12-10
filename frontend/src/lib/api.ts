@@ -1,4 +1,5 @@
 import { notifyEngineRestoring } from "./engine-startup"
+import { readSSE } from "./api-event-stream"
 import { desktopProcessID, desktopShell } from "./shell"
 import { readLocalePref, resolveLocale, t } from "./i18n"
 import type { DeliveryMode, InsertMode } from "./delivery-mode"
@@ -183,46 +184,6 @@ async function streamTidyAt(
   return done
 }
 
-/** Reads one fetch body framed as SSE. Events are split on a blank line. */
-async function readSSE(
-  res: Response,
-  onEvent: (name: string, data: unknown) => void,
-): Promise<void> {
-  const body = res.body
-  if (!body) return
-  const reader = body.getReader()
-  const decode = new TextDecoder()
-  let buf = ""
-  for (;;) {
-    const chunk = await reader.read()
-    if (chunk.done) break
-    buf += decode.decode(chunk.value, { stream: true })
-    let cut = buf.indexOf("\n\n")
-    while (cut >= 0) {
-      emitSSE(buf.slice(0, cut), onEvent)
-      buf = buf.slice(cut + 2)
-      cut = buf.indexOf("\n\n")
-    }
-  }
-  if (buf.trim() !== "") emitSSE(buf, onEvent)
-}
-
-function emitSSE(block: string, onEvent: (name: string, data: unknown) => void) {
-  let name = "message"
-  const data: string[] = []
-  for (const line of block.split("\n")) {
-    if (line.startsWith(":")) continue
-    if (line.startsWith("event:")) name = line.slice(6).trim()
-    else if (line.startsWith("data:")) data.push(line.slice(5).trim())
-  }
-  if (data.length === 0) return
-  try {
-    onEvent(name, JSON.parse(data.join("\n")))
-  } catch {
-    // a broken frame is one lost beat, not a failed tidy
-  }
-}
-
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await requestResponse(path, init)
   if (res.status === 204) return undefined as T
@@ -278,6 +239,49 @@ function translateSelection(id: string, text: string, signal: AbortSignal): Prom
     body: JSON.stringify({ text }),
     signal,
   })
+}
+
+export type NotePolishPhase = "reading" | "waiting" | "generating" | "validating"
+export type NotePolishPreview = {
+  rev: string
+  entries: string[]
+  reasons?: Record<number, string>
+  skipped?: number
+  unhelpful?: number
+}
+
+async function previewNotePolish(
+  projectId: string, rev: string, signal: AbortSignal, onPhase?: (phase: NotePolishPhase) => void,
+): Promise<NotePolishPreview> {
+  const res = await requestResponse(`/api/projects/${encodeURIComponent(projectId)}/memory/polish`, {
+    method: "POST",
+    headers: { Accept: "text/event-stream" },
+    body: JSON.stringify({ rev }),
+    signal,
+  })
+  if (!res.headers.get("Content-Type")?.startsWith("text/event-stream")) return res.json()
+  let preview: NotePolishPreview | undefined
+  let failure: ApiError | undefined
+  await readSSE(res, (kind, data) => {
+    if (!data || typeof data !== "object") return
+    if (kind === "phase" && "phase" in data) {
+      const phase = data.phase
+      if (phase === "reading" || phase === "waiting" || phase === "generating" || phase === "validating") onPhase?.(phase)
+    }
+    if (kind === "done") {
+      preview = data as NotePolishPreview
+      return false
+    }
+    if (kind === "error" && "error" in data && typeof data.error === "string") {
+      const code = "code" in data && typeof data.code === "string" ? data.code : undefined
+      const status = "status" in data && typeof data.status === "number" ? data.status : 502
+      failure = new ApiError(data.error, status, code)
+      return false
+    }
+  })
+  if (failure) throw failure
+  if (!preview) throw new ApiError("Preview ended without a result", 502, "note_polish_invalid")
+  return preview
 }
 
 async function askSideChat(
@@ -596,12 +600,7 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ text, rev, ordered_rewrite: orderedRewrite }),
     }).then((r) => r.memory),
-  previewNotePolish: (projectId: string, rev: string, signal: AbortSignal) =>
-    request<{ rev: string; entries: string[]; skipped?: number }>(`/api/projects/${encodeURIComponent(projectId)}/memory/polish`, {
-      method: "POST",
-      signal,
-      body: JSON.stringify({ rev }),
-    }),
+  previewNotePolish,
   viewMemoryNote: (projectId: string, noteId: string) =>
     request<{ note: NoteRecord }>(
       `/api/projects/${encodeURIComponent(projectId)}/memory/notes/${encodeURIComponent(noteId)}/view`,

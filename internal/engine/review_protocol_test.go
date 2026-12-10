@@ -332,6 +332,11 @@ func newReviewProtocolRequestEngine(t *testing.T, response func(json.RawMessage,
 		_, _ = io.WriteString(w, "data: [DONE]\n\n")
 	}))
 	t.Cleanup(endpoint.Close)
+	return newReviewProtocolEndpointEngine(t, endpoint.URL), fixture
+}
+
+func newReviewProtocolEndpointEngine(t *testing.T, url string) *Engine {
+	t.Helper()
 	for _, name := range []string{"OPENAI_BASE_URL", "OPENAI_API_KEY", "OPENAI_MODEL"} {
 		t.Setenv(name, "")
 	}
@@ -340,7 +345,7 @@ func newReviewProtocolRequestEngine(t *testing.T, response func(json.RawMessage,
 		t.Fatal(err)
 	}
 	cfg.Models.Default = config.DefaultProviderID
-	cfg.Models.Providers = []config.Provider{{ID: config.DefaultProviderID, BaseURL: endpoint.URL, Model: "review-fixture-model", ContextWindow: 128000}}
+	cfg.Models.Providers = []config.Provider{{ID: config.DefaultProviderID, BaseURL: url, Model: "review-fixture-model", ContextWindow: 128000}}
 	cfg.Swarm.AutoTitle = false
 	cfg.Swarm.AgentTimeoutSeconds = 10
 	st, err := store.Open(cfg.DBPath())
@@ -350,7 +355,7 @@ func newReviewProtocolRequestEngine(t *testing.T, response func(json.RawMessage,
 	t.Cleanup(func() { _ = st.Close() })
 	e := New(cfg, st, provider.New(cfg), slog.New(slog.NewTextHandler(io.Discard, nil)))
 	t.Cleanup(e.Shutdown)
-	return e, fixture
+	return e
 }
 
 func reviewProtocolCitation(t *testing.T, e *Engine, turnID, quote string) reviewCitation {

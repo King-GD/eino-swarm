@@ -1,3 +1,4 @@
+import { createServer, type ServerResponse } from "node:http"
 import { expect, test } from "@playwright/test"
 
 import type { MemoryEntries, ProjectMemory } from "../src/lib/types"
@@ -6,12 +7,51 @@ import type { MemoryEntries, ProjectMemory } from "../src/lib/types"
 // threshold and a separate condition and exception at the end of the entry.
 const original = [
   "月报公开版＝复核者确认 2 项独立检查；任一项缺失先别外发。\n例外：内部草稿只在项目组内传阅，不能当公开版。",
-  "Keep the name of the person who approved publication.",
+  "Receipts: archive once Finance verifies amounts. Mismatch: retain original files.",
+  "Upload only receipts with approval.",
 ]
-const polished = [
+const proposals = [
   "公开发布月报前，复核者必须确认 2 项独立检查均已完成。任一项缺失时，不得对外发布。\n内部草稿仅限项目组传阅，不得作为公开版。",
-  "Record the name of the person who approved publication.",
+  "Archive receipts after Finance verifies their amounts. If the amounts do not match, keep the original files.",
 ]
+const polished = [...proposals, original[2]]
+const reasons: Record<number, string> = {
+  1: "Explains which checks must happen before a public release and where internal drafts may be shared.",
+  2: "Identifies who must verify the amounts before archiving and what to preserve when they differ.",
+}
+
+const previewEvents = ["reading", "waiting", "generating", "validating"] as const
+
+function eventFrame(name: string, payload: unknown) {
+  return `event: ${name}\ndata: ${JSON.stringify(payload)}\n\n`
+}
+
+async function heldPreview() {
+  let active: ServerResponse | undefined
+  const server = createServer((incoming, response) => {
+    incoming.resume()
+    response.writeHead(200, { "Content-Type": "text/event-stream" })
+    response.flushHeaders()
+    active = response
+  })
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+  const address = server.address()
+  if (!address || typeof address === "string") throw new Error("Preview fixture did not listen")
+  return {
+    url: `http://127.0.0.1:${address.port}/polish`,
+    phase: async (phase: typeof previewEvents[number]) => {
+      await expect.poll(() => Boolean(active)).toBe(true)
+      active!.write(eventFrame("phase", { phase }))
+    },
+    timeout: () => active!.end(eventFrame("error", {
+      code: "note_polish_timeout", error: "The preview timed out.", status: 504,
+    })),
+    close: () => new Promise<void>((resolve, reject) => {
+      server.close((error) => error ? reject(error) : resolve())
+      server.closeAllConnections()
+    }),
+  }
+}
 
 for (const scenario of ["cancel and apply", "concurrent edit"] as const) {
   test(`note polish shows the full original and proposal before save: ${scenario}`, async ({ page, request }, info) => {
@@ -29,6 +69,7 @@ for (const scenario of ["cancel and apply", "concurrent edit"] as const) {
       return memory.memory
     }
 
+    let held: Awaited<ReturnType<typeof heldPreview>> | undefined
     try {
       expect((await request.put("/api/settings", { data: { ui: { ...settings.ui, locale: "en" } } })).ok()).toBe(true)
       const response = await request.put(memoryPath, {
@@ -60,41 +101,73 @@ for (const scenario of ["cancel and apply", "concurrent edit"] as const) {
       await expect(firstNote.getByText(original[0])).toHaveCSS("-webkit-line-clamp", "none")
       expect(await firstNote.getByText(original[0]).textContent()).toBe(original[0])
 
-      // Script the model's proposal. The GET and subsequent revision-checked
-      // PUT exercise the real browser-to-engine path against the private store.
+      // Hold the first preview between SSE phase events so each visible label
+      // is observed before the next event. The real backend still owns notes
+      // and the subsequent version-checked write.
+      if (scenario === "cancel and apply") held = await heldPreview()
       let previewRequests = 0
+      // The server has left the cosmetic edit at its original text and
+      // reported its omission. Only the two useful candidates have reasons.
+      const preview = { rev: initial.rev, entries: polished, reasons, unhelpful: 1 }
       await page.route(`**${memoryPath}/polish`, async (route) => {
         expect(route.request().method()).toBe("POST")
+        expect(route.request().headers().accept).toContain("text/event-stream")
         expect(route.request().postDataJSON()).toEqual({ rev: initial.rev })
         previewRequests += 1
-        if (scenario === "cancel and apply" && previewRequests === 1) {
+        if (held && previewRequests === 1) {
+          await route.continue({ url: held.url })
+          return
+        }
+        if (held) {
           await route.fulfill({
-            status: 502,
-            json: { code: "note_polish_failed", error: "The model could not prepare a note preview." },
+            contentType: "text/event-stream",
+            body: previewEvents.map((phase) => eventFrame("phase", { phase })).join("") +
+              eventFrame("done", preview),
           })
           return
         }
-        await route.fulfill({ json: { rev: initial.rev, entries: polished } })
+        // Exercise the JSON response for the same POST.
+        await route.fulfill({ json: preview })
       })
       const dialog = page.getByRole("dialog")
       const firstChange = dialog.getByRole("checkbox", { name: "Apply wording for note 1" })
       const secondChange = dialog.getByRole("checkbox", { name: "Apply wording for note 2" })
       const apply = dialog.getByRole("button", { name: "Apply changes", exact: true })
       const openPreview = async () => {
-        const retryFirstRequest = scenario === "cancel and apply" && previewRequests === 0
+        const timedOutRequest = held && previewRequests === 0 ? held : undefined
         await page.getByRole("button", { name: "Improve notes", exact: true }).click()
-        if (retryFirstRequest) {
-          await expect(dialog.getByRole("alert")).toContainText("The model could not generate wording suggestions.")
+        if (timedOutRequest) {
+          const status = dialog.getByRole("status")
+          await expect(status).toHaveText("Reading notes…")
+          await timedOutRequest.phase("reading")
+          await timedOutRequest.phase("waiting")
+          await expect(status).toHaveText("Waiting for the model…")
+          await timedOutRequest.phase("generating")
+          await expect(status).toHaveText("Generating suggestions…")
+          await timedOutRequest.phase("validating")
+          await expect(status).toHaveText("Checking suggestions…")
+          await expect(apply).toBeDisabled()
+          expect(await readMemory()).toMatchObject({ rev: initial.rev, entries: original })
+          timedOutRequest.timeout()
+          await expect(dialog.getByRole("alert")).toContainText("The preview timed out. Try again to request a new preview.")
+          await expect(status).toBeHidden()
+          await expect(apply).toBeHidden()
           expect(await readMemory()).toMatchObject({ rev: initial.rev, entries: original })
           await dialog.getByRole("button", { name: "Try again" }).click()
         }
-        await expect(dialog.getByText("Before", { exact: true })).toHaveCount(original.length)
-        await expect(dialog.getByText("After", { exact: true })).toHaveCount(polished.length)
-        for (const entry of [...original, ...polished]) {
-          expect(await dialog.getByText(entry, { exact: true }).textContent()).toBe(entry)
+        await expect(dialog.getByText("Before", { exact: true })).toHaveCount(proposals.length)
+        await expect(dialog.getByText("After", { exact: true })).toHaveCount(proposals.length)
+        await expect(dialog.getByText("Why this is clearer", { exact: true })).toHaveCount(proposals.length)
+        await expect(dialog.getByRole("status").filter({ hasText: "made surface edits" })).toBeVisible()
+        for (const [index, replacement] of proposals.entries()) {
+          const rationale = reasons[index + 1]
+          const card = dialog.locator("section").filter({ hasText: rationale })
+          await expect(card.getByRole("checkbox", { name: `Apply wording for note ${index + 1}` })).not.toBeChecked()
+          for (const entry of [original[index], replacement, rationale]) {
+            expect(await card.getByText(entry, { exact: true }).textContent()).toBe(entry)
+          }
         }
-        await expect(firstChange).not.toBeChecked()
-        await expect(secondChange).not.toBeChecked()
+        await expect(dialog.getByRole("checkbox", { name: "Apply wording for note 3" })).toHaveCount(0)
         await expect(apply).toBeDisabled()
         expect(await readMemory()).toMatchObject({ rev: initial.rev, entries: original })
       }
@@ -113,8 +186,8 @@ for (const scenario of ["cancel and apply", "concurrent edit"] as const) {
         await firstChange.check()
         await secondChange.check()
       } else {
-        submitted = [polished[0], original[1]]
-        expected = [original[0], "Keep the names of both publication reviewers."]
+        submitted = [polished[0], original[1], original[2]]
+        expected = [original[0], "Archive only after both finance reviewers have signed off.", original[2]]
         const concurrent = await request.put(memoryPath, { data: { text: expected.join("\n\n"), rev: initial.rev } })
         expect(concurrent.ok()).toBe(true)
       }
@@ -144,6 +217,7 @@ for (const scenario of ["cancel and apply", "concurrent edit"] as const) {
       await openMemory()
       await expect(rows).toHaveText(expected)
     } finally {
+      await held?.close()
       await request.put("/api/settings", { data: { ui: settings.ui } })
       await request.delete(projectPath)
     }
