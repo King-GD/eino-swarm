@@ -17,6 +17,7 @@ import { backupEn } from "./messages-backup"
 import { graphEn } from "./messages-graph"
 import { distillEn } from "./messages-distill"
 import { goalEn } from "./messages-goal"
+import { fileWorkbenchEn } from "./messages-file-workbench"
 
 /** English UI chrome. Keys are stable; Chinese lives in messages-zh.ts.
  *  Agent replies and protocol markers (quoted-send wrappers) stay English. */
@@ -38,6 +39,7 @@ export const en = {
   ...desktopAccountEn,
   ...remoteLoginEn,
   ...draftEN,
+  ...fileWorkbenchEn,
   "startup.failed": "{failed} conversations could not be restored. Check Trace or logs.",
   "startup.restoring": "Restoring unfinished tasks {completed}/{total}",
   ...generationEn,

@@ -272,4 +272,18 @@ describe("Workspace file preview", () => {
     expect(await screen.findByText("Preview is unavailable for this file type or encoding. Download it to view the content.")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Download" })).toBeInTheDocument()
   })
+
+  it("hides the browser download link in the native desktop shell while keeping reveal", async () => {
+    const prev = window.location.search
+    window.history.replaceState({}, "", "?shell=desktop")
+    try {
+      vi.mocked(readFilePreview).mockResolvedValue({ kind: "text", text: "# Local" })
+      render(<FilePreviewDialog {...base} canReveal />)
+      expect(await screen.findByRole("heading", { name: "Local" })).toBeInTheDocument()
+      expect(screen.queryByRole("link", { name: "Download" })).not.toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Show file in file manager" })).toBeInTheDocument()
+    } finally {
+      window.history.replaceState({}, "", prev || "/")
+    }
+  })
 })

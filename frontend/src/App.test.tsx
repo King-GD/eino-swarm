@@ -1,14 +1,18 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { useState } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { App } from "./App"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { api } from "@/lib/api"
+import * as filePreview from "@/lib/file-preview"
 import type { Meta } from "@/lib/types"
 import { useApp } from "@/store/app"
+import { useProjects } from "@/store/projects"
 import { resetToasts, useToasts } from "@/store/toasts"
 import { useTraceFocus } from "@/store/trace-focus"
+import { useWorkspaceWorkbench } from "@/store/workspace-workbench"
 
 vi.mock("@/components/app/terminal-panel", () => ({ TerminalPanel: () => null }))
 
@@ -201,5 +205,91 @@ describe("external links from the desktop window", () => {
     await waitFor(() => expect(open).toHaveBeenCalledWith("https://example.invalid/docs"))
     await act(async () => { await Promise.resolve() })
     expect(useToasts.getState().toasts).toEqual([])
+  })
+})
+
+describe("project file citations", () => {
+  const initialProjects = useProjects.getState()
+
+  afterEach(() => {
+    cleanup()
+    useApp.setState(initialState)
+    useProjects.setState(initialProjects)
+    useWorkspaceWorkbench.getState().syncThread(undefined)
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  it("cites the originally selected workspace even after the project directory changes", async () => {
+    const user = userEvent.setup()
+    vi.stubGlobal("innerWidth", 1440)
+    vi.spyOn(api, "clients").mockResolvedValue({ enabled: false, tools: [] })
+    vi.spyOn(api, "composerDraft").mockImplementation(async (key) => ({
+      key, revision: 1, text: "", files: [], quotes: [], state: "editing",
+    }))
+    vi.spyOn(filePreview, "readFilePreview").mockResolvedValue({ kind: "text", text: "Original report" })
+    const project = {
+      id: "project-for-citation", name: "Project reports", system_prompt: "", memory_enabled: false,
+      memory_dir: "", workdir: "/old-workspace", resolved_workdir: "/old-workspace", created_at: "", updated_at: "",
+    }
+    const report = { path: "report.md", name: "report.md", size: 12, dir: false, modified: "" }
+    vi.spyOn(api, "files").mockImplementation(async (_id, _dir, location) => location?.scope === "project"
+      ? { workspace: project.workdir, file_view: { root: "old-token", isolated: true, has_project: true }, files: [report] }
+      : { workspace: "/task-workspace", file_view: { root: "task-token", isolated: true, has_project: true }, files: [] })
+    useProjects.setState({ projects: [project], loadMemory: vi.fn(async () => {}) })
+    useApp.setState({
+      boot: vi.fn(async () => {}), activeId: "project-file-citation", locale: "en", meta: undefined, status: { running: false },
+      threads: [{ id: "project-file-citation", title: "Report", project_id: project.id, provider_id: "",
+        reasoning_effort: "", created_at: "", last_active_at: "", archived: false, running: false }],
+    })
+    await act(async () => { render(<App />) })
+
+    await user.click(screen.getByRole("tab", { name: "Files" }))
+    await user.click(await screen.findByRole("button", { name: "Project folder" }))
+    await user.click(await screen.findByRole("treeitem", { name: "report.md" }))
+    await screen.findByText("Original report")
+
+    await act(async () => {
+      useProjects.setState({ projects: [{ ...project, workdir: "/replacement", resolved_workdir: "/replacement" }] })
+    })
+    await user.click(screen.getByRole("button", { name: "Cite @path in message" }))
+    await waitFor(() => expect(screen.getByTestId("composer-input")).toHaveValue("@/old-workspace/report.md "))
+  })
+
+  it("reveals a previewed task file in the task workspace even while FilesTab is viewing the project folder", async () => {
+    const user = userEvent.setup()
+    vi.stubGlobal("innerWidth", 1440)
+    vi.spyOn(api, "clients").mockResolvedValue({ enabled: false, tools: [] })
+    vi.spyOn(api, "composerDraft").mockImplementation(async (key) => ({
+      key, revision: 1, text: "", files: [], quotes: [], state: "editing",
+    }))
+    vi.spyOn(filePreview, "readFilePreview").mockResolvedValue({ kind: "text", text: "Task report" })
+    const revealSpy = vi.spyOn(api, "reveal").mockResolvedValue({ revealed: "/task-workspace/report.md" })
+    const project = {
+      id: "project-reveal-scope", name: "Reveal scope", system_prompt: "", memory_enabled: false,
+      memory_dir: "", workdir: "/project-workspace", resolved_workdir: "/project-workspace", created_at: "", updated_at: "",
+    }
+    const report = { path: "report.md", name: "report.md", size: 12, dir: false, modified: "" }
+    vi.spyOn(api, "files").mockImplementation(async (_id, _dir, location) => location?.scope === "project"
+      ? { workspace: project.workdir, file_view: { root: "proj-token", isolated: true, has_project: true }, files: [report] }
+      : { workspace: "/task-workspace", file_view: { root: "task-token", isolated: true, has_project: true }, files: [report] })
+    useProjects.setState({ projects: [project], loadMemory: vi.fn(async () => {}) })
+    useApp.setState({
+      boot: vi.fn(async () => {}), activeId: "th-reveal", locale: "en",
+      meta: { configured: true, capabilities: { reveal: true }, swarm: {} } as Meta,
+      status: { running: false },
+      threads: [{ id: "th-reveal", title: "Reveal", project_id: project.id, provider_id: "",
+        reasoning_effort: "", created_at: "", last_active_at: "", archived: false, running: false }],
+    })
+    // Simulate a task tab opened from a chat link before switching FilesTab to Project folder.
+    useWorkspaceWorkbench.getState().openFile("th-reveal", "report.md")
+    await act(async () => { render(<App />) })
+
+    await user.click(screen.getByRole("tab", { name: "Files" }))
+    await user.click(await screen.findByRole("button", { name: "Project folder" }))
+    await screen.findByText("Task report")
+
+    await user.click(within(screen.getByTestId("file-preview")).getByRole("button", { name: "Show file in file manager" }))
+    expect(revealSpy).toHaveBeenCalledWith("th-reveal", "report.md", undefined)
   })
 })

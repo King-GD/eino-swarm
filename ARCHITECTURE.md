@@ -2963,6 +2963,22 @@ so a long invocation is readable, with stdout underneath.
 A `read` of a source file uses the same token colours, chosen from the
 path suffix (`frontend/src/lib/source-highlight.ts`); markdown still
 renders as prose, and an unknown suffix stays plain numbered lines.
+Workspace file previews share one renderer (`FilePreviewPane` in
+`frontend/src/components/app/file-preview.tsx`) across two presentation
+surfaces coordinated by `frontend/src/components/app/workspace-file-preview.tsx`:
+on wide desktop/Web layouts (`>= 1120px`, matching the docked side-panel
+breakpoint), opening a file from `FilesTab` or a transcript path button populates
+conversation-scoped tabs in `frontend/src/store/workspace-workbench.ts` and
+renders inline inside `frontend/src/components/app/file-workbench.tsx` without
+blocking the composer; narrower viewports (`< 1120px`) and explicit full-screen
+expansion render `FilePreviewDialog`. Each tab freezes its API `FileLocation`
+(`scope` and listing `root` token) separately from any project `citeRoot`
+directory string used to format `@path` composer citations, and `removeWorkspaceFile`
+(`frontend/src/store/workspace-files.ts`) closes matching previews after deletion.
+`frontend/src/lib/panel-width.ts` clamps the docked right panel against the
+measured sidebar width so the conversation retains at least `360px`, and derives
+split directory-tree visibility purely from `panelWidth >= 520px` and the user's
+`treeOpen` preference.
 `ToolInvokableDefer` can turn a Go error into `error: …` text with `err=nil`;
 `exec` can also succeed as JSON with `failed: true` / a non-zero `exit_code`.
 The UI treats both as a red error, not a grey success.

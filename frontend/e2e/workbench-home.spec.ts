@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test"
+import { COMPACT_WORKSPACE_MAX } from "../src/lib/breakpoints"
 
 test("home centers the input in the conversation pane at different window sizes", async ({ page }) => {
   await page.goto("/")
@@ -6,10 +7,26 @@ test("home centers the input in the conversation pane at different window sizes"
   await expect(stage.locator("#welcome-title")).toBeVisible()
   for (const viewport of [{ width: 1440, height: 900 }, { width: 820, height: 480 }]) {
     await page.setViewportSize(viewport)
-    const pane = (await stage.boundingBox())!
-    const input = (await stage.locator("[data-composer-box]").boundingBox())!
-    expect(Math.abs(input.y + input.height / 2 - pane.y - pane.height / 2)).toBeLessThan(2)
-    expect(Math.abs(input.x + input.width / 2 - pane.x - pane.width / 2)).toBeLessThan(2)
+    // Shrinking from 1440 to 820 crosses COMPACT_WORKSPACE_MAX and animates the
+    // sidebar to its rail; measure both rects in one layout pass once settled.
+    await expect.poll(async () => {
+      return stage.evaluate((el, { width, height, expanded }) => {
+        if (window.innerWidth !== width || window.innerHeight !== height) return Number.POSITIVE_INFINITY
+        const sidebar = document.querySelector<HTMLElement>("[data-testid='conversation-list']")
+        if (!sidebar || sidebar.getAttribute("data-expanded") !== expanded) return Number.POSITIVE_INFINITY
+        if (sidebar.getAnimations().some(a => a instanceof CSSTransition && a.transitionProperty === "width")) {
+          return Number.POSITIVE_INFINITY
+        }
+        const box = el.querySelector<HTMLElement>("[data-composer-box]")
+        if (!box) return Number.POSITIVE_INFINITY
+        const pane = el.getBoundingClientRect()
+        const input = box.getBoundingClientRect()
+        return Math.max(
+          Math.abs(input.y + input.height / 2 - pane.y - pane.height / 2),
+          Math.abs(input.x + input.width / 2 - pane.x - pane.width / 2),
+        )
+      }, { width: viewport.width, height: viewport.height, expanded: String(viewport.width > COMPACT_WORKSPACE_MAX) })
+    }).toBeLessThan(2)
     await expect(stage.locator(".wb-idea").last()).toBeInViewport({ ratio: 1 })
   }
 })
