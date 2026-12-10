@@ -239,10 +239,9 @@ describe("goal session answers", () => {
     expect(screen.queryByTestId("turn-process")).toBeNull()
     expect(screen.getByText("first result")).toBeVisible()
     expect(screen.getByText("second result")).toBeVisible()
-    const liveFolds = screen.getAllByTestId("work-fold")
-    expect(liveFolds).toHaveLength(2)
+    const liveFold = screen.getByTestId("work-fold")
+    expect(liveFold).toHaveAttribute("aria-expanded", "true")
     if (inspecting) {
-      fireEvent.click(liveFolds[0]!)
       fireEvent.click(screen.getAllByRole("button", { name: /^read / })[0])
       expect(screen.getByText("first tool output")).toBeVisible()
     }
@@ -329,14 +328,13 @@ describe("goal session answers", () => {
     expect(screen.getByTestId("memory-notice")).toHaveTextContent("Press Start on the goal")
   })
 
-  it("keeps a running session's notice reachable inside the live process fold", () => {
+  it("keeps a running session's notice visible", () => {
     const state = sessionState()
     state.running = true
     state.turns[0] = { ...state.turns[0], status: "running", endedAt: undefined }
     state.agents.manager.blocks = [block({ kind: "notice", text: "Continuing the standing objective." })]
     render(<Transcript state={state} loaded onSelectAgent={() => {}} />)
     expect(screen.queryByTestId("goal-session")).not.toBeInTheDocument()
-    fireEvent.click(screen.getByTestId("work-fold"))
     expect(screen.getByText("Continuing the standing objective.")).toBeVisible()
   })
 
@@ -421,7 +419,6 @@ describe("goal session answers", () => {
     expect(folds).toHaveLength(2)
     expect(folds[0]).not.toHaveTextContent("Planning next moves")
     expect(folds[0]).toHaveTextContent("Thought · 1 tool")
-    fireEvent.click(folds[1]!)
     expect(screen.getByText("Collecting sub-agent results")).toBeInTheDocument()
   })
 })

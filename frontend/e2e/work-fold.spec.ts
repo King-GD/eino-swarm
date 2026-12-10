@@ -173,7 +173,7 @@ test("opening completed work loads historical rows directly and lets the reader 
   await expect(page.getByText("Review complete", { exact: true })).toBeVisible()
 })
 
-test("keeps the current activity, elapsed time and disclosure on one visible line", async ({ page }) => {
+test("opens live process details by default and lets the reader collapse them", async ({ page }, info) => {
   await page.route(/\/api\/threads\/[^/]+\/events\?/, async route => {
     const threadId = new URL(route.request().url()).pathname.split("/")[3]
     const base = { thread_id: threadId, agent_id: "manager", turn_id: "live-turn", created_at: new Date().toISOString() }
@@ -189,23 +189,70 @@ test("keeps the current activity, elapsed time and disclosure on one visible lin
   await freshConversation(page)
   const row = page.getByTestId("work-fold")
   const activity = row.getByTestId("swap-line")
-  const clock = row.getByTestId("live-elapsed")
   for (const width of [1280, 760]) {
     await page.setViewportSize({ width, height: 900 })
     await expect(activity).toContainText("overview.txt")
-    await expect(clock).toHaveText(/Working for \d+s/)
-    await expect(row.locator(".animate-spin")).toHaveCount(1)
+    await expect(row.getByTestId("live-elapsed")).toHaveCount(0)
     await expect(page.getByTestId("heartbeat")).toHaveCount(0)
     const a = (await activity.boundingBox())!
-    const c = (await clock.boundingBox())!
     expect(a.width).toBeGreaterThan(40)
-    expect(c.width).toBeGreaterThan(40)
-    expect(Math.abs(a.y + a.height / 2 - c.y - c.height / 2)).toBeLessThan(2)
   }
+  await page.setViewportSize({ width: 1280, height: 900 })
   await expect(row).toHaveAttribute("aria-expanded", "true")
   await expect(page.getByTestId("thought-toggle")).toBeVisible()
+  await page.screenshot({ path: info.outputPath("live-expanded.png"), animations: "disabled" })
   await row.click()
+  await expect(row).toHaveAttribute("aria-expanded", "false")
   await expect(page.getByTestId("thought-toggle")).toHaveCount(0)
+  await page.screenshot({ path: info.outputPath("live-collapsed.png"), animations: "disabled" })
+  await row.click()
+  await expect(row).toHaveAttribute("aria-expanded", "true")
+  await expect(page.getByTestId("thought-toggle")).toBeVisible()
+})
+
+test("keeps parallel gateway work inside the shared live process", async ({ page }, info) => {
+  await page.route(/\/api\/threads\/[^/]+\/events\?/, async route => {
+    const threadId = new URL(route.request().url()).pathname.split("/")[3]
+    const base = { thread_id: threadId, agent_id: "manager", turn_id: "live-subagents", created_at: new Date().toISOString() }
+    const gw = (payload: Record<string, unknown>) => JSON.stringify({ type: "aigateway.tool", request_id: "req-1", ...payload })
+    const events = [
+      { ...base, seq: 1, kind: "user_message", text: "Compare the records" },
+      { ...base, seq: 2, kind: "reasoning", text: "Preparing the record comparison" },
+      { ...base, seq: 3, kind: "tool_call", tool_call_id: "read", text: 'read({"file_path":"index.txt"})' },
+      { ...base, seq: 4, kind: "tool_result", tool_call_id: "read", text: '{"ok":true}' },
+      { ...base, seq: 5, kind: "builtin_tool", text: gw({ id: "a", tool_name: "record_reviewer", status: "started", agent: true }) },
+      { ...base, seq: 6, kind: "builtin_tool", text: gw({ id: "b", tool_name: "record_reviewer", status: "started", agent: true }) },
+      { ...base, seq: 7, kind: "builtin_tool", text: gw({ id: "a", tool_name: "record_reviewer", status: "running", agent: true, schema: "agent_output.v2", event_index: 1, text: "Comparing the first record." }) },
+      { ...base, seq: 8, kind: "builtin_tool", text: gw({ id: "lookup-a", parent_call_id: "a", tool_name: "record_lookup", status: "started" }) },
+      { ...base, seq: 9, kind: "builtin_tool", text: gw({ id: "lookup-b", parent_call_id: "b", tool_name: "record_lookup", status: "completed" }) },
+      { ...base, seq: 10, kind: "builtin_tool", text: gw({ id: "b", tool_name: "record_reviewer", status: "completed", agent: true }) },
+    ]
+    await route.fulfill({ contentType: "text/event-stream", body: "retry: 600000\n\n" + events.map(ev =>
+      `event: ${ev.kind}\ndata: ${JSON.stringify(ev)}\n\n`).join("") })
+  })
+  await freshConversation(page)
+  const transcript = page.getByTestId("transcript")
+  const fold = transcript.getByTestId("work-fold")
+  const groups = transcript.getByTestId("gateway-agent-activity")
+  await expect(fold).toHaveCount(1)
+  await expect(fold).toHaveAttribute("aria-expanded", "true")
+  await expect(transcript.getByTestId("gateway-agent-toggle")).toHaveCount(0)
+  await expect(groups).toHaveCount(2)
+  await expect(groups.nth(0).getByText("Comparing the first record.", { exact: true })).toBeVisible()
+  await expect(groups.nth(1).getByText("Comparing the first record.", { exact: true })).toHaveCount(0)
+  await page.screenshot({ path: info.outputPath("subagents-live-expanded.png"), animations: "disabled" })
+
+  await fold.click()
+  await expect(fold).toHaveAttribute("aria-expanded", "false")
+  await expect(groups).toHaveCount(0)
+  await expect(transcript.getByText("Comparing the first record.", { exact: true })).toHaveCount(0)
+  await expect(transcript.getByTestId("heartbeat")).toHaveCount(0)
+  await page.screenshot({ path: info.outputPath("subagents-live-collapsed.png"), animations: "disabled" })
+
+  await fold.click()
+  await expect(fold).toHaveAttribute("aria-expanded", "true")
+  await expect(groups).toHaveCount(2)
+  await expect(groups.nth(0).getByText("Comparing the first record.", { exact: true })).toBeVisible()
 })
 
 test("a completed wait shows a compact status in the transcript", async ({ page }) => {

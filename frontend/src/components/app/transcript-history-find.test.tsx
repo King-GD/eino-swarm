@@ -319,8 +319,12 @@ it.each(
     )
     const view = render(transcript(""))
     const fold = screen.getByTestId(running ? "work-fold" : "turn-process")
+    if (running) {
+      expect(fold).toHaveAttribute("aria-expanded", "true")
+      expect(screen.queryByTestId("ask-card")).not.toBeInTheDocument()
+      fireEvent.click(fold)
+    }
     expect(fold).toHaveAttribute("aria-expanded", "false")
-    expect(screen.queryByTestId("ask-card")).not.toBeInTheDocument()
 
     view.rerender(transcript(query))
     expect(fold).toHaveAttribute("aria-expanded", "true")

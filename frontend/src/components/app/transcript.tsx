@@ -278,7 +278,7 @@ export function Transcript({
             const shared = managed ? {
               items: split?.items,
               standaloneActivity: i === liveAt,
-              open: processOpen[choice] ?? false,
+              open: processOpen[choice] ?? live,
               setOpen: (open: boolean) => {
                 // Opening is a reading gesture. Release the live edge before
                 // the rows mount, including historical details that load later.

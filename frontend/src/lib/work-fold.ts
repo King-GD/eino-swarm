@@ -324,29 +324,44 @@ export function workTickerFrames(
 ): WorkTickerFrame[] {
   if (!running) return []
   let pendingTool: Block | undefined
-  let activeCloud: Block | undefined
+  let activeChildCloud: Block | undefined
+  let activeTopCloud: Block | undefined
   let streamingThought: Block | undefined
-  const inspect = (list: Block[]) => {
+  const inspect = (list: Block[], nested: boolean) => {
     for (let i = list.length - 1; i >= 0; i--) {
       const b = list[i]!
-      if (b.gatewayChildren?.length) inspect(b.gatewayChildren)
+      if (b.gatewayChildren?.length) inspect(b.gatewayChildren, true)
       if (!pendingTool && b.kind === "tool" && b.tool?.pending) pendingTool = b
-      if (!activeCloud && isCloudToolBlock(b) && isCloudToolActive(b)) activeCloud = b
+      if (isCloudToolBlock(b) && isCloudToolActive(b)) {
+        if (nested) {
+          if (!activeChildCloud) activeChildCloud = b
+        } else if (!activeTopCloud) {
+          activeTopCloud = b
+        }
+      }
       if (!streamingThought && b.kind === "reasoning" && b.streaming) {
         streamingThought = b
       }
     }
   }
-  inspect(blocks)
+  inspect(blocks, false)
   if (pendingTool) {
     const frame = toolFrame(pendingTool, locale)
     return frame ? [frame] : []
   }
-  if (activeCloud) {
-    const frame = cloudToolFrame(activeCloud, locale)
+  if (activeChildCloud) {
+    const frame = cloudToolFrame(activeChildCloud, locale)
+    return frame ? [frame] : []
+  }
+  if (activeTopCloud && !activeTopCloud.gatewayChildren?.length) {
+    const frame = cloudToolFrame(activeTopCloud, locale)
     return frame ? [frame] : []
   }
   if (streamingThought) return [thinkingFrame(streamingThought)]
+  if (activeTopCloud) {
+    const frame = cloudToolFrame(activeTopCloud, locale)
+    return frame ? [frame] : []
+  }
   return [planningFrame(blocks.at(-1)?.id ?? "work")]
 }
 

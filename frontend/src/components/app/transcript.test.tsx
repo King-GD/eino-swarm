@@ -267,7 +267,6 @@ describe("queued steering", () => {
       />,
     )
     expect(screen.queryByText("close_agent")).not.toBeInTheDocument()
-    fireEvent.click(screen.getByTestId("work-fold"))
     fireEvent.click(screen.getByRole("button", { name: /read/ }))
     expect(screen.queryByText("close_agent")).not.toBeInTheDocument()
     expect(screen.getByText("read")).toBeInTheDocument()

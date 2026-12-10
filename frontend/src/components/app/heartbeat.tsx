@@ -5,8 +5,6 @@ import { MarqueeText } from "./marquee"
 import type { Pulse } from "@/lib/transcript"
 import { useT } from "@/lib/use-t"
 
-import { cn } from "@/lib/utils"
-
 export interface TurnActivity {
   pulse?: Pulse
   // Capture receipt at the transcript, so moving the clock to another row
@@ -15,7 +13,7 @@ export interface TurnActivity {
   workers: number
 }
 
-export function Heartbeat({ pulse, receivedAt, workers, inline = false, separated = false }: TurnActivity & { inline?: boolean; separated?: boolean }) {
+export function Heartbeat({ pulse, receivedAt, workers, inline = false }: TurnActivity & { inline?: boolean }) {
   const t = useT()
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
@@ -38,10 +36,7 @@ export function Heartbeat({ pulse, receivedAt, workers, inline = false, separate
   ) : null
   return (
     <p data-testid="heartbeat" data-generic={!pulse || undefined} data-find-ignore=""
-      className={cn(
-        "wb-heartbeat mt-2 flex items-center gap-2 px-2 text-xs text-muted-foreground",
-        separated && "w-full border-t border-border/60 pt-2",
-      )}>
+      className="wb-heartbeat mt-2 flex items-center gap-2 px-2 text-xs text-muted-foreground">
       <Loader2 className="size-3 shrink-0 animate-spin" />
       <MarqueeText active className="text-(length:--chrome-font-size)" text={label} />
     </p>

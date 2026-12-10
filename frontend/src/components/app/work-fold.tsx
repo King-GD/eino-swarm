@@ -63,43 +63,17 @@ export function TurnBlockList({
   const planningTail = planningTailAfterAnswer(processItems, running)
   const liveItem = processItems[liveAt]
   const t = useT()
-  const [liveOpen, setLiveOpen] = useState(false)
+  const [liveOpen, setLiveOpen] = useState(true)
   const [historyOpen, setHistoryOpen] = useState(false)
   const turnFold = view === "user" && (running || Boolean(completedAnswer || completedWithoutAnswer))
-  // While running, every prose block renders outside the fold so intermediate
-  // updates stay immediately readable; only thinking and tool steps collapse
-  // behind a live progress toggle. Once completed, everything before the final
-  // answer folds under the turn's elapsed-time summary.
+  // Until completion, the last piece of prose may be the final answer. Once
+  // another action follows it, it belongs to the execution history.
   const tail = processItems.at(-1)
   const visibleAnswer = completedAnswer ?? (running && tail?.type === "block" && tail.block.kind === "answer" ? tail.block.id : undefined)
   const isProcess = (item: typeof items[number]) =>
-    item.type === "work" || !keepOutsideProcess(item.block, visibleAnswer, running)
-  const itemId = (item: typeof items[number]) =>
-    item.type === "work" ? item.blocks[0].id : item.block.id
-  let anchor: string | undefined
-  if (turnFold) {
-    if (running) {
-      let lastAnswer = -1
-      for (let idx = 0; idx < processItems.length; idx++) {
-        const it = processItems[idx]!
-        if (it.type === "block" && it.block.kind === "answer") lastAnswer = idx
-      }
-      const trailing = processItems.slice(lastAnswer + 1).find(isProcess)
-      if (trailing) {
-        anchor = itemId(trailing)
-      } else {
-        for (let idx = 0; idx < processItems.length; idx++) {
-          if (!isProcess(processItems[idx]!)) continue
-          anchor = itemId(processItems[idx]!)
-          while (idx + 1 < processItems.length && isProcess(processItems[idx + 1]!)) idx++
-        }
-      }
-    } else {
-      const firstProcess = processItems.find(isProcess)
-      anchor = firstProcess ? itemId(firstProcess) : undefined
-    }
-  }
-  const hasProcess = Boolean(anchor)
+    item.type === "work" || !keepOutsideProcess(item.block, visibleAnswer)
+  const first = turnFold ? processItems.find(isProcess) : undefined
+  const anchor = first?.type === "work" ? first.blocks[0].id : first?.block.id
   const opened = shared?.open ?? (running ? liveOpen : historyOpen)
   const needle = findQuery?.trim().toLowerCase()
   const found = turnFold && Boolean(needle && processItems.some((item) => isProcess(item) &&
@@ -153,36 +127,7 @@ export function TurnBlockList({
       rows.push(renderItem(item, false))
       continue
     }
-    const start = i
-    while (i + 1 < items.length && isProcess(items[i + 1])) i++
-    const run = items.slice(start, i + 1)
-    const id = itemId(item)
-    const hasAnswerAfter = items.slice(i + 1).some((row) => row.type === "block" && row.block.kind === "answer")
-    if (running && id !== anchor && hasAnswerAfter) {
-      const runBlocks = run.flatMap((row) => row.type === "work" ? row.blocks : [row.block])
-      // A lone reasoning block already renders its own collapsible toggle;
-      // wrapping it in WorkFold would nest "Thought" inside "Thought".
-      if (runBlocks.length === 1 && runBlocks[0]!.kind === "reasoning") {
-        const lone = runBlocks[0]!
-        rows.push(
-          <div key={id} className="min-w-0">
-            {renderBlock(lone, undefined, revealIds.has(lone.id))}
-          </div>,
-        )
-        continue
-      }
-      const runFound = Boolean(needle && runBlocks.some((b) => matchesProcessFind(b, needle, revealIds, t.locale)))
-      rows.push(
-        <WorkFold
-          key={id}
-          blocks={runBlocks}
-          reveal={runFound || runBlocks.some((b) => revealIds.has(b.id))}
-          findQuery={findQuery}
-          renderBlock={renderBlock}
-        />,
-      )
-      continue
-    }
+    const id = item.type === "block" ? item.block.id : item.blocks[0].id
     if (id === anchor) {
       rows.push(<Disclosure key="process-heading" open={expanded} onOpenChange={setOpen}
         testId={running ? "work-fold" : "turn-process"} className={running ? "wb-thread-work wb-live-work" : "wb-thread-work"}
@@ -191,11 +136,13 @@ export function TurnBlockList({
           <SwapLine itemKey={frame?.id ?? "process"} text={frame ? formatWorkTicker(frame, t) : t(planningTail ? "transcript.planningMoves" : "transcript.processDetails")} active />
         </> : <><ChevronRight aria-hidden className={cn("size-3.5 motion-safe:transition-transform", expanded && "rotate-90")} />{label}</>} />)
     }
-    rows.push(<ProcessRows key={id} open={expanded} scrollable={running}>{run.map((row) => renderItem(row, true))}</ProcessRows>)
+    const start = i
+    while (i + 1 < items.length && isProcess(items[i + 1])) i++
+    rows.push(<ProcessRows key={id} open={expanded} scrollable={running}>{items.slice(start, i + 1).map((row) => renderItem(row, true))}</ProcessRows>)
   }
   return <div className="contents">
     {rows}
-    {activity && !hasProcess && shared?.standaloneActivity !== false && <Heartbeat {...activity} />}
+    {activity && !first && shared?.standaloneActivity !== false && <Heartbeat {...activity} />}
   </div>
 }
 
@@ -205,14 +152,14 @@ export function hasTurnProcess(blocks: Block[], visibleAnswer?: string): boolean
   return blocks.some((block) => !isOmittedBlock(block) && !keepOutsideProcess(block, visibleAnswer))
 }
 
-function keepOutsideProcess(block: Block, visibleAnswer?: string, running = false) {
+function keepOutsideProcess(block: Block, visibleAnswer?: string) {
   switch (block.kind) {
     case "user":
     case "steer":
     case "error":
     case "image_generation":
       return true
-    case "answer": return running || block.id === visibleAnswer
+    case "answer": return block.id === visibleAnswer
     case "question": return Boolean(block.question?.pending)
     case "confirm": return Boolean(block.confirm?.pending || !block.confirm?.continued)
     case "notice": return Boolean(block.generation || block.goalNoticeKind || block.scheduleFired) ||

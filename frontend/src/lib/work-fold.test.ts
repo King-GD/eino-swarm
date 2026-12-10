@@ -510,8 +510,8 @@ describe("formatWorkTicker", () => {
     )
   })
 
-  it("tracks active cloud tools and nested gateway child tools instead of falling back to Planning", () => {
-    const cloudAgent = block({
+  it("tracks active child cloud tools ahead of a trailing started parent container", () => {
+    const metaAgent = block({
       id: "gw-1",
       kind: "notice",
       cloudTool: { type: "aigateway.tool", tool_name: "meta", status: "started", agent: true },
@@ -523,7 +523,13 @@ describe("formatWorkTicker", () => {
         }),
       ],
     })
-    const frames = workTickerFrames([cloudAgent], true, "zh")
+    const trailingAgent = block({
+      id: "gw-2",
+      kind: "notice",
+      cloudTool: { type: "aigateway.tool", tool_name: "behavior", status: "started", agent: true },
+      gatewayChildren: [],
+    })
+    const frames = workTickerFrames([metaAgent, trailingAgent], true, "zh")
     expect(frames).toHaveLength(1)
     expect(frames[0]?.kind).toBe("using")
     expect(frames[0]?.detail).toContain("meta_ip_location_lookup")

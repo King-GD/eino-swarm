@@ -108,6 +108,8 @@ describe("late post-turn events", () => {
       event(5, "turn", "agent_message", "progress report"),
       { ...event(6, "turn", "tool_call", 'read({"file_path":"notes.txt"})'), tool_call_id: "read" })
     view.rerender(transcript(events))
+    const live = screen.getByTestId("work-fold")
+    expect(live).toHaveAttribute("aria-expanded", "true")
     expect(screen.getByText("progress report")).toBeVisible()
 
     events.push({ ...event(7, "turn", "tool_result", "notes"), tool_call_id: "read" },
@@ -129,14 +131,12 @@ describe("late post-turn events", () => {
     const events = history().filter((row) => row.seq <= 5)
     events.push({ ...event(6, "next", "tool_call", 'read({"file_path":"first.txt"})'), tool_call_id: "one" })
     const view = render(transcript(events))
-    expect(screen.getByTestId("work-fold")).toHaveAttribute("aria-expanded", "false")
-    fireEvent.click(screen.getByTestId("work-fold"))
     expect(screen.getByTestId("work-fold")).toHaveAttribute("aria-expanded", "true")
+    fireEvent.click(screen.getByTestId("work-fold"))
     events.push(event(7, "first", "memory_review", JSON.stringify({ changed: false, err: "late review" })),
       { ...event(8, "next", "tool_call", 'read({"file_path":"second.txt"})'), tool_call_id: "two" })
     view.rerender(transcript(events))
-    const folds = screen.getAllByTestId("work-fold")
-    expect(folds.at(-1)).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByTestId("work-fold")).toHaveAttribute("aria-expanded", "false")
     expect(screen.getByText(/Memory review failed/)).toBeVisible()
     view.rerender(transcript([...events, event(9, "next", "agent_message", "final result"), event(10, "next", "done", "final result")]))
     const finished = screen.getByTestId("turn-process")

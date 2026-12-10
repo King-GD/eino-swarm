@@ -27,7 +27,7 @@ function paint(b: Block) {
 }
 
 describe("WorkFold live ticker", () => {
-  it("collapses live work by default, keeps updating progress, and keeps intermediate prose visible", () => {
+  it("keeps live progress and intermediate prose behind one shared disclosure", () => {
     const thought = block({ kind: "reasoning", text: "Checking" })
     const mcp = block({
       kind: "tool",
@@ -35,10 +35,7 @@ describe("WorkFold live ticker", () => {
     })
     const { rerender } = render(<TurnBlockList mode="user" running blocks={[thought, mcp]} renderBlock={paint} />)
     const fold = screen.getByTestId("work-fold")
-    expect(fold).toHaveAttribute("aria-expanded", "false")
-    expect(screen.queryByTestId("row-reasoning")).toBeNull()
     expect(fold).toHaveTextContent("Waiting for MCP progress…")
-    fireEvent.click(fold)
     expect(fold).toHaveAttribute("aria-expanded", "true")
     expect(screen.getByTestId("row-reasoning")).toBeVisible()
     fireEvent.click(fold)
@@ -53,31 +50,102 @@ describe("WorkFold live ticker", () => {
       block({ id: "update", kind: "answer", text: "Progress" }),
       { ...thought, id: "next-thought" }, { ...mcp, id: "next-tool" },
     ]} renderBlock={paint} />)
+    expect(screen.queryByTestId("row-update")).toBeNull()
+    expect(screen.getByTestId("work-fold")).toBe(fold)
+    expect(fold).toHaveAttribute("aria-expanded", "false")
+    fireEvent.click(fold)
     expect(screen.getByTestId("row-update")).toBeVisible()
-    const folds = screen.getAllByTestId("work-fold")
-    expect(folds).toHaveLength(2)
-    const next = folds[1]!
-    expect(next).toHaveAttribute("aria-expanded", "false")
-    fireEvent.click(next)
     expect(screen.getByTestId("row-next-tool")).toBeVisible()
   })
 
-  it("does not double-wrap a lone pre-answer reasoning block in WorkFold while running", () => {
-    render(
+  it("puts parallel gateway activity behind the shared live and completed process controls", () => {
+    const preThought = block({ id: "r0", kind: "reasoning", seq: 1, text: "Loading skill" })
+    const preTool = block({
+      id: "t0",
+      kind: "tool",
+      seq: 2,
+      tool: { callId: "c0", name: "skill_view", args: "{}", pending: false },
+    })
+    const step = block({ id: "step-1", kind: "answer", seq: 4, text: "Retrying asset lookup with reduced fields." })
+    const lookup = block({
+      id: "child-1",
+      kind: "notice",
+      seq: 5,
+      cloudTool: { type: "aigateway.tool", tool_name: "meta_search", status: "running" },
+    })
+    const metaAgent = block({
+      id: "gw-meta",
+      kind: "notice",
+      seq: 3,
+      cloudTool: { type: "aigateway.tool", tool_name: "meta", status: "started", agent: true },
+      gatewayChildren: [step, lookup],
+    })
+    const tagAgent = block({
+      id: "gw-tag",
+      kind: "notice",
+      seq: 6,
+      cloudTool: { type: "aigateway.tool", tool_name: "tag", status: "completed", agent: true },
+      gatewayChildren: [
+        block({ id: "tag-child-1", kind: "notice", seq: 7, cloudTool: { type: "aigateway.tool", tool_name: "tag_lookup", status: "completed" } }),
+      ],
+    })
+    const { rerender } = render(
       <TurnBlockList
         mode="user"
         running
-        blocks={[
-          block({ id: "r1", kind: "reasoning", text: "initial plan", seq: 1 }),
-          block({ id: "a1", kind: "answer", text: "Starting analysis", seq: 2 }),
-          block({ id: "r2", kind: "reasoning", text: "checking details", seq: 3, streaming: true }),
-        ]}
+        activity={{ receivedAt: Date.now(), workers: 0 }}
+        blocks={[preThought, preTool, metaAgent, tagAgent]}
         renderBlock={paint}
       />,
     )
-    expect(screen.getByTestId("row-r1")).toBeVisible()
-    expect(screen.getByTestId("row-a1")).toBeVisible()
-    expect(screen.getAllByTestId("work-fold")).toHaveLength(1)
+    const live = screen.getByTestId("work-fold")
+    expect(live).toHaveAttribute("aria-expanded", "true")
+    expect(live).toHaveTextContent("meta_search")
+    expect(screen.queryByTestId("heartbeat")).toBeNull()
+    expect(screen.getByTestId("row-gw-meta")).toBeVisible()
+    expect(screen.getByTestId("row-gw-tag")).toBeVisible()
+    fireEvent.click(live)
+    expect(screen.queryByTestId("row-gw-meta")).toBeNull()
+    expect(screen.queryByTestId("row-gw-tag")).toBeNull()
+
+    fireEvent.click(live)
+    expect(screen.getByTestId("row-gw-meta")).toBeVisible()
+    expect(screen.getByTestId("row-gw-tag")).toBeVisible()
+
+    const settled = {
+      ...metaAgent,
+      cloudTool: { ...metaAgent.cloudTool, status: "completed" },
+      gatewayChildren: [step, { ...lookup, cloudTool: { ...lookup.cloudTool, status: "completed" } }],
+    }
+    rerender(
+      <TurnBlockList
+        mode="user"
+        running
+        activity={{ receivedAt: Date.now(), workers: 0 }}
+        blocks={[preThought, preTool, settled, tagAgent]}
+        renderBlock={paint}
+      />,
+    )
+    expect(live).toHaveTextContent("Planning next moves")
+    expect(screen.queryByTestId("heartbeat")).toBeNull()
+
+    rerender(
+      <TurnBlockList
+        mode="user"
+        completedAnswer="final"
+        elapsedMs={15000}
+        blocks={[preThought, preTool, settled, tagAgent, block({ id: "final", kind: "answer", seq: 8, text: "Final answer." })]}
+        renderBlock={paint}
+      />,
+    )
+    const completed = screen.getByTestId("turn-process")
+    expect(completed).toHaveTextContent("Took 15s")
+    expect(completed).toHaveAttribute("aria-expanded", "false")
+    expect(screen.getByTestId("row-final")).toBeVisible()
+    expect(screen.queryByTestId("row-gw-meta")).toBeNull()
+    fireEvent.click(completed)
+    expect(screen.getByTestId("row-gw-meta")).toBeVisible()
+    expect(screen.getByTestId("row-gw-tag")).toBeVisible()
   })
 
   it("keeps pending questions, confirmations and retry errors reachable while the process is closed", () => {
@@ -86,6 +154,7 @@ describe("WorkFold live ticker", () => {
     const visible = [block({ kind: "user" }), question, confirm, block({ kind: "error" })]
     const notice = block({ kind: "notice", text: "progress" })
     const { rerender } = render(<TurnBlockList mode="user" running blocks={[notice, ...visible]} renderBlock={paint} />)
+    fireEvent.click(screen.getByTestId("work-fold"))
     for (const row of visible) expect(screen.getByTestId(`row-${row.id}`)).toBeVisible()
     expect(screen.queryByTestId("row-notice")).toBeNull()
     rerender(<TurnBlockList mode="user" running blocks={[notice,
@@ -354,8 +423,7 @@ describe("TurnBlockList live ticker", () => {
     expect(folds).toHaveLength(1)
     expect(folds[0]).not.toHaveTextContent("Planning next moves")
     expect(folds[0]).toHaveTextContent("wait_agents")
-    expect(folds[0]).toHaveAttribute("aria-expanded", "false")
-    fireEvent.click(folds[0])
+    expect(folds[0]).toHaveAttribute("aria-expanded", "true")
     expect(screen.getByTestId("row-k2")).toBeInTheDocument()
   })
 
@@ -427,9 +495,8 @@ describe("TurnBlockList live ticker", () => {
     const fold = screen.getByTestId("work-fold")
     const answer = screen.getByTestId("row-a1")
     expect(fold).toHaveTextContent("Planning next moves")
+    expect(fold.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(answer).toBeVisible()
-    expect(screen.queryByTestId("row-k1")).toBeNull()
-    fireEvent.click(fold)
     expect(screen.getByTestId("row-k1")).toBeVisible()
     fireEvent.click(fold)
     expect(answer).toBeVisible()
@@ -450,12 +517,9 @@ describe("TurnBlockList live ticker", () => {
     )
     const fold = screen.getByTestId("work-fold")
     expect(fold).toHaveTextContent("Execution details")
+    expect(fold).toHaveAttribute("aria-expanded", "true")
     expect(screen.getByTestId("row-a1")).toBeVisible()
-    expect(screen.queryByTestId("row-r1")).toBeNull()
-    fireEvent.click(fold)
-    expect(screen.getByTestId("row-r1")).toBeInTheDocument()
-    expect(screen.queryByText("Planning next moves")).toBeNull()
-    expect(screen.queryByTestId("planning-tail")).toBeNull()
+    expect(screen.getByTestId("row-r1")).toBeVisible()
   })
 
   it("expands a folded completed turn when Find matches localized built-in or gateway tool titles", () => {

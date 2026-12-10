@@ -161,7 +161,7 @@ for (const field of ["reasoning_content", "reasoning"] as const) {
   })
 }
 
-test("manager commentary splits the work folds live and in paged replay", async ({ page, request }, info) => {
+test("manager commentary keeps its order inside the process live and in paged replay", async ({ page, request }, info) => {
   test.skip(process.env.ZWAI_E2E_REASONING_FIELDS !== "1", "requires the keyless loopback reasoning endpoint")
   const rounds = [
     { id: "read-first", file: "first-input.txt", data: "First file evidence", thought: "Identify the first input.", prose: "I will inspect the first file." },
@@ -276,14 +276,19 @@ test("manager commentary splits the work folds live and in paged replay", async 
     const secondRead = transcript.getByRole("button", { name: /second-input\.txt/ })
     const rows = thoughts.or(messages).or(firstRead).or(secondRead)
     const assertOrder = async (finished: boolean) => {
-      if (finished) {
-        const process = transcript.getByTestId("turn-process")
-        await expect(process).toHaveAttribute("aria-expanded", "false")
+      const process = transcript.getByTestId(finished ? "turn-process" : "work-fold")
+      await expect(process).toHaveCount(1)
+      if (!finished) {
+        await expect(process).toHaveAttribute("aria-expanded", "true")
+        await expect(rows).toHaveCount(6)
         await process.click()
-        await expect(transcript.getByTestId("work-fold")).toHaveCount(0)
-      } else {
-        await expect(transcript.getByTestId("work-fold")).toHaveAttribute("aria-expanded", "true")
       }
+      await expect(process).toHaveAttribute("aria-expanded", "false")
+      // The closing animation briefly retains the previously expanded rows.
+      await expect(rows).toHaveCount(finished ? 1 : 0)
+      await process.click()
+      await expect(process).toHaveAttribute("aria-expanded", "true")
+      if (finished) await expect(transcript.getByTestId("work-fold")).toHaveCount(0)
       await expect(rows).toHaveCount(finished ? 7 : 6)
       await expect(rows.nth(0)).toHaveAttribute("data-testid", "thought-toggle")
       await expect(rows.nth(1)).toContainText(rounds[0].prose)

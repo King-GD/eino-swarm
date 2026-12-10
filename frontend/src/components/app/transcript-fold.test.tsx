@@ -148,7 +148,7 @@ describe("user transcript mode", () => {
     const state = reasoningState("first thought", true)
     state.pulse = { at: new Date().toISOString(), elapsedMs: 9000, agents: [] }
     const view = render(<Transcript state={state} loaded onSelectAgent={() => {}} />)
-    expect(screen.getByTestId("work-fold")).toHaveAttribute("aria-expanded", "false")
+    expect(screen.getByTestId("work-fold")).toHaveAttribute("aria-expanded", "true")
     expect(screen.queryByTestId("heartbeat")).toBeNull()
     expect(screen.getByTestId("work-fold")).not.toHaveTextContent("Working for")
     const manager = state.agents.manager
@@ -160,18 +160,15 @@ describe("user transcript mode", () => {
     const fold = screen.getByTestId("work-fold")
     expect(fold).toHaveTextContent("notes.md")
     expect(screen.queryByTestId("heartbeat")).toBeNull()
-    expect(fold).toHaveAttribute("aria-expanded", "false")
-    fireEvent.click(fold)
     expect(fold).toHaveAttribute("aria-expanded", "true")
     expect(screen.getByRole("button", { name: /read/ })).toBeVisible()
   })
 
-  it("keeps a single live thought folded until the reader opens it", () => {
+  it("lets the reader expand the single live thought inside the open process", () => {
     const view = render(
       <Transcript state={reasoningState("first pass\nthen a closer look", true)} loaded onSelectAgent={() => {}} />,
     )
-    expect(screen.getByTestId("work-fold")).toHaveAttribute("aria-expanded", "false")
-    fireEvent.click(screen.getByTestId("work-fold"))
+    expect(screen.getByTestId("work-fold")).toHaveAttribute("aria-expanded", "true")
     expect(screen.queryByTestId("thought-scroll")).toBeNull()
     expect(screen.getByTestId("thought-toggle")).toHaveAttribute("aria-expanded", "false")
     fireEvent.click(screen.getByTestId("thought-toggle"))

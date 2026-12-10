@@ -27,7 +27,6 @@ it("shows a correction receipt and terminal refusal on separate rows through liv
   const view = render(<Transcript state={waiting} loaded onSelectAgent={() => {}} />)
   const retry = "上一份终稿的调度声明无法核对，已请求一次纠正。"
   const failure = "本回合的调度声明无法核对，终稿未发布（schedule_claim_unverified / no_matching_schedule）。"
-  fireEvent.click(screen.getByTestId("work-fold"))
   expect(screen.getByText(retry)).toBeVisible()
   expect(screen.queryByText(failure)).not.toBeInTheDocument()
   const failed = reduceEvents(waiting, [terminal])

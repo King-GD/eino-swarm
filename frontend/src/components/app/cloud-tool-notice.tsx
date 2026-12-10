@@ -38,7 +38,7 @@ export function CloudToolNotice({ block, reveal }: { block: Block; reveal?: bool
   return (
     <div data-testid="cloud-tool-notice" role={gateway ? "status" : undefined}
       className="flex min-w-0 items-center gap-2 rounded-md px-2 py-1 text-(length:--chrome-font-size) text-muted-foreground transition-colors hover:bg-accent/60">
-      <Cloud aria-hidden className={`size-3.5 shrink-0 ${color}`} />
+      <Cloud aria-hidden className={`size-3.5 shrink-0 ${color}${(status === "started" || status === "running") ? " motion-safe:animate-pulse" : ""}`} />
       <div className="min-w-0 flex-1 space-y-1 break-words">
         {heading ? (
           <p className="whitespace-pre-wrap">

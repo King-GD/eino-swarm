@@ -38,6 +38,9 @@ test("desktop localizes Gateway aliases and omits parameters for account/audit t
     await expect(transcript).not.toContainText(/behavior_00[1257]|Audit (display|parameter) fixture/)
   }
 
+  const liveFold = transcript.getByTestId("work-fold")
+  await expect(liveFold).toBeVisible()
+  await expect(liveFold).toHaveAttribute("aria-expanded", "true")
   await expect(icp.locator("p")).toHaveText([`Check ICP filing information · ${query} · In progress`])
   await expect(company.locator("p").first()).toHaveText(completedCompany)
   const publishedParameters = company.locator("details")
@@ -107,7 +110,13 @@ test("desktop separates interleaved same-name child thoughts, tools and answers 
   await composer(page).press("Enter")
 
   const transcript = page.getByTestId("transcript")
+  const toggle = transcript.getByTestId("work-fold")
   const groups = transcript.getByTestId("gateway-agent-activity")
+  await expect(toggle).toHaveCount(1)
+  await expect(toggle).toHaveAttribute("aria-expanded", "true")
+  await expect(transcript.getByTestId("gateway-agent-toggle")).toHaveCount(0)
+  await expect(statusBadge(page)).toContainText("Working")
+
   await expect(groups).toHaveCount(2)
   const first = groups.nth(0)
   const second = groups.nth(1)
@@ -117,7 +126,6 @@ test("desktop separates interleaved same-name child thoughts, tools and answers 
   const mainAnswerText = "Main answer uses the available evidence."
   const timeoutText = "The tool request timed out after 30 seconds."
 
-  await expect(statusBadge(page)).toContainText("Working")
   await expect(first).toContainText("Record reviewer")
   await expect(second).toContainText("Record reviewer")
   await expect(lookup(first, "Started")).toBeVisible()
@@ -125,11 +133,14 @@ test("desktop separates interleaved same-name child thoughts, tools and answers 
   await expect(answer(second, "B")).toBeVisible()
   await expect(answer(first, "B")).toHaveCount(0)
   await expect(transcript.getByText(mainAnswerText, { exact: true })).toHaveCount(0)
+  await page.screenshot({ path: info.outputPath("parallel-children-live-default-expanded.png"), animations: "disabled" })
 
-  const toggle = transcript.getByTestId("work-fold")
   await toggle.click()
+  await expect(toggle).toHaveAttribute("aria-expanded", "false")
   await expect(groups).toHaveCount(0)
+  await page.screenshot({ path: info.outputPath("parallel-children-live-collapsed.png"), animations: "disabled" })
   await toggle.click()
+  await expect(toggle).toHaveAttribute("aria-expanded", "true")
   await expect(groups).toHaveCount(2)
   await thought(first).click()
   await thought(second).click()
