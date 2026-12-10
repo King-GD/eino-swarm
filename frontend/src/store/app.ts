@@ -30,6 +30,7 @@ import {
   emptyWorkspaceFiles,
   ensureWorkspaceDir,
   refreshWorkspaceFiles,
+  removeWorkspaceFile,
   resetWorkspaceFileLoads,
   searchWorkspaceFiles,
 } from "@/store/workspace-files"
@@ -887,16 +888,7 @@ export const useApp = create<AppState>((set, get, store) => ({
   ensureFileDir: (dir) => ensureWorkspaceDir(get, set, dir),
   searchFiles: (query) => searchWorkspaceFiles(get, query),
 
-  removeFile: async (path) => {
-    const { activeId: id, fileScope: scope, fileView } = get()
-    if (!id || scope === "project") return
-    try {
-      await api.deleteFile(id, path, { scope, root: fileView?.root })
-      await get().refreshFiles()
-    } catch (e) {
-      set({ error: message(e) })
-    }
-  },
+  removeFile: (path) => removeWorkspaceFile(get, (error) => set({ error }), path),
 
   setTheme: (theme) => {
     try {

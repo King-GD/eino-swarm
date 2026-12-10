@@ -7,6 +7,10 @@ export type OpenWorkspaceFileOptions = {
   /** The file tree already resolved this path. Do not search for another. */
   listed?: boolean
   location?: FileLocation
+  /** Frozen project directory from the listing that opened this file. */
+  citeRoot?: string
+  /** Pin the file as a persistent tab instead of reusing the preview tab. */
+  pin?: boolean
   returnFocus?: HTMLElement | null
 }
 
@@ -16,19 +20,28 @@ export type OpenWorkspaceFile = (
 ) => Promise<void>
 
 const WorkspaceFileOpenContext = createContext<OpenWorkspaceFile | null>(null)
+const WorkspaceModalPreviewContext = createContext(false)
 
 export function WorkspaceFileOpenProvider({
   open,
+  modalPreviewOpen = false,
   children,
 }: {
   open: OpenWorkspaceFile | null
+  modalPreviewOpen?: boolean
   children: ReactNode
 }) {
   return (
     <WorkspaceFileOpenContext.Provider value={open}>
-      {children}
+      <WorkspaceModalPreviewContext.Provider value={modalPreviewOpen}>
+        {children}
+      </WorkspaceModalPreviewContext.Provider>
     </WorkspaceFileOpenContext.Provider>
   )
+}
+
+export function useWorkspaceModalPreviewOpen(): boolean {
+  return useContext(WorkspaceModalPreviewContext)
 }
 
 export function useWorkspaceFileOpen(): OpenWorkspaceFile | null {

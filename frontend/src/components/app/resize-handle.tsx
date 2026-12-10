@@ -1,4 +1,4 @@
-import { useRef } from "react"
+import { useEffect, useRef } from "react"
 
 import { holdSelection } from "@/lib/selection"
 import { cn } from "@/lib/utils"
@@ -32,6 +32,9 @@ export function ResizeHandle({
   const vertical = edge === "top" || edge === "bottom"
   const sign = edge === "right" || edge === "bottom" ? 1 : -1
   const latest = useRef(width)
+  useEffect(() => {
+    latest.current = width
+  }, [width])
   const clamp = (px: number) => Math.min(max, Math.max(min, Math.round(px)))
   const setLive = (px: number) => {
     const next = clamp(px)

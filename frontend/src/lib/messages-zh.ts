@@ -17,6 +17,7 @@ import { backupZh } from "./messages-backup-zh"
 import { graphZh } from "./messages-graph"
 import { distillZh } from "./messages-distill"
 import { goalZh } from "./messages-goal"
+import { fileWorkbenchZh } from "./messages-file-workbench"
 
 import type { en } from "./messages-en"
 
@@ -39,6 +40,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   ...desktopAccountZh,
   ...remoteLoginZh,
   ...draftZH,
+  ...fileWorkbenchZh,
   "startup.failed": "有 {failed} 个会话恢复失败，请查看 Trace 或日志。",
   "startup.restoring": "正在恢复未完成任务 {completed}/{total}",
   ...generationZh,

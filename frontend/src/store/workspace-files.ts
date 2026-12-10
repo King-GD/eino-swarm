@@ -6,6 +6,7 @@ import {
   type FileListings,
 } from "@/lib/workspace-listing"
 import type { FileEntry, FileScope, FileView } from "@/lib/types"
+import { useWorkspaceWorkbench } from "@/store/workspace-workbench"
 
 type FileState = {
   activeId?: string
@@ -152,4 +153,21 @@ export async function searchWorkspaceFiles(get: () => FileState, query: string):
   const { files } = await api.searchFiles(id, query, { scope, root: fileView?.root })
   if (get().activeId !== id || epoch !== fileEpoch) return []
   return files
+}
+
+export async function removeWorkspaceFile(
+  get: () => FileState & { refreshFiles: () => Promise<void> },
+  setError: (error: string) => void,
+  path: string,
+): Promise<void> {
+  const { activeId: id, fileScope: scope, fileView } = get()
+  if (!id || scope === "project") return
+  const location = { scope, root: fileView?.root }
+  try {
+    await api.deleteFile(id, path, location)
+    useWorkspaceWorkbench.getState().closeDeletedPath(id, path, location)
+    await get().refreshFiles()
+  } catch (error) {
+    setError(failureText(error))
+  }
 }

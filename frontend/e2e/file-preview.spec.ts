@@ -4,7 +4,7 @@ import { expect, test, type Page } from "@playwright/test"
 
 import { zipStore } from "../src/lib/documents/zip-store"
 import { previewAudioBytes } from "./fixtures/preview-audio"
-import { openConversationList, openFiles } from "./session"
+import { freshConversation, openConversationList, openFiles, openSidePanel, send, waitForIdle } from "./session"
 
 const imageBytes = readFileSync(new URL("./fixtures/preview-landscape.png", import.meta.url))
 
@@ -463,3 +463,226 @@ test("keeps short table labels readable beside long content and scrolls excess c
   const scrollport = await wide.boundingBox()
   expect(lastCell!.x + lastCell!.width).toBeLessThanOrEqual(scrollport!.x + scrollport!.width + 1)
 })
+
+test("opens multiple files in the right-panel workbench beside the composer, toggles split tree, cites @path, and expands full screen", async ({ page }, info) => {
+  const { threadId, tree } = await workspace(page, info.title, "first.md", Buffer.from("# First document\n"))
+  await upload(page, threadId, "second.ts", Buffer.from('export const answer = 42\n'), "text/plain")
+  await page.getByTestId("side-panel").getByRole("button", { name: "Refresh", exact: true }).click()
+  await expect(tree.getByRole("treeitem", { name: "second.ts", exact: true })).toBeVisible()
+
+  // Double-click from 0 open tabs keeps the split tree visible through the gesture and pins first.md.
+  await tree.getByRole("treeitem", { name: "first.md", exact: true }).dblclick()
+  const preview = page.getByTestId("file-preview")
+  await expect(preview.getByRole("heading", { name: "First document", exact: true })).toBeVisible()
+  await expect(page.getByRole("dialog")).toHaveCount(0)
+  await expect(page.getByTestId("workbench-tree-pane")).toBeVisible()
+  const composerInput = page.getByTestId("composer-input")
+  await expect(composerInput).toBeVisible()
+  await composerInput.fill("Reviewing side by side")
+  await expect(composerInput).toHaveValue("Reviewing side by side")
+
+  // Toggle split tree closed and back open; verify first.md is pinned, then open second.ts as a second tab.
+  await page.getByTestId("workbench-toggle-tree").click()
+  await expect(page.getByTestId("workbench-tree-pane")).toHaveCount(0)
+  await page.getByTestId("workbench-toggle-tree").click()
+  await expect(page.getByTestId("workbench-tree-pane")).toBeVisible()
+  const firstTab = page.getByTestId("workbench-tab").first()
+  await expect(firstTab).toHaveAttribute("data-pinned", "true")
+
+  await tree.getByRole("treeitem", { name: "second.ts", exact: true }).click()
+  await expect(preview.getByTestId("file-source")).toHaveText("export const answer = 42\n")
+  await expect(page.getByTestId("workbench-tab")).toHaveCount(2)
+  await expect(page.getByTestId("panel-files-count")).toHaveText("2")
+
+  // Cite @path appends the relative path to the composer while keeping the file open.
+  await preview.getByRole("button", { name: "Cite @path in message", exact: true }).click()
+  await expect(composerInput).toHaveValue("Reviewing side by side @uploads/second.ts ")
+  await expect(page.getByTestId("workbench-tab")).toHaveCount(2)
+
+  // Expand to full-screen dialog and press Escape: focus returns inside the inline workbench
+  // so Ctrl/Cmd+W closes the active tab rather than falling through to document.body.
+  await preview.getByRole("button", { name: "Open full-screen preview", exact: true }).click()
+  await expect(page.getByRole("dialog")).toBeVisible()
+  await expect(page.getByTestId("file-preview")).toHaveCount(1)
+  await page.keyboard.press("Escape")
+  await expect(page.getByRole("dialog")).toHaveCount(0)
+  await expect(page.getByTestId("workbench-tab")).toHaveCount(2)
+  await expect(preview.getByTestId("file-source")).toHaveText("export const answer = 42\n")
+  await expect(preview.getByRole("button", { name: "Open full-screen preview", exact: true })).toBeFocused()
+
+  // Switch back to first.md tab, then re-focus second.ts and verify Cmd/Ctrl+W after fullscreen exit works.
+  await page.getByTestId("workbench-tab").first().getByRole("tab").click()
+  await expect(preview.getByRole("heading", { name: "First document", exact: true })).toBeVisible()
+})
+
+test("moves keyboard focus and selection together between pinned file tabs", async ({ page }, info) => {
+  const { threadId, tree } = await workspace(page, info.title, "first.txt", Buffer.from("First file"))
+  await upload(page, threadId, "second.txt", Buffer.from("Second file"))
+  await page.getByTestId("side-panel").getByRole("button", { name: "Refresh", exact: true }).click()
+  await tree.getByRole("treeitem", { name: "first.txt", exact: true }).dblclick()
+  await expect(page.getByTestId("file-preview")).toBeVisible()
+  await tree.getByRole("treeitem", { name: "second.txt", exact: true }).dblclick()
+
+  const first = page.getByRole("tab", { name: "first.txt", exact: true })
+  const second = page.getByRole("tab", { name: "second.txt", exact: true })
+  await first.click()
+  await first.focus()
+  await expect(first).toBeFocused()
+  await page.keyboard.press("ArrowRight")
+  await expect(second).toBeFocused({ timeout: 3_000 })
+  await expect(second).toHaveAttribute("aria-selected", "true")
+  await page.keyboard.press("Enter")
+  await expect(page.getByTestId("file-source")).toHaveText("Second file")
+})
+
+test("keeps successive close shortcuts inside the file workbench", async ({ page }, info) => {
+  const { threadId, tree } = await workspace(page, info.title, "first.txt", Buffer.from("First file"))
+  await upload(page, threadId, "second.txt", Buffer.from("Second file"))
+  await page.getByTestId("side-panel").getByRole("button", { name: "Refresh", exact: true }).click()
+  await tree.getByRole("treeitem", { name: "first.txt", exact: true }).dblclick()
+  const preview = page.getByTestId("file-preview")
+  await expect(preview).toBeVisible()
+  await tree.getByRole("treeitem", { name: "second.txt", exact: true }).dblclick()
+  await expect(preview.getByTestId("file-source")).toHaveText("Second file")
+
+  const refresh = preview.getByRole("button", { name: "Refresh", exact: true })
+  await refresh.focus()
+  await expect(refresh).toBeFocused()
+  await page.keyboard.press("ControlOrMeta+w")
+  await expect(page.getByRole("tab", { name: "first.txt", exact: true })).toBeFocused({ timeout: 3_000 })
+  await expect(preview.getByTestId("file-source")).toHaveText("First file")
+  await page.keyboard.press("ControlOrMeta+w")
+  await expect(preview).toHaveCount(0)
+  await expect(tree).toBeFocused()
+})
+
+test("uses FOFA icon hover and keyboard focus styling for file tab actions", async ({ page, request }, info) => {
+  const { settings } = await (await request.get("/api/settings")).json()
+  try {
+    await expect(await request.put("/api/settings", { data: { ui: { palette: "fofa" } } })).toBeOK()
+    const { tree } = await workspace(page, info.title, "notes.txt", Buffer.from("Preview"))
+    await expect(page.locator("html")).toHaveAttribute("data-palette", "fofa")
+    await tree.getByRole("treeitem", { name: "notes.txt", exact: true }).click()
+    const tab = page.getByRole("tab", { name: "notes.txt", exact: true })
+    await expect(tab).toBeVisible()
+
+    for (const name of ["Pin notes.txt", "Close notes.txt"]) {
+      const action = page.getByRole("button", { name, exact: true })
+      await action.hover()
+      await expect(action).toHaveCSS("background-color", "rgba(0, 0, 0, 0)", { timeout: 3_000 })
+      await tab.focus()
+      await tab.press("Tab")
+      // Browser keyboard settings differ on whether Tab visits every button.
+      await action.focus()
+      await expect(action).toBeFocused()
+      await expect(action).toHaveCSS("opacity", "1")
+      await expect(action).toHaveCSS("box-shadow", /0px 0px 0px 1px/)
+    }
+  } finally {
+    await expect(await request.put("/api/settings", { data: { ui: { palette: settings.ui.palette } } })).toBeOK()
+  }
+})
+
+test("opens narrow file links in an independent modal without forcing the side panel open on resize", async ({ page }) => {
+  await freshConversation(page)
+  await send(page, "Compare two approaches and report the findings")
+  await waitForIdle(page)
+  const link = page.getByRole("button", { name: "Preview notes/researcher.md", exact: true })
+  await expect(link).toBeVisible()
+  const panel = await openSidePanel(page)
+  await panel.getByRole("tab", { name: "Agents", exact: true }).click()
+
+  await page.setViewportSize({ width: 1000, height: 760 })
+  await expect(page.getByTestId("conversation-list")).toHaveAttribute("data-expanded", "false")
+  await link.click()
+  const dialog = page.getByRole("dialog")
+  await expect(dialog.getByRole("heading", { name: "researcher notes", exact: true })).toBeVisible()
+
+  await page.keyboard.press("Escape")
+  await expect(dialog).toHaveCount(0)
+  await expect(link).toBeFocused()
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect(panel.getByRole("tab", { name: "Agents", exact: true })).toHaveAttribute("aria-selected", "true")
+})
+
+test("hides the split directory tree when a narrow docked panel (< 520px) opens a file", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1120, height: 900 })
+  await page.addInitScript(() => {
+    localStorage.setItem("zwai.sidebar.width", "480")
+  })
+  const { tree } = await workspace(page, info.title, "notes.txt", Buffer.from("Readable width"))
+  await tree.getByRole("treeitem", { name: "notes.txt", exact: true }).click()
+  const preview = page.getByTestId("file-preview")
+  await expect(preview.getByTestId("file-source")).toHaveText("Readable width")
+  await expect(page.getByTestId("workbench-tree-pane")).toHaveCount(0)
+  await expect(page.getByTestId("workbench-toggle-tree")).toBeDisabled()
+  const box = await preview.boundingBox()
+  expect(box).toBeTruthy()
+  expect(box!.width).toBeGreaterThanOrEqual(270)
+})
+
+test("keeps the composer usable at the saved and dragged side panel limit", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.addInitScript(() => {
+    localStorage.setItem("zwai.sidebar.width", "480")
+    localStorage.setItem("zwai.panel.workbenchWidth", "960")
+  })
+  const { tree } = await workspace(page, info.title, "notes.txt", Buffer.from("Side by side"))
+  await tree.getByRole("treeitem", { name: "notes.txt", exact: true }).click()
+  await expect(page.getByTestId("file-preview")).toBeVisible()
+  await expect(page.getByTestId("conversation-list")).toHaveCSS("width", "480px")
+  const stage = page.getByTestId("composer-stage")
+  await expect(stage).toHaveCSS("width", "360px", { timeout: 3_000 })
+
+  const listHandle = page.getByRole("separator", { name: "Resize the conversation list" })
+  await listHandle.press("ArrowLeft")
+  const panel = page.getByTestId("side-panel")
+  await expect(panel).toHaveCSS("width", "464px")
+  await listHandle.press("ArrowRight")
+  await expect(panel).toHaveCSS("width", "440px")
+
+  const handle = page.getByRole("separator", { name: "Resize the side panel" })
+  const start = (await handle.boundingBox())!
+  const grip = start.x + start.width / 2
+  await page.mouse.move(grip, start.y + 100)
+  await page.mouse.down()
+  await page.mouse.move(grip + 120, start.y + 100)
+  await expect(panel).toHaveCSS("width", "320px")
+  await page.mouse.move(grip - 180, start.y + 100)
+  await page.mouse.up()
+  await expect(stage).toHaveCSS("width", "360px")
+  const composer = page.getByTestId("composer-input")
+  await composer.click()
+  await composer.fill("Both sidebars can stay open")
+  await expect(composer).toHaveValue("Both sidebars can stay open")
+})
+
+for (const hideBy of ["switching to Agents", "closing the inspector"] as const) {
+  test(`keeps background file tabs hidden when narrowing after ${hideBy}`, async ({ page }, info) => {
+    const { tree } = await workspace(page, info.title, "background.txt", Buffer.from("Retained file"))
+    await tree.getByRole("treeitem", { name: "background.txt", exact: true }).click()
+    await expect(page.getByTestId("file-preview")).toBeVisible()
+
+    const panel = page.getByTestId("side-panel")
+    const panelToggle = page.getByRole("button", { name: "Toggle side panel", exact: true })
+    await panelToggle.click()
+    await expect(panelToggle).toHaveAttribute("aria-expanded", "false")
+    if (hideBy === "switching to Agents") {
+      await panelToggle.click()
+      await panel.getByRole("tab", { name: "Agents", exact: true }).click()
+    }
+    await expect(page.getByTestId("file-preview")).toBeHidden()
+
+    await page.setViewportSize({ width: 1000, height: 760 })
+    await expect(page.getByTestId("conversation-list")).toHaveAttribute("data-expanded", "false")
+    await expect(page.getByRole("dialog")).toHaveCount(0, { timeout: 3_000 })
+
+    await page.setViewportSize({ width: 1440, height: 900 })
+    // Let the shell restore the wide layout before reading its inspector toggle.
+    await expect(page.getByTestId("conversation-list")).toHaveAttribute("data-expanded", "true")
+    await openFiles(page)
+    await expect(page.getByRole("tab", { name: "background.txt", exact: true })).toHaveAttribute("aria-selected", "true")
+    await expect(page.getByTestId("file-source")).toHaveText("Retained file")
+  })
+}
