@@ -5528,11 +5528,18 @@ with `main` before merging.
 
 Go source changes run format, vet, and focused race cases. Client changes
 use both lockfiles and run affected type/build, unit and browser checks.
-Critical protocol paths select TLC cases through `tools/quality_scope.py`.
+`tools/quality_scope.py` maps protocol paths across Go, desktop/Web and phone
+to the relevant TLC groups, including scheduling, consent, asks, generation
+and worker recovery, collection, routing, Gateway responses, rewind and task
+panels. Each selected group runs its current design, fault cases and witnesses.
+A change to a registered specification or its companion config selects that
+specification's groups. Changes to shared model tooling or scope wiring run
+the whole registry, even when the same diff touches a specification.
 Startup or admission changes also run the real non-race million-event startup
 test. Browser checks keep first-failure output and use their own data and
 trace directories. Run the workflow manually for the full offline profile.
-Native install and window acceptance use their platform procedures.
+The first publication of a batch also runs the full TLC suite on its frozen
+source. Native install and window acceptance use their platform procedures.
 
 `PYTHONPATH=tools python3 -B -m unittest test_quality_scope test_model_check.CaseTable`
 checks scope selection and the formal case registry. Use [Releases](RELEASE.md)
