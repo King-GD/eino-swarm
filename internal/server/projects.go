@@ -7,6 +7,7 @@ import (
 
 	"github.com/LubyRuffy/eino-swarm/internal/engine"
 	"github.com/LubyRuffy/eino-swarm/internal/memory"
+	"github.com/LubyRuffy/eino-swarm/internal/provider"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"github.com/gin-gonic/gin"
 )
@@ -205,7 +206,8 @@ type putMemoryRequest struct {
 	Text string `json:"text"`
 	// Rev is the snapshot the editor loaded. A write against a stale one is
 	// refused rather than applied over a review that landed in between.
-	Rev string `json:"rev"`
+	Rev            string `json:"rev"`
+	OrderedRewrite bool   `json:"ordered_rewrite"`
 }
 
 // putMemory is the hand edit from the Memory panel. The character limit still
@@ -221,7 +223,18 @@ func (s *Server) putMemory(c *gin.Context) {
 		badRequest(c, "could not read the request body: %v", err)
 		return
 	}
-	snap, err := s.engine.ProjectMemory(p.ID).OverwriteIf(req.Rev, req.Text)
+	snap, err := s.engine.SaveProjectNotes(p.ID, req.Rev, req.Text, req.OrderedRewrite)
+	if s.failNoteConflict(c, err) {
+		return
+	}
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"memory": snap})
+}
+
+func (s *Server) failNoteConflict(c *gin.Context, err error) bool {
 	var conflict *memory.ConflictError
 	if errors.As(err, &conflict) {
 		// 409 rather than 400: the request was fine, the world moved. The
@@ -232,13 +245,41 @@ func (s *Server) putMemory(c *gin.Context) {
 			"code":   "conflict",
 			"memory": conflict.Current,
 		})
+		return true
+	}
+	return false
+}
+
+func (s *Server) previewNotePolish(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	var req struct {
+		Rev string `json:"rev" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		badRequest(c, "a notes revision is required")
 		return
 	}
-	if err != nil {
+	preview, err := s.engine.PreviewNotePolish(c.Request.Context(), c.Param("id"), req.Rev)
+	if s.failNoteConflict(c, err) {
+		return
+	}
+	switch {
+	case err == nil:
+		c.JSON(http.StatusOK, preview)
+	case errors.Is(err, engine.ErrNotePolishDisabled):
+		c.JSON(http.StatusConflict, gin.H{"code": "note_polish_disabled", "error": err.Error()})
+	case errors.Is(err, store.ErrNotFound):
 		s.fail(c, err)
-		return
+	case errors.Is(err, engine.ErrNotePolishInvalid):
+		s.log.Warn("note polish preview rejected", "project_id", c.Param("id"), "reason", err)
+		c.JSON(http.StatusUnprocessableEntity, gin.H{"code": "note_polish_invalid", "error": engine.ErrNotePolishInvalid.Error()})
+	default:
+		if c.Request.Context().Err() != nil {
+			return
+		}
+		s.log.Warn("note polish preview failed", "project_id", c.Param("id"), "provider_status", provider.HTTPStatus(err))
+		c.JSON(http.StatusBadGateway, gin.H{"code": "note_polish_failed", "error": "The model could not prepare a note preview."})
 	}
-	c.JSON(http.StatusOK, gin.H{"memory": snap})
 }
 
 func (s *Server) viewMemoryNote(c *gin.Context) {

@@ -26,7 +26,7 @@ import (
 )
 
 func TestReviewProtocolRepairsRefusedNumbersAndUsesProgramReceipt(t *testing.T) {
-	const requirement = "For this project, always use concise reports."
+	const requirement = "For weekly reports, do not mark a task complete until all 3 checks pass. List any failed checks."
 	var citation reviewCitation
 	e, fixture := newReviewProtocolEngine(t, func(request int) (string, []reviewOperation) {
 		content, prose := requirement, "repairing..."
@@ -50,6 +50,12 @@ func TestReviewProtocolRepairsRefusedNumbersAndUsesProgramReceipt(t *testing.T) 
 	requests := fixture.snapshot()
 	if len(requests) != 2 || !strings.Contains(string(requests[1]), "new numeric detail") {
 		t.Fatalf("need exactly two calls with repair feedback, got %d: %s", len(requests), requests)
+	}
+	for _, raw := range requests {
+		var request scheduleCompletionRequest
+		if err := json.Unmarshal(raw, &request); err != nil || len(request.Messages) == 0 || !strings.Contains(request.Messages[0].Content, memory.NoteWritingGuidance) {
+			t.Fatalf("the actual review request lacked guidance for complete standalone notes: %v", err)
+		}
 	}
 	calls, err := e.store.ListLLMCalls(turn.ID)
 	if err != nil || len(calls) != 2 {

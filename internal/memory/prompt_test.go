@@ -471,6 +471,34 @@ func TestReviewPromptRepairsOnlyRelatedNotesWithinTheExistingCapacity(t *testing
 	}
 }
 
+func TestProjectNoteWritersCarryReadableCompleteNoteGuidance(t *testing.T) {
+	guidance := strings.Join(strings.Fields(NoteWritingGuidance), " ")
+	for _, want := range []string{
+		"one durable point per note", "complete sentences", "Name the subject",
+		"where and when it applies", "without the original conversation",
+		"conditions, exceptions, negation, versions", "exact numeric spelling, units and success criteria",
+		"Expand shorthand only when its meaning is established", "intact if a faithful revision cannot fit",
+	} {
+		if !strings.Contains(guidance, want) {
+			t.Errorf("note-writing guidance lacks %q", want)
+		}
+	}
+	_, tools, _ := toolset(t, 500)
+	info, err := tools[ToolMemory].Info(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, prompt := range map[string]string{
+		"manager": PromptSections("", Snapshot{Limit: 100}, nil, 50, true),
+		"tool":    info.Desc,
+		"review":  ReviewPrompt(),
+	} {
+		if !strings.Contains(prompt, NoteWritingGuidance) {
+			t.Errorf("%s does not receive the shared note-writing guidance", name)
+		}
+	}
+}
+
 func TestMemoryBoundaryIsConsistentAcrossGenericPrompts(t *testing.T) {
 	prompts := map[string]string{
 		"manager":        PromptSections("", Snapshot{Limit: 100}, nil, 50, true),

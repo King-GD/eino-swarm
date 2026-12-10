@@ -20,9 +20,10 @@ import (
 const distillBatchName = "apply_project_distillation"
 
 const projectDistillPrompt = `Review the supplied Project history once. Keep only useful durable changes.
-Notes hold explicit project working preferences and constraints. Skills hold reusable, observed procedures, including verified recovery conditions. 
+Notes hold explicit project working preferences and constraints. Skills hold reusable, observed procedures, including verified recovery conditions.
+` + memory.NoteWritingGuidance + `
 The input labels each original source with a unique review seq and its real conversation and event_seq. In evidence use the review seq and an exact quote from visible source bytes. Cite only original human input or successful paired tools for notes and Skills. From a failed turn, use only explicit human requirements for notes.
-Keep each note short and preserve scope, conditions, negation and numeric spelling. For Skills, check an existing matching skill before changing it. Retain reusable, observed steps and separate normal and recovery conditions. Prior attempts, derived summaries and existing memory do not by themselves support new assertions.
+For Skills, check an existing matching skill before changing it. Retain reusable, observed steps and separate normal and recovery conditions. Prior attempts, derived summaries and existing memory do not by themselves support new assertions.
 Prefer updates to existing related content. Supply the changes array to apply_project_distillation. It can be empty; submit it empty when nothing warrants an update. After a refusal without writes, repair within the available rounds. One accepted proposal ends the review.`
 
 type distillProposal struct {

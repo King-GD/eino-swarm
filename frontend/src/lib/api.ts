@@ -591,11 +591,17 @@ export const api = {
     request<{ memory: ProjectMemory }>(`/api/projects/${projectId}/memory`).then(
       (r) => r.memory,
     ),
-  saveMemory: (projectId: string, text: string, rev?: string) =>
+  saveMemory: (projectId: string, text: string, rev?: string, orderedRewrite?: boolean) =>
     request<{ memory: MemoryEntries }>(`/api/projects/${projectId}/memory`, {
       method: "PUT",
-      body: JSON.stringify({ text, rev }),
+      body: JSON.stringify({ text, rev, ordered_rewrite: orderedRewrite }),
     }).then((r) => r.memory),
+  previewNotePolish: (projectId: string, rev: string, signal: AbortSignal) =>
+    request<{ rev: string; entries: string[]; skipped?: number }>(`/api/projects/${encodeURIComponent(projectId)}/memory/polish`, {
+      method: "POST",
+      signal,
+      body: JSON.stringify({ rev }),
+    }),
   viewMemoryNote: (projectId: string, noteId: string) =>
     request<{ note: NoteRecord }>(
       `/api/projects/${encodeURIComponent(projectId)}/memory/notes/${encodeURIComponent(noteId)}/view`,

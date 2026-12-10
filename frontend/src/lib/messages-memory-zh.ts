@@ -2,6 +2,26 @@ import type { memoryEn } from "./messages-memory-en"
 
 /** Memory, skills and their settings share one bilingual catalog. */
 export const memoryZh: { [K in keyof typeof memoryEn]: string } = {
+  "memory.polish": "优化笔记",
+  "memory.polishHint": "对照原文和建议，逐条确认事实、条件和例外都已保留，再应用改写。",
+  "memory.polishLoading": "正在生成建议…",
+  "memory.polishNoChanges": "没有需要改写的建议。",
+  "memory.polishSkipped": "有 {n} 条建议未通过笔记内容保留检查，已保留这些笔记的原文。",
+  "memory.polishPreviewError": "无法获取改写建议，请重试。",
+  "memory.polishPreviewInvalid": "模型返回的预览无法使用，请重新生成建议。",
+  "memory.polishModelError": "模型未能生成改写建议。可以重试，或检查模型设置。",
+  "memory.polishDisabled": "项目记忆已关闭。请开启后再优化笔记。",
+  "memory.polishProjectMissing": "找不到这个项目。请关闭预览并刷新项目列表。",
+  "memory.polishUnavailable": "当前服务无法打开预览。请关闭预览并刷新应用。",
+  "memory.polishSaveError": "无法保存改写。已保留勾选的建议，可以再次应用。",
+  "memory.polishRetry": "重试",
+  "memory.polishConflict": "已保存的笔记发生了变化。请关闭预览并刷新后重试。",
+  "memory.polishLimit": "选中的改写超过 {limit} 字的上限。",
+  "memory.polishNote": "应用第 {number} 条的改写",
+  "memory.polishBefore": "原文",
+  "memory.polishAfter": "改写建议",
+  "memory.polishCancel": "取消",
+  "memory.polishApply": "应用改写",
   "memory.noProject": "这次会话不在项目里，所以没有跨会话可记住的东西。",
   "memory.libraryTitle": "共享技能",
   "memory.libraryHint":
@@ -13,8 +33,11 @@ export const memoryZh: { [K in keyof typeof memoryEn]: string } = {
   "memory.off": "这个项目关掉了记忆。已有笔记和自动记录的技能会保留，已安装的技能仍可使用。",
   "memory.notes": "笔记",
   "memory.notesHint":
-    "不看会走偏：偏好、事实、硬约束或技能指针。每回合都会带上，一段一条。",
+    "项目每轮都会带上这些笔记。每条用一段话写清一个长期有效的事实、偏好、约束或技能引用。",
   "memory.notesLabel": "项目笔记",
+  "memory.editNotes": "编辑笔记",
+  "memory.savedNotes": "查看已保存的笔记",
+  "memory.noNotes": "暂无笔记。",
   "memory.noteActivity": "笔记使用记录",
   "memory.noteActivityHint": "每次任务执行中，笔记随主代理提示发给模型时记一次激活。在这里打开笔记时记一次查看。",
   "memory.noteActivation": "激活 {n} 次",
@@ -38,7 +61,6 @@ export const memoryZh: { [K in keyof typeof memoryEn]: string } = {
   "memory.sortName": "名称",
   "memory.conflict":
     "你编辑时笔记被更新了。保存保留你的；重新加载采用新的。",
-  "memory.storedNow": "现在存的是：{text}",
   "memory.saveNotes": "保存笔记",
   "memory.reloadNotes": "重新加载",
   "memory.revert": "还原",

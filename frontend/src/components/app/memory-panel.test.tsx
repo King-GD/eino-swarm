@@ -76,6 +76,7 @@ describe("Memory panel", () => {
     expect(screen.getByRole("button", { name: "Tidy skills" })).toBeEnabled()
     expect(screen.getByText(/The shared library contains skills only/)).toBeInTheDocument()
     expect(screen.queryByText(/move misplaced information/)).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Edit notes" })).not.toBeInTheDocument()
   })
 
   it("shows skill views, the actual last view and a stale candidate badge", () => {
@@ -114,8 +115,12 @@ describe("Memory panel", () => {
     }
     vi.mocked(api.viewMemoryNote).mockResolvedValue({ ...older, views: 3 })
     const text = [older.text, newer.text].join("\n\n")
-    const { onSave } = renderPanel({ memory: { ...memory, memory: { ...memory.memory, text, records: [older, newer] } } })
+    const { onSave } = renderPanel({ memory: {
+      ...memory, memory: { ...memory.memory, text, entries: [older.text, newer.text], records: [older, newer] },
+    } })
+    expect(screen.getByRole("list", { name: "Project notes" })).toHaveTextContent(older.text)
     fireEvent.click(screen.getByRole("button", { name: "Note activity" }))
+    expect(screen.queryByRole("list", { name: "Project notes" })).not.toBeInTheDocument()
     expect(screen.getAllByTestId("memory-note-card")[0]).toHaveTextContent(newer.text)
     fireEvent.click(screen.getByRole("combobox", { name: "Sort notes" }))
     fireEvent.click(screen.getByRole("option", { name: "Most activated" }))
@@ -134,6 +139,9 @@ describe("Memory panel", () => {
     expect(api.viewMemoryNote).toHaveBeenCalledExactlyOnceWith(project.id, older.id)
     fireEvent.click(open)
     expect(api.viewMemoryNote).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole("button", { name: "Note activity" }))
+    expect(screen.getAllByTestId("project-memory-note").map((note) => note.textContent)).toEqual([older.text, newer.text])
+    fireEvent.click(screen.getByRole("button", { name: "Edit notes" }))
     expect(screen.getByRole("textbox", { name: "Project notes" })).toHaveValue(text)
     expect(onSave).not.toHaveBeenCalled()
     await waitFor(() => expect(open).toHaveAttribute("aria-expanded", "false"))
@@ -169,11 +177,31 @@ describe("Memory panel", () => {
 
   it("shows the notes, what they cost, and the skills", () => {
     renderPanel()
-    expect(screen.getByLabelText("Project notes")).toHaveValue("one note")
+    expect(screen.getByRole("list", { name: "Project notes" })).toHaveTextContent("one note")
+    expect(screen.queryByRole("textbox", { name: "Project notes" })).not.toBeInTheDocument()
     expect(screen.getByText("8/2200")).toBeInTheDocument()
     expect(screen.getByText("a-procedure")).toBeInTheDocument()
     expect(screen.getByText("how to do the thing")).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Save notes" })).not.toBeInTheDocument()
+  })
+
+  it("keeps every word and line of a long note available in the default list", () => {
+    const content = "Finish the receipt.\nOnly proceed while the operation remains idle.\nNever drop a pending receipt."
+    renderPanel({ memory: { ...memory, memory: { ...memory.memory, text: content, entries: [content] } } })
+    const note = screen.getByTestId("project-memory-note")
+    const summary = within(note).getByText(/Finish the receipt/)
+    expect(summary.textContent).toBe(content)
+    expect(note.querySelector("details")).not.toHaveAttribute("open")
+    fireEvent.click(summary)
+    expect(note.querySelector("details")).toHaveAttribute("open")
+  })
+
+  it("can open an empty project for editing without blocking the skill list", () => {
+    renderPanel({ memory: { ...memory, memory: { ...memory.memory, text: "", entries: [], chars: 0 } } })
+    expect(screen.getByText("No notes saved yet.")).toBeInTheDocument()
+    expect(screen.getByText("a-procedure")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Edit notes" }))
+    expect(screen.getByRole("textbox", { name: "Project notes" })).toHaveValue("")
   })
 
   // Memory a user cannot correct is memory that repeats its mistake in every
@@ -182,18 +210,21 @@ describe("Memory panel", () => {
   it("saves an edit and then has nothing to save", async () => {
     const { onSave } = renderPanel()
     expect(screen.queryByRole("button", { name: "Save notes" })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Edit notes" }))
     fireEvent.change(screen.getByLabelText("Project notes"), {
       target: { value: "a corrected note" },
     })
     fireEvent.click(screen.getByRole("button", { name: "Save notes" }))
-    await waitFor(() => expect(onSave).toHaveBeenCalledWith("a corrected note"))
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith("a corrected note", "rev1"))
     await waitFor(() =>
-      expect(screen.queryByRole("button", { name: "Save notes" })).not.toBeInTheDocument(),
+      expect(screen.queryByRole("textbox", { name: "Project notes" })).not.toBeInTheDocument(),
     )
+    expect(screen.getByRole("button", { name: "Edit notes" })).toHaveFocus()
   })
 
   it("hides Save again when the draft matches what is stored", () => {
     renderPanel()
+    fireEvent.click(screen.getByRole("button", { name: "Edit notes" }))
     fireEvent.change(screen.getByLabelText("Project notes"), {
       target: { value: "a corrected note" },
     })
@@ -226,7 +257,7 @@ describe("Memory panel", () => {
         project={project}
         memory={{
           ...memory,
-          memory: { ...memory.memory, text: "what the review kept" },
+          memory: { ...memory.memory, text: "what the review kept", entries: ["what the review kept"] },
         }}
         loading={false}
         onSave={vi.fn()}
@@ -236,9 +267,7 @@ describe("Memory panel", () => {
         onTidySkills={vi.fn()}
       />,
     )
-    expect(screen.getAllByLabelText("Project notes").at(-1)).toHaveValue(
-      "what the review kept",
-    )
+    expect(screen.getByRole("list", { name: "Project notes" })).toHaveTextContent("what the review kept")
   })
 
   // The other half of the same rule: a review must not overwrite what the
@@ -256,7 +285,8 @@ describe("Memory panel", () => {
         onTidySkills={vi.fn()}
       />,
     )
-    const box = screen.getAllByLabelText("Project notes").at(-1)!
+    fireEvent.click(screen.getByRole("button", { name: "Edit notes" }))
+    const box = screen.getByRole("textbox", { name: "Project notes" })
     fireEvent.change(box, { target: { value: "half-typed" } })
     rerender(
       <MemoryPanel
@@ -281,12 +311,39 @@ describe("Memory panel", () => {
 
   it("puts back the stored notes when an edit is reverted", () => {
     renderPanel()
+    fireEvent.click(screen.getByRole("button", { name: "Edit notes" }))
     fireEvent.change(screen.getByLabelText("Project notes"), {
       target: { value: "half-typed" },
     })
     fireEvent.click(screen.getByRole("button", { name: "Revert" }))
     expect(screen.getByLabelText("Project notes")).toHaveValue("one note")
     expect(screen.queryByRole("button", { name: "Save notes" })).not.toBeInTheDocument()
+  })
+
+  it("cancels a draft and returns to reading without saving", () => {
+    const { onSave } = renderPanel()
+    fireEvent.click(screen.getByRole("button", { name: "Edit notes" }))
+    fireEvent.change(screen.getByLabelText("Project notes"), { target: { value: "draft only" } })
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    expect(screen.getByRole("list", { name: "Project notes" })).toHaveTextContent("one note")
+    expect(screen.getByRole("button", { name: "Edit notes" })).toHaveFocus()
+    expect(onSave).not.toHaveBeenCalled()
+  })
+
+  it("shows the saved conflict and guards an explicit replacement with the displayed revision", async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined)
+    const handlers = { onSave, onDeleteSkill: vi.fn(), onRefresh: vi.fn(), onReview: vi.fn(), onTidySkills: vi.fn() }
+    const { rerender } = render(<MemoryPanel project={project} memory={memory} loading={false} {...handlers} />)
+    fireEvent.click(screen.getByRole("button", { name: "Edit notes" }))
+    fireEvent.change(screen.getByRole("textbox", { name: "Project notes" }), { target: { value: "my notes" } })
+    const text = "Keep the original.\nOnly apply under the confirmed conditions."
+    const refreshed = { ...memory, memory: { ...memory.memory, text, entries: [text], rev: "rev2" } }
+    rerender(<MemoryPanel project={project} memory={refreshed} loading={false} {...handlers} />)
+    fireEvent.click(screen.getByText("Show saved notes", { selector: "summary" }))
+    expect(screen.getByRole("list", { name: "Show saved notes" })).toHaveTextContent(/confirmed conditions/)
+    expect(onSave).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Save notes" }))
+    await waitFor(() => expect(onSave).toHaveBeenCalledExactlyOnceWith("my notes", "rev2"))
   })
 
   it("reloads the stored notes from a conflict banner", () => {
@@ -302,6 +359,7 @@ describe("Memory panel", () => {
         onTidySkills={vi.fn()}
       />,
     )
+    fireEvent.click(screen.getByRole("button", { name: "Edit notes" }))
     fireEvent.change(screen.getByLabelText("Project notes"), {
       target: { value: "half-typed" },
     })
@@ -327,6 +385,7 @@ describe("Memory panel", () => {
 
   it("keeps a failed save visible instead of pretending it landed", async () => {
     renderPanel({ onSave: vi.fn().mockRejectedValue(new Error("disk is full")) })
+    fireEvent.click(screen.getByRole("button", { name: "Edit notes" }))
     fireEvent.change(screen.getByLabelText("Project notes"), {
       target: { value: "x" },
     })
@@ -453,9 +512,11 @@ describe("Memory panel", () => {
     expect(screen.getByTestId("review-status")).toHaveTextContent(/nothing new to keep/)
   })
 
-  it("caps the notes box so Skills are not pushed off the pane", () => {
+  it("sets scroll limits for reading and editing so Skills stay in the pane", () => {
     renderPanel()
-    expect(screen.getByLabelText("Project notes")).toHaveClass("max-h-36")
+    expect(screen.getByRole("list", { name: "Project notes" })).toHaveClass("max-h-[min(14rem,35dvh)]", "overflow-y-auto")
+    fireEvent.click(screen.getByRole("button", { name: "Edit notes" }))
+    expect(screen.getByRole("textbox", { name: "Project notes" })).toHaveClass("max-h-[35dvh]", "overflow-y-auto")
     expect(screen.getByTestId("skills-list")).toHaveClass("overflow-auto")
   })
 

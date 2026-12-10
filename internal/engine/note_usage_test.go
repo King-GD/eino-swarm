@@ -144,5 +144,8 @@ func TestProjectNoteViewWaitsForOwnedStartupRecovery(t *testing.T) {
 	if _, err := e.ViewProjectMemoryNote("missing", "note"); !errors.Is(err, ErrRestoring) {
 		t.Fatalf("a tracking mutation bypassed recovery admission: %v", err)
 	}
+	if _, err := e.SaveProjectNotes("missing", "preview-rev", "Reviewed wording.", true); !errors.Is(err, ErrRestoring) {
+		t.Fatalf("a wording save bypassed recovery admission: %v", err)
+	}
 	e.FinishRestore()
 }

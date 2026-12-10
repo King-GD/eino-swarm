@@ -54,7 +54,7 @@ interface ProjectsState {
   remove: (id: string) => Promise<void>
   reorder: (ids: string[]) => Promise<void>
   loadMemory: (projectId?: string) => Promise<void>
-  saveMemory: (text: string, rev?: string) => Promise<void>
+  saveMemory: (text: string, rev?: string, projectId?: string, orderedRewrite?: boolean) => Promise<void>
   viewMemoryNote: (projectId: string, noteId: string) => Promise<void>
   removeSkill: (name: string) => Promise<void>
   tidySkills: () => Promise<void>
@@ -267,12 +267,12 @@ export const useProjects = create<ProjectsState>((set, get) => ({
     }
   },
 
-  saveMemory: async (text, rev) => {
-    const id = get().memoryProjectId
+  saveMemory: async (text, rev, projectId, orderedRewrite) => {
+    const id = projectId ?? get().memoryProjectId
     if (!id || id === LIBRARY_ID) return
-    const known = rev ?? get().memory?.memory.rev
+    const known = rev ?? (get().memoryProjectId === id ? get().memory?.memory.rev : undefined)
     try {
-      const memory = await api.saveMemory(id, text, known)
+      const memory = await api.saveMemory(id, text, known, orderedRewrite)
       set((s) =>
         s.memory && s.memoryProjectId === id
           ? { memory: { ...s.memory, memory: withNewerViews(memory, s.memory.memory.records) }, memoryUnread: false }

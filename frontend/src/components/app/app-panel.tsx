@@ -5,6 +5,7 @@ import { LIBRARY_ID } from "@/lib/library"
 import { useApp } from "@/store/app"
 import { projectOf, useProjects } from "@/store/projects"
 import { useCoveredTranscript } from "@/store/settings-sheet"
+import { NotePolish } from "./note-polish"
 
 export function AppPanel({
   tab,
@@ -118,6 +119,13 @@ export function AppPanel({
               memory: memoryForTarget,
               loading: memoryLoading || memoryProjectId !== memoryTarget,
               onSave: saveMemory,
+              noteActions: project && memoryForTarget?.enabled && memoryForTarget.memory.entries?.length ? (
+                <NotePolish
+                  projectId={project.id}
+                  memory={memoryForTarget.memory}
+                  onSave={saveMemory}
+                />
+              ) : undefined,
               onDeleteSkill: (name) => void removeSkill(name),
               onRefresh: () => void loadMemory(memoryTarget),
               onReview: () => void reviewNow(),

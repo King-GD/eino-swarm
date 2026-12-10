@@ -70,6 +70,9 @@ func TestMemoryPressureAllowsFittingToolGrowthWithoutChangingTheTurnPrefix(t *te
 			http.Error(w, "unexpected fixture request", http.StatusBadRequest)
 			return
 		}
+		if !strings.Contains(system, memory.NoteWritingGuidance) {
+			t.Error("the actual manager request lacked guidance for complete standalone notes")
+		}
 		mu.Lock()
 		managerRequests = append(managerRequests, request)
 		step := len(managerRequests)
