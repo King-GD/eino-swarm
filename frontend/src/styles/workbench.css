@@ -322,8 +322,9 @@ html[data-palette=fofa]:not(.dark) .wb-user-message {
 .fofa-one-launch {
   position: fixed; inset: 0; z-index: 2147483646;
   display: grid; place-items: center;
-  pointer-events: none;
+  pointer-events: auto; cursor: pointer;
 }
+.fofa-one-launch.is-leaving { pointer-events: none; cursor: default; }
 .fofa-one-launch::before {
   content: ""; position: absolute; inset: 0;
   background: hsl(var(--background)); opacity: 1;
@@ -333,7 +334,7 @@ html[data-palette=fofa]:not(.dark) .wb-user-message {
 .fofa-alpha {
   display: inline-flex; align-items: center; justify-content: center; flex: none;
   padding: .22em .5em .26em; border-radius: .42em;
-  background: #12e6ce; color: #102131;
+  background: hsl(var(--brand-badge-bg)); color: hsl(var(--brand-badge-fg));
   font: 700 11px/1.12 -apple-system, BlinkMacSystemFont, sans-serif;
   letter-spacing: 0; white-space: nowrap;
 }

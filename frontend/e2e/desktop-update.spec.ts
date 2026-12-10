@@ -4,6 +4,7 @@ const sixHours = 6 * 60 * 60 * 1000
 const offer = { status: "available", offer: { version: "9.9.9" } }
 
 async function clock(page: Page) {
+  await page.emulateMedia({ reducedMotion: "reduce" })
   await page.clock.install({ time: new Date("2026-10-12T00:00:00Z") })
   await page.clock.pauseAt(new Date("2026-10-12T00:00:01Z"))
 }

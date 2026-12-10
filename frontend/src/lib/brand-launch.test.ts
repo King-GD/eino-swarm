@@ -71,4 +71,44 @@ describe("brand-launch", () => {
     expect(document.querySelector(".fofa-one-launch")).toBeNull()
     spy.mockRestore()
   })
+
+  it("survives when reading window.sessionStorage throws SecurityError", () => {
+    const desc = Object.getOwnPropertyDescriptor(window, "sessionStorage")
+    Object.defineProperty(window, "sessionStorage", {
+      configurable: true,
+      get() {
+        throw new DOMException("blocked", "SecurityError")
+      },
+    })
+    try {
+      window.history.replaceState({}, "", "/")
+      expect(() => showBrandLaunch()).not.toThrow()
+      expect(document.querySelector(".fofa-one-launch")).toBeNull()
+
+      window.history.replaceState({}, "", "/?shell=desktop&pid=306")
+      expect(() => showBrandLaunch()).not.toThrow()
+      expect(document.querySelector(".fofa-one-launch")).not.toBeNull()
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }))
+      expect(document.querySelector(".fofa-one-launch")).toBeNull()
+    } finally {
+      if (desc) Object.defineProperty(window, "sessionStorage", desc)
+    }
+  })
+
+  it("consumes dismissal clicks so obscured controls underneath are not activated", () => {
+    const under = document.createElement("button")
+    const onUnderClick = vi.fn()
+    under.addEventListener("click", onUnderClick)
+    document.body.append(under)
+
+    window.history.replaceState({}, "", "/?shell=desktop&pid=307")
+    showBrandLaunch()
+    expect(document.querySelector(".fofa-one-launch")).not.toBeNull()
+
+    const ev = new MouseEvent("click", { bubbles: true, cancelable: true })
+    under.dispatchEvent(ev)
+    expect(ev.defaultPrevented).toBe(true)
+    expect(onUnderClick).not.toHaveBeenCalled()
+    expect(document.querySelector(".fofa-one-launch")).toBeNull()
+  })
 })

@@ -47,13 +47,21 @@ export function computeLandingTransform(from: RectLike, to: RectLike) {
   return { dx, dy, scale }
 }
 
+function safeSessionStorage(): Pick<Storage, "getItem" | "setItem"> | undefined {
+  try {
+    return window.sessionStorage
+  } catch {
+    return undefined
+  }
+}
+
 /** A launch belongs to the native window, skips recovery successors, and can be
- *  dismissed immediately by clicking or pressing Escape/Enter/Space. */
+ *  dismissed immediately by clicking or pressing Escape. */
 export function showBrandLaunch() {
   const motion = window.matchMedia?.("(prefers-reduced-motion: reduce)")
   const reduced = Boolean(motion?.matches)
   const hasWails = (window as Window & { _wails?: unknown })._wails != null
-  if (!shouldPlayBrandLaunch(window.location.search, reduced, window.sessionStorage, hasWails)) return
+  if (!shouldPlayBrandLaunch(window.location.search, reduced, safeSessionStorage(), hasWails)) return
 
   const cover = document.createElement("div")
   const image = new Image()
@@ -86,14 +94,21 @@ export function showBrandLaunch() {
     cover.remove()
     window.removeEventListener("resize", onResize)
     window.removeEventListener("keydown", onKeyDown, true)
-    window.removeEventListener("click", onWindowClick, true)
-    lockup.removeEventListener("click", onSkip)
+    window.removeEventListener("pointerdown", onConsume, true)
+    window.removeEventListener("click", onConsume, true)
+    cover.removeEventListener("pointerdown", onSkip)
+    cover.removeEventListener("click", onSkip)
     motion?.removeEventListener("change", finish)
   }
 
   const onResize = () => { if (started) finish() }
-  const onWindowClick = () => { finish() }
   const onSkip = (event: Event) => {
+    event.preventDefault()
+    event.stopPropagation()
+    finish()
+  }
+  const onConsume = (event: Event) => {
+    if (started) return
     event.preventDefault()
     event.stopPropagation()
     finish()
@@ -106,8 +121,10 @@ export function showBrandLaunch() {
 
   window.addEventListener("resize", onResize)
   window.addEventListener("keydown", onKeyDown, true)
-  window.addEventListener("click", onWindowClick, true)
-  lockup.addEventListener("click", onSkip)
+  window.addEventListener("pointerdown", onConsume, true)
+  window.addEventListener("click", onConsume, true)
+  cover.addEventListener("pointerdown", onSkip)
+  cover.addEventListener("click", onSkip)
   motion?.addEventListener("change", finish)
 
   function enter() {
