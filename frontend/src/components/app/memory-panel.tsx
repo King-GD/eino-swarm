@@ -1,18 +1,16 @@
 import { ChevronRight, Copy, Layers, Loader2, RefreshCw, Sparkles, Trash2 } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 
 import { ProjectDistillMenu, ProjectDistillStatus, type ProjectDistillProps } from "@/components/app/project-distill"
 import { ReviewStatus } from "@/components/app/review-status"
 import { MemoMarkdown } from "@/components/app/markdown"
 import { ConfirmDeleteDialog } from "@/components/app/confirm-delete-dialog"
 import { SkillCopyDialog, SkillPullDialog } from "@/components/app/skill-copy-dialog"
-import { MemoryNoteActivity } from "@/components/app/memory-note-activity"
+import { ProjectMemoryNotes } from "@/components/app/project-memory-notes"
 import { memoryDate, MemoryOrder } from "@/components/app/memory-order"
 import { SkillUsage } from "@/components/app/skill-usage"
 import { SkillTidyCard } from "@/components/app/skill-tidy-card"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Textarea } from "@/components/ui/textarea"
 import { api } from "@/lib/api"
 import { LIBRARY_ID } from "@/lib/library"
 import type { Project, ProjectMemory, ReviewOutcome, Skill, SkillInfo, SkillOrigin, SkillTidyReport, TidyLive } from "@/lib/types"
@@ -46,7 +44,8 @@ export interface MemoryPanelProps {
   project?: Project
   memory?: ProjectMemory
   loading: boolean
-  onSave: (text: string) => Promise<void>
+  onSave: (text: string, rev?: string) => Promise<void>
+  noteActions?: ReactNode
   onDeleteSkill: (name: string) => void
   onRefresh: () => void
   onReview: () => void
@@ -92,6 +91,7 @@ export function MemoryPanel({
   memory,
   loading,
   onSave,
+  noteActions,
   onDeleteSkill,
   onRefresh,
   onReview,
@@ -112,12 +112,6 @@ export function MemoryPanel({
   library,
 }: MemoryPanelProps) {
   const t = useT()
-  const [draft, setDraft] = useState("")
-  const [dirty, setDirty] = useState(false)
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string>()
-  const [conflict, setConflict] = useState(false)
-  const [noteActivityOpen, setNoteActivityOpen] = useState(false)
   const [skillOrder, setSkillOrder] = useState<SkillOrder>("updated")
   const [doomedSkill, setDoomedSkill] = useState<string>()
   const [copyTarget, setCopyTarget] = useState<{ names?: string[] }>()
@@ -126,27 +120,9 @@ export function MemoryPanel({
   useEffect(() => {
     setCopyNotice(undefined)
   }, [project?.id])
-  const text = memory?.memory.text ?? ""
-  const seen = useRef(text)
-
   useEffect(() => {
     onSeen?.()
   }, [onSeen, memory?.memory.rev])
-
-  useEffect(() => {
-    // A review lands while the panel is open, so the stored text has to be
-    // adopted — but not over something the user is in the middle of typing,
-    // which is the worse of the two failures. That case is a conflict: show
-    // both, and let them pick.
-    if (dirty) {
-      if (seen.current !== text) setConflict(true)
-      seen.current = text
-      return
-    }
-    setDraft(text)
-    setConflict(false)
-    seen.current = text
-  }, [text, dirty])
 
   if (!project && !library) {
     return (
@@ -156,31 +132,6 @@ export function MemoryPanel({
     )
   }
 
-  const save = async () => {
-    setSaving(true)
-    setError(undefined)
-    try {
-      await onSave(draft)
-      setDirty(false)
-      setConflict(false)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-      if (isConflict(e)) setConflict(true)
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  const reload = () => {
-    setDraft(text)
-    setDirty(false)
-    setConflict(false)
-    setError(undefined)
-  }
-
-  const chars = memory?.memory.chars ?? 0
-  const limit = memory?.memory.limit ?? 0
-  const noteRecords = memory?.memory.records ?? []
   const skills = [...(memory?.skills ?? [])].sort((a, b) => compareSkills(skillOrder, a, b))
 
   return (
@@ -227,80 +178,16 @@ export function MemoryPanel({
         </p>
       ) : null}
 
-      {library ? null : (
-      <section className="grid shrink-0 gap-2">
-        <div className="flex items-center gap-2">
-          <h3 className="text-(length:--chrome-font-size) font-semibold text-muted-foreground">
-            {t("memory.notes")}
-          </h3>
-          <Badge variant={chars > limit * 0.9 ? "warning" : "outline"}>
-            {chars}/{limit}
-          </Badge>
-          {noteRecords.length > 0 ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="ml-auto"
-              aria-expanded={noteActivityOpen}
-              onClick={() => setNoteActivityOpen(!noteActivityOpen)}
-            >
-              {t("memory.noteActivity")}
-            </Button>
-          ) : null}
-        </div>
-        <p className="text-xs text-muted-foreground">
-          {t("memory.notesHint")}
-        </p>
-        <Textarea
-          aria-label={t("memory.notesLabel")}
-          // A tall notes box used to push Skills off the window, and the pane
-          // could not scroll. Cap the box; leftover notes scroll inside it.
-          rows={5}
-          className="max-h-36 overflow-y-auto"
-          value={draft}
-          disabled={loading}
-          onChange={(e) => {
-            const next = e.target.value
-            setDraft(next)
-            // Compare to what is stored, not "did a key fire": typing back
-            // to the saved text is not an edit, so Save stays gone.
-            setDirty(next !== text)
-          }}
+      {project && !library ? (
+        <ProjectMemoryNotes
+          key={project.id}
+          projectId={project.id}
+          snapshot={memory?.memory}
+          loading={loading}
+          onSave={onSave}
+          actions={noteActions}
         />
-        {conflict ? (
-          <div
-            role="status"
-            className="rounded-md border border-border bg-muted/60 px-2 py-2 text-xs"
-          >
-            <p>
-              {t("memory.conflict")}
-            </p>
-            {text && text !== draft ? (
-              <p className="mt-1 line-clamp-3 text-muted-foreground">
-                {t("memory.storedNow", { text })}
-              </p>
-            ) : null}
-          </div>
-        ) : null}
-        {error ? <p className="text-xs text-destructive">{error}</p> : null}
-        {dirty || conflict ? (
-          <div className="flex items-center gap-2">
-            {dirty ? (
-              <Button size="sm" disabled={saving} onClick={() => void save()}>
-                {t("memory.saveNotes")}
-              </Button>
-            ) : null}
-            <Button size="sm" variant="ghost" onClick={reload}>
-              {conflict ? t("memory.reloadNotes") : t("memory.revert")}
-            </Button>
-          </div>
-        ) : null}
-        {project && noteActivityOpen && noteRecords.length > 0 ? (
-          <MemoryNoteActivity projectId={project.id} notes={noteRecords} />
-        ) : null}
-      </section>
-      )}
+      ) : null}
 
       <section className="flex min-h-0 flex-1 flex-col gap-2">
         <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -425,10 +312,6 @@ export function MemoryPanel({
       />
     </div>
   )
-}
-
-function isConflict(e: unknown): boolean {
-  return Boolean(e && typeof e === "object" && "code" in e && (e as { code?: string }).code === "conflict")
 }
 
 /** One skill, expanded on demand. The body is fetched when it is opened

@@ -11,6 +11,26 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
+// SaveProjectNotes orders the editor's revision-checked write against project
+// deletion and backup so a late save cannot recreate a removed memory store.
+func (e *Engine) SaveProjectNotes(projectID, rev, text string, ordered bool) (memory.Snapshot, error) {
+	done, err := e.beginAdmission()
+	if err != nil {
+		return memory.Snapshot{}, err
+	}
+	defer done()
+	e.workspaceMu.Lock()
+	defer e.workspaceMu.Unlock()
+	if _, err := e.store.GetProject(projectID); err != nil {
+		return memory.Snapshot{}, err
+	}
+	mem := e.ProjectMemory(projectID)
+	if ordered {
+		return mem.RewriteNotesIf(rev, text)
+	}
+	return mem.OverwriteIf(rev, text)
+}
+
 // ViewProjectMemoryNote records an explicit human view. Keep the project alive
 // across the metadata write and order it against backup and engine restart.
 func (e *Engine) ViewProjectMemoryNote(projectID, noteID string) (memory.NoteRecord, error) {

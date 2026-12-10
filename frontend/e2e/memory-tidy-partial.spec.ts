@@ -40,7 +40,7 @@ test("Trace preserves a saved destination note when source cleanup fails", async
     await expect(page.getByTestId("tidy-status")).toContainText("Saved changes")
     await expect(page.getByTestId("tidy-status")).toContainText("Added note")
     await expect(page.getByTestId("tidy-stats")).toContainText("0 demoted")
-    await expect(page.getByLabel("Project notes")).toHaveValue(retained)
+    await expect(page.getByRole("list", { name: "Project notes" })).toContainText(retained)
     await page.screenshot({ path: info.outputPath("partial-tidy-saved-note.png"), animations: "disabled" })
 
     const trace = await (await request.get(`/api/trace/${turn.id}`)).json()

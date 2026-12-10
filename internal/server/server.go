@@ -158,6 +158,7 @@ func New(opts Options) (*Server, error) {
 		api.DELETE("/projects/:id", s.deleteProject)
 		api.GET("/projects/:id/memory", s.getMemory)
 		api.PUT("/projects/:id/memory", s.putMemory)
+		api.POST("/projects/:id/memory/polish", s.previewNotePolish)
 		api.POST("/projects/:id/memory/notes/:note_id/view", s.viewMemoryNote)
 		api.POST("/projects/:id/memory/tidy-skills", s.tidySkills)
 		api.POST("/projects/:id/skills/copy", s.copySkills)

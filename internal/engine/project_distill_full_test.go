@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/LubyRuffy/eino-swarm/internal/memory"
 	"github.com/LubyRuffy/eino-swarm/internal/provider"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 )
@@ -131,6 +132,9 @@ func TestDistillationFullTextReachesLongRecordTail(t *testing.T) {
 
 func TestDistillationDefaultReportsExcerptsAndOversizedSkipsSeparately(t *testing.T) {
 	e, calls := distillWire(t, func(w http.ResponseWriter, req scheduleCompletionRequest, _ int) {
+		if !strings.Contains(req.Messages[0].Content, memory.NoteWritingGuidance) {
+			t.Error("the actual history distillation request lacked guidance for complete standalone notes")
+		}
 		input := req.Messages[1].Content
 		if !strings.Contains(input, "visible prefix") || strings.Contains(input, "hidden tail") || strings.Contains(input, "oversized record") {
 			t.Error("default distillation must keep its bounded excerpt policy")

@@ -144,6 +144,7 @@ func (t *memoryTool) Info(context.Context) (*schema.ToolInfo, error) {
 		Name: ToolMemory,
 		Desc: "Curate the notes carried into every future conversation in this project. " +
 			memoryBoundaryForGraph([]bool{t.graphEnabled}) +
+			NoteWritingGuidance + "\n\n" +
 			"Do not store this conversation's working details, a remaining count or other " +
 			"status that will change again, or anything easily looked up again. A pointer " +
 			"must name an existing skill without restating its body. A note that restates " +

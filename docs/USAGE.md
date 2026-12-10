@@ -1132,6 +1132,11 @@ does not start an automatic review. Notes are short facts whose absence would
 misdirect future work. Skills are reusable procedures. Constraints needed only
 inside one workflow belong in that skill.
 
+Agent-written notes should make sense without the original conversation. They
+name the subject in complete sentences and preserve the conditions, exceptions,
+versions, numbers, units and success criteria that determine when the note
+applies. Shortening a note should remove repetition while keeping its meaning.
+
 The next conversation in that project starts with the notes in its prompt and
 an index of the skills, and opens a skill when it needs one. Sub-agents on
 that conversation get the same snapshot and can open a skill. They cannot
@@ -1146,8 +1151,10 @@ the files, then **Copy** one into a project. **Update** on the copy pulls a
 later change from the library.
 
 Skills are behind **View skills** on the project menu, which opens the
-**Memory** tab. Notes are editable. **Save notes** appears only after the
-draft differs from what is stored. New notes need at least one letter or
+**Memory** tab. Expand a note to read its complete text. Choose **Edit notes**
+to edit the Markdown or **Note activity** to see usage and dates.
+**Save notes** appears after the draft differs from what is stored. New notes
+need at least one letter or
 number in any script. A refused save leaves your draft open for correction.
 You can keep, correct, or remove older entries that contain only punctuation
 or symbols, and you can clear the notes by saving an empty editor.
@@ -1158,6 +1165,15 @@ activation for each note it successfully loads into its model prompt. Open a
 note in **Note activity** to record a view. Sorting applies to the activity
 list. The Notes editor follows the saved document order. Older dates may be
 unknown.
+
+**Improve notes** sends the current notes to the project's review model for
+wording suggestions. It shows the complete original and suggested text for
+each proposed change. Select changes after checking their meaning, including
+scope, exceptions and negation, then choose **Apply changes**. A preview can
+only suggest replacements for existing entries in their original order.
+The editor checks the total character budget and refuses a save if the original
+revision has changed. Approved wording changes retain the existing note IDs and
+their usage records. Use **Edit notes** for factual corrections.
 
 Under **Settings → Memory**, enable automatic archiving to clean up generated
 notes periodically. The default policy archives generated notes inactive for

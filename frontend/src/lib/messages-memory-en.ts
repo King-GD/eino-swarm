@@ -1,5 +1,17 @@
 /** Memory, skills and their settings share one bilingual catalog. */
 export const memoryEn = {
+  "memory.polish": "Improve notes",
+  "memory.polishHint": "Compare the original and suggested wording. Apply only changes that preserve all facts, conditions and exceptions.",
+  "memory.polishLoading": "Preparing suggestions…",
+  "memory.polishNoChanges": "No wording changes were suggested.",
+  "memory.polishError": "Could not prepare or save the suggestions. Your notes can still be edited directly.",
+  "memory.polishConflict": "The saved notes changed. Close this preview and refresh before trying again.",
+  "memory.polishLimit": "The selected changes exceed the {limit}-character budget.",
+  "memory.polishNote": "Apply wording for note {number}",
+  "memory.polishBefore": "Before",
+  "memory.polishAfter": "After",
+  "memory.polishCancel": "Cancel",
+  "memory.polishApply": "Apply changes",
   "memory.noProject":
     "This conversation is not in a project, so it has nothing to remember between conversations.",
   "memory.libraryTitle": "Shared skills",
@@ -14,8 +26,11 @@ export const memoryEn = {
     "Memory is switched off for this project. Recorded notes and skills stay here. Installed skills are still available.",
   "memory.notes": "Notes",
   "memory.notesHint":
-    "Without these preferences, facts, constraints or skill pointers, the agent would go off track. Carried into every turn. One note per paragraph.",
+    "Notes accompany every project turn. Use one paragraph for each lasting fact, preference, constraint or skill reference.",
   "memory.notesLabel": "Project notes",
+  "memory.editNotes": "Edit notes",
+  "memory.savedNotes": "Show saved notes",
+  "memory.noNotes": "No notes saved yet.",
   "memory.noteActivity": "Note activity",
   "memory.noteActivityHint": "A note counts one activation per execution when the manager sends it to the model. Opening it here counts one view.",
   "memory.noteActivation": "{n} activation",
@@ -39,7 +54,6 @@ export const memoryEn = {
   "memory.sortName": "Name",
   "memory.conflict":
     "These notes were updated while you were editing. Save keeps yours; Reload takes the new ones.",
-  "memory.storedNow": "Stored now: {text}",
   "memory.saveNotes": "Save notes",
   "memory.reloadNotes": "Reload",
   "memory.revert": "Revert",

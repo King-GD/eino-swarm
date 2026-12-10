@@ -47,9 +47,9 @@ describe("t", () => {
   })
 
   it("explains when notes and skills matter in both languages", () => {
-    expect(t("en", "memory.notesHint")).toMatch(/without.*go off track/i)
+    expect(t("en", "memory.notesHint")).toMatch(/every project turn.*one paragraph/i)
     expect(t("en", "memory.skillsHint")).toMatch(/without.*cannot complete/i)
-    expect(t("zh", "memory.notesHint")).toContain("不看会走偏")
+    expect(t("zh", "memory.notesHint")).toContain("项目每轮")
     expect(t("zh", "memory.skillsHint")).toContain("不看做不成")
     expect(t("en", "memory.skillsHint")).toMatch(/when to use/i)
     expect(t("zh", "memory.skillsHint")).toContain("适用条件")

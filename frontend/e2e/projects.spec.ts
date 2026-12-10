@@ -7,7 +7,7 @@ import { openSidePanel, reloadOpenConversation } from "./session"
 
 const composer = (page: Page) => page.getByTestId("composer-input")
 const statusBadge = (page: Page) => page.getByTestId("status-badge")
-const notes = (page: Page) => page.getByLabel("Project notes")
+const notes = (page: Page) => page.getByRole("list", { name: "Project notes" })
 
 type MemoryTrace = {
   turn: { id: string; thread_id: string; status: string }
@@ -188,7 +188,7 @@ test("a project carries what one conversation learned into the next", async ({
   await page.getByRole("button", { name: `Project options for ${project}` }).click()
   await page.getByRole("menuitem", { name: "View skills" }).click()
   await expect(page.getByRole("tab", { name: "Memory", selected: true })).toBeVisible()
-  await expect(notes(page)).toHaveValue(new RegExp(escape(first)), {
+  await expect(notes(page)).toContainText(first, {
     timeout: 60_000,
   })
   const skillCard = page.getByTestId("skill-card")
@@ -238,7 +238,7 @@ test("a project carries what one conversation learned into the next", async ({
   await startInProject(page, project)
   await expect(page.getByTestId("thread-project")).toHaveText(project)
   await openMemory(page)
-  await expect(notes(page)).toHaveValue(new RegExp(escape(first)))
+  await expect(notes(page)).toContainText(first)
   expect(skillName).not.toBe("")
   await expect(page.getByText(skillName.slice(0, 12), { exact: false }).first()).toBeVisible()
 
@@ -246,11 +246,12 @@ test("a project carries what one conversation learned into the next", async ({
   // memory that repeats its mistake in every later conversation. Save is not
   // on the pane until there is something to write.
   await expect(page.getByRole("button", { name: "Save notes", exact: true })).toHaveCount(0)
-  await notes(page).fill("A note the user wrote by hand")
+  await page.getByRole("button", { name: "Edit notes", exact: true }).click()
+  await page.getByRole("textbox", { name: "Project notes" }).fill("A note the user wrote by hand")
   await page.getByRole("button", { name: "Save notes", exact: true }).click()
   await reloadOpenConversation(page)
   await openMemory(page)
-  await expect(notes(page)).toHaveValue("A note the user wrote by hand")
+  await expect(notes(page)).toContainText("A note the user wrote by hand")
 
   // Deleting the project takes its conversations with it, and says so first.
   await page.getByRole("button", { name: `Project options for ${project}` }).click()
@@ -475,7 +476,3 @@ test("a running conversation keeps its progress after switching away", async ({
   await expect(mark.getByLabel("running")).toBeVisible()
   await expect(mark).toHaveClass(/overflow-hidden/)
 })
-
-function escape(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-}

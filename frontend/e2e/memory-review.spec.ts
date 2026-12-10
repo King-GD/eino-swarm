@@ -71,7 +71,7 @@ test("rejected reviews retain diagnostics; committed changes expose their full d
     await expect(status).toContainText(`${stored.chars}/${stored.chars}`)
     await expect(status).toContainText("characters over")
     await expect(status).toContainText("Notes were not saved")
-    await expect(page.getByLabel("Project notes")).toHaveValue(stored.text)
+    await expect(page.getByRole("list", { name: "Project notes" })).toContainText(stored.text)
     await expect(page.getByTestId("memory-notice")).toContainText("repair round limit reached")
     await page.screenshot({ path: info.outputPath("review-failure-memory.png"), animations: "disabled" })
     const trace = await (await request.get(`/api/trace/${turn.id}`)).json()
@@ -100,9 +100,10 @@ test("rejected reviews retain diagnostics; committed changes expose their full d
 
     // A completed Trace jump must not take over the editor when the panel reappears.
     const memoryTab = page.getByRole("tab", { name: "Memory", exact: true })
-    const notes = page.getByLabel("Project notes")
+    const notes = page.getByRole("textbox", { name: "Project notes" })
     const draft = "Draft after inspecting the review."
     await memoryTab.click()
+    await page.getByRole("button", { name: "Edit notes", exact: true }).click()
     await expect(notes).toHaveValue(stored.text)
     await notes.fill(draft)
     await expect(page.getByRole("button", { name: "Save notes" })).toBeEnabled()
@@ -121,7 +122,7 @@ test("rejected reviews retain diagnostics; committed changes expose their full d
     await page.getByRole("tab", { name: "Memory", exact: true }).click()
     fixture.setMode("repair")
     expect((await request.post(`/api/threads/${thread}/review`)).status()).toBe(202)
-    await expect(page.getByLabel("Project notes")).toHaveValue("Verify the current result.")
+    await expect(page.getByRole("list", { name: "Project notes" })).toContainText("Verify the current result.")
 
     // Assert the named memory_review stream before reading Trace/history: an
     // observer fetch must not hide a missing live subscription.
@@ -169,7 +170,6 @@ test("one complete refusal automatically compacts related notes without dropping
   try {
     const { related, unrelated, request: requirement, compacted } = capacityRepairCase
     const initialText = [related, unrelated].join("\n\n")
-    const expectedText = [compacted, unrelated].join("\n\n")
     const { settings } = await (await request.get("/api/settings")).json()
     expect((await request.put("/api/settings", { data: {
       models: { default: "review-fixture", providers: [{ id: "review-fixture", label: "Offline review regression", base_url: fixture.url, model: "fixture-model", api_key: "", context_window: 128000 }] },
@@ -202,7 +202,7 @@ test("one complete refusal automatically compacts related notes without dropping
     expect(fixture.repairReceipts).toHaveLength(1)
     expect(fixture.calls.filter((call) => call.review)).toHaveLength(2)
     await page.getByRole("tab", { name: /^Memory(?: new)?$/ }).click()
-    await expect(page.getByLabel("Project notes")).toHaveValue(expectedText)
+    await expect(page.getByRole("list", { name: "Project notes" }).getByRole("listitem")).toHaveText([compacted, unrelated])
     await changedNotice.getByRole("button", { name: "View details", exact: true }).click()
     await expect(changedNotice.locator('[data-diff="del"]')).toContainText(related)
     await expect(changedNotice.locator('[data-diff="add"]')).toContainText(compacted)
@@ -228,7 +228,7 @@ test("one complete refusal automatically compacts related notes without dropping
     await page.locator(`[data-testid="thread-row"][data-id="${thread}"]`).getByTestId("row-label").click()
     await expect(changedNotice).toBeVisible()
     await page.getByRole("tab", { name: /^Memory(?: new)?$/ }).click()
-    await expect(page.getByLabel("Project notes")).toHaveValue(expectedText)
+    await expect(page.getByRole("list", { name: "Project notes" }).getByRole("listitem")).toHaveText([compacted, unrelated])
     expect(fixture.errors).toEqual([])
     expect(fixture.calls.every((call) => !call.authorization)).toBe(true)
     await page.screenshot({ path: info.outputPath("capacity-repair-reload.png"), animations: "disabled" })

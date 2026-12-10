@@ -2341,6 +2341,15 @@ the complete text of eligible generated notes before removing them from
 active memory. Legacy notes with unknown provenance and human-authored notes
 are protected.
 
+The Memory panel displays expandable notes and opens a separate editor.
+Its explicit wording preview runs a tool-free project review model call
+against one notes revision. Valid suggestions replace individual entries
+without changing membership or order. The engine checks numeric spellings,
+signed amounts, symbolic comparisons, inline code and total capacity. The panel displays
+complete text on both sides for human semantic review, and only explicitly
+selected replacements reach the revision-checked editor save. An ordered
+rewrite preserves existing note identities and their usage records.
+
 Deterministic family folding keeps every source's complete body, normalizing
 whitespace only. It omits a source section only when that entire normalized body
 already occurs in the original keeper; word overlap cannot preserve negation,

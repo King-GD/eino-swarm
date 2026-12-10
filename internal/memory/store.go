@@ -65,6 +65,8 @@ var (
 	ErrConflict = errors.New("memory: these notes were changed after you loaded them")
 	// ErrNoteContent means a new note contains no letters or numbers.
 	ErrNoteContent = errors.New("memory: each new note must contain a letter or number")
+	// ErrNoteRewrite means a wording-only save did not bind the original list.
+	ErrNoteRewrite = errors.New("memory: a wording rewrite needs the original revision and the same number of notes")
 )
 
 // ConflictError reports an edit written against a revision that is no longer
@@ -411,6 +413,16 @@ func (s *Store) Overwrite(text string) (Snapshot, error) {
 // caller last read. An empty rev overwrites whatever is there, which is what a
 // caller that never read has to do.
 func (s *Store) OverwriteIf(rev, text string) (Snapshot, error) {
+	return s.overwriteIf(rev, text, false)
+}
+
+// RewriteNotesIf saves ordered, reviewed wording changes. A retained note
+// keeps its identity even when several entries change in the same save.
+func (s *Store) RewriteNotesIf(rev, text string) (Snapshot, error) {
+	return s.overwriteIf(rev, text, true)
+}
+
+func (s *Store) overwriteIf(rev, text string, ordered bool) (Snapshot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	current, err := s.read()
@@ -421,6 +433,9 @@ func (s *Store) OverwriteIf(rev, text string) (Snapshot, error) {
 		return current, &ConflictError{Current: current}
 	}
 	entries := splitEntries(text)
+	if ordered && (rev == "" || len(entries) != len(current.Entries)) {
+		return current, ErrNoteRewrite
+	}
 	// A hand edit can retain each historical entry as many times as it
 	// already occurs. Validate additions without making old files uneditable.
 	legacy := make(map[string]int)
@@ -440,6 +455,16 @@ func (s *Store) OverwriteIf(rev, text string) (Snapshot, error) {
 		if len(legacy) != 0 {
 			return current, ErrNoteContent
 		}
+	}
+	if ordered {
+		records := append([]NoteRecord(nil), current.Records...)
+		for i, text := range entries {
+			if records[i].Text != text {
+				records[i].Text = text
+				records[i].Generated = false
+			}
+		}
+		return s.write(current, records, 0)
 	}
 	return s.write(current, editorNoteRecords(current.Records, entries), 0)
 }
