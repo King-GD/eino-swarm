@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	swarm "github.com/LubyRuffy/eino-swarm"
 	"github.com/LubyRuffy/eino-swarm/internal/config"
 	"github.com/LubyRuffy/eino-swarm/internal/memory"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
@@ -43,6 +44,13 @@ func TestNotePolishRefusesTruncatedOrToolCallingModelStreams(t *testing.T) {
 	writer.Close()
 	if _, err := readNotePolishReply(broken); !errors.Is(err, context.Canceled) {
 		t.Fatalf("stream error did not reach the caller: %v", err)
+	}
+	exhausted, exhaustedWriter := schema.Pipe[*schema.Message](1)
+	defer exhausted.Close()
+	exhaustedWriter.Send(nil, swarm.ErrOutputBudget)
+	exhaustedWriter.Close()
+	if _, err := readNotePolishReply(exhausted); !errors.Is(err, ErrNotePolishInvalid) {
+		t.Fatalf("output budget should produce an invalid preview: %v", err)
 	}
 	if validNotePolishText("Readings below −3°C require investigation.", "Investigate readings below 3°C.") {
 		t.Fatal("negative threshold lost its sign")
@@ -95,15 +103,25 @@ func TestNotePolishUsesOnlyExistingProjectNotesAndKeepsTheOriginalRevision(t *te
 	}
 }
 
-func TestNotePolishRejectsUnusableEditsWithoutChangingNotes(t *testing.T) {
+func TestNotePolishRejectsAmbiguousBatchesAndSkipsUnsafeRewrites(t *testing.T) {
 	const before = "If score ≥ 3, do not call `publish` before review."
 	snap := memory.Snapshot{Entries: []string{before, "。"}, Limit: 70}
 	for name, raw := range map[string]string{
 		"missing":         `{}`,
 		"trailing":        `{"edits":[]}{}`,
 		"unknown":         `{"edits":[],"remove":[1]}`,
+		"duplicate field": `{"edits":[],"edits":[]}`,
 		"duplicate":       `{"edits":[{"index":2,"text":"。"},{"index":2,"text":"。"}]}`,
 		"out of range":    `{"edits":[{"index":0,"text":"New text"}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			preview := NotePolishPreview{Entries: append([]string{}, snap.Entries...)}
+			if err := applyNotePolishPreview(snap, &preview, raw); !errors.Is(err, ErrNotePolishInvalid) {
+				t.Fatalf("accepted ambiguous proposal: %v", err)
+			}
+		})
+	}
+	for name, raw := range map[string]string{
 		"wrong number":    "{\"edits\":[{\"index\":1,\"text\":\"If score ≥ 4, do not call `publish` before review.\"}]}",
 		"wrong sign":      "{\"edits\":[{\"index\":1,\"text\":\"If score ≤ 3, do not call `publish` before review.\"}]}",
 		"wrong code":      "{\"edits\":[{\"index\":1,\"text\":\"If score ≥ 3, do not call `delete` before review.\"}]}",
@@ -115,17 +133,15 @@ func TestNotePolishRejectsUnusableEditsWithoutChangingNotes(t *testing.T) {
 		"carriage return": `{"edits":[{"index":1,"text":"If score ≥ 3,\r do not call before review."}]}`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			if err := applyNotePolishPreview(snap, append([]string{}, snap.Entries...), raw); !errors.Is(err, ErrNotePolishInvalid) {
-				t.Fatalf("accepted unusable edit: %v", err)
-			}
-			if snap.Entries[0] != before || snap.Entries[1] != "。" {
-				t.Fatalf("preview mutated the source slice: %v", snap.Entries)
+			preview := NotePolishPreview{Entries: append([]string{}, snap.Entries...)}
+			if err := applyNotePolishPreview(snap, &preview, raw); err != nil || preview.Skipped != 1 || !reflect.DeepEqual(preview.Entries, snap.Entries) {
+				t.Fatalf("unsafe rewrite did not retain its original: %+v, %v", preview, err)
 			}
 		})
 	}
-	entries := append([]string{}, snap.Entries...)
-	if err := applyNotePolishPreview(snap, entries, `{"edits":[]}`); err != nil || !reflect.DeepEqual(entries, snap.Entries) {
-		t.Fatalf("empty preview failed or changed its source: %v %v", entries, err)
+	preview := NotePolishPreview{Entries: append([]string{}, snap.Entries...)}
+	if err := applyNotePolishPreview(snap, &preview, `{"edits":[]}`); err != nil || preview.Skipped != 0 || !reflect.DeepEqual(preview.Entries, snap.Entries) {
+		t.Fatalf("empty preview failed or changed its source: %+v %v", preview, err)
 	}
 }
 
@@ -198,7 +214,7 @@ func TestNotePolishDiscardsPreviewWhenNotesChangeDuringModelRequest(t *testing.T
 
 func TestNotePolishRefusesMalformedModelProposalsAndUnavailableReviewModels(t *testing.T) {
 	e, fixture := newReviewProtocolEngine(t, func(int) (string, []reviewOperation) {
-		return `{"edits":[{"index":1,"text":""}]}`, nil
+		return `{"edits":[{"index":1,"text":}`, nil
 	})
 	project, thread := projectThread(t, e)
 	snap, err := e.SaveProjectNotes(project.ID, "", "Only publish after review.", false)
@@ -220,5 +236,56 @@ func TestNotePolishRefusesMalformedModelProposalsAndUnavailableReviewModels(t *t
 	readback, err := e.ProjectMemory(project.ID).Read()
 	if err != nil || readback.Rev != snap.Rev {
 		t.Fatalf("failed preview changed notes: %+v %v", readback, err)
+	}
+}
+
+func TestNotePolishShowsSafeCandidatesWhenAFullNotebookGetsAMixedReply(t *testing.T) {
+	const rejected = "仅当读数 ≥ 24 时开启设备。"
+	const concise = "先核对电源，确认正确后启动设备。"
+	const expanded = "按顺序完成两项工作：先核对电源，确认正确后再启动设备。"
+	const other = "对内部草稿保持全文；不得公开。"
+	const otherExpanded = "内部草稿需要保留全文，并且不能向外公开。"
+	reply, err := json.Marshal(map[string]any{"edits": []notePolishEdit{
+		{Index: 1, Text: "仅当读数 ≥ 20 时开启设备。"},
+		{Index: 2, Text: expanded},
+		{Index: 3, Text: otherExpanded},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, fixture := newReviewProtocolEngine(t, func(int) (string, []reviewOperation) {
+		return "\x60\x60\x60json\n" + string(reply) + "\n\x60\x60\x60", nil
+	})
+	project, _ := projectThread(t, e)
+	room := e.ProjectMemory(project.ID).Limit() - len([]rune(strings.Join([]string{rejected, concise, other, ""}, "\n\n"))) - 5
+	filler := strings.Repeat("留", room)
+	source := strings.Join([]string{rejected, concise, other, filler}, "\n\n")
+	before, err := e.SaveProjectNotes(project.ID, "", source, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview, err := e.PreviewNotePolish(t.Context(), project.ID, before.Rev)
+	if err != nil {
+		t.Fatalf("fenced response with independent safe edits produced a broken preview: %v", err)
+	}
+	if preview.Skipped != 1 || !reflect.DeepEqual(preview.Entries, []string{rejected, expanded, otherExpanded, filler}) {
+		t.Fatalf("preview lost a safe edit or changed a protected note: %+v", preview)
+	}
+	if _, err := e.SaveProjectNotes(project.ID, before.Rev, strings.Join(preview.Entries, "\n\n"), true); err == nil {
+		t.Fatal("an over-budget selection was saved")
+	}
+	preview.Entries[1] = concise
+	saved, err := e.SaveProjectNotes(project.ID, before.Rev, strings.Join(preview.Entries, "\n\n"), true)
+	if err != nil || saved.Chars != saved.Limit || !reflect.DeepEqual(saved.Entries, []string{rejected, concise, otherExpanded, filler}) {
+		t.Fatalf("a selected subset that fits should save and retain every unselected note: %v", err)
+	}
+	if got := len(fixture.snapshot()); got != 1 {
+		t.Fatalf("expected one model call, got %d", got)
+	}
+	var wire struct {
+		MaxTokens int `json:"max_tokens"`
+	}
+	if err := json.Unmarshal(fixture.snapshot()[0], &wire); err != nil || wire.MaxTokens != notePolishMaxTokens {
+		t.Fatalf("short preview inherited the task's token cap: %+v %v", wire, err)
 	}
 }

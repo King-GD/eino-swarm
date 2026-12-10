@@ -1171,9 +1171,11 @@ wording suggestions. It shows the complete original and suggested text for
 each proposed change. Select changes after checking their meaning, including
 scope, exceptions and negation, then choose **Apply changes**. A preview can
 only suggest replacements for existing entries in their original order.
-The editor checks the total character budget and refuses a save if the original
-revision has changed. Approved wording changes retain the existing note IDs and
-their usage records. Use **Edit notes** for factual corrections.
+Suggestions that change checked literals or cannot be stored as a single note
+leave that original entry intact. Other suggestions remain available. The
+editor checks the total character budget for the selected changes and refuses
+a save if the original revision has changed. Approved wording changes retain
+the existing note IDs and usage records. Use **Edit notes** for factual corrections.
 
 Under **Settings → Memory**, enable automatic archiving to clean up generated
 notes periodically. The default policy archives generated notes inactive for

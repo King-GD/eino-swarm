@@ -7,6 +7,7 @@ import (
 
 	"github.com/LubyRuffy/eino-swarm/internal/engine"
 	"github.com/LubyRuffy/eino-swarm/internal/memory"
+	"github.com/LubyRuffy/eino-swarm/internal/provider"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"github.com/gin-gonic/gin"
 )
@@ -250,6 +251,7 @@ func (s *Server) failNoteConflict(c *gin.Context, err error) bool {
 }
 
 func (s *Server) previewNotePolish(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
 	var req struct {
 		Rev string `json:"rev" binding:"required"`
 	}
@@ -269,8 +271,13 @@ func (s *Server) previewNotePolish(c *gin.Context) {
 	case errors.Is(err, store.ErrNotFound):
 		s.fail(c, err)
 	case errors.Is(err, engine.ErrNotePolishInvalid):
-		c.JSON(http.StatusUnprocessableEntity, gin.H{"code": "note_polish_invalid", "error": err.Error()})
+		s.log.Warn("note polish preview rejected", "project_id", c.Param("id"), "reason", err)
+		c.JSON(http.StatusUnprocessableEntity, gin.H{"code": "note_polish_invalid", "error": engine.ErrNotePolishInvalid.Error()})
 	default:
+		if c.Request.Context().Err() != nil {
+			return
+		}
+		s.log.Warn("note polish preview failed", "project_id", c.Param("id"), "provider_status", provider.HTTPStatus(err))
 		c.JSON(http.StatusBadGateway, gin.H{"code": "note_polish_failed", "error": "The model could not prepare a note preview."})
 	}
 }

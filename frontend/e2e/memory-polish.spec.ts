@@ -62,9 +62,18 @@ for (const scenario of ["cancel and apply", "concurrent edit"] as const) {
 
       // Script the model's proposal. The GET and subsequent revision-checked
       // PUT exercise the real browser-to-engine path against the private store.
+      let previewRequests = 0
       await page.route(`**${memoryPath}/polish`, async (route) => {
         expect(route.request().method()).toBe("POST")
         expect(route.request().postDataJSON()).toEqual({ rev: initial.rev })
+        previewRequests += 1
+        if (scenario === "cancel and apply" && previewRequests === 1) {
+          await route.fulfill({
+            status: 502,
+            json: { code: "note_polish_failed", error: "The model could not prepare a note preview." },
+          })
+          return
+        }
         await route.fulfill({ json: { rev: initial.rev, entries: polished } })
       })
       const dialog = page.getByRole("dialog")
@@ -72,7 +81,13 @@ for (const scenario of ["cancel and apply", "concurrent edit"] as const) {
       const secondChange = dialog.getByRole("checkbox", { name: "Apply wording for note 2" })
       const apply = dialog.getByRole("button", { name: "Apply changes", exact: true })
       const openPreview = async () => {
+        const retryFirstRequest = scenario === "cancel and apply" && previewRequests === 0
         await page.getByRole("button", { name: "Improve notes", exact: true }).click()
+        if (retryFirstRequest) {
+          await expect(dialog.getByRole("alert")).toContainText("The model could not generate wording suggestions.")
+          expect(await readMemory()).toMatchObject({ rev: initial.rev, entries: original })
+          await dialog.getByRole("button", { name: "Try again" }).click()
+        }
         await expect(dialog.getByText("Before", { exact: true })).toHaveCount(original.length)
         await expect(dialog.getByText("After", { exact: true })).toHaveCount(polished.length)
         for (const entry of [...original, ...polished]) {

@@ -2323,18 +2323,22 @@ the observation.
 
 Send `{"rev":"a1b2c3d4e5f6"}` to request wording suggestions for that exact
 notes revision. The endpoint sends the notes to the project's review model
-with tools disabled. A successful response contains `rev` and `entries`,
-including unchanged entries in their original order. The endpoint preserves
-the number of notes and rejects changes to numeric spellings, signed amounts,
-symbolic comparisons and inline code. To confirm the wording changes, join
-the reviewed entries using blank lines and send them as `text` with the
+with tools disabled and a completion cap of 8192 tokens or the configured
+maximum, whichever is lower. A successful response contains `rev` and `entries`,
+including unchanged entries in their original order. Optional `skipped` counts
+suggestions that changed protected literals, could not be stored as one note,
+or individually exceeded the character budget.
+Those entries keep their complete original text. The preview can show multiple
+alternatives whose combined growth exceeds the character budget. The selected
+entries remain subject to that budget at save time. To confirm wording changes,
+join the reviewed entries using blank lines and send them as `text` with the
 original `rev` and `ordered_rewrite:true` to `PUT /api/projects/:id/memory`.
 An ordered rewrite requires the same number of entries and preserves note IDs
 and activity.
 
 A stale revision returns `409 conflict` with the current `memory` snapshot.
-Disabled memory returns `409 note_polish_disabled`, an invalid proposal
-returns `422 note_polish_invalid`, and a failed model request returns
+Disabled memory returns `409 note_polish_disabled`, a malformed or incomplete
+proposal returns `422 note_polish_invalid`, and a failed model request returns
 `502 note_polish_failed`.
 
 ### External skill packages

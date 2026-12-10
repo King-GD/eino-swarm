@@ -597,7 +597,7 @@ export const api = {
       body: JSON.stringify({ text, rev, ordered_rewrite: orderedRewrite }),
     }).then((r) => r.memory),
   previewNotePolish: (projectId: string, rev: string, signal: AbortSignal) =>
-    request<{ rev: string; entries: string[] }>(`/api/projects/${encodeURIComponent(projectId)}/memory/polish`, {
+    request<{ rev: string; entries: string[]; skipped?: number }>(`/api/projects/${encodeURIComponent(projectId)}/memory/polish`, {
       method: "POST",
       signal,
       body: JSON.stringify({ rev }),

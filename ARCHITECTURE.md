@@ -2344,11 +2344,12 @@ are protected.
 The Memory panel displays expandable notes and opens a separate editor.
 Its explicit wording preview runs a tool-free project review model call
 against one notes revision. Valid suggestions replace individual entries
-without changing membership or order. The engine checks numeric spellings,
-signed amounts, symbolic comparisons, inline code and total capacity. The panel displays
-complete text on both sides for human semantic review, and only explicitly
-selected replacements reach the revision-checked editor save. An ordered
-rewrite preserves existing note identities and their usage records.
+without changing membership or order. The engine accepts complete JSON
+envelopes and skips individual suggestions that change numeric spellings,
+signed amounts, symbolic comparisons or inline code. The panel displays
+complete text on both sides for human semantic review. Only selected
+replacements reach the revision-checked editor save, which checks total
+capacity. An ordered rewrite preserves existing note identities and usage.
 
 Deterministic family folding keeps every source's complete body, normalizing
 whitespace only. It omits a source section only when that entire normalized body
