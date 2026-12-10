@@ -29,8 +29,13 @@ func (s *Store) CreateProject(p *Project) error {
 
 // GetProject loads one project.
 func (s *Store) GetProject(id string) (*Project, error) {
+	return s.GetProjectContext(context.Background(), id)
+}
+
+// GetProjectContext loads one project with cancellable connection acquisition.
+func (s *Store) GetProjectContext(ctx context.Context, id string) (*Project, error) {
 	var p Project
-	err := s.db.First(&p, "id = ?", id).Error
+	err := s.db.WithContext(ctx).First(&p, "id = ?", id).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, ErrNotFound
 	}

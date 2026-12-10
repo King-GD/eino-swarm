@@ -32,7 +32,9 @@ class PublicRecoveryTests(unittest.TestCase):
         (self.root / 'mobile').mkdir()
         release.write_json(self.root / 'mobile/package.json', {'version': '1.2.3'})
         (self.root / 'go.mod').write_text('module github.com/example/app\n')
-        self.git('add', 'mobile/package.json', 'go.mod')
+        (self.root / 'tools').mkdir()
+        (self.root / 'tools/model_check.py').write_text('raise SystemExit(0)\n')
+        self.git('add', 'mobile/package.json', 'go.mod', 'tools/model_check.py')
         self.git('commit', '-m', 'Complete verified batch')
         self.git('push', 'origin', 'main')
         self.sha = self.git('rev-parse', 'HEAD')
@@ -284,6 +286,24 @@ class PublicRecoveryTests(unittest.TestCase):
         self.assertEqual(self.git('rev-parse', 'HEAD'), self.sha)
         self.assertEqual(self.git('ls-remote', 'origin', 'refs/tags/v1.2.3'), '')
 
+    def test_actual_cli_blocks_first_upload_when_the_frozen_sources_checker_fails(self):
+        (self.root / 'tools/model_check.py').write_text('raise SystemExit(17)\n')
+        self.git('add', 'tools/model_check.py')
+        self.git('commit', '-m', 'Fixture with a failed model check')
+        self.sha = self.git('rev-parse', 'HEAD')
+        self.batch['source_sha'] = self.sha
+        self.batch['finalized_workset']['source_sha'] = self.sha
+        self.state['source_sha'] = self.sha
+        self.allocated_unpublished()
+        originals = {p: p.read_bytes() for p in (self.delivery_path, self.state_path, self.ledger_path)}
+        with patch.object(sys, 'argv', ['release.py', '--version', '1.2.3', '--platform', 'android',
+                '--source-dir', str(self.root)]), patch.object(release, 'github_platform') as publish:
+            with self.assertRaisesRegex(ValueError, 'model-check failed.*exit 17'):
+                release.main()
+            publish.assert_not_called()
+        self.assertEqual(originals, {p: p.read_bytes() for p in originals})
+        self.assertEqual(self.git('ls-remote', 'origin', 'refs/tags/v1.2.3'), '')
+
     def test_ios_first_without_tag_resumes_both_installers_after_main_advances(self):
         (self.root / 'later.txt').write_text('A later batch must not enter the frozen version.\n')
         self.git('add', 'later.txt')
@@ -502,8 +522,9 @@ class PublicRecoveryTests(unittest.TestCase):
         self.assertEqual(release.source_preflight(self.root, '1.2.3', ('android',)), self.sha)
         self.assertEqual(self.state_path.read_bytes(), before)
         with patch.object(release, 'github_platform', side_effect=RuntimeError('offline upload failed')), \
-             patch.object(release, 'release_notes'):
+             patch.object(release, 'release_notes'), patch.object(release, 'check_release_models') as model:
             self.assertEqual(release.execute(self.root, '1.2.3', 'android', self.state_path), 1)
+            model.assert_not_called()
         saved = release.read_json(self.state_path)
         proof = saved['first_publication']
         self.assertEqual(proof['source_sha'], self.sha)

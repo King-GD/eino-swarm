@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -30,6 +30,92 @@ async function openNotePolish(snapshot = memory) {
 
 describe("note polish feedback", () => {
   afterEach(() => vi.restoreAllMocks())
+
+  it("shows each reported stage and allows a fresh preview after the server times out", async () => {
+    let fail!: (error: Error) => void
+    const preview = vi.spyOn(api, "previewNotePolish")
+      .mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject }))
+      .mockResolvedValueOnce({ rev: memory.rev, entries: proposed })
+    const { dialog, user, save } = await openNotePolish()
+    expect(dialog.getByRole("status")).toHaveTextContent("Reading notes…")
+    const [, , firstSignal, reportPhase] = preview.mock.calls[0]
+    act(() => reportPhase?.("waiting"))
+    expect(dialog.getByRole("status")).toHaveTextContent("Waiting for the model…")
+    act(() => reportPhase?.("generating"))
+    expect(dialog.getByRole("status")).toHaveTextContent("Generating suggestions…")
+    act(() => reportPhase?.("validating"))
+    expect(dialog.getByRole("status")).toHaveTextContent("Checking suggestions…")
+    await act(async () => fail(new ApiError("deadline", 504, "note_polish_timeout")))
+    expect(dialog.getByRole("alert")).toHaveTextContent("The preview timed out.")
+    expect(dialog.queryByRole("status")).not.toBeInTheDocument()
+    await user.click(dialog.getByRole("button", { name: "Try again" }))
+    expect(preview.mock.calls[1].slice(0, 2)).toEqual(["pj_test", memory.rev])
+    expect(preview.mock.calls[1][2]).not.toBe(firstSignal)
+    expect(await dialog.findByText(proposed[0])).toBeVisible()
+    expect(dialog.queryByText("Why this is clearer")).not.toBeInTheDocument()
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it("bounds an unresponsive transport and ignores its late events after retry", async () => {
+    vi.useFakeTimers()
+    try {
+      let finish!: (preview: { rev: string; entries: string[] }) => void
+      const preview = vi.spyOn(api, "previewNotePolish")
+        .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+        .mockResolvedValueOnce({ rev: memory.rev, entries: proposed })
+      const save = vi.fn().mockResolvedValue(undefined)
+      useApp.setState({ locale: "en" })
+      render(<NotePolish projectId="pj_test" memory={memory} onSave={save} />)
+      fireEvent.click(screen.getByRole("button", { name: "Improve notes" }))
+      const dialog = within(screen.getByRole("dialog", { name: "Improve notes" }))
+      const [, , signal, reportPhase] = preview.mock.calls[0]
+      await act(() => vi.advanceTimersByTimeAsync(64_999))
+      act(() => reportPhase?.("generating"))
+      expect(dialog.getByRole("status")).toHaveTextContent("Generating suggestions…")
+      expect(signal.aborted).toBe(false)
+      await act(() => vi.advanceTimersByTimeAsync(1))
+      expect(signal.aborted).toBe(true)
+      expect(dialog.getByRole("alert")).toHaveTextContent("The preview timed out.")
+
+      fireEvent.click(dialog.getByRole("button", { name: "Try again" }))
+      await act(async () => {
+        reportPhase?.("validating")
+        finish({ rev: memory.rev, entries: ["An old preview", original[1]] })
+      })
+      expect(dialog.getByText(proposed[0])).toBeVisible()
+      expect(dialog.queryByText("An old preview")).not.toBeInTheDocument()
+      expect(dialog.queryByRole("status")).not.toBeInTheDocument()
+      await act(() => vi.advanceTimersByTimeAsync(65_000))
+      expect(dialog.queryByRole("alert")).not.toBeInTheDocument()
+      expect(preview.mock.calls[1][2].aborted).toBe(false)
+      expect(save).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("cancels and clears an unfinished preview when closing or unmounting", async () => {
+    vi.useFakeTimers()
+    try {
+      const preview = vi.spyOn(api, "previewNotePolish").mockImplementation(() => new Promise(() => {}))
+      const save = vi.fn().mockResolvedValue(undefined)
+      useApp.setState({ locale: "en" })
+      const { unmount } = render(<NotePolish projectId="pj_test" memory={memory} onSave={save} />)
+      fireEvent.click(screen.getByRole("button", { name: "Improve notes" }))
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+      expect(preview.mock.calls[0][2].aborted).toBe(true)
+      await act(() => vi.advanceTimersByTimeAsync(65_000))
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+      fireEvent.click(screen.getByRole("button", { name: "Improve notes" }))
+      const signal = preview.mock.calls[1][2]
+      expect(signal.aborted).toBe(false)
+      unmount()
+      expect(signal.aborted).toBe(true)
+      expect(save).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 
   it("distinguishes provider failure from a rejected preview and retries without closing the dialog", async () => {
     const preview = vi.spyOn(api, "previewNotePolish")
@@ -84,6 +170,29 @@ describe("note polish feedback", () => {
     expect(save).toHaveBeenCalledWith([proposed[0], original[1]].join("\n\n"), memory.rev, "pj_test", true)
   })
 
+  it("shows the reason for a useful rewrite and keeps the original of a cosmetic candidate", async () => {
+    const revised = "After sending a report, record who received it."
+    const reason = "It explains which recipient to record and when to record them."
+    const entries = [original[0], "Report sent → record recipient."]
+    const text = entries.join("\n\n")
+    vi.spyOn(api, "previewNotePolish").mockResolvedValue({
+      rev: memory.rev, entries: [entries[0], revised], reasons: { 2: reason }, unhelpful: 1,
+    })
+    const { dialog, user, save } = await openNotePolish({ ...memory, entries, text, chars: text.length })
+
+    expect(await dialog.findByText("Why this is clearer")).toBeVisible()
+    expect(dialog.getByText(reason)).toBeVisible()
+    expect(dialog.getByText(revised)).toBeVisible()
+    expect(dialog.getByRole("status")).toHaveTextContent("only made surface edits")
+    expect(dialog.queryByRole("checkbox", { name: "Apply wording for note 1" })).not.toBeInTheDocument()
+    const accepted = dialog.getByRole("checkbox", { name: "Apply wording for note 2" })
+    expect(accepted).not.toBeChecked()
+    await user.click(accepted)
+    await user.click(dialog.getByRole("button", { name: "Apply changes" }))
+
+    expect(save).toHaveBeenCalledWith([entries[0], revised].join("\n\n"), memory.rev, "pj_test", true)
+  })
+
   it("offers another attempt when every proposed rewrite was skipped", async () => {
     vi.spyOn(api, "previewNotePolish").mockResolvedValue({ rev: memory.rev, entries: original, skipped: 2 })
     const { dialog, save } = await openNotePolish()
@@ -91,6 +200,19 @@ describe("note polish feedback", () => {
     expect(await dialog.findByText(/The original wording was kept for 2/)).toBeVisible()
     expect(dialog.getByRole("button", { name: "Try again" })).toBeEnabled()
     expect(dialog.queryByRole("checkbox")).not.toBeInTheDocument()
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it("explains when no proposed rewrite is clearer and keeps the notes", async () => {
+    vi.spyOn(api, "previewNotePolish").mockResolvedValueOnce({ rev: memory.rev, entries: original, unhelpful: 2 })
+      .mockResolvedValueOnce({ rev: memory.rev, entries: original })
+    const { dialog, user, save } = await openNotePolish()
+
+    expect(await dialog.findByRole("status")).toHaveTextContent("2 skipped")
+    expect(dialog.queryByRole("checkbox")).not.toBeInTheDocument()
+    await user.click(dialog.getByRole("button", { name: "Try again" }))
+    expect(await dialog.findByText("The preview found no clear improvement. Your notes were kept as written.")).toBeVisible()
+    expect(dialog.getByRole("button", { name: "Apply changes" })).toBeDisabled()
     expect(save).not.toHaveBeenCalled()
   })
 

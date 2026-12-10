@@ -194,6 +194,69 @@ describe("request", () => {
   })
 })
 
+describe("note polish preview", () => {
+  it("delivers live phases and completes as soon as the terminal frame arrives", async () => {
+    const controller = new AbortController()
+    const result = {
+      rev: "revision", entries: ["Rewritten note", "Unchanged note", "Another unchanged note"],
+      reasons: { 1: "Identifies when the instruction applies." }, skipped: 1, unhelpful: 1,
+    }
+    const cancel = vi.fn()
+    const encode = new TextEncoder()
+    const stream = new ReadableStream({
+      start(body) {
+        body.enqueue(encode.encode('event: phase\ndata: {"phase":"reading"}\n\nevent: pha'))
+        body.enqueue(encode.encode('se\ndata: {"phase":"waiting"}\n\n'))
+        body.enqueue(encode.encode('event: phase\ndata: {"phase":"unknown"}\n\nevent: phase\ndata: {"phase":"generating"}\n\n'))
+        body.enqueue(encode.encode(`event: phase\ndata: {"phase":"validating"}\n\nevent: done\ndata: ${JSON.stringify(result)}\n\n`))
+      },
+      cancel,
+    })
+    const fetch = vi.fn().mockResolvedValue(new Response(stream, { headers: { "Content-Type": "text/event-stream" } }))
+    vi.stubGlobal("fetch", fetch)
+    const phase = vi.fn()
+
+    await expect(api.previewNotePolish("pj_1", "revision", controller.signal, phase)).resolves.toEqual(result)
+
+    expect(phase.mock.calls).toEqual([["reading"], ["waiting"], ["generating"], ["validating"]])
+    expect(cancel).toHaveBeenCalledOnce()
+    expect(fetch).toHaveBeenCalledWith("/api/projects/pj_1/memory/polish", {
+      method: "POST",
+      headers: { Accept: "text/event-stream", "Content-Type": "application/json" },
+      body: JSON.stringify({ rev: "revision" }),
+      signal: controller.signal,
+    })
+  })
+
+  it.each([
+    new Response('event: error\ndata: {"code":"note_polish_timeout","error":"deadline","status":504}\n\n',
+      { headers: { "Content-Type": "text/event-stream" } }),
+    new Response('{"code":"note_polish_timeout","error":"deadline"}',
+      { status: 504, headers: { "Content-Type": "application/json" } }),
+  ])("preserves the timeout code from either response format", async (response) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response))
+    await expect(api.previewNotePolish("pj_1", "rev", new AbortController().signal)).rejects.toMatchObject({
+      status: 504, code: "note_polish_timeout",
+    })
+  })
+
+  it("supports JSON previews from servers that send no phases", async () => {
+    const result = { rev: "revision", entries: ["Rewritten note"] }
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(result)))
+    const phase = vi.fn()
+    await expect(api.previewNotePolish("pj_1", "revision", new AbortController().signal, phase)).resolves.toEqual(result)
+    expect(phase).not.toHaveBeenCalled()
+  })
+
+  it("treats a stream that ends without a result as a failed preview", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response('event: phase\ndata: {"phase":"waiting"}\n\n',
+      { headers: { "Content-Type": "text/event-stream" } })))
+    await expect(api.previewNotePolish("pj_1", "rev", new AbortController().signal)).rejects.toMatchObject({
+      code: "note_polish_invalid",
+    })
+  })
+})
+
 describe("threads", () => {
   it("posts compact against the conversation", async () => {
     const fetch = vi.fn(async (url: string, init?: RequestInit) => {

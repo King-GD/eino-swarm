@@ -2343,10 +2343,19 @@ are protected.
 
 The Memory panel displays expandable notes and opens a separate editor.
 Its explicit wording preview runs a tool-free project review model call
-against one notes revision. Valid suggestions replace individual entries
+against one notes revision. A preview-only deadline caps the request at 60
+seconds, including reading the source and validating the result. Opt-in HTTP
+events report reading, waiting for a model response, receiving suggestions,
+and validating. The receiving phase starts on the first text or reasoning
+content from the provider. No partial reply is exposed as a proposal. Timeout
+or client cancellation ends that preview without writing to the project.
+Valid suggestions replace individual entries
 without changing membership or order. The engine accepts complete JSON
 envelopes and skips individual suggestions that change numeric spellings,
-signed amounts, symbolic comparisons or inline code. The panel displays
+signed amounts, symbolic comparisons or inline code. It also filters
+formatting and isolated character edits. The rewritten note must give its
+own context, and the model provides a short explanation of the specific
+situation or decision it clarified. The panel displays that explanation and
 complete text on both sides for human semantic review. Only selected
 replacements reach the revision-checked editor save, which checks total
 capacity. An ordered rewrite preserves existing note identities and usage.

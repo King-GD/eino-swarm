@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"strings"
 	"sync"
 	"time"
@@ -247,11 +248,15 @@ func catalogTidyUserMessage(mem *memory.Store, library bool, staleDays int, stal
 // active conversation still supplies the provider; the calls have no
 // turn id to hang on.
 func (e *Engine) tidyReviewAnchor(projectID string) (threadID, turnID, providerID, model, effort string) {
-	threads, err := e.store.ListThreads(true, projectID)
+	return e.tidyReviewAnchorContext(context.Background(), projectID)
+}
+
+func (e *Engine) tidyReviewAnchorContext(ctx context.Context, projectID string) (threadID, turnID, providerID, model, effort string) {
+	threads, err := e.store.ListThreadsContext(ctx, true, projectID)
 	if err != nil {
 		return "", "", e.cfg.ModelsSnapshot().Default, "", ""
 	}
-	return e.pickReviewAnchor(threads)
+	return e.pickReviewAnchor(ctx, threads)
 }
 
 // libraryReviewAnchor hangs a library tidy on the newest finished turn that
@@ -267,19 +272,22 @@ func (e *Engine) libraryReviewAnchor() (threadID, turnID, providerID, model, eff
 			loose = append(loose, th)
 		}
 	}
-	return e.pickReviewAnchor(loose)
+	return e.pickReviewAnchor(context.Background(), loose)
 }
 
-func (e *Engine) pickReviewAnchor(threads []store.Thread) (threadID, turnID, providerID, model, effort string) {
+func (e *Engine) pickReviewAnchor(ctx context.Context, threads []store.Thread) (threadID, turnID, providerID, model, effort string) {
 	var best *store.Turn
 	var bestThread store.Thread
 	var fallback *store.Thread
 	for _, th := range threads {
+		if ctx.Err() != nil {
+			break
+		}
 		if th.ProviderID != "" && (fallback == nil || th.LastActiveAt.After(fallback.LastActiveAt)) {
 			thread := th
 			fallback = &thread
 		}
-		turns, turnErr := e.store.ListTurns(th.ID)
+		turns, turnErr := e.store.ListTurnsContext(ctx, th.ID)
 		if turnErr != nil {
 			continue
 		}

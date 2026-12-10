@@ -8,6 +8,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Protocol-only changes select the relevant TLC current, fault and witness
+  cases. First publication runs the complete TLC suite on the release source.
 - Goal continuation and scheduled checks commit their input before becoming
   recoverable. A failed start retains the schedule error without leaving a
   running turn.

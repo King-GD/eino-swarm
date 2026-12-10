@@ -1167,8 +1167,14 @@ list. The Notes editor follows the saved document order. Older dates may be
 unknown.
 
 **Improve notes** sends the current notes to the project's review model for
-wording suggestions. It shows the complete original and suggested text for
-each proposed change. Select changes after checking their meaning, including
+wording suggestions. The dialog shows whether it is reading the notes,
+waiting for the model, receiving its reply, or checking the suggestions.
+After 60 seconds it stops the preview and offers **Retry**. **Cancel** ends
+the current preview. When the suggestions are ready, the dialog shows the
+complete original and replacement text and explains what each edit clarifies.
+Each replacement should say when the note applies and what to do or conclude.
+Formatting-only changes and suggestions without an explanation keep the
+original text. Select changes after checking their meaning, including
 scope, exceptions and negation, then choose **Apply changes**. A preview can
 only suggest replacements for existing entries in their original order.
 Suggestions that change checked literals or cannot be stored as a single note

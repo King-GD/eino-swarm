@@ -3,6 +3,7 @@ import copy
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -33,6 +34,7 @@ class UrgentReleaseTests(unittest.TestCase):
             'batch_version': '1.2.3', 'version_locked': False,
             'unallocated_issues': [1], 'platforms_to_release': ['android', 'ios']}
         self.dirty, self.main, self.tag, self.remote_version = '', 'sha', '', 'v1.2.2'
+        self.remote_draft = False
         environment = patch.dict(os.environ, {'DELIVERY_STATE': str(self.ledger),
                                               'ZWAI_HOME': str(self.root)})
         environment.start()
@@ -51,7 +53,7 @@ class UrgentReleaseTests(unittest.TestCase):
         if args[:2] == ['gh', 'repo']:
             return 'example/app'
         if args[0] == 'gh':
-            return json.dumps([[{'tag_name': self.remote_version}]])
+            return json.dumps([[{'tag_name': self.remote_version, 'draft': self.remote_draft}]])
         if args[1:3] == ['status', '--porcelain']:
             return self.dirty
         if args[1] == 'rev-parse':
@@ -130,6 +132,57 @@ class UrgentReleaseTests(unittest.TestCase):
                                 for call in github.call_args_list))
             self.assertEqual(ios.call_args.kwargs['urgent_reason'], 'urgent user request')
         self.assertEqual(release.read_json(path)['urgent_reason'], 'urgent user request')
+
+    def test_first_publication_requires_the_full_model_check_even_when_urgent(self):
+        receipt = self.root / 'state.json'
+        command = [sys.executable, '-B', '-u', 'tools/model_check.py', '--fetch']
+        failure = subprocess.CalledProcessError(1, command)
+        with patch.object(release.subprocess, 'run', side_effect=failure) as model, \
+             patch.object(release, 'github_platform') as publish:
+            with self.assertRaisesRegex(ValueError, 'model-check'):
+                release.execute(self.root, '1.2.3', 'android', receipt, urgent_reason='urgent release')
+            model.assert_called_once_with(command, cwd=self.root, check=True)
+            publish.assert_not_called()
+        self.assertFalse(receipt.exists())
+
+    def test_successful_check_of_the_candidate_admits_first_publication(self):
+        receipt = self.root / 'state.json'
+        with patch.object(release.subprocess, 'run') as model, patch.object(release, 'github_platform') as publish, \
+             patch.object(release, 'record_installer'), patch.object(release, 'release_notes'):
+            def publish_after_model_check(*args, **kwargs):
+                self.assertTrue(model.called, 'publication reached before the full TLC run')
+                return {'status': 'published'}
+
+            publish.side_effect = publish_after_model_check
+            self.assertEqual(release.execute(self.root, '1.2.3', 'android', receipt,
+                                             urgent_reason='urgent release'), 0)
+            model.assert_called_once_with([sys.executable, '-B', '-u', 'tools/model_check.py', '--fetch'],
+                                          cwd=self.root, check=True)
+
+    def test_source_edited_during_the_model_run_cannot_publish(self):
+        def dirty_checkout(*args, **kwargs):
+            self.dirty = ' M models/protocol.tla'
+
+        with patch.object(release.subprocess, 'run', side_effect=dirty_checkout), \
+             patch.object(release, 'github_platform') as publish:
+            with self.assertRaisesRegex(ValueError, 'source changed during model-check'):
+                release.execute(self.root, '1.2.3', 'android', self.root / 'state.json', urgent_reason='urgent release')
+            publish.assert_not_called()
+
+    def test_tag_or_draft_cannot_skip_the_check_but_public_release_can_resume(self):
+        self.tag = 'sha\trefs/tags/v1.2.3'
+        for version, draft, calls in [('v1.2.2', False, 1), ('v1.2.3', True, 1), ('v1.2.3', False, 0)]:
+            self.remote_version, self.remote_draft = version, draft
+            with self.subTest(version=version, draft=draft), patch.object(release.subprocess, 'run') as model:
+                self.assertEqual(release.source_preflight(self.root, '1.2.3', ('android',),
+                                                         require_model_check=True), 'sha')
+                self.assertEqual(model.call_count, calls)
+
+    def test_release_check_does_not_start_a_full_model_run(self):
+        with patch.object(release.subprocess, 'run') as model:
+            self.assertEqual(release.execute(self.root, '1.2.3', 'android', self.root / 'state.json',
+                                            check=True, urgent_reason='urgent release'), 0)
+            model.assert_not_called()
 
     def test_installer_publication_rechecks_source_with_the_current_reason(self):
         artifact = self.root / 'bin/zwai-1.2.3-android.apk'

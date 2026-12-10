@@ -182,7 +182,19 @@ def allocated_unpublished_source(root, version, source_sha, delivery, platforms)
         run(['git', 'merge-base', '--is-ancestor', source, source_sha], cwd=root)
 
 
-def source_preflight(root, version, platforms=('macos', 'android', 'ios'), *, urgent_reason=None):
+def check_release_models(root, source_sha):
+    print(f'Running the full model-check suite for {source_sha}', flush=True)
+    try:
+        subprocess.run([sys.executable, '-B', '-u', 'tools/model_check.py', '--fetch'], cwd=root, check=True)
+    except subprocess.CalledProcessError as error:
+        raise ValueError(f'Full model-check failed for {source_sha} (exit {error.returncode})') from error
+    if (run(['git', 'status', '--porcelain'], cwd=root)
+            or run(['git', 'rev-parse', 'HEAD'], cwd=root) != source_sha):
+        raise ValueError('Release source changed during model-check')
+
+
+def source_preflight(root, version, platforms=('macos', 'android', 'ios'), *, urgent_reason=None,
+                     require_model_check=False):
     urgent_reason = urgent_release_reason(urgent_reason)
     version_code(version)
     if run(['git', 'status', '--porcelain'], cwd=root):
@@ -202,6 +214,11 @@ def source_preflight(root, version, platforms=('macos', 'android', 'ios'), *, ur
         tag_sha = tags.splitlines()[-1].split()[0]
         if tag_sha != sha:
             raise ValueError('Published version is frozen at another source SHA; use its isolated checkout')
+        if require_model_check:
+            releases = json.loads(run(['gh', 'api', '--paginate', '--slurp', f'repos/{repo}/releases'], cwd=root))
+            if not any(row.get('tag_name') == f'v{version}' and row.get('draft') is False
+                       for page in releases for row in page):
+                check_release_models(root, sha)
     else:
         delivery = read_json(Path(os.environ.get('DELIVERY_STATE', home() / 'issue-automation/delivery-state.json')), {})
         frozen, _ = delivery_batch(delivery, version, sha)
@@ -252,6 +269,8 @@ def source_preflight(root, version, platforms=('macos', 'android', 'ios'), *, ur
         if any(tuple(map(int, r['tag_name'].lstrip('v').split('.'))) >= tuple(map(int, version.split('.')))
                for r in releases if re.fullmatch(r'v?\d+\.\d+\.\d+', r['tag_name'])):
             raise ValueError('Release version must be strictly greater than published versions')
+        if require_model_check:
+            check_release_models(root, sha)
     return sha
 
 
@@ -545,7 +564,8 @@ def platform_acceptance_gate(version, platform):
 def execute(root, version, selected, state_path, check=False, *, urgent_reason=None):
     urgent_reason = urgent_release_reason(urgent_reason)
     platforms = selected_platforms(version, selected)
-    source_sha = source_preflight(root, version, tuple(platforms), urgent_reason=urgent_reason)
+    source_sha = source_preflight(root, version, tuple(platforms), urgent_reason=urgent_reason,
+                                  require_model_check=not check and bool(platforms))
     state = read_json(state_path, {'version': version, 'source_sha': source_sha})
     if state['version'] != version or state['source_sha'] != source_sha:
         raise ValueError('Release state belongs to another version/source SHA')

@@ -7,7 +7,6 @@ import (
 
 	"github.com/LubyRuffy/eino-swarm/internal/engine"
 	"github.com/LubyRuffy/eino-swarm/internal/memory"
-	"github.com/LubyRuffy/eino-swarm/internal/provider"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"github.com/gin-gonic/gin"
 )
@@ -235,51 +234,22 @@ func (s *Server) putMemory(c *gin.Context) {
 }
 
 func (s *Server) failNoteConflict(c *gin.Context, err error) bool {
-	var conflict *memory.ConflictError
-	if errors.As(err, &conflict) {
+	if body := noteConflictBody(err); body != nil {
 		// 409 rather than 400: the request was fine, the world moved. The
 		// current notes come back on the same body so the panel can show
 		// both without a second round trip that could itself be stale.
-		c.JSON(http.StatusConflict, gin.H{
-			"error":  conflict.Error(),
-			"code":   "conflict",
-			"memory": conflict.Current,
-		})
+		c.JSON(http.StatusConflict, body)
 		return true
 	}
 	return false
 }
 
-func (s *Server) previewNotePolish(c *gin.Context) {
-	c.Header("Cache-Control", "no-store")
-	var req struct {
-		Rev string `json:"rev" binding:"required"`
+func noteConflictBody(err error) gin.H {
+	var conflict *memory.ConflictError
+	if !errors.As(err, &conflict) {
+		return nil
 	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		badRequest(c, "a notes revision is required")
-		return
-	}
-	preview, err := s.engine.PreviewNotePolish(c.Request.Context(), c.Param("id"), req.Rev)
-	if s.failNoteConflict(c, err) {
-		return
-	}
-	switch {
-	case err == nil:
-		c.JSON(http.StatusOK, preview)
-	case errors.Is(err, engine.ErrNotePolishDisabled):
-		c.JSON(http.StatusConflict, gin.H{"code": "note_polish_disabled", "error": err.Error()})
-	case errors.Is(err, store.ErrNotFound):
-		s.fail(c, err)
-	case errors.Is(err, engine.ErrNotePolishInvalid):
-		s.log.Warn("note polish preview rejected", "project_id", c.Param("id"), "reason", err)
-		c.JSON(http.StatusUnprocessableEntity, gin.H{"code": "note_polish_invalid", "error": engine.ErrNotePolishInvalid.Error()})
-	default:
-		if c.Request.Context().Err() != nil {
-			return
-		}
-		s.log.Warn("note polish preview failed", "project_id", c.Param("id"), "provider_status", provider.HTTPStatus(err))
-		c.JSON(http.StatusBadGateway, gin.H{"code": "note_polish_failed", "error": "The model could not prepare a note preview."})
-	}
+	return gin.H{"error": conflict.Error(), "code": "conflict", "memory": conflict.Current}
 }
 
 func (s *Server) viewMemoryNote(c *gin.Context) {

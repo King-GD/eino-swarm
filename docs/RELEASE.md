@@ -22,6 +22,15 @@ reconciliation command is in [TESTING](TESTING.md).
 先读[发布执行最短路径与已知阻塞](RELEASE_FAST_PATH.md)：明确开发验证与发布的交接、
 有效回执复用、阶段计时，以及 v0.1.81 暴露的测试工具与恢复问题。
 
+On first publication, `make release` and `make mobile-ios-release` run the
+complete TLC registry through the same runner as `make model-check`, using the
+release source checkout. Java is required. A failed run or a changed source
+blocks the batch before any platform upload, including urgent delivery. The
+runner prints its evidence directory and preserves each case's TLC output. The
+read-only `make release-check` and recovery of an already public GitHub or
+TestFlight version skip this first-publication check. A bare tag or draft
+release still requires it.
+
 ## Local verification before publication
 
 Use [原生测试最短路径](NATIVE_TESTING_FAST_PATH.md) for input/admission checks,

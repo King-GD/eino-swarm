@@ -5528,11 +5528,18 @@ with `main` before merging.
 
 Go source changes run format, vet, and focused race cases. Client changes
 use both lockfiles and run affected type/build, unit and browser checks.
-Critical protocol paths select TLC cases through `tools/quality_scope.py`.
+`tools/quality_scope.py` maps protocol paths across Go, desktop/Web and phone
+to the relevant TLC groups, including scheduling, consent, asks, generation
+and worker recovery, collection, routing, Gateway responses, rewind and task
+panels. Each selected group runs its current design, fault cases and witnesses.
+A change to a registered specification or its companion config selects that
+specification's groups. Changes to shared model tooling or scope wiring run
+the whole registry, even when the same diff touches a specification.
 Startup or admission changes also run the real non-race million-event startup
 test. Browser checks keep first-failure output and use their own data and
 trace directories. Run the workflow manually for the full offline profile.
-Native install and window acceptance use their platform procedures.
+The first publication of a batch also runs the full TLC suite on its frozen
+source. Native install and window acceptance use their platform procedures.
 
 `PYTHONPATH=tools python3 -B -m unittest test_quality_scope test_model_check.CaseTable`
 checks scope selection and the formal case registry. Use [Releases](RELEASE.md)
@@ -6131,6 +6138,10 @@ restores the 7.6.9 query and must reach an unanswered prompt.
 `InstallAfterNavigation` lets the script run before those flags are bound.
 `NeverReady` is a witness that a normal launch can finish. The phone test
 executes the installed 7.6.11 `native-bridge.js` and the Swift registrar.
+The headless Swift compile has its own two-minute budget for cold SDK modules.
+The registration cases retain their per-process deadline. A failed spawn
+reports its error code or signal and elapsed time. Quality uploads the private
+fixture receipts with `browser-quality-evidence` when the client job fails.
 The installed script retains the verified 7.6.9 SHA-256:
 
 ```bash

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
-import { api, ApiError } from "@/lib/api"
+import { api, ApiError, type NotePolishPhase, type NotePolishPreview } from "@/lib/api"
 import type { MemoryEntries } from "@/lib/types"
 import { useT } from "@/lib/use-t"
 
@@ -15,7 +15,19 @@ const previewMessages = {
   missing: "memory.polishProjectMissing",
   unavailable: "memory.polishUnavailable",
   request: "memory.polishPreviewError",
+  timeout: "memory.polishTimeout",
 } as const
+
+const phaseMessages = {
+  reading: "memory.polishReading",
+  waiting: "memory.polishWaiting",
+  generating: "memory.polishGenerating",
+  validating: "memory.polishValidating",
+} as const satisfies Record<NotePolishPhase, string>
+
+// The engine owns the 60-second preview deadline. This fallback also covers
+// a disconnected stream or a server that cannot deliver the timeout event.
+const previewResponseTimeout = 65_000
 
 type PreviewIssue = keyof typeof previewMessages
 
@@ -28,6 +40,8 @@ function previewIssue(error: unknown): PreviewIssue {
       return "invalid"
     case "note_polish_failed":
       return "model"
+    case "note_polish_timeout":
+      return "timeout"
     case "note_polish_disabled":
       return "disabled"
     case "not_found":
@@ -44,9 +58,9 @@ export function NotePolish({ projectId, memory, onSave }: {
   const t = useT()
   const request = useRef<AbortController | undefined>(undefined)
   const [open, setOpen] = useState(false)
-  const [loading, setLoading] = useState(false)
+  const [phase, setPhase] = useState<NotePolishPhase>()
   const [saving, setSaving] = useState(false)
-  const [review, setReview] = useState<{ source: MemoryEntries; suggested: string[]; skipped: number }>()
+  const [review, setReview] = useState<{ source: MemoryEntries; result: NotePolishPreview }>()
   const [selected, setSelected] = useState<number[]>([])
   const [previewError, setPreviewError] = useState<PreviewIssue>()
   const [saveError, setSaveError] = useState<"conflict" | "failed">()
@@ -62,8 +76,17 @@ export function NotePolish({ projectId, memory, onSave }: {
     const source = memory
     const controller = new AbortController()
     request.current = controller
-    setLoading(true)
-    void api.previewNotePolish(projectId, source.rev, controller.signal).then((preview) => {
+    setPhase("reading")
+    const timer = window.setTimeout(() => {
+      controller.abort()
+      request.current = undefined
+      setPreviewError("timeout")
+      setPhase(undefined)
+    }, previewResponseTimeout)
+    controller.signal.addEventListener("abort", () => window.clearTimeout(timer), { once: true })
+    void api.previewNotePolish(projectId, source.rev, controller.signal, (next) => {
+      if (!controller.signal.aborted) setPhase(next)
+    }).then((preview) => {
       if (controller.signal.aborted) return
       if (preview.rev !== source.rev) {
         setPreviewError("conflict")
@@ -74,11 +97,15 @@ export function NotePolish({ projectId, memory, onSave }: {
         setPreviewError("invalid")
         return
       }
-      setReview({ source, suggested: preview.entries, skipped: preview.skipped ?? 0 })
+      setReview({ source, result: preview })
     }).catch((err: unknown) => {
       if (!controller.signal.aborted) setPreviewError(previewIssue(err))
     }).finally(() => {
-      if (!controller.signal.aborted) setLoading(false)
+      window.clearTimeout(timer)
+      if (!controller.signal.aborted) {
+        request.current = undefined
+        setPhase(undefined)
+      }
     })
   }
 
@@ -90,10 +117,11 @@ export function NotePolish({ projectId, memory, onSave }: {
   }
 
   const changes = review?.source.entries.flatMap((before, index) => {
-    const after = review.suggested[index]
-    return before === after ? [] : [{ before, after, index }]
+    const after = review.result.entries[index]
+    const reason = review.result.reasons?.[index + 1]
+    return before === after ? [] : [{ before, after, index, reason: typeof reason === "string" ? reason.trim() : "" }]
   }) ?? []
-  const text = review?.source.entries.map((entry, index) => selected.includes(index) ? review.suggested[index] : entry).join("\n\n") ?? ""
+  const text = review?.source.entries.map((entry, index) => selected.includes(index) ? review.result.entries[index] : entry).join("\n\n") ?? ""
   const overLimit = Array.from(text).length > memory.limit
   const stale = Boolean(review && review.source.rev !== memory.rev)
   const conflict = stale || saveError === "conflict"
@@ -101,9 +129,13 @@ export function NotePolish({ projectId, memory, onSave }: {
     : previewError ? previewMessages[previewError]
     : saveError ? "memory.polishSaveError"
     : undefined
-  const skipped = review?.skipped ?? 0
+  const skipped = review?.result.skipped ?? 0
+  const unhelpful = review?.result.unhelpful ?? 0
+  const keptOriginal = skipped > 0 || unhelpful > 0
+  const loading = phase !== undefined
   const canRetry = !loading && !conflict &&
-    (previewError === "invalid" || previewError === "model" || previewError === "request" || (skipped > 0 && changes.length === 0))
+    (previewError === "invalid" || previewError === "model" || previewError === "request" || previewError === "timeout" ||
+      (keptOriginal && changes.length === 0))
   const canApply = !saving && !loading && !previewError && !conflict && !overLimit && selected.length > 0
 
   const apply = async () => {
@@ -134,16 +166,17 @@ export function NotePolish({ projectId, memory, onSave }: {
           <DialogDescription>{t("memory.polishHint")}</DialogDescription>
         </DialogHeader>
         <div className="min-h-0 space-y-3 overflow-auto">
-          {loading && (
+          {phase && (
             <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Loader2 aria-hidden="true" className="size-4 animate-spin" />{t("memory.polishLoading")}
+              <Loader2 aria-hidden="true" className="size-4 animate-spin" />{t(phaseMessages[phase])}
             </p>
           )}
           {issue ? <p role="alert" className="text-sm text-destructive">{t(issue)}</p> : null}
           {overLimit ? <p role="alert" className="text-sm text-destructive">{t("memory.polishLimit", { limit: memory.limit })}</p> : null}
           {skipped > 0 ? <p role="status" className="text-sm">{t("memory.polishSkipped", { n: skipped })}</p> : null}
-          {review && changes.length === 0 && skipped === 0 ? <p role="status" className="text-sm">{t("memory.polishNoChanges")}</p> : null}
-          {changes.map(({ index, before, after }) => (
+          {unhelpful > 0 ? <p role="status" className="text-sm">{t("memory.polishUnhelpful", { n: unhelpful })}</p> : null}
+          {review && changes.length === 0 && !keptOriginal ? <p role="status" className="text-sm">{t("memory.polishNoChanges")}</p> : null}
+          {changes.map(({ index, before, after, reason }) => (
             <section key={index} className="space-y-2 rounded-md border p-3">
               <label className="flex items-center gap-2 text-sm font-medium">
                 <input
@@ -157,6 +190,12 @@ export function NotePolish({ projectId, memory, onSave }: {
                 />
                 {t("memory.polishNote", { number: index + 1 })}
               </label>
+              {reason ? (
+                <div className="space-y-1 border-l-2 border-primary/40 pl-2.5">
+                  <p className="text-xs font-medium text-muted-foreground">{t("memory.polishReason")}</p>
+                  <p className="break-words text-sm">{reason}</p>
+                </div>
+              ) : null}
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="min-w-0 space-y-1">
                   <p className="text-xs font-medium text-muted-foreground">{t("memory.polishBefore")}</p>
