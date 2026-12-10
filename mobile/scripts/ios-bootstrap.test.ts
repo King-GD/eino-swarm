@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import vm from "node:vm"
@@ -9,6 +9,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest"
 const packageRoot = path.resolve("node_modules/@capacitor/ios")
 const nativeRoot = path.join(packageRoot, "Capacitor/Capacitor")
 const script = readFileSync(path.join(nativeRoot, "assets/native-bridge.js"), "utf8")
+// The first Swift build can populate the WebKit SDK module cache on a CI runner.
+const compileTimeout = 120_000
 
 function boot(cookies: boolean, http: boolean, platform: "ios" | "android", registeredScript: string) {
   const prompts: string[] = []
@@ -90,23 +92,32 @@ describe.skipIf(process.platform !== "darwin")("native iOS bootstrap registratio
   const adapter = path.resolve("ios/App/App/IOSBootstrap.swift")
   const scenario = path.resolve("scripts/ios-bootstrap-regression.swift")
 
-  function run(command: string, args: string[], label: string) {
-    const result = spawnSync(command, args, { encoding: "utf8", timeout: 30_000 })
+  function run(command: string, args: string[], label: string, timeout = 30_000) {
+    const started = performance.now()
+    const result = spawnSync(command, args, { encoding: "utf8", timeout })
+    const elapsed = Math.round(performance.now() - started)
+    const errorCode = (result.error as NodeJS.ErrnoException | undefined)?.code
+    const failure = result.error ? `${errorCode ?? "spawn error"}: ${result.error.message}` :
+      result.signal ? `signal ${result.signal}` : `exit ${result.status}`
+    if (result.status !== 0) keepEvidence = true
     writeFileSync(path.join(evidence, label + ".json"), JSON.stringify({
-      command, args, status: result.status, signal: result.signal, error: result.error?.message,
+      command, args, timeout, elapsed, status: result.status, signal: result.signal,
+      errorCode, error: result.error?.message,
       stdout: result.stdout, stderr: result.stderr, umask: process.umask().toString(8),
     }, null, 2), { mode: 0o600 })
-    if (result.status !== 0) keepEvidence = true
-    expect(result.status, `${label}; evidence: ${evidence}\n${result.stdout}\n${result.stderr}`).toBe(0)
+    expect(result.status, `${label}: ${failure} after ${elapsed}ms (budget ${timeout}ms)\n` +
+      `Evidence: ${evidence}\n${result.stdout}\n${result.stderr}`).toBe(0)
   }
 
   beforeAll(() => {
-    evidence = mkdtempSync(path.join(tmpdir(), "zwai-ios-bootstrap-test-"))
+    const evidenceRoot = process.env.ZWAI_IOS_BOOTSTRAP_EVIDENCE || tmpdir()
+    mkdirSync(evidenceRoot, { recursive: true, mode: 0o700 })
+    evidence = mkdtempSync(path.join(evidenceRoot, "zwai-ios-bootstrap-test-"))
     // These are real WebKit objects and the complete production Swift helper.
     // No WebView, application window, fake Capacitor API or native GUI is used.
     run("xcrun", ["swiftc", "-swift-version", "5", adapter, scenario,
-      "-o", path.join(evidence, "bootstrap")], "compile")
-  }, 40_000)
+      "-o", path.join(evidence, "bootstrap")], "compile", compileTimeout)
+  }, compileTimeout + 10_000)
   afterEach(({ task }) => { if (task.result?.state === "fail") keepEvidence = true })
   afterAll(() => { if (evidence && !keepEvidence) rmSync(evidence, { recursive: true, force: true }) })
 

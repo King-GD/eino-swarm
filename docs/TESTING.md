@@ -6138,6 +6138,10 @@ restores the 7.6.9 query and must reach an unanswered prompt.
 `InstallAfterNavigation` lets the script run before those flags are bound.
 `NeverReady` is a witness that a normal launch can finish. The phone test
 executes the installed 7.6.11 `native-bridge.js` and the Swift registrar.
+The headless Swift compile has its own two-minute budget for cold SDK modules.
+The registration cases retain their per-process deadline. A failed spawn
+reports its error code or signal and elapsed time. Quality uploads the private
+fixture receipts with `browser-quality-evidence` when the client job fails.
 The installed script retains the verified 7.6.9 SHA-256:
 
 ```bash
