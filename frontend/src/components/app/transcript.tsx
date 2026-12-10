@@ -329,6 +329,7 @@ export function Transcript({
                     onCancelEdit={cancelEdit}
                   />
                 )}
+                revealIds={revealIds}
               />
             )
           })}
