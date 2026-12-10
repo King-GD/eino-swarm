@@ -1855,8 +1855,8 @@ engine refreshes the index after conversation and transcript changes.
    human-originated (`!GoalContinue && !ScheduleContinue && !ImplementPlan`).
    `report_schedule` fails unless `ScheduleContinue`; empty findings are
    quiet. `next_in_s` rearms an already-active interval, or a delay that
-   claim marked `done`, as recurring `every_s` under the same cap transaction
-   as create/resume. A report without an actual rearm returns
+   turn admission marked `done`, as recurring `every_s` under the same cap
+   transaction as create/resume. A report without an actual rearm returns
    `armed_this_turn:false` without a next-run time; `ok:true` accepts the
    report action and does not promise a future check.
    Before either thread-wake arming path, the engine resolves durable human
@@ -1921,6 +1921,14 @@ engine refreshes the index after conversation and transcript changes.
    launches. Goal-bearing restored scheduled turns validate the same binding
    through the shared entry gate; only an empty or identical binding is safe,
    and a conflicting claim must not be overwritten or finished as this turn's.
+   Automatic and manual one-shot fires reserve the schedule in memory during
+   preparation. The active schedule continues to occupy its slot. The turn
+   admission transaction rechecks the observed execution fields and writes the
+   consumed cadence, count, timestamp, bound run, turn and input together. A
+   late busy skip leaves an eligible wait due for the next idle tick. A
+   cancelled or paused row or changed execution fields refuse admission. If
+   the process exits before admission, the replacement can claim the armed
+   row once due. After admission, recovery keeps the bound run and turn IDs.
    Goal completion binds the exact current turn and claimed run. Its still-active
    claimed manager thread wake, or a manager wake armed by this turn, conflicts
    with completing the goal while it still points to that conversation;

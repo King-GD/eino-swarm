@@ -1,11 +1,114 @@
 package engine
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/LubyRuffy/eino-swarm/internal/config"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 )
+
+func TestOneShotStandalonePublishesItsFirstConversationOnlyWhenTheTurnCommits(t *testing.T) {
+	e := newTestEngine(t)
+	project, err := e.CreateProject("Scheduled results", "", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wake, err := e.CreateSchedule(ScheduleInput{
+		Kind: store.ScheduleStandalone, ProjectID: project.ID, Title: "Check the independent result",
+		Prompt: "Inspect the recorded result.", DelayS: 60,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Store().DB().Exec("CREATE TRIGGER refuse_standalone_input BEFORE INSERT ON messages BEGIN SELECT RAISE(IGNORE); END").Error; err != nil {
+		t.Fatal(err)
+	}
+	for attempt := 0; attempt < 2; attempt++ {
+		if turn, err := e.RunScheduleNow(wake.ID); err == nil || turn != nil {
+			t.Fatalf("refused input returned a running turn: turn=%+v err=%v", turn, err)
+		}
+	}
+	threads, err := e.Store().ListThreads(true, "")
+	if err != nil || len(threads) != 0 {
+		t.Fatalf("failed one-shots published result conversations: threads=%+v err=%v", threads, err)
+	}
+	workspaces, err := os.ReadDir(filepath.Join(e.ProjectWorkdir(project), config.TaskDirectory))
+	if err != nil || len(workspaces) != 0 {
+		t.Fatalf("failed one-shots left workspaces: workspaces=%v err=%v", workspaces, err)
+	}
+	untouched, err := e.Store().GetProject(project.ID)
+	if err != nil || !untouched.UpdatedAt.Equal(project.UpdatedAt) {
+		t.Fatalf("failed one-shots moved the project in Recents: project=%+v err=%v", untouched, err)
+	}
+	if err := e.Store().DB().Exec("DROP TRIGGER refuse_standalone_input").Error; err != nil {
+		t.Fatal(err)
+	}
+	turn, err := e.RunScheduleNow(wake.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := waitForTurn(t, e, turn.ID); got.Status != store.TurnDone {
+		t.Fatalf("standalone check did not complete: %+v", got)
+	}
+	run := waitForScheduleRun(t, e, turn.ScheduleRunID)
+	threads, err = e.Store().ListThreads(true, "")
+	if err != nil || len(threads) != 1 || threads[0].ID != turn.ThreadID || threads[0].ProjectID != project.ID ||
+		run.Kind != store.ScheduleStandalone || run.ThreadID != turn.ThreadID || run.TurnID != turn.ID {
+		t.Fatalf("the first admitted result did not publish its exact conversation: threads=%+v run=%+v err=%v", threads, run, err)
+	}
+	updated, err := e.Store().GetProject(project.ID)
+	if err != nil || !updated.UpdatedAt.After(untouched.UpdatedAt) {
+		t.Fatalf("the admitted result did not update the project's recency: project=%+v err=%v", updated, err)
+	}
+}
+
+func TestOneShotStartFailureStaysEligibleAndRecordsTheErrorOnce(t *testing.T) {
+	e := newTestEngine(t)
+	thread, err := e.CreateThread("Scheduled conversation", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wake, err := e.CreateSchedule(ScheduleInput{
+		Kind: store.ScheduleThread, ThreadID: thread.ID,
+		Title: "Check the result", Prompt: "Inspect the recorded result.", DelayS: 60,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Store().DB().Exec("CREATE TRIGGER refuse_fire_input BEFORE INSERT ON messages BEGIN SELECT RAISE(IGNORE); END").Error; err != nil {
+		t.Fatal(err)
+	}
+	for attempt := 0; attempt < 2; attempt++ {
+		if turn, err := e.RunScheduleNow(wake.ID); err == nil || turn != nil {
+			t.Fatalf("refused input returned a running turn: turn=%+v err=%v", turn, err)
+		}
+	}
+	runs := scheduleRuns(t, e, wake.ID)
+	current, err := e.GetSchedule(wake.ID)
+	if err != nil || current.Status != store.ScheduleActive || current.RunCount != 0 || current.LastRunAt != nil ||
+		len(runs) != 1 || runs[0].Status != store.ScheduleRunError || !runs[0].Unread || runs[0].TurnID != "" {
+		t.Fatalf("failure changed the trigger or its error receipt: schedule=%+v runs=%+v err=%v", current, runs, err)
+	}
+	if err := e.Store().DB().Exec("DROP TRIGGER refuse_fire_input").Error; err != nil {
+		t.Fatal(err)
+	}
+	turn, err := e.RunScheduleNow(wake.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := waitForTurn(t, e, turn.ID); got.Status != store.TurnDone {
+		t.Fatalf("the same check did not complete after storage recovered: %+v", got)
+	}
+	current, err = e.GetSchedule(wake.ID)
+	runs = scheduleRuns(t, e, wake.ID)
+	if err != nil || current.Status != store.ScheduleDone || current.RunCount != 1 ||
+		len(runs) != 2 || runs[1].ID != turn.ScheduleRunID || runs[1].TurnID != turn.ID {
+		t.Fatalf("retry did not bind exactly one admitted check: schedule=%+v runs=%+v err=%v", current, runs, err)
+	}
+}
 
 func TestStaleDueSnapshotCannotChangeEditedSchedule(t *testing.T) {
 	for _, busy := range []bool{false, true} {

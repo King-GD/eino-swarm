@@ -80,6 +80,8 @@ type UserInput struct {
 	ScheduleRunID      string
 	scheduleRunNow     bool
 	standaloneSchedule *store.Schedule // claimed settings for an independent check
+	oneShotFire        *claimedFire
+	newScheduleThread  *store.Thread // workspace prepared for a fresh independent one-shot
 	// FromEventSeq, when set, truncates the conversation at that user_message
 	// and starts again from there. It is a rewind, not a new turn on top.
 	FromEventSeq int64

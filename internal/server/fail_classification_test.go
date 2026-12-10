@@ -25,6 +25,7 @@ func TestFailureClassificationPreservesWrappedLifecycleErrors(t *testing.T) {
 		{engine.ErrNoPendingSteer, http.StatusConflict, "no_steer"},
 		{engine.ErrAskMismatch, http.StatusConflict, "ask_mismatch"},
 		{store.ErrGoalAdmissionChanged, http.StatusConflict, "goal_changed"},
+		{store.ErrScheduleFireChanged, http.StatusConflict, "schedule_changed"},
 	} {
 		t.Run(tc.code, func(t *testing.T) {
 			rec := httptest.NewRecorder()

@@ -4324,9 +4324,9 @@ independent results conversation). `status` is `active`, `paused`, `done`, or
 with findings for that schedule in the selected project. Each fire keeps
 distinct run and turn IDs. Empty reports do not add unread results. Unattended
 successful empty checks preserve the earlier findings conversation's recency.
-`last_run_at` is the time of the latest claimed
-check, including Run now. It is omitted before the first claim. A busy tick
-that skips execution can advance `next_run_at` without a new `last_run_at`.
+`last_run_at` records the latest admitted one-shot or claimed recurring
+check, including Run now. It is omitted before the first such fire. A busy
+tick can update `next_run_at` while keeping the previous `last_run_at`.
 
 `GET /api/threads` and `GET /api/threads/:id` can return
 `schedule_source: {schedule_id, origin_thread_id?, origin_title?, origin_available?}`.
@@ -4354,8 +4354,8 @@ This association response retains completed conversation wakes. The desktop/Web
 right rail shows only `active`/`paused` bound wakes plus `created_by` jobs, with
 terminal jobs labelled by status. Completed wakes remain available in Scheduled
 → Completed; a past `next_run_at` on a terminal row is not a pending run.
-For a one-shot, `done` means its only trigger was consumed; the claimed
-`schedule_run` and turn can still be `running` until execution ends.
+A one-shot that fires becomes `done` when its bound `schedule_run` and turn
+are saved. The run and turn can still be `running` until execution ends.
 
 ```json
 {"schedules": [
@@ -4413,17 +4413,18 @@ the destination alone. A destination edit sends `kind`:
 
 An active or paused wait can move. A done or cancelled wait is `400`. A
 missing or archived conversation, or a missing project, is `400`. A busy
-target still saves; the next fire skips with `skipped_busy`. The edit
-applies to later fires. A fire already claimed keeps the conversation it
-started on, and a quiet archive follows the kind stored on that run. Legacy
+target still saves. The next fire skips with `skipped_busy`. A one-shot still
+being prepared rechecks its execution fields before it starts. A bound
+one-shot and an already claimed recurring fire keep their original
+destination. A quiet archive follows the kind stored on that run. Legacy
 empty run kinds are frozen from the pre-edit schedule in the same transaction
 as the destination and optional pause/resume edit; a rejected status or active
 cap rolls the whole patch back. A claimed old wake remains Waiting on its
 original conversation until its fire ends. Moving the last wake releases the
 old parked workers or resumes its pursuing goal only after that commit.
 The transaction rechecks that the row is still active or paused before freezing
-run kinds or changing any fields. A concurrent cancellation or one-shot claim
-that made it terminal rejects the entire destination patch.
+run kinds or changing any fields. A concurrent cancellation or one-shot
+admission that made it terminal rejects the entire destination patch.
 Other pending wakes and active turns retain their existing ownership.
 Cancel is `DELETE`, not a status patch. Responds
 `{"schedule": {…}}`.
@@ -4464,9 +4465,15 @@ Responds `{"turn": {…}}` like `POST /api/threads/:id/turns`. The turn is
 `schedule_continue`. A paused, done, or cancelled wait is `400`. While the
 target conversation is running (or planning), or a fire is already claimed:
 `409` with `code: "skipped_busy"`. An early cron fire consumes that due
-slot (`next_run_at` becomes the occurrence after the one that was pending);
-an interval resets from now. A delay one-shot is marked `done`. The
-composer wait banner hides while that conversation is working.
+slot (`next_run_at` becomes the occurrence after the one that was pending).
+An interval resets from now. A delay one-shot stays active during preparation.
+If the conversation becomes busy before admission, an eligible wait stays due
+and its run count stays unchanged. Successful admission marks it `done` and
+saves the bound run and turn together. The composer wait banner hides while
+that conversation is working. If the one-shot is cancelled, changed, or expires
+during preparation, Run now returns `409` with `code: "schedule_changed"`.
+For a first independent one-shot, the result conversation appears with that
+same commit. A failed attempt before admission can leave an error receipt.
 
 A nonempty text result may finish the check without any tool call or explicit
 `report_schedule`; it becomes findings and stays unread. Tool selection remains

@@ -289,12 +289,21 @@ application entry points:
   fire limits and deadlines. `internal/engine/schedule_fire_admission_test.go`
   uses the ticker and Run now with an actual SQLite store, rejected or ignored
   writes, and an edit between the due read and claim.
-- `OneShotBusyBoundary.tla` checks the design that retains an active slot
-  until turn admission. Its `consumed-before-busy` case reproduces a known
-  engine gap: an ordinary turn can take the conversation after a one-shot is
-  claimed and before it binds. The fire records `skipped_busy` while the wait
-  already reads `done`. The model also catches compensation that resurrects a
-  cancelled wait or exceeds active capacity. The engine still has this gap.
+- `OneShotBusyBoundary.tla` checks that a one-shot retains its active slot
+  until turn admission. Its `consumed-before-busy` case reproduces the former
+  loss when an ordinary turn won the conversation after the fire was selected.
+  Further cases catch cancellation reversal, exceeding the active limit, and
+  a stale reservation after restart. A reachability case takes the armed
+  wait through a fresh reservation to binding after restart.
+  `internal/engine/schedule_late_busy_test.go` drives automatic and Run now
+  selection through the real engine and SQLite. An ordinary turn wins the
+  conversation, the one-shot remains due with a `skipped_busy` receipt, and
+  the next idle tick admits exactly one turn.
+  The reservation tests exercise cancellation, edits, capacity, and replacement
+  against a reopened database. The store tests inject refused writes and
+  cross the deadline during the admission read. The independent one-shot
+  regression verifies that a failed admission leaves no result conversation
+  or workspace before a successful retry.
 - `DataBackup.tla` exercises backup and restore while a released runtime
   still owns a terminal write. The HTTP regression pauses that write after
   its terminal event is visible, checks busy refusal and explicit omission,
@@ -7448,10 +7457,10 @@ pauses `/goal` auto-continue without cancelling in-flight sub-agents
 wake killed them again), why cancelling it while idle starts the next
 pursuing turn immediately (`goal_continued`), why a cancel without a
 standing objective stays idle, and why paused, cancelled, and
-standalone origin-only rows do not suppress. A still-due delay that
-has already been claimed (`status=done` plus a `running` run, matching
-`advanceAfterFire` before `StartTurn`) is `TestClaimedOneShotStillSuppressesGoalAutoContinue`
-— the armed-row tests do not cover that race.
+standalone origin-only rows do not suppress. A delay that has already bound
+its turn (`status=done` with a `running` run) still suppresses auto-continue
+until the check settles. `TestClaimedOneShotStillSuppressesGoalAutoContinue`
+supplies a legacy run row with an empty turn ID and checks the same suppression.
 `internal/engine/schedule_report_test.go` is why a scheduled check with
 nothing to surface archives (`quiet`, unread cleared, `turn.quiet`; a
 standalone fire leaves Recents) while an omitted report after actual tool

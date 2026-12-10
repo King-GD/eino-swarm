@@ -135,8 +135,9 @@ MODELS = {
               ("TypeOK", "ClaimOwnsObservedSchedule", "SkipOwnsObservedSchedule",
                "NoClaimOnFailedAdvance", "NoAdvanceOnFailedSkipReceipt", "RespectsRunLimit", "RespectsDeadline"), ()),
         Model("one-shot-busy-boundary", ROOT / "models" / "scheduling" / "OneShotBusyBoundary.tla",
-              ("ConsumeOnClaim", "RearmAfterCancel", "RearmOverCapacity"),
-              ("TypeOK", "BusyDoesNotConsumeOneShot", "CancellationSurvivesBusy", "WithinScheduleCapacity"), ()),
+              ("ConsumeOnClaim", "RearmAfterCancel", "RearmOverCapacity", "KeepClaimOnRestart"),
+              ("TypeOK", "BusyDoesNotConsumeOneShot", "CancellationSurvivesBusy", "WithinScheduleCapacity",
+               "RestartReleasesUnbound"), ()),
         Model("human-continue-target", ROOT / "models" / "lifecycle" / "HumanContinueTarget.tla",
               ("IgnoreTurn", "IgnorePause", "IgnoreStop"),
               ("TypeOK", "DecisionMatchesTurn", "DecisionMatchesPause", "StopPrecedesDecision"), ()),
@@ -720,14 +721,17 @@ CASES: tuple[Case, ...] = (
     _case("one-shot-busy-boundary-contract", "check a design that retains the active slot until actual admission", model="one-shot-busy-boundary"),
     *(_case("one-shot-busy-boundary-" + name, source, (switch,), invariant, model="one-shot-busy-boundary")
       for name, source, switch, invariant in (
-        ("consumed-before-busy", "known failure: an ordinary turn wins after claim and the one-shot is lost", "ConsumeOnClaim", "BusyDoesNotConsumeOneShot"),
+        ("consumed-before-busy", "former behavior loses the one-shot after an ordinary turn wins the slot", "ConsumeOnClaim", "BusyDoesNotConsumeOneShot"),
         ("rearm-after-cancel", "a naive retry undoes an accepted cancellation", "RearmAfterCancel", "CancellationSurvivesBusy"),
         ("rearm-over-capacity", "a naive retry takes back a slot already assigned to another schedule", "RearmOverCapacity", "WithinScheduleCapacity"),
+        ("restart-keeps-claim", "a stale reservation prevents the replacement from claiming the armed wait", "KeepClaimOnRestart", "RestartReleasesUnbound"),
     )),
     *(_case("one-shot-busy-boundary-reach-" + name, "one-shot admission reachability", witness=witness, model="one-shot-busy-boundary")
       for name, witness in (
         ("retry", "NeverBusyRetried"), ("cancel", "NeverBusyCancelled"),
         ("reuse-slot", "NeverAnotherAfterBind"), ("remain-armed", "NeverLateBusyRearms"),
+        ("restart", "NeverRestartReleases"),
+        ("restart-then-bind", "NeverBindsAfterRestart"),
     )),
     _case("human-continue-target-current", "a decision owns the specific pause the person saw", model="human-continue-target"),
     *(_case("human-continue-target-" + name, source, (switch,), invariant, model="human-continue-target")

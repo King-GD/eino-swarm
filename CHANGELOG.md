@@ -19,6 +19,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   their own event order.
 - Schedule ticks preserve newer edits and commit their cadence and run receipt
   together. Automatic and manual fires honor the saved count and end time.
+- A one-shot remains due if a conversation becomes busy during preparation.
+  An engine restart before turn admission leaves the wait eligible to fire.
 
 - Goal continuation and scheduled checks commit their input before becoming
   recoverable. A failed start retains the schedule error without leaving a
@@ -46,9 +48,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Added
 
-- Formal checks cover schedule admission, idle exit, human pause ownership,
-  and Retry and Watch ordering. A separate model records the known one-shot
-  loss when a different turn occupies the conversation between claim and bind.
+- Formal checks cover schedule admission, one-shot recovery, idle exit,
+  human pause ownership, and Retry and Watch ordering.
 
 - The Quality workflow checks merge candidates with isolated build and test
   jobs. Startup, paired browser and formal checks run for affected changes.

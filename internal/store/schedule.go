@@ -210,9 +210,8 @@ func (s *Store) CountRunningRuns() (int, error) {
 }
 
 // HasPendingThreadWake is true when this conversation still has a thread
-// wake that should own the next turn: an armed row, or a claimed fire
-// whose run is still running. Claim marks a delay one-shot done before
-// StartTurn; listing only status=active would let /goal steal that slot.
+// wake that should own the next turn: an armed row, or an admitted fire
+// whose run is still running after the schedule stops being active.
 func (s *Store) HasPendingThreadWake(threadID string) (bool, error) {
 	if threadID == "" {
 		return false, nil

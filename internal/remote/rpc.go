@@ -354,6 +354,8 @@ func mapErr(id, path, sessionID string, err error) Response {
 		return fail(id, path, sessionID, "invalid_delivery", err.Error())
 	case errors.Is(err, engine.ErrSkippedBusy):
 		return fail(id, path, sessionID, "skipped_busy", err.Error())
+	case errors.Is(err, store.ErrScheduleFireChanged):
+		return fail(id, path, sessionID, "schedule_changed", err.Error())
 	case errors.Is(err, store.ErrNotFound):
 		return fail(id, path, sessionID, "not_found", err.Error())
 	case errors.Is(err, store.ErrInvalidCompletionSeq):

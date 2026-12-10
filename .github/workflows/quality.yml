@@ -64,7 +64,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/quality-go"
           tests='^(TestFailedContinuation|TestAutomaticGoalCharges|Test.*Goal.*(Resume|Admission)|Test.*Schedule.*(Admission|Bind)|TestRestoredVisibleFinalCandidate|Test.*(ManagedExec|PlanAdmission)|Test.*Followup.*(Recovery|Backup|Samples|Snapshot)|TestDeletingAConversationWhileEmbedding|TestEmbeddingCommit|TestOpeningALegacyDatabase|TestFileRootRefreshes|TestWorkspaceHTTPSearch|TestPairedThreadSearchFindsOldBody)'
-          main_flow='^(TestIdle(Exit|Winner|Sample|Transfer|Handoff)|TestInitialRestoreInvalidates|TestDelayedContinue|TestInvalidScopeWitnessDoesNotReplaceTheRealManagerCap|TestStaleDueSnapshot|TestSchedule(Tick|FireHonors|RearmCannotOverride)|TestBackup.*(Finish|Final|Terminal))'
+          main_flow='^(TestIdle(Exit|Winner|Sample|Transfer|Handoff)|TestInitialRestoreInvalidates|TestDelayedContinue|TestInvalidScopeWitnessDoesNotReplaceTheRealManagerCap|TestStaleDueSnapshot|TestSchedule(Tick|FireHonors|RearmCannotOverride)|Test.*OneShot|TestBackup.*(Finish|Final|Terminal))'
           go test -race -cover -timeout 4m -run "$tests|$main_flow" \
             ./cmd/zwai ./internal/engine ./internal/store ./internal/search ./internal/remote ./internal/server \
             2>&1 | tee "$RUNNER_TEMP/quality-go/focused.log"
