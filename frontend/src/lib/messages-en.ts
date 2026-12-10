@@ -97,7 +97,7 @@ export const en = {
   "surface.web": "Browser",
   "surface.tui": "Terminal",
 
-  "app.name": "zwai",
+  "app.name": "FOFA One",
   "sidebar.newConversation": "New conversation",
   "sidebar.searchLabel": "Search conversations",
   "sidebar.settings": "Settings",
@@ -723,8 +723,8 @@ export const en = {
   "settings.general.themeDark": "Dark",
   "settings.general.palette": "Color theme",
   "settings.general.paletteHint":
-    "ZWAI is the current chrome. FOFA is the official console palette.",
-  "settings.general.paletteZWAI": "ZWAI",
+    "FOFA One is the current chrome. FOFA is the official console palette.",
+  "settings.general.paletteZWAI": "FOFA One",
   "settings.general.paletteFOFA": "FOFA",
   "settings.general.language": "Language",
   "settings.general.languageHint":
@@ -939,7 +939,7 @@ export const en = {
   "project.instructionHint":
     "Added to the system prompt of every conversation in this project. When it conflicts with Settings → Personality, this project wins.",
   "project.workdir": "Working directory",
-  "project.workdirPlaceholder": "Leave empty and zwai manages one",
+  "project.workdirPlaceholder": "Leave empty and FOFA One manages one",
   "project.workdirHint":
     "An absolute path that already exists. The agents read and write it directly, with your permissions.",
   "project.workdirChoose": "Choose directory",

@@ -19,6 +19,7 @@ import {
   writeAppearance,
   type Appearance,
 } from "@/lib/appearance"
+import { syncWindowBackground } from "@/lib/window-bg"
 import { ApiError, api } from "@/lib/api"
 import { graphAPI } from "@/lib/graph/api"
 import type { GraphEnrichmentMode } from "@/lib/graph/types"
@@ -990,7 +991,11 @@ export function applyTheme(theme: Theme) {
       window.matchMedia?.("(prefers-color-scheme: dark)").matches)
   const next = Boolean(dark)
   const root = document.documentElement
-  if (root.classList.contains("dark") === next) return
+  if (root.classList.contains("dark") === next) {
+    syncWindowBackground()
+    return
+  }
   beginThemeRepaint(root)
   root.classList.toggle("dark", next)
+  syncWindowBackground()
 }

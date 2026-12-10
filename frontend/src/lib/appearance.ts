@@ -1,5 +1,6 @@
 import { writeChromeListDensity } from "./chrome-density"
 import { normalizeLocalePref, type LocalePref } from "./i18n"
+import { syncWindowBackground } from "./window-bg"
 
 /** Chrome typeface. system is the UI sans stack already in CSS. */
 export type FontPref = "system" | "serif" | "mono"
@@ -359,4 +360,5 @@ export function applyAppearance(pref: Appearance): void {
   root.dataset.contentWidth = pref.contentWidth
   root.dataset.transcriptMode = pref.transcriptMode
   root.dataset.palette = pref.palette
+  syncWindowBackground()
 }

@@ -34,6 +34,13 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Added
 
+- Desktop and Web adopt FOFA One branding (window/page title, favicon, expanded
+  and collapsed sidebar artwork with light/dark variants, and macOS desktop app
+  icons decoupled from mobile launcher slots), first-frame anti-flash with
+  per-data-dir native window background persistence (`window-bg.json`), a
+  skippable desktop launch animation that automatically skips on recovery and
+  reduced motion, and matched light/dark static FOFA home horizon earth artwork
+  with CSS pulse beacons.
 - The Quality workflow checks merge candidates with isolated build and test
   jobs. Startup, paired browser and formal checks run for affected changes.
 

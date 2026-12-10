@@ -6,10 +6,32 @@ test("home centers the input in the conversation pane at different window sizes"
   await expect(stage.locator("#welcome-title")).toBeVisible()
   for (const viewport of [{ width: 1440, height: 900 }, { width: 820, height: 480 }]) {
     await page.setViewportSize(viewport)
-    const pane = (await stage.boundingBox())!
-    const input = (await stage.locator("[data-composer-box]").boundingBox())!
-    expect(Math.abs(input.y + input.height / 2 - pane.y - pane.height / 2)).toBeLessThan(2)
-    expect(Math.abs(input.x + input.width / 2 - pane.x - pane.width / 2)).toBeLessThan(2)
+    // Crossing the compact sidebar breakpoint animates the rail width; wait for
+    // both boxes to settle in the same layout frame.
+    await expect.poll(async () => {
+      return stage.evaluate(el => {
+        const box = el.querySelector("[data-composer-box]")
+        if (!box) return null
+        const pane = el.getBoundingClientRect()
+        const input = box.getBoundingClientRect()
+        return {
+          dy: Math.abs(input.y + input.height / 2 - pane.y - pane.height / 2),
+          dx: Math.abs(input.x + input.width / 2 - pane.x - pane.width / 2),
+        }
+      })
+    }).toMatchObject({ dy: expect.any(Number), dx: expect.any(Number) })
+    await expect.poll(async () => {
+      return stage.evaluate(el => {
+        const box = el.querySelector("[data-composer-box]")
+        if (!box) return false
+        const pane = el.getBoundingClientRect()
+        const input = box.getBoundingClientRect()
+        return (
+          Math.abs(input.y + input.height / 2 - pane.y - pane.height / 2) < 2 &&
+          Math.abs(input.x + input.width / 2 - pane.x - pane.width / 2) < 2
+        )
+      })
+    }).toBe(true)
     await expect(stage.locator(".wb-idea").last()).toBeInViewport({ ratio: 1 })
   }
 })
@@ -111,7 +133,7 @@ for (const theme of ["light", "dark"] as const) {
 }
 
 for (const theme of ["light", "dark"] as const) {
-  test(`FOFA home has no earth background in ${theme} mode`, async ({ page }, info) => {
+  test(`FOFA home renders lightweight static earth and pulse beacons below suggestions in ${theme} mode`, async ({ page }, info) => {
     const earthRequests: string[] = []
     page.on("request", request => {
       if (request.url().includes("fofa-earth")) earthRequests.push(request.url())
@@ -128,9 +150,15 @@ for (const theme of ["light", "dark"] as const) {
     await expect(page.locator("html")).toHaveAttribute("data-palette", "fofa")
     expect(await page.locator("html").evaluate(el => el.classList.contains("dark"))).toBe(theme === "dark")
     const stage = page.getByTestId("composer-stage")
-    await expect(stage.locator(".wb-home-earth")).toHaveCount(0)
+    const earth = stage.locator(".wb-home-earth")
+    await expect(earth).toBeVisible()
+    await expect(earth.locator(".wb-earth-pulse")).toHaveCount(3)
+    await expect(earth.locator("canvas")).toHaveCount(0)
+    const earthBox = (await earth.boundingBox())!
+    const ideasBox = (await stage.locator(".wb-ideas").boundingBox())!
+    expect(earthBox.y).toBeGreaterThanOrEqual(ideasBox.y + ideasBox.height)
     await page.screenshot({ path: info.outputPath(`home-${theme}.png`), animations: "disabled" })
-    expect(earthRequests).toEqual([])
+    expect(earthRequests.length).toBeGreaterThan(0)
     await stage.locator(".wb-idea").first().click()
     await expect(page.getByTestId("composer-input")).not.toHaveValue("")
   })
@@ -272,3 +300,37 @@ test("zwai dark user bubbles keep the original neutral colors", async ({ page })
   await expect(bubble).toHaveCSS("color", "rgb(242, 242, 242)")
   await expect(bubble).toHaveCSS("background-color", "rgb(36, 36, 40)")
 })
+
+for (const theme of ["light", "dark"] as const) {
+  test(`FOFA launch and sidebar artwork follow the ${theme} theme and skip on recovery`, async ({ page }) => {
+    await page.addInitScript(mode => localStorage.setItem("zwai.theme", mode), theme)
+    await page.route("**/api/update*", route => route.fulfill({ json: { status: "current" } }))
+    const launch = page.waitForResponse(response =>
+      response.url().endsWith(`/fofa-one-launch-${theme}.svg`) && response.ok(),
+    )
+    await page.goto("/?shell=desktop&pid=9001")
+    await launch
+    await expect(page.locator(".fofa-launch-lockup .fofa-alpha")).toHaveText("Alpha")
+    // Pressing Escape skips the launch splash immediately instead of blocking.
+    await page.keyboard.press("Escape")
+    await expect(page.locator(".fofa-one-launch")).toHaveCount(0)
+    const logo = page.locator(".wb-brand img:visible")
+    const toggle = page.locator("[data-sidebar-toggle]")
+    async function expectArtwork(shape: "logo" | "mark") {
+      const badge = page.getByRole("img", { name: "FOFA One Alpha" }).getByText("Alpha")
+      await expect(badge).toBeVisible()
+      await expect(logo).toHaveClass(`wb-${shape}-${theme}`)
+      await logo.evaluate((image: HTMLImageElement) => image.decode())
+    }
+    await expectArtwork("logo")
+    await toggle.click()
+    await expectArtwork("mark")
+    await toggle.click()
+    await expectArtwork("logo")
+
+    // Recovery successor launches skip the brand launch splash completely.
+    await page.goto("/?shell=desktop&pid=9002&recovery=1")
+    await expect(page.locator(".fofa-one-launch")).toHaveCount(0)
+    await expect(page.locator("#welcome-title")).toBeVisible()
+  })
+}

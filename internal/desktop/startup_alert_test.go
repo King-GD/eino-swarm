@@ -53,12 +53,12 @@ func TestStartupRepairTextCoversEachResetSetting(t *testing.T) {
 		}
 	}
 	title, english := StartupFailureText(errors.New(strings.Repeat("x", 1300)), "en")
-	if !strings.Contains(title, "could not start") || len([]rune(english)) >= 1300 {
+	if !strings.Contains(title, DisplayName) || !strings.Contains(title, "could not start") || len([]rune(english)) >= 1300 {
 		t.Fatalf("english failure was not clipped: %s", title)
 	}
 	t.Setenv("LC_ALL", "zh_CN.UTF-8")
 	t.Setenv("LANG", "zh_CN.UTF-8")
-	if title, _ = StartupFailureText(errors.New("disk"), ""); !strings.Contains(title, "无法启动") {
+	if title, _ = StartupFailureText(errors.New("disk"), ""); !strings.Contains(title, DisplayName) || !strings.Contains(title, "无法启动") {
 		t.Fatal("system Chinese locale was ignored")
 	}
 	t.Setenv("LC_ALL", "en_US.UTF-8")

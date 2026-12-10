@@ -56,7 +56,13 @@ async function startCoverNotifications(page: Page) {
   await page.evaluate(() => {
     const host = window as CoverHost
     host.__coverNotices = []
-    host._wails = { invoke(message) { if (message.startsWith("{")) host.__coverNotices.push(JSON.parse(message)) } }
+    host._wails = {
+      invoke(message) {
+        if (!message.startsWith("{")) return
+        const parsed = JSON.parse(message) as CoverNotice
+        if (parsed.type === "zwai:render-cover") host.__coverNotices.push(parsed)
+      },
+    }
   })
   return page.evaluate<number[]>(script)
 }

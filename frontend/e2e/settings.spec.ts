@@ -624,7 +624,7 @@ test("switches color palette and remembers it", async ({ page, request }, info) 
     await dialog.getByRole("tab", { name: "General" }).click()
     await expect(dialog.getByRole("radio", { name: "Light" })).toBeVisible()
     await dialog.getByRole("combobox", { name: "Color theme" }).click()
-    await page.getByRole("option", { name: "FOFA" }).click()
+    await page.getByRole("option", { name: "FOFA", exact: true }).click()
     await dialog.getByRole("button", { name: "Back to app" }).click()
     await expect(dialog).toBeHidden()
 

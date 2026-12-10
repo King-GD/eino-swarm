@@ -1,10 +1,32 @@
 <!doctype html>
-<html lang="en" class="dark" data-palette="zwai">
+<html lang="en" data-palette="zwai">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
-    <title>zwai</title>
+    <script>
+      (() => {
+        let pref = "system"
+        let palette = "zwai"
+        try { pref = localStorage.getItem("zwai.theme") || pref } catch {}
+        try {
+          const raw = localStorage.getItem("zwai.appearance")
+          if (raw && JSON.parse(raw)?.palette === "fofa") palette = "fofa"
+        } catch {}
+        const dark = pref === "dark" || (pref !== "light" && matchMedia("(prefers-color-scheme: dark)").matches)
+        const root = document.documentElement
+        root.classList.toggle("dark", dark)
+        root.dataset.palette = palette
+      })()
+    </script>
+    <style>
+      html { background: #ffffff; color-scheme: light }
+      html.dark { background: #0e0e11; color-scheme: dark }
+      html[data-palette="fofa"] { background: #f9fafb; color-scheme: light }
+      html[data-palette="fofa"].dark { background: #040b1f; color-scheme: dark }
+    </style>
+    <title>FOFA One</title>
+    <link rel="icon" href="/fofa-one-icon.svg" type="image/svg+xml" />
   </head>
   <body>
     <div id="root"></div>

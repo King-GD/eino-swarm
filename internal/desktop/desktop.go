@@ -43,12 +43,18 @@ type Options struct {
 	StartupRepairs []config.ConfigRepair
 	// StartupLocale is the loaded UI language used for that notice.
 	StartupLocale string
+	// DataDir is the instance data directory used for per-instance window
+	// preferences such as the last painted launch background colour.
+	DataDir string
 }
+
+// DisplayName is the product name shown by the native shell.
+const DisplayName = "FOFA One"
 
 // Run opens the window and blocks until the user quits.
 func Run(opts Options) error {
 	if opts.Title == "" {
-		opts.Title = "zwai"
+		opts.Title = DisplayName
 	}
 	log := opts.Logger
 	if log == nil {
@@ -86,7 +92,7 @@ func Run(opts Options) error {
 // tests can see the Dock icon is wired without opening a native window.
 func appOptions(opts Options) application.Options {
 	if opts.Title == "" {
-		opts.Title = "zwai"
+		opts.Title = DisplayName
 	}
 	log := opts.Logger
 	if log == nil {
@@ -105,6 +111,7 @@ func appOptions(opts Options) application.Options {
 		RawMessageHandler: func(window application.Window, message string, origin *application.OriginInfo) {
 			directoryMessageHandler(opts.URL, chooseNativeDirectory)(window, message, origin)
 			backupFileMessageHandler(opts.URL, chooseNativeBackupFile)(window, message, origin)
+			windowBackgroundMessageHandler(opts.URL, opts.DataDir, message, origin, saveWindowBackground)
 			if opts.Recovery != nil {
 				recoveryCoverMessageHandler(opts.URL, window, message, origin, updateRecoveryCover)
 			}
@@ -125,7 +132,7 @@ func appOptions(opts Options) application.Options {
 // taskbar icon and the hidden title bar are testable without a display.
 func windowOptions(opts Options) application.WebviewWindowOptions {
 	if opts.Title == "" {
-		opts.Title = "zwai"
+		opts.Title = DisplayName
 	}
 	return application.WebviewWindowOptions{
 		Name:   "main",
@@ -138,9 +145,9 @@ func windowOptions(opts Options) application.WebviewWindowOptions {
 		MinWidth:  980,
 		MinHeight: 640,
 		// The front end paints its own background; leaving this transparent
-		// would flash white on a dark theme while the page loads.
+		// would flash while the page loads.
 		BackgroundType:   application.BackgroundTypeSolid,
-		BackgroundColour: application.NewRGB(10, 10, 10),
+		BackgroundColour: launchBackground(opts.DataDir),
 		Mac: application.MacWindow{
 			// Hidden title bar, no NSToolbar: we place the traffic lights
 			// ourselves so they share the HTML header's baseline. HiddenInset
