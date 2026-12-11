@@ -2,8 +2,8 @@ import { desktopProcessID, desktopShellFrom } from "./shell"
 
 const STORAGE_KEY = "fofa-one-launch"
 const RECOVERY_PARAMS = ["recovery", "recovery_thread", "recovery_project", "recovery_draft"] as const
-/** Keys that only start a chord. Alone they do not dismiss the launch. */
-const MODIFIER_KEYS = new Set(["Alt", "AltGraph", "Control", "Meta", "OS", "Shift"])
+/** Hard stop: the cover always closes, even if an animation never settles. */
+const CEILING_MS = 5000
 
 export interface RectLike {
   left: number
@@ -57,19 +57,43 @@ function safeSessionStorage(): Pick<Storage, "getItem" | "setItem"> | undefined 
   }
 }
 
-/** A launch belongs to the native window, skips recovery successors, and can be
- *  dismissed by click, Escape, Enter, or Space. */
+let pendingRestores: Set<() => void> | null = null
+
+/** Runs `restore` once the launch cover has closed, or now if none is open.
+ *  The page behind the cover is inert, so focusing it fails silently until then.
+ *  Returns a cancel function. */
+export function afterBrandLaunch(restore: () => void): () => void {
+  const queue = pendingRestores
+  if (!queue) {
+    restore()
+    return () => {}
+  }
+  queue.add(restore)
+  return () => { queue.delete(restore) }
+}
+
+const isDismissal = (event: KeyboardEvent) =>
+  event.key === "Escape" || event.key === "Enter" || event.key === " " || event.code === "Space"
+
+/** A launch belongs to the native window and skips recovery successors.
+ *
+ *  The cover is a modal dialog opened before React mounts, so the browser keeps
+ *  the whole page behind it inert: nothing there can take focus, text, IME
+ *  input, paste, or clicks, and nothing needs to be judged key by key. Escape,
+ *  Enter, Space, or a click skips it. Other keys are held back from the app's
+ *  shortcuts until it closes. */
 export function showBrandLaunch() {
   const motion = window.matchMedia?.("(prefers-reduced-motion: reduce)")
   const reduced = Boolean(motion?.matches)
   const hasWails = (window as Window & { _wails?: unknown })._wails != null
   if (!shouldPlayBrandLaunch(window.location.search, reduced, safeSessionStorage(), hasWails)) return
 
-  const cover = document.createElement("div")
+  const cover = document.createElement("dialog")
+  if (typeof cover.showModal !== "function") return
   const image = new Image()
   cover.className = "fofa-one-launch"
-  cover.setAttribute("role", "presentation")
-  cover.setAttribute("aria-hidden", "true")
+  cover.tabIndex = -1
+  cover.setAttribute("aria-label", "FOFA One")
   image.alt = ""
   const lockup = document.createElement("div")
   lockup.className = "fofa-launch-lockup"
@@ -79,6 +103,17 @@ export function showBrandLaunch() {
   lockup.append(image, badge)
   cover.append(lockup)
   document.body.append(cover)
+  try {
+    cover.showModal()
+  } catch {
+    cover.remove()
+    return
+  }
+  cover.focus({ preventScroll: true })
+
+  const restores = new Set<() => void>()
+  pendingRestores = restores
+  const keys = new window.AbortController()
 
   let started = false
   let finished = false
@@ -86,159 +121,106 @@ export function showBrandLaunch() {
   let frame = 0
   let holdTimer = 0
 
-  const inputCapture = new window.AbortController()
-  let dismissalKey: string | undefined
-  let dismissalPointer: number | undefined
-
-  function releaseInputWhenIdle() {
-    if (finished && dismissalKey === undefined && dismissalPointer === undefined) inputCapture.abort()
-  }
-
   const finish = () => {
     if (finished) return
     finished = true
     clearTimeout(deadline)
+    clearTimeout(ceiling)
     clearTimeout(holdTimer)
     cancelAnimationFrame(frame)
     target?.classList.remove("wb-logo-arriving")
+    try {
+      cover.close()
+    } catch {
+      // Already closed.
+    }
     cover.remove()
     window.removeEventListener("resize", onResize)
     motion?.removeEventListener("change", finish)
-    releaseInputWhenIdle()
+    if (pendingRestores === restores) pendingRestores = null
+    for (const restore of restores) {
+      try {
+        restore()
+      } catch (error) {
+        console.error(error)
+      }
+    }
+    restores.clear()
   }
 
-  const onResize = () => { if (started) finish() }
-  const consume = (event: Event) => {
-    event.preventDefault()
-    event.stopImmediatePropagation()
-  }
+  // Registered before React mounts, so it runs ahead of the app's own
+  // capture-phase shortcuts on window.
   const onKeyDown = (event: KeyboardEvent) => {
-    const key = event.code || event.key
-    // Only auto-repeat belongs to the dismissal press. A fresh press means its
-    // keyup was lost (macOS drops keyup while Command is held), so release it.
-    if (key === dismissalKey) {
-      if (event.repeat) {
-        consume(event)
+    if (finished) {
+      // A key held through the launch keeps repeating into the composer that
+      // now has focus. Drop the repeats; any fresh press ends this.
+      if (!event.repeat) {
+        keys.abort()
         return
       }
-      dismissalKey = undefined
-      releaseInputWhenIdle()
-    }
-    if (finished) return
-    // A modifier on its own starts a chord. Keep the cover so the key that
-    // completes it is judged below.
-    if (MODIFIER_KEYS.has(event.key)) return
-    // IME commits belong to the page. WebKit reports some commits as 229.
-    if (event.isComposing || event.keyCode === 229) {
-      finish()
+      event.preventDefault()
+      event.stopImmediatePropagation()
       return
     }
-    // Match Space by its physical key: Option+Space on US/ABC layouts reports
-    // key U+00A0 (no-break space), which would otherwise slip past the cover.
-    const dismissal = event.key === "Escape" || event.key === "Enter" || event.key === " " || event.code === "Space"
-    // Every other key acts on the workspace (typing, Backspace, app shortcuts,
-    // Option edits), so reveal it first: an edit must never land in a draft the
-    // cover hides. A modified dismissal key is not one: Cmd/Ctrl/Alt+Enter
-    // would send the restored draft.
-    if (!dismissal) {
-      finish()
-      return
-    }
-    dismissalKey = key
-    consume(event)
+    event.stopImmediatePropagation()
+    if (!isDismissal(event)) return
+    // Also keeps the dialog's own Escape handling from closing it mid-frame.
+    event.preventDefault()
     finish()
   }
-  const onKeyUp = (event: KeyboardEvent) => {
-    if ((event.code || event.key) !== dismissalKey) return
-    consume(event)
-    dismissalKey = undefined
-    releaseInputWhenIdle()
-  }
+  const release = () => { if (finished) keys.abort() }
+  const onResize = () => { if (started) finish() }
 
-  // The fade can finish between pointerdown and click. Retain capture for
-  // that gesture, then let the next press reach the now-visible controls.
-  const releasePointer = () => {
-    dismissalPointer = undefined
-    releaseInputWhenIdle()
-  }
-  const onPointerDown = (event: PointerEvent) => {
-    if (finished) {
-      if (dismissalPointer === event.pointerId) releasePointer()
-      return
-    }
-    if (event.isPrimary && event.button === 0) dismissalPointer = event.pointerId
-    consume(event)
-  }
-  const onPointerUp = (event: PointerEvent) => {
-    if (!finished || dismissalPointer === event.pointerId) consume(event)
-  }
-  const onPointerCancel = (event: PointerEvent) => {
-    if (dismissalPointer === event.pointerId) releasePointer()
-  }
-  const onClick = (event: MouseEvent) => {
-    if (finished) {
-      if (dismissalPointer === undefined || event.detail === 0) return
-      if ("pointerId" in event && event.pointerId !== dismissalPointer) return
-    }
-    consume(event)
-    releasePointer()
-    finish()
-  }
-  const onBlur = () => {
-    dismissalKey = undefined
-    releasePointer()
-  }
-  // WebKit fires compositionend before the Enter that confirms it, with
-  // isComposing already false and a real keyCode. Reveal the page as soon as
-  // composition starts so that Enter reaches the composer's IME guard instead
-  // of being taken as a dismissal. Do not consume: the editor tracks it too.
-  const onCompositionStart = () => finish()
-
-  const capture = { capture: true, signal: inputCapture.signal }
+  window.addEventListener("keydown", onKeyDown, { capture: true, signal: keys.signal })
+  window.addEventListener("keyup", release, { capture: true, signal: keys.signal })
+  window.addEventListener("blur", release, { signal: keys.signal })
   window.addEventListener("resize", onResize)
-  window.addEventListener("keydown", onKeyDown, capture)
-  window.addEventListener("keyup", onKeyUp, capture)
-  window.addEventListener("pointerdown", onPointerDown, capture)
-  window.addEventListener("pointerup", onPointerUp, capture)
-  window.addEventListener("pointercancel", onPointerCancel, capture)
-  window.addEventListener("click", onClick, capture)
-  window.addEventListener("blur", onBlur, { signal: inputCapture.signal })
-  window.addEventListener("compositionstart", onCompositionStart, capture)
   motion?.addEventListener("change", finish)
+  cover.addEventListener("click", finish)
+  cover.addEventListener("cancel", event => {
+    event.preventDefault()
+    finish()
+  })
+  cover.addEventListener("close", finish)
 
   function enter() {
     if (started || finished || !cover.isConnected) return
     started = true
     clearTimeout(deadline)
     clearTimeout(holdTimer)
-    target = Array.from(document.querySelectorAll<HTMLImageElement>(".wb-brand img"))
-      .find(img => img.getBoundingClientRect().width > 0 && img.complete && img.naturalWidth > 0)
-    const from = image.getBoundingClientRect()
-    const to = target?.getBoundingClientRect()
-    cover.classList.add("is-leaving")
-    if (!target || !to || !from.width || typeof lockup.animate !== "function") {
-      if (typeof cover.animate === "function") {
-        cover.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 320, fill: "forwards" })
-          .finished.then(finish, finish)
-      } else {
-        finish()
+    try {
+      target = Array.from(document.querySelectorAll<HTMLImageElement>(".wb-brand img"))
+        .find(img => img.getBoundingClientRect().width > 0 && img.complete && img.naturalWidth > 0)
+      const from = image.getBoundingClientRect()
+      const to = target?.getBoundingClientRect()
+      cover.classList.add("is-leaving")
+      if (!target || !to || !from.width || typeof lockup.animate !== "function") {
+        if (typeof cover.animate === "function") {
+          cover.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 320, fill: "forwards" })
+            .finished.then(finish, finish)
+        } else {
+          finish()
+        }
+        return
       }
-      return
-    }
 
-    const { dx, dy, scale } = computeLandingTransform(from, to)
-    const collapsed = !target.matches(".wb-logo-light, .wb-logo-dark")
-    if (collapsed) {
-      target.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 145, delay: 515, fill: "backwards" })
-      image.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 145, delay: 515, fill: "forwards" })
-    } else {
-      target.classList.add("wb-logo-arriving")
+      const { dx, dy, scale } = computeLandingTransform(from, to)
+      const collapsed = !target.matches(".wb-logo-light, .wb-logo-dark")
+      if (collapsed) {
+        target.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 145, delay: 515, fill: "backwards" })
+        image.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 145, delay: 515, fill: "forwards" })
+      } else {
+        target.classList.add("wb-logo-arriving")
+      }
+      const landing = lockup.animate([
+        { transform: "translate(0,0) scale(1)" },
+        { transform: `translate(${dx}px, ${dy}px) scale(${scale})` },
+      ], { duration: 660, easing: "cubic-bezier(.42,.03,.16,1)", fill: "forwards" })
+      landing.finished.then(finish, finish)
+    } catch (error) {
+      console.error(error)
+      finish()
     }
-    const landing = lockup.animate([
-      { transform: "translate(0,0) scale(1)" },
-      { transform: `translate(${dx}px, ${dy}px) scale(${scale})` },
-    ], { duration: 660, easing: "cubic-bezier(.42,.03,.16,1)", fill: "forwards" })
-    landing.finished.then(finish, finish)
   }
 
   function whenReady() {
@@ -253,6 +235,7 @@ export function showBrandLaunch() {
   }
 
   const deadline = window.setTimeout(enter, 3500)
+  const ceiling = window.setTimeout(finish, CEILING_MS)
   image.onload = () => { holdTimer = window.setTimeout(whenReady, 1920) }
   image.onerror = finish
   const theme = document.documentElement.classList.contains("dark") ? "dark" : "light"

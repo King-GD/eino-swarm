@@ -1,17 +1,56 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  afterBrandLaunch,
   computeLandingTransform,
   isRecoveryLaunch,
   shouldPlayBrandLaunch,
   showBrandLaunch,
 } from "./brand-launch"
 
+// jsdom 25 has no modal dialogs. Model the open state and the close event the
+// launch relies on; inertness itself is covered by the Playwright spec.
+type Dialog = { showModal?: () => void; close?: () => void }
+const proto = HTMLDialogElement.prototype as unknown as Dialog
+const native = { showModal: proto.showModal, close: proto.close }
+
+const cover = () => document.querySelector<HTMLDialogElement>(".fofa-one-launch")
+const covered = () => cover() !== null
+const launch = (pid: number) => {
+  window.history.replaceState({}, "", `/?shell=desktop&pid=${pid}`)
+  showBrandLaunch()
+}
+const press = (type: "keydown" | "keyup", init: KeyboardEventInit) => {
+  const event = new KeyboardEvent(type, { cancelable: true, ...init })
+  window.dispatchEvent(event)
+  return event.defaultPrevented
+}
+
 describe("brand-launch", () => {
+  const app = vi.fn()
+
   beforeEach(() => {
     document.body.innerHTML = `<div id="root"></div>`
     sessionStorage.clear()
     window.history.replaceState({}, "", "/")
+    proto.showModal = function (this: HTMLDialogElement) { this.setAttribute("open", "") }
+    proto.close = function (this: HTMLDialogElement) {
+      if (!this.hasAttribute("open")) return
+      this.removeAttribute("open")
+      this.dispatchEvent(new Event("close"))
+    }
+    app.mockClear()
   })
+
+  afterEach(() => {
+    cover()?.close()
+    press("keyup", { key: "Shift" })
+    window.removeEventListener("keydown", app, true)
+    proto.showModal = native.showModal
+    proto.close = native.close
+  })
+
+  // The app registers its shortcuts after the launch, as main.tsx does.
+  const mountApp = () => window.addEventListener("keydown", app, true)
 
   it("skips web shells, reduced motion, and recovery launches", () => {
     expect(shouldPlayBrandLaunch("", false, sessionStorage)).toBe(false)
@@ -46,110 +85,120 @@ describe("brand-launch", () => {
     expect(result.scale).toBeLessThan(1)
   })
 
-  it("dismisses immediately on click or Escape so the splash never traps input", () => {
-    window.history.replaceState({}, "", "/?shell=desktop&pid=303")
-    showBrandLaunch()
-    const lockup = document.querySelector(".fofa-launch-lockup")
-    expect(lockup).not.toBeNull()
-    lockup!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }))
-    expect(document.querySelector(".fofa-one-launch")).toBeNull()
-
-    window.history.replaceState({}, "", "/?shell=desktop&pid=304")
-    showBrandLaunch()
-    expect(document.querySelector(".fofa-one-launch")).not.toBeNull()
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }))
-    window.dispatchEvent(new KeyboardEvent("keyup", { key: "Escape", cancelable: true }))
-    expect(document.querySelector(".fofa-one-launch")).toBeNull()
+  it("opens the cover as a modal dialog", () => {
+    launch(300)
+    expect(cover()?.tagName).toBe("DIALOG")
+    expect(cover()?.hasAttribute("open")).toBe(true)
+    expect(document.activeElement).toBe(cover())
   })
 
-  const press = (type: "keydown" | "keyup", init: KeyboardEventInit) => {
-    const event = new KeyboardEvent(type, { cancelable: true, ...init })
-    window.dispatchEvent(event)
-    return event.defaultPrevented
-  }
-  const covered = () => document.querySelector(".fofa-one-launch") !== null
-
-  for (const mod of ["altKey", "metaKey", "ctrlKey"] as const) {
-    it(`waits for the key after ${mod} and consumes a modified Enter through release`, () => {
-      window.history.replaceState({}, "", `/?shell=desktop&pid=31${["altKey", "metaKey", "ctrlKey"].indexOf(mod)}`)
-      showBrandLaunch()
-      const modifier = { altKey: "Alt", metaKey: "Meta", ctrlKey: "Control" }[mod]
-      expect(press("keydown", { key: modifier, code: `${modifier}Left`, [mod]: true })).toBe(false)
-      expect(covered()).toBe(true)
-      expect(press("keydown", { key: "Enter", code: "Enter", [mod]: true })).toBe(true)
-      expect(covered()).toBe(false)
-      expect(press("keyup", { key: "Enter", code: "Enter", [mod]: true })).toBe(true)
-      expect(press("keydown", { key: "Enter", code: "Enter" })).toBe(false)
-    })
-  }
-
-  it("lets an app shortcut through and reveals the workspace", () => {
-    window.history.replaceState({}, "", "/?shell=desktop&pid=313")
-    showBrandLaunch()
-    expect(press("keydown", { key: "Meta", code: "MetaLeft", metaKey: true })).toBe(false)
-    expect(covered()).toBe(true)
-    expect(press("keydown", { key: "k", code: "KeyK", metaKey: true })).toBe(false)
+  it("skips the launch where modal dialogs are unavailable", () => {
+    proto.showModal = undefined
+    launch(301)
     expect(covered()).toBe(false)
   })
 
-  it("reveals the workspace before an Option edit reaches the draft", () => {
-    window.history.replaceState({}, "", "/?shell=desktop&pid=314")
-    showBrandLaunch()
-    expect(press("keydown", { key: "Alt", code: "AltLeft", altKey: true })).toBe(false)
+  it("holds app shortcuts and other keys back while covered", () => {
+    launch(302)
+    mountApp()
+    for (const init of [
+      { key: "k", code: "KeyK", metaKey: true },
+      { key: "Meta", code: "MetaLeft", metaKey: true },
+      { key: "a", code: "KeyA" },
+      { key: "Backspace", code: "Backspace", altKey: true },
+    ]) {
+      press("keydown", init)
+      press("keyup", init)
+    }
+    expect(app).not.toHaveBeenCalled()
     expect(covered()).toBe(true)
-    expect(press("keydown", { key: "Backspace", code: "Backspace", altKey: true })).toBe(false)
-    expect(covered()).toBe(false)
-  })
-
-  it("consumes Option+Space by its physical key even when it types a no-break space", () => {
-    window.history.replaceState({}, "", "/?shell=desktop&pid=315")
-    showBrandLaunch()
-    expect(press("keydown", { key: "Alt", code: "AltLeft", altKey: true })).toBe(false)
-    expect(covered()).toBe(true)
-    // macOS US/ABC layouts report Option+Space as key U+00A0, code Space.
-    expect(press("keydown", { key: " ", code: "Space", altKey: true })).toBe(true)
-    expect(covered()).toBe(false)
-    expect(press("keyup", { key: " ", code: "Space", altKey: true })).toBe(true)
-    expect(press("keydown", { key: " ", code: "Space" })).toBe(false)
   })
 
   for (const [label, init] of [
-    ["Backspace", { key: "Backspace", code: "Backspace" }],
-    ["Delete", { key: "Delete", code: "Delete" }],
-    ["a printable character", { key: "a", code: "KeyA" }],
+    ["Escape", { key: "Escape", code: "Escape" }],
+    ["Enter", { key: "Enter", code: "Enter" }],
+    ["Space", { key: " ", code: "Space" }],
+    ["Option+Space as a no-break space", { key: " ", code: "Space", altKey: true }],
+    ["Cmd+Enter", { key: "Enter", code: "Enter", metaKey: true }],
   ] as const) {
-    it(`reveals the draft before ${label} edits it`, () => {
-      window.history.replaceState({}, "", `/?shell=desktop&pid=32${label.length}`)
-      showBrandLaunch()
-      expect(covered()).toBe(true)
-      expect(press("keydown", init)).toBe(false)
+    it(`${label} skips the launch without reaching the app`, () => {
+      launch(310 + label.length)
+      mountApp()
+      expect(press("keydown", init)).toBe(true)
       expect(covered()).toBe(false)
-      expect(press("keyup", init)).toBe(false)
+      expect(app).not.toHaveBeenCalled()
     })
   }
 
-  it("reveals on compositionstart so WebKit's confirming Enter reaches the composer", () => {
-    window.history.replaceState({}, "", "/?shell=desktop&pid=330")
-    showBrandLaunch()
-    const start = new CompositionEvent("compositionstart", { bubbles: true, cancelable: true })
-    window.dispatchEvent(start)
-    expect(start.defaultPrevented).toBe(false)
+  it("a click on the cover skips the launch", () => {
+    launch(330)
+    cover()!.querySelector(".fofa-launch-lockup")!.dispatchEvent(new MouseEvent("click", { bubbles: true }))
     expect(covered()).toBe(false)
-    window.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "abc" }))
-    // WebKit: compositionend first, then Enter with isComposing=false, keyCode 13.
-    expect(press("keydown", { key: "Enter", code: "Enter", keyCode: 13 })).toBe(false)
-    expect(press("keyup", { key: "Enter", code: "Enter", keyCode: 13 })).toBe(false)
+  })
+
+  it("a dialog cancel request skips the launch instead of closing it abruptly", () => {
+    launch(331)
+    const cancel = new Event("cancel", { cancelable: true })
+    cover()!.dispatchEvent(cancel)
+    expect(cancel.defaultPrevented).toBe(true)
+    expect(covered()).toBe(false)
+  })
+
+  it("defers focus restores until the cover closes", () => {
+    const now = vi.fn()
+    afterBrandLaunch(now)
+    expect(now).toHaveBeenCalledOnce()
+
+    launch(340)
+    const later = vi.fn()
+    const cancelled = vi.fn()
+    afterBrandLaunch(later)
+    afterBrandLaunch(cancelled)()
+    expect(later).not.toHaveBeenCalled()
+    press("keydown", { key: "Escape" })
+    expect(later).toHaveBeenCalledOnce()
+    expect(cancelled).not.toHaveBeenCalled()
+  })
+
+  it("drops a held key's repeats after the cover closes, until it is released", () => {
+    launch(350)
+    mountApp()
+    press("keydown", { key: "Escape" })
+    expect(press("keydown", { key: "Escape", repeat: true })).toBe(true)
+    expect(app).not.toHaveBeenCalled()
+    press("keyup", { key: "Escape" })
+    expect(press("keydown", { key: "Escape", repeat: true })).toBe(false)
+    expect(app).toHaveBeenCalledOnce()
+  })
+
+  it("a fresh press releases the key whose keyup was lost", () => {
+    launch(351)
+    mountApp()
+    press("keydown", { key: "Enter", metaKey: true })
+    expect(press("keydown", { key: "Escape" })).toBe(false)
+    expect(app).toHaveBeenCalledOnce()
   })
 
   it("cleans up when the launch image fails to load", () => {
-    window.history.replaceState({}, "", "/?shell=desktop&pid=305")
-    const spy = vi.spyOn(window, "setTimeout")
-    showBrandLaunch()
-    const img = document.querySelector(".fofa-one-launch img") as HTMLImageElement | null
-    expect(img).not.toBeNull()
+    launch(360)
+    const img = cover()?.querySelector("img")
+    expect(img).toBeTruthy()
     img!.onerror?.(new Event("error"))
-    expect(document.querySelector(".fofa-one-launch")).toBeNull()
-    spy.mockRestore()
+    expect(covered()).toBe(false)
+  })
+
+  it("always closes at the ceiling even if no animation settles", () => {
+    vi.useFakeTimers()
+    try {
+      launch(361)
+      const restore = vi.fn()
+      afterBrandLaunch(restore)
+      vi.advanceTimersByTime(5000)
+      expect(covered()).toBe(false)
+      expect(restore).toHaveBeenCalledOnce()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("survives when reading window.sessionStorage throws SecurityError", () => {
@@ -163,62 +212,14 @@ describe("brand-launch", () => {
     try {
       window.history.replaceState({}, "", "/")
       expect(() => showBrandLaunch()).not.toThrow()
-      expect(document.querySelector(".fofa-one-launch")).toBeNull()
+      expect(covered()).toBe(false)
 
-      window.history.replaceState({}, "", "/?shell=desktop&pid=306")
-      expect(() => showBrandLaunch()).not.toThrow()
-      expect(document.querySelector(".fofa-one-launch")).not.toBeNull()
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }))
-      window.dispatchEvent(new KeyboardEvent("keyup", { key: "Escape", cancelable: true }))
-      expect(document.querySelector(".fofa-one-launch")).toBeNull()
+      expect(() => launch(370)).not.toThrow()
+      expect(covered()).toBe(true)
+      press("keydown", { key: "Escape" })
+      expect(covered()).toBe(false)
     } finally {
       if (desc) Object.defineProperty(window, "sessionStorage", desc)
     }
-  })
-
-  it("consumes dismissal clicks so obscured controls underneath are not activated", () => {
-    const under = document.createElement("button")
-    const onUnderClick = vi.fn()
-    under.addEventListener("click", onUnderClick)
-    document.body.append(under)
-
-    window.history.replaceState({}, "", "/?shell=desktop&pid=307")
-    showBrandLaunch()
-    expect(document.querySelector(".fofa-one-launch")).not.toBeNull()
-
-    const ev = new MouseEvent("click", { bubbles: true, cancelable: true })
-    under.dispatchEvent(ev)
-    expect(ev.defaultPrevented).toBe(true)
-    expect(onUnderClick).not.toHaveBeenCalled()
-    expect(document.querySelector(".fofa-one-launch")).toBeNull()
-  })
-
-  it("consumes a pointer release after the cover has finished", () => {
-    const under = document.createElement("button")
-    const onUnderClick = vi.fn()
-    under.addEventListener("click", onUnderClick)
-    document.body.append(under)
-
-    window.history.replaceState({}, "", "/?shell=desktop&pid=308")
-    showBrandLaunch()
-    const cover = document.querySelector(".fofa-one-launch")!
-    const pointer = (type: string) => Object.assign(
-      new MouseEvent(type, { bubbles: true, cancelable: true, detail: 1 }),
-      { isPrimary: true, pointerId: 21 },
-    )
-    cover.dispatchEvent(pointer("pointerdown"))
-    cover.querySelector("img")?.onerror?.(new Event("error"))
-    expect(cover.isConnected).toBe(false)
-
-    const up = pointer("pointerup")
-    under.dispatchEvent(up)
-    expect(up.defaultPrevented).toBe(true)
-    const click = pointer("click")
-    under.dispatchEvent(click)
-    expect(click.defaultPrevented).toBe(true)
-    expect(onUnderClick).not.toHaveBeenCalled()
-
-    under.click()
-    expect(onUnderClick).toHaveBeenCalledOnce()
   })
 })
