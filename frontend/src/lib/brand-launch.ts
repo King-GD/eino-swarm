@@ -120,6 +120,10 @@ export function showBrandLaunch() {
   let target: HTMLImageElement | undefined
   let frame = 0
   let holdTimer = 0
+  const themeWatch = new MutationObserver(() => {
+    const next = wordmark()
+    if (!started && !finished && image.getAttribute("src") !== next) image.src = next
+  })
 
   const finish = () => {
     if (finished) return
@@ -137,6 +141,7 @@ export function showBrandLaunch() {
     cover.remove()
     window.removeEventListener("resize", onResize)
     motion?.removeEventListener("change", finish)
+    themeWatch.disconnect()
     if (pendingRestores === restores) pendingRestores = null
     for (const restore of restores) {
       try {
@@ -251,8 +256,21 @@ export function showBrandLaunch() {
 
   const deadline = window.setTimeout(enter, 3500)
   const ceiling = window.setTimeout(finish, CEILING_MS)
-  image.onload = () => { holdTimer = window.setTimeout(whenReady, 1920) }
+  // A swapped wordmark plays from the start, so the hold restarts with it.
+  image.onload = () => {
+    clearTimeout(holdTimer)
+    holdTimer = window.setTimeout(whenReady, 1920)
+  }
   image.onerror = finish
+  image.src = wordmark()
+  // The cover opens before /api/meta answers, so it starts on the cached or
+  // system theme. When the theme config.yaml recorded differs, the cover's
+  // background follows the root class at once; the wordmark has to follow too,
+  // or a light mark sits on a dark cover.
+  themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] })
+}
+
+function wordmark() {
   const theme = document.documentElement.classList.contains("dark") ? "dark" : "light"
-  image.src = "/fofa-one-launch-" + theme + ".svg"
+  return "/fofa-one-launch-" + theme + ".svg"
 }

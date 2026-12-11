@@ -205,6 +205,19 @@ describe("brand-launch", () => {
     expect(app).toHaveBeenCalledOnce()
   })
 
+  // The cover opens before /api/meta answers. When the saved theme differs
+  // from the system one, the root class flips while covered.
+  it("swaps the wordmark when the saved theme lands while covered", async () => {
+    const root = document.documentElement
+    root.classList.remove("dark")
+    launch(370)
+    const img = cover()!.querySelector("img")!
+    expect(img.getAttribute("src")).toBe("/fofa-one-launch-light.svg")
+    root.classList.add("dark")
+    await vi.waitFor(() => expect(img.getAttribute("src")).toBe("/fofa-one-launch-dark.svg"))
+    root.classList.remove("dark")
+  })
+
   it("cleans up when the launch image fails to load", () => {
     launch(360)
     const img = cover()?.querySelector("img")
