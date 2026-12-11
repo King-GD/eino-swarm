@@ -12,15 +12,12 @@ function shownComposerModel(
 import { applyPinnedOrder } from "@/lib/reorder"
 import {
   applyAppearance,
-  appearanceToUI,
-  beginThemeRepaint,
   normalizeAppearance,
   readAppearance,
   writeAppearance,
   type Appearance,
 } from "@/lib/appearance"
 import { ApiError, api } from "@/lib/api"
-import { toastError } from "@/store/toasts"
 import { graphAPI } from "@/lib/graph/api"
 import type { GraphEnrichmentMode } from "@/lib/graph/types"
 import type { DeliveryOptions, InsertMode } from "@/lib/delivery-mode"
@@ -98,8 +95,20 @@ import {
   rememberRewind,
   resetThreadHistory,
 } from "./thread-history"
+import {
+  applyTheme,
+  cacheTheme,
+  changedUI,
+  persistUI,
+  readTheme,
+  reconcileBootTheme,
+  recordTheme,
+  themeChoices,
+  type Theme,
+  type ThemeStore,
+} from "./app-chrome"
 
-export type Theme = "light" | "dark" | "system"
+export { applyTheme, type Theme }
 
 export interface AppState extends ScheduleSlice {
   completionVisit?: number
@@ -231,8 +240,6 @@ function inflightKey(id: string | undefined, text: string) {
   return `${id ?? ""}:${text.trim()}`
 }
 
-const THEME_KEY = "zwai.theme"
-
 export const useApp = create<AppState>((set, get, store) => ({
   models: [],
   threads: [],
@@ -270,7 +277,7 @@ export const useApp = create<AppState>((set, get, store) => ({
     startPresence(api, desktopShell() ? "desktop" : "web")
     // The theme menu works before /api/meta answers. A choice made meanwhile
     // is newer than whatever the reply carries.
-    const themeChoice = themeChoices
+    const themeChoice = themeChoices()
     try {
       const [meta, models, threads] = await Promise.all([
         api.meta().then((meta) => {
@@ -281,18 +288,7 @@ export const useApp = create<AppState>((set, get, store) => ({
           if (locale) {
             get().setLocale(normalizeLocalePref(locale), { persist: false })
           }
-          // Desktop binds a fresh loopback port per engine, so localStorage
-          // alone forgets the theme. config.yaml wins once it has one; until
-          // then an explicit light/dark from this origin is carried over so an
-          // upgrade does not reset it.
-          const theme = parseTheme(meta.ui?.theme)
-          if (themeChoices !== themeChoice) {
-            // The user picked a theme while this read was in flight.
-          } else if (theme) {
-            get().setTheme(theme, { persist: false })
-          } else if (meta.ui && get().theme !== "system") {
-            migrateTheme(get().theme, themeChoice)
-          }
+          reconcileBootTheme(meta.ui, themeChoice, themeStore)
           return meta
         }),
         api.models(),
@@ -910,18 +906,10 @@ export const useApp = create<AppState>((set, get, store) => ({
   removeFile: (path) => removeWorkspaceFile(get, (error) => set({ error }), path),
 
   setTheme: (theme, opts) => {
-    try {
-      // A first-paint cache. config.yaml is the record that survives the
-      // desktop origin changing.
-      localStorage.setItem(THEME_KEY, theme)
-    } catch {
-      // Not remembering the choice is better than refusing to apply it.
-    }
+    cacheTheme(theme)
     applyTheme(theme)
     set({ theme })
-    if (opts?.persist === false) return
-    themeChoices++
-    saveTheme(theme)
+    if (opts?.persist !== false) recordTheme(theme, themeStore)
   },
 
   setLocale: (pref, opts) => {
@@ -976,122 +964,8 @@ function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
 }
 
-type UIPatch = NonNullable<Parameters<typeof api.saveSettings>[0]["ui"]>
-
-// Each chrome action sends only what it changed; the server keeps the rest.
-// Writing this tab's whole cache would undo a palette or language another
-// window saved since this one loaded.
-function persistUI(ui: UIPatch) {
-  if (!Object.keys(ui).length) return
-  void api.saveSettings({ ui }).catch(() => undefined)
-}
-
-const UI_FIELD: Record<keyof Appearance, keyof ReturnType<typeof appearanceToUI>> = {
-  font: "font",
-  uiFontSize: "ui_font_size",
-  contentFont: "content_font",
-  fontSize: "font_size",
-  codeFont: "code_font",
-  codeFontSize: "code_font_size",
-  contentWidth: "content_width",
-  transcriptMode: "transcript_mode",
-  palette: "palette",
-}
-
-function changedUI(patch: Partial<Appearance>, next: Appearance): UIPatch {
-  const ui = appearanceToUI(next, "system")
-  const out: Record<string, string> = {}
-  for (const key of Object.keys(patch) as Array<keyof Appearance>) {
-    if (patch[key] === undefined || !UI_FIELD[key]) continue
-    out[UI_FIELD[key]] = ui[UI_FIELD[key]]
-  }
-  return out
-}
-
-/** Counts the user's theme picks, so a boot read that started earlier can
- *  tell it is stale. */
-let themeChoices = 0
-let themeQueue: Promise<void> = Promise.resolve()
-let themePending: Theme | undefined
-let themeRetry: ReturnType<typeof setTimeout> | undefined
-const THEME_RETRY_MS = 2000
-const THEME_ATTEMPTS = 5
-
-// Writes go one at a time and only the newest unsent pick is sent, so the
-// last choice is the one config.yaml keeps. A failed write (409 while the
-// engine restores) is retried; after the last attempt the user is told the
-// theme only applies to this window.
-function saveTheme(theme: Theme) {
-  themePending = theme
-  if (themeRetry !== undefined) {
-    clearTimeout(themeRetry)
-    themeRetry = undefined
-  }
-  themeQueue = themeQueue.then(() => flushTheme(1))
-}
-
-async function flushTheme(attempt: number) {
-  const theme = themePending
-  if (theme === undefined) return
-  themePending = undefined
-  try {
-    await api.saveSettings({ ui: { theme } })
-  } catch {
-    if (themePending !== undefined) return
-    if (attempt >= THEME_ATTEMPTS) {
-      toastError(t(resolveLocale(useApp.getState().locale), "theme.saveFailed"), { id: "theme-save" })
-      return
-    }
-    themePending = theme
-    themeRetry = setTimeout(() => {
-      themeRetry = undefined
-      themeQueue = themeQueue.then(() => flushTheme(attempt + 1))
-    }, THEME_RETRY_MS)
-  }
-}
-
-// The server stores the carried-over theme only while it still has none, and
-// answers with what it kept, so a choice another window saved wins.
-function migrateTheme(theme: Theme, choice: number) {
-  void api
-    .saveSettings({ ui: { theme, theme_if_unset: true } })
-    .then((settings) => {
-      const kept = parseTheme(settings?.ui?.theme)
-      if (kept && kept !== useApp.getState().theme && themeChoices === choice) {
-        useApp.getState().setTheme(kept, { persist: false })
-      }
-    })
-    .catch(() => undefined)
-}
-
-/** A recorded theme, or undefined when config.yaml has none yet. */
-function parseTheme(value: string | undefined): Theme | undefined {
-  return value === "light" || value === "dark" || value === "system"
-    ? value
-    : undefined
-}
-
-function readTheme(): Theme {
-  // Storage can be missing or throw outright (private browsing, an embedded
-  // webview). The theme is a preference, not something worth failing to start
-  // the app over.
-  try {
-    const stored = localStorage.getItem(THEME_KEY)
-    return stored === "light" || stored === "dark" ? stored : "system"
-  } catch {
-    return "system"
-  }
-}
-
-export function applyTheme(theme: Theme) {
-  if (typeof document === "undefined") return
-  const dark =
-    theme === "dark" ||
-    (theme === "system" &&
-      window.matchMedia?.("(prefers-color-scheme: dark)").matches)
-  const next = Boolean(dark)
-  const root = document.documentElement
-  if (root.classList.contains("dark") === next) return
-  beginThemeRepaint(root)
-  root.classList.toggle("dark", next)
+const themeStore: ThemeStore = {
+  theme: () => useApp.getState().theme,
+  locale: () => useApp.getState().locale,
+  adopt: (theme) => useApp.getState().setTheme(theme, { persist: false }),
 }
