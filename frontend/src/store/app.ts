@@ -13,12 +13,12 @@ import { applyPinnedOrder } from "@/lib/reorder"
 import {
   applyAppearance,
   appearanceToUI,
-  beginThemeRepaint,
   normalizeAppearance,
   readAppearance,
   writeAppearance,
   type Appearance,
 } from "@/lib/appearance"
+import { THEME_KEY, applyTheme, readTheme, type Theme } from "@/store/theme"
 import { ApiError, api } from "@/lib/api"
 import { graphAPI } from "@/lib/graph/api"
 import type { GraphEnrichmentMode } from "@/lib/graph/types"
@@ -98,7 +98,7 @@ import {
   resetThreadHistory,
 } from "./thread-history"
 
-export type Theme = "light" | "dark" | "system"
+export { applyTheme, type Theme }
 
 export interface AppState extends ScheduleSlice {
   completionVisit?: number
@@ -229,8 +229,6 @@ const inflightDrafts = new Set<string>()
 function inflightKey(id: string | undefined, text: string) {
   return `${id ?? ""}:${text.trim()}`
 }
-
-const THEME_KEY = "zwai.theme"
 
 export const useApp = create<AppState>((set, get, store) => ({
   models: [],
@@ -963,29 +961,4 @@ function persistChrome(state: {
       ui: appearanceToUI(state, state.locale),
     })
     .catch(() => undefined)
-}
-
-function readTheme(): Theme {
-  // Storage can be missing or throw outright (private browsing, an embedded
-  // webview). The theme is a preference, not something worth failing to start
-  // the app over.
-  try {
-    const stored = localStorage.getItem(THEME_KEY)
-    return stored === "light" || stored === "dark" ? stored : "system"
-  } catch {
-    return "system"
-  }
-}
-
-export function applyTheme(theme: Theme) {
-  if (typeof document === "undefined") return
-  const dark =
-    theme === "dark" ||
-    (theme === "system" &&
-      window.matchMedia?.("(prefers-color-scheme: dark)").matches)
-  const next = Boolean(dark)
-  const root = document.documentElement
-  if (root.classList.contains("dark") === next) return
-  beginThemeRepaint(root)
-  root.classList.toggle("dark", next)
 }

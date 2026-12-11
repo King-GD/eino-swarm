@@ -336,6 +336,7 @@ func recoveryWindowURL(base, threadID, projectID string) string {
 		return base
 	}
 	q := u.Query()
+	q.Set("recovery", "1")
 	if threadID != "" {
 		q.Set("recovery_thread", threadID)
 	} else if projectID != "" {

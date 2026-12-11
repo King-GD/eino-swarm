@@ -317,6 +317,17 @@ html[data-palette=fofa]:not(.dark) .wb-user-message {
 [data-composer-popup] [role=menuitemradio][aria-checked=true] { color: var(--wb-ink); }
 [data-composer-popup] [data-highlighted], [data-composer-popup] [cmdk-item][data-selected=true] { background: var(--wb-wash); }
 
+.fofa-one-launch {
+  position: fixed; inset: 0; z-index: 2147483646;
+  display: grid; place-items: center;
+  pointer-events: auto; cursor: pointer;
+}
+.fofa-one-launch::before {
+  content: ""; position: absolute; inset: 0;
+  background: hsl(var(--background)); opacity: 1;
+  transition: opacity 550ms cubic-bezier(.35,0,.2,1) 35ms;
+}
+.fofa-one-launch.is-leaving::before { opacity: 0; }
 .fofa-alpha {
   display: inline-flex; align-items: center; justify-content: center; flex: none;
   padding: .22em .5em .26em; border-radius: .42em;
@@ -328,3 +339,17 @@ html[data-palette=fofa]:not(.dark) .wb-user-message {
   flex-direction: column; gap: 2px; padding-block: 2px;
 }
 [data-workspace-sidebar][data-expanded=false] .fofa-alpha { font-size: 9px; padding-inline: .38em; }
+.fofa-launch-lockup {
+  position: relative; width: min(72vw, 920px);
+  transform-origin: 50% 51.0865%; will-change: transform;
+  pointer-events: auto; cursor: pointer;
+}
+.fofa-launch-lockup img { display: block; width: 100%; height: auto; }
+.fofa-launch-lockup .fofa-alpha {
+  position: absolute; left: 86.6%; top: 32%; font-size: clamp(11px, 2.35vw, 30px);
+  animation: fofa-alpha-enter .24s ease-out 1.6s backwards;
+}
+@keyframes fofa-alpha-enter { from { opacity: 0; } }
+.fofa-one-launch.is-leaving .fofa-alpha { opacity: 0; transition: opacity .2s ease; }
+.wb-brand .wb-logo-arriving { visibility: hidden; }
+@media (prefers-reduced-motion: reduce) { .fofa-one-launch { display: none; } }

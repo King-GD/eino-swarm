@@ -51,6 +51,13 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   icons decoupled from mobile launcher slots). The FOFA home page shows a static
   horizon earth image with CSS pulse beacons, loading only the active theme's
   image.
+- A skippable desktop launch animation, skipped automatically on recovery and
+  under reduced motion. While it covers the workspace it consumes dismissal
+  clicks and keys, preserving the draft beneath it. App shortcuts, Option edits
+  such as Option+Backspace, and IME commits reveal the workspace before they
+  act. Cmd/Ctrl/Alt with Enter, Escape or Space only dismisses the launch, so it
+  cannot send or steer with the restored draft; a bare modifier keeps it up, and
+  a dismissal key whose keyup was lost does not swallow later presses.
 - The Quality workflow checks merge candidates with isolated build and test
   jobs. Startup, paired browser and formal checks run for affected changes.
 
