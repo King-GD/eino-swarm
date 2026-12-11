@@ -113,6 +113,34 @@ describe("brand-launch", () => {
     expect(press("keydown", { key: " ", code: "Space" })).toBe(false)
   })
 
+  for (const [label, init] of [
+    ["Backspace", { key: "Backspace", code: "Backspace" }],
+    ["Delete", { key: "Delete", code: "Delete" }],
+    ["a printable character", { key: "a", code: "KeyA" }],
+  ] as const) {
+    it(`reveals the draft before ${label} edits it`, () => {
+      window.history.replaceState({}, "", `/?shell=desktop&pid=32${label.length}`)
+      showBrandLaunch()
+      expect(covered()).toBe(true)
+      expect(press("keydown", init)).toBe(false)
+      expect(covered()).toBe(false)
+      expect(press("keyup", init)).toBe(false)
+    })
+  }
+
+  it("reveals on compositionstart so WebKit's confirming Enter reaches the composer", () => {
+    window.history.replaceState({}, "", "/?shell=desktop&pid=330")
+    showBrandLaunch()
+    const start = new CompositionEvent("compositionstart", { bubbles: true, cancelable: true })
+    window.dispatchEvent(start)
+    expect(start.defaultPrevented).toBe(false)
+    expect(covered()).toBe(false)
+    window.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "abc" }))
+    // WebKit: compositionend first, then Enter with isComposing=false, keyCode 13.
+    expect(press("keydown", { key: "Enter", code: "Enter", keyCode: 13 })).toBe(false)
+    expect(press("keyup", { key: "Enter", code: "Enter", keyCode: 13 })).toBe(false)
+  })
+
   it("cleans up when the launch image fails to load", () => {
     window.history.replaceState({}, "", "/?shell=desktop&pid=305")
     const spy = vi.spyOn(window, "setTimeout")

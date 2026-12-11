@@ -136,14 +136,14 @@ export function showBrandLaunch() {
     // Match Space by its physical key: Option+Space on US/ABC layouts reports
     // key U+00A0 (no-break space), which would otherwise slip past the cover.
     const dismissal = event.key === "Escape" || event.key === "Enter" || event.key === " " || event.code === "Space"
-    // App shortcuts and Option edits (Option+Backspace deletes a word) reach the
-    // workspace they act on, so reveal it first. A modified dismissal key is
-    // not one: Cmd/Ctrl/Alt+Enter would send the restored draft.
-    if ((event.metaKey || event.ctrlKey || event.altKey) && !dismissal) {
+    // Every other key acts on the workspace (typing, Backspace, app shortcuts,
+    // Option edits), so reveal it first: an edit must never land in a draft the
+    // cover hides. A modified dismissal key is not one: Cmd/Ctrl/Alt+Enter
+    // would send the restored draft.
+    if (!dismissal) {
       finish()
       return
     }
-    if (!dismissal) return
     dismissalKey = key
     consume(event)
     finish()
@@ -188,6 +188,11 @@ export function showBrandLaunch() {
     dismissalKey = undefined
     releasePointer()
   }
+  // WebKit fires compositionend before the Enter that confirms it, with
+  // isComposing already false and a real keyCode. Reveal the page as soon as
+  // composition starts so that Enter reaches the composer's IME guard instead
+  // of being taken as a dismissal. Do not consume: the editor tracks it too.
+  const onCompositionStart = () => finish()
 
   const capture = { capture: true, signal: inputCapture.signal }
   window.addEventListener("resize", onResize)
@@ -198,6 +203,7 @@ export function showBrandLaunch() {
   window.addEventListener("pointercancel", onPointerCancel, capture)
   window.addEventListener("click", onClick, capture)
   window.addEventListener("blur", onBlur, { signal: inputCapture.signal })
+  window.addEventListener("compositionstart", onCompositionStart, capture)
   motion?.addEventListener("change", finish)
 
   function enter() {
