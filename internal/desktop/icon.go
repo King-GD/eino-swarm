@@ -6,12 +6,18 @@ import (
 	_ "embed"
 )
 
-// appIcon is the square source mark. A naked `go run` binary has no
-// .app bundle, so macOS would otherwise show the generic Unix-exec glyph
-// unless Wails is given PNG bytes for NSApp setApplicationIconImage.
+// appIcon is the shared phone launcher source mark kept in sync with mobile/.
 //
 //go:embed appicon.png
 var appIcon []byte
+
+// desktopIcon is the square FOFA One mark embedded for the desktop Dock icon.
+// A naked `go run` binary has no .app bundle, so macOS would otherwise show
+// the generic Unix-exec glyph unless Wails is given PNG bytes for NSApp
+// setApplicationIconImage.
+//
+//go:embed desktopicon.png
+var desktopIcon []byte
 
 var (
 	dockIconOnce  sync.Once
@@ -24,7 +30,7 @@ var (
 // margin, so a square full-bleed PNG shows as a large square.
 func dockIcon() []byte {
 	dockIconOnce.Do(func() {
-		dockIconBytes = loadDockIcon(appIcon)
+		dockIconBytes = loadDockIcon(desktopIcon)
 	})
 	return dockIconBytes
 }

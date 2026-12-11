@@ -62,7 +62,7 @@ describe("Sidebar chrome", () => {
     expect(screen.getByRole("button", { name: "Search conversations" })).toBeInTheDocument()
     // Shortcut hints were Mac-only text on every platform; the sidebar shows none.
     expect(document.querySelector("kbd")).toBeNull()
-    expect(screen.getByText("zwai")).toBeInTheDocument()
+    expect(screen.getByRole("img", { name: "FOFA One Alpha" })).toBeInTheDocument()
   })
 
   it("keeps the build number out of the always-on list column", () => {

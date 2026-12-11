@@ -4,7 +4,7 @@ import { freshConversation } from "./session"
 
 type ThemeChoice = "Light" | "Dark" | "Match the system"
 
-async function appearance(page: Page, theme: ThemeChoice, palette?: "ZWAI" | "FOFA") {
+async function appearance(page: Page, theme: ThemeChoice, palette?: "FOFA One" | "FOFA") {
   await page.getByRole("button", { name: "Settings", exact: true }).click()
   const dialog = page.getByRole("dialog")
   await dialog.getByRole("radio", { name: theme, exact: true }).click()
@@ -93,7 +93,7 @@ test("open and hidden terminals follow theme and palette without replacing their
   const connections = terminalConnections(page)
   await freshConversation(page)
   try {
-    await appearance(page, "Light", "ZWAI")
+    await appearance(page, "Light", "FOFA One")
     const first = await openTerminal(page)
     const marker = "terminal-theme-preserved-output"
     const output = await markerOutput(page, first.terminal, marker)
@@ -119,7 +119,7 @@ test("open and hidden terminals follow theme and palette without replacing their
     await expect(first.terminal).toBeVisible()
     await expect(output).toHaveText(marker)
 
-    await appearance(page, "Light", "ZWAI")
+    await appearance(page, "Light", "FOFA One")
     await expect(page.locator("html")).not.toHaveClass(/dark/)
     expect(await expectCurrentPaint(first.terminal)).toEqual(light)
     expect(await expectCurrentPaint(second.terminal)).toEqual(light)

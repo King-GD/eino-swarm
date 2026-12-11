@@ -24,9 +24,9 @@ func StartupFailureText(err error, locale string) (string, string) {
 		detail = clipAlert(err.Error())
 	}
 	if startupAlertLanguage(locale) == config.LocaleZh {
-		return "zwai 无法启动", "启动没有完成，窗口没有打开。\n\n" + detail
+		return DisplayName + " 无法启动", "启动没有完成，窗口没有打开。\n\n" + detail
 	}
-	return "zwai could not start", "Startup did not finish, so the window did not open.\n\n" + detail
+	return DisplayName + " could not start", "Startup did not finish, so the window did not open.\n\n" + detail
 }
 
 // StartupRepairText is the dialog shown after unrecognized settings were

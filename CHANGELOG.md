@@ -33,7 +33,6 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   refreshes share one workspace scan at a time.
 - First uploads for finalized macOS, Android and Windows worksets require the
   exact native-accepted installer. Invalid receipts refuse publication.
-
 - Desktop and Web builds compile again after removing a duplicate transcript
   search property.
 - Semantic work-graph citations keep the full original event digest, so clipped
@@ -47,6 +46,11 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Added
 
+- Desktop and Web adopt FOFA One branding (window/page title, favicon, expanded
+  and collapsed sidebar artwork with light/dark variants, and macOS desktop app
+  icons decoupled from mobile launcher slots). The FOFA home page shows a static
+  horizon earth image with CSS pulse beacons, loading only the active theme's
+  image.
 - The Quality workflow checks merge candidates with isolated build and test
   jobs. Startup, paired browser and formal checks run for affected changes.
 

@@ -36,9 +36,9 @@ func TestRealWindowWarningsAreStillShown(t *testing.T) {
 func TestDockIconIsARealPNG(t *testing.T) {
 	// An empty embed would compile and still leave macOS on the generic
 	// Unix-exec glyph. The bytes have to be an image NSImage can decode.
-	img, err := png.Decode(bytes.NewReader(appIcon))
+	img, err := png.Decode(bytes.NewReader(desktopIcon))
 	if err != nil {
-		t.Fatalf("appicon.png is not a png: %v", err)
+		t.Fatalf("desktopicon.png is not a png: %v", err)
 	}
 	b := img.Bounds()
 	if b.Dx() < 128 || b.Dy() < 128 {
@@ -50,8 +50,8 @@ func TestAppOptionsGiveWailsTheDockIcon(t *testing.T) {
 	// desktop.Run opens a window, so this is the seam that proves the
 	// icon actually reaches Wails instead of sitting in the embed unused.
 	got := appOptions(Options{})
-	if got.Name != "zwai" {
-		t.Fatalf("blank title should become zwai, got %q", got.Name)
+	if got.Name != DisplayName {
+		t.Fatalf("blank title should become %s, got %q", DisplayName, got.Name)
 	}
 	if !bytes.Equal(got.Icon, dockIcon()) {
 		t.Fatal("Wails never receives the dock icon")
@@ -63,8 +63,8 @@ func TestAppOptionsGiveWailsTheDockIcon(t *testing.T) {
 
 func TestWindowOptionsCarryTheIconAndHiddenTitleBar(t *testing.T) {
 	got := windowOptions(Options{URL: "http://127.0.0.1:9"})
-	if got.Title != "zwai" {
-		t.Fatalf("blank title should become zwai, got %q", got.Title)
+	if got.Title != DisplayName {
+		t.Fatalf("blank title should become %s, got %q", DisplayName, got.Title)
 	}
 	if got.URL != "http://127.0.0.1:9" {
 		t.Fatalf("window url %q", got.URL)
