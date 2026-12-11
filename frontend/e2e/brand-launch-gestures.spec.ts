@@ -76,6 +76,24 @@ for (const chord of ["Alt+Enter", "ControlOrMeta+Enter", "Alt+Space"]) {
   })
 }
 
+// People often let go of Alt before Enter. The Enter still repeating after
+// the cover closes lands in the focused composer and would send the draft.
+test("Alt+Enter with Alt released first skips startup without sending the saved draft", async ({ page }) => {
+  const { cover, input, sends } = await coldLaunchWithDraft(page)
+
+  await page.keyboard.down("Alt")
+  await page.keyboard.down("Enter")
+  await expect(cover).toHaveCount(0, { timeout: 750 })
+  await page.keyboard.up("Alt")
+  await page.keyboard.down("Enter") // auto-repeat
+  await page.keyboard.down("Enter")
+  await page.keyboard.up("Enter")
+  await expect(input).toHaveValue(draft)
+  await expect(input).toBeFocused()
+  await expect(page.getByTestId("user-message")).toHaveCount(0)
+  expect(sends()).toBe(0)
+})
+
 test("typing, edits, and committed text cannot reach the draft while covered", async ({ page }) => {
   const { cover, input, sends } = await coldLaunchWithDraft(page)
 

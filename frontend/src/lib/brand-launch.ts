@@ -148,32 +148,47 @@ export function showBrandLaunch() {
     restores.clear()
   }
 
+  // Physical keys pressed while covered. One held through the launch keeps
+  // repeating into the composer that takes focus once it closes, so its
+  // repeats are dropped until that same key is released. Letting go of a
+  // modifier first (Alt+Enter, then Alt up) must not let Enter through.
+  const held = new Set<string>()
+  const keyID = (event: KeyboardEvent) => event.code || event.key
+
   // Registered before React mounts, so it runs ahead of the app's own
   // capture-phase shortcuts on window.
   const onKeyDown = (event: KeyboardEvent) => {
     if (finished) {
-      // A key held through the launch keeps repeating into the composer that
-      // now has focus. Drop the repeats; any fresh press ends this.
-      if (!event.repeat) {
-        keys.abort()
+      if (event.repeat && held.has(keyID(event))) {
+        event.preventDefault()
+        event.stopImmediatePropagation()
         return
       }
-      event.preventDefault()
-      event.stopImmediatePropagation()
+      // A fresh press goes to the app. It also ends this, in case a held
+      // key's keyup was lost.
+      if (!event.repeat) keys.abort()
       return
     }
+    held.add(keyID(event))
     event.stopImmediatePropagation()
     if (!isDismissal(event)) return
     // Also keeps the dialog's own Escape handling from closing it mid-frame.
     event.preventDefault()
     finish()
   }
-  const release = () => { if (finished) keys.abort() }
+  const onKeyUp = (event: KeyboardEvent) => {
+    held.delete(keyID(event))
+    if (finished && held.size === 0) keys.abort()
+  }
+  const onBlur = () => {
+    held.clear()
+    if (finished) keys.abort()
+  }
   const onResize = () => { if (started) finish() }
 
   window.addEventListener("keydown", onKeyDown, { capture: true, signal: keys.signal })
-  window.addEventListener("keyup", release, { capture: true, signal: keys.signal })
-  window.addEventListener("blur", release, { signal: keys.signal })
+  window.addEventListener("keyup", onKeyUp, { capture: true, signal: keys.signal })
+  window.addEventListener("blur", onBlur, { signal: keys.signal })
   window.addEventListener("resize", onResize)
   motion?.addEventListener("change", finish)
   cover.addEventListener("click", finish)

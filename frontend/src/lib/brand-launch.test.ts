@@ -171,6 +171,32 @@ describe("brand-launch", () => {
     expect(app).toHaveBeenCalledOnce()
   })
 
+  // Alt+Enter skips the launch; people often let go of Alt before Enter. The
+  // Enter still repeating must not reach the composer and send the restored
+  // draft, while a new key pressed after that goes to the app as usual.
+  it("keeps dropping a held key's repeats after another key is released first", () => {
+    launch(352)
+    mountApp()
+    press("keydown", { key: "Alt", code: "AltLeft", altKey: true })
+    press("keydown", { key: "Enter", code: "Enter", altKey: true })
+    expect(covered()).toBe(false)
+    press("keyup", { key: "Alt", code: "AltLeft" })
+    expect(press("keydown", { key: "Enter", code: "Enter", repeat: true })).toBe(true)
+    expect(app).not.toHaveBeenCalled()
+    press("keyup", { key: "Enter", code: "Enter" })
+    expect(press("keydown", { key: "Enter", code: "Enter", repeat: true })).toBe(false)
+    expect(app).toHaveBeenCalledOnce()
+  })
+
+  it("lets an unrelated repeating key reach the app while another is held", () => {
+    launch(353)
+    mountApp()
+    press("keydown", { key: "Escape", code: "Escape" })
+    expect(press("keydown", { key: "a", code: "KeyA", repeat: true })).toBe(false)
+    expect(app).toHaveBeenCalledOnce()
+    expect(press("keydown", { key: "Escape", code: "Escape", repeat: true })).toBe(true)
+  })
+
   it("a fresh press releases the key whose keyup was lost", () => {
     launch(351)
     mountApp()
