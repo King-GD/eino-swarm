@@ -81,7 +81,6 @@ export const en = {
   "header.togglePanel": "Toggle side panel",
   "header.terminal": "Open terminal",
   "header.terminalDisabled": "Open a conversation or a project first",
-  "header.copyTurn": "Copy the turn id — `zwai trace <id>` replays it",
   "header.reconnecting": "Reconnecting",
   "header.lostStreamDesktop":
     "Lost the event stream to the app. It retries on its own and replays anything missed.",

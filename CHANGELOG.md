@@ -8,6 +8,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Desktop and Web use the Trace panel to copy the turn ID. The duplicate
+  title bar button has been removed.
 - Protocol-only changes select the relevant TLC current, fault and witness
   cases. First publication runs the complete TLC suite on the release source.
 - Goal continuation and scheduled checks commit their input before becoming

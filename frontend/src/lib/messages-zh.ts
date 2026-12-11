@@ -82,7 +82,6 @@ export const zh: { [K in keyof typeof en]: string } = {
   "header.togglePanel": "切换侧栏",
   "header.terminal": "打开终端",
   "header.terminalDisabled": "先打开一个会话或项目",
-  "header.copyTurn": "复制回合 id — `zwai trace <id>` 可回放",
   "header.reconnecting": "重连中",
   "header.lostStreamDesktop":
     "与应用的事件流断开。会自行重试并补上漏掉的事件。",

@@ -587,9 +587,10 @@ failures keep their own diagnosis. The public error omits raw bodies. Inspect
 the original call through the same turn's Trace. An immediate completion stays
 Idle when its send acknowledgement arrives later.
 
-Copy a turn id from the UI. `zwai trace <id>` replays the whole run: timeline,
-tool calls, and model calls with billed tokens. The Trace tab shows the same
-turn's status and cost. Open **Full log** for the on-screen timeline.
+In the side panel, open **Trace** and click **Copy** next to the turn ID.
+`zwai trace <id>` replays the turn's timeline, tool calls, and model calls
+with billed tokens. The Trace tab shows the turn's status and cost.
+Open **Full log** for the on-screen timeline.
 
 ## Goals, plans, and compact
 

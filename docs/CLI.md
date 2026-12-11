@@ -379,8 +379,8 @@ use the owner at occurrence. Background briefing/review calls retain their
 original turn. Worker-collection pauses and automatic completion wakes remain
 separate timeline receipts, and are not additional model calls.
 
-The one-id troubleshooting path. Copy a turn id from the UI header, or a
-conversation id, and get everything back:
+Copy the turn ID from the **Trace** tab in the side panel, or use a conversation
+ID to look up multiple turns.
 
 ```bash
 zwai trace tn_3c6d0df94ee9e287
