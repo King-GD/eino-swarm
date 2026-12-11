@@ -6,6 +6,7 @@ import { useApp } from "@/store/app"
 
 afterEach(() => {
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 // Desktop binds a fresh loopback port per engine, so a relaunch can open on an
@@ -50,12 +51,21 @@ describe("boot theme", () => {
     expect(fake.savedUI).toEqual({ theme: "dark", theme_if_unset: true })
   })
 
+  // Goes through the real settings client, which normalizes the reply. A mock
+  // that answered with ui.theme directly once hid that the client dropped it,
+  // leaving the second window on its old theme until a reload.
   it("takes the theme the server kept when another window saved one first", async () => {
+    const real = await vi.importActual<typeof import("@/lib/api")>("@/lib/api")
+    const fetch = vi.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify({
+      settings: { tools: {}, ui: { locale: "en", theme: "light" } },
+    })))
+    vi.stubGlobal("fetch", fetch)
+    vi.spyOn(api, "saveSettings").mockImplementation(real.api.saveSettings)
     useApp.setState({ theme: "dark" })
     fake.metaBody = { mode: "web", configured: true, capabilities: {}, ui: { locale: "en" } }
-    vi.spyOn(api, "saveSettings").mockResolvedValue({ ui: { theme: "light" } } as never)
     await useApp.getState().boot()
     await vi.waitFor(() => expect(useApp.getState().theme).toBe("light"))
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({ ui: { theme: "dark", theme_if_unset: true } })
   })
 
   it("keeps a pick made while boot was still reading the server", async () => {
