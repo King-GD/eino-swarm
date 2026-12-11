@@ -1,4 +1,4 @@
-import { writeFile } from "node:fs/promises"
+import { mkdir, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { expect, test } from "@playwright/test"
 
@@ -51,5 +51,54 @@ test("opens task results first and reads shared project files only after switchi
     await expect(preview.getByRole("heading", { name: "Second task deliverable" })).toBeVisible()
   } finally {
     await request.delete(`/api/projects/${project.id}`).catch(() => undefined)
+  }
+})
+
+test("cites the selected project file after the project's workdir changes", async ({ page, request }, info) => {
+  const original = info.outputPath("Selected directory ")
+  const replacement = info.outputPath("Replacement directory")
+  await mkdir(original, { recursive: true, mode: 0o700 })
+  await mkdir(replacement, { recursive: true, mode: 0o700 })
+  await writeFile(join(original, "report.md"), "# Selected document", { mode: 0o600 })
+  await writeFile(join(replacement, "report.md"), "# Other document", { mode: 0o600 })
+  const name = "Project citation identity"
+  const created = await request.post("/api/projects", { data: { name, workdir: original } })
+  await expect(created).toBeOK()
+  const { project } = await created.json()
+  const projectURL = `/api/projects/${project.id}`
+  try {
+    const task = await request.post("/api/threads", { data: { title: "Citation task", project_id: project.id } })
+    await expect(task).toBeOK()
+    const { thread } = await task.json()
+    const filesURL = `/api/threads/${thread.id}/files?scope=project`
+    const originalView = await (await request.get(filesURL)).json()
+    const citation = `@"${join(originalView.workspace, "report.md")}" `
+
+    await page.goto("/")
+    await page.getByTestId("dest-projects").click()
+    const projectRow = page.getByRole("button", { name, exact: true })
+    if ((await projectRow.getAttribute("aria-expanded")) !== "true") await projectRow.click()
+    await page.locator(`[data-testid="thread-row"][data-id="${thread.id}"]`).getByTestId("row-label").click()
+    await page.getByRole("tab", { name: "Files", exact: true }).click()
+    await page.getByRole("button", { name: "Project folder", exact: true }).click()
+    await page.getByTestId("file-tree").getByRole("treeitem", { name: "report.md", exact: true }).click()
+    const preview = page.getByTestId("file-preview")
+    await expect(preview.getByRole("heading", { name: "Selected document" })).toBeVisible()
+    const cite = preview.getByRole("button", { name: "Cite @path in message", exact: true })
+    const composer = page.getByTestId("composer-input")
+    await cite.click()
+    await expect(composer).toHaveValue(citation)
+
+    // Renaming at the same time gives the browser a visible catalog refresh witness.
+    const renamed = `${name} updated`
+    await expect(await request.patch(projectURL, { data: { name: renamed, workdir: replacement } })).toBeOK()
+    await expect(page.getByRole("button", { name: renamed, exact: true })).toBeVisible()
+    const replacementView = await (await request.get(filesURL)).json()
+    expect(replacementView.file_view.root).not.toBe(originalView.file_view.root)
+    await expect(preview.getByRole("heading", { name: "Selected document" })).toBeVisible()
+    await cite.click()
+    await expect(composer).toHaveValue(`${citation}${citation}`, { timeout: 3_000 })
+  } finally {
+    await expect(await request.delete(projectURL)).toBeOK()
   }
 })
