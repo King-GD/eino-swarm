@@ -49,10 +49,9 @@
 }
 .wb-thread-work > button, .wb-wait-toggle { border-radius: 8px; }
 .wb-thread-work > button:hover, .wb-wait-toggle:hover { background-color: var(--wb-wash); }
-.wb-thread-work > div, .wb-wait-rows, [data-slot=process-content] {
+.wb-wait-rows {
   border-inline-start: 1px solid color-mix(in srgb, var(--wb-ink) 42%, var(--wb-seam));
 }
-[data-slot=process-content] { margin-inline-start: 7px; padding-inline-start: 12px; }
 
 [data-final-answer] [data-slot=workspace-file-link] {
   max-inline-size: 100%; padding: .1em .45em; border-radius: 8px;

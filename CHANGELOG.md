@@ -56,6 +56,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Changed
 
+- Desktop and Web render cloud tool summaries as compact rows. The process
+  border is removed, with a left guide for child-agent details.
 - Settings uses one content column, grouping rhythm and control alignment across
   every category, with section glyphs beside the existing text names. Optional AI
   features switch inline; voice input and read aloud expand in place and stay on
