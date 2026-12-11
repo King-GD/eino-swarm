@@ -92,6 +92,7 @@ func appOptions(opts Options) application.Options {
 	if log == nil {
 		log = slog.Default()
 	}
+	caption := nativeCaptionMessageHandler(opts.URL)
 	return application.Options{
 		Name:        opts.Title,
 		Description: "A swarm of agents that work together on your tasks",
@@ -103,6 +104,9 @@ func appOptions(opts Options) application.Options {
 		},
 		OnShutdown: opts.OnShutdown,
 		RawMessageHandler: func(window application.Window, message string, origin *application.OriginInfo) {
+			if caption != nil {
+				caption(window, message, origin)
+			}
 			directoryMessageHandler(opts.URL, chooseNativeDirectory)(window, message, origin)
 			backupFileMessageHandler(opts.URL, chooseNativeBackupFile)(window, message, origin)
 			if opts.Recovery != nil {
