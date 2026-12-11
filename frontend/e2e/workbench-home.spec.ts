@@ -78,18 +78,6 @@ test("home centers the input in the conversation pane at different window sizes"
     await expect.poll(async () => {
       return stage.evaluate(el => {
         const box = el.querySelector("[data-composer-box]")
-        if (!box) return null
-        const pane = el.getBoundingClientRect()
-        const input = box.getBoundingClientRect()
-        return {
-          dy: Math.abs(input.y + input.height / 2 - pane.y - pane.height / 2),
-          dx: Math.abs(input.x + input.width / 2 - pane.x - pane.width / 2),
-        }
-      })
-    }).toMatchObject({ dy: expect.any(Number), dx: expect.any(Number) })
-    await expect.poll(async () => {
-      return stage.evaluate(el => {
-        const box = el.querySelector("[data-composer-box]")
         if (!box) return false
         const pane = el.getBoundingClientRect()
         const input = box.getBoundingClientRect()

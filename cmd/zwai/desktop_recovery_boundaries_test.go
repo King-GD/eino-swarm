@@ -98,6 +98,12 @@ func TestRecoveryURLsPreserveProjectScopeAndRejectMalformedOrigins(t *testing.T)
 	if !strings.Contains(recoveryWindowURL("http://127.0.0.1:1234", "", "pr_actual"), "recovery_project=pr_actual") {
 		t.Fatal("project scope lost")
 	}
+	for _, got := range []string{recoveryWindowURL("http://127.0.0.1:1234", "th_actual", ""), recoveryWindowURL("http://127.0.0.1:1234", "", "pr_actual")} {
+		// The frontend skips the launch animation only when this marker survives.
+		if !strings.Contains(got, "recovery=1") {
+			t.Fatalf("recovery marker lost: %s", got)
+		}
+	}
 	for _, pair := range [][2]string{{"%", "http://127.0.0.1"}, {"http://127.0.0.1", "%"}, {"https://127.0.0.1", "https://127.0.0.1"}} {
 		if sameRecoveryOrigin(pair[0], pair[1]) {
 			t.Fatal("untrusted origin accepted")
