@@ -519,6 +519,8 @@ export const zh: { [K in keyof typeof en]: string } = {
   "nav.projects": "项目",
   "nav.chats": "对话",
 
+  "tool.workspace": "工作区",
+  "tool.copyCommand": "复制命令",
   "tool.running": "运行中…",
   "tool.noOutput": "（无输出）",
   "tool.emptyFile": "（空文件）",

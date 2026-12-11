@@ -11,6 +11,7 @@ import { useWorkspaceWorkbench } from "@/store/workspace-workbench"
 type FileState = {
   activeId?: string
   workspace: string
+  taskWorkspace?: string
   fileScope: FileScope
   fileView?: FileView
   fileListings: FileListings
@@ -29,6 +30,7 @@ const fileLoads = new Set<string>()
 export function emptyWorkspaceFiles() {
   return {
     workspace: "",
+    taskWorkspace: undefined,
     files: [],
     fileListings: {},
     loadedFileDirs: [],
@@ -42,7 +44,7 @@ export function changeWorkspaceScope(get: () => FileState, set: SetFileState, fi
   const state = get()
   if (state.fileScope === fileScope || (fileScope === "project" && !state.fileView?.has_project)) return false
   resetWorkspaceFileLoads()
-  set({ ...emptyWorkspaceFiles(), fileScope, fileView: state.fileView && { ...state.fileView, root: "" } })
+  set({ ...emptyWorkspaceFiles(), fileScope, taskWorkspace: state.taskWorkspace, fileView: state.fileView && { ...state.fileView, root: "" } })
   return true
 }
 
@@ -62,7 +64,7 @@ function current(dir: string, epoch: number, token: number): boolean {
   return epoch === fileEpoch && fileTokens.get(dir) === token
 }
 
-function publish(set: SetFileState, listings: FileListings, workspace: string, errors: Record<string, string>, fileView?: FileView) {
+function publish(set: SetFileState, listings: FileListings, workspace: string, scope: FileScope, errors: Record<string, string>, fileView?: FileView) {
   const pruned = pruneFileListings(listings)
   set({
     fileListings: pruned,
@@ -70,6 +72,7 @@ function publish(set: SetFileState, listings: FileListings, workspace: string, e
     loadedFileDirs: Object.keys(pruned),
     fileDirErrors: errors,
     workspace,
+    ...(scope === "task" && workspace ? { taskWorkspace: workspace } : {}),
     fileView,
   })
 }
@@ -100,7 +103,7 @@ export async function refreshWorkspaceFiles(get: () => FileState, set: SetFileSt
   if (rootPage && "res" in rootPage && current("", rootPage.epoch, rootPage.token) &&
       view?.root !== rootPage.res.file_view?.root) {
     resetWorkspaceFileLoads()
-    publish(set, { "": rootPage.res.files }, rootPage.res.workspace, {}, rootPage.res.file_view)
+    publish(set, { "": rootPage.res.files }, rootPage.res.workspace, scope, {}, rootPage.res.file_view)
     return
   }
   for (const page of pages) {
@@ -119,7 +122,7 @@ export async function refreshWorkspaceFiles(get: () => FileState, set: SetFileSt
     if (page.dir === "") continue
     delete listings[page.dir]
   }
-  publish(set, listings, workspace, errors, view)
+  publish(set, listings, workspace, scope, errors, view)
 }
 
 export async function ensureWorkspaceDir(get: () => FileState, set: SetFileState, dir: string): Promise<void> {
@@ -136,7 +139,7 @@ export async function ensureWorkspaceDir(get: () => FileState, set: SetFileState
     if (get().activeId !== id || !current(dir, stamp.epoch, stamp.token)) return
     const errors = { ...get().fileDirErrors }
     delete errors[dir]
-    publish(set, withFileDir(get().fileListings, dir, res.files), res.workspace, errors, get().fileView)
+    publish(set, withFileDir(get().fileListings, dir, res.files), res.workspace, scope, errors, get().fileView)
   } catch (error) {
     if (get().activeId !== id || !current(dir, stamp.epoch, stamp.token)) return
     set({ fileDirErrors: { ...get().fileDirErrors, [dir]: failureText(error) } })

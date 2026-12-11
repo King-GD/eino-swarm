@@ -124,6 +124,7 @@ export interface AppState extends ScheduleSlice {
   loadedFileDirs: string[]
   fileDirErrors: Record<string, string>
   workspace: string
+  taskWorkspace?: string
   fileScope: FileScope
   fileView?: FileView
   usage?: UsageSnapshot

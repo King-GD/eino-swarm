@@ -526,6 +526,8 @@ export const en = {
   "nav.projects": "Projects",
   "nav.chats": "Conversations",
 
+  "tool.workspace": "Workspace",
+  "tool.copyCommand": "Copy command",
   "tool.running": "running…",
   "tool.noOutput": "(no output)",
   "tool.emptyFile": "(empty file)",

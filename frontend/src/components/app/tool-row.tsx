@@ -15,10 +15,11 @@ import { Disclosure } from "@/components/ui/collapsible"
 import { applyCarriageReturns, lastLine } from "@/lib/carriage"
 import { formatMCPProgress, isMCPTool } from "@/lib/mcp-progress"
 import { toolDisplayName } from "@/lib/i18n"
-import { execCommand, toolRowSummary, viewTool } from "@/lib/tool-view"
+import { execCommand, execPreview, toolRowSummary, viewTool } from "@/lib/tool-view"
 import type { Block } from "@/lib/transcript"
 import { useT } from "@/lib/use-t"
 import { cn, formatClockTime } from "@/lib/utils"
+import { useApp } from "@/store/app"
 
 export function ToolRow({ block, reveal, elapsed, defaultCollapsed = false }: {
   block: Block
@@ -28,6 +29,7 @@ export function ToolRow({ block, reveal, elapsed, defaultCollapsed = false }: {
 }) {
   const t = useT()
   const tool = block.tool
+  const workspace = useApp((s) => tool?.name === "exec" ? s.taskWorkspace : undefined)
   // null until they click. useState(pending) opened a live exec and then
   // left the dump on screen after it returned — a wall nobody asked for.
   // Exec/python_runner stay collapsed; the latest line rides the summary.
@@ -48,6 +50,7 @@ export function ToolRow({ block, reveal, elapsed, defaultCollapsed = false }: {
     error: view.errorKey ? t(view.errorKey) : view.error,
   })
   const command = tool.name === "exec" ? execCommand(tool.args) : ""
+  const preview = command.trim() ? execPreview(command, tool.args, workspace ?? "") : undefined
   const liveLine = tool.pending && view.body ? lastLine(applyCarriageReturns(view.body)) : ""
   const mcpProgress = tool.pending && tool.writing === undefined && isMCPTool(tool.name)
     ? tool.progress ?? "" : undefined
@@ -76,16 +79,22 @@ export function ToolRow({ block, reveal, elapsed, defaultCollapsed = false }: {
             "shrink-0 font-mono text-(length:--chrome-font-size) text-foreground",
             mcpProgress !== undefined && "max-w-1/2 truncate",
           )} title={tool.name}>{toolDisplayName(tool.name, t.locale)}</span>
-          {tool.pending ? (
+          {preview ? (
+            <span className="flex min-w-0 flex-1 items-center gap-2">
+              <span className="min-w-0 overflow-hidden">
+                <ShellCommand command={preview.command} compact />
+              </span>
+              <span title={preview.directory ?? t("tool.workspace")} className="max-w-1/4 shrink-0 truncate font-mono text-(length:--chrome-font-size) text-muted-foreground">
+                · {preview.directory ?? t("tool.workspace")}
+              </span>
+              {liveLine ? <MarqueeText text={liveLine} active className="max-w-1/4 text-(length:--chrome-font-size) text-muted-foreground" /> : null}
+            </span>
+          ) : tool.pending ? (
             <MarqueeText
               text={pendingSummary}
               active
               className={view.failed ? "text-(length:--chrome-font-size) text-destructive" : "text-(length:--chrome-font-size) text-muted-foreground"}
             />
-          ) : command ? (
-            <span className="min-w-0 flex-1 overflow-hidden">
-              <ShellCommand command={command} compact />
-            </span>
           ) : (
             <MarqueeText
               text={summary}

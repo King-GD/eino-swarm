@@ -78,8 +78,31 @@ export function summariseToolCall(name: string, args: string): string {
  *  this; the expanded body must not, or a heredoc becomes unreadable. */
 export function execCommand(args: string): string {
   const obj = parseObject(args)
-  if (obj) return asText(obj.command)
-  return args.trim()
+  if (obj) return typeof obj.command === "string" ? obj.command : asText(obj.command)
+  return args
+}
+
+/** Separate a literal leading cd for display. Shell expansions, escapes and
+ * other control operators stay in the command because their meaning is dynamic. */
+export function execPreview(command: string, args: string, workspace: string) {
+  const prefix = /^[ \t]*cd[ \t]+(?:--[ \t]+)?(?:'([^'\r\n]+)'|"([^"\\$`!\r\n]+)"|([\w./+-]+))[ \t]*&&[ \t]*(?=[^&|#\s])/.exec(command)
+  const target = prefix?.[1] ?? prefix?.[2] ?? prefix?.[3]
+  const cwd = parseObject(args)?.cwd
+  const base = typeof cwd === "string" && cwd.trim() && cwd !== "." ? cwd : ""
+  // A relative cd following an explicit cwd needs both pieces of context.
+  const literalCd = target && !target.startsWith("-") && (!base || target.startsWith("/"))
+  const path = literalCd ? target : base
+  const windows = /^(?:[a-z]:|\\\\)/i.test(workspace)
+  const root = windows ? workspace.replaceAll("/", "\\").replace(/\\+$/, "") : workspace.replace(/\/+$/, "")
+  const normalized = windows ? path.replaceAll("/", "\\") : path
+  const separator = windows ? "\\" : "/"
+  const relative = root && normalized.startsWith(root + separator)
+    ? normalized.slice(root.length + 1) : undefined
+  return {
+    command: literalCd && prefix ? command.slice(prefix[0].length) : command,
+    directory: !path || path === "." || (root && normalized === root)
+      ? undefined : relative === undefined ? path : relative ? "./" + relative : undefined,
+  }
 }
 
 /** The collapsed tool row is what a human sees without opening it. A refused
