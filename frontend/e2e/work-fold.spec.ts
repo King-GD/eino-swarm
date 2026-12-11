@@ -150,7 +150,7 @@ test("opening completed work loads historical rows directly and lets the reader 
   expect(detailRequests).toBe(0)
   const startY = (await process.boundingBox())!.y
   await process.click()
-  const tool = page.getByRole("button", { name: /exec.*printf archived-0$/ })
+  const tool = page.getByRole("button", { name: /^exec printf archived-0\b/ })
   await expect(tool).toBeAttached()
   // Let history hydration and the transcript ResizeObserver settle before measuring.
   await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
