@@ -781,6 +781,9 @@ export interface UISettings {
   content_width: string
   transcript_mode: string
   palette: string
+  /** light, dark or system. Absent until a toggle records one. Only the theme
+   *  toggle sends it, so a Settings save cannot undo the title-bar choice. */
+  theme?: string
   /** Written by the first-run welcome only. The settings sheet never sends it,
    *  so a language change cannot bring the welcome back. */
   welcome_dismissed?: boolean

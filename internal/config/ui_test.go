@@ -164,6 +164,39 @@ func TestNormalizeContentAndCodeFaces(t *testing.T) {
 	}
 }
 
+// Blank means "never recorded": an upgraded config must not force a
+// remembered dark window back to system.
+func TestNormalizeThemeKeepsBlankUnset(t *testing.T) {
+	cases := map[string]string{
+		"":       "",
+		"  ":     "",
+		"light":  ThemeLight,
+		" DARK ": ThemeDark,
+		"system": ThemeSystem,
+		"sepia":  ThemeSystem,
+	}
+	for in, want := range cases {
+		if got := NormalizeTheme(in); got != want {
+			t.Fatalf("NormalizeTheme(%q)=%q, want %q", in, got, want)
+		}
+	}
+}
+
+// The Settings sheet PUTs ui without a theme; that must not undo the
+// title-bar toggle.
+func TestMergeUIKeepsThemeWhenPatchOmitsIt(t *testing.T) {
+	cur := UIConfig{Theme: ThemeDark}
+	if got := MergeUI(cur, UIConfig{Font: FontMono}); got.Theme != ThemeDark {
+		t.Fatalf("font patch wiped theme: %+v", got)
+	}
+	if got := MergeUI(cur, UIConfig{Theme: ThemeLight}); got.Theme != ThemeLight {
+		t.Fatalf("theme patch ignored: %+v", got)
+	}
+	if got := MergeUI(cur, UIConfig{Theme: "neon"}); got.Theme != ThemeSystem {
+		t.Fatalf("junk theme must become system, got %+v", got)
+	}
+}
+
 func TestNormalizePaletteMapsToKnownSets(t *testing.T) {
 	cases := map[string]string{
 		"zwai":   PaletteZWAI,

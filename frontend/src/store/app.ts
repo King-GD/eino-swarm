@@ -206,7 +206,7 @@ export interface AppState extends ScheduleSlice {
   ensureFileDir: (dir: string) => Promise<void>
   searchFiles: (query: string) => Promise<FileEntry[]>
   removeFile: (path: string) => Promise<void>
-  setTheme: (t: Theme) => void
+  setTheme: (t: Theme, opts?: { persist?: boolean }) => void
   setLocale: (pref: LocalePref, opts?: { persist?: boolean }) => void
   setAppearance: (patch: Partial<Appearance>, opts?: { persist?: boolean }) => void
   selectAgent: (id?: string) => void
@@ -276,6 +276,17 @@ export const useApp = create<AppState>((set, get, store) => ({
           const locale = meta.ui?.locale || meta.locale
           if (locale) {
             get().setLocale(normalizeLocalePref(locale), { persist: false })
+          }
+          // Desktop binds a fresh loopback port per engine, so localStorage
+          // alone forgets the theme. config.yaml wins once it has one; until
+          // then an explicit light/dark from this origin is carried over so an
+          // upgrade does not reset it. Runs after locale so the migration PUT
+          // sends the server's chrome, not this tab's stale cache.
+          const theme = parseTheme(meta.ui?.theme)
+          if (theme) {
+            get().setTheme(theme, { persist: false })
+          } else if (meta.ui && get().theme !== "system") {
+            persistChrome(get())
           }
           return meta
         }),
@@ -893,14 +904,18 @@ export const useApp = create<AppState>((set, get, store) => ({
 
   removeFile: (path) => removeWorkspaceFile(get, (error) => set({ error }), path),
 
-  setTheme: (theme) => {
+  setTheme: (theme, opts) => {
     try {
+      // A first-paint cache. config.yaml is the record that survives the
+      // desktop origin changing.
       localStorage.setItem(THEME_KEY, theme)
     } catch {
       // Not remembering the choice is better than refusing to apply it.
     }
     applyTheme(theme)
     set({ theme })
+    if (opts?.persist === false) return
+    persistChrome(get())
   },
 
   setLocale: (pref, opts) => {
@@ -957,12 +972,20 @@ function message(e: unknown): string {
 
 function persistChrome(state: {
   locale: LocalePref
+  theme: Theme
 } & Appearance) {
   void api
     .saveSettings({
-      ui: appearanceToUI(state, state.locale),
+      ui: { ...appearanceToUI(state, state.locale), theme: state.theme },
     })
     .catch(() => undefined)
+}
+
+/** A recorded theme, or undefined when config.yaml has none yet. */
+function parseTheme(value: string | undefined): Theme | undefined {
+  return value === "light" || value === "dark" || value === "system"
+    ? value
+    : undefined
 }
 
 function readTheme(): Theme {

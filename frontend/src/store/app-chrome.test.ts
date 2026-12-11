@@ -20,6 +20,7 @@ beforeEach(() => {
   fake.savedUI = undefined
   useApp.setState({
     locale: "en",
+    theme: "system",
     ...defaultAppearance(),
   })
 })
@@ -34,7 +35,30 @@ const chrome = {
   content_width: "comfortable",
   transcript_mode: "user",
   palette: "zwai",
+  theme: "system",
 }
+
+describe("theme preference", () => {
+  // Same reason as the language: a new desktop origin starts with empty
+  // localStorage, so dark has to ride PUT /api/settings.
+  it("writes the theme through settings so the next boot keeps it", async () => {
+    await useApp.getState().setTheme("dark")
+    expect(useApp.getState().theme).toBe("dark")
+    expect(fake.savedUI).toEqual({ locale: "en", ...chrome, theme: "dark" })
+  })
+
+  it("applies a boot theme without rewriting settings", () => {
+    useApp.getState().setTheme("light", { persist: false })
+    expect(useApp.getState().theme).toBe("light")
+    expect(fake.savedUI).toBeUndefined()
+  })
+
+  it("an appearance write keeps the theme already in the store", async () => {
+    useApp.getState().setTheme("dark", { persist: false })
+    await useApp.getState().setAppearance({ palette: "fofa" })
+    expect(fake.savedUI).toEqual({ locale: "en", ...chrome, palette: "fofa", theme: "dark" })
+  })
+})
 
 describe("locale preference", () => {
   // Desktop binds a random loopback, so localStorage-only would forget the
