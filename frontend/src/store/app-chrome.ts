@@ -50,11 +50,9 @@ const THEME_KEY = "zwai.theme"
 const THEME_RETRY_MS = 2000
 const THEME_ATTEMPTS = 5
 
-/** Counts the user's theme picks, so a boot read that started earlier can
- *  tell it is stale. */
+/** Identifies the current pick for boot reads and asynchronous saves. */
 let choices = 0
 let themeQueue: Promise<void> = Promise.resolve()
-let themePending: Theme | undefined
 let themeRetry: ReturnType<typeof setTimeout> | undefined
 
 export function themeChoices(): number {
@@ -73,8 +71,12 @@ export function cacheTheme(theme: Theme) {
 
 /** Records a pick the user made, after the store has applied it. */
 export function recordTheme(theme: Theme, store: ThemeStore) {
-  choices++
-  saveTheme(theme, store)
+  const choice = ++choices
+  if (themeRetry !== undefined) {
+    clearTimeout(themeRetry)
+    themeRetry = undefined
+  }
+  themeQueue = themeQueue.then(() => flushTheme(theme, choice, 1, store))
 }
 
 /** Desktop binds a fresh loopback port per engine, so localStorage alone
@@ -93,35 +95,21 @@ export function reconcileBootTheme(
   else if (ui && store.theme() !== "system") migrateTheme(store.theme(), choice, store)
 }
 
-// Writes go one at a time and only the newest unsent pick is sent, so the
-// last choice is the one config.yaml keeps. A failed write (409 while the
-// engine restores) is retried; after the last attempt the user is told the
-// theme only applies to this window.
-function saveTheme(theme: Theme, store: ThemeStore) {
-  themePending = theme
-  if (themeRetry !== undefined) {
-    clearTimeout(themeRetry)
-    themeRetry = undefined
-  }
-  themeQueue = themeQueue.then(() => flushTheme(1, store))
-}
-
-async function flushTheme(attempt: number, store: ThemeStore) {
-  const theme = themePending
-  if (theme === undefined) return
-  themePending = undefined
+// Serialize writes and skip superseded picks before sending. Each pick owns
+// its retry budget, including when the engine refuses writes during restore.
+async function flushTheme(theme: Theme, choice: number, attempt: number, store: ThemeStore) {
+  if (choices !== choice) return
   try {
     await api.saveSettings({ ui: { theme } })
   } catch {
-    if (themePending !== undefined) return
+    if (choices !== choice) return
     if (attempt >= THEME_ATTEMPTS) {
       toastError(t(resolveLocale(store.locale()), "theme.saveFailed"), { id: "theme-save" })
       return
     }
-    themePending = theme
     themeRetry = setTimeout(() => {
       themeRetry = undefined
-      themeQueue = themeQueue.then(() => flushTheme(attempt + 1, store))
+      themeQueue = themeQueue.then(() => flushTheme(theme, choice, attempt + 1, store))
     }, THEME_RETRY_MS)
   }
 }

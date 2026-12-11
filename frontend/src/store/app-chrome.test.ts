@@ -124,6 +124,42 @@ describe("theme preference", () => {
     expect(fake.calls).toEqual([{ theme: "dark" }, { theme: "light" }])
     expect(useToasts.getState().toasts).toHaveLength(0)
   })
+
+  it("keeps the newest theme retryable after queued choices fail to save", async () => {
+    vi.useFakeTimers()
+    let finishFirstSave!: () => void
+    const firstSave = new Promise<void>((resolve) => { finishFirstSave = resolve })
+    fake.save = () => firstSave
+    const { setTheme } = useApp.getState()
+
+    setTheme("dark")
+    await vi.advanceTimersByTimeAsync(0)
+    expect(fake.calls).toEqual([{ theme: "dark" }])
+    setTheme("system")
+    setTheme("light")
+    fake.save = async () => { throw new Error("restoring") }
+    finishFirstSave()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(fake.calls.map(({ theme }) => theme)).toEqual(["dark", "light"])
+
+    await vi.advanceTimersByTimeAsync(7000)
+    expect(fake.calls.map(({ theme }) => theme)).toEqual([
+      "dark", "light", "light", "light", "light",
+    ])
+
+    // Replace light just before its final retry. System's first failure must
+    // leave it eligible for its own retry after the engine recovers.
+    setTheme("system")
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(fake.calls.slice(5)).toEqual([{ theme: "system" }])
+    expect(fake.savedUI).toEqual({ theme: "dark" })
+
+    fake.save = undefined
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(fake.calls.slice(5)).toEqual([{ theme: "system" }, { theme: "system" }])
+    expect(fake.savedUI).toEqual({ theme: "system" })
+    expect(useToasts.getState().toasts).toHaveLength(0)
+  })
 })
 
 describe("locale preference", () => {

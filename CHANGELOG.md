@@ -8,6 +8,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- After rapid theme switches on desktop or Web, the latest choice keeps its
+  own save retries if the engine is temporarily unavailable.
 - When conversation search fails, the desktop and Web command palette matches
   local conversation titles and uses IDs only to open the selected conversation.
 
