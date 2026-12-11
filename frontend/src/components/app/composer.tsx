@@ -40,7 +40,7 @@ import {
   isFileDrag,
   splitDroppedFiles,
 } from "@/lib/composer-drop"
-import { afterImeSettles, enterSendsMessage } from "@/lib/ime"
+import { afterImeSettles, enterSendsMessage, imeOwnsKey } from "@/lib/ime"
 import {
   clearSlashCommand,
   commandNeedsArgument,
@@ -813,6 +813,9 @@ export function Composer({
               })
             }}
             onKeyDown={(e) => {
+              // Keys the IME is using are not composer commands: an Esc that
+              // cancels candidates must not clear the draft.
+              if (imeOwnsKey(e.nativeEvent, composingRef.current)) return
               if (slashOpen) {
                 if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                   e.preventDefault()
