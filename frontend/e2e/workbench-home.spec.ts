@@ -237,6 +237,30 @@ for (const theme of ["light", "dark"] as const) {
   })
 }
 
+test("FOFA home earth stays inside the narrowest tall layout", async ({ page }) => {
+  // Below the 600px container breakpoint the earth gets a smaller height cap;
+  // that cap must still respect the 2.4 aspect ratio against the width, or a
+  // 320px window with room to grow vertically scrolls sideways.
+  await page.setViewportSize({ width: 320, height: 970 })
+  await pinTheme(page, "light", { palette: "fofa" })
+  await page.goto("/")
+  await expect(page.locator("#welcome-title")).toBeVisible()
+  await expect(page.locator("html")).toHaveAttribute("data-palette", "fofa")
+  await expect(page.getByTestId("composer-stage").locator(".wb-home-earth")).toBeVisible()
+  await expect.poll(() => page.evaluate(() => {
+    const stage = document.querySelector<HTMLElement>("[data-testid='composer-stage']")
+    const earth = stage?.querySelector<HTMLElement>(".wb-home-earth")
+    if (!stage || !earth) return null
+    const scrollers = [document.documentElement, document.querySelector<HTMLElement>(".wb-conversation-surface"), stage]
+    const e = earth.getBoundingClientRect()
+    const s = stage.getBoundingClientRect()
+    return {
+      overflow: scrollers.map(el => el ? el.scrollWidth - el.clientWidth : null),
+      earthInside: Math.floor(e.left) >= Math.floor(s.left) && Math.ceil(e.right) <= Math.ceil(s.right),
+    }
+  }), { message: "FOFA home must not overflow horizontally at 320x970" }).toEqual({ overflow: [0, 0, 0], earthInside: true })
+})
+
 test("home shows no earth outside the FOFA palette", async ({ page }) => {
   await page.goto("/")
   await expect(page.locator("#welcome-title")).toBeVisible()

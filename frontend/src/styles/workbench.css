@@ -99,7 +99,7 @@ html[data-palette=fofa] { --wb-ink: hsl(var(--accent-text)); --wb-search-icon: h
   position: absolute; grid-area: 3 / 1; place-self: end center;
   height: max(0px, calc(100% - 76px)); max-height: min(360px, 44cqw, calc(100cqw / 2.4)); aspect-ratio: 2.4;
   min-height: 0; overflow: hidden; pointer-events: none;
-  mask-image: radial-gradient(ellipse 58% 88% at 50% 100%, #000 44%, transparent 94%);
+  mask-image: radial-gradient(ellipse 58% 88% at 50% 100%, black 44%, transparent 94%);
 }
 :root.dark .wb-home-earth { mix-blend-mode: screen; }
 :root:not(.dark) .wb-home-earth { mix-blend-mode: multiply; }
@@ -133,7 +133,7 @@ html[data-palette=fofa] { --wb-ink: hsl(var(--accent-text)); --wb-search-icon: h
   .wb-earth-pulse, .wb-earth-pulse::after { animation: none; }
   .wb-earth-pulse::after { opacity: .35; }
 }
-@container (max-width: 600px) { .wb-home-earth { max-height: min(140px, 45cqw); } }
+@container (max-width: 600px) { .wb-home-earth { max-height: min(140px, 45cqw, calc(100cqw / 2.4)); } }
 .wb-welcome .wb-heading { position: relative; }
 .wb-heading h1 { overflow-wrap: anywhere; }
 .wb-ideas { position: relative; }
