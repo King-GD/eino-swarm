@@ -8,6 +8,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- When conversation search fails, the desktop and Web command palette matches
+  local conversation titles and uses IDs only to open the selected conversation.
+
 - Task side chat answers directly or uses one batch of read-only lookups, then
   streams a fresh answer. Desktop, Web and paired phones replace any provisional
   preview as soon as the final answer starts.

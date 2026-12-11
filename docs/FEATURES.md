@@ -685,7 +685,7 @@ This is the current user-facing capability map. The code and tests named below a
 
 - 在 Settings → Models → 功能模型中配置嵌入模型。桌面与配对手机的会话搜索和后台索引共用主机的有效嵌入配置，输入框切换对话模型不影响它。配置模型后自动开启语义搜索，关键词搜索始终可用。可编辑时，清空模型或选择“未配置（关闭）”可覆盖网关默认和旧搜索配置；恢复默认则继续跟随适用的网关预置。旧 `search.embedding=false` 不再覆盖已填写模型。图片生成尚无客户端适配器，设置行使用同一选择器并保留已选模型；翻译缺少可编辑权限时保留说明行。LOCAL 功能绑定可以指向已登录的 `gateway:` 目录，退出登录后保留该绑定并按登录要求失败，不改走同名个人 provider。证据：`frontend/src/components/app/functional-models.tsx`、`internal/config/search.go`、`internal/server/search_model_configuration_test.go`、`frontend/e2e/model-policy.spec.ts`。
 
-- PC `⌘K` 同时筛选操作和检索会话；会话命中保留服务端排序，语义命中不要求包含原词。请求中、无匹配与请求失败分别显示状态；失败时仅回退到匹配的本地会话，旧查询／关闭面板后的响应不得覆盖当前结果。关键词检索覆盖标题、目标与用户／助手正文，不包含工具日志或归档会话。证据：`frontend/src/components/app/palette.tsx`、`frontend/src/components/app/palette.test.tsx`、`frontend/e2e/palette-search.spec.ts`、`internal/store/search.go`。
+- PC `⌘K` 同时筛选操作和检索会话；会话命中保留服务端排序，语义命中不要求包含原词。请求中、无匹配与请求失败分别显示状态；失败时对本地会话标题做模糊匹配，会话 ID 只用于定位选中的会话。旧查询／关闭面板后的响应不得覆盖当前结果。关键词检索覆盖标题、目标与用户／助手正文，不包含工具日志或归档会话。证据：`frontend/src/components/app/palette.tsx`、`frontend/src/components/app/palette.test.tsx`、`frontend/e2e/palette-search.spec.ts`、`internal/store/search.go`。
 
 - 会话摘要与成功记忆复核从完整持久历史获得当前 worker ID、generation、生命周期和独立收取状态；早期完成事件即使落在正文尾窗外仍有身份事实，同 ID 续办不沿用旧代完成。快照整行限额并明确省略数量，不自动改写旧摘要或笔记。关联 `C-008`、`C-012`；证据：`internal/engine/worker_lifecycle_identity_test.go`。
 

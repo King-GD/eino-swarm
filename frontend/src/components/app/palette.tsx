@@ -117,6 +117,7 @@ export function Palette({
   // Server hits already include semantic matching and ranking. Only commands
   // and the local fallback should receive cmdk's fuzzy filtering/scoring.
   const hitValues = new Set(conversationHits?.map((hit) => conversationHitValue(hit, query).trim()))
+  const localTitles = new Map(threads.map((thread) => [thread.id, thread.title]))
 
   return (
     <CommandDialog
@@ -125,6 +126,8 @@ export function Palette({
       filter={(value, search, keywords = []) => {
         if (hitValues.has(value)) return 1
         const needle = search.trim()
+        const localTitle = localTitles.get(value)
+        if (localTitle !== undefined) return defaultFilter(localTitle, needle)
         // Joining aliases and labels lets fuzzy matching bridge unrelated text.
         return Math.max(
           defaultFilter(value, needle),
@@ -254,7 +257,7 @@ export function Palette({
             {threads.map((thread) => (
               <CommandItem
                 key={thread.id}
-                value={`${thread.title} ${thread.id}`}
+                value={thread.id}
                 onSelect={() => run(() => onOpen(thread.id))}
               >
                 <MessageSquare />
