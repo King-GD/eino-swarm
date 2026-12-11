@@ -168,8 +168,10 @@ reads `GET /api/projects` when it sees a revision it has yet to apply. It
 keeps the current selection when that project still exists and retries an
 unsuccessful background read on the next tick. During Desktop and Web startup,
 the frontend applies the locale and appearance from `GET /api/meta` as soon as
-that response arrives. The project sidebar shows the empty hint after its first
-successful listing.
+that response arrives. If the engine is restoring, a legacy cached theme waits
+for a ready snapshot from the sidebar poll before its conditional settings write.
+A theme picked in the meantime supersedes the migration. The project sidebar
+shows the empty hint after its first successful listing.
 
 The launcher prepares the checkout frontend before discovering or handing off
 an existing engine, while that engine continues serving. A preparation failure

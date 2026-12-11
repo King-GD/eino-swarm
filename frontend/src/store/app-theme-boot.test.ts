@@ -1,7 +1,7 @@
 import { fake } from "./app-test-fixture"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { api } from "@/lib/api"
+import { api, ApiError } from "@/lib/api"
 import { useApp } from "@/store/app"
 
 afterEach(() => {
@@ -49,6 +49,58 @@ describe("boot theme", () => {
     await useApp.getState().boot()
     expect(useApp.getState().theme).toBe("dark")
     expect(fake.savedUI).toEqual({ theme: "dark", theme_if_unset: true })
+  })
+
+  it("carries a cached theme over once the engine finishes restoring", async () => {
+    const meta = { mode: "web", configured: true, capabilities: {}, ui: { locale: "en" } }
+    fake.metaBody = { ...meta, startup: "restoring" }
+    useApp.setState({ theme: "dark" })
+    const save = vi.spyOn(api, "saveSettings")
+
+    await useApp.getState().boot()
+    await useApp.getState().syncThreads()
+    expect(useApp.getState().theme).toBe("dark")
+    expect(save).not.toHaveBeenCalled()
+
+    fake.metaBody = { ...meta, startup: "ready" }
+    await Promise.all([useApp.getState().syncThreads(), useApp.getState().syncThreads()])
+    expect(save.mock.calls).toEqual([[{ ui: { theme: "dark", theme_if_unset: true } }]])
+    expect(fake.savedUI).toEqual({ theme: "dark", theme_if_unset: true })
+  })
+
+  it("retries a migration refused after boot read a ready snapshot", async () => {
+    const meta = { mode: "web", configured: true, capabilities: {}, ui: { locale: "en" } }
+    fake.metaBody = { ...meta, startup: "ready" }
+    useApp.setState({ theme: "dark" })
+    const save = vi.spyOn(api, "saveSettings")
+      .mockRejectedValueOnce(new ApiError("Engine is restoring unfinished tasks.", 409, "restoring"))
+
+    await useApp.getState().boot()
+    fake.metaBody = { ...meta, startup: "restoring" }
+    await useApp.getState().syncThreads()
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(fake.savedUI).toBeUndefined()
+
+    fake.metaBody = { ...meta, startup: "ready" }
+    await useApp.getState().syncThreads()
+    const migration = { ui: { theme: "dark", theme_if_unset: true } }
+    expect(save.mock.calls).toEqual([[migration], [migration]])
+    expect(fake.savedUI).toEqual(migration.ui)
+  })
+
+  it("drops a deferred migration when the user picks a theme", async () => {
+    const meta = { mode: "web", configured: true, capabilities: {}, ui: { locale: "en" } }
+    fake.metaBody = { ...meta, startup: "restoring" }
+    useApp.setState({ theme: "dark" })
+    const save = vi.spyOn(api, "saveSettings")
+
+    await useApp.getState().boot()
+    useApp.getState().setTheme("light")
+    await vi.waitFor(() => expect(fake.savedUI).toEqual({ theme: "light" }))
+    fake.metaBody = { ...meta, startup: "ready" }
+    await useApp.getState().syncThreads()
+    expect(save.mock.calls).toEqual([[{ ui: { theme: "light" } }]])
+    expect(useApp.getState().theme).toBe("light")
   })
 
   // Goes through the real settings client, which normalizes the reply. A mock

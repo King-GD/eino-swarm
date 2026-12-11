@@ -1,6 +1,7 @@
-import { api } from "@/lib/api"
+import { api, ApiError } from "@/lib/api"
 import { appearanceToUI, beginThemeRepaint, type Appearance } from "@/lib/appearance"
 import { resolveLocale, t, type LocalePref } from "@/lib/i18n"
+import type { Meta } from "@/lib/types"
 import { toastError } from "@/store/toasts"
 
 export type Theme = "light" | "dark" | "system"
@@ -54,6 +55,7 @@ const THEME_ATTEMPTS = 5
 let choices = 0
 let themeQueue: Promise<void> = Promise.resolve()
 let themeRetry: ReturnType<typeof setTimeout> | undefined
+let pendingThemeMigration: { theme: Theme; choice: number } | undefined
 
 export function themeChoices(): number {
   return choices
@@ -72,6 +74,7 @@ export function cacheTheme(theme: Theme) {
 /** Records a pick the user made, after the store has applied it. */
 export function recordTheme(theme: Theme, store: ThemeStore) {
   const choice = ++choices
+  pendingThemeMigration = undefined
   if (themeRetry !== undefined) {
     clearTimeout(themeRetry)
     themeRetry = undefined
@@ -85,14 +88,22 @@ export function recordTheme(theme: Theme, store: ThemeStore) {
  *  `choice` is themeChoices() from before the read: a pick made meanwhile is
  *  newer than whatever the reply carries. */
 export function reconcileBootTheme(
-  ui: { theme?: string } | null | undefined,
+  meta: Pick<Meta, "ui" | "startup">,
   choice: number,
   store: ThemeStore,
 ) {
   if (choices !== choice) return
-  const theme = parseTheme(ui?.theme)
-  if (theme) store.adopt(theme)
-  else if (ui && store.theme() !== "system") migrateTheme(store.theme(), choice, store)
+  const theme = parseTheme(meta.ui?.theme)
+  if (theme) {
+    pendingThemeMigration = undefined
+    store.adopt(theme)
+    return
+  }
+  const cached = store.theme()
+  if (meta.ui && cached !== "system") {
+    pendingThemeMigration = { theme: cached, choice }
+    if (meta.startup !== "restoring") void resumeThemeMigration(store)
+  }
 }
 
 // Serialize writes and skip superseded picks before sending. Each pick owns
@@ -114,16 +125,23 @@ async function flushTheme(theme: Theme, choice: number, attempt: number, store: 
   }
 }
 
-// The server stores the carried-over theme only while it still has none, and
-// answers with what it kept, so a choice another window saved wins.
-function migrateTheme(theme: Theme, choice: number, store: ThemeStore) {
-  void api
-    .saveSettings({ ui: { theme, theme_if_unset: true } })
-    .then((settings) => {
-      const kept = parseTheme(settings?.ui?.theme)
-      if (kept && kept !== store.theme() && choices === choice) store.adopt(kept)
-    })
-    .catch(() => undefined)
+// Claim the migration before the PUT so concurrent ready snapshots send it
+// once. A restoration refusal leaves it for the next ready snapshot.
+export async function resumeThemeMigration(store: ThemeStore) {
+  const migration = pendingThemeMigration
+  if (!migration) return
+  pendingThemeMigration = undefined
+  const { theme, choice } = migration
+  if (choices !== choice) return
+  try {
+    const settings = await api.saveSettings({ ui: { theme, theme_if_unset: true } })
+    const kept = parseTheme(settings.ui?.theme)
+    if (kept && kept !== store.theme() && choices === choice) store.adopt(kept)
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 409 && error.code === "restoring" && choices === choice) {
+      pendingThemeMigration = migration
+    }
+  }
 }
 
 /** A recorded theme, or undefined when config.yaml has none yet. */

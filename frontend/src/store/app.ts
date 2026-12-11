@@ -103,6 +103,7 @@ import {
   readTheme,
   reconcileBootTheme,
   recordTheme,
+  resumeThemeMigration,
   themeChoices,
   type Theme,
   type ThemeStore,
@@ -288,7 +289,7 @@ export const useApp = create<AppState>((set, get, store) => ({
           if (locale) {
             get().setLocale(normalizeLocalePref(locale), { persist: false })
           }
-          reconcileBootTheme(meta.ui, themeChoice, themeStore)
+          reconcileBootTheme(meta, themeChoice, themeStore)
           return meta
         }),
         api.models(),
@@ -330,6 +331,7 @@ export const useApp = create<AppState>((set, get, store) => ({
         api.threads(),
         api.meta().catch(() => undefined),
       ])
+      if (meta?.startup === "ready") void resumeThemeMigration(themeStore)
       const listed = meta && await modelCatalogForRevision(meta.models_revision, modelsRevision)
       if (meta && dataGenerationChanged(baselineMeta?.data_generation, meta.data_generation)) {
         await useProjects.getState().refresh({ revision: meta.projects_revision })
