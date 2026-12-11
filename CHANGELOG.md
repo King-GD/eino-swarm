@@ -53,13 +53,17 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   icons decoupled from mobile launcher slots). The FOFA home page shows a static
   horizon earth image with CSS pulse beacons, loading only the active theme's
   image.
-- A skippable desktop launch animation, skipped automatically on recovery and
-  under reduced motion. While it covers the workspace it consumes dismissal
-  clicks and keys, preserving the draft beneath it. App shortcuts, Option edits
-  such as Option+Backspace, and IME commits reveal the workspace before they
-  act. Cmd/Ctrl/Alt with Enter, Escape or Space only dismisses the launch, so it
-  cannot send or steer with the restored draft; a bare modifier keeps it up, and
-  a dismissal key whose keyup was lost does not swallow later presses.
+- Desktop and Web persist the light/dark/system theme choice in `config.yaml`
+  (`ui.theme`), so desktop relaunches on a fresh loopback port keep the chosen
+  theme while carrying over legacy `localStorage` choices once via
+  `theme_if_unset` without overwriting an already-saved theme.
+- A skippable modal `<dialog>` desktop launch animation, skipped automatically
+  on recovery and under reduced motion. While open it keeps the workspace
+  behind it inert against focus, clicks, IME input, paste, and app shortcuts,
+  and updates its wordmark if the saved theme differs from the system theme.
+  Click, Escape, Enter, or Space dismisses it; held dismissal keys keep
+  dropping repeats by physical key `code` until released (while a fresh press
+  clears the guard if `keyup` was lost).
 - The Quality workflow checks merge candidates with isolated build and test
   jobs. Startup, paired browser and formal checks run for affected changes.
 
