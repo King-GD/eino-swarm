@@ -291,9 +291,15 @@ regression checks that an older quotation's saved message reaches the model afte
 12 newer messages have displaced it from the recent transcript. Lookup tests
 check that a side question can read task evidence, project notes and a
 recorded skill without writing skill usage, and that reasoning, other
-conversations and action tools stay out. A held provider
-stream verifies that the first delta reaches the client before the final answer,
-using the side model while preserving the main conversation model. The browser
+conversations and action tools stay out. The model HTTP fixtures verify one
+bounded lookup batch and a fresh tool-free answer request that includes the
+results as quoted data before the original question. A desktop HTTP regression
+holds the final provider stream open until its first answer delta reaches the
+client and replaces the provisional preview. The direct-answer fixture checks
+streaming with the side model while preserving the main conversation model.
+The model HTTP tests cover advertised thinking-off, existing explicit thinking
+levels, and visible text clipped by an output limit. They refuse incomplete
+tool calls. The browser
 test drives transcript selection, follows up through the side panel and checks
 the same main turn's durable completion. It also opens a prefilled panel with
 `/side`, resizes it by pointer and keyboard, and selects a model for that panel.
@@ -308,7 +314,8 @@ make model-check
 The paired-phone regression uses the real relay, Noise and model HTTP
 boundary in `internal/remote/side_chat_test.go`. It checks delta correlation,
 read-only tool scope, pending human input, authorization, request budgets,
-owned cancellation, and clearing the old pump on reconnect. The phone unit
+owned cancellation, preview replacement, and clearing the old pump on
+reconnect. The phone unit
 tests exercise pending-RPC delivery, UTF-8 and frame limits, late frames,
 metadata readiness, and temporary history. `mobile/e2e/side-chat.spec.ts`
 uses a disposable loopback host and a gated SSE model fixture. Chromium and

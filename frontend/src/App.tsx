@@ -47,7 +47,7 @@ import { liveWorkers } from "@/lib/transcript"
 import { terminalShortcut, terminalTarget } from "@/lib/terminal"
 import { officialModelLock, showLoginGate } from "@/lib/account-models"
 import { isWelcomePane, visibleManagerBlockCount } from "@/lib/welcome"
-import type { Project, SkillInfo } from "@/lib/types"
+import type { FileLocation, Project, SkillInfo } from "@/lib/types"
 import { startSidebarSync } from "@/lib/sidebar-sync"
 import { observeSystemTheme } from "@/lib/system-theme"
 import { askingThreadIds } from "@/lib/thread-title"
@@ -57,6 +57,7 @@ import { isMac, readSidebarOpen, writeSidebarOpen } from "@/lib/utils"
 import { COMPACT_WORKSPACE_MAX, COMPACT_WORKSPACE_QUERY, WIDE_WORKSPACE_MIN, WIDE_WORKSPACE_QUERY } from "@/lib/breakpoints"
 import { useMediaQuery } from "@/lib/use-media-query"
 import { choosePanel, panelOpenFor, settlePanel, type PanelChoice } from "@/lib/panel-choice"
+import { appendFileReference, formatFileReference } from "@/lib/panel-width"
 import { desktopShell, openLinksNatively } from "@/lib/shell"
 import { applyTheme, useApp } from "@/store/app"
 import { waitingThreadIds } from "@/store/app-schedule"
@@ -66,6 +67,7 @@ import { canCorrectWorkRecords, useGraphCorrections } from "@/store/graph-correc
 import { useTraceFocus } from "@/store/trace-focus"
 import { useProjects } from "@/store/projects"
 import { useTerminal } from "@/store/terminal"
+import { dismissWorkbenchOnEscape } from "@/store/workspace-workbench"
 import { openSettings, useCoveredTranscript, useSettingsSheet } from "@/store/settings-sheet"
 import { errorMessage, toastError, useToasts } from "@/store/toasts"
 
@@ -261,6 +263,7 @@ function AppShell() {
   }, [traceRequest, showInspector])
   const trafficLights = desktopShell() && isMac()
   const side = useSideChatScope(activeId)
+  const inlineFilesVisible = wideWorkspace && panelOpen && !side.shown && !scheduledPane && panelTab === "files"
 
   const togglePanel = useCallback(() => {
     const chat = useSideChat.getState()
@@ -306,6 +309,13 @@ function AppShell() {
     },
     [focusComposer],
   )
+
+  const citeWorkspaceFile = useCallback((path: string, location?: FileLocation, citeRoot?: string) => {
+    if (!formatFileReference(path, location, citeRoot)) return
+    const draft = currentComposerDraft()
+    void draft.load().then(() => draft.update({ text: appendFileReference(draft.getSnapshot().draft.text, path, location, citeRoot) })).catch(() => undefined)
+    focusComposer()
+  }, [focusComposer])
 
   const startThread = useCallback(async () => {
     await newThread()
@@ -405,6 +415,10 @@ function AppShell() {
         Boolean(projectDialog) ||
         Boolean(doomedProject) ||
         useApp.getState().scheduleInboxOpen
+      if (e.key === "Escape" && !e.defaultPrevented && !findOpen && !dialogOpen && inlineFilesVisible && dismissWorkbenchOnEscape(e.target, activeId)) {
+        e.preventDefault()
+        return
+      }
       const findAction = findShortcut(e, findOpen)
       if (findAction && !dialogOpen) {
         e.preventDefault()
@@ -444,6 +458,7 @@ function AppShell() {
     closeFind,
     doomedProject,
     findOpen,
+    inlineFilesVisible,
     nextFind,
     openFind,
     paletteOpen,
@@ -453,10 +468,13 @@ function AppShell() {
     togglePanel,
     toggleSidebar,
     toggleTerminal,
+    activeId,
   ])
 
   return (
-    <WorkspaceFilePreview>
+    <WorkspaceFilePreview
+      workbench={{ wide: wideWorkspace, visible: inlineFilesVisible, open: () => showInspector("files") }}
+      onCiteFile={citeWorkspaceFile}>
     <>
       <SettingsIdleChrome>
       <AppHeader
@@ -569,6 +587,7 @@ function AppShell() {
                 selectInspectorTab(tab)
               }}
               focusSkill={focusSkill}
+              onCiteFile={citeWorkspaceFile}
             />
           </Activity>
         ) : null}
@@ -725,6 +744,7 @@ function AppSidebar({
   const reorderThreads = useApp((s) => s.reorderThreads)
   const selectProject = useApp((s) => s.selectProject)
   const projects = useProjects((s) => s.projects)
+  const projectsLoaded = useProjects((s) => s.projectsLoaded)
   const selectedProjectId = useProjects((s) => s.selectedId)
   const reorderProjects = useProjects((s) => s.reorder)
   const pinThread = useApp((s) => s.pinThread)
@@ -748,6 +768,7 @@ function AppSidebar({
       onToggleTheme={onToggleTheme}
       onToggleLocale={onToggleLocale}
       projects={projects}
+      projectsLoaded={projectsLoaded}
       selectedProjectId={selectedProjectId}
       onSelectProject={(id) => void selectProject(id)}
       onNewProject={onNewProject}

@@ -127,6 +127,64 @@ func TestPhoneSideChatSealedStreamCarriesQuoteHistoryAndFinalAnswer(t *testing.T
 	}
 }
 
+func TestPhoneSideChatSealedStreamReplacesProvisionalReply(t *testing.T) {
+	const question = "What does the older record establish?"
+	const provisional = "I will check the record."
+	const first, last = "The record confirms ", "the earlier reading."
+	allowLookup := make(chan struct{})
+	finish := make(chan struct{})
+	var calls atomic.Int32
+	e := sideChatTestModel(t, func(w http.ResponseWriter, r *http.Request, req sideChatModelRequest) {
+		switch calls.Add(1) {
+		case 1:
+			writePhoneSideChatDelta(w, provisional)
+			select {
+			case <-allowLookup:
+				_, _ = io.WriteString(w, `data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"lookup","type":"function","function":{"name":"search_task","arguments":"{\"query\":\"earlier reading\"}"}}]},"finish_reason":"tool_calls"}]}`+"\n\ndata: [DONE]\n\n")
+			case <-r.Context().Done():
+			}
+		case 2:
+			if len(req.Tools) != 0 || len(req.Messages) < 3 || req.Messages[len(req.Messages)-1].Content != question {
+				t.Errorf("the final side question still exposed tools or lost the original question: %+v", req)
+			}
+			writePhoneSideChatDelta(w, first)
+			select {
+			case <-finish:
+				writePhoneSideChatDelta(w, last)
+				_, _ = io.WriteString(w, "data: [DONE]\n\n")
+			case <-r.Context().Done():
+			}
+		default:
+			t.Error("side chat made an unexpected extra model request")
+			http.Error(w, "unexpected request", http.StatusBadGateway)
+		}
+	})
+	thread, err := e.CreateThread("side discussion", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	phone := newHostLinkRelay(t, e).phone(t)
+	answerForRequest := func(r Response) bool { return r.ID == "replace-preview" }
+	phone.send(t, Request{ID: "replace-preview", Op: OpSideChat, ThreadID: thread.ID, SideChat: &engine.SideChatInput{Question: question}})
+	assertDelta := func(text string, replace bool) {
+		t.Helper()
+		got := phone.receive(t, answerForRequest)
+		if !got.OK || got.Op != OpSideChatDelta || got.ThreadID != thread.ID || got.SideChatDelta != text || got.SideChatReplace != replace || got.Seq != 0 {
+			t.Fatalf("wanted side delta %q with replace=%t, got %+v", text, replace, got)
+		}
+	}
+	assertDelta(provisional, false)
+	close(allowLookup)
+	// The final model is still streaming when the provisional preview is replaced.
+	assertDelta(first, true)
+	close(finish)
+	assertDelta(last, false)
+	got := phone.receive(t, answerForRequest)
+	if !got.OK || got.Op != OpSideChat || got.ThreadID != thread.ID || got.SideChatAnswer != first+last || got.SideChatReplace || calls.Load() != 2 {
+		t.Fatalf("terminal frame=%+v model calls=%d", got, calls.Load())
+	}
+}
+
 func TestPhoneSideChatSealedCancelAndReconnectKeepRequestOwnership(t *testing.T) {
 	cancelled := map[string]chan struct{}{"will cancel": make(chan struct{}), "will disconnect": make(chan struct{})}
 	var calls atomic.Int32

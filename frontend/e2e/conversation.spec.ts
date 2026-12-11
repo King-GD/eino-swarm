@@ -598,14 +598,23 @@ test("collapses a workspace directory in Files", async ({ page }) => {
   await expect(files.getByRole("treeitem", { name: "researcher.md" })).toHaveCount(0)
 })
 
-test("shows the turn id for troubleshooting", async ({ page }) => {
+test("copies the turn id from Trace without a duplicate in the title bar", async ({ page, context }) => {
   await freshConversation(page)
   await send(page, "Something worth tracing")
-  await waitForIdle(page)
 
   await page.getByRole("tab", { name: "Trace" }).click()
   const panel = page.getByRole("tabpanel")
-  await expect(panel.getByText(/^tn_/)).toBeVisible()
+  const turnId = panel.getByText(/^tn_/)
+  await expect(turnId).toBeVisible()
+  const titleBar = page.getByRole("banner")
+  await expect(titleBar.getByTestId("status-badge")).toContainText("Working")
+  expect(await titleBar.getByRole("button", { name: "Copy", exact: true }).count()).toBe(0)
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(page.url()).origin })
+  await panel.getByRole("button", { name: "Copy", exact: true }).click()
+  const id = await turnId.innerText()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(id)
+
+  await waitForIdle(page)
   await expect(page.getByTestId("trace-log")).toHaveCount(0)
   // Parallel spawns share the registry's sequence; either role may take 1.
   // The timeline must still show the researcher's actual numbered identity.

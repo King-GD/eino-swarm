@@ -73,7 +73,9 @@ The left rail switches between **Projects** (the default), **Conversations**
 and **Scheduled**. Projects holds pinned topics and project
 folders. Conversations is the list of threads that belong to no project.
 Launch and reload show the home page and select no conversation. Restart
-leaves the rail where you left it.
+leaves the rail where you left it. The saved language and palette take effect
+when settings arrive. The Projects sidebar shows its empty hint once the
+project list has loaded and has no entries.
 
 New conversation is the first sidebar action, also available in the collapsed rail. The composer’s model, tools and thinking menus open over the draft next to the toolbar button, one at a time. Select a model or thinking level to close the menu. Tool switches stay open for additional changes. Press Escape to dismiss.
 
@@ -587,9 +589,10 @@ failures keep their own diagnosis. The public error omits raw bodies. Inspect
 the original call through the same turn's Trace. An immediate completion stays
 Idle when its send acknowledgement arrives later.
 
-Copy a turn id from the UI. `zwai trace <id>` replays the whole run: timeline,
-tool calls, and model calls with billed tokens. The Trace tab shows the same
-turn's status and cost. Open **Full log** for the on-screen timeline.
+In the side panel, open **Trace** and click **Copy** next to the turn ID.
+`zwai trace <id>` replays the turn's timeline, tool calls, and model calls
+with billed tokens. The Trace tab shows the turn's status and cost.
+Open **Full log** for the on-screen timeline.
 
 ## Goals, plans, and compact
 
@@ -853,10 +856,32 @@ Existing project conversations use their original shared folder and links.
 Renaming or moving a new task, or editing its project's workdir, does not move
 its files. Deletion only cleans up app-managed task files; external workdirs
 and their tasks stay on disk. The **Files** tab is a collapsible tree: filter at
-the top, directories expand, download on hover. In the desktop app the toolbar
+the top, directories expand, download on hover in Web mode (the native desktop
+app hides browser download buttons and keeps **Show in file manager** because
+files are already local). In the desktop app the toolbar
 opens the workspace in the file manager. The selected directory keeps a button
-to open that folder. Click a file or press Enter to preview it. The same
-preview opens from a workspace path in an answer. HTML opens in
+to open that folder. Click a file or press Enter to preview it in the right-hand
+**Files** workbench without blocking the conversation or composer. Below
+1120 px, opening a file uses an independent full-screen preview modal (and
+shrinking below 1120 px while actively reading an inline preview keeps that
+file visible in a modal without popping up hidden background tabs). Single-click
+reuses an italic preview tab immediately; double-clicking a file, clicking the
+pin icon, or double-clicking a tab pins it so multiple files stay open side by
+side in the tab strip. Left and Right move focus and selection between file
+tabs. Inside the workbench, `⌘W`／`Ctrl+W` closes the current file. If closing
+or pinning removes the focused control, focus moves to the selected tab or back
+to the tree after the last file closes. The tab strip also supports wheel
+scrolling and middle-click close. Use the **Files** toggle on the tab strip to
+show or hide the split directory tree beside the preview whenever the panel is
+at least 520 px wide (narrower panels hide the split tree automatically so the
+preview stays readable). **Cite `@path`** inserts a path into the composer.
+Task files use workspace-relative paths. A project file uses the project
+directory selected when that file was opened. **Open full-screen preview**
+expands into the modal (pressing `Esc` returns focus into the workbench with
+open tabs intact). The right panel auto-widens for reading, remembers its
+dragged width, and leaves at least 360 px for the conversation when docked. It
+restores its compact width once all file tabs are closed.
+The same preview opens from a workspace path in an answer. HTML opens in
 a sandbox without access to the app origin and can switch back to source. CSV
 and TSV open as tables. DOCX, XLSX, PPTX, and EPUB show their saved package
 content. SVG stays source. Images offer zoom, actual size, and fit to window.
@@ -869,7 +894,8 @@ upload and delete also start a new scan.
 
 Open a supported audio or video file and select **Play** to stream it. Use
 the playback controls to pause or seek. M4A opens in the audio player.
-**Download** saves the original file.
+In Web mode, **Download** saves the original file. In the native desktop app,
+**Show in file manager** opens the location of the local file.
 
 The title-bar terminal (⌘J, and every click on the icon) starts a real shell
 in the task's `work/` directory, matching the agents. The project terminal

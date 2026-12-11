@@ -8,8 +8,19 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- When conversation search fails, the desktop and Web command palette matches
+  local conversation titles and uses IDs only to open the selected conversation.
+
+- Task side chat answers directly or uses one batch of read-only lookups, then
+  streams a fresh answer. Desktop, Web and paired phones replace any provisional
+  preview as soon as the final answer starts.
+- Desktop and Web use the Trace panel to copy the turn ID. The duplicate
+  title bar button has been removed.
 - Protocol-only changes select the relevant TLC current, fault and witness
   cases. First publication runs the complete TLC suite on the release source.
+- Desktop and Web apply the saved language and palette as soon as settings
+  arrive. The Projects sidebar waits for a successful listing before showing
+  its empty hint.
 - Goal continuation and scheduled checks commit their input before becoming
   recoverable. A failed start retains the schedule error without leaving a
   running turn.
@@ -56,6 +67,23 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Changed
 
+- Desktop and Web render cloud tool summaries as compact rows. The process
+  border is removed, with a left guide for child-agent details.
+- Desktop and wide Web windows (`>= 1120px`, where the side panel docks beside
+  the conversation) now preview workspace files in a non-blocking multi-tab
+  workbench inside the right-hand **Files** panel instead of a modal dialog,
+  keeping the conversation and composer usable side by side; narrower windows
+  (`< 1120px`) open an independent full-screen preview modal. Single-click
+  opens or reuses a preview tab immediately, double-click or pinning keeps
+  multiple tabs open, and arrow keys move focus and selection between file tabs.
+  A toggleable split file tree renders beside the preview whenever panel width
+  is at least `520px` (hiding automatically when clamped narrower), and the
+  toolbar adds scope-aware `@path` composer citation and full-screen expansion.
+  Citations preserve the directory selected when a project file was opened. The
+  docked panel reserves space for the conversation. Exiting full-screen preview
+  or closing a file with a focused control keeps keyboard focus inside the
+  workbench. The native desktop app offers **Show in file manager**, and Web
+  mode offers **Download**.
 - Settings uses one content column, grouping rhythm and control alignment across
   every category, with section glyphs beside the existing text names. Optional AI
   features switch inline; voice input and read aloud expand in place and stay on

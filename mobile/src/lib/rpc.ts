@@ -458,6 +458,7 @@ export type RemoteResponse = EngineStartup & {
   panel_transfer?: TaskPanelTransfer
   translation?: string
   side_chat_delta?: string
+  side_chat_replace?: boolean
   side_chat_answer?: string
   speech?: import("../../../frontend/src/lib/speech-types").SpeechSnapshot
   audio?: { audio_id: string; text?: string; mime?: string; size?: number; offset?: number; next?: number; data?: string; more?: boolean }

@@ -288,7 +288,7 @@ async function askSideChat(
   id: string,
   body: { question: string; quote?: string; quote_source?: SelectedMessageRef; history?: SideChatExchange[]; provider_id?: string; model?: string },
   signal: AbortSignal,
-  onDelta: (text: string) => void,
+  onDelta: (text: string, replace?: boolean) => void,
 ): Promise<{ answer: string }> {
   const res = await requestResponse(`/api/threads/${id}/side-chat`, {
     method: "POST",
@@ -300,7 +300,9 @@ async function askSideChat(
   let failure: ApiError | undefined
   await readSSE(res, (kind, data) => {
     if (answer !== undefined || failure || !data || typeof data !== "object") return
-    if (kind === "delta" && "text" in data && typeof data.text === "string") onDelta(data.text)
+    if (kind === "delta" && "text" in data && typeof data.text === "string") {
+      onDelta(data.text, "replace" in data && data.replace === true)
+    }
     if (kind === "done" && "answer" in data && typeof data.answer === "string") answer = data.answer
     if (kind === "error" && "error" in data && typeof data.error === "string") {
       const code = "code" in data && typeof data.code === "string" ? data.code : undefined

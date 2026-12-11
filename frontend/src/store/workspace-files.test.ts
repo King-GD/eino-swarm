@@ -29,5 +29,6 @@ test("a late project file listing cannot replace the active task listing", async
   await pending
   await Promise.resolve()
   expect(useApp.getState().workspace).toBe(task.workspace)
+  expect(useApp.getState().taskWorkspace).toBe(task.workspace)
   expect(useApp.getState().files.map(({ path }) => path)).toEqual(["task-result.md"])
 })

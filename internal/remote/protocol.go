@@ -226,6 +226,7 @@ type Response struct {
 	HostUpdateChallenge string             `json:"host_update_challenge,omitempty"`
 
 	SideChatDelta   string                  `json:"side_chat_delta,omitempty"`
+	SideChatReplace bool                    `json:"side_chat_replace,omitempty"`
 	SideChatAnswer  string                  `json:"side_chat_answer,omitempty"`
 	Translation     string                  `json:"translation,omitempty"`
 	ModelPolicy     *provider.ModelPolicy   `json:"model_policy,omitempty"`

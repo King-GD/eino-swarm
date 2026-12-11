@@ -1,0 +1,33 @@
+export const fileWorkbenchEn = {
+  "files.openTabs": "Open files",
+  "files.toggleTree": "Toggle file tree",
+  "files.treeButton": "Files",
+  "files.pinTab": "Pin {name}",
+  "files.closeTab": "Close {name}",
+  "files.tabActions": "More tab actions",
+  "files.closeOtherTabs": "Close other tabs",
+  "files.closeAllTabs": "Close all tabs",
+  "files.expandPreview": "Open full-screen preview",
+  "files.returnToWorkbench": "Return to side panel",
+  "files.expandedHint": "Viewing in full screen.",
+  "files.citePath": "Cite @path in message",
+  "files.citedToast": "Inserted {ref} into the message box",
+  "files.closePreview": "Close",
+} as const
+
+export const fileWorkbenchZh: { [K in keyof typeof fileWorkbenchEn]: string } = {
+  "files.openTabs": "已打开的文件",
+  "files.toggleTree": "展开或收起目录树",
+  "files.treeButton": "目录",
+  "files.pinTab": "固定 {name}",
+  "files.closeTab": "关闭 {name}",
+  "files.tabActions": "更多标签操作",
+  "files.closeOtherTabs": "关闭其他标签",
+  "files.closeAllTabs": "关闭全部标签",
+  "files.expandPreview": "全屏预览",
+  "files.returnToWorkbench": "返回右侧工作台",
+  "files.expandedHint": "正在全屏预览中。",
+  "files.citePath": "引用 @path 到输入框",
+  "files.citedToast": "已插入 {ref} 到输入框",
+  "files.closePreview": "关闭",
+}

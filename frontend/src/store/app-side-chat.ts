@@ -102,10 +102,10 @@ export const useSideChat = create<SideChatStore>((set, get) => ({
         quote_source: session.quoteSource,
         history: session.exchanges.slice(-HISTORY_PAIRS),
         ...session.model,
-      }, request.signal, (delta) => {
+      }, request.signal, (delta, replace) => {
         const current = get().session
         if (current?.request !== request) return
-        set({ session: { ...current, preview: (current.preview ?? "") + delta } })
+        set({ session: { ...current, preview: replace ? delta : (current.preview ?? "") + delta } })
       })
       const current = get().session
       // Closing, cancelling or changing tasks relinquishes this response,

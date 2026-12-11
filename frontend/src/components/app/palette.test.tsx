@@ -151,7 +151,14 @@ describe("Palette search", () => {
 
   it("reports a failed search and only offers matching local titles", async () => {
     vi.mocked(api.search).mockRejectedValue(new Error("offline"))
-    const callbacks = props({ threads: [thread({ title: "Orchard planning" }), thread({ id: "th_2", title: "Harbor log" })] })
+    const callbacks = props({
+      threads: [
+        thread({ title: "Orchard planning" }),
+        thread({ id: "th_2", title: "Harbor log" }),
+        // The missing final letter is present in the ID alone.
+        thread({ id: "th_d123456789abcdef", title: "Orchar notes" }),
+      ],
+    })
     const user = userEvent.setup()
     render(<Palette {...callbacks} />)
     await user.type(screen.getByPlaceholderText(placeholder), "orchard")
@@ -159,6 +166,7 @@ describe("Palette search", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(failure)
     expect(screen.getByRole("listbox")).toHaveAttribute("aria-busy", "false")
     expect(screen.getByRole("option", { name: /Orchard planning/ })).toBeVisible()
+    expect(screen.queryByText("Orchar notes")).not.toBeInTheDocument()
     expect(screen.queryByText("Harbor log")).not.toBeInTheDocument()
     expect(screen.queryByRole("option", { name: /New conversation/ })).not.toBeInTheDocument()
     expect(screen.queryByText(loading)).not.toBeInTheDocument()

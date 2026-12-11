@@ -47,6 +47,7 @@ const rowActionClass =
  *  the name turns a directory into a catalogue. */
 export function ProjectList({
   projects,
+  showEmptyHint,
   threadsByProject,
   expanded,
   activeId,
@@ -72,6 +73,7 @@ export function ProjectList({
   onToggleSection,
 }: {
   projects: Project[]
+  showEmptyHint?: boolean
   threadsByProject: Record<string, Thread[]>
   expanded: Record<string, boolean>
   activeId?: string
@@ -147,7 +149,7 @@ export function ProjectList({
         ))}
       </div>
 
-      {projects.length === 0 ? (
+      {showEmptyHint && projects.length === 0 ? (
         <p className={cn(chromeTypeClass, "px-(--sidebar-row-px) py-3 text-sidebar-foreground/70")}>
           {t("projects.empty")}
         </p>

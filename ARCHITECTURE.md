@@ -85,12 +85,20 @@ that conversation, including recent task evidence, project notes and the
 skill index, and makes an independently cancelable model call. A text
 selection can identify one saved message by turn and event sequence. The
 snapshot reads its bounded text within the same conversation, independently
-of the recent transcript window. That call may
-only search the same task record and read one recorded skill.
+of the recent transcript window. The model can answer from that reference or
+request one batch of up to four read-only searches and recorded-skill reads.
+When a lookup is needed, the engine passes the results as quoted reference data
+in one fresh, tool-free answer request. The question stays last and the final
+request carries no provider-specific tool-call history.
 The PC panel can override the model for its own request. The phone panel uses
-the task's model. Both receive answer deltas over the side request and commit
-local history on the final answer. The engine shares a four-request admission
-limit across both transports. A LinkPump admits one side question at a time.
+the task's model. With no selected or global thinking level, the engine uses
+thinking off when the model advertises it. Both clients receive answer deltas
+and commit local history on the final answer. When a provider streams prose
+before asking for a lookup, the first chunk of the final answer replaces that
+preview. A recognized output cap can finish with an explicitly clipped text
+answer if usable text arrived without a pending tool call. The engine shares a
+four-request admission limit across both transports. A LinkPump admits one side
+question at a time.
 There is no side-chat write path into the turn runtime, durable transcript,
 event bus, follow-up queue or schedule controls. Isolated provider recovery
 keeps the side call out of the main task's service-health state. A panel
@@ -158,7 +166,10 @@ project management write invalidates the sidebar catalog through the engine's
 `projects_revision` in `GET /api/meta`. The existing foreground sidebar poll
 reads `GET /api/projects` when it sees a revision it has yet to apply. It
 keeps the current selection when that project still exists and retries an
-unsuccessful background read on the next tick.
+unsuccessful background read on the next tick. During Desktop and Web startup,
+the frontend applies the locale and appearance from `GET /api/meta` as soon as
+that response arrives. The project sidebar shows the empty hint after its first
+successful listing.
 
 The launcher prepares the checkout frontend before discovering or handing off
 an existing engine, while that engine continues serving. A preparation failure
@@ -2963,6 +2974,22 @@ so a long invocation is readable, with stdout underneath.
 A `read` of a source file uses the same token colours, chosen from the
 path suffix (`frontend/src/lib/source-highlight.ts`); markdown still
 renders as prose, and an unknown suffix stays plain numbered lines.
+Workspace file previews share one renderer (`FilePreviewPane` in
+`frontend/src/components/app/file-preview.tsx`) across two presentation
+surfaces coordinated by `frontend/src/components/app/workspace-file-preview.tsx`:
+on wide desktop/Web layouts (`>= 1120px`, matching the docked side-panel
+breakpoint), opening a file from `FilesTab` or a transcript path button populates
+conversation-scoped tabs in `frontend/src/store/workspace-workbench.ts` and
+renders inline inside `frontend/src/components/app/file-workbench.tsx` without
+blocking the composer; narrower viewports (`< 1120px`) and explicit full-screen
+expansion render `FilePreviewDialog`. Each tab freezes its API `FileLocation`
+(`scope` and listing `root` token) separately from any project `citeRoot`
+directory string used to format `@path` composer citations, and `removeWorkspaceFile`
+(`frontend/src/store/workspace-files.ts`) closes matching previews after deletion.
+`frontend/src/lib/panel-width.ts` clamps the docked right panel against the
+measured sidebar width so the conversation retains at least `360px`, and derives
+split directory-tree visibility purely from `panelWidth >= 520px` and the user's
+`treeOpen` preference.
 `ToolInvokableDefer` can turn a Go error into `error: …` text with `err=nil`;
 `exec` can also succeed as JSON with `failed: true` / a non-zero `exit_code`.
 The UI treats both as a red error, not a grey success.

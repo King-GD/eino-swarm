@@ -17,6 +17,7 @@ import { backupZh } from "./messages-backup-zh"
 import { graphZh } from "./messages-graph"
 import { distillZh } from "./messages-distill"
 import { goalZh } from "./messages-goal"
+import { fileWorkbenchZh } from "./messages-file-workbench"
 
 import type { en } from "./messages-en"
 
@@ -39,6 +40,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   ...desktopAccountZh,
   ...remoteLoginZh,
   ...draftZH,
+  ...fileWorkbenchZh,
   "startup.failed": "有 {failed} 个会话恢复失败，请查看 Trace 或日志。",
   "startup.restoring": "正在恢复未完成任务 {completed}/{total}",
   ...generationZh,
@@ -82,7 +84,6 @@ export const zh: { [K in keyof typeof en]: string } = {
   "header.togglePanel": "切换侧栏",
   "header.terminal": "打开终端",
   "header.terminalDisabled": "先打开一个会话或项目",
-  "header.copyTurn": "复制回合 id — `zwai trace <id>` 可回放",
   "header.reconnecting": "重连中",
   "header.lostStreamDesktop":
     "与应用的事件流断开。会自行重试并补上漏掉的事件。",
@@ -396,12 +397,12 @@ export const zh: { [K in keyof typeof en]: string } = {
   "files.loading": "正在读取文件…",
   "files.loadingDir": "正在读取这个目录…",
   "files.emptyFile": "这是一个空文件。",
-  "files.invalidImage": "无法显示此图片，请下载后查看原文件。",
-  "files.tooLarge": "文件超过 8 MiB 预览上限，请下载后查看内容。",
-  "files.unsupported": "暂不支持预览此文件类型或编码，请下载后查看内容。",
-  "files.audioError": "无法播放此音频，可下载后用其他应用打开。",
+  "files.invalidImage": "无法显示此图片。",
+  "files.tooLarge": "文件超过 8 MiB 预览上限。",
+  "files.unsupported": "暂不支持预览此文件类型或编码。",
+  "files.audioError": "无法播放此音频。",
   "files.play": "播放",
-  "files.videoError": "无法播放此视频，可下载后用其他应用打开。",
+  "files.videoError": "无法播放此视频。",
   "files.previous": "上一个",
   "files.next": "下一个",
   "files.sheets": "工作表",
@@ -518,6 +519,8 @@ export const zh: { [K in keyof typeof en]: string } = {
   "nav.projects": "项目",
   "nav.chats": "对话",
 
+  "tool.workspace": "工作区",
+  "tool.copyCommand": "复制命令",
   "tool.running": "运行中…",
   "tool.noOutput": "（无输出）",
   "tool.emptyFile": "（空文件）",

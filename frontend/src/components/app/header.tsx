@@ -1,7 +1,6 @@
 import { Folder, MessageSquare, PanelLeft, PanelRight, SquareTerminal, WifiOff } from "lucide-react"
 import { useEffect, useLayoutEffect, useState, type RefObject } from "react"
 
-import { CopyButton } from "@/components/app/copy-button"
 import { AskMark } from "@/components/app/ask-mark"
 import { WaitMark } from "@/components/app/wait-mark"
 import { Badge } from "@/components/ui/badge"
@@ -187,17 +186,6 @@ export function Header({
             {t("header.idle")}
           </Badge>
         )}
-
-        {!scheduled && status.turn_id ? (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <CopyButton text={status.turn_id} />
-            </TooltipTrigger>
-            <TooltipContent>
-              {t("header.copyTurn")}
-            </TooltipContent>
-          </Tooltip>
-        ) : null}
 
         {!connected ? (
           <Tooltip>

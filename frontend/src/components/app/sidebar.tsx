@@ -49,6 +49,7 @@ export function Sidebar({
   onToggleTheme,
   onToggleLocale,
   projects,
+  projectsLoaded,
   selectedProjectId,
   onSelectProject,
   onNewProject,
@@ -77,6 +78,7 @@ export function Sidebar({
   onToggleTheme: () => void
   onToggleLocale: () => void
   projects: Project[]
+  projectsLoaded: boolean
   selectedProjectId?: string
   onSelectProject: (id?: string) => void
   onNewProject: () => void
@@ -201,6 +203,7 @@ export function Sidebar({
               ) : null}
               <ProjectList
                 projects={projects}
+                showEmptyHint={projectsLoaded}
                 threadsByProject={buckets.byProject}
                 expanded={openByProject}
                 activeId={currentId}

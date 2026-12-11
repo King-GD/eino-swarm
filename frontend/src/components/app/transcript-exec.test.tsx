@@ -64,7 +64,8 @@ describe("Transcript exec rows", () => {
       />,
     )
     expect(screen.queryByTestId("shell-command")).not.toBeInTheDocument()
-    expect(screen.getByTestId("shell-command-preview")).toHaveTextContent(command)
+    expect(screen.getByTestId("shell-command-preview")).toHaveTextContent(command.split(" && ")[1])
+    expect(screen.getByTitle("/tmp/workspace/pkg")).toHaveTextContent("· /tmp/workspace/pkg")
     expect(screen.getByTestId("shell-command-preview").className).toMatch(/\btruncate\b/)
     fireEvent.click(screen.getByRole("button", { name: /exec/ }))
     const cmd = screen.getByTestId("shell-command")

@@ -269,7 +269,26 @@ describe("Workspace file preview", () => {
   it("keeps download available when a document cannot be parsed", async () => {
     vi.mocked(readFilePreview).mockResolvedValue({ kind: "document", format: "docx", bytes: new Uint8Array([1, 2, 3]) })
     preview("broken.docx")
-    expect(await screen.findByText("Preview is unavailable for this file type or encoding. Download it to view the content.")).toBeInTheDocument()
+    expect(await screen.findByText("Preview is unavailable for this file type or encoding.")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Download" })).toBeInTheDocument()
+  })
+
+  it("explains unavailable desktop previews and offers the file manager", async () => {
+    const prev = window.location.search
+    window.history.replaceState({}, "", "?shell=desktop")
+    try {
+      vi.mocked(readFilePreview)
+        .mockResolvedValueOnce({ kind: "download", reason: "unsupported" })
+        .mockResolvedValueOnce({ kind: "download", reason: "too-large" })
+      render(<FilePreviewDialog {...base} canReveal />)
+      expect(await screen.findByText("Preview is unavailable for this file type or encoding.")).toBeInTheDocument()
+      await userEvent.click(screen.getByRole("button", { name: "Refresh" }))
+      expect(await screen.findByText("This file exceeds the 8 MiB preview limit.")).toBeInTheDocument()
+      expect(screen.queryByRole("link", { name: "Download" })).not.toBeInTheDocument()
+      await userEvent.click(screen.getByRole("button", { name: "Show file in file manager" }))
+      expect(base.onReveal).toHaveBeenCalledWith(base.path)
+    } finally {
+      window.history.replaceState({}, "", prev || "/")
+    }
   })
 })

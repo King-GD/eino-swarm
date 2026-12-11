@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { execCommand, summariseToolCall, toolRowSummary, viewTool } from "./tool-view"
+import { execCommand, execPreview, summariseToolCall, toolRowSummary, viewTool } from "./tool-view"
 
 describe("summariseToolCall", () => {
   it("shows the command, not the JSON envelope", () => {
@@ -353,5 +353,40 @@ describe("file change view", () => {
     )
     expect(view.diff?.added).toBe(1)
     expect(view.body).toBe("")
+  })
+})
+
+describe("execPreview", () => {
+  it.each([
+    ['cd "/tmp/task root" && make check', "make check", undefined],
+    ["cd -- '/tmp/task root/nested dir' && make check", "make check", "./nested dir"],
+    ["cd ./nested && make check", "make check", "./nested"],
+    ["cd nested && make check", "make check", "nested"],
+    ["cd /tmp/task-other && make check", "make check", "/tmp/task-other"],
+    ['cd "$HOME" && make check', 'cd "$HOME" && make check', undefined],
+    ["cd - && make check", "cd - && make check", undefined],
+    ["cd /tmp/task && # comment", "cd /tmp/task && # comment", undefined],
+    ["cd /tmp/task || make check", "cd /tmp/task || make check", undefined],
+  ])("previews %s", (command, action, directory) => {
+    expect(execPreview(command, "{}", "/tmp/task root")).toEqual({ command: action, directory })
+  })
+
+  it("retains a relative cd when the call has a separate working directory", () => {
+    expect(execPreview("cd ./nested && make check", '{"cwd":"frontend"}', "/tmp/task")).toEqual({
+      command: "cd ./nested && make check", directory: "frontend",
+    })
+  })
+
+  it("keeps POSIX backslashes literal and recognizes Windows separators", () => {
+    expect(execPreview("pwd", JSON.stringify({ cwd: "/tmp/task\\nested" }), "/tmp/task").directory)
+      .toBe("/tmp/task\\nested")
+    expect(execPreview("pwd", JSON.stringify({ cwd: "C:\\task/nested" }), "C:\\task").directory)
+      .toBe("./nested")
+  })
+
+  it("shows the explicit cwd after the command", () => {
+    expect(execPreview("make check", '{"cwd":"frontend"}', "/tmp/task")).toEqual({
+      command: "make check", directory: "frontend",
+    })
   })
 })

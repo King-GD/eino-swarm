@@ -30,6 +30,7 @@ import {
   emptyWorkspaceFiles,
   ensureWorkspaceDir,
   refreshWorkspaceFiles,
+  removeWorkspaceFile,
   resetWorkspaceFileLoads,
   searchWorkspaceFiles,
 } from "@/store/workspace-files"
@@ -123,6 +124,7 @@ export interface AppState extends ScheduleSlice {
   loadedFileDirs: string[]
   fileDirErrors: Record<string, string>
   workspace: string
+  taskWorkspace?: string
   fileScope: FileScope
   fileView?: FileView
   usage?: UsageSnapshot
@@ -267,20 +269,22 @@ export const useApp = create<AppState>((set, get, store) => ({
     startPresence(api, desktopShell() ? "desktop" : "web")
     try {
       const [meta, models, threads] = await Promise.all([
-        api.meta(),
+        api.meta().then((meta) => {
+          if (meta.ui) {
+            get().setAppearance(normalizeAppearance(meta.ui), { persist: false })
+          }
+          const locale = meta.ui?.locale || meta.locale
+          if (locale) {
+            get().setLocale(normalizeLocalePref(locale), { persist: false })
+          }
+          return meta
+        }),
         api.models(),
         api.threads(),
         useProjects.getState().refresh(),
       ])
       set({ meta, ...modelCatalog(models), threads })
       await get().refreshSchedules()
-      if (meta.ui) {
-        get().setAppearance(normalizeAppearance(meta.ui), { persist: false })
-      }
-      const locale = meta.ui?.locale || meta.locale
-      if (locale) {
-        get().setLocale(normalizeLocalePref(locale), { persist: false })
-      }
       // Home page on launch. Nothing is selected: sidebar order is not
       // a remembered conversation.
       const recovery = explicitComposerRecovery(window.location.search)
@@ -887,16 +891,7 @@ export const useApp = create<AppState>((set, get, store) => ({
   ensureFileDir: (dir) => ensureWorkspaceDir(get, set, dir),
   searchFiles: (query) => searchWorkspaceFiles(get, query),
 
-  removeFile: async (path) => {
-    const { activeId: id, fileScope: scope, fileView } = get()
-    if (!id || scope === "project") return
-    try {
-      await api.deleteFile(id, path, { scope, root: fileView?.root })
-      await get().refreshFiles()
-    } catch (e) {
-      set({ error: message(e) })
-    }
-  },
+  removeFile: (path) => removeWorkspaceFile(get, (error) => set({ error }), path),
 
   setTheme: (theme) => {
     try {

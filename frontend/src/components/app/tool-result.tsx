@@ -1,5 +1,6 @@
 import { useRef } from "react"
 
+import { CopyButton } from "@/components/app/copy-button"
 import { EditDiffView } from "@/components/app/edit-diff"
 import { MemoMarkdown } from "@/components/app/markdown"
 import { ShellCommand } from "@/components/app/shell-command"
@@ -43,7 +44,12 @@ export function ToolResultBody({
         view.failed ? "border-destructive" : "border-border"
       }`}
     >
-      {command ? <ShellCommand command={command} /> : null}
+      {command.trim() ? (
+        <div className="flex items-start gap-1">
+          <div className="min-w-0 flex-1"><ShellCommand command={command} /></div>
+          <CopyButton text={command} aria-label={t("tool.copyCommand")} />
+        </div>
+      ) : null}
       {mcpProgress !== undefined ? (
         <div data-testid="mcp-tool-progress" className="space-y-2">
           <p className="text-muted-foreground">
