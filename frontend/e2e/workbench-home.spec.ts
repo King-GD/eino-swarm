@@ -1,16 +1,6 @@
 import { expect, test, type Page } from "@playwright/test"
 
-// The theme lives in config.yaml and every spec shares one engine, so a theme
-// another case saved would override this page's localStorage. Pin it in
-// /api/meta as well.
-async function pinTheme(page: Page, theme: "light" | "dark" | "system", ui: Record<string, string> = {}) {
-  await page.addInitScript(mode => localStorage.setItem("zwai.theme", mode), theme)
-  await page.route("**/api/meta", async route => {
-    const response = await route.fetch()
-    const meta = await response.json()
-    await route.fulfill({ response, json: { ...meta, ui: { ...meta.ui, ...ui, theme } } })
-  })
-}
+import { pinTheme } from "./theme"
 
 for (const hasProjects of [true, false]) {
   test(`home applies appearance while the ${hasProjects ? "populated" : "empty"} project list loads`, async ({ page, request }) => {

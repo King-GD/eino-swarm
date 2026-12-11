@@ -5,6 +5,10 @@ import { expect, test, type Page } from "@playwright/test"
 import { zipStore } from "../src/lib/documents/zip-store"
 import { previewAudioBytes } from "./fixtures/preview-audio"
 import { freshConversation, openConversationList, openFiles, openSidePanel, send, waitForIdle } from "./session"
+import { restoreServerThemeAfterEach } from "./theme"
+
+// The Markdown preview case switches to dark through the app menu.
+restoreServerThemeAfterEach()
 
 const imageBytes = readFileSync(new URL("./fixtures/preview-landscape.png", import.meta.url))
 

@@ -1,6 +1,10 @@
 import { expect, test, type Locator, type Page, type WebSocket } from "@playwright/test"
 
 import { freshConversation } from "./session"
+import { restoreServerThemeAfterEach } from "./theme"
+
+// The appearance cases end on an explicit Light or Dark saved on the server.
+restoreServerThemeAfterEach()
 
 type ThemeChoice = "Light" | "Dark" | "Match the system"
 

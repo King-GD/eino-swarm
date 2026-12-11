@@ -1,6 +1,8 @@
 import { expect, test, type Page } from "@playwright/test"
 import { readFileSync } from "node:fs"
 
+import { expectTheme, followSystemTheme } from "./theme"
+
 const source = readFileSync(new URL("../../internal/desktop/recovery_cover.go", import.meta.url), "utf8")
 const generated = source.match(/const recoveryCoverScript = `([\s\S]*?)`/)
 if (!generated) throw new Error("the native corner background script is missing")
@@ -154,6 +156,9 @@ test("the native cover follows the FOFA settings corner across both theme change
   const settings = await request.get("/api/settings")
   expect(settings.ok()).toBe(true)
   const originalUI = (await settings.json()).settings.ui
+  // The corner is expected to return to the dark start, so follow the dark
+  // system rather than any theme another case saved on the shared engine.
+  await followSystemTheme(page)
   await page.emulateMedia({ colorScheme: "dark" })
   await page.goto("/?shell=desktop")
   await expect(page.locator("header").first()).toBeVisible()
@@ -164,6 +169,7 @@ test("the native cover follows the FOFA settings corner across both theme change
     await page.reload()
     await expect(page.locator("html")).toHaveAttribute("data-palette", "fofa")
     await expect(page.locator("header").first()).toBeVisible()
+    await expectTheme(page, "dark")
     const initial = await cornerColour(page)
     expect(await startCoverNotifications(page)).toEqual(initial)
     const notices: CoverNotice[] = []

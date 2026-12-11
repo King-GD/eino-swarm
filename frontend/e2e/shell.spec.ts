@@ -5,6 +5,10 @@ import { join } from "node:path"
 
 import { readComposerPlate } from "./composer-plate"
 import { freshConversation, send, waitForIdle } from "./session"
+import { restoreServerThemeAfterEach } from "./theme"
+
+// "switches theme and remembers it" saves the toggled theme on the server.
+restoreServerThemeAfterEach()
 
 test("launch with an existing conversation stays on the home page", async ({
   page,
