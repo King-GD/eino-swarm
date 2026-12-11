@@ -97,7 +97,7 @@ html[data-palette=fofa] { --wb-ink: hsl(var(--accent-text)); --wb-search-icon: h
 [data-composer-stage] { container-type: inline-size; }
 .wb-home-earth {
   position: absolute; grid-area: 3 / 1; place-self: end center;
-  height: max(0px, calc(100% - 76px)); max-height: min(360px, 44cqw); aspect-ratio: 2.4;
+  height: max(0px, calc(100% - 76px)); max-height: min(360px, 44cqw, calc(100cqw / 2.4)); aspect-ratio: 2.4;
   min-height: 0; overflow: hidden; pointer-events: none;
   mask-image: radial-gradient(ellipse 58% 88% at 50% 100%, #000 44%, transparent 94%);
 }

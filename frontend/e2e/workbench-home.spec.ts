@@ -215,6 +215,19 @@ for (const theme of ["light", "dark"] as const) {
     const earthBox = (await earth.boundingBox())!
     const ideasBox = (await stage.locator(".wb-ideas").boundingBox())!
     expect(earthBox.y).toBeGreaterThanOrEqual(ideasBox.y + ideasBox.height)
+    // 887x1176 is tall and narrow, and below COMPACT_WORKSPACE_MAX the sidebar
+    // sits on its rail. The earth's height cap must respect its 2.4 aspect
+    // ratio against the available width, or the workspace scrolls sideways.
+    await expect.poll(() => page.evaluate(() => {
+      const stage = document.querySelector<HTMLElement>("[data-testid='composer-stage']")
+      const earth = stage?.querySelector<HTMLElement>(".wb-home-earth")
+      if (!stage || !earth) return null
+      const scrollers = [document.documentElement, document.querySelector<HTMLElement>(".wb-conversation-surface"), stage]
+      return {
+        overflow: scrollers.map(el => el ? el.scrollWidth - el.clientWidth : null),
+        earthInside: Math.ceil(earth.getBoundingClientRect().right) <= Math.ceil(stage.getBoundingClientRect().right),
+      }
+    }), { message: "FOFA home must not overflow horizontally at 887x1176" }).toEqual({ overflow: [0, 0, 0], earthInside: true })
     await page.screenshot({ path: info.outputPath(`home-${theme}.png`), animations: "disabled" })
     expect(earthRequests).toEqual([expect.stringContaining(`fofa-earth-${theme}-`)])
     await stage.locator(".wb-idea").first().click()
