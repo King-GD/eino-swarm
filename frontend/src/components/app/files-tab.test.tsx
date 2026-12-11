@@ -292,4 +292,26 @@ describe("Files tab", () => {
     expect(screen.queryByRole("treeitem", { name: "other.md" })).not.toBeInTheDocument()
     await waitFor(() => expect(onSearch).toHaveBeenCalledWith("hidden"))
   })
+
+  it("hides the row download link in the native desktop shell", () => {
+    const prev = window.location.search
+    window.history.replaceState({}, "", "?shell=desktop")
+    try {
+      renderTab([entry("readme.md")])
+      const row = screen.getByRole("treeitem", { name: "readme.md" })
+      expect(within(row).queryByTitle("Download")).not.toBeInTheDocument()
+      expect(within(row).getByTitle("Delete")).toBeInTheDocument()
+    } finally {
+      window.history.replaceState({}, "", prev || "/")
+    }
+  })
+
+  it("does not bubble double-clicks on row Download or Delete controls to open a preview", () => {
+    renderTab([entry("readme.md")])
+    const row = screen.getByRole("treeitem", { name: "readme.md" })
+    const download = within(row).getByTitle("Download")
+    download.addEventListener("click", (e) => e.preventDefault())
+    fireEvent.doubleClick(download)
+    expect(screen.queryByTestId("file-preview")).not.toBeInTheDocument()
+  })
 })

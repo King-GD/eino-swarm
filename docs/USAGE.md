@@ -856,10 +856,32 @@ Existing project conversations use their original shared folder and links.
 Renaming or moving a new task, or editing its project's workdir, does not move
 its files. Deletion only cleans up app-managed task files; external workdirs
 and their tasks stay on disk. The **Files** tab is a collapsible tree: filter at
-the top, directories expand, download on hover. In the desktop app the toolbar
+the top, directories expand, download on hover in Web mode (the native desktop
+app hides browser download buttons and keeps **Show in file manager** because
+files are already local). In the desktop app the toolbar
 opens the workspace in the file manager. The selected directory keeps a button
-to open that folder. Click a file or press Enter to preview it. The same
-preview opens from a workspace path in an answer. HTML opens in
+to open that folder. Click a file or press Enter to preview it in the right-hand
+**Files** workbench without blocking the conversation or composer. Below
+1120 px, opening a file uses an independent full-screen preview modal (and
+shrinking below 1120 px while actively reading an inline preview keeps that
+file visible in a modal without popping up hidden background tabs). Single-click
+reuses an italic preview tab immediately; double-clicking a file, clicking the
+pin icon, or double-clicking a tab pins it so multiple files stay open side by
+side in the tab strip. Left and Right move focus and selection between file
+tabs. Inside the workbench, `⌘W`／`Ctrl+W` closes the current file. If closing
+or pinning removes the focused control, focus moves to the selected tab or back
+to the tree after the last file closes. The tab strip also supports wheel
+scrolling and middle-click close. Use the **Files** toggle on the tab strip to
+show or hide the split directory tree beside the preview whenever the panel is
+at least 520 px wide (narrower panels hide the split tree automatically so the
+preview stays readable). **Cite `@path`** inserts a path into the composer.
+Task files use workspace-relative paths. A project file uses the project
+directory selected when that file was opened. **Open full-screen preview**
+expands into the modal (pressing `Esc` returns focus into the workbench with
+open tabs intact). The right panel auto-widens for reading, remembers its
+dragged width, and leaves at least 360 px for the conversation when docked. It
+restores its compact width once all file tabs are closed.
+The same preview opens from a workspace path in an answer. HTML opens in
 a sandbox without access to the app origin and can switch back to source. CSV
 and TSV open as tables. DOCX, XLSX, PPTX, and EPUB show their saved package
 content. SVG stays source. Images offer zoom, actual size, and fit to window.
@@ -872,7 +894,8 @@ upload and delete also start a new scan.
 
 Open a supported audio or video file and select **Play** to stream it. Use
 the playback controls to pause or seek. M4A opens in the audio player.
-**Download** saves the original file.
+In Web mode, **Download** saves the original file. In the native desktop app,
+**Show in file manager** opens the location of the local file.
 
 The title-bar terminal (⌘J, and every click on the icon) starts a real shell
 in the task's `work/` directory, matching the agents. The project terminal

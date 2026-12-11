@@ -13,7 +13,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react"
 
 import { CopyButton } from "@/components/app/copy-button"
 import { ConfirmDeleteDialog } from "@/components/app/confirm-delete-dialog"
@@ -26,6 +26,8 @@ import { api } from "@/lib/api"
 import {
   buildFileTree,
   fileKind,
+  fileListingCiteRoot,
+  fileListingLocation,
   fileTreeKey,
   initialExpanded,
   pruneExpanded,
@@ -35,8 +37,68 @@ import {
   type FileTreeNode,
 } from "@/lib/file-tree"
 import type { FileEntry, FileLocation, FileScope, FileView } from "@/lib/types"
+import { desktopShell } from "@/lib/shell"
+import { isWorkbenchViewport } from "@/lib/panel-width"
 import { cn, formatBytes } from "@/lib/utils"
 import { useT } from "@/lib/use-t"
+
+const SHIFTED_DBLCLICK_MS = 500
+const SHIFTED_DBLCLICK_RADIUS_PX = 8
+
+/** The first preview moves the tree under the cursor. Keep a double-click
+ * tied to the file the user targeted on the first click. */
+function armShiftedDoubleClickPin(options: {
+  x: number
+  y: number
+  firstRow: DOMRectReadOnly
+  onPin: () => void
+}): () => void {
+  if (typeof window === "undefined") return () => {}
+  const armedAt = performance.now()
+  let swallowFollowup = false
+
+  const cleanup = () => {
+    window.clearTimeout(timer)
+    window.removeEventListener("mousedown", onMouseDown, true)
+    window.removeEventListener("mouseup", onFollowup, true)
+    window.removeEventListener("click", onFollowup, true)
+    window.removeEventListener("dblclick", onFollowup, true)
+  }
+
+  const onMouseDown = (e: MouseEvent) => {
+    const withinWindow =
+      e.button === 0 &&
+      e.detail >= 2 &&
+      performance.now() - armedAt <= SHIFTED_DBLCLICK_MS &&
+      Math.hypot(e.clientX - options.x, e.clientY - options.y) <= SHIFTED_DBLCLICK_RADIUS_PX
+    const { left, right, top, bottom } = options.firstRow
+    // Nearby clicks across the original row boundary are separate selections.
+    const withinFirstRow = e.clientX >= left && e.clientX < right && e.clientY >= top && e.clientY < bottom
+    if (swallowFollowup || !withinWindow || !withinFirstRow) {
+      cleanup()
+      return
+    }
+    options.onPin()
+    swallowFollowup = true
+    e.preventDefault()
+    e.stopPropagation()
+  }
+
+  const onFollowup = (e: MouseEvent) => {
+    if (!swallowFollowup || (e.type === "click" && e.detail === 0)) return
+    e.preventDefault()
+    e.stopPropagation()
+    // A dblclick can still target the shifted row after its click was canceled.
+    if (e.type === "dblclick") cleanup()
+  }
+
+  const timer = window.setTimeout(cleanup, SHIFTED_DBLCLICK_MS)
+  window.addEventListener("mousedown", onMouseDown, true)
+  window.addEventListener("mouseup", onFollowup, true)
+  window.addEventListener("click", onFollowup, true)
+  window.addEventListener("dblclick", onFollowup, true)
+  return cleanup
+}
 
 const kindClass: Record<FileKind, string> = {
   folder: "text-file-folder",
@@ -57,6 +119,8 @@ export function FilesTab({
   canReveal,
   loadedDirs,
   dirErrors,
+  activePath,
+  compact = false,
   onUpload,
   onDelete,
   onRefresh,
@@ -73,6 +137,8 @@ export function FilesTab({
   canReveal: boolean
   loadedDirs?: readonly string[]
   dirErrors?: Record<string, string>
+  activePath?: string
+  compact?: boolean
   onUpload: (files: File[]) => Promise<unknown>
   onDelete: (path: string) => void
   onRefresh: () => void
@@ -84,10 +150,17 @@ export function FilesTab({
   const openWorkspaceFile = useWorkspaceFileOpen()
   const project = fileScope === "project"
   const isolated = !project && Boolean(fileView?.isolated)
-  const location: FileLocation | undefined = project || fileView?.root ? { scope: fileScope, root: fileView?.root } : undefined
+  const location = fileListingLocation(fileScope, fileView)
+  const citeRoot = fileListingCiteRoot(fileScope, workspace)
   const inputRef = useRef<HTMLInputElement>(null)
   const treeRef = useRef<HTMLDivElement>(null)
   const userTouched = useRef(false)
+  const lastClickedPath = useRef<string | undefined>(undefined)
+  const shiftedDblClickCleanup = useRef<(() => void) | null>(null)
+  const clearShiftedDblClick = () => {
+    shiftedDblClickCleanup.current?.()
+    shiftedDblClickCleanup.current = null
+  }
   const [filter, setFilter] = useState("")
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
   const [focused, setFocused] = useState<string>()
@@ -111,11 +184,19 @@ export function FilesTab({
   const filtering = query.length > 0
 
   useEffect(() => {
+    clearShiftedDblClick()
+    lastClickedPath.current = undefined
     userTouched.current = false
     setFilter("")
     setFocused(undefined)
+    setDoomed(undefined)
     setPreview(undefined)
-  }, [threadId])
+    setHits(undefined)
+    setSearching(false)
+    setSearchError("")
+  }, [threadId, fileScope, fileView?.root])
+
+  useEffect(() => () => clearShiftedDblClick(), [])
 
   useEffect(() => {
     if (!userTouched.current) {
@@ -167,12 +248,38 @@ export function FilesTab({
     setExpanded((prev) => toggleExpanded(prev, path))
   }
 
-  const openFile = (path: string) => {
+  const openFileNow = (path: string, pin = false) => {
     if (openWorkspaceFile) {
-      void openWorkspaceFile(path, { listed: true, location, returnFocus: treeRef.current })
+      void openWorkspaceFile(path, { listed: true, location, citeRoot, pin, returnFocus: treeRef.current })
       return
     }
     if (threadId) setPreview({ threadId, path })
+  }
+
+  const openFile = (path: string, pin = false) => {
+    clearShiftedDblClick()
+    openFileNow(path, pin)
+  }
+
+  const handleRowClickOpen = (path: string, event: ReactMouseEvent<HTMLDivElement>) => {
+    const sameRowRepeat = event.detail >= 2 && lastClickedPath.current === path
+    const firstRow = event.detail === 1 &&
+      !compact &&
+      openWorkspaceFile &&
+      typeof window !== "undefined" &&
+      isWorkbenchViewport(window.innerWidth)
+      ? event.currentTarget.getBoundingClientRect()
+      : undefined
+    lastClickedPath.current = path
+    openFile(path, sameRowRepeat)
+    if (firstRow) {
+      shiftedDblClickCleanup.current = armShiftedDoubleClickPin({
+        x: event.clientX,
+        y: event.clientY,
+        firstRow,
+        onPin: () => openFileNow(path, true),
+      })
+    }
   }
 
   return (
@@ -204,12 +311,14 @@ export function FilesTab({
           />
           <Button
             variant="ghost"
-            size="sm"
-            className="gap-1.5"
+            size={compact ? "icon-sm" : "sm"}
+            className={compact ? undefined : "gap-1.5"}
+            title={t("files.upload")}
+            aria-label={t("files.upload")}
             onClick={() => inputRef.current?.click()}
           >
             <Upload />
-            {t("files.upload")}
+            {compact ? null : t("files.upload")}
           </Button>
           </> : null}
           <Button variant="ghost" size="icon-sm" onClick={onRefresh} title={t("files.refresh")}>
@@ -301,6 +410,7 @@ export function FilesTab({
                   depth={depth}
                   open={expanded.has(node.path)}
                   focused={focused === node.path}
+                  active={!node.dir && activePath === node.path}
                   threadId={threadId}
                   location={location}
                   label={section ? t(section) : project && node.path === ".zwai-tasks" ? t("files.tasksFolder") : node.name}
@@ -308,6 +418,7 @@ export function FilesTab({
                   canReveal={canReveal}
                   onFocus={setFocused}
                   onToggle={applyToggle}
+                  onClickFile={handleRowClickOpen}
                   onOpen={openFile}
                   onReveal={onReveal}
                   onDelete={project ? undefined : setDoomed}
@@ -369,6 +480,7 @@ function FileRow({
   depth,
   open,
   focused,
+  active = false,
   threadId,
   location,
   label,
@@ -376,6 +488,7 @@ function FileRow({
   canReveal,
   onFocus,
   onToggle,
+  onClickFile,
   onOpen,
   onReveal,
   onDelete,
@@ -384,6 +497,7 @@ function FileRow({
   depth: number
   open: boolean
   focused: boolean
+  active?: boolean
   threadId?: string
   location?: FileLocation
   label: string
@@ -391,11 +505,13 @@ function FileRow({
   canReveal: boolean
   onFocus: (path: string) => void
   onToggle: (path: string) => void
-  onOpen: (path: string) => void
+  onClickFile: (path: string, event: ReactMouseEvent<HTMLDivElement>) => void
+  onOpen: (path: string, pin?: boolean) => void
   onReveal: (path?: string) => void
   onDelete?: (path: string) => void
 }) {
   const t = useT()
+  const showDownload = !desktopShell()
   const expanded = node.dir ? filtering || open : undefined
   const title = node.dir
     ? node.path
@@ -409,15 +525,23 @@ function FileRow({
       aria-level={depth + 1}
       aria-selected={focused}
       data-path={node.path}
+      data-active={active ? "true" : undefined}
       className={cn(
         "group flex h-7 cursor-default items-center gap-1 rounded-md pr-1 text-[13px] hover:bg-accent/60",
         focused && "bg-accent",
+        active && !focused && "bg-primary/10 text-foreground",
+        active && "font-medium",
       )}
       style={{ paddingLeft: 6 + depth * 12 }}
-      onClick={() => {
+      onClick={(e) => {
         onFocus(node.path)
         if (node.dir) onToggle(node.path)
-        else onOpen(node.path)
+        else onClickFile(node.path, e)
+      }}
+      onDoubleClick={() => {
+        if (node.dir) return
+        onFocus(node.path)
+        onOpen(node.path, true)
       }}
     >
       <span className="flex size-3.5 shrink-0 items-center justify-center">
@@ -457,16 +581,19 @@ function FileRow({
           <FolderOpen />
         </Button>
       ) : null}
-      {!node.dir && threadId ? (
+      {!node.dir && threadId && (showDownload || onDelete) ? (
         <div
           className="flex shrink-0 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
           onClick={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
         >
-          <Button variant="ghost" size="icon-sm" asChild title={t("files.download")}>
-            <a href={api.downloadURL(threadId, node.path, location)} download>
-              <Download />
-            </a>
-          </Button>
+          {showDownload ? (
+            <Button variant="ghost" size="icon-sm" asChild title={t("files.download")}>
+              <a href={api.downloadURL(threadId, node.path, location)} download>
+                <Download />
+              </a>
+            </Button>
+          ) : null}
           {onDelete ? <Button
             variant="ghost"
             size="icon-sm"

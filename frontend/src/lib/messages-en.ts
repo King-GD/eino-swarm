@@ -17,6 +17,7 @@ import { backupEn } from "./messages-backup"
 import { graphEn } from "./messages-graph"
 import { distillEn } from "./messages-distill"
 import { goalEn } from "./messages-goal"
+import { fileWorkbenchEn } from "./messages-file-workbench"
 
 /** English UI chrome. Keys are stable; Chinese lives in messages-zh.ts.
  *  Agent replies and protocol markers (quoted-send wrappers) stay English. */
@@ -38,6 +39,7 @@ export const en = {
   ...desktopAccountEn,
   ...remoteLoginEn,
   ...draftEN,
+  ...fileWorkbenchEn,
   "startup.failed": "{failed} conversations could not be restored. Check Trace or logs.",
   "startup.restoring": "Restoring unfinished tasks {completed}/{total}",
   ...generationEn,
@@ -397,12 +399,12 @@ export const en = {
   "files.loading": "Loading file…",
   "files.loadingDir": "Loading this directory…",
   "files.emptyFile": "This file is empty.",
-  "files.invalidImage": "This image could not be displayed. Download it to view the original file.",
-  "files.tooLarge": "This file exceeds the 8 MiB preview limit. Download it to view the content.",
-  "files.unsupported": "Preview is unavailable for this file type or encoding. Download it to view the content.",
-  "files.audioError": "This audio file could not be played. You can still download it.",
+  "files.invalidImage": "This image could not be displayed.",
+  "files.tooLarge": "This file exceeds the 8 MiB preview limit.",
+  "files.unsupported": "Preview is unavailable for this file type or encoding.",
+  "files.audioError": "This audio file could not be played.",
   "files.play": "Play",
-  "files.videoError": "This video could not be played. You can still download it.",
+  "files.videoError": "This video could not be played.",
   "files.previous": "Previous",
   "files.next": "Next",
   "files.sheets": "Sheets",

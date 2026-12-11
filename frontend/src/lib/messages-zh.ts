@@ -17,6 +17,7 @@ import { backupZh } from "./messages-backup-zh"
 import { graphZh } from "./messages-graph"
 import { distillZh } from "./messages-distill"
 import { goalZh } from "./messages-goal"
+import { fileWorkbenchZh } from "./messages-file-workbench"
 
 import type { en } from "./messages-en"
 
@@ -39,6 +40,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   ...desktopAccountZh,
   ...remoteLoginZh,
   ...draftZH,
+  ...fileWorkbenchZh,
   "startup.failed": "有 {failed} 个会话恢复失败，请查看 Trace 或日志。",
   "startup.restoring": "正在恢复未完成任务 {completed}/{total}",
   ...generationZh,
@@ -395,12 +397,12 @@ export const zh: { [K in keyof typeof en]: string } = {
   "files.loading": "正在读取文件…",
   "files.loadingDir": "正在读取这个目录…",
   "files.emptyFile": "这是一个空文件。",
-  "files.invalidImage": "无法显示此图片，请下载后查看原文件。",
-  "files.tooLarge": "文件超过 8 MiB 预览上限，请下载后查看内容。",
-  "files.unsupported": "暂不支持预览此文件类型或编码，请下载后查看内容。",
-  "files.audioError": "无法播放此音频，可下载后用其他应用打开。",
+  "files.invalidImage": "无法显示此图片。",
+  "files.tooLarge": "文件超过 8 MiB 预览上限。",
+  "files.unsupported": "暂不支持预览此文件类型或编码。",
+  "files.audioError": "无法播放此音频。",
   "files.play": "播放",
-  "files.videoError": "无法播放此视频，可下载后用其他应用打开。",
+  "files.videoError": "无法播放此视频。",
   "files.previous": "上一个",
   "files.next": "下一个",
   "files.sheets": "工作表",
