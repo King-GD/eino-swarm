@@ -1,4 +1,16 @@
-import { expect, test } from "@playwright/test"
+import { expect, test, type Page } from "@playwright/test"
+
+// The theme lives in config.yaml and every spec shares one engine, so a theme
+// another case saved would override this page's localStorage. Pin it in
+// /api/meta as well.
+async function pinTheme(page: Page, theme: "light" | "dark" | "system", ui: Record<string, string> = {}) {
+  await page.addInitScript(mode => localStorage.setItem("zwai.theme", mode), theme)
+  await page.route("**/api/meta", async route => {
+    const response = await route.fetch()
+    const meta = await response.json()
+    await route.fulfill({ response, json: { ...meta, ui: { ...meta.ui, ...ui, theme } } })
+  })
+}
 
 for (const hasProjects of [true, false]) {
   test(`home applies appearance while the ${hasProjects ? "populated" : "empty"} project list loads`, async ({ page, request }) => {
@@ -94,12 +106,7 @@ test("home centers the input in the conversation pane at different window sizes"
 for (const theme of ["light", "dark"] as const) {
   test(`home uses FOFA surfaces and the current account name in ${theme} mode`, async ({ page }, info) => {
     await page.setViewportSize({ width: 887, height: 1176 })
-    await page.addInitScript(mode => localStorage.setItem("zwai.theme", mode), theme)
-    await page.route("**/api/meta", async route => {
-      const response = await route.fetch()
-      const meta = await response.json()
-      await route.fulfill({ response, json: { ...meta, ui: { ...meta.ui, palette: "fofa" } } })
-    })
+    await pinTheme(page, theme, { palette: "fofa" })
     const remote = { enabled: true, hub_url: "https://example.test", auth_mode: "account" }
     await page.route("**/api/settings", async route => {
       if (route.request().method() !== "GET") return route.continue()
@@ -195,12 +202,7 @@ for (const theme of ["light", "dark"] as const) {
     })
     await page.setViewportSize({ width: 887, height: 1176 })
     await page.emulateMedia({ colorScheme: theme === "dark" ? "light" : "dark" })
-    await page.addInitScript(mode => localStorage.setItem("zwai.theme", mode), theme)
-    await page.route("**/api/meta", async route => {
-      const response = await route.fetch()
-      const meta = await response.json()
-      await route.fulfill({ response, json: { ...meta, ui: { ...meta.ui, palette: "fofa" } } })
-    })
+    await pinTheme(page, theme, { palette: "fofa" })
     const poster = page.waitForResponse(response => response.url().includes(`fofa-earth-${theme}-`))
     await page.goto("/")
     await expect(page.locator("#welcome-title")).toBeVisible()
@@ -342,12 +344,7 @@ test("shrinking folds the inspector, then the list, and restores the desktop lay
 
 test("FOFA user bubbles retain their surface in both themes", async ({ page }) => {
   const { freshConversation, send } = await import("./session")
-  await page.addInitScript(() => localStorage.setItem("zwai.theme", "system"))
-  await page.route("**/api/meta", async route => {
-    const response = await route.fetch()
-    const meta = await response.json()
-    await route.fulfill({ response, json: { ...meta, ui: { ...meta.ui, palette: "fofa" } } })
-  })
+  await pinTheme(page, "system", { palette: "fofa" })
   await page.emulateMedia({ colorScheme: "dark" })
   await freshConversation(page)
   await send(page, "Check how this request appears in each theme.")
@@ -363,7 +360,7 @@ test("FOFA user bubbles retain their surface in both themes", async ({ page }) =
 
 test("zwai dark user bubbles keep the original neutral colors", async ({ page }) => {
   const { freshConversation, send } = await import("./session")
-  await page.addInitScript(() => localStorage.setItem("zwai.theme", "dark"))
+  await pinTheme(page, "dark")
   await freshConversation(page)
   await send(page, "Check the original dark message colors.")
   const bubble = page.getByTestId("user-message").first()
@@ -374,7 +371,7 @@ test("zwai dark user bubbles keep the original neutral colors", async ({ page })
 
 for (const theme of ["light", "dark"] as const) {
   test(`FOFA launch and sidebar artwork follow the ${theme} theme and skip on recovery`, async ({ page }) => {
-    await page.addInitScript(mode => localStorage.setItem("zwai.theme", mode), theme)
+    await pinTheme(page, theme)
     await page.route("**/api/update*", route => route.fulfill({ json: { status: "current" } }))
     const launch = page.waitForResponse(response =>
       response.url().endsWith(`/fofa-one-launch-${theme}.svg`) && response.ok(),

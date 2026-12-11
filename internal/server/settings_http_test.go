@@ -676,3 +676,25 @@ func TestPersonalitySettingsRoundTrip(t *testing.T) {
 		t.Fatalf("empty instructions did not clear personality: %v", cleared)
 	}
 }
+
+// A tab that read /api/meta before another window saved a theme must not
+// overwrite that choice with its old localStorage value.
+func TestThemeMigrationKeepsAThemeAlreadyStored(t *testing.T) {
+	h := newHarness(t)
+	theme := func(out map[string]any) any {
+		settings, _ := out["settings"].(map[string]any)
+		ui, _ := settings["ui"].(map[string]any)
+		return ui["theme"]
+	}
+	migrate := map[string]any{"ui": map[string]any{"theme": "light", "theme_if_unset": true}}
+	if got := theme(h.json(http.MethodPut, "/api/settings", migrate, http.StatusOK)); got != "light" {
+		t.Fatalf("a migration into an unset theme must store it: %v", got)
+	}
+	h.json(http.MethodPut, "/api/settings", map[string]any{"ui": map[string]any{"theme": "dark"}}, http.StatusOK)
+	if got := theme(h.json(http.MethodPut, "/api/settings", migrate, http.StatusOK)); got != "dark" {
+		t.Fatalf("a migration must not replace an explicit choice: %v", got)
+	}
+	if h.app.Config.UI.Theme != "dark" {
+		t.Fatalf("stored theme: %q", h.app.Config.UI.Theme)
+	}
+}

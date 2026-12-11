@@ -75,6 +75,7 @@ export const en = {
   "header.hideConversations": "Hide conversations",
   "header.showConversations": "Show conversations",
   "header.switchTheme": "Switch theme",
+  "theme.saveFailed": "The theme was not saved. It applies in this window, but the next launch may use the previous one.",
   "header.switchLanguage": "Switch language",
   "header.switchToWide": "Switch to wide layout",
   "header.switchToStandard": "Switch to standard layout",

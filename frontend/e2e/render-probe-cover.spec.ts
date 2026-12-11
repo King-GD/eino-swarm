@@ -12,6 +12,9 @@ const script = process.env.ZWAI_TEST_RECOVERY_COVER_SCRIPT
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(navigator, "platform", { value: "MacIntel" }))
+  // A fresh desktop page opens the FOFA One launch as a modal dialog that
+  // covers the corner for seconds. These cases sample the shell behind it.
+  await page.emulateMedia({ reducedMotion: "reduce" })
 })
 
 async function opaqueColour(page: Page, backgrounds: string[]) {
@@ -200,15 +203,18 @@ test("the native cover follows the FOFA settings corner across both theme change
     await page.screenshot({ path: info.outputPath("native-cover-dark-theme.png"), animations: "disabled" })
     await info.attach("native-corner-notifications", { body: JSON.stringify(notices, null, 2), contentType: "application/json" })
   } finally {
-    // Settings are shared by the suite; restore the exact server palette and
-    // the browser's local theme even when a notification assertion fails.
-    const restored = await request.put("/api/settings", { data: { ui: originalUI } })
+    // Settings are shared by the suite; restore the server palette and theme
+    // and the browser's local theme even when a notification assertion fails.
+    // A stored theme cannot be cleared, so an unset one is restored as
+    // `system`, which is what an unset theme follows.
+    const restoredUI = { ...originalUI, theme: originalUI.theme ?? "system" }
+    const restored = await request.put("/api/settings", { data: { ui: restoredUI } })
     expect(restored.ok()).toBe(true)
     await page.evaluate((theme) => {
       if (theme === null) localStorage.removeItem("zwai.theme")
       else localStorage.setItem("zwai.theme", theme)
     }, originalTheme)
     await page.reload()
-    expect((await (await request.get("/api/settings")).json()).settings.ui).toEqual(originalUI)
+    expect((await (await request.get("/api/settings")).json()).settings.ui).toEqual(restoredUI)
   }
 })

@@ -615,8 +615,9 @@ export type ProviderSettingsWrite = Omit<ProviderSettings, "timeout_seconds"> & 
 }
 export type SettingsPatch = Omit<Partial<Settings>, "model_timeouts" | "models" | "swarm" | "ui"> & {
   model_timeouts?: Partial<ModelTimeoutSettings>
-  /** The server keeps every field a patch leaves out. */
-  ui?: Partial<UISettings>
+  /** The server keeps every field a patch leaves out. theme_if_unset stores
+   *  theme only while config.yaml has none (an upgrade carrying localStorage). */
+  ui?: Partial<UISettings> & { theme_if_unset?: boolean }
   models?: {
     bindings?: Partial<Record<ModelRole | "composer_prediction", ModelRef>>
     default: string

@@ -1,7 +1,12 @@
 import { fake } from "./app-test-fixture"
-import { beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import { api } from "@/lib/api"
 import { useApp } from "@/store/app"
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
 
 // Desktop binds a fresh loopback port per engine, so a relaunch can open on an
 // origin whose localStorage is empty. config.yaml is the theme record that
@@ -30,8 +35,8 @@ describe("boot theme", () => {
   })
 
   // An upgrade: config.yaml predates the field, but this origin still has the
-  // user's dark. Carry it over once, alongside the server's own chrome rather
-  // than this tab's cached language or palette.
+  // user's dark. Carry it over once, as theme only, and only if the server
+  // still has none when the write lands.
   it("carries an explicit local theme into a config that has none", async () => {
     useApp.setState({ theme: "dark" })
     fake.metaBody = {
@@ -42,7 +47,26 @@ describe("boot theme", () => {
     }
     await useApp.getState().boot()
     expect(useApp.getState().theme).toBe("dark")
-    expect(fake.savedUI).toMatchObject({ locale: "zh", palette: "fofa", theme: "dark" })
+    expect(fake.savedUI).toEqual({ theme: "dark", theme_if_unset: true })
+  })
+
+  it("takes the theme the server kept when another window saved one first", async () => {
+    useApp.setState({ theme: "dark" })
+    fake.metaBody = { mode: "web", configured: true, capabilities: {}, ui: { locale: "en" } }
+    vi.spyOn(api, "saveSettings").mockResolvedValue({ ui: { theme: "light" } } as never)
+    await useApp.getState().boot()
+    await vi.waitFor(() => expect(useApp.getState().theme).toBe("light"))
+  })
+
+  it("keeps a pick made while boot was still reading the server", async () => {
+    let answer: (meta: unknown) => void = () => {}
+    vi.spyOn(api, "meta").mockReturnValue(new Promise((resolve) => { answer = resolve }) as never)
+    const booted = useApp.getState().boot()
+    useApp.getState().setTheme("dark")
+    answer({ mode: "web", configured: true, capabilities: {}, ui: { theme: "light" } })
+    await booted
+    expect(useApp.getState().theme).toBe("dark")
+    await vi.waitFor(() => expect(fake.savedUI).toEqual({ theme: "dark" }))
   })
 
   it("does not write when neither side has picked a theme", async () => {

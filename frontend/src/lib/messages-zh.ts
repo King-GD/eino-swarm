@@ -76,6 +76,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   "header.hideConversations": "隐藏会话列表",
   "header.showConversations": "显示会话列表",
   "header.switchTheme": "切换主题",
+  "theme.saveFailed": "主题没有保存。当前窗口已经生效，但下次打开可能还是原来的主题。",
   "header.switchLanguage": "切换语言",
   "header.switchToWide": "切换到宽屏",
   "header.switchToStandard": "切换到标准宽度",
