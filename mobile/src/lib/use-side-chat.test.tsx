@@ -42,6 +42,17 @@ it("only commits an owned terminal answer and includes it in the next question",
     options?.onSideChatDelta?.(delta)
   })
   expect(result.current.session).toMatchObject({ partial: "Preview", exchanges: [], pending: true })
+  // A replacement belongs to the same request and task as an ordinary delta.
+  const replacement = { ...delta, side_chat_delta: "Grounded", side_chat_replace: true }
+  act(() => {
+    options?.onSideChatDelta?.({ ...replacement, thread_id: "other" })
+    options?.onSideChatDelta?.({ ...replacement, id: "stale" })
+  })
+  expect(result.current.session).toMatchObject({ partial: "Preview", exchanges: [], pending: true })
+  act(() => options?.onSideChatDelta?.(replacement))
+  expect(result.current.session).toMatchObject({ partial: "Grounded", exchanges: [], pending: true })
+  act(() => options?.onSideChatDelta?.({ ...delta, side_chat_delta: " answer" }))
+  expect(result.current.session).toMatchObject({ partial: "Grounded answer", exchanges: [], pending: true })
   await act(async () => { finish({ side_chat_answer: "Canonical answer" }); await pending })
   expect(result.current.session).toMatchObject({ partial: "", question: "", exchanges: [{ question: "First question", answer: "Canonical answer" }] })
   act(() => result.current.clearQuote())

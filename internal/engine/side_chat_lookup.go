@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 	"unicode/utf8"
 
@@ -96,61 +95,90 @@ func clipSideNotes(entries []string) ([]string, bool) {
 	return out, false
 }
 
-func (e *Engine) answerSideChat(ctx context.Context, threadID string, chatModel model.BaseChatModel, messages []*schema.Message, sources sideChatSources, onDelta func(string), limit int) (string, error) {
+type sideChatQuestion struct {
+	reference string
+	question  string
+}
+
+func (e *Engine) answerSideChat(ctx context.Context, threadID string, chatModel model.BaseChatModel, question sideChatQuestion, sources sideChatSources, onDelta func(SideChatDelta), limit int) (string, error) {
+	reference, latest := schema.UserMessage(question.reference), schema.UserMessage(question.question)
 	skills := len(sources.skills) > 0
 	lookup := []model.Option{model.WithTools(sideChatToolInfos(skills)), model.WithToolChoice(schema.ToolChoiceAllowed), model.WithMaxTokens(limit)}
-	final := []model.Option{model.WithTools(nil), model.WithToolChoice(schema.ToolChoiceForbidden), model.WithMaxTokens(limit)}
-	for round := 0; ; round++ {
-		options := lookup
-		if round >= sideChatMaxLookups {
-			options = final
+	var streamedText bool
+	var emitFirst, emitFinal func(string)
+	if onDelta != nil {
+		emitFirst = func(text string) {
+			streamedText = true
+			onDelta(SideChatDelta{Text: text})
 		}
-		content, calls, err := completeSideRound(ctx, chatModel, messages, onDelta, options)
-		if ctx.Err() != nil {
-			return "", context.Cause(ctx)
+		emitFinal = func(text string) {
+			onDelta(SideChatDelta{Text: text, Replace: streamedText})
+			streamedText = false
 		}
+	}
+	content, calls, err := completeSideRound(ctx, chatModel, []*schema.Message{schema.SystemMessage(sideChatPrompt), reference, latest}, emitFirst, lookup)
+	if err != nil {
+		return "", err
+	}
+	if len(calls) == 0 {
+		return clipSideChatText(content, sideChatMaxAnswer), nil
+	}
+	if !sideCallsAllowed(calls, skills) {
+		return "", ErrSideChatUnavailable
+	}
+	type lookupResult struct {
+		Tool   string          `json:"tool"`
+		Result json.RawMessage `json:"result"`
+	}
+	results := make([]lookupResult, 0, len(calls))
+	for _, call := range calls {
+		result, err := e.sideLookup(ctx, threadID, sources, call)
 		if err != nil {
 			return "", err
 		}
-		if len(calls) == 0 {
-			if strings.TrimSpace(content) == "" {
-				return "", ErrSideChatUnavailable
-			}
-			return clipSideChatText(content, sideChatMaxAnswer), nil
-		}
-		if round >= sideChatMaxLookups || !sideCallsAllowed(calls, skills) {
-			return "", ErrSideChatUnavailable
-		}
-		messages = append(messages, schema.AssistantMessage(content, calls))
-		for i, call := range calls {
-			if err := ctx.Err(); err != nil {
-				return "", context.Cause(ctx)
-			}
-			result, err := e.sideLookup(ctx, threadID, sources, call)
-			if err != nil {
-				return "", err
-			}
-			id := call.ID
-			if id == "" {
-				id = fmt.Sprintf("side-lookup-%d-%d", round, i)
-			}
-			messages = append(messages, schema.ToolMessage(result, id))
-		}
+		results = append(results, lookupResult{Tool: call.Function.Name, Result: json.RawMessage(result)})
 	}
+	// Some providers cannot continue a thinking model's tool-call history
+	// without its private reasoning state. Supply the actual lookup results as
+	// reference data in a fresh answer request with no tool protocol messages.
+	messages := []*schema.Message{
+		schema.SystemMessage(sideChatFinalPrompt), reference,
+		schema.UserMessage(sideLookupJSON(map[string][]lookupResult{"lookups": results})), latest,
+	}
+	final := []model.Option{model.WithTools([]*schema.ToolInfo{}), model.WithToolChoice(schema.ToolChoiceForbidden), model.WithMaxTokens(limit)}
+	content, calls, err = completeSideRound(ctx, chatModel, messages, emitFinal, final)
+	if err != nil {
+		return "", err
+	}
+	if len(calls) != 0 {
+		return "", ErrSideChatUnavailable
+	}
+	return clipSideChatText(content, sideChatMaxAnswer), nil
 }
 
 func completeSideRound(ctx context.Context, chatModel model.BaseChatModel, messages []*schema.Message, onDelta func(string), options []model.Option) (string, []schema.ToolCall, error) {
+	if err := ctx.Err(); err != nil {
+		return "", nil, context.Cause(ctx)
+	}
+	var content string
+	var calls []schema.ToolCall
+	var err error
 	if onDelta != nil {
-		return receiveSideChat(ctx, chatModel, messages, onDelta, options)
+		content, calls, err = receiveSideChat(ctx, chatModel, messages, onDelta, options)
+	} else {
+		var out *schema.Message
+		out, err = chatModel.Generate(ctx, messages, options...)
+		if err == nil && out != nil {
+			content, calls = out.Content, out.ToolCalls
+		}
 	}
-	out, err := chatModel.Generate(ctx, messages, options...)
-	if err != nil {
-		return "", nil, err
+	if ctx.Err() != nil {
+		return "", nil, context.Cause(ctx)
 	}
-	if out == nil {
-		return "", nil, ErrSideChatUnavailable
+	if err == nil && len(calls) == 0 && strings.TrimSpace(content) == "" {
+		err = ErrSideChatUnavailable
 	}
-	return strings.TrimSpace(out.Content), out.ToolCalls, nil
+	return content, calls, err
 }
 
 func sideChatToolInfos(skills bool) []*schema.ToolInfo {

@@ -86,7 +86,7 @@ func (p *LinkPump) runSideChat(ctx context.Context, cancel context.CancelFunc, r
 	var err error
 	authorityLost := !p.sideChatAllowed()
 	if !authorityLost {
-		answer, err = p.eng.StreamSideChat(ctx, req.ThreadID, *req.SideChat, func(text string) {
+		answer, err = p.eng.StreamSideChat(ctx, req.ThreadID, *req.SideChat, func(delta engine.SideChatDelta) {
 			p.sideChatMu.Lock()
 			defer p.sideChatMu.Unlock()
 			if ctx.Err() != nil {
@@ -98,7 +98,8 @@ func (p *LinkPump) runSideChat(ctx context.Context, cancel context.CancelFunc, r
 				return
 			}
 			resp := okBase(req.ID, p.currentPath(), p.sessionID)
-			resp.Op, resp.ThreadID, resp.SideChatDelta = OpSideChatDelta, req.ThreadID, text
+			resp.Op, resp.ThreadID = OpSideChatDelta, req.ThreadID
+			resp.SideChatDelta, resp.SideChatReplace = delta.Text, delta.Replace
 			// The engine caps each answer at 8 KiB. That cap and bounded
 			// identifiers keep even fully escaped replies within one frame.
 			if p.writeReply(resp) != nil {

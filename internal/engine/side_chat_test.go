@@ -35,6 +35,7 @@ type sideChatWireRequest struct {
 	Tools           []map[string]any `json:"tools"`
 	ToolChoice      string           `json:"tool_choice"`
 	MaxOutputTokens int              `json:"max_output_tokens"`
+	ReasoningEffort *string          `json:"reasoning_effort"`
 }
 
 func TestSideChatQuoteSourceRequiresAQuoteAndExactMessageIdentity(t *testing.T) {
@@ -361,8 +362,11 @@ func TestSideChatOmitsHostedToolsWithoutChangingTheSharedResponsesModel(t *testi
 	}
 	sideLookupToolNames(t, req.Tools)
 	var preview strings.Builder
-	streamed, err := e.StreamSideChat(t.Context(), thread.ID, SideChatInput{Question: "Summarize the distinction."}, func(delta string) {
-		preview.WriteString(delta)
+	streamed, err := e.StreamSideChat(t.Context(), thread.ID, SideChatInput{Question: "Summarize the distinction."}, func(delta SideChatDelta) {
+		if delta.Replace {
+			t.Error("direct stream unexpectedly replaced its preview")
+		}
+		preview.WriteString(delta.Text)
 	})
 	if err != nil || streamed != out || preview.String() != out {
 		t.Fatalf("stream preview and final text must share the same UTF-8 bound: preview=%d final=%d err=%v", preview.Len(), len(streamed), err)
@@ -389,8 +393,8 @@ func TestSideChatOmitsHostedToolsWithoutChangingTheSharedResponsesModel(t *testi
 			t.Fatalf("model returned %q, err=%v", text, err)
 		}
 		waitSideChatResult(t, requests)
-		if text, err := e.StreamSideChat(t.Context(), thread.ID, SideChatInput{Question: q}, func(delta string) {
-			t.Errorf("unexpected text from %q: %s", q, delta)
+		if text, err := e.StreamSideChat(t.Context(), thread.ID, SideChatInput{Question: q}, func(delta SideChatDelta) {
+			t.Errorf("unexpected text from %q: %+v", q, delta)
 		}); text != "" || !errors.Is(err, ErrSideChatUnavailable) {
 			t.Fatalf("stream returned %q, err=%v", text, err)
 		}
@@ -441,43 +445,29 @@ func TestSideChatLooksUpTaskNotesAndSkills(t *testing.T) {
 	const skillName = "compare-records"
 	const skillBody = "Read the recorded measurement before deciding."
 	const answer = "The recorded measurement is the one in the task record."
+	const question = "Which measurement was recorded?"
 	const privateText = "private-reasoning-token"
 	const otherText = "other-thread-token"
-	requests := make(chan sideChatWireRequest, 6)
-	var calls int
-	newEngine := func(streamAnswer bool) *Engine {
-		calls = 0
-		return newSideChatHTTPEngine(t, config.APIModeChatCompletions, func(w http.ResponseWriter, r *http.Request, req sideChatWireRequest) {
-			requests <- req
-			calls++
-			switch calls {
-			case 1:
-				writeSideToolCall(w, req.Stream, "call_search", sideChatSearchTool, `{"query":"buried-measurement"}`)
-			case 2:
-				writeSideToolCall(w, req.Stream, "call_skill", memory.ToolSkillView, `{"name":"compare-records"}`)
-			default:
-				writeContextFlowReply(w, req.Stream && streamAnswer, map[string]any{"content": answer}, "stop")
-			}
-		})
-	}
-	ask := func(t *testing.T, e *Engine, threadID string, stream bool) {
+	ask := func(t *testing.T, e *Engine, threadID string, stream bool, requests <-chan sideChatWireRequest) {
 		t.Helper()
 		var preview strings.Builder
 		var out string
 		var err error
 		if stream {
-			out, err = e.StreamSideChat(t.Context(), threadID, SideChatInput{Question: "Which measurement was recorded?"}, func(delta string) {
-				preview.WriteString(delta)
+			out, err = e.StreamSideChat(t.Context(), threadID, SideChatInput{Question: question}, func(delta SideChatDelta) {
+				if delta.Replace {
+					t.Error("tool-only first round unexpectedly replaced the preview")
+				}
+				preview.WriteString(delta.Text)
 			})
 		} else {
-			out, err = e.AskSideChat(t.Context(), threadID, SideChatInput{Question: "Which measurement was recorded?"})
+			out, err = e.AskSideChat(t.Context(), threadID, SideChatInput{Question: question})
 		}
 		if err != nil || out != answer || (stream && preview.String() != answer) {
 			t.Fatalf("answer=%q preview=%q err=%v", out, preview.String(), err)
 		}
 		first := waitSideChatResult(t, requests)
 		second := waitSideChatResult(t, requests)
-		third := waitSideChatResult(t, requests)
 		names := sideLookupToolNames(t, first.Tools)
 		if !names[memory.ToolSkillView] {
 			t.Fatal("recorded skill was not offered")
@@ -485,16 +475,26 @@ func TestSideChatLooksUpTaskNotesAndSkills(t *testing.T) {
 		if body := sideWireText(first); strings.Contains(body, buried) || strings.Contains(body, skillBody) || strings.Contains(body, privateText) || strings.Contains(body, otherText) || !strings.Contains(body, note) || !strings.Contains(body, skillName) {
 			t.Fatalf("first reference did not separate the preview from private text: %s", body)
 		}
-		if body := sideWireText(second); !strings.Contains(body, buried) || strings.Contains(body, privateText) || strings.Contains(body, otherText) || strings.Contains(body, "quiet-only-measurement") {
-			t.Fatalf("task search result = %s", body)
+		assertSideChatAnswerRequest(t, second, question, buried, skillBody)
+		if body := sideWireText(second); strings.Contains(body, privateText) || strings.Contains(body, otherText) || strings.Contains(body, "quiet-only-measurement") {
+			t.Fatalf("private text leaked into the answer reference: %s", body)
 		}
-		if body := sideWireText(third); !strings.Contains(body, skillBody) {
-			t.Fatalf("skill lookup result = %s", body)
-		}
+		assertSideChatNoMoreRequests(t, requests)
 	}
 	for _, stream := range []bool{false, true} {
 		t.Run(fmt.Sprintf("stream=%v", stream), func(t *testing.T) {
-			e := newEngine(stream)
+			requests := make(chan sideChatWireRequest, 6)
+			e := newSideChatHTTPEngine(t, config.APIModeChatCompletions, func(w http.ResponseWriter, _ *http.Request, req sideChatWireRequest) {
+				requests <- req
+				if len(req.Tools) == 0 {
+					writeContextFlowReply(w, req.Stream, map[string]any{"content": answer}, "stop")
+					return
+				}
+				writeSideToolCalls(w, req.Stream,
+					sideFixtureCall("call_search", sideChatSearchTool, `{"query":"buried-measurement"}`),
+					sideFixtureCall("call_skill", memory.ToolSkillView, `{"name":"compare-records"}`),
+				)
+			})
 			project, err := e.CreateProject("Records", "", "", true)
 			if err != nil {
 				t.Fatal(err)
@@ -544,7 +544,7 @@ func TestSideChatLooksUpTaskNotesAndSkills(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			ask(t, e, thread.ID, stream)
+			ask(t, e, thread.ID, stream, requests)
 			after, err := e.store.ListEvents(thread.ID, 0, 0)
 			if err != nil || len(after) != len(before) {
 				t.Fatalf("side lookup wrote events: before=%d after=%d err=%v", len(before), len(after), err)
@@ -559,30 +559,28 @@ func TestSideChatLooksUpTaskNotesAndSkills(t *testing.T) {
 
 func TestSideChatLookupRefusesActionToolsAndStopsAfterItsBudget(t *testing.T) {
 	const answer = "The preview did not contain another match."
+	const question = "Keep searching the task."
 	requests := make(chan sideChatWireRequest, 8)
-	e := newSideChatHTTPEngine(t, config.APIModeChatCompletions, func(w http.ResponseWriter, r *http.Request, req sideChatWireRequest) {
+	e := newSideChatHTTPEngine(t, config.APIModeChatCompletions, func(w http.ResponseWriter, _ *http.Request, req sideChatWireRequest) {
 		requests <- req
-		switch sideQuestion(req) {
+		asked := sideQuestion(req)
+		if len(req.Tools) == 0 {
+			if asked == "Try a lookup on the answer request." {
+				writeSideToolCalls(w, false, sideFixtureCall("call_late", sideChatSearchTool, `{"query":"later-output"}`))
+				return
+			}
+			writeContextFlowReply(w, false, map[string]any{"content": answer}, "stop")
+			return
+		}
+		switch asked {
 		case "Try a short query.":
-			if sideHasToolResult(req) {
-				writeContextFlowReply(w, false, map[string]any{"content": answer}, "stop")
-			} else {
-				writeSideToolCall(w, false, "call_short", sideChatSearchTool, `{"query":"x"}`)
-			}
+			writeSideToolCalls(w, false, sideFixtureCall("call_short", sideChatSearchTool, `{"query":"x"}`))
 		case "Open the missing skill.":
-			if sideHasToolResult(req) {
-				writeContextFlowReply(w, false, map[string]any{"content": answer}, "stop")
-			} else {
-				writeSideToolCall(w, false, "call_missing", memory.ToolSkillView, `{"name":"missing-skill"}`)
-			}
+			writeSideToolCalls(w, false, sideFixtureCall("call_missing", memory.ToolSkillView, `{"name":"missing-skill"}`))
 		case "Use an action tool.":
-			writeSideToolCall(w, false, "call_write", "write", `{}`)
+			writeSideToolCalls(w, false, sideFixtureCall("call_write", "write", `{}`))
 		default:
-			if req.ToolChoice == "none" {
-				writeContextFlowReply(w, false, map[string]any{"content": answer}, "stop")
-			} else {
-				writeSideToolCall(w, false, "call_again", sideChatSearchTool, `{"query":"later-output"}`)
-			}
+			writeSideToolCalls(w, false, sideFixtureCall("call_search", sideChatSearchTool, `{"query":"later-output"}`))
 		}
 	})
 	project, thread := sideChatProjectThread(t, e)
@@ -600,54 +598,58 @@ func TestSideChatLookupRefusesActionToolsAndStopsAfterItsBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	out, err := e.AskSideChat(t.Context(), thread.ID, SideChatInput{Question: "Keep searching the task."})
+	out, err := e.AskSideChat(t.Context(), thread.ID, SideChatInput{Question: question})
 	if err != nil || out != answer {
 		t.Fatalf("capped lookup answer=%q err=%v", out, err)
 	}
-	for range sideChatMaxLookups {
-		if req := waitSideChatResult(t, requests); req.ToolChoice == "none" {
-			t.Fatal("lookup budget ended before the searches ran")
-		}
-	}
-	if req := waitSideChatResult(t, requests); req.ToolChoice != "none" {
-		t.Fatalf("final side answer still offered tools: %+v", req)
-	}
+	sideLookupToolNames(t, waitSideChatResult(t, requests).Tools)
+	assertSideChatAnswerRequest(t, waitSideChatResult(t, requests), question, "later-output")
+	assertSideChatNoMoreRequests(t, requests)
 
 	if text, err := e.AskSideChat(t.Context(), thread.ID, SideChatInput{Question: "Use an action tool."}); text != "" || !errors.Is(err, ErrSideChatUnavailable) {
 		t.Fatalf("action tool produced %q err=%v", text, err)
 	}
 	waitSideChatResult(t, requests)
+	assertSideChatNoMoreRequests(t, requests)
+
+	const lateCall = "Try a lookup on the answer request."
+	if text, err := e.AskSideChat(t.Context(), thread.ID, SideChatInput{Question: lateCall}); text != "" || !errors.Is(err, ErrSideChatUnavailable) {
+		t.Fatalf("lookup after the batch produced %q err=%v", text, err)
+	}
+	waitSideChatResult(t, requests)
+	assertSideChatAnswerRequest(t, waitSideChatResult(t, requests), lateCall, "later-output")
+	assertSideChatNoMoreRequests(t, requests)
 
 	out, err = e.AskSideChat(t.Context(), thread.ID, SideChatInput{Question: "Try a short query."})
 	if err != nil || out != answer {
 		t.Fatalf("invalid query answer=%q err=%v", out, err)
 	}
 	waitSideChatResult(t, requests)
-	if body := sideWireText(waitSideChatResult(t, requests)); !strings.Contains(body, "short distinctive") {
-		t.Fatalf("short query result = %s", body)
-	}
+	assertSideChatAnswerRequest(t, waitSideChatResult(t, requests), "Try a short query.", "short distinctive")
 
 	out, err = e.AskSideChat(t.Context(), thread.ID, SideChatInput{Question: "Open the missing skill."})
 	if err != nil || out != answer {
 		t.Fatalf("missing skill answer=%q err=%v", out, err)
 	}
 	waitSideChatResult(t, requests)
-	if body := sideWireText(waitSideChatResult(t, requests)); !strings.Contains(body, "no recorded skill") || !strings.Contains(body, "compare-records") {
-		t.Fatalf("missing skill result = %s", body)
-	}
+	assertSideChatAnswerRequest(t, waitSideChatResult(t, requests), "Open the missing skill.", "no recorded skill", "compare-records")
 
 	e.cfg.Memory.Enabled = false
-	out, err = e.AskSideChat(t.Context(), thread.ID, SideChatInput{Question: "Keep searching the task."})
+	out, err = e.AskSideChat(t.Context(), thread.ID, SideChatInput{Question: question})
 	if err != nil || out != answer {
 		t.Fatalf("memory off answer=%q err=%v", out, err)
 	}
-	for range sideChatMaxLookups {
-		req := waitSideChatResult(t, requests)
-		if names := sideLookupToolNames(t, req.Tools); names[memory.ToolSkillView] || strings.Contains(sideWireText(req), "Keep the comparison unit explicit.") {
+	first, final := waitSideChatResult(t, requests), waitSideChatResult(t, requests)
+	if names := sideLookupToolNames(t, first.Tools); names[memory.ToolSkillView] {
+		t.Fatalf("disabled memory skill stayed available: %+v", first.Tools)
+	}
+	for _, req := range []sideChatWireRequest{first, final} {
+		if strings.Contains(sideWireText(req), "Keep the comparison unit explicit.") {
 			t.Fatalf("disabled memory stayed visible: %+v", req)
 		}
 	}
-	waitSideChatResult(t, requests)
+	assertSideChatAnswerRequest(t, final, question, "later-output")
+	assertSideChatNoMoreRequests(t, requests)
 }
 
 func TestSideChatPromptDoesNotCarryASampleTask(t *testing.T) {
@@ -730,25 +732,28 @@ func TestSideChatLookupKeepsBrokenSourcesInsideTheQuestion(t *testing.T) {
 		schema.AssistantMessage("", []schema.ToolCall{{Function: schema.FunctionCall{Name: sideChatSearchTool, Arguments: `{"query":"worker-finding"}`}}}),
 		schema.AssistantMessage("The worker record is in the task.", nil),
 	}}
-	out, err := e.answerSideChat(t.Context(), thread.ID, lookup, []*schema.Message{schema.UserMessage("Which finding?")}, sources, nil, 64)
+	out, err := e.answerSideChat(t.Context(), thread.ID, lookup, sideChatQuestion{question: "Which finding?"}, sources, nil, 64)
 	if err != nil || out != "The worker record is in the task." || len(lookup.seen) != 2 {
 		t.Fatalf("empty call id answer=%q rounds=%d err=%v", out, len(lookup.seen), err)
 	}
-	var toolID, toolText string
+	var result string
 	for _, msg := range lookup.seen[1] {
-		if msg != nil && msg.Role == schema.Tool {
-			toolID, toolText = msg.ToolCallID, msg.Content
+		if msg.Role != schema.User && msg.Role != schema.System {
+			t.Fatalf("missing call ID leaked protocol history: %s", msg.Role)
+		}
+		if msg.Role == schema.User && strings.Contains(msg.Content, "worker-finding-42") {
+			result = msg.Content
 		}
 	}
-	if toolID != "side-lookup-0-0" || !strings.Contains(toolText, "worker-finding-42") {
-		t.Fatalf("synthesized tool result id=%q text=%s", toolID, toolText)
+	if result == "" || !json.Valid([]byte(result)) {
+		t.Fatalf("lookup with no call ID was not passed as JSON reference: %q", result)
 	}
-	if _, err := e.answerSideChat(t.Context(), thread.ID, &sideLookupModel{nilOut: true}, nil, sources, nil, 64); !errors.Is(err, ErrSideChatUnavailable) {
+	if _, err := e.answerSideChat(t.Context(), thread.ID, &sideLookupModel{nilOut: true}, sideChatQuestion{}, sources, nil, 64); !errors.Is(err, ErrSideChatUnavailable) {
 		t.Fatalf("nil model message err=%v", err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	stopping := &sideLookupModel{before: cancel, replies: []*schema.Message{schema.AssistantMessage("too late", nil)}}
-	if _, err := e.answerSideChat(ctx, thread.ID, stopping, nil, sources, nil, 64); !errors.Is(err, context.Canceled) {
+	if _, err := e.answerSideChat(ctx, thread.ID, stopping, sideChatQuestion{}, sources, nil, 64); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled round err=%v", err)
 	}
 	cancelled, stop := context.WithCancel(t.Context())
@@ -828,7 +833,7 @@ func TestSideChatLookupKeepsBrokenSourcesInsideTheQuestion(t *testing.T) {
 	}
 	if _, err := e.answerSideChat(t.Context(), thread.ID, &sideLookupModel{replies: []*schema.Message{
 		schema.AssistantMessage("", []schema.ToolCall{{Function: schema.FunctionCall{Name: sideChatSearchTool, Arguments: `{"query":"worker-finding"}`}}}),
-	}}, nil, sources, nil, 64); err == nil {
+	}}, sideChatQuestion{}, sources, nil, 64); err == nil {
 		t.Fatal("storage failure became a side answer")
 	}
 	e.store = saved
@@ -894,13 +899,20 @@ func sideChatProjectThread(t *testing.T, e *Engine) (*store.Project, *store.Thre
 	return project, thread
 }
 
-func writeSideToolCall(w http.ResponseWriter, stream bool, id, name, arguments string) {
-	writeContextFlowReply(w, stream, map[string]any{
-		"tool_calls": []any{map[string]any{
-			"id": id, "type": "function",
-			"function": map[string]any{"name": name, "arguments": arguments},
-		}},
-	}, "tool_calls")
+func sideFixtureCall(id, name, arguments string) map[string]any {
+	return map[string]any{
+		"id": id, "type": "function",
+		"function": map[string]string{"name": name, "arguments": arguments},
+	}
+}
+
+func writeSideToolCalls(w http.ResponseWriter, stream bool, calls ...map[string]any) {
+	if stream {
+		for i, call := range calls {
+			call["index"] = i
+		}
+	}
+	writeContextFlowReply(w, stream, map[string]any{"tool_calls": calls}, "tool_calls")
 }
 
 func sideQuestion(req sideChatWireRequest) string {
@@ -913,13 +925,37 @@ func sideQuestion(req sideChatWireRequest) string {
 	return question
 }
 
-func sideHasToolResult(req sideChatWireRequest) bool {
+func assertSideChatAnswerRequest(t *testing.T, req sideChatWireRequest, question string, evidence ...string) {
+	t.Helper()
+	if len(req.Tools) != 0 || len(req.Messages) == 0 {
+		t.Fatalf("answer request should have messages and no tools, got %+v", req)
+	}
+	if last := req.Messages[len(req.Messages)-1]; last.Role != "user" || last.Content != question {
+		t.Fatalf("the final request did not end with the original question: %+v", last)
+	}
+	var reference strings.Builder
 	for _, msg := range req.Messages {
-		if msg.Role == "tool" {
-			return true
+		if msg.Role != "user" && msg.Role != "system" {
+			t.Fatalf("provider tool transcript leaked into the answer request: %q", msg.Role)
+		}
+		if msg.Role == "user" && json.Valid([]byte(msg.Content)) {
+			reference.WriteString(msg.Content)
 		}
 	}
-	return false
+	for _, item := range evidence {
+		if !strings.Contains(reference.String(), item) {
+			t.Fatalf("answer request did not include %q as JSON reference: %s", item, reference.String())
+		}
+	}
+}
+
+func assertSideChatNoMoreRequests(t *testing.T, requests <-chan sideChatWireRequest) {
+	t.Helper()
+	select {
+	case request := <-requests:
+		t.Fatalf("side answer made another model request after finishing: %+v", request)
+	default:
+	}
 }
 
 func sideWireText(req sideChatWireRequest) string {

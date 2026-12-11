@@ -1806,7 +1806,9 @@ It accepts one active question per link and four across the engine, including
 PC HTTP side questions.
 
 Every `side_chat_delta` frame has the original RPC `id`, `thread_id` and
-`side_chat_delta` text. The terminal `side_chat` reply carries the complete
+`side_chat_delta` text. Optional `side_chat_replace:true` marks the first chunk
+of the final answer when it replaces earlier prose from the same request. The
+terminal `side_chat` reply carries the bounded
 `side_chat_answer` on success. Errors include `invalid_side_chat`, `not_found`,
 `login_required`, `custom_models_disabled`, `side_chat_busy`,
 `side_chat_cancelled`, `side_chat_timeout` and `side_chat_unavailable`. An older
@@ -2857,12 +2859,20 @@ recent tool results and worker findings, project notes and the recorded skill
 index, where available. It may call `search_task` to look through that same
 conversation's user messages, manager and worker text, and tool results, and
 `skill_view` to read one indexed skill. Those lookups do not record skill use
-or change notes. Reasoning, diagnostics, attachments and other conversations
-stay out. With no override, an active turn supplies its saved model selection
-and an idle conversation supplies its current selection. The default response
-is `{"answer":"…"}`.
+or change notes. If the supplied reference is sufficient, the first request
+can return an answer directly. Otherwise one batch may request up to four
+lookups. One fresh, tool-free request receives the task snapshot and those
+results as reference data and answers the original question. Reasoning,
+diagnostics, attachments and other conversations stay out. With no model
+override, an active turn supplies its saved selection and an idle conversation
+supplies its current one. If neither the request nor settings chooses a thinking
+level, the model's advertised thinking-off mode is used when available. The
+default response is `{"answer":"…"}`.
 With `Accept: text/event-stream`, each `delta` event carries `{"text":"…"}`,
-and `done` carries the complete bounded `{"answer":"…"}`. After a delta,
+with optional `"replace":true` when the first final-answer text replaces prose
+that preceded a lookup. A `done` event carries the bounded `{"answer":"…"}`.
+At a recognized output limit, visible answer text without a pending tool call
+may complete with a truncation marker. After a delta,
 failure is an `error` event with `error` and `code`; an earlier failure uses
 the ordinary HTTP error response. Only `done` completes an exchange. Both
 response modes use `Cache-Control: no-store`.

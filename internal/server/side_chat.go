@@ -57,9 +57,13 @@ func (s *Server) streamSideChat(c *gin.Context, input engine.SideChatInput) {
 		c.Writer.Flush()
 	}
 	ctx := c.Request.Context()
-	answer, err := s.engine.StreamSideChat(ctx, c.Param("id"), input, func(text string) {
+	answer, err := s.engine.StreamSideChat(ctx, c.Param("id"), input, func(delta engine.SideChatDelta) {
 		if ctx.Err() == nil {
-			write("delta", gin.H{"text": text})
+			payload := gin.H{"text": delta.Text}
+			if delta.Replace {
+				payload["replace"] = true
+			}
+			write("delta", payload)
 		}
 	})
 	if ctx.Err() != nil {

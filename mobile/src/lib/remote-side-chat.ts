@@ -48,7 +48,7 @@ export async function requestSideChat(link: RemoteLink, threadId: string, questi
       onSideChatDelta: (delta) => {
         if (signal.aborted || settled || delta.v !== PROTOCOL_V || !delta.ok || delta.op !== OpSideChatDelta ||
             delta.id !== id || delta.thread_id !== threadId || typeof delta.side_chat_delta !== "string") return
-        const next = preview + delta.side_chat_delta
+        const next = delta.side_chat_replace === true ? delta.side_chat_delta : preview + delta.side_chat_delta
         if (encoder.encode(next).length > ANSWER_BYTES) return
         preview = next
         onPreview(preview)

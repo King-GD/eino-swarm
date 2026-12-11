@@ -8,6 +8,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Task side chat answers directly or uses one batch of read-only lookups, then
+  streams a fresh answer. Desktop, Web and paired phones replace any provisional
+  preview as soon as the final answer starts.
 - Desktop and Web use the Trace panel to copy the turn ID. The duplicate
   title bar button has been removed.
 - Protocol-only changes select the relevant TLC current, fault and witness

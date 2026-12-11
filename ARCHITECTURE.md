@@ -85,12 +85,20 @@ that conversation, including recent task evidence, project notes and the
 skill index, and makes an independently cancelable model call. A text
 selection can identify one saved message by turn and event sequence. The
 snapshot reads its bounded text within the same conversation, independently
-of the recent transcript window. That call may
-only search the same task record and read one recorded skill.
+of the recent transcript window. The model can answer from that reference or
+request one batch of up to four read-only searches and recorded-skill reads.
+When a lookup is needed, the engine passes the results as quoted reference data
+in one fresh, tool-free answer request. The question stays last and the final
+request carries no provider-specific tool-call history.
 The PC panel can override the model for its own request. The phone panel uses
-the task's model. Both receive answer deltas over the side request and commit
-local history on the final answer. The engine shares a four-request admission
-limit across both transports. A LinkPump admits one side question at a time.
+the task's model. With no selected or global thinking level, the engine uses
+thinking off when the model advertises it. Both clients receive answer deltas
+and commit local history on the final answer. When a provider streams prose
+before asking for a lookup, the first chunk of the final answer replaces that
+preview. A recognized output cap can finish with an explicitly clipped text
+answer if usable text arrived without a pending tool call. The engine shares a
+four-request admission limit across both transports. A LinkPump admits one side
+question at a time.
 There is no side-chat write path into the turn runtime, durable transcript,
 event bus, follow-up queue or schedule controls. Isolated provider recovery
 keeps the side call out of the main task's service-health state. A panel
