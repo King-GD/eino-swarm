@@ -8919,6 +8919,13 @@ a client at all is verified in the engine and reducer tests.
   launch may prompt for Local Network access (LAN model endpoints); denying
   it looks like `no route to host` while Terminal curl still works. ⌘Q should return the shell promptly without
   `Window #1 not found` warnings. Wails cannot be driven by these tests.
+- **Windows caption colour**: in a Windows 11 guest, hold the OS theme fixed,
+  open the desktop client and switch the application between light and dark via
+  its menu. Compare a flat part of the native caption with the conversation
+  sidebar in each screenshot. Check that the native title, minimize,
+  maximize and close controls remain legible and in place. The caption follows
+  the rendered sidebar colour, including palette changes. Windows high
+  contrast uses the system caption colour.
 - **CJK IME**: leftover Latin confirmed with Enter must stay in the composer;
   the next Enter sends. The desktop window is WebKit, which fires
   `compositionend` before that key — Chromium unit tests cannot replace a real
