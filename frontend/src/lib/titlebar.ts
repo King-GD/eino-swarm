@@ -58,6 +58,37 @@ export function nativeTitlebarInvoke(): TitlebarInvoke | undefined {
   return undefined
 }
 
+/** Keep the Windows caption on the sidebar's rendered colour, including a
+ *  saved palette on launch and OS-driven changes to the app's theme. */
+export function installWindowsCaption(): (() => void) | undefined {
+  const webview = (window as NativeWindow).chrome?.webview
+  if (typeof webview?.postMessage !== "function") return
+
+  const root = document.documentElement
+  const forcedColours = window.matchMedia?.("(forced-colors: active)")
+  const sync = () => {
+    const sidebar = document.querySelector("[data-workspace-sidebar]")
+    if (!sidebar) return
+    const rgb = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(window.getComputedStyle(sidebar).backgroundColor)
+    if (!rgb) return
+    webview.postMessage(JSON.stringify({
+      type: "zwai:windows-caption",
+      colour: rgb.slice(1).map(Number),
+      // Wails dispatches messages concurrently. Keep the order across updates
+      // and reloads using the WebView's monotonic clock on a shared time origin.
+      revision: Math.round((performance.timeOrigin + performance.now()) * 1000),
+    }))
+  }
+  const observer = new MutationObserver(sync)
+  observer.observe(root, { attributes: true, attributeFilter: ["class", "data-palette"] })
+  forcedColours?.addEventListener("change", sync)
+  sync()
+  return () => {
+    observer.disconnect()
+    forcedColours?.removeEventListener("change", sync)
+  }
+}
+
 /** Listen for a title-bar double-click and ask the native window to zoom.
  *  Returns a disposer so tests can take the listener off. */
 export function installTitlebarZoom(invoke?: TitlebarInvoke): () => void {

@@ -1,8 +1,9 @@
-import { act, cleanup, render } from "@testing-library/react"
+import { act, cleanup, render, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { App } from "@/App"
 import { api } from "@/lib/api"
+import { APPEARANCE_KEY } from "@/lib/appearance"
 import { useApp, type Theme } from "@/store/app"
 
 vi.mock("@/components/app/terminal-panel", () => ({ TerminalPanel: () => null }))
@@ -50,6 +51,49 @@ describe("system theme changes while the app is open", () => {
     changeSystemTheme(false)
     expect(document.documentElement).not.toHaveClass("dark")
     expect(localStorage.getItem("zwai.theme")).toBe("system")
+  })
+
+  it("shares the rendered sidebar colour with the Windows caption", async () => {
+    const postMessage = vi.fn()
+    vi.stubGlobal("chrome", { webview: { postMessage } })
+    const getStyle = window.getComputedStyle.bind(window)
+    const root = document.documentElement
+    const palette = root.getAttribute("data-palette")
+    const appearance = localStorage.getItem(APPEARANCE_KEY)
+    vi.spyOn(window, "getComputedStyle").mockImplementation((element, pseudo) => {
+      const style = getStyle(element, pseudo)
+      if (element.hasAttribute("data-workspace-sidebar")) {
+        const light = root.dataset.palette === "fofa" ? "rgb(255, 255, 255)" : "rgb(247, 247, 248)"
+        style.backgroundColor = root.classList.contains("dark") ? "rgb(19, 19, 22)" : light
+      }
+      return style
+    })
+    root.dataset.palette = "zwai"
+    const view = render(<App />)
+    const expectColour = (colour: number[]) => waitFor(() => {
+      expect(JSON.parse(postMessage.mock.lastCall?.[0] ?? "{}")).toEqual({
+        type: "zwai:windows-caption", colour, revision: expect.any(Number),
+      })
+    })
+    try {
+      await expectColour([247, 247, 248])
+      changeSystemTheme(true)
+      await expectColour([19, 19, 22])
+      act(() => useApp.getState().setTheme("light"))
+      await expectColour([247, 247, 248])
+      act(() => useApp.getState().setAppearance({ palette: "fofa" }, { persist: false }))
+      await expectColour([255, 255, 255])
+      view.unmount()
+      postMessage.mockClear()
+      root.dataset.palette = "zwai"
+      await Promise.resolve()
+      expect(postMessage).not.toHaveBeenCalled()
+    } finally {
+      if (palette == null) root.removeAttribute("data-palette")
+      else root.setAttribute("data-palette", palette)
+      if (appearance == null) localStorage.removeItem(APPEARANCE_KEY)
+      else localStorage.setItem(APPEARANCE_KEY, appearance)
+    }
   })
 
   it.each<Theme>(["light", "dark"])("keeps the explicit %s preference", (theme) => {
