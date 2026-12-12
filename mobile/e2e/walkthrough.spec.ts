@@ -26,6 +26,16 @@ test("an idle phone conversation shows peer provenance without starting another 
   await page.screenshot({ path: "test-results/peer-task-source.png" })
 })
 
+test("a quiet scheduled check leaves one incoming peer notice on screen", async ({ page }) => {
+  await page.goto("/?mock=1&tick=0&history=quiet-peers")
+  await page.getByRole("button", { name: "返回" }).click()
+  await page.getByRole("button", { name: /^打开 Sweep the unused exports$/ }).click()
+  const transcript = page.getByTestId("transcript")
+  await expect(transcript.getByText("协作任务 peer-task：Peer coordination request.", { exact: true })).toBeVisible()
+  await expect(transcript).not.toContainText("report_schedule")
+  await expect(page.getByRole("button", { name: "停止" })).toHaveCount(0)
+})
+
 test("scheduled results stay separated by their completion timestamps on the phone", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 })
   await page.goto("/?mock=1&tick=0&history=turns")

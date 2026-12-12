@@ -155,6 +155,19 @@ func TestANonImagePayloadIsRejectedOnTheTurnEndpoint(t *testing.T) {
 	}, http.StatusBadRequest)
 }
 
+func TestVisionRejectsATruncatedRasterBeforeStartingATurn(t *testing.T) {
+	h := newHarness(t)
+	id := h.newThread()
+	truncated := pngBody()
+	truncated["data"] = base64.StdEncoding.EncodeToString(tinyPNG[:len(tinyPNG)-18])
+	h.json(http.MethodPost, "/api/threads/"+id+"/turns", map[string]any{
+		"images": []any{pngBody(), truncated},
+	}, http.StatusBadRequest)
+	if turns, err := h.app.Store.ListTurns(id); err != nil || len(turns) != 0 {
+		t.Fatalf("rejected image started %d turns: %v", len(turns), err)
+	}
+}
+
 func TestInputImageRejectsAMissingOrTraversalId(t *testing.T) {
 	h := newHarness(t)
 	id := h.newThread()

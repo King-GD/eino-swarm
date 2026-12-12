@@ -89,8 +89,8 @@ func TestRevealIsWiredOnlyForDesktop(t *testing.T) {
 	if openURLFor(server.ModeEngine, "192.0.2.1:9") != nil {
 		t.Fatal("a public bind must not open a browser on the host")
 	}
-	if !loopbackBind(":9") || !loopbackBind("127.0.0.1") {
-		t.Fatal("an empty host and a bare loopback address are this machine")
+	if loopbackBind(":9") || !loopbackBind("127.0.0.1") {
+		t.Fatal("a wildcard port must stay distinct from a bare loopback address")
 	}
 	if loopbackBind("example.invalid") {
 		t.Fatal("a name that is not loopback must not count")

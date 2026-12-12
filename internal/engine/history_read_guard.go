@@ -95,7 +95,7 @@ func (e *Engine) admitHistoryRead(ctx context.Context, boundThreadID, args strin
 		return cause
 	}
 	event := store.Event{ThreadID: owner.ThreadID, TurnID: owner.TurnID, Kind: KindHistoryReadStarted, ToolCallID: compose.GetToolCallID(ctx), Text: args}
-	if err := e.store.AppendEventContext(ctx, &event); err != nil {
+	if err := e.store.AppendHistoryReceipt(ctx, &event); err != nil {
 		return fmt.Errorf("persist original history read start: %w", err)
 	}
 	e.broadcast(event)

@@ -297,14 +297,12 @@ func (s *Server) accessLog() gin.HandlerFunc {
 }
 
 // rejectForeignOrigin blocks mutating requests whose Origin is not this
-// loopback page. Empty Origin stays allowed so curl and the suite still work;
-// a DNS-rebind page always sends Origin.
+// loopback page. Non-browser clients may omit the header entirely.
 func (s *Server) rejectForeignOrigin() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		switch c.Request.Method {
 		case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
-			origin := strings.TrimSpace(c.Request.Header.Get("Origin"))
-			if origin != "" && !originMatchesLoopbackHost(c.Request) {
+			if len(c.Request.Header.Values("Origin")) != 0 && !originMatchesLoopbackHost(c.Request) {
 				c.AbortWithStatus(http.StatusForbidden)
 				return
 			}

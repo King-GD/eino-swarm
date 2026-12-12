@@ -75,6 +75,28 @@ it("keeps translations in the menu and suppresses duplicate requests while loadi
   expect(p.onExpand).toHaveBeenCalledOnce()
 })
 
+it.each(["link", "provider"])("releases a pending translation and clears old results on %s changes", async (change) => {
+  let resolve!: (value: unknown) => void
+  const rpc = vi.fn().mockImplementationOnce(() => new Promise((done) => { resolve = done }))
+    .mockResolvedValue({ ok: true, translation: "fresh" })
+  const original = link(rpc)
+  const replacement = change === "link" ? link() : original
+  const initial = { ...props(), link: original, providerID: "first" }
+  const next = { ...initial, link: replacement, providerID: change === "provider" ? "second" : "first" }
+  const view = render(<SelectionActions {...initial} />)
+  const button = () => screen.getByRole("button", { name: "翻译" })
+  fireEvent.click(button())
+  view.rerender(<SelectionActions {...next} />)
+  expect(rpc).toHaveBeenLastCalledWith({ op: "cancel_translation", call_id: rpc.mock.calls[0][0].id }, expect.anything())
+  expect(button()).toBeEnabled()
+  fireEvent.click(button())
+  await act(async () => resolve({ ok: true, translation: "stale" }))
+  expect(screen.queryByText("stale")).toBeNull()
+  expect(screen.getByRole("region", { name: "译文" })).toHaveTextContent(change === "link" ? "保留两台主机。" : "fresh")
+  view.rerender(<SelectionActions {...initial} />)
+  expect(screen.queryByRole("region", { name: "译文" })).toBeNull()
+})
+
 it("cancels the exact translation request and ignores late results after closing", async () => {
   let resolve!: (value: unknown) => void
   const rpc = vi.fn((request: { op: string }) => request.op === "cancel_translation" ? Promise.resolve({ ok: true }) : new Promise((done) => { resolve = done }))

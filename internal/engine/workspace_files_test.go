@@ -64,9 +64,7 @@ func TestAttachedUploadKeepsItsExactName(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, body := range map[string]string{"plan.md": "trimmed", "plan.md ": "spaced"} {
-		if _, err := e.SaveUpload(th.ID, name, func(dst string) error {
-			return os.WriteFile(dst, []byte(body), 0o600)
-		}); err != nil {
+		if _, err := e.SaveUpload(th.ID, name, writeUpload(body)); err != nil {
 			t.Fatal(err)
 		}
 	}

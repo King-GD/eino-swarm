@@ -71,6 +71,7 @@ export type CompactBlock = {
   cooldownId?: string
   scheduleCheck?: "fired" | "quiet" | "findings"
   scheduleQuiet?: boolean
+  peerTask?: { threadId?: string; turnId?: string }
   generation?: GenerationInterruption
   backoff?: ScheduleAnswerBackoff
   confirm?: IterationConfirmation
@@ -248,7 +249,8 @@ function applyEventForAgent(blocks: CompactBlock[], ev: RemoteEvent): CompactBlo
       return generationEvent(next, ev)
     case "task_message":
       if (!next.some((b) => b.id === blockId(ev))) {
-        next.push({ id: blockId(ev), kind: "notice", text: t("notice.peerTask", { id: ev.source_thread_id ?? "", text: ev.text }) })
+        next.push({ id: blockId(ev), kind: "notice", peerTask: { threadId: ev.source_thread_id, turnId: ev.source_turn_id },
+          text: t("notice.peerTask", { id: ev.source_thread_id ?? "", text: ev.text }) })
       }
       return next
     case "user_message":
@@ -626,7 +628,7 @@ const quietScheduleChatKinds = new Set<BlockKind>(["user", "answer", "reasoning"
 export function managerBlocks(blocks: CompactBlock[], quiet = quietScheduleTurns(blocks)): CompactBlock[] {
   return blocks.filter((block) => {
     if (block.agentId || block.scheduleCheck === "quiet" || block.scheduleCheck === "findings") return false
-    return !block.turnId || !quiet.has(block.turnId) || !quietScheduleChatKinds.has(block.kind)
+    return Boolean(block.peerTask) || !block.turnId || !quiet.has(block.turnId) || !quietScheduleChatKinds.has(block.kind)
   })
 }
 

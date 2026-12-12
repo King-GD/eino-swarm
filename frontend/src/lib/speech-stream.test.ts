@@ -13,6 +13,30 @@ function fixture(type: string) {
 const collect = async (audio: SpeechAudioStream) => { const result: number[] = []; for await (const part of audio.chunks) result.push(...part); return result }
 
 describe("incremental speech responses", () => {
+  const delta = 'data: {"type":"speech.audio.delta","audio":"AQI="}'
+  const done = 'data: {"type":"speech.audio.done"}'
+
+  it.each(["cancel", "abort"])("discards coalesced SSE frames on %s", async (action) => {
+    const live = fixture("text/event-stream")
+    const controller = new AbortController()
+    const audio = await speechAudioResponse(live.response, controller.signal, 10) as SpeechAudioStream
+    live.write(`${delta}\n\n${delta}\n\n${done}\n\n`)
+    const iterator = audio.chunks[Symbol.asyncIterator]()
+    expect((await iterator.next()).value).toEqual(new Uint8Array([1, 2]))
+    if (action === "cancel") audio.cancel()
+    else controller.abort()
+    await expect(iterator.next()).rejects.toMatchObject({ name: "AbortError" })
+    expect(live.cancel).toHaveBeenCalledOnce()
+  })
+
+  it.each(["\r", "\n", "\r\n"])("recognizes SSE boundaries split at every byte: %j", async (ending) => {
+    const live = fixture("text/event-stream")
+    const audio = await speechAudioResponse(live.response, new AbortController().signal, 10) as SpeechAudioStream
+    for (const token of [delta, delta, done, ""].join(ending.repeat(2))) live.write(token)
+    live.push.close()
+    await expect(collect(audio)).resolves.toEqual([1, 2, 1, 2])
+  })
+
   it("delivers PCM before the response finishes and cancels an unconsumed response", async () => {
     const live = fixture("audio/pcm")
     const audio = await speechAudioResponse(live.response, new AbortController().signal, 100) as SpeechAudioStream

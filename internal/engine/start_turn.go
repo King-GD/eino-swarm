@@ -240,6 +240,9 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 	modelImages := in.Images
 	if len(modelImages) == 0 && len(keep) > 0 {
 		modelImages = e.loadImageInputs(threadID, keep)
+		if len(modelImages) != len(keep) {
+			return nil, fmt.Errorf("engine: original images are unavailable; attach them again before resending")
+		}
 	}
 	refs := in.storedImages
 	var newlySaved []store.ImageRef

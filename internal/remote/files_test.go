@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/LubyRuffy/eino-swarm/internal/config"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
@@ -172,6 +173,23 @@ func TestPhoneFileChunksStayInsideFramesAndWorkspace(t *testing.T) {
 	}, "relay", "session")
 	if !second.OK || second.FileChunk == nil || second.FileChunk.More || second.FileChunk.NextOffset != int64(len(content)) {
 		t.Fatalf("last chunk = %+v", second)
+	}
+	if first.FileView == nil || first.FileView.Root == "" || first.FileChunk.Modified == "" || first.FileChunk.Modified != second.FileChunk.Modified {
+		t.Fatal("stable file has no consistent identity")
+	}
+	name := filepath.Join(root, "long.txt")
+	if err := os.WriteFile(name, bytes.Repeat([]byte("y"), len(content)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	changed := time.Unix(1700000000, 0)
+	if err := os.Chtimes(name, changed, changed); err != nil {
+		t.Fatal(err)
+	}
+	replacement := Handle(e, config.RemoteConfig{}, Request{
+		Op: OpFileChunk, ThreadID: th.ID, FileRoot: first.FileView.Root, FilePath: "long.txt", Before: first.FileChunk.NextOffset,
+	}, "relay", "session")
+	if !replacement.OK || replacement.FileChunk == nil || replacement.FileChunk.Modified == first.FileChunk.Modified || replacement.FileChunk.Size != first.FileChunk.Size || replacement.FileChunk.Data != base64.StdEncoding.EncodeToString(bytes.Repeat([]byte("y"), 9)) {
+		t.Fatal("same-size edit was not visible to the phone")
 	}
 	for _, req := range []Request{
 		{Op: OpFileChunk, ThreadID: th.ID, FilePath: "../outside.txt"},

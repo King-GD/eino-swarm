@@ -51,11 +51,12 @@ func (s *Store) ReadSideChatContext(ctx context.Context, threadID string, select
 		// A selected-text send places the human's request after its quotes.
 		// Start at that boundary before truncating, even with a large quote.
 		// The composer escapes this closing tag when it occurs inside a quote.
-		const requestBoundary = "\n</selected_text>\n\n<user_request>\n"
+		const quoteEnd = "\n</selected_text>\n\n"
+		const requestBoundary = quoteEnd + "<user_request>\n"
 		if err := tx.Model(&Turn{}).
 			Select(`status, provider_id, model, reasoning_effort, quiet, goal_continue, schedule_continue,
 				substr(user_text, CASE WHEN user_text GLOB '<selected_text>*'
-					THEN max(1, instr(user_text, ?)) ELSE 1 END, ?) AS user_text`, requestBoundary, sideChatTaskCharacters).
+					THEN coalesce(nullif(instr(user_text, ?), 0) + ?, 1) ELSE 1 END, ?) AS user_text`, requestBoundary, len(quoteEnd), sideChatTaskCharacters).
 			Where("thread_id = ?", threadID).Order("seq DESC").Limit(1).Find(&out.Latest).Error; err != nil {
 			return err
 		}

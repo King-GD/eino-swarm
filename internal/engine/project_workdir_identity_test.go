@@ -90,6 +90,27 @@ func TestMissingSelectedDirectoryNeverFallsBackToItsTrimmedSibling(t *testing.T)
 	}
 }
 
+func TestProjectDirectoryPreparationFailurePreservesAllSettings(t *testing.T) {
+	engine := newTestEngine(t)
+	project, err := engine.CreateProject("Existing", "original", t.TempDir(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocked := engine.Config().ProjectWorkspaceDir(project.ID)
+	if err := os.WriteFile(blocked, []byte("occupied"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	revision := engine.ProjectsRevision()
+	name, prompt, workdir, enabled := "Replacement", "new", "", false
+	if _, err := engine.UpdateProject(project.ID, &name, &prompt, &workdir, &enabled); err == nil {
+		t.Fatal("accepted a file as a managed workspace")
+	}
+	saved, err := engine.GetProject(project.ID)
+	if err != nil || saved.Name != project.Name || saved.Workdir != project.Workdir || saved.MemoryEnabled != project.MemoryEnabled || saved.SystemPrompt != project.SystemPrompt || !saved.UpdatedAt.Equal(project.UpdatedAt) || engine.ProjectsRevision() != revision {
+		t.Fatalf("failed edit changed project: %+v %v", saved, err)
+	}
+}
+
 func TestBlankWorkingDirectoryStillUsesTheManagedWorkspace(t *testing.T) {
 	e := newTestEngine(t)
 	p, err := e.CreateProject("Managed", "", " \t\n", false)

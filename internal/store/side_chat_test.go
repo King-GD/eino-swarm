@@ -9,6 +9,26 @@ import (
 	"unicode/utf8"
 )
 
+func TestSideChatPreviewStartsAtTheRequestWithoutAnOrphanedCloser(t *testing.T) {
+	storage := open(t)
+	quote := "<selected_text>\n" + strings.Repeat("界", sideChatTaskCharacters+1) + "\n</selected_text>"
+	request := "<user_request>\nactual\n</user_request>"
+	for input, want := range map[string]string{
+		quote + "\n\n" + request: request,
+		quote:                    string([]rune(quote)[:sideChatTaskCharacters]),
+		"prefix " + request:      "prefix " + request,
+	} {
+		thread := mustThread(t, storage)
+		if err := storage.CreateTurn(&Turn{ThreadID: thread.ID, Status: TurnDone, UserText: input}); err != nil {
+			t.Fatal(err)
+		}
+		got, err := storage.ReadSideChatContext(t.Context(), thread.ID, nil)
+		if err != nil || got.Latest.UserText != want {
+			t.Fatalf("side preview: got %.80q, want %.80q, err=%v", got.Latest.UserText, want, err)
+		}
+	}
+}
+
 func TestSideChatReadSnapshotBoundsRowsAndSkipsPrivateContent(t *testing.T) {
 	s := open(t)
 	th := &Thread{ProviderID: "thread-provider", Model: "future-model", Goal: strings.Repeat("界", 10000)}

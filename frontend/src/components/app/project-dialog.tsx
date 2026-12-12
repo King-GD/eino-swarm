@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useLayoutEffect, useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -21,13 +21,7 @@ import { errorMessage, toastError, useToasts } from "@/store/toasts"
 
 /** Create or edit one project: its instruction, its working directory and
  *  whether it remembers anything. */
-export function ProjectDialog({
-  open,
-  project,
-  memoryAvailable,
-  onOpenChange,
-  onSave,
-}: {
+interface ProjectDialogProps {
   open: boolean
   /** Undefined creates a project; a project edits it. */
   project?: Project
@@ -36,41 +30,46 @@ export function ProjectDialog({
   memoryAvailable: boolean
   onOpenChange: (open: boolean) => void
   onSave: (patch: ProjectPatch) => Promise<Project>
-}) {
+  onCreated?: (id: string) => Promise<void>
+}
+
+export function ProjectDialog(props: ProjectDialogProps) {
+  return props.open ? <ProjectForm key={props.project?.id ?? "new"} {...props} /> : null
+}
+
+function ProjectForm({ open, project: initial, memoryAvailable, onOpenChange, onSave, onCreated }: ProjectDialogProps) {
   const t = useT()
-  const [name, setName] = useState("")
-  const [prompt, setPrompt] = useState("")
-  const [workdir, setWorkdir] = useState("")
-  const [memory, setMemory] = useState(true)
+  const active = useRef(false)
+  const [project] = useState(initial)
+  const [name, setName] = useState(project?.name ?? "")
+  const [prompt, setPrompt] = useState(project?.system_prompt ?? "")
+  const [workdir, setWorkdir] = useState(project?.workdir ?? "")
+  const [memory, setMemory] = useState(project?.memory_enabled ?? memoryAvailable)
   const [saving, setSaving] = useState(false)
   const [choosingWorkdir, setChoosingWorkdir] = useState(false)
   const [workdirError, setWorkdirError] = useState<string>()
 
-  useEffect(() => {
-    if (!open) return
-    setName(project?.name ?? "")
-    setPrompt(project?.system_prompt ?? "")
-    setWorkdir(project?.workdir ?? "")
-    setMemory(project ? project.memory_enabled : memoryAvailable)
-    setWorkdirError(undefined)
+  useLayoutEffect(() => {
+    active.current = true
     useToasts.getState().dismiss("project:save")
-  }, [open, project, memoryAvailable])
+    return () => { active.current = false }
+  }, [])
 
   const submit = async () => {
     setSaving(true)
     setWorkdirError(undefined)
     useToasts.getState().dismiss("project:save")
     try {
-      const patch: ProjectPatch = {
-        name: name.trim(),
-        workdir,
-        memory_enabled: memory,
-      }
-      // A name-only save must preserve an instruction changed while open.
+      const patch: ProjectPatch = {}
+      if (!project || name !== project.name) patch.name = name.trim()
+      if (!project || workdir !== project.workdir) patch.workdir = workdir
+      if (!project || memory !== project.memory_enabled) patch.memory_enabled = memory
       if (!project || prompt !== project.system_prompt) patch.system_prompt = prompt
-      await onSave(patch)
-      onOpenChange(false)
+      const saved = await onSave(patch)
+      if (active.current && !project && onCreated) await onCreated(saved.id)
+      if (active.current) onOpenChange(false)
     } catch (e) {
+      if (!active.current) return
       // A refused working directory is shown under the field that caused it.
       if (e instanceof ApiError && e.code === "workdir") {
         setWorkdirError(e.message)
@@ -81,7 +80,7 @@ export function ProjectDialog({
         })
       }
     } finally {
-      setSaving(false)
+      if (active.current) setSaving(false)
     }
   }
 
@@ -100,6 +99,7 @@ export function ProjectDialog({
             <Label htmlFor="project-name">{t("project.name")}</Label>
             <Input
               id="project-name"
+              disabled={saving}
               autoFocus
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -110,6 +110,7 @@ export function ProjectDialog({
             <Label htmlFor="project-prompt">{t("project.instruction")}</Label>
             <Textarea
               id="project-prompt"
+              disabled={saving}
               rows={4}
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
@@ -152,7 +153,7 @@ export function ProjectDialog({
             <Switch
               id="project-memory"
               checked={memory && memoryAvailable}
-              disabled={!memoryAvailable}
+              disabled={saving || !memoryAvailable}
               onCheckedChange={setMemory}
             />
           </div>

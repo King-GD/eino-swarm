@@ -185,6 +185,9 @@ func writeHistoryRegistryInheritance(tx *gorm.DB, event *Event) (bool, error) {
 	if write.RowsAffected != 1 {
 		return false, fmt.Errorf("original history registry inheritance wrote %d events", write.RowsAffected)
 	}
+	if err := verifyHistoryReceipt(tx, event); err != nil {
+		return false, err
+	}
 	return true, nil
 }
 

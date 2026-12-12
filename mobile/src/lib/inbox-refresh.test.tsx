@@ -17,6 +17,17 @@ const loaded = () => reduceInbox(reduceInbox(emptyInbox(), { ...page([a, b], tru
 page([c, d], true, "opaque:tail"), "append", "attention")
 
 describe("refreshing the expanded completion window", () => {
+  it.each([12, 16])("keeps the freshest completion across both List projections for reply %i", async (seq) => {
+    const prior = reduceInbox(emptyInbox(), { threads: [a], attention: [a] }, "replace")
+    const incoming = { ...a, title: "updated", completed_seq: seq }
+    const first = { ...page([incoming]), groups: [{ id: "recent", threads: [incoming] }] }
+    const snapshot = await readAttentionWindow(target(), first, prior)
+    const current = readInbox(prior, { id: a.id, title: a.title, unread: true, completed_seq: 14 })
+    const next = reconcileInbox(current, first, snapshot!)
+    expect(next.head[0]).toMatchObject({ title: "updated", completed_seq: Math.max(seq, 14), unread: true })
+    expect(next.attention[0].completed_seq).toBe(Math.max(seq, 14))
+  })
+
   it("reconciles a remotely read tail after an unchanged first page without changing ordinary pagination", async () => {
     const prior = loaded(), link = target(page([c]))
     const first = { ...page([a, b], true, "opaque:head"), threads: prior.head, more: true, next: "ordinary-next" }
@@ -218,6 +229,25 @@ it("reparents a loaded tail and keeps the same expanded rows on stable catalog p
   await act(async () => { await hook.result.current(pc) })
   expect(window.current.tail).toHaveLength(2)
   expect(pc.rpc).toHaveBeenCalledTimes(3)
+})
+
+it.each([undefined, "attention", "recent"])("keeps a newer read receipt while %s More is pending", async (group) => {
+  let reply!: (response: RemoteResponse) => void
+  const pc = { alive: () => true, rpc: () => new Promise<RemoteResponse>((resolve) => { reply = resolve }) } as unknown as RemoteLink
+  const prior = reduceInbox(loaded(), { threads: [d], more: true, next: "next" }, "append")
+  const window = { current: { ...prior, groups: [...prior.groups, { id: "recent", more: true, cursor: "old" }] } }
+  const opts = { link: { current: pc }, window, generation: { current: 1 }, busy: { current: false },
+    onPage: (response: RemoteResponse) => { window.current = reduceInbox(window.current, response, "append", group) },
+    onError: vi.fn(), setLoadingGroup: vi.fn(), setLoadingMore: vi.fn() }
+  const pending = loadMoreInbox(opts, group)
+  window.current = readInbox(window.current, { id: d.id, title: d.title, unread: true, completed_seq: 14 })
+  const extra = row("extra", "0001")
+  reply(group === "attention" ? page([d, extra]) : { ...page([]), threads: [d, extra] })
+  await pending
+  expect(opts.onError).not.toHaveBeenCalled()
+  expect(window.current.attention.find((entry) => entry.id === d.id)?.completed_seq).toBe(14)
+  expect(window.current.tail.find((entry) => entry.id === d.id)?.completed_seq).toBe(14)
+  expect((group === "attention" ? window.current.attention : window.current.tail).at(-1)?.id).toBe(extra.id)
 })
 
 it("discards an old More reply after a same-PC membership refresh or roster reset", async () => {

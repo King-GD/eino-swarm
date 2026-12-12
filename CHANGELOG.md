@@ -12,6 +12,57 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   or a Wi-Fi interruption without disconnecting the encrypted relay. A PC
   update request still waits for a confirmed relay route.
 
+- Web 备份在准备下载链接或触发下载失败时也会释放临时 URL，避免持续占用备份文件所需的内存。
+- 项目历史查询在同一快照核对会话归属，拒绝过期范围和无法无损显示的原文。报告和继承回执被改写时撤销对应写入，避免编辑重发丢失原轮次。
+- 托管账号刷新会拒绝重复的权限字段、无效 UTF-8 及不合规的窗口和长度，撤下旧档案并停止目录发现。
+- 会话搜索会补齐缺失的关键词文档和全文同步触发器。索引更新失败后可在下次打开时重试，整库与项目备份保留原文并排除待修复的关键词文档。
+- 本地写请求和终端连接统一校验浏览器来源。通配监听和继承的非回环监听不再提供本机浏览器及文件管理器操作。
+- 手机编辑引用时，发送操作随键盘上移，关闭模型与思考面板后光标回到原引用。移出按钮后松开和其他指针的取消事件不再混淆。
+- 独立任务通信核实发送来源和收件游标后才报告成功。协作消息在重载、收起执行过程和静默日程结束后保留来源提示。
+- 跨电脑接手任务时，来源端校验每次读取的文件块。快照被替换、到期或来源服务重启后，旧传输无法继续读取。
+- 命令行和手机回放旧图谱事件时，先隐藏凭据再截短正文。Trace 按对话和轮次一起查询，避免一次查询中混合不同版本的事件和模型调用。
+- 上传遇到同名链接时另存新文件。写入或登记失败时，电脑只尝试清理本次创建的文件。桌面互传在写入时复核文件摘要。
+- 手机发送保留文件名首尾空格。直连聊天能按扩展名识别通用类型照片，不再把 JPEG 标成 PNG。
+- 图片发送和草稿保存拒绝无法解码的图片。新保存图片被替换后不会进入预览、OCR 或后续模型请求；缺失原图的重发不再截断旧对话。
+- 配对手机提交混合附件时，图片验证失败不再提前创建对话、修改模型或写入普通文件。图片读写和清理拒绝已被链接替换的托管目录。
+- 手机上传后对话已被删除或投递参数无效时，电脑保留本次连接上的上传，拒绝写入附件。
+- PC 恢复生图任务时不再仅凭完成标记报告成功。新图片保存原始字节摘要，导出或手机分块读取时拒绝已替换的文件。
+- 整库和项目备份不再夹带被跳过对话的旧项目工作记录。旧记录清理失败时，备份停止发布，直接删除对话或项目则回滚。
+- PC 对话查找不再被隐藏工具抢走首个命中。成功生图不再多出空工作折叠，生图失败保留可展开的错误标记。
+- 手机手动进入对话再返回收件箱后，断线重连不再把刚离开的对话重新打开。
+- 手机返回不再因模型选择器和版本提示交错关闭而跳过弹层或被旧弹层拦截。Android 不再因页面未就绪或过期回复而误退出。
+
+- Managed task creation, file views, terminals and project cleanup no longer
+  follow pre-existing links in managed parents into unrelated directories.
+- Phone previews and downloads reject inconsistent file chunks. Media seeks
+  retain the original root, and leaving a listing stops further page requests.
+- Desktop and phone code blocks preserve lines that highlighting would alter,
+  handle unusual language tags and ignore stale copy feedback.
+- Memory tidy rejects linked notes and skill paths before deleting a source.
+  Memory writes no longer truncate files through occupied temporary names.
+- Project edits no longer overwrite settings left untouched in the PC form,
+  commit before directory preparation succeeds, or close a reopened dialog.
+- Manager description updates reject ambiguous targets and non-chat origins,
+  and invalidate open project lists on success.
+- Switching phone links or providers clears stale translation results and
+  releases the Translate button. A matching cancellation before reply
+  publication suppresses an already computed answer.
+- Literal quote and request tags no longer move text between annotations
+  and the message body during replay, draft editing or title generation.
+- Next-step suggestions respect whitespace, quotes and attachments on PC
+  and phone. Phones retire stale suggestions on compaction and failure retry.
+- Retrying a failed pre-send draft save no longer leaves the composer locked.
+  Saving again preserves the input without sending the message.
+- Edits made while the composer saves or clears a sent draft survive the
+  original message's acknowledgement and remain editable.
+- Delayed phone inbox pages no longer roll back a newer unread completion
+  received while refreshing or loading more conversations.
+- PC/Web and phone speech streams discard buffered events after cancellation
+  and recognize CR-terminated completion even without another network read.
+- Quality checks map each contract to model groups and each group to
+  implementation paths. The scope job flags files without checks. Streaming
+  playback joins the suite, and abnormal TLC exits fail validation.
+
 - When conversation search fails, the desktop and Web command palette matches
   local conversation titles and uses IDs only to open the selected conversation.
 

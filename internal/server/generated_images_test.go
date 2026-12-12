@@ -3,7 +3,9 @@ package server_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"image"
@@ -16,6 +18,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -167,6 +170,10 @@ func TestGeneratedImageServesOriginalBytesOverHTTPAndPairedChunks(t *testing.T) 
 		t.Fatalf("no durable result image: %+v", completed)
 	}
 	media := completed.Images[0]
+	digest := sha256.Sum256(pixels)
+	if media.SHA256 != hex.EncodeToString(digest[:]) {
+		t.Fatalf("durable image digest %q does not identify the response", media.SHA256)
+	}
 	base := httpServer.URL + "/api/threads/"
 	for _, id := range []string{thread.ID, other.ID, "thread-that-does-not-exist"} {
 		response, err := http.Get(base + id + "/generated-images/" + media.ID)
@@ -243,6 +250,26 @@ func TestGeneratedImageServesOriginalBytesOverHTTPAndPairedChunks(t *testing.T) 
 		if reply.OK || reply.Code != check.code {
 			t.Fatalf("wrong refusal for %+v: %+v", check, reply)
 		}
+	}
+	var replacement bytes.Buffer
+	if err := png.Encode(&replacement, image.NewNRGBA(image.Rect(0, 0, media.Width, media.Height))); err != nil {
+		t.Fatal(err)
+	}
+	filename := filepath.Join(eng.Config().ThreadInputsDir(thread.ID), "generated", media.ID)
+	if err := os.WriteFile(filename, replacement.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	response, err := http.Get(base + thread.ID + "/generated-images/" + media.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = response.Body.Close()
+	if response.StatusCode != http.StatusNotFound {
+		t.Fatalf("HTTP served substituted pixels: %d", response.StatusCode)
+	}
+	reply := remote.Handle(eng, cfg, remote.Request{Op: remote.OpGeneratedImageChunk, ThreadID: thread.ID, ImageID: media.ID, Before: 1}, "test", "fixture")
+	if reply.OK || reply.Code != "not_found" || reply.FileChunk != nil {
+		t.Fatalf("paired read continued after substitution: %v %s", reply.OK, reply.Code)
 	}
 }
 

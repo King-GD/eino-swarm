@@ -45,7 +45,7 @@ func (e *Engine) recordHistoryReportRequest(turn *store.Turn) error {
 		return store.ErrNotFound
 	}
 	event := store.Event{ThreadID: turn.ThreadID, TurnID: turn.ID, Kind: KindHistoryReportRequested}
-	if err := e.store.AppendEvent(&event); err != nil {
+	if err := e.store.AppendHistoryReceipt(context.Background(), &event); err != nil {
 		return fmt.Errorf("record history report request: %w", err)
 	}
 	e.broadcast(event)

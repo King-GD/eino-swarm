@@ -130,7 +130,13 @@ func (s *Store) truncateFromEventSeq(threadID string, fromSeq int64, edit *Rewin
 				return err
 			}
 		}
-		return indexThread(tx, threadID)
+		if err := indexThread(tx, threadID); err != nil {
+			return err
+		}
+		if edit != nil && edit.BeforeUser != nil {
+			return verifyHistoryReceipt(tx, edit.BeforeUser)
+		}
+		return nil
 	})
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return Event{}, nil, ErrNotFound

@@ -77,7 +77,8 @@ func (rt *runtime) prepareManagerRun(ctx context.Context, turn *store.Turn, reg 
 		}))
 	} else if th != nil && pc != nil && pc.project != nil &&
 		th.ProjectID == pc.project.ID && turn.ProjectID == pc.project.ID &&
-		!turn.GoalContinue && !turn.ScheduleContinue {
+		!turn.GoalContinue && !turn.ScheduleContinue && turn.ScheduleRunID == "" &&
+		!turn.GraphReplay && !turn.ImageCommand {
 		managerTools = append(managerTools, e.projectDescriptionTool(pc.project, turn))
 	}
 	if imageTool := rt.imageTool(ctx, th, turn, audience); imageTool != nil {

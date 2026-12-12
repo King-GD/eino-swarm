@@ -13,7 +13,7 @@ import (
 )
 
 // Peer messages are data from another conversation, never human steering.
-const KindTaskMessage = "task_message"
+const KindTaskMessage = store.KindTaskMessage
 
 const taskCoordinationPrompt = `Other conversations on this host can work on the same resources. Before
 changing shared resources, use list_tasks to discover their actual workspace
@@ -95,15 +95,6 @@ func (e *Engine) sendTaskMessageJSON(from, fromTurn, args string) (string, error
 	if a.ThreadID == from {
 		return "", errors.New("send_task_message requires a different conversation")
 	}
-	for _, id := range []string{from, a.ThreadID} {
-		th, err := e.store.GetThread(id)
-		if err != nil {
-			return "", err
-		}
-		if th.Archived {
-			return "", errors.New("peer coordination requires non-archived conversations")
-		}
-	}
 	e.mu.Lock()
 	rt := e.runtimes[a.ThreadID]
 	e.mu.Unlock()
@@ -121,10 +112,14 @@ func (e *Engine) sendTaskMessageJSON(from, fromTurn, args string) (string, error
 	// Use the timeline's sequencing lock, but refuse to report a receipt or
 	// inject a notice when the database did not actually store the message.
 	e.recordMu.Lock()
-	if _, removed := e.droppedTurns[ev.TurnID]; removed {
-		ev.TurnID = ""
+	if _, removed := e.droppedTurns[fromTurn]; removed {
+		e.recordMu.Unlock()
+		return "", errors.New("task message sender turn was removed")
 	}
-	err := e.store.AppendEvent(&ev)
+	if _, removed := e.droppedTurns[ev.TurnID]; removed {
+		ev.TurnID, reg = "", nil
+	}
+	err := e.store.AppendTaskMessage(&ev)
 	if err == nil {
 		e.broadcast(ev)
 	}
@@ -150,37 +145,15 @@ func (e *Engine) readTaskMessagesJSON(threadID, args string) (string, error) {
 	if err := json.Unmarshal([]byte(args), &a); err != nil {
 		return "", fmt.Errorf("read inbox arguments: %w", err)
 	}
-	if (a.AfterSeq != nil && *a.AfterSeq < 0) || a.Limit < 1 || a.Limit > 100 {
-		return "", errors.New("after_seq must be nonnegative and limit must be 1 to 100")
-	}
-	th, err := e.store.GetThread(threadID)
+	page, err := e.store.ReadTaskInbox(threadID, a.AfterSeq, a.Limit)
 	if err != nil {
 		return "", err
-	}
-	since := th.TaskMessageThroughSeq
-	if a.AfterSeq != nil {
-		since = *a.AfterSeq
-	}
-	events, err := e.store.ListEventsOfKind(threadID, KindTaskMessage, since, a.Limit+1)
-	if err != nil {
-		return "", err
-	}
-	more := len(events) > a.Limit
-	if more {
-		events = events[:a.Limit]
 	}
 	messages := []map[string]any{}
-	next := since
-	for _, ev := range events {
+	for _, ev := range page.Events {
 		messages = append(messages, map[string]any{"seq": ev.Seq, "from_thread_id": ev.SourceThreadID,
 			"from_turn_id": ev.SourceTurnID, "text": ev.Text, "created_at": ev.CreatedAt})
-		next = ev.Seq
 	}
-	if len(events) > 0 {
-		if err := e.store.AdvanceTaskMessageCursor(threadID, next); err != nil {
-			return "", err
-		}
-	}
-	body, _ := json.Marshal(map[string]any{"ok": true, "messages": messages, "next_seq": next, "more": more})
+	body, _ := json.Marshal(map[string]any{"ok": true, "messages": messages, "next_seq": page.Next, "more": page.More})
 	return string(body), nil
 }

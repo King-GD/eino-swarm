@@ -34,11 +34,12 @@ type Staging struct {
 }
 
 type partial struct {
-	name  string
-	mime  string
-	parts int
-	got   map[int][]byte
-	size  int
+	reserved bool
+	name     string
+	mime     string
+	parts    int
+	got      map[int][]byte
+	size     int
 }
 
 // StagedBlob is one finished upload, still in memory.
@@ -126,12 +127,46 @@ func (s *Staging) Accept(req Request) (PutView, error) {
 // Take returns finished uploads and drops them. An unknown or unfinished id
 // takes nothing, so a failed send can retry the same ids.
 func (s *Staging) Take(ids []string) ([]StagedBlob, error) {
+	return s.takeChecked(ids, nil)
+}
+
+func (s *Staging) takeChecked(ids []string, check func([]StagedBlob) error) ([]StagedBlob, error) {
 	if len(ids) == 0 {
+		if check != nil {
+			return nil, check(nil)
+		}
 		return nil, nil
 	}
 	if s == nil {
 		return nil, fmt.Errorf("remote: upload is not available")
 	}
+	blobs, claimed, err := s.reserve(ids)
+	if err != nil {
+		return nil, err
+	}
+	accepted := false
+	defer func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		for id := range claimed {
+			if accepted {
+				s.bytes -= s.puts[id].size
+				delete(s.puts, id)
+			} else {
+				s.puts[id].reserved = false
+			}
+		}
+	}()
+	if check != nil {
+		if err := check(blobs); err != nil {
+			return nil, err
+		}
+	}
+	accepted = true
+	return blobs, nil
+}
+
+func (s *Staging) reserve(ids []string) ([]StagedBlob, map[string]bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := make([]StagedBlob, 0, len(ids))
@@ -139,20 +174,22 @@ func (s *Staging) Take(ids []string) ([]StagedBlob, error) {
 	for _, id := range ids {
 		id = strings.TrimSpace(id)
 		if id == "" || seen[id] {
-			return nil, fmt.Errorf("remote: upload id is not usable")
+			return nil, nil, fmt.Errorf("remote: upload id is not usable")
 		}
 		seen[id] = true
 		p := s.puts[id]
 		if p == nil || !p.complete() {
-			return nil, fmt.Errorf("remote: upload %s is not complete", id)
+			return nil, nil, fmt.Errorf("remote: upload %s is not complete", id)
+		}
+		if p.reserved {
+			return nil, nil, fmt.Errorf("remote: upload %s is already in use", id)
 		}
 		out = append(out, StagedBlob{Name: p.name, MIME: p.mime, Data: p.bytes()})
 	}
 	for id := range seen {
-		s.bytes -= s.puts[id].size
-		delete(s.puts, id)
+		s.puts[id].reserved = true
 	}
-	return out, nil
+	return out, seen, nil
 }
 
 func (p *partial) complete() bool {
@@ -179,7 +216,7 @@ func (p *partial) view(id string) PutView {
 	ready := p.complete()
 	v := PutView{ID: id, Name: p.name, Ready: ready}
 	if ready {
-		if visionClaim(p.mime, p.name) {
+		if visionMIME(p.mime, p.name) != "" {
 			v.Kind = "image"
 		} else {
 			v.Kind = "file"
@@ -203,8 +240,7 @@ func putIDOK(id string) bool {
 }
 
 func cleanPutName(name string) (string, error) {
-	name = strings.TrimSpace(name)
-	if name == "" || strings.ContainsAny(name, `/\`) || name == "." || name == ".." {
+	if strings.TrimSpace(name) == "" || strings.ContainsAny(name, `/\`) || name == "." || name == ".." {
 		return "", fmt.Errorf("remote: upload has no usable file name")
 	}
 	if filepath.Base(name) != name {
@@ -224,14 +260,28 @@ func maxPutParts() int {
 	return n
 }
 
-func visionClaim(mime, name string) bool {
-	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(mime)), "image/") {
-		return true
+func visionMIME(mime, name string) string {
+	mediaType := strings.ToLower(strings.TrimSpace(mime))
+	if strings.HasPrefix(mediaType, "image/") {
+		return mediaType
+	}
+	switch mediaType {
+	case "application/octet-stream", "application/binary", "binary/octet-stream", "application/x-octet-stream":
+	default:
+		if strings.Contains(mediaType, "/") {
+			return ""
+		}
 	}
 	switch strings.ToLower(filepath.Ext(name)) {
-	case ".png", ".jpg", ".jpeg", ".gif", ".webp":
-		return true
+	case ".png":
+		return "image/png"
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".gif":
+		return "image/gif"
+	case ".webp":
+		return "image/webp"
 	default:
-		return false
+		return ""
 	}
 }

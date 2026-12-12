@@ -193,6 +193,9 @@ func (s *Store) CreateAdmittedTurn(ctx context.Context, admission TurnAdmission)
 			}
 			events = append(events, *inheritance)
 		}
+		if initial != nil {
+			return verifyHistoryReceipt(tx, initial)
+		}
 		return nil
 	})
 	if err := s.threadWriteErr(threadID, err); err != nil {

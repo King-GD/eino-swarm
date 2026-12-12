@@ -167,6 +167,7 @@ type Message struct {
 // ImageRef points to pixels held in a conversation's private media storage.
 // Dimensions are present on generated images.
 type ImageRef struct {
+	SHA256 string `json:"sha256,omitempty"`
 	ID     string `json:"id"`
 	Name   string `json:"name,omitempty"`
 	MIME   string `json:"mime"`
@@ -298,12 +299,17 @@ type Event struct {
 // at the producer. The stored event remains available to internal recovery.
 func (e Event) MarshalJSON() ([]byte, error) {
 	type eventWire Event
+	e.Text = e.DiagnosticText()
+	return json.Marshal(eventWire(e))
+}
+
+func (e Event) DiagnosticText() string {
 	// An empty checkpoint is the conversation projection. Redacting it would
 	// replace that empty body with an omitted-payload marker.
 	if e.WorkRecordPayload || (e.Kind == "engine_restart_checkpoint" && e.Text != "") {
-		e.Text = graph.RedactToolText(e.Text)
+		return graph.RedactToolText(e.Text)
 	}
-	return json.Marshal(eventWire(e))
+	return e.Text
 }
 
 // LLMCall records one model request. It carries sizes, token counts and

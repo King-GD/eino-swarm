@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -78,7 +79,15 @@ func turnsFor(st *store.Store, id string) ([]store.Turn, error) {
 	return turns, err
 }
 
-func printTurn(w io.Writer, st *store.Store, turn store.Turn, full bool) error {
+func printTurn(w io.Writer, st *store.Store, requested store.Turn, full bool) error {
+	trace, err := st.ReadTurnTrace(context.Background(), requested.ID)
+	if err != nil {
+		return err
+	}
+	turn := trace.Turn
+	if turn.ThreadID != requested.ThreadID {
+		return store.ErrNotFound
+	}
 	fmt.Fprintf(w, "turn %s  conversation %s\n", turn.ID, turn.ThreadID)
 	fmt.Fprintf(w, "  status   %s", turn.Status)
 	if turn.Error != "" {
@@ -95,10 +104,7 @@ func printTurn(w io.Writer, st *store.Store, turn store.Turn, full bool) error {
 	}
 	fmt.Fprintf(w, "  asked    %s\n", oneLine(turn.UserText, full))
 
-	events, err := st.ListTurnEvents(turn.ID)
-	if err != nil {
-		return err
-	}
+	events := trace.Events
 	fmt.Fprintf(w, "\n  timeline (%d events)\n", len(events))
 	start := turn.StartedAt
 	for _, ev := range events {
@@ -111,10 +117,7 @@ func printTurn(w io.Writer, st *store.Store, turn store.Turn, full bool) error {
 			offset, ev.Kind, who, oneLine(eventText(ev), full))
 	}
 
-	calls, err := st.ListLLMCalls(turn.ID)
-	if err != nil {
-		return err
-	}
+	calls := trace.Calls
 	fmt.Fprintf(w, "\n  model calls (%d)\n", len(calls))
 	var totalMS int64
 	for _, c := range calls {
@@ -130,6 +133,9 @@ func printTurn(w io.Writer, st *store.Store, turn store.Turn, full bool) error {
 				line += fmt.Sprintf("  think %d", c.ReasoningTokens)
 			}
 		}
+		if c.WorkerGeneration > 0 {
+			line += fmt.Sprintf("  generation=%d", c.WorkerGeneration)
+		}
 		if c.Err != "" {
 			line += "  ERROR: " + c.Err
 		}
@@ -143,6 +149,7 @@ func printTurn(w io.Writer, st *store.Store, turn store.Turn, full bool) error {
 }
 
 func eventText(ev store.Event) string {
+	ev.Text = ev.DiagnosticText()
 	if ev.Err != "" {
 		if ev.Kind == engine.KindMemoryReview && strings.TrimSpace(ev.Text) != "" {
 			return "error: " + ev.Err + "\n" + ev.Text

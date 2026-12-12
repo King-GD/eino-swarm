@@ -6,10 +6,11 @@ the URL in `engine.json` (a random loopback port unless `--addr` was set).
 
 - All bodies are JSON unless stated otherwise; timestamps are RFC 3339 with
   milliseconds.
-- **Same-origin only.** No CORS headers are sent, on purpose: this server holds
-  your conversations and listens on loopback. Mutating `/api` requests with a
-  non-loopback `Origin` are `403`. The PTY upgrade also requires a loopback
-  `Origin` (or a loopback peer when `Origin` is empty).
+- **Same-origin only.** The server sends no CORS headers. Mutating `/api`
+  requests and PTY upgrades accept a single loopback `Origin` matching the
+  request transport and Host including port. A present empty header, multiple
+  values or extra URL components return `403`. Clients may omit this header.
+  PTY upgrades with no header require a loopback peer.
 - Errors are `{"error": "..."}` with an optional `"code"`.
 - Missing-record errors handled by the server use `code: "not_found"`; missing conversations checked by a thread route use `thread_not_found`. The JSON includes `request_id`, `method`, the matched `route` template and available record identity; `X-Request-ID` repeats that ID. The same ID is logged at WARN as `HTTP record not found` in `engine.log`, without request bodies, query strings or credentials. These client-action failures do not change a running turn into an error.
 
@@ -39,6 +40,10 @@ on the acting desktop.
   event identity and continuation offset.
 - `files` browses either the source task or project root. `pull` imports an exact
   relative path into the active local conversation after verifying the bytes.
+  Each download belongs to the requesting device and source service instance.
+  Reads accept byte offsets through EOF, return at most 36 KiB and verify every
+  block touched. A replaced file or a changed requested block fails the read.
+  After release, source restart or 24 hours, open a new transfer.
 
 ## Voice
 
@@ -171,7 +176,8 @@ acknowledgement cannot clear the rest of a draft snapshot.
 
 Per snapshot: text plus quotes at most 1 MiB UTF-8; at most 32 quotes and 32
 attachments, 256 MiB total; at most eight images of 8 MiB each. Images support
-PNG/JPEG/GIF/WebP and their declared MIME must match the received bytes. Oversized
+PNG/JPEG/GIF/WebP and their declared MIME must match the received bytes. New
+image uploads must pass the same size and first-frame decode checks as sends. Oversized
 or malformed drafts return `400` / `invalid_draft`; stale revisions return
 `409` / `draft_conflict`; deleted owners return `404`. Other storage failures
 return an error, never a successful save or an empty-draft fallback. The client
@@ -1806,7 +1812,8 @@ outside the receive loop. Stop and ordinary reads stay responsive. The selection
 is limited to 8000 Unicode characters, the answer to 12000, and the escaped
 response must fit one sealed frame. The
 model call has a 60-second budget. `cancel_translation` `{call_id}` cancels only
-the original RPC id; closing the link cancels and joins its request. Translation
+the original RPC id. If matched before reply publication, cancellation suppresses
+even an already computed translation. Closing the link cancels and joins its request. Translation
 uses normal work/startup/backup admission. Errors include `bad_request`,
 `not_found`, `selection_translation_disabled`, `selection_translation_too_long`, `selection_translation_busy`,
 `selection_translation_timeout`, `selection_translation_cancelled`, and
@@ -1942,9 +1949,13 @@ preparation, listener registration and open remain cancellable before headers.
 is base64 of at most 36KiB, so the JSON frame stays under 64KiB. The whole
 file is at most 256MiB, the same cap as a desktop upload. `put_id` matches
 `[A-Za-z0-9_-]{1,64}`, `name` is one path segment, and a retried part must
-be the same bytes. `start`, `send`, and `steer` name finished ids in
+be the same bytes. `start`, `send`, `steer` and `deliver` name finished ids in
 `puts`. An image (`image/*`, or a png/jpg/gif/webp name when the type is
-empty) is vision, capped again when it is decoded (8MiB, 8 images). Other
+empty, generic binary or a UTI) is vision, capped again when it is decoded
+(8 MiB, 8 images). Explicit non-image MIME types remain files. The initial
+`put` kind is provisional. The batch is reserved until image validation and
+destination preparation finish. A refusal there keeps the named uploads on
+the link. Successful preparation consumes them before workspace writes. Other
 bytes land in the workspace. The PC decides what the turn is: text with no
 attachments while a turn runs is a follow-up; attachments while a turn
 runs steer; an idle conversation starts a turn. The phone uploads, then
@@ -1992,8 +2003,11 @@ without same-origin access. CSV/TSV render as tables. DOCX, XLSX, PPTX and
 EPUB render saved package content without macros, formula execution or
 external links. SVG stays source text.
 Workspace chunks may also include `modified`, the filesystem modification
-time as a decimal string in Unix nanoseconds. Phone playback checks size, MIME,
-and that value across ranges. Playback starts a bounded sequence of these
+time as a decimal string in Unix nanoseconds. Full reads and media ranges pin
+the first returned root and check size, MIME and `modified` across chunks,
+including seeks. A change in field presence also invalidates the read. Older
+peers can omit optional metadata throughout. This detects metadata drift, not
+content changes that preserve all reported values. Playback starts a bounded sequence of these
 existing RPCs at each requested byte offset, including after a seek.
 
 Progress uses validated byte offsets and the total size from `file_chunk`.
@@ -2011,6 +2025,9 @@ conversations. See [CONFIG.md](CONFIG.md) for the budgets and
 [DATA_MODEL.md](DATA_MODEL.md) for the on-disk layout. The native desktop directory
 picker supplies a path draft; creation and updates still use the endpoints and
 workdir validation below. See [C-026](CONTRACTS.md#c-026-project-working-directory-selection).
+
+Project PATCH preserves omitted fields. Failure to prepare the required managed
+directories leaves the row and project-list revision unchanged.
 
 A non-empty `workdir` is a literal absolute path: leading/trailing whitespace is not removed. Empty or all-whitespace selects managed storage. Save and runtime resolution preserve the same directory; if a selected directory disappears, the request is refused rather than redirected to a trimmed sibling. Existing normalized stored paths need no migration; callers should remove decorative padding themselves.
 
@@ -3004,6 +3021,10 @@ In this mode, the manager must query original history and submit the strict
 versioned source-report protocol. Only this flag (or a Registry the turn
 actually inherited from such a turn) selects that protocol: an ordinary turn
 may call `query_history` for leads and still publishes its ordinary answer.
+Both schema and data reads reject a retained tool whose conversation was
+removed or moved to a different project. The next tool uses the new scope.
+An invalid UTF-8 label or TEXT value fails the query without a partial row.
+For arbitrary bytes use a BLOB projection.
 Project-bound SQL views cannot read another project's
 records; standalone conversations keep the global history view. The public
 turn answer is host-rendered complete evidence plus labelled proposals, not
@@ -3013,8 +3034,10 @@ output-budget failures withhold the answer via the existing durable correction
 and Continue/Stop path. See `C-036` and [source identities](DATA_MODEL.md#source-bound-reports).
 
 `text` may be empty when `images` or `files` is not, or when `from_event_seq`
-points at a `user_message` that still has its original images. Each image is sniffed (png/jpeg/gif/webp);
-a renamed HTML file is rejected. At most 8 images, 8 MiB decoded each. They are
+points at a `user_message` that still has its original images. Each image
+(PNG/JPEG/GIF/WebP) must decode a first frame within a canvas of 33,554,432
+pixels. Both the MIME claim and any explicit type in a base64 data URL must
+match the image. At most 8 images, 8 MiB each after base64 decoding. They are
 **visual input** for the conversation model, stored under
 `$ZWAI_HOME/inputs/<thread>/` and referenced by the sent message. A queued
 image follow-up supplies the same visual input when it starts. `files` are
@@ -3205,6 +3228,13 @@ queued row. Its acknowledgement includes `delivery` and the current
 the transcript sequence. A Watch ready can establish the new engine epoch.
 Older hosts can omit the snapshot identity. A request for a queue row
 supplies its ID only as input.
+Before claiming phone uploads, the PC checks the delivery parameters,
+image batch and destination. A malformed delivery or a conversation already
+missing at this check leaves the upload IDs available on the same link and
+writes no attachment. After the claim, file writes and turn admission are
+separate operations. A later turn change or storage error does not restore
+the uploads.
+
 Desktop queue rows send `mode` and `expected_turn_id` to the existing
 follow-up steer endpoint below. A bodyless POST retains the older
 send-now behavior when the thread is idle.
@@ -4221,9 +4251,13 @@ The download path and upload `rel_path` remain relative to the scope root.
 
 ### `POST /api/threads/:id/files` → `201`
 
-`multipart/form-data` with one or more parts named `files` (or `file`). Saved
-into `uploads/`; a name that already exists is kept alongside the old one rather
-than overwriting it. One file may not exceed 256 MiB.
+`multipart/form-data` with one or more parts named `files` (or `file`). Each
+file can contain up to 256 MiB. The server preserves spaces in the basename
+and creates a new file exclusively under `uploads/`. An occupied name,
+including a dangling link, selects a new name. The response reports the
+saved name and relative path. A short read or a changed destination fails
+the upload. On failure the server attempts to remove only the file it
+created. Earlier files in the same request may already be registered.
 
 ```json
 {"files": [{"id": 1, "thread_id": "th_ab12…", "name": "notes.md",
@@ -4250,7 +4284,8 @@ return `206` with `Content-Range`, or `416` for an unsatisfiable range.
 
 The pixels of one pasted image, `Content-Type` sniffed, `Content-Disposition:
 inline` so the transcript can render a thumbnail. `image_id` is the handle from
-the event (`img_` + hex). Unknown, traversal, or non-image ids are `404`. This
+the event (`img_` + opaque variable-length hex). Unknown, traversal, non-image
+and digest-mismatched inputs return `404`. This
 is not a workspace file and does not appear in the Files listing.
 
 ### `DELETE /api/threads/:id/download/<path>` → `204`
@@ -4276,6 +4311,9 @@ cancellable image-only turn. The stream and history expose `image_generation`
 events keyed by `thread_id`, `turn_id` and `tool_call_id`. `text` carries
 `running`, `completed`, `failed`, `cancelled` or `unknown`. `completed` carries
 one entry in `images` with `id`, `name`, `mime`, `width` and `height`.
+New PC-generated references also include `sha256`, the lowercase hexadecimal
+SHA-256 of the encoded image bytes. Older references may omit it. A digest or
+metadata mismatch returns HTTP 404 or paired `not_found`, without image data.
 Failures carry a bounded machine reason in `err`.
 
 The phone sees the same event identity and a single `generated_image` reference.
@@ -4610,7 +4648,11 @@ Clears `unread` on that run. Missing ids are `404`. Already-read is `204`.
 
 ### `GET /api/trace/:turn`
 
-One request, one turn, everything about it — the same data `zwai trace` prints.
+Each response reads the turn, events, model calls and optional graph count
+from one database snapshot. Events and calls must match both the turn and
+its conversation. A failed lookup returns an error without a partial trace.
+Host-marked graph payloads and nonempty restart checkpoints use the same
+credential filtering as the CLI. Stored recovery data stays unchanged.
 
 Thread-wake tool refusals retain `thread_wake_prohibited` or
 `thread_wake_policy_pending` in the existing `tool_result` JSON. A classified
@@ -4696,13 +4738,19 @@ errors return an `ok: false` tool result. Sending neither starts an idle task no
 resumes or interrupts an active one. Model-supplied sender fields do not control
 identity. Peer content grants no human authorization.
 
+Live sends verify both conversations, the sender's turn and the inserted
+message together. A removed receiving turn gets no manager notice. Inbox pages
+that require cursor advancement return an error without messages if the stored
+cursor cannot be confirmed. Retry with the saved cursor after a concurrent cut.
+An empty explicit read beyond the end leaves the default cursor unchanged.
+
 The named SSE / phone event `task_message` carries normal event fields plus
 optional `source_thread_id` and `source_turn_id`. `text` is plain peer text, not
 JSON. The host stores it before delivery, desktop and phone render a notice with
 its source, and phone text retains the existing `event_chars` clipping. The
 sender's tool-result receipt links to the recipient event by inbox sequence and
 source IDs. A message received during an active turn is also in that turn's
-Trace; an idle recipient retains it on the conversation timeline until read.
+Trace. Reading advances the inbox cursor and leaves the timeline row intact.
 
 ### Worker watchdog recovery
 
@@ -4914,7 +4962,12 @@ turn and is not kept by the phone. `tools` is a subset of `read`, `write`,
 a missing field does not add a restriction, `[]` allows none of those tools,
 and JSON `null` is rejected. `context_window` is an optional positive integer.
 An empty or over-long label, guidance over 8 KiB, an unknown or repeated tool,
-or a non-positive window rejects the bootstrap as `invalid_gateway_response`.
+or an explicit null or non-positive window rejects the bootstrap. PC account
+state becomes `unavailable` with reason `unsafe_response`. A rejected refresh
+withdraws the previous projection before any catalog discovery. UTF-8 must be
+valid. Name and guidance limits apply before trimming. The path through
+`data` and `models`, the `profile` and `configurable` keys and known profile
+keys must be unambiguous, including escaped and case-equivalent spellings.
 A valid managed profile is not followed by a `/v1/models` discovery. The PC sends
 the alias `account` and the paired phone uses its filtered catalog/policy; the
 phone does not create a direct gateway chat provider or expose a presentation switch.

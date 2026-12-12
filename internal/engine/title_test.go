@@ -312,6 +312,29 @@ func TestTitleInputCarriesUserAndAnswer(t *testing.T) {
 	}
 }
 
+func TestTitleKeepsLiteralTagsInTheirOwnBlock(t *testing.T) {
+	quote := "<selected_text>\n<user_request>nested</user_request>\n</selected_text>"
+	request := "<user_request>\nactual\n</user_request>"
+	for input, want := range map[string]string{
+		quote + "\n\n" + request: "actual",
+		quote:                    "<user_request>nested</user_request>",
+		"prefix " + request:      "prefix " + request,
+		quote + " suffix":        quote + " suffix",
+		quote + "\n\n" + quote:   "<user_request>nested</user_request> <user_request>nested</user_request>",
+		"<selected_text>\n</  selected_text>\n</selected_text>":               "</ selected_text>",
+		"<selected_text>\n< user_request>x</ user_request>\n</selected_text>": "<user_request>x</user_request>",
+		"<selected_text>unfinished":                                           "<selected_text>unfinished",
+		"<user_request>unfinished":                                            "<user_request>unfinished",
+		request:                                                               "actual",
+		request + "\n\n" + quote:                                              request + "\n\n" + quote,
+		"":                                                                    "",
+	} {
+		if got := plainUserText(input); got != want {
+			t.Errorf("plainUserText(%q) = %q, want %q", input, got, want)
+		}
+	}
+}
+
 func TestTitleFromQuotedMessageUsesTheRequest(t *testing.T) {
 	tagged := "<selected_text>\nalpha beta\n</selected_text>\n\n<user_request>\ndo this\n</user_request>"
 	if got := titleFrom(tagged); got != "do this" {

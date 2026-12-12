@@ -28,7 +28,7 @@ func TestGoalCommandCannotAcknowledgeAttachmentsOrMutateThePreviousGoal(t *testi
 				}
 				in.Images = []ImageInput{{Name: "original.png", MIME: "image/png", Data: pixels}}
 			} else {
-				saved, err := e.SaveUpload(th.ID, "original.bin", func(dst string) error { return os.WriteFile(dst, []byte{0, 255, 32}, 0o600) })
+				saved, err := e.SaveUpload(th.ID, "original.bin", writeUpload(string([]byte{0, 255, 32})))
 				if err != nil {
 					t.Fatal(err)
 				}

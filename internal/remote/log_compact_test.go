@@ -140,6 +140,55 @@ func TestCompactWatchAndWorkExpansionCrossTheEncryptedLink(t *testing.T) {
 	}
 }
 
+func TestPhoneDoesNotExposePrivateGraphTextBeforeClippingOrOnReplay(t *testing.T) {
+	eng := testEngine(t)
+	thread, err := eng.CreateThread("Private history", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const marker = "private-attribute"
+	payload := `{"kind":"repo","attrs":{"credential":"` + marker + `","path":"retained"}}`
+	call := store.Event{Kind: "tool_call", WorkRecordPayload: true, Text: "update_graph(" + payload + ")", ToolCallID: "work"}
+	for _, row := range []store.Event{
+		{Kind: "user_message", Text: "ordinary"},
+		call,
+		{Kind: "tool_result", WorkRecordPayload: true, Text: payload, ToolCallID: "work"},
+		{Kind: "engine_restart_checkpoint", Text: payload},
+		{Kind: "agent_message", Text: "complete"},
+	} {
+		row.ThreadID, row.TurnID = thread.ID, "turn"
+		if err := eng.Store().AppendEvent(&row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	relay := newFollowupRelay(t, eng)
+	for _, req := range []Request{
+		{ID: "watch", Op: OpWatch}, {ID: "log", Op: OpLog, Before: 6}, {ID: "work", Op: OpLog, WorkFrom: 2, WorkThrough: 3},
+	} {
+		req.ThreadID = thread.ID
+		reply := relay.rpc(t, req)
+		raw, err := json.Marshal(reply)
+		if err != nil || !reply.OK || strings.Contains(string(raw), marker) || strings.Count(string(raw), "retained") != 2 {
+			t.Errorf("%s failed to isolate private history, ok=%v rows=%d err=%v", req.ID, reply.OK, len(reply.Events), err)
+		}
+		for _, event := range reply.Events {
+			if event.Kind == "engine_restart_checkpoint" && event.Text != "" {
+				t.Error("checkpoint body reached the phone")
+			}
+		}
+	}
+	call.ThreadID, call.TurnID, call.Seq = thread.ID, "turn", 2
+	call.Text = "update_graph(" + strings.TrimSuffix(payload, "}") + `,"padding":"` + strings.Repeat("x", 500) + `"})`
+	data, ok := encodeEventPush("relay", "s", thread.ID, call, config.RemoteConfig{EventChars: 128})
+	if !ok || strings.Contains(string(data), marker) || !strings.Contains(string(data), "retained") {
+		t.Error("live phone event must project before clipping")
+	}
+	rows, err := eng.Store().ListEvents(thread.ID, 0, 0)
+	if err != nil || len(rows) != 5 || rows[2].Text != payload || rows[3].Text != payload {
+		t.Errorf("diagnostic reads rewrote stored events: %v", err)
+	}
+}
+
 func TestHistoryWorkRespectsFrameByteLimitBeforeEventCount(t *testing.T) {
 	e := testEngine(t)
 	th, err := e.CreateThread("bounded work", "", "")

@@ -12,8 +12,8 @@ public class MainActivity extends BridgeActivity {
     private static final long BACK_RESULT_MS = 500;
 
     private final Handler backHandler = new Handler(Looper.getMainLooper());
-    private boolean backInFlight;
-    private final Runnable clearBackInFlight = () -> backInFlight = false;
+    private final BackRequest back = new BackRequest();
+    private final Runnable clearBackInFlight = back::cancel;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -33,31 +33,26 @@ public class MainActivity extends BridgeActivity {
                 new OnBackPressedCallback(true) {
                     @Override
                     public void handleOnBackPressed() {
-                        if (backInFlight) return;
                         WebView webView = getBridge() == null ? null : getBridge().getWebView();
-                        if (webView == null) {
-                            leaveApp(this);
-                            return;
-                        }
+                        if (webView == null) return;
+                        Object request = back.begin();
+                        if (request == null) return;
                         // evaluateJavascript can drop the callback if the page
                         // is torn down. Without this, one lost result leaves
-                        // backInFlight set and the key never works again.
-                        backInFlight = true;
+                        // a pending request and the key never works again.
                         backHandler.removeCallbacks(clearBackInFlight);
                         backHandler.postDelayed(clearBackInFlight, BACK_RESULT_MS);
                         try {
                             webView.evaluateJavascript(
-                                "(function(){try{var fn=window.__zwaiAndroidBack;return !!(fn&&fn())}catch(e){return false}})()",
+                                "(function(){try{var fn=window.__zwaiAndroidBack;return typeof fn!=='function'||fn()!==false}catch(e){return true}})()",
                                 value -> {
+                                    if (!back.complete(request)) return;
                                     backHandler.removeCallbacks(clearBackInFlight);
-                                    backInFlight = false;
-                                    if (!handledBack(value)) leaveApp(this);
+                                    if (BackRequest.atRoot(value)) leaveApp(this);
                                 }
                             );
                         } catch (RuntimeException ex) {
-                            backHandler.removeCallbacks(clearBackInFlight);
-                            backInFlight = false;
-                            leaveApp(this);
+                            if (back.complete(request)) backHandler.removeCallbacks(clearBackInFlight);
                         }
                     }
                 }
@@ -66,6 +61,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onDestroy() {
+        back.cancel();
         backHandler.removeCallbacks(clearBackInFlight);
         super.onDestroy();
     }
@@ -76,11 +72,5 @@ public class MainActivity extends BridgeActivity {
         // that is already going away. Only the inbox or scan screen calls this.
         callback.setEnabled(false);
         finish();
-    }
-
-    static boolean handledBack(String value) {
-        if (value == null) return false;
-        String v = value.trim();
-        return "true".equals(v) || "\"true\"".equals(v);
     }
 }

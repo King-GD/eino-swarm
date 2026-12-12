@@ -127,7 +127,7 @@ This is the current user-facing capability map. The code and tests named below a
 
 - PC 历史上滚：用户和开发模式均按上一条用户输入或主管正文翻页。较早思考和工具默认显示摘要，点击展开后按范围读取；最新消息的明细随首屏加载。首次打开即显示会话的子 Agent 名单，选择某个子 Agent 时读取独立日志。关联契约 `C-003`；实现／验证：`internal/server/log_history.go`、`frontend/src/lib/use-history-window.ts`、`frontend/e2e/message-history.spec.ts`。
 
-- 新任务的工作目录在创建时固定；项目选择仍决定共享资料和记忆，移动任务或编辑项目目录不会搬迁任务文件。关联 `C-052`；实现 `internal/engine/task_workspace.go`，验证 `internal/engine/task_workspace_test.go`。
+- 新任务的工作目录在创建时固定；项目选择仍决定共享资料和记忆，移动任务或编辑项目目录不会搬迁任务文件。托管父目录被替换为链接时，拒绝沿链接创建任务、打开项目文件或终端，清理不进入链接目标。关联 `C-052`；实现 `internal/engine/task_workspace.go`，验证 `internal/engine/task_workspace_test.go`。
 
 - 失败重试：桌面、Web 和配对手机的最新可继续的人类失败轮显示「重试」。点击即确认，从该轮失败时已存储的上下文继续，保留用户消息、图片和已完成的工具结果，不回退后续进度，也不打开编辑框；聊天替换该轮失败段（错误卡与先前的生成中断／继续提示），避免多次重试留下堆叠痕迹。目标续办、定时检查、人工停止和没有可核对用户输入的失败不提供入口。设置打开、回合运行、引擎恢复或本次提交进行时禁用。关联契约 `C-003`。实现 `frontend/src/components/app/transcript-error.tsx`、`frontend/src/components/app/transcript.tsx`、`frontend/src/lib/transcript.ts`、`frontend/src/lib/use-retry-input.ts`、`internal/engine/retry_failed.go`。手机通过 Pairlink 的 `retry_failed` 提交当前轮次。验证 `frontend/src/lib/transcript-failure-continued.test.ts`、`frontend/src/store/app-failure-retry.test.ts`、`frontend/e2e/transcript-error-retry.spec.ts`、`mobile/src/lib/transcript-retry-visibility.test.ts`、`mobile/e2e/failed-turn-retry.spec.ts`、`internal/remote/retry_failed_test.go`、`internal/engine/retry_failed_http_test.go`。
 
@@ -140,6 +140,7 @@ This is the current user-facing capability map. The code and tests named below a
 - 目的：创建、组织、搜索和继续对话；使用者：PC 用户；入口：侧边栏、项目、`/api/threads`；输入：项目和消息；输出：可恢复的对话；前置条件：本机数据库可写；失败表现：错误提示或不存在的对话；关联契约：`C-001`, `C-003`, `C-008`, `C-026`；实现证据：`internal/engine`, `internal/store`, `frontend/src/store/app.ts`。
 - 长会话打开：PC 并行读取尾页与详情，尾页到达即移除骨架并显示历史；上下文字符用量、运行态、轮次和跟进分别合并，迟到响应不得覆盖切换、倒带或实时推进后的稿面。仅工具活动的尾页仍补读到可见历史。打开时的 roster 保留视口外的工人身份、失败原因，以及 cleanup、workers_retained、error 正文；spawned 与 finished 的长正文留在该工人自己的日志里，打开该工人时补回。轮次列表保留人类输入、状态和耗时，不带终稿，也不带目标续办或定时检查的协议提示。Trace 与手机预览仍读取存储的正文。`context_chars` 与下一回合共用历史回放：保留压缩水位后的 user／assistant 正文、排除撤回 steer、补齐未落库主管回答；补答只查水位之后仍有消息的回合，不按 kind 扫描全部历史主管消息。关联契约：`C-003`、`C-008`；实现／验证证据：`frontend/src/store/app-open.ts`、`frontend/src/store/app-open.test.ts`、`frontend/src/store/thread-history.ts`、`internal/engine/replay_history.go`、`internal/engine/replay_history_test.go`、`internal/engine/compact.go`、`internal/store/replay.go`、`internal/store/replay_test.go`、`internal/store/open_list.go`、`internal/store/open_list_test.go`、`internal/server/log.go`、`internal/server/threads.go`、`internal/server/log_test.go`、`internal/server/open_list_http_test.go`。
 - PC 历史呈现：可见内容按事件原顺序显示，不为聚合同一 turn 而重排。每个已结束且非 quiet 的 turn 仅在最后一片终态前可见内容后显示一次耗时和真实完成时间；隐藏标题／会话摘要不产生空片或结束栏。迟到复盘提示保留在实际到达位置，独立于已结束持续目标的过程详情，不打断当前回合的实时活动提示；原回答与工具详情仍可查看，数据库和 Trace 记录不变。关联契约：`C-003`；实现／验证证据：`frontend/src/lib/turn-boundary.ts`, `frontend/src/lib/turn-boundary.test.ts`, `frontend/src/components/app/transcript-boundary.test.tsx`, `frontend/e2e/late-review-footer.spec.ts`。
+- PC 项目编辑只提交改动过的字段；目录准备失败不会改写项目设置。离开编辑窗口后，旧保存回执不会关闭新窗口或切换当前项目。主管更新项目描述后通知侧栏刷新。关联 `C-026`、`C-038`；验证 `frontend/e2e/projects.spec.ts`、`internal/engine/project_description_http_test.go`。
 - 项目工作目录：原生桌面新建／编辑项目时可用「选择目录」打开系统目录窗口，将单个现存目录的绝对路径填入字段；取消保留原值，选择失败在字段下显示错误。手动输入与留空使用 zwai 管理目录仍可用；浏览器提示桌面支持选择目录，不提供无法返回本机绝对路径的目录上传。保存仍经现有工作目录校验。实现／验证证据：`frontend/src/components/app/project-dialog.tsx`, `frontend/src/components/app/workdir-input.tsx`, `frontend/src/lib/workdir.ts`, `internal/desktop/directory.go`, `internal/desktop/directory_test.go`, `internal/engine/project_test.go`, `frontend/src/components/app/project-dialog.test.tsx`, `frontend/src/components/app/workdir-input.test.tsx`, `frontend/src/lib/workdir.test.ts`, `frontend/e2e/workdir.spec.ts`。
 - 目录身份：非空目录路径不裁剪首尾空白；路径标准化仍使用 filepath.Clean。全空白保留托管目录行为。保存、编辑和实际运行解析必须指向同一所选目录；路径失效时拒绝并保留草稿，不回退到去空白后的同名目录。兼容变化：手动输入非空路径也按实际路径验证，不再猜测修正外围空白；已保存的规范路径无需迁移。证据：`internal/engine/project_workdir_identity_test.go`。
 
@@ -200,7 +201,7 @@ This is the current user-facing capability map. The code and tests named below a
 - PC 人工停止与清理：未完成的子代理显示在独立的 Stopped／已停止分组，停止后的刷新与重开仍保留该状态。绑定当前代理身份且有非空原因的取消 `finished` 回执无论出现在清理前、清理后或主管终态后，都保留已停止；迟到的正文、流式文本、工具调用通知及后续取消或成功回执不能改变已确认的停止状态、活动或停止时间。不把资源清理当成成功，也不把普通 provider／watchdog 失败改成停止。真实完成或失败的结果保留，显式续办同一 ID 后重新接受运行和完成结果；原始事件仍在 Trace。关联契约：`C-002`、`C-003`；证据：`frontend/src/lib/transcript-stop.test.ts`、`frontend/src/lib/transcript-cancelled-finish.test.ts`、`frontend/src/components/app/panel-stop.test.tsx`、`frontend/e2e/restart.spec.ts`。
 - Fork 上下文：新 worker 可接收 manager 的历史对话证据，但不接收 manager 的 System/personality/编排身份；仍使用当前分配任务。入口：`spawn_agent(fork_context=true)` / `Registry.SpawnForked`；关联契约：`C-019`；证据：`resume.go`、`swarm.go`、`fork_context_test.go`。
 
-- PC 用户视图：连续工作区块只有一段思考或一个可见工具时，直接显示该条自身的折叠，一次点击即可查看内容；思考与工具正文在主聊天用户视图默认收起，保留活动状态和手动展开；开发者与 Agents 检查视图保持原行为。多项保留聚合，每轮回答默认可见并分隔工作区块，结束的持续目标回合也不折叠正文。关联契约：`C-022`；实现证据：`frontend/src/components/app/work-fold.tsx`, `frontend/src/components/app/transcript-fold.test.tsx`, `frontend/e2e/work-fold.spec.ts`。
+- PC 用户视图：展开执行过程后，单段思考或单个可见工具只需点一次查看正文，多项保留聚合。运行时过程默认展开，结束后从耗时行查看中间说明，最终回答保持可见。查找跳过没有正文的后台调用；失败的生图工具保留可展开的错误标记。关联契约：`C-022`；实现证据：`frontend/src/components/app/work-fold.tsx`, `frontend/src/components/app/transcript-fold.test.tsx`, `frontend/e2e/work-fold.spec.ts`。
 
 - 目的：运行 manager/sub-agent、查看工具并发送跟进或插入；使用者：PC 用户；入口：对话输入框和 Agent 面板；输入：消息、工具结果、排队消息的修改、未读 steer 的修改；输出：实时事件和最终回答；前置条件：配置可用 provider；失败表现：运行错误和 Trace；关联契约：`C-002`, `C-003`, `C-012`；实现证据：`internal/engine`, `internal/tools`, `frontend/src/components/app`。
 - 人工排队消息在当前轮次成功或错误结束后按 FIFO 启动独立新轮次；定时检查失败也遵守，原 turn/run 错误、未读结果及未来唤醒保持。无排队消息不因此自动重试；Stop、取消和引擎重启不自动出队。停止后的排队行点击注入，作为下一轮发送；活动轮次仍注入当前回合。关联契约：`C-002`、`C-009`。证据：`internal/engine/followup_test.go`, `internal/engine/followup_after_error_test.go`, `frontend/e2e/api-error.spec.ts`, `frontend/e2e/conversation.spec.ts`。
@@ -230,6 +231,7 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-135 Independent task coordination
 
+- 已加载的协作消息带有来源，收起执行详情或接收方完成静默检查后仍然可见。无法核实收件游标时读页失败，可以重试。验证见 `internal/store/task_inbox_test.go`、`internal/engine/task_coordination_atomic_test.go`。
 - 目的：让不同 PC 对话的管理 Agent 发现活跃任务、协商共享资源的处理顺序；使用者：PC 用户和配对手机用户；入口：manager 工具 `list_tasks`、`send_task_message`、`read_task_messages`，对话内的协作消息通知；输入：真实 conversation ID、消息和可选收件游标；输出：活跃任务的工作目录/请求/状态、持久化发送回执、来源可追溯的消息和明确回复；前置条件：同一 host 的未归档对话；失败表现：未知/归档目标、非法参数或数据库错误返回工具错误，不伪造送达；关联契约：`C-021`、`C-012`；实现证据：`internal/engine/task_coordination.go`、`internal/engine/task_coordination_flow_test.go`、`internal/store/event_kind.go`、`frontend/e2e/task-coordination.spec.ts`、`mobile/src/lib/task-message.test.ts`。
 - 这是通信协商能力。发现结果不是资源锁，发送成功不是接收方已同意；双方明确回复后才可依赖分工或执行顺序。消息不会代替用户授权、自动启动空闲对话、解除暂停或打断另一个任务。
 
@@ -238,6 +240,7 @@ This is the current user-facing capability map. The code and tests named below a
 - 入口：桌面普通对话或配对手机上选中执行电脑后的普通对话。用户指定来源电脑、项目和任务。两台电脑须在线，并在支持桌面通信的同一 Gateway 上以同一账号获授权。
 - 主智能体判断是否需要跨主机续做，通过 `continue_desktop_task` 把任务简述交给当前电脑的专用子智能体。子智能体用 `desktop_peer` 精确查找任务、读取可见历史、按需导入已核验的文件，并使用当前电脑获准的工具继续执行。主智能体收到有长度上限的结果，远端工具及其原始结果留在子智能体上下文。
 - 归档和未归档任务均可查。重名时在原对话里确认，来源找不到或离线时报告原因。产物保存在当前电脑。
+- 文件按传输快照分块校验。来源服务重启、快照过期或读取内容受损时，须重新拉取文件。
 - 关联契约 `C-065`。实现证据：`internal/app/peer_tools.go`、`internal/app/peer_source.go`、`internal/desktoppair`、`internal/peerresource`、`internal/peerfiles`。验证：`internal/app/desktop_peer_acceptance_test.go`、`internal/app/desktop_peer_phone_acceptance_test.go`、`frontend/e2e/paired-work-conversation.spec.ts`、`mobile/e2e/paired-work-conversation.spec.ts`。
 
 ### F-131 Model-selected graph writes, reads and on-demand extraction
@@ -293,6 +296,8 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-140 Files and attachments
 
+- 上传保留文件名首尾空格。同名项包括悬空链接都保留，新文件另取名称。登记失败时只清理仍可核实属于本次上传的文件。手机直连与配对发送按相同规则识别通用类型照片，显式文档类型仍按文件处理（`C-004`、`C-028`）。
+- PC 与配对手机在发送前检查图片能否解码。新图片被替换后，预览、文字提取、历史回放和分块读取不会使用替换内容。无法复用原图时，保留排队消息和待编辑的旧对话（`C-028`）。
 - 新任务按会话拥有独立文件根。PC「文件」默认展开成果，过程和上传独立折叠；可切换只读项目目录、预览和下载。旧会话仍使用原共享路径。关联 `C-052`；证据：`internal/engine/task_workspace.go`、`frontend/e2e/task-workspace.spec.ts`。
 
 - 目的：让对话使用工作区文件和附件；使用者：PC 用户；入口：文件面板、上传及下载 API；输入：文件或图片；输出：文件、预览或模型视觉输入；前置条件：工作区和权限可用；失败表现：上传或工具错误；关联契约：`C-004`, `C-005`；实现证据：`internal/server`, `internal/tools`, `frontend/src/components/app`。
@@ -372,6 +377,7 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-160 Trace and diagnostics
 
+- CLI 与 HTTP 按对话和轮次共同定位，单轮事件和调用来自同一次数据库快照。CLI 展示已记录的 worker 代次。普通与完整输出、手机实时和历史事件在截断前处理图谱敏感字段（`C-012`、`C-061`）。
 - 逐次生成中断与恢复回执见 `F-130`／`C-035`；原 turn 的 Full log 保留输出身份及原因。证据：`internal/engine/generation.go`、`internal/engine/generation_http_test.go`。
 
 - 目的：用 turn id 还原一次运行；使用者：开发者和用户；入口：`zwai trace`, `/api/trace/:turn`, Trace 面板；输入：turn id；输出：事件、模型和工具记录，桌面/手机公共错误保留模型 HTTP 状态及具体接口/解码原因，同 ID 可查看原始调用和重试；前置条件：该 turn 已记录；失败表现：找不到记录；关联契约：`C-012`；实现证据：`internal/engine/runerr.go`, `internal/engine/api_error_integration_test.go`, `internal/server`, `internal/store`, `frontend/src/components/app`, `mobile/e2e/api-error.spec.ts`。
@@ -432,6 +438,8 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-172 Official model profile
 
+- 刷新收到冲突的档案或权限字段、无效 UTF-8、超限原值或空窗口值时，撤下已有档案并报告不可用。无工具名单和空名单继续分别表示沿用本机开关、关闭工作区工具。关联 `C-046`。
+
 - 目的：服务器可以只给一个官方名称，由它按账号解析真实模型，并为本机回合附加指导、收窄工作区工具。使用者：已登录官方服务器的 PC 与手机用户；入口：Gateway bootstrap 的可选 `models.profile` 与 model_policy；输入：服务器名称、可选指导、工作区工具允许名单、上下文长度和配置权限；输出：输入框只显示该名称，发往 Gateway 的模型字段为协议别名 `account`，官方来源的回合在固定主管规则之后、人格和项目指令之前追加指导，并按允许名单与本机开关的交集挂载工作区工具；前置条件：档案通过现有 bootstrap 校验；失败表现：空名称、名称超过 64 个字符、指导超过 8 KiB、未知或无法识别的重复工具名、非正数上下文长度使账号进入 `unavailable` / `unsafe_response`，不发布半份目录。关联契约：`C-046`、`C-040`；关联功能：`F-171`、`F-230`。
 - 没有 `profile` 的账号保持 `F-171` 的目录。档案只存在内存，不写入 `config.yaml`，不进入 `models.providers`。`label` 由服务器提供，客户端不写死品牌或模型名。客户端不请求、不保存、不转发对话模型 id。更换服务器上的真实模型不需要新的客户端，也不改已有会话。
 - 托管账号不展示模型配置或选择，也没有 Official／All models 开关。旧 account_presentation 只保留兼容解析，不能解锁其他目录。普通 gateway 的功能默认与编辑权限由 model_policy 提供；桌面 LOCAL 忽略账号档案，手机 LOCAL 可显示服务端独立授权的账号模型来源。历史个人选择保留，托管期间执行预置，切回 LOCAL 后可恢复。
@@ -489,6 +497,7 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-182 Generate images in chat
 
+- PC recovery verifies the saved media before confirming an interrupted image operation. Missing or mismatched output is not generated again automatically. New PC images also carry a digest checked on download and paired reads.
 - PC desktop, Web, paired phone and phone-direct chat support a natural-language image request through `generate_image` or a text-only `/image` command. The selected account source needs an authorized image model and the `images` endpoint. A generation card shows pending, completed, stopped or failed state. A completed result supports preview, export and history. 入口：聊天输入框。关联契约：`C-051`。实现证据：`internal/engine/image_generation_http_test.go`、`frontend/e2e/generated-image.spec.ts`、`mobile/e2e/direct-image-generation.spec.ts`。
 
 ### F-190 Desktop updates
@@ -534,6 +543,8 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-220 Read and control PC conversations
 
+- 代码高亮改变原文时按行回退，复制提示只反映最近一次点击。关联 `C-032`；验证：`mobile/src/components/markdown-highlight.test.tsx`。
+
 - 手机刷新收件箱时核对已展开列表里的会话。PC 删除或归档的会话消失，移动的会话归到当前项目，仍存在的其他会话继续可见。关联 `C-006`。证据：`internal/remote/inbox_members_test.go`、`mobile/e2e/conversation-open.spec.ts`。
 
 - 配对手机的收件箱搜索可按正文找到当前 PC 上尚未加载的会话，点击结果即可打开原会话。已加载会话仍即时匹配标题、ID 和预览。连接不可用或 PC 版本较旧时，界面说明搜索范围。关联 `C-006`、`F-410`。证据：`internal/remote/thread_search_test.go`、`mobile/e2e/conversation-open.spec.ts`。
@@ -563,6 +574,7 @@ This is the current user-facing capability map. The code and tests named below a
 - 目的：在手机查看同一对话并发送、跟进、回答问题、插入及翻页；使用者：手机用户；入口：手机收件箱和对话页；输入：消息与操作，包括切换已绑定 PC、对 PC 的提问选择选项或填写 Other、把队列首条等待消息中断插入当前轮次；输出：切换 PC 后停留在该 PC 收件箱，进入对话后看到 PC 上同一对话的事件，提问回答经 PC 确认后继续，窄屏长输入仍可直接提交；初始页无可见主对话项时自动有限补读历史，「更早」用于继续翻页；前置条件：已绑定且在线；失败表现：重连提示或 RPC 错误，提问提交被拒绝时显示原因并保留草稿重试；关联契约：`C-002`, `C-003`, `C-006`, `C-015`, `C-016`, `C-017`；实现证据：`internal/remote/log.go`, `internal/remote/log_test.go`, `mobile/src/app.tsx`, `mobile/src/app.test.tsx`, `mobile/src/components/thread-screen.tsx`, `mobile/src/components/thread-screen.test.tsx`, `mobile/src/components/ask-card.tsx`, `mobile/src/lib/ask.ts`, `mobile/src/lib/phone-turn.ts`, `mobile/src/lib/phone-turn.test.ts`, `mobile/e2e/ask-answer.spec.ts`, `mobile/e2e/walkthrough.spec.ts`, `mobile/e2e/composer-layout.spec.ts`。
 - 手机在每个已结束轮次后显示完成事件的本地日期时间和分界线；定时输入隐藏、失败轮次及历史翻页不丢掉边界。实现证据：`mobile/src/lib/transcript.ts`, `mobile/src/components/thread-blocks.tsx`, `mobile/src/lib/transcript.test.ts`, `mobile/src/components/thread-blocks.test.tsx`, `mobile/e2e/walkthrough.spec.ts`。
 - iOS 从左缘右滑，或从普通内容区中间滑到右缘附近，按当前可见详情／弹层逐层返回；横向滚动区保留自身手势，根页面保持打开。两种手势共用页面返回处理器，不依赖浏览器历史。证据：`mobile/ios/App/App/BridgeViewController.swift`, `mobile/src/lib/ios-content-back.ts`, `mobile/e2e/ios-wait-layout.swift`；关联契约：`C-015`。
+- 模型选择器和版本提示叠加时，返回只关闭最上层，已卸载的弹层不会重新拦截返回。Android 等待页面明确确认首页才退出，超时或旧回复不退出。证据：`mobile/src/lib/android-back.ts`、`mobile/android/app/src/main/java/com/lubyruffy/zwai/BackRequest.java`；关联契约：`C-015`。
 - iOS 在页面导航前把 CapacitorCookies 与 CapacitorHttp 的静态开关写入启动脚本，不再为这两项调用同步 prompt。结束进程后重开与首次启动走同一条路径；脚本哈希不匹配时显示原生错误页。Capacitor 7.6.11 沿用已验证的 7.6.9 桥接脚本。关联契约：`C-045`；实现／验证：`mobile/ios/App/App/IOSBootstrap.swift`、`mobile/ios/App/App/BridgeViewController.swift`、`mobile/scripts/ios-bootstrap.test.ts`、`models/mobile/IOSStartupPrompt.tla`；来源：GitHub Issue #165。
 - 手机在输入区右侧提供当前任务唯一的停止图标；有文字、附件或引用时并排显示跟进，支持插入的草稿也保留发送选项。提问时可回答或停止，定时等待仍可发送。停止沿用 PC 的 interrupt 操作并保留未发草稿。证据：`mobile/src/components/thread-stop.test.tsx`, `mobile/e2e/composer-layout.spec.ts`。
 - 手机 PC 对话和新建对话的「+」菜单提供文件、`/goal`、`/plan` 和 `/image`，输入 `/` 可过滤同一命令列表。当前直连来源具备已授权生图能力时，直连聊天也提供 `/image`。已有草稿时，点选 `/plan` 或 `/image` 将草稿作为命令参数保留。证据：`mobile/src/components/composer-slash.test.tsx`、`mobile/e2e/composer-commands.spec.ts`、`mobile/e2e/direct-image-generation.spec.ts`。关联 `F-150`、`F-182`、`C-009`、`C-051`。
@@ -573,6 +585,7 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-221 Quote PC conversation text
 
+- 编辑引用时，发送操作随软键盘上移；从模型或思考面板返回后可在原引用光标处继续输入。关联契约 `C-017`，验证见 `mobile/e2e/composer-layout.spec.ts`。
 - 手机选区操作使用明暗主题下均不透明的高对比面板、44px 触控按钮及关闭按钮；朗读和英文选区翻译复用 `F-181`，译文留在有界面板内，不自动引用或发送。实现：`mobile/src/components/selection-actions.tsx`、`internal/remote/selection_translation.go`；验证：`mobile/src/components/selection-actions.test.tsx`、`mobile/e2e/selection-actions.spec.ts`。
 
 - 点击选区之外收起「加入对话」并释放旧选区；点击该操作仍将原文插入草稿，不发送。证据：`mobile/src/components/thread-screen.test.tsx`、`mobile/e2e/composer-layout.spec.ts`。
@@ -589,6 +602,8 @@ This is the current user-facing capability map. The code and tests named below a
 - 人工停止沿用 `C-002`：清理与当前代理的取消回执都显示已停止，重新打开和更早历史分页不改成完成或失败；详情保留诊断原因但不显示失败样式。真实成功／失败与显式续办保持独立。证据：`mobile/src/lib/transcript-stop.test.ts`、`mobile/src/components/thread-stop-roster.test.tsx`、`mobile/e2e/worker-stop-replay.spec.ts`；来源：Issue #85。
 
 ### F-224 Browse and preview PC conversation files on the phone
+
+- 预览、下载和媒体跳转发现文件根或版本信息变化时停止读取；离开列表后不再请求后续页。关联 `C-020`；验证：`mobile/src/lib/remote-files.test.ts`、`mobile/src/components/file-browser.test.tsx`。
 
 - 配对手机可点按对话正文中的相对文件路径、行内代码文件名和 Markdown 文件链接，直接打开预览。精确路径优先，唯一匹配直接打开，多个同名匹配显示完整路径供选择。返回恢复原对话或子 Agent 日志，保留草稿与阅读位置。关联 `C-015`、`C-020`；证据：`mobile/src/components/markdown.tsx`、`mobile/src/components/thread-screen.tsx`、`mobile/e2e/file-preview-controls.spec.ts`。
 
@@ -678,7 +693,9 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-410 Local conversation storage and search
 
-- 桌面与配对手机的关键词搜索覆盖全部保留的用户／助手正文。启动时修复旧长度上限可能截断的索引，长会话早期及后段关键词都可命中。关联 `C-008`。证据：`internal/store/search_long_test.go`、`mobile/e2e/conversation-open.spec.ts`。
+- `C-036` 会话归属改变时，旧历史工具无法继续按原范围读取。查询和报告模式都核对实际存储的回执，回执失真时停止，编辑重发保留原轮次。原文无法按 UTF-8 无损返回时提示读取二进制字段。
+
+- 桌面与配对手机的关键词搜索覆盖全部保留的用户／助手正文。启动时修复缺失、待更新及旧长度上限可能截断的索引。修复期间跳过该会话过期的关键词结果，完成后长会话早期及后段关键词都可命中。关联 `C-008`。证据：`internal/store/search_long_test.go`、`mobile/e2e/conversation-open.spec.ts`。
 
 - 原始项目历史提炼：入口：项目菜单“提炼项目历史”，在所选项目新建明确标题的报告会话并保留原草稿；既有会话也可自然语言请求并自主调用 `query_history`，此时只把读取结果当线索并给出普通回答，host 渲染的原文证据报告仅由菜单入口的显式请求产生。manager／worker 自选 SELECT／WITH，空 SQL 发现 Schema；项目视图自动绑定所属项目，独立会话保留跨项目视图，Memory 关闭及计划模式仍可读。该入口不改变 Full access 的系统权限。关联：`C-036`、`C-008`；实现证据：`frontend/src/App.tsx`、`internal/engine/history_tool.go`、`internal/history/scope.go`；验证：`internal/server/history_report_request_test.go`、`internal/engine/history_tool_http_test.go`、`internal/engine/history_worker_http_test.go`、`frontend/e2e/project-history.spec.ts`。
 
@@ -729,7 +746,10 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-422 Local backup and restore
 
+- Web 端在下载交给浏览器后释放临时文件链接，准备或点击失败也清理。失败时不再次触发下载。文件是否保存及最终目录由浏览器和用户决定。关联 `C-044`。
+
 - 入口：设置 → 备份；`zwai backup` / `zwai restore`；`POST /api/backup`、`GET /api/backup/progress`、`/api/backup/preview`、`/api/backup/restore`。整库备份可整份还原。项目备份可加入现有数据，或在明确确认后替换同一个项目。关联契约：`C-044`。
+- 升级过的数据库中，跳过对话也会排除仍关联该对话的旧项目工作记录。无法确认旧记录和相关复盘回执已清除时，备份失败，不生成可还原的文件（`C-064`）。
 - 有对话还在进行时，备份会先询问：可以不备份，也可以跳过这些对话继续。跳过的对话不进入这份文件，整库还原也带不回它们；本机上的对话继续运行。还原、重启或另一次备份／还原仍要等待。备份和还原进行时，设置页显示进度：复制数据库、已读取的文件数、归档已写入的比例。进度接口只读，不开始或结束传输。目录中的符号链接不进入归档，页面会说明留下了多少个；被复制的类别目录本身是符号链接时，这次备份失败。还原失败回到还原前的库和文件。成功还原后 `data_generation` 加一，桌面／Web 重新加载，手机清空已加载对话列表再拉第一页。
 - 实现证据：`internal/backup`、`internal/engine/backup.go`、`internal/server/backup.go`、`cmd/zwai/backup.go`、`frontend/src/components/app/settings-backup.tsx`、`internal/backup/backup_test.go`、`internal/engine/backup_test.go`、`internal/server/backup_http_test.go`、`cmd/zwai/backup_test.go`、`frontend/e2e/backup.spec.ts`、`models/backup/DataBackup.tla`。来源：GitHub Issue #164。
 

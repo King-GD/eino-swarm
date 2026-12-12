@@ -57,4 +57,46 @@ describe("android system back", () => {
     stopRoot()
     expect(window.__zwaiAndroidBack).toBeUndefined()
   })
+
+  it("removes only its own registration even for repeated callbacks and repeated cleanup", () => {
+    const shared = () => true
+    const first = installAndroidBack(shared)
+    const second = installAndroidBack(shared)
+    try {
+      first()
+      first()
+      expect(window.__zwaiAndroidBack?.()).toBe(true)
+    } finally {
+      second()
+    }
+  })
+
+  it("keeps a child dialog above the root even when the parent effect runs last", () => {
+    const removeChild = installAndroidBack(() => true)
+    let called = false
+    const removeParent = installAndroidBack(() => { called = true; return false }, "root")
+    try {
+      expect(window.__zwaiAndroidBack?.()).toBe(true)
+      expect(called).toBe(false)
+      removeChild()
+      expect(window.__zwaiAndroidBack?.()).toBe(false)
+      expect(called).toBe(true)
+    } finally {
+      removeChild()
+      removeParent()
+    }
+  })
+
+  it("does not visit a layer twice or call a removed layer during dispatch", () => {
+    const removeLower = installAndroidBack(() => true)
+    let visits = 0
+    const removeTop = installAndroidBack(() => { visits++; removeLower(); return false })
+    try {
+      expect(window.__zwaiAndroidBack?.()).toBe(false)
+      expect(visits).toBe(1)
+    } finally {
+      removeTop()
+      removeLower()
+    }
+  })
 })

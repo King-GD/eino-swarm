@@ -1,4 +1,4 @@
-import { bytesToBase64, isVisionFile, putName } from "./put-chunks"
+import { bytesToBase64, putName, visionMediaType } from "./put-chunks"
 import type { StoredAttachment } from "./direct-threads"
 import type { DirectMessage } from "./direct-threads"
 import type { WirePart, WireTurn } from "./openai-wire"
@@ -77,8 +77,8 @@ async function readOne(file: File): Promise<{ chip: StoredAttachment; part: Wire
   const declared = file.type || ""
   const mime = declared || (looksLikeText(bytes, "") ? "text/plain" : "application/octet-stream")
   const name = putName(file.name, mime)
-  if (isVisionFile(file)) {
-    const mediaType = mime.startsWith("image/") ? mime : "image/png"
+  const mediaType = visionMediaType(file)
+  if (mediaType) {
     const dataUrl = asDataUrl(mediaType, bytes)
     return {
       chip: { name, kind: "image", mediaType, dataUrl },

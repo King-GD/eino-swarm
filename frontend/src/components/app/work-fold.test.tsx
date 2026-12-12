@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest"
 import { CloudToolNotice } from "./cloud-tool-notice"
 import { WorkFold, TurnBlockList } from "./work-fold"
 import { revealBlockIds } from "@/lib/find"
-import type { Block } from "@/lib/transcript"
+import { emptyTranscript, MANAGER_ID, reduceEvent, type Block } from "@/lib/transcript"
 import { useApp } from "@/store/app"
 
 function block(partial: Partial<Block> & { kind: Block["kind"] }): Block {
@@ -27,6 +27,23 @@ function paint(b: Block) {
 }
 
 describe("WorkFold live ticker", () => {
+  it("keeps an incoming peer message outside closed work during delivery and replay", () => {
+    const ev = { thread_id: "recipient", turn_id: "t1", kind: "task_message", agent_id: MANAGER_ID,
+      seq: 3, source_thread_id: "peer", source_turn_id: "source", text: "coordination", created_at: "2026-01-01T00:00:00Z" }
+    const peer = reduceEvent(emptyTranscript(), ev).agents[MANAGER_ID].blocks[0]
+    const similar = block({ kind: "notice", text: peer.text, id: "diagnostic" })
+    const answer = block({ kind: "answer", text: "result", seq: 4 })
+    const blocks = [similar, peer, answer]
+    const { rerender } = render(<TurnBlockList mode="user" running blocks={blocks} renderBlock={paint} />)
+    fireEvent.click(screen.getByTestId("work-fold"))
+    expect(screen.queryByTestId("row-diagnostic")).toBeNull()
+    expect(screen.getByTestId(`row-${peer.id}`)).toBeVisible()
+    rerender(<TurnBlockList mode="user" completedAnswer={answer.id} blocks={blocks} renderBlock={paint} />)
+    expect(screen.getByTestId("turn-process")).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByTestId("row-diagnostic")).toBeNull()
+    expect(screen.getByTestId(`row-${peer.id}`)).toBeVisible()
+  })
+
   it("opens live work by default and keeps it collapsed across progress and subsequent tool groups", () => {
     const thought = block({ kind: "reasoning", text: "Checking" })
     const mcp = block({

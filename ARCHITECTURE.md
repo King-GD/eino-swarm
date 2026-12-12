@@ -111,6 +111,20 @@ phone drops the partial reply and waits for fresh PC metadata before allowing
 explicit resend. The same pair, task and data generation retain completed
 exchanges while the panel stays open.
 
+Before creating a conversation or changing a model, the paired composer
+reserves only the named uploads. It validates all images outside the staging
+lock, then resolves the destination. A failed check releases the reservation;
+an accepted batch leaves staging before the ordinary files are written.
+The PC validates image dimensions and decodes the first frame without
+re-encoding. A fresh opaque ID binds each saved input to its owner and bytes.
+Queue, history, edits, previews and OCR use the same read-time identity check.
+
+HTTP multipart, paired uploads and desktop peer pulls share the engine's
+`SaveUpload` writer. The engine opens the task's upload directory, creates
+an exclusive file and gives the adapter a writer. After close it checks the
+entry and both directory identities before inserting the attachment row.
+Rollback uses the original directory handle and checks file identity again.
+
 PC and paired phone use the same composer delivery rules. An ordinary send
 during an active turn queues the message with its uploaded files and image
 references. When that follow-up starts, the conversation model receives the
@@ -951,7 +965,10 @@ authorized image model and sends one nonstreaming request. The `generate_image`
 manager tool and leading `/image` command share that engine path. Stages are
 stored by the original turn and call. A completed stage publishes the media
 reference after the validated original bytes are saved under the thread's input
-tree. Reconnects replay the card. Paired phones read the pixels through bounded
+tree. New references include a SHA-256 digest of the encoded bytes. Recovery
+uses the existing event snapshot and the same media verification as export;
+legacy files without a digest are fully decoded. Reconnects replay the card.
+Paired phones read the pixels through bounded
 RPC chunks. Direct phone chat owns a separate request using its Mobile Bearer
 and persists the original bytes in IndexedDB.
 
@@ -980,7 +997,10 @@ file reads. Project and task names resolve uniquely, with archived tasks include
 one snapshot. Older history remains pageable through the sub-agent's
 `desktop_peer` operations. The sub-agent treats source content as evidence.
 
-`internal/peerfiles` stages a rooted source file during transfer. The acting
+`internal/peerfiles` stages a rooted source file during transfer. The source
+service binds file identity and block hashes to the requesting device and a
+fresh transfer ID. Each read verifies its blocks and checks that the transfer
+is still live. Release and service restart invalidate the ID. The acting
 engine verifies its size and SHA-256 before attaching the original bytes to the
 current local conversation. The sub-agent uses the permitted local work
 tools to produce results on the acting computer. Planning remains read-only.
@@ -1691,6 +1711,11 @@ model SQL executes, using each table's actual destination/owner relationship.
 Predicates and parameters cannot change the binding. Standalone conversations
 keep an unscoped history reader; a missing bound project fails instead of
 falling back to that global view.
+Each bound reader checks the conversation's membership against the ownership
+tables inside its SQLite snapshot. A retained reader cannot keep its previous
+scope across a move. The store verifies live read starts, report requests and
+Registry inheritance against the inserted row and its owners before commit.
+The engine publishes only confirmed receipts.
 The tool response names each value in an object row and retains column order
 separately. Schema discovery describes canonical identity/source fields;
 arbitrary SQL labels do not acquire source authority. The engine formatter
@@ -1770,6 +1795,9 @@ against `search_chunks` and fuse the result with FTS by reciprocal rank fusion.
 The embedding provider and model together identify the vector space across the
 library. Changing that configuration rebuilds vectors in the background. The
 engine refreshes the index after conversation and transcript changes.
+SQLite triggers mark pending keyword documents in the source transaction.
+Both keyword query paths skip these IDs until a verified rebuild commits.
+Opening the store repairs missing FTS hooks, missing documents and pending IDs.
 `App.Shutdown` stops the worker before closing SQLite.
 
 ## A turn, end to end
@@ -3202,7 +3230,10 @@ from `internal/engine/task_coordination.go`; workers keep the existing swarm-onl
 scheduled-wait state and resolves each real workspace. A message is an event in
 the recipient timeline with source conversation/turn metadata; the sender's tool
 receipt links that sequence to its own Trace. Persistence and broadcast share the
-same sequencing lock as normal events. Only after a successful store write does
+same sequencing lock as normal events. `internal/store/task_inbox.go` checks
+the source turn, active conversations and inserted payload together for live
+sends. It reads inbox pages and verifies cursor advancement in one transaction.
+Only after a successful store write does
 an active registry queue a system notice to read the inbox at its next boundary.
 The notice contains no peer body. Bodies are untrusted data returned by the inbox
 tool, not human steering, permissions or resource locks. Reading advances the
@@ -3210,7 +3241,8 @@ thread's durable cursor monotonically without changing conversation activity;
 explicit cursors allow recovery/rereading. A history rewrite also retracts a
 cursor into removed events in the same transaction, preserving reads after restart.
 Idle recipients are not woken, human waits are not answered, and late system
-notices never become new human turns. Desktop and phone show a source-labelled
+notices never become new human turns. Incoming task messages keep their event
+identity outside folded work and quiet checks. Desktop and phone show a source-labelled
 notice, preserving clipped phone text and the original host event. `C-021`
 defines the receipt, acknowledgement and lifecycle boundaries.
 
@@ -3243,6 +3275,11 @@ project tree. Other dot-directories, `node_modules` and `vendor` are omitted.
 The workspace is a working-directory anchor, not a permissions boundary:
 `exec` runs as the user, and absolute paths work.
 That is the "Full access" model, stated plainly in the UI rather than implied.
+
+Project edits prepare required managed directories before the database update.
+The PC form sends only fields changed from its opening snapshot. A manager
+description write checks the turn origin, ownership and previous text in SQL,
+then invalidates the same project-list revision as a manual edit before replying.
 
 A project's memory is kept here rather than in the working directory so it does
 not change a repository as a side effect of a turn. `skill_view` opens learned
@@ -3351,10 +3388,15 @@ will ignore.
   paths and two download paths. Loading a local URL keeps one.
 - **No hardcoded model or endpoint anywhere.** They come from config; `OPENAI_*`
   only seeds blank fields on first run.
-- **Same-origin only.** No CORS headers: a permissive policy on a loopback port
-  is how another tab reads your conversations.
+- **Same-origin only.** HTTP writes and PTY upgrades share the serialized
+  loopback origin check. The server emits no CORS headers. The listener
+  address, including an inherited socket, controls whether the engine offers
+  the desktop browser and file-manager actions.
 - **The turn id is the debug handle.** Every event and model call carries it, the
   UI shows it, and `zwai trace <id>` reconstructs the run from it.
+  The CLI and HTTP share a per-turn store transaction. Diagnostic copies
+  use `Event.DiagnosticText` before JSON output, CLI formatting or phone
+  clipping. Recovery can still read the original event.
 - **One motion vocabulary.** Durations and easings are `@theme` tokens in
   `frontend/src/index.css` (90 ms press, 140 ms fast, 200 ms base, 280 ms
   slow; one out, in-out and in curve), with the same names in

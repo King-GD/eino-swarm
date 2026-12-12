@@ -49,11 +49,14 @@ function backupActiveTasks(error: unknown): ActiveTask[] | undefined {
 
 function downloadBlob(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob)
-  const link = document.createElement("a")
-  link.href = url
-  link.download = name
-  link.click()
-  URL.revokeObjectURL(url)
+  try {
+    const link = document.createElement("a")
+    link.href = url
+    link.download = name
+    link.click()
+  } finally {
+    URL.revokeObjectURL(url)
+  }
 }
 
 export function BackupTab({ query }: { query: string }) {
