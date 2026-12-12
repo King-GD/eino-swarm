@@ -1064,6 +1064,12 @@ opens and completion handlers by generation, including after component unmount.
 The hub WebSocket establishes the authenticated phone session. It keeps the
 binding current and carries encrypted fallback traffic. Native clients can
 negotiate a separate TLS 1.3 TCP socket for task traffic on the same LAN.
+After fallback, native phones request fresh candidates on that same session
+with capped backoff. A background offer leaves relay admission and its epoch
+unchanged. Only an idle phone initiates attachment; new calls wait until TLS
+is ready or the host fences the attempt. A route change refreshes the inbox
+or resumes the active watch. Expiring an unused offer releases its listeners
+without expiring the relay session.
 A drop paints a reconnect banner and retries the saved ticket. Pairing HTTP
 can succeed with a dead socket; redeem then
 returns `host offline`. `GET /api/remote/status` `online` follows that socket. Settings → Phone loads `GET /api/remote/bindings` when the page opens and does not show a pairing QR. While pairing is on

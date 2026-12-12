@@ -1518,6 +1518,16 @@ proofs and cutover acknowledgements. Direct TLS carries the existing RPC
 JSON in four-byte big-endian length frames with the existing plaintext
 size limit. Neither path exposes the PC HTTP API to the phone.
 
+The first `hello` has an 800 ms negotiation budget. During relay use a
+native phone may send `retry` with a fresh nonce. The host returns a matching
+`offer` or `unavailable`; older hosts may ignore it. Only one candidate is
+live per session. Background negotiation has 1,800 ms (host listener lifetime
+2,200 ms); normal relay RPCs continue until the phone has no pending calls
+and sends TLS `attach`. A missing `ready` after attachment requires the
+existing `fallback` / `fallback_ready` exchange before new relay calls.
+Expired offers cannot authorize a later attempt. System updates recheck
+relay ownership after every path wait.
+
 `watch` `{thread_id, since, include_detail?}` subscribes to the same event kinds as desktop
 SSE (`frontend/src/lib/stream.ts` `KINDS`). `since` omitted or `0` loads the
 live edge (at most 24 stored events from the last turn's end, even when

@@ -372,8 +372,12 @@ means the hub relay. Native builds with TLS 1.3 send task lists, history, live
 updates and files over the local connection once confirmed. The gateway
 authorizes pairing and renews the binding in the background. On iOS, allow
 Local Network access for the local connection. A blocked or failed local
-connection uses the encrypted relay for that session while the binding is
-valid. The next authenticated connection tries the LAN again. Browser
+connection uses the encrypted relay while the binding is valid. With updated
+peers, the phone retries in the foreground after 2 seconds, doubling the
+delay up to 60 seconds. The cloud changes to a cable only after confirmation;
+there is no need to unlink or reopen the conversation. If the cloud persists,
+check Local Network permission and whether the Wi-Fi permits device-to-device
+connections. Browser
 clients and older peers use the relay. A failure says whether
 nothing answered (server off, network cut, or a timeout, with the machine
 reason) or the server refused (its own text). `host offline` is still

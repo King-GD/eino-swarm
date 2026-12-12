@@ -3,12 +3,16 @@ import type { LANAdapter, LANEndpoint, LANStream } from "./lan-stream"
 import { decodeResponse, PROTOCOL_V, type RemoteResponse } from "./rpc"
 
 export const LAN_NEGOTIATION_MS = 800
+const LAN_RETRY_BUDGET_MS = 1_800
+const LAN_RETRY_INITIAL_MS = 2_000
+const LAN_RETRY_MAX_MS = 60_000
 export const LAN_PROBE_MS = 2_000
 export const LAN_AUTHORIZATION_MS = 6_000
 const LAN_PULSE_MS = 500
 const LAN_SILENCE_MS = 1_000
 const LAN_FENCE_MS = 1_000
 const LAN_OP = "lan_control"
+const SOCKET_ERRORS = new Set(["lan_not_on_link", "lan_connect_timeout", "lan_unavailable", "lan_endpoint_invalid", "lan_tls_unavailable", "lan_disconnected"])
 
 export type LANControl = {
   type: string
@@ -20,10 +24,11 @@ export type LANControl = {
 }
 
 type Envelope = { v: number; id: string; op: string; lan: LANControl }
-type Path = "negotiating" | "direct" | "fencing" | "relay" | "closed"
+type Path = "negotiating" | "probing" | "direct" | "fencing" | "relay" | "closed"
 type Deadline = { mono: number; wall: number }
 
 type TransportCallbacks = {
+  idle(): boolean
   relay(data: Uint8Array): void
   directResponse(response: RemoteResponse): void
   receipt(control: LANControl): void
@@ -70,8 +75,11 @@ function isEndpoint(endpoint: unknown): endpoint is LANEndpoint {
 export class LANTransport {
   private phase: Path = "negotiating"
   private wait?: { promise: Promise<void>; resolve(): void }
-  private readonly budget = after(LAN_NEGOTIATION_MS)
-  private readonly hello = nonce()
+  private budget = after(LAN_NEGOTIATION_MS)
+  private hello = nonce()
+  private retryDelay = LAN_RETRY_INITIAL_MS
+  private retrying = false
+  private supported = true
   private streams = new Set<LANStream>()
   private direct?: LANStream
   private attachID = ""
@@ -92,15 +100,34 @@ export class LANTransport {
   constructor(private adapter: LANAdapter, private callbacks: TransportCallbacks) {}
 
   start(): Promise<void> | undefined {
-    this.phaseTimer = window.setTimeout(() => this.endNegotiation(), LAN_NEGOTIATION_MS)
+    this.phaseTimer = window.setTimeout(() => this.endNegotiation("timeout"), LAN_NEGOTIATION_MS)
+    const attempt = this.hello
     void this.adapter.supported().then(supported => {
-      if (this.phase !== "negotiating") return
+      if (this.phase !== "negotiating" || attempt !== this.hello) return
+      this.supported = supported
       if (supported && !expired(this.budget)) {
         this.helloAuthorization = after(LAN_AUTHORIZATION_MS)
         this.control({ type: "hello", nonce: this.hello })
-      } else this.endNegotiation()
-    }, () => this.endNegotiation())
+      } else this.endNegotiation(supported ? "timeout" : "unsupported")
+    }, () => { if (attempt === this.hello) this.endNegotiation("bridge_error") })
     return this.whenReady()
+  }
+
+  private scheduleRetry(): void {
+    if (!this.supported) return
+    this.phaseTimer = window.setTimeout(() => {
+      if (this.phase !== "relay") return
+      if (document.hidden) { this.scheduleRetry(); return }
+      this.retryDelay = Math.min(this.retryDelay * 2, LAN_RETRY_MAX_MS)
+      this.phase = "probing"
+      this.retrying = true
+      this.attachID = ""
+      this.hello = nonce()
+      this.budget = after(LAN_RETRY_BUDGET_MS)
+      this.helloAuthorization = after(LAN_AUTHORIZATION_MS)
+      this.phaseTimer = window.setTimeout(() => this.endNegotiation("timeout"), LAN_RETRY_BUDGET_MS)
+      this.control({ type: "retry", nonce: this.hello })
+    }, this.retryDelay)
   }
 
   whenReady(): Promise<void> | undefined {
@@ -120,7 +147,7 @@ export class LANTransport {
   }
 
   acceptRelayApplication(): boolean {
-    return this.phase === "relay" || this.phase === "negotiating" && !this.attachID
+    return this.phase === "relay" || this.phase === "probing" || this.phase === "negotiating" && (!this.attachID || this.retrying)
   }
 
   receiveRelay(response: RemoteResponse): boolean {
@@ -130,12 +157,12 @@ export class LANTransport {
     const { lan } = envelope
     switch (lan.type) {
       case "offer":
-        if (this.phase === "negotiating" && lan.nonce === this.hello && !this.streams.size && !this.attachID) {
+        if ((this.phase === "negotiating" || this.phase === "probing") && lan.nonce === this.hello && !this.streams.size && !this.attachID) {
           this.openOffer(lan)
         }
         break
       case "unavailable":
-        if (this.phase === "negotiating" && lan.nonce === this.hello) this.endNegotiation()
+        if (lan.nonce === this.hello && !this.attachID) this.endNegotiation("host_unavailable")
         break
       case "proof":
         if (this.phase === "direct") this.receiveProof(lan.nonce, false)
@@ -148,28 +175,29 @@ export class LANTransport {
         break
       case "receipt_result":
       case "receipt_missing":
-        if (this.phase === "relay") this.callbacks.receipt(lan)
+        if (this.phase === "relay" || this.phase === "probing") this.callbacks.receipt(lan)
         break
     }
     return true
   }
 
   relayForSystemUpdate(): Promise<void> | undefined {
-    if (this.phase === "direct") this.fallbackToRelay()
+    if (this.phase === "direct") this.fallbackToRelay("system_update")
     return this.whenReady()
   }
 
   readReceipt(requestID: string): void {
-    if (this.phase === "relay") this.control({ type: "receipt", nonce: requestID })
+    if (this.phase === "relay" || this.phase === "probing") this.control({ type: "receipt", nonce: requestID })
   }
 
-  lostDirect(stream: LANStream): void {
+  lostDirect(stream: LANStream, error?: unknown): void {
+    const reason = error instanceof Error && SOCKET_ERRORS.has(error.message) ? error.message : "socket_failed"
     if (stream === this.direct) {
       if (this.phase === "direct" && expired(this.authorization)) this.disconnect()
-      else if (this.phase === "direct" || this.phase === "negotiating") this.fallbackToRelay()
+      else if (this.phase === "direct" || this.phase === "negotiating") this.fallbackToRelay(this.phase === "direct" && expired(this.responsive) ? "pulse_timeout" : reason)
     } else if (this.streams.delete(stream)) {
       stream.close()
-      if (!this.streams.size && this.phase === "negotiating") this.endNegotiation()
+      if (!this.streams.size) this.endNegotiation(reason)
     }
   }
 
@@ -184,7 +212,7 @@ export class LANTransport {
   private openOffer(offer: LANControl): void {
     if (expired(this.budget) || expired(this.helloAuthorization) || !offer.token || !/^[\w-]{43}$/.test(offer.token) ||
       !offer.pin || !/^[0-9a-f]{64}$/.test(offer.pin) || !Array.isArray(offer.endpoints)) {
-      this.endNegotiation()
+      this.endNegotiation("invalid_or_late_offer")
       return
     }
     this.authorization = this.helloAuthorization
@@ -193,14 +221,19 @@ export class LANTransport {
     for (const endpoint of offer.endpoints.slice(0, 8).filter(isEndpoint)) {
       const stream = this.adapter.open(endpoint, pin, raw => this.receiveDirect(stream, raw), () => this.lostDirect(stream))
       this.streams.add(stream)
-      void stream.ready.then(() => this.attach(stream, token)).catch(() => this.lostDirect(stream))
+      void stream.ready.then(() => this.attach(stream, token)).catch(error => this.lostDirect(stream, error))
     }
-    if (!this.streams.size) this.endNegotiation()
+    if (!this.streams.size) this.endNegotiation("no_endpoint")
   }
 
   private async attach(stream: LANStream, token: string): Promise<void> {
-    if (!this.streams.has(stream) || this.direct || this.phase !== "negotiating") return
-    if (expired(this.budget)) { this.endNegotiation(); return }
+    if (!this.streams.has(stream) || this.direct) return
+    if (this.phase === "probing") {
+      if (!this.callbacks.idle()) { this.endNegotiation("relay_busy"); return }
+      this.phase = "negotiating"
+    }
+    if (this.phase !== "negotiating") return
+    if (expired(this.budget)) { this.endNegotiation("timeout"); return }
     this.direct = stream
     for (const other of this.streams) {
       if (other === stream) continue
@@ -217,8 +250,8 @@ export class LANTransport {
     try { response = decodeResponse(raw) } catch { this.lostDirect(stream); return }
     const envelope = controlOf(response)
     if (this.phase === "negotiating" && envelope?.lan.type === "ready" && envelope.id === this.attachID) {
-      if (expired(this.budget)) { this.endNegotiation(); return }
-      this.ready("direct", false)
+      if (expired(this.budget)) { this.endNegotiation("timeout"); return }
+      this.ready("direct", this.retrying)
       this.startDirectProbes()
       return
     }
@@ -282,13 +315,17 @@ export class LANTransport {
     else this.authExpiry = timer
   }
 
-  private endNegotiation(): void {
-    if (this.phase !== "negotiating") return
-    if (this.attachID) this.fallbackToRelay()
-    else this.ready("relay", false)
+  private endNegotiation(reason: string): void {
+    if (this.phase !== "negotiating" && this.phase !== "probing") return
+    if (this.attachID) this.fallbackToRelay(reason)
+    else {
+      console.info("Pairlink LAN", this.retrying ? "retry" : "initial", reason)
+      this.ready("relay", false)
+    }
   }
 
-  private fallbackToRelay(): void {
+  private fallbackToRelay(reason: string): void {
+    console.info("Pairlink LAN", this.phase === "direct" ? "direct" : "attach", reason)
     this.interrupted = this.phase === "direct"
     this.phase = "fencing"
     this.fallback = nonce()
@@ -304,8 +341,11 @@ export class LANTransport {
   private ready(path: "direct" | "relay", recovered: boolean): void {
     this.phase = path
     this.clearClocks()
-    if (path === "relay") this.closeStreams()
-    else {
+    if (path === "relay") {
+      this.closeStreams()
+      this.scheduleRetry()
+    } else {
+      this.retryDelay = LAN_RETRY_INITIAL_MS
       this.responsive = after(LAN_SILENCE_MS)
       this.armExpiry(true)
       this.armExpiry(false)

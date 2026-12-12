@@ -10551,7 +10551,12 @@ bridge fixture replaces the OS socket adapter. It verifies large and near-cap
 responses and reconstructs a multi-chunk file byte for byte while the relay
 sees no large task replies. It then suppresses incoming TLS frames to exercise
 silent loss without closing the gateway connection. The relay resumes the
-same conversation with one copy of its history. Use the browser case for
+same conversation with one copy of its history. Restore delivery and verify
+the cable glyph and a new TLS watch. Separately deny the first socket open,
+verify a usable relay list, restore connectivity and check that no new
+gateway WebSocket was opened. The phone console reports `Pairlink LAN`
+stage and bounded reason codes, never raw socket errors or credentials.
+Use the browser case for
 protocol integration and packaged iOS and Android for platform permissions,
 socket ownership and network transitions.
 

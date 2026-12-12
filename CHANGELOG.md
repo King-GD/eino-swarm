@@ -8,6 +8,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Paired phones can return to local TLS after a failed initial connection
+  or a Wi-Fi interruption without disconnecting the encrypted relay. A PC
+  update request still waits for a confirmed relay route.
+
 - When conversation search fails, the desktop and Web command palette matches
   local conversation titles and uses IDs only to open the selected conversation.
 
