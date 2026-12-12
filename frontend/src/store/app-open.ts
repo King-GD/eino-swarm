@@ -27,7 +27,7 @@ function afterCollectionDecline(status: ThreadStatus, transcript: TranscriptStat
   if (!pause || pause.reason !== "workers_uncollected" || !pause.waitId || pause.pending ||
     pause.continued !== false || pause.declinedSeq === undefined || status.turn_id !== card.turnId ||
     !(through <= pause.declinedSeq)) return status
-  return { ...status, awaiting_continue: false }
+  return { ...status, awaiting_continue: false, continue_pause_id: undefined }
 }
 
 /** An opening snapshot may fill unchanged metadata, but cannot undo a live

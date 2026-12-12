@@ -85,15 +85,24 @@ type restartTarget struct {
 
 // beginAdmission orders new work against the first restart request.
 func (e *Engine) beginAdmission() (func(), error) {
-	if err := e.RequireReady(); err != nil {
-		return nil, err
-	}
-	return e.beginLifecycleAdmission()
+	return e.admitWork(false)
 }
 
 // beginLifecycleAdmission keeps Stop and internal recovery available during startup.
 func (e *Engine) beginLifecycleAdmission() (func(), error) {
+	return e.admitWork(true)
+}
+
+func (e *Engine) admitWork(allowRestoring bool) (func(), error) {
 	e.mu.Lock()
+	if e.idleStopping {
+		e.mu.Unlock()
+		return nil, ErrEngineStopping
+	}
+	if e.startupRestoring && !allowRestoring {
+		e.mu.Unlock()
+		return nil, ErrRestoring
+	}
 	if e.backupRunning {
 		e.mu.Unlock()
 		return nil, ErrBackupBusy
@@ -103,6 +112,7 @@ func (e *Engine) beginLifecycleAdmission() (func(), error) {
 		return nil, ErrRestarting
 	}
 	e.restart.admissions++
+	e.admissionEpoch++
 	e.mu.Unlock()
 	return func() {
 		e.mu.Lock()
@@ -137,6 +147,10 @@ func (e *Engine) GetRestartStatus() RestartStatus {
 // retryable from the retained snapshots, without granting another summary grace.
 func (e *Engine) PrepareRestart(ctx context.Context) (RestartStatus, error) {
 	e.mu.Lock()
+	if e.idleStopping {
+		e.mu.Unlock()
+		return RestartStatus{}, ErrEngineStopping
+	}
 	// A phone-confirmed download can finish after a data transfer has
 	// acquired the engine. Decide who owns the data before freezing work.
 	if e.startupRestoring {

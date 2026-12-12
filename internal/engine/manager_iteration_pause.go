@@ -2,11 +2,29 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	swarm "github.com/LubyRuffy/eino-swarm"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 )
+
+// ErrInvalidContinueTarget rejects an incomplete pause identity.
+var ErrInvalidContinueTarget = errors.New("expected_turn_id and continue_pause_id must be supplied together")
+
+// ContinueTarget identifies the exact pause a client displayed. An empty
+// target retains compatibility with clients that predate pause identities.
+type ContinueTarget struct {
+	TurnID  string `json:"expected_turn_id,omitempty"`
+	PauseID string `json:"continue_pause_id,omitempty"`
+}
+
+func (rt *runtime) continuePauseIDLocked() string {
+	if rt.collectionPause != nil {
+		return rt.collectionPause.WaitID
+	}
+	return rt.iterationPauseID
+}
 
 // pauseReason keeps a deferred answer check from being replayed as the
 // manager round cap. Anything else stays the real cap.
@@ -27,8 +45,10 @@ func (rt *runtime) waitToExtend(ctx context.Context, turn *store.Turn, used, ext
 
 func (rt *runtime) waitToExtendReason(ctx context.Context, turn *store.Turn, used, extend int, reason string, steered ...*swarm.Registry) bool {
 	ch := make(chan bool, 1)
+	pauseID := store.NewID("pause")
 	rt.mu.Lock()
 	rt.continueCh = ch
+	rt.iterationPauseID = pauseID
 	rt.acceptedContinue = nil
 	// Steering holds the same runtime lock. Check after installing the
 	// waiter so guidance queued as policy verification ends cannot be lost.
@@ -38,13 +58,11 @@ func (rt *runtime) waitToExtendReason(ctx context.Context, turn *store.Turn, use
 	rt.mu.Unlock()
 	defer func() {
 		rt.mu.Lock()
-		rt.continueCh = nil
+		rt.continueCh, rt.iterationPauseID = nil, ""
 		rt.mu.Unlock()
 	}()
 
-	// Two ints: fmt keeps this branch-free. encoding/json cannot fail here
-	// and a failure would stall the turn with no event for the UI to answer.
-	body := fmt.Sprintf(`{"limit":%d,"extend_by":%d,"reason":"%s"}`, used, extend, pauseReason(reason))
+	body := fmt.Sprintf(`{"limit":%d,"extend_by":%d,"reason":%q,"continue_pause_id":%q}`, used, extend, pauseReason(reason), pauseID)
 	rt.engine.record(store.Event{
 		ThreadID: rt.threadID, TurnID: turn.ID,
 		Kind: KindMaxIterations, AgentID: swarm.DefaultManagerID,
@@ -69,6 +87,14 @@ func (rt *runtime) waitToExtendReason(ctx context.Context, turn *store.Turn, use
 // ContinueTurn answers a pause at the manager's tool-round cap. proceed
 // extends the current turn by another configured slice; false ends it.
 func (e *Engine) ContinueTurn(threadID string, proceed bool) error {
+	return e.ContinueTurnTarget(threadID, proceed, ContinueTarget{})
+}
+
+// ContinueTurnTarget applies a decision only while the named pause is open.
+func (e *Engine) ContinueTurnTarget(threadID string, proceed bool, target ContinueTarget) error {
+	if (target.TurnID == "") != (target.PauseID == "") {
+		return ErrInvalidContinueTarget
+	}
 	done, err := e.beginAdmission()
 	if err != nil {
 		return err
@@ -86,6 +112,9 @@ func (e *Engine) ContinueTurn(threadID string, proceed bool) error {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	if !rt.running || rt.continueCh == nil || rt.acceptedContinue != nil || rt.userStopped || rt.abandoned {
+		return ErrIdle
+	}
+	if target.TurnID != "" && (target.TurnID != rt.turnID || target.PauseID != rt.continuePauseIDLocked()) {
 		return ErrIdle
 	}
 	if pause := rt.collectionPause; pause != nil {

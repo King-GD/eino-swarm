@@ -21,6 +21,9 @@ func TestMapErrAndFmtErr(t *testing.T) {
 	if mapErr("1", "relay", "s", engine.ErrSkippedBusy).Code != "skipped_busy" {
 		t.Fatal("skipped_busy")
 	}
+	if got := opErr("1", "relay", "s", store.ErrScheduleFireChanged); got.OK || got.Code != "schedule_changed" || got.Error != store.ErrScheduleFireChanged.Error() {
+		t.Fatalf("schedule admission conflict lost its category: %+v", got)
+	}
 	if mapErr("1", "relay", "s", store.ErrNotFound).Code != "not_found" {
 		t.Fatal("not_found")
 	}

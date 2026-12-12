@@ -36,13 +36,16 @@ export function turnControlActions(
       if (get().status.running && stopIsPending(get())) reconnect()
       set({ pendingStop: undefined })
     },
-    extendTurn: async (proceed) => {
-      const id = get().activeId
-      if (!id) return
+    extendTurn: async (proceed, target) => {
+      const { activeId: id, status } = get()
+      if (!id || status.continue_pause_id && !target || target && status.turn_id && status.turn_id !== target.turnId) return
+      const generation = visit()
       try {
-        await api.continueTurn(id, proceed)
+        await api.continueTurn(id, proceed, target)
       } catch (error) {
-        if (!(error instanceof ApiError && error.code === "idle")) set({ error: message(error) })
+        if (get().activeId === id && visit() === generation && !(error instanceof ApiError && error.code === "idle")) {
+          set({ error: message(error) })
+        }
       }
     },
   }

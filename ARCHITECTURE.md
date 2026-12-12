@@ -16,7 +16,9 @@ uncertain tool effects for verification after recovery. Clients attach over loop
 steer, interrupt and answer. They do not open the database. Closing a window
 or leaving the terminal only drops that client's presence connection. The
 engine exits after the idle grace once no presence connection is held, the
-phone hub socket is down, and no turn is running. A host that is killed
+phone hub socket is down, and no engine work remains. Preparing admissions,
+terminal writes and data transfers retain the engine. Idle commit closes
+work and handoff admission before releasing the lease. A host that is killed
 releases `engine.lock`; the next shell takes it and resumes orphaned turns.
 
 `engine.json` is replaced atomically. A discovery reader can finish the old
@@ -123,6 +125,9 @@ Failed-turn Retry on desktop, Web and paired phones enters the same engine
 admission path. Pairlink advertises the eligible turn on watch ready and live
 failure status. The phone sends the displayed turn ID back to the PC and
 updates its transcript on the stored `failure_continued` event.
+The desktop Retry acknowledgement preserves any newer pause, terminal or
+replacement turn it has received. Phone history replay tracks manager
+progress separately from the transcript's highest stored event.
 
 The paired phone's historical message editor opens the full saved input by
 conversation and event sequence over Pairlink, since the watch and history log
@@ -1861,8 +1866,8 @@ engine refreshes the index after conversation and transcript changes.
    human-originated (`!GoalContinue && !ScheduleContinue && !ImplementPlan`).
    `report_schedule` fails unless `ScheduleContinue`; empty findings are
    quiet. `next_in_s` rearms an already-active interval, or a delay that
-   claim marked `done`, as recurring `every_s` under the same cap transaction
-   as create/resume. A report without an actual rearm returns
+   turn admission marked `done`, as recurring `every_s` under the same cap
+   transaction as create/resume. A report without an actual rearm returns
    `armed_this_turn:false` without a next-run time; `ok:true` accepts the
    report action and does not promise a future check.
    Before either thread-wake arming path, the engine resolves durable human
@@ -1927,6 +1932,14 @@ engine refreshes the index after conversation and transcript changes.
    launches. Goal-bearing restored scheduled turns validate the same binding
    through the shared entry gate; only an empty or identical binding is safe,
    and a conflicting claim must not be overwritten or finished as this turn's.
+   Automatic and manual one-shot fires reserve the schedule in memory during
+   preparation. The active schedule continues to occupy its slot. The turn
+   admission transaction rechecks the observed execution fields and writes the
+   consumed cadence, count, timestamp, bound run, turn and input together. A
+   late busy skip leaves an eligible wait due for the next idle tick. A
+   cancelled or paused row or changed execution fields refuse admission. If
+   the process exits before admission, the replacement can claim the armed
+   row once due. After admission, recovery keeps the bound run and turn IDs.
    Goal completion binds the exact current turn and claimed run. Its still-active
    claimed manager thread wake, or a manager wake armed by this turn, conflicts
    with completing the goal while it still points to that conversation;

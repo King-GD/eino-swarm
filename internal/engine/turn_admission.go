@@ -14,6 +14,11 @@ func (rt *runtime) commitClaimedTurn(ctx context.Context, admission store.TurnAd
 		return ErrBusy
 	}
 	admission.Goal = in.goalAdmission
+	if fire := in.oneShotFire; fire != nil {
+		admission.OneShotFire = &store.OneShotFireAdmission{
+			Schedule: fire.row, Run: *fire.run, Clock: rt.engine.clock, NewThread: in.newScheduleThread,
+		}
+	}
 	switch {
 	case in.ImplementPlan:
 		admission.InitialEvent = &store.Event{Kind: KindPlanImplemented, AgentID: swarm.DefaultManagerID, Text: planImplementedNotice}

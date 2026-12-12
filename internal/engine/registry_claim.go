@@ -12,6 +12,10 @@ import (
 // an unowned Registry or changing the source turn during the durable write.
 // A fresh Registry's fallible restore preparation also precedes occupation.
 func (rt *runtime) claimRegistry(ctx context.Context, turn *store.Turn, cancel context.CancelFunc, idle chan struct{}, fresh func() (*swarm.Registry, error), reconfigure func(*swarm.Registry), commit ...func(sourceTurnID string) error) (*swarm.Registry, bool, error) {
+	return rt.claimRegistryForThread(ctx, turn, nil, cancel, idle, fresh, reconfigure, commit...)
+}
+
+func (rt *runtime) claimRegistryForThread(ctx context.Context, turn *store.Turn, prepared *store.Thread, cancel context.CancelFunc, idle chan struct{}, fresh func() (*swarm.Registry, error), reconfigure func(*swarm.Registry), commit ...func(sourceTurnID string) error) (*swarm.Registry, bool, error) {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	if rt.running {
@@ -22,9 +26,13 @@ func (rt *runtime) claimRegistry(ctx context.Context, turn *store.Turn, cancel c
 	}
 	// Move uses the same runtime lock. Even a fresh or untagged Registry
 	// cannot start from a thread snapshot captured before a completed move.
-	thread, err := rt.engine.store.GetThreadContext(ctx, rt.threadID)
-	if err != nil {
-		return nil, false, err
+	thread := prepared
+	if thread == nil {
+		var err error
+		thread, err = rt.engine.store.GetThreadContext(ctx, rt.threadID)
+		if err != nil {
+			return nil, false, err
+		}
 	}
 	if err := validateTurnProjectOwner(turn, thread); err != nil {
 		return nil, false, err

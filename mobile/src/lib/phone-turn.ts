@@ -11,6 +11,7 @@ import { sendComposed } from "./turn-send"
 import { pcWebSelection } from "./pc-web-execution"
 import { gatewayImageCode } from "./paired-image-generation"
 import { imageGenerationLabel } from "./image-generation-labels"
+import type { ContinuePauseTarget } from "./iteration-limit"
 
 type TurnDeps = {
   link: () => RemoteLink | null
@@ -28,10 +29,10 @@ export function reasoningRefusal(response: RemoteResponse, refreshModels?: TurnD
   return t("reason.unsupported")
 }
 
-export async function continuePhoneTurn(link: RemoteLink | null, threadId: string, proceed: boolean): Promise<void> {
+export async function continuePhoneTurn(link: RemoteLink | null, threadId: string, proceed: boolean, target?: ContinuePauseTarget): Promise<void> {
   if (!link?.alive()) throw new Error(linkError(new LinkFault("offline", "network")))
   let response
-  try { response = await link.rpc({ op: OpContinue, thread_id: threadId, continue: proceed }) }
+  try { response = await link.rpc({ op: OpContinue, thread_id: threadId, continue: proceed, ...target }) }
   catch (err) { throw new Error(linkError(err)) }
   if (!response.ok) throw new Error(remoteError(response.error || response.code || ""))
 }

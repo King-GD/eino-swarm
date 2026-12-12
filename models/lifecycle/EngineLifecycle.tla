@@ -38,6 +38,8 @@ CONSTANTS
     SummaryUsesWriteBudget, \* a blocked tool consumes the time needed to save the final checkpoint
     ParkedNotCheckpointed,  \* handoff checkpoints running managers only
     HandoffIgnoresTransfer, \* a restart freezes an engine during backup or source replacement
+    HandoffAfterIdle,       \* a restart enters after the process commits idle exit
+    IdleIgnoresTransfer,    \* a data transfer loses its unheld engine to idle exit
     DropFollowupWhileUnavailable, \* paired queue deletion bypasses the recovery/backup gate
     IgnoreHostUpdateHold,   \* idle exit ignores an admitted host-owned update
     IdleCountsOnlyManagers, \* idle load ignores parked workers, restoration and handoff
@@ -90,6 +92,8 @@ Alive(e) == eng[e] \in Live
 
 (* Engine.ActiveWork: a running or finishing manager, a parked worker, an   *)
 (* engine still restoring, and a handoff stage. Clients come from presence. *)
+(* IdleWorkAdmission refines an unheld HTTP or scheduled start, the private *)
+(* preparation before Registry claim, and the terminal persistence window.  *)
 ActiveWork(e) ==
     \/ owner = e /\ work \in {"running", "finishing"}
     \/ ~IdleCountsOnlyManagers /\ owner = e /\ work = "parked"
@@ -98,6 +102,7 @@ ActiveWork(e) ==
 Idle(e) ==
     /\ ~ActiveWork(e) /\ ~(hold /\ target = e)
     /\ IgnoreHostUpdateHold \/ e # "old" \/ ~updateHold
+    /\ IdleIgnoresTransfer \/ e # "old" \/ ~transfer
 
 Init ==
     /\ eng = [e \in Engines |-> IF e = "old" THEN "serving" ELSE "absent"]
@@ -233,6 +238,7 @@ Freeze ==
                     (work = "running" \/ (work = "parked" /\ ~ParkedNotCheckpointed))
     IN
     /\ launcher = "handoff" /\ eng["old"] = "serving" /\ ~deadline
+    /\ ~stopping["old"] \/ HandoffAfterIdle
     /\ ~transfer \/ HandoffIgnoresTransfer
     /\ FinishUngated \/ ~gate
     /\ eng' = [eng EXCEPT !["old"] = "frozen"]
@@ -461,7 +467,7 @@ ReleaseHostUpdate ==
 (* A backup or provider source switch can begin while the package is still
    downloading. It and Freeze must arbitrate under the same engine lock. *)
 BeginTransfer ==
-    /\ updateHold /\ eng["old"] = "serving" /\ ~transfer
+    /\ eng["old"] = "serving" /\ ~transfer /\ ~stopping["old"]
     /\ transfer' = TRUE
     /\ UNCHANGED <<eng, lease, stopping, sampled, hold, launcher, target, deadline,
                    work, owner, checkpoint, restorePhase, snapshot, stopped,
@@ -569,6 +575,8 @@ ParkedSuccessorOwnsProject == successor # "foreign_claimed"
 WindowHasEngine == launcher = "opened" => Alive(target)
 
 HandoffRespectsTransfer == transfer => eng["old"] # "frozen"
+IdleCommitClosesHandoff == eng["old"] = "frozen" => ~stopping["old"]
+TransferKeepsEngine == transfer => Alive("old") /\ ~stopping["old"]
 
 FollowupDropRequiresReady ==
     \A e \in Engines : FollowupDropAllowed(e) => eng[e] # "restoring" /\ (e # "old" \/ ~transfer)
@@ -582,6 +590,7 @@ SummaryLeavesWriteBudget == handoffPhase # "summary_exhausted"
 (* the invariants above would hold only because the scenario never happens. *)
 
 NeverAdmittedHostUpdate == ~updateHold
+NeverUnheldTransfer == ~(transfer /\ ~updateHold /\ ~hold)
 
 NeverRestoredIntoWindow ==
     ~(launcher = "opened" /\ target = "new" /\ owner = "new" /\ work # "none")

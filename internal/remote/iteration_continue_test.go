@@ -49,6 +49,9 @@ func TestPhoneCanContinueOrDeclineTheManagerCap(t *testing.T) {
 			if ready.Detail == nil || ready.Detail.Running == nil || !wireAwaitingContinue(t, ready.Detail.Running) {
 				t.Fatalf("open detail lost its paused status: %+v", ready.Detail)
 			}
+			if ready.Status.ContinuePauseID == "" || ready.Detail.Running.ContinuePauseID != ready.Status.ContinuePauseID {
+				t.Fatalf("watch and detail did not identify the same pause: %+v %+v", ready.Status, ready.Detail.Running)
+			}
 			foundCap := false
 			for _, ev := range ready.Events {
 				foundCap = foundCap || ev.Kind == engine.KindMaxIterations && ev.TurnID == turn.ID
@@ -61,7 +64,7 @@ func TestPhoneCanContinueOrDeclineTheManagerCap(t *testing.T) {
 				t.Fatalf("inbox lost its paused status: %+v", listed)
 			}
 
-			pump.Dispatch([]byte(fmt.Sprintf(`{"v":1,"id":"answer-cap","op":"continue","thread_id":%q,"continue":%t}`, th.ID, proceed)))
+			pump.Dispatch([]byte(fmt.Sprintf(`{"v":1,"id":"answer-cap","op":"continue","thread_id":%q,"continue":%t,"expected_turn_id":%q,"continue_pause_id":%q}`, th.ID, proceed, turn.ID, ready.Status.ContinuePauseID)))
 			if response := log.waitID(t, "answer-cap", time.Second); !response.OK {
 				t.Fatalf("phone decision refused: %+v", response)
 			}
@@ -136,7 +139,7 @@ func TestPhoneContinuationRequiresAnExplicitDecisionAndAPausedTurn(t *testing.T)
 		t.Fatal(err)
 	}
 	pump, log := testPump(t, e)
-	for i, decision := range []string{"", `,"continue":null`, `,"continue":"true"`} {
+	for i, decision := range []string{"", `,"continue":null`, `,"continue":"true"`, `,"continue":true,"expected_turn_id":"turn"`, `,"continue":false,"continue_pause_id":"pause"`} {
 		id := fmt.Sprintf("bad-cap-%d", i)
 		pump.Dispatch([]byte(fmt.Sprintf(`{"v":1,"id":%q,"op":"continue","thread_id":%q%s}`, id, th.ID, decision)))
 		responses := log.snapshot()

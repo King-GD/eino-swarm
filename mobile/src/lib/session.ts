@@ -24,6 +24,8 @@ import { parseGoalVerificationProgress } from "../../../frontend/src/lib/goal-ve
 export type PhoneView = {
   threadId: string | null
   lastSeq: number
+  /** Watch's last authoritative observation of the manager's execution. */
+  managerSeq: number
   oldestSeq: number
   hasMore: boolean
   caughtUp: boolean
@@ -44,6 +46,7 @@ export function emptyView(): PhoneView {
   return {
     threadId: null,
     lastSeq: 0,
+    managerSeq: 0,
     oldestSeq: 0,
     hasMore: false,
     caughtUp: false,
@@ -93,7 +96,7 @@ export function applyPendingOpenDetail(view: PhoneView, detail: ThreadDetail, be
     // Identity excludes already-present rows; the snapshot boundary separately
     // excludes historical pages, which cannot change the current header.
     if (known.has(`${event.thread_id}:${event.seq}`) || event.seq < before.lastSeq) continue
-    merged = patchDetail(merged, event, view.blocks)
+    merged = patchDetail(merged, event, view.blocks, isManagerControl(event))
   }
   if (before.detail && view.detail) {
     for (const key of Object.keys({ ...before.detail, ...view.detail }) as (keyof ThreadDetail)[]) {
@@ -170,8 +173,11 @@ function applyReady(view: PhoneView, resp: RemoteResponse): PhoneView {
   const blocks = foldPage(stored, roster)
   let detail = removeRewoundTurns(view.detail, fromReady, view.events)
   let lastSeq = Math.max(view.lastSeq, resp.seq ?? 0)
+  let managerSeq = Math.max(view.managerSeq, resp.status ? resp.seq ?? 0 : 0)
   for (const ev of stored) {
-    if (detail) detail = patchDetail(detail, ev, blocks)
+    const controls = isManagerControl(ev)
+    if (controls && ev.seq > managerSeq) managerSeq = ev.seq
+    if (detail) detail = patchDetail(detail, ev, blocks, controls)
     if (ev.seq > lastSeq) lastSeq = ev.seq
   }
   if (resp.status && detail) {
@@ -181,6 +187,7 @@ function applyReady(view: PhoneView, resp: RemoteResponse): PhoneView {
   return releaseWatchQueue({
     ...withFollowupSnapshot(view, resp.status, true),
     lastSeq,
+    managerSeq,
     retryableTurnId: resp.status?.retryable_turn_id,
     oldestSeq: resp.history_before ? Math.min(resp.history_before, oldest || Infinity) : oldest,
     hasMore: resp.history_before ? Boolean(resp.more) :
@@ -250,6 +257,12 @@ function applyLiveEvent(view: PhoneView, ev: RemoteEvent, status?: WatchStatus, 
   if (ev.seq > 0 && (view.roster.some((row) => row.seq === ev.seq) ||
       !append && view.events.some((row) => row.seq === ev.seq || rewindRemoves(row, ev.seq, ev.turn_id)))) return queue ?? view
   const historical = covered || ev.seq > 0 && ev.seq < view.lastSeq
+  const managerEvent = isManagerControl(ev)
+  const activeTurn = view.detail?.running?.turn_id
+  // A worker can finish at a higher sequence while the manager terminal is
+  // still in flight. Only newer manager evidence can supersede that terminal.
+  const currentManager = managerEvent && !covered && (ev.seq <= 0 || ev.seq > view.managerSeq) &&
+    (!isTurnTerminal(ev) || !ev.turn_id || !activeTurn || activeTurn === ev.turn_id)
   if (cut > 0) {
     const next = applyRewind(queue ?? view, ev, cut)
     return next.detail && status && !historical
@@ -263,13 +276,13 @@ function applyLiveEvent(view: PhoneView, ev: RemoteEvent, status?: WatchStatus, 
     : applyEvent(view.blocks, ev)
   let detail = view.detail
   if (detail) {
-    if (!historical) detail = patchDetail(detail, ev, blocks)
-    if (status) detail = applyWatchStatus(detail, status, false)
+    if (!historical || currentManager) detail = patchDetail(detail, ev, blocks, currentManager)
+    if (status && (currentManager || !historical && !managerEvent)) detail = applyWatchStatus(detail, status, false)
     if (status && !historical) detail = applyGoalVerificationStatus(detail, status)
     detail = askDetail(detail, blocks)
   }
   let retryableTurnId = view.retryableTurnId
-  if (!historical && (!ev.agent_id || ev.agent_id === "manager")) {
+  if (currentManager) {
     if (ev.kind === "error") retryableTurnId = status?.retryable_turn_id
     if (ev.kind === "turn" || ev.kind === "done" || ev.kind === "failure_continued") retryableTurnId = undefined
   }
@@ -277,6 +290,7 @@ function applyLiveEvent(view: PhoneView, ev: RemoteEvent, status?: WatchStatus, 
     ...(queue ?? withFollowupSnapshot(view, status)),
     retryableTurnId,
     lastSeq: ev.seq > view.lastSeq ? ev.seq : view.lastSeq,
+    managerSeq: currentManager ? Math.max(view.managerSeq, ev.seq) : view.managerSeq,
     oldestSeq:
       ev.seq > 0 && (view.oldestSeq === 0 || ev.seq < view.oldestSeq)
         ? ev.seq
@@ -286,6 +300,21 @@ function applyLiveEvent(view: PhoneView, ev: RemoteEvent, status?: WatchStatus, 
     blocks,
     detail,
   }
+}
+
+function isTurnTerminal(event: RemoteEvent): boolean {
+  return event.kind === "done" || event.kind === "error"
+}
+
+const managerControlKinds = new Set([
+  "turn", "user_message", "resumed", "restart_resumed", "failure_continued", "done", "error",
+  "max_iterations", "max_iterations_continued", "workers_collection_resumed", "workers_collection_declined",
+  "image_generation", "schedule", "schedule_fired", "schedule_skipped", "schedule_cancelled", "goal",
+  "goal_complete", "goal_blocked", "goal_capped", "goal_idle", "goal_resumed", "goal_continued", "goal_edited",
+])
+
+function isManagerControl(event: RemoteEvent): boolean {
+  return (!event.agent_id || event.agent_id === "manager") && managerControlKinds.has(event.kind)
 }
 
 /** An earlier message was resent, so the host removed every row
@@ -300,6 +329,7 @@ function applyRewind(view: PhoneView, ev: RemoteEvent, cut: number): PhoneView {
   return {
     ...view,
     lastSeq: Math.max(view.lastSeq, ev.seq),
+    managerSeq: Math.max(view.managerSeq, ev.seq),
     oldestSeq: unloaded ? cut : view.oldestSeq,
     hasMore: unloaded ? view.hasMore || cut > 1 : view.hasMore,
     events,
@@ -420,6 +450,7 @@ function applyWatchStatus(detail: ThreadDetail, st: WatchStatus, snapshot: boole
           graph_replay_mode: st.graph_replay_mode,
           ask_user: st.awaiting_answer || Boolean(detail.running?.ask_user),
           awaiting_continue: st.awaiting_continue,
+          continue_pause_id: st.awaiting_continue ? st.continue_pause_id : undefined,
           waiting: st.waiting,
         }
       : undefined,
@@ -453,6 +484,7 @@ function patchDetail(
   detail: ThreadDetail,
   ev: RemoteEvent,
   blocks: CompactBlock[],
+  controls: boolean,
 ): ThreadDetail {
   let next = applyGoalDetail(applyWakeDetail(detail, ev), ev)
   if (ev.kind === "title" && ev.text) {
@@ -464,7 +496,7 @@ function patchDetail(
   if (ev.kind === "plan_cancelled" || ev.kind === "plan_implemented") {
     next = { ...next, plan_on: false }
   }
-  if (ev.kind === "turn" || ev.kind === "failure_continued") {
+  if (controls && (ev.kind === "turn" || ev.kind === "failure_continued")) {
     next = {
       ...next,
       running: {
@@ -475,19 +507,24 @@ function patchDetail(
       },
     }
   }
-  if (ev.kind === "done" || ev.kind === "error") {
+  if (controls && isTurnTerminal(ev)) {
     next = { ...next, running: undefined }
   }
-  if (next.running && (!ev.turn_id || !next.running.turn_id || ev.turn_id === next.running.turn_id)) {
+  if (controls && next.running && (!ev.turn_id || !next.running.turn_id || ev.turn_id === next.running.turn_id)) {
     if (ev.kind === "max_iterations") {
-      let awaiting = Boolean(parseIterationConfirmation(ev.text))
+      const confirmation = parseIterationConfirmation(ev.text)
+      let awaiting = Boolean(confirmation)
+      let pauseId = confirmation?.pauseId
       try {
-        const pause = JSON.parse(ev.text) as { reason?: unknown; automatic_resume?: unknown } | null
-        if (pause?.reason === "workers_uncollected") awaiting = pause.automatic_resume !== true
+        const pause = JSON.parse(ev.text) as { reason?: unknown; automatic_resume?: unknown; wait_id?: unknown } | null
+        if (pause?.reason === "workers_uncollected") {
+          awaiting = pause.automatic_resume !== true
+          pauseId = typeof pause.wait_id === "string" && pause.wait_id ? pause.wait_id : undefined
+        }
       } catch { /* Only a recognized pause can change current controls. */ }
-      if (awaiting) next = { ...next, running: { ...next.running, awaiting_continue: true } }
+      if (awaiting) next = { ...next, running: { ...next.running, awaiting_continue: true, continue_pause_id: pauseId } }
     } else if (["max_iterations_continued", "workers_collection_resumed", "workers_collection_declined"].includes(ev.kind)) {
-      next = { ...next, running: { ...next.running, awaiting_continue: false } }
+      next = { ...next, running: { ...next.running, awaiting_continue: false, continue_pause_id: undefined } }
     }
   }
   return askDetail(next, blocks)!

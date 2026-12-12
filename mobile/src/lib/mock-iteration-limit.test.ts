@@ -3,6 +3,7 @@ import { MockHost, MockLink } from "./mock-link"
 import { OpOpen, OpWatch, type RemoteResponse } from "./rpc"
 
 const originalURL = location.href
+const target = { expected_turn_id: "iteration-turn", continue_pause_id: "iteration-pause" }
 afterEach(() => history.replaceState(null, "", originalURL))
 
 for (const proceed of [true, false]) {
@@ -14,10 +15,12 @@ for (const proceed of [true, false]) {
     link.onPush = (frame) => frames.push(frame)
     try {
       const ready = await link.rpc({ op: OpWatch, thread_id: "t-live", include_detail: true })
-      expect(ready.status).toMatchObject({ running: true, awaiting_continue: true })
+      expect(ready.status).toMatchObject({ running: true, awaiting_continue: true, continue_pause_id: target.continue_pause_id })
       expect(ready.detail?.running?.awaiting_continue).toBe(true)
-      expect(ready.events?.find((event) => event.kind === "max_iterations")).toMatchObject({ turn_id: "iteration-turn", text: '{"limit":6,"extend_by":24}' })
-      expect(await link.rpc({ op: "continue", thread_id: "t-live", continue: proceed })).toMatchObject({ ok: true })
+      const pause = ready.events?.find((event) => event.kind === "max_iterations")
+      expect(pause?.turn_id).toBe(target.expected_turn_id)
+      expect(JSON.parse(pause!.text)).toEqual({ limit: 6, extend_by: 24, continue_pause_id: target.continue_pause_id })
+      expect(await link.rpc({ op: "continue", thread_id: "t-live", continue: proceed, ...target })).toMatchObject({ ok: true })
       expect(frames.flatMap((frame) => frame.event ? [frame.event] : []).every((event) => event.turn_id === "iteration-turn")).toBe(true)
       expect(frames.some((frame) => frame.event?.kind === "user_message")).toBe(false)
       expect(frames.some((frame) => frame.event?.kind === "max_iterations_continued")).toBe(proceed)
@@ -35,9 +38,11 @@ it("keeps a rejected continuation paused and accepts a later explicit choice", a
   try {
     expect(await link.rpc({ op: "continue", thread_id: "t-live" })).toMatchObject({ ok: false, code: "bad_request" })
     expect(await link.rpc({ op: "continue", thread_id: "missing", continue: false })).toMatchObject({ ok: false, code: "not_found" })
-    expect(await link.rpc({ op: "continue", thread_id: "t-live", continue: true })).toMatchObject({ ok: false, error: "PC rejected continuation" })
+    expect(await link.rpc({ op: "continue", thread_id: "t-live", continue: false, ...target, continue_pause_id: "previous-pause" }))
+      .toMatchObject({ ok: false, code: "idle" })
+    expect(await link.rpc({ op: "continue", thread_id: "t-live", continue: true, ...target })).toMatchObject({ ok: false, error: "PC rejected continuation" })
     expect((await link.rpc({ op: OpOpen, thread_id: "t-live" })).detail?.running?.awaiting_continue).toBe(true)
-    expect(await link.rpc({ op: "continue", thread_id: "t-live", continue: false })).toMatchObject({ ok: true })
+    expect(await link.rpc({ op: "continue", thread_id: "t-live", continue: false, ...target })).toMatchObject({ ok: true })
   } finally { link.close(); host.stop() }
 })
 
@@ -48,7 +53,7 @@ it("keeps the live pause status when the snapshot contains no cap event", async 
   try {
     const ready = await link.rpc({ op: OpWatch, thread_id: "t-live", include_detail: true })
     expect(ready.events).toEqual([])
-    expect(ready.status).toMatchObject({ running: true, awaiting_continue: true, turn_id: "iteration-turn" })
-    expect(await link.rpc({ op: "continue", thread_id: "t-live", continue: true })).toMatchObject({ ok: true })
+    expect(ready.status).toMatchObject({ running: true, awaiting_continue: true, turn_id: target.expected_turn_id, continue_pause_id: target.continue_pause_id })
+    expect(await link.rpc({ op: "continue", thread_id: "t-live", continue: true, ...target })).toMatchObject({ ok: true })
   } finally { link.close(); host.stop() }
 })
