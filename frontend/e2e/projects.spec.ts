@@ -262,6 +262,28 @@ test("a project carries what one conversation learned into the next", async ({
   await expect(projectRow(page, project)).toBeHidden()
 })
 
+test("long-term knowledge survives reload without using the always-on notes", async ({ page }) => {
+  const name = `Knowledge ${Date.now()}`
+  await createProject(page, name)
+  await startInProject(page, name)
+  await openMemory(page)
+  const summary = page.locator("summary", { hasText: "Long-term knowledge" })
+  const editor = page.getByRole("textbox", { name: "Long-term knowledge" })
+  const text = "Preserve the full rule.\n\nException: retain the original timestamp."
+  await summary.click()
+  await editor.fill(text)
+  const saved = page.waitForResponse(response => response.url().endsWith("/memory/knowledge") && response.request().method() === "PUT")
+  await page.getByRole("button", { name: "Save knowledge" }).click()
+  expect((await saved).ok()).toBe(true)
+  await reloadOpenConversation(page)
+  await openMemory(page)
+  await summary.click()
+  await expect(editor).toHaveValue(text)
+  await expect(page.getByRole("region", { name: "Notes" })).toContainText("No notes saved yet.")
+  await page.getByRole("button", { name: "Edit notes", exact: true }).click()
+  await expect(page.getByRole("textbox", { name: "Project notes" })).toHaveValue("")
+})
+
 test("the Memory tab does not leave a blank Agents pane above the notes", async ({
   page,
 }) => {

@@ -13,8 +13,10 @@ export function parseReview(ev: SwarmEvent): ReviewOutcome | undefined {
   }
   if (!raw || typeof raw !== "object") return undefined
   const body = raw as Partial<ReviewOutcome>
+  const diagnostics = parseReviewDiagnostics(raw)
   return {
-    ...parseReviewDiagnostics(raw),
+    ...diagnostics,
+    evidenceThread: diagnostics.evidence?.length ? ev.thread_id : undefined,
     stale_candidates: Array.isArray(body.stale_candidates) ? body.stale_candidates.filter((name): name is string => typeof name === "string" && name.trim() !== "") : undefined,
     changed: body.changed === true,
     notes: typeof body.notes === "object" && body.notes ? body.notes : undefined,

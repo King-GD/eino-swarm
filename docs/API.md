@@ -653,6 +653,7 @@ provider carries `has_api_key` and `ready` instead.
             "result_max_chars": 40000,
             "proxy": {"http": "", "https": "", "no_proxy": ""}},
   "memory": {"enabled": true, "auto_review": true, "auto_dream": true,
+             "relevant_context": false,
              "char_limit": 2200, "entry_max": 360, "review_max_iterations": 8,
              "review_reasoning_effort": "",
              "skills_index_max": 50, "notifications": "on"},
@@ -676,6 +677,9 @@ enabled and is omitted otherwise. A `PUT /api/settings` request that supplies
 `memory` replaces that section. Include the flag to keep the experiment on.
 `memory.auto_dream` defaults to `true`. An explicit `false` disables automatic
 skill verification. Omitting `auto_dream` from a `PUT` preserves the saved choice.
+`memory.relevant_context` defaults to `false` and also preserves the saved
+choice when omitted. See [Memory settings](CONFIG.md#memory) for prompt cost
+and the data selected when enabled.
 
 ### Legacy local agent task endpoints
 
@@ -2054,6 +2058,12 @@ to preserve the current description.
 
 ### `GET /api/threads/:id/graph` · `GET /api/projects/:id/graph`
 
+For a project poll with exactly `?preview=1`, keep the weak `ETag` with the
+returned snapshot. Send that value as `If-None-Match` on the next identical
+request. A match returns `304` with an empty body. Discard the validator when
+discarding the snapshot. A temporary preview, an unavailable validator, or
+other query parameters require an ordinary read.
+
 Read-only view of the work graph ([Work graph](GRAPH.md)): subjects, links and an
 ordered to-do list. A thread reads the task graph it owns. A project reads
 its independent project graph. An unknown conversation is `404` with
@@ -2273,6 +2283,16 @@ full-text record stays in `remaining` and exposes `progress.segment_bytes` and
 `progress.segment_total_bytes` until its final segment commits.
 A job reaches `completed` when its remaining count reaches zero. Partial
 success retains its committed items. Both panels poll this endpoint.
+
+### `GET /api/projects/:id/memory/knowledge` · `PUT /api/projects/:id/memory/knowledge`
+
+GET returns `{"text":"…","rev":"…"}` for the separate project knowledge file.
+An absent file starts with empty text and its revision. PUT requires the same
+shape with the edited text and the revision from GET. The reply carries the
+new text and revision. Empty text clears the document. The limit is 1 MiB of
+UTF-8 text. Missing fields or oversized text return `400`, a missing project
+returns `404`, and a stale revision returns `409` with code `conflict`.
+Preserve the unsaved draft and load the latest version before retrying.
 
 ### `GET /api/projects/:id/memory`
 
@@ -3969,6 +3989,11 @@ this-turn totals as billed so a swarm's summed worker prompts are not read as
 the context used.
 
 ### Memory reviews
+
+An automatic `memory_review` can include `timing.queue_us` from enqueue until
+the reviewer starts, and `timing.run_us` from that point to finalization
+before the Dream commit and receipt write. Both are microseconds. Earlier
+receipts can omit both. Neither measures the time to the user's first token.
 
 With memory and auto-review enabled, a successful turn receives a full review
 regardless of manager writes. A failed project turn can retain explicit human

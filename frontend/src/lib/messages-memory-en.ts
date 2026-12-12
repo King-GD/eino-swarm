@@ -39,6 +39,15 @@ export const memoryEn = {
   "memory.off":
     "Memory is switched off for this project. Recorded notes and skills stay here. Installed skills are still available.",
   "memory.notes": "Notes",
+  "settings.memory.relevantContext": "Relevant project context (experimental)",
+  "settings.memory.relevantContextHint": "Rank skill summaries by request and include matching knowledge and cited project records. This sends selected project data to the conversation model.",
+  "memory.knowledge": "Long-term knowledge",
+  "memory.saveKnowledge": "Save knowledge",
+  "memory.reloadKnowledge": "Reload knowledge",
+  "memory.sharedSources": "Work records citing the same event",
+  "memory.knowledgeHint": "Separate complete facts with blank lines. These do not use the notes budget. Only matching paragraphs are included when Relevant project context is on.",
+  "memory.knowledgeConflict": "The saved version changed. Copy your edits before reloading.",
+  "memory.knowledgeError": "Could not open or save knowledge. Your current edits have not been cleared.",
   "memory.notesHint":
     "Notes accompany every project turn. Use one paragraph for each lasting fact, preference, constraint or skill reference.",
   "memory.notesLabel": "Project notes",

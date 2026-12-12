@@ -177,7 +177,7 @@ func (e *Engine) resumeTurn(restoreCtx context.Context, turn *store.Turn, snapsh
 	if err != nil {
 		return err
 	}
-	pc, err := e.projectContextFor(th)
+	pc, err := e.projectContextForQuery(th, turn.UserText)
 	if err != nil {
 		return err
 	}

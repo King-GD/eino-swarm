@@ -3020,6 +3020,17 @@ the line overflows, truncation once it is idle.
 
 ## Work graph
 
+Automatic recording reads one completed turn up to its durable manager
+terminal. The store groups call and result IDs by call identity, agent,
+generation and receipt scope, then fetches bodies by primary key. Manual
+history replay retains its cross-turn reader. Retry exhaustion leaves the
+source pending and logs the last cursor. No extra events index is required.
+
+Each digest handler keeps at most one rendered string. The store supplies a
+read stamp over the owner, revision and source state. Project HTTP polling
+also uses this stamp with the data generation. Both paths check the stamp
+again before retaining a new result. See [Digest](docs/GRAPH.md#digest).
+
 One graph kernel gives agents a shared record of what the work is about: a graph
 of **subjects** and **links** plus an ordered **to-do** list, available through
 model-selected writes, read context and explicit extraction. It replaced the Nuwa project
@@ -3230,6 +3241,15 @@ deletion preserves user-selected workdirs and task roots still owned by other
 conversations, even when those roots are physically under the deleted project.
 
 ## Project distillation
+
+The optional retrieval path runs separately from distillation. When a project
+turn builds its context, `internal/memory` selects complete paragraphs from
+the human-edited knowledge file and ranks the tail of the skill index.
+`internal/engine/project_recall.go` admits only versioned project records with
+resolvable sources in the recent explicit merges. A 250 ms database deadline
+bounds the optional graph lookup. A failed lookup omits that input. The
+manager and worker prompt builders share the selection, which requires no
+extra model call. Reconstruction uses the stored turn request.
 
 Manual Distill shares the Memory reviewer and per-project review queue. A
 host-owned read snapshot maps reviewer handles to original history records.

@@ -134,7 +134,11 @@ func (e *Engine) projectGraphLocalSource(ctx context.Context, source store.Graph
 			retries = 0
 			continue
 		}
-		if retries == 2 || context.Cause(ctx) != nil {
+		if context.Cause(ctx) != nil {
+			return err
+		}
+		if retries == 2 {
+			e.log.Warn("automatic graph page retry budget exhausted", "turn", source.TurnID, "after_seq", before, "retries", retries)
 			return err
 		}
 		retries++

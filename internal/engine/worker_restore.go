@@ -94,7 +94,7 @@ func (e *Engine) workerConfigurationForTag(ctx context.Context, threadID, tag st
 	if err != nil {
 		return swarm.WorkerConfig{}, err
 	}
-	pc, err := e.projectContextFor(thread)
+	pc, err := e.projectContextForQuery(thread, turn.UserText)
 	if err != nil {
 		return swarm.WorkerConfig{}, err
 	}

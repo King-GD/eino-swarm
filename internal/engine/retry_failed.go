@@ -52,7 +52,7 @@ func (e *Engine) RetryFailedTurn(threadID, turnID string) (*store.Turn, error) {
 	if err != nil {
 		return nil, err
 	}
-	pc, err := e.projectContextFor(th)
+	pc, err := e.projectContextForQuery(th, turn.UserText)
 	if err != nil {
 		return nil, err
 	}
