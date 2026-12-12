@@ -187,6 +187,9 @@ func TestCLIIncludesRealEncryptedPCAndAnonymousOffer(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("encrypted RPC timed out")
 	}
+	if !regexp.MustCompile(`"last_peer_frame":"[a-f0-9]{64}"`).MatchString(do("GET", "/fixture/state", "", "")) {
+		t.Fatal("the default fixture did not observe the encrypted PC exchange")
+	}
 	var offer struct {
 		Data struct {
 			URI string `json:"uri"`
@@ -378,5 +381,28 @@ func TestNativeAccountFixtureUsesBrowserConsentPKCEAndReview(t *testing.T) {
 		if strings.Contains(state, forbidden) {
 			t.Fatal("private proof entered fixture observation")
 		}
+	}
+}
+func TestRelayProgressRemainsVisibleAfterTheWindowFills(t *testing.T) {
+	f := fixture{counts: map[string]int{}}
+	snapshot := func(frames [][]byte) map[string]any {
+		out := map[string]any{}
+		f.observeRelay(out, frames)
+		return out
+	}
+	if snapshot(nil)["last_peer_frame"] != nil {
+		t.Fatal("no traffic must not produce a frame witness")
+	}
+	frames := make([][]byte, 64)
+	frames[63] = []byte("first")
+	before := snapshot(frames)
+	if before["relayed_ciphertext_sizes"] != nil || snapshot(frames)["last_peer_frame"] != before["last_peer_frame"] {
+		t.Fatal("polling changed the witness or exposed LAN diagnostics")
+	}
+	f.lanTasks = true
+	frames[63] = []byte("second")
+	after := snapshot(frames)
+	if f.counts["peer_messages"] != 64 || after["last_peer_frame"] == before["last_peer_frame"] || after["relayed_ciphertext_sizes"].([]int)[63] != 6 {
+		t.Fatal("new ciphertext must advance the witness even at the same window length")
 	}
 }
