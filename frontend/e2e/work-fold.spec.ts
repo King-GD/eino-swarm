@@ -211,6 +211,31 @@ test("keeps the current activity, elapsed time and disclosure on one visible lin
   await expect(page.getByTestId("thought-toggle")).toHaveCount(0)
 })
 
+for (const reducedMotion of ["no-preference", "reduce"] as const) {
+  test(`a standalone delegation wait stays visible with motion set to ${reducedMotion}`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion })
+    await page.route(/\/api\/threads\/[^/]+\/events\?/, async route => {
+      const thread_id = new URL(route.request().url()).pathname.split("/")[3]
+      const base = { thread_id, agent_id: "manager", turn_id: "wait", created_at: new Date().toISOString() }
+      const events = [
+        { ...base, seq: 1, kind: "user_message", text: "Compare the reports" },
+        { ...base, seq: 2, kind: "agent_message", text: "Collecting the reports." },
+        { ...base, seq: 3, kind: "tool_call", tool_call_id: "collect", text: 'wait_agents({"agent_ids":["a","b"]})' },
+      ]
+      await route.fulfill({ contentType: "text/event-stream", body: "retry: 600000\n\n" + events.map(event =>
+        `event: ${event.kind}\ndata: ${JSON.stringify(event)}\n\n`).join("") })
+    })
+    await freshConversation(page)
+    const wait = page.getByTestId("single-work").getByRole("button", { name: /Collecting sub-agent results/ })
+    await expect(wait).toBeVisible()
+    await expect(wait.getByTestId("marquee")).toHaveAttribute("data-marquee", reducedMotion === "reduce" ? "off" : /^(on|shimmer)$/)
+    await expect(wait.locator(".wb-wait-glyph")).toHaveCSS("animation-name", reducedMotion === "reduce" ? "none" : "spin")
+    await wait.press("Enter")
+    await expect(wait).toHaveAttribute("aria-expanded", "true")
+    await expect(page.getByTestId("heartbeat")).toHaveCount(0)
+  })
+}
+
 test("a completed wait shows a compact status in the transcript", async ({ page }) => {
   await page.route(/\/api\/threads\/[^/]+\/log(?:\?|$)/, async route => {
     const response = await route.fetch()
@@ -226,6 +251,7 @@ test("a completed wait shows a compact status in the transcript", async ({ page 
   await freshConversation(page)
   await page.getByTestId("turn-process").click()
   await expect(page.getByText("Completed", { exact: true })).toBeVisible()
+  await expect(page.getByTestId("single-work").getByTestId("marquee")).toHaveAttribute("data-marquee", "off")
 })
 
 type ActivityEvent = { kind: string; seq: number; text: string; tool_call_id?: string; err?: string }
