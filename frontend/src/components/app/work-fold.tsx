@@ -19,6 +19,7 @@ import {
   foldTurnItems,
   formatWorkTicker,
   isOmittedBlock,
+  isRegistryTool,
   liveWorkIndex,
   needsHeartbeat,
   planningTailAfterAnswer,
@@ -73,7 +74,9 @@ export function TurnBlockList({
   const isProcess = (item: typeof items[number]) =>
     item.type === "work" || (!(running && item.block.kind === "answer") && !keepOutsideProcess(item.block, completedAnswer))
   const first = turnFold ? processItems.find(isProcess) : undefined
-  const anchor = first?.type === "work" ? first.blocks[0].id : first?.block.id
+  const rowKey = (item: typeof items[number]) => item.type === "block" ? item.block.id
+    : (item.blocks.find(block => !isRegistryTool(block)) ?? item.blocks[0]).id
+  const anchor = first && rowKey(first)
   const opened = shared?.open ?? historyOpen
   const needle = findQuery?.trim().toLowerCase()
   const matches = (block: Block) => Boolean(needle && matchesProcessFind(block, needle, revealIds, t.locale))
@@ -103,9 +106,8 @@ export function TurnBlockList({
       single &&
       (single.kind === "reasoning" ||
         (single.kind === "tool" &&
-          single.tool?.name !== "spawn_agent" &&
-          !(single.tool?.name === "generate_image" && single.tool.pending) &&
-          single.tool?.name !== "close_agent"))
+          !isRegistryTool(single) &&
+          !(single.tool?.name === "generate_image" && single.tool.pending)))
     ) {
       return <div key={single.id} data-testid="single-work" data-slot="single-work" className="relative min-w-0 pl-[var(--work-rail-pad,0px)] before:absolute before:inset-y-1 before:left-px before:border-l-[length:var(--work-rail,0px)] before:border-dashed before:border-border">{renderBlock(single, item === liveItem ? elapsed : undefined)}</div>
     }
@@ -114,7 +116,7 @@ export function TurnBlockList({
     const inline = turnFold && !running && (onlyGroup || Boolean(singleDetail))
     return (
       <WorkFold
-        key={item.blocks[0]?.id ?? "work"}
+        key={rowKey(item)}
         blocks={item.blocks}
         frame={item === liveItem ? frame : undefined}
         elapsed={item === liveItem ? elapsed : undefined}
@@ -134,7 +136,7 @@ export function TurnBlockList({
       rows.push(renderItem(item))
       continue
     }
-    const id = item.type === "block" ? item.block.id : item.blocks[0].id
+    const id = rowKey(item)
     if (id === anchor && !running) {
       rows.push(<Disclosure key="process-heading" open={expanded} onOpenChange={setOpen}
         testId="turn-process" className="wb-thread-work"

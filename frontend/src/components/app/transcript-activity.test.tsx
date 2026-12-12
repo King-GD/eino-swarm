@@ -26,6 +26,50 @@ function transcript(events: SwarmEvent[], findQuery = "") {
 }
 
 describe("compact turn activity", () => {
+  it("keeps the active tool and clock visible when a parallel call schedules a future wake", () => {
+    const events = [
+      event(1, "user_message", "Review"),
+      event(2, "tool_call", "schedule_wake({})", "wake"),
+      event(3, "tool_call", 'read({"file_path":"summary.csv"})', "report"),
+      event(4, "schedule", '{"id":"sch_ab12","kind":"thread"}'),
+      event(5, "tool_result", "scheduled", "wake"),
+      event(0, "progress", '{"elapsed_ms":9000}'),
+    ]
+    const view = render(transcript(events))
+    expect(screen.getByText("A wait is armed.")).toBeVisible()
+    expect(screen.getByTestId("work-fold")).toHaveTextContent("Reading summary.csv")
+    expect(screen.getByTestId("live-elapsed")).toHaveTextContent("Working for 9s")
+    expect(screen.queryByTestId("heartbeat")).toBeNull()
+    events.push(event(6, "tool_result", "done", "report"), event(7, "agent_message", "Reviewed"), event(8, "done", "Reviewed"))
+    view.rerender(transcript(events))
+    expect(screen.queryByTestId("live-elapsed")).toBeNull()
+    expect(screen.getByTestId("turn-process")).toHaveAttribute("aria-expanded", "false")
+    expect(screen.getByText("A wait is armed.")).toBeVisible()
+  })
+
+  it.each(["spawn_agent", "close_agent"])("keeps focus and open details when %s bookkeeping disappears", (name) => {
+    const events = [
+      event(1, "user_message", "Review"),
+      event(2, "tool_call", `${name}({})`, "registry"),
+      event(3, "tool_call", 'read({"file_path":"summary.csv"})', "report"),
+      event(4, "tool_call", 'read({"file_path":"changes.csv"})', "changes"),
+    ]
+    const view = render(transcript(events))
+    const fold = screen.getByTestId("work-fold")
+    fold.focus()
+    fireEvent.click(fold)
+    expect(fold).toHaveAttribute("aria-expanded", "true")
+    expect(fold).toHaveFocus()
+    events.push(event(5, "tool_result", "done", "registry"))
+    view.rerender(transcript(events))
+    expect(screen.getByTestId("work-fold")).toHaveAttribute("aria-expanded", "true")
+    expect(fold).toHaveFocus()
+    expect(screen.getByRole("button", { name: /summary\.csv/ })).toBeVisible()
+    expect(screen.queryByText(name)).toBeNull()
+    fireEvent.click(fold)
+    expect(fold).toHaveAttribute("aria-expanded", "false")
+  })
+
   it("shows the latest receipt even if the first parallel call finishes last", () => {
     const events = [
       event(1, "user_message", "Review"),

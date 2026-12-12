@@ -5,7 +5,7 @@ import { execCommand, summariseToolCall, viewTool } from "./tool-view"
 import type { Block } from "./transcript"
 import type { TranscriptModePref } from "./appearance"
 import { ASK_TOOL, visibleAskCard } from "./transcript-ask"
-import { isArmedWaitNotice, isGoalHoldNotice } from "./transcript-notices"
+import { isGoalHoldNotice } from "./transcript-notices"
 
 const CHROME_TOOLS = new Set(["spawn_agent", "close_agent"])
 
@@ -51,10 +51,14 @@ export function isOmittedBlock(block: Block): boolean {
   // A finished spawn_agent is bookkeeping: the roster row is the signal.
   // While its arguments are still streaming the call has not started, and
   // hiding it is what makes a long compose look like a frozen planner.
-  if (block.kind === "tool" && CHROME_TOOLS.has(block.tool?.name ?? "")) {
+  if (isRegistryTool(block)) {
     return !block.tool?.pending
   }
   return false
+}
+
+export function isRegistryTool(block: Block): boolean {
+  return block.kind === "tool" && CHROME_TOOLS.has(block.tool?.name ?? "")
 }
 
 export function isFoldableBlock(block: Block): boolean {
@@ -290,7 +294,7 @@ export function liveWorkIndex(items: TurnItem[], running: boolean): number {
 function blocksActivity(block: Block) {
   return (block.kind === "question" && Boolean(block.question?.pending)) ||
     (block.kind === "confirm" && !block.confirm?.continued) || block.kind === "error" ||
-    (block.kind === "notice" && (isGoalHoldNotice(block.text) || isArmedWaitNotice(block.text)))
+    (block.kind === "notice" && isGoalHoldNotice(block.text))
 }
 
 export function needsHeartbeat(items: TurnItem[]): boolean {
