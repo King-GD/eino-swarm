@@ -1,3 +1,4 @@
+import { readSelectionContext, type SelectionContext } from "../../../frontend/src/lib/selection-context"
 import { parseSlashSubmit } from "../../../frontend/src/lib/slash-core"
 import { readGraphTextSource, type GraphCorrectionSourceDraft } from "../../../frontend/src/lib/graph/corrections"
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
@@ -176,7 +177,8 @@ export function ThreadScreen({
   const waiting = Boolean(detail.waiting && !running)
   const scroller = useRef<HTMLDivElement>(null)
   const quoteSource = useRef<HTMLDivElement>(null)
-  const [selectedText, setSelectedText] = useState("")
+  const [selected, setSelected] = useState<{ text: string; context?: SelectionContext }>()
+  const selectedText = selected?.text ?? ""
   const [selectedGraphSource, setSelectedGraphSource] = useState<ReturnType<typeof readGraphTextSource>>()
   const [quoteActionPosition, setQuoteActionPosition] = useState<{ top: number; left: number } | null>(null)
   const [quoteActionDocked, setQuoteActionDocked] = useState(false)
@@ -188,7 +190,7 @@ export function ThreadScreen({
   const [behind, setBehind] = useState(false)
 
   const resetSelectionAction = useCallback(() => {
-    setSelectedText("")
+    setSelected(undefined)
     setSelectedGraphSource(undefined)
     setQuoteActionPosition(null)
     setQuoteActionDocked(false)
@@ -253,7 +255,7 @@ export function ThreadScreen({
         return
       }
       const quote = selection.toString()
-      setSelectedText(normalizeSelectedText(quote))
+      setSelected({ text: normalizeSelectedText(quote), context: readSelectionContext(range) })
       setSelectedGraphSource(readGraphTextSource(range, quote))
       const viewport = scroller.current?.getBoundingClientRect()
       const fragments = typeof range.getClientRects === "function" ? range.getClientRects() : null
@@ -608,7 +610,8 @@ export function ThreadScreen({
               if ((event.target as Element).closest("button")) event.preventDefault()
             }}
           >
-            <SelectionActions key={`${detail.id}:${selectedText}`} text={selectedText} threadId={detail.id} link={fileLink} providerID={detail.provider_id}
+            <SelectionActions key={JSON.stringify([detail.id, selected])} text={selectedText} context={selected?.context}
+              threadId={detail.id} link={fileLink} providerID={detail.provider_id}
               onSideChat={sideChatReady ? () => {
                 resetSelectionAction()
                 window.getSelection()?.removeAllRanges()

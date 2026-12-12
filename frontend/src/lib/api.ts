@@ -3,6 +3,7 @@ import { readSSE } from "./api-event-stream"
 import { desktopProcessID, desktopShell } from "./shell"
 import { readLocalePref, resolveLocale, t } from "./i18n"
 import type { DeliveryMode, InsertMode } from "./delivery-mode"
+import type { SelectionContext } from "./selection-context"
 import type { SelectedMessageRef } from "./selection"
 
 import type {
@@ -233,10 +234,10 @@ async function requestResponse(path: string, init?: RequestInit): Promise<Respon
   return res
 }
 
-function translateSelection(id: string, text: string, signal: AbortSignal): Promise<{ text: string }> {
+function translateSelection(id: string, text: string, signal: AbortSignal, context?: SelectionContext): Promise<{ text: string }> {
   return request<{ text: string }>(`/api/threads/${id}/translation`, {
     method: "POST",
-    body: JSON.stringify({ text }),
+    body: JSON.stringify({ text, context }),
     signal,
   })
 }

@@ -172,11 +172,18 @@ route and player as completed answers. The main language of the selected text
 chooses the Chinese or English voice for the whole selection. An unset language
 voice or a selection without a clear language match uses the default voice.
 In a Chinese UI, English selections also offer Translate through the PC's
-translation role or current conversation model. The translation stays in a
-bounded panel and creates no turn or quote.
-Older PCs show an update message. Closing the panel, changing selection or
-conversation, leaving the screen or backgrounding cancels owned work. Tapping
-outside the panel dismisses it without replacing the system text menu.
+translation role or current conversation model. When available, Translate
+includes up to 240 characters on each side of the selection from the same
+paragraph to help distinguish meanings. For a word, the panel shows the
+meaning and part of speech in context, other common senses when applicable,
+and examples in English and Chinese. A sentence gets a full translation
+first and brief notes on any tricky expressions.
+Results stay in the scrollable panel and create no turn or quote. Read aloud
+and Add to chat still use only the highlighted text.
+PCs without translation support show an update message. Closing the panel,
+changing selection or conversation, leaving the screen or backgrounding cancels
+owned work. Tapping outside the panel dismisses it without replacing the system
+text menu.
 
 The iOS shell uses UIKit's single-window scene lifecycle, including when built
 with the iOS 27 SDK. The scene loads the existing Main storyboard and retains

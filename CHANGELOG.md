@@ -11,6 +11,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - When conversation search fails, the desktop and Web command palette matches
   local conversation titles and uses IDs only to open the selected conversation.
 
+- English selection translation on desktop, Web and paired phones uses nearby
+  prose to explain a word in context before other meanings and bilingual examples.
+  Sentences get a full translation first, with brief notes where helpful.
+  The desktop menu keeps longer results within the window.
 - Task side chat answers directly or uses one batch of read-only lookups, then
   streams a fresh answer. Desktop, Web and paired phones replace any provisional
   preview as soon as the final answer starts.
