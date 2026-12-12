@@ -681,11 +681,11 @@ export function WaitProgress({
   return (
     <div className="wb-wait-progress" data-pending={pending} data-failed={tool?.failed || undefined}>
       <button type="button" className="wb-wait-toggle" aria-expanded={expanded} onClick={() => setOpened(!expanded)}>
-        {pending ? <Loader2 aria-hidden className="wb-wait-glyph motion-safe:animate-spin" />
+        {pending ? <Loader2 aria-hidden className="wb-wait-glyph animate-spin motion-reduce:animate-none" />
           : tool?.failed ? <CircleAlert aria-hidden className="wb-wait-glyph" />
           : <CircleCheck aria-hidden className="wb-wait-glyph" />}
         <MarqueeText
-          active={false}
+          active={pending}
           text={
             !pending ? (tool?.failed ? t("transcript.waitFailed") : waitResultLabel(tool?.result, t)) : waiting > 0
               ? t("transcript.waitingFor", {

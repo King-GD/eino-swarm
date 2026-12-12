@@ -52,6 +52,8 @@ describe("WaitProgress", () => {
     const block = waitBlock("{}")
     render(<WaitProgress block={{ ...block, tool: { ...block.tool!, result, pending: false } }} onSelect={() => {}} />)
     expect(screen.getByText(label)).toBeVisible()
+    expect(screen.getByTestId("marquee")).toHaveAttribute("data-marquee", "off")
+    expect(screen.getByRole("button").querySelector(".animate-spin")).toBeNull()
   })
 
   it("shows each waited-on sub-agent and what it is doing right now", () => {
@@ -72,6 +74,9 @@ describe("WaitProgress", () => {
     expect(screen.getByText("web_fetch")).toBeInTheDocument()
     expect(screen.getByText("reviewer")).toBeInTheDocument()
     expect(screen.getByText(/Waiting for 1 sub-agent/)).toBeInTheDocument()
+    const wait = screen.getByRole("button", { name: /Waiting for/ })
+    expect(wait.querySelector("[data-marquee]")).toHaveAttribute("data-marquee", "shimmer")
+    expect(wait.querySelector(".animate-spin")).toHaveClass("motion-reduce:animate-none")
   })
 
   it("counts successful returns against the requested agents including missing roster rows", () => {
