@@ -1,10 +1,11 @@
-import { lastLine } from "./carriage"
+import { cloudToolSummary, gatewayToolDisplay, gatewayToolHeading } from "./cloud-tool"
 import { toolDisplayName, type Locale, type MessageKey, type Vars } from "./i18n"
 import { formatMCPProgress, isMCPTool } from "./mcp-progress"
-import { execCommand, summariseToolCall, toolRowSummary, viewTool } from "./tool-view"
+import { execCommand, summariseToolCall, viewTool } from "./tool-view"
 import type { Block } from "./transcript"
 import type { TranscriptModePref } from "./appearance"
 import { ASK_TOOL, visibleAskCard } from "./transcript-ask"
+import { isGoalHoldNotice } from "./transcript-notices"
 
 const CHROME_TOOLS = new Set(["spawn_agent", "close_agent"])
 
@@ -19,6 +20,8 @@ export type WorkTickerKind =
   | "reading"
   | "exec"
   | "using"
+  | "returned"
+  | "cloud"
   | "writing"
 
 export type WorkTickerFrame = {
@@ -48,27 +51,20 @@ export function isOmittedBlock(block: Block): boolean {
   // A finished spawn_agent is bookkeeping: the roster row is the signal.
   // While its arguments are still streaming the call has not started, and
   // hiding it is what makes a long compose look like a frozen planner.
-  if (block.kind === "tool" && CHROME_TOOLS.has(block.tool?.name ?? "")) {
+  if (isRegistryTool(block)) {
     return !block.tool?.pending
   }
   return false
 }
 
-export function isFoldableBlock(block: Block): boolean {
-  if (isOmittedBlock(block)) return false
-  return block.kind === "reasoning" || block.kind === "tool" || block.kind === "spawn" || block.kind === "history_work"
+export function isRegistryTool(block: Block): boolean {
+  return block.kind === "tool" && CHROME_TOOLS.has(block.tool?.name ?? "")
 }
 
-function isAlwaysVisible(block: Block): boolean {
-  return (
-    block.kind === "user" ||
-    block.kind === "steer" ||
-    block.kind === "question" ||
-    block.kind === "confirm" ||
-    block.kind === "error" ||
-    block.kind === "notice" ||
-    block.kind === "answer"
-  )
+export function isFoldableBlock(block: Block): boolean {
+  if (isOmittedBlock(block)) return false
+  return block.kind === "reasoning" || block.kind === "tool" || block.kind === "spawn" ||
+    block.kind === "history_work" || Boolean(block.cloudTool)
 }
 
 /** User mode folds consecutive thinking, tools, and spawns. Answers stay
@@ -77,7 +73,7 @@ export function foldTurnItems(
   blocks: Block[],
   mode: TranscriptModePref,
 ): TurnItem[] {
-  const visible = blocks.filter((b) => !isOmittedBlock(b))
+  const visible = blocks.filter((b) => !b.quiet && !isOmittedBlock(b))
   if (mode !== "user") {
     return visible.map((block) => block.historyWork ? { type: "work", blocks: [block] } : { type: "block", block })
   }
@@ -91,11 +87,6 @@ export function foldTurnItems(
   }
 
   visible.forEach((block) => {
-    if (isAlwaysVisible(block)) {
-      flush()
-      items.push({ type: "block", block })
-      return
-    }
     if (isFoldableBlock(block)) {
       group.push(block)
       return
@@ -107,12 +98,29 @@ export function foldTurnItems(
   return items
 }
 
+const failureCache = new WeakMap<NonNullable<Block["tool"]>, boolean>()
+
+function toolFailed(tool: NonNullable<Block["tool"]>): boolean {
+  if (tool.failed) return true
+  if (tool.pending || !tool.result) return false
+  const cached = failureCache.get(tool)
+  if (cached !== undefined) return cached
+  const failed = viewTool(tool.name, tool.args, tool.result).failed
+  failureCache.set(tool, failed)
+  return failed
+}
+
+function cloudPending(block: Block) {
+  return block.cloudTool?.status === "started" || block.cloudTool?.status === "running"
+}
+
 export function workFoldStats(blocks: Block[]): WorkFoldStats {
   let thoughts = 0
   let tools = 0
   let failed = false
   let live = false
   for (const b of blocks) {
+    if (b.quiet) continue
     if (b.historyWork) {
       if (b.historyWork.thinking) thoughts++
       tools += b.historyWork.tools
@@ -125,9 +133,22 @@ export function workFoldStats(blocks: Block[]): WorkFoldStats {
     if (b.kind === "tool") {
       tools++
       if (b.tool?.pending) live = true
-      if (b.tool?.failed) failed = true
+      if (b.tool && toolFailed(b.tool)) failed = true
     }
-    if (b.kind === "spawn" && b.streaming) live = true
+    if (b.cloudTool) {
+      tools++
+      live ||= cloudPending(b)
+      failed ||= b.cloudTool.status === "failed"
+      if (b.gatewayChildren?.length) {
+        const nested = workFoldStats(b.gatewayChildren)
+        tools += nested.tools
+        failed ||= nested.failed
+      }
+    }
+    if (b.kind === "spawn") {
+      tools++
+      if (b.streaming) live = true
+    }
   }
   return { thoughts, tools, failed, live }
 }
@@ -148,7 +169,7 @@ function thinkingFrame(block: Block): WorkTickerFrame {
   return {
     id: `think:${block.id}`,
     kind: "thinking",
-    detail: lastLine(block.text),
+    detail: "",
     pending: Boolean(block.streaming),
     failed: false,
   }
@@ -214,14 +235,40 @@ function toolFrame(block: Block, locale: Locale): WorkTickerFrame | undefined {
       failed,
     }
   }
-  const view = viewTool(tool.name, tool.args, tool.result, tool.failed)
-  const summary = toolRowSummary(view)
+  return { id, kind: "using", detail: name, pending, failed }
+}
+
+function activitySeq(block: Block) {
+  return block.receiptSeq || block.seq
+}
+
+function activeCloudCall(block: Block): Block {
+  let active: Block | undefined
+  let latest: Block | undefined
+  for (const child of block.gatewayChildren ?? []) {
+    if (child.quiet) continue
+    if (!latest || activitySeq(child) >= activitySeq(latest)) latest = child
+    if (!cloudPending(child)) continue
+    const next = activeCloudCall(child)
+    if (!active || activitySeq(next) > activitySeq(active)) active = next
+  }
+  if (active) return active
+  if (latest?.kind === "reasoning" && latest.streaming) return latest
+  if (latest?.cloudTool && block.cloudTool?.stage === "using_tools") return latest
+  return block
+}
+
+function cloudFrame(block: Block, locale: Locale): WorkTickerFrame {
+  if (block.kind === "reasoning") return thinkingFrame(block)
+  const tool = block.cloudTool!
+  const heading = gatewayToolHeading(tool, locale)
+  const name = gatewayToolDisplay(tool)?.title[locale] ?? heading?.name
   return {
-    id,
-    kind: "using",
-    detail: summary ? `${name}  ${summary}` : name,
-    pending,
-    failed,
+    id: `cloud:${block.id}:${tool.status}:${tool.stage ?? ""}`,
+    kind: "cloud",
+    detail: heading ? `${name} · ${heading.status}` : cloudToolSummary(tool, locale),
+    failed: tool.status === "failed",
+    pending: cloudPending(block),
   }
 }
 
@@ -238,12 +285,27 @@ export function liveWorkIndex(items: TurnItem[], running: boolean): number {
   if (last < 0) return -1
   for (let i = last + 1; i < items.length; i++) {
     const item = items[i]!
-    if (item.type === "block" && item.block.kind === "answer") return -1
+    if (item.type === "block" && (item.block.kind === "answer" || item.block.kind === "question" ||
+      item.block.kind === "confirm" || blocksActivity(item.block))) return -1
   }
   return last
 }
 
-const TAIL_BLOCKER = new Set(["question", "confirm", "error"])
+function blocksActivity(block: Block) {
+  return (block.kind === "question" && Boolean(block.question?.pending)) ||
+    (block.kind === "confirm" && !block.confirm?.continued) || block.kind === "error" ||
+    (block.kind === "notice" && isGoalHoldNotice(block.text))
+}
+
+export function needsHeartbeat(items: TurnItem[]): boolean {
+  for (let index = items.length - 1; index >= 0; index--) {
+    const item = items[index]
+    if (item.type === "work") return true
+    if (blocksActivity(item.block)) return false
+    if (item.block.kind === "answer") return !item.block.streaming
+  }
+  return true
+}
 
 /** Quiet gap after a closed answer, used by the shared activity summary.
  *  A streaming answer is the activity; a question, confirm, or error is
@@ -267,13 +329,13 @@ export function planningTailAfterAnswer(
     const item = items[i]!
     if (item.type !== "block") continue
     const kind = item.block.kind
-    if (TAIL_BLOCKER.has(kind)) return false
+    if (blocksActivity(item.block)) return false
     if (kind !== "answer") continue
     if (item.block.streaming) return false
     sawAnswer = true
   }
   if (!sawAnswer) return false
-  return workTickerFrames(blocks, true)[0]?.kind === "planning"
+  return !workFoldStats(blocks).live
 }
 
 /** One current activity. Execution beats thinking; a quiet gap between
@@ -286,9 +348,17 @@ export function workTickerFrames(
 ): WorkTickerFrame[] {
   if (!running) return []
   let pendingTool: Block | undefined
+  let pendingCloud: Block | undefined
   let streamingThought: Block | undefined
+  let last: Block | undefined
   for (let i = blocks.length - 1; i >= 0; i--) {
     const b = blocks[i]!
+    if (b.quiet) continue
+    if (!last || activitySeq(b) > activitySeq(last)) last = b
+    if (cloudPending(b)) {
+      const active = activeCloudCall(b)
+      if (!pendingCloud || activitySeq(active) > activitySeq(pendingCloud)) pendingCloud = active
+    }
     if (!pendingTool && b.kind === "tool" && b.tool?.pending) pendingTool = b
     if (!streamingThought && b.kind === "reasoning" && b.streaming) {
       streamingThought = b
@@ -298,8 +368,16 @@ export function workTickerFrames(
     const frame = toolFrame(pendingTool, locale)
     return frame ? [frame] : []
   }
+  if (pendingCloud) return [cloudFrame(pendingCloud, locale)]
   if (streamingThought) return [thinkingFrame(streamingThought)]
-  return [planningFrame(blocks.at(-1)?.id ?? "work")]
+  if (last?.cloudTool) return [cloudFrame(last, locale)]
+  if (last?.tool?.result !== undefined || last?.tool?.failed) {
+    return [{
+      id: `result:${last.id}`, kind: "returned", detail: toolDisplayName(last.tool.name, locale),
+      pending: false, failed: toolFailed(last.tool),
+    }]
+  }
+  return [planningFrame(last?.id ?? "work")]
 }
 
 export function formatWorkTicker(
@@ -310,7 +388,9 @@ export function formatWorkTicker(
     case "planning":
       return t("transcript.planningMoves")
     case "thinking":
-      return frame.detail.trim() || t("transcript.thinking")
+      return t("transcript.thinking")
+    case "returned":
+      return `${frame.detail} · ${t(frame.failed ? "notice.gatewayToolFailed" : "transcript.workReturned")}`
     case "editing":
       return t("transcript.workEditing", { name: frame.detail })
     case "reading":

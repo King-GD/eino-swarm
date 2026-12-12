@@ -27,7 +27,7 @@ export function applyCloudToolReceipt(manager: AgentState, ev: SwarmEvent) {
     append(manager, row)
   } else if (!content) {
     const prior = manager.blocks[existing]
-    manager.blocks[existing] = { ...prior, text, cloudTool: metadata, detail: ev.text }
+    manager.blocks[existing] = { ...prior, text, cloudTool: metadata, detail: ev.text, receiptSeq: ev.seq }
   }
 }
 

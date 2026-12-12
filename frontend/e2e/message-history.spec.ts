@@ -76,7 +76,7 @@ for (const mode of ["user", "developer"] as const) {
         const url = new URL(route.request().url())
         if (url.searchParams.has("work_from")) {
           expansionRequests++
-          if (failExpansion) {
+          if (failExpansion && Number(url.searchParams.get("work_through")) > Number(url.searchParams.get("work_from"))) {
             failExpansion = false
             return route.fulfill({ status: 500, json: { error: "Fixture failure" } })
           }
@@ -175,6 +175,12 @@ for (const mode of ["user", "developer"] as const) {
       })
       expect(order[0]).toBeGreaterThanOrEqual(0)
       expect(order.slice(1).every((at, i) => at > order[i])).toBe(true)
+      if (mode === "user") {
+        const delegated = transcript.getByTestId("work-fold").filter({ hasText: /Thought.*105 tools/ })
+        await expect(delegated).toHaveAttribute("aria-expanded", "false")
+        expect(failExpansion).toBe(true)
+        await delegated.click()
+      }
 
       // A failed expansion can retry the same range and render the existing
       // thought and tool rows when the detail arrives.
@@ -186,6 +192,25 @@ for (const mode of ["user", "developer"] as const) {
       await expect(transcript.getByText("Archived result 102", { exact: true })).toBeVisible()
       expect(expansionRequests).toBeGreaterThan(3)
       await expect(transcript.getByText("worker fixture argument", { exact: true })).toHaveCount(0)
+      if (mode === "user") {
+        const delegated = transcript.getByTestId("work-fold").filter({ hasText: /Thought.*105 tools/ })
+        const loadedRequests = expansionRequests
+        await delegated.click()
+        await expect(tool).toHaveCount(0)
+        await page.keyboard.press("ControlOrMeta+f")
+        const find = page.getByRole("textbox", { name: "Find in conversation" })
+        await find.fill("exec")
+        await expect(delegated).toHaveAttribute("aria-expanded", "true")
+        await expect(tool).toHaveAttribute("aria-expanded", "false")
+        await expect(transcript.getByText("Archived result 102", { exact: true })).toHaveCount(0)
+        await find.clear()
+        await expect(delegated).toHaveAttribute("aria-expanded", "false")
+        await find.fill("Archived result 102")
+        await expect(transcript.getByText("Archived result 102", { exact: true })).toBeVisible()
+        await find.press("Escape")
+        await expect(delegated).toHaveAttribute("aria-expanded", "false")
+        expect(expansionRequests).toBe(loadedRequests)
+      }
       await summary.click()
       await expect(tool).toHaveCount(0)
       await expect(summary).toHaveAttribute("aria-expanded", "false")

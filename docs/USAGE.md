@@ -89,11 +89,15 @@ lands at its latest message. Each request while scrolling up reaches the
 previous user input or manager answer, including another answer in the same
 turn. New tokens while you are reading light a jump-to-latest control.
 
-Finished turns show their elapsed duration and local completion time when
-recorded. In user view, each time a turn ends, its reasoning, tool calls and
-intermediate replies collapse under the elapsed-time row. The final answer
-stays visible. This also applies when you inspect a failed turn and continue
-it to completion. If a successful turn has no elapsed-time toggle, its
+While a turn runs in user view, each progress message stays in place.
+You can copy a finished message or read it aloud when speech is enabled.
+The next activity line updates below it. After parallel calls finish, the
+line shows the last result received. Open the line to inspect the steps
+in call order. When the turn ends, the steps and intermediate replies collapse
+under the elapsed time. The final answer stays visible. Open the elapsed
+time to review the steps in order. A warning marks groups with failed calls.
+If you inspect a failed turn and continue it to completion, its steps
+collapse again. If a successful turn has no elapsed-time toggle, its
 completion row shows the duration. Developer view also shows it there.
 The latest message's work is already available when you expand it. Find in
 conversation can reveal loaded tool names and thinking text. It also finds
@@ -507,9 +511,9 @@ follows new tokens. Click the row to hide it while it is still running. After
 it finishes it collapses to **Thought**. Chat Completions accepts both
 `reasoning_content` and newer `reasoning` fields. No field-name setting is
 needed. **User view** (the default) shows a lone thought or tool call with its
-own disclosure. Multiple adjacent work rows fold into one live ticker. While
-the turn runs, prose can appear between work rows. Once it finishes, you can
-expand the elapsed-time row to read those intermediate replies. Settings →
+own disclosure. Adjacent thoughts, local tools and cloud tasks share a
+single line that shows the current activity or tool result. Expand a group
+to inspect its individual calls and any delegated work. Settings →
 General, the app menu, or ⌘K switches to developer view.
 
 A background worker can keep generating while the manager ends a scheduled

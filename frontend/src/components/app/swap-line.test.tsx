@@ -1,9 +1,31 @@
-import { render, screen } from "@testing-library/react"
-import { describe, expect, it } from "vitest"
+import { act, render, screen } from "@testing-library/react"
+import { describe, expect, it, vi } from "vitest"
 
 import { SwapLine } from "./swap-line"
 
 describe("SwapLine", () => {
+  it("coalesces bursts without starving the latest call or delaying an error", () => {
+    vi.useFakeTimers()
+    try {
+      const line = (key: string, minInterval = 900) => <SwapLine itemKey={key} text={key} minInterval={minInterval} />
+      const { rerender } = render(line("first"))
+      const slot = screen.getByTestId("swap-line")
+      rerender(line("second"))
+      act(() => vi.advanceTimersByTime(600))
+      rerender(line("latest"))
+      expect(slot).toHaveAttribute("data-swap-key", "first")
+      act(() => vi.advanceTimersByTime(300))
+      expect(slot).toHaveAttribute("data-swap-key", "latest")
+      rerender(line("pending"))
+      rerender(line("failed", 0))
+      expect(slot).toHaveAttribute("data-swap-key", "failed")
+      act(() => vi.advanceTimersByTime(1000))
+      expect(slot).toHaveTextContent(/^failed$/)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("shows the current line", () => {
     render(<SwapLine itemKey="a" text="reading notes" active />)
     expect(screen.getByTestId("swap-line")).toHaveAttribute("data-swap-key", "a")

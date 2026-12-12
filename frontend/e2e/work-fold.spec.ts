@@ -202,11 +202,39 @@ test("keeps the current activity, elapsed time and disclosure on one visible lin
     expect(c.width).toBeGreaterThan(40)
     expect(Math.abs(a.y + a.height / 2 - c.y - c.height / 2)).toBeLessThan(2)
   }
+  await expect(row).toHaveAttribute("aria-expanded", "false")
+  await expect(page.getByTestId("thought-toggle")).toHaveCount(0)
+  await row.click()
   await expect(row).toHaveAttribute("aria-expanded", "true")
   await expect(page.getByTestId("thought-toggle")).toBeVisible()
   await row.click()
   await expect(page.getByTestId("thought-toggle")).toHaveCount(0)
 })
+
+for (const reducedMotion of ["no-preference", "reduce"] as const) {
+  test(`a standalone delegation wait stays visible with motion set to ${reducedMotion}`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion })
+    await page.route(/\/api\/threads\/[^/]+\/events\?/, async route => {
+      const thread_id = new URL(route.request().url()).pathname.split("/")[3]
+      const base = { thread_id, agent_id: "manager", turn_id: "wait", created_at: new Date().toISOString() }
+      const events = [
+        { ...base, seq: 1, kind: "user_message", text: "Compare the reports" },
+        { ...base, seq: 2, kind: "agent_message", text: "Collecting the reports." },
+        { ...base, seq: 3, kind: "tool_call", tool_call_id: "collect", text: 'wait_agents({"agent_ids":["a","b"]})' },
+      ]
+      await route.fulfill({ contentType: "text/event-stream", body: "retry: 600000\n\n" + events.map(event =>
+        `event: ${event.kind}\ndata: ${JSON.stringify(event)}\n\n`).join("") })
+    })
+    await freshConversation(page)
+    const wait = page.getByTestId("single-work").getByRole("button", { name: /Collecting sub-agent results/ })
+    await expect(wait).toBeVisible()
+    await expect(wait.getByTestId("marquee")).toHaveAttribute("data-marquee", reducedMotion === "reduce" ? "off" : /^(on|shimmer)$/)
+    await expect(wait.locator(".wb-wait-glyph")).toHaveCSS("animation-name", reducedMotion === "reduce" ? "none" : "spin")
+    await wait.press("Enter")
+    await expect(wait).toHaveAttribute("aria-expanded", "true")
+    await expect(page.getByTestId("heartbeat")).toHaveCount(0)
+  })
+}
 
 test("a completed wait shows a compact status in the transcript", async ({ page }) => {
   await page.route(/\/api\/threads\/[^/]+\/log(?:\?|$)/, async route => {
@@ -223,4 +251,126 @@ test("a completed wait shows a compact status in the transcript", async ({ page 
   await freshConversation(page)
   await page.getByTestId("turn-process").click()
   await expect(page.getByText("Completed", { exact: true })).toBeVisible()
+  await expect(page.getByTestId("single-work").getByTestId("marquee")).toHaveAttribute("data-marquee", "off")
 })
+
+type ActivityEvent = { kind: string; seq: number; text: string; tool_call_id?: string; err?: string }
+
+for (const palette of ["zwai", "fofa"]) {
+  test(`keeps commentary in place until the final answer in ${palette}`, async ({ page }, info) => {
+    await page.setViewportSize({ width: 1100, height: 780 })
+    await page.route("**/api/meta", async route => {
+      const response = await route.fetch()
+      const meta = await response.json()
+      await route.fulfill({ response, json: {
+        ...meta, ui: { ...meta.ui, locale: "zh", palette, transcript_mode: "user" },
+        swarm: { ...meta.swarm, composer_predictions: false },
+        speech_by_source: {},
+        speech: { ...meta.speech, output: { ...meta.speech?.output, enabled: true, ready: true } },
+      } })
+    })
+    await page.addInitScript(() => {
+      const Original = window.EventSource
+      window.EventSource = class extends Original {
+        constructor(url: string | URL, init?: EventSourceInit) {
+          super(url, init)
+          const match = String(url).match(/\/api\/threads\/([^/]+)\/events\?/)
+          if (!match) return
+          const start = Date.now() - 34_000
+          window.addEventListener("activity-batch", event => {
+            if (this.readyState !== Original.OPEN) return
+            for (const row of (event as CustomEvent<ActivityEvent[]>).detail) {
+              const data = JSON.stringify({
+                ...row, thread_id: match[1], agent_id: "manager", turn_id: "report",
+                created_at: new Date(start + row.seq * 1000).toISOString(),
+              })
+              this.dispatchEvent(new MessageEvent(row.kind, { data }))
+            }
+          })
+          this.addEventListener("open", () => { document.documentElement.dataset.activityReady = "true" })
+        }
+      }
+    })
+    const emit = (...events: ActivityEvent[]) => page.evaluate(detail => {
+      window.dispatchEvent(new CustomEvent("activity-batch", { detail }))
+    }, events)
+    const capture = (name: string) => page.screenshot({ path: info.outputPath(`${palette}-${name}.png`), animations: "disabled" })
+    await page.goto("/")
+    await expect(page.locator("html")).toHaveAttribute("data-palette", palette)
+    await expect(page.locator("#welcome-title")).toBeVisible()
+    await capture("home")
+    await page.getByRole("button", { name: "新对话", exact: true }).click()
+    await expect(page.locator("html")).toHaveAttribute("data-activity-ready", "true")
+    await expect(page.getByTestId("composer-input")).toBeEnabled()
+    const progress = "两份清单已读完。我会再核对交付日期和负责人。"
+    const answer = "两份清单中有 **2 处变更**。\n\n| 项目 | 原计划 | 最新计划 |\n|---|---|---|\n| 交付日期 | 6 月 12 日 | 6 月 15 日 |\n| 负责人 | 设计组 | 研发组 |"
+    await emit(
+      { seq: 1, kind: "user_message", text: "对比两份项目清单，整理这次调整的内容。" },
+      { seq: 2, kind: "reasoning", text: "internal draft" },
+      { seq: 3, kind: "tool_call", tool_call_id: "old", text: 'read({"file_path":"原计划.md"})' },
+      { seq: 4, kind: "tool_result", tool_call_id: "old", text: "原计划" },
+      { seq: 5, kind: "tool_call", tool_call_id: "new", text: 'read({"file_path":"最新计划.md"})' },
+      { seq: 6, kind: "tool_result", tool_call_id: "new", text: "最新计划" },
+      { seq: 7, kind: "agent_message", text: progress },
+      { seq: 8, kind: "reasoning", text: "internal draft" },
+      { seq: 9, kind: "tool_call", tool_call_id: "extra", text: 'read({"file_path":"补充说明.md"})' },
+    )
+    const transcript = page.getByTestId("transcript")
+    const groups = transcript.getByTestId("work-fold")
+    const note = transcript.getByText(progress)
+    const process = transcript.getByTestId("turn-process")
+    await expect(groups).toHaveCount(2)
+    await expect(groups.last()).toContainText("补充说明.md")
+    await expect(transcript).not.toContainText("internal draft")
+    await expect(page.getByTestId("composer-input")).toBeInViewport()
+    await capture("live")
+    const top = (await note.boundingBox())!.y
+    const commentary = transcript.getByTestId("assistant-message").filter({ hasText: progress })
+    await commentary.hover()
+    const actions = commentary.getByTestId("message-meta")
+    await expect(actions).toHaveCSS("opacity", "1")
+    await expect(actions.getByRole("button", { name: "复制", exact: true })).toBeEnabled()
+    await expect(actions.getByRole("button", { name: "朗读", exact: true })).toBeEnabled()
+    await expect(commentary.getByTestId("assistant-message-time")).toHaveCount(0)
+    const actionBox = (await actions.boundingBox())!
+    const noteBox = (await note.boundingBox())!
+    expect(actionBox.y).toBeLessThan(noteBox.y + noteBox.height)
+    expect(actionBox.x).toBeGreaterThanOrEqual(noteBox.x + noteBox.width)
+    await capture("actions")
+    await page.getByTestId("composer-input").hover()
+    await emit(
+      { seq: 10, kind: "tool_result", tool_call_id: "extra", text: "缺少补充说明", err: "missing" },
+      { seq: 11, kind: "tool_call", tool_call_id: "check", text: 'read({"file_path":"变更记录.md"})' },
+    )
+    await expect(groups.last()).toHaveAttribute("aria-invalid", "true")
+    await expect(groups.last().getByTestId("swap-line")).toContainText("变更记录.md")
+    await expect(transcript.getByTestId("swap-line")).toHaveCount(1)
+    expect(Math.abs((await note.boundingBox())!.y - top)).toBeLessThan(2)
+    await emit({ seq: 12, kind: "tool_result", tool_call_id: "check", text: "已核对" })
+    await expect(groups.last()).toContainText("已返回")
+    await emit({ seq: 0, kind: "delta", text: answer })
+    await expect(transcript.getByRole("table")).toBeVisible()
+    await expect(note).toBeVisible()
+    await expect(process).toHaveCount(0)
+    await emit({ seq: 13, kind: "agent_message", text: answer }, { seq: 34, kind: "done", text: answer })
+    await expect(process).toHaveAttribute("aria-expanded", "false")
+    await expect(groups).toHaveCount(0)
+    await expect(transcript.getByTestId("assistant-message")).toHaveCount(1)
+    await expect(transcript.getByRole("table")).toBeVisible()
+    await capture("done")
+    await process.press("Enter")
+    await expect(note).toBeVisible()
+    await expect(groups).toHaveCount(2)
+    await expect(groups.last()).toHaveAttribute("aria-invalid", "true")
+    await groups.last().press("Space")
+    await expect(transcript.getByRole("button", { name: /补充说明.md/ })).toHaveAttribute("aria-invalid", "true")
+    await capture("details")
+    await process.click()
+    await expect(note).toHaveCount(0)
+    const sidebar = page.locator("[data-sidebar-toggle]")
+    await sidebar.click()
+    await expect(sidebar).toHaveAttribute("aria-expanded", "false")
+    await expect(transcript.getByRole("table")).toBeInViewport()
+    await capture("rail")
+  })
+}

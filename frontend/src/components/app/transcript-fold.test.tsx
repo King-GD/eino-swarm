@@ -150,7 +150,8 @@ describe("user transcript mode", () => {
       const state = reasoningState("first thought", true)
       state.pulse = { at: new Date().toISOString(), elapsedMs: 9000, agents: [] }
       const view = render(<Transcript state={state} loaded onSelectAgent={() => {}} />)
-      expect(screen.getByTestId("work-fold")).toHaveTextContent("Working for 9s")
+      expect(screen.getByTestId("single-work")).toHaveTextContent("Working for 9s")
+      expect(screen.getByTestId("single-work")).not.toHaveTextContent("first thought")
       expect(screen.queryByTestId("heartbeat")).toBeNull()
       act(() => vi.advanceTimersByTime(2000))
       const manager = state.agents.manager
@@ -164,7 +165,8 @@ describe("user transcript mode", () => {
       expect(fold).toHaveTextContent("Working for 11s")
       expect(fold.querySelectorAll(".animate-spin")).toHaveLength(1)
       expect(screen.queryByTestId("heartbeat")).toBeNull()
-      expect(fold).toHaveAttribute("aria-expanded", "true")
+      expect(fold).toHaveAttribute("aria-expanded", "false")
+      fireEvent.click(fold)
       expect(screen.getByRole("button", { name: /read/ })).toBeVisible()
     } finally {
       vi.useRealTimers()
@@ -175,7 +177,7 @@ describe("user transcript mode", () => {
     const view = render(
       <Transcript state={reasoningState("first pass\nthen a closer look", true)} loaded onSelectAgent={() => {}} />,
     )
-    expect(screen.getByTestId("work-fold")).toHaveAttribute("aria-expanded", "true")
+    expect(screen.queryByTestId("work-fold")).toBeNull()
     expect(screen.queryByTestId("thought-scroll")).toBeNull()
     expect(screen.getByTestId("thought-toggle")).toHaveAttribute("aria-expanded", "false")
     fireEvent.click(screen.getByTestId("thought-toggle"))

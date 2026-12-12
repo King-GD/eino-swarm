@@ -438,6 +438,8 @@ export const zh: { [K in keyof typeof en]: string } = {
   "transcript.workFoldTool": "1 个工具",
   "transcript.workFoldTools": "{n} 个工具",
   "transcript.workFoldBoth": "思考 · {tools}",
+  "transcript.workReturned": "已返回",
+  "transcript.workFailures": "有调用失败",
   "transcript.continue": "继续",
   "transcript.stop": "停止",
   "transcript.continueAria": "再给一轮工具回合",

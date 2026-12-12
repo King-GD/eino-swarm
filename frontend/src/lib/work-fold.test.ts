@@ -252,6 +252,16 @@ it("localizes the live tool label while preserving unknown names and input value
 })
 
 describe("workFoldStats", () => {
+  it("uses the same structured failure as the tool details and excludes quiet calls", () => {
+    const failed = block({ kind: "tool", tool: {
+      callId: "run", name: "exec", args: "{}", pending: false, result: '{"exit_code":2,"stderr":"private output"}',
+    } })
+    expect(workFoldStats([failed, { ...failed, quiet: true }])).toEqual({
+      thoughts: 0, tools: 1, failed: true, live: false,
+    })
+    expect(workTickerFrames([failed], true)[0]).toMatchObject({ kind: "returned", failed: true, detail: "exec" })
+  })
+
   it("counts thoughts and tools and notices a live call", () => {
     const pending = block({
       id: "p",
@@ -273,7 +283,23 @@ describe("workFoldStats", () => {
 })
 
 describe("workTickerFrames", () => {
-  it("marquees thinking text while a thought is still streaming", () => {
+  it("tracks a delegated call, its receipt and a new parent stage without revealing child output", () => {
+    const gateway = { type: "aigateway.tool", status: "running" }
+    const child = block({ id: "child", seq: 4, kind: "notice", cloudTool: {
+      ...gateway, tool_name: "data_005", arguments: "private", status: "completed",
+    } })
+    const parent = block({ id: "parent", seq: 1, kind: "notice", gatewayChildren: [child], cloudTool: {
+      ...gateway, tool_name: "Review", stage: "using_tools",
+    } })
+    const frame = (row: Block) => workTickerFrames([row], true, "zh")[0]
+    expect(frame(parent)).toMatchObject({ detail: "核对备案信息 · 已完成", pending: false })
+    expect(frame({ ...parent, cloudTool: { ...parent.cloudTool, stage: "reviewing_results" } })?.detail).toMatch(/^Review · /)
+    expect(frame({ ...parent, gatewayChildren: [child, { ...thought, seq: 5, streaming: true }] }))
+      .toMatchObject({ kind: "thinking", detail: "" })
+    expect(frame({ ...parent, gatewayChildren: [{ ...child, quiet: true }] })?.detail).toMatch(/^Review · /)
+  })
+
+  it("keeps the private thought out of the streaming activity label", () => {
     const later = block({
       id: "r2",
       kind: "reasoning",
@@ -284,7 +310,7 @@ describe("workTickerFrames", () => {
     const frames = workTickerFrames([tool, later], true)
     expect(frames).toHaveLength(1)
     expect(frames[0]?.kind).toBe("thinking")
-    expect(frames[0]?.detail).toBe("then a closer look")
+    expect(frames[0]?.detail).toBe("")
   })
 
   it("reads as Reading / Editing / Exec while a tool is in flight", () => {
@@ -489,7 +515,7 @@ describe("formatWorkTicker", () => {
     )
     expect(
       formatWorkTicker(frame({ kind: "thinking", detail: "then a closer look" }), en),
-    ).toBe("then a closer look")
+    ).toBe("Thinking")
     expect(formatWorkTicker(frame({ kind: "planning" }), en)).toBe(
       "Planning next moves",
     )

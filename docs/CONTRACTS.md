@@ -328,9 +328,9 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 ## C-022 Single PC work rows use one disclosure
 
 - 状态：active；类型：lifecycle / compatibility；作用范围：PC 主对话用户视图；关联功能：`F-130`。
-- 契约内容：连续工作区块只有一段思考或一个可见工具调用时，直接渲染该条自身的折叠，不增加外层聚合；多项继续聚合，回答与已准入的主管穿插说明保持可见，并按流或回放的事件顺序分隔工作区块。单段思考与工具正文在主聊天用户视图默认收起，用户可手动展开；流式更新保留手动选择，Find 可展开命中内容。开发者与 Agents 检查视图保持既有行为。已结束持续目标各轮回答默认可见，不增加隐藏回答的整轮折叠。
-- 允许行为：开发者视图继续逐条显示；禁止行为：单项需要先打开聚合再打开内容；失败语义：单个失败工具保留错误标记与可展开结果；不变量：事件顺序、Trace、正文可见性与 Find 展开不变；边界条件：忽略隐藏元数据后计数，单项增长为多项时聚合；自身没有可见工具行的 pending `spawn_agent` / `close_agent` 保留活动 ticker；手机折叠不在本契约范围内。
-- 证据：实现 `frontend/src/components/app/work-fold.tsx`；测试 `frontend/src/components/app/transcript-fold.test.tsx`, `frontend/src/components/app/work-fold.test.tsx`, `frontend/e2e/work-fold.spec.ts`；变更规则：同步用户文档、渲染回归和 UI E2E；来源：用户 2026-10-08 单项工作区块无需两次展开的要求。
+- 契约内容：普通用户视图中，单段思考或单个可见本地工具沿用自身开关。连续的思考、工具、云端委派及子记录默认收成一行，显示最新活动或回执。已准入的主管说明在运行中按事件顺序分隔工作组，后续活动在下方独立更新。每组可独立展开。终态到达后，过程与中间说明默认收进用时行，保留最终答复和需要操作的控件。仅有一组时展开用时直接显示记录。已结束持续目标的各轮最终答复仍默认可见。
+- 允许行为：开发者与 Agents 检查视图沿用原行为。禁止行为：以最新流式正文推断本轮已结束，或在聚合标题展示思考正文。失败语义：组内失败保留标记与可展开结果，错误、确认及重试入口可用。不变量：不改变事件顺序或 Trace，Find 可展开已加载的命中内容。边界条件：忽略隐藏元数据，单项增长为多项时聚合。缺少可见工具行的注册操作和待生成图片保留活动提示。手机折叠不在本契约范围内。
+- 证据：实现 `frontend/src/components/app/work-fold.tsx`；测试 `frontend/src/components/app/transcript-fold.test.tsx`, `frontend/src/components/app/transcript-activity.test.tsx`, `frontend/src/components/app/work-fold.test.tsx`, `frontend/e2e/work-fold.spec.ts`；变更规则：同步用户文档、渲染回归和 UI E2E；来源：用户 2026-10-08 单项工作区块无需两次展开的要求。
 
 ## C-001 One engine per data directory
 
