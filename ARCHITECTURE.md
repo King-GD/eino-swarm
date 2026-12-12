@@ -2822,10 +2822,14 @@ tool rows are hidden. Multi-row groups use `WorkFold`,
 whose live summary is a one-line `SwapLine` (`frontend/src/components/app/swap-line.tsx`).
 While a turn runs, each manager reply separates independently expandable
 groups. Only the latest active slice drives the ticker. It shows **Thinking**,
-local tool activity, delegated cloud work or a tool receipt. `SwapLine`
+local tool activity, delegated cloud work or a tool receipt. The display
+uses `receiptSeq` to select the latest result of parallel calls while `seq`
+keeps their rows in call order. `SwapLine`
 slides the previous line up and coalesces bursts of pending cloud updates.
 `MarqueeText` handles overflow. A gap after a closed reply can show
 **Planning next moves** below the reply. A streaming reply needs no gap.
+While waiting for human input the pulse is hidden. It resumes after the
+answer or continuation, including in a slice containing only notices.
 The terminal event collapses the process and intermediate replies under
 the turn duration, leaving the final answer visible for each turn. Opening
 the duration exposes a single group's rows directly, or separate groups in

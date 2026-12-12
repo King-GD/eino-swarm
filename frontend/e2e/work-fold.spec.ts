@@ -265,6 +265,8 @@ for (const palette of ["zwai", "fofa"]) {
       await route.fulfill({ response, json: {
         ...meta, ui: { ...meta.ui, locale: "zh", palette, transcript_mode: "user" },
         swarm: { ...meta.swarm, composer_predictions: false },
+        speech_by_source: {},
+        speech: { ...meta.speech, output: { ...meta.speech?.output, enabled: true, ready: true } },
       } })
     })
     await page.addInitScript(() => {
@@ -323,6 +325,19 @@ for (const palette of ["zwai", "fofa"]) {
     await expect(page.getByTestId("composer-input")).toBeInViewport()
     await capture("live")
     const top = (await note.boundingBox())!.y
+    const commentary = transcript.getByTestId("assistant-message").filter({ hasText: progress })
+    await commentary.hover()
+    const actions = commentary.getByTestId("message-meta")
+    await expect(actions).toHaveCSS("opacity", "1")
+    await expect(actions.getByRole("button", { name: "复制", exact: true })).toBeEnabled()
+    await expect(actions.getByRole("button", { name: "朗读", exact: true })).toBeEnabled()
+    await expect(commentary.getByTestId("assistant-message-time")).toHaveCount(0)
+    const actionBox = (await actions.boundingBox())!
+    const noteBox = (await note.boundingBox())!
+    expect(actionBox.y).toBeLessThan(noteBox.y + noteBox.height)
+    expect(actionBox.x).toBeGreaterThanOrEqual(noteBox.x + noteBox.width)
+    await capture("actions")
+    await page.getByTestId("composer-input").hover()
     await emit(
       { seq: 10, kind: "tool_result", tool_call_id: "extra", text: "缺少补充说明", err: "missing" },
       { seq: 11, kind: "tool_call", tool_call_id: "check", text: 'read({"file_path":"变更记录.md"})' },

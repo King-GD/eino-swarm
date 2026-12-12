@@ -16,11 +16,11 @@ import { useT, type Translate } from "@/lib/use-t"
 import { useHistoryWork } from "@/lib/use-history-work"
 import { useApp } from "@/store/app"
 import {
-  blocksActivity,
   foldTurnItems,
   formatWorkTicker,
   isOmittedBlock,
   liveWorkIndex,
+  needsHeartbeat,
   planningTailAfterAnswer,
   workFoldStats,
   workTickerFrames,
@@ -65,8 +65,6 @@ export function TurnBlockList({
   const live = running && shared?.standaloneActivity !== false
   const liveAt = liveWorkIndex(items, live)
   const planningTail = planningTailAfterAnswer(processItems, live)
-  const tail = processItems.at(-1)
-  const blocked = tail?.type === "block" && blocksActivity(tail.block)
   const liveItem = items[liveAt]
   const elapsed = live && activity && <Heartbeat {...activity} inline />
   const t = useT()
@@ -153,7 +151,7 @@ export function TurnBlockList({
         <Loader2 aria-hidden className="size-3.5 animate-spin" />
         {t("transcript.planningMoves")}{elapsed}
       </div>
-    ) : activity && !first && live && !(view === "user" && blocked) && <Heartbeat {...activity} />}
+    ) : activity && !liveItem && live && (view !== "user" || needsHeartbeat(processItems)) && <Heartbeat {...activity} />}
   </div>
 }
 
@@ -205,14 +203,22 @@ export function WorkFold({
   const ranges = useMemo(() => blocks.flatMap((b) => b.historyWork ? [b.historyWork] : []), [blocks])
   const stats = workFoldStats(blocks)
   const [localOpen, setLocalOpen] = useState(false)
-  const expanded = inline || localOpen || Boolean(reveal)
   const loadHistory = localOpen || (inline && !searchOnly)
   const { detail, retry } = useHistoryWork(threadId, ranges, loadHistory)
   const detailBlocks = useMemo(
     () => detail && "blocks" in detail ? detail.blocks.filter((b) => !isOmittedBlock(b)) : [],
     [detail],
   )
-  const historyMatch = useMemo(() => revealBlockIds(detailBlocks, findQuery)[0], [detailBlocks, findQuery])
+  const historyMatch = useMemo(() => {
+    const needle = findQuery.trim().toLowerCase()
+    if (!needle || !detailBlocks.length) return
+    const ids = new Set(revealBlockIds(detailBlocks, needle))
+    return {
+      visible: detailBlocks.some((block) => matchesProcessFind(block, needle, ids, t.locale)),
+      ids,
+    }
+  }, [detailBlocks, findQuery, t.locale])
+  const expanded = inline || localOpen || Boolean(reveal || historyMatch?.visible)
   const rows = ranges.length === 0 ? blocks : [
     ...blocks.filter((b) => !b.historyWork),
     ...detailBlocks,
@@ -257,7 +263,7 @@ export function WorkFold({
             </div>
           ) : null}
           {rows.map((b) => (
-            <div key={b.id} className="min-w-0">{renderBlock(b, undefined, b.id === historyMatch)}</div>
+            <div key={b.id} className="min-w-0">{renderBlock(b, undefined, historyMatch?.ids.has(b.id))}</div>
           ))}
         </div>
       ) : null}

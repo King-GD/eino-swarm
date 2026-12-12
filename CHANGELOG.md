@@ -70,8 +70,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - Desktop and Web render cloud tool summaries as compact rows. The process
   border is removed, with a left guide for child-agent details.
 - Desktop and Web chat now show one updating activity line per group of
-  steps. Progress messages remain readable until the turn ends. Open the
-  elapsed time to revisit the messages, tool results and failed calls.
+  steps. You can copy or read aloud finished progress messages while the
+  turn runs. Open the elapsed time to revisit the messages, tool results
+  and failed calls.
 - Desktop and wide Web windows (`>= 1120px`, where the side panel docks beside
   the conversation) now preview workspace files in a non-blocking multi-tab
   workbench inside the right-hand **Files** panel instead of a modal dialog,

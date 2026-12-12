@@ -198,6 +198,22 @@ describe("late post-turn events", () => {
     }
   })
 
+  it("shows one pulse in a notice-only slice after a late review separates it from running tools", () => {
+    const events = history().filter((row) => row.seq <= 5)
+    events.push(
+      event(6, "next", "reasoning", "draft"),
+      { ...event(7, "next", "tool_call", "read({})"), tool_call_id: "call" },
+      event(8, "first", "memory_review", JSON.stringify({ changed: false, err: "review failed" })),
+      event(9, "next", "plan_updated"),
+      event(0, "next", "progress", '{"elapsed_ms":8000}'),
+    )
+    const view = render(transcript(events))
+    expect(screen.getByTestId("heartbeat")).toHaveTextContent("Working for 8s")
+    expect(screen.queryByTestId("live-elapsed")).toBeNull()
+    view.rerender(transcript([...events, event(10, "next", "max_iterations", '{"limit":8}')]))
+    expect(screen.queryByTestId("heartbeat")).toBeNull()
+  })
+
   it("keeps the running turn's progress visible when an older review arrives", () => {
     const events = history().filter((row) => row.seq <= 5)
     events.push(

@@ -192,6 +192,19 @@ for (const mode of ["user", "developer"] as const) {
       await expect(transcript.getByText("Archived result 102", { exact: true })).toBeVisible()
       expect(expansionRequests).toBeGreaterThan(3)
       await expect(transcript.getByText("worker fixture argument", { exact: true })).toHaveCount(0)
+      if (mode === "user") {
+        const delegated = transcript.getByTestId("work-fold").filter({ hasText: /Thought.*105 tools/ })
+        const loadedRequests = expansionRequests
+        await delegated.click()
+        await expect(tool).toHaveCount(0)
+        await page.keyboard.press("ControlOrMeta+f")
+        const find = page.getByRole("textbox", { name: "Find in conversation" })
+        await find.fill("Archived result 102")
+        await expect(transcript.getByText("Archived result 102", { exact: true })).toBeVisible()
+        await find.press("Escape")
+        await expect(delegated).toHaveAttribute("aria-expanded", "false")
+        expect(expansionRequests).toBe(loadedRequests)
+      }
       await summary.click()
       await expect(tool).toHaveCount(0)
       await expect(summary).toHaveAttribute("aria-expanded", "false")

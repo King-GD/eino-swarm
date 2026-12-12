@@ -234,15 +234,19 @@ function toolFrame(block: Block, locale: Locale): WorkTickerFrame | undefined {
   return { id, kind: "using", detail: name, pending, failed }
 }
 
+function activitySeq(block: Block) {
+  return block.receiptSeq || block.seq
+}
+
 function activeCloudCall(block: Block): Block {
   let active: Block | undefined
   let latest: Block | undefined
   for (const child of block.gatewayChildren ?? []) {
     if (child.quiet) continue
-    latest = child
+    if (!latest || activitySeq(child) >= activitySeq(latest)) latest = child
     if (!cloudPending(child)) continue
     const next = activeCloudCall(child)
-    if (!active || next.seq > active.seq) active = next
+    if (!active || activitySeq(next) > activitySeq(active)) active = next
   }
   if (active) return active
   if (latest?.kind === "reasoning" && latest.streaming) return latest
@@ -277,14 +281,26 @@ export function liveWorkIndex(items: TurnItem[], running: boolean): number {
   if (last < 0) return -1
   for (let i = last + 1; i < items.length; i++) {
     const item = items[i]!
-    if (item.type === "block" && (item.block.kind === "answer" || blocksActivity(item.block))) return -1
+    if (item.type === "block" && (item.block.kind === "answer" || item.block.kind === "question" ||
+      item.block.kind === "confirm" || blocksActivity(item.block))) return -1
   }
   return last
 }
 
-export function blocksActivity(block: Block) {
-  return block.kind === "question" || block.kind === "confirm" || block.kind === "error" ||
+function blocksActivity(block: Block) {
+  return (block.kind === "question" && Boolean(block.question?.pending)) ||
+    (block.kind === "confirm" && !block.confirm?.continued) || block.kind === "error" ||
     (block.kind === "notice" && (isGoalHoldNotice(block.text) || isArmedWaitNotice(block.text)))
+}
+
+export function needsHeartbeat(items: TurnItem[]): boolean {
+  for (let index = items.length - 1; index >= 0; index--) {
+    const item = items[index]
+    if (item.type === "work") return true
+    if (blocksActivity(item.block)) return false
+    if (item.block.kind === "answer") return !item.block.streaming
+  }
+  return true
 }
 
 /** Quiet gap after a closed answer, used by the shared activity summary.
@@ -334,10 +350,10 @@ export function workTickerFrames(
   for (let i = blocks.length - 1; i >= 0; i--) {
     const b = blocks[i]!
     if (b.quiet) continue
-    last ??= b
+    if (!last || activitySeq(b) > activitySeq(last)) last = b
     if (cloudPending(b)) {
       const active = activeCloudCall(b)
-      if (!pendingCloud || active.seq > pendingCloud.seq) pendingCloud = active
+      if (!pendingCloud || activitySeq(active) > activitySeq(pendingCloud)) pendingCloud = active
     }
     if (!pendingTool && b.kind === "tool" && b.tool?.pending) pendingTool = b
     if (!streamingThought && b.kind === "reasoning" && b.streaming) {

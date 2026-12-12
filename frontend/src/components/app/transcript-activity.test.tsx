@@ -2,7 +2,8 @@ import { fireEvent, render, screen, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 
 import { emptyTranscript, reduceEvents } from "@/lib/transcript"
-import type { SwarmEvent } from "@/lib/types"
+import type { Meta, SwarmEvent } from "@/lib/types"
+import { useApp } from "@/store/app"
 import { Transcript } from "./transcript"
 
 function event(seq: number, kind: string, text: string, tool_call_id?: string): SwarmEvent {
@@ -25,6 +26,91 @@ function transcript(events: SwarmEvent[], findQuery = "") {
 }
 
 describe("compact turn activity", () => {
+  it("shows the latest receipt even if the first parallel call finishes last", () => {
+    const events = [
+      event(1, "user_message", "Review"),
+      event(2, "tool_call", 'read({"file_path":"summary.csv"})', "first"),
+      event(3, "tool_call", "exec({})", "second"),
+      event(4, "tool_result", "done", "second"),
+    ]
+    const view = render(transcript(events))
+    expect(screen.getByTestId("work-fold")).toHaveTextContent("Reading summary.csv")
+    events.push({ ...event(5, "tool_result", "", "first"), err: "unavailable" })
+    view.rerender(transcript(events))
+    expect(screen.getByTestId("swap-line")).toHaveTextContent(/read · failed/i)
+    const blocks = reduceEvents(emptyTranscript(), events).agents.manager.blocks
+    expect(blocks.filter(block => block.tool).map(block => block.seq)).toEqual([2, 3])
+  })
+
+  it("shows the last cloud receipt without moving the original calls", () => {
+    const events = [
+      event(1, "user_message", "Review"),
+      receipt(2, "first", "started"), receipt(3, "second", "started"),
+      receipt(4, "second", "completed"), receipt(5, "first", "failed"),
+    ]
+    render(transcript(events))
+    expect(screen.getByTestId("swap-line")).toHaveTextContent(/Record review · failed/i)
+    const blocks = reduceEvents(emptyTranscript(), events).agents.manager.blocks
+    expect(blocks.filter(block => block.cloudTool).map(block => block.seq)).toEqual([2, 3])
+  })
+
+  it("tracks reverse-order child receipts while the cloud parent is still using tools", () => {
+    const events = [
+      event(1, "user_message", "Review"),
+      event(2, "builtin_tool", JSON.stringify({
+        type: "aigateway.tool", request_id: "batch", id: "review", agent: true,
+        tool_name: "Record review", status: "running", stage: "using_tools",
+      })),
+      receipt(3, "first", "started", "review"), receipt(4, "second", "started", "review"),
+      receipt(5, "second", "completed", "review"), receipt(6, "first", "failed", "review"),
+    ]
+    render(transcript(events))
+    expect(screen.getByTestId("swap-line")).toHaveTextContent(/Record lookup · failed/i)
+  })
+
+  it.each(["answer", "continue"])("resumes activity after a human %s before the next model message", (action) => {
+    const asking = action === "answer"
+    const events = [
+      event(1, "user_message", "Review"),
+      asking ? event(2, "ask_ready", JSON.stringify({ questions: [{
+        id: "count", prompt: "Select quantity", options: [{ id: "one", label: "One" }, { id: "two", label: "Two" }],
+      }] }), "question") : event(2, "max_iterations", '{"limit":10}'),
+      event(0, "progress", '{"elapsed_ms":9000}'),
+    ]
+    const view = render(transcript(events))
+    expect(screen.queryByTestId("heartbeat")).toBeNull()
+    events.push(event(3, "plan_updated", "Updated plan"))
+    view.rerender(transcript(events))
+    expect(screen.queryByTestId("heartbeat")).toBeNull()
+    events.push(asking ? event(4, "tool_result", '{"answers":{"count":{"answers":["Two"]}}}', "question")
+      : event(4, "max_iterations_continued", "Continue"))
+    if (asking) expect(reduceEvents(emptyTranscript(), events).agents.manager.blocks[1].question?.answers).toEqual({ count: "Two" })
+    view.rerender(transcript(events))
+    expect(screen.getByTestId("heartbeat")).toHaveTextContent("Working for 9s")
+    events.push(event(0, "delta", "Continuing"))
+    view.rerender(transcript(events))
+    expect(screen.queryByTestId("heartbeat")).toBeNull()
+  })
+
+  it("retains copy and speech on published commentary without a premature clock", () => {
+    const { meta } = useApp.getState()
+    useApp.setState({ meta: { ...meta, speech: { output: { enabled: true, ready: true } } } as Meta })
+    const events = [event(1, "user_message", "Review"), event(2, "agent_message", "Checking records")]
+    const view = render(transcript(events))
+    try {
+      const note = within(screen.getByTestId("assistant-message"))
+      expect(note.queryByTestId("assistant-message-time")).toBeNull()
+      expect(note.getByRole("button", { name: "Copy" })).toBeEnabled()
+      expect(note.getByRole("button", { name: "Read aloud" })).toBeEnabled()
+      events.push(event(0, "delta", "Still writing"))
+      view.rerender(transcript(events))
+      expect(within(screen.getAllByTestId("assistant-message")[1]).queryByRole("button")).toBeNull()
+    } finally {
+      view.unmount()
+      useApp.setState({ meta })
+    }
+  })
+
   it("updates one private-by-default line per run of work, preserving prose until completion and on replay", () => {
     const events = [
       event(1, "user_message", "Compare records"),

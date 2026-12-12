@@ -90,8 +90,10 @@ previous user input or manager answer, including another answer in the same
 turn. New tokens while you are reading light a jump-to-latest control.
 
 While a turn runs in user view, each progress message stays in place.
-The next activity line updates below it. Open a line to inspect the steps
-so far. When the turn ends, the steps and intermediate replies collapse
+You can copy a finished message or read it aloud when speech is enabled.
+The next activity line updates below it. After parallel calls finish, the
+line shows the last result received. Open the line to inspect the steps
+in call order. When the turn ends, the steps and intermediate replies collapse
 under the elapsed time. The final answer stays visible. Open the elapsed
 time to review the steps in order. A warning marks groups with failed calls.
 If you inspect a failed turn and continue it to completion, its steps

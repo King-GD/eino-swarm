@@ -211,6 +211,7 @@ export function applyToolEvent(agent: AgentState, ev: SwarmEvent) {
       if (target?.question) {
         target.question = settleAskCard(target.question, ev)
       } else if (target?.tool) {
+        target.receiptSeq = ev.seq
         target.tool = {
           ...target.tool,
           result: ev.text ?? ev.err ?? "",
