@@ -17,7 +17,7 @@ func handleSelectionTranslation(ctx context.Context, eng *engine.Engine, req Req
 	if err := requireStartupReady(eng, OpTranslateSelection); err != nil {
 		return mapErr(req.ID, path, sessionID, err)
 	}
-	text, err := eng.TranslateSelection(ctx, req.ThreadID, req.Text)
+	text, err := eng.TranslateSelectionWithContext(ctx, req.ThreadID, req.Text, req.SelectionContext)
 	if err != nil {
 		code := "selection_translation_unavailable"
 		switch {

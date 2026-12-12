@@ -23,6 +23,7 @@ export function SubjectDetail({ subject, ring, t, onClose }: {
 }) {
   const attrs = Object.entries(subject.attrs ?? {}).filter(([, value]) => value !== "" && value !== null && value !== undefined)
   const secrets = subject.credentials ?? []
+  const sources = subject.evidence?.filter(item => !item.unavailable && item.turn_id && item.seq)
   return (
     <section aria-label={subject.name} className="rounded-xl border bg-card p-3 text-xs">
       <header className="flex items-start gap-2">
@@ -39,6 +40,10 @@ export function SubjectDetail({ subject, ring, t, onClose }: {
           <X className="size-4" aria-hidden />
         </button>
       </header>
+      {sources?.length ? <details className="mt-2 text-muted-foreground">
+        <summary className="cursor-pointer">{t("graph.sources")}</summary>
+        {sources.map((source, index) => <p key={index} className="m-0 break-all font-mono">{source.turn_id} #{source.seq}</p>)}
+      </details> : null}
       {attrs.length || secrets.length ? (
         <dl className="m-0 mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
           {attrs.map(([name, value]) => (

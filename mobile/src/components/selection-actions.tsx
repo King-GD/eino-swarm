@@ -2,6 +2,7 @@ import { GATEWAY_CAPABILITY_REFRESH_EVENT } from "@/lib/gateway-capabilities"
 import { usePairedFeature } from "@/lib/paired-capabilities"
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { GitBranch, Languages, Loader2, MessageCircleMore, MessageSquarePlus, Square, Volume2, X } from "lucide-react"
+import type { SelectionContext } from "../../../frontend/src/lib/selection-context"
 import { englishSelection } from "../../../frontend/src/lib/selection-language"
 import { speechPlayback } from "../../../frontend/src/lib/speech-media"
 import { speechText } from "../../../frontend/src/lib/speech-text"
@@ -14,8 +15,9 @@ import { speechFailureMessage } from "./speech-capture"
 
 const actionClass = "h-11 flex-1 gap-1 whitespace-nowrap rounded-lg px-1 text-xs"
 
-export function SelectionActions({ text, threadId, link, providerID, onAdd, onDismiss, onExpand, onSideChat, onGraphCorrection }: {
+export function SelectionActions({ text, context, threadId, link, providerID, onAdd, onDismiss, onExpand, onSideChat, onGraphCorrection }: {
   text: string
+  context?: SelectionContext
   threadId: string
   providerID?: string
   link?: RemoteLink
@@ -52,7 +54,7 @@ export function SelectionActions({ text, threadId, link, providerID, onAdd, onDi
       stop()
       document.removeEventListener("visibilitychange", visibility)
     }
-    // Parent keys this component by thread and selected text.
+    // Parent keys the panel by thread, text and context so repeated words cannot share a translation.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [speechKey, link, providerID])
 
@@ -89,7 +91,7 @@ export function SelectionActions({ text, threadId, link, providerID, onAdd, onDi
     controller.signal.addEventListener("abort", cancel, { once: true })
     setTranslation({ status: "loading", text: "" })
     onExpand()
-    void link.rpc({ id, op: OpTranslateSelection, thread_id: threadId, text }, {
+    void link.rpc({ id, op: OpTranslateSelection, thread_id: threadId, text, context }, {
       signal: controller.signal, timeoutMs: 65000, dropOnTimeout: false,
     }).then((response) => {
       if (controller.signal.aborted || !alive.current) return

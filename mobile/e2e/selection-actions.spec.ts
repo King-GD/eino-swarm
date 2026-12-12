@@ -198,3 +198,32 @@ test("worker selections can be read, translated and added to the parent draft", 
   await expect(page.getByLabel("消息", { exact: true })).toHaveValue("")
   await expect(page.getByTestId("quote-draft")).toHaveValue("Worker evidence")
 })
+
+test("changing the highlighted occurrence clears the previous translation without expanding the quote", async ({ page }) => {
+  await page.goto("/?mock=1&tick=0")
+  const sentence = "A seal swims. Please seal the envelope."
+  await page.getByLabel("消息", { exact: true }).fill(sentence)
+  await page.locator("form button[type=submit]").click()
+  const source = page.getByTestId("transcript").getByText(sentence, { exact: true })
+  const toolbar = page.getByRole("toolbar", { name: "选中文字操作" })
+  const translation = page.getByRole("region", { name: "译文" })
+  const highlight = (offset: number) => source.evaluate((element, offset) => {
+    const node = element.firstChild!
+    const range = document.createRange()
+    range.setStart(node, offset)
+    range.setEnd(node, offset + "seal".length)
+    window.getSelection()?.removeAllRanges()
+    window.getSelection()?.addRange(range)
+    document.dispatchEvent(new Event("selectionchange"))
+  }, offset)
+  await source.scrollIntoViewIfNeeded()
+  await highlight(sentence.indexOf("seal"))
+  await toolbar.getByRole("button", { name: "翻译" }).tap()
+  await expect(translation).toContainText("离线选区翻译。")
+  await highlight(sentence.lastIndexOf("seal"))
+  await expect(translation).toHaveCount(0)
+  await toolbar.getByRole("button", { name: "翻译" }).tap()
+  await expect(translation).toContainText("离线选区翻译。")
+  await toolbar.getByRole("button", { name: "加入对话" }).tap()
+  await expect(page.getByTestId("quote-draft")).toHaveValue("seal")
+})

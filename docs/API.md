@@ -654,6 +654,7 @@ provider carries `has_api_key` and `ready` instead.
             "result_max_chars": 40000,
             "proxy": {"http": "", "https": "", "no_proxy": ""}},
   "memory": {"enabled": true, "auto_review": true, "auto_dream": true,
+             "relevant_context": false,
              "char_limit": 2200, "entry_max": 360, "review_max_iterations": 8,
              "review_reasoning_effort": "",
              "skills_index_max": 50, "notifications": "on"},
@@ -677,6 +678,9 @@ enabled and is omitted otherwise. A `PUT /api/settings` request that supplies
 `memory` replaces that section. Include the flag to keep the experiment on.
 `memory.auto_dream` defaults to `true`. An explicit `false` disables automatic
 skill verification. Omitting `auto_dream` from a `PUT` preserves the saved choice.
+`memory.relevant_context` defaults to `false` and also preserves the saved
+choice when omitted. See [Memory settings](CONFIG.md#memory) for prompt cost
+and the data selected when enabled.
 
 ### Legacy local agent task endpoints
 
@@ -1791,11 +1795,13 @@ this operation a 30-second wait without disconnecting the link on timeout,
 retains its previous list on error, and ignores responses from an old link or
 refresh generation. An older host's `unknown_op` becomes an update-PC message
 inside the model picker. Refresh never silently replaces an explicit selection.
-`translate_selection` `{thread_id,text}` returns `{translation}` using the PC's
-translation role or the current conversation model, with no tools or conversation
-writes (`C-049`). One translation runs per link outside the receive loop; Stop
-and ordinary reads stay responsive. Input is at most 8000 Unicode characters,
-output at most 12000, and the escaped response must fit one sealed frame. The
+`translate_selection` takes `thread_id`, `text` and optional `context` with
+`before` and `after` strings of up to 240 Unicode characters each. It returns
+`{translation}` using the PC's translation role or current conversation model,
+with no tools or conversation writes (`C-049`). One translation runs per link
+outside the receive loop. Stop and ordinary reads stay responsive. The selection
+is limited to 8000 Unicode characters, the answer to 12000, and the escaped
+response must fit one sealed frame. The
 model call has a 60-second budget. `cancel_translation` `{call_id}` cancels only
 the original RPC id; closing the link cancels and joins its request. Translation
 uses normal work/startup/backup admission. Errors include `bad_request`,
@@ -2061,6 +2067,12 @@ to preserve the current description.
 
 ### `GET /api/threads/:id/graph` · `GET /api/projects/:id/graph`
 
+For a project poll with exactly `?preview=1`, keep the weak `ETag` with the
+returned snapshot. Send that value as `If-None-Match` on the next identical
+request. A match returns `304` with an empty body. Discard the validator when
+discarding the snapshot. A temporary preview, an unavailable validator, or
+other query parameters require an ordinary read.
+
 Read-only view of the work graph ([Work graph](GRAPH.md)): subjects, links and an
 ordered to-do list. A thread reads the task graph it owns. A project reads
 its independent project graph. An unknown conversation is `404` with
@@ -2280,6 +2292,16 @@ full-text record stays in `remaining` and exposes `progress.segment_bytes` and
 `progress.segment_total_bytes` until its final segment commits.
 A job reaches `completed` when its remaining count reaches zero. Partial
 success retains its committed items. Both panels poll this endpoint.
+
+### `GET /api/projects/:id/memory/knowledge` · `PUT /api/projects/:id/memory/knowledge`
+
+GET returns `{"text":"…","rev":"…"}` for the separate project knowledge file.
+An absent file starts with empty text and its revision. PUT requires the same
+shape with the edited text and the revision from GET. The reply carries the
+new text and revision. Empty text clears the document. The limit is 1 MiB of
+UTF-8 text. Missing fields or oversized text return `400`, a missing project
+returns `404`, and a stale revision returns `409` with code `conflict`.
+Preserve the unsaved draft and load the latest version before retrying.
 
 ### `GET /api/projects/:id/memory`
 
@@ -2901,16 +2923,25 @@ and can also end sooner at the provider boundary.
 
 ### `POST /api/threads/:id/translation` → `200`
 
-Translate one English selection into Simplified Chinese with the conversation's
-current model. Send `{"text":"…"}`. The response is `{"text":"…"}` with
-`Cache-Control: no-store`. This is not a turn: it writes no event, queued
-follow-up, or Trace row, and the model receives no tools.
+Translate one English selection into Simplified Chinese. Send
+`{"text":"…","context":{"before":"…","after":"…"}}`. The optional `context`
+contains the immediate neighbours of this occurrence. Either side may be
+omitted. Each side is limited to 240 Unicode characters independently of
+`text`. Exceeding either limit returns `400 selection_translation_too_long`.
+
+The response is `{"text":"…"}` with `Cache-Control: no-store`. The value is
+plain text and may contain line breaks. A word gets its contextual meaning,
+other common senses when applicable and bilingual examples. A longer
+selection gets a full translation followed by optional notes.
+The request writes no event, queued follow-up or Trace row. The model
+receives no tools.
 
 With no running turn, the request uses the conversation's provider, model, and
 reasoning effort. While the latest turn is running and both its provider and
 model are set, that turn's selection is used instead. An enabled account
-`translation` role replaces either choice. A missing or disabled role leaves
-that choice in place. The call budget is 60 seconds. At most two translations
+`translation` role replaces either choice. Legacy role-off configurations keep
+the conversation model. A negotiated Gateway denial blocks translation.
+The call budget is 60 seconds. At most two translations
 run at once.
 
 The text is trimmed. Blank text is `400 selection_translation_invalid`. More
@@ -3967,6 +3998,11 @@ this-turn totals as billed so a swarm's summed worker prompts are not read as
 the context used.
 
 ### Memory reviews
+
+An automatic `memory_review` can include `timing.queue_us` from enqueue until
+the reviewer starts, and `timing.run_us` from that point to finalization
+before the Dream commit and receipt write. Both are microseconds. Earlier
+receipts can omit both. Neither measures the time to the user's first token.
 
 With memory and auto-review enabled, a successful turn receives a full review
 regardless of manager writes. A failed project turn can retain explicit human

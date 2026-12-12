@@ -2885,9 +2885,14 @@ and tagged onto the next send as `<selected_text>` / `<user_request>` so the
 model can tell a highlight from the instruction (`frontend/src/lib/quote.ts`,
 `frontend/src/lib/selection.ts`). When spoken output is enabled and ready, the
 same menu reads the settled selection through the shared player. On a Chinese
-interface, an English selection can also be translated with the open
-conversation's model. That call is tool-free and stays in the menu: it does
-not create a quote, turn, event, or follow-up (`POST /api/threads/:id/translation`).
+interface, an English selection can also be translated. Desktop, Web and
+paired phones capture nearby prose from the settled DOM range with
+`frontend/src/lib/selection-context.ts`. Only translation sends this context,
+through `POST /api/threads/:id/translation` or `translate_selection` on Pairlink.
+The engine selects a word or passage prompt and separates the selected text
+and both context fragments in the user message. The translation role or
+conversation model receives no tools. The result stays in the menu and
+creates no quote, turn, event or follow-up.
 The highlight wraps and stops at three
 lines (the rest is an ellipsis) so a long selection cannot stretch the
 composer or the sent bubble.
@@ -3016,6 +3021,17 @@ rendered by `MarqueeText`: a sweep while the work is in progress, a scroll if
 the line overflows, truncation once it is idle.
 
 ## Work graph
+
+Automatic recording reads one completed turn up to its durable manager
+terminal. The store groups call and result IDs by call identity, agent,
+generation and receipt scope, then fetches bodies by primary key. Manual
+history replay retains its cross-turn reader. Retry exhaustion leaves the
+source pending and logs the last cursor. No extra events index is required.
+
+Each digest handler keeps at most one rendered string. The store supplies a
+read stamp over the owner, revision and source state. Project HTTP polling
+also uses this stamp with the data generation. Both paths check the stamp
+again before retaining a new result. See [Digest](docs/GRAPH.md#digest).
 
 One graph kernel gives agents a shared record of what the work is about: a graph
 of **subjects** and **links** plus an ordered **to-do** list, available through
@@ -3227,6 +3243,15 @@ deletion preserves user-selected workdirs and task roots still owned by other
 conversations, even when those roots are physically under the deleted project.
 
 ## Project distillation
+
+The optional retrieval path runs separately from distillation. When a project
+turn builds its context, `internal/memory` selects complete paragraphs from
+the human-edited knowledge file and ranks the tail of the skill index.
+`internal/engine/project_recall.go` admits only versioned project records with
+resolvable sources in the recent explicit merges. A 250 ms database deadline
+bounds the optional graph lookup. A failed lookup omits that input. The
+manager and worker prompt builders share the selection, which requires no
+extra model call. Reconstruction uses the stored turn request.
 
 Manual Distill shares the Memory reviewer and per-project review queue. A
 host-owned read snapshot maps reviewer handles to original history records.

@@ -579,6 +579,38 @@ output, final AX/pixel result and its own `smoke.json`; cleanup and a separate
 fresh inventory confirmed deleted case data and no owned processes. Its bound
 records are retained separately in `native-smoke-revision3-readygate01` and do
 not change the earlier failed baseline or accept a future public installer.
+
+## Memory retrieval and automatic graph recording
+
+Run the bounded local checks in a checkout with the frontend dependencies installed.
+
+```bash
+go test -race -timeout 4m ./internal/memory ./internal/store ./internal/engine ./internal/server -run 'GraphReadStamp|GraphDigest|GraphTraceSources|ProjectGraphTag|ProjectGraphPoll|Automatic(Local)?Graph|LocalGraphProjection|MergedGraph|Knowledge|Recall|MemorySettings|ReviewRunsAfterADoneTurn'
+go test -race ./internal/backup -run 'FullBackupRoundTripKeepsUserData|ProjectBackupAddsAndReplace'
+python3 -B -m unittest discover -s tools -p 'test_memory_shadow.py'
+python3 -B tools/memory_shadow.py "$DB_COPY" --start "$START" --end "$END"
+ZWAI_SKILL_STUDY_DIR="$PRIVATE_SNAPSHOT" ZWAI_SKILL_STUDY_START="$START" ZWAI_SKILL_STUDY_END="$END" go test -v -count=1 ./internal/memoryexperiment -run '^TestObservedSkillIndexCoverage$'
+```
+
+Supply absolute private paths and RFC3339 timestamps with offsets. Start is
+inclusive, end exclusive. The skill study requires the database and project
+files from the same snapshot. Both studies read SQLite in read-only mode
+and report aggregates. The shadow study groups reviewer and session-memory
+calls by call time and review receipts by the source turn's end time.
+Missing usage stays counted separately. A candidate skip requires consecutive
+scheduled successes in one project, thread, schedule and model with matching
+inputs, outputs and ordered evidence after a completed unchanged review.
+It never suppresses a real review. Check missed writes and unknown outcomes
+before interpreting a potential saving.
+
+For desktop browser coverage run `projects.spec.ts`, `graph-panel.spec.ts`
+and `graph-correction.spec.ts` with a separate server, data directory and
+output directory. Run the phone browser suite for the shared board. Verify
+source identity, stale edit conflicts, blank notes after a knowledge save,
+unchanged conditional reads and the graph with and without pending work.
+See [the observations](../evals/memory/OBSERVATIONS.md#local-replay-2026-12-12)
+for the limits of the historical comparisons.
+
 ## Work graph
 
 One graph kernel replaced the work-record ledger, the project Knowledge base,
@@ -10957,8 +10989,18 @@ and scoped-worker HTTP regressions inspect the explicit `tool_not_registered`
 receipt on the next real model request and continue to assert no workspace, MCP
 or shared-state write occurred.
 Selection-translation regressions exercise the dedicated offline translator and
-legacy role-off fallback; `internal/provider/translation_policy_test.go` keeps
-negotiated denial separate. `frontend/e2e/legacy-local-settings.spec.ts` removes
+legacy role-off fallback. `internal/provider/translation_policy_test.go` keeps
+negotiated denial separate. `internal/engine/selection_context_test.go` checks
+the two prompts, bounded context and tool-free loopback model requests.
+HTTP and Pairlink tests check the exact selection at the model boundary.
+`frontend/e2e/selection-translation.spec.ts` checks the offline echo before
+substituting multiline output to check layout. The paired phone tests in
+`mobile/src/components/thread-screen-translation.test.tsx` and
+`mobile/e2e/selection-actions.spec.ts` change occurrences of the same word
+and verify that previous results disappear. These fixtures verify transport
+and presentation. They do not measure a live model's translation quality.
+
+`frontend/e2e/legacy-local-settings.spec.ts` removes
 policy fields from both real HTTP snapshots, edits voice settings through the
 browser and verifies persistence after reload.
 

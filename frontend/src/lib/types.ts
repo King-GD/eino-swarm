@@ -183,6 +183,9 @@ export interface SkillTidyReport {
 /** The payload of a `memory_review` event: what the post-turn review decided
  *  to keep. `changed: false` is the common case and shows nothing. */
 export interface ReviewOutcome {
+  evidence?: { target: "memory" | "skill_manage"; sources: number[] }[]
+  evidenceThread?: string
+  timing?: { queue_us: number; run_us: number }
   stale_candidates?: string[]
   changed: boolean
   stop_reason?: "completed" | "iteration_limit" | "proposal_missing" | "error"

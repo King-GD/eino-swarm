@@ -256,6 +256,14 @@ export function GraphBoard({ view, scope, runningTurnId, visible = true, connect
         </button>
       </div>
       {!connected ? <p role="status" className="m-0 text-[11px] text-muted-foreground">{t("graph.disconnected")}</p> : null}
+      {subjects.length || todos.length ? <p className="m-0 text-[11px] text-muted-foreground">
+        {t("graph.breakdown", {
+          confirmed: subjects.filter(subject => subject.status === "confirmed").length,
+          leads: subjects.filter(subject => subject.status === "lead").length,
+          open: todos.filter(todo => todo.status === "open" || todo.status === "doing").length,
+          done: todos.filter(todo => todo.status === "done").length,
+        })}
+      </p> : null}
       {canvas(false)}
       {truncated && fold.activeCollapsed.size > 0 ? <p className="m-0 text-[11px] text-muted-foreground">{t("graph.foldLoadedOnly")}</p> : null}
       {!expanded && details}

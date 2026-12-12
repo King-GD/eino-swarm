@@ -124,6 +124,10 @@ before closing the full-screen graph or returning to the conversation. Tap a
 to-do to mark what it touched, or a subject to filter the list. Use the **Graph scope** dropdown in a project
 task to switch between **Current task** and **Project graph**. **Merge into project** copies committed
 findings from the current task into the project and keeps the task graph open.
+The summary counts confirmed subjects, leads and pending and completed to-dos
+in the loaded records. The list flags open items unchanged for seven days and
+completed items without an available source. Tap a subject to see the available
+turn and event references. These reminders leave the stored status intact.
 **Replay into the graph** adds supported results from completed rounds on the
 paired computer without using a model. If the graph already has records, choose
 whether to keep them or clear the graph before replay. **Subjects and relationships**
@@ -172,11 +176,18 @@ route and player as completed answers. The main language of the selected text
 chooses the Chinese or English voice for the whole selection. An unset language
 voice or a selection without a clear language match uses the default voice.
 In a Chinese UI, English selections also offer Translate through the PC's
-translation role or current conversation model. The translation stays in a
-bounded panel and creates no turn or quote.
-Older PCs show an update message. Closing the panel, changing selection or
-conversation, leaving the screen or backgrounding cancels owned work. Tapping
-outside the panel dismisses it without replacing the system text menu.
+translation role or current conversation model. When available, Translate
+includes up to 240 characters on each side of the selection from the same
+paragraph to help distinguish meanings. For a word, the panel shows the
+meaning and part of speech in context, other common senses when applicable,
+and examples in English and Chinese. A sentence gets a full translation
+first and brief notes on any tricky expressions.
+Results stay in the scrollable panel and create no turn or quote. Read aloud
+and Add to chat still use only the highlighted text.
+PCs without translation support show an update message. Closing the panel,
+changing selection or conversation, leaving the screen or backgrounding cancels
+owned work. Tapping outside the panel dismisses it without replacing the system
+text menu.
 
 The iOS shell uses UIKit's single-window scene lifecycle, including when built
 with the iOS 27 SDK. The scene loads the existing Main storyboard and retains

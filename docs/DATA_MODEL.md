@@ -1041,6 +1041,7 @@ $ZWAI_HOME (default ~/.zwai-swarm)/
         │   └── <skill-name>/  original SKILL.md and package resources
         └── memory/
             ├── MEMORY.md      notes, one per blank-line-separated paragraph
+            ├── KNOWLEDGE.md   optional human-edited project knowledge, up to 1 MiB
             ├── notes-activity.json  private note identity and usage metadata
             ├── notes-archive/       complete auto-archived notes as private JSON
             └── skills/
@@ -1098,6 +1099,13 @@ description-and-body digest. The owning event supplies its turn, actor,
 generation, and tool-call identity. Full-document hashing in the quality
 inspector also covers front matter and byte formatting. Legacy or missing
 receipt coverage is unknown.
+
+`KNOWLEDGE.md` has its own SHA-256 revision over the exact UTF-8 bytes,
+including whitespace. The editor checks that revision and replaces the file
+through a private temporary file in the same directory. A missing document
+has the empty-text revision. Automatic review, note pruning and skill folding
+leave this document alone. Existing notes stay in place. The retrieval path
+uses existing graph revisions and events and adds no database tables.
 
 `MEMORY.md` and `SKILL.md` are plain files, written atomically through a
 temporary file and a rename, so a crash mid-write leaves the old version rather

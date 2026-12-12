@@ -2,6 +2,7 @@ import { useId, useState } from "react"
 import { ChevronRight, Sparkles } from "lucide-react"
 
 import { ReviewChanges } from "@/components/app/review-changes"
+import { ReviewSources } from "@/components/app/review-sources"
 import { Button } from "@/components/ui/button"
 import { reviewNotice, reviewPanelHint } from "@/lib/transcript-review"
 import type { ReviewOutcome } from "@/lib/types"
@@ -70,9 +71,10 @@ export function ReviewStatus({ outcome, turnId, panel = false }: {
         {detailsOpen ? (
           <div id={detailsId} role="region" aria-label={t("memory.reviewDetailsTitle")} className="mt-2" data-testid="memory-review-details">
             <ReviewChanges changes={outcome.changes} />
+            {turnId && outcome.evidence?.length ? <ReviewSources outcome={outcome} turnId={turnId} /> : null}
           </div>
         ) : null}
-        {turnId && (outcome.err || (outcome.stop_reason && outcome.stop_reason !== "completed")) ? (
+        {turnId && ((detailsOpen && outcome.evidence?.length) || outcome.err || (outcome.stop_reason && outcome.stop_reason !== "completed")) ? (
           <Button
             type="button"
             size="sm"

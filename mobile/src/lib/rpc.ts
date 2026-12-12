@@ -2,6 +2,7 @@ import type { ModelPolicy } from "../../../frontend/src/lib/model-policy"
 import type { GraphCorrectionRequest, GraphCorrectionResult } from "../../../frontend/src/lib/graph/corrections"
 import type { GraphEnrichmentMode, GraphReplayMode } from "../../../frontend/src/lib/graph/types"
 import type { GoalVerificationProgress } from "../../../frontend/src/lib/goal-verification-progress"
+import type { SelectionContext } from "../../../frontend/src/lib/selection-context"
 import type { SelectedMessageRef } from "../../../frontend/src/lib/selection"
 
 export const PROTOCOL_V = 1
@@ -92,6 +93,7 @@ export type RemoteRequest = {
   thread_id?: string
   project_id?: string
   text?: string
+  context?: SelectionContext
   from_event_seq?: number
   replacement?: string
   mode?: import("../../../frontend/src/lib/delivery-mode").DeliveryMode

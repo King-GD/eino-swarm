@@ -325,10 +325,19 @@ of the interface language, and leaves the quote actions in place. Closing the
 menu, changing the selection, leaving the conversation, or hiding the page
 stops that reading.
 
-On a Chinese interface, an English selection also offers **翻译**. The result
-stays in the menu. It is not added to the conversation and does not start a
-turn. A selection that contains Chinese or another non-Latin script does not
-offer it. The offline app repeats the selected text instead of translating it.
+With translation enabled in a Chinese interface, select English text and
+choose **翻译**. For a word, look first for its meaning and part of speech
+in this sentence, then other common meanings and English examples with
+Chinese translations. For a phrase or sentence, the complete translation
+comes first. Brief notes explain tricky expressions or grammar when useful.
+
+Choosing **翻译** also sends the translation model up to 240 characters on
+each side of the highlight from the same paragraph. If the context is
+insufficient, the model is asked to say so. Terminal selections and
+preformatted commands or logs send only the selected text. Read aloud and
+Add to chat do not receive the extra text. Results stay in the scrollable
+menu without starting a turn. Selections containing Chinese or another
+non-Latin script do not offer translation. The offline app echoes the selection.
 
 ### Generate an image in chat
 
@@ -1150,6 +1159,24 @@ when to leave a source or page unresolved. Turn results and Trace show the
 actual reads and writes. Each schedule uses the ordinary project tools.
 
 ## Memory and skills
+
+Use a project's **Memory → Long-term knowledge** on desktop or Web to keep
+details that only matter on some tasks. Keep a rule, its conditions and its
+exceptions together. Separate independent facts with a blank line. Save the
+document to keep it outside the notes budget. If another editor saves first,
+copy your draft before reloading. Automatic review leaves this file alone.
+
+**Settings → Memory → Relevant project context (experimental)** starts off.
+Turning it on sends selected paragraphs and matching project findings to the
+conversation model, including workers. Matching uses words and adjacent pairs
+of Chinese characters. An oversized paragraph is skipped whole. The last
+few skill summaries may change with the request. Keep essential instructions
+in the always-included notes. To make a task finding eligible, confirm it
+with evidence and use **Merge into project**. Graph tools must also be on.
+
+Expand a review change to see the source event numbers for notes and skills.
+Where available, the same task's graph records that cite those events appear
+alongside them. Open Trace for the source turn to inspect the original events.
 
 With memory and auto-review on, each successful turn is reviewed even if the
 manager already wrote memory. A failed project turn may retain explicit human

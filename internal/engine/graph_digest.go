@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync/atomic"
 
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"github.com/cloudwego/eino/adk"
@@ -26,6 +27,13 @@ type graphDigestHandler struct {
 	turnID            string
 	includeUnrecorded bool
 	offerSourceRefs   bool
+	cache             atomic.Pointer[graphDigestCache]
+}
+
+type graphDigestCache struct {
+	generation uint64
+	stamp      string
+	text       string
 }
 
 // withoutGraphDigest returns the transcript without per-request digests. It
@@ -64,19 +72,11 @@ func (h *graphDigestHandler) BeforeModelRewriteState(ctx context.Context, state 
 	if state == nil || ctx.Err() != nil {
 		return ctx, state, nil
 	}
-	var turnID string
-	if h.includeUnrecorded {
-		turnID = h.turnID
-	}
-	digest, err := h.engine.store.ReadGraphDigest(ctx, h.threadID, h.threadID, turnID)
+	text, err := h.digestText(ctx)
 	if err != nil {
 		// A digest is a convenience; a storage hiccup must not fail the turn.
 		h.engine.log.Warn("graph digest unavailable", "turn", h.turnID, "err", err)
 		return ctx, state, nil
-	}
-	text := ""
-	if !digest.Empty() {
-		text = renderGraphDigest(digest)
 	}
 	next := *state
 	next.Messages = make([]adk.Message, 0, len(state.Messages)+1)
@@ -96,6 +96,33 @@ func (h *graphDigestHandler) BeforeModelRewriteState(ctx context.Context, state 
 		next.Messages[index] = schema.SystemMessage(text)
 	}
 	return ctx, &next, nil
+}
+
+func (h *graphDigestHandler) digestText(ctx context.Context) (string, error) {
+	generation := h.engine.graphLocalDataGeneration()
+	var turnID, stamp string
+	if h.includeUnrecorded {
+		turnID = h.turnID
+	} else {
+		stamp, _ = h.engine.store.GraphReadStamp(ctx, h.threadID, false)
+		if cached := h.cache.Load(); cached != nil && cached.generation == generation && cached.stamp == stamp {
+			return cached.text, nil
+		}
+	}
+	digest, err := h.engine.store.ReadGraphDigest(ctx, h.threadID, h.threadID, turnID)
+	if err != nil {
+		return "", err
+	}
+	text := ""
+	if !digest.Empty() {
+		text = renderGraphDigest(digest)
+	}
+	if stamp != "" {
+		if current, err := h.engine.store.GraphReadStamp(ctx, h.threadID, false); err == nil && stamp == current {
+			h.cache.Store(&graphDigestCache{generation: generation, stamp: stamp, text: text})
+		}
+	}
+	return text, nil
 }
 
 // renderGraphDigest lists identifiers and versions, never attribute values:

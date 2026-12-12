@@ -138,6 +138,8 @@ type Request struct {
 	ExpectedTurn string          `json:"expected_turn_id,omitempty"`
 	CallID       string          `json:"call_id,omitempty"`
 	Answers      json.RawMessage `json:"answers,omitempty"`
+	// Only OpTranslateSelection uses the text adjacent to this selection.
+	SelectionContext engine.SelectionContext `json:"context,omitzero"`
 	// Side chat carries its own temporary prompt and never changes composer input.
 	SideChat *engine.SideChatInput `json:"side_chat,omitempty"`
 	// Continue is explicit so a missing decision cannot decline a paused turn.
