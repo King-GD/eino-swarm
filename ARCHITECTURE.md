@@ -2756,7 +2756,7 @@ pure and unit-tested; the store around it only moves data.
 Unread steering is split out of the turn body (`splitQueuedSteers`) and rendered
 under the live working line: the event is recorded when the text is accepted,
 but the manager only reads it at the next model call, and a bubble sitting above
-"Working for…" reads as already applied. That pin has **Interrupt** (abort the
+the activity line reads as already applied. That pin has **Interrupt** (abort the
 current manager tool so every unread steer lands now) and per-bubble **Delete**
 (retract; `steer_retracted` hides it, including when history paging loads the
 `steer` later). The pencil on that pin retracts one caption and loads it
@@ -2824,8 +2824,22 @@ While a turn runs, each manager reply separates independently expandable
 groups. Only the latest active slice drives the ticker. It shows **Thinking**,
 local tool activity, delegated cloud work or a tool receipt. The display
 uses `receiptSeq` to select the latest result of parallel calls while `seq`
-keeps their rows in call order. `SwapLine`
-slides the previous line up and coalesces bursts of pending cloud updates.
+keeps their rows in call order. `SwapLine` shows the current activity on
+each render while the previous label slides out. It adds no delay or queue.
+A new child receipt can share the line with a parallel call or a parent
+that has not reported a stage, even if both child events arrived in one frame.
+During a turn, `cloudWorkSteps` splits a delegation at each completed
+`agent_output.v2` passage followed by a new child call from the same agent.
+The group previews each passage above its calls. Earlier batches remain
+independently expandable. Manual expansion renders only the counted cloud
+calls beneath the existing message. Find can still reveal the full record.
+Projected call order keeps a late receipt with
+its original batch. After the last child result, the live row uses `receiptAt`
+to schedule a single wait hint after five quiet seconds. Late results get a
+brief display before the hint. New activity cancels the pending hint. User
+view reserves elapsed time for the completed turn. Developer view retains
+the header and pulse clocks. The projection never creates a manager message and
+the terminal view uses the original delegation with all of its children.
 `MarqueeText` handles overflow. A gap after a closed reply can show
 **Planning next moves** below the reply. A streaming reply needs no gap.
 While waiting for human input the pulse is hidden. It resumes after the

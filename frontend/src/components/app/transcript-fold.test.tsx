@@ -144,13 +144,13 @@ describe("user transcript mode", () => {
     expect(screen.getAllByTestId("schedule-notice")).toHaveLength(1)
   })
 
-  it("keeps one running indicator and one clock when a thought switches to a tool group", () => {
+  it("keeps a single running indicator without a clock when a thought switches to a tool group", () => {
     vi.useFakeTimers()
     try {
       const state = reasoningState("first thought", true)
       state.pulse = { at: new Date().toISOString(), elapsedMs: 9000, agents: [] }
       const view = render(<Transcript state={state} loaded onSelectAgent={() => {}} />)
-      expect(screen.getByTestId("single-work")).toHaveTextContent("Working for 9s")
+      expect(screen.getByTestId("single-work")).toHaveTextContent(/^Thinking$/)
       expect(screen.getByTestId("single-work")).not.toHaveTextContent("first thought")
       expect(screen.queryByTestId("heartbeat")).toBeNull()
       act(() => vi.advanceTimersByTime(2000))
@@ -162,7 +162,7 @@ describe("user transcript mode", () => {
       view.rerender(<Transcript state={next} loaded onSelectAgent={() => {}} />)
       const fold = screen.getByTestId("work-fold")
       expect(fold).toHaveTextContent("notes.md")
-      expect(fold).toHaveTextContent("Working for 11s")
+      expect(fold).not.toHaveTextContent(/Working for|11s/)
       expect(fold.querySelectorAll(".animate-spin")).toHaveLength(1)
       expect(screen.queryByTestId("heartbeat")).toBeNull()
       expect(fold).toHaveAttribute("aria-expanded", "false")

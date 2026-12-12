@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 
 import { MarqueeText } from "@/components/app/marquee"
 import { cn } from "@/lib/utils"
@@ -11,35 +11,21 @@ export function SwapLine({
   text,
   active,
   className,
-  minInterval = 0,
 }: {
   itemKey: string
   text: string
   active?: boolean
   className?: string
-  minInterval?: number
 }) {
-  const changedAt = useRef(Date.now())
-  const [current, setCurrent] = useState({ key: itemKey, text })
+  const previous = useRef({ key: itemKey, text })
   const [outgoing, setOutgoing] = useState<{ key: string; text: string } | null>(
     null,
   )
 
-  useEffect(() => {
-    if (current.key === itemKey) {
-      if (current.text !== text) setCurrent({ key: itemKey, text })
-      return
-    }
-    const show = () => {
-      setOutgoing(current)
-      setCurrent({ key: itemKey, text })
-      changedAt.current = Date.now()
-    }
-    const remaining = minInterval - (Date.now() - changedAt.current)
-    if (remaining <= 0) return show()
-    const timer = window.setTimeout(show, remaining)
-    return () => window.clearTimeout(timer)
-  }, [itemKey, text, current, minInterval])
+  useLayoutEffect(() => {
+    if (previous.current.key !== itemKey) setOutgoing(previous.current)
+    previous.current = { key: itemKey, text }
+  }, [itemKey, text])
 
   useEffect(() => {
     if (!outgoing) return
@@ -54,7 +40,7 @@ export function SwapLine({
   return (
     <span
       data-testid="swap-line"
-      data-swap-key={current.key}
+      data-swap-key={itemKey}
       data-find-ignore=""
       className={cn(
         // w-0 flex-1: the slot is the leftover row, not the line's
@@ -78,7 +64,7 @@ export function SwapLine({
           outgoing && !reduce && "animate-swap-in",
         )}
       >
-        <MarqueeText text={current.text} active={active} className="w-full max-w-full" />
+        <MarqueeText text={text} active={active} className="w-full max-w-full" />
       </span>
     </span>
   )

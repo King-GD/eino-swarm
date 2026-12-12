@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, within } from "@testing-library/react"
-import { describe, expect, it } from "vitest"
+import { act, fireEvent, render, screen, within } from "@testing-library/react"
+import { describe, expect, it, vi } from "vitest"
 
 import { emptyTranscript, reduceEvents } from "@/lib/transcript"
 import type { Meta, SwarmEvent } from "@/lib/types"
@@ -18,6 +18,13 @@ function receipt(seq: number, id: string, status: string, parent?: string) {
     type: "aigateway.tool", request_id: "batch", id, parent_call_id: parent, agent: !parent,
     tool_name: parent ? "Record lookup" : "Record review", status, arguments: '{"token":"hidden parameter"}',
     error_message: status === "failed" ? "Unavailable record" : undefined,
+  }))
+}
+
+function cloudText(seq: number, text: string, schema = "agent_output.v2", id = "review") {
+  return event(seq, "builtin_tool", JSON.stringify({
+    type: "aigateway.tool", request_id: "batch", id, agent: true, tool_name: "Record review",
+    status: "running", schema, text, event_index: seq,
   }))
 }
 
@@ -53,7 +60,7 @@ describe("compact turn activity", () => {
     expect(groups[1]).toHaveAttribute("aria-expanded", "true")
   })
 
-  it("keeps the active tool and clock visible when a parallel call schedules a future wake", () => {
+  it("shows the active tool without a clock when a parallel call schedules a future wake", () => {
     const events = [
       event(1, "user_message", "Review"),
       event(2, "tool_call", "schedule_wake({})", "wake"),
@@ -65,11 +72,12 @@ describe("compact turn activity", () => {
     const view = render(transcript(events))
     expect(screen.getByText("A wait is armed.")).toBeVisible()
     expect(screen.getByTestId("work-fold")).toHaveTextContent("Reading summary.csv")
-    expect(screen.getByTestId("live-elapsed")).toHaveTextContent("Working for 9s")
+    expect(screen.getByTestId("work-fold")).not.toHaveTextContent(/Working for|9s/)
+    expect(screen.queryByTestId("turn-process")).toBeNull()
     expect(screen.queryByTestId("heartbeat")).toBeNull()
     events.push(event(6, "tool_result", "done", "report"), event(7, "agent_message", "Reviewed"), event(8, "done", "Reviewed"))
     view.rerender(transcript(events))
-    expect(screen.queryByTestId("live-elapsed")).toBeNull()
+    expect(screen.getByTestId("turn-process")).toHaveTextContent("Took 7s")
     expect(screen.getByTestId("turn-process")).toHaveAttribute("aria-expanded", "false")
     expect(screen.getByText("A wait is armed.")).toBeVisible()
   })
@@ -149,6 +157,215 @@ describe("compact turn activity", () => {
     expect(blocks.filter(block => block.cloudTool).map(block => block.seq)).toEqual([2, 3])
   })
 
+  it("keeps each cloud progress message with its own batch without promoting thoughts or a nested report", () => {
+    const events = [
+      event(1, "user_message", "Review"), receipt(2, "review", "running"),
+      cloudText(3, "Private reasoning", "agent_reasoning.v2"),
+      cloudText(4, "Checking "), cloudText(5, "both records."),
+    ]
+    const view = render(transcript(events))
+    const previews = () => screen.queryAllByTestId("cloud-progress").map(node => node.textContent)
+    expect(previews()).toEqual([])
+    events.push(receipt(6, "lookup", "started", "review"))
+    view.rerender(transcript(events))
+    expect(previews()).toEqual(["Checking both records."])
+    expect(screen.queryByText("Private reasoning")).not.toBeInTheDocument()
+    expect(screen.queryByTestId("assistant-message")).not.toBeInTheDocument()
+    const toggle = screen.getByTestId("work-fold")
+    const progress = screen.getByTestId("cloud-progress")
+    fireEvent.click(toggle)
+    expect(screen.getByTestId("cloud-progress")).toBe(progress)
+    expect(screen.getByTestId("cloud-tool-notice")).toHaveTextContent("Record lookup")
+    expect(screen.queryByTestId("thought-toggle")).toBeNull()
+    expect(screen.getAllByText("Checking both records.")).toHaveLength(1)
+    fireEvent.click(toggle)
+    events.push(receipt(7, "lookup", "completed", "review"), cloudText(8, "Comparing dates."),
+      receipt(9, "dates", "started", "review"), receipt(10, "dates", "completed", "review"))
+    view.rerender(transcript(events))
+    expect(previews()).toEqual(["Checking both records.", "Comparing dates."])
+    expect(screen.getAllByTestId("work-fold")[0]).toBe(toggle)
+    expect(toggle).toHaveTextContent("1 call completed")
+    expect(within(toggle).queryByTestId("swap-line")).toBeNull()
+    expect(screen.getAllByTestId("swap-line")).toHaveLength(1)
+    events.push(cloudText(11, "Nested report"))
+    view.rerender(transcript(events))
+    expect(screen.queryByText("Nested report")).not.toBeInTheDocument()
+    expect(previews()).toEqual(["Checking both records.", "Comparing dates."])
+    events.push(receipt(12, "review", "completed"), event(13, "agent_message", "Main reply"), event(14, "done", "Main reply"))
+    view.rerender(transcript(events))
+    expect(previews()).toEqual([])
+    expect(screen.getByTestId("assistant-message")).toHaveTextContent("Main reply")
+    fireEvent.click(screen.getByTestId("turn-process"))
+    expect(screen.getAllByText("Checking both records.")).toHaveLength(1)
+    expect(screen.getByText("Nested report")).toBeVisible()
+  })
+
+  it("opens only the five counted calls and leaves the progress line above the button", () => {
+    const events = [
+      event(1, "user_message", "Review"), event(2, "reasoning", "Manager draft"),
+      receipt(3, "review", "running"), cloudText(4, "Agent draft", "agent_reasoning.v2"),
+      cloudText(5, "Compare records"),
+      ...Array.from({ length: 5 }, (_, index) => receipt(6 + index, `call-${index}`, index === 1 ? "failed" : "completed", "review")),
+      cloudText(11, "Recheck totals"), receipt(12, "check", "started", "review"),
+    ]
+    const view = render(transcript(events))
+    const [first, next] = screen.getAllByTestId("work-fold")
+    const progress = screen.getByText("Compare records")
+    expect(first).toHaveTextContent("5 tools")
+    expect(first).toHaveAttribute("aria-invalid", "true")
+    first.focus()
+    fireEvent.click(first)
+    expect(first).toHaveFocus()
+    expect(screen.getByText("Compare records")).toBe(progress)
+    expect(progress.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getAllByTestId("cloud-tool-notice")).toHaveLength(5)
+    expect(screen.queryByTestId("thought-toggle")).toBeNull()
+    expect(screen.queryByTestId("gateway-agent-activity")).toBeNull()
+    expect(screen.queryByTestId("assistant-message")).toBeNull()
+    expect(screen.getByText("Unavailable record")).toBeVisible()
+    expect(next).toHaveAttribute("aria-expanded", "false")
+    fireEvent.click(first)
+    expect(screen.queryByTestId("cloud-tool-notice")).toBeNull()
+    view.rerender(transcript(events, "Agent draft"))
+    expect(screen.getByTestId("gateway-agent-activity")).toHaveTextContent("Agent draft")
+    view.rerender(transcript(events))
+    expect(screen.queryByTestId("gateway-agent-activity")).toBeNull()
+    expect(first).toHaveAttribute("aria-expanded", "false")
+  })
+
+  it("keeps parallel results with their own step across successive cloud agents and a late failure", () => {
+    const events = [
+      event(1, "user_message", "Review"), receipt(2, "review", "running"),
+      cloudText(3, "First pass"), receipt(4, "alpha", "started", "review"),
+      receipt(5, "beta", "started", "review"), receipt(6, "beta", "completed", "review"),
+      cloudText(7, "Second pass"), receipt(8, "gamma", "started", "review"),
+    ]
+    const view = render(transcript(events))
+    const [first, second] = screen.getAllByTestId("work-fold")
+    expect(first).not.toHaveTextContent("calls completed")
+    expect(within(second).getByTestId("swap-line")).toBeVisible()
+    fireEvent.click(first)
+    first.focus()
+    events.push(receipt(9, "alpha", "failed", "review"), receipt(10, "gamma", "completed", "review"),
+      cloudText(11, "Private report"), receipt(12, "review", "completed"),
+      receipt(13, "other", "running"), cloudText(14, "Last pass", "agent_output.v2", "other"),
+      receipt(15, "delta", "started", "other"))
+    view.rerender(transcript(events))
+    expect(first).toHaveFocus()
+    expect(first).toHaveAttribute("aria-invalid", "true")
+    expect(second).not.toHaveAttribute("aria-invalid")
+    expect(screen.getAllByTestId("cloud-tool-notice")).toHaveLength(2)
+    expect(screen.getByText("Unavailable record")).toBeVisible()
+    expect(screen.queryByText("Private report")).toBeNull()
+    fireEvent.click(first)
+    expect(screen.getAllByTestId("cloud-progress").map(row => row.textContent)).toEqual(["First pass", "Second pass", "Last pass"])
+    expect(screen.getAllByTestId("work-fold")).toHaveLength(3)
+    expect(screen.getAllByTestId("swap-line")).toHaveLength(1)
+  })
+
+  it("shows a quiet cloud wait without a clock until the next real activity", () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(event(6, "pulse", "").created_at))
+    const events = [
+      event(1, "user_message", "Review"), receipt(2, "review", "running"),
+      cloudText(3, "Checking dates."), receipt(4, "lookup", "started", "review"),
+      receipt(5, "lookup", "running", "review"), receipt(6, "lookup", "completed", "review"),
+    ]
+    const view = render(transcript(events))
+    try {
+      const active = () => screen.getByTestId("swap-line").lastElementChild
+      expect(active()).toHaveTextContent("Record lookup · Completed")
+      act(() => vi.advanceTimersByTime(4_999))
+      expect(active()).toHaveTextContent("Record lookup · Completed")
+      act(() => vi.advanceTimersByTime(1))
+      expect(active()).toHaveTextContent(/^Waiting for cloud response$/)
+      act(() => vi.advanceTimersByTime(77_000))
+      expect(screen.getByTestId("work-fold")).toHaveTextContent(/^Waiting for cloud response$/)
+      expect(screen.queryByTestId("turn-process")).toBeNull()
+      expect(screen.getByText("Checking dates.")).toBeVisible()
+      events.push(cloudText(70, "Internal draft", "agent_reasoning.v2"))
+      view.rerender(transcript(events))
+      expect(active()).toHaveTextContent("Thinking")
+      expect(screen.queryByText("Internal draft")).toBeNull()
+      events.push(cloudText(71, "Next batch."), receipt(72, "next", "running", "review"))
+      view.rerender(transcript(events))
+      act(() => vi.advanceTimersByTime(60_000))
+      expect(active()).toHaveTextContent("Record lookup · In progress")
+      expect(screen.queryByText(/Waiting for cloud response/)).toBeNull()
+    } finally {
+      view.unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it("does not let a parallel call or a late result turn another agent's answer into progress", () => {
+    const events = [
+      event(1, "user_message", "Review"), receipt(2, "review", "running"),
+      receipt(3, "lookup", "started", "review"), cloudText(4, "Unconfirmed output"),
+      receipt(5, "other", "running"), receipt(6, "parallel", "started", "other"),
+      receipt(7, "lookup", "completed", "review"),
+    ]
+    render(transcript(events))
+    expect(screen.queryByTestId("cloud-progress")).not.toBeInTheDocument()
+    expect(screen.queryByText("Unconfirmed output")).not.toBeInTheDocument()
+  })
+
+  it("briefly shows a delayed child receipt and cancels its wait hint on new work", () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(event(60, "pulse", "").created_at))
+    const events = [
+      event(1, "user_message", "Review"), receipt(2, "review", "running"),
+      receipt(3, "lookup", "completed", "review"),
+    ]
+    const view = render(transcript(events))
+    try {
+      const current = () => screen.getByTestId("swap-line").lastElementChild
+      act(() => vi.advanceTimersByTime(500))
+      expect(current()).toHaveTextContent("Record lookup · Completed")
+      events.push(receipt(61, "next", "running", "review"))
+      view.rerender(transcript(events))
+      act(() => vi.advanceTimersByTime(6000))
+      expect(current()).toHaveTextContent("Record lookup · In progress")
+    } finally {
+      view.unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it("shows each dispatched child update immediately while its parent is running", () => {
+    const events = [event(1, "user_message", "Review"), receipt(2, "review", "running")]
+    const view = render(transcript(events))
+    const current = () => screen.getByTestId("swap-line").lastElementChild
+    for (const [seq, status, label] of [[3, "started", "Started"], [4, "running", "In progress"]] as const) {
+      events.push(receipt(seq, "lookup", status, "review"))
+      view.rerender(transcript(events))
+      expect(current()).toHaveTextContent(`Record lookup · ${label}`)
+    }
+    events.push(receipt(5, "lookup", "completed", "review"))
+    view.rerender(transcript(events))
+    expect(current()).toHaveTextContent("Record lookup · Completed")
+    expect(current()).toHaveTextContent("Record review · In progress")
+    expect(current()).not.toHaveTextContent("hidden parameter")
+    events.push(receipt(6, "review", "completed"))
+    view.rerender(transcript(events))
+    expect(current()).toHaveTextContent(/^Record review · Completed$/)
+  })
+
+  it("keeps a fast child's receipt visible when the start and finish arrive together", () => {
+    const events = [
+      event(1, "user_message", "Review"), receipt(2, "review", "running"),
+      receipt(3, "lookup", "started", "review"), receipt(4, "lookup", "failed", "review"),
+    ]
+    const view = render(transcript(events))
+    const group = screen.getByTestId("work-fold")
+    expect(group).toHaveAttribute("aria-invalid", "true")
+    expect(group).toHaveTextContent("Record lookup · Failed")
+    expect(group).toHaveTextContent("Record review · In progress")
+    events.push(receipt(5, "review", "running"))
+    view.rerender(transcript(events))
+    expect(screen.getByTestId("swap-line").lastElementChild).toHaveTextContent(/^Record review · In progress$/)
+  })
+
   it("tracks reverse-order child receipts while the cloud parent is still using tools", () => {
     const events = [
       event(1, "user_message", "Review"),
@@ -157,10 +374,14 @@ describe("compact turn activity", () => {
         tool_name: "Record review", status: "running", stage: "using_tools",
       })),
       receipt(3, "first", "started", "review"), receipt(4, "second", "started", "review"),
-      receipt(5, "second", "completed", "review"), receipt(6, "first", "failed", "review"),
+      receipt(5, "second", "completed", "review"),
     ]
-    render(transcript(events))
-    expect(screen.getByTestId("swap-line")).toHaveTextContent(/Record lookup · failed/i)
+    const view = render(transcript(events))
+    const current = () => screen.getByTestId("swap-line").lastElementChild
+    expect(current()).toHaveTextContent("Record lookup · Completed · Record lookup · Started")
+    events.push(receipt(6, "first", "failed", "review"))
+    view.rerender(transcript(events))
+    expect(current()).toHaveTextContent(/^Record lookup · Failed$/)
   })
 
   it.each(["answer", "continue"])("resumes activity after a human %s before the next model message", (action) => {
@@ -181,7 +402,7 @@ describe("compact turn activity", () => {
       : event(4, "max_iterations_continued", "Continue"))
     if (asking) expect(reduceEvents(emptyTranscript(), events).agents.manager.blocks[1].question?.answers).toEqual({ count: "Two" })
     view.rerender(transcript(events))
-    expect(screen.getByTestId("heartbeat")).toHaveTextContent("Working for 9s")
+    expect(screen.getByTestId("heartbeat")).toHaveTextContent(/^working…$/)
     events.push(event(0, "delta", "Continuing"))
     view.rerender(transcript(events))
     expect(screen.queryByTestId("heartbeat")).toBeNull()

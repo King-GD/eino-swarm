@@ -69,9 +69,15 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 - Desktop and Web render cloud tool summaries as compact rows. The process
   border is removed, with a left guide for child-agent details.
-- Desktop and Web chat now show one updating activity line per group of
-  steps. You can copy or read aloud finished progress messages while the
-  turn runs. Scheduling a future check keeps running tools and their timer
+- Desktop and Web chat now show one live activity line per group of
+  steps. Cloud tool updates appear immediately. A fast child call's result
+  can share the line with ongoing work. Each cloud progress message stays
+  above its batch of calls until the turn ends. Opening a batch shows
+  just the counted calls and keeps the message in place. User view shows
+  progress and cloud wait status without a running clock. The total duration
+  appears when the turn ends.
+  You can copy or read aloud finished progress messages while the
+  turn runs. Scheduling a future check keeps running tools
   visible. An expanded group keeps keyboard focus when a worker appears
   or the manager reads an earlier follow-up.
   Open the elapsed time to revisit the messages, tool results and failed calls.

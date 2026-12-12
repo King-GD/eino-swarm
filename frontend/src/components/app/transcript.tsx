@@ -303,12 +303,12 @@ export function Transcript({
                 completedAnswer={managed && !live ? completedAnswer : inlineCompletion ? clockAnswerId : undefined}
                 findQuery={findQuery}
                 footer={inlineCompletion ? undefined : completion}
-                renderBlock={(b, elapsed, revealHistory) => (
+                renderBlock={(b, activitySuffix, revealHistory) => (
                   <BlockView
                     key={b.id}
                     block={b}
                     questionDisplay={b.kind === "question" ? (live ? "live" : "history") : undefined}
-                    elapsed={elapsed}
+                    activitySuffix={activitySuffix}
                     collapseProcess={collapseProcess}
                     threadId={threadId}
                     reveal={revealHistory || revealIds.has(b.id) || (
@@ -373,7 +373,7 @@ const BlockView = memo(function TranscriptBlockView({
   liveCommentary,
   finalAnswer,
   completion,
-  elapsed,
+  activitySuffix,
   onReadAnswer,
   collapseProcess,
   onSelectAgent,
@@ -394,7 +394,7 @@ const BlockView = memo(function TranscriptBlockView({
   liveCommentary?: boolean
   finalAnswer?: boolean
   completion?: ReactNode
-  elapsed?: ReactNode
+  activitySuffix?: ReactNode
   onReadAnswer: () => void
   collapseProcess?: boolean
   onSelectAgent: (id: string) => void
@@ -443,7 +443,7 @@ const BlockView = memo(function TranscriptBlockView({
       )
 
     case "reasoning":
-      return <Reasoning elapsed={elapsed} block={block} reveal={reveal} defaultCollapsed={collapseProcess} />
+      return <Reasoning activitySuffix={activitySuffix} block={block} reveal={reveal} defaultCollapsed={collapseProcess} />
 
     case "answer":
       return <Answer block={block} threadId={threadId} showClock={showClock} liveCommentary={liveCommentary}
@@ -455,7 +455,7 @@ const BlockView = memo(function TranscriptBlockView({
     case "tool":
       if (block.tool?.name === "generate_image") {
         const isImageError = block.tool.result?.includes('"ok":false')
-        return isImageError ? <ToolRow elapsed={elapsed} block={block} reveal={reveal} defaultCollapsed={collapseProcess} /> : null
+        return isImageError ? <ToolRow activitySuffix={activitySuffix} block={block} reveal={reveal} defaultCollapsed={collapseProcess} /> : null
       }
       // A spawn shows up twice — once as the call, once as the sub-agent row
       // that follows it. The row is the better of the two, so the call is
@@ -468,9 +468,9 @@ const BlockView = memo(function TranscriptBlockView({
       // it shows the sub-agents it is waiting on and what each is doing right
       // now rather than a bare "running…".
       if (block.tool?.name === "wait_agents" && (block.tool.pending || collapseProcess)) {
-        return <WaitProgress elapsed={elapsed} block={block} onSelect={onSelectAgent} reveal={reveal} />
+        return <WaitProgress block={block} onSelect={onSelectAgent} reveal={reveal} />
       }
-      return <ToolRow elapsed={elapsed} block={block} reveal={reveal} defaultCollapsed={collapseProcess} />
+      return <ToolRow activitySuffix={activitySuffix} block={block} reveal={reveal} defaultCollapsed={collapseProcess} />
 
     case "question": {
       const card = block.question
@@ -657,7 +657,6 @@ function waitResultLabel(raw: string | undefined, t: Translate): string {
 }
 
 export function WaitProgress({
-  elapsed,
   block,
   agents,
   pulse,
@@ -665,7 +664,6 @@ export function WaitProgress({
   onSelect,
 }: {
   block: Block
-  elapsed?: ReactNode
   agents?: Record<string, AgentState>
   reveal?: boolean
   pulse?: Pulse
@@ -705,7 +703,6 @@ export function WaitProgress({
         {pending && watched.length > 0 ? (
           <span className="wb-wait-count">{t("transcript.waitCompleted", { done: completed, total: ids.length })}</span>
         ) : null}
-        {elapsed}
         <ChevronRight aria-hidden className="wb-wait-chevron size-3.5 shrink-0" />
       </button>
       {pending ? <div className="wb-wait-rows" hidden={!expanded}>

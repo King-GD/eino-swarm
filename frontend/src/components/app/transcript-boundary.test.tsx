@@ -208,8 +208,7 @@ describe("late post-turn events", () => {
       event(0, "next", "progress", '{"elapsed_ms":8000}'),
     )
     const view = render(transcript(events))
-    expect(screen.getByTestId("heartbeat")).toHaveTextContent("Working for 8s")
-    expect(screen.queryByTestId("live-elapsed")).toBeNull()
+    expect(screen.getByTestId("heartbeat")).toHaveTextContent(/^working…$/)
     view.rerender(transcript([...events, event(10, "next", "max_iterations", '{"limit":8}')]))
     expect(screen.queryByTestId("heartbeat")).toBeNull()
   })

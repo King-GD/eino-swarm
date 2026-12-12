@@ -4,21 +4,18 @@ import { describe, expect, it, vi } from "vitest"
 import { SwapLine } from "./swap-line"
 
 describe("SwapLine", () => {
-  it("coalesces bursts without starving the latest call or delaying an error", () => {
+  it("shows every new activity immediately even while the previous line is sliding out", () => {
     vi.useFakeTimers()
     try {
-      const line = (key: string, minInterval = 900) => <SwapLine itemKey={key} text={key} minInterval={minInterval} />
+      const line = (key: string) => <SwapLine itemKey={key} text={key} />
       const { rerender } = render(line("first"))
       const slot = screen.getByTestId("swap-line")
-      rerender(line("second"))
-      act(() => vi.advanceTimersByTime(600))
-      rerender(line("latest"))
-      expect(slot).toHaveAttribute("data-swap-key", "first")
-      act(() => vi.advanceTimersByTime(300))
-      expect(slot).toHaveAttribute("data-swap-key", "latest")
-      rerender(line("pending"))
-      rerender(line("failed", 0))
-      expect(slot).toHaveAttribute("data-swap-key", "failed")
+      for (const key of ["second", "latest", "pending", "failed"]) {
+        rerender(line(key))
+        expect(slot).toHaveAttribute("data-swap-key", key)
+        expect(slot.lastElementChild).toHaveTextContent(key)
+        expect(slot.children.length).toBeLessThanOrEqual(2)
+      }
       act(() => vi.advanceTimersByTime(1000))
       expect(slot).toHaveTextContent(/^failed$/)
     } finally {

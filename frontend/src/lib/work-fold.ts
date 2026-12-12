@@ -31,6 +31,7 @@ export type WorkTickerFrame = {
   pending: boolean
   failed: boolean
   mcpProgress?: string
+  waitingSince?: string
 }
 
 export type WorkFoldStats = {
@@ -247,20 +248,94 @@ function activitySeq(block: Block) {
   return block.receiptSeq || block.seq
 }
 
-function activeCloudCall(block: Block): Block {
-  let active: Block | undefined
+type CloudActivity = { block: Block; receipt?: Block; waitingSince?: string }
+
+function cloudActivitySeq(activity: CloudActivity) {
+  return activitySeq(activity.receipt ?? activity.block)
+}
+
+function activeCloudCall(block: Block): CloudActivity {
+  let active: CloudActivity | undefined
   let latest: Block | undefined
   for (const child of block.gatewayChildren ?? []) {
     if (child.quiet) continue
     if (!latest || activitySeq(child) >= activitySeq(latest)) latest = child
     if (!cloudPending(child)) continue
     const next = activeCloudCall(child)
-    if (!active || activitySeq(next) > activitySeq(active)) active = next
+    if (!active || cloudActivitySeq(next) > cloudActivitySeq(active)) active = next
   }
-  if (active) return active
-  if (latest?.kind === "reasoning" && latest.streaming) return latest
-  if (latest?.cloudTool && block.cloudTool?.stage === "using_tools") return latest
-  return block
+  if (!active && latest?.kind === "reasoning" && latest.streaming) return { block: latest }
+  if (latest?.cloudTool && !cloudPending(latest)) {
+    const stage = block.cloudTool?.stage
+    const waitingSince = !active ? latest.receiptAt ?? latest.at : undefined
+    if (!active && stage === "using_tools") return { block: latest, waitingSince }
+    if ((!stage || stage === "using_tools") && activitySeq(latest) > activitySeq(block) &&
+        (!active || activitySeq(latest) > cloudActivitySeq(active))) {
+      return { block: active?.block ?? block, receipt: latest, waitingSince }
+    }
+  }
+  return active ?? { block }
+}
+
+export type WorkStep = {
+  blocks: Block[]
+  note?: Block
+  continued?: boolean
+}
+
+export function cloudWorkSteps(blocks: Block[]): WorkStep[] {
+  const steps: WorkStep[] = []
+  let plain: Block[] = []
+  const flush = () => {
+    if (plain.length) steps.push({ blocks: plain })
+    plain = []
+  }
+  for (const owner of blocks) {
+    const children = owner.gatewayChildren ?? []
+    const starts: { from: number; note: Block }[] = []
+    let candidate = -1
+    for (const [index, child] of children.entries()) {
+      if (child.quiet) continue
+      if (child.kind === "answer" && !child.streaming && child.text.trim()) candidate = index
+      if (child.cloudTool && candidate >= 0) {
+        const from = children[candidate - 1]?.kind === "reasoning" ? candidate - 1 : candidate
+        starts.push({ from, note: children[candidate] })
+        candidate = -1
+      }
+    }
+    if (!starts.length) {
+      plain.push(owner)
+      continue
+    }
+    if (plain.some(block => block.kind !== "reasoning")) flush()
+    for (const [index, start] of starts.entries()) {
+      const next = starts[index + 1]
+      const gatewayChildren = children.slice(index === 0 ? 0 : start.from, next?.from)
+      steps.push({ blocks: [...plain, { ...owner, gatewayChildren }], note: start.note, continued: Boolean(next) })
+      plain = []
+    }
+  }
+  flush()
+  return steps
+}
+
+export function activeWorkStep(steps: WorkStep[]): number {
+  if (steps.length < 2) return 0
+  let selected = steps.length - 1
+  let newest = -1
+  for (const [index, step] of steps.entries()) {
+    if (step.continued) continue
+    for (const block of step.blocks) {
+      if (block.tool?.pending) return index
+      if (!cloudPending(block)) continue
+      const seq = cloudActivitySeq(activeCloudCall(block))
+      if (seq > newest) {
+        newest = seq
+        selected = index
+      }
+    }
+  }
+  return selected
 }
 
 function cloudFrame(block: Block, locale: Locale): WorkTickerFrame {
@@ -353,7 +428,7 @@ export function workTickerFrames(
 ): WorkTickerFrame[] {
   if (!running) return []
   let pendingTool: Block | undefined
-  let pendingCloud: Block | undefined
+  let pendingCloud: CloudActivity | undefined
   let streamingThought: Block | undefined
   let last: Block | undefined
   for (let i = blocks.length - 1; i >= 0; i--) {
@@ -362,7 +437,7 @@ export function workTickerFrames(
     if (!last || activitySeq(b) > activitySeq(last)) last = b
     if (cloudPending(b)) {
       const active = activeCloudCall(b)
-      if (!pendingCloud || activitySeq(active) > activitySeq(pendingCloud)) pendingCloud = active
+      if (!pendingCloud || cloudActivitySeq(active) > cloudActivitySeq(pendingCloud)) pendingCloud = active
     }
     if (!pendingTool && b.kind === "tool" && b.tool?.pending) pendingTool = b
     if (!streamingThought && b.kind === "reasoning" && b.streaming) {
@@ -373,7 +448,13 @@ export function workTickerFrames(
     const frame = toolFrame(pendingTool, locale)
     return frame ? [frame] : []
   }
-  if (pendingCloud) return [cloudFrame(pendingCloud, locale)]
+  if (pendingCloud) {
+    const current = cloudFrame(pendingCloud.block, locale)
+    if (pendingCloud.waitingSince) current.waitingSince = pendingCloud.waitingSince
+    if (!pendingCloud.receipt || current.kind === "thinking") return [current]
+    const receipt = cloudFrame(pendingCloud.receipt, locale)
+    return [{ ...current, id: `${receipt.id}:${current.id}`, detail: `${receipt.detail} · ${current.detail}` }]
+  }
   if (streamingThought) return [thinkingFrame(streamingThought)]
   if (last?.cloudTool) return [cloudFrame(last, locale)]
   if (last?.tool?.result !== undefined || last?.tool?.failed) {

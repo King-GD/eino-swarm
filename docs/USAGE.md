@@ -89,13 +89,21 @@ lands at its latest message. Each request while scrolling up reaches the
 previous user input or manager answer, including another answer in the same
 turn. New tokens while you are reading light a jump-to-latest control.
 
-While a turn runs in user view, each progress message stays in place.
+While a turn runs in user view, each manager progress message stays in place.
 You can copy a finished message or read it aloud when speech is enabled.
-The next activity line updates below it. After parallel calls finish, the
-line shows the last result received. Open the line to inspect the steps
-in call order. When the turn ends, the steps and intermediate replies collapse
-under the elapsed time. The final answer stays visible. Open the elapsed
-time to review the steps in order. A warning marks groups with failed calls.
+The next activity line updates below it as new events arrive. If a child
+tool finishes while other work continues, you may see both its result and
+the ongoing activity. When several events arrive in one screen refresh,
+the line shows the latest state. Each time a cloud agent explains its next
+step and calls a tool, the explanation appears above that batch of calls.
+Open a batch to see just its calls, including any failure details. The
+explanation stays above the button. After five seconds without an update
+following the last child tool result, the line shows **Waiting for cloud response**.
+In user view, the title bar and activity line show progress without a timer.
+When the turn ends, the steps and intermediate replies collapse under the
+elapsed time. The final answer stays visible. Open the elapsed time to review
+the full steps, including the parent task and its messages. A warning marks
+groups with failed calls.
 If you inspect a failed turn and continue it to completion, its steps
 collapse again. If a successful turn has no elapsed-time toggle, its
 completion row shows the duration. Developer view also shows it there.
@@ -490,8 +498,8 @@ explicitly retained its independent ownership after a failed scheduled check.
 Generic deadline or cancellation errors do not suggest a timeout setting.
 
 The response area shows a spinning "working…" as soon as the turn starts.
-Server progress then updates it with a ticking elapsed time and how many
-sub-agents are running. **Sub-agents at once** in Settings → Swarm takes
+Server progress can then show how many sub-agents are running. Developer
+view also shows a live timer. **Sub-agents at once** in Settings → Swarm takes
 effect immediately. One task runs at most that many sub-agents at once.
 Lowering it stops the workers that took a slot last and leaves the earlier
 ones running. A stopped worker needs a free slot before it can resume.

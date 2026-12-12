@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { Heartbeat } from "./heartbeat"
 import { Transcript } from "./transcript"
 import { emptyTranscript, type Pulse } from "@/lib/transcript"
+import { useApp } from "@/store/app"
 
 describe("Heartbeat", () => {
   afterEach(() => vi.useRealTimers())
@@ -14,7 +15,13 @@ describe("Heartbeat", () => {
 
   // The user's complaint that started this: a swarm that streams nothing looks
   // dead. The pulse is the proof it is not.
-  it("says how long the run has been going and how many agents are on it", () => {
+  it("shows the running worker count without elapsed time in user view", () => {
+    render(<Heartbeat pulse={pulse()} receivedAt={Date.now()} workers={2} />)
+    expect(screen.getByTestId("heartbeat")).toHaveTextContent(/^2 sub-agents running$/)
+  })
+
+  it("shows elapsed time and worker count in developer view", () => {
+    useApp.setState({ transcriptMode: "developer" })
     render(<Heartbeat pulse={pulse()} receivedAt={Date.now()} workers={2} />)
     expect(screen.getByText(/Working for 1m 5s/)).toBeInTheDocument()
     expect(screen.getByText(/2 sub-agents running/)).toBeInTheDocument()
@@ -22,7 +29,8 @@ describe("Heartbeat", () => {
 
   // A number that only moves every few seconds reads as a frozen screen, which
   // is the thing being fixed, so the clock ticks locally between pulses.
-  it("keeps ticking between pulses", () => {
+  it("keeps ticking between pulses in developer view", () => {
+    useApp.setState({ transcriptMode: "developer" })
     vi.useFakeTimers()
     render(<Heartbeat pulse={pulse({ elapsedMs: 5000 })} receivedAt={Date.now()} workers={0} />)
     expect(screen.getByText(/Working for 5s/)).toBeInTheDocument()
@@ -34,7 +42,7 @@ describe("Heartbeat", () => {
   // that is exactly when the line matters most.
   it("drops the agent count when the manager is working alone", () => {
     render(<Heartbeat pulse={pulse()} receivedAt={Date.now()} workers={0} />)
-    expect(screen.queryByText(/sub-agent/)).not.toBeInTheDocument()
+    expect(screen.getByTestId("heartbeat")).toHaveTextContent(/^working…$/)
   })
 
   // A local model can take seconds to load before the first server pulse.
@@ -51,6 +59,6 @@ describe("Heartbeat", () => {
     expect(screen.getByTestId("heartbeat")).toBeVisible()
     view.rerender(<Transcript state={{ ...live, running: false }} loaded onSelectAgent={() => {}} />)
     expect(screen.queryByTestId("heartbeat")).toBeNull()
-    expect(screen.queryByTestId("live-elapsed")).toBeNull()
+    expect(screen.queryByText(/Working for/)).toBeNull()
   })
 })

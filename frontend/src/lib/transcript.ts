@@ -119,6 +119,7 @@ export interface Block {
   cloudTool?: Record<string, unknown>
   gatewayChildren?: Block[]
   receiptSeq?: number
+  receiptAt?: string
   /** One interrupted output, independent of the worker lifecycle. */
   generation?: GenerationInterruption
   /** Trace blocks only: the stored event kind the Full log names. */

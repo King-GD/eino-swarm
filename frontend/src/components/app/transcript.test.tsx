@@ -208,12 +208,13 @@ describe("queued steering", () => {
         onSelectAgent={() => {}}
       />,
     )
-    const heartbeat = screen.getByTestId("live-elapsed")
+    const tool = screen.getByTestId("single-work")
+    expect(tool).not.toHaveTextContent("Working for")
     const queued = screen.getByTestId("queued-steers")
     expect(queued).toHaveTextContent("focus on the second part")
-    expect(heartbeat.compareDocumentPosition(queued) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
+    expect(tool.compareDocumentPosition(queued) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
     expect(
-      screen.getByTestId("user-message").compareDocumentPosition(heartbeat) &
+      screen.getByTestId("user-message").compareDocumentPosition(tool) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).not.toBe(0)
   })

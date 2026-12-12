@@ -1,5 +1,5 @@
-import { ChevronRight, CircleAlert, Loader2, Wrench } from "lucide-react"
-import { useMemo, useState, type ReactNode } from "react"
+import { ChevronRight, CircleAlert, Cloud, Loader2, Wrench } from "lucide-react"
+import { useEffect, useMemo, useState, type ReactNode } from "react"
 
 import { ProcessRows } from "./process-rows"
 import { Heartbeat, type TurnActivity } from "./heartbeat"
@@ -9,6 +9,7 @@ import { Disclosure } from "@/components/ui/collapsible"
 import type { TranscriptModePref } from "@/lib/appearance"
 import { chromeTypeClass } from "@/lib/chrome-type"
 import { matchesProcessFind, revealBlockIds } from "@/lib/find"
+import { speechText } from "@/lib/speech-text"
 import type { Block } from "@/lib/transcript"
 import { isArmedWaitNotice, isGoalHoldNotice } from "@/lib/transcript-notices"
 import { cn } from "@/lib/utils"
@@ -16,6 +17,8 @@ import { useT, type Translate } from "@/lib/use-t"
 import { useHistoryWork } from "@/lib/use-history-work"
 import { useApp } from "@/store/app"
 import {
+  activeWorkStep,
+  cloudWorkSteps,
   foldTurnItems,
   formatWorkTicker,
   isOmittedBlock,
@@ -26,6 +29,7 @@ import {
   workFoldStats,
   workTickerFrames,
   type WorkFoldStats,
+  type WorkStep,
   type WorkTickerFrame,
 } from "@/lib/work-fold"
 
@@ -51,7 +55,7 @@ export function TurnBlockList({
   shared?: SharedTurnFold
   revealIds?: Set<string>
   activity?: TurnActivity
-  renderBlock: (b: Block, elapsed?: ReactNode, revealHistory?: boolean) => ReactNode
+  renderBlock: (b: Block, activitySuffix?: ReactNode, revealHistory?: boolean) => ReactNode
   completedWithoutAnswer?: boolean
   completedAnswer?: string
   elapsedMs?: number
@@ -67,7 +71,7 @@ export function TurnBlockList({
   const liveAt = liveWorkIndex(items, live)
   const planningTail = planningTailAfterAnswer(processItems, live)
   const liveItem = items[liveAt]
-  const elapsed = live && activity && <Heartbeat {...activity} inline />
+  const activitySuffix = live && activity && activity.workers > 0 && <Heartbeat {...activity} inline />
   const t = useT()
   const [historyOpen, setHistoryOpen] = useState(false)
   const turnFold = view === "user" && (running || Boolean(completedAnswer || completedWithoutAnswer))
@@ -83,7 +87,6 @@ export function TurnBlockList({
   const expanded = running || opened || found
   const onlyGroup = processItems.filter((item) => item.type === "work").length === 1
   const setOpen = shared?.setOpen ?? setHistoryOpen
-  const frame = liveItem?.type === "work" ? workTickerFrames(liveItem.blocks, running, t.locale)[0] : undefined
   const seconds = elapsedMs !== undefined && Number.isFinite(elapsedMs) && elapsedMs >= 0
     ? Math.round(elapsedMs / 1000) : undefined
   let label = t("transcript.processDetails")
@@ -107,25 +110,29 @@ export function TurnBlockList({
           !isRegistryTool(single) &&
           !(single.tool?.name === "generate_image" && single.tool.pending)))
     ) {
-      return <div key={single.id} data-testid="single-work" data-slot="single-work" className="relative min-w-0 pl-[var(--work-rail-pad,0px)] before:absolute before:inset-y-1 before:left-px before:border-l-[length:var(--work-rail,0px)] before:border-dashed before:border-border">{renderBlock(single, item === liveItem ? elapsed : undefined)}</div>
+      return <div key={single.id} data-testid="single-work" data-slot="single-work" className="relative min-w-0 pl-[var(--work-rail-pad,0px)] before:absolute before:inset-y-1 before:left-px before:border-l-[length:var(--work-rail,0px)] before:border-dashed before:border-border">{renderBlock(single, item === liveItem ? activitySuffix : undefined)}</div>
     }
     const deferred = single?.historyWork
     const singleDetail = deferred && deferred.tools + Number(deferred.thinking) === 1
     const inline = turnFold && !running && (onlyGroup || Boolean(singleDetail))
-    return (
+    const steps: WorkStep[] = running && view === "user" ? cloudWorkSteps(item.blocks) : [item]
+    const active = item === liveItem ? activeWorkStep(steps) : -1
+    return steps.map((step, index) => (
       <WorkFold
-        key={item.key}
-        blocks={item.blocks}
-        frame={item === liveItem ? frame : undefined}
-        elapsed={item === liveItem ? elapsed : undefined}
+        key={index === 0 ? item.key : steps[index - 1].continued ? step.note?.id : step.blocks[0].id}
+        blocks={step.blocks}
+        note={step.note}
+        continued={step.continued}
+        frame={index === active ? workTickerFrames(step.blocks, running, t.locale)[0] : undefined}
+        activitySuffix={index === active ? activitySuffix : undefined}
         onInspect={shared?.onInspect}
-        reveal={item.blocks.some(matches) || item.blocks.some((block) => revealIds.has(block.id))}
+        reveal={step.blocks.some(matches) || step.blocks.some((block) => revealIds.has(block.id))}
         inline={inline}
         searchOnly={inline && !opened}
         findQuery={findQuery}
         renderBlock={renderBlock}
       />
-    )
+    ))
   }
   const rows: ReactNode[] = []
   for (let i = 0; i < items.length; i++) {
@@ -150,7 +157,7 @@ export function TurnBlockList({
     {planningTail && view === "user" ? (
       <div data-testid="planning-tail" data-find-ignore="" className="wb-heartbeat text-xs">
         <Loader2 aria-hidden className="size-3.5 animate-spin" />
-        {t("transcript.planningMoves")}{elapsed}
+        {t("transcript.planningMoves")}{activitySuffix}
       </div>
     ) : activity && !liveItem && live && (view !== "user" || needsHeartbeat(processItems)) && <Heartbeat {...activity} />}
   </div>
@@ -178,10 +185,25 @@ function keepOutsideProcess(block: Block, visibleAnswer?: string) {
   }
 }
 
+function cloudCallRows(children: Block[]): Block[] {
+  const rows: Block[] = []
+  for (const child of children) {
+    if (child.quiet || !child.cloudTool) continue
+    if (child.gatewayChildren) {
+      rows.push({ ...child, gatewayChildren: undefined }, ...cloudCallRows(child.gatewayChildren))
+    } else {
+      rows.push(child)
+    }
+  }
+  return rows
+}
+
 export function WorkFold({
   blocks,
+  note,
+  continued,
   frame,
-  elapsed,
+  activitySuffix,
   onInspect,
   reveal,
   inline = false,
@@ -189,20 +211,21 @@ export function WorkFold({
   findQuery = "",
   renderBlock,
 }: {
-  blocks: Block[]
   frame?: WorkTickerFrame
-  elapsed?: ReactNode
+  activitySuffix?: ReactNode
   onInspect?: () => void
   reveal?: boolean
   inline?: boolean
   searchOnly?: boolean
   findQuery?: string
-  renderBlock: (b: Block, elapsed?: ReactNode, revealHistory?: boolean) => ReactNode
-}) {
+  renderBlock: (b: Block, activitySuffix?: ReactNode, revealHistory?: boolean) => ReactNode
+} & WorkStep) {
   const t = useT()
   const threadId = useApp((s) => s.activeId)
   const ranges = useMemo(() => blocks.flatMap((b) => b.historyWork ? [b.historyWork] : []), [blocks])
-  const stats = workFoldStats(blocks)
+  const owner = note && blocks.at(-1)
+  const stats = workFoldStats(owner?.gatewayChildren ?? blocks)
+  if (owner && !continued && owner.cloudTool?.status === "failed") stats.failed = true
   const [localOpen, setLocalOpen] = useState(false)
   const loadHistory = localOpen || (inline && !searchOnly)
   const { detail, retry } = useHistoryWork(threadId, ranges, loadHistory)
@@ -220,12 +243,14 @@ export function WorkFold({
     }
   }, [detailBlocks, findQuery, t.locale])
   const expanded = inline || localOpen || Boolean(reveal || historyMatch?.visible)
+  const progress = useMemo(() => note && speechText(note.text), [note?.text])
+  const stepCalls = !reveal && owner?.gatewayChildren
   const rows = ranges.length === 0 ? blocks : [
     ...blocks.filter((b) => !b.historyWork),
     ...detailBlocks,
   ].sort((a, b) => a.seq - b.seq)
 
-  return (
+  const disclosure = (
     <Disclosure
       open={expanded}
       onOpenChange={(open) => {
@@ -240,14 +265,12 @@ export function WorkFold({
         <>
           {frame ? <Loader2 aria-hidden className="size-3.5 shrink-0 animate-spin" /> :
             !stats.failed && <Wrench aria-hidden className="size-3.5 shrink-0" />}
-          {frame ? <SwapLine key={t.locale} itemKey={frame.id} text={formatWorkTicker(frame, t)} active={!frame.failed}
-            minInterval={frame.kind === "cloud" && frame.pending && !frame.failed ? 900 : 0} /> :
-            <span className={cn("min-w-0 truncate", chromeTypeClass)}>{foldLabel(stats, t)}</span>}
+          {frame ? <><LiveTicker frame={frame} />{activitySuffix}</> :
+            <span className={cn("min-w-0 truncate", chromeTypeClass)}>{note ? stepLabel(stats, t) : foldLabel(stats, t)}</span>}
           {stats.failed && <>
             <CircleAlert aria-hidden className="size-3.5 shrink-0 text-destructive" />
             <span className="sr-only">{t("transcript.workFailures")}</span>
           </>}
-          {elapsed}
           <ChevronRight aria-hidden className={cn("size-3.5 shrink-0 opacity-60 motion-safe:transition-transform", expanded && "rotate-90")} />
         </>
       }
@@ -263,13 +286,43 @@ export function WorkFold({
               <Button variant="outline" size="sm" onClick={retry}>{t("transcript.historyWorkRetry")}</Button>
             </div>
           ) : null}
-          {rows.map((b) => (
+          {(stepCalls ? cloudCallRows(stepCalls) : rows).map((b) => (
             <div key={b.id} className="min-w-0">{renderBlock(b, undefined, historyMatch?.ids.has(b.id))}</div>
           ))}
         </div>
       ) : null}
     </Disclosure>
   )
+  return <>
+    {stepCalls && progress && (
+      <div data-testid="cloud-progress" data-find-ignore="" className="flex min-w-0 items-start gap-2 px-2 py-1 text-muted-foreground">
+        <Cloud className="mt-1 size-3.5 shrink-0" role="img" aria-label={t("transcript.cloudProgress")} />
+        <p className="min-w-0 leading-relaxed whitespace-pre-wrap wrap-anywhere">{progress}</p>
+      </div>
+    )}
+    {disclosure}
+  </>
+}
+
+function LiveTicker({ frame }: { frame: WorkTickerFrame }) {
+  const t = useT()
+  const since = Date.parse(frame.waitingSince ?? "")
+  const [quietSince, setQuietSince] = useState<number>()
+  useEffect(() => {
+    if (!Number.isFinite(since)) return
+    const remaining = Math.max(1000, Math.min(5000, since + 5000 - Date.now()))
+    const timer = window.setTimeout(() => setQuietSince(since), remaining)
+    return () => window.clearTimeout(timer)
+  }, [since])
+  if (quietSince === since) {
+    return <SwapLine itemKey="waiting" text={t("transcript.cloudWaiting")} active />
+  }
+  return <SwapLine key={t.locale} itemKey={frame.id} text={formatWorkTicker(frame, t)} active={!frame.failed} />
+}
+
+function stepLabel(stats: WorkFoldStats, t: Translate): string {
+  if (stats.failed || stats.live) return foldLabel({ ...stats, thoughts: 0 }, t)
+  return t(stats.tools === 1 ? "transcript.cloudCallDone" : "transcript.cloudCallsDone", { n: stats.tools })
 }
 
 function foldLabel(stats: WorkFoldStats, t: Translate): string {
