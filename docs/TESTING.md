@@ -10957,8 +10957,18 @@ and scoped-worker HTTP regressions inspect the explicit `tool_not_registered`
 receipt on the next real model request and continue to assert no workspace, MCP
 or shared-state write occurred.
 Selection-translation regressions exercise the dedicated offline translator and
-legacy role-off fallback; `internal/provider/translation_policy_test.go` keeps
-negotiated denial separate. `frontend/e2e/legacy-local-settings.spec.ts` removes
+legacy role-off fallback. `internal/provider/translation_policy_test.go` keeps
+negotiated denial separate. `internal/engine/selection_context_test.go` checks
+the two prompts, bounded context and tool-free loopback model requests.
+HTTP and Pairlink tests check the exact selection at the model boundary.
+`frontend/e2e/selection-translation.spec.ts` checks the offline echo before
+substituting multiline output to check layout. The paired phone tests in
+`mobile/src/components/thread-screen-translation.test.tsx` and
+`mobile/e2e/selection-actions.spec.ts` change occurrences of the same word
+and verify that previous results disappear. These fixtures verify transport
+and presentation. They do not measure a live model's translation quality.
+
+`frontend/e2e/legacy-local-settings.spec.ts` removes
 policy fields from both real HTTP snapshots, edits voice settings through the
 browser and verifies persistence after reload.
 

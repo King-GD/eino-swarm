@@ -4,13 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/LubyRuffy/eino-swarm/internal/config"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/LubyRuffy/eino-swarm/internal/config"
+	"github.com/LubyRuffy/eino-swarm/internal/engine"
 )
 
 func TestPhoneSelectionTranslationDoesNotCreateATurn(t *testing.T) {
@@ -40,13 +43,16 @@ func TestPhoneSelectionUsesPCModelAndBoundsPrivateFailures(t *testing.T) {
 	for _, tc := range []struct {
 		name, output, code string
 		status             int
+		before, after      string
 	}{
 		{name: "success", output: "保留两台主机。", status: 200},
+		{name: "with context", output: "译文\n要点", status: 200, before: "They said, “", after: "” Then they left."},
 		{name: "escaped frame", output: strings.Repeat("<", 12000), status: 200, code: "selection_translation_too_long"},
 		{name: "empty", status: 200, code: "selection_translation_unavailable"},
 		{name: "upstream secret", status: 401, code: "selection_translation_unavailable"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			want := map[string]string{"text": "Keep two hosts.", "before": tc.before, "after": tc.after}
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				var request struct {
 					Model    string                           `json:"model"`
@@ -56,8 +62,14 @@ func TestPhoneSelectionUsesPCModelAndBoundsPrivateFailures(t *testing.T) {
 				if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 					t.Error(err)
 				}
-				if request.Model != "phone-fixture" || len(request.Tools) != 0 || len(request.Messages) != 2 || request.Messages[1].Content != "Keep two hosts." {
+				if request.Model != "phone-fixture" || len(request.Tools) != 0 || len(request.Messages) != 2 || request.Messages[1].Role != "user" {
 					t.Errorf("unexpected model request: %+v", request)
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				var got map[string]string
+				if err := json.Unmarshal([]byte(request.Messages[1].Content), &got); err != nil || !maps.Equal(got, want) {
+					t.Errorf("model input = %q, want %v", request.Messages[1].Content, want)
 				}
 				if tc.status != 200 {
 					http.Error(w, "private-upstream-key", tc.status)
@@ -74,7 +86,19 @@ func TestPhoneSelectionUsesPCModelAndBoundsPrivateFailures(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			resp := Handle(e, config.RemoteConfig{}, Request{ID: "tr", Op: OpTranslateSelection, ThreadID: thread.ID, Text: "Keep two hosts."}, "relay", "s")
+			// Dispatch the phone's wire format so mismatched JSON keys fail here.
+			input := map[string]any{"id": "tr", "op": OpTranslateSelection, "thread_id": thread.ID, "text": want["text"]}
+			if tc.before != "" || tc.after != "" {
+				input["context"] = map[string]string{"before": tc.before, "after": tc.after}
+			}
+			body, err := json.Marshal(input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p, replies := catalogPump(t, e)
+			defer p.Close()
+			p.Dispatch(body)
+			resp := takeCatalogReply(t, replies)
 			if resp.Code != tc.code || resp.OK != (tc.code == "") {
 				t.Fatalf("response: %+v", resp)
 			}
@@ -109,6 +133,7 @@ func TestPhoneSelectionValidationAndCancellation(t *testing.T) {
 		{Request{V: ProtocolV + 1, Op: OpTranslateSelection}, "bad_version"},
 		{Request{Op: OpTranslateSelection, ThreadID: thread.ID}, "bad_request"},
 		{Request{Op: OpTranslateSelection, ThreadID: thread.ID, Text: strings.Repeat("字", 8001)}, "selection_translation_too_long"},
+		{Request{Op: OpTranslateSelection, ThreadID: thread.ID, Text: "Text", SelectionContext: engine.SelectionContext{After: strings.Repeat("字", 241)}}, "selection_translation_too_long"},
 		{Request{Op: OpTranslateSelection, ThreadID: "missing", Text: "Text"}, "not_found"},
 	} {
 		if r := Handle(e, config.RemoteConfig{}, tc.req, "relay", "s"); r.Code != tc.code {

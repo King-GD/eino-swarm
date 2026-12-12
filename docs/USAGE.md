@@ -325,10 +325,19 @@ of the interface language, and leaves the quote actions in place. Closing the
 menu, changing the selection, leaving the conversation, or hiding the page
 stops that reading.
 
-On a Chinese interface, an English selection also offers **翻译**. The result
-stays in the menu. It is not added to the conversation and does not start a
-turn. A selection that contains Chinese or another non-Latin script does not
-offer it. The offline app repeats the selected text instead of translating it.
+With translation enabled in a Chinese interface, select English text and
+choose **翻译**. For a word, look first for its meaning and part of speech
+in this sentence, then other common meanings and English examples with
+Chinese translations. For a phrase or sentence, the complete translation
+comes first. Brief notes explain tricky expressions or grammar when useful.
+
+Choosing **翻译** also sends the translation model up to 240 characters on
+each side of the highlight from the same paragraph. If the context is
+insufficient, the model is asked to say so. Terminal selections and
+preformatted commands or logs send only the selected text. Read aloud and
+Add to chat do not receive the extra text. Results stay in the scrollable
+menu without starting a turn. Selections containing Chinese or another
+non-Latin script do not offer translation. The offline app echoes the selection.
 
 ### Generate an image in chat
 
