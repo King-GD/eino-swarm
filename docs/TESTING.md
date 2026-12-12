@@ -369,6 +369,10 @@ Sysctl itself has no interruptible API. Other uname-supported platforms keep the
 
 ## Task side chat (`F-147`, `C-042`)
 
+Send malformed and oversized bodies with the test server's own Origin to
+exercise the 400 and 413 responses. Explicitly empty and foreign origins must
+return 403 before request decoding.
+
 The HTTP tests send side questions through the actual route with a running
 loopback-model turn and with an unanswered human prompt. They check original
 turn identity, absence of side text in the main conversation, request
