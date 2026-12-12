@@ -2820,17 +2820,17 @@ live behavior, with process content initially collapsed in user view.
 Pending registry calls retain the ticker because their own
 tool rows are hidden. Multi-row groups use `WorkFold`,
 whose live summary is a one-line `SwapLine` (`frontend/src/components/app/swap-line.tsx`).
-Answers stay visible and split the fold, including completed goal-session
-answers; there is no outer session disclosure hiding answer text.
-A new activity slides the previous line up; the current line is always
-`MarqueeText`, so overflow still scrolls left-to-right. The copy is the
-latest thought line (or **Thinking**), **Planning next moves** under a
-closed answer while the newest running turn is in the gap (not on the fold
-above that text, and not while the answer is still streaming), and **Editing** / **Reading** /
-**Exec** `{name}` for a pending tool. Earlier turns — even ones still
-marked running in the store — keep the collapsed thought / tool count.
-Developer view is the previous every-row log. `ask_user`, iteration-limit, errors and notices stay outside
-the fold. Find still opens a matching collapsed row. The Agents tab is
+While a turn runs, each manager reply separates independently expandable
+groups. Only the latest active slice drives the ticker. It shows **Thinking**,
+local tool activity, delegated cloud work or a tool receipt. `SwapLine`
+slides the previous line up and coalesces bursts of pending cloud updates.
+`MarqueeText` handles overflow. A gap after a closed reply can show
+**Planning next moves** below the reply. A streaming reply needs no gap.
+The terminal event collapses the process and intermediate replies under
+the turn duration, leaving the final answer visible for each turn. Opening
+the duration exposes a single group's rows directly, or separate groups in
+event order. Pending questions, required actions and errors remain outside.
+Find opens matching loaded rows. Developer view keeps its per-row log. The Agents tab is
 already an inspection surface and is not folded. Its roster keeps running
 workers above finished ones. Inside each group the order is last update,
 newest first, until the reader picks created time or the name on the row

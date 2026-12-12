@@ -178,7 +178,10 @@ test("runs a swarm turn end to end and keeps it after a reload", async ({ page }
 
   const process = transcript.getByTestId("turn-process")
   if (await process.getAttribute("aria-expanded") === "false") await process.click()
-  await expect(transcript.getByTestId("work-fold")).toHaveCount(0)
+  const delegation = transcript.getByTestId("work-fold")
+  await expect(delegation).toHaveAttribute("aria-expanded", "false")
+  await expect(delegation).toContainText("2 tools")
+  await delegation.click()
   await expect(transcript.getByTestId("thought-toggle").first()).toBeVisible()
 
   // Worker notes are intermediate files, not automatically promoted to results.

@@ -11,27 +11,35 @@ export function SwapLine({
   text,
   active,
   className,
+  minInterval = 0,
 }: {
   itemKey: string
   text: string
   active?: boolean
   className?: string
+  minInterval?: number
 }) {
-  const shownKey = useRef(itemKey)
+  const changedAt = useRef(Date.now())
   const [current, setCurrent] = useState({ key: itemKey, text })
   const [outgoing, setOutgoing] = useState<{ key: string; text: string } | null>(
     null,
   )
 
   useEffect(() => {
-    if (shownKey.current === itemKey) {
-      setCurrent({ key: itemKey, text })
+    if (current.key === itemKey) {
+      if (current.text !== text) setCurrent({ key: itemKey, text })
       return
     }
-    setOutgoing({ key: shownKey.current, text: current.text })
-    setCurrent({ key: itemKey, text })
-    shownKey.current = itemKey
-  }, [itemKey, text, current.text])
+    const show = () => {
+      setOutgoing(current)
+      setCurrent({ key: itemKey, text })
+      changedAt.current = Date.now()
+    }
+    const remaining = minInterval - (Date.now() - changedAt.current)
+    if (remaining <= 0) return show()
+    const timer = window.setTimeout(show, remaining)
+    return () => window.clearTimeout(timer)
+  }, [itemKey, text, current, minInterval])
 
   useEffect(() => {
     if (!outgoing) return

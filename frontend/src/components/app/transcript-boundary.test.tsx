@@ -121,16 +121,19 @@ describe("late post-turn events", () => {
     expect(screen.getByText("progress report")).toBeVisible()
   })
 
-  it("keeps one manual choice when another turn's review separates live work", () => {
+  it("keeps each tool's disclosure independent when a late review splits live work", () => {
     const events = history().filter((row) => row.seq <= 5)
     events.push({ ...event(6, "next", "tool_call", 'read({"file_path":"first.txt"})'), tool_call_id: "one" })
     const view = render(transcript(events))
-    fireEvent.click(screen.getByTestId("work-fold"))
+    const first = screen.getByRole("button", { name: /first.txt/ })
+    fireEvent.click(first)
     events.push(event(7, "first", "memory_review", JSON.stringify({ changed: false, err: "late review" })),
       { ...event(8, "next", "tool_call", 'read({"file_path":"second.txt"})'), tool_call_id: "two" })
     view.rerender(transcript(events))
-    expect(screen.getByTestId("work-fold")).toHaveAttribute("aria-expanded", "false")
-    expect(screen.queryAllByTestId("single-work")).toHaveLength(0)
+    expect(first).toBeVisible()
+    expect(first).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByRole("button", { name: /second.txt/ })).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryAllByTestId("single-work")).toHaveLength(2)
     expect(screen.getByText(/Memory review failed/)).toBeVisible()
     view.rerender(transcript([...events, event(9, "next", "agent_message", "final result"), event(10, "next", "done", "final result")]))
     const finished = screen.getByTestId("turn-process")
@@ -203,11 +206,11 @@ describe("late post-turn events", () => {
       event(8, "next", "agent_message", "current progress"),
     )
     const view = render(transcript(events))
-    expect(screen.getByTestId("work-fold")).toHaveTextContent("Planning next moves")
+    expect(screen.getByTestId("planning-tail")).toHaveTextContent("Planning next moves")
     view.rerender(transcript([...events,
       event(9, "first", "memory_review", JSON.stringify({ changed: false, err: "review failed" })),
     ]))
-    expect(screen.getByTestId("work-fold")).toHaveTextContent("Planning next moves")
+    expect(screen.getByTestId("planning-tail")).toHaveTextContent("Planning next moves")
     expect(screen.getAllByTestId("turn-boundary")).toHaveLength(1)
     expect(screen.getByText(/Memory review failed/)).toBeVisible()
   })

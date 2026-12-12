@@ -1,7 +1,11 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import { memo, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 
 const collapsed = { gridTemplateRows: "0fr", opacity: 0, transform: "translateY(-8px)" }
 const expanded = { gridTemplateRows: "1fr", opacity: 1, transform: "translateY(0)" }
+
+const ProcessContent = memo(function ProcessContent({ children }: { open: boolean; children: ReactNode }) {
+  return <div data-slot="process-content" className="flex min-w-0 flex-col gap-1">{children}</div>
+}, (_, next) => !next.open)
 
 /** Animate contiguous rows together. Rows between them that need a response
  * stay available, and closing never initiates another history request. */
@@ -53,7 +57,7 @@ export function ProcessRows({ open, children }: { open: boolean; children: React
   if (!open && !retained) return null
   return <div ref={root} data-slot="process-rows" data-find-ignore={!open ? "" : undefined} inert={!open}>
     <div className="min-h-0 min-w-0">
-      <div data-slot="process-content" className="flex min-w-0 flex-col gap-1">{children}</div>
+      <ProcessContent open={open}>{children}</ProcessContent>
     </div>
   </div>
 }

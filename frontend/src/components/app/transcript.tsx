@@ -149,7 +149,7 @@ export function Transcript({
       const all = slices.flat()
       const answer = responseClockBlockId(all)
       split.set(id, collapseProcess
-        ? { answer, items: foldTurnItems(all, "user"), hasProcess: hasTurnProcess(all, answer) }
+        ? { answer, items: slices.flatMap((slice) => foldTurnItems(slice, "user")), hasProcess: hasTurnProcess(all, answer) }
         : { answer })
     }
     return split
@@ -278,7 +278,8 @@ export function Transcript({
             const shared = managed ? {
               items: split?.items,
               standaloneActivity: i === liveAt,
-              open: processOpen[choice] ?? live,
+              onInspect: unpin,
+              open: processOpen[choice] ?? false,
               setOpen: (open: boolean) => {
                 // Opening is a reading gesture. Release the live edge before
                 // the rows mount, including historical details that load later.
@@ -318,7 +319,7 @@ export function Transcript({
                     finalAnswer={b.id === finalAnswerId}
                     completion={inlineCompletion && b.id === finalAnswerId ? completion : undefined}
                     revealIds={b.gatewayChildren?.length ? revealIds : undefined}
-                    showClock={b.kind === "user" || b.id === clockAnswerId}
+                    showClock={b.kind === "user" || (b.id === clockAnswerId && !(live && collapseProcess))}
                     onSelectAgent={onSelectAgent}
                     onResendUser={onResendUser}
                     onRetry={b.kind === "error" && canRetryInput(b.turnId) ? () => void retryInput(b.turnId) : undefined}

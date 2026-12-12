@@ -76,7 +76,7 @@ for (const mode of ["user", "developer"] as const) {
         const url = new URL(route.request().url())
         if (url.searchParams.has("work_from")) {
           expansionRequests++
-          if (failExpansion) {
+          if (failExpansion && Number(url.searchParams.get("work_through")) > Number(url.searchParams.get("work_from"))) {
             failExpansion = false
             return route.fulfill({ status: 500, json: { error: "Fixture failure" } })
           }
@@ -175,6 +175,12 @@ for (const mode of ["user", "developer"] as const) {
       })
       expect(order[0]).toBeGreaterThanOrEqual(0)
       expect(order.slice(1).every((at, i) => at > order[i])).toBe(true)
+      if (mode === "user") {
+        const delegated = transcript.getByTestId("work-fold").filter({ hasText: /Thought.*105 tools/ })
+        await expect(delegated).toHaveAttribute("aria-expanded", "false")
+        expect(failExpansion).toBe(true)
+        await delegated.click()
+      }
 
       // A failed expansion can retry the same range and render the existing
       // thought and tool rows when the detail arrives.

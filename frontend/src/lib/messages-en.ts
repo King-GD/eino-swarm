@@ -441,6 +441,8 @@ export const en = {
   "transcript.workFoldTool": "1 tool",
   "transcript.workFoldTools": "{n} tools",
   "transcript.workFoldBoth": "Thought · {tools}",
+  "transcript.workReturned": "Returned",
+  "transcript.workFailures": "Includes failed calls",
   "transcript.continue": "Continue",
   "transcript.stop": "Stop",
   "transcript.continueAria": "Continue for more tool rounds",

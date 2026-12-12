@@ -1,4 +1,4 @@
-import { ChevronRight, Loader2 } from "lucide-react"
+import { ChevronRight, CircleAlert, Loader2, Wrench } from "lucide-react"
 import { useMemo, useState, type ReactNode } from "react"
 
 import { ProcessRows } from "./process-rows"
@@ -16,6 +16,7 @@ import { useT, type Translate } from "@/lib/use-t"
 import { useHistoryWork } from "@/lib/use-history-work"
 import { useApp } from "@/store/app"
 import {
+  blocksActivity,
   foldTurnItems,
   formatWorkTicker,
   isOmittedBlock,
@@ -24,6 +25,7 @@ import {
   workFoldStats,
   workTickerFrames,
   type WorkFoldStats,
+  type WorkTickerFrame,
 } from "@/lib/work-fold"
 
 const EMPTY_REVEAL = new Set<string>()
@@ -31,6 +33,7 @@ const EMPTY_REVEAL = new Set<string>()
 export interface SharedTurnFold {
   items?: ReturnType<typeof foldTurnItems>
   standaloneActivity?: boolean
+  onInspect?: () => void
   open: boolean
   setOpen: (open: boolean) => void
 }
@@ -59,30 +62,28 @@ export function TurnBlockList({
   const view = mode ?? stored
   const items = useMemo(() => foldTurnItems(blocks, view), [blocks, view])
   const processItems = shared?.items ?? items
-  const liveAt = liveWorkIndex(processItems, running)
-  const planningTail = planningTailAfterAnswer(processItems, running)
-  const liveItem = processItems[liveAt]
-  const elapsed = activity && <Heartbeat {...activity} inline />
+  const live = running && shared?.standaloneActivity !== false
+  const liveAt = liveWorkIndex(items, live)
+  const planningTail = planningTailAfterAnswer(processItems, live)
+  const tail = processItems.at(-1)
+  const blocked = tail?.type === "block" && blocksActivity(tail.block)
+  const liveItem = items[liveAt]
+  const elapsed = live && activity && <Heartbeat {...activity} inline />
   const t = useT()
-  const [liveOpen, setLiveOpen] = useState(true)
   const [historyOpen, setHistoryOpen] = useState(false)
   const turnFold = view === "user" && (running || Boolean(completedAnswer || completedWithoutAnswer))
-  // Until completion, the last piece of prose may be the final answer. Once
-  // another action follows it, it belongs to the execution history.
-  const tail = processItems.at(-1)
-  const visibleAnswer = completedAnswer ?? (running && tail?.type === "block" && tail.block.kind === "answer" ? tail.block.id : undefined)
   const isProcess = (item: typeof items[number]) =>
-    item.type === "work" || !keepOutsideProcess(item.block, visibleAnswer)
+    item.type === "work" || (!(running && item.block.kind === "answer") && !keepOutsideProcess(item.block, completedAnswer))
   const first = turnFold ? processItems.find(isProcess) : undefined
   const anchor = first?.type === "work" ? first.blocks[0].id : first?.block.id
-  const opened = shared?.open ?? (running ? liveOpen : historyOpen)
+  const opened = shared?.open ?? historyOpen
   const needle = findQuery?.trim().toLowerCase()
-  const found = turnFold && Boolean(needle && processItems.some((item) => isProcess(item) &&
-    (item.type === "work"
-      ? item.blocks.some((block) => matchesProcessFind(block, needle, revealIds, t.locale))
-      : matchesProcessFind(item.block, needle, revealIds, t.locale))))
-  const expanded = opened || found
-  const setOpen = shared?.setOpen ?? (running ? setLiveOpen : setHistoryOpen)
+  const matches = (block: Block) => Boolean(needle && matchesProcessFind(block, needle, revealIds, t.locale))
+  const found = turnFold && !running && Boolean(needle && processItems.some((item) => isProcess(item) &&
+    (item.type === "work" ? item.blocks.some(matches) : matches(item.block))))
+  const expanded = running || opened || found
+  const onlyGroup = processItems.filter((item) => item.type === "work").length === 1
+  const setOpen = shared?.setOpen ?? setHistoryOpen
   const frame = liveItem?.type === "work" ? workTickerFrames(liveItem.blocks, running, t.locale)[0] : undefined
   const seconds = elapsedMs !== undefined && Number.isFinite(elapsedMs) && elapsedMs >= 0
     ? Math.round(elapsedMs / 1000) : undefined
@@ -92,7 +93,7 @@ export function TurnBlockList({
       ? t("transcript.processSeconds", { n: String(seconds) })
       : t("transcript.processMinutesSeconds", { m: String(Math.floor(seconds / 60)), s: String(seconds % 60) })
   }
-  const renderItem = (item: typeof items[number], inline: boolean) => {
+  const renderItem = (item: typeof items[number]) => {
     if (item.type === "block") {
       const { block } = item
       const message = block.kind === "user" || block.kind === "answer"
@@ -105,15 +106,22 @@ export function TurnBlockList({
       (single.kind === "reasoning" ||
         (single.kind === "tool" &&
           single.tool?.name !== "spawn_agent" &&
+          !(single.tool?.name === "generate_image" && single.tool.pending) &&
           single.tool?.name !== "close_agent"))
     ) {
-      return <div key={single.id} data-testid="single-work" data-slot="single-work" className="relative min-w-0 pl-[var(--work-rail-pad,0px)] before:absolute before:inset-y-1 before:left-px before:border-l-[length:var(--work-rail,0px)] before:border-dashed before:border-border">{renderBlock(single)}</div>
+      return <div key={single.id} data-testid="single-work" data-slot="single-work" className="relative min-w-0 pl-[var(--work-rail-pad,0px)] before:absolute before:inset-y-1 before:left-px before:border-l-[length:var(--work-rail,0px)] before:border-dashed before:border-border">{renderBlock(single, item === liveItem ? elapsed : undefined)}</div>
     }
+    const deferred = single?.historyWork
+    const singleDetail = deferred && deferred.tools + Number(deferred.thinking) === 1
+    const inline = turnFold && !running && (onlyGroup || Boolean(singleDetail))
     return (
       <WorkFold
         key={item.blocks[0]?.id ?? "work"}
         blocks={item.blocks}
-        reveal={item.blocks.some((b) => revealIds.has(b.id))}
+        frame={item === liveItem ? frame : undefined}
+        elapsed={item === liveItem ? elapsed : undefined}
+        onInspect={shared?.onInspect}
+        reveal={item.blocks.some(matches) || item.blocks.some((block) => revealIds.has(block.id))}
         inline={inline}
         searchOnly={inline && !opened}
         findQuery={findQuery}
@@ -125,27 +133,27 @@ export function TurnBlockList({
   for (let i = 0; i < items.length; i++) {
     const item = items[i]
     if (!turnFold || !isProcess(item)) {
-      rows.push(renderItem(item, false))
+      rows.push(renderItem(item))
       continue
     }
     const id = item.type === "block" ? item.block.id : item.blocks[0].id
-    if (id === anchor) {
+    if (id === anchor && !running) {
       rows.push(<Disclosure key="process-heading" open={expanded} onOpenChange={setOpen}
-        testId={running ? "work-fold" : "turn-process"} className={running ? "wb-thread-work wb-live-work" : "wb-thread-work"}
-        summary={running ? <>
-          <Loader2 aria-hidden className="size-3.5 shrink-0 animate-spin" />
-          <SwapLine itemKey={frame?.id ?? "process"} text={frame ? formatWorkTicker(frame, t) : t(planningTail ? "transcript.planningMoves" : "transcript.processDetails")} active />
-          {elapsed}
-          <ChevronRight aria-hidden className={cn("ml-auto size-3.5 shrink-0 motion-safe:transition-transform", expanded && "rotate-90")} />
-        </> : <><ChevronRight aria-hidden className={cn("size-3.5 motion-safe:transition-transform", expanded && "rotate-90")} />{label}</>} />)
+        testId="turn-process" className="wb-thread-work"
+        summary={<><ChevronRight aria-hidden className={cn("size-3.5 motion-safe:transition-transform", expanded && "rotate-90")} />{label}</>} />)
     }
     const start = i
     while (i + 1 < items.length && isProcess(items[i + 1])) i++
-    rows.push(<ProcessRows key={id} open={expanded}>{items.slice(start, i + 1).map((row) => renderItem(row, true))}</ProcessRows>)
+    rows.push(<ProcessRows key={id} open={expanded}>{items.slice(start, i + 1).map(renderItem)}</ProcessRows>)
   }
   return <div className="contents">
     {rows}
-    {activity && !first && shared?.standaloneActivity !== false && <Heartbeat {...activity} />}
+    {planningTail && view === "user" ? (
+      <div data-testid="planning-tail" data-find-ignore="" className="wb-heartbeat text-xs">
+        <Loader2 aria-hidden className="size-3.5 animate-spin" />
+        {t("transcript.planningMoves")}{elapsed}
+      </div>
+    ) : activity && !first && live && !(view === "user" && blocked) && <Heartbeat {...activity} />}
   </div>
 }
 
@@ -173,6 +181,9 @@ function keepOutsideProcess(block: Block, visibleAnswer?: string) {
 
 export function WorkFold({
   blocks,
+  frame,
+  elapsed,
+  onInspect,
   reveal,
   inline = false,
   searchOnly = false,
@@ -180,6 +191,9 @@ export function WorkFold({
   renderBlock,
 }: {
   blocks: Block[]
+  frame?: WorkTickerFrame
+  elapsed?: ReactNode
+  onInspect?: () => void
   reveal?: boolean
   inline?: boolean
   searchOnly?: boolean
@@ -207,14 +221,27 @@ export function WorkFold({
   return (
     <Disclosure
       open={expanded}
-      onOpenChange={setLocalOpen}
+      onOpenChange={(open) => {
+        if (open) onInspect?.()
+        setLocalOpen(open)
+      }}
       failed={stats.failed}
-      className={inline ? undefined : "wb-thread-work"}
+      summaryClassName={stats.failed && frame && !frame.failed ? "text-muted-foreground hover:text-foreground" : undefined}
+      className={inline ? undefined : cn("wb-thread-work", frame && "wb-live-work")}
       testId="work-fold"
       summary={inline ? null :
         <>
-          <ChevronRight aria-hidden className={cn("size-3.5 shrink-0 opacity-60 transition-transform", expanded && "rotate-90")} />
-          <span className={cn("min-w-0 flex-1 truncate", chromeTypeClass)}>{foldLabel(stats, t)}</span>
+          {frame ? <Loader2 aria-hidden className="size-3.5 shrink-0 animate-spin" /> :
+            !stats.failed && <Wrench aria-hidden className="size-3.5 shrink-0" />}
+          {frame ? <SwapLine key={t.locale} itemKey={frame.id} text={formatWorkTicker(frame, t)} active={!frame.failed}
+            minInterval={frame.kind === "cloud" && frame.pending && !frame.failed ? 900 : 0} /> :
+            <span className={cn("min-w-0 truncate", chromeTypeClass)}>{foldLabel(stats, t)}</span>}
+          {stats.failed && <>
+            <CircleAlert aria-hidden className="size-3.5 shrink-0 text-destructive" />
+            <span className="sr-only">{t("transcript.workFailures")}</span>
+          </>}
+          {elapsed}
+          <ChevronRight aria-hidden className={cn("size-3.5 shrink-0 opacity-60 motion-safe:transition-transform", expanded && "rotate-90")} />
         </>
       }
     >

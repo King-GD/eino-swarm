@@ -15,8 +15,9 @@ findings into the project graph. See
 Paste an image to send it with your message to the conversation model.
 With an authorized gateway image model, ask chat to draw or type `/image`
 followed by a description. Open or save the finished image from the conversation.
-In the desktop and Web transcript, scroll up for earlier messages and open
-older work folds to read their details. See [Using zwai](docs/USAGE.md).
+In desktop and Web chat, follow the live activity line between replies.
+When the turn finishes, open the elapsed time to review its steps.
+See [Using zwai](docs/USAGE.md).
 
 ```
 ┌───────────────┬─────────────────────────────────┬──────────────────┐
