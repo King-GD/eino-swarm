@@ -80,11 +80,9 @@ export function foldTurnItems(
 
   const items: TurnItem[] = []
   let group: Block[] = []
+  let boundary = "start"
   const flush = () => {
     if (group.length === 0) return
-    const previous = items.at(-1)
-    const boundary = previous?.type === "block" && (previous.block.kind !== "user" || items.length > 1)
-      ? previous.block.id : "start"
     const key = group[0].historyWork ? group[0].id : `work-after:${boundary}`
     items.push({ type: "work", blocks: group, key })
     group = []
@@ -96,6 +94,9 @@ export function foldTurnItems(
       return
     }
     flush()
+    if (items.at(-1)?.type === "work" || (block.kind !== "user" && block.kind !== "steer")) {
+      boundary = block.id
+    }
     items.push({ type: "block", block })
   })
   flush()

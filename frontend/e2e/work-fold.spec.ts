@@ -286,6 +286,35 @@ async function replayActivity(page: Page) {
   }, events)
 }
 
+test("keeps the inspected tools open when the manager reads an earlier steer", async ({ page }) => {
+  const emit = await replayActivity(page)
+  await freshConversation(page)
+  await expect(page.locator("html")).toHaveAttribute("data-activity-ready", "true")
+  await emit(
+    { seq: 1, kind: "user_message", text: "Review records" },
+    { seq: 2, kind: "steer", role: "human", text: "Include adjustments" },
+    { seq: 3, kind: "tool_call", tool_call_id: "first", text: 'read({"file_path":"summary.csv"})' },
+    { seq: 4, kind: "tool_call", tool_call_id: "second", text: 'read({"file_path":"changes.csv"})' },
+  )
+  const transcript = page.getByTestId("transcript")
+  const group = transcript.getByTestId("work-fold")
+  await expect(transcript.getByTestId("queued-steers")).toContainText("Include adjustments")
+  await group.press("Space")
+  await expect(group).toHaveAttribute("aria-expanded", "true")
+  await emit(
+    { seq: 5, kind: "tool_result", tool_call_id: "first", text: "Ready" },
+    { seq: 6, kind: "tool_result", tool_call_id: "second", text: "Ready" },
+    { seq: 7, kind: "steer_consumed", text: "2" },
+  )
+  await expect(transcript.getByTestId("steer")).toContainText("Include adjustments")
+  await expect(transcript.getByTestId("queued-steers")).toHaveCount(0)
+  await expect(group).toBeFocused()
+  await expect(group).toHaveAttribute("aria-expanded", "true")
+  await expect(transcript.getByRole("button", { name: /summary\.csv/ })).toBeVisible()
+  await page.keyboard.press("Space")
+  await expect(group).toHaveAttribute("aria-expanded", "false")
+})
+
 test("keeps the keyboard disclosure open through the first worker and its spawn receipt", async ({ page }) => {
   const emit = await replayActivity(page)
   await freshConversation(page)

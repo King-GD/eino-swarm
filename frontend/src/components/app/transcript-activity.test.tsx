@@ -26,6 +26,33 @@ function transcript(events: SwarmEvent[], findQuery = "") {
 }
 
 describe("compact turn activity", () => {
+  it("preserves an inspected group after commentary but separates work across a consumed steer", () => {
+    const events = [
+      event(1, "user_message", "Review"),
+      event(2, "agent_message", "Comparing records"),
+      { ...event(3, "steer", "Include adjustments"), role: "human" },
+      event(4, "tool_call", "read({})", "first"),
+      event(5, "tool_call", "read({})", "second"),
+      { ...event(6, "steer", "Check dates"), role: "human" },
+      event(7, "tool_call", "read({})", "third"),
+      event(8, "tool_call", "read({})", "fourth"),
+    ]
+    const view = render(transcript(events))
+    const group = screen.getByTestId("work-fold")
+    group.focus()
+    fireEvent.click(group)
+    events.push(event(9, "steer_consumed", "3"), event(10, "steer_consumed", "6"))
+    view.rerender(transcript(events))
+    const groups = screen.getAllByTestId("work-fold")
+    expect(groups).toHaveLength(2)
+    expect(groups[0]).toHaveFocus()
+    expect(groups[0]).toHaveAttribute("aria-expanded", "true")
+    expect(groups[1]).toHaveAttribute("aria-expanded", "false")
+    fireEvent.click(groups[1])
+    expect(groups[0]).toHaveAttribute("aria-expanded", "true")
+    expect(groups[1]).toHaveAttribute("aria-expanded", "true")
+  })
+
   it("keeps the active tool and clock visible when a parallel call schedules a future wake", () => {
     const events = [
       event(1, "user_message", "Review"),
