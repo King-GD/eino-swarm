@@ -3642,6 +3642,14 @@ model receives the Host credential or the user's default Gateway Key.
 For a Gateway `504 fetch_timeout`, the Desktop tool returns a sanitized result
 under the same function call ID and the agent can continue the model turn.
 
+Cloud page reads strip the text directive from the destination before the
+Desktop Web request. A single URL-encoded text literal may select a passage
+that would otherwise fall between the standard head and tail cuts. The client
+retains context around the first exact, case-sensitive occurrence in returned
+Markdown, within the existing tool budget. The output marks gaps. A missing
+passage in a truncated result cannot prove absence from the document. This
+does not change tool arguments in conversation history or the local executor.
+
 The PC global preference defaults to automatic account/cloud or anonymous/local.
 Each conversation can override it. New turns capture the selected preference
 in their durable row and use that snapshot for worker/parked/restart toolsets;

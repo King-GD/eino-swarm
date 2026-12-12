@@ -1075,6 +1075,12 @@ and affected scenarios; the detailed requirements and evidence below remain auth
 
 ## Account Web execution (`F-130`, `F-170`, `F-211`, `C-006`, `C-009`)
 
+`internal/tools/cloud_web_fragment_test.go` exercises the registered cloud
+page tool against a loopback server. Verify the requested text directive
+stays out of the HTTP payload, the middle passage and its context survive
+the rune limit, and ordinary, invalid and unmatched inputs retain the
+standard result handling. Run `go test -race ./internal/tools -run 'Test(CloudFetchKeepsMiddle|CloudPageFocus|PageDirectives)'`.
+
 `internal/tools/cloud_web*_test.go` drives actual HTTP fixtures to distinguish
 anonymous/local, signed-in automatic/cloud and explicit local selection. It
 asserts the original tool schemas, Search summary projection, render/browser

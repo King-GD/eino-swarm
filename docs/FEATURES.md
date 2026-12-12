@@ -170,6 +170,8 @@ This is the current user-facing capability map. The code and tests named below a
 - 联网工具执行位置：`web_search`／`web_fetch` 保持普通函数名、参数、开关、结果截断和工具 Trace；默认 `auto` 在当前 Gateway 账号授权后走该服务器云端，匿名走本机。设置可显式选本机或云端；云端拒绝／失败不重跑本地。Host 凭据仅在 Go 后端调用专用云工具路由，不进入 renderer、模型或普通推理 API；旧授权缺少服务端精确 Key 绑定时要求重新登录。关联 `C-006`、`C-009`；证据：`internal/tools/cloud_web.go`、`internal/tools/cloud_web_test.go`、`internal/tools/cloud_web_response_test.go`、`internal/engine/web_execution_test.go`。
 - 桌面/Web 的 `memory add/replace/remove` 工具行复用 edit 的默认折叠、增删行数和红绿差异视图，展开只显示本次条目变更。新成功回执保存完整 before/after，旧记录缺快照时明确标注请求片段预览；失败保留错误和请求，重复添加显示未变化。关联 `C-025`；证据：`internal/memory/tool_result_test.go`、`frontend/src/lib/memory-diff.ts`、`frontend/src/components/app/tool-row.test.tsx`、`frontend/e2e/memory-diff.spec.ts`。
 
+- 云端 `web_fetch` 支持在 URL 末尾使用 `#:~:text=` 加一段经过 URL 编码的文本。长页在常规截断时会保留首个精确匹配附近的上下文，并标明省略处。按 Markdown 区分大小写，不支持范围选择。定位指令不会随网页请求发送，原始工具参数仍可出现在对话记录中。若未匹配、预算不足或网页较短，沿用原有处理。截断后未见某段文字时，仍须保留未核实状态。验证见 `internal/tools/cloud_web_fragment_test.go`。
+
 - 本地执行的 `web_fetch` 默认先 HTTP；识别带 DataDome 信号的 401/403 后，沿已有浏览器渲染路径尝试一次并保留工具代理。普通授权错误不升级，渲染失败或仍为挑战页返回失败；不保证真实站点可访问。入口与验证：`internal/tools/tools.go`、`internal/tools/webfetch_upgrade_test.go`；配置见 `docs/CONFIG.md`。
 
 - 桌面/Web 的 `skill_manage patch` 工具行默认折叠，显示新增／删除行数；展开后按差异展示原始修改前后文本，支持纯删除和再次收起。实时与历史重放使用该次调用参数，失败仍保留原错误及尝试的修改。证据：`frontend/src/lib/edit-diff.ts`、`frontend/src/lib/tool-view.ts`、`frontend/src/components/app/tool-row.test.tsx`、`frontend/e2e/skill-patch.spec.ts`。
