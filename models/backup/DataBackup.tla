@@ -3,7 +3,8 @@ EXTENDS Naturals
 
 (* One data directory can be replaced only while it is idle. A backup may
    also start while work is still active when that work is recorded as
-   omitted from the snapshot; the work itself keeps running. A failed full
+   omitted from the snapshot; the work itself keeps running or saving its
+   terminal result. Runtime release precedes that final write. A failed full
    restore puts the snapshot back and does not advance the generation. A
    project restore cannot take an identity another project already owns.
    The switches remove those guards so TLC can show the invariant that
@@ -11,6 +12,7 @@ EXTENDS Naturals
 
 CONSTANTS
     AllowWhileBusy,
+    IgnoreFinalizingWork,
     SkipRollback,
     AllowForeignIdentity
 
@@ -21,44 +23,51 @@ vars == <<work, phase, generation, snapshot, foreign, heldGeneration, omitted>>
 
 Phases == {"idle", "backup", "restore"}
 Snapshots == {"current", "restored", "lost"}
+BusyStages == {"running", "finishing"}
+TrackedWork == work = "running" \/ (work = "finishing" /\ ~IgnoreFinalizingWork)
 
 Init ==
-    /\ work = FALSE
+    /\ work = "none"
     /\ phase = "idle"
     /\ generation = 0
     /\ snapshot = "current"
     /\ foreign = FALSE
     /\ heldGeneration = 0
-    /\ omitted = FALSE
+    /\ omitted = "none"
 
 TypeOK ==
-    /\ work \in BOOLEAN
+    /\ work \in BusyStages \cup {"none", "settled"}
     /\ phase \in Phases
     /\ generation \in 0..2
     /\ snapshot \in Snapshots
     /\ foreign \in BOOLEAN
     /\ heldGeneration \in 0..2
-    /\ omitted \in BOOLEAN
+    /\ omitted \in BusyStages \cup {"none"}
 
 CanEnter ==
     \/ AllowWhileBusy
-    \/ (phase = "idle" /\ ~work)
+    \/ (phase = "idle" /\ ~TrackedWork)
 
 SetBusy ==
     /\ phase = "idle"
-    /\ ~work
-    /\ work' = TRUE
+    /\ work \in {"none", "settled"}
+    /\ work' = "running"
     /\ UNCHANGED <<phase, generation, snapshot, foreign, heldGeneration, omitted>>
 
-ClearBusy ==
-    /\ work
-    /\ work' = FALSE
+ReleaseRuntime ==
+    /\ work = "running"
+    /\ work' = "finishing"
+    /\ UNCHANGED <<phase, generation, snapshot, foreign, heldGeneration, omitted>>
+
+PersistTerminal ==
+    /\ work = "finishing"
+    /\ work' = "settled"
     /\ UNCHANGED <<phase, generation, snapshot, foreign, heldGeneration, omitted>>
 
 StartBackup ==
     /\ CanEnter
     /\ phase' = "backup"
-    /\ omitted' = FALSE
+    /\ omitted' = "none"
     /\ UNCHANGED <<work, generation, snapshot, foreign, heldGeneration>>
 
 (* The product choice: leave the running work out of this snapshot and
@@ -66,16 +75,16 @@ StartBackup ==
    path that copies or replaces while work is still inside the snapshot. *)
 StartBackupSkipping ==
     /\ phase = "idle"
-    /\ work
+    /\ TrackedWork
     /\ ~AllowWhileBusy
     /\ phase' = "backup"
-    /\ omitted' = TRUE
+    /\ omitted' = work
     /\ UNCHANGED <<work, generation, snapshot, foreign, heldGeneration>>
 
 FinishBackup ==
     /\ phase = "backup"
     /\ phase' = "idle"
-    /\ omitted' = FALSE
+    /\ omitted' = "none"
     /\ UNCHANGED <<work, generation, snapshot, foreign, heldGeneration>>
 
 StartRestore ==
@@ -83,7 +92,7 @@ StartRestore ==
     /\ phase' = "restore"
     /\ heldGeneration' = generation
     /\ snapshot' = "current"
-    /\ omitted' = FALSE
+    /\ omitted' = "none"
     /\ UNCHANGED <<work, generation, foreign>>
 
 FailRestore ==
@@ -113,7 +122,8 @@ ApplyProject ==
 
 Next ==
     \/ SetBusy
-    \/ ClearBusy
+    \/ ReleaseRuntime
+    \/ PersistTerminal
     \/ StartBackup
     \/ StartBackupSkipping
     \/ FinishBackup
@@ -125,8 +135,8 @@ Next ==
 Spec == Init /\ [][Next]_vars
 
 RestoringImpliesIdle ==
-    /\ (phase = "restore" => ~work)
-    /\ (phase = "backup" => ~work \/ omitted)
+    /\ (phase = "restore" => work \notin BusyStages)
+    /\ (phase = "backup" => work \notin BusyStages \/ omitted # "none")
 
 SnapshotNeverLost ==
     /\ snapshot /= "lost"
@@ -136,6 +146,8 @@ ForeignUnchanged == ~foreign
 
 NeverCommitted == generation = 0
 
-NeverOmitted == omitted = FALSE
+NeverOmitted == omitted = "none"
+NeverRestoreAfterFinish == ~(work = "settled" /\ phase = "restore")
+NeverOmitFinalizing == omitted # "finishing"
 
 =============================================================================

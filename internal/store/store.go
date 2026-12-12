@@ -183,18 +183,29 @@ func (s *Store) maxSeq(model any, column, threadID string) int64 {
 
 // CreateThread inserts a new conversation, filling in the id and timestamps.
 func (s *Store) CreateThread(t *Thread) error {
-	if t.ID == "" {
-		t.ID = NewID("th_")
-	}
-	now := time.Now().UTC()
-	t.CreatedAt, t.UpdatedAt, t.LastActiveAt = now, now, now
-	if err := s.db.Create(t).Error; err != nil {
-		return fmt.Errorf("store: create thread: %w", err)
+	if err := insertThreadRow(s.db, t); err != nil {
+		return err
 	}
 	if err := s.IndexThread(t.ID); err != nil {
 		return err
 	}
 	return s.bumpProject(t.ProjectID)
+}
+
+func insertThreadRow(db *gorm.DB, t *Thread) error {
+	if t.ID == "" {
+		t.ID = NewID("th_")
+	}
+	now := time.Now().UTC()
+	t.CreatedAt, t.UpdatedAt, t.LastActiveAt = now, now, now
+	result := db.Create(t)
+	if result.Error != nil {
+		return fmt.Errorf("store: create thread: %w", result.Error)
+	}
+	if result.RowsAffected != 1 {
+		return fmt.Errorf("store: create thread wrote %d rows", result.RowsAffected)
+	}
+	return nil
 }
 
 // GetThread loads one conversation.

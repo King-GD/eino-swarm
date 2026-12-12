@@ -385,8 +385,12 @@ func (s *Server) fail(c *gin.Context, err error) {
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "update_busy"})
 	case errors.Is(err, engine.ErrSkippedBusy):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "skipped_busy"})
+	case errors.Is(err, store.ErrScheduleFireChanged):
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "schedule_changed"})
 	case errors.Is(err, engine.ErrIdle):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "idle"})
+	case errors.Is(err, engine.ErrInvalidContinueTarget):
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error(), "code": "bad_request"})
 	case errors.Is(err, engine.ErrDeliveryTurnChanged):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "delivery_turn_changed"})
 	case errors.Is(err, engine.ErrInvalidDelivery):

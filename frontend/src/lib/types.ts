@@ -308,6 +308,8 @@ export interface Followup {
   created_at: string
 }
 
+export type ContinueTarget = { turnId: string; pauseId: string }
+
 export interface ThreadStatus {
   thread_id?: string
   running: boolean
@@ -323,6 +325,7 @@ export interface ThreadStatus {
   /** True while the manager is paused at its tool-round cap waiting for the
    *  human to extend the turn. Still `running`. */
   awaiting_continue?: boolean
+  continue_pause_id?: string
   /** True while ask_user is blocked waiting for the human. Still `running`. */
   awaiting_answer?: boolean
   /** True while auto-compact is rewriting the next prompt. Still `running`.

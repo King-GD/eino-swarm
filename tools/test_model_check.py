@@ -41,6 +41,17 @@ def family_cases(model: mc.Model) -> list[mc.Case]:
 
 
 class CaseTable(unittest.TestCase):
+    def test_main_flow_composition_models_remain_in_the_full_suite(self):
+        for name, filename in (
+            ("schedule-fire-admission", "ScheduleFireAdmission.tla"),
+            ("one-shot-busy-boundary", "OneShotBusyBoundary.tla"),
+            ("human-continue-target", "HumanContinueTarget.tla"),
+            ("idle-work-admission", "IdleWorkAdmission.tla"),
+            ("client-turn-progress", "ClientTurnProgress.tla"),
+        ):
+            with self.subTest(model=name):
+                self.assertEqual(mc.MODELS[name].spec.name, filename)
+
     def test_schedule_failure_models_remain_in_the_full_suite(self):
         for name, filename in (("schedule-report-final", "ScheduleReportFinal.tla"),
                                ("scheduled-check-correction", "ScheduledCheckCorrection.tla")):

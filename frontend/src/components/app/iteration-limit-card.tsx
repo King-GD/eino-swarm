@@ -11,11 +11,17 @@ export function IterationLimitCard({ block }: { block: Block }) {
   // The composer follows this server flag. The folded transcript can be idle
   // while the turn is still owned, and a decline is stored before that flag
   // clears. Either one used to paint the idle sentence over a live turn.
-  const live = useApp((s) => s.status.running)
-  const { limit = 0, extendBy = 0, continued, reason, automaticResume } = block.confirm ?? {}
+  const status = useApp((s) => s.status)
+  const live = status.running
+  const { limit = 0, extendBy = 0, continued, reason, automaticResume, waitId, pauseId = waitId } = block.confirm ?? {}
   const collection = reason === "workers_uncollected"
   const deferred = reason === "classification_deferred"
-  const open = Boolean(block.confirm?.pending && live)
+  const open = Boolean(block.confirm?.pending && live && status.awaiting_continue !== false &&
+    (!status.turn_id || status.turn_id === block.turnId) &&
+    (!status.continue_pause_id || status.continue_pause_id === pauseId))
+  const submit = (proceed: boolean) => pauseId && block.turnId
+    ? extendTurn(proceed, { turnId: block.turnId, pauseId })
+    : extendTurn(proceed)
   const closing = collection && live && block.confirm?.pending === false && !continued
   // The slice already offered was copied when the pause started. Saving a new
   // cap changes the next pause, so a continued card does not repeat the link.
@@ -37,9 +43,9 @@ export function IterationLimitCard({ block }: { block: Block }) {
       {open ? (
         <div className="mt-3 flex gap-2">
           <Button size="sm" aria-label={t(collection ? "transcript.collectionContinue" : deferred ? "transcript.deferredContinueAria" : "transcript.continueAria")}
-            onClick={() => void extendTurn(true)}>{t("transcript.continue")}</Button>
+            onClick={() => void submit(true)}>{t("transcript.continue")}</Button>
           <Button size="sm" variant="outline" aria-label={t(collection ? "transcript.collectionStop" : deferred ? "transcript.deferredStopAria" : "transcript.stopAria")}
-            onClick={() => void extendTurn(false)}>{t("transcript.stop")}</Button>
+            onClick={() => void submit(false)}>{t("transcript.stop")}</Button>
         </div>
       ) : !collection && !deferred ? (
         <p className="mt-2 text-[13px] text-muted-foreground">

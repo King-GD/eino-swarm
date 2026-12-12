@@ -9,7 +9,7 @@ import (
 )
 
 func TestIdleShutdownRefusesBothNewAndAlreadyReservedShells(t *testing.T) {
-	h := newHarness(t)
+	h := newIdleWorkHarness(t)
 	reserved := h.json(http.MethodPost, "/api/presence", map[string]any{"surface": "desktop"}, http.StatusOK)
 	if !h.app.Server.TryIdleShutdown() {
 		t.Fatal("an unconnected reservation must not pin the engine")

@@ -69,6 +69,8 @@ type Engine struct {
 	nextSub          int
 	restart          restartState
 	startupRestoring bool
+	idleStopping     bool
+	admissionEpoch   uint64
 	// backupRunning is the exclusive backup or restore. New turns, schedule
 	// fires and another transfer wait until it finishes; the data directory
 	// is being snapshotted or replaced. backupGen drops a progress report
@@ -142,10 +144,11 @@ type Engine struct {
 	// Separate from scheduler time and actual request-duration telemetry.
 	answerRecoveryClock timing.Clock
 
-	schedMu   sync.Mutex
-	schedStop chan struct{}
-	schedWG   sync.WaitGroup
-	fireMu    sync.Mutex
+	schedMu       sync.Mutex
+	schedStop     chan struct{}
+	schedWG       sync.WaitGroup
+	fireMu        sync.Mutex
+	oneShotClaims map[string]string // schedule ID to the preparing run ID, guarded by fireMu
 
 	index ThreadIndex
 
@@ -292,6 +295,27 @@ func (e *Engine) CreateThread(title, providerID, projectID string) (*store.Threa
 }
 
 func (e *Engine) createThread(title, providerID, projectID string, persist func(*store.Thread) error) (*store.Thread, error) {
+	e.workspaceMu.Lock()
+	defer e.workspaceMu.Unlock()
+	th, err := e.prepareThread(title, providerID, projectID)
+	if err != nil {
+		return nil, err
+	}
+	if err := persist(th); err != nil {
+		if _, lookupErr := e.store.GetThread(th.ID); errors.Is(lookupErr, store.ErrNotFound) {
+			if path, pathErr := e.validatedTaskWorkspace(th); pathErr == nil {
+				return nil, errors.Join(err, os.RemoveAll(path))
+			}
+		}
+		return nil, err
+	}
+	e.reindex(th.ID)
+	return th, nil
+}
+
+// prepareThread creates the task directory. The caller holds workspaceMu and
+// owns cleanup until the thread is inserted.
+func (e *Engine) prepareThread(title, providerID, projectID string) (*store.Thread, error) {
 	if providerID != "" && e.pool.OfficialOnly() {
 		if err := e.pool.ValidateConversationSelection(providerID, ""); err != nil {
 			return nil, err
@@ -304,8 +328,6 @@ func (e *Engine) createThread(title, providerID, projectID string, persist func(
 		return nil, err
 	}
 	projectID = strings.TrimSpace(projectID)
-	e.workspaceMu.Lock()
-	defer e.workspaceMu.Unlock()
 	var project *store.Project
 	if projectID != "" {
 		p, err := e.store.GetProject(projectID)
@@ -334,16 +356,23 @@ func (e *Engine) createThread(title, providerID, projectID string, persist func(
 	if err := e.initTaskWorkspace(th, project); err != nil {
 		return nil, fmt.Errorf("engine: create workspace: %w", err)
 	}
-	if err := persist(th); err != nil {
-		if _, lookupErr := e.store.GetThread(th.ID); errors.Is(lookupErr, store.ErrNotFound) {
-			if path, pathErr := e.validatedTaskWorkspace(th); pathErr == nil {
-				return nil, errors.Join(err, os.RemoveAll(path))
-			}
-		}
-		return nil, err
-	}
-	e.reindex(th.ID)
 	return th, nil
+}
+
+func (e *Engine) discardPreparedThread(th *store.Thread) {
+	e.workspaceMu.Lock()
+	defer e.workspaceMu.Unlock()
+	if _, err := e.store.GetThread(th.ID); !errors.Is(err, store.ErrNotFound) {
+		return
+	}
+	e.closeRuntime(th.ID)
+	path, err := e.validatedTaskWorkspace(th)
+	if err == nil {
+		err = os.RemoveAll(path)
+	}
+	if err != nil {
+		e.log.Warn("could not remove a rejected schedule workspace", "thread", th.ID, "err", err)
+	}
 }
 
 // logPersistFailure keeps storage faults visible. Workers and a finishing turn
@@ -521,7 +550,8 @@ type Status struct {
 	// AwaitingContinue is true when the manager hit its tool-round cap and
 	// the turn is paused for the human to extend it. The turn is still
 	// running: a second request is steering, not a new turn.
-	AwaitingContinue bool `json:"awaiting_continue,omitempty"`
+	AwaitingContinue bool   `json:"awaiting_continue,omitempty"`
+	ContinuePauseID  string `json:"continue_pause_id,omitempty"`
 	// AwaitingAnswer is true when ask_user is blocked waiting for the human.
 	// Same rule as AwaitingContinue: the turn is still running.
 	AwaitingAnswer bool `json:"awaiting_answer,omitempty"`

@@ -130,6 +130,28 @@ class Model:
 MODELS = {
     m.name: m
     for m in (
+        Model("schedule-fire-admission", ROOT / "models" / "scheduling" / "ScheduleFireAdmission.tla",
+              ("StaleClaim", "StaleSkip", "SplitClaim", "SplitSkip", "IgnoreLimit", "IgnoreDeadline"),
+              ("TypeOK", "ClaimOwnsObservedSchedule", "SkipOwnsObservedSchedule",
+               "NoClaimOnFailedAdvance", "NoAdvanceOnFailedSkipReceipt", "RespectsRunLimit", "RespectsDeadline"), ()),
+        Model("one-shot-busy-boundary", ROOT / "models" / "scheduling" / "OneShotBusyBoundary.tla",
+              ("ConsumeOnClaim", "RearmAfterCancel", "RearmOverCapacity", "KeepClaimOnRestart"),
+              ("TypeOK", "BusyDoesNotConsumeOneShot", "CancellationSurvivesBusy", "WithinScheduleCapacity",
+               "RestartReleasesUnbound"), ()),
+        Model("human-continue-target", ROOT / "models" / "lifecycle" / "HumanContinueTarget.tla",
+              ("IgnoreTurn", "IgnorePause", "IgnoreStop"),
+              ("TypeOK", "DecisionMatchesTurn", "DecisionMatchesPause", "StopPrecedesDecision"), ()),
+        Model("idle-work-admission", ROOT / "models" / "lifecycle" / "IdleWorkAdmission.tla",
+              ("IgnorePreparingAdmission", "IgnoreAdmissionEpoch", "IgnoreRestoreEpoch",
+               "IgnoreFinalizingTurn", "AdmitAfterIdle"),
+              ("TypeOK", "PreparedWorkKeepsEngine", "NewTurnInvalidatesIdleSample",
+               "TerminalWritesKeepEngine", "IdleClosesWorkAdmission"), ()),
+        Model("client-turn-progress", ROOT / "models" / "stream" / "ClientTurnProgress.tla",
+              ("AckClearsFreshPause", "AckRevivesRewoundTurn", "HistoricalWatchOverwritesCurrent", "AckRevivesTerminal",
+               "WorkerOvertakesManagerTerminal", "HistoricalSameTurnOverwritesRetry"),
+              ("TypeOK", "NewPauseRemainsActionable", "RetryDoesNotReviveRewoundTurn",
+               "RetryReceiptDoesNotUndoTerminal", "HistoricalWatchPreservesCurrent",
+               "WorkerDoesNotOutrankManagerTerminal", "OlderAttemptKeepsRetryRunning"), ()),
         Model("visible-history", ROOT / "models" / "stream" / "VisibleHistory.tla",
               ("UseVisibleCursor", "SkipOlderMessage", "KeepRewoundWork"),
               ("TypeOK", "NoDeferredReplay", "PreviousMessageReached", "WorkStillStored"), ()),
@@ -416,7 +438,7 @@ MODELS = {
         ),
         Model(
             "backup", ROOT / "models" / "backup" / "DataBackup.tla",
-            ("AllowWhileBusy", "SkipRollback", "AllowForeignIdentity"),
+            ("AllowWhileBusy", "IgnoreFinalizingWork", "SkipRollback", "AllowForeignIdentity"),
             ("TypeOK", "RestoringImpliesIdle", "SnapshotNeverLost", "ForeignUnchanged"),
             (),
         ),
@@ -498,10 +520,12 @@ MODELS = {
             ("DeadlineKillsChild", "RestoreBeforeListen", "StopRacesRestore", "PresenceAfterWindow", "HeadlessWaiterUnheld",
              "IdleCommitNonAtomic", "FinishUngated", "SummaryUsesWriteBudget", "ParkedNotCheckpointed", "IdleCountsOnlyManagers",
              "ParkedAdmissionNonAtomic", "ParkedOwnerCheckedLate", "RestoreOwnerCheckedLate", "SkipParkedIndexEntry",
-             "IgnoreHostUpdateHold", "HandoffIgnoresTransfer", "DropFollowupWhileUnavailable"),
+             "IgnoreHostUpdateHold", "HandoffIgnoresTransfer", "DropFollowupWhileUnavailable",
+             "HandoffAfterIdle", "IdleIgnoresTransfer"),
             ("TypeOK", "WorkHasLiveOwner", "CheckpointHasOwner", "StopIsFinal", "WindowHasEngine",
              "RegistryAlwaysAccounted", "RestoreOwnsProject", "ParkedSuccessorOwnsProject", "SummaryLeavesWriteBudget",
-             "ReadyHasNoPendingCheckpoint", "HostUpdateKeepsEngine", "HandoffRespectsTransfer", "FollowupDropRequiresReady"),
+             "ReadyHasNoPendingCheckpoint", "HostUpdateKeepsEngine", "HandoffRespectsTransfer", "FollowupDropRequiresReady",
+             "IdleCommitClosesHandoff", "TransferKeepsEngine"),
             (("MaxTurns", 2),),
         ),
         Model(
@@ -677,6 +701,82 @@ def _askpub(name: str, source: str, switches: tuple[str, ...] = (), violates: st
 
 
 CASES: tuple[Case, ...] = (
+    _case("schedule-fire-admission-current", "claim the observed cadence and its receipt together", model="schedule-fire-admission"),
+    *(_case("schedule-fire-admission-" + name, source, (switch,), invariant, model="schedule-fire-admission")
+      for name, source, switch, invariant in (
+        ("stale-claim", "an older destination starts after the user changed the schedule", "StaleClaim", "ClaimOwnsObservedSchedule"),
+        ("stale-skip", "a busy old destination advances the edited cadence", "StaleSkip", "SkipOwnsObservedSchedule"),
+        ("split-claim", "a running receipt commits before a failed cadence update", "SplitClaim", "NoClaimOnFailedAdvance"),
+        ("split-skip", "cadence advances while the skipped receipt fails to commit", "SplitSkip", "NoAdvanceOnFailedSkipReceipt"),
+        ("ignore-count", "a schedule fires again after its last allowed run", "IgnoreLimit", "RespectsRunLimit"),
+        ("ignore-deadline", "a schedule fires at or beyond its end time", "IgnoreDeadline", "RespectsDeadline"),
+    )),
+    *(_case("schedule-fire-admission-reach-" + name, "schedule fire reachability", witness=witness, model="schedule-fire-admission")
+      for name, witness in (
+        ("run-now", "NeverRunNowBeforeDue"), ("edit-refused", "NeverEditRefused"),
+        ("close-refused", "NeverCloseRefused"), ("skip-then-fire", "NeverSkipThenFire"),
+        ("failure-then-fire", "NeverFailureThenFire"), ("last-fire-running", "NeverLastFireStillRunning"),
+        ("expired-without-fire", "NeverExpiredWithoutFire"),
+    )),
+    _case("one-shot-busy-boundary-contract", "check a design that retains the active slot until actual admission", model="one-shot-busy-boundary"),
+    *(_case("one-shot-busy-boundary-" + name, source, (switch,), invariant, model="one-shot-busy-boundary")
+      for name, source, switch, invariant in (
+        ("consumed-before-busy", "former behavior loses the one-shot after an ordinary turn wins the slot", "ConsumeOnClaim", "BusyDoesNotConsumeOneShot"),
+        ("rearm-after-cancel", "a naive retry undoes an accepted cancellation", "RearmAfterCancel", "CancellationSurvivesBusy"),
+        ("rearm-over-capacity", "a naive retry takes back a slot already assigned to another schedule", "RearmOverCapacity", "WithinScheduleCapacity"),
+        ("restart-keeps-claim", "a stale reservation prevents the replacement from claiming the armed wait", "KeepClaimOnRestart", "RestartReleasesUnbound"),
+    )),
+    *(_case("one-shot-busy-boundary-reach-" + name, "one-shot admission reachability", witness=witness, model="one-shot-busy-boundary")
+      for name, witness in (
+        ("retry", "NeverBusyRetried"), ("cancel", "NeverBusyCancelled"),
+        ("reuse-slot", "NeverAnotherAfterBind"), ("remain-armed", "NeverLateBusyRearms"),
+        ("restart", "NeverRestartReleases"),
+        ("restart-then-bind", "NeverBindsAfterRestart"),
+    )),
+    _case("human-continue-target-current", "a decision owns the specific pause the person saw", model="human-continue-target"),
+    *(_case("human-continue-target-" + name, source, (switch,), invariant, model="human-continue-target")
+      for name, source, switch, invariant in (
+        ("old-turn", "a delayed decision reaches a replacement turn", "IgnoreTurn", "DecisionMatchesTurn"),
+        ("old-pause", "a delayed decision answers the next pause on the same turn", "IgnorePause", "DecisionMatchesPause"),
+        ("stop", "a Continue request wins after an acknowledged Stop", "IgnoreStop", "StopPrecedesDecision"),
+    )),
+    *(_case("human-continue-target-reach-" + name, "Continue decision reachability", witness=witness, model="human-continue-target")
+      for name, witness in (
+        ("accept", "NeverExactAccepted"), ("old-turn", "NeverStaleTurnRefused"),
+        ("old-pause", "NeverStalePauseRefused"), ("stop", "NeverStopRefused"),
+    )),
+    _case("idle-work-admission-current", "exit and work admission agree on the same engine state", model="idle-work-admission"),
+    *(_case("idle-work-admission-" + name, source, (switch,), invariant, model="idle-work-admission")
+      for name, source, switch, invariant in (
+        ("preparing", "an accepted request is still preparing its turn", "IgnorePreparingAdmission", "PreparedWorkKeepsEngine"),
+        ("old-sample", "a fresh turn starts after the idle sample", "IgnoreAdmissionEpoch", "NewTurnInvalidatesIdleSample"),
+        ("restore-sample", "backup restoration changes owners after the idle sample", "IgnoreRestoreEpoch", "NewTurnInvalidatesIdleSample"),
+        ("finalizing", "the terminal write outlives runtime release", "IgnoreFinalizingTurn", "TerminalWritesKeepEngine"),
+        ("after-exit", "work is admitted after the idle decision commits", "AdmitAfterIdle", "IdleClosesWorkAdmission"),
+    )),
+    *(_case("idle-work-admission-reach-" + name, "idle work reachability", witness=witness, model="idle-work-admission")
+      for name, witness in (
+        ("http", "NeverPrepareHTTP"), ("schedule", "NeverPrepareSchedule"),
+        ("restore", "NeverPrepareRestore"),
+        ("finished", "NeverFinishBeforeExit"), ("reevaluate", "NeverReevaluateAfterRefusal"),
+    )),
+    _case("client-turn-progress-current", "durable events own client turn progress", model="client-turn-progress"),
+    *(_case("client-turn-progress-" + name, source, (switch,), invariant, model="client-turn-progress")
+      for name, source, switch, invariant in (
+        ("fresh-pause", "a late Retry acknowledgement clears a newly reached human pause", "AckClearsFreshPause", "NewPauseRemainsActionable"),
+        ("rewound", "a late Retry acknowledgement revives a deleted turn", "AckRevivesRewoundTurn", "RetryDoesNotReviveRewoundTurn"),
+        ("terminal", "a Retry acknowledgement undoes an already stored terminal", "AckRevivesTerminal", "RetryReceiptDoesNotUndoTerminal"),
+        ("old-watch", "a historical phone Watch row overwrites current status", "HistoricalWatchOverwritesCurrent", "HistoricalWatchPreservesCurrent"),
+        ("worker-before-terminal", "a newer worker receipt masks the current manager terminal", "WorkerOvertakesManagerTerminal", "WorkerDoesNotOutrankManagerTerminal"),
+        ("old-attempt", "a delayed terminal from the old attempt closes a retry on the same turn", "HistoricalSameTurnOverwritesRetry", "OlderAttemptKeepsRetryRunning"),
+    )),
+    *(_case("client-turn-progress-reach-" + name, "client turn reachability", witness=witness, model="client-turn-progress")
+      for name, witness in (
+        ("ack-before-event", "NeverAcknowledgeBeforeResume"), ("ack-on-pause", "NeverAcknowledgeDuringPause"),
+        ("ack-after-terminal", "NeverAcknowledgeAfterTerminal"),
+        ("ack-after-rewind", "NeverAcknowledgeAfterReplacement"), ("historical-event", "NeverFoldOlderWhileCurrent"),
+        ("manager-terminal", "NeverReachTerminalAfterWorker"), ("same-turn-attempt", "NeverFoldOlderAttempt"),
+    )),
     _case("plan-mode-admission-current", "the runtime and its tool surface agree on the accepted plan revision", model="plan-mode-admission"),
     *(_case("plan-mode-admission-" + name, source, (switch,), invariant, model="plan-mode-admission")
       for name, source, switch, invariant in (
@@ -1324,12 +1424,16 @@ CASES: tuple[Case, ...] = (
     _case("backup-current", "restore waits until idle; backup may omit work that stays running", model="backup"),
     _case("backup-while-busy", "seeded: removing the idle guard lets a transfer start during other work",
           ("AllowWhileBusy",), "RestoringImpliesIdle", model="backup"),
+    _case("backup-ignore-finalizing", "a released runtime is still writing its terminal when the transfer takes ownership",
+          ("IgnoreFinalizingWork",), "RestoringImpliesIdle", model="backup"),
     _case("backup-skip-rollback", "seeded: a failed full restore keeps the half-applied snapshot and advances the generation",
           ("SkipRollback",), "SnapshotNeverLost", model="backup"),
     _case("backup-foreign-identity", "seeded: a project restore writes an identity another project already owns",
           ("AllowForeignIdentity",), "ForeignUnchanged", model="backup"),
     _case("backup-reach-commit", "witness", witness="NeverCommitted", model="backup"),
     _case("backup-reach-skip", "witness", witness="NeverOmitted", model="backup"),
+    _case("backup-reach-finish-restore", "witness", witness="NeverRestoreAfterFinish", model="backup"),
+    _case("backup-reach-skip-finishing", "witness", witness="NeverOmitFinalizing", model="backup"),
     _case("side-chat-current", "side questions stay independent of the running task", model="side-chat"),
     _case("side-chat-main-send", "seeded: sending a side question queues it on the main task",
           ("UseMainSend",), "SideLeavesMainUntouched", model="side-chat"),
@@ -1897,6 +2001,9 @@ CASES: tuple[Case, ...] = (
     _case("reach-idle-exit-after-close", "witness", witness="NeverIdleExitAfterClose"),
     _case("reach-relaunch-after-idle-commit", "witness", witness="NeverRelaunchAfterIdleCommit"),
     _case("reach-finish-waits-for-handoff", "witness", witness="NeverFinishWaitsForHandoff"),
+    _case("handoff-after-idle", "restart admits a handoff after idle exit commits", ("HandoffAfterIdle",), "IdleCommitClosesHandoff"),
+    _case("idle-ignores-transfer", "an active data transfer loses its idle engine", ("IdleIgnoresTransfer",), "TransferKeepsEngine"),
+    _case("reach-unheld-transfer", "witness", witness="NeverUnheldTransfer"),
     _case("reach-ack-with-unknown-tool", "witness", witness="NeverAckWithUnknownTool"),
     # C-037 refinement: a saved project read is not an owner claim.
     _case("project-move-current", "serialize Move with claim and explicit goal resume", model="project-move"),

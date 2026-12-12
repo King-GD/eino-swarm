@@ -562,9 +562,11 @@ fails with `400` `backup_invalid` and writes nothing. An empty `output` streams
 the zip as `attachment; filename="zwai.zwai-backup"`. A path is written by the
 engine, mode `0600`, and must be an absolute file outside the data directory.
 
-Without `skip_active`, a running conversation returns `409` `backup_busy`
+Without `skip_active`, a running or finalizing conversation returns `409` `backup_busy`
 with `skippable: true` and `active` (the same `id`, `title`, `reason` fields).
-Nothing is written. Restore does not accept `skip_active`.
+Nothing is written. A conversation stays active while it commits its final
+turn row, even after its live runtime becomes idle. An explicit
+`skip_active` can omit it. Restore does not accept `skip_active`.
 
 While a backup or restore is running, the settings page reads
 `GET /api/backup/progress`. The response is `{ "running": false }` when
@@ -3266,7 +3268,7 @@ neither a running turn nor a parked registry to stop.
 
 ### `POST /api/threads/:id/continue` → `202`
 
-Body `{"continue": true|false}`. Answers a pause at the manager's tool-round cap
+Body `{continue, expected_turn_id?, continue_pause_id?}`. Answers a pause at the manager's tool-round cap
 (`max_iterations` on the event stream). `true` extends the current turn by
 another `swarm.manager_max_iterations` rounds; `false` ends it as `cancelled`
 with a short "stopped after N tool rounds" rather than eino's graph error.
@@ -3274,7 +3276,13 @@ The same endpoint also answers `reason:classification_deferred`: `limit` is
 rounds already used and `extend_by` is the configured next slice. That pause
 is an answer-verification deferral, not the round cap.
 Steering while paused also continues. Each pause accepts one decision.
-`409 idle` means there is no unanswered pause at the time of admission.
+Current clients send both identifiers from the visible pause over HTTP and
+Pairlink. Status and Watch snapshots expose `continue_pause_id`; the ordinary
+`max_iterations` event carries it, and a worker collection pause uses its
+existing `wait_id`. A restored ordinary pause gets a new identifier. Legacy
+clients may omit both fields and address the current pause. One field alone
+returns a bad request. `409 idle` also covers a request whose identifiers no
+longer match the pending pause.
 
 普通回合因未收取 worker 而重复提前结束时，也使用同一 `max_iterations`
 收取暂停，`reason:workers_uncollected`，保留同一 running turn 与原 worker 请求。
@@ -4395,9 +4403,9 @@ independent results conversation). `status` is `active`, `paused`, `done`, or
 with findings for that schedule in the selected project. Each fire keeps
 distinct run and turn IDs. Empty reports do not add unread results. Unattended
 successful empty checks preserve the earlier findings conversation's recency.
-`last_run_at` is the time of the latest claimed
-check, including Run now. It is omitted before the first claim. A busy tick
-that skips execution can advance `next_run_at` without a new `last_run_at`.
+`last_run_at` records the latest admitted one-shot or claimed recurring
+check, including Run now. It is omitted before the first such fire. A busy
+tick can update `next_run_at` while keeping the previous `last_run_at`.
 
 `GET /api/threads` and `GET /api/threads/:id` can return
 `schedule_source: {schedule_id, origin_thread_id?, origin_title?, origin_available?}`.
@@ -4425,8 +4433,8 @@ This association response retains completed conversation wakes. The desktop/Web
 right rail shows only `active`/`paused` bound wakes plus `created_by` jobs, with
 terminal jobs labelled by status. Completed wakes remain available in Scheduled
 → Completed; a past `next_run_at` on a terminal row is not a pending run.
-For a one-shot, `done` means its only trigger was consumed; the claimed
-`schedule_run` and turn can still be `running` until execution ends.
+A one-shot that fires becomes `done` when its bound `schedule_run` and turn
+are saved. The run and turn can still be `running` until execution ends.
 
 ```json
 {"schedules": [
@@ -4447,6 +4455,12 @@ day, and later matches on the same day still do. An omitted
 `title` plants a truncated prompt and asks the conversation namer for a short
 inbox label (`title_auto` until it lands or someone PATCHes one). Responds
 `{"schedule": {…}}`.
+
+A positive `max_runs` caps claimed fires. The last permitted fire marks the
+schedule done while its run can still be in progress. The scheduler retires
+active schedules when their end time is reached. Both the ticker and Run now
+honor these limits. A busy skip before admission leaves the fire count unchanged.
+The cadence and its run receipt commit together against the observed schedule.
 
 ### `GET /api/schedules/:id`
 
@@ -4478,17 +4492,18 @@ the destination alone. A destination edit sends `kind`:
 
 An active or paused wait can move. A done or cancelled wait is `400`. A
 missing or archived conversation, or a missing project, is `400`. A busy
-target still saves; the next fire skips with `skipped_busy`. The edit
-applies to later fires. A fire already claimed keeps the conversation it
-started on, and a quiet archive follows the kind stored on that run. Legacy
+target still saves. The next fire skips with `skipped_busy`. A one-shot still
+being prepared rechecks its execution fields before it starts. A bound
+one-shot and an already claimed recurring fire keep their original
+destination. A quiet archive follows the kind stored on that run. Legacy
 empty run kinds are frozen from the pre-edit schedule in the same transaction
 as the destination and optional pause/resume edit; a rejected status or active
 cap rolls the whole patch back. A claimed old wake remains Waiting on its
 original conversation until its fire ends. Moving the last wake releases the
 old parked workers or resumes its pursuing goal only after that commit.
 The transaction rechecks that the row is still active or paused before freezing
-run kinds or changing any fields. A concurrent cancellation or one-shot claim
-that made it terminal rejects the entire destination patch.
+run kinds or changing any fields. A concurrent cancellation or one-shot
+admission that made it terminal rejects the entire destination patch.
 Other pending wakes and active turns retain their existing ownership.
 Cancel is `DELETE`, not a status patch. Responds
 `{"schedule": {…}}`.
@@ -4529,9 +4544,15 @@ Responds `{"turn": {…}}` like `POST /api/threads/:id/turns`. The turn is
 `schedule_continue`. A paused, done, or cancelled wait is `400`. While the
 target conversation is running (or planning), or a fire is already claimed:
 `409` with `code: "skipped_busy"`. An early cron fire consumes that due
-slot (`next_run_at` becomes the occurrence after the one that was pending);
-an interval resets from now. A delay one-shot is marked `done`. The
-composer wait banner hides while that conversation is working.
+slot (`next_run_at` becomes the occurrence after the one that was pending).
+An interval resets from now. A delay one-shot stays active during preparation.
+If the conversation becomes busy before admission, an eligible wait stays due
+and its run count stays unchanged. Successful admission marks it `done` and
+saves the bound run and turn together. The composer wait banner hides while
+that conversation is working. If the one-shot is cancelled, changed, or expires
+during preparation, Run now returns `409` with `code: "schedule_changed"`.
+For a first independent one-shot, the result conversation appears with that
+same commit. A failed attempt before admission can leave an error receipt.
 
 A nonempty text result may finish the check without any tool call or explicit
 `report_schedule`; it becomes findings and stays unread. Tool selection remains
