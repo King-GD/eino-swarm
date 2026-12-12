@@ -66,7 +66,7 @@ describe("first-run welcome", () => {
 
   it("leads with the server account and keeps the own-service path beside it", () => {
     render(<WelcomeGate />)
-    const dialog = screen.getByRole("dialog", { name: "Welcome to zwai" })
+    const dialog = screen.getByRole("dialog", { name: "Welcome to FOFA One" })
     expect(dialog).toBeTruthy()
     expect(screen.getByRole("button", { name: "Sign in to the official server" })).toBeTruthy()
     expect(screen.getByRole("button", { name: "Use my own model service" })).toBeTruthy()
@@ -108,7 +108,7 @@ describe("first-run welcome", () => {
     render(<WelcomeGate />)
     fireEvent.click(screen.getByRole("button", { name: "Not now" }))
     await waitFor(() => expect(fake.save).toHaveBeenCalled())
-    expect(screen.getByRole("dialog", { name: "Welcome to zwai" })).toBeTruthy()
+    expect(screen.getByRole("dialog", { name: "Welcome to FOFA One" })).toBeTruthy()
     expect(useApp.getState().meta?.ui?.welcome_dismissed).toBeFalsy()
   })
 

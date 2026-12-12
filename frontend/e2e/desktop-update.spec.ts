@@ -4,6 +4,7 @@ const sixHours = 6 * 60 * 60 * 1000
 const offer = { status: "available", offer: { version: "9.9.9" } }
 
 async function clock(page: Page) {
+  await page.emulateMedia({ reducedMotion: "reduce" })
   await page.clock.install({ time: new Date("2026-10-12T00:00:00Z") })
   await page.clock.pauseAt(new Date("2026-10-12T00:00:01Z"))
 }
@@ -127,7 +128,7 @@ test("a pending install blocks checks and keeps only one explicitly confirmed in
   await expect(notice.getByRole("status")).toHaveText("Downloading the update")
   await expect(notice.getByRole("button", { name: "Update", exact: true })).toHaveCount(0)
   await finish()
-  await expect(notice.getByRole("status")).toHaveText("Installing the update. zwai will reopen.")
+  await expect(notice.getByRole("status")).toHaveText("Installing the update. FOFA One will reopen.")
 })
 
 test("a delayed startup response cannot hide the result of a newer manual check", async ({ page }) => {
@@ -239,7 +240,7 @@ test("an install failure is red in both themes and retries the confirmed version
   expect(feed.state.versions).toEqual(["9.9.9", "9.9.9"])
   expect(feed.state.checks).toBe(1)
   await feed.finish(200, { status: "restarting" })
-  await expect(notice.getByRole("status")).toHaveText("Installing the update. zwai will reopen.")
+  await expect(notice.getByRole("status")).toHaveText("Installing the update. FOFA One will reopen.")
   const finishedPolls = feed.state.polls
   await page.clock.fastForward(2000)
   expect(feed.state.polls).toBe(finishedPolls)
@@ -281,7 +282,7 @@ test("download observations show real bytes, tolerate polling failure and distin
   await expect(notice.getByRole("progressbar")).toHaveCount(0)
   await expect(notice.getByRole("button", { name: /Retry/ })).toHaveCount(0)
   await feed.finish(200, { status: "restarting" })
-  await expect(notice.getByRole("status")).toHaveText("Installing the update. zwai will reopen.")
+  await expect(notice.getByRole("status")).toHaveText("Installing the update. FOFA One will reopen.")
   const stoppedPolls = feed.state.polls
   await page.clock.fastForward(2000)
   expect(feed.state.polls).toBe(stoppedPolls)

@@ -8,6 +8,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- After rapid theme switches on desktop or Web, the latest choice keeps its
+  own save retries if the engine is temporarily unavailable.
+- Desktop and Web carry cached themes over after the engine finishes restoring.
 - When conversation search fails, the desktop and Web command palette matches
   local conversation titles and uses IDs only to open the selected conversation.
 
@@ -42,7 +45,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   refreshes share one workspace scan at a time.
 - First uploads for finalized macOS, Android and Windows worksets require the
   exact native-accepted installer. Invalid receipts refuse publication.
-
+- An Escape that cancels IME candidates no longer clears a restored command
+  draft.
 - Desktop and Web builds compile again after removing a duplicate transcript
   search property.
 - Semantic work-graph citations keep the full original event digest, so clipped
@@ -55,6 +59,23 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   admitted (with envelope room); other tool event frames keep the 16 KiB bound.
 
 ### Added
+
+- Desktop and Web adopt FOFA One branding (window/page title, favicon, expanded
+  and collapsed sidebar artwork with light/dark variants, and macOS desktop app
+  icons decoupled from mobile launcher slots). The FOFA home page shows a static
+  horizon earth image with CSS pulse beacons, loading only the active theme's
+  image.
+- Desktop and Web persist the light/dark/system theme choice in `config.yaml`
+  (`ui.theme`), so desktop relaunches on a fresh loopback port keep the chosen
+  theme while carrying over legacy `localStorage` choices once via
+  `theme_if_unset` without overwriting an already-saved theme.
+- A skippable modal `<dialog>` desktop launch animation, skipped automatically
+  on recovery and under reduced motion. While open it keeps the workspace
+  behind it inert against focus, clicks, IME input, paste, and app shortcuts,
+  and updates its wordmark if the saved theme differs from the system theme.
+  Click, Escape, Enter, or Space dismisses it; held dismissal keys keep
+  dropping repeats by physical key `code` until released (while a fresh press
+  clears the guard if `keyup` was lost).
 
 - A project can keep long-term knowledge separately from prompt notes.
   **Relevant project context** optionally selects whole paragraphs, skill

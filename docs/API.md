@@ -481,7 +481,8 @@ chrome and directory density),
 behind a live ticker: **Thinking** / **Planning next moves** (under a
 closed answer, not above it) / **Editing**
 / **Reading** / **Exec**), and
-`palette` (`zwai` / `fofa`; named color set, each with light and dark).
+`palette` (`zwai` / `fofa`; named color set, each with light and dark), and
+`theme` (`light` / `dark` / `system`; absent until a window records one).
 `locale` is also at the top level so
 an older client that only reads that field still pins the dictionary.
 
@@ -706,7 +707,15 @@ conversation column. Unknown locale values become `system`; unknown `font` /
 `ui_font_size` / `font_size` / `content_width` / `transcript_mode` / `palette` become `system` / `medium` /
 `medium` / `comfortable` / `user` / `zwai`. `content_font` blank is `ui`; `code_font` blank is `mono`.
 Omitted ui fields keep what is stored, so a language PUT cannot reset the
-typeface.
+typeface. The app sends only the ui field an action changed (`{"ui":{"theme":"dark"}}`
+for the theme toggle), so two windows on one engine do not undo each other's
+chrome. Unknown `theme` values become `system`; an omitted `theme` keeps the
+stored one. `"theme_if_unset": true` stores `theme` only while config.yaml has
+none and the reply carries the theme that was kept; a window uses it to carry
+over a light / dark choice from `localStorage` without overwriting one another
+window saved. A PUT whose only section is `ui` does not reload phone pairing or
+search, so changing chrome keeps a paired phone connected and a pending device
+login open.
 
 `product.mode` is `fofa` or `local`. Omitting `product` keeps the stored value.
 `fofa` and an empty mode are the default and are not written into the file.

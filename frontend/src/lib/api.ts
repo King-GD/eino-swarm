@@ -351,7 +351,11 @@ function withToolLists(s: Settings): Settings {
       disabled: s.tools.disabled ?? [],
       enabled: s.tools.enabled ?? [],
     },
-    ui: normalizeUISettings(s.ui),
+    // normalizeUISettings keeps the appearance tokens only. The theme the
+    // server recorded still has to reach the caller: a window carrying over an
+    // old theme adopts the one another window saved first. Settings saves
+    // normalize again before sending, so this cannot write a stale theme back.
+    ui: { ...normalizeUISettings(s.ui), ...(s.ui?.theme ? { theme: s.ui.theme } : {}) },
     remote: defaultRemoteSettings(s.remote),
     search: defaultSearchSettings(s.search),
     clients: defaultClientsSettings(s.clients),

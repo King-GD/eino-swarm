@@ -3,6 +3,7 @@ import { CapabilityNotice } from "./capability-notice"
 import { ComposerContextMeter, ComposerSlashMenu } from "./composer-widgets"
 import { VoiceInputControl } from "./voice-input-control"
 import { useComposerSpeech } from "@/lib/use-composer-speech"
+import { afterBrandLaunch } from "@/lib/brand-launch"
 import { LoaderCircle, Paperclip, ShieldCheck, Square } from "lucide-react"
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type SetStateAction } from "react"
 import { ComposerDraftStatus } from "@/components/app/composer-draft-status"
@@ -40,7 +41,7 @@ import {
   isFileDrag,
   splitDroppedFiles,
 } from "@/lib/composer-drop"
-import { afterImeSettles, enterSendsMessage } from "@/lib/ime"
+import { afterImeSettles, enterSendsMessage, imeOwnsKey } from "@/lib/ime"
 import {
   clearSlashCommand,
   commandNeedsArgument,
@@ -361,10 +362,13 @@ export function Composer({
 
   useEffect(() => {
     if (disabled) return
-    const el = areaRef.current
-    if (!el) return
-    el.focus()
-    el.setSelectionRange(el.value.length, el.value.length)
+    // The desktop launch cover keeps the page inert, so focus once it closes.
+    return afterBrandLaunch(() => {
+      const el = areaRef.current
+      if (!el) return
+      el.focus()
+      el.setSelectionRange(el.value.length, el.value.length)
+    })
   }, [focusSignal, disabled])
 
   const quoted = durable.snapshot?.draft.quotes ?? quotes ?? []
@@ -813,6 +817,9 @@ export function Composer({
               })
             }}
             onKeyDown={(e) => {
+              // Keys the IME is using are not composer commands: an Esc that
+              // cancels candidates must not clear the draft.
+              if (imeOwnsKey(e.nativeEvent, composingRef.current)) return
               if (slashOpen) {
                 if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                   e.preventDefault()

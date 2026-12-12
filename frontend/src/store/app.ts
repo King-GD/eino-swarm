@@ -12,8 +12,6 @@ function shownComposerModel(
 import { applyPinnedOrder } from "@/lib/reorder"
 import {
   applyAppearance,
-  appearanceToUI,
-  beginThemeRepaint,
   normalizeAppearance,
   readAppearance,
   writeAppearance,
@@ -97,8 +95,21 @@ import {
   rememberRewind,
   resetThreadHistory,
 } from "./thread-history"
+import {
+  applyTheme,
+  cacheTheme,
+  changedUI,
+  persistUI,
+  readTheme,
+  reconcileBootTheme,
+  recordTheme,
+  resumeThemeMigration,
+  themeChoices,
+  type Theme,
+  type ThemeStore,
+} from "./app-chrome"
 
-export type Theme = "light" | "dark" | "system"
+export { applyTheme, type Theme }
 
 export interface AppState extends ScheduleSlice {
   completionVisit?: number
@@ -206,7 +217,7 @@ export interface AppState extends ScheduleSlice {
   ensureFileDir: (dir: string) => Promise<void>
   searchFiles: (query: string) => Promise<FileEntry[]>
   removeFile: (path: string) => Promise<void>
-  setTheme: (t: Theme) => void
+  setTheme: (t: Theme, opts?: { persist?: boolean }) => void
   setLocale: (pref: LocalePref, opts?: { persist?: boolean }) => void
   setAppearance: (patch: Partial<Appearance>, opts?: { persist?: boolean }) => void
   selectAgent: (id?: string) => void
@@ -229,8 +240,6 @@ const inflightDrafts = new Set<string>()
 function inflightKey(id: string | undefined, text: string) {
   return `${id ?? ""}:${text.trim()}`
 }
-
-const THEME_KEY = "zwai.theme"
 
 export const useApp = create<AppState>((set, get, store) => ({
   models: [],
@@ -267,6 +276,9 @@ export const useApp = create<AppState>((set, get, store) => ({
       palette: get().palette,
     }))
     startPresence(api, desktopShell() ? "desktop" : "web")
+    // The theme menu works before /api/meta answers. A choice made meanwhile
+    // is newer than whatever the reply carries.
+    const themeChoice = themeChoices()
     try {
       const [meta, models, threads] = await Promise.all([
         api.meta().then((meta) => {
@@ -277,6 +289,7 @@ export const useApp = create<AppState>((set, get, store) => ({
           if (locale) {
             get().setLocale(normalizeLocalePref(locale), { persist: false })
           }
+          reconcileBootTheme(meta, themeChoice, themeStore)
           return meta
         }),
         api.models(),
@@ -318,6 +331,7 @@ export const useApp = create<AppState>((set, get, store) => ({
         api.threads(),
         api.meta().catch(() => undefined),
       ])
+      if (meta?.startup === "ready") void resumeThemeMigration(themeStore)
       const listed = meta && await modelCatalogForRevision(meta.models_revision, modelsRevision)
       if (meta && dataGenerationChanged(baselineMeta?.data_generation, meta.data_generation)) {
         await useProjects.getState().refresh({ revision: meta.projects_revision })
@@ -893,14 +907,11 @@ export const useApp = create<AppState>((set, get, store) => ({
 
   removeFile: (path) => removeWorkspaceFile(get, (error) => set({ error }), path),
 
-  setTheme: (theme) => {
-    try {
-      localStorage.setItem(THEME_KEY, theme)
-    } catch {
-      // Not remembering the choice is better than refusing to apply it.
-    }
+  setTheme: (theme, opts) => {
+    cacheTheme(theme)
     applyTheme(theme)
     set({ theme })
+    if (opts?.persist !== false) recordTheme(theme, themeStore)
   },
 
   setLocale: (pref, opts) => {
@@ -909,7 +920,7 @@ export const useApp = create<AppState>((set, get, store) => ({
     applyLocale(locale)
     set({ locale })
     if (opts?.persist === false) return
-    persistChrome(get())
+    persistUI({ locale })
   },
 
   setAppearance: (patch, opts) => {
@@ -929,7 +940,7 @@ export const useApp = create<AppState>((set, get, store) => ({
     applyAppearance(next)
     set(next)
     if (opts?.persist === false) return
-    persistChrome(get())
+    persistUI(changedUI(patch, next))
   },
 
   selectAgent: (selectedAgent) => {
@@ -955,37 +966,8 @@ function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
 }
 
-function persistChrome(state: {
-  locale: LocalePref
-} & Appearance) {
-  void api
-    .saveSettings({
-      ui: appearanceToUI(state, state.locale),
-    })
-    .catch(() => undefined)
-}
-
-function readTheme(): Theme {
-  // Storage can be missing or throw outright (private browsing, an embedded
-  // webview). The theme is a preference, not something worth failing to start
-  // the app over.
-  try {
-    const stored = localStorage.getItem(THEME_KEY)
-    return stored === "light" || stored === "dark" ? stored : "system"
-  } catch {
-    return "system"
-  }
-}
-
-export function applyTheme(theme: Theme) {
-  if (typeof document === "undefined") return
-  const dark =
-    theme === "dark" ||
-    (theme === "system" &&
-      window.matchMedia?.("(prefers-color-scheme: dark)").matches)
-  const next = Boolean(dark)
-  const root = document.documentElement
-  if (root.classList.contains("dark") === next) return
-  beginThemeRepaint(root)
-  root.classList.toggle("dark", next)
+const themeStore: ThemeStore = {
+  theme: () => useApp.getState().theme,
+  locale: () => useApp.getState().locale,
+  adopt: (theme) => useApp.getState().setTheme(theme, { persist: false }),
 }

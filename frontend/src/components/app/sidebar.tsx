@@ -1,5 +1,9 @@
-import { MessageSquarePlus, Orbit, Search, SquarePen } from "lucide-react"
+import { MessageSquarePlus, Search, SquarePen } from "lucide-react"
 import { useMemo, useState } from "react"
+import railLight from "@/assets/fofa-rail-light.svg"
+import railDark from "@/assets/fofa-rail-dark.svg"
+import fofaLight from "@/assets/fofa-one-light.svg"
+import fofaDark from "@/assets/fofa-one-dark.svg"
 
 import { Button } from "@/components/ui/button"
 import { ProjectList } from "@/components/app/project-list"
@@ -155,8 +159,15 @@ export function Sidebar({
           max={SIDEBAR_WIDTH_MAX}
         />
       ) : null}
-      <div className="wb-brand" title={t("app.name")}>
-        <Orbit size={19} aria-hidden="true" /><span className={listOpen ? undefined : "sr-only"}>{t("app.name")}</span>
+      <div className="wb-brand" role="img" aria-label={`${t("app.name")} Alpha`} title={`${t("app.name")} Alpha`}>
+        {listOpen ? <>
+          <img className="wb-logo-light" src={fofaLight} alt="" width={108} height={28} />
+          <img className="wb-logo-dark" src={fofaDark} alt="" width={108} height={28} />
+        </> : <>
+          <img className="wb-mark-light" src={railLight} alt="" width={24} height={24} />
+          <img className="wb-mark-dark" src={railDark} alt="" width={24} height={24} />
+        </>}
+        <span className="fofa-alpha">Alpha</span>
       </div>
       <div className="wb-new-row">
         <Button onClick={onNew} aria-label={t("sidebar.newConversation")} title={t("sidebar.newConversation")}

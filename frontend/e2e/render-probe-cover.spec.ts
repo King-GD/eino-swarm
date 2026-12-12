@@ -1,6 +1,8 @@
 import { expect, test, type Page } from "@playwright/test"
 import { readFileSync } from "node:fs"
 
+import { expectTheme, followSystemTheme } from "./theme"
+
 const source = readFileSync(new URL("../../internal/desktop/recovery_cover.go", import.meta.url), "utf8")
 const generated = source.match(/const recoveryCoverScript = `([\s\S]*?)`/)
 if (!generated) throw new Error("the native corner background script is missing")
@@ -12,6 +14,9 @@ const script = process.env.ZWAI_TEST_RECOVERY_COVER_SCRIPT
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(navigator, "platform", { value: "MacIntel" }))
+  // A fresh desktop page opens the FOFA One launch as a modal dialog that
+  // covers the corner for seconds. These cases sample the shell behind it.
+  await page.emulateMedia({ reducedMotion: "reduce" })
 })
 
 async function opaqueColour(page: Page, backgrounds: string[]) {
@@ -56,7 +61,13 @@ async function startCoverNotifications(page: Page) {
   await page.evaluate(() => {
     const host = window as CoverHost
     host.__coverNotices = []
-    host._wails = { invoke(message) { if (message.startsWith("{")) host.__coverNotices.push(JSON.parse(message)) } }
+    host._wails = {
+      invoke(message) {
+        if (!message.startsWith("{")) return
+        const parsed = JSON.parse(message) as CoverNotice
+        if (parsed.type === "zwai:render-cover") host.__coverNotices.push(parsed)
+      },
+    }
   })
   return page.evaluate<number[]>(script)
 }
@@ -145,6 +156,9 @@ test("the native cover follows the FOFA settings corner across both theme change
   const settings = await request.get("/api/settings")
   expect(settings.ok()).toBe(true)
   const originalUI = (await settings.json()).settings.ui
+  // The corner is expected to return to the dark start, so follow the dark
+  // system rather than any theme another case saved on the shared engine.
+  await followSystemTheme(page)
   await page.emulateMedia({ colorScheme: "dark" })
   await page.goto("/?shell=desktop")
   await expect(page.locator("header").first()).toBeVisible()
@@ -155,6 +169,7 @@ test("the native cover follows the FOFA settings corner across both theme change
     await page.reload()
     await expect(page.locator("html")).toHaveAttribute("data-palette", "fofa")
     await expect(page.locator("header").first()).toBeVisible()
+    await expectTheme(page, "dark")
     const initial = await cornerColour(page)
     expect(await startCoverNotifications(page)).toEqual(initial)
     const notices: CoverNotice[] = []
@@ -194,15 +209,18 @@ test("the native cover follows the FOFA settings corner across both theme change
     await page.screenshot({ path: info.outputPath("native-cover-dark-theme.png"), animations: "disabled" })
     await info.attach("native-corner-notifications", { body: JSON.stringify(notices, null, 2), contentType: "application/json" })
   } finally {
-    // Settings are shared by the suite; restore the exact server palette and
-    // the browser's local theme even when a notification assertion fails.
-    const restored = await request.put("/api/settings", { data: { ui: originalUI } })
+    // Settings are shared by the suite; restore the server palette and theme
+    // and the browser's local theme even when a notification assertion fails.
+    // A stored theme cannot be cleared, so an unset one is restored as
+    // `system`, which is what an unset theme follows.
+    const restoredUI = { ...originalUI, theme: originalUI.theme ?? "system" }
+    const restored = await request.put("/api/settings", { data: { ui: restoredUI } })
     expect(restored.ok()).toBe(true)
     await page.evaluate((theme) => {
       if (theme === null) localStorage.removeItem("zwai.theme")
       else localStorage.setItem("zwai.theme", theme)
     }, originalTheme)
     await page.reload()
-    expect((await (await request.get("/api/settings")).json()).settings.ui).toEqual(originalUI)
+    expect((await (await request.get("/api/settings")).json()).settings.ui).toEqual(restoredUI)
   }
 })

@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 
 import { ApiError, api } from "@/lib/api"
 import { useProjects } from "@/store/projects"
@@ -14,8 +14,13 @@ vi.mock("@/lib/backup-file", () => ({
 }))
 
 describe("backup settings", () => {
+  // downloadBlob clicks a generated <a download>; jsdom would try to navigate to
+  // the blob URL on a timer and log "Not implemented: navigation".
+  let linkClick: MockInstance<HTMLAnchorElement["click"]>
+
   beforeEach(() => {
     vi.stubGlobal("URL", { createObjectURL: () => "blob:backup", revokeObjectURL: () => {} })
+    linkClick = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {})
     useProjects.setState({ projects: [{ id: "pj_one", name: "One" } as never], selectedId: "pj_one" })
     vi.spyOn(api, "backupDownload").mockResolvedValue({ blob: new Blob(["PK"]), skippedSymlinks: 0 })
     vi.spyOn(api, "backupPreviewFile").mockResolvedValue({
@@ -31,6 +36,7 @@ describe("backup settings", () => {
   })
 
   afterEach(() => {
+    linkClick.mockRestore()
     vi.unstubAllGlobals()
   })
 
@@ -43,6 +49,8 @@ describe("backup settings", () => {
       project_id: "pj_one",
       omit_secrets: false,
     })
+    await waitFor(() => expect(linkClick).toHaveBeenCalledTimes(1))
+    expect(linkClick.mock.contexts[0]).toMatchObject({ download: "project.zwai-backup" })
     const input = screen.getByLabelText("Choose a backup file")
     const file = new File(["PK"], "project.zwai-backup", { type: "application/octet-stream" })
     await user.upload(input, file)

@@ -31,6 +31,12 @@ type UIConfig struct {
 	// Palette is the named color set. zwai is the current chrome;
 	// fofa is the intelligence-console tokens (both have light and dark).
 	Palette string `yaml:"palette" json:"palette"`
+	// Theme is light, dark or system. Blank means this config has never
+	// recorded one, so the window keeps whatever the browser remembered
+	// instead of being forced back to system after an upgrade. It lives here
+	// because the desktop shell binds a fresh loopback port per engine, and
+	// localStorage is lost with the origin.
+	Theme string `yaml:"theme,omitempty" json:"theme,omitempty"`
 	// WelcomeDismissed records that the first-run welcome was answered or put
 	// off, so it does not come back every launch. Signing in or configuring a
 	// model service hides it regardless.
@@ -62,6 +68,10 @@ const (
 
 	PaletteZWAI = "zwai"
 	PaletteFOFA = "fofa"
+
+	ThemeLight  = "light"
+	ThemeDark   = "dark"
+	ThemeSystem = "system"
 
 	DefaultLocale         = LocaleSystem
 	DefaultFont           = FontSystem
@@ -203,6 +213,21 @@ func NormalizePalette(s string) string {
 	}
 }
 
+// NormalizeTheme maps light/dark/system. Blank stays blank (never recorded);
+// junk becomes system so a hand-edit cannot pin an unknown scheme.
+func NormalizeTheme(s string) string {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "":
+		return ""
+	case ThemeLight:
+		return ThemeLight
+	case ThemeDark:
+		return ThemeDark
+	default:
+		return ThemeSystem
+	}
+}
+
 // Normalize repairs every chrome field to a known token.
 func (u *UIConfig) Normalize() {
 	if u == nil {
@@ -226,6 +251,7 @@ func (u *UIConfig) Normalize() {
 	u.ContentWidth = NormalizeContentWidth(u.ContentWidth)
 	u.TranscriptMode = NormalizeTranscriptMode(u.TranscriptMode)
 	u.Palette = NormalizePalette(u.Palette)
+	u.Theme = NormalizeTheme(u.Theme)
 }
 
 // MergeUI keeps current values for any blank field in patch so a
@@ -262,6 +288,11 @@ func MergeUI(cur, patch UIConfig) UIConfig {
 	}
 	if strings.TrimSpace(patch.Palette) != "" {
 		out.Palette = patch.Palette
+	}
+	// The Settings sheet saves ui without a theme; blank must not wipe the
+	// title-bar toggle's choice.
+	if strings.TrimSpace(patch.Theme) != "" {
+		out.Theme = patch.Theme
 	}
 	out.Normalize()
 	return out
