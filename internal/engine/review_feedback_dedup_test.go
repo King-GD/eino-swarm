@@ -237,9 +237,17 @@ func TestReviewFeedbackDedupOpenSSLReplay(t *testing.T) {
 					t.Errorf("private repair content %q reached durable diagnostics", private)
 				}
 			}
-			// Both fixtures get their own project. Normalize only that
-			// independently checked ID and compare all other persisted bytes.
+			// Each run has its own project and clock. Check both before
+			// comparing every other byte of the durable review.
+			if outcome.Timing == nil || outcome.Timing.QueueUS < 0 || outcome.Timing.RunUS <= 0 {
+				t.Fatalf("invalid automatic review timing: %+v", outcome.Timing)
+			}
+			timing, err := json.Marshal(outcome.Timing)
+			if err != nil {
+				t.Fatal(err)
+			}
 			persisted := strings.Replace(event.Text, fmt.Sprintf(`"catalog":%q`, pc.project.ID), `"catalog":"fixture-catalog"`, 1)
+			persisted = strings.Replace(persisted, `"timing":`+string(timing), `"timing":{}`, 1)
 			if tc.dedup {
 				if persisted != legacyOutcome {
 					t.Fatal("feedback option changed the persisted review outcome")

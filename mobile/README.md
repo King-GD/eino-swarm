@@ -1006,6 +1006,12 @@ the UI evidence. It shares the loopback Go service in
 `e2e/account-fixture` with Android. This is synthetic CAS and model data, not
 production Gateway acceptance or a real-model probe.
 
+In account mode the native manager-limit test selects the connected computer
+from User center. The fixture reports the number of encrypted frames retained
+in Pairlink's 64-frame window and a SHA-256 digest of the latest frame. Both
+phone tests compare that digest across the exercise and check the original
+turn's durable Continue and Stop outcomes separately.
+
 After freezing a candidate, use a fresh private fixture and simulator under the
 existing native admission/cleanup rules. Set `IOS_LAYOUT_PUBLIC` to that
 candidate's packaged `public` directory, `IOS_LAYOUT_PRESERVE_PUBLIC=1`,
