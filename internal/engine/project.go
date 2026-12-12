@@ -380,6 +380,10 @@ func (pc *projectContext) memoryLive() bool {
 // in no project gets the shared skill library: the index in the prompt and
 // skill_view, with no notes and no write tools.
 func (e *Engine) projectContextFor(th *store.Thread) (*projectContext, error) {
+	return e.projectContextForQuery(th, "")
+}
+
+func (e *Engine) projectContextForQuery(th *store.Thread, query string) (*projectContext, error) {
 	if strings.TrimSpace(th.ProjectID) == "" {
 		return e.libraryLiveContext(), nil
 	}
@@ -399,6 +403,7 @@ func (e *Engine) projectContextFor(th *store.Thread) (*projectContext, error) {
 	settings := e.cfg.MemorySnapshot()
 	var snap memory.Snapshot
 	var skills []memory.SkillInfo
+	var related string
 	if p.MemoryEnabled && settings.Enabled {
 		mem := e.ProjectMemory(p.ID)
 		if snap, err = mem.Read(); err != nil {
@@ -415,10 +420,21 @@ func (e *Engine) projectContextFor(th *store.Thread) (*projectContext, error) {
 			if skills, err = mem.ListSkills(); err != nil {
 				e.log.Warn("could not list a project's skills", "project", p.ID, "err", err)
 			}
-			pc.workerText = memory.WorkerPromptSections(snap, skills, settings.IndexMax(), graphEnabled)
+			if settings.RelevantContext && strings.TrimSpace(query) != "" {
+				knowledge, readErr := mem.Knowledge()
+				if readErr != nil {
+					e.log.Warn("project knowledge unavailable", "project", p.ID, "err", readErr)
+				}
+				var facts []memory.RecallRecord
+				if graphEnabled {
+					facts = e.projectRecallRecords(p.ID)
+				}
+				skills, related = memory.RelevantContext(query, skills, settings.IndexMax(), knowledge, facts, settings.Limit())
+			}
+			pc.workerText = memory.WorkerPromptSections(snap, skills, settings.IndexMax(), graphEnabled) + related
 		}
 	}
-	pc.sections = memory.PromptSections(p.SystemPrompt, snap, skills, settings.IndexMax(), pc.memory != nil, graphEnabled)
+	pc.sections = memory.PromptSections(p.SystemPrompt, snap, skills, settings.IndexMax(), pc.memory != nil, graphEnabled) + related
 	e.attachExternalSkills(pc)
 	return pc, nil
 }

@@ -38,6 +38,8 @@ export function TodoList({ todos, subjectNames, focused, runningTurnId, t, onFoc
         const about = todo.about ? subjectNames.get(todo.about) : undefined
         const pressed = focused === todo.id
         const status = visibleTodoStatus(todo, runningTurnId)
+        const stale = status === "open" && todo.updated_at && Date.now() - Date.parse(todo.updated_at) >= 7 * 86400_000
+        const missing = status === "done" && !todo.evidence?.some(item => !item.unavailable && (item.url || (item.thread_id && item.seq)))
         return (
           <li key={todo.id}>
             <button type="button" aria-pressed={pressed} title={t("graph.todoFocus")}
@@ -53,7 +55,11 @@ export function TodoList({ todos, subjectNames, focused, runningTurnId, t, onFoc
                 <span className={cn("text-[11px] font-medium text-muted-foreground", status === "failed" && "text-destructive",
                   (status === "done" || status === "doing") && "text-primary")}>{t(STATUS_KEY[status])}</span>
                 {about ? <span className="block truncate text-[11px] text-muted-foreground">{t("graph.todoAbout", { name: about })}</span> : null}
-                {status === "failed" && todo.result ? <span className="block break-words text-[11px] text-destructive">{todo.result}</span> : null}
+                {stale || missing ? <span className="block text-[11px] text-muted-foreground">
+                  {t(stale ? "graph.staleTodo" : "graph.checkEvidence")}
+                </span> : null}
+                {(status === "failed" || status === "done") && todo.result
+                  ? <span className={cn("block break-words text-[11px]", status === "failed" && "text-destructive")}>{todo.result}</span> : null}
               </span>
             </button>
           </li>

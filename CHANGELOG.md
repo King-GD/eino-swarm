@@ -15,6 +15,11 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   prose to explain a word in context before other meanings and bilingual examples.
   Sentences get a full translation first, with brief notes where helpful.
   The desktop menu keeps longer results within the window.
+
+- Automatic work graph recording now pairs results within the completed turn
+  before paging. Large parallel tool runs could previously exhaust every page
+  deadline and leave the task pending.
+
 - Task side chat answers directly or uses one batch of read-only lookups, then
   streams a fresh answer. Desktop, Web and paired phones replace any provisional
   preview as soon as the final answer starts.
@@ -51,6 +56,13 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Added
 
+- A project can keep long-term knowledge separately from prompt notes.
+  **Relevant project context** optionally selects whole paragraphs, skill
+  summaries and cited, confirmed records from manual graph merges. It starts off.
+- Work records show confirmed subjects, leads and to-do progress on desktop and
+  phone. Review details on desktop identify source events shared with the task
+  graph. Automatic review receipts include queue and execution times.
+
 - The Quality workflow checks merge candidates with isolated build and test
   jobs. Startup, paired browser and formal checks run for affected changes.
 
@@ -70,6 +82,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   with `/goal --verify`.
 
 ### Changed
+
+- Repeated model requests can reuse the rendered task digest. Unchanged
+  desktop project graph polls can reuse the displayed snapshot.
 
 - Desktop and Web render cloud tool summaries as compact rows. The process
   border is removed, with a left guide for child-agent details.

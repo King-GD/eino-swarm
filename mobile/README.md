@@ -124,6 +124,10 @@ before closing the full-screen graph or returning to the conversation. Tap a
 to-do to mark what it touched, or a subject to filter the list. Use the **Graph scope** dropdown in a project
 task to switch between **Current task** and **Project graph**. **Merge into project** copies committed
 findings from the current task into the project and keeps the task graph open.
+The summary counts confirmed subjects, leads and pending and completed to-dos
+in the loaded records. The list flags open items unchanged for seven days and
+completed items without an available source. Tap a subject to see the available
+turn and event references. These reminders leave the stored status intact.
 **Replay into the graph** adds supported results from completed rounds on the
 paired computer without using a model. If the graph already has records, choose
 whether to keep them or clear the graph before replay. **Subjects and relationships**

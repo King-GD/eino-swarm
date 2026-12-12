@@ -290,6 +290,7 @@ type putSettingsRequest struct {
 type putMemorySettings struct {
 	config.MemoryConfig
 	AutoDream             *bool  `json:"auto_dream"`
+	RelevantContext       *bool  `json:"relevant_context"`
 	AutoPruneNotes        *bool  `json:"auto_prune_notes"`
 	NotePruneInactiveDays *int   `json:"note_prune_inactive_days"`
 	NotePruneMaxUses      *int64 `json:"note_prune_max_uses"`
@@ -298,6 +299,10 @@ type putMemorySettings struct {
 func (p putMemorySettings) apply(previous config.MemoryConfig) config.MemoryConfig {
 	next := p.MemoryConfig
 	next.AutoDream = previous.AutoDream
+	next.RelevantContext = previous.RelevantContext
+	if p.RelevantContext != nil {
+		next.RelevantContext = *p.RelevantContext
+	}
 	next.AutoPruneNotes = previous.AutoPruneNotes
 	next.NotePruneInactiveDays = previous.NotePruneInactiveDays
 	next.NotePruneMaxUses = previous.NotePruneMaxUses

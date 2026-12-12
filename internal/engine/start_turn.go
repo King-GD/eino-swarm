@@ -215,7 +215,7 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 				return nil, err
 			}
 		}
-		pc, err = e.projectContextFor(th)
+		pc, err = e.projectContextForQuery(th, text)
 		if err != nil {
 			return nil, err
 		}

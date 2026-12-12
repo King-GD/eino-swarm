@@ -598,6 +598,9 @@ export const api = {
     request<{ memory: ProjectMemory }>(`/api/projects/${projectId}/memory`).then(
       (r) => r.memory,
     ),
+  projectKnowledge: (projectId: string, document?: { text: string; rev: string }) =>
+    request<{ text: string; rev: string }>(`/api/projects/${encodeURIComponent(projectId)}/memory/knowledge`,
+      document ? { method: "PUT", body: JSON.stringify(document) } : {}),
   saveMemory: (projectId: string, text: string, rev?: string, orderedRewrite?: boolean) =>
     request<{ memory: MemoryEntries }>(`/api/projects/${projectId}/memory`, {
       method: "PUT",

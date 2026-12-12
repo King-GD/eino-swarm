@@ -178,7 +178,7 @@ func (e *Engine) hasParkedRestoreWorkers(turn *store.Turn, snapshot *restoreSnap
 }
 
 func (e *Engine) parkedRegistry(th *store.Thread, turn *store.Turn) (*swarm.Registry, error) {
-	pc, err := e.projectContextFor(th)
+	pc, err := e.projectContextForQuery(th, turn.UserText)
 	if err != nil {
 		return nil, err
 	}

@@ -1,5 +1,53 @@
 # First mechanism-control observations
 
+## Local replay 2026-12-12
+
+Separate offline checks on a local sample with baseline `306c29e4`.
+No live model or production write was used. The candidate stays opt-in.
+[Reproduction instructions](../../docs/TESTING.md#memory-retrieval-and-automatic-graph-recording)
+cover the two aggregate studies. They used 2026-12-05 through 2026-12-11
+inclusive, UTC+08:00.
+
+* 812 automatic receipts had a median delay of 40.914 s from turn end and a
+  p95 of 140.848 s. These predate separate queue and reviewer clocks. Of 449
+  eligible scheduled reviews, zero met the strict repeat rule. This fails the
+  30% background token reduction target. There was no opportunity to assess
+  missed writes on a skipped review.
+  The 1,495 reviewer calls reported 39,658,666 tokens in total, with usage
+  missing on six calls. The 689 session-memory calls reported 11,144,921
+  tokens, with usage missing on five. Totals include cached input. Call
+  counts use call creation times, so their window can cut across turns.
+* Of 253 distinct observed project skill reads, 95 matched the exact saved
+  content revision in catalogs larger than 50. The first 50 names covered
+  86 reads. Ranking the entire list covered 71 (6 gains, 21 losses).
+  Preserving the first 45 and ranking the rest covered 85 (3 gains, 4 losses).
+  The measured change was −1.05 percentage points. A 15-point improvement is
+  impossible with this baseline on these observations. The original index
+  helped determine which skills were opened, and the present catalog can
+  differ from the historical one. This sample informed tuning and cannot
+  serve as an independent test of task success or semantic completeness.
+* A separate isolated copy of one busy thread had 829 tool calls and 122
+  candidate results. The same ordered result digest covered 16 pages
+  of up to eight rows. Nearest-rank p95 (the maximum here) dropped from
+  1584.55 ms to 6.56 and 7.46 ms on two candidate passes. The original
+  projection exhausted its one-second page retries. Both candidate runs
+  cleared the copied pending flag in 2.16 and 2.48 seconds overall. A warm
+  unchanged digest averaged 0.076 ms against 42.65 ms for reconstruction
+  across ten reads per arm with identical text. These timings apply to the
+  copied thread and repeated reads. They do not measure whole-turn latency.
+  A later read-only check found that the original turn had also cleared.
+  Of the 122 candidate results, 116 had local completion keys. Five edit
+  results and one read result carried error text and were ineligible to
+  establish a finding. The experiment did not write to the original or
+  establish which running engine cleared it.
+
+Before changing defaults, freeze independent tasks and required facts from
+original evidence, score omitted constraints and incorrect inclusions, and
+measure complete provider usage on the same route. No historical note,
+recorded skill open or shared event alone can supply that ground truth.
+
+## Earlier mechanism controls
+
 The continuation below supersedes the initial 300-second probe as the latest
 effect-validation status. Older observations and raw attempts remain retained;
 later successes do not erase their failures or unknown usage.

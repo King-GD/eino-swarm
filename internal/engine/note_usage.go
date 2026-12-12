@@ -31,6 +31,20 @@ func (e *Engine) SaveProjectNotes(projectID, rev, text string, ordered bool) (me
 	return mem.OverwriteIf(rev, text)
 }
 
+func (e *Engine) SaveProjectKnowledge(projectID, rev, text string) (memory.Knowledge, error) {
+	done, err := e.beginAdmission()
+	if err != nil {
+		return memory.Knowledge{}, err
+	}
+	defer done()
+	e.workspaceMu.Lock()
+	defer e.workspaceMu.Unlock()
+	if _, err := e.store.GetProject(projectID); err != nil {
+		return memory.Knowledge{}, err
+	}
+	return e.ProjectMemory(projectID).SaveKnowledge(rev, text)
+}
+
 // ViewProjectMemoryNote records an explicit human view. Keep the project alive
 // across the metadata write and order it against backup and engine restart.
 func (e *Engine) ViewProjectMemoryNote(projectID, noteID string) (memory.NoteRecord, error) {

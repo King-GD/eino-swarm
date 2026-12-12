@@ -47,6 +47,7 @@ export interface GraphLink {
 }
 
 export interface GraphTodo {
+  updated_at?: string
   id: string
   title: string
   about?: string
