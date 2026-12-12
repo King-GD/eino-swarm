@@ -2883,9 +2883,14 @@ and tagged onto the next send as `<selected_text>` / `<user_request>` so the
 model can tell a highlight from the instruction (`frontend/src/lib/quote.ts`,
 `frontend/src/lib/selection.ts`). When spoken output is enabled and ready, the
 same menu reads the settled selection through the shared player. On a Chinese
-interface, an English selection can also be translated with the open
-conversation's model. That call is tool-free and stays in the menu: it does
-not create a quote, turn, event, or follow-up (`POST /api/threads/:id/translation`).
+interface, an English selection can also be translated. Desktop, Web and
+paired phones capture nearby prose from the settled DOM range with
+`frontend/src/lib/selection-context.ts`. Only translation sends this context,
+through `POST /api/threads/:id/translation` or `translate_selection` on Pairlink.
+The engine selects a word or passage prompt and separates the selected text
+and both context fragments in the user message. The translation role or
+conversation model receives no tools. The result stays in the menu and
+creates no quote, turn, event or follow-up.
 The highlight wraps and stops at three
 lines (the rest is an ellipsis) so a long selection cannot stretch the
 composer or the sent bubble.

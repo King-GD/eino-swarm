@@ -1,3 +1,4 @@
+import { readSelectionContext, type SelectionContext } from "./selection-context"
 import { readGraphTextSource, type GraphCorrectionSourceDraft } from "./graph/corrections"
 
 /** Transcript (and sub-agent) scrollers that may be quoted into the composer.
@@ -11,6 +12,9 @@ export const QUOTE_SELECTION_EVENT = "zwai:quote-selection"
 export interface PageSelection {
   text: string
   rect: SelectionRect
+  /** Terminal quotes include provenance that is outside the selection. */
+  translationText?: string
+  context?: SelectionContext
   graphSource?: GraphCorrectionSourceDraft & { threadId: string }
 }
 
@@ -65,6 +69,7 @@ export function readTextSelection(doc: Document = document): PageSelection | nul
       : { top: 0, left: 0, width: 0, height: 0, bottom: 0 }
   return {
     text,
+    context: readSelectionContext(range),
     graphSource: readGraphTextSource(range, rawText),
     rect: {
       top: rect.top,
@@ -98,15 +103,16 @@ export function menuPosition(
   rect: SelectionRect,
   viewport: { width: number; height: number },
   menuWidth = 0,
+  menuHeight = 40,
 ): { top: number; left: number; place: "above" | "below" } {
   const gap = 8
-  const menuH = 40
   const center = rect.left + rect.width / 2
-  const place = rect.top < menuH + gap ? "below" : "above"
-  let top = place === "above" ? rect.top - gap : rect.bottom + gap
-  if (viewport.height > 0) {
-    top = Math.min(Math.max(top, gap), Math.max(gap, viewport.height - gap))
-  }
+  const above = rect.top - gap
+  const below = viewport.height - rect.bottom - gap
+  const place = above >= menuHeight + gap || above >= below ? "above" : "below"
+  const offset = place === "above" ? menuHeight : 0
+  const anchor = place === "above" ? above : rect.bottom + gap
+  const top = Math.max(gap, Math.min(anchor - offset, viewport.height - gap - menuHeight)) + offset
   const edge = Math.min(gap + menuWidth / 2, viewport.width / 2)
   const left =
     viewport.width > 0

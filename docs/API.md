@@ -1782,11 +1782,13 @@ this operation a 30-second wait without disconnecting the link on timeout,
 retains its previous list on error, and ignores responses from an old link or
 refresh generation. An older host's `unknown_op` becomes an update-PC message
 inside the model picker. Refresh never silently replaces an explicit selection.
-`translate_selection` `{thread_id,text}` returns `{translation}` using the PC's
-translation role or the current conversation model, with no tools or conversation
-writes (`C-049`). One translation runs per link outside the receive loop; Stop
-and ordinary reads stay responsive. Input is at most 8000 Unicode characters,
-output at most 12000, and the escaped response must fit one sealed frame. The
+`translate_selection` takes `thread_id`, `text` and optional `context` with
+`before` and `after` strings of up to 240 Unicode characters each. It returns
+`{translation}` using the PC's translation role or current conversation model,
+with no tools or conversation writes (`C-049`). One translation runs per link
+outside the receive loop. Stop and ordinary reads stay responsive. The selection
+is limited to 8000 Unicode characters, the answer to 12000, and the escaped
+response must fit one sealed frame. The
 model call has a 60-second budget. `cancel_translation` `{call_id}` cancels only
 the original RPC id; closing the link cancels and joins its request. Translation
 uses normal work/startup/backup admission. Errors include `bad_request`,
@@ -2892,16 +2894,25 @@ and can also end sooner at the provider boundary.
 
 ### `POST /api/threads/:id/translation` → `200`
 
-Translate one English selection into Simplified Chinese with the conversation's
-current model. Send `{"text":"…"}`. The response is `{"text":"…"}` with
-`Cache-Control: no-store`. This is not a turn: it writes no event, queued
-follow-up, or Trace row, and the model receives no tools.
+Translate one English selection into Simplified Chinese. Send
+`{"text":"…","context":{"before":"…","after":"…"}}`. The optional `context`
+contains the immediate neighbours of this occurrence. Either side may be
+omitted. Each side is limited to 240 Unicode characters independently of
+`text`. Exceeding either limit returns `400 selection_translation_too_long`.
+
+The response is `{"text":"…"}` with `Cache-Control: no-store`. The value is
+plain text and may contain line breaks. A word gets its contextual meaning,
+other common senses when applicable and bilingual examples. A longer
+selection gets a full translation followed by optional notes.
+The request writes no event, queued follow-up or Trace row. The model
+receives no tools.
 
 With no running turn, the request uses the conversation's provider, model, and
 reasoning effort. While the latest turn is running and both its provider and
 model are set, that turn's selection is used instead. An enabled account
-`translation` role replaces either choice. A missing or disabled role leaves
-that choice in place. The call budget is 60 seconds. At most two translations
+`translation` role replaces either choice. Legacy role-off configurations keep
+the conversation model. A negotiated Gateway denial blocks translation.
+The call budget is 60 seconds. At most two translations
 run at once.
 
 The text is trimmed. Blank text is `400 selection_translation_invalid`. More

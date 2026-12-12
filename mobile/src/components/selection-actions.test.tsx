@@ -24,7 +24,7 @@ beforeEach(() => {
 })
 
 it("reads only the selected passage and stops owned playback on leaving", () => {
-  const p = props()
+  const p = { ...props(), context: { before: "Start here. ", after: " Proceed." } }
   const view = render(<SelectionActions {...p} />)
   fireEvent.click(screen.getByRole("button", { name: "朗读" }))
   expect(mocks.cancel).toHaveBeenCalledOnce()
@@ -65,6 +65,9 @@ it("keeps translations in the menu and suppresses duplicate requests while loadi
   expect(button).toBeDisabled()
   fireEvent.click(button)
   expect(rpc).toHaveBeenCalledOnce()
+  expect(rpc.mock.calls[0]).toEqual([
+    { id: expect.any(String), op: "translate_selection", thread_id: p.threadId, text: p.text }, expect.anything(),
+  ])
   expect(screen.getByText("正在翻译…")).toBeVisible()
   await act(async () => resolve({ ok: true, translation: "保留两台主机。" }))
   expect(screen.getByRole("region", { name: "译文" })).toHaveTextContent("保留两台主机。")
