@@ -72,8 +72,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - Desktop and Web chat now show one updating activity line per group of
   steps. You can copy or read aloud finished progress messages while the
   turn runs. Scheduling a future check keeps running tools and their timer
-  visible. Open the elapsed time to revisit the messages, tool results and
-  failed calls.
+  visible. An expanded group keeps keyboard focus when a worker appears.
+  Open the elapsed time to revisit the messages, tool results and failed calls.
 - Desktop and wide Web windows (`>= 1120px`, where the side panel docks beside
   the conversation) now preview workspace files in a non-blocking multi-tab
   workbench inside the right-hand **Files** panel instead of a modal dialog,

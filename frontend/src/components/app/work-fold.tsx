@@ -74,9 +74,7 @@ export function TurnBlockList({
   const isProcess = (item: typeof items[number]) =>
     item.type === "work" || (!(running && item.block.kind === "answer") && !keepOutsideProcess(item.block, completedAnswer))
   const first = turnFold ? processItems.find(isProcess) : undefined
-  const rowKey = (item: typeof items[number]) => item.type === "block" ? item.block.id
-    : (item.blocks.find(block => !isRegistryTool(block)) ?? item.blocks[0]).id
-  const anchor = first && rowKey(first)
+  const anchor = first?.type === "work" ? first.blocks[0].id : first?.block.id
   const opened = shared?.open ?? historyOpen
   const needle = findQuery?.trim().toLowerCase()
   const matches = (block: Block) => Boolean(needle && matchesProcessFind(block, needle, revealIds, t.locale))
@@ -116,7 +114,7 @@ export function TurnBlockList({
     const inline = turnFold && !running && (onlyGroup || Boolean(singleDetail))
     return (
       <WorkFold
-        key={rowKey(item)}
+        key={item.key}
         blocks={item.blocks}
         frame={item === liveItem ? frame : undefined}
         elapsed={item === liveItem ? elapsed : undefined}
@@ -136,15 +134,16 @@ export function TurnBlockList({
       rows.push(renderItem(item))
       continue
     }
-    const id = rowKey(item)
-    if (id === anchor && !running) {
+    const startBlock = item.type === "work" ? item.blocks[0] : item.block
+    if (startBlock.id === anchor && !running) {
       rows.push(<Disclosure key="process-heading" open={expanded} onOpenChange={setOpen}
         testId="turn-process" className="wb-thread-work"
         summary={<><ChevronRight aria-hidden className={cn("size-3.5 motion-safe:transition-transform", expanded && "rotate-90")} />{label}</>} />)
     }
     const start = i
     while (i + 1 < items.length && isProcess(items[i + 1])) i++
-    rows.push(<ProcessRows key={id} open={expanded}>{items.slice(start, i + 1).map(renderItem)}</ProcessRows>)
+    const key = item.type === "work" ? item.key : item.block.id
+    rows.push(<ProcessRows key={key} open={expanded}>{items.slice(start, i + 1).map(renderItem)}</ProcessRows>)
   }
   return <div className="contents">
     {rows}

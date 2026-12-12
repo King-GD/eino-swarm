@@ -47,6 +47,30 @@ describe("compact turn activity", () => {
     expect(screen.getByText("A wait is armed.")).toBeVisible()
   })
 
+  it("keeps an early keyboard expansion when the first child arrives and the spawn call finishes", () => {
+    const events = [
+      event(1, "user_message", "Review"),
+      event(2, "tool_call_delta", "spawn_agent(64)", "registry"),
+    ]
+    const view = render(transcript(events))
+    const fold = screen.getByTestId("work-fold")
+    fold.focus()
+    fireEvent.click(fold)
+    events.push(event(3, "tool_call", "spawn_agent({})", "registry"))
+    view.rerender(transcript(events))
+    expect(fold).toHaveFocus()
+    for (const next of [
+      { ...event(4, "spawned", "Review changes"), agent_id: "worker_1", role: "Reviewer" },
+      event(5, "tool_result", "started", "registry"),
+    ]) {
+      events.push(next)
+      view.rerender(transcript(events))
+      expect(screen.getByTestId("work-fold")).toHaveAttribute("aria-expanded", "true")
+      expect(fold).toHaveFocus()
+      expect(screen.getByRole("button", { name: /Reviewer/ })).toBeVisible()
+    }
+  })
+
   it.each(["spawn_agent", "close_agent"])("keeps focus and open details when %s bookkeeping disappears", (name) => {
     const events = [
       event(1, "user_message", "Review"),

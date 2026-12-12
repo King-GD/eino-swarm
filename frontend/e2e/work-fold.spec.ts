@@ -254,7 +254,68 @@ test("a completed wait shows a compact status in the transcript", async ({ page 
   await expect(page.getByTestId("single-work").getByTestId("marquee")).toHaveAttribute("data-marquee", "off")
 })
 
-type ActivityEvent = { kind: string; seq: number; text: string; tool_call_id?: string; err?: string }
+type ActivityEvent = {
+  kind: string; seq: number; text: string; tool_call_id?: string; err?: string; agent_id?: string; role?: string
+}
+
+async function replayActivity(page: Page) {
+  await page.addInitScript(() => {
+    const Original = window.EventSource
+    window.EventSource = class extends Original {
+      constructor(url: string | URL, init?: EventSourceInit) {
+        super(url, init)
+        const match = String(url).match(/\/api\/threads\/([^/]+)\/events\?/)
+        if (!match) return
+        const start = Date.now() - 34_000
+        window.addEventListener("activity-batch", event => {
+          if (this.readyState !== Original.OPEN) return
+          for (const row of (event as CustomEvent<ActivityEvent[]>).detail) {
+            const data = JSON.stringify({
+              agent_id: "manager", ...row, thread_id: match[1], turn_id: "report",
+              created_at: new Date(start + row.seq * 1000).toISOString(),
+            })
+            this.dispatchEvent(new MessageEvent(row.kind, { data }))
+          }
+        })
+        this.addEventListener("open", () => { document.documentElement.dataset.activityReady = "true" })
+      }
+    }
+  })
+  return (...events: ActivityEvent[]) => page.evaluate(detail => {
+    window.dispatchEvent(new CustomEvent("activity-batch", { detail }))
+  }, events)
+}
+
+test("keeps the keyboard disclosure open through the first worker and its spawn receipt", async ({ page }) => {
+  const emit = await replayActivity(page)
+  await freshConversation(page)
+  await expect(page.locator("html")).toHaveAttribute("data-activity-ready", "true")
+  await emit(
+    { seq: 1, kind: "user_message", text: "Review records" },
+    { seq: 2, kind: "tool_call_delta", tool_call_id: "new", text: "spawn_agent(64)" },
+  )
+  const transcript = page.getByTestId("transcript")
+  const group = transcript.getByTestId("work-fold")
+  await group.press("Space")
+  await expect(group).toHaveAttribute("aria-expanded", "true")
+  await emit(
+    { seq: 3, kind: "tool_call", tool_call_id: "new", text: "spawn_agent({})" },
+    { seq: 4, kind: "spawned", agent_id: "worker_1", role: "Reviewer", text: "Check totals" },
+  )
+  const worker = transcript.getByRole("button", { name: /Reviewer/ })
+  await expect(worker).toBeVisible()
+  await expect(group).toBeFocused()
+  await emit(
+    { seq: 5, kind: "tool_result", tool_call_id: "new", text: "started" },
+    { seq: 6, kind: "tool_call", tool_call_id: "read", text: 'read({"file_path":"changes.csv"})' },
+  )
+  await expect(group).toContainText("changes.csv")
+  await expect(worker).toBeVisible()
+  await expect(group).toBeFocused()
+  await page.keyboard.press("Space")
+  await expect(group).toHaveAttribute("aria-expanded", "false")
+  await expect(worker).toBeHidden()
+})
 
 for (const palette of ["zwai", "fofa"]) {
   test(`keeps commentary in place until the final answer in ${palette}`, async ({ page }, info) => {
@@ -269,31 +330,7 @@ for (const palette of ["zwai", "fofa"]) {
         speech: { ...meta.speech, output: { ...meta.speech?.output, enabled: true, ready: true } },
       } })
     })
-    await page.addInitScript(() => {
-      const Original = window.EventSource
-      window.EventSource = class extends Original {
-        constructor(url: string | URL, init?: EventSourceInit) {
-          super(url, init)
-          const match = String(url).match(/\/api\/threads\/([^/]+)\/events\?/)
-          if (!match) return
-          const start = Date.now() - 34_000
-          window.addEventListener("activity-batch", event => {
-            if (this.readyState !== Original.OPEN) return
-            for (const row of (event as CustomEvent<ActivityEvent[]>).detail) {
-              const data = JSON.stringify({
-                ...row, thread_id: match[1], agent_id: "manager", turn_id: "report",
-                created_at: new Date(start + row.seq * 1000).toISOString(),
-              })
-              this.dispatchEvent(new MessageEvent(row.kind, { data }))
-            }
-          })
-          this.addEventListener("open", () => { document.documentElement.dataset.activityReady = "true" })
-        }
-      }
-    })
-    const emit = (...events: ActivityEvent[]) => page.evaluate(detail => {
-      window.dispatchEvent(new CustomEvent("activity-batch", { detail }))
-    }, events)
+    const emit = await replayActivity(page)
     const capture = (name: string) => page.screenshot({ path: info.outputPath(`${palette}-${name}.png`), animations: "disabled" })
     await page.goto("/")
     await expect(page.locator("html")).toHaveAttribute("data-palette", palette)

@@ -11,7 +11,7 @@ const CHROME_TOOLS = new Set(["spawn_agent", "close_agent"])
 
 export type TurnItem =
   | { type: "block"; block: Block }
-  | { type: "work"; blocks: Block[] }
+  | { type: "work"; blocks: Block[]; key: string }
 
 export type WorkTickerKind =
   | "thinking"
@@ -75,14 +75,18 @@ export function foldTurnItems(
 ): TurnItem[] {
   const visible = blocks.filter((b) => !b.quiet && !isOmittedBlock(b))
   if (mode !== "user") {
-    return visible.map((block) => block.historyWork ? { type: "work", blocks: [block] } : { type: "block", block })
+    return visible.map((block) => block.historyWork ? { type: "work", blocks: [block], key: block.id } : { type: "block", block })
   }
 
   const items: TurnItem[] = []
   let group: Block[] = []
   const flush = () => {
     if (group.length === 0) return
-    items.push({ type: "work", blocks: group })
+    const previous = items.at(-1)
+    const boundary = previous?.type === "block" && (previous.block.kind !== "user" || items.length > 1)
+      ? previous.block.id : "start"
+    const key = group[0].historyWork ? group[0].id : `work-after:${boundary}`
+    items.push({ type: "work", blocks: group, key })
     group = []
   }
 
