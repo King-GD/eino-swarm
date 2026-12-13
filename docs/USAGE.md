@@ -101,9 +101,10 @@ explanation stays above the button. After five seconds without an update
 following the last child tool result, the line shows **Waiting for cloud response**.
 In user view, the title bar and activity line show progress without a timer.
 When the turn ends, the steps and intermediate replies collapse under the
-elapsed time. The final answer stays visible. Open the elapsed time to review
-the full steps, including the parent task and its messages. A warning marks
-groups with failed calls.
+elapsed time. The final answer stays visible. Open the elapsed time to see
+the same cloud explanations and batches in order, even after reloading.
+Open a batch to inspect its calls. **Step details** shows the parent task
+and its additional messages. A warning marks groups with failed calls.
 If you inspect a failed turn and continue it to completion, its steps
 collapse again. If a successful turn has no elapsed-time toggle, its
 completion row shows the duration. Developer view also shows it there.

@@ -441,6 +441,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   "transcript.workReturned": "已返回",
   "transcript.workFailures": "有调用失败",
   "transcript.cloudProgress": "云端任务进度",
+  "transcript.cloudStepDetails": "步骤详情",
   "transcript.cloudCallDone": "已完成 1 次工具调用",
   "transcript.cloudCallsDone": "已完成 {n} 次工具调用",
   "transcript.cloudWaiting": "正在等待云端响应",

@@ -72,7 +72,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - Desktop and Web chat now show one live activity line per group of
   steps. Cloud tool updates appear immediately. A fast child call's result
   can share the line with ongoing work. Each cloud progress message stays
-  above its batch of calls until the turn ends. Opening a batch shows
+  above its batch of calls, including when you reopen the elapsed time.
+  Opening a batch shows
   just the counted calls and keeps the message in place. User view shows
   progress and cloud wait status without a running clock. The total duration
   appears when the turn ends.

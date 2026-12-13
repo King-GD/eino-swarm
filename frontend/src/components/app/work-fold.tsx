@@ -114,8 +114,8 @@ export function TurnBlockList({
     }
     const deferred = single?.historyWork
     const singleDetail = deferred && deferred.tools + Number(deferred.thinking) === 1
-    const inline = turnFold && !running && (onlyGroup || Boolean(singleDetail))
-    const steps: WorkStep[] = running && view === "user" ? cloudWorkSteps(item.blocks) : [item]
+    const steps: WorkStep[] = turnFold && expanded ? cloudWorkSteps(item.blocks) : [item]
+    const inline = turnFold && !running && steps.length === 1 && !steps[0].note && (onlyGroup || Boolean(singleDetail))
     const active = item === liveItem ? activeWorkStep(steps) : -1
     return steps.map((step, index) => (
       <WorkFold
@@ -123,6 +123,7 @@ export function TurnBlockList({
         blocks={step.blocks}
         note={step.note}
         continued={step.continued}
+        completed={!running}
         frame={index === active ? workTickerFrames(step.blocks, running, t.locale)[0] : undefined}
         activitySuffix={index === active ? activitySuffix : undefined}
         onInspect={shared?.onInspect}
@@ -202,6 +203,7 @@ export function WorkFold({
   blocks,
   note,
   continued,
+  completed = false,
   frame,
   activitySuffix,
   onInspect,
@@ -211,6 +213,7 @@ export function WorkFold({
   findQuery = "",
   renderBlock,
 }: {
+  completed?: boolean
   frame?: WorkTickerFrame
   activitySuffix?: ReactNode
   onInspect?: () => void
@@ -289,6 +292,9 @@ export function WorkFold({
           {(stepCalls ? cloudCallRows(stepCalls) : rows).map((b) => (
             <div key={b.id} className="min-w-0">{renderBlock(b, undefined, historyMatch?.ids.has(b.id))}</div>
           ))}
+          {completed && stepCalls && note && (
+            <CloudStepDetails blocks={blocks} note={note} renderBlock={renderBlock} />
+          )}
         </div>
       ) : null}
     </Disclosure>
@@ -302,6 +308,25 @@ export function WorkFold({
     )}
     {disclosure}
   </>
+}
+
+function CloudStepDetails({ blocks, note, renderBlock }: {
+  blocks: Block[]
+  note: Block
+  renderBlock: (block: Block) => ReactNode
+}) {
+  const t = useT()
+  const [open, setOpen] = useState(false)
+  return (
+    <Disclosure open={open} onOpenChange={setOpen} testId="cloud-step-details"
+      summary={<><ChevronRight aria-hidden className={cn("size-3.5", open && "rotate-90")} />{t("transcript.cloudStepDetails")}</>}>
+      {open && blocks.map(block => {
+        const gatewayChildren = block.gatewayChildren?.filter(child =>
+          child.id !== note.id && (!child.cloudTool || child.gatewayChildren))
+        return <div key={block.id}>{renderBlock(gatewayChildren ? { ...block, gatewayChildren } : block)}</div>
+      })}
+    </Disclosure>
+  )
 }
 
 function LiveTicker({ frame }: { frame: WorkTickerFrame }) {

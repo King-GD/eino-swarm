@@ -421,7 +421,7 @@ test("opening five calls preserves progress and shows the failed child without i
 })
 
 for (const palette of ["zwai", "fofa"]) {
-  test(`keeps consecutive cloud steps visible until the final answer in ${palette}`, async ({ page }, info) => {
+  test(`keeps consecutive cloud steps intact when reopening the elapsed time in ${palette}`, async ({ page }, info) => {
     await page.setViewportSize({ width: 1280, height: 820 })
     await page.route("**/api/meta", async route => {
       const response = await route.fetch()
@@ -488,8 +488,24 @@ for (const palette of ["zwai", "fofa"]) {
     await expect(transcript).not.toContainText(note)
     await expect(preview).toHaveCount(0)
     await transcript.getByTestId("turn-process").click()
-    await expect(transcript.getByTestId("gateway-agent-activity")).toContainText(next)
+    await expect(preview).toHaveText([note, next])
+    await expect(toggle).toHaveText(["已完成 2 次工具调用", "已完成 1 次工具调用"])
+    await expect(transcript.getByTestId("swap-line")).toHaveCount(0)
+    await expect(transcript.getByTestId("cloud-tool-notice")).toHaveCount(0)
+    await expect(transcript).not.toContainText("清单核对报告")
+    await page.screenshot({ path: info.outputPath(`${palette}-cloud-reopened.png`), animations: "disabled" })
+    await toggle.first().press("Space")
+    await expect(transcript.getByTestId("cloud-tool-notice")).toHaveText([/核对日期 · 已完成/, /核对负责人 · 已完成/])
+    await expect(toggle.last()).toHaveAttribute("aria-expanded", "false")
+    await toggle.first().press("Space")
+    await toggle.last().press("Space")
+    await expect(transcript.getByTestId("cloud-tool-notice")).toHaveText(/核对日历 · 已完成/)
+    await transcript.getByTestId("cloud-step-details").click()
     await expect(transcript.getByTestId("gateway-agent-activity")).toContainText("清单核对报告")
+    await expect(transcript.getByText(next, { exact: true })).toHaveCount(1)
+    await transcript.getByTestId("turn-process").click()
+    await expect(preview).toHaveCount(0)
+    await expect(transcript.getByTestId("assistant-message")).toHaveText(/已核对。/)
   })
 
   test(`keeps commentary in place until the final answer in ${palette}`, async ({ page }, info) => {

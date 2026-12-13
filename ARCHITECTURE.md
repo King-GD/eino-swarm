@@ -2828,7 +2828,7 @@ keeps their rows in call order. `SwapLine` shows the current activity on
 each render while the previous label slides out. It adds no delay or queue.
 A new child receipt can share the line with a parallel call or a parent
 that has not reported a stage, even if both child events arrived in one frame.
-During a turn, `cloudWorkSteps` splits a delegation at each completed
+During a turn and when reopening its duration, `cloudWorkSteps` splits a delegation at each completed
 `agent_output.v2` passage followed by a new child call from the same agent.
 The group previews each passage above its calls. Earlier batches remain
 independently expandable. Manual expansion renders only the counted cloud
@@ -2838,16 +2838,17 @@ its original batch. After the last child result, the live row uses `receiptAt`
 to schedule a single wait hint after five quiet seconds. Late results get a
 brief display before the hint. New activity cancels the pending hint. User
 view reserves elapsed time for the completed turn. Developer view retains
-the header and pulse clocks. The projection never creates a manager message and
-the terminal view uses the original delegation with all of its children.
+the header and pulse clocks. The projection never creates a manager message.
+Reopened batches have static summaries and keep their own disclosures.
+Step details within a batch give access to the parent and additional messages.
 `MarqueeText` handles overflow. A gap after a closed reply can show
 **Planning next moves** below the reply. A streaming reply needs no gap.
 While waiting for human input the pulse is hidden. It resumes after the
 answer or continuation, including in a slice containing only notices.
 The terminal event collapses the process and intermediate replies under
 the turn duration, leaving the final answer visible for each turn. Opening
-the duration exposes a single group's rows directly, or separate groups in
-event order. Pending questions, required actions and errors remain outside.
+the duration exposes a single unsegmented group's rows directly, or separate
+groups in event order. Pending questions, required actions and errors remain outside.
 Find opens matching loaded rows. Developer view keeps its per-row log. The Agents tab is
 already an inspection surface and is not folded. Its roster keeps running
 workers above finished ones. Inside each group the order is last update,

@@ -196,8 +196,72 @@ describe("compact turn activity", () => {
     expect(previews()).toEqual([])
     expect(screen.getByTestId("assistant-message")).toHaveTextContent("Main reply")
     fireEvent.click(screen.getByTestId("turn-process"))
+    expect(previews()).toEqual(["Checking both records.", "Comparing dates."])
+    expect(screen.queryByTestId("swap-line")).toBeNull()
+    const [first, second] = screen.getAllByTestId("work-fold")
+    expect(first).toHaveTextContent("1 call completed")
+    expect(second).toHaveTextContent("1 call completed")
+    expect(screen.queryByText("Nested report")).toBeNull()
+    fireEvent.click(second)
+    expect(screen.getAllByTestId("cloud-tool-notice")).toHaveLength(1)
+    expect(first).toHaveAttribute("aria-expanded", "false")
     expect(screen.getAllByText("Checking both records.")).toHaveLength(1)
+    fireEvent.click(screen.getByTestId("cloud-step-details"))
     expect(screen.getByText("Nested report")).toBeVisible()
+    expect(screen.getAllByText("Comparing dates.")).toHaveLength(1)
+  })
+
+  it("replays the original batches across commentary and keeps search independent of manual expansion", () => {
+    const events = [
+      event(1, "user_message", "Review"), event(2, "reasoning", "Manager draft"),
+      event(3, "agent_message", "Reading both lists."),
+      receipt(4, "review", "running"), cloudText(5, "Compare owners"),
+      receipt(6, "first", "started", "review"), receipt(7, "second", "completed", "review"),
+      cloudText(8, "Check dates"), receipt(9, "dates", "completed", "review"),
+      receipt(10, "first", "failed", "review"), cloudText(11, "Internal report"),
+      receipt(12, "review", "completed"), event(13, "agent_message", "Main reply"), event(14, "done", "Main reply"),
+    ]
+    const view = render(transcript(events))
+    const elapsed = screen.getByTestId("turn-process")
+    expect(screen.queryByTestId("cloud-progress")).toBeNull()
+    fireEvent.click(elapsed)
+    expect(screen.getByText("Reading both lists.")).toBeVisible()
+    const progress = () => screen.queryAllByTestId("cloud-progress").map(row => row.textContent)
+    expect(progress()).toEqual(["Compare owners", "Check dates"])
+    const [first, second] = screen.getAllByTestId("work-fold")
+    expect(first).toHaveTextContent("2 tools")
+    expect(first).toHaveAttribute("aria-invalid", "true")
+    expect(second).toHaveTextContent("1 call completed")
+    expect(second).not.toHaveAttribute("aria-invalid")
+    fireEvent.click(first)
+    expect(screen.getAllByTestId("cloud-tool-notice")).toHaveLength(2)
+    expect(screen.getByText("Unavailable record")).toBeVisible()
+    expect(second).toHaveAttribute("aria-expanded", "false")
+    view.rerender(transcript(events, "internal report"))
+    expect(screen.getByText("Internal report")).toBeVisible()
+    view.rerender(transcript(events))
+    expect(progress()).toEqual(["Compare owners", "Check dates"])
+    expect(first).toHaveAttribute("aria-expanded", "true")
+    expect(second).toHaveAttribute("aria-expanded", "false")
+    fireEvent.click(elapsed)
+    expect(progress()).toEqual([])
+    expect(screen.queryByText("Unavailable record")).toBeNull()
+    expect(screen.getByText("Main reply")).toBeVisible()
+  })
+
+  it("keeps the counted call toggle when one cloud batch is the whole turn process", () => {
+    const events = [
+      event(1, "user_message", "Review"), receipt(2, "review", "running"),
+      cloudText(3, "Compare records"), receipt(4, "lookup", "completed", "review"),
+      receipt(5, "review", "completed"), event(6, "agent_message", "Main reply"), event(7, "done", "Main reply"),
+    ]
+    render(transcript(events))
+    fireEvent.click(screen.getByTestId("turn-process"))
+    expect(screen.getByTestId("cloud-progress")).toHaveTextContent("Compare records")
+    expect(screen.queryByTestId("cloud-tool-notice")).toBeNull()
+    fireEvent.click(screen.getByTestId("work-fold"))
+    expect(screen.getAllByTestId("cloud-tool-notice")).toHaveLength(1)
+    expect(screen.getByTestId("cloud-tool-notice")).toHaveTextContent("Record lookup")
   })
 
   it("opens only the five counted calls and leaves the progress line above the button", () => {
