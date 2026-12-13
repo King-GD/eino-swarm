@@ -5585,6 +5585,10 @@ can replace watch hooks; closing the Pairlink socket alone does not do this.
 triggers to prove deletion, event-persistence and restoration error behavior;
 `internal/server/followup_failure_test.go` covers the HTTP missing/storage paths.
 
+`internal/engine/followup_claim_test.go` registers the query callback before
+starting a titled turn and arms it only after enqueue. This avoids changing
+GORM's callback list while background queries are running and keeps the edit
+between selection and claim for start, steer and restore.
 `internal/store/followups_claim_test.go` pauses a real GORM selection to let
 another consumer claim or edit the row, then verifies unique delivery, FIFO
 reselection, conversation isolation and storage/busy failures. The old

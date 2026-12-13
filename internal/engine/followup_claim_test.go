@@ -16,10 +16,30 @@ func TestSteerFollowupUsesTheRequestActuallyRemovedFromTheQueue(t *testing.T) {
 		t.Run(outcome, func(t *testing.T) {
 			t.Setenv("ZWAI_MOCK_WORKER_DELAY_MS", "1200")
 			e := newTestEngine(t)
-			thread, err := e.CreateThread("", "", "")
+			thread, err := e.CreateThread("Queued revision", "", "")
 			if err != nil {
 				t.Fatal(err)
 			}
+			// Register before StartTurn can query GORM. Arm once after enqueue.
+			var pending, revision atomic.Pointer[store.Followup]
+			if err := e.Store().DB().Callback().Query().After("gorm:query").Register("test:edit_before_followup_claim", func(tx *gorm.DB) {
+				if tx.Statement.Table != "followups" {
+					return
+				}
+				selected := pending.Swap(nil)
+				if selected == nil {
+					return
+				}
+				edited, err := e.RequeueFollowup(thread.ID, selected.ID, "the revised request")
+				if err != nil {
+					_ = tx.AddError(err)
+					return
+				}
+				revision.Store(edited)
+			}); err != nil {
+				t.Fatal(err)
+			}
+
 			var live *store.Turn
 			if outcome == "steer" {
 				live, err = e.StartTurn(thread.ID, "the current task")
@@ -36,23 +56,10 @@ func TestSteerFollowupUsesTheRequestActuallyRemovedFromTheQueue(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			var updated atomic.Bool
-			var edited *store.Followup
-			if err := e.Store().DB().Callback().Query().After("gorm:query").Register("test:edit_before_followup_claim", func(tx *gorm.DB) {
-				if tx.Statement.Table != "followups" || !updated.CompareAndSwap(false, true) {
-					return
-				}
-				var err error
-				edited, err = e.RequeueFollowup(thread.ID, selected.ID, "the revised request")
-				if err != nil {
-					_ = tx.AddError(err)
-				}
-			}); err != nil {
-				t.Fatal(err)
-			}
-
+			pending.Store(selected)
 			started, err := e.SteerFollowup(thread.ID, selected.ID)
-			if !updated.Load() || edited == nil {
+			edited := revision.Load()
+			if edited == nil {
 				t.Fatal("the edit did not reach the claim boundary")
 			}
 			switch outcome {
