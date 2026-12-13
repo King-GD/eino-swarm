@@ -672,6 +672,8 @@ not change the earlier failed baseline or accept a future public installer.
 
 ## Memory retrieval and automatic graph recording
 
+See the [ranking study](../evals/memory/RETRIEVAL.md) for the opt-in historical comparison with a full clone.
+
 Run the bounded local checks in a checkout with the frontend dependencies installed.
 
 ```bash

@@ -1190,6 +1190,9 @@ few skill summaries may change with the request. Keep essential instructions
 in the always-included notes. To make a task finding eligible, confirm it
 with evidence and use **Merge into project**. Graph tools must also be on.
 
+When space runs out, the first complete match keeps its place. Among
+the remaining records with equal scores, shorter records go first.
+
 Expand a review change to see the source event numbers for notes and skills.
 Where available, the same task's graph records that cite those events appear
 alongside them. Open Trace for the source turn to inspect the original events.

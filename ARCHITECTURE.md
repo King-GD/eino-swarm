@@ -3312,6 +3312,9 @@ bounds the optional graph lookup. A failed lookup omits that input. The
 manager and worker prompt builders share the selection, which requires no
 extra model call. Reconstruction uses the stored turn request.
 
+On overflow, project recall preserves the first fitting match and breaks
+remaining score ties by serialized character cost.
+
 Manual Distill shares the Memory reviewer and per-project review queue. A
 host-owned read snapshot maps reviewer handles to original history records.
 One validated proposal can update notes and Skills through their existing
