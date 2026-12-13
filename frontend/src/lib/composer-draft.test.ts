@@ -24,6 +24,64 @@ function fixture(key = "thread:a") {
 }
 
 describe("Durable composer snapshots", () => {
+  it("does not claim a whitespace draft for a suggested message", async () => {
+    const { transport, stored } = fixture()
+    const session = new ComposerDraftSession("thread:a", transport)
+    await session.load()
+    session.update({ text: " \n\t" })
+    await session.flush()
+    await expect(session.beginSendText("suggestion")).rejects.toThrow()
+    expect(stored()).toMatchObject({ text: " \n\t", revision: 1, state: "editing" })
+  })
+
+  it.each(["initial save", "marker save", "clear"])("preserves a quotation added during %s after the original send succeeds", async (stage) => {
+    const { transport, stored } = fixture()
+    const session = new ComposerDraftSession("thread:a", transport)
+    await session.load()
+    session.update({ text: "original" })
+    if (stage !== "initial save") await session.flush()
+    const quotes = [{ id: "late", text: "added after submit" }]
+    const save = transport.save
+    const clear = transport.clear
+    if (stage === "clear") {
+      transport.clear = async (key, revision) => {
+        session.update({ quotes })
+        return clear(key, revision)
+      }
+    } else {
+      transport.save = async (record, files) => {
+        transport.save = save
+        session.update({ quotes })
+        return save(record, files)
+      }
+    }
+    const receipt = await session.beginSend()
+    await session.completeSend(receipt)
+    await session.flush()
+    expect(stored()).toMatchObject({ quotes, state: "editing" })
+    expect(session.getSnapshot()).toMatchObject({ saved: true, draft: { quotes, state: "editing" } })
+  })
+
+  it.each([false, true])("keeps a failed send marker editable after saving again (conflict: %s)", async (conflict) => {
+    const fixtureState = fixture()
+    const session = new ComposerDraftSession("thread:a", fixtureState.transport)
+    await session.load()
+    session.update({ text: "retained", quotes: [{ id: "q", text: "context" }] })
+    session.addFiles([new File(["bytes"], "input.bin")], "file")
+    await session.flush()
+    const before = session.getSnapshot().draft
+    const failure = conflict ? new ApiError("newer", 409, "draft_conflict") : new Error("offline")
+    vi.mocked(fixtureState.transport.save).mockRejectedValueOnce(failure)
+    await expect(session.beginSend()).rejects.toBe(failure)
+    expect(session.getSnapshot()).toMatchObject({ draft: before, saved: false, conflict, error: failure.message })
+    if (conflict) await session.saveCurrentDraft()
+    else await session.flush()
+    expect(fixtureState.stored()).toMatchObject({ state: "editing", text: before.text, quotes: before.quotes, revision: 2 })
+    expect(fixtureState.stored().files[0].id).toBe(before.files[0].id)
+    expect(session.getSnapshot()).toMatchObject({ saved: true, conflict: false, error: undefined })
+    expect(fixtureState.transport.clear).not.toHaveBeenCalled()
+  })
+
   it("saves text, quotes and unchanged file/image bytes together and restores a new session", async () => {
     const f = fixture()
     const session = new ComposerDraftSession("thread:a", f.transport)

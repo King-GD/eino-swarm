@@ -1,7 +1,6 @@
 import type { ComposerPrediction } from "../../../frontend/src/lib/composer-prediction"
+import { predictionResetKinds } from "../../../frontend/src/lib/composer-prediction-policy"
 import type { RemoteEvent, ThreadDetail } from "./rpc"
-
-const resetKinds = new Set(["user_message", "turn", "goal_continued", "plan_implemented", "schedule_fired", "resumed", "restart_resumed"])
 
 // Derive from the same durable, identity-merged events as the phone transcript.
 // Suggestions remain outside chat blocks and never become sendable input until
@@ -16,7 +15,7 @@ export function phonePrediction(events: RemoteEvent[], detail: ThreadDetail, ena
   for (const event of [...events].sort((a, b) => a.seq - b.seq)) {
     if (event.thread_id !== detail.id || event.seq <= 0) continue
     if (event.turn_id === snapshot?.id && event.kind !== "composer_prediction") sawSnapshotTurn = true
-    if (resetKinds.has(event.kind)) {
+    if (event.kind === "turn" || predictionResetKinds.has(event.kind)) {
       if (event.turn_id) latest = event.turn_id
       completed = false
       prediction = undefined

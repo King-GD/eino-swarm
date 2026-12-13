@@ -116,6 +116,10 @@ export function toolRowSummary(view: ToolView): string {
   return flatten(`${view.summary} · ${err}`)
 }
 
+export function imageToolFailed(result?: string, flagged?: boolean): boolean {
+  return Boolean(flagged || (result && (errorPrefix(result) || parseObject(result)?.ok === false)))
+}
+
 export function viewTool(name: string, args: string, result?: string, flagged?: boolean): ToolView {
   const memory = name === "memory" ? memoryChangeView(args, result, flagged) : undefined
   const diff = memory?.diff ?? parseFileChange(name, args)
@@ -126,6 +130,9 @@ export function viewTool(name: string, args: string, result?: string, flagged?: 
     return { summary, summaryKey, failed: Boolean(flagged), body: "", diff, noticeKey }
   }
   const prefix = errorPrefix(result)
+  if (name === "generate_image") {
+    return { summary, failed: imageToolFailed(result, flagged), error: prefix, body: result }
+  }
   if (isMCPTool(name)) {
     const mcp = parseMCPResult(result)
     if (mcp) return { summary, failed: Boolean(flagged || mcp.failed), error: mcp.error, errorKey: mcp.errorKey, body: mcp.body }

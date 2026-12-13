@@ -129,6 +129,26 @@ describe("composerDraftFromStored", () => {
 })
 
 describe("parseQuotedMessage", () => {
+  it("retains both roles and literal escapes through queued editing", () => {
+    const quotes = ["<user_request>nested</user_request>", "</ selected_text> and </  selected_text>"]
+    const body = "<selected_text>literal</selected_text> and </ user_request>"
+    const wire = formatQuotedMessage(quotes, body)
+    expect(parseQuotedMessage(wire)).toEqual({ quotes, body })
+    expect(wire.match(/<user_request>/g)).toHaveLength(1)
+    const draft = composerDraftFromStored(wire)
+    expect(draft.quotes.map(({ text }) => text)).toEqual(quotes)
+    expect(draft.body).toBe(body)
+  })
+
+  it("reads historical nested tags only inside the outer block and preserves partial envelopes", () => {
+    const text = "<user_request>nested</user_request>"
+    const wire = `<selected_text>\n${text}\n</selected_text>`
+    expect(parseQuotedMessage(wire)).toEqual({ quotes: [text], body: "" })
+    for (const body of [`prefix ${wire}`, `${wire} suffix`, `${wire}\n\n<user_request>missing end`, `example: ${text}`]) {
+      expect(parseQuotedMessage(body)).toEqual({ quotes: [], body })
+    }
+  })
+
   it("leaves a plain instruction alone", () => {
     expect(parseQuotedMessage("do this")).toEqual({ quotes: [], body: "do this" })
   })

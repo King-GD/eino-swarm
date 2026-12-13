@@ -43,18 +43,13 @@ func (s *Store) ensureSearch() error {
 	if err := s.pruneOrphanSearchChunks(); err != nil {
 		return err
 	}
-	if err := s.ensureThreadFTS(); err != nil {
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := installKeywordQueue(tx); err != nil {
+			return err
+		}
+		return ensureThreadFTS(tx)
+	}); err != nil {
 		return err
-	}
-	var docs, threads int64
-	if err := s.db.Model(&searchDoc{}).Count(&docs).Error; err != nil {
-		return fmt.Errorf("store: count search docs: %w", err)
-	}
-	if err := s.db.Model(&Thread{}).Count(&threads).Error; err != nil {
-		return fmt.Errorf("store: count threads: %w", err)
-	}
-	if docs == 0 && threads > 0 {
-		return s.rebuildAllSearch()
 	}
 	return s.repairTruncatedSearchDocs()
 }
@@ -63,43 +58,46 @@ func (s *Store) repairTruncatedSearchDocs() error {
 	var ids []string
 	// A document smaller than the old rune limit in bytes could not have
 	// hit it, even when the body includes Unicode or embedded NULs.
-	err := s.db.Table("search_docs d").Joins("JOIN threads t ON t.id = d.thread_id").
-		Where("d.body_complete = ? AND octet_length(d.body) >= ?", false, legacySearchBodyCap).
-		Pluck("d.thread_id", &ids).Error
+	err := s.db.Table("threads t").Joins("LEFT JOIN search_docs d ON t.id = d.thread_id").
+		Joins("LEFT JOIN search_pending p ON t.id = p.thread_id").
+		Where("d.id IS NULL OR p.thread_id IS NOT NULL OR (d.body_complete = ? AND octet_length(d.body) >= ?)", false, legacySearchBodyCap).
+		Order("t.id").Pluck("t.id", &ids).Error
 	if err != nil {
-		return fmt.Errorf("store: find truncated search documents: %w", err)
+		return fmt.Errorf("store: find incomplete search documents: %w", err)
 	}
 	for _, id := range ids {
 		if err := s.IndexThread(id); err != nil {
-			return fmt.Errorf("store: repair truncated search document: %w", err)
+			return fmt.Errorf("store: repair incomplete search document: %w", err)
 		}
 	}
 	return nil
 }
 
-func (s *Store) ensureThreadFTS() error {
+func ensureThreadFTS(tx *gorm.DB) error {
 	var n int
-	if err := s.db.Raw("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?", "thread_fts").Scan(&n).Error; err != nil {
+	if err := tx.Raw(`SELECT COUNT(*) FROM sqlite_master
+		WHERE (type='table' AND name='thread_fts') OR
+		      (type='trigger' AND tbl_name='search_docs' AND name IN ('search_docs_ai','search_docs_ad','search_docs_au'))`).Scan(&n).Error; err != nil {
 		return fmt.Errorf("store: lookup thread_fts: %w", err)
 	}
-	if n > 0 {
+	if n == 4 {
 		return nil
 	}
 	stmts := []string{
-		`CREATE VIRTUAL TABLE thread_fts USING fts5(
+		`CREATE VIRTUAL TABLE IF NOT EXISTS thread_fts USING fts5(
 			title,
 			body,
 			content='search_docs',
 			content_rowid='id',
 			tokenize='trigram'
 		)`,
-		`CREATE TRIGGER search_docs_ai AFTER INSERT ON search_docs BEGIN
+		`CREATE TRIGGER IF NOT EXISTS search_docs_ai AFTER INSERT ON search_docs BEGIN
 			INSERT INTO thread_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
 		END`,
-		`CREATE TRIGGER search_docs_ad AFTER DELETE ON search_docs BEGIN
+		`CREATE TRIGGER IF NOT EXISTS search_docs_ad AFTER DELETE ON search_docs BEGIN
 			INSERT INTO thread_fts(thread_fts, rowid, title, body) VALUES('delete', old.id, old.title, old.body);
 		END`,
-		`CREATE TRIGGER search_docs_au AFTER UPDATE ON search_docs BEGIN
+		`CREATE TRIGGER IF NOT EXISTS search_docs_au AFTER UPDATE ON search_docs BEGIN
 			INSERT INTO thread_fts(thread_fts, rowid, title, body) VALUES('delete', old.id, old.title, old.body);
 			INSERT INTO thread_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
 		END`,
@@ -109,7 +107,7 @@ func (s *Store) ensureThreadFTS() error {
 		`INSERT INTO thread_fts(thread_fts) VALUES('rebuild')`,
 	}
 	for _, q := range stmts {
-		if err := s.db.Exec(q).Error; err != nil {
+		if err := tx.Exec(q).Error; err != nil {
 			return fmt.Errorf("store: create thread_fts: %w", err)
 		}
 	}
@@ -133,7 +131,7 @@ func (s *Store) rebuildAllSearch() error {
 // title, standing goal and user/assistant messages. Tool dumps stay out: they
 // drown hits in JSON keys.
 func (s *Store) IndexThread(id string) error {
-	return indexThread(s.db, id)
+	return s.db.Transaction(func(tx *gorm.DB) error { return indexThread(tx, id) })
 }
 
 func indexThread(db *gorm.DB, id string) error {
@@ -158,19 +156,21 @@ func indexThread(db *gorm.DB, id string) error {
 	err = db.Select("id").Where("thread_id = ?", id).First(&existing).Error
 	switch {
 	case err == nil:
-		if err := db.Model(&existing).Updates(map[string]any{
+		res := db.Model(&existing).Updates(map[string]any{
 			"title":         doc.Title,
 			"body":          doc.Body,
 			"body_complete": doc.BodyComplete,
-		}).Error; err != nil {
-			return fmt.Errorf("store: update search doc: %w", err)
+		})
+		if res.Error != nil {
+			return fmt.Errorf("store: update search doc: %w", res.Error)
 		}
-		return nil
+		return confirmKeywordDocument(db, doc, res.RowsAffected)
 	case errors.Is(err, gorm.ErrRecordNotFound):
-		if err := db.Create(&doc).Error; err != nil {
-			return fmt.Errorf("store: insert search doc: %w", err)
+		res := db.Create(&doc)
+		if res.Error != nil {
+			return fmt.Errorf("store: insert search doc: %w", res.Error)
 		}
-		return nil
+		return confirmKeywordDocument(db, doc, res.RowsAffected)
 	default:
 		return fmt.Errorf("store: lookup search doc: %w", err)
 	}
@@ -300,6 +300,7 @@ func (s *Store) searchFTS(ctx context.Context, q string, limit int) ([]ThreadSea
 		JOIN search_docs d ON d.id = thread_fts.rowid
 		JOIN threads t ON t.id = d.thread_id
 		WHERE thread_fts MATCH ? AND t.archived = ?
+		AND NOT EXISTS (SELECT 1 FROM search_pending p WHERE p.thread_id=d.thread_id)
 		ORDER BY bm25(thread_fts)
 		LIMIT ?`, ftsSnippetTokens, ftsPhrase(q), false, limit).Scan(&rows).Error
 	if err != nil {
@@ -328,6 +329,7 @@ func (s *Store) searchLike(ctx context.Context, q string, limit int, exclude []s
 	query := s.db.WithContext(ctx).Table("search_docs d").
 		Select("d.thread_id, t.title, d.body").
 		Joins("JOIN threads t ON t.id = d.thread_id").
+		Where("NOT EXISTS (SELECT 1 FROM search_pending p WHERE p.thread_id=d.thread_id)").
 		Where(`t.archived = ? AND (d.title LIKE ? ESCAPE '\' OR d.body LIKE ? ESCAPE '\')`, false, pat, pat)
 	if len(exclude) > 0 {
 		query = query.Where("d.thread_id NOT IN ?", exclude)

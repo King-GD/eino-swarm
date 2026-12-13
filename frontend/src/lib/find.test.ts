@@ -178,6 +178,14 @@ describe("findShortcut", () => {
 })
 
 describe("revealBlockIds", () => {
+  it("does not spend the single reveal on quiet reasoning or a hidden question call", () => {
+    const thought = block({ id: "visible", kind: "reasoning", text: "shared-hit" })
+    const ask = block({ id: "hidden", kind: "tool", tool: {
+      name: "ask_user", args: "shared-hit", callId: "ask", pending: true,
+    } })
+    expect(revealBlockIds([{ ...thought, id: "quiet", quiet: true }, ask, thought], "shared-hit")).toEqual(["visible"])
+  })
+
   it("opens a finished thought whose body holds the query", () => {
     const thought = block({
       id: "r1",

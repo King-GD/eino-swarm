@@ -3,6 +3,7 @@ import { gatewayToolDisplay, gatewayToolHeading } from "./cloud-tool"
 import { toolDisplayName, type Locale } from "./i18n"
 import { speechText } from "./speech-text"
 import type { Block } from "./transcript"
+import { hasToolRow } from "./work-fold"
 
 /** CSS Custom Highlight names. The stylesheet keys off these; renaming one
  *  without the CSS is a find bar that reports hits and paints nothing. */
@@ -169,8 +170,9 @@ export function findShortcut(
 /** Body text that is not on screen until the row is expanded. Searching the
  *  live DOM would miss a finished thought and a tool payload. */
 export function hiddenSearchText(block: Block): string {
+  if (block.quiet) return ""
   if (block.kind === "reasoning") return block.text
-  if (block.kind === "tool" && block.tool) {
+  if (block.kind === "tool" && block.tool && hasToolRow(block.tool)) {
     return [block.tool.args, block.tool.result ?? ""].filter(Boolean).join("\n")
   }
   if (!block.quiet && block.cloudTool?.type === "aigateway.tool" && !gatewayToolDisplay(block.cloudTool)) {
@@ -228,9 +230,10 @@ export function matchesProcessFind(
   revealIds: Set<string>,
   locale: Locale = "en",
 ): boolean {
-  if (block.historyWork) return false
+  if (block.quiet || block.historyWork) return false
   if (block.kind === "reasoning") return revealIds.has(block.id)
   if (block.kind === "tool") {
+    if (!hasToolRow(block.tool)) return false
     const name = block.tool?.name
     return revealIds.has(block.id) || (
       needle.length >= FIND_REVEAL_MIN && Boolean(

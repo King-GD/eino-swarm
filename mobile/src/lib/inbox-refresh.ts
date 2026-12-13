@@ -60,14 +60,15 @@ export async function readAttentionWindow(
 }
 
 export function reconcileInbox(current: InboxWindow, first: RemoteResponse, snapshot: AttentionSnapshot): InboxWindow {
-  const next = reduceInbox(current, first, "replace")
+  const identities = completionIdentities(current)
+  const next = reduceInbox(current, preserveConcurrentCompletions(first, snapshot.identities, identities), "replace")
   const observed = new Map(snapshot.rows.map((row) => [row.id, row]))
   // More may have extended the window while this refresh was awaiting a page.
   // Only the captured range is authoritative; keep the newer extension/cursor.
   const extension = current.attention.filter((row) => !snapshot.priorIds.has(row.id) && !observed.has(row.id)
     && (!snapshot.boundary || compareAttention(row, snapshot.boundary) < 0))
   const group = extension.length > 0 ? current.groups.find((g) => g.id === GROUP_ATTENTION) ?? snapshot.group : snapshot.group
-  const newer = [...completionIdentities(current).values()].filter((row) =>
+  const newer = [...identities.values()].filter((row) =>
     (row.completed_seq ?? 0) > (snapshot.identities.get(row.id)?.completed_seq ?? 0)
     && (row.completed_seq ?? 0) > (observed.get(row.id)?.completed_seq ?? 0))
   // A later RPC can verify completion14 while this request still holds read12.
@@ -86,6 +87,17 @@ function completionIdentities(window: InboxWindow): Map<string, ThreadView> {
   return rows
 }
 
+function preserveConcurrentCompletions(page: RemoteResponse, prior: Map<string, ThreadView>, current: Map<string, ThreadView>): RemoteResponse {
+  const protect = (row: ThreadView) => {
+    const latest = current.get(row.id)
+    if (!latest?.completed_seq || latest.completed_seq <= (prior.get(row.id)?.completed_seq ?? 0)
+      || latest.completed_seq <= (row.completed_seq ?? 0)) return row
+    return { ...row, completed_seq: latest.completed_seq, unread: latest.unread }
+  }
+  return { ...page, threads: page.threads?.map(protect), attention: page.attention?.map(protect),
+    groups: page.groups?.map((group) => ({ ...group, threads: group.threads?.map(protect) })) }
+}
+
 export async function loadMoreInbox(opts: {
   link: RefObject<RemoteLink | null>
   window: RefObject<InboxWindow>
@@ -101,6 +113,7 @@ export async function loadMoreInbox(opts: {
   const { groups, more, cursor, inboxRevision } = opts.window.current
   const section = group ? groups.find((row) => row.id === group) : undefined
   if (group ? !section?.more : !more) return
+  const prior = completionIdentities(opts.window.current)
   const generation = opts.generation.current
   const current = () => opts.link.current === target && opts.generation.current === generation
   opts.busy.current = true
@@ -113,7 +126,7 @@ export async function loadMoreInbox(opts: {
     // flight. Don't reintroduce rows from its superseded catalog.
     const observedRevision = opts.window.current.inboxRevision
     if (page.inbox_revision && observedRevision && observedRevision !== inboxRevision && page.inbox_revision !== observedRevision) return
-    opts.onPage(page, target, group)
+    opts.onPage(preserveConcurrentCompletions(page, prior, completionIdentities(opts.window.current)), target, group)
   } catch (error) {
     if (current()) opts.onError(error)
   } finally {

@@ -137,6 +137,14 @@ public class FilePreviewControlsTest {
             waitNativeControl("the task result");
             assertEquals("", dom().getJSONObject("text").getString("content"));
             capture("transcript-file-link-return");
+            assertTrue(ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK));
+            waitButton("Open Sweep the unused exports");
+            capture("transcript-file-link-inbox");
+            assertFalse(activity.isFinishing());
+            assertTrue(ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK));
+            long end = SystemClock.uptimeMillis() + 5000;
+            while (!activity.isFinishing() && SystemClock.uptimeMillis() < end) SystemClock.sleep(50);
+            assertTrue("Only the inbox press finishes the activity", activity.isFinishing());
         });
     }
 

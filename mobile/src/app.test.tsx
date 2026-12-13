@@ -25,7 +25,7 @@ import {
   type RemoteResponse,
 } from "@/lib/rpc"
 import { saveProviders } from "@/lib/direct-provider"
-import { saveActiveFingerprint, saveLastThreadId, saveLink } from "@/lib/store"
+import { loadLastThreadId, saveActiveFingerprint, saveLastThreadId, saveLink } from "@/lib/store"
 
 vi.mock("@/lib/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/client")>()
@@ -494,6 +494,27 @@ describe("system back leaves a conversation for the inbox", () => {
     expect(screen.queryByRole("button", { name: t("thread.back") })).not.toBeInTheDocument()
     expect(systemBack()).toBe(false)
     expect(screen.getByRole("tablist", { name: t("home.hosts") })).toBeInTheDocument()
+  })
+
+  it("keeps the inbox after manual open, Back and reconnect on an initially idle PC", async () => {
+    seedLink()
+    const first = hostLink()
+    let alive = true
+    first.alive = () => alive
+    const next = hostLink()
+    const rpc = vi.spyOn(next, "rpc")
+    vi.mocked(openSaved).mockResolvedValueOnce(first).mockResolvedValue(next)
+    render(<App />)
+    const row = t("home.open", { title: "th-1" })
+    fireEvent.click(await screen.findByRole("button", { name: row }))
+    await waitFor(() => expect(loadLastThreadId()).toBe("th-1"))
+    fireEvent.click(await screen.findByRole("button", { name: t("thread.back") }))
+    await screen.findByRole("button", { name: row })
+    alive = false
+    await act(async () => first.onDisconnect?.(new Error("lost")))
+    await waitFor(() => expect(rpc.mock.calls.some(([req]) => req.op === OpList)).toBe(true))
+    expect(rpc.mock.calls.filter(([req]) => req.op === OpWatch || req.op === OpOpen)).toEqual([])
+    expect(screen.getByRole("button", { name: row })).toBeInTheDocument()
   })
 
   it("header Back returns to the inbox", async () => {

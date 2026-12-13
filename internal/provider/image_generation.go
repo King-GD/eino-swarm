@@ -195,7 +195,14 @@ func decodeGeneratedImage(raw []byte) (GeneratedImage, error) {
 		return GeneratedImage{}, errImageResponse
 	}
 	data, err := base64.StdEncoding.DecodeString(encoded)
-	if err != nil || len(data) > maxGeneratedImageBytes {
+	if err != nil {
+		return GeneratedImage{}, errImageResponse
+	}
+	return ValidateGeneratedBytes(data)
+}
+
+func ValidateGeneratedBytes(data []byte) (GeneratedImage, error) {
+	if len(data) > maxGeneratedImageBytes {
 		return GeneratedImage{}, errImageResponse
 	}
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))

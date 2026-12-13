@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/LubyRuffy/eino-swarm/internal/engine"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"github.com/gin-gonic/gin"
 )
@@ -145,11 +146,7 @@ func readDraftUploads(draft store.ComposerDraft, parts map[string][]*multipart.F
 			return nil, invalid("attachment bytes were truncated")
 		}
 		if file.Kind == "image" {
-			mime := strings.ToLower(strings.TrimSpace(file.MIME))
-			if mime == "image/jpg" {
-				mime = "image/jpeg"
-			}
-			if file.Size > 8<<20 || (mime != "image/png" && mime != "image/jpeg" && mime != "image/gif" && mime != "image/webp") || http.DetectContentType(data) != mime {
+			if _, err := engine.NewImageInput(file.Name, file.MIME, data); err != nil || strings.TrimSpace(file.MIME) == "" {
 				return nil, invalid("unsupported or mismatched image")
 			}
 		}

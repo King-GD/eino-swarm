@@ -146,8 +146,15 @@ func TestPCInputImagesReachPairedPhoneLiveAndInHistory(t *testing.T) {
 	} {
 		resp := relay.rpc(t, Request{ID: tc.id, Op: OpInputImageChunk, ThreadID: tc.thread, ImageID: tc.image, Before: tc.before})
 		if resp.OK || resp.Code != tc.code || resp.FileChunk != nil {
-			t.Fatalf("accepted %s: %+v", tc.id, resp)
+			t.Fatalf("%s: expected %s without data, got ok=%v code=%s chunk=%v", tc.id, tc.code, resp.OK, resp.Code, resp.FileChunk != nil)
 		}
+	}
+	if err := os.WriteFile(filepath.Join(root, ids[0]), second.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	replaced := relay.rpc(t, Request{ID: "substituted", Op: OpInputImageChunk, ThreadID: thread.ID, ImageID: ids[0], Before: FileChunkRaw})
+	if replaced.OK || replaced.Code != "not_found" || replaced.FileChunk != nil {
+		t.Fatalf("phone continued reading a replacement image: %v %s", replaced.OK, replaced.Code)
 	}
 	t.Run("stored symlink", func(t *testing.T) {
 		if err := os.Symlink(outside, filepath.Join(root, linkedID)); err != nil {

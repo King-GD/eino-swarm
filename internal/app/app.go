@@ -137,6 +137,10 @@ func New(opts Options) (*App, error) {
 	if addr == "" {
 		addr = cfg.Server.Addr
 	}
+	if opts.HostListener != nil {
+		// Capabilities follow the inherited socket that Listen will serve.
+		addr = opts.HostListener.Addr().String()
+	}
 	srv, err := server.New(server.Options{
 		Engine:  eng,
 		Logger:  logger,
@@ -338,14 +342,14 @@ func openURL(url string) error {
 // spawning a file manager on the server's machine is a reasonable thing for a
 // desktop app to do and an unreasonable one for a web server.
 func revealFor(mode, addr string) func(string) error {
-	if mode == server.ModeDesktop || (mode == server.ModeEngine && loopbackBind(addr)) {
+	if (mode == server.ModeDesktop || mode == server.ModeEngine) && loopbackBind(addr) {
 		return revealPath
 	}
 	return nil
 }
 
 func openURLFor(mode, addr string) func(string) error {
-	if mode == server.ModeDesktop || (mode == server.ModeEngine && loopbackBind(addr)) {
+	if (mode == server.ModeDesktop || mode == server.ModeEngine) && loopbackBind(addr) {
 		return openURL
 	}
 	return nil
@@ -361,7 +365,9 @@ func loopbackBind(addr string) bool {
 	if err != nil {
 		host = addr
 	}
-	if host == "" || host == "localhost" {
+	// An omitted address uses the local default. An explicit port with
+	// no host selects all interfaces, even if the UI URL uses loopback.
+	if strings.EqualFold(host, "localhost") {
 		return true
 	}
 	ip := net.ParseIP(host)

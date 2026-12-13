@@ -92,6 +92,8 @@ func (s *Store) UpdateProjectDescriptionForTurn(ctx context.Context, projectID, 
 		Where(`EXISTS (
 			SELECT 1 FROM turns JOIN threads ON threads.id = turns.thread_id
 			WHERE turns.id = ? AND turns.status = ? AND turns.project_id = projects.id
+				AND COALESCE(turns.goal_continue, false) = false AND COALESCE(turns.schedule_continue, false) = false
+				AND COALESCE(turns.schedule_run_id, '') = '' AND turns.graph_replay = false AND turns.image_command = false
 				AND threads.project_id = projects.id AND COALESCE(threads.plan_mode, false) = false
 		)`, turnID, TurnRunning).
 		Updates(map[string]any{"system_prompt": description, "updated_at": time.Now().UTC()})
@@ -120,7 +122,8 @@ func (s *Store) DeleteProject(id string) error {
 		if err := tx.Model(&Thread{}).Where("project_id = ?", id).Pluck("id", &threadIDs).Error; err != nil {
 			return err
 		}
-		if err := deleteLegacyProjectRows(tx, id, threadIDs); err != nil {
+		checks, err := deleteLegacyRows(tx, id, threadIDs)
+		if err != nil {
 			return err
 		}
 		if err := deleteGraphOwners(tx, append([]string{id}, threadIDs...)); err != nil {
@@ -160,10 +163,13 @@ func (s *Store) DeleteProject(id string) error {
 		if err := tx.Delete(&ProjectDistillation{}, "project_id = ?", id).Error; err != nil {
 			return err
 		}
-		if err := deleteLegacyProjectTables(tx, id); err != nil {
+		if err := tx.Where("id = ?", id).Delete(&Project{}).Error; err != nil {
 			return err
 		}
-		return tx.Where("id = ?", id).Delete(&Project{}).Error
+		return verifyDeletion(tx, append(checks,
+			deletionCheck{"projects", "id = ?", []any{id}},
+			deletionCheck{"threads", "project_id = ?", []any{id}},
+		))
 	})
 	if err != nil {
 		return fmt.Errorf("store: delete project: %w", err)

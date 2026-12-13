@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -72,8 +73,9 @@ func TestDesktopPeerThroughGateway(t *testing.T) {
 		t.Fatal(err)
 	}
 	payload := bytes.Repeat([]byte{0, 255, 14, 55, 72}, 21000)
-	attachment, err := b.Engine.SaveUpload(thread.ID, "historical-output.bin", func(file string) error {
-		return os.WriteFile(file, payload, 0o600)
+	attachment, err := b.Engine.SaveUpload(thread.ID, "historical-output.bin", func(file io.Writer) error {
+		_, err := file.Write(payload)
+		return err
 	})
 	if err != nil {
 		t.Fatal(err)

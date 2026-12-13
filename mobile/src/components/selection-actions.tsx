@@ -1,6 +1,6 @@
 import { GATEWAY_CAPABILITY_REFRESH_EVENT } from "@/lib/gateway-capabilities"
 import { usePairedFeature } from "@/lib/paired-capabilities"
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { GitBranch, Languages, Loader2, MessageCircleMore, MessageSquarePlus, Square, Volume2, X } from "lucide-react"
 import type { SelectionContext } from "../../../frontend/src/lib/selection-context"
 import { englishSelection } from "../../../frontend/src/lib/selection-language"
@@ -73,11 +73,10 @@ export function SelectionActions({ text, context, threadId, link, providerID, on
     }).catch((error) => { if (alive.current) setReadError(speechFailureMessage(error)) })
   }
 
-  useEffect(() => {
-    if (translationAllowed) return
-    request.current?.abort()
+  useLayoutEffect(() => {
     setTranslation(null)
-  }, [translationAllowed])
+    return () => request.current?.abort()
+  }, [link, providerID, threadId, text, context?.before, context?.after, canTranslate])
 
   const translate = () => {
     if (!canTranslate || !link?.alive() || translation?.status === "loading") return

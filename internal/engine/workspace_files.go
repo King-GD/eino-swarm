@@ -3,6 +3,7 @@ package engine
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -143,7 +144,7 @@ func (view WorkspaceView) OpenFile(rel string) (*os.File, error) {
 
 // SaveUpload writes an uploaded file into the conversation's workspace and
 // records it, returning the workspace-relative path the agents will see.
-func (e *Engine) SaveUpload(threadID, name string, read func(dst string) error) (*store.Attachment, error) {
+func (e *Engine) SaveUpload(threadID, name string, write func(io.Writer) error) (_ *store.Attachment, err error) {
 	e.workspaceMu.Lock()
 	defer e.workspaceMu.Unlock()
 	view, err := e.FileWorkspace(threadID, "", "")
@@ -162,33 +163,57 @@ func (e *Engine) SaveUpload(threadID, name string, read func(dst string) error) 
 	if err := root.Mkdir(uploadsDir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 		return nil, fmt.Errorf("engine: create uploads dir: %w", err)
 	}
-	if err := requireDirectory(root, uploadsDir); err != nil {
+	parent, err := root.Lstat(uploadsDir)
+	if err != nil || !parent.IsDir() {
+		return nil, ErrFileRoot
+	}
+	uploads, err := root.OpenRoot(uploadsDir)
+	if err != nil {
 		return nil, err
 	}
-	uploads := filepath.Join(view.Path, uploadsDir)
-	dst := uniquePath(filepath.Join(uploads, base))
-	if err := read(dst); err != nil {
+	defer uploads.Close()
+	if pinned, err := uploads.Stat("."); err != nil || !os.SameFile(parent, pinned) {
+		return nil, ErrFileRoot
+	}
+	file, saved, err := createUpload(uploads, base, 9999)
+	if err != nil {
 		return nil, err
 	}
-	info, err := os.Stat(dst)
+	original, err := file.Stat()
 	if err != nil {
-		return nil, fmt.Errorf("engine: stat upload: %w", err)
+		return nil, errors.Join(err, file.Close())
 	}
-	rel, err := filepath.Rel(view.Path, dst)
-	if err != nil {
-		return nil, fmt.Errorf("engine: relative upload path: %w", err)
+	registered := false
+	defer func() {
+		if !registered {
+			err = errors.Join(err, discardUpload(uploads, saved, original))
+		}
+		e.invalidateFileScan(view.Path)
+	}()
+	if err := writeUploadFile(file, write); err != nil {
+		return nil, err
+	}
+	if current, err := os.Stat(view.Path); err != nil || !os.SameFile(view.info, current) {
+		return nil, ErrFileRoot
+	}
+	if current, err := root.Lstat(uploadsDir); err != nil || !os.SameFile(parent, current) {
+		return nil, ErrFileRoot
+	}
+	info, err := uploads.Lstat(saved)
+	if err != nil || !os.SameFile(original, info) {
+		return nil, ErrFileRoot
 	}
 	att := &store.Attachment{
 		ThreadID: threadID,
-		Name:     filepath.Base(dst),
-		RelPath:  filepath.ToSlash(rel),
+		Name:     saved,
+		RelPath:  path.Join(uploadsDir, saved),
 		Size:     info.Size(),
 	}
 	if err := e.store.AddAttachment(att); err != nil {
 		return nil, err
 	}
+	registered = true
 	_ = e.store.TouchThread(threadID)
-	e.invalidateFileScan(view.Path)
 	return att, nil
 }
 
@@ -236,19 +261,39 @@ func (e *Engine) DeleteFileAtRoot(threadID, rel, expected string) error {
 	return nil
 }
 
-// uniquePath appends a counter until the path is free, so two uploads with the
-// same name do not silently overwrite each other.
-func uniquePath(path string) string {
-	if _, err := os.Stat(path); os.IsNotExist(err) {
-		return path
-	}
-	ext := filepath.Ext(path)
-	stem := strings.TrimSuffix(path, ext)
-	for i := 2; i < 10000; i++ {
-		candidate := fmt.Sprintf("%s-%d%s", stem, i, ext)
-		if _, err := os.Stat(candidate); os.IsNotExist(err) {
-			return candidate
+func createUpload(dir *os.Root, base string, limit int) (*os.File, string, error) {
+	ext := filepath.Ext(base)
+	stem := strings.TrimSuffix(base, ext)
+	candidate := base
+	for index := 1; index <= limit; index++ {
+		if index > 1 {
+			candidate = fmt.Sprintf("%s-%d%s", stem, index, ext)
+		}
+		file, err := dir.OpenFile(candidate, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if !errors.Is(err, fs.ErrExist) {
+			return file, candidate, err
 		}
 	}
-	return fmt.Sprintf("%s-%d%s", stem, time.Now().UnixNano(), ext)
+	candidate = fmt.Sprintf("%s-%d%s", stem, time.Now().UnixNano(), ext)
+	file, err := dir.OpenFile(candidate, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	return file, candidate, err
+}
+
+func writeUploadFile(file *os.File, write func(io.Writer) error) (err error) {
+	defer func() { err = errors.Join(err, file.Close()) }()
+	return write(file)
+}
+
+func discardUpload(dir *os.Root, name string, original fs.FileInfo) error {
+	current, err := dir.Lstat(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(original, current) {
+		return ErrFileRoot
+	}
+	return dir.Remove(name)
 }

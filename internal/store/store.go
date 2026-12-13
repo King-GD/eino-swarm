@@ -329,7 +329,8 @@ func (s *Store) DeleteThread(id string) error {
 		if err := deleteTaskPanels(tx, id); err != nil {
 			return err
 		}
-		if err := deleteLegacyThreadRows(tx, id); err != nil {
+		checks, err := deleteLegacyRows(tx, "", []string{id})
+		if err != nil {
 			return err
 		}
 		if err := deleteGraphOwners(tx, []string{id}); err != nil {
@@ -352,7 +353,10 @@ func (s *Store) DeleteThread(id string) error {
 				return err
 			}
 		}
-		return tx.Where("id = ?", id).Delete(&Thread{}).Error
+		if err := tx.Where("id = ?", id).Delete(&Thread{}).Error; err != nil {
+			return err
+		}
+		return verifyDeletion(tx, append(checks, deletionCheck{"threads", "id = ?", []any{id}}))
 	})
 	if err != nil {
 		return fmt.Errorf("store: delete thread: %w", err)
@@ -620,16 +624,16 @@ func (s *Store) MarkStaleTurnsCancelled() (int64, error) {
 // AppendEvent stores one timeline event, assigning its per-thread sequence
 // number. A refused write leaves Seq zero for callers that forward live output.
 func (s *Store) AppendEvent(e *Event) error {
-	return s.appendEvent(s.db, e)
+	return s.appendEvent(s.db, e, s.appendCompletionEvent)
 }
 
 // AppendEventContext stores an event using the caller's cancellation context.
 // The existing cold-cache sequence lookup does not use ctx.
 func (s *Store) AppendEventContext(ctx context.Context, e *Event) error {
-	return s.appendEvent(s.db.WithContext(ctx), e)
+	return s.appendEvent(s.db.WithContext(ctx), e, s.appendCompletionEvent)
 }
 
-func (s *Store) appendEvent(db *gorm.DB, e *Event) error {
+func (s *Store) appendEvent(db *gorm.DB, e *Event, insert func(*gorm.DB, *Event) error) error {
 	seq, err := s.nextEventSeq(e.ThreadID)
 	if err != nil {
 		e.Seq, e.Completion = 0, false
@@ -637,7 +641,7 @@ func (s *Store) appendEvent(db *gorm.DB, e *Event) error {
 	}
 	e.Seq = seq
 	e.CreatedAt = time.Now().UTC()
-	if err := s.threadWriteErr(e.ThreadID, s.appendCompletionEvent(db, e)); err != nil {
+	if err := s.threadWriteErr(e.ThreadID, insert(db, e)); err != nil {
 		e.Seq, e.Completion = 0, false
 		return fmt.Errorf("store: append event: %w", err)
 	}

@@ -48,6 +48,10 @@ func handleSelectionTranslation(ctx context.Context, eng *engine.Engine, req Req
 
 // One cancellable translation per link keeps model latency off the receive loop.
 func (p *LinkPump) startSelectionTranslation(req Request) {
+	p.startTranslationWith(req, handleSelectionTranslation)
+}
+
+func (p *LinkPump) startTranslationWith(req Request, translate func(context.Context, *engine.Engine, Request, string, string) Response) {
 	p.translationMu.Lock()
 	defer p.translationMu.Unlock()
 	if p.translationClosed {
@@ -67,11 +71,14 @@ func (p *LinkPump) startSelectionTranslation(req Request) {
 	go func() {
 		defer p.translationWG.Done()
 		defer cancel()
-		resp := handleSelectionTranslation(ctx, p.eng, req, p.currentPath(), p.sessionID)
+		resp := translate(ctx, p.eng, req, p.currentPath(), p.sessionID)
 		p.translationMu.Lock()
 		defer p.translationMu.Unlock()
 		p.translationID, p.translationCancel = "", nil
 		if !p.translationClosed {
+			if ctx.Err() != nil {
+				resp = fail(req.ID, p.currentPath(), p.sessionID, "selection_translation_cancelled", "The translation could not be completed.")
+			}
 			p.reply(resp)
 		}
 	}()

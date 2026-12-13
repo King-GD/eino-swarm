@@ -15,9 +15,14 @@ import (
 func TestRecoveredImageToolReceiptUsesOnlyItsOwnAttempt(t *testing.T) {
 	const callID = "image-call"
 	const turnID = "turn-fixture"
+	engine := newTestEngineAt(t, t.TempDir())
+	turn := &store.Turn{ID: turnID, ThreadID: "thread-fixture"}
 	call := orphanedToolCall{AgentID: swarm.DefaultManagerID, ToolCallID: callID,
 		Text: `generate_image({"prompt":"fixture"})`}
-	ref := store.ImageRef{ID: "img_1", MIME: "image/png"}
+	ref := store.ImageRef{ID: "img_1", MIME: "image/png", Width: 3, Height: 2}
+	if _, err := writeGeneratedImage(engine.generatedImagesDir(turn.ThreadID), ref.ID, generatedPNG(t)); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		name   string
 		stage  store.Event
@@ -27,24 +32,24 @@ func TestRecoveredImageToolReceiptUsesOnlyItsOwnAttempt(t *testing.T) {
 		{"missing", store.Event{}, swarm.HandoffUnknownToolResult, errImageUnknown.Error()},
 		{"another call", store.Event{ToolCallID: "wrong", Text: "completed", Images: []store.ImageRef{ref}}, swarm.HandoffUnknownToolResult, errImageUnknown.Error()},
 		{"running", store.Event{ToolCallID: callID, Text: "running"}, swarm.HandoffUnknownToolResult, errImageUnknown.Error()},
-		{"completed", store.Event{ToolCallID: callID, Text: "completed", Images: []store.ImageRef{ref}}, imageToolResult(nil), ""},
+		{"completed", store.Event{ToolCallID: callID, Text: "completed", MessageID: ref.ID, Images: []store.ImageRef{ref}}, imageToolResult(nil), ""},
 		{"denied", store.Event{ToolCallID: callID, Text: "failed", Err: "image_generation_access_denied"}, imageToolFailure("image_generation_access_denied"), "image_generation_access_denied"},
 		{"incomplete failure", store.Event{ToolCallID: callID, Text: "failed"}, imageToolFailure(errImageUnknown.Error()), errImageUnknown.Error()},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var events []store.Event
 			if tc.stage.ToolCallID != "" {
-				tc.stage.Kind, tc.stage.TurnID = KindImageGeneration, turnID
+				tc.stage.Kind, tc.stage.TurnID, tc.stage.ThreadID = KindImageGeneration, turnID, turn.ThreadID
 				events = append(events, tc.stage)
 			}
-			result, code, handled := orphanedImageToolResult(turnID, call, events)
+			result, code, handled := engine.orphanedImageToolResult(turn, call, events)
 			if !handled || result != tc.result || code != tc.code {
 				t.Fatalf("tool recovery: %v %q %q", handled, result, code)
 			}
 		})
 	}
 	call.AgentID = "unrelated-worker"
-	if _, _, handled := orphanedImageToolResult(turnID, call, nil); handled {
+	if _, _, handled := engine.orphanedImageToolResult(turn, call, nil); handled {
 		t.Fatal("claimed a worker's similarly named tool")
 	}
 }

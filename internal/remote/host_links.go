@@ -173,7 +173,7 @@ func (h *Host) revokeLANBinding(owner *hostLinkGroup, binding client.BindingView
 		}
 		for _, link := range owner.current {
 			matches := binding.SessionID == link.sessionID && binding.DeviceFP == link.deviceFP
-			if matches || binding.ID == "" && !link.lan.isRelay() {
+			if matches || binding.ID == "" && link.lan.hasLANExposure() {
 				link.cancel()
 				retire = append(retire, link.lan)
 			}

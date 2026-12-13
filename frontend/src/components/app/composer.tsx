@@ -77,6 +77,7 @@ import { chromeTypeClass, contentTypeClass } from "@/lib/chrome-type"
 import { cn } from "@/lib/utils"
 import { activeWake } from "@/lib/schedule-view"
 import { dismissPrediction, predictionToInsert, predictionsEnabled, useDismissedPredictionTurn } from "@/lib/composer-prediction"
+import { emptyPredictionDraft } from "@/lib/composer-prediction-policy"
 import { useApp } from "@/store/app"
 import type { DeliveryMode, DeliveryOptions, InsertMode } from "@/lib/delivery-mode"
 
@@ -246,12 +247,14 @@ export function Composer({
   const submittingRef = useRef(false)
   const draftNeedsAttention = Boolean(durable.snapshot && (durable.snapshot.error || durable.snapshot.conflict || durable.snapshot.draft.state === "uncertain"))
   const disabled = readOnly || creatingThread || restoring || submitting || Boolean(durable.snapshot && (!durable.snapshot.loaded || durable.snapshot.busy || durable.snapshot.conflict || durable.snapshot.draft.state !== "editing"))
+  const quoted = durable.snapshot?.draft.quotes ?? quotes ?? []
   // The eligible prediction object, gated on everything that makes a ghost
   // suggestion inappropriate right now. Tab-insert and the chip row below the
   // last answer both read from this, so they agree on when a suggestion is
   // live.
   const suggestion =
-    predictionsOn && !running && !awaitingAnswer && !disabled && text.trim() === "" &&
+    predictionsOn && !running && !awaitingAnswer && !disabled &&
+    emptyPredictionDraft(text, quoted.length, pending.length + pasted.length) &&
     prediction && prediction.turnId !== dismissedPredictionTurn
       ? prediction
       : undefined
@@ -367,7 +370,6 @@ export function Composer({
     el.setSelectionRange(el.value.length, el.value.length)
   }, [focusSignal, disabled])
 
-  const quoted = durable.snapshot?.draft.quotes ?? quotes ?? []
   useEffect(() => { setSlashRejected(undefined) }, [draftKey, text, pending.length, pasted.length, quoted.length])
   const changeQuotes = (next: Quote[]) => durable.session ? durable.session.update({ quotes: next }) : onQuotesChange?.(next)
   const meterWindow = windowForSelection(models, provider, model)

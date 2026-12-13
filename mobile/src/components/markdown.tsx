@@ -6,7 +6,6 @@ import {
   useContext,
   isValidElement,
   useMemo,
-  useState,
   type ComponentPropsWithoutRef,
   type ReactElement,
   type ReactNode,
@@ -33,6 +32,7 @@ import { cn } from "@/lib/cn"
 import { copyText } from "@/lib/copy-text"
 import { t } from "@/lib/i18n"
 import { HighlightedLines } from "../../../frontend/src/lib/highlighted-lines"
+import { useCopyFeedback } from "../../../frontend/src/lib/use-copy-feedback"
 
 import { mermaidFenceIsClosed } from "../../../frontend/src/lib/markdown-mermaid"
 import { remarkWorkspaceFiles, workspaceFileFromHref, workspaceFileHref, workspaceFilePath } from "../../../frontend/src/lib/workspace-file-ref"
@@ -244,7 +244,7 @@ function PhoneMath({ tex, display = false }: { tex: string; display?: boolean })
 }
 
 function PhoneCopy({ text, kind }: { text: string; kind: "code" | "formula" }) {
-  const [copied, setCopied] = useState(false)
+  const { copied, copy } = useCopyFeedback(copyText)
   const name = kind === "formula" ? t("markdown.copyFormula") : t("markdown.copyCode")
   return (
     <Button
@@ -253,13 +253,7 @@ function PhoneCopy({ text, kind }: { text: string; kind: "code" | "formula" }) {
       className="size-7 px-0"
       aria-label={name}
       title={copied ? t("markdown.copied") : name}
-      onClick={() => {
-        void copyText(text).then((ok) => {
-          if (!ok) return
-          setCopied(true)
-          setTimeout(() => setCopied(false), 1200)
-        })
-      }}
+      onClick={() => void copy(text)}
     >
       {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
     </Button>

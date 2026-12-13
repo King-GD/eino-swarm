@@ -184,21 +184,27 @@ func (t *desktopPeerTool) pull(ctx context.Context, session peerfiles.Caller, so
 	if err != nil {
 		return nil, err
 	}
-	attachment, err := t.engine.SaveUpload(t.threadID, receipt.Name, func(destination string) error {
-		if _, err := file.Seek(0, io.SeekStart); err != nil {
-			return err
-		}
-		out, err := os.OpenFile(destination, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o600)
-		if err != nil {
-			return err
-		}
-		_, _, err = peerfiles.Digest(ctx, out, file, receipt.Size)
-		return errors.Join(err, out.Close())
+	attachment, err := t.engine.SaveUpload(t.threadID, receipt.Name, func(destination io.Writer) error {
+		return copyPeerAttachment(ctx, destination, file, receipt)
 	})
 	if err != nil {
 		return nil, err
 	}
 	return map[string]any{"remote": ref, "device_id": source, "attachment": attachment, "sha256": receipt.SHA256}, nil
+}
+
+func copyPeerAttachment(ctx context.Context, destination io.Writer, file io.ReadSeeker, receipt peerfiles.Transfer) error {
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	size, digest, err := peerfiles.Digest(ctx, destination, file, receipt.Size)
+	if err != nil {
+		return err
+	}
+	if size != receipt.Size || digest != receipt.SHA256 {
+		return errors.New("desktop attachment changed during transfer")
+	}
+	return nil
 }
 
 func peerToolResult(value any, err error) (string, error) {

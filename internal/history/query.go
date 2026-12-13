@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -19,6 +20,7 @@ type Reader struct {
 	projectID    string
 	threadID     string
 	projectBound bool
+	threadBound  bool
 }
 
 // Result preserves complete source rows and reports an explicit output limit.
@@ -56,7 +58,7 @@ func NewProject(path, projectID string) *Reader {
 // ForThread binds work tool visibility to the trusted owning conversation.
 func (r *Reader) ForThread(threadID string) *Reader {
 	bound := *r
-	bound.threadID = threadID
+	bound.threadID, bound.threadBound = threadID, true
 	return &bound
 }
 
@@ -109,6 +111,19 @@ func (r *Reader) Query(ctx context.Context, statement string, params []any, maxC
 	p, schema, err := prepareSnapshot(ctx, tx)
 	if err != nil {
 		return Result{}, err
+	}
+	// Schema lists actual tables. A same-named source view cannot
+	// establish conversation or project ownership.
+	hasTable := func(name string) bool {
+		return slices.ContainsFunc(schema, func(table Table) bool { return table.Name == name })
+	}
+	if (r.threadBound || r.projectBound) && !hasTable("threads") || r.projectBound && !hasTable("projects") {
+		return Result{}, fmt.Errorf("history scope needs its original ownership tables")
+	}
+	if r.threadBound {
+		if err := r.checkThreadScope(ctx, tx); err != nil {
+			return Result{}, err
+		}
 	}
 	if r.projectBound {
 		if err := applyProjectScope(ctx, tx, schema, r.projectID); err != nil {

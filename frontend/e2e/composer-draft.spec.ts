@@ -18,6 +18,53 @@ async function attachImage(page: Page) {
   }, image.toString("base64"))
 }
 
+test("a lost marker acknowledgement fences retry until an explicit version choice", async ({ page, request }) => {
+  await freshConversation(page)
+  const id = (await selectedThread(page).getAttribute("data-id"))!
+  const path = `/api/composer/drafts/${encodeURIComponent(`thread:${id}`)}`
+  await composer(page).fill("Retain the unsubmitted request")
+  await saved(page)
+  await page.route(`**${path}`, async (route) => {
+    expect(route.request().method()).toBe("PUT")
+    expect((await route.fetch()).ok()).toBe(true)
+    await route.abort("failed")
+  }, { times: 1 })
+  await composer(page).press("Enter")
+  await page.getByRole("button", { name: "Retry saving", exact: true }).click()
+  const status = page.getByTestId("composer-draft-status")
+  await expect(status).toContainText("Another window changed this draft")
+  const stored = (await (await request.get(path)).json()).draft
+  expect(stored.state).toBe("sending")
+  await status.getByRole("button", { name: "Save this input (replace the saved version)", exact: true }).click()
+  await saved(page)
+  await expect(composer(page)).toBeEnabled()
+  expect((await (await request.get(path)).json()).draft).toMatchObject({ state: "editing", revision: stored.revision + 1, text: stored.text })
+  expect((await (await request.get(`/api/threads/${id}/turns`)).json()).turns).toHaveLength(0)
+})
+
+test("retrying a failed send marker unlocks editing without dispatching", async ({ page, request }) => {
+  await freshConversation(page)
+  const id = (await selectedThread(page).getAttribute("data-id"))!
+  const path = `/api/composer/drafts/${encodeURIComponent(`thread:${id}`)}`
+  await composer(page).fill("Keep until explicitly sent")
+  await saved(page)
+  let sends = 0
+  await page.route(`**/api/threads/${id}/deliver`, async (route) => { sends++; await route.continue() })
+  await page.route(`**${path}`, async (route) => {
+    expect(route.request().method()).toBe("PUT")
+    await route.fulfill({ status: 503, json: { error: "marker rejected" } })
+  }, { times: 1 })
+  await composer(page).press("Enter")
+  await page.getByRole("button", { name: "Retry saving", exact: true }).click()
+  await saved(page)
+  await expect(composer(page)).toBeEnabled()
+  expect((await (await request.get(path)).json()).draft).toMatchObject({ state: "editing", text: "Keep until explicitly sent" })
+  expect(sends).toBe(0)
+  await composer(page).press("Enter")
+  await expect(composer(page)).toHaveValue("")
+  expect(sends).toBe(1)
+})
+
 test("autosaves quietly and shows a failed save only until retry succeeds", async ({ page, request }, info) => {
   await freshConversation(page)
   const id = (await selectedThread(page).getAttribute("data-id"))!

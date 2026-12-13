@@ -1,8 +1,12 @@
 # Streaming speech playback protocol
 
-`StreamingPlayback.tla` checks incremental PCM playback and ownership. It is an
-independent model, not registered in `tools/model_check.py`; the existing
-`make model-check` command does not run it.
+`make model-check` includes incremental PCM ownership (`StreamingPlayback.tla`)
+and SSE event delivery (`SpeechEventDispatch.tla`). Run `python3 -B tools/model_check.py
+--list` for the `pcm-` and `dispatch-` cases. The latter model explores input
+partitioning around two deltas and a completion, not JSON or audio decoding.
+`CheckOnlyOnRead` and `DelayFinalCR` reproduce delivery after cancellation
+and loss of a CR-terminated completion. `CountSplitLF` seeds double-counting
+of a split CRLF. The real response reader is tested in `frontend/src/lib/speech-stream.test.ts`.
 
 A frame in this model means one complete scheduling piece of PCM (at most
 250 ms), not a byte or one transport read. `QueueLimit = 4` matches the
@@ -68,7 +72,7 @@ specification to `ProgressSpec` and append `PROPERTY EventuallySettled`.
 
 For every row below, create another private copied module/config directory.
 Turn on only the named switch; replace `INVARIANTS` with `TypeOK` and that
-row's expected invariant. Each run must exit nonzero and explicitly report
+row's expected invariant. Each run must exit with status 12 and explicitly report
 **that invariant** violated. A parser error, timeout or unrelated violation is
 not acceptance. `BufferUntilEOF` reproduces the pre-streaming complete-Blob
 behavior. `ReleaseWatchAtEOF` reproduces the reviewed premature release in the
@@ -86,8 +90,12 @@ not claims about shipped bugs.
 | `KeepQueuedOnStop` | `TerminalQueueIsEmpty` |
 | `AcceptLateChunk` | `TerminalQueueIsEmpty` |
 | `ReleaseWatchAtEOF` | `TailRevocationClearsQueue` |
+| `ReleaseWatchAtEOF` | `TailRetainsAuthority` |
+| `LosePlayedFrame` | `FrameConservation` |
+| `FinishEarly` | `FinishedAfterDrain` |
+| `FinishEarly` | `PlaybackOwnsQueue` |
 
-Finally, leave all switches false and separately check `TypeOK` plus each
+Finally, leave all switches false and separately check each
 negative invariant below. **All seven must be violated**. Their traces witness
 useful behavior and prevent a safety result accepted only because no audio was
 consumed:
@@ -102,8 +110,9 @@ consumed:
   authority expiry stops playback and discards its queued tail.
 - `NeverFinished`: finite successful input is completely played and released.
 
-The acceptance matrix has 17 cases: normal safety, eight faults, seven reachability
-witnesses and one fair-progress check. Run it again after implementation tests
+The runner combines safety and fair progress under `ProgressSpec` in one
+current case, with twelve independent counterexamples and seven reachability
+witnesses. The standalone config runs safety separately. Run the matrix again after implementation tests
 pass, bound to the final candidate's HEAD, complete working-tree difference,
 untracked input hashes, model/config hashes and the exact implementation files
 listed above. Source changes invalidate a prior acceptance receipt. Preparation

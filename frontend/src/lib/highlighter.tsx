@@ -92,8 +92,8 @@ function getLanguage(language: string): LangName | "ansi" | null {
   const name = language.trim().toLowerCase()
   if (!name || name === "text" || name === "plain" || name === "plaintext") return null
   if (name === "ansi") return name
-  if (name in languages) return name as LangName
-  return aliases[name] ?? null
+  if (Object.hasOwn(languages, name)) return name as LangName
+  return Object.hasOwn(aliases, name) ? aliases[name] : null
 }
 
 // Loads a language and returns a highlighter for it, or null for a language
@@ -129,14 +129,17 @@ export async function loadHighlighter(language: string) {
 
       // ANSI has no grammar state, so each line is tokenized on its own and
       // gets the same colors whether it arrives in one piece or streams.
+      const source = code.split("\n")
       const tokens =
         lang === "ansi"
-          ? code.split("\n").flatMap((line) => tokenize(line))
+          ? source.flatMap((line) => tokenize(line))
           : tokenize(code)
 
       return {
-        lines: tokens.map((line) =>
-          line.map((token, index) => (
+        lines: source.map((text, number) => {
+          const line = tokens[number]
+          if (!line || line.map((token) => token.content).join("") !== text) return text
+          return line.map((token, index) => (
             <span
               key={index}
               style={token.htmlStyle as React.CSSProperties}
@@ -144,8 +147,8 @@ export async function loadHighlighter(language: string) {
             >
               {token.content}
             </span>
-          )),
-        ),
+          ))
+        }),
         state: shiki.getLastGrammarState(tokens),
       }
     },

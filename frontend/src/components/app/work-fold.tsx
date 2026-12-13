@@ -18,6 +18,7 @@ import { useApp } from "@/store/app"
 import {
   foldTurnItems,
   formatWorkTicker,
+  hasToolRow,
   isOmittedBlock,
   liveWorkIndex,
   planningTailAfterAnswer,
@@ -98,15 +99,9 @@ export function TurnBlockList({
       const message = block.kind === "user" || block.kind === "answer"
       return <div key={block.id} className="min-w-0" data-history-message={message ? block.id : undefined}>{renderBlock(block)}</div>
     }
-    const single = item.blocks.length === 1 ? item.blocks[0] : undefined
-    // Pending registry calls have no own row; keep their activity ticker.
-    if (
-      single &&
-      (single.kind === "reasoning" ||
-        (single.kind === "tool" &&
-          single.tool?.name !== "spawn_agent" &&
-          single.tool?.name !== "close_agent"))
-    ) {
+    const visible = item.blocks.filter(block => block.kind !== "tool" || hasToolRow(block.tool))
+    const single = visible.length === 1 ? visible[0] : undefined
+    if (single && (single.kind === "reasoning" || single.kind === "tool")) {
       return <div key={single.id} data-testid="single-work" data-slot="single-work" className="relative min-w-0 pl-[var(--work-rail-pad,0px)] before:absolute before:inset-y-1 before:left-px before:border-l-[length:var(--work-rail,0px)] before:border-dashed before:border-border">{renderBlock(single)}</div>
     }
     return (
@@ -165,7 +160,7 @@ function keepOutsideProcess(block: Block, visibleAnswer?: string) {
     case "answer": return block.id === visibleAnswer
     case "question": return Boolean(block.question?.pending)
     case "confirm": return Boolean(block.confirm?.pending || !block.confirm?.continued)
-    case "notice": return Boolean(block.generation || block.goalNoticeKind || block.scheduleFired) ||
+    case "notice": return Boolean(block.peerTask || block.generation || block.goalNoticeKind || block.scheduleFired) ||
       isArmedWaitNotice(block.text) || isGoalHoldNotice(block.text) || block.text === "Standing objective completed."
     default: return false
   }

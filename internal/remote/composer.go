@@ -1,11 +1,10 @@
 package remote
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
+	"io"
 	"strings"
 
 	"github.com/LubyRuffy/eino-swarm/internal/config"
@@ -139,22 +138,27 @@ func composeStart(eng *engine.Engine, cfg config.RemoteConfig, stage *Staging, r
 			return mapErr(req.ID, path, sessionID, err)
 		}
 	}
-	th, err := eng.CreateThread("", "", strings.TrimSpace(req.ProjectID))
+	var threadID string
+	prepared, err := preparePuts(stage, req.Puts, func() error {
+		thread, err := eng.CreateThread("", "", strings.TrimSpace(req.ProjectID))
+		if err != nil {
+			return err
+		}
+		threadID = thread.ID
+		return applySelection(eng, threadID, req)
+	})
 	if err != nil {
 		return mapErr(req.ID, path, sessionID, err)
 	}
-	if err := applySelection(eng, th.ID, req); err != nil {
-		return mapErr(req.ID, path, sessionID, err)
-	}
-	in, err := inputFromPuts(eng, stage, th.ID, req)
+	in, err := prepared.materialize(eng, threadID)
 	if err != nil {
 		return mapErr(req.ID, path, sessionID, err)
 	}
 	in.Text = req.Text
-	if _, err := eng.StartTurnInput(th.ID, in); err != nil {
+	if _, err := eng.StartTurnInput(threadID, in); err != nil {
 		return mapErr(req.ID, path, sessionID, err)
 	}
-	return startedView(eng, cfg, req, th.ID, path, sessionID)
+	return startedView(eng, cfg, req, threadID, path, sessionID)
 }
 
 func composeSend(eng *engine.Engine, stage *Staging, req Request, path, sessionID string) Response {
@@ -164,13 +168,7 @@ func composeSend(eng *engine.Engine, stage *Staging, req Request, path, sessionI
 	if strings.TrimSpace(req.ThreadID) == "" {
 		return fail(req.ID, path, sessionID, "bad_request", "thread_id required")
 	}
-	if err := requireStage(stage, req); err != nil {
-		return mapErr(req.ID, path, sessionID, err)
-	}
-	if err := prepareTurn(eng, req); err != nil {
-		return mapErr(req.ID, path, sessionID, err)
-	}
-	in, err := inputFromPuts(eng, stage, req.ThreadID, req)
+	in, err := inputFromPuts(eng, stage, req, true)
 	if err != nil {
 		return mapErr(req.ID, path, sessionID, err)
 	}
@@ -188,13 +186,7 @@ func composeSteer(eng *engine.Engine, stage *Staging, req Request, path, session
 	if strings.TrimSpace(req.ThreadID) == "" {
 		return fail(req.ID, path, sessionID, "bad_request", "thread_id required")
 	}
-	if err := requireStage(stage, req); err != nil {
-		return mapErr(req.ID, path, sessionID, err)
-	}
-	if err := prepareTurn(eng, req); err != nil {
-		return mapErr(req.ID, path, sessionID, err)
-	}
-	in, err := inputFromPuts(eng, stage, req.ThreadID, req)
+	in, err := inputFromPuts(eng, stage, req, true)
 	if err != nil {
 		return mapErr(req.ID, path, sessionID, err)
 	}
@@ -208,18 +200,13 @@ func composeSteer(eng *engine.Engine, stage *Staging, req Request, path, session
 
 func composeDelivery(eng *engine.Engine, stage *Staging, req Request, path, sessionID string) Response {
 	mode := engine.DeliveryMode(req.DeliveryMode)
-	if req.ThreadID == "" || (req.FollowupID != "" && (req.Text != "" || len(req.Puts) != 0)) {
+	if req.ThreadID == "" {
 		return mapErr(req.ID, path, sessionID, engine.ErrInvalidDelivery)
 	}
-	if err := requireStage(stage, req); err != nil {
+	if err := engine.ValidateComposerDelivery(mode, req.ExpectedTurn, req.FollowupID, req.Text, len(req.Puts) != 0); err != nil {
 		return mapErr(req.ID, path, sessionID, err)
 	}
-	if mode == engine.DeliveryQueue {
-		if err := prepareTurn(eng, req); err != nil {
-			return mapErr(req.ID, path, sessionID, err)
-		}
-	}
-	in, err := inputFromPuts(eng, stage, req.ThreadID, req)
+	in, err := inputFromPuts(eng, stage, req, mode == engine.DeliveryQueue)
 	if err != nil {
 		return mapErr(req.ID, path, sessionID, err)
 	}
@@ -241,13 +228,6 @@ func requireStage(stage *Staging, req Request) error {
 		return nil
 	}
 	return fmt.Errorf("remote: upload is not available")
-}
-
-func prepareTurn(eng *engine.Engine, req Request) error {
-	if err := validateSelection(eng, req); err != nil {
-		return err
-	}
-	return applySelection(eng, req.ThreadID, req)
 }
 
 func startedView(eng *engine.Engine, cfg config.RemoteConfig, req Request, threadID, path, sessionID string) Response {
@@ -357,43 +337,69 @@ func applySelection(eng *engine.Engine, threadID string, req Request) error {
 	return nil
 }
 
-func inputFromPuts(eng *engine.Engine, stage *Staging, threadID string, req Request) (engine.UserInput, error) {
-	if len(req.Puts) == 0 {
-		return engine.UserInput{}, nil
+func inputFromPuts(eng *engine.Engine, stage *Staging, req Request, selectModel bool) (engine.UserInput, error) {
+	if selectModel {
+		if err := validateSelection(eng, req); err != nil {
+			return engine.UserInput{}, err
+		}
 	}
-	blobs, err := stage.Take(req.Puts)
+	prepared, err := preparePuts(stage, req.Puts, func() error {
+		if len(req.Puts) != 0 {
+			if _, err := eng.Store().GetThread(req.ThreadID); err != nil {
+				return err
+			}
+		}
+		if selectModel {
+			return applySelection(eng, req.ThreadID, req)
+		}
+		return nil
+	})
 	if err != nil {
 		return engine.UserInput{}, err
 	}
-	return materialize(eng, threadID, blobs)
+	return prepared.materialize(eng, req.ThreadID)
 }
 
-func materialize(eng *engine.Engine, threadID string, blobs []StagedBlob) (engine.UserInput, error) {
-	var in engine.UserInput
-	var raws []engine.RawImage
-	for _, b := range blobs {
-		if visionClaim(b.MIME, b.Name) {
-			raws = append(raws, engine.RawImage{
-				Name: b.Name,
-				MIME: b.MIME,
-				Data: base64.StdEncoding.EncodeToString(b.Data),
-			})
-			continue
+type preparedPuts struct {
+	images []engine.ImageInput
+	files  []StagedBlob
+}
+
+func preparePuts(stage *Staging, ids []string, admit func() error) (preparedPuts, error) {
+	var prepared preparedPuts
+	_, err := stage.takeChecked(ids, func(blobs []StagedBlob) error {
+		for _, blob := range blobs {
+			mime := visionMIME(blob.MIME, blob.Name)
+			if mime == "" {
+				prepared.files = append(prepared.files, blob)
+				continue
+			}
+			if err := engine.CheckImageCount(len(prepared.images) + 1); err != nil {
+				return err
+			}
+			input, err := engine.NewImageInput(blob.Name, mime, blob.Data)
+			if err != nil {
+				return err
+			}
+			prepared.images = append(prepared.images, input)
 		}
-		payload := append([]byte(nil), b.Data...)
-		att, err := eng.SaveUpload(threadID, b.Name, func(dst string) error {
-			return os.WriteFile(dst, payload, 0o600)
+		return admit()
+	})
+	return prepared, err
+}
+
+func (prepared preparedPuts) materialize(eng *engine.Engine, threadID string) (engine.UserInput, error) {
+	in := engine.UserInput{Images: prepared.images}
+	for _, blob := range prepared.files {
+		att, err := eng.SaveUpload(threadID, blob.Name, func(dst io.Writer) error {
+			_, err := dst.Write(blob.Data)
+			return err
 		})
 		if err != nil {
 			return engine.UserInput{}, err
 		}
 		in.Files = append(in.Files, att.RelPath)
 	}
-	imgs, err := engine.DecodeImages(raws)
-	if err != nil {
-		return engine.UserInput{}, err
-	}
-	in.Images = imgs
 	return in, nil
 }
 

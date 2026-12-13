@@ -103,3 +103,35 @@ func TestWorkspaceFileRequestsKeepTheExactName(t *testing.T) {
 		t.Fatalf("the requested file is still there: %v", err)
 	}
 }
+
+func TestHTTPUploadSkipsOccupiedEntriesAndRollsBackUnregisteredBytes(t *testing.T) {
+	h := newHarness(t)
+	id := h.newThread()
+	folder := filepath.Join(h.app.Engine.TaskFileDir(id), "uploads")
+	target := filepath.Join(folder, "unrelated")
+	if err := os.Symlink(target, filepath.Join(folder, "item.txt")); err != nil {
+		t.Fatal(err)
+	}
+	resp := h.upload(id, map[string]string{"item.txt": "first"})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Errorf("collision returned HTTP %d", resp.StatusCode)
+	}
+	if _, err := os.Lstat(target); !os.IsNotExist(err) {
+		t.Errorf("occupied destination was followed: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(folder, "item-2.txt")); err != nil || string(got) != "first" {
+		t.Errorf("second name missing: %q, %v", got, err)
+	}
+	if err := h.app.Engine.Store().DB().Exec("CREATE TRIGGER refuse_upload BEFORE INSERT ON attachments BEGIN SELECT RAISE(ABORT, 'metadata failed'); END").Error; err != nil {
+		t.Fatal(err)
+	}
+	refused := h.upload(id, map[string]string{"next.txt": "partial"})
+	refused.Body.Close()
+	if refused.StatusCode < 400 {
+		t.Errorf("failed attachment returned HTTP %d", refused.StatusCode)
+	}
+	if _, err := os.Lstat(filepath.Join(folder, "next.txt")); !os.IsNotExist(err) {
+		t.Errorf("unregistered file remains: %v", err)
+	}
+}

@@ -84,8 +84,7 @@ var terminalUpgrader = websocket.Upgrader{
 }
 
 func sameOrigin(r *http.Request) bool {
-	origin := strings.TrimSpace(r.Header.Get("Origin"))
-	if origin == "" {
+	if len(r.Header.Values("Origin")) == 0 {
 		// curl and tests. A remote socket with no Origin is a raw TTY.
 		return remoteIsLoopback(r)
 	}
@@ -93,19 +92,22 @@ func sameOrigin(r *http.Request) bool {
 }
 
 func originMatchesLoopbackHost(r *http.Request) bool {
-	origin := strings.TrimSpace(r.Header.Get("Origin"))
+	values := r.Header.Values("Origin")
+	if len(values) != 1 {
+		return false
+	}
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	// An Origin contains only the scheme and authority. Comparing the
+	// complete serialization also excludes empty query and fragment markers.
+	origin := strings.Trim(values[0], " \t")
+	if !strings.EqualFold(origin, scheme+"://"+r.Host) {
+		return false
+	}
 	u, err := url.Parse(origin)
-	if err != nil || u.Host == "" {
-		return false
-	}
-	scheme := strings.ToLower(u.Scheme)
-	if scheme != "http" && scheme != "https" {
-		return false
-	}
-	if !isLoopbackHostname(u.Hostname()) {
-		return false
-	}
-	return strings.EqualFold(u.Host, r.Host)
+	return err == nil && strings.EqualFold(u.Host, r.Host) && isLoopbackHostname(u.Hostname())
 }
 
 func isLoopbackHostname(host string) bool {

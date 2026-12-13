@@ -276,54 +276,40 @@ func plainUserText(text string) string {
 	if text == "" {
 		return ""
 	}
-	if strings.Contains(text, "<user_request>") {
-		if s := innerXML(userRequestTagRe, text, "user_request"); s != "" {
-			return s
-		}
-	}
-	if strings.Contains(text, "<selected_text>") {
-		if parts := innerXMLAll(selectedTextTagRe, text, "selected_text"); len(parts) > 0 {
-			return strings.Join(parts, " ")
-		}
-	}
 	if strings.HasPrefix(text, legacySelectedLabel) {
 		return plainLegacyQuote(text)
+	}
+	var quotes []string
+	rest := text
+	for strings.HasPrefix(rest, "<selected_text>") {
+		quote, tail, found := strings.Cut(strings.TrimPrefix(rest, "<selected_text>"), "</selected_text>")
+		if !found {
+			return text
+		}
+		quotes = append(quotes, decodeQuoteBlock(quote))
+		if tail == "" {
+			return strings.Join(quotes, " ")
+		}
+		rest, found = strings.CutPrefix(tail, "\n\n")
+		if !found {
+			return text
+		}
+	}
+	if request, ok := strings.CutPrefix(rest, "<user_request>"); ok {
+		body, tail, found := strings.Cut(request, "</user_request>")
+		if found && tail == "" {
+			return decodeQuoteBlock(body)
+		}
 	}
 	return text
 }
 
 const legacySelectedLabel = "Selected text:"
 
-var (
-	selectedTextTagRe = regexp.MustCompile(`(?s)<selected_text>\n?(.*?)\n?</selected_text>`)
-	userRequestTagRe  = regexp.MustCompile(`(?s)<user_request>\n?(.*?)\n?</user_request>`)
-)
+var escapedQuoteTag = regexp.MustCompile(`<(/?) ( *)(selected_text|user_request)>`)
 
-func innerXML(re *regexp.Regexp, text, tag string) string {
-	m := re.FindStringSubmatch(text)
-	if len(m) < 2 {
-		return ""
-	}
-	return unescapeXMLClose(strings.TrimSpace(m[1]), tag)
-}
-
-func innerXMLAll(re *regexp.Regexp, text, tag string) []string {
-	ms := re.FindAllStringSubmatch(text, -1)
-	out := make([]string, 0, len(ms))
-	for _, m := range ms {
-		if len(m) < 2 {
-			continue
-		}
-		s := unescapeXMLClose(strings.TrimSpace(m[1]), tag)
-		if s != "" {
-			out = append(out, s)
-		}
-	}
-	return out
-}
-
-func unescapeXMLClose(s, tag string) string {
-	return strings.ReplaceAll(s, "</ "+tag+">", "</"+tag+">")
+func decodeQuoteBlock(text string) string {
+	return escapedQuoteTag.ReplaceAllString(strings.TrimSpace(text), `<${1}${2}${3}>`)
 }
 
 func plainLegacyQuote(text string) string {

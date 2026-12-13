@@ -96,7 +96,9 @@ stays visible. This also applies when you inspect a failed turn and continue
 it to completion. If a successful turn has no elapsed-time toggle, its
 completion row shows the duration. Developer view also shows it there.
 The latest message's work is already available when you expand it. Find in
-conversation can reveal loaded tool names and thinking text. It also finds
+conversation can reveal loaded tool names and thinking text. Hidden background
+calls do not take the first match. A failed image tool keeps an expandable
+error row; a successful call does not add a duplicate row. Find also locates
 question titles and text in the form above the composer while you are waiting
 to answer, then in the conversation along with the submitted answer. Open an
 older fold to fetch its deferred details, including in developer view. Find can
@@ -159,7 +161,9 @@ project wins.
 
 A new install requires gateway sign-in. An ordinary gateway account shows model
 settings and permits personal providers; a managed third-party account hides all
-model selection and uses its gateway preset. There is no normal mode switch.
+model selection and uses its gateway preset. If the gateway sends a conflicting
+profile during refresh, the account becomes unavailable until it supplies a
+valid response. There is no normal mode switch.
 The existing triple-click on the account portrait is a debug entry to LOCAL and
 back: it asks first, naming the mode it would switch to. **Cancel**, or closing
 the dialog, leaves the current mode untouched. In LOCAL, the model menu on the
@@ -214,7 +218,9 @@ matching field. After editing, return to the conversation and click **Retry**.
 On macOS desktop, a LAN endpoint needs Local Network permission.
 The window is not Terminal; `curl` working does not mean zwai can dial.
 
-Conversation search always matches keywords. To also rank by meaning, select
+Conversation search includes keyword matches. A changed conversation may
+briefly disappear from keyword results during indexing. If indexing fails,
+reopening the store retries the update. To also rank by meaning, select
 an **Embedding model** under **Settings → Models → Functional models** or use
 the applicable Gateway preset. This model powers ⌘K, paired-phone search and
 background indexing. Switching a conversation to a personal model leaves its
@@ -279,7 +285,8 @@ and the row disappears once you carry on or press Escape. A skeleton holds the
 place while suggestions are being generated. The first suggestion also becomes
 the placeholder of an empty input: the input grows to show a wrapped
 suggestion, up to the same height limit as a typed draft. Tab inserts it into
-the draft. Enter sends the draft.
+the draft. Enter sends the draft. Suggestions cannot replace a draft with
+even a single space, a quote, or an attachment.
 Enable **Suggest a next step** under **Settings → Models → Optional AI
 features**.
 
@@ -287,11 +294,15 @@ Paste a screenshot into the box. It lands as a thumbnail you can remove before
 sending. The conversation model receives the original image and caption as
 visual input, including when a queued message starts its turn. Dragging images
 onto the box creates thumbnails. Other files become workspace attachments.
+Uploading a file again keeps both copies. The Files panel shows the saved
+name, including any suffix added to avoid a collision. If a group upload
+fails, check Uploads for files that finished before retrying.
 A photo whose drop reports a generic binary type, or only a
 `png` / `jpg` / `gif` / `webp` name, is still
-a thumb. The server sniffs the bytes and refuses unsupported or mismatched
-type claims. Sending names those files on the message, so the model reads what
-you just attached.
+a thumb. The server checks the type and decodes the first frame. Each image
+can contain up to 33,554,432 pixels. If a saved image is missing or a new
+image's bytes have changed, history keeps the caption. Attach the image again
+before resending an edit that relied on the unavailable original.
 
 Click a sent image, or focus it and press Enter or Space, to open it over the
 conversation. Escape, the backdrop, or Close returns to the thumbnail.
@@ -310,7 +321,8 @@ been sent yet drops immediately.
 Select text in the transcript, a sub-agent's log, or the terminal and **Add
 to chat**. It works while a turn is streaming. The snippet is a count chip —
 hover to read, edit, or drop it — and is sent in `<selected_text>` beside
-`<user_request>`. On the phone, the same action sits near a selection in the
+`<user_request>`. If a snippet mentions either tag, it stays inside that
+snippet when you reopen or edit the message. On the phone, the same action sits near a selection in the
 transcript or in expanded thinking text. The phone's selected text appears
 above the message box. Terminal selections
 include their source tab, conversation or project, initial directory and
@@ -600,7 +612,9 @@ Idle when its send acknowledgement arrives later.
 
 In the side panel, open **Trace** and click **Copy** next to the turn ID.
 `zwai trace <id>` replays the turn's timeline, tool calls, and model calls
-with billed tokens. The Trace tab shows the turn's status and cost.
+with billed tokens and recorded worker generations. Each turn uses a single
+database snapshot. The CLI filters graph credentials even with `--full`.
+The Trace tab shows the turn's status and cost.
 Open **Full log** for the on-screen timeline.
 
 ## Goals, plans, and compact
@@ -968,7 +982,9 @@ An ordinary history request gets an ordinary answer. The SQL appears in that
 tool's row and the Trace tab.
 
 In a project conversation, the SQL views expose only that project's retained
-records. Query predicates cannot switch projects. A standalone conversation
+records. Query predicates cannot switch projects. After moving a conversation,
+a history tool created before the move can report a scope change. A new
+turn uses the new project. A standalone conversation
 retains access to history across projects. Agents keep their existing full
 filesystem and exec access. The report displays complete cited original
 records, followed by labelled suggestions and open questions. Historical
@@ -1354,7 +1370,9 @@ supports desktop communication.
 The acting computer reads the matching task's visible history, brings over the
 files it needs and saves its work in the current conversation. It can look up
 archived tasks. If the names match several sources, specify which one in the
-conversation.
+conversation. If a transfer expires, the source restarts or a file fails
+verification, ask the acting computer to fetch that file again. The new
+transfer reads the current source file.
 
 ## Account and a paired phone
 
@@ -1553,6 +1571,8 @@ Managers can discover other active tasks on this PC with `list_tasks`, compare
 actual workspaces, and negotiate through `send_task_message` and
 `read_task_messages`. Messages show their source in desktop and paired-phone
 conversations and remain in the event log when a recipient stops or restarts.
+Incoming messages stay visible when you collapse the work details or a
+scheduled check finishes quietly.
 Reading uses a saved cursor by default. Explicit cursors recover earlier
 pages. The capability is advisory: wait for a peer's explicit agreement before
 relying on file division or execution order. It does not lock resources, wake

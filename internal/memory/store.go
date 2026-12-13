@@ -590,11 +590,22 @@ func writeAtomic(path, body string) error {
 	if err := os.MkdirAll(filepath.Dir(path), dirPerm); err != nil {
 		return fmt.Errorf("memory: create %s: %w", filepath.Dir(path), err)
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(body), filePerm); err != nil {
+	if _, err := os.Lstat(path + ".tmp"); !errors.Is(err, os.ErrNotExist) {
+		if err == nil {
+			err = os.ErrExist
+		}
+		return fmt.Errorf("memory: inspect %s.tmp: %w", filepath.Base(path), err)
+	}
+	temp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+"-*")
+	if err != nil {
+		return fmt.Errorf("memory: prepare %s: %w", filepath.Base(path), err)
+	}
+	defer os.Remove(temp.Name())
+	_, writeErr := temp.WriteString(body)
+	if err := errors.Join(writeErr, temp.Close()); err != nil {
 		return fmt.Errorf("memory: write %s: %w", filepath.Base(path), err)
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := os.Rename(temp.Name(), path); err != nil {
 		return fmt.Errorf("memory: replace %s: %w", filepath.Base(path), err)
 	}
 	return nil

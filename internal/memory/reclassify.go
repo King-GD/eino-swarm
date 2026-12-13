@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"regexp"
 	"strings"
 	"unicode/utf8"
@@ -117,6 +118,9 @@ func (s *Store) PromoteNote(oldText, name, description, body string) (Reclassify
 	if s.draft != nil {
 		return result, fmt.Errorf("memory: reclassification is unavailable in a notes draft")
 	}
+	if err := s.checkMovePaths(name); err != nil {
+		return result, err
+	}
 	snap, err := s.read()
 	if err != nil {
 		return result, err
@@ -177,6 +181,9 @@ func (s *Store) DemoteSkill(name, content string) (ReclassifyResult, error) {
 	defer s.mu.Unlock()
 	if s.draft != nil {
 		return result, fmt.Errorf("memory: reclassification is unavailable in a notes draft")
+	}
+	if err := s.checkMovePaths(name); err != nil {
+		return result, err
 	}
 	snap, err := s.read()
 	if err != nil {
@@ -241,6 +248,20 @@ func (s *Store) DemoteSkill(name, content string) (ReclassifyResult, error) {
 	result.Changed = true
 	result.Changes = []Change{{Target: ToolSkillManage, Action: "demote", Name: name, Text: clipText(content)}}
 	return result, nil
+}
+
+func (s *Store) checkMovePaths(name string) error {
+	if err := s.checkSkillRevisionPath(s.skillPath(name)); err != nil && !errors.Is(err, ErrSkillRevisionConflict) {
+		return err
+	}
+	info, err := os.Lstat(s.memoryPath())
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err == nil && !info.Mode().IsRegular() {
+		return errors.New("memory: reclassification requires a regular notes file")
+	}
+	return err
 }
 
 func reclassificationCovered(content, source string) bool {

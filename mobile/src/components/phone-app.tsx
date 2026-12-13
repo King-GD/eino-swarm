@@ -552,8 +552,8 @@ export function PhoneApp() {
       }
     }
   }
-
   const closeThread = async () => {
+    resumedRef.current = true
     const id = viewRef.current.threadId
     loadGen.current += 1
     olderBusy.current = false
@@ -606,7 +606,7 @@ export function PhoneApp() {
     return false
   }
 
-  useEffect(() => installAndroidBack(() => backRef.current()), [])
+  useEffect(() => installAndroidBack(() => backRef.current(), "root"), [])
 
   const unlink = () => {
     bindGen.current += 1

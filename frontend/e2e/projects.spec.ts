@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { expect, test, type Page } from "@playwright/test"
 
 import { openSidePanel, reloadOpenConversation } from "./session"
@@ -83,10 +86,11 @@ test("an open sidebar shows a shared project created with no conversations", asy
 
 test("project settings load the current instruction and leave concurrent edits intact", async ({ page, request }) => {
   const name = `Shared project ${Date.now()}`
-  const created = await request.post("/api/projects", { data: { name, system_prompt: "Original access instructions" } })
+  const created = await request.post("/api/projects", { data: { name, system_prompt: "Original access instructions", memory_enabled: true } })
   expect(created.ok()).toBe(true)
   const { project } = await created.json() as { project: { id: string } }
   const path = `/api/projects/${project.id}`
+  const workdir = mkdtempSync(join(tmpdir(), "zwai-project-concurrent-"))
   try {
     await page.goto("/")
     await expect(projectRow(page, name)).toBeVisible()
@@ -99,14 +103,16 @@ test("project settings load the current instruction and leave concurrent edits i
     await expect(page.getByLabel("Instruction", { exact: true })).toHaveValue(current)
 
     const concurrent = "Newer access instructions"
-    expect((await request.patch(path, { data: { system_prompt: concurrent } })).ok()).toBe(true)
+    const edits = { system_prompt: concurrent, workdir, memory_enabled: false }
+    expect((await request.patch(path, { data: edits })).ok()).toBe(true)
     await page.getByRole("textbox", { name: "Name", exact: true }).fill(`${name} revised`)
     await page.getByRole("button", { name: "Save", exact: true }).click()
     await expect(projectRow(page, `${name} revised`)).toBeVisible()
     const saved = await request.get(path)
     expect(saved.ok()).toBe(true)
-    expect(await saved.json()).toMatchObject({ project: { system_prompt: concurrent } })
+    expect(await saved.json()).toMatchObject({ project: edits })
   } finally {
+    rmSync(workdir, { recursive: true, force: true })
     // The default suite shares a server across browser contexts.
     expect((await request.delete(path)).ok()).toBe(true)
   }

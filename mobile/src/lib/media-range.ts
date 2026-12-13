@@ -35,16 +35,20 @@ function selectRange(header: string | undefined, size: number) {
  * the initial probe, and let a new Range start at its own byte offset. */
 export function workspaceMediaReader(link: RemoteLink, threadId: string, path: string, location: FileLocation,
   mime: string, lifetime: AbortSignal) {
-  const read = (offset: number, signal: AbortSignal) => readWorkspaceFileChunk(link, threadId, path, offset, location, signal)
+  const read = (offset: number, signal: AbortSignal, root = location.root) =>
+    readWorkspaceFileChunk(link, threadId, path, offset, { ...location, root }, signal)
   let firstRead: ReturnType<typeof read> | undefined
 
   return async ({ method, range }: MediaRequest, signal: AbortSignal): Promise<MediaResponse> => {
+    lifetime.throwIfAborted()
+    signal.throwIfAborted()
     if (method !== "GET" && method !== "HEAD") return mediaError(405)
     firstRead ??= read(0, lifetime).catch((error) => {
       firstRead = undefined
       throw error
     })
     const first = await firstRead
+    lifetime.throwIfAborted()
     signal.throwIfAborted()
     const selected = selectRange(range, first.size)
     if (!selected) return mediaError(416, first.size)
@@ -58,9 +62,12 @@ export function workspaceMediaReader(link: RemoteLink, threadId: string, path: s
     }
     async function* stream() {
       for (let offset = start; offset < end;) {
+        lifetime.throwIfAborted()
         signal.throwIfAborted()
-        const chunk = offset < first.next_offset ? first : await read(offset, signal)
-        if (chunk.size !== first.size || chunk.mime !== first.mime || chunk.modified !== first.modified) {
+        const chunk = offset < first.next_offset ? first : await read(offset, signal, first.root)
+        lifetime.throwIfAborted()
+        signal.throwIfAborted()
+        if (chunk.root !== first.root || chunk.size !== first.size || chunk.mime !== first.mime || chunk.modified !== first.modified) {
           throw new Error("file changed during playback")
         }
         const next = Math.min(end, chunk.next_offset)

@@ -127,12 +127,38 @@ async function installSocketBridge(page: Page, beforeSend?: (request: RecordView
     requests,
     responses,
     blackhole() { deliverFrames = false },
+    restore() { deliverFrames = true; permitOpen = true },
     disconnect() {
       permitOpen = false
       for (const socket of sockets.values()) socket.destroy()
     },
   }
 }
+
+test("an initially unreachable PC upgrades from a working relay without reconnecting", async ({ page }, info) => {
+  const bridge = await installSocketBridge(page)
+  const fixture = await startAccountFixture(info, ["--lan-tasks"])
+  let sockets = 0
+  page.on("websocket", socket => { if (socket.url().includes("/pairlink/v1/ws")) sockets++ })
+  try {
+    bridge.disconnect()
+    await pairFixturePhone(page, fixture.origin)
+    await expect(page.getByLabel("path=relay")).toBeVisible()
+    const task = page.getByRole("button", { name: "Open Native PC conversation", exact: true })
+    await expect(task).toBeVisible()
+    const connected = sockets
+    expect(connected).toBeGreaterThan(0)
+    bridge.restore()
+    await expect(page.getByLabel("path=direct")).toBeVisible({ timeout: 10_000 })
+    await task.click()
+    await expect(page.getByTestId("transcript").getByText("LAN transcript receipt", { exact: true })).toHaveCount(1)
+    expect(bridge.requests.some(frame => frame.value.op === "watch")).toBe(true)
+    expect(sockets).toBe(connected)
+  } finally {
+    bridge.disconnect()
+    await fixture.cleanup()
+  }
+})
 
 test("shows a coherent file list after page changes and searches updated nested files", async ({ page }, info) => {
   test.setTimeout(150_000)
@@ -266,6 +292,12 @@ test("large task replies travel through the authenticated LAN socket and silent 
     await expect(transcript).toHaveCount(1)
     await page.getByRole("button", { name: "返回", exact: true }).click()
     await expect(page.getByLabel("path=relay")).toBeVisible()
+    bridge.restore()
+    await expect(page.getByLabel("path=direct")).toBeVisible({ timeout: 8_000 })
+    const previous = bridge.requests.length
+    await task.click()
+    await expect(transcript).toHaveCount(1)
+    await expect.poll(() => bridge.requests.slice(previous).some(frame => frame.value.op === "watch")).toBe(true)
     const evidence = testInfo.outputPath("lan-observations.json")
     await writeFile(evidence, JSON.stringify({
       listBytes, watchBytes, nearLimitBytes: nearLimit?.bytes, fileBytes: Buffer.concat(chunks).length,

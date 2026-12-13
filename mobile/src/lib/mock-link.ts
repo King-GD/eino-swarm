@@ -244,8 +244,11 @@ export class MockHost {
       if (new URLSearchParams(location.search).get("history") === "timeout") {
         this.seed(done, [{ kind: "error", agentID: "manager", err: "swarm: worker worker-1 stopped after 3 consecutive watchdog timeouts; automatic recovery is exhausted. This recurring check is paused." }], false)
       }
-      if (new URLSearchParams(location.search).get("history") === "peers") {
-        this.seed(done, [{ kind: "task_message", sourceThreadID: "peer-task", sourceTurnID: "peer-turn", text: "Peer coordination request." }], false)
+      if (history === "peers" || history === "quiet-peers") {
+        const peer = { kind: "task_message", sourceThreadID: "peer-task", sourceTurnID: "peer-turn", text: "Peer coordination request." }
+        const check = quietCheckSteps("check", "")
+        check.splice(1, 0, { ...peer, turnID: "check" })
+        this.seed(done, history === "peers" ? [peer] : check, false)
       }
       if (new URLSearchParams(location.search).get("agents") === "1") {
         this.seed(done, [

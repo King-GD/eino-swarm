@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 
 	swarm "github.com/LubyRuffy/eino-swarm"
 	"github.com/LubyRuffy/eino-swarm/internal/slash"
@@ -33,25 +32,35 @@ type DeliveryReceipt struct {
 	Preempted bool            `json:"preempted,omitempty"`
 }
 
-// DeliverComposerInput is shared by PC HTTP and the paired phone RPC. The
-// expected turn is mandatory for insertion, including a selected queue row.
-func (e *Engine) DeliverComposerInput(threadID string, mode DeliveryMode, expectedTurn, followupID string, in UserInput) (DeliveryReceipt, error) {
+func ValidateComposerDelivery(mode DeliveryMode, expectedTurn, followupID, text string, attached bool) error {
 	switch mode {
 	case DeliveryQueue:
 		if followupID != "" || expectedTurn != "" {
-			return DeliveryReceipt{}, ErrInvalidDelivery
+			return ErrInvalidDelivery
 		}
 	case DeliverySteer, DeliveryInterrupt:
-		if expectedTurn == "" || (followupID != "" && (in.Text != "" || len(in.Files) != 0 || len(in.Images) != 0)) {
-			return DeliveryReceipt{}, ErrInvalidDelivery
+		if expectedTurn == "" || (followupID != "" && (text != "" || attached)) {
+			return ErrInvalidDelivery
 		}
 	default:
+		return ErrInvalidDelivery
+	}
+	_, goal := slash.Lookup(text, "goal")
+	_, plan := slash.Lookup(text, "plan")
+	if goal || plan || IsImageCommand(text) {
+		return ErrInvalidDelivery
+	}
+	return nil
+}
+
+// DeliverComposerInput is shared by PC HTTP and the paired phone RPC. The
+// expected turn is mandatory for insertion, including a selected queue row.
+func (e *Engine) DeliverComposerInput(threadID string, mode DeliveryMode, expectedTurn, followupID string, in UserInput) (DeliveryReceipt, error) {
+	if in.HistoryReport || in.FromEventSeq != 0 {
 		return DeliveryReceipt{}, ErrInvalidDelivery
 	}
-	_, goal := slash.Lookup(in.Text, "goal")
-	_, plan := slash.Lookup(in.Text, "plan")
-	if in.HistoryReport || in.FromEventSeq != 0 || goal || plan || IsImageCommand(in.Text) {
-		return DeliveryReceipt{}, ErrInvalidDelivery
+	if err := ValidateComposerDelivery(mode, expectedTurn, followupID, in.Text, len(in.Files) != 0 || len(in.Images) != 0); err != nil {
+		return DeliveryReceipt{}, err
 	}
 	done, err := e.beginAdmission()
 	if err != nil {
@@ -85,21 +94,30 @@ func (e *Engine) deliveryRuntime(threadID string) *runtime {
 func (e *Engine) followupInput(item *store.Followup) (UserInput, error) {
 	in := UserInput{Text: item.Text, Files: item.Files, storedImages: item.Images, queuedFollowup: true}
 	for _, image := range item.Images {
-		data, mime, err := e.ReadInputImage(item.ThreadID, image.ID)
+		input, err := e.readInputRef(item.ThreadID, image)
 		if err != nil {
 			return UserInput{}, fmt.Errorf("load queued image %s: %w", image.ID, err)
 		}
-		in.Images = append(in.Images, ImageInput{Name: image.Name, MIME: mime, Data: data})
+		in.Images = append(in.Images, input)
 	}
 	return in, nil
 }
 
 func (e *Engine) discardInputImageRefs(threadID string, refs []store.ImageRef) {
+	if len(refs) == 0 {
+		return
+	}
+	root, err := e.openMediaRoot(e.cfg.ThreadInputsDir(threadID))
+	if err != nil {
+		e.log.Warn("could not open input directory for cleanup", "thread", threadID, "err", err)
+		return
+	}
+	defer root.Close()
 	for _, ref := range refs {
 		if !safeImageID(ref.ID) {
 			continue
 		}
-		if err := os.Remove(filepath.Join(e.cfg.ThreadInputsDir(threadID), ref.ID)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := root.Remove(ref.ID); err != nil && !errors.Is(err, os.ErrNotExist) {
 			e.log.Warn("could not remove an input image", "thread", threadID, "image", ref.ID, "err", err)
 		}
 	}

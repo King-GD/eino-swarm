@@ -57,6 +57,31 @@ describe("phone file browser", () => {
   })
   afterEach(() => vi.restoreAllMocks())
 
+  it.each(["root", "folder", "search"])("stops paging a closed %s view", async (kind) => {
+    const remote = link()
+    const list = remote.rpc
+    let finish!: (result: RemoteResponse) => void
+    let signal: AbortSignal | undefined
+    const pages = vi.fn()
+    remote.rpc = (request, options) => {
+      if ((kind === "folder" && !request.directory) || (kind === "search" && !request.text)) return list(request, options)
+      pages(request)
+      signal = options?.signal
+      return new Promise((resolve) => { finish = resolve })
+    }
+    const dialog = render(<FileBrowser link={remote} threadId="t1" onClose={vi.fn()} />)
+    if (kind === "folder") fireEvent.click(await screen.findByRole("button", { name: "outputs" }))
+    if (kind === "search") {
+      await screen.findByRole("button", { name: "outputs" })
+      fireEvent.change(screen.getByLabelText(t("files.search")), { target: { value: "report" } })
+    }
+    await waitFor(() => expect(pages).toHaveBeenCalledOnce())
+    dialog.unmount()
+    await act(async () => finish({ v: 1, id: "", ok: true, files: [entry], more: true, next: "more" }))
+    expect(pages).toHaveBeenCalledOnce()
+    expect(signal?.aborted).toBe(true)
+  })
+
   it("saves a phone preview through the native picker with its original UTF-8 bytes", async () => {
     nativeSave.enabled = true
     const text = "# Summary\r\n\r\n数据与条件\r\n"

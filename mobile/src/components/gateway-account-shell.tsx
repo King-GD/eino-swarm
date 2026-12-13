@@ -86,7 +86,8 @@ export function GatewayAccountShell({ children }: { children: ReactNode }) {
   const officialOnly = mode === "account"
   const restricted = mode === "account" && account.status !== "authorized"
   useEffect(() => {
-    if (!open || restricted) return
+    if (restricted) return installAndroidBack(() => false, "root")
+    if (!open) return
     return installAndroidBack(() => { setDialog(undefined); return true })
   }, [open, restricted])
   const refresh = async () => { await account.refresh(); gatewayModels.refresh() }
