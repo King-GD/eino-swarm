@@ -390,3 +390,11 @@ describe("execPreview", () => {
     })
   })
 })
+
+it("keeps retired wording and continuation tokens out of topic summaries", () => {
+  for (const args of ['{"query":"old wording"}', '{"cursor":"private"}', '{"query":"incomplete']) {
+    const current = '{"success":true,"items":[{"text":"new wording"}]}'
+    expect(viewTool("read_project_topic", args, current)).toMatchObject({ summary: "", failed: false, body: current })
+    expect(viewTool("read_project_topic", args, '{"success":false,"error":"changed"}')).toMatchObject({ summary: "", failed: true, error: "changed" })
+  }
+})

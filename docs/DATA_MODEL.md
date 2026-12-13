@@ -1165,7 +1165,20 @@ Memory panel still use the total `char_limit` only.
 `notes-activity.json` records note identity, provenance, timestamps and usage
 outside the Markdown. It associates records with content fingerprints and
 preserves the published and prepared revisions during a Markdown replacement.
-The archive keeps complete note text and its metadata in `notes-archive/`.
+A reviewed entry can have an optional `history.versions` list, newest first.
+Each of up to eight versions holds a SHA-256 content digest, optional review
+action and up to eight unique source locators (thread, turn, event sequence,
+row ID, kind and event time). More sources keep the latest eight and set
+`truncated`. Repeated references to an event within an edit count once.
+No old wording or quote is copied into this ledger. An unreferenced edit
+retires the prior references. Direct Markdown edits preserve only entries
+that can still be matched by content. Removing a note removes its active
+lineage. Existing entries require no backfill. The archive keeps complete
+note text and its private metadata in `notes-archive/`.
+Review compares the content revision, ordered note identities, generated
+flags, last edit timestamps and private histories again before publication.
+A concurrent edit followed by a revert can invalidate a draft even when
+the Markdown matches. Viewing or activating a note cannot invalidate it.
 The engine writes that private receipt before it removes an eligible note
 from the active file. Project and full backups include both paths.
 

@@ -79,3 +79,14 @@ export function predictionTurn(): Step[] {
     { kind: "composer_prediction", turnID, agentID: "composer-prediction", text: "Check the remaining assumptions" },
   ]
 }
+
+// Exercise a host sending a raw lookup in its running row as well as the
+// normal transcript containing a settled lookup followed by a pending one.
+export function topicPreviewTurn(thread: { action: string }): Step[] {
+  thread.action = 'read_project_topic({"query":"retired rule"})'
+  return [
+    { kind: "tool_call", text: thread.action, callID: "previous" },
+    { kind: "tool_result", text: '{"success":true,"items":[{"text":"current rule"}]}', callID: "previous" },
+    { kind: "tool_call", text: thread.action, callID: "pending" },
+  ]
+}

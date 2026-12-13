@@ -15,7 +15,7 @@ import { gatewayImageCode } from "./paired-image-generation"
 import { imageGenerationLabel } from "./image-generation-labels"
 import { iterationConfirmationText, parseIterationConfirmation, settleIterationLimits, type IterationConfirmation } from "./iteration-limit"
 import { flatten, jsonPreview, looksPacked } from "./tool-preview"
-import { scheduleToolNotice } from "./inbox-preview"
+import { PROJECT_TOPIC_TOOL, scheduleToolNotice } from "./inbox-preview"
 import { quietScheduleTurns, scheduleCompletionQuiet, scheduleReportOutcome } from "./schedule"
 import { applyAnswerBackoff, modelBackoffNotice, scheduleAnswerBackoff, type ScheduleAnswerBackoff } from "../../../frontend/src/lib/transcript-backoff"
 import { goalVerification, type GoalVerification } from "../../../frontend/src/lib/goal-verification"
@@ -951,6 +951,7 @@ export function formatPhoneTicker(frame: PhoneTicker): string {
 }
 
 function toolTicker(block: CompactBlock): PhoneTicker {
+  if (block.toolName === PROJECT_TOPIC_TOOL) return { kind: "using", detail: PROJECT_TOPIC_TOOL }
   if (block.toolProgress) return { kind: "using", detail: lastLine(block.toolProgress) }
   const name = block.toolName || ""
   const preview = jsonPreview(block.args) || jsonPreview(block.text)

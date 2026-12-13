@@ -418,6 +418,11 @@ func (e *Engine) projectContextForQuery(th *store.Thread, query string) (*projec
 			pc.notes = snap.Records
 			pc.tools = memory.TaskTools(mem, p.ID, graphEnabled)
 			pc.viewTools = memory.TaskViewTools(mem, p.ID)
+			if settings.RelevantContext {
+				topic := memory.NewTopicTool(mem, e.topicHistory(p.ID))
+				pc.tools = append(pc.tools, topic)
+				pc.viewTools = append(pc.viewTools, topic)
+			}
 			// An unreadable skills directory costs the index, not the notes.
 			if skills, err = mem.ListSkills(); err != nil {
 				e.log.Warn("could not list a project's skills", "project", p.ID, "err", err)

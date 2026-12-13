@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	swarm "github.com/LubyRuffy/eino-swarm"
+	"github.com/LubyRuffy/eino-swarm/internal/memory"
 	"github.com/LubyRuffy/eino-swarm/internal/skills"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 )
@@ -171,8 +172,12 @@ func collectReviewSources(events []store.Event, sessionMemory, final string) ([]
 			priority = 0
 		case swarm.NotifyToolCall.String(), swarm.NotifyToolResult.String():
 			priority = 1
-			if ev.Kind == swarm.NotifyToolCall.String() && toolCallName(ev.Text) == skills.ToolLoad {
-				// External instructions are available to the live agent. Their
+			var name string
+			if ev.Kind == swarm.NotifyToolCall.String() {
+				name = toolCallName(ev.Text)
+			}
+			if name == skills.ToolLoad || name == memory.ToolProjectTopic {
+				// External instructions and project topics are derived data. Their
 				// load receipt is neither review context nor learned evidence.
 				if ev.ToolCallID != "" {
 					calls[key] = excludedToolGroup

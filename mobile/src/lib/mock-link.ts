@@ -24,7 +24,7 @@ import { generationHistory, modelFailureHistory } from "./mock-generation"
 import { backoffHistory, invalidAnswerHistory, recoveredAnswerHistory } from "./mock-backoff"
 import { longAgentRosterHistory } from "./mock-agent-roster"
 import { workerCollectionHistory, workerCollectionStopHistory, workerCollectionPaged } from "./mock-worker-collection"
-import { mockTurnEvent, predictionTurn, reasoningOnlyTurn, scriptedTurn, type Step } from "./mock-turn"
+import { mockTurnEvent, predictionTurn, reasoningOnlyTurn, scriptedTurn, topicPreviewTurn, type Step } from "./mock-turn"
 import { advanceMockGoalVerification, mockGoalDetail, mockGoalFixture, resumeMockGoal } from "./mock-goal"
 import {
   OpAnswer,
@@ -153,6 +153,8 @@ export class MockHost {
       if (compactHistoryFixture(live.id)) {
         this.seed(live, compactHistorySteps(), compactHistoryRunning())
         live.readSeq = live.completedSeq
+      } else if (new URLSearchParams(location.search).get("history") === "topic-preview") {
+        this.seed(live, topicPreviewTurn(live), true)
       } else if (new URLSearchParams(location.search).get("history") === "reasoning-only") {
         this.seed(live, reasoningOnlyTurn(true), true)
       } else if (new URLSearchParams(location.search).get("history") === "restart-ask") {

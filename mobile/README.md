@@ -700,6 +700,11 @@ screen: which PC, which project, then that same box. Android's system back
 leaves the screen
 before it leaves a conversation.
 
+A project topic lookup may use the complete wording of a superseded note.
+The paired PC skips this lookup when selecting an inbox preview. The phone
+also hides its arguments from row previews, the live status and tool cards.
+Expand a finished lookup to inspect the returned result.
+
 Inbox rows are cards, not a settings list. State is a badge — Running /
 Waiting / Waiting for an answer — and an idle row carries its age
 (`lib/when.ts`), so a stale thread is not mistaken for today's. A parked

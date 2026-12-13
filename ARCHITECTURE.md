@@ -3315,6 +3315,27 @@ extra model call. Reconstruction uses the stored turn request.
 On overflow, project recall preserves the first fitting match and breaks
 remaining score ties by serialized character cost.
 
+The same opt-in switch offers a read-only `read_project_topic` tool to manager and workers. Each
+lookup reads current project knowledge, notes and skill descriptions.
+Heading pages include nested sections. The cursor binds the exact query
+and source revisions. A complete previous note digest can locate the live
+entry. The tool can resolve up to three event pointers for each of the two
+latest edits per note, with a 250 ms identity lookup deadline per note and
+at most four notes per page. Project membership, turn, row, kind and event
+time must still match. Event references identify the historical source.
+A steer can have later revisions, so inspect its effective text separately.
+The existing work record marker excludes topic receipts from compaction,
+graph citations, review and distillation. The agent receives the original
+topic response without additional graph source refs.
+
+Review validation binds original event identities at each successful draft
+operation, independently of the presentation order of net changes. The
+existing prepared ledger publishes the history with the Markdown. A
+strictly older set of sources cannot change or remove a tracked note. This
+comparison uses event time, excluding review queue delay. It cannot decide
+whether a newer source actually contradicts a rule. Explicit supplements
+and exceptions preserve the original entry under the same capacity limits.
+
 Manual Distill shares the Memory reviewer and per-project review queue. A
 host-owned read snapshot maps reviewer handles to original history records.
 One validated proposal can update notes and Skills through their existing

@@ -18,6 +18,15 @@ Dream is a maintenance loop over these layers, not a fifth storage tier. The
 candidate deliberately starts with evidence-linked notes only. No wiki, vector
 database, autonomous schedule or new live-memory permission is introduced.
 
+## Project memory changes after 07dbf788
+
+The subsequent component studies are independent of the four-arm experiment.
+See [note revisions and relationship decisions](EVOLUTION.md),
+[topic reads and verified sources](TOPICS.md), [PC and phone previews](PREVIEW.md)
+and [retrieval tradeoffs](RETRIEVAL.md). They use historical inputs and
+explicit fault injections. A component hit does not establish that the
+final answer was correct.
+
 ## Prepare
 
 Build outside the checkout, using explicit private artifact locations:

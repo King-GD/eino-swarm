@@ -672,7 +672,22 @@ not change the earlier failed baseline or accept a future public installer.
 
 ## Memory retrieval and automatic graph recording
 
-See the [ranking study](../evals/memory/RETRIEVAL.md) for the opt-in historical comparison with a full clone.
+For note revision history, detached tool reads and additive review operations,
+see the [evolution replay](../evals/memory/EVOLUTION.md),
+[topic checks](../evals/memory/TOPICS.md),
+[PC and phone previews](../evals/memory/PREVIEW.md) and
+[ranking study](../evals/memory/RETRIEVAL.md). Private transfers are opt-in.
+The public Git replay requires the original history. With the keyless
+memory review fixture, `frontend/e2e/memory-review.spec.ts` also checks a
+cross-conversation lookup after review. The model's received JSON must
+match the expanded card. The phone browser case is
+`mobile/e2e/active-unread.spec.ts`.
+
+```bash
+go test -race -timeout 2m -count=1 ./internal/memory
+go test -race -timeout 6m -count=1 ./internal/engine -run 'Review|Distill|Topic|Note|Memory|ProjectKnowledge|ProjectRecall'
+ZWAI_TOPIC_REPLAY=1 go test -race -timeout 2m -count=1 -v ./internal/memory -run '^TestHistoricalTopic'
+```
 
 Run the bounded local checks in a checkout with the frontend dependencies installed.
 

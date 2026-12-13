@@ -303,7 +303,7 @@ func (e *Engine) reviewDistillationAttempt(ctx context.Context, work *projectDis
 			return false
 		}
 		notes = &snapshot
-		batch.memory = &reviewBatchTool{store: pc.memory, notesRev: notes.Rev, sources: work.sources.memory, mu: &mu, outcome: &outcome}
+		batch.memory = &reviewBatchTool{store: pc.memory, notesBase: notes, sources: work.sources.memory, mu: &mu, outcome: &outcome}
 		tools = memory.InspectTools(pc.memory)
 	}
 	instruction := projectDistillPrompt

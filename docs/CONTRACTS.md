@@ -855,6 +855,8 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
 
 ## C-025 Memory review evidence and commit
 
+- 自动复盘及项目提炼在草稿操作处绑定事件身份。补充和例外保留原文，重复的完整行不追加。引用均早于现版最新来源时拒绝修改或删除，诊断为 `stale_evidence`。草稿提交时校验笔记身份、更新时间、来源和人工保护状态，允许期间的阅读和激活。专题查阅的结果不能用作图谱、复盘或提炼的新证据。实现见 `internal/memory/note_history.go`、`internal/engine/review_validation.go` 和 `internal/engine/project_topic.go`。验证见 `internal/engine/review_lineage_test.go`、`internal/engine/project_topic_test.go`。
+
 - `memory-move`：迁移前在 Store 锁内检查记忆根、技能目录、单项目录及两端文档。允许目标尚不存在；符号链接、类型不符及无法确认的路径不得作为可删源的独立副本。原子写入使用独占创建的新临时文件，不覆盖遗留 `.tmp`。模型检查完整正文、先存后删、部分删除回执和重试状态；不覆盖绕过 Store 锁的外部并发文件替换或断电持久化。
 - 状态：active；类型：lifecycle / consistency / data / compatibility；作用范围：自动复盘、notes 存储、skill 写入、复盘 Trace；关联功能：`F-420`、`F-160`；关联契约：`C-012`。
 - Skill 质量证据：本地任务的成功 `skill_view` 可在原工具结果保存 `skill_read` 的目录、名称和实际返回内容修订，复盘、整理与历史提炼用维护读路径。新复盘回执标识触发来源和目标目录，旧回执缺字段时保留未知。历史混合 usage 与新任务证据分开使用，索引可见性、读取和独立任务验收各自取证。静态体检与对照试点见[质量评测](../evals/skills/README.md)。

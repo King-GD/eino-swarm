@@ -18,7 +18,7 @@ import {
   phoneWorkTicker,
   type CompactBlock,
 } from "@/lib/transcript"
-import { scheduleToolNotice } from "@/lib/inbox-preview"
+import { PROJECT_TOPIC_TOOL, scheduleToolNotice } from "@/lib/inbox-preview"
 import {
   dropPackedJson,
   jsonPreview,
@@ -214,6 +214,7 @@ function ToolChip({ block }: { block: CompactBlock }) {
 }
 
 function toolChipSummary(b: CompactBlock): string {
+  if (b.toolName === PROJECT_TOPIC_TOOL) return ""
   if (b.pending && b.toolProgress) return clip(lastLine(b.toolProgress), 72)
   const roster = formatRoster(rosterCounts(b.text) || rosterCounts(b.args))
   if (roster) return roster
@@ -223,6 +224,9 @@ function toolChipSummary(b: CompactBlock): string {
 }
 
 function packedBody(block: CompactBlock): string {
+  if (block.toolName === PROJECT_TOPIC_TOOL) {
+    return block.pending || block.writing || block.text === block.toolName ? "" : clip(block.text, 400)
+  }
   if (block.pending && block.toolProgress) return clip(block.toolProgress, 400)
   const roster = rosterLines(block.text)
   if (roster.length) return roster.join("\n")

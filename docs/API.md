@@ -4138,6 +4138,14 @@ the duplicate first issue at the top level or the duplicate `success` and
 `note` fields within each issue. The default format, ordinary receipts
 without `issues`, and persisted review diagnostics keep their existing shape.
 
+The reviewer and project distiller accept `supplement` and `exception` note
+actions with a unique `old_text` selector and the additional sentence in
+`content`. A repeated complete line has no effect. Attempt and evidence
+metadata keep the submitted action. Committed note diffs still use
+`replace`. Refusal code `stale_evidence` means every cited event preceded
+the latest source of the selected note's edit. Note snapshots do not include
+the private history ledger.
+
 The reviewer submits one complete `apply_memory_review` proposal. Notes retain
 the existing agent checks in an in-memory draft and are committed once against
 the original revision. `notes` / note entries in `changes` describe only committed

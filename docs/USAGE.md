@@ -1193,6 +1193,22 @@ with evidence and use **Merge into project**. Graph tools must also be on.
 When space runs out, the first complete match keeps its place. Among
 the remaining records with equal scores, shorter records go first.
 
+The agent can also call `read_project_topic` to list headings or read a section
+including its subheadings. It can search current notes and skill descriptions
+by phrase. An exact, complete earlier note can locate its current replacement
+within the retained history. Only the current wording is returned. Each
+page adds tool output to the conversation. Changes between pages require
+a fresh lookup. This view updates when you edit the sources. It never
+rewrites Long-term knowledge.
+
+Automatic review and manual distillation can add an independent requirement,
+append a supplement or exception to a note, or replace a corrected rule.
+An append keeps the original wording. If all cited events are older than
+the newest evidence for the current edit, the review refuses the edit,
+including a deletion. A delayed supplement can also be refused. Check the
+sources before editing a note yourself. The reviewer still decides whether
+an assertion is a correction or a supplement.
+
 Expand a review change to see the source event numbers for notes and skills.
 Where available, the same task's graph records that cite those events appear
 alongside them. Open Trace for the source turn to inspect the original events.
