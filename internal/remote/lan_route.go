@@ -31,6 +31,9 @@ type lanRequest struct {
 // hostLAN moves one authenticated Pairlink peer between data paths. Relay
 // control stays alive while one LinkPump continues to own all application work.
 type hostLAN struct {
+	reports  chan<- lanFailure
+	identity lanFailure
+	attempt  string
 	ctx      context.Context
 	cancel   context.CancelFunc
 	retire   context.CancelFunc
@@ -168,6 +171,9 @@ func (r *hostLAN) watchAuthority() {
 func (r *hostLAN) expireAuthority() bool {
 	r.mu.Lock()
 	expired := r.phase != lanRelay && !r.authorized()
+	if expired {
+		r.report(r.attempt, "direct", "authority_expired")
+	}
 	r.mu.Unlock()
 	if expired {
 		r.revoke()
@@ -206,6 +212,7 @@ func (r *hostLAN) receiveRelay(raw []byte) {
 	}
 	r.mu.Unlock()
 	if candidate != nil {
+		r.report(candidate.attempt, "connect", candidate.failure())
 		candidate.close()
 		r.authorityChanged()
 	}
@@ -267,6 +274,7 @@ func (r *hostLAN) offer(id, nonce string, retry bool) {
 	r.opening = available
 	r.mu.Unlock()
 	if !available {
+		r.report(nonce, "connect", "offer_busy")
 		r.replyRelay(id, lanControl{Type: "unavailable", Nonce: nonce})
 		return
 	}
@@ -274,6 +282,7 @@ func (r *hostLAN) offer(id, nonce string, retry bool) {
 	r.mu.Lock()
 	r.opening = false
 	if err != nil {
+		r.report(nonce, "connect", "listener_failed")
 		r.mu.Unlock()
 		r.replyRelay(id, lanControl{Type: "unavailable", Nonce: nonce})
 		return
@@ -284,6 +293,7 @@ func (r *hostLAN) offer(id, nonce string, retry bool) {
 	}
 	r.lastNonce = nonce
 	r.deadline = time.Now().Add(lanAuthorization)
+	r.attempt, candidate.attempt = nonce, nonce
 	r.candidate = candidate
 	r.mu.Unlock()
 	r.authorityChanged()
@@ -299,6 +309,7 @@ func (r *hostLAN) offer(id, nonce string, retry bool) {
 		candidate.close()
 		r.mu.Lock()
 		if r.candidate == candidate {
+			r.report(nonce, "connect", candidate.failure())
 			r.candidate = nil
 			if r.phase == lanConnecting {
 				r.phase = lanRelay
@@ -340,8 +351,10 @@ func (r *hostLAN) attach(candidate *lanCandidate, conn *tls.Conn, req lanEnvelop
 	r.directWrite.Unlock()
 	if err == nil {
 		r.readDirect(conn, epoch)
+		r.directLost(conn, "read_failed")
+	} else {
+		r.directLost(conn, "ready_failed")
 	}
-	r.directLost(conn)
 	return true
 }
 
@@ -417,9 +430,12 @@ func (r *hostLAN) dispatch(pump *LinkPump) {
 	}
 }
 
-func (r *hostLAN) directLost(conn *tls.Conn) {
+func (r *hostLAN) directLost(conn *tls.Conn, reason string) {
 	r.mu.Lock()
 	if r.direct == conn {
+		if r.ctx.Err() == nil {
+			r.report(r.attempt, "direct", reason)
+		}
 		r.direct = nil
 		r.phase = lanAwaitingFallback
 		r.epoch++
@@ -444,6 +460,7 @@ func (r *hostLAN) fallback(id, nonce string) {
 	}
 	r.mu.Unlock()
 	if candidate != nil {
+		r.report(candidate.attempt, "attach", "cancelled_before_attach")
 		candidate.close()
 	}
 	closeLANDirect(conn)
@@ -480,7 +497,7 @@ func (r *hostLAN) sendDirect(conn *tls.Conn, raw []byte) error {
 		return errors.New("local Pairlink data path is no longer active")
 	}
 	if err := r.writeDirect(conn, raw); err != nil {
-		r.directLost(conn)
+		r.directLost(conn, "write_failed")
 		return err
 	}
 	return nil

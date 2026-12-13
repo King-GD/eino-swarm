@@ -1084,6 +1084,11 @@ opens and completion handlers by generation, including after component unmount.
 The hub WebSocket establishes the authenticated phone session. It keeps the
 binding current and carries encrypted fallback traffic. Native clients can
 negotiate a separate TLS 1.3 TCP socket for task traffic on the same LAN.
+Both peers can report LAN failures to that authenticated hub. The original
+hello/retry nonce (not the later lease proof) correlates the attempt. The
+host snapshots the dial origin and credential with its link group, drains a
+bounded queue outside the route lock and cancels its worker on shutdown.
+Phone uploads never gate RPCs, reconnection or relay fallback.
 After fallback, native phones request fresh candidates on that same session
 with capped backoff. A background offer leaves relay admission and its epoch
 unchanged. Only an idle phone initiates attachment; new calls wait until TLS

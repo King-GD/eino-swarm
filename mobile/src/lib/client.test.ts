@@ -513,7 +513,7 @@ async function startLANPair() {
   await waitUntil(() => native.sent.length === 1)
   const [attach] = native.sent
   expect(attach.lan).toMatchObject({ type: "attach", token: "b".repeat(43) })
-  return { ...pair, native, readRelay, replyRelay, attach }
+  return { ...pair, native, readRelay, replyRelay, attach, helloNonce: hello.lan!.nonce }
 }
 
 async function admitLAN() {
@@ -526,6 +526,24 @@ async function admitLAN() {
 }
 
 describe("reliable LAN route", () => {
+  it("reports failed LAN attachment to the owning hub without waiting for telemetry", async () => {
+    const post = vi.fn(async (_url: string, _init: RequestInit) => { throw Error("unreachable") })
+    vi.stubGlobal("fetch", post)
+    const pair = await startLANPair()
+    try {
+      pair.native.drop()
+      const [fence] = pair.readRelay()
+      pair.replyRelay(control({ type: "fallback_ready", nonce: fence.lan?.nonce }, fence.id))
+      await pair.connected
+      expect(pair.link.path).toBe("relay")
+      expect(post).toHaveBeenCalledOnce()
+      const [url, init] = post.mock.calls[0]
+      expect(url).toBe("http://127.0.0.1:9/pairlink/v1/lan-failure")
+      expect(init.redirect).toBe("error")
+      expect(new Headers(init.headers).get("Authorization")).toBe("Bearer tick")
+      expect(JSON.parse(String(init.body))).toEqual({side:"phone", session:bytesToHex(pair.sid), attempt:pair.helloNonce, reason:"socket_failed", stage:"attach"})
+    } finally { pair.link.close(); vi.unstubAllGlobals() }
+  })
   it("checks updates only over acknowledged relay even if direct wins while waiting", async () => {
     const pair = await startLANPair()
     try {

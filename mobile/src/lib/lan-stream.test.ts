@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
-import { MAX_LAN_FRAME, pluginLAN, type PairlinkLANPlugin } from "./lan-stream"
+import { Capacitor } from "@capacitor/core"
+import { MAX_LAN_FRAME, nativeLAN, pluginLAN, type PairlinkLANPlugin } from "./lan-stream"
 
 type NativeEvent = { id: string; data?: string }
 
@@ -26,6 +27,15 @@ const endpoint = { host: "192.168.99.2", port: 21372 }
 const pin = "a".repeat(64)
 
 describe("native LAN bridge ownership", () => {
+  it("distinguishes an unsupported native build from a browser", async () => {
+    const platform = vi.spyOn(Capacitor, "isNativePlatform").mockReturnValue(false)
+    const plugin = vi.spyOn(Capacitor, "isPluginAvailable").mockReturnValue(false)
+    try {
+      expect(nativeLAN()).toBeNull()
+      platform.mockReturnValue(true)
+      expect(await nativeLAN()?.supported()).toBe(false)
+    } finally { platform.mockRestore(); plugin.mockRestore() }
+  })
   it("owns complete frames and socket events per connection", async () => {
     const natives = bridge()
     const oneFrame = vi.fn(), twoFrame = vi.fn(), oneClosed = vi.fn(), twoClosed = vi.fn()

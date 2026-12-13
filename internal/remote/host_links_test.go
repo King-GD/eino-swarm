@@ -1,6 +1,7 @@
 package remote
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -21,10 +22,11 @@ import (
 )
 
 type hostLinkRelay struct {
-	host  *Host
-	hub   *relay.Hub
-	store *pstore.Memory
-	url   string
+	host    *Host
+	hub     *relay.Hub
+	store   *pstore.Memory
+	url     string
+	reports chan *http.Request
 }
 
 type hostLinkPhone struct {
@@ -42,7 +44,19 @@ func newHostLinkRelay(t *testing.T, e *engine.Engine) *hostLinkRelay {
 	mem := pstore.NewMemory()
 	hub := relay.New(mem)
 	relayHandler := hub.Handler()
+	reports := make(chan *http.Request, 8)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/pairlink/v1/lan-failure" {
+			raw, _ := io.ReadAll(r.Body)
+			copyReq := r.Clone(context.Background())
+			copyReq.Body = io.NopCloser(bytes.NewReader(raw))
+			select {
+			case reports <- copyReq:
+			default:
+			}
+			w.WriteHeader(204)
+			return
+		}
 		if r.URL.Path == desktopAuthPrefix+"logout" {
 			_, _ = io.WriteString(w, `{"data":{"logged_out":true}}`)
 			return
@@ -64,7 +78,7 @@ func newHostLinkRelay(t *testing.T, e *engine.Engine) *hostLinkRelay {
 	host := New(e, cfg, nil)
 	host.Start()
 	t.Cleanup(host.Stop)
-	return &hostLinkRelay{host: host, hub: hub, store: mem, url: srv.URL}
+	return &hostLinkRelay{host: host, hub: hub, store: mem, url: srv.URL, reports: reports}
 }
 
 func (r *hostLinkRelay) phone(t *testing.T) *hostLinkPhone {

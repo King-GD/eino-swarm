@@ -201,6 +201,7 @@ func (h *Host) connect(attempt *hostStart) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	links := &hostLinkGroup{ctx: ctx, cancel: cancel, current: make(map[string]*hostLink)}
+	links.startLANReports(attempt.config.HubURL, attempt.config.Token)
 	h.conn = conn
 	h.links = links
 	h.reconnectNext = 0

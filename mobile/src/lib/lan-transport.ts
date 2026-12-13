@@ -12,7 +12,7 @@ const LAN_PULSE_MS = 500
 const LAN_SILENCE_MS = 1_000
 const LAN_FENCE_MS = 1_000
 const LAN_OP = "lan_control"
-const SOCKET_ERRORS = new Set(["lan_not_on_link", "lan_connect_timeout", "lan_unavailable", "lan_endpoint_invalid", "lan_tls_unavailable", "lan_disconnected"])
+const SOCKET_ERRORS = new Set(["lan_not_on_link", "lan_connect_timeout", "lan_unavailable", "lan_endpoint_invalid", "lan_tls_unavailable", "lan_disconnected", "lan_write_timeout", "lan_write_overflow"])
 
 export type LANControl = {
   type: string
@@ -28,6 +28,7 @@ type Path = "negotiating" | "probing" | "direct" | "fencing" | "relay" | "closed
 type Deadline = { mono: number; wall: number }
 
 type TransportCallbacks = {
+  failure(attempt: string, stage: string, reason: string): void
   idle(): boolean
   relay(data: Uint8Array): void
   directResponse(response: RemoteResponse): void
@@ -79,6 +80,7 @@ export class LANTransport {
   private hello = nonce()
   private retryDelay = LAN_RETRY_INITIAL_MS
   private retrying = false
+  private connecting = false
   private supported = true
   private streams = new Set<LANStream>()
   private direct?: LANStream
@@ -121,6 +123,7 @@ export class LANTransport {
       this.retryDelay = Math.min(this.retryDelay * 2, LAN_RETRY_MAX_MS)
       this.phase = "probing"
       this.retrying = true
+      this.connecting = false
       this.attachID = ""
       this.hello = nonce()
       this.budget = after(LAN_RETRY_BUDGET_MS)
@@ -216,6 +219,7 @@ export class LANTransport {
       return
     }
     this.authorization = this.helloAuthorization
+    this.connecting = true
     const token = offer.token
     const pin = offer.pin
     for (const endpoint of offer.endpoints.slice(0, 8).filter(isEndpoint)) {
@@ -280,7 +284,7 @@ export class LANTransport {
     waiting.set(id, after(direct ? LAN_SILENCE_MS : LAN_AUTHORIZATION_MS))
     if (direct) {
       const stream = this.direct
-      void stream.send(encodeControl({ type: "pulse", nonce: id })).catch(() => this.lostDirect(stream))
+      void stream.send(encodeControl({ type: "pulse", nonce: id })).catch(error => this.lostDirect(stream, error))
     } else this.control({ type: "probe", nonce: id })
   }
 
@@ -320,12 +324,15 @@ export class LANTransport {
     if (this.attachID) this.fallbackToRelay(reason)
     else {
       console.info("Pairlink LAN", this.retrying ? "retry" : "initial", reason)
+      const stage = this.connecting ? "connect" : this.retrying ? "retry" : "initial"
+      if (reason !== "relay_busy") this.callbacks.failure(this.hello, stage, reason)
       this.ready("relay", false)
     }
   }
 
   private fallbackToRelay(reason: string): void {
     console.info("Pairlink LAN", this.phase === "direct" ? "direct" : "attach", reason)
+    if (reason !== "system_update") this.callbacks.failure(this.hello, this.phase === "direct" ? "direct" : "attach", reason)
     this.interrupted = this.phase === "direct"
     this.phase = "fencing"
     this.fallback = nonce()
@@ -372,11 +379,13 @@ export class LANTransport {
   }
 
   private control(control: LANControl): void {
-    try { this.callbacks.relay(encodeControl(control)) } catch { this.disconnect() }
+    try { this.callbacks.relay(encodeControl(control)) } catch { this.disconnect("relay_error") }
   }
 
-  private disconnect(): void {
+  private disconnect(reason = this.phase === "fencing" ? "fence_timeout" : "authority_expired"): void {
     if (this.phase === "closed") return
+    const stage = this.phase === "fencing" ? "fence" : this.phase === "direct" ? "direct" : this.retrying ? "retry" : "initial"
+    this.callbacks.failure(this.hello, stage, reason)
     this.close()
     this.callbacks.onUnavailable()
   }
