@@ -562,13 +562,15 @@ final class BindFlowTests: XCTestCase {
     login.tap()
     try browserLogin(app, authorize: true)
     try openUserCenter(app)
-    XCTAssertTrue(app.staticTexts["native-fixture-model"].waitForExistence(timeout: 15))
+    // Account mode lists computers and hides the local model picker.
     let connect = app.buttons["Connect Native PC"]
+    XCTAssertTrue(connect.waitForExistence(timeout: 15))
+    XCTAssertTrue(connect.isEnabled)
     try reveal(app, connect)
     connect.tap()
     let seed = app.buttons["Open Native PC conversation"]
     XCTAssertTrue(seed.waitForExistence(timeout: 20), "The actual account PC must answer over encrypted RPC")
-    let peersBefore = try count("peer_messages")
+    let frameBefore = try capData("/fixture/state")["last_peer_frame"] as? String
     for proceed in [true, false] {
       let started = try capData("/api/cap/start", method: "POST")
       let turn = try XCTUnwrap(started["turn_id"] as? String)
@@ -636,7 +638,9 @@ final class BindFlowTests: XCTestCase {
       recordCap(app, proceed ? "cap-continued-case-cleaned" : "cap-original-turn-cancelled", state: ended)
       app.buttons["Back"].tap()
     }
-    XCTAssertGreaterThan(try count("peer_messages"), peersBefore)
+    let frameAfter = try XCTUnwrap(try capData("/fixture/state")["last_peer_frame"] as? String)
+    XCTAssertEqual(frameAfter.count, 64)
+    XCTAssertNotEqual(frameAfter, frameBefore)
   }
 
   private func capData(_ path: String, method: String = "GET") throws -> [String: Any] {

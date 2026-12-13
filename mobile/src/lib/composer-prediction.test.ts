@@ -10,6 +10,11 @@ it("uses the latest completed primary turn and ignores another turn's late sugge
  expect(phonePrediction(events,{...detail,waiting:true})).toBeUndefined()
  expect(phonePrediction(events,detail,false)).toBeUndefined()
 })
+it.each(["compacted", "failure_continued"])("%s invalidates suggestions even on the same turn", kind => {
+ const events=[event("done",1),event("composer_prediction",2,{text:"Before"}),event(kind,3)]
+ expect(phonePrediction([...events].reverse(),detail)).toBeUndefined()
+ expect(phonePrediction([...events,event("done",4),event("composer_prediction",5,{text:"After"})],detail)?.text).toBe("After")
+})
 it("new input, a decline and errors remove the old suggestion",()=>{
  const events=[event("done",1),event("composer_prediction",2,{text:"Next"})]
  for (const ev of [event("user_message",3,{turn_id:"next"}),event("composer_prediction",3,{text:""}),event("error",3,{err:"failure"})]) expect(phonePrediction([...events,ev],detail)).toBeUndefined()

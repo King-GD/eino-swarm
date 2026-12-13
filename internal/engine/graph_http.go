@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/LubyRuffy/eino-swarm/internal/graph"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
@@ -24,6 +25,24 @@ func (e *Engine) ReadProjectGraph(ctx context.Context, projectID string, q store
 		return store.GraphView{}, err
 	}
 	return e.readGraphOwner(ctx, projectID, q)
+}
+
+func (e *Engine) ProjectGraphTag(ctx context.Context, projectID string) (string, error) {
+	if _, err := e.store.GetProject(projectID); err != nil {
+		return "", err
+	}
+	if e.graphPreviewToken(projectID) != 0 {
+		return "", nil
+	}
+	generation, err := e.DataGeneration()
+	if err != nil {
+		return "", err
+	}
+	stamp, err := e.store.GraphReadStamp(ctx, projectID, true)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf(`W/"graph-v1-%d-%s"`, generation, stamp), nil
 }
 
 // MergeTaskGraph promotes an explicitly requested snapshot to the task's project.

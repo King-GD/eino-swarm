@@ -61,6 +61,39 @@ describe("phone workspace files", () => {
     expect(remote.rpc).toHaveBeenCalledTimes(6)
   })
 
+  it.each(["replacement", "missing revision", "new revision", "different root", "missing root", "gap", "stable"])(
+    "checks identity before reporting progress on a second chunk: %s", async (scenario) => {
+      const view = { root: "original", isolated: true, has_project: false }
+      const common = { path: "item", name: "item", size: 4, mime: "text/plain", modified: "100" }
+      const remote = link([
+        { file_view: view, file_chunk: { ...common, modified: scenario === "new revision" ? undefined : "100",
+          offset: 0, next_offset: 2, data: btoa("ab"), more: true } },
+        { file_view: scenario === "missing root" ? undefined : { ...view, root: scenario === "different root" ? "other" : view.root },
+          file_chunk: { ...common, modified: scenario === "missing revision" ? undefined : scenario === "replacement" ? "101" : "100",
+            offset: scenario === "gap" ? 3 : 2, next_offset: 4, data: btoa("cd"), more: false } },
+      ])
+      const onProgress = vi.fn()
+      const read = readWorkspaceFile(remote, "thread", "item", { signal: new AbortController().signal, onProgress })
+      if (scenario === "stable") {
+        expect(new TextDecoder().decode((await read).bytes)).toBe("abcd")
+        expect(onProgress.mock.calls).toEqual([[2, 4], [4, 4]])
+      } else {
+        await expect(read).rejects.toThrow(/changed/)
+        expect(onProgress.mock.calls).toEqual([[2, 4]])
+      }
+      expect(remote.rpc).toHaveBeenNthCalledWith(2, expect.objectContaining({ file_root: view.root }), expect.anything())
+    },
+  )
+
+  it("does not deliver a download cancelled by the final progress handler", async () => {
+    const controller = new AbortController()
+    const remote = link([{ file_chunk: { path: "item", name: "item", size: 1, mime: "text/plain",
+      offset: 0, next_offset: 1, data: btoa("x"), more: false } }])
+    await expect(readWorkspaceFile(remote, "thread", "item", {
+      signal: controller.signal, onProgress: () => controller.abort(),
+    })).rejects.toMatchObject({ name: "AbortError" })
+  })
+
   it("reassembles bounded chunks and rejects a stalled or oversized response", async () => {
     const remote = link([
       { file_chunk: { path: "a.txt", name: "a.txt", size: 5, mime: "text/plain", offset: 0,

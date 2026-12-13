@@ -14,7 +14,7 @@ EXTENDS Naturals
 CONSTANTS Frames, QueueLimit,
           BufferUntilEOF, UnboundedQueue, ReleaseAtHeaders,
           IgnoreCancellation, IgnoreRevocation, KeepQueuedOnStop,
-          AcceptLateChunk, ReleaseWatchAtEOF
+          AcceptLateChunk, ReleaseWatchAtEOF, LosePlayedFrame, FinishEarly
 
 ASSUME /\ QueueLimit \in Nat \ {0}
        /\ Frames \in Nat /\ Frames > QueueLimit
@@ -22,6 +22,7 @@ ASSUME /\ QueueLimit \in Nat \ {0}
        /\ ReleaseAtHeaders \in BOOLEAN /\ IgnoreCancellation \in BOOLEAN
        /\ IgnoreRevocation \in BOOLEAN /\ KeepQueuedOnStop \in BOOLEAN
        /\ AcceptLateChunk \in BOOLEAN /\ ReleaseWatchAtEOF \in BOOLEAN
+       /\ LosePlayedFrame \in BOOLEAN /\ FinishEarly \in BOOLEAN
 
 VARIABLE s
 vars == <<s>>
@@ -82,10 +83,10 @@ CloseSource ==
 (* A scheduled source's ended event releases one queue slot. *)
 PlayFrame ==
     /\ s.phase \in {"consuming", "draining"} /\ s.queued > 0
-    /\ s' = [s EXCEPT !.queued = @ - 1, !.played = @ + 1]
+    /\ s' = [s EXCEPT !.queued = @ - 1, !.played = IF LosePlayedFrame THEN @ ELSE @ + 1]
 
 Finish ==
-    /\ s.phase = "draining" /\ s.queued = 0
+    /\ s.phase = "draining" /\ (FinishEarly \/ s.queued = 0)
     /\ s' = [s EXCEPT !.phase = "done", !.playbackHeld = FALSE,
              !.authorityWatch = FALSE]
 

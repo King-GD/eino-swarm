@@ -1,11 +1,12 @@
 import { useRef, useState } from "react"
 import { Button } from "./ui/button"
 import { t } from "@/lib/i18n"
-import { iterationConfirmationText, type IterationConfirmation } from "@/lib/iteration-limit"
+import { iterationConfirmationText, type ContinuePauseDecision, type ContinuePauseTarget, type IterationConfirmation } from "@/lib/iteration-limit"
 
-export function IterationLimitCard({ pause, onContinue, disabled }: {
+export function IterationLimitCard({ pause, target, onContinue, disabled }: {
   pause?: IterationConfirmation
-  onContinue?: (proceed: boolean) => Promise<void>
+  target?: ContinuePauseTarget
+  onContinue?: ContinuePauseDecision
   disabled?: boolean
 }) {
   const pending = useRef(false)
@@ -16,7 +17,10 @@ export function IterationLimitCard({ pause, onContinue, disabled }: {
     pending.current = true
     setSubmitted(true)
     setError("")
-    try { await onContinue(proceed) } catch (err) {
+    try {
+      if (target) await onContinue(proceed, target)
+      else await onContinue(proceed)
+    } catch (err) {
       pending.current = false
       setSubmitted(false)
       setError(err instanceof Error ? err.message : t("thread.limitFailed"))

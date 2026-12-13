@@ -2,6 +2,7 @@ package engine
 
 import (
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -53,9 +54,7 @@ func TestUploadAndDeleteFiles(t *testing.T) {
 	e := newTestEngine(t)
 	th, _ := e.CreateThread("", "", "")
 
-	write := func(content string) func(string) error {
-		return func(dst string) error { return os.WriteFile(dst, []byte(content), 0o600) }
-	}
+	write := writeUpload
 	att, err := e.SaveUpload(th.ID, "input.csv", write("a,b\n1,2\n"))
 	if err != nil {
 		t.Fatalf("SaveUpload: %v", err)
@@ -214,8 +213,11 @@ func TestListFilesSkipsDependencyTrees(t *testing.T) {
 	}
 }
 
-func writeUpload(content string) func(string) error {
-	return func(dst string) error { return os.WriteFile(dst, []byte(content), 0o600) }
+func writeUpload(content string) func(io.Writer) error {
+	return func(dst io.Writer) error {
+		_, err := io.WriteString(dst, content)
+		return err
+	}
 }
 
 func TestStartTurnNamesThisTurnsUploadsNotLeftovers(t *testing.T) {

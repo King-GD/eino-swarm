@@ -2,6 +2,7 @@ import { FitAddon } from "@xterm/addon-fit"
 import { Terminal } from "@xterm/xterm"
 import { useEffect, useRef } from "react"
 
+import { normalizeSelectedText } from "@/lib/selection"
 import type { TerminalSession } from "@/store/terminal"
 import {
   TERMINAL_SELECTION_EVENT,
@@ -94,7 +95,8 @@ export function TerminalSessionView({
     let cwd: string | undefined
     let shell: string | undefined
     const publishSelection = () => {
-      const text = terminalQuote(term.getSelection(), { ...session, cwd, shell })
+      const translationText = normalizeSelectedText(term.getSelection())
+      const text = terminalQuote(translationText, { ...session, cwd, shell })
       const range = term.getSelectionPosition()
       const screen = host.querySelector(".xterm-screen")
       const rect = visibleRef.current && text && range && screen
@@ -106,7 +108,7 @@ export function TerminalSessionView({
       document.dispatchEvent(new CustomEvent<TerminalSelection>(TERMINAL_SELECTION_EVENT, {
         detail: {
           source: host,
-          selection: rect ? { text, rect } : null,
+          selection: rect ? { text, translationText, rect } : null,
           clear: () => term.clearSelection(),
         },
       }))

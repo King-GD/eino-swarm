@@ -2,8 +2,10 @@ package engine
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"image"
 	"io"
 	"os"
 	"path/filepath"
@@ -24,6 +26,7 @@ func (e *Engine) commitGeneratedImage(ctx context.Context, stage store.Event, im
 		return store.ImageRef{}, errors.New("unsupported generated image type")
 	}
 	ref := store.ImageRef{ID: store.NewID("img_"), Name: "generated-image" + ext, MIME: image.MIME, Width: image.Width, Height: image.Height}
+	ref.SHA256 = fmt.Sprintf("%x", sha256.Sum256(image.Data))
 	// Rewind and DeleteThread must not purge this tree between file creation
 	// and the matching event or let a late writer recreate deleted media.
 	e.recordMu.Lock()
@@ -35,6 +38,9 @@ func (e *Engine) commitGeneratedImage(ctx context.Context, stage store.Event, im
 		return store.ImageRef{}, err
 	}
 	dir := e.generatedImagesDir(stage.ThreadID)
+	if err := e.managedDirectory(dir, true); err != nil {
+		return store.ImageRef{}, err
+	}
 	path, err := writeGeneratedImage(dir, ref.ID, image.Data)
 	if err != nil {
 		return store.ImageRef{}, fmt.Errorf("write generated image: %w", err)
@@ -84,31 +90,48 @@ func (e *Engine) OpenGeneratedImage(threadID, imageID string) (*os.File, string,
 	if err != nil {
 		return nil, "", err
 	}
-	root, err := os.OpenRoot(e.generatedImagesDir(threadID))
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, "", store.ErrNotFound
-		}
-		return nil, "", fmt.Errorf("open conversation media: %w", err)
-	}
-	defer func() { _ = root.Close() }()
-	file, err := root.Open(imageID)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, "", store.ErrNotFound
-		}
-		return nil, "", fmt.Errorf("open generated image: %w", err)
-	}
-	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Size() > int64(maxImageBytes) {
-		_ = file.Close()
+	return e.openGeneratedMedia(threadID, ref)
+}
+
+func (e *Engine) openGeneratedMedia(threadID string, ref store.ImageRef) (*os.File, string, error) {
+	if !safeImageID(ref.ID) {
 		return nil, "", store.ErrNotFound
 	}
-	var prefix [512]byte
-	n, err := file.ReadAt(prefix[:], 0)
-	if err != nil && !errors.Is(err, io.EOF) || sniffImageMIME(prefix[:n]) != ref.MIME {
+	root, err := e.openMediaRoot(e.generatedImagesDir(threadID))
+	if err != nil {
+		return nil, "", err
+	}
+	defer func() { _ = root.Close() }()
+	entry, err := root.Lstat(ref.ID)
+	if err != nil || !entry.Mode().IsRegular() {
+		return nil, "", store.ErrNotFound
+	}
+	file, err := root.Open(ref.ID)
+	if err != nil {
+		return nil, "", store.ErrNotFound
+	}
+	info, err := file.Stat()
+	if err != nil || !os.SameFile(entry, info) || info.Size() > int64(maxImageBytes) || !matchesGeneratedMedia(file, info.Size(), ref) {
 		_ = file.Close()
 		return nil, "", store.ErrNotFound
 	}
 	return file, ref.MIME, nil
+}
+
+func matchesGeneratedMedia(file io.ReaderAt, size int64, ref store.ImageRef) bool {
+	reader := io.NewSectionReader(file, 0, size)
+	if ref.SHA256 == "" {
+		data, err := io.ReadAll(reader)
+		if err != nil || int64(len(data)) != size {
+			return false
+		}
+		decoded, err := provider.ValidateGeneratedBytes(data)
+		return err == nil && decoded.MIME == ref.MIME && decoded.Width == ref.Width && decoded.Height == ref.Height
+	}
+	digest := sha256.New()
+	if count, err := io.Copy(digest, reader); err != nil || count != size || fmt.Sprintf("%x", digest.Sum(nil)) != ref.SHA256 {
+		return false
+	}
+	config, format, err := image.DecodeConfig(io.NewSectionReader(file, 0, size))
+	return err == nil && "image/"+format == ref.MIME && config.Width == ref.Width && config.Height == ref.Height
 }

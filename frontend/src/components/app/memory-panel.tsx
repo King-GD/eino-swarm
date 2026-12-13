@@ -7,6 +7,7 @@ import { MemoMarkdown } from "@/components/app/markdown"
 import { ConfirmDeleteDialog } from "@/components/app/confirm-delete-dialog"
 import { SkillCopyDialog, SkillPullDialog } from "@/components/app/skill-copy-dialog"
 import { ProjectMemoryNotes } from "@/components/app/project-memory-notes"
+import { ProjectKnowledge } from "@/components/app/project-knowledge"
 import { memoryDate, MemoryOrder } from "@/components/app/memory-order"
 import { SkillUsage } from "@/components/app/skill-usage"
 import { SkillTidyCard } from "@/components/app/skill-tidy-card"
@@ -135,7 +136,7 @@ export function MemoryPanel({
   const skills = [...(memory?.skills ?? [])].sort((a, b) => compareSkills(skillOrder, a, b))
 
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-col gap-3 p-3">
+    <div className="flex h-full min-h-0 min-w-0 flex-col gap-3 overflow-y-auto p-3">
       <div className="flex shrink-0 items-center gap-2">
         <p className="min-w-0 flex-1 truncate text-(length:--chrome-font-size) font-medium">
           {library ? t("memory.libraryTitle") : project?.name}
@@ -189,6 +190,7 @@ export function MemoryPanel({
         />
       ) : null}
 
+      {project && !library ? <ProjectKnowledge key={`knowledge:${project.id}`} projectId={project.id} /> : null}
       <section className="flex min-h-0 flex-1 flex-col gap-2">
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           <h3 className="text-(length:--chrome-font-size) font-semibold text-muted-foreground">

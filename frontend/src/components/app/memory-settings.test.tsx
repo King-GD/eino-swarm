@@ -25,6 +25,15 @@ const settings: Settings = {
 }
 
 describe("Memory review thinking", () => {
+  it("keeps relevant project context opt-in", () => {
+    const onChange = vi.fn()
+    render(<MemorySettings settings={settings} onChange={onChange} />)
+    const toggle = screen.getByRole("switch", { name: "Relevant project context (experimental)" })
+    expect(toggle).not.toBeChecked()
+    fireEvent.click(toggle)
+    expect(onChange.mock.calls[0][0].memory).toEqual({ ...settings.memory, relevant_context: true })
+  })
+
   it("shows the low background default for older settings without the field", () => {
     const onChange = vi.fn()
     render(<MemorySettings settings={settings} onChange={onChange} />)

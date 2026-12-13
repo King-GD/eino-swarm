@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/url"
@@ -51,16 +52,7 @@ func ensureDesktopEngine(dataDir string, mock bool) (string, *desktopPresence, *
 // Waiting never stops the recorded holder. Only observed disappearance or a
 // different holder permits another full identity/lease check by ensureEngine.
 func waitDesktopEngineDeparture(dir string, holder lease.Record, mock bool, deadline time.Time) bool {
-	for {
-		rec, err := lease.Discover(dir, mock)
-		// A replacement may reuse the same port. Keep the complete lease
-		// identity that ensureEngine validated before the failed handshake.
-		if errors.Is(err, lease.ErrNotRunning) || (rec.PID > 0 && rec != holder) {
-			return true
-		}
-		if errors.Is(err, lease.ErrMockMismatch) || !time.Now().Before(deadline) {
-			return false
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
+	ctx, cancel := context.WithDeadline(context.Background(), deadline)
+	defer cancel()
+	return waitEngineDeparture(ctx, dir, holder, mock) == nil
 }

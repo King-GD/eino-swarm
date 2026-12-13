@@ -12,7 +12,7 @@ import (
 const (
 	lanControlOp       = "lan_control"
 	lanAuthorization   = 6 * time.Second
-	lanCandidateWindow = 1200 * time.Millisecond
+	lanCandidateWindow = 2200 * time.Millisecond
 	lanWriteTimeout    = 1300 * time.Millisecond
 	lanMaxEndpoints    = 8
 	lanMaxControlBytes = 2048

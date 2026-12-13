@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 
 import { loadHighlighter } from "@/lib/highlighter"
@@ -122,6 +122,26 @@ describe("MemoMarkdown", () => {
     render(<MemoMarkdown text={text} />)
     expect(screen.queryByTestId("transcript-chart")).not.toBeInTheDocument()
     expect(screen.getByTestId("markdown-code").textContent).toContain('"type":"bar"')
+  })
+
+  it("does not show an earlier success after a newer copy failed", async () => {
+    let finish!: () => void
+    const writeText = vi.fn().mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve }))
+      .mockRejectedValueOnce(new Error("denied"))
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } })
+    const { rerender } = render(<MemoMarkdown text={"```text\nfirst"} />)
+    const button = screen.getByRole("button", { name: "Copy code" })
+    fireEvent.click(button)
+    rerender(<MemoMarkdown text={"```text\nfirst and second"} />)
+    expect(screen.getByRole("button", { name: "Copy code" })).toBe(button)
+    await act(async () => { fireEvent.click(button) })
+    await act(async () => finish())
+    expect(writeText.mock.calls).toEqual([["first"], ["first and second"]])
+    expect(button).toHaveAttribute("title", "Copy code")
+  })
+
+  it.each(["constructor", "__proto__"])("treats %s as an unknown fence language", async (language) => {
+    await expect(loadHighlighter(language)).resolves.toBeNull()
   })
 
   it("highlights a language-tagged fence and copies the original body", async () => {

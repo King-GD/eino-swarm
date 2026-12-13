@@ -37,8 +37,35 @@ func omitThreads(ctx context.Context, q queryer, schema string, ids []string) er
 	}
 	// Project-scoped receipts may retain summaries of the omitted sources.
 	// Compute all affected owners before deleting either receipts or queues.
-	if err := omitReviewReceipts(ctx, q, prefix, args); err != nil {
+	owners, err := omittedReviewOwners(ctx, q, prefix, args)
+	if err != nil {
 		return err
+	}
+	type omission struct {
+		table, predicate string
+		args             []any
+	}
+	var checks []omission
+	if len(owners) > 0 {
+		predicate := "project_id IN (" + strings.TrimRight(strings.Repeat("?,", len(owners)), ",") + ")"
+		for _, table := range []string{"project_distillation_sources", "project_distillations", "project_wiki_builds"} {
+			checks = append(checks, omission{table, predicate, owners})
+		}
+	}
+	for _, table := range []string{"nuwa_verify_slots", "nuwa_revisions", "nuwa_nodes"} {
+		checks = append(checks, omission{table, in("thread_id"), args})
+	}
+	var applied []omission
+	for _, check := range checks {
+		if present, err := presentOrOptional(ctx, q, schema, check.table); err != nil {
+			return err
+		} else if !present {
+			continue
+		}
+		if _, err := q.ExecContext(ctx, "DELETE FROM "+prefix+check.table+" WHERE "+check.predicate, check.args...); err != nil {
+			return fmt.Errorf("backup: omit %s: %w", check.table, err)
+		}
+		applied = append(applied, check)
 	}
 	runArgs := make([]any, 0, len(args)*2)
 	runArgs = append(runArgs, args...)
@@ -51,9 +78,6 @@ func omitThreads(ctx context.Context, q queryer, schema string, ids []string) er
 		query string
 		args  []any
 	}{
-		{"nuwa_verify_slots", `DELETE FROM ` + prefix + `nuwa_verify_slots WHERE ` + in("thread_id"), args},
-		{"nuwa_revisions", `DELETE FROM ` + prefix + `nuwa_revisions WHERE project_id = '' AND ` + in("thread_id"), args},
-		{"nuwa_nodes", `DELETE FROM ` + prefix + `nuwa_nodes WHERE scope = 'thread' AND ` + in("thread_id"), args},
 		{"schedule_runs", `DELETE FROM ` + prefix + `schedule_runs WHERE ` + in("thread_id") +
 			` OR schedule_id IN (SELECT id FROM ` + prefix + `schedules WHERE ` + in("thread_id") + `)`, runArgs},
 		{"composer_draft_blobs", `DELETE FROM ` + prefix + `composer_draft_blobs WHERE ` + in("draft_key"), drafts},
@@ -77,8 +101,7 @@ func omitThreads(ctx context.Context, q queryer, schema string, ids []string) er
 		{"threads", `DELETE FROM ` + prefix + `threads WHERE ` + in("id"), args},
 	}
 	for _, step := range steps {
-		schemaName := strings.TrimSuffix(prefix, ".")
-		if present, err := presentOrOptional(ctx, q, schemaName, step.table); err != nil {
+		if present, err := presentOrOptional(ctx, q, schema, step.table); err != nil {
 			return err
 		} else if !present {
 			continue
@@ -87,19 +110,29 @@ func omitThreads(ctx context.Context, q queryer, schema string, ids []string) er
 			return fmt.Errorf("backup: omit %s: %w", step.table, err)
 		}
 	}
+	for _, check := range applied {
+		var retained bool
+		query := "SELECT EXISTS(SELECT 1 FROM " + prefix + check.table + " WHERE " + check.predicate + ")"
+		if err := q.QueryRowContext(ctx, query, check.args...).Scan(&retained); err != nil {
+			return fmt.Errorf("backup: verify omission from %s: %w", check.table, err)
+		}
+		if retained {
+			return fmt.Errorf("backup: omitted records remain in %s", check.table)
+		}
+	}
 	return nil
 }
 
 // A moved conversation can remain in an earlier owner's frozen queue or
 // completed receipt. The original turn owner is a fallback for receipts that
 // no longer have a source queue or a saved anchor.
-func omitReviewReceipts(ctx context.Context, q queryer, prefix string, threadIDs []any) error {
+func omittedReviewOwners(ctx context.Context, q queryer, prefix string, threadIDs []any) ([]any, error) {
 	values := strings.TrimRight(strings.Repeat("(?),", len(threadIDs)), ",")
 	// The removed Wiki build kept receipts of its own; an older database may
 	// still hold them, and they summarise the omitted sources too.
 	wiki := ""
 	if present, err := tableExists(ctx, q, strings.TrimSuffix(prefix, "."), "project_wiki_builds"); err != nil {
-		return err
+		return nil, err
 	} else if present {
 		wiki = "UNION ALL SELECT project_id, CAST(receipt AS TEXT) FROM " + prefix + "project_wiki_builds"
 	}
@@ -123,23 +156,9 @@ func omitReviewReceipts(ctx context.Context, q queryer, prefix string, threadIDs
 		affected = append(affected, row[0])
 		return nil
 	}); err != nil {
-		return fmt.Errorf("backup: identify reviews of omitted conversations: %w", err)
+		return nil, fmt.Errorf("backup: identify reviews of omitted conversations: %w", err)
 	}
-	if len(affected) == 0 {
-		return nil
-	}
-	marks := strings.TrimRight(strings.Repeat("?,", len(affected)), ",")
-	for _, table := range []string{"project_distillation_sources", "project_distillations", "project_wiki_builds"} {
-		if present, err := presentOrOptional(ctx, q, strings.TrimSuffix(prefix, "."), table); err != nil {
-			return err
-		} else if !present {
-			continue
-		}
-		if _, err := q.ExecContext(ctx, "DELETE FROM "+prefix+table+" WHERE project_id IN ("+marks+")", affected...); err != nil {
-			return fmt.Errorf("backup: omit %s: %w", table, err)
-		}
-	}
-	return nil
+	return affected, nil
 }
 
 func omittedIDs(threads []OmittedThread) []string {

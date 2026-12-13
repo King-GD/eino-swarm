@@ -113,16 +113,9 @@ func (f *fixture) device() map[string]any {
 func (f *fixture) observe(w http.ResponseWriter) {
 	f.counts["inference"] = f.counts["model_calls"]
 	f.counts["qr_redeem"] = f.counts["anonymous_redeem"]
-	if f.relay != nil {
-		f.counts["peer_messages"] = len(f.relay.SniffedPayloads())
-	}
 	value := map[string]any{"origin": f.origin, "anonymous_origin": f.anonymous, "review": f.review, "api_enabled": f.api, "pc_visible": f.showPC, "host_name": "Native PC", "host_id": "native-pc", "counts": f.counts}
-	if f.lanTasks {
-		sizes := make([]int, 0, 64)
-		for _, frame := range f.relay.SniffedPayloads() {
-			sizes = append(sizes, len(frame))
-		}
-		value["relayed_ciphertext_sizes"] = sizes
+	if f.relay != nil {
+		f.observeRelay(value, f.relay.SniffedPayloads())
 	}
 	f.observeBindings(value)
 	f.observeWebRouting(value)
@@ -131,6 +124,22 @@ func (f *fixture) observe(w http.ResponseWriter) {
 		value["device_confirm_url"] = f.origin + "/mobile-login?code=" + f.flow.PublicCode
 	}
 	data(w, value)
+}
+
+// Pairlink keeps a rolling window. Its length stops changing after 64
+// frames, so native tests compare the latest ciphertext digest as well.
+func (f *fixture) observeRelay(value map[string]any, frames [][]byte) {
+	f.counts["peer_messages"] = len(frames)
+	if len(frames) > 0 {
+		value["last_peer_frame"] = fmt.Sprintf("%x", sha256.Sum256(frames[len(frames)-1]))
+	}
+	if f.lanTasks {
+		sizes := make([]int, 0, len(frames))
+		for _, frame := range frames {
+			sizes = append(sizes, len(frame))
+		}
+		value["relayed_ciphertext_sizes"] = sizes
+	}
 }
 
 func (f *fixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -635,9 +644,7 @@ func main() {
 		f.sideChat = newSideChatFixture(cfg, f.origin)
 	}
 	hub := relay.New(f.bindings)
-	if *lanTasks {
-		hub.EnableSniff()
-	}
+	hub.EnableSniff() // Only the disposable loopback fixture observes encrypted frames.
 	f.relay = hub
 	f.hub = hub.Handler()
 	server, anonServer := &http.Server{Handler: f, ReadHeaderTimeout: 5 * time.Second}, &http.Server{Handler: f, ReadHeaderTimeout: 5 * time.Second}

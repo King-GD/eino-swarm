@@ -305,6 +305,12 @@ ignored.
 
 ## Digest
 
+Repeated requests in a turn reuse the rendered text while the data generation,
+task revision, workspace and latest relevant event identities match. Reads
+that include unrecorded progress always recalculate. Project poll validators
+also track the latest event for each source conversation. Preview frames
+bypass conditional reuse. See the [HTTP API](API.md).
+
 Manager and worker requests with graph context enabled can carry one bounded
 digest of existing records. It includes the revision, counts by kind and
 status, up to 12 open to-dos and up to 12 recent subjects. It replaces the
@@ -313,6 +319,21 @@ of unrecorded results. That count remains available in Trace and never delays
 an answer.
 
 ## Surfaces
+
+The board summarizes confirmed subjects, leads, open or in-progress to-dos
+and completed items in the loaded snapshot. Open items unchanged for at
+least seven days and completed items without usable evidence get reminders.
+Neither reminder edits the graph. Subject details include source turn and
+event numbers where available.
+
+Optional project context considers the latest 64 explicit merge receipts.
+One read transaction checks merge versions and evidence, with up to 2,000
+subjects and 2,000 links. Only confirmed subjects and current links between
+eligible subjects with available local evidence can be included. It excludes
+co-occurrence links, unverified replay links and attribute maps. References
+identify the project record, version and source event. They do not authorize
+task graph writes. A shared source in review details indicates that two
+records cite the same event. It does not prove that their claims agree.
 
 - **HTTP** — see [API.md](API.md): `GET /api/threads/:id/graph`,
   `GET /api/projects/:id/graph`, `POST /api/threads/:id/graph/merge`,

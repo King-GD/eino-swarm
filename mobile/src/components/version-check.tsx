@@ -3,6 +3,7 @@ import { createPortal } from "react-dom"
 
 import { installError, useAppUpdate } from "@/components/app-update-provider"
 import { Button } from "@/components/ui/button"
+import { installAndroidBack } from "@/lib/android-back"
 import { checkAppVersionNow, downloadStatus, type VersionCheckResult } from "@/lib/app-update"
 import { t } from "@/lib/i18n"
 
@@ -33,19 +34,10 @@ export function VersionCheck({ onClose }: { onClose: () => void }) {
   }, [])
 
   // The dialog sits above Add a PC. Android back must close it, not the screen under it.
-  useEffect(() => {
-    const prev = window.__zwaiAndroidBack
-    const hook = () => {
-      onCloseRef.current()
-      return true
-    }
-    window.__zwaiAndroidBack = hook
-    return () => {
-      if (window.__zwaiAndroidBack !== hook) return
-      if (prev) window.__zwaiAndroidBack = prev
-      else delete window.__zwaiAndroidBack
-    }
-  }, [])
+  useEffect(() => installAndroidBack(() => {
+    onCloseRef.current()
+    return true
+  }), [])
 
   const offer = download?.offer ?? (phase.status === "available" ? phase.offer : null)
   const progress = download ? downloadStatus(download.progress) : null

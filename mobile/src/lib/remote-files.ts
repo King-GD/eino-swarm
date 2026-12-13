@@ -65,7 +65,8 @@ export async function listWorkspaceView(
     }
     if (!resp.ok) throw new RemoteFileError(resp.code || "remote_error", resp.error || "file listing failed")
     pages++
-    if ((root && resp.file_view?.root !== root) || (location?.scope === "project" && !resp.file_view)) {
+    if ((resp.file_view && !validRoot(resp.file_view.root)) || (location?.scope === "project" && !resp.file_view) ||
+      ((root || cursor) && resp.file_view?.root !== root)) {
       throw new RemoteFileError("file_root_changed", "File directory changed; refresh the file list")
     }
     view = resp.file_view
@@ -96,6 +97,10 @@ export async function readWorkspaceFile(
   return readFileChunks(link, path, workspaceFileRequest(threadId, path, location), maxPhoneFileBytes, options)
 }
 
+function validRoot(root: unknown): root is string {
+  return typeof root === "string" && root.length > 0
+}
+
 function workspaceFileRequest(threadId: string, path: string, location?: FileLocation) {
   return {
     op: OpFileChunk, thread_id: threadId, file_path: path,
@@ -116,10 +121,14 @@ async function readValidatedChunk(link: RemoteLink, id: string, request: Omit<Re
   options?.signal?.throwIfAborted()
   const chunk = resp.file_chunk
   if (!resp.ok || !chunk) throw new RemoteFileError(resp.code || "remote_error", resp.error || "file read failed")
-  if (request.file_root && resp.file_view?.root !== request.file_root) {
+  const root = resp.file_view?.root
+  if ((resp.file_view && !validRoot(root)) || (request.file_scope === "project" && !root) ||
+    (request.file_root && root !== request.file_root)) {
     throw new RemoteFileError("file_root_changed", "File directory changed; refresh the file list")
   }
-  if (chunk.path !== id || chunk.offset !== offset || !Number.isSafeInteger(chunk.size) || chunk.size < 0) {
+  if (chunk.path !== id || chunk.offset !== offset || !Number.isSafeInteger(offset) || offset < 0 ||
+    !Number.isSafeInteger(chunk.size) || chunk.size < 0 ||
+    (chunk.modified !== undefined && typeof chunk.modified !== "string")) {
     throw new Error("file changed while reading")
   }
   if (chunk.size > maxBytes) throw new RemoteFileError("file_too_large", "file exceeds the phone read limit")
@@ -130,7 +139,7 @@ async function readValidatedChunk(link: RemoteLink, id: string, request: Omit<Re
   if (chunk.next_offset !== offset + bytes.length || chunk.next_offset > chunk.size ||
     chunk.more !== (chunk.next_offset < chunk.size)) throw new Error("file chunk is incomplete")
   if (chunk.more && bytes.length === 0) throw new Error("file chunk made no progress")
-  return { ...chunk, bytes }
+  return { ...chunk, bytes, root }
 }
 
 export async function readGeneratedImage(link: RemoteLink, threadId: string, imageId: string, signal: AbortSignal): Promise<Blob> {
@@ -180,18 +189,24 @@ async function readFileChunks(link: RemoteLink, id: string, request: Omit<Remote
   const rpcOptions = options && { signal, onSlow: options.onSlow,
     ...(options.dropOnTimeout === undefined ? {} : { dropOnTimeout: options.dropOnTimeout }) }
   let assembled: Uint8Array<ArrayBuffer> | undefined
+  let modified: string | undefined
   let offset = 0
   let mime = "application/octet-stream"
   for (;;) {
     const chunk = await readValidatedChunk(link, id, request, offset, rpcOptions, maxBytes)
-    if (assembled && (chunk.size !== assembled.length || chunk.mime !== mime)) throw new Error("file changed while reading")
+    signal?.throwIfAborted()
+    if (assembled && (chunk.size !== assembled.length || chunk.mime !== mime || chunk.modified !== modified ||
+      chunk.root !== request.file_root)) throw new Error("file changed while reading")
     if (!assembled) {
+      if (chunk.root) request = { ...request, file_root: chunk.root }
+      modified = chunk.modified
       assembled = new Uint8Array(chunk.size)
       mime = chunk.mime
     }
     assembled.set(chunk.bytes, offset)
     offset = chunk.next_offset
     options?.onProgress?.(offset, chunk.size)
+    signal?.throwIfAborted()
     if (!chunk.more) return { bytes: assembled, mime }
   }
 }

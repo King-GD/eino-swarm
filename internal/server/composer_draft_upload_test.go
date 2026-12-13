@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"errors"
+	"io"
 	"mime/multipart"
 	"net/http/httptest"
 	"os"
@@ -49,6 +50,9 @@ func TestComposerDraftUploadRejectsLostOrTruncatedTemporaryBytes(t *testing.T) {
 			}
 			if err != nil {
 				t.Fatal(err)
+			}
+			if err := copyFrom(req.MultipartForm.File["file.f"][0])(io.Discard); err == nil {
+				t.Error("attachment copy acknowledged missing bytes")
 			}
 			draft := store.ComposerDraft{Files: []store.DraftFile{{ID: "f", Size: 8}}}
 			if uploads, err := readDraftUploads(draft, req.MultipartForm.File); err == nil || uploads != nil {

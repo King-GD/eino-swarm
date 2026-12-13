@@ -71,7 +71,17 @@ export function parseReviewDiagnostics(raw: unknown): Partial<ReviewOutcome> {
     }) : []
     return [{ number: r.number as number, status, operations }]
   }) : undefined
-  return { stop_reason: member(body.stop_reason, stops), attempt_count: integer(body.attempt_count), refused, attempts }
+  const evidence = Array.isArray(body.evidence) ? body.evidence.slice(0, 32).flatMap(item => {
+    const row = record(item)
+    const target = member(row?.target, ["memory", "skill_manage"] as const)
+    const sources = sequences(row?.sources)
+    return target && sources?.length ? [{ target, sources }] : []
+  }) : undefined
+  const clock = record(body.timing)
+  const queue_us = integer(clock?.queue_us)
+  const run_us = integer(clock?.run_us)
+  const timing = queue_us !== undefined && run_us !== undefined ? { queue_us, run_us } : undefined
+  return { stop_reason: member(body.stop_reason, stops), attempt_count: integer(body.attempt_count), refused, attempts, evidence, timing }
 }
 
 export function reviewFailure(outcome: ReviewOutcome | undefined, locale: Locale): string | undefined {
@@ -112,8 +122,10 @@ export function reviewFailure(outcome: ReviewOutcome | undefined, locale: Locale
 /** The trace retains only operation kinds and source positions. Legacy free-form
  *  rejection text can contain an old note, quote or provider secret. */
 export function reviewTraceMetadata(outcome: ReviewOutcome): string | undefined {
-  if (!outcome.attempts?.length && !outcome.refused?.length && !outcome.stop_reason && !outcome.stale_candidates?.length) return undefined
+  if (!outcome.timing && !outcome.evidence?.length && !outcome.attempts?.length && !outcome.refused?.length && !outcome.stop_reason && !outcome.stale_candidates?.length) return undefined
   return JSON.stringify({
+    timing: outcome.timing,
+    evidence: outcome.evidence,
     stale_candidates: outcome.stale_candidates,
     stop_reason: outcome.stop_reason,
     attempt_count: outcome.attempt_count,

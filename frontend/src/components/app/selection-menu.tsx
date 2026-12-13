@@ -28,6 +28,11 @@ import { toastError } from "@/store/toasts"
 /** One playback owner for the selection menu. Leaving the menu stops it. */
 export const selectionSpeechKey = "selection"
 
+function sameRange(a?: Range, b?: Range): boolean {
+  return !!a && !!b && a.startContainer === b.startContainer && a.startOffset === b.startOffset &&
+    a.endContainer === b.endContainer && a.endOffset === b.endOffset
+}
+
 type SelectionTranslation = { status: "loading" | "done" | "error"; text: string; error?: string }
 
 /** Offers quote actions after a selection inside a quote source settles.
@@ -54,25 +59,32 @@ export function SelectionMenu({
   const canAsk = Boolean(onAsk && !clearSelection)
   const graphSource = !clearSelection && active?.graphSource?.threadId === threadId ? active?.graphSource : undefined
   const selectionText = active?.text ?? ""
+  const translationText = active?.translationText ?? selectionText
   const prose = useMemo(() => speechText(selectionText), [selectionText])
   const canRead = Boolean(speech?.output.enabled && speech.output.ready && prose)
   const translationAllowed = useApp(s => selectionTranslationAvailable(s.meta?.model_policy, s.threads.find(th => th.id === threadId)?.provider_id || s.meta?.default_provider))
   useEffect(() => { if (active) void refreshCapabilities().catch(() => undefined) }, [Boolean(active)])
-  const showTranslate = translationAllowed && t.locale === "zh" && Boolean(threadId) && englishSelection(selectionText)
+  const showTranslate = translationAllowed && t.locale === "zh" && Boolean(threadId) && englishSelection(translationText)
   const reading = playback.key === selectionSpeechKey && playback.state !== "idle"
 
   useEffect(() => {
     let pressed = false
-    let downText = ""
+    let downRange: Range | undefined
+    let settledRange: Range | undefined
+    const selectedRange = () => {
+      const sel = window.getSelection()
+      if (sel?.rangeCount && !sel.isCollapsed) return sel.getRangeAt(0)
+    }
     let dismissedClick = false
     let terminal: TerminalSelection | null = null
 
     const fromEventTarget = (target: EventTarget | null) =>
       target instanceof Element && target.closest("[data-testid=selection-menu]")
 
-    const apply = (clearIfEmpty: boolean, announce: boolean) => {
+    const apply = (clearIfEmpty: boolean) => {
       const live = terminal?.selection ?? readTextSelection()
-      if (announce && live) {
+      settledRange = live && !terminal ? selectedRange()?.cloneRange() : undefined
+      if (live) {
         document.dispatchEvent(new Event(QUOTE_SELECTION_EVENT))
       }
       setActive((current) => nextMenuSelection(current, live, clearIfEmpty))
@@ -82,7 +94,7 @@ export function SelectionMenu({
       if (event.button !== 0 || fromEventTarget(event.target)) return
       pressed = true
       dismissedClick = false
-      downText = window.getSelection()?.toString() ?? ""
+      downRange = selectedRange()?.cloneRange()
     }
     const onMouseUp = (event: MouseEvent) => {
       if (event.button !== 0) return
@@ -95,36 +107,38 @@ export function SelectionMenu({
         terminal = null
         setClearSelection(null)
       }
-      const upText = window.getSelection()?.toString() ?? ""
       // A single click that does not paint a new range is leaving the
       // selection. Chromium still reports the old range at mouseup, then
       // collapses it. The later selectionchange must not restore the menu:
       // the same event is how streaming keeps a snapshot.
-      if (!insideTerminal && event.detail === 1 && upText !== "" && upText === downText) {
+      if (!insideTerminal && event.detail === 1 && sameRange(selectedRange(), downRange)) {
         dismissedClick = true
         setActive(null)
         return
       }
       dismissedClick = false
-      apply(true, true)
+      apply(true)
     }
     const onSelectionChange = () => {
       // While the pointer is down the range is still being painted; wait.
       // A click that did not paint a new range already dismissed the menu.
-      if (pressed || dismissedClick) return
-      apply(false, true)
+      // A queued selectionchange for the same range can arrive after
+      // streaming has already appended more prose around the selection.
+      if (pressed || dismissedClick || sameRange(selectedRange(), settledRange)) return
+      apply(false)
     }
     const onKeyUp = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         hide()
         return
       }
-      if (!fromEventTarget(event.target)) apply(true, true)
+      if (!fromEventTarget(event.target)) apply(true)
     }
     const hide = () => {
       if (speechPlayback.getSnapshot().key === selectionSpeechKey) speechPlayback.stop()
       translateAbort.current?.abort()
       terminal = null
+      settledRange = undefined
       dismissedClick = false
       setClearSelection(null)
       setActive(null)
@@ -141,7 +155,7 @@ export function SelectionMenu({
         hide()
         next.clear()
       })
-      if (!pressed) apply(true, true)
+      if (!pressed) apply(true)
     }
     const onUserPan = (event: Event) => {
       if (fromEventTarget(event.target)) return
@@ -149,7 +163,15 @@ export function SelectionMenu({
     }
     // Streaming output may scroll a different pane. Keep the settled snapshot;
     // wheel/touch gestures below already dismiss deliberate user movement.
-    const onScroll = () => apply(false, false)
+    const onScroll = (event: Event) => {
+      if (terminal || pressed || dismissedClick || fromEventTarget(event.target)) return
+      const range = selectedRange()
+      if (!range?.getBoundingClientRect || !sameRange(range, settledRange)) return
+      // A scroll can move the anchor, but appended tokens must not change
+      // the context that was captured when the reader selected the word.
+      const rect = range.getBoundingClientRect()
+      setActive(current => current && { ...current, rect })
+    }
 
     document.addEventListener("mousedown", onMouseDown)
     document.addEventListener("mouseup", onMouseUp)
@@ -173,9 +195,11 @@ export function SelectionMenu({
     }
   }, [])
 
-  useEffect(() => {
+  // Identical text can have a different meaning at a different occurrence.
+  useLayoutEffect(() => {
     setTranslation(null)
-  }, [selectionText, providerId])
+    return () => translateAbort.current?.abort()
+  }, [translationText, active?.context?.before, active?.context?.after, threadId, providerId])
 
   useEffect(() => {
     if (translationAllowed) return
@@ -184,7 +208,6 @@ export function SelectionMenu({
   }, [translationAllowed])
 
   useEffect(() => () => {
-    translateAbort.current?.abort()
     if (speechPlayback.getSnapshot().key === selectionSpeechKey) speechPlayback.stop()
   }, [selectionText, providerId])
 
@@ -203,12 +226,13 @@ export function SelectionMenu({
   useLayoutEffect(() => {
     const el = menu.current
     if (!active || !el) return
-    const { left } = menuPosition(active.rect, windowViewport(), el.offsetWidth)
+    const { left, top, place } = menuPosition(active.rect, windowViewport(), el.offsetWidth, el.offsetHeight)
     el.style.left = `${left}px`
+    el.style.top = `${top}px`
+    el.style.transform = place === "above" ? "translate(-50%, -100%)" : "translate(-50%, 0)"
   }, [active, canAsk, canRead, showTranslate, onGraphCorrection, t.locale, translation?.status])
 
   if (!active) return null
-  const pos = menuPosition(active.rect, windowViewport())
   const choose = (action: (text: string) => void) => {
     if (speechPlayback.getSnapshot().key === selectionSpeechKey) speechPlayback.stop()
     translateAbort.current?.abort()
@@ -236,9 +260,8 @@ export function SelectionMenu({
     translateAbort.current?.abort()
     const controller = new AbortController()
     translateAbort.current = controller
-    const source = active.text
     setTranslation({ status: "loading", text: "" })
-    void api.translateSelection(threadId, source, controller.signal).then(
+    void api.translateSelection(threadId, translationText, controller.signal, active.context).then(
       (result) => {
         if (controller.signal.aborted) return
         if (!result.text.trim()) {
@@ -266,14 +289,9 @@ export function SelectionMenu({
       data-testid="selection-menu"
       role="menu"
       aria-label={t("selection.menu")}
-      className="fixed z-50 flex flex-col rounded-md border border-border bg-popover p-0.5 text-popover-foreground shadow-md"
-      style={{
-        top: pos.top,
-        left: pos.left,
-        transform: pos.place === "above" ? "translate(-50%, -100%)" : "translate(-50%, 0)",
-      }}
+      className="fixed z-50 flex max-h-[calc(100vh-1rem)] w-max max-w-[calc(100vw-1rem)] flex-col overflow-auto overscroll-contain rounded-md border border-border bg-popover p-0.5 text-popover-foreground shadow-md"
     >
-      <div className="flex">
+      <div className="flex shrink-0 flex-wrap">
         <Button
           role="menuitem"
           variant="ghost"
@@ -335,7 +353,7 @@ export function SelectionMenu({
           role="status"
           aria-live="polite"
           aria-label={t("selection.translation")}
-          className="max-h-48 max-w-sm overflow-auto border-t border-border px-2.5 py-2 text-(length:--chrome-font-size) whitespace-pre-wrap wrap-anywhere"
+          className="max-h-[min(45vh,20rem)] w-md max-w-full overflow-auto overscroll-contain border-t border-border px-3 py-2 text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere"
         >
           {translation.status === "loading" ? t("selection.translating")
             : translation.status === "error" ? <span className="text-destructive">{translation.error}</span>

@@ -396,6 +396,37 @@ func TestReviewNowAcceptsOrExplainsItself(t *testing.T) {
 	h.json(http.MethodPost, "/api/threads/th_missing/review", nil, http.StatusNotFound)
 }
 
+func TestProjectKnowledgeConflictsDoNotOverwriteEitherMemoryLayer(t *testing.T) {
+	h := newHarness(t)
+	id := h.newProject(map[string]any{"name": "Knowledge"})["id"].(string)
+	path := "/api/projects/" + id + "/memory/knowledge"
+	first := h.json(http.MethodGet, path, nil, http.StatusOK)
+	rev := first["rev"]
+	saved := h.json(http.MethodPut, path, map[string]any{"rev": rev, "text": "Complete rule"}, http.StatusOK)
+	if saved["rev"] == rev || saved["text"] != "Complete rule" {
+		t.Fatal("knowledge not saved")
+	}
+	h.json(http.MethodPut, path, map[string]any{"rev": rev, "text": "old"}, http.StatusConflict)
+	h.json(http.MethodPut, path, map[string]any{"rev": saved["rev"]}, http.StatusBadRequest)
+	h.json(http.MethodPut, path, map[string]any{"rev": saved["rev"], "text": strings.Repeat("x", memory.MaxKnowledgeBytes+1)}, http.StatusBadRequest)
+	h.json(http.MethodGet, "/api/projects/no-project/memory/knowledge", nil, http.StatusNotFound)
+	if h.json(http.MethodGet, path, nil, http.StatusOK)["text"] != "Complete rule" {
+		t.Fatal("lost the committed document")
+	}
+	view := h.json(http.MethodGet, "/api/projects/"+id+"/memory", nil, http.StatusOK)["memory"].(map[string]any)
+	if view["memory"].(map[string]any)["text"] != "" {
+		t.Fatal("long-term facts consumed notes budget")
+	}
+	document := filepath.Join(view["dir"].(string), memory.KnowledgeFile)
+	if err := os.Rename(document, document+".saved"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(document, 0700); err != nil {
+		t.Fatal(err)
+	}
+	h.json(http.MethodGet, path, nil, http.StatusBadRequest)
+}
+
 // Memory is configuration like everything else: editable in Settings, written
 // to the file, and never hardcoded.
 func TestMemorySettingsRoundTrip(t *testing.T) {
@@ -405,9 +436,11 @@ func TestMemorySettingsRoundTrip(t *testing.T) {
 	if !ok {
 		t.Fatalf("settings do not include memory: %v", got)
 	}
-	if mem["char_limit"].(float64) <= 0 || mem["entry_max"].(float64) <= 0 {
+	if mem["relevant_context"] != false || mem["char_limit"].(float64) <= 0 || mem["entry_max"].(float64) <= 0 {
 		t.Fatalf("memory settings=%v", mem)
 	}
+	mem["relevant_context"] = true
+	h.json(http.MethodPut, "/api/settings", map[string]any{"memory": mem}, http.StatusOK)
 
 	h.json(http.MethodPut, "/api/settings", map[string]any{
 		"memory": map[string]any{
@@ -417,7 +450,7 @@ func TestMemorySettingsRoundTrip(t *testing.T) {
 		},
 	}, http.StatusOK)
 	reread := h.json(http.MethodGet, "/api/settings", nil, http.StatusOK)["settings"].(map[string]any)["memory"].(map[string]any)
-	if reread["auto_review"] != false || reread["char_limit"].(float64) != 900 ||
+	if reread["relevant_context"] != true || reread["auto_review"] != false || reread["char_limit"].(float64) != 900 ||
 		reread["entry_max"].(float64) != 200 ||
 		reread["review_max_iterations"].(float64) != 3 || reread["skills_index_max"].(float64) != 7 ||
 		reread["notifications"] != "verbose" {

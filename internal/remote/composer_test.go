@@ -296,6 +296,37 @@ func TestStartWithAFileAndAnImageUsesTheRightSlot(t *testing.T) {
 	}
 }
 
+func TestPhoneUploadKeepsTheExactNameAndSkipsOccupiedLinks(t *testing.T) {
+	eng := testEngine(t)
+	thread, err := eng.CreateThread("Phone upload", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(eng.TaskFileDir(thread.ID), config.TaskUploads)
+	other := filepath.Join(folder, "reserved.txt")
+	if err := os.Symlink(other, filepath.Join(folder, "item.txt")); err != nil {
+		t.Fatal(err)
+	}
+	stage := NewStaging()
+	for id, name := range map[string]string{"spaced": " item.txt ", "plain": "item.txt"} {
+		if err := stageAll(stage, id, name, "text/plain", []byte(id)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reply := HandleWith(eng, config.RemoteConfig{}, stage, Request{ID: "send", Op: OpSend, ThreadID: thread.ID, Puts: []string{"spaced", "plain"}}, "relay", "client")
+	if !reply.OK {
+		t.Fatalf("phone send: %s %s", reply.Code, reply.Error)
+	}
+	if _, err := os.Lstat(other); !os.IsNotExist(err) {
+		t.Errorf("occupied name redirected the upload: %v", err)
+	}
+	for name, expected := range map[string]string{" item.txt ": "spaced", "item-2.txt": "plain"} {
+		if data, err := os.ReadFile(filepath.Join(folder, name)); err != nil || string(data) != expected {
+			t.Errorf("wrong bytes for %q: %q, %v", name, data, err)
+		}
+	}
+}
+
 func TestPngBytesNamedAsTextStayAFile(t *testing.T) {
 	e := testEngine(t)
 	stage := NewStaging()
@@ -329,6 +360,88 @@ func TestAClaimedImageThatIsNotOneFailsAndDoesNotStart(t *testing.T) {
 	}, "relay", "s")
 	if resp.OK {
 		t.Fatal("bad image started a turn")
+	}
+}
+
+func TestVisionFailureDoesNotPublishCompanionFilesOrCreateThreads(t *testing.T) {
+	for _, operation := range []string{OpStart, OpSend, OpSteer, OpDeliver} {
+		t.Run(operation, func(t *testing.T) {
+			eng := testEngine(t)
+			thread, err := eng.CreateThread("Attachment", "", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			before, err := eng.Store().ListThreads(true, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			stage := NewStaging()
+			if err := stageAll(stage, "file", "side.txt", "text/plain", []byte("plain")); err != nil {
+				t.Fatal(err)
+			}
+			if err := stageAll(stage, "bad", "bad.png", "image/png", []byte("incomplete")); err != nil {
+				t.Fatal(err)
+			}
+			req := Request{ID: "send", Op: operation, ThreadID: thread.ID, Puts: []string{"file", "bad"}, DeliveryMode: "queue", Model: "side", ProviderID: eng.Config().Models.Default}
+			if operation == OpStart {
+				req.ThreadID = ""
+			}
+			reply := HandleWith(eng, config.RemoteConfig{}, stage, req, "relay", "s")
+			if reply.OK {
+				t.Fatal("submitted an invalid image")
+			}
+			after, err := eng.Store().ListThreads(true, "")
+			if err != nil || len(after) != len(before) {
+				t.Errorf("threads before %d after %d: %v", len(before), len(after), err)
+			}
+			if row, err := eng.Store().GetThread(thread.ID); err != nil || row.Model != thread.Model {
+				t.Errorf("invalid input changed the model: %+v %v", row, err)
+			}
+			if files, err := eng.Store().ListAttachments(thread.ID); err != nil || len(files) != 0 {
+				t.Errorf("rejected input left %d attachments: %v", len(files), err)
+			}
+			if files, err := stage.Take([]string{"file"}); err != nil || len(files) != 1 || string(files[0].Data) != "plain" {
+				t.Errorf("failed validation consumed companion file: %v", err)
+			}
+		})
+	}
+}
+
+func TestVisionClaimHonorsPhoneTypesAndStillChecksTheImage(t *testing.T) {
+	for _, item := range []struct{ mime, name, kind string }{
+		{"text/plain", "notes.png", "file"},
+		{"application/pdf", "notes.jpg", "file"},
+		{"application/octet-stream", "photo.PNG", "image"},
+		{"public.png", "photo.png", "image"},
+		{"image/png", "raw.bin", "image"},
+	} {
+		t.Run(item.mime, func(t *testing.T) {
+			eng := testEngine(t)
+			stage := NewStaging()
+			put, err := stage.Accept(putReq("item", item.name, item.mime, 1, 1, phonePNG))
+			if err != nil || put.Kind != item.kind {
+				t.Errorf("classified as %q, want %q: %v", put.Kind, item.kind, err)
+			}
+			reply := HandleWith(eng, config.RemoteConfig{}, stage, Request{ID: "start", Op: OpStart, Puts: []string{"item"}}, "relay", "s")
+			if !reply.OK || len(reply.Threads) != 1 {
+				t.Fatalf("valid attachment refused: %s %s", reply.Code, reply.Error)
+			}
+			threadID := reply.Threads[0].ID
+			files, err := eng.Store().ListAttachments(threadID)
+			if err != nil || (len(files) == 1) != (item.kind == "file") {
+				t.Fatalf("workspace attachment count %d: %v", len(files), err)
+			}
+			if item.kind == "image" {
+				entries, err := os.ReadDir(eng.Config().ThreadInputsDir(threadID))
+				if err != nil || len(entries) != 1 {
+					t.Fatalf("media count %d: %v", len(entries), err)
+				}
+				data, mime, err := eng.ReadInputImage(threadID, entries[0].Name())
+				if err != nil || mime != "image/png" || !bytes.Equal(data, phonePNG) {
+					t.Fatalf("changed vision input: %s %v", mime, err)
+				}
+			}
+		})
 	}
 }
 

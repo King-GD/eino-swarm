@@ -1,3 +1,4 @@
+import { readSelectionContext, type SelectionContext } from "../../../frontend/src/lib/selection-context"
 import { parseSlashSubmit } from "../../../frontend/src/lib/slash-core"
 import { readGraphTextSource, type GraphCorrectionSourceDraft } from "../../../frontend/src/lib/graph/corrections"
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
@@ -26,7 +27,7 @@ import { installAndroidBack } from "@/lib/android-back"
 import { scrollBehavior } from "@/lib/motion"
 import { pairedSlashCommands } from "@/lib/composer-commands"
 import { t } from "@/lib/i18n"
-import { pendingIterationLimit } from "@/lib/iteration-limit"
+import { continuePauseTarget, pendingIterationLimit, type ContinuePauseDecision } from "@/lib/iteration-limit"
 import { normalizeSelectedText } from "@/lib/quote"
 import type { CompactBlock } from "@/lib/transcript"
 import { managerBlocks, pendingAsk, phoneAgents } from "@/lib/transcript"
@@ -124,7 +125,7 @@ export function ThreadScreen({
     answers: Record<string, { answers: string[] }>,
     turnId?: string,
   ) => void | Promise<void>
-  onContinue?: (proceed: boolean) => Promise<void>
+  onContinue?: ContinuePauseDecision
   failureRetry?: FailureRetry
   onRunNow?: () => void
   onCancelWait?: () => void
@@ -172,11 +173,14 @@ export function ThreadScreen({
   const asking = Boolean(detail.running?.ask_user || ask?.pending)
   const canSelectTranscript = !asking && !quickPath && !sideChatOpen && !workOpen && (agentPage === "chat" || Boolean(selectedAgent))
   const running = Boolean(detail.running)
-  const iterationLimit = pendingIterationLimit(manager, detail.running?.turn_id)
+  const activePauseId = detail.running?.continue_pause_id
+  const pauseTarget = continuePauseTarget(detail.running?.turn_id, activePauseId)
+  const iterationLimit = pendingIterationLimit(manager, detail.running?.turn_id, activePauseId)
   const waiting = Boolean(detail.waiting && !running)
   const scroller = useRef<HTMLDivElement>(null)
   const quoteSource = useRef<HTMLDivElement>(null)
-  const [selectedText, setSelectedText] = useState("")
+  const [selected, setSelected] = useState<{ text: string; context?: SelectionContext }>()
+  const selectedText = selected?.text ?? ""
   const [selectedGraphSource, setSelectedGraphSource] = useState<ReturnType<typeof readGraphTextSource>>()
   const [quoteActionPosition, setQuoteActionPosition] = useState<{ top: number; left: number } | null>(null)
   const [quoteActionDocked, setQuoteActionDocked] = useState(false)
@@ -188,7 +192,7 @@ export function ThreadScreen({
   const [behind, setBehind] = useState(false)
 
   const resetSelectionAction = useCallback(() => {
-    setSelectedText("")
+    setSelected(undefined)
     setSelectedGraphSource(undefined)
     setQuoteActionPosition(null)
     setQuoteActionDocked(false)
@@ -253,7 +257,7 @@ export function ThreadScreen({
         return
       }
       const quote = selection.toString()
-      setSelectedText(normalizeSelectedText(quote))
+      setSelected({ text: normalizeSelectedText(quote), context: readSelectionContext(range) })
       setSelectedGraphSource(readGraphTextSource(range, quote))
       const viewport = scroller.current?.getBoundingClientRect()
       const fragments = typeof range.getClientRects === "function" ? range.getClientRects() : null
@@ -578,12 +582,13 @@ export function ThreadScreen({
                   onContinue={agentPage === "chat" && detail.running?.awaiting_continue !== false ? onContinue : undefined}
                   failureRetry={agentPage === "chat" ? failureRetry : undefined}
                   retryDisabled={!caughtUp || !fileLink || running || asking || composerPending || restoring}
-                  activeTurnId={detail.running?.turn_id} continueDisabled={composerPending || restoring} />
+                  activeTurnId={detail.running?.turn_id} activePauseId={activePauseId} continueDisabled={composerPending || restoring} />
                 </PhoneFileLinkContext.Provider>
               )}
             </div>
             {agentPage === "chat" && detail.running?.awaiting_continue && !iterationLimit ? (
-              <IterationLimitCard onContinue={onContinue} disabled={composerPending || restoring} />
+              <IterationLimitCard key={activePauseId} target={pauseTarget}
+                onContinue={!activePauseId || pauseTarget ? onContinue : undefined} disabled={composerPending || restoring} />
             ) : null}
             {agentPage === "chat" && ask?.pending && (ask.questions?.length ?? 0) > 0 ? (
               <AskCard
@@ -608,7 +613,8 @@ export function ThreadScreen({
               if ((event.target as Element).closest("button")) event.preventDefault()
             }}
           >
-            <SelectionActions key={`${detail.id}:${selectedText}`} text={selectedText} threadId={detail.id} link={fileLink} providerID={detail.provider_id}
+            <SelectionActions key={JSON.stringify([detail.id, selected])} text={selectedText} context={selected?.context}
+              threadId={detail.id} link={fileLink} providerID={detail.provider_id}
               onSideChat={sideChatReady ? () => {
                 resetSelectionAction()
                 window.getSelection()?.removeAllRanges()

@@ -124,6 +124,10 @@ before closing the full-screen graph or returning to the conversation. Tap a
 to-do to mark what it touched, or a subject to filter the list. Use the **Graph scope** dropdown in a project
 task to switch between **Current task** and **Project graph**. **Merge into project** copies committed
 findings from the current task into the project and keeps the task graph open.
+The summary counts confirmed subjects, leads and pending and completed to-dos
+in the loaded records. The list flags open items unchanged for seven days and
+completed items without an available source. Tap a subject to see the available
+turn and event references. These reminders leave the stored status intact.
 **Replay into the graph** adds supported results from completed rounds on the
 paired computer without using a model. If the graph already has records, choose
 whether to keep them or clear the graph before replay. **Subjects and relationships**
@@ -163,6 +167,8 @@ actual size and copyable source. Incomplete, invalid, resource-bearing, or
 over-paint-budget diagrams remain code. In paired PC conversations, an idle empty composer can show the
 PC's latest next-step suggestion. Tap it or press Tab to edit it as a draft;
 Send remains explicit. The PC settings switch also controls this phone hint.
+Spaces, line breaks, quotes and attachments all hide the hint. Compaction
+or continuing a failed step removes the previous suggestion.
 Selected text in the main transcript or a child agent's log opens the same
 high-contrast action panel, with 44px touch targets and a close button.
 On a child agent page, **Add to chat** returns to the parent conversation with
@@ -172,11 +178,18 @@ route and player as completed answers. The main language of the selected text
 chooses the Chinese or English voice for the whole selection. An unset language
 voice or a selection without a clear language match uses the default voice.
 In a Chinese UI, English selections also offer Translate through the PC's
-translation role or current conversation model. The translation stays in a
-bounded panel and creates no turn or quote.
-Older PCs show an update message. Closing the panel, changing selection or
-conversation, leaving the screen or backgrounding cancels owned work. Tapping
-outside the panel dismisses it without replacing the system text menu.
+translation role or current conversation model. When available, Translate
+includes up to 240 characters on each side of the selection from the same
+paragraph to help distinguish meanings. For a word, the panel shows the
+meaning and part of speech in context, other common senses when applicable,
+and examples in English and Chinese. A sentence gets a full translation
+first and brief notes on any tricky expressions.
+Results stay in the scrollable panel and create no turn or quote. Read aloud
+and Add to chat still use only the highlighted text.
+PCs without translation support show an update message. Closing the panel,
+changing selection or conversation, leaving the screen or backgrounding cancels
+owned work. Tapping outside the panel dismisses it without replacing the system
+text menu.
 
 The iOS shell uses UIKit's single-window scene lifecycle, including when built
 with the iOS 27 SDK. The scene loads the existing Main storyboard and retains
@@ -361,8 +374,12 @@ means the hub relay. Native builds with TLS 1.3 send task lists, history, live
 updates and files over the local connection once confirmed. The gateway
 authorizes pairing and renews the binding in the background. On iOS, allow
 Local Network access for the local connection. A blocked or failed local
-connection uses the encrypted relay for that session while the binding is
-valid. The next authenticated connection tries the LAN again. Browser
+connection uses the encrypted relay while the binding is valid. With updated
+peers, the phone retries in the foreground after 2 seconds, doubling the
+delay up to 60 seconds. The cloud changes to a cable only after confirmation;
+there is no need to unlink or reopen the conversation. If the cloud persists,
+check Local Network permission and whether the Wi-Fi permits device-to-device
+connections. Browser
 clients and older peers use the relay. A failure says whether
 nothing answered (server off, network cut, or a timeout, with the machine
 reason) or the server refused (its own text). `host offline` is still
@@ -455,7 +472,8 @@ webview. Recognised language fences use the existing source syntax colours in
 both themes, including C++ tags `cpp`, `c++`, and `cxx`. The same rendering
 serves direct model chat. Empty or unknown language tags stay plain; no language
 is guessed. Copy code retains the original code text and whitespace as the
-stream grows. A `chart` fence paints as a plot with a table of the same rows;
+stream grows. Lines that would lose characters during highlighting stay plain.
+Copy feedback follows the most recent tap. A `chart` fence paints as a plot with a table of the same rows;
 a truncated fence waits, and a finished invalid body stays code. Adjacent thoughts
 and tool calls fold into one process row. Opening it shows the individual entries;
 each thought has its own **Thought / 思考** control, initially closed, like tool
@@ -469,7 +487,18 @@ row. `wait_agents` is a status count, not the `elapsed_ms` roster.
 
 In a paired conversation, each attachment image has a **View image / 查看图片**
 button, including in older messages. Tap it to load the selected image. If a
-read fails, tap **Retry / 重试**.
+read fails, tap **Retry / 重试**. The PC checks image bytes before accepting a
+batch of attachments. If the PC finds that the destination was deleted or
+the delivery fields are invalid, it leaves the uploads on that connection
+and saves no files. Explicit text and PDF files remain files even if their
+names end in an image extension. A changed image saved with a new PC version
+cannot be read as the original.
+
+The phone keeps spaces in selected file names. Paired and direct chats use
+the photo extension when the picker supplies only a generic type or a
+platform type identifier. Direct chat sends the original photo bytes with
+the matching image type. After reopening a direct chat, its saved attachment
+list contains the name and kind only. Select the photo again to send it anew.
 
 Open **Task side chat / 任务侧聊** from a paired conversation's header, or
 select transcript text and tap **Quote in side chat / 引用到侧聊**. The side
@@ -496,6 +525,11 @@ manager answers. Pairlink strips worker launch instructions and clips event
 bodies; the phone does not offer the desktop-only full instruction view.
 The header Back button and Android system Back return from a worker log to
 the Agents list, then to the conversation, before leaving for the inbox.
+Back closes the topmost model or update sheet first, even when another sheet
+was removed underneath it. Android stays open if the page cannot confirm that
+it is at the root or if the reply arrives after the request expired.
+After returning to the inbox, reconnecting leaves you there. A new launch can
+still restore your last conversation.
 Loading Earlier history after several streamed replies keeps the Agents list free
 of manager paragraphs and work folds; those remain in the manager conversation.
 On iOS, swipe right from the left edge as before, or swipe from the middle
@@ -511,6 +545,8 @@ conversation keep their work and result in the transcript after completion,
 including when the report has no findings. An unwatched routine check with
 an empty report updates the banner quietly. Checks with findings stay in the
 transcript with their host completion time.
+Messages from another task still show their source when a scheduled check
+finishes quietly. Receiving one leaves an idle conversation idle.
 An unfinished `/goal` shows an explicit **Goal mode** strip with its objective
 and Pursuing / Auto-run paused status. The strip stays visible in the chat,
 Agents, worker log and Outputs pages. Resume controls stay in the main chat; paused or blocked
@@ -543,7 +579,9 @@ to the message or worker log and keeps the draft and scroll position.
 Tasks with their own file root open to **Results**. Tap a folder to load its
 complete contents, or search to list every match. If the PC files change
 while pages are loading, the phone reloads the directory or search before
-showing its results. Open a file to preview Markdown (.md/.markdown/.mdx) as a document, known source
+showing its results. Leaving the list stops pagination. If the PC reports a
+different file root, size, type or modification time during a read, reopen the
+file rather than combining different versions. Open a file to preview Markdown (.md/.markdown/.mdx) as a document, known source
 suffixes with syntax colors, plain text, a common image, PDF, tables, or supported
 Office and EPUB documents. HTML artifacts render in an isolated frame. SVG stays
 source text and MDX components never execute. Unknown text stays plain. Text over
@@ -600,9 +638,10 @@ and current thinking level. One tap opens a configurable setting's sheet,
 including when the software keyboard is up.
 Managed models show a lock and open read-only details. A long model name can be
 truncated to leave room for the thinking level and message actions.
-Closing a sheet or choosing an option returns focus to the message field,
-keeping the composer expanded and preserving the draft and caret. The composer
-and its actions stay above the software keyboard when it appears.
+Closing a sheet or choosing an option returns focus to the field you were
+editing, including a quotation. The composer stays expanded and preserves
+the draft and caret. Its actions stay above the software keyboard. Releasing
+a press outside the setting or cancelling the gesture leaves the sheet closed.
 **Thinking off** is saved with the conversation and applies to the next request
 in direct Chat or the next turn on the paired PC. If the model still reports
 reasoning after the request disables it, the conversation shows an error.
@@ -994,6 +1033,12 @@ its delayed response; each stage attaches only the fixture's counters alongside
 the UI evidence. It shares the loopback Go service in
 `e2e/account-fixture` with Android. This is synthetic CAS and model data, not
 production Gateway acceptance or a real-model probe.
+
+In account mode the native manager-limit test selects the connected computer
+from User center. The fixture reports the number of encrypted frames retained
+in Pairlink's 64-frame window and a SHA-256 digest of the latest frame. Both
+phone tests compare that digest across the exercise and check the original
+turn's durable Continue and Stop outcomes separately.
 
 After freezing a candidate, use a fresh private fixture and simulator under the
 existing native admission/cleanup rules. Set `IOS_LAYOUT_PUBLIC` to that

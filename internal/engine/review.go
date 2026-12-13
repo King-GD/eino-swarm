@@ -107,6 +107,7 @@ type reviewHistory struct {
 	input            reviewSourceInput
 	events           []store.Event
 	withinDreamLimit bool
+	queuedAt         time.Time
 }
 
 func (e *Engine) readReviewHistory(threadID string, turn *store.Turn, final string, automatic bool) (reviewHistory, error) {
@@ -196,6 +197,7 @@ func (e *Engine) scheduleReview(threadID string, turn *store.Turn, status string
 	if gate == nil {
 		return
 	}
+	history.queuedAt = time.Now()
 	go func() {
 		defer e.reviews.done()
 		gate <- struct{}{}
@@ -305,6 +307,13 @@ type reviewOutcome struct {
 	StopReason   string           `json:"stop_reason,omitempty"`
 	AttemptCount int              `json:"attempt_count"`
 	Attempts     []reviewAttempt  `json:"attempts,omitempty"`
+	Timing       *reviewTiming    `json:"timing,omitempty"`
+}
+
+type reviewTiming struct {
+	QueueUS int64 `json:"queue_us"`
+	RunUS   int64 `json:"run_us"`
+	started time.Time
 }
 
 // reviewRun is one reviewer agent: post-turn extraction or the Memory panel's
@@ -369,6 +378,10 @@ func (e *Engine) runReviewInput(threadID string, turn *store.Turn, pc *projectCo
 	outcome := reviewOutcome{Trigger: "manual", Notes: map[string]int{}}
 	if automatic {
 		outcome.Trigger = "automatic"
+		if !history.queuedAt.IsZero() {
+			started := time.Now()
+			outcome.Timing = &reviewTiming{QueueUS: started.Sub(history.queuedAt).Microseconds(), started: started}
+		}
 	}
 	var notes *memory.Snapshot
 	if !pc.library {
@@ -674,6 +687,9 @@ func (e *Engine) finishReviewWithDream(threadID string, turn *store.Turn, pc *pr
 	}
 	if len(outcome.Notes) == 0 {
 		outcome.Notes = nil
+	}
+	if outcome.Timing != nil {
+		outcome.Timing.RunUS = time.Since(outcome.Timing.started).Microseconds()
 	}
 	if outcome.StopReason != "completed" || dream == nil || dream.receipt.Status == "" || !e.commitDream(turn, pc, dream.candidate, &dream.receipt, &outcome) {
 		e.recordReview(threadID, turn.ID, outcome)

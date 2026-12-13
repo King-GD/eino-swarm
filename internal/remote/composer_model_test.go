@@ -192,14 +192,14 @@ func TestManagedPhoneSendKeepsTheHistoricalModel(t *testing.T) {
 	e.Providers().SetAccountSource(managed)
 
 	req := Request{ThreadID: th.ID, ProviderID: accountModelsSourceID, Model: "catalog-model"}
-	if err := prepareTurn(e, req); err != nil {
+	if _, err := inputFromPuts(e, nil, req, true); err != nil {
 		t.Fatal(err)
 	}
 	got, err := e.Store().GetThread(th.ID)
 	if err != nil || got.ProviderID != accountModelsSourceID || got.Model != "catalog-model" {
 		t.Fatalf("historical binding rewritten: %+v %v", got, err)
 	}
-	if err := prepareTurn(e, Request{ThreadID: th.ID, ProviderID: accountModelsSourceID, Model: "other-model"}); !errors.Is(err, provider.ErrModelPolicy) {
+	if _, err := inputFromPuts(e, nil, Request{ThreadID: th.ID, ProviderID: accountModelsSourceID, Model: "other-model"}, true); !errors.Is(err, provider.ErrModelPolicy) {
 		t.Fatalf("explicit other model was accepted: %v", err)
 	}
 }

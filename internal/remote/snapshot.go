@@ -199,6 +199,7 @@ func runningView(eng *engine.Engine, th *store.Thread, chars int) RunningView {
 		GraphReplayMode:  st.GraphReplayMode,
 		AskUser:          st.AwaitingAnswer,
 		AwaitingContinue: st.AwaitingContinue,
+		ContinuePauseID:  st.ContinuePauseID,
 		LastActiveAt:     th.LastActiveAt,
 		ProjectID:        th.ProjectID,
 	}
@@ -320,6 +321,7 @@ func watchRuntimeStatus(eng *engine.Engine, threadID string, cfg config.RemoteCo
 		GraphReplayMode:  st.GraphReplayMode,
 		AwaitingAnswer:   st.AwaitingAnswer,
 		AwaitingContinue: st.AwaitingContinue,
+		ContinuePauseID:  st.ContinuePauseID,
 		Waiting:          st.Waiting,
 	}
 	if st.Waiting {

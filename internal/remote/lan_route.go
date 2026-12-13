@@ -47,6 +47,7 @@ type hostLAN struct {
 	deadline    time.Time
 	lastNonce   string
 	negotiated  bool
+	opening     bool
 	wasDirect   bool
 	candidate   *lanCandidate
 	direct      *tls.Conn
@@ -119,6 +120,12 @@ func (r *hostLAN) isRelay() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.phase == lanRelay && r.ctx.Err() == nil
+}
+
+func (r *hostLAN) hasLANExposure() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.phase != lanRelay || r.opening || r.candidate != nil
 }
 
 // authorized is used under mu. A buffered request cannot renew the lease
@@ -213,8 +220,8 @@ func (r *hostLAN) handleControl(req lanEnvelope) {
 		return
 	}
 	switch req.LAN.Type {
-	case "hello":
-		r.offer(req.ID, nonce)
+	case "hello", "retry":
+		r.offer(req.ID, nonce, req.LAN.Type == "retry")
 	case "probe":
 		r.mu.Lock()
 		fresh := r.phase != lanRelay && r.authorized() && r.lastNonce != nonce && r.ctx.Err() == nil
@@ -253,35 +260,33 @@ func (r *hostLAN) replyRelay(id string, control lanControl) {
 	}
 }
 
-func (r *hostLAN) offer(id, nonce string) {
+func (r *hostLAN) offer(id, nonce string, retry bool) {
 	r.mu.Lock()
-	available := r.phase == lanRelay && !r.negotiated && r.ctx.Err() == nil
+	available := r.phase == lanRelay && r.candidate == nil && (retry || !r.negotiated) && r.ctx.Err() == nil
 	r.negotiated = true
-	if available {
-		r.phase = lanConnecting
-		r.epoch++
-		r.lastNonce = nonce
-		r.deadline = time.Now().Add(lanAuthorization)
-	}
+	r.opening = available
 	r.mu.Unlock()
 	if !available {
 		r.replyRelay(id, lanControl{Type: "unavailable", Nonce: nonce})
 		return
 	}
-	r.authorityChanged()
 	candidate, err := openLANCandidate(r.ctx)
+	r.mu.Lock()
+	r.opening = false
 	if err != nil {
-		r.mu.Lock()
-		r.phase = lanRelay
-		r.epoch++
 		r.mu.Unlock()
-		r.authorityChanged()
 		r.replyRelay(id, lanControl{Type: "unavailable", Nonce: nonce})
 		return
 	}
-	r.mu.Lock()
+	if !retry {
+		r.phase = lanConnecting
+		r.epoch++
+	}
+	r.lastNonce = nonce
+	r.deadline = time.Now().Add(lanAuthorization)
 	r.candidate = candidate
 	r.mu.Unlock()
+	r.authorityChanged()
 	for _, listener := range candidate.listeners {
 		r.wg.Go(func() {
 			candidate.accept(listener, func(conn *tls.Conn, req lanEnvelope) bool {
@@ -292,6 +297,16 @@ func (r *hostLAN) offer(id, nonce string) {
 	r.wg.Go(func() {
 		<-candidate.ctx.Done()
 		candidate.close()
+		r.mu.Lock()
+		if r.candidate == candidate {
+			r.candidate = nil
+			if r.phase == lanConnecting {
+				r.phase = lanRelay
+				r.epoch++
+			}
+		}
+		r.mu.Unlock()
+		r.authorityChanged()
 	})
 	control := candidate.offer
 	control.Nonce = nonce
@@ -299,14 +314,16 @@ func (r *hostLAN) offer(id, nonce string) {
 }
 
 func (r *hostLAN) attach(candidate *lanCandidate, conn *tls.Conn, req lanEnvelope) bool {
+	r.relayWrite.Lock()
 	r.directWrite.Lock()
 	r.mu.Lock()
-	admitted := r.phase == lanConnecting && r.candidate == candidate && r.ctx.Err() == nil &&
+	admitted := (r.phase == lanConnecting || r.phase == lanRelay) && r.candidate == candidate && r.ctx.Err() == nil &&
 		candidate.ctx.Err() == nil && r.authorized() &&
 		subtle.ConstantTimeCompare([]byte(candidate.offer.Token), []byte(req.LAN.Token)) == 1
 	if !admitted {
 		r.mu.Unlock()
 		r.directWrite.Unlock()
+		r.relayWrite.Unlock()
 		return false
 	}
 	r.candidate = nil
@@ -316,6 +333,8 @@ func (r *hostLAN) attach(candidate *lanCandidate, conn *tls.Conn, req lanEnvelop
 	r.epoch++
 	epoch := r.epoch
 	r.mu.Unlock()
+	r.relayWrite.Unlock()
+	r.authorityChanged()
 	candidate.close()
 	err := r.writeDirect(conn, encodeLANControl(req.ID, lanControl{Type: "ready", Nonce: req.LAN.Nonce}))
 	r.directWrite.Unlock()
@@ -433,24 +452,20 @@ func (r *hostLAN) fallback(id, nonce string) {
 }
 
 func (r *hostLAN) send(raw []byte) error {
+	r.relayWrite.Lock()
 	r.mu.Lock()
 	if r.wasDirect {
 		r.receipts.record(raw)
 	}
 	phase, conn := r.phase, r.direct
 	r.mu.Unlock()
-	switch phase {
-	case lanDirect:
-		return r.sendDirect(conn, raw)
-	case lanRelay:
-		r.relayWrite.Lock()
+	if phase == lanRelay && r.ctx.Err() == nil {
 		defer r.relayWrite.Unlock()
-		r.mu.Lock()
-		current := r.ctx.Err() == nil && r.phase == lanRelay
-		r.mu.Unlock()
-		if current {
-			return r.relay(raw)
-		}
+		return r.relay(raw)
+	}
+	r.relayWrite.Unlock()
+	if phase == lanDirect {
+		return r.sendDirect(conn, raw)
 	}
 	return errors.New("no current Pairlink data path")
 }

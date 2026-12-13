@@ -112,6 +112,19 @@ func TestComposerDraftHTTPPreservesBinaryAndDecodedImageAcrossOrigins(t *testing
 	h.json(http.MethodGet, "/api/composer/drafts/"+url.PathEscape(key)+"/files/file1", nil, http.StatusNotFound)
 }
 
+func TestVisionDraftRejectsTruncatedPixelsWithoutReplacingSavedText(t *testing.T) {
+	h := newHarness(t)
+	saved := draftPut(t, h, "new:home", store.ComposerDraft{Text: "original"}, nil, http.StatusOK)
+	truncated := tinyPNG[:len(tinyPNG)-18]
+	edit := store.ComposerDraft{Revision: saved.Revision, Text: "invalid", Files: []store.DraftFile{
+		{ID: "image", Name: "broken.png", MIME: "image/png", Kind: "image", Size: int64(len(truncated))},
+	}}
+	draftPut(t, h, "new:home", edit, map[string][]byte{"image": truncated}, http.StatusBadRequest)
+	if current, err := h.app.Store.GetComposerDraft(t.Context(), "new:home"); err != nil || current.Text != saved.Text || current.Revision != saved.Revision {
+		t.Fatalf("invalid draft replaced saved text: %+v %v", current, err)
+	}
+}
+
 func TestComposerDraftHTTPRejectsForeignScopeAndMalformedUploads(t *testing.T) {
 	h := newHarness(t)
 	for _, key := range []string{"other", "new:", "thread:missing", "new:missing"} {

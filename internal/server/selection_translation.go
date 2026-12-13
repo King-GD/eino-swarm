@@ -31,7 +31,8 @@ func (s *Server) translateSelection(c *gin.Context) {
 		return
 	}
 	var input struct {
-		Text string `json:"text"`
+		Text    string                  `json:"text"`
+		Context engine.SelectionContext `json:"context"`
 	}
 	if err != nil || json.Unmarshal(raw, &input) != nil {
 		s.fail(c, engine.ErrInvalidSelectionTranslation)
@@ -50,7 +51,7 @@ func (s *Server) translateSelection(c *gin.Context) {
 		})
 		return
 	}
-	text, err := s.engine.TranslateSelection(c.Request.Context(), c.Param("id"), input.Text)
+	text, err := s.engine.TranslateSelectionWithContext(c.Request.Context(), c.Param("id"), input.Text, input.Context)
 	if err == nil {
 		c.JSON(http.StatusOK, gin.H{"text": text})
 		return

@@ -3,17 +3,100 @@ package engine
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/LubyRuffy/eino-swarm/internal/graph"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"github.com/cloudwego/eino/adk"
 	"github.com/cloudwego/eino/components/model"
 	"github.com/cloudwego/eino/schema"
 	"gorm.io/gorm"
 )
+
+func TestProjectGraphTagRefusesToReuseAPreviewOrUnverifiableSnapshot(t *testing.T) {
+	dir := t.TempDir()
+	engine := newTestEngineAt(t, dir)
+	project, _ := projectThread(t, engine)
+	if tag, err := engine.ProjectGraphTag(t.Context(), "missing"); tag != "" || err == nil {
+		t.Fatal("missing project returned a validator")
+	}
+	if tag, err := engine.ProjectGraphTag(t.Context(), project.ID); tag == "" || err != nil {
+		t.Fatalf("missing committed validator: %v", err)
+	}
+	engine.showGraphPreview(project.ID, store.GraphView{})
+	if tag, err := engine.ProjectGraphTag(t.Context(), project.ID); tag != "" || err != nil {
+		t.Fatal("preview must bypass cache")
+	}
+	engine.clearGraphPreview(project.ID)
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if tag, err := engine.ProjectGraphTag(cancelled, project.ID); tag != "" || err == nil {
+		t.Fatal("cancelled read issued a validator")
+	}
+	if err := os.Mkdir(filepath.Join(dir, "data-generation"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if tag, err := engine.ProjectGraphTag(t.Context(), project.ID); tag != "" || err == nil {
+		t.Fatal("unknown data generation issued a validator")
+	}
+}
+
+func TestGraphDigestReusesOnlyAnUnchangedTaskAndNeverFreezesReplayProgress(t *testing.T) {
+	engine := newTestEngine(t)
+	thread, err := engine.CreateThread("Digest", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn := mustStoredTurn(t, engine, thread.ID, store.Turn{GraphTools: true})
+	handler := engine.graphDigestHandler(turn)
+	read := func() string {
+		t.Helper()
+		text, err := handler.digestText(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return text
+	}
+	if read() != "" {
+		t.Fatal("empty graph should not enter the prompt")
+	}
+	first := handler.cache.Load()
+	if read() != "" || first == nil || first != handler.cache.Load() {
+		t.Fatal("identical model requests repeated curation")
+	}
+	caller := store.GraphCaller{ThreadID: thread.ID, TurnID: turn.ID, AgentID: "manager"}
+	if _, _, err := engine.store.ApplyGraph(t.Context(), caller, graph.Batch{Todos: []graph.TodoInput{{Title: "Confirm evidence"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(read(), "Confirm evidence") {
+		t.Fatal("new revision reused the old prompt")
+	}
+	before := handler.cache.Load()
+	replay := *turn
+	replay.GraphReplay = true
+	replayer := engine.graphDigestHandler(&replay)
+	initial, err := replayer.digestText(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	replayFixtureReceipt(t, engine, turn, "read({})", "observed")
+	if read() == "" || handler.cache.Load() == before {
+		t.Fatal("changed file provenance did not invalidate the digest")
+	}
+	if current, err := replayer.digestText(t.Context()); err != nil || initial == current || replayer.cache.Load() != nil {
+		t.Fatalf("replay progress frozen: %v, %s", err, current)
+	}
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := handler.digestText(cancelled); err == nil {
+		t.Fatal("cancelled read reused stale data")
+	}
+}
 
 func TestGraphSourceRefsMatchOnlyUnambiguousToolResults(t *testing.T) {
 	e := newTestEngine(t)

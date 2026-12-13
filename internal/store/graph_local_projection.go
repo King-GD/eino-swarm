@@ -43,15 +43,33 @@ func (s *Store) NextGraphLocalSource(ctx context.Context, after GraphLocalSource
 // GraphLocalReceipts only reads results inside the exact completion boundary.
 // An ambiguous pair, including a second result, cannot establish observation.
 func (s *Store) GraphLocalReceipts(ctx context.Context, source GraphLocalSource, after GraphReplayReceipt, names []string, limit int) ([]GraphReplayReceipt, error) {
-	return s.graphReplayReceipts(ctx, source.ThreadID, `t.id = ? AND t.seq = ? AND t.graph_local_pending = 1 AND r.seq < ? AND c.seq < ?
-		AND NOT EXISTS (
-			SELECT 1 FROM events peer WHERE peer.thread_id = r.thread_id AND peer.turn_id = r.turn_id
-				AND peer.kind = 'tool_result' AND peer.tool_call_id = r.tool_call_id AND peer.id <> r.id AND peer.seq < ?
-				AND COALESCE(peer.agent_id, '') = COALESCE(r.agent_id, '')
-				AND COALESCE(peer.worker_generation, 0) = COALESCE(r.worker_generation, 0)
-				AND COALESCE(peer.tool_receipt_scope, '') = COALESCE(r.tool_receipt_scope, '')
-				AND NOT peer.work_record_payload
-	)`, []any{source.TurnID, source.TurnSeq, source.TerminalSeq, source.TerminalSeq, source.TerminalSeq}, after, names, limit)
+	var rows []GraphReplayReceipt
+	err := s.db.WithContext(ctx).Raw(`
+		WITH receipt_pairs AS (
+			SELECT MAX(CASE WHEN kind = 'tool_call' THEN id END) AS call_id,
+				MAX(CASE WHEN kind = 'tool_result' THEN id END) AS result_id
+			FROM events
+			WHERE thread_id = ? AND turn_id = ? AND kind IN ('tool_call','tool_result')
+				AND seq < ? AND tool_call_id <> '' AND NOT work_record_payload
+			GROUP BY tool_call_id, COALESCE(agent_id,''), COALESCE(worker_generation,0), COALESCE(tool_receipt_scope,'')
+			HAVING COUNT(*) = 2
+		)
+		SELECT r.id, r.turn_id, t.seq AS turn_seq, r.seq, c.text AS call_text, r.text
+		FROM turns t CROSS JOIN receipt_pairs pair
+		CROSS JOIN events r ON r.id = pair.result_id
+		CROSS JOIN events c ON c.id = pair.call_id
+		WHERE t.id = ? AND t.thread_id = ? AND t.seq = ? AND t.graph_local_pending = 1
+			AND t.status = ? AND NOT t.graph_replay AND (t.seq, r.seq) > (?, ?)
+			AND c.seq < r.seq AND COALESCE(r.err,'') = ''
+			AND substr(c.text, 1, instr(c.text, '(')-1) IN ?
+			AND NOT EXISTS (SELECT 1 FROM graph_revisions g WHERE g.request_key = ? || r.id)
+		ORDER BY r.seq LIMIT ?`,
+		source.ThreadID, source.TurnID, source.TerminalSeq, source.TurnID, source.ThreadID,
+		source.TurnSeq, TurnDone, after.TurnSeq, after.Seq, names, graphLocalJoinReceiptPrefix+source.ThreadID+":", limit).Scan(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("store: read graph replay receipts: %w", err)
+	}
+	return rows, nil
 }
 
 func (s *Store) FinishGraphLocalProjection(ctx context.Context, source GraphLocalSource) error {

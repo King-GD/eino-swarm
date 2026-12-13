@@ -14,6 +14,60 @@ import (
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 )
 
+func TestPeerProjectFilesKeepTheSelectedRootAndRejectLinkedManagedParents(t *testing.T) {
+	eng := newTestEngine(t)
+	if _, err := eng.OpenProjectFileRoot("missing"); err == nil {
+		t.Fatal("missing project selected a directory")
+	}
+	sibling := filepath.Join(t.TempDir(), "folder")
+	for _, name := range []string{sibling, sibling + " "} {
+		if err := os.Mkdir(name, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(name, "marker"), []byte(name), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	selected, err := eng.CreateProject("Selected", "", sibling+" ", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := eng.OpenProjectFileRoot(selected.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := root.ReadFile("marker")
+	root.Close()
+	if err != nil || string(data) != sibling+" " {
+		t.Fatalf("wrong selected directory %q %v", data, err)
+	}
+	if err := os.RemoveAll(sibling + " "); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := eng.OpenProjectFileRoot(selected.ID); err == nil {
+		t.Fatal("missing selection fell back to the trimmed directory")
+	}
+	managed, err := eng.CreateProject("Managed", "", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err = eng.OpenProjectFileRoot(managed.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root.Close()
+	dir := eng.ProjectWorkdir(managed)
+	if err := os.Rename(dir, dir+".saved"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(sibling, dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := eng.OpenProjectFileRoot(managed.ID); err == nil {
+		t.Fatal("selected a substituted managed project folder")
+	}
+}
+
 func TestProjectAgentsKeepSameNamedProcessAndResultFilesApart(t *testing.T) {
 	e, _ := newScheduleCompletionHTTPEngine(t, func(w http.ResponseWriter, _ *http.Request, step int, request scheduleCompletionRequest) {
 		slot := (step - 1) / 3
@@ -153,6 +207,125 @@ func TestNewProjectTasksRefuseMissingOrLinkedTaskContainer(t *testing.T) {
 	}
 	if _, err := e.CreateThread("Still refused", "", project.ID); err == nil {
 		t.Fatal("task creation must not recreate the vanished external root")
+	}
+}
+
+func TestRedirectedManagedParentsCannotReceiveNewTasks(t *testing.T) {
+	for _, scope := range []string{"standalone", "project", "project-parent"} {
+		t.Run(scope, func(t *testing.T) {
+			e := newTestEngine(t)
+			base, projectID := e.cfg.WorkspacesDir(), ""
+			if scope != "standalone" {
+				project, err := e.CreateProject("Managed", "", "", false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				projectID, base = project.ID, e.cfg.ProjectWorkspaceDir(project.ID)
+				if scope == "project-parent" {
+					base = e.cfg.ProjectsDir()
+				}
+			}
+			outside := redirectManagedParent(t, base)
+			if _, err := e.CreateThread("Refused", "", projectID); err == nil {
+				t.Error("created a task whose own runtime would reject its binding")
+			}
+			if entries, err := os.ReadDir(outside); err != nil || len(entries) != 0 {
+				t.Errorf("wrote through redirected parent: %v %v", entries, err)
+			}
+			if threads, err := e.Store().ListThreads(true, projectID); err != nil || len(threads) != 0 {
+				t.Errorf("unexpected task records: %d %v", len(threads), err)
+			}
+		})
+	}
+}
+
+func redirectManagedParent(t *testing.T, base string) string {
+	t.Helper()
+	if err := os.Rename(base, base+".original"); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	if err := os.Symlink(outside, base); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	return outside
+}
+
+func TestDeletingProjectCannotRemoveFilesThroughReplacedProjectsParent(t *testing.T) {
+	e := newTestEngine(t)
+	project, err := e.CreateProject("Managed", "", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	thread, err := e.CreateThread("Bound", "", project.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside := redirectManagedParent(t, e.cfg.ProjectsDir())
+	foreign := filepath.Join(outside, project.ID, "unrelated.txt")
+	if err := os.MkdirAll(filepath.Join(filepath.Dir(foreign), filepath.Base(e.cfg.ProjectWorkspaceDir(project.ID))), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(foreign, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.FileWorkspace(thread.ID, FileScopeProject, ""); err == nil {
+		t.Error("project view accepted a replaced parent")
+	}
+	if _, err := e.TerminalDir("", project.ID); err == nil {
+		t.Error("project terminal accepted a replaced parent")
+	}
+	if err := e.DeleteProject(project.ID); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(foreign); err != nil || string(data) != "keep" {
+		t.Fatalf("project cleanup crossed into unrelated files: %q %v", data, err)
+	}
+}
+
+func TestLegacyManagedWorkspaceRefusesReplacementBeforeOpeningFilesOrTerminal(t *testing.T) {
+	for _, scope := range []string{"standalone", "project"} {
+		t.Run(scope, func(t *testing.T) {
+			e := newTestEngine(t)
+			thread := &store.Thread{Title: "Legacy"}
+			if scope == "project" {
+				project, err := e.CreateProject("Shared", "", "", false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				thread.ProjectID = project.ID
+			}
+			if err := e.store.CreateThread(thread); err != nil {
+				t.Fatal(err)
+			}
+			view, err := e.FileWorkspace(thread.ID, "", "")
+			if err != nil || view.Isolated {
+				t.Fatalf("legacy view: %+v %v", view, err)
+			}
+			redirectManagedParent(t, view.Path)
+			if _, err := e.FileWorkspace(thread.ID, "", ""); err == nil {
+				t.Error("legacy view followed link")
+			}
+			if _, err := e.TerminalDir(thread.ID, ""); err == nil {
+				t.Error("legacy terminal followed link")
+			}
+		})
+	}
+}
+
+func TestManagedDirectoryRejectsInvalidAnchorsAndUncreatableChildren(t *testing.T) {
+	dir := t.TempDir()
+	engine := &Engine{cfg: testEngineConfig(t, dir)}
+	for _, path := range []string{dir, filepath.Dir(dir), filepath.Join(dir, strings.Repeat("x", 300))} {
+		if err := engine.managedDirectory(path, true); err == nil {
+			t.Errorf("unexpectedly created %q", path)
+		}
+	}
+	if err := os.Rename(dir, filepath.Join(t.TempDir(), "moved")); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.managedDirectory(engine.cfg.WorkspacesDir(), true); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("lost data root: %v", err)
 	}
 }
 

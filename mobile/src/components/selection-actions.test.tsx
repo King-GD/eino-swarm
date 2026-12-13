@@ -24,7 +24,7 @@ beforeEach(() => {
 })
 
 it("reads only the selected passage and stops owned playback on leaving", () => {
-  const p = props()
+  const p = { ...props(), context: { before: "Start here. ", after: " Proceed." } }
   const view = render(<SelectionActions {...p} />)
   fireEvent.click(screen.getByRole("button", { name: "朗读" }))
   expect(mocks.cancel).toHaveBeenCalledOnce()
@@ -65,11 +65,36 @@ it("keeps translations in the menu and suppresses duplicate requests while loadi
   expect(button).toBeDisabled()
   fireEvent.click(button)
   expect(rpc).toHaveBeenCalledOnce()
+  expect(rpc.mock.calls[0]).toEqual([
+    { id: expect.any(String), op: "translate_selection", thread_id: p.threadId, text: p.text }, expect.anything(),
+  ])
   expect(screen.getByText("正在翻译…")).toBeVisible()
   await act(async () => resolve({ ok: true, translation: "保留两台主机。" }))
   expect(screen.getByRole("region", { name: "译文" })).toHaveTextContent("保留两台主机。")
   expect(p.onAdd).not.toHaveBeenCalled()
   expect(p.onExpand).toHaveBeenCalledOnce()
+})
+
+it.each(["link", "provider"])("releases a pending translation and clears old results on %s changes", async (change) => {
+  let resolve!: (value: unknown) => void
+  const rpc = vi.fn().mockImplementationOnce(() => new Promise((done) => { resolve = done }))
+    .mockResolvedValue({ ok: true, translation: "fresh" })
+  const original = link(rpc)
+  const replacement = change === "link" ? link() : original
+  const initial = { ...props(), link: original, providerID: "first" }
+  const next = { ...initial, link: replacement, providerID: change === "provider" ? "second" : "first" }
+  const view = render(<SelectionActions {...initial} />)
+  const button = () => screen.getByRole("button", { name: "翻译" })
+  fireEvent.click(button())
+  view.rerender(<SelectionActions {...next} />)
+  expect(rpc).toHaveBeenLastCalledWith({ op: "cancel_translation", call_id: rpc.mock.calls[0][0].id }, expect.anything())
+  expect(button()).toBeEnabled()
+  fireEvent.click(button())
+  await act(async () => resolve({ ok: true, translation: "stale" }))
+  expect(screen.queryByText("stale")).toBeNull()
+  expect(screen.getByRole("region", { name: "译文" })).toHaveTextContent(change === "link" ? "保留两台主机。" : "fresh")
+  view.rerender(<SelectionActions {...initial} />)
+  expect(screen.queryByRole("region", { name: "译文" })).toBeNull()
 })
 
 it("cancels the exact translation request and ignores late results after closing", async () => {

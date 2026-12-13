@@ -651,7 +651,8 @@ func parseAccountBootstrap(raw []byte, origin string) (accountBootstrap, error) 
 			GatewayModels   json.RawMessage `json:"gateway_models"`
 		} `json:"data"`
 	}
-	if json.Unmarshal(raw, &envelope) != nil {
+	if json.Unmarshal(raw, &envelope) != nil || !uniqueAccountFields(raw,
+		[]string{"data"}, []string{"models"}, []string{"profile", "configurable"}) {
 		return accountBootstrap{}, errAccountResponse
 	}
 	m := envelope.Data.Models

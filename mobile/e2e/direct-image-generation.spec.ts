@@ -166,6 +166,55 @@ test("direct /image waits, downloads exact pixels, and reopens IndexedDB history
 })
 
 for (const api of ["chat", "responses"] as const) {
+  test(`direct ${api} sends the selected generic photo with its original JPEG bytes`, async ({ page }) => {
+    await signedImageFixture(page, { api })
+    const photo = await page.evaluate(() => {
+      const canvas = document.createElement("canvas")
+      canvas.width = 9
+      canvas.height = 5
+      const context = canvas.getContext("2d")!
+      context.fillStyle = "#2d6794"
+      context.fillRect(0, 0, 3, 4)
+      return canvas.toDataURL("image/jpeg")
+    })
+    const requests: unknown[] = []
+    const chat = api === "chat"
+    await page.route(origin + (chat ? "/v1/chat/completions" : "/v1/responses"), async route => {
+      if (route.request().method() === "OPTIONS") return route.fulfill({ headers: cors })
+      const body = route.request().postDataJSON()
+      requests.push(chat ? body.messages : body.input)
+      const frames = chat
+        ? [{ choices: [{ delta: { content: "Received" }, finish_reason: "stop" }] }, "[DONE]"]
+        : [{ type: "response.output_text.delta", delta: "Received" },
+          { type: "response.completed", response: { id: "photo-reply", status: "completed", output: [] } }]
+      await route.fulfill({ headers: cors, contentType: "text/event-stream",
+        body: frames.map(frame => "data: " + (typeof frame === "string" ? frame : JSON.stringify(frame)) + "\n\n").join("") })
+    })
+    await page.getByTestId("file-input").setInputFiles({
+      name: "photo.jpeg", mimeType: chat ? "application/octet-stream" : "public.jpeg",
+      buffer: Buffer.from(photo.split(",")[1], "base64"),
+    })
+    await sendText(page, "Photo")
+    await expect(page.getByText("Received", { exact: true })).toBeVisible()
+    const part = chat ? { type: "image_url", image_url: { url: photo } } : { type: "input_image", image_url: photo }
+    expect(requests).toEqual([expect.arrayContaining([
+      expect.objectContaining({ role: "user", content: expect.arrayContaining([part]) }),
+    ])])
+    expect(await page.evaluate(async data => {
+      const image = new Image()
+      image.src = data
+      await image.decode()
+      return [image.naturalWidth, image.naturalHeight, (await (await fetch(data)).blob()).type]
+    }, photo)).toEqual([9, 5, "image/jpeg"])
+    await page.reload()
+    await page.getByRole("button", { name: "打开 Photo" }).click()
+    await expect(page.getByText("Received", { exact: true })).toBeVisible()
+    const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("zwai.phone.directThreads") || "[]"))
+    expect(stored[0].messages[0].attachments).toEqual([{ name: "photo.jpeg", kind: "image" }])
+    expect(JSON.stringify(stored)).not.toContain(photo.split(",")[1])
+    expect(requests).toHaveLength(1)
+  })
+
   test(`direct ${api} offers image generation, stores it, and refuses a second paid call`, async ({ page }) => {
     const calls = await signedImageFixture(page, { api, explicitDefault: api === "chat" })
     await sendText(page, "请生成一张两色图案")

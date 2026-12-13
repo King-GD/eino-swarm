@@ -29,7 +29,8 @@ type MemoryConfig struct {
 	// memory grow without anyone being asked to maintain it.
 	AutoReview bool `yaml:"auto_review" json:"auto_review"`
 	// AutoDream verifies a previously learned skill against later task receipts.
-	AutoDream bool `yaml:"auto_dream" json:"auto_dream"`
+	AutoDream       bool `yaml:"auto_dream" json:"auto_dream"`
+	RelevantContext bool `yaml:"relevant_context,omitempty" json:"relevant_context"`
 	// CharLimit bounds MEMORY.md. A write that would exceed it fails with the
 	// current entries attached, rather than silently dropping the oldest.
 	CharLimit int `yaml:"char_limit" json:"char_limit"`

@@ -23,17 +23,15 @@ func (e *Engine) TerminalDir(threadID, projectID string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if thread.TaskWorkspace == "" && dir == e.cfg.WorkspaceDir(thread.ID) {
-			if err := os.MkdirAll(dir, 0o700); err != nil {
-				return "", fmt.Errorf("engine: create workspace: %w", err)
-			}
-		}
 	case projectID != "":
 		p, err := e.store.GetProject(projectID)
 		if err != nil {
 			return "", err
 		}
-		dir = e.ProjectWorkdir(p)
+		dir, err = e.checkedProjectWorkdir(p)
+		if err != nil {
+			return "", err
+		}
 	default:
 		return "", fmt.Errorf("engine: a conversation or a project is required")
 	}

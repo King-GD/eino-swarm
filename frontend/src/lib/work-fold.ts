@@ -1,13 +1,18 @@
 import { cloudToolSummary, gatewayToolDisplay, gatewayToolHeading } from "./cloud-tool"
 import { toolDisplayName, type Locale, type MessageKey, type Vars } from "./i18n"
 import { formatMCPProgress, isMCPTool } from "./mcp-progress"
-import { execCommand, summariseToolCall, viewTool } from "./tool-view"
+import { execCommand, imageToolFailed, summariseToolCall, viewTool } from "./tool-view"
 import type { Block } from "./transcript"
 import type { TranscriptModePref } from "./appearance"
 import { ASK_TOOL, visibleAskCard } from "./transcript-ask"
 import { isGoalHoldNotice } from "./transcript-notices"
 
 const CHROME_TOOLS = new Set(["spawn_agent", "close_agent"])
+
+export function hasToolRow(tool: Block["tool"]): boolean {
+  return Boolean(tool && tool.name !== ASK_TOOL && !CHROME_TOOLS.has(tool.name) &&
+    (tool.name !== "generate_image" || toolFailed(tool)))
+}
 
 export type TurnItem =
   | { type: "block"; block: Block }
@@ -52,14 +57,10 @@ export function isOmittedBlock(block: Block): boolean {
   // A finished spawn_agent is bookkeeping: the roster row is the signal.
   // While its arguments are still streaming the call has not started, and
   // hiding it is what makes a long compose look like a frozen planner.
-  if (isRegistryTool(block)) {
+  if (block.kind === "tool" && !hasToolRow(block.tool)) {
     return !block.tool?.pending
   }
   return false
-}
-
-export function isRegistryTool(block: Block): boolean {
-  return block.kind === "tool" && CHROME_TOOLS.has(block.tool?.name ?? "")
 }
 
 export function isFoldableBlock(block: Block): boolean {
@@ -107,6 +108,7 @@ export function foldTurnItems(
 const failureCache = new WeakMap<NonNullable<Block["tool"]>, boolean>()
 
 function toolFailed(tool: NonNullable<Block["tool"]>): boolean {
+  if (tool.name === "generate_image") return imageToolFailed(tool.result, tool.failed)
   if (tool.failed) return true
   if (tool.pending || !tool.result) return false
   const cached = failureCache.get(tool)

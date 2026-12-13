@@ -451,7 +451,7 @@ public class AccountLoginTest {
         waitFor("User center");
         if (present("Back")) click("Back");
         waitFor("Menu");
-        int peersBefore = count("peer_messages");
+        String frameBefore = state().optString("last_peer_frame");
         for (boolean proceed : new boolean[] {true, false}) {
             JSONObject started = request("/api/cap/start", "POST");
             String turn = started.getString("turn_id"), title = started.getString("title");
@@ -511,7 +511,9 @@ public class AccountLoginTest {
             save(proceed ? "04-continued-case-cleaned" : "07-original-turn-cancelled");
             click("Back");
         }
-        assertTrue("Native decisions must traverse the real encrypted relay", count("peer_messages") > peersBefore);
+        String frameAfter = state().getString("last_peer_frame");
+        assertEquals(64, frameAfter.length());
+        assertFalse("Native decisions must traverse the real encrypted relay", frameAfter.equals(frameBefore));
         write("fixture-state.json", state().toString(2));
     }
 

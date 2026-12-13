@@ -70,7 +70,7 @@ import { Textarea } from "@/components/ui/textarea"
 import type { AgentState, Block, Pulse, TranscriptState } from "@/lib/transcript"
 import { MANAGER_ID, liveWorkers, splitQueuedSteers } from "@/lib/transcript"
 import { useApp } from "@/store/app"
-import { foldTurnItems } from "@/lib/work-fold"
+import { foldTurnItems, hasToolRow } from "@/lib/work-fold"
 import { turnSlices } from "@/lib/turn-boundary"
 import { visibleGoalNotices } from "@/lib/goal-notice"
 import { projectGatewayDelegations } from "@/lib/gateway-delegations"
@@ -453,17 +453,7 @@ const BlockView = memo(function TranscriptBlockView({
       return block.imageGeneration && threadId ? <GeneratedImageCard data={block.imageGeneration} threadId={threadId} /> : null
 
     case "tool":
-      if (block.tool?.name === "generate_image") {
-        const isImageError = block.tool.result?.includes('"ok":false')
-        return isImageError ? <ToolRow activitySuffix={activitySuffix} block={block} reveal={reveal} defaultCollapsed={collapseProcess} /> : null
-      }
-      // A spawn shows up twice — once as the call, once as the sub-agent row
-      // that follows it. The row is the better of the two, so the call is
-      // dropped here; the Trace tab's Full log still lists it.
-      if (block.tool?.name === "spawn_agent") return null
-      // close_agent is registry bookkeeping. A leftover /goal roster close is
-      // not a conversation; TUI already dropped it. Trace still lists it.
-      if (block.tool?.name === "close_agent") return null
+      if (!hasToolRow(block.tool)) return null
       // A pending wait is the moment a swarm looks frozen from the outside, so
       // it shows the sub-agents it is waiting on and what each is doing right
       // now rather than a bare "running…".

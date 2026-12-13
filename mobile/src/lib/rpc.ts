@@ -2,6 +2,7 @@ import type { ModelPolicy } from "../../../frontend/src/lib/model-policy"
 import type { GraphCorrectionRequest, GraphCorrectionResult } from "../../../frontend/src/lib/graph/corrections"
 import type { GraphEnrichmentMode, GraphReplayMode } from "../../../frontend/src/lib/graph/types"
 import type { GoalVerificationProgress } from "../../../frontend/src/lib/goal-verification-progress"
+import type { SelectionContext } from "../../../frontend/src/lib/selection-context"
 import type { SelectedMessageRef } from "../../../frontend/src/lib/selection"
 
 export const PROTOCOL_V = 1
@@ -92,6 +93,7 @@ export type RemoteRequest = {
   thread_id?: string
   project_id?: string
   text?: string
+  context?: SelectionContext
   from_event_seq?: number
   replacement?: string
   mode?: import("../../../frontend/src/lib/delivery-mode").DeliveryMode
@@ -100,6 +102,7 @@ export type RemoteRequest = {
   side_chat?: { question: string; quote?: string; quote_source?: SelectedMessageRef; history?: SideChatExchange[] }
   answers?: unknown
   continue?: boolean
+  continue_pause_id?: string
   completed_seq?: number
   since?: number
   graph_owner?: string
@@ -270,6 +273,7 @@ export type RunningView = {
   action?: string
   ask_user?: boolean
   awaiting_continue?: boolean
+  continue_pause_id?: string
   waiting?: boolean
   last_active_at?: string
   // Which project folder this live row belongs to. list omits it from
@@ -294,6 +298,7 @@ export type WatchStatus = {
   graph_replay_mode?: GraphReplayMode
   awaiting_answer?: boolean
   awaiting_continue?: boolean
+  continue_pause_id?: string
   waiting?: boolean
   wake?: WakeView
   followups?: FollowupView[]

@@ -37,7 +37,7 @@ func (e *Engine) initTaskWorkspace(thread *store.Thread, project *store.Project)
 	managed := project == nil || strings.TrimSpace(project.Workdir) == ""
 	if project != nil {
 		base = e.ProjectWorkdir(project)
-	} else if err := os.MkdirAll(base, 0o700); err != nil {
+	} else if err := e.managedDirectory(base, true); err != nil {
 		return err
 	}
 	root, err := os.OpenRoot(base)
@@ -100,7 +100,7 @@ func (e *Engine) workspacePath(thread *store.Thread) (string, error) {
 	if thread.ProjectID != "" {
 		project, err := e.store.GetProject(thread.ProjectID)
 		if err == nil {
-			return e.ProjectWorkdir(project), nil
+			return e.checkedProjectWorkdir(project)
 		}
 		if !errors.Is(err, store.ErrNotFound) {
 			return "", err
@@ -109,8 +109,41 @@ func (e *Engine) workspacePath(thread *store.Thread) (string, error) {
 	return e.cfg.WorkspaceDir(thread.ID), nil
 }
 
+func (e *Engine) checkedProjectWorkdir(project *store.Project) (string, error) {
+	dir := e.ProjectWorkdir(project)
+	if strings.TrimSpace(project.Workdir) == "" {
+		if err := e.managedDirectory(dir, false); err != nil {
+			return "", err
+		}
+	}
+	return dir, nil
+}
+
+func (e *Engine) OpenProjectFileRoot(projectID string) (*os.Root, error) {
+	project, err := e.store.GetProject(projectID)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(project.Workdir) == "" {
+		return e.OpenManagedDirectory(e.ProjectWorkdir(project), false)
+	}
+	return os.OpenRoot(project.Workdir)
+}
+
+func (e *Engine) OpenManagedDirectory(dir string, create bool) (*os.Root, error) {
+	root, relative, err := e.managedParent(dir, create)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	return root.OpenRoot(relative)
+}
+
 func (e *Engine) validatedTaskWorkspace(thread *store.Thread) (string, error) {
 	path, err := e.workspacePath(thread)
+	if err == nil && thread.TaskWorkspace == "" && path == e.cfg.WorkspaceDir(thread.ID) {
+		return path, e.managedDirectory(path, true)
+	}
 	if err != nil || thread.TaskWorkspace == "" {
 		return path, err
 	}
@@ -128,10 +161,42 @@ func (e *Engine) validatedTaskWorkspace(thread *store.Thread) (string, error) {
 	return path, checkWorkspaceDirectories(root, relative, path)
 }
 
+func (e *Engine) managedDirectory(path string, create bool) error {
+	root, _, err := e.managedParent(path, create)
+	if err != nil {
+		return err
+	}
+	return root.Close()
+}
+
+func (e *Engine) managedParent(path string, create bool) (*os.Root, string, error) {
+	relative, err := filepath.Rel(e.cfg.DataDir(), path)
+	if err != nil || !filepath.IsLocal(relative) || relative == "." {
+		return nil, "", fmt.Errorf("invalid managed directory %q", path)
+	}
+	root, err := os.OpenRoot(e.cfg.DataDir())
+	if err != nil {
+		return nil, "", err
+	}
+	if err := walkWorkspaceDirectories(root, relative, path, create); err != nil {
+		return nil, "", errors.Join(err, root.Close())
+	}
+	return root, relative, nil
+}
+
 func checkWorkspaceDirectories(root *os.Root, relative, path string) error {
+	return walkWorkspaceDirectories(root, relative, path, false)
+}
+
+func walkWorkspaceDirectories(root *os.Root, relative, path string, create bool) error {
 	name := ""
 	for _, part := range strings.Split(relative, string(filepath.Separator)) {
 		name = filepath.Join(name, part)
+		if create {
+			if err := root.Mkdir(name, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+				return err
+			}
+		}
 		if err := requireDirectory(root, name); err != nil {
 			return fmt.Errorf("task directory %q: %w", path, err)
 		}
@@ -219,9 +284,6 @@ func (e *Engine) FileWorkspace(threadID, scope, expected string) (WorkspaceView,
 	case "", FileScopeTask:
 		scope = FileScopeTask
 		view.Path, err = e.validatedTaskWorkspace(thread)
-		if err == nil && !view.Isolated && view.Path == e.cfg.WorkspaceDir(thread.ID) {
-			err = os.MkdirAll(view.Path, 0o700)
-		}
 	case FileScopeProject:
 		if !view.HasProject {
 			return WorkspaceView{}, ErrFileScope
@@ -230,7 +292,7 @@ func (e *Engine) FileWorkspace(threadID, scope, expected string) (WorkspaceView,
 		if lookupErr != nil {
 			return WorkspaceView{}, lookupErr
 		}
-		view.Path = e.ProjectWorkdir(project)
+		view.Path, err = e.checkedProjectWorkdir(project)
 		view.project = true
 		identity = project.ID
 	default:

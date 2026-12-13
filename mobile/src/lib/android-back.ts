@@ -22,12 +22,13 @@ export function androidBackLayer(input: {
 }
 
 type BackHook = () => boolean
-const hooks: BackHook[] = []
+const hooks: { hook: BackHook }[] = []
+let previous: BackHook | undefined
 const dispatchBack = () => {
-  for (let i = hooks.length - 1; i >= 0; i--) {
-    if (hooks[i]()) return true
+  for (const entry of [...hooks].reverse()) {
+    if (hooks.includes(entry) && entry.hook() !== false) return true
   }
-  return false
+  return previous?.() ?? false
 }
 
 declare global {
@@ -36,14 +37,22 @@ declare global {
   }
 }
 
-export function installAndroidBack(hook: BackHook): () => void {
-  hooks.push(hook)
+export function installAndroidBack(hook: BackHook, layer: "root" | "overlay" = "overlay"): () => void {
+  if (!hooks.length) previous = window.__zwaiAndroidBack
+  const entry = { hook }
+  if (layer === "root") hooks.unshift(entry)
+  else hooks.push(entry)
   window.__zwaiAndroidBack = dispatchBack
   return () => {
-    const index = hooks.lastIndexOf(hook)
-    if (index >= 0) hooks.splice(index, 1)
-    if (hooks.length === 0 && window.__zwaiAndroidBack === dispatchBack) {
-      delete window.__zwaiAndroidBack
+    const index = hooks.indexOf(entry)
+    if (index < 0) return
+    hooks.splice(index, 1)
+    if (!hooks.length) {
+      if (window.__zwaiAndroidBack === dispatchBack) {
+        if (previous) window.__zwaiAndroidBack = previous
+        else delete window.__zwaiAndroidBack
+      }
+      previous = undefined
     }
   }
 }

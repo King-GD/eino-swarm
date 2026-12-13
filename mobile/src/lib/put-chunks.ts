@@ -26,8 +26,8 @@ export function bytesToBase64(bytes: Uint8Array): string {
 /** A browser file name is a single path segment. A missing name still needs
  *  a suffix when the bytes are an image, so the PC treats them as vision. */
 export function putName(name: string, mime: string): string {
-  const base = name.trim().split(/[/\\]/).pop()?.trim() ?? ""
-  if (base && base !== "." && base !== "..") return base.slice(0, 255)
+  const base = name.split(/[/\\]/).pop() ?? ""
+  if (base.trim() && base !== "." && base !== "..") return base
   const ext = imageExt(mime)
   return ext ? `image.${ext}` : "upload"
 }
@@ -48,10 +48,20 @@ function imageExt(mime: string): string {
   }
 }
 
+const binaryTypes = new Set(["application/octet-stream", "application/binary", "binary/octet-stream", "application/x-octet-stream"])
+
+export function visionMediaType(file: { name: string; type: string }): string {
+  const declared = file.type.trim().toLowerCase()
+  if (declared === "image/jpg" || declared === "image/pjpeg") return "image/jpeg"
+  if (declared.startsWith("image/")) return declared
+  if (declared.includes("/") && !binaryTypes.has(declared)) return ""
+  const suffix = /\.(png|jpe?g|gif|webp)$/i.exec(file.name)?.[1].toLowerCase()
+  if (!suffix) return ""
+  return "image/" + (suffix === "jpg" ? "jpeg" : suffix)
+}
+
 export function isVisionFile(file: { name: string; type: string }): boolean {
-  if (file.type.toLowerCase().startsWith("image/")) return true
-  if (file.type) return false
-  return /\.(png|jpe?g|gif|webp)$/i.test(file.name)
+  return visionMediaType(file) !== ""
 }
 
 export function putFrames(

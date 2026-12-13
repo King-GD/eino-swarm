@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"mime/multipart"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -120,20 +119,19 @@ func (s *Server) uploadFiles(c *gin.Context) {
 
 // copyFrom streams one multipart part to its destination instead of buffering
 // it: uploads are routinely bigger than is polite to hold in memory.
-func copyFrom(fh *multipart.FileHeader) func(dst string) error {
-	return func(dst string) error {
+func copyFrom(fh *multipart.FileHeader) func(dst io.Writer) error {
+	return func(dst io.Writer) error {
 		src, err := fh.Open()
 		if err != nil {
 			return fmt.Errorf("open upload: %w", err)
 		}
 		defer src.Close()
-		out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		copied, err := io.Copy(dst, io.LimitReader(src, engine.MaxUploadBytes+1))
 		if err != nil {
-			return fmt.Errorf("create %s: %w", filepath.Base(dst), err)
-		}
-		defer out.Close()
-		if _, err := io.Copy(out, io.LimitReader(src, engine.MaxUploadBytes)); err != nil {
 			return fmt.Errorf("write upload: %w", err)
+		}
+		if copied != fh.Size || copied > engine.MaxUploadBytes {
+			return fmt.Errorf("upload size changed: expected %d, received %d", fh.Size, copied)
 		}
 		return nil
 	}

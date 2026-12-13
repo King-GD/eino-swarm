@@ -1,4 +1,5 @@
 import { api, ApiError } from "./api"
+import { emptyPredictionDraft } from "./composer-prediction-policy"
 import { readLocalePref, resolveLocale, t } from "./i18n"
 import { isPasteImage, visionMIME, type PasteImage } from "./paste-image"
 import { composerDraftFromStored, type Quote } from "./quote"
@@ -238,11 +239,21 @@ export class ComposerDraftSession {
 
   async beginSend(): Promise<DraftSend> {
     return this.using(async () => {
+      const markerGeneration = this.generation + 1
       await this.flush()
       if (this.snapshot.draft.state !== "editing") throw new Error("Check the conversation before retrying this draft.")
       this.update({ state: "sending" })
-      await this.flush()
-      return { revision: this.snapshot.draft.revision, generation: this.generation }
+      try {
+        await this.flush()
+      } catch (error) {
+        const { draft } = this.getSnapshot()
+        if (draft.state === "sending") {
+          this.generation++
+          this.publish({ draft: { ...draft, state: "editing" }, saved: false })
+        }
+        throw error
+      }
+      return { revision: this.snapshot.draft.revision, generation: markerGeneration }
     })
   }
   /** Atomically claim an empty editing draft for a chip delivery. Marks the
@@ -253,7 +264,7 @@ export class ComposerDraftSession {
       throw new Error("Check the conversation before retrying this draft.")
     }
     const cur = this.snapshot.draft
-    if (cur.text.trim() || cur.quotes.length > 0 || cur.files.length > 0) {
+    if (!emptyPredictionDraft(cur.text, cur.quotes.length, cur.files.length)) {
       throw new Error("Send or clear the current draft before using a suggestion.")
     }
     const prevGeneration = this.generation
@@ -369,7 +380,8 @@ export class ComposerDraftSession {
       const cleared = await this.client.clear(this.key, revision)
       if (generation !== this.generation) {
         this.persisted.clear()
-        this.publish({ draft: { ...this.snapshot.draft, revision: cleared.revision }, saved: false })
+        const { draft } = this.snapshot
+        this.publish({ draft: { ...draft, state: draft.state === "sending" ? "editing" : draft.state, revision: cleared.revision }, saved: false })
         this.schedule()
         return
       }

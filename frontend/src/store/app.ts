@@ -55,13 +55,13 @@ import {
   emptyTranscript,
   MANAGER_ID,
   placePendingEdit,
-  resumeFailedTurnTranscript,
   rewindTranscript,
   type TranscriptState,
 } from "@/lib/transcript"
 import { composerRequestModel } from "@/lib/models"
 import type {
   Attachment,
+  ContinueTarget,
   FileEntry,
   FileScope,
   FileView,
@@ -75,6 +75,7 @@ import type {
 } from "@/lib/types"
 import { useProjects } from "./projects"
 import { planAskActions } from "./app-plan"
+import { continueFailedAction } from "./app-retry"
 import { followupActions } from "./app-followup"
 import { scheduleActions, type ScheduleSlice } from "./app-schedule"
 import { steerInjectActions } from "./app-steer"
@@ -199,7 +200,7 @@ export interface AppState extends ScheduleSlice {
   requeueFollowup: (id: string, text: string) => Promise<void>
   clearFollowups: () => Promise<void>
   refreshFollowups: () => Promise<void>
-  extendTurn: (proceed: boolean) => Promise<void>
+  extendTurn: (proceed: boolean, target?: ContinueTarget) => Promise<void>
   upload: (files: File[], threadId?: string) => Promise<Attachment[]>
   refreshFiles: () => Promise<void>
   setFileScope: (scope: FileScope) => void
@@ -739,40 +740,7 @@ export const useApp = create<AppState>((set, get, store) => ({
     }
   },
 
-  continueFailed: async (turnId) => {
-    const { activeId: id, meta, transcript } = get()
-    if (meta?.startup === "restoring") return false
-    if (!id || !turnId) return false
-    const generation = openGeneration
-    const failedSeq = transcript.turns.find((turn) => turn.id === turnId)?.completedSeq
-    try {
-      await api.continueFailedTurn(id, turnId)
-      if (openGeneration !== generation) return true
-      set((s) => {
-        // A retry keeps its turn ID. A different terminal receipt for that
-        // turn means the stream already settled the new attempt.
-        const completedSeq = s.transcript.turns.find((turn) => turn.id === turnId)?.completedSeq
-        if (s.activeId === id && completedSeq !== undefined && completedSeq !== failedSeq) return {}
-        const threads = setThreadRunning(s.threads, id, true)
-        if (s.activeId !== id) return { threads }
-        const elapsed = Math.max(0, s.turns.find((turn) => turn.id === turnId)?.duration_ms ?? 0)
-        const started = new Date(Date.now() - elapsed).toISOString()
-        const clock = s.status.turn_id === turnId && s.status.running && s.status.started_at
-          ? { ...s.status, awaiting_continue: false }
-          : withRunningClock(s.status, { turn_id: turnId, started_at: started, awaiting_continue: false })
-        return {
-          threads,
-          error: undefined,
-          status: clock,
-          transcript: resumeFailedTurnTranscript(s.transcript, turnId),
-        }
-      })
-      return true
-    } catch (e) {
-      if (get().activeId === id && openGeneration === generation) set({ error: message(e) })
-      return false
-    }
-  },
+  continueFailed: continueFailedAction(set, get, () => openGeneration, message),
 
   setGoal: async (text, threadId) => {
     let id = threadId ?? await currentThread(get)

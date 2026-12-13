@@ -28,6 +28,16 @@ function fixture() {
 }
 
 describe("paired media byte ranges", () => {
+  it("stops serving cached and new ranges when the preview ends", async () => {
+    const { read, lifetime, rpc } = fixture()
+    const { signal } = new AbortController()
+    const probe = await read({ method: "GET", range: "bytes=0-1" }, signal)
+    lifetime.abort()
+    await expect(probe.body!.next()).rejects.toMatchObject({ name: "AbortError" })
+    await expect(read({ method: "HEAD" }, signal)).rejects.toMatchObject({ name: "AbortError" })
+    expect(rpc).toHaveBeenCalledOnce()
+  })
+
   it("leaves the file unread until playback and serves WebKit's two-byte probe", async () => {
     const { read, rpc } = fixture()
     expect(rpc).not.toHaveBeenCalled()

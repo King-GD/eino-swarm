@@ -103,6 +103,49 @@ func TestGraphRoutesServeTheGraphWithoutCredentials(t *testing.T) {
 	}
 }
 
+func TestProjectGraphPollReusesOnlyTheSameEvidenceSnapshot(t *testing.T) {
+	h := newHarness(t)
+	project := &store.Project{Name: "Poll"}
+	if err := h.app.Store.CreateProject(project); err != nil {
+		t.Fatal(err)
+	}
+	thread := &store.Thread{Title: "Evidence", ProjectID: project.ID}
+	if err := h.app.Store.CreateThread(thread); err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/projects/" + project.ID + "/graph?preview=1"
+	poll := func(url, previous string, status int) string {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodGet, h.srv.URL+url, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("If-None-Match", previous)
+		response, err := h.srv.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		if response.StatusCode != status {
+			t.Fatalf("poll returned %d, want %d", response.StatusCode, status)
+		}
+		return response.Header.Get("ETag")
+	}
+	first := poll(path, "", http.StatusOK)
+	if first == "" || poll(path, first, http.StatusNotModified) != first {
+		t.Fatal("missing validator on unchanged snapshot")
+	}
+	poll(path+"&todos=1", first, http.StatusOK)
+	h.writeGraph(thread.ID, project.ID, graph.Batch{Subjects: []graph.SubjectInput{{Kind: "company", Attrs: map[string]any{"name": "Workshop"}}}})
+	h.json(http.MethodPost, "/api/threads/"+thread.ID+"/graph/merge", map[string]string{"project_id": project.ID}, http.StatusOK)
+	merged := poll(path, first, http.StatusOK)
+	poll(path, merged, http.StatusNotModified)
+	if err := h.app.Store.AppendEvent(&store.Event{ThreadID: thread.ID, Kind: "user_message", Text: "new evidence"}); err != nil {
+		t.Fatal(err)
+	}
+	poll(path, merged, http.StatusOK)
+}
+
 func TestProjectMembershipDoesNotShareTaskGraphWrites(t *testing.T) {
 	h := newHarness(t)
 	p := &store.Project{Name: "shared"}

@@ -183,18 +183,29 @@ func (s *Store) maxSeq(model any, column, threadID string) int64 {
 
 // CreateThread inserts a new conversation, filling in the id and timestamps.
 func (s *Store) CreateThread(t *Thread) error {
-	if t.ID == "" {
-		t.ID = NewID("th_")
-	}
-	now := time.Now().UTC()
-	t.CreatedAt, t.UpdatedAt, t.LastActiveAt = now, now, now
-	if err := s.db.Create(t).Error; err != nil {
-		return fmt.Errorf("store: create thread: %w", err)
+	if err := insertThreadRow(s.db, t); err != nil {
+		return err
 	}
 	if err := s.IndexThread(t.ID); err != nil {
 		return err
 	}
 	return s.bumpProject(t.ProjectID)
+}
+
+func insertThreadRow(db *gorm.DB, t *Thread) error {
+	if t.ID == "" {
+		t.ID = NewID("th_")
+	}
+	now := time.Now().UTC()
+	t.CreatedAt, t.UpdatedAt, t.LastActiveAt = now, now, now
+	result := db.Create(t)
+	if result.Error != nil {
+		return fmt.Errorf("store: create thread: %w", result.Error)
+	}
+	if result.RowsAffected != 1 {
+		return fmt.Errorf("store: create thread wrote %d rows", result.RowsAffected)
+	}
+	return nil
 }
 
 // GetThread loads one conversation.
@@ -318,7 +329,8 @@ func (s *Store) DeleteThread(id string) error {
 		if err := deleteTaskPanels(tx, id); err != nil {
 			return err
 		}
-		if err := deleteLegacyThreadRows(tx, id); err != nil {
+		checks, err := deleteLegacyRows(tx, "", []string{id})
+		if err != nil {
 			return err
 		}
 		if err := deleteGraphOwners(tx, []string{id}); err != nil {
@@ -341,7 +353,10 @@ func (s *Store) DeleteThread(id string) error {
 				return err
 			}
 		}
-		return tx.Where("id = ?", id).Delete(&Thread{}).Error
+		if err := tx.Where("id = ?", id).Delete(&Thread{}).Error; err != nil {
+			return err
+		}
+		return verifyDeletion(tx, append(checks, deletionCheck{"threads", "id = ?", []any{id}}))
 	})
 	if err != nil {
 		return fmt.Errorf("store: delete thread: %w", err)
@@ -609,16 +624,16 @@ func (s *Store) MarkStaleTurnsCancelled() (int64, error) {
 // AppendEvent stores one timeline event, assigning its per-thread sequence
 // number. A refused write leaves Seq zero for callers that forward live output.
 func (s *Store) AppendEvent(e *Event) error {
-	return s.appendEvent(s.db, e)
+	return s.appendEvent(s.db, e, s.appendCompletionEvent)
 }
 
 // AppendEventContext stores an event using the caller's cancellation context.
 // The existing cold-cache sequence lookup does not use ctx.
 func (s *Store) AppendEventContext(ctx context.Context, e *Event) error {
-	return s.appendEvent(s.db.WithContext(ctx), e)
+	return s.appendEvent(s.db.WithContext(ctx), e, s.appendCompletionEvent)
 }
 
-func (s *Store) appendEvent(db *gorm.DB, e *Event) error {
+func (s *Store) appendEvent(db *gorm.DB, e *Event, insert func(*gorm.DB, *Event) error) error {
 	seq, err := s.nextEventSeq(e.ThreadID)
 	if err != nil {
 		e.Seq, e.Completion = 0, false
@@ -626,7 +641,7 @@ func (s *Store) appendEvent(db *gorm.DB, e *Event) error {
 	}
 	e.Seq = seq
 	e.CreatedAt = time.Now().UTC()
-	if err := s.threadWriteErr(e.ThreadID, s.appendCompletionEvent(db, e)); err != nil {
+	if err := s.threadWriteErr(e.ThreadID, insert(db, e)); err != nil {
 		e.Seq, e.Completion = 0, false
 		return fmt.Errorf("store: append event: %w", err)
 	}

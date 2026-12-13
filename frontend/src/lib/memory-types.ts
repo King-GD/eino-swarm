@@ -102,6 +102,7 @@ export interface ProjectMemory {
 export type MemoryNotify = "off" | "on" | "verbose"
 
 export interface MemorySettings {
+  relevant_context?: boolean
   enabled: boolean
   auto_review: boolean
   auto_dream?: boolean

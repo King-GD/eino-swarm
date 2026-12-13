@@ -76,7 +76,14 @@ func newMockModelWithStreamDelay(role string, delay time.Duration) model.BaseCha
 		// The offline provider cannot translate. Echoing the source keeps the
 		// call distinguishable from a worker without inventing a translation.
 		return &mockModel{script: func(_ int, msgs []*schema.Message) *schema.Message {
-			return schema.AssistantMessage(lastUserText(msgs), nil)
+			source := lastUserText(msgs)
+			var selection struct {
+				Text string `json:"text"`
+			}
+			if json.Unmarshal([]byte(source), &selection) == nil && selection.Text != "" {
+				source = selection.Text
+			}
+			return schema.AssistantMessage(source, nil)
 		}, instant: true, role: role}
 	case predictionRole:
 		return &mockModel{script: composerPredictionScript, instant: true, role: predictionRole}

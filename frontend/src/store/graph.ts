@@ -110,9 +110,10 @@ export const useGraph = create<GraphState>((set, get) => ({
       try {
         const view = owner.threadId
           ? await graphAPI.thread(owner.threadId, controller.signal)
-          : await graphAPI.project(owner.projectId!, controller.signal)
+          : await graphAPI.project(owner.projectId!, controller.signal, get().view)
         if (!isCurrent() || (wantedOwner && view.owner_id !== wantedOwner)) return
         const current = get().view
+        if (view === current) return
         // An older read that lost a race must not roll the picture back.
         if (current && view.owner_id === current.owner_id && view.revision < current.revision) return
         set({ view, error: undefined })

@@ -1,6 +1,9 @@
 package store
 
 import (
+	"fmt"
+	"strings"
+
 	"gorm.io/gorm"
 )
 
@@ -8,39 +11,39 @@ import (
 // longer creates, reads or shows. Existing databases keep them on disk, but
 // deleting a conversation or project must still remove what it owns, so these
 // helpers address the old tables by name and tolerate their absence.
-var legacyThreadTables = []struct{ table, column string }{
-	{"nuwa_revisions", "thread_id"},
-	{"nuwa_nodes", "thread_id"},
-	{"nuwa_verify_slots", "thread_id"},
+type deletionCheck struct {
+	table, predicate string
+	args             []any
 }
 
-func deleteLegacyThreadRows(tx *gorm.DB, threadID string) error {
-	return deleteLegacyRows(tx, "", []string{threadID})
-}
-
-func deleteLegacyProjectRows(tx *gorm.DB, projectID string, threadIDs []string) error {
-	return deleteLegacyRows(tx, projectID, threadIDs)
-}
-
-func deleteLegacyRows(tx *gorm.DB, projectID string, threadIDs []string) error {
-	for _, t := range legacyThreadTables {
-		if !tx.Migrator().HasTable(t.table) {
-			continue
-		}
-		var err error
-		switch {
-		case len(threadIDs) > 0 && projectID != "":
-			err = tx.Exec("DELETE FROM "+t.table+" WHERE "+t.column+" IN ? OR project_id = ?", threadIDs, projectID).Error
-		case len(threadIDs) > 0:
-			err = tx.Exec("DELETE FROM "+t.table+" WHERE "+t.column+" IN ?", threadIDs).Error
-		case projectID != "":
-			err = tx.Exec("DELETE FROM "+t.table+" WHERE project_id = ?", projectID).Error
-		}
-		if err != nil {
-			return err
-		}
+func deleteLegacyRows(tx *gorm.DB, projectID string, threadIDs []string) ([]deletionCheck, error) {
+	tables := []string{"nuwa_revisions", "nuwa_nodes", "nuwa_verify_slots"}
+	if projectID != "" {
+		tables = append(tables, "project_wiki_builds", "wiki_source_scans")
 	}
-	return nil
+	var present []string
+	if err := tx.Raw(`SELECT lower(name) FROM main.sqlite_master WHERE type = 'table' AND lower(name) IN ?`, tables).Scan(&present).Error; err != nil {
+		return nil, fmt.Errorf("inspect legacy tables: %w", err)
+	}
+	var checks []deletionCheck
+	for _, table := range present {
+		var predicates []string
+		var args []any
+		if len(threadIDs) > 0 && strings.HasPrefix(table, "nuwa_") {
+			predicates = append(predicates, "thread_id IN ?")
+			args = append(args, threadIDs)
+		}
+		if projectID != "" {
+			predicates = append(predicates, "project_id = ?")
+			args = append(args, projectID)
+		}
+		predicate := strings.Join(predicates, " OR ")
+		if err := tx.Exec("DELETE FROM main."+table+" WHERE "+predicate, args...).Error; err != nil {
+			return nil, fmt.Errorf("delete legacy rows from %s: %w", table, err)
+		}
+		checks = append(checks, deletionCheck{table, predicate, args})
+	}
+	return checks, nil
 }
 
 // The wiki scan acknowledgement table is no longer written. Its triggers on
@@ -54,16 +57,15 @@ func dropWikiSourceScanTriggers(db *gorm.DB) error {
 	return nil
 }
 
-// Tables written by the removed knowledge graph build, keyed by project only.
-var legacyProjectTables = []string{"project_wiki_builds", "wiki_source_scans"}
-
-func deleteLegacyProjectTables(tx *gorm.DB, projectID string) error {
-	for _, table := range legacyProjectTables {
-		if !tx.Migrator().HasTable(table) {
-			continue
+func verifyDeletion(tx *gorm.DB, checks []deletionCheck) error {
+	for _, check := range checks {
+		var retained bool
+		query := "SELECT EXISTS(SELECT 1 FROM main." + check.table + " WHERE " + check.predicate + ")"
+		if err := tx.Raw(query, check.args...).Row().Scan(&retained); err != nil {
+			return fmt.Errorf("verify deletion from %s: %w", check.table, err)
 		}
-		if err := tx.Exec("DELETE FROM "+table+" WHERE project_id = ?", projectID).Error; err != nil {
-			return err
+		if retained {
+			return fmt.Errorf("records remain in %s", check.table)
 		}
 	}
 	return nil

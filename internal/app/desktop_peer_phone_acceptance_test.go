@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -290,8 +291,9 @@ func seedPeerContinuation(t *testing.T, b *App) peerContinuationSource {
 	if err := b.Engine.SetThreadArchived(task.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	file, err := b.Engine.SaveUpload(task.ID, peerSourceName, func(dest string) error {
-		return os.WriteFile(dest, []byte(peerSourceBytes), 0o600)
+	file, err := b.Engine.SaveUpload(task.ID, peerSourceName, func(dest io.Writer) error {
+		_, err := io.WriteString(dest, peerSourceBytes)
+		return err
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -137,7 +137,7 @@ function dropQuietChat(state: TranscriptState, turnId: string) {
     const agent = state.agents[id]
     let changed = false
     const blocks = agent.blocks.flatMap((row) => {
-      if (row.turnId !== turnId || !QUIET_DROP.has(row.kind)) return [row]
+      if (row.turnId !== turnId || row.peerTask || !QUIET_DROP.has(row.kind)) return [row]
       // Keep diagnostic rows available to their respective panels.
       if (row.cloudTool || row.review) {
         if (row.quiet) return [row]

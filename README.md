@@ -12,7 +12,7 @@ agents record findings and outcomes. Select text in a saved message and choose *
 use it as the source for a relationship. A project task can merge its
 findings into the project graph. See
 [Work graph](docs/GRAPH.md).
-Paste an image to send it with your message to the conversation model.
+Paste or drop an image to send its original bytes with your message to the conversation model.
 With an authorized gateway image model, ask chat to draw or type `/image`
 followed by a description. Open or save the finished image from the conversation.
 In desktop and Web chat, follow the live activity line between replies.
@@ -125,6 +125,10 @@ standing objective. `/goal --verify "<command>" <objective>` adds a visible
 completion check. `/plan` explores and writes a plan before changing files.
 Composer, schedule, projects and memory are in [Using zwai](docs/USAGE.md). Use **Distill** in a project’s Memory panel to update notes and Skills in one run. Open **Note activity** in the same panel to sort notes by date or use.
 
+Keep longer facts under **Memory → Long-term knowledge**. To include matching
+paragraphs and supported findings from the project graph in a conversation,
+enable **Relevant project context** in Memory settings. This experiment starts off.
+
 ## Common commands
 
 ```bash
@@ -158,6 +162,7 @@ one engine per data directory. Closing a window does not stop a running turn.
 New project conversations have their own `.zwai-tasks/<thread>/` under the
 project workdir. Open **Files** to see deliverables first, or switch to
 **Project folder** for shared files. See [Files and the workspace](docs/USAGE.md#files-and-the-workspace).
+The desktop and web project editor saves only the settings you change.
 
 Settings → Backup and `zwai backup` / `zwai restore` write a `.zwai-backup`
 file. The page shows progress while the copy is running. Symbolic links

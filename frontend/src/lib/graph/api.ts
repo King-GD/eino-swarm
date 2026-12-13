@@ -3,19 +3,27 @@ import type { Turn } from "@/lib/types"
 import { graphSubjectsAndLinks, type GraphEnrichmentMode, type GraphView } from "./types"
 import type { GraphCorrectionRequest, GraphCorrectionResult } from "./corrections"
 
-async function read(path: string, signal?: AbortSignal): Promise<GraphView> {
-  const response = await fetch(path, { signal, cache: "no-store" })
+const validators = new WeakMap<GraphView, string>()
+
+async function read(path: string, signal?: AbortSignal, previous?: GraphView): Promise<GraphView> {
+  const tag = previous && validators.get(previous)
+  const response = await fetch(path, { signal, cache: "no-store", ...(tag ? { headers: { "If-None-Match": tag } } : {}) })
+  if (response.status === 304 && tag && previous) return previous
   if (!response.ok) {
     const body = (await response.json().catch(() => ({}))) as { error?: string; code?: string }
     throw new ApiError(body.error || response.statusText, response.status, body.code)
   }
-  return response.json() as Promise<GraphView>
+  const view = await response.json() as GraphView
+  const next = response.headers.get("ETag")
+  if (next) validators.set(view, next)
+  return view
 }
 
 export const graphAPI = {
   thread: (threadId: string, signal?: AbortSignal) => read(`/api/threads/${encodeURIComponent(threadId)}/graph?preview=1`, signal),
   taskRecords: (threadId: string, signal?: AbortSignal) => read(`/api/threads/${encodeURIComponent(threadId)}/graph`, signal),
-  project: (projectId: string, signal?: AbortSignal) => read(`/api/projects/${encodeURIComponent(projectId)}/graph?preview=1`, signal),
+  project: (projectId: string, signal?: AbortSignal, previous?: GraphView) =>
+    read(`/api/projects/${encodeURIComponent(projectId)}/graph?preview=1`, signal, previous?.owner_id === projectId ? previous : undefined),
   correct: async (threadId: string, request: GraphCorrectionRequest): Promise<GraphCorrectionResult> => {
     const response = await fetch(`/api/threads/${encodeURIComponent(threadId)}/graph/corrections`, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(request),

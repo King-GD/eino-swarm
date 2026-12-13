@@ -201,6 +201,7 @@ describe("TerminalSessionView quoting", () => {
       source: screen.getByTestId("terminal-session-term_source"),
       selection: {
         text: expected("selected output"),
+        translationText: "selected output",
         rect: { top: 140, left: 30, width: 60, height: 20, bottom: 160 },
       },
     })

@@ -225,6 +225,38 @@ describe("user transcript mode", () => {
     expect(screen.getByText("searchable tool needle", { selector: "pre" })).toBeVisible()
   })
 
+  it.each([
+    ["generate_image", false, '{"ok":true,"nested":{"ok":false}}'],
+    ["spawn_agent", false, ""],
+    ["close_agent", true, ""],
+  ] as const)("Find skips the invisible %s call before a matching thought", (name, pending, result) => {
+    const state = mixedWorkState()
+    const [thought, tool, answer] = state.agents.manager.blocks
+    state.agents.manager.blocks = [
+      { ...tool, seq: 1, tool: { ...tool.tool!, name, pending, args: '{"value":"needle"}', result } },
+      { ...thought, seq: 2, text: "visible needle" }, answer,
+    ]
+    render(<Transcript state={state} loaded findQuery="needle" onSelectAgent={() => {}} />)
+    expect(screen.getByTestId("thought-scroll")).toHaveTextContent("visible needle")
+    if (!pending) expect(screen.queryByTestId("work-fold")).toBeNull()
+    expect(screen.queryByRole("button", { name: new RegExp(name) })).toBeNull()
+  })
+
+  it.each([
+    [false, '{"ok":false,"code":"refused"}'],
+    [false, '{ "ok": false, "code": "refused" }'],
+    [true, "interrupted"],
+  ] as const)("keeps a failed image call marked and expandable: %s %s", (failed, result) => {
+    const state = mixedWorkState()
+    const [, tool, answer] = state.agents.manager.blocks
+    state.agents.manager.blocks = [{ ...tool, tool: { ...tool.tool!, name: "generate_image", result, failed } }, answer]
+    render(<Transcript state={state} loaded onSelectAgent={() => {}} />)
+    const toggle = screen.getByRole("button", { name: /generate_image/ })
+    expect(toggle).toHaveAttribute("aria-invalid", "true")
+    fireEvent.click(toggle)
+    expect(document.querySelector("pre")?.textContent).toBe(result)
+  })
+
   it("opens a single finished thought with one click", () => {
     render(<Transcript state={reasoningState("a finished thought", false)} loaded onSelectAgent={() => {}} />)
     expect(screen.queryByTestId("work-fold")).toBeNull()

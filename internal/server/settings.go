@@ -290,6 +290,7 @@ type putSettingsRequest struct {
 type putMemorySettings struct {
 	config.MemoryConfig
 	AutoDream             *bool  `json:"auto_dream"`
+	RelevantContext       *bool  `json:"relevant_context"`
 	AutoPruneNotes        *bool  `json:"auto_prune_notes"`
 	NotePruneInactiveDays *int   `json:"note_prune_inactive_days"`
 	NotePruneMaxUses      *int64 `json:"note_prune_max_uses"`
@@ -298,6 +299,10 @@ type putMemorySettings struct {
 func (p putMemorySettings) apply(previous config.MemoryConfig) config.MemoryConfig {
 	next := p.MemoryConfig
 	next.AutoDream = previous.AutoDream
+	next.RelevantContext = previous.RelevantContext
+	if p.RelevantContext != nil {
+		next.RelevantContext = *p.RelevantContext
+	}
 	next.AutoPruneNotes = previous.AutoPruneNotes
 	next.NotePruneInactiveDays = previous.NotePruneInactiveDays
 	next.NotePruneMaxUses = previous.NotePruneMaxUses
@@ -667,32 +672,10 @@ func (s *Server) getTools(c *gin.Context) {
 // getTrace is the one-shot troubleshooting view: paste a turn id and get its
 // whole timeline plus every model call it made.
 func (s *Server) getTrace(c *gin.Context) {
-	turnID := c.Param("turn")
-	turn, err := s.engine.Store().GetTurn(turnID)
+	trace, err := s.engine.Store().ReadTurnTrace(c.Request.Context(), c.Param("turn"))
 	if err != nil {
 		s.fail(c, err)
 		return
 	}
-	events, err := s.engine.Store().ListTurnEvents(turnID)
-	if err != nil {
-		s.fail(c, err)
-		return
-	}
-	calls, err := s.engine.Store().ListLLMCalls(turnID)
-	if err != nil {
-		s.fail(c, err)
-		return
-	}
-	body := gin.H{"turn": turn, "events": events, "llm_calls": calls}
-	if turn.GraphTools {
-		// Tool results the graph was never told about: the measure of how much
-		// of the run the graph actually reflects.
-		unrecorded, err := s.engine.Store().GraphUnrecorded(c.Request.Context(), turn.ThreadID, turnID)
-		if err != nil {
-			s.fail(c, err)
-			return
-		}
-		body["graph_unrecorded"] = unrecorded
-	}
-	c.JSON(http.StatusOK, body)
+	c.JSON(http.StatusOK, trace)
 }

@@ -23,11 +23,12 @@ const models: ModelInfo[] = [
 
 const suggestion = "Continue from the latest reply"
 
-function renderComposer(onSend = vi.fn()) {
+function renderComposer(onSend = vi.fn(), quotes: { id: string; text: string }[] = []) {
   return render(
     <TooltipProvider>
       <Composer
         running={false}
+        quotes={quotes}
         models={models}
         provider="default"
         model="m"
@@ -50,6 +51,15 @@ afterEach(() => {
 })
 
 describe("Composer next step", () => {
+  it("never inserts a suggestion alongside an existing quotation", () => {
+    useApp.setState({ transcript: { ...emptyTranscript(), prediction: { items: [suggestion], text: suggestion, turnId: "tn_1" } } })
+    renderComposer(vi.fn(), [{ id: "quote", text: "retained" }])
+    const input = screen.getByTestId("composer-input")
+    fireEvent.keyDown(input, { key: "Tab" })
+    expect(input).toHaveValue("")
+    expect(input).not.toHaveAttribute("data-prediction")
+  })
+
   it("inserts the placeholder on Tab and does not send it", () => {
     useApp.setState({
       transcript: { ...emptyTranscript(), prediction: { items: [suggestion], text: suggestion, turnId: "tn_1" } },

@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest"
 import { CloudToolNotice } from "./cloud-tool-notice"
 import { WorkFold, TurnBlockList } from "./work-fold"
 import { revealBlockIds } from "@/lib/find"
-import type { Block } from "@/lib/transcript"
+import { emptyTranscript, MANAGER_ID, reduceEvent, type Block } from "@/lib/transcript"
 import { useApp } from "@/store/app"
 
 function block(partial: Partial<Block> & { kind: Block["kind"] }): Block {
@@ -27,6 +27,24 @@ function paint(b: Block) {
 }
 
 describe("WorkFold live ticker", () => {
+  const completedTool = block({ kind: "tool", tool: { callId: "read", name: "read", args: "{}", pending: false, result: "done" } })
+
+  it("keeps an incoming peer message outside closed work during delivery and replay", () => {
+    const ev = { thread_id: "recipient", turn_id: "t1", kind: "task_message", agent_id: MANAGER_ID,
+      seq: 3, source_thread_id: "peer", source_turn_id: "source", text: "coordination", created_at: "2026-01-01T00:00:00Z" }
+    const peer = reduceEvent(emptyTranscript(), ev).agents[MANAGER_ID].blocks[0]
+    const similar = block({ kind: "notice", text: peer.text, id: "diagnostic" })
+    const answer = block({ kind: "answer", text: "result", seq: 4 })
+    const blocks = [similar, peer, answer]
+    const { rerender } = render(<TurnBlockList mode="user" running blocks={blocks} renderBlock={paint} />)
+    expect(screen.getByTestId("row-diagnostic")).toBeVisible()
+    expect(screen.getByTestId(`row-${peer.id}`)).toBeVisible()
+    rerender(<TurnBlockList mode="user" completedAnswer={answer.id} blocks={blocks} renderBlock={paint} />)
+    expect(screen.getByTestId("turn-process")).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByTestId("row-diagnostic")).toBeNull()
+    expect(screen.getByTestId(`row-${peer.id}`)).toBeVisible()
+  })
+
   it("keeps new groups closed independently of progress and earlier disclosure choices", () => {
     const thought = block({ kind: "reasoning", text: "Checking" })
     const mcp = block({
@@ -63,7 +81,7 @@ describe("WorkFold live ticker", () => {
     const question = block({ kind: "question", question: { callId: "ask", questions: [], pending: true } })
     const confirm = block({ kind: "confirm", confirm: { limit: 4, extendBy: 2, pending: true } })
     const visible = [block({ kind: "user" }), question, confirm, block({ kind: "error" })]
-    const work = [block({ kind: "reasoning" }), block({ kind: "tool" })]
+    const work = [block({ kind: "reasoning" }), completedTool]
     const { rerender } = render(<TurnBlockList mode="user" running blocks={[...work, ...visible]} renderBlock={paint} />)
     expect(screen.getByTestId("work-fold")).toHaveAttribute("aria-expanded", "false")
     expect(screen.queryByTestId("swap-line")).toBeNull()
@@ -117,7 +135,7 @@ describe("WorkFold live ticker", () => {
         running
         renderBlock={paint}
         blocks={[
-          block({ kind: "tool" }),
+          completedTool,
           block({
             id: "r",
             kind: "reasoning",
@@ -137,7 +155,7 @@ describe("WorkFold live ticker", () => {
       <TurnBlockList mode="user"
         running
         renderBlock={paint}
-        blocks={[block({ kind: "tool" }), block({ id: "r", kind: "reasoning", text: "", streaming: true })]}
+        blocks={[completedTool, block({ id: "r", kind: "reasoning", text: "", streaming: true })]}
       />,
     )
     expect(screen.getByTestId("swap-line")).toHaveTextContent("Thinking")

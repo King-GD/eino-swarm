@@ -66,6 +66,26 @@ const board = (props: Partial<React.ComponentProps<typeof GraphBoard>> = {}) => 
 )
 
 describe("the work-graph board", () => {
+  it("separates leads and confirmed subjects, flags stale work and keeps settlement evidence visible", () => {
+    const data: GraphView = { ...view,
+      subjects: [{ ...subjects[0], evidence: [{ turn_id: "turn-proof", seq: 7 }, { turn_id: "gone", seq: 3, unavailable: true }] }, ...subjects.slice(1)],
+      todos: [
+        { id: "old", about: "s1", title: "Follow up", status: "open", updated_at: "2020-01-01T00:00:00Z", position: 1, version: 1 },
+        { id: "finished", about: "s1", title: "Delivery", status: "done", result: "Delivered", position: 2, version: 1 },
+      ],
+    }
+    render(board({ view: data }))
+    expect(screen.getByText("1 confirmed · 3 leads · 1 open · 1 done")).toBeVisible()
+    expect(screen.getByText(graphEn["graph.staleTodo"])).toBeVisible()
+    expect(screen.getByText(graphEn["graph.checkEvidence"])).toBeVisible()
+    expect(screen.getByText("Delivered")).toBeVisible()
+    act(() => side().onSelect!("s1"))
+    fireEvent.click(screen.getByText("Source turns and events"))
+    expect(screen.getByText("turn-proof #7")).toBeVisible()
+    expect(screen.queryByText(/gone #3/)).toBeNull()
+    expect(data.todos.map(todo => todo.status)).toEqual(["open", "done"])
+  })
+
   it("quotes each kind's subject count in the legend", () => {
     render(board())
     // Catalog order, so the legend does not reshuffle as subjects arrive.

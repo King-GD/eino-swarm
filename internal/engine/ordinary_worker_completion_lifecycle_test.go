@@ -505,7 +505,11 @@ func TestOrdinaryHumanContinuationCollectsTheOriginalWorker(t *testing.T) {
 	f := newOrdinaryLifecycleFixture(t, "continue")
 	f.start(t)
 	f.awaitPause(t)
-	if err := f.e.ContinueTurn(f.thread.ID, true); err != nil {
+	pause := f.e.Status(f.thread.ID)
+	if pause.ContinuePauseID == "" {
+		t.Fatal("worker collection wait has no target")
+	}
+	if err := f.e.ContinueTurnTarget(f.thread.ID, true, ContinueTarget{TurnID: f.turn.ID, PauseID: pause.ContinuePauseID}); err != nil {
 		t.Fatal(err)
 	}
 	f.releaseWorker(0)

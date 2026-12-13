@@ -1,11 +1,11 @@
 package engine
 
 import (
-	"bytes"
+	"crypto/sha256"
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"io"
+	"mime"
 	"os"
 	"path/filepath"
 	"strings"
@@ -37,9 +37,10 @@ type RawImage struct {
 
 // ImageInput is decoded pixels ready to store and to send as vision input.
 type ImageInput struct {
-	Name string
-	MIME string
-	Data []byte
+	Name     string
+	MIME     string
+	Data     []byte
+	verified [sha256.Size]byte
 }
 
 // UserInput is one send from the composer: a caption, pasted images, files
@@ -80,6 +81,8 @@ type UserInput struct {
 	ScheduleRunID      string
 	scheduleRunNow     bool
 	standaloneSchedule *store.Schedule // claimed settings for an independent check
+	oneShotFire        *claimedFire
+	newScheduleThread  *store.Thread // workspace prepared for a fresh independent one-shot
 	// FromEventSeq, when set, truncates the conversation at that user_message
 	// and starts again from there. It is a rewind, not a new turn on top.
 	FromEventSeq int64
@@ -107,8 +110,8 @@ func DecodeImages(in []RawImage) ([]ImageInput, error) {
 	if len(in) == 0 {
 		return nil, nil
 	}
-	if len(in) > maxImages {
-		return nil, fmt.Errorf("engine: at most %d images can be sent with a message", maxImages)
+	if err := CheckImageCount(len(in)); err != nil {
+		return nil, err
 	}
 	out := make([]ImageInput, 0, len(in))
 	for _, raw := range in {
@@ -123,8 +126,21 @@ func DecodeImages(in []RawImage) ([]ImageInput, error) {
 
 func decodeImage(raw RawImage) (ImageInput, error) {
 	payload := strings.TrimSpace(raw.Data)
-	if i := strings.Index(payload, ","); i >= 0 && strings.Contains(strings.ToLower(payload[:i]), "base64") {
-		payload = payload[i+1:]
+	var urlType string
+	if header, body, found := strings.Cut(payload, ","); found {
+		header = strings.ToLower(header)
+		if !strings.HasPrefix(header, "data:") || !strings.HasSuffix(header, ";base64") {
+			return ImageInput{}, fmt.Errorf("engine: invalid image data URL")
+		}
+		claim := strings.TrimSuffix(strings.TrimPrefix(header, "data:"), ";base64")
+		if claim != "" {
+			mediaType, _, err := mime.ParseMediaType(claim)
+			urlType = normalizeImageMIME(mediaType)
+			if err != nil || urlType == "" {
+				return ImageInput{}, fmt.Errorf("engine: unsupported image data URL")
+			}
+		}
+		payload = body
 	}
 	if payload == "" {
 		return ImageInput{}, fmt.Errorf("engine: an image was attached with no data")
@@ -133,52 +149,25 @@ func decodeImage(raw RawImage) (ImageInput, error) {
 	if err != nil {
 		return ImageInput{}, fmt.Errorf("engine: image data was not valid base64")
 	}
-	if len(data) == 0 {
-		return ImageInput{}, fmt.Errorf("engine: an image was attached with no data")
+	input, err := NewImageInput(raw.Name, raw.MIME, data)
+	if err != nil {
+		return ImageInput{}, err
 	}
-	if len(data) > maxImageBytes {
-		return ImageInput{}, fmt.Errorf("engine: an image is larger than the %d MiB limit", maxImageBytes>>20)
+	if urlType != "" && input.MIME != urlType {
+		return ImageInput{}, fmt.Errorf("engine: image data URL does not match the image")
 	}
-	sniffed := sniffImageMIME(data)
-	if sniffed == "" {
-		return ImageInput{}, fmt.Errorf("engine: that file is not a supported image")
-	}
-	if claimed := strings.ToLower(strings.TrimSpace(raw.MIME)); claimed != "" {
-		if normalizeImageMIME(raw.MIME) != sniffed {
-			return ImageInput{}, fmt.Errorf("engine: that file is not a supported image")
-		}
-	}
-	return ImageInput{
-		Name: sanitizeImageName(raw.Name, sniffed),
-		MIME: sniffed,
-		Data: data,
-	}, nil
+	return input, nil
 }
 
 func normalizeImageMIME(mime string) string {
 	switch strings.ToLower(strings.TrimSpace(mime)) {
 	case "image/png":
 		return "image/png"
-	case "image/jpeg", "image/jpg":
+	case "image/jpeg", "image/jpg", "image/pjpeg":
 		return "image/jpeg"
 	case "image/gif":
 		return "image/gif"
 	case "image/webp":
-		return "image/webp"
-	default:
-		return ""
-	}
-}
-
-func sniffImageMIME(b []byte) string {
-	switch {
-	case len(b) >= 8 && bytes.Equal(b[:8], []byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a}):
-		return "image/png"
-	case len(b) >= 3 && b[0] == 0xff && b[1] == 0xd8 && b[2] == 0xff:
-		return "image/jpeg"
-	case len(b) >= 6 && (bytes.Equal(b[:6], []byte("GIF87a")) || bytes.Equal(b[:6], []byte("GIF89a"))):
-		return "image/gif"
-	case len(b) >= 12 && bytes.Equal(b[:4], []byte("RIFF")) && bytes.Equal(b[8:12], []byte("WEBP")):
 		return "image/webp"
 	default:
 		return ""
@@ -270,17 +259,28 @@ func (e *Engine) saveInputImages(threadID string, in []ImageInput) ([]store.Imag
 	if len(in) == 0 {
 		return nil, nil
 	}
-	dir := e.cfg.ThreadInputsDir(threadID)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, fmt.Errorf("engine: store images: %w", err)
+	if err := CheckImageCount(len(in)); err != nil {
+		return nil, err
 	}
 	refs := make([]store.ImageRef, 0, len(in))
 	for _, img := range in {
-		id := store.NewID("img_")
-		if err := os.WriteFile(filepath.Join(dir, id), img.Data, 0o600); err != nil {
-			return nil, fmt.Errorf("engine: store image: %w", err)
+		if img.verified == ([sha256.Size]byte{}) {
+			checked, err := NewImageInput(img.Name, img.MIME, img.Data)
+			if err != nil || checked.MIME != img.MIME {
+				return nil, fmt.Errorf("engine: invalid image input")
+			}
+		} else if img.verified != inputFingerprint(img.MIME, img.Data) {
+			return nil, fmt.Errorf("engine: image changed before storage")
 		}
+		id := boundInputID(threadID, store.NewID("img_"), img.Data)
 		refs = append(refs, store.ImageRef{ID: id, Name: img.Name, MIME: img.MIME})
+	}
+	dir := e.cfg.ThreadInputsDir(threadID)
+	if err := e.managedDirectory(dir, true); err != nil {
+		return nil, fmt.Errorf("engine: store images: %w", err)
+	}
+	if err := writeInputBatch(dir, refs, in); err != nil {
+		return nil, fmt.Errorf("engine: store image: %w", err)
 	}
 	return refs, nil
 }
@@ -306,59 +306,59 @@ func safeImageID(id string) bool {
 // and a later turn can send them again. The id is the only path component;
 // anything else is not found rather than a traversal.
 func (e *Engine) ReadInputImage(threadID, id string) ([]byte, string, error) {
-	file, mime, err := e.OpenInputImage(threadID, id)
+	file, data, mediaType, err := e.readStoredInput(threadID, id)
 	if err != nil {
 		return nil, "", err
 	}
-	defer file.Close()
-	data, err := io.ReadAll(file)
-	if err != nil {
-		return nil, "", fmt.Errorf("engine: read image: %w", err)
-	}
-	return data, mime, nil
+	_ = file.Close()
+	return data, mediaType, nil
 }
 
 // OpenInputImage opens the conversation's stored raster image for bounded
 // reads. The caller owns the descriptor. ReadAt leaves it at the beginning.
 func (e *Engine) OpenInputImage(threadID, id string) (*os.File, string, error) {
+	file, _, mediaType, err := e.readStoredInput(threadID, id)
+	return file, mediaType, err
+}
+
+func (e *Engine) readStoredInput(threadID, id string) (*os.File, []byte, string, error) {
 	if _, err := e.store.GetThread(threadID); err != nil {
-		return nil, "", err
+		return nil, nil, "", err
 	}
 	if !safeImageID(id) {
-		return nil, "", store.ErrNotFound
+		return nil, nil, "", store.ErrNotFound
 	}
-	root, err := os.OpenRoot(e.cfg.ThreadInputsDir(threadID))
+	root, err := e.openMediaRoot(e.cfg.ThreadInputsDir(threadID))
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, "", store.ErrNotFound
-		}
-		return nil, "", fmt.Errorf("engine: open conversation inputs: %w", err)
+		return nil, nil, "", err
 	}
 	defer root.Close()
 	info, err := root.Lstat(id)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > int64(maxImageBytes) {
-		return nil, "", store.ErrNotFound
+		return nil, nil, "", store.ErrNotFound
 	}
 	file, err := root.Open(id)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, "", store.ErrNotFound
+			return nil, nil, "", store.ErrNotFound
 		}
-		return nil, "", fmt.Errorf("engine: open image: %w", err)
+		return nil, nil, "", fmt.Errorf("engine: open image: %w", err)
 	}
-	var prefix [12]byte
-	n, err := file.ReadAt(prefix[:], 0)
-	mime := sniffImageMIME(prefix[:n])
-	if err != nil && !errors.Is(err, io.EOF) || mime == "" {
+	data, mediaType, err := verifiedInputBytes(file, info, threadID, id)
+	if err != nil {
 		_ = file.Close()
-		return nil, "", store.ErrNotFound
+		return nil, nil, "", err
 	}
-	return file, mime, nil
+	return file, data, mediaType, nil
 }
 
 func (e *Engine) removeInputImages(threadID string) {
 	dir := e.cfg.ThreadInputsDir(threadID)
-	if err := os.RemoveAll(dir); err != nil {
+	err := e.managedDirectory(dir, false)
+	if err == nil {
+		err = os.RemoveAll(dir)
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		e.log.Warn("could not remove pasted images", "thread", threadID, "err", err)
 	}
 }
@@ -368,18 +368,7 @@ func (e *Engine) schemaUser(row store.Message) (message *schema.Message) {
 	if len(row.Images) == 0 {
 		return schema.UserMessage(row.Content)
 	}
-	images := make([]ImageInput, 0, len(row.Images))
-	for _, ref := range row.Images {
-		data, mime, err := e.ReadInputImage(row.ThreadID, ref.ID)
-		if err != nil {
-			e.log.Warn("could not reload a pasted image", "thread", row.ThreadID, "image", ref.ID, "err", err)
-			continue
-		}
-		if ref.MIME != "" {
-			mime = ref.MIME
-		}
-		images = append(images, ImageInput{Name: ref.Name, MIME: mime, Data: data})
-	}
+	images := e.loadImageInputs(row.ThreadID, row.Images)
 	if len(images) == 0 {
 		return schema.UserMessage(row.Content)
 	}

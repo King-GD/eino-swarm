@@ -7,6 +7,7 @@ export interface ManagerPause {
   extendBy: number
   reason?: "workers_uncollected" | "classification_deferred"
   automaticResume?: boolean
+  pauseId?: string
   waitId?: string
   sourceSeq?: number
   /** The validated Stop decision, replayed from its actual stored receipt. */
@@ -87,8 +88,9 @@ export function parseIterationLimit(
     return undefined
   }
   if (!raw || typeof raw !== "object") return undefined
-  const body = raw as { limit?: unknown; extend_by?: unknown; reason?: unknown; automatic_resume?: unknown; wait_id?: unknown }
+  const body = raw as { limit?: unknown; extend_by?: unknown; reason?: unknown; automatic_resume?: unknown; wait_id?: unknown; continue_pause_id?: unknown }
   return { limit: num(body.limit), extendBy: num(body.extend_by),
+    ...(typeof body.continue_pause_id === "string" && body.continue_pause_id ? { pauseId: body.continue_pause_id } : {}),
     ...(body.reason === "workers_uncollected" ? {
       reason: "workers_uncollected" as const, automaticResume: body.automatic_resume === true,
       sourceSeq: ev.seq,

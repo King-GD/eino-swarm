@@ -23,8 +23,11 @@ export function persistPayload(
     if (!same(next[key], baseline[key])) Object.assign(patch, { [key]: next[key] })
   }
   if (!same(next.memory, baseline.memory)) {
-    const { auto_dream, ...rest } = next.memory
+    const { auto_dream, relevant_context, ...rest } = next.memory
     patch.memory = rest
+    if (relevant_context !== undefined && relevant_context !== baseline.memory.relevant_context) {
+      patch.memory.relevant_context = relevant_context
+    }
     if (auto_dream !== undefined && auto_dream !== baseline.memory.auto_dream) {
       patch.memory.auto_dream = auto_dream
     }

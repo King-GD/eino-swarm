@@ -2,6 +2,7 @@ package engine
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -365,13 +366,15 @@ func TestInvalidScopeWitnessDoesNotReplaceTheRealManagerCap(t *testing.T) {
 	active := e
 	defer func() { _ = active.Interrupt(th.ID) }()
 	pause := waitLive(t, sub, KindMaxIterations, 5*time.Second)
-	var body struct {
+	type capPause struct {
 		Reason string `json:"reason"`
 		Limit  int    `json:"limit"`
 		Extend int    `json:"extend_by"`
+		ID     string `json:"continue_pause_id"`
 	}
+	var body capPause
 	if err := json.Unmarshal([]byte(pause.Text), &body); err != nil || body.Reason != "iterations" || body.Limit != 1 || body.Extend != 1 || pause.TurnID != turn.ID ||
-		!e.Status(th.ID).AwaitingContinue || managers.Load() != 1 || checks.Load() != 4 {
+		body.ID == "" || !e.Status(th.ID).AwaitingContinue || e.Status(th.ID).ContinuePauseID != body.ID || managers.Load() != 1 || checks.Load() != 4 {
 		t.Fatalf("invalid candidate displaced the real cap: pause=%+v manager=%d classifier=%d error=%v", pause, managers.Load(), checks.Load(), err)
 	}
 	events, err := e.store.ListTurnEvents(turn.ID)
@@ -395,10 +398,17 @@ func TestInvalidScopeWitnessDoesNotReplaceTheRealManagerCap(t *testing.T) {
 		t.Fatalf("resume original capped turn: count=%d error=%v", n, err)
 	}
 	restored := waitLive(t, resumed, KindMaxIterations, 5*time.Second)
-	if restored.Text != pause.Text || restored.TurnID != turn.ID || managers.Load() != 1 || checks.Load() != 4 {
+	var restoredBody capPause
+	if err := json.Unmarshal([]byte(restored.Text), &restoredBody); err != nil ||
+		restoredBody.Reason != body.Reason || restoredBody.Limit != body.Limit || restoredBody.Extend != body.Extend ||
+		restoredBody.ID == "" || restoredBody.ID == body.ID || next.Status(th.ID).ContinuePauseID != restoredBody.ID ||
+		restored.TurnID != turn.ID || managers.Load() != 1 || checks.Load() != 4 {
 		t.Fatalf("replacement did not restore the original cap without relaunching work: pause=%+v manager=%d checks=%d", restored, managers.Load(), checks.Load())
 	}
-	if err := next.ContinueTurn(th.ID, true); err != nil {
+	if err := next.ContinueTurnTarget(th.ID, false, ContinueTarget{TurnID: turn.ID, PauseID: body.ID}); !errors.Is(err, ErrIdle) {
+		t.Fatalf("old pause could decide restored cap: %v", err)
+	}
+	if err := next.ContinueTurnTarget(th.ID, true, ContinueTarget{TurnID: turn.ID, PauseID: restoredBody.ID}); err != nil {
 		t.Fatal(err)
 	}
 	select {

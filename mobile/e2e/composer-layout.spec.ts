@@ -244,6 +244,26 @@ test("one model tap survives editor blur before the touch click after a failed t
   await expect(model).toHaveCount(0)
 })
 
+test("a picker press survives an unrelated pointer and settles on release elsewhere", async ({ page }) => {
+  await page.goto("/?mock=1&tick=0&history=streamed-agents")
+  const form = page.getByTestId("message-composer")
+  const editor = form.getByRole("textbox", { name: "消息", exact: true })
+  const model = form.getByRole("button", { name: "模型", exact: true })
+  const touch = { pointerId: 7, pointerType: "touch", isPrimary: true }
+  await editor.tap()
+  await model.dispatchEvent("pointerdown", touch)
+  await editor.blur()
+  await page.locator("body").dispatchEvent("pointercancel", { ...touch, pointerId: 9, pointerType: "pen" })
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+  await expect.soft(model).toBeVisible({ timeout: 1500 })
+  await editor.tap()
+  await model.dispatchEvent("pointerdown", touch)
+  await editor.blur()
+  await page.locator("body").dispatchEvent("pointerup", touch)
+  await expect(model).toHaveCount(0, { timeout: 1500 })
+  await expect(page.getByRole("dialog")).toHaveCount(0)
+})
+
 test("a managed model opens its details from the focused composer after a failed turn", async ({ page }) => {
   await page.goto("/?mock=1&tick=0&history=model-response-error&pc-models=managed")
   await page.getByRole("button", { name: "返回", exact: true }).tap()
@@ -440,7 +460,30 @@ test("selected answer keeps Add to chat near the highlight in WebKit", async ({ 
   await expect(action).toHaveCount(0)
   await select()
   await action.click()
-  await expect(page.getByTestId("quote-draft")).toHaveValue("Here is what changed:")
+  const quote = page.getByTestId("quote-draft")
+  await expect(quote).toHaveValue("Here is what changed:")
+  const editor = page.getByRole("textbox", { name: "消息", exact: true })
+  await editor.blur()
+  await quote.tap()
+  await quote.evaluate((node: HTMLTextAreaElement) => node.setSelectionRange(2, 2))
+  const form = page.getByTestId("message-composer")
+  const boundary = await page.evaluate(() => {
+    const viewport = window.visualViewport!
+    const height = Math.floor(viewport.height * 0.6)
+    Object.defineProperty(viewport, "height", { configurable: true, value: height })
+    viewport.dispatchEvent(new Event("resize"))
+    return height
+  })
+  await expect.poll(() => form.evaluate((node) => node.getBoundingClientRect().bottom), { timeout: 2000 }).toBeLessThanOrEqual(boundary)
+  await form.getByRole("button", { name: "模型", exact: true }).tap()
+  await page.getByRole("dialog", { name: "模型", exact: true }).getByRole("button", { name: "关闭", exact: true }).tap()
+  await expect(quote).toBeFocused()
+  await page.keyboard.insertText("!")
+  await expect(quote).toHaveValue("He!re is what changed:")
+  await expect(editor).toHaveValue("")
+  await quote.blur()
+  await expect(form.getByRole("button", { name: "模型", exact: true })).toHaveCount(0)
+  await expect.poll(() => form.evaluate((node) => node.getBoundingClientRect().bottom)).toBeGreaterThan(boundary)
 })
 
 test("older PC client tasks stay hidden from the phone inbox", async ({ page }) => {

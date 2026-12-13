@@ -67,7 +67,8 @@ func (e *Engine) CreateProject(name, systemPrompt, workdir string, memoryEnabled
 func (e *Engine) UpdateProject(id string, name, systemPrompt, workdir *string, memoryEnabled *bool) (*store.Project, error) {
 	e.workspaceMu.Lock()
 	defer e.workspaceMu.Unlock()
-	if _, err := e.store.GetProject(id); err != nil {
+	candidate, err := e.store.GetProject(id)
+	if err != nil {
 		return nil, err
 	}
 	fields := map[string]any{}
@@ -87,12 +88,16 @@ func (e *Engine) UpdateProject(id string, name, systemPrompt, workdir *string, m
 			return nil, err
 		}
 		fields["workdir"] = normalized
+		candidate.Workdir = normalized
 	}
 	if memoryEnabled != nil {
 		fields["memory_enabled"] = *memoryEnabled
 	}
+	if err := e.prepareProjectDirs(candidate); err != nil {
+		return nil, err
+	}
 	e.generations.Lock()
-	err := e.store.UpdateProject(id, fields)
+	err = e.store.UpdateProject(id, fields)
 	e.generations.Unlock()
 	if err != nil {
 		return nil, err
@@ -100,14 +105,7 @@ func (e *Engine) UpdateProject(id string, name, systemPrompt, workdir *string, m
 	if len(fields) > 0 {
 		e.markProjectsChanged()
 	}
-	updated, err := e.store.GetProject(id)
-	if err != nil {
-		return nil, err
-	}
-	if err := e.prepareProjectDirs(updated); err != nil {
-		return nil, err
-	}
-	return updated, nil
+	return e.store.GetProject(id)
 }
 
 // DeleteProject removes a project, its conversations and the directories zwai
@@ -153,7 +151,11 @@ func (e *Engine) DeleteProject(id string) error {
 	}
 	e.forgetProjectMemory(id)
 	dir := e.cfg.ProjectDir(p.ID)
-	if err := removeProjectFiles(dir, e.cfg.ProjectWorkspaceDir(p.ID)); err != nil {
+	err = e.managedDirectory(e.cfg.ProjectsDir(), false)
+	if err == nil {
+		err = removeProjectFiles(dir, e.cfg.ProjectWorkspaceDir(p.ID))
+	}
+	if err != nil && !os.IsNotExist(err) {
 		e.log.Warn("could not remove a project directory", "project", p.ID, "path", dir, "err", err)
 	}
 	return nil
@@ -380,6 +382,10 @@ func (pc *projectContext) memoryLive() bool {
 // in no project gets the shared skill library: the index in the prompt and
 // skill_view, with no notes and no write tools.
 func (e *Engine) projectContextFor(th *store.Thread) (*projectContext, error) {
+	return e.projectContextForQuery(th, "")
+}
+
+func (e *Engine) projectContextForQuery(th *store.Thread, query string) (*projectContext, error) {
 	if strings.TrimSpace(th.ProjectID) == "" {
 		return e.libraryLiveContext(), nil
 	}
@@ -399,6 +405,7 @@ func (e *Engine) projectContextFor(th *store.Thread) (*projectContext, error) {
 	settings := e.cfg.MemorySnapshot()
 	var snap memory.Snapshot
 	var skills []memory.SkillInfo
+	var related string
 	if p.MemoryEnabled && settings.Enabled {
 		mem := e.ProjectMemory(p.ID)
 		if snap, err = mem.Read(); err != nil {
@@ -415,10 +422,21 @@ func (e *Engine) projectContextFor(th *store.Thread) (*projectContext, error) {
 			if skills, err = mem.ListSkills(); err != nil {
 				e.log.Warn("could not list a project's skills", "project", p.ID, "err", err)
 			}
-			pc.workerText = memory.WorkerPromptSections(snap, skills, settings.IndexMax(), graphEnabled)
+			if settings.RelevantContext && strings.TrimSpace(query) != "" {
+				knowledge, readErr := mem.Knowledge()
+				if readErr != nil {
+					e.log.Warn("project knowledge unavailable", "project", p.ID, "err", readErr)
+				}
+				var facts []memory.RecallRecord
+				if graphEnabled {
+					facts = e.projectRecallRecords(p.ID)
+				}
+				skills, related = memory.RelevantContext(query, skills, settings.IndexMax(), knowledge, facts, settings.Limit())
+			}
+			pc.workerText = memory.WorkerPromptSections(snap, skills, settings.IndexMax(), graphEnabled) + related
 		}
 	}
-	pc.sections = memory.PromptSections(p.SystemPrompt, snap, skills, settings.IndexMax(), pc.memory != nil, graphEnabled)
+	pc.sections = memory.PromptSections(p.SystemPrompt, snap, skills, settings.IndexMax(), pc.memory != nil, graphEnabled) + related
 	e.attachExternalSkills(pc)
 	return pc, nil
 }
@@ -457,7 +475,7 @@ func (e *Engine) prepareProjectDirs(p *store.Project) error {
 		dirs = append(dirs, e.cfg.ProjectWorkspaceDir(p.ID))
 	}
 	for _, d := range dirs {
-		if err := os.MkdirAll(d, 0o700); err != nil {
+		if err := e.managedDirectory(d, true); err != nil {
 			return fmt.Errorf("engine: create %s: %w", d, err)
 		}
 	}

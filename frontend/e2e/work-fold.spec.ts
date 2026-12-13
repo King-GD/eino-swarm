@@ -70,6 +70,43 @@ test("opens adjacent thinking and tools from one completed process row", async (
   await expect(page.locator('[data-slot="process-rows"]')).toHaveCount(0)
 })
 
+test("Find bypasses hidden image bookkeeping and exposes the next visible match", async ({ page }, info) => {
+  await page.route(/\/api\/threads\/[^/]+\/log(?:\?|$)/, async (route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    const base = { thread_id: new URL(route.request().url()).pathname.split("/")[3], turn_id: "visible-work", agent_id: "manager", created_at: new Date().toISOString() }
+    body.events = [
+      { ...base, seq: 1, kind: "tool_call", text: 'generate_image({"prompt":"shared-marker"})', tool_call_id: "first" },
+      { ...base, seq: 2, kind: "tool_result", text: '{"ok":true}', tool_call_id: "first" },
+      { ...base, seq: 3, kind: "reasoning", text: "visible shared-marker" },
+      { ...base, seq: 4, kind: "tool_call", text: 'generate_image({"prompt":"another"})', tool_call_id: "second" },
+      { ...base, seq: 5, kind: "tool_result", text: '{ "ok": false, "code": "image_generation_failed" }', tool_call_id: "second" },
+      { ...base, seq: 6, kind: "agent_message", text: "Replay finished" },
+      { ...base, seq: 7, kind: "done", text: "Replay finished" },
+    ]
+    await route.fulfill({ response, json: body })
+  })
+  await freshConversation(page)
+  const transcript = page.getByTestId("transcript")
+  await expect(transcript.getByText("Replay finished")).toBeVisible()
+  await page.keyboard.press("ControlOrMeta+f")
+  const find = page.getByLabel("Find in conversation")
+  await find.fill("shared-marker")
+  await expect(transcript.getByTestId("thought-scroll")).toContainText("visible shared-marker")
+  await expect(page.getByTestId("conversation-find-count")).toHaveText("1 / 1 results")
+  const failed = transcript.getByRole("button", { name: /generate_image/ })
+  await expect(failed).toHaveAttribute("aria-invalid", "true")
+  await find.fill("image_generation_failed")
+  await expect(failed).toHaveAttribute("aria-expanded", "true")
+  const output = transcript.getByTestId("tool-output")
+  await expect(output).toContainText("image_generation_failed")
+  await expect(transcript.locator('[data-slot="process-rows"]')).toHaveCSS("opacity", "1")
+  await expect(output).toBeInViewport({ ratio: 1 })
+  await page.screenshot({ path: info.outputPath("failed-image-find.png") })
+  await find.press("Escape")
+  await expect(transcript.getByTestId("turn-process")).toHaveAttribute("aria-expanded", "false")
+})
+
 for (const kind of ["reasoning", "tool"] as const) {
   test(`opens a single ${kind} without an outer group`, async ({ page }, info) => {
     // Replay fixtures exercise the same reducer and controls as stored history.

@@ -20,6 +20,7 @@ func (e *Engine) BeginRestore() {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.startupRestoring = true
+	e.admissionEpoch++
 	e.restoreProgress = RestoreProgress{}
 }
 
@@ -60,8 +61,12 @@ func (e *Engine) StartupStatus() (string, RestoreProgress) {
 
 // RequireReady guards transport operations that mutate recovery inputs.
 func (e *Engine) RequireReady() error {
-	state, _ := e.StartupStatus()
-	if state == "restoring" {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.idleStopping {
+		return ErrEngineStopping
+	}
+	if e.startupRestoring {
 		return ErrRestoring
 	}
 	return nil

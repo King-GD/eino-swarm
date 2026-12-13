@@ -57,6 +57,12 @@ export function MemorySettings({
             />
           </Field>
         ) : null}
+        {memoryOn ? (
+          <Field query={query} label={t("settings.memory.relevantContext")} hint={t("settings.memory.relevantContextHint")}>
+            <Switch checked={settings.memory.relevant_context === true}
+              onCheckedChange={(relevant_context) => update({ relevant_context })} />
+          </Field>
+        ) : null}
         {reviewOn ? (
           <>
             <Field

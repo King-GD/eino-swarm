@@ -9,16 +9,17 @@ final class BindFlowTests: XCTestCase {
     let app = XCUIApplication()
     let source = "const char* title = \"<tag>\"; // note\nreturn 0;"
     let fence = "```cpp\n" + source + "\n```"
-    XCUIDevice.shared.appearance = .light
-    defer { XCUIDevice.shared.appearance = .light }
+    XCTAssertEqual(XCUIDevice.shared.appearance, .light)
     let copy = try enterCppFence(app, fence: fence)
     record(app, "cpp-fence-light-before-copy")
     copy.tap()
     // The outer collector must compare `simctl pbpaste` on this owned UDID
     // against source after the case, before shutdown. Runner reads can block.
     record(app, "cpp-fence-light-copied")
-    XCUIDevice.shared.appearance = .dark
-    // This getter records the request; only the captured frame proves appearance.
+    let deadline = ProcessInfo.processInfo.systemUptime + 8
+    while XCUIDevice.shared.appearance != .dark && ProcessInfo.processInfo.systemUptime < deadline {
+      RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+    }
     XCTAssertEqual(XCUIDevice.shared.appearance, .dark)
     RunLoop.current.run(until: Date().addingTimeInterval(1))
     XCTAssertTrue(app.staticTexts["cpp"].firstMatch.exists)

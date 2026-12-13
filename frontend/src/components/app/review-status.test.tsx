@@ -2,6 +2,9 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { emptyTranscript, reduceEvents } from "@/lib/transcript"
+import { graphAPI } from "@/lib/graph/api"
+import { parseReview } from "@/lib/transcript-review"
+import { reviewTraceMetadata } from "@/lib/review-diagnostics"
 import type { ReviewOutcome, SwarmEvent } from "@/lib/types"
 import { useApp } from "@/store/app"
 import { useTraceFocus } from "@/store/trace-focus"
@@ -21,6 +24,35 @@ beforeEach(() => {
 })
 
 describe("review status", () => {
+  it("matches review evidence by owner, turn and event only after opening the details", async () => {
+    const meta = useApp.getState().meta
+    const lookup = vi.spyOn(graphAPI, "taskRecords").mockResolvedValue({
+      owner_id: "thread", revision: 5, subjects: [], todos: [], total: 0, more: false,
+      links: [
+        { id: "match", from: "left", to: "right", rel: "ref", evidence: [{ thread_id: "thread", turn_id: "turn", seq: 7 }] },
+        { id: "wrong", from: "left", to: "right", rel: "ref", evidence: [{ thread_id: "thread", turn_id: "prior", seq: 7 }] },
+        { id: "missing", from: "left", to: "right", rel: "ref", evidence: [{ thread_id: "thread", turn_id: "turn", seq: 7, unavailable: true }] },
+      ],
+    })
+    try {
+      useApp.setState({ activeId: "thread", meta: { swarm: { graph: true } } as NonNullable<typeof meta> })
+      const review = parseReview({ thread_id: "thread", turn_id: "turn", seq: 10, kind: "memory_review",
+        text: JSON.stringify({ changed: true, notes: { add: 1 }, timing: { queue_us: 8, run_us: 12 }, evidence: [
+          { target: "skill_manage", sources: [7, -1], name: "hidden" }, { target: "memory", sources: [8] },
+        ] }) } as SwarmEvent)!
+      expect(reviewTraceMetadata(review)).toContain('"queue_us": 8')
+      expect(reviewTraceMetadata(review)).not.toContain("hidden")
+      render(<ReviewStatus outcome={review} turnId="turn" />)
+      expect(lookup).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole("button", { name: "View details" }))
+      expect(await screen.findByText("Work records citing the same event: match")).toBeVisible()
+      expect(screen.getByText("Notes · turn #8")).toBeVisible()
+    } finally {
+      lookup.mockRestore()
+      useApp.setState({ meta, activeId: undefined })
+    }
+  })
+
   it("opens committed additions, removals and replacements on demand and can close them", () => {
     render(<ReviewStatus outcome={{ changed: true, notes: { add: 1, replace: 1, remove: 1 }, changes: [
       { target: "memory", action: "replace", before: "Keep this condition\nPrevious preference", after: "Keep this condition\nUpdated preference" },

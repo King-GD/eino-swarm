@@ -16,7 +16,9 @@ uncertain tool effects for verification after recovery. Clients attach over loop
 steer, interrupt and answer. They do not open the database. Closing a window
 or leaving the terminal only drops that client's presence connection. The
 engine exits after the idle grace once no presence connection is held, the
-phone hub socket is down, and no turn is running. A host that is killed
+phone hub socket is down, and no engine work remains. Preparing admissions,
+terminal writes and data transfers retain the engine. Idle commit closes
+work and handoff admission before releasing the lease. A host that is killed
 releases `engine.lock`; the next shell takes it and resumes orphaned turns.
 
 `engine.json` is replaced atomically. A discovery reader can finish the old
@@ -109,6 +111,20 @@ phone drops the partial reply and waits for fresh PC metadata before allowing
 explicit resend. The same pair, task and data generation retain completed
 exchanges while the panel stays open.
 
+Before creating a conversation or changing a model, the paired composer
+reserves only the named uploads. It validates all images outside the staging
+lock, then resolves the destination. A failed check releases the reservation;
+an accepted batch leaves staging before the ordinary files are written.
+The PC validates image dimensions and decodes the first frame without
+re-encoding. A fresh opaque ID binds each saved input to its owner and bytes.
+Queue, history, edits, previews and OCR use the same read-time identity check.
+
+HTTP multipart, paired uploads and desktop peer pulls share the engine's
+`SaveUpload` writer. The engine opens the task's upload directory, creates
+an exclusive file and gives the adapter a writer. After close it checks the
+entry and both directory identities before inserting the attachment row.
+Rollback uses the original directory handle and checks file identity again.
+
 PC and paired phone use the same composer delivery rules. An ordinary send
 during an active turn queues the message with its uploaded files and image
 references. When that follow-up starts, the conversation model receives the
@@ -123,6 +139,9 @@ Failed-turn Retry on desktop, Web and paired phones enters the same engine
 admission path. Pairlink advertises the eligible turn on watch ready and live
 failure status. The phone sends the displayed turn ID back to the PC and
 updates its transcript on the stored `failure_continued` event.
+The desktop Retry acknowledgement preserves any newer pause, terminal or
+replacement turn it has received. Phone history replay tracks manager
+progress separately from the transcript's highest stored event.
 
 The paired phone's historical message editor opens the full saved input by
 conversation and event sequence over Pairlink, since the watch and history log
@@ -946,7 +965,10 @@ authorized image model and sends one nonstreaming request. The `generate_image`
 manager tool and leading `/image` command share that engine path. Stages are
 stored by the original turn and call. A completed stage publishes the media
 reference after the validated original bytes are saved under the thread's input
-tree. Reconnects replay the card. Paired phones read the pixels through bounded
+tree. New references include a SHA-256 digest of the encoded bytes. Recovery
+uses the existing event snapshot and the same media verification as export;
+legacy files without a digest are fully decoded. Reconnects replay the card.
+Paired phones read the pixels through bounded
 RPC chunks. Direct phone chat owns a separate request using its Mobile Bearer
 and persists the original bytes in IndexedDB.
 
@@ -975,7 +997,10 @@ file reads. Project and task names resolve uniquely, with archived tasks include
 one snapshot. Older history remains pageable through the sub-agent's
 `desktop_peer` operations. The sub-agent treats source content as evidence.
 
-`internal/peerfiles` stages a rooted source file during transfer. The acting
+`internal/peerfiles` stages a rooted source file during transfer. The source
+service binds file identity and block hashes to the requesting device and a
+fresh transfer ID. Each read verifies its blocks and checks that the transfer
+is still live. Release and service restart invalidate the ID. The acting
 engine verifies its size and SHA-256 before attaching the original bytes to the
 current local conversation. The sub-agent uses the permitted local work
 tools to produce results on the acting computer. Planning remains read-only.
@@ -1059,6 +1084,12 @@ opens and completion handlers by generation, including after component unmount.
 The hub WebSocket establishes the authenticated phone session. It keeps the
 binding current and carries encrypted fallback traffic. Native clients can
 negotiate a separate TLS 1.3 TCP socket for task traffic on the same LAN.
+After fallback, native phones request fresh candidates on that same session
+with capped backoff. A background offer leaves relay admission and its epoch
+unchanged. Only an idle phone initiates attachment; new calls wait until TLS
+is ready or the host fences the attempt. A route change refreshes the inbox
+or resumes the active watch. Expiring an unused offer releases its listeners
+without expiring the relay session.
 A drop paints a reconnect banner and retries the saved ticket. Pairing HTTP
 can succeed with a dead socket; redeem then
 returns `host offline`. `GET /api/remote/status` `online` follows that socket. Settings → Phone loads `GET /api/remote/bindings` when the page opens and does not show a pairing QR. While pairing is on
@@ -1680,6 +1711,11 @@ model SQL executes, using each table's actual destination/owner relationship.
 Predicates and parameters cannot change the binding. Standalone conversations
 keep an unscoped history reader; a missing bound project fails instead of
 falling back to that global view.
+Each bound reader checks the conversation's membership against the ownership
+tables inside its SQLite snapshot. A retained reader cannot keep its previous
+scope across a move. The store verifies live read starts, report requests and
+Registry inheritance against the inserted row and its owners before commit.
+The engine publishes only confirmed receipts.
 The tool response names each value in an object row and retains column order
 separately. Schema discovery describes canonical identity/source fields;
 arbitrary SQL labels do not acquire source authority. The engine formatter
@@ -1759,6 +1795,9 @@ against `search_chunks` and fuse the result with FTS by reciprocal rank fusion.
 The embedding provider and model together identify the vector space across the
 library. Changing that configuration rebuilds vectors in the background. The
 engine refreshes the index after conversation and transcript changes.
+SQLite triggers mark pending keyword documents in the source transaction.
+Both keyword query paths skip these IDs until a verified rebuild commits.
+Opening the store repairs missing FTS hooks, missing documents and pending IDs.
 `App.Shutdown` stops the worker before closing SQLite.
 
 ## A turn, end to end
@@ -1861,8 +1900,8 @@ engine refreshes the index after conversation and transcript changes.
    human-originated (`!GoalContinue && !ScheduleContinue && !ImplementPlan`).
    `report_schedule` fails unless `ScheduleContinue`; empty findings are
    quiet. `next_in_s` rearms an already-active interval, or a delay that
-   claim marked `done`, as recurring `every_s` under the same cap transaction
-   as create/resume. A report without an actual rearm returns
+   turn admission marked `done`, as recurring `every_s` under the same cap
+   transaction as create/resume. A report without an actual rearm returns
    `armed_this_turn:false` without a next-run time; `ok:true` accepts the
    report action and does not promise a future check.
    Before either thread-wake arming path, the engine resolves durable human
@@ -1927,6 +1966,14 @@ engine refreshes the index after conversation and transcript changes.
    launches. Goal-bearing restored scheduled turns validate the same binding
    through the shared entry gate; only an empty or identical binding is safe,
    and a conflicting claim must not be overwritten or finished as this turn's.
+   Automatic and manual one-shot fires reserve the schedule in memory during
+   preparation. The active schedule continues to occupy its slot. The turn
+   admission transaction rechecks the observed execution fields and writes the
+   consumed cadence, count, timestamp, bound run, turn and input together. A
+   late busy skip leaves an eligible wait due for the next idle tick. A
+   cancelled or paused row or changed execution fields refuse admission. If
+   the process exits before admission, the replacement can claim the armed
+   row once due. After admission, recovery keeps the bound run and turn IDs.
    Goal completion binds the exact current turn and claimed run. Its still-active
    claimed manager thread wake, or a manager wake armed by this turn, conflicts
    with completing the goal while it still points to that conversation;
@@ -2902,9 +2949,14 @@ and tagged onto the next send as `<selected_text>` / `<user_request>` so the
 model can tell a highlight from the instruction (`frontend/src/lib/quote.ts`,
 `frontend/src/lib/selection.ts`). When spoken output is enabled and ready, the
 same menu reads the settled selection through the shared player. On a Chinese
-interface, an English selection can also be translated with the open
-conversation's model. That call is tool-free and stays in the menu: it does
-not create a quote, turn, event, or follow-up (`POST /api/threads/:id/translation`).
+interface, an English selection can also be translated. Desktop, Web and
+paired phones capture nearby prose from the settled DOM range with
+`frontend/src/lib/selection-context.ts`. Only translation sends this context,
+through `POST /api/threads/:id/translation` or `translate_selection` on Pairlink.
+The engine selects a word or passage prompt and separates the selected text
+and both context fragments in the user message. The translation role or
+conversation model receives no tools. The result stays in the menu and
+creates no quote, turn, event or follow-up.
 The highlight wraps and stops at three
 lines (the rest is an ellipsis) so a long selection cannot stretch the
 composer or the sent bubble.
@@ -3033,6 +3085,17 @@ rendered by `MarqueeText`: a sweep while the work is in progress, a scroll if
 the line overflows, truncation once it is idle.
 
 ## Work graph
+
+Automatic recording reads one completed turn up to its durable manager
+terminal. The store groups call and result IDs by call identity, agent,
+generation and receipt scope, then fetches bodies by primary key. Manual
+history replay retains its cross-turn reader. Retry exhaustion leaves the
+source pending and logs the last cursor. No extra events index is required.
+
+Each digest handler keeps at most one rendered string. The store supplies a
+read stamp over the owner, revision and source state. Project HTTP polling
+also uses this stamp with the data generation. Both paths check the stamp
+again before retaining a new result. See [Digest](docs/GRAPH.md#digest).
 
 One graph kernel gives agents a shared record of what the work is about: a graph
 of **subjects** and **links** plus an ordered **to-do** list, available through
@@ -3186,7 +3249,10 @@ from `internal/engine/task_coordination.go`; workers keep the existing swarm-onl
 scheduled-wait state and resolves each real workspace. A message is an event in
 the recipient timeline with source conversation/turn metadata; the sender's tool
 receipt links that sequence to its own Trace. Persistence and broadcast share the
-same sequencing lock as normal events. Only after a successful store write does
+same sequencing lock as normal events. `internal/store/task_inbox.go` checks
+the source turn, active conversations and inserted payload together for live
+sends. It reads inbox pages and verifies cursor advancement in one transaction.
+Only after a successful store write does
 an active registry queue a system notice to read the inbox at its next boundary.
 The notice contains no peer body. Bodies are untrusted data returned by the inbox
 tool, not human steering, permissions or resource locks. Reading advances the
@@ -3194,7 +3260,8 @@ thread's durable cursor monotonically without changing conversation activity;
 explicit cursors allow recovery/rereading. A history rewrite also retracts a
 cursor into removed events in the same transaction, preserving reads after restart.
 Idle recipients are not woken, human waits are not answered, and late system
-notices never become new human turns. Desktop and phone show a source-labelled
+notices never become new human turns. Incoming task messages keep their event
+identity outside folded work and quiet checks. Desktop and phone show a source-labelled
 notice, preserving clipped phone text and the original host event. `C-021`
 defines the receipt, acknowledgement and lifecycle boundaries.
 
@@ -3228,6 +3295,11 @@ The workspace is a working-directory anchor, not a permissions boundary:
 `exec` runs as the user, and absolute paths work.
 That is the "Full access" model, stated plainly in the UI rather than implied.
 
+Project edits prepare required managed directories before the database update.
+The PC form sends only fields changed from its opening snapshot. A manager
+description write checks the turn origin, ownership and previous text in SQL,
+then invalidates the same project-list revision as a manual edit before replying.
+
 A project's memory is kept here rather than in the working directory so it does
 not change a repository as a side effect of a turn. `skill_view` opens learned
 skills from the memory tree. User-installed packages live separately under
@@ -3244,6 +3316,15 @@ deletion preserves user-selected workdirs and task roots still owned by other
 conversations, even when those roots are physically under the deleted project.
 
 ## Project distillation
+
+The optional retrieval path runs separately from distillation. When a project
+turn builds its context, `internal/memory` selects complete paragraphs from
+the human-edited knowledge file and ranks the tail of the skill index.
+`internal/engine/project_recall.go` admits only versioned project records with
+resolvable sources in the recent explicit merges. A 250 ms database deadline
+bounds the optional graph lookup. A failed lookup omits that input. The
+manager and worker prompt builders share the selection, which requires no
+extra model call. Reconstruction uses the stored turn request.
 
 Manual Distill shares the Memory reviewer and per-project review queue. A
 host-owned read snapshot maps reviewer handles to original history records.
@@ -3326,10 +3407,15 @@ will ignore.
   paths and two download paths. Loading a local URL keeps one.
 - **No hardcoded model or endpoint anywhere.** They come from config; `OPENAI_*`
   only seeds blank fields on first run.
-- **Same-origin only.** No CORS headers: a permissive policy on a loopback port
-  is how another tab reads your conversations.
+- **Same-origin only.** HTTP writes and PTY upgrades share the serialized
+  loopback origin check. The server emits no CORS headers. The listener
+  address, including an inherited socket, controls whether the engine offers
+  the desktop browser and file-manager actions.
 - **The turn id is the debug handle.** Every event and model call carries it, the
   UI shows it, and `zwai trace <id>` reconstructs the run from it.
+  The CLI and HTTP share a per-turn store transaction. Diagnostic copies
+  use `Event.DiagnosticText` before JSON output, CLI formatting or phone
+  clipping. Recovery can still read the original event.
 - **One motion vocabulary.** Durations and easings are `@theme` tokens in
   `frontend/src/index.css` (90 ms press, 140 ms fast, 200 ms base, 280 ms
   slow; one out, in-out and in curve), with the same names in
@@ -3574,6 +3660,14 @@ The server owns current account/Key/tool authorization. Neither renderer nor
 model receives the Host credential or the user's default Gateway Key.
 For a Gateway `504 fetch_timeout`, the Desktop tool returns a sanitized result
 under the same function call ID and the agent can continue the model turn.
+
+Cloud page reads strip the text directive from the destination before the
+Desktop Web request. A single URL-encoded text literal may select a passage
+that would otherwise fall between the standard head and tail cuts. The client
+retains context around the first exact, case-sensitive occurrence in returned
+Markdown, within the existing tool budget. The output marks gaps. A missing
+passage in a truncated result cannot prove absence from the document. This
+does not change tool arguments in conversation history or the local executor.
 
 The PC global preference defaults to automatic account/cloud or anonymous/local.
 Each conversation can override it. New turns capture the selected preference

@@ -111,10 +111,25 @@ func (s *Server) getProjectGraph(c *gin.Context) {
 	if !ok {
 		return
 	}
-	view, err := s.engine.ReadProjectGraph(c.Request.Context(), c.Param("id"), q)
+	ctx, projectID := c.Request.Context(), c.Param("id")
+	var tag string
+	if c.Request.URL.RawQuery == "preview=1" {
+		tag, _ = s.engine.ProjectGraphTag(ctx, projectID)
+		if tag != "" && c.GetHeader("If-None-Match") == tag {
+			c.Header("ETag", tag)
+			c.Status(http.StatusNotModified)
+			return
+		}
+	}
+	view, err := s.engine.ReadProjectGraph(ctx, projectID, q)
 	if err != nil {
 		s.fail(c, err)
 		return
+	}
+	if tag != "" {
+		if current, err := s.engine.ProjectGraphTag(ctx, projectID); err == nil && current == tag {
+			c.Header("ETag", tag)
+		}
 	}
 	c.JSON(http.StatusOK, view)
 }

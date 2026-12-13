@@ -106,6 +106,7 @@ func seed(t *testing.T) seeded {
 		t.Fatal(err)
 	}
 	writeText(t, filepath.Join(cfg.ProjectMemoryDir(project.ID), "MEMORY.md"), "memory-alpha")
+	writeText(t, filepath.Join(cfg.ProjectMemoryDir(project.ID), "KNOWLEDGE.md"), "separate facts\n\nsecond paragraph")
 	writeText(t, filepath.Join(cfg.ProjectMemoryDir(project.ID), "skills", "local", "SKILL.md"), "project-skill")
 	writeText(t, filepath.Join(cfg.ProjectDir(project.ID), "installed-skills", "demo", "SKILL.md"), "installed-skill")
 	writeText(t, filepath.Join(cfg.ProjectDir(project.ID), "knowledge", "schema.yaml"), knowledgeSchemaFixture)
@@ -320,6 +321,7 @@ func assertRestored(t *testing.T, dir string, src seeded, full bool) {
 	}
 	for _, pair := range [][2]string{
 		{filepath.Join(cfg.ProjectMemoryDir(src.project.ID), "MEMORY.md"), "memory-alpha"},
+		{filepath.Join(cfg.ProjectMemoryDir(src.project.ID), "KNOWLEDGE.md"), "separate facts\n\nsecond paragraph"},
 		{filepath.Join(cfg.ProjectMemoryDir(src.project.ID), "skills", "local", "SKILL.md"), "project-skill"},
 		{filepath.Join(cfg.ProjectDir(src.project.ID), "installed-skills", "demo", "SKILL.md"), "installed-skill"},
 		{filepath.Join(cfg.ProjectDir(src.project.ID), "knowledge", "schema.yaml"), knowledgeSchemaFixture},
@@ -464,6 +466,9 @@ func TestProjectBackupAddsAndReplaceKeepsTheExternalDirectory(t *testing.T) {
 	}
 	if readText(t, filepath.Join(destCfg.ProjectMemoryDir(src.project.ID), "MEMORY.md")) != "memory-alpha" {
 		t.Fatal("added project memory missing")
+	}
+	if readText(t, filepath.Join(destCfg.ProjectMemoryDir(src.project.ID), "KNOWLEDGE.md")) != "separate facts\n\nsecond paragraph" {
+		t.Fatal("added project lost its separate knowledge document")
 	}
 	knowledgeDir := filepath.Join(destCfg.ProjectDir(src.project.ID), "knowledge")
 	knowledgePage := filepath.Join(knowledgeDir, "pages", "entries", "entry-one.md")

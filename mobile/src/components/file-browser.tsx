@@ -61,6 +61,7 @@ export function FileBrowser({ link, threadId, onClose, status, running, covered 
   const [hits, setHits] = useState<{ query: string; files: WorkspaceFile[] } | null>(null)
   const [searchError, setSearchError] = useState("")
   const listedGeneration = useRef(0)
+  const listingSignal = useRef<AbortSignal | undefined>(undefined)
   const loadingDirs = useRef(new Set<string>())
   const [selected, setSelected] = useState<FileSelection | null>(null)
   const [choices, setChoices] = useState<{ paths: string[]; location: FileLocation }>()
@@ -78,27 +79,32 @@ export function FileBrowser({ link, threadId, onClose, status, running, covered 
     if (quickPath) return
     const generation = ++listedGeneration.current
     loadingDirs.current.clear()
-    let active = true
+    const controller = new AbortController()
+    const { signal } = controller
+    listingSignal.current = signal
     setLoading(true)
     setError("")
     setListings({})
     setOpen(new Set())
-    void listWorkspaceView(link, threadId, "", "", { scope }).then(async ({ files, view }) => {
-      if (!active || listedGeneration.current !== generation) return
+    void listWorkspaceView(link, threadId, "", "", { scope }, signal).then(async ({ files, view }) => {
+      if (signal.aborted || listedGeneration.current !== generation) return
       setFileView(view)
       setListings({ "": files })
       if (scope === "task" && view?.isolated && files.some((entry) => entry.path === "results" && entry.dir)) {
         setOpen(new Set(["results"]))
-        const results = await listWorkspaceView(link, threadId, "results", "", { scope, root: view.root })
-        if (!active || listedGeneration.current !== generation) return
+        const results = await listWorkspaceView(link, threadId, "results", "", { scope, root: view.root }, signal)
+        if (signal.aborted || listedGeneration.current !== generation) return
         setListings((current) => ({ ...current, results: results.files }))
       }
     }).catch((cause: unknown) => {
-      if (active && listedGeneration.current === generation) setError(fileFailure(cause))
+      if (!signal.aborted && listedGeneration.current === generation) setError(fileFailure(cause))
     }).finally(() => {
-      if (active && listedGeneration.current === generation) setLoading(false)
+      if (!signal.aborted && listedGeneration.current === generation) setLoading(false)
     })
-    return () => { active = false }
+    return () => {
+      listedGeneration.current++
+      controller.abort()
+    }
   }, [link, threadId, revision, scope, quickPath])
 
   useEffect(() => {
@@ -134,21 +140,22 @@ export function FileBrowser({ link, threadId, onClose, status, running, covered 
       setSearchError("")
       return
     }
-    let active = true
+    const controller = new AbortController()
+    const { signal } = controller
     setHits(null)
     setSearchError("")
     const timer = window.setTimeout(() => {
-      void listWorkspaceView(link, threadId, "", needle, { scope, root }).then(({ files }) => {
-        if (!active) return
+      void listWorkspaceView(link, threadId, "", needle, { scope, root }, signal).then(({ files }) => {
+        if (signal.aborted) return
         setHits({ query: needle, files })
       }).catch((cause: unknown) => {
-        if (!active) return
+        if (signal.aborted) return
         setHits(null)
         setSearchError(fileFailure(cause))
       })
     }, 200)
     return () => {
-      active = false
+      controller.abort()
       window.clearTimeout(timer)
     }
   }, [link, threadId, query, revision, scope, root, loading])
@@ -247,7 +254,7 @@ export function FileBrowser({ link, threadId, onClose, status, running, covered 
     if (Object.prototype.hasOwnProperty.call(listings, path) || loadingDirs.current.has(path)) return
     loadingDirs.current.add(path)
     const generation = listedGeneration.current
-    void listWorkspaceView(link, threadId, path, "", location).then(({ files }) => {
+    void listWorkspaceView(link, threadId, path, "", location, listingSignal.current).then(({ files }) => {
       if (listedGeneration.current !== generation) return
       setListings((current) => ({ ...current, [path]: files }))
     }).catch((cause: unknown) => {

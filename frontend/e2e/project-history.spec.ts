@@ -3,7 +3,7 @@ import { writeFile } from "node:fs/promises"
 import { randomUUID } from "node:crypto"
 
 import { startProjectHistoryFixture } from "./project-history-fixture"
-import { composer, waitForIdle } from "./session"
+import { composer, expandTurnProcess, waitForIdle } from "./session"
 
 type Event = { kind: string; text?: string; tool_call_id?: string; thread_id?: string; turn_id?: string; seq?: number }
 type Trace = { turn: { id: string; thread_id: string; status: string; final: string; error?: string }; events: Event[]; llm_calls: { agent_id: string; err?: string }[] }
@@ -122,8 +122,9 @@ test(`a project ${menu ? "uses its history menu and an unfiltered query for" : r
     for (const text of sourceTexts) await expect(transcript).toContainText(text)
     await expect(transcript).not.toContainText(foreignText)
     for (const sourceID of sourceIDs) await expect(transcript).toContainText(sourceID)
-    const fold = transcript.getByTestId("work-fold")
-    if (await fold.count()) await fold.first().click()
+    // The live work panel is replaced by a completed process disclosure.
+    // Wait for that durable toggle before acting on its tool rows.
+    await expandTurnProcess(transcript.getByTestId("turn-process"))
     const queryRows = transcript.getByRole("button", { name: /^query_history/ })
     await expect(queryRows).toHaveCount(queryCount)
     await expect(queryRows.first()).toContainText("Inspect history schema")

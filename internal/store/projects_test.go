@@ -56,6 +56,32 @@ func TestCanceledProjectReadsLeaveTheStoreAvailableToOtherRequests(t *testing.T)
 	}
 }
 
+func TestProjectDescriptionRejectsNonChatOrigins(t *testing.T) {
+	for name, turn := range map[string]*Turn{
+		"goal": {GoalContinue: true}, "scheduled": {ScheduleRunID: "run"},
+		"continuation": {ScheduleContinue: true}, "replay": {GraphReplay: true}, "image": {ImageCommand: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			database := openTestStore(t)
+			project := &Project{Name: "Current", SystemPrompt: "original"}
+			if err := database.CreateProject(project); err != nil {
+				t.Fatal(err)
+			}
+			thread := &Thread{ProjectID: project.ID, Title: "Scope"}
+			if err := database.CreateThread(thread); err != nil {
+				t.Fatal(err)
+			}
+			turn.ThreadID, turn.ProjectID = thread.ID, project.ID
+			if err := database.CreateTurn(turn); err != nil {
+				t.Fatal(err)
+			}
+			if err := database.UpdateProjectDescriptionForTurn(context.Background(), project.ID, turn.ID, project.SystemPrompt, "replacement"); !errors.Is(err, ErrProjectDescriptionConflict) {
+				t.Fatalf("unexpected write result: %v", err)
+			}
+		})
+	}
+}
+
 func TestProjectDescriptionWriteRequiresCurrentSnapshotAndTurn(t *testing.T) {
 	s := openTestStore(t)
 	project := &Project{Name: "Operations", SystemPrompt: "initial", MemoryEnabled: true}

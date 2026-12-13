@@ -77,6 +77,9 @@ func TestReviewRunsAfterADoneTurnAndIsTraceable(t *testing.T) {
 	ev := waitForReview(t, e, turn.ID)
 
 	outcome := decodeReview(t, ev)
+	if outcome.Timing == nil || outcome.Timing.QueueUS < 0 || outcome.Timing.RunUS <= 0 {
+		t.Fatalf("automatic review lacked queue and execution measurements: %+v", outcome.Timing)
+	}
 	if outcome.Err != "" {
 		t.Fatalf("the review failed: %s", outcome.Err)
 	}

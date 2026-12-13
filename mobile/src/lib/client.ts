@@ -476,12 +476,11 @@ export class DeviceLink {
     const watch = req.op === OpWatch || req.op === OpUnwatch
     if (watch) this.desiredWatch = this.watchInFlight = req.id
     try {
-      if (GATEWAY_UPDATE_OPS.has(req.op)) {
-        const wait = this.lan?.relayForSystemUpdate()
-        if (wait) await waitForRPCPath(wait, signal)
-      }
+      const update = GATEWAY_UPDATE_OPS.has(req.op)
       // Ready callbacks can start another handover before a suspended caller runs.
-      for (let wait = this.lan?.whenReady(); wait; wait = this.lan?.whenReady()) {
+      for (;;) {
+        const wait = update ? this.lan?.relayForSystemUpdate() : this.lan?.whenReady()
+        if (!wait) break
         await waitForRPCPath(wait, signal)
       }
       if (signal?.aborted) throw new DOMException("Aborted", "AbortError")
@@ -553,13 +552,14 @@ export class DeviceLink {
     if (!this.lanAdapter) return
     const lan = new LANTransport(this.lanAdapter, {
       relay: raw => this.sendRelay(raw),
+      idle: () => this.pending.size === 0,
       directResponse: resp => deliverResponse(this.pending, resp, this.onPush),
       receipt: control => this.readWriteReceipt(control),
       onFence: () => this.setPath("reconnecting"),
       onPath: (path, recovered) => {
         this.setPath(path)
         if (!recovered) return
-        this.resumeAfterDirectLoss(lan)
+        if (path === "relay") this.resumeAfterDirectLoss(lan)
         if (this.alive() && !this.watchInFlight) this.onRouteRecovered?.()
       },
       onUnavailable: () => this.drop(new LinkFault("offline", "network")),

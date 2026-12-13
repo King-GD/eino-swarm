@@ -849,13 +849,11 @@ func TestFireDueOnAClosedStoreIsANoop(t *testing.T) {
 	e.fireDueSchedules()
 	e.skipBusy(*sch, spec, clk.Now(), th.ID)
 	e.startScheduledTurn(*sch, spec, clk.Now(), th.ID)
-	e.advanceAfterSkip(*sch, spec, clk.Now())
 	delaySpec, err := parseScheduleSpec(90, 0, "", e.cfg.Swarm.ScheduleMinInterval())
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.advanceAfterSkip(*sch, delaySpec, clk.Now())
-	e.advanceAfterFire(*sch, spec, clk.Now())
-	e.advanceAfterFire(*sch, delaySpec, clk.Now())
+	e.skipBusy(*sch, delaySpec, clk.Now(), th.ID)
+	e.startScheduledTurn(*sch, delaySpec, clk.Now(), th.ID)
 	e.fireStandalone(*sch, spec, clk.Now())
 }

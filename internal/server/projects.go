@@ -201,6 +201,39 @@ func (s *Server) memoryViewOf(p *store.Project) (memoryView, error) {
 	}, nil
 }
 
+func (s *Server) projectKnowledge(c *gin.Context) {
+	project, ok := s.project(c)
+	if !ok {
+		return
+	}
+	var document memory.Knowledge
+	var err error
+	if c.Request.Method == http.MethodPut {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 6*memory.MaxKnowledgeBytes+1024)
+		var input struct {
+			Rev  string  `json:"rev"`
+			Text *string `json:"text"`
+		}
+		if c.ShouldBindJSON(&input) != nil || input.Text == nil || input.Rev == "" {
+			badRequest(c, "knowledge requires text and revision")
+			return
+		}
+		document, err = s.engine.SaveProjectKnowledge(project.ID, input.Rev, *input.Text)
+	} else {
+		document, err = s.engine.ProjectMemory(project.ID).Knowledge()
+	}
+	switch {
+	case errors.Is(err, memory.ErrConflict):
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "conflict"})
+	case errors.Is(err, memory.ErrKnowledgeFormat):
+		badRequest(c, "%s", err)
+	case err != nil:
+		s.fail(c, err)
+	default:
+		c.JSON(http.StatusOK, document)
+	}
+}
+
 type putMemoryRequest struct {
 	Text string `json:"text"`
 	// Rev is the snapshot the editor loaded. A write against a stale one is

@@ -49,6 +49,22 @@ const tool = block({
 const answer = block({ id: "a", kind: "answer", text: "here is the result", seq: 4 })
 
 describe("isOmittedBlock", () => {
+  it("keeps image activity until settlement and counts only its actual failure row", () => {
+    const pending = { ...tool, tool: { ...tool.tool!, name: "generate_image", pending: true } }
+    const settled = (result: string) => ({ ...pending, tool: { ...pending.tool, pending: false, result } })
+    expect(workTickerFrames([pending], true)[0]).toMatchObject({ pending: true })
+    expect(isOmittedBlock(pending)).toBe(false)
+    for (const result of ['{"ok":true}', '{"detail":{"ok":false}}', '{"ok":"false"}']) {
+      expect(foldTurnItems([settled(result)], "user")).toEqual([])
+    }
+    for (const result of ['{ "ok": false }', "Error: unavailable"]) {
+      const failure = settled(result)
+      expect(isOmittedBlock(failure)).toBe(false)
+      expect(workFoldStats([thought, failure])).toMatchObject({ tools: 1, failed: true })
+      expect(workTickerFrames([failure], true)[0]).toMatchObject({ kind: "returned", failed: true })
+    }
+  })
+
   it("drops registry bookkeeping the chat never showed", () => {
     expect(
       isOmittedBlock(

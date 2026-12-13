@@ -183,6 +183,9 @@ export interface SkillTidyReport {
 /** The payload of a `memory_review` event: what the post-turn review decided
  *  to keep. `changed: false` is the common case and shows nothing. */
 export interface ReviewOutcome {
+  evidence?: { target: "memory" | "skill_manage"; sources: number[] }[]
+  evidenceThread?: string
+  timing?: { queue_us: number; run_us: number }
   stale_candidates?: string[]
   changed: boolean
   stop_reason?: "completed" | "iteration_limit" | "proposal_missing" | "error"
@@ -305,6 +308,8 @@ export interface Followup {
   created_at: string
 }
 
+export type ContinueTarget = { turnId: string; pauseId: string }
+
 export interface ThreadStatus {
   thread_id?: string
   running: boolean
@@ -320,6 +325,7 @@ export interface ThreadStatus {
   /** True while the manager is paused at its tool-round cap waiting for the
    *  human to extend the turn. Still `running`. */
   awaiting_continue?: boolean
+  continue_pause_id?: string
   /** True while ask_user is blocked waiting for the human. Still `running`. */
   awaiting_answer?: boolean
   /** True while auto-compact is rewriting the next prompt. Still `running`.

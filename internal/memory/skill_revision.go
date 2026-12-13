@@ -63,8 +63,6 @@ func (s *Store) RestoreSkillRevision(name, expectedDocument, previousDocument st
 	if current != expectedDocument {
 		return Change{}, false, ErrSkillRevisionConflict
 	}
-	// The atomic writer uses a fixed sibling temporary name. Any existing
-	// entry makes it ambiguous, including dangling links and hard links.
 	if _, err := os.Lstat(path + ".tmp"); err == nil {
 		return Change{}, false, errUnsafeSkillRevisionPath
 	} else if !errors.Is(err, os.ErrNotExist) {

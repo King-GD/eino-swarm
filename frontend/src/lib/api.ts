@@ -3,10 +3,12 @@ import { readSSE } from "./api-event-stream"
 import { desktopProcessID, desktopShell } from "./shell"
 import { readLocalePref, resolveLocale, t } from "./i18n"
 import type { DeliveryMode, InsertMode } from "./delivery-mode"
+import type { SelectionContext } from "./selection-context"
 import type { SelectedMessageRef } from "./selection"
 
 import type {
   Attachment,
+  ContinueTarget,
   FileEntry,
   FileLocation,
   FileView,
@@ -233,10 +235,10 @@ async function requestResponse(path: string, init?: RequestInit): Promise<Respon
   return res
 }
 
-function translateSelection(id: string, text: string, signal: AbortSignal): Promise<{ text: string }> {
+function translateSelection(id: string, text: string, signal: AbortSignal, context?: SelectionContext): Promise<{ text: string }> {
   return request<{ text: string }>(`/api/threads/${id}/translation`, {
     method: "POST",
-    body: JSON.stringify({ text }),
+    body: JSON.stringify({ text, context }),
     signal,
   })
 }
@@ -597,6 +599,9 @@ export const api = {
     request<{ memory: ProjectMemory }>(`/api/projects/${projectId}/memory`).then(
       (r) => r.memory,
     ),
+  projectKnowledge: (projectId: string, document?: { text: string; rev: string }) =>
+    request<{ text: string; rev: string }>(`/api/projects/${encodeURIComponent(projectId)}/memory/knowledge`,
+      document ? { method: "PUT", body: JSON.stringify(document) } : {}),
   saveMemory: (projectId: string, text: string, rev?: string, orderedRewrite?: boolean) =>
     request<{ memory: MemoryEntries }>(`/api/projects/${projectId}/memory`, {
       method: "PUT",
@@ -815,10 +820,10 @@ export const api = {
     request<{ interrupted: boolean }>(`/api/threads/${id}/interrupt`, {
       method: "POST",
     }),
-  continueTurn: (id: string, proceed: boolean) =>
+  continueTurn: (id: string, proceed: boolean, target?: ContinueTarget) =>
     request<{ continued: boolean }>(`/api/threads/${id}/continue`, {
       method: "POST",
-      body: JSON.stringify({ continue: proceed }),
+      body: JSON.stringify({ continue: proceed, expected_turn_id: target?.turnId, continue_pause_id: target?.pauseId }),
     }),
   answerTurn: (
     id: string,

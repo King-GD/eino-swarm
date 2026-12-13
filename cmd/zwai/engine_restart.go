@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/LubyRuffy/eino-swarm/internal/engine"
 	"github.com/LubyRuffy/eino-swarm/internal/lease"
 )
 
@@ -71,8 +73,12 @@ func requestEngineHandoff(ctx context.Context, base string) (bool, error) {
 	if resp.StatusCode != http.StatusOK {
 		var failure struct {
 			Error string `json:"error"`
+			Code  string `json:"code"`
 		}
 		_ = json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&failure)
+		if resp.StatusCode == http.StatusServiceUnavailable && failure.Code == "engine_stopping" {
+			return false, engine.ErrEngineStopping
+		}
 		detail := strings.Join(strings.Fields(failure.Error), " ")
 		if len(detail) > 512 {
 			detail = detail[:512]
@@ -94,6 +100,37 @@ func requestEngineHandoff(ctx context.Context, base string) (bool, error) {
 	}
 	log.Printf("saved %d conversation(s), %d/%d worker checkpoint(s)", status.Threads, status.Checkpointed, status.Workers)
 	return false, nil
+}
+
+// waitEngineDeparture never signals a holder that is already leaving. A
+// different process may reuse its URL, so compare the validated lease identity.
+func waitEngineDeparture(ctx context.Context, dir string, holder lease.Record, mock bool) error {
+	poll := time.NewTicker(50 * time.Millisecond)
+	defer poll.Stop()
+	for {
+		if err := engineContextError(ctx); err != nil {
+			return err
+		}
+		rec, err := lease.DiscoverContext(ctx, dir, mock)
+		if cause := engineContextError(ctx); cause != nil {
+			return cause
+		}
+		if errors.Is(err, lease.ErrMockMismatch) {
+			return err
+		}
+		if errors.Is(err, lease.ErrNotRunning) || (rec.PID > 0 && !sameLeaseHolder(rec, holder)) {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+		case <-poll.C:
+		}
+	}
+}
+
+func sameLeaseHolder(first, second lease.Record) bool {
+	return first.PID == second.PID && first.StartedAt.Equal(second.StartedAt) &&
+		first.Version == second.Version && first.Dev == second.Dev && first.Ino == second.Ino
 }
 
 // The old engine can spend most of its budget in one pending tool. Keep the

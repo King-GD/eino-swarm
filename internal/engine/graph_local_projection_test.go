@@ -113,7 +113,7 @@ func TestAutomaticGraphProjectionResumesAfterAPageTimesOut(t *testing.T) {
 	}
 	var queryCount atomic.Int32
 	if err := e.store.DB().Callback().Row().Before("gorm:row").Register("test:local-projection-page-timeout", func(tx *gorm.DB) {
-		if strings.Contains(tx.Statement.SQL.String(), "peer.tool_call_id") && queryCount.Add(1) == 2 {
+		if strings.Contains(tx.Statement.SQL.String(), "WITH receipt_pairs") && queryCount.Add(1) == 2 {
 			<-tx.Statement.Context.Done()
 		}
 	}); err != nil {
@@ -255,7 +255,7 @@ func TestAutomaticGraphProjectionBoundsRetryWithoutProgress(t *testing.T) {
 	e, turn := newPendingGraphLocalFixture(t)
 	var queries atomic.Int32
 	if err := e.store.DB().Callback().Row().Before("gorm:row").Register("test:local-graph-page-timeout", func(tx *gorm.DB) {
-		if strings.Contains(tx.Statement.SQL.String(), "peer.tool_call_id") {
+		if strings.Contains(tx.Statement.SQL.String(), "WITH receipt_pairs") {
 			queries.Add(1)
 			_ = tx.AddError(context.DeadlineExceeded)
 		}

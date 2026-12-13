@@ -51,6 +51,7 @@ describe("next-step suggestions", () => {
     expect(predictionsEnabled(false)).toBe(false)
     expect(predictionToInsert("", "  next  ")).toBe("next")
     expect(predictionToInsert("typed", "next")).toBeNull()
+    expect(predictionToInsert(" \n\t", "next")).toBeNull()
     expect(predictionToInsert("", "  ")).toBeNull()
 
     const current: ComposerPrediction = { items: ["older"], text: "older", turnId: "tn_0" }

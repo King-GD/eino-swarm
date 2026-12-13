@@ -53,12 +53,14 @@ func TestSideChatRejectsInvalidRequestsAtHTTPBoundary(t *testing.T) {
 		status int
 		code   string
 	}{
-		{"malformed", "{", "", http.StatusBadRequest, "invalid_side_chat"},
-		{"trailing", `{"question":"hello"} null`, "", http.StatusBadRequest, "invalid_side_chat"},
-		{"empty", `{"question":"  "}`, "", http.StatusBadRequest, "invalid_side_chat"},
-		{"oversized", `{"question":"` + strings.Repeat("x", 384<<10) + `"}`, "", http.StatusRequestEntityTooLarge, "invalid_side_chat"},
-		{"invalid history", `{"question":"hello","history":[{"question":"a"}]}`, "", http.StatusBadRequest, "invalid_side_chat"},
-		{"incomplete model selection", `{"question":"hello","model":"chosen"}`, "", http.StatusBadRequest, "invalid_side_chat"},
+		{"malformed", "{", h.srv.URL, http.StatusBadRequest, "invalid_side_chat"},
+		{"trailing", `{"question":"hello"} null`, h.srv.URL, http.StatusBadRequest, "invalid_side_chat"},
+		{"empty", `{"question":"  "}`, h.srv.URL, http.StatusBadRequest, "invalid_side_chat"},
+		{"oversized", `{"question":"` + strings.Repeat("x", 384<<10) + `"}`, h.srv.URL, http.StatusRequestEntityTooLarge, "invalid_side_chat"},
+		{"invalid history", `{"question":"hello","history":[{"question":"a"}]}`, h.srv.URL, http.StatusBadRequest, "invalid_side_chat"},
+		{"incomplete model selection", `{"question":"hello","model":"chosen"}`, h.srv.URL, http.StatusBadRequest, "invalid_side_chat"},
+		// An explicitly empty Origin is different from an omitted header.
+		{"empty origin", "{", "", http.StatusForbidden, ""},
 		{"foreign origin", `{"question":"hello"}`, "https://foreign.invalid", http.StatusForbidden, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

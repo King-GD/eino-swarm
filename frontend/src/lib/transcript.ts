@@ -97,6 +97,8 @@ export interface Block {
   goalVerification?: GoalVerification
   /** The firing receipt identifies a scheduled result outside its folded process. */
   scheduleFired?: boolean
+  /** Incoming peer messages belong to the conversation even during a quiet check. */
+  peerTask?: { threadId?: string; turnId?: string }
   /** Only successful/in-flight compaction receives secondary status styling. */
   compacted?: boolean
   /** Shared service cooldown identity, independent of the waiting role/turn. */
@@ -361,6 +363,7 @@ export function reduceEvent(
   if (ev.kind === "task_message") {
     const manager = touchAgent(next, MANAGER_ID)
     const notice = block(ev, "notice", `Peer task ${ev.source_thread_id ?? ""}: ${ev.text ?? ""}`)
+    notice.peerTask = { threadId: ev.source_thread_id, turnId: ev.source_turn_id }
     if (!manager.blocks.some((b) => b.id === notice.id)) append(manager, notice)
     return next
   }

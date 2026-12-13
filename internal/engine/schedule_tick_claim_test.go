@@ -203,8 +203,8 @@ func TestCancelledScheduleIsNotClaimedForAFire(t *testing.T) {
 		t.Fatalf("status=%q", got.Status)
 	}
 	runs := scheduleRuns(t, e, sch.ID)
-	if len(runs) != 1 || runs[0].Status != store.ScheduleRunError {
-		t.Fatalf("runs=%+v, a cancelled claim must drop the occupied run", runs)
+	if len(runs) != 0 {
+		t.Fatalf("runs=%+v, a cancelled wait cannot create a fire receipt", runs)
 	}
 }
 
@@ -240,6 +240,10 @@ func TestClaimStandaloneUsesFrozenDefaultProviderWhenTickerIsLive(t *testing.T) 
 		t.Fatal(err)
 	}
 	e.ApplyLiveSwarmLimits()
+	row, err = e.Store().GetSchedule(sch.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got := e.claimStandalone(*row, spec, clk.Now()); got != nil {
 		t.Fatal("settings must refresh the frozen default provider")
 	}

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/LubyRuffy/eino-swarm/internal/graph"
@@ -40,6 +41,13 @@ func TestAutomaticLocalGraphSelectsOnlyBoundedNewPairedReceipts(t *testing.T) {
 	appendEvent(turn, "tool_result", "unique", 2, "bound")
 	appendEvent(turn, "tool_call", "ambiguous", 1, "bound")
 	appendEvent(turn, "tool_result", "ambiguous", 1, "bound")
+	appendEvent(turn, "tool_call", "reused", 1, "bound")
+	appendEvent(turn, "tool_result", "reused", 1, "bound")
+	appendEvent(turn, "tool_call", "reused", 1, "bound")
+	appendEvent(turn, "tool_result", "backwards", 1, "bound")
+	appendEvent(turn, "tool_call", "backwards", 1, "bound")
+	appendEvent(turn, "tool_call", "no-result", 1, "bound")
+	appendEvent(turn, "tool_call", "no-result", 1, "bound")
 	appendEvent(turn, "tool_result", "ambiguous", 1, "bound")
 	terminal := appendEvent(turn, "done", "", 0, "")
 	appendEvent(turn, "tool_result", "unique", 1, "bound")
@@ -64,6 +72,57 @@ func TestAutomaticLocalGraphSelectsOnlyBoundedNewPairedReceipts(t *testing.T) {
 	cancel()
 	if pending, err := f.s.NextGraphLocalSource(cancelled, GraphLocalSource{}, "manager"); !errors.Is(err, context.Canceled) || pending.TurnID != "" {
 		t.Fatalf("cancelled scan returned work: %+v err=%v", pending, err)
+	}
+	if rows, err := f.s.GraphLocalReceipts(ctx, source, GraphReplayReceipt{}, []string{"write"}, 32); err != nil || len(rows) != 0 {
+		t.Fatalf("retired source returned receipts: %d, %v", len(rows), err)
+	}
+	if _, err := f.s.GraphLocalReceipts(cancelled, source, GraphReplayReceipt{}, []string{"write"}, 32); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled receipt scan: %v", err)
+	}
+}
+
+func TestAutomaticGraphPagesKeepAllPairsAcrossAWorkerFanout(t *testing.T) {
+	fixture := newGraphFixture(t, false)
+	turn := &Turn{ThreadID: fixture.owner, GraphTools: true, GraphLocalPending: true, Status: TurnDone}
+	if err := fixture.s.CreateTurn(turn); err != nil {
+		t.Fatal(err)
+	}
+	var events []Event
+	var expected []int64
+	for index := range 829 {
+		name := "other"
+		if index%7 == 0 {
+			name = "read"
+			expected = append(expected, int64(2*index+2))
+		}
+		for _, kind := range []string{"tool_call", "tool_result"} {
+			events = append(events, Event{ThreadID: turn.ThreadID, TurnID: turn.ID,
+				Seq: int64(len(events) + 1), AgentID: fmt.Sprint(index / 20), WorkerGeneration: index % 2,
+				ToolCallID: fmt.Sprint(index % 5), ToolReceiptScope: fmt.Sprint(index / 10), Kind: kind, Text: name + "({})"})
+		}
+	}
+	if err := fixture.s.db.CreateInBatches(events, 64).Error; err != nil {
+		t.Fatal(err)
+	}
+	source := GraphLocalSource{ThreadID: turn.ThreadID, TurnID: turn.ID, TurnSeq: turn.Seq, TerminalSeq: int64(len(events) + 1)}
+	var cursor GraphReplayReceipt
+	for {
+		rows, err := fixture.s.GraphLocalReceipts(t.Context(), source, cursor, []string{"read"}, 8)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range rows {
+			if len(expected) == 0 || row.Seq != expected[0] || row.TurnSeq != turn.Seq || row.CallText != "read({})" {
+				t.Fatalf("missing, repeated or mispaired receipt: %+v", row)
+			}
+			expected, cursor = expected[1:], row
+		}
+		if len(rows) < 8 {
+			break
+		}
+	}
+	if len(expected) != 0 {
+		t.Fatalf("missing %d results", len(expected))
 	}
 }
 

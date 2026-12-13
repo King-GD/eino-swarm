@@ -40,6 +40,7 @@ func TestNewReportsParkedRecoveryFailureWithoutClaimingWorkResumed(t *testing.T)
 			}
 			cfg.Memory.Enabled, cfg.Memory.AutoReview = false, false
 			cfg.Swarm.AutoTitle = false
+			cfg.Swarm.Graph = false
 			if err := cfg.Save(); err != nil {
 				t.Fatal(err)
 			}
@@ -62,7 +63,7 @@ func TestNewReportsParkedRecoveryFailureWithoutClaimingWorkResumed(t *testing.T)
 			if err := st.FinishTurn(turn.ID, store.TurnDone, "waiting for the next check", ""); err != nil {
 				t.Fatal(err)
 			}
-			wake := &store.Schedule{Kind: store.ScheduleThread, ThreadID: th.ID, Prompt: "check progress",
+			wake := &store.Schedule{Kind: store.ScheduleThread, ThreadID: th.ID, Title: "Future check", Prompt: "check progress",
 				EveryS: 3600, NextRunAt: time.Now().UTC().Add(time.Hour), CreatedBy: store.ScheduleCreatedManager}
 			if err := st.CreateSchedule(wake); err != nil {
 				t.Fatal(err)
@@ -103,6 +104,9 @@ func TestNewReportsParkedRecoveryFailureWithoutClaimingWorkResumed(t *testing.T)
 				t.Fatalf("a parked-worker failure prevented startup: %v", err)
 			}
 			t.Cleanup(func() { a.Shutdown(context.Background()) })
+			// Join the scheduler's startup pass before measuring ownership from
+			// recovery. Its future wake stays durable in the fixture.
+			a.Engine.StopScheduler()
 			logs, err := os.ReadFile(logFile.Name())
 			if err != nil {
 				t.Fatal(err)

@@ -177,7 +177,7 @@ func (e *Engine) resumeTurn(restoreCtx context.Context, turn *store.Turn, snapsh
 	if err != nil {
 		return err
 	}
-	pc, err := e.projectContextFor(th)
+	pc, err := e.projectContextForQuery(th, turn.UserText)
 	if err != nil {
 		return err
 	}
@@ -391,7 +391,7 @@ func (e *Engine) closeOrphanedToolCalls(turn *store.Turn, snapshots ...*restoreS
 			agent = swarm.DefaultManagerID
 		}
 		text, errText := resumeToolStopped, resumeToolStopped
-		if imageText, imageErr, handled := orphanedImageToolResult(turn.ID, c, events); handled {
+		if imageText, imageErr, handled := e.orphanedImageToolResult(turn, c, events); handled {
 			text, errText = imageText, imageErr
 		} else if toolCallName(c.Text) == waitAgentsToolName {
 			_, args := splitToolCallText(c.Text)

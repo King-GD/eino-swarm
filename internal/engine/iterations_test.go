@@ -234,7 +234,8 @@ func TestManagerCapPausesForConfirmation(t *testing.T) {
 	}
 
 	st := e.Status(th.ID)
-	if !st.Running || !st.AwaitingContinue {
+	if !st.Running || !st.AwaitingContinue || st.ContinuePauseID == "" ||
+		!strings.Contains(ev.Text, `"continue_pause_id":"`+st.ContinuePauseID+`"`) {
 		t.Fatalf("the turn should still be running and waiting: %+v", st)
 	}
 	got, err := e.Store().GetTurn(turn.ID)
@@ -261,7 +262,8 @@ func TestDecliningTheCapStopsWithoutTheGraphDump(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitLive(t, sub, KindMaxIterations, 15*time.Second)
-	if err := e.ContinueTurn(th.ID, false); err != nil {
+	st := e.Status(th.ID)
+	if err := e.ContinueTurnTarget(th.ID, false, ContinueTarget{TurnID: turn.ID, PauseID: st.ContinuePauseID}); err != nil {
 		t.Fatalf("ContinueTurn: %v", err)
 	}
 	finished := waitForTurn(t, e, turn.ID)

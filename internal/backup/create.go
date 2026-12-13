@@ -108,7 +108,7 @@ func buildFull(ctx context.Context, conn *sql.Conn, dataDir string, omit bool, s
 		cleanup()
 		return Manifest{}, nil, nil, err
 	}
-	if err := stripStartupRecoveryIndex(ctx, conn, "snap"); err != nil {
+	if err := stripLocalIndexes(ctx, conn, "snap"); err != nil {
 		detach(context.Background(), conn, "snap")
 		cleanup()
 		return Manifest{}, nil, nil, err
@@ -190,7 +190,7 @@ func buildProject(ctx context.Context, conn *sql.Conn, dataDir, projectID string
 	if err := scrubGraphToolPayloads(ctx, conn, "dst"); err != nil {
 		return fail(err)
 	}
-	if err := stripStartupRecoveryIndex(ctx, conn, "dst"); err != nil {
+	if err := stripLocalIndexes(ctx, conn, "dst"); err != nil {
 		return fail(err)
 	}
 	counts, err := countSchema(ctx, conn, "dst")

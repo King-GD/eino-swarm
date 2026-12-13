@@ -31,6 +31,12 @@ row over the real PC API, waits for phone refresh, and pages from the repaired
 cursor. A separate case deletes a history-only result while the search text
 stays in place. `internal/store/search_long_test.go` exercises an older database schema,
 failed repair and retry, FTS and short Unicode queries.
+For C-008 also run `go test -race ./internal/store ./internal/backup`.
+Remove each FTS hook, leave a single document missing, interrupt a rebuild,
+ignore or alter a write and race a separate writer. Check both MATCH and LIKE.
+Inspect full and project exports for stale rows and local objects, verify
+failed cleanup refuses the archive and rebuild from restored source rows.
+Compare these cases with the bounded `keyword-repair` group.
 
 `mobile/e2e/lan-direct.spec.ts` changes the filesystem after the first file
 page travels over pinned TLS. It compares the loaded inventory with the real
@@ -52,6 +58,14 @@ Run the affected race suites in `internal/engine`, `internal/desktoppair`,
 `frontend/e2e/paired-work-conversation.spec.ts` and
 `mobile/e2e/paired-work-conversation.spec.ts` exercise ordinary conversation
 input with no dedicated collaboration panel.
+
+Run all `peer-snapshot-*` cases listed by `python3 -B tools/model_check.py --list` for source scope,
+ownership, release, expiry and range checks. Pair it with the actual desktop
+dispatcher in `internal/app/peer_tools_test.go` and the private filesystem
+cases in `internal/peerfiles/download_test.go`. Include same-length changes
+with the original mtime, two-block reads, foreign devices, concurrent release,
+restart, expiry, capacity and replaced managed directories. Browser checks
+alone do not exercise a two-device transfer.
 
 `TestDesktopPeerThroughGateway` takes a private fixture path in
 `ZWAI_TEST_PEER_GATEWAY_FILE`. `TestDesktopPeerPhoneModelThroughGateway` uses
@@ -175,14 +189,16 @@ against held PCM/SSE upstreams and checks actual scheduled samples before EOF,
 then completion or cancellation. MP3/WAV and PC-local RPC remain compatibility
 regressions. These fixtures use no real model or credentials.
 
-The two C-048 protocols are also included in `make model-check`:
+The four C-048 protocols are included in `make model-check`:
 
 | Model | Current obligations | Known fault reproduced |
 |---|---|---|
 | `models/mobile/SpeechCapture.tla` | final recorder chunk retained; MP4 normalized to WAV; converted bytes bounded; cancelled conversion never published | `speech-capture-known-mp4` restores automatic MP4 upload and violates `ASRCompatible` |
 | `models/mobile/SpeechPlayback.tla` | unrelated catalog refresh preserves paired ownership; next segment waits for its sources; successful completion contains all segments/samples; actual revocation cancels queued sound | `speech-playback-known-refresh` restores refresh cancellation and violates `PairedRefreshKeepsOwner` |
+| `models/speech/StreamingPlayback.tla` | six pieces and four queue slots; retain authority until drain; fair settlement | `pcm-expiry` drops the observer at EOF and violates `TailRevocationClearsQueue` |
+| `models/speech/SpeechEventDispatch.tla` | two deltas and done, CR/LF/CRLF, arbitrary token splits and cancellation | `dispatch-late` emits after cancellation; `dispatch-cr` loses the final event |
 
-The 21 speech cases include both current protocols, eight individually checked
+The 21 capture and segmented playback cases include two current protocols, eight individually checked
 guard removals and eleven reachability witnesses. Capture enumerates automatic
 and explicit WAV settings, MP4 and a preserved non-MP4 container, conversion
 success/failure, both size outcomes, and cancellation around finalization.
@@ -194,15 +210,28 @@ decoding, model transport and scheduled sources must eventually return/end.
 Cancellation and failure remain distinct outcomes; fairness does not turn them
 into successful dictation or complete playback.
 
+The other 26 cases cover PCM queue ownership and SSE dispatch. The parser
+regression uses one response chunk containing several events, both cancellation
+APIs, and one byte per read for each line ending. The model abstracts payload
+bytes and valid JSON as a data token; it is not a decoder or a timing proof.
+Run `node --experimental-transform-types frontend/scripts/check-speech-dispatch.mjs`
+from the repository root for the bounded implementation cross-check. It drives
+the real parser through 55,296 partitions of the model's data and line-ending
+tokens, with normal completion or either cancellation API after either delta.
+The 276,480 executions do not exhaust arbitrary JSON bytes or real network timing.
+Quality runs this cross-check in selected client jobs with `dispatch-current`.
+Incremental browser runs add the speech stream scenario for each selected
+client in that scope, and the phone unread scenarios with `inbox-current`.
+
 `tools/test_model_check.py` checks registration and property configuration,
-replays all 21 speech cases with the installed TLC, and rejects a safety-correct
+replays all 47 speech cases with the installed TLC, and rejects a safety-correct
 but permanently stalled control protocol. Every removal must report its named
 invariant; every witness must produce its expected reachable state. A missing
 property, wrong invariant, parsing failure or timeout fails acceptance.
 The source regressions above must pass on the same candidate too: TLC checks
 the finite protocols, not JavaScript event-loop atomicity, codecs, physical
 microphones, pronunciation or an unbounded conversation. Removing each of the
-eight corresponding source guards in an isolated copy has also been checked
+eight original capture and segmented playback guards in an isolated copy has also been checked
 to make its real recorder/hook/HTTP/player regression fail.
 
 Settings regressions keep voice input, read aloud and resource limits inside
@@ -263,6 +292,63 @@ go test -race -count=1 ./cmd/zwai -run 'Presence|Web|Hold|Handshake'
 make model-check
 ```
 
+Main conversation regressions pair bounded interleavings with their normal
+application entry points:
+
+- `IdleWorkAdmission.tla` checks that a prepared HTTP or scheduled admission,
+  a newer admission after an idle sample, and terminal persistence retain
+  the engine. `EngineLifecycle.tla` covers backup ownership and a handoff
+  arriving after idle commit. The HTTP tests in
+  `internal/server/idle_work_admission_http_test.go` block the actual work
+  before runtime claim and during the terminal write.
+- `HumanContinueTarget.tla` exercises prior-turn, prior-pause and Stop
+  crossings. `internal/server/continue_admission_test.go` holds a real
+  manager at consecutive pauses; `internal/remote/iteration_continue_test.go`
+  and `internal/remote/worker_collection_decline_test.go` cover the paired RPC.
+  The schedule answer recovery test rejects the pre-restart decision on the
+  re-armed pause and resumes the same turn with its new identity.
+  PC and phone browser cases verify the decision sent for the visible pause.
+- `ClientTurnProgress.tla` exercises Retry before and after newer events,
+  rewind replacement, late phone Watch and a worker event arriving ahead of
+  the current manager terminal. `frontend/e2e/transcript-error-retry.spec.ts`
+  delays the real Retry acknowledgement through the next pause;
+  `mobile/src/lib/session.test.ts` and
+  `mobile/src/lib/worker-collection-replay.test.tsx` check phone projection.
+- `ScheduleFireAdmission.tla` checks edit/claim order, rollback, busy skips,
+  fire limits and deadlines. `internal/engine/schedule_fire_admission_test.go`
+  uses the ticker and Run now with an actual SQLite store, rejected or ignored
+  writes, and an edit between the due read and claim.
+- `OneShotBusyBoundary.tla` checks that a one-shot retains its active slot
+  until turn admission. Its `consumed-before-busy` case reproduces the former
+  loss when an ordinary turn won the conversation after the fire was selected.
+  Further cases catch cancellation reversal, exceeding the active limit, and
+  a stale reservation after restart. A reachability case takes the armed
+  wait through a fresh reservation to binding after restart.
+  `internal/engine/schedule_late_busy_test.go` drives automatic and Run now
+  selection through the real engine and SQLite. An ordinary turn wins the
+  conversation, the one-shot remains due with a `skipped_busy` receipt, and
+  the next idle tick admits exactly one turn.
+  The reservation tests exercise cancellation, edits, capacity, and replacement
+  against a reopened database. The store tests inject refused writes and
+  cross the deadline during the admission read. The independent one-shot
+  regression verifies that a failed admission leaves no result conversation
+  or workspace before a successful retry.
+- `BackupDownload.tla` checks one browser download attempt. Cover preparation
+  and click exceptions with `settings-backup.test.tsx`. Run `backup.spec.ts`
+  to compare a real browser download against its own HTTP response, and to
+  restore a project alongside existing data. Browser acceptance alone cannot
+  tell where the user retained the file.
+- `DataBackup.tla` exercises backup and restore while a released runtime
+  still owns a terminal write. The HTTP regression pauses that write after
+  its terminal event is visible, checks busy refusal and explicit omission,
+  and opens the SQLite archive after the turn is fully settled.
+
+The case table enables each simulated fault independently and checks that
+successful and refused paths are reachable in the guarded model.
+The Quality workflow selects these model families when their implementations
+change. Its push checks include the runtime boundaries, the desktop delayed
+Retry case on a separate server and the phone iteration-limit suite.
+
 PC chat omits whitespace-only assistant answers before creating layout rows.
 Recorded events remain available for replay and diagnostics. The work-fold
 unit test covers both display modes and streaming into visible content.
@@ -282,6 +368,10 @@ both query errors and cancellation. The existing one-second context remains;
 Sysctl itself has no interruptible API. Other uname-supported platforms keep the existing command.
 
 ## Task side chat (`F-147`, `C-042`)
+
+Send malformed and oversized bodies with the test server's own Origin to
+exercise the 400 and 413 responses. Explicitly empty and foreign origins must
+return 403 before request decoding.
 
 The HTTP tests send side questions through the actual route with a running
 loopback-model turn and with an unanswered human prompt. They check original
@@ -579,6 +669,38 @@ output, final AX/pixel result and its own `smoke.json`; cleanup and a separate
 fresh inventory confirmed deleted case data and no owned processes. Its bound
 records are retained separately in `native-smoke-revision3-readygate01` and do
 not change the earlier failed baseline or accept a future public installer.
+
+## Memory retrieval and automatic graph recording
+
+Run the bounded local checks in a checkout with the frontend dependencies installed.
+
+```bash
+go test -race -timeout 4m ./internal/memory ./internal/store ./internal/engine ./internal/server -run 'GraphReadStamp|GraphDigest|GraphTraceSources|ProjectGraphTag|ProjectGraphPoll|Automatic(Local)?Graph|LocalGraphProjection|MergedGraph|Knowledge|Recall|MemorySettings|ReviewRunsAfterADoneTurn'
+go test -race ./internal/backup -run 'FullBackupRoundTripKeepsUserData|ProjectBackupAddsAndReplace'
+python3 -B -m unittest discover -s tools -p 'test_memory_shadow.py'
+python3 -B tools/memory_shadow.py "$DB_COPY" --start "$START" --end "$END"
+ZWAI_SKILL_STUDY_DIR="$PRIVATE_SNAPSHOT" ZWAI_SKILL_STUDY_START="$START" ZWAI_SKILL_STUDY_END="$END" go test -v -count=1 ./internal/memoryexperiment -run '^TestObservedSkillIndexCoverage$'
+```
+
+Supply absolute private paths and RFC3339 timestamps with offsets. Start is
+inclusive, end exclusive. The skill study requires the database and project
+files from the same snapshot. Both studies read SQLite in read-only mode
+and report aggregates. The shadow study groups reviewer and session-memory
+calls by call time and review receipts by the source turn's end time.
+Missing usage stays counted separately. A candidate skip requires consecutive
+scheduled successes in one project, thread, schedule and model with matching
+inputs, outputs and ordered evidence after a completed unchanged review.
+It never suppresses a real review. Check missed writes and unknown outcomes
+before interpreting a potential saving.
+
+For desktop browser coverage run `projects.spec.ts`, `graph-panel.spec.ts`
+and `graph-correction.spec.ts` with a separate server, data directory and
+output directory. Run the phone browser suite for the shared board. Verify
+source identity, stale edit conflicts, blank notes after a knowledge save,
+unchanged conditional reads and the graph with and without pending work.
+See [the observations](../evals/memory/OBSERVATIONS.md#local-replay-2026-12-12)
+for the limits of the historical comparisons.
+
 ## Work graph
 
 One graph kernel replaced the work-record ledger, the project Knowledge base,
@@ -845,8 +967,13 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   `IOS_LAYOUT_PRESERVE_PUBLIC=1` with `IOS_LAYOUT_PUBLIC` pointing to the frozen
   phone bundle. The test checks the WKWebView dropdown, replay confirmation and
   visible graph results from both action buttons.
-- Backup and legacy data: old `nuwa_nodes`, work-record and knowledge rows are
-  neither imported nor shown. The backup tests keep omitting them as before, and
+- Backup and legacy data (`C-064`): run `legacy-omit-*` and `legacy-delete-*`
+  cases from `tools/model_check.py`. `internal/backup/legacy_tables_test.go`
+  checks snapshot bytes and restored rows for both archive kinds, including
+  project-linked and unlinked records, ignored deletes and failed reads.
+  `internal/store/legacy_rows_test.go` exercises conversation, populated project
+  and empty project deletion, ignored writes, reinsertions by owner triggers,
+  refusal and rollback. Retained legacy rows are not imported into the graph.
   `TestRestartEndsAnOrphanedNuwaTurnWithAClearCause` ends a turn that the upgrade
   finds still running in the removed Nuwa mode with an explicit cause instead of
   continuing it as an ordinary turn.
@@ -952,6 +1079,12 @@ and affected scenarios; the detailed requirements and evidence below remain auth
 
 ## Account Web execution (`F-130`, `F-170`, `F-211`, `C-006`, `C-009`)
 
+`internal/tools/cloud_web_fragment_test.go` exercises the registered cloud
+page tool against a loopback server. Verify the requested text directive
+stays out of the HTTP payload, the middle passage and its context survive
+the rune limit, and ordinary, invalid and unmatched inputs retain the
+standard result handling. Run `go test -race ./internal/tools -run 'Test(CloudFetchKeepsMiddle|CloudPageFocus|PageDirectives)'`.
+
 `internal/tools/cloud_web*_test.go` drives actual HTTP fixtures to distinguish
 anonymous/local, signed-in automatic/cloud and explicit local selection. It
 asserts the original tool schemas, Search summary projection, render/browser
@@ -1048,6 +1181,13 @@ parts with the same SSE error seen in production. The browser regression
 exercises the shipped web code against a fixture endpoint.
 
 ## Official server account models (`F-171`, `F-172`, `C-040`, `C-046`, `C-009`)
+
+For C-046, `internal/remote/account_profile_refresh_test.go` sends original
+bytes from a private HTTP server. Re-encoding the fixture would collapse
+duplicate keys and normalize invalid UTF-8. Publish a valid restricted profile
+first, refresh with bad bytes, and check withdrawal and zero catalog requests.
+The `profile-admission` group includes explicit empty, omitted, revoked and
+personal-source witnesses.
 
 An official profile is checked without a real model. `internal/remote/account_profile_test.go`
 rejects an over-limit profile before any catalog is published and checks that
@@ -1403,6 +1543,17 @@ ZWAI_E2E_DATA_DIR=/absolute/private/history-data \
 npm run e2e -- --output=/absolute/private/history-output
 ```
 
+The `history-admission` and `history-receipt` groups exercise bounded
+authorization, report selection, receipts and result limits. Run
+`go test -race ./internal/history` and the History cases in store, engine and
+server. Exercise a real project move with a previously mounted tool, missing
+ownership tables, changed markers, a rolled-back edit, invalid TEXT and the
+actual broadcast lock between commit and cancellation. Check that the
+original marker remains visible only in the committed cancellation case.
+The Quality workflow runs the opt-in fixture separately with its own port,
+data and output paths. Expand the completed turn's process disclosure before
+selecting tool rows. The transient live panel can detach during collapse.
+
 The opt-in Web cases own a loopback provider and exercise schema → actual SQL →
 raw peer records → host evidence/proposals → tool rows/SSE/Trace/reload. The real
 project-menu entry must create the correct titled conversation, send the flag,
@@ -1647,6 +1798,12 @@ set `IOS_LAYOUT_LOCALE=en|zh`, and select only the matching
 run both methods. Record any native warmup separately; it is not cold-start QA.
 
 ## Chat image generation (`F-182` / `C-051`)
+
+Run the `image-recover-*` TLC cases for receipt identity, media substitution,
+legacy reads, no replay and reachability. `internal/engine/image_recovery_media_test.go`
+exercises orphaned commands and outstanding manager calls with missing, truncated,
+replaced and mismatched media. `internal/server/generated_images_test.go` checks
+the saved digest and refuses a same-size PNG substitution over HTTP and paired RPC.
 
 `internal/engine/image_generation_http_test.go` exercises an actual Registry
 tool call and the direct command. The restart fixture routes the post-turn
@@ -3589,6 +3746,14 @@ go test -race -count=1 -timeout 25m ./...
 cd frontend && npm run lint && npm test && npm run build
 ```
 
+The `composer-draft` TLC group checks marker failure, stale retry, premature
+clear and automatic resend against a single saved draft. The browser tests
+reject the marker PUT before storage and drop its response after commit. Check
+the saved revision and editable state after retry or explicit conflict choice;
+neither action can dispatch a turn. `composer-draft.test.ts` injects a new
+quotation during the initial PUT, marker PUT and acknowledged-send DELETE;
+both the live and persisted versions must keep the edit and unlock input.
+
 `frontend/e2e/composer-draft.spec.ts` drives text, quotes, real File/JPEG bytes,
 page reload, per-conversation drafts, first-send migration, navigation while
 uploading, rejected/lost send acknowledgment and failed queue edits. Each browser
@@ -4744,6 +4909,11 @@ notice, full deleted text, persisted snapshots and replay after reload. Run it
 with `ZWAI_E2E_MEMORY_REVIEW=1`, a private `ZWAI_E2E_PORT` and
 `ZWAI_E2E_DATA_DIR`, and a separate Playwright `--output` directory.
 
+`memory-move-*` checks preservation, independent copies, partial receipts
+and reuse of a saved destination. `internal/memory/reclassify_identity_test.go`
+exercises actual links from the notes file to a skill, linked skill path
+components and occupied legacy temporaries (file, symbolic and hard links).
+
 `internal/memory/reclassify_test.go` checks source-preserving moves, negation /
 numeric / condition changes, complete-text demotion, destination conflicts,
 capacity, failure after saving the target, partial deletion receipts and
@@ -4962,6 +5132,12 @@ truth label. Keep paired/shared-output samples distinct from independent runs.
 
 ## Agent edits to the project description (F-120 / C-038)
 
+`description-*` in `tools/model_check.py` checks argument, origin, owner,
+compare-and-set and revision guards, with success and conflict witnesses.
+The manager HTTP regression also sends an undeclared target and checks the
+actual refusal and unchanged row/revision. Store tests exercise each rejected
+origin separately, including a schedule run without the continuation bit.
+
 `internal/engine/project_description_http_test.go` drives a gateway migration
 through the manager's real model adapter and tool runner. Memory and Skills
 already describe the new setup while the project description still names the
@@ -4975,6 +5151,14 @@ shows the latest description and that a name-only save preserves a later
 concurrent description change.
 
 ## Project working-directory selection (F-120 / C-026)
+
+`project-edit-*` checks exact selection, preparation before mutation, omitted
+fields and obsolete replies. `project_workdir_identity_test.go` blocks the
+managed directory with a real file and compares all settings, timestamp and
+revision. `project-dialog.test.tsx` delays success and failure across reopen
+and project switches. `projects.spec.ts` changes the directory, instruction
+and memory concurrently with a rename and verifies the persisted fields.
+The browser bridge fixture does not verify an OS dialog.
 
 `frontend/src/lib/workdir.test.ts` verifies the native bridge boundary and
 request/result pairing. `frontend/src/components/app/workdir-input.test.tsx`
@@ -5288,6 +5472,14 @@ relay, offline and reconnection assertions without production test hooks.
 
 ## Single PC work disclosures (F-130 / C-022)
 
+Run the `work-disclosure` TLC group. Check per-row behavior separately from
+the elapsed-time control for a completed turn. `frontend/e2e/work-fold.spec.ts`
+replays a hidden successful image call before a matching thought and a refused
+call. Verify a single visible Find hit, the marked failure and its expanded
+result after animation, then close Find and check the original process state.
+`frontend/src/lib/work-fold.test.ts` checks pending activity, typed refusals
+and nested payloads. A settled failure is not the next live planning ticker.
+
 `frontend/src/components/app/transcript-fold.test.tsx` verifies that one finished
 thought or tool result opens with one click, a lone live thought can fold,
 failed tools retain their error state, Find reveals a lone thought, and work
@@ -5393,6 +5585,10 @@ can replace watch hooks; closing the Pairlink socket alone does not do this.
 triggers to prove deletion, event-persistence and restoration error behavior;
 `internal/server/followup_failure_test.go` covers the HTTP missing/storage paths.
 
+`internal/engine/followup_claim_test.go` registers the query callback before
+starting a titled turn and arms it only after enqueue. This avoids changing
+GORM's callback list while background queries are running and keeps the edit
+between selection and claim for start, steer and restore.
 `internal/store/followups_claim_test.go` pauses a real GORM selection to let
 another consumer claim or edit the row, then verifies unique delivery, FIFO
 reselection, conversation isolation and storage/busy failures. The old
@@ -5542,6 +5738,25 @@ panels. Each selected group runs its current design, fault cases and witnesses.
 A change to a registered specification or its companion config selects that
 specification's groups. Changes to shared model tooling or scope wiring run
 the whole registry, even when the same diff touches a specification.
+Embedded icons and Go test data also select the icon, slash and cron seed
+regressions. Changes under `evals` or to native helper sources select offline
+evaluation and native adapter tests, never a live provider or guest acceptance.
+Every TLA+ module must be registered, including new files changed alone.
+Every contract lists at least one group in the
+[contract coverage index](FORMAL_COVERAGE.md). Each group requires an
+implementation match. The unconditional Quality scope step runs
+`python3 -B tools/quality_scope.py --audit-paths` and fails on an unmatched
+group or a file with no checks. A file match schedules checks and cannot
+establish coverage of all of its branches. A counterexample
+requires the named invariant and the pinned TLC invariant exit status (12);
+termination by signal or a zero exit cannot satisfy a negative case.
+
+For C-007/C-023, run the `inbox-` cases and `mobile/src/lib/inbox-refresh.test.tsx`.
+The model explores one pending page, three ordered completion identities, a read
+receipt and a generation reset. `inbox-stale` restores the blind merge. The
+implementation regression holds a real More promise across a read receipt in
+the global, grouped and attention windows and checks List projections separately.
+
 Startup or admission changes also run the real non-race million-event startup
 test. Browser checks keep first-failure output and use their own data and
 trace directories. Run the workflow manually for the full offline profile.
@@ -7205,6 +7420,10 @@ flake. `go run --mock` and Playwright still generate it.
 `internal/engine/composer_prediction_test.go` is why a finished visible reply
 records up to three suggestions without putting them in the message history,
 why `NONE` and errors stay in Trace, and why a new turn drops a stale line.
+The `composer-prediction` TLC group checks draft admission and stale offers.
+Both `composer-prediction.spec.ts` suites exercise whitespace followed by Tab;
+the PC also checks chip availability. Phone reducer tests replay compaction
+and failure continuation on the same turn in non-arrival order.
 
 It answers as a **compact summarizer** (`compact-summarizer`) and as a
 **session-memory** writer (`session-memory`) with a short briefing derived
@@ -7423,10 +7642,10 @@ pauses `/goal` auto-continue without cancelling in-flight sub-agents
 wake killed them again), why cancelling it while idle starts the next
 pursuing turn immediately (`goal_continued`), why a cancel without a
 standing objective stays idle, and why paused, cancelled, and
-standalone origin-only rows do not suppress. A still-due delay that
-has already been claimed (`status=done` plus a `running` run, matching
-`advanceAfterFire` before `StartTurn`) is `TestClaimedOneShotStillSuppressesGoalAutoContinue`
-— the armed-row tests do not cover that race.
+standalone origin-only rows do not suppress. A delay that has already bound
+its turn (`status=done` with a `running` run) still suppresses auto-continue
+until the check settles. `TestClaimedOneShotStillSuppressesGoalAutoContinue`
+supplies a legacy run row with an empty turn ID and checks the same suppression.
 `internal/engine/schedule_report_test.go` is why a scheduled check with
 nothing to surface archives (`quiet`, unread cleared, `turn.quiet`; a
 standalone fire leaves Recents) while an omitted report after actual tool
@@ -8862,7 +9081,7 @@ long enough for Steer; unit tests leave it unset.
 | `e2e/worker-roster-history.spec.ts` | opt-in loopback model adapter: a later turn queries an existing finished worker, emits no new spawn call/event, survives reload and exposes its Trace |
 | `e2e/work-fold.spec.ts` | live work starts expanded under its activity and elapsed time; click collapses the list. Completed process details open from the elapsed-time row |
 | `e2e/conversation.spec.ts` | a full swarm turn, user-mode work folded behind one live ticker (`work-fold` + `swap-line` + `MarqueeText` shimmer or left-to-right scroll), a live status line marked as sweeping while the turn runs, opening a sub-agent (back control beside the scroller, not sticky on it; system prompt from the chrome; log at the live edge; a collapsed `write` opens to the file body, not `Updated file`), a generated sidebar title from the opening message (not the raw request, not a transcript row), a chart in the scripted answer with Chart/Table tabs (reload returns to the home page with nothing selected; reopening the row replays the chart), scrolling up mid-stream leaving the viewport put and a jump-to-latest control returning to the live edge (developer view, so spawn rows exist to overflow), switching conversations landing at the latest turn rather than the top of the history (latest jump-rail tick current), context carried across turns, jumping to an earlier user message from the left rail (latest tick current while idle at the live edge), Enter while `wait_agents` is pending queuing a follow-up until the turn finishes, the corner button swapping from Stop to Send once that draft is typed and the click queueing without leaving Working, **Steer** on that queued row injecting and emptying the tray, **Steer** after Stop starting that leftover row as the next user turn, pulling a queued row into the composer and Enter queueing that edit at the back of the FIFO, a pencil on unread steering doing the same, **Steer** (⌘Enter while `wait_agents` is pending) pinning unread steering under the working line with Interrupt and Delete, retracting an unread steer so the turn stays Working, Interrupt aborting the current tool without cancelling the turn, **Stop** while a tool is in flight leaving no spinner next to the interrupted banner, hovering a user request or the last finished answer fading in the reserved event clock without a layout jump, copying or editing a sent message in place so Send restarts from that bubble and clears everything below, file upload appearing in the Files panel with the user bubble naming `uploads/brief.txt`, collapsing a workspace directory in Files and filtering to a nested file, dropping a file and an image onto the composer (overlay, then a workspace chip vs a vision thumb), the turn id on the Trace summary with the event log folded until Full log, an IME-confirming Enter leaving the draft in the box, the manager tool-round cap pausing for Continue/Stop instead of dumping eino's iteration error, and that pause opening Settings → Swarm focused on Manager tool rounds, and switching the catalog model from a grouped searchable picker (Refresh models / Edit providers) so a reload still sends that name, and the composer context ring plus Trace usage after a turn (reload keeps the ring; the snapshot never lands as a transcript row), `/` listing goal, plan and compact without a 0% hint on an empty chat, pinning a standing objective, starting it from the banner without a human message, editing it in place, compacting without rewriting user bubbles (a labelled disclosure expands the briefing inline), auto-compacting at a low token budget with a secondary compressed status and the same briefing control, a scripted run hiding its completed goal strip while preserving the completion notice, and a one-round ReAct slice leaving a standing objective running until completion instead of pausing it as two Worked-for sessions, `/plan` (`e2e/plan.spec.ts`) showing a Planning banner and an `ask_user` form above the composer, with retry and draft preservation, then an answered record inside the completed process disclosure (**Your answer needed**, still `border-ask`, no ring or ping on the card; **Your turn** on the title bar with a pinging `ask-mark`; a numbered choice then Submit continues the same turn), then Implement remounting work and leaving planning |
-| `e2e/quotes.spec.ts` | quoting selected transcript text into the next send as an editable composer annotation (count chip at rest, hover for the snippet, not `<selected_text>` tags in the bubble), and Add to chat still landing while a turn is streaming (user-mode work fold, not the inner thought box) |
+| `e2e/quotes.spec.ts` | Editable annotations, Add to chat during streaming, and literal tags in the quote and request after reload. The `quoted-payload` TLC cases cover cross-role nesting, partial framing and escape collisions. Both clients exercise the shared codec; `TestTitleKeepsLiteralTagsInTheirOwnBlock` and `TestSideChatPreviewStartsAtTheRequestWithoutAnOrphanedCloser` check Go extraction and bounded SQL projection. |
 | `e2e/terminal-quotes.spec.ts` | selecting real integrated-terminal text, using the shared Add to chat action, preserving its source context in the current composer draft across refresh, and submitting that reference separately from the user request |
 | `e2e/skill-copy.spec.ts` | a skill copied from one project into another stays on its own file: the copy names where it came from, **Update** brings a later source change across, **Cancel** keeps a local edit when both sides changed, **Replace with source** then takes the source text, and the source file does not gain the local edit |
 | `e2e/library-skills.spec.ts` | a conversation outside a project adds a skill under Shared skills (no Notes); the test identifies that skill from this turn's `memory_review` trace even when other reviews write at the same time, then Copy puts it into a project whose origin says it came from the shared skill library |
@@ -8872,7 +9091,7 @@ long enough for Steer; unit tests leave it unset.
 | `e2e/schedules.spec.ts` | a standalone wait created from the Scheduled page in the main column (New task opens the right drawer, Task only — the inbox name is generated — Repeat → On an interval, Every (seconds) 60, Add wait; Agents/Files/Trace rail hidden; Expand fills the page (`data-expanded`) then Collapse restores the list), click the row to open the editor, Run now, Escape back to the conversation, unread / Open findings landing on the minted conversation whose title matches that generated name, with a `Scheduled check.` chip and no user bubble of the protocol wrapper; REST create then click-to-edit title/prompt/cadence and Save; a REST `kind=thread` wake on the open conversation showing the composer banner with Run now and Cancel wait, a breathing wait clock on the sidebar row and **Waiting** on the title bar, Cancel wait removing the chip and returning Idle, Run now starting Working, hiding the wait banner, a `Scheduled check.` chip, then Waiting again with the clock once the check finishes. Mock provider, no `ZWAI_MOCK_SCHEDULE_WAKE` |
 | `e2e/remote.spec.ts` | Settings → Phone hides the configured server, self-hosted editor, Hub URL, Host Token, connection sign-in, computer name, config-path footer, pairing QR, and keep-awake while phone connection is off. An empty bound-phone list stays hidden then too. A stubbed binding paints the reported model and last-connected, not a bare fingerprint, and can still be revoked. |
 | `mobile/e2e/goal-completion.spec.ts` | English/Chinese phone path hides the goal strip and shows one completion notice. Verified completion exposes the stored result reference live and after reopening. Ordinary completions retain the one-line notice |
-| `mobile/e2e/scan.spec.ts` | Capacitor shell Scan QR opens a live viewfinder (four corners, a beam whose `scan-beam` animation is running, a fake-camera preview); junk paste errors; a syntactically valid URI uses the same bind path; a saved ticket shows host chips and Connecting, not the scan form; Add a PC is a sheet |
+| `mobile/e2e/scan.spec.ts` | Capacitor shell Scan QR opens a live viewfinder (four corners, a beam whose `scan-beam` animation is running, a fake-camera preview); junk paste errors; a syntactically valid URI uses the same bind path; a saved ticket shows host chips and Connecting, then a muted offline path icon with a disconnected title and Retry when the host is unreachable; Add a PC is a sheet |
 | `e2e/clients.spec.ts` | a legacy enable request and saved Clients tab leave the app on Projects without surfacing local task data |
 | `e2e/output-budget.spec.ts` | an output-budget error links to Settings → Swarm and focuses Max completion tokens. Retry is visible on the failed turn, disabled while Settings is open, and posts that turn id to `/retry` when Settings closes. A refused retry leaves the error card |
 | `e2e/composer-paste.spec.ts` | a trusted paste into an empty composer lands once, and a second paste appends instead of doubling each insert |
@@ -9066,7 +9285,11 @@ option. `testComposerFocusRevealsSettingsAndMovesThreadLinks` and
 returns without tapping the editor again, with the editor and actions above
 it. Browser coverage also drives a viewport resize and pan so a keyboard
 that shrinks the visual viewport without resizing the layout viewport still
-keeps the composer visible. The live-stop case verifies one Stop and
+keeps the composer visible. The `composer-focus` TLC group covers both
+editors, including a cancelled foreign pointer and a release on a different
+target. Run `mobile/e2e/composer-layout.spec.ts` on both browser profiles
+and verify insertion at a saved quote caret after closing the Model sheet.
+The live-stop case verifies one Stop and
 retention of an unsent follow-up draft. The packaged XCTest
 `testComposerFocusRevealsSettingsAndMovesThreadLinks` uses
 `IOS_LAYOUT_QUERY='/?mock=1&tick=0&history=streamed-agents&speech=local'` and
@@ -9112,7 +9335,14 @@ The formal `mobile/ios/App/AppUITests/BindFlowTests.swift`
 button and asserts that the keyboard disappears before opening the menu.
 iOS 26 exposes its checkmark as `selected`, so looking for a literal `Done`
 fails before the menu assertions; those version/update-entry assertions remain.
-For phone Back, set `IOS_LAYOUT_QUERY='/?mock=1&tick=150&history=streamed-agents'`
+Run `inbox-intent` and `mobile/src/app.test.tsx` for phone reconnects. On an
+initially idle PC, manually open a thread, verify its saved ID and return.
+The replacement link must list the inbox without a watch or open request.
+For phone Back, run the `back-dispatch` TLC cases, the phone hook and overlay
+tests, `native-project.test.ts` and Android `:app:testDebugUnitTest`. Exercise
+`FilePreviewControlsTest#transcriptFileLinkOpensTaskPreview` on the packaged
+Android app: system Back returns preview → conversation → inbox, then exits.
+For iOS set `IOS_LAYOUT_QUERY='/?mock=1&tick=150&history=streamed-agents'`
 when creating the fixture and select these three native XCTests from
 `mobile/e2e/ios-wait-layout.swift`: `testRightSwipeReturnsThroughAgentPages`,
 `testCenterSwipeDismissesModelPickerBeforeThread` and
@@ -9231,6 +9461,10 @@ The test must reach the menu after configuring the endpoint.
 
 ## Phone fenced source highlighting (Issue #91, F-220 / F-230 / C-032)
 
+Run the `fence-source` TLC group with both Markdown component suites. Exercise
+real ANSI token loss, inherited object keys as unknown tags, reversed clipboard
+acknowledgements and expired timers. These UI checks do not read the OS clipboard.
+
 `cd mobile && npm test -- --run src/components/markdown-highlight.test.tsx src/components/markdown.test.tsx`
 checks C++ aliases, untagged/unknown plain text, exact whitespace/HTML literal
 copying, open-to-closed streamed fences and stable block/copy state. Existing
@@ -9252,6 +9486,18 @@ cleanup receipt. App launch, DOM token classes or a browser pass alone do not
 accept either native platform. Local QA does not increment release versions or
 build numbers and does not upload anything.
 
+In a disposable phone checkout, run `npm run build` and `npx cap copy ios` from
+`mobile/`, then run this with an installed runtime and a fresh output directory:
+
+```sh
+python3 -B scripts/ios-fence-appearance.py --runtime com.apple.CoreSimulator.SimRuntime.iOS-18-6 \
+  --device-type com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro --output "$EVIDENCE/fence"
+```
+
+The collector switches only its new simulator via `simctl ui` after the light
+copy attachment. A dark XCTest getter alone can leave the app in light mode.
+Inspect both exported screenshots for readable, colored source. The four
+synthetic screenshot tests check the detector, not the rendered app.
 The iOS fixture substitutes `mobile/e2e/ios-code-highlight.swift` as its private
 `BindFlowTests.swift` and selects
 `AppUITests/BindFlowTests/testNativeCppFenceRetainsSourceAndCopyAcrossThemes`.
@@ -9370,6 +9616,9 @@ observe playback time and decoded video frames. The packaged mobile scenarios
 use `IOS_LAYOUT_SCENARIO=ios-wait-layout.swift` and
 `IOS_LAYOUT_QUERY='/?mock=1&tick=0&file-preview=streaming'` in Local mode for
 `AppUITests/BindFlowTests/testPhoneOutputMediaStreamsInThePackagedApp`.
+Verify Pause and positive elapsed time. Where iOS exposes only a single video
+accessibility element, require that exact clip's value to progress from zero
+through an intermediate second to its duration. A final frame alone fails.
 Android uses `com.lubyruffy.zwai.FilePreviewControlsTest#nativeMediaStreamsFromOutputs`.
 
 The EPUB cases in `mobile/e2e/file-preview-controls.spec.ts` open a packaged
@@ -9406,6 +9655,10 @@ reads that document back. Retain its screenshots, accessibility tree and byte
 receipt before disposing of the isolated emulator.
 
 The disposable iOS `testPhoneOutputPreview` also checks the real Files export:
+on iOS 18 the picker exposes a Browse button label and a single unnamed text
+field inside `Browse View (Picker)`. On iOS 26 and later use `BackButton` and
+`DOCPicker.filenameTextField`. Require a unique match and the exact filename;
+never substitute a background text field or an arbitrary navigation button. Then
 cancel the picker, reopen it and save the original `report.md` to On My iPhone.
 Use a fresh, identified Simulator and verify no earlier target exists. Locate
 that device's actual `group.com.apple.FileProvider.LocalStorage` container from
@@ -9420,6 +9673,8 @@ sign, upload or accept a future formal release package.
 
 ## Independent task coordination (`F-135`, `C-021`)
 
+- Run the `task-inbox` and `task-notice` groups in `tools/model_check.py`. Pair them with `go test -race ./internal/store ./internal/engine -run 'Test(TaskInbox|TaskMessage|PeerMessage|IndependentManager)'`. Check failed and altered inserts, removed senders, retired recipient notices, a second SQLite writer committing a rewind between page selection and advancement, ignored updates and exact cursor readback.
+- Include `frontend/src/components/app/work-fold.test.tsx` and `mobile/e2e/walkthrough.spec.ts` with the peer fixtures. Check closed work after reload, ordinary lookalike text and a quiet check containing one external message. Inspect the recorded log pages before attributing an absent notice to delivery.
 - `go test -race ./internal/engine ./internal/store ./internal/remote ./internal/provider -run 'Test(IndependentManagers|TaskMessage|TaskDiscovery|InboxCursor|PeerMessage|OfflineTaskCoordination)'` runs two managers through the actual Eino tool graph, bidirectional messages, provenance, cursors, idle/late delivery, no human-turn conversion and database failure.
 - `cd frontend && npm test -- --run src/lib/task-message.test.ts src/lib/stream.test.ts src/lib/i18n.test.ts`; `cd mobile && npm test -- --run src/lib/task-message.test.ts src/lib/transcript.test.ts` check notices stay outside user steering and worker rosters.
 - `cd frontend && ZWAI_MOCK_TASK_COORDINATION=1 ZWAI_E2E_PORT=8817 npm run e2e -- task-coordination.spec.ts` uses an opt-in offline model script, simultaneous real HTTP turns, live SSE and reload. Normal `--mock` behavior is unchanged and the opt-in spec skips without this flag.
@@ -9880,9 +10135,23 @@ go test -race ./internal/engine -run 'TestToolJSONGuard|TestInvalidTrailingToolC
 
 Directory identity regressions in `internal/engine/project_workdir_identity_test.go`, `project-dialog.test.tsx` and `frontend/e2e/workdir.spec.ts` cover a selected trailing-space folder with and without its trimmed sibling, create/edit/readback/runtime resolution, and deletion after a real selection before Save. Manual non-empty paths are literal; all-whitespace remains managed. Native acceptance must repeat create/edit through the actual system picker against the same candidate binary; browser bridge fixtures alone are insufficient.
 
+## Local HTTP admission (C-005)
+
+Run the `local-origin` group alongside
+`go test -race ./internal/app ./internal/server ./internal/config -run 'Test(DesktopHooks|RevealIsWired|OriginAdmission|SameOrigin|TerminalSameOrigin|MutatingAPIRefuses|LoadCreatesDefaults|CandidateUsesTheInherited)'`.
+Verify both capabilities in actual metadata for omitted addresses, explicit
+wildcards and inherited listeners. Compare the four mutation verbs with the
+upgrade predicate for plain and TLS requests. Keep the real loopback PTY
+upgrade and the browser terminal scenarios as separate integration checks.
+
 ## PC workspace file preview (F-140 / C-005)
 
-Task-workspace acceptance (`C-052`): the loopback model test runs the real
+Task-workspace acceptance (`C-052`): run the `task-binding` TLC group alongside
+`go test -race ./internal/engine -run 'Test(RedirectedManagedParents|DeletingProjectCannotRemove|LegacyManagedWorkspace|ManagedDirectoryRejects|TaskBinding)'`.
+Replace the managed parent with a link to an independent directory. Check the
+actual files and database after refused creation, reads, terminal resolution
+and project cleanup, including a matching project name in the replacement.
+The loopback model test runs the real
 manager and write tool in two tasks with the same filenames. Backup tests
 exercise source paths retained after membership changes and exclusion of live
 tasks. `frontend/e2e/task-workspace.spec.ts` drives the production file API;
@@ -9925,6 +10194,12 @@ Last-Modified time. A short-window case waits for the entrance animation to
 finish, checks that long GFM tables stay inside the preview, and captures the
 reached screen.
 
+For C-020 run the `file-transfer` TLC group alongside `internal/remote` file
+tests and phone `remote-files`, `media-range` and `file-browser` suites. Force a
+same-size rewrite with a distinct modification time, a missing revision, root
+drift, abort during final progress, and unmount between listing pages. Check
+both the returned bytes and whether any further RPC was sent.
+
 The audio cases in `frontend/e2e/file-preview.spec.ts` and
 `mobile/e2e/file-preview-controls.spec.ts` open a four-second PCM WAV from
 the file list and verify metadata, actual playback, close while playing, and
@@ -9945,7 +10220,48 @@ Run with an exclusive port, data directory and evidence output, as described
 in the concurrent Playwright section above. These browser checks exercise the
 shared desktop/Web React flow; they do not establish native Wails acceptance.
 
+## Trace snapshots and protected event text (F-160 / C-012 / C-061)
+
+`trace-projection-*` models one concurrent update, the record owner, known
+and unknown generations, and the three event display paths. Run the race
+tests matching `Trace` in `./cmd/zwai`, `./internal/server`, and
+`./internal/store` plus `TestPhoneDoesNotExposePrivateGraphTextBeforeClippingOrOnReplay`
+in `./internal/remote`. The CLI test commits through a second connection
+between reads. The phone test covers the actual encrypted watch, log and
+expanded work, together with live frame encoding. A synthetic marker must
+stay available to recovery without entering diagnostic text.
+
+## Workspace uploads (F-140 / C-004)
+
+`upload-publication-*` checks exclusive creation, exact name selection,
+publication and cleanup in a bounded model. Run the race tests for
+`internal/engine`, `internal/server`, `internal/remote` and `internal/app`.
+`TestFailedUploadDoesNotLeaveBytesOrClaimAnotherFile` changes the workspace,
+directory or entry during a real write. HTTP tests include a truncated
+multipart spool and metadata failure. The phone test uses two names and a
+dangling link. The desktop pull test exercises a local peer file service
+and a multi-chunk transfer. It does not contact a live gateway.
+
 ## Decodable image input and sent-image preview (F-140 / C-028)
+
+`vision-labels-*` distinguishes the type used at send time from the kind
+retained on reload. The direct phone Playwright suite in
+`mobile/e2e/direct-image-generation.spec.ts` checks the actual chat and
+Responses request bodies against a decodable JPEG and verifies that reload
+keeps only the input attachment metadata. The provider is a local fixture.
+
+The `vision-*` and `staged-input-*` TLC cases exercise refusal, replay,
+exclusive claims and retry. `internal/engine/input_integrity_test.go` checks
+same-dimension substitution at real model HTTP, OCR, preview, queue and edit
+boundaries, plus linked directories and partial write cleanup. The paired
+tests in `internal/remote/put_vision_test.go`, `internal/remote/composer_test.go`
+and `internal/remote/input_images_test.go` include competing claims, mixed
+uploads, deletion before send without a model change, invalid delivery
+parameters, failed attachment storage and a changed file on a later chunk.
+Run `TestRejectedPhoneDestinationAndDeliveryKeepUploads` alongside
+`TestInvalidDeliveryCannotReachAdmission` for the shared validation rules.
+The HTTP draft and turn tests
+reject a truncated PNG before replacing the saved text or admitting a turn.
 
 `internal/engine/image_input_http_test.go` holds a conversation request open,
 queues a PNG with OCR configured, and observes the actual model HTTP requests
@@ -10467,7 +10783,12 @@ bridge fixture replaces the OS socket adapter. It verifies large and near-cap
 responses and reconstructs a multi-chunk file byte for byte while the relay
 sees no large task replies. It then suppresses incoming TLS frames to exercise
 silent loss without closing the gateway connection. The relay resumes the
-same conversation with one copy of its history. Use the browser case for
+same conversation with one copy of its history. Restore delivery and verify
+the cable glyph and a new TLS watch. Separately deny the first socket open,
+verify a usable relay list, restore connectivity and check that no new
+gateway WebSocket was opened. The phone console reports `Pairlink LAN`
+stage and bounded reason codes, never raw socket errors or credentials.
+Use the browser case for
 protocol integration and packaged iOS and Android for platform permissions,
 socket ownership and network transitions.
 
@@ -10957,8 +11278,23 @@ and scoped-worker HTTP regressions inspect the explicit `tool_not_registered`
 receipt on the next real model request and continue to assert no workspace, MCP
 or shared-state write occurred.
 Selection-translation regressions exercise the dedicated offline translator and
-legacy role-off fallback; `internal/provider/translation_policy_test.go` keeps
-negotiated denial separate. `frontend/e2e/legacy-local-settings.spec.ts` removes
+legacy role-off fallback. `internal/provider/translation_policy_test.go` keeps
+negotiated denial separate. `internal/engine/selection_context_test.go` checks
+the two prompts, bounded context and tool-free loopback model requests.
+HTTP and Pairlink tests check the exact selection at the model boundary.
+`frontend/e2e/selection-translation.spec.ts` checks the offline echo before
+substituting multiline output to check layout. The paired phone tests in
+`mobile/src/components/thread-screen-translation.test.tsx` and
+`mobile/e2e/selection-actions.spec.ts` change occurrences of the same word
+and verify that previous results disappear. These fixtures verify transport
+and presentation. They do not measure a live model's translation quality.
+The `selection-translation` TLC cases check matching cancellation, link closure
+and panel rebind. `TestPhoneCancelBeforePublicationSuppressesAnAlreadyComputedTranslation`
+holds an actual handler response until the cancel RPC is acknowledged.
+`mobile/src/components/selection-actions.test.tsx` replaces a link or provider
+while loading and after success, then delivers the old response.
+
+`frontend/e2e/legacy-local-settings.spec.ts` removes
 policy fields from both real HTTP snapshots, edits voice settings through the
 browser and verifies persistence after reload.
 

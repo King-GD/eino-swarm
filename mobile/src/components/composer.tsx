@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode } from "react"
 import { ArrowUp, Brain, Cpu, Loader2, LockKeyhole, Plus, Square, X } from "lucide-react"
 import type { InsertMode } from "../../../frontend/src/lib/delivery-mode"
 
@@ -9,6 +9,7 @@ import { t } from "@/lib/i18n"
 import { normalizeReasoning, reasoningAllowed, reasoningEfforts } from "@/lib/openai-wire"
 import { formatQuotedMessage } from "@/lib/quote"
 import type { ComposerPrediction } from "../../../frontend/src/lib/composer-prediction"
+import { emptyPredictionDraft } from "../../../frontend/src/lib/composer-prediction-policy"
 import {
   clearSlashCommand,
   filterSlashCommands,
@@ -121,7 +122,8 @@ export function Composer({
   const modelTextId = useId()
   const thinkingTextId = useId()
   const dock = useRef<HTMLDivElement>(null)
-  const activePress = useRef<"picker" | "other" | undefined>(undefined)
+  const activePress = useRef<{ id: number; trigger: Element | null } | undefined>(undefined)
+  const activeEditor = useRef<HTMLTextAreaElement | null>(null)
   const box = useRef<HTMLTextAreaElement>(null)
   const formRef = useRef<HTMLFormElement>(null)
   const addRef = useRef<HTMLButtonElement>(null)
@@ -130,7 +132,7 @@ export function Composer({
   const images = attached.filter((file) => isVisionFile(file))
   const files = attached.filter((file) => !isVisionFile(file))
   const hasDraft = text.trim().length > 0 || attached.length > 0 || quotes.some((quote) => quote.trim().length > 0)
-  const suggestion = !hasDraft && !disabled && !pending && prediction?.turnId !== dismissedPrediction ? prediction : undefined
+  const suggestion = emptyPredictionDraft(text, quotes.length, attached.length) && !disabled && !pending && prediction?.turnId !== dismissedPrediction ? prediction : undefined
   const insertSuggestion = () => { if (suggestion) { setText(suggestion.text); box.current?.focus() } }
   const command = parseSlashSubmit(text)
   const imageCommand = command?.id === "image"
@@ -197,13 +199,14 @@ export function Composer({
       if (!event.isPrimary) return
       cancelAnimationFrame(frame)
       const trigger = event.target instanceof Element ? event.target.closest('button[aria-haspopup="dialog"]') : null
-      activePress.current = trigger && dock.current?.contains(trigger) ? "picker" : "other"
+      activePress.current = { id: event.pointerId, trigger: trigger && dock.current?.contains(trigger) ? trigger : null }
     }
     const release = (event: PointerEvent) => {
-      if (!event.isPrimary || !activePress.current) return
+      const pressed = activePress.current
+      if (!event.isPrimary || !pressed || pressed.id !== event.pointerId) return
       // Touch can blur the editor before the button's compatibility click.
       // Keep the trigger mounted on release so the click can open its picker.
-      const keepExpanded = event.type === "pointerup" && activePress.current === "picker"
+      const keepExpanded = event.type === "pointerup" && event.target instanceof Node && pressed.trigger?.contains(event.target)
       // An outside button can move when the composer shrinks. Let the
       // browser finish dispatching the click before shifting the transcript.
       frame = requestAnimationFrame(() => {
@@ -344,10 +347,17 @@ export function Composer({
     if (reasoningAllowed(reasoningEfforts(row?.reasoning_efforts), next.reasoning)) onTune?.(next)
   }
 
+  const startEditing = (event: FocusEvent<HTMLTextAreaElement>) => {
+    activeEditor.current = event.currentTarget
+    setEditing(true)
+  }
+
   const closePicker = () => {
     setPicker(undefined)
     // Keep focus restoration inside the tap so iOS can reopen the keyboard.
-    box.current?.focus({ preventScroll: true })
+    const editor = activeEditor.current
+    const target = editor && dock.current?.contains(editor) ? editor : box.current
+    target?.focus({ preventScroll: true })
   }
 
   return (
@@ -361,7 +371,7 @@ export function Composer({
       onMouseDown={(event) => {
         // Keep the toolbar in place through click. Canceling pointerdown
         // would suppress WebKit's synthetic mouse events on a touch tap.
-        if (document.activeElement === box.current && event.target instanceof Element &&
+        if (document.activeElement === activeEditor.current && event.target instanceof Element &&
             event.target.closest("button")) event.preventDefault()
       }}
     >
@@ -380,6 +390,7 @@ export function Composer({
                 rows={2}
                 value={quote}
                 data-testid="quote-draft"
+                onFocus={startEditing}
                 onChange={(event) => onQuotesChange?.(quotes.map((current, j) => j === i ? event.target.value : current))}
               />
               <button
@@ -495,7 +506,7 @@ export function Composer({
           aria-expanded={slashOpen || undefined}
           aria-controls={slashOpen ? "slash-menu" : undefined}
           aria-autocomplete={catalog.length ? "list" : undefined}
-          onFocus={() => setEditing(true)}
+          onFocus={startEditing}
           onChange={(e) => {
             const next = catalog.length ? normalizeSlashPrefix(e.target.value) : e.target.value
             if (catalog.length && slashDraft(next)) setAddOpen(false)
@@ -560,7 +571,7 @@ export function Composer({
               data-unavailable={modelUnavailableNow && !readOnlyModel ? "true" : undefined}
               className={cn(settingClass, settingButton, hideModel && "text-muted-foreground")}
               disabled={disabled || pending}
-              onClick={() => { setPicker("model"); box.current?.blur() }}
+              onClick={() => { setPicker("model"); activeEditor.current?.blur() }}
             >
               {modelIndicator}
             </button> : modelName ? (
@@ -574,7 +585,7 @@ export function Composer({
               title={thinkingText}
               className={cn(settingClass, settingButton, "w-9 shrink-0 justify-center")}
               disabled={disabled || pending}
-              onClick={() => { setPicker("thinking"); box.current?.blur() }}
+              onClick={() => { setPicker("thinking"); activeEditor.current?.blur() }}
             >
               {thinkingIndicator}
             </button> : level ? (
@@ -589,7 +600,7 @@ export function Composer({
             onStart={() => {
               setAddOpen(false)
               speechAnchor.current = { text: textRef.current, caret: box.current?.selectionStart ?? textRef.current.length }
-              box.current?.blur()
+              activeEditor.current?.blur()
             }}
             onText={(spoken) => {
               const next = insertSpeechText(textRef.current, speechAnchor.current.text, speechAnchor.current.caret, spoken)
