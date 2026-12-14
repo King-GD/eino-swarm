@@ -17,11 +17,16 @@ var ErrGoalScheduleConflict = errors.New("store: the scheduled check cannot both
 // immediately before the action. Goal edits remain valid within a running turn;
 // a concurrent edit after that read must not complete a different objective.
 type GoalTurnScope struct {
-	ThreadID      string
-	TurnID        string
-	Goal          string
-	GoalStartedAt *time.Time
-	Verification  *GoalVerification
+	ThreadID         string
+	TurnID           string
+	Goal             string
+	GoalStartedAt    *time.Time
+	Verification     *GoalVerification
+	CompletionCallID string
+	Revision         int64
+	// ClaimedPrompt is the instruction actually delivered for this fire.
+	// A later human edit must win even on a manager-created wait.
+	ClaimedPrompt string
 }
 
 func sameGoal(th *Thread, scope GoalTurnScope) bool {
@@ -161,10 +166,14 @@ func (s *Store) CompleteGoalForTurn(scope GoalTurnScope, ev *Event) (bool, error
 			if err := verifyGoalCompletion(tx, th, scope, ev); err != nil {
 				return err
 			}
+		} else if scope.CompletionCallID != "" {
+			if err := verifyChecklistCompletion(tx, th, scope, ev); err != nil {
+				return err
+			}
 		}
 		if err := requireGoalWrite(tx.Model(&Thread{}).Where("id = ?", th.ID).Updates(map[string]any{
 			"goal_complete": true, "goal_capped": false, "goal_blocked": false,
-			"goal_block_reason": "", "goal_idle": false, "updated_at": time.Now().UTC(),
+			"goal_block_reason": "", "goal_idle": false, "goal_pause_reason": "", "updated_at": time.Now().UTC(),
 		})); err != nil {
 			return err
 		}
@@ -230,6 +239,18 @@ func (s *Store) RearmScheduleForTurn(scope *GoalTurnScope, id string, cap int, f
 		fields["status"], fields["updated_at"] = ScheduleActive, now
 		if scope != nil {
 			fields["armed_turn_id"] = scope.TurnID
+			// A consumed one-shot was already done when progress was
+			// recorded. Carry it forward only if this report really rearms it.
+			if row.Status == ScheduleDone && row.Kind == ScheduleThread && row.CreatedBy == ScheduleCreatedManager &&
+				scope.Goal != "" && scope.ClaimedPrompt != "" && scope.ClaimedPrompt == row.Prompt {
+				progress, err := latestGoalProgress(tx, scope.ThreadID)
+				if err != nil {
+					return err
+				}
+				if progress.TurnID == scope.TurnID && progress.NextStep != "" {
+					refreshGoalPrompt(fields, &row, progress.NextStep)
+				}
+			}
 		}
 		return tx.Model(&Schedule{}).Where("id = ?", id).Updates(fields).Error
 	})
@@ -285,6 +306,9 @@ func (s *Store) ReplaceThreadWakeForTurn(scope *GoalTurnScope, threadID, id stri
 		}
 		if row.Status != ScheduleActive && row.Status != SchedulePaused {
 			return fmt.Errorf("store: that wait is no longer active")
+		}
+		if _, assigned := fields["title"]; assigned {
+			fields["title_generated"] = false
 		}
 		fields["updated_at"] = time.Now().UTC()
 		if scope != nil {

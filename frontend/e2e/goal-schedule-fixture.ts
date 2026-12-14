@@ -99,6 +99,12 @@ export async function startGoalScheduleFixture(automatic: boolean, verification?
         }
         if (!called("report_schedule")) {
           reply(response, { name: "report_schedule", args: finish ? { findings: "All required work is verified.", keep: false } : { findings: "Required work remains.", keep: true, next_in_s: 3600 } })
+        } else if (!called("record_goal_progress")) {
+          if (!input.tools?.some((tool) => tool.function.name === "record_goal_progress")) throw new Error("Missing checklist tool")
+          reply(response, { name: "record_goal_progress", args: {
+            items: [{ criterion: "Inspect every assigned output", expected: 4, observed: finish ? 4 : 2, done: finish, evidence: finish ? "All outputs were inspected." : "Initial inspection returned." }],
+            ...(finish ? {} : { next_step: "Inspect the remaining outputs." }),
+          } })
         } else if (!called("complete_goal")) {
           if (!input.tools?.some((tool) => tool.function.name === "complete_goal")) throw new Error("A pursuing scheduled turn must expose the goal tool")
           reply(response, { name: "complete_goal", args: { summary: finish ? "Objective verified." : "One check finished." } })

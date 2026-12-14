@@ -61,18 +61,21 @@ type Schedule struct {
 	// TitleAuto is true while the engine still owns the inbox label: empty
 	// or the truncated prompt. A PATCH/tool title or a landed generated
 	// name clears it so a later namer cannot overwrite the list.
-	TitleAuto bool       `json:"title_auto"`
-	Prompt    string     `json:"prompt"`
-	DelayS    int        `json:"delay_s"`
-	EveryS    int        `json:"every_s"`
-	Cron      string     `gorm:"size:128" json:"cron"`
-	Status    string     `gorm:"index:idx_sched_due;size:32" json:"status"`
-	NextRunAt time.Time  `gorm:"index:idx_sched_due" json:"next_run_at"`
-	LastRunAt *time.Time `json:"last_run_at,omitempty"`
-	RunCount  int        `json:"run_count"`
-	MaxRuns   int        `json:"max_runs"`
-	UntilAt   *time.Time `json:"until_at,omitempty"`
-	CreatedBy string     `gorm:"size:32" json:"created_by"`
+	TitleAuto bool `json:"title_auto"`
+	// TitleGenerated tracks provenance after a namer wins. Unknown legacy
+	// titles are preserved as assigned when a goal advances to another stage.
+	TitleGenerated bool       `gorm:"not null;default:false" json:"-"`
+	Prompt         string     `json:"prompt"`
+	DelayS         int        `json:"delay_s"`
+	EveryS         int        `json:"every_s"`
+	Cron           string     `gorm:"size:128" json:"cron"`
+	Status         string     `gorm:"index:idx_sched_due;size:32" json:"status"`
+	NextRunAt      time.Time  `gorm:"index:idx_sched_due" json:"next_run_at"`
+	LastRunAt      *time.Time `json:"last_run_at,omitempty"`
+	RunCount       int        `json:"run_count"`
+	MaxRuns        int        `json:"max_runs"`
+	UntilAt        *time.Time `json:"until_at,omitempty"`
+	CreatedBy      string     `gorm:"size:32" json:"created_by"`
 	// ArmedTurnID attributes a manager tool's continuation to its exact turn.
 	// Legacy/public creates start empty. A scoped tool can subsequently arm
 	// either creator's row; callers cannot supply this internal field.
@@ -587,17 +590,18 @@ func (s *Store) ActivateDoneUnderCap(id string, cap int, fields map[string]any) 
 // ApplyAutoScheduleTitle sets the inbox label only while the wait is still
 // machine-named. A human or tool title in between is a no-op (ok=false),
 // not an error: the namer lost the race and must not clobber the list.
-func (s *Store) ApplyAutoScheduleTitle(id, title string) (bool, error) {
+func (s *Store) ApplyAutoScheduleTitle(id, prompt, title string) (bool, error) {
 	title = strings.TrimSpace(title)
 	if title == "" {
 		return false, nil
 	}
 	fields := map[string]any{
-		"title":      title,
-		"title_auto": false,
-		"updated_at": time.Now().UTC(),
+		"title":           title,
+		"title_auto":      false,
+		"title_generated": true,
+		"updated_at":      time.Now().UTC(),
 	}
-	res := s.db.Model(&Schedule{}).Where("id = ? AND title_auto = ?", id, true).Updates(fields)
+	res := s.db.Model(&Schedule{}).Where("id = ? AND title_auto = ? AND prompt = ?", id, true, prompt).Updates(fields)
 	if res.Error != nil {
 		return false, fmt.Errorf("store: apply auto schedule title: %w", res.Error)
 	}
@@ -651,6 +655,9 @@ func (s *Store) PatchScheduleFields(id string, fields map[string]any, cap int) (
 				UpdateColumn("kind", before.Kind).Error; err != nil {
 				return fmt.Errorf("store: freeze schedule run kind: %w", err)
 			}
+		}
+		if _, assigned := fields["title"]; assigned {
+			fields["title_generated"] = false
 		}
 		fields["updated_at"] = time.Now().UTC()
 		res := tx.Model(&Schedule{}).Where("id = ?", id).Updates(fields)

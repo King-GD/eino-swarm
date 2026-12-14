@@ -59,6 +59,7 @@ export function applyGoalDetail(
         goal_block_reason: "",
         goal_capped: false,
         goal_idle: false,
+        goal_pause_reason: undefined,
         ...(detail.goal_verification != null ? { goal_verification: null } : {}),
         goal_started_at: ev.created_at || detail.goal_started_at,
       }
@@ -78,6 +79,7 @@ export function applyGoalDetail(
         goal_block_reason: "",
         goal_capped: false,
         goal_idle: false,
+        goal_pause_reason: undefined,
         ...(detail.goal_verification != null ? { goal_verification: null } : {}),
       }
     case "goal_blocked":
@@ -87,12 +89,13 @@ export function applyGoalDetail(
         goal_blocked: true,
         goal_capped: false,
         goal_idle: false,
+        goal_pause_reason: undefined,
         goal_block_reason: parseGoalReason(ev.text),
       }
     case "goal_capped":
-      return { ...detail, goal_capped: true }
+      return { ...detail, goal_capped: true, goal_pause_reason: parseGoalReason(ev.text) || undefined }
     case "goal_idle":
-      return { ...detail, goal_idle: true }
+      return { ...detail, goal_idle: true, goal_pause_reason: parseGoalReason(ev.text) || undefined }
     case "goal_resumed":
       return {
         ...detail,
@@ -102,9 +105,10 @@ export function applyGoalDetail(
         goal_block_reason: "",
         goal_capped: false,
         goal_idle: false,
+        goal_pause_reason: undefined,
       }
     case "goal_continued":
-      return { ...detail, goal_idle: false, goal_on: Boolean((detail.goal ?? "").trim()) }
+      return { ...detail, goal_idle: false, goal_pause_reason: undefined, goal_on: Boolean((detail.goal ?? "").trim()) }
     default:
       return detail
   }

@@ -88,6 +88,10 @@ themselves; ordinary defaults never grant recovery authority.
 The zwai app binds the tag to a durable turn and validates its conversation
 owner before rebuilding the configuration.
 
+The app binds `record_goal_progress` on the manager of an active ordinary
+goal. Its store owns the checklist, readiness and completion reference.
+Standalone library and TUI consumers do not acquire that store dependency.
+
 HITL tools (`ask_user`, `propose_plan`, `complete_goal`, `block_goal`,
 `reopen_goal`,
 `schedule_wake`, `schedule_task`, `cancel_schedule`, `report_schedule`) are
@@ -313,6 +317,12 @@ generation; a timeout/running entry does not. Successful `close_agent` explicitl
 discards the result or requests cancellation for that generation. Spawn/resume
 receipts and known wait/close entries include additive JSON `generation`.
 The app engine uses this state for `C-019` ordinary-turn completion admission.
+
+`Registry.WaitPendingChange(ctx)` waits for any pending generation to finish
+or for the manager inbox to become ready. An empty roster or an already
+available result returns immediately. It consumes neither the inbox nor a
+worker result. Cancellation returns the context error. Recheck the roster
+after waking and collect the results that matter.
 
 `Registry.WaitPendingCompletion(ctx, expected)` observes all exact pending
 generations reaching a terminal state, without returning results or settling

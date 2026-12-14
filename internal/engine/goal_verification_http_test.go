@@ -133,6 +133,13 @@ func TestGoalVerificationRequiresCurrentSuccessfulWorkspaceExecution(t *testing.
 					}
 					step--
 				}
+				if tc.semantic && step == 2 {
+					scriptedToolReply(w, req, "semantic-progress", ToolGoalProgress, goalProgressWithReceipt(execID))
+					return
+				}
+				if tc.semantic && step > 2 {
+					step--
+				}
 				claim := map[string]any{"summary": "The output was verified."}
 				if !tc.semantic {
 					claim["verification_call_id"] = execID
@@ -248,8 +255,12 @@ func TestGoalVerificationRequiresCurrentSuccessfulWorkspaceExecution(t *testing.
 					t.Fatalf("verification should be executed once by the actual tool: %q, %v", runs, err)
 				}
 			}
-			if tc.accept && len(fixture.snapshot()) != 3 {
-				t.Fatalf("valid verification should use the same three manager requests as an unchecked tool completion, got %d", len(fixture.snapshot()))
+			wantRequests := 3
+			if tc.semantic {
+				wantRequests++
+			}
+			if tc.accept && len(fixture.snapshot()) != wantRequests {
+				t.Fatalf("expected %d manager requests, got %d", wantRequests, len(fixture.snapshot()))
 			}
 		})
 	}

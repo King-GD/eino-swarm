@@ -58,6 +58,8 @@ func eventView(ev store.Event, cfg config.RemoteConfig) EventView {
 		text = ""
 	case "generation_interrupted", "generation_recovered":
 		text = clipGenerationCause(ev.Text, eventChars(cfg))
+	case engine.KindGoalProgress:
+		text = clipGoalProgress(ev, min(eventChars(cfg), config.DefaultRemoteEventChars))
 	case engine.KindGoalComplete:
 		text = clipGoalCompletion(ev, min(eventChars(cfg), config.DefaultRemoteEventChars))
 	case engine.KindComposerPrediction:
@@ -184,6 +186,31 @@ func clipGenerationCause(text string, limit int) string {
 	return string(clipped)
 }
 
+// Keep a small structured summary when the full checklist would be clipped.
+// As with verification IDs, the counts are control data even at tiny limits.
+func clipGoalProgress(ev store.Event, limit int) string {
+	var checklist store.GoalChecklist
+	if ev.AgentID != swarm.DefaultManagerID || ev.TurnID == "" || json.Unmarshal([]byte(ev.Text), &checklist) != nil || len(checklist.Items) == 0 {
+		return ""
+	}
+	if utf8.RuneCountInString(ev.Text) <= limit {
+		return ev.Text
+	}
+	var passed int
+	for _, item := range checklist.Items {
+		if item.Done {
+			passed++
+		}
+	}
+	summary := map[string]any{"clipped": true, "passed": passed, "total": len(checklist.Items), "next_step": checklist.NextStep}
+	body, _ := json.Marshal(summary)
+	if utf8.RuneCount(body) > limit {
+		delete(summary, "next_step")
+		body, _ = json.Marshal(summary)
+	}
+	return string(body)
+}
+
 func clipGoalCompletion(ev store.Event, limit int) string {
 	clipped := truncate(ev.Text, limit)
 	if clipped == ev.Text || ev.AgentID != swarm.DefaultManagerID || ev.TurnID == "" {
@@ -191,11 +218,18 @@ func clipGoalCompletion(ev store.Event, limit int) string {
 	}
 	// The optional prose must not truncate the committed result reference.
 	var proof struct {
-		CallID string `json:"verification_call_id"`
-		Seq    int64  `json:"verification_seq"`
+		CallID      string `json:"verification_call_id,omitempty"`
+		Seq         int64  `json:"verification_seq,omitempty"`
+		ProgressSeq int64  `json:"progress_seq,omitempty"`
 	}
-	if json.Unmarshal([]byte(ev.Text), &proof) != nil || strings.TrimSpace(proof.CallID) == "" ||
-		len(proof.CallID) > config.DefaultRemoteSummaryChars || proof.Seq <= 0 || proof.Seq >= ev.Seq {
+	if json.Unmarshal([]byte(ev.Text), &proof) != nil {
+		return clipped
+	}
+	if proof.ProgressSeq != 0 {
+		if proof.ProgressSeq < 0 || proof.ProgressSeq >= ev.Seq || proof.CallID != "" || proof.Seq != 0 {
+			return clipped
+		}
+	} else if strings.TrimSpace(proof.CallID) == "" || len(proof.CallID) > config.DefaultRemoteSummaryChars || proof.Seq <= 0 || proof.Seq >= ev.Seq {
 		return clipped
 	}
 	encoded, _ := json.Marshal(proof)

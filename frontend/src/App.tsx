@@ -966,6 +966,7 @@ function AppComposer({
       goalVerification={goalVerification}
       goalCapped={thread?.goal_capped}
       goalIdle={thread?.goal_idle}
+      goalPauseReason={thread?.goal_pause_reason}
       goalStartedAt={thread?.goal_started_at}
       contextChars={thread?.context_chars}
       contextBudget={thread?.context_budget ?? meta?.swarm.context_char_budget}
@@ -984,4 +985,3 @@ function AppComposer({
     />
   )
 }
-

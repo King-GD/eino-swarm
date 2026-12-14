@@ -68,7 +68,34 @@ func (e *Engine) goalVerificationExecContext(ctx context.Context, threadID strin
 	})
 }
 
+// The manager middleware observes the entire assistant batch before dispatch.
+// Trace may arrive later, so checking Trace alone races a sibling spawn/resume.
+func goalManagerCall(ctx context.Context, reg *swarm.Registry, name string) (string, error) {
+	caller, known := swarm.ToolCaller(ctx)
+	id := compose.GetToolCallID(ctx)
+	if !known || caller.AgentID != swarm.DefaultManagerID || reg == nil || id == "" {
+		return "", fmt.Errorf("%w: %s needs its current manager call", store.ErrGoalVerification, name)
+	}
+	batch := reg.ManagerToolBatch(id)
+	if len(batch) != 1 || batch[0].Function.Name != name {
+		return "", fmt.Errorf("%w: call %s on its own after reading earlier results", store.ErrGoalVerification, name)
+	}
+	return id, nil
+}
+
 func (e *Engine) bindGoalVerification(ctx context.Context, thread *store.Thread, scope *store.GoalTurnScope, callID string, reg *swarm.Registry) error {
+	var completeCall string
+	if reg != nil || thread.GoalVerificationSeq != 0 {
+		id, err := goalManagerCall(ctx, reg, ToolCompleteGoal)
+		if err != nil {
+			return err
+		}
+		if len(reg.PendingAgents()) != 0 {
+			return fmt.Errorf("%w: collect outstanding results with wait_agents or explicitly close unwanted work before completing the goal", store.ErrGoalVerification)
+		}
+		completeCall = id
+		scope.CompletionCallID = id
+	}
 	if thread.GoalVerificationSeq == 0 {
 		if callID != "" {
 			return fmt.Errorf("%w: use verification_call_id with a --verify goal", store.ErrGoalVerification)
@@ -79,20 +106,9 @@ func (e *Engine) bindGoalVerification(ctx context.Context, thread *store.Thread,
 	if err != nil || command == "" {
 		return fmt.Errorf("%w: the stored goal has no valid verification command", store.ErrGoalVerification)
 	}
-	caller, known := swarm.ToolCaller(ctx)
-	completeCall := compose.GetToolCallID(ctx)
-	if !known || caller.AgentID != swarm.DefaultManagerID || reg == nil || scope.TurnID == "" || completeCall == "" || callID == "" ||
+	if scope.TurnID == "" || callID == "" ||
 		callID != strings.TrimSpace(callID) || len(callID) > 128 || callID == completeCall {
 		return fmt.Errorf("%w: cite the exact prior exec call ID from this turn", store.ErrGoalVerification)
-	}
-	// The model middleware records the owning assistant batch before dispatch.
-	// Its separate Trace observer may still be publishing this call.
-	batch := reg.ManagerToolBatch(completeCall)
-	if len(batch) != 1 || batch[0].Function.Name != ToolCompleteGoal {
-		return fmt.Errorf("%w: call complete_goal on its own after the verification result", store.ErrGoalVerification)
-	}
-	if len(reg.PendingAgents()) > 0 {
-		return fmt.Errorf("%w: settle delegated work before verifying the goal", store.ErrGoalVerification)
 	}
 	workdir, err := e.executionWorkspace(thread)
 	if err != nil {

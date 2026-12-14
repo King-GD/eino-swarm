@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { ChevronRight, Loader2, Pencil, RotateCcw } from "lucide-react"
 import { Button } from "@/components/ui/button"
 
+import { GoalProgressNotice } from "../../../frontend/src/components/goal-progress-notice"
 import { PeerMessage } from "../../../frontend/src/lib/static-markdown"
 import { PhoneMarkdown } from "@/components/markdown"
 import { PhoneThought } from "@/components/thought"
@@ -123,6 +124,7 @@ export function renderBlock(b: CompactBlock, imageOwner?: TranscriptImageOwner, 
     return <p className="text-[11px] text-muted-foreground">{b.text || t("thread.agent.cancelled")}</p>
   }
   if (b.kind === "notice") {
+    if (b.goalProgress) return <GoalProgressNotice progress={b.goalProgress} t={t} />
     if (b.peerTask) return <PeerMessage source={t("notice.peerTask", { id: b.peerTask.threadId ?? "", text: "" })} body={b.peerTask.body} />
     if (b.planMarkdown) return <PhoneMarkdown text={b.text} className="wrap-anywhere" />
     if (b.backoff?.recovered || b.backoff?.resolvedAt) return null

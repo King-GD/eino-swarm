@@ -639,7 +639,7 @@ func (rt *runtime) run(ctx context.Context, cancel context.CancelFunc, idle chan
 	if !started && (pursue || status == store.TurnError) {
 		started = rt.flushFollowup(status, turn.ID)
 	}
-	if !started && pursue {
+	if !started && pursue && (status != store.TurnError || !isRetryableModelError(runErr) || e.allowGoalModelRetry(turn, runErr)) {
 		rt.continueGoal(store.TurnDone)
 	}
 	if !turn.GraphReplay {

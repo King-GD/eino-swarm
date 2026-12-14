@@ -13,12 +13,20 @@ export type MockGoalFields = {
 
 /** The offline host keeps the same pause in its detail replies and events. */
 export function mockGoalFixture(history: string | null): { fields: MockGoalFields; events: Step[] } | undefined {
-  if (!["goal-active", "goal-complete", "goal-paused", "goal-blocked", "goal-idle", "goal-verification-progress"].includes(history ?? "")) return undefined
+  if (!["goal-active", "goal-checklist", "goal-complete", "goal-paused", "goal-blocked", "goal-idle", "goal-verification-progress"].includes(history ?? "")) return undefined
   const goal = history === "goal-complete" ? "Verify current work" : "Verify the required artifact."
   const fields: MockGoalFields = { goal }
   const events: Step[] = [{ kind: "goal", text: goal }]
   if (history === "goal-active") {
     events.push({ kind: "spawned", agentID: "goal-worker", role: "reader" })
+  } else if (history === "goal-checklist") {
+    events.push({ kind: "goal_progress", agentID: "manager", turnID: "inspection", text: JSON.stringify({
+      items: [
+        { criterion: "Inspect the inputs", done: true, evidence: "Input checks passed." },
+        { criterion: "Review the outputs", done: false, observed: 2, expected: 4, evidence: "Two outputs checked." },
+      ],
+      ready: false, next_step: "Review the remaining outputs.",
+    }) })
   } else if (history === "goal-paused") {
     fields.goalCapped = true
     events.push({ kind: "goal_capped", text: '{"auto_turns":1,"cap":1}' })

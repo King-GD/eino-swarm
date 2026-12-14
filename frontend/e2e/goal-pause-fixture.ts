@@ -36,12 +36,21 @@ export async function startGoalPauseFixture() {
           reply(response, input, { role: "assistant", content: JSON.stringify({ decision: "unchanged", quote: "" }) })
           return
         }
-        if (!input.tools?.some((tool) => tool.function.name === "ls")) throw new Error("The real file listing tool is missing")
+        if (!input.tools?.length && !input.stream) {
+          // The independent composer prediction runs after a returned answer.
+          reply(response, input, { role: "assistant", content: JSON.stringify({ suggestions: [] }) })
+          return
+        }
+        if (!input.tools?.some((tool) => tool.function.name === "exec")) throw new Error("The real command tool is missing")
         const respond = () => {
           const lastUser = input.messages.findLastIndex((message) => message.role === "user")
-          const called = input.messages.slice(lastUser + 1).some((message) => message.tool_calls?.some((call) => call.function.name === "ls"))
-          if (called) reply(response, input, { role: "assistant", content: "The requested status has been reported." })
-          else reply(response, input, { role: "assistant", tool_calls: [{ index: 0, id: `pause-${++nextCall}`, type: "function", function: { name: "ls", arguments: '{"path":"."}' } }] }, "tool_calls")
+          const called = input.messages.slice(lastUser + 1).some((message) => message.tool_calls?.some((call) => call.function.name === "exec"))
+          if (called) {
+            const result = input.messages.slice(lastUser + 1).findLast((message) => message.role === "tool")
+            const receipt = JSON.parse(result?.content || "{}")
+            if (receipt.exit_code !== 0 || receipt.failed !== false) throw new Error("The real check did not succeed")
+            reply(response, input, { role: "assistant", content: "The requested status has been reported." })
+          } else reply(response, input, { role: "assistant", tool_calls: [{ index: 0, id: `pause-${++nextCall}`, type: "function", function: { name: "exec", arguments: '{"command":"pwd"}' } }] }, "tool_calls")
         }
         if (held) {
           pending.add(respond)

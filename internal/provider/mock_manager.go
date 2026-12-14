@@ -27,6 +27,21 @@ func managerScript(turn int, msgs []*schema.Message) *schema.Message {
 	if msg := mockScheduleScript(turn, msgs); msg != nil {
 		return msg
 	}
+	const progress = "record_goal_progress"
+	checklist := false
+	if mockShouldCompleteGoal(msgs) {
+		for _, m := range msgs {
+			if m != nil && m.Role == schema.System && strings.Contains(m.Content, progress) {
+				checklist = true
+				break
+			}
+		}
+		if checklist && !alreadyCalledTool(msgs, progress) {
+			return schema.AssistantMessage("", []schema.ToolCall{
+				call(fmt.Sprintf("mock-plan-%d", turn), progress, `{"items":[{"criterion":"Collect the assigned results","done":false}],"next_step":"Collect all assigned worker results."}`),
+			})
+		}
+	}
 	task := lastUserText(msgs)
 	ids := knownWorkerIDs(msgs)
 	// Spawn only when this conversation has no workers yet. A continued run
@@ -61,6 +76,11 @@ func managerScript(turn int, msgs []*schema.Message) *schema.Message {
 			return schema.AssistantMessage("Worker results include a failure or an unknown worker:\n"+strings.Join(collectResults(state.report), "\n"), nil)
 		}
 		if mockShouldCompleteGoal(msgs) {
+			if checklist && !mockSubmittedFinalChecklist(msgs, progress) {
+				return schema.AssistantMessage("", []schema.ToolCall{
+					call(fmt.Sprintf("mock-check-%d", turn), progress, `{"items":[{"criterion":"Collect the assigned results","done":true,"evidence":"All assigned workers returned successfully."}]}`),
+				})
+			}
 			args, _ := json.Marshal(map[string]any{
 				"summary": "the standing objective is satisfied",
 			})
@@ -84,4 +104,27 @@ func managerScript(turn int, msgs []*schema.Message) *schema.Message {
 		Content:   content,
 		ToolCalls: []schema.ToolCall{call(nextWaitCallID(msgs), "wait_agents", string(args))},
 	}
+}
+
+func mockSubmittedFinalChecklist(msgs []*schema.Message, name string) bool {
+	var lastID string
+	ready := false
+	for _, m := range msgs {
+		if m == nil {
+			continue
+		}
+		for _, c := range m.ToolCalls {
+			if c.Function.Name == name {
+				lastID, ready = c.ID, false
+			}
+		}
+		if lastID != "" && m.Role == schema.Tool && m.ToolCallID == lastID {
+			var proof struct {
+				OK    bool `json:"ok"`
+				Ready bool `json:"ready"`
+			}
+			ready = json.Unmarshal([]byte(m.Content), &proof) == nil && proof.OK && proof.Ready
+		}
+	}
+	return ready
 }

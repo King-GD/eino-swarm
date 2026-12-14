@@ -128,6 +128,9 @@ func (e *Engine) prepareScheduleReport(ctx context.Context, threadID, turnID, ar
 	if err != nil {
 		return nil, goalScheduleFailure(err)
 	}
+	if scope != nil {
+		scope.ClaimedPrompt = claimedWakePrompt(turn)
+	}
 	if err := e.store.CheckGoalContinuation(scope, a.Keep == nil || *a.Keep); err != nil {
 		return nil, goalScheduleFailure(err)
 	}
