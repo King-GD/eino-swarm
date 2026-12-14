@@ -1,15 +1,18 @@
 import { FileText, Layers, Search } from "lucide-react"
 
+import { HomeEarth } from "@/components/app/home-earth"
 import { chromeTypeClass } from "@/lib/chrome-type"
 import { cn } from "@/lib/utils"
 import { useDesktopAccount } from "@/lib/use-remote-status"
 import { remoteAccountName } from "@/lib/remote-account-name"
 import { useT } from "@/lib/use-t"
+import { useApp } from "@/store/app"
 
 /** Shown before the first message. Its job is to answer "what do I type?",
  *  so the examples describe shapes of work rather than a canned prompt. */
 export function EmptyState({ onPick }: { onPick: (text: string) => void }) {
   const t = useT()
+  const fofa = useApp(s => s.palette === "fofa")
   const { status, unavailable } = useDesktopAccount()
   const login = status?.auth_mode === "account" ? status.login : undefined
   const name = !unavailable && login?.state === "authorized" ? remoteAccountName(login) : ""
@@ -50,6 +53,7 @@ export function EmptyState({ onPick }: { onPick: (text: string) => void }) {
           </button>
         ))}
       </div>
+      {fofa && <HomeEarth />}
     </section>
   )
 }

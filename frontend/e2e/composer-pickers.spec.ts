@@ -203,7 +203,7 @@ test("home has one input surface and the folded title bar shares its background"
   await expect(leading).toHaveAttribute("data-expanded", "false")
   const colors = await leading.evaluate(el => [el, el.closest("header")!].map(n => getComputedStyle(n).backgroundColor))
   expect(colors[0]).toBe(colors[1])
-  await expect(brand.locator("svg")).toBeVisible()
+  await expect(brand.locator("img:visible")).toBeVisible()
   const icon = (await brand.boundingBox())!
   expect(icon.y + icon.height).toBeLessThanOrEqual((await newChat.boundingBox())!.y)
 })

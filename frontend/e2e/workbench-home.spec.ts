@@ -1,4 +1,6 @@
-import { expect, test } from "@playwright/test"
+import { expect, test, type Page } from "@playwright/test"
+
+import { pinTheme } from "./theme"
 
 for (const hasProjects of [true, false]) {
   test(`home applies appearance while the ${hasProjects ? "populated" : "empty"} project list loads`, async ({ page, request }) => {
@@ -73,10 +75,20 @@ test("home centers the input in the conversation pane at different window sizes"
   await expect(stage.locator("#welcome-title")).toBeVisible()
   for (const viewport of [{ width: 1440, height: 900 }, { width: 820, height: 480 }]) {
     await page.setViewportSize(viewport)
-    const pane = (await stage.boundingBox())!
-    const input = (await stage.locator("[data-composer-box]").boundingBox())!
-    expect(Math.abs(input.y + input.height / 2 - pane.y - pane.height / 2)).toBeLessThan(2)
-    expect(Math.abs(input.x + input.width / 2 - pane.x - pane.width / 2)).toBeLessThan(2)
+    // Crossing the compact sidebar breakpoint animates the rail width; wait for
+    // both boxes to settle in the same layout frame.
+    await expect.poll(async () => {
+      return stage.evaluate(el => {
+        const box = el.querySelector("[data-composer-box]")
+        if (!box) return false
+        const pane = el.getBoundingClientRect()
+        const input = box.getBoundingClientRect()
+        return (
+          Math.abs(input.y + input.height / 2 - pane.y - pane.height / 2) < 2 &&
+          Math.abs(input.x + input.width / 2 - pane.x - pane.width / 2) < 2
+        )
+      })
+    }).toBe(true)
     await expect(stage.locator(".wb-idea").last()).toBeInViewport({ ratio: 1 })
   }
 })
@@ -84,12 +96,7 @@ test("home centers the input in the conversation pane at different window sizes"
 for (const theme of ["light", "dark"] as const) {
   test(`home uses FOFA surfaces and the current account name in ${theme} mode`, async ({ page }, info) => {
     await page.setViewportSize({ width: 887, height: 1176 })
-    await page.addInitScript(mode => localStorage.setItem("zwai.theme", mode), theme)
-    await page.route("**/api/meta", async route => {
-      const response = await route.fetch()
-      const meta = await response.json()
-      await route.fulfill({ response, json: { ...meta, ui: { ...meta.ui, palette: "fofa" } } })
-    })
+    await pinTheme(page, theme, { palette: "fofa" })
     const remote = { enabled: true, hub_url: "https://example.test", auth_mode: "account" }
     await page.route("**/api/settings", async route => {
       if (route.request().method() !== "GET") return route.continue()
@@ -178,30 +185,71 @@ for (const theme of ["light", "dark"] as const) {
 }
 
 for (const theme of ["light", "dark"] as const) {
-  test(`FOFA home has no earth background in ${theme} mode`, async ({ page }, info) => {
+  test(`FOFA home renders lightweight static earth and pulse beacons below suggestions in ${theme} mode`, async ({ page }, info) => {
     const earthRequests: string[] = []
     page.on("request", request => {
       if (request.url().includes("fofa-earth")) earthRequests.push(request.url())
     })
     await page.setViewportSize({ width: 887, height: 1176 })
-    await page.addInitScript(mode => localStorage.setItem("zwai.theme", mode), theme)
-    await page.route("**/api/meta", async route => {
-      const response = await route.fetch()
-      const meta = await response.json()
-      await route.fulfill({ response, json: { ...meta, ui: { ...meta.ui, palette: "fofa" } } })
-    })
+    await page.emulateMedia({ colorScheme: theme === "dark" ? "light" : "dark" })
+    await pinTheme(page, theme, { palette: "fofa" })
+    const poster = page.waitForResponse(response => response.url().includes(`fofa-earth-${theme}-`))
     await page.goto("/")
     await expect(page.locator("#welcome-title")).toBeVisible()
     await expect(page.locator("html")).toHaveAttribute("data-palette", "fofa")
     expect(await page.locator("html").evaluate(el => el.classList.contains("dark"))).toBe(theme === "dark")
+    expect((await poster).ok()).toBe(true)
     const stage = page.getByTestId("composer-stage")
-    await expect(stage.locator(".wb-home-earth")).toHaveCount(0)
+    const earth = stage.locator(".wb-home-earth")
+    await expect(earth).toBeVisible()
+    await expect(earth.locator(".wb-earth-pulse")).toHaveCount(3)
+    await expect(earth.locator("canvas")).toHaveCount(0)
+    const earthBox = (await earth.boundingBox())!
+    const ideasBox = (await stage.locator(".wb-ideas").boundingBox())!
+    expect(earthBox.y).toBeGreaterThanOrEqual(ideasBox.y + ideasBox.height)
+    // 887x1176 is tall and narrow, and below COMPACT_WORKSPACE_MAX the sidebar
+    // sits on its rail. The earth's height cap must respect its 2.4 aspect
+    // ratio against the available width, or the workspace scrolls sideways.
+    await expect.poll(() => page.evaluate(() => {
+      const stage = document.querySelector<HTMLElement>("[data-testid='composer-stage']")
+      const earth = stage?.querySelector<HTMLElement>(".wb-home-earth")
+      if (!stage || !earth) return null
+      const scrollers = [document.documentElement, document.querySelector<HTMLElement>(".wb-conversation-surface"), stage]
+      return {
+        overflow: scrollers.map(el => el ? el.scrollWidth - el.clientWidth : null),
+        earthInside: Math.ceil(earth.getBoundingClientRect().right) <= Math.ceil(stage.getBoundingClientRect().right),
+      }
+    }), { message: "FOFA home must not overflow horizontally at 887x1176" }).toEqual({ overflow: [0, 0, 0], earthInside: true })
     await page.screenshot({ path: info.outputPath(`home-${theme}.png`), animations: "disabled" })
-    expect(earthRequests).toEqual([])
+    expect(earthRequests).toEqual([expect.stringContaining(`fofa-earth-${theme}-`)])
     await stage.locator(".wb-idea").first().click()
     await expect(page.getByTestId("composer-input")).not.toHaveValue("")
   })
 }
+
+test("FOFA home earth stays inside the narrowest tall layout", async ({ page }) => {
+  // Below the 600px container breakpoint the earth gets a smaller height cap;
+  // that cap must still respect the 2.4 aspect ratio against the width, or a
+  // 320px window with room to grow vertically scrolls sideways.
+  await page.setViewportSize({ width: 320, height: 970 })
+  await pinTheme(page, "light", { palette: "fofa" })
+  await page.goto("/")
+  await expect(page.locator("#welcome-title")).toBeVisible()
+  await expect(page.locator("html")).toHaveAttribute("data-palette", "fofa")
+  await expect(page.getByTestId("composer-stage").locator(".wb-home-earth")).toBeVisible()
+  await expect.poll(() => page.evaluate(() => {
+    const stage = document.querySelector<HTMLElement>("[data-testid='composer-stage']")
+    const earth = stage?.querySelector<HTMLElement>(".wb-home-earth")
+    if (!stage || !earth) return null
+    const scrollers = [document.documentElement, document.querySelector<HTMLElement>(".wb-conversation-surface"), stage]
+    const e = earth.getBoundingClientRect()
+    const s = stage.getBoundingClientRect()
+    return {
+      overflow: scrollers.map(el => el ? el.scrollWidth - el.clientWidth : null),
+      earthInside: Math.floor(e.left) >= Math.floor(s.left) && Math.ceil(e.right) <= Math.ceil(s.right),
+    }
+  }), { message: "FOFA home must not overflow horizontally at 320x970" }).toEqual({ overflow: [0, 0, 0], earthInside: true })
+})
 
 test("home shows no earth outside the FOFA palette", async ({ page }) => {
   await page.goto("/")
@@ -310,12 +358,7 @@ test("shrinking folds the inspector, then the list, and restores the desktop lay
 
 test("FOFA user bubbles retain their surface in both themes", async ({ page }) => {
   const { freshConversation, send } = await import("./session")
-  await page.addInitScript(() => localStorage.setItem("zwai.theme", "system"))
-  await page.route("**/api/meta", async route => {
-    const response = await route.fetch()
-    const meta = await response.json()
-    await route.fulfill({ response, json: { ...meta, ui: { ...meta.ui, palette: "fofa" } } })
-  })
+  await pinTheme(page, "system", { palette: "fofa" })
   await page.emulateMedia({ colorScheme: "dark" })
   await freshConversation(page)
   await send(page, "Check how this request appears in each theme.")
@@ -331,7 +374,7 @@ test("FOFA user bubbles retain their surface in both themes", async ({ page }) =
 
 test("zwai dark user bubbles keep the original neutral colors", async ({ page }) => {
   const { freshConversation, send } = await import("./session")
-  await page.addInitScript(() => localStorage.setItem("zwai.theme", "dark"))
+  await pinTheme(page, "dark")
   await freshConversation(page)
   await send(page, "Check the original dark message colors.")
   const bubble = page.getByTestId("user-message").first()
@@ -339,3 +382,37 @@ test("zwai dark user bubbles keep the original neutral colors", async ({ page })
   await expect(bubble).toHaveCSS("color", "rgb(242, 242, 242)")
   await expect(bubble).toHaveCSS("background-color", "rgb(36, 36, 40)")
 })
+
+for (const theme of ["light", "dark"] as const) {
+  test(`FOFA launch and sidebar artwork follow the ${theme} theme and skip on recovery`, async ({ page }) => {
+    await pinTheme(page, theme)
+    await page.route("**/api/update*", route => route.fulfill({ json: { status: "current" } }))
+    const launch = page.waitForResponse(response =>
+      response.url().endsWith(`/fofa-one-launch-${theme}.svg`) && response.ok(),
+    )
+    await page.goto("/?shell=desktop&pid=9001")
+    await launch
+    await expect(page.locator(".fofa-launch-lockup .fofa-alpha")).toHaveText("Alpha")
+    // Pressing Escape skips the launch splash immediately instead of blocking.
+    await page.keyboard.press("Escape")
+    await expect(page.locator(".fofa-one-launch")).toHaveCount(0)
+    const logo = page.locator(".wb-brand img:visible")
+    const toggle = page.locator("[data-sidebar-toggle]")
+    async function expectArtwork(shape: "logo" | "mark") {
+      const badge = page.getByRole("img", { name: "FOFA One Alpha" }).getByText("Alpha")
+      await expect(badge).toBeVisible()
+      await expect(logo).toHaveClass(`wb-${shape}-${theme}`)
+      await logo.evaluate((image: HTMLImageElement) => image.decode())
+    }
+    await expectArtwork("logo")
+    await toggle.click()
+    await expectArtwork("mark")
+    await toggle.click()
+    await expectArtwork("logo")
+
+    // Recovery successor launches skip the brand launch splash completely.
+    await page.goto("/?shell=desktop&pid=9002&recovery=1")
+    await expect(page.locator(".fofa-one-launch")).toHaveCount(0)
+    await expect(page.locator("#welcome-title")).toBeVisible()
+  })
+}

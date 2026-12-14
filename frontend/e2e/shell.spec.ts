@@ -5,6 +5,10 @@ import { join } from "node:path"
 
 import { readComposerPlate } from "./composer-plate"
 import { freshConversation, send, waitForIdle } from "./session"
+import { restoreServerThemeAfterEach } from "./theme"
+
+// "switches theme and remembers it" saves the toggled theme on the server.
+restoreServerThemeAfterEach()
 
 test("launch with an existing conversation stays on the home page", async ({
   page,
@@ -741,6 +745,6 @@ test("desktop shell shows the build and asks before installing a release", async
   )
   await notice.getByRole("button", { name: "Update" }).click()
   await expect(notice.getByRole("status")).toHaveText(
-    "Installing the update. zwai will reopen.",
+    "Installing the update. FOFA One will reopen.",
   )
 })

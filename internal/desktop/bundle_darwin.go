@@ -112,7 +112,9 @@ func macInfoPlist(version string) string {
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>` + macBundleName + `</string>
+	<string>` + DisplayName + `</string>
+	<key>CFBundleDisplayName</key>
+	<string>` + DisplayName + `</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon.icns</string>
 	<key>CFBundlePackageType</key>
@@ -124,9 +126,9 @@ func macInfoPlist(version string) string {
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>zwai lists models and talks to endpoints on your local network.</string>
+	<string>` + DisplayName + ` lists models and talks to endpoints on your local network.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>zwai records audio when you use voice input.</string>
+	<string>` + DisplayName + ` records audio when you use voice input.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>

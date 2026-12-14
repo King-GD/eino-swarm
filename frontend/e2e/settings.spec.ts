@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test"
 
 import { freshConversation } from "./session"
+import { expectTheme, followSystemTheme } from "./theme"
 
 test("a switched-off provider leaves the composer model list", async ({
   page,
@@ -607,6 +608,7 @@ test("the Models tab does not clip the add-endpoint button's border", async ({
 test("switches color palette and remembers it", async ({ page, request }, info) => {
   // Start from zwai even if an earlier crashed run left fofa behind.
   await request.put("/api/settings", { data: { ui: { palette: "zwai" } } })
+  await followSystemTheme(page)
   await page.emulateMedia({ colorScheme: "light" })
   await page.goto("/")
   const homeHeading = page.locator("#welcome-title")
@@ -624,7 +626,7 @@ test("switches color palette and remembers it", async ({ page, request }, info) 
     await dialog.getByRole("tab", { name: "General" }).click()
     await expect(dialog.getByRole("radio", { name: "Light" })).toBeVisible()
     await dialog.getByRole("combobox", { name: "Color theme" }).click()
-    await page.getByRole("option", { name: "FOFA" }).click()
+    await page.getByRole("option", { name: "FOFA", exact: true }).click()
     await dialog.getByRole("button", { name: "Back to app" }).click()
     await expect(dialog).toBeHidden()
 
@@ -633,6 +635,7 @@ test("switches color palette and remembers it", async ({ page, request }, info) 
     await expect(homeTitle).toHaveCSS("background-clip", "text")
     const vipGradient = /^linear-gradient\(90deg, rgb\(5, 242, 242\)(?: 0%)?, rgb\(59, 130, 246\)(?: 100%)?\)$/
     await expect(homeTitle).toHaveCSS("background-image", vipGradient, { timeout: 3_000 })
+    await expectTheme(page, "light")
     await homeHeading.screenshot({ path: info.outputPath("fofa-home-title-light.png") })
     await page.emulateMedia({ colorScheme: "dark" })
     await expect(root).toHaveClass(/\bdark\b/)

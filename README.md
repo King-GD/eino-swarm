@@ -1,4 +1,6 @@
-# zwai
+# FOFA One
+
+The desktop and web apps use the FOFA One name and artwork. The command-line executable is `zwai`.
 
 A desktop co-working app for a **swarm of agents**: you describe a task, a manager
 agent plans it, spawns sub-agents in parallel, steers them mid-flight, and reports

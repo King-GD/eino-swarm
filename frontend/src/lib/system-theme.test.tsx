@@ -20,6 +20,8 @@ describe("system theme changes while the app is open", () => {
         : Object.assign(new EventTarget(), { matches: false }),
     ))
     vi.spyOn(api, "clients").mockResolvedValue({ enabled: false, tools: [] })
+    // setTheme now records the choice in config.yaml; keep it off the network.
+    vi.spyOn(api, "saveSettings").mockResolvedValue(undefined as never)
     useApp.setState({ boot: vi.fn(async () => {}), status: { running: false } })
     useApp.getState().setTheme("system")
   })
