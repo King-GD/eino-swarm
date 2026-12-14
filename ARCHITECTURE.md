@@ -292,6 +292,11 @@ is exactly one implementation of uploads, downloads and the live event stream.
 Traffic lights follow the window (`?shell=desktop` or the native bridge), not
 the server mode string, because that mode is `engine` for every client.
 
+On Windows 11, WebView2 sends the rendered sidebar RGB colour and a revision
+to `internal/desktop` at startup and on theme or forced-colour changes.
+The shell checks both origin URLs and applies only newer revisions on the UI
+thread. DWM uses the system default caption colour in high-contrast mode.
+
 The renderer health nonce remains painted inside the macOS WebView. A small
 opaque native sibling covers that corner on screen and stays outside
 `WKWebView.takeSnapshot`; only those underlying pixels can acknowledge a paint

@@ -3,11 +3,57 @@ package desktop
 import (
 	"strings"
 	"testing"
+	"unsafe"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-type captionTestWindow struct{ application.Window }
+type captionTestWindow struct {
+	application.Window
+	handle unsafe.Pointer
+}
+
+func (window *captionTestWindow) NativeWindow() unsafe.Pointer { return window.handle }
+
+func TestWindowsCaptionAppliesSidebarColourOnlyToSupportedWindows(t *testing.T) {
+	const url = "http://127.0.0.1:1234"
+	const message = `{"type":"zwai:windows-caption","colour":[18,52,86],"revision":1}`
+	origin := &application.OriginInfo{Origin: url, TopOrigin: url}
+	handle := unsafe.Pointer(new(byte))
+	for _, test := range []struct {
+		name         string
+		supported    bool
+		handle       unsafe.Pointer
+		highContrast bool
+		wantCalls    int
+		wantColour   uint32
+	}{
+		{"older Windows", false, handle, false, 0, 0},
+		{"missing window handle", true, nil, false, 0, 0},
+		{"Windows COLORREF byte order", true, handle, false, 1, 0x00563412},
+		{"system default in high contrast", true, handle, true, 1, 0xffffffff},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			calls := 0
+			handler := windowsCaptionHandler(url, test.supported, func(run func()) { run() },
+				func() bool { return test.highContrast }, func(hwnd uintptr, colour uint32) {
+					calls++
+					if hwnd != uintptr(test.handle) || colour != test.wantColour {
+						t.Fatalf("got handle %x and colour %#x, want %p and %#x", hwnd, colour, test.handle, test.wantColour)
+					}
+				})
+			if (handler != nil) != test.supported {
+				t.Fatalf("handler installed=%t, supported=%t", handler != nil, test.supported)
+			}
+			if handler != nil {
+				handler(&captionTestWindow{handle: test.handle}, message, origin)
+			}
+			if calls != test.wantCalls {
+				t.Fatalf("got %d caption writes, want %d", calls, test.wantCalls)
+			}
+		})
+	}
+}
 
 func TestWindowsCaptionReceivesOnlyTrustedColours(t *testing.T) {
 	const expected = "http://127.0.0.1:1234/?shell=desktop"

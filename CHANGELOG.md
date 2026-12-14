@@ -13,6 +13,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- On Windows 11, the native title bar now matches the sidebar at launch
+  and when the theme changes.
+
 - Paired phones can return to local TLS after a failed initial connection
   or a Wi-Fi interruption without disconnecting the encrypted relay. A PC
   update request still waits for a confirmed relay route.

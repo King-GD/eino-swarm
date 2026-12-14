@@ -6,6 +6,24 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
+func windowsCaptionHandler(expectedURL string, supported bool, dispatch func(func()), highContrast func() bool, setColour func(uintptr, uint32)) func(application.Window, string, *application.OriginInfo) {
+	if !supported {
+		return nil
+	}
+	return captionMessageHandler(expectedURL, dispatch, func(window application.Window, colour [3]byte) {
+		hwnd := uintptr(window.NativeWindow())
+		if hwnd == 0 {
+			return
+		}
+		const defaultCaptionColour = 0xffffffff
+		caption := uint32(colour[0]) | uint32(colour[1])<<8 | uint32(colour[2])<<16
+		if highContrast() {
+			caption = defaultCaptionColour
+		}
+		setColour(hwnd, caption)
+	})
+}
+
 func captionMessageHandler(expectedURL string, dispatch func(func()), apply func(application.Window, [3]byte)) func(application.Window, string, *application.OriginInfo) {
 	// Read and write on the native UI thread. Wails can deliver an older
 	// message after a newer one when it dispatches raw messages concurrently.
