@@ -1,0 +1,123 @@
+# 项目记忆与只读边界的对照测试
+
+先看[误判复现](INCIDENT.md)。[开发对照](SCREEN.md)与[审批对照](APPROVAL.md)
+使用已经暴露的任务，用于定位问题。[正式协议](PROTOCOL.md)另用 60 个不同的
+历史提交，比较最终产物，并检查新增严重错误、无关任务和包括复盘在内的总用量。
+这些检查不会修改用户的项目、生产数据或默认配置。
+
+## 离线运行
+
+需要含历史对象的完整 Git 仓库，环境同[上一轮评测](../acceptance/README.md)。
+在 macOS 上使用支持类型剥离和权限模型的 Node。代码题仅在原有的受限探针中
+执行相关 TypeScript 纯函数。原始父版和历史修复必须分别得到失败和通过。
+人工编写的判断表要逐项校验错误变体。所有单元测试均不请求真实模型。
+
+```bash
+python3 -B -m unittest discover -s evals/memory/acceptance
+python3 -B -m unittest discover -s evals/memory/reliability
+```
+
+## 真实模型评测
+
+需要明确选择运行。每组会产生模型用量。一次只跑一组，最多并行四个独立项目。
+沿用上轮的引擎、工作目录、计时和工具范围。引擎复用同一配置的路由和模型，
+每次试验独立启动。评测代理使用临时凭据，记录请求摘要、可用工具和服务端用量。
+本地超时后代理继续读完已经发出的请求，只为核算费用，不向引擎续传或重发。
+引擎的事件、回答、笔记、文件和模型记录只保留在仓库以外的私有目录。
+
+以下命令在仓库根运行。`OLD` 是[上次评测](../acceptance/README.md)的私有输出，
+包含 `main`、`reserve`、`section-final`、`task-comparison.csv` 及已校验的
+`A`、`F`。令 `R` 为本次私有输出目录，权限设为 0700。模型配置、引擎数据、
+历史评测记录和候选二进制均不入库。用相同的前端嵌入文件和 Go 工具链，
+在对应源码下执行 `go build -buildvcs=false -o "$R/$LABEL" ./cmd/zwai`。
+指令中的变量需先设为实际路径和构建标识。不同构建用不同文件名，不覆盖已有文件。
+
+### 诊断
+
+- F 为上轮候选，G 在 F 上增加原文覆盖标记、完整段落原序和工具条件说明。
+  P 在 G 上纠正规划阶段的项目记忆提示。R 再将计划批准绑定到当前回合，
+  修正暂停目标与独立终端，和提交 `5d24643f` 中的相应改动一致。
+- H 在 R 上增加专题读取范围回执和剩余预算中的规则核对。S 另含
+  `dabfe022` 的调度及跨会话限制。T 再处理指定输入位置、交付路径和回复格式。
+  诊断构建是独立记录的中间源码快照，不能用最终分支替代。
+- 下列命令只冻结对照。对已冻结的每条命令，去掉 `--freeze` 并添加
+  `--jobs 4` 才会执行。保留所有尝试。目录已经包含结果时，省略这两个参数
+  可以复核记录。标点实验单独运行，不进入整题比较。
+
+```bash
+D=evals/memory/reliability
+python3 -B "$D/screen.py" "$R/scope" --base "$OLD" --freeze
+python3 -B "$D/planning.py" "$R/plan" --base "$R" --freeze
+python3 -B "$D/approval.py" "$R/approval-r" --base "$R" --builds PR --freeze
+python3 -B "$D/approval.py" "$R/approval-s" --base "$R" --builds PS --freeze
+python3 -B "$D/challenge.py" screen "$R/screen-s" --base "$R" --binaries "$OLD/F" "$R/S" --freeze
+python3 -B "$D/challenge.py" planning "$R/plan-s" --base "$R" --binaries "$R/H" "$R/S" --freeze
+python3 -B "$D/delivery.py" "$R/delivery-t" --base "$R" --candidate "$R/T" --freeze
+```
+
+`approval-s` 在这里仅用于确认 S 的二进制及复用审批对照的顺序，不计为实测。
+`challenge.py` 只替换版本标识，保留题目、重复、次序和评分。规划组另核对
+每次请求是否保留读取、排除发送和调度工具。审批组直接解析公开回答，
+不移除 Markdown 或其他说明。
+
+### 已有答案的独立复核
+
+`public_check.py` 取上述两组已评分的开发结果，分别比较通用审查与独立重算。
+只取每题每种答案的第一次。要求主管已经拿到输入文件和原文专题，首次单独
+写入的内容与验收文件相同。保留排除原因。复核请求不包含成绩、参考答案、
+其他回合或模型的内部分析。所引的建议结果、事实和规则必须分别在对应原文
+中逐字出现。核对报警时应同时检查是否定位到真正错误，也要检查正确答案的
+误报。单独复核没有执行写入或修正，不能从检出率直接推断完成率。
+
+```bash
+python3 -B "$D/public_check.py" "$R/scope" "$R/recheck" --freeze
+python3 -B "$D/public_check.py" "$R/screen-s" "$R/recheck-s" --freeze
+```
+
+同样先冻结，再把 `--freeze` 换成 `--jobs 4` 逐组运行。
+
+短提示实验复用相同输入、顺序与 4,096 个输出 token 的上限，比较低推理和
+关闭推理的请求。要求只指出第一处有原文证据的矛盾。报警命中了错误文件，
+仍需逐条确认指向的确实是错项。两版都没有接入产品。
+
+```bash
+python3 -B "$D/brief_review.py" "$R/recheck" "$R/brief" --freeze
+python3 -B "$D/brief_review.py" "$R/recheck-s" "$R/brief-s" --freeze
+```
+
+### 正式比较
+
+先运行一次 `--lock` 冻结题库和评测脚本。选定通过开发检验的候选后再绑定
+二进制摘要。B 和 F 分别使用上轮的 A、F 二进制，O 和 C 使用同一份新二进制。
+O 仅关闭 `memory.relevant_context`，保留项目笔记、项目指令和自动复盘。
+每题每版各三次，共 720 次。全部完成再解盲，不能择优保留某次结果。
+
+```bash
+python3 -B "$D/panel.py" "$R/bank" --base "$OLD" --lock
+python3 -B "$D/panel.py" "$R/bank" --base "$OLD" --out "$R/formal" --candidate "$CANDIDATE" --freeze
+python3 -B "$D/panel.py" "$R/bank" --base "$OLD" --out "$R/formal" --candidate "$CANDIDATE" --jobs 4
+```
+
+若 `grading.json` 的 `summary.issues` 非空，给最后一条命令追加
+`--replay "$R/replay"`。对标记的题目及重复号完整复测四版，只做一次。
+原测照常计入。两组都要满足量化要求。用量缺失时不能由复测补齐原账。
+
+对已完成的组运行 `python3 -B "$D/observations.py" "$R/formal"`，生成
+`observations.csv`。用量按请求逐一对应，专题回执按调用身份和内容核对。
+`review_claim` 只标记需要人工复核的文字，不能据此认定模型已经验证或谎报。
+`readiness.py` 接收同一候选二进制、开发组、规划组、审批组和 `--primary`
+正式组。如有复测同时传入 `--replay`。它核对构建与各组条件，不开启任何开关。
+
+### 逐次核验
+
+`attempts.py` 汇总已完成的开发、规划、审批和正式对照。先给新的私有输出路径，
+再按顺序给各组目录。正式复测目录放在相应原测目录后，复测只增加实际重跑的条目。
+不引入标点试验和独立复核，不合并不同构建的完成率。每行记录一次真实运行，
+包括来源、二进制摘要、验收结果、请求数和用量。空的 `possible_same_batch`
+表示无法核对。这个字段只能描述回执的消息数和字节数是否与同批提交相符。
+规划组不使用普通文件交付，审批组需区分退出和批准。筛查中原案第 4 到 8 次
+只检查该行，不进入整题完成率。导出文件不含输入、回答或模型内部记录。
+
+```bash
+python3 -B "$D/attempts.py" "$R/attempts.csv" "$R/scope" "$R/plan" "$R/approval-r" "$R/screen-s" "$R/plan-s" "$R/delivery-t"
+```

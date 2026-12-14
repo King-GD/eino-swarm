@@ -688,6 +688,14 @@ the permission model.
 python3 -B -m unittest discover -s evals/memory/acceptance -p 'test_*.py'
 ```
 
+The [read-only incident and adoption study](../evals/memory/reliability/README.md)
+separates previously failed tasks, plan approval and new historical tasks.
+Run `python3 -B -m unittest discover -s evals/memory/reliability` without a
+model. The real-model panel explicitly requires a frozen task set and executable.
+Check claimed verification against actual files, tool calls and receipts.
+A complete response from the model provider after cancellation still counts
+toward usage. Retain the failed task.
+
 For topic guidance, the [development comparison](../evals/memory/acceptance/FOLLOWUP.md)
 rechecks the failures and successful controls with both executable versions.
 Keep those results separate from confirmation on new tasks.
