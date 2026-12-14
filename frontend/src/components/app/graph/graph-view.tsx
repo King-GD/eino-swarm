@@ -659,10 +659,10 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
         <div ref={mountRef} className="absolute inset-0" />
         {!fill && active && hoverName && (
           <TooltipProvider>
-            <Tooltip open>
+            <Tooltip key={hoverName} defaultOpen>
               <TooltipTrigger asChild><span className="pointer-events-none absolute left-0 top-1/2" /></TooltipTrigger>
               <TooltipContent side="left" collisionPadding={8} aria-label={hoverName}
-                className="pointer-events-none max-w-[min(28rem,calc(100vw-16px))] whitespace-pre-wrap wrap-anywhere">
+                className="pointer-events-none max-w-[min(28rem,var(--radix-tooltip-content-available-width))] whitespace-pre-wrap wrap-anywhere">
                 <span data-testid="graph-hover-name">{hoverName}</span>
               </TooltipContent>
             </Tooltip>

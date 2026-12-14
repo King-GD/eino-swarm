@@ -692,7 +692,7 @@ test("hover reveals the complete sidebar filename without its directory", async 
   }).toEqual([filename])
   const tooltip = page.getByTestId("graph-hover-name")
   expect(await tooltip.innerText()).toBe(filename)
-  await expect.poll(() => tooltip.evaluate(element => {
+  const nameFits = () => tooltip.evaluate(element => {
     const range = document.createRange()
     range.selectNodeContents(element)
     const box = range.getBoundingClientRect()
@@ -706,7 +706,23 @@ test("hover reveals the complete sidebar filename without its directory", async 
       right = Math.min(right, bounds.right)
     }
     return box.height > 0 && box.top >= top && box.bottom <= bottom && box.left >= left && box.right <= right
-  })).toBe(true)
+  })
+  await expect.poll(nameFits).toBe(true)
+  await page.keyboard.press("Escape")
+  await expect(tooltip).toBeHidden({ timeout: 2000 })
+  await page.mouse.move(0, 0)
+  await page.setViewportSize({ width: 600, height: 800 })
+  await expect(stage).toBeHidden()
+  await page.getByRole("button", { name: "Toggle side panel" }).click()
+  await page.getByRole("tab", { name: "Work records", exact: true }).click()
+  await expect(stage).toBeVisible()
+  await expect(async () => {
+    await stage.locator("canvas").hover({ position: { x: 8, y: 8 } })
+    const [file] = await scene(stage)
+    await stage.locator("canvas").hover({ position: { x: file.x, y: file.y } })
+    await expect(tooltip).toBeVisible({ timeout: 500 })
+  }).toPass({ timeout: 5000 })
+  await expect.poll(nameFits, { timeout: 3000 }).toBe(true)
   await page.mouse.move(0, 0)
   await expect(tooltip).toBeHidden()
 })
