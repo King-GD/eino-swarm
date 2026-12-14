@@ -1737,6 +1737,12 @@ implementation, a later question, a copied cue, a synthetic input label and
 recovery on both sides of acceptance. A forced goal block on an offered tool
 must never replace a human pause. The durable draft remains available.
 
+`plan_side_effects_test.go` injects actual calls to create an independent
+job, cancel a human wait and contact another task. Check the stored schedule
+and recipient inbox in both modes. The planning manager must retain discovery
+and inbox reads without instructions to send messages or mutate schedules.
+A failed mode lookup after admission must stop before manager input.
+
 `internal/server/plan_tui_http_test.go` sends the terminal request through
 the shared engine and observes worker tools. `internal/tui/plan_scope_test.go`
 exercises both new and resumed standalone workers at model input and the

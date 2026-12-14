@@ -2834,7 +2834,9 @@ A missing goal is
 rejected. Responds like `GET`.
 
 `plan_mode: true` enters planning while idle (`409 busy` if a turn is running).
-Write/edit/exec and similar are unmounted; `propose_plan` and `ask_user` stay.
+Planning unmounts write/edit/exec and similar tools. The manager cannot
+send peer messages or change schedules. Discovery, inbox reads,
+`propose_plan` and `ask_user` stay available.
 An open `/goal` is paused (`goal_capped` / interrupted-class). `plan_mode: false`
 leaves planning and keeps the draft without starting or approving any work.
 Only the turn admitted by the implementation endpoint carries the saved plan

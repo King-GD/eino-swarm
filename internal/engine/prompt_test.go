@@ -449,7 +449,7 @@ func TestConversationExtraListsOpenWakes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	extra := conversationExtra(th, nil, e.scheduleLines(th.ID))
+	extra := conversationExtra(th, nil, e.scheduleLines(th.ID, false))
 	if !strings.Contains(extra, "## Scheduled") {
 		t.Fatalf("open wakes must land in extra:\n%s", extra)
 	}
@@ -504,7 +504,7 @@ func TestConversationExtraOmitsInactiveAndForeignWakes(t *testing.T) {
 	if err := e.Store().UpdateSchedule(paused.ID, map[string]any{"status": store.SchedulePaused}); err != nil {
 		t.Fatal(err)
 	}
-	extra := conversationExtra(th, nil, e.scheduleLines(th.ID))
+	extra := conversationExtra(th, nil, e.scheduleLines(th.ID, false))
 	if !strings.Contains(extra, own.ID) {
 		t.Fatalf("the active wake vanished:\n%s", extra)
 	}
@@ -530,14 +530,14 @@ func TestEmptyScheduleLinesAddNothing(t *testing.T) {
 func TestScheduleLinesEmptyWhenNothingIsArmed(t *testing.T) {
 	e := newTestEngine(t)
 	th, _ := e.CreateThread("", "", "")
-	if got := e.scheduleLines(th.ID); got != "" {
+	if got := e.scheduleLines(th.ID, false); got != "" {
 		t.Fatalf("an idle conversation leaked wakes:\n%s", got)
 	}
-	if got := e.scheduleLines(""); got != "" {
+	if got := e.scheduleLines("", false); got != "" {
 		t.Fatalf("blank id leaked %q", got)
 	}
 	var none *Engine
-	if got := none.scheduleLines("th_x"); got != "" {
+	if got := none.scheduleLines("th_x", false); got != "" {
 		t.Fatalf("nil engine leaked %q", got)
 	}
 }
@@ -548,7 +548,7 @@ func TestScheduleSectionFormatsCadenceTypes(t *testing.T) {
 		{ID: "sch_delay", DelayS: 30, NextRunAt: next, Prompt: scheduleWaitPrompt},
 		{ID: "sch_cron", Cron: "expr", NextRunAt: next, Prompt: scheduleWaitPrompt},
 		{ID: "sch_none", NextRunAt: next, Prompt: scheduleWaitPrompt},
-	})
+	}, false)
 	if got == "" {
 		t.Fatal("rows must emit a section")
 	}
@@ -564,7 +564,7 @@ func TestScheduleSectionFormatsCadenceTypes(t *testing.T) {
 	if strings.Contains(got, "Pass one of these ids") {
 		t.Fatalf("the section must not tell the model to pass an id to schedule_wake:\n%s", got)
 	}
-	if scheduleSection(nil) != "" {
+	if scheduleSection(nil, false) != "" {
 		t.Fatal("no rows must omit the heading")
 	}
 }

@@ -1899,7 +1899,12 @@ Opening the store repairs missing FTS hooks, missing documents and pending IDs.
    installation. It configures manager and worker tools for the current mode
    on each run and omits held objectives. It keeps the draft after leaving
    planning or an installation failure.
-   The manager also gets `schedule_wake`, `schedule_task`, `cancel_schedule`,
+   Planning keeps discovery, peer inbox reads and the current wait list.
+   It omits peer sends, mutable scheduling tools and their instructions.
+   If the conversation mode cannot be read at manager setup the run fails
+   before any manager request.
+
+   Outside planning the manager also gets `schedule_wake`, `schedule_task`, `cancel_schedule`,
    and `report_schedule` next to `ask_user`. `schedule_wake` does not take an
    id. It arms or replaces the open wait on this conversation; the host
    assigns the id. An optional id on that tool is a name the model invents

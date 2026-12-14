@@ -24,9 +24,10 @@ func (rt *runtime) prepareManagerRun(ctx context.Context, turn *store.Turn, reg 
 	resumed bool, setup *managerRunSetup,
 ) error {
 	e := rt.engine
-	var th *store.Thread
-	if got, err := e.store.GetThread(rt.threadID); err == nil {
-		th = got
+	// An unknown mode must never default to a writable manager surface.
+	th, err := e.store.GetThreadContext(ctx, rt.threadID)
+	if err != nil {
+		return err
 	}
 	humanReply, err := e.pausedGoalAnswerSection(th, turn)
 	if err != nil {
@@ -39,19 +40,23 @@ func (rt *runtime) prepareManagerRun(ctx context.Context, turn *store.Turn, reg 
 		audience = historyForManagerReport
 	}
 	executionGuidance := ""
-	if e.cfg.SwarmSnapshot().IncrementalExecution && (th == nil || !th.PlanMode) {
+	if e.cfg.SwarmSnapshot().IncrementalExecution && !th.PlanMode {
 		executionGuidance = incrementalExecutionInstruction
 	}
 	managedExecIndex := rt.managedExecToolIndex(turn, th, toolset, resumed)
-	planning := th != nil && th.PlanMode
-	extra := managerExtra(e.cfg, th, pc, e.scheduleLines(rt.threadID))
-	if th != nil && !planning && rt.recordingPlanImplement() {
+	planning := th.PlanMode
+	coordination := taskCoordinationPrompt
+	if planning {
+		coordination = planCoordinationPrompt
+	}
+	extra := managerExtra(e.cfg, th, pc, e.scheduleLines(rt.threadID, planning))
+	if !planning && rt.recordingPlanImplement() {
 		extra = JoinPromptSections(extra, planSection(false, th.PlanMarkdown))
 	}
 	tail := applyAccountInstruction(extra, e.pool.AccountInstruction(turn.ProviderID))
-	instruction := managerPrompt(toolset, JoinPromptSections(historyPrompt(toolset, audience), taskCoordinationPrompt, executionGuidance,
+	instruction := managerPrompt(toolset, JoinPromptSections(historyPrompt(toolset, audience), coordination, executionGuidance,
 		tail, humanReply, rt.finalGoalWorkerSection(th), e.taskPanelInstruction(planning), toolset.TaskFileInstruction),
-		managerPromptOptions{scheduledWait: true, managedExec: managedExecIndex >= 0})
+		managerPromptOptions{scheduledWait: !planning, managedExec: managedExecIndex >= 0})
 	// Fresh slice: pc.managerTools may return the workspace toolset's
 	// backing array, and appending complete_goal / block_goal in place
 	// would hand them to every sub-agent.
@@ -79,7 +84,7 @@ func (rt *runtime) prepareManagerRun(ctx context.Context, turn *store.Turn, reg 
 		managerTools = append(managerTools, ProposePlanTool(func(markdown string) (string, error) {
 			return e.proposePlanJSON(tid, markdown)
 		}))
-	} else if th != nil && pc != nil && pc.project != nil &&
+	} else if pc != nil && pc.project != nil &&
 		th.ProjectID == pc.project.ID && turn.ProjectID == pc.project.ID &&
 		!turn.GoalContinue && !turn.ScheduleContinue && turn.ScheduleRunID == "" &&
 		!turn.GraphReplay && !turn.ImageCommand {
@@ -103,8 +108,10 @@ func (rt *runtime) prepareManagerRun(ctx context.Context, turn *store.Turn, reg 
 		)
 	}
 	managerTools = append(managerTools, AskUserTool(rt.waitAsk))
-	managerTools = append(managerTools, rt.managerScheduleTools(turn)...)
-	managerTools = append(managerTools, rt.managerTaskTools(turn)...)
+	if !planning {
+		managerTools = append(managerTools, rt.managerScheduleTools(turn)...)
+	}
+	managerTools = append(managerTools, rt.managerTaskTools(turn, planning)...)
 	if delegate := e.desktopPeerDelegate(turn, planning, reg, toolset); delegate != nil {
 		managerTools = append(managerTools, delegate)
 	}

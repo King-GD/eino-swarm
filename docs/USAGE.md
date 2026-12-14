@@ -737,6 +737,10 @@ the goal complete, blocked or reopened while answering or executing the plan.
 During planning the manager and workers can consult the project's notes and
 skills. They cannot directly change them. Automatic review after the turn
 has its own setting, described under [Memory and skills](#memory-and-skills).
+The manager can check other active tasks and read its inbox. It cannot
+send messages to other tasks or create, replace or cancel schedules.
+The existing waits remain visible. If the engine cannot read the mode,
+it stops before sending the manager request.
 
 **compact** folds earlier turns into a briefing for later prompts. The
 transcript you see does not change. A secondary **Context compressed** status
