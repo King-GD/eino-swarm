@@ -382,25 +382,7 @@ export interface DesktopUpdateProgress {
   error?: string
 }
 
-const DISMISS_KEY = "zwai.desktop.update.dismissed"
-
-export function dismissedDesktopVersion(): string {
-  try {
-    return localStorage.getItem(DISMISS_KEY) ?? ""
-  } catch {
-    return ""
-  }
-}
-
-export function dismissDesktopVersion(version: string) {
-  const v = version.trim()
-  if (!v) return
-  try {
-    localStorage.setItem(DISMISS_KEY, v)
-  } catch {
-    // private mode
-  }
-}
+export { dismissDesktopVersion, dismissedDesktopVersion } from "./desktop-update"
 
 function fileQuery(location?: FileLocation, params = new URLSearchParams()): string {
   if (location?.scope === "project") params.set("scope", location.scope)

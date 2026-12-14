@@ -1,6 +1,7 @@
 /** Desktop update states and actions, shared by both locale catalogs. */
 export const updateEN = {
   "update.available": "Version {version} is available. Update?",
+  "update.pillAvailable": "Update v{version}",
   "update.later": "Not now",
   "update.upgrade": "Update",
   "update.checking": "Checking the latest version",
@@ -23,6 +24,7 @@ export const updateEN = {
 
 export const updateZH: { [K in keyof typeof updateEN]: string } = {
   "update.available": "有新版本 {version}，是否升级？",
+  "update.pillAvailable": "新版本 v{version}",
   "update.later": "暂不",
   "update.upgrade": "升级",
   "update.checking": "正在检查最新版本",

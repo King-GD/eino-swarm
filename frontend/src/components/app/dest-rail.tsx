@@ -3,6 +3,7 @@ import { CalendarClock, FolderKanban, MessageSquare, Settings } from "lucide-rea
 
 import { ChromeMenu } from "@/components/app/chrome-menu"
 import { DesktopAccountMenu } from "@/components/app/desktop-account-menu"
+import { DesktopUpdateControl } from "@/components/app/desktop-update"
 import { Button } from "@/components/ui/button"
 import {
   scheduledReturnDest,
@@ -133,6 +134,7 @@ export function DestRail({
         >
           <Settings />
         </RailButton>
+        <DesktopUpdateControl />
         <DesktopAccountMenu />
       </div>
     </nav>

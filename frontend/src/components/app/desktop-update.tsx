@@ -1,23 +1,34 @@
 import { useEffect, useRef, useState } from "react"
-import { AlertCircle, Loader2 } from "lucide-react"
+import { AlertCircle, ArrowDownToLine, CheckCircle2, Info, X } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
-import { api, dismissDesktopVersion, dismissedDesktopVersion } from "@/lib/api"
-import { DesktopUpdateController, watchDesktopUpdates, type DesktopUpdatePhase } from "@/lib/desktop-update"
+import { api } from "@/lib/api"
+import {
+  DesktopUpdateController,
+  dismissDesktopVersion,
+  dismissedDesktopVersion,
+  watchDesktopUpdates,
+  type DesktopUpdatePhase,
+} from "@/lib/desktop-update"
 import { desktopShell } from "@/lib/shell"
 import { useT, type Translate } from "@/lib/use-t"
 import { cn } from "@/lib/utils"
 
+const RING_RADIUS = 10
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
+
 let ask: (() => void) | null = null
 
-/** The app menu calls this. The banner owns the request. */
+/** The app menu calls this. The rail update control owns the request. */
 export function requestDesktopUpdateCheck() {
   ask?.()
 }
 
-export function DesktopUpdateBanner() {
+export function DesktopUpdateControl() {
   const t = useT()
   const [phase, setPhase] = useState<DesktopUpdatePhase>({ kind: "hidden" })
+  const [open, setOpen] = useState(false)
+  const container = useRef<HTMLDivElement>(null)
   const controller = useRef<DesktopUpdateController | null>(null)
 
   useEffect(() => {
@@ -28,10 +39,17 @@ export function DesktopUpdateBanner() {
       progress: api.desktopUpdateProgress,
       dismissedVersion: dismissedDesktopVersion,
       dismissVersion: dismissDesktopVersion,
-      onChange: setPhase,
+      onChange: (next) => {
+        setPhase(next)
+        if (next.kind === "hidden") setOpen(false)
+        else if (next.kind === "error") setOpen(true)
+      },
     })
     controller.current = updater
-    const manual = () => updater.checkManually()
+    const manual = () => {
+      setOpen(true)
+      void updater.checkManually()
+    }
     ask = manual
     const stop = watchDesktopUpdates(updater)
     return () => {
@@ -41,58 +59,270 @@ export function DesktopUpdateBanner() {
     }
   }, [])
 
+  useEffect(() => {
+    if (!open) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false)
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      if (!container.current?.contains(event.target as Node)) setOpen(false)
+    }
+    window.addEventListener("keydown", onKeyDown)
+    document.addEventListener("pointerdown", onPointerDown)
+    return () => {
+      window.removeEventListener("keydown", onKeyDown)
+      document.removeEventListener("pointerdown", onPointerDown)
+    }
+  }, [open])
+
   if (phase.kind === "hidden") return null
+
+  const statusText = phaseText(phase, t)
+  const pillText = phase.kind === "available"
+    ? t("update.pillAvailable", { version: phase.version })
+    : statusText
   const closable = phase.kind === "error" || phase.kind === "unsupported" || phase.kind === "current"
   const working = phase.kind === "working"
   const downloading = working && (!phase.progress || phase.progress.stage === "downloading")
+  const busy = phase.kind === "checking" || phase.kind === "restarting" || working
   const percent = working && phase.progress && phase.progress.total_bytes > 0
     ? Math.min(100, Math.floor(phase.progress.downloaded_bytes / phase.progress.total_bytes * 100))
     : undefined
+  const mayWrap = phase.kind === "error" || phase.kind === "unsupported"
 
   return (
-    <div data-testid="desktop-update" className={cn("flex items-center gap-2 border-b border-border bg-card px-3 py-2",
-      phase.kind === "error" && "border-destructive/30 bg-destructive/10 text-destructive")}>
-      {phase.kind === "error" ? <AlertCircle className="size-4 shrink-0" aria-hidden /> : null}
-      {working || phase.kind === "checking" || phase.kind === "restarting"
-        ? <Loader2 className="size-4 shrink-0 motion-safe:animate-spin" aria-hidden /> : null}
-      <div className="min-w-0 flex-1 space-y-2">
-        <p className="wrap-break-word text-(length:--chrome-font-size)" role={phase.kind === "error" ? "alert" : "status"}>{phaseText(phase, t)}</p>
+    <div
+      ref={container}
+      data-testid="desktop-update"
+      className={cn("relative shrink-0", phase.kind === "error" && "text-destructive")}
+    >
+      {!open && phase.kind !== "error" ? (
+        <span className="sr-only" role="status">{statusText}</span>
+      ) : null}
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        data-testid="desktop-update-trigger"
+        aria-label={statusText}
+        title={statusText}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        style={{
+          width: "var(--sidebar-row-height)",
+          height: "var(--sidebar-row-height)",
+        }}
+        className={cn(
+          "relative",
+          (phase.kind === "available" || busy) && "bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary",
+          phase.kind === "error" && "bg-destructive/10 text-destructive hover:bg-destructive/15 hover:text-destructive",
+          (phase.kind === "current" || phase.kind === "unsupported") && "text-sidebar-foreground hover:bg-sidebar-accent",
+        )}
+        onClick={() => setOpen((shown) => !shown)}
+      >
         {downloading ? (
-          <div role="progressbar" aria-label={t("update.progressLabel")}
-            aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}
-            className="h-1 overflow-hidden rounded-full bg-muted">
-            {/* scaleX paints on the compositor; a width transition relayouts
-                the row on every frame of a download. */}
-            <div className={cn("h-full bg-primary transition-transform", percent === undefined ? "w-1/3 motion-safe:animate-pulse" : "w-full origin-left")}
-              style={percent === undefined ? undefined : { transform: `scaleX(${percent / 100})` }} />
-          </div>
-        ) : null}
-      </div>
-      {phase.kind === "available" ? (
-        <>
-          <Button type="button" variant="ghost" className="h-8 shrink-0 px-3"
-            aria-label={t("update.later")} onClick={() => controller.current?.dismiss()}>
-            {t("update.later")}
-          </Button>
-          <Button type="button" className="h-8 shrink-0 px-3"
-            aria-label={t("update.upgrade")} onClick={() => controller.current?.install()}>
-            {t("update.upgrade")}
-          </Button>
-        </>
-      ) : null}
-      {phase.kind === "error" ? (
-        <Button type="button" variant="destructive" className="h-8 shrink-0 px-3"
-          aria-label={t(phase.version ? "update.retryInstallLabel" : "update.retryLabel")} onClick={() => controller.current?.retry()}>
-          {t("update.retry")}
-        </Button>
-      ) : null}
-      {closable ? (
-        <Button type="button" variant="ghost" className="h-8 shrink-0 px-3"
-          aria-label={t("update.closeLabel")} onClick={() => controller.current?.close()}>
-          {t("update.close")}
-        </Button>
+          <IconProgressRing label={t("update.progressLabel")} percent={percent} />
+        ) : phase.kind === "restarting" || (working && !downloading) ? (
+          <IconCompleteRing />
+        ) : phase.kind === "checking" ? (
+          <IconCheckingRing />
+        ) : phase.kind === "error" ? (
+          <AlertCircle className="size-4" aria-hidden />
+        ) : phase.kind === "current" ? (
+          <CheckCircle2 className="size-4" aria-hidden />
+        ) : phase.kind === "unsupported" ? (
+          <Info className="size-4" aria-hidden />
+        ) : (
+          <>
+            <ArrowDownToLine className="size-4" aria-hidden />
+            <span aria-hidden className="absolute top-1 right-1 size-1.5 rounded-full bg-primary" />
+          </>
+        )}
+      </Button>
+
+      {open ? (
+        <div
+          data-testid="desktop-update-popover"
+          role="dialog"
+          aria-label={statusText}
+          className={cn(
+            "wb-menu absolute bottom-full left-0 z-30 mb-1.5 flex w-max items-center gap-2 border bg-popover text-popover-foreground shadow-md",
+            mayWrap
+              ? "max-w-80 rounded-2xl py-1.5 pr-1.5 pl-3"
+              : "rounded-full py-1 pr-1.5 pl-3",
+            !closable && phase.kind !== "available" && "pr-3",
+            phase.kind === "error" && "border-destructive/40",
+          )}
+        >
+          {phase.kind === "error" ? (
+            <AlertCircle className="size-3.5 shrink-0 text-destructive" aria-hidden />
+          ) : null}
+          <span
+            className={cn(
+              "text-(length:--chrome-font-size)",
+              mayWrap ? "min-w-0 flex-1 wrap-break-word" : "whitespace-nowrap",
+              phase.kind === "available" && "font-medium",
+              phase.kind === "error" && "text-destructive",
+            )}
+            role={phase.kind === "error" ? "alert" : "status"}
+          >
+            {pillText}
+          </span>
+          {phase.kind === "available" ? (
+            <>
+              <Button
+                type="button"
+                size="sm"
+                className="h-6 shrink-0 rounded-full px-2.5 text-xs"
+                aria-label={t("update.upgrade")}
+                onClick={() => {
+                  setOpen(false)
+                  controller.current?.install()
+                }}
+              >
+                {t("update.upgrade")}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                className="size-6 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+                aria-label={t("update.later")}
+                title={t("update.later")}
+                onClick={() => controller.current?.dismiss()}
+              >
+                <X className="size-3.5" aria-hidden />
+              </Button>
+            </>
+          ) : null}
+          {phase.kind === "error" ? (
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              className="h-6 shrink-0 rounded-full px-2.5 text-xs"
+              aria-label={t(phase.version ? "update.retryInstallLabel" : "update.retryLabel")}
+              onClick={() => {
+                if (phase.version) setOpen(false)
+                controller.current?.retry()
+              }}
+            >
+              {t("update.retry")}
+            </Button>
+          ) : null}
+          {closable ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              className="size-6 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+              aria-label={t("update.closeLabel")}
+              title={t("update.close")}
+              onClick={() => controller.current?.close()}
+            >
+              <X className="size-3.5" aria-hidden />
+            </Button>
+          ) : null}
+        </div>
       ) : null}
     </div>
+  )
+}
+
+function IconProgressRing({ label, percent }: { label: string; percent?: number }) {
+  return (
+    <span
+      role="progressbar"
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={percent}
+      className="relative inline-flex size-6 items-center justify-center"
+    >
+      <svg className="size-6" viewBox="0 0 24 24" aria-hidden="true">
+        <circle
+          cx="12"
+          cy="12"
+          r={RING_RADIUS}
+          fill="none"
+          stroke="currentColor"
+          strokeOpacity="0.2"
+          strokeWidth="2"
+          className={percent === undefined ? "motion-safe:animate-pulse" : undefined}
+        />
+        {percent !== undefined ? (
+          <circle
+            cx="12"
+            cy="12"
+            r={RING_RADIUS}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            className="transition-[stroke-dashoffset] duration-300 ease-out"
+            strokeDasharray={RING_CIRCUMFERENCE}
+            strokeDashoffset={RING_CIRCUMFERENCE * (1 - percent / 100)}
+            transform="rotate(-90 12 12)"
+          />
+        ) : null}
+        <path
+          d="M12 8.2v6.6M9.3 12.2 12 14.9l2.7-2.7"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </span>
+  )
+}
+
+function IconCompleteRing() {
+  return (
+    <svg className="size-6 motion-safe:animate-pulse" viewBox="0 0 24 24" aria-hidden="true">
+      <circle
+        cx="12"
+        cy="12"
+        r={RING_RADIUS}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.2"
+      />
+      <path
+        d="M12 8.2v6.6M9.3 12.2 12 14.9l2.7-2.7"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
+function IconCheckingRing() {
+  return (
+    <svg className="size-6" viewBox="0 0 24 24" aria-hidden="true">
+      <circle
+        cx="12"
+        cy="12"
+        r={RING_RADIUS}
+        fill="none"
+        stroke="currentColor"
+        strokeOpacity="0.2"
+        strokeWidth="2"
+        className="motion-safe:animate-pulse"
+      />
+      <path
+        d="M12 8.2v6.6M9.3 12.2 12 14.9l2.7-2.7"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
   )
 }
 
@@ -111,7 +341,8 @@ function phaseText(phase: DesktopUpdatePhase, t: Translate): string {
       const downloaded = formatBytes(progress.downloaded_bytes)
       if (progress.total_bytes <= 0) return t("update.downloaded", { downloaded })
       return t("update.downloadProgress", {
-        downloaded, total: formatBytes(progress.total_bytes),
+        downloaded,
+        total: formatBytes(progress.total_bytes),
         percent: Math.min(100, Math.floor(progress.downloaded_bytes / progress.total_bytes * 100)),
       })
     }
