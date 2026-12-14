@@ -1,5 +1,6 @@
 import { Pencil, Trash2 } from "lucide-react"
 
+import { MemoMarkdown } from "./markdown"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { useT } from "@/lib/use-t"
@@ -89,11 +90,12 @@ export function QuotedMessageBody({
   className?: string
 }) {
   const parsed = parseQuotedMessage(text)
-  if (parsed.quotes.length === 0) {
-    return (
-      <p className={cn("stream-text whitespace-pre-wrap", className)}>{text}</p>
-    )
-  }
+  const body = parsed.body ? (
+    <div className={cn("md wrap-anywhere [&_p]:whitespace-pre-wrap", !parsed.quotes.length && className)}>
+      <MemoMarkdown text={parsed.body} />
+    </div>
+  ) : null
+  if (!parsed.quotes.length) return body
   return (
     <div
       data-testid="quoted-message"
@@ -102,9 +104,7 @@ export function QuotedMessageBody({
       {parsed.quotes.map((q, i) => (
         <QuoteSnippet key={`${i}-${q.slice(0, 24)}`} index={i} text={q} />
       ))}
-      {parsed.body ? (
-        <p className="stream-text whitespace-pre-wrap">{parsed.body}</p>
-      ) : null}
+      {body}
     </div>
   )
 }

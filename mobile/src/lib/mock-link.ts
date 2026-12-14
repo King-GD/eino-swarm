@@ -37,6 +37,7 @@ import {
   OpSetCompletionLimit,
   OpEvent,
   OpFiles,
+  OpSideChat,
   OpFileChunk,
   OpGeneratedImageChunk,
   OpInputImageChunk,
@@ -816,6 +817,8 @@ export class MockLink {
           return this.ok({ id, ...page })
         }
         return this.ok({ id, threads: [this.host.older()], more: false, next: "" })
+      case OpSideChat:
+        return this.ok({ id, op: req.op, thread_id: thread()?.id, side_chat_answer: "See [the task result](results/report.txt)." })
       case OpFiles:
       case OpFileChunk:
       case OpGeneratedImageChunk:

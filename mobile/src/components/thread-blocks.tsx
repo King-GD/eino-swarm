@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { ChevronRight, Loader2, Pencil, RotateCcw } from "lucide-react"
 import { Button } from "@/components/ui/button"
 
+import { PeerMessage } from "../../../frontend/src/lib/static-markdown"
 import { PhoneMarkdown } from "@/components/markdown"
 import { PhoneThought } from "@/components/thought"
 import { getLocale, localizeModelFailure, t } from "@/lib/i18n"
@@ -122,6 +123,8 @@ export function renderBlock(b: CompactBlock, imageOwner?: TranscriptImageOwner, 
     return <p className="text-[11px] text-muted-foreground">{b.text || t("thread.agent.cancelled")}</p>
   }
   if (b.kind === "notice") {
+    if (b.peerTask) return <PeerMessage source={t("notice.peerTask", { id: b.peerTask.threadId ?? "", text: "" })} body={b.peerTask.body} />
+    if (b.planMarkdown) return <PhoneMarkdown text={b.text} className="wrap-anywhere" />
     if (b.backoff?.recovered || b.backoff?.resolvedAt) return null
     if (b.generation) return <GenerationNotice block={b} hostLink={hostLink} />
     if (b.backoff) return <BackoffNotice block={b} text={localizeNotice(b.text)} />

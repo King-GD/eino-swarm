@@ -424,8 +424,10 @@ numbered question (`ask_user`). The card says **Your answer needed**, the
 title bar says **Your turn**, and the sidebar swaps the working pulse for a
 pinging question mark. The manager puts its recommended option first, marks
 it **(Recommended)** and gives a short reason. Pick a row, then Submit.
-Other opens a box. The same
-turn continues after the answer. Workers cannot ask. While a card is waiting,
+Questions render Markdown. Choices and their descriptions support inline
+formatting. A link inside a choice is plain text so clicking anywhere on the
+row selects the choice. Submit sends the original label. Other opens a box.
+The same turn continues after the answer. Workers cannot ask. While a card is waiting,
 Enter in the composer is Other, not a follow-up. On a paired phone, a rejected
 submission shows the PC error and keeps the selected option or Other text.
 Options whose IDs are omitted still appear, including after you reopen the
@@ -560,6 +562,9 @@ reload, and a failed patch keeps its error beside the attempted change.
 Agents are told which OS, shell, and date they are on.
 
 ### Answers
+
+Your messages and mid-turn instructions render Markdown. Quoted passages
+keep their literal text. Copy and Edit use the original message text.
 
 Streamed tokens are folded into one event every few milliseconds. Answers
 render as markdown as they arrive. A fenced block with a language tag is
@@ -727,13 +732,16 @@ The goal text is editable in place, and a live turn is told immediately. The
 runtime starts the next turn itself. A queued follow-up still wins.
 
 **plan** unmounts write, edit, exec, and similar tools. The manager explores,
-asks, and writes `$ZWAI_HOME/plans/<thread>/PLAN.md`. Edit it on the banner,
-then **Implement** to remount those tools and start the work. Entering plan
+asks, and writes `$ZWAI_HOME/plans/<thread>/PLAN.md`. The banner displays the
+formatted plan. Click **Planning** to fold or expand it. Choose **Edit plan**
+to change the Markdown source, then leave the editor to save or press Escape
+to cancel. Choose **Implement** to remount those tools and start the work. Entering plan
 pauses an open `/goal`. Implement does not resume it.
 
 **compact** folds earlier turns into a briefing for later prompts. The
 transcript you see does not change. A secondary **Context compressed** status
-offers **View compressed briefing**. Old tool results that can be re-read are
+offers **View compressed briefing**. Expand it to read formatted Markdown.
+The copy button below the briefing copies the original text. Old tool results that can be re-read are
 cleared first. The briefing prefers a rolling session summary extracted from
 the event log, so a long `/goal` does not teach the project's memory from a
 compacted view. The same fold also runs on its own before a manager call would
@@ -1573,6 +1581,8 @@ Managers can discover other active tasks on this PC with `list_tasks`, compare
 actual workspaces, and negotiate through `send_task_message` and
 `read_task_messages`. Messages show their source in desktop and paired-phone
 conversations and remain in the event log when a recipient stops or restarts.
+Peer messages render Markdown without activating links or loading images
+from the other task.
 Incoming messages stay visible when you collapse the work details or a
 scheduled check finishes quietly.
 Reading uses a saved cursor by default. Explicit cursors recover earlier

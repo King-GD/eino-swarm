@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
-import { ListTodo, Play, X } from "lucide-react"
+import { ChevronDown, ChevronRight, ListTodo, Pencil, Play, X } from "lucide-react"
 
+import { MemoMarkdown } from "./markdown"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { composerPinClass } from "@/lib/chrome-type"
@@ -23,6 +24,7 @@ export function PlanBanner({
   onLeave?: () => void
 }) {
   const t = useT()
+  const [expanded, setExpanded] = useState(true)
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(markdown ?? "")
   const areaRef = useRef<HTMLTextAreaElement>(null)
@@ -46,13 +48,19 @@ export function PlanBanner({
     if (next && next !== (markdown ?? "").trim()) onEdit?.(next)
   }
 
-  const preview = markdown?.trim() ? markdown.replace(/\s+/g, " ") : t("plan.empty")
+  const hasPlan = Boolean(markdown?.trim())
+  const Chevron = expanded ? ChevronDown : ChevronRight
 
   return (
     <div data-testid="plan-banner" className={composerPinClass}>
       <div className="flex items-center gap-2">
         <ListTodo className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-        <span className="shrink-0 text-muted-foreground">{t("plan.planning")}</span>
+        {hasPlan && !editing ? (
+          <Button type="button" variant="ghost" size="sm" aria-expanded={expanded}
+            onClick={() => setExpanded(value => !value)}>
+            <Chevron />{t("plan.planning")}
+          </Button>
+        ) : <span className="shrink-0 text-muted-foreground">{t("plan.planning")}</span>}
         {editing ? (
           <Textarea
             ref={areaRef}
@@ -75,23 +83,22 @@ export function PlanBanner({
             }}
           />
         ) : (
-          <button
-            type="button"
-            data-testid="plan-text"
-            className="min-w-0 flex-1 truncate text-left hover:underline"
-            aria-label={t("plan.edit")}
-            title={markdown?.trim() || undefined}
-            onClick={() => {
-              if (!onEdit) return
-              open.current = true
-              setDraft(markdown ?? "")
-              setEditing(true)
-            }}
-          >
-            {preview}
-          </button>
+          <div className="flex min-w-0 flex-1 items-center justify-end">
+            {!hasPlan ? <span className="flex-1 truncate text-muted-foreground">{t("plan.empty")}</span> : null}
+            {onEdit ? (
+              <Button type="button" variant="ghost" size="icon-sm" aria-label={t("plan.edit")} title={t("plan.edit")}
+                onClick={() => {
+                  open.current = true
+                  setDraft(markdown ?? "")
+                  setEditing(true)
+                  setExpanded(true)
+                }}>
+                <Pencil />
+              </Button>
+            ) : null}
+          </div>
         )}
-        {markdown?.trim() && !running ? (
+        {hasPlan && !running ? (
           <Button
             type="button"
             variant="ghost"
@@ -113,6 +120,11 @@ export function PlanBanner({
           <X />
         </Button>
       </div>
+      {expanded && !editing && markdown?.trim() ? (
+        <div data-testid="plan-text" className="md thin-scrollbar mt-1 max-h-[25dvh] overflow-auto overscroll-contain wrap-anywhere px-1 py-1 text-sm *:first:mt-0">
+          <MemoMarkdown text={markdown} />
+        </div>
+      ) : null}
     </div>
   )
 }

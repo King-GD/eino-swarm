@@ -6,6 +6,24 @@ import { parseAskToolArgs } from "@/lib/ask"
 import { getLocale, setLocale } from "@/lib/i18n"
 
 describe("AskCard", () => {
+  it("formats the question and choice without nested controls or changing the submitted value", async () => {
+    const label = "**First**"
+    const questions = [{ id: "q", prompt: "## Choose", options: [
+      { id: "a", label, description: "Use `one` [reference](https://example.invalid)" },
+      { id: "b", label: "Second" },
+    ] }]
+    const onSubmit = vi.fn()
+    render(<AskCard questions={questions} onSubmit={onSubmit} />)
+    expect(screen.getByRole("heading")).toHaveTextContent("Choose")
+    const choice = screen.getByText("First").closest("button")!
+    expect(choice.querySelector("strong")).toHaveTextContent("First")
+    expect(choice.querySelector("code")).toHaveTextContent("one")
+    expect(choice.querySelector("a, button, input")).toBeNull()
+    fireEvent.click(choice)
+    fireEvent.click(screen.getByTestId("ask-submit"))
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ q: { answers: [label] } }))
+  })
+
   it("shows and submits label-only options from the model", async () => {
     const onSubmit = vi.fn()
     const questions = parseAskToolArgs(JSON.stringify({ questions: [{

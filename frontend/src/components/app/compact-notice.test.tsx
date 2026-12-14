@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react"
-import { beforeEach, describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { CompactNotice } from "./compact-notice"
 import type { Block } from "@/lib/transcript"
@@ -53,7 +53,7 @@ describe("CompactNotice", () => {
     expect(document.getElementById(toggle.getAttribute("aria-controls")!)).not.toBeVisible()
     fireEvent.click(toggle)
     const briefing = screen.getByTestId("compact-briefing")
-    expect(briefing.textContent).toBe(body)
+    expect(briefing).toHaveTextContent(body.trim().replace("\n", " "))
     expect(screen.getByTestId("memory-notice")).toContainElement(briefing)
     expect(toggle).toHaveAttribute("aria-expanded", "true")
     expect(toggle).toHaveAttribute("aria-controls", screen.getByRole("region", { name: "Compressed briefing" }).id)
@@ -62,6 +62,28 @@ describe("CompactNotice", () => {
     fireEvent.click(toggle)
     expect(screen.queryByTestId("compact-briefing")).toBeNull()
     expect(toggle).toHaveAttribute("aria-expanded", "false")
+  })
+
+  it("copies the exact briefing source including whitespace and Markdown", async () => {
+    const body = "  **First**\n\n- Second\n"
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } })
+    try {
+      render(<CompactNotice block={notice({ detail: body })} />)
+      fireEvent.click(screen.getByTestId("compact-briefing-open"))
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Copy" })))
+      expect(writeText).toHaveBeenCalledWith(body)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it("formats a briefing only after it is opened", () => {
+    render(<CompactNotice block={notice({ detail: "## Findings\n\n- **verified**" })} />)
+    expect(screen.queryByRole("heading")).toBeNull()
+    fireEvent.click(screen.getByTestId("compact-briefing-open"))
+    expect(screen.getByRole("heading")).toHaveTextContent("Findings")
+    expect(screen.getByRole("listitem").querySelector("strong")).toHaveTextContent("verified")
   })
 
   it("keeps every briefing attached to its own disclosure", () => {

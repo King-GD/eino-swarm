@@ -10,7 +10,11 @@ import { SIDE_CHAT_QUESTION_BYTES, sideChatQuestionTooLong, type useSideChat } f
 
 const SideAnswer = memo(PhoneMarkdown)
 
-export function PhoneSideChat({ chat, ready }: { chat: ReturnType<typeof useSideChat>; ready: boolean }) {
+export function PhoneSideChat({ chat, ready, onDismissPreview }: {
+  chat: ReturnType<typeof useSideChat>
+  ready: boolean
+  onDismissPreview?: () => void
+}) {
   const { session, close, ask, cancel, edit, clearQuote } = chat
   const content = useRef<HTMLDivElement>(null)
   const log = useRef<HTMLDivElement>(null)
@@ -21,7 +25,11 @@ export function PhoneSideChat({ chat, ready }: { chat: ReturnType<typeof useSide
   const exchangeCount = session?.exchanges.length
 
   closeRef.current = close
-  useEffect(() => installAndroidBack(() => { closeRef.current(); return true }), [])
+  // Keep the dialog mounted so Back returns to its draft, scroll and file trigger.
+  useEffect(() => {
+    if (onDismissPreview) return
+    return installAndroidBack(() => { closeRef.current(); return true })
+  }, [onDismissPreview])
   useLayoutEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight
   }, [partial, exchangeCount])
@@ -51,10 +59,17 @@ export function PhoneSideChat({ chat, ready }: { chat: ReturnType<typeof useSide
 
   return (
     <Dialog.Content ref={content} aria-describedby={undefined}
+      inert={Boolean(onDismissPreview)} aria-hidden={Boolean(onDismissPreview)}
       className="absolute inset-0 z-30 mx-auto flex min-h-0 min-w-0 max-w-lg flex-col overflow-hidden bg-background"
-      style={keyboardInset > 0 ? { bottom: keyboardInset } : undefined}
+      style={{ bottom: keyboardInset || undefined, visibility: onDismissPreview ? "hidden" : undefined }}
       onInteractOutside={(event) => event.preventDefault()}
-      onEscapeKeyDown={(event) => { if (event.isComposing || composing.current) event.preventDefault() }}>
+      onEscapeKeyDown={(event) => {
+        if (event.isComposing || composing.current) event.preventDefault()
+        else if (onDismissPreview) {
+          event.preventDefault()
+          onDismissPreview()
+        }
+      }}>
       <header className="flex min-h-12 shrink-0 items-center justify-between gap-2 border-b border-border px-3">
         <Dialog.Title className="min-w-0 truncate text-sm font-medium">{t("sideChat.title")}</Dialog.Title>
         <Dialog.Close asChild>

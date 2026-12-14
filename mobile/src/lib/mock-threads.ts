@@ -117,9 +117,13 @@ export function olderThreadSeed(): MockThread {
 }
 
 export function transcriptFileLinksSeed(): Step[] {
-  return [{ kind: "agent_message", agentID: "manager", text: [
-    "Read [the task result](results/report.txt), or open `draft.txt`.",
-    "Pick a copy of report.txt. Missing file: `missing.txt`.",
-    "[Public reference](https://example.invalid/report.txt#zwai-file:draft.txt) · [Outside task](../secret.txt)",
-  ].join("\n\n") }]
+  return [
+    { kind: "plan_updated", text: "## File review\n\n- **Read** the report" },
+    { kind: "task_message", sourceThreadID: "other", text: "## Source notes\n\n| State |\n| --- |\n| Ready |" },
+    { kind: "agent_message", agentID: "manager", text: [
+      "Read [the task result](results/report.txt), or open `draft.txt`.",
+      "Pick a copy of report.txt. Missing file: `missing.txt`.",
+      "[Public reference](https://example.invalid/report.txt#zwai-file:draft.txt) · [Outside task](../secret.txt)",
+    ].join("\n\n") },
+  ]
 }

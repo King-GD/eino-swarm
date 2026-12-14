@@ -11,7 +11,7 @@ it("keeps an external message when a quiet check hides its own activity", () => 
     let blocks = applyEvent([], { ...base, kind: "schedule_fired", seq: 1, text: "" })
     for (const ev of events) blocks = applyEvent(blocks, ev)
     expect(managerBlocks(blocks).map((b) => b.text)).toEqual(["Peer task other: request"])
-    expect(managerBlocks(blocks)[0].peerTask).toEqual({ threadId: "other", turnId: "sent" })
+    expect(managerBlocks(blocks)[0].peerTask).toEqual({ threadId: "other", turnId: "sent", body: "request" })
     expect(phoneAgents(blocks)).toEqual([])
   }
 })

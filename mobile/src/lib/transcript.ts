@@ -71,7 +71,8 @@ export type CompactBlock = {
   cooldownId?: string
   scheduleCheck?: "fired" | "quiet" | "findings"
   scheduleQuiet?: boolean
-  peerTask?: { threadId?: string; turnId?: string }
+  planMarkdown?: boolean
+  peerTask?: { threadId?: string; turnId?: string; body: string }
   generation?: GenerationInterruption
   backoff?: ScheduleAnswerBackoff
   confirm?: IterationConfirmation
@@ -249,7 +250,7 @@ function applyEventForAgent(blocks: CompactBlock[], ev: RemoteEvent): CompactBlo
       return generationEvent(next, ev)
     case "task_message":
       if (!next.some((b) => b.id === blockId(ev))) {
-        next.push({ id: blockId(ev), kind: "notice", peerTask: { threadId: ev.source_thread_id, turnId: ev.source_turn_id },
+        next.push({ id: blockId(ev), kind: "notice", peerTask: { threadId: ev.source_thread_id, turnId: ev.source_turn_id, body: ev.text ?? "" },
           text: t("notice.peerTask", { id: ev.source_thread_id ?? "", text: ev.text }) })
       }
       return next
@@ -531,6 +532,9 @@ function applyEventForAgent(blocks: CompactBlock[], ev: RemoteEvent): CompactBlo
     }
     case "max_iterations_continued":
       return next
+    case "plan_updated":
+      if (ev.text.trim()) next.push({ id: blockId(ev), kind: "notice", text: ev.text, planMarkdown: true })
+      return next
     case "goal":
     case "goal_capped":
     case "goal_idle":
@@ -539,7 +543,6 @@ function applyEventForAgent(blocks: CompactBlock[], ev: RemoteEvent): CompactBlo
     case "goal_resumed":
     case "goal_continued":
     case "plan":
-    case "plan_updated":
     case "plan_implemented":
     case "plan_cancelled":
     case "compacted":
