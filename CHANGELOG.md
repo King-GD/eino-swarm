@@ -25,6 +25,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- 退出规划后保留草稿，只有明确批准的执行回合会收到执行指令。规划时主管和子智能体只读项目笔记和技能。处理其他请求或执行计划时，已暂停的目标不会被模型工具改成完成或阻塞。
+- 终端同时指定规划和目标且没有单独任务时，优先发送规划请求。独立终端的子智能体在规划模式下同样只读，附加参数的执行命令不会批准草稿。
+
 - Paired phones can return to local TLS after a failed initial connection
   or a Wi-Fi interruption without disconnecting the encrypted relay. A PC
   update request still waits for a confirmed relay route.

@@ -1887,6 +1887,18 @@ Opening the store repairs missing FTS hooks, missing documents and pending IDs.
    `$ZWAI_HOME/plans/<thread>/PLAN.md` and emits `plan_updated`. Implement
    clears the flag, remounts those tools, and starts an execute turn with a
    generic cue (it does not resume a paused `/goal`).
+   The conversation prompt includes the draft only during planning.
+   `prepareManagerRun` separately attaches execution instructions for the
+   admitted implementation, including a resumed turn identified by its
+   durable `plan_implemented` event. A stored body, an input label and the
+   words of the generic cue cannot authorize execution on their own.
+   Paused objectives expose no completion, blocking or reopening tools.
+
+   The default terminal client uses this engine. The standalone terminal
+   session consumes the explicitly submitted draft before attempting model
+   installation. It configures manager and worker tools for the current mode
+   on each run and omits held objectives. It keeps the draft after leaving
+   planning or an installation failure.
    The manager also gets `schedule_wake`, `schedule_task`, `cancel_schedule`,
    and `report_schedule` next to `ask_user`. `schedule_wake` does not take an
    id. It arms or replaces the open wait on this conversation; the host
@@ -3302,6 +3314,11 @@ deletion preserves user-selected workdirs and task roots still owned by other
 conversations, even when those roots are physically under the deleted project.
 
 ## Project distillation
+
+During planning `projectContextForQuery` constructs only the read tools
+and selects `PlanningPromptSections`. Both roles keep the notes and skill
+index. Only the manager sees the project's instructions. A separate
+post-turn review remains subject to its normal configuration.
 
 The optional retrieval path runs separately from distillation. When a project
 turn builds its context, `internal/memory` selects complete paragraphs from

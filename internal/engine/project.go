@@ -416,8 +416,12 @@ func (e *Engine) projectContextForQuery(th *store.Thread, query string) (*projec
 		} else {
 			pc.memory = mem
 			pc.notes = snap.Records
-			pc.tools = memory.TaskTools(mem, p.ID, graphEnabled)
 			pc.viewTools = memory.TaskViewTools(mem, p.ID)
+			if pc.planning {
+				pc.tools = memory.TaskViewTools(mem, p.ID)
+			} else {
+				pc.tools = memory.TaskTools(mem, p.ID, graphEnabled)
+			}
 			if settings.RelevantContext {
 				topic := memory.NewTopicTool(mem, e.topicHistory(p.ID))
 				pc.tools = append(pc.tools, topic)
@@ -438,10 +442,18 @@ func (e *Engine) projectContextForQuery(th *store.Thread, query string) (*projec
 				}
 				skills, related = memory.RelevantContext(query, skills, settings.IndexMax(), knowledge, facts, settings.Limit())
 			}
-			pc.workerText = memory.WorkerPromptSections(snap, skills, settings.IndexMax(), graphEnabled) + related
 		}
 	}
-	pc.sections = memory.PromptSections(p.SystemPrompt, snap, skills, settings.IndexMax(), pc.memory != nil, graphEnabled) + related
+	if pc.planning && pc.memoryLive() {
+		pc.sections, pc.workerText = memory.PlanningPromptSections(p.SystemPrompt, snap, skills, settings.IndexMax())
+	} else {
+		pc.sections = memory.PromptSections(p.SystemPrompt, snap, skills, settings.IndexMax(), pc.memoryLive(), graphEnabled)
+		if pc.memoryLive() {
+			pc.workerText = memory.WorkerPromptSections(snap, skills, settings.IndexMax(), graphEnabled)
+		}
+	}
+	pc.sections += related
+	pc.workerText += related
 	e.attachExternalSkills(pc)
 	return pc, nil
 }

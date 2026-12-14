@@ -9,6 +9,7 @@ type Input = { messages: Message[]; tools?: { function: { name: string } }[]; st
 export async function startGoalPauseFixture() {
   const errors: string[] = []
   let nextCall = 0
+  const surfaces: { paused: boolean; tools: string[] }[] = []
   let held = false
   const pending = new Set<() => void>()
   const reply = (response: ServerResponse, input: Input, delta: object, finish = "stop") => {
@@ -36,12 +37,25 @@ export async function startGoalPauseFixture() {
           reply(response, input, { role: "assistant", content: JSON.stringify({ decision: "unchanged", quote: "" }) })
           return
         }
-        if (!input.tools?.some((tool) => tool.function.name === "ls")) throw new Error("The real file listing tool is missing")
+        if (input.messages[0]?.content?.startsWith("Write a dense briefing")) {
+          reply(response, input, { role: "assistant", content: "A read-only observation was recorded." })
+          return
+        }
+        const tools = input.tools?.map((tool) => tool.function.name) ?? []
+        if (!tools.includes("query_history")) throw new Error("The history reader is missing")
+        const paused = input.messages[0]?.content?.includes("## This human turn") === true
+        surfaces.push({ paused, tools })
+        const lastUser = input.messages.findLastIndex((message) => message.role === "user")
+        const receipt = input.messages.slice(lastUser + 1).findLast((message) => message.role === "tool")
+        if (receipt) {
+          const result = JSON.parse(receipt.content ?? "{}")
+          if (!result.ok || result.row_count !== 1 || result.rows?.[0]?.observed !== 1) {
+            throw new Error("The read-only probe did not return its expected row")
+          }
+        }
         const respond = () => {
-          const lastUser = input.messages.findLastIndex((message) => message.role === "user")
-          const called = input.messages.slice(lastUser + 1).some((message) => message.tool_calls?.some((call) => call.function.name === "ls"))
-          if (called) reply(response, input, { role: "assistant", content: "The requested status has been reported." })
-          else reply(response, input, { role: "assistant", tool_calls: [{ index: 0, id: `pause-${++nextCall}`, type: "function", function: { name: "ls", arguments: '{"path":"."}' } }] }, "tool_calls")
+          if (receipt) reply(response, input, { role: "assistant", content: "The requested status has been reported." })
+          else reply(response, input, { role: "assistant", tool_calls: [{ index: 0, id: `pause-${++nextCall}`, type: "function", function: { name: "query_history", arguments: JSON.stringify({ sql: "SELECT 1 AS observed" }) } }] }, "tool_calls")
         }
         if (held) {
           pending.add(respond)
@@ -61,7 +75,7 @@ export async function startGoalPauseFixture() {
   const address = endpoint.address()
   if (!address || typeof address === "string") throw new Error("Fixture did not listen")
   return {
-    url: `http://127.0.0.1:${address.port}`, errors,
+    url: `http://127.0.0.1:${address.port}`, errors, surfaces,
     hold: () => { held = true },
     release: () => {
       held = false

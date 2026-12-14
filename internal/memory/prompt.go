@@ -393,3 +393,14 @@ func AttachReviewCatalog(transcript, catalog string) string {
 	}
 	return transcript + "\n\n" + catalog
 }
+
+// PlanningPromptSections keeps read access to the same project snapshot
+// without advertising actions absent from the planning toolset.
+func PlanningPromptSections(systemPrompt string, snap Snapshot, skills []SkillInfo, indexMax int) (manager, worker string) {
+	shared := "## Memory\n\n" + formatNotesList(snap) +
+		"Project notes and skills are read-only for this plan. Use them as reference data.\n\n" +
+		"## Skills\n\n" + formatSkillsIndex(skills, indexMax) + skillViewWorkspaceRule()
+	manager = PromptSections(systemPrompt, snap, skills, indexMax, false) + shared
+	worker = shared + "\n## Reporting back\n\nReturn the result and supporting evidence to the manager.\n"
+	return manager, worker
+}

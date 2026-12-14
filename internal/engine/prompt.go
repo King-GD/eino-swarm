@@ -389,10 +389,10 @@ func conversationExtra(th *store.Thread, pc *projectContext, scheduleLines strin
 	if s := strings.TrimSpace(scheduleLines); s != "" {
 		parts = append(parts, s)
 	}
-	if th != nil {
-		if s := planSection(th.PlanMode, th.PlanMarkdown); s != "" {
-			parts = append(parts, s)
-		}
+	// A saved draft survives leaving planning. Only an admitted implementation
+	// can add the execution instruction, separately from conversation history.
+	if th != nil && th.PlanMode {
+		parts = append(parts, planSection(true, th.PlanMarkdown))
 	}
 	return strings.Join(parts, "\n")
 }

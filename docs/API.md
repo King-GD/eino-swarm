@@ -2836,7 +2836,9 @@ rejected. Responds like `GET`.
 `plan_mode: true` enters planning while idle (`409 busy` if a turn is running).
 Write/edit/exec and similar are unmounted; `propose_plan` and `ask_user` stay.
 An open `/goal` is paused (`goal_capped` / interrupted-class). `plan_mode: false`
-leaves planning without starting a turn. `plan_markdown` is a human edit of the
+leaves planning and keeps the draft without starting or approving any work.
+Only the turn admitted by the implementation endpoint carries the saved plan
+as an execution instruction. `plan_markdown` is a human edit of the
 plan body while `plan_mode` is true (file + column + `plan_updated` event).
 
 ### `POST /api/threads/:id/compact` → `200`

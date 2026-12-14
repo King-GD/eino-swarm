@@ -41,6 +41,8 @@ func pumpSession(ctx context.Context, s Session, run turnRunner, out chan<- noti
 				return
 			}
 			task = next
+			// Dequeue the acceptance even if model installation later fails.
+			s.approvedPlan = s.Plan.takeApproval()
 			messages = continueMessages(messages, task)
 			extraRuns = 0
 			turnActivity = false

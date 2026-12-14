@@ -44,7 +44,11 @@ func (rt *runtime) prepareManagerRun(ctx context.Context, turn *store.Turn, reg 
 	}
 	managedExecIndex := rt.managedExecToolIndex(turn, th, toolset, resumed)
 	planning := th != nil && th.PlanMode
-	tail := applyAccountInstruction(managerExtra(e.cfg, th, pc, e.scheduleLines(rt.threadID)), e.pool.AccountInstruction(turn.ProviderID))
+	extra := managerExtra(e.cfg, th, pc, e.scheduleLines(rt.threadID))
+	if th != nil && !planning && rt.recordingPlanImplement() {
+		extra = JoinPromptSections(extra, planSection(false, th.PlanMarkdown))
+	}
+	tail := applyAccountInstruction(extra, e.pool.AccountInstruction(turn.ProviderID))
 	instruction := managerPrompt(toolset, JoinPromptSections(historyPrompt(toolset, audience), taskCoordinationPrompt, executionGuidance,
 		tail, humanReply, rt.finalGoalWorkerSection(th), e.taskPanelInstruction(planning), toolset.TaskFileInstruction),
 		managerPromptOptions{scheduledWait: true, managedExec: managedExecIndex >= 0})
@@ -84,7 +88,9 @@ func (rt *runtime) prepareManagerRun(ctx context.Context, turn *store.Turn, reg 
 	if imageTool := rt.imageTool(ctx, th, turn, audience); imageTool != nil {
 		managerTools = append(managerTools, imageTool)
 	}
-	if pursuingGoal(th) && !planning {
+	// Answering or implementing a plan while a goal is paused cannot
+	// complete it or replace that pause with a model-declared block.
+	if pursuingGoal(th) && !pausedStandingGoal(th) && !planning {
 		tid := rt.threadID
 		managerTools = append(managerTools,
 			e.storedGoalCompletionTool(tid, turn.ID, reg),

@@ -266,7 +266,8 @@ func dropPlanMutatingManagerTools(ts []tool.BaseTool) []tool.BaseTool {
 }
 
 // PlanPrompt is the planning section for hosts that are not the conversation
-// engine (the one-shot TUI). Empty when not planning and there is no draft.
+// engine (the one-shot TUI). Outside planning, pass only a draft explicitly
+// approved for this run. A saved draft alone is not authorization.
 func PlanPrompt(mode bool, markdown string) string {
 	return strings.TrimSpace(planSection(mode, markdown))
 }

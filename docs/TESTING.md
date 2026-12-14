@@ -1727,6 +1727,25 @@ Initial and final smoke screenshots explicitly precreate mode `0600`, then reapp
 and verify it after the tool returns (including replacement), without rewriting PNG bytes;
 a mode failure is evidence failure and never replaces an earlier command failure.
 
+## Plan scope and approval
+
+`internal/engine/project_plan_memory_test.go` observes the actual manager
+and worker model requests, then the first request after Implement. The
+planning context keeps project evidence while omitting requests for
+unavailable mutations. `plan_approval_test.go` checks leaving, reopening,
+implementation, a later question, a copied cue, a synthetic input label and
+recovery on both sides of acceptance. A forced goal block on an offered tool
+must never replace a human pause. The durable draft remains available.
+
+`internal/server/plan_tui_http_test.go` sends the terminal request through
+the shared engine and observes worker tools. `internal/tui/plan_scope_test.go`
+exercises both new and resumed standalone workers at model input and the
+one-use approval even when switching models fails. Run both paths.
+
+```bash
+go test -race -count=1 -timeout=4m ./internal/engine ./internal/server ./internal/tui ./cmd/zwai -run 'Plan|Draft|Terminal|TUI'
+```
+
 ## Paused goal replies and runtime provenance (`F-150`, `F-220`, `C-008`, `C-009`)
 
 `internal/engine/goal_cap_receipt_test.go` holds the real `goal_capped` write
@@ -1756,7 +1775,10 @@ request, objective, title or conversation ID is a positive prompt expectation.
 `goal_pause_integration_test.go` crosses both PC HTTP send/PATCH and phone RPC
 send/resume_goal for capped, blocked and idle. Desktop Playwright keeps the
 paused banner and Start after sending/reloading, then observes pursuit after
-Start. Phone tests retain the same projection through send until resume_goal.
+Start. The browser fixture observes the real read-only history result and
+checks goal tool availability before, during and after the pause. Read the
+human turn's answer from its own Trace. The turn opening list omits bodies.
+Phone tests retain the same projection through send until resume_goal.
 `mobile/src/components/goal-mode.test.tsx` checks the explicit localized Goal mode
 label and visibility across worker navigation, including completion/clear.
 `mobile/e2e/goal-mode.spec.ts` checks the strip in chat, Agents, worker logs and

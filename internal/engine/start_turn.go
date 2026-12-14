@@ -445,7 +445,7 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 			resetGoalBudget(e, th)
 		}
 	}
-	if in.ImplementPlan {
+	if in.planImplementation != nil {
 		rt.mu.Lock()
 		rt.planImplement = true
 		rt.mu.Unlock()

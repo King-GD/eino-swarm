@@ -729,6 +729,15 @@ asks, and writes `$ZWAI_HOME/plans/<thread>/PLAN.md`. Edit it on the banner,
 then **Implement** to remount those tools and start the work. Entering plan
 pauses an open `/goal`. Implement does not resume it.
 
+Leaving planning keeps the draft. Only **Implement** sends it to the manager
+as an approved instruction for that turn. A later question does not ask the
+manager to run that plan again. With a paused goal, the manager cannot mark
+the goal complete, blocked or reopened while answering or executing the plan.
+
+During planning the manager and workers can consult the project's notes and
+skills. They cannot directly change them. Automatic review after the turn
+has its own setting, described under [Memory and skills](#memory-and-skills).
+
 **compact** folds earlier turns into a briefing for later prompts. The
 transcript you see does not change. A secondary **Context compressed** status
 offers **View compressed briefing**. Old tool results that can be re-read are

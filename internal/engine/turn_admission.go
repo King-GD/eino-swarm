@@ -20,7 +20,7 @@ func (rt *runtime) commitClaimedTurn(ctx context.Context, admission store.TurnAd
 		}
 	}
 	switch {
-	case in.ImplementPlan:
+	case in.planImplementation != nil:
 		admission.InitialEvent = &store.Event{Kind: KindPlanImplemented, AgentID: swarm.DefaultManagerID, Text: planImplementedNotice}
 	case in.HistoryReport:
 		admission.InitialEvent = &store.Event{Kind: KindHistoryReportRequested}
