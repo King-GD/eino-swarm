@@ -50,16 +50,19 @@ it("streams in the side panel and keeps the running task's draft and Stop", asyn
     fireEvent.change(question, { target: { value: text } })
     fireEvent.click(within(panel).getByRole("button", { name: "Send side question" }))
   }
-  ask("Where is the evidence?")
-  await advance(0, OpSideChatDelta, "First streamed text")
-  expect(within(panel).getByTestId("side-chat-partial")).toHaveTextContent("First streamed text")
-  await advance(0, OpSideChat, "Complete side answer")
-  expect(within(panel).getByRole("log")).toHaveTextContent("Complete side answer")
+  ask("Where is the **evidence**?")
+  await advance(0, OpSideChatDelta, "**First streamed text**")
+  expect(within(panel).getByRole("log")).toHaveTextContent("Where is the **evidence**?")
+  expect(within(panel).getByRole("strong")).toHaveTextContent("First streamed text")
+  const answer = "| Check |\n| --- |\n| Done |\n\n```text\nresult\n```"
+  await advance(0, OpSideChat, answer)
+  expect(within(panel).getByRole("cell", { name: "Done" })).toBeInTheDocument()
+  expect(within(panel).getByRole("log").querySelector("pre")).toHaveTextContent("result")
   expect(within(panel).queryByTestId("side-chat-partial")).not.toBeInTheDocument()
   ask("Any other evidence?")
   expect(rpc).toHaveBeenCalledWith(expect.objectContaining({
     op: OpSideChat, thread_id: "t1", side_chat: { question: "Any other evidence?", history: [
-      { question: "Where is the evidence?", answer: "Complete side answer" },
+      { question: "Where is the **evidence**?", answer },
     ] },
   }), expect.anything())
   await advance(1, OpSideChatDelta, "Draft side reply")

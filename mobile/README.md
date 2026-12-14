@@ -506,7 +506,9 @@ Open **Task side chat / 任务侧聊** from a paired conversation's header, or
 select transcript text and tap **Quote in side chat / 引用到侧聊**. The side
 chat can include the saved message even after it leaves the recent preview.
 Ask follow-up questions in the panel using the task's model and its records. The
-side reply streams independently of the task. **Cancel side reply / 取消侧聊回复**
+side reply streams independently of the task. Replies render Markdown while
+streaming and in the panel's history. Questions and quotes stay in plain text.
+**Cancel side reply / 取消侧聊回复**
 stops that reply and keeps the side question editable. If the connection drops,
 the draft and completed exchanges remain available when the same task reconnects
 on the same PC. Send the interrupted question again when ready. Closing the

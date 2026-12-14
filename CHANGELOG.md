@@ -13,6 +13,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- 电脑端和配对手机的侧聊回复在流式输出和完成后都会渲染 Markdown，支持加粗、表格和代码块。提问和引用保留原文。
+
 - On Windows 11, the native title bar now matches the sidebar at launch
   and when the theme changes.
 

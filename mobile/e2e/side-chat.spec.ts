@@ -65,16 +65,18 @@ test("paired side chat streams, quotes, cancels and reconnects without sending t
     const ask = async (question: string) => {
       await side.fill(question)
       await send.click()
-      await expect(partial).toHaveText("Side evidence")
+      await expect(partial.locator("strong")).toHaveText("Side evidence")
     }
-    const first = { question: "What supports this?", answer: "Side evidence is ready." }
+    const first = { question: "What supports this?", answer: "**Side evidence** is ready." }
+    const rendered = "Side evidence is ready."
+    const replies = panel.locator("p").filter({ hasText: rendered })
     await ask(first.question)
-    await expect(panel.getByText(first.answer, { exact: true })).toHaveCount(0)
+    await expect(replies).toHaveCount(0)
     await expect(cancel).toBeInViewport()
     expect(await panel.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true)
     await page.screenshot({ path: info.outputPath("side-chat-stream.png"), animations: "disabled" })
     await advance()
-    await expect(panel.getByText(first.answer, { exact: true })).toBeVisible()
+    await expect(replies.locator("strong")).toHaveText("Side evidence")
     expect((await state()).requests[0]).toMatchObject({
       question: first.question, selected_quotation: quote, selected_message: { role: "user", text: mainText },
     })
@@ -97,7 +99,7 @@ test("paired side chat streams, quotes, cancels and reconnects without sending t
     await page.evaluate(() => window.dispatchEvent(new Event("fixture-pairlink-disconnect")))
     await expect(panel.getByRole("alert")).toContainText("The connection was interrupted")
     await expect(partial).toHaveCount(0)
-    await expect(panel.getByText(first.answer, { exact: true })).toBeVisible()
+    await expect(replies).toBeVisible()
     await expect(side).toHaveValue("Interrupted during streaming")
     await expect(send).toBeEnabled()
     await expect.poll(async () => (await state()).cancelled).toBe(2)
@@ -107,16 +109,17 @@ test("paired side chat streams, quotes, cancels and reconnects without sending t
     await expect(partial).toHaveText("Side evidence")
     expect((await state()).requests[3]).toMatchObject({ question: "Interrupted during streaming", earlier_side_chat: [first] })
     await advance()
-    await expect(panel.getByText(first.answer, { exact: true })).toHaveCount(2)
+    await expect(replies).toHaveCount(2)
 
     await panel.getByRole("button", { name: "Close side chat" }).click()
     await expect(main).toHaveValue("Unsent main draft")
     await expect(evidence).toBeVisible()
     await expect(transcript).not.toContainText(first.question)
     await expect(transcript).not.toContainText(first.answer)
+    await expect(transcript).not.toContainText(rendered)
     await page.getByRole("button", { name: "Task side chat", exact: true }).click()
     await expect(panel).toBeVisible()
-    await expect(panel.getByText(first.answer, { exact: true })).toHaveCount(0)
+    await expect(replies).toHaveCount(0)
     await expect(panel.getByTestId("side-chat-quote")).toHaveCount(0)
   } finally {
     await fixture.cleanup()
