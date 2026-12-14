@@ -2,16 +2,22 @@
 
 Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user entry points and [CHANGELOG.md](../CHANGELOG.md) for history. Contract IDs are stable.
 
+The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol checks and the remaining implementation obligations for each contract.
+
 ## C-065 Same-account desktops provide read-only task context
 
 - 状态 active。范围为同一 Gateway 账号下已获授权的桌面。关联功能 `F-136`。桌面票据和配对手机 RPC 使用独立 relay 和协议。Gateway 绑定授权来源、目的设备及会话。已有显式关闭及旧绑定仍受约束；退出、切换授权或撤销会使不再获授权的链路失效。
 - 接手必须唯一确定来源设备、项目和项目内的任务。来源端在同一存储快照中读实际身份和最近公开历史，归档状态不影响发现。重名不替用户选择。历史只包含公开对话事件并按序分页，长文本可按事件和偏移读取。
 - 来源端只提供项目、任务、历史和受限的文件读取。文件绑定明确的任务或项目根，旧共用目录任务须走项目范围。执行端校验原始返回的大小和 SHA-256 后才把文件附到本地对话。继续执行、模型和产物均归执行端。旧的专用界面请求及远端写操作已退出产品入口。
+- 托管项目、任务及暂存目录拒绝链接替换。用户指定的项目路径须按原值打开。来源端复制后复读原文件核对长度、修改时间及 SHA-256，关闭暂存文件并核对身份后才登记。读取绑定请求设备、随机传输 ID 和本次服务，逐块复核请求涉及的全部字节，跨块请求须通过两块校验。返回前复查登记和有效期。
+- 释放先撤销登记，再按文件身份清理。过期、释放或来源服务重启后须重新打开。暂存区最多接纳 16 份下载，24 小时后失效；新建下载时按修改时间清理符合暂存命名规则的过期普通文件。`models/media/PeerSnapshot.tla` 约束打开、请求范围、读取和释放，不证明设备授权、文件系统操作原子性、回收时序或密码学性质。
 - 主智能体通过 `continue_desktop_task` 递交跨主机工作的任务简述。来源操作及原始工具结果仅供专用子智能体使用，主智能体收到有长度上限的结果。子智能体沿用执行端的本地工具权限，规划模式下禁止导入及其他本地写入。
 - 实现 `internal/engine/desktop_peer_delegate.go`、`internal/app/peer_source.go`、`internal/app/peer_tools.go`、`internal/peerresource`、`internal/peerfiles`。验证 `internal/engine/desktop_peer_delegate_test.go`、`internal/app/desktop_peer_phone_acceptance_test.go`、`internal/app/desktop_peer_acceptance_test.go`。
 
 ## C-064 Legacy Nuwa, work-record and knowledge data is neither imported nor shown
 
+- 整库和项目快照都按 `thread_id` 排除旧节点、修订和验证槽。项目级标记或非空 `project_id` 不能覆盖对话关联；不关联被跳过对话的工作行保留。先冻结涉及的复盘项目，再清理对应队列、复盘和旧 Wiki 回执。清理后回读这些表，读取失败或仍有目标行均不发布归档，不修改本机行。
+- 直接删除对话按对话 ID 清理；删除项目按项目 ID 或事务内列出的对话 ID 清理，空项目也清理项目级旧表。只有确认缺表才能跳过。父记录删除后、提交前检查旧行、父记录和被删项目下的对话，残留或检查失败回滚。`models/backup/LegacyOmission.tla`、`models/backup/LegacyDeletion.tla` 检查有限行集上的筛选、发布和回滚，不证明 SQLite 页擦除或任意触发器行为。
 - 状态：active；类型：compatibility / lifecycle；关联功能：`F-131`、`F-134`、`F-225`、`F-422`。工作图（见 `C-056` 至 `C-063`）取代了已移除的 Nuwa 项目模式、工作记录账本、项目知识库与 Wiki 建图。旧表（`nuwa_nodes`、`nuwa_revisions`、`nuwa_verify_slots`、work-record 与知识／Wiki 相关行）和项目文件留在磁盘上：不导入图、不在任何面板或接口显示、不进入模型上下文，随所属会话或项目一起被删除。备份继续携带这些旧表（目标库没有时按源表列复制），并且在对话被跳过时同样过滤其旧行，避免内容经无人读取的表泄露；没有这些表的新库和旧归档不要求它们存在。
 - 旧模式的回合：升级前以 Nuwa 模式开始的回合（`turns.nuwa_enabled`）在继续、重试或重启后的 parked 恢复时以“the Nuwa mode was removed”结束，不能静默按普通回合续跑，因为规划／执行分离已不存在。该错误是终态而非可重试故障；普通回合不受影响。
 - 兼容边界：手机项目 RPC（`project_create`／`project_update`）仍接受并忽略 `nuwa_enabled`、`nuwa_planner_*`、`nuwa_executor_*`；设置里旧的 `work_ledger`、`knowledge` 键被忽略，`swarm.graph` 默认开启。已移除的路由、工具和 SSE 名称不再提供；不兼容替换的旧 ID（`C-037` 中的 Nuwa 部分、`C-053`、`C-055`）退出当前清单且不复用。
@@ -37,6 +43,8 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 
 ## C-061 Credentials never leave through the digest, HTTP, phone, panel, logs or Trace
 
+- 历史事件：CLI 普通输出、`--full`、HTTP 事件 JSON、手机实时帧、Watch、历史页和工作详情都在显示或裁剪前处理宿主标记的图谱工具正文，保留公开属性和凭据字段名。非空恢复检查点在 CLI 与 HTTP Trace 做同样处理，手机只保留检查点事件身份。不得回写存储中的原文。证据见 `internal/store/trace_test.go`、`internal/remote/log_compact_test.go`、`cmd/zwai/cli_trace_projection_test.go`。
+- 形式化：`models/knowledge/TraceProjection.tla` 在已知分类上验证三个出口遗漏处理、先裁剪、覆盖原文等反例。模型不判定凭据目录、JSON 解析器或其余备份、搜索、日志实现。
 - 状态：active；类型：security / privacy；关联功能：`F-132`、`F-134`、`F-226`、`F-311`。目录里标为 `secret` 的属性，其值只存入图并仅由模型的按 id `read_graph` 取回；摘要、HTTP 快照、手机帧、面板、日志、Trace 和搜索只显示属性名，搜索不匹配凭据值。仓库地址里内嵌的凭据存入 secret 属性并从地址中移出。无凭据备份（`OmitSecrets`）和项目备份不携带凭据值；整库备份属于用户自己的数据，携带它们。
 - 边界：该约束针对宿主的所有展示和诊断出口；模型自己把凭据写进文本、标题或普通属性不在宿主可校验范围内，也不由宿主靠关键词猜测。
 - 失败语义：目录是 secret 的唯一来源，属性未声明为 secret 时宿主不会遮蔽它，所以新增 kind 时必须在目录里声明凭据属性。
@@ -94,6 +102,9 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 
 ## C-048 Voice configuration follows the execution source
 
+- PC/Web 和手机直连共用 `frontend/src/lib/speech-stream.ts`。SSE 的 CR、LF 和 CRLF 都结束一行，跨块 CRLF 只计一次。空行结束事件，末尾 CR 不等下一次读取；缺少完整结束事件仍须失败。调用取消或收到中止信号后，不再交付同一块中未消费的音频或完成事件。`models/speech/SpeechEventDispatch.tla` 检查分块和中止，`frontend/src/lib/speech-stream.test.ts` 以真实响应流回归。
+- `models/speech/StreamingPlayback.tla` 区分 HTTP 请求和播放的生命周期。最多排队四段，每段最多 250 毫秒。HTTP 结束不撤销余音的授权观察；余音期间授权失效仍须停止队列。仅在有限输入和进度动作弱公平的前提下检查最终收敛。
+
 - 会话语音跟随当前会话所选的网关来源。PC 在请求中携带会话 ID 与操作开始时的 provider ID，服务端核对当前选择并只解析该来源的语音角色。换源后的旧分段请求返回 409。配对手机用自身已授权会话访问同来源的 Mobile 入口。缺少角色、授权被收回或付费确认拒绝时不换源补偿。没有会话的设置试听继续用语音设置。证据：`internal/server/auxiliary_source_http_test.go`、`frontend/e2e/auxiliary-model-source.spec.ts`、`mobile/src/lib/phone-gateway-voice.test.tsx`。
 - 桌面端和手机端的来源 ID 独立。配对账号、网关及手机设备一致时，手机根据这台 PC 的模型策略，将已选的预置或原始网关目录解析到自己当前账号中对应的来源。PC 偏好仅传给该来源下同名的语音角色模型，由手机端授权声明校验。证据见 `mobile/src/lib/phone-gateway-voice.test.tsx` 和 `mobile/e2e/speech.spec.ts`。
 
@@ -126,9 +137,12 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 
 ## C-049 A selection translation is not a conversation turn
 
+- Phone ownership: changing the link, provider, conversation, selection, surrounding text or eligibility resets the panel before paint. Cancel and reply publication serialize per link. If a matching cancel wins before publication, even a computed answer is replaced by `selection_translation_cancelled` without translation text; a different call ID cannot suppress it. Closing the link suppresses the reply. `models/mobile/SelectionTranslation.tla` checks one call and one rebind, not network delivery or provider cancellation timing.
 - Status: active. Scope: PC, Web and paired-phone selection menus, `/api/threads/:id/translation` and encrypted `translate_selection` RPC. Feature: `F-181`.
-- The call uses the conversation's current provider, model, and reasoning effort. While the latest turn is running and both its provider and model are set, that turn's selection is used instead. An enabled account `translation` role replaces that selection. A missing or disabled role does not. The request has no tools and does not share the main route's recovery state. It creates no turn, event, queued follow-up, or Trace row. The result stays in the selection menu.
-- The menu shows the action only when the interface language is Chinese, a conversation is open, and the selection is English: at least two Latin letters after trimming, with no Han, Kana, Hangul, Cyrillic, Arabic, Hebrew, or Greek characters. The phone uses `translate_selection` with `{thread_id,text}` and receives `translation`; `cancel_translation` identifies the original RPC through `call_id`.
+- The call uses the conversation's current provider, model, and reasoning effort. While the latest turn is running and both its provider and model are set, that turn's selection is used instead. An enabled account `translation` role replaces that selection. Legacy role-off configurations retain conversation translation. A negotiated Gateway denial blocks the request. The request has no tools and does not share the main route's recovery state. It creates no turn, event, queued follow-up, or Trace row. The result stays in the selection menu.
+- The menu shows the action only when the interface language is Chinese, a conversation is open, and the selection is English: at least two Latin letters after trimming, with no Han, Kana, Hangul, Cyrillic, Arabic, Hebrew, or Greek characters. The phone uses `translate_selection` with `thread_id`, `text` and optional `context` and receives `translation`. The `cancel_translation` request identifies the original RPC through `call_id`.
+- Both transports accept optional `context.before` and `context.after` strings, each at most 240 Unicode characters. The clients capture the neighbours of the highlighted occurrence in the same paragraph. Preformatted blocks, terminal selections and cross-block ranges omit context. The translation model receives only the selection and its two fragments as quoted data. Speech and quote actions receive no extra context. Switching to the same word in a different context cancels the previous request and discards stale results.
+- The word prompt asks for the contextual meaning and part of speech first, with uncertainty when needed, followed by other common meanings and bilingual examples. The passage prompt asks for a complete translation first and brief notes only where useful. Both responses remain plain text.
 - Trimmed input is at most 8000 Unicode characters. The answer is clipped at 12000 characters. HTTP allows two translations at once; each phone link allows one and dispatches it outside its receive loop so Stop remains responsive. Each call has a 60-second budget. Phone link closure cancels and joins its translation. Phone menus cancel on dismissal, changed selection/conversation, navigation and backgrounding; late results are discarded. RPC errors are sanitized, startup/backup and signed-out work admission still apply, and escaped responses must fit the sealed frame. A signed-out FOFA install returns HTTP `403 login_required` or the same RPC code. Disabled selection translation returns `selection_translation_disabled` at both boundaries before model execution. Invalid, oversized, busy, unavailable, and timeout responses do not include upstream text. HTTP cancellation writes no body; an explicitly cancelled RPC returns a sanitized `selection_translation_cancelled` result.
 - 实现 `internal/engine/selection_translation.go`、`internal/server/selection_translation.go`、`internal/remote/selection_translation.go`、`mobile/src/components/selection-actions.tsx`、`frontend/src/components/app/selection-menu.tsx`。验证：`internal/engine/selection_translation_test.go`、`internal/server/selection_translation_http_test.go`、`internal/server/selection_translation_limit_test.go`、`internal/remote/selection_translation_test.go`、`mobile/src/components/selection-actions.test.tsx`、`mobile/e2e/selection-actions.spec.ts`、`internal/server/product_mode_http_test.go`、`frontend/src/components/app/selection-menu.test.tsx`、`frontend/src/lib/selection-language.test.ts`。
 
@@ -147,6 +161,10 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 - 证据：实现 `mobile/ios/App/App/IOSBootstrap.swift`, `mobile/ios/App/App/BridgeViewController.swift`；测试 `mobile/scripts/ios-bootstrap.test.ts`, `mobile/scripts/ios-bootstrap-regression.swift`；协议 `models/mobile/IOSStartupPrompt.tla`, `tools/model_check.py`；变更类型：Fixed；来源：GitHub Issue #165。
 
 ## C-044 A backup replaces data only while the engine is idle
+
+- Web 备份：服务器拒绝导出时不创建下载链接。取得文件后，每次操作只向浏览器提交一次，使用所选范围对应的文件名。创建临时对象 URL 后，无论准备链接失败、点击抛错还是正常返回，都要释放该 URL。异常原样交给现有错误提示，不显示成功，不重试点击。浏览器接受请求不证明用户保存到最终位置。关联 `F-422`。形式化检查见 `models/backup/BackupDownload.tla`，回归见 `frontend/src/components/app/settings-backup.test.tsx` 和 `frontend/e2e/backup.spec.ts`。
+
+- 回合释放运行态后，仍在写入的最终状态属于活跃工作。全量备份及还原在该窗口返回 `409 backup_busy`。显式 `skip_active` 可以省略该会话，清单保留其 ID，归档中不包含部分写入的终态。终态写入完成后，普通备份可包含已结清的回合。证据：`models/backup/DataBackup.tla`。
 
 - 状态 active。范围是本机数据目录的整库备份／还原和一个项目的备份／加入／替换。关联 `F-422`。手机 `localStorage` 里的直连对话、手机 API key 和配对私钥不在备份里。
 - 还原、重启、恢复中，或另一次备份／还原未结束时，不能开始备份或还原。进行中的操作返回 `409`，代码 `backup_busy`，数据不变。`GET /api/backup/progress` 在传输期间仍可读，只返回当前阶段和数量，不开始、不结束、也不改变这次传输。有对话仍在运行时，备份同样返回这个代码，并列出这些对话（`active`：`id`、`title`、`reason`）。调用方可以不备份，也可以用 `skip_active` 继续：新的回合和日程触发先停住，当时仍在运行的对话不写入这份归档（该对话的库行，以及 `inputs/`、`plans/`、`workspaces/` 下以其 id 为名的目录），清单写入 `omitted_threads`。这些对话在本机继续运行，不被中断。整库还原这份归档不会把它们带回来。项目目录、工作图和其它对话按快照复制；被跳过的对话如果正在写共享的项目目录，这些文件可能不完整。还原不能跳过正在运行的对话。日程触发在备份或还原期间暂停。
@@ -226,6 +244,9 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 
 ## C-046 An official profile hides the real model and narrows only its own turns
 
+- 刷新校验：按原始响应检查 UTF-8。在 `data → models` 路径上，容器字段、`profile`、`configurable` 与档案的四个已知字段均须唯一。按 Go 结构体解码规则识别转义及大小写等价的重复键。名称与指导先按解码后的原值检查长度，再去掉首尾空白。显式 `context_window:null` 无效。拒绝时清除上次投影，不请求真实模型目录。未识别的扩展字段仍可忽略。
+- `models/account/ProfileAdmission.tla` 对一次刷新和后续一次回合检查拒绝、别名、工具交集、MCP 和本机选择隔离。该模型不模拟并发刷新期间已在运行的调用。回归见 `internal/remote/account_profile_refresh_test.go` 和 `internal/engine/account_profile_test.go`。
+
 - 状态：active；类型：identity / compatibility / lifecycle / security；作用范围：带可选 `models.profile` 的 Gateway bootstrap、PC 与配对手机的托管展示、官方来源回合的提示词和工具；关联功能：`F-172`、`F-171`、`F-230`；关联契约：`C-040`。
 - 身份：`profile` 缺失时目录行为不变。存在时客户端只保留服务器给出的 `label`，对话模型字段固定为别名 `account`，不请求、不保存、不转发真实模型 id。档案、指导和工具名单只在内存中，退出登录或档案消失后清除。`models.account_model` 里已有的具体名称保留，档案生效期间不显示、不发送。非法档案不发布半份目录，账号进入现有 `unavailable` / `unsafe_response`：空名称、名称超过 64 个字符、指导超过 8 KiB、未知工具、去重后仍无法识别的工具、非正数 `context_window`。JSON `null` 的 `tools` 同样拒绝。缺省 `tools` 不额外限制；空数组表示限制且没有工作区工具。
 - 展示：托管权限以 gateway 为准，旧 `models.account_presentation`（official／full）只保留兼容解析，不能解锁任何其他模型，也没有普通切换入口。新会话及保存着个人模型的历史会话在托管状态下都使用该预置；原个人选择保留供 LOCAL 恢复。设置与项目 API 隐藏个人模型和端点。已配对手机只接收 PC 的 model_policy 和过滤目录；手机不投影网关直连模型，也不保存第二个展示开关。
@@ -235,6 +256,7 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 
 ## C-039 The PC composer can suggest up to three next messages
 
+- 空稿判定：建议插入或标签发送要求原正文长度为零、无引用且无文件或图片。空格、制表符和换行均属现有输入；此条件独立于普通消息是否可提交。手机收到 `compacted` 或 `failure_continued` 后也要撤销先前的建议。双端共用 `frontend/src/lib/composer-prediction-policy.ts`；`models/desktop/ComposerPrediction.tla` 检查两个建议代次的归属、草稿保护及插入不投递，不模拟模型请求和同一 turn 的事件投影。
 - 状态：active；类型：lifecycle / compatibility；作用范围：PC 和配对手机输入框、设置和可见回复结束后的一次辅助模型调用；关联功能：`F-146`。
 - 触发：一轮可见回复以完成结束，最终文本非空，不是安静的计划完成，且目标续跑、排队跟进或未读插话都没有立刻开始下一轮。使用作用域 `composer_prediction` 绑定模型、网关默认对话模型或 LOCAL 会话模型，不带工具，限时 30 秒。新安装默认关闭，旧配置缺这个字段时保持开启；显式 false 才关闭。设置保存若省略该字段，保留已存储的选择，不能把缺字段当成关闭。
 - 展示：PC 在最新已完成且空闲的回复下方显示最多三条可点击建议标签（生成期间显示骨架占位，旧轮次不显示，继续对话或压缩后整行消失），同时将第一条作为空输入框的占位符（Tab 写入可编辑正文但不发送，回车才发送；输入框已有正文时不覆盖）。点击标签时：斜杠命令按输入框规则分发（`/goal`、`/plan`、`/image`、`/compact`，缺参数或 `/side` 仅写入空草稿），普通文本走显式 `deliveryMode: "queue"`，并通过会话的持久化草稿记录 `sending`／丢回执后的 `uncertain` 状态，不覆盖已有未发草稿。Escape 在本次页面同时隐藏当前轮次的占位符和建议标签。关闭开关后两者消失，并且不再发起新的调用。
@@ -243,6 +265,7 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 
 ## C-038 Agent edits to the current project description
 
+- `project-description`：参数必须是仅含一个 `description` 字符串的对象；重复键、大小写变体及额外目标均拒绝。提供工具和提交时均排除自动目标、定时运行（含仅有运行 ID 的记录）、图谱回放和图片专用回合。提交成功后，先更新项目列表版本再返回成功；拒绝不触发版本变化。模型抽象有效参数与回合来源，不判断自然语言授权，也不保证进程崩溃后通知送达。
 - 状态 active。作用范围为项目全局描述及 PC 项目编辑，关联 `F-120`。
 - 入口为有人类请求的项目对话。manager 使用 `update_project_description` 提交完整新描述，保留与请求无关的说明。工具随当前项目绑定，无目标 ID 参数。独立会话、计划模式、自动目标续跑、定时运行、worker 和复盘不提供此写入口。描述与 Memory 和 Skills 分开保存。
 - SQLite 在一次条件更新中检查该回合仍在运行、对话仍属于同一项目且未进入计划模式，以及当前描述与该回合看到的一致。成功回执在写入后返回，并包含已保存的完整描述。本回合没有单独的读取工具。缺失或非法参数、过期快照、失去归属及存储错误返回失败回执。描述及更新时间之外的项目字段保持原值。
@@ -259,6 +282,10 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 - 实现 `model_binding.go`、`worker_config.go`、`restore.go`、`internal/engine/worker_model_recovery.go`、`internal/server/worker_model_recovery.go`、`internal/store/worker_model_recovery.go`；验证 `model_binding_test.go`、`worker_config_test.go`、`worker_model_recovery_test.go`、`internal/engine/worker_model_recovery_test.go`、`internal/server/worker_model_recovery_test.go`、`internal/store/worker_model_recovery_test.go`、`internal/store/turn_project_owner_test.go`、`internal/engine/legacy_turn_project_recovery_test.go`、`frontend/e2e/worker-model-recovery.spec.ts`。
 
 ## C-036 Original history is queryable through read-only SQL
+
+- 快照归属：工具绑定会话时，每次查询和空 SQL 查表结构都在同一读事务核对会话当前项目。已移动、已删除、空身份或以视图代替归属表时拒绝旧绑定。新建工具按新归属读取。独立会话仍可查询跨项目的普通历史。工作记录的私有工具载荷只允许所属会话读取。无效 UTF-8 的列名或 TEXT 拒绝整次查询，避免 JSON 替换字符改变证据；需要原始字节时可显式选择 BLOB。
+- 回执确认：读取开始、报告请求和 Registry 继承在写入事务内回查事件 ID、序号、类型、正文、调用 ID、归属与源 turn。插入被忽略、内容被改写、父链失效或归属消失时回滚，禁止广播和后续读取。编辑重发失败保留原输入。读取回执提交之前取消会回滚；提交之后、调用读取器之前取消仍保留已提交的开始记录，不能据此推断已返回原文。
+- `models/knowledge/HistoryAdmission.tla` 检查一次快照的归属、可读来源、显式报告及完整行预算。`models/knowledge/HistoryReceipt.tla` 检查一次回执写入、失败回滚和提交前后取消。实际 SQL、存储、广播和请求由 `internal/history/owner_test.go`、`internal/store/history_receipt_test.go`、`internal/engine/history_receipt_test.go`、`internal/engine/history_move_test.go` 验证。
 
 - 状态：active；类型：data / security / compatibility；作用范围：项目历史入口、host manager／worker 的 `query_history`、原文证据及答案发布；关联功能：`F-410`、`F-130`。
 - 显式入口：项目菜单“提炼项目历史”在所选项目创建具有明确标题的新会话，通过 start-turn 的 `history_report:true` 请求报告，保留原输入框草稿，不改变全局模型／设置。`history_report_requested` 必须在模型执行前保存；不能把该请求当作 ask 答案、follow-up、steer 或 goal／plan 控制命令，`/steer` 明确拒绝此 flag。编辑重发在删除旧 turn 前读取并保留原显式选择。普通自然语言会话仍可自主使用历史工具；不能仅靠关键词猜测报告模式，也不能因本轮读取过历史而切换报告模式。
@@ -277,6 +304,8 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 
 ## C-033 Composer drafts are durable versioned snapshots
 
+- 发送清理：发送准备开始时固定本地代次，仅预留本次 `sending` 变更。初始保存、标记保存或等待发送确认期间的后续编辑不属于该次清理；DELETE 在途发生的新编辑须以清理回执的 revision 重新保存，不得遗留无主的 `sending`。
+- 发送准备：正文已保存但 `sending` 写入未获确认时，尚未调用投递。当前窗口必须保留内容、原 revision、错误和冲突标志，退回未保存的 `editing`。重试保存不投递；若写入已提交但 ACK 丢失，旧 revision 重试须进入版本选择。其他窗口重开持久化 `sending` 仍视为未知。`models/desktop/ComposerDraft.tla` 检查单稿单次准备、重试、重开和发送确认，不证明附件或多稿迁移。
 - 状态：active；类型：data / consistency / lifecycle / security；作用范围：PC 输入框、草稿 API、SQLite 和首发迁移；关联功能：`F-145`, `F-140`, `F-180`。
 - 契约内容：草稿以 `thread:<id>`、`new:<project-id>` 或 `new:home` 为身份，不依赖 HTTP 端口或浏览器 origin。正文、引用、附件 manifest 和新增原始 bytes 原子提交；已保存附件使用同 scope 的不可变 ID，后续键入不重传 bytes。保存与清理均以 expected revision 做 CAS，冲突返回 `409 draft_conflict`，不覆盖另一窗口。
 - 引用校验：保存事务必须确认既存附件 bytes 仍存在且长度与 manifest 一致；缺失或长度变化拒绝保存，正文、revision 和同批新增 bytes 全部回滚。长度校验不宣称能检测等长存储损坏。
@@ -344,9 +373,12 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 - 原生窗口启动：返回窗口 URL 前必须得到真实 presence SSE 的确认，由 native 进程持有到退出；页面 reload 不释放该连接，前端不登记第二个 desktop 客户端。最终 idle 停止使用与 watcher 相同的 `Engine.ActiveWork`，复核 manager、parked worker 及重启交接归属，不能只看运行中的 manager 列表；与 presence 接入按同一互斥锁决策：接入先成功则不得停止；停止先提交则 POST/GET 返回 `503` 和 `engine_stopping`。握手及原持有人退出等待有界；仅证明原租约记录消失或其进程／启动／二进制身份变化后重新走完整身份/单写入者检查；不同 PID 复用相同 URL 也必须识别为替换，不能用端口代替持有人身份。不能用延长 idle grace、等待用户手动重开或杀掉仍持锁但不响应的引擎替代该边界。证据：`cmd/zwai/desktop_attach.go`、`cmd/zwai/desktop_attach_test.go`、`cmd/zwai/desktop_attach_errors_test.go`、`cmd/zwai/desktop_attach_identity_test.go`、`internal/server/presence_shutdown_test.go`、`internal/server/presence_shutdown_http_test.go`、`frontend/e2e/presence.spec.ts`；来源：Issue #77 正式 Mac 关闭后立即重开失败。
 - 已确认的原生 presence 断流：native owner 仅在同一引擎 URL 重新 POST 并确认 SSE，连续最多三次恢复，单次完整握手和等待合计受 idle grace 内的上限约束。稳定持有至少一个 idle grace 才恢复预算，短流的确认不能无限重置预算；成功握手的超时不得延伸到健康 SSE 生命周期。关闭原生应用可中断请求和等待。Wails 启动后耗尽时，必须在请求原生 Quit 前通过配置的桌面 logger 同步记录一次可判断的连接原因；操作系统可能直接终止进程，不得依赖 Run 返回后才报告。若 Run 返回，必须保留原有错误类别；启动前失败直接返回且不得开窗口，正常释放或取消不得误报终止失败。不得后台 ensure 新引擎、换窗口 URL 或回加前端 hold。URL 中的 presence 是初次交接标识，恢复后的新 slot 仍登记同一 native PID。证据：`cmd/zwai/desktop_presence.go`、`cmd/zwai/desktop_attach_stream_recovery_test.go`、`cmd/zwai/desktop_presence_test.go`、`internal/desktop/lifecycle.go`、`internal/desktop/lifecycle_test.go`、`internal/desktop/lifecycle_terminal_test.go`。
 - 空闲退出协议模型：presence 先于窗口持有、`TryIdleShutdown` 原子提交且计入完整 `ActiveWork`，由 `C-027` 的 `models/lifecycle/EngineLifecycle.tla` 一并检查；f341e05 之前的设计在模型中违反 `WindowHasEngine`。证据：`tools/model_check.py`。
+- 空闲退出与任务准入：已接收但仍在准备的工作、已释放 runtime 但尚在持久化终态的回合、备份与模型来源切换都阻止退出。新工作使之前的空闲采样失效。退出先提交时，后到的任务和交接请求收到 `503 engine_stopping`；启动器等待原租约持有者自行退出，再重新发现。证据：`models/lifecycle/IdleWorkAdmission.tla`、`internal/server/idle_work_admission_http_test.go`。
 - 证据：实现 `internal/lease`, `internal/app`, `cmd/zwai`；测试 `internal/lease`, `internal/app`, `cmd/zwai/engine_startup_test.go`；变更规则：同步架构、CLI 和恢复测试；来源：`ARCHITECTURE.md` 和 Git 历史。
 
 ## C-002 One turn per conversation
+
+- 人工继续与停止使用当前轮次及挂起身份。较早轮次或同轮上一次挂起的请求不能替当前等待作决定。普通迭代挂起身份在重新建立等待器时刷新，worker 收取沿用持久 `wait_id`，已确认的 Stop 优先。PC 与配对手机发送所显示的两个标识，旧客户端可沿用无标识的请求。证据：`models/lifecycle/HumanContinueTarget.tla`、`internal/server/continue_admission_test.go`、`internal/remote/iteration_continue_test.go`。
 
 - 状态：active；类型：consistency；作用范围：engine、server、desktop、phone；关联功能：`F-130`, `F-150`, `F-220`, `F-222`, `F-230`, `F-310`。
 - 契约内容：同一对话同时只有一个活动 turn。PC/Web 与配对手机的默认发送在运行时将普通消息（含附件）加入 FIFO，空闲时开始新轮。发送旁可以选「插入本轮」或「中断并插入」，也可对指定排队行执行。普通插入在主管下一次模型输入边界生效。中断插入取消本轮主管已在执行的可取消步骤，保留相同 turn 和子 Agent。已完成的外部操作仍有效。
@@ -363,6 +395,8 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 - 证据：实现 `internal/engine`, `internal/server`, `mobile/src/app.tsx`, `mobile/src/lib/phone-turn.ts`, `mobile/src/components/composer.tsx`, `mobile/src/components/direct-chat-screen.tsx`；测试 `internal/engine`, `frontend/src/store/app-steer.test.ts`, `mobile/src/lib/phone-turn.test.ts`, `mobile/e2e/walkthrough.spec.ts`, `mobile/src/components/thread-stop.test.tsx`, `mobile/src/components/direct-chat-screen.test.tsx`, `mobile/e2e/composer-layout.spec.ts`；变更规则：同步 API、手机 RPC 和竞态测试；来源：`AGENTS.md`、GitHub Issues #31、#69。
 
 ## C-003 Stored events and streamed order
+
+- 重试回执与回放：PC 在原轮次尚未收到更新进度时才用重试回执更新运行态，后续人工挂起、终态和倒带后的替代轮次以已收到的事件为准。手机仍折叠乱序到达的历史事件正文，当前任务控件采纳归属当前轮次及当前执行尝试的进度。队列快照按独立代次和序号处理。证据：`models/stream/ClientTurnProgress.tla`、`frontend/e2e/transcript-error-retry.spec.ts`、`mobile/src/lib/session.test.ts`。
 
 - PC、Web 和配对手机失败重试：仅当当前对话的最新人类失败轮可继续时提供入口。点击「重试」通过 HTTP `POST /api/threads/:id/retry` 或 Pairlink `retry_failed` 重新打开同一 `turn_id`，从失败时已存储的用户消息和工具进度继续；不回退、不新建轮次、不写入可见的续接用户消息。`failure_continued`（及桌面乐观确认）替换该轮失败聊天段：隐藏错误卡，并去掉同一轮先前的生成中断提示与继续提示，避免多次重试堆叠痕迹；用户消息、回答和已完成工具进度保留；Trace 保留全部事件。历史 `retry_turn_id` 只读，不参与选择。编辑重发仍使用 `from_event_seq`。目标续办、定时检查和人工停止不可重试。设置打开、回合运行、引擎恢复或本次提交进行时禁用；重复点击合并。没有可继续的失败轮返回 `409 no_failed_turn`。关联 `F-120`。证据：`internal/engine/retry_failed.go`、`internal/engine/retry_failed_http_test.go`、`frontend/src/lib/transcript.ts`、`frontend/src/lib/transcript-failure-continued.test.ts`、`frontend/src/lib/use-retry-input.ts`、`frontend/src/store/app-failure-retry.test.ts`、`frontend/e2e/transcript-error-retry.spec.ts`、`internal/server/turn_retry_lineage_test.go`、`internal/remote/retry_failed_test.go`、`mobile/src/lib/transcript.ts`、`mobile/src/lib/transcript-retry-visibility.test.ts`、`mobile/e2e/failed-turn-retry.spec.ts`。变更类型：Fixed；来源：GitHub Issue #209。
 
@@ -390,6 +424,9 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 
 ## C-004 Workspace is an anchor; HTTP paths are untrusted
 
+- 上传：HTTP、配对手机、桌面互传共用 `SaveUpload`。文件名保留有效末段的首尾空格。独占创建只在当前任务已打开的上传目录里进行，重名、目录和悬空链接均不可覆盖。调用方只向已打开的文件写入。HTTP 核对表单长度，桌面互传写入时复核来源回执的长度与摘要。写完并关闭后核对工作区、目录和文件身份再登记。
+- 失败：单个文件写入或登记失败时，检查原目录的同名项，仍是本次文件才尝试清理。保留写入和清理错误，拒绝删除替换项。多个附件逐个保存。该检查不能保证数据库和文件系统跨进程原子提交，也不保证断电清理、识别原位的等长改写或阻止外部进程在最后一次检查后换名。
+- 形式化：`models/media/UploadPublication.tla` 枚举三个来源、空闲或已占用的目标、写入失败、登记失败及文件或父目录替换，检查名称选择、拒绝和清理。实际文件系统和调用方证据见 `internal/engine/upload_publication_test.go`、`internal/server/workspace_identity_test.go`、`internal/remote/composer_test.go`、`internal/app/peer_tools_test.go`。
 - 状态：active；类型：security；作用范围：tools、server、files；关联功能：`F-140`, `F-224`。
 - 契约内容：agent 工作区是定位锚点，不限制 agent 文件权限；HTTP 和手机远程文件入口提供的路径不得穿越允许的工作区。
 - 允许行为：agent 在其被授权环境中访问路径；禁止行为：把外部文件路径穿越交给文件工具；失败语义：拒绝不安全 HTTP／远程文件路径；不变量：两种信任边界不混同；边界条件：符号链接和相对路径。
@@ -398,6 +435,8 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 
 ## C-005 Loopback and same-origin HTTP
 
+- 写入 API 和终端升级共用来源校验。存在 `Origin` 时只接受一个与当前 HTTP/TLS 协议及 Host（含端口）一致的回环来源，空值、重复值及含额外 URL 成分的值拒绝。未带此头的普通 API 客户端沿用兼容行为；终端升级未带此头还要求对端为回环。保持默认回环监听，显式对外监听不提供身份认证。
+- 打开浏览器和文件管理器的能力只授予回环监听的桌面或引擎。留空地址沿用默认配置，只有端口而省略主机的显式地址属于通配监听。继承的监听器以其实际地址为准。`models/desktop/LocalOrigin.tla` 检查有限地址、客户端和操作分类，真实请求解析、监听器和浏览器由适配器测试另验。
 - 状态：active；类型：security；作用范围：PC 服务；关联功能：`F-110`, `F-140`, `F-310`。
 - 契约内容：默认只在 loopback 提供服务，Web 客户端同源访问；不为持有对话和命令权限的服务添加开放 CORS。
 - 被选中的工作区文件不得作为同源可执行页面呈现：下载继续强制 attachment 与 nosniff；PC 通过同源 fetch 消费该文件的有界字节。独立 HTML 只放进 `srcdoc` iframe，sandbox 为 `allow-scripts allow-forms allow-modals`，不得包含 `allow-same-origin`、`allow-top-navigation` 或 `allow-popups`，也不得把下载地址用作 iframe 地址。注入的 CSP 禁止连接应用、禁止 `<base>` 与刷新跳转，并且不放行 `http` 图片、字体或媒体。应用源（含同一主机和端口的另一种协议）、逃出工作区根的地址、本机及其他非公网地址被内联或删除，`svg` 的 `href` 与 `xlink:href` 同样处理。远程 `https` 脚本可以保留。ZIP 解压按声明的未压缩长度提前停止，声明长度为 0 的非空内容被拒绝。CSV/TSV 以表格显示。DOCX、XLSX、PPTX 只解析包内已保存内容，不执行宏、公式或包外链接；没有缓存的公式显示为公式文本。EPUB 按书脊顺序渲染，sandbox 为空，脚本被删除，资源只来自包内。解析失败时，Web 端仍可下载原文件。Markdown 不解释原始 HTML／MDX，独立 SVG 仍是转义源码，独立图片预览仅使用 png/jpeg/gif/webp MIME 的 Blob URL。该文件读取以实际响应字节累计执行 8 MiB 上限，不能信任过期列表大小；关闭／换对话中止旧读取并释放 Blob URL。Markdown 内嵌的绝对 URL 图片沿用现有渲染器加载，不属于该文件读取上限；Markdown 仍不解析相对文档目录的资源。证据：`internal/server/files.go`、`frontend/src/lib/file-preview.ts`、`frontend/src/lib/documents/html-artifact.ts`、`frontend/src/lib/documents/docx.ts`、`frontend/src/lib/documents/xlsx.ts`、`frontend/src/lib/documents/epub.ts`、`frontend/src/lib/documents/pptx.ts`、`frontend/src/lib/use-file-preview.ts`、`frontend/src/components/app/file-preview.tsx`、`frontend/src/components/app/document-preview.tsx`、`frontend/src/lib/file-preview.test.ts`、`frontend/src/lib/documents/html-artifact.test.ts`、`frontend/src/lib/documents/office.test.ts`、`frontend/e2e/file-preview.spec.ts`。
@@ -463,8 +502,9 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 - 本地生命周期：hub 注册在可取消后台任务中执行，不阻塞 PC 本地启动或状态查询；Stop／Reload 取消进行中的注册，并拒绝旧生命周期迟到的成功结果，不得复活已停用 host。注册错误仍通过远程状态／日志暴露；任务恢复与调度的顺序不因此改成裸异步。证据：`internal/remote/host.go`、`internal/remote/host_start.go`、`internal/remote/host_start_test.go`、`internal/app/app.go`、`internal/app/startup_remote_test.go`；变更规则：同步本地启动、取消／重载和无网络回归。
 - 契约内容：手机通过 pairlink 加密 RPC 与 PC 通信，不直接调用 PC 的 `/api`；已持久化事件的 kind 和正 seq 可在手机回放；断线重连不解除绑定。回答 `ask_user` 时客户端必须使用 PC 规范化后的 question ID（如 `test-window` → `test_window`），RPC 拒绝必须显示原因并保留草稿，接受后不得重复提交。子 Agent 的事件按 `agent_id` 与主 Agent 分开回放，`spawned` 启动指令正文不离开 PC；手机只显示协议允许并按 `event_chars` 裁剪的活动。当前页只有手机隐藏的子任务调用及孤立工具回执时，`log` 必须继续向前查找可显示历史，不能让用户逐页点击隐藏记录；首次打开按上述可见性规则自动补读，仍有更多历史时保留「更早」入口。
 - 允许行为：relay/direct 路径切换及手机查看子 Agent 角色、状态和截断记录；原生手机在局域网 TLS 握手、证书固定和绑定确认均成功后优先直连，浏览器和旧版对端使用加密中继；手机页头与 Settings → Phone 以图标区分直连／中继，RPC `path` 跟随实时数据面；手机页头计数仅包含运行中的子 Agent，列表按进行中／已结束分组，完成和失败记录仍可查看；禁止行为：把本地 PC API 或子 Agent 启动指令直接暴露给手机，或把子 Agent 回答混作主 Agent 回答；失败语义：连接错误与 host offline 可区分；不变量：一个 PC 对话跨端一致，同一 agent 的流式文本只更新自己的记录；边界条件：ticket 过期、掉线、历史翻页、子 Agent 续办和重连。证据补充：`mobile/src/lib/client.test.ts`、`internal/remote/lan_host_test.go`、`mobile/e2e/lan-direct.spec.ts`。
-- 可靠直连（F-210）：Gateway WebSocket 持续拥有配对凭证和授权。成功升级后，已支持的任务 RPC、事件与分块全部经同一条受认证的 TLS 1.3 TCP 连接发送。直连探测有 800 毫秒预算，证书与一次性接入凭证绑定到当前加密会话。定期通过 Gateway 验证该绑定；授权失效关闭直连。旧或迟到的接入不能在已确认回退之后占用任务数据面。任务响应预算与现有分页一致。
-- 回退后的任务恢复使用现有事件游标。只读请求可在同一逻辑连接恢复后重试一次；丢失写操作回应时以原请求身份查询有效回执。缺少回执的写操作保留待确认状态。远程系统升级在已确认的中继路径执行。模型：`models/mobile/PairlinkLAN.tla`。
+- 可靠直连（F-210）：Gateway WebSocket 持续拥有配对凭证和授权。成功升级后，已支持的任务 RPC、事件与分块全部经同一条受认证的 TLS 1.3 TCP 连接发送。首次直连探测有 800 毫秒预算；回退后，前台手机在同一会话中以 2 至 60 秒退避重试，每次预算 1800 毫秒。重试探测不阻断中继，有在途请求时不切换。证书与一次性接入凭证绑定到当前加密会话。定期通过 Gateway 验证该绑定；授权失效关闭直连。旧或迟到的接入不能在已确认回退之后占用任务数据面。任务响应预算与现有分页一致。
+- 手机和电脑仅向绑定网关尽力上报直连失败阶段和固定原因码。诊断不传本地地址、原始异常、任务内容或 TLS 凭证。电脑端队列最多 16 条，满时丢弃，停止时取消；缺报不能证明直连成功。手机主动更新和中继繁忙不作为手机故障上报。
+- 回退后的任务恢复使用现有事件游标。只读请求可在同一逻辑连接恢复后重试一次；丢失写操作回应时以原请求身份查询有效回执。缺少回执的写操作保留待确认状态。远程系统升级在已确认的中继路径执行。撤销成功但无法确定绑定身份时，关闭直连和正在准备或等待接入的候选连接，不误关普通中继。模型：`models/mobile/PairlinkLAN.tla`。
 - 证据：实现 `internal/remote/clip.go`, `internal/remote/log.go`, `internal/engine/ask.go`, `frontend/src/lib/transcript-ask.ts`, `mobile/src/lib/link.ts`, `mobile/src/lib/ask.ts`, `mobile/src/lib/phone-turn.ts`, `mobile/src/lib/transcript.ts`, `mobile/src/lib/session.ts`, `mobile/src/components/ask-card.tsx`, `mobile/src/components/thread-screen.tsx`；测试 `internal/remote/watch_test.go` 的 `TestSpawnedInstructionNeverLeavesTheHost`, `internal/remote/log_test.go` 的 `TestLogFindsEarlierAnswerPastHiddenSubagentBookkeeping`, `frontend/src/lib/transcript-ask.test.ts`, `mobile/src/lib/ask.test.ts`, `mobile/src/lib/phone-turn.test.ts`, `mobile/src/components/ask-card.test.tsx`, `mobile/e2e/ask-answer.spec.ts`, `mobile/src/components/thread-screen.test.tsx`, `mobile/src/lib/transcript.test.ts`, `mobile/src/lib/session.test.ts`, `mobile/e2e/walkthrough.spec.ts`；变更规则：同步 API、手机测试和数据模型；来源：`ARCHITECTURE.md`、GitHub Issue #30 的 A 方案确认、GitHub Issue #47 的混合状态截图、GitHub Issue #51 的提问提交失败、GitHub Issue #58 的长会话空白。
 
 - 不变量：序号为 0 的实时 delta 不可重放，也不能单独充当界面块身份。每个新实时块在当前对话内具有唯一身份，后续片段及完成消息保留它；历史分页或重连不会留下旧节点。子 Agent 列表仅显示分组和工作 Agent 卡片，不含主管正文或工作折叠。
@@ -472,6 +512,8 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 - 完成未读列表按序列化后的实际字节预算装页，不得因累计结果超过 Pairlink 的 64 KiB 帧上限而无法加载。第一页返回 `attention_more` / `attention_cursor`，独立 More 使用 `group: "attention"`；边界行被读取或删除后游标仍须前进。单行或原有列表元数据本身超限时明确返回 `too_large`，不静默截断或反复发送同一页。证据：`internal/remote/attention.go`、`internal/remote/attention_test.go`；来源：Issue #76。
 
 ## C-007 Phone inbox pagination
+
+- 普通、分组和未读 More 与首页刷新遵守同一完成编号约束。请求期间收到更高编号的服务端回执时，旧页不得回退该任务的完成编号和未读状态；仍接收其他任务、分页游标及更新的完成。比较范围是当前宿主及数据代次的一次请求，不是永久保留历史最大值。`models/mobile/InboxCompletion.tla` 检查单任务的迟到页、已读回执和重置；多行归属和游标由 `mobile/src/lib/inbox-refresh.test.tsx` 验证。
 
 - 状态：active；类型：consistency；作用范围：phone inbox；关联功能：`F-125`, `F-220`。
 - 契约内容：定期 poll 是第一页增量更新，已用 More 加载的旧行保留；离开第一页的行不被重复塞回。
@@ -493,7 +535,8 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 
 - 状态：active；类型：data；作用范围：store、search、engine 会话摘要与记忆复核；关联功能：`F-120`、`F-130`、`F-150`、`F-410`、`F-420`。
 - 契约内容：对话、turn、完成事件和计划保存在本机数据目录；测试使用临时目录，不写用户数据目录。
-- 会话关键词索引覆盖全部保留的用户和助手正文。打开旧数据库时，只重建可能达到旧长度限制的索引行。正文、全文索引与完成标记同一次提交，写入失败可重试。证据：`internal/store/search_long_test.go`。关联 `F-410`。
+- 会话关键词索引覆盖全部保留的用户和助手正文。标题、目标和消息变更与 `search_pending` 标记同事务。关键词文档待修复时，MATCH 与 LIKE 均跳过它。重建在同一事务读取原文、写入索引、清除标记，并在提交前核对完整内容和标记清理结果。写失败、写入被忽略或内容不符时回滚，可重试。启动时补齐缺失、已标记及可能达到旧长度上限的文档。全文表或任一同步触发器缺失时，一并修复并重建 FTS。整库和项目导出排除本机队列与待修复的关键词文档，保留原文，无法清理时拒绝导出。
+- `models/knowledge/KeywordRepair.tla` 检查有界更新、失败、重开及索引可见性。模型不校验 SQLite 内部结构、旧库中未标记的任意内容损坏或向量缓存。证据见 `internal/store/search_long_test.go`、`internal/store/search_repair_test.go`、`internal/store/search_pending_test.go`、`internal/backup/local_indexes_test.go` 和 `internal/backup/startup_recovery_test.go`。关联 `F-410`。
 - 会话库的索引和查询共用当前模式下的有效嵌入配置。输入框切换模型不影响嵌入来源。配对手机使用主机的搜索服务。旧版 HTTP `thread_id` 仍校验会话是否存在，搜索范围和嵌入配置与省略该参数时相同。语义向量按嵌入来源和模型隔离，配置变化后后台重建。所选嵌入请求失败时保留关键词搜索。证据见 `internal/search/search_test.go`、`internal/server/search_model_configuration_test.go` 和 `internal/remote/thread_search_test.go`。关联 `F-410`。
 - 私有准入数据：`pending_schedule_answers` 按 `C-009` 保存尚未校验的正文及恢复身份，独立于公共事件、回放、搜索和 handoff 检查点。每 turn 的私有 ordinal 由保存事务分配 MAX+1，拒绝调用方伪造次序，不以墙钟或随机 ID 判定新旧；重存原 ID 不分配新次序。新 answer 与旧 answer 清理同事务，只保留最新 answer 完整上下文；旧 deferred 仅去除 transcript，未发布正文仍保留到终态，report 回执不受影响；任何失败必须保留上一份完整恢复状态。FinishTurn 的终态事务清空该 turn 全部候选载荷，将 pending／deferred 结清为 rejected，保留 accepted／rejected 轻量身份；任何终态或清理写失败必须回滚并保留完整恢复原文。删除会话／项目及倒带删除 turn 时，所有 pending／deferred／accepted／rejected 候选与拥有者同事务删除；迟到写入不能重建已删除拥有者的私有数据。实现／验证：`internal/store/schedule_answer_pending.go`、`internal/store/schedule_answer_pending_test.go`、`internal/store/store.go`、`internal/store/projects.go`、`internal/store/rewind.go`；变更类型：Added。
 - 上下文回放：打开会话的 `context_chars` 与下一回合模型历史共用 `replayHistory`，不另建计数公式。字符数为去首尾空白的目标、压缩摘要 rune 数，加上有效压缩水位之后、去除撤回 steer、补齐未落库 manager 回答后的 user／assistant 回放消息 `Content` rune 数；不等同 token 或 `usage.context_tokens`。撤回支持事件 seq 身份及旧记录 caption；压缩水位以下已保存的 assistant 回答不得重新补写越过水位。既往工具调用／结果不进入回放，工具正文和无关事件正文不进入其查询。主管补答只从压缩水位之后仍有消息的回合读取，使用 turn 索引，不按 kind 扫描该会话的全部历史主管消息；缺回答补写保持幂等。事件补答的有效 turn 仍包括仅含工具或空正文的存量消息 turn。证据：`internal/engine/replay_history.go`、`internal/engine/replay_history_test.go`、`internal/store/replay.go`、`internal/store/replay_test.go`、`internal/engine/turn.go`、`internal/engine/compact.go`、`internal/engine/preempt.go`；变更规则：同步真实 Store 回放等价、字符计数、迁移与补答回归，以及 API 说明；来源：长会话打开优化。
@@ -505,6 +548,8 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 - 摘要／复核证据：实现 `internal/engine/worker_lifecycle_facts.go`、`internal/engine/session_memory.go`、`internal/engine/review_source.go`、`internal/engine/review.go`；测试 `internal/engine/worker_lifecycle_facts_test.go`、`internal/engine/session_memory_bound_test.go`、`internal/engine/review_source_test.go`；变更规则：同步摘要、目标收尾、复核及事实裁剪回归；来源：GitHub Issue #78。
 
 ## C-009 Editable configuration and scheduled waits
+
+- 认领使用所观察的计划版本，编辑、取消或暂停先提交时，旧扫描不得推进下次触发时间或生成记录。认领、忙碌跳过及各自的回执与时间变更一起提交，写入拒绝后可重试。有效触发消耗一次 `max_runs`；到达次数上限或 `until` 截止时间后不得继续自动触发或立即运行。证据：`models/scheduling/ScheduleFireAdmission.tla`、`internal/engine/schedule_fire_admission_test.go`。
 
 - 单次输出上限 `swarm.max_completion_tokens` 默认 64000，新建配置或缺失／非正数的值采用默认值。升级保留已保存的正数。Chat Completions 和 Responses 分别通过 `max_tokens` 与 `max_output_tokens` 请求该额度。已知上下文窗口大于预留时，自动压缩同时预留此额度与 `compact_output_reserve` 中较大者。Desktop/Web（含 Linux 服务端）在 Settings → Swarm 可编辑；额度中断且无自动恢复时，`generation_interrupted` 与 turn 错误均提供聚焦入口。已配对手机通过 `get_completion_limit`／`set_completion_limit` 读写主机该项，非法值 `bad_request`、旧主机 `unknown_op`。关联 `F-170`；验证见 `internal/config/config_test.go`、`internal/config/compact_trigger_test.go`、`internal/provider/completion_limit_test.go`、`internal/remote/completion_limit_test.go`、`frontend/src/components/app/generation-notice.test.tsx`、`mobile/src/components/completion-limit-editor.test.tsx`。
 
@@ -558,6 +603,10 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 - 模型等待边界：每个提供商的 `first_byte_timeout_seconds` 独立约束响应头等待，默认 30 秒，缺失、零和负值归默认；`timeout_seconds` 只约束流开始后的空闲，持续产生数据的流不因总时长被切断，首字节等待可以大于该空闲值。旧配置无需迁移；旧配置的空闲值小于 30 秒时，首字节不再由它缩短，需显式设置首字节值以保留较短等待。PUT 省略首字节字段保留同一提供商原值，显式非正值重置默认；保存后下一轮使用新值，无需重启，既有 turn 的模型客户端保持原值。普通模型响应头超时仍最多换新连接重试一次；调度答复分类使用下述显式隔离，不做隐式重连。证据：实现 `internal/config/provider.go`, `internal/provider/http.go`, `internal/server/settings.go`；测试 `internal/config/provider_timeout_test.go`, `internal/provider/http_test.go`, `internal/server/settings_timeout_test.go`。
 - 目标编辑：legacy 空/NULL `schedule_runs.kind` 在目标编辑前按真实旧计划 kind 冻结；冻结、目标、可选 pause/resume 和活动数量上限检查在同一事务，失败无部分副作用。已领取 fire 按冻结 kind 与原 thread 保持 Waiting/worker 归属；成功移动最后一个 wake 后才清理原会话 parked workers 或续办 goal，其他 wake、已领取 fire 与 live turn 保持原有边界。
 - 续办展示：`scheduled_no_activity` 的桌面提示是继续执行定时检查，不冒称发生了模型错误；旧模型错误提示保持兼容。
+- 一次性日程在自动触发和 Run now 的准备期间保留 `active` 状态及其活动名额。回合准入时重新核对日程的执行条件，并原子写入 `done`、计数、时间、已绑定的 run、turn 及输入。
+  会话抢先进入忙碌时，仍符合触发条件的等待保留，记录 `skipped_busy`。准入时若日程已取消、已暂停或当前执行字段已变化，旧候选不得执行。
+  进程在准入前退出，替换进程仍可按原到期条件触发。准入后恢复沿用已绑定的 run 和 turn。
+  行为由 `models/scheduling/OneShotBusyBoundary.tla` 和 `internal/engine/schedule_late_busy_test.go` 验证。
 - 空答复续办额度归属原 turn。引擎先持久化 `scheduled_no_activity` 回执，再发送纠正请求。回执写失败时以存储错误结束检查；重启从已有快照恢复已消耗的额度，后续空答复保留原 turn/run 的失败及未读状态。
 - 巡检失败与任务归属：定时触发和 Run now 的常规 turn error，包括无执行证据、模型 HTTP 400 和有界重试耗尽的 429，不能单独终止仍有有效归属的 worker。有效归属为当前可执行的同对话持续目标，或仍 active 的同对话 thread wake；目标须未完成、未 blocked／capped／idle，且自动续轮预算未耗尽，目标优先于 wake。会话处于 plan mode 时不能执行巡检，因此目标与活动 wake 均不授予后台 worker 归属。消费完的 one-shot、standalone 的来源会话关系、暂停或取消的 wake 都不能单独提供归属。存在归属时保持 registry、原 worker ID 及正在进行的模型／工具调用；失败 turn/run 仍为 error、run unread=true，不伪造报告或成功，不自动 block goal，也不立即启动新的目标轮次或重置既有重试预算。下一次计划触发或显式人类操作可接回同一 worker。
 - 归属回执：停泊前必须在原 turn 持久化 manager 的 `workers_retained`，且其 seq 先于最终 error；`text` 是 JSON `{reason:"scheduled_check_failed",owner_kind:"goal"|"thread_wake",owner_id,worker_ids}`。goal 的 owner_id 是 thread ID，thread_wake 的 owner_id 是 schedule ID，worker_ids 只列本次仍运行的 worker。写入失败不授予保留执行；进入 idle 后重新检查最后归属的撤销及 Stop，避免取消等待与收尾交错留下无主 worker。人工 Stop／中断、无有效归属、上下文越界耗尽、worker watchdog 三次失败上限仍保留原有停止、清理及计划暂停语义；常规非 scheduled 错误不获得此例外。PC 实时／历史／roster 仅据有效回执保留列出的 worker，不能据错误文字猜测存活，也不能把普通 error 恢复成成功。内部 JSON 留在同 turn Trace。证据：实现 `internal/engine/worker_ownership.go`、`internal/engine/turn.go`、`frontend/src/lib/transcript-worker-ownership.ts`；测试 `internal/engine/schedule_worker_ownership_test.go`、`internal/engine/worker_ownership_test.go`、`frontend/src/lib/transcript-worker-ownership.test.ts`、`frontend/e2e/schedule-worker-ownership.spec.ts`；变更类型：Changed；来源：GitHub Issue #89。
@@ -632,6 +681,7 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 
 ## C-011 Quoted conversation payload
 
+- 结构与兼容：PC 与手机共用 `frontend/src/lib/quote-wire.ts`，顺序消费完整外层块，不在引用内部再次寻找请求，也不从普通正文中抽取局部标签。两种保留标签作为块内字面量时，在 `<` 或 `</` 后新增一个空格，读回仅移除一个；旧版自身关闭标签的单空格转义继续可读。既有数据中与转义完全相同的手写字面量，以及与完整封装完全相同的纯正文，没有额外身份位可区分。旧 `Selected text:` 仍为尽力解析。标题与侧聊从外层请求取正文，SQLite 有界预览须从请求开标签开始。`models/desktop/QuotedPayload.tla` 只验证有限的块角色、前缀和空格数量。
 - 状态：active；类型：data / compatibility；作用范围：desktop、phone、message wire；关联功能：`F-180`, `F-221`。
 - 契约内容：选中对话正文、子代理日志或 PC 集成终端文本可加入草稿；手机上的加入操作跟随有效选区并留在会话视口内，不替换或遮挡系统复制／全选菜单。已展开的思考原文与用户消息、回答一样可以加入；思考标题和工具控件不是引用源。引用可查看、编辑和移除；每段原文单独以 `<selected_text>` 包裹，输入的请求以 `<user_request>` 包裹；引用可单独发送，发送失败恢复引用和正文；显示用户消息时不把标签当正文。
 - 手机子代理详情复用主会话的选区操作和能力判定：朗读、翻译留在该详情，离开详情收起操作；「加入对话」返回所属主会话并追加草稿引用，不发送消息。
@@ -641,6 +691,8 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 
 ## C-012 One-ID troubleshooting
 
+- 单轮读取：HTTP 和 CLI 通过 `ReadTurnTrace` 在同一读取事务里取回轮次、该对话该轮的事件与模型调用、启用图谱时的未记录数量。事件按 seq、调用按记录 ID 排序。不得混入另一对话复用该 turn ID 的异常历史行。读取失败不输出该轮的部分结果。按对话查询的 CLI 每轮独立读取，已成功打印的前轮不回滚。正 worker 代次显示为 `generation=N`，旧记录未知时保持省略。
+- 形式化：`models/knowledge/TraceProjection.tla` 覆盖查询期间另一次提交、混入其他对话、读取失败、代次丢失和伪造、普通正文及 `C-061` 的受保护事件。模型不证明 SQLite 隔离或宿主标记的完整性。`cmd/zwai/cli_trace_projection_test.go` 在事件读取后用第二个 SQLite 连接同步提交事件修改和调用插入，验证本次和下一次查询分别读到完整旧版和新版。`internal/server/trace_scope_test.go` 另行构造异常历史行验证 HTTP 隔离。
 - Worker HTTP/2 对端断流：实际成功响应体读取确认对端 `INTERNAL_ERROR` 时进入同源冷却。在普通函数调用模型路由或已授权的 Gateway 原始直连目录，若本次生成没有结束帧或工具调用片段，原 worker 可在该次执行内重试一次模型轮。重试先等待失败的 ADK runner 退出，再用失败请求前的状态和已完成工具回执继续，保留 worker ID、执行 generation、剩余轮数和 watchdog 截止时间。已知或可能托管工具的路由、已有工具输出与人工 Stop 不授予这次重试。原中断保留 message ID 和原因，替换响应流打开后才结清其恢复状态；再次断流按实际失败结束并保留两次调用的 Trace。真实 TLS/HTTP/2 验证见 `internal/engine/worker_stream_recovery_http_test.go` 和 `internal/provider/stream_reset_http_test.go`。
 - 流式读失败或缺少结束事件的 EOF，在已取得成功响应头时，将响应体累计字节、最后一次正长度读取的 UTC 时间（若已收到数据）、单个合法 Gateway `X-Request-ID`（若存在）记录到同一次模型调用的 `llm_calls.err`。保留原错因的内部链，诊断文本不记录提示词、响应片段、凭据或套接字地址。正常完成与调用者取消不写入这类失败诊断。证据：`internal/provider/stream_read.go`、`internal/provider/stream_read_test.go`、`internal/engine/api_error_integration_test.go`。
 
@@ -687,6 +739,9 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 
 ## C-015 Phone Back follows visible layers
 
+- 返回按注册实例而非回调函数区分所有者。根处理器在弹层之下；按逆序检查派发开始时的注册，跳过已卸载项，首次消费即停止。重复清理或下层先卸载不能移除新弹层或复活旧处理器。
+- Android 仅接受当前未过期请求的显式 `false` 作为首页退出许可。缺失处理器、异常、非布尔回执或超时均保留页面；迟到回执也不能释放下一次请求。`models/mobile/BackDispatch.tla` 检查两层、一次派发和一次请求替换，不模拟 UIKit 动画或 WebView 调度。回归：`mobile/src/lib/android-back.test.ts`、`mobile/native-project.test.ts`、`mobile/android/app/src/test/java/com/lubyruffy/zwai/BackRequestTest.java`。
+
 - 状态：active；类型：lifecycle；作用范围：Android／iOS 手机壳、手机页面及覆盖层；关联功能：`F-220`, `F-222`, `F-224`, `F-230`。
 - 契约内容：Android 系统返回及 iOS 有效右滑先关闭当前可见的最上层详情或弹层。iOS 从左侧 44 点内开始的右滑保留原生识别（短快滑同时要求速度和最短位移）；从内容区开始则须水平右移至少 72 CSS px，松手时位于右侧 44 CSS px 内，且不接管横向滚动区、编辑或选中文字的触摸。子 Agent 详情→子 Agent 列表→对话→收件箱、文件预览→文件列表→对话均遵守该层级。子 Agent 导航取决于已打开的页面，即使刷新历史时暂时找不到该 Agent，也不跳过列表。只有手机首页（收件箱、直接聊天列表或未绑定扫码页）返回时才允许 Android Activity 退出；iOS 首页滑动保留应用。
 - 允许行为：详情关闭后留在原列表，Android 再次从首页返回退出；禁止行为：详情可见时直接退出、iOS 位移不足／取消／垂直滑动返回、把导航条和表格等区域的横向滚动作为内容区返回；失败语义：返回动作不依赖网络请求成功；不变量：一个有效手势只消费当前最上层，iOS 在完成手势时读取当前返回处理器，后来打开的模型选择弹层优先关闭；边界条件：多层覆盖、组件卸载、根页面。
@@ -696,6 +751,8 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 
 ## C-016 Explicit PC selection opens its inbox
 
+- 用户从对话返回收件箱时，本次会话不再自动打开对话，包括冷启动时没有可恢复对话、随后手动打开再返回的情况。重连仍可恢复尚未离开的详情；返回不删除下次冷启动所用的上次对话 ID。`models/mobile/InboxIntent.tla` 区分冷启动、显式换机、手动打开、返回与最多两次重连；不证明真实连接或存储时序。实现：`mobile/src/components/phone-app.tsx`；回归：`mobile/src/app.test.tsx`。
+
 - 状态：active；类型：lifecycle；作用范围：手机已绑定 PC 的切换与重连；关联功能：`F-220`。
 - 契约内容：用户明确选择另一个 PC 时，手机显示该 PC 的收件箱，不自动打开其运行中或上次浏览的对话；随后重连也保持这一选择。首次绑定或冷启动仍可自动恢复运行中或上次浏览的对话。
 - 允许行为：用户点收件箱中的对话行后进入详情；禁止行为：把显式切换 PC 当成首次启动并代用户打开对话；失败语义：连接失败仍显示所选 PC 的连接或错误状态；不变量：显式切换后的首次列表只更新收件箱；边界条件：目标 PC 有运行中对话、上次对话或发生重连。
@@ -703,6 +760,8 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 
 ## C-017 Phone composer focus preserves the viewport
 
+- 主输入和可编辑引用共用键盘避让。可见视口底边按 `pageTop - scrollY + height` 计算，用户缩放时不强制修正。模型和思考面板关闭后将焦点还给原编辑框，保留草稿与光标；原引用已移除时回到主输入框。
+- 面板触发器按按下的指针 ID 和实际按钮关联释放事件。另一指针取消不清除原操作；编辑框已失焦时，取消或松开在其他目标上应收起编辑状态，同按钮的延迟点击仍可打开面板。`models/mobile/ComposerFocus.tla` 检查两个编辑框、有限视口位置和上述事件顺序，系统键盘、实际触控与光标位置需另行验证。
 - 软键盘打开时，点击模型或思考按钮一次即可打开对应面板。触摸按下后即使输入框先失焦，按钮保留到点击完成；取消触摸不打开面板。证据 `mobile/e2e/composer-layout.spec.ts`、`mobile/e2e/ios-wait-layout.swift`。
 
 - 消息输入框闲置时收为一行。聚焦后显示当前模型名称和思考图标，长模型名可截断，麦克风、发送与停止留在同一操作行。思考等级在面板和辅助技术描述中可读。可配置项打开选择面板，受管选择只读。关闭面板回到输入框，保持展开、草稿和光标，结束编辑后回到紧凑布局。键盘缩小可见区域时，输入框和操作留在可见区域上方。产出物和子 Agent 入口位于输入区上方。证据 `mobile/e2e/composer-layout.spec.ts`、`mobile/e2e/ios-wait-layout.swift`。
@@ -741,6 +800,7 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 ## C-020 Phone workspace file reads
 
 - 状态：active；类型：security / compatibility；作用范围：PC remote 文件 RPC、手机预览；关联功能：`F-224`。
+- 整文件读取与媒体跳转必须沿用首块返回的文件根，逐块核对路径、连续偏移、大小、MIME 和修改时间；元数据中途出现、消失或改变时拒绝拼接。旧端全程省略可选字段时只能核对已有字段；相同元数据不能证明内容不变。离开目录、搜索或预览时取消对应读取，取消后不得继续翻页或交付缓存及末块。模型：`models/mobile/FileTransfer.tla`；回归：`mobile/src/lib/remote-files.test.ts`、`mobile/src/lib/media-range.test.ts`、`mobile/src/components/file-browser.test.tsx`、`internal/remote/files_test.go`。
 - 对话内文件链接复用桌面工作区路径识别和匹配规则，只在配对对话内解析。使用任务范围搜索，先选精确路径，再使用唯一后缀匹配，多项匹配由用户选择。预览使用同一对话和搜索取得的文件根分块读取。关闭页面、切换对话或 PC 时取消该次查找及读取，忽略迟到响应。证据：`frontend/src/lib/workspace-file-ref.ts`、`mobile/src/components/file-browser.tsx`、`mobile/src/components/thread-file-links.test.tsx`、`mobile/e2e/file-preview-controls.spec.ts`。
 - 契约内容：`files` 列出指定对话与 PC 文件面板相同的一个完整目录，或在 `text` 存在时列出每一个匹配；结果按密封帧分页。`file_chunk` 只读取该对话工作区内的普通文件，按字节偏移返回不超过 36 KiB 的 base64 分块及文件大小、MIME 和下一偏移。PC 必须拒绝路径穿越和通过符号链接逃出工作区。手机组装文件不超过 32 MiB，PNG／JPEG／GIF／WebP 可在此上限内预览。文本／PDF／HTML／CSV／TSV／DOCX／XLSX／PPTX／EPUB 预览不超过 8 MiB。HTML 使用与 PC 相同的沙箱 artifact，伴随资源通过既有文件 RPC 读取，不访问 PC loopback；SVG 仍只作为源码文本显示。
 - 文件分页游标绑定当前工作区、目录或搜索，以及排序后的可见路径和类型。翻页期间列表成员改变时返回 `file_listing_changed`，手机丢弃当前批次并有界地从第一页重读。搜索重新核对目录标识和修改时间，直接新增、删除或重命名后重新扫描，已消失的匹配项不能作为新结果返回。证据：`internal/remote/files_mutation_test.go`、`internal/server/workspace_search_refresh_test.go`、`mobile/e2e/lan-direct.spec.ts`。
@@ -759,6 +819,9 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 - 状态：active；类型：lifecycle / consistency / security；作用范围：host manager、事件数据库、桌面和配对手机；关联功能：`F-135`、`F-160`。
 - 契约内容：`list_tasks` 返回同 host 其他未归档的运行中、留有 worker 或有计划等待的对话，以及实际 workspace、当前请求和状态；结果只是快照。发送者 conversation/turn 身份由运行时绑定，模型参数不能冒充来源。仅未归档的不同对话可互发消息。
 - 发送必须先持久化 `task_message`，再广播和排入 manager 的下次模型边界通知；失败不返回成功回执。`stored`/`notice_queued` 不表示已阅读、已确认或已达成协议。接收方结束、取消、暂停或重启后仍可读取事件收件箱；空闲对话不自动开始新轮次，暂停不被解除。
+- 实时发送在同一写事务内核对两端未归档、来源回合确属发送对话，以及落库的事件身份、类型和原文。拒绝已被倒带撤销的来源；接收回合被撤销时保留对话级来信，不通知旧管理器。来源日后删除不追溯清除接收方已保存的消息。
+- 收件页与默认游标共用一次事务。需推进时须读回精确的新值，写入被跳过、改写或因并发倒带失败时整页报错，不能带出旧页或恢复已撤销的游标。显式游标超过尾部且没有记录时不写默认游标。
+- PC 和配对手机按 `task_message` 类型保留来源标记。已加载的来信独立于接收回合的折叠及静默检查，普通过程文案不能冒充来信获得展示豁免。`models/stream/TaskInbox.tla` 限定一次发送或一次读页的并发变化；`models/stream/TaskNotice.tla` 检查同一行的重复投递、折叠及静默结束。数据库事务、真实分发顺序和界面另行回归。
 - `read_task_messages` 默认使用数据库中已保存的读取游标；显式 `after_seq: 0` 可重读。分页 `limit` 为 1–100，默认 20；返回 `messages`、`next_seq`、`more`。成功读页只向前推进默认游标，不改变会话最近活动时间；读取不是协作确认，明确回复才是协议证据。用户重写历史时，同一事务将落入已删除历史的游标收回到剩余 timeline 尾部，重启后新消息仍可读。
 - 允许行为：按资源分工、协商等待和以现有 `schedule_wake` 有界等候；禁止行为：把发现当作强制锁，把 peer 消息当作用户权限，自动打断/唤醒对方，或忙循环轮询。
 - 失败语义：非法参数、未知或归档目标、数据库失败返回工具错误；不变量：一条消息保留 `source_thread_id`、`source_turn_id` 和收件 timeline `seq`，不会成为 `user_message`/`steer` 或一个假 worker；边界条件：未读通知晚于结束时保留持久化消息，但不发起人类跟进。用户显式重写/删除对话历史仍遵循 `C-008` 的数据生命周期。
@@ -792,6 +855,7 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 
 ## C-025 Memory review evidence and commit
 
+- `memory-move`：迁移前在 Store 锁内检查记忆根、技能目录、单项目录及两端文档。允许目标尚不存在；符号链接、类型不符及无法确认的路径不得作为可删源的独立副本。原子写入使用独占创建的新临时文件，不覆盖遗留 `.tmp`。模型检查完整正文、先存后删、部分删除回执和重试状态；不覆盖绕过 Store 锁的外部并发文件替换或断电持久化。
 - 状态：active；类型：lifecycle / consistency / data / compatibility；作用范围：自动复盘、notes 存储、skill 写入、复盘 Trace；关联功能：`F-420`、`F-160`；关联契约：`C-012`。
 - Skill 质量证据：本地任务的成功 `skill_view` 可在原工具结果保存 `skill_read` 的目录、名称和实际返回内容修订，复盘、整理与历史提炼用维护读路径。新复盘回执标识触发来源和目标目录，旧回执缺字段时保留未知。历史混合 usage 与新任务证据分开使用，索引可见性、读取和独立任务验收各自取证。静态体检与对照试点见[质量评测](../evals/skills/README.md)。
 - 新增、替换和技能降类的笔记内容归一化后须含至少一个 Unicode Letter 或 Number。拒绝时保留已存笔记和降类源技能。手工全量保存应用同一规则，可按归一化文本和已有次数保留历史条目，也可显式清空。读取与旧笔记的正常编辑不触发迁移。实现见 `internal/memory/store.go`、`internal/memory/reclassify.go`。回归见 `internal/memory/note_content_test.go`、`frontend/e2e/memory-boundary.spec.ts`。
@@ -802,6 +866,7 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 - 写入边界：自动 reviewer 提交完整 apply_memory_review 批次，公开 manager 的 memory/skill 工具契约不变。notes 在内存草稿复用单条/总量上限、唯一匹配与技能重叠校验，基线与首次模型请求中的 notes 使用同一快照，在取得项目复盘锁后捕获；最终在同 Store 共享锁内比较该 Rev 并一次提交，零净变化不写盘。普通拒绝后的修复仍绑定同一 Rev，不自动刷新或静默重基；批次开始前检测到模型读取后的人类/manager 修改会终止冲突，不追加修复请求；最终 commit 的极短竞态可能追加一次修复请求，随后固定 Rev 仍禁止覆盖或静默重基。输入 notes 不可读时在模型调用前报错。失败不发布半套 notes，不自动重基覆盖并发人类/manager 修改；不承诺与外部直接文件写入之间的跨进程 CAS。
 - 推理配置：`memory.review_reasoning_effort` 默认空，空值为后台默认档 `low`（复盘只做提取，跟随高档会话曾使单次复盘远超其所复盘任务的成本）；显式 `inherit` 继承原 turn，显式 `low` / `medium` / `high` 仅覆盖该复盘。无效值归空；不改变 manager、catalog tidy、模型、输出 cap 或超时。只有空值默认档是可选的：端点以 HTTP 400 拒绝时去掉 `reasoning_effort` 重试一次，被拒调用仍记入 Trace；显式档位或 inherit 得到的档位不受支持时保留原 API 错误，不静默冒充降档成功。变更类型：Changed（原空值继承原 turn，需保留旧行为时设为 `inherit`）。
 - 反馈去重实验：`memory.review_deduplicate_feedback` 默认关闭。启用时，复盘 reviewer 的聚合拒绝共用 `success:false` 与修复指令，`issues` 保留全部问题的 `error`、`index`、`code` 和原修复数据（含精确引文与数字拼写）。仅省略顶层首条问题及各问题的 `success`、`note` 副本。无 `issues` 的回执和持久化诊断仍使用原格式，验证和写入规则继续适用。测试证据：`TestReviewFeedbackDedupOpenSSLReplay`。
+- 回归比较会分别校验两次自动复盘的项目归属和耗时。排队时间须非负，执行时间须为正。除项目 ID 和这两个计时值外，反馈去重前后的持久化诊断须逐字节一致。
 - 新技能门槛：回合复盘与共享库复盘只为可在另一个后续任务复用的流程新建技能；不为本对话自身请求或任意 agent 无需指导即可完成的步骤建技能，仅保留非显然顺序、项目约定或本轮实际观察到的失败恢复。实现 `internal/memory/prompt.go`（`skillReuseBar`）、`internal/memory/library.go`；测试 `TestReviewPromptsDoNotFileTheFinishedRequestAsASkill`。
 - 技能边界：skills 保持即时真实文件写入，不属于 notes 的跨文件事务。后续操作或 notes commit 失败，之前真实技能变化仍必须进入 changes。成功回合的既有 family fold 和独立 catalog tidy 保留，失败回合不 fold。
 - 确定性 family fold：仅原 keeper 已包含来源完整的空白规范化正文时允许省略来源章节，词语重叠不能证明否定、数字、条件或顺序已保留。先保存 keeper 再删除来源；后续 usage／删除失败由 Store 返回原错误，并报告已写 keeper 与确认 SKILL.md 已不存在的实际来源；真实复盘事件保留失败状态与已有安全错误摘要，不得因 err 丢弃已落盘变化。未读到来源不等于确认删除，不承诺跨文件崩溃事务；该正文规则不证明模型 patch 的语义正确性。证据：`internal/memory/families_test.go`、`internal/memory/skill_usage_test.go`、`internal/engine/review_finalize_test.go`。
@@ -825,6 +890,7 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 
 ## C-026 Project working-directory selection
 
+- `project-edit`：PC 编辑时只提交相对打开时快照已修改的字段，显式清空目录仍提交空字符串。准备项目记忆目录和所需托管目录失败时，项目字段、更新时间与列表版本均不变；已创建的空目录不在数据库原子性保证内。关闭、重开或切换项目后，旧保存结果不得关闭新窗口、显示旧错误或选中迟到创建的项目；已提交的服务端写入不因此撤销。
 - 状态：active；类型：lifecycle / compatibility / security；作用范围：项目新建／编辑对话框、原生桌面目录桥接、工作目录保存及运行解析；关联功能：`F-120`。
 - 契约内容：选择目录入口仅在当前窗口具有真实原生桌面桥接时显示，不以 URL 的 shell 标记或引擎 mode 推断。系统选择器只选择单个现存的绝对目录。原生端校验请求来源和目录路径，选择成功只填入工作目录草稿，保存沿用现有项目接口及工作目录校验。非空目录路径不裁剪首尾空白；路径标准化仍使用 filepath.Clean。全空白保留托管目录行为。保存、编辑和实际运行解析必须指向同一所选目录；路径失效时拒绝并保留草稿，不回退到去空白后的同名目录。
 - 允许行为：手动输入绝对路径、取消选择、清空后使用 zwai 管理目录；禁止行为：将文件或不存在的路径当成已接受的工作目录，将目录选择变成上传／复制操作，浏览器提供无法获得本机绝对路径的选择入口。
@@ -857,6 +923,11 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 
 ## C-028 Image intake and sent-image preview retain vision bytes
 
+- 类型：`models/media/VisionLabels.tla` 比较 PC、配对手机和手机直连的分类。空类型、通用二进制类型、UTI 按支持的图片后缀推断，显式文档类型优先；推断出的 JPEG 保留其类型。模型只核对重新打开后的附件类别。手机直连历史只持久化输入附件名和类别，原图字节不写入本地存储。直连传输的类型判断不提供 PC 端解码验证。
+- 接收：PC 新上传的草稿图片、发送和配对手机输入都检查字节上限、像素面积（最多 33,554,432 像素）和首帧解码。显式 MIME、数据 URL 中声明的类型必须与解码结果一致。拒绝伪造文件头、损坏首帧和声明冲突；不重编码、不把首帧验证等同于逐帧验证。
+- 所有权：新输入每次保存单独分配身份，绑定对话和原始字节。相同内容不共享可删除的文件。读取拒绝被替换的字节、链接和描述符身份不一致。旧短 ID 缺少摘要，校验可解码性和已有的类型声明，不能识别同格式的有效替换。历史缺图保留说明，不向模型发送替换图；排队续发或沿用原图的编辑不能只带部分图片继续，无法核验时保留原队列或旧对话。
+- 配对上传：同批图片验证完成前不创建新会话、不改模型、不写普通附件。领取时只占用指定上传，验证或目标准备失败释放占用，未选的上传可独立领取。即使没有更改模型，也须在领取前检查已有对话是否存在。`deliver` 还须先拒绝无效模式、互斥字段、缺少目标轮次和不支持的命令。检查后目标仍可能发生变化，领取之后的工作区写入和回合提交不共享事务。
+- 形式化：`models/media/VisionInput.tla` 检查有限输入、替换、说明保留及拒绝路径。`models/media/StagedInput.tla` 检查两个竞争批次、独立领取、释放和重试，分别注入跳过目标与投递参数检查的故障。模型不证明解码器、摘要算法、并发目录替换或 HTTP/RPC 传输。实现证据见 `internal/engine/input_integrity_test.go`、`internal/remote/put_vision_test.go`。
 - 状态：active；类型：data / compatibility；作用范围：PC composer 的粘贴／拖入图片、视觉请求、输入图片存储与桌面／Web 已发送图片预览；关联功能：`F-140`。
 - 契约内容：真实 image MIME 继续走视觉输入；空、通用 binary 或 UTI 标签且名称为 png/jpeg/gif/webp 的文件也走视觉输入。显式 text/PDF 不因图片后缀改为视觉输入。客户端归一化 MIME 声明但不改原图片字节；服务端保留内容类型嗅探及声明匹配校验，不信任扩展名替代该校验。
 - 模型输入：新一轮和排队续发的图片与说明一起交给该轮对话模型。已发送消息保留原图引用，后续回合从历史加载原始字节。普通图片输入遵循 conversation 授权，与 OCR 授权独立。验证见 `internal/engine/image_input_http_test.go`。
@@ -987,7 +1058,10 @@ multimodal System messages and a second refusal do not authorize another retry.
 
 ## C-032 Phone fenced source retains its text
 
+- iOS 动态主题验收要求同一页面先显示浅色、复制原文，再由系统切到深色。仅设置或读回测试进程的外观枚举不算成功；`mobile/scripts/ios-fence-appearance.py` 还核对已安装资源、原生剪贴板和 XCTest 结果，保留截图供检查。
+
 - 状态：active
+- 手机和桌面共享的高亮器只接受自有语言映射；逐行拼接的词元与原文不同时该行退回纯文本。复制反馈只属于最新一次点击，旧回调或旧计时器不能覆盖它；这不保证系统剪贴板对并发写入排序。模型：`models/mobile/FenceSource.tla`；回归：`frontend/src/components/app/markdown.test.tsx`、`mobile/src/components/markdown-highlight.test.tsx`。
 - 类型：compatibility / data
 - 作用范围：手机配对对话和直连聊天的 Markdown；关联功能：`F-220`, `F-230`。
 - 契约内容：已知语言围栏使用 Code Block 和按需加载的 Shiki 语法色，跟随手机系统明暗主题；空标签、未知标签及普通文本不猜测语言。高亮只添加渲染节点，代码文本与复制内容保持 Markdown 解析后的原文和空白。流式追加不得重建整个围栏或丢失复制状态。文件预览中的源码列表、差异和命令行继续使用原有词法器，不在本契约内。
@@ -1023,6 +1097,8 @@ multimodal System messages and a second refusal do not authorize another retry.
 
 ## C-052 Task workspaces stay bound to their files
 
+- 托管目录以配置的数据根为锚点。创建项目记忆、工作目录与任务前逐级检查真实目录，不得跟随已存在的链接写入或登记不可用任务。项目文件视图、会话和项目终端也必须拒绝已重定向的托管目录，包括旧会话。删除项目遇到重定向的项目父目录时跳过磁盘清理并告警，不能删除链接目标的同名项目。显式选择的外部工作目录不属于托管清理范围。
+- `models/knowledge/TaskBinding.tla` 覆盖准备、目录替换、归属移动、读取与原项目清理；`internal/engine/task_workspace_test.go` 以真实目录验证。模型只检查操作间的替换，不证明检查和打开之间的并发改名安全，也不替代备份和文件传输验收。
 - 状态 active；关联 `F-120`、`F-140`、`F-224`。新任务以任务 ID 和持久化路径绑定文件；项目内使用 `<项目根>/.zwai-tasks/<id>/`，Agent 和会话终端以 `work/` 为默认路径。成果和上传是同级目录；工具权限不随浏览切换改变。
 - 项目范围以服务端当前成员关系解析，只读，并适用 `C-004`。文件续读使用列表返回的根标识，不允许静默读另一范围。旧会话继续解析原相对路径。目录准备失败不新增会话；已绑定目录缺失时不创建替代目录。改名、移动和项目换目录不搬任务文件。
 - 删除只清理被删任务的托管文件；原项目清理不跨任务归属。备份按当前所属项目收集托管任务根，跳过运行任务时不带它的文件；自选目录只记录路径。
@@ -1030,6 +1106,9 @@ multimodal System messages and a second refusal do not authorize another retry.
 
 ## C-051 Image generation preserves authority, attempt identity and original pixels
 
+- The generated file entry must be regular, not a symlink. Compare its identity with the opened descriptor before reading. Both input and generated media reject pre-existing links in managed parent directories; this is not a guarantee against concurrent replacement after the check.
+- PC recovery before a terminal receipt: `/image` binds the call to the turn ID; an outstanding manager tool binds to the original call ID. A `completed` label alone cannot confirm success. Require the same thread, turn and manager, no error, one safe reference matching `message_id`, and readable media matching the receipt. Unverified completion yields `image_generation_unknown` (or cancellation on Stop), not another POST. An already recorded terminal event remains historical evidence, not a guarantee of current availability.
+- New PC receipts bind SHA-256 to the original encoded bytes. Recovery, HTTP export and paired chunk opens verify that digest, MIME and dimensions. Legacy references without a digest require a bounded full decode and matching metadata; they cannot prove byte identity against another valid image of the same format and size. `models/media/ImageRecovery.tla` checks the recovery decision and no repost over finite receipt/media states. It does not model codecs, hash collisions, concurrent in-place writes after verification, or direct phone storage.
 - Status active. Scope PC/Web, paired and direct phone conversations. Feature `F-182`. The current source's image grant and its configuration policy control both model selection and execution. Paired devices use PC authority. Direct devices use their own authority against the corresponding gateway API base.
 - An interactive turn may dispatch one generation. `/image` uses that operation without a chat completion. Use an idle writable conversation and a text-only description. Calls use the gateway Images Generations endpoint for one image and accept the final base64 JSON. Bytes, dimensions and decoded format are validated and bounded. A successful card requires the original bytes and a durable reference.
 - On the PC, durable `image_generation` stages share the existing event order. The running receipt precedes the gateway POST. Replayed stages never dispatch again. Interrupted receipt recovery records cancellation or unknown outcome. The terminal response and source checks also prevent a cancelled or revoked request from publishing late output.

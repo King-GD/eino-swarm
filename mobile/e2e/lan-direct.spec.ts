@@ -95,6 +95,7 @@ async function installSocketBridge(page: Page, beforeSend?: (request: RecordView
       fixturePairlinkLAN(method: string, options: unknown): Promise<unknown>
     }
     native.CapacitorCustomPlatform = { name: "fixture-lan" }
+    Object.assign(window, { CapacitorWebFetch: window.fetch })
     const listeners = new Map<string, EventListener>()
     let next = 0
     native.Capacitor = {
@@ -148,6 +149,12 @@ test("an initially unreachable PC upgrades from a working relay without reconnec
     await expect(task).toBeVisible()
     const connected = sockets
     expect(connected).toBeGreaterThan(0)
+    await expect.poll(async () => {
+      const state = await (await page.request.get(fixture.origin + "/fixture/state")).json()
+      const reports: Array<{side: string; reason: string; attempt: string}> = state.data.lan_reports ?? []
+      const phone = reports.find(event => event.side === "phone" && event.reason === "socket_failed")
+      return !!phone?.attempt && reports.some(event => event.side === "desktop" && event.attempt === phone.attempt && event.reason === "no_connection")
+    }).toBe(true)
     bridge.restore()
     await expect(page.getByLabel("path=direct")).toBeVisible({ timeout: 10_000 })
     await task.click()

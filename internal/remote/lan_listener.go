@@ -16,6 +16,7 @@ import (
 	"net/netip"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -25,6 +26,8 @@ type lanListener struct {
 }
 
 type lanCandidate struct {
+	attempt   string
+	progress  atomic.Uint32
 	ctx       context.Context
 	cancel    context.CancelFunc
 	closeOnce sync.Once
@@ -154,6 +157,18 @@ func (c *lanCandidate) close() {
 	})
 }
 
+func (c *lanCandidate) observe(step uint32) {
+	for old := c.progress.Load(); old < step; old = c.progress.Load() {
+		if c.progress.CompareAndSwap(old, step) {
+			return
+		}
+	}
+}
+
+func (c *lanCandidate) failure() string {
+	return [...]string{"no_connection", "peer_rejected", "tls_failed", "attach_failed"}[c.progress.Load()]
+}
+
 func (c *lanCandidate) accept(listener lanListener, attached func(*tls.Conn, lanEnvelope) bool) {
 	deadline, _ := c.ctx.Deadline()
 	_ = listener.conn.SetDeadline(deadline)
@@ -163,6 +178,7 @@ func (c *lanCandidate) accept(listener lanListener, attached func(*tls.Conn, lan
 			return
 		}
 		peer := raw.RemoteAddr().(*net.TCPAddr).AddrPort().Addr().Unmap()
+		c.observe(1)
 		if lanLocalAddress(peer) && listener.subnet.Contains(peer) {
 			conn := tls.Server(raw, c.tls)
 			if c.readAttach(conn, deadline, attached) {
@@ -174,6 +190,7 @@ func (c *lanCandidate) accept(listener lanListener, attached func(*tls.Conn, lan
 }
 
 func (c *lanCandidate) readAttach(conn *tls.Conn, deadline time.Time, attached func(*tls.Conn, lanEnvelope) bool) bool {
+	c.observe(2)
 	cancelRead := context.AfterFunc(c.ctx, func() { _ = conn.NetConn().Close() })
 	defer cancelRead()
 	if err := conn.SetDeadline(deadline); err != nil {
@@ -182,6 +199,7 @@ func (c *lanCandidate) readAttach(conn *tls.Conn, deadline time.Time, attached f
 	if err := conn.HandshakeContext(c.ctx); err != nil {
 		return false
 	}
+	c.observe(3)
 	raw, err := readBoundedLANFrame(conn, lanMaxControlBytes)
 	if err != nil {
 		return false

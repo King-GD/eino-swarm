@@ -10788,6 +10788,10 @@ the cable glyph and a new TLS watch. Separately deny the first socket open,
 verify a usable relay list, restore connectivity and check that no new
 gateway WebSocket was opened. The phone console reports `Pairlink LAN`
 stage and bounded reason codes, never raw socket errors or credentials.
+In the denied-open case require a phone socket failure and desktop
+no-connection observation with the same nonempty attempt before restoring
+the bridge. TestLANReportsExpiredOfferAndDirectLoss also exercises actual
+TCP, TLS, attachment and post-attachment failures.
 Use the browser case for
 protocol integration and packaged iOS and Android for platform permissions,
 socket ownership and network transitions.

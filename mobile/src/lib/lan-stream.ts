@@ -26,7 +26,9 @@ const native = registerPlugin<PairlinkLANPlugin>("PairlinkLAN")
 export const MAX_LAN_FRAME = (64 << 10) - 24 // Match the sealed relay's plaintext limit.
 
 export function nativeLAN(): LANAdapter | null {
-  return Capacitor.isNativePlatform() && Capacitor.isPluginAvailable("PairlinkLAN") ? pluginLAN(native) : null
+  if (!Capacitor.isNativePlatform()) return null
+  const adapter = pluginLAN(native)
+  return Capacitor.isPluginAvailable("PairlinkLAN") ? adapter : { ...adapter, supported: async () => false }
 }
 
 export function pluginLAN(plugin: PairlinkLANPlugin): LANAdapter {
